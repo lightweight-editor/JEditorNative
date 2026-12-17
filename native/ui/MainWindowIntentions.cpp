@@ -53,6 +53,9 @@ void applyOffer(CodeEditor* editor, const IntentionOffer& offer) {
     cursor.endEditBlock();
     if (offer.caret >= 0) {
         cursor.setPosition(std::min(offer.caret, editor->document()->characterCount() - 1));
+        if (offer.selectionLength > 0) {
+            cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor, offer.selectionLength);
+        }
         editor->setTextCursor(cursor);
     }
     editor->setFocus();
@@ -65,12 +68,13 @@ struct PendingIntentions {
     QPointer<EditorLsp> lsp;
     QList<CodeActionEntry> actions;
     QList<IntentionOffer> offers;
+    int revision = 0;
     int waiting = 0;
     bool shown = false;
 };
 
 void showIntentionMenu(const std::shared_ptr<PendingIntentions>& pending) {
-    if (pending->shown || pending->editor == nullptr) {
+    if (pending->shown || pending->editor == nullptr || pending->editor->document()->revision() != pending->revision) {
         return;
     }
     pending->shown = true;
@@ -92,7 +96,8 @@ void showIntentionMenu(const std::shared_ptr<PendingIntentions>& pending) {
     }
     menu.setActiveAction(menu.actions().constFirst());
     QAction* chosen = menu.exec(editor->viewport()->mapToGlobal(editor->cursorRect().bottomLeft()));
-    if (chosen == nullptr || !chosen->data().isValid() || pending->editor == nullptr) {
+    if (chosen == nullptr || !chosen->data().isValid() || pending->editor == nullptr
+        || pending->editor->document()->revision() != pending->revision) {
         return;
     }
     const int index = chosen->data().toInt();
@@ -187,6 +192,7 @@ void MainWindow::showIntentionActions() {
     }
     auto pending = std::make_shared<PendingIntentions>();
     pending->editor = editor;
+    pending->revision = editor->document()->revision();
     pending->lsp = currentLsp();
     const int position = editor->textCursor().position();
     if (const TSTree* tree = pythonTree(editor)) {

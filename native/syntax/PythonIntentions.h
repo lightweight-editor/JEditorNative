@@ -34,6 +34,7 @@ struct IntentionOffer {
     int caret = -1;
     /// 不改文字、只放到剪貼簿的動作用 / For actions that copy to the clipboard instead of editing.
     QString clipboard;
+    int selectionLength = 0;
 };
 
 /// 游標處所有可用的 PyCharm Python 意圖動作（Alt+Enter），按 Alt+Enter 時才計算。

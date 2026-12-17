@@ -36,6 +36,35 @@ class TestPythonIntentions : public QObject {
     Q_OBJECT
 
 private slots:
+    void annotateOnlyMissingSignatureTypes() {
+        const QString id = "PyAnnotateFunction";
+        QCOMPARE(applyIntention("async def f|(x, /, y: int = 3, *args, z=None, **kw) -> str: pass\n", id),
+                 QString("async def f(x: object, /, y: int = 3, *args: object, z: object = None, **kw: object) -> str: pass\n"));
+        QCOMPARE(applyIntention("class A:\n    def __init__|(self, x): pass\n", id),
+                 QString("class A:\n    def __init__(self, x: object) -> None: pass\n"));
+        QCOMPARE(applyIntention("class A:\n    @classmethod\n    def make(\n        cls, *, na|me,  # note\n    ): pass\n", id),
+                 QString("class A:\n    @classmethod\n    def make(\n        cls, *, name: object,  # note\n    ) -> object: pass\n"));
+        QCOMPARE(applyIntention("def f|(): pass\n", id), QString("def f() -> object: pass\n"));
+        QVERIFY(!offeredIds("def f|(x: int) -> str: pass\n").contains(id));
+        QVERIFY(!offeredIds("def f|(x):  # type: (int) -> int\n    return x\n").contains(id));
+        QVERIFY(!offeredIds("def f(x):\n    re|turn x\n").contains(id));
+    }
+
+    void signatureSelectsFirstInsertedType() {
+        const QString text = QStringLiteral("def f(a: str, b=func(1, 2)): pass\n");
+        const auto tree = je::parsePython(text);
+        for (const auto& item : je::pythonIntentions(tree.get(), text, 4)) {
+            if (item.id == u"PyAnnotateFunction") {
+                const QString result = je::applySourceEdits(text, item.edits);
+                QCOMPARE(result, QString("def f(a: str, b: object = func(1, 2)) -> object: pass\n"));
+                QCOMPARE(result.mid(item.caret, item.selectionLength), QString("object"));
+                QCOMPARE(item.caret, result.indexOf(u"object"));
+                return;
+            }
+        }
+        QFAIL("Signature intention missing");
+    }
+
     void comparisonsFlipAndNegate() {
         QCOMPARE(applyIntention("if a <| b:\n    pass\n", "PyFlipComparison"), QString("if b > a:\n    pass\n"));
         QCOMPARE(applyIntention("ok = x is| not None\n", "PyNegateComparison"), QString("ok = not x is None\n"));

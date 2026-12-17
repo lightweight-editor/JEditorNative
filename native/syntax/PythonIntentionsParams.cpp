@@ -112,6 +112,65 @@ TSNode docstringOf(TSNode function) {
     return is(value, "string") ? value : TSNode{};
 }
 
+IntentionOffer signatureOffer(const QList<SourceEdit>& edits) {
+    // 選取第一個待填型別，直接輸入即可取代 / Select the first placeholder so typing replaces it.
+    const SourceEdit& first = edits.first();
+    const QString placeholder = QStringLiteral("object");
+    const int offset = static_cast<int>(first.text.indexOf(placeholder));
+    IntentionOffer result = offer("PyAnnotateFunction", tr("Annotate function signature"), edits);
+    if (offset >= 0) {
+        result.caret = first.start + offset;
+        result.selectionLength = static_cast<int>(placeholder.size());
+    }
+    return result;
+}
+
+Offer annotateSignature(const Input& in) {
+    const TSNode function = functionHeaderAt(in);
+    if (isNull(function) || in.position >= startOf(field(function, "body"))) {
+        return std::nullopt;
+    }
+    const TSNode parameters = field(function, "parameters");
+    if (isNull(parameters) || ts_node_has_error(parameters)) {
+        return std::nullopt;
+    }
+    // 舊式型別註解不與行內標註混用 / Do not mix legacy type comments with inline annotations.
+    static const QRegularExpression typeComment(QStringLiteral(R"(#\s*type\s*:)"));
+    const int start = startOf(parameters);
+    if (typeComment.match(in.text.mid(start, startOf(field(function, "body")) - start)).hasMatch()) {
+        return std::nullopt;
+    }
+
+    QList<SourceEdit> edits;
+    bool receiver = isMethod(function);
+    for (const TSNode parameter : namedChildren(parameters)) {
+        if (is(parameter, "comment")) {
+            continue;
+        }
+        const TSNode name = is(parameter, "default_parameter") ? field(parameter, "name") : parameter;
+        const bool skip = receiver && (textOf(in.text, name) == u"self" || textOf(in.text, name) == u"cls");
+        receiver = false;
+        if (skip || !(is(name, "identifier") || is(name, "list_splat_pattern") || is(name, "dictionary_splat_pattern"))) {
+            continue;
+        }
+        const int at = endOf(name);
+        if (is(parameter, "default_parameter") && startOf(field(parameter, "value")) == at + 1) {
+            edits.append({at, at + 1, QStringLiteral(": object = ")});
+        } else {
+            edits.append({at, at, QStringLiteral(": object")});
+        }
+    }
+    if (isNull(field(function, "return_type"))) {
+        const int at = endOf(parameters);
+        const bool init = isMethod(function) && textOf(in.text, field(function, "name")) == u"__init__";
+        edits.append({at, at, init ? QStringLiteral(" -> None") : QStringLiteral(" -> object")});
+    }
+    if (edits.isEmpty()) {
+        return std::nullopt;
+    }
+    return signatureOffer(edits);
+}
+
 Offer generateDocstring(const Input& in) {
     const TSNode function = functionHeaderAt(in);
     if (isNull(function) || !isNull(docstringOf(function))) {
@@ -222,7 +281,7 @@ Offer variadicToParameters(const Input& in) {
 }  // namespace
 
 QList<Offer> docstringIntentions(const Input& in) {
-    return {generateDocstring(in), specifyTypeInDocstring(in), variadicToParameters(in)};
+    return {annotateSignature(in), generateDocstring(in), specifyTypeInDocstring(in), variadicToParameters(in)};
 }
 
 Offer docstringOnEnter(const Input& in, const QString& style) {
