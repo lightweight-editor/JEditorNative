@@ -88,6 +88,10 @@ private:
     bool handleClipboardKey(const QKeyEvent* event);
     bool keepsIdeShortcut(const QKeyEvent* event) const;
     void updateGridSize();
+    /// 字型或縮放改變：重算格子大小 / The font or zoom changed: recompute the cell size.
+    void applyFont();
+    /// 主題改變：16 色跟著配色的深淺換 / The theme changed: the 16 colours follow the scheme's light or dark.
+    void applyPalette();
 
     void paintLine(QPainter& painter, int lineIndex, int y) const;
     void paintBackgrounds(QPainter& painter, const TermLine& line, qint64 absoluteLine, int y) const;

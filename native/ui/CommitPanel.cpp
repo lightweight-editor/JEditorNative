@@ -52,7 +52,7 @@ QStringList pathsOf(const QList<GitFileStatus>& files) {
 }
 
 QColor colourFor(const GitFileStatus& file) {
-    const Theme& theme = darkTheme();
+    const Theme& theme = currentTheme();
     if (file.conflicted) {
         return theme.errorUnderline;
     }
@@ -90,6 +90,7 @@ QString operationCommand(GitOperation operation) {
 CommitPanel::CommitPanel(GitRepository* repository, QWidget* parent) : QWidget(parent), repository_(repository) {
     buildUi();
     connect(repository_, &GitRepository::statusChanged, this, &CommitPanel::rebuild);
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &CommitPanel::rebuild);
     rebuild();
 }
 
@@ -206,7 +207,7 @@ QTreeWidgetItem* CommitPanel::addGroup(Group group, const QList<int>& indexes) {
         item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
         item->setData(kNameColumn, kEntryRole, index);
         item->setForeground(kNameColumn, colourFor(file));
-        item->setForeground(kDirectoryColumn, darkTheme().mutedForeground);
+        item->setForeground(kDirectoryColumn, currentTheme().mutedForeground);
         item->setToolTip(kNameColumn, file.originalPath.isEmpty() ? file.path : file.originalPath + QStringLiteral(" → ") + file.path);
         item->setCheckState(kNameColumn, userChecks_.value(file.path, defaultChecked) ? Qt::Checked : Qt::Unchecked);
     }

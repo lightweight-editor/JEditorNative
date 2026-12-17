@@ -13,6 +13,8 @@
 #include "ui/LocationsPanel.h"
 #include "ui/LspManager.h"
 #include "ui/ProblemsPanel.h"
+#include "ui/AppearanceMenu.h"
+#include "ui/ElidingLabel.h"
 #include "ui/ProjectView.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/RunPanel.h"
@@ -60,6 +62,8 @@ constexpr qint64 kMaxOpenFileSize = 50LL * 1024 * 1024;
 constexpr int kProjectTreeWidth = 260;
 constexpr int kBottomPanelHeight = 220;
 constexpr double kFirstRunScreenShare = 0.8;
+constexpr double kFirstRunProjectShare = 0.18;
+constexpr double kFirstRunBottomShare = 0.28;
 
 QString readFileText(const QString& path, bool* crlf) {
     QFile file(path);
@@ -354,6 +358,8 @@ void MainWindow::createViewMenu() {
     addAction(view, tr("Hide All Tool Windows"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F12), [this] { toggleAllToolWindows(); });
     view->addSeparator();
     addAction(view, tr("Open in Browser"), QKeySequence(Qt::ALT | Qt::Key_F2), [this] { openInBrowser(); });
+    view->addSeparator();
+    addAppearanceMenu(view, this);
 }
 
 void MainWindow::createHelpMenu() {
@@ -366,10 +372,10 @@ void MainWindow::createHelpMenu() {
 }
 
 void MainWindow::createStatusBar() {
-    positionLabel_ = new QLabel(this);
-    serverLabel_ = new QLabel(this);
-    problemsLabel_ = new QLabel(this);
-    memoryLabel_ = new QLabel(this);
+    positionLabel_ = new ElidingLabel(this);
+    serverLabel_ = new ElidingLabel(this);
+    problemsLabel_ = new ElidingLabel(this);
+    memoryLabel_ = new ElidingLabel(this);
     statusBar()->addPermanentWidget(git_->statusWidget());
     statusBar()->addPermanentWidget(serverLabel_);
     statusBar()->addPermanentWidget(problemsLabel_);
@@ -898,6 +904,10 @@ void MainWindow::restoreLayout() {
             const QSize size(static_cast<int>(available.width() * kFirstRunScreenShare),
                              static_cast<int>(available.height() * kFirstRunScreenShare));
             setGeometry(QStyle::alignedRect(Qt::LeftToRight, Qt::AlignCenter, size, available));
+            // 工具面板跟著視窗大小走，小螢幕與高縮放下編輯區才不會被擠掉
+            // Tool panels follow the window size, so the editor keeps its room on small or scaled screens.
+            resizeDocks({projectDock_}, {static_cast<int>(size.width() * kFirstRunProjectShare)}, Qt::Horizontal);
+            resizeDocks({bottomDock_}, {static_cast<int>(size.height() * kFirstRunBottomShare)}, Qt::Vertical);
         }
     }
     restoreState(settings->value(settings_keys::kWindowState).toByteArray());

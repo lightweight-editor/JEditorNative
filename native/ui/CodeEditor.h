@@ -125,6 +125,7 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     bool viewportEvent(QEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
     bool event(QEvent* event) override;
     void insertFromMimeData(const QMimeData* source) override;
 
@@ -142,6 +143,9 @@ private:
     void updateLineNumberAreaWidth();
     void updateLineNumberArea(const QRect& rect, int dy);
     void refreshExtraSelections();
+    /// 主題或配色換了：重設調色盤、語法格式與所有標示 / The theme or scheme changed: reset palette, syntax formats and marks.
+    void applyTheme();
+    void applyEditorFont();
     void updateBracketMatch();
     void paintLineChange(QPainter& painter, int blockNumber, int top, int bottom) const;
     QString commentPrefix() const;

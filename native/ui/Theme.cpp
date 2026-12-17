@@ -1,110 +1,403 @@
 #include "ui/Theme.h"
 
+#include "core/Settings.h"
+
 #include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QFontDatabase>
 #include <QPalette>
+#include <QStyle>
 #include <QStyleFactory>
+#include <QStyleHints>
+
+#include <algorithm>
 
 namespace je {
 
+static_assert(kSchemeTokenCount == static_cast<int>(TokenStyle::Count), "scheme tokens must follow TokenStyle");
+
 namespace {
 
-QTextCharFormat format(const QColor& color, bool bold = false, bool italic = false) {
-    QTextCharFormat result;
-    result.setForeground(color);
-    if (bold) {
-        result.setFontWeight(QFont::Bold);
+constexpr int kDefaultEditorPointSize = 11;
+constexpr int kMinimumPointSize = 6;
+constexpr int kMaximumPointSize = 72;
+
+// 介面主題：視窗（外框）、面板（清單與樹的底色）、文字、次要文字、強調色、選取，以及預設的編輯器配色。
+// 兩組 Islands 與 Dark、Light、Darcula、High Contrast 的值取自 PyCharm 內建的主題。
+// UI themes: window (the frame), panel (lists and trees), text, muted text, accent, selection and
+// the default editor scheme. Islands, Dark, Light, Darcula and High Contrast carry PyCharm's values.
+struct UiThemeLiteral {
+    const char* id;
+    const char* name;
+    bool dark;
+    QRgb window;
+    QRgb panel;
+    QRgb foreground;
+    QRgb muted;
+    QRgb accent;
+    QRgb selection;
+    const char* scheme;
+};
+
+const UiThemeLiteral kUiThemes[] = {
+    {"islands-dark", "Islands Dark", true, 0x26282c, 0x191a1c, 0xd1d3d9, 0x868a91, 0x3871e1, 0x2a4371, "islands-dark"},
+    {"dark", "Dark", true, 0x2b2d30, 0x2b2d30, 0xdfe1e5, 0x868a91, 0x3574f0, 0x2e436e, "dark"},
+    {"darcula", "Darcula", true, 0x3c3f41, 0x3c3f41, 0xbbbbbb, 0x808080, 0x4b6eaf, 0x4b6eaf, "darcula"},
+    {"high-contrast", "High Contrast", true, 0x000000, 0x000000, 0xffffff, 0xe0861f, 0x1aebff, 0x3333ff, "high-contrast"},
+    {"islands-light", "Islands Light", false, 0xe9eaee, 0xf7f8f9, 0x000000, 0x6c707e, 0x3871e1, 0xd0dffe, "light"},
+    {"light", "Light", false, 0xf7f8fa, 0xffffff, 0x000000, 0x6c707e, 0x3574f0, 0xd4e2ff, "light"},
+    {"paper", "Paper (warm light)", false, 0xeee8d5, 0xfdf6e3, 0x3b3a32, 0x8a8a7a, 0x268bd2, 0xe2d9bc, "solarized-light"},
+};
+
+const UiThemeLiteral& uiThemeLiteral(const QString& id) {
+    for (const UiThemeLiteral& literal : kUiThemes) {
+        if (id == QLatin1StringView(literal.id)) {
+            return literal;
+        }
     }
-    result.setFontItalic(italic);
-    return result;
+    return kUiThemes[0];
 }
 
-void setToken(Theme& theme, TokenStyle style, const QTextCharFormat& value) {
-    theme.tokens[static_cast<std::size_t>(style)] = value;
+QColor rgb(quint32 value) {
+    return QColor::fromRgb(static_cast<QRgb>(value));
 }
 
-Theme makeDarkTheme() {
-    Theme theme;
-    theme.windowBackground = QColor(0x2b, 0x2d, 0x30);
-    theme.panelBackground = QColor(0x2b, 0x2d, 0x30);
-    theme.editorBackground = QColor(0x1e, 0x1f, 0x22);
-    theme.foreground = QColor(0xbc, 0xbe, 0xc4);
-    theme.mutedForeground = QColor(0x86, 0x8a, 0x91);
-    theme.currentLine = QColor(0x26, 0x28, 0x2e);
-    theme.selection = QColor(0x21, 0x42, 0x83);
-    theme.lineNumber = QColor(0x4b, 0x50, 0x59);
-    theme.lineNumberCurrent = QColor(0xa1, 0xa3, 0xab);
-    theme.gutterBackground = QColor(0x1e, 0x1f, 0x22);
-    theme.matchingBracket = QColor(0x43, 0x45, 0x4a);
-    theme.searchHit = QColor(0x32, 0x59, 0x3d);
-    theme.errorUnderline = QColor(0xf7, 0x54, 0x64);
-    theme.warningUnderline = QColor(0xe0, 0xa9, 0x56);
-    theme.infoUnderline = QColor(0x6a, 0x9f, 0xd8);
-    theme.accent = QColor(0x35, 0x74, 0xf0);
-    theme.breakpoint = QColor(0xdb, 0x5c, 0x5c);
-    theme.executionLine = QColor(0x2d, 0x43, 0x6e);
-    theme.vcsAdded = QColor(0x54, 0x91, 0x59);
-    theme.vcsModified = QColor(0x37, 0x5f, 0xad);
-    theme.vcsDeleted = QColor(0x86, 0x8a, 0x91);
-
-    setToken(theme, TokenStyle::Keyword, format(QColor(0xcf, 0x8e, 0x6d)));
-    setToken(theme, TokenStyle::String, format(QColor(0x6a, 0xab, 0x73)));
-    setToken(theme, TokenStyle::Escape, format(QColor(0xcf, 0x8e, 0x6d)));
-    setToken(theme, TokenStyle::Comment, format(QColor(0x7a, 0x7e, 0x85), false, true));
-    setToken(theme, TokenStyle::Number, format(QColor(0x2a, 0xac, 0xb8)));
-    setToken(theme, TokenStyle::Function, format(QColor(0x56, 0xa8, 0xf5)));
-    setToken(theme, TokenStyle::FunctionBuiltin, format(QColor(0x87, 0x88, 0xc6)));
-    setToken(theme, TokenStyle::Decorator, format(QColor(0xb3, 0xae, 0x60)));
-    setToken(theme, TokenStyle::Constant, format(QColor(0xc7, 0x7d, 0xbb)));
-    setToken(theme, TokenStyle::ConstantBuiltin, format(QColor(0xcf, 0x8e, 0x6d)));
-    setToken(theme, TokenStyle::Type, format(QColor(0x2f, 0xba, 0xa3)));
-    setToken(theme, TokenStyle::Property, format(QColor(0xc7, 0x7d, 0xbb)));
-    setToken(theme, TokenStyle::Operator, format(QColor(0xbc, 0xbe, 0xc4)));
-    setToken(theme, TokenStyle::VariableBuiltin, format(QColor(0x94, 0x55, 0x8d)));
-    setToken(theme, TokenStyle::Variable, format(theme.foreground));
-    setToken(theme, TokenStyle::Punctuation, format(QColor(0xcf, 0x8e, 0x6d)));
-    return theme;
+QColor schemeColor(const ColorScheme& scheme, SchemeColor which) {
+    const quint32 value = scheme.color(which);
+    if (value != kNoColor) {
+        return rgb(value);
+    }
+    // 沒設定的顏色用編輯區背景或前景補上 / Unset colours fall back to the editing area's background or text.
+    const bool background = which == SchemeColor::GutterBackground || which == SchemeColor::ConsoleBackground;
+    return rgb(scheme.color(background ? SchemeColor::EditorBackground : SchemeColor::EditorForeground));
 }
 
-}  // namespace
-
-const Theme& darkTheme() {
-    static const Theme theme = makeDarkTheme();
-    return theme;
+// 兩色的中間色，用於交錯列底色 / The colour halfway between two, for alternating rows.
+QColor halfway(const QColor& first, const QColor& second) {
+    return QColor((first.red() + second.red()) / 2, (first.green() + second.green()) / 2, (first.blue() + second.blue()) / 2);
 }
 
-QFont editorFont() {
+QFont defaultEditorFont() {
     static const QStringList preferred = {"JetBrains Mono", "Cascadia Mono", "Consolas", "DejaVu Sans Mono", "Menlo"};
     const QStringList families = QFontDatabase::families();
     for (const QString& family : preferred) {
         if (families.contains(family)) {
             QFont font(family);
-            font.setPointSize(11);
+            font.setPointSize(kDefaultEditorPointSize);
             font.setStyleHint(QFont::Monospace);
             return font;
         }
     }
     QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
-    font.setPointSize(11);
+    font.setPointSize(kDefaultEditorPointSize);
     return font;
 }
 
+// 程式啟動時的系統介面字型，使用者清掉自訂字型時回到它 / The system UI font at start-up, restored when the user clears theirs.
+QFont& systemUiFont() {
+    static QFont font = QApplication::font();
+    return font;
+}
+
+QString styleKey(const QString& id) {
+    if (id == QStringLiteral("windows11")) {
+        return QStringLiteral("windows11");
+    }
+    return id == QStringLiteral("windows") ? QStringLiteral("Windows") : QStringLiteral("Fusion");
+}
+
+}  // namespace
+
+TokenFormats tokenFormatsFor(const ColorScheme& scheme) {
+    TokenFormats formats;
+    const quint32 text = scheme.color(SchemeColor::EditorForeground);
+    for (std::size_t i = 1; i < formats.size(); ++i) {
+        const SchemeToken& token = scheme.tokens[i];
+        QTextCharFormat format;
+        format.setForeground(rgb(token.foreground != kNoColor ? token.foreground : text));
+        if (token.background != kNoColor) {
+            format.setBackground(rgb(token.background));
+        }
+        if (token.bold) {
+            format.setFontWeight(QFont::Bold);
+        }
+        format.setFontItalic(token.italic);
+        formats[i] = format;
+    }
+    return formats;
+}
+
+ThemeManager::ThemeManager() : schemes_(builtinColorSchemes()), editorFont_(defaultEditorFont()) {
+    systemUiFont();
+    if (qGuiApp != nullptr) {
+        // 「與作業系統同步」：系統切換深淺色時跟著換 / "Sync with OS": follow the system's light/dark switch.
+        connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &ThemeManager::followSystemScheme);
+    }
+    rebuild();
+}
+
+ThemeManager& ThemeManager::instance() {
+    static ThemeManager* manager = new ThemeManager;
+    return *manager;
+}
+
+QList<UiThemeInfo> ThemeManager::uiThemes() const {
+    QList<UiThemeInfo> themes;
+    for (const UiThemeLiteral& literal : kUiThemes) {
+        themes.append({QLatin1StringView(literal.id), QLatin1StringView(literal.name)});
+    }
+    themes.append({QLatin1StringView(kSystemThemeId), tr("Sync with OS")});
+    return themes;
+}
+
+QList<WidgetStyleInfo> ThemeManager::widgetStyles() const {
+    QList<WidgetStyleInfo> styles = {{QStringLiteral("fusion"), tr("Fusion (flat, follows the theme)")}};
+    const QStringList available = QStyleFactory::keys();
+    if (available.contains(QStringLiteral("windows11"), Qt::CaseInsensitive)) {
+        styles.append({QStringLiteral("windows11"), tr("Windows 11")});
+    }
+    styles.append({QStringLiteral("windows"), tr("Windows Classic")});
+    return styles;
+}
+
+QString ThemeManager::resolvedThemeId() const {
+    if (uiThemeId_ != QLatin1StringView(kSystemThemeId)) {
+        return uiThemeId_;
+    }
+    const bool light = qGuiApp != nullptr && QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Light;
+    return light ? QStringLiteral("islands-light") : QLatin1StringView(kDefaultThemeId);
+}
+
+QString ThemeManager::effectiveSchemeId() const {
+    if (!schemeId_.isEmpty()) {
+        for (const ColorScheme& scheme : schemes_) {
+            if (scheme.id == schemeId_) {
+                return schemeId_;
+            }
+        }
+    }
+    return QLatin1StringView(uiThemeLiteral(resolvedThemeId()).scheme);
+}
+
+void ThemeManager::followSystemScheme() {
+    if (uiThemeId_ == QLatin1StringView(kSystemThemeId)) {
+        rebuild();
+    }
+}
+
+void ThemeManager::rebuild() {
+    const UiThemeLiteral& ui = uiThemeLiteral(resolvedThemeId());
+    const QString schemeId = effectiveSchemeId();
+    const auto found = std::find_if(schemes_.cbegin(), schemes_.cend(), [&schemeId](const ColorScheme& scheme) { return scheme.id == schemeId; });
+    const ColorScheme& scheme = found != schemes_.cend() ? *found : builtinColorSchemes().first();
+    Theme theme;
+    theme.dark = ui.dark;
+    theme.windowBackground = rgb(ui.window);
+    theme.panelBackground = rgb(ui.panel);
+    theme.foreground = rgb(ui.foreground);
+    theme.mutedForeground = rgb(ui.muted);
+    theme.accent = rgb(ui.accent);
+    theme.uiSelection = rgb(ui.selection);
+    theme.editorDark = scheme.dark;
+    theme.editorBackground = schemeColor(scheme, SchemeColor::EditorBackground);
+    theme.editorForeground = schemeColor(scheme, SchemeColor::EditorForeground);
+    theme.currentLine = schemeColor(scheme, SchemeColor::CurrentLine);
+    theme.selection = schemeColor(scheme, SchemeColor::Selection);
+    theme.lineNumber = schemeColor(scheme, SchemeColor::LineNumber);
+    theme.lineNumberCurrent = schemeColor(scheme, SchemeColor::LineNumberCurrent);
+    theme.gutterBackground = schemeColor(scheme, SchemeColor::GutterBackground);
+    theme.matchingBracket = schemeColor(scheme, SchemeColor::MatchingBracket);
+    theme.searchHit = schemeColor(scheme, SchemeColor::SearchHit);
+    theme.errorUnderline = schemeColor(scheme, SchemeColor::ErrorUnderline);
+    theme.warningUnderline = schemeColor(scheme, SchemeColor::WarningUnderline);
+    theme.infoUnderline = schemeColor(scheme, SchemeColor::InfoUnderline);
+    theme.breakpoint = schemeColor(scheme, SchemeColor::Breakpoint);
+    theme.executionLine = schemeColor(scheme, SchemeColor::ExecutionLine);
+    theme.vcsAdded = schemeColor(scheme, SchemeColor::VcsAdded);
+    theme.vcsModified = schemeColor(scheme, SchemeColor::VcsModified);
+    theme.vcsDeleted = schemeColor(scheme, SchemeColor::VcsDeleted);
+    theme.consoleBackground = schemeColor(scheme, SchemeColor::ConsoleBackground);
+    theme.tokens = tokenFormatsFor(scheme);
+    theme_ = theme;
+    applyPalette();
+    emit themeChanged();
+}
+
+void ThemeManager::applyPalette() const {
+    if (auto* app = qobject_cast<QApplication*>(QCoreApplication::instance())) {
+        applyApplicationTheme(*app, theme_);
+    }
+}
+
+void ThemeManager::setUiTheme(const QString& id) {
+    uiThemeId_ = id;
+    openSettings()->setValue(settings_keys::kAppearanceTheme, id);
+    rebuild();
+}
+
+void ThemeManager::setColorScheme(const QString& id) {
+    schemeId_ = id;
+    openSettings()->setValue(settings_keys::kAppearanceScheme, id);
+    rebuild();
+}
+
+void ThemeManager::setWidgetStyle(const QString& id) {
+    styleId_ = id;
+    openSettings()->setValue(settings_keys::kAppearanceStyle, id);
+    QStyle* style = QStyleFactory::create(styleKey(id));
+    if (style == nullptr) {
+        style = QStyleFactory::create(QStringLiteral("Fusion"));
+    }
+    QApplication::setStyle(style);
+    // 換樣式後重新套用調色盤，避免樣式自帶的調色盤蓋掉主題
+    // Re-apply the palette after a style change so the style's own palette does not override the theme.
+    applyPalette();
+    emit themeChanged();
+}
+
+QString ThemeManager::userSchemeDirectory() {
+    return configDirectory() + QStringLiteral("/colors");
+}
+
+QString ThemeManager::registerColorSchemeFile(const QString& path, QString* error) {
+    const std::optional<ColorScheme> scheme = loadColorSchemeFile(path, error);
+    if (!scheme.has_value()) {
+        return {};
+    }
+    schemes_.removeIf([&scheme](const ColorScheme& existing) { return existing.id == scheme->id; });
+    schemes_.append(*scheme);
+    if (effectiveSchemeId() == scheme->id) {
+        rebuild();
+    }
+    return scheme->id;
+}
+
+QString ThemeManager::importColorScheme(const QString& path, QString* error) {
+    const QString directory = userSchemeDirectory();
+    QDir().mkpath(directory);
+    const QString target = QDir(directory).filePath(QFileInfo(path).fileName());
+    if (QFileInfo(target).absoluteFilePath() != QFileInfo(path).absoluteFilePath()) {
+        QFile::remove(target);
+        if (!QFile::copy(path, target)) {
+            if (error != nullptr) {
+                *error = tr("Could not copy %1 into %2").arg(path, directory);
+            }
+            return {};
+        }
+    }
+    return registerColorSchemeFile(target, error);
+}
+
+void ThemeManager::loadUserSchemes() {
+    const QDir directory(userSchemeDirectory());
+    for (const QString& name : directory.entryList({"*.icls", "*.json"}, QDir::Files)) {
+        registerColorSchemeFile(directory.filePath(name));
+    }
+}
+
+QFont ThemeManager::editorFont() const {
+    QFont font = editorFont_;
+    font.setPointSize(std::clamp(editorFont_.pointSize() + zoom_, kMinimumPointSize, kMaximumPointSize));
+    return font;
+}
+
+void ThemeManager::setEditorFont(const QString& family, int pointSize) {
+    QFont font = family.isEmpty() ? defaultEditorFont() : QFont(family);
+    font.setStyleHint(QFont::Monospace);
+    font.setPointSize(pointSize > 0 ? pointSize : kDefaultEditorPointSize);
+    editorFont_ = font;
+    const std::unique_ptr<QSettings> settings = openSettings();
+    settings->setValue(settings_keys::kEditorFontFamily, family);
+    settings->setValue(settings_keys::kEditorFontSize, pointSize);
+    emit editorFontChanged();
+}
+
+void ThemeManager::setUiFont(const QString& family, int pointSize) {
+    QFont font = systemUiFont();
+    if (!family.isEmpty()) {
+        font.setFamily(family);
+    }
+    if (pointSize > 0) {
+        font.setPointSize(pointSize);
+    }
+    QApplication::setFont(font);
+    const std::unique_ptr<QSettings> settings = openSettings();
+    settings->setValue(settings_keys::kUiFontFamily, family);
+    settings->setValue(settings_keys::kUiFontSize, pointSize);
+}
+
+void ThemeManager::zoomIn() {
+    if (editorFont_.pointSize() + zoom_ < kMaximumPointSize) {
+        ++zoom_;
+        emit editorFontChanged();
+    }
+}
+
+void ThemeManager::zoomOut() {
+    if (editorFont_.pointSize() + zoom_ > kMinimumPointSize) {
+        --zoom_;
+        emit editorFontChanged();
+    }
+}
+
+void ThemeManager::resetZoom() {
+    if (zoom_ != 0) {
+        zoom_ = 0;
+        emit editorFontChanged();
+    }
+}
+
+void ThemeManager::restoreFromSettings() {
+    const std::unique_ptr<QSettings> settings = openSettings();
+    uiThemeId_ = settings->value(settings_keys::kAppearanceTheme, QLatin1StringView(kDefaultThemeId)).toString();
+    schemeId_ = settings->value(settings_keys::kAppearanceScheme).toString();
+    const QString style = settings->value(settings_keys::kAppearanceStyle, QLatin1StringView(kDefaultStyleId)).toString();
+    const QString editorFamily = settings->value(settings_keys::kEditorFontFamily).toString();
+    const int editorSize = settings->value(settings_keys::kEditorFontSize, 0).toInt();
+    const QString uiFamily = settings->value(settings_keys::kUiFontFamily).toString();
+    const int uiSize = settings->value(settings_keys::kUiFontSize, 0).toInt();
+    if (!editorFamily.isEmpty() || editorSize > 0) {
+        editorFont_ = editorFamily.isEmpty() ? defaultEditorFont() : QFont(editorFamily);
+        editorFont_.setStyleHint(QFont::Monospace);
+        editorFont_.setPointSize(editorSize > 0 ? editorSize : kDefaultEditorPointSize);
+    }
+    if (!uiFamily.isEmpty() || uiSize > 0) {
+        setUiFont(uiFamily, uiSize);
+    }
+    loadUserSchemes();
+    setWidgetStyle(style);
+    rebuild();
+}
+
+const Theme& currentTheme() {
+    return ThemeManager::instance().theme();
+}
+
+QFont editorFont() {
+    return ThemeManager::instance().editorFont();
+}
+
 void applyApplicationTheme(QApplication& app, const Theme& theme) {
-    app.setStyle(QStyleFactory::create("Fusion"));
-    QPalette palette;
+    // 由按鈕與視窗色推出陰影、邊框等衍生色，深淺主題都自然 / Derive shadows and borders from the button and window colours.
+    QPalette palette(theme.windowBackground, theme.windowBackground);
+    const QColor alternate = halfway(theme.panelBackground, theme.windowBackground);
     palette.setColor(QPalette::Window, theme.windowBackground);
     palette.setColor(QPalette::WindowText, theme.foreground);
-    palette.setColor(QPalette::Base, theme.editorBackground);
-    palette.setColor(QPalette::AlternateBase, theme.panelBackground);
+    palette.setColor(QPalette::Base, theme.panelBackground);
+    palette.setColor(QPalette::AlternateBase, alternate);
     palette.setColor(QPalette::Text, theme.foreground);
     palette.setColor(QPalette::Button, theme.windowBackground);
     palette.setColor(QPalette::ButtonText, theme.foreground);
-    palette.setColor(QPalette::Highlight, theme.selection);
+    palette.setColor(QPalette::BrightText, theme.dark ? QColor(Qt::white) : QColor(Qt::black));
+    palette.setColor(QPalette::Highlight, theme.uiSelection);
     palette.setColor(QPalette::HighlightedText, theme.foreground);
     palette.setColor(QPalette::ToolTipBase, theme.panelBackground);
     palette.setColor(QPalette::ToolTipText, theme.foreground);
     palette.setColor(QPalette::PlaceholderText, theme.mutedForeground);
     palette.setColor(QPalette::Link, theme.accent);
+    palette.setColor(QPalette::Accent, theme.accent);
     palette.setColor(QPalette::Disabled, QPalette::Text, theme.mutedForeground);
     palette.setColor(QPalette::Disabled, QPalette::WindowText, theme.mutedForeground);
     palette.setColor(QPalette::Disabled, QPalette::ButtonText, theme.mutedForeground);

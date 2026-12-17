@@ -44,6 +44,12 @@ constexpr std::array<QRgb, 16> kAnsiPalette = {
     0xff000000, 0xfff0524f, 0xff5c962c, 0xffa68a0d, 0xff3993d4, 0xffa771bf, 0xff00a3a3, 0xff808080,
     0xff595959, 0xffff4050, 0xff4fc414, 0xffe5bf00, 0xff1fb0ff, 0xffed7eed, 0xff00e5e5, 0xffffffff,
 };
+// 淺色配色用的 16 色：白色與亮色調深，在白底上才看得見
+// The 16 colours for light schemes: white and the bright colours are darkened to stay visible on white.
+constexpr std::array<QRgb, 16> kAnsiPaletteLight = {
+    0xff000000, 0xffc4313a, 0xff3b7d1c, 0xff8a6c00, 0xff1f6fb5, 0xff8a4ba3, 0xff007a7a, 0xff6c707e,
+    0xff494b57, 0xffe0303f, 0xff2f8f0f, 0xff9c7c00, 0xff1a5fd6, 0xffb03ab0, 0xff00898a, 0xff27282e,
+};
 
 int cubeLevel(int value) {
     return value == 0 ? 0 : kCubeFirstLevel + value * kCubeLevelStep;
@@ -67,20 +73,10 @@ TerminalWidget::TerminalWidget(QWidget* parent)
     // 每次都畫滿整個區域，不必先清背景 / Every paint covers its whole area, so no background erase first.
     viewport()->setAttribute(Qt::WA_OpaquePaintEvent);
     viewport()->setCursor(Qt::IBeamCursor);
-    const QFont base = editorFont();
-    for (int index = 0; index < static_cast<int>(fonts_.size()); ++index) {
-        QFont font = base;
-        font.setBold((index & kFontBold) != 0);
-        font.setItalic((index & kFontItalic) != 0);
-        fonts_[static_cast<std::size_t>(index)] = font;
-    }
-    const QFontMetrics metrics(base);
-    cellWidth_ = std::max(1, metrics.horizontalAdvance(u'M'));
-    cellHeight_ = std::max(1, metrics.height());
-    ascent_ = metrics.ascent();
-    for (std::size_t index = 0; index < palette_.size(); ++index) {
-        palette_[index] = QColor::fromRgb(kAnsiPalette[index]);
-    }
+    applyFont();
+    applyPalette();
+    connect(&ThemeManager::instance(), &ThemeManager::editorFontChanged, this, &TerminalWidget::applyFont);
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &TerminalWidget::applyPalette);
     repaintTimer_->setSingleShot(true);
     repaintTimer_->setInterval(kRepaintDelayMs);
     connect(repaintTimer_, &QTimer::timeout, this, &TerminalWidget::repaintDirty);
@@ -195,6 +191,32 @@ void TerminalWidget::scrollToBottom() {
 }
 
 void TerminalWidget::scrollContentsBy(int, int) {
+    viewport()->update();
+}
+
+void TerminalWidget::applyFont() {
+    const QFont base = editorFont();
+    for (int index = 0; index < static_cast<int>(fonts_.size()); ++index) {
+        QFont font = base;
+        font.setBold((index & kFontBold) != 0);
+        font.setItalic((index & kFontItalic) != 0);
+        fonts_[static_cast<std::size_t>(index)] = font;
+    }
+    const QFontMetrics metrics(base);
+    cellWidth_ = std::max(1, metrics.horizontalAdvance(u'M'));
+    cellHeight_ = std::max(1, metrics.height());
+    ascent_ = metrics.ascent();
+    if (started_) {
+        updateGridSize();
+    }
+    viewport()->update();
+}
+
+void TerminalWidget::applyPalette() {
+    const std::array<QRgb, 16>& colours = currentTheme().editorDark ? kAnsiPalette : kAnsiPaletteLight;
+    for (std::size_t index = 0; index < palette_.size(); ++index) {
+        palette_[index] = QColor::fromRgb(colours[index]);
+    }
     viewport()->update();
 }
 
@@ -468,10 +490,10 @@ void TerminalWidget::focusOutEvent(QFocusEvent* event) {
 // ---- 繪製 / Painting ----
 
 QColor TerminalWidget::color(TermColor value, bool foreground, bool bold) const {
-    const Theme& theme = darkTheme();
+    const Theme& theme = currentTheme();
     switch (value.kind()) {
     case TermColor::Kind::Default:
-        return foreground ? theme.foreground : theme.editorBackground;
+        return foreground ? theme.editorForeground : theme.consoleBackground;
     case TermColor::Kind::Rgb:
         return QColor::fromRgb(value.rgb());
     case TermColor::Kind::Indexed:
@@ -499,7 +521,7 @@ TerminalWidget::CellColors TerminalWidget::colorsFor(const TermCell& cell, bool 
         std::swap(colors.foreground, colors.background);
     }
     if (selected) {
-        colors.background = darkTheme().selection;
+        colors.background = currentTheme().selection;
     }
     return colors;
 }
@@ -512,7 +534,7 @@ const QFont& TerminalWidget::fontFor(quint8 flags) const {
 void TerminalWidget::paintEvent(QPaintEvent* event) {
     QPainter painter(viewport());
     const QRect area = event->rect();
-    painter.fillRect(area, darkTheme().editorBackground);
+    painter.fillRect(area, currentTheme().consoleBackground);
     const int top = verticalScrollBar()->value();
     const int firstRow = area.top() / cellHeight_;
     const int lastRow = area.bottom() / cellHeight_;
@@ -532,7 +554,7 @@ void TerminalWidget::paintLine(QPainter& painter, int lineIndex, int y) const {
 }
 
 void TerminalWidget::paintBackgrounds(QPainter& painter, const TermLine& line, qint64 absoluteLine, int y) const {
-    const QColor background = darkTheme().editorBackground;
+    const QColor background = currentTheme().consoleBackground;
     const int count = static_cast<int>(line.cells.size());
     int runStart = 0;
     QColor runColor = background;
@@ -608,7 +630,7 @@ void TerminalWidget::paintCursor(QPainter& painter) const {
         return;
     }
     const QRect rect = cursorRect();
-    const QColor cursorColor = darkTheme().foreground;
+    const QColor cursorColor = currentTheme().editorForeground;
     if (!hasFocus()) {
         painter.setPen(cursorColor);
         painter.drawRect(rect.adjusted(0, 0, -1, -1));
@@ -619,7 +641,7 @@ void TerminalWidget::paintCursor(QPainter& painter) const {
     const auto column = static_cast<std::size_t>(screen_.cursorColumn());
     if (column < line.cells.size() && line.cells[column].ch != U' ') {
         painter.setFont(fontFor(line.cells[column].flags));
-        painter.setPen(darkTheme().editorBackground);
+        painter.setPen(currentTheme().consoleBackground);
         painter.drawText(rect.left(), rect.top() + ascent_, cellString(line.cells[column].ch));
     }
 }

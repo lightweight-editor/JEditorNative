@@ -1,5 +1,6 @@
 #include "app/Application.h"
 
+#include "core/Settings.h"
 #include "ui/MainWindow.h"
 #include "ui/Theme.h"
 
@@ -13,7 +14,25 @@ const char* applicationVersion() {
     return JEDITOR_VERSION;
 }
 
+namespace {
+
+// 介面縮放要在 QApplication 建立前設定；使用者自己設了 QT_SCALE_FACTOR 時尊重它，"auto" 交給 Qt 依螢幕 DPI 處理
+// The UI scale must be set before QApplication exists. A QT_SCALE_FACTOR the user set is respected,
+// and "auto" leaves it to Qt's per-monitor DPI handling.
+void applyUiScale() {
+    if (qEnvironmentVariableIsSet("QT_SCALE_FACTOR")) {
+        return;
+    }
+    const std::optional<double> scale = parseUiScale(openSettings()->value(settings_keys::kUiScale).toString());
+    if (scale.has_value()) {
+        qputenv("QT_SCALE_FACTOR", QByteArray::number(*scale));
+    }
+}
+
+}  // namespace
+
 int runApplication(int& argc, char** argv) {
+    applyUiScale();
 #ifdef Q_OS_WIN
     // Windows 上預設用 GDI 字型引擎：顯示中日韓文字時，DirectWrite 的字型備援多吃約 35 MB 私有記憶體、
     // 啟動的 CPU 也多一倍；畫面在一般縮放下看不出差別。要彩色表情符號等 DirectWrite 功能時設
@@ -30,7 +49,8 @@ int runApplication(int& argc, char** argv) {
     QApplication::setApplicationName(QStringLiteral("JEditorNative"));
     QApplication::setOrganizationName(QStringLiteral("JEditorNative"));
     QApplication::setApplicationVersion(QStringLiteral(JEDITOR_VERSION));
-    applyApplicationTheme(app, darkTheme());
+    // 主題、配色、元件樣式與字型都從設定讀出 / Theme, colour scheme, widget style and fonts come from the settings.
+    ThemeManager::instance().restoreFromSettings();
 
     MainWindow window;
     const QStringList arguments = QApplication::arguments();

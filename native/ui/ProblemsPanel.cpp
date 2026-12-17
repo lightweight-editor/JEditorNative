@@ -47,6 +47,7 @@ ProblemsPanel::ProblemsPanel(LspManager* manager, QWidget* parent)
     tree_->setUniformRowHeights(true);
     connect(tree_, &QTreeWidget::itemActivated, this, &ProblemsPanel::onItemActivated);
     connect(manager_, &LspManager::diagnosticsChanged, this, &ProblemsPanel::scheduleRefresh);
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &ProblemsPanel::scheduleRefresh);
 }
 
 void ProblemsPanel::scheduleRefresh() {
@@ -62,7 +63,7 @@ void ProblemsPanel::scheduleRefresh() {
 
 void ProblemsPanel::refresh() {
     tree_->clear();
-    const Theme& theme = darkTheme();
+    const Theme& theme = currentTheme();
     const QDir root(manager_->projectRoot());
     QStringList paths = manager_->diagnosedPaths();
     paths.sort(Qt::CaseInsensitive);
