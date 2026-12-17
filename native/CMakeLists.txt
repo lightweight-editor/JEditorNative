@@ -57,6 +57,7 @@ add_library(jeditor_core STATIC
     core/TodoScan.cpp
     core/PytestResults.cpp
     core/ColorScheme.cpp
+    core/Comparison.cpp
     core/GitParse.cpp
     core/GitRepository.cpp
     core/PtyProcess.cpp
