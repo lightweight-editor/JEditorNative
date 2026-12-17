@@ -1,7 +1,9 @@
 #include "core/Coverage.h"
 
+#include "core/LspTypes.h"
+
 #include <QDir>
-#include <QFileInfo>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -14,10 +16,18 @@ namespace je {
 
 namespace {
 
+constexpr qint64 kMaxReportSize = 8 * 1024 * 1024;
+constexpr int kMaxRows = 50000;
+constexpr int kMaxDepth = 64;
+constexpr int kMaxLine = 1024 * 1024;
+constexpr int kMaxMarks = 4 * 1024 * 1024;
+
 QSet<int> lineSet(const QJsonValue& value) {
     QSet<int> lines;
     for (const QJsonValue& line : value.toArray()) {
-        lines.insert(line.toInt());
+        if (const int number = line.toInt(); number > 0) {
+            lines.insert(number);
+        }
     }
     return lines;
 }
@@ -30,7 +40,8 @@ FileCoverage parseFile(const QString& path, const QJsonObject& object) {
     // missing_branches 是 [來源行, 目的行]；來源行就是「部分覆蓋」的行
     // missing_branches are [from, to] pairs; the from line is the partially covered one.
     for (const QJsonValue& branch : object.value("missing_branches").toArray()) {
-        const int from = branch.toArray().at(0).toInt();
+        const auto pair = branch.toArray();
+        const int from = pair.isEmpty() ? 0 : pair.first().toInt();
         if (from > 0) {
             file.partial.insert(from);
         }
@@ -61,17 +72,17 @@ CoverageReport parseCoverageJson(const QByteArray& json, const QString& root) {
 }
 
 QList<CoverageMark> coverageMarks(const FileCoverage& file, int lineCount) {
-    QList<CoverageMark> marks(std::max(0, lineCount), CoverageMark::None);
-    for (int line = 1; line <= lineCount; ++line) {
-        CoverageMark& mark = marks[line - 1];
-        if (file.missing.contains(line)) {
-            mark = CoverageMark::Missing;
-        } else if (file.partial.contains(line)) {
-            mark = CoverageMark::Partial;
-        } else if (file.executed.contains(line)) {
-            mark = CoverageMark::Covered;
+    QList<CoverageMark> marks(std::clamp(lineCount, 0, kMaxLine), CoverageMark::None);
+    const auto apply = [&marks](const QSet<int>& lines, CoverageMark mark) {
+        for (const int line : lines) {
+            if (line > 0 && line <= marks.size()) {
+                marks[line - 1] = mark;
+            }
         }
-    }
+    };
+    apply(file.executed, CoverageMark::Covered);
+    apply(file.partial, CoverageMark::Partial);
+    apply(file.missing, CoverageMark::Missing);
     return marks;
 }
 
@@ -86,10 +97,16 @@ QList<CoverageRow> coverageTree(const CoverageReport& report, const QString& roo
     const QDir rootDir(root);
     for (const FileCoverage& file : report.files) {
         const QString relative = rootDir.relativeFilePath(file.path);
+        if (relative.count(u'/') >= kMaxDepth) {
+            return {};
+        }
         QStringList parts = relative.split(u'/');
         for (qsizetype depth = 0; depth < parts.size(); ++depth) {
             const QString key = parts.mid(0, depth + 1).join(u'/');
             CoverageRow& row = rows[key];
+            if (rows.size() > kMaxRows) {
+                return {};
+            }
             row.path = key;
             row.directory = depth + 1 < parts.size();
             row.depth = static_cast<int>(depth);
@@ -113,11 +130,97 @@ QList<CoverageRow> coverageTree(const CoverageReport& report, const QString& roo
             if (aDir != bDir) {
                 return aDir;
             }
-            return a[i].compare(b[i], Qt::CaseInsensitive) < 0;
+            const int order = a[i].compare(b[i], Qt::CaseInsensitive);
+            return order == 0 ? a[i] < b[i] : order < 0;
         }
         return a.size() < b.size();
     });
     return sorted;
+}
+
+namespace {
+
+void indexRows(CoverageSnapshot& snapshot, const CoverageReport& report, const QList<CoverageRow>& rows) {
+    snapshot.nodes.reserve(1 + rows.size());
+    CoverageRow totals{{}, true, 0, report.statements, report.coveredStatements, report.branches, report.coveredBranches};
+    snapshot.nodes.append(CoverageNode{totals});
+    QList<int> parents{0};
+    for (const auto& row : rows) {
+        parents.resize(row.depth + 1);
+        const int parent = parents.last();
+        const int index = static_cast<int>(snapshot.nodes.size());
+        auto& children = snapshot.nodes[parent].children;
+        const int position = static_cast<int>(children.size());
+        children.append(index);
+        snapshot.nodes.append({row, parent, position});
+        if (row.directory) {
+            parents.append(index);
+        }
+    }
+}
+
+void buildMarks(CoverageSnapshot& snapshot, const CoverageReport& report, const std::atomic_bool& cancel) {
+    int remaining = kMaxMarks;
+    for (const auto& node : std::as_const(snapshot.nodes)) {
+        if (cancel.load()) {
+            return;
+        }
+        if (node.row.directory) {
+            continue;
+        }
+        const auto path = QDir::cleanPath(QDir(snapshot.root).filePath(node.row.path));
+        const auto file = report.files.constFind(path);
+        if (file == report.files.cend()) {
+            continue;
+        }
+        int lastLine = 0;
+        for (const auto* lines : {&file->executed, &file->missing, &file->partial}) {
+            for (const int line : *lines) {
+                lastLine = std::max(lastLine, line);
+            }
+        }
+        auto marks = coverageMarks(*file, std::min(lastLine, remaining));
+        if (lastLine > marks.size()) {
+            snapshot.limited = true;
+        }
+        remaining -= static_cast<int>(marks.size());
+        if (!marks.isEmpty()) {
+            snapshot.marks.insert(pathKey(path), std::move(marks));
+        }
+    }
+}
+
+}  // namespace
+
+CoverageSnapshot readCoverageSnapshot(const QString& filePath, const QString& workingDirectory,
+                                      const QString& projectRoot, const std::atomic_bool& cancel) {
+    CoverageSnapshot result;
+    QFile file(filePath);
+    if (cancel.load() || !file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    const auto bytes = file.read(kMaxReportSize + 1);
+    if (bytes.size() > kMaxReportSize) {
+        result.state = CoverageSnapshot::State::TooLarge;
+        return result;
+    }
+    const auto report = parseCoverageJson(bytes, workingDirectory);
+    if (cancel.load() || report.isEmpty()) {
+        return {};
+    }
+    result.root = projectRoot.isEmpty() ? workingDirectory : projectRoot;
+    const auto rows = coverageTree(report, result.root);
+    if (rows.isEmpty()) {
+        result.state = CoverageSnapshot::State::TooLarge;
+        return result;
+    }
+    indexRows(result, report, rows);
+    buildMarks(result, report, cancel);
+    if (cancel.load()) {
+        return {};
+    }
+    result.state = CoverageSnapshot::State::Ready;
+    return result;
 }
 
 RunCommand withCoverage(const RunConfig& config, RunCommand command, const QString& dataFile) {

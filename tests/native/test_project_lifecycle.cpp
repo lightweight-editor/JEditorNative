@@ -1,6 +1,8 @@
 #include "core/Coverage.h"
 #include "core/ProjectLifecycle.h"
 
+#include <QFile>
+#include <QTemporaryDir>
 #include <QSet>
 #include <QtTest>
 
@@ -93,6 +95,46 @@ private slots:
         QCOMPARE(marks[6], je::CoverageMark::Missing);
         QCOMPARE(je::coveragePercent(1, 4), 25.0);
         QCOMPARE(je::coveragePercent(0, 0), -1.0);
+    }
+
+    void aSingleExtremeLineCannotAllocateAnUnboundedGutter() {
+        je::FileCoverage file;
+        constexpr int kOutlier = 4 * 1024 * 1024 + 1;
+        file.executed.insert(2);
+        file.missing.insert(kOutlier);
+        const auto marks = je::coverageMarks(file, kOutlier);
+        QVERIFY(marks.size() < kOutlier);
+        QCOMPARE(marks.at(1), je::CoverageMark::Covered);
+    }
+
+    void snapshotsIndexPathsDiscardCancelledWorkAndBoundInput() {
+        QTemporaryDir root;
+        QFile json(root.filePath("coverage.json"));
+        QVERIFY(json.open(QIODevice::WriteOnly));
+        json.write(kCoverageJson);
+        json.close();
+        std::atomic_bool cancel = false;
+        const auto read = [&] { return je::readCoverageSnapshot(json.fileName(), root.filePath("src"), root.path(), cancel); };
+        auto snapshot = read();
+        QCOMPARE(snapshot.state, je::CoverageSnapshot::State::Ready);
+        QCOMPARE(snapshot.nodes.size(), 5);
+        QCOMPARE(snapshot.nodes.at(0).row.statements, 6);
+        QCOMPARE(snapshot.nodes.at(1).row.path, QString("src"));
+        QCOMPARE(snapshot.nodes.at(1).children, (QList<int>{2, 4}));
+        QCOMPARE(snapshot.nodes.at(3).parent, 2);
+        QCOMPARE(snapshot.nodes.at(4).position, 1);
+        QCOMPARE(snapshot.marks.size(), 2);
+        cancel.store(true);
+        QCOMPARE(read().state, je::CoverageSnapshot::State::Empty);
+        cancel.store(false);
+        QVERIFY(json.open(QIODevice::WriteOnly));
+        json.write(R"j({"files":{"a.py":{"executed_lines":[1,2147483647],"missing_branches":[[]]}}})j");
+        json.close();
+        snapshot = read();
+        QVERIFY(snapshot.limited);
+        QCOMPARE(snapshot.marks.cbegin()->first(), je::CoverageMark::Covered);
+        QVERIFY(json.resize(9 * 1024 * 1024));
+        QCOMPARE(read().state, je::CoverageSnapshot::State::TooLarge);
     }
 
     void theCoverageTreeSumsFolders() {

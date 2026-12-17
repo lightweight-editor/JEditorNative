@@ -8,6 +8,8 @@
 #include <QSet>
 #include <QString>
 
+#include <atomic>
+
 namespace je {
 
 /// 一個檔案的覆蓋結果（行號從 1 起算，和 coverage.py 一致）。
@@ -61,6 +63,27 @@ struct CoverageRow {
 /// 依資料夾彙總，資料夾在前、依名稱排序，路徑相對於 root。
 /// Summarise by folder, folders first, sorted by name, with paths relative to root.
 QList<CoverageRow> coverageTree(const CoverageReport& report, const QString& root);
+
+/// 報表樹的索引在工作執行緒建好，視窗只查詢可見的儲存格。第一列是隱藏的根。
+/// Build the tree index off-thread. The view only requests visible cells. Row zero is the hidden root.
+struct CoverageNode {
+    CoverageRow row;
+    int parent = 0;
+    int position = 0;
+    QList<int> children;
+};
+
+struct CoverageSnapshot {
+    enum class State { Empty, TooLarge, Ready };
+    State state = State::Empty;
+    QString root;
+    QList<CoverageNode> nodes;
+    QHash<QString, QList<CoverageMark>> marks;
+    bool limited = false;
+};
+
+CoverageSnapshot readCoverageSnapshot(const QString& filePath, const QString& workingDirectory,
+                                      const QString& projectRoot, const std::atomic_bool& cancel);
 
 /// 把一般的執行指令改成在 coverage.py 底下執行（保留直譯器選項，加上分支覆蓋與資料檔）。
 /// Turn a run command into one that runs under coverage.py, keeping the interpreter options and
