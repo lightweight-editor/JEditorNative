@@ -17,6 +17,7 @@
 #include "ui/GitExtras.h"
 #include "ui/GitIntegration.h"
 #include "ui/GitLogPanel.h"
+#include "ui/JsonPathPanel.h"
 #include "ui/LocalHistoryDialog.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/RunPanel.h"
@@ -168,6 +169,17 @@ void MainWindow::addToolActions() {
     addAction(tools, tr("Execute Selection in Python Console"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_E), [this] { executeInPythonConsole(); });
     addPerformanceActions(runMenu, tools);
     addAction(tools, tr("Remote Hosts"), QKeySequence(), [this] { showRemoteHosts(); });
+    auto* jsonPath = addAction(tools, tr("JSONPath"), {}, [this] {
+        auto* panel = findChild<JsonPathPanel*>();
+        if (!panel) {
+            panel = new JsonPathPanel(bottomTabs_);
+            bottomTabs_->addTab(panel, tr("JSONPath"));
+            panel->followEditors(tabs_, split_, [this] { return currentEditor(); });
+        }
+        showBottomPanel(panel);
+        panel->focusQuery();
+    });
+    jsonPath->setObjectName(QStringLiteral("jsonPathAction"));
     addAction(tools, tr("Database"), QKeySequence(), [this] {
         auto* panel = findChild<DatabasePanel*>();
         if (!panel) {

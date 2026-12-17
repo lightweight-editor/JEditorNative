@@ -163,6 +163,7 @@ add_library(jeditor_ui STATIC
     ui/CodeVision.cpp
     ui/LargeFileEditor.cpp
     ui/DatabasePanel.cpp
+    ui/JsonPathPanel.cpp
     ui/DatabaseSettingsPage.cpp
     ui/RemoteInterpretersPage.cpp
     ui/RemoteHostsPanel.cpp
