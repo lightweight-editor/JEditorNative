@@ -2,26 +2,19 @@
 
 #include "core/FileIndex.h"
 #include "core/TodoScan.h"
+#include "ui/LocationsPanel.h"
 
 #include <QDir>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QToolButton>
-#include <QTreeWidget>
 #include <QVBoxLayout>
 
 namespace je {
 
-namespace {
-
-constexpr int kPathRole = Qt::UserRole + 1;
-constexpr int kLineRole = Qt::UserRole + 2;
-constexpr int kColumnRole = Qt::UserRole + 3;
-
-}  // namespace
-
 TodoPanel::TodoPanel(FileIndex* index, QWidget* parent)
-    : QWidget(parent), index_(index), search_(new ProjectSearch(this)), tree_(new QTreeWidget(this)), summary_(new QLabel(this)) {
+    : QWidget(parent), index_(index), search_(new ProjectSearch(this)), results_(new LocationsPanel(this)),
+      summary_(new QLabel(this)) {
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(4, 2, 4, 2);
     auto* refreshButton = new QToolButton(this);
@@ -32,24 +25,23 @@ TodoPanel::TodoPanel(FileIndex* index, QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addLayout(bar);
-    layout->addWidget(tree_);
-    tree_->setHeaderHidden(true);
-    tree_->setUniformRowHeights(true);
+    layout->addWidget(results_);
+    connect(results_, &LocationsPanel::locationActivated, this, &TodoPanel::locationActivated);
     connect(refreshButton, &QToolButton::clicked, this, &TodoPanel::refresh);
+    search_->setTaskTitle(tr("TODO"));
     connect(search_, &ProjectSearch::finished, this, &TodoPanel::showHits);
-    connect(index_, &FileIndex::projectChanged, this, [this] {
+    connect(search_, &ProjectSearch::cancelled, this, [this] {
+        summary_->setText(tr("Search cancelled"));
+        stale_ = true;
+    });
+    connect(index_, &FileIndex::cancelled, this, [this] { summary_->setText(tr("Indexing cancelled")); });
+    connect(index_, &FileIndex::rebuilding, this, [this] {
         search_->cancel();
-        tree_->clear();
+        results_->clear();
         summary_->clear();
         stale_ = true;
     });
     connect(index_, &FileIndex::ready, this, &TodoPanel::markStale);
-    connect(tree_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
-        if (item->data(0, kLineRole).isValid()) {
-            emit locationActivated(item->data(0, kPathRole).toString(), item->data(0, kLineRole).toInt(),
-                                   item->data(0, kColumnRole).toInt());
-        }
-    });
 }
 
 void TodoPanel::markStale() {
@@ -68,35 +60,30 @@ void TodoPanel::showEvent(QShowEvent* event) {
 
 void TodoPanel::refresh() {
     if (!index_->isReady()) {
+        if (index_->root().isEmpty()) {
+            return;
+        }
+        if (!index_->isIndexing()) {
+            index_->rebuild(index_->root(), index_->excluded());
+        }
         summary_->setText(tr("Indexing project files…"));
         return;
     }
     stale_ = false;
+    results_->clear();
     summary_->setText(tr("Searching…"));
     search_->start(index_->root(), index_->files(), todoPattern(), {{}, {}, true});
 }
 
 void TodoPanel::showHits(const QList<SearchHit>& hits, bool truncated) {
-    tree_->setUpdatesEnabled(false);
-    tree_->clear();
-    QTreeWidgetItem* fileItem = nullptr;
-    QString currentPath;
-    int count = 0;
+    QList<LocationItem> items;
+    items.reserve(hits.size());
     const QDir root(index_->root());
-    for (const SearchHit& hit : hits) {
-        if (hit.path != currentPath) {
-            currentPath = hit.path;
-            // 搜尋結果的路徑相對於專案根目錄 / Search hits carry paths relative to the project root.
-            fileItem = new QTreeWidgetItem(tree_, {hit.path});
-        }
-        auto* item = new QTreeWidgetItem(fileItem, {QStringLiteral("%1: %2").arg(hit.line + 1).arg(hit.lineText.trimmed())});
-        item->setData(0, kPathRole, root.filePath(hit.path));
-        item->setData(0, kLineRole, hit.line);
-        item->setData(0, kColumnRole, hit.column);
-        ++count;
+    for (const auto& hit : hits) {
+        items.append({root.filePath(hit.path), hit.line, hit.column, hit.length, hit.lineText});
     }
-    tree_->expandAll();
-    tree_->setUpdatesEnabled(true);
+    results_->setLocations({}, items, index_->root());
+    const int count = static_cast<int>(items.size());
     summary_->setText(truncated ? tr("%n item(s), list truncated", nullptr, count) : tr("%n item(s)", nullptr, count));
 }
 

@@ -5,11 +5,11 @@
 #include <QWidget>
 
 class QLabel;
-class QTreeWidget;
 
 namespace je {
 
 class FileIndex;
+class LocationsPanel;
 
 /// TODO 工具視窗：在背景執行緒找專案裡註解中的 TODO 與 FIXME，依檔案分組。只在打開或按重新整理時搜尋。
 /// The TODO tool window: finds TODO and FIXME in the project's comments on a worker thread, grouped
@@ -35,7 +35,7 @@ private:
 
     FileIndex* index_;
     ProjectSearch* search_;
-    QTreeWidget* tree_;
+    LocationsPanel* results_;
     QLabel* summary_;
     bool stale_ = true;
 };

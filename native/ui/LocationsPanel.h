@@ -1,10 +1,12 @@
 #pragma once
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QWidget>
 
 class QLabel;
+class QTimer;
 class QTreeWidget;
 class QTreeWidgetItem;
 
@@ -35,10 +37,16 @@ signals:
     void locationActivated(const QString& path, int line, int column);
 
 private:
+    void renderBatch();
     void onItemActivated(QTreeWidgetItem* item);
 
     QLabel* title_;
     QTreeWidget* tree_;
+    QTimer* render_;
+    QList<LocationItem> pending_;
+    qsizetype next_ = 0;
+    QString root_;
+    QHash<QString, QTreeWidgetItem*> files_;
 };
 
 }  // namespace je
