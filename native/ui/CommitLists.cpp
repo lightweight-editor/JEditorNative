@@ -314,7 +314,9 @@ void CommitPanel::rebuild() {
         loaded_ = true;
         lists_ = next->lists;
         refreshNames(next->visibleList);
-        if (next->reconciled) {
+        // 只有一份清單時，每個路徑的歸屬已確定，首次載入大型倉庫不必寫出整份狀態。
+        // A sole list implies every assignment. Avoid writing the full status on first opening a large project.
+        if (next->reconciled && lists_.names().size() > 1) {
             saveLists();
         }
         model_->reset(std::move(*next));
@@ -345,6 +347,7 @@ void CommitPanel::updateControls() {
     listActions_->setEnabled(available);
     options_->setEnabled(loaded_ && !running_);
     tree_->setEnabled(loaded_ && !running_);
+    amend_->setEnabled(!running_);
     commitButton_->setEnabled(available && repository_->operation() == GitOperation::None);
     commitPushButton_->setEnabled(commitButton_->isEnabled());
 }

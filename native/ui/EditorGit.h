@@ -4,7 +4,6 @@
 #include <QPointer>
 #include <QString>
 
-
 class QTimer;
 
 namespace je {

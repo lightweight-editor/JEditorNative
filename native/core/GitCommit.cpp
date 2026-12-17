@@ -247,6 +247,11 @@ private:
 
     bool unchanged(const QByteArray& sync) {
         if (result_.committed) {
+            const auto current = readGitSnapshot(real_);
+            if (!current.error.isEmpty() || current.status.branch != request_.branch ||
+                current.operation != GitOperation::None) {
+                return false;
+            }
             QByteArray actual;
             if (!execute(real_, {"rev-parse", "HEAD^{tree}"}, {}, &actual) || actual.trimmed() != tree_.toLatin1()) {
                 return false;

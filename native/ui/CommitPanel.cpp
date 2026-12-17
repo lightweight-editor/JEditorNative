@@ -177,6 +177,9 @@ void CommitPanel::buildUi() {
     message_->installEventFilter(this);
     layout->addWidget(splitter, 1);
     layout->addWidget(buildCommitRow());
+    for (QWidget* control : QList<QWidget*>{listActions_, options_, amend_, commitButton_, commitPushButton_}) {
+        control->installEventFilter(this);
+    }
 }
 
 QWidget* CommitPanel::buildOperationBar() {
@@ -317,6 +320,14 @@ void CommitPanel::commit(bool push, bool stageOnly) {
 }
 
 void CommitPanel::stageFile(const QString& relativePath) {
+    if (rebuilding_ && !running_ && repository_->hasStatus()) {
+        afterRebuild_ = [this, relativePath, expected = repository_->checkpoint()] {
+            if (expected == repository_->checkpoint()) {
+                stageFile(relativePath);
+            }
+        };
+        return;
+    }
     if (!canOperate() || relativePath.isEmpty()) {
         return;
     }
@@ -355,17 +366,24 @@ void CommitPanel::completed(const GitCommitRequest& pending, const GitCommitResu
     emit repository_->commandFinished(result.ok, title, result.output);
     repository_->scheduleRefresh();
     if (!result.ok) {
+        rebuilding_ = result.committed;
         emit message(result.output);
         updateControls();
         return;
     }
     if (result.committed) {
-        for (const auto& patch : result.remaining) {
-            for (const auto& item : pending.files) {
-                if (item.path == patch.path && lists_.afterCommit(patch, item.hunks)) {
-                    saveLists();
-                }
+        QHash<QString, QSet<int>> committed;
+        for (const auto& item : pending.files) {
+            if (!item.hunks.isEmpty()) {
+                committed.insert(item.path, item.hunks);
             }
+        }
+        bool changed = false;
+        for (const auto& patch : result.remaining) {
+            changed |= lists_.afterCommit(patch, committed.value(patch.path));
+        }
+        if (changed) {
+            saveLists();
         }
         rememberMessage(pending.message);
         if (pending.message == message_->toPlainText().trimmed()) {
@@ -410,7 +428,9 @@ void CommitPanel::showMessageHistory() {
 }
 
 void CommitPanel::toggleAmend() {
-    amend_->setChecked(!amend_->isChecked());
+    if (amend_->isEnabled()) {
+        amend_->setChecked(!amend_->isChecked());
+    }
 }
 
 void CommitPanel::rollback(const QList<GitFileStatus>& files) {
