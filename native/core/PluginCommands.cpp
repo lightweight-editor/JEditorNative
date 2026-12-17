@@ -175,6 +175,20 @@ QList<PluginFormatter> parsePluginFormatters(const QJsonArray& array, const QStr
     return formatters;
 }
 
+QList<PluginLanguageServer> parsePluginLanguageServers(const QJsonArray& array, const QString& pluginId, QStringList* warnings) {
+    QList<PluginLanguageServer> servers;
+    for (const QJsonValue& value : array) {
+        const QJsonObject object = value.toObject();
+        const QString language = object.value("language").toString().trimmed();
+        if (language.isEmpty() || !isCommandArray(object.value("command"))) {
+            warnings->append(QStringLiteral("language server: needs a language and a non-empty command array"));
+            continue;
+        }
+        servers.append({pluginId, language, stringList(object.value("command")), parseWhen(object.value("when"))});
+    }
+    return servers;
+}
+
 QList<PluginFileTemplate> parsePluginFileTemplates(const QJsonArray& array, const QString& pluginId, QStringList* warnings) {
     QList<PluginFileTemplate> templates;
     for (const QJsonValue& value : array) {

@@ -47,6 +47,7 @@ struct PluginInfo {
     QList<PluginFormatter> formatters;
     QList<PluginFileTemplate> fileTemplates;
     QList<PluginSetting> settings;
+    QList<PluginLanguageServer> languageServers;
     /// 被略過的項目與原因；外掛其餘部分照常載入 / Skipped entries and why; the rest of the plugin still loads.
     QStringList warnings;
 };
@@ -82,6 +83,7 @@ public:
     QList<PluginCommand> commands() const;
     QList<PluginFormatter> formatters() const;
     QList<PluginFileTemplate> fileTemplates() const;
+    QList<PluginLanguageServer> languageServers() const;
     /// 依 id 找外掛（只找啟用的）/ The enabled plugin with this id, if any.
     const PluginInfo* plugin(const QString& id) const;
 

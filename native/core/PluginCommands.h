@@ -45,6 +45,14 @@ struct PluginFormatter {
     CommandWhen when;
 };
 
+/// 掛在既有語言上的第二個語言伺服器（例如 JavaScript 的 ESLint）/ A second language server attached to an existing language (ESLint for JavaScript, say).
+struct PluginLanguageServer {
+    QString pluginId;
+    QString language;
+    QStringList command;
+    CommandWhen when;
+};
+
 struct PluginFileTemplate {
     QString pluginId;
     QString name;
@@ -65,6 +73,7 @@ QList<PluginCommand> parsePluginCommands(const QJsonArray& array, const QString&
 QList<PluginFormatter> parsePluginFormatters(const QJsonArray& array, const QString& pluginId, QStringList* warnings);
 QList<PluginFileTemplate> parsePluginFileTemplates(const QJsonArray& array, const QString& pluginId, QStringList* warnings);
 QList<PluginSetting> parsePluginSettings(const QJsonArray& array, QStringList* warnings);
+QList<PluginLanguageServer> parsePluginLanguageServers(const QJsonArray& array, const QString& pluginId, QStringList* warnings);
 
 CommandOutput commandOutputFromName(const QString& name, bool* ok);
 

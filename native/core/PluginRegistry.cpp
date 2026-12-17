@@ -74,6 +74,7 @@ std::optional<PluginInfo> parsePluginManifest(const QByteArray& json, const QStr
     info.formatters = parsePluginFormatters(object.value("formatters").toArray(), info.id, &info.warnings);
     info.fileTemplates = parsePluginFileTemplates(object.value("fileTemplates").toArray(), info.id, &info.warnings);
     info.settings = parsePluginSettings(object.value("settings").toArray(), &info.warnings);
+    info.languageServers = parsePluginLanguageServers(object.value("languageServers").toArray(), info.id, &info.warnings);
     return info;
 }
 
@@ -192,6 +193,16 @@ QList<PluginFileTemplate> PluginRegistry::fileTemplates() const {
     for (const PluginInfo& plugin : plugins_) {
         if (plugin.enabled) {
             result.append(plugin.fileTemplates);
+        }
+    }
+    return result;
+}
+
+QList<PluginLanguageServer> PluginRegistry::languageServers() const {
+    QList<PluginLanguageServer> result;
+    for (const PluginInfo& plugin : plugins_) {
+        if (plugin.enabled) {
+            result.append(plugin.languageServers);
         }
     }
     return result;
