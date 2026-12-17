@@ -250,3 +250,21 @@ def test_migration_ignores_locally_rebound_imports(tmp_path):
     )
     plan = invoke(tmp_path, "migrate_type", start=source.index("int"), name="float", extra={"related": True})
     assert set(changes(tmp_path, plan)) == {"app.py"}
+
+
+def test_migration_keeps_unrelated_same_spelling_imported_types(tmp_path):
+    source = "from a import Model\ndef fetch() -> Model:\n    return Model()\n"
+    (tmp_path / "app.py").write_text(source)
+    (tmp_path / "caller.py").write_text("from app import fetch\nfrom b import Model\nrow: Model = fetch()\n")
+    plan = invoke(tmp_path, "migrate_type", start=source.index("fetch"), name="object", extra={"related": True})
+    assert set(changes(tmp_path, plan)) == {"app.py"}
+
+
+def test_migration_imports_a_new_top_level_class_only_for_related_modules(tmp_path):
+    source = "class Result: pass\ndef fetch() -> int:\n    return 1\n"
+    (tmp_path / "app.py").write_text(source)
+    caller = "from app import fetch\nrow: int = fetch()\n"
+    (tmp_path / "client.py").write_text(caller)
+    plan = invoke(tmp_path, "migrate_type", start=source.index("fetch"), name="Result", extra={"related": True})
+    edits = changes(tmp_path, plan)
+    assert edits["client.py"] == "from app import fetch\nfrom app import Result\nrow: Result = fetch()\n"

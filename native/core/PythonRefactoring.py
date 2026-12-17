@@ -725,13 +725,19 @@ def forward_type(node):
     return isinstance(node, ast.Constant) and isinstance(node.value, str)
 
 
-def type_key(node):
+def type_key(module, node):
     if forward_type(node):
         try:
             node = ast.parse(node.value, mode="eval").body
         except SyntaxError:
             return None
-    return ast.dump(node)
+    bindings = []
+    for name in (part for part in ast.walk(node) if isinstance(part, ast.Name)):
+        if name.id in BUILTINS and not module.defines(name.id):
+            bindings.append("builtins." + name.id)
+        else:
+            bindings.append(module.qualified(name))
+    return ast.dump(node), tuple(bindings)
 
 
 def type_names(module, replacement):
@@ -859,13 +865,30 @@ class Migration:
     related: bool
 
 
+def migration_imports(source, module, names):
+    imports = []
+    unresolved = set(names)
+    for cls in source.classes:
+        if cls.name not in names or binding_count(source.tree.body, cls.name) != 1:
+            continue
+        current = module.binding(cls.name)
+        if current and current[0] == source.name + "." + cls.name:
+            unresolved.discard(cls.name)
+        elif not module.defines(cls.name) and "*" not in module.imports:
+            imports.append(f"from {source.name} import {cls.name}\n")
+            unresolved.discard(cls.name)
+    return "".join(imports) + required_imports(source, module, unresolved)
+
+
 def type_edit(module, migration):
     source, decl, replacement = migration.source, migration.declaration, migration.replacement
     annotations = {decl.annotation} if module is source else set()
     if migration.related:
-        old = type_key(decl.annotation)
+        old = type_key(source, decl.annotation)
         annotations.update(
-            annotation for annotation in related_types(source, module, decl) if old and type_key(annotation) == old
+            annotation
+            for annotation in related_types(source, module, decl)
+            if old and type_key(module, annotation) == old
         )
     if not annotations:
         return None
@@ -877,7 +900,7 @@ def type_edit(module, migration):
             raise ValueError("Keep comments outside the type annotation before migrating it.")
         changes.append((start, end, repr(replacement) if forward_type(annotation) else replacement))
     if module is not source:
-        imports = required_imports(source, module, migration.names)
+        imports = migration_imports(source, module, migration.names)
         if imports:
             position = module.import_position()
             changes.append((position, position, imports))
