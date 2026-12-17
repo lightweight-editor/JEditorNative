@@ -54,6 +54,17 @@ public:
     bool canFold() const;
     void requestFoldingRanges(std::function<void(const QList<FoldRange>&)> handler);
 
+    // 重構用的回呼式請求（EditorLspRefactor.cpp）/ Callback requests for refactorings (EditorLspRefactor.cpp).
+    /// 某位置的定義；伺服器沒回應或不支援時 handler 收到空清單 / Definitions at a position; empty when unsupported.
+    void requestDefinition(int position, std::function<void(const QList<LspLocation>&)> handler);
+    /// 某位置的所有參照（不含宣告）；不支援時回傳 false / Every reference at a position, without the declaration.
+    bool requestReferences(int position, std::function<void(const QList<LspLocation>&)> handler);
+    /// 整理 import：伺服器的 source.organizeImports，沒有時交給檢查伺服器，再沒有就是空的編輯。
+    /// Organise imports: the server's source.organizeImports, else the linter's, else an empty edit.
+    void requestOrganizeImports(std::function<void(const QHash<QString, QList<LspTextEdit>>&)> handler);
+    /// 選取範圍的排版；不支援時回傳 false / Format a range; false when unsupported.
+    bool requestRangeFormatting(const LspRange& range, std::function<void(const QList<LspTextEdit>&)> handler);
+
 signals:
     void locationRequested(const QString& path, const je::LspPosition& position);
     void usagesFound(const QString& title, const QList<je::LspLocation>& locations);
@@ -64,7 +75,7 @@ private:
     void setupSignatureHelp();
     void requestSignatureHelp(const QString& triggerCharacter);
     void onSignatureTyped(const QString& text);
-    void chooseCodeAction(const QList<CodeActionEntry>& actions);
+    void chooseCodeAction(const QList<CodeActionEntry>& actions, int primaryCount);
     void applyCodeAction(const CodeActionEntry& action);
     void attach(LspClient* client);
     void openDocument();

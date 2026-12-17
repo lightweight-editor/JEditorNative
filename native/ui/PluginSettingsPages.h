@@ -2,6 +2,7 @@
 
 #include "ui/SettingsPage.h"
 
+class QCheckBox;
 class QTableWidget;
 class QTreeWidget;
 
@@ -47,6 +48,7 @@ private:
     void populate();
 
     QTableWidget* table_;
+    QCheckBox* ruffLinter_;
 };
 
 }  // namespace je
