@@ -48,6 +48,10 @@ bool DapClient::start(const QStringList& command, const QString& workingDirector
         }
     });
     connect(process_, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus) {
+        // 結束時管道裡可能還有最後幾則訊息（例如程式最後的輸出），先讀完再宣告結束
+        // The pipe can still hold the last messages (the program's final output, say) when the
+        // adapter exits: read them before announcing the exit.
+        receive(process_->readAllStandardOutput());
         failPending(QStringLiteral("debug adapter exited"));
         emit exited(exitCode);
     });

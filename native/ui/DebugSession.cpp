@@ -16,7 +16,11 @@ namespace je {
 namespace {
 
 constexpr int kStopTimeoutMs = 3000;
-constexpr int kTerminateGraceMs = 300;
+// terminated 之後等輸出安靜下來才中斷連線：這麼久沒有新輸出就算收完，最多等到上限
+// After terminated, disconnect once the output goes quiet: this long without new output counts as
+// drained, up to the cap.
+constexpr int kDrainQuietMs = 500;
+constexpr int kDrainLimitMs = 3000;
 constexpr int kMaxFrames = 200;
 
 DebugVariable variableFrom(const QJsonObject& object) {
@@ -35,7 +39,10 @@ DebugFrame frameFrom(const QJsonObject& object) {
 }  // namespace
 
 DebugSession::DebugSession(BreakpointStore* breakpoints, QObject* parent)
-    : QObject(parent), breakpoints_(breakpoints), client_(new DapClient(this)) {
+    : QObject(parent), breakpoints_(breakpoints), client_(new DapClient(this)), drainTimer_(new QTimer(this)) {
+    drainTimer_->setSingleShot(true);
+    drainTimer_->setInterval(kDrainQuietMs);
+    connect(drainTimer_, &QTimer::timeout, this, &DebugSession::stop);
     connect(client_, &DapClient::event, this, &DebugSession::onEvent);
     connect(client_, &DapClient::exited, this, &DebugSession::onAdapterExited);
     connect(client_, &DapClient::logMessage, this, [this](const QString& text) { emit output(text + u'\n', "console"); });
@@ -158,13 +165,25 @@ void DebugSession::onEvent(const QString& name, const QJsonObject& body) {
         if (category != "telemetry") {
             emit output(body.value("output").toString(), category);
         }
+        if (draining_) {
+            drainTimer_->start();
+        }
     } else if (name == "exited") {
         emit output(tr("\nProcess finished with exit code %1\n").arg(body.value("exitCode").toInt()), "console");
     } else if (name == "terminated") {
-        // 程式最後的輸出可能在 terminated 之後才送到：稍等一下再中斷連線，免得最後幾行不見
-        // The program's last output can arrive after terminated: wait briefly before disconnecting,
-        // or the final lines would be lost.
-        QTimer::singleShot(kTerminateGraceMs, this, &DebugSession::stop);
+        // 程式最後的輸出可能在 terminated 之後才送到（走另一條管道）：等輸出安靜下來再中斷連線，
+        // 否則最後幾行會不見
+        // The program's last output can arrive after terminated, through another channel: wait for the
+        // output to go quiet before disconnecting, or the final lines would be lost.
+        if (!draining_) {
+            draining_ = true;
+            drainTimer_->start();
+            QTimer::singleShot(kDrainLimitMs, this, [this] {
+                if (draining_) {
+                    stop();
+                }
+            });
+        }
     }
 }
 
@@ -466,6 +485,8 @@ void DebugSession::stop() {
 }
 
 void DebugSession::onAdapterExited() {
+    draining_ = false;
+    drainTimer_->stop();
     const bool failedToStart = !initialized_;
     initialized_ = false;
     threads_.clear();

@@ -9,6 +9,8 @@
 
 #include <functional>
 
+class QTimer;
+
 namespace je {
 
 class BreakpointStore;
@@ -153,6 +155,8 @@ private:
     DebugLaunch launch_;
     State state_ = State::Idle;
     bool initialized_ = false;
+    bool draining_ = false;
+    QTimer* drainTimer_ = nullptr;
     QList<DebugThread> threads_;
     QList<DebugFrame> frames_;
     int currentThread_ = 0;

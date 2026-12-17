@@ -138,7 +138,12 @@ private slots:
         QVERIFY(waitUntil([&] { return !finished.isEmpty(); }));
         QCOMPARE(reached.size(), 1);
         QVERIFY2(output.contains("logged 45"), qPrintable(output));
-        QVERIFY(output.contains("done 45"));
+        // 無緩衝的 print 分幾次寫出，記錄訊息可能夾在中間（"done" + "logged 45\n" + " 45"）：先拿掉它再比
+        // Unbuffered print writes in pieces and the log message can land in between ("done" +
+        // "logged 45\n" + " 45"): take it out before comparing.
+        QString programOutput = output;
+        programOutput.remove(QStringLiteral("logged 45\n"));
+        QVERIFY2(programOutput.contains("done 45"), qPrintable(output));
     }
 
     void stopEndsTheSession() {
