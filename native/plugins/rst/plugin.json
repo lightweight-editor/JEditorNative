@@ -1,0 +1,67 @@
+{
+  "id": "rst",
+  "name": "reStructuredText",
+  "version": "1.0.0",
+  "description": "reStructuredText highlighting.",
+  "languages": [
+    {
+      "id": "restructuredtext",
+      "name": "reStructuredText",
+      "extensions": [
+        "rst",
+        "rest"
+      ],
+      "lineComment": "..",
+      "highlight": {
+        "rules": [
+          {
+            "match": "^([=\\-`:\\'\"~^_*+#<>])\\1{3,}\\s*$",
+            "style": "punctuation"
+          },
+          {
+            "match": "^\\s*\\.\\.\\s+[\\w:-]+::",
+            "style": "keyword"
+          },
+          {
+            "match": "^\\s*\\.\\.\\s+(\\[[^\\]]+\\]|_[^:]+:)",
+            "style": "decorator"
+          },
+          {
+            "match": "^\\s*\\.\\.(\\s.*)?$",
+            "style": "comment"
+          },
+          {
+            "match": "``[^`]+``",
+            "style": "string"
+          },
+          {
+            "match": ":[\\w:-]+:`[^`]+`",
+            "style": "function"
+          },
+          {
+            "match": "`[^`]+`_{1,2}",
+            "style": "property"
+          },
+          {
+            "match": "\\*\\*[^*]+\\*\\*",
+            "style": "constant"
+          },
+          {
+            "match": "(?<![\\w*])\\*[^*\\s][^*]*\\*",
+            "style": "variable.builtin"
+          },
+          {
+            "match": "^\\s*:[\\w -]+:",
+            "style": "property"
+          },
+          {
+            "match": "^\\s*([-*+]|\\d+\\.|#\\.)(?=\\s)",
+            "captures": {
+              "1": "punctuation"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

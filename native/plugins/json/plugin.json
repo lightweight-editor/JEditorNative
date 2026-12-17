@@ -1,0 +1,118 @@
+{
+  "id": "json",
+  "name": "JSON",
+  "version": "1.0.0",
+  "description": "JSON and JSON with comments.",
+  "languages": [
+    {
+      "id": "json",
+      "name": "JSON",
+      "extensions": [
+        "json",
+        "json5",
+        "geojson",
+        "ipynb",
+        "webmanifest"
+      ],
+      "filenames": [
+        ".prettierrc",
+        ".babelrc"
+      ],
+      "servers": [
+        [
+          "vscode-json-language-server",
+          "--stdio"
+        ]
+      ],
+      "highlight": {
+        "keywords": {
+          "constant.builtin": [
+            "true",
+            "false",
+            "null"
+          ]
+        },
+        "rules": [
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"(?=\\s*:)",
+            "style": "property"
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "-?\\b\\d+(\\.\\d+)?([eE][+-]?\\d+)?\\b",
+            "style": "number"
+          },
+          {
+            "match": "[{}\\[\\],:]",
+            "style": "punctuation"
+          }
+        ]
+      }
+    },
+    {
+      "id": "jsonc",
+      "name": "JSON with Comments",
+      "extensions": [
+        "jsonc"
+      ],
+      "filenames": [
+        "tsconfig.json",
+        "jsconfig.json",
+        ".eslintrc.json",
+        "settings.json"
+      ],
+      "lineComment": "//",
+      "blockComment": [
+        "/*",
+        "*/"
+      ],
+      "servers": [
+        [
+          "vscode-json-language-server",
+          "--stdio"
+        ]
+      ],
+      "highlight": {
+        "keywords": {
+          "constant.builtin": [
+            "true",
+            "false",
+            "null"
+          ]
+        },
+        "rules": [
+          {
+            "match": "//.*$",
+            "style": "comment"
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"(?=\\s*:)",
+            "style": "property"
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "-?\\b\\d+(\\.\\d+)?([eE][+-]?\\d+)?\\b",
+            "style": "number"
+          },
+          {
+            "match": "[{}\\[\\],:]",
+            "style": "punctuation"
+          }
+        ],
+        "regions": [
+          {
+            "begin": "/\\*",
+            "end": "\\*/",
+            "style": "comment"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "id": "yaml",
+  "name": "YAML",
+  "version": "1.0.0",
+  "description": "YAML with the yaml-language-server.",
+  "languages": [
+    {
+      "id": "yaml",
+      "name": "YAML",
+      "extensions": [
+        "yaml",
+        "yml"
+      ],
+      "filenames": [
+        ".clang-format",
+        ".clang-tidy"
+      ],
+      "lineComment": "#",
+      "servers": [
+        [
+          "yaml-language-server",
+          "--stdio"
+        ]
+      ],
+      "highlight": {
+        "keywords": {
+          "constant.builtin": [
+            "true",
+            "false",
+            "yes",
+            "no",
+            "on",
+            "off",
+            "null"
+          ]
+        },
+        "rules": [
+          {
+            "match": "(?<!\\S)#.*$",
+            "style": "comment"
+          },
+          {
+            "match": "^(---|\\.\\.\\.)\\s*$",
+            "style": "punctuation"
+          },
+          {
+            "match": "^\\s*(?:-\\s+)?([^\\s#:\\'\"][^#:]*?|\"[^\"]*\"|\\'[^\\']*\\')\\s*:(?=\\s|$)",
+            "captures": {
+              "1": "property"
+            }
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "'(?:[^']|'')*'",
+            "style": "string"
+          },
+          {
+            "match": "[&*][\\w\\-]+",
+            "style": "variable.builtin"
+          },
+          {
+            "match": "!\\S+",
+            "style": "decorator"
+          },
+          {
+            "match": "^\\s*-(?=\\s)",
+            "style": "punctuation"
+          },
+          {
+            "match": "[|>][-+]?\\s*$",
+            "style": "operator"
+          },
+          {
+            "match": "(?<![\\w.])[-+]?\\d+(\\.\\d+)?(?![\\w.])",
+            "style": "number"
+          }
+        ]
+      }
+    }
+  ]
+}

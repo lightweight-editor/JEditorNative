@@ -18,6 +18,10 @@ class HighlightQuery;
 const TSLanguage* grammarFor(const QString& languageId);
 const HighlightQuery* highlightQueryFor(const QString& languageId);
 
+/// 從外掛的 DLL 載入 Tree-sitter 文法並檢查 ABI 版本；失敗時回傳空指標並寫入 error。
+/// Load a Tree-sitter grammar from a plugin DLL and check its ABI version; null, with error set, on failure.
+const TSLanguage* loadGrammarLibrary(const QString& libraryPath, const QString& symbol, QString* error);
+
 /// 跟著 DocumentMirror 增量維護一棵 Tree-sitter 語法樹。
 /// Maintains a Tree-sitter syntax tree incrementally, following a DocumentMirror.
 ///

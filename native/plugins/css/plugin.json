@@ -1,0 +1,250 @@
+{
+  "id": "css",
+  "name": "CSS",
+  "version": "1.0.0",
+  "description": "CSS, SCSS and Less.",
+  "languages": [
+    {
+      "id": "css",
+      "name": "CSS",
+      "extensions": [
+        "css"
+      ],
+      "blockComment": [
+        "/*",
+        "*/"
+      ],
+      "indentAfter": "\\{\\s*$",
+      "servers": [
+        [
+          "vscode-css-language-server",
+          "--stdio"
+        ]
+      ],
+      "highlight": {
+        "regions": [
+          {
+            "begin": "/\\*",
+            "end": "\\*/",
+            "style": "comment"
+          }
+        ],
+        "rules": [
+          {
+            "match": "@[\\w-]+",
+            "style": "keyword"
+          },
+          {
+            "match": "!important\\b",
+            "style": "keyword"
+          },
+          {
+            "match": "\\$[\\w-]+|--[\\w-]+",
+            "style": "variable.builtin"
+          },
+          {
+            "match": "([\\w-]+)(?=\\s*:[^:{;]*[;}]?\\s*$)",
+            "captures": {
+              "1": "property"
+            }
+          },
+          {
+            "match": "#[0-9a-fA-F]{3,8}\\b",
+            "style": "number"
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "'(?:[^'\\\\]|\\\\.)*'",
+            "style": "string"
+          },
+          {
+            "match": "-?\\b\\d+(\\.\\d+)?(%|[a-zA-Z]+)?\\b",
+            "style": "number"
+          },
+          {
+            "match": "[.#][\\w-]+(?=[^{};]*\\{)",
+            "style": "type"
+          },
+          {
+            "match": "::?[\\w-]+(?=[^{};]*\\{)",
+            "style": "decorator"
+          },
+          {
+            "match": "\\b([A-Za-z_]\\w*)(?=\\s*\\()",
+            "captures": {
+              "1": "function"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "scss",
+      "name": "SCSS",
+      "extensions": [
+        "scss",
+        "sass"
+      ],
+      "lineComment": "//",
+      "blockComment": [
+        "/*",
+        "*/"
+      ],
+      "indentAfter": "\\{\\s*$",
+      "servers": [
+        [
+          "vscode-css-language-server",
+          "--stdio"
+        ]
+      ],
+      "highlight": {
+        "regions": [
+          {
+            "begin": "/\\*",
+            "end": "\\*/",
+            "style": "comment"
+          }
+        ],
+        "rules": [
+          {
+            "match": "//.*$",
+            "style": "comment"
+          },
+          {
+            "match": "@[\\w-]+",
+            "style": "keyword"
+          },
+          {
+            "match": "!important\\b",
+            "style": "keyword"
+          },
+          {
+            "match": "\\$[\\w-]+|--[\\w-]+",
+            "style": "variable.builtin"
+          },
+          {
+            "match": "([\\w-]+)(?=\\s*:[^:{;]*[;}]?\\s*$)",
+            "captures": {
+              "1": "property"
+            }
+          },
+          {
+            "match": "#[0-9a-fA-F]{3,8}\\b",
+            "style": "number"
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "'(?:[^'\\\\]|\\\\.)*'",
+            "style": "string"
+          },
+          {
+            "match": "-?\\b\\d+(\\.\\d+)?(%|[a-zA-Z]+)?\\b",
+            "style": "number"
+          },
+          {
+            "match": "[.#][\\w-]+(?=[^{};]*\\{)",
+            "style": "type"
+          },
+          {
+            "match": "::?[\\w-]+(?=[^{};]*\\{)",
+            "style": "decorator"
+          },
+          {
+            "match": "\\b([A-Za-z_]\\w*)(?=\\s*\\()",
+            "captures": {
+              "1": "function"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "less",
+      "name": "Less",
+      "extensions": [
+        "less"
+      ],
+      "lineComment": "//",
+      "blockComment": [
+        "/*",
+        "*/"
+      ],
+      "indentAfter": "\\{\\s*$",
+      "servers": [
+        [
+          "vscode-css-language-server",
+          "--stdio"
+        ]
+      ],
+      "highlight": {
+        "regions": [
+          {
+            "begin": "/\\*",
+            "end": "\\*/",
+            "style": "comment"
+          }
+        ],
+        "rules": [
+          {
+            "match": "//.*$",
+            "style": "comment"
+          },
+          {
+            "match": "@[\\w-]+",
+            "style": "keyword"
+          },
+          {
+            "match": "!important\\b",
+            "style": "keyword"
+          },
+          {
+            "match": "\\$[\\w-]+|--[\\w-]+",
+            "style": "variable.builtin"
+          },
+          {
+            "match": "([\\w-]+)(?=\\s*:[^:{;]*[;}]?\\s*$)",
+            "captures": {
+              "1": "property"
+            }
+          },
+          {
+            "match": "#[0-9a-fA-F]{3,8}\\b",
+            "style": "number"
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "'(?:[^'\\\\]|\\\\.)*'",
+            "style": "string"
+          },
+          {
+            "match": "-?\\b\\d+(\\.\\d+)?(%|[a-zA-Z]+)?\\b",
+            "style": "number"
+          },
+          {
+            "match": "[.#][\\w-]+(?=[^{};]*\\{)",
+            "style": "type"
+          },
+          {
+            "match": "::?[\\w-]+(?=[^{};]*\\{)",
+            "style": "decorator"
+          },
+          {
+            "match": "\\b([A-Za-z_]\\w*)(?=\\s*\\()",
+            "captures": {
+              "1": "function"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,155 @@
+{
+  "id": "markup",
+  "name": "HTML and XML",
+  "version": "1.0.0",
+  "description": "HTML and XML, including SVG and Qt Designer files.",
+  "languages": [
+    {
+      "id": "html",
+      "name": "HTML",
+      "extensions": [
+        "html",
+        "htm",
+        "xhtml",
+        "jinja",
+        "j2"
+      ],
+      "blockComment": [
+        "<!--",
+        "-->"
+      ],
+      "servers": [
+        [
+          "vscode-html-language-server",
+          "--stdio"
+        ]
+      ],
+      "highlight": {
+        "regions": [
+          {
+            "begin": "<!--",
+            "end": "-->",
+            "style": "comment"
+          },
+          {
+            "begin": "<!\\[CDATA\\[",
+            "end": "\\]\\]>",
+            "style": "string"
+          }
+        ],
+        "rules": [
+          {
+            "match": "<!DOCTYPE[^>]*>|<\\?[^?]*\\?>",
+            "style": "decorator"
+          },
+          {
+            "match": "</?([\\w:.-]+)",
+            "style": "punctuation",
+            "captures": {
+              "1": "keyword"
+            }
+          },
+          {
+            "match": "/?>",
+            "style": "punctuation"
+          },
+          {
+            "match": "\\b([\\w:.-]+)(?=\\s*=)",
+            "captures": {
+              "1": "property"
+            }
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "'(?:[^'\\\\]|\\\\.)*'",
+            "style": "string"
+          },
+          {
+            "match": "&[#\\w]+;",
+            "style": "string.escape"
+          }
+        ]
+      }
+    },
+    {
+      "id": "xml",
+      "name": "XML",
+      "extensions": [
+        "xml",
+        "svg",
+        "xsd",
+        "xsl",
+        "xslt",
+        "ui",
+        "qrc",
+        "plist",
+        "csproj",
+        "vcxproj",
+        "props",
+        "iml",
+        "icls"
+      ],
+      "blockComment": [
+        "<!--",
+        "-->"
+      ],
+      "servers": [
+        [
+          "lemminx"
+        ]
+      ],
+      "highlight": {
+        "regions": [
+          {
+            "begin": "<!--",
+            "end": "-->",
+            "style": "comment"
+          },
+          {
+            "begin": "<!\\[CDATA\\[",
+            "end": "\\]\\]>",
+            "style": "string"
+          }
+        ],
+        "rules": [
+          {
+            "match": "<!DOCTYPE[^>]*>|<\\?[^?]*\\?>",
+            "style": "decorator"
+          },
+          {
+            "match": "</?([\\w:.-]+)",
+            "style": "punctuation",
+            "captures": {
+              "1": "keyword"
+            }
+          },
+          {
+            "match": "/?>",
+            "style": "punctuation"
+          },
+          {
+            "match": "\\b([\\w:.-]+)(?=\\s*=)",
+            "captures": {
+              "1": "property"
+            }
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "'(?:[^'\\\\]|\\\\.)*'",
+            "style": "string"
+          },
+          {
+            "match": "&[#\\w]+;",
+            "style": "string.escape"
+          }
+        ]
+      }
+    }
+  ]
+}

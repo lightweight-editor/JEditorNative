@@ -2,7 +2,12 @@
 
 #include "syntax/HighlightQuery.h"
 
+#include "core/LanguageRegistry.h"
+
 #include <QByteArray>
+#include <QFile>
+#include <QHash>
+#include <QLibrary>
 #include <QLoggingCategory>
 
 #include <tree_sitter/api.h>
@@ -30,17 +35,69 @@ std::uint32_t toByte(qsizetype position) {
 
 }  // namespace
 
-const TSLanguage* grammarFor(const QString& languageId) {
-    if (languageId == "python") {
-        return tree_sitter_python();
-    }
-    return nullptr;
-}
-
-const HighlightQuery* highlightQueryFor(const QString& languageId) {
-    if (languageId != "python") {
+const TSLanguage* loadGrammarLibrary(const QString& libraryPath, const QString& symbol, QString* error) {
+    // 文法 DLL 載入後一直留著：TSLanguage 指標指向它的靜態資料
+    // A grammar DLL stays loaded: the TSLanguage pointer points into its static data.
+    auto* library = new QLibrary(libraryPath);
+    using LanguageFunction = const TSLanguage* (*)();
+    const auto function = reinterpret_cast<LanguageFunction>(library->resolve(symbol.toLatin1().constData()));
+    if (function == nullptr) {
+        if (error != nullptr) {
+            *error = library->errorString();
+        }
+        delete library;
         return nullptr;
     }
+    const TSLanguage* language = function();
+    const std::uint32_t version = language != nullptr ? ts_language_abi_version(language) : 0;
+    if (version < TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION || version > TREE_SITTER_LANGUAGE_VERSION) {
+        if (error != nullptr) {
+            *error = QStringLiteral("%1: ABI version %2 is outside %3-%4")
+                         .arg(libraryPath)
+                         .arg(version)
+                         .arg(TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION)
+                         .arg(TREE_SITTER_LANGUAGE_VERSION);
+        }
+        // 版本不合時不卸載：卸載後指標失效，而這種情形很少見 / Not unloaded on a mismatch; this is rare.
+        return nullptr;
+    }
+    return language;
+}
+
+namespace {
+
+// 外掛文法與它的查詢，依語言快取；載入失敗也記下，不會每開一個分頁就重試
+// Plugin grammars and their queries, cached per language; failures are cached too, so a failing
+// grammar is not retried for every tab.
+struct PluginGrammar {
+    const TSLanguage* language = nullptr;
+    std::unique_ptr<HighlightQuery> query;
+};
+
+const PluginGrammar& pluginGrammar(const QString& languageId) {
+    static QHash<QString, std::shared_ptr<PluginGrammar>> cache;
+    auto it = cache.find(languageId);
+    if (it != cache.end()) {
+        return **it;
+    }
+    auto grammar = std::make_shared<PluginGrammar>();
+    const LanguageDefinition* definition = LanguageRegistry::instance().byId(languageId);
+    if (definition != nullptr && !definition->treeSitter.isEmpty()) {
+        QString error;
+        grammar->language = loadGrammarLibrary(definition->treeSitter.library, definition->treeSitter.symbol, &error);
+        QFile queryFile(definition->treeSitter.highlights);
+        if (grammar->language != nullptr && queryFile.open(QIODevice::ReadOnly)) {
+            grammar->query = HighlightQuery::create(grammar->language, queryFile.readAll(), &error);
+        }
+        if (grammar->language == nullptr || !grammar->query) {
+            qCWarning(lcSyntax, "Grammar for %s unavailable: %s", qUtf8Printable(languageId), qUtf8Printable(error));
+            grammar->language = nullptr;
+        }
+    }
+    return **cache.insert(languageId, grammar);
+}
+
+const HighlightQuery* pythonQuery() {
     // 查詢只編譯一次，所有 Python 分頁共用
     // Compiled once and shared by every Python tab.
     static const std::unique_ptr<HighlightQuery> query = [] {
@@ -54,6 +111,22 @@ const HighlightQuery* highlightQueryFor(const QString& languageId) {
         return compiled;
     }();
     return query.get();
+}
+
+}  // namespace
+
+const TSLanguage* grammarFor(const QString& languageId) {
+    if (languageId == "python") {
+        return tree_sitter_python();
+    }
+    return languageId.isEmpty() ? nullptr : pluginGrammar(languageId).language;
+}
+
+const HighlightQuery* highlightQueryFor(const QString& languageId) {
+    if (languageId == "python") {
+        return pythonQuery();
+    }
+    return languageId.isEmpty() ? nullptr : pluginGrammar(languageId).query.get();
 }
 
 SyntaxTree::SyntaxTree(DocumentMirror* mirror, const TSLanguage* language, QObject* parent)

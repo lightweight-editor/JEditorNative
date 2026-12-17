@@ -189,6 +189,33 @@ private slots:
         QCOMPARE(editor.currentText(), QString("a = 1\n"));
     }
 
+    void languagesWithOnlyBlockCommentsWrapTheSelection() {
+        je::CodeEditor editor;
+        editor.setLanguage("html");
+        editor.setPlainText("  <p>a</p>\n  <p>b</p>");
+        editor.selectAll();
+        editor.toggleComment();
+        QCOMPARE(editor.toPlainText(), QString("  <!--<p>a</p>\n  <p>b</p>-->"));
+        editor.selectAll();
+        editor.toggleComment();
+        QCOMPARE(editor.toPlainText(), QString("  <p>a</p>\n  <p>b</p>"));
+    }
+
+    void onlyLanguagesThatAskForItIndentAfterAColon() {
+        je::CodeEditor markdown;
+        markdown.setLanguage("markdown");
+        markdown.setPlainText("Note:");
+        placeCursor(markdown, 5);
+        QTest::keyClick(&markdown, Qt::Key_Return);
+        QCOMPARE(markdown.toPlainText(), QString("Note:\n"));
+        je::CodeEditor python;
+        python.setLanguage("python");
+        python.setPlainText("if x:  # why");
+        placeCursor(python, 12);
+        QTest::keyClick(&python, Qt::Key_Return);
+        QCOMPARE(python.toPlainText(), QString("if x:  # why\n    "));
+    }
+
     void lspPositionsRoundTripAndClampToTheLine() {
         je::CodeEditor editor;
         editor.setPlainText("名稱\nab");

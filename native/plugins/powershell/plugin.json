@@ -1,0 +1,141 @@
+{
+  "id": "powershell",
+  "name": "PowerShell",
+  "version": "1.0.0",
+  "description": "PowerShell scripts and modules.",
+  "languages": [
+    {
+      "id": "powershell",
+      "name": "PowerShell",
+      "extensions": [
+        "ps1",
+        "psm1",
+        "psd1"
+      ],
+      "lineComment": "#",
+      "blockComment": [
+        "<#",
+        "#>"
+      ],
+      "indentAfter": "\\{\\s*$",
+      "highlight": {
+        "ignoreCase": true,
+        "keywords": {
+          "keyword": [
+            "begin",
+            "break",
+            "catch",
+            "class",
+            "continue",
+            "data",
+            "default",
+            "do",
+            "dynamicparam",
+            "else",
+            "elseif",
+            "end",
+            "enum",
+            "exit",
+            "filter",
+            "finally",
+            "for",
+            "foreach",
+            "function",
+            "hidden",
+            "if",
+            "in",
+            "param",
+            "process",
+            "return",
+            "static",
+            "switch",
+            "throw",
+            "trap",
+            "try",
+            "until",
+            "using",
+            "while"
+          ],
+          "operator": [
+            "-eq",
+            "-ne",
+            "-gt",
+            "-ge",
+            "-lt",
+            "-le",
+            "-like",
+            "-notlike",
+            "-match",
+            "-notmatch",
+            "-contains",
+            "-notcontains",
+            "-in",
+            "-notin",
+            "-and",
+            "-or",
+            "-not",
+            "-xor",
+            "-is",
+            "-isnot",
+            "-as",
+            "-replace",
+            "-split",
+            "-join",
+            "-f"
+          ]
+        },
+        "regions": [
+          {
+            "begin": "<#",
+            "end": "#>",
+            "style": "comment"
+          },
+          {
+            "begin": "@\"\\s*$",
+            "end": "^\"@",
+            "style": "string"
+          },
+          {
+            "begin": "@'\\s*$",
+            "end": "^'@",
+            "style": "string"
+          }
+        ],
+        "rules": [
+          {
+            "match": "(?<![\\w`])#.*$",
+            "style": "comment"
+          },
+          {
+            "match": "\"(?:[^\"`]|`.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "'(?:[^']|'')*'",
+            "style": "string"
+          },
+          {
+            "match": "\\$(?:\\{[^}]*\\}|[\\w:?]+)",
+            "style": "variable.builtin"
+          },
+          {
+            "match": "\\[[\\w.\\[\\]]+\\]",
+            "style": "type"
+          },
+          {
+            "match": "\\b[A-Za-z]+-[A-Za-z]\\w*\\b",
+            "style": "function"
+          },
+          {
+            "match": "(?<=\\s)-[A-Za-z]\\w*",
+            "style": "property"
+          },
+          {
+            "match": "\\b\\d+(\\.\\d+)?\\b",
+            "style": "number"
+          }
+        ]
+      }
+    }
+  ]
+}

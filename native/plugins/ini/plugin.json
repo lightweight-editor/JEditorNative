@@ -1,0 +1,57 @@
+{
+  "id": "ini",
+  "name": "INI and config files",
+  "version": "1.0.0",
+  "description": "INI, .cfg, .conf, .properties and .editorconfig files.",
+  "languages": [
+    {
+      "id": "ini",
+      "name": "INI",
+      "extensions": [
+        "ini",
+        "cfg",
+        "conf",
+        "properties",
+        "desktop",
+        "inf"
+      ],
+      "filenames": [
+        ".editorconfig",
+        ".gitconfig",
+        ".pypirc",
+        "pip.conf"
+      ],
+      "lineComment": "#",
+      "highlight": {
+        "rules": [
+          {
+            "match": "^\\s*[#;].*$",
+            "style": "comment"
+          },
+          {
+            "match": "^\\s*\\[[^\\]]*\\]",
+            "style": "type"
+          },
+          {
+            "match": "^\\s*([^=:\\s\\[][^=:]*?)\\s*(?=[=:])",
+            "captures": {
+              "1": "property"
+            }
+          },
+          {
+            "match": "\\$\\{[^}]*\\}|%\\([^)]*\\)s",
+            "style": "variable.builtin"
+          },
+          {
+            "match": "(?i)\\b(true|false|yes|no|on|off)\\b",
+            "style": "constant.builtin"
+          },
+          {
+            "match": "(?<=[=:])\\s*-?\\d+(\\.\\d+)?\\s*$",
+            "style": "number"
+          }
+        ]
+      }
+    }
+  ]
+}

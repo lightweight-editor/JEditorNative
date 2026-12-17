@@ -14,6 +14,7 @@
 #include <vector>
 
 class QCompleter;
+class QSyntaxHighlighter;
 class QPainter;
 
 namespace je {
@@ -21,7 +22,6 @@ namespace je {
 class BreakpointStore;
 class DocumentMirror;
 class SyntaxTree;
-class TreeSitterHighlighter;
 
 /// 程式碼編輯器：行號、縮排、括號配對、註解切換、診斷底線，以及 Tree-sitter 上色。
 /// The code editor: line numbers, indentation, bracket matching, comment toggling, diagnostic
@@ -145,12 +145,14 @@ private:
     void updateBracketMatch();
     void paintLineChange(QPainter& painter, int blockNumber, int top, int bottom) const;
     QString commentPrefix() const;
+    void toggleBlockComment(const QString& open, const QString& close);
+    bool opensIndentedBlock(const QString& lineBefore) const;
     const Diagnostic* diagnosticAt(int position) const;
 
     QWidget* lineNumberArea_;
     DocumentMirror* mirror_;
     SyntaxTree* syntaxTree_ = nullptr;
-    TreeSitterHighlighter* highlighter_ = nullptr;
+    QSyntaxHighlighter* highlighter_ = nullptr;
     QPointer<QCompleter> completer_;
     QString filePath_;
     QString languageId_;

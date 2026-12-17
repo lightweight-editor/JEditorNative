@@ -1,0 +1,82 @@
+{
+  "id": "toml",
+  "name": "TOML",
+  "version": "1.0.0",
+  "description": "TOML, including pyproject.toml, with the taplo language server.",
+  "languages": [
+    {
+      "id": "toml",
+      "name": "TOML",
+      "extensions": [
+        "toml"
+      ],
+      "filenames": [
+        "pipfile",
+        "cargo.lock",
+        "poetry.lock"
+      ],
+      "lineComment": "#",
+      "servers": [
+        [
+          "taplo",
+          "lsp",
+          "stdio"
+        ]
+      ],
+      "highlight": {
+        "keywords": {
+          "constant.builtin": [
+            "true",
+            "false",
+            "inf",
+            "nan"
+          ]
+        },
+        "regions": [
+          {
+            "begin": "\"\"\"",
+            "end": "\"\"\"",
+            "style": "string"
+          },
+          {
+            "begin": "'''",
+            "end": "'''",
+            "style": "string"
+          }
+        ],
+        "rules": [
+          {
+            "match": "#.*$",
+            "style": "comment"
+          },
+          {
+            "match": "^\\s*\\[\\[?[^\\]]*\\]\\]?",
+            "style": "type"
+          },
+          {
+            "match": "^\\s*([A-Za-z0-9_\\-]+(?:\\s*\\.\\s*[A-Za-z0-9_\\-]+)*|\"[^\"]*\")\\s*(?==)",
+            "captures": {
+              "1": "property"
+            }
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "'[^']*'",
+            "style": "string"
+          },
+          {
+            "match": "\\b\\d{4}-\\d{2}-\\d{2}([T ]\\d{2}:\\d{2}(:\\d{2})?(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?)?\\b",
+            "style": "number"
+          },
+          {
+            "match": "[+-]?\\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?)\\b",
+            "style": "number"
+          }
+        ]
+      }
+    }
+  ]
+}

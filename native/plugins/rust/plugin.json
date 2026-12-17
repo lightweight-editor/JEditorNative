@@ -1,0 +1,153 @@
+{
+  "id": "rust",
+  "name": "Rust",
+  "version": "1.0.0",
+  "description": "Rust with rust-analyzer.",
+  "languages": [
+    {
+      "id": "rust",
+      "name": "Rust",
+      "extensions": [
+        "rs"
+      ],
+      "lineComment": "//",
+      "blockComment": [
+        "/*",
+        "*/"
+      ],
+      "indentAfter": "[{(\\[]\\s*$",
+      "servers": [
+        [
+          "rust-analyzer"
+        ]
+      ],
+      "highlight": {
+        "keywords": {
+          "keyword": [
+            "as",
+            "async",
+            "await",
+            "break",
+            "const",
+            "continue",
+            "crate",
+            "dyn",
+            "else",
+            "enum",
+            "extern",
+            "fn",
+            "for",
+            "if",
+            "impl",
+            "in",
+            "let",
+            "loop",
+            "match",
+            "mod",
+            "move",
+            "mut",
+            "pub",
+            "ref",
+            "return",
+            "static",
+            "struct",
+            "super",
+            "trait",
+            "type",
+            "union",
+            "unsafe",
+            "use",
+            "where",
+            "while"
+          ],
+          "constant.builtin": [
+            "true",
+            "false"
+          ],
+          "variable.builtin": [
+            "self",
+            "Self"
+          ],
+          "type": [
+            "i8",
+            "i16",
+            "i32",
+            "i64",
+            "i128",
+            "isize",
+            "u8",
+            "u16",
+            "u32",
+            "u64",
+            "u128",
+            "usize",
+            "f32",
+            "f64",
+            "bool",
+            "char",
+            "str",
+            "String",
+            "Vec",
+            "Option",
+            "Result",
+            "Box"
+          ]
+        },
+        "regions": [
+          {
+            "begin": "/\\*",
+            "end": "\\*/",
+            "style": "comment"
+          },
+          {
+            "begin": "r#+\"",
+            "end": "\"#+",
+            "style": "string"
+          }
+        ],
+        "rules": [
+          {
+            "match": "//.*$",
+            "style": "comment"
+          },
+          {
+            "match": "#!?\\[[^\\]]*\\]",
+            "style": "decorator"
+          },
+          {
+            "match": "b?\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "b?'(?:[^'\\\\]|\\\\.)'",
+            "style": "string"
+          },
+          {
+            "match": "'[a-z_]\\w*\\b(?!')",
+            "style": "decorator"
+          },
+          {
+            "match": "\\b([a-z_]\\w*)!",
+            "captures": {
+              "1": "function.builtin"
+            }
+          },
+          {
+            "match": "\\b[A-Z]\\w*\\b",
+            "style": "type"
+          },
+          {
+            "match": "\\b([A-Za-z_]\\w*)(?=\\s*\\()",
+            "captures": {
+              "1": "function"
+            }
+          },
+          {
+            "match": "\\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?)\\b(?:[iu](?:8|16|32|64|128|size)|f32|f64)?",
+            "style": "number"
+          }
+        ]
+      }
+    }
+  ]
+}
