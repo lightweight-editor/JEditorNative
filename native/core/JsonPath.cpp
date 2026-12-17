@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 
+#include <algorithm>
 #include <limits>
 #include <utility>
 
@@ -14,6 +15,9 @@ constexpr int kMaxDepth = 128;
 constexpr int kMaxNodes = 200000;
 constexpr int kMaxQueryText = 4 * 1024 * 1024;
 constexpr int kHexDigits = 4;
+constexpr int kMaxOutlineRows = 4096;
+constexpr int kMaxOutlineName = 256;
+constexpr int kMaxOutlineUnits = 256 * 1024;
 
 QString tr(const char* message) {
     return QCoreApplication::translate("JsonPath", message);
@@ -93,7 +97,7 @@ bool digits(QStringView text, int& cursor, const std::atomic_bool& cancelled) {
 
 }  // namespace
 
-bool readString(QStringView text, int& cursor, QString* decoded, const std::atomic_bool& cancelled) {
+bool readString(QStringView text, int& cursor, QString* decoded, const std::atomic_bool& cancelled, int limit) {
     if (cursor == text.size() || (text[cursor] != u'"' && text[cursor] != u'\'')) {
         return false;
     }
@@ -106,7 +110,7 @@ bool readString(QStringView text, int& cursor, QString* decoded, const std::atom
         if (!readUnit(text, cursor, quote, first) || first.isLowSurrogate()) {
             return false;
         }
-        if (decoded) {
+        if (decoded && (limit < 0 || decoded->size() < limit)) {
             *decoded += first;
         }
         if (first.isHighSurrogate()) {
@@ -114,7 +118,7 @@ bool readString(QStringView text, int& cursor, QString* decoded, const std::atom
             if (!readUnit(text, cursor, quote, second) || !second.isLowSurrogate()) {
                 return false;
             }
-            if (decoded) {
+            if (decoded && (limit < 0 || decoded->size() < limit)) {
                 *decoded += second;
             }
         }
@@ -143,8 +147,9 @@ namespace {
 
 class Reader {
 public:
-    Reader(QStringView text, bool comments, QList<Node>* nodes, JsonPathError& error, const std::atomic_bool& cancelled)
-        : text_(text), comments_(comments), nodes_(nodes), error_(error), cancelled_(cancelled) {}
+    Reader(QStringView text, bool comments, QList<Node>* nodes, JsonPathError& error, const std::atomic_bool& cancelled,
+           JsonOutline* outline = nullptr)
+        : text_(text), comments_(comments), nodes_(nodes), error_(error), cancelled_(cancelled), outline_(outline) {}
 
     bool parse() {
         if (text_.size() >= std::numeric_limits<int>::max() || (nodes_ && text_.size() > kMaxQueryText)) {
@@ -219,8 +224,25 @@ private:
     }
 
     bool key(QString& name) {
-        if (peek() != u'"' || !readString(text_, cursor_, nodes_ ? &name : nullptr, cancelled_)) {
+        const int start = cursor_ + 1;
+        const bool capture = outline_ && outline_->keys.size() < kMaxOutlineRows && outlineBudget_ > 0;
+        const int limit = std::min(kMaxOutlineName, outlineBudget_);
+        QString* decoded = nodes_ || capture ? &name : nullptr;
+        if (peek() != u'"' || !readString(text_, cursor_, decoded, cancelled_, capture ? limit + 1 : -1)) {
             return fail(tr("Expected a valid double-quoted object key."));
+        }
+        if (capture) {
+            // 名稱最多多解一個字元來辨別是否截短。導覽範圍始終沿用原始碼的長度。
+            // Decode at most one extra unit to detect clipping. Navigation always spans the full source key.
+            if (name.size() > limit) {
+                name.truncate(limit - 1);
+                if (!name.isEmpty() && name.back().isHighSurrogate()) {
+                    name.chop(1);
+                }
+                name += u'…';
+            }
+            outlineBudget_ -= static_cast<int>(name.size());
+            outline_->keys.append({std::move(name), line_ - 1, start - lineStart_, cursor_ - start - 1});
         }
         if (!skipSpace()) {
             return false;
@@ -306,6 +328,9 @@ private:
         if (!(group ? container(node, index, depth) : literal(node))) {
             return false;
         }
+        if (group && outline_ && line_ > node.line && outline_->folds.size() < kMaxOutlineRows) {
+            outline_->folds.append({node.line - 1, line_ - 1});
+        }
         if (nodes_) {
             node.end = cursor_;
             node.after = static_cast<int>(nodes_->size());
@@ -319,6 +344,8 @@ private:
     QList<Node>* nodes_;
     JsonPathError& error_;
     const std::atomic_bool& cancelled_;
+    JsonOutline* outline_;
+    int outlineBudget_ = kMaxOutlineUnits;
     int cursor_ = 0;
     int line_ = 1;
     int lineStart_ = 0;
@@ -333,6 +360,19 @@ bool parseDocument(QStringView text, bool comments, QList<Node>* nodes, JsonPath
 }  // namespace je::jsonpath
 
 namespace je {
+
+JsonOutline jsonOutline(const QString& text, bool comments, const std::atomic_bool& cancelled) {
+    JsonOutline result;
+    const bool valid = jsonpath::Reader(text, comments, nullptr, result.error, cancelled, &result).parse();
+    if (cancelled.load()) {
+        result = {};
+        result.cancelled = true;
+    } else if (!valid) {
+        result.keys.clear();
+        result.folds.clear();
+    }
+    return result;
+}
 
 bool validateJsonDocument(const QString& text, bool comments, QString* error, const std::atomic_bool& cancelled) {
     JsonPathError failure;

@@ -22,7 +22,7 @@ struct Node {
     int after = -1;
 };
 
-bool readString(QStringView text, int& cursor, QString* decoded, const std::atomic_bool& cancelled);
+bool readString(QStringView text, int& cursor, QString* decoded, const std::atomic_bool& cancelled, int limit = -1);
 bool readNumber(QStringView text, int& cursor, const std::atomic_bool& cancelled);
 bool parseDocument(QStringView text, bool comments, QList<Node>* nodes, JsonPathError& error, const std::atomic_bool& cancelled);
 

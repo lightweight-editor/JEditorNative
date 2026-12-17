@@ -34,6 +34,9 @@ private slots:
     void slicesClipBoundsAndSupportReverseAndMissingEndpoints();
     void queryRejectsMalformedSyntaxWithoutApplyingPartialPaths();
     void queryCapsTraversalIndexResultsAndPreviews();
+    void outlineUsesRawUtf16ColumnsAndDecodedDisplayNames();
+    void outlineStopsRetainingDetailsButValidatesTheRemainder();
+    void outlineClipsNamesWithoutCuttingUnicodeOrChangingTheirRanges();
 };
 
 void TestJsonPath::validatesWholeJsonDocumentsWithoutLosingStringSyntax() {
@@ -188,6 +191,61 @@ void TestJsonPath::queryCapsTraversalIndexResultsAndPreviews() {
     const std::atomic_bool cancel(true);
     const auto cancelled = je::evaluateJsonPath(text, "$[*]", false, cancel);
     QVERIFY(cancelled.cancelled && !cancelled.ok() && cancelled.matches.isEmpty());
+}
+
+void TestJsonPath::outlineUsesRawUtf16ColumnsAndDecodedDisplayNames() {
+    const QString text = QString::fromUtf8("/* first */\r\n{\n  \"🙂\": {\n\"\\u95dc\\u9375\" /* key */: [\n 1, 2,\n],\n},\n\"🙂\":0, \"\":null,\n}");
+    const auto result = je::jsonOutline(text, true, kRunning);
+    QVERIFY2(result.error.message.isEmpty(), qPrintable(result.error.message));
+    QCOMPARE(result.keys.size(), 4);
+    QCOMPARE(result.keys[0].name, QString::fromUtf8("🙂"));
+    QCOMPARE(result.keys[0].line, 2);
+    QCOMPARE(result.keys[0].column, 3);
+    QCOMPARE(result.keys[0].length, 2);
+    QCOMPARE(result.keys[1].name, QString::fromUtf8("關鍵"));
+    QCOMPARE(result.keys[1].line, 3);
+    QCOMPARE(result.keys[1].column, 1);
+    QCOMPARE(result.keys[1].length, 12);
+    QCOMPARE(result.keys[2].line, 7);
+    QCOMPARE(result.keys[3].name, QString());
+    QCOMPARE(result.keys[3].column, 9);
+    QCOMPARE(result.keys[3].length, 0);
+    QCOMPARE(result.folds.size(), 3);
+    QCOMPARE(result.folds[0].startLine, 3);
+    QCOMPARE(result.folds[0].endLine, 5);
+    QCOMPARE(result.folds[2].startLine, 1);
+    QCOMPARE(result.folds[2].endLine, 8);
+}
+
+void TestJsonPath::outlineStopsRetainingDetailsButValidatesTheRemainder() {
+    const QString text = u'[' + QString("{\n\"a\":1},").repeated(105000) + QStringLiteral("0]");
+    const auto result = je::jsonOutline(text, false, kRunning);
+    QVERIFY2(result.error.message.isEmpty(), qPrintable(result.error.message));
+    QCOMPARE(result.keys.size(), 4096);
+    QCOMPARE(result.folds.size(), 4096);
+    const auto invalid = je::jsonOutline(text + u'}', false, kRunning);
+    QVERIFY(!invalid.error.message.isEmpty());
+    QVERIFY(invalid.keys.isEmpty() && invalid.folds.isEmpty());
+    const std::atomic_bool cancelled(true);
+    const auto stopped = je::jsonOutline(text, false, cancelled);
+    QVERIFY(stopped.cancelled && stopped.keys.isEmpty() && stopped.folds.isEmpty());
+}
+
+void TestJsonPath::outlineClipsNamesWithoutCuttingUnicodeOrChangingTheirRanges() {
+    const QString name = QString(255, u'x') + QString::fromUtf8("🙂") + QString(1024, u'y');
+    const QString member = u'"' + name + QStringLiteral("\":1,");
+    const QString text = u'{' + member.repeated(2048) + QStringLiteral("\"last\":0}");
+    const auto result = je::jsonOutline(text, false, kRunning);
+    QVERIFY(result.error.message.isEmpty());
+    QVERIFY(!result.keys.isEmpty());
+    qsizetype retained = 0;
+    for (const auto& key : result.keys) {
+        QVERIFY(key.name.size() <= 256);
+        QVERIFY(key.name.isValidUtf16());
+        QCOMPARE(key.length, name.size());
+        retained += key.name.size();
+    }
+    QVERIFY(retained <= 256 * 1024);
 }
 
 QTEST_GUILESS_MAIN(TestJsonPath)
