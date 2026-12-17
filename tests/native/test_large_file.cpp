@@ -6,6 +6,11 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#include <thread>
+#endif
+
 namespace {
 
 bool writeBytes(const QString& path, const QByteArray& bytes) {
@@ -114,7 +119,7 @@ private slots:
         QCOMPARE(je::readLargeFile(path, {}, 0, cancel).text, QString("def\n"));
         request.expected = je::readLargeFile(path, {}, 0, cancel).revision;
         cancel = true;
-        je::writeFileSnapshot(request, cancel);
+        QVERIFY(!je::writeFileSnapshot(request, cancel).error.isEmpty());
         cancel = false;
         QCOMPARE(je::readLargeFile(path, {}, 0, cancel).text, QString("def\n"));
         const auto saved = je::writeFileSnapshot(request, cancel);
@@ -123,6 +128,31 @@ private slots:
         QCOMPARE(committed.text, request.text);
         QCOMPARE(committed.revision.digest, saved.revision.digest);
     }
+
+#ifdef Q_OS_WIN
+    void temporarySharingViolationDoesNotLoseAnExplicitSave() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("shared.txt");
+        QVERIFY(writeBytes(path, "original\n"));
+        const std::atomic_bool cancel = false;
+        je::FileSave request;
+        request.path = path;
+        request.expected = je::readLargeFile(path, {}, 0, cancel).revision;
+        request.encoding = "UTF-8";
+        request.separator = "\n";
+        request.text = "saved\n";
+        HANDLE held = CreateFileW(reinterpret_cast<LPCWSTR>(path.utf16()), GENERIC_READ,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        QVERIFY(held != INVALID_HANDLE_VALUE);
+        std::jthread reader([held] {
+            QThread::msleep(55);
+            CloseHandle(held);
+        });
+        const auto saved = je::writeFileSnapshot(request, cancel);
+        QVERIFY2(saved.error.isEmpty(), qPrintable(saved.error));
+        QCOMPARE(je::readLargeFile(path, {}, 0, cancel).text, request.text);
+    }
+#endif
 
     void saveCleanupPreservesSelectedEncodingAndLeavesTheCaretLineAlone() {
         QTemporaryDir dir;

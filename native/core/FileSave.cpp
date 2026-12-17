@@ -8,6 +8,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
+#include <QThread>
 
 namespace je {
 
@@ -41,6 +42,46 @@ bool matches(const QString& path, const FileRevision& expected, const std::atomi
     return !cancel && file.error() == QFile::NoError && hash.result() == expected.digest;
 }
 
+QString saveCancelled() {
+    return QCoreApplication::translate("CodeEditor", "Save cancelled.");
+}
+
+QString commitSnapshot(const FileSave& request, const QByteArray& bytes, const std::atomic_bool& cancel) {
+#ifdef Q_OS_WIN
+    // Windows 上的短暫讀取鎖可能擋下重新命名。每次重試都先驗證原檔。
+    // A transient Windows sharing lock can block replacement. Revalidate the target on every attempt.
+    constexpr unsigned long delays[] = {0, 15, 40, 90, 160};
+#else
+    constexpr unsigned long delays[] = {0};
+#endif
+    QString failure;
+    for (const auto delay : delays) {
+        if (delay && !cancel) {
+            QThread::msleep(delay);
+        }
+        if (cancel) {
+            return saveCancelled();
+        }
+        QSaveFile file(request.path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
+            return file.errorString();
+        }
+        if (!matches(request.path, request.expected, cancel) || cancel) {
+            file.cancelWriting();
+            return cancel ? saveCancelled() : QCoreApplication::translate(
+                "CodeEditor", "File changed on disk. Reload or save a copy before trying again.");
+        }
+        if (file.commit()) {
+            return {};
+        }
+        failure = file.errorString();
+        if (file.error() != QFileDevice::RenameError && file.error() != QFileDevice::PermissionsError) {
+            break;
+        }
+    }
+    return failure;
+}
+
 }  // namespace
 
 SaveCleanup saveCleanup(const QString& languageId, const EditorConfigRules& rules) {
@@ -64,6 +105,7 @@ SaveCleanup saveCleanup(const QString& languageId, const EditorConfigRules& rule
 LargeFileImage writeFileSnapshot(const FileSave& request, const std::atomic_bool& cancel) {
     LargeFileImage result;
     if (cancel) {
+        result.error = saveCancelled();
         return result;
     }
     result.text = request.cleanup.spaces == TrailingSpaces::None && !request.cleanup.finalNewline
@@ -85,20 +127,8 @@ LargeFileImage writeFileSnapshot(const FileSave& request, const std::atomic_bool
     }
     result.lineHashes = lineHashes(result.text);
     const auto digest = QCryptographicHash::hash(*bytes, QCryptographicHash::Sha256);
-    QSaveFile file(request.path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(*bytes) != bytes->size()) {
-        result.error = file.errorString();
-        return result;
-    }
-    // 轉碼和暫存寫入期間也可能有人修改原檔。因此等到即將替換前才比對指紋。
-    // Another program may edit during encoding or writing. Compare fingerprints immediately before replacement.
-    if (!matches(request.path, request.expected, cancel) || cancel) {
-        file.cancelWriting();
-        result.error = QCoreApplication::translate("CodeEditor", "File changed on disk. Reload or save a copy before trying again.");
-        return result;
-    }
-    if (!file.commit()) {
-        result.error = file.errorString();
+    result.error = commitSnapshot(request, *bytes, cancel);
+    if (!result.error.isEmpty()) {
         return result;
     }
     result.diskBytes = *bytes;
