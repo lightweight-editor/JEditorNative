@@ -2,7 +2,6 @@
 // The project lifecycle of MainWindow: the welcome screen, new and closed projects, runs with
 // coverage and the remaining debugger actions.
 
-#include "ui/PythonDiscovery.h"
 #include "ui/MainWindow.h"
 
 #include "core/LspTypes.h"
@@ -12,11 +11,13 @@
 #include "ui/CodeEditor.h"
 #include "ui/CoveragePanel.h"
 #include "ui/DebugSession.h"
+#include "ui/EditorSplit.h"
 #include "ui/FindBar.h"
 #include "ui/GitExtras.h"
 #include "ui/GitIntegration.h"
 #include "ui/LspManager.h"
 #include "ui/NewProjectDialog.h"
+#include "ui/PythonDiscovery.h"
 #include "ui/RunPanel.h"
 #include "ui/Theme.h"
 #include "ui/WelcomePage.h"
@@ -31,10 +32,12 @@
 #include <QPainter>
 #include <QProcess>
 #include <QStandardPaths>
+#include <QSplitter>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QToolBar>
+#include <QVBoxLayout>
 
 namespace je {
 
@@ -63,7 +66,8 @@ QColor coverageColour(CoverageMark mark) {
 
 void MainWindow::createProjectLifecycle() {
     welcome_ = new WelcomePage(centralWidget());
-    centralWidget()->layout()->addWidget(welcome_);
+    // 伸展比例 1：歡迎畫面出現時要佔滿整個中央區 / Stretch 1: the welcome screen fills the whole centre when shown.
+    static_cast<QVBoxLayout*>(centralWidget()->layout())->addWidget(welcome_, 1);
     welcome_->hide();
     connect(welcome_, &WelcomePage::openProjectRequested, this, [this](const QString& root, bool newWindow) {
         if (!newWindow) {
@@ -156,6 +160,11 @@ void MainWindow::showWelcome() {
     }
     tabs_->hide();
     findBar_->hide();
+    // 分割編輯器把分頁放在自己的容器裡；容器不收起來會佔掉上半部
+    // Split editors keep the tabs in a container of their own, which would take the top half if left shown.
+    if (split_ != nullptr) {
+        split_->splitter()->hide();
+    }
     welcome_->refresh();
     welcome_->show();
     setWindowTitle(tr("Welcome to JEditor Native"));
@@ -166,6 +175,9 @@ void MainWindow::hideWelcome() {
         return;
     }
     welcome_->hide();
+    if (split_ != nullptr) {
+        split_->splitter()->show();
+    }
     tabs_->show();
     if (!welcomeState_.isEmpty()) {
         restoreState(welcomeState_);
