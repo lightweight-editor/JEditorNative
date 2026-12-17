@@ -20,6 +20,7 @@
 #include "ui/LocationsPanel.h"
 #include "ui/LspManager.h"
 #include "ui/MarkdownPane.h"
+#include "ui/NotebookWindow.h"
 #include "ui/ProblemsPanel.h"
 #include "ui/AppearanceMenu.h"
 #include "ui/ElidingLabel.h"
@@ -295,6 +296,9 @@ void MainWindow::createMenus() {
 void MainWindow::createFileMenu() {
     QMenu* file = menuBar()->addMenu(tr("&File"));
     addAction(file, tr("New File…"), QKeySequence(), [this] { newFile(); });
+    addAction(file, tr("New Jupyter Notebook…"), QKeySequence(), [this] {
+        NotebookWindow::createNotebook(this, projectRoot_, projectInterpreter());
+    });
     // PyCharm 的 Ctrl+O 是覆寫方法、Ctrl+Alt+O 是整理 import，所以開檔不綁快捷鍵（可在鍵盤配置加回）
     // In PyCharm Ctrl+O overrides methods and Ctrl+Alt+O optimizes imports, so opening has no
     // shortcut (the Keymap page can add one back).
@@ -677,6 +681,11 @@ CodeEditor* MainWindow::openFile(const QString& path) {
     const QFileInfo info(path);
     if (!info.isFile()) {
         statusBar()->showMessage(tr("File not found: %1").arg(path), kStatusMessageMs);
+        return nullptr;
+    }
+    if (info.suffix().compare("ipynb", Qt::CaseInsensitive) == 0) {
+        NotebookWindow::open(info.absoluteFilePath(), projectInterpreter());
+        recentFiles_ = pushRecent(recentFiles_, info.absoluteFilePath(), kRecentLimit);
         return nullptr;
     }
     if (info.size() > kMaxOpenFileSize) {

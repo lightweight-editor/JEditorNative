@@ -26,6 +26,8 @@ add_library(jeditor_core STATIC
     core/ConsoleInput.cpp
     core/ProcessList.cpp
     core/TestRunnerScript.cpp
+    core/Notebook.cpp
+    core/NotebookKernel.cpp
     core/Coverage.cpp
     core/ProjectLifecycle.cpp
     core/RopeBridge.cpp
@@ -126,6 +128,8 @@ add_library(jeditor_ui STATIC
     ui/GitIntegration.cpp
     ui/MainWindow.cpp
     ui/MarkdownPane.cpp
+    ui/NotebookOutput.cpp
+    ui/NotebookWindow.cpp
     ui/PluginSettingsPages.cpp
     ui/MainWindowCode.cpp
     ui/MainWindowEdit.cpp

@@ -1,0 +1,514 @@
+#include "ui/NotebookWindow.h"
+
+#include "core/LspTypes.h"
+#include "ui/CodeEditor.h"
+#include "ui/NotebookOutput.h"
+#include "ui/UiMetrics.h"
+
+#include <QAbstractListModel>
+#include <QAction>
+#include <QApplication>
+#include <QCloseEvent>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFutureWatcher>
+#include <QKeyEvent>
+#include <QListView>
+#include <QMessageBox>
+#include <QSignalBlocker>
+#include <QSplitter>
+#include <QStatusBar>
+#include <QStyle>
+#include <QTimer>
+#include <QToolBar>
+#include <QVBoxLayout>
+#include <QtConcurrentRun>
+
+namespace je {
+namespace {
+
+constexpr int kWindowWidth = 1040;
+constexpr int kWindowHeight = 680;
+constexpr int kCellListWidth = 250;
+constexpr int kPreviewDelayMs = 250;
+constexpr int kMaxCellCharacters = 256 * 1024;
+constexpr int kMaxSessionOutputBytes = 24 * 1024 * 1024;
+
+QString newPath(QWidget* parent, const QString& base) {
+    QString path = QFileDialog::getSaveFileName(parent, NotebookWindow::tr("Jupyter Notebook"), base,
+                                                QStringLiteral("Jupyter (*.ipynb)"), nullptr, QFileDialog::DontConfirmOverwrite);
+    if (!path.isEmpty() && !path.endsWith(".ipynb", Qt::CaseInsensitive)) {
+        path += QStringLiteral(".ipynb");
+    }
+    if (!path.isEmpty() && QFileInfo::exists(path)) {
+        QMessageBox::warning(parent, NotebookWindow::tr("Jupyter Notebook"), NotebookWindow::tr("Choose an unused notebook name."));
+        return {};
+    }
+    return path;
+}
+
+}  // namespace
+
+class NotebookListModel final : public QAbstractListModel {
+public:
+    NotebookListModel(const Notebook& notebook, QObject* parent) : QAbstractListModel(parent), notebook_(notebook) {}
+
+    int rowCount(const QModelIndex& parent = {}) const override {
+        return parent.isValid() ? 0 : static_cast<int>(notebook_.cells.size());
+    }
+
+    QVariant data(const QModelIndex& index, int role) const override {
+        if (role == Qt::DisplayRole && index.isValid() && index.row() < rowCount()) {
+            return notebook_.cells.at(index.row()).summary();
+        }
+        return {};
+    }
+
+    template<typename Fn>
+    void reset(Fn change) {
+        beginResetModel();
+        change();
+        endResetModel();
+    }
+
+    void refresh(int row) { emit dataChanged(index(row), index(row)); }
+
+private:
+    const Notebook& notebook_;
+};
+
+NotebookWindow* NotebookWindow::open(const QString& path, const QString& interpreter, bool create) {
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        auto* notebook = qobject_cast<NotebookWindow*>(widget);
+        if (notebook && pathKey(notebook->path_) == pathKey(path)) {
+            notebook->showNormal();
+            notebook->raise();
+            notebook->activateWindow();
+            return notebook;
+        }
+    }
+    auto* window = new NotebookWindow(path, interpreter);
+    if (create) {
+        window->model_->reset([window] { window->notebook_ = Notebook::blank(); });
+        window->focusRow(0);
+        window->setWindowModified(true);
+        window->setPhase(Phase::Editing, tr("New notebook"));
+    } else {
+        window->load();
+    }
+    window->show();
+    return window;
+}
+
+void NotebookWindow::createNotebook(QWidget* parent, const QString& project, const QString& interpreter) {
+    const QString path = newPath(parent, project);
+    if (!path.isEmpty()) {
+        open(path, interpreter, true);
+    }
+}
+
+NotebookWindow::NotebookWindow(QString path, QString interpreter)
+    : interpreter_(std::move(interpreter)), kernel_(this), model_(new NotebookListModel(notebook_, this)), preview_(new QTimer(this)) {
+    setAttribute(Qt::WA_DeleteOnClose);
+    setPath(path);
+    resize(scaled(kWindowWidth), scaled(kWindowHeight));
+    createWorkspace();
+    createActions();
+    preview_->setSingleShot(true);
+    preview_->setInterval(kPreviewDelayMs);
+    connect(preview_, &QTimer::timeout, this, &NotebookWindow::updateOutput);
+    connect(&kernel_, &NotebookKernel::completed, this, &NotebookWindow::completed);
+    connect(&kernel_, &NotebookKernel::failed, this, [this](const QString& message) {
+        executing_ = -1;
+        if (phase_ == Phase::Running) {
+            setPhase(Phase::Editing, message);
+        } else {
+            statusBar()->showMessage(message);
+            refreshActions();
+        }
+    });
+}
+
+void NotebookWindow::setPath(const QString& path) {
+    path_ = QFileInfo(path).absoluteFilePath();
+    setWindowTitle(QStringLiteral("%1[*] — %2").arg(QFileInfo(path_).fileName(), tr("Jupyter Notebook")));
+    setWindowFilePath(path_);
+}
+
+void NotebookWindow::createWorkspace() {
+    auto* workspace = new QSplitter(this);
+    auto* left = new QWidget(workspace);
+    auto* layout = new QVBoxLayout(left);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    cellBar_ = new QToolBar(left);
+    createCellActions(cellBar_);
+    cells_ = new QListView(left);
+    cells_->setAccessibleName(tr("Notebook cells"));
+    cells_->setModel(model_);
+    cells_->setUniformItemSizes(true);
+    cells_->setSpacing(scaled(3));
+    layout->addWidget(cellBar_);
+    layout->addWidget(cells_, 1);
+    auto* right = new QSplitter(Qt::Vertical, workspace);
+    editor_ = new CodeEditor(right);
+    editor_->installEventFilter(this);
+    editor_->setAccessibleName(tr("Cell source"));
+    output_ = new NotebookOutput(right);
+    output_->setAccessibleName(tr("Cell output"));
+    right->setChildrenCollapsible(false);
+    right->setSizes({scaled(kWindowHeight / 2), scaled(kWindowHeight / 2)});
+    workspace->setChildrenCollapsible(false);
+    workspace->setSizes({scaled(kCellListWidth), scaled(kWindowWidth - kCellListWidth)});
+    setCentralWidget(workspace);
+    connect(cells_->selectionModel(), &QItemSelectionModel::currentChanged, this, &NotebookWindow::selectCell);
+    connect(editor_, &CodeEditor::textChanged, this, &NotebookWindow::editSource);
+}
+
+void NotebookWindow::createCellActions(QToolBar* toolbar) {
+    toolbar->addAction(tr("+ Code"), this, [this] { insertCell(NotebookCell::Kind::Code); });
+    toolbar->addAction(tr("+ Markdown"), this, [this] { insertCell(NotebookCell::Kind::Markdown); });
+    up_ = toolbar->addAction(style()->standardIcon(QStyle::SP_ArrowUp), tr("Move cell up"), this, [this] { moveCell(-1); });
+    down_ = toolbar->addAction(style()->standardIcon(QStyle::SP_ArrowDown), tr("Move cell down"), this, [this] { moveCell(1); });
+    remove_ = toolbar->addAction(style()->standardIcon(QStyle::SP_TrashIcon), tr("Delete cell"), this, &NotebookWindow::deleteCell);
+}
+
+void NotebookWindow::createActions() {
+    auto* bar = addToolBar(tr("Jupyter Notebook"));
+    bar->setMovable(false);
+    bar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    save_ = bar->addAction(style()->standardIcon(QStyle::SP_DialogSaveButton), tr("Save"), this, [this] { save(path_, false); });
+    save_->setShortcut(QKeySequence::Save);
+    saveAs_ = bar->addAction(tr("Save As…"), this, &NotebookWindow::saveAs);
+    saveAs_->setShortcut(QKeySequence::SaveAs);
+    bar->addSeparator();
+    run_ = bar->addAction(style()->standardIcon(QStyle::SP_MediaPlay), tr("Run cell"), this, [this] { run(RunMode::Current); });
+    run_->setToolTip(tr("Ctrl+Enter runs this cell. Shift+Enter runs and advances."));
+    runAll_ = bar->addAction(tr("Run all"), this, [this] { run(RunMode::All); });
+    stop_ = bar->addAction(style()->standardIcon(QStyle::SP_MediaStop), tr("Stop kernel"), this, &NotebookWindow::stop);
+    clear_ = bar->addAction(tr("Clear outputs"), this, &NotebookWindow::clearOutputs);
+    bar->addSeparator();
+    python_ = bar->addAction(tr("Python Interpreter"), this, &NotebookWindow::choosePython);
+    auto* closeAction = new QAction(this);
+    closeAction->setShortcut(QKeySequence::Close);
+    connect(closeAction, &QAction::triggered, this, &QWidget::close);
+    addAction(closeAction);
+}
+
+void NotebookWindow::load() {
+    setPhase(Phase::Loading, tr("Loading notebook…"));
+    auto* watcher = new QFutureWatcher<NotebookRead>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        const auto result = watcher->result();
+        if (!result.error.isEmpty()) {
+            setPhase(Phase::Invalid, result.error);
+            return;
+        }
+        model_->reset([&] { notebook_ = result.notebook; });
+        diskHash_ = result.diskHash;
+        focusRow(0);
+        setPhase(Phase::Editing, notebook_.isPython() ? tr("Run only notebooks you trust.") : tr("Only Python kernels can run here."));
+    });
+    watcher->setFuture(QtConcurrent::run(readNotebook, path_));
+}
+
+void NotebookWindow::save(const QString& target, bool closeAfterSave) {
+    if (phase_ != Phase::Editing) {
+        return;
+    }
+    setPhase(Phase::Saving, tr("Saving notebook…"));
+    const QByteArray baseline = target == path_ ? diskHash_ : QByteArray{};
+    auto* watcher = new QFutureWatcher<NotebookWrite>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, target, closeAfterSave] {
+        watcher->deleteLater();
+        const auto result = watcher->result();
+        if (!result.error.isEmpty()) {
+            setPhase(Phase::Editing, result.error);
+            return;
+        }
+        if (target != path_) {
+            kernel_.stop();
+            setPath(target);
+        }
+        diskHash_ = result.diskHash;
+        setWindowModified(false);
+        setPhase(Phase::Editing, tr("Notebook saved."));
+        if (closeAfterSave) {
+            close();
+        }
+    });
+    watcher->setFuture(QtConcurrent::run(writeNotebook, target, notebook_, baseline));
+}
+
+void NotebookWindow::saveAs() {
+    const QString path = newPath(this, QFileInfo(path_).absolutePath());
+    if (!path.isEmpty()) {
+        save(path, false);
+    }
+}
+
+void NotebookWindow::setPhase(Phase phase, const QString& message) {
+    phase_ = phase;
+    statusBar()->showMessage(message);
+    refreshActions();
+}
+
+void NotebookWindow::refreshActions() {
+    const bool editing = phase_ == Phase::Editing;
+    const int index = row();
+    const bool selected = index >= 0;
+    const bool large = selected && notebook_.cells.at(index).source.size() > kMaxCellCharacters;
+    save_->setEnabled(editing);
+    saveAs_->setEnabled(editing);
+    cellBar_->setEnabled(editing);
+    up_->setEnabled(index > 0);
+    down_->setEnabled(selected && index + 1 < model_->rowCount());
+    remove_->setEnabled(selected);
+    editor_->setReadOnly(!editing || !selected || large);
+    python_->setEnabled(editing && !kernel_.active());
+    python_->setToolTip(interpreter_.isEmpty() ? tr("Select Python") : QDir::toNativeSeparators(interpreter_));
+    run_->setEnabled(editing && selected && runnable(index));
+    runAll_->setEnabled(editing && !notebook_.cells.isEmpty() && notebook_.isPython());
+    clear_->setEnabled(editing && !notebook_.cells.isEmpty());
+    stop_->setEnabled(kernel_.active());
+}
+
+int NotebookWindow::row() const {
+    return cells_->currentIndex().row();
+}
+
+void NotebookWindow::focusRow(int index) {
+    if (model_->rowCount() == 0) {
+        selectCell();
+    } else {
+        cells_->setCurrentIndex(model_->index(qBound(0, index, model_->rowCount() - 1)));
+        editor_->setFocus();
+    }
+}
+
+void NotebookWindow::selectCell() {
+    preview_->stop();
+    output_->resetOutput();
+    const QSignalBlocker block(editor_);
+    const int index = row();
+    if (index < 0) {
+        editor_->clear();
+        editor_->setPlaceholderText(tr("Add a code or Markdown cell to begin."));
+    } else {
+        const auto& cell = notebook_.cells.at(index);
+        const bool large = cell.source.size() > kMaxCellCharacters;
+        const bool python = cell.kind == NotebookCell::Kind::Code && notebook_.isPython();
+        editor_->setLanguage(python ? QStringLiteral("python") : cell.kind == NotebookCell::Kind::Markdown ? QStringLiteral("markdown")
+                                                                                                         : QString());
+        editor_->setPlaceholderText(large ? tr("Cell is too large to edit or run.") : QString());
+        editor_->setPlainText(large ? QString() : cell.source);
+        updateOutput();
+    }
+    refreshActions();
+}
+
+void NotebookWindow::editSource() {
+    if (phase_ != Phase::Editing || row() < 0 || editor_->isReadOnly()) {
+        return;
+    }
+    auto& cell = notebook_.cells[row()];
+    if (cell.source == editor_->currentText()) {
+        return;
+    }
+    cell.source = editor_->currentText();
+    setWindowModified(true);
+    model_->refresh(row());
+    if (cell.kind == NotebookCell::Kind::Markdown) {
+        preview_->start();
+    }
+}
+
+void NotebookWindow::updateOutput() {
+    if (row() >= 0) {
+        output_->display(notebook_.cells.at(row()));
+    }
+}
+
+void NotebookWindow::insertCell(NotebookCell::Kind kind) {
+    const int index = row() + 1;
+    model_->reset([&] { notebook_.cells.insert(index, NotebookCell::create(kind)); });
+    focusRow(index);
+    setWindowModified(true);
+}
+
+void NotebookWindow::deleteCell() {
+    const int index = row();
+    if (index < 0 || QMessageBox::question(this, tr("Delete cell"), tr("Delete this cell and its outputs?"),
+                                          QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) {
+        return;
+    }
+    liveOutputBytes_ -= notebook_.cells.at(index).liveOutputBytes;
+    model_->reset([&] { notebook_.cells.removeAt(index); });
+    focusRow(index);
+    setWindowModified(true);
+}
+
+void NotebookWindow::moveCell(int delta) {
+    const int index = row();
+    if (index < 0 || index + delta < 0 || index + delta >= model_->rowCount()) {
+        return;
+    }
+    model_->reset([&] { notebook_.cells.move(index, index + delta); });
+    focusRow(index + delta);
+    setWindowModified(true);
+}
+
+void NotebookWindow::clearOutputs() {
+    if (QMessageBox::question(this, tr("Clear outputs"), tr("Remove outputs and execution counts from all cells?"),
+                              QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) {
+        return;
+    }
+    const int index = row();
+    liveOutputBytes_ = 0;
+    model_->reset([this] {
+        for (auto& cell : notebook_.cells) {
+            cell.liveOutputBytes = 0;
+            cell.setResult({}, QJsonValue::Null);
+        }
+    });
+    focusRow(index);
+    setWindowModified(true);
+}
+
+bool NotebookWindow::runnable(int index) const {
+    const auto& cell = notebook_.cells.at(index);
+    return cell.kind == NotebookCell::Kind::Code && notebook_.isPython() && cell.source.size() <= kMaxCellCharacters;
+}
+
+void NotebookWindow::choosePython() {
+    const auto path = QFileDialog::getOpenFileName(this, tr("Select Python"), QFileInfo(interpreter_).absolutePath());
+    if (!path.isEmpty()) {
+        interpreter_ = path;
+        refreshActions();
+    }
+}
+
+void NotebookWindow::run(RunMode mode) {
+    if (phase_ != Phase::Editing || (mode != RunMode::All && row() < 0)) {
+        return;
+    }
+    if (mode != RunMode::All && notebook_.cells.at(row()).kind != NotebookCell::Kind::Code) {
+        updateOutput();
+        if (mode == RunMode::Advance && row() + 1 < model_->rowCount()) {
+            focusRow(row() + 1);
+        }
+        return;
+    }
+    if (interpreter_.isEmpty()) {
+        choosePython();
+        if (interpreter_.isEmpty()) {
+            return;
+        }
+    }
+    runMode_ = mode;
+    runNext(mode == RunMode::All ? 0 : row());
+}
+
+void NotebookWindow::runNext(int start) {
+    for (int index = start; index < model_->rowCount(); ++index) {
+        const auto& cell = notebook_.cells.at(index);
+        if (cell.kind != NotebookCell::Kind::Code) {
+            continue;
+        }
+        if (!runnable(index)) {
+            setPhase(Phase::Editing, tr("Cannot run cell %1. Check the language and cell size.").arg(index + 1));
+            return;
+        }
+        executing_ = index;
+        if (!kernel_.execute(interpreter_, QFileInfo(path_).absolutePath(), cell.source)) {
+            executing_ = -1;
+            setPhase(Phase::Editing, tr("Could not start the Python kernel."));
+            return;
+        }
+        setPhase(Phase::Running, tr("Running cell %1…").arg(index + 1));
+        return;
+    }
+    setPhase(Phase::Editing, tr("Finished."));
+}
+
+void NotebookWindow::completed(const QJsonArray& outputs, const QJsonValue& count, bool ok) {
+    if (executing_ < 0 || phase_ != Phase::Running) {
+        return;
+    }
+    const int index = executing_;
+    executing_ = -1;
+    auto& cell = notebook_.cells[index];
+    const int total = liveOutputBytes_ + kernel_.replyBytes() - cell.liveOutputBytes;
+    if (total > kMaxSessionOutputBytes) {
+        setPhase(Phase::Editing, tr("Output limit reached. Save your work and clear outputs before continuing."));
+        return;
+    }
+    liveOutputBytes_ = total;
+    cell.liveOutputBytes = kernel_.replyBytes();
+    cell.setResult(outputs, count);
+    setWindowModified(true);
+    model_->refresh(index);
+    if (row() == index) {
+        updateOutput();
+    }
+    if (ok && runMode_ == RunMode::All) {
+        runNext(index + 1);
+        return;
+    }
+    if (!ok) {
+        focusRow(index);
+    } else if (runMode_ == RunMode::Advance && row() == index && index + 1 < model_->rowCount()) {
+        focusRow(index + 1);
+    }
+    setPhase(Phase::Editing, ok ? tr("Finished.") : tr("Cell %1 failed.").arg(index + 1));
+}
+
+void NotebookWindow::stop() {
+    kernel_.stop();
+    executing_ = -1;
+    setPhase(Phase::Editing, tr("Kernel stopped. Run a cell to start a new session."));
+}
+
+bool NotebookWindow::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == editor_ && event->type() == QEvent::KeyPress) {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        if (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter) {
+            if (key->modifiers() == Qt::ShiftModifier || key->modifiers() == Qt::ControlModifier) {
+                run(key->modifiers() == Qt::ShiftModifier ? RunMode::Advance : RunMode::Current);
+                return true;
+            }
+        }
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
+void NotebookWindow::closeEvent(QCloseEvent* event) {
+    if (phase_ == Phase::Saving) {
+        event->ignore();
+        return;
+    }
+    if (phase_ == Phase::Running) {
+        if (QMessageBox::question(this, tr("Stop kernel"), tr("Stop the running notebook and close it?")) != QMessageBox::Yes) {
+            event->ignore();
+            return;
+        }
+        stop();
+    }
+    if (isWindowModified()) {
+        const auto choice = QMessageBox::question(this, tr("Unsaved Changes"), tr("Save changes to %1?").arg(QFileInfo(path_).fileName()),
+            QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+        if (choice != QMessageBox::Discard) {
+            event->ignore();
+            if (choice == QMessageBox::Save) {
+                save(path_, true);
+            }
+            return;
+        }
+    }
+    kernel_.stop();
+    event->accept();
+}
+
+}  // namespace je
