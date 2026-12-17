@@ -1,14 +1,19 @@
 #include "ui/PluginJobs.h"
 
 #include "core/BackgroundTasks.h"
+#include "core/JsonTranslator.h"
 #include "core/LanguageRegistry.h"
+#include "core/Settings.h"
 #include "core/PluginRegistry.h"
 #include "syntax/RuleHighlighter.h"
 #include "ui/PluginCommands.h"
+#include "ui/SettingsDialog.h"
+#include "ui/Theme.h"
 
 #include <QCoreApplication>
 #include <QFutureWatcher>
 #include <QPointer>
+#include <QLocale>
 #include <QSet>
 #include <QThreadPool>
 #include <QtConcurrentRun>
@@ -16,6 +21,53 @@
 namespace je {
 
 namespace {
+
+constexpr qint64 kMaxTranslationBytes = 2 * 1024 * 1024;
+constexpr qint64 kMaxTranslationTotal = 8 * 1024 * 1024;
+using CommandTitles = QHash<QString, QHash<QString, QString>>;
+
+CommandTitles& currentTitles() {
+    static CommandTitles titles;
+    return titles;
+}
+
+struct StartupResult {
+    PluginStartup startup;
+    AppearanceCatalog appearance;
+    CommandTitles titles;
+};
+
+QString preferredLocale() {
+    const auto configured = openSettings()->value(QLatin1StringView(kInterfaceLanguageKey)).toString();
+    return resolveInterfaceLocale(configured, QLocale::system().name());
+}
+
+CommandTitles loadTranslations(const PluginRegistry& registry, const QString& locale, JsonTranslator* application) {
+    CommandTitles titles;
+    qint64 remaining = kMaxTranslationTotal;
+    for (const auto& plugin : registry.plugins()) {
+        if (!plugin.enabled || (!application && plugin.commands.isEmpty())) {
+            continue;
+        }
+        JsonTranslator translator;
+        for (const auto& table : plugin.translations) {
+            if (table.locale == locale && remaining > 0) {
+                const auto bytes = readPluginFile(table.file, std::min(kMaxTranslationBytes, remaining), nullptr);
+                remaining -= bytes.size();
+                translator.loadJson(bytes);
+            }
+        }
+        if (application) {
+            application->append(translator.table());
+        }
+        if (!translator.isEmpty()) {
+            for (const auto& command : plugin.commands) {
+                titles[plugin.id].insert(command.title, translator.table().value(command.title, command.title));
+            }
+        }
+    }
+    return titles;
+}
 
 struct ProbeResult {
     std::optional<PluginInstallPlan> plan;
@@ -27,6 +79,8 @@ struct Update {
     QSet<QString> touched;
     PluginRegistry plugins;
     LanguageRegistry languages;
+    AppearanceCatalog appearance;
+    CommandTitles titles;
 };
 
 bool hasLanguageChange(const PluginRegistry& registry, const QSet<QString>& touched) {
@@ -47,6 +101,8 @@ void publish(Update& update) {
     plugins = std::move(update.plugins);
     LanguageRegistry::instance() = std::move(update.languages);
     HighlightRules::clearCache();
+    currentTitles() = std::move(update.titles);
+    ThemeManager::instance().replaceCatalog(std::move(update.appearance));
     emit PluginEvents::instance().pluginsChanged(languagesChanged);
 }
 
@@ -54,7 +110,8 @@ void applyPreferences(const PluginPreferences& preferences, Update& update) {
     auto disabled = PluginRegistry::disabledIds();
     for (auto it = preferences.enabled.cbegin(); it != preferences.enabled.cend(); ++it) {
         const auto& id = it.key();
-        if (it.value() != disabled.contains(id)) {
+        const bool wasEnabled = !disabled.contains(id);
+        if (it.value() == wasEnabled) {
             continue;
         }
         if (it.value()) {
@@ -129,12 +186,45 @@ void updatePlugins(QPromise<Update>& progress, const PluginChange& change, const
     if (!update.touched.isEmpty()) {
         update.plugins.reload();
         update.languages.rebuild(update.plugins.plugins());
+        update.appearance = loadAppearance(update.plugins, ThemeManager::userSchemeDirectory());
+        update.titles = loadTranslations(update.plugins, preferredLocale(), nullptr);
     }
     update.report.cancelled = cancel.load();
     progress.addResult(std::move(update));
 }
 
 }  // namespace
+
+void discoverPlugins(QObject* owner, std::function<void(PluginStartup)> done) {
+    auto* watcher = new QFutureWatcher<StartupResult>(owner);
+    QObject::connect(watcher, &QFutureWatcherBase::finished, owner, [watcher, done = std::move(done)] {
+        auto result = watcher->future().takeResult();
+        watcher->deleteLater();
+        currentTitles() = std::move(result.titles);
+        ThemeManager::instance().replaceCatalog(std::move(result.appearance));
+        done(std::move(result.startup));
+    });
+    watcher->setFuture(QtConcurrent::run(pluginFilePool(), [] {
+        // 建立第一個視窗前先完成語言與外掛表，避免開啟的第一份文件短暫套用錯誤設定。
+        // Complete discovery before constructing the window so the first tab sees the selected languages.
+        const auto& registry = PluginRegistry::instance();
+        LanguageRegistry::instance();
+        StartupResult result;
+        result.appearance = loadAppearance(registry, ThemeManager::userSchemeDirectory());
+        result.startup.locale = preferredLocale();
+        JsonTranslator translator;
+        if (result.startup.locale != QStringLiteral("en")) {
+            translator.loadFile(QStringLiteral(":/i18n/%1.json").arg(result.startup.locale));
+        }
+        result.titles = loadTranslations(registry, result.startup.locale, &translator);
+        result.startup.translations = translator.table();
+        return result;
+    }));
+}
+
+QString pluginCommandTitle(const QString& pluginId, const QString& title) {
+    return currentTitles().value(pluginId).value(title, title);
+}
 
 void inspectPluginFolder(QObject* owner, const QString& source, PluginProbe done) {
     auto* watcher = new QFutureWatcher<ProbeResult>(owner);

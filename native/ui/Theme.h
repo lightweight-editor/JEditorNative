@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/ColorScheme.h"
+#include "core/AppearanceCatalog.h"
 #include "syntax/TreeSitterHighlighter.h"
 
 #include <QColor>
@@ -8,6 +8,8 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+
+#include <functional>
 
 class QApplication;
 
@@ -69,7 +71,7 @@ class ThemeManager : public QObject {
 public:
     static constexpr char kSystemThemeId[] = "system";
     static constexpr char kDefaultThemeId[] = "feather";
-    static constexpr QRgb kFeatherAccent = 0x58e1c1;
+    static constexpr QRgb kFeatherAccent = kDefaultFeatherAccent;
     static constexpr char kDefaultStyleId[] = "fusion";
 
     static ThemeManager& instance();
@@ -79,7 +81,7 @@ public:
     QList<UiThemeInfo> uiThemes() const;
     QList<WidgetStyleInfo> widgetStyles() const;
     /// 內建與登錄過的配色 / The built-in and registered schemes.
-    const QList<ColorScheme>& colorSchemes() const { return schemes_; }
+    const QList<ColorScheme>& colorSchemes() const { return catalog_.schemes; }
 
     /// 使用者選的主題 id（可能是 "system"）/ The theme id the user chose (possibly "system").
     QString uiThemeId() const { return uiThemeId_; }
@@ -93,12 +95,9 @@ public:
     /// 立即套用元件樣式（Qt 支援執行中換樣式）/ Apply a widget style now; Qt supports switching at run time.
     void setWidgetStyle(const QString& id);
 
-    /// 登錄一個 .icls 或 .json 配色檔（外掛與使用者資料夾用）；回傳 id，失敗時回傳空字串。
-    /// Register a .icls or .json scheme file (for plugins and the user folder); returns its id, or an
-    /// empty string on failure.
-    QString registerColorSchemeFile(const QString& path, QString* error = nullptr);
-    /// 把配色檔複製到使用者的 colors 資料夾並登錄 / Copy a scheme file into the user's colors folder and register it.
-    QString importColorScheme(const QString& path, QString* error = nullptr);
+    void replaceCatalog(AppearanceCatalog catalog);
+    void importColorScheme(const QString& path, QObject* observer,
+                           std::function<void(const QString& id, const QString& error)> done);
     /// 使用者配色資料夾：<設定資料夾>/colors / The user's scheme folder, <config dir>/colors.
     static QString userSchemeDirectory();
 
@@ -127,6 +126,7 @@ public:
 
 signals:
     void themeChanged();
+    void catalogChanged();
     void editorFontChanged();
 
 private:
@@ -135,10 +135,9 @@ private:
     void applyPalette() const;
     void followSystemScheme();
     QString resolvedThemeId() const;
-    void loadUserSchemes();
 
     Theme theme_;
-    QList<ColorScheme> schemes_;
+    AppearanceCatalog catalog_;
     QString uiThemeId_ = QLatin1StringView(kDefaultThemeId);
     QString schemeId_;
     QString styleId_ = QLatin1StringView(kDefaultStyleId);

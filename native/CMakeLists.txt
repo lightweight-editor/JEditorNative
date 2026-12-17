@@ -79,6 +79,7 @@ add_library(jeditor_core STATIC
     core/TodoScan.cpp
     core/PytestResults.cpp
     core/ColorScheme.cpp
+    core/AppearanceCatalog.cpp
     core/Comparison.cpp
     core/GitParse.cpp
     core/GitRepository.cpp

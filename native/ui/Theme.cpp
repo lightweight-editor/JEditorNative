@@ -1,11 +1,14 @@
 #include "ui/Theme.h"
 
+#include "core/BackgroundTasks.h"
+#include "core/PluginFiles.h"
 #include "core/Settings.h"
 
 #include <QApplication>
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
+#include <QFutureWatcher>
+#include <QPointer>
+#include <QThreadPool>
+#include <QtConcurrentRun>
 #include <QFontDatabase>
 #include <QPalette>
 #include <QStyle>
@@ -28,43 +31,6 @@ constexpr int kDefaultEditorPointSize = 13;
 constexpr int kDefaultUiPointSize = 11;
 constexpr int kMinimumPointSize = 6;
 constexpr int kMaximumPointSize = 72;
-
-// 介面主題：視窗（外框）、面板（清單與樹的底色）、文字、次要文字、強調色、選取，以及預設的編輯器配色。
-// 兩組 Islands 與 Dark、Light、Darcula、High Contrast 的值取自 PyCharm 內建的主題。
-// UI themes: window (the frame), panel (lists and trees), text, muted text, accent, selection and
-// the default editor scheme. Islands, Dark, Light, Darcula and High Contrast carry PyCharm's values.
-struct UiThemeLiteral {
-    const char* id;
-    const char* name;
-    bool dark;
-    QRgb window;
-    QRgb panel;
-    QRgb foreground;
-    QRgb muted;
-    QRgb accent;
-    QRgb selection;
-    const char* scheme;
-};
-
-const UiThemeLiteral kUiThemes[] = {
-    {"feather", "Feather", true, 0x17212f, 0x111a27, 0xe6edf5, 0x98abc1, ThemeManager::kFeatherAccent, 0x214d55, "github-dark"},
-    {"islands-dark", "Islands Dark", true, 0x26282c, 0x191a1c, 0xd1d3d9, 0x868a91, 0x3871e1, 0x2a4371, "islands-dark"},
-    {"dark", "Dark", true, 0x2b2d30, 0x2b2d30, 0xdfe1e5, 0x868a91, 0x3574f0, 0x2e436e, "dark"},
-    {"darcula", "Darcula", true, 0x3c3f41, 0x3c3f41, 0xbbbbbb, 0x808080, 0x4b6eaf, 0x4b6eaf, "darcula"},
-    {"high-contrast", "High Contrast", true, 0x000000, 0x000000, 0xffffff, 0xe0861f, 0x1aebff, 0x3333ff, "high-contrast"},
-    {"islands-light", "Islands Light", false, 0xe9eaee, 0xf7f8f9, 0x000000, 0x6c707e, 0x3871e1, 0xd0dffe, "light"},
-    {"light", "Light", false, 0xf7f8fa, 0xffffff, 0x000000, 0x6c707e, 0x3574f0, 0xd4e2ff, "light"},
-    {"paper", "Paper (warm light)", false, 0xeee8d5, 0xfdf6e3, 0x3b3a32, 0x8a8a7a, 0x268bd2, 0xe2d9bc, "solarized-light"},
-};
-
-const UiThemeLiteral& uiThemeLiteral(const QString& id) {
-    for (const UiThemeLiteral& literal : kUiThemes) {
-        if (id == QLatin1StringView(literal.id)) {
-            return literal;
-        }
-    }
-    return kUiThemes[0];
-}
 
 QColor rgb(quint32 value) {
     return QColor::fromRgb(static_cast<QRgb>(value));
@@ -135,7 +101,7 @@ TokenFormats tokenFormatsFor(const ColorScheme& scheme) {
     return formats;
 }
 
-ThemeManager::ThemeManager() : schemes_(builtinColorSchemes()), editorFont_(defaultEditorFont()) {
+ThemeManager::ThemeManager() : catalog_(builtinAppearance()), editorFont_(defaultEditorFont()) {
     systemUiFont();
     if (qGuiApp != nullptr) {
         // 「與作業系統同步」：系統切換深淺色時跟著換 / "Sync with OS": follow the system's light/dark switch.
@@ -151,8 +117,8 @@ ThemeManager& ThemeManager::instance() {
 
 QList<UiThemeInfo> ThemeManager::uiThemes() const {
     QList<UiThemeInfo> themes;
-    for (const UiThemeLiteral& literal : kUiThemes) {
-        themes.append({QLatin1StringView(literal.id), QLatin1StringView(literal.name)});
+    for (const auto& item : catalog_.themes) {
+        themes.append({item.id, item.name});
     }
     themes.append({QLatin1StringView(kSystemThemeId), tr("Sync with OS")});
     return themes;
@@ -178,13 +144,19 @@ QString ThemeManager::resolvedThemeId() const {
 
 QString ThemeManager::effectiveSchemeId() const {
     if (!schemeId_.isEmpty()) {
-        for (const ColorScheme& scheme : schemes_) {
+        for (const ColorScheme& scheme : catalog_.schemes) {
             if (scheme.id == schemeId_) {
                 return schemeId_;
             }
         }
     }
-    return QLatin1StringView(uiThemeLiteral(resolvedThemeId()).scheme);
+    const auto& ui = catalog_.theme(resolvedThemeId());
+    for (const auto& scheme : catalog_.schemes) {
+        if (scheme.id == ui.scheme) {
+            return ui.scheme;
+        }
+    }
+    return ui.dark ? QStringLiteral("dark") : QStringLiteral("light");
 }
 
 void ThemeManager::followSystemScheme() {
@@ -194,10 +166,10 @@ void ThemeManager::followSystemScheme() {
 }
 
 void ThemeManager::rebuild() {
-    const UiThemeLiteral& ui = uiThemeLiteral(resolvedThemeId());
+    const auto& ui = catalog_.theme(resolvedThemeId());
     const QString schemeId = effectiveSchemeId();
-    const auto found = std::find_if(schemes_.cbegin(), schemes_.cend(), [&schemeId](const ColorScheme& scheme) { return scheme.id == schemeId; });
-    const ColorScheme& scheme = found != schemes_.cend() ? *found : builtinColorSchemes().first();
+    const auto found = std::find_if(catalog_.schemes.cbegin(), catalog_.schemes.cend(), [&schemeId](const ColorScheme& scheme) { return scheme.id == schemeId; });
+    const ColorScheme& scheme = found != catalog_.schemes.cend() ? *found : builtinColorSchemes().first();
     Theme theme;
     theme.dark = ui.dark;
     theme.windowBackground = rgb(ui.window);
@@ -273,40 +245,45 @@ QString ThemeManager::userSchemeDirectory() {
     return configDirectory() + QStringLiteral("/colors");
 }
 
-QString ThemeManager::registerColorSchemeFile(const QString& path, QString* error) {
-    const std::optional<ColorScheme> scheme = loadColorSchemeFile(path, error);
-    if (!scheme.has_value()) {
-        return {};
+void ThemeManager::replaceCatalog(AppearanceCatalog catalog) {
+    if (catalog_ == catalog) {
+        return;
     }
-    schemes_.removeIf([&scheme](const ColorScheme& existing) { return existing.id == scheme->id; });
-    schemes_.append(*scheme);
-    if (effectiveSchemeId() == scheme->id) {
-        rebuild();
-    }
-    return scheme->id;
+    catalog_ = std::move(catalog);
+    rebuild();
+    emit catalogChanged();
 }
 
-QString ThemeManager::importColorScheme(const QString& path, QString* error) {
-    const QString directory = userSchemeDirectory();
-    QDir().mkpath(directory);
-    const QString target = QDir(directory).filePath(QFileInfo(path).fileName());
-    if (QFileInfo(target).absoluteFilePath() != QFileInfo(path).absoluteFilePath()) {
-        QFile::remove(target);
-        if (!QFile::copy(path, target)) {
-            if (error != nullptr) {
-                *error = tr("Could not copy %1 into %2").arg(path, directory);
+void ThemeManager::importColorScheme(const QString& path, QObject* observer,
+                                     std::function<void(const QString&, const QString&)> done) {
+    struct ImportResult {
+        std::optional<ColorScheme> scheme;
+        QString error;
+    };
+    auto* watcher = new QFutureWatcher<ImportResult>(QCoreApplication::instance());
+    const auto token = std::make_shared<std::atomic_bool>(false);
+    BackgroundTasks::instance().watch(watcher, tr("Importing color scheme…"), [token] { token->store(true); });
+    connect(watcher, &QObject::destroyed, [token] { token->store(true); });
+    connect(watcher, &QFutureWatcherBase::finished, this,
+            [this, watcher, token, owner = QPointer<QObject>(observer), done = std::move(done)] {
+        auto result = watcher->future().takeResult();
+        watcher->deleteLater();
+        if (result.scheme) {
+            catalog_.addScheme(*result.scheme);
+            if (effectiveSchemeId() == result.scheme->id) {
+                rebuild();
             }
-            return {};
+            emit catalogChanged();
         }
-    }
-    return registerColorSchemeFile(target, error);
-}
-
-void ThemeManager::loadUserSchemes() {
-    const QDir directory(userSchemeDirectory());
-    for (const QString& name : directory.entryList({"*.icls", "*.json"}, QDir::Files)) {
-        registerColorSchemeFile(directory.filePath(name));
-    }
+        if (owner && done && !token->load()) {
+            done(result.scheme ? result.scheme->id : QString(), result.error);
+        }
+    });
+    watcher->setFuture(QtConcurrent::run(pluginFilePool(), [path, token] {
+        ImportResult result;
+        result.scheme = importSchemeFile(path, userSchemeDirectory(), *token, &result.error);
+        return result;
+    }));
 }
 
 QFont ThemeManager::editorFont() const {
@@ -416,7 +393,6 @@ void ThemeManager::restoreFromSettings() {
     }
     // 樣式在下面才建，這裡只記下字型 / The style is built below; only remember the font here.
     applyUiFont(uiFamily, uiSize, false);
-    loadUserSchemes();
     setWidgetStyle(style);
     rebuild();
 }

@@ -87,7 +87,6 @@ private:
     void runProcess(const PluginCommand& command, const RunCommand& prepared, const CommandContext& context);
     void finishReplace(QPointer<CodeEditor> editor, int start, int end, int revision, const QString& output);
     QString pluginDirectory(const PluginInfo& plugin);
-    QString translatedTitle(const PluginInfo& plugin, const QString& title) const;
     void createFromTemplate(const PluginFileTemplate& entry, const QString& directory);
 
     QMainWindow* window_;

@@ -10,6 +10,7 @@
 
 namespace je {
 
+inline constexpr qint64 kMaxSchemeFileBytes = 2 * 1024 * 1024;
 /// 沒有設定的顏色 / A colour that is not set.
 inline constexpr quint32 kNoColor = 0xFFFFFFFFu;
 
@@ -54,6 +55,7 @@ struct SchemeToken {
 /// An editor colour scheme, like PyCharm's Editor › Color Scheme. QtCore only, so colours are kept as
 /// integers.
 struct ColorScheme {
+    friend bool operator==(const ColorScheme&, const ColorScheme&) = default;
     QString id;
     QString name;
     bool dark = true;
@@ -94,6 +96,7 @@ std::optional<ColorScheme> parseIclsScheme(const QString& xml, QString* error);
 std::optional<ColorScheme> parseJsonScheme(const QByteArray& json, QString* error);
 
 /// 依副檔名讀 .icls 或 .json 配色檔；id 由檔名而來 / Load a .icls or .json scheme file; the id comes from the file name.
+std::optional<ColorScheme> parseSchemeFile(const QString& path, const QByteArray& bytes, QString* error);
 std::optional<ColorScheme> loadColorSchemeFile(const QString& path, QString* error);
 
 }  // namespace je

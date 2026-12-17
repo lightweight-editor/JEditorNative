@@ -19,6 +19,9 @@ public:
     /// Load a table (repeatable; later tables override earlier ones); false when the JSON is invalid.
     bool loadJson(const QByteArray& json);
     bool loadFile(const QString& path);
+    using Table = QHash<QString, QString>;
+    const Table& table() const { return table_; }
+    void append(const Table& additions) { table_.insert(additions); }
 
     QString translate(const char* context, const char* sourceText, const char* disambiguation = nullptr,
                       int n = -1) const override;

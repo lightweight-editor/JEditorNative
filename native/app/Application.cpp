@@ -1,8 +1,8 @@
 #include "app/Application.h"
 
 #include "core/JsonTranslator.h"
-#include "core/PluginRegistry.h"
 #include "core/Settings.h"
+#include "ui/PluginJobs.h"
 #include "ui/MainWindow.h"
 #include "ui/SettingsDialog.h"
 #include "ui/Theme.h"
@@ -14,10 +14,11 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
-#include <QLibraryInfo>
 #include <QLocale>
 #include <QStringList>
 #include <QTimer>
+
+#include <memory>
 
 // 靜態函式庫裡的資源要手動註冊，否則連結器會把它丟掉
 // Resources in a static library must be registered by hand, or the linker drops them.
@@ -56,27 +57,14 @@ void dumpActions(const QWidget& window, const QString& path) {
 
 // 介面語言：內建的翻譯表嵌在程式裡，英文不載入任何東西
 // The interface language: built-in tables are embedded in the program; English loads nothing.
-void installTranslator(QApplication& app) {
-    const QString locale = resolveInterfaceLocale(
-        openSettings()->value(QLatin1StringView(kInterfaceLanguageKey)).toString(), QLocale::system().name());
-    if (locale == QStringLiteral("en")) {
+void installTranslator(QApplication& app, const PluginStartup& startup) {
+    if (startup.locale == QStringLiteral("en") || startup.translations.isEmpty()) {
         return;
     }
     auto* translator = new JsonTranslator(&app);
-    translator->loadFile(QStringLiteral(":/i18n/%1.json").arg(locale));
-    // 外掛的翻譯表疊在內建的上面：可以補一種新語言，也可以改內建的用詞
-    // Plugin tables layer over the built-in one: they can add a language or adjust built-in wording.
-    for (const PluginContribution& translation : PluginRegistry::instance().translations()) {
-        if (translation.locale == locale) {
-            translator->loadFile(translation.file);
-        }
-    }
-    if (!translator->isEmpty()) {
-        QApplication::installTranslator(translator);
-        QLocale::setDefault(QLocale(locale));
-    } else {
-        delete translator;
-    }
+    translator->append(startup.translations);
+    QApplication::installTranslator(translator);
+    QLocale::setDefault(QLocale(startup.locale));
 }
 
 }  // namespace
@@ -100,37 +88,7 @@ void applyUiScale() {
     }
 }
 
-}  // namespace
-
-int runApplication(int& argc, char** argv) {
-    applyUiScale();
-#ifdef Q_OS_WIN
-    // Windows 上預設用 GDI 字型引擎：顯示中日韓文字時，DirectWrite 的字型備援多吃約 35 MB 私有記憶體、
-    // 啟動的 CPU 也多一倍；畫面在一般縮放下看不出差別。要彩色表情符號等 DirectWrite 功能時設
-    // JEDITOR_FONT_ENGINE=directwrite；使用者自己設了 QT_QPA_PLATFORM 時一律尊重。
-    // On Windows the GDI font engine is the default: with CJK text on screen, DirectWrite's font
-    // fallback costs about 35 MB more private memory and twice the start-up CPU, with no visible
-    // difference at normal scaling. Set JEDITOR_FONT_ENGINE=directwrite for colour emoji and other
-    // DirectWrite features; a QT_QPA_PLATFORM the user set is always respected.
-    if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM") && qEnvironmentVariable("JEDITOR_FONT_ENGINE") != "directwrite") {
-        qputenv("QT_QPA_PLATFORM", "windows:fontengine=gdi");
-    }
-#endif
-    QApplication app(argc, argv);
-    QApplication::setApplicationName(QStringLiteral("JEditorNative"));
-    QApplication::setOrganizationName(QStringLiteral("JEditorNative"));
-    QApplication::setApplicationVersion(QStringLiteral(JEDITOR_VERSION));
-    // 主題、配色、元件樣式與字型都從設定讀出 / Theme, colour scheme, widget style and fonts come from the settings.
-    // 外掛提供的配色先登記，設定裡選的配色才找得到
-    // Plugin colour schemes are registered first, so a scheme chosen in the settings can be found.
-    for (const PluginContribution& scheme : PluginRegistry::instance().colorSchemes()) {
-        ThemeManager::instance().registerColorSchemeFile(scheme.file);
-    }
-    ThemeManager::instance().restoreFromSettings();
-    initResources();
-    installTranslator(app);
-
-    MainWindow window;
+void showWindow(MainWindow& window) {
     const QStringList arguments = QApplication::arguments();
     window.startWith(arguments.size() > 1 ? arguments.at(1) : QString());
     window.show();
@@ -152,6 +110,37 @@ int runApplication(int& argc, char** argv) {
             QCoreApplication::exit(0);
         });
     }
+}
+
+}  // namespace
+
+int runApplication(int& argc, char** argv) {
+    applyUiScale();
+#ifdef Q_OS_WIN
+    // Windows 上預設用 GDI 字型引擎：顯示中日韓文字時，DirectWrite 的字型備援多吃約 35 MB 私有記憶體、
+    // 啟動的 CPU 也多一倍；畫面在一般縮放下看不出差別。要彩色表情符號等 DirectWrite 功能時設
+    // JEDITOR_FONT_ENGINE=directwrite；使用者自己設了 QT_QPA_PLATFORM 時一律尊重。
+    // On Windows the GDI font engine is the default: with CJK text on screen, DirectWrite's font
+    // fallback costs about 35 MB more private memory and twice the start-up CPU, with no visible
+    // difference at normal scaling. Set JEDITOR_FONT_ENGINE=directwrite for colour emoji and other
+    // DirectWrite features; a QT_QPA_PLATFORM the user set is always respected.
+    if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM") && qEnvironmentVariable("JEDITOR_FONT_ENGINE") != "directwrite") {
+        qputenv("QT_QPA_PLATFORM", "windows:fontengine=gdi");
+    }
+#endif
+    QApplication app(argc, argv);
+    QApplication::setApplicationName(QStringLiteral("JEditorNative"));
+    QApplication::setOrganizationName(QStringLiteral("JEditorNative"));
+    QApplication::setApplicationVersion(QStringLiteral(JEDITOR_VERSION));
+    initResources();
+    std::unique_ptr<MainWindow> window;
+    discoverPlugins(&app, [&app, &window](const PluginStartup& startup) {
+        ThemeManager::instance().restoreFromSettings();
+        installTranslator(app, startup);
+        window = std::make_unique<MainWindow>();
+        showWindow(*window);
+    });
+    ThemeManager::instance();
     return QApplication::exec();
 }
 

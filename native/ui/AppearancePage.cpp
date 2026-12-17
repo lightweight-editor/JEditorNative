@@ -47,14 +47,15 @@ AppearancePage::AppearancePage(QWidget* parent)
     fillChoices();
     buildLayout();
     loadFonts();
+    connect(&ThemeManager::instance(), &ThemeManager::catalogChanged, this, [this] {
+        fillThemes();
+        fillSchemes();
+    });
 }
 
 void AppearancePage::fillChoices() {
     ThemeManager& manager = ThemeManager::instance();
-    for (const UiThemeInfo& theme : manager.uiThemes()) {
-        theme_->addItem(theme.name, theme.id);
-    }
-    selectData(theme_, manager.uiThemeId());
+    fillThemes();
     fillSchemes();
     for (const WidgetStyleInfo& style : manager.widgetStyles()) {
         style_->addItem(style.name, style.id);
@@ -118,6 +119,16 @@ QString AppearancePage::title() const {
     return tr("Appearance");
 }
 
+void AppearancePage::fillThemes() {
+    const auto& manager = ThemeManager::instance();
+    const auto current = theme_->count() > 0 ? theme_->currentData().toString() : manager.uiThemeId();
+    theme_->clear();
+    for (const auto& theme : manager.uiThemes()) {
+        theme_->addItem(theme.name, theme.id);
+    }
+    selectData(theme_, current);
+}
+
 void AppearancePage::fillSchemes() {
     const QString current = scheme_->count() > 0 ? scheme_->currentData().toString() : ThemeManager::instance().colorSchemeId();
     scheme_->clear();
@@ -133,14 +144,13 @@ void AppearancePage::importScheme() {
     if (path.isEmpty()) {
         return;
     }
-    QString error;
-    const QString id = ThemeManager::instance().importColorScheme(path, &error);
-    if (id.isEmpty()) {
-        QMessageBox::warning(this, tr("Import Color Scheme"), tr("Could not import: %1").arg(error));
-        return;
-    }
-    fillSchemes();
-    selectData(scheme_, id);
+    ThemeManager::instance().importColorScheme(path, this, [this](const QString& id, const QString& error) {
+        if (id.isEmpty()) {
+            QMessageBox::warning(this, tr("Import Color Scheme"), tr("Could not import: %1").arg(error));
+            return;
+        }
+        selectData(scheme_, id);
+    });
 }
 
 void AppearancePage::apply() {

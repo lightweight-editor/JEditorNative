@@ -85,11 +85,28 @@ private slots:
         file.close();
         je::ThemeManager& manager = je::ThemeManager::instance();
         QString error;
-        const QString id = manager.importColorScheme(path, &error);
+        QString id;
+        manager.importColorScheme(path, this, [&id, &error](const QString& imported, const QString& reason) {
+            id = imported;
+            error = reason;
+        });
+        QVERIFY(id.isEmpty());
+        QTRY_VERIFY(!id.isEmpty() || !error.isEmpty());
         QVERIFY2(!id.isEmpty(), qPrintable(error));
         QVERIFY(QFile::exists(je::ThemeManager::userSchemeDirectory() + "/Custom.json"));
         manager.setColorScheme(id);
         QCOMPARE(je::currentTheme().editorBackground, QColor(0x12, 0x34, 0x56));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write("broken");
+        file.close();
+        manager.importColorScheme(path, this, [&error](const QString& imported, const QString& reason) {
+            QVERIFY(imported.isEmpty());
+            error = reason;
+        });
+        QTRY_VERIFY(!error.isEmpty());
+        QFile previous(je::ThemeManager::userSchemeDirectory() + "/Custom.json");
+        QVERIFY(previous.open(QIODevice::ReadOnly));
+        QCOMPARE(previous.readAll(), QByteArray(kCustomScheme));
         manager.setColorScheme(QString());
     }
 

@@ -10,6 +10,14 @@
 
 namespace je {
 
+struct PluginStartup {
+    QString locale;
+    QHash<QString, QString> translations;
+};
+
+void discoverPlugins(QObject* owner, std::function<void(PluginStartup)> done);
+QString pluginCommandTitle(const QString& pluginId, const QString& title);
+
 struct PluginPreferences {
     QHash<QString, bool> enabled;
     QHash<QString, QHash<QString, QString>> settings;

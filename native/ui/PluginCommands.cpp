@@ -1,7 +1,6 @@
 #include "ui/PluginCommands.h"
 
 #include "core/Interpreter.h"
-#include "core/JsonTranslator.h"
 #include "core/LanguageServers.h"
 #include "core/PluginRegistry.h"
 #include "core/ProjectLifecycle.h"
@@ -9,6 +8,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/GitIntegration.h"
 #include "ui/MainWindow.h"
+#include "ui/PluginJobs.h"
 #include "ui/ProjectView.h"
 #include "ui/SettingsDialog.h"
 
@@ -18,7 +18,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QInputDialog>
-#include <QLocale>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
@@ -125,7 +124,7 @@ void PluginCommandManager::rebuild() {
 }
 
 QAction* PluginCommandManager::createAction(const PluginCommand& command, const PluginInfo& plugin) {
-    auto* action = new QAction(translatedTitle(plugin, command.title), window_);
+    auto* action = new QAction(pluginCommandTitle(plugin.id, command.title), window_);
     action->setProperty(kKeymapNameProperty, QLatin1StringView(kKeymapPrefix) + command.pluginId + u'.' + command.id);
     action->setToolTip(command.command.join(u' '));
     connect(action, &QAction::triggered, this, [this, action] {
@@ -429,23 +428,6 @@ QString PluginCommandManager::pluginDirectory(const PluginInfo& plugin) {
     }
     extracted_.insert(plugin.id, folder);
     return folder->path();
-}
-
-QString PluginCommandManager::translatedTitle(const PluginInfo& plugin, const QString& title) const {
-    const QString locale =
-        resolveInterfaceLocale(openSettings()->value(QLatin1StringView(kInterfaceLanguageKey)).toString(), QLocale::system().name());
-    for (const PluginContribution& table : plugin.translations) {
-        if (table.locale != locale) {
-            continue;
-        }
-        JsonTranslator translator;
-        translator.loadFile(table.file);
-        const QString translated = translator.translate(nullptr, title.toUtf8().constData());
-        if (!translated.isEmpty()) {
-            return translated;
-        }
-    }
-    return title;
 }
 
 void PluginCommandManager::attachEditor(CodeEditor* editor) {

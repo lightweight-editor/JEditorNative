@@ -7,8 +7,11 @@
 #include "ui/PluginMarketplaceWidget.h"
 #include "core/Settings.h"
 #include "ui/PluginSettingsPages.h"
+#include "ui/AppearancePage.h"
+#include "ui/Theme.h"
 
 #include <QAbstractItemModelTester>
+#include <QComboBox>
 #include <QDir>
 #include <QLineEdit>
 #include <QProcess>
@@ -25,6 +28,16 @@
 #include <QtTest>
 
 namespace {
+
+constexpr char kAuroraManifest[] = R"j({"id":"aurora",
+    "themes":[{"file":"aurora.json","name":"Aurora"},{"file":"broken.json","name":"Broken"}],
+    "colorSchemes":[{"file":"tundra.json"}]})j";
+constexpr char kAuroraTheme[] = R"j({"parent":"light","scheme":"file:tundra",
+    "colors":{"windowBackground":"#e4f3f2","panelBackground":"#ddf1ed","accent":"#126455"}})j";
+constexpr char kIndex[] = R"j({"plugins":[
+    {"id":"unused","name":"Unused","path":"none"},
+    {"id":"example","name":"Visible","path":"entry","tags":["Demo"]}
+]})j";
 
 void writeFile(const QString& path, const QByteArray& bytes) {
     QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
@@ -46,7 +59,7 @@ private slots:
 
     void reenableLanguageInBackgroundAndPublishAfterTheSettingsPageCloses() {
         writeFile(config_.filePath("plugins/demo/plugin.json"),
-                  R"({"id":"demo","name":"Demo","languages":[{"id":"demo","extensions":["demo"]}]})");
+                  "{\"id\":\"demo\",\"name\":\"Demo\",\"languages\":[{\"id\":\"demo\",\"extensions\":[\"demo\"]}]}");
         je::PluginRegistry::setDisabledIds({"demo"});
         je::PluginRegistry::instance().reload();
         QVERIFY(!je::PluginRegistry::instance().plugin("demo"));
@@ -77,7 +90,7 @@ private slots:
 
     void queueCancellationDoesNotMutateDiskAndCommittedRequestsRemainVisible() {
         QTemporaryDir source;
-        writeFile(source.filePath("tools/plugin.json"), R"({"id":"tools","name":"Tools"})");
+        writeFile(source.filePath("tools/plugin.json"), "{\"id\":\"tools\",\"name\":\"Tools\"}");
         const je::MarketplaceEntry entry{"tools", "Tools", "1.0", "tools"};
         const je::MarketplaceChange install{je::MarketplaceChange::Action::Install, source.path(), {entry}};
         const auto gate = std::make_shared<QSemaphore>();
@@ -110,12 +123,12 @@ private slots:
 
     void localFolderIsProbedBeforeConfirmationAndRecheckedOnCommit() {
         QTemporaryDir source;
-        writeFile(source.filePath("plugin.json"), R"({"id":"manual"})");
+        writeFile(source.filePath("plugin.json"), "{\"id\":\"manual\"}");
         std::optional<je::PluginInstallPlan> plan;
         je::inspectPluginFolder(this, source.path(), [&plan](const auto& value, const auto&) { plan = value; });
         QVERIFY(!plan);
         QTRY_VERIFY(plan);
-        writeFile(source.filePath("plugin.json"), R"({"id":"changed"})");
+        writeFile(source.filePath("plugin.json"), "{\"id\":\"changed\"}");
         std::optional<je::PluginReport> report;
         je::runPluginChange(this, *plan, [&report](const auto& value) { report = value; });
         QTRY_VERIFY(report);
@@ -124,14 +137,55 @@ private slots:
         QVERIFY(!QFile::exists(config_.filePath("plugins/changed/plugin.json")));
     }
 
+    void pluginThemeUpdatesOpenSettingsAndFallsBackWhenDisabled() {
+        QTemporaryDir source;
+        writeFile(source.filePath("plugin.json"), kAuroraManifest);
+        writeFile(source.filePath("aurora.json"), kAuroraTheme);
+        writeFile(source.filePath("broken.json"), "{\"colors\":{\"accent\":\"invalid\"}}");
+        writeFile(source.filePath("tundra.json"), "{\"name\":\"Tundra\",\"parent\":\"light\",\"colors\":{\"editorBackground\":\"#eaede9\"}}");
+        je::AppearancePage settings;
+        QString error;
+        const auto plan = je::planPluginInstall(source.path(), je::PluginRegistry::userPluginDirectory(), {}, &error);
+        QVERIFY2(plan, qPrintable(error));
+        QSignalSpy changed(&je::PluginEvents::instance(), &je::PluginEvents::pluginsChanged);
+        je::runPluginChange(this, *plan);
+        QTRY_COMPARE(changed.size(), 1);
+        auto& manager = je::ThemeManager::instance();
+        QString id;
+        for (const auto& theme : manager.uiThemes()) {
+            QVERIFY(theme.name != "Broken");
+            if (theme.name == "Aurora") {
+                id = theme.id;
+            }
+        }
+        QVERIFY(!id.isEmpty());
+        bool selectable = false;
+        for (auto* box : settings.findChildren<QComboBox*>()) {
+            selectable |= box->findData(id) >= 0;
+        }
+        QVERIFY(selectable);
+        manager.setColorScheme({});
+        manager.setUiTheme(id);
+        QCOMPARE(QApplication::palette().color(QPalette::Window), QColor("#e4f3f2"));
+        QCOMPARE(je::currentTheme().panelBackground, QColor("#ddf1ed"));
+        QCOMPARE(je::currentTheme().accent, QColor("#126455"));
+        QCOMPARE(je::currentTheme().editorBackground, QColor("#eaede9"));
+        QVERIFY(!je::currentTheme().dark);
+        manager.setColorScheme("monokai");
+        QCOMPARE(je::currentTheme().editorBackground, QColor("#272822"));
+        je::runPluginChange(this, je::PluginPreferences{{{"aurora", false}}, {}});
+        QTRY_COMPARE(changed.size(), 2);
+        QCOMPARE(je::currentTheme().accent, QColor::fromRgb(je::ThemeManager::kFeatherAccent));
+        QVERIFY(!je::PluginRegistry::instance().plugin("aurora"));
+        manager.setUiTheme("feather");
+        manager.setColorScheme({});
+    }
+
     void marketplaceFilterInstallsTheVisibleRowFromALocalRepository() {
         QTemporaryDir repository;
         const QString root = repository.path();
-        writeFile(repository.filePath("index.json"), R"j({"plugins":[
-            {"id":"unused","name":"Unused","path":"none"},
-            {"id":"example","name":"Visible","path":"entry","tags":["Demo"]}
-        ]})j");
-        writeFile(repository.filePath("entry/plugin.json"), R"({"id":"example","version":"2.0"})");
+        writeFile(repository.filePath("index.json"), kIndex);
+        writeFile(repository.filePath("entry/plugin.json"), "{\"id\":\"example\",\"version\":\"2.0\"}");
         QCOMPARE(QProcess::execute("git", {"-C", root, "init", "-q"}), 0);
         QCOMPARE(QProcess::execute("git", {"-C", root, "add", "."}), 0);
         QCOMPARE(QProcess::execute("git", {"-C", root, "-c", "user.name=test", "-c", "user.email=test@example.com",

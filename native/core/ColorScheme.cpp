@@ -1,6 +1,7 @@
 #include "core/ColorScheme.h"
 
-#include <QFile>
+#include "core/PluginFiles.h"
+
 #include <QFileInfo>
 #include <QHash>
 #include <QJsonDocument>
@@ -458,14 +459,11 @@ std::optional<ColorScheme> parseJsonScheme(const QByteArray& json, QString* erro
 }
 
 std::optional<ColorScheme> loadColorSchemeFile(const QString& path, QString* error) {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        if (error != nullptr) {
-            *error = file.errorString();
-        }
-        return std::nullopt;
-    }
-    const QByteArray bytes = file.readAll();
+    const auto bytes = readPluginFile(path, kMaxSchemeFileBytes, error);
+    return bytes.isEmpty() ? std::nullopt : parseSchemeFile(path, bytes, error);
+}
+
+std::optional<ColorScheme> parseSchemeFile(const QString& path, const QByteArray& bytes, QString* error) {
     const bool json = QFileInfo(path).suffix().compare(QStringLiteral("json"), Qt::CaseInsensitive) == 0;
     std::optional<ColorScheme> scheme = json ? parseJsonScheme(bytes, error) : parseIclsScheme(QString::fromUtf8(bytes), error);
     if (scheme.has_value()) {

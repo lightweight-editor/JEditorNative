@@ -23,6 +23,7 @@ private:
     void fillChoices();
     void buildLayout();
     void loadFonts();
+    void fillThemes();
     void fillSchemes();
     void importScheme();
     QWidget* createFontRow(QFontComboBox* family, QSpinBox* size, QCheckBox* useDefault);

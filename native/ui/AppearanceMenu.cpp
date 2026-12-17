@@ -43,13 +43,13 @@ void importScheme(QWidget* parent) {
     if (path.isEmpty()) {
         return;
     }
-    QString error;
-    const QString id = ThemeManager::instance().importColorScheme(path, &error);
-    if (id.isEmpty()) {
-        QMessageBox::warning(parent, QObject::tr("Import Color Scheme"), QObject::tr("Could not import: %1").arg(error));
-        return;
-    }
-    ThemeManager::instance().setColorScheme(id);
+    ThemeManager::instance().importColorScheme(path, parent, [parent](const QString& id, const QString& error) {
+        if (id.isEmpty()) {
+            QMessageBox::warning(parent, QObject::tr("Import Color Scheme"), QObject::tr("Could not import: %1").arg(error));
+            return;
+        }
+        ThemeManager::instance().setColorScheme(id);
+    });
 }
 
 void fillSchemes(QMenu* menu, QWidget* parent) {
