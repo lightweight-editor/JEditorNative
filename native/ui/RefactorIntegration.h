@@ -57,7 +57,7 @@ public:
     void addRefactorActions(QMenu* refactor);
     void addCodeActions(QMenu* code);
 
-    /// 從專案樹來的要求："rename_module"、"move_module"、"safe_delete"、"copy" / Requests from the project tree.
+    /// 從專案樹來的要求："to_module"、"to_package"、"rename_module"、"move_module"、"safe_delete"、"copy" / Requests from the project tree.
     void onProjectTreeRequest(const QString& kind, const QString& path);
 
     void optimizeImports(CodeEditor* editor, const std::function<void()>& done = {});
@@ -87,6 +87,7 @@ private:
     void safeDelete();
     void deleteDefinition(CodeEditor* editor, int line, int column);
     void safeDeleteFile(const QString& path);
+    void convertModule(const QString& path, bool toPackage);
     void copyPath(const QString& path);
 
     // 整理、排版、檢查與產生（RefactorCleanup.cpp）/ Clean-up, formatting, inspection and generation (RefactorCleanup.cpp).

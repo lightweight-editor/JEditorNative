@@ -214,6 +214,14 @@ void ProjectView::addRefactorActions(QMenu* menu, const QString& path) {
     }
     // 模組改名或搬移時由 rope 一併更新 import / rope updates the imports when a module is renamed or moved.
     QMenu* refactor = menu->addMenu(tr("Refactor"));
+    const QFileInfo item(path);
+    if (item.isDir()) {
+        refactor->addAction(tr("Convert to Python Module"), this,
+                            [this, path] { emit refactorRequested(QStringLiteral("to_module"), path); });
+    } else if (item.suffix() == QStringLiteral("py") && item.fileName() != QStringLiteral("__init__.py")) {
+        refactor->addAction(tr("Convert to Python Package"), this,
+                            [this, path] { emit refactorRequested(QStringLiteral("to_package"), path); });
+    }
     refactor->addAction(tr("Rename Module (Update Imports)…"), this,
                         [this, path] { emit refactorRequested(QStringLiteral("rename_module"), path); });
     refactor->addAction(tr("Move Module…"), this, [this, path] { emit refactorRequested(QStringLiteral("move_module"), path); })

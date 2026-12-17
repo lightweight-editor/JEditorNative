@@ -52,7 +52,7 @@ signals:
     void pathRenamed(const QString& oldPath, const QString& newPath);
     void pathDeleted(const QString& path);
     void message(const QString& text);
-    /// 重構要求："copy"、"rename_module"、"move_module"、"safe_delete" / A refactoring request.
+    /// 重構要求："copy"、"to_module"、"to_package"、"rename_module"、"move_module"、"safe_delete" / A refactoring request.
     void refactorRequested(const QString& kind, const QString& path);
 
 protected:

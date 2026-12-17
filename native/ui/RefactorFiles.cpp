@@ -55,7 +55,9 @@ QList<LspLocation> hitsToLocations(const QList<SearchHit>& hits, const QString& 
 }  // namespace
 
 void RefactorIntegration::onProjectTreeRequest(const QString& kind, const QString& path) {
-    if (kind == QStringLiteral("rename_module")) {
+    if (kind == QStringLiteral("to_package") || kind == QStringLiteral("to_module")) {
+        convertModule(path, kind == QStringLiteral("to_package"));
+    } else if (kind == QStringLiteral("rename_module")) {
         renameModule(path);
     } else if (kind == QStringLiteral("move_module")) {
         moveModule(path);
@@ -64,6 +66,63 @@ void RefactorIntegration::onProjectTreeRequest(const QString& kind, const QStrin
     } else if (kind == QStringLiteral("copy")) {
         copyPath(path);
     }
+}
+
+void RefactorIntegration::convertModule(const QString& path, bool toPackage) {
+    const QFileInfo item(path);
+    const QString name = toPackage ? item.completeBaseName() : item.fileName();
+    const QString folder = item.dir().absoluteFilePath(name);
+    const QString module = folder + QStringLiteral(".py");
+    const QString init = QDir(folder).filePath(QStringLiteral("__init__.py"));
+    const QString source = toPackage ? module : init;
+    const QString target = toPackage ? init : module;
+    static const QRegularExpression identifier(QStringLiteral(R"(^[_\p{L}][_\p{L}\p{N}]*$)"));
+    if (!identifier.match(name).hasMatch() || name == QStringLiteral("__init__") || item.isSymLink() || item.isJunction()
+        || item.absoluteFilePath() != (toPackage ? module : folder) || !QFileInfo(source).isFile() || QFileInfo(source).isSymLink()) {
+        emit message(tr("Choose a regular Python module or package."));
+        return;
+    }
+    const CodeEditor* editor = hooks_.editorForPath(source);
+    if ((editor && editor->document()->isModified()) || hooks_.editorForPath(target) || QFileInfo::exists(toPackage ? folder : module)) {
+        emit message(tr("Save the source and ensure the destination is neither open nor occupied."));
+        return;
+    }
+    const QDir::Filters entries = QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot;
+    if (!toPackage && QDir(folder).entryList(entries) != QStringList{QStringLiteral("__init__.py")}) {
+        emit message(tr("Only packages containing just __init__.py can become modules."));
+        return;
+    }
+    // 轉換會改變相對匯入的基準，保留原始位元組，遇到相對匯入就停止。
+    // Moving changes the base for relative imports. Keep bytes intact and decline these files.
+    QFile file(source);
+    static const QRegularExpression relative(QStringLiteral(R"(\bfrom(?:\s|\\\r?\n)*\.)"));
+    if (!file.open(QIODevice::ReadOnly) || relative.match(QString::fromLatin1(file.readAll())).hasMatch() || file.error() != QFile::NoError) {
+        emit message(tr("Check file access and use absolute imports before converting."));
+        return;
+    }
+    file.close();
+    if (toPackage && !QDir().mkdir(folder)) {
+        emit message(tr("Could not create %1.").arg(folder));
+        return;
+    }
+    if (!QFile::rename(source, target)) {
+        if (toPackage) {
+            QDir().rmdir(folder);
+        }
+        emit message(tr("Could not move %1 to %2.").arg(source, target));
+        return;
+    }
+    if (!toPackage && !QDir().rmdir(folder)) {
+        if (QFile::rename(target, source)) {
+            emit message(tr("Could not remove the package directory. Conversion rolled back."));
+            return;
+        }
+        hooks_.pathRenamed(source, target);
+        emit message(tr("Moved the file to %1 but could not remove %2.").arg(target, folder));
+        return;
+    }
+    hooks_.pathRenamed(source, target);
+    emit message(tr("Moved %1 to %2.").arg(source, target));
 }
 
 void RefactorIntegration::safeDelete() {

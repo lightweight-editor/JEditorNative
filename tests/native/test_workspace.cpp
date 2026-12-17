@@ -1,5 +1,7 @@
 #include "core/Settings.h"
+#include "ui/CodeEditor.h"
 #include "ui/MainWindow.h"
+#include "ui/RefactorIntegration.h"
 #include "ui/WelcomePage.h"
 
 #include <QDockWidget>
@@ -16,6 +18,57 @@ private slots:
     void initTestCase() {
         QVERIFY(config_.isValid());
         qputenv("JEDITOR_CONFIG_DIR", config_.path().toUtf8());
+    }
+
+    void convertPythonModuleAndPackageSafely() {
+        QTemporaryDir project;
+        QVERIFY(project.isValid());
+        const QString module = project.filePath("tools.py");
+        const QString folder = project.filePath("tools");
+        const QString init = project.filePath("tools/__init__.py");
+        const QByteArray bytes = "value = 1\r\n";
+        QFile file(module);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(bytes), bytes.size());
+        file.close();
+        je::CodeEditor editor;
+        je::RefactorIntegration::Hooks hooks;
+        hooks.editorForPath = [&](const QString& path) { return path == editor.filePath() ? &editor : nullptr; };
+        hooks.pathRenamed = [&](const QString& oldPath, const QString& newPath) {
+            QCOMPARE(editor.filePath(), oldPath);
+            editor.setFilePath(newPath);
+        };
+        je::RefactorIntegration refactor(nullptr, hooks);
+        editor.setFilePath(module);
+        editor.document()->setModified(true);
+        refactor.onProjectTreeRequest("to_package", module);
+        QVERIFY(!QFile::exists(folder));
+        editor.document()->setModified(false);
+        QVERIFY(QDir().mkdir(folder));
+        refactor.onProjectTreeRequest("to_package", module);
+        QVERIFY(file.exists());
+        QVERIFY(QDir().rmdir(folder));
+        refactor.onProjectTreeRequest("to_package", module);
+        QCOMPARE(editor.filePath(), init);
+        QVERIFY(!file.exists());
+        QFile extra(project.filePath("tools/.hidden"));
+        QVERIFY(extra.open(QIODevice::WriteOnly));
+        extra.close();
+        refactor.onProjectTreeRequest("to_module", folder);
+        QVERIFY(!file.exists());
+        QVERIFY(extra.remove());
+        refactor.onProjectTreeRequest("to_module", folder);
+        QCOMPARE(editor.filePath(), module);
+        QVERIFY(!QFile::exists(folder));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), bytes);
+        file.close();
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("from . import sibling\n");
+        file.close();
+        refactor.onProjectTreeRequest("to_package", module);
+        QVERIFY(file.exists());
+        QVERIFY(!QFile::exists(folder));
     }
 
     void openFirstMatchingProject() {
