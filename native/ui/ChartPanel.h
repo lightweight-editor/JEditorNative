@@ -24,7 +24,7 @@ public:
     explicit ChartPanel(QWidget* parent = nullptr);
     ~ChartPanel() override;
 
-    void loadText(const QString& title, const QString& text);
+    void loadText(const QString& title, const QString& text, qsizetype start = 0, qsizetype length = -1);
     void loadFile(const QString& path);
     void browse();
     void clear();

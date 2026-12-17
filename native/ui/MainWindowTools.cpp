@@ -166,6 +166,7 @@ void MainWindow::addToolActions() {
     addAction(tools, tr("New Scratch File…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_Insert), [this] { newScratchFile(); });
     addAction(tools, tr("Scratch Files…"), QKeySequence(), [this] { listScratchFiles(); });
     addAction(tools, tr("Execute Selection in Python Console"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_E), [this] { executeInPythonConsole(); });
+    addPerformanceActions(runMenu, tools);
     addAction(tools, tr("Remote Hosts"), QKeySequence(), [this] { showRemoteHosts(); });
     addAction(tools, tr("Database"), QKeySequence(), [this] {
         auto* panel = findChild<DatabasePanel*>();

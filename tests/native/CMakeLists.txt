@@ -153,7 +153,8 @@ jeditor_add_test(test_charts jeditor_ui)
 jeditor_add_test(test_profiler jeditor_core)
 jeditor_add_test(test_profile_session jeditor_core)
 jeditor_add_test(test_profile_panel jeditor_ui)
-set_tests_properties(test_profile_panel PROPERTIES
+jeditor_add_test(test_profile_actions jeditor_ui)
+set_tests_properties(test_profile_panel test_profile_actions PROPERTIES
     TIMEOUT 90
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/profile-config")
 set_tests_properties(test_profiler test_profile_session PROPERTIES

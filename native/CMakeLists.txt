@@ -205,6 +205,7 @@ add_library(jeditor_ui STATIC
     ui/branding.qrc
     ui/WelcomePage.cpp
     ui/NewProjectDialog.cpp
+    ui/MainWindowProfile.cpp
     ui/ProfilePanel.cpp
     ui/ProfileResults.cpp
     ui/ChartPanel.cpp

@@ -177,7 +177,7 @@ void ChartPanel::createTools() {
     row->addWidget(new QLabel(QStringLiteral("Y"), this));
     row->addWidget(y_, 1);
     row->addWidget(style_, 1);
-    style_->addItem(tr("Line"), static_cast<int>(ChartView::Kind::Line));
+    style_->addItem(tr("Line chart"), static_cast<int>(ChartView::Kind::Line));
     style_->addItem(tr("Bars"), static_cast<int>(ChartView::Kind::Bars));
     style_->addItem(tr("Scatter"), static_cast<int>(ChartView::Kind::Scatter));
     connect(style_, &QComboBox::currentIndexChanged, this, [this] {
@@ -223,8 +223,10 @@ void ChartPanel::clear() {
     showMessage(tr("Open a CSV or TSV file, or chart selected text from the editor."));
 }
 
-void ChartPanel::loadText(const QString& title, const QString& text) {
-    load(title, [text](const std::atomic_bool& cancel) { return parseChartData(text, cancel); });
+void ChartPanel::loadText(const QString& title, const QString& text, qsizetype start, qsizetype length) {
+    load(title, [text, start, length](const std::atomic_bool& cancel) {
+        return parseChartData(QStringView(text).mid(start, length), cancel);
+    });
 }
 
 void ChartPanel::loadFile(const QString& path) {

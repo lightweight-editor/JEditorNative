@@ -324,6 +324,8 @@ private:
     void createTools();
     void addToolActions();
     void addRunToolActions(QMenu* runMenu);
+    void addPerformanceActions(QMenu* runMenu, QMenu* tools);
+    void measurePython(const RunConfig& config, int iterations);
     void addLayoutActions(QMenu* view);
     void jumpToLastToolWindow();
     void toggleMaximizeToolWindow();

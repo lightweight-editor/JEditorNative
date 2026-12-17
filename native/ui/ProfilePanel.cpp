@@ -52,7 +52,7 @@ QWidget* benchmarkView(const QList<double>& samples, QWidget* parent) {
     layout->setContentsMargins(0, 0, 0, 0);
     auto* table = new QTableWidget(static_cast<int>(samples.size()), 2, page);
     ChartSeries series;
-    series.xName = ProfilePanel::tr("Run");
+    series.xName = ProfilePanel::tr("Run number");
     series.yName = ProfilePanel::tr("Seconds");
     series.total = static_cast<int>(samples.size());
     table->setHorizontalHeaderLabels({series.xName, series.yName});
