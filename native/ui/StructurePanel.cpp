@@ -23,7 +23,9 @@ namespace {
 
 // 編輯停下多久之後重新整理 / How long after editing stops the tree is refreshed.
 constexpr int kRefreshDelayMs = 600;
-constexpr int kIconSize = 16;
+// 圖示畫成 64 像素，放大的介面與高 DPI 螢幕上縮小顯示仍然清楚
+// Icons are drawn at 64 pixels, so they stay sharp when shrunk on a scaled UI or a high-DPI screen.
+constexpr int kIconSize = 64;
 constexpr int kLineRole = Qt::UserRole + 1;
 constexpr int kColumnRole = Qt::UserRole + 2;
 constexpr int kKindClass = 5;
@@ -57,7 +59,7 @@ QIcon kindIcon(int kind) {
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
     painter.setBrush(badge.colour);
-    painter.drawEllipse(pixmap.rect().adjusted(1, 1, -1, -1));
+    painter.drawEllipse(pixmap.rect().adjusted(kIconSize / 16, kIconSize / 16, -kIconSize / 16, -kIconSize / 16));
     painter.setPen(Qt::white);
     QFont font = painter.font();
     font.setBold(true);

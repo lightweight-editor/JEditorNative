@@ -1,4 +1,5 @@
 #include "ui/DebugPanel.h"
+#include "ui/UiMetrics.h"
 
 #include "ui/Theme.h"
 
@@ -101,8 +102,8 @@ QWidget* DebugPanel::createDebuggerTab() {
     variables_->setColumnCount(kTypeColumn + 1);
     variables_->setHeaderLabels({tr("Name"), tr("Value"), tr("Type")});
     variables_->setUniformRowHeights(true);
-    variables_->header()->resizeSection(kNameColumn, kNameColumnWidth);
-    variables_->header()->resizeSection(kValueColumn, kValueColumnWidth);
+    variables_->header()->resizeSection(kNameColumn, scaled(kNameColumnWidth));
+    variables_->header()->resizeSection(kValueColumn, scaled(kValueColumnWidth));
     connect(variables_, &QTreeWidget::itemExpanded, this, &DebugPanel::onItemExpanded);
     variables_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(variables_, &QWidget::customContextMenuRequested, this, &DebugPanel::showVariableMenu);
@@ -146,7 +147,7 @@ QWidget* DebugPanel::createWatchesTab() {
     watches_ = new QTreeWidget(page);
     watches_->setHeaderLabels({tr("Expression"), tr("Value")});
     watches_->setRootIsDecorated(false);
-    watches_->header()->resizeSection(kNameColumn, kNameColumnWidth);
+    watches_->header()->resizeSection(kNameColumn, scaled(kNameColumnWidth));
     watches_->setContextMenuPolicy(Qt::CustomContextMenu);
     watchInput_ = new QLineEdit(page);
     watchInput_->setPlaceholderText(tr("Add a watch expression (Enter)"));

@@ -1,4 +1,5 @@
 #include "ui/SettingsDialog.h"
+#include "ui/UiMetrics.h"
 
 #include "core/JsonTranslator.h"
 #include "core/PluginRegistry.h"
@@ -48,13 +49,13 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     : QDialog(parent), list_(new QListWidget(this)), stack_(new QStackedWidget(this)) {
     setWindowTitle(tr("Settings"));
     if (parent != nullptr) {
-        resize((parent->window()->size() * kScreenShare).expandedTo({kListWidth * 4, kListWidth * 3}));
+        resize((parent->window()->size() * kScreenShare).expandedTo({scaled(kListWidth) * 4, scaled(kListWidth) * 3}));
     }
     auto* splitter = new QSplitter(this);
     splitter->addWidget(list_);
     splitter->addWidget(stack_);
     splitter->setStretchFactor(1, 1);
-    splitter->setSizes({kListWidth, width() - kListWidth});
+    splitter->setSizes({scaled(kListWidth), width() - scaled(kListWidth)});
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Apply, this);
     connect(buttons, &QDialogButtonBox::accepted, this, [this] {
         applyAll();

@@ -1,4 +1,5 @@
 #include "ui/PlotsPanel.h"
+#include "ui/UiMetrics.h"
 
 #include <QClipboard>
 #include <QDir>
@@ -99,10 +100,10 @@ PlotsPanel::PlotsPanel(QWidget* parent)
     scroll_->setWidget(view_);
     scroll_->setWidgetResizable(true);
     thumbnails_->setViewMode(QListView::IconMode);
-    thumbnails_->setIconSize({kThumbnailSize, kThumbnailSize});
+    thumbnails_->setIconSize({scaled(kThumbnailSize), scaled(kThumbnailSize)});
     thumbnails_->setFlow(QListView::TopToBottom);
     thumbnails_->setMovement(QListView::Static);
-    thumbnails_->setMaximumWidth(kThumbnailColumnWidth);
+    thumbnails_->setMaximumWidth(scaled(kThumbnailColumnWidth));
     auto* splitter = new QSplitter(this);
     splitter->addWidget(scroll_);
     splitter->addWidget(thumbnails_);
@@ -165,7 +166,7 @@ void PlotsPanel::scanForPlots() {
         const QString path = QDir(plotsPath_).filePath(name);
         // 縮圖只留小圖，原圖等選到時才讀 / Only a small thumbnail is kept; the full image loads when selected.
         const QImage image(path);
-        auto* item = new QListWidgetItem(QIcon(QPixmap::fromImage(image.scaled(kThumbnailSize, kThumbnailSize,
+        auto* item = new QListWidgetItem(QIcon(QPixmap::fromImage(image.scaled(scaled(kThumbnailSize), scaled(kThumbnailSize),
                                                                                Qt::KeepAspectRatio, Qt::SmoothTransformation))),
                                          QString());
         item->setData(kPathRole, path);

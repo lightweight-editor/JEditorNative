@@ -1,4 +1,5 @@
 #include "ui/TestsPanel.h"
+#include "ui/UiMetrics.h"
 
 #include "ui/Theme.h"
 
@@ -84,7 +85,7 @@ TestsPanel::TestsPanel(QWidget* parent)
       tree_(new QTreeWidget(this)),
       details_(new QPlainTextEdit(this)) {
     tree_->setHeaderLabels({tr("Test"), tr("Time")});
-    tree_->header()->resizeSection(kNameColumn, kNameColumnWidth);
+    tree_->header()->resizeSection(kNameColumn, scaled(kNameColumnWidth));
     tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     details_->setReadOnly(true);
     details_->setFont(editorFont());

@@ -20,7 +20,7 @@ namespace {
 
 constexpr int kMinimumFontSize = 6;
 constexpr int kMaximumFontSize = 48;
-constexpr int kDefaultUiFontSize = 9;
+constexpr int kDefaultUiFontSize = 11;
 // 介面縮放的選項：值為設定檔裡的寫法 / The UI scale choices; values are what the settings file holds.
 const char* const kScaleValues[] = {"auto", "1", "1.25", "1.5", "1.75", "2"};
 const char* const kScaleLabels[] = {"Automatic (per-monitor DPI)", "100%", "125%", "150%", "175%", "200%"};

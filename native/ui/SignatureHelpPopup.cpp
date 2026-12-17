@@ -1,4 +1,5 @@
 #include "ui/SignatureHelpPopup.h"
+#include "ui/UiMetrics.h"
 
 #include "ui/Theme.h"
 
@@ -26,7 +27,7 @@ SignatureHelpPopup::SignatureHelpPopup(QPlainTextEdit* editor)
     layout->addWidget(label_);
     label_->setTextFormat(Qt::RichText);
     label_->setWordWrap(true);
-    label_->setMaximumWidth(kMaxWidth);
+    label_->setMaximumWidth(scaled(kMaxWidth));
     label_->setFont(editor->font());
     // Esc 與失去焦點時收起，但不攔下按鍵 / Esc and losing focus close it, without eating the key.
     editor_->installEventFilter(this);

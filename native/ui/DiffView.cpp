@@ -1,4 +1,5 @@
 #include "ui/DiffView.h"
+#include "ui/UiMetrics.h"
 
 #include "ui/Theme.h"
 
@@ -136,7 +137,7 @@ void showSideBySideDiff(QWidget* parent, const QString& title, const QString& le
     auto* dialog = new QDialog(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(title);
-    dialog->resize(kWindowWidth, kWindowHeight);
+    dialog->resize(scaled(kWindowWidth), scaled(kWindowHeight));
     auto* tabs = new QTabWidget(dialog);
     tabs->setDocumentMode(true);
     tabs->addTab(sideBySidePage(tabs, leftTitle, leftText, rightTitle, rightText), QObject::tr("Side by Side"));
@@ -156,7 +157,7 @@ void showDiffWindow(QWidget* parent, const QString& title, const QString& diffTe
     auto* dialog = new QDialog(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(title);
-    dialog->resize(kWindowWidth, kWindowHeight);
+    dialog->resize(scaled(kWindowWidth), scaled(kWindowHeight));
     auto* view = new QPlainTextEdit(dialog);
     view->setReadOnly(true);
     view->setLineWrapMode(QPlainTextEdit::NoWrap);

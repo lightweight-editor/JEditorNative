@@ -101,6 +101,7 @@ add_library(jeditor_ui STATIC
     ui/PlotsPanel.cpp
     ui/RunConfigDialog.cpp
     ui/SettingsDialog.cpp
+    ui/AdaptiveStyle.cpp
     ui/InterpreterPage.cpp
     i18n/i18n.qrc
     ui/ProjectView.cpp

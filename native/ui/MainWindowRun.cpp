@@ -3,6 +3,7 @@
 // the Plots panel.
 
 #include "ui/MainWindow.h"
+#include "ui/UiMetrics.h"
 
 #include "core/Interpreter.h"
 #include "core/Settings.h"
@@ -43,6 +44,8 @@ constexpr char kImportedKey[] = "runConfigsImported";
 const QString kEditItem = QStringLiteral("<edit configurations>");
 
 constexpr int kIconSize = 16;
+// 以 4 倍解析度畫，放大的介面與高 DPI 螢幕上仍然清楚 / Drawn at 4x, sharp on scaled UIs and high-DPI screens.
+constexpr int kIconResolution = 4;
 constexpr int kIconMargin = 3;
 const QColor kRunColour(0x5f, 0xb8, 0x65);
 const QColor kStopColour(0xdb, 0x5c, 0x5c);
@@ -52,9 +55,10 @@ enum class ToolIcon { Run, Debug, Stop };
 // 自己畫的小圖示：不用表情符號字型（會載入很大的備援字型），任何主題下都清楚
 // Small hand-drawn icons: no emoji glyphs (they pull in a large fallback font), clear on any theme.
 QIcon toolIcon(ToolIcon kind) {
-    QPixmap pixmap(kIconSize, kIconSize);
+    QPixmap pixmap(kIconSize * kIconResolution, kIconSize * kIconResolution);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
+    painter.scale(kIconResolution, kIconResolution);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
     const QRectF box(kIconMargin, kIconMargin, kIconSize - 2 * kIconMargin, kIconSize - 2 * kIconMargin);
@@ -89,7 +93,7 @@ void MainWindow::createRunToolbar() {
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     toolbar->addWidget(spacer);
     runSelector_ = new QComboBox(toolbar);
-    runSelector_->setMinimumContentsLength(kSelectorWidth / fontMetrics().averageCharWidth());
+    runSelector_->setMinimumContentsLength(scaled(kSelectorWidth) / fontMetrics().averageCharWidth());
     runSelector_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     toolbar->addWidget(runSelector_);
     toolbar->addAction(toolIcon(ToolIcon::Run), tr("Run"), this, [this] { runSelected(); })->setToolTip(tr("Run (Shift+F10)"));

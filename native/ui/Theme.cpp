@@ -10,6 +10,8 @@
 #include <QPalette>
 #include <QStyle>
 #include <QStyleFactory>
+
+#include "ui/AdaptiveStyle.h"
 #include <QStyleHints>
 
 #include <algorithm>
@@ -20,7 +22,10 @@ static_assert(kSchemeTokenCount == static_cast<int>(TokenStyle::Count), "scheme 
 
 namespace {
 
-constexpr int kDefaultEditorPointSize = 11;
+// 預設字型比 Qt 的系統字型大：使用者覺得原本的 9 點與 11 點太小
+// Default fonts larger than Qt's system font: the user found the former 9 and 11 points too small.
+constexpr int kDefaultEditorPointSize = 13;
+constexpr int kDefaultUiPointSize = 11;
 constexpr int kMinimumPointSize = 6;
 constexpr int kMaximumPointSize = 72;
 
@@ -250,7 +255,13 @@ void ThemeManager::setWidgetStyle(const QString& id) {
     if (style == nullptr) {
         style = QStyleFactory::create(QStringLiteral("Fusion"));
     }
-    QApplication::setStyle(style);
+    // 包一層會跟著字型縮放的樣式 / Wrap it in a style that scales with the font.
+    // 先換字型再建樣式（樣式的尺寸由字型算出），換完再套一次（換樣式會重新載入平台的字型）
+    // Font first, since the style's sizes derive from it; then again, because a style change reloads
+    // the platform's fonts.
+    installUiFont();
+    QApplication::setStyle(new AdaptiveStyle(style));
+    installUiFont();
     // 換樣式後重新套用調色盤，避免樣式自帶的調色盤蓋掉主題
     // Re-apply the palette after a style change so the style's own palette does not override the theme.
     applyPalette();
@@ -314,15 +325,37 @@ void ThemeManager::setEditorFont(const QString& family, int pointSize) {
     emit editorFontChanged();
 }
 
-void ThemeManager::setUiFont(const QString& family, int pointSize) {
-    QFont font = systemUiFont();
+void ThemeManager::applyUiFont(const QString& family, int pointSize, bool restyle) {
+    uiFont_ = systemUiFont();
     if (!family.isEmpty()) {
-        font.setFamily(family);
+        uiFont_.setFamily(family);
     }
-    if (pointSize > 0) {
-        font.setPointSize(pointSize);
+    uiFont_.setPointSize(pointSize > 0 ? pointSize : kDefaultUiPointSize);
+    // 圖示等尺寸由字型推算，字型變了就重建樣式；setWidgetStyle 也會重新套用字型
+    // Icon and other sizes follow the font, so rebuild the style; setWidgetStyle also re-applies the font.
+    if (restyle) {
+        setWidgetStyle(styleId_);
     }
-    QApplication::setFont(font);
+}
+
+void ThemeManager::installUiFont() const {
+    QApplication::setFont(uiFont_);
+    // Windows 的平台主題替選單、標題、狀態列等另外設了字型，會蓋過程式字型；換樣式時還會重新載入，
+    // 所以每次換樣式之後都要再套一次
+    // Windows' platform theme gives menus, headers, the status bar and others fonts of their own,
+    // which win over the application font and are reloaded on every style change; so this runs
+    // again after each style change.
+    static const char* const kClassesWithOwnFont[] = {
+        "QMenuBar", "QMenu", "QHeaderView", "QStatusBar", "QDockWidget", "QDockWidgetTitle", "QTipLabel",
+        "QMessageBox", "QToolButton", "QTabBar", "QComboBox", "QAbstractItemView", "QLabel", "QGroupBox",
+    };
+    for (const char* className : kClassesWithOwnFont) {
+        QApplication::setFont(uiFont_, className);
+    }
+}
+
+void ThemeManager::setUiFont(const QString& family, int pointSize) {
+    applyUiFont(family, pointSize, true);
     const std::unique_ptr<QSettings> settings = openSettings();
     settings->setValue(settings_keys::kUiFontFamily, family);
     settings->setValue(settings_keys::kUiFontSize, pointSize);
@@ -363,9 +396,8 @@ void ThemeManager::restoreFromSettings() {
         editorFont_.setStyleHint(QFont::Monospace);
         editorFont_.setPointSize(editorSize > 0 ? editorSize : kDefaultEditorPointSize);
     }
-    if (!uiFamily.isEmpty() || uiSize > 0) {
-        setUiFont(uiFamily, uiSize);
-    }
+    // 樣式在下面才建，這裡只記下字型 / The style is built below; only remember the font here.
+    applyUiFont(uiFamily, uiSize, false);
     loadUserSchemes();
     setWidgetStyle(style);
     rebuild();

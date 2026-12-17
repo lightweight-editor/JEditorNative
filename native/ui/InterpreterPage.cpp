@@ -1,4 +1,5 @@
 #include "ui/InterpreterPage.h"
+#include "ui/UiMetrics.h"
 
 #include "core/Interpreter.h"
 #include "core/Packages.h"
@@ -56,7 +57,7 @@ InterpreterPage::InterpreterPage(const QString& projectRoot, const QString& curr
     buttons_.append(createVenv);
     log_->setReadOnly(true);
     log_->setMaximumBlockCount(kLogLines);
-    log_->setMaximumHeight(kLogHeight);
+    log_->setMaximumHeight(scaled(kLogHeight));
     auto* layout = new QVBoxLayout(this);
     auto* form = new QFormLayout;
     form->addRow(tr("Python interpreter for this project:"), row);

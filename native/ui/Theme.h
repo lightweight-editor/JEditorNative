@@ -105,6 +105,13 @@ public:
     QFont baseEditorFont() const { return editorFont_; }
     void setEditorFont(const QString& family, int pointSize);
     void setUiFont(const QString& family, int pointSize);
+    /// 只套用不寫入設定（啟動時用）/ Apply without writing the settings (used at start-up).
+    void applyUiFont(const QString& family, int pointSize, bool restyle);
+
+private:
+    void installUiFont() const;
+
+public:
     void zoomIn();
     void zoomOut();
     void resetZoom();
@@ -131,6 +138,7 @@ private:
     QString schemeId_;
     QString styleId_ = QLatin1StringView(kDefaultStyleId);
     QFont editorFont_;
+    QFont uiFont_;
     int zoom_ = 0;
 };
 

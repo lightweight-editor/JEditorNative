@@ -1,4 +1,5 @@
 #include "ui/RunConfigDialog.h"
+#include "ui/UiMetrics.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -27,7 +28,7 @@ RunConfigDialog::RunConfigDialog(const QList<RunConfig>& configs, const QString&
                                  QWidget* parent)
     : QDialog(parent), configs_(configs), projectRoot_(projectRoot), list_(new QListWidget(this)) {
     setWindowTitle(tr("Run/Debug Configurations"));
-    resize(kDialogWidth, kDialogHeight);
+    resize(scaled(kDialogWidth), scaled(kDialogHeight));
     auto* buttons = new QHBoxLayout;
     const auto addButton = [this, buttons](const QString& text, const QString& tip, void (RunConfigDialog::*slot)()) {
         auto* button = new QToolButton(this);
@@ -50,7 +51,7 @@ RunConfigDialog::RunConfigDialog(const QList<RunConfig>& configs, const QString&
     auto* splitter = new QSplitter(this);
     splitter->addWidget(left);
     splitter->addWidget(createForm());
-    splitter->setSizes({kListWidth, kDialogWidth - kListWidth});
+    splitter->setSizes({scaled(kListWidth), scaled(kDialogWidth) - scaled(kListWidth)});
     auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(box, &QDialogButtonBox::accepted, this, [this] {
         storeCurrent();

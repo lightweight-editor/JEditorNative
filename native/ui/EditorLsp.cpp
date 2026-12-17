@@ -1,4 +1,5 @@
 #include "ui/EditorLsp.h"
+#include "ui/UiMetrics.h"
 
 #include "core/Interpreter.h"
 #include "core/LanguageServers.h"
@@ -241,7 +242,7 @@ void EditorLsp::updateCompletionPrefix() {
     completer_->popup()->setCurrentIndex(completer_->completionModel()->index(0, 0));
     QRect rect = editor_->cursorRect();
     rect.translate(editor_->viewport()->x(), 0);
-    rect.setWidth(kPopupWidth);
+    rect.setWidth(scaled(kPopupWidth));
     completer_->complete(rect);
 }
 

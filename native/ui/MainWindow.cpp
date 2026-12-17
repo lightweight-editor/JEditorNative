@@ -1,4 +1,5 @@
 #include "ui/MainWindow.h"
+#include "ui/UiMetrics.h"
 
 #include "core/FileIndex.h"
 #include "core/Interpreter.h"
@@ -170,8 +171,8 @@ void MainWindow::createDocks() {
     bottomDock_->setObjectName("ToolsDock");
     bottomDock_->setWidget(bottomTabs_);
     addDockWidget(Qt::BottomDockWidgetArea, bottomDock_);
-    resizeDocks({projectDock_}, {kProjectTreeWidth}, Qt::Horizontal);
-    resizeDocks({bottomDock_}, {kBottomPanelHeight}, Qt::Vertical);
+    resizeDocks({projectDock_}, {scaled(kProjectTreeWidth)}, Qt::Horizontal);
+    resizeDocks({bottomDock_}, {scaled(kBottomPanelHeight)}, Qt::Vertical);
 
     const auto open = [this](const QString& path, int line, int column) { openLocation(path, {line, column}); };
     connect(problems_, &ProblemsPanel::locationActivated, this, open);
