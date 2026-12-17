@@ -24,7 +24,11 @@ qsizetype readField(const QString& body, qsizetype at, int* index, QString* plac
     if (i == digitsStart) {
         return -1;
     }
-    *index = body.mid(digitsStart, i - digitsStart).toInt();
+    bool valid = false;
+    *index = body.mid(digitsStart, i - digitsStart).toInt(&valid);
+    if (!valid) {
+        return -1;
+    }
     placeholder->clear();
     if (!braced) {
         return i;
@@ -43,10 +47,18 @@ qsizetype readField(const QString& body, qsizetype at, int* index, QString* plac
 }  // namespace
 
 SnippetExpansion expandSnippet(const QString& body, const QString& indent) {
+    constexpr int kMaxOccurrences = 128;
+    if (body.size() > kMaxSnippetBody || indent.size() > kMaxSnippetBody) {
+        return {};
+    }
+    int count = 0;
     SnippetExpansion result;
     QMap<int, SnippetField> fields;
     QMap<int, QString> defaults;
     for (qsizetype i = 0; i < body.size();) {
+        if (result.text.size() > kMaxExpandedSnippet) {
+            return {};
+        }
         const QChar ch = body[i];
         if (ch == u'\\' && i + 1 < body.size() && body[i + 1] == u'$') {
             result.text += u'$';
@@ -61,6 +73,9 @@ SnippetExpansion expandSnippet(const QString& body, const QString& indent) {
             ++i;
             continue;
         }
+        if (++count > kMaxOccurrences) {
+            return {};
+        }
         // 同編號的欄位共用第一個預設值 / Fields sharing a number share the first default.
         if (!defaults.contains(index) || defaults.value(index).isEmpty()) {
             defaults.insert(index, placeholder);
@@ -70,6 +85,9 @@ SnippetExpansion expandSnippet(const QString& body, const QString& indent) {
         fields[index].ranges.append({static_cast<int>(result.text.size()), static_cast<int>(result.text.size() + value.size())});
         result.text += value;
         i = end;
+    }
+    if (result.text.size() > kMaxExpandedSnippet) {
+        return {};
     }
     for (auto it = fields.cbegin(); it != fields.cend(); ++it) {
         if (it.key() != 0) {
@@ -86,23 +104,33 @@ SnippetExpansion expandSnippet(const QString& body, const QString& indent) {
 
 QList<Snippet> parseSnippets(const QByteArray& json, const QString& defaultLanguage) {
     QList<Snippet> snippets;
+    constexpr int kMaxFileEntries = 1024;
+    constexpr int kMaxSnippetDetail = 1024;
     for (const QJsonValue& value : QJsonDocument::fromJson(json).array()) {
+        if (snippets.size() >= kMaxFileEntries) {
+            break;
+        }
         const QJsonObject object = value.toObject();
         Snippet snippet;
         snippet.trigger = object.value("trigger").toString();
-        snippet.description = object.value("description").toString();
+        snippet.description = object.value("description").toString().left(kMaxSnippetDetail);
         snippet.language = object.value("language").toString(defaultLanguage);
         const QJsonValue body = object.value("body");
         if (body.isArray()) {
             QStringList lines;
             for (const QJsonValue& line : body.toArray()) {
+                if (!line.isString()) {
+                    lines.clear();
+                    break;
+                }
                 lines.append(line.toString());
             }
             snippet.body = lines.join(u'\n');
         } else {
             snippet.body = body.toString();
         }
-        if (!snippet.trigger.isEmpty() && !snippet.body.isEmpty()) {
+        if (snippet.language.size() <= kMaxSnippetTrigger && !snippet.trigger.isEmpty() && snippet.trigger.size() <= kMaxSnippetTrigger
+            && !snippet.body.isEmpty() && snippet.body.size() <= kMaxSnippetBody) {
             snippets.append(snippet);
         }
     }

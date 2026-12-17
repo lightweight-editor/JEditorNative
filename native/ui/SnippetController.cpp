@@ -2,67 +2,26 @@
 
 #include "syntax/PythonEditing.h"
 
-#include "core/PluginRegistry.h"
-#include "core/Settings.h"
 #include "core/TextIndent.h"
 #include "ui/CodeEditor.h"
 #include "ui/Theme.h"
 
-#include <QDir>
-#include <QFile>
 #include <QKeyEvent>
 #include <QTextBlock>
 
 namespace je {
 
-namespace {
-
-QByteArray readAll(const QString& path) {
-    QFile file(path);
-    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
-}
-
-}  // namespace
-
-SnippetLibrary& SnippetLibrary::instance() {
-    static SnippetLibrary library;
-    return library;
-}
-
-QString SnippetLibrary::userFile() {
-    return QDir(configDirectory()).filePath(QStringLiteral("snippets.json"));
-}
-
-void SnippetLibrary::ensureLoaded() {
-    if (loaded_) {
-        return;
-    }
-    loaded_ = true;
-    snippets_ = builtInSnippets();
-    for (const PluginContribution& contribution : PluginRegistry::instance().snippets()) {
-        snippets_.append(parseSnippets(readAll(contribution.file), contribution.language));
-    }
-    // 使用者的範本放最後，同縮寫時優先 / The user's templates go last and win on equal triggers.
-    snippets_.append(parseSnippets(readAll(userFile())));
-}
-
-void SnippetLibrary::reload() {
-    loaded_ = false;
-    snippets_.clear();
-}
-
-QList<Snippet> SnippetLibrary::forLanguage(const QString& languageId) {
-    ensureLoaded();
-    return snippetsFor(snippets_, languageId);
-}
-
 SnippetController::SnippetController(CodeEditor* editor) : QObject(editor), editor_(editor) {
     editor_->installEventFilter(this);
+    connect(editor_, &CodeEditor::saved, &SnippetLibrary::instance(), &SnippetLibrary::documentSaved);
     // 只有編輯落在目前欄位裡才同步：復原鏡像那一段時不會又被寫回去
     // Mirrors sync only for edits inside the current field, so undoing a mirror edit is not written back.
     // 只有第一處被改時同步；復原時的不一致由下一次打字修正
     // Sync only when the first occurrence changes; a mismatch left by an undo is fixed by the next keystroke.
     connect(editor_->document(), &QTextDocument::contentsChange, this, [this](int position, int, int) {
+        if (isActive() && editor_->isReadOnly()) {
+            finish();
+        }
         if (!isActive() || syncing_) {
             return;
         }
@@ -75,7 +34,7 @@ SnippetController::SnippetController(CodeEditor* editor) : QObject(editor), edit
 
 bool SnippetController::eventFilter(QObject* watched, QEvent* event) {
     const bool typing = event->type() == QEvent::KeyPress || event->type() == QEvent::InputMethod;
-    if (watched != editor_ || !typing) {
+    if (watched != editor_ || !typing || editor_->isReadOnly()) {
         return QObject::eventFilter(watched, event);
     }
     if (event->type() == QEvent::InputMethod) {
@@ -151,41 +110,44 @@ bool SnippetController::handleWithMirrors(QEvent* event) {
 bool SnippetController::tryExpand() {
     const QTextCursor cursor = editor_->textCursor();
     const int start = editor_->identifierStart(cursor.position());
+    if (cursor.position() - start > kMaxSnippetTrigger) {
+        return false;
+    }
     const QString trigger = editor_->currentText().mid(start, cursor.position() - start);
     if (trigger.isEmpty()) {
         return false;
     }
-    const QList<Snippet> snippets = SnippetLibrary::instance().forLanguage(editor_->languageId());
-    // 從後往前找：使用者與外掛的範本排在後面，同名時優先 / Search from the end: later sources win.
-    for (auto it = snippets.crbegin(); it != snippets.crend(); ++it) {
-        if (it->trigger == trigger) {
-            expand(*it, start);
-            return true;
-        }
+    if (const auto snippet = SnippetLibrary::instance().find(editor_->languageId(), trigger)) {
+        return expand(*snippet, start);
     }
     // PyCharm 的後綴範本：expr.if、expr.for…，在即時範本之後才試
     // PyCharm's postfix templates (expr.if, expr.for…), tried after the live templates.
     if (editor_->languageId() == "python") {
         if (const std::optional<PostfixExpansion> postfix = pythonPostfixAt(editor_->currentText(), cursor.position())) {
-            expand(Snippet{QString(), QString(), postfix->body, QStringLiteral("python")}, postfix->replaceFrom);
-            return true;
+            return expand(Snippet{QString(), QString(), postfix->body, QStringLiteral("python")}, postfix->replaceFrom);
         }
     }
     return false;
 }
 
 void SnippetController::insert(const Snippet& snippet) {
+    if (editor_->isReadOnly()) {
+        return;
+    }
     const QTextCursor cursor = editor_->textCursor();
     const int start = editor_->identifierStart(cursor.position());
     const QString typed = editor_->currentText().mid(start, cursor.position() - start);
     expand(snippet, snippet.trigger.startsWith(typed) && !typed.isEmpty() ? start : cursor.position());
 }
 
-void SnippetController::expand(const Snippet& snippet, int replaceFrom) {
+bool SnippetController::expand(const Snippet& snippet, int replaceFrom) {
     finish();
     QTextCursor cursor = editor_->textCursor();
     const QString indent = leadingWhitespace(cursor.block().text());
     const SnippetExpansion expansion = expandSnippet(snippet.body, indent);
+    if (!expansion.valid()) {
+        return false;
+    }
     syncing_ = true;
     cursor.beginEditBlock();
     cursor.setPosition(replaceFrom, QTextCursor::KeepAnchor);
@@ -205,6 +167,7 @@ void SnippetController::expand(const Snippet& snippet, int replaceFrom) {
         fields_.append(tracked);
     }
     selectField(0);
+    return true;
 }
 
 void SnippetController::selectField(int position) {
@@ -232,7 +195,12 @@ void SnippetController::syncMirrors(int source) {
     }
     const Field& field = fields_[current_];
     const Occurrence& from = field.occurrences[source];
-    const QString text = editor_->currentText().mid(from.start.position(), from.end.position() - from.start.position());
+    const int length = from.end.position() - from.start.position();
+    if (length < 0 || length * field.occurrences.size() > kMaxExpandedSnippet) {
+        finish();
+        return;
+    }
+    const QString text = editor_->currentText().mid(from.start.position(), length);
     syncing_ = true;
     for (qsizetype i = 0; i < field.occurrences.size(); ++i) {
         const Occurrence& mirror = field.occurrences[i];

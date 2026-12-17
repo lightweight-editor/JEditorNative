@@ -1,17 +1,23 @@
+#include "core/BackgroundTasks.h"
 #include "core/BreakpointStore.h"
 #include "core/Emmet.h"
+#include "core/PluginFiles.h"
 #include "core/TextTransforms.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditingTools.h"
 #include "ui/MacroRecorder.h"
+#include "ui/PluginCommands.h"
 #include "ui/SnippetController.h"
 #include "ui/TextActions.h"
 #include "ui/UsageHighlighter.h"
 
 #include <QFile>
 #include <QMainWindow>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QTemporaryDir>
 #include <QTextBlock>
+#include <QtConcurrentRun>
 #include <QtTest>
 
 namespace {
@@ -41,7 +47,10 @@ class TestEditingTools : public QObject {
     Q_OBJECT
 
 private slots:
-    void initTestCase() { qputenv("JEDITOR_CONFIG_DIR", QDir::tempPath().toUtf8() + "/jeditor-editing-test"); }
+    void initTestCase() {
+        QVERIFY(config_.isValid());
+        qputenv("JEDITOR_CONFIG_DIR", config_.path().toUtf8());
+    }
 
     void htmlTabExpandsIndentedChildrenAndUndoesOnce() {
         je::CodeEditor editor;
@@ -105,6 +114,77 @@ private slots:
             QTest::keyClick(&editor, Qt::Key_Tab);
             QCOMPARE(editor.toPlainText().trimmed(), code);
         }
+    }
+
+    void reloadingTemplatesPublishesOnlyTheLatestSnapshot() {
+        auto& library = je::SnippetLibrary::instance();
+        auto userBody = [&] {
+            for (const auto& snippet : library.forLanguage("python")) {
+                if (snippet.trigger == "priced") {
+                    return snippet.body;
+                }
+            }
+            return QString();
+        };
+        writeFile(config_, "snippets.json", R"je([{"trigger":"priced","body":"old","language":"python"}])je");
+        library.reload();
+        QVERIFY(userBody().isEmpty());
+        writeFile(config_, "snippets.json", R"je([{"trigger":"priced","body":"new","language":"python"}])je");
+        emit je::PluginEvents::instance().pluginsChanged(false);
+        QTRY_COMPARE(userBody(), QString("new"));
+        je::CodeEditor editor;
+        editor.setLanguage("python");
+        new je::SnippetController(&editor);
+        editor.setPlainText("priced");
+        placeCursor(editor, 6);
+        QTest::keyClick(&editor, Qt::Key_Tab);
+        QCOMPARE(editor.toPlainText(), QString("new"));
+    }
+
+    void pendingTemplateReadsCanBeCancelledWithoutBlockingTab() {
+        auto& library = je::SnippetLibrary::instance();
+        auto& tasks = je::BackgroundTasks::instance();
+        QTRY_VERIFY(tasks.active().isEmpty());
+        QSemaphore started;
+        QSemaphore release;
+        auto blocker = QtConcurrent::run(je::pluginFilePool(), [&] {
+            started.release();
+            release.tryAcquire(1, 5000);
+        });
+        const auto unlock = qScopeGuard([&] {
+            release.release();
+            blocker.waitForFinished();
+        });
+        QTRY_VERIFY(started.available() > 0);
+        writeFile(config_, "snippets.json", R"je([{"trigger":"iter","body":"edited","language":"python"}])je");
+        library.reload();
+        je::CodeEditor editor;
+        editor.setLanguage("python");
+        new je::SnippetController(&editor);
+        editor.setPlainText("iter");
+        placeCursor(editor, 4);
+        QTest::keyClick(&editor, Qt::Key_Tab);
+        QCOMPARE(editor.toPlainText(), QString("for item in iterable:\n    pass"));
+        QTRY_COMPARE(tasks.active().size(), 1);
+        tasks.cancel(tasks.active().first().id);
+        release.release();
+        QTRY_VERIFY(tasks.active().isEmpty());
+        for (const auto& snippet : library.forLanguage("python")) {
+            QVERIFY(snippet.body != "edited");
+        }
+    }
+
+    void tabDoesNotRewriteReadOnlyBuffers() {
+        je::CodeEditor editor;
+        editor.setLanguage("python");
+        auto* controller = new je::SnippetController(&editor);
+        editor.setPlainText("iter");
+        placeCursor(editor, 4);
+        editor.setReadOnly(true);
+        QTest::keyClick(&editor, Qt::Key_Tab);
+        QCOMPARE(editor.toPlainText(), QString("iter"));
+        controller->insert({"iter", "", "oops", "python"});
+        QCOMPARE(editor.toPlainText(), QString("iter"));
     }
 
     void tabExpandsATemplateAndMirrorsFields() {
@@ -234,6 +314,9 @@ private slots:
         QCOMPARE(reopened.textCursor().blockNumber(), 1);
         QCOMPARE(reopened.textCursor().positionInBlock(), 2);
     }
+
+private:
+    QTemporaryDir config_;
 };
 
 QTEST_MAIN(TestEditingTools)

@@ -72,6 +72,7 @@ add_library(jeditor_core STATIC
     core/LargeFile.cpp
     core/FileSave.cpp
     core/Snippets.cpp
+    core/SnippetCatalog.cpp
     core/SelectionRanges.cpp
     core/PluginRegistry.cpp
     core/PluginCommands.cpp
@@ -204,6 +205,7 @@ add_library(jeditor_ui STATIC
     ui/EditingTools.cpp
     ui/TextActions.cpp
     ui/SnippetController.cpp
+    ui/SnippetLibrary.cpp
     ui/MacroRecorder.cpp
     ui/UsageHighlighter.cpp
     ui/EditorLspHighlights.cpp

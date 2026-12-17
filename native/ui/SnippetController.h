@@ -1,10 +1,12 @@
 #pragma once
 
-#include "core/Snippets.h"
+#include "core/SnippetCatalog.h"
 
 #include <QList>
 #include <QObject>
 #include <QTextCursor>
+
+#include <memory>
 
 class QKeyEvent;
 
@@ -14,18 +16,25 @@ class CodeEditor;
 
 /// 所有即時範本：內建、外掛提供的與使用者的 snippets.json；第一次用到時才讀。
 /// Every live template: built-in, from plugins and the user's snippets.json, read on first use.
-class SnippetLibrary {
+class SnippetLibrary final : public QObject {
+    Q_OBJECT
+
 public:
     static SnippetLibrary& instance();
-    QList<Snippet> forLanguage(const QString& languageId);
-    /// 外掛或使用者檔案改了之後重讀 / Read again after plugins or the user file changed.
+    QList<Snippet> forLanguage(const QString& languageId) const { return catalog_.forLanguage(languageId); }
+    std::optional<Snippet> find(const QString& languageId, const QString& trigger) const { return catalog_.find(languageId, trigger); }
     void reload();
+    void documentSaved(const QString& path);
     static QString userFile();
 
+signals:
+    void changed();
+
 private:
-    void ensureLoaded();
-    QList<Snippet> snippets_;
-    bool loaded_ = false;
+    SnippetLibrary();
+    const QString userKey_;
+    SnippetCatalog catalog_;
+    std::shared_ptr<std::atomic_bool> cancel_;
 };
 
 /// 一個編輯器的即時範本：Tab 展開縮寫、在欄位間跳、同編號欄位同步修改。
@@ -60,7 +69,7 @@ private:
     bool tryExpand();
     bool handleWithMirrors(QEvent* event);
     bool typeIntoField(const QKeyEvent* key);
-    void expand(const Snippet& snippet, int replaceFrom);
+    bool expand(const Snippet& snippet, int replaceFrom);
     void selectField(int position);
     /// 把第 source 處的文字抄到同一欄位的其他地方 / Copy occurrence source's text to the field's other places.
     void syncMirrors(int source = 0);

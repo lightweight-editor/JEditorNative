@@ -7,6 +7,10 @@
 
 namespace je {
 
+inline constexpr qsizetype kMaxSnippetTrigger = 128;
+inline constexpr qsizetype kMaxSnippetBody = 16 * 1024;
+inline constexpr qsizetype kMaxExpandedSnippet = 64 * 1024;
+
 /// 一個即時範本（PyCharm 的 Live Template）：在 language 的檔案裡輸入 trigger 後按 Tab 展開。
 /// One live template (PyCharm's Live Template): typing trigger in a file of language and pressing
 /// Tab expands it.
@@ -30,6 +34,7 @@ struct SnippetExpansion {
     QString text;
     /// 依跳轉順序：1、2、…，最後是 0 / In jump order: 1, 2, …, then 0.
     QList<SnippetField> fields;
+    bool valid() const { return !fields.isEmpty(); }
 };
 
 /// 解析範本內容：$1、${2:預設值}、$0；\$ 表示字面的 $。每一行的縮排會加上 indent。

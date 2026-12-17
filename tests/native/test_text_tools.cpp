@@ -1,10 +1,14 @@
 #include "core/Emmet.h"
 #include "core/JsonFormat.h"
+#include "core/PluginRegistry.h"
 #include "core/SelectionRanges.h"
+#include "core/SnippetCatalog.h"
 #include "core/Snippets.h"
 #include "core/TextEncodings.h"
 #include "core/TextTransforms.h"
 
+#include <QFile>
+#include <QTemporaryDir>
 #include <QtTest>
 
 using namespace je;
@@ -159,6 +163,44 @@ private slots:
                                             QString("m1+").repeated(16) + "p0", QString(260, ' ') + "df"}) {
             QVERIFY2(!expandCssLine(code), qPrintable(code));
         }
+    }
+
+    void boundedSnippetsDoNotGrowHugeMirrorsOrIndentation() {
+        const QString mirror = QStringLiteral("${1:") + QString(1024, 'x') + u'}' + QString("$1").repeated(100);
+        QVERIFY(expandSnippet(mirror, "").fields.isEmpty());
+        QVERIFY(expandSnippet(QString("\n").repeated(1024), QString(128, ' ')).fields.isEmpty());
+        QVERIFY(expandSnippet(QString("$1").repeated(1000), "").fields.isEmpty());
+        QVERIFY(parseSnippets(R"je([{"trigger":"oops","body":["x",false]}])je").isEmpty());
+        const auto large = QByteArray("[{\"trigger\":\"long\",\"body\":\"") + QByteArray(20000, 'z') + "\"}]";
+        QVERIFY(parseSnippets(large).isEmpty());
+    }
+
+    void snippetCatalogRespectsFileOrderScopeLimitsAndCancellation() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto save = [&](const QString& name, const QByteArray& bytes) {
+            QFile file(dir.filePath(name));
+            if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size()) {
+                return QString();
+            }
+            return file.fileName();
+        };
+        const QString plugin = save("plugin.json", R"je([{"trigger":"iter","body":"plugin"},{"trigger":"abc","body":"extra"}])je");
+        const QString user = save("user.json", R"je([{"trigger":"iter","body":"all"},{"trigger":"iter","body":"Python","language":"python"}])je");
+        const QString large = save("large.json", QByteArray(600000, ' ') + R"je([{"trigger":"big","body":"huge"}])je");
+        QVERIFY(!plugin.isEmpty() && !user.isEmpty() && !large.isEmpty());
+        const QList<PluginContribution> plugins{{"test", plugin, {}, "python"}, {"big", large, {}, "python"}};
+        const auto catalog = SnippetCatalog::load(plugins, user, std::atomic_bool{false});
+        QVERIFY(catalog.find("python", "iter") && catalog.find("go", "iter") && catalog.find("python", "abc"));
+        QCOMPARE(catalog.find("python", "iter").value().body, QString("Python"));
+        QCOMPARE(catalog.find("go", "iter").value().body, QString("all"));
+        QCOMPARE(catalog.find("python", "abc").value().body, QString("extra"));
+        QVERIFY(!catalog.find("go", "abc"));
+        QVERIFY(!catalog.find("python", "big"));
+        QCOMPARE(catalog.forLanguage("go").size(), 1);
+        const auto cancelled = SnippetCatalog::load(plugins, user, std::atomic_bool{true});
+        QVERIFY(!cancelled.find("python", "abc"));
+        QVERIFY(!cancelled.find("go", "iter"));
     }
 
     void snippetsExpandFieldsAndMirrors() {
