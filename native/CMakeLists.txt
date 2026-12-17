@@ -70,6 +70,7 @@ add_library(jeditor_core STATIC
     core/SelectionRanges.cpp
     core/PluginRegistry.cpp
     core/PluginCommands.cpp
+    core/PluginExecution.cpp
     core/PluginMarketplace.cpp
     core/PluginFiles.cpp
     core/EditorConfig.cpp

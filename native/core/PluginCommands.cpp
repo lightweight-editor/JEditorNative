@@ -1,15 +1,23 @@
 #include "core/PluginCommands.h"
 
+#include "core/PluginExecution.h"
+#include "core/PluginFiles.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSet>
 
 #include <algorithm>
 
 namespace je {
 
 namespace {
+
+constexpr qsizetype kMaxCommandUnits = 64 * 1024;
+constexpr qsizetype kMaxArguments = 1024;
+constexpr qsizetype kMaxEnvironment = 256;
 
 const QRegularExpression& variablePattern() {
     static const QRegularExpression pattern(QStringLiteral(R"re(\$\{([A-Za-z]+)(?::([^}]*))?\})re"));
@@ -36,10 +44,16 @@ QString bodyText(const QJsonValue& value) {
 
 bool isCommandArray(const QJsonValue& value) {
     const QJsonArray array = value.toArray();
-    if (array.isEmpty() || array.first().toString().trimmed().isEmpty()) {
+    if (array.isEmpty() || array.size() > kMaxArguments || array.first().toString().trimmed().isEmpty()) {
         return false;
     }
-    return std::all_of(array.cbegin(), array.cend(), [](const QJsonValue& item) { return item.isString(); });
+    qsizetype remaining = kMaxCommandUnits;
+    for (const auto& item : array) {
+        if (!item.isString() || (remaining -= item.toString().size()) < 0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // 一個變數的值；不認得的變數回傳空值，呼叫端會原樣保留
@@ -89,25 +103,44 @@ std::optional<QString> variableValue(const QString& name, const QString& argumen
     return std::nullopt;
 }
 
-QString substitute(const QString& text, const CommandContext& context, bool* hadVariable, bool* allEmpty) {
+struct Substitution {
+    QString text;
+    bool omit = false;
+};
+
+std::optional<Substitution> substitute(const QString& text, const CommandContext& context, qsizetype& remaining) {
     QString result;
-    qsizetype last = 0;
-    QRegularExpressionMatchIterator it = variablePattern().globalMatch(text);
-    while (it.hasNext()) {
-        const QRegularExpressionMatch match = it.next();
-        result += QStringView(text).mid(last, match.capturedStart() - last);
-        last = match.capturedEnd();
-        const std::optional<QString> value = variableValue(match.captured(1), match.captured(2), context);
-        if (!value) {
-            result += match.captured(0);
-            continue;
+    const auto append = [&](QStringView part) {
+        if (part.size() > remaining) {
+            return false;
         }
-        *hadVariable = true;
-        *allEmpty = *allEmpty && value->isEmpty();
-        result += *value;
+        remaining -= part.size();
+        result += part;
+        return true;
+    };
+    bool hadVariable = false;
+    bool allEmpty = true;
+    qsizetype last = 0;
+    auto it = variablePattern().globalMatch(text);
+    while (it.hasNext()) {
+        const auto match = it.next();
+        if (!append(QStringView(text).mid(last, match.capturedStart() - last))) {
+            return std::nullopt;
+        }
+        last = match.capturedEnd();
+        const auto value = variableValue(match.captured(1), match.captured(2), context);
+        if (!append(value ? QStringView(*value) : match.capturedView())) {
+            return std::nullopt;
+        }
+        if (value) {
+            hadVariable = true;
+            allEmpty = allEmpty && value->isEmpty();
+        }
     }
-    result += QStringView(text).mid(last);
-    return result;
+    if (!append(QStringView(text).mid(last))) {
+        return std::nullopt;
+    }
+    return Substitution{result, hadVariable && allEmpty};
 }
 
 bool isBatchFile(const QString& path) {
@@ -198,7 +231,7 @@ QList<PluginFileTemplate> parsePluginFileTemplates(const QJsonArray& array, cons
         if (entry.extension.startsWith(u'.')) {
             entry.extension.remove(0, 1);
         }
-        if (entry.name.isEmpty() || entry.extension.isEmpty()) {
+        if (entry.name.isEmpty() || !validPluginPath(entry.extension) || entry.extension.contains(u'/')) {
             warnings->append(QStringLiteral("file template: needs a name and an extension"));
             continue;
         }
@@ -242,7 +275,9 @@ bool commandApplies(const CommandWhen& when, const CommandContext& context, cons
         const QDir root(context.projectRoot);
         return !context.projectRoot.isEmpty()
                && std::any_of(when.projectFiles.cbegin(), when.projectFiles.cend(),
-                              [&root, &exists](const QString& name) { return exists(root.filePath(name)); });
+                              [&root, &exists](const QString& name) {
+                                  return validPluginPath(name) && exists(root.filePath(name));
+                              });
     }
     return true;
 }
@@ -253,11 +288,13 @@ QStringList commandInputPrompts(const QStringList& arguments, const QList<std::p
         texts.append(value);
     }
     QStringList prompts;
+    QSet<QString> seen;
     for (const QString& text : std::as_const(texts)) {
         QRegularExpressionMatchIterator it = variablePattern().globalMatch(text);
         while (it.hasNext()) {
             const QRegularExpressionMatch match = it.next();
-            if (match.captured(1) == QStringLiteral("input") && !prompts.contains(match.captured(2))) {
+            if (match.captured(1) == QStringLiteral("input") && !seen.contains(match.captured(2))) {
+                seen.insert(match.captured(2));
                 prompts.append(match.captured(2));
             }
         }
@@ -265,23 +302,51 @@ QStringList commandInputPrompts(const QStringList& arguments, const QList<std::p
     return prompts;
 }
 
-QStringList substituteCommandArguments(const QStringList& arguments, const CommandContext& context) {
-    QStringList result;
-    for (const QString& argument : arguments) {
-        bool hadVariable = false;
-        bool allEmpty = true;
-        const QString value = substitute(argument, context, &hadVariable, &allEmpty);
-        if (!(hadVariable && allEmpty)) {
-            result.append(value);
+std::optional<ExpandedPluginCommand> expandPluginCommand(const PluginCommand& command, const CommandContext& context) {
+    if (command.command.size() > kMaxArguments || command.environment.size() > kMaxEnvironment) {
+        return std::nullopt;
+    }
+    qsizetype remaining = kMaxCommandUnits;
+    ExpandedPluginCommand result;
+    for (const auto& argument : command.command) {
+        const auto value = substitute(argument, context, remaining);
+        if (!value) {
+            return std::nullopt;
+        }
+        if (value->omit && result.arguments.isEmpty()) {
+            return ExpandedPluginCommand{};
+        }
+        if (!value->omit) {
+            result.arguments.append(value->text);
         }
     }
+    for (const auto& [key, text] : command.environment) {
+        remaining -= key.size();
+        const auto value = substitute(text, context, remaining);
+        if (!value) {
+            return std::nullopt;
+        }
+        result.environment.append({key, value->text});
+    }
+    const auto directory = substitute(command.workingDirectory, context, remaining);
+    if (!directory) {
+        return std::nullopt;
+    }
+    result.directory = directory->text;
     return result;
 }
 
+QStringList substituteCommandArguments(const QStringList& arguments, const CommandContext& context) {
+    PluginCommand command;
+    command.command = arguments;
+    const auto result = expandPluginCommand(command, context);
+    return result ? result->arguments : QStringList();
+}
+
 QString substituteCommandText(const QString& text, const CommandContext& context) {
-    bool hadVariable = false;
-    bool allEmpty = true;
-    return substitute(text, context, &hadVariable, &allEmpty);
+    qsizetype remaining = kMaxCommandUnits;
+    const auto result = substitute(text, context, remaining);
+    return result ? result->text : QString();
 }
 
 QString resolveCommandProgram(const QString& program, const QStringList& extraDirs, const QStringList& pathDirs,

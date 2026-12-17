@@ -64,6 +64,28 @@ private slots:
         QVERIFY(!je::commandApplies({{"*.vue"}, {}, {}}, context, exists));
     }
 
+    void templatesAndMarkersCannotPointOutsideTheProject() {
+        QStringList warnings;
+        const auto entries = je::parsePluginFileTemplates(array(R"j([
+            {"name":"Bad", "extension":"../out"},
+            {"name":"Bad", "extension":"path/name"},
+            {"name":"Good", "extension":".test.js"}])j"), "sample", &warnings);
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries.first().extension, QString("test.js"));
+        QCOMPARE(warnings.size(), 2);
+        je::CommandContext context;
+        context.projectRoot = "C:/project";
+        QVERIFY(!je::commandApplies({{}, {}, {"../secret"}}, context, [](const QString&) { return true; }));
+    }
+
+    void commandExpansionHasAnAggregateSizeLimit() {
+        je::CommandContext context;
+        QVERIFY(je::substituteCommandArguments({"${python}", "-c", "print(1)"}, context).isEmpty());
+        context.selection = QString(40000, 'a');
+        QVERIFY(je::substituteCommandArguments({"tool", "${selection}", "${selection}"}, context).isEmpty());
+        QVERIFY(je::substituteCommandText("${selection}${selection}", context).isEmpty());
+    }
+
     void variablesAreSubstitutedAfterSplitting() {
         je::CommandContext context;
         context.file = "C:/My Project/a b.py";

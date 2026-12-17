@@ -3,6 +3,7 @@
 
 #include "core/BackgroundTasks.h"
 #include "core/EditorConfig.h"
+#include "core/FileIndex.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditorLsp.h"
@@ -11,6 +12,7 @@
 #include "ui/PluginCommands.h"
 #include "ui/PluginSettingsPages.h"
 #include "ui/ProjectView.h"
+#include "ui/PythonDiscovery.h"
 #include "ui/RunPanel.h"
 #include "ui/TerminalPanel.h"
 
@@ -98,7 +100,7 @@ void MainWindow::createPluginCommands() {
     PluginCommandManager::Hooks hooks;
     hooks.currentEditor = [this] { return currentEditor(); };
     hooks.projectRoot = [this] { return projectRoot_; };
-    hooks.python = [this] { return projectInterpreter(); };
+    hooks.discoveredPython = [] { return PythonDiscovery::instance().interpreters().value(0); };
     hooks.runInPanel = [this](const QString& title, const RunCommand& command) {
         showBottomPanel(run_);
         run_->run(title, command);
@@ -119,6 +121,7 @@ void MainWindow::createPluginCommands() {
     };
     pluginCommands_ = new PluginCommandManager(this, std::move(hooks));
     pluginCommands_->rebuild();
+    connect(fileIndex_, &FileIndex::ready, pluginCommands_, &PluginCommandManager::refreshProjectMarkers);
     projectTree_->setMenuExtender([this](QMenu* menu, const QString& path) { pluginCommands_->extendProjectMenu(menu, path); });
     connect(&PluginEvents::instance(), &PluginEvents::pluginsChanged, this, &MainWindow::onPluginsChanged);
 }
@@ -159,7 +162,12 @@ void MainWindow::reformatCode() {
         lsp->formatWithRuff();
         return;
     }
-    if (choice.isEmpty() && pluginCommands_->formatWithPlugin(editor, QString())) {
+    const auto fallback = [server = QPointer<EditorLsp>(lsp)] {
+        if (server) {
+            server->format();
+        }
+    };
+    if (choice.isEmpty() && pluginCommands_->formatWithPlugin(editor, QString(), fallback)) {
         return;
     }
     if (lsp != nullptr) {

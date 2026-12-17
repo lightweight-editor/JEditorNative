@@ -1,10 +1,11 @@
 #include "ui/PluginCommands.h"
 
-#include "core/Interpreter.h"
+#include "core/BackgroundTasks.h"
 #include "core/LanguageServers.h"
+#include "core/LspTypes.h"
+#include "core/PluginExecution.h"
+#include "core/PluginFiles.h"
 #include "core/PluginRegistry.h"
-#include "core/ProjectLifecycle.h"
-#include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/GitIntegration.h"
 #include "ui/MainWindow.h"
@@ -12,32 +13,26 @@
 #include "ui/ProjectView.h"
 #include "ui/SettingsDialog.h"
 
-#include <QDateTime>
 #include <QDir>
-#include <QDirIterator>
-#include <QFile>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QInputDialog>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
-#include <QProcess>
-#include <QSaveFile>
 #include <QSet>
-#include <QTemporaryDir>
-#include <QTextBlock>
+#include <QThreadPool>
+#include <QtConcurrentRun>
+
+#include <algorithm>
+#include <type_traits>
 
 namespace je {
 
 namespace {
 
 constexpr char kKeymapPrefix[] = "plugin.";
-constexpr QChar kParagraphSeparator = QChar(0x2029);
-
-bool isFile(const QString& path) {
-    return QFileInfo(path).isFile();
-}
 
 QMenu* topMenu(QMenuBar* bar, const QString& text) {
     for (QAction* action : bar->actions()) {
@@ -60,24 +55,63 @@ void collectShortcuts(const QList<QAction*>& actions, QSet<QKeySequence>& taken)
     }
 }
 
-QStringList pathExtensions() {
-#ifdef Q_OS_WIN
-    const QString value = qEnvironmentVariable("PATHEXT", QStringLiteral(".COM;.EXE;.BAT;.CMD"));
-    return value.split(u';', Qt::SkipEmptyParts);
-#else
-    return {};
-#endif
+QThreadPool* commandWorkers() {
+    struct CommandPool final : QThreadPool {
+        CommandPool() { setMaxThreadCount(2); }
+    };
+    static CommandPool pool;
+    return &pool;
 }
 
-// 程式輸出：統一成 \n，取代選取時去掉選取原本沒有的結尾換行
-// Program output with \n line breaks; when replacing a selection, a final break the selection did not have is dropped.
-QString normalizedOutput(const QByteArray& bytes, const QString& input) {
-    QString text = QString::fromUtf8(bytes);
-    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-    if (!input.endsWith(u'\n') && text.endsWith(u'\n')) {
-        text.chop(1);
+template <class Work, class Finish>
+void runTask(QObject* owner, QThreadPool* pool, const QString& title, Work work, Finish finish) {
+    using Result = std::invoke_result_t<Work, const std::atomic_bool&>;
+    auto* watcher = new QFutureWatcher<Result>(owner);
+    auto token = std::make_shared<std::atomic_bool>(false);
+    QObject::connect(watcher, &QObject::destroyed, [token] { token->store(true); });
+    BackgroundTasks::instance().watch(watcher, title, [token] { token->store(true); });
+    QObject::connect(watcher, &QFutureWatcherBase::finished, owner, [watcher, token, finish = std::move(finish)] {
+        watcher->deleteLater();
+        if (!token->load()) {
+            finish(watcher->future().takeResult());
+        }
+    });
+    watcher->setFuture(QtConcurrent::run(pool, [token, work = std::move(work)] { return work(*token); }));
+}
+
+struct Target {
+    QPointer<CodeEditor> editor;
+    QString path;
+    int revision;
+    int start;
+    int end;
+
+    bool unchanged() const {
+        return editor && editor->filePath() == path && editor->textRevision() == revision
+               && !editor->isReadOnly() && !editor->isLoading() && !editor->isSaving();
     }
-    return text;
+
+    void replace(const QString& output, bool whole) const {
+        if (whole) {
+            editor->replaceAllText(output);
+            return;
+        }
+        QTextCursor cursor(editor->document());
+        cursor.beginEditBlock();
+        cursor.setPosition(start);
+        cursor.setPosition(end, QTextCursor::KeepAnchor);
+        cursor.insertText(output);
+        cursor.endEditBlock();
+    }
+};
+
+bool readsSelection(const PluginCommand& command) {
+    const auto variable = QStringLiteral("${selection}");
+    return command.output == CommandOutput::ReplaceSelection || command.workingDirectory.contains(variable)
+           || std::any_of(command.command.cbegin(), command.command.cend(),
+                          [&variable](const QString& argument) { return argument.contains(variable); })
+           || std::any_of(command.environment.cbegin(), command.environment.cend(),
+                          [&variable](const auto& entry) { return entry.second.contains(variable); });
 }
 
 }  // namespace
@@ -88,18 +122,21 @@ PluginEvents& PluginEvents::instance() {
 }
 
 PluginCommandManager::PluginCommandManager(QMainWindow* window, Hooks hooks)
-    : QObject(window), window_(window), hooks_(std::move(hooks)) {}
+    : QObject(window), window_(window), hooks_(std::move(hooks)), resources_(std::make_shared<PluginResources>()) {}
 
-PluginCommandManager::~PluginCommandManager() = default;
+PluginCommandManager::~PluginCommandManager() {
+    if (markersToken_) {
+        markersToken_->store(true);
+    }
+}
 
 void PluginCommandManager::rebuild() {
     qDeleteAll(actions_);
     actions_.clear();
     commands_.clear();
-    for (QMenu* menu : std::as_const(createdMenus_)) {
-        delete menu;
+    while (!createdMenus_.isEmpty()) {
+        delete createdMenus_.takeLast();
     }
-    createdMenus_.clear();
     QSet<QKeySequence> taken;
     collectShortcuts(window_->menuBar()->actions(), taken);
     for (const PluginInfo& plugin : PluginRegistry::instance().plugins()) {
@@ -121,6 +158,7 @@ void PluginCommandManager::rebuild() {
             taken.insert(shortcut);
         }
     }
+    refreshProjectMarkers();
 }
 
 QAction* PluginCommandManager::createAction(const PluginCommand& command, const PluginInfo& plugin) {
@@ -191,72 +229,97 @@ void PluginCommandManager::showAllActions() {
     }
 }
 
+void PluginCommandManager::refreshProjectMarkers() {
+    if (markersToken_) {
+        markersToken_->store(true);
+    }
+    const auto root = hooks_.projectRoot ? hooks_.projectRoot() : QString();
+    if (root.isEmpty()) {
+        markers_.clear();
+        return;
+    }
+    QSet<QString> markers;
+    for (const auto& command : std::as_const(commands_)) {
+        for (const auto& marker : command.when.projectFiles) {
+            markers.insert(marker);
+        }
+    }
+    if (markers.isEmpty()) {
+        markers_.clear();
+        return;
+    }
+    auto token = std::make_shared<std::atomic_bool>(false);
+    markersToken_ = token;
+    auto* watcher = new QFutureWatcher<QSet<QString>>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, token] {
+        watcher->deleteLater();
+        if (!token->load()) {
+            markers_ = watcher->future().takeResult();
+        }
+    });
+    watcher->setFuture(QtConcurrent::run([root, markers, token] {
+        QSet<QString> found;
+        for (const auto& marker : markers) {
+            if (token->load()) {
+                break;
+            }
+            const auto path = QDir(root).filePath(marker);
+            if (validPluginPath(marker) && QFileInfo(path).isFile()) {
+                found.insert(path);
+            }
+        }
+        return found;
+    }));
+}
+
+bool PluginCommandManager::appliesHere(const CommandWhen& when, const CommandContext& context) const {
+    return commandApplies(when, context, [this](const QString& path) { return markers_.contains(path); });
+}
+
 void PluginCommandManager::updateVisibility() {
+    const auto context = contextFor(hooks_.currentEditor ? hooks_.currentEditor() : nullptr);
     for (QAction* action : std::as_const(actions_)) {
-        const PluginCommand command = commands_.value(action);
-        action->setVisible(commandApplies(command.when, contextFor(command, QString()), isFile));
+        action->setVisible(appliesHere(commands_.constFind(action)->when, context));
     }
 }
 
-CommandContext PluginCommandManager::contextFor(const PluginCommand& command, const QString& pathOverride) const {
+CommandContext PluginCommandManager::contextFor(CodeEditor* editor, const QString& pathOverride) const {
     CommandContext context;
-    CodeEditor* editor = hooks_.currentEditor ? hooks_.currentEditor() : nullptr;
-    context.projectRoot = hooks_.projectRoot();
+    context.projectRoot = hooks_.projectRoot ? hooks_.projectRoot() : QString();
     context.file = !pathOverride.isEmpty() ? pathOverride : (editor != nullptr ? editor->filePath() : QString());
     const bool sameFile = editor != nullptr && pathKey(editor->filePath()) == pathKey(context.file);
     context.language = sameFile ? editor->languageId() : languageIdForPath(context.file);
     if (sameFile) {
         const QTextCursor cursor = editor->textCursor();
-        context.selection = cursor.selectedText().replace(kParagraphSeparator, u'\n');
         context.line = cursor.blockNumber() + 1;
         context.column = cursor.positionInBlock() + 1;
-    }
-    if (const PluginInfo* plugin = PluginRegistry::instance().plugin(command.pluginId)) {
-        for (const PluginSetting& setting : plugin->settings) {
-            context.settings.insert(setting.key, PluginRegistry::settingValue(*plugin, setting.key));
-        }
     }
     return context;
 }
 
 void PluginCommandManager::run(const PluginCommand& command, const QString& pathOverride) {
-    CommandContext context = contextFor(command, pathOverride);
-    if (!commandApplies(command.when, context, isFile)) {
+    QPointer<CodeEditor> editor = hooks_.currentEditor ? hooks_.currentEditor() : nullptr;
+    auto context = contextFor(editor, pathOverride);
+    if (!commandApplies(command.when, context, [](const QString&) { return true; })) {
         hooks_.status(tr("%1 does not apply here").arg(command.title));
         return;
     }
-    if (!command.confirm.isEmpty()
-        && QMessageBox::question(window_, command.title, command.confirm) != QMessageBox::Yes) {
+    if (!command.confirm.isEmpty() && QMessageBox::question(window_, command.title, command.confirm) != QMessageBox::Yes) {
         return;
     }
-    if (!askInputs(command, context)) {
-        return;
-    }
-    context.python = hooks_.python();
-    if (const PluginInfo* plugin = PluginRegistry::instance().plugin(command.pluginId)) {
-        context.pluginDir = pluginDirectory(*plugin);
-    }
-    const std::optional<RunCommand> prepared = prepare(command, context);
-    if (!prepared) {
-        return;
-    }
-    const QString title = command.title;
-    if (command.output == CommandOutput::Run
-        || (command.output == CommandOutput::Terminal && !prepared->nativeArguments.isEmpty())) {
-        // 批次檔要經 cmd.exe 的原生命令列，終端機分頁做不到：改在 Run 視窗執行
-        // A batch file needs cmd.exe's native command line, which a terminal tab cannot take: it runs in the Run window.
-        hooks_.runInPanel(title, *prepared);
-    } else if (command.output == CommandOutput::Terminal) {
-        hooks_.runInTerminal(QStringList{prepared->program} + prepared->arguments, prepared->workingDirectory,
-                             prepared->environment, title);
-    } else {
-        runProcess(command, *prepared, context);
+    if (askInputs(command, context) && context.projectRoot == hooks_.projectRoot()) {
+        dispatch(editor, {command}, std::move(context));
     }
 }
 
 bool PluginCommandManager::askInputs(const PluginCommand& command, CommandContext& context) {
-    // 每個不同的提示只問一次 / Each distinct prompt is asked once.
-    for (const QString& prompt : commandInputPrompts(command.command, command.environment)) {
+    constexpr int kMaxPrompts = 16;
+    const auto prompts = commandInputPrompts(command.command, command.environment);
+    if (prompts.size() > kMaxPrompts) {
+        hooks_.status(tr("The input or output of %1 is too large").arg(command.title));
+        return false;
+    }
+    for (const auto& prompt : prompts) {
         bool accepted = false;
         const QString value = QInputDialog::getText(window_, command.title, prompt, QLineEdit::Normal, QString(), &accepted);
         if (!accepted) {
@@ -267,104 +330,114 @@ bool PluginCommandManager::askInputs(const PluginCommand& command, CommandContex
     return true;
 }
 
-std::optional<RunCommand> PluginCommandManager::prepare(const PluginCommand& command, const CommandContext& context) {
-    QStringList arguments = substituteCommandArguments(command.command, context);
-    if (arguments.isEmpty()) {
-        hooks_.status(tr("%1 has no program to run").arg(command.title));
-        return std::nullopt;
+void PluginCommandManager::dispatch(CodeEditor* editor, const QList<PluginCommand>& commands, CommandContext context,
+                                    std::function<void()> whenUnavailable) {
+    const auto& command = commands.first();
+    const auto output = command.output;
+    const bool edit = output == CommandOutput::ReplaceSelection || output == CommandOutput::ReplaceDocument;
+    const auto cursor = editor ? editor->textCursor() : QTextCursor();
+    const Target target{editor, editor ? editor->filePath() : QString(), editor ? editor->textRevision() : 0,
+                        cursor.selectionStart(), cursor.selectionEnd()};
+    const auto title = command.title;
+    if (edit && (!target.unchanged() || pathKey(target.path) != pathKey(context.file))) {
+        hooks_.status(tr("%1 needs a writable editor").arg(title));
+        return;
     }
-    const QString program = arguments.takeFirst();
-    QProcessEnvironment environment = activatedEnvironment(QProcessEnvironment::systemEnvironment(), context.projectRoot, isFile);
-    for (const auto& [name, value] : command.environment) {
-        environment.insert(name, substituteCommandText(value, context));
+    if (output == CommandOutput::ReplaceDocument && editor->currentText().size() > kMaxPluginEditUnits) {
+        hooks_.status(tr("The input or output of %1 is too large").arg(title));
+        return;
     }
-    const QStringList pathDirs = environment.value(QStringLiteral("PATH")).split(QDir::listSeparator(), Qt::SkipEmptyParts);
-    const QString resolved =
-        resolveCommandProgram(program, virtualEnvBinDirs(context.projectRoot), pathDirs, pathExtensions(), isFile);
-    if (resolved.isEmpty()) {
-        hooks_.status(tr("%1: %2 was not found in the project's environment or on PATH").arg(command.title, program));
-        return std::nullopt;
+    if (output == CommandOutput::ReplaceSelection && target.start == target.end) {
+        hooks_.status(tr("%1 needs %2").arg(title, tr("a selection")));
+        return;
     }
-    const LaunchPlan plan = planLaunch(resolved, arguments, isFile);
-    if (!plan.error.isEmpty()) {
-        hooks_.log(QStringLiteral("%1: %2").arg(command.title, plan.error));
-        hooks_.status(tr("%1 could not start safely; see the Log").arg(command.title));
-        return std::nullopt;
+    if (editor && context.line && std::any_of(commands.cbegin(), commands.cend(), readsSelection)) {
+        if (target.end - target.start > kMaxPluginEditUnits) {
+            hooks_.status(tr("The input or output of %1 is too large").arg(title));
+            return;
+        }
+        context.selection = editor->currentText().mid(target.start, target.end - target.start);
     }
-    QString directory = substituteCommandText(command.workingDirectory, context);
-    if (directory.isEmpty() || !QFileInfo(directory).isDir()) {
-        directory = context.projectRoot.isEmpty() ? QFileInfo(context.file).absolutePath() : context.projectRoot;
+    PluginRequest request;
+    for (const auto& option : commands) {
+        if (const auto* plugin = PluginRegistry::instance().plugin(option.pluginId)) {
+            request.candidates.append({option, plugin->directory, plugin->settings});
+        }
     }
-    return RunCommand{plan.program, plan.arguments, directory, environment, plan.nativeArguments};
+    request.context = std::move(context);
+    request.context.python = hooks_.python ? hooks_.python() : QString();
+    request.discoveredPython = hooks_.discoveredPython ? hooks_.discoveredPython() : QString();
+    request.input = edit ? (output == CommandOutput::ReplaceDocument ? editor->currentText() : request.context.selection) : QString();
+    const auto root = request.context.projectRoot;
+    const auto work = [request = std::move(request), resources = resources_](const std::atomic_bool& token) {
+        return executePlugin(request, *resources, token);
+    };
+    runTask(this, commandWorkers(), title, work, [=, this](const PluginResult& result) {
+        if (root != hooks_.projectRoot()) {
+            return;
+        }
+        if (result.outcome == PluginResult::Outcome::Inapplicable) {
+            if (whenUnavailable && target.unchanged()) {
+                whenUnavailable();
+            } else {
+                hooks_.status(tr("%1 does not apply here").arg(title));
+            }
+            return;
+        }
+        if (!report(result)) {
+            return;
+        }
+        if (edit && !target.unchanged()) {
+            hooks_.status(tr("The document changed while the command ran; nothing was replaced"));
+            return;
+        }
+        if (edit) {
+            target.replace(result.detail, output == CommandOutput::ReplaceDocument);
+        } else if (output == CommandOutput::Log) {
+            hooks_.log(result.detail);
+        }
+        hooks_.status(tr("%1 finished").arg(result.title));
+    });
 }
 
-void PluginCommandManager::runProcess(const PluginCommand& command, const RunCommand& prepared, const CommandContext& context) {
-    const bool replace = command.output == CommandOutput::ReplaceSelection || command.output == CommandOutput::ReplaceDocument;
-    QPointer<CodeEditor> editor = hooks_.currentEditor ? hooks_.currentEditor() : nullptr;
-    if (replace && (editor == nullptr || (command.output == CommandOutput::ReplaceSelection && context.selection.isEmpty()))) {
-        hooks_.status(tr("%1 needs %2").arg(command.title, command.output == CommandOutput::ReplaceSelection ? tr("a selection") : tr("an editor")));
-        return;
+bool PluginCommandManager::report(const PluginResult& result) {
+    using Outcome = PluginResult::Outcome;
+    const auto& title = result.title;
+    const auto& launch = result.launch;
+    switch (result.outcome) {
+    case Outcome::Success:
+        return true;
+    case Outcome::Run:
+        hooks_.runInPanel(title, launch);
+        break;
+    case Outcome::Terminal:
+        hooks_.runInTerminal(QStringList{launch.program} + launch.arguments, launch.workingDirectory, launch.environment, title);
+        break;
+    case Outcome::EmptyCommand:
+        hooks_.status(tr("%1 has no program to run").arg(title));
+        break;
+    case Outcome::MissingProgram:
+        hooks_.status(tr("%1: %2 was not found in the project's environment or on PATH").arg(title, result.detail));
+        break;
+    case Outcome::UnsafeCommand:
+        hooks_.log(QStringLiteral("%1: %2").arg(title, result.detail));
+        hooks_.status(tr("%1 could not start safely; see the Log").arg(title));
+        break;
+    case Outcome::StartFailure:
+        hooks_.status(tr("%1 could not start: %2").arg(title, result.detail));
+        break;
+    case Outcome::Failed:
+        hooks_.log(result.detail);
+        hooks_.status(tr("%1 failed with exit code %2; see the Log").arg(title).arg(result.exitCode));
+        break;
+    case Outcome::TooLarge:
+        hooks_.status(tr("The input or output of %1 is too large").arg(title));
+        break;
+    case Outcome::Cancelled:
+    case Outcome::Inapplicable:
+        break;
     }
-    const QTextCursor cursor = editor != nullptr ? editor->textCursor() : QTextCursor();
-    const bool whole = command.output == CommandOutput::ReplaceDocument;
-    const int start = whole ? -1 : cursor.selectionStart();
-    const int end = whole ? -1 : cursor.selectionEnd();
-    const int revision = editor != nullptr ? editor->textRevision() : 0;
-    const QString input = !replace ? QString() : (whole ? editor->currentText() : context.selection);
-    auto* process = new QProcess(this);
-    process->setWorkingDirectory(prepared.workingDirectory);
-    process->setProcessEnvironment(prepared.environment);
-    process->setProgram(prepared.program);
-    process->setArguments(prepared.arguments);
-    if (!prepared.nativeArguments.isEmpty()) {
-        process->setNativeArguments(prepared.nativeArguments);
-    }
-    const QString title = command.title;
-    const CommandOutput output = command.output;
-    connect(process, &QProcess::finished, this, [=, this](int exitCode, QProcess::ExitStatus status) {
-        const QByteArray out = process->readAllStandardOutput();
-        const QString errors = QString::fromUtf8(process->readAllStandardError()).trimmed();
-        process->deleteLater();
-        const bool ok = status == QProcess::NormalExit && exitCode == 0;
-        if (output == CommandOutput::Log || !ok) {
-            hooks_.log(QStringLiteral("%1 (exit %2)\n%3%4").arg(title).arg(exitCode).arg(QString::fromUtf8(out), errors));
-        }
-        if (ok && replace) {
-            finishReplace(editor, start, end, revision, normalizedOutput(out, input));
-        }
-        hooks_.status(ok ? tr("%1 finished").arg(title) : tr("%1 failed with exit code %2; see the Log").arg(title).arg(exitCode));
-    });
-    connect(process, &QProcess::errorOccurred, this, [this, process, title](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            hooks_.status(tr("%1 could not start: %2").arg(title, process->errorString()));
-            process->deleteLater();
-        }
-    });
-    process->start();
-    process->write(input.toUtf8());
-    process->closeWriteChannel();
-}
-
-void PluginCommandManager::finishReplace(QPointer<CodeEditor> editor, int start, int end, int revision, const QString& output) {
-    if (editor == nullptr) {
-        return;
-    }
-    // 程式跑的時候使用者又改了文件：不覆蓋，免得蓋掉新的修改
-    // The user edited while the program ran: nothing is replaced, so the new edits survive.
-    if (editor->textRevision() != revision) {
-        hooks_.status(tr("The document changed while the command ran; nothing was replaced"));
-        return;
-    }
-    if (start < 0) {
-        editor->replaceAllText(output);
-        return;
-    }
-    QTextCursor cursor(editor->document());
-    cursor.beginEditBlock();
-    cursor.setPosition(start);
-    cursor.setPosition(end, QTextCursor::KeepAnchor);
-    cursor.insertText(output);
-    cursor.endEditBlock();
+    return false;
 }
 
 QList<PluginFormatter> PluginCommandManager::formattersFor(const QString& languageId) const {
@@ -377,12 +450,16 @@ QList<PluginFormatter> PluginCommandManager::formattersFor(const QString& langua
     return result;
 }
 
-bool PluginCommandManager::formatWithPlugin(CodeEditor* editor, const QString& pluginId) {
-    if (editor == nullptr) {
+bool PluginCommandManager::formatWithPlugin(CodeEditor* editor, const QString& pluginId,
+                                            std::function<void()> whenUnavailable) {
+    if (!editor) {
         return false;
     }
-    for (const PluginFormatter& formatter : formattersFor(editor->languageId())) {
-        if (!pluginId.isEmpty() && formatter.pluginId != pluginId) {
+    QList<PluginCommand> choices;
+    const auto context = contextFor(editor);
+    for (const auto& formatter : formattersFor(editor->languageId())) {
+        if ((!pluginId.isEmpty() && formatter.pluginId != pluginId)
+            || !commandApplies(formatter.when, context, [](const QString&) { return true; })) {
             continue;
         }
         PluginCommand command;
@@ -393,52 +470,25 @@ bool PluginCommandManager::formatWithPlugin(CodeEditor* editor, const QString& p
         command.workingDirectory = QStringLiteral("${projectRoot}");
         command.output = CommandOutput::ReplaceDocument;
         command.when = formatter.when;
-        CommandContext context = contextFor(command, QString());
-        if (!commandApplies(formatter.when, context, isFile)) {
-            continue;
-        }
-        context.python = hooks_.python();
-        // 準備失敗時（找不到程式等）已經在狀態列說明，也算處理過了
-        // When preparing fails (program not found and so on) the status bar already says so; it counts as handled.
-        if (const std::optional<RunCommand> prepared = prepare(command, context)) {
-            runProcess(command, *prepared, context);
-        }
-        return true;
+        choices.append(command);
     }
-    return false;
-}
-
-QString PluginCommandManager::pluginDirectory(const PluginInfo& plugin) {
-    if (!plugin.builtIn) {
-        return plugin.directory;
+    if (choices.isEmpty()) {
+        return false;
     }
-    // 內建外掛在資源裡，外部程式讀不到：第一次用到時複製到暫存資料夾
-    // A built-in plugin lives in the resources, which outside programs cannot read: copy it to a
-    // temporary folder the first time it is needed.
-    if (const auto it = extracted_.constFind(plugin.id); it != extracted_.constEnd()) {
-        return it.value()->path();
-    }
-    auto folder = std::make_shared<QTemporaryDir>();
-    QDirIterator it(plugin.directory, QDir::Files, QDirIterator::Subdirectories);
-    while (it.hasNext()) {
-        const QString file = it.next();
-        const QString target = folder->filePath(QDir(plugin.directory).relativeFilePath(file));
-        QDir().mkpath(QFileInfo(target).absolutePath());
-        QFile::copy(file, target);
-    }
-    extracted_.insert(plugin.id, folder);
-    return folder->path();
+    dispatch(editor, choices, context, std::move(whenUnavailable));
+    return true;
 }
 
 void PluginCommandManager::attachEditor(CodeEditor* editor) {
     editor->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(editor, &QWidget::customContextMenuRequested, this, [this, editor](const QPoint& position) {
         std::unique_ptr<QMenu> menu(editor->createStandardContextMenu());
+        const auto context = contextFor(editor);
         bool separated = false;
         for (QAction* action : std::as_const(actions_)) {
             const PluginCommand command = commands_.value(action);
             if (command.menu.section(u'/', 0, 0) != QStringLiteral("Editor")
-                || !commandApplies(command.when, contextFor(command, QString()), isFile)) {
+                || !appliesHere(command.when, context)) {
                 continue;
             }
             if (!separated) {
@@ -452,22 +502,22 @@ void PluginCommandManager::attachEditor(CodeEditor* editor) {
 }
 
 void PluginCommandManager::extendProjectMenu(QMenu* menu, const QString& path) {
-    const QString directory = QFileInfo(path).isDir() ? path : QFileInfo(path).absolutePath();
     const QList<PluginFileTemplate> templates = PluginRegistry::instance().fileTemplates();
     for (QAction* action : menu->actions()) {
         if (action->menu() != nullptr && action->text() == ProjectView::tr("New") && !templates.isEmpty()) {
             action->menu()->addSeparator();
             for (const PluginFileTemplate& entry : templates) {
                 action->menu()->addAction(entry.name + QStringLiteral("…"), this,
-                                          [this, entry, directory] { createFromTemplate(entry, directory); });
+                                          [this, entry, path] { createFromTemplate(entry, path); });
             }
         }
     }
+    const auto context = contextFor(hooks_.currentEditor ? hooks_.currentEditor() : nullptr, path);
     bool separated = false;
     for (QAction* action : std::as_const(actions_)) {
         const PluginCommand command = commands_.value(action);
         if (command.menu.section(u'/', 0, 0) != QStringLiteral("ProjectView")
-            || !commandApplies(command.when, contextFor(command, path), isFile)) {
+            || !appliesHere(command.when, context)) {
             continue;
         }
         if (!separated) {
@@ -478,36 +528,32 @@ void PluginCommandManager::extendProjectMenu(QMenu* menu, const QString& path) {
     }
 }
 
-void PluginCommandManager::createFromTemplate(const PluginFileTemplate& entry, const QString& directory) {
+void PluginCommandManager::createFromTemplate(const PluginFileTemplate& entry, const QString& selectedPath) {
     const QString title = tr("New %1").arg(entry.name);
     QString name = QInputDialog::getText(window_, title, tr("Name:")).trimmed();
     if (name.isEmpty()) {
         return;
     }
-    if (!name.endsWith(u'.' + entry.extension, Qt::CaseInsensitive)) {
-        name += u'.' + entry.extension;
-    }
-    const QString path = QDir(directory).filePath(name);
-    if (QFileInfo::exists(path)) {
-        QMessageBox::warning(window_, title, tr("%1 already exists.").arg(name));
-        return;
-    }
-    const QString root = hooks_.projectRoot();
-    QString text = expandFileTemplate(entry.body, {QFileInfo(name).completeBaseName(), QFileInfo(root).fileName(),
-                                                  qEnvironmentVariable("USERNAME", qEnvironmentVariable("USER")),
-                                                  QDateTime::currentDateTime()});
-    const qsizetype caret = text.indexOf(QStringLiteral("$0"));
-    if (caret >= 0) {
-        text.remove(caret, 2);
-    }
-    QDir().mkpath(directory);
-    QSaveFile file(path);
-    const QByteArray bytes = text.toUtf8();
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-        QMessageBox::warning(window_, title, tr("Could not create %1: %2").arg(name, file.errorString()));
-        return;
-    }
-    hooks_.openFileAt(path, static_cast<int>(std::max<qsizetype>(0, caret)));
+    const auto root = hooks_.projectRoot();
+    const auto work = [request = PluginTemplateRequest{entry, root, selectedPath, name}](const std::atomic_bool& token) {
+        return createPluginFile(request, token);
+    };
+    runTask(this, pluginFilePool(), title, work, [this, root, title, name](const PluginTemplateResult& result) {
+        using State = ProjectFileResult::Outcome;
+        if (root != hooks_.projectRoot() || result.file.outcome == State::Cancelled) {
+            return;
+        }
+        if (result.file.outcome == State::Applied) {
+            hooks_.openFileAt(result.file.destination, result.caret);
+            return;
+        }
+        if (result.file.outcome == State::AlreadyExists || result.file.outcome == State::Changed) {
+            QMessageBox::warning(window_, title, tr("%1 already exists.").arg(name));
+            return;
+        }
+        const auto detail = result.file.detail.isEmpty() ? tr("Check the template name and project path.") : result.file.detail;
+        QMessageBox::warning(window_, title, tr("Could not create %1: %2").arg(name, detail));
+    });
 }
 
 }  // namespace je
