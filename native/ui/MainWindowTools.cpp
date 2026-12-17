@@ -24,6 +24,7 @@
 #include "ui/TerminalWidget.h"
 #include "ui/TestsPanel.h"
 #include "ui/Theme.h"
+#include "ui/ToolExport.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -37,7 +38,6 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
-#include <QSaveFile>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTextBlock>
@@ -71,19 +71,6 @@ QDockWidget* dockContaining(QWidget* widget) {
         }
     }
     return nullptr;
-}
-
-// 把清單、樹或表格的內容攤成文字，一列一行、欄以 Tab 分隔，子項目縮排
-// Flatten a list, tree or table into text: a line per row, tabs between columns, children indented.
-void appendRows(const QAbstractItemModel* model, const QModelIndex& parent, int depth, QString& out) {
-    for (int row = 0; row < model->rowCount(parent); ++row) {
-        QStringList cells;
-        for (int column = 0; column < model->columnCount(parent); ++column) {
-            cells.append(model->index(row, column, parent).data().toString());
-        }
-        out += QString(depth * 2, u' ') + cells.join(u'\t') + u'\n';
-        appendRows(model, model->index(row, 0, parent), depth + 1, out);
-    }
 }
 
 /// 工具視窗有焦點時，Ctrl+Alt+Shift+方向鍵調整它的大小（PyCharm 的 Stretch to …）；其他時候不攔這些鍵。
@@ -453,26 +440,29 @@ void MainWindow::contextHelp() {
 }
 
 void MainWindow::exportToTextFile() {
-    QWidget* focus = QApplication::focusWidget();
-    QString text;
-    if (auto* plain = qobject_cast<QPlainTextEdit*>(focus); plain != nullptr && dockContaining(plain) != nullptr) {
-        text = plain->toPlainText();
-    } else if (auto* view = qobject_cast<QAbstractItemView*>(focus); view != nullptr && view->model() != nullptr) {
-        appendRows(view->model(), view->rootIndex(), 0, text);
-    }
-    if (text.isEmpty()) {
+    QPointer<QWidget> source = QApplication::focusWidget();
+    const auto* plain = qobject_cast<QPlainTextEdit*>(source);
+    const auto* view = qobject_cast<QAbstractItemView*>(source);
+    auto* tool = activeToolTab();
+    const bool output = plain && (dockContaining(source) || (tool && (source == tool || tool->isAncestorOf(source))));
+    if (!output && !(view && view->model())) {
         statusBar()->showMessage(tr("Focus a tool window list or output to export it"), kStatusMessageMs);
         return;
     }
-    const QString path = QFileDialog::getSaveFileName(this, tr("Export to Text File"), projectRoot_, tr("Text files (*.txt)"));
-    if (path.isEmpty()) {
-        return;
-    }
-    QSaveFile file(path);
-    const QByteArray bytes = text.toUtf8();
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-        QMessageBox::warning(this, tr("Export to Text File"), tr("Could not write %1: %2").arg(path, file.errorString()));
-    }
+    auto* dialog = new QFileDialog(this, tr("Export to Text File"), projectRoot_, tr("Text files (*.txt)"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setAcceptMode(QFileDialog::AcceptSave);
+    dialog->setDefaultSuffix(QStringLiteral("txt"));
+    connect(dialog, &QFileDialog::fileSelected, this, [this, source](const QString& path) {
+        if (!source || path.isEmpty()) {
+            return;
+        }
+        exportToolText(source, path, this, [this, path](const QString& error) {
+            const auto message = error.isEmpty() ? tr("Exported %1").arg(path) : tr("Could not write %1: %2").arg(path, error);
+            statusBar()->showMessage(message, kStatusMessageMs);
+        });
+    });
+    dialog->open();
 }
 
 }  // namespace je

@@ -135,6 +135,12 @@ callback. The status bar `TaskIndicator` lists active jobs. A new scan invalidat
 changes on the GUI thread and sends checked atomic file writes to workers. Opening a document invalidates a
 pending disk write to that path. Cancellation leaves already committed changes in place.
 
+**Tool output.** Opening the scratch picker schedules a file scan. The picker retains the 10,000 most
+recent entries and formats only visible rows. A new scratch reserves its empty filename with exclusive
+creation. Text export reads short slices from the live Qt model or document. An isolated I/O thread
+encodes one slice at a time and commits a QSaveFile. A model change, cancellation or closing the source
+during collection discards the incomplete export.
+
 **Indexing and search.** Workers receive immutable path lists and cancellation flags. Rebuilding an index or
 replacing a query detaches the previous watcher without waiting for disk I/O. Project changes clear pending
 searches and previews. File masks are compiled once per query on the worker. Long-line previews keep a

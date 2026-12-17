@@ -226,6 +226,7 @@ add_library(jeditor_ui STATIC
     ui/LocalHistoryDialog.cpp
     ui/MainWindowTools.cpp
     ui/MainWindowScratch.cpp
+    ui/ToolExport.cpp
     ui/MainWindowToolTabs.cpp
     ui/SettingsDialog.cpp
     ui/Breadcrumbs.cpp
