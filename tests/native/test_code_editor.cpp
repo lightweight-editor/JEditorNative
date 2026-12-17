@@ -197,6 +197,18 @@ private slots:
         QCOMPARE(editor.lspPosition(4), (je::LspPosition{1, 1}));
     }
 
+    void gitChangeMarkersAreKeptAndPainted() {
+        je::CodeEditor editor;
+        editor.setPlainText("a\nb\nc\n");
+        const QList<je::LineChange> changes = {{0, 1, je::LineChangeKind::Added}, {2, 0, je::LineChangeKind::Deleted},
+                                               {99, 5, je::LineChangeKind::Modified}};
+        editor.setLineChanges(changes);
+        QCOMPARE(editor.lineChanges(), changes);
+        editor.resize(400, 200);
+        // 超出文件範圍的變更不能讓繪製出錯 / A change past the end of the document must not break painting.
+        QVERIFY(!editor.grab().isNull());
+    }
+
     void textEditsApplyAsOneUndoStep() {
         je::CodeEditor editor;
         editor.setPlainText("x = 1\nprint(x)");

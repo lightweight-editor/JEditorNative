@@ -9,6 +9,7 @@
 #include "ui/DebugPanel.h"
 #include "ui/EditorLsp.h"
 #include "ui/FindBar.h"
+#include "ui/GitIntegration.h"
 #include "ui/LocationsPanel.h"
 #include "ui/LspManager.h"
 #include "ui/ProblemsPanel.h"
@@ -155,6 +156,12 @@ void MainWindow::createDocks() {
     connect(search_, &SearchPanel::locationActivated, this, open);
     connect(usages_, &LocationsPanel::locationActivated, this, open);
     connect(debugPanel_, &DebugPanel::locationActivated, this, open);
+
+    git_ = new GitIntegration(this, projectDock_,
+                              {[this] { return currentEditor(); }, [this] { return editors(); },
+                               [this](const QString& path) { openFile(path); }, [this] { return saveAll(); }});
+    connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
+    connect(git_, &GitIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
 }
 
 QAction* MainWindow::addAction(QMenu* menu, const QString& text, const QKeySequence& shortcut,
@@ -188,6 +195,7 @@ void MainWindow::createMenus() {
     createNavigateMenu();
     createCodeMenus();
     createRunMenu();
+    git_->createMenu(menuBar());
     createViewMenu();
     createHelpMenu();
     applyKeymap();
@@ -353,6 +361,7 @@ void MainWindow::createStatusBar() {
     serverLabel_ = new QLabel(this);
     problemsLabel_ = new QLabel(this);
     memoryLabel_ = new QLabel(this);
+    statusBar()->addPermanentWidget(git_->statusWidget());
     statusBar()->addPermanentWidget(serverLabel_);
     statusBar()->addPermanentWidget(problemsLabel_);
     statusBar()->addPermanentWidget(positionLabel_);
@@ -417,6 +426,7 @@ void MainWindow::openProject(const QString& root) {
         settings->value(projectGroup(projectRoot_) + u'/' + settings_keys::kProjectExcluded).toStringList();
     fileIndex_->rebuild(projectRoot_, excluded);
     projectTree_->setProject(projectRoot_, excluded);
+    git_->setProjectRoot(projectRoot_);
     projectDock_->setWindowTitle(QFileInfo(projectRoot_).fileName());
     settings->setValue(settings_keys::kRecentProjects,
                        pushRecent(settings->value(settings_keys::kRecentProjects).toStringList(), projectRoot_, kRecentLimit));
@@ -480,6 +490,7 @@ CodeEditor* MainWindow::openFile(const QString& path) {
         editor->setExecutionLine(executionLine_);
     }
     auto* lsp = new EditorLsp(editor, lsp_);
+    git_->attachEditor(editor);
     connect(lsp, &EditorLsp::locationRequested, this, &MainWindow::openLocation);
     connect(lsp, &EditorLsp::usagesFound, this, &MainWindow::showUsages);
     connect(lsp, &EditorLsp::workspaceEditRequested, this, &MainWindow::applyWorkspaceEdit);

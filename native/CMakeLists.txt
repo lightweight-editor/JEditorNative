@@ -18,6 +18,8 @@ add_library(jeditor_core STATIC
     core/PathReference.cpp
     core/TextIndent.cpp
     core/RunConfig.cpp
+    core/GitParse.cpp
+    core/GitRepository.cpp
 )
 target_include_directories(jeditor_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(jeditor_core PUBLIC JEDITOR_VERSION="${PROJECT_VERSION}")
@@ -58,6 +60,10 @@ add_library(jeditor_ui STATIC
     ui/SearchPanel.cpp
     ui/LocationsPanel.cpp
     ui/LspManager.cpp
+    ui/EditorGit.cpp
+    ui/DiffView.cpp
+    ui/CommitPanel.cpp
+    ui/GitIntegration.cpp
     ui/MainWindow.cpp
     ui/MainWindowNavigation.cpp
     ui/MainWindowProject.cpp

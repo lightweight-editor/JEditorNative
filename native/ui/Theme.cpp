@@ -43,6 +43,9 @@ Theme makeDarkTheme() {
     theme.accent = QColor(0x35, 0x74, 0xf0);
     theme.breakpoint = QColor(0xdb, 0x5c, 0x5c);
     theme.executionLine = QColor(0x2d, 0x43, 0x6e);
+    theme.vcsAdded = QColor(0x54, 0x91, 0x59);
+    theme.vcsModified = QColor(0x37, 0x5f, 0xad);
+    theme.vcsDeleted = QColor(0x86, 0x8a, 0x91);
 
     setToken(theme, TokenStyle::Keyword, format(QColor(0xcf, 0x8e, 0x6d)));
     setToken(theme, TokenStyle::String, format(QColor(0x6a, 0xab, 0x73)));

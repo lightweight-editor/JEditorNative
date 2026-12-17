@@ -37,6 +37,14 @@ constexpr int kMinimumDigits = 3;
 // The breakpoint dot sits in the padding left of the line numbers; diameter and margin in pixels.
 constexpr int kBreakpointDiameter = 10;
 constexpr int kBreakpointMargin = 1;
+// Git 變更標記：寬度與位置都落在行號右邊的留白裡，行號區不必變寬
+// Git change markers sit in the padding right of the numbers, so the gutter does not widen.
+constexpr int kChangeBarWidth = 3;
+constexpr int kChangeBarMargin = 2;
+constexpr int kDeletionMarkSize = 4;
+constexpr std::uint8_t kNoMark = 0;
+constexpr std::uint8_t kAddedMark = 1;
+constexpr std::uint8_t kModifiedMark = 2;
 constexpr QStringView kOpening = u"([{";
 constexpr QStringView kClosing = u")]}";
 
@@ -496,6 +504,7 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
             painter.setPen(block.blockNumber() == currentBlock ? theme.lineNumberCurrent : theme.lineNumber);
             painter.drawText(0, top, width, fontMetrics().height(), Qt::AlignRight,
                              QString::number(block.blockNumber() + 1));
+            paintLineChange(painter, block.blockNumber(), top, bottom);
         }
         block = block.next();
         top = bottom;
@@ -545,6 +554,49 @@ void CodeEditor::lineNumberAreaPressed(QMouseEvent* event) {
         if (block.isVisible() && y < bounds.bottom()) {
             breakpoints_->toggle(filePath_, block.blockNumber());
             return;
+        }
+    }
+}
+
+void CodeEditor::setLineChanges(const QList<LineChange>& changes) {
+    if (changes == lineChanges_) {
+        return;
+    }
+    lineChanges_ = changes;
+    lineMarks_.assign(static_cast<std::size_t>(blockCount()), kNoMark);
+    deletionLines_.clear();
+    for (const LineChange& change : changes) {
+        if (change.kind == LineChangeKind::Deleted) {
+            deletionLines_.push_back(change.line);
+            continue;
+        }
+        const std::uint8_t mark = change.kind == LineChangeKind::Added ? kAddedMark : kModifiedMark;
+        for (int line = change.line; line < change.line + change.count && line < blockCount(); ++line) {
+            lineMarks_[static_cast<std::size_t>(line)] = mark;
+        }
+    }
+    lineNumberArea_->update();
+}
+
+void CodeEditor::paintLineChange(QPainter& painter, int blockNumber, int top, int bottom) const {
+    const Theme& theme = darkTheme();
+    const int x = lineNumberArea_->width() - kChangeBarWidth - kChangeBarMargin;
+    const std::size_t index = static_cast<std::size_t>(blockNumber);
+    if (index < lineMarks_.size() && lineMarks_[index] != kNoMark) {
+        painter.fillRect(x, top, kChangeBarWidth, bottom - top,
+                         lineMarks_[index] == kAddedMark ? theme.vcsAdded : theme.vcsModified);
+    }
+    // 刪除標記畫在下一行的上緣；刪的是結尾時畫在最後一行的下緣
+    // A deletion is marked at the top edge of the next line, or the bottom edge of the last line
+    // when the end was deleted.
+    const bool last = blockNumber == blockCount() - 1;
+    for (const int line : deletionLines_) {
+        if (line == blockNumber || (last && line > blockNumber)) {
+            const int y = line == blockNumber ? top : bottom;
+            const QPoint triangle[] = {{x, y - kDeletionMarkSize}, {x + kDeletionMarkSize, y}, {x, y + kDeletionMarkSize}};
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(theme.vcsDeleted);
+            painter.drawPolygon(triangle, static_cast<int>(std::size(triangle)));
         }
     }
 }

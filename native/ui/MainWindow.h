@@ -29,6 +29,7 @@ class DebugPanel;
 class EditorLsp;
 class FileIndex;
 class FindBar;
+class GitIntegration;
 class LocationsPanel;
 class LspManager;
 class ProblemsPanel;
@@ -162,6 +163,7 @@ private:
     RunPanel* run_ = nullptr;
     SearchPanel* search_ = nullptr;
     LocationsPanel* usages_ = nullptr;
+    GitIntegration* git_ = nullptr;
     QPlainTextEdit* log_ = nullptr;
     QLabel* positionLabel_ = nullptr;
     QLabel* serverLabel_ = nullptr;

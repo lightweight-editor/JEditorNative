@@ -1,0 +1,365 @@
+#include "ui/GitIntegration.h"
+
+#include "core/GitRepository.h"
+#include "ui/CodeEditor.h"
+#include "ui/CommitPanel.h"
+#include "ui/DiffView.h"
+#include "ui/EditorGit.h"
+#include "ui/QuickOpenDialog.h"
+
+#include <QAction>
+#include <QDockWidget>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QInputDialog>
+#include <QMainWindow>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPointer>
+#include <QStringDecoder>
+#include <QScrollBar>
+#include <QToolButton>
+
+#include <algorithm>
+
+namespace je {
+
+namespace {
+
+constexpr int kShortOidLength = 8;
+
+enum class BranchEntry { New, Local, Remote };
+
+// 重新讀檔但留在原來的位置，也不搶走焦點（被重新載入的可能是背景分頁）
+// Reload the file but stay where the user was, without taking focus (it may be a background tab).
+void reloadKeepingPosition(CodeEditor* editor) {
+    // reloadFromDisk 以一般編輯換掉內容：游標所在行、捲動位置與復原紀錄都留著
+    // reloadFromDisk swaps the content in as an ordinary edit: the caret's line, the scroll position
+    // and the undo history all stay.
+    const int scroll = editor->verticalScrollBar()->value();
+    editor->reloadFromDisk(nullptr);
+    editor->verticalScrollBar()->setValue(scroll);
+}
+
+}  // namespace
+
+GitIntegration::GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hooks hooks)
+    : QObject(window),
+      window_(window),
+      hooks_(std::move(hooks)),
+      repository_(new GitRepository(this)),
+      branchButton_(new QToolButton(window)) {
+    createDock(tabifyWith);
+    branchButton_->setAutoRaise(true);
+    branchButton_->setToolTip(tr("Git branches (Ctrl+Shift+`)"));
+    branchButton_->hide();
+    connect(branchButton_, &QToolButton::clicked, this, &GitIntegration::showBranches);
+    connect(repository_, &GitRepository::statusChanged, this, &GitIntegration::updateBranchButton);
+    connect(repository_, &GitRepository::log, this, &GitIntegration::log);
+    connect(repository_, &GitRepository::commandFinished, this, [this](bool ok, const QString& title, const QString& output) {
+        emit message(ok ? tr("%1 finished").arg(title) : tr("%1 failed: %2").arg(title, output.section(u'\n', -1)));
+        reloadChangedEditors();
+    });
+    // 切回視窗時重新讀狀態：使用者可能在終端機裡用過 git
+    // Re-read the status when the window comes back: the user may have used git in a terminal.
+    connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive) {
+            repository_->scheduleRefresh();
+        }
+    });
+}
+
+void GitIntegration::createDock(QDockWidget* tabifyWith) {
+    commitPanel_ = new CommitPanel(repository_, window_);
+    commitPanel_->setSaveAll(hooks_.saveAll);
+    commitDock_ = new QDockWidget(tr("Commit"), window_);
+    commitDock_->setObjectName("CommitDock");
+    commitDock_->setWidget(commitPanel_);
+    window_->addDockWidget(Qt::LeftDockWidgetArea, commitDock_);
+    if (tabifyWith != nullptr) {
+        window_->tabifyDockWidget(tabifyWith, commitDock_);
+        tabifyWith->raise();
+    }
+    connect(commitPanel_, &CommitPanel::openFileRequested, this, [this](const QString& path) { hooks_.openFile(path); });
+    connect(commitPanel_, &CommitPanel::diffRequested, this, &GitIntegration::showDiff);
+    connect(commitPanel_, &CommitPanel::pushRequested, this, &GitIntegration::push);
+    connect(commitPanel_, &CommitPanel::message, this, &GitIntegration::message);
+}
+
+void GitIntegration::createMenu(QMenuBar* menuBar) {
+    // 快捷鍵照使用者的 PyCharm 鍵盤配置 / Shortcuts follow the user's PyCharm keymap.
+    QMenu* menu = menuBar->addMenu(tr("&Git"));
+    const auto add = [this, menu](const QString& text, const QList<QKeySequence>& shortcuts, auto slot) {
+        QAction* action = menu->addAction(text);
+        action->setShortcuts(shortcuts);
+        connect(action, &QAction::triggered, this, slot);
+        return action;
+    };
+    add(tr("Commit…"), {QKeySequence(Qt::CTRL | Qt::Key_K)}, [this] { showCommitPanel(); });
+    add(tr("Push…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_K)}, [this] { push(); });
+    add(tr("Update Project…"), {QKeySequence(Qt::CTRL | Qt::Key_T)}, [this] { pull(); });
+    add(tr("Fetch"), {}, [this] { fetch(); });
+    menu->addSeparator();
+    add(tr("Add File to VCS"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_A)}, [this] { addCurrentFile(); });
+    add(tr("Rollback File…"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Z)}, [this] { rollbackCurrentFile(); });
+    add(tr("Show Diff"), {}, [this] {
+        const QString path = currentFileInRepository();
+        if (!path.isEmpty()) {
+            showDiff(path);
+        }
+    });
+    menu->addSeparator();
+    // Shift+` 在美式鍵盤上是 ~，兩種寫法都登記 / Shift+` is ~ on a US keyboard, so both spellings are registered.
+    add(tr("Branches…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_QuoteLeft), QKeySequence(Qt::CTRL | Qt::Key_AsciiTilde)},
+        [this] { showBranches(); });
+    add(tr("New Branch…"), {}, [this] { newBranch(); });
+    add(tr("Refresh Status"), {}, [this] { repository_->scheduleRefresh(); });
+    menu->addSeparator();
+    QAction* toggle = commitDock_->toggleViewAction();
+    toggle->setText(tr("Commit Tool Window"));
+    toggle->setShortcut(QKeySequence(Qt::ALT | Qt::Key_0));
+    menu->addAction(toggle);
+}
+
+QWidget* GitIntegration::statusWidget() const {
+    return branchButton_;
+}
+
+void GitIntegration::setProjectRoot(const QString& root) {
+    repository_->setProjectRoot(root);
+}
+
+void GitIntegration::attachEditor(CodeEditor* editor) {
+    new EditorGit(editor, repository_);
+}
+
+bool GitIntegration::requireRepository() {
+    if (repository_->isValid()) {
+        return true;
+    }
+    emit message(tr("The project is not in a Git repository"));
+    return false;
+}
+
+void GitIntegration::showCommitPanel() {
+    if (!requireRepository()) {
+        return;
+    }
+    commitDock_->show();
+    commitDock_->raise();
+    commitPanel_->focusMessage();
+}
+
+void GitIntegration::updateBranchButton() {
+    const GitStatus& status = repository_->status();
+    branchButton_->setVisible(repository_->isValid());
+    QString text = status.branch.isEmpty() ? tr("detached %1").arg(status.headOid.left(kShortOidLength)) : status.branch;
+    if (status.ahead > 0) {
+        text += QStringLiteral(" ↑%1").arg(status.ahead);
+    }
+    if (status.behind > 0) {
+        text += QStringLiteral(" ↓%1").arg(status.behind);
+    }
+    branchButton_->setText(text);
+}
+
+void GitIntegration::showBranches() {
+    if (!requireRepository()) {
+        return;
+    }
+    repository_->run({QStringLiteral("branch"), QStringLiteral("-a"),
+                      QStringLiteral("--format=%(HEAD)%00%(refname)%00%(upstream:short)")},
+                     GitRepository::Lane::Read, this, [this](bool ok, const QByteArray& output, const QString& errorText) {
+                         if (!ok) {
+                             emit message(errorText.trimmed());
+                             return;
+                         }
+                         showBranchList(parseGitBranches(output));
+                     });
+}
+
+void GitIntegration::showBranchList(const QList<GitBranch>& branches) {
+    auto* dialog = new QuickOpenDialog(window_, tr("Git branches"));
+    QList<QuickItem> items{{tr("New Branch…"), QString(), QVariantList{static_cast<int>(BranchEntry::New), QString()}}};
+    for (const GitBranch& branch : branches) {
+        const QString detail = branch.current ? tr("current") : branch.remote ? tr("remote") : branch.upstream;
+        const BranchEntry kind = branch.remote ? BranchEntry::Remote : BranchEntry::Local;
+        items.append({branch.name, detail, QVariantList{static_cast<int>(kind), branch.name}});
+    }
+    dialog->setKeepOrder(true);
+    dialog->setItems(std::move(items));
+    connect(dialog, &QuickOpenDialog::chosen, this, [this, branches](const QVariant& data) {
+        const QVariantList entry = data.toList();
+        const auto kind = static_cast<BranchEntry>(entry.value(0).toInt());
+        if (kind == BranchEntry::New) {
+            newBranch();
+        } else {
+            checkout(entry.value(1).toString(), kind == BranchEntry::Remote, branches);
+        }
+    });
+    dialog->popup();
+}
+
+void GitIntegration::checkout(const QString& name, bool remote, const QList<GitBranch>& branches) {
+    if (hooks_.saveAll && !hooks_.saveAll()) {
+        return;
+    }
+    QStringList arguments{QStringLiteral("switch")};
+    QString target = name;
+    if (remote) {
+        // 遠端分支：已有同名本地分支就切過去，否則建立追蹤它的本地分支
+        // A remote branch: switch to a local branch of the same name, or create one that tracks it.
+        const QString local = name.section(u'/', 1);
+        const bool exists = std::any_of(branches.begin(), branches.end(),
+                                        [&local](const GitBranch& branch) { return !branch.remote && branch.name == local; });
+        if (exists) {
+            target = local;
+        } else {
+            arguments.append(QStringLiteral("--track"));
+        }
+    }
+    arguments.append(target);
+    repository_->runCommand(tr("Checkout %1").arg(target), arguments);
+}
+
+void GitIntegration::newBranch() {
+    if (!requireRepository()) {
+        return;
+    }
+    bool accepted = false;
+    const QString name = QInputDialog::getText(window_, tr("New Branch"), tr("Branch name:"), QLineEdit::Normal,
+                                               QString(), &accepted).trimmed();
+    if (accepted && !name.isEmpty()) {
+        repository_->runCommand(tr("New branch %1").arg(name), {QStringLiteral("switch"), QStringLiteral("-c"), name});
+    }
+}
+
+void GitIntegration::push() {
+    if (!requireRepository()) {
+        return;
+    }
+    const GitStatus& status = repository_->status();
+    // 還沒有上游分支時，推到 origin 的同名分支並設為上游，和 PyCharm 的推送對話框一樣
+    // Without an upstream, push to the same-named branch on origin and track it, as PyCharm's Push dialog does.
+    QStringList arguments{QStringLiteral("push")};
+    if (status.upstream.isEmpty() && !status.branch.isEmpty()) {
+        arguments.append({QStringLiteral("--set-upstream"), QStringLiteral("origin"), status.branch});
+    }
+    emit message(tr("Pushing…"));
+    repository_->runCommand(tr("Push"), arguments);
+}
+
+void GitIntegration::pull() {
+    if (!requireRepository() || (hooks_.saveAll && !hooks_.saveAll())) {
+        return;
+    }
+    // 只快轉：不會在背後產生合併提交；不能快轉時把錯誤顯示出來
+    // Fast-forward only: no merge commit behind the user's back; when it cannot, the error is shown.
+    emit message(tr("Updating…"));
+    repository_->runCommand(tr("Update Project"), {QStringLiteral("pull"), QStringLiteral("--ff-only")});
+}
+
+void GitIntegration::fetch() {
+    if (requireRepository()) {
+        repository_->runCommand(tr("Fetch"), {QStringLiteral("fetch"), QStringLiteral("--all"), QStringLiteral("--prune")});
+    }
+}
+
+QString GitIntegration::currentFileInRepository() {
+    CodeEditor* editor = hooks_.currentEditor ? hooks_.currentEditor() : nullptr;
+    if (!requireRepository() || editor == nullptr) {
+        return {};
+    }
+    if (repository_->relativePath(editor->filePath()).isEmpty()) {
+        emit message(tr("The file is outside the repository"));
+        return {};
+    }
+    return editor->filePath();
+}
+
+void GitIntegration::addCurrentFile() {
+    const QString path = currentFileInRepository();
+    if (!path.isEmpty()) {
+        repository_->runCommand(tr("Add to VCS"), {QStringLiteral("add"), QStringLiteral("--"), repository_->relativePath(path)});
+    }
+}
+
+void GitIntegration::rollbackCurrentFile() {
+    const QString path = currentFileInRepository();
+    if (path.isEmpty()) {
+        return;
+    }
+    const QString relative = repository_->relativePath(path);
+    const QList<GitFileStatus>& files = repository_->status().files;
+    const auto entry = std::find_if(files.begin(), files.end(), [&relative](const GitFileStatus& file) { return file.path == relative; });
+    if (entry == files.end() || entry->untracked) {
+        emit message(tr("%1 has no changes to roll back").arg(QFileInfo(path).fileName()));
+        return;
+    }
+    if (QMessageBox::question(window_, tr("Rollback"), tr("Roll back the changes in %1? Local changes are lost.").arg(relative))
+        != QMessageBox::Yes) {
+        return;
+    }
+    QStringList arguments{QStringLiteral("restore"), QStringLiteral("--staged")};
+    if (!entry->isAdded()) {
+        arguments.append({QStringLiteral("--source=HEAD"), QStringLiteral("--worktree")});
+    }
+    arguments.append({QStringLiteral("--"), relative});
+    // 還原的是磁碟上的檔案；編輯器裡未存的修改也一起丟掉，重新讀檔
+    // The file on disk is restored; unsaved edits in the editor are dropped too by reloading it.
+    const QPointer<CodeEditor> editor = hooks_.currentEditor();
+    repository_->runCommand(tr("Rollback"), arguments, {}, [editor, path](bool ok) {
+        if (ok && editor != nullptr && editor->filePath() == path) {
+            reloadKeepingPosition(editor);
+        }
+    });
+}
+
+void GitIntegration::showDiff(const QString& absolutePath) {
+    const QString relative = repository_->relativePath(absolutePath);
+    if (relative.isEmpty()) {
+        return;
+    }
+    QStringList pathspec{relative};
+    for (const GitFileStatus& file : repository_->status().files) {
+        if (file.path == relative && !file.originalPath.isEmpty()) {
+            pathspec.append(file.originalPath);
+        }
+    }
+    // 還沒有任何提交時沒有 HEAD，只能和索引比 / Before the first commit there is no HEAD; compare with the index.
+    const QString base = repository_->status().headOid.isEmpty() ? QStringLiteral("--cached") : QStringLiteral("HEAD");
+    repository_->run(QStringList{QStringLiteral("-c"), QStringLiteral("core.quotepath=false"), QStringLiteral("diff"),
+                                 QStringLiteral("-M"), base, QStringLiteral("--")}
+                         + pathspec,
+                     GitRepository::Lane::Read, this,
+                     [this, relative](bool ok, const QByteArray& output, const QString& errorText) {
+                         showDiffWindow(window_, tr("Diff: %1").arg(relative),
+                                        ok ? QString::fromUtf8(output) : errorText);
+                     });
+}
+
+void GitIntegration::reloadChangedEditors() {
+    if (!hooks_.editors) {
+        return;
+    }
+    // git 換掉了磁碟上的檔案（切換分支、拉取、還原）：沒修改過的編輯器跟著重新讀檔
+    // git replaced files on disk (checkout, pull, rollback): editors without edits reload them.
+    for (CodeEditor* editor : hooks_.editors()) {
+        const QString path = editor->filePath();
+        if (path.isEmpty() || !QFileInfo::exists(path) || repository_->relativePath(path).isEmpty()) {
+            continue;
+        }
+        if (!editor->changedOnDisk()) {
+            continue;
+        }
+        if (editor->document()->isModified()) {
+            emit log(tr("%1 changed on disk but has unsaved edits; it was not reloaded").arg(path));
+            continue;
+        }
+        reloadKeepingPosition(editor);
+    }
+}
+
+}  // namespace je

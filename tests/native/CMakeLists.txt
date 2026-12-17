@@ -6,8 +6,12 @@ function(jeditor_add_test name)
     add_test(NAME ${name} COMMAND ${name})
     get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
     get_filename_component(_qt_bin ${_qmake} DIRECTORY)
+    # PATH 用前置的方式修改：直接寫進 ENVIRONMENT 時，PATH 裡的分號會把清單切斷，測試就找不到 git 等程式
+    # PATH is prepended to: written into ENVIRONMENT, the semicolons inside PATH split the list and
+    # the tests could no longer find programs such as git.
     set_tests_properties(${name} PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;PATH=${_qt_bin}\;$ENV{PATH}")
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 endfunction()
 
 jeditor_add_test(test_fuzzy_match jeditor_core)
@@ -19,6 +23,8 @@ jeditor_add_test(test_file_index jeditor_core)
 jeditor_add_test(test_navigation jeditor_core)
 jeditor_add_test(test_text_indent jeditor_core)
 jeditor_add_test(test_run_config jeditor_core)
+jeditor_add_test(test_git_parse jeditor_core)
+jeditor_add_test(test_git_repository jeditor_core)
 jeditor_add_test(test_syntax jeditor_syntax)
 jeditor_add_test(test_code_editor jeditor_ui)
 # 需要真正的語言伺服器；專案 .venv 裡有就用，否則跳過
@@ -28,7 +34,7 @@ get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
 get_filename_component(_qt_bin ${_qmake} DIRECTORY)
 set_tests_properties(test_lsp_integration PROPERTIES
     TIMEOUT 180
-    ENVIRONMENT "PATH=${_qt_bin}\;${CMAKE_SOURCE_DIR}/.venv/Scripts\;$ENV{PATH}")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${CMAKE_SOURCE_DIR}/.venv/Scripts;PATH=path_list_prepend:${_qt_bin}")
 
 jeditor_add_test(test_dap_client jeditor_core)
 jeditor_add_test(test_breakpoints jeditor_core)
@@ -38,4 +44,5 @@ set(JEDITOR_TEST_PYTHON "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe" CACHE FIL
 jeditor_add_test(test_debug_integration jeditor_ui)
 set_tests_properties(test_debug_integration PROPERTIES
     TIMEOUT 180
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};PATH=${_qt_bin}\;$ENV{PATH}")
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")

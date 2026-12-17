@@ -29,6 +29,9 @@ struct Theme {
     QColor accent;
     QColor breakpoint;
     QColor executionLine;
+    QColor vcsAdded;
+    QColor vcsModified;
+    QColor vcsDeleted;
     TokenFormats tokens;
 };
 
