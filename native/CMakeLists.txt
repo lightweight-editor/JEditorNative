@@ -71,6 +71,7 @@ add_library(jeditor_core STATIC
     core/PythonInstaller.cpp
     core/TextTransforms.cpp
     core/JsonFormat.cpp
+    core/JsonPath.cpp
     core/TextEncodings.cpp
     core/LargeFile.cpp
     core/FileSave.cpp

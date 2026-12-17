@@ -18,6 +18,7 @@ endfunction()
 
 jeditor_add_test(test_fuzzy_match jeditor_core)
 jeditor_add_test(test_json_rpc_framing jeditor_core)
+jeditor_add_test(test_json_path jeditor_core)
 jeditor_add_test(test_lsp_types jeditor_core)
 jeditor_add_test(test_language_servers jeditor_core)
 jeditor_add_test(test_text_search jeditor_core)
