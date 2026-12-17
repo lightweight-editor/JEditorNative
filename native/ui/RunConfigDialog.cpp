@@ -74,14 +74,18 @@ RunConfigDialog::RunConfigDialog(const QList<RunConfig>& configs, const QString&
     refreshList(row);
 }
 
-QLineEdit* RunConfigDialog::addPathField(QWidget* form, const QString& label, bool directory) {
+QLineEdit* RunConfigDialog::addPathField(QWidget* form, const QString& label, bool directory, QToolButton** button) {
     auto* edit = new QLineEdit(form);
     auto* browse = new QToolButton(form);
     browse->setText(QStringLiteral("…"));
+    if (button) {
+        *button = browse;
+    }
     connect(browse, &QToolButton::clicked, this, [this, edit, directory] {
         const QString start = edit->text().isEmpty() ? projectRoot_ : edit->text();
-        const QString path = directory ? QFileDialog::getExistingDirectory(this, tr("Choose Folder"), start)
-                                       : QFileDialog::getOpenFileName(this, tr("Choose File"), start);
+        const bool folder = directory || (edit == target_ && runKindFromName(kind_->currentData().toString()) == RunConfig::Kind::Sphinx);
+        const QString path = folder ? QFileDialog::getExistingDirectory(this, tr("Choose Folder"), start)
+                                    : QFileDialog::getOpenFileName(this, tr("Choose File"), start);
         if (!path.isEmpty()) {
             edit->setText(path);
         }
@@ -104,9 +108,16 @@ QWidget* RunConfigDialog::createForm() {
     kind_->addItem(tr("unittest"), runKindName(RunConfig::Kind::Unittest));
     kind_->addItem(tr("doctest"), runKindName(RunConfig::Kind::Doctest));
     kind_->addItem(tr("Python tests (pytest if installed, else unittest)"), runKindName(RunConfig::Kind::Tests));
+    kind_->addItem(QStringLiteral("tox"), runKindName(RunConfig::Kind::Tox));
+    kind_->addItem(QStringLiteral("Sphinx"), runKindName(RunConfig::Kind::Sphinx));
+    kind_->addItem(QStringLiteral("Twisted Trial"), runKindName(RunConfig::Kind::Trial));
+    kind_->addItem(QStringLiteral("Nose"), runKindName(RunConfig::Kind::Nose));
     layout->addRow(tr("Name:"), name_);
     layout->addRow(tr("Run:"), kind_);
-    target_ = addPathField(form_, tr("Script / module / tests:"), false);
+    target_ = addPathField(form_, tr("Target:"), false, &targetBrowse_);
+    outputDirectory_ = new QLineEdit(form_);
+    outputDirectory_->setPlaceholderText(QStringLiteral("docs/_build/html"));
+    layout->addRow(tr("Output directory:"), outputDirectory_);
     parameters_ = new QLineEdit(form_);
     layout->addRow(tr("Parameters:"), parameters_);
     environment_ = new QLineEdit(form_);
@@ -119,12 +130,42 @@ QWidget* RunConfigDialog::createForm() {
     interpreter_->setPlaceholderText(tr("Project interpreter"));
     interpreterOptions_ = new QLineEdit(form_);
     layout->addRow(tr("Interpreter options:"), interpreterOptions_);
+    connect(kind_, &QComboBox::currentIndexChanged, this, &RunConfigDialog::updateTargetHints);
+    updateTargetHints();
     connect(name_, &QLineEdit::textEdited, this, [this](const QString& text) {
         if (QListWidgetItem* item = list_->currentItem()) {
             item->setText(text);
         }
     });
     return form_;
+}
+
+void RunConfigDialog::updateTargetHints() {
+    using Kind = RunConfig::Kind;
+    const Kind kind = runKindFromName(kind_->currentData().toString());
+    targetBrowse_->setVisible(kind != Kind::Tox && kind != Kind::Module);
+    static_cast<QFormLayout*>(form_->layout())->setRowVisible(outputDirectory_, kind == Kind::Sphinx);
+    QString target;
+    QString options;
+    if (kind == Kind::Tox) {
+        target = tr("Environment names, e.g. py311,py312 (blank for defaults)");
+        options = QStringLiteral("-- -q");
+    } else if (kind == Kind::Sphinx) {
+        target = tr("Source directory (default: docs)");
+        options = QStringLiteral("-b html");
+    } else if (kind == Kind::Trial) {
+        target = tr("Test module or package (default: tests)");
+        options = QStringLiteral("--reporter=verbose");
+    } else if (kind == Kind::Nose) {
+        target = tr("Test path or module (blank for discovery)");
+        options = QStringLiteral("-v");
+    } else if (kind == Kind::Module) {
+        target = QStringLiteral("http.server");
+    } else if (kind == Kind::Script) {
+        target = QStringLiteral("main.py");
+    }
+    target_->setPlaceholderText(target);
+    parameters_->setPlaceholderText(options);
 }
 
 void RunConfigDialog::refreshList(int selectRow) {
@@ -146,6 +187,7 @@ void RunConfigDialog::showConfig(int row) {
     name_->setText(config.name);
     kind_->setCurrentIndex(kind_->findData(runKindName(config.kind)));
     target_->setText(config.target);
+    outputDirectory_->setText(config.outputDirectory);
     parameters_->setText(config.parameters);
     interpreterOptions_->setText(config.interpreterOptions);
     workingDirectory_->setText(config.workingDirectory);
@@ -162,6 +204,7 @@ void RunConfigDialog::storeCurrent() {
     config.name = name_->text().trimmed().isEmpty() ? config.name : name_->text().trimmed();
     config.kind = runKindFromName(kind_->currentData().toString());
     config.target = target_->text().trimmed();
+    config.outputDirectory = outputDirectory_->text().trimmed();
     config.parameters = parameters_->text();
     config.interpreterOptions = interpreterOptions_->text();
     config.workingDirectory = workingDirectory_->text().trimmed();

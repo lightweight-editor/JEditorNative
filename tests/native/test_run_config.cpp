@@ -117,6 +117,56 @@ private slots:
         QCOMPARE(je::runKindFromName("doctest"), je::RunConfig::Kind::Doctest);
     }
 
+    void externalToolsLaunchAsModulesAndKeepTheirOwnOptions() {
+        using Kind = je::RunConfig::Kind;
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        je::RunConfig config;
+        config.name = "tool";
+        config.interpreterOptions = "-B";
+        const auto args = [&] {
+            return je::buildRunCommand(config, root.path(), "py", {}).arguments;
+        };
+        for (auto kind : {Kind::Tox, Kind::Sphinx, Kind::Trial, Kind::Nose}) {
+            config.kind = kind;
+            QVERIFY(!je::isTestKind(kind));
+            QCOMPARE(je::runConfigsFromJson(je::runConfigsToJson({config})), QList<je::RunConfig>{config});
+        }
+        config.kind = Kind::Tox;
+        QCOMPARE(args(), (QStringList{"-B", "-m", "tox"}));
+        config.target = "py311,py312";
+        config.parameters = "-- -x";
+        QCOMPARE(args(), (QStringList{"-B", "-m", "tox", "-e", "py311,py312", "--", "-x"}));
+        config.kind = Kind::Trial;
+        config.target = "pkg.tests";
+        config.parameters = "--reporter=verbose";
+        QCOMPARE(args(), (QStringList{"-B", "-m", "twisted.trial", "--reporter=verbose", "pkg.tests"}));
+        config.target.clear();
+        config.parameters.clear();
+        QCOMPARE(args(), (QStringList{"-B", "-m", "twisted.trial", "tests"}));
+        config.kind = Kind::Nose;
+        QCOMPARE(args(), (QStringList{"-B", "-m", "nose"}));
+        config.target = "test folder";
+        config.parameters = "-v";
+        QCOMPARE(args(), (QStringList{"-B", "-m", "nose", "-v", "test folder"}));
+    }
+
+    void sphinxBuildUsesProjectRelativeSourceAndOutput() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        je::RunConfig config;
+        config.name = "docs";
+        config.kind = je::RunConfig::Kind::Sphinx;
+        QCOMPARE(je::buildRunCommand(config, root.path(), "py", {}).arguments,
+                 (QStringList{"-m", "sphinx", root.filePath("docs"), root.filePath("docs/_build/html")}));
+        config.target = "doc source";
+        config.outputDirectory = "build/text";
+        config.parameters = "-b text -W";
+        QCOMPARE(je::buildRunCommand(config, root.path(), "py", {}).arguments,
+                 (QStringList{"-m", "sphinx", "-b", "text", "-W", root.filePath("doc source"), root.filePath("build/text")}));
+        QCOMPARE(je::runConfigsFromJson(je::runConfigsToJson({config})), QList<je::RunConfig>{config});
+    }
+
     void configurationsRoundTripThroughJson() {
         je::RunConfig config;
         config.name = "serve";

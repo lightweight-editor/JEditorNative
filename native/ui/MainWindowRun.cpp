@@ -381,10 +381,8 @@ void MainWindow::debugConfig(const RunConfig& config) {
     launch.arguments = QProcess::splitCommand(config.parameters);
     if (config.kind == RunConfig::Kind::Module) {
         launch.module = config.target;
-    } else if (isTestKind(config.kind)) {
-        // 測試用和執行時相同的參數除錯：pytest 走 -m pytest，unittest／doctest 走內嵌的執行器
-        // Tests are debugged with the arguments they run with: pytest through -m pytest, unittest and
-        // doctest through the embedded runner.
+    } else if (config.kind != RunConfig::Kind::Script) {
+        // 測試與工具沿用執行指令的模組及參數 / Debug tests and tools with the module and arguments used by Run.
         const QStringList arguments = command->arguments;
         const qsizetype module = arguments.indexOf(QStringLiteral("-m"));
         if (module >= 0 && module + 1 < arguments.size()) {

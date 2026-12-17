@@ -9,6 +9,7 @@ class QComboBox;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
+class QToolButton;
 
 namespace je {
 
@@ -28,7 +29,8 @@ public:
 
 private:
     QWidget* createForm();
-    QLineEdit* addPathField(QWidget* form, const QString& label, bool directory);
+    QLineEdit* addPathField(QWidget* form, const QString& label, bool directory, QToolButton** button = nullptr);
+    void updateTargetHints();
     void showConfig(int row);
     void storeCurrent();
     void addConfig();
@@ -45,6 +47,8 @@ private:
     QLineEdit* name_ = nullptr;
     QComboBox* kind_ = nullptr;
     QLineEdit* target_ = nullptr;
+    QToolButton* targetBrowse_ = nullptr;
+    QLineEdit* outputDirectory_ = nullptr;
     QLineEdit* parameters_ = nullptr;
     QLineEdit* interpreterOptions_ = nullptr;
     QLineEdit* workingDirectory_ = nullptr;

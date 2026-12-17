@@ -53,6 +53,31 @@ QStringList commandArguments(const RunConfig& config, const QString& projectRoot
     case RunConfig::Kind::Module:
         arguments << QStringLiteral("-m") << config.target;
         break;
+    case RunConfig::Kind::Tox:
+        arguments << QStringLiteral("-m") << QStringLiteral("tox");
+        if (!config.target.isEmpty()) {
+            arguments << QStringLiteral("-e") << config.target;
+        }
+        break;
+    case RunConfig::Kind::Sphinx:
+        arguments << QStringLiteral("-m") << QStringLiteral("sphinx") << QProcess::splitCommand(config.parameters);
+        arguments << absoluteIn(projectRoot, config.target.isEmpty() ? QStringLiteral("docs") : config.target);
+        arguments << absoluteIn(projectRoot, config.outputDirectory.isEmpty() ? QStringLiteral("docs/_build/html")
+                                                                              : config.outputDirectory);
+        return arguments;
+    case RunConfig::Kind::Trial:
+    case RunConfig::Kind::Nose: {
+        // Trial 的選項必須放在測試名稱之前 / Trial requires options before the test names.
+        const bool trial = config.kind == RunConfig::Kind::Trial;
+        arguments << QStringLiteral("-m") << (trial ? QStringLiteral("twisted.trial") : QStringLiteral("nose"));
+        arguments.append(QProcess::splitCommand(config.parameters));
+        if (!config.target.isEmpty()) {
+            arguments.append(config.target);
+        } else if (trial) {
+            arguments.append(QStringLiteral("tests"));
+        }
+        return arguments;
+    }
     case RunConfig::Kind::Pytest:
     case RunConfig::Kind::Tests:
         arguments << QStringLiteral("-m") << QStringLiteral("pytest");
@@ -88,6 +113,14 @@ QString runKindName(RunConfig::Kind kind) {
         return QStringLiteral("doctest");
     case RunConfig::Kind::Tests:
         return QStringLiteral("tests");
+    case RunConfig::Kind::Tox:
+        return QStringLiteral("tox");
+    case RunConfig::Kind::Sphinx:
+        return QStringLiteral("sphinx");
+    case RunConfig::Kind::Trial:
+        return QStringLiteral("trial");
+    case RunConfig::Kind::Nose:
+        return QStringLiteral("nose");
     case RunConfig::Kind::Script:
         break;
     }
@@ -95,20 +128,17 @@ QString runKindName(RunConfig::Kind kind) {
 }
 
 bool isTestKind(RunConfig::Kind kind) {
+    // 只有這些執行器接受 Tests 面板附加的 JUnit 參數。
+    // Only these runners accept the JUnit arguments appended by the Tests panel.
     return kind == RunConfig::Kind::Pytest || kind == RunConfig::Kind::Unittest || kind == RunConfig::Kind::Doctest
            || kind == RunConfig::Kind::Tests;
 }
 
 RunConfig::Kind runKindFromName(const QString& name) {
-    if (name == QStringLiteral("module")) {
-        return RunConfig::Kind::Module;
-    }
-    static const QList<std::pair<QString, RunConfig::Kind>> kinds = {
-        {QStringLiteral("pytest"), RunConfig::Kind::Pytest},     {QStringLiteral("unittest"), RunConfig::Kind::Unittest},
-        {QStringLiteral("doctest"), RunConfig::Kind::Doctest},   {QStringLiteral("tests"), RunConfig::Kind::Tests},
-    };
-    for (const auto& [kindName, kind] : kinds) {
-        if (kindName == name) {
+    using Kind = RunConfig::Kind;
+    for (const auto kind : {Kind::Module, Kind::Pytest, Kind::Unittest, Kind::Doctest, Kind::Tests,
+                            Kind::Tox, Kind::Sphinx, Kind::Trial, Kind::Nose}) {
+        if (runKindName(kind) == name) {
             return kind;
         }
     }
@@ -193,6 +223,7 @@ QJsonArray runConfigsToJson(const QList<RunConfig>& configs) {
             {"environment", config.environment},
             {"envFile", config.envFile},
             {"interpreter", config.interpreter},
+            {"outputDirectory", config.outputDirectory},
         });
     }
     return array;
@@ -212,6 +243,7 @@ QList<RunConfig> runConfigsFromJson(const QJsonArray& array) {
         config.environment = object.value("environment").toString();
         config.envFile = object.value("envFile").toString();
         config.interpreter = object.value("interpreter").toString();
+        config.outputDirectory = object.value("outputDirectory").toString();
         if (!config.name.isEmpty()) {
             configs.append(config);
         }
