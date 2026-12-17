@@ -41,6 +41,8 @@ Theme makeDarkTheme() {
     theme.warningUnderline = QColor(0xe0, 0xa9, 0x56);
     theme.infoUnderline = QColor(0x6a, 0x9f, 0xd8);
     theme.accent = QColor(0x35, 0x74, 0xf0);
+    theme.breakpoint = QColor(0xdb, 0x5c, 0x5c);
+    theme.executionLine = QColor(0x2d, 0x43, 0x6e);
 
     setToken(theme, TokenStyle::Keyword, format(QColor(0xcf, 0x8e, 0x6d)));
     setToken(theme, TokenStyle::String, format(QColor(0x6a, 0xab, 0x73)));

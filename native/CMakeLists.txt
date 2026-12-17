@@ -44,6 +44,8 @@ target_link_libraries(jeditor_syntax PUBLIC jeditor_core Qt6::Gui tree_sitter PR
 add_library(jeditor_ui STATIC
     ui/Theme.cpp
     ui/CodeEditor.cpp
+    ui/DebugPanel.cpp
+    ui/DebugSession.cpp
     ui/EditorLsp.cpp
     ui/FindBar.cpp
     ui/QuickOpenDialog.cpp
@@ -53,6 +55,7 @@ add_library(jeditor_ui STATIC
     ui/LocationsPanel.cpp
     ui/LspManager.cpp
     ui/MainWindow.cpp
+    ui/MainWindowDebug.cpp
     app/Application.cpp
 )
 target_link_libraries(jeditor_ui PUBLIC jeditor_syntax Qt6::Widgets)

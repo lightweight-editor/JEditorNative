@@ -12,6 +12,7 @@ class QCompleter;
 
 namespace je {
 
+class BreakpointStore;
 class DocumentMirror;
 class SyntaxTree;
 class TreeSitterHighlighter;
@@ -74,6 +75,15 @@ public:
     int lineNumberAreaWidth() const;
     void paintLineNumbers(QPaintEvent* event);
 
+    /// 除錯：中斷點來自專案共用的 store，行號跟著編輯移動；執行中的行以整行底色標示（-1 表示沒有）。
+    /// Debugging: breakpoints come from the project's shared store and follow edits; the execution
+    /// line gets a full-width background (-1 for none).
+    void setBreakpointStore(BreakpointStore* store);
+    void toggleBreakpoint();
+    void setExecutionLine(int line);
+    int executionLine() const { return executionLine_; }
+    void lineNumberAreaPressed(QMouseEvent* event);
+
 signals:
     /// 使用者打了字（退格鍵為 "\b"）/ The user typed text ("\b" for backspace).
     void typed(const QString& text);
@@ -118,6 +128,8 @@ private:
     QList<QTextEdit::ExtraSelection> diagnosticSelections_;
     QList<QTextEdit::ExtraSelection> searchSelections_;
     QList<QTextEdit::ExtraSelection> bracketSelections_;
+    BreakpointStore* breakpoints_ = nullptr;
+    int executionLine_ = -1;
 };
 
 }  // namespace je
