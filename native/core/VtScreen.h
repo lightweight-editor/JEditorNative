@@ -6,6 +6,7 @@
 
 #include <array>
 #include <deque>
+#include <memory>
 #include <vector>
 
 namespace je {
@@ -183,7 +184,10 @@ private:
     int scrollbackLimit_;
     std::array<Buffer, 2> buffers_;
     int active_ = kPrimary;
-    std::deque<TermLine> history_;
+    // 畫面的快照只共用已經不變的回捲行，避免每次重畫都複製整段輸出。
+    // Snapshots share immutable scrollback lines so one repaint never copies the entire transcript.
+    std::deque<std::shared_ptr<const TermLine>> history_;
+    std::size_t historyCells_ = 0;
     qint64 dropped_ = 0;
 
     int cursorRow_ = 0;

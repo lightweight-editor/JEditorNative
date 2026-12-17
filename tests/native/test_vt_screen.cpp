@@ -16,6 +16,42 @@ class TestVtScreen : public QObject {
     Q_OBJECT
 
 private slots:
+    void publishedScrollbackSurvivesFurtherOutputAndResize() {
+        je::VtScreen screen(10, 2, 3);
+        screen.feed(u"first\r\nsecond\r\nthird");
+        const auto published = screen;
+        QCOMPARE(published.historySize(), 1);
+        screen.resize(5, 4);
+        screen.feed(u"\r\nfour\r\nfive\r\nsix\r\nseven\r\neight");
+        QCOMPARE(published.lineText(0), QString("first"));
+        QCOMPARE(published.lineText(1), QString("second"));
+        QCOMPARE(published.lineText(2), QString("third"));
+        QVERIFY(screen.droppedLines() > 0);
+    }
+
+    void wideScrollbackHasAStorageLimitAndKeepsTheNewestLine() {
+        constexpr int columns = 400;
+        constexpr int rows = 4;
+        constexpr int lines = 2000;
+        constexpr std::size_t bytes = 8 * 1024 * 1024;
+        je::VtScreen screen(columns, rows);
+        const QString line = QString(columns - 2, u'q') + QStringLiteral("\r\n");
+        for (int i = 0; i < lines; ++i) {
+            screen.feed(line);
+        }
+        std::size_t cells = 0;
+        for (int i = 0; i < screen.historySize(); ++i) {
+            cells += screen.line(i).cells.size();
+        }
+        QVERIFY(cells * sizeof(je::TermCell) <= bytes);
+        QCOMPARE(screen.historySize() + screen.droppedLines(), qint64{lines - rows + 1});
+        screen.resize(columns, rows + 1);
+        screen.feed(u"\x1b[3J");
+        QCOMPARE(screen.historySize(), 0);
+        screen.feed(u"last\r\n");
+        QCOMPARE(screen.historySize(), 1);
+    }
+
     void plainTextAndControlCharacters() {
         je::VtScreen screen(20, 4);
         screen.feed(u"hello\r\nworld\tx\bY");

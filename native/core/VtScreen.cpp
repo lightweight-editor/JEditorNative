@@ -16,6 +16,9 @@ constexpr char32_t kSubstitute = 0x1A;
 constexpr char32_t kFirstC1 = 0x80;
 constexpr char32_t kLastC1 = 0x9F;
 constexpr int kTabWidth = 8;
+// 寬終端機的每行可能超過一千格，回捲記憶體也要限制。
+// A wide terminal can hold over a thousand cells per line. Bound cell storage in addition to line count.
+constexpr std::size_t kHistoryCells = 8 * 1024 * 1024 / sizeof(TermCell);
 constexpr int kMaxParams = 32;
 constexpr int kMaxParamValue = 65535;
 constexpr int kMaxOscLength = 4096;
@@ -127,7 +130,7 @@ VtScreen::VtScreen(int columns, int rows, int scrollbackLimit)
 
 const TermLine& VtScreen::line(int index) const {
     if (index < historySize()) {
-        return history_[static_cast<std::size_t>(index)];
+        return *history_[static_cast<std::size_t>(index)];
     }
     return buffer().lines[static_cast<std::size_t>(std::clamp(index - historySize(), 0, rows_ - 1))];
 }
@@ -823,6 +826,7 @@ void VtScreen::eraseInDisplay(int mode) {
     } else if (mode == kScrollback) {
         dropped_ += static_cast<qint64>(history_.size());
         history_.clear();
+        historyCells_ = 0;
         markAllDirty();
     } else {
         for (int row = 0; row < rows_; ++row) {
@@ -903,8 +907,10 @@ void VtScreen::pushHistory(TermLine line) {
         }
     }
     line.cells.shrink_to_fit();
-    history_.push_back(std::move(line));
-    if (static_cast<int>(history_.size()) > scrollbackLimit_) {
+    historyCells_ += line.cells.size();
+    history_.push_back(std::make_shared<const TermLine>(std::move(line)));
+    while (static_cast<int>(history_.size()) > scrollbackLimit_ || historyCells_ > kHistoryCells) {
+        historyCells_ -= history_.front()->cells.size();
         history_.pop_front();
         ++dropped_;
     }
@@ -938,7 +944,8 @@ void VtScreen::resizeRows(int rows) {
     while (static_cast<int>(lines.size()) < rows) {
         // 變高時把回捲的行拉回來，像 xterm 一樣 / Growing pulls lines back from the scrollback, as xterm does.
         if (primary && !history_.empty()) {
-            TermLine restored = std::move(history_.back());
+            TermLine restored = *history_.back();
+            historyCells_ -= restored.cells.size();
             history_.pop_back();
             restored.cells.resize(static_cast<std::size_t>(columns_), TermCell{});
             lines.insert(lines.begin(), std::move(restored));
