@@ -85,7 +85,7 @@ class Evaluator {
 public:
     Evaluator(QStringView text, QStringView expression, const QList<Node>& nodes, const Query& query,
               JsonPathResult& result, const std::atomic_bool& cancelled)
-        : text_(text), expression_(expression), nodes_(nodes), query_(query), result_(result), cancelled_(cancelled) {}
+        : text_(text), nodes_(nodes), query_(query), result_(result), budget_{expression, result.error, cancelled, kMaxVisits} {}
 
     bool run() {
         QList<int> current{0};
@@ -93,7 +93,7 @@ public:
             if (current.isEmpty()) {
                 break;
             }
-            offset_ = step.offset;
+            budget_.offset = step.offset;
             const int limit = &step == &query_.steps.constLast() ? kMaxMatches : kMaxIntermediate;
             QList<int> next;
             if (!advance(step, current, limit, next)) {
@@ -105,25 +105,12 @@ public:
     }
 
 private:
-    bool fail(const QString& reason) {
-        result_.error = expressionError(expression_, offset_, reason);
-        return false;
-    }
-
-    bool charge(int units = 1) {
-        if (cancelled_.load(std::memory_order_relaxed)) {
-            return false;
-        }
-        remaining_ -= units;
-        return remaining_ >= 0 || fail(tr("This query is too expensive. Narrow it before trying again."));
-    }
-
     bool advance(const Step& step, const QList<int>& current, int limit, QList<int>& next) {
         for (int start : current) {
             const int after = step.recursive ? nodes_[start].after : start + 1;
             for (int parent = start; parent < after; ++parent) {
                 for (const auto& selector : step.selectors) {
-                    if (!charge() || !select(parent, selector, limit, next)) {
+                    if (!budget_.charge() || !select(parent, selector, limit, next)) {
                         return false;
                     }
                 }
@@ -154,20 +141,42 @@ private:
         int child = reverse ? node.last : parent + 1;
         while (child >= 0 && child < node.after) {
             const auto& item = nodes_[child];
-            if (!charge()) {
+            if (!budget_.charge()) {
                 return false;
             }
             if ((reverse && item.ordinal <= range.stop) || (!reverse && item.ordinal >= range.stop)) {
                 break;
             }
-            if (range.contains(item.ordinal) && (!name || item.key == *name)) {
-                if (next.size() >= limit) {
-                    return fail(tr("JSONPath exceeded %1 results in one step. Narrow the query.").arg(limit));
-                }
-                next.append(child);
+            if (range.contains(item.ordinal) && !append(selector, child, limit, next)) {
+                return false;
             }
             child = reverse ? item.previous : item.after;
         }
+        return true;
+    }
+
+    bool append(const Selector& selector, int child, int limit, QList<int>& next) {
+        if (const auto* name = std::get_if<QString>(&selector)) {
+            const auto& key = nodes_[child].key;
+            if (key.size() != name->size()) {
+                return true;
+            }
+            if (!budget_.charge(static_cast<int>(key.size()))) {
+                return false;
+            }
+            if (key != *name) {
+                return true;
+            }
+        } else if (const auto* filter = std::get_if<Filter>(&selector)) {
+            const auto keep = testFilter(filter->predicate, child, text_, nodes_, query_, budget_);
+            if (!keep || !*keep) {
+                return keep.has_value();
+            }
+        }
+        if (next.size() >= limit) {
+            return budget_.fail(tr("JSONPath exceeded %1 results in one step. Narrow the query.").arg(limit));
+        }
+        next.append(child);
         return true;
     }
 
@@ -198,12 +207,12 @@ private:
     bool materialize(const QList<int>& selected) {
         result_.matches.reserve(selected.size());
         for (int id : selected) {
-            if (cancelled_.load(std::memory_order_relaxed)) {
+            if (budget_.cancelled.load(std::memory_order_relaxed)) {
                 return false;
             }
             QString path;
             if (!normalizedPath(id, path)) {
-                return fail(tr("Result paths are too long. Narrow the query."));
+                return budget_.fail(tr("Result paths are too long. Narrow the query."));
             }
             const auto& node = nodes_[id];
             const auto source = text_.sliced(node.start, node.end - node.start);
@@ -213,17 +222,28 @@ private:
     }
 
     QStringView text_;
-    QStringView expression_;
     const QList<Node>& nodes_;
     const Query& query_;
     JsonPathResult& result_;
-    const std::atomic_bool& cancelled_;
-    int offset_ = 0;
-    int remaining_ = kMaxVisits;
+    Budget budget_;
     int pathBudget_ = kMaxPaths;
 };
 
 }  // namespace
+
+bool Budget::fail(const QString& reason) {
+    error = expressionError(expression, offset, reason);
+    return false;
+}
+
+bool Budget::charge(int units) {
+    if (cancelled.load(std::memory_order_relaxed)) {
+        return false;
+    }
+    remaining -= units;
+    return remaining >= 0 || fail(tr("This query is too expensive. Narrow it before trying again."));
+}
+
 }  // namespace je::jsonpath
 
 namespace je {

@@ -8,6 +8,9 @@
 namespace je::jsonpath {
 namespace {
 
+constexpr int kMaxPredicates = 128;
+constexpr int kMaxFilterDepth = 32;
+
 QString tr(const char* message) {
     return QCoreApplication::translate("JsonPath", message);
 }
@@ -142,7 +145,153 @@ private:
         return true;
     }
 
+    bool token(QStringView value) {
+        if (!text_.sliced(cursor_).startsWith(value)) {
+            return false;
+        }
+        cursor_ += static_cast<int>(value.size());
+        return true;
+    }
+
+    bool reference(Reference& value) {
+        value.root = text_[cursor_++] == u'$';
+        space();
+        while (peek() == u'.' || peek() == u'[') {
+            if (value.members.size() >= kMaxSteps) {
+                return fail(tr("Too many JSONPath steps."));
+            }
+            Member member;
+            if (take(u'.')) {
+                if (!name(member.emplace<QString>())) {
+                    return false;
+                }
+            } else {
+                ++cursor_;
+                space();
+                if (peek() == u'\'' || peek() == u'"') {
+                    if (!readString(text_, cursor_, &member.emplace<QString>(), cancelled_)) {
+                        return fail(tr("Invalid quoted name."));
+                    }
+                } else if (!integer(member.emplace<int>())) {
+                    return false;
+                }
+                space();
+                if (!take(u']')) {
+                    return fail(tr("Use a single name or index in a filter reference."));
+                }
+            }
+            value.members.append(std::move(member));
+            space();
+        }
+        return true;
+    }
+
+    bool operand(Operand& result) {
+        space();
+        if (peek() == u'@' || peek() == u'$') {
+            return reference(result.emplace<Reference>());
+        }
+        auto& value = result.emplace<Value>();
+        if (peek() == u'\'' || peek() == u'"') {
+            return readString(text_, cursor_, &value.emplace<QString>(), cancelled_) || fail(tr("Invalid quoted string in filter."));
+        }
+        if (digit(peek()) || peek() == u'-') {
+            const int start = cursor_;
+            if (!readNumber(text_, cursor_, cancelled_)) {
+                return fail(tr("Invalid JSON number."));
+            }
+            const auto number = decimal(text_.sliced(start, cursor_ - start));
+            if (!number) {
+                return fail(tr("A number exceeds the JSONPath comparison limit."));
+            }
+            value = *number;
+        } else if (token(u"true")) {
+            value = true;
+        } else if (token(u"false")) {
+            value = false;
+        } else if (token(u"null")) {
+            value = Null{};
+        } else {
+            return fail(tr("Expected a value, @ or $ in the filter."));
+        }
+        return true;
+    }
+
+    std::optional<Relation> comparison() {
+        static constexpr std::pair<QStringView, Relation> comparisons[]{
+            {u"==", Relation::Equal}, {u"!=", Relation::NotEqual}, {u"<=", Relation::LessEqual},
+            {u">=", Relation::GreaterEqual}, {u"<", Relation::Less}, {u">", Relation::Greater}};
+        for (const auto& [symbol, operation] : comparisons) {
+            if (token(symbol)) {
+                return operation;
+            }
+        }
+        return std::nullopt;
+    }
+
+    bool addPredicate(Predicate predicate, int& index) {
+        if (query_.predicates.size() >= kMaxPredicates) {
+            return fail(tr("The JSONPath filter is too complex."));
+        }
+        index = static_cast<int>(query_.predicates.size());
+        query_.predicates.append(std::move(predicate));
+        return true;
+    }
+
+    bool test(int& result, int depth) {
+        if (depth > kMaxFilterDepth) {
+            return fail(tr("The JSONPath filter is too complex."));
+        }
+        space();
+        if (take(u'!')) {
+            int child = -1;
+            return test(child, depth + 1) && addPredicate(Negation{child}, result);
+        }
+        if (take(u'(')) {
+            if (!logical(result, Logic::Or, depth + 1)) {
+                return false;
+            }
+            return take(u')') || fail(tr("Expected a closing ) in the filter."));
+        }
+        Operand left;
+        if (!operand(left)) {
+            return false;
+        }
+        space();
+        if (const auto relation = comparison()) {
+            Operand right;
+            return operand(right) && addPredicate(Comparison{std::move(left), *relation, std::move(right)}, result);
+        }
+        if (auto* path = std::get_if<Reference>(&left)) {
+            return addPredicate(std::move(*path), result);
+        }
+        return fail(tr("A filter needs a comparison or a field reference."));
+    }
+
+    bool logical(int& result, Logic operation, int depth) {
+        // OR 的運算元先解析成 AND 群組，保留一般的布林優先順序。
+        // Parse each OR operand as an AND group to preserve boolean precedence.
+        const auto term = [this, operation, depth](int& child) {
+            return operation == Logic::Or ? logical(child, Logic::And, depth) : test(child, depth);
+        };
+        if (!term(result)) {
+            return false;
+        }
+        space();
+        while (token(operation == Logic::And ? u"&&" : u"||")) {
+            int right = -1;
+            if (!term(right) || !addPredicate(Logical{operation, result, right}, result)) {
+                return false;
+            }
+            space();
+        }
+        return true;
+    }
+
     bool selector(Selector& result) {
+        if (take(u'?')) {
+            return logical(result.emplace<Filter>().predicate, Logic::Or, 0);
+        }
         if (take(u'*')) {
             result = Wildcard{};
             return true;

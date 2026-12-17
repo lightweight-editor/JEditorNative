@@ -77,6 +77,7 @@ add_library(jeditor_core STATIC
     core/JsonPath.cpp
     core/JsonPathQuery.cpp
     core/JsonPathEvaluation.cpp
+    core/JsonPathFilters.cpp
     core/TextEncodings.cpp
     core/LargeFile.cpp
     core/FileSave.cpp

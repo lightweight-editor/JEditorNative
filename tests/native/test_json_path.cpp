@@ -37,6 +37,12 @@ private slots:
     void outlineUsesRawUtf16ColumnsAndDecodedDisplayNames();
     void outlineStopsRetainingDetailsButValidatesTheRemainder();
     void outlineClipsNamesWithoutCuttingUnicodeOrChangingTheirRanges();
+    void filterChecksReferencesExistenceAndLogicalPrecedence();
+    void filterKeepsTypesAndDecimalPrecision();
+    void filterRefusesScriptsMalformedTestsAndExcessiveWork();
+    void filterUsesFirstDuplicateAndComparesOnlyScalars();
+    void largeDocumentsAndCombinatorialExpansionFailWithoutPartialResults();
+    void normalizedPathsRoundTripControlCharactersAndPunctuation();
 };
 
 void TestJsonPath::validatesWholeJsonDocumentsWithoutLosingStringSyntax() {
@@ -246,6 +252,104 @@ void TestJsonPath::outlineClipsNamesWithoutCuttingUnicodeOrChangingTheirRanges()
         retained += key.name.size();
     }
     QVERIFY(retained <= 256 * 1024);
+}
+
+void TestJsonPath::filterChecksReferencesExistenceAndLogicalPrecedence() {
+    const QString text = QString::fromUtf8(R"j({"limit":12,"items":[
+        {"price":9.99,"active":true,"name":"A","flag":null,"tags":["red","sale"]},
+        {"price":12,"active":true,"name":"B","flag":false},
+        {"price":6,"active":false,"name":"C","tags":["blue"]},
+        {"name":"D","active":true,"display name":"風"}
+    ]})j");
+    QCOMPARE(values(text, "$.items[?(@.price < 12 && @.active == true)].name"), QStringList{"\"A\""});
+    QCOMPARE(values(text, "$.items[?@['price'] < $.limit && @.active].name"), (QStringList{"\"A\"", "\"C\""}));
+    QCOMPARE(values(text, "$.items[?(@.flag)].name"), (QStringList{"\"A\"", "\"B\""}));
+    QCOMPARE(values(text, "$.items[?(@.flag == null)].name"), QStringList{"\"A\""});
+    QCOMPARE(values(text, "$.items[?(!@.price)].name"), QStringList{"\"D\""});
+    QCOMPARE(values(text, "$.items[?@.tags[-1] == 'sale'].name"), QStringList{"\"A\""});
+    QCOMPARE(values(text, "$.items[?@.name == 'B' || @.price <= 10 && @.active == false].name"),
+             (QStringList{"\"B\"", "\"C\""}));
+    QCOMPARE(values(text, "$.items[?(!(@.price >= $.limit || !@.price) && @.active != false)].name"),
+             QStringList{"\"A\""});
+    QCOMPARE(values(text, "$..[?(@.active == false)].name"), QStringList{"\"C\""});
+    QCOMPARE(values(text, "$.items[?(@[\"display name\"] == '\\u98a8')].name"), QStringList{"\"D\""});
+    QCOMPARE(values(text, "$.items[?@.price < 7,0].name"), (QStringList{"\"C\"", "\"A\""}));
+}
+
+void TestJsonPath::filterKeepsTypesAndDecimalPrecision() {
+    const QString text = R"j([false,0,-0,1.0,1e0,"1",null,1.0001,9007199254740992,9007199254740993,1e400,-1e-400])j";
+    QCOMPARE(values(text, "$[?@ == 0]"), (QStringList{"0", "-0"}));
+    QCOMPARE(values(text, "$[?@ == 1]"), (QStringList{"1.0", "1e0"}));
+    QCOMPARE(values(text, "$[?@ == '1']"), QStringList{"\"1\""});
+    QCOMPARE(values(text, "$[?@ > 9007199254740992]"), (QStringList{"9007199254740993", "1e400"}));
+    QCOMPARE(values(text, "$[?@ < 0]"), QStringList{"-1e-400"});
+    QCOMPARE(values(text, "$[?@ >= 1.00010 && @ <= 1.001]"), QStringList{"1.0001"});
+    QCOMPARE(values(R"j(["a","B","z","x\n"])j", R"j($[?@ >= 'x'])j"), (QStringList{"\"z\"", "\"x\\n\""}));
+    QCOMPARE(values(R"j({"a":1,"b":2})j", "$[?@ == 2]"), QStringList{"2"});
+    QCOMPARE(values(R"j([{"a":1,"b":1},{"a":1,"b":0}])j", "$[?@.a == @.b].b"), QStringList{"1"});
+}
+
+void TestJsonPath::filterRefusesScriptsMalformedTestsAndExcessiveWork() {
+    const QStringList invalid{
+        "$[?]", "$[?(@.price < )]", "$[?(@.price = 1)]", "$[?(@.price === 1)]", "$[?(@.name =~ /a/)]",
+        "$[?(@.x || )]", "$[?@..x]", "$[?@.x[*]]", "$[?true]", "$[?(@.flag]", "$[?call(@)]",
+        "$[?@.x && alert(1)]", "$[?(@.x); return true]", "$[?@ == 01]", "$[?@ == '\\q']",
+        QString("$[?") + QString(80, u'(') + u'@' + QString(80, u')') + u']'};
+    for (const auto& expression : invalid) {
+        const auto result = je::evaluateJsonPath("[1]", expression, false, kRunning);
+        QVERIFY2(!result.ok(), qPrintable(expression));
+        QCOMPARE(result.error.source, je::JsonPathError::Source::Expression);
+        QVERIFY(!result.error.message.isEmpty() && result.matches.isEmpty());
+    }
+    const QString text = u'[' + QString("0,").repeated(5000) + QStringLiteral("1]");
+    const auto expensive = je::evaluateJsonPath(text, "$[?(@ < $[2500])]", false, kRunning);
+    QVERIFY(!expensive.ok() && expensive.matches.isEmpty());
+    QVERIFY2(expensive.error.message.contains("expensive"), qPrintable(expensive.error.message));
+    const auto oversized = je::evaluateJsonPath("[1e99999999999999]", "$[?@ > 0]", false, kRunning);
+    QVERIFY(!oversized.ok() && !oversized.error.message.isEmpty());
+    QCOMPARE(values("[1e99999999999999]", "$[?@ || @ > 0]"), QStringList{"1e99999999999999"});
+}
+
+void TestJsonPath::filterUsesFirstDuplicateAndComparesOnlyScalars() {
+    const QString text = R"j([{"a":1,"a":2,"amount":-0.124},{"a":2,"amount":-3e-2}])j";
+    QCOMPARE(values(text, "$[?@.a == 1].a"), (QStringList{"1", "2"}));
+    QCOMPARE(values(text, "$[?@.amount > -0.1].amount"), QStringList{"-3e-2"});
+    QCOMPARE(values(text, "$[?@.amount < -0.1].amount"), QStringList{"-0.124"});
+    QCOMPARE(values(R"j(["\uE000","\uD83D\uDE42"])j", "$[?@ > '\\ue000']"), QStringList{R"j("\uD83D\uDE42")j"});
+    const auto composite = je::evaluateJsonPath("[[1],[1]]", "$[?@ == $[0]]", false, kRunning);
+    QVERIFY(!composite.ok() && !composite.error.message.isEmpty());
+    QVERIFY(composite.matches.isEmpty());
+}
+
+void TestJsonPath::largeDocumentsAndCombinatorialExpansionFailWithoutPartialResults() {
+    const QString tree = QString(18, u'[') + QString(18, u']');
+    const QString query = u'$' + QString("[*,*]").repeated(17);
+    const auto repeated = je::evaluateJsonPath(tree, query, false, kRunning);
+    QVERIFY(!repeated.ok() && repeated.matches.isEmpty());
+    QVERIFY(repeated.error.message.contains("32768"));
+    const QString large = u'"' + QString(4 * 1024 * 1024, u'x') + u'"';
+    const auto oversized = je::evaluateJsonPath(large, "$", false, kRunning);
+    QVERIFY(!oversized.ok() && oversized.matches.isEmpty());
+    QVERIFY(je::validateJsonDocument(large, false, nullptr, kRunning));
+    const QString longKey = QStringLiteral("{\"") + QString(2048, u'y') + QStringLiteral("\":0}");
+    const auto path = je::evaluateJsonPath(longKey, "$.*", false, kRunning);
+    QVERIFY(!path.ok() && path.matches.isEmpty());
+    const auto tooLong = je::evaluateJsonPath("{}", u'$' + QString(2048, u' '), false, kRunning);
+    QVERIFY(!tooLong.ok() && tooLong.error.source == je::JsonPathError::Source::Expression);
+}
+
+void TestJsonPath::normalizedPathsRoundTripControlCharactersAndPunctuation() {
+    const QString text = R"j({"alpha":1,"a\nb":false,"\u0000":"zero","'\"\\":"quotes","[]":{"#":null}})j";
+    const auto result = je::evaluateJsonPath(text, "$..*", false, kRunning);
+    QVERIFY2(result.ok(), qPrintable(result.error.message));
+    QCOMPARE(result.matches.size(), 6);
+    for (const auto& match : result.matches) {
+        const auto again = je::evaluateJsonPath(text, match.path, false, kRunning);
+        QVERIFY2(again.ok(), qPrintable(match.path + again.error.message));
+        QCOMPARE(again.matches.size(), 1);
+        QCOMPARE(again.matches.first().start, match.start);
+        QCOMPARE(again.matches.first().end, match.end);
+    }
 }
 
 QTEST_GUILESS_MAIN(TestJsonPath)
