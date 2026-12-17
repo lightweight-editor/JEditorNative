@@ -12,6 +12,8 @@ add_library(jeditor_core STATIC
     core/Settings.cpp
     core/ProcessStats.cpp
     core/ProjectRoot.cpp
+    core/GitParse.cpp
+    core/GitRepository.cpp
 )
 target_include_directories(jeditor_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(jeditor_core PUBLIC JEDITOR_VERSION="${PROJECT_VERSION}")
