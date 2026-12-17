@@ -1,4 +1,5 @@
 #include "core/LanguageServers.h"
+#include "core/BackgroundTasks.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditorLsp.h"
 #include "ui/LinterLsp.h"
@@ -57,6 +58,37 @@ private slots:
         });
         QTRY_VERIFY_WITH_TIMEOUT(answered, kTimeoutMs);
         QVERIFY(!actions.isEmpty());
+    }
+
+    void cancellingOptimizationOrRetargetingTheEditorDiscardsItsResult_data() {
+        QTest::addColumn<bool>("cancel");
+        QTest::newRow("renamed") << false;
+        QTest::newRow("cancelled") << true;
+    }
+
+    void cancellingOptimizationOrRetargetingTheEditorDiscardsItsResult() {
+        QFETCH(bool, cancel);
+        QTemporaryDir dir;
+        const auto path = writeFile(dir, "app.py", "import os\nprint('hello')\n");
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        QWidget window;
+        je::RefactorIntegration::Hooks hooks;
+        hooks.projectRoot = [&dir] { return dir.path(); };
+        hooks.lspFor = [](auto*) { return nullptr; };
+        je::RefactorIntegration refactor(&window, hooks);
+        bool continued = false;
+        refactor.optimizeImports(&editor, [&] { continued = true; });
+        auto& tasks = je::BackgroundTasks::instance();
+        QVERIFY(!tasks.active().isEmpty());
+        if (cancel) {
+            tasks.cancel(tasks.active().last().id);
+        } else {
+            editor.setFilePath(dir.filePath("renamed.py"));
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(tasks.active().isEmpty(), kTimeoutMs);
+        QCOMPARE(editor.currentText(), QString("import os\nprint('hello')\n"));
+        QVERIFY(!continued);
     }
 
     void optimizeImportsSortsAndRemovesUnusedOnes() {

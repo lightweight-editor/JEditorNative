@@ -40,7 +40,7 @@ public:
         std::function<CodeEditor*()> currentEditor;
         std::function<EditorLsp*(CodeEditor*)> lspFor;
         std::function<CodeEditor*(const QString&)> editorForPath;
-        std::function<void(const QHash<QString, QList<LspTextEdit>>&)> applyEdits;
+        std::function<void(const WorkspaceEdits&, WorkspaceEditReply)> applyEdits;
         std::function<bool(std::function<void()>)> saveAll;
         std::function<QList<CodeEditor*>()> editors;
         std::function<QString()> interpreter;
@@ -110,7 +110,7 @@ private:
     void copyPath(const QString& path);
 
     // 整理、排版、檢查與產生（RefactorCleanup.cpp）/ Clean-up, formatting, inspection and generation (RefactorCleanup.cpp).
-    void optimizeWithRuff(CodeEditor* editor, const std::function<void()>& done);
+    void optimizeWithServer(CodeEditor* editor, const std::function<void()>& done);
     void reformatDialog();
     void formatSelection(CodeEditor* editor);
     void pickInspection(bool configure);

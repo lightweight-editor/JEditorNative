@@ -9,6 +9,7 @@
 #include "ui/LinterLsp.h"
 
 #include <QJsonArray>
+#include <QPointer>
 
 namespace je {
 
@@ -38,7 +39,7 @@ bool EditorLsp::requestReferences(int position, std::function<void(const QList<L
 
 void EditorLsp::requestOrganizeImports(std::function<void(const QHash<QString, QList<LspTextEdit>>&)> handler) {
     LinterLsp* linter = editor_->findChild<LinterLsp*>(QString(), Qt::FindDirectChildrenOnly);
-    const auto fromLinter = [linter, handler] {
+    const auto fromLinter = [linter = QPointer(linter), handler] {
         if (linter != nullptr && linter->isReady()) {
             linter->requestOrganizeImports(handler);
         } else {

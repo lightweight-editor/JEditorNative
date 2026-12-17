@@ -9,21 +9,20 @@
 #include "core/InspectionRules.h"
 #include "core/Interpreter.h"
 #include "core/LanguageServers.h"
-#include "syntax/PythonClassInfo.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditorLsp.h"
-#include "ui/RefactorDialogs.h"
+#include "ui/RefactorTask.h"
 
 #include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QElapsedTimer>
 #include <QFileInfo>
 #include <QMenu>
 #include <QPointer>
 #include <QProcess>
 #include <QRadioButton>
-#include <QSet>
-#include <QTextBlock>
+#include <QStringDecoder>
 #include <QTextDocument>
 #include <QVBoxLayout>
 
@@ -34,35 +33,99 @@ namespace je {
 namespace {
 
 constexpr int kMaxDocumentCharacters = 1024 * 1024;
+constexpr int kMaxOutput = 4 * kMaxDocumentCharacters;
+constexpr int kMaxEditCharacters = 128 * 1024;
+constexpr int kMaxEditLines = 4000;
+constexpr int kStartTimeoutMs = 5000;
+constexpr int kFormatTimeoutMs = 30000;
+constexpr int kProcessPollMs = 50;
 
-QString findTool(const QString& root, const QStringList& names) {
-    for (const QString& name : names) {
-        const QString path = findProgram(name, virtualEnvBinDirs(root));
-        if (!path.isEmpty()) {
-            return path;
+enum class CleanupStatus { Failed, Unavailable, Success };
+
+struct CleanupResult {
+    CleanupStatus status = CleanupStatus::Failed;
+    std::optional<LspTextEdit> edit;
+};
+
+std::optional<QByteArray> ruffOutput(QProcess& process, const std::atomic_bool& cancel) {
+    QElapsedTimer timer;
+    timer.start();
+    QByteArray bytes;
+    while (true) {
+        bytes.append(process.readAllStandardOutput());
+        process.readAllStandardError();
+        if (cancel.load() || timer.elapsed() > kFormatTimeoutMs || bytes.size() > kMaxOutput) {
+            process.kill();
+            process.waitForFinished(kStartTimeoutMs);
+            return {};
         }
+        if (process.state() == QProcess::NotRunning) {
+            break;
+        }
+        process.waitForReadyRead(kProcessPollMs);
     }
-    return {};
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+        return {};
+    }
+    return bytes;
 }
 
-// 把 stdin 交給 ruff，結果用一次編輯換上（可以 Ctrl+Z）/ Pipe the buffer through ruff and swap the result in as one edit.
-void runRuffOnBuffer(QObject* owner, const QString& ruff, const QStringList& arguments, CodeEditor* editor,
-                     const std::function<void(bool)>& done) {
-    auto* process = new QProcess(owner);
-    const QPointer<CodeEditor> guard(editor);
-    const QString before = editor->currentText();
-    QObject::connect(process, &QProcess::finished, owner, [process, guard, before, done](int exitCode) {
-        process->deleteLater();
-        const QString after = normalizeLineBreaks(QString::fromUtf8(process->readAllStandardOutput()));
-        const bool ok = exitCode == 0 && guard != nullptr && !after.isEmpty() && guard->currentText() == before;
-        if (ok && after != before) {
-            guard->applyTextEdits({minimalEdit(before, after)});
+CleanupResult runRuff(const QString& root, const QStringList& arguments, const QString& before,
+                      const std::atomic_bool& cancel) {
+    if (cancel.load() || before.size() > kMaxDocumentCharacters) {
+        return {};
+    }
+    const QString ruff = findProgram(QStringLiteral("ruff"), virtualEnvBinDirs(root));
+    if (ruff.isEmpty()) {
+        return {CleanupStatus::Unavailable};
+    }
+    QProcess process;
+    process.setWorkingDirectory(root);
+    process.start(ruff, arguments);
+    if (!process.waitForStarted(kStartTimeoutMs)) {
+        return {};
+    }
+    process.write(before.toUtf8());
+    process.closeWriteChannel();
+    const auto output = ruffOutput(process, cancel);
+    if (!output) {
+        return {};
+    }
+    QStringDecoder decoder(QStringDecoder::Utf8, QStringConverter::Flag::Stateless);
+    const auto after = normalizeLineBreaks(decoder(*output));
+    if (decoder.hasError() || after.contains(QChar::Null) || after.size() > kMaxDocumentCharacters) {
+        return {};
+    }
+    if (after == before) {
+        return {CleanupStatus::Success};
+    }
+    auto edit = minimalEdit(before, after);
+    if (edit.newText.size() > kMaxEditCharacters || before.size() - after.size() + edit.newText.size() > kMaxEditCharacters
+        || edit.range.end.line - edit.range.start.line > kMaxEditLines || edit.newText.count(u'\n') > kMaxEditLines) {
+        return {};
+    }
+    return {CleanupStatus::Success, std::move(edit)};
+}
+
+// 尋找工具、轉碼、等候子程序及計算最小差異都在背景執行。
+// Discover tools, transcode, wait for the child and calculate the minimal edit on a worker.
+void runRuffOnBuffer(QObject* owner, const RefactorIntegration::Hooks& hooks, CodeEditor* editor, const QString& title,
+                     const QStringList& arguments, const std::function<void(CleanupStatus)>& done) {
+    const auto root = hooks.projectRoot();
+    const auto work = [root, arguments, text = editor->currentText()](const std::atomic_bool& cancel) {
+        return runRuff(root, arguments, text, cancel);
+    };
+    const auto ready = [document = RefactorDocument(editor), root, project = hooks.projectRoot, done](
+                           const CleanupResult& result, bool cancelled) {
+        if (cancelled || !document.current() || document.editor->isReadOnly() || root != project()) {
+            return;
         }
-        done(ok);
-    });
-    process->start(ruff, arguments);
-    process->write(before.toUtf8());
-    process->closeWriteChannel();
+        if (result.edit) {
+            document.editor->applyTextEdits({*result.edit});
+        }
+        done(result.status);
+    };
+    refactorTask(owner, hooks.fileIndex, title, work, ready).observe(editor);
 }
 
 }  // namespace
@@ -94,48 +157,21 @@ void RefactorIntegration::addCodeActions(QMenu* code) {
 }
 
 void RefactorIntegration::optimizeImports(CodeEditor* editor, const std::function<void()>& done) {
-    if (editor == nullptr || editor->languageId() != QStringLiteral("python")) {
+    if (!editor || editor->languageId() != QStringLiteral("python")) {
         emit message(tr("Optimize Imports works on Python files"));
         return;
     }
-    // PyCharm 的 Optimize Imports 會排序並拿掉沒用到的 import；ruff 的 I 與 F401 正好是這兩件事。
-    // 伺服器的 source.organizeImports 通常只排序，所以只在沒有 ruff 時才用
-    // PyCharm's Optimize Imports sorts and removes unused imports, which ruff's I and F401 do; a
-    // server's source.organizeImports usually only sorts, so it is used only when ruff is missing.
-    if (!findTool(hooks_.projectRoot(), {QStringLiteral("ruff")}).isEmpty()) {
-        optimizeWithRuff(editor, done);
-        return;
-    }
-    EditorLsp* lsp = hooks_.lspFor(editor);
-    if (lsp == nullptr) {
-        emit message(tr("Optimize Imports needs ruff or a language server that organizes imports"));
-        return;
-    }
-    lsp->requestOrganizeImports([this, done](const QHash<QString, QList<LspTextEdit>>& edits) {
-        if (edits.isEmpty()) {
-            emit message(tr("Optimize Imports needs ruff or a language server that organizes imports"));
-            return;
-        }
-        hooks_.applyEdits(edits);
-        emit message(tr("Imports optimized"));
-        if (done) {
-            done();
-        }
-    });
-}
-
-void RefactorIntegration::optimizeWithRuff(CodeEditor* editor, const std::function<void()>& done) {
-    const QString ruff = findTool(hooks_.projectRoot(), {QStringLiteral("ruff")});
-    if (ruff.isEmpty()) {
-        emit message(tr("Optimize Imports needs ruff or a language server that organizes imports"));
-        return;
-    }
-    // I：排序 import；F401：拿掉沒用到的 import，和 PyCharm 的 Optimize Imports 相同
-    // I sorts imports and F401 removes unused ones, like PyCharm's Optimize Imports.
+    // I 排序，F401 移除未用的匯入。找不到 Ruff 時才詢問語言伺服器。
+    // I sorts imports and F401 removes unused ones. Ask the language server only if Ruff is unavailable.
     const QStringList arguments = {QStringLiteral("check"), QStringLiteral("--fix-only"), QStringLiteral("--select"),
                                    QStringLiteral("I,F401"), QStringLiteral("--stdin-filename"), editor->filePath(),
                                    QStringLiteral("-")};
-    runRuffOnBuffer(this, ruff, arguments, editor, [this, done](bool ok) {
+    runRuffOnBuffer(this, hooks_, editor, tr("Optimize Imports"), arguments, [this, editor, done](CleanupStatus status) {
+        if (status == CleanupStatus::Unavailable) {
+            optimizeWithServer(editor, done);
+            return;
+        }
+        const bool ok = status == CleanupStatus::Success;
         emit message(ok ? tr("Imports optimized") : tr("ruff could not optimize the imports"));
         if (ok && done) {
             done();
@@ -143,63 +179,95 @@ void RefactorIntegration::optimizeWithRuff(CodeEditor* editor, const std::functi
     });
 }
 
-void RefactorIntegration::reformatDialog() {
-    CodeEditor* editor = hooks_.currentEditor();
-    if (editor == nullptr) {
+void RefactorIntegration::optimizeWithServer(CodeEditor* editor, const std::function<void()>& done) {
+    auto* lsp = hooks_.lspFor ? hooks_.lspFor(editor) : nullptr;
+    if (!lsp || !hooks_.applyEdits) {
+        emit message(tr("Optimize Imports needs ruff or a language server that organizes imports"));
         return;
     }
-    QDialog dialog(window_);
-    dialog.setWindowTitle(tr("Reformat File: %1").arg(editor->displayName()));
-    auto* wholeFile = new QRadioButton(tr("Whole file"), &dialog);
-    auto* selection = new QRadioButton(tr("Selected text"), &dialog);
-    auto* optimize = new QCheckBox(tr("Optimize imports"), &dialog);
+    const RefactorDocument document(editor);
+    const auto root = hooks_.projectRoot();
+    lsp->requestOrganizeImports([this, guard = QPointer(this), document, root, done](const WorkspaceEdits& edits) {
+        if (!guard || !document.current() || hooks_.projectRoot() != root) {
+            return;
+        }
+        if (edits.isEmpty()) {
+            emit message(tr("Optimize Imports needs ruff or a language server that organizes imports"));
+            return;
+        }
+        hooks_.applyEdits(edits, [this, guard, document, root, done](bool applied) {
+            if (!guard || !applied || !document.editor || document.editor->filePath() != document.path
+                || hooks_.projectRoot() != root) {
+                return;
+            }
+            emit message(tr("Imports optimized"));
+            if (done) {
+                done();
+            }
+        });
+    });
+}
+
+void RefactorIntegration::reformatDialog() {
+    auto* editor = hooks_.currentEditor();
+    if (!editor) {
+        return;
+    }
+    auto* dialog = new QDialog(window_);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(tr("Reformat File: %1").arg(editor->displayName()));
+    auto* wholeFile = new QRadioButton(tr("Whole file"), dialog);
+    auto* selection = new QRadioButton(tr("Selected text"), dialog);
+    auto* optimize = new QCheckBox(tr("Optimize imports"), dialog);
     selection->setEnabled(editor->textCursor().hasSelection());
     (selection->isEnabled() ? selection : wholeFile)->setChecked(true);
     optimize->setEnabled(editor->languageId() == QStringLiteral("python"));
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-    auto* layout = new QVBoxLayout(&dialog);
-    for (QWidget* widget : {static_cast<QWidget*>(wholeFile), static_cast<QWidget*>(selection), static_cast<QWidget*>(optimize)}) {
-        layout->addWidget(widget);
-    }
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    auto* layout = new QVBoxLayout(dialog);
+    layout->addWidget(wholeFile);
+    layout->addWidget(selection);
+    layout->addWidget(optimize);
     layout->addWidget(buttons);
-    if (dialog.exec() != QDialog::Accepted) {
-        return;
-    }
-    const QPointer<CodeEditor> guard(editor);
-    const bool onlySelection = selection->isChecked();
-    const auto format = [this, guard, onlySelection] {
-        if (guard == nullptr) {
+    const RefactorDocument document(editor);
+    connect(dialog, &QDialog::accepted, this, [this, document, selection, optimize, root = hooks_.projectRoot()] {
+        if (!document.current() || root != hooks_.projectRoot()) {
             return;
         }
-        if (onlySelection) {
-            formatSelection(guard);
-        } else if (EditorLsp* lsp = hooks_.lspFor(guard)) {
-            lsp->format();
+        const auto format = [this, document, onlySelection = selection->isChecked()] {
+            if (!document.editor || document.editor->filePath() != document.path) {
+                return;
+            }
+            if (onlySelection) {
+                formatSelection(document.editor);
+            } else if (auto* lsp = hooks_.lspFor(document.editor)) {
+                lsp->format();
+            }
+        };
+        if (optimize->isEnabled() && optimize->isChecked()) {
+            optimizeImports(document.editor, format);
+        } else {
+            format();
         }
-    };
-    if (optimize->isEnabled() && optimize->isChecked()) {
-        optimizeImports(editor, format);
-    } else {
-        format();
-    }
+    });
+    dialog->open();
 }
 
 void RefactorIntegration::formatSelection(CodeEditor* editor) {
     const QTextCursor cursor = editor->textCursor();
     const LspRange range{editor->lspPosition(cursor.selectionStart()), editor->lspPosition(cursor.selectionEnd())};
-    const QPointer<CodeEditor> guard(editor);
-    EditorLsp* lsp = hooks_.lspFor(editor);
-    if (lsp != nullptr && lsp->requestRangeFormatting(range, [guard](const QList<LspTextEdit>& edits) {
-            if (guard != nullptr && !edits.isEmpty()) {
-                guard->applyTextEdits(edits);
-            }
-        })) {
+    const auto current = [document = RefactorDocument(editor), root = hooks_.projectRoot(), project = hooks_.projectRoot,
+                          owner = QPointer(this)](const QList<LspTextEdit>& edits) {
+        if (owner && document.current() && project() == root && !edits.isEmpty() && !document.editor->isReadOnly()) {
+            document.editor->applyTextEdits(edits);
+        }
+    };
+    auto* lsp = hooks_.lspFor ? hooks_.lspFor(editor) : nullptr;
+    if (lsp && lsp->requestRangeFormatting(range, current)) {
         return;
     }
-    const QString ruff = findTool(hooks_.projectRoot(), {QStringLiteral("ruff")});
-    if (ruff.isEmpty() || editor->languageId() != QStringLiteral("python")) {
+    if (editor->languageId() != QStringLiteral("python")) {
         emit message(tr("No formatter for a selection here"));
         return;
     }
@@ -209,10 +277,15 @@ void RefactorIntegration::formatSelection(CodeEditor* editor) {
                              .arg(range.start.character + 1)
                              .arg(range.end.line + 1)
                              .arg(range.end.character + 1);
-    runRuffOnBuffer(this, ruff,
-                    {QStringLiteral("format"), QStringLiteral("--range"), span, QStringLiteral("--stdin-filename"),
-                     editor->filePath(), QStringLiteral("-")},
-                    editor, [this](bool ok) { emit message(ok ? tr("Selection reformatted") : tr("ruff could not format the selection")); });
+    const QStringList arguments{QStringLiteral("format"), QStringLiteral("--range"), span,
+                                QStringLiteral("--stdin-filename"), editor->filePath(), QStringLiteral("-")};
+    runRuffOnBuffer(this, hooks_, editor, tr("Selected text"), arguments, [this](CleanupStatus status) {
+        if (status == CleanupStatus::Unavailable) {
+            emit message(tr("No formatter for a selection here"));
+        } else {
+            emit message(status == CleanupStatus::Success ? tr("Selection reformatted") : tr("ruff could not format the selection"));
+        }
+    });
 }
 
 void RefactorIntegration::buildProject() {

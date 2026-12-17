@@ -335,7 +335,7 @@ private slots:
         QTRY_VERIFY(index.isReady());
         hooks.fileIndex = &index;
         int editCount = 0;
-        hooks.applyEdits = [&](const je::WorkspaceEdits&) { ++editCount; };
+        hooks.applyEdits = [&](const je::WorkspaceEdits&, je::WorkspaceEditReply) { ++editCount; };
         je::RefactorIntegration integration(&window, hooks);
         QSignalSpy messages(&integration, &je::RefactorIntegration::message);
         QTimer driver;
