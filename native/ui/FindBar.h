@@ -31,6 +31,7 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    void createLayout();
     /// 只在選取範圍內找（PyCharm 的 Search in Selection Only，Ctrl+Alt+E）/ Search inside the selection only.
     void setInSelection(bool on);
     bool inScope(qsizetype start, qsizetype end) const;

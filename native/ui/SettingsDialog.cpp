@@ -19,6 +19,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QShortcut>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -54,8 +55,20 @@ SettingsDialog::SettingsDialog(QWidget* parent)
         resize((parent->window()->size() * kScreenShare).expandedTo({scaled(kListWidth) * 4, scaled(kListWidth) * 3}));
     }
     auto* splitter = new QSplitter(this);
-    splitter->addWidget(list_);
-    splitter->addWidget(stack_);
+    splitter->setChildrenCollapsible(false);
+    splitter->addWidget(createNavigation());
+    auto* content = new QWidget(this);
+    auto* pages = new QVBoxLayout(content);
+    auto* title = new QLabel(content);
+    title->setTextFormat(Qt::PlainText);
+    QFont heading = font();
+    heading.setPixelSize(scaled(18));
+    heading.setBold(true);
+    title->setFont(heading);
+    pages->addWidget(title);
+    pages->addWidget(stack_, 1);
+    connect(list_, &QListWidget::currentTextChanged, title, &QLabel::setText);
+    splitter->addWidget(content);
     splitter->setStretchFactor(1, 1);
     splitter->setSizes({scaled(kListWidth), width() - scaled(kListWidth)});
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Apply, this);
@@ -69,6 +82,44 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     auto* layout = new QVBoxLayout(this);
     layout->addWidget(splitter, 1);
     layout->addWidget(buttons);
+}
+
+QWidget* SettingsDialog::createNavigation() {
+    auto* navigation = new QWidget(this);
+    auto* layout = new QVBoxLayout(navigation);
+    auto* filter = new QLineEdit(navigation);
+    filter->setPlaceholderText(tr("Find") + QStringLiteral("   Ctrl+F"));
+    filter->setClearButtonEnabled(true);
+    filter->setMinimumHeight(scaled(32));
+    list_->setFrameShape(QFrame::NoFrame);
+    list_->setSpacing(scaled(3));
+    layout->addWidget(filter);
+    layout->addWidget(list_, 1);
+    auto* shortcut = new QShortcut(QKeySequence::Find, navigation);
+    connect(shortcut, &QShortcut::activated, filter, [filter] {
+        filter->setFocus();
+        filter->selectAll();
+    });
+    for (Qt::Key key : {Qt::Key_Return, Qt::Key_Enter, Qt::Key_Down}) {
+        auto* select = new QShortcut(QKeySequence(key), filter);
+        select->setContext(Qt::WidgetShortcut);
+        connect(select, &QShortcut::activated, this, [this] { list_->setFocus(); });
+    }
+    connect(filter, &QLineEdit::textChanged, this, [this](const QString& query) {
+        const QString text = query.trimmed();
+        QListWidgetItem* first = nullptr;
+        for (int row = 0; row < list_->count(); ++row) {
+            QListWidgetItem* item = list_->item(row);
+            item->setHidden(!item->text().contains(text, Qt::CaseInsensitive));
+            if (!first && !item->isHidden()) {
+                first = item;
+            }
+        }
+        if (first && (!list_->currentItem() || list_->currentItem()->isHidden())) {
+            list_->setCurrentItem(first);
+        }
+    });
+    return navigation;
 }
 
 void SettingsDialog::addPage(SettingsPage* page) {

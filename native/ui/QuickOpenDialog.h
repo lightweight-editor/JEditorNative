@@ -7,6 +7,7 @@
 #include <QVariant>
 
 class QLineEdit;
+class QLabel;
 class QTabBar;
 class QListWidget;
 class QTimer;
@@ -62,6 +63,7 @@ private:
     QLineEdit* input_;
     QListWidget* list_;
     QTimer* filterTimer_;
+    QLabel* count_;
     QList<QuickItem> items_;
     QStringList texts_;
     bool keepOrder_ = false;

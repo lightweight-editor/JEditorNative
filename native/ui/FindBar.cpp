@@ -2,6 +2,7 @@
 
 #include "core/TextSearch.h"
 #include "ui/CodeEditor.h"
+#include "ui/UiMetrics.h"
 
 #include <QCheckBox>
 #include <QGridLayout>
@@ -38,6 +39,8 @@ QStringList& historyFor(bool replace) {
 QToolButton* makeButton(const QString& text, QWidget* parent) {
     auto* button = new QToolButton(parent);
     button->setText(text);
+    button->setMinimumSize(scaled(28), scaled(28));
+    button->setAutoRaise(true);
     return button;
 }
 
@@ -56,33 +59,17 @@ FindBar::FindBar(QWidget* parent)
       replaceAllButton_(makeButton(tr("Replace all"), this)) {
     find_->setPlaceholderText(tr("Find"));
     replace_->setPlaceholderText(tr("Replace"));
-    QToolButton* previous = makeButton(QStringLiteral("↑"), this);
-    QToolButton* next = makeButton(QStringLiteral("↓"), this);
-    QToolButton* close = makeButton(QStringLiteral("✕"), this);
-    auto* layout = new QGridLayout(this);
-    layout->setContentsMargins(6, 3, 6, 3);
-    layout->addWidget(find_, 0, 0);
-    layout->addWidget(previous, 0, 1);
-    layout->addWidget(next, 0, 2);
-    layout->addWidget(caseSensitive_, 0, 3);
-    layout->addWidget(wholeWord_, 0, 4);
-    layout->addWidget(regex_, 0, 5);
-    layout->addWidget(inSelection_, 0, 6);
-    layout->addWidget(count_, 0, 7);
-    layout->addWidget(close, 0, 8);
-    layout->addWidget(replace_, 1, 0);
-    layout->addWidget(replaceButton_, 1, 1, 1, 2);
-    layout->addWidget(replaceAllButton_, 1, 3);
-    layout->setColumnStretch(0, 1);
+    find_->setClearButtonEnabled(true);
+    replace_->setClearButtonEnabled(true);
+    find_->setMinimumHeight(scaled(30));
+    replace_->setMinimumHeight(scaled(30));
+    createLayout();
     connect(find_, &QLineEdit::textChanged, this, &FindBar::refreshMatches);
     connect(find_, &QLineEdit::returnPressed, this, [this] { findNext(false); });
     connect(replace_, &QLineEdit::returnPressed, this, &FindBar::replaceOne);
     for (QCheckBox* box : {caseSensitive_, wholeWord_, regex_}) {
         connect(box, &QCheckBox::toggled, this, &FindBar::refreshMatches);
     }
-    connect(previous, &QToolButton::clicked, this, [this] { findNext(true); });
-    connect(next, &QToolButton::clicked, this, [this] { findNext(false); });
-    connect(close, &QToolButton::clicked, this, &FindBar::closeBar);
     connect(replaceButton_, &QToolButton::clicked, this, &FindBar::replaceOne);
     connect(replaceAllButton_, &QToolButton::clicked, this, &FindBar::replaceAll);
     connect(inSelection_, &QCheckBox::toggled, this, &FindBar::setInSelection);
@@ -93,6 +80,33 @@ FindBar::FindBar(QWidget* parent)
     find_->installEventFilter(this);
     replace_->installEventFilter(this);
     hide();
+}
+
+void FindBar::createLayout() {
+    auto* previous = makeButton(QStringLiteral("↑"), this);
+    auto* next = makeButton(QStringLiteral("↓"), this);
+    auto* close = makeButton(QStringLiteral("×"), this);
+    previous->setToolTip(tr("Find Previous") + QStringLiteral("  Shift+Enter"));
+    next->setToolTip(tr("Find Next") + QStringLiteral("  Enter"));
+    close->setToolTip(tr("Close") + QStringLiteral("  Esc"));
+    auto* layout = new QGridLayout(this);
+    layout->setContentsMargins(scaled(10), scaled(6), scaled(10), scaled(6));
+    layout->addWidget(find_, 0, 0);
+    layout->addWidget(count_, 0, 1);
+    layout->addWidget(previous, 0, 2);
+    layout->addWidget(next, 0, 3);
+    layout->addWidget(caseSensitive_, 0, 4);
+    layout->addWidget(wholeWord_, 0, 5);
+    layout->addWidget(regex_, 0, 6);
+    layout->addWidget(inSelection_, 0, 7);
+    layout->addWidget(close, 0, 8);
+    layout->addWidget(replace_, 1, 0);
+    layout->addWidget(replaceButton_, 1, 1, 1, 3);
+    layout->addWidget(replaceAllButton_, 1, 4);
+    layout->setColumnStretch(0, 1);
+    connect(previous, &QToolButton::clicked, this, [this] { findNext(true); });
+    connect(next, &QToolButton::clicked, this, [this] { findNext(false); });
+    connect(close, &QToolButton::clicked, this, &FindBar::closeBar);
 }
 
 void FindBar::setEditor(CodeEditor* editor) {
@@ -318,6 +332,11 @@ void FindBar::showHistory(QLineEdit* field) {
 bool FindBar::eventFilter(QObject* watched, QEvent* event) {
     if ((watched == find_ || watched == replace_) && event->type() == QEvent::KeyPress) {
         const auto* key = static_cast<QKeyEvent*>(event);
+        if (watched == find_ && (key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter)
+            && key->modifiers() == Qt::ShiftModifier) {
+            findNext(true);
+            return true;
+        }
         if (key->key() == Qt::Key_Down && key->modifiers() == Qt::AltModifier) {
             showHistory(static_cast<QLineEdit*>(watched));
             return true;

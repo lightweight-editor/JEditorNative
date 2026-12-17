@@ -38,6 +38,7 @@ signals:
     void applied();
 
 private:
+    QWidget* createNavigation();
     void applyAll();
 
     QListWidget* list_;

@@ -19,16 +19,16 @@ namespace je {
 namespace {
 
 constexpr int kPathRole = Qt::UserRole + 1;
-constexpr int kContentWidth = 500;
+constexpr int kContentWidth = 800;
 constexpr int kLogoSize = 72;
-constexpr int kRecentHeight = 220;
+constexpr int kRecentHeight = 280;
 constexpr int kTitleScale = 2;
 constexpr int kRecentLimit = 30;
 const QString kPinMark = QStringLiteral("★ ");
 
 QPushButton* actionButton(QWidget* parent, const QString& text) {
     auto* button = new QPushButton(text, parent);
-    button->setMinimumHeight(2 * uiUnit());
+    button->setMinimumHeight(scaled(36));
     return button;
 }
 
@@ -48,13 +48,26 @@ WelcomePage::WelcomePage(QWidget* parent)
 
     auto* content = new QWidget(this);
     content->setMaximumWidth(scaled(kContentWidth));
-    auto* stack = new QVBoxLayout(content);
-    stack->setSpacing(uiUnit());
-    stack->addWidget(createActions());
+    auto* columns = new QHBoxLayout(content);
+    columns->setSpacing(scaled(32));
+    columns->addWidget(createActions(), 2);
+    auto* panel = new QWidget(content);
+    panel->setAutoFillBackground(true);
+    panel->setBackgroundRole(QPalette::Base);
+    auto* stack = new QVBoxLayout(panel);
+    const int padding = scaled(22);
+    stack->setContentsMargins(padding, padding, padding, padding);
+    stack->setSpacing(scaled(10));
+    recentTitle_ = new QLabel(tr("Recent projects"), panel);
+    QFont heading = font();
+    heading.setBold(true);
+    recentTitle_->setFont(heading);
+    stack->addWidget(recentTitle_);
     stack->addWidget(filter_);
     stack->addWidget(projects_, 1);
-    stack->addWidget(createCustomizeMenu(), 0, Qt::AlignHCenter);
-    stack->addWidget(createPythonNotice());
+    preferences_ = createPreferences();
+    stack->addWidget(preferences_, 1);
+    columns->addWidget(panel, 3);
     auto* layout = new QVBoxLayout(this);
     layout->addStretch();
     auto* row = new QHBoxLayout;
@@ -62,6 +75,7 @@ WelcomePage::WelcomePage(QWidget* parent)
     row->addWidget(content, 1);
     row->addStretch();
     layout->addLayout(row);
+    layout->addWidget(createPythonNotice(), 0, Qt::AlignHCenter);
     layout->addStretch();
 
     connect(filter_, &QLineEdit::returnPressed, this, [this] {
@@ -96,7 +110,7 @@ QWidget* WelcomePage::createActions() {
     layout->addWidget(title, 0, Qt::AlignHCenter);
     layout->addWidget(new QLabel(QStringLiteral(JEDITOR_VERSION), column), 0, Qt::AlignHCenter);
     layout->addSpacing(uiUnit());
-    auto* actions = new QHBoxLayout;
+    auto* actions = new QVBoxLayout;
     layout->addLayout(actions);
     const auto add = [this, column, actions](const QString& text, auto signal) {
         QPushButton* button = actionButton(column, text);
@@ -112,22 +126,25 @@ QWidget* WelcomePage::createActions() {
         "QPushButton:pressed { background: palette(base); color: palette(text); }"));
     add(tr("New Project…"), &WelcomePage::newProjectRequested);
     add(tr("Get from VCS…"), &WelcomePage::cloneRequested);
+    auto* settings = actionButton(column, tr("All settings…"));
+    settings->setFlat(true);
+    connect(settings, &QPushButton::clicked, this, [this] { emit settingsRequested(QString()); });
+    layout->addWidget(settings);
     return column;
 }
 
-QWidget* WelcomePage::createCustomizeMenu() {
-    auto* customize = actionButton(this, tr("Customize"));
-    customize->setFlat(true);
-    auto* menu = new QMenu(customize);
-    customize->setMenu(menu);
-    // 自訂的捷徑直接開到設定的對應頁面 / Customize shortcuts open the matching Settings page.
+QWidget* WelcomePage::createPreferences() {
+    auto* panel = new QWidget(this);
+    auto* layout = new QVBoxLayout(panel);
+    layout->setContentsMargins(0, 0, 0, 0);
     for (const auto& [text, page] : {std::pair{tr("Color theme and font size…"), tr("Appearance")},
                                      std::pair{tr("Interface language…"), tr("General")},
-                                     std::pair{tr("Keymap…"), tr("Keymap")},
-                                     std::pair{tr("All settings…"), QString()}}) {
-        menu->addAction(text, this, [this, page] { emit settingsRequested(page); });
+                                     std::pair{tr("Keymap…"), tr("Keymap")}}) {
+        auto* button = actionButton(panel, text);
+        connect(button, &QPushButton::clicked, this, [this, page] { emit settingsRequested(page); });
+        layout->addWidget(button);
     }
-    return customize;
+    return panel;
 }
 
 QWidget* WelcomePage::createPythonNotice() {
@@ -172,6 +189,8 @@ void WelcomePage::refresh() {
         item->setToolTip(QDir::toNativeSeparators(root));
     }
     const bool hasProjects = projects_->count() > 0;
+    preferences_->setVisible(!hasProjects);
+    recentTitle_->setText(hasProjects ? tr("Recent projects") : tr("Customize"));
     filter_->setVisible(hasProjects);
     projects_->setVisible(hasProjects);
     filter_->clear();
