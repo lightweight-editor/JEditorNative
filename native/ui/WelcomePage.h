@@ -2,6 +2,8 @@
 
 #include <QWidget>
 
+class QLabel;
+class QPushButton;
 class QLineEdit;
 class QListWidget;
 class QListWidgetItem;
@@ -32,11 +34,15 @@ signals:
 
 private:
     QWidget* createActions();
+    QWidget* createCustomizeMenu();
+    QWidget* createPythonNotice();
     void applyFilter();
     void showItemMenu(const QPoint& position);
     void togglePin(const QString& root);
     void removeFromList(const QString& root);
 
+    QLabel* logo_ = nullptr;
+    QPushButton* open_ = nullptr;
     QLineEdit* filter_;
     QListWidget* projects_;
     QWidget* pythonNotice_ = nullptr;
