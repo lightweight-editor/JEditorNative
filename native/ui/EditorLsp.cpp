@@ -6,6 +6,7 @@
 #include "core/LspClient.h"
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
+#include "ui/LinterLsp.h"
 #include "ui/LspManager.h"
 #include "ui/TextActions.h"
 
@@ -77,6 +78,10 @@ EditorLsp::EditorLsp(CodeEditor* editor, LspManager* manager)
         }
     });
     attach(manager_->clientFor(editor_->languageId()));
+    // 第二個伺服器（Python 的 ruff）跟著同一個編輯器；它的修正經由這裡送到視窗
+    // The second server (ruff for Python) follows the same editor; its fixes reach the window through here.
+    auto* linter = new LinterLsp(editor_, manager_);
+    connect(linter, &LinterLsp::workspaceEditRequested, this, &EditorLsp::workspaceEditRequested);
     editor_->setDiagnostics(manager_->diagnostics(editor_->filePath()));
     setupSignatureHelp();
 }

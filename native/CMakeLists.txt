@@ -23,6 +23,8 @@ add_library(jeditor_core STATIC
     core/ConsoleInput.cpp
     core/ProcessList.cpp
     core/TestRunnerScript.cpp
+    core/RopeBridge.cpp
+    core/CodeInspection.cpp
     core/AnsiText.cpp
     core/JsonTranslator.cpp
     core/Packages.cpp
@@ -67,6 +69,7 @@ add_library(jeditor_syntax STATIC
     syntax/HighlightQuery.cpp
     syntax/TreeSitterHighlighter.cpp
     syntax/RuleHighlighter.cpp
+    syntax/PythonClassInfo.cpp
     syntax/SyntaxOutline.cpp
     syntax/SyntaxSelection.cpp
 )
@@ -123,6 +126,13 @@ add_library(jeditor_ui STATIC
     ui/LocalHistoryDialog.cpp
     ui/MainWindowTools.cpp
     ui/SettingsDialog.cpp
+    ui/LinterLsp.cpp
+    ui/EditorLspRefactor.cpp
+    ui/RefactorDialogs.cpp
+    ui/RefactorIntegration.cpp
+    ui/RefactorFiles.cpp
+    ui/RefactorCleanup.cpp
+    ui/MainWindowRefactor.cpp
     ui/AdaptiveStyle.cpp
     ui/InterpreterPage.cpp
     i18n/i18n.qrc

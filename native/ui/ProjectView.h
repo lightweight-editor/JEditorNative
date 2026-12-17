@@ -46,6 +46,8 @@ signals:
     void pathRenamed(const QString& oldPath, const QString& newPath);
     void pathDeleted(const QString& path);
     void message(const QString& text);
+    /// 重構要求："copy"、"rename_module"、"move_module"、"safe_delete" / A refactoring request.
+    void refactorRequested(const QString& kind, const QString& path);
 
 protected:
     void contextMenuEvent(QContextMenuEvent* event) override;
@@ -57,6 +59,9 @@ private:
     QString directoryFor(const QString& path) const;
     void addCreateActions(QMenu* menu, const QString& directory);
     void addPathActions(QMenu* menu, const QString& path);
+    void addRefactorActions(QMenu* menu, const QString& path);
+    bool handleRefactorKey(QKeyEvent* event, const QString& path);
+    static bool isPythonModule(const QString& path);
     void createFile(const QString& directory, const QString& suffix);
     void createDirectory(const QString& directory);
     void renamePath(const QString& path);

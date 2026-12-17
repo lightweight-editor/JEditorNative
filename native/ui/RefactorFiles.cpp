@@ -1,0 +1,185 @@
+// RefactorIntegration 的安全刪除與檔案複製，以及專案樹的重構要求。
+// Safe Delete, file copy and the project tree's refactoring requests of RefactorIntegration.
+
+#include "ui/RefactorIntegration.h"
+
+#include "core/TextSearch.h"
+#include "syntax/PythonClassInfo.h"
+#include "ui/CodeEditor.h"
+#include "ui/EditorLsp.h"
+
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
+#include <QInputDialog>
+#include <QMessageBox>
+#include <QPointer>
+#include <QRegularExpression>
+#include <QTextBlock>
+
+namespace je {
+
+namespace {
+
+// 刪掉定義時一起帶走它後面的空行，最多兩行（PEP 8 的頂層間距）
+// Deleting a definition also takes up to two blank lines after it (PEP 8's top-level spacing).
+constexpr int kTrailingBlankLines = 2;
+
+bool copyRecursively(const QString& source, const QString& target) {
+    if (QFileInfo(source).isFile()) {
+        return QFile::copy(source, target);
+    }
+    if (!QDir().mkpath(target)) {
+        return false;
+    }
+    QDirIterator it(source, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden);
+    while (it.hasNext()) {
+        const QString path = it.next();
+        if (!copyRecursively(path, QDir(target).filePath(it.fileName()))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+QList<LspLocation> hitsToLocations(const QList<SearchHit>& hits, const QString& root) {
+    QList<LspLocation> locations;
+    for (const SearchHit& hit : hits) {
+        const LspPosition start{hit.line, hit.column};
+        locations.append({QDir(root).filePath(hit.path), {start, {hit.line, hit.column + hit.length}}});
+    }
+    return locations;
+}
+
+}  // namespace
+
+void RefactorIntegration::onProjectTreeRequest(const QString& kind, const QString& path) {
+    if (kind == QStringLiteral("rename_module")) {
+        renameModule(path);
+    } else if (kind == QStringLiteral("move_module")) {
+        moveModule(path);
+    } else if (kind == QStringLiteral("safe_delete")) {
+        safeDeleteFile(path);
+    } else if (kind == QStringLiteral("copy")) {
+        copyPath(path);
+    }
+}
+
+void RefactorIntegration::safeDelete() {
+    CodeEditor* editor = hooks_.currentEditor();
+    EditorLsp* lsp = editor != nullptr ? hooks_.lspFor(editor) : nullptr;
+    if (editor == nullptr || editor->languageId() != QStringLiteral("python")) {
+        emit message(tr("Safe Delete works on Python definitions"));
+        return;
+    }
+    const QTextCursor cursor = editor->textCursor();
+    const int line = cursor.blockNumber();
+    const int column = cursor.positionInBlock();
+    const std::optional<DefinitionSpan> span = pythonDefinitionAt(editor->currentText(), line, column);
+    if (!span) {
+        emit message(tr("Put the caret on the name of a function, class or variable"));
+        return;
+    }
+    const QPointer<CodeEditor> guard(editor);
+    const auto decide = [this, guard, line, column, name = span->name](const QList<LspLocation>& usages) {
+        if (guard == nullptr) {
+            return;
+        }
+        if (!usages.isEmpty()) {
+            hooks_.showUsages(tr("Usages of %1").arg(name), usages);
+            const auto answer = QMessageBox::question(
+                window_, tr("Safe Delete"), tr("%1 has %n usage(s), listed in the Usages panel.\nDelete it anyway?", nullptr,
+                                               static_cast<int>(usages.size())).arg(name));
+            if (answer != QMessageBox::Yes) {
+                return;
+            }
+        }
+        deleteDefinition(guard, line, column);
+    };
+    // 沒有語言伺服器時無法確認用法：直接問 / Without a language server usages cannot be checked: ask directly.
+    if (lsp == nullptr || !lsp->requestReferences(cursor.position(), decide)) {
+        if (QMessageBox::question(window_, tr("Safe Delete"),
+                                  tr("Usages of %1 cannot be checked without a language server. Delete it?").arg(span->name))
+            == QMessageBox::Yes) {
+            deleteDefinition(editor, line, column);
+        }
+    }
+}
+
+void RefactorIntegration::deleteDefinition(CodeEditor* editor, int line, int column) {
+    // 重新找一次：等待用法時文件可能改過 / Look it up again: the document may have changed while usages were found.
+    const std::optional<DefinitionSpan> span = pythonDefinitionAt(editor->currentText(), line, column);
+    if (!span) {
+        return;
+    }
+    QTextDocument* document = editor->document();
+    int last = span->lastLine;
+    for (int extra = 0; extra < kTrailingBlankLines; ++extra) {
+        const QTextBlock next = document->findBlockByNumber(last + 1);
+        if (!next.isValid() || !next.text().trimmed().isEmpty()) {
+            break;
+        }
+        ++last;
+    }
+    const QTextBlock first = document->findBlockByNumber(span->firstLine);
+    const QTextBlock end = document->findBlockByNumber(last + 1);
+    QTextCursor cursor(document);
+    cursor.setPosition(first.position());
+    cursor.setPosition(end.isValid() ? end.position() : document->characterCount() - 1, QTextCursor::KeepAnchor);
+    cursor.removeSelectedText();
+    emit message(tr("Deleted %1").arg(span->name));
+}
+
+void RefactorIntegration::safeDeleteFile(const QString& path) {
+    const QFileInfo info(path);
+    const QString module = info.isDir() ? info.fileName() : info.completeBaseName();
+    const QString root = hooks_.projectRoot();
+    // 找 import 這個模組的地方；用背景執行緒的全專案搜尋 / Look for imports of the module with the background project search.
+    const QRegularExpression pattern(QStringLiteral(R"re(\b(?:import|from)\s+[\w.]*\b%1\b)re")
+                                         .arg(QRegularExpression::escape(module)));
+    auto* search = new ProjectSearch(this);
+    connect(search, &ProjectSearch::finished, this, [this, search, path, root, info](const QList<SearchHit>& hits) {
+        search->deleteLater();
+        if (!hits.isEmpty()) {
+            hooks_.showUsages(tr("Imports of %1").arg(info.fileName()), hitsToLocations(hits, root));
+        }
+        const QString question = hits.isEmpty()
+                                     ? tr("Nothing imports %1. Move it to the Recycle Bin?").arg(info.fileName())
+                                     : tr("%1 is imported in %n place(s), listed in the Usages panel.\nDelete it anyway?",
+                                          nullptr, static_cast<int>(hits.size())).arg(info.fileName());
+        if (QMessageBox::question(window_, tr("Safe Delete"), question) == QMessageBox::Yes && QFile::moveToTrash(path)) {
+            hooks_.pathDeleted(info.absoluteFilePath());
+        }
+    });
+    search->start(root, hooks_.projectFiles(), pattern);
+}
+
+void RefactorIntegration::copyPath(const QString& path) {
+    const QFileInfo info(path);
+    const QString suggestion = info.isDir() ? info.fileName() + QStringLiteral("_copy")
+                                            : info.completeBaseName() + QStringLiteral("_copy.") + info.suffix();
+    bool accepted = false;
+    const QString name = QInputDialog::getText(window_, tr("Copy"), tr("New name (may include sub-folders):"),
+                                               QLineEdit::Normal, suggestion, &accepted)
+                             .trimmed();
+    if (!accepted || name.isEmpty()) {
+        return;
+    }
+    const QString target = info.dir().filePath(name);
+    if (QFileInfo::exists(target)) {
+        QMessageBox::warning(window_, tr("Copy"), tr("%1 already exists.").arg(name));
+        return;
+    }
+    QDir().mkpath(QFileInfo(target).absolutePath());
+    if (!copyRecursively(path, target)) {
+        QMessageBox::warning(window_, tr("Copy"), tr("Could not copy %1.").arg(info.fileName()));
+        return;
+    }
+    if (QFileInfo(target).isFile()) {
+        hooks_.openFile(target);
+    }
+    emit message(tr("Copied to %1").arg(QDir::toNativeSeparators(target)));
+}
+
+}  // namespace je

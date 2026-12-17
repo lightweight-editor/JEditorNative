@@ -29,6 +29,11 @@ inline constexpr char kProjectOpenFiles[] = "openFiles";
 inline constexpr char kProjectCurrentFile[] = "currentFile";
 inline constexpr char kProjectExcluded[] = "excluded";
 inline constexpr char kProjectInterpreter[] = "interpreter";
+// 和主要語言伺服器並行的檢查伺服器指令；空白用預設，"none" 停用（目前只有 Python 的 ruff server）
+// The linting server run beside a language's primary server; empty uses the default, "none" turns it
+// off (only ruff server for Python so far).
+inline constexpr char kLinterPrefix[] = "linter/";
+inline constexpr char kLinterDisabled[] = "none";
 /// 每個專案的中斷點，放在 projectKey() 底下 / Each project's breakpoints, under projectKey().
 inline constexpr char kBreakpoints[] = "breakpoints";
 inline constexpr char kTerminalShell[] = "terminal/shell";

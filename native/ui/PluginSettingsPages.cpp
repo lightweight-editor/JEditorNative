@@ -5,6 +5,7 @@
 #include "core/Settings.h"
 #include "syntax/RuleHighlighter.h"
 
+#include <QCheckBox>
 #include <QDesktopServices>
 #include <QDir>
 #include <QDirIterator>
@@ -149,7 +150,14 @@ void PluginsSettingsPage::installFromFolder() {
     populate();
 }
 
-LanguagesSettingsPage::LanguagesSettingsPage(QWidget* parent) : SettingsPage(parent), table_(new QTableWidget(this)) {
+LanguagesSettingsPage::LanguagesSettingsPage(QWidget* parent)
+    : SettingsPage(parent),
+      table_(new QTableWidget(this)),
+      ruffLinter_(new QCheckBox(tr("Also run ruff server for Python files (PEP 8, unused names, naming and import checks "
+                                   "with quick fixes, like PyCharm's inspections)"),
+                                this)) {
+    ruffLinter_->setChecked(openSettings()->value(QLatin1StringView(settings_keys::kLinterPrefix) + QStringLiteral("python"))
+                                .toString() != QLatin1StringView(settings_keys::kLinterDisabled));
     table_->setColumnCount(kLanguageColumns);
     table_->setHorizontalHeaderLabels({tr("Language"), tr("Files"), tr("Plugin"), tr("Language server command")});
     table_->verticalHeader()->hide();
@@ -159,6 +167,7 @@ LanguagesSettingsPage::LanguagesSettingsPage(QWidget* parent) : SettingsPage(par
                                     "(see the tooltip). Commands are split by quoting rules, never run through a shell."),
                                  this));
     layout->addWidget(table_, 1);
+    layout->addWidget(ruffLinter_);
     populate();
 }
 
@@ -195,6 +204,12 @@ void LanguagesSettingsPage::populate() {
 
 void LanguagesSettingsPage::apply() {
     const std::unique_ptr<QSettings> settings = openSettings();
+    const QString linterKey = QLatin1StringView(settings_keys::kLinterPrefix) + QStringLiteral("python");
+    if (ruffLinter_->isChecked()) {
+        settings->remove(linterKey);
+    } else {
+        settings->setValue(linterKey, QLatin1StringView(settings_keys::kLinterDisabled));
+    }
     for (int row = 0; row < table_->rowCount(); ++row) {
         const QString key = QLatin1StringView(settings_keys::kServerPrefix)
                             + table_->item(row, kLanguageName)->data(kIdRole).toString();

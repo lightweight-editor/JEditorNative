@@ -42,6 +42,7 @@ class TerminalWidget;
 class EditingTools;
 class PlotsPanel;
 class ProjectView;
+class RefactorIntegration;
 class StructurePanel;
 class TestsPanel;
 class TodoPanel;
@@ -287,6 +288,9 @@ private:
     QPointer<QDockWidget> lastToolDock_;
     QByteArray defaultLayout_;
     QByteArray layoutBeforeMaximize_;
+    // 重構與程式碼整理（MainWindowRefactor.cpp）/ Refactoring and code clean-up (MainWindowRefactor.cpp).
+    void createRefactoring();
+    RefactorIntegration* refactor_ = nullptr;
 };
 
 }  // namespace je

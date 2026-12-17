@@ -9,3 +9,6 @@ basedpyright==1.40.2
 # 除錯轉接器：編輯器的 Debug 用，也給 test_debug_integration 用
 # The debug adapter: used by the editor's Debug and by test_debug_integration.
 debugpy==1.8.22
+# 重構：Refactor 選單的抽出、內聯、改簽名、搬移用 rope；也給 test_refactor_integration 用
+# Refactoring: rope does extract, inline, change signature and move; also used by test_refactor_integration.
+rope==1.16.0

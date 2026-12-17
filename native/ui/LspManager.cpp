@@ -6,8 +6,21 @@
 #include "core/Settings.h"
 
 #include <QFileInfo>
+#include <QProcess>
 
 namespace je {
+
+namespace {
+
+// 各語言預設的檢查伺服器（目前只有 Python 的 ruff）/ The default linter of each language; only ruff for Python so far.
+QList<QStringList> defaultLinterCandidates(const QString& languageId) {
+    if (languageId == QStringLiteral("python")) {
+        return {{QStringLiteral("ruff"), QStringLiteral("server")}};
+    }
+    return {};
+}
+
+}  // namespace
 
 LspManager::LspManager(QObject* parent) : QObject(parent) {}
 
@@ -16,7 +29,11 @@ LspManager::~LspManager() {
     for (LspClient* client : std::as_const(clients_)) {
         delete client;
     }
+    for (LspClient* client : std::as_const(linters_)) {
+        delete client;
+    }
     clients_.clear();
+    linters_.clear();
 }
 
 void LspManager::setProjectRoot(const QString& root) {
@@ -26,8 +43,10 @@ void LspManager::setProjectRoot(const QString& root) {
     stopAll();
     root_ = root;
     unavailable_.clear();
+    lintersUnavailable_.clear();
     const QStringList paths = diagnosticPaths_.values();
     diagnostics_.clear();
+    linterDiagnostics_.clear();
     diagnosticPaths_.clear();
     for (const QString& path : paths) {
         emit diagnosticsChanged(path);
@@ -36,17 +55,20 @@ void LspManager::setProjectRoot(const QString& root) {
 }
 
 void LspManager::stopAll() {
-    for (LspClient* client : std::as_const(clients_)) {
-        client->disconnect(this);
-        client->stop();
-        client->deleteLater();
+    for (QHash<QString, LspClient*>* group : {&clients_, &linters_}) {
+        for (LspClient* client : std::as_const(*group)) {
+            client->disconnect(this);
+            client->stop();
+            client->deleteLater();
+        }
+        group->clear();
     }
-    clients_.clear();
 }
 
 void LspManager::restartAll() {
     stopAll();
     unavailable_.clear();
+    lintersUnavailable_.clear();
     emit statusChanged(statusText());
 }
 
@@ -61,6 +83,70 @@ QStringList LspManager::resolveCommand(const QString& languageId) const {
     return resolveServerCommand(defaultServerCandidates(languageId), finder);
 }
 
+QStringList LspManager::resolveLinterCommand(const QString& languageId) const {
+    const QString setting =
+        openSettings()->value(QLatin1StringView(settings_keys::kLinterPrefix) + languageId).toString().trimmed();
+    if (setting == QLatin1StringView(settings_keys::kLinterDisabled)) {
+        return {};
+    }
+    const QStringList searchDirs = virtualEnvBinDirs(root_);
+    const ProgramFinder finder = [&searchDirs](const QString& program) { return findProgram(program, searchDirs); };
+    const QList<QStringList> candidates =
+        setting.isEmpty() ? defaultLinterCandidates(languageId) : QList<QStringList>{QProcess::splitCommand(setting)};
+    return resolveServerCommand(candidates, finder);
+}
+
+void LspManager::storeDiagnostics(const QString& path, const QJsonArray& array, bool linter) {
+    const QString key = pathKey(path);
+    QHash<QString, QList<Diagnostic>>& store = linter ? linterDiagnostics_ : diagnostics_;
+    const QList<Diagnostic> parsed = parseDiagnostics(array);
+    if (parsed.isEmpty()) {
+        store.remove(key);
+    } else {
+        store.insert(key, parsed);
+    }
+    if (diagnostics_.contains(key) || linterDiagnostics_.contains(key)) {
+        diagnosticPaths_.insert(key, path);
+    } else {
+        diagnosticPaths_.remove(key);
+    }
+    emit diagnosticsChanged(path);
+}
+
+LspClient* LspManager::startClient(const QString& languageId, const QStringList& command, bool linter) {
+    auto* client = new LspClient(this);
+    connect(client, &LspClient::logMessage, this, &LspManager::log);
+    connect(client, &LspClient::workspaceEditRequested, this, &LspManager::workspaceEditRequested);
+    connect(client, &LspClient::ready, this, [this] { emit statusChanged(statusText()); });
+    connect(client, &LspClient::diagnosticsPublished, this,
+            [this, linter](const QString& path, const QJsonArray& array) { storeDiagnostics(path, array, linter); });
+    connect(client, &LspClient::stopped, this, [this, languageId, client, linter](bool crashed) {
+        QHash<QString, LspClient*>& group = linter ? linters_ : clients_;
+        if (group.value(languageId) != client) {
+            return;
+        }
+        group.remove(languageId);
+        client->deleteLater();
+        if (crashed) {
+            // 當掉的伺服器不自動重啟，免得一直循環；用「重新啟動語言伺服器」重試
+            // A crashed server is not restarted automatically, to avoid a loop; Restart Language Servers retries.
+            if (linter) {
+                lintersUnavailable_.insert(languageId);
+            } else {
+                unavailable_.insert(languageId, tr("server stopped"));
+            }
+            emit log(tr("%1 language server stopped unexpectedly").arg(languageId));
+        }
+        emit statusChanged(statusText());
+    });
+    if (!client->start(command, root_)) {
+        delete client;
+        return nullptr;
+    }
+    emit log(tr("Started %1 for %2").arg(command.join(u' '), languageId));
+    return client;
+}
+
 LspClient* LspManager::clientFor(const QString& languageId) {
     if (languageId.isEmpty() || root_.isEmpty()) {
         return nullptr;
@@ -72,56 +158,45 @@ LspClient* LspManager::clientFor(const QString& languageId) {
         return nullptr;
     }
     const QStringList command = resolveCommand(languageId);
-    if (command.isEmpty()) {
-        unavailable_.insert(languageId, tr("no language server found"));
-        emit statusChanged(statusText());
-        return nullptr;
-    }
-    auto* client = new LspClient(this);
-    connect(client, &LspClient::logMessage, this, &LspManager::log);
-    connect(client, &LspClient::workspaceEditRequested, this, &LspManager::workspaceEditRequested);
-    connect(client, &LspClient::ready, this, [this] { emit statusChanged(statusText()); });
-    connect(client, &LspClient::diagnosticsPublished, this, [this](const QString& path, const QJsonArray& array) {
-        const QString key = pathKey(path);
-        const QList<Diagnostic> parsed = parseDiagnostics(array);
-        if (parsed.isEmpty()) {
-            diagnostics_.remove(key);
-            diagnosticPaths_.remove(key);
-        } else {
-            diagnostics_.insert(key, parsed);
-            diagnosticPaths_.insert(key, path);
-        }
-        emit diagnosticsChanged(path);
-    });
-    connect(client, &LspClient::stopped, this, [this, languageId, client](bool crashed) {
-        if (clients_.value(languageId) != client) {
-            return;
-        }
-        clients_.remove(languageId);
-        client->deleteLater();
-        if (crashed) {
-            // 當掉的伺服器不自動重啟，免得一直循環；用「重新啟動語言伺服器」重試
-            // A crashed server is not restarted automatically, to avoid a loop; Restart Language Servers retries.
-            unavailable_.insert(languageId, tr("server stopped"));
-            emit log(tr("%1 language server stopped unexpectedly").arg(languageId));
-        }
-        emit statusChanged(statusText());
-    });
-    if (!client->start(command, root_)) {
-        delete client;
-        unavailable_.insert(languageId, tr("could not start %1").arg(QFileInfo(command.first()).fileName()));
+    LspClient* client = command.isEmpty() ? nullptr : startClient(languageId, command, false);
+    if (client == nullptr) {
+        unavailable_.insert(languageId, command.isEmpty() ? tr("no language server found")
+                                                          : tr("could not start %1").arg(QFileInfo(command.first()).fileName()));
         emit statusChanged(statusText());
         return nullptr;
     }
     clients_.insert(languageId, client);
-    emit log(tr("Started %1 for %2").arg(command.join(u' '), languageId));
     emit statusChanged(statusText());
     emit clientStarted(languageId, client);
     return client;
 }
 
+LspClient* LspManager::linterFor(const QString& languageId) {
+    if (languageId.isEmpty() || root_.isEmpty()) {
+        return nullptr;
+    }
+    if (LspClient* existing = linters_.value(languageId)) {
+        return existing;
+    }
+    if (lintersUnavailable_.contains(languageId)) {
+        return nullptr;
+    }
+    const QStringList command = resolveLinterCommand(languageId);
+    LspClient* client = command.isEmpty() ? nullptr : startClient(languageId, command, true);
+    if (client == nullptr) {
+        // 沒裝 ruff 很正常，不必當成錯誤顯示 / Not having ruff is normal and not shown as an error.
+        lintersUnavailable_.insert(languageId);
+        return nullptr;
+    }
+    linters_.insert(languageId, client);
+    emit statusChanged(statusText());
+    emit linterStarted(languageId, client);
+    return client;
+}
+
 QList<Diagnostic> LspManager::diagnostics(const QString& path) const {
-    return diagnostics_.value(pathKey(path));
+    const QString key = pathKey(path);
+    return diagnostics_.value(key) + linterDiagnostics_.value(key);
 }
 
 QStringList LspManager::diagnosedPaths() const {
@@ -131,8 +206,12 @@ QStringList LspManager::diagnosedPaths() const {
 QString LspManager::statusText() const {
     QStringList parts;
     for (auto it = clients_.cbegin(); it != clients_.cend(); ++it) {
-        parts.append(QStringLiteral("%1: %2%3").arg(it.key(), it.value()->serverName(),
-                                                    it.value()->isReady() ? QString() : tr(" (starting)")));
+        QString text = QStringLiteral("%1: %2%3").arg(it.key(), it.value()->serverName(),
+                                                      it.value()->isReady() ? QString() : tr(" (starting)"));
+        if (const LspClient* linter = linters_.value(it.key())) {
+            text += QStringLiteral(" + ") + linter->serverName();
+        }
+        parts.append(text);
     }
     for (auto it = unavailable_.cbegin(); it != unavailable_.cend(); ++it) {
         parts.append(QStringLiteral("%1: %2").arg(it.key(), it.value()));

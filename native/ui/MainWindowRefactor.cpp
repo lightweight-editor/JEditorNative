@@ -1,0 +1,54 @@
+// MainWindow 與重構、程式碼整理功能的連接（RefactorIntegration）。
+// How MainWindow connects to the refactoring and clean-up features (RefactorIntegration).
+
+#include "ui/MainWindow.h"
+
+#include "core/FileIndex.h"
+#include "ui/CodeEditor.h"
+#include "ui/EditorLsp.h"
+#include "ui/ProblemsPanel.h"
+#include "ui/ProjectView.h"
+#include "ui/RefactorIntegration.h"
+
+#include <QStatusBar>
+#include <QTabWidget>
+
+namespace je {
+
+namespace {
+
+constexpr int kStatusMessageMs = 5000;
+
+}  // namespace
+
+void MainWindow::createRefactoring() {
+    RefactorIntegration::Hooks hooks;
+    hooks.currentEditor = [this] { return currentEditor(); };
+    hooks.lspFor = [](CodeEditor* editor) { return editor->findChild<EditorLsp*>(QString(), Qt::FindDirectChildrenOnly); };
+    hooks.editorForPath = [this](const QString& path) { return editorForPath(path); };
+    hooks.applyEdits = [this](const QHash<QString, QList<LspTextEdit>>& edits) { applyWorkspaceEdit(edits); };
+    hooks.saveAll = [this] { return saveAll(); };
+    hooks.interpreter = [this] { return projectInterpreter(); };
+    hooks.projectRoot = [this] { return projectRoot_; };
+    hooks.projectFiles = [this] { return fileIndex_->files(); };
+    hooks.excludedFolders = [this] { return projectTree_->excluded(); };
+    hooks.pathRenamed = [this](const QString& oldPath, const QString& newPath) { onPathRenamed(oldPath, newPath); };
+    hooks.pathDeleted = [this](const QString& path) { onPathDeleted(path); };
+    hooks.openFile = [this](const QString& path) { openFile(path); };
+    hooks.showUsages = [this](const QString& title, const QList<LspLocation>& locations) { showUsages(title, locations); };
+    hooks.showInspection = [this](const ProblemsByFile& problems, const QStringList&) {
+        problems_->setInspectionResults(problems);
+        showBottomPanel(problems_);
+    };
+    refactor_ = new RefactorIntegration(this, hooks);
+    connect(refactor_, &RefactorIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+    connect(refactor_, &RefactorIntegration::log, this, &MainWindow::appendLog);
+    connect(projectTree_, &ProjectView::refactorRequested, refactor_, &RefactorIntegration::onProjectTreeRequest);
+    connect(problems_, &ProblemsPanel::inspectRequested, refactor_, &RefactorIntegration::inspectCode);
+    // Problems 的「目前檔案」範圍跟著分頁走 / The Problems panel's Current File scope follows the tabs.
+    connect(tabs_, &QTabWidget::currentChanged, this, [this] {
+        problems_->setCurrentFile(currentEditor() != nullptr ? currentEditor()->filePath() : QString());
+    });
+}
+
+}  // namespace je

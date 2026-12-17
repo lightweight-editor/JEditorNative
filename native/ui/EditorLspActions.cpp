@@ -5,6 +5,7 @@
 
 #include "core/LspClient.h"
 #include "ui/CodeEditor.h"
+#include "ui/LinterLsp.h"
 #include "ui/SignatureHelpPopup.h"
 
 #include <QJsonArray>
@@ -83,7 +84,9 @@ void EditorLsp::requestSignatureHelp(const QString& triggerCharacter) {
 }
 
 void EditorLsp::showCodeActions() {
-    if (!ready() || !client_->supports("codeActionProvider")) {
+    LinterLsp* linter = editor_->findChild<LinterLsp*>(QString(), Qt::FindDirectChildrenOnly);
+    const bool primary = ready() && client_->supports("codeActionProvider");
+    if (!primary && (linter == nullptr || !linter->isReady())) {
         emit message(tr("The language server offers no quick fixes"));
         return;
     }
@@ -101,16 +104,31 @@ void EditorLsp::showCodeActions() {
     const QJsonObject params{{"textDocument", documentId()},
                              {"range", toJson(range)},
                              {"context", QJsonObject{{"diagnostics", diagnostics}, {"triggerKind", kTriggerInvoked}}}};
-    client_->request("textDocument/codeAction", params, this, [this](const QJsonValue& result, const QJsonObject& error) {
-        if (!error.isEmpty()) {
-            emit message(error.value("message").toString());
+    // 主要伺服器的修正在前，檢查伺服器（ruff）的接在後面 / The primary server's fixes first, then the linter's (ruff).
+    const auto withLinter = [this, linter, range, diagnostics](QList<CodeActionEntry> actions) {
+        const int primaryCount = static_cast<int>(actions.size());
+        if (linter == nullptr || !linter->isReady()) {
+            chooseCodeAction(actions, primaryCount);
             return;
         }
-        chooseCodeAction(parseCodeActions(result));
+        const QPointer<LinterLsp> guard(linter);
+        linter->requestCodeActions(range, diagnostics, [this, guard, actions, primaryCount](const QList<CodeActionEntry>& more) mutable {
+            if (guard != nullptr) {
+                actions.append(more);
+            }
+            chooseCodeAction(actions, primaryCount);
+        });
+    };
+    if (!primary) {
+        withLinter({});
+        return;
+    }
+    client_->request("textDocument/codeAction", params, this, [withLinter](const QJsonValue& result, const QJsonObject& error) {
+        withLinter(error.isEmpty() ? parseCodeActions(result) : QList<CodeActionEntry>());
     });
 }
 
-void EditorLsp::chooseCodeAction(const QList<CodeActionEntry>& actions) {
+void EditorLsp::chooseCodeAction(const QList<CodeActionEntry>& actions, int primaryCount) {
     if (actions.isEmpty()) {
         emit message(tr("No quick fixes here"));
         return;
@@ -123,7 +141,12 @@ void EditorLsp::chooseCodeAction(const QList<CodeActionEntry>& actions) {
     menu.setActiveAction(menu.actions().constFirst());
     const QPoint where = editor_->viewport()->mapToGlobal(editor_->cursorRect().bottomLeft());
     if (QAction* chosen = menu.exec(where)) {
-        applyCodeAction(actions.at(chosen->data().toInt()));
+        const int index = chosen->data().toInt();
+        if (index < primaryCount) {
+            applyCodeAction(actions.at(index));
+        } else if (auto* linter = editor_->findChild<LinterLsp*>(QString(), Qt::FindDirectChildrenOnly)) {
+            linter->applyCodeAction(actions.at(index));
+        }
     }
 }
 
