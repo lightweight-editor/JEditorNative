@@ -10,6 +10,7 @@
 #include <QString>
 
 #include <functional>
+#include <optional>
 
 class QCompleter;
 class QStandardItemModel;
@@ -41,6 +42,9 @@ public:
     void showDocumentation();
     void goToDefinition(int position);
     int documentVersion() const { return owner_ ? owner_->documentVersion() : version_; }
+    quint64 sessionGeneration() const { return owner_ ? owner_->sessionGeneration() : generation_; }
+    int requestUsageCount(int position, QObject* context, std::function<void(std::optional<int>)> handler);
+    void cancelUsageCount(int requestId, quint64 generation);
     void findUsages(bool includeDeclaration, std::function<void(const QJsonValue&)> receive);
     void rename();
     void format();
@@ -91,6 +95,7 @@ public:
     bool supports(const QString& provider) const;
 
 signals:
+    void sessionChanged();
     void locationRequested(const QString& path, const je::LspPosition& position);
     void workspaceEditRequested(const QHash<QString, QList<je::LspTextEdit>>& edits);
     void message(const QString& text);
@@ -103,6 +108,7 @@ private:
     void attach(LspClient* client);
     void openDocument();
     void closeDocument();
+    void endSession();
     void onChanged(const DocumentChange& change);
     void onReset();
     void onSaved(const QString& path);
@@ -122,6 +128,7 @@ private:
     QString openedPath_;
     bool opened_ = false;
     int version_ = 0;
+    quint64 generation_ = 0;
     QCompleter* completer_;
     QStandardItemModel* model_;
     QList<CompletionEntry> entries_;

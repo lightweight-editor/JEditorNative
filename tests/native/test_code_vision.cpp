@@ -1,7 +1,12 @@
+#include "core/LspClient.h"
+#include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/CodeVisionLayout.h"
 #include "ui/EditorDecorations.h"
+#include "ui/EditorLsp.h"
+#include "ui/LspManager.h"
 
+#include <QFile>
 #include <QScrollBar>
 #include <QTemporaryDir>
 #include <QTextBlock>
@@ -79,6 +84,57 @@ private slots:
         editor.goTo({0, 0});
         checkCursor(&editor, 0);
         checkCursor(&editor, 1);
+    }
+
+    void usageCountsComeFromTheRealServer() {
+        const QString ty = qEnvironmentVariable("JEDITOR_TEST_TY");
+        if (ty.isEmpty()) {
+            QSKIP("Set JEDITOR_TEST_TY to run the live Code Vision test");
+        }
+        auto preferences = je::openSettings();
+        preferences->setValue(QLatin1StringView(je::settings_keys::kServerPrefix) + QStringLiteral("python"),
+                              QStringLiteral("\"%1\" server").arg(ty));
+        preferences->setValue(QLatin1StringView(je::settings_keys::kLinterPrefix) + QStringLiteral("python"),
+                              QLatin1StringView(je::settings_keys::kLinterDisabled));
+        preferences->setValue("editor/codeVision", true);
+        QTemporaryDir project;
+        QFile file(project.filePath("main.py"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("def greet(name):\n    return name\n\ngreet('a')\ngreet('b')\n");
+        file.close();
+        je::LspManager manager;
+        manager.setProjectRoot(project.path());
+        je::EditorDecorations settings({});
+        je::CodeEditor editor;
+        editor.resize(600, 280);
+        QVERIFY(editor.loadFile(file.fileName(), nullptr));
+        auto* lsp = new je::EditorLsp(&editor, &manager);
+        settings.attach(&editor, lsp);
+        editor.show();
+        QTRY_VERIFY_WITH_TIMEOUT(lsp->supports("referencesProvider"), 15000);
+        const auto generation = lsp->sessionGeneration();
+        QVERIFY(generation > 0);
+        bool cancelled = false;
+        const int ticket = lsp->requestUsageCount(4, &editor, [&cancelled](std::optional<int>) { cancelled = true; });
+        QVERIFY(ticket >= 0);
+        lsp->cancelUsageCount(ticket, generation);
+        int received = -1;
+        auto count = [&received](std::optional<int> n) { received = n.value_or(-2); };
+        QVERIFY(lsp->requestUsageCount(4, &editor, count) >= 0);
+        QTRY_COMPARE_WITH_TIMEOUT(received, 2, 5000);
+        QVERIFY(!cancelled);
+        manager.restartAll();
+        auto* replacement = manager.clientFor("python");
+        QVERIFY(replacement);
+        QTRY_VERIFY_WITH_TIMEOUT(lsp->supports("referencesProvider"), 15000);
+        QVERIFY(lsp->sessionGeneration() > generation);
+        received = -1;
+        const int next = lsp->requestUsageCount(4, &editor, count);
+        lsp->cancelUsageCount(next, generation);
+        QTRY_COMPARE_WITH_TIMEOUT(received, 2, 5000);
+        QSignalSpy stopped(replacement, &je::LspClient::stopped);
+        replacement->stop();
+        QTRY_COMPARE_WITH_TIMEOUT(stopped.count(), 1, 5000);
     }
 
     void hiddenEditorsDoNotComputeMethodSeparators() {

@@ -27,7 +27,7 @@ public:
             if (input_.methodSeparators) {
                 result_.separators = pythonDefinitionLines(input_.tree.get());
             }
-            if (input_.spelling || input_.injections) {
+            if (input_.spelling || input_.injections || input_.codeVision) {
                 python();
             }
         } else if (input_.language == "markdown") {
@@ -71,10 +71,24 @@ private:
         return injected;
     }
 
+    void definition(TSNode node) {
+        const auto name = py::field(node, "name");
+        if (py::isNull(name) || ts_node_is_missing(name)) {
+            return;
+        }
+        const auto parent = ts_node_parent(node);
+        const auto point = ts_node_start_point(py::is(parent, "decorated_definition") ? parent : node);
+        result_.definitions.append({static_cast<int>(point.row), static_cast<int>(point.column / py::kBytesPerUnit),
+                                    py::startOf(name)});
+    }
+
     void python() {
         TSTreeCursor cursor = ts_tree_cursor_new(ts_tree_root_node(input_.tree.get()));
         while (!stop_.stop_requested()) {
             const TSNode node = ts_tree_cursor_current_node(&cursor);
+            if (input_.codeVision && (py::is(node, "class_definition") || py::is(node, "function_definition"))) {
+                definition(node);
+            }
             if (py::is(node, "comment") || py::is(node, "string_content")) {
                 prose(py::startOf(node), py::endOf(node));
             } else if (!(py::is(node, "string") && injectString(node)) && ts_tree_cursor_goto_first_child(&cursor)) {

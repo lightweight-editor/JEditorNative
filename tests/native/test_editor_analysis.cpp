@@ -150,6 +150,22 @@ private slots:
         }
     }
 
+    void definitionLinksTargetNamesAboveDecorators() {
+        auto input = python("class Service:\n    @staticmethod\n    async def load():\n        def inner(): pass\n");
+        input.injections = input.spelling = false;
+        QVERIFY(je::analyzeEditor(input).definitions.isEmpty());
+        input.codeVision = true;
+        const auto result = je::analyzeEditor(input);
+        QCOMPARE(result.definitions.size(), 3);
+        QCOMPARE(result.definitions[0].line, 0);
+        QCOMPARE(result.definitions[0].position, input.text.indexOf("Service"));
+        QCOMPARE(result.definitions[1].line, 1);
+        QCOMPARE(result.definitions[1].column, 4);
+        QCOMPARE(result.definitions[1].position, input.text.indexOf("load"));
+        QCOMPARE(result.definitions[2].line, 3);
+        QCOMPARE(result.definitions[2].position, input.text.indexOf("inner"));
+    }
+
     void enforcesLimitsAndCancellation() {
         je::AnalysisSnapshot input;
         input.language = "markdown";

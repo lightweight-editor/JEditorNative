@@ -96,6 +96,7 @@ EditorLsp::EditorLsp(CodeEditor* editor, LspManager* manager, EditorLsp* owner)
 }
 
 EditorLsp::~EditorLsp() {
+    const QSignalBlocker blocker(this);
     closeDocument();
 }
 
@@ -122,20 +123,29 @@ bool EditorLsp::sendRequest(const QString& method, const QJsonValue& params, con
 }
 
 void EditorLsp::attach(LspClient* client) {
-    if (client_) {
-        client_->disconnect(this);
-    }
-    client_ = client;
-    opened_ = false;
-    if (!client || owner_ != nullptr) {
+    // clientFor 啟動時會先發出 clientStarted，再回傳同一個 client。
+    // clientFor emits clientStarted before returning the same client. Open each document only once.
+    if (client == client_) {
+        if (client && !owner_ && !opened_ && client->isReady()) {
+            openDocument();
+        }
         return;
     }
+    if (client_) {
+        disconnect(client_, nullptr, this, nullptr);
+    }
+    endSession();
+    client_ = client;
+    if (!client || owner_) {
+        return;
+    }
+    connect(client, &LspClient::stopped, this, &EditorLsp::endSession);
+    connect(client, &QObject::destroyed, this, &EditorLsp::endSession);
     if (client->isReady()) {
         openDocument();
     } else {
         connect(client, &LspClient::ready, this, &EditorLsp::openDocument, Qt::SingleShotConnection);
     }
-    connect(client, &LspClient::stopped, this, [this] { opened_ = false; });
 }
 
 QJsonObject EditorLsp::documentId() const {
@@ -161,13 +171,45 @@ void EditorLsp::openDocument() {
                                                              {"version", version_},
                                                              {"text", editor_->currentText()}}}});
     opened_ = true;
+    ++generation_;
+    emit sessionChanged();
 }
 
 void EditorLsp::closeDocument() {
     if (opened_ && client_ != nullptr) {
         client_->notify("textDocument/didClose", QJsonObject{{"textDocument", documentId()}});
     }
-    opened_ = false;
+    endSession();
+}
+
+void EditorLsp::endSession() {
+    if (opened_) {
+        opened_ = false;
+        ++generation_;
+        emit sessionChanged();
+    }
+}
+
+int EditorLsp::requestUsageCount(int position, QObject* context, std::function<void(std::optional<int>)> handler) {
+    if (!supports(QStringLiteral("referencesProvider"))) {
+        return -1;
+    }
+    QJsonObject params = positionParams(position);
+    params.insert("context", QJsonObject{{"includeDeclaration", false}});
+    return client_->request("textDocument/references", params, context,
+                            [handler = std::move(handler)](const QJsonValue& result, const QJsonObject& error) {
+        if (!error.isEmpty() || (!result.isArray() && !result.isNull())) {
+            handler(std::nullopt);
+        } else {
+            handler(static_cast<int>(result.toArray().size()));
+        }
+    });
+}
+
+void EditorLsp::cancelUsageCount(int requestId, quint64 generation) {
+    if (client_ && generation == sessionGeneration() && requestId >= 0) {
+        client_->cancelRequest(requestId);
+    }
 }
 
 void EditorLsp::onChanged(const DocumentChange& change) {

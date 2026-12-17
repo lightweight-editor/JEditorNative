@@ -24,6 +24,12 @@ struct SpellingIssue {
     QStringList suggestions;
 };
 
+struct DefinitionSite {
+    int line = 0;
+    int column = 0;
+    int position = 0;
+};
+
 struct AnalysisSnapshot {
     static constexpr int kMaxChars = 128 * 1024;
 
@@ -37,6 +43,7 @@ struct AnalysisSnapshot {
     bool spelling = true;
     bool injections = true;
     bool methodSeparators = false;
+    bool codeVision = false;
     QList<LanguageDefinition> languages;
 };
 
@@ -44,6 +51,7 @@ struct EditorAnalysis {
     static constexpr int kMaxIssues = 100;
     static constexpr int kMaxFragments = 256;
     static constexpr int kMaxTokens = 512;
+    QList<DefinitionSite> definitions;
     QList<int> separators;
     QList<SpellingIssue> issues;
     QList<EmbeddedCode> fragments;
