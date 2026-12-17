@@ -17,6 +17,8 @@
 #include "ui/QuickOpenDialog.h"
 #include "ui/RunPanel.h"
 #include "ui/SearchPanel.h"
+#include "ui/TerminalPanel.h"
+#include "ui/TerminalWidget.h"
 #include "ui/Theme.h"
 
 #include <QApplication>
@@ -34,6 +36,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QProcess>
 #include <QSaveFile>
 #include <QScreen>
 #include <QStatusBar>
@@ -142,6 +145,9 @@ void MainWindow::createDocks() {
     bottomTabs_->addTab(search_, tr("Find"));
     bottomTabs_->addTab(usages_, tr("Usages"));
     bottomTabs_->addTab(debugPanel_, tr("Debug"));
+    terminal_ = new TerminalPanel(this);
+    terminal_->setDefaultShell(QProcess::splitCommand(openSettings()->value(settings_keys::kTerminalShell).toString()));
+    bottomTabs_->addTab(terminal_, tr("Terminal"));
     bottomTabs_->addTab(log_, tr("Log"));
     bottomDock_ = new QDockWidget(tr("Tools"), this);
     bottomDock_->setObjectName("ToolsDock");
@@ -162,6 +168,7 @@ void MainWindow::createDocks() {
                                [this](const QString& path) { openFile(path); }, [this] { return saveAll(); }});
     connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
     connect(git_, &GitIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+    connect(terminal_, &TerminalPanel::locationActivated, this, open);
 }
 
 QAction* MainWindow::addAction(QMenu* menu, const QString& text, const QKeySequence& shortcut,
@@ -341,6 +348,8 @@ void MainWindow::createViewMenu() {
     addAction(view, tr("Problems"), QKeySequence(Qt::ALT | Qt::Key_6), [this] { showBottomPanel(problems_); });
     addAction(view, tr("Usages"), QKeySequence(), [this] { showBottomPanel(usages_); });
     addAction(view, tr("Log"), QKeySequence(), [this] { showBottomPanel(log_); });
+    addAction(view, tr("Terminal"), QKeySequence(Qt::ALT | Qt::Key_F12), [this] { toggleTerminal(); });
+    addAction(view, tr("Python Console"), QKeySequence(), [this] { openPythonConsole(); });
     addAction(view, tr("Hide Tool Panel"), QKeySequence(Qt::SHIFT | Qt::Key_Escape), [this] { bottomDock_->hide(); });
     addAction(view, tr("Hide All Tool Windows"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F12), [this] { toggleAllToolWindows(); });
     view->addSeparator();
@@ -387,6 +396,39 @@ void MainWindow::showBottomPanel(QWidget* panel) {
     bottomTabs_->setCurrentWidget(panel);
 }
 
+void MainWindow::toggleTerminal() {
+    // 像 PyCharm 的 Alt+F12：終端機有焦點時收起來回到編輯器，否則打開並聚焦
+    // Like PyCharm's Alt+F12: hide the terminal and return to the editor when it has focus,
+    // otherwise show and focus it.
+    const bool terminalFocused = terminal_->isAncestorOf(focusWidget());
+    if (bottomDock_->isVisible() && bottomTabs_->currentWidget() == terminal_ && terminalFocused) {
+        bottomDock_->hide();
+        if (CodeEditor* editor = currentEditor()) {
+            editor->setFocus();
+        }
+        return;
+    }
+    showBottomPanel(terminal_);
+    terminal_->focusTerminal();
+}
+
+void MainWindow::openPythonConsole() {
+    QString interpreter = openSettings()->value(settings_keys::kInterpreter).toString();
+    if (interpreter.isEmpty()) {
+        interpreter = findPythonInterpreter(projectRoot_);
+    }
+    if (interpreter.isEmpty()) {
+        QMessageBox::warning(this, tr("Python Console"), tr("No Python interpreter found."));
+        return;
+    }
+    showBottomPanel(terminal_);
+    const QString directory = projectRoot_.isEmpty() ? QDir::currentPath() : projectRoot_;
+    const auto isFile = [](const QString& path) { return QFileInfo(path).isFile(); };
+    const QProcessEnvironment environment =
+        activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_, isFile);
+    terminal_->openCommand({interpreter, QStringLiteral("-i")}, directory, environment, tr("Python Console"));
+}
+
 void MainWindow::appendLog(const QString& text) {
     log_->appendPlainText(text.trimmed());
 }
@@ -427,6 +469,10 @@ void MainWindow::openProject(const QString& root) {
     fileIndex_->rebuild(projectRoot_, excluded);
     projectTree_->setProject(projectRoot_, excluded);
     git_->setProjectRoot(projectRoot_);
+    // 終端機在專案資料夾開，並啟用專案的虛擬環境 / Terminals open in the project with its venv activated.
+    terminal_->setContext(projectRoot_,
+                          activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_,
+                                               [](const QString& path) { return QFileInfo(path).isFile(); }));
     projectDock_->setWindowTitle(QFileInfo(projectRoot_).fileName());
     settings->setValue(settings_keys::kRecentProjects,
                        pushRecent(settings->value(settings_keys::kRecentProjects).toStringList(), projectRoot_, kRecentLimit));

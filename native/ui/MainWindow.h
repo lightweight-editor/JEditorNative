@@ -36,6 +36,7 @@ class ProblemsPanel;
 class ProjectView;
 class RunPanel;
 class SearchPanel;
+class TerminalPanel;
 
 /// 主視窗：專案樹、編輯器分頁、下方工具面板與選單。
 /// The main window: project tree, editor tabs, bottom tool panels and menus.
@@ -78,6 +79,8 @@ private:
     std::function<void()> onEditor(void (CodeEditor::*method)());
     std::function<void()> onLsp(void (EditorLsp::*method)());
     void showBottomPanel(QWidget* panel);
+    void toggleTerminal();
+    void openPythonConsole();
 
     CodeEditor* currentEditor() const;
     EditorLsp* currentLsp() const;
@@ -164,6 +167,7 @@ private:
     SearchPanel* search_ = nullptr;
     LocationsPanel* usages_ = nullptr;
     GitIntegration* git_ = nullptr;
+    TerminalPanel* terminal_ = nullptr;
     QPlainTextEdit* log_ = nullptr;
     QLabel* positionLabel_ = nullptr;
     QLabel* serverLabel_ = nullptr;

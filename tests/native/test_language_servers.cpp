@@ -3,6 +3,7 @@
 #include "core/ProjectRoot.h"
 #include "core/Settings.h"
 
+#include <QDir>
 #include <QSet>
 
 #include <QtTest>
@@ -45,6 +46,21 @@ private slots:
         QVERIFY(found.startsWith(dirs.first()));
         const je::FileExists none = [](const QString&) { return false; };
         QCOMPARE(je::findPythonInterpreter(root, none, {QString(), "C:/Python/python.exe"}), QString("C:/Python/python.exe"));
+    }
+
+    void aTerminalEnvironmentActivatesTheProjectVirtualEnvironment() {
+        const QString root = QStringLiteral("D:/project");
+        QProcessEnvironment base;
+        base.insert("PATH", "C:/Windows");
+        base.insert("PYTHONHOME", "C:/Python");
+        const QString bin = je::virtualEnvBinDirs(root).first();
+        const je::FileExists venv = [&bin](const QString& path) { return path.startsWith(bin); };
+        const QProcessEnvironment activated = je::activatedEnvironment(base, root, venv);
+        QCOMPARE(activated.value("PATH"), QDir::toNativeSeparators(bin) + QDir::listSeparator() + "C:/Windows");
+        QCOMPARE(activated.value("VIRTUAL_ENV"), QDir::toNativeSeparators(root + "/.venv"));
+        QVERIFY(!activated.contains("PYTHONHOME"));
+        const je::FileExists none = [](const QString&) { return false; };
+        QCOMPARE(je::activatedEnvironment(base, root, none), base);
     }
 
     void theProjectRootIsTheNearestFolderWithAMarker() {

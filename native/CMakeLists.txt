@@ -20,6 +20,9 @@ add_library(jeditor_core STATIC
     core/RunConfig.cpp
     core/GitParse.cpp
     core/GitRepository.cpp
+    core/PtyProcess.cpp
+    core/TerminalKeys.cpp
+    core/VtScreen.cpp
 )
 target_include_directories(jeditor_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(jeditor_core PUBLIC JEDITOR_VERSION="${PROJECT_VERSION}")
@@ -59,6 +62,8 @@ add_library(jeditor_ui STATIC
     ui/RunPanel.cpp
     ui/SearchPanel.cpp
     ui/LocationsPanel.cpp
+    ui/TerminalWidget.cpp
+    ui/TerminalPanel.cpp
     ui/LspManager.cpp
     ui/EditorGit.cpp
     ui/DiffView.cpp

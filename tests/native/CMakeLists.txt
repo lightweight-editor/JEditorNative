@@ -25,6 +25,7 @@ jeditor_add_test(test_text_indent jeditor_core)
 jeditor_add_test(test_run_config jeditor_core)
 jeditor_add_test(test_git_parse jeditor_core)
 jeditor_add_test(test_git_repository jeditor_core)
+jeditor_add_test(test_vt_screen jeditor_core)
 jeditor_add_test(test_syntax jeditor_syntax)
 jeditor_add_test(test_code_editor jeditor_ui)
 # 需要真正的語言伺服器；專案 .venv 裡有就用，否則跳過

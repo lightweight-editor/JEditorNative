@@ -29,6 +29,7 @@ inline constexpr char kProjectCurrentFile[] = "currentFile";
 inline constexpr char kProjectExcluded[] = "excluded";
 /// 每個專案的中斷點，放在 projectKey() 底下 / Each project's breakpoints, under projectKey().
 inline constexpr char kBreakpoints[] = "breakpoints";
+inline constexpr char kTerminalShell[] = "terminal/shell";
 }  // namespace settings_keys
 
 /// 開啟專案的方式：每次詢問、一律在新視窗、一律在目前視窗。

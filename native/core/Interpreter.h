@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QProcessEnvironment>
 #include <QString>
 #include <QStringList>
 
@@ -21,5 +22,12 @@ QString findPythonInterpreter(const QString& projectRoot, const FileExists& exis
 
 /// 用真實檔案系統與 PATH 的版本 / The same, against the real file system and PATH.
 QString findPythonInterpreter(const QString& projectRoot);
+
+/// 啟用專案虛擬環境後的環境：設好 VIRTUAL_ENV，並把它的執行檔資料夾放到 PATH 最前面。
+/// 沒有虛擬環境時原樣回傳。
+/// The environment with the project's virtual environment activated: VIRTUAL_ENV set and its
+/// executables folder first on PATH, as PyCharm's terminal does. Unchanged when there is no venv.
+QProcessEnvironment activatedEnvironment(const QProcessEnvironment& base, const QString& projectRoot,
+                                         const FileExists& exists);
 
 }  // namespace je

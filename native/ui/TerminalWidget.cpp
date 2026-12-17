@@ -1,0 +1,627 @@
+#include "ui/TerminalWidget.h"
+
+#include "core/PtyProcess.h"
+#include "core/TerminalKeys.h"
+#include "ui/Theme.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QContextMenuEvent>
+#include <QDir>
+#include <QFileInfo>
+#include <QFontMetrics>
+#include <QInputMethodEvent>
+#include <QKeyEvent>
+#include <QMenu>
+#include <QPainter>
+#include <QRegularExpression>
+#include <QScrollBar>
+#include <QTimer>
+
+#include <algorithm>
+
+namespace je {
+
+namespace {
+
+constexpr int kRepaintDelayMs = 16;
+constexpr int kInitialColumns = 80;
+constexpr int kInitialRows = 24;
+constexpr char32_t kRunLimit = 0x250;  // 拉丁字母以內的字元等寬，可以整段畫 / Latin text is monospaced and drawn as runs.
+constexpr int kCubeStart = 16;
+constexpr int kGrayStart = 232;
+constexpr int kCubeSize = 6;
+constexpr int kCubeFirstLevel = 55;
+constexpr int kCubeLevelStep = 40;
+constexpr int kGrayBase = 8;
+constexpr int kGrayStep = 10;
+constexpr int kBasicColors = 8;
+constexpr int kFontBold = 1;
+constexpr int kFontItalic = 2;
+
+// 與深色主題相配的 16 色（JetBrains 終端機的配色）/ 16 colours matching the dark theme (JetBrains' terminal palette).
+constexpr std::array<QRgb, 16> kAnsiPalette = {
+    0xff000000, 0xfff0524f, 0xff5c962c, 0xffa68a0d, 0xff3993d4, 0xffa771bf, 0xff00a3a3, 0xff808080,
+    0xff595959, 0xffff4050, 0xff4fc414, 0xffe5bf00, 0xff1fb0ff, 0xffed7eed, 0xff00e5e5, 0xffffffff,
+};
+
+int cubeLevel(int value) {
+    return value == 0 ? 0 : kCubeFirstLevel + value * kCubeLevelStep;
+}
+
+QString cellString(char32_t ch) {
+    return QString::fromUcs4(&ch, 1);
+}
+
+}  // namespace
+
+TerminalWidget::TerminalWidget(QWidget* parent)
+    : QAbstractScrollArea(parent),
+      screen_(kInitialColumns, kInitialRows),
+      pty_(new PtyProcess(this)),
+      repaintTimer_(new QTimer(this)) {
+    setFrameShape(QFrame::NoFrame);
+    setFocusPolicy(Qt::StrongFocus);
+    setAttribute(Qt::WA_InputMethodEnabled);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // 每次都畫滿整個區域，不必先清背景 / Every paint covers its whole area, so no background erase first.
+    viewport()->setAttribute(Qt::WA_OpaquePaintEvent);
+    viewport()->setCursor(Qt::IBeamCursor);
+    const QFont base = editorFont();
+    for (int index = 0; index < static_cast<int>(fonts_.size()); ++index) {
+        QFont font = base;
+        font.setBold((index & kFontBold) != 0);
+        font.setItalic((index & kFontItalic) != 0);
+        fonts_[static_cast<std::size_t>(index)] = font;
+    }
+    const QFontMetrics metrics(base);
+    cellWidth_ = std::max(1, metrics.horizontalAdvance(u'M'));
+    cellHeight_ = std::max(1, metrics.height());
+    ascent_ = metrics.ascent();
+    for (std::size_t index = 0; index < palette_.size(); ++index) {
+        palette_[index] = QColor::fromRgb(kAnsiPalette[index]);
+    }
+    repaintTimer_->setSingleShot(true);
+    repaintTimer_->setInterval(kRepaintDelayMs);
+    connect(repaintTimer_, &QTimer::timeout, this, &TerminalWidget::repaintDirty);
+    connect(pty_, &PtyProcess::dataReceived, this, &TerminalWidget::onData);
+    connect(pty_, &PtyProcess::finished, this, &TerminalWidget::onFinished);
+}
+
+TerminalWidget::~TerminalWidget() {
+    // 先結束程式，免得它在元件拆到一半時還送資料過來
+    // End the program first so it cannot deliver data while the widget is half torn down.
+    pty_->disconnect(this);
+    delete pty_;
+}
+
+void TerminalWidget::start(const QStringList& command, const QString& workingDirectory,
+                           const QProcessEnvironment& environment) {
+    pendingCommand_ = command;
+    workingDirectory_ = workingDirectory;
+    environment_ = environment;
+    fallbackTitle_ = command.isEmpty() ? QString() : QFileInfo(command.first()).completeBaseName();
+    QTimer::singleShot(0, this, &TerminalWidget::startPending);
+}
+
+void TerminalWidget::startPending() {
+    if (started_ || pendingCommand_.isEmpty() || !isVisible()) {
+        return;
+    }
+    started_ = true;
+    updateGridSize();
+    QString error;
+    if (!pty_->start(pendingCommand_, workingDirectory_, environment_, screen_.columns(), screen_.rows(), &error)) {
+        feed(QStringLiteral("\x1b[31m%1\x1b[0m\r\n").arg(error));
+        emit finished(-1);
+    }
+}
+
+bool TerminalWidget::isRunning() const {
+    return pty_->isRunning();
+}
+
+QString TerminalWidget::title() const {
+    return screen_.title().isEmpty() ? fallbackTitle_ : screen_.title();
+}
+
+void TerminalWidget::onData(const QByteArray& bytes) {
+    feed(decoder_.decode(bytes));
+}
+
+void TerminalWidget::onFinished(int exitCode) {
+    // 結束後游標藏起來，免得看起來還能輸入 / Hide the cursor afterwards so it does not look like it takes input.
+    feed(tr("\r\n[Process finished with exit code %1]\r\n").arg(exitCode) + QStringLiteral("\x1b[?25l"));
+    emit finished(exitCode);
+}
+
+void TerminalWidget::feed(const QString& text) {
+    screen_.feed(text);
+    const QString replies = screen_.takeReplies();
+    if (!replies.isEmpty()) {
+        pty_->write(replies.toUtf8());
+    }
+    if (screen_.takeTitleChanged()) {
+        emit titleChanged(title());
+    }
+    scheduleRepaint();
+}
+
+void TerminalWidget::scheduleRepaint() {
+    // 大量輸出時合併成每 16 ms 畫一次 / Heavy output is coalesced into one paint per 16 ms.
+    if (!repaintTimer_->isActive()) {
+        repaintTimer_->start();
+    }
+}
+
+void TerminalWidget::repaintDirty() {
+    const bool bottom = atBottom();
+    const DirtyRegion dirty = screen_.takeDirty();
+    const int historyBefore = verticalScrollBar()->maximum();
+    updateScrollBar(bottom);
+    const bool historyChanged = verticalScrollBar()->maximum() != historyBefore;
+    if (dirty.full || historyChanged || !bottom) {
+        if (!dirty.isEmpty() || historyChanged) {
+            viewport()->update();
+        }
+    } else {
+        // 只重畫變動的列與游標前後所在的列 / Only the changed rows and the cursor's old and new rows.
+        int first = std::min(lastCursorRow_, screen_.cursorRow());
+        int last = std::max(lastCursorRow_, screen_.cursorRow());
+        if (!dirty.isEmpty()) {
+            first = std::min(first, dirty.first);
+            last = std::max(last, dirty.last);
+        }
+        viewport()->update(0, first * cellHeight_, viewport()->width(), (last - first + 1) * cellHeight_);
+    }
+    lastCursorRow_ = screen_.cursorRow();
+}
+
+void TerminalWidget::updateScrollBar(bool stickToBottom) {
+    QScrollBar* bar = verticalScrollBar();
+    bar->setPageStep(screen_.rows());
+    bar->setRange(0, screen_.historySize());
+    if (stickToBottom) {
+        bar->setValue(bar->maximum());
+    }
+}
+
+bool TerminalWidget::atBottom() const {
+    return verticalScrollBar()->value() >= verticalScrollBar()->maximum();
+}
+
+void TerminalWidget::scrollToBottom() {
+    verticalScrollBar()->setValue(verticalScrollBar()->maximum());
+}
+
+void TerminalWidget::scrollContentsBy(int, int) {
+    viewport()->update();
+}
+
+void TerminalWidget::updateGridSize() {
+    const int columns = std::max(1, viewport()->width() / cellWidth_);
+    const int rows = std::max(1, viewport()->height() / cellHeight_);
+    if (columns == screen_.columns() && rows == screen_.rows()) {
+        return;
+    }
+    screen_.resize(columns, rows);
+    pty_->resize(columns, rows);
+    updateScrollBar(true);
+    lastCursorRow_ = screen_.cursorRow();
+    viewport()->update();
+}
+
+void TerminalWidget::resizeEvent(QResizeEvent* event) {
+    QAbstractScrollArea::resizeEvent(event);
+    if (started_) {
+        updateGridSize();
+    } else {
+        startPending();
+    }
+}
+
+void TerminalWidget::sendInput(const QByteArray& bytes) {
+    pty_->write(bytes);
+}
+
+// ---- 鍵盤 / Keyboard ----
+
+bool TerminalWidget::keepsIdeShortcut(const QKeyEvent* event) const {
+    // 這些快捷鍵留給 IDE，其他全部送進終端機（PyCharm 的「覆寫 IDE 快捷鍵」）
+    // These stay with the IDE; everything else goes to the terminal, as PyCharm's "override IDE shortcuts".
+    static const QList<QKeyCombination> kept = {
+        QKeyCombination(Qt::ALT, Qt::Key_F12),           QKeyCombination(Qt::CTRL | Qt::SHIFT, Qt::Key_A),
+        QKeyCombination(Qt::SHIFT, Qt::Key_Escape),      QKeyCombination(Qt::CTRL, Qt::Key_Tab),
+        QKeyCombination(Qt::CTRL | Qt::SHIFT, Qt::Key_T), QKeyCombination(Qt::SHIFT, Qt::Key_F10),
+        QKeyCombination(Qt::CTRL | Qt::SHIFT, Qt::Key_F10),
+        QKeyCombination(Qt::CTRL, Qt::Key_F2),           QKeyCombination(Qt::SHIFT, Qt::Key_F9),
+        QKeyCombination(Qt::CTRL | Qt::SHIFT, Qt::Key_F12),
+    };
+    const Qt::KeyboardModifiers modifiers = event->modifiers() & ~Qt::KeypadModifier;
+    const QKeyCombination combination(modifiers, static_cast<Qt::Key>(event->key()));
+    const bool toolWindow = modifiers == Qt::AltModifier && event->key() >= Qt::Key_1 && event->key() <= Qt::Key_9;
+    return toolWindow || kept.contains(combination);
+}
+
+bool TerminalWidget::event(QEvent* event) {
+    if (event->type() == QEvent::ShortcutOverride) {
+        auto* key = static_cast<QKeyEvent*>(event);
+        if (!keepsIdeShortcut(key)) {
+            event->accept();
+            return true;
+        }
+    }
+    return QAbstractScrollArea::event(event);
+}
+
+bool TerminalWidget::focusNextPrevChild(bool) {
+    return false;  // Tab 是給殼層補全用的 / Tab belongs to the shell's completion.
+}
+
+bool TerminalWidget::handleClipboardKey(const QKeyEvent* event) {
+    const Qt::KeyboardModifiers modifiers = event->modifiers() & ~Qt::KeypadModifier;
+    const int key = event->key();
+    const bool control = modifiers == Qt::ControlModifier;
+    const bool controlShift = modifiers == (Qt::ControlModifier | Qt::ShiftModifier);
+    // Ctrl+C 有選取時複製，沒有時送中斷給程式 / Ctrl+C copies a selection, otherwise interrupts the program.
+    if (key == Qt::Key_C && ((control && hasSelection()) || controlShift)) {
+        copySelection();
+        clearSelection();
+        return true;
+    }
+    if ((key == Qt::Key_V && (control || controlShift)) || (key == Qt::Key_Insert && modifiers == Qt::ShiftModifier)) {
+        paste();
+        return true;
+    }
+    if (modifiers == Qt::ShiftModifier && (key == Qt::Key_PageUp || key == Qt::Key_PageDown)) {
+        verticalScrollBar()->triggerAction(key == Qt::Key_PageUp ? QAbstractSlider::SliderPageStepSub
+                                                                 : QAbstractSlider::SliderPageStepAdd);
+        return true;
+    }
+    return false;
+}
+
+void TerminalWidget::keyPressEvent(QKeyEvent* event) {
+    if (handleClipboardKey(event)) {
+        return;
+    }
+    const QByteArray bytes =
+        terminalKeyBytes(event->key(), event->modifiers(), event->text(), screen_.applicationCursorKeys());
+    if (bytes.isEmpty()) {
+        event->ignore();
+        return;
+    }
+    clearSelection();
+    scrollToBottom();
+    sendInput(bytes);
+}
+
+void TerminalWidget::inputMethodEvent(QInputMethodEvent* event) {
+    // 輸入法選好的字直接送出（中文輸入）/ Text committed by an input method is sent as typed (Chinese input).
+    if (!event->commitString().isEmpty()) {
+        scrollToBottom();
+        sendInput(event->commitString().toUtf8());
+    }
+    event->accept();
+}
+
+QVariant TerminalWidget::inputMethodQuery(Qt::InputMethodQuery query) const {
+    if (query == Qt::ImEnabled) {
+        return true;
+    }
+    if (query == Qt::ImCursorRectangle) {
+        return cursorRect().translated(viewport()->pos());
+    }
+    return QAbstractScrollArea::inputMethodQuery(query);
+}
+
+void TerminalWidget::copySelection() {
+    if (!hasSelection()) {
+        return;
+    }
+    const TextPoint start = std::min(selectionAnchor_, selectionCaret_);
+    const TextPoint end = std::max(selectionAnchor_, selectionCaret_);
+    const qint64 dropped = screen_.droppedLines();
+    const int fromLine = static_cast<int>(std::max<qint64>(0, start.line - dropped));
+    const int toLine = static_cast<int>(std::max<qint64>(0, end.line - dropped));
+    QApplication::clipboard()->setText(screen_.text(fromLine, start.column, toLine, end.column));
+}
+
+void TerminalWidget::paste() {
+    const QString text = QApplication::clipboard()->text();
+    if (!text.isEmpty()) {
+        scrollToBottom();
+        sendInput(terminalPasteBytes(text, screen_.bracketedPaste()));
+    }
+}
+
+// ---- 滑鼠與選取 / Mouse and selection ----
+
+TerminalWidget::TextPoint TerminalWidget::pointAt(const QPoint& position, bool roundToNearest) const {
+    const int line = std::clamp(verticalScrollBar()->value() + position.y() / cellHeight_, 0, screen_.lineCount() - 1);
+    const int offset = roundToNearest ? cellWidth_ / 2 : 0;
+    const int column = std::clamp((position.x() + offset) / cellWidth_, 0, screen_.columns());
+    return {screen_.droppedLines() + line, column};
+}
+
+bool TerminalWidget::isSelected(qint64 absoluteLine, int column) const {
+    if (!hasSelection()) {
+        return false;
+    }
+    const TextPoint point{absoluteLine, column};
+    return point >= std::min(selectionAnchor_, selectionCaret_) && point < std::max(selectionAnchor_, selectionCaret_);
+}
+
+void TerminalWidget::clearSelection() {
+    if (hasSelection()) {
+        selectionAnchor_ = selectionCaret_;
+        viewport()->update();
+    }
+}
+
+void TerminalWidget::mousePressEvent(QMouseEvent* event) {
+    setFocus(Qt::MouseFocusReason);
+    if (event->button() != Qt::LeftButton) {
+        return;
+    }
+    const TextPoint point = pointAt(event->position().toPoint(), true);
+    if ((event->modifiers() & Qt::ShiftModifier) == 0) {
+        selectionAnchor_ = point;
+    }
+    selectionCaret_ = point;
+    selecting_ = true;
+    viewport()->update();
+}
+
+void TerminalWidget::mouseMoveEvent(QMouseEvent* event) {
+    if (selecting_ && (event->buttons() & Qt::LeftButton) != 0) {
+        selectionCaret_ = pointAt(event->position().toPoint(), true);
+        viewport()->update();
+    }
+}
+
+void TerminalWidget::mouseDoubleClickEvent(QMouseEvent* event) {
+    if (event->button() != Qt::LeftButton) {
+        return;
+    }
+    selecting_ = false;
+    const TextPoint point = pointAt(event->position().toPoint(), false);
+    if (!activateLocation(point)) {
+        selectWordAt(point);
+    }
+}
+
+void TerminalWidget::selectWordAt(const TextPoint& point) {
+    const int index = static_cast<int>(point.line - screen_.droppedLines());
+    const auto& cells = screen_.line(index).cells;
+    const auto isWordCell = [&cells](int column) {
+        return column >= 0 && column < static_cast<int>(cells.size())
+               && cells[static_cast<std::size_t>(column)].ch != U' ';
+    };
+    if (!isWordCell(point.column)) {
+        return;
+    }
+    int start = point.column;
+    int end = point.column;
+    while (isWordCell(start - 1)) {
+        --start;
+    }
+    while (isWordCell(end + 1)) {
+        ++end;
+    }
+    selectionAnchor_ = {point.line, start};
+    selectionCaret_ = {point.line, end + 1};
+    viewport()->update();
+}
+
+bool TerminalWidget::activateLocation(const TextPoint& point) {
+    const QString line = screen_.lineText(static_cast<int>(point.line - screen_.droppedLines()));
+    // Python 追蹤訊息的 File "path", line N，或常見的 path:line[:col]
+    // A Python traceback's File "path", line N, or the common path:line[:col].
+    static const QRegularExpression traceback(QStringLiteral(R"re(File "([^"]+)", line (\d+))re"));
+    static const QRegularExpression compact(
+        QStringLiteral(R"re(([A-Za-z]:[\\/][^:\s]+|[^:\s]+\.\w+):(\d+)(?::(\d+))?)re"));
+    QRegularExpressionMatch match = traceback.match(line);
+    if (!match.hasMatch()) {
+        match = compact.match(line);
+    }
+    if (!match.hasMatch()) {
+        return false;
+    }
+    QString path = match.captured(1);
+    if (QDir::isRelativePath(path)) {
+        path = QDir(workingDirectory_).filePath(path);
+    }
+    if (!QFileInfo(path).isFile()) {
+        return false;
+    }
+    const int column = match.lastCapturedIndex() >= 3 ? std::max(0, match.captured(3).toInt() - 1) : 0;
+    emit locationActivated(QDir::cleanPath(path), match.captured(2).toInt() - 1, column);
+    return true;
+}
+
+void TerminalWidget::contextMenuEvent(QContextMenuEvent* event) {
+    QMenu menu(this);
+    QAction* copy = menu.addAction(tr("Copy"), this, &TerminalWidget::copySelection);
+    copy->setEnabled(hasSelection());
+    menu.addAction(tr("Paste"), this, &TerminalWidget::paste);
+    menu.exec(event->globalPos());
+}
+
+void TerminalWidget::focusInEvent(QFocusEvent* event) {
+    QAbstractScrollArea::focusInEvent(event);
+    if (screen_.focusReporting()) {
+        sendInput("\x1b[I");
+    }
+    viewport()->update(cursorRect());
+}
+
+void TerminalWidget::focusOutEvent(QFocusEvent* event) {
+    QAbstractScrollArea::focusOutEvent(event);
+    selecting_ = false;
+    if (screen_.focusReporting()) {
+        sendInput("\x1b[O");
+    }
+    viewport()->update(cursorRect());
+}
+
+// ---- 繪製 / Painting ----
+
+QColor TerminalWidget::color(TermColor value, bool foreground, bool bold) const {
+    const Theme& theme = darkTheme();
+    switch (value.kind()) {
+    case TermColor::Kind::Default:
+        return foreground ? theme.foreground : theme.editorBackground;
+    case TermColor::Kind::Rgb:
+        return QColor::fromRgb(value.rgb());
+    case TermColor::Kind::Indexed:
+        break;
+    }
+    const int index = value.index();
+    if (index < kCubeStart) {
+        // 粗體的基本色顯示成亮色，與多數終端機相同 / Bold basic colours show bright, as in most terminals.
+        const bool brighten = bold && foreground && index < kBasicColors;
+        return palette_[static_cast<std::size_t>(brighten ? index + kBasicColors : index)];
+    }
+    if (index < kGrayStart) {
+        const int cube = index - kCubeStart;
+        return QColor(cubeLevel(cube / (kCubeSize * kCubeSize)), cubeLevel(cube / kCubeSize % kCubeSize),
+                      cubeLevel(cube % kCubeSize));
+    }
+    const int gray = kGrayBase + (index - kGrayStart) * kGrayStep;
+    return QColor(gray, gray, gray);
+}
+
+TerminalWidget::CellColors TerminalWidget::colorsFor(const TermCell& cell, bool selected) const {
+    const bool bold = (cell.flags & kCellBold) != 0;
+    CellColors colors{color(cell.fg, true, bold), color(cell.bg, false, false)};
+    if ((cell.flags & kCellInverse) != 0) {
+        std::swap(colors.foreground, colors.background);
+    }
+    if (selected) {
+        colors.background = darkTheme().selection;
+    }
+    return colors;
+}
+
+const QFont& TerminalWidget::fontFor(quint8 flags) const {
+    const int index = ((flags & kCellBold) != 0 ? kFontBold : 0) | ((flags & kCellItalic) != 0 ? kFontItalic : 0);
+    return fonts_[static_cast<std::size_t>(index)];
+}
+
+void TerminalWidget::paintEvent(QPaintEvent* event) {
+    QPainter painter(viewport());
+    const QRect area = event->rect();
+    painter.fillRect(area, darkTheme().editorBackground);
+    const int top = verticalScrollBar()->value();
+    const int firstRow = area.top() / cellHeight_;
+    const int lastRow = area.bottom() / cellHeight_;
+    for (int row = firstRow; row <= lastRow && top + row < screen_.lineCount(); ++row) {
+        paintLine(painter, top + row, row * cellHeight_);
+    }
+    if (atBottom()) {
+        paintCursor(painter);
+    }
+}
+
+void TerminalWidget::paintLine(QPainter& painter, int lineIndex, int y) const {
+    const TermLine& line = screen_.line(lineIndex);
+    const qint64 absoluteLine = screen_.droppedLines() + lineIndex;
+    paintBackgrounds(painter, line, absoluteLine, y);
+    paintText(painter, line, absoluteLine, y);
+}
+
+void TerminalWidget::paintBackgrounds(QPainter& painter, const TermLine& line, qint64 absoluteLine, int y) const {
+    const QColor background = darkTheme().editorBackground;
+    const int count = static_cast<int>(line.cells.size());
+    int runStart = 0;
+    QColor runColor = background;
+    // 相鄰同色的格子合成一個矩形 / Neighbouring cells of one colour are filled as one rectangle.
+    for (int column = 0; column <= count; ++column) {
+        const QColor current =
+            column < count
+                ? colorsFor(line.cells[static_cast<std::size_t>(column)], isSelected(absoluteLine, column)).background
+                : background;
+        if (current != runColor) {
+            if (runColor != background) {
+                painter.fillRect(runStart * cellWidth_, y, (column - runStart) * cellWidth_, cellHeight_, runColor);
+            }
+            runStart = column;
+            runColor = current;
+        }
+    }
+}
+
+void TerminalWidget::paintText(QPainter& painter, const TermLine& line, qint64 absoluteLine, int y) const {
+    QString run;
+    int runStart = 0;
+    quint8 runFlags = 0;
+    QColor runColor;
+    const auto flush = [&] {
+        if (!run.isEmpty()) {
+            painter.setFont(fontFor(runFlags));
+            painter.setPen(runColor);
+            painter.drawText(runStart * cellWidth_, y + ascent_, run);
+            if ((runFlags & kCellUnderline) != 0) {
+                const int baseline = y + ascent_ + 1;
+                const int end = (runStart + static_cast<int>(run.size())) * cellWidth_;
+                painter.drawLine(runStart * cellWidth_, baseline, end, baseline);
+            }
+            run.clear();
+        }
+    };
+    for (int column = 0; column < static_cast<int>(line.cells.size()); ++column) {
+        const TermCell& cell = line.cells[static_cast<std::size_t>(column)];
+        if ((cell.flags & kCellWideTail) != 0) {
+            continue;
+        }
+        const QColor foreground = colorsFor(cell, isSelected(absoluteLine, column)).foreground;
+        const quint8 style = cell.flags & (kCellBold | kCellItalic | kCellUnderline);
+        const bool runnable = cell.ch < kRunLimit && (cell.flags & kCellWide) == 0;
+        if (!runnable || style != runFlags || foreground != runColor || run.isEmpty()) {
+            flush();
+            runStart = column;
+            runFlags = style;
+            runColor = foreground;
+        }
+        // 寬字元與其他文字逐字畫在自己的格子上，備援字型寬度不同也不會擠歪
+        // Wide and other characters are drawn one by one in their own cells, so fallback fonts of
+        // another width cannot push the rest of the line out of place.
+        run += cellString(cell.ch);
+        if (!runnable) {
+            flush();
+        }
+    }
+    flush();
+}
+
+QRect TerminalWidget::cursorRect() const {
+    const TermLine& line = screen_.screenLine(screen_.cursorRow());
+    const auto column = static_cast<std::size_t>(screen_.cursorColumn());
+    const bool wide = column < line.cells.size() && (line.cells[column].flags & kCellWide) != 0;
+    return {screen_.cursorColumn() * cellWidth_, screen_.cursorRow() * cellHeight_, cellWidth_ * (wide ? 2 : 1),
+            cellHeight_};
+}
+
+void TerminalWidget::paintCursor(QPainter& painter) const {
+    if (!screen_.cursorVisible()) {
+        return;
+    }
+    const QRect rect = cursorRect();
+    const QColor cursorColor = darkTheme().foreground;
+    if (!hasFocus()) {
+        painter.setPen(cursorColor);
+        painter.drawRect(rect.adjusted(0, 0, -1, -1));
+        return;
+    }
+    painter.fillRect(rect, cursorColor);
+    const TermLine& line = screen_.screenLine(screen_.cursorRow());
+    const auto column = static_cast<std::size_t>(screen_.cursorColumn());
+    if (column < line.cells.size() && line.cells[column].ch != U' ') {
+        painter.setFont(fontFor(line.cells[column].flags));
+        painter.setPen(darkTheme().editorBackground);
+        painter.drawText(rect.left(), rect.top() + ascent_, cellString(line.cells[column].ch));
+    }
+}
+
+}  // namespace je
