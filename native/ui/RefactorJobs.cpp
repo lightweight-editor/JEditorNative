@@ -138,6 +138,9 @@ void RefactorIntegration::runRope(RefactorRequest request, const QString& title,
         emit message(tr("Open a Python file inside a project first"));
         return;
     }
+    if (hooks_.excludedFolders) {
+        request.extra.insert("excluded", QJsonArray::fromStringList(hooks_.excludedFolders()));
+    }
     const auto job = capture(std::move(request), title, alwaysPreview);
     const auto resume = [guard = QPointer<RefactorIntegration>(this), job] {
         if (guard) {

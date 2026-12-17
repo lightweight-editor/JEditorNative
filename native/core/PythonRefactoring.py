@@ -6,6 +6,8 @@
 
 import ast
 import base64
+import builtins
+import importlib.util
 import hashlib
 import io
 import json
@@ -16,6 +18,7 @@ import symtable
 import sys
 import tempfile
 import tokenize
+from functools import cached_property
 from pathlib import Path
 
 MAX_FILE = 1024 * 1024
@@ -271,28 +274,178 @@ def build(project, resource, request):
     raise ValueError("unknown refactoring: " + kind)
 
 
-def method_targets(classes, owner, kind):
+FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
+BUILTINS = frozenset(dir(builtins))
 
-    if kind == "make_function":
-        return []
+
+def module_name(root, path):
+    parts = list(path.relative_to(root).with_suffix("").parts)
+    if parts and parts[-1] == "__init__":
+        parts.pop()
+    if len(parts) > 1 and parts[0] == "src" and not (root / "src" / "__init__.py").exists():
+        parts.pop(0)
+    return ".".join(parts)
+
+
+class Modules:
+    """Index paths only. Parse one potential importer at a time, never import user code."""
+
+    def __init__(self, request, sources):
+        self.sources = sources
+        self.current = Module(sources, sources.path(request["path"]))
+        self.excluded = {sources.root / path for path in request["extra"].get("excluded", [])}
+
+    @cached_property
+    def paths(self):
+        paths = {}
+        for count, (directory, folders, files) in enumerate(os.walk(self.sources.root, onerror=raise_io)):
+            if count >= MAX_TRACKED:
+                raise ValueError("The project exceeds the directory scan limit.")
+            parent = Path(directory)
+            folders[:] = sorted(name for name in folders if self.include(parent / name))
+            for file in sorted(files):
+                path = parent / file
+                if path.suffix != ".py" or not self.include(path):
+                    continue
+                if len(paths) >= MAX_TRACKED:
+                    raise ValueError("The project exceeds the Python file scan limit.")
+                name = module_name(self.sources.root, path)
+                if name in paths:
+                    raise ValueError(f"More than one project file defines module {name}.")
+                paths[name] = path
+        return paths
+
+    def include(self, path):
+        return (
+            path.name not in IGNORED
+            and path not in self.excluded
+            and not path.is_symlink()
+            and not getattr(path, "is_junction", lambda: False)()
+        )
+
+    def importers(self, identifier):
+        yield self.current
+        for path in self.paths.values():
+            if path != self.current.path:
+                text = self.sources.text(path)
+                if identifier in text and "import" in text:
+                    yield Module(self.sources, path, text)
+
+
+def import_names(statement, package):
+    if isinstance(statement, ast.Import):
+        for item in statement.names:
+            root = item.name.split(".", 1)[0]
+            yield item.asname or root, item.name if item.asname else root
+    if isinstance(statement, ast.ImportFrom) and statement.module != "__future__":
+        path = "." * statement.level + (statement.module or "")
+        if statement.level:
+            path = importlib.util.resolve_name(path, package)
+        for item in statement.names:
+            yield item.asname or item.name, path + "." + item.name
+
+
+class Module:
+    def __init__(self, sources, path, text=None):
+        self.path = path
+        self.name = module_name(sources.root, path)
+        self.package = self.name if path.name == "__init__.py" else self.name.rpartition(".")[0]
+        self.text = sources.text(path) if text is None else text
+        self.tree = ast.parse(self.text, str(path))
+        self.imports = {}
+        for statement in self.tree.body:
+            for local, qualified in import_names(statement, self.package):
+                self.imports[local] = (qualified, statement) if local not in self.imports else None
+
+    @cached_property
+    def table(self):
+        return symtable.symtable(self.text, str(self.path), "exec")
+
+    @property
+    def classes(self):
+        return [node for node in self.tree.body if isinstance(node, ast.ClassDef)]
+
+    def binding(self, name):
+        entry = self.imports.get(name)
+        if entry and not self.table.lookup(name).is_assigned():
+            return entry
+        return None
+
+    def defines(self, name):
+        if name not in self.table.get_identifiers():
+            return False
+        symbol = self.table.lookup(name)
+        return symbol.is_assigned() or symbol.is_imported() or symbol.is_annotated()
+
+    def qualified(self, node):
+        if isinstance(node, ast.Name):
+            binding = self.binding(node.id)
+            if binding:
+                return binding[0]
+            if node.id not in self.imports:
+                return self.name + "." + node.id
+        if isinstance(node, ast.Attribute):
+            return self.qualified(node.value) + "." + node.attr
+        return ""
+
+    def write(self, text):
+        compile(text, str(self.path), "exec")
+        return {"op": "write", "path": str(self.path), "text": text}
+
+    def class_scope(self, cls):
+        if cls.decorator_list or cls.keywords or getattr(cls, "type_params", []):
+            raise ValueError("Decorated, generic or customized classes are unsupported.")
+        if sum(node.name == cls.name for node in self.classes) != 1:
+            raise ValueError(f"Multiple classes named {cls.name} in {self.path.name}.")
+        return next(scope for scope in self.table.get_children() if scope.get_lineno() == cls.lineno)
+
+
+def direct_base(project, owner):
+    source = project.current
+    if len(owner.bases) != 1:
+        raise ValueError("Use a single directly imported or local base class.")
+    name, _, base = source.qualified(owner.bases[0]).rpartition(".")
+    module = source if name == source.name else None
+    if module is None and name in project.paths:
+        module = Module(project.sources, project.paths[name])
+    if module:
+        for cls in module.classes:
+            if cls.name == base and (module is not source or cls.lineno < owner.lineno):
+                yield module, [cls]
+                return
+    raise ValueError("Could not resolve the base class inside the project.")
+
+
+def method_destinations(project, owner, kind):
+    source = project.current
     if kind == "pull_up":
-        if len(owner.bases) == 1 and isinstance(owner.bases[0], ast.Name):
-            base = classes.get(owner.bases[0].id)
-            if base and base.lineno < owner.lineno:
-                return [base]
-        raise ValueError("Use a single base class defined earlier in this file.")
-    targets = [
-        cls for cls in classes.values() if any(isinstance(b, ast.Name) and b.id == owner.name for b in cls.bases)
-    ]
-    if not targets or any(len(cls.bases) != 1 for cls in targets):
-        raise ValueError("Use direct, single-inheritance subclasses in this file.")
-    return targets
+        yield from direct_base(project, owner)
+        return
+    for module in project.importers(owner.name):
+        if "*" in module.imports:
+            raise ValueError(f"Resolve wildcard imports in {module.path.name} first.")
+        targets = []
+        for cls in module.classes:
+            for base in cls.bases:
+                plain = base.value if isinstance(base, ast.Subscript) else base
+                if module.qualified(plain) == source.name + "." + owner.name:
+                    if len(cls.bases) != 1 or base is not plain or (module is source and cls.lineno <= owner.lineno):
+                        raise ValueError("Use direct, single-inheritance subclasses.")
+                    targets.append(cls)
+        if targets:
+            yield module, targets
 
 
-def check_method(method, classes, table):
-
-    if method.decorator_list or method.name.startswith("__") or getattr(method, "type_params", []):
-        raise ValueError("Select an ordinary undecorated method.")
+def validate_method(method, scope):
+    decorators = method.decorator_list
+    if decorators and (
+        len(decorators) != 1
+        or not isinstance(decorators[0], ast.Name)
+        or decorators[0].id not in {"classmethod", "staticmethod"}
+    ):
+        raise ValueError("Only plain methods, static methods and class methods can be moved.")
+    if method.name.startswith("__") or getattr(method, "type_params", []):
+        raise ValueError("Select an ordinary method.")
     for default in method.args.defaults + method.args.kw_defaults:
         if default is not None and not isinstance(default, ast.Constant):
             raise ValueError("Moving this method could change the evaluation of a default argument.")
@@ -300,16 +453,49 @@ def check_method(method, classes, table):
         name = getattr(node, "id", "") or getattr(node, "attr", "")
         if name in ("super", "__class__") or (name.startswith("__") and not name.endswith("__")):
             raise ValueError("This method depends on its defining class.")
-    scopes = {s.get_lineno(): s.get_identifiers() for s in table.get_children()}
-    for cls in classes:
-        if cls.decorator_list or cls.keywords or getattr(cls, "type_params", []):
-            raise ValueError("Decorated, generic or customized classes are unsupported.")
-        scope = scopes[cls.lineno]
-        if cls != classes[0] and method.name in scope:
-            raise ValueError("Name conflict in " + cls.name)
-        for part in [method.args, method.returns]:
-            if part and any(isinstance(n, ast.Name) and n.id in scope for n in ast.walk(part)):
-                raise ValueError("Class-local defaults or annotations cannot be moved.")
+    if scope.lookup(method.name).is_imported():
+        raise ValueError("The method is also an import.")
+    validate_class_names(method, scope)
+
+
+def validate_class_names(method, scope):
+    for part in [method.args, method.returns, *method.decorator_list]:
+        if part and any(
+            isinstance(n, ast.Name) and n.id in scope.get_identifiers() and scope.lookup(n.id).is_local()
+            for n in ast.walk(part)
+        ):
+            raise ValueError("Class-local defaults or annotations cannot be moved.")
+
+
+def global_names(scope):
+    for name in scope.get_identifiers():
+        if scope.lookup(name).is_global():
+            yield name
+    for child in scope.get_children():
+        yield from global_names(child)
+
+
+def dependencies(source, scope, method, destination):
+    method_scope = next(child for child in scope.get_children() if child.get_lineno() == method.lineno)
+    names = set(global_names(method_scope))
+    for part in [method.args, method.returns, *method.decorator_list]:
+        if part:
+            names.update(node.id for node in ast.walk(part) if isinstance(node, ast.Name))
+    imports = []
+    for name in sorted(names):
+        if name in BUILTINS and not source.defines(name) and not destination.defines(name):
+            continue
+        origin, local = source.binding(name), destination.binding(name)
+        if origin and local and origin[0] == local[0]:
+            continue
+        if not origin or destination.defines(name) or len(origin[1].names) != 1:
+            raise ValueError(f"Cannot safely resolve {name} in {destination.path.name}.")
+        if getattr(origin[1], "level", 0) and source.package != destination.package:
+            raise ValueError(f"Resolve the relative import of {name} in the destination first.")
+        if origin[0] in (destination.name, source.name) or origin[0].rpartition(".")[0] == destination.name:
+            raise ValueError(f"Moving {name} would introduce a circular import.")
+        imports.append(ast.get_source_segment(source.text, origin[1]) + "\n")
+    return "".join(imports)
 
 
 def insert_method(lines, target, block, indent):
@@ -329,55 +515,108 @@ def insert_method(lines, target, block, indent):
         lines[target.end_lineno - 1] += "\n" + block
 
 
-def move_method(request, sources):
+def local_nodes(statements):
+    for node in statements:
+        yield node
+        if not isinstance(
+            node, (*FUNCTIONS, ast.ClassDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)
+        ):
+            yield from local_nodes(ast.iter_child_nodes(node))
 
-    kind, path = request["kind"], request["path"]
-    text = sources.text(path)
-    module = ast.parse(text)
-    table = symtable.symtable(text, path, "exec")
-    definitions = [cls for cls in module.body if isinstance(cls, ast.ClassDef)]
-    classes = {cls.name: cls for cls in definitions}
-    if len(definitions) != len(classes):
-        raise ValueError("Duplicate class definitions in this file.")
-    line = text.count("\n", 0, request["start"]) + 1
+
+def binding_count(body, name):
+    return sum(
+        getattr(node, "name", None) == name
+        or isinstance(node, ast.Name)
+        and isinstance(node.ctx, (ast.Store, ast.Del))
+        and node.id == name
+        for node in local_nodes(body)
+    )
+
+
+def selected_method(source, offset):
+    line = source.text.count("\n", 0, offset) + 1
     choices = [
         (cls, fn)
-        for cls in definitions
+        for cls in source.classes
         for fn in cls.body
-        if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and fn.lineno <= line <= fn.end_lineno
+        if isinstance(fn, FUNCTIONS) and fn.lineno <= line <= fn.end_lineno
     ]
     if len(choices) != 1:
         raise ValueError("Place the caret inside a method of a top-level class.")
     owner, method = choices[0]
-    targets = method_targets(classes, owner, kind)
-    check_method(method, [owner] + targets, table)
-    if sum(getattr(node, "name", "") == method.name for node in owner.body) != 1:
+    scope = source.class_scope(owner)
+    validate_method(method, scope)
+    if binding_count(owner.body, method.name) != 1:
         raise ValueError("The method is defined more than once.")
-    lines = [s + "\n" for s in text.split("\n")]
+    return owner, method, scope
+
+
+def changed_lines(source, lines):
+    return source.write("".join(lines).rstrip("\n") + source.text[len(source.text.rstrip("\n")) :])
+
+
+def make_function(source, owner, method, lines, indent):
+    if method.name in source.table.get_identifiers():
+        raise ValueError("The function name is already used at module level.")
     start, end = method.lineno - 1, method.end_lineno
-    indent = lines[start][: method.col_offset]
-    if targets:
-        block = "".join(lines[start:end])
-        for target in targets:
-            insert_method(lines, target, block, indent)
-        lines[start:end] = [indent + "pass\n"] if len(owner.body) == 1 else []
-        description = "Move %s.%s to %s" % (owner.name, method.name, ", ".join(c.name for c in targets))
-    else:
-        if method.name in table.get_identifiers():
-            raise ValueError("The function name is already used at module level.")
-        function = "".join(s[len(indent) :] if s.startswith(indent) else s for s in lines[start:end])
-        if ast.dump(ast.parse(function).body[0]) != ast.dump(method):
-            raise ValueError("Unindenting would change the method body.")
-        # 保留既有的繫結呼叫 / Preserve existing calls through the descriptor.
-        lines[start:end] = [indent + method.name + " = " + method.name + "\n"]
-        lines.insert(owner.lineno - 1, function + "\n\n")
-        description = "Extract %s and keep a binding on %s" % (method.name, owner.name)
-    result = "".join(lines).rstrip("\n") + text[len(text.rstrip("\n")) :]
-    compile(result, path, "exec")
+    function = "".join(s[len(indent) :] if s.startswith(indent) else s for s in lines[start:end])
+    binding = method.name
+    if method.decorator_list:
+        decorator = method.decorator_list[0]
+        if source.defines(decorator.id) or decorator.lineno != start:
+            raise ValueError("Use an unshadowed built-in decorator directly above the method.")
+        binding = f"{decorator.id}({method.name})"
+        start = decorator.lineno - 1
+        method.decorator_list = []
+    if ast.dump(ast.parse(function).body[0]) != ast.dump(method):
+        raise ValueError("Unindenting would change the method body.")
+    # 保留既有的繫結呼叫 / Preserve existing calls through the descriptor.
+    lines[start:end] = [indent + method.name + " = " + binding + "\n"]
+    lines.insert(owner.lineno - 1, function + "\n\n")
     return {
-        "description": description,
-        "data": {"original": text},
-        "operations": [{"op": "write", "path": path, "text": result}],
+        "description": f"Extract {method.name} and keep a binding on {owner.name}",
+        "data": {"original": source.text},
+        "operations": [changed_lines(source, lines)],
+    }
+
+
+def move_method(request, sources):
+    project = Modules(request, sources)
+    source = project.current
+    owner, method, scope = selected_method(source, request["start"])
+    lines = [s + "\n" for s in source.text.split("\n")]
+    start = (method.decorator_list or [method])[0].lineno - 1
+    end = method.end_lineno
+    indent = lines[start][: method.col_offset]
+    if request["kind"] == "make_function":
+        return make_function(source, owner, method, lines, indent)
+    block = "".join(lines[start:end])
+    moved, edits = [], []
+    block_bytes = len(block.encode())
+    for module, targets in method_destinations(project, owner, request["kind"]):
+        updated = lines if module is source else [s + "\n" for s in module.text.split("\n")]
+        if len(targets) * block_bytes > MAX_FILE or len(moved) + len(targets) > MAX_OPERATIONS:
+            raise ValueError("Too many destinations for this method.")
+        for target in targets:
+            destination = module.class_scope(target)
+            if method.name in destination.get_identifiers():
+                raise ValueError("Name conflict in " + target.name)
+            validate_class_names(method, destination)
+            insert_method(updated, target, block, indent)
+            moved.append(module.name + "." + target.name)
+        if module is not source:
+            imports = dependencies(source, scope, method, module)
+            updated[targets[0].lineno - 1] = imports + updated[targets[0].lineno - 1]
+            edits.append(changed_lines(module, updated))
+    if not moved:
+        raise ValueError("No direct project subclasses found.")
+    lines[start:end] = [indent + "pass\n"] if len(owner.body) == 1 else []
+    edits.insert(0, changed_lines(source, lines))
+    return {
+        "description": f"Move {owner.name}.{method.name} to {', '.join(moved)}",
+        "data": {"original": source.text},
+        "operations": edits,
     }
 
 
