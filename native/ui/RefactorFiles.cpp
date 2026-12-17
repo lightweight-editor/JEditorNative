@@ -3,6 +3,7 @@
 
 #include "ui/RefactorIntegration.h"
 
+#include "core/FileIndex.h"
 #include "core/TextSearch.h"
 #include "syntax/PythonClassInfo.h"
 #include "ui/CodeEditor.h"
@@ -191,6 +192,11 @@ void RefactorIntegration::deleteDefinition(CodeEditor* editor, int line, int col
 }
 
 void RefactorIntegration::safeDeleteFile(const QString& path) {
+    FileIndex* index = hooks_.fileIndex;
+    if (!index || !index->isReady() || index->root() != hooks_.projectRoot() || index->files().size() >= FileIndex::kFileLimit) {
+        emit message(tr("Safe Delete requires a complete file index"));
+        return;
+    }
     const QFileInfo info(path);
     const QString module = info.isDir() ? info.fileName() : info.completeBaseName();
     const QString root = hooks_.projectRoot();
@@ -198,20 +204,41 @@ void RefactorIntegration::safeDeleteFile(const QString& path) {
     const QRegularExpression pattern(QStringLiteral(R"re(\b(?:import|from)\s+[\w.]*\b%1\b)re")
                                          .arg(QRegularExpression::escape(module)));
     auto* search = new ProjectSearch(this);
-    connect(search, &ProjectSearch::finished, this, [this, search, path, root, info](const QList<SearchHit>& hits) {
+    search->setTaskTitle(tr("Safe Delete"));
+    connect(search, &ProjectSearch::cancelled, search, &QObject::deleteLater);
+    connect(index, &FileIndex::rebuilding, search, [search] {
+        search->cancel();
         search->deleteLater();
+    });
+    const auto current = [this, index = QPointer<FileIndex>(index), generation = index->generation(), root] {
+        return index && hooks_.projectRoot() == root && index->generation() == generation && index->isReady();
+    };
+    connect(search, &ProjectSearch::finished, this, [this, search, path, root, info, current](const QList<SearchHit>& hits) {
+        search->deleteLater();
+        if (!current()) {
+            return;
+        }
         if (!hits.isEmpty()) {
             hooks_.showUsages(tr("Imports of %1").arg(info.fileName()), hitsToLocations(hits, root));
         }
         const QString question = hits.isEmpty()
-                                     ? tr("Nothing imports %1. Move it to the Recycle Bin?").arg(info.fileName())
+                                     ? tr("No imports of %1 found in indexed files. Move it to the Recycle Bin?").arg(info.fileName())
                                      : tr("%1 is imported in %n place(s), listed in the Usages panel.\nDelete it anyway?",
                                           nullptr, static_cast<int>(hits.size())).arg(info.fileName());
-        if (QMessageBox::question(window_, tr("Safe Delete"), question) == QMessageBox::Yes && QFile::moveToTrash(path)) {
-            hooks_.pathDeleted(info.absoluteFilePath());
-        }
+        auto* dialog = new QMessageBox(QMessageBox::Question, tr("Safe Delete"), question,
+                                       QMessageBox::Yes | QMessageBox::No, window_);
+        dialog->setDefaultButton(QMessageBox::No);
+        dialog->setTextFormat(Qt::PlainText);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        connect(hooks_.fileIndex, &FileIndex::rebuilding, dialog, &QDialog::reject);
+        connect(dialog, &QMessageBox::finished, this, [this, current, path, info](int answer) {
+            if (answer == QMessageBox::Yes && current() && QFile::moveToTrash(path)) {
+                hooks_.pathDeleted(info.absoluteFilePath());
+            }
+        });
+        dialog->open();
     });
-    search->start(root, hooks_.projectFiles(), pattern);
+    search->start(root, index->files(), pattern);
 }
 
 void RefactorIntegration::copyPath(const QString& path) {

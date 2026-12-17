@@ -1,5 +1,7 @@
 #include "syntax/SyntaxNavigation.h"
 
+#include "core/BackgroundTasks.h"
+
 #include "syntax/SyntaxOutline.h"
 #include "syntax/SyntaxTree.h"
 
@@ -163,6 +165,15 @@ SymbolIndex::~SymbolIndex() {
     cancelRunning();
 }
 
+void SymbolIndex::markStale() {
+    stale_ = true;
+    symbols_.clear();
+    if (watcher_) {
+        cancelRunning();
+        emit cancelled();
+    }
+}
+
 void SymbolIndex::cancelRunning() {
     if (cancel_) {
         cancel_->store(true);
@@ -183,11 +194,17 @@ bool SymbolIndex::ensure(const QString& root, const QStringList& relativeFiles) 
         return false;
     }
     cancelRunning();
+    symbols_.clear();
     root_ = root;
     stale_ = false;
     ready_ = false;
     cancel_ = std::make_shared<std::atomic_bool>(false);
     watcher_ = new QFutureWatcher<QList<ProjectSymbol>>(this);
+    BackgroundTasks::instance().watch(watcher_, tr("Indexing symbols…"), [this, job = watcher_] {
+        if (watcher_ == job) {
+            markStale();
+        }
+    });
     connect(watcher_, &QFutureWatcher<QList<ProjectSymbol>>::finished, this, [this] {
         symbols_ = watcher_->result();
         ready_ = true;
@@ -196,13 +213,17 @@ bool SymbolIndex::ensure(const QString& root, const QStringList& relativeFiles) 
         emit ready();
     });
     const std::shared_ptr<std::atomic_bool> cancel = cancel_;
-    watcher_->setFuture(QtConcurrent::run([root, relativeFiles, cancel] {
+    watcher_->setFuture(QtConcurrent::run([root, relativeFiles, cancel](QPromise<QList<ProjectSymbol>>& promise) {
+        const int total = static_cast<int>(relativeFiles.size());
+        promise.setProgressRange(0, total);
+        int processed = 0;
         const QDir directory(root);
         QList<ProjectSymbol> all;
         for (const QString& relative : relativeFiles) {
             if (cancel->load()) {
-                return QList<ProjectSymbol>();
+                return;
             }
+            promise.setProgressValue(processed++);
             if (!relative.endsWith(QStringLiteral(".py")) && !relative.endsWith(QStringLiteral(".pyi"))) {
                 continue;
             }
@@ -213,7 +234,8 @@ bool SymbolIndex::ensure(const QString& root, const QStringList& relativeFiles) 
             }
             all.append(scanPythonSymbols(QStringDecoder(QStringDecoder::Utf8).decode(file.readAll()), path));
         }
-        return all;
+        promise.setProgressValue(total);
+        promise.addResult(std::move(all));
     }));
     return false;
 }

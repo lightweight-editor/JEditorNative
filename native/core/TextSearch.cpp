@@ -1,9 +1,12 @@
 #include "core/TextSearch.h"
 
+#include "core/BackgroundTasks.h"
+#include "core/LspTypes.h"
 #include "core/ReplaceInFiles.h"
 #include "core/TodoScan.h"
 
 #include <algorithm>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QStringDecoder>
@@ -20,35 +23,51 @@ bool looksBinary(const QByteArray& bytes) {
     return bytes.left(kProbe).contains('\0');
 }
 
-QList<SearchHit> searchFiles(const QString& root, const QStringList& paths, const QRegularExpression& pattern,
-                             const SearchScope& scope, const std::atomic_bool* cancel) {
+void searchFiles(QPromise<QList<SearchHit>>& promise, const QString& root, const QStringList& paths,
+                 const QRegularExpression& pattern, const SearchScope& scope, const std::atomic_bool* cancel) {
     const FileScope files(scope.directory, scope.mask);
     QList<SearchHit> hits;
     const QDir rootDir(root);
+    const int total = static_cast<int>(paths.size());
+    promise.setProgressRange(0, total);
+    int processed = 0;
     for (const QString& relative : paths) {
         if (cancel->load() || hits.size() >= ProjectSearch::kMaxHits) {
             break;
         }
+        promise.setProgressValue(processed++);
         if (!files.contains(relative)) {
             continue;
         }
-        QFile file(rootDir.filePath(relative));
-        if (file.size() > ProjectSearch::kMaxFileSize || !file.open(QIODevice::ReadOnly)) {
-            continue;
+        const QString path = rootDir.filePath(relative);
+        const auto buffer = scope.buffers.isEmpty() ? scope.buffers.cend() : scope.buffers.constFind(pathKey(path));
+        QString content;
+        QByteArray bytes;
+        if (buffer != scope.buffers.cend()) {
+            content = *buffer;
+        } else {
+            QFile file(path);
+            if (file.size() > ProjectSearch::kMaxFileSize || !file.open(QIODevice::ReadOnly)) {
+                continue;
+            }
+            bytes = file.read(ProjectSearch::kMaxFileSize + 1);
+            if (bytes.size() > ProjectSearch::kMaxFileSize || file.error() != QFile::NoError || looksBinary(bytes)) {
+                continue;
+            }
+            content = QStringDecoder(QStringDecoder::Utf8).decode(bytes);
         }
-        const QByteArray bytes = file.readAll();
-        if (looksBinary(bytes)) {
-            continue;
-        }
-        QStringDecoder decoder(QStringDecoder::Utf8);
-        const QString content = decoder.decode(bytes);
         const int room = ProjectSearch::kMaxHits - static_cast<int>(hits.size());
-        for (SearchHit hit : searchInText(content, pattern, room, scope.commentsOnly)) {
-            hit.path = relative;
-            hits.append(hit);
+        auto found = searchInText(content, pattern, room, scope.commentsOnly, cancel);
+        if (!found.isEmpty() && scope.captureVersions && buffer == scope.buffers.cend()) {
+            found.first().diskVersion = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
         }
+        for (SearchHit& hit : found) {
+            hit.path = relative;
+        }
+        hits.append(std::move(found));
     }
-    return hits;
+    promise.setProgressValue(processed);
+    promise.addResult(std::move(hits));
 }
 
 }  // namespace
@@ -79,13 +98,16 @@ std::optional<QRegularExpression> buildSearchPattern(const SearchOptions& option
 }
 
 QList<SearchHit> searchInText(const QString& content, const QRegularExpression& pattern, int maxHits,
-                              bool commentsOnly) {
+                              bool commentsOnly, const std::atomic_bool* cancel) {
     constexpr qsizetype kPreview = 200;
     constexpr qsizetype kContext = 60;
     QList<SearchHit> hits;
     int lineNumber = 0;
     qsizetype lineStart = 0;
     while (lineStart <= content.size() && hits.size() < maxHits) {
+        if (cancel && cancel->load()) {
+            return {};
+        }
         qsizetype lineEnd = content.indexOf(u'\n', lineStart);
         if (lineEnd < 0) {
             lineEnd = content.size();
@@ -99,6 +121,9 @@ QList<SearchHit> searchInText(const QString& content, const QRegularExpression& 
         QRegularExpressionMatchIterator it = pattern.globalMatchView(line);
         const auto firstColumn = commentsOnly && it.hasNext() ? commentStart(line) : 0;
         while (it.hasNext() && hits.size() < maxHits) {
+            if (cancel && cancel->load()) {
+                return {};
+            }
             const QRegularExpressionMatch match = it.next();
             if (match.capturedLength() == 0) {
                 continue;
@@ -142,6 +167,12 @@ void ProjectSearch::start(const QString& root, const QStringList& relativePaths,
     cancel();
     cancel_ = std::make_shared<std::atomic_bool>(false);
     watcher_ = new QFutureWatcher<QList<SearchHit>>(this);
+    BackgroundTasks::instance().watch(watcher_, title_.isEmpty() ? tr("Find in Files") : title_, [this, job = watcher_] {
+        if (watcher_ == job) {
+            cancel();
+            emit cancelled();
+        }
+    });
     connect(watcher_, &QFutureWatcher<QList<SearchHit>>::finished, this, [this] {
         const QList<SearchHit> hits = watcher_->result();
         watcher_->deleteLater();
@@ -149,8 +180,9 @@ void ProjectSearch::start(const QString& root, const QStringList& relativePaths,
         emit finished(hits, hits.size() >= kMaxHits);
     });
     const std::shared_ptr<std::atomic_bool> flag = cancel_;
-    watcher_->setFuture(QtConcurrent::run(
-        [root, relativePaths, pattern, scope, flag] { return searchFiles(root, relativePaths, pattern, scope, flag.get()); }));
+    watcher_->setFuture(QtConcurrent::run([root, relativePaths, pattern, scope, flag](QPromise<QList<SearchHit>>& promise) {
+        searchFiles(promise, root, relativePaths, pattern, scope, flag.get());
+    }));
 }
 
 }  // namespace je

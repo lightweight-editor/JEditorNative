@@ -4,6 +4,7 @@
 
 #include "ui/MainWindow.h"
 
+#include "core/FileIndex.h"
 #include "core/LspTypes.h"
 #include "core/Packages.h"
 #include "core/ProjectLifecycle.h"
@@ -211,6 +212,7 @@ void MainWindow::closeProject() {
     // 關掉專案就停掉它的語言伺服器，不留在背景吃記憶體 / Closing a project stops its language servers.
     lsp_->setProjectRoot(QString());
     projectRoot_.clear();
+    fileIndex_->rebuild({});
     showWelcome();
 }
 

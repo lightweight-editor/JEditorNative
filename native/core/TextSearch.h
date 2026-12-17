@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QFutureWatcher>
+#include <QHash>
 #include <QList>
 #include <QObject>
 #include <QRegularExpression>
@@ -17,6 +18,8 @@ struct SearchScope {
     QString directory;
     QString mask;
     bool commentsOnly = false;
+    QHash<QString, QString> buffers = {};  // 依 pathKey 索引的未存檔內容 / Editor snapshots keyed by pathKey.
+    bool captureVersions = false;
 };
 
 struct SearchOptions {
@@ -33,6 +36,7 @@ struct SearchHit {
     int column = 0;
     int length = 0;
     QString lineText;
+    QByteArray diskVersion = {};
 };
 
 /// 依選項建立正規表示式；選項無效時回傳空值並寫入 error。
@@ -41,7 +45,7 @@ std::optional<QRegularExpression> buildSearchPattern(const SearchOptions& option
 
 /// 在一段文字裡找出所有符合處，最多 maxHits 筆 / Every match in a text, at most maxHits.
 QList<SearchHit> searchInText(const QString& content, const QRegularExpression& pattern, int maxHits,
-                              bool commentsOnly = false);
+                              bool commentsOnly = false, const std::atomic_bool* cancel = nullptr);
 
 /// 在背景搜尋一批檔案 / Searches a set of files on a worker thread.
 class ProjectSearch : public QObject {
@@ -59,11 +63,14 @@ public:
     void start(const QString& root, const QStringList& relativePaths, const QRegularExpression& pattern,
                const SearchScope& scope = {});
     void cancel();
+    void setTaskTitle(const QString& title) { title_ = title; }
 
 signals:
     void finished(const QList<je::SearchHit>& hits, bool truncated);
+    void cancelled();
 
 private:
+    QString title_;
     std::shared_ptr<std::atomic_bool> cancel_;
     QFutureWatcher<QList<SearchHit>>* watcher_ = nullptr;
 };

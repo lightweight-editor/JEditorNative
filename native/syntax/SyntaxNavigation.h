@@ -72,12 +72,13 @@ public:
 
     /// 需要時開始建立；已經是最新的就立刻回傳 true / Start building if needed; true when already current.
     bool ensure(const QString& root, const QStringList& relativeFiles);
-    void markStale() { stale_ = true; }
+    void markStale();
     bool isReady() const { return ready_ && !stale_; }
     const QList<ProjectSymbol>& symbols() const { return symbols_; }
 
 signals:
     void ready();
+    void cancelled();
 
 private:
     void cancelRunning();

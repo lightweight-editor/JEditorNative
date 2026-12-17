@@ -12,6 +12,7 @@ add_library(jeditor_core STATIC
     core/LspClient.cpp
     core/LspTypes.cpp
     core/Interpreter.cpp
+    core/BackgroundTasks.cpp
     core/FileIndex.cpp
     core/TextSearch.cpp
     core/Settings.cpp
@@ -121,6 +122,7 @@ add_library(jeditor_ui STATIC
     ui/RunPanel.cpp
     ui/ConsoleOutput.cpp
     ui/SearchPanel.cpp
+    ui/TaskIndicator.cpp
     ui/LocationsPanel.cpp
     ui/TerminalWidget.cpp
     ui/TerminalPanel.cpp

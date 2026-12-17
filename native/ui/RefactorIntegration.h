@@ -22,6 +22,7 @@ namespace je {
 
 class CodeEditor;
 class EditorLsp;
+class FileIndex;
 class InspectionRunner;
 
 
@@ -42,7 +43,7 @@ public:
         std::function<bool()> saveAll;
         std::function<QString()> interpreter;
         std::function<QString()> projectRoot;
-        std::function<QStringList()> projectFiles;
+        FileIndex* fileIndex = nullptr;
         std::function<QStringList()> excludedFolders;
         std::function<void(const QString&, const QString&)> pathRenamed;
         std::function<void(const QString&)> pathDeleted;

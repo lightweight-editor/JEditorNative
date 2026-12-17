@@ -281,6 +281,10 @@ void MainWindow::searchText() {
     auto* dialog = new QuickOpenDialog(this, tr("Text in project files"));
     dialog->setKeepOrder(true);
     auto* search = new ProjectSearch(dialog);
+    search->setTaskTitle(tr("Text in project files"));
+    connect(fileIndex_, &FileIndex::rebuilding, dialog, &QDialog::reject);
+    connect(dialog, &QuickOpenDialog::queryChanged, search, &ProjectSearch::cancel);
+    connect(search, &ProjectSearch::cancelled, dialog, &QDialog::reject);
     auto* timer = new QTimer(dialog);
     timer->setSingleShot(true);
     timer->setInterval(kTextSearchDelayMs);
@@ -293,6 +297,7 @@ void MainWindow::searchText() {
     connect(timer, &QTimer::timeout, dialog, [this, dialog, search, started] {
         const QString query = dialog->query();
         if (query.size() < kTextSearchMinimum) {
+            dialog->replaceItems({});
             return;
         }
         QString error;
@@ -309,8 +314,8 @@ void MainWindow::searchText() {
         QList<QuickItem> items;
         const QDir root(projectRoot_);
         for (const SearchHit& hit : hits.mid(0, kTextSearchHits)) {
-            items.append({hit.lineText.trimmed(), QStringLiteral("%1:%2").arg(root.relativeFilePath(hit.path)).arg(hit.line + 1),
-                          QVariantList{hit.path, hit.line, hit.column}});
+            items.append({hit.lineText.trimmed(), QStringLiteral("%1:%2").arg(hit.path).arg(hit.line + 1),
+                          QVariantList{root.filePath(hit.path), hit.line, hit.column}});
         }
         dialog->setQuerySource(revision, QuickSource::fromItems(items));
     });

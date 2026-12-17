@@ -1,8 +1,10 @@
 #include "ui/MainWindow.h"
 #include "ui/UiMetrics.h"
 
+#include "core/BackgroundTasks.h"
 #include "core/FileIndex.h"
 #include "core/FuzzyMatch.h"
+#include "core/GitRepository.h"
 #include "core/LocalHistory.h"
 #include "core/Interpreter.h"
 #include "core/ProcessStats.h"
@@ -34,6 +36,7 @@
 #include "ui/SearchPanel.h"
 #include "ui/SettingsDialog.h"
 #include "ui/TestsPanel.h"
+#include "ui/TaskIndicator.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
 #include "ui/Theme.h"
@@ -318,6 +321,12 @@ void MainWindow::createFileMenu() {
         }
     });
     settingsAction_ = addAction(file, tr("Settings…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this] { showSettings(); });
+    addAction(file, tr("Force Refresh"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F5), [this] {
+        if (!projectRoot_.isEmpty()) {
+            fileIndex_->rebuild(projectRoot_, projectTree_->excluded());
+            git_->repository()->scheduleRefresh();
+        }
+    });
     addAction(file, tr("Reload All from Disk"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Y), [this] { reloadAllFromDisk(); });
     const ComparisonHooks comparison{[this](const QString& path) { return openFile(path); }, [this] { return editors(); }};
     addAction(file, tr("Compare Files…"), {}, [this, comparison] {
@@ -532,6 +541,9 @@ void MainWindow::createStatusBar() {
     memoryLabel_ = new ElidingLabel(this);
     statusBar()->addWidget(git_->statusWidget());
     statusBar()->addWidget(serverLabel_, 1);
+    auto* tasks = new TaskIndicator(this);
+    statusBar()->addPermanentWidget(tasks);
+    tasks->setVisible(!BackgroundTasks::instance().active().isEmpty());
     statusBar()->addPermanentWidget(problemsLabel_);
     statusBar()->addPermanentWidget(positionLabel_);
     editing_->addStatusWidgets(statusBar());

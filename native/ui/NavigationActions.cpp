@@ -1,6 +1,7 @@
 #include "ui/NavigationActions.h"
 
 #include "core/BreakpointStore.h"
+#include "core/FileIndex.h"
 #include "core/Settings.h"
 #include "syntax/DocumentMirror.h"
 #include "syntax/SyntaxNavigation.h"
@@ -40,6 +41,9 @@ Qt::Key digitKey(int number) {
 
 NavigationActions::NavigationActions(QMainWindow* window, Hooks hooks)
     : QObject(window), window_(window), hooks_(std::move(hooks)), symbols_(new SymbolIndex(this)), shiftTimer_(new QTimer(this)) {
+    if (hooks_.fileIndex && hooks_.fileIndex()) {
+        connect(hooks_.fileIndex(), &FileIndex::rebuilding, symbols_, &SymbolIndex::markStale);
+    }
     shiftTimer_->setSingleShot(true);
     shiftTimer_->setInterval(kDoubleShiftMs);
     connect(shiftTimer_, &QTimer::timeout, this, [this] { shiftArmed_ = false; });

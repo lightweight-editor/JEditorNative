@@ -36,18 +36,23 @@ public:
     /// 重新掃描 root；之前的掃描會被取消 / Rescan root; a scan still running is cancelled.
     void rebuild(const QString& root, const QStringList& excluded = {});
 
+    quint64 generation() const { return generation_; }
     QString root() const { return root_; }
     const QStringList& excluded() const { return excluded_; }
     const QStringList& files() const { return files_; }
     bool isReady() const { return ready_; }
+    bool isIndexing() const { return watcher_ != nullptr; }
 
 signals:
     void projectChanged();
+    void rebuilding();
+    void cancelled();
     void ready();
 
 private:
     void cancelRunning();
 
+    quint64 generation_ = 0;
     QString root_;
     QStringList excluded_;
     QStringList files_;

@@ -1,6 +1,9 @@
 #include "core/FileIndex.h"
 
+#include "core/BackgroundTasks.h"
+
 #include <QDir>
+#include <QDirIterator>
 #include <QFileInfo>
 #include <QSet>
 #include <QtConcurrent/QtConcurrentRun>
@@ -16,7 +19,12 @@ bool isIgnoredDirectory(const QString& name) {
     return ignored.contains(name) || name.endsWith(".egg-info");
 }
 
-QStringList scanProjectFiles(const QString& root, int limit, const std::atomic_bool* cancel, const QStringList& excluded) {
+namespace {
+
+constexpr qsizetype kProgressInterval = 64;
+
+QStringList scanFiles(const QString& root, int limit, const std::atomic_bool* cancel, const QStringList& excluded,
+                      QPromise<QStringList>* progress) {
     QStringList result;
     const QDir rootDir(root);
     if (root.isEmpty() || !rootDir.exists()) {
@@ -26,20 +34,19 @@ QStringList scanProjectFiles(const QString& root, int limit, const std::atomic_b
     for (const QString& folder : excluded) {
         excludedKeys.insert(QDir::cleanPath(folder).toLower());
     }
-    // 自己走目錄而不用 QDirIterator，才能整棵略過被忽略的資料夾
-    // Walk by hand instead of QDirIterator so an ignored folder is skipped as a whole.
+    // 逐項讀取單層目錄，避免巨大目錄的暫存清單，並整棵略過已排除的子目錄。
+    // Stream one level at a time to avoid materializing large directories and skip entire excluded subtrees.
     QStringList pending = {rootDir.absolutePath()};
     while (!pending.isEmpty() && result.size() < limit) {
         if (cancel != nullptr && cancel->load()) {
             return {};
         }
-        const QDir dir(pending.takeLast());
-        const QFileInfoList entries =
-            dir.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden, QDir::Name);
-        for (const QFileInfo& entry : entries) {
+        QDirIterator entries(pending.takeLast(), QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden);
+        while (entries.hasNext()) {
             if (cancel && cancel->load()) {
                 return {};
             }
+            const QFileInfo entry = entries.nextFileInfo();
             if (entry.isSymLink() || entry.isJunction()) {
                 continue;
             }
@@ -51,13 +58,28 @@ QStringList scanProjectFiles(const QString& root, int limit, const std::atomic_b
                 continue;
             }
             result.append(rootDir.relativeFilePath(entry.absoluteFilePath()));
+            if (progress && result.size() % kProgressInterval == 0) {
+                progress->setProgressValue(static_cast<int>(result.size()));
+            }
             if (result.size() >= limit) {
                 break;
             }
         }
     }
+    if (cancel && cancel->load()) {
+        return {};
+    }
+    if (progress) {
+        progress->setProgressValue(static_cast<int>(result.size()));
+    }
     result.sort(Qt::CaseInsensitive);
     return result;
+}
+
+}  // namespace
+
+QStringList scanProjectFiles(const QString& root, int limit, const std::atomic_bool* cancel, const QStringList& excluded) {
+    return scanFiles(root, limit, cancel, excluded, nullptr);
 }
 
 FileIndex::FileIndex(QObject* parent) : QObject(parent) {}
@@ -80,16 +102,27 @@ void FileIndex::cancelRunning() {
 
 void FileIndex::rebuild(const QString& root, const QStringList& excluded) {
     cancelRunning();
-    const bool changedProject = root_ != root;
+    const bool changedProject = root_ != root || excluded_ != excluded;
     root_ = root;
     excluded_ = excluded;
     ready_ = false;
     files_.clear();
+    ++generation_;
+    emit rebuilding();
     if (changedProject) {
         emit projectChanged();
     }
+    if (root.isEmpty()) {
+        return;
+    }
     cancel_ = std::make_shared<std::atomic_bool>(false);
     watcher_ = new QFutureWatcher<QStringList>(this);
+    BackgroundTasks::instance().watch(watcher_, tr("Indexing project files…"), [this, job = watcher_] {
+        if (watcher_ == job) {
+            cancelRunning();
+            emit cancelled();
+        }
+    }, BackgroundTasks::Progress::Count);
     connect(watcher_, &QFutureWatcher<QStringList>::finished, this, [this] {
         files_ = watcher_->result();
         ready_ = true;
@@ -98,8 +131,10 @@ void FileIndex::rebuild(const QString& root, const QStringList& excluded) {
         emit ready();
     });
     const std::shared_ptr<std::atomic_bool> cancel = cancel_;
-    watcher_->setFuture(QtConcurrent::run(
-        [root, cancel, excluded] { return scanProjectFiles(root, kFileLimit, cancel.get(), excluded); }));
+    watcher_->setFuture(QtConcurrent::run([root, cancel, excluded](QPromise<QStringList>& promise) {
+        promise.setProgressRange(0, kFileLimit);
+        promise.addResult(scanFiles(root, kFileLimit, cancel.get(), excluded, &promise));
+    }));
 }
 
 }  // namespace je

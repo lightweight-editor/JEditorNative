@@ -30,7 +30,7 @@ void MainWindow::createRefactoring() {
     hooks.saveAll = [this] { return saveAll(); };
     hooks.interpreter = [this] { return projectInterpreter(); };
     hooks.projectRoot = [this] { return projectRoot_; };
-    hooks.projectFiles = [this] { return fileIndex_->files(); };
+    hooks.fileIndex = fileIndex_;
     hooks.excludedFolders = [this] { return projectTree_->excluded(); };
     hooks.pathRenamed = [this](const QString& oldPath, const QString& newPath) { onPathRenamed(oldPath, newPath); };
     hooks.pathDeleted = [this](const QString& path) { onPathDeleted(path); };
