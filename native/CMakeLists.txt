@@ -50,6 +50,7 @@ add_library(jeditor_core STATIC
     core/TextTransforms.cpp
     core/JsonFormat.cpp
     core/TextEncodings.cpp
+    core/LargeFile.cpp
     core/Snippets.cpp
     core/SelectionRanges.cpp
     core/PluginRegistry.cpp
