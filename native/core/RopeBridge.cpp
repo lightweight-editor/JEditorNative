@@ -318,12 +318,12 @@ RefactorResult analyze(const QString& python, const RefactorRequest& request, co
 
 RefactorRunner::RefactorRunner(QObject* parent) : QObject(parent) {}
 
-void RefactorRunner::run(const QString& python, const RefactorRequest& request, QObject* context,
-                         std::function<void(const RefactorResult&)> handler) {
+quint64 RefactorRunner::run(const QString& python, const RefactorRequest& request, QObject* context,
+                            std::function<void(const RefactorResult&)> handler) {
     const auto cancel = std::make_shared<std::atomic_bool>(false);
     auto* watcher = new QFutureWatcher<RefactorResult>(this);
     const auto stop = [cancel] { cancel->store(true); };
-    BackgroundTasks::instance().watch(watcher, tr("Analyze %1").arg(QFileInfo(request.path).fileName()), stop);
+    const auto task = BackgroundTasks::instance().watch(watcher, tr("Analyze %1").arg(QFileInfo(request.path).fileName()), stop);
     connect(context, &QObject::destroyed, watcher, stop);
     connect(watcher, &QObject::destroyed, stop);
     connect(watcher, &QFutureWatcherBase::finished, this, [watcher, cancel, guard = QPointer<QObject>(context),
@@ -334,6 +334,7 @@ void RefactorRunner::run(const QString& python, const RefactorRequest& request, 
         }
     });
     watcher->setFuture(QtConcurrent::run([python, request, cancel] { return analyze(python, request, *cancel); }));
+    return task;
 }
 
 }  // namespace je

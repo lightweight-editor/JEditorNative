@@ -223,6 +223,7 @@ add_library(jeditor_ui STATIC
     ui/EditorLspRefactor.cpp
     ui/RefactorDialogs.cpp
     ui/RefactorIntegration.cpp
+    ui/RefactorJobs.cpp
     ui/RefactorFiles.cpp
     ui/RefactorCleanup.cpp
     ui/InspectionActions.cpp

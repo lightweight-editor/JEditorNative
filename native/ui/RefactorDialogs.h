@@ -18,15 +18,12 @@ class RefactorPreviewDialog : public QDialog {
     Q_OBJECT
 
 public:
-    /// currentText 讀某檔案目前的內容（開著的編輯器或磁碟）/ currentText reads a file's current content.
-    RefactorPreviewDialog(const RefactorResult& result, std::function<QString(const QString&)> currentText,
-                          const QString& projectRoot, QWidget* parent = nullptr);
+    RefactorPreviewDialog(const RefactorResult& result, const QString& projectRoot, QWidget* parent = nullptr);
 
 private:
     void showDiff(int row);
 
     RefactorResult result_;
-    std::function<QString(const QString&)> currentText_;
     QListWidget* list_;
 };
 

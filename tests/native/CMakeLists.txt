@@ -119,6 +119,10 @@ set_tests_properties(test_tools_extras PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 
 jeditor_add_test(test_refactor jeditor_syntax)
+jeditor_add_test(test_refactor_ui jeditor_ui)
+set_tests_properties(test_refactor_ui PROPERTIES
+    TIMEOUT 180
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/refactor-config")
 jeditor_add_test(test_inspections jeditor_ui)
 set_tests_properties(test_inspections PROPERTIES
     TIMEOUT 120

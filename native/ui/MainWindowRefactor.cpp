@@ -28,7 +28,8 @@ void MainWindow::createRefactoring() {
     hooks.lspFor = [](CodeEditor* editor) { return editor->findChild<EditorLsp*>(QString(), Qt::FindDirectChildrenOnly); };
     hooks.editorForPath = [this](const QString& path) { return editorForPath(path); };
     hooks.applyEdits = [this](const QHash<QString, QList<LspTextEdit>>& edits) { applyWorkspaceEdit(edits); };
-    hooks.saveAll = [this] { return saveAll(); };
+    hooks.saveAll = [this](std::function<void()> resume) { return saveAll(std::move(resume)); };
+    hooks.editors = [this] { return editors(); };
     hooks.interpreter = [this] { return projectInterpreter(); };
     hooks.projectRoot = [this] { return projectRoot_; };
     hooks.fileIndex = fileIndex_;

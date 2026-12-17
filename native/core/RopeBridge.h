@@ -3,13 +3,13 @@
 #include "core/LspTypes.h"
 
 #include <QByteArray>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QString>
 #include <QObject>
 #include <QStringList>
-#include <QHash>
 
 #include <functional>
 #include <optional>
@@ -104,9 +104,8 @@ public:
 
     /// 用 python 執行要求；context 消失後不再呼叫 handler。
     /// Run a request with python; handler is not called once context is gone.
-    void run(const QString& python, const RefactorRequest& request, QObject* context,
-             std::function<void(const RefactorResult&)> handler);
-
+    quint64 run(const QString& python, const RefactorRequest& request, QObject* context,
+                std::function<void(const RefactorResult&)> handler);
 };
 
 }  // namespace je

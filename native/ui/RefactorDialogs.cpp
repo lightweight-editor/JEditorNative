@@ -26,7 +26,7 @@ constexpr int kNameColumn = 0;
 constexpr int kDefaultColumn = 1;
 constexpr int kValueColumn = 2;
 
-QString operationText(const RefactorOperation& operation, const QDir& root, const QString& before) {
+QString operationText(const RefactorOperation& operation, const QDir& root) {
     const QString path = QDir::toNativeSeparators(root.relativeFilePath(operation.path));
     switch (operation.kind) {
     case RefactorOperation::Kind::Move:
@@ -39,8 +39,7 @@ QString operationText(const RefactorOperation& operation, const QDir& root, cons
     case RefactorOperation::Kind::Write:
         break;
     }
-    const auto lines = [](const QString& text) { return text.isEmpty() ? 0 : static_cast<int>(text.count(u'\n')) + 1; };
-    return QObject::tr("Change %1  (%2 → %3 lines)").arg(path).arg(lines(before)).arg(lines(operation.text));
+    return QObject::tr("Change %1  (%2 → %3 lines)").arg(path).arg(operation.linesBefore).arg(operation.linesAfter);
 }
 
 QDialogButtonBox* okCancel(QDialog* dialog, const QString& okText) {
@@ -53,20 +52,20 @@ QDialogButtonBox* okCancel(QDialog* dialog, const QString& okText) {
 
 }  // namespace
 
-RefactorPreviewDialog::RefactorPreviewDialog(const RefactorResult& result, std::function<QString(const QString&)> currentText,
-                                             const QString& projectRoot, QWidget* parent)
-    : QDialog(parent), result_(result), currentText_(std::move(currentText)), list_(new QListWidget(this)) {
+RefactorPreviewDialog::RefactorPreviewDialog(const RefactorResult& result, const QString& projectRoot, QWidget* parent)
+    : QDialog(parent), result_(result), list_(new QListWidget(this)) {
     setWindowTitle(tr("Refactoring Preview"));
     resize(scaled(kDialogWidth), scaled(kDialogHeight));
     const QDir root(projectRoot);
     for (qsizetype i = 0; i < result_.operations.size(); ++i) {
         const RefactorOperation& operation = result_.operations[i];
-        const QString before = operation.kind == RefactorOperation::Kind::Write ? currentText_(operation.path) : QString();
-        auto* item = new QListWidgetItem(operationText(operation, root, before), list_);
+        auto* item = new QListWidgetItem(operationText(operation, root), list_);
         item->setData(kOperationRole, static_cast<int>(i));
     }
     auto* layout = new QVBoxLayout(this);
-    layout->addWidget(new QLabel(result_.description.isEmpty() ? tr("Refactoring") : result_.description, this));
+    auto* summary = new QLabel(result_.description.isEmpty() ? tr("Refactoring") : result_.description, this);
+    summary->setTextFormat(Qt::PlainText);
+    layout->addWidget(summary);
     layout->addWidget(new QLabel(tr("Double-click a change to see the difference."), this));
     layout->addWidget(list_, 1);
     layout->addWidget(okCancel(this, tr("Do Refactor")));
@@ -79,7 +78,7 @@ void RefactorPreviewDialog::showDiff(int row) {
         return;
     }
     const QString name = QFileInfo(operation.path).fileName();
-    showSideBySideDiff(this, name, tr("Before"), currentText_(operation.path), tr("After"), operation.text);
+    showSideBySideDiff(this, name, tr("Before"), operation.before, tr("After"), operation.text);
 }
 
 ChangeSignatureDialog::ChangeSignatureDialog(const QString& function, const QList<SignatureParameter>& parameters,

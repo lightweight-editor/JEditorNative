@@ -24,7 +24,7 @@ class CodeEditor;
 class EditorLsp;
 class FileIndex;
 class InspectionRunner;
-
+struct RefactorCommit;
 
 /// PyCharm 的 Refactor 選單與程式碼整理：rope 做的抽出、內聯、改簽名、搬移、模組改名，安全刪除、
 /// 整理 import、排版對話框、Inspect Code，以及 Generate 的覆寫／實作方法。和主視窗之間只透過 Hooks。
@@ -40,7 +40,8 @@ public:
         std::function<EditorLsp*(CodeEditor*)> lspFor;
         std::function<CodeEditor*(const QString&)> editorForPath;
         std::function<void(const QHash<QString, QList<LspTextEdit>>&)> applyEdits;
-        std::function<bool()> saveAll;
+        std::function<bool(std::function<void()>)> saveAll;
+        std::function<QList<CodeEditor*>()> editors;
         std::function<QString()> interpreter;
         std::function<QString()> projectRoot;
         FileIndex* fileIndex = nullptr;
@@ -64,11 +65,13 @@ public:
     void optimizeImports(CodeEditor* editor, const std::function<void()>& done = {});
     void inspectCode();
     void cancelInspection();
+    void openingFile(const QString& path) { emit fileOpening(path); }
 
 signals:
     void message(const QString& text);
     void log(const QString& text);
     void inspectionRunning(bool running);
+    void fileOpening(const QString& path);
 
 private:
     // 以 rope 做的重構（RefactorIntegration.cpp）/ Refactorings done by rope (RefactorIntegration.cpp).
@@ -80,9 +83,16 @@ private:
     void renameModule(const QString& path);
     void moveModule(const QString& path);
     void runRope(RefactorRequest request, const QString& title, bool alwaysPreview);
-    void onRopeResult(const RefactorRequest& request, const RefactorResult& result, const QString& title, bool alwaysPreview);
-    void applyResult(const RefactorResult& result);
-    void offerRopeInstall(const RefactorRequest& request, const QString& title, bool alwaysPreview);
+    struct Refactoring;
+    using Job = std::shared_ptr<Refactoring>;
+    Job capture(RefactorRequest request, const QString& title, bool alwaysPreview);
+    bool current(const Job& job) const;
+    void dispatch(const Job& job);
+    void onRopeResult(const Job& job, const RefactorResult& result);
+    void showSignature(const Job& job);
+    void applyResult(const Job& job);
+    void finishRefactoring(const Job& job, const RefactorCommit& commit);
+    void offerRopeInstall(const Job& job);
     RefactorRequest requestAtCaret(const QString& kind) const;
     QString currentText(const QString& path) const;
 
