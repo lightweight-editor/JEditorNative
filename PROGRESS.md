@@ -18,10 +18,9 @@
 
 ## 待辦
 
-- **#4** 〔決定〕要不要建立 GitHub 遠端倉庫（例如 `Jeffrey-Automations/JEditorNative`）並推送，以及之後與 JEditor／PyBreeze
-  的關係（並存、取代、或讓 PyBreeze 改用這個）。目前只有本機倉庫。
+- **#4** 〔決定〕之後與 JEditor／PyBreeze 的關係：並存、取代，或讓 PyBreeze 改用這個。遠端倉庫已建立在
+  `lightweight-editor/JEditorNative`（私有）。
 - **#5** CI：GitHub Actions 的 Windows 工作流程（以 aqtinstall 安裝 Qt、CMake 建置、CTest、pytest、Nuitka 建置與啟動檢查）。
-  相依 #4。
 - **#6** 除錯：以 DAP 接 debugpy（中斷點、逐步執行、變數），對應 PyCharm 的 Debug。
 - **#7** 內嵌終端機與 Python 主控台（PyCharm 的 Terminal / Python Console）。
 - **#8** Git 整合：行號區的變更標記、變更清單、提交、分支（用 git 命令列，在背景執行）。
