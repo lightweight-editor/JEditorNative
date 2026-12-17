@@ -121,11 +121,17 @@ def collect(cursor, rows):
 def execute(db, request, pg):
     sql, args = statement(request, pg)
     writable = request["operation"] == "commit"
-    with contextlib.closing(db.cursor()) as cursor:
-        if pg and not writable:
-            # 逐列讀取，避免把整張遠端表格載入記憶體 / Stream instead of buffering a full remote table.
-            with contextlib.closing(cursor.stream(sql, args or None)) as rows:
+    if pg and not writable:
+        # SHOW 與 EXPLAIN 不支援 DECLARE CURSOR。查詢則以有名稱的遊標取得空表的欄名。
+        # SHOW and EXPLAIN cannot use DECLARE CURSOR. A named cursor keeps column metadata even for zero rows.
+        if sql.lstrip().upper().startswith(("SHOW ", "EXPLAIN ")):
+            with db.cursor() as cursor, contextlib.closing(cursor.stream(sql, args or None)) as rows:
                 return collect(cursor, rows)
+        with db.cursor(name="jeditor_preview") as cursor:
+            cursor.itersize = 16
+            cursor.execute(sql, args or None)
+            return collect(cursor, cursor)
+    with contextlib.closing(db.cursor()) as cursor:
         if pg:
             cursor.execute(sql, args or None, prepare=True)
         else:
