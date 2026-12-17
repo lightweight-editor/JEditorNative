@@ -1,0 +1,141 @@
+#pragma once
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLibraryInfo>
+#include <QTemporaryDir>
+#include <QThread>
+
+#ifdef Q_OS_WIN
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+namespace remote_fixture {
+
+inline QByteArray content() {
+    return QByteArray::fromHex("0048454c4c4f0d0a00ff");
+}
+
+inline QString cliName(const QString& command) {
+#ifdef Q_OS_WIN
+    return command + QStringLiteral(".exe");
+#else
+    return command;
+#endif
+}
+
+// 測試期間 PATH 只包含測試程式的副本與 Qt，找不到真實的 SSH 或 Docker。
+// Only copies of the test binary and Qt are on PATH. A test cannot fall back to real SSH or Docker.
+class Clients {
+public:
+    bool install() {
+        const auto binary = QCoreApplication::applicationFilePath();
+        for (const auto& program : {"ssh", "docker"}) {
+            if (!QFile::copy(binary, command(program))) {
+                return false;
+            }
+        }
+        const auto qt = QLibraryInfo::path(QLibraryInfo::BinariesPath);
+        qputenv("PATH", (directory_.path() + QDir::listSeparator() + qt).toLocal8Bit());
+        qputenv("JEDITOR_REMOTE_LOG", log().toUtf8());
+        return true;
+    }
+
+    QString command(const QString& name) const { return directory_.filePath(cliName(name)); }
+    QString log() const { return directory_.filePath("actions.txt"); }
+
+    QByteArray actions() const {
+        QFile file(log());
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    }
+
+    ~Clients() {
+        qputenv("PATH", previousPath_);
+        qunsetenv("JEDITOR_REMOTE_LOG");
+        qunsetenv("JEDITOR_REMOTE_MODE");
+    }
+
+private:
+    QTemporaryDir directory_;
+    QByteArray previousPath_ = qgetenv("PATH");
+};
+
+inline bool isClient() {
+    const auto name = QFileInfo(QCoreApplication::applicationFilePath()).baseName();
+    return qEnvironmentVariableIsSet("JEDITOR_REMOTE_LOG") && (name == "docker" || name == "ssh");
+}
+
+inline int respond(const QJsonObject& request, QFile& output, const QByteArray& mode) {
+    QJsonObject response{{"jeditor", 1}};
+    const auto action = request.value("action").toString();
+    QByteArray data;
+    if (action == "run") {
+        output.write("remote script is running\n");
+        return 0;
+    }
+    if (action == "list") {
+        const auto filename = mode == "escape" ? "../secret.txt" : "module.py";
+        const QJsonObject file{{"name", filename}, {"directory", false}, {"size", 10}, {"modified", 42}};
+        const QJsonObject folder{{"name", "src"}, {"directory", true}, {"size", 4096}, {"modified", 42}};
+        response.insert("version", "3.12.0");
+        response.insert("entries", QJsonArray{file, folder});
+        response.insert("truncated", false);
+    } else if (action == "download" || action == "upload") {
+        auto bytes = content();
+        if (action == "upload") {
+            QFile input;
+            if (!input.open(stdin, QIODevice::ReadOnly) || input.readAll() != bytes) {
+                return 6;
+            }
+        } else {
+            data = bytes;
+        }
+        const auto hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
+        response.insert("size", bytes.size());
+        response.insert("sha256", mode == "corrupt" ? QStringLiteral("bad") : QString::fromLatin1(hash));
+    } else {
+        return 7;
+    }
+    output.write(QJsonDocument(response).toJson(QJsonDocument::Compact));
+    output.write("\n");
+    output.write(data);
+    return 0;
+}
+
+inline int clientMain() {
+#ifdef Q_OS_WIN
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    QFile log(qEnvironmentVariable("JEDITOR_REMOTE_LOG"));
+    QFile output;
+    if (!log.open(QIODevice::Append) || !output.open(stdout, QIODevice::WriteOnly)) {
+        return 3;
+    }
+    const auto args = QCoreApplication::arguments();
+    const auto request = QJsonDocument::fromJson(QByteArray::fromBase64(args.last().toLatin1())).object();
+    log.write(request.value("action").toString().toUtf8() + '\n');
+    log.close();
+    const auto mode = qgetenv("JEDITOR_REMOTE_MODE");
+    if (mode == "slow") {
+        QThread::sleep(10);
+    } else if (mode == "delay") {
+        QThread::msleep(500);
+    } else if (mode == "noisy") {
+        output.write(QByteArray(6 * 1024 * 1024, 'X'));
+        return 0;
+    } else if (mode == "fail") {
+        std::fputs("not-for-the-user credentials sentinel", stderr);
+        return 3;
+    }
+    return respond(request, output, mode);
+}
+
+}  // namespace remote_fixture

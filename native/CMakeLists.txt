@@ -30,6 +30,8 @@ add_library(jeditor_core STATIC
     core/TextIndent.cpp
     core/RunConfig.cpp
     core/RemoteHost.cpp
+    core/RemoteJobs.cpp
+    core/remote.qrc
     core/ChangeLists.cpp
     core/GitCommit.cpp
     core/GitPatch.cpp

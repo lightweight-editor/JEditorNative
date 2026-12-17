@@ -1,0 +1,410 @@
+#include "core/RemoteJobs.h"
+
+#include "core/LspTypes.h"
+
+#include <QApplicationStatic>
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDeadlineTimer>
+#include <QDir>
+#include <QEventLoop>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMutex>
+#include <QProcess>
+#include <QPromise>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QThreadPool>
+#include <QTimer>
+#include <QtConcurrentRun>
+
+#include <algorithm>
+#include <optional>
+
+static QString remoteScript() {
+    Q_INIT_RESOURCE(remote);
+    QFile source(QStringLiteral(":/remote/RemoteBridge.py"));
+    if (!source.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    return QStringLiteral("exec(__import__(\"base64\").b64decode(\"%1\"))").arg(QString::fromLatin1(source.readAll().toBase64()));
+}
+
+namespace je {
+
+namespace {
+
+using Action = RemoteRequest::Action;
+using Promise = QPromise<RemoteResult>;
+constexpr int kClientTimeoutMs = 30000;
+constexpr int kCancelIntervalMs = 40;
+constexpr int kMaxHeaderBytes = 1024 * 1024;
+constexpr int kMaxCommandBytes = 24 * 1024;
+constexpr int kMaxArguments = 64;
+constexpr int kMaxArgumentLength = 2048;
+constexpr int kMaxClientJobs = 2;
+
+struct LocalFile {
+    QString path;
+    QByteArray upload;
+    QByteArray previousHash;
+};
+
+struct Reply {
+    QByteArray bytes;
+    QString error;
+    int code = -1;
+};
+
+QString tr(const char* text) {
+    return QCoreApplication::translate("RemoteJobs", text);
+}
+
+QString invalidReply() {
+    return tr("Unexpected response from remote Python.");
+}
+
+QString badMapping() {
+    return tr("Choose a regular file under the mapped project. Hidden files and links are excluded.");
+}
+
+QString clientError(const RemoteHost& host) {
+    return host.kind == RemoteHost::Kind::Ssh
+               ? tr("SSH failed. Check the saved host key, key authentication and Python path.")
+               : tr("Docker failed. Check the local container and Python path.");
+}
+
+QByteArray digest(const QByteArray& bytes) {
+    return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
+}
+
+std::optional<QByteArray> readLocalFile(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > RemoteRequest::kMaxBytes) {
+        return std::nullopt;
+    }
+    auto bytes = file.read(RemoteRequest::kMaxBytes + 1);
+    if (file.error() != QFileDevice::NoError || bytes.size() > RemoteRequest::kMaxBytes || bytes.size() != file.size()) {
+        return std::nullopt;
+    }
+    return bytes;
+}
+
+std::optional<QByteArray> localRevision(const QString& path) {
+    if (!QFileInfo::exists(path)) {
+        return QByteArray();
+    }
+    if (const auto bytes = readLocalFile(path)) {
+        return digest(*bytes);
+    }
+    return std::nullopt;
+}
+
+QString prepare(const RemoteRequest& request, LocalFile& local) {
+    const auto& host = request.host;
+    const QFileInfo project(host.project);
+    if (!host.valid() || !project.isDir() || pathKey(project.canonicalFilePath()) != pathKey(host.project)) {
+        return tr("Check the remote interpreter settings for this project.");
+    }
+    if (request.action == Action::List) {
+        return request.path.isEmpty() || remoteRelativePathAllowed(request.path) ? QString() : badMapping();
+    }
+    local.path = host.checkedFile(request.path);
+    if (local.path.isEmpty()) {
+        return badMapping();
+    }
+    if (request.action == Action::Run) {
+        const auto suffix = QFileInfo(local.path).suffix().toLower();
+        if ((suffix != "py" && suffix != "pyw") || !QFileInfo(local.path).isFile()) {
+            return tr("Open a Python file in this project first.");
+        }
+        const auto invalid = [](const QString& arg) { return arg.contains(QChar::Null) || arg.contains(u'\r') || arg.contains(u'\n'); };
+        if (request.arguments.size() > kMaxArguments || request.arguments.join(' ').size() > kMaxArgumentLength
+            || std::any_of(request.arguments.cbegin(), request.arguments.cend(), invalid)) {
+            return tr("Shorten the script arguments.");
+        }
+        return {};
+    }
+    if (request.action == Action::Upload) {
+        if (auto bytes = readLocalFile(local.path)) {
+            local.upload = std::move(*bytes);
+            return {};
+        }
+    } else if (const auto revision = localRevision(local.path)) {
+        local.previousHash = *revision;
+        return {};
+    }
+    return tr("Check file access and the 4 MiB transfer limit.");
+}
+
+QString findClient(const RemoteHost& host, const QProcessEnvironment& env) {
+    QString program = host.kind == RemoteHost::Kind::Ssh ? QStringLiteral("ssh") : QStringLiteral("docker");
+#ifdef Q_OS_WIN
+    program += ".exe";
+#endif
+    // 編輯器會把目前目錄設為專案。不能讓專案中的同名程式攔截傳輸。
+    // The project becomes the current directory. Never resolve a client from there or from a relative PATH entry.
+    const auto project = pathKey(host.project) + u'/';
+    const auto paths = env.value("PATH").split(QDir::listSeparator(), Qt::SkipEmptyParts);
+    for (const auto& entry : paths) {
+        const auto directory = QDir::fromNativeSeparators(entry);
+        if (!QDir::isAbsolutePath(directory) || directory.startsWith("//") || directory.startsWith(u':')) {
+            continue;
+        }
+        const QFileInfo info(QDir(directory).filePath(program));
+        if (info.isFile() && info.isExecutable()) {
+            const auto absolute = info.canonicalFilePath();
+            if (!absolute.isEmpty() && !pathKey(absolute).startsWith(project) && !pathKey(info.filePath()).startsWith(project)) {
+                return absolute;
+            }
+        }
+    }
+    return {};
+}
+
+QByteArray payload(const RemoteRequest& request, const QByteArray& upload) {
+    QJsonObject json{{"root", request.host.root}, {"path", request.path}};
+    switch (request.action) {
+    case Action::Run:
+        json.insert("action", "run");
+        json.insert("args", QJsonArray::fromStringList(request.arguments));
+        break;
+    case Action::List:
+        json.insert("action", "list");
+        break;
+    case Action::Upload:
+        json.insert("action", "upload");
+        json.insert("size", upload.size());
+        json.insert("sha256", QString::fromLatin1(digest(upload)));
+        break;
+    case Action::Download:
+        json.insert("action", "download");
+        break;
+    }
+    return QJsonDocument(json).toJson(QJsonDocument::Compact).toBase64();
+}
+
+QString buildCommand(const RemoteRequest& request, const LocalFile& local, RunCommand& command) {
+    static const QString script = remoteScript();
+    const auto& host = request.host;
+    auto& environment = command.environment;
+    environment = QProcessEnvironment::systemEnvironment();
+    command.program = findClient(host, environment);
+    if (command.program.isEmpty() || script.isEmpty()) {
+        return tr("Install the OpenSSH or Docker client on PATH outside the project.");
+    }
+    command.workingDirectory = QFileInfo(command.program).absolutePath();
+    const QString encoded = QString::fromLatin1(payload(request, local.upload));
+    if (script.size() + encoded.size() > kMaxCommandBytes) {
+        return tr("Shorten the script arguments.");
+    }
+    if (host.kind == RemoteHost::Kind::Ssh) {
+        environment.insert("SSH_ASKPASS_REQUIRE", "never");
+        // SSH 會把命令重新組成文字。固定程式用單引號，參數只含 Base64，檔案內容只走 stdin。
+        // SSH rejoins the command as text. Quote the fixed code, encode parameters, and use stdin for file contents.
+        command.arguments = {"-T", "-F", "none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o",
+                             "UpdateHostKeys=no", "-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o",
+                             "PermitLocalCommand=no", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o",
+                             "ServerAliveCountMax=3", "-p", QString::number(host.port), "--", host.address, host.python,
+                             "-I", "-S", "-c", u'\'' + script + u'\'', encoded};
+    } else {
+        for (const auto& key : {"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"}) {
+            environment.remove(key);
+        }
+        command.arguments = {"--context", "default", "exec", "-i", host.address, host.python, "-I", "-S", "-c", script, encoded};
+    }
+    return {};
+}
+
+Reply exchange(const RunCommand& command, const QByteArray& input, Promise& promise) {
+    Reply reply;
+    QEventLoop loop;
+    QTimer timer;
+    QDeadlineTimer deadline(kClientTimeoutMs);
+    QProcess process;
+    process.setWorkingDirectory(command.workingDirectory);
+    process.setProcessEnvironment(command.environment);
+    process.setStandardErrorFile(QProcess::nullDevice());
+    const auto collect = [&] {
+        const auto bytes = process.readAllStandardOutput();
+        if (reply.bytes.size() + bytes.size() > RemoteRequest::kMaxBytes + kMaxHeaderBytes) {
+            reply.error = invalidReply();
+            process.kill();
+        } else {
+            reply.bytes.append(bytes);
+        }
+    };
+    QObject::connect(&process, &QProcess::readyReadStandardOutput, &loop, collect);
+    QObject::connect(&process, &QProcess::finished, &loop, &QEventLoop::quit);
+    QObject::connect(&process, &QProcess::errorOccurred, &loop, [&](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            loop.quit();
+        }
+    });
+    QObject::connect(&timer, &QTimer::timeout, &loop, [&] {
+        if (promise.isCanceled() || deadline.hasExpired()) {
+            reply.error = tr("Remote request timed out or was canceled.");
+            process.kill();
+        }
+    });
+    timer.start(kCancelIntervalMs);
+    process.start(command.program, command.arguments);
+    if (process.state() != QProcess::NotRunning) {
+        process.write(input);
+        process.closeWriteChannel();
+        loop.exec();
+    }
+    collect();
+    if (process.error() != QProcess::FailedToStart && process.exitStatus() == QProcess::NormalExit) {
+        reply.code = process.exitCode();
+    }
+    return reply;
+}
+
+QString errorFromBridge(const QString& code) {
+    if (code == "platform") {
+        return tr("Use POSIX Python 3 with dir_fd and O_NOFOLLOW.");
+    }
+    if (code == "size") {
+        return tr("Check file access and the 4 MiB transfer limit.");
+    }
+    if (code == "changed") {
+        return tr("A file changed during transfer. Check both versions.");
+    }
+    if (code == "missing" || code == "denied") {
+        return tr("Check the remote directory, file and permissions.");
+    }
+    return badMapping();
+}
+
+QString listing(const QJsonObject& json, RemoteResult& result) {
+    static const QRegularExpression version(QStringLiteral(R"(\A[0-9][0-9a-zA-Z.+-]{2,20}\z)"));
+    const auto items = json.value("entries").toArray();
+    const auto python = json.value("version").toString();
+    if (!json.value("entries").isArray() || items.size() > RemoteRequest::kMaxEntries
+        || !json.value("truncated").isBool() || !version.match(python).hasMatch()) {
+        return invalidReply();
+    }
+    QList<RemoteEntry> entries;
+    for (const auto& value : items) {
+        const auto obj = value.toObject();
+        const auto name = obj.value("name").toString();
+        const auto size = obj.value("size").toInteger(-1);
+        if (!remoteRelativePathAllowed(name) || name.contains(u'/') || size < 0 || !obj.value("directory").isBool()) {
+            return invalidReply();
+        }
+        entries.append({name, obj.value("directory").toBool(), size, obj.value("modified").toInteger()});
+    }
+    std::sort(entries.begin(), entries.end(), [](const RemoteEntry& a, const RemoteEntry& b) {
+        return a.directory != b.directory ? a.directory : a.name < b.name;
+    });
+    result.entries = std::move(entries);
+    result.pythonVersion = python;
+    result.truncated = json.value("truncated").toBool();
+    return {};
+}
+
+QString commitDownload(const RemoteRequest& request, const LocalFile& local, const QByteArray& data, Promise& promise) {
+    // 多個視窗可能同時下載到同一個檔案。最後一次比對到 commit 之間不能交錯。
+    // Two windows may download the same path. Serialize the final revision check and commit.
+    static QMutex commitLock;
+    QMutexLocker lock(&commitLock);
+    if (request.host.checkedFile(request.path) != local.path) {
+        return badMapping();
+    }
+    QSaveFile file(local.path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size()) {
+        return tr("Cannot save the downloaded file.");
+    }
+    if (request.host.checkedFile(request.path) != local.path || localRevision(local.path) != local.previousHash
+        || promise.isCanceled()) {
+        file.cancelWriting();
+        return tr("The local file changed. The download was discarded.");
+    }
+    return file.commit() ? QString() : tr("Cannot save the downloaded file.");
+}
+
+QString parseReply(const RemoteRequest& request, const LocalFile& local, const Reply& reply, Promise& promise, RemoteResult& result) {
+    if (!reply.error.isEmpty()) {
+        return reply.error;
+    }
+    const auto split = reply.bytes.indexOf('\n');
+    if (split < 0 || split > kMaxHeaderBytes) {
+        return clientError(request.host);
+    }
+    const auto json = QJsonDocument::fromJson(reply.bytes.left(split)).object();
+    if (json.value("jeditor").toInt() != 1) {
+        return invalidReply();
+    }
+    if (json.contains("error")) {
+        return errorFromBridge(json.value("error").toString());
+    }
+    if (reply.code != 0 || (request.action != Action::Download && reply.bytes.size() != split + 1)) {
+        return clientError(request.host);
+    }
+    if (request.action == Action::List) {
+        return listing(json, result);
+    }
+    const bool upload = request.action == Action::Upload;
+    const auto bytes = upload ? local.upload : reply.bytes.mid(split + 1);
+    if (bytes.size() > RemoteRequest::kMaxBytes || json.value("size").toInteger(-1) != bytes.size()
+        || json.value("sha256").toString().toLatin1() != digest(bytes)) {
+        return tr("The transferred file failed its size or checksum check.");
+    }
+    if (!upload) {
+        if (const auto error = commitDownload(request, local, bytes, promise); !error.isEmpty()) {
+            return error;
+        }
+    }
+    result.transferred = bytes.size();
+    return {};
+}
+
+RemoteResult execute(const RemoteRequest& request, Promise& promise) {
+    RemoteResult result;
+    LocalFile local;
+    result.error = prepare(request, local);
+    if (!result.error.isEmpty() || promise.isCanceled()) {
+        return result;
+    }
+    RunCommand command;
+    result.error = buildCommand(request, local, command);
+    if (!result.error.isEmpty() || promise.isCanceled()) {
+        return result;
+    }
+    if (request.action == Action::Run) {
+        result.command = std::move(command);
+        return result;
+    }
+    const auto reply = exchange(command, local.upload, promise);
+    if (!promise.isCanceled()) {
+        result.error = parseReply(request, local, reply, promise, result);
+    }
+    return result;
+}
+
+class ClientPool final : public QThreadPool {
+public:
+    ClientPool() {
+        setMaxThreadCount(kMaxClientJobs);
+    }
+};
+
+Q_APPLICATION_STATIC(ClientPool, clientPool)
+
+}  // namespace
+
+QFuture<RemoteResult> startRemoteRequest(RemoteRequest request) {
+    QThreadPool* pool = clientPool();
+    return QtConcurrent::run(pool, [request = std::move(request)](Promise& promise) {
+        if (!promise.isCanceled()) {
+            promise.addResult(execute(request, promise));
+        }
+    });
+}
+
+}  // namespace je

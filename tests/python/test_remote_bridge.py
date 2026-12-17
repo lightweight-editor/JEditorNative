@@ -1,0 +1,100 @@
+"""只測試本機的隔離直譯器，不建立遠端連線 / Run an isolated local interpreter without a remote connection."""
+
+import base64
+import hashlib
+import json
+import os
+import runpy
+import subprocess
+import sys
+from pathlib import Path
+
+HELPER = Path(__file__).resolve().parents[2] / "native/core/RemoteBridge.py"
+
+
+def invoke(root, action, path="", data=b"", **extra):
+    request = {"action": action, "root": str(root), "path": path, **extra}
+    payload = base64.b64encode(json.dumps(request).encode()).decode()
+    return subprocess.run(
+        [sys.executable, "-I", "-B", "-S", str(HELPER), payload],
+        input=data,
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+
+
+def test_bridge_rejects_unsafe_paths_before_access():
+    for path in ("../run.py", "/run.py", "src//x.py", ".env", "p/../a", "src\\test.py", "a\nb"):
+        result = invoke("/project", "download", path)
+        assert result.returncode != 0
+        assert json.loads(result.stdout)["error"] == "path"
+    assert json.loads(invoke("/", "list").stdout)["error"] == "path"
+
+
+def test_download_reads_binary_data_and_ignores_access_time(tmp_path):
+    bridge = runpy.run_path(str(HELPER))
+    path = tmp_path / "script.bin"
+    data = b"\x00raw\r\n\xffbytes"
+    path.write_bytes(data)
+    os.utime(path, (1, 1))
+    with path.open("rb") as stream:
+        assert bridge["download"](stream) == data
+
+
+def test_requires_posix_with_descriptor_relative_file_operations(tmp_path):
+    if os.name != "posix":
+        result = invoke("/project", "list")
+        assert result.returncode != 0
+        assert json.loads(result.stdout)["error"] == "platform"
+        return
+    result = invoke(tmp_path, "list")
+    assert result.returncode == 0
+    assert json.loads(result.stdout)["entries"] == []
+
+
+if os.name == "posix":
+
+    def test_deploy_and_run_the_existing_remote_file(tmp_path):
+        root = tmp_path / "Project with spaces"
+        root.mkdir()
+        path = "src/範例 '$(echo test).py"
+        data = b"import sys\nprint(__file__, sys.argv[1], input(), sep='|')\n"
+        digest = hashlib.sha256(data).hexdigest()
+        result = invoke(root, "upload", path, data, size=len(data), sha256=digest)
+        assert result.returncode == 0, result
+        assert json.loads(result.stdout)["sha256"] == digest
+        listing = json.loads(invoke(root, "list", "src").stdout)
+        assert [entry["name"] for entry in listing["entries"]] == [Path(path).name]
+        header, content = invoke(root, "download", path).stdout.split(b"\n", 1)
+        assert json.loads(header)["sha256"] == digest
+        assert content == data
+        run = invoke(root, "run", path, b"input test\n", args=["argument with spaces"])
+        assert run.returncode == 0
+        assert run.stdout.decode().strip() == f"{root / path}|argument with spaces|input test"
+
+    def test_symlinked_directories_and_files_never_cross_the_mapping(tmp_path):
+        root = tmp_path / "workspace"
+        root.mkdir()
+        target = tmp_path / "outside.py"
+        target.write_bytes(b"print('must never run')")
+        (root / "parent").symlink_to(tmp_path, target_is_directory=True)
+        (root / "file.py").symlink_to(target)
+        assert not json.loads(invoke(root, "list").stdout)["entries"]
+        protected = target.read_bytes()
+        for path in ["file.py", "parent/outside.py"]:
+            for action in ["run", "download", "upload"]:
+                result = invoke(root, action, path, b"", size=0, sha256=hashlib.sha256(b"").hexdigest())
+                assert result.returncode != 0
+                assert b"must never run" not in result.stdout
+        assert target.read_bytes() == protected
+        assert (root / "file.py").is_symlink()
+        assert invoke(root / "parent", "list").returncode != 0
+
+    def test_bad_content_never_replaces_existing_remote_file(tmp_path):
+        target = tmp_path / "worker.py"
+        target.write_bytes(b"keep this version")
+        result = invoke(tmp_path, "upload", target.name, b"wrong", size=5, sha256="bad")
+        assert result.returncode != 0
+        assert target.read_bytes() == b"keep this version"
+        assert list(tmp_path.iterdir()) == [target]
