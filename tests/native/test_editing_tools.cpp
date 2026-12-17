@@ -7,18 +7,24 @@
 #include "ui/EditingTools.h"
 #include "ui/MacroRecorder.h"
 #include "ui/PluginCommands.h"
+#include "ui/QuickOpenDialog.h"
 #include "ui/SnippetController.h"
 #include "ui/TextActions.h"
 #include "ui/UsageHighlighter.h"
 
 #include <QFile>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QMainWindow>
+#include <QMenuBar>
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QTemporaryDir>
 #include <QTextBlock>
 #include <QtConcurrentRun>
 #include <QtTest>
+
+#include <algorithm>
 
 namespace {
 
@@ -40,6 +46,46 @@ QByteArray readFile(const QString& path) {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
+
+struct TemplateWorkspace {
+    QMainWindow window;
+    je::CodeEditor* editor = new je::CodeEditor(&window);
+    je::EditingTools tools{&window, {[this] { return editor; }, [this] { return QList<je::CodeEditor*>{editor}; },
+                                    [](je::CodeEditor*) { return true; }, [](const QString&) {}, [](const QString&) {},
+                                    [] { return QString(); }}};
+
+    TemplateWorkspace() {
+        window.setCentralWidget(editor);
+        editor->setLanguage("python");
+        tools.attachEditor(editor, nullptr);
+        tools.setCurrentEditor(editor);
+        tools.addEditMenuActions(window.menuBar()->addMenu("Edit"));
+        window.resize(900, 600);
+        window.show();
+        editor->setFocus();
+    }
+
+    QListWidget* chooseTemplate(const QString& trigger) {
+        auto* popup = window.findChild<je::QuickOpenDialog*>();
+        if (!popup || !popup->isVisible()) {
+            return nullptr;
+        }
+        auto* options = popup->findChild<QListWidget*>();
+        const auto rows = options->findItems(trigger, Qt::MatchExactly);
+        if (rows.size() != 1) {
+            return nullptr;
+        }
+        options->setCurrentItem(rows.first());
+        return options;
+    }
+
+    void accept() {
+        auto* popup = window.findChild<je::QuickOpenDialog*>();
+        QTest::keyClick(popup->findChild<QLineEdit*>(), Qt::Key_Return);
+    }
+
+    void showWrappers() { QTest::keyClick(editor, Qt::Key_J, Qt::ControlModifier | Qt::AltModifier); }
+};
 
 }  // namespace
 
@@ -185,6 +231,156 @@ private slots:
         QCOMPARE(editor.toPlainText(), QString("iter"));
         controller->insert({"iter", "", "oops", "python"});
         QCOMPARE(editor.toPlainText(), QString("iter"));
+    }
+
+    void userTemplatesSeparateInsertionAndSurrounding() {
+        auto& library = je::SnippetLibrary::instance();
+        const QByteArray json = R"je([
+            {"trigger":"tag","description":"paired tag","body":"<${1:em}>$SELECTION$</$1>$END$","language":"html"},
+            {"trigger":"tag","description":"empty tag","body":"<b>$0</b>","language":"html"},
+            {"trigger":"ready","body":"visible"}
+        ])je";
+        writeFile(config_, "snippets.json", json);
+        library.reload();
+        const auto ready = [&] {
+            const auto snippets = library.forLanguage("html");
+            return std::any_of(snippets.cbegin(), snippets.cend(), [](const je::Snippet& item) { return item.trigger == "ready"; });
+        };
+        QTRY_VERIFY(ready());
+        TemplateWorkspace workspace;
+        auto& editor = *workspace.editor;
+        editor.setLanguage("html");
+        editor.setPlainText("$1 & $SELECTION$");
+        editor.selectAll();
+        QTRY_VERIFY(editor.hasFocus());
+        workspace.showWrappers();
+        QVERIFY(workspace.chooseTemplate("tag"));
+        workspace.accept();
+        QCOMPARE(editor.toPlainText(), QString("<em>$1 & $SELECTION$</em>"));
+        QCOMPARE(editor.textCursor().selectedText(), QString("em"));
+        QTest::keyClicks(&editor, "strong");
+        QCOMPARE(editor.toPlainText(), QString("<strong>$1 & $SELECTION$</strong>"));
+        QTest::keyClick(&editor, Qt::Key_Tab);
+        QCOMPARE(editor.textCursor().position(), editor.toPlainText().size());
+        editor.setPlainText("tag");
+        placeCursor(editor, 3);
+        QTest::keyClick(&editor, Qt::Key_Tab);
+        QCOMPARE(editor.toPlainText(), QString("<b></b>"));
+    }
+
+    void surroundSelectionWithEditableFieldsAndSingleUndo() {
+        TemplateWorkspace workspace;
+        auto& editor = *workspace.editor;
+        const QString source = "    first('$1')\n    if ok:\n        work()\n";
+        editor.setPlainText(source);
+        editor.selectAll();
+        QTRY_VERIFY(editor.hasFocus());
+        workspace.showWrappers();
+        QVERIFY(workspace.chooseTemplate("if"));
+        QVERIFY(!workspace.chooseTemplate("iter"));
+        workspace.accept();
+        QCOMPARE(editor.toPlainText(), QString("    if condition:\n        first('$1')\n        if ok:\n            work()\n"));
+        QCOMPARE(editor.textCursor().selectedText(), QString("condition"));
+        editor.undo();
+        QCOMPARE(editor.toPlainText(), source);
+        QVERIFY(!editor.findChild<je::SnippetController*>()->isActive());
+    }
+
+    void undoingATemplateDoesNotLeaveMirrorsBoundToRestoredText() {
+        je::CodeEditor editor;
+        editor.setLanguage("html");
+        auto* controller = new je::SnippetController(&editor);
+        editor.setPlainText("old text");
+        editor.selectAll();
+        QVERIFY(controller->surround({"tag", "", "<${1:p}>$SELECTION$</$1>", "html"}));
+        QCOMPARE(editor.toPlainText(), QString("<p>old text</p>"));
+        editor.undo();
+        QCOMPARE(editor.toPlainText(), QString("old text"));
+        QVERIFY(!controller->isActive());
+        editor.selectAll();
+        QTest::keyClicks(&editor, "new");
+        QCOMPARE(editor.toPlainText(), QString("new"));
+    }
+
+    void changedSelectionRejectsAnOpenTemplate() {
+        TemplateWorkspace workspace;
+        auto& editor = *workspace.editor;
+        editor.setPlainText("price");
+        editor.selectAll();
+        QTRY_VERIFY(editor.hasFocus());
+        workspace.showWrappers();
+        QVERIFY(workspace.chooseTemplate("print"));
+        placeCursor(editor, 0);
+        workspace.accept();
+        QCOMPARE(editor.toPlainText(), QString("price"));
+    }
+
+    void surroundAPartialSelectionWithoutEatingThePrefix() {
+        TemplateWorkspace workspace;
+        auto& editor = *workspace.editor;
+        editor.setPlainText("value = item + other");
+        auto cursor = editor.textCursor();
+        cursor.setPosition(12);
+        cursor.setPosition(8, QTextCursor::KeepAnchor);
+        editor.setTextCursor(cursor);
+        QTRY_VERIFY(editor.hasFocus());
+        workspace.showWrappers();
+        QVERIFY(workspace.chooseTemplate("print"));
+        workspace.accept();
+        QCOMPARE(editor.toPlainText(), QString("value = print(item) + other"));
+        QCOMPARE(editor.textCursor().position(), 19);
+    }
+
+    void noSelectionDoesNotReplaceTextOrOpenASurroundPicker() {
+        TemplateWorkspace workspace;
+        workspace.editor->setPlainText("value = item");
+        QTRY_VERIFY(workspace.editor->hasFocus());
+        workspace.showWrappers();
+        QVERIFY(!workspace.window.findChild<je::QuickOpenDialog*>());
+        QCOMPARE(workspace.editor->toPlainText(), QString("value = item"));
+    }
+
+    void replacingTheSelectedTextWithAnEquallyLongEditRejectsAnOpenTemplate() {
+        TemplateWorkspace workspace;
+        auto& editor = *workspace.editor;
+        editor.setPlainText("price");
+        editor.selectAll();
+        QTRY_VERIFY(editor.hasFocus());
+        workspace.showWrappers();
+        QVERIFY(workspace.chooseTemplate("print"));
+        editor.insertPlainText("count");
+        editor.selectAll();
+        workspace.accept();
+        QCOMPARE(editor.toPlainText(), QString("count"));
+    }
+
+    void templateInsertionStillCompletesTriggersAfterTheSurroundMenuIsInstalled() {
+        TemplateWorkspace workspace;
+        auto& editor = *workspace.editor;
+        editor.setPlainText("  ite");
+        placeCursor(editor, 5);
+        QTRY_VERIFY(editor.hasFocus());
+        QTest::keyClick(&editor, Qt::Key_J, Qt::ControlModifier);
+        QVERIFY(workspace.chooseTemplate("iter"));
+        QVERIFY(!workspace.chooseTemplate("print"));
+        workspace.accept();
+        QCOMPARE(editor.toPlainText(), QString("  for item in iterable:\n      pass"));
+        QCOMPARE(editor.textCursor().selectedText(), QString("item"));
+    }
+
+    void pluginChangesInvalidatePendingChoices() {
+        TemplateWorkspace workspace;
+        auto& editor = *workspace.editor;
+        editor.setPlainText("item");
+        editor.selectAll();
+        QTRY_VERIFY(editor.hasFocus());
+        workspace.showWrappers();
+        QVERIFY(workspace.chooseTemplate("print"));
+        QPointer<je::QuickOpenDialog> popup = workspace.window.findChild<je::QuickOpenDialog*>();
+        QVERIFY(popup);
+        emit je::PluginEvents::instance().pluginsChanged(false);
+        QTRY_VERIFY(!popup || !popup->isVisible());
+        QCOMPARE(editor.toPlainText(), QString("item"));
     }
 
     void tabExpandsATemplateAndMirrorsFields() {

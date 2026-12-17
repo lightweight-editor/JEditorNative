@@ -21,13 +21,18 @@ class SnippetLibrary final : public QObject {
 
 public:
     static SnippetLibrary& instance();
-    QList<Snippet> forLanguage(const QString& languageId) const { return catalog_.forLanguage(languageId); }
-    std::optional<Snippet> find(const QString& languageId, const QString& trigger) const { return catalog_.find(languageId, trigger); }
+    QList<Snippet> forLanguage(const QString& languageId, SnippetMode mode = SnippetMode::Insert) const {
+        return catalog_.forLanguage(languageId, mode);
+    }
+    std::optional<Snippet> find(const QString& languageId, const QString& trigger, SnippetMode mode = SnippetMode::Insert) const {
+        return catalog_.find(languageId, trigger, mode);
+    }
     void reload();
     void documentSaved(const QString& path);
     static QString userFile();
 
 signals:
+    void invalidated();
     void changed();
 
 private:
@@ -47,7 +52,8 @@ public:
     explicit SnippetController(CodeEditor* editor);
 
     /// 在游標處插入範本（Ctrl+J 選的），取代游標前已打的縮寫 / Insert a template at the caret, replacing a typed trigger.
-    void insert(const Snippet& snippet);
+    bool insert(const Snippet& snippet);
+    bool surround(const Snippet& snippet);
     bool isActive() const { return !fields_.isEmpty(); }
 
 protected:
@@ -70,6 +76,7 @@ private:
     bool handleWithMirrors(QEvent* event);
     bool typeIntoField(const QKeyEvent* key);
     bool expand(const Snippet& snippet, int replaceFrom);
+    bool apply(QTextCursor cursor, const SnippetExpansion& expansion);
     void selectField(int position);
     /// 把第 source 處的文字抄到同一欄位的其他地方 / Copy occurrence source's text to the field's other places.
     void syncMirrors(int source = 0);
@@ -79,6 +86,7 @@ private:
     CodeEditor* editor_;
     QList<Field> fields_;
     int current_ = 0;
+    int insertionStep_ = 0;
     bool syncing_ = false;
     bool handlingKey_ = false;
 };

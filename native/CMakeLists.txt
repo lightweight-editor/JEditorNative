@@ -73,6 +73,7 @@ add_library(jeditor_core STATIC
     core/FileSave.cpp
     core/Snippets.cpp
     core/SnippetCatalog.cpp
+    core/SnippetExpansion.cpp
     core/SelectionRanges.cpp
     core/PluginRegistry.cpp
     core/PluginCommands.cpp

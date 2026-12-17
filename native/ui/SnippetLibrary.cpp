@@ -46,6 +46,7 @@ void SnippetLibrary::reload() {
     // 發布新快照前只能用內建範本，避免插入剛停用的外掛內容。
     // Keep built-ins usable during refresh, and drop disabled plugins immediately.
     catalog_ = SnippetCatalog();
+    emit invalidated();
     const auto cancel = std::make_shared<std::atomic_bool>(false);
     cancel_ = cancel;
     auto* watcher = new QFutureWatcher<SnippetCatalog>(this);

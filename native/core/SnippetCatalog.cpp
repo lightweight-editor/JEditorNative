@@ -17,34 +17,37 @@ constexpr int kMaxPluginEntries = 2048;
 
 SnippetCatalog::SnippetCatalog() {
     append(builtInSnippets());
+    append(builtInSurroundSnippets());
 }
 
 void SnippetCatalog::append(const QList<Snippet>& snippets) {
     for (const auto& snippet : snippets) {
-        latest_.insert({snippet.language, snippet.trigger}, entries_.size());
+        auto& latest = snippetMode(snippet.body) == SnippetMode::Insert ? insertions_ : wrappers_;
+        latest.insert({snippet.language, snippet.trigger}, entries_.size());
         entries_.append(snippet);
     }
 }
 
-qsizetype SnippetCatalog::indexOf(const QString& languageId, const QString& trigger) const {
+qsizetype SnippetCatalog::indexOf(const QString& languageId, const QString& trigger, SnippetMode mode) const {
     // 使用者定義排在最後。通用與語言專屬的同名範本也依這個順序覆寫。
     // Later sources win even when one trigger is global and the other language-specific.
-    return std::max(latest_.value({languageId, trigger}, -1), latest_.value({{}, trigger}, -1));
+    const auto& latest = mode == SnippetMode::Insert ? insertions_ : wrappers_;
+    return std::max(latest.value({languageId, trigger}, -1), latest.value({{}, trigger}, -1));
 }
 
-std::optional<Snippet> SnippetCatalog::find(const QString& languageId, const QString& trigger) const {
-    const auto index = indexOf(languageId, trigger);
+std::optional<Snippet> SnippetCatalog::find(const QString& languageId, const QString& trigger, SnippetMode mode) const {
+    const auto index = indexOf(languageId, trigger, mode);
     if (index < 0) {
         return std::nullopt;
     }
     return entries_.at(index);
 }
 
-QList<Snippet> SnippetCatalog::forLanguage(const QString& languageId) const {
+QList<Snippet> SnippetCatalog::forLanguage(const QString& languageId, SnippetMode mode) const {
     QList<Snippet> result;
     for (qsizetype i = 0; i < entries_.size(); ++i) {
         const auto& entry = entries_.at(i);
-        if ((entry.language.isEmpty() || entry.language == languageId) && indexOf(languageId, entry.trigger) == i) {
+        if ((entry.language.isEmpty() || entry.language == languageId) && indexOf(languageId, entry.trigger, mode) == i) {
             result.append(entry);
         }
     }

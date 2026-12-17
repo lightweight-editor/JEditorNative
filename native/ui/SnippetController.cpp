@@ -14,12 +14,10 @@ namespace je {
 SnippetController::SnippetController(CodeEditor* editor) : QObject(editor), editor_(editor) {
     editor_->installEventFilter(this);
     connect(editor_, &CodeEditor::saved, &SnippetLibrary::instance(), &SnippetLibrary::documentSaved);
-    // 只有編輯落在目前欄位裡才同步：復原鏡像那一段時不會又被寫回去
-    // Mirrors sync only for edits inside the current field, so undoing a mirror edit is not written back.
-    // 只有第一處被改時同步；復原時的不一致由下一次打字修正
-    // Sync only when the first occurrence changes; a mismatch left by an undo is fixed by the next keystroke.
+    // 復原整個範本時，游標會停在恢復的原文內，必須先停止鏡像同步。
+    // Undoing the insertion leaves the tracked cursors inside the restored text. Retire mirrors first.
     connect(editor_->document(), &QTextDocument::contentsChange, this, [this](int position, int, int) {
-        if (isActive() && editor_->isReadOnly()) {
+        if (isActive() && (editor_->isReadOnly() || editor_->document()->availableUndoSteps() < insertionStep_)) {
             finish();
         }
         if (!isActive() || syncing_) {
@@ -130,31 +128,56 @@ bool SnippetController::tryExpand() {
     return false;
 }
 
-void SnippetController::insert(const Snippet& snippet) {
-    if (editor_->isReadOnly()) {
-        return;
-    }
+bool SnippetController::insert(const Snippet& snippet) {
     const QTextCursor cursor = editor_->textCursor();
     const int start = editor_->identifierStart(cursor.position());
-    const QString typed = editor_->currentText().mid(start, cursor.position() - start);
-    expand(snippet, snippet.trigger.startsWith(typed) && !typed.isEmpty() ? start : cursor.position());
+    const int length = cursor.position() - start;
+    const auto typed = QStringView(editor_->currentText()).mid(start, length);
+    const bool replace = !cursor.hasSelection() && length > 0 && snippet.trigger.startsWith(typed);
+    return expand(snippet, replace ? start : cursor.selectionStart());
+}
+
+bool SnippetController::surround(const Snippet& snippet) {
+    const QTextCursor cursor = editor_->textCursor();
+    const int start = cursor.selectionStart();
+    const int length = cursor.selectionEnd() - start;
+    if (editor_->isReadOnly() || length <= 0 || length > kMaxSnippetSelection) {
+        return false;
+    }
+    const int line = editor_->document()->findBlock(start).position();
+    if (start - line > kMaxSnippetBody) {
+        return false;
+    }
+    const QString& text = editor_->currentText();
+    const QString unit = editor_->usesTabs() ? QStringLiteral("\t") : QString(editor_->indentWidth(), u' ');
+    const SnippetSelection selected{text.mid(start, length), text.mid(line, start - line), unit};
+    return apply(cursor, surroundSnippet(snippet.body, selected));
 }
 
 bool SnippetController::expand(const Snippet& snippet, int replaceFrom) {
-    finish();
     QTextCursor cursor = editor_->textCursor();
-    const QString indent = leadingWhitespace(cursor.block().text());
-    const SnippetExpansion expansion = expandSnippet(snippet.body, indent);
-    if (!expansion.valid()) {
+    if (editor_->isReadOnly() || cursor.block().length() > kMaxSnippetBody) {
         return false;
     }
+    const QString indent = leadingWhitespace(cursor.block().text());
+    if (!cursor.hasSelection()) {
+        cursor.setPosition(replaceFrom, QTextCursor::KeepAnchor);
+    }
+    return apply(cursor, expandSnippet(snippet.body, indent));
+}
+
+bool SnippetController::apply(QTextCursor cursor, const SnippetExpansion& expansion) {
+    if (!expansion.valid() || editor_->isReadOnly()) {
+        return false;
+    }
+    finish();
     syncing_ = true;
     cursor.beginEditBlock();
-    cursor.setPosition(replaceFrom, QTextCursor::KeepAnchor);
     const int base = cursor.selectionStart();
     cursor.insertText(expansion.text);
     cursor.endEditBlock();
     syncing_ = false;
+    insertionStep_ = editor_->document()->availableUndoSteps();
     for (const SnippetField& field : expansion.fields) {
         Field tracked{field.index, {}};
         for (const auto& [from, to] : field.ranges) {

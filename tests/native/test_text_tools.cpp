@@ -203,6 +203,43 @@ private slots:
         QVERIFY(!cancelled.find("go", "iter"));
     }
 
+    void surroundRespectsIndentationUnicodeAndLiteralFields() {
+        const QString code = "\tif ok:\n\t\tuse('🔧$1')\n\n\tshow()\n";
+        const auto value = surroundSnippet("if ${1:ready}:\r\n$INDENT$$SELECTION$\r\nelse:\r\n$INDENT$${2:pass}$END$",
+                                           {code, "", "\t"});
+        QVERIFY(value.valid());
+        QCOMPARE(value.text, QString("\tif ready:\n\t\tif ok:\n\t\t\tuse('🔧$1')\n\n\t\tshow()\n\telse:\n\t\tpass\n"));
+        QCOMPARE(value.fields.size(), 3);
+        QCOMPARE(value.fields[1].ranges.first().first, value.text.indexOf("pass"));
+        QCOMPARE(value.fields.last().ranges.first().first, value.text.size() - 1);
+        const auto partial = surroundSnippet("try:\n$INDENT$${TM_SELECTED_TEXT}$0", {"a()\n    b()", "    ", "  "});
+        QCOMPARE(partial.text, QString("try:\n      a()\n      b()"));
+        QCOMPARE(snippetMode("\\$SELECTION$"), SnippetMode::Insert);
+        QCOMPARE(snippetMode("\\$1$SELECTION$"), SnippetMode::Surround);
+        QCOMPARE(snippetMode("${1:$SELECTION$}"), SnippetMode::Insert);
+        QVERIFY(!surroundSnippet("insertion $1", {"value", "", "  "}).valid());
+        QVERIFY(!surroundSnippet("$SELECTION$", {"", "", "  "}).valid());
+        QVERIFY(!surroundSnippet("$SELECTION$", {QString(kMaxSnippetSelection + 1, 'a'), "", "  "}).valid());
+        QVERIFY(!surroundSnippet("$SELECTION$", {QString("x\n").repeated(2048), "", "  "}).valid());
+    }
+
+    void builtInWrappersUseOnlyTheSelectedLanguage() {
+        const SnippetCatalog catalog;
+        QVERIFY(catalog.find("python", "if", SnippetMode::Surround));
+        QVERIFY(!catalog.find("python", "if"));
+        QVERIFY(!catalog.find("markdown", "if", SnippetMode::Surround));
+        QVERIFY(catalog.find("markdown", "fence", SnippetMode::Surround));
+        QVERIFY(catalog.find("html", "tag", SnippetMode::Surround));
+        QVERIFY(catalog.find("cpp", "brackets", SnippetMode::Surround));
+        for (const auto& snippet : builtInSurroundSnippets()) {
+            QCOMPARE(snippetMode(snippet.body), SnippetMode::Surround);
+            const auto expansion = surroundSnippet(snippet.body, {"chosen", "", "    "});
+            QVERIFY2(expansion.valid(), qPrintable(snippet.trigger));
+            QCOMPARE(expansion.text.count("chosen"), 1);
+            QVERIFY(!expansion.text.contains("$SELECTION$"));
+        }
+    }
+
     void snippetsExpandFieldsAndMirrors() {
         const SnippetExpansion expansion = expandSnippet("for ${1:i} in ${2:xs}:\n    print($1)$0", "  ");
         QCOMPARE(expansion.text, QString("for i in xs:\n      print(i)"));

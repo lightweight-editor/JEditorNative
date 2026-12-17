@@ -225,7 +225,9 @@ void EditingTools::addEditMenuActions(QMenu* edit) {
     edit->addSeparator();
     add(edit, tr("Extend Selection"), QKeySequence(Qt::CTRL | Qt::Key_W), onEditor(&text_actions::extendSelection));
     add(edit, tr("Shrink Selection"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_W), onEditor(&text_actions::shrinkSelection));
-    add(edit, tr("Insert Live Template…"), QKeySequence(Qt::CTRL | Qt::Key_J), [this] { insertLiveTemplate(); });
+    add(edit, tr("Insert Live Template…"), QKeySequence(Qt::CTRL | Qt::Key_J), [this] { insertLiveTemplate(SnippetMode::Insert); });
+    add(edit, tr("Surround with Live Template…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_J),
+        [this] { insertLiveTemplate(SnippetMode::Surround); });
     addTextMenu(edit);
     addMacroMenu(edit);
 }
@@ -316,25 +318,51 @@ void EditingTools::addMacroMenu(QMenu* edit) {
     });
 }
 
-void EditingTools::insertLiveTemplate() {
-    CodeEditor* editor = hooks_.currentEditor();
-    SnippetController* controller = snippets_.value(editor);
-    if (controller == nullptr) {
+void EditingTools::insertLiveTemplate(SnippetMode mode) {
+    const QPointer<CodeEditor> editor = hooks_.currentEditor();
+    const QPointer<SnippetController> target = snippets_.value(editor);
+    if (!target || !editor || editor->isReadOnly()) {
         return;
     }
-    auto* dialog = new QuickOpenDialog(window_, tr("Insert live template"));
-    QList<QuickItem> items;
-    const QList<Snippet> available = SnippetLibrary::instance().forLanguage(editor->languageId());
-    for (qsizetype i = 0; i < available.size(); ++i) {
-        items.append({available[i].trigger, available[i].description, static_cast<int>(i)});
+    constexpr int kMessageMs = 4000;
+    const bool surround = mode == SnippetMode::Surround;
+    const auto cursor = editor->textCursor();
+    if (surround && !cursor.hasSelection()) {
+        window_->statusBar()->showMessage(tr("Select the text to surround first."), kMessageMs);
+        return;
     }
-    dialog->setItems(std::move(items));
-    const QPointer<SnippetController> target(controller);
-    connect(dialog, &QuickOpenDialog::chosen, this, [target, available](const QVariant& value) {
-        if (target != nullptr) {
-            target->insert(available.value(value.toInt()));
+    if (surround && cursor.selectionEnd() - cursor.selectionStart() > kMaxSnippetSelection) {
+        window_->statusBar()->showMessage(tr("Select at most %1 characters for a live template.").arg(kMaxSnippetSelection), kMessageMs);
+        return;
+    }
+    const auto language = editor->languageId();
+    auto* dialog = new QuickOpenDialog(window_, surround ? tr("Surround with Live Template…") : tr("Insert live template"));
+    const auto refresh = [dialog, mode, language] {
+        const auto options = SnippetLibrary::instance().forLanguage(language, mode);
+        dialog->setSource({static_cast<int>(options.size()), false,
+                           [options](int row, bool) { return options.at(row).trigger; },
+                           [options](int row) {
+                               const auto& item = options.at(row);
+                               return QuickItem{item.trigger, item.description, item.trigger};
+                           }});
+    };
+    connect(&SnippetLibrary::instance(), &SnippetLibrary::changed, dialog, refresh);
+    connect(&SnippetLibrary::instance(), &SnippetLibrary::invalidated, dialog, &QDialog::reject);
+    connect(editor, &QObject::destroyed, dialog, &QDialog::reject);
+    connect(dialog, &QuickOpenDialog::chosen, this,
+            [this, editor, target, language, mode, revision = editor->textRevision(), path = editor->filePath(),
+             position = cursor.position(), anchor = cursor.anchor()](const QVariant& value) {
+        if (!editor || !target || editor != hooks_.currentEditor() || !editor->isVisible() || editor->isReadOnly()
+            || editor->textRevision() != revision || editor->filePath() != path || editor->languageId() != language
+            || editor->textCursor().position() != position || editor->textCursor().anchor() != anchor) {
+            return;
+        }
+        const auto item = SnippetLibrary::instance().find(language, value.toString(), mode);
+        if (item && !(mode == SnippetMode::Insert ? target->insert(*item) : target->surround(*item))) {
+            window_->statusBar()->showMessage(tr("Cannot expand this template at the current selection."), kMessageMs);
         }
     });
+    refresh();
     dialog->popup();
 }
 

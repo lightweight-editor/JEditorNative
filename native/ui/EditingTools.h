@@ -22,6 +22,7 @@ class CodeEditor;
 class EditorLsp;
 class MacroRecorder;
 class SnippetController;
+enum class SnippetMode;
 
 /// 原本 JEditor 有、PyCharm 也有的編輯工具：編碼與換行、自動存檔、書籤、文字轉換、
 /// 擴大／縮小選取、巨集、即時範本、使用處標示、拖放開檔、自動換行，以及狀態列的格式指示。
@@ -81,7 +82,7 @@ private:
     void populateEncodingMenu(QMenu* menu, bool reload);
     void populateLineSeparatorMenu(QMenu* menu);
     void reloadWithEncoding(CodeEditor* editor, const QString& name);
-    void insertLiveTemplate();
+    void insertLiveTemplate(SnippetMode mode);
     void toggleBookmark();
     void jumpToBookmark(int direction);
     void showBookmarks();
