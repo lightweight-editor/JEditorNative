@@ -24,6 +24,10 @@
 每个快捷键都可以在“设置 › 按键映射”中修改。[docs/pycharm-feature-map.md](../docs/pycharm-feature-map.md)
 逐一列出 PyCharm 默认按键映射的 398 个操作及各功能领域在 JEditor Native 中的对应。
 
+按 `Ctrl+Shift+N` 或连按两次 `Shift`，输入 `src/main.py:12:3` 后按 `Enter` 跳到第 12 行第 3 列，按 `Shift+Enter` 则在右侧打开。
+在 Python 函数上按 `Alt+Enter` 补齐注解后，请检查并修改 `object` 占位类型。为简单的导入添加别名时，会同步更新语言服务器在当前文件标出的引用。
+使用 tox、Sphinx、Twisted 或 Nose 前，请先在所选的 Python 环境安装对应包。
+
 | 类别 | 内容 | 快捷键 |
 | --- | --- | --- |
 | 编辑 | Python 使用 Tree-sitter 高亮，20 种插件语言使用正则表达式高亮；智能缩进、括号与引号配对、智能 Home 与退格 | |
@@ -38,12 +42,12 @@
 | | 从历史记录粘贴、粘贴时缩进到插入符位置、宏、书签（编号与助记符）、本地历史记录、草稿文件 | `Ctrl+Shift+V`、`F11`、`Shift+F11`、`Ctrl+F11`、`Ctrl+Shift+0-9`、`Ctrl+Alt+Shift+Insert` |
 | | 编码（UTF-8/16、Big5、GB18030、Shift_JIS…）、行分隔符、软换行、失去焦点时自动保存、外部更改时重新加载 | “文件”菜单、状态栏 |
 | 代码智能（LSP） | 补全、快速文档、转到声明、查找用法、重命名、重新格式化代码（服务器、ruff 或内置 JSON） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
-| | 快速修复与 PyCharm 的 39 个 Python 意图操作、参数信息、突出显示用法、类型信息、快速定义、语言服务器与可选的 Ruff 实时诊断、下一个／上一个错误 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
+| | 快速修复与 Python 意图操作（含函数类型注解和导入别名）、参数信息、突出显示用法、类型信息、快速定义、语言服务器与可选的 Ruff 实时诊断、下一个／上一个错误 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
 | 重构 | 重命名、更改签名、移动、复制、安全删除、提取方法、引入变量／常量／字段／形参、内联（rope）、优化导入、生成（重写／实现方法）、检查代码 | `Shift+F6`、`Ctrl+F6`、`F6`、`F5`、`Alt+Delete`、`Ctrl+Alt+M/V/C/F/P/N`、`Ctrl+Alt+O`、`Alt+Insert`、`Alt+Shift+I` |
 | 导航 | 随处搜索、转到文件／类／符号／实现／类型声明／超方法／测试、文件结构、最近的文件与位置、切换器、查找操作、转到行、调用层次结构 | Double `Shift`、`Ctrl+Shift+N`、`Ctrl+N`、`Ctrl+Alt+Shift+N`、`Ctrl+Alt+B`、`Ctrl+Shift+B`、`Ctrl+U`、`Ctrl+Shift+T`、`Ctrl+F12`、`Ctrl+E`、`Ctrl+Shift+E`、`Ctrl+Tab`、`Ctrl+Shift+A`、`Ctrl+G`、`Ctrl+Alt+H` |
 | | 后退／前进、上一个编辑位置、下一个／上一个方法、选择位置、复制路径/引用、复制绝对路径 | `Ctrl+Alt+Left/Right`、`Ctrl+Shift+Backspace`、`Alt+Up/Down`、`Alt+F1`、`Ctrl+Alt+Shift+C`、`Ctrl+Shift+C` |
 | 搜索 | 文件内查找／替换（在所选内容中、历史记录），在后台线程中在文件中查找与替换，可指定范围与文件掩码 | `Ctrl+F` / `Ctrl+R`、`Ctrl+Shift+F` / `Ctrl+Shift+R`、`Ctrl+F3` |
-| 运行 | 运行配置（脚本、模块、pytest、unittest、doctest；参数、环境变量、`.env`），自动导入 PyCharm 的配置；每个配置一个标签页，支持 ANSI 颜色、进度条与输入；边栏中的运行标记；使用覆盖率运行 | `Shift+F10`、`Ctrl+Shift+F10`、`Alt+Shift+F10`、`Ctrl+F5`、`Ctrl+F2`、`Ctrl+Alt+F6` |
+| 运行 | 运行配置（脚本、模块、pytest、unittest、doctest、tox、Sphinx、Twisted Trial、Nose；参数、环境变量、`.env`），自动导入 PyCharm 的配置；每个配置一个标签页，支持 ANSI 颜色、进度条与输入；边栏中的运行标记；使用覆盖率运行 | `Shift+F10`、`Ctrl+Shift+F10`、`Alt+Shift+F10`、`Ctrl+F5`、`Ctrl+F2`、`Ctrl+Alt+F6` |
 | | 在 Python 控制台中执行所选内容 | `Alt+Shift+E` |
 | | 显示 matplotlib 图形的“绘图”工具窗口 | |
 | 调试 | debugpy：断点（条件、命中次数、日志消息、临时断点）、查看断点、单步执行（含智能步入）、栈帧、变量、监视、计算表达式、异常断点、附加到 debugpy | `Shift+F9`、`Ctrl+F8`、`Ctrl+Shift+F8`、`F7`/`F8`/`Shift+F8`、`Shift+F7`、`F9`、`Alt+F9`、`Alt+F8`、`Ctrl+Alt+F8`、`Alt+F10`、`Ctrl+Alt+F5` |

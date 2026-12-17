@@ -24,6 +24,10 @@
 每個快速鍵都能在「設定 › 按鍵對應」中修改。[docs/pycharm-feature-map.md](../docs/pycharm-feature-map.md)
 逐一列出 PyCharm 預設按鍵對應的 398 個動作與各功能領域，在 JEditor Native 中對應到什麼。
 
+按 `Ctrl+Shift+N` 或連按兩次 `Shift`，輸入 `src/main.py:12:3` 後按 `Enter` 跳到第 12 行第 3 欄，按 `Shift+Enter` 則在右側開啟。
+在 Python 函式上按 `Alt+Enter` 補齊標註後，請檢查並修改 `object` 佔位型別。為簡單的匯入加上別名時，會同步更新語言伺服器在目前檔案標出的引用。
+使用 tox、Sphinx、Twisted 或 Nose 前，請先在所選的 Python 環境安裝對應套件。
+
 | 類別 | 內容 | 快速鍵 |
 | --- | --- | --- |
 | 編輯 | Python 用 Tree-sitter 上色，20 種外掛語言用規則運算式上色；聰明的縮排、括號與引號配對、聰明的 Home 與退格 | |
@@ -38,12 +42,12 @@
 | | 從歷史記錄貼上、貼上時縮排至游標位置、巨集、書籤（編號與助憶鍵）、本機歷程記錄、草稿檔案 | `Ctrl+Shift+V`、`F11`、`Shift+F11`、`Ctrl+F11`、`Ctrl+Shift+0-9`、`Ctrl+Alt+Shift+Insert` |
 | | 編碼（UTF-8/16、Big5、GB18030、Shift_JIS…）、換行符號、自動換行、失去焦點時自動儲存、外部變更時重新載入 | 「檔案」選單、狀態列 |
 | 程式碼智慧（LSP） | 補全、快速文件、前往宣告、尋找使用處、重新命名、重新格式化程式碼（伺服器、ruff 或內建 JSON） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
-| | 快速修正與 39 個 PyCharm 的 Python 意圖動作、參數資訊、醒目提示使用處、型別資訊、快速定義、語言伺服器與選用的 Ruff 即時診斷、下一個／上一個錯誤 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
+| | 快速修正與 Python 意圖動作（含函式型別標註與匯入別名）、參數資訊、醒目提示使用處、型別資訊、快速定義、語言伺服器與選用的 Ruff 即時診斷、下一個／上一個錯誤 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
 | 重構 | 重新命名、變更簽章、移動、複製、安全刪除、擷取方法、引入變數／常數／欄位／參數、內嵌（rope）、最佳化匯入、產生（覆寫／實作方法）、檢查程式碼 | `Shift+F6`、`Ctrl+F6`、`F6`、`F5`、`Alt+Delete`、`Ctrl+Alt+M/V/C/F/P/N`、`Ctrl+Alt+O`、`Alt+Insert`、`Alt+Shift+I` |
 | 導覽 | 隨處搜尋、前往檔案／類別／符號／實作／型別宣告／父類別方法／測試、檔案結構、最近的檔案與位置、切換器、尋找動作、前往行、呼叫階層 | Double `Shift`、`Ctrl+Shift+N`、`Ctrl+N`、`Ctrl+Alt+Shift+N`、`Ctrl+Alt+B`、`Ctrl+Shift+B`、`Ctrl+U`、`Ctrl+Shift+T`、`Ctrl+F12`、`Ctrl+E`、`Ctrl+Shift+E`、`Ctrl+Tab`、`Ctrl+Shift+A`、`Ctrl+G`、`Ctrl+Alt+H` |
 | | 返回／前進、上次編輯位置、下一個／上一個方法、選取於、複製路徑/參考、複製絕對路徑 | `Ctrl+Alt+Left/Right`、`Ctrl+Shift+Backspace`、`Alt+Up/Down`、`Alt+F1`、`Ctrl+Alt+Shift+C`、`Ctrl+Shift+C` |
 | 搜尋 | 檔案內尋找／取代（在選取範圍內、歷史記錄），在背景執行緒上於檔案中尋找與取代，可指定範圍與檔案遮罩 | `Ctrl+F` / `Ctrl+R`、`Ctrl+Shift+F` / `Ctrl+Shift+R`、`Ctrl+F3` |
-| 執行 | 執行組態（指令碼、模組、pytest、unittest、doctest；參數、環境變數、`.env`），自動匯入 PyCharm 的組態；每個組態一個分頁，支援 ANSI 色彩、進度列與輸入；裝訂邊執行標記；以涵蓋範圍執行 | `Shift+F10`、`Ctrl+Shift+F10`、`Alt+Shift+F10`、`Ctrl+F5`、`Ctrl+F2`、`Ctrl+Alt+F6` |
+| 執行 | 執行組態（指令碼、模組、pytest、unittest、doctest、tox、Sphinx、Twisted Trial、Nose；參數、環境變數、`.env`），自動匯入 PyCharm 的組態；每個組態一個分頁，支援 ANSI 色彩、進度列與輸入；裝訂邊執行標記；以涵蓋範圍執行 | `Shift+F10`、`Ctrl+Shift+F10`、`Alt+Shift+F10`、`Ctrl+F5`、`Ctrl+F2`、`Ctrl+Alt+F6` |
 | | 在 Python 主控台中執行選取範圍 | `Alt+Shift+E` |
 | | 顯示 matplotlib 圖表的「圖表」工具視窗 | |
 | 偵錯 | debugpy：中斷點（條件、命中次數、記錄訊息、暫時中斷點）、檢視中斷點、逐步執行（含智慧逐步執行）、堆疊框架、變數、監看式、評估運算式、例外狀況中斷點、附加至 debugpy | `Shift+F9`、`Ctrl+F8`、`Ctrl+Shift+F8`、`F7`/`F8`/`Shift+F8`、`Shift+F7`、`F9`、`Alt+F9`、`Alt+F8`、`Ctrl+Alt+F8`、`Alt+F10`、`Ctrl+Alt+F5` |

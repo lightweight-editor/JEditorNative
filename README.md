@@ -27,6 +27,11 @@ Shortcuts follow PyCharm on Windows, with the user's keymap ("Windows Proper Red
 Every shortcut can be changed in Settings › Keymap. [docs/pycharm-feature-map.md](docs/pycharm-feature-map.md)
 maps each of PyCharm's 398 default-keymap actions and its feature areas to what JEditor Native does.
 
+Press `Ctrl+Shift+N` or double-tap `Shift`, type `src/main.py:12:3`, then press `Enter` to jump there or `Shift+Enter` to open it on the right.
+Use `Alt+Enter` on a Python function to fill in missing annotations. Review the editable `object` placeholders.
+On simple imports, adding an alias updates references highlighted by the language server in this file.
+Install tox, Sphinx, Twisted or Nose in the selected interpreter before running that configuration.
+
 | Area | What you get | Shortcut |
 | --- | --- | --- |
 | Editing | Tree-sitter highlighting for Python, regex highlighting for 20 plugin languages, smart indent, pairing, smart Home/Backspace | |
@@ -41,12 +46,12 @@ maps each of PyCharm's 398 default-keymap actions and its feature areas to what 
 | | Paste from history, indent to caret on paste, macros, bookmarks (numbered and mnemonic), Local History, scratch files | `Ctrl+Shift+V`, `F11`, `Shift+F11`, `Ctrl+F11`, `Ctrl+Shift+0-9`, `Ctrl+Alt+Shift+Insert` |
 | | Encodings (UTF-8/16, Big5, GB18030, Shift_JIS…), line separators, soft-wrap, auto-save on focus loss, reload on external change | File menu, status bar |
 | Code intelligence (LSP) | Completion, quick documentation, go to declaration, find usages, rename, reformat (server, ruff or built-in JSON) | `Ctrl+Space`, `Ctrl+Q`, `Ctrl+B`, `Alt+F7`, `Shift+F6`, `Ctrl+Alt+L` |
-| | Quick fixes and 39 of PyCharm's Python intentions, parameter info, usage highlighting, type info, quick definition, live diagnostics from the active server and optional Ruff, next/previous error | `Alt+Enter`, `Ctrl+P`, `Ctrl+Shift+F7`, `Ctrl+Shift+P`, `Ctrl+Shift+I`, `Alt+6`, `F2` / `Shift+F2` |
+| | Quick fixes and Python intentions including signature annotations and import aliases, parameter info, usage highlighting, type info, quick definition, live diagnostics from the active server and optional Ruff, next/previous error | `Alt+Enter`, `Ctrl+P`, `Ctrl+Shift+F7`, `Ctrl+Shift+P`, `Ctrl+Shift+I`, `Alt+6`, `F2` / `Shift+F2` |
 | Refactoring | Rename, Change Signature, Move, Copy, Safe Delete, Extract Method, Introduce Variable / Constant / Field / Parameter, Inline (rope), Optimize Imports, Generate (override / implement methods), Inspect Code | `Shift+F6`, `Ctrl+F6`, `F6`, `F5`, `Alt+Delete`, `Ctrl+Alt+M/V/C/F/P/N`, `Ctrl+Alt+O`, `Alt+Insert`, `Alt+Shift+I` |
 | Navigation | Search Everywhere, go to file / class / symbol / implementation / type / super method / test, file structure, recent files and locations, Switcher, find action, go to line, call hierarchy | Double `Shift`, `Ctrl+Shift+N`, `Ctrl+N`, `Ctrl+Alt+Shift+N`, `Ctrl+Alt+B`, `Ctrl+Shift+B`, `Ctrl+U`, `Ctrl+Shift+T`, `Ctrl+F12`, `Ctrl+E`, `Ctrl+Shift+E`, `Ctrl+Tab`, `Ctrl+Shift+A`, `Ctrl+G`, `Ctrl+Alt+H` |
 | | Back / Forward, last edit location, next/previous method, Select In, Copy Path/Reference, Copy Absolute Path | `Ctrl+Alt+Left/Right`, `Ctrl+Shift+Backspace`, `Alt+Up/Down`, `Alt+F1`, `Ctrl+Alt+Shift+C`, `Ctrl+Shift+C` |
 | Search | Find / replace in file (in selection, history), find and replace in files on a worker thread with scope and file mask | `Ctrl+F` / `Ctrl+R`, `Ctrl+Shift+F` / `Ctrl+Shift+R`, `Ctrl+F3` |
-| Run | Run configurations (script, module, pytest, unittest, doctest; parameters, environment, `.env`), PyCharm's imported automatically; a tab per configuration with ANSI colours, progress bars and input; run markers in the gutter; Run with Coverage | `Shift+F10`, `Ctrl+Shift+F10`, `Alt+Shift+F10`, `Ctrl+F5`, `Ctrl+F2`, `Ctrl+Alt+F6` |
+| Run | Run configurations (script, module, pytest, unittest, doctest, tox, Sphinx, Twisted Trial, Nose; parameters, environment, `.env`), PyCharm's imported automatically; a tab per configuration with ANSI colours, progress bars and input; run markers in the gutter; Run with Coverage | `Shift+F10`, `Ctrl+Shift+F10`, `Alt+Shift+F10`, `Ctrl+F5`, `Ctrl+F2`, `Ctrl+Alt+F6` |
 | | Execute selection in the Python Console | `Alt+Shift+E` |
 | | Plots tool window for matplotlib figures | |
 | Debug | debugpy: breakpoints (conditions, hit counts, log messages, temporary), View Breakpoints, stepping incl. Smart Step Into, frames, variables, watches, evaluate, exception breakpoints, attach | `Shift+F9`, `Ctrl+F8`, `Ctrl+Shift+F8`, `F7`/`F8`/`Shift+F8`, `Shift+F7`, `F9`, `Alt+F9`, `Alt+F8`, `Ctrl+Alt+F8`, `Alt+F10`, `Ctrl+Alt+F5` |

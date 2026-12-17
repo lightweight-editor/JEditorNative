@@ -19,9 +19,9 @@ mechanical, not from memory. The user's own keymap ("Windows Proper Redo") wins 
 | --- | --- | --- |
 | Default keymap shortcuts | 398 | 268 on the same keys, 101 handled inside the editor, lists or popups on the same keys, 29 not applicable (table below) |
 | Python inspections | 114 | 92 through basedpyright and ruff ([pycharm-inspections.md](pycharm-inspections.md)) |
-| Python intentions (`Alt+Enter`) | 41 | 39; not done: annotate a whole signature's types, add an import alias (needs inline rename) |
+| Python intentions (`Alt+Enter`) | 41 | 39 existing actions plus editable signature annotations (review object placeholders) and alias prompts for simple imports with server-provided highlights |
 | Refactorings | Rename, Change Signature, Move, Copy, Safe Delete, Extract Method, Introduce Variable / Constant / Field / Parameter, Inline, Pull Members Up / Push Members Down, Make Function from Method, Convert to Python Package / Module | All but Pull Up / Push Down, Make Function from Method and Convert to Package / Module (rope; Rename through the language server, modules through rope) |
-| Run configurations | Python (script / module), Python tests (pytest, unittest, Nosetest, Twisted Trial, doctest), Python Docs, tox, Shell Script | Script, module, pytest, unittest, doctest, Python tests (autodetect); not: Nose, Trial, Sphinx docs, tox, shell scripts |
+| Run configurations | Python (script / module), Python tests (pytest, unittest, Nosetest, Twisted Trial, doctest), Python Docs, tox, Shell Script | Script, module, pytest, unittest, doctest, Python tests (autodetect), Nose, Trial, Sphinx docs and tox (Run console, modules installed separately). Shell scripts remain unsupported as a configuration type. |
 | Debugger | Breakpoints (conditions, hit counts, log, temporary), stepping incl. Smart Step Into, Run to Cursor, frames, variables, watches, Evaluate, exception breakpoints, attach to process | All of these through debugpy; Force Step Into / Over behave like Step Into / Over (debugpy cannot ignore justMyCode per request) |
 
 ## Tool windows
