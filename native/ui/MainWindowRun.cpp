@@ -8,6 +8,8 @@
 #include "core/Interpreter.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
+#include "ui/GitLogPanel.h"
+#include "ui/Theme.h"
 #include "ui/PlotsPanel.h"
 #include "ui/PythonDiscovery.h"
 #include "ui/QuickOpenDialog.h"
@@ -23,6 +25,8 @@
 #include "ui/TerminalPanel.h"
 
 #include <QMenuBar>
+#include <QToolButton>
+#include <QIconEngine>
 
 #include <QComboBox>
 #include <QDir>
@@ -54,7 +58,84 @@ constexpr int kIconMargin = 3;
 const QColor kRunColour(0x5f, 0xb8, 0x65);
 const QColor kStopColour(0xdb, 0x5c, 0x5c);
 
-enum class ToolIcon { Run, Debug, Stop, Sidebar, Panel, Search };
+enum class ToolIcon { Run, Debug, Stop };
+enum class Symbol { Folder, Search, Problems, Terminal, Panel, Settings, Branch };
+
+class ActivityIcon final : public QIconEngine {
+public:
+    explicit ActivityIcon(Symbol symbol) : symbol_(symbol) {}
+    QIconEngine* clone() const override { return new ActivityIcon(symbol_); }
+
+    QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override {
+        QPixmap image(size);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        paint(&painter, image.rect(), mode, state);
+        painter.end();
+        return image;
+    }
+
+    void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State state) override {
+        const auto& theme = currentTheme();
+        const QColor ink = state == QIcon::On || mode == QIcon::Active ? theme.accent : theme.foreground;
+        painter->save();
+        painter->translate(rect.topLeft());
+        painter->scale(rect.width() / 24.0, rect.height() / 24.0);
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(QPen(ink, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter->setBrush(Qt::NoBrush);
+        draw(*painter);
+        painter->restore();
+    }
+
+private:
+    void draw(QPainter& p) const {
+        switch (symbol_) {
+        case Symbol::Folder:
+            p.drawPolygon(QPolygon{{3, 5}, {10, 5}, {13, 8}, {21, 8}, {21, 19}, {3, 19}});
+            p.drawLine(3, 10, 21, 10);
+            break;
+        case Symbol::Search:
+            p.drawEllipse(QPoint(10, 10), 7, 7);
+            p.drawLine(15, 15, 21, 21);
+            break;
+        case Symbol::Problems:
+            p.drawEllipse(QPoint(12, 12), 9, 9);
+            p.drawLine(12, 7, 12, 13);
+            p.drawPoint(12, 17);
+            break;
+        case Symbol::Terminal:
+            p.drawPolyline(QPolygon{{4, 6}, {10, 12}, {4, 18}});
+            p.drawLine(12, 18, 20, 18);
+            break;
+        case Symbol::Panel:
+            p.drawRoundedRect(QRectF(3, 4, 18, 16), 2, 2);
+            p.drawLine(3, 14, 21, 14);
+            break;
+        case Symbol::Settings:
+            for (int y : {6, 12, 18}) {
+                const int x = y == 12 ? 15 : 9;
+                p.drawLine(3, y, x - 2, y);
+                p.drawEllipse(QPoint(x, y), 2, 2);
+                p.drawLine(x + 2, y, 21, y);
+            }
+            break;
+        case Symbol::Branch:
+            p.drawEllipse(QPoint(6, 5), 2, 2);
+            p.drawEllipse(QPoint(6, 19), 2, 2);
+            p.drawEllipse(QPoint(18, 7), 2, 2);
+            p.drawLine(6, 7, 6, 17);
+            p.drawPolyline(QPolygon{{6, 16}, {18, 12}, {18, 9}});
+            break;
+        }
+    }
+
+    Symbol symbol_;
+};
+
+QIcon activityIcon(Symbol symbol) {
+    return QIcon(new ActivityIcon(symbol));
+}
 
 // 自己畫的小圖示：不用表情符號字型（會載入很大的備援字型），任何主題下都清楚
 // Small hand-drawn icons: no emoji glyphs (they pull in a large fallback font), clear on any theme.
@@ -66,19 +147,7 @@ QIcon toolIcon(ToolIcon kind) {
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
     const QRectF box(kIconMargin, kIconMargin, kIconSize - 2 * kIconMargin, kIconSize - 2 * kIconMargin);
-    if (kind == ToolIcon::Sidebar || kind == ToolIcon::Panel) {
-        painter.setPen(QPen(QColor(0x53, 0xa6, 0xbb), 1.4));
-        painter.drawRoundedRect(box.adjusted(-1, 0, 1, 0), 1.5, 1.5);
-        if (kind == ToolIcon::Sidebar) {
-            painter.drawLine(QPointF(6, 3), QPointF(6, 13));
-        } else {
-            painter.drawLine(QPointF(2, 9), QPointF(14, 9));
-        }
-    } else if (kind == ToolIcon::Search) {
-        painter.setPen(QPen(QColor(0x53, 0xa6, 0xbb), 1.6, Qt::SolidLine, Qt::RoundCap));
-        painter.drawEllipse(QPointF(6.5, 6.5), 4, 4);
-        painter.drawLine(QPointF(9.5, 9.5), QPointF(13.5, 13.5));
-    } else if (kind == ToolIcon::Run) {
+    if (kind == ToolIcon::Run) {
         painter.setBrush(kRunColour);
         painter.drawPolygon(QPolygonF({box.topLeft(), QPointF(box.right(), box.center().y()), box.bottomLeft()}));
     } else if (kind == ToolIcon::Stop) {
@@ -99,23 +168,80 @@ QIcon toolIcon(ToolIcon kind) {
 
 }  // namespace
 
+void MainWindow::createActivityBar(QAction* search) {
+    activity_ = new QToolBar(tr("Tools"), this);
+    activity_->setObjectName("ActivityBar");
+    activity_->setMovable(false);
+    activity_->setIconSize(QSize(scaled(21), scaled(21)));
+    activity_->setStyleSheet(QStringLiteral(
+        "QToolBar { padding: 4px; spacing: 6px; border: none; }"
+        "QToolButton { padding: 6px; border-radius: 5px; }"
+        "QToolButton:checked { background: palette(highlight); }"
+        "QToolButton:hover { background: palette(mid); }"));
+    auto* project = projectDock_->toggleViewAction();
+    project->setIcon(activityIcon(Symbol::Folder));
+    search->setIcon(activityIcon(Symbol::Search));
+    activity_->addAction(project);
+    activity_->addAction(search);
+    addToolBar(Qt::LeftToolBarArea, activity_);
+}
+
+void MainWindow::finishActivityBar(QAction* problems, QAction* terminal) {
+    activity_->addAction(activityIcon(Symbol::Branch), tr("Git Log"), this, [this] { showBottomPanel(gitLog_); });
+    problems->setIcon(activityIcon(Symbol::Problems));
+    terminal->setIcon(activityIcon(Symbol::Terminal));
+    activity_->addAction(problems);
+    activity_->addAction(terminal);
+    auto* spacer = new QWidget(activity_);
+    spacer->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+    activity_->addWidget(spacer);
+    auto* panel = bottomDock_->toggleViewAction();
+    panel->setIcon(activityIcon(Symbol::Panel));
+    activity_->addAction(panel);
+    settingsAction_->setIcon(activityIcon(Symbol::Settings));
+    activity_->addAction(settingsAction_);
+}
+
 void MainWindow::createRunToolbar(QAction* file, QAction* command) {
     // 像 PyCharm 右上角的執行設定選單與執行、除錯、停止鈕
     // Like PyCharm's run configuration selector with Run, Debug and Stop at the top right.
     auto* toolbar = new QToolBar(tr("Run"), this);
     toolbar->setObjectName("RunToolbar");
     toolbar->setMovable(false);
-    projectDock_->toggleViewAction()->setIcon(toolIcon(ToolIcon::Sidebar));
-    bottomDock_->toggleViewAction()->setIcon(toolIcon(ToolIcon::Panel));
-    toolbar->addAction(projectDock_->toggleViewAction());
-    toolbar->addAction(bottomDock_->toggleViewAction());
+    toolbar->setMinimumHeight(scaled(38));
+    auto* project = new QToolButton(toolbar);
+    project->setText(projectDock_->windowTitle());
+    project->setIcon(QIcon(QStringLiteral(":/branding/feather.png")));
+    project->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    project->setAutoRaise(true);
+    project->setToolTip(tr("Recent Projects…"));
+    connect(project, &QToolButton::clicked, this, &MainWindow::recentProjectsPopup);
+    connect(projectDock_, &QDockWidget::windowTitleChanged, project, [project](const QString& title) {
+        project->setText(project->fontMetrics().elidedText(title, Qt::ElideMiddle, scaled(170)));
+    });
+    toolbar->addWidget(project);
     toolbar->addSeparator();
-    file->setIcon(toolIcon(ToolIcon::Search));
+    file->setIcon(activityIcon(Symbol::Search));
     toolbar->addAction(file);
+    if (auto* button = qobject_cast<QToolButton*>(toolbar->widgetForAction(file))) {
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    }
     toolbar->addAction(command);
     auto* spacer = new QWidget(toolbar);
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     toolbar->addWidget(spacer);
+    addRunControls(toolbar);
+    addToolBar(Qt::TopToolBarArea, toolbar);
+    plots_ = new PlotsPanel(this);
+    plotsDock_ = new QDockWidget(tr("Plots"), this);
+    plotsDock_->setObjectName("PlotsDock");
+    plotsDock_->setWidget(plots_);
+    addDockWidget(Qt::RightDockWidgetArea, plotsDock_);
+    plotsDock_->hide();
+    connect(plots_, &PlotsPanel::plotAdded, plotsDock_, &QDockWidget::show);
+}
+
+void MainWindow::addRunControls(QToolBar* toolbar) {
     runSelector_ = new QComboBox(toolbar);
     runSelector_->setMinimumContentsLength(scaled(kSelectorWidth) / fontMetrics().averageCharWidth());
     runSelector_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -128,7 +254,6 @@ void MainWindow::createRunToolbar(QAction* file, QAction* command) {
         run_->stop();
         debugSession_->stop();
     })->setToolTip(tr("Stop (Ctrl+F2)"));
-    addToolBar(Qt::TopToolBarArea, toolbar);
     connect(runSelector_, &QComboBox::activated, this, [this](int index) {
         const QString value = runSelector_->itemData(index).toString();
         if (value == kEditItem) {
@@ -139,14 +264,6 @@ void MainWindow::createRunToolbar(QAction* file, QAction* command) {
         selectedRun_ = value;
         saveRunConfigs();
     });
-
-    plots_ = new PlotsPanel(this);
-    plotsDock_ = new QDockWidget(tr("Plots"), this);
-    plotsDock_->setObjectName("PlotsDock");
-    plotsDock_->setWidget(plots_);
-    addDockWidget(Qt::RightDockWidgetArea, plotsDock_);
-    plotsDock_->hide();
-    connect(plots_, &PlotsPanel::plotAdded, plotsDock_, &QDockWidget::show);
 }
 
 void MainWindow::refreshRunSelector() {

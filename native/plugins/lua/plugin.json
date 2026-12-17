@@ -2,7 +2,7 @@
   "id": "lua",
   "name": "Lua",
   "version": "1.0.0",
-  "description": "Lua with lua-language-server.",
+  "description": "Lua.",
   "languages": [
     {
       "id": "lua",
@@ -16,11 +16,6 @@
         "]]"
       ],
       "indentAfter": "(\\bthen|\\bdo|\\bfunction\\b.*\\)|\\{)\\s*$",
-      "servers": [
-        [
-          "lua-language-server"
-        ]
-      ],
       "highlight": {
         "keywords": {
           "keyword": [

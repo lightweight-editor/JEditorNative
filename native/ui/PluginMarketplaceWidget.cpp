@@ -184,7 +184,8 @@ void PluginMarketplaceWidget::install(const QList<MarketplaceEntry>& entries) {
     }
     PluginsSettingsPage::reloadPlugins();
     for (const MarketplaceEntry& entry : entries) {
-        if (const PluginInfo* plugin = PluginRegistry::instance().plugin(entry.id); plugin != nullptr && !plugin->languages.isEmpty()) {
+        if (const PluginInfo* plugin = PluginRegistry::instance().plugin(entry.id); plugin != nullptr
+            && (!plugin->languages.isEmpty() || !plugin->primaryLanguageServers.isEmpty() || !plugin->languageServers.isEmpty())) {
             languages = true;
         }
     }

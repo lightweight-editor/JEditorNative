@@ -65,6 +65,7 @@ void MainWindow::onPluginsChanged(bool languagesChanged) {
         lsp_->restartAll();
         for (CodeEditor* editor : editors()) {
             lsp_->clientFor(editor->languageId());
+            lsp_->linterFor(editor->languageId());
         }
     }
 }

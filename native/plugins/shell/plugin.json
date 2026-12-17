@@ -2,7 +2,7 @@
   "id": "shell",
   "name": "Shell",
   "version": "1.0.0",
-  "description": "Bash, sh and zsh scripts with bash-language-server.",
+  "description": "Bash, sh and zsh scripts.",
   "languages": [
     {
       "id": "shellscript",
@@ -23,12 +23,6 @@
       ],
       "lineComment": "#",
       "indentAfter": "(\\bthen|\\bdo|\\{)\\s*$",
-      "servers": [
-        [
-          "bash-language-server",
-          "start"
-        ]
-      ],
       "highlight": {
         "keywords": {
           "keyword": [

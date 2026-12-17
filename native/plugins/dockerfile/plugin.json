@@ -2,7 +2,7 @@
   "id": "dockerfile",
   "name": "Dockerfile",
   "version": "1.0.0",
-  "description": "Dockerfiles with docker-langserver.",
+  "description": "Dockerfiles.",
   "languages": [
     {
       "id": "dockerfile",
@@ -16,12 +16,6 @@
         "containerfile"
       ],
       "lineComment": "#",
-      "servers": [
-        [
-          "docker-langserver",
-          "--stdio"
-        ]
-      ],
       "highlight": {
         "rules": [
           {

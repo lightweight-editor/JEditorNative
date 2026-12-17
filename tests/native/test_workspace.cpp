@@ -5,6 +5,7 @@
 #include <QDockWidget>
 #include <QLineEdit>
 #include <QTabWidget>
+#include <QToolBar>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -50,6 +51,15 @@ private slots:
         auto* panel = window.findChild<QDockWidget*>("ToolsDock");
         auto* shortcuts = window.findChild<QWidget*>("WorkspaceShortcuts");
         QVERIFY(panel && shortcuts);
+        auto* rail = window.findChild<QToolBar*>("ActivityBar");
+        QVERIFY(rail && rail->isVisible());
+        for (QAction* action : rail->actions()) {
+            if (!action->icon().isNull()) {
+                const QImage image = action->icon().pixmap(24).toImage();
+                QVERIFY(!image.isNull());
+                QCOMPARE(image.pixelColor(0, 0).alpha(), 0);
+            }
+        }
         QVERIFY(!panel->isVisible());
         QVERIFY(shortcuts->isVisible());
         panel->toggleViewAction()->trigger();

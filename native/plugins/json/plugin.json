@@ -18,12 +18,6 @@
         ".prettierrc",
         ".babelrc"
       ],
-      "servers": [
-        [
-          "vscode-json-language-server",
-          "--stdio"
-        ]
-      ],
       "highlight": {
         "keywords": {
           "constant.builtin": [
@@ -68,12 +62,6 @@
       "blockComment": [
         "/*",
         "*/"
-      ],
-      "servers": [
-        [
-          "vscode-json-language-server",
-          "--stdio"
-        ]
       ],
       "highlight": {
         "keywords": {

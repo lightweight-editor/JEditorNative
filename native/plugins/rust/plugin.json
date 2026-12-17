@@ -2,7 +2,7 @@
   "id": "rust",
   "name": "Rust",
   "version": "1.0.0",
-  "description": "Rust with rust-analyzer.",
+  "description": "Rust.",
   "languages": [
     {
       "id": "rust",
@@ -16,11 +16,6 @@
         "*/"
       ],
       "indentAfter": "[{(\\[]\\s*$",
-      "servers": [
-        [
-          "rust-analyzer"
-        ]
-      ],
       "highlight": {
         "keywords": {
           "keyword": [

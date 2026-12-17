@@ -1,6 +1,8 @@
 #include "ui/PluginSettingsPages.h"
 
 #include "core/LanguageRegistry.h"
+#include "core/LanguageServers.h"
+#include "ui/LspManager.h"
 #include "core/PluginRegistry.h"
 #include "core/Settings.h"
 #include "syntax/RuleHighlighter.h"
@@ -179,11 +181,17 @@ void PluginsSettingsPage::populate() {
 }
 
 void PluginsSettingsPage::apply() {
+    bool changed = false;
     QStringList disabled;
     for (int i = 0; i < list_->topLevelItemCount(); ++i) {
         const QTreeWidgetItem* item = list_->topLevelItem(i);
         if (item->checkState(kPluginName) != Qt::Checked) {
             disabled.append(item->data(kPluginName, kIdRole).toString());
+        }
+        const PluginInfo* plugin = PluginRegistry::instance().plugin(item->data(kPluginName, kIdRole).toString());
+        if (plugin && plugin->enabled != (item->checkState(kPluginName) == Qt::Checked)
+            && (!plugin->languages.isEmpty() || !plugin->primaryLanguageServers.isEmpty() || !plugin->languageServers.isEmpty())) {
+            changed = true;
         }
     }
     PluginRegistry::setDisabledIds(disabled);
@@ -195,7 +203,7 @@ void PluginsSettingsPage::apply() {
     pendingSettings_.clear();
     reloadPlugins();
     populate();
-    emit PluginEvents::instance().pluginsChanged(false);
+    emit PluginEvents::instance().pluginsChanged(changed);
 }
 
 void PluginsSettingsPage::reloadPlugins() {
@@ -231,7 +239,7 @@ void PluginsSettingsPage::installFromFolder() {
     }
     reloadPlugins();
     populate();
-    emit PluginEvents::instance().pluginsChanged(!info->languages.isEmpty());
+    emit PluginEvents::instance().pluginsChanged(!info->languages.isEmpty() || !info->primaryLanguageServers.isEmpty() || !info->languageServers.isEmpty());
 }
 
 LanguagesSettingsPage::LanguagesSettingsPage(QWidget* parent)
@@ -240,16 +248,18 @@ LanguagesSettingsPage::LanguagesSettingsPage(QWidget* parent)
       ruffLinter_(new QCheckBox(tr("Also run ruff server for Python files (PEP 8, unused names, naming and import checks "
                                    "with quick fixes, like PyCharm's inspections)"),
                                 this)) {
-    ruffLinter_->setChecked(openSettings()->value(QLatin1StringView(settings_keys::kLinterPrefix) + QStringLiteral("python"))
-                                .toString() != QLatin1StringView(settings_keys::kLinterDisabled));
+    const QString linter = openSettings()->value(QLatin1StringView(settings_keys::kLinterPrefix) + QStringLiteral("python")).toString();
+    ruffLinter_->setChecked(linter.isEmpty() ? LspManager::bundledPythonServer().isEmpty()
+                                              : linter != QLatin1StringView(settings_keys::kLinterDisabled));
     table_->setColumnCount(kLanguageColumns);
     table_->setHorizontalHeaderLabels({tr("Language"), tr("Files"), tr("Plugin"), tr("Language server command"), tr("Formatter")});
     table_->verticalHeader()->hide();
     table_->horizontalHeader()->setSectionResizeMode(kLanguageServer, QHeaderView::Stretch);
     auto* layout = new QVBoxLayout(this);
-    layout->addWidget(new QLabel(tr("Leave the server command empty to use the first default that is installed "
-                                    "(see the tooltip). Commands are split by quoting rules, never run through a shell."),
-                                 this));
+    auto* help = new QLabel(tr("Leave commands empty for defaults. Install other language servers from Plugins → Marketplace. "
+                               "Restart language servers after changing commands."), this);
+    help->setWordWrap(true);
+    layout->addWidget(help);
     layout->addWidget(table_, 1);
     layout->addWidget(ruffLinter_);
     populate();
@@ -280,7 +290,12 @@ void LanguagesSettingsPage::populate() {
         table_->setItem(row, kLanguageFiles, readOnly(files.join(QStringLiteral(", "))));
         table_->setItem(row, kLanguagePlugin, readOnly(language.pluginId));
         auto* server = new QTableWidgetItem(settings->value(QLatin1StringView(settings_keys::kServerPrefix) + language.id).toString());
-        server->setToolTip(tr("Default: %1").arg(serverText(language.servers)));
+        const bool bundled = language.id == QStringLiteral("python") && !LspManager::bundledPythonServer().isEmpty();
+        const QString defaults = bundled ? QStringLiteral("ty server") : serverText(primaryServerCandidates(language.id, {}));
+        server->setToolTip(tr("Default: %1").arg(defaults.isEmpty() ? tr("Plugins") : defaults));
+        if (bundled) {
+            table_->item(row, kLanguagePlugin)->setText(tr("Built-in") + QStringLiteral(" · ty"));
+        }
         table_->setItem(row, kLanguageServer, server);
         table_->setCellWidget(row, kLanguageFormatter, formatterChoice(language.id, settings->value(
             QLatin1StringView(PluginsSettingsPage::kFormatterPrefix) + language.id).toString()));
@@ -291,10 +306,15 @@ void LanguagesSettingsPage::populate() {
 void LanguagesSettingsPage::apply() {
     const std::unique_ptr<QSettings> settings = openSettings();
     const QString linterKey = QLatin1StringView(settings_keys::kLinterPrefix) + QStringLiteral("python");
-    if (ruffLinter_->isChecked()) {
-        settings->remove(linterKey);
-    } else {
+    const QString previous = settings->value(linterKey).toString();
+    if (!ruffLinter_->isChecked()) {
         settings->setValue(linterKey, QLatin1StringView(settings_keys::kLinterDisabled));
+    } else if (previous.isEmpty() || previous == QLatin1StringView(settings_keys::kLinterDisabled)) {
+        if (LspManager::bundledPythonServer().isEmpty()) {
+            settings->remove(linterKey);
+        } else {
+            settings->setValue(linterKey, QStringLiteral("ruff server"));
+        }
     }
     for (int row = 0; row < table_->rowCount(); ++row) {
         const QString language = table_->item(row, kLanguageName)->data(kIdRole).toString();

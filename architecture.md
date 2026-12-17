@@ -17,7 +17,7 @@ the editor process stays small. Nothing runs or allocates until the user reaches
 | --- | --- |
 | `native/core/` | QtCore only, no widgets, each with a Qt Test. **Protocols:** `LspClient`, `LspTypes`, `LspFeatures` (code actions, signature help, folding ranges), `JsonRpcFraming`, `DapClient`. **Project:** `ProjectRoot`, `FileIndex`, `TextSearch`, `TodoScan`, `Interpreter` (venv lookup and activation), `Packages` (pip / uv), `RunConfig` (run configurations, `.env`, PyCharm import), `PytestResults` (JUnit XML), `BreakpointStore`. **Git:** `GitParse` (status, diff hunks, blame, log, stash, side-by-side alignment), `GitRepository` (asynchronous runner). **Terminal:** `PtyProcess` (ConPTY), `VtScreen` (VT/xterm emulator), `TerminalKeys`, `AnsiText` (SGR for run output). **Editing logic:** `NavigationHistory`, `PathReference` (Copy Reference), `TextIndent`, `TextTransforms`, `TextEncodings`, `JsonFormat`, `Snippets`, `SelectionRanges`, `FuzzyMatch`. **PyCharm parity:** `RopeBridge` (refactorings run by rope in the project's interpreter), `CodeInspection` (ruff and basedpyright reports), `Coverage`, `ProjectLifecycle` (new projects, templates), `LocalHistory`, `GitGraph` (log lanes), `ConsoleInput`, `ProcessList`, `TestRunnerScript` (embedded unittest/doctest runner), `EditorNavigation`, `RecentLocations`, `LspNavigation`, `ReplaceInFiles`, `EditorGuides`, `EditorViewOptions`, `InlayHints`, `ExternalDocs`. **Platform:** `PluginRegistry`, `LanguageRegistry`, `ColorScheme` (built-in, JSON and `.icls`), `JsonTranslator`, `Settings`, `ProcessStats`, `PluginCommands` (format-2 commands, variables, program lookup without a shell), `PluginMarketplace` (index.json from a git repository), `EditorConfig`, `PythonInstaller` (uv / winget / python.org with pinned SHA-256) |
 | `native/syntax/` | Tree-sitter and highlighting. `DocumentMirror` turns `contentsChange` into real edits; `SyntaxTree` keeps an incremental tree (UTF-16 input); `HighlightQuery` + `TreeSitterHighlighter` colour Python; `RuleHighlighter` colours plugin languages from regex rules; `SyntaxOutline` (definitions, folds) and `SyntaxSelection` (Extend Selection) walk the tree; `PythonIntentions*` (39 of PyCharm's intentions, surround, unwrap, postfix templates), `PythonEditing`, `PythonClassInfo`, `PythonScopes` and `SyntaxNavigation` are the Python transformations and queries behind Alt+Enter, Generate, breadcrumbs, sticky lines and Move Statement |
-| `native/plugins/` | The built-in plugins (20 languages), embedded with `plugins.qrc` |
+| `native/plugins/` | The built-in language definitions, embedded with `plugins.qrc` |
 | `native/i18n/` | Built-in interface translations (`zh_TW`, `zh_CN`, `ja`) as JSON tables, embedded with `i18n.qrc` |
 | `native/ui/` | Widgets. `CodeEditor` (editing, gutter: line numbers, folds, breakpoints, bookmarks, Git marks, blame) with helpers `FoldingController`, `MultiCursor`, `SnippetController`, `MacroRecorder`, `UsageHighlighter`, `TextActions`; `EditorLsp` (one editor ↔ its server) and `LspManager`; `MainWindow`, split by area into `MainWindow*.cpp` (Navigation, Navigate, Project, ProjectLifecycle, Run, Debug, Code, Edit, Tests, Tools, Refactor, Intentions, View, Extras); `LinterLsp` (ruff beside the primary server), `RefactorIntegration`, `NavigationActions`, `EditorSplit`, `Breadcrumbs`, `StickyLines`, `InlayHintsController`, `RunGutter`, `WelcomePage`, `NewProjectDialog`, `GitLogPanel`, `CoveragePanel`, `HierarchyPanel`, `BookmarksPanel`; tool windows (`ProjectView`, `CommitPanel`, `StructurePanel`, `RunPanel`, `DebugPanel`, `TerminalPanel`, `TestsPanel`, `TodoPanel`, `PlotsPanel`, `ProblemsPanel`, `SearchPanel`, `LocationsPanel`); `MarkdownPane`; dialogs (`SettingsDialog` with `SettingsPage`s, `RunConfigDialog`, `BreakpointDialog`, `DiffView`, `QuickOpenDialog`); appearance (`Theme`/`ThemeManager`, `AdaptiveStyle`, `UiMetrics`, `AppearanceMenu`) |
 | `native/app/` | `runApplication()`: UI scale, theme, translations, the window; `main.cpp` is the standalone executable for development and measurement |
@@ -75,7 +75,7 @@ same configuration to a `DebugLaunch` for `DebugSession` (debugpy adapter over D
 project's venv activated); a reader thread feeds `VtScreen`, and `TerminalWidget` repaints dirty rows
 on a coalescing timer.
 
-**Appearance.** `ThemeManager` owns the UI theme, the editor colour scheme, the widget style wrapped
+**Appearance.** Feather is the default theme for new profiles. The activity bar reuses menu and dock actions. `ThemeManager` owns the UI theme, the editor colour scheme, the widget style wrapped
 in `AdaptiveStyle` (icon, toolbar, tab, indicator and scroll bar sizes derived from the UI font) and
 the fonts; widgets read colours at paint time or refresh on `themeChanged` / `editorFontChanged`.
 
@@ -90,14 +90,20 @@ The PyCharm comparison these features follow is in `docs/pycharm-feature-map.md`
   format 2 adds commands for external tools, formatters, file templates, plugin settings and second
   language servers. The marketplace installs plugins from a git repository's `index.json` (default:
   the private `Jeffrey-Plugin-Repos/JEditorNative_Plugins`).
-- A language server for any language: the plugin's `servers`, or the `lsp/<language id>` setting.
+- `LspManager` checks the explicit `lsp/<language id>` command first. Windows releases then use
+  `servers/ty.exe server` for Python. For other languages and source builds, active
+  `primaryLanguageServers` contributions precede the language definition's `servers` list.
+  `languageServers` adds a separate diagnostics provider. The packaged app leaves Ruff off until selected.
+  The language server starts when its first matching document opens.
 - Colour schemes: `.icls` or JSON in the user `colors` folder (`docs/color-schemes.md`).
 - Shortcuts: `keymap/<Action>` settings, edited on the Keymap settings page.
 - Settings: implement a `SettingsPage` and add it in `MainWindow::showSettings`.
 
 ## 6. Cross-project contracts
 
-Nothing else depends on this repository yet. It relies on:
+The marketplace repository uses the format 2 fields documented in `docs/plugins.md`.
+The Windows packaging script checks the pinned ty wheel against its SHA-256 digest and
+ships the server and license under `servers/`. The build cache lives in `build/servers/`.
 
 - Tree-sitter 0.27.3 C API and tree-sitter-python 0.25.0's `queries/highlights.scm`, pinned in
   `cmake/Dependencies.cmake`; plugin grammar DLLs must use ABI 13–15.

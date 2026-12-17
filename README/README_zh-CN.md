@@ -15,8 +15,8 @@
 | JEditor Native（`python -m jeditor_native`） | 76 MB | 30 MB | 0.8 秒 | 语言服务器（可不装），约 150 MB |
 | JEditor Native（Nuitka 可执行文件） | 80 MB | 32 MB | 0.7 秒 | 语言服务器（可不装），约 150 MB |
 
-Nuitka 构建的版本连同 Python 运行环境共 44 MB。启动之后，空闲时完全不占 CPU。代码智能来自另一个进程里的
-语言服务器（默认 basedpyright），在小机器上可以完全不装。
+上表是旧版使用外部 Python 语言服务器的记录。Windows 发行版现已内置 **ty**，打开 Python 文件时才启动。
+新配置默认使用 **Feather** 主题，左侧工具栏可以打开项目树、搜索、Git、问题、终端和设置。
 
 ## 功能
 
@@ -38,7 +38,7 @@ Nuitka 构建的版本连同 Python 运行环境共 44 MB。启动之后，空�
 | | 从历史记录粘贴、粘贴时缩进到插入符位置、宏、书签（编号与助记符）、本地历史记录、草稿文件 | `Ctrl+Shift+V`、`F11`、`Shift+F11`、`Ctrl+F11`、`Ctrl+Shift+0-9`、`Ctrl+Alt+Shift+Insert` |
 | | 编码（UTF-8/16、Big5、GB18030、Shift_JIS…）、行分隔符、软换行、失去焦点时自动保存、外部更改时重新加载 | “文件”菜单、状态栏 |
 | 代码智能（LSP） | 补全、快速文档、转到声明、查找用法、重命名、重新格式化代码（服务器、ruff 或内置 JSON） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
-| | 快速修复与 PyCharm 的 39 个 Python 意图操作、参数信息、突出显示用法、类型信息、快速定义、来自 basedpyright 与 ruff 的实时诊断、下一个／上一个错误 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
+| | 快速修复与 PyCharm 的 39 个 Python 意图操作、参数信息、突出显示用法、类型信息、快速定义、语言服务器与可选的 Ruff 实时诊断、下一个／上一个错误 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
 | 重构 | 重命名、更改签名、移动、复制、安全删除、提取方法、引入变量／常量／字段／形参、内联（rope）、优化导入、生成（重写／实现方法）、检查代码 | `Shift+F6`、`Ctrl+F6`、`F6`、`F5`、`Alt+Delete`、`Ctrl+Alt+M/V/C/F/P/N`、`Ctrl+Alt+O`、`Alt+Insert`、`Alt+Shift+I` |
 | 导航 | 随处搜索、转到文件／类／符号／实现／类型声明／超方法／测试、文件结构、最近的文件与位置、切换器、查找操作、转到行、调用层次结构 | Double `Shift`、`Ctrl+Shift+N`、`Ctrl+N`、`Ctrl+Alt+Shift+N`、`Ctrl+Alt+B`、`Ctrl+Shift+B`、`Ctrl+U`、`Ctrl+Shift+T`、`Ctrl+F12`、`Ctrl+E`、`Ctrl+Shift+E`、`Ctrl+Tab`、`Ctrl+Shift+A`、`Ctrl+G`、`Ctrl+Alt+H` |
 | | 后退／前进、上一个编辑位置、下一个／上一个方法、选择位置、复制路径/引用、复制绝对路径 | `Ctrl+Alt+Left/Right`、`Ctrl+Shift+Backspace`、`Alt+Up/Down`、`Alt+F1`、`Ctrl+Alt+Shift+C`、`Ctrl+Shift+C` |
@@ -64,10 +64,10 @@ Nuitka 构建的版本连同 Python 运行环境共 44 MB。启动之后，空�
 
 - Windows 10 或 11，x64（其他平台尚未构建或测试）
 - 构建：Visual Studio 2026（MSVC 14.50）及其自带的 CMake、Qt 6.10 for MSVC 2022 x64、Python 3.11 ～ 3.14
-- 代码智能：一个 Python 语言服务器。依次尝试 `basedpyright-langserver`、`pyright-langserver`、`pylsp`、
-  `jedi-language-server`，先在项目的 `.venv`、`venv` 或 `env`、启动用 Python 的 `Scripts` 中查找，再查找 `PATH`。
-  其他语言使用各自插件列出的服务器（clangd、rust-analyzer、gopls、typescript-language-server…），前提是它们在
-  `PATH` 上。
+- 首次打包会下载指定版本的 ty 并核对 SHA-256。从源码运行时可使用 basedpyright、pyright、pylsp 或 jedi-language-server。
+- 其他语言请到“设置 → 插件 → 市场”安装集成插件，并将相应的服务器加入 `PATH`。
+  [插件目录](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins)列出了依赖项。
+  “设置 → 语言”中手动指定的服务器命令优先。
 - 可选，安装在项目的解释器中：调试用 `debugpy`、重构用 `rope`、“使用覆盖率运行”用 `coverage`（编辑器会
   提示安装这三个）、“测试”窗口用 `pytest`、“绘图”窗口用 `matplotlib`；实时 PEP 8 等检查需要 venv 中或
   `PATH` 上有 `ruff`；Git 功能需要 `PATH` 上有 `git`。

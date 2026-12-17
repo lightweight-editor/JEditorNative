@@ -542,7 +542,7 @@
   "Language server command": "語言伺服器命令",
   "Languages": "語言",
   "Last Edit Location": "上次編輯位置",
-  "Leave the server command empty to use the first default that is installed (see the tooltip). Commands are split by quoting rules, never run through a shell.": "伺服器命令留空時，會使用第一個已安裝的預設伺服器 (請參閱工具提示)。命令會依引號規則拆分，絕不透過 shell 執行。",
+  "Leave commands empty for defaults. Install other language servers from Plugins → Marketplace. Restart language servers after changing commands.": "留空使用預設命令。其他語言伺服器可從「外掛 → 市集」安裝整合外掛。變更命令後請重新啟動語言伺服器。",
   "LF - Unix and macOS (\\n)": "LF - Unix 與 macOS (\\n)",
   "Line": "行",
   "line %1": "第 %1 行",

@@ -2,7 +2,7 @@
   "id": "c-cpp",
   "name": "C and C++",
   "version": "1.0.0",
-  "description": "C and C++ with clangd.",
+  "description": "C and C++.",
   "languages": [
     {
       "id": "c",
@@ -17,11 +17,6 @@
         "*/"
       ],
       "indentAfter": "[{(\\[]\\s*$",
-      "servers": [
-        [
-          "clangd"
-        ]
-      ],
       "highlight": {
         "keywords": {
           "keyword": [
@@ -158,11 +153,6 @@
         "*/"
       ],
       "indentAfter": "[{(\\[]\\s*$",
-      "servers": [
-        [
-          "clangd"
-        ]
-      ],
       "highlight": {
         "keywords": {
           "keyword": [

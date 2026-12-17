@@ -7,6 +7,7 @@
 #include "core/PluginRegistry.h"
 #include "core/Settings.h"
 
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QProcess>
 
@@ -40,6 +41,11 @@ QList<QStringList> defaultLinterCandidates(const QString& languageId, const QStr
 
 }  // namespace
 
+QString LspManager::bundledPythonServer() {
+    const QFileInfo server(QCoreApplication::applicationDirPath() + QStringLiteral("/servers/ty.exe"));
+    return server.isFile() && server.isExecutable() ? server.absoluteFilePath() : QString();
+}
+
 LspManager::LspManager(QObject* parent) : QObject(parent) {}
 
 LspManager::~LspManager() {
@@ -58,8 +64,12 @@ void LspManager::setProjectRoot(const QString& root) {
     if (root == root_) {
         return;
     }
-    stopAll();
     root_ = root;
+    restartAll();
+}
+
+void LspManager::restartAll() {
+    stopAll();
     unavailable_.clear();
     lintersUnavailable_.clear();
     const QStringList paths = diagnosticPaths_.values();
@@ -83,13 +93,6 @@ void LspManager::stopAll() {
     }
 }
 
-void LspManager::restartAll() {
-    stopAll();
-    unavailable_.clear();
-    lintersUnavailable_.clear();
-    emit statusChanged(statusText());
-}
-
 QStringList LspManager::resolveCommand(const QString& languageId) const {
     const std::unique_ptr<QSettings> settings = openSettings();
     const QStringList override = serverOverride(*settings, languageId);
@@ -98,13 +101,20 @@ QStringList LspManager::resolveCommand(const QString& languageId) const {
     if (!override.isEmpty()) {
         return resolveServerCommand({override}, finder);
     }
-    return resolveServerCommand(defaultServerCandidates(languageId), finder);
+    if (languageId == QStringLiteral("python")) {
+        const QString server = bundledPythonServer();
+        if (!server.isEmpty()) {
+            return {server, QStringLiteral("server")};
+        }
+    }
+    return resolveServerCommand(primaryServerCandidates(languageId, root_), finder);
 }
 
 QStringList LspManager::resolveLinterCommand(const QString& languageId) const {
     const QString setting =
         openSettings()->value(QLatin1StringView(settings_keys::kLinterPrefix) + languageId).toString().trimmed();
-    if (setting == QLatin1StringView(settings_keys::kLinterDisabled)) {
+    if (setting == QLatin1StringView(settings_keys::kLinterDisabled)
+        || (languageId == QStringLiteral("python") && setting.isEmpty() && !bundledPythonServer().isEmpty())) {
         return {};
     }
     const QStringList searchDirs = virtualEnvBinDirs(root_);
@@ -176,6 +186,10 @@ LspClient* LspManager::clientFor(const QString& languageId) {
         return nullptr;
     }
     const QStringList command = resolveCommand(languageId);
+    if (command.isEmpty() && primaryServerCandidates(languageId, root_).isEmpty()
+        && serverOverride(*openSettings(), languageId).isEmpty()) {
+        return nullptr;
+    }
     LspClient* client = command.isEmpty() ? nullptr : startClient(languageId, command, false);
     if (client == nullptr) {
         unavailable_.insert(languageId, command.isEmpty() ? tr("no language server found")

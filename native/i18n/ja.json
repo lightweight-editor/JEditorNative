@@ -542,7 +542,7 @@
   "Language server command": "言語サーバーのコマンド",
   "Languages": "言語",
   "Last Edit Location": "最後の編集位置",
-  "Leave the server command empty to use the first default that is installed (see the tooltip). Commands are split by quoting rules, never run through a shell.": "サーバーコマンドを空にすると、インストール済みの最初のデフォルトを使用します (ツールチップを参照)。コマンドは引用符の規則で分割され、シェルを介して実行されることはありません。",
+  "Leave commands empty for defaults. Install other language servers from Plugins → Marketplace. Restart language servers after changing commands.": "空欄では既定のコマンドを使用します。他の言語サーバーの連携はプラグインのマーケットプレイスから追加できます。コマンド変更後は言語サーバーを再起動してください。",
   "LF - Unix and macOS (\\n)": "LF - Unix および macOS (\\n)",
   "Line": "行",
   "line %1": "%1 行目",

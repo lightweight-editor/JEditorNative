@@ -20,6 +20,7 @@ class LspManager : public QObject {
 
 public:
     explicit LspManager(QObject* parent = nullptr);
+    static QString bundledPythonServer();
     ~LspManager() override;
 
     /// 換專案：停掉所有伺服器並清掉診斷 / Switch project: stop every server and clear diagnostics.

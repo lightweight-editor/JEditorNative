@@ -2,7 +2,7 @@
   "id": "markdown",
   "name": "Markdown",
   "version": "1.0.0",
-  "description": "Markdown highlighting and the marksman language server.",
+  "description": "Markdown highlighting.",
   "languages": [
     {
       "id": "markdown",
@@ -16,12 +16,6 @@
       "blockComment": [
         "<!--",
         "-->"
-      ],
-      "servers": [
-        [
-          "marksman",
-          "server"
-        ]
       ],
       "highlight": {
         "regions": [

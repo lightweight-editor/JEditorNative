@@ -2,7 +2,7 @@
   "id": "yaml",
   "name": "YAML",
   "version": "1.0.0",
-  "description": "YAML with the yaml-language-server.",
+  "description": "YAML.",
   "languages": [
     {
       "id": "yaml",
@@ -16,12 +16,6 @@
         ".clang-tidy"
       ],
       "lineComment": "#",
-      "servers": [
-        [
-          "yaml-language-server",
-          "--stdio"
-        ]
-      ],
       "highlight": {
         "keywords": {
           "constant.builtin": [

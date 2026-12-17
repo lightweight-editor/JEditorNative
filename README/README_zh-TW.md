@@ -15,8 +15,8 @@
 | JEditor Native（`python -m jeditor_native`） | 76 MB | 30 MB | 0.8 秒 | 語言伺服器（可不裝），約 150 MB |
 | JEditor Native（Nuitka 執行檔） | 80 MB | 32 MB | 0.7 秒 | 語言伺服器（可不裝），約 150 MB |
 
-Nuitka 建出的版本連 Python 執行環境在內共 44 MB。啟動之後，閒置時完全不耗 CPU。程式碼智慧來自另一個行程裡的
-語言伺服器（預設 basedpyright），在小機器上可以完全不裝。
+上表為舊版使用外部 Python 語言伺服器的紀錄。Windows 發行版現已內建 **ty**，開啟 Python 檔案才會啟動。
+新設定檔預設使用 **Feather** 主題，左側工具列可以開啟專案樹、搜尋、Git、問題、終端機和設定。
 
 ## 功能
 
@@ -38,7 +38,7 @@ Nuitka 建出的版本連 Python 執行環境在內共 44 MB。啟動之後，�
 | | 從歷史記錄貼上、貼上時縮排至游標位置、巨集、書籤（編號與助憶鍵）、本機歷程記錄、草稿檔案 | `Ctrl+Shift+V`、`F11`、`Shift+F11`、`Ctrl+F11`、`Ctrl+Shift+0-9`、`Ctrl+Alt+Shift+Insert` |
 | | 編碼（UTF-8/16、Big5、GB18030、Shift_JIS…）、換行符號、自動換行、失去焦點時自動儲存、外部變更時重新載入 | 「檔案」選單、狀態列 |
 | 程式碼智慧（LSP） | 補全、快速文件、前往宣告、尋找使用處、重新命名、重新格式化程式碼（伺服器、ruff 或內建 JSON） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
-| | 快速修正與 39 個 PyCharm 的 Python 意圖動作、參數資訊、醒目提示使用處、型別資訊、快速定義、來自 basedpyright 與 ruff 的即時診斷、下一個／上一個錯誤 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
+| | 快速修正與 39 個 PyCharm 的 Python 意圖動作、參數資訊、醒目提示使用處、型別資訊、快速定義、語言伺服器與選用的 Ruff 即時診斷、下一個／上一個錯誤 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
 | 重構 | 重新命名、變更簽章、移動、複製、安全刪除、擷取方法、引入變數／常數／欄位／參數、內嵌（rope）、最佳化匯入、產生（覆寫／實作方法）、檢查程式碼 | `Shift+F6`、`Ctrl+F6`、`F6`、`F5`、`Alt+Delete`、`Ctrl+Alt+M/V/C/F/P/N`、`Ctrl+Alt+O`、`Alt+Insert`、`Alt+Shift+I` |
 | 導覽 | 隨處搜尋、前往檔案／類別／符號／實作／型別宣告／父類別方法／測試、檔案結構、最近的檔案與位置、切換器、尋找動作、前往行、呼叫階層 | Double `Shift`、`Ctrl+Shift+N`、`Ctrl+N`、`Ctrl+Alt+Shift+N`、`Ctrl+Alt+B`、`Ctrl+Shift+B`、`Ctrl+U`、`Ctrl+Shift+T`、`Ctrl+F12`、`Ctrl+E`、`Ctrl+Shift+E`、`Ctrl+Tab`、`Ctrl+Shift+A`、`Ctrl+G`、`Ctrl+Alt+H` |
 | | 返回／前進、上次編輯位置、下一個／上一個方法、選取於、複製路徑/參考、複製絕對路徑 | `Ctrl+Alt+Left/Right`、`Ctrl+Shift+Backspace`、`Alt+Up/Down`、`Alt+F1`、`Ctrl+Alt+Shift+C`、`Ctrl+Shift+C` |
@@ -64,10 +64,10 @@ Nuitka 建出的版本連 Python 執行環境在內共 44 MB。啟動之後，�
 
 - Windows 10 或 11，x64（其他平台尚未建置或測試）
 - 建置：Visual Studio 2026（MSVC 14.50）與它自帶的 CMake、Qt 6.10 for MSVC 2022 x64、Python 3.11 ～ 3.14
-- 程式碼智慧：一個 Python 語言伺服器。依序嘗試 `basedpyright-langserver`、`pyright-langserver`、`pylsp`、
-  `jedi-language-server`，先在專案的 `.venv`、`venv` 或 `env`、啟動用 Python 的 `Scripts` 裡找，再找 `PATH`。
-  其他語言使用各自外掛列出的伺服器（clangd、rust-analyzer、gopls、typescript-language-server…），只要它們在
-  `PATH` 上。
+- 首次打包會下載指定版本的 ty 並核對 SHA-256。從原始碼執行可使用 basedpyright、pyright、pylsp 或 jedi-language-server。
+- 其他語言請到「設定 → 外掛 → 市集」安裝整合外掛，並將對應的伺服器加入 `PATH`。
+  [外掛目錄](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins/blob/main/README_zh-TW.md)列出各項依賴。
+  「設定 → 語言」手動指定的伺服器命令優先。
 - 選用，裝在專案的直譯器裡：偵錯用 `debugpy`、重構用 `rope`、「以涵蓋範圍執行」用 `coverage`（這三個
   編輯器會提議安裝）、「測試」視窗用 `pytest`、「圖表」視窗用 `matplotlib`；即時 PEP 8 之類的檢查需要 venv 裡
   或 `PATH` 上有 `ruff`；Git 功能需要 `PATH` 上有 `git`。

@@ -88,6 +88,9 @@ public:
         setAutoFillBackground(true);
         auto* layout = new QVBoxLayout(this);
         layout->addStretch();
+        auto* brand = new QLabel(this);
+        brand->setPixmap(QPixmap(QStringLiteral(":/branding/feather.png")).scaledToWidth(scaled(58), Qt::SmoothTransformation));
+        layout->addWidget(brand, 0, Qt::AlignHCenter);
         auto* heading = new QLabel(QStringLiteral("JEditor Native"), this);
         QFont font = heading->font();
         font.setWeight(QFont::DemiBold);
@@ -97,8 +100,7 @@ public:
         layout->addSpacing(uiUnit());
         for (QAction* action : actions) {
             auto* button = new QPushButton(this);
-            button->setFlat(true);
-            button->setMinimumSize(scaled(280), scaled(32));
+            button->setMinimumSize(scaled(310), scaled(36));
             const auto refresh = [button, action] {
                 const QString keys = action->shortcut().toString(QKeySequence::NativeText);
                 button->setText(keys.isEmpty() ? action->text() : action->text() + QStringLiteral("    ") + keys);
@@ -309,7 +311,7 @@ void MainWindow::createFileMenu() {
             closeTab(tabs_->currentIndex());
         }
     });
-    addAction(file, tr("Settings…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this] { showSettings(); });
+    settingsAction_ = addAction(file, tr("Settings…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this] { showSettings(); });
     addAction(file, tr("Reload All from Disk"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Y), [this] { reloadAllFromDisk(); });
     editing_->addFileMenuActions(file);
     file->addSeparator();
@@ -340,10 +342,11 @@ void MainWindow::createEditMenu() {
     addAction(edit, tr("Replace…"), QKeySequence(Qt::CTRL | Qt::Key_R), [this] { findBar_->showBar(true); });
     addAction(edit, tr("Find Next"), QKeySequence(Qt::Key_F3), [this] { findBar_->findNext(false); });
     addAction(edit, tr("Find Previous"), QKeySequence(Qt::SHIFT | Qt::Key_F3), [this] { findBar_->findNext(true); });
-    addAction(edit, tr("Find in Files…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F), [this] {
+    auto* search = addAction(edit, tr("Find in Files…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F), [this] {
         showBottomPanel(search_);
         search_->focusSearch(currentEditor() != nullptr ? currentEditor()->textCursor().selectedText() : QString());
     });
+    createActivityBar(search);
     addAction(edit, tr("Replace in Files…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R), [this] {
         showBottomPanel(search_);
         search_->focusReplace(currentEditor() != nullptr ? currentEditor()->textCursor().selectedText() : QString());
@@ -446,6 +449,7 @@ void MainWindow::createRunMenu() {
         lsp_->restartAll();
         for (CodeEditor* editor : editors()) {
             lsp_->clientFor(editor->languageId());
+            lsp_->linterFor(editor->languageId());
         }
     });
 }
@@ -458,10 +462,11 @@ void MainWindow::createViewMenu() {
     addAction(view, tr("Find"), QKeySequence(Qt::ALT | Qt::Key_3), [this] { showBottomPanel(search_); });
     addAction(view, tr("Run"), QKeySequence(Qt::ALT | Qt::Key_4), [this] { showBottomPanel(run_); });
     addAction(view, tr("Debug"), QKeySequence(Qt::ALT | Qt::Key_5), [this] { showBottomPanel(debugPanel_); });
-    addAction(view, tr("Problems"), QKeySequence(Qt::ALT | Qt::Key_6), [this] { showBottomPanel(problems_); });
+    auto* problems = addAction(view, tr("Problems"), QKeySequence(Qt::ALT | Qt::Key_6), [this] { showBottomPanel(problems_); });
     addAction(view, tr("Usages"), QKeySequence(), [this] { showBottomPanel(usages_); });
     addAction(view, tr("Log"), QKeySequence(), [this] { showBottomPanel(log_); });
-    addAction(view, tr("Terminal"), QKeySequence(Qt::ALT | Qt::Key_F12), [this] { toggleTerminal(); });
+    auto* terminal = addAction(view, tr("Terminal"), QKeySequence(Qt::ALT | Qt::Key_F12), [this] { toggleTerminal(); });
+    finishActivityBar(problems, terminal);
     addAction(view, tr("Python Console"), QKeySequence(), [this] { openPythonConsole(); });
     addAction(view, tr("Hide Tool Panel"), QKeySequence(Qt::SHIFT | Qt::Key_Escape), [this] { bottomDock_->hide(); });
     addAction(view, tr("Hide All Tool Windows"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F12), [this] { toggleAllToolWindows(); });
@@ -494,13 +499,13 @@ void MainWindow::createHelpMenu() {
 }
 
 void MainWindow::createStatusBar() {
-    statusBar()->setMinimumHeight(scaled(26));
+    statusBar()->setMinimumHeight(scaled(28));
     positionLabel_ = new ElidingLabel(this);
     serverLabel_ = new ElidingLabel(this);
     problemsLabel_ = new ElidingLabel(this);
     memoryLabel_ = new ElidingLabel(this);
-    statusBar()->addPermanentWidget(git_->statusWidget());
-    statusBar()->addPermanentWidget(serverLabel_);
+    statusBar()->addWidget(git_->statusWidget());
+    statusBar()->addWidget(serverLabel_, 1);
     statusBar()->addPermanentWidget(problemsLabel_);
     statusBar()->addPermanentWidget(positionLabel_);
     editing_->addStatusWidgets(statusBar());

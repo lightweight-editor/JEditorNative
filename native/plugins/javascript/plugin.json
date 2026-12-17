@@ -2,7 +2,7 @@
   "id": "javascript",
   "name": "JavaScript and TypeScript",
   "version": "1.0.0",
-  "description": "JavaScript, TypeScript, JSX and TSX with typescript-language-server.",
+  "description": "JavaScript, TypeScript, JSX and TSX.",
   "languages": [
     {
       "id": "javascript",
@@ -18,12 +18,6 @@
         "*/"
       ],
       "indentAfter": "[{(\\[]\\s*$",
-      "servers": [
-        [
-          "typescript-language-server",
-          "--stdio"
-        ]
-      ],
       "highlight": {
         "keywords": {
           "keyword": [
@@ -142,12 +136,6 @@
         "*/"
       ],
       "indentAfter": "[{(\\[]\\s*$",
-      "servers": [
-        [
-          "typescript-language-server",
-          "--stdio"
-        ]
-      ],
       "highlight": {
         "keywords": {
           "keyword": [
@@ -268,12 +256,6 @@
         "*/"
       ],
       "indentAfter": "[{(\\[]\\s*$",
-      "servers": [
-        [
-          "typescript-language-server",
-          "--stdio"
-        ]
-      ],
       "highlight": {
         "keywords": {
           "keyword": [
@@ -420,12 +402,6 @@
         "*/"
       ],
       "indentAfter": "[{(\\[]\\s*$",
-      "servers": [
-        [
-          "typescript-language-server",
-          "--stdio"
-        ]
-      ],
       "highlight": {
         "keywords": {
           "keyword": [

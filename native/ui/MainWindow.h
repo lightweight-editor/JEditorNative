@@ -172,6 +172,9 @@ private:
     void runFile(const QString& path);
 
     // 執行設定（MainWindowRun.cpp）/ Run configurations (MainWindowRun.cpp).
+    void addRunControls(QToolBar* toolbar);
+    void createActivityBar(QAction* search);
+    void finishActivityBar(QAction* problems, QAction* terminal);
     void createRunToolbar(QAction* file, QAction* command);
     void refreshRunSelector();
     void loadRunConfigs();
@@ -214,6 +217,8 @@ private:
     QTabWidget* tabs_ = nullptr;
     FindBar* findBar_ = nullptr;
     ProjectView* projectTree_ = nullptr;
+    QToolBar* activity_ = nullptr;
+    QAction* settingsAction_ = nullptr;
     QComboBox* runSelector_ = nullptr;
     PlotsPanel* plots_ = nullptr;
     QDockWidget* plotsDock_ = nullptr;

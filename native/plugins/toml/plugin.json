@@ -2,7 +2,7 @@
   "id": "toml",
   "name": "TOML",
   "version": "1.0.0",
-  "description": "TOML, including pyproject.toml, with the taplo language server.",
+  "description": "TOML, including pyproject.toml.",
   "languages": [
     {
       "id": "toml",
@@ -16,13 +16,6 @@
         "poetry.lock"
       ],
       "lineComment": "#",
-      "servers": [
-        [
-          "taplo",
-          "lsp",
-          "stdio"
-        ]
-      ],
       "highlight": {
         "keywords": {
           "constant.builtin": [

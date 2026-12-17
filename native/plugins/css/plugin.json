@@ -15,12 +15,6 @@
         "*/"
       ],
       "indentAfter": "\\{\\s*$",
-      "servers": [
-        [
-          "vscode-css-language-server",
-          "--stdio"
-        ]
-      ],
       "highlight": {
         "regions": [
           {
@@ -94,12 +88,6 @@
         "*/"
       ],
       "indentAfter": "\\{\\s*$",
-      "servers": [
-        [
-          "vscode-css-language-server",
-          "--stdio"
-        ]
-      ],
       "highlight": {
         "regions": [
           {
@@ -176,12 +164,6 @@
         "*/"
       ],
       "indentAfter": "\\{\\s*$",
-      "servers": [
-        [
-          "vscode-css-language-server",
-          "--stdio"
-        ]
-      ],
       "highlight": {
         "regions": [
           {

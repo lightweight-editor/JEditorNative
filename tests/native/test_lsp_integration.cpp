@@ -56,7 +56,8 @@ private:
 
 private slots:
     void initTestCase() {
-        const QStringList command = je::resolveServerCommand(je::defaultServerCandidates("python"), [](const QString& program) {
+        const QString ty = qEnvironmentVariable("JEDITOR_TEST_TY");
+        const QStringList command = !ty.isEmpty() ? QStringList{ty, "server"} : je::resolveServerCommand(je::defaultServerCandidates("python"), [](const QString& program) {
             return je::findProgram(program, {});
         });
         if (command.isEmpty()) {
@@ -78,7 +79,8 @@ private slots:
 
     void diagnosticsArriveForTheOpenFile() {
         QList<je::Diagnostic> found;
-        connect(client_, &je::LspClient::diagnosticsPublished, this, [this, &found](const QString& path, const QJsonArray& array) {
+        QObject scope;
+        connect(client_, &je::LspClient::diagnosticsPublished, &scope, [this, &found](const QString& path, const QJsonArray& array) {
             if (je::pathKey(path) == je::pathKey(path_)) {
                 found = je::parseDiagnostics(array);
             }

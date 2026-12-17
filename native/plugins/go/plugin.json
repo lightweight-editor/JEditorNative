@@ -2,7 +2,7 @@
   "id": "go",
   "name": "Go",
   "version": "1.0.0",
-  "description": "Go with gopls.",
+  "description": "Go.",
   "languages": [
     {
       "id": "go",
@@ -16,11 +16,6 @@
         "*/"
       ],
       "indentAfter": "[{(\\[]\\s*$",
-      "servers": [
-        [
-          "gopls"
-        ]
-      ],
       "highlight": {
         "keywords": {
           "keyword": [

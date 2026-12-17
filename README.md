@@ -17,10 +17,9 @@ Chinese comments, about 20 seconds after start:
 | JEditor Native (`python -m jeditor_native`) | 76 MB | 30 MB | 0.8 s | language server (optional), ~150 MB |
 | JEditor Native (Nuitka executable) | 80 MB | 32 MB | 0.7 s | language server (optional), ~150 MB |
 
-The Nuitka build is 44 MB on disk, Python runtime included. Once started, the editor uses no CPU
-while idle. Code intelligence comes from a language server
-running in its own process (basedpyright by default), so it can be left out entirely on small
-machines.
+The table above records the previous build with an external Python server.
+Windows releases now include **ty** for Python. Opening a Python file starts it on demand.
+The **Feather** theme, activity bar and searchable settings are available in the editor.
 
 ## Features
 
@@ -42,7 +41,7 @@ maps each of PyCharm's 398 default-keymap actions and its feature areas to what 
 | | Paste from history, indent to caret on paste, macros, bookmarks (numbered and mnemonic), Local History, scratch files | `Ctrl+Shift+V`, `F11`, `Shift+F11`, `Ctrl+F11`, `Ctrl+Shift+0-9`, `Ctrl+Alt+Shift+Insert` |
 | | Encodings (UTF-8/16, Big5, GB18030, Shift_JIS…), line separators, soft-wrap, auto-save on focus loss, reload on external change | File menu, status bar |
 | Code intelligence (LSP) | Completion, quick documentation, go to declaration, find usages, rename, reformat (server, ruff or built-in JSON) | `Ctrl+Space`, `Ctrl+Q`, `Ctrl+B`, `Alt+F7`, `Shift+F6`, `Ctrl+Alt+L` |
-| | Quick fixes and 39 of PyCharm's Python intentions, parameter info, usage highlighting, type info, quick definition, live diagnostics from basedpyright and ruff, next/previous error | `Alt+Enter`, `Ctrl+P`, `Ctrl+Shift+F7`, `Ctrl+Shift+P`, `Ctrl+Shift+I`, `Alt+6`, `F2` / `Shift+F2` |
+| | Quick fixes and 39 of PyCharm's Python intentions, parameter info, usage highlighting, type info, quick definition, live diagnostics from the active server and optional Ruff, next/previous error | `Alt+Enter`, `Ctrl+P`, `Ctrl+Shift+F7`, `Ctrl+Shift+P`, `Ctrl+Shift+I`, `Alt+6`, `F2` / `Shift+F2` |
 | Refactoring | Rename, Change Signature, Move, Copy, Safe Delete, Extract Method, Introduce Variable / Constant / Field / Parameter, Inline (rope), Optimize Imports, Generate (override / implement methods), Inspect Code | `Shift+F6`, `Ctrl+F6`, `F6`, `F5`, `Alt+Delete`, `Ctrl+Alt+M/V/C/F/P/N`, `Ctrl+Alt+O`, `Alt+Insert`, `Alt+Shift+I` |
 | Navigation | Search Everywhere, go to file / class / symbol / implementation / type / super method / test, file structure, recent files and locations, Switcher, find action, go to line, call hierarchy | Double `Shift`, `Ctrl+Shift+N`, `Ctrl+N`, `Ctrl+Alt+Shift+N`, `Ctrl+Alt+B`, `Ctrl+Shift+B`, `Ctrl+U`, `Ctrl+Shift+T`, `Ctrl+F12`, `Ctrl+E`, `Ctrl+Shift+E`, `Ctrl+Tab`, `Ctrl+Shift+A`, `Ctrl+G`, `Ctrl+Alt+H` |
 | | Back / Forward, last edit location, next/previous method, Select In, Copy Path/Reference, Copy Absolute Path | `Ctrl+Alt+Left/Right`, `Ctrl+Shift+Backspace`, `Alt+Up/Down`, `Alt+F1`, `Ctrl+Alt+Shift+C`, `Ctrl+Shift+C` |
@@ -68,11 +67,11 @@ Files keep their encoding, BOM and line endings when saved, and are written atom
 
 - Windows 10 or 11, x64 (other platforms are not built or tested yet)
 - To build: Visual Studio 2026 (MSVC 14.50) with its CMake, Qt 6.10 for MSVC 2022 x64, Python 3.11 – 3.14
-- For code intelligence: a Python language server. Tried in order: `basedpyright-langserver`,
-  `pyright-langserver`, `pylsp`, `jedi-language-server`, looked up in the project's `.venv`, `venv`
-  or `env`, in the launching Python's `Scripts`, then on `PATH`.
-  Other languages use the servers their plugin lists (clangd, rust-analyzer, gopls, typescript-language-server…)
-  when they are on `PATH`.
+- The first Windows package build downloads the pinned ty wheel and verifies SHA-256.
+  Source builds can use basedpyright, pyright, pylsp or jedi-language-server.
+- For other languages, install a language server integration from **Settings → Plugins → Marketplace**
+  and put its executable on `PATH`. The [plugin catalog](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins)
+  lists dependencies. An explicit command in **Settings → Languages** takes precedence.
 - Optional, in the project's interpreter: `debugpy` for debugging, `rope` for refactorings, `coverage`
   for Run with Coverage (the editor offers to install these three), `pytest` for the Tests window,
   `matplotlib` for the Plots window; `ruff` in the venv or on `PATH` for live PEP 8 and similar checks;

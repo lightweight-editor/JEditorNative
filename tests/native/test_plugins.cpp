@@ -106,7 +106,7 @@ private slots:
         QCOMPARE(je::languageIdForPath("C:/p/pyproject.toml"), QString("toml"));
         QCOMPARE(je::languageIdForPath("C:/p/app.tsx"), QString("typescriptreact"));
         QVERIFY(je::languageIdForPath("C:/p/notes.txt").isEmpty());
-        QCOMPARE(je::defaultServerCandidates("rust").value(0), QStringList{"rust-analyzer"});
+        QVERIFY(je::defaultServerCandidates("rust").isEmpty());
         // 每個內建外掛的規則都要能編譯 / Every built-in plugin's rules must compile.
         for (const je::LanguageDefinition& language : je::LanguageRegistry::instance().languages()) {
             QStringList errors;

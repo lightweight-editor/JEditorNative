@@ -18,12 +18,6 @@
         "<!--",
         "-->"
       ],
-      "servers": [
-        [
-          "vscode-html-language-server",
-          "--stdio"
-        ]
-      ],
       "highlight": {
         "regions": [
           {
@@ -95,11 +89,6 @@
       "blockComment": [
         "<!--",
         "-->"
-      ],
-      "servers": [
-        [
-          "lemminx"
-        ]
       ],
       "highlight": {
         "regions": [

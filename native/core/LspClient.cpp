@@ -1,6 +1,7 @@
 #include "core/LspClient.h"
 
 #include "core/LspTypes.h"
+#include "core/PluginCommands.h"
 
 #include <QCoreApplication>
 #include <QFileInfo>
@@ -49,9 +50,17 @@ bool LspClient::start(const QStringList& command, const QString& rootPath) {
     }
     rootPath_ = rootPath;
     serverName_ = QFileInfo(command.first()).completeBaseName();
+    const LaunchPlan plan = planLaunch(command.first(), command.mid(1), [](const QString& path) { return QFileInfo(path).isFile(); });
+    if (!plan.error.isEmpty()) {
+        emit logMessage(plan.error);
+        return false;
+    }
     process_ = new QProcess(this);
-    process_->setProgram(command.first());
-    process_->setArguments(command.mid(1));
+    process_->setProgram(plan.program);
+    process_->setArguments(plan.arguments);
+#ifdef Q_OS_WIN
+    process_->setNativeArguments(plan.nativeArguments);
+#endif
     process_->setWorkingDirectory(rootPath);
     // 伺服器的 stderr 只拿來除錯，直接丟掉，避免管線塞滿卡住伺服器
     // The server's stderr is for debugging only; discarding it keeps a full pipe from stalling the server.
