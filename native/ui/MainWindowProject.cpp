@@ -224,7 +224,7 @@ void MainWindow::applyKeymap() {
         if (!action->property(kDefaultShortcutsProperty).isValid()) {
             action->setProperty(kDefaultShortcutsProperty, QVariant::fromValue(action->shortcuts()));
         }
-        const QString key = QLatin1StringView(settings_keys::kKeymapPrefix) + actionSettingsName(action->text());
+        const QString key = QLatin1StringView(settings_keys::kKeymapPrefix) + actionKeymapName(action);
         action->setShortcuts(settings->contains(key)
                                  ? QKeySequence::listFromString(settings->value(key).toString(), QKeySequence::PortableText)
                                  : action->property(kDefaultShortcutsProperty).value<QList<QKeySequence>>());

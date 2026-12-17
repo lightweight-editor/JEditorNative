@@ -1,6 +1,9 @@
 #pragma once
 
+#include "core/Settings.h"
 #include "ui/SettingsPage.h"
+
+#include <QAction>
 
 #include <QDialog>
 #include <QList>
@@ -98,5 +101,13 @@ inline constexpr char kShowPlotsKey[] = "run/showPlots";
 inline constexpr int kDefaultTabLimit = 10;
 /// 動作的預設快捷鍵存在這個屬性裡，鍵盤配置頁用來還原 / Actions keep their default shortcuts in this property.
 inline constexpr char kDefaultShortcutsProperty[] = "jeDefaultShortcuts";
+/// 外掛指令的鍵盤配置名稱（plugin.<外掛>.<指令>）放在這個屬性；其他動作用選單文字推出名稱。
+/// Plugin commands keep their keymap name (plugin.<plugin>.<command>) in this property; other actions
+/// derive it from their menu text.
+inline constexpr char kKeymapNameProperty[] = "jeKeymapName";
+inline QString actionKeymapName(const QAction* action) {
+    const QVariant name = action->property(kKeymapNameProperty);
+    return name.isValid() ? name.toString() : actionSettingsName(action->text());
+}
 
 }  // namespace je

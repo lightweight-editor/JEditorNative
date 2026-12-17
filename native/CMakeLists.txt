@@ -44,6 +44,9 @@ add_library(jeditor_core STATIC
     core/Snippets.cpp
     core/SelectionRanges.cpp
     core/PluginRegistry.cpp
+    core/PluginCommands.cpp
+    core/PluginMarketplace.cpp
+    core/EditorConfig.cpp
     core/LanguageRegistry.cpp
     plugins/plugins.qrc
     core/LspFeatures.cpp
@@ -151,6 +154,9 @@ add_library(jeditor_ui STATIC
     ui/MainWindowProject.cpp
     ui/MainWindowRun.cpp
     ui/MainWindowExtras.cpp
+    ui/MainWindowPlugins.cpp
+    ui/PluginCommands.cpp
+    ui/PluginMarketplaceWidget.cpp
     ui/MainWindowTests.cpp
     ui/TestsPanel.cpp
     ui/GitExtras.cpp

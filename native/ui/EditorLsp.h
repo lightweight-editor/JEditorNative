@@ -43,6 +43,8 @@ public:
     void findUsages();
     void rename();
     void format();
+    /// 用 ruff format 排版（Python 的排版程式可選 ruff 時）/ Format with ruff format (when ruff is the chosen Python formatter).
+    void formatWithRuff();
     void requestSymbols(std::function<void(const QList<SymbolEntry>&)> handler);
     /// 伺服器已就緒且能列出符號 / Whether the server is ready and can list symbols.
     bool canListSymbols() const;
@@ -109,7 +111,6 @@ private:
     void showCompletions(const QList<CompletionEntry>& entries);
     void updateCompletionPrefix();
     void insertCompletion(const QModelIndex& index);
-    void formatWithRuff();
     bool ready() const;
     QJsonObject documentId() const;
     QJsonObject positionParams(int position) const;

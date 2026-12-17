@@ -214,21 +214,31 @@ plugin that also has languages.
 | --- | --- |
 | `id` | Unique within the plugin; the action's keymap name is `plugin.<plugin id>.<id>` |
 | `title` | Menu text (translated through the plugin's translation tables if they contain it) |
-| `menu` | `Tools/<Submenu>` (default `Tools/<plugin name>`), `Run`, `Code`, `VCS`, `ProjectView` (the project tree's context menu) or `Editor` (the editor's context menu) |
+| `menu` | `Tools/<Submenu>` (default `Tools/<plugin name>`), `Run`, `Code` or `VCS`, each optionally with `/<Submenu>` (e.g. `VCS/Mercurial`), `ProjectView` (the project tree's context menu) or `Editor` (the editor's context menu). ProjectView and Editor commands are also listed under `Tools/<plugin name>`, so they can be found with Find Action and given shortcuts |
 | `command` | Argument list; the first element is the program, looked up in the project's virtual environment, then on `PATH` (with `.cmd`/`.exe` on Windows, so `npm` and `npx` work) |
 | `workingDirectory` | Default `${projectRoot}` |
-| `output` | `run` (a tab in the Run window, with stdin), `terminal` (a new terminal tab), `log` (the Log panel), `replaceSelection` / `replaceDocument` (stdout replaces the selection or the whole editor text as one undo step; stdin receives the same text), `silent` |
+| `output` | `run` (a tab in the Run window, with stdin), `terminal` (a new terminal tab; a batch file that needs `cmd.exe` runs in the Run window instead), `log` (the Log panel), `replaceSelection` / `replaceDocument` (stdout replaces the selection or the whole editor text as one undo step; stdin receives the same text; a non-zero exit leaves the text unchanged and shows stderr in the Log; nothing is replaced if the document changed meanwhile), `silent` |
 | `when` | Optional. `files`: glob patterns the current file must match; `languages`: language ids; `projectFiles`: at least one of these exists in the project root. Unmet conditions hide the action |
 | `shortcut` | Optional default shortcut; ignored when it is already taken |
 | `confirm` | Optional question shown before running (for destructive commands) |
 | `env` | Optional object of extra environment variables (values may use variables) |
 
 Variables, substituted after the argument list is split: `${file}` (current file), `${fileDir}`,
-`${fileName}`, `${fileBase}` (name without extension), `${relativeFile}`, `${projectRoot}`,
-`${selection}`, `${line}`, `${column}`, `${python}` (the project's interpreter), `${pluginDir}`,
+`${fileName}`, `${fileBase}` (name without extension), `${relativeFile}` (always with forward
+slashes), `${projectRoot}`, `${selection}`, `${line}` and `${column}` (1-based), `${python}` (the
+project's interpreter), `${pluginDir}` (a built-in plugin is copied to a temporary folder first),
 `${setting:<key>}` (a plugin setting), `${input:<prompt>}` (asks the user once per run). An argument
-whose variables are all empty is dropped. Missing programs are reported in the status bar; nothing
-is installed automatically.
+whose variables are all empty is dropped. `${file}`, `${fileDir}` and `${projectRoot}` use the
+platform's separators. Missing programs are reported in the status bar; nothing is installed
+automatically. Unknown variables are left as written.
+
+Programs are looked up in the project's virtual environment, then on `PATH`, with the `PATHEXT`
+extensions on Windows (a bare `npm` file next to `npm.cmd` is a Unix script and is skipped). Batch
+files cannot be started from an argument list (Windows hands the line to `cmd.exe`, CVE-2024-24576),
+so `npm` and `npx` run their JavaScript entry point through the `node.exe` beside them, and any other
+`.cmd` / `.bat` runs as `cmd.exe /d /v:off /s /c "…"` with each argument quoted; an argument that
+contains `"`, `%`, `!` or a line break is refused for batch files. The environment is the system's
+with the project's virtual environment activated, plus `env`.
 
 ### Formatters
 
@@ -242,8 +252,10 @@ is installed automatically.
 
 Reformat Code (`Ctrl+Alt+L`) uses a plugin formatter for these languages when one applies: the
 document goes to stdin, stdout replaces it as one undo step, and a non-zero exit leaves the text
-unchanged and shows stderr in the Log panel. Settings › Languages can choose, per language, between
-the language server and an installed plugin formatter.
+unchanged and shows stderr in the Log panel. Settings › Languages has a Formatter column per
+language: Automatic (an applicable plugin formatter, else the language server), Language server,
+`ruff format` (Python) or a named plugin; it is stored as `format/<language id>` (empty, `server`,
+`ruff` or `plugin:<id>`).
 
 ### File templates
 
@@ -269,6 +281,34 @@ Each plugin's settings are edited on Settings › Plugins (stored as `plugins/<i
 commands as `${setting:<key>}`. Secrets do not belong here: commands that need credentials rely on
 the tool's own credential store (SSH agent, Git credential manager, Docker login).
 
+### Language servers for existing languages
+
+```json
+"languageServers": [
+  { "language": "javascript", "command": ["vscode-eslint-language-server", "--stdio"],
+    "when": { "projectFiles": ["eslint.config.js", ".eslintrc.json", ".eslintrc.js"] } }
+]
+```
+
+A plugin can attach a second server to a language it does not define, as ruff is attached to Python:
+its diagnostics merge with the primary server's and its quick fixes join `Alt+Enter`. Each language
+uses one second server: the built-in one first (ruff for Python), then the first plugin entry whose
+`when` holds and whose program is found. `command` may use `${projectRoot}` and `${pluginDir}`.
+Changes apply after Run › Restart Language Servers.
+
+### Overriding built-ins
+
+A user plugin whose language claims an extension or file name a built-in plugin already has (for
+example `.properties` or `.editorconfig`) takes it over: user plugins load after built-ins.
+
+## EditorConfig
+
+`.editorconfig` files are read from a file's folder upwards until one says `root = true`; nearer files
+win. `indent_style`, `indent_size`, `tab_width`, `end_of_line`, `charset` (utf-8, utf-8-bom, latin1,
+utf-16le, utf-16be), `trim_trailing_whitespace`, `insert_final_newline` and `max_line_length` (the
+right margin) override the editor's own settings for that file. The line separator and encoding take
+effect when the file is next saved; opening a file never marks it modified.
+
 ## Plugin marketplace
 
 Settings › Plugins › Marketplace lists the plugins of a repository and installs, updates and removes
@@ -287,6 +327,10 @@ Git credential manager and no network library is linked. The repository root has
 }
 ```
 
-Installing copies the plugin folder into `<config dir>/plugins/`; the plugin loads without a restart
-when it only adds commands, templates, snippets or colour schemes, and after Restart Language Servers
-when it adds languages.
+Installing validates the plugin's `plugin.json` (its `id` must match the index), then copies the folder
+into `<config dir>/plugins/` and swaps it in whole. Commands, templates, snippets and colour schemes
+apply at once; when a plugin adds languages the editor offers to restart the language servers.
+Translations apply after a restart, once the language is chosen in Settings › General. The cache is
+updated with `git fetch --depth 1` and `git reset --hard FETCH_HEAD` while it points at the same
+repository, and cloned again otherwise; `GIT_TERMINAL_PROMPT=0` makes missing credentials fail
+instead of waiting. Nothing is fetched until the Marketplace tab is first shown.

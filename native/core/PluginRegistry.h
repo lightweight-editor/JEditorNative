@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/PluginCommands.h"
+
 #include <QByteArray>
 #include <QJsonArray>
 #include <QList>
@@ -38,6 +40,16 @@ struct PluginInfo {
     QList<PluginContribution> colorSchemes;
     QList<PluginContribution> themes;
     QList<PluginContribution> snippets;
+    // 第 2 版格式：外部指令、排版程式、新檔範本與外掛自己的設定（docs/plugins.md）
+    // Format version 2: external commands, formatters, file templates and the plugin's own settings.
+    int formatVersion = 1;
+    QList<PluginCommand> commands;
+    QList<PluginFormatter> formatters;
+    QList<PluginFileTemplate> fileTemplates;
+    QList<PluginSetting> settings;
+    QList<PluginLanguageServer> languageServers;
+    /// 被略過的項目與原因；外掛其餘部分照常載入 / Skipped entries and why; the rest of the plugin still loads.
+    QStringList warnings;
 };
 
 /// 解析 plugin.json；格式不對時回傳空值並寫入 error。
@@ -68,6 +80,16 @@ public:
     QList<PluginContribution> colorSchemes() const;
     QList<PluginContribution> themes() const;
     QList<PluginContribution> snippets() const;
+    QList<PluginCommand> commands() const;
+    QList<PluginFormatter> formatters() const;
+    QList<PluginFileTemplate> fileTemplates() const;
+    QList<PluginLanguageServer> languageServers() const;
+    /// 依 id 找外掛（只找啟用的）/ The enabled plugin with this id, if any.
+    const PluginInfo* plugin(const QString& id) const;
+
+    /// 外掛設定的值：使用者填的，沒填就是說明檔的預設值 / A plugin setting: the user's value, else the manifest default.
+    static QString settingValue(const PluginInfo& plugin, const QString& key);
+    static void setSettingValue(const QString& pluginId, const QString& key, const QString& value);
 
     /// 使用者外掛所在的資料夾：設定檔旁邊的 plugins / The user plugin folder: "plugins" next to the settings file.
     static QString userPluginDirectory();

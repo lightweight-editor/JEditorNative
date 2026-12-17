@@ -5,6 +5,8 @@
 #include <QStringList>
 #include <QTreeView>
 
+#include <functional>
+
 class QFileSystemModel;
 class QMenu;
 
@@ -28,6 +30,9 @@ public:
 
     /// 在樹裡選取並顯示某個檔案（PyCharm 的 Select Opened File）/ Select and reveal a file in the tree.
     void selectPath(const QString& path);
+
+    /// 右鍵選單開啟前呼叫，讓外掛加上新檔範本與指令 / Called before the context menu opens, so plugins can add templates and commands.
+    void setMenuExtender(std::function<void(QMenu*, const QString& path)> extender) { menuExtender_ = std::move(extender); }
 
     /// 在檔案總管裡顯示 / Show a path in the system file manager.
     static void revealInFileManager(const QString& path);
@@ -76,6 +81,7 @@ private:
     ProjectModel* model_ = nullptr;
     QString root_;
     QStringList excluded_;
+    std::function<void(QMenu*, const QString&)> menuExtender_;
 };
 
 }  // namespace je

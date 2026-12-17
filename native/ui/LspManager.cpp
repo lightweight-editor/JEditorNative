@@ -3,6 +3,8 @@
 #include "core/Interpreter.h"
 #include "core/LanguageServers.h"
 #include "core/LspClient.h"
+#include "core/PluginCommands.h"
+#include "core/PluginRegistry.h"
 #include "core/Settings.h"
 
 #include <QFileInfo>
@@ -13,11 +15,27 @@ namespace je {
 namespace {
 
 // 各語言預設的檢查伺服器（目前只有 Python 的 ruff）/ The default linter of each language; only ruff for Python so far.
-QList<QStringList> defaultLinterCandidates(const QString& languageId) {
+QList<QStringList> defaultLinterCandidates(const QString& languageId, const QString& root) {
+    QList<QStringList> candidates;
     if (languageId == QStringLiteral("python")) {
-        return {{QStringLiteral("ruff"), QStringLiteral("server")}};
+        candidates.append({QStringLiteral("ruff"), QStringLiteral("server")});
     }
-    return {};
+    // 外掛掛在這個語言上的第二個伺服器（ESLint、Tailwind…），條件成立的才算；每個語言只用第一個找得到的
+    // Second servers plugins attach to this language (ESLint, Tailwind…), when their conditions hold;
+    // each language uses only the first one that can be found.
+    CommandContext context;
+    context.projectRoot = root;
+    context.language = languageId;
+    const PathExists exists = [](const QString& path) { return QFileInfo::exists(path); };
+    for (const PluginLanguageServer& server : PluginRegistry::instance().languageServers()) {
+        if (server.language == languageId && commandApplies(server.when, context, exists)) {
+            if (const PluginInfo* plugin = PluginRegistry::instance().plugin(server.pluginId); plugin != nullptr && !plugin->builtIn) {
+                context.pluginDir = plugin->directory;
+            }
+            candidates.append(substituteCommandArguments(server.command, context));
+        }
+    }
+    return candidates;
 }
 
 }  // namespace
@@ -92,7 +110,7 @@ QStringList LspManager::resolveLinterCommand(const QString& languageId) const {
     const QStringList searchDirs = virtualEnvBinDirs(root_);
     const ProgramFinder finder = [&searchDirs](const QString& program) { return findProgram(program, searchDirs); };
     const QList<QStringList> candidates =
-        setting.isEmpty() ? defaultLinterCandidates(languageId) : QList<QStringList>{QProcess::splitCommand(setting)};
+        setting.isEmpty() ? defaultLinterCandidates(languageId, root_) : QList<QStringList>{QProcess::splitCommand(setting)};
     return resolveServerCommand(candidates, finder);
 }
 

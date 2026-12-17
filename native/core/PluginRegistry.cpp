@@ -69,6 +69,12 @@ std::optional<PluginInfo> parsePluginManifest(const QByteArray& json, const QStr
     info.colorSchemes = readContributions(object.value("colorSchemes"), directory);
     info.snippets = readContributions(object.value("snippets"), directory);
     info.themes = readContributions(object.value("themes"), directory);
+    info.formatVersion = object.value("formatVersion").toInt(1);
+    info.commands = parsePluginCommands(object.value("commands").toArray(), info.id, &info.warnings);
+    info.formatters = parsePluginFormatters(object.value("formatters").toArray(), info.id, &info.warnings);
+    info.fileTemplates = parsePluginFileTemplates(object.value("fileTemplates").toArray(), info.id, &info.warnings);
+    info.settings = parsePluginSettings(object.value("settings").toArray(), &info.warnings);
+    info.languageServers = parsePluginLanguageServers(object.value("languageServers").toArray(), info.id, &info.warnings);
     return info;
 }
 
@@ -112,6 +118,9 @@ void PluginRegistry::scanRoot(const QString& root, bool builtIn, const QStringLi
             continue;
         }
         info->enabled = !disabledIds.contains(info->id);
+        for (const QString& warning : std::as_const(info->warnings)) {
+            errors_.append(QStringLiteral("%1: %2").arg(info->id, warning));
+        }
         // 同 id 的後者取代前者：使用者外掛可以覆寫內建外掛
         // A later plugin with the same id replaces the earlier: a user plugin can override a built-in.
         plugins_.removeIf([&info](const PluginInfo& existing) { return existing.id == info->id; });
@@ -157,6 +166,69 @@ QList<PluginContribution> PluginRegistry::themes() const {
         }
     }
     return result;
+}
+
+QList<PluginCommand> PluginRegistry::commands() const {
+    QList<PluginCommand> result;
+    for (const PluginInfo& plugin : plugins_) {
+        if (plugin.enabled) {
+            result.append(plugin.commands);
+        }
+    }
+    return result;
+}
+
+QList<PluginFormatter> PluginRegistry::formatters() const {
+    QList<PluginFormatter> result;
+    for (const PluginInfo& plugin : plugins_) {
+        if (plugin.enabled) {
+            result.append(plugin.formatters);
+        }
+    }
+    return result;
+}
+
+QList<PluginFileTemplate> PluginRegistry::fileTemplates() const {
+    QList<PluginFileTemplate> result;
+    for (const PluginInfo& plugin : plugins_) {
+        if (plugin.enabled) {
+            result.append(plugin.fileTemplates);
+        }
+    }
+    return result;
+}
+
+QList<PluginLanguageServer> PluginRegistry::languageServers() const {
+    QList<PluginLanguageServer> result;
+    for (const PluginInfo& plugin : plugins_) {
+        if (plugin.enabled) {
+            result.append(plugin.languageServers);
+        }
+    }
+    return result;
+}
+
+const PluginInfo* PluginRegistry::plugin(const QString& id) const {
+    for (const PluginInfo& plugin : plugins_) {
+        if (plugin.id == id && plugin.enabled) {
+            return &plugin;
+        }
+    }
+    return nullptr;
+}
+
+QString PluginRegistry::settingValue(const PluginInfo& plugin, const QString& key) {
+    QString fallback;
+    for (const PluginSetting& setting : plugin.settings) {
+        if (setting.key == key) {
+            fallback = setting.defaultValue;
+        }
+    }
+    return openSettings()->value(QStringLiteral("plugins/%1/%2").arg(plugin.id, key), fallback).toString();
+}
+
+void PluginRegistry::setSettingValue(const QString& pluginId, const QString& key, const QString& value) {
+    openSettings()->setValue(QStringLiteral("plugins/%1/%2").arg(pluginId, key), value);
 }
 
 QString PluginRegistry::userPluginDirectory() {

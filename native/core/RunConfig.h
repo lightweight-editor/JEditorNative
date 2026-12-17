@@ -40,6 +40,8 @@ struct RunCommand {
     QStringList arguments;
     QString workingDirectory;
     QProcessEnvironment environment;
+    /// 非空時改用這條原生命令列（外掛經 cmd.exe 執行批次檔時）/ When set, this native command line is used (a plugin's batch file through cmd.exe).
+    QString nativeArguments;
 };
 
 QString runKindName(RunConfig::Kind kind);
