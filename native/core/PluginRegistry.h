@@ -102,7 +102,7 @@ public:
     static void setDisabledIds(const QStringList& ids);
 
 private:
-    void scanRoot(const QString& root, bool builtIn, const QStringList& disabledIds);
+    void scanRoot(const QString& root, bool builtIn, const QStringList& disabledIds, qint64& remaining);
 
     QList<PluginInfo> plugins_;
     QStringList errors_;

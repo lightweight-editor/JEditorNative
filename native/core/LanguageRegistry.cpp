@@ -1,5 +1,7 @@
 #include "core/LanguageRegistry.h"
 
+#include "core/PluginFiles.h"
+
 #include <QFileInfo>
 #include <QJsonArray>
 
@@ -39,9 +41,9 @@ TreeSitterGrammarSpec readTreeSitter(const QJsonObject& object, const QString& d
     }
     const QString library = object.value("library").toString();
     const QString highlights = object.value("highlights").toString();
-    spec.library = library.isEmpty() ? QString() : directory + u'/' + library;
+    spec.library = pluginChild(directory, library);
     spec.symbol = object.value("symbol").toString();
-    spec.highlights = highlights.isEmpty() ? QString() : directory + u'/' + highlights;
+    spec.highlights = pluginChild(directory, highlights);
     return spec;
 }
 

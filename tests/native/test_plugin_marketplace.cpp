@@ -1,4 +1,5 @@
 #include "core/LanguageServers.h"
+#include "core/PluginFiles.h"
 #include "core/PluginMarketplace.h"
 #include "core/PluginRegistry.h"
 
@@ -41,6 +42,87 @@ private slots:
         QCOMPARE(entries->size(), 1);
         QCOMPARE(entries->first().tags, QStringList{"deployment"});
         QVERIFY(!je::parseMarketplaceIndex("[]", &error).has_value());
+    }
+
+    void identifiersAndContributionPathsMustStayInTheirFolder() {
+        QString error;
+        const auto entries = je::parseMarketplaceIndex(R"j({"plugins":[
+            {"id":"../escape","path":"plugins/p"},
+            {"id":"name:stream","path":"plugins/p"},
+            {"id":"safe","path":"plugins/.. /p"},
+            {"id":"COM1","path":"plugins/p"},
+            {"id":"valid.name-1","path":"plugins/p"}
+        ]})j", &error);
+        QVERIFY(entries);
+        QCOMPARE(entries->size(), 1);
+        QCOMPARE(entries->first().id, QString("valid.name-1"));
+        QVERIFY(!je::parsePluginManifest(R"({"id":"../escape"})", "c:/p", false, &error));
+        const auto plugin = je::parsePluginManifest(
+            R"({"id":"safe","translations":[{"file":"../private.json"}],"themes":[{"file":"ok.json"}]})",
+            "c:/p", false, &error);
+        QVERIFY(plugin);
+        QVERIFY(plugin->translations.isEmpty());
+        QCOMPARE(plugin->themes.size(), 1);
+    }
+
+    void invalidUpdatesAndUnrelatedDirectoriesRetainTheirFiles() {
+        QTemporaryDir dir;
+        const auto source = dir.filePath("source");
+        const auto plugins = dir.filePath("plugins");
+        writeFile(source + "/plugin.json", R"({"id":"demo"})");
+        writeFile(plugins + "/demo/project.txt", "untouched");
+        QString error;
+        QVERIFY(!je::installPluginFolder(source, plugins, "demo", &error));
+        QVERIFY(!je::removeInstalledPlugin(plugins, "demo", &error));
+        QVERIFY(QFile::exists(plugins + "/demo/project.txt"));
+        writeFile(plugins + "/demo/plugin.json", R"({"id":"another"})");
+        QVERIFY(!je::installPluginFolder(source, plugins, "demo", &error));
+        QVERIFY(QFile::exists(plugins + "/demo/project.txt"));
+        writeFile(plugins + "/demo/plugin.json", R"({"id":"demo"})");
+        writeFile(dir.filePath("other.txt"), "outside");
+        QVERIFY(QFile::link(dir.filePath("other.txt"), source + "/link.lnk"));
+        QVERIFY(!je::installPluginFolder(source, plugins, "demo", &error));
+        QVERIFY(QFile::exists(plugins + "/demo/project.txt"));
+        QVERIFY(QFile::exists(dir.filePath("other.txt")));
+    }
+
+    void oversizedAndSelfContainingFoldersAreRejected() {
+        QTemporaryDir dir;
+        const auto source = dir.filePath("source");
+        const auto plugins = dir.filePath("plugins");
+        QString error;
+        writeFile(source + "/plugin.json", QByteArray(1024 * 1024 + 1, ' ') + R"({"id":"demo"})");
+        QVERIFY(!je::installPluginFolder(source, plugins, "demo", &error));
+        writeFile(source + "/plugin.json", R"({"id":"demo"})");
+        QVERIFY(!je::installPluginFolder(source, source + "/plugins", "demo", &error));
+        QVERIFY(!QFile::exists(source + "/plugins/demo"));
+    }
+
+    void cancelledOrStalePlansAndFailedPublishKeepTheInstalledVersion() {
+        QTemporaryDir dir;
+        const auto source = dir.filePath("source");
+        const auto plugins = dir.filePath("plugins");
+        const auto target = dir.filePath("plugins/demo");
+        writeFile(source + "/plugin.json", R"({"id":"demo","version":"2"})");
+        writeFile(target + "/plugin.json", R"({"id":"demo","version":"1"})");
+        writeFile(target + "/previous", "untouched");
+        QString error;
+        auto plan = je::planPluginInstall(source, plugins, "demo", &error);
+        QVERIFY2(plan, qPrintable(error));
+        QVERIFY(!je::installPlugin(*plan, true, &error));
+        QVERIFY(!je::removePlugin(plugins, "demo", true, &error));
+        QVERIFY(QFile::exists(target + "/previous"));
+        writeFile(source + "/plugin.json", R"({"id":"demo","version":"3"})");
+        QVERIFY(!je::installPlugin(*plan, false, &error));
+        plan = je::planPluginInstall(source, plugins, "demo", &error);
+        QVERIFY(plan);
+        writeFile(target + "/plugin.json", R"({"id":"demo","version":"4"})");
+        QVERIFY(!je::installPlugin(*plan, false, &error));
+        QTemporaryDir broken(dir.filePath("stage-XXXXXX"));
+        QVERIFY(broken.isValid());
+        QVERIFY(!je::replacePluginTree(broken, target, &error));
+        QVERIFY(QFile::exists(target + "/previous"));
+        QVERIFY(!QFile::exists(broken.filePath("previous")));
     }
 
     void versionsCompareNumerically() {

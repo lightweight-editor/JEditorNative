@@ -71,6 +71,7 @@ add_library(jeditor_core STATIC
     core/PluginRegistry.cpp
     core/PluginCommands.cpp
     core/PluginMarketplace.cpp
+    core/PluginFiles.cpp
     core/EditorConfig.cpp
     core/LanguageRegistry.cpp
     plugins/plugins.qrc

@@ -2,10 +2,9 @@
 
 #include "core/ProcessCleanup.h"
 
-#include "core/PluginRegistry.h"
+#include "core/PluginFiles.h"
 
 #include <QDir>
-#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -17,38 +16,6 @@
 namespace je {
 
 namespace {
-
-constexpr char kManifestName[] = "plugin.json";
-
-bool isSafeRelativePath(const QString& path) {
-    if (path.isEmpty() || QDir::isAbsolutePath(path) || path.contains(u'\\') || path.contains(u':')) {
-        return false;
-    }
-    const QStringList parts = path.split(u'/', Qt::SkipEmptyParts);
-    return !parts.isEmpty() && !parts.contains(QStringLiteral("..")) && !parts.contains(QStringLiteral("."));
-}
-
-bool copyFolder(const QString& source, const QString& target, QString* error) {
-    if (!QDir().mkpath(target)) {
-        *error = QStringLiteral("cannot create %1").arg(target);
-        return false;
-    }
-    QDirIterator it(source, QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
-    while (it.hasNext()) {
-        const QString file = it.next();
-        const QString relative = QDir(source).relativeFilePath(file);
-        if (relative.startsWith(QStringLiteral(".git/")) || it.fileInfo().isSymLink()) {
-            continue;
-        }
-        const QString destination = QDir(target).filePath(relative);
-        QDir().mkpath(QFileInfo(destination).absolutePath());
-        if (!QFile::copy(file, destination)) {
-            *error = QStringLiteral("cannot copy %1").arg(relative);
-            return false;
-        }
-    }
-    return true;
-}
 
 // 快取的 origin 網址：直接讀 .git/config，不必為此多開一個 git 行程（也不會卡住畫面）
 // The cache's origin URL, read straight from .git/config: no extra git process, nothing blocks.
@@ -85,7 +52,7 @@ std::optional<QList<MarketplaceEntry>> parseMarketplaceIndex(const QByteArray& j
         MarketplaceEntry entry;
         entry.id = object.value("id").toString().trimmed();
         entry.path = object.value("path").toString().trimmed();
-        if (entry.id.isEmpty() || !isSafeRelativePath(entry.path)) {
+        if (!validPluginId(entry.id) || !validPluginPath(entry.path)) {
             continue;
         }
         entry.name = object.value("name").toString(entry.id);
@@ -120,53 +87,6 @@ int compareVersions(const QString& left, const QString& right) {
         return suffixA.isEmpty() ? 1 : -1;
     }
     return QString::compare(suffixA, suffixB);
-}
-
-bool installPluginFolder(const QString& source, const QString& pluginsDir, const QString& expectedId, QString* error) {
-    QFile manifest(QDir(source).filePath(QLatin1StringView(kManifestName)));
-    if (!manifest.open(QIODevice::ReadOnly)) {
-        *error = QStringLiteral("%1 has no plugin.json").arg(source);
-        return false;
-    }
-    const std::optional<PluginInfo> info = parsePluginManifest(manifest.readAll(), source, false, error);
-    if (!info) {
-        return false;
-    }
-    if (info->id != expectedId) {
-        *error = QStringLiteral("plugin.json says '%1', the index says '%2'").arg(info->id, expectedId);
-        return false;
-    }
-    // 先複製到暫存名稱，成功才換掉舊的 / Copy under a temporary name first and swap only on success.
-    const QString target = QDir(pluginsDir).filePath(expectedId);
-    const QString staging = QDir(pluginsDir).filePath(u'.' + expectedId + QStringLiteral(".installing"));
-    QDir(staging).removeRecursively();
-    if (!copyFolder(source, staging, error)) {
-        QDir(staging).removeRecursively();
-        return false;
-    }
-    QDir(target).removeRecursively();
-    if (!QDir().rename(staging, target)) {
-        *error = QStringLiteral("cannot move the plugin into %1").arg(target);
-        QDir(staging).removeRecursively();
-        return false;
-    }
-    return true;
-}
-
-bool removeInstalledPlugin(const QString& pluginsDir, const QString& id, QString* error) {
-    if (id.isEmpty() || id.contains(u'/') || id.contains(u'\\') || id.startsWith(u'.')) {
-        *error = QStringLiteral("invalid plugin id '%1'").arg(id);
-        return false;
-    }
-    QDir target(QDir(pluginsDir).filePath(id));
-    if (!target.exists()) {
-        return true;
-    }
-    if (!target.removeRecursively()) {
-        *error = QStringLiteral("cannot delete %1").arg(target.absolutePath());
-        return false;
-    }
-    return true;
 }
 
 PluginRepositorySync::PluginRepositorySync(QObject* parent) : QObject(parent) {}

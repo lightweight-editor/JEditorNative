@@ -1,0 +1,44 @@
+#pragma once
+
+#include <QByteArray>
+#include <QString>
+
+#include <atomic>
+#include <optional>
+
+class QFileInfo;
+class QTemporaryDir;
+
+namespace je {
+
+inline constexpr qint64 kMaxPluginManifestBytes = 1024 * 1024;
+
+bool validPluginId(const QString& id);
+bool validPluginPath(const QString& relative);
+bool pluginLink(const QFileInfo& info);
+QString pluginChild(const QString& root, const QString& relative);
+QByteArray readPluginFile(const QString& path, qint64 limit, QString* error);
+
+/// 手動確認後仍須核對原檔與目標。空的 installedDigest 表示使用者選的是首次安裝。
+/// Recheck both manifests after a confirmation. An empty installedDigest means a first install.
+struct PluginInstallPlan {
+    QString source;
+    QString pluginsDir;
+    QString id;
+    QString name;
+    QByteArray sourceDigest;
+    QByteArray installedDigest;
+};
+
+std::optional<PluginInstallPlan> planPluginInstall(const QString& source, const QString& pluginsDir,
+                                                  const QString& expectedId, QString* error);
+bool installPlugin(const PluginInstallPlan& plan, const std::atomic_bool& cancel, QString* error);
+bool removePlugin(const QString& pluginsDir, const QString& id, const std::atomic_bool& cancel, QString* error);
+
+/// 佈署和備份必須在相同的檔案系統內，才能以更名完成置換。
+/// Stage the new tree and the backup on one volume so publishing only involves renames.
+bool replacePluginTree(QTemporaryDir& transaction, const QString& target, QString* error);
+bool checkPluginTree(const QString& path, const std::atomic_bool& cancel, QString* error);
+bool copyPluginTree(const QString& source, const QString& target, const std::atomic_bool& cancel, QString* error);
+
+}  // namespace je

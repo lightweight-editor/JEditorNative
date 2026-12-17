@@ -1,12 +1,15 @@
 #include "core/PluginRegistry.h"
 
+#include "core/PluginFiles.h"
 #include "core/Settings.h"
 
 #include <QDir>
-#include <QFile>
+#include <QDirIterator>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+
+#include <algorithm>
 
 // 靜態函式庫裡的資源要明確初始化，且巨集必須在命名空間外呼叫
 // Resources in a static library must be initialised explicitly, and the macro must be called
@@ -22,13 +25,15 @@ namespace {
 constexpr char kManifestName[] = "plugin.json";
 constexpr char kDisabledKey[] = "plugins/disabled";
 constexpr char kPluginFolder[] = "plugins";
+constexpr int kMaxFolders = 512;
+constexpr qint64 kMaxManifestTotal = 8 * 1024 * 1024;
 
 QList<PluginContribution> readContributions(const QJsonValue& value, const QString& directory) {
     QList<PluginContribution> result;
     for (const QJsonValue& entry : value.toArray()) {
         const QJsonObject object = entry.toObject();
         const QString file = object.value("file").toString();
-        if (file.isEmpty()) {
+        if (!validPluginPath(file)) {
             continue;
         }
         result.append({object.value("name").toString(), directory + u'/' + file, object.value("locale").toString(),
@@ -53,9 +58,9 @@ std::optional<PluginInfo> parsePluginManifest(const QByteArray& json, const QStr
     const QJsonObject object = document.object();
     PluginInfo info;
     info.id = object.value("id").toString().trimmed();
-    if (info.id.isEmpty()) {
+    if (!validPluginId(info.id)) {
         if (error != nullptr) {
-            *error = QStringLiteral("plugin.json has no id");
+            *error = QStringLiteral("plugin.json has no valid id");
         }
         return std::nullopt;
     }
@@ -97,27 +102,49 @@ void PluginRegistry::reload() {
 void PluginRegistry::scan(const QStringList& builtInRoots, const QStringList& userRoots, const QStringList& disabledIds) {
     plugins_.clear();
     errors_.clear();
+    qint64 remaining = kMaxManifestTotal;
     for (const QString& root : builtInRoots) {
-        scanRoot(root, true, disabledIds);
+        scanRoot(root, true, disabledIds, remaining);
     }
     for (const QString& root : userRoots) {
-        scanRoot(root, false, disabledIds);
+        scanRoot(root, false, disabledIds, remaining);
     }
 }
 
-void PluginRegistry::scanRoot(const QString& root, bool builtIn, const QStringList& disabledIds) {
+void PluginRegistry::scanRoot(const QString& root, bool builtIn, const QStringList& disabledIds, qint64& remaining) {
+    if (root.isEmpty() || pluginLink(QFileInfo(root))) {
+        return;
+    }
     const QDir rootDir(root);
-    for (const QString& name : rootDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+    QStringList names;
+    QDirIterator dirs(root, QDir::Dirs | QDir::NoDotAndDotDot);
+    while (dirs.hasNext() && names.size() < kMaxFolders) {
+        names.append(dirs.nextFileInfo().fileName());
+    }
+    if (dirs.hasNext()) {
+        errors_.append(QStringLiteral("too many plugin folders in %1").arg(root));
+    }
+    std::sort(names.begin(), names.end());
+    for (const QString& name : std::as_const(names)) {
         const QString directory = rootDir.filePath(name);
-        QFile manifest(directory + u'/' + QLatin1StringView(kManifestName));
-        if (!manifest.open(QIODevice::ReadOnly)) {
+        const auto manifest = directory + u'/' + QLatin1StringView(kManifestName);
+        if (name.startsWith(u'.') || pluginLink(QFileInfo(directory)) || !QFileInfo::exists(manifest)) {
             continue;
         }
         QString error;
-        std::optional<PluginInfo> info = parsePluginManifest(manifest.readAll(), directory, builtIn, &error);
+        const auto bytes = readPluginFile(manifest, std::min(kMaxPluginManifestBytes, remaining), &error);
+        remaining -= bytes.size();
+        auto info = bytes.isEmpty() ? std::nullopt : parsePluginManifest(bytes, directory, builtIn, &error);
         if (!info) {
             errors_.append(QStringLiteral("%1: %2").arg(directory, error));
             continue;
+        }
+        if (!builtIn) {
+            for (auto* entries : {&info->themes, &info->colorSchemes, &info->snippets, &info->translations}) {
+                entries->removeIf([&directory](const PluginContribution& entry) {
+                    return pluginChild(directory, QDir(directory).relativeFilePath(entry.file)).isEmpty();
+                });
+            }
         }
         info->enabled = !disabledIds.contains(info->id);
         for (const QString& warning : std::as_const(info->warnings)) {
