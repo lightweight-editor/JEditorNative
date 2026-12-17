@@ -7,7 +7,13 @@
 #include "ui/SettingsDialog.h"
 #include "ui/Theme.h"
 
+#include <QAction>
+#include <QMenu>
 #include <QApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
 #include <QLibraryInfo>
 #include <QLocale>
 #include <QStringList>
@@ -22,6 +28,30 @@ static void initResources() {
 namespace je {
 
 namespace {
+
+// 把所有選單動作與快捷鍵寫成 JSON，用來和 PyCharm 的預設鍵盤配置自動比對功能
+// Write every menu action and its shortcuts as JSON, so the features can be compared with
+// PyCharm's default keymap automatically.
+void dumpActions(const QWidget& window, const QString& path) {
+    QJsonArray actions;
+    for (const QAction* action : window.findChildren<QAction*>()) {
+        if (action->isSeparator() || action->text().isEmpty() || action->menu() != nullptr) {
+            continue;
+        }
+        QJsonArray shortcuts;
+        for (const QKeySequence& shortcut : action->shortcuts()) {
+            shortcuts.append(shortcut.toString(QKeySequence::PortableText));
+        }
+        actions.append(QJsonObject{{"text", action->text().section(u'\t', 0, 0).remove(u'&')},
+                                   {"name", actionSettingsName(action->text())},
+                                   {"shortcuts", shortcuts}});
+    }
+    QSaveFile file(path);
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(QJsonDocument(actions).toJson());
+        file.commit();
+    }
+}
 
 // 介面語言：內建的翻譯表嵌在程式裡，英文不載入任何東西
 // The interface language: built-in tables are embedded in the program; English loads nothing.
@@ -103,6 +133,9 @@ int runApplication(int& argc, char** argv) {
     const QStringList arguments = QApplication::arguments();
     window.startWith(arguments.size() > 1 ? arguments.at(1) : QString());
     window.show();
+    if (const QString dumpPath = qEnvironmentVariable("JEDITOR_DUMP_ACTIONS"); !dumpPath.isEmpty()) {
+        dumpActions(window, dumpPath);
+    }
     // 無人值守的冒煙測試：過一段時間自動結束，可先存一張視窗截圖。用 exit() 而不是 quit()：
     // Qt 6 的 quit() 會先關閉視窗，觸發 closeEvent 寫入使用者的工作階段。
     // Unattended smoke runs: quit after a while, optionally saving a picture of the window first.
