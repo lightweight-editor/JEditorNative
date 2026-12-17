@@ -5,7 +5,7 @@
 #include "ui/LspManager.h"
 #include "core/PluginRegistry.h"
 #include "core/Settings.h"
-#include "syntax/RuleHighlighter.h"
+#include "ui/PluginJobs.h"
 
 #include "ui/PluginCommands.h"
 #include "ui/PluginMarketplaceWidget.h"
@@ -18,8 +18,7 @@
 #include <QTabWidget>
 #include <QDesktopServices>
 #include <QDir>
-#include <QDirIterator>
-#include <QFile>
+#include <QSignalBlocker>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -39,22 +38,6 @@ constexpr int kIdRole = Qt::UserRole + 1;
 
 enum PluginColumn { kPluginName, kPluginVersion, kPluginSource, kPluginDescription, kPluginColumns };
 enum LanguageColumn { kLanguageName, kLanguageFiles, kLanguagePlugin, kLanguageServer, kLanguageFormatter, kLanguageColumns };
-
-// 把整個資料夾複製過去（外掛通常只有幾個小檔）/ Copy a whole folder; a plugin is usually a few small files.
-bool copyFolder(const QString& source, const QString& target) {
-    QDirIterator it(source, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
-    const QDir sourceDir(source);
-    while (it.hasNext()) {
-        const QString file = it.next();
-        const QString destination = QDir(target).filePath(sourceDir.relativeFilePath(file));
-        QDir().mkpath(QFileInfo(destination).absolutePath());
-        QFile::remove(destination);
-        if (!QFile::copy(file, destination)) {
-            return false;
-        }
-    }
-    return true;
-}
 
 // 一個語言可選的排版程式：自動、語言伺服器、ruff（Python）與提供這個語言的外掛排版程式
 // The formatters a language can choose: automatic, the language server, ruff (Python) and the plugin
@@ -128,6 +111,9 @@ QWidget* PluginsSettingsPage::createInstalledTab() {
         QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
     });
     connect(install, &QPushButton::clicked, this, &PluginsSettingsPage::installFromFolder);
+    connect(list_, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item, int) {
+        pendingEnabled_.insert(item->data(kPluginName, kIdRole).toString(), item->checkState(kPluginName) == Qt::Checked);
+    });
     connect(list_, &QTreeWidget::currentItemChanged, this, &PluginsSettingsPage::showPluginSettings);
     return page;
 }
@@ -165,7 +151,9 @@ QString PluginsSettingsPage::title() const {
 }
 
 void PluginsSettingsPage::populate() {
+    const QSignalBlocker blocker(list_);
     list_->clear();
+    showPluginSettings();
     for (const PluginInfo& plugin : PluginRegistry::instance().plugins()) {
         auto* item = new QTreeWidgetItem(list_);
         item->setText(kPluginName, plugin.name);
@@ -173,7 +161,8 @@ void PluginsSettingsPage::populate() {
         item->setText(kPluginSource, plugin.builtIn ? tr("Built-in") : QDir::toNativeSeparators(plugin.directory));
         item->setText(kPluginDescription, plugin.description);
         item->setData(kPluginName, kIdRole, plugin.id);
-        item->setCheckState(kPluginName, plugin.enabled ? Qt::Checked : Qt::Unchecked);
+        const bool enabled = pendingEnabled_.value(plugin.id, plugin.enabled);
+        item->setCheckState(kPluginName, enabled ? Qt::Checked : Qt::Unchecked);
     }
     for (int column = 0; column < kPluginDescription; ++column) {
         list_->resizeColumnToContents(column);
@@ -181,35 +170,17 @@ void PluginsSettingsPage::populate() {
 }
 
 void PluginsSettingsPage::apply() {
-    bool changed = false;
-    QStringList disabled;
-    for (int i = 0; i < list_->topLevelItemCount(); ++i) {
-        const QTreeWidgetItem* item = list_->topLevelItem(i);
-        if (item->checkState(kPluginName) != Qt::Checked) {
-            disabled.append(item->data(kPluginName, kIdRole).toString());
-        }
-        const PluginInfo* plugin = PluginRegistry::instance().plugin(item->data(kPluginName, kIdRole).toString());
-        if (plugin && plugin->enabled != (item->checkState(kPluginName) == Qt::Checked)
-            && (!plugin->languages.isEmpty() || !plugin->primaryLanguageServers.isEmpty() || !plugin->languageServers.isEmpty())) {
-            changed = true;
-        }
+    if (pendingEnabled_.isEmpty() && pendingSettings_.isEmpty()) {
+        return;
     }
-    PluginRegistry::setDisabledIds(disabled);
-    for (auto plugin = pendingSettings_.cbegin(); plugin != pendingSettings_.cend(); ++plugin) {
-        for (auto setting = plugin.value().cbegin(); setting != plugin.value().cend(); ++setting) {
-            PluginRegistry::setSettingValue(plugin.key(), setting.key(), setting.value());
-        }
-    }
+    PluginPreferences preferences{std::move(pendingEnabled_), std::move(pendingSettings_)};
+    pendingEnabled_.clear();
     pendingSettings_.clear();
-    reloadPlugins();
-    populate();
-    emit PluginEvents::instance().pluginsChanged(changed);
-}
-
-void PluginsSettingsPage::reloadPlugins() {
-    PluginRegistry::instance().reload();
-    LanguageRegistry::instance().rebuild(PluginRegistry::instance().plugins());
-    HighlightRules::clearCache();
+    runPluginChange(this, std::move(preferences), [this](const PluginReport& report) {
+        if (report.cancelled) {
+            populate();
+        }
+    });
 }
 
 void PluginsSettingsPage::installFromFolder() {
@@ -217,29 +188,23 @@ void PluginsSettingsPage::installFromFolder() {
     if (source.isEmpty()) {
         return;
     }
-    QFile manifest(QDir(source).filePath(QStringLiteral("plugin.json")));
-    QString error;
-    const std::optional<PluginInfo> info = manifest.open(QIODevice::ReadOnly)
-                                               ? parsePluginManifest(manifest.readAll(), source, false, &error)
-                                               : std::nullopt;
-    if (!info) {
-        QMessageBox::warning(this, tr("Install Plugin"),
-                             tr("%1 has no valid plugin.json. %2").arg(QDir::toNativeSeparators(source), error));
-        return;
-    }
-    const QString target = QDir(PluginRegistry::userPluginDirectory()).filePath(info->id);
-    if (QFileInfo::exists(target)
-        && QMessageBox::question(this, tr("Install Plugin"), tr("Replace the installed plugin %1?").arg(info->name))
-               != QMessageBox::Yes) {
-        return;
-    }
-    if (!copyFolder(source, target)) {
-        QMessageBox::warning(this, tr("Install Plugin"), tr("Could not copy the plugin into %1.").arg(target));
-        return;
-    }
-    reloadPlugins();
-    populate();
-    emit PluginEvents::instance().pluginsChanged(!info->languages.isEmpty() || !info->primaryLanguageServers.isEmpty() || !info->languageServers.isEmpty());
+    inspectPluginFolder(this, source, [this, source](const std::optional<PluginInstallPlan>& plan, const QString& error) {
+        if (!plan) {
+            QMessageBox::warning(this, tr("Install Plugin"),
+                                 tr("%1 has no valid plugin.json. %2").arg(QDir::toNativeSeparators(source), error));
+            return;
+        }
+        if (!plan->installedDigest.isEmpty()
+            && QMessageBox::question(this, tr("Install Plugin"), tr("Replace the installed plugin %1?").arg(plan->name))
+                   != QMessageBox::Yes) {
+            return;
+        }
+        runPluginChange(this, *plan, [this](const PluginReport& report) {
+            if (!report.failures.isEmpty()) {
+                QMessageBox::warning(this, tr("Install Plugin"), report.failures.first());
+            }
+        });
+    });
 }
 
 LanguagesSettingsPage::LanguagesSettingsPage(QWidget* parent)

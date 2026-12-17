@@ -3,10 +3,9 @@
 #include "core/PluginRegistry.h"
 #include "core/Settings.h"
 #include "ui/PluginCommands.h"
-#include "ui/PluginSettingsPages.h"
+#include "ui/PluginJobs.h"
 
-#include <QDir>
-#include <QFile>
+#include <QAbstractTableModel>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -15,7 +14,8 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QShowEvent>
-#include <QTreeWidget>
+#include <QSortFilterProxyModel>
+#include <QTableView>
 #include <QVBoxLayout>
 
 namespace je {
@@ -23,36 +23,106 @@ namespace je {
 namespace {
 
 enum Column { kName, kInstalled, kAvailable, kTags, kDescription, kColumns };
-constexpr int kIndexRole = Qt::UserRole + 1;
 constexpr char kCacheFolder[] = "plugin-cache";
-
-QString installedVersion(const QString& id) {
-    for (const PluginInfo& plugin : PluginRegistry::instance().plugins()) {
-        if (plugin.id == id && !plugin.builtIn) {
-            return plugin.version.isEmpty() ? QStringLiteral("?") : plugin.version;
-        }
-    }
-    return {};
-}
+constexpr int kStatusLimit = 500;
 
 }  // namespace
 
+class MarketplaceModel final : public QAbstractTableModel {
+public:
+    explicit MarketplaceModel(QObject* parent) : QAbstractTableModel(parent) {
+        refreshInstalled();
+        connect(&PluginEvents::instance(), &PluginEvents::pluginsChanged, this, &MarketplaceModel::refreshInstalled);
+    }
+
+    void refreshInstalled() {
+        installed_.clear();
+        for (const auto& plugin : PluginRegistry::instance().plugins()) {
+            if (!plugin.builtIn) {
+                installed_.insert(plugin.id, plugin.version.isEmpty() ? QStringLiteral("?") : plugin.version);
+            }
+        }
+        if (!entries_.isEmpty()) {
+            emit dataChanged(index(0, kInstalled), index(rowCount() - 1, kInstalled));
+        }
+    }
+
+    void setEntries(const QList<MarketplaceEntry>& entries) {
+        beginResetModel();
+        entries_ = entries;
+        endResetModel();
+    }
+
+    QList<MarketplaceEntry> updates() const {
+        QList<MarketplaceEntry> result;
+        for (const auto& entry : entries_) {
+            const auto installed = installed_.value(entry.id);
+            if (!installed.isEmpty() && compareVersions(entry.version, installed) > 0) {
+                result.append(entry);
+            }
+        }
+        return result;
+    }
+
+    const MarketplaceEntry& entry(int row) const { return entries_.at(row); }
+    int rowCount(const QModelIndex& parent = {}) const override { return parent.isValid() ? 0 : static_cast<int>(entries_.size()); }
+    int columnCount(const QModelIndex& parent) const override { return parent.isValid() ? 0 : kColumns; }
+
+    QVariant headerData(int section, Qt::Orientation orientation, int role) const override {
+        if (role != Qt::DisplayRole || orientation != Qt::Horizontal) {
+            return {};
+        }
+        const QStringList labels{tr("Plugin"), tr("Installed"), tr("Available"), tr("Tags"), tr("Description")};
+        return labels.value(section);
+    }
+
+    QVariant data(const QModelIndex& index, int role) const override {
+        if (!index.isValid() || index.row() >= entries_.size() || (role != Qt::DisplayRole && role != Qt::ToolTipRole)) {
+            return {};
+        }
+        const auto& value = entry(index.row());
+        switch (index.column()) {
+        case kName:
+            return value.name;
+        case kInstalled:
+            return installed_.value(value.id);
+        case kAvailable:
+            return value.version;
+        case kTags:
+            return value.tags.join(QStringLiteral(", "));
+        case kDescription:
+            return value.description;
+        default:
+            return {};
+        }
+    }
+
+private:
+    QHash<QString, QString> installed_;
+    QList<MarketplaceEntry> entries_;
+};
+
 PluginMarketplaceWidget::PluginMarketplaceWidget(QWidget* parent)
-    : QWidget(parent), repository_(new QLineEdit(repository(), this)), filter_(new QLineEdit(this)), list_(new QTreeWidget(this)),
-      status_(new QLabel(this)), installButton_(new QPushButton(tr("Install / Update"), this)),
-      removeButton_(new QPushButton(tr("Remove"), this)), updateAllButton_(new QPushButton(tr("Update All"), this)),
-      sync_(new PluginRepositorySync(this)) {
-    auto* refreshButton = new QPushButton(tr("Refresh"), this);
+    : QWidget(parent), repository_(new QLineEdit(repository(), this)), filter_(new QLineEdit(this)),
+      list_(new QTableView(this)), model_(new MarketplaceModel(this)), proxy_(new QSortFilterProxyModel(this)),
+      refreshButton_(new QPushButton(tr("Refresh"), this)), status_(new QLabel(this)),
+      installButton_(new QPushButton(tr("Install / Update"), this)), removeButton_(new QPushButton(tr("Remove"), this)),
+      updateAllButton_(new QPushButton(tr("Update All"), this)), sync_(new PluginRepositorySync(this)) {
     auto* top = new QHBoxLayout;
     top->addWidget(new QLabel(tr("Repository:"), this));
     top->addWidget(repository_, 1);
-    top->addWidget(refreshButton);
+    top->addWidget(refreshButton_);
     filter_->setPlaceholderText(tr("Filter by name, tag or description"));
-    list_->setColumnCount(kColumns);
-    list_->setHeaderLabels({tr("Plugin"), tr("Installed"), tr("Available"), tr("Tags"), tr("Description")});
-    list_->setRootIsDecorated(false);
+    proxy_->setSourceModel(model_);
+    proxy_->setFilterKeyColumn(-1);
+    proxy_->setFilterCaseSensitivity(Qt::CaseInsensitive);
+    list_->setModel(proxy_);
     list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
-    list_->header()->setSectionResizeMode(kDescription, QHeaderView::Stretch);
+    list_->setSelectionBehavior(QAbstractItemView::SelectRows);
+    list_->setShowGrid(false);
+    list_->verticalHeader()->hide();
+    list_->horizontalHeader()->setSectionResizeMode(kDescription, QHeaderView::Stretch);
+    status_->setTextFormat(Qt::PlainText);
     status_->setWordWrap(true);
     auto* buttons = new QHBoxLayout;
     buttons->addWidget(installButton_);
@@ -65,21 +135,13 @@ PluginMarketplaceWidget::PluginMarketplaceWidget(QWidget* parent)
     layout->addWidget(list_, 1);
     layout->addLayout(buttons);
     layout->addWidget(status_);
-    connect(refreshButton, &QPushButton::clicked, this, &PluginMarketplaceWidget::refresh);
-    connect(filter_, &QLineEdit::textChanged, this, &PluginMarketplaceWidget::applyFilter);
+    connect(refreshButton_, &QPushButton::clicked, this, &PluginMarketplaceWidget::refresh);
+    connect(filter_, &QLineEdit::textChanged, proxy_, &QSortFilterProxyModel::setFilterFixedString);
     connect(sync_, &PluginRepositorySync::finished, this, &PluginMarketplaceWidget::onSynced);
     connect(installButton_, &QPushButton::clicked, this, [this] { install(selectedEntries()); });
     connect(removeButton_, &QPushButton::clicked, this, &PluginMarketplaceWidget::removeSelected);
-    connect(updateAllButton_, &QPushButton::clicked, this, [this] {
-        QList<MarketplaceEntry> updates;
-        for (const MarketplaceEntry& entry : std::as_const(entries_)) {
-            const QString installed = installedVersion(entry.id);
-            if (!installed.isEmpty() && compareVersions(entry.version, installed) > 0) {
-                updates.append(entry);
-            }
-        }
-        install(updates);
-    });
+    connect(updateAllButton_, &QPushButton::clicked, this, [this] { install(model_->updates()); });
+    setBusy(false);
 }
 
 QString PluginMarketplaceWidget::repository() {
@@ -92,12 +154,19 @@ QString PluginMarketplaceWidget::cacheDirectory() const {
 
 void PluginMarketplaceWidget::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
-    // 第一次看到這一頁才去抓倉庫，沒打開市集就完全不連線
-    // The repository is fetched only the first time this page shows; nothing connects otherwise.
     if (!loaded_) {
         loaded_ = true;
         refresh();
     }
+}
+
+void PluginMarketplaceWidget::setBusy(bool busy) {
+    refreshButton_->setEnabled(!busy);
+    repository_->setEnabled(!busy);
+    const bool available = !busy && model_->rowCount() > 0;
+    installButton_->setEnabled(available);
+    removeButton_->setEnabled(available);
+    updateAllButton_->setEnabled(available);
 }
 
 void PluginMarketplaceWidget::refresh() {
@@ -105,63 +174,36 @@ void PluginMarketplaceWidget::refresh() {
         return;
     }
     const QString url = repository_->text().trimmed();
+    if (!validPluginRepository(url)) {
+        status_->setText(tr("Use a repository URL without credentials, or a local path."));
+        return;
+    }
     openSettings()->setValue(QLatin1StringView(kRepositoryKey), url);
+    setBusy(true);
     status_->setText(tr("Fetching %1 with git…").arg(url));
     sync_->sync(gitExecutable(), url, cacheDirectory());
 }
 
 void PluginMarketplaceWidget::onSynced(bool ok, const QString& message) {
+    model_->setEntries(sync_->entries());
+    setBusy(false);
     if (!ok) {
-        entries_.clear();
-        populate();
         status_->setText(tr("Could not fetch the plugin repository. Check the URL and that your Git credential manager "
                             "can reach it (private repositories need access).\n%1")
-                             .arg(message.left(500)));
+                             .arg(message.left(kStatusLimit)));
         return;
     }
-    QFile index(QDir(cacheDirectory()).filePath(QStringLiteral("index.json")));
-    QString error;
-    const std::optional<QList<MarketplaceEntry>> entries =
-        index.open(QIODevice::ReadOnly) ? parseMarketplaceIndex(index.readAll(), &error) : std::nullopt;
-    entries_ = entries.value_or(QList<MarketplaceEntry>());
-    populate();
-    status_->setText(entries ? tr("%n plugin(s) available.", nullptr, static_cast<int>(entries_.size()))
-                             : tr("The repository has no valid index.json. %1").arg(error));
-}
-
-void PluginMarketplaceWidget::populate() {
-    list_->clear();
-    for (qsizetype i = 0; i < entries_.size(); ++i) {
-        const MarketplaceEntry& entry = entries_[i];
-        auto* item = new QTreeWidgetItem(list_);
-        item->setText(kName, entry.name);
-        item->setText(kInstalled, installedVersion(entry.id));
-        item->setText(kAvailable, entry.version);
-        item->setText(kTags, entry.tags.join(QStringLiteral(", ")));
-        item->setText(kDescription, entry.description);
-        item->setData(kName, kIndexRole, static_cast<int>(i));
-    }
-    for (int column = 0; column < kDescription; ++column) {
-        list_->resizeColumnToContents(column);
-    }
-    applyFilter();
-}
-
-void PluginMarketplaceWidget::applyFilter() {
-    const QString text = filter_->text().trimmed();
-    for (int i = 0; i < list_->topLevelItemCount(); ++i) {
-        QTreeWidgetItem* item = list_->topLevelItem(i);
-        const bool match = text.isEmpty() || item->text(kName).contains(text, Qt::CaseInsensitive)
-                           || item->text(kTags).contains(text, Qt::CaseInsensitive)
-                           || item->text(kDescription).contains(text, Qt::CaseInsensitive);
-        item->setHidden(!match);
-    }
+    status_->setText(tr("%n plugin(s) available.", nullptr, model_->rowCount()));
 }
 
 QList<MarketplaceEntry> PluginMarketplaceWidget::selectedEntries() const {
     QList<MarketplaceEntry> result;
-    for (const QTreeWidgetItem* item : list_->selectedItems()) {
-        result.append(entries_.value(item->data(kName, kIndexRole).toInt()));
+    const auto selected = list_->selectionModel()->selectedRows();
+    for (const auto& row : selected) {
+        const auto source = proxy_->mapToSource(row);
+        if (source.isValid()) {
+            result.append(model_->entry(source.row()));
+        }
     }
     return result;
 }
@@ -171,50 +213,40 @@ void PluginMarketplaceWidget::install(const QList<MarketplaceEntry>& entries) {
         status_->setText(tr("Nothing to install or update."));
         return;
     }
-    QStringList done;
-    QStringList failed;
-    bool languages = false;
-    for (const MarketplaceEntry& entry : entries) {
-        QString error;
-        if (installPluginFolder(QDir(cacheDirectory()).filePath(entry.path), PluginRegistry::userPluginDirectory(), entry.id, &error)) {
-            done.append(entry.name);
+    setBusy(true);
+    status_->setText(tr("Updating plugins…"));
+    const MarketplaceChange change{MarketplaceChange::Action::Install, cacheDirectory(), entries};
+    runPluginChange(this, change, [this](const PluginReport& report) {
+        setBusy(false);
+        const QString installed = report.changed.join(QStringLiteral(", ")).left(kStatusLimit);
+        const QString failed = report.failures.join(u'\n').left(kStatusLimit);
+        if (report.cancelled) {
+            status_->setText(tr("Cancelled. %n plugin(s) updated.", nullptr, static_cast<int>(report.changed.size())));
         } else {
-            failed.append(QStringLiteral("%1: %2").arg(entry.name, error));
+            status_->setText(failed.isEmpty() ? tr("Installed: %1").arg(installed)
+                                               : tr("Installed: %1\nFailed: %2").arg(installed, failed));
         }
-    }
-    PluginsSettingsPage::reloadPlugins();
-    for (const MarketplaceEntry& entry : entries) {
-        if (const PluginInfo* plugin = PluginRegistry::instance().plugin(entry.id); plugin != nullptr
-            && (!plugin->languages.isEmpty() || !plugin->primaryLanguageServers.isEmpty() || !plugin->languageServers.isEmpty())) {
-            languages = true;
-        }
-    }
-    populate();
-    status_->setText(failed.isEmpty() ? tr("Installed: %1").arg(done.join(QStringLiteral(", ")))
-                                      : tr("Installed: %1\nFailed: %2").arg(done.join(QStringLiteral(", ")), failed.join(u'\n')));
-    // 指令、範本、範本片段與配色立即生效；語言要重新啟動語言伺服器才會用到
-    // Commands, templates, snippets and schemes apply at once; languages need the servers restarted.
-    emit PluginEvents::instance().pluginsChanged(languages);
+    });
 }
 
 void PluginMarketplaceWidget::removeSelected() {
-    const QList<MarketplaceEntry> entries = selectedEntries();
+    const auto entries = selectedEntries();
     if (entries.isEmpty()
         || QMessageBox::question(this, tr("Remove Plugins"), tr("Remove %n plugin(s)?", nullptr, static_cast<int>(entries.size())))
                != QMessageBox::Yes) {
         return;
     }
-    QStringList failed;
-    for (const MarketplaceEntry& entry : entries) {
-        QString error;
-        if (!removeInstalledPlugin(PluginRegistry::userPluginDirectory(), entry.id, &error)) {
-            failed.append(error);
+    setBusy(true);
+    status_->setText(tr("Removing plugins…"));
+    const MarketplaceChange change{MarketplaceChange::Action::Remove, cacheDirectory(), entries};
+    runPluginChange(this, change, [this](const PluginReport& report) {
+        setBusy(false);
+        if (report.cancelled) {
+            status_->setText(tr("Cancelled. %n plugin(s) removed.", nullptr, static_cast<int>(report.changed.size())));
+        } else {
+            status_->setText(report.failures.isEmpty() ? tr("Removed.") : report.failures.join(u'\n').left(kStatusLimit));
         }
-    }
-    PluginsSettingsPage::reloadPlugins();
-    populate();
-    status_->setText(failed.isEmpty() ? tr("Removed.") : failed.join(u'\n'));
-    emit PluginEvents::instance().pluginsChanged(true);
+    });
 }
 
 }  // namespace je

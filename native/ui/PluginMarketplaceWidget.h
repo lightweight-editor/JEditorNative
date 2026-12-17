@@ -7,10 +7,12 @@
 class QLabel;
 class QLineEdit;
 class QPushButton;
-class QTreeWidget;
-class QTreeWidgetItem;
+class QTableView;
+class QSortFilterProxyModel;
 
 namespace je {
+
+class MarketplaceModel;
 
 /// 設定 › 外掛 › 市集：用 git 取得外掛倉庫，列出外掛並安裝、更新或移除。
 /// Settings › Plugins › Marketplace: fetches the plugin repository with git, lists its plugins and
@@ -32,8 +34,7 @@ protected:
 private:
     void refresh();
     void onSynced(bool ok, const QString& message);
-    void populate();
-    void applyFilter();
+    void setBusy(bool busy);
     void install(const QList<MarketplaceEntry>& entries);
     void removeSelected();
     QList<MarketplaceEntry> selectedEntries() const;
@@ -41,13 +42,15 @@ private:
 
     QLineEdit* repository_;
     QLineEdit* filter_;
-    QTreeWidget* list_;
+    QTableView* list_;
+    MarketplaceModel* model_;
+    QSortFilterProxyModel* proxy_;
+    QPushButton* refreshButton_;
     QLabel* status_;
     QPushButton* installButton_;
     QPushButton* removeButton_;
     QPushButton* updateAllButton_;
     PluginRepositorySync* sync_;
-    QList<MarketplaceEntry> entries_;
     bool loaded_ = false;
 };
 
