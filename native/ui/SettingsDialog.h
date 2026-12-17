@@ -55,6 +55,8 @@ private:
     QComboBox* openMode_;
     QSpinBox* tabLimit_;
     QCheckBox* indentOnPaste_;
+    QCheckBox* autoSaveOnDeactivate_;
+    QSpinBox* autoSaveIdle_;
     QString initialLanguage_;
 };
 

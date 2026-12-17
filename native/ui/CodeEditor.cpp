@@ -3,6 +3,7 @@
 #include "core/BreakpointStore.h"
 #include "core/LanguageRegistry.h"
 #include "core/LanguageServers.h"
+#include "core/TextEncodings.h"
 #include "core/TextIndent.h"
 #include "syntax/DocumentMirror.h"
 #include "syntax/SyntaxTree.h"
@@ -154,22 +155,55 @@ bool CodeEditor::readDiskText(const QString& path, QString* text, QString* error
 }
 
 QString CodeEditor::decode(QByteArray bytes) {
-    hasBom_ = bytes.startsWith("\xEF\xBB\xBF");
-    if (hasBom_) {
-        bytes.remove(0, 3);
+    // 使用者選過編碼就一直用它（外部修改後重新載入也是）；否則依 BOM 與內容判斷
+    // Once the user has chosen an encoding it sticks, reloads included; otherwise detect it from
+    // the BOM and the content.
+    if (!encodingChosen_) {
+        encodingName_ = detectEncoding(bytes);
     }
-    QStringDecoder utf8(QStringDecoder::Utf8);
-    QString text = utf8.decode(bytes);
-    encoding_ = QStringConverter::Utf8;
-    if (utf8.hasError()) {
-        QStringDecoder system(QStringDecoder::System);
-        text = system.decode(bytes);
-        encoding_ = QStringConverter::System;
-    }
-    lineEnding_ = text.contains(QStringLiteral("\r\n")) ? QStringLiteral("\r\n") : QStringLiteral("\n");
+    QString text = decodeText(bytes, encodingName_).value_or(QString::fromUtf8(bytes));
+    lineEnding_ = text.contains(QStringLiteral("\r\n")) ? QStringLiteral("\r\n")
+                  : text.contains(u'\r')                 ? QStringLiteral("\r")
+                                                         : QStringLiteral("\n");
     text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     text.replace(u'\r', u'\n');
     return text;
+}
+
+bool CodeEditor::reloadWithEncoding(const QString& name, QString* error) {
+    encodingChosen_ = true;
+    encodingName_ = name;
+    const bool ok = filePath_.isEmpty() || reloadFromDisk(error);
+    emit formatChanged();
+    return ok;
+}
+
+void CodeEditor::convertToEncoding(const QString& name) {
+    if (name == encodingName_) {
+        return;
+    }
+    encodingChosen_ = true;
+    encodingName_ = name;
+    // 下次存檔才寫成新編碼；標成已修改，使用者才知道要存 / Written on the next save; marked modified so the user knows.
+    document()->setModified(true);
+    emit formatChanged();
+}
+
+void CodeEditor::setLineSeparator(const QString& separator) {
+    if (separator != lineEnding_) {
+        lineEnding_ = separator;
+        document()->setModified(true);
+        emit formatChanged();
+    }
+}
+
+void CodeEditor::setHighlightLayer(HighlightLayer layer, const QList<QTextEdit::ExtraSelection>& selections) {
+    highlightLayers_[static_cast<int>(layer)] = selections;
+    refreshExtraSelections();
+}
+
+void CodeEditor::addGutterPainter(GutterPainter painter) {
+    gutterPainters_.append(std::move(painter));
 }
 
 void CodeEditor::rememberDiskState() {
@@ -228,11 +262,15 @@ bool CodeEditor::saveAs(const QString& path, QString* error) {
     if (lineEnding_ != QStringLiteral("\n")) {
         text.replace(u'\n', lineEnding_);
     }
-    QStringEncoder encoder(encoding_);
-    QByteArray bytes = encoder.encode(text);
-    if (hasBom_) {
-        bytes.prepend("\xEF\xBB\xBF");
+    const std::optional<QByteArray> encoded = encodeText(text, encodingName_);
+    if (!encoded) {
+        if (error != nullptr) {
+            *error = tr("Some characters cannot be saved in %1; choose another encoding (File › Convert to Encoding)")
+                         .arg(encodingName_);
+        }
+        return false;
     }
+    const QByteArray& bytes = *encoded;
     // QSaveFile 先寫暫存檔再換上去，存到一半當掉也不會毀掉原檔
     // QSaveFile writes a temporary file and swaps it in, so a crash mid-save never ruins the original.
     QSaveFile file(path);
@@ -473,6 +511,9 @@ void CodeEditor::refreshExtraSelections() {
         }
     }
     selections.append(searchSelections_);
+    for (const QList<QTextEdit::ExtraSelection>& layer : std::as_const(highlightLayers_)) {
+        selections.append(layer);
+    }
     selections.append(bracketSelections_);
     selections.append(diagnosticSelections_);
     setExtraSelections(selections);
@@ -567,6 +608,9 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
             painter.drawText(0, top, width, fontMetrics().height(), Qt::AlignRight,
                              QString::number(block.blockNumber() + 1));
             paintLineChange(painter, block.blockNumber(), top, bottom);
+            for (const GutterPainter& extra : std::as_const(gutterPainters_)) {
+                extra(painter, block.blockNumber(), QRect(0, top, lineNumberArea_->width(), bottom - top));
+            }
             folding_->paintMarker(painter, block.blockNumber(),
                                   QRect(width, top, FoldingController::kMarkerWidth, fontMetrics().height()));
         }

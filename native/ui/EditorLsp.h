@@ -43,6 +43,8 @@ public:
     void requestSymbols(std::function<void(const QList<SymbolEntry>&)> handler);
     /// 伺服器已就緒且能列出符號 / Whether the server is ready and can list symbols.
     bool canListSymbols() const;
+    /// 游標處識別字的所有出現位置；伺服器不支援時回傳 false / Every use of the identifier at a position; false when unsupported.
+    bool requestDocumentHighlights(int position, std::function<void(const QList<LspRange>&)> handler);
 
     /// 快速修正與意圖動作（Alt+Enter）/ Quick fixes and intentions (Alt+Enter).
     void showCodeActions();

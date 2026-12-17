@@ -35,6 +35,7 @@ class GitIntegration;
 class LocationsPanel;
 class LspManager;
 class ProblemsPanel;
+class EditingTools;
 class PlotsPanel;
 class ProjectView;
 class StructurePanel;
@@ -234,6 +235,12 @@ private:
     StructurePanel* structure_ = nullptr;
     QDockWidget* structureDock_ = nullptr;
     TodoPanel* todo_ = nullptr;
+
+    // 編輯工具：編碼、書籤、文字轉換、即時範本、巨集等（MainWindowEdit.cpp）
+    // Editing tools: encodings, bookmarks, text transforms, live templates, macros and more
+    // (MainWindowEdit.cpp).
+    void createEditingTools();
+    EditingTools* editing_ = nullptr;
 };
 
 }  // namespace je

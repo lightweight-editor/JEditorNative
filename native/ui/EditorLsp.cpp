@@ -6,6 +6,7 @@
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
 #include "ui/LspManager.h"
+#include "ui/TextActions.h"
 
 #include <QAbstractItemView>
 #include <QCompleter>
@@ -394,6 +395,14 @@ void EditorLsp::format() {
     }
     if (editor_->languageId() == "python") {
         formatWithRuff();
+        return;
+    }
+    // JSON 不需要伺服器：自己排版，保留鍵的順序與註解 / JSON needs no server: format it here, keeping key order and comments.
+    if (editor_->languageId().startsWith(QStringLiteral("json"))) {
+        QString error;
+        if (!text_actions::reformatJson(editor_, &error)) {
+            emit message(tr("Cannot format JSON: %1").arg(error));
+        }
         return;
     }
     emit message(tr("No formatter for this file"));
