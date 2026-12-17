@@ -5,6 +5,7 @@
 #include "ui/RefactorIntegration.h"
 
 #include "core/CodeInspection.h"
+#include "core/FileIndex.h"
 #include "core/InspectionRules.h"
 #include "core/Interpreter.h"
 #include "core/LanguageServers.h"
@@ -240,7 +241,9 @@ void RefactorIntegration::startInspection(InspectionRequest request, CodeEditor*
             return;
         }
         request.excluded = hooks_.excludedFolders();
-        request.files = hooks_.projectFiles();
+        if (hooks_.fileIndex && hooks_.fileIndex->isReady()) {
+            request.files = hooks_.fileIndex->files();
+        }
     }
     const bool project = !editor && !rule;
     if (!rule || rule->tool == InspectionTool::Builtin) {
@@ -264,7 +267,12 @@ void RefactorIntegration::startInspection(InspectionRequest request, CodeEditor*
     if (editor) {
         // 檢查的是編輯器內容快照。再次編輯或關閉分頁時立刻取消，避免用過期的座標跳轉。
         // Discard the snapshot on edits or tab closure so old coordinates cannot be published.
-        inspectionEdited_ = connect(editor->document(), &QTextDocument::contentsChange, this, &RefactorIntegration::cancelInspection);
+        inspectionEdited_ = connect(editor->document(), &QTextDocument::contentsChange, this,
+                                    [this, editor, revision = editor->textRevision()] {
+            if (editor->textRevision() != revision) {
+                cancelInspection();
+            }
+        });
         inspectionClosed_ = connect(editor, &QObject::destroyed, this, &RefactorIntegration::cancelInspection);
     }
     emit message(editor ? tr("Inspecting the current file…") : tr("Inspecting the project…"));
