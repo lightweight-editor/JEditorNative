@@ -1,0 +1,74 @@
+#pragma once
+
+#include <QHash>
+#include <QJsonArray>
+#include <QList>
+#include <QProcessEnvironment>
+#include <QString>
+#include <QStringList>
+
+namespace je {
+
+/// 一個執行設定，對應 PyCharm 的 Run Configuration（Python 腳本、模組或 pytest）。
+/// One run configuration, like PyCharm's: a Python script, a module or pytest.
+struct RunConfig {
+    enum class Kind { Script, Module, Pytest };
+
+    QString name;
+    Kind kind = Kind::Script;
+    /// 腳本路徑、模組名稱，或 pytest 的目標（路徑或節點 id，空白表示全部）。
+    /// The script path, the module name, or the pytest target (a path or node id; empty for all).
+    QString target;
+    QString parameters;
+    QString interpreterOptions;
+    /// 空白表示專案根目錄 / Empty means the project root.
+    QString workingDirectory;
+    /// 以分號分隔的 NAME=value / NAME=value pairs separated by semicolons.
+    QString environment;
+    QString envFile;
+    /// 空白表示專案的直譯器 / Empty means the project's interpreter.
+    QString interpreter;
+
+    friend bool operator==(const RunConfig&, const RunConfig&) = default;
+};
+
+/// 實際要啟動的程式 / What is actually started.
+struct RunCommand {
+    QString program;
+    QStringList arguments;
+    QString workingDirectory;
+    QProcessEnvironment environment;
+};
+
+QString runKindName(RunConfig::Kind kind);
+RunConfig::Kind runKindFromName(const QString& name);
+
+/// 由設定組出指令：相對路徑以專案根目錄為準，先套 .env 檔，再套設定裡的變數。
+/// Build the command for a configuration: relative paths are taken from the project root, the .env
+/// file applies first and the configuration's own variables after it.
+RunCommand buildRunCommand(const RunConfig& config, const QString& projectRoot, const QString& interpreter,
+                           const QProcessEnvironment& base);
+
+/// 解析 .env 檔：KEY=value、可加 export、單雙引號、# 註解。
+/// Parse a .env file: KEY=value, an optional export, single or double quotes, # comments.
+QList<std::pair<QString, QString>> parseDotEnv(const QString& text);
+
+/// 解析 "A=1;B=2" / Parse "A=1;B=2".
+QList<std::pair<QString, QString>> parseEnvironmentList(const QString& text);
+
+QJsonArray runConfigsToJson(const QList<RunConfig>& configs);
+QList<RunConfig> runConfigsFromJson(const QJsonArray& array);
+
+/// 讀 PyCharm 專案（.idea/workspace.xml 或 .idea/runConfigurations/*.xml）裡的 Python 與 pytest 執行設定，
+/// 把 $PROJECT_DIR$ 換成實際路徑。
+/// Read the Python and pytest run configurations of a PyCharm project (.idea/workspace.xml or
+/// .idea/runConfigurations/*.xml), with $PROJECT_DIR$ replaced by the real path.
+QList<RunConfig> parsePyCharmRunConfigs(const QString& xml, const QString& projectRoot);
+
+/// 讀一個專案資料夾裡所有 PyCharm 執行設定，名稱不重複 / Every PyCharm run configuration of a project folder, unique by name.
+QList<RunConfig> importPyCharmRunConfigs(const QString& projectRoot);
+
+/// 單一檔案的暫時設定（Run Current File）/ The temporary configuration for one file (Run Current File).
+RunConfig configForFile(const QString& path);
+
+}  // namespace je

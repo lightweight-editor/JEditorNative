@@ -1,0 +1,299 @@
+#include "core/RunConfig.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonObject>
+#include <QProcess>
+#include <QSet>
+#include <QXmlStreamReader>
+
+namespace je {
+
+namespace {
+
+constexpr char kProjectDirMacro[] = "$PROJECT_DIR$";
+
+QString absoluteIn(const QString& root, const QString& path) {
+    if (path.isEmpty() || QDir::isAbsolutePath(path)) {
+        return path;
+    }
+    return QDir::cleanPath(QDir(root).filePath(path));
+}
+
+QString unquote(QString value) {
+    value = value.trimmed();
+    if (value.size() >= 2 && (value.front() == u'"' || value.front() == u'\'') && value.back() == value.front()) {
+        const bool doubleQuoted = value.front() == u'"';
+        value = value.mid(1, value.size() - 2);
+        if (doubleQuoted) {
+            value.replace(QStringLiteral("\\n"), QStringLiteral("\n")).replace(QStringLiteral("\\\""), QStringLiteral("\""));
+        }
+        return value;
+    }
+    // 沒有引號時，# 之後是註解 / Without quotes, everything after # is a comment.
+    const qsizetype comment = value.indexOf(QStringLiteral(" #"));
+    return comment >= 0 ? value.left(comment).trimmed() : value;
+}
+
+void applyPairs(QProcessEnvironment& environment, const QList<std::pair<QString, QString>>& pairs) {
+    for (const auto& [name, value] : pairs) {
+        environment.insert(name, value);
+    }
+}
+
+QStringList commandArguments(const RunConfig& config, const QString& projectRoot) {
+    QStringList arguments = QProcess::splitCommand(config.interpreterOptions);
+    switch (config.kind) {
+    case RunConfig::Kind::Script:
+        arguments.append(absoluteIn(projectRoot, config.target));
+        break;
+    case RunConfig::Kind::Module:
+        arguments << QStringLiteral("-m") << config.target;
+        break;
+    case RunConfig::Kind::Pytest:
+        arguments << QStringLiteral("-m") << QStringLiteral("pytest");
+        if (!config.target.isEmpty()) {
+            arguments.append(config.target);
+        }
+        break;
+    }
+    arguments.append(QProcess::splitCommand(config.parameters));
+    return arguments;
+}
+
+}  // namespace
+
+QString runKindName(RunConfig::Kind kind) {
+    switch (kind) {
+    case RunConfig::Kind::Module:
+        return QStringLiteral("module");
+    case RunConfig::Kind::Pytest:
+        return QStringLiteral("pytest");
+    case RunConfig::Kind::Script:
+        break;
+    }
+    return QStringLiteral("script");
+}
+
+RunConfig::Kind runKindFromName(const QString& name) {
+    if (name == QStringLiteral("module")) {
+        return RunConfig::Kind::Module;
+    }
+    return name == QStringLiteral("pytest") ? RunConfig::Kind::Pytest : RunConfig::Kind::Script;
+}
+
+QList<std::pair<QString, QString>> parseDotEnv(const QString& text) {
+    QList<std::pair<QString, QString>> result;
+    for (QString line : text.split(u'\n')) {
+        line = line.trimmed();
+        if (line.isEmpty() || line.startsWith(u'#')) {
+            continue;
+        }
+        if (line.startsWith(QStringLiteral("export "))) {
+            line = line.mid(QStringLiteral("export ").size()).trimmed();
+        }
+        const qsizetype equals = line.indexOf(u'=');
+        if (equals <= 0) {
+            continue;
+        }
+        result.append({line.left(equals).trimmed(), unquote(line.mid(equals + 1))});
+    }
+    return result;
+}
+
+QList<std::pair<QString, QString>> parseEnvironmentList(const QString& text) {
+    QList<std::pair<QString, QString>> result;
+    for (const QString& part : text.split(u';', Qt::SkipEmptyParts)) {
+        const qsizetype equals = part.indexOf(u'=');
+        if (equals > 0) {
+            result.append({part.left(equals).trimmed(), part.mid(equals + 1)});
+        }
+    }
+    return result;
+}
+
+RunCommand buildRunCommand(const RunConfig& config, const QString& projectRoot, const QString& interpreter,
+                           const QProcessEnvironment& base) {
+    RunCommand command;
+    command.program = config.interpreter.isEmpty() ? interpreter : config.interpreter;
+    command.arguments = commandArguments(config, projectRoot);
+    command.workingDirectory =
+        config.workingDirectory.isEmpty() ? projectRoot : absoluteIn(projectRoot, config.workingDirectory);
+    command.environment = base;
+    if (!config.envFile.isEmpty()) {
+        QFile file(absoluteIn(projectRoot, config.envFile));
+        if (file.open(QIODevice::ReadOnly)) {
+            applyPairs(command.environment, parseDotEnv(QString::fromUtf8(file.readAll())));
+        }
+    }
+    applyPairs(command.environment, parseEnvironmentList(config.environment));
+    // 像 PyCharm 的 Add content roots / source roots to PYTHONPATH：專案根目錄與 src 資料夾可直接 import
+    // Like PyCharm's "add content roots and source roots to PYTHONPATH": the project root and its src
+    // folder can be imported directly.
+    QStringList pythonPath = {projectRoot};
+    if (QFileInfo(QDir(projectRoot).filePath(QStringLiteral("src"))).isDir()) {
+        pythonPath.append(QDir(projectRoot).filePath(QStringLiteral("src")));
+    }
+    const QString existing = command.environment.value(QStringLiteral("PYTHONPATH"));
+    if (!existing.isEmpty()) {
+        pythonPath.append(existing);
+    }
+    command.environment.insert(QStringLiteral("PYTHONPATH"), QDir::toNativeSeparators(pythonPath.join(QDir::listSeparator())));
+    return command;
+}
+
+QJsonArray runConfigsToJson(const QList<RunConfig>& configs) {
+    QJsonArray array;
+    for (const RunConfig& config : configs) {
+        array.append(QJsonObject{
+            {"name", config.name},
+            {"kind", runKindName(config.kind)},
+            {"target", config.target},
+            {"parameters", config.parameters},
+            {"interpreterOptions", config.interpreterOptions},
+            {"workingDirectory", config.workingDirectory},
+            {"environment", config.environment},
+            {"envFile", config.envFile},
+            {"interpreter", config.interpreter},
+        });
+    }
+    return array;
+}
+
+QList<RunConfig> runConfigsFromJson(const QJsonArray& array) {
+    QList<RunConfig> configs;
+    for (const QJsonValue& value : array) {
+        const QJsonObject object = value.toObject();
+        RunConfig config;
+        config.name = object.value("name").toString();
+        config.kind = runKindFromName(object.value("kind").toString());
+        config.target = object.value("target").toString();
+        config.parameters = object.value("parameters").toString();
+        config.interpreterOptions = object.value("interpreterOptions").toString();
+        config.workingDirectory = object.value("workingDirectory").toString();
+        config.environment = object.value("environment").toString();
+        config.envFile = object.value("envFile").toString();
+        config.interpreter = object.value("interpreter").toString();
+        if (!config.name.isEmpty()) {
+            configs.append(config);
+        }
+    }
+    return configs;
+}
+
+namespace {
+
+// 一個 PyCharm <configuration> 元素讀到的選項 / The options read from one PyCharm <configuration> element.
+struct PyCharmConfiguration {
+    QString name;
+    QString type;
+    QHash<QString, QString> options;
+    QStringList environment;
+};
+
+void readConfigurationBody(QXmlStreamReader& reader, PyCharmConfiguration& configuration) {
+    while (reader.readNextStartElement()) {
+        const QXmlStreamAttributes attributes = reader.attributes();
+        if (reader.name() == QStringLiteral("option")) {
+            configuration.options.insert(attributes.value("name").toString(), attributes.value("value").toString());
+        } else if (reader.name() == QStringLiteral("env")) {
+            configuration.environment.append(
+                QStringLiteral("%1=%2").arg(attributes.value("name").toString(), attributes.value("value").toString()));
+        }
+        // envs 之類的容器要往下讀，其餘的略過 / Containers such as envs are read into; anything else is skipped.
+        if (reader.name() == QStringLiteral("envs")) {
+            readConfigurationBody(reader, configuration);
+        } else {
+            reader.skipCurrentElement();
+        }
+    }
+}
+
+std::optional<RunConfig> toRunConfig(const PyCharmConfiguration& source, const QString& projectRoot) {
+    const auto option = [&source, &projectRoot](const char* name) {
+        return source.options.value(QLatin1StringView(name)).replace(QLatin1StringView(kProjectDirMacro), projectRoot);
+    };
+    RunConfig config;
+    config.name = source.name;
+    config.parameters = option("PARAMETERS");
+    config.interpreterOptions = option("INTERPRETER_OPTIONS");
+    config.workingDirectory = option("WORKING_DIRECTORY");
+    config.environment = source.environment.join(u';');
+    config.interpreter = option("SDK_HOME");
+    config.envFile = option("ENV_FILES").section(u';', 0, 0);
+    if (source.type == QStringLiteral("PythonConfigurationType")) {
+        config.kind = option("MODULE_MODE") == QStringLiteral("true") ? RunConfig::Kind::Module : RunConfig::Kind::Script;
+        config.target = option("SCRIPT_NAME");
+        return config.target.isEmpty() ? std::nullopt : std::optional<RunConfig>(config);
+    }
+    if (source.type == QStringLiteral("tests")) {
+        config.kind = RunConfig::Kind::Pytest;
+        config.target = option("_new_target").remove(u'"');
+        config.parameters = option("_new_additionalArguments").remove(u'"');
+        return config;
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
+QList<RunConfig> parsePyCharmRunConfigs(const QString& xml, const QString& projectRoot) {
+    QList<RunConfig> configs;
+    QXmlStreamReader reader(xml);
+    while (!reader.atEnd()) {
+        reader.readNext();
+        if (!reader.isStartElement() || reader.name() != QStringLiteral("configuration")) {
+            continue;
+        }
+        PyCharmConfiguration source;
+        source.name = reader.attributes().value("name").toString();
+        source.type = reader.attributes().value("type").toString();
+        // 範本（default="true"）不是真正的設定 / Templates (default="true") are not real configurations.
+        const bool isTemplate = reader.attributes().value("default") == QStringLiteral("true");
+        readConfigurationBody(reader, source);
+        if (!isTemplate && !source.name.isEmpty()) {
+            if (const std::optional<RunConfig> config = toRunConfig(source, projectRoot)) {
+                configs.append(*config);
+            }
+        }
+    }
+    return configs;
+}
+
+QList<RunConfig> importPyCharmRunConfigs(const QString& projectRoot) {
+    const QDir idea(QDir(projectRoot).filePath(QStringLiteral(".idea")));
+    QStringList files = {idea.filePath(QStringLiteral("workspace.xml"))};
+    for (const QString& name : QDir(idea.filePath(QStringLiteral("runConfigurations"))).entryList({"*.xml"}, QDir::Files)) {
+        files.append(idea.filePath(QStringLiteral("runConfigurations/") + name));
+    }
+    QList<RunConfig> result;
+    QSet<QString> names;
+    for (const QString& path : files) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        for (const RunConfig& config : parsePyCharmRunConfigs(QString::fromUtf8(file.readAll()), projectRoot)) {
+            if (!names.contains(config.name)) {
+                names.insert(config.name);
+                result.append(config);
+            }
+        }
+    }
+    return result;
+}
+
+RunConfig configForFile(const QString& path) {
+    RunConfig config;
+    config.name = QFileInfo(path).completeBaseName();
+    const QString fileName = QFileInfo(path).fileName();
+    // test_*.py 與 *_test.py 用 pytest 跑，和 PyCharm 的預設一樣
+    // test_*.py and *_test.py run under pytest, as PyCharm does by default.
+    const bool isTest = fileName.startsWith(QStringLiteral("test_")) || fileName.endsWith(QStringLiteral("_test.py"));
+    config.kind = isTest ? RunConfig::Kind::Pytest : RunConfig::Kind::Script;
+    config.target = QFileInfo(path).absoluteFilePath();
+    return config;
+}
+
+}  // namespace je

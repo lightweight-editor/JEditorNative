@@ -17,6 +17,7 @@ add_library(jeditor_core STATIC
     core/NavigationHistory.cpp
     core/PathReference.cpp
     core/TextIndent.cpp
+    core/RunConfig.cpp
 )
 target_include_directories(jeditor_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(jeditor_core PUBLIC JEDITOR_VERSION="${PROJECT_VERSION}")

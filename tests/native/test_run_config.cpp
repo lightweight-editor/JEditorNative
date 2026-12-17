@@ -1,0 +1,117 @@
+#include "core/RunConfig.h"
+
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+#include <QtTest>
+
+namespace {
+
+const char kWorkspace[] = R"j(<project version="4">
+  <component name="RunManager" selected="Python.start">
+    <configuration default="true" type="PythonConfigurationType" factoryName="Python">
+      <option name="SCRIPT_NAME" value="" />
+    </configuration>
+    <configuration name="start" type="PythonConfigurationType" factoryName="Python" temporary="true">
+      <option name="ENV_FILES" value="$PROJECT_DIR$/.env" />
+      <option name="INTERPRETER_OPTIONS" value="-X utf8" />
+      <envs>
+        <env name="PYTHONUNBUFFERED" value="1" />
+        <env name="MODE" value="dev" />
+      </envs>
+      <option name="SDK_HOME" value="" />
+      <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$/exe" />
+      <option name="SCRIPT_NAME" value="$PROJECT_DIR$/exe/start.py" />
+      <option name="PARAMETERS" value="--fast &quot;two words&quot;" />
+      <option name="MODULE_MODE" value="false" />
+    </configuration>
+    <configuration name="serve" type="PythonConfigurationType" factoryName="Python">
+      <option name="SCRIPT_NAME" value="http.server" />
+      <option name="MODULE_MODE" value="true" />
+    </configuration>
+    <configuration name="pytest in tests" type="tests" factoryName="py.test">
+      <option name="_new_target" value="&quot;$PROJECT_DIR$/tests&quot;" />
+      <option name="_new_targetType" value="&quot;PATH&quot;" />
+    </configuration>
+    <configuration name="npm" type="js.build_tools.npm" />
+  </component>
+</project>)j";
+
+}  // namespace
+
+class TestRunConfig : public QObject {
+    Q_OBJECT
+
+private slots:
+    void pycharmConfigurationsAreImported() {
+        const QList<je::RunConfig> configs = je::parsePyCharmRunConfigs(kWorkspace, "C:/p");
+        QCOMPARE(configs.size(), 3);
+        QCOMPARE(configs[0].name, QString("start"));
+        QCOMPARE(configs[0].kind, je::RunConfig::Kind::Script);
+        QCOMPARE(configs[0].target, QString("C:/p/exe/start.py"));
+        QCOMPARE(configs[0].workingDirectory, QString("C:/p/exe"));
+        QCOMPARE(configs[0].parameters, QString("--fast \"two words\""));
+        QCOMPARE(configs[0].environment, QString("PYTHONUNBUFFERED=1;MODE=dev"));
+        QCOMPARE(configs[0].envFile, QString("C:/p/.env"));
+        QCOMPARE(configs[1].kind, je::RunConfig::Kind::Module);
+        QCOMPARE(configs[1].target, QString("http.server"));
+        QCOMPARE(configs[2].kind, je::RunConfig::Kind::Pytest);
+        QCOMPARE(configs[2].target, QString("C:/p/tests"));
+    }
+
+    void dotEnvFilesFollowTheUsualRules() {
+        const auto pairs = je::parseDotEnv("# comment\nexport A=1\nB = \"two words\"\nC='x # y'\nD=plain # note\nbroken\n");
+        QCOMPARE(pairs.size(), 4);
+        QCOMPARE(pairs[0], (std::pair<QString, QString>{"A", "1"}));
+        QCOMPARE(pairs[1].second, QString("two words"));
+        QCOMPARE(pairs[2].second, QString("x # y"));
+        QCOMPARE(pairs[3].second, QString("plain"));
+    }
+
+    void theCommandHonoursKindParametersAndEnvironment() {
+        QTemporaryDir root;
+        QDir(root.path()).mkpath("src");
+        QFile env(root.filePath(".env"));
+        QVERIFY(env.open(QIODevice::WriteOnly));
+        env.write("MODE=file\nTOKEN=abc\n");
+        env.close();
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Script;
+        config.target = "app/main.py";
+        config.parameters = "--name \"a b\"";
+        config.interpreterOptions = "-X utf8";
+        config.envFile = ".env";
+        config.environment = "MODE=config";
+        const je::RunCommand command = je::buildRunCommand(config, root.path(), "py.exe", QProcessEnvironment());
+        QCOMPARE(command.program, QString("py.exe"));
+        QCOMPARE(command.arguments, (QStringList{"-X", "utf8", root.filePath("app/main.py"), "--name", "a b"}));
+        QCOMPARE(command.workingDirectory, root.path());
+        QCOMPARE(command.environment.value("MODE"), QString("config"));
+        QCOMPARE(command.environment.value("TOKEN"), QString("abc"));
+        QVERIFY(command.environment.value("PYTHONPATH").contains(QDir::toNativeSeparators(root.filePath("src"))));
+
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target.clear();
+        config.parameters = "-x";
+        config.interpreterOptions.clear();
+        QCOMPARE(je::buildRunCommand(config, root.path(), "py", {}).arguments, (QStringList{"-m", "pytest", "-x"}));
+    }
+
+    void configurationsRoundTripThroughJson() {
+        je::RunConfig config;
+        config.name = "serve";
+        config.kind = je::RunConfig::Kind::Module;
+        config.target = "http.server";
+        config.environment = "A=1";
+        QCOMPARE(je::runConfigsFromJson(je::runConfigsToJson({config})), QList<je::RunConfig>{config});
+    }
+
+    void testFilesRunUnderPytest() {
+        QCOMPARE(je::configForFile("C:/p/tests/test_app.py").kind, je::RunConfig::Kind::Pytest);
+        QCOMPARE(je::configForFile("C:/p/app.py").kind, je::RunConfig::Kind::Script);
+        QCOMPARE(je::configForFile("C:/p/app.py").name, QString("app"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestRunConfig)
+#include "test_run_config.moc"
