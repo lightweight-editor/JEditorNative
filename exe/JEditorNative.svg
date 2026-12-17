@@ -1,17 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
   <defs>
-    <linearGradient id="tile" x2=".8" y2="1">
-      <stop stop-color="#24467a"/>
-      <stop offset=".58" stop-color="#13264c"/>
-      <stop offset="1" stop-color="#0b1431"/>
+    <linearGradient id="editor" x2=".6" y2="1">
+      <stop stop-color="#254576"/>
+      <stop offset="1" stop-color="#0b1534"/>
     </linearGradient>
-    <linearGradient id="prompt" x2=".55" y2="1">
-      <stop stop-color="#74ffcf"/>
-      <stop offset="1" stop-color="#16d9ef"/>
+    <linearGradient id="quill" x1=".9" y1="0" x2=".2" y2="1">
+      <stop stop-color="#a3ffd9"/>
+      <stop offset=".5" stop-color="#34f1cb"/>
+      <stop offset="1" stop-color="#00badf"/>
     </linearGradient>
   </defs>
-  <rect x="4" y="4" width="248" height="248" rx="56" fill="url(#tile)"/>
-  <rect x="6" y="6" width="244" height="244" rx="54" fill="none" stroke="#809fd7" stroke-opacity=".34" stroke-width="4"/>
-  <path fill="url(#prompt)" d="M40 77 60 57 110 107 60 157 40 137 70 107Z"/>
-  <path fill="#f3faff" d="M118 48H216V80H187V143C187 185 162 210 119 210 94 210 73 200 60 181L88 161C95 172 105 178 119 178 140 178 151 167 151 144V80H118Z"/>
+  <rect x="8" y="34" width="214" height="210" rx="39" fill="url(#editor)" stroke="#50729b" stroke-width="4"/>
+  <g fill="none" stroke-linecap="round" stroke-width="15">
+    <path stroke="#f3faff" d="M44 78H112M65 118H95M44 158H75"/>
+    <path stroke="#26d9dc" d="M44 201H87"/>
+  </g>
+  <path fill="url(#quill)" stroke="#103559" stroke-width="5" stroke-linejoin="round"
+        d="M97 209Q97 199 102 189L117 160C112 86 158 39 243 9Q251 6 250 15Q249 57 238 86L205 105L232 100Q222 124 204 139L171 148L190 150Q168 168 131 174L111 202Q105 208 97 209Z"/>
+  <path fill="#102448" d="M110 194Q148 102 221 46Q164 103 110 194Z"/>
 </svg>
