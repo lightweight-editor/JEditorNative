@@ -157,8 +157,10 @@ add_library(jeditor_ui STATIC
     ui/Breadcrumbs.cpp
     ui/EditorDecorations.cpp
     ui/EditorScopes.cpp
+    ui/EditorSplit.cpp
     ui/EditorViewPage.cpp
     ui/InlayHintsController.cpp
+    ui/MainWindowView.cpp
     ui/RunGutter.cpp
     ui/StickyLines.cpp
     ui/LinterLsp.cpp

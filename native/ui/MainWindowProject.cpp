@@ -75,6 +75,7 @@ void MainWindow::saveProjectSession() {
     }
     settings->setValue(settingsKey(projectRoot_, kEditorStatesKey), QJsonDocument(states).toJson(QJsonDocument::Compact));
     editing_->saveProjectState();
+    saveSplitSession(*settings, projectGroup(projectRoot_));
 }
 
 void MainWindow::restoreProjectSession() {
@@ -95,6 +96,7 @@ void MainWindow::restoreProjectSession() {
     if (CodeEditor* editor = current.isEmpty() ? nullptr : editorForPath(current)) {
         tabs_->setCurrentWidget(MarkdownPane::pageFor(editor));
     }
+    restoreSplitSession(*settings, projectGroup(projectRoot_));
     navigating_ = false;
 }
 

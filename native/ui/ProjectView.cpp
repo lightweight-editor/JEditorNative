@@ -265,6 +265,13 @@ void ProjectView::keyPressEvent(QKeyEvent* event) {
         if (handleRefactorKey(event, path)) {
             return;
         }
+        // Shift+Enter 在旁邊的分割群組開檔（PyCharm 的 Open in Right Split）
+        // Shift+Enter opens the file in the split group beside (PyCharm's Open in Right Split).
+        const bool enter = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
+        if (enter && event->modifiers() == Qt::ShiftModifier && QFileInfo(path).isFile()) {
+            emit splitOpenRequested(path);
+            return;
+        }
         if (event->key() == Qt::Key_Delete && event->modifiers() == Qt::NoModifier) {
             deletePath(path);
             return;

@@ -14,6 +14,7 @@
 #include "ui/EditingTools.h"
 #include "ui/RunPanel.h"
 #include "ui/AppearancePage.h"
+#include "ui/EditorViewPage.h"
 #include "ui/InterpreterPage.h"
 #include "ui/PluginSettingsPages.h"
 #include "ui/SettingsDialog.h"
@@ -306,6 +307,7 @@ void MainWindow::showSettings(const QString& page) {
     }
     dialog.addPage(new GeneralSettingsPage);
     dialog.addPage(new AppearancePage);
+    dialog.addPage(new EditorViewPage(decorations_));
     dialog.addPage(new InterpreterPage(projectRoot_, projectInterpreter()));
     dialog.addPage(new LanguagesSettingsPage);
     dialog.addPage(new RunSettingsPage);

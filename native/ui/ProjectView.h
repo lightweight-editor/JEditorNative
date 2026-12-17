@@ -34,6 +34,7 @@ public:
 
 signals:
     void fileActivated(const QString& path);
+    void splitOpenRequested(const QString& path);
     void runRequested(const QString& path);
     /// 用 pytest 跑這個測試檔或資料夾 / Run pytest on this test file or folder.
     void testsRequested(const QString& path);

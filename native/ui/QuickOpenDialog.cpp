@@ -3,6 +3,7 @@
 #include "core/FuzzyMatch.h"
 
 #include <QKeyEvent>
+#include <QMetaMethod>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QTabBar>
@@ -114,7 +115,11 @@ void QuickOpenDialog::accept() {
     if (current != nullptr) {
         const QVariant chosenData = items_[current->data(kIndexRole).toInt()].data;
         QDialog::accept();
-        emit chosen(chosenData);
+        if (alternate_ && isSignalConnected(QMetaMethod::fromSignal(&QuickOpenDialog::chosenAlternate))) {
+            emit chosenAlternate(chosenData);
+        } else {
+            emit chosen(chosenData);
+        }
         return;
     }
     QDialog::reject();
@@ -152,6 +157,9 @@ bool QuickOpenDialog::eventFilter(QObject* watched, QEvent* event) {
                     filterTimer_->stop();
                     applyFilter();
                 }
+                // Shift+Enter 在旁邊的分割群組開（PyCharm 的 Open in Right Split）
+                // Shift+Enter opens in the split group beside (PyCharm's Open in Right Split).
+                alternate_ = key->modifiers().testFlag(Qt::ShiftModifier);
                 accept();
                 return true;
             default:
