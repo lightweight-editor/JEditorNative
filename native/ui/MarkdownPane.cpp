@@ -55,6 +55,20 @@ MarkdownPane::MarkdownPane(CodeEditor* editor, QWidget* parent)
     connect(refreshTimer_, &QTimer::timeout, this, &MarkdownPane::refreshPreview);
     connect(editor_->document(), &QTextDocument::contentsChanged, this, &MarkdownPane::scheduleRefresh);
     connect(editor_, &QPlainTextEdit::cursorPositionChanged, this, &MarkdownPane::syncScroll);
+    connect(editor_, &CodeEditor::largeFileModeEntered, this, [this] {
+        refreshTimer_->stop();
+        layout_ = ViewLayout::EditorOnly;
+        if (preview_) {
+            preview_->hide();
+            preview_->clear();
+        }
+        editor_->show();
+        setFocusProxy(editor_);
+        buttons_->button(static_cast<int>(layout_))->setChecked(true);
+        for (auto* button : buttons_->buttons()) {
+            button->setEnabled(false);
+        }
+    });
     setViewLayout(defaultLayout());
 }
 
@@ -102,6 +116,9 @@ void MarkdownPane::togglePreview() {
 }
 
 void MarkdownPane::setViewLayout(ViewLayout layout) {
+    if (editor_->isLargeFile()) {
+        return;
+    }
     layout_ = layout;
     if (layout != ViewLayout::EditorOnly) {
         ensurePreview();
@@ -142,7 +159,7 @@ void MarkdownPane::scheduleRefresh() {
 }
 
 void MarkdownPane::refreshPreview() {
-    if (preview_ == nullptr || !preview_->isVisible() || !previewStale_) {
+    if (editor_->isLargeFile() || preview_ == nullptr || !preview_->isVisible() || !previewStale_) {
         return;
     }
     previewStale_ = false;

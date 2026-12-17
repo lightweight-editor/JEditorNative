@@ -704,6 +704,7 @@ void MainWindow::attachFileTools(CodeEditor* editor) {
     EditorLsp* lsp = nullptr;
     if (!editor->isLargeFile()) {
         lsp = new EditorLsp(editor, lsp_);
+        connect(editor, &CodeEditor::largeFileModeEntered, lsp, &QObject::deleteLater);
         git_->attachEditor(editor);
         connect(lsp, &EditorLsp::locationRequested, this, &MainWindow::openLocation);
         connect(lsp, &EditorLsp::workspaceEditRequested, this, &MainWindow::applyWorkspaceEdit);
@@ -765,6 +766,14 @@ CodeEditor* MainWindow::openFile(const QString& path) {
         return nullptr;
     }
     applyEditorConfig(editor);
+    connect(editor, &CodeEditor::fileLoaded, this, [this, editor] { updateTabTitle(editor); });
+    connect(editor, &CodeEditor::fileError, this, [this](const QString& message) {
+        statusBar()->showMessage(message, kStatusMessageMs);
+    });
+    connect(editor, &CodeEditor::largeFileModeEntered, this, [editor] {
+        editor->setDiagnostics({});
+        editor->setLineChanges({});
+    });
     if (editor->isLoading()) {
         auto* activation = new QObject(editor);
         connect(editor, &CodeEditor::fileLoaded, activation, [this, editor, activation] {
@@ -772,10 +781,6 @@ CodeEditor* MainWindow::openFile(const QString& path) {
                 activation->deleteLater();
                 attachFileTools(editor);
             }
-        });
-        connect(editor, &CodeEditor::fileLoaded, this, [this, editor] { updateTabTitle(editor); });
-        connect(editor, &CodeEditor::fileError, this, [this](const QString& message) {
-            statusBar()->showMessage(message, kStatusMessageMs);
         });
     } else {
         attachFileTools(editor);

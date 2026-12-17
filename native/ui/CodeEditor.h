@@ -205,6 +205,7 @@ signals:
     /// History uses the exact bytes read or committed so rapid consecutive saves retain both versions.
     void diskSnapshot(const QString& path, const QByteArray& bytes);
     void fileLoaded();
+    void largeFileModeEntered();
     void fileError(const QString& error);
     void saveFinished(bool success);
     void saved(const QString& path);
@@ -233,7 +234,9 @@ private:
     void initialize();
     void syncViews();
     int bottomPanelHeight() const;
-    bool readDiskText(const QString& path, QString* text, QString* error);
+    enum class DiskRead { Loaded, Background, Failed };
+    DiskRead readDiskText(const QString& path, QString* text, QString* error);
+    void adoptLargeFile();
     QString decode(QByteArray bytes);
     void rememberDiskState();
     void cleanUpBeforeSave();
@@ -284,6 +287,7 @@ private:
     QList<GutterPainter> gutterPainters_;
     QDateTime diskModified_;
     qint64 diskSize_ = -1;
+    QByteArray diskDigest_;
     // 上次讀寫時各行的雜湊：存檔時用來判斷哪些行改過 / Line hashes at the last read or write, telling changed lines apart on save.
     QSet<size_t> savedLineHashes_;
     bool cleanUpOnSave_ = true;

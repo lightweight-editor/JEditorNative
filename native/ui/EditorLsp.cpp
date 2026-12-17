@@ -88,6 +88,7 @@ EditorLsp::EditorLsp(CodeEditor* editor, LspManager* manager, EditorLsp* owner)
     // The second server (ruff for Python) follows the same editor; its fixes reach the window through here.
     if (owner_ == nullptr) {
         auto* linter = new LinterLsp(editor_, manager_);
+        connect(editor_, &CodeEditor::largeFileModeEntered, linter, &QObject::deleteLater);
         connect(linter, &LinterLsp::workspaceEditRequested, this, &EditorLsp::workspaceEditRequested);
     }
     editor_->setDiagnostics(manager_->diagnostics(editor_->filePath()));

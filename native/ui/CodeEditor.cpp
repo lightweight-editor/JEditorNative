@@ -20,6 +20,7 @@
 
 #include <QAbstractItemView>
 #include <QCompleter>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
@@ -274,24 +275,46 @@ bool CodeEditor::isPaged() const {
     return largeFile() && largeFile()->paged();
 }
 
-bool CodeEditor::readDiskText(const QString& path, QString* text, QString* error) {
+CodeEditor::DiskRead CodeEditor::readDiskText(const QString& path, QString* text, QString* error) {
     QFile file(path);
+    if (file.size() >= kBackgroundFileBytes) {
+        return DiskRead::Background;
+    }
     if (!file.open(QIODevice::ReadOnly)) {
-        if (error != nullptr) {
+        if (error) {
             *error = file.errorString();
         }
-        return false;
+        return DiskRead::Failed;
     }
-    const QByteArray bytes = file.readAll();
+    // 大小查詢和實際讀取之間，檔案可能已被別的程式換掉。
+    // A different process can replace the file between the size check and the actual read.
+    const QByteArray bytes = file.read(kBackgroundFileBytes);
     if (file.error() != QFile::NoError) {
         if (error) {
             *error = file.errorString();
         }
-        return false;
+        return DiskRead::Failed;
+    }
+    if (bytes.size() >= kBackgroundFileBytes || !file.atEnd()) {
+        return DiskRead::Background;
     }
     *text = decode(bytes);
+    diskDigest_ = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
     emit diskSnapshot(QFileInfo(path).absoluteFilePath(), bytes);
-    return true;
+    return DiskRead::Loaded;
+}
+
+void CodeEditor::adoptLargeFile() {
+    if (largeFile_) {
+        return;
+    }
+    largeFile_ = new LargeFileEditor(this);
+    largeFile_->adopt({diskSize_, diskModified_, diskDigest_});
+    setupSyntax();
+    for (auto* view : secondaryViews()) {
+        emit view->largeFileModeEntered();
+    }
+    emit largeFileModeEntered();
 }
 
 QString CodeEditor::decode(QByteArray bytes) {
@@ -311,6 +334,12 @@ QString CodeEditor::decode(QByteArray bytes) {
 }
 
 bool CodeEditor::reloadWithEncoding(const QString& name, QString* error) {
+    if (primary_) {
+        return primary_->reloadWithEncoding(name, error);
+    }
+    if (!largeFile_ && !filePath_.isEmpty() && QFileInfo(filePath_).size() >= kBackgroundFileBytes) {
+        adoptLargeFile();
+    }
     if (largeFile()) {
         return largeFile()->reload(name, error);
     }
@@ -398,11 +427,19 @@ bool CodeEditor::changedOnDisk() const {
 }
 
 bool CodeEditor::reloadFromDisk(QString* error) {
+    if (primary_) {
+        return primary_->reloadFromDisk(error);
+    }
     if (largeFile()) {
         return largeFile()->reload({}, error);
     }
     QString text;
-    if (!readDiskText(filePath_, &text, error)) {
+    const auto state = readDiskText(filePath_, &text, error);
+    if (state == DiskRead::Background) {
+        adoptLargeFile();
+        return largeFile_->reload({}, error);
+    }
+    if (state == DiskRead::Failed) {
         return false;
     }
     // 用一般的編輯換掉內容，Ctrl+Z 還能回到重新載入之前
@@ -424,9 +461,9 @@ bool CodeEditor::loadFile(const QString& path, QString* error) {
         return false;
     }
     const QFileInfo info(path);
-    const bool background = info.isFile() && info.size() >= kBackgroundFileBytes;
     QString text;
-    if (!background && !readDiskText(path, &text, error)) {
+    const auto state = readDiskText(path, &text, error);
+    if (state == DiskRead::Failed) {
         return false;
     }
     if (largeFile_) {
@@ -437,7 +474,7 @@ bool CodeEditor::loadFile(const QString& path, QString* error) {
         setUndoRedoEnabled(true);
         refreshViewportMargins();
     }
-    if (background) {
+    if (state == DiskRead::Background) {
         filePath_ = info.absoluteFilePath();
         languageId_ = languageIdForPath(filePath_);
         largeFile_ = new LargeFileEditor(this);
@@ -474,6 +511,9 @@ bool CodeEditor::saveAs(const QString& path, QString* error) {
             *error = tr("No file name");
         }
         return false;
+    }
+    if (!largeFile_ && mirror_->text().size() >= kBackgroundFileBytes) {
+        adoptLargeFile();
     }
     if (largeFile_) {
         largeFile_->save(path);
@@ -512,6 +552,7 @@ bool CodeEditor::saveAs(const QString& path, QString* error) {
     }
     document()->setModified(false);
     rememberDiskState();
+    diskDigest_ = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
     syncViews();
     emit diskSnapshot(filePath_, bytes);
     emit saved(filePath_);

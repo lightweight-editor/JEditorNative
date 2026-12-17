@@ -1,3 +1,4 @@
+#include "core/BackgroundTasks.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditingTools.h"
 #include "ui/LocalHistoryDialog.h"
@@ -43,6 +44,68 @@ class TestCodeEditor : public QObject {
     Q_OBJECT
 
 private slots:
+    void reloadAfterExternalGrowthKeepsThePreviousRevisionUntilTheWorkerFinishes() {
+        QTemporaryDir dir;
+        const auto path = writeFile(dir, "grown.py", "x = 1\ny = 2\n");
+        je::CodeEditor primary;
+        QVERIFY(primary.loadFile(path, nullptr));
+        auto* split = new je::CodeEditor(&primary);
+        primary.goTo({1, 3});
+        split->goTo({0, 1});
+        const auto bytes = QByteArray("value = 12345\n").repeated(10500);
+        writeFile(dir, "grown.py", bytes);
+        QVERIFY(primary.reloadFromDisk(nullptr));
+        QVERIFY(primary.isLoading());
+        QVERIFY(split->isReadOnly());
+        QCOMPARE(primary.currentText(), QString("x = 1\ny = 2\n"));
+        QTRY_VERIFY_WITH_TIMEOUT(!primary.isLoading(), 10000);
+        QCOMPARE(primary.currentText().toUtf8(), bytes);
+        QCOMPARE(primary.textCursor().blockNumber(), 1);
+        QCOMPARE(split->textCursor().positionInBlock(), 1);
+        QVERIFY(!primary.syntaxTree());
+        QVERIFY(!primary.document()->isModified());
+        split->undo();
+        QCOMPARE(primary.currentText(), QString("x = 1\ny = 2\n"));
+        QVERIFY(primary.document()->isModified());
+    }
+
+    void cancellingAReadLeavesThePreviousTextAvailable() {
+        QTemporaryDir dir;
+        auto& tasks = je::BackgroundTasks::instance();
+        QTRY_VERIFY(tasks.active().isEmpty());
+        const auto path = writeFile(dir, "initial.txt", "earlier\n");
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        editor.insertPlainText("draft ");
+        writeFile(dir, "initial.txt", QByteArray("new content\n").repeated(15000));
+        QVERIFY(editor.reloadFromDisk(nullptr));
+        QCOMPARE(tasks.active().size(), 1);
+        tasks.cancel(tasks.active().first().id);
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
+        QTRY_VERIFY(tasks.active().isEmpty());
+        QCOMPARE(editor.currentText(), QString("draft earlier\n"));
+        QVERIFY(editor.document()->isModified());
+        QVERIFY(!editor.isReadOnly());
+        QVERIFY(editor.changedOnDisk());
+        QVERIFY(editor.reloadFromDisk(nullptr));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
+        QCOMPARE(editor.currentText().toUtf8(), readFile(path));
+    }
+
+    void savingAnInitiallySmallBufferUsesTheLargeFilePathAfterGrowth() {
+        QTemporaryDir dir;
+        const auto path = writeFile(dir, "saved.txt", "small\n");
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        const auto text = QString("more text\n").repeated(15000);
+        editor.insertPlainText(text);
+        QVERIFY(editor.save(nullptr));
+        QVERIFY(editor.isSaving());
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isSaving(), 10000);
+        QVERIFY(!editor.document()->isModified());
+        QCOMPARE(readFile(path), text.toUtf8() + "small\n");
+    }
+
     void openingLargeSourcesReturnsBeforePublishingEditableText() {
         QTemporaryDir dir;
         const QByteArray bytes = QByteArray("def main(value: int):\n    return value + 2\n\n").repeated(9000);
@@ -160,6 +223,7 @@ private slots:
         QVERIFY(!editor->syntaxTree());
         editor->insertPlainText("first\n");
         QSignalSpy done(editor, &je::CodeEditor::saveFinished);
+        QSignalSpy errors(editor, &je::CodeEditor::fileError);
         for (QAction* action : window.findChildren<QAction*>()) {
             if (action->shortcut() == QKeySequence::Save) {
                 action->trigger();
@@ -169,7 +233,7 @@ private slots:
         QVERIFY(editor->isSaving());
         editor->insertPlainText("later\n");
         QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 10000);
-        QCOMPARE(done.first().first().toBool(), true);
+        QVERIFY2(done.first().first().toBool(), errors.isEmpty() ? "Missing error" : qPrintable(errors.first().first().toString()));
         QCOMPARE(readFile(path), QByteArray("\xEF\xBB\xBF") + "first\r\n" + original.mid(3));
         QVERIFY(editor->document()->isModified());
         QVERIFY(editor->currentText().startsWith("first\nlater\n"));

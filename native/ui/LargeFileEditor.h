@@ -31,6 +31,7 @@ public:
     bool reload(const QString& encoding, QString* error);
     bool deferNavigation(CodeEditor* view, LspPosition& position);
     void open();
+    void adopt(FileRevision previous);
     void save(const QString& destination);
 
 private:
@@ -56,6 +57,7 @@ private:
 
     CodeEditor* editor_;
     State state_ = State::Reading;
+    State readFallback_ = State::Failed;
     Request request_ = Request::Open;
     std::shared_ptr<std::atomic_bool> cancel_;
     LargeFileImage image_;

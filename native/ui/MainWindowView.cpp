@@ -75,6 +75,7 @@ void MainWindow::setupSplitView(CodeEditor* view) {
     }
     auto* owner = primary->findChild<EditorLsp*>(QString(), Qt::FindDirectChildrenOnly);
     auto* lsp = new EditorLsp(view, lsp_, owner);
+    connect(view, &CodeEditor::largeFileModeEntered, lsp, &QObject::deleteLater);
     connect(lsp, &EditorLsp::locationRequested, this, &MainWindow::openLocation);
     connect(lsp, &EditorLsp::workspaceEditRequested, this, &MainWindow::applyWorkspaceEdit);
     connect(lsp, &EditorLsp::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });

@@ -1,5 +1,6 @@
 #include "ui/LargeFileEditor.h"
 
+#include "core/BackgroundTasks.h"
 #include "core/FileSave.h"
 #include "core/LanguageServers.h"
 #include "syntax/DocumentMirror.h"
@@ -102,6 +103,12 @@ void LargeFileEditor::setReadOnly(bool on) {
     }
 }
 
+void LargeFileEditor::adopt(FileRevision previous) {
+    image_.revision = std::move(previous);
+    state_ = State::Ready;
+    updatePanel();
+}
+
 void LargeFileEditor::open() {
     if (cancel_) {
         cancel_->store(true);
@@ -164,6 +171,7 @@ void LargeFileEditor::save(const QString& destination) {
     const auto cancel = std::make_shared<std::atomic_bool>(false);
     cancel_ = cancel;
     auto* watcher = new QFutureWatcher<LargeFileImage>(this);
+    BackgroundTasks::instance().watch(watcher, tr("Saving %1…").arg(editor_->displayName()), [cancel] { cancel->store(true); });
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, source, path = request.path] {
         watcher->deleteLater();
         cancel_.reset();
@@ -212,6 +220,7 @@ void LargeFileEditor::finishSave(const QString& source, const QString& destinati
 }
 
 void LargeFileEditor::startRead(Request request, const QString& encoding, int page) {
+    readFallback_ = (state_ == State::Ready || state_ == State::Paged) ? state_ : State::Failed;
     state_ = State::Reading;
     setReadOnly(true);
     updatePanel();
@@ -220,9 +229,14 @@ void LargeFileEditor::startRead(Request request, const QString& encoding, int pa
     cancel_ = cancel;
     const QString path = editor_->filePath();
     auto* watcher = new QFutureWatcher<LargeFileImage>(this);
+    BackgroundTasks::instance().watch(watcher, tr("Loading %1…").arg(editor_->displayName()), [cancel] { cancel->store(true); });
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel, request, path] {
         watcher->deleteLater();
-        if (cancel_ != cancel || cancel->load()) {
+        if (cancel_ != cancel) {
+            return;
+        }
+        if (cancel->load()) {
+            fail(tr("Loading cancelled."));
             return;
         }
         if (path != editor_->filePath() || revision_ != editor_->textRevision()) {
@@ -372,7 +386,7 @@ void LargeFileEditor::fail(const QString& error) {
     const bool failedSave = saving();
     cancel_.reset();
     carets_.clear();
-    state_ = !image_.revision.digest.isEmpty() && state_ == State::Reading ? State::Ready : State::Failed;
+    state_ = state_ == State::Reading ? readFallback_ : State::Failed;
     setReadOnly(!editable());
     updatePanel();
     label_->setText(error);

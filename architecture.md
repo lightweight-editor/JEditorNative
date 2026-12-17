@@ -137,7 +137,11 @@ Keyboard handling for the grouping and filtering menus is local to the Usages tr
 64 MiB estimate for editable large documents counts text, byte buffers and line blocks. Inputs over
 4 MiB, 100,000 lines, 32,768 columns or the available budget use read-only pages. The retry action
 keeps the source location. Save All resumes dependent actions only after successful saves in the same
-workspace. A separate serial queue stores, prunes and reads local history in save order.
+workspace. Growing files switch to the same reader on reload. Editor buffers reaching 131,072
+UTF-16 units switch on save. The transition closes document language services and Git markers
+in all splits before applying large edits. A cancelled read restores the previous state. A Windows
+sharing conflict at commit retries on a worker and rechecks the disk version before every attempt.
+A separate serial queue stores, prunes and reads local history in save order.
 
 **Notebook and database tools.** Opening an nbformat 4 file routes to `NotebookWindow` before text
 loading. One cell editor reuses its document, while the file model retains unknown JSON fields.

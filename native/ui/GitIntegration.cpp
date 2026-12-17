@@ -180,7 +180,8 @@ void GitIntegration::moveSelectedLines() {
 }
 
 void GitIntegration::attachEditor(CodeEditor* editor) {
-    new EditorGit(editor, repository_);
+    auto* git = new EditorGit(editor, repository_);
+    connect(editor, &CodeEditor::largeFileModeEntered, git, &QObject::deleteLater);
 }
 
 bool GitIntegration::requireRepository() {
