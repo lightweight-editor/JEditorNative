@@ -48,6 +48,7 @@ add_library(jeditor_syntax STATIC
     syntax/SyntaxTree.cpp
     syntax/HighlightQuery.cpp
     syntax/TreeSitterHighlighter.cpp
+    syntax/SyntaxOutline.cpp
 )
 target_include_directories(jeditor_syntax PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(jeditor_syntax PUBLIC jeditor_core Qt6::Gui tree_sitter PRIVATE tree_sitter_python)
@@ -72,6 +73,9 @@ add_library(jeditor_ui STATIC
     ui/CommitPanel.cpp
     ui/GitIntegration.cpp
     ui/MainWindow.cpp
+    ui/FoldingController.cpp
+    ui/MultiCursor.cpp
+    ui/SignatureHelpPopup.cpp
     ui/MainWindowNavigation.cpp
     ui/MainWindowProject.cpp
     ui/ProjectView.cpp

@@ -6,6 +6,8 @@
 #include "syntax/DocumentMirror.h"
 #include "syntax/SyntaxTree.h"
 #include "syntax/TreeSitterHighlighter.h"
+#include "ui/FoldingController.h"
+#include "ui/MultiCursor.h"
 #include "ui/Theme.h"
 
 #include <QAbstractItemView>
@@ -108,6 +110,8 @@ CodeEditor::CodeEditor(QWidget* parent)
     editorPalette.setColor(QPalette::Base, theme.editorBackground);
     editorPalette.setColor(QPalette::Text, theme.foreground);
     setPalette(editorPalette);
+    folding_ = new FoldingController(this);
+    multiCursor_ = new MultiCursor(this);
     connect(this, &QPlainTextEdit::blockCountChanged, this, &CodeEditor::updateLineNumberAreaWidth);
     connect(this, &QPlainTextEdit::updateRequest, this, &CodeEditor::updateLineNumberArea);
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] {
@@ -275,6 +279,7 @@ void CodeEditor::setupSyntax() {
     }
     syntaxTree_ = new SyntaxTree(mirror_, grammar, this);
     highlighter_ = new TreeSitterHighlighter(document(), syntaxTree_, query, darkTheme().tokens);
+    folding_->scheduleUpdate();
 }
 
 int CodeEditor::positionAt(const LspPosition& position) const {
@@ -457,7 +462,7 @@ void CodeEditor::updateBracketMatch() {
 
 int CodeEditor::lineNumberAreaWidth() const {
     const int digits = std::max(kMinimumDigits, static_cast<int>(QString::number(blockCount()).size()));
-    return kLineNumberPadding * 2 + fontMetrics().horizontalAdvance(u'9') * digits;
+    return kLineNumberPadding * 2 + fontMetrics().horizontalAdvance(u'9') * digits + FoldingController::kMarkerWidth;
 }
 
 void CodeEditor::updateLineNumberAreaWidth() {
@@ -490,7 +495,8 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
     QTextBlock block = firstVisibleBlock();
     int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
     int bottom = top + qRound(blockBoundingRect(block).height());
-    const int width = lineNumberArea_->width() - kLineNumberPadding;
+    // 行號右邊留一欄畫摺疊標記 / A column right of the numbers holds the fold markers.
+    const int width = lineNumberArea_->width() - kLineNumberPadding - FoldingController::kMarkerWidth;
     while (block.isValid() && top <= event->rect().bottom()) {
         if (block.isVisible() && bottom >= event->rect().top()) {
             if (breakpoints_ != nullptr && breakpoints_->contains(filePath_, block.blockNumber())) {
@@ -505,6 +511,8 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
             painter.drawText(0, top, width, fontMetrics().height(), Qt::AlignRight,
                              QString::number(block.blockNumber() + 1));
             paintLineChange(painter, block.blockNumber(), top, bottom);
+            folding_->paintMarker(painter, block.blockNumber(),
+                                  QRect(width, top, FoldingController::kMarkerWidth, fontMetrics().height()));
         }
         block = block.next();
         top = bottom;
@@ -540,21 +548,40 @@ void CodeEditor::toggleBreakpoint() {
     }
 }
 
-void CodeEditor::lineNumberAreaPressed(QMouseEvent* event) {
-    if (event->button() != Qt::LeftButton || breakpoints_ == nullptr || filePath_.isEmpty()) {
-        return;
-    }
+int CodeEditor::lineAtGutterY(int y) const {
     // 點在哪一行：從第一個可見區塊往下找 / Which line was clicked: walk down from the first visible block.
-    const int y = event->position().toPoint().y();
     for (QTextBlock block = firstVisibleBlock(); block.isValid(); block = block.next()) {
         const QRectF bounds = blockBoundingGeometry(block).translated(contentOffset());
         if (bounds.top() > y) {
             break;
         }
         if (block.isVisible() && y < bounds.bottom()) {
-            breakpoints_->toggle(filePath_, block.blockNumber());
+            return block.blockNumber();
+        }
+    }
+    return -1;
+}
+
+void CodeEditor::lineNumberAreaPressed(QMouseEvent* event) {
+    if (event->button() != Qt::LeftButton) {
+        return;
+    }
+    // 點在摺疊標記那一欄就切換摺疊，其餘位置切換中斷點
+    // A click in the fold-marker column toggles the fold; anywhere else toggles a breakpoint.
+    const int markerLeft = lineNumberArea_->width() - kLineNumberPadding - FoldingController::kMarkerWidth;
+    const QPoint point = event->position().toPoint();
+    if (point.x() >= markerLeft && point.x() < markerLeft + FoldingController::kMarkerWidth) {
+        const int line = lineAtGutterY(point.y());
+        if (line >= 0 && folding_->isFoldStart(line)) {
+            folding_->toggle(line);
             return;
         }
+    }
+    if (breakpoints_ == nullptr || filePath_.isEmpty()) {
+        return;
+    }
+    if (const int line = lineAtGutterY(point.y()); line >= 0) {
+        breakpoints_->toggle(filePath_, line);
     }
 }
 
@@ -991,6 +1018,9 @@ bool CodeEditor::handleSpecialKey(QKeyEvent* event) {
 }
 
 void CodeEditor::keyPressEvent(QKeyEvent* event) {
+    if (multiCursor_->handleKey(event)) {
+        return;
+    }
     const int key = event->key();
     const bool popupVisible = completer_ != nullptr && completer_->popup()->isVisible();
     if (popupVisible && (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape || key == Qt::Key_Tab
@@ -1007,6 +1037,57 @@ void CodeEditor::keyPressEvent(QKeyEvent* event) {
         emit typed(QStringLiteral("\b"));
     } else if (!text.isEmpty() && text[0].isPrint()) {
         emit typed(text);
+    }
+}
+
+void CodeEditor::mousePressEvent(QMouseEvent* event) {
+    // Alt+Shift+點擊加上或移除一個游標（PyCharm）；一般點擊回到單一游標
+    // Alt+Shift+click adds or removes a caret (PyCharm); a plain click goes back to one caret.
+    if (event->button() == Qt::LeftButton && event->modifiers() == (Qt::AltModifier | Qt::ShiftModifier)) {
+        multiCursor_->toggleCaretAt(cursorForPosition(event->position().toPoint()).position());
+        return;
+    }
+    multiCursor_->clear();
+    QPlainTextEdit::mousePressEvent(event);
+}
+
+void CodeEditor::paintEvent(QPaintEvent* event) {
+    QPlainTextEdit::paintEvent(event);
+    if (!folding_->hasFolds() && !multiCursor_->isActive()) {
+        return;
+    }
+    QPainter painter(viewport());
+    paintFoldPlaceholders(painter);
+    multiCursor_->paint(painter);
+}
+
+void CodeEditor::paintFoldPlaceholders(QPainter& painter) {
+    if (!folding_->hasFolds()) {
+        return;
+    }
+    constexpr int kPlaceholderGap = 6;
+    constexpr int kPlaceholderPadding = 4;
+    constexpr qreal kCornerRadius = 3.0;
+    const QString text = QStringLiteral("…");
+    const int height = viewport()->height();
+    painter.setFont(font());
+    for (QTextBlock block = firstVisibleBlock(); block.isValid(); block = block.next()) {
+        const QRectF bounds = blockBoundingGeometry(block).translated(contentOffset());
+        if (bounds.top() > height) {
+            break;
+        }
+        if (!block.isVisible() || !folding_->isFolded(block.blockNumber()) || block.layout()->lineCount() == 0) {
+            continue;
+        }
+        // 「…」放在摺起那一行的文字後面，像 PyCharm / The "…" sits after the folded line's text, as in PyCharm.
+        const qreal x = bounds.left() + block.layout()->lineAt(0).naturalTextWidth() + kPlaceholderGap;
+        const QRectF box(x, bounds.top(), fontMetrics().horizontalAdvance(text) + 2 * kPlaceholderPadding,
+                         fontMetrics().height());
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(darkTheme().matchingBracket);
+        painter.drawRoundedRect(box, kCornerRadius, kCornerRadius);
+        painter.setPen(darkTheme().mutedForeground);
+        painter.drawText(box, Qt::AlignCenter, text);
     }
 }
 

@@ -20,6 +20,8 @@ namespace je {
 
 class BreakpointStore;
 class DocumentMirror;
+class FoldingController;
+class MultiCursor;
 class SyntaxTree;
 class TreeSitterHighlighter;
 
@@ -57,6 +59,10 @@ public:
     QString languageId() const { return languageId_; }
     QString displayName() const;
     DocumentMirror* mirror() const { return mirror_; }
+    /// 語法樹；這個語言沒有文法時為空 / The syntax tree, or null when the language has no grammar.
+    SyntaxTree* syntaxTree() const { return syntaxTree_; }
+    FoldingController* folding() const { return folding_; }
+    MultiCursor* multiCursor() const { return multiCursor_; }
     /// 文件目前的文字（換行為 \n，不經 toPlainText 的轉換）/ The current text, unconverted.
     const QString& currentText() const;
 
@@ -124,6 +130,8 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
     bool viewportEvent(QEvent* event) override;
     bool event(QEvent* event) override;
     void insertFromMimeData(const QMimeData* source) override;
@@ -145,6 +153,8 @@ private:
     void updateBracketMatch();
     void paintLineChange(QPainter& painter, int blockNumber, int top, int bottom) const;
     QString commentPrefix() const;
+    void paintFoldPlaceholders(QPainter& painter);
+    int lineAtGutterY(int y) const;
     const Diagnostic* diagnosticAt(int position) const;
 
     QWidget* lineNumberArea_;
@@ -164,6 +174,8 @@ private:
     QList<QTextEdit::ExtraSelection> diagnosticSelections_;
     QList<QTextEdit::ExtraSelection> searchSelections_;
     QList<QTextEdit::ExtraSelection> bracketSelections_;
+    FoldingController* folding_ = nullptr;
+    MultiCursor* multiCursor_ = nullptr;
     BreakpointStore* breakpoints_ = nullptr;
     int executionLine_ = -1;
     QList<LineChange> lineChanges_;
