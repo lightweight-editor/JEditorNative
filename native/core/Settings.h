@@ -18,6 +18,7 @@ inline constexpr char kOpenFiles[] = "project/openFiles";
 inline constexpr char kRecentFiles[] = "project/recentFiles";
 inline constexpr char kServerPrefix[] = "lsp/";
 inline constexpr char kInterpreter[] = "run/interpreter";
+inline constexpr char kTerminalShell[] = "terminal/shell";
 }  // namespace settings_keys
 
 /// 開啟使用者設定（INI，放在使用者的設定資料夾）。
