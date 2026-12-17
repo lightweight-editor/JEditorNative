@@ -24,7 +24,7 @@ public:
     QPlainTextEdit* rightEditor() const { return right_; }
 
 private:
-    void startComparison();
+    void startComparison(const QString& initialLeft = {}, const QString& initialRight = {});
     void showChanges(bool first);
     void selectHunk(int index);
     void trackCursor(const QPlainTextEdit* view);

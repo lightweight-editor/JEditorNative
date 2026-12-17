@@ -75,6 +75,10 @@ private slots:
         QCOMPARE(folders.skipped, 1);
         const auto plan = je::planTransfers(folders, {0, 1, 2}, je::CopyDirection::ToRight);
         QCOMPARE(plan.size(), 2);
+        const auto blocked = je::copyComparedFiles(plan, {plan.last().destination}, cancel);
+        QCOMPARE(blocked.copied, 0);
+        QVERIFY(!blocked.error.isEmpty());
+        QCOMPARE(read(right.filePath("binary")), QByteArray("b\0a", 3));
         const auto result = je::copyComparedFiles(plan, {}, cancel);
         QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
         QCOMPARE(result.copied, 2);

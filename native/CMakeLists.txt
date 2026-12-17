@@ -123,6 +123,7 @@ add_library(jeditor_ui STATIC
     ui/TerminalPanel.cpp
     ui/LspManager.cpp
     ui/EditorGit.cpp
+    ui/CompareDialog.cpp
     ui/DiffView.cpp
     ui/CommitPanel.cpp
     ui/GitIntegration.cpp

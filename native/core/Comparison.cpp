@@ -286,9 +286,12 @@ TransferResult copyComparedFiles(const QList<FileTransfer>& transfers, const QSt
     }
     for (const auto& item : transfers) {
         if (blocked.contains(key(item.destination)) || blocked.contains(key(item.source))) {
-            result.error = tr("Save or close the affected editors first. %1").arg(item.destination);
-            break;
+            const auto path = blocked.contains(key(item.source)) ? item.source : item.destination;
+            result.error = tr("Save or close the affected editors first. %1").arg(path);
+            return result;
         }
+    }
+    for (const auto& item : transfers) {
         if (!copyFile(item, cancel)) {
             result.error = cancel.load() ? tr("Synchronization canceled.")
                                          : tr("Copy stopped. Refresh and check for changed or inaccessible files. %1").arg(item.destination);
@@ -311,7 +314,8 @@ TextSnapshot readComparisonFile(const QString& path, bool editable) {
     result.encoding = detectEncoding(bytes);
     const auto text = decodeText(bytes, result.encoding);
     if (bytes.size() > kPreviewBytes || file.error() != QFile::NoError || !text || text->contains(QChar::Null)
-        || text->count(u'\n') + text->count(u'\r') > kPreviewLines || encodeText(*text, result.encoding) != bytes) {
+        || text->contains(QChar::ParagraphSeparator) || text->count(u'\n') > kPreviewLines
+        || text->count(u'\r') > kPreviewLines || encodeText(*text, result.encoding) != bytes) {
         result.error = tr("This file is too large or cannot be compared as text. %1").arg(path);
         return result;
     }

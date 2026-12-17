@@ -205,11 +205,11 @@ DiffView::DiffView(QWidget* parent, const QString& leftTitle, const QString& lef
         status_->setText(tr("This comparison is too large to preview."));
         return;
     }
-    left_->setPlainText(leftText);
-    right_->setPlainText(rightText);
-    timer_->setSingleShot(true);
-    connect(timer_, &QTimer::timeout, this, [this] { startComparison(); });
     if (mode_ == Mode::Draft) {
+        left_->setPlainText(leftText);
+        right_->setPlainText(rightText);
+        timer_->setSingleShot(true);
+        connect(timer_, &QTimer::timeout, this, [this] { startComparison(); });
         right_->setReadOnly(false);
         connect(right_, &QPlainTextEdit::textChanged, this, [this] {
             timer_->start(kRefreshMs);
@@ -219,7 +219,7 @@ DiffView::DiffView(QWidget* parent, const QString& leftTitle, const QString& lef
     for (auto* view : {left_, right_}) {
         connect(view, &QPlainTextEdit::cursorPositionChanged, this, [this, view] { trackCursor(view); });
     }
-    startComparison();
+    startComparison(leftText, rightText);
 }
 
 void DiffView::configureToolbar() {
@@ -252,7 +252,7 @@ QString DiffView::draftText() const {
     return plainText(right_);
 }
 
-void DiffView::startComparison() {
+void DiffView::startComparison(const QString& initialLeft, const QString& initialRight) {
     if (running_) {
         return;
     }
@@ -277,7 +277,11 @@ void DiffView::startComparison() {
         comparison_ = watcher->result();
         showChanges(first);
     });
-    watcher->setFuture(QtConcurrent::run([left = plainText(left_), right = draftText(), mode = mode_] {
+    // 唯讀版本只需排版一次，等背景對齊完成再顯示。
+    // Avoid laying out each revision twice by rendering it only after alignment.
+    const bool first = comparison_.left.isEmpty() && mode_ == Mode::Revisions;
+    watcher->setFuture(QtConcurrent::run([left = first ? initialLeft : plainText(left_),
+                                          right = first ? initialRight : draftText(), mode = mode_] {
         auto diff = compareText(left, right);
         return mode == Mode::Draft ? diff : alignRevisions(std::move(diff));
     }));

@@ -9,6 +9,7 @@
 #include "core/ProjectRoot.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
+#include "ui/CompareDialog.h"
 #include "ui/NavigationActions.h"
 #include "ui/DebugPanel.h"
 #include "ui/EditingTools.h"
@@ -318,6 +319,14 @@ void MainWindow::createFileMenu() {
     });
     settingsAction_ = addAction(file, tr("Settings…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this] { showSettings(); });
     addAction(file, tr("Reload All from Disk"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Y), [this] { reloadAllFromDisk(); });
+    const ComparisonHooks comparison{[this](const QString& path) { return openFile(path); }, [this] { return editors(); }};
+    addAction(file, tr("Compare Files…"), {}, [this, comparison] {
+        const auto* editor = currentEditor();
+        chooseComparison(this, ComparisonKind::Files, editor ? editor->filePath() : projectRoot_, comparison);
+    });
+    addAction(file, tr("Compare Folders…"), {}, [this, comparison] {
+        chooseComparison(this, ComparisonKind::Folders, projectRoot_, comparison);
+    });
     editing_->addFileMenuActions(file);
     file->addSeparator();
     addAction(file, tr("Exit"), QKeySequence(), [this] { close(); });
