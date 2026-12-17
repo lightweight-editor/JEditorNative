@@ -117,6 +117,9 @@ add_library(jeditor_syntax STATIC
     syntax/HighlightQuery.cpp
     syntax/TreeSitterHighlighter.cpp
     syntax/RuleHighlighter.cpp
+    syntax/TextMate.cpp
+    syntax/TextMateLexer.cpp
+    syntax/TextMateReader.cpp
     syntax/PythonScopes.cpp
     syntax/PythonClassInfo.cpp
     syntax/PythonPackage.cpp
