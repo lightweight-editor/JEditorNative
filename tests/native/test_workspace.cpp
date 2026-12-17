@@ -1,5 +1,6 @@
 #include "core/BackgroundTasks.h"
 #include "core/Settings.h"
+#include "core/ScratchFiles.h"
 #include "core/FileIndex.h"
 #include "ui/SearchPanel.h"
 #include "ui/QuickOpenDialog.h"
@@ -254,6 +255,75 @@ private slots:
         QTest::keyClick(editor, Qt::Key_Return, Qt::ControlModifier | Qt::AltModifier);
         QCOMPARE(editor->toPlainText(), QString("\nexample"));
         QVERIFY(!window.findChild<je::QuickOpenDialog*>());
+    }
+
+    void scratchNamesAndListingsAreBounded() {
+        QTemporaryDir dir;
+        std::atomic_bool cancel = false;
+        for (const auto& suffix : {"../escape", "a/abs", "b\\c", "a..b", "name:stream", ""}) {
+            QVERIFY(je::createScratch(dir.path(), suffix, cancel).path.isEmpty());
+        }
+        for (int i = 0; i < 4; ++i) {
+            const auto result = je::createScratch(dir.path(), "test.py", cancel);
+            QVERIFY2(!result.path.isEmpty(), qPrintable(result.error));
+            QFile file(result.path);
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QVERIFY(file.setFileTime(QDateTime::currentDateTime().addDays(i - 4), QFileDevice::FileModificationTime));
+        }
+        auto listing = je::recentScratches(dir.path(), cancel, 2);
+        QVERIFY(listing.truncated);
+        QCOMPARE(listing.files.size(), 2);
+        QCOMPARE(listing.files.at(0).name, "scratch_4.test.py");
+        QCOMPARE(listing.files.at(1).name, "scratch_3.test.py");
+        cancel = true;
+        QVERIFY(je::createScratch(dir.path(), "py", cancel).path.isEmpty());
+        QVERIFY(je::recentScratches(dir.path(), cancel).files.isEmpty());
+        QCOMPARE(QDir(dir.path()).entryList(QDir::Files).size(), 4);
+    }
+
+    void scratchCommandsReturnBeforeDiskWorkAndKeepBothCreations() {
+        QTemporaryDir project;
+        const auto reset = qScopeGuard([cwd = QDir::currentPath()] { QDir::setCurrent(cwd); });
+        je::MainWindow window;
+        window.startWith(project.path());
+        window.show();
+        const QDir folder(config_.filePath("scratches"));
+        QVERIFY(QDir().mkpath(folder.path()));
+        QFile existing(folder.filePath("scratch_1.txt"));
+        QVERIFY(existing.open(QIODevice::WriteOnly));
+        existing.write("keep");
+        existing.close();
+        auto command = [&window](const QString& title) -> QAction* {
+            for (auto* action : window.findChildren<QAction*>()) {
+                if (action->text() == title) {
+                    return action;
+                }
+            }
+            return nullptr;
+        };
+        auto* create = command("New Scratch File…");
+        auto* list = command("Scratch Files…");
+        QVERIFY(create && list);
+        create->trigger();
+        auto* select = window.findChild<je::QuickOpenDialog*>();
+        QVERIFY(select);
+        emit select->chosen("txt");
+        emit select->chosen("txt");
+        select->reject();
+        QVERIFY(window.findChildren<je::CodeEditor*>().isEmpty());
+        QTRY_COMPARE(window.findChildren<je::CodeEditor*>().size(), 2);
+        QVERIFY(existing.open(QIODevice::ReadOnly));
+        QCOMPARE(existing.readAll(), QByteArray("keep"));
+        QVERIFY(folder.exists("scratch_2.txt"));
+        QVERIFY(folder.exists("scratch_3.txt"));
+        list->trigger();
+        auto* dialog = window.findChild<je::QuickOpenDialog*>();
+        QVERIFY(dialog);
+        auto* results = dialog->findChild<QListWidget*>();
+        QVERIFY(results);
+        QCOMPARE(results->count(), 0);
+        QTRY_COMPARE(results->count(), 3);
+        dialog->reject();
     }
 
     void workspaceFollowsTabsAndRestoresPanels() {

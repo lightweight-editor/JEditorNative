@@ -19,6 +19,7 @@ add_library(jeditor_core STATIC
     core/NavigationPreview.cpp
     core/Settings.cpp
     core/ProcessStats.cpp
+    core/ScratchFiles.cpp
     core/ProjectRoot.cpp
     core/ProjectLayout.cpp
     core/ProjectFileChange.cpp
@@ -224,6 +225,7 @@ add_library(jeditor_ui STATIC
     ui/BreakpointsListDialog.cpp
     ui/LocalHistoryDialog.cpp
     ui/MainWindowTools.cpp
+    ui/MainWindowScratch.cpp
     ui/MainWindowToolTabs.cpp
     ui/SettingsDialog.cpp
     ui/Breadcrumbs.cpp

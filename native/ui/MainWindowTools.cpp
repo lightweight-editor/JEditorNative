@@ -7,7 +7,6 @@
 
 #include "core/BreakpointStore.h"
 #include "core/ConsoleInput.h"
-#include "core/LanguageRegistry.h"
 #include "core/LocalHistory.h"
 #include "core/ProcessList.h"
 #include "core/Settings.h"
@@ -32,7 +31,6 @@
 #include <QDir>
 #include <QDockWidget>
 #include <QFileDialog>
-#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QKeyEvent>
 #include <QMenu>
@@ -439,44 +437,6 @@ void MainWindow::showLocalHistory(const QString& path) {
     auto* dialog = new LocalHistoryDialog(localHistory_.get(), path, current, revert, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->open();
-}
-
-void MainWindow::newScratchFile() {
-    auto* dialog = new QuickOpenDialog(this, tr("New scratch file: choose a language"));
-    QList<QuickItem> items;
-    for (const LanguageDefinition& language : LanguageRegistry::instance().languages()) {
-        if (!language.extensions.isEmpty()) {
-            items.append({language.name, QStringLiteral(".") + language.extensions.first(), language.extensions.first()});
-        }
-    }
-    items.append({tr("Text"), QStringLiteral(".txt"), QStringLiteral("txt")});
-    dialog->setItems(std::move(items));
-    connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) {
-        const QDir scratches(QDir(configDirectory()).filePath(QStringLiteral("scratches")));
-        QDir().mkpath(scratches.path());
-        QString path;
-        for (int number = 1; path.isEmpty() || QFileInfo::exists(path); ++number) {
-            path = scratches.filePath(QStringLiteral("scratch_%1.%2").arg(number).arg(value.toString()));
-        }
-        QSaveFile file(path);
-        if (file.open(QIODevice::WriteOnly) && file.commit()) {
-            openFile(path);
-        }
-    });
-    dialog->popup();
-}
-
-void MainWindow::listScratchFiles() {
-    const QDir scratches(QDir(configDirectory()).filePath(QStringLiteral("scratches")));
-    auto* dialog = new QuickOpenDialog(this, tr("Scratch files"));
-    QList<QuickItem> items;
-    for (const QFileInfo& file : scratches.entryInfoList(QDir::Files, QDir::Time)) {
-        items.append({file.fileName(), QLocale().toString(file.lastModified(), QLocale::ShortFormat), file.absoluteFilePath()});
-    }
-    dialog->setKeepOrder(true);
-    dialog->setItems(std::move(items));
-    connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) { openFile(value.toString()); });
-    dialog->popup();
 }
 
 void MainWindow::contextHelp() {
