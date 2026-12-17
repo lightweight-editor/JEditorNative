@@ -4,6 +4,7 @@
 #include <QString>
 
 #include <atomic>
+#include <memory>
 #include <optional>
 
 class QFileInfo;
@@ -32,6 +33,9 @@ struct PluginInstallPlan {
     QString name;
     QByteArray sourceDigest;
     QByteArray installedDigest;
+    /// 匯入產生的來源必須活到背景安裝完成，即使設定頁已關閉。
+    /// Imported sources must survive until installation finishes, even if Settings closes.
+    std::shared_ptr<QTemporaryDir> preparedSource = {};
 };
 
 std::optional<PluginInstallPlan> planPluginInstall(const QString& source, const QString& pluginsDir,

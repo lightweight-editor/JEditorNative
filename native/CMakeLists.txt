@@ -122,6 +122,7 @@ add_library(jeditor_syntax STATIC
     syntax/RuleHighlighter.cpp
     syntax/RuleHighlighting.cpp
     syntax/TextMate.cpp
+    syntax/TextMateImport.cpp
     syntax/TextMateLexer.cpp
     syntax/TextMateReader.cpp
     syntax/PythonScopes.cpp

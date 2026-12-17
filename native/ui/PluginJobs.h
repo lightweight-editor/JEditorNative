@@ -41,6 +41,7 @@ struct PluginReport {
 using PluginProbe = std::function<void(const std::optional<PluginInstallPlan>& plan, const QString& error)>;
 
 void inspectPluginFolder(QObject* owner, const QString& source, PluginProbe done);
+void inspectTextMate(QObject* owner, const QString& source, PluginProbe done);
 
 /// 已確認的變更屬於應用程式，設定頁關閉時只移除該頁的回呼。
 /// Confirmed changes belong to the application. Closing Settings drops only its callback.

@@ -1,5 +1,6 @@
 #include "ui/PluginSettingsPages.h"
 
+#include "core/BackgroundTasks.h"
 #include "core/LanguageRegistry.h"
 #include "core/LanguageServers.h"
 #include "ui/LspManager.h"
@@ -20,6 +21,11 @@
 #include <QDir>
 #include <QSignalBlocker>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QFutureWatcher>
+#include <QMenu>
+#include <QThreadPool>
+#include <QtConcurrentRun>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -89,14 +95,30 @@ QWidget* PluginsSettingsPage::createInstalledTab() {
     list_->setHeaderLabels({tr("Plugin"), tr("Version"), tr("Source"), tr("Description")});
     list_->setRootIsDecorated(false);
     list_->header()->setSectionResizeMode(kPluginDescription, QHeaderView::Stretch);
-    auto* openFolder = new QPushButton(tr("Open Plugins Folder"), page);
+    auto* folderButton = new QPushButton(tr("Open Plugins Folder"), page);
     auto* install = new QPushButton(tr("Install Plugin from Folder…"), page);
+    auto* textMate = new QPushButton(QStringLiteral("TextMate"), page);
+    auto* menu = new QMenu(textMate);
+    menu->setObjectName(QStringLiteral("textMateMenu"));
+    menu->addAction(tr("Import TextMate Grammar…"), this, [this] {
+        installSource(QFileDialog::getOpenFileName(this, tr("Import TextMate Grammar"), {},
+                      tr("TextMate grammars (*.tmLanguage.json *.tmLanguage *.plist)")), true);
+    });
+    menu->addAction(tr("Import TextMate Bundle…"), this, [this] {
+        installSource(QFileDialog::getExistingDirectory(this, tr("Import TextMate Bundle")), true);
+    });
+    textMate->setMenu(menu);
+    remove_ = new QPushButton(tr("Remove"), page);
+    remove_->setObjectName(QStringLiteral("removeInstalledPlugin"));
+    connect(remove_, &QPushButton::clicked, this, &PluginsSettingsPage::removeInstalled);
     settingsBox_ = new QGroupBox(tr("Plugin settings"), page);
     settingsForm_ = new QFormLayout(settingsBox_);
     settingsBox_->hide();
     auto* buttons = new QHBoxLayout;
-    buttons->addWidget(openFolder);
+    buttons->addWidget(folderButton);
     buttons->addWidget(install);
+    buttons->addWidget(textMate);
+    buttons->addWidget(remove_);
     buttons->addStretch(1);
     auto* layout = new QVBoxLayout(page);
     layout->addWidget(new QLabel(tr("Plugins add programming languages, commands, formatters, file templates, translations, "
@@ -105,11 +127,7 @@ QWidget* PluginsSettingsPage::createInstalledTab() {
     layout->addWidget(list_, 1);
     layout->addWidget(settingsBox_);
     layout->addLayout(buttons);
-    connect(openFolder, &QPushButton::clicked, this, [] {
-        const QString folder = PluginRegistry::userPluginDirectory();
-        QDir().mkpath(folder);
-        QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
-    });
+    connect(folderButton, &QPushButton::clicked, this, &PluginsSettingsPage::openFolder);
     connect(install, &QPushButton::clicked, this, &PluginsSettingsPage::installFromFolder);
     connect(list_, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item, int) {
         pendingEnabled_.insert(item->data(kPluginName, kIdRole).toString(), item->checkState(kPluginName) == Qt::Checked);
@@ -130,6 +148,7 @@ void PluginsSettingsPage::showPluginSettings() {
             plugin = &candidate;
         }
     }
+    remove_->setEnabled(plugin && !plugin->builtIn && QDir(plugin->directory).dirName() == id);
     settingsBox_->setVisible(plugin != nullptr && !plugin->settings.isEmpty());
     if (plugin == nullptr) {
         return;
@@ -184,14 +203,19 @@ void PluginsSettingsPage::apply() {
 }
 
 void PluginsSettingsPage::installFromFolder() {
-    const QString source = QFileDialog::getExistingDirectory(this, tr("Install Plugin from Folder"));
+    installSource(QFileDialog::getExistingDirectory(this, tr("Install Plugin from Folder")), false);
+}
+
+void PluginsSettingsPage::installSource(const QString& source, bool textMate) {
     if (source.isEmpty()) {
         return;
     }
-    inspectPluginFolder(this, source, [this, source](const std::optional<PluginInstallPlan>& plan, const QString& error) {
+    const auto inspect = textMate ? inspectTextMate : inspectPluginFolder;
+    inspect(this, source, [this, source, textMate](const std::optional<PluginInstallPlan>& plan, const QString& error) {
         if (!plan) {
-            QMessageBox::warning(this, tr("Install Plugin"),
-                                 tr("%1 has no valid plugin.json. %2").arg(QDir::toNativeSeparators(source), error));
+            const auto message = textMate ? tr("Could not import TextMate grammars from %1. %2")
+                                          : tr("%1 has no valid plugin.json. %2");
+            QMessageBox::warning(this, tr("Install Plugin"), message.arg(QDir::toNativeSeparators(source), error));
             return;
         }
         if (!plan->installedDigest.isEmpty()
@@ -205,6 +229,46 @@ void PluginsSettingsPage::installFromFolder() {
             }
         });
     });
+}
+
+void PluginsSettingsPage::removeInstalled() {
+    const auto* item = list_->currentItem();
+    if (!item || !remove_->isEnabled()) {
+        return;
+    }
+    const auto id = item->data(kPluginName, kIdRole).toString();
+    const auto name = item->text(kPluginName);
+    if (QMessageBox::question(this, tr("Remove Plugins"), tr("Remove %1?").arg(name)) != QMessageBox::Yes) {
+        return;
+    }
+    const MarketplaceEntry entry{id, name, {}, {}, {}, {}};
+    MarketplaceChange change{MarketplaceChange::Action::Remove, {}, {entry}};
+    runPluginChange(this, std::move(change), [this, id](const PluginReport& report) {
+        if (!report.failures.isEmpty()) {
+            QMessageBox::warning(this, tr("Remove Plugins"), report.failures.first());
+        } else if (!report.changed.isEmpty()) {
+            pendingEnabled_.remove(id);
+            pendingSettings_.remove(id);
+        }
+    });
+}
+
+void PluginsSettingsPage::openFolder() {
+    auto* watcher = new QFutureWatcher<QString>(this);
+    const auto token = std::make_shared<std::atomic_bool>(false);
+    BackgroundTasks::instance().watch(watcher, tr("Open Plugins Folder"), [token] { token->store(true); });
+    connect(watcher, &QObject::destroyed, [token] { token->store(true); });
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, token] {
+        watcher->deleteLater();
+        const auto path = watcher->future().takeResult();
+        if (!token->load() && (path.isEmpty() || !QDesktopServices::openUrl(QUrl::fromLocalFile(path)))) {
+            QMessageBox::warning(this, tr("Plugins"), tr("Could not open the plugins folder."));
+        }
+    });
+    watcher->setFuture(QtConcurrent::run(pluginFilePool(), [token] {
+        const auto folder = PluginRegistry::userPluginDirectory();
+        return !token->load() && !pluginLink(QFileInfo(folder)) && QDir().mkpath(folder) ? folder : QString();
+    }));
 }
 
 LanguagesSettingsPage::LanguagesSettingsPage(QWidget* parent)

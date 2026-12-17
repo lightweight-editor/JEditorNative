@@ -7,6 +7,7 @@
 class QCheckBox;
 class QFormLayout;
 class QGroupBox;
+class QPushButton;
 class QTableWidget;
 class QTreeWidget;
 
@@ -34,9 +35,13 @@ private:
     QWidget* createInstalledTab();
     void populate();
     void installFromFolder();
+    void installSource(const QString& source, bool textMate);
+    void removeInstalled();
+    void openFolder();
     void showPluginSettings();
 
     QTreeWidget* list_;
+    QPushButton* remove_ = nullptr;
     QGroupBox* settingsBox_ = nullptr;
     QFormLayout* settingsForm_ = nullptr;
     /// 還沒套用的外掛設定：外掛 → 鍵 → 值 / Plugin settings not yet applied: plugin → key → value.

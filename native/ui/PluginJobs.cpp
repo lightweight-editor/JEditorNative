@@ -6,12 +6,14 @@
 #include "core/Settings.h"
 #include "core/PluginRegistry.h"
 #include "syntax/RuleHighlighter.h"
+#include "syntax/TextMateImport.h"
 #include "ui/PluginCommands.h"
 #include "ui/SettingsDialog.h"
 #include "ui/Theme.h"
 
 #include <QCoreApplication>
 #include <QFutureWatcher>
+#include <QJsonObject>
 #include <QPointer>
 #include <QLocale>
 #include <QSet>
@@ -86,9 +88,17 @@ struct Update {
 bool hasLanguageChange(const PluginRegistry& registry, const QSet<QString>& touched) {
     for (const auto& id : touched) {
         const auto* plugin = registry.plugin(id);
-        if (plugin && (!plugin->languages.isEmpty() || !plugin->primaryLanguageServers.isEmpty()
-                       || !plugin->languageServers.isEmpty())) {
+        if (!plugin) {
+            continue;
+        }
+        if (!plugin->primaryLanguageServers.isEmpty() || !plugin->languageServers.isEmpty()) {
             return true;
+        }
+        for (const auto& item : plugin->languages) {
+            const auto language = item.toObject();
+            if (language.value("textMate").toString().isEmpty() || !language.value("servers").toArray().isEmpty()) {
+                return true;
+            }
         }
     }
     return false;
@@ -226,10 +236,16 @@ QString pluginCommandTitle(const QString& pluginId, const QString& title) {
     return currentTitles().value(pluginId).value(title, title);
 }
 
-void inspectPluginFolder(QObject* owner, const QString& source, PluginProbe done) {
+namespace {
+
+enum class SourceKind { Manifest, TextMate };
+
+void inspectSource(QObject* owner, const QString& source, SourceKind kind, PluginProbe done) {
     auto* watcher = new QFutureWatcher<ProbeResult>(owner);
     const auto token = std::make_shared<std::atomic_bool>(false);
-    BackgroundTasks::instance().watch(watcher, QObject::tr("Reading plugin manifest…"), [token] { token->store(true); });
+    const auto title = kind == SourceKind::TextMate ? QObject::tr("Reading TextMate grammars…")
+                                                    : QObject::tr("Reading plugin manifest…");
+    BackgroundTasks::instance().watch(watcher, title, [token] { token->store(true); });
     QObject::connect(watcher, &QObject::destroyed, [token] { token->store(true); });
     QObject::connect(watcher, &QFutureWatcherBase::finished, owner, [done = std::move(done), watcher, token] {
         watcher->deleteLater();
@@ -238,13 +254,25 @@ void inspectPluginFolder(QObject* owner, const QString& source, PluginProbe done
             done(result.plan, result.error);
         }
     });
-    watcher->setFuture(QtConcurrent::run(pluginFilePool(), [source, token] {
+    watcher->setFuture(QtConcurrent::run(pluginFilePool(), [source, token, kind] {
         ProbeResult result;
         if (!token->load()) {
-            result.plan = planPluginInstall(source, PluginRegistry::userPluginDirectory(), {}, &result.error);
+            const auto directory = PluginRegistry::userPluginDirectory();
+            result.plan = kind == SourceKind::TextMate ? planTextMateInstall(source, directory, *token, &result.error)
+                                                       : planPluginInstall(source, directory, {}, &result.error);
         }
         return result;
     }));
+}
+
+}  // namespace
+
+void inspectPluginFolder(QObject* owner, const QString& source, PluginProbe done) {
+    inspectSource(owner, source, SourceKind::Manifest, std::move(done));
+}
+
+void inspectTextMate(QObject* owner, const QString& source, PluginProbe done) {
+    inspectSource(owner, source, SourceKind::TextMate, std::move(done));
 }
 
 void runPluginChange(QObject* observer, PluginChange change, std::function<void(const PluginReport&)> done) {

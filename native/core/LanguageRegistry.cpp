@@ -112,11 +112,18 @@ void LanguageRegistry::rebuild(const QList<PluginInfo>& plugins) {
                 languages_[index] = language;
             }
             byId_.insert(language.id, index);
+            // 僅提供語法上色的套件不接管已有的語言。使用者仍可在狀態列選擇匯入的模式。
+            // A syntax-only bundle leaves existing language services in place. Its mode remains selectable.
+            const bool fallback = !language.textMate.file.isEmpty() && language.servers.isEmpty() && language.treeSitter.isEmpty();
             for (const QString& extension : language.extensions) {
-                byExtension_.insert(extension, index);
+                if (!fallback || !byExtension_.contains(extension)) {
+                    byExtension_.insert(extension, index);
+                }
             }
             for (const QString& filename : language.filenames) {
-                byFilename_.insert(filename, index);
+                if (!fallback || !byFilename_.contains(filename)) {
+                    byFilename_.insert(filename, index);
+                }
             }
         }
     }
@@ -131,12 +138,18 @@ QString LanguageRegistry::idForPath(const QString& path) const {
     const QFileInfo info(path);
     // 完整檔名優先（Dockerfile、requirements.txt），再看副檔名
     // The whole file name first (Dockerfile, requirements.txt), then the extension.
-    const auto byName = byFilename_.constFind(info.fileName().toLower());
+    const auto name = info.fileName().toLower();
+    const auto byName = byFilename_.constFind(name);
     if (byName != byFilename_.cend()) {
         return languages_[*byName].id;
     }
-    const auto bySuffix = byExtension_.constFind(info.suffix().toLower());
-    return bySuffix == byExtension_.cend() ? QString() : languages_[*bySuffix].id;
+    for (auto dot = name.indexOf(u'.'); dot >= 0; dot = name.indexOf(u'.', dot + 1)) {
+        const auto bySuffix = byExtension_.constFind(name.mid(dot + 1));
+        if (bySuffix != byExtension_.cend()) {
+            return languages_[*bySuffix].id;
+        }
+    }
+    return {};
 }
 
 }  // namespace je

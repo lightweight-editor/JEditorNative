@@ -91,6 +91,7 @@ jeditor_add_test(test_python_assist jeditor_ui)
 jeditor_add_test(test_plugins jeditor_syntax)
 jeditor_add_test(test_textmate jeditor_syntax)
 jeditor_add_test(test_textmate_editor jeditor_ui)
+jeditor_add_test(test_textmate_import jeditor_ui)
 jeditor_add_test(test_code_editor jeditor_ui)
 # 需要真正的語言伺服器；專案 .venv 裡有就用，否則跳過
 # Needs a real language server: the project's .venv is used when it has one; otherwise skipped.
