@@ -18,6 +18,11 @@ add_library(jeditor_core STATIC
     core/PathReference.cpp
     core/TextIndent.cpp
     core/RunConfig.cpp
+    core/GitGraph.cpp
+    core/LocalHistory.cpp
+    core/ConsoleInput.cpp
+    core/ProcessList.cpp
+    core/TestRunnerScript.cpp
     core/AnsiText.cpp
     core/JsonTranslator.cpp
     core/Packages.cpp
@@ -113,6 +118,10 @@ add_library(jeditor_ui STATIC
     ui/BreakpointDialog.cpp
     ui/PlotsPanel.cpp
     ui/RunConfigDialog.cpp
+    ui/GitLogPanel.cpp
+    ui/BreakpointsListDialog.cpp
+    ui/LocalHistoryDialog.cpp
+    ui/MainWindowTools.cpp
     ui/SettingsDialog.cpp
     ui/AdaptiveStyle.cpp
     ui/InterpreterPage.cpp

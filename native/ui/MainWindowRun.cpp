@@ -219,7 +219,7 @@ std::optional<RunCommand> MainWindow::commandFor(const RunConfig& config) {
 void MainWindow::runConfig(const RunConfig& config) {
     if (const std::optional<RunCommand> command = commandFor(config)) {
         // pytest 的設定交給測試執行器，結果會列成樹 / pytest configurations go to the test runner, which lists results as a tree.
-        if (config.kind == RunConfig::Kind::Pytest) {
+        if (isTestKind(config.kind)) {
             runPytest(config.name, *command);
             return;
         }
@@ -240,10 +240,21 @@ void MainWindow::debugConfig(const RunConfig& config) {
     launch.arguments = QProcess::splitCommand(config.parameters);
     if (config.kind == RunConfig::Kind::Module) {
         launch.module = config.target;
-    } else if (config.kind == RunConfig::Kind::Pytest) {
-        launch.module = QStringLiteral("pytest");
-        if (!config.target.isEmpty()) {
-            launch.arguments.prepend(config.target);
+    } else if (isTestKind(config.kind)) {
+        // 測試用和執行時相同的參數除錯：pytest 走 -m pytest，unittest／doctest 走內嵌的執行器
+        // Tests are debugged with the arguments they run with: pytest through -m pytest, unittest and
+        // doctest through the embedded runner.
+        const QStringList arguments = command->arguments;
+        const qsizetype module = arguments.indexOf(QStringLiteral("-m"));
+        if (module >= 0 && module + 1 < arguments.size()) {
+            launch.module = arguments[module + 1];
+            launch.arguments = arguments.mid(module + 2);
+        } else {
+            const qsizetype runner = std::find_if(arguments.cbegin(), arguments.cend(),
+                                                  [](const QString& a) { return a.endsWith(QStringLiteral(".py")); })
+                                     - arguments.cbegin();
+            launch.program = arguments.value(runner);
+            launch.arguments = arguments.mid(runner + 1);
         }
     } else {
         launch.program = QFileInfo(config.target).isAbsolute() ? config.target : QDir(projectRoot_).filePath(config.target);

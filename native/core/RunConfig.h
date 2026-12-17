@@ -12,7 +12,9 @@ namespace je {
 /// 一個執行設定，對應 PyCharm 的 Run Configuration（Python 腳本、模組或 pytest）。
 /// One run configuration, like PyCharm's: a Python script, a module or pytest.
 struct RunConfig {
-    enum class Kind { Script, Module, Pytest };
+    /// Tests 是 PyCharm 的「Python tests」：有 pytest 就用 pytest，否則用 unittest。
+    /// Tests is PyCharm's "Python tests": pytest when it is installed, otherwise unittest.
+    enum class Kind { Script, Module, Pytest, Unittest, Doctest, Tests };
 
     QString name;
     Kind kind = Kind::Script;
@@ -41,6 +43,8 @@ struct RunCommand {
 };
 
 QString runKindName(RunConfig::Kind kind);
+/// 這種設定跑的是測試（結果進 Tests 視窗）/ Whether this kind runs tests, whose results go to the Tests window.
+bool isTestKind(RunConfig::Kind kind);
 RunConfig::Kind runKindFromName(const QString& name);
 
 /// 由設定組出指令：相對路徑以專案根目錄為準，先套 .env 檔，再套設定裡的變數。
