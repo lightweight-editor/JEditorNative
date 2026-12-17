@@ -106,6 +106,7 @@ add_library(jeditor_syntax STATIC
     syntax/DocumentMirror.cpp
     syntax/EditorAnalysis.cpp
     syntax/EmbeddedCode.cpp
+    syntax/LanguageInjection.cpp
     syntax/Spelling.cpp
     syntax/SyntaxTree.cpp
     syntax/HighlightQuery.cpp

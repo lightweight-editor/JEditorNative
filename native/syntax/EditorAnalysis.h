@@ -1,5 +1,9 @@
 #pragma once
 
+#include "core/LanguageRegistry.h"
+#include "syntax/EmbeddedCode.h"
+#include "syntax/HighlightQuery.h"
+
 #include <QList>
 #include <QSet>
 #include <QString>
@@ -31,11 +35,17 @@ struct AnalysisSnapshot {
     std::shared_ptr<const HighlightRules> rules;
     QSet<QString> accepted;
     bool spelling = true;
+    bool injections = true;
+    QList<LanguageDefinition> languages;
 };
 
 struct EditorAnalysis {
     static constexpr int kMaxIssues = 100;
+    static constexpr int kMaxFragments = 256;
+    static constexpr int kMaxTokens = 512;
     QList<SpellingIssue> issues;
+    QList<EmbeddedCode> fragments;
+    QList<HighlightSpan> tokens;
 };
 
 EditorAnalysis analyzeEditor(const AnalysisSnapshot& input, std::stop_token stop = {});

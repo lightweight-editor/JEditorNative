@@ -1,5 +1,6 @@
 #include "syntax/EditorAnalysis.h"
 
+#include "syntax/LanguageInjection.h"
 #include "syntax/PythonNodes.h"
 #include "syntax/RuleHighlighter.h"
 #include "syntax/Spelling.h"
@@ -15,17 +16,17 @@ constexpr int kMinFence = 3;
 
 class Scanner {
 public:
-    Scanner(const AnalysisSnapshot& input, std::stop_token stop) : input_(input), stop_(stop) {}
+    Scanner(const AnalysisSnapshot& input, std::stop_token stop) : input_(input), stop_(stop), languages_(input.languages) {}
 
     EditorAnalysis scan() {
-        if (!input_.spelling || input_.text.size() > AnalysisSnapshot::kMaxChars || stop_.stop_requested()) {
+        if (input_.text.size() > AnalysisSnapshot::kMaxChars || stop_.stop_requested()) {
             return {};
         }
         if (input_.language == "python" && input_.tree) {
             python();
         } else if (input_.language == "markdown") {
             markdown();
-        } else if (input_.rules) {
+        } else if (input_.spelling && input_.rules) {
             byRules();
         }
         return std::move(result_);
@@ -33,8 +34,35 @@ public:
 
 private:
     void prose(int start, int end) {
+        if (!input_.spelling) {
+            return;
+        }
         const QStringView text(input_.text);
         checkSpelling(text.sliced(start, end - start), start, input_.accepted, result_.issues);
+    }
+
+    void addFragment(EmbeddedCode code, const QList<int>& offsets = {}) {
+        const auto room = EditorAnalysis::kMaxTokens - static_cast<int>(result_.tokens.size());
+        for (auto token : languages_.highlight(code.language, code.text, room, stop_)) {
+            token.start = code.start + (offsets.isEmpty() ? token.start : offsets[token.start]);
+            token.end = code.start + (offsets.isEmpty() ? token.end : offsets[token.end]);
+            result_.tokens.append(token);
+        }
+        result_.fragments.append(std::move(code));
+    }
+
+    bool injectString(TSNode node) {
+        if (!input_.injections || result_.fragments.size() >= EditorAnalysis::kMaxFragments) {
+            return false;
+        }
+        QList<int> offsets;
+        auto fragment = pythonFragment(input_.text, node, &offsets);
+        if (!fragment) {
+            return false;
+        }
+        const bool injected = !fragment->language.isEmpty();
+        addFragment(std::move(*fragment), offsets);
+        return injected;
     }
 
     void python() {
@@ -43,7 +71,7 @@ private:
             const TSNode node = ts_tree_cursor_current_node(&cursor);
             if (py::is(node, "comment") || py::is(node, "string_content")) {
                 prose(py::startOf(node), py::endOf(node));
-            } else if (ts_tree_cursor_goto_first_child(&cursor)) {
+            } else if (!(py::is(node, "string") && injectString(node)) && ts_tree_cursor_goto_first_child(&cursor)) {
                 continue;
             }
             while (!ts_tree_cursor_goto_next_sibling(&cursor)) {
@@ -58,6 +86,8 @@ private:
 
     void markdown() {
         QStringView fence;
+        QString language;
+        int first = 0;
         int start = 0;
         for (const auto line : QStringTokenizer(input_.text, u'\n')) {
             if (stop_.stop_requested()) {
@@ -67,6 +97,11 @@ private:
             const bool indent = line.startsWith(u"    ") || line.startsWith(u'\t');
             if (!fence.isEmpty()) {
                 if (!indent && body.startsWith(fence) && body.count(fence.front()) == body.size()) {
+                    if (input_.injections && start - first <= EmbeddedCode::kMaxChars
+                        && result_.fragments.size() < EditorAnalysis::kMaxFragments) {
+                        addFragment({EmbeddedCode::Host::Fence, first, start, fence.toString(), language,
+                                     input_.text.mid(first, start - first)});
+                    }
                     fence = {};
                 }
             } else if (!indent && (body.startsWith(u"```") || body.startsWith(u"~~~"))) {
@@ -75,6 +110,8 @@ private:
                     ++length;
                 }
                 fence = body.first(length);
+                first = start + static_cast<int>(line.size()) + 1;
+                language = languages_.fenceLanguage(body.sliced(length));
             } else if (!indent) {
                 prose(start, start + static_cast<int>(line.size()));
             }
@@ -100,6 +137,7 @@ private:
 
     const AnalysisSnapshot& input_;
     std::stop_token stop_;
+    EmbeddedLanguages languages_;
     EditorAnalysis result_;
 };
 
