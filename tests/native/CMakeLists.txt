@@ -67,3 +67,11 @@ set_tests_properties(test_debug_integration PROPERTIES
     TIMEOUT 180
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+
+jeditor_add_test(test_refactor jeditor_syntax)
+# 需要裝了 rope 的 Python；預設用專案的 .venv，沒有就跳過
+# Needs a Python with rope: the project's .venv by default; skipped without one.
+jeditor_add_test(test_refactor_integration jeditor_core)
+set_tests_properties(test_refactor_integration PROPERTIES
+    TIMEOUT 180
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")

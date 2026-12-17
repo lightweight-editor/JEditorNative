@@ -18,6 +18,8 @@ add_library(jeditor_core STATIC
     core/PathReference.cpp
     core/TextIndent.cpp
     core/RunConfig.cpp
+    core/RopeBridge.cpp
+    core/CodeInspection.cpp
     core/AnsiText.cpp
     core/JsonTranslator.cpp
     core/Packages.cpp
@@ -62,6 +64,7 @@ add_library(jeditor_syntax STATIC
     syntax/HighlightQuery.cpp
     syntax/TreeSitterHighlighter.cpp
     syntax/RuleHighlighter.cpp
+    syntax/PythonClassInfo.cpp
     syntax/SyntaxOutline.cpp
     syntax/SyntaxSelection.cpp
 )
