@@ -75,3 +75,8 @@ jeditor_add_test(test_refactor_integration jeditor_core)
 set_tests_properties(test_refactor_integration PROPERTIES
     TIMEOUT 180
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+# 需要 ruff（專案的 .venv 或 PATH），沒有就跳過 / Needs ruff (the project's .venv or PATH); skipped without it.
+jeditor_add_test(test_linter_integration jeditor_ui)
+set_tests_properties(test_linter_integration PROPERTIES
+    TIMEOUT 180
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JEDITOR_TEST_VENV_SCRIPTS};PATH=path_list_prepend:${_qt_bin}")

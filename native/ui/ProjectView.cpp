@@ -186,6 +186,7 @@ void ProjectView::addPathActions(QMenu* menu, const QString& path) {
     }
     menu->addSeparator();
     if (!isRoot) {
+        addRefactorActions(menu, path);
         menu->addAction(tr("Rename…"), this, [this, path] { renamePath(path); });
         menu->addAction(tr("Delete…"), this, [this, path] { deletePath(path); });
         menu->addAction(tr("Add to .gitignore"), this, [this, path] { addToGitIgnore(path); });
@@ -197,9 +198,50 @@ void ProjectView::addPathActions(QMenu* menu, const QString& path) {
     }
 }
 
+void ProjectView::addRefactorActions(QMenu* menu, const QString& path) {
+    QAction* copy = menu->addAction(tr("Copy…"), this, [this, path] { emit refactorRequested(QStringLiteral("copy"), path); });
+    copy->setShortcut(QKeySequence(Qt::Key_F5));
+    if (!isPythonModule(path)) {
+        return;
+    }
+    // 模組改名或搬移時由 rope 一併更新 import / rope updates the imports when a module is renamed or moved.
+    QMenu* refactor = menu->addMenu(tr("Refactor"));
+    refactor->addAction(tr("Rename Module (Update Imports)…"), this,
+                        [this, path] { emit refactorRequested(QStringLiteral("rename_module"), path); });
+    refactor->addAction(tr("Move Module…"), this, [this, path] { emit refactorRequested(QStringLiteral("move_module"), path); })
+        ->setShortcut(QKeySequence(Qt::Key_F6));
+    refactor->addAction(tr("Safe Delete…"), this, [this, path] { emit refactorRequested(QStringLiteral("safe_delete"), path); })
+        ->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Delete));
+}
+
+bool ProjectView::isPythonModule(const QString& path) {
+    const QFileInfo info(path);
+    return info.isDir() ? QFileInfo::exists(QDir(path).filePath(QStringLiteral("__init__.py"))) : isPythonFile(path);
+}
+
+bool ProjectView::handleRefactorKey(QKeyEvent* event, const QString& path) {
+    const Qt::KeyboardModifiers modifiers = event->modifiers() & ~Qt::KeypadModifier;
+    if (event->key() == Qt::Key_F5 && modifiers == Qt::NoModifier) {
+        emit refactorRequested(QStringLiteral("copy"), path);
+        return true;
+    }
+    if (event->key() == Qt::Key_F6 && modifiers == Qt::NoModifier && isPythonModule(path)) {
+        emit refactorRequested(QStringLiteral("move_module"), path);
+        return true;
+    }
+    if (event->key() == Qt::Key_Delete && modifiers == Qt::AltModifier && isPythonModule(path)) {
+        emit refactorRequested(QStringLiteral("safe_delete"), path);
+        return true;
+    }
+    return false;
+}
+
 void ProjectView::keyPressEvent(QKeyEvent* event) {
     const QString path = selectedPath();
     if (!path.isEmpty() && pathKey(path) != pathKey(root_)) {
+        if (handleRefactorKey(event, path)) {
+            return;
+        }
         if (event->key() == Qt::Key_Delete && event->modifiers() == Qt::NoModifier) {
             deletePath(path);
             return;

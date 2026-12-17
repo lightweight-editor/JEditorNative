@@ -38,6 +38,7 @@ class ProblemsPanel;
 class EditingTools;
 class PlotsPanel;
 class ProjectView;
+class RefactorIntegration;
 class StructurePanel;
 class TestsPanel;
 class TodoPanel;
@@ -253,6 +254,10 @@ private:
     // (MainWindowEdit.cpp).
     void createEditingTools();
     EditingTools* editing_ = nullptr;
+
+    // 重構與程式碼整理（MainWindowRefactor.cpp）/ Refactoring and code clean-up (MainWindowRefactor.cpp).
+    void createRefactoring();
+    RefactorIntegration* refactor_ = nullptr;
 };
 
 }  // namespace je

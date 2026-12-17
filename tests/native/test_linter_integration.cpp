@@ -1,0 +1,82 @@
+#include "core/LanguageServers.h"
+#include "ui/CodeEditor.h"
+#include "ui/EditorLsp.h"
+#include "ui/LinterLsp.h"
+#include "ui/LspManager.h"
+#include "ui/RefactorIntegration.h"
+
+#include <QFile>
+#include <QTemporaryDir>
+#include <QtTest>
+
+namespace {
+
+constexpr int kTimeoutMs = 60000;
+
+QString writeFile(const QTemporaryDir& dir, const QString& name, const QByteArray& text) {
+    QFile file(dir.filePath(name));
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(text);
+    }
+    return dir.filePath(name);
+}
+
+bool hasCode(const QList<je::Diagnostic>& diagnostics, const QString& code) {
+    return std::any_of(diagnostics.cbegin(), diagnostics.cend(), [&code](const je::Diagnostic& d) { return d.code == code; });
+}
+
+}  // namespace
+
+class TestLinterIntegration : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase() {
+        if (je::findProgram("ruff", {}).isEmpty()) {
+            QSKIP("ruff is not on PATH");
+        }
+    }
+
+    void ruffDiagnosticsAndFixesJoinThePrimaryServers() {
+        QTemporaryDir dir;
+        const QString path = writeFile(dir, "a.py", "import os\nimport sys\n\nprint(sys.argv)\n");
+        je::LspManager manager;
+        manager.setProjectRoot(dir.path());
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        je::EditorLsp lsp(&editor, &manager);
+        // ruff 的 F401（沒用到的 import）和主要伺服器的診斷合在一起 / ruff's F401 joins the primary server's diagnostics.
+        QTRY_VERIFY_WITH_TIMEOUT(hasCode(manager.diagnostics(path), "F401"), kTimeoutMs);
+        auto* linter = editor.findChild<je::LinterLsp*>(QString(), Qt::FindDirectChildrenOnly);
+        QVERIFY(linter != nullptr && linter->isReady());
+        QList<je::CodeActionEntry> actions;
+        bool answered = false;
+        linter->requestCodeActions({{0, 0}, {0, 9}}, QJsonArray(), [&](const QList<je::CodeActionEntry>& found) {
+            actions = found;
+            answered = true;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(answered, kTimeoutMs);
+        QVERIFY(!actions.isEmpty());
+    }
+
+    void optimizeImportsSortsAndRemovesUnusedOnes() {
+        QTemporaryDir dir;
+        const QString path = writeFile(dir, "b.py", "import sys\nimport os\nimport json\n\nprint(sys.argv, json.dumps(1))\n");
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        QWidget window;
+        je::RefactorIntegration::Hooks hooks;
+        hooks.projectRoot = [&dir] { return dir.path(); };
+        hooks.lspFor = [](je::CodeEditor*) { return nullptr; };
+        je::RefactorIntegration refactor(&window, hooks);
+        refactor.optimizeImports(&editor);
+        QTRY_COMPARE_WITH_TIMEOUT(editor.currentText(), QString("import json\nimport sys\n\nprint(sys.argv, json.dumps(1))\n"),
+                                  kTimeoutMs);
+        // 一次編輯就能復原 / One edit, undone in one step.
+        editor.undo();
+        QCOMPARE(editor.currentText(), QString("import sys\nimport os\nimport json\n\nprint(sys.argv, json.dumps(1))\n"));
+    }
+};
+
+QTEST_MAIN(TestLinterIntegration)
+#include "test_linter_integration.moc"

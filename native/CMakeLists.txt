@@ -119,6 +119,11 @@ add_library(jeditor_ui STATIC
     ui/SettingsDialog.cpp
     ui/LinterLsp.cpp
     ui/EditorLspRefactor.cpp
+    ui/RefactorDialogs.cpp
+    ui/RefactorIntegration.cpp
+    ui/RefactorFiles.cpp
+    ui/RefactorCleanup.cpp
+    ui/MainWindowRefactor.cpp
     ui/AdaptiveStyle.cpp
     ui/InterpreterPage.cpp
     i18n/i18n.qrc

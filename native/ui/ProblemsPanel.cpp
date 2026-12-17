@@ -4,7 +4,10 @@
 #include "ui/Theme.h"
 
 #include <QDir>
+#include <QComboBox>
+#include <QHBoxLayout>
 #include <QHeaderView>
+#include <QToolButton>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -19,6 +22,9 @@ constexpr int kPathRole = Qt::UserRole + 1;
 constexpr int kLineRole = Qt::UserRole + 2;
 constexpr int kColumnRole = Qt::UserRole + 3;
 constexpr int kRefreshDelayMs = 100;
+constexpr int kScopeProject = 0;
+constexpr int kScopeFile = 1;
+constexpr int kScopeInspection = 2;
 
 QString severityName(DiagnosticSeverity severity) {
     switch (severity) {
@@ -37,10 +43,26 @@ QString severityName(DiagnosticSeverity severity) {
 }  // namespace
 
 ProblemsPanel::ProblemsPanel(LspManager* manager, QWidget* parent)
-    : QWidget(parent), manager_(manager), tree_(new QTreeWidget(this)) {
+    : QWidget(parent), manager_(manager), tree_(new QTreeWidget(this)), scope_(new QComboBox(this)) {
+    scope_->addItem(tr("Project Errors"), kScopeProject);
+    scope_->addItem(tr("Current File"), kScopeFile);
+    scope_->addItem(tr("Inspection Results"), kScopeInspection);
+    auto* inspect = new QToolButton(this);
+    inspect->setText(tr("Inspect Code"));
+    inspect->setToolTip(tr("Run ruff and basedpyright over the whole project (Alt+Shift+I)"));
+    inspect->setAutoRaise(true);
+    auto* bar = new QHBoxLayout;
+    bar->setContentsMargins(4, 2, 4, 2);
+    bar->addWidget(scope_);
+    bar->addWidget(inspect);
+    bar->addStretch(1);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addLayout(bar);
     layout->addWidget(tree_);
+    connect(scope_, &QComboBox::currentIndexChanged, this, &ProblemsPanel::scheduleRefresh);
+    connect(inspect, &QToolButton::clicked, this, &ProblemsPanel::inspectRequested);
     tree_->setColumnCount(3);
     tree_->setHeaderLabels({tr("Problem"), tr("Source"), tr("Line")});
     tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -61,16 +83,44 @@ void ProblemsPanel::scheduleRefresh() {
     });
 }
 
+void ProblemsPanel::setCurrentFile(const QString& path) {
+    currentFile_ = path;
+    if (scope_->currentData().toInt() == kScopeFile) {
+        scheduleRefresh();
+    }
+}
+
+void ProblemsPanel::setInspectionResults(const ProblemsByFile& problems) {
+    inspection_ = problems;
+    scope_->setCurrentIndex(scope_->findData(kScopeInspection));
+    scheduleRefresh();
+}
+
+ProblemsByFile ProblemsPanel::problemsInScope() const {
+    const int scope = scope_->currentData().toInt();
+    if (scope == kScopeInspection) {
+        return inspection_;
+    }
+    ProblemsByFile problems;
+    for (const QString& path : manager_->diagnosedPaths()) {
+        if (scope == kScopeProject || pathKey(path) == pathKey(currentFile_)) {
+            problems.insert(path, manager_->diagnostics(path));
+        }
+    }
+    return problems;
+}
+
 void ProblemsPanel::refresh() {
     tree_->clear();
     const Theme& theme = currentTheme();
     const QDir root(manager_->projectRoot());
-    QStringList paths = manager_->diagnosedPaths();
+    const ProblemsByFile problems = problemsInScope();
+    QStringList paths = problems.keys();
     paths.sort(Qt::CaseInsensitive);
     int errors = 0;
     int warnings = 0;
     for (const QString& path : paths) {
-        QList<Diagnostic> diagnostics = manager_->diagnostics(path);
+        QList<Diagnostic> diagnostics = problems.value(path);
         std::stable_sort(diagnostics.begin(), diagnostics.end(), [](const Diagnostic& left, const Diagnostic& right) {
             return left.range.start.line < right.range.start.line;
         });
@@ -94,7 +144,10 @@ void ProblemsPanel::refresh() {
         }
     }
     tree_->expandAll();
-    emit countsChanged(errors, warnings);
+    // 狀態列的數字一律是整個專案的；其他範圍只影響清單 / The status-bar counts are always project-wide.
+    if (scope_->currentData().toInt() == kScopeProject) {
+        emit countsChanged(errors, warnings);
+    }
 }
 
 void ProblemsPanel::onItemActivated(QTreeWidgetItem* item) {

@@ -19,6 +19,7 @@
 #include "ui/AppearanceMenu.h"
 #include "ui/ElidingLabel.h"
 #include "ui/ProjectView.h"
+#include "ui/RefactorIntegration.h"
 #include "ui/StructurePanel.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/RunPanel.h"
@@ -233,8 +234,11 @@ void MainWindow::createMenus() {
 void MainWindow::createFileMenu() {
     QMenu* file = menuBar()->addMenu(tr("&File"));
     addAction(file, tr("New File…"), QKeySequence(), [this] { newFile(); });
-    addAction(file, tr("Open File…"), QKeySequence::Open, [this] { openFileDialog(); });
-    addAction(file, tr("Open Folder…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_O), [this] { openFolderDialog(); });
+    // PyCharm 的 Ctrl+O 是覆寫方法、Ctrl+Alt+O 是整理 import，所以開檔不綁快捷鍵（可在鍵盤配置加回）
+    // In PyCharm Ctrl+O overrides methods and Ctrl+Alt+O optimizes imports, so opening has no
+    // shortcut (the Keymap page can add one back).
+    addAction(file, tr("Open File…"), QKeySequence(), [this] { openFileDialog(); });
+    addAction(file, tr("Open Folder…"), QKeySequence(), [this] { openFolderDialog(); });
     QMenu* recent = file->addMenu(tr("Open Recent"));
     connect(recent, &QMenu::aboutToShow, this, [this, recent] { populateRecentProjects(recent); });
     addAction(file, tr("Recent Projects…"), QKeySequence(), [this] { recentProjectsPopup(); });
@@ -343,9 +347,12 @@ void MainWindow::createCodeMenus() {
     addAction(code, tr("Quick Documentation"), QKeySequence(Qt::CTRL | Qt::Key_Q), onLsp(&EditorLsp::showDocumentation));
     addAction(code, tr("Reformat Code"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L), onLsp(&EditorLsp::format));
     addCodeIntelligenceActions(code);
+    createRefactoring();
+    refactor_->addCodeActions(code);
 
     QMenu* refactor = menuBar()->addMenu(tr("&Refactor"));
     addAction(refactor, tr("Rename…"), QKeySequence(Qt::SHIFT | Qt::Key_F6), onLsp(&EditorLsp::rename));
+    refactor_->addRefactorActions(refactor);
 }
 
 void MainWindow::createRunMenu() {
