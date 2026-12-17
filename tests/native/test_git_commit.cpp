@@ -1,5 +1,6 @@
 #include "GitFixture.h"
 #include "core/GitCommit.h"
+#include "core/GitHistory.h"
 
 #include <QStandardPaths>
 
@@ -173,6 +174,18 @@ private slots:
         QVERIFY2(result.ok, qPrintable(result.output));
         QCOMPARE(temp.git({"ls-tree", "--name-only", "HEAD"}).trimmed(), "new.txt");
         QCOMPARE(temp.git({"diff", "--cached", "--name-only"}).trimmed(), "other.txt");
+    }
+
+    void affectedFilesPreserveBothRenamePaths() {
+        TestRepo temp;
+        temp.init();
+        temp.git({"restore", "."});
+        temp.git({"mv", "example.txt", "移動 [1].txt"});
+        temp.git({"commit", "-m", "rename"});
+        const auto files = je::readAffectedFiles(temp.context(), "HEAD");
+        QVERIFY2(files.error.isEmpty(), qPrintable(files.error));
+        QCOMPARE(files.paths, QStringList({"移動 [1].txt"}));
+        QCOMPARE(files.oldPaths, QStringList({"example.txt"}));
     }
 
     void failedCommitNeverStagesTheSelection() {

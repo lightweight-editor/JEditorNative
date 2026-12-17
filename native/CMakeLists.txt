@@ -30,6 +30,7 @@ add_library(jeditor_core STATIC
     core/GitCommit.cpp
     core/GitPatch.cpp
     core/GitWorker.cpp
+    core/GitHistory.cpp
     core/GitGraph.cpp
     core/LocalHistory.cpp
     core/ConsoleInput.cpp

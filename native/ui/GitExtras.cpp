@@ -2,6 +2,8 @@
 
 #include "core/Comparison.h"
 #include "core/GitParse.h"
+#include "core/GitHistory.h"
+#include "core/GitPatch.h"
 #include "core/Settings.h"
 #include "core/GitRepository.h"
 #include "ui/CodeEditor.h"
@@ -15,6 +17,11 @@
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QInputDialog>
+#include <QLineEdit>
+#include <QListView>
+#include <QShortcut>
+#include <QStringListModel>
+#include <QVBoxLayout>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPointer>
@@ -32,6 +39,31 @@ namespace {
 constexpr int kShortHashLength = 7;
 constexpr int kAuthorLength = 12;
 constexpr int kHistoryLimit = 500;
+
+void filterAffectedFiles(const std::shared_ptr<AffectedFiles>& files, const std::shared_ptr<QList<int>>& mapping,
+                         QStringListModel* model, QLineEdit* search, const QString& text) {
+    using Result = std::pair<QStringList, QList<int>>;
+    auto* watcher = new QFutureWatcher<Result>(search);
+    QObject::connect(watcher, &QFutureWatcher<Result>::finished, search, [watcher, model, mapping, search, text] {
+        watcher->deleteLater();
+        if (search->text() != text) {
+            return;
+        }
+        const auto result = watcher->result();
+        *mapping = result.second;
+        model->setStringList(result.first);
+    });
+    watcher->setFuture(QtConcurrent::run([files, text] {
+        Result result;
+        for (int row = 0; row < files->labels.size(); ++row) {
+            if (files->labels.at(row).contains(text, Qt::CaseInsensitive)) {
+                result.first.append(files->labels.at(row));
+                result.second.append(row);
+            }
+        }
+        return result;
+    }));
+}
 
 QString annotationFor(const BlameLine& line) {
     if (line.commit.isEmpty() || line.uncommitted()) {
@@ -82,8 +114,9 @@ void GitExtras::addActions(QMenu* menu) {
                     onEditor([this](CodeEditor* editor) { showHistory(editor->filePath()); }));
     menu->addAction(tr("Compare with Branch…"), this, onEditor([this](CodeEditor* editor) { compareWithBranch(editor); }));
     menu->addAction(tr("Compare with Revision…"), this, onEditor([this](CodeEditor* editor) { compareWithRevision(editor); }));
-    menu->addAction(tr("Rollback Lines at Caret"), this,
+    auto* rollback = menu->addAction(tr("Rollback Lines at Caret"), this,
                     onEditor([this](CodeEditor* editor) { rollbackLines(editor, editor->textCursor().blockNumber()); }));
+    rollback->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Z));
     QAction* next = menu->addAction(tr("Next Change"), this, onEditor([this](CodeEditor* editor) { jumpToChange(editor, 1); }));
     next->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_Down));
     QAction* previous =
@@ -146,12 +179,19 @@ void GitExtras::showHistory(const QString& absolutePath) {
     if (!requireRepository() || relative.isEmpty()) {
         return;
     }
-    repository_->run({QStringLiteral("log"), QStringLiteral("--follow"), QStringLiteral("-n"), QString::number(kHistoryLimit),
+    repository_->run({QStringLiteral("--literal-pathspecs"), QStringLiteral("log"), QStringLiteral("--follow"), QStringLiteral("-n"), QString::number(kHistoryLimit),
                       QStringLiteral("--date=short"), QStringLiteral("--format=%H%x00%h%x00%an%x00%ad%x00%s"),
                       QStringLiteral("--"), relative},
                      GitRepository::Lane::Read, this, [this, relative](bool ok, const QByteArray& output, const QString&) {
                          const QList<GitCommitInfo> commits = ok ? parseGitLog(output) : QList<GitCommitInfo>();
                          auto* dialog = new QuickOpenDialog(window_, tr("History of %1").arg(relative));
+                         dialog->setObjectName("gitFileHistory");
+                         connect(repository_, &GitRepository::rootChanged, dialog, &QDialog::reject);
+                         auto* all = new QShortcut(QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_A), dialog);
+                         connect(all, &QShortcut::activated, dialog, [dialog] {
+                             dialog->setProperty("allAffected", true);
+                             static_cast<QDialog*>(dialog)->accept();
+                         });
                          QList<QuickItem> items;
                          for (const GitCommitInfo& commit : commits) {
                              items.append({commit.shortHash + QStringLiteral("  ") + commit.subject,
@@ -160,7 +200,13 @@ void GitExtras::showHistory(const QString& absolutePath) {
                          dialog->setKeepOrder(true);
                          dialog->setItems(std::move(items));
                          connect(dialog, &QuickOpenDialog::chosen, this,
-                                 [this, relative](const QVariant& value) { showCommitDiff(value.toString(), relative); });
+                                 [this, relative, dialog](const QVariant& value) {
+                             if (dialog->property("allAffected").toBool()) {
+                                 showAffectedFiles(value.toString());
+                             } else {
+                                 showCommitDiff(value.toString(), relative);
+                             }
+                         });
                          dialog->popup();
                      });
 }
@@ -237,23 +283,90 @@ void GitExtras::compareWithRevision(CodeEditor* editor) {
                      });
 }
 
-void GitExtras::showCommitDiff(const QString& hash, const QString& relative) {
-    // 依序取「上一版」與「這一版」的內容，再加上統一格式差異；檔案在上一版不存在時左邊是空的
-    // Fetch the parent's and this commit's content, then the unified diff; when the parent lacks the
-    // file, the left side is empty.
-    const QString shortHash = hash.left(kShortHashLength);
-    const auto read = [](const QByteArray& output) { return QString::fromUtf8(output).replace(QStringLiteral("\r\n"), QStringLiteral("\n")); };
-    repository_->run({QStringLiteral("show"), hash + QStringLiteral("^:") + relative}, GitRepository::Lane::Read, this,
-                     [this, hash, relative, shortHash, read](bool, const QByteArray& before, const QString&) {
-        repository_->run({QStringLiteral("show"), hash + u':' + relative}, GitRepository::Lane::Read, this,
-                         [this, hash, relative, shortHash, read, before](bool, const QByteArray& after, const QString&) {
-            repository_->run({QStringLiteral("show"), QStringLiteral("--format=%h %an %ad%n%n%s%n"), hash, QStringLiteral("--"), relative},
-                             GitRepository::Lane::Read, this,
-                             [this, relative, shortHash, read, before, after](bool, const QByteArray& unified, const QString&) {
-                                 showSideBySideDiff(window_, tr("%1 at %2").arg(relative, shortHash), tr("Before %1").arg(shortHash),
-                                                    read(before), shortHash, read(after), QString::fromUtf8(unified));
-                             });
+bool GitExtras::prepareWrite(QObject* context, std::function<void()> retry) {
+    return repository_->prepareWrite(context, saveAll_, std::move(retry));
+}
+
+void GitExtras::showAffectedFiles(const QString& hash) {
+    if (hash.isEmpty() || !requireRepository()) {
+        return;
+    }
+    auto files = std::make_shared<AffectedFiles>();
+    repository_->runTask(GitRepository::Lane::Read, this, [files, hash](const GitContext& ctx) {
+        *files = readAffectedFiles(ctx, hash);
+    }, [this, files, hash] {
+        if (!files->error.isEmpty()) {
+            emit message(files->error);
+            return;
+        }
+        auto* dialog = new QDialog(window_);
+        dialog->setObjectName("gitAffectedFiles");
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->setWindowTitle(tr("All Affected Files — %1").arg(hash.left(kShortHashLength)));
+        dialog->resize(620, 480);
+        auto* layout = new QVBoxLayout(dialog);
+        auto* search = new QLineEdit(dialog);
+        search->setPlaceholderText(tr("Filter affected files"));
+        search->setClearButtonEnabled(true);
+        auto* list = new QListView(dialog);
+        list->setUniformItemSizes(true);
+        auto* model = new QStringListModel(files->labels, list);
+        list->setModel(model);
+        list->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        layout->addWidget(search);
+        layout->addWidget(list, 1);
+        connect(repository_, &GitRepository::rootChanged, dialog, &QDialog::reject);
+        auto mapping = std::make_shared<QList<int>>();
+        connect(search, &QLineEdit::textChanged, dialog, [files, mapping, model, search](const QString& text) {
+            filterAffectedFiles(files, mapping, model, search, text);
         });
+        connect(list, &QListView::activated, this, [this, hash, files, mapping](const QModelIndex& index) {
+            const int row = mapping->isEmpty() ? index.row() : mapping->value(index.row(), -1);
+            if (row >= 0 && row < files->paths.size()) {
+                showCommitDiff(hash, files->paths.at(row), files->oldPaths.at(row));
+            }
+        });
+        dialog->show();
+        search->setFocus();
+    });
+}
+
+void GitExtras::showCommitDiff(const QString& hash, const QString& relative, const QString& original) {
+    struct Content {
+        QString before;
+        QString after;
+        QString unified;
+        QString error;
+    };
+    auto content = std::make_shared<Content>();
+    repository_->runTask(GitRepository::Lane::Read, this, [content, hash, relative, original](const GitContext& ctx) {
+        const auto previous = original.isEmpty() ? relative : original;
+        const auto read = [](const QByteArray& output) {
+            return QString::fromUtf8(output).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        };
+        const auto before = runGitWorker(ctx, {"cat-file", "blob", hash + "^:" + previous}, {}, kMaxGitPatchBytes);
+        const auto after = runGitWorker(ctx, {"cat-file", "blob", hash + u':' + relative}, {}, kMaxGitPatchBytes);
+        QStringList args{"--literal-pathspecs", "show", "--diff-merges=first-parent", "--format=%h %an %ad%n%n%s%n",
+                         hash, "--", relative};
+        if (!original.isEmpty()) {
+            args.append(original);
+        }
+        const auto unified = runGitWorker(ctx, args, {}, kMaxGitPatchBytes);
+        if (!unified.ok || (!before.ok && !after.ok) || before.data.contains('\0') || after.data.contains('\0')) {
+            content->error = tr("Unable to preview this file as text.");
+            return;
+        }
+        content->before = read(before.data);
+        content->after = read(after.data);
+        content->unified = read(unified.data);
+    }, [this, relative, hash, content] {
+        if (!content->error.isEmpty()) {
+            emit message(content->error);
+            return;
+        }
+        const auto shortHash = hash.left(kShortHashLength);
+        showSideBySideDiff(window_, tr("%1 at %2").arg(relative, shortHash), tr("Before %1").arg(shortHash),
+                           content->before, shortHash, content->after, content->unified);
     });
 }
 

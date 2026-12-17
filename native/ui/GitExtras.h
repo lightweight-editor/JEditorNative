@@ -28,6 +28,8 @@ public:
     void addActions(QMenu* menu);
 
     void toggleAnnotations(CodeEditor* editor);
+    void showAffectedFiles(const QString& hash);
+    bool prepareWrite(QObject* context, std::function<void()> retry);
     void showHistory(const QString& absolutePath);
     void showSideBySide(const QString& absolutePath, const QString& currentText, const QString& unifiedText);
     void jumpToChange(CodeEditor* editor, int direction);
@@ -36,7 +38,7 @@ public:
     void unstash();
     void cloneRepository();
     /// 某個提交裡一個檔案的並排差異 / The side-by-side diff of one file in a commit.
-    void showCommitDiff(const QString& hash, const QString& relative);
+    void showCommitDiff(const QString& hash, const QString& relative, const QString& original = {});
     /// 目前的檔案和某個分支或某個版本比較 / Compare the current file with a branch or a revision.
     void compareWithBranch(CodeEditor* editor);
     void compareWithRevision(CodeEditor* editor);

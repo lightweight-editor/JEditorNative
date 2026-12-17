@@ -1,6 +1,8 @@
 #include "ui/GitLogPanel.h"
 
 #include "core/GitRepository.h"
+#include "core/GitHistory.h"
+#include "core/GitCommit.h"
 #include "ui/GitExtras.h"
 #include "ui/Theme.h"
 #include "ui/UiMetrics.h"
@@ -12,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QLocale>
@@ -37,6 +40,8 @@ constexpr int kFilterDelayMs = 400;
 constexpr int kHashRole = Qt::UserRole + 1;
 constexpr int kRowRole = Qt::UserRole + 2;
 constexpr int kPathRole = Qt::UserRole + 3;
+constexpr int kOldPathRole = Qt::UserRole + 4;
+constexpr int kFilesPreviewLimit = 300;
 constexpr int kLaneDesignWidth = 14;
 constexpr int kNodeDesignSize = 7;
 constexpr int kRefPadding = 4;
@@ -160,6 +165,8 @@ void GitLogPanel::buildUi() {
     bar->addWidget(path_, 1);
     bar->addWidget(refresh);
     list_ = new QTreeWidget(this);
+    list_->setObjectName("gitLogCommits");
+    list_->installEventFilter(this);
     list_->setHeaderLabels({tr("Subject"), tr("Author"), tr("Date"), tr("Hash")});
     list_->setRootIsDecorated(false);
     list_->setUniformRowHeights(true);
@@ -169,6 +176,8 @@ void GitLogPanel::buildUi() {
     details_ = new QPlainTextEdit(this);
     details_->setReadOnly(true);
     files_ = new QListWidget(this);
+    files_->installEventFilter(this);
+    details_->installEventFilter(this);
     auto* side = new QSplitter(Qt::Vertical, this);
     side->addWidget(files_);
     side->addWidget(details_);
@@ -197,7 +206,11 @@ void GitLogPanel::buildUi() {
     connect(files_, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
         const QString hash = hashAt(list_->currentItem());
         if (!hash.isEmpty()) {
-            extras_->showCommitDiff(hash, item->data(kPathRole).toString());
+            if (item->data(kPathRole).isValid()) {
+                extras_->showCommitDiff(hash, item->data(kPathRole).toString(), item->data(kOldPathRole).toString());
+            } else {
+                extras_->showAffectedFiles(hash);
+            }
         }
     });
 }
@@ -327,18 +340,84 @@ void GitLogPanel::showDetails(QTreeWidgetItem* item) {
                              details_->setPlainText(QString::fromUtf8(output));
                          }
                      });
-    repository_->run({QStringLiteral("-c"), QStringLiteral("core.quotepath=false"), QStringLiteral("show"),
-                      QStringLiteral("--name-status"), QStringLiteral("--format="), hash},
-                     GitRepository::Lane::Read, this, [this, hash](bool ok, const QByteArray& output, const QString&) {
-                         if (!ok || hashAt(list_->currentItem()) != hash) {
-                             return;
-                         }
-                         for (const QString& line : QString::fromUtf8(output).split(u'\n', Qt::SkipEmptyParts)) {
-                             const QStringList parts = line.split(u'\t');
-                             auto* file = new QListWidgetItem(QStringLiteral("%1  %2").arg(parts.value(0).left(1), parts.mid(1).join(QStringLiteral(" → "))), files_);
-                             file->setData(kPathRole, parts.last());
-                         }
-                     });
+    auto files = std::make_shared<AffectedFiles>();
+    repository_->runTask(GitRepository::Lane::Read, this, [files, hash](const GitContext& ctx) {
+        *files = readAffectedFiles(ctx, hash);
+    }, [this, files, hash] {
+        if (hashAt(list_->currentItem()) != hash) {
+            return;
+        }
+        files_->clear();
+        if (!files->error.isEmpty()) {
+            emit message(files->error);
+            return;
+        }
+        for (int i = 0; i < files->labels.size() && i < kFilesPreviewLimit; ++i) {
+            auto* item = new QListWidgetItem(files->labels.at(i), files_);
+            item->setData(kPathRole, files->paths.at(i));
+            item->setData(kOldPathRole, files->oldPaths.at(i));
+        }
+        if (files->labels.size() > kFilesPreviewLimit) {
+            files_->addItem(tr("Show All Affected Files"));
+        }
+    });
+}
+
+bool GitLogPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress) {
+        return QWidget::eventFilter(watched, event);
+    }
+    const auto* key = static_cast<QKeyEvent*>(event);
+    const auto chord = key->keyCombination();
+    const bool all = chord == (Qt::ALT | Qt::SHIFT | Qt::Key_A);
+    const bool branch = watched == list_ && chord == (Qt::CTRL | Qt::ALT | Qt::Key_N);
+    const bool reword = watched == list_ &&
+        (chord == QKeyCombination(Qt::Key_F2) || chord == (Qt::SHIFT | Qt::Key_F6));
+    if (!all && !branch && !reword) {
+        return QWidget::eventFilter(watched, event);
+    }
+    event->accept();
+    const auto hash = hashAt(list_->currentItem());
+    if (event->type() == QEvent::KeyPress && !hash.isEmpty() && !key->isAutoRepeat()) {
+        if (all) {
+            extras_->showAffectedFiles(hash);
+        } else if (branch) {
+            createBranchAt(hash);
+        } else {
+            rewordCommit(hash);
+        }
+    }
+    return true;
+}
+
+void GitLogPanel::rewordCommit(const QString& hash) {
+    const auto expected = repository_->checkpoint();
+    if (hash != expected.head || expected.operation != GitOperation::None) {
+        emit message(tr("Only the current HEAD commit can be reworded here."));
+        return;
+    }
+    repository_->run({"show", "-s", "--format=%B", hash}, GitRepository::Lane::Read, this,
+                     [this, expected, hash](bool ok, const QByteArray& output, const QString& error) {
+        if (!ok || repository_->checkpoint() != expected) {
+            emit message(error);
+            return;
+        }
+        const auto previous = QString::fromUtf8(output).trimmed();
+        const auto text = QInputDialog::getMultiLineText(this, tr("Reword Commit"),
+            tr("Replace the message for %1 and rewrite its commit ID").arg(hash.left(kShortHashDisplay)), previous).trimmed();
+        if (text.isEmpty() || text == previous || repository_->checkpoint() != expected) {
+            return;
+        }
+        const GitCommitRequest request{hash, expected.branch, {}, text, true};
+        auto result = std::make_shared<GitCommitResult>();
+        repository_->runTask(GitRepository::Lane::Write, this, [result, request](const GitContext& ctx) {
+            *result = applyGitSelection(ctx, request);
+        }, [this, result] {
+            emit repository_->commandFinished(result->ok, tr("Reword Commit"), result->output);
+            repository_->scheduleRefresh();
+            reload();
+        });
+    });
 }
 
 void GitLogPanel::showContextMenu(const QPoint& position) {
@@ -349,6 +428,9 @@ void GitLogPanel::showContextMenu(const QPoint& position) {
     }
     const QString shortHash = item->text(kHashColumn);
     QMenu menu(this);
+    menu.addAction(tr("Show All Affected Files"), this, [this, hash] { extras_->showAffectedFiles(hash); });
+    auto* reword = menu.addAction(tr("Reword Commit"), this, [this, hash] { rewordCommit(hash); });
+    reword->setEnabled(hash == repository_->status().headOid);
     menu.addAction(tr("Copy Revision Number"), this, [hash] { QGuiApplication::clipboard()->setText(hash); });
     menu.addSeparator();
     menu.addAction(tr("Checkout Revision '%1'").arg(shortHash), this, [this, hash] {
@@ -363,16 +445,29 @@ void GitLogPanel::showContextMenu(const QPoint& position) {
     for (const QString& mode : {QStringLiteral("soft"), QStringLiteral("mixed"), QStringLiteral("hard")}) {
         reset->addAction(mode, this, [this, hash, mode] { resetTo(hash, mode); });
     }
+    connect(repository_, &GitRepository::rootChanged, &menu, &QMenu::close);
     menu.exec(list_->viewport()->mapToGlobal(position));
 }
 
 void GitLogPanel::runOnCommit(const QString& title, const QStringList& arguments) {
-    repository_->runCommand(title, arguments, {}, [this](bool) { reload(); });
+    if (!extras_->prepareWrite(this, [this, title, arguments, hash = hashAt(list_->currentItem())] {
+            if (hash == hashAt(list_->currentItem())) {
+                runOnCommit(title, arguments);
+            }
+        })) {
+        return;
+    }
+    repository_->runCommand(title, arguments, {}, [guard = QPointer(this)](bool) {
+        if (guard) {
+            guard->reload();
+        }
+    });
 }
 
 void GitLogPanel::createBranchAt(const QString& hash) {
+    const auto expected = repository_->checkpoint();
     const QString name = QInputDialog::getText(this, tr("New Branch"), tr("Branch name:")).trimmed();
-    if (!name.isEmpty()) {
+    if (!name.isEmpty() && expected == repository_->checkpoint()) {
         runOnCommit(tr("New Branch"), {QStringLiteral("checkout"), QStringLiteral("-b"), name, hash});
     }
 }

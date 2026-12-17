@@ -1,6 +1,10 @@
 #include "GitFixture.h"
 #include "core/GitRepository.h"
 #include "ui/CommitPanel.h"
+#include "ui/GitExtras.h"
+#include "ui/GitLogPanel.h"
+#include <QLineEdit>
+#include <QTreeWidget>
 
 #include <QComboBox>
 #include <QAbstractItemModelTester>
@@ -141,6 +145,84 @@ private slots:
         QCOMPARE(temp.git({"diff", "--cached"}), staged);
         QCOMPARE(temp.git({"show", "HEAD:example.txt"}), "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN\n");
         QVERIFY(temp.git({"diff", "--", "example.txt"}).contains("+extra"));
+    }
+
+    void logShortcutShowsAllAffectedFilesAndFiltersWithoutAPathspec() {
+        TestRepo temp;
+        temp.init();
+        je::GitRepository repo;
+        QWidget window;
+        je::GitExtras extras(&window, &repo, [] { return nullptr; }, {}, {});
+        je::GitLogPanel log(&repo, &extras, &window);
+        repo.setProjectRoot(temp.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(!repo.status().headOid.isEmpty(), 10000);
+        window.show();
+        log.show();
+        auto* list = log.findChild<QTreeWidget*>("gitLogCommits");
+        QTRY_VERIFY_WITH_TIMEOUT(list && list->currentItem(), 10000);
+        QTest::keyClick(list, Qt::Key_A, Qt::AltModifier | Qt::ShiftModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QDialog*>("gitAffectedFiles"), 10000);
+        auto* dialog = window.findChild<QDialog*>("gitAffectedFiles");
+        auto* files = dialog->findChild<QListView*>();
+        auto* filter = dialog->findChild<QLineEdit*>();
+        QVERIFY(files && filter);
+        QCOMPARE(files->model()->rowCount(), 2);
+        filter->setText("other");
+        QTRY_COMPARE(files->model()->rowCount(), 1);
+        QVERIFY(files->model()->index(0, 0).data().toString().endsWith("other.txt"));
+        dialog->close();
+    }
+
+    void fileHistoryShortcutIncludesSiblings() {
+        TestRepo temp;
+        temp.init();
+        je::GitRepository repo;
+        QWidget window;
+        je::GitExtras extras(&window, &repo, [] { return nullptr; }, {}, {});
+        repo.setProjectRoot(temp.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(!repo.status().headOid.isEmpty(), 10000);
+        window.show();
+        extras.showHistory(temp.dir.filePath("example.txt"));
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QDialog*>("gitFileHistory"), 10000);
+        auto* history = window.findChild<QDialog*>("gitFileHistory");
+        auto* files = history->findChild<QListWidget*>();
+        QTRY_VERIFY(files && files->currentItem());
+        auto* search = history->findChild<QLineEdit*>();
+        QVERIFY(search);
+        QTest::keyClick(search, Qt::Key_A, Qt::AltModifier | Qt::ShiftModifier);
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QDialog*>("gitAffectedFiles"), 10000);
+        auto* dialog = window.findChild<QDialog*>("gitAffectedFiles");
+        QCOMPARE(dialog->findChild<QListView*>()->model()->rowCount(), 2);
+        dialog->close();
+    }
+
+    void pendingSaveResumesTheOriginalCommitOnlyOnce() {
+        TestRepo temp;
+        temp.init();
+        je::GitRepository repo;
+        je::CommitPanel panel(&repo);
+        repo.setProjectRoot(temp.dir.path());
+        auto* button = panel.findChild<QPushButton*>("commitButton");
+        auto* message = panel.findChild<QPlainTextEdit*>("commitMessage");
+        QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), 10000);
+        std::function<void()> resume;
+        int saves = 0;
+        panel.setSaveAll([&resume, &saves](std::function<void()> callback) {
+            if (++saves > 1) {
+                return true;
+            }
+            resume = std::move(callback);
+            return false;
+        });
+        message->setPlainText("saved");
+        QSignalSpy done(&repo, &je::GitRepository::commandFinished);
+        button->click();
+        QVERIFY(resume);
+        resume();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 30000);
+        QVERIFY2(done.at(0).first().toBool(), qPrintable(done.at(0).at(2).toString()));
+        QCOMPARE(temp.git({"log", "-1", "--format=%s"}).trimmed(), "saved");
+        QCOMPARE(saves, 2);
     }
 
     void pendingCommitCannotConsumeANewerMessage() {

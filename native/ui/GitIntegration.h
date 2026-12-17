@@ -67,6 +67,8 @@ private:
     void showBranches();
     void showBranchList(const QList<GitBranch>& branches);
     void checkout(const QString& name, bool remote, const QList<GitBranch>& branches);
+    void moveSelectedLines();
+    void renameBranch(const QString& branch);
     void newBranch();
     void push();
     void pull();

@@ -23,6 +23,8 @@
 #include <QPointer>
 #include <QStringDecoder>
 #include <QScrollBar>
+#include <QShortcut>
+#include <QTextBlock>
 #include <QToolButton>
 
 #include <algorithm>
@@ -110,7 +112,9 @@ void GitIntegration::createMenu(QMenuBar* menuBar) {
     add(tr("Fetch"), {}, [this] { fetch(); });
     menu->addSeparator();
     add(tr("Add File to VCS"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_A)}, [this] { addCurrentFile(); });
-    add(tr("Rollback File…"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Z)}, [this] { rollbackCurrentFile(); });
+    add(tr("Rollback File…"), {}, [this] { rollbackCurrentFile(); });
+    add(tr("Move Lines to Another Changelist…"), {QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_M)},
+        [this] { moveSelectedLines(); });
     add(tr("Show Diff"), {}, [this] {
         const QString path = currentFileInRepository();
         if (!path.isEmpty()) {
@@ -145,6 +149,32 @@ QWidget* GitIntegration::statusWidget() const {
 
 void GitIntegration::setProjectRoot(const QString& root) {
     repository_->setProjectRoot(root);
+}
+
+void GitIntegration::moveSelectedLines() {
+    const QPointer<CodeEditor> target = hooks_.currentEditor();
+    if (!target || !requireRepository()) {
+        return;
+    }
+    const QString path = target->filePath();
+    const auto relative = repository_->relativePath(path);
+    const auto cursor = target->textCursor();
+    const int first = cursor.selectionStart();
+    const int end = cursor.selectionEnd();
+    const int revision = target->document()->revision();
+    if (relative.isEmpty() || !repository_->prepareWrite(this, hooks_.saveAll,
+            [this, target, path, first, end, revision] {
+        if (target && target == hooks_.currentEditor() && target->filePath() == path &&
+            target->document()->revision() == revision && target->textCursor().selectionStart() == first &&
+            target->textCursor().selectionEnd() == end) {
+            moveSelectedLines();
+        }
+    })) {
+        return;
+    }
+    const auto* doc = target->document();
+    commitPanel_->moveChangedLines(relative, doc->findBlock(first).blockNumber() + 1,
+                                   doc->findBlock(qMax(first, end - 1)).blockNumber() + 1);
 }
 
 void GitIntegration::attachEditor(CodeEditor* editor) {
@@ -198,6 +228,18 @@ void GitIntegration::showBranches() {
 
 void GitIntegration::showBranchList(const QList<GitBranch>& branches) {
     auto* dialog = new QuickOpenDialog(window_, tr("Git branches"));
+    connect(repository_, &GitRepository::rootChanged, dialog, &QDialog::reject);
+    auto* create = new QShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_N), dialog);
+    connect(create, &QShortcut::activated, this, [this, dialog] {
+        dialog->reject();
+        newBranch();
+    });
+    auto* rename = new QShortcut(dialog);
+    rename->setKeys({QKeySequence(Qt::Key_F2), QKeySequence(Qt::SHIFT | Qt::Key_F6)});
+    connect(rename, &QShortcut::activated, dialog, [dialog] {
+        dialog->setProperty("renameBranch", true);
+        static_cast<QDialog*>(dialog)->accept();
+    });
     QList<QuickItem> items{{tr("New Branch…"), QString(), QVariantList{static_cast<int>(BranchEntry::New), QString()}}};
     for (const GitBranch& branch : branches) {
         const QString detail = branch.current ? tr("current") : branch.remote ? tr("remote") : branch.upstream;
@@ -206,9 +248,15 @@ void GitIntegration::showBranchList(const QList<GitBranch>& branches) {
     }
     dialog->setKeepOrder(true);
     dialog->setItems(std::move(items));
-    connect(dialog, &QuickOpenDialog::chosen, this, [this, branches](const QVariant& data) {
+    connect(dialog, &QuickOpenDialog::chosen, this, [this, branches, dialog](const QVariant& data) {
         const QVariantList entry = data.toList();
         const auto kind = static_cast<BranchEntry>(entry.value(0).toInt());
+        if (dialog->property("renameBranch").toBool()) {
+            if (kind == BranchEntry::Local) {
+                renameBranch(entry.value(1).toString());
+            }
+            return;
+        }
         if (kind == BranchEntry::New) {
             newBranch();
         } else {
@@ -242,14 +290,24 @@ void GitIntegration::checkout(const QString& name, bool remote, const QList<GitB
     repository_->runCommand(tr("Checkout %1").arg(target), arguments);
 }
 
+void GitIntegration::renameBranch(const QString& branch) {
+    const auto expected = repository_->checkpoint();
+    const auto name = QInputDialog::getText(window_, tr("Rename Local Branch"), tr("Branch name:"),
+                                            QLineEdit::Normal, branch).trimmed();
+    if (!name.isEmpty() && name != branch && expected == repository_->checkpoint()) {
+        repository_->runCommand(tr("Rename Local Branch"), {"branch", "-m", "--", branch, name});
+    }
+}
+
 void GitIntegration::newBranch() {
     if (!requireRepository()) {
         return;
     }
     bool accepted = false;
+    const auto expected = repository_->checkpoint();
     const QString name = QInputDialog::getText(window_, tr("New Branch"), tr("Branch name:"), QLineEdit::Normal,
                                                QString(), &accepted).trimmed();
-    if (accepted && !name.isEmpty()) {
+    if (accepted && !name.isEmpty() && expected == repository_->checkpoint()) {
         repository_->runCommand(tr("New branch %1").arg(name), {QStringLiteral("switch"), QStringLiteral("-c"), name});
     }
 }

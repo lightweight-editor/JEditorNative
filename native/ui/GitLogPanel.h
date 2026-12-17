@@ -43,6 +43,7 @@ signals:
     void message(const QString& text);
 
 protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void showEvent(QShowEvent* event) override;
 
 private:
@@ -54,6 +55,7 @@ private:
     void showDetails(QTreeWidgetItem* item);
     void showContextMenu(const QPoint& position);
     void runOnCommit(const QString& title, const QStringList& arguments);
+    void rewordCommit(const QString& hash);
     void createBranchAt(const QString& hash);
     void resetTo(const QString& hash, const QString& mode);
     QString hashAt(QTreeWidgetItem* item) const;
