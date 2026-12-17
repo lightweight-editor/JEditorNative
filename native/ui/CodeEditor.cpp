@@ -109,6 +109,20 @@ QTextEdit::ExtraSelection underline(QTextDocument* document, int start, int end,
 
 CodeEditor::CodeEditor(QWidget* parent)
     : QPlainTextEdit(parent), lineNumberArea_(new LineNumberArea(this)), mirror_(new DocumentMirror(document(), this)) {
+    initialize();
+}
+
+CodeEditor::CodeEditor(CodeEditor* primary, QWidget* parent)
+    : QPlainTextEdit(parent), lineNumberArea_(new LineNumberArea(this)), mirror_(primary->mirror_), primary_(primary) {
+    // 共用同一份文件：上色格式存在文件的區塊裡，所以第二個檢視不必自己上色
+    // Share the document: colouring lives in its blocks, so the second view needs no highlighter.
+    setDocument(primary->document());
+    primary->views_.append(this);
+    primary->syncViews();
+    initialize();
+}
+
+void CodeEditor::initialize() {
     setFont(editorFont());
     setLineWrapMode(QPlainTextEdit::NoWrap);
     setTabStopDistance(fontMetrics().horizontalAdvance(u' ') * kIndentWidth);
@@ -119,7 +133,9 @@ CodeEditor::CodeEditor(QWidget* parent)
         }
     });
     setFrameShape(QFrame::NoFrame);
-    folding_ = new FoldingController(this);
+    // 摺疊是區塊的可見性，屬於文件：分割檢視沿用主要編輯器的摺疊
+    // Folding is block visibility, which belongs to the document: a split view uses the primary's folds.
+    folding_ = primary_ != nullptr ? primary_->folding_ : new FoldingController(this);
     multiCursor_ = new MultiCursor(this);
     applyTheme();
     connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &CodeEditor::applyTheme);
@@ -136,7 +152,82 @@ CodeEditor::CodeEditor(QWidget* parent)
     refreshExtraSelections();
 }
 
-CodeEditor::~CodeEditor() = default;
+CodeEditor::~CodeEditor() {
+    // 分割檢視借用這裡的文件與鏡像，必須先刪 / Split views borrow this document and mirror, so they go first.
+    const QList<QPointer<CodeEditor>> views = views_;
+    for (const QPointer<CodeEditor>& view : views) {
+        delete view.data();
+    }
+}
+
+QList<CodeEditor*> CodeEditor::secondaryViews() const {
+    QList<CodeEditor*> result;
+    for (const QPointer<CodeEditor>& view : views_) {
+        if (view != nullptr) {
+            result.append(view);
+        }
+    }
+    return result;
+}
+
+void CodeEditor::syncViews() {
+    for (CodeEditor* view : secondaryViews()) {
+        view->filePath_ = filePath_;
+        view->languageId_ = languageId_;
+        view->syntaxTree_ = syntaxTree_;
+        view->lineEnding_ = lineEnding_;
+        view->encodingName_ = encodingName_;
+        view->lineNumberArea_->update();
+    }
+}
+
+void CodeEditor::addViewportPainter(ViewportPainter painter, bool underText) {
+    (underText ? underlays_ : overlays_).append(std::move(painter));
+    viewport()->update();
+}
+
+void CodeEditor::setRunColumnWidth(int width) {
+    if (width != runColumnWidth_) {
+        runColumnWidth_ = width;
+        refreshViewportMargins();
+        lineNumberArea_->update();
+    }
+}
+
+int CodeEditor::runColumnLeft() const {
+    return lineNumberArea_->width() - kLineNumberPadding - FoldingController::kMarkerWidth - runColumnWidth_;
+}
+
+void CodeEditor::setLineNumbersVisible(bool visible) {
+    if (visible != lineNumbersVisible_) {
+        lineNumbersVisible_ = visible;
+        refreshViewportMargins();
+        lineNumberArea_->update();
+    }
+}
+
+void CodeEditor::setBottomPanel(QWidget* panel) {
+    bottomPanel_ = panel;
+    panel->setParent(this);
+    refreshViewportMargins();
+}
+
+int CodeEditor::bottomPanelHeight() const {
+    return bottomPanel_ != nullptr && !bottomPanel_->isHidden() ? bottomPanel_->sizeHint().height() : 0;
+}
+
+void CodeEditor::refreshViewportMargins() {
+    updateLineNumberAreaWidth();
+    const QRect area = contentsRect();
+    const int bottom = bottomPanelHeight();
+    lineNumberArea_->setGeometry(QRect(area.left(), area.top(), lineNumberAreaWidth(), area.height() - bottom));
+    if (bottomPanel_ != nullptr) {
+        // 緊貼在文字區底下、水平捲軸上面，寬度和行號區加文字區一樣
+        // Right under the text area and above the horizontal scroll bar, as wide as gutter plus text.
+        const QRect text = viewport()->geometry();
+        bottomPanel_->setGeometry(QRect(area.left(), text.bottom() + 1, text.right() + 1 - area.left(), bottom));
+    }
+}
 
 void CodeEditor::setCompleter(QCompleter* completer) {
     completer_ = completer;
@@ -260,6 +351,10 @@ bool CodeEditor::save(QString* error) {
 }
 
 bool CodeEditor::saveAs(const QString& path, QString* error) {
+    // 分割檢視存檔就是存主要編輯器的文件 / Saving a split view saves the primary editor's document.
+    if (primary_ != nullptr) {
+        return primary_->saveAs(path, error);
+    }
     if (path.isEmpty()) {
         if (error != nullptr) {
             *error = tr("No file name");
@@ -296,6 +391,7 @@ bool CodeEditor::saveAs(const QString& path, QString* error) {
     }
     document()->setModified(false);
     rememberDiskState();
+    syncViews();
     emit saved(filePath_);
     return true;
 }
@@ -308,6 +404,7 @@ void CodeEditor::setFilePath(const QString& path) {
         setupSyntax();
     }
     rememberDiskState();
+    syncViews();
     emit pathChanged(filePath_);
 }
 
@@ -317,6 +414,10 @@ void CodeEditor::setLanguage(const QString& languageId) {
 }
 
 void CodeEditor::setupSyntax() {
+    // 語法樹與上色屬於主要編輯器 / The syntax tree and colouring belong to the primary editor.
+    if (primary_ != nullptr) {
+        return;
+    }
     delete highlighter_;
     highlighter_ = nullptr;
     delete syntaxTree_;
@@ -327,6 +428,7 @@ void CodeEditor::setupSyntax() {
         syntaxTree_ = new SyntaxTree(mirror_, grammar, this);
         highlighter_ = new TreeSitterHighlighter(document(), syntaxTree_, query, currentTheme().tokens);
         folding_->scheduleUpdate();
+        syncViews();
         return;
     }
     // 沒有 Tree-sitter 文法的語言用外掛的正規表示式規則；規則是所有分頁共用的
@@ -335,6 +437,7 @@ void CodeEditor::setupSyntax() {
         highlighter_ = new RuleHighlighter(document(), std::move(rules), currentTheme().tokens);
     }
     folding_->scheduleUpdate();
+    syncViews();
 }
 
 int CodeEditor::positionAt(const LspPosition& position) const {
@@ -567,8 +670,8 @@ void CodeEditor::updateBracketMatch() {
 
 int CodeEditor::lineNumberAreaWidth() const {
     const int digits = std::max(kMinimumDigits, static_cast<int>(QString::number(blockCount()).size()));
-    return annotationWidth_ + kLineNumberPadding * 2 + fontMetrics().horizontalAdvance(u'9') * digits
-           + FoldingController::kMarkerWidth;
+    const int numbers = lineNumbersVisible_ ? fontMetrics().horizontalAdvance(u'9') * digits : 0;
+    return annotationWidth_ + kLineNumberPadding * 2 + numbers + runColumnWidth_ + FoldingController::kMarkerWidth;
 }
 
 void CodeEditor::setAnnotations(const QStringList& perLine) {
@@ -624,7 +727,7 @@ void CodeEditor::lineNumberAreaMenu(QContextMenuEvent* event) {
 }
 
 void CodeEditor::updateLineNumberAreaWidth() {
-    setViewportMargins(lineNumberAreaWidth(), 0, 0, 0);
+    setViewportMargins(lineNumberAreaWidth(), 0, 0, bottomPanelHeight());
 }
 
 void CodeEditor::updateLineNumberArea(const QRect& rect, int dy) {
@@ -640,8 +743,7 @@ void CodeEditor::updateLineNumberArea(const QRect& rect, int dy) {
 
 void CodeEditor::resizeEvent(QResizeEvent* event) {
     QPlainTextEdit::resizeEvent(event);
-    const QRect area = contentsRect();
-    lineNumberArea_->setGeometry(QRect(area.left(), area.top(), lineNumberAreaWidth(), area.height()));
+    refreshViewportMargins();
 }
 
 void CodeEditor::paintLineNumbers(QPaintEvent* event) {
@@ -655,6 +757,7 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
     int bottom = top + qRound(blockBoundingRect(block).height());
     // 行號右邊留一欄畫摺疊標記 / A column right of the numbers holds the fold markers.
     const int width = lineNumberArea_->width() - kLineNumberPadding - FoldingController::kMarkerWidth;
+    const int numbersRight = width - runColumnWidth_;
     while (block.isValid() && top <= event->rect().bottom()) {
         if (block.isVisible() && bottom >= event->rect().top()) {
             if (block.blockNumber() < annotations_.size()) {
@@ -663,9 +766,11 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
                                  annotations_[block.blockNumber()]);
             }
             paintBreakpoint(painter, block.blockNumber(), top);
-            painter.setPen(block.blockNumber() == currentBlock ? theme.lineNumberCurrent : theme.lineNumber);
-            painter.drawText(0, top, width, fontMetrics().height(), Qt::AlignRight,
-                             QString::number(block.blockNumber() + 1));
+            if (lineNumbersVisible_) {
+                painter.setPen(block.blockNumber() == currentBlock ? theme.lineNumberCurrent : theme.lineNumber);
+                painter.drawText(0, top, numbersRight, fontMetrics().height(), Qt::AlignRight,
+                                 QString::number(block.blockNumber() + 1));
+            }
             paintLineChange(painter, block.blockNumber(), top, bottom);
             for (const GutterPainter& extra : std::as_const(gutterPainters_)) {
                 extra(painter, block.blockNumber(), QRect(0, top, lineNumberArea_->width(), bottom - top));
@@ -686,8 +791,12 @@ void CodeEditor::setBreakpointStore(BreakpointStore* store) {
             lineNumberArea_->update();
         }
     });
-    // 中斷點跟著文字走：每次編輯都把這個檔的行號平移
-    // Breakpoints stay with their text: every edit shifts this file's lines.
+    // 中斷點跟著文字走：每次編輯都把這個檔的行號平移（只由主要編輯器做，分割檢視不重複）
+    // Breakpoints stay with their text: every edit shifts this file's lines (the primary does it;
+    // a split view must not shift them twice).
+    if (primary_ != nullptr) {
+        return;
+    }
     connect(mirror_, &DocumentMirror::changed, this, [this](const DocumentChange& change) {
         if (breakpoints_ == nullptr || filePath_.isEmpty()) {
             return;
@@ -733,6 +842,12 @@ void CodeEditor::lineNumberAreaPressed(QMouseEvent* event) {
             emit annotationClicked(line);
         }
         return;
+    }
+    if (runColumnClick_ && point.x() >= markerLeft - runColumnWidth_ && point.x() < markerLeft) {
+        const int line = lineAtGutterY(point.y());
+        if (line >= 0 && runColumnClick_(line, lineNumberArea_->mapToGlobal(point))) {
+            return;
+        }
     }
     if (point.x() >= markerLeft && point.x() < markerLeft + FoldingController::kMarkerWidth) {
         const int line = lineAtGutterY(point.y());
@@ -1263,11 +1378,20 @@ void CodeEditor::mousePressEvent(QMouseEvent* event) {
 }
 
 void CodeEditor::paintEvent(QPaintEvent* event) {
+    if (!underlays_.isEmpty()) {
+        QPainter under(viewport());
+        for (const ViewportPainter& paint : std::as_const(underlays_)) {
+            paint(under, event->rect());
+        }
+    }
     QPlainTextEdit::paintEvent(event);
-    if (!folding_->hasFolds() && !multiCursor_->isActive()) {
+    if (!folding_->hasFolds() && !multiCursor_->isActive() && overlays_.isEmpty()) {
         return;
     }
     QPainter painter(viewport());
+    for (const ViewportPainter& paint : std::as_const(overlays_)) {
+        paint(painter, event->rect());
+    }
     paintFoldPlaceholders(painter);
     multiCursor_->paint(painter);
 }

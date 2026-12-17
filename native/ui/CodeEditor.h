@@ -36,7 +36,37 @@ public:
     static constexpr int kIndentWidth = 4;
 
     explicit CodeEditor(QWidget* parent = nullptr);
+    /// 分割畫面：同一份文件的第二個檢視。文件、鏡像、語法樹、上色與摺疊都屬於 primary；
+    /// 游標、捲動、行號區與標示是這個檢視自己的。primary 關閉時一併刪除。
+    /// A split view: a second view of the same document. The document, mirror, syntax tree, colouring
+    /// and folds belong to primary; the caret, scrolling, gutter and marks are this view's own. It is
+    /// deleted together with primary.
+    explicit CodeEditor(CodeEditor* primary, QWidget* parent = nullptr);
     ~CodeEditor() override;
+
+    /// 分割檢視的主要編輯器；本身就是主要編輯器時為空 / The primary editor of a split view, or null for a primary.
+    CodeEditor* primaryEditor() const { return primary_; }
+    bool isSecondaryView() const { return primary_ != nullptr; }
+    QList<CodeEditor*> secondaryViews() const;
+
+    /// 額外的繪製：underText 為真時畫在文字底下（參考線），否則畫在上面（嵌入提示）。
+    /// Extra painting: under the text when underText is set (guides), over it otherwise (inlay hints).
+    using ViewportPainter = std::function<void(QPainter& painter, const QRect& exposed)>;
+    void addViewportPainter(ViewportPainter painter, bool underText);
+    /// 行號與摺疊標記之間的執行標記欄 / The run-marker column between the numbers and the fold markers.
+    void setRunColumnWidth(int width);
+    int runColumnWidth() const { return runColumnWidth_; }
+    int runColumnLeft() const;
+    using GutterClickHandler = std::function<bool(int line, const QPoint& globalPos)>;
+    void setRunColumnClickHandler(GutterClickHandler handler) { runColumnClick_ = std::move(handler); }
+    void setLineNumbersVisible(bool visible);
+    /// 編輯器底下的一列（導覽列），佔用捲動區的下緣 / A bar under the text (breadcrumbs), taken from the viewport's bottom.
+    void setBottomPanel(QWidget* panel);
+    void refreshViewportMargins();
+    // 視覺輔助在編輯器外面畫，需要這幾個幾何資訊 / The visual aids paint from outside and need this geometry.
+    using QPlainTextEdit::blockBoundingGeometry;
+    using QPlainTextEdit::contentOffset;
+    using QPlainTextEdit::firstVisibleBlock;
 
     /// 讀入檔案（UTF-8，不合法時改用系統編碼），保留換行與 BOM 以便原樣存回。
     /// Load a file (UTF-8, or the system encoding when it is not valid UTF-8), remembering its line
@@ -171,6 +201,9 @@ protected:
     void insertFromMimeData(const QMimeData* source) override;
 
 private:
+    void initialize();
+    void syncViews();
+    int bottomPanelHeight() const;
     bool readDiskText(const QString& path, QString* text, QString* error);
     QString decode(QByteArray bytes);
     void rememberDiskState();
@@ -199,6 +232,14 @@ private:
 
     QWidget* lineNumberArea_;
     DocumentMirror* mirror_;
+    QPointer<CodeEditor> primary_;
+    QList<QPointer<CodeEditor>> views_;
+    QList<ViewportPainter> underlays_;
+    QList<ViewportPainter> overlays_;
+    int runColumnWidth_ = 0;
+    GutterClickHandler runColumnClick_;
+    bool lineNumbersVisible_ = true;
+    QPointer<QWidget> bottomPanel_;
     SyntaxTree* syntaxTree_ = nullptr;
     QSyntaxHighlighter* highlighter_ = nullptr;
     QPointer<QCompleter> completer_;

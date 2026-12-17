@@ -36,10 +36,11 @@ bool isIdentifierText(const QString& text) {
 
 }  // namespace
 
-EditorLsp::EditorLsp(CodeEditor* editor, LspManager* manager)
+EditorLsp::EditorLsp(CodeEditor* editor, LspManager* manager, EditorLsp* owner)
     : QObject(editor),
       editor_(editor),
       manager_(manager),
+      owner_(owner),
       completer_(new QCompleter(this)),
       model_(new QStandardItemModel(this)),
       autoCompleteTimer_(new QTimer(this)) {
@@ -58,11 +59,14 @@ EditorLsp::EditorLsp(CodeEditor* editor, LspManager* manager)
     autoCompleteTimer_->setInterval(kAutoCompleteDelayMs);
     connect(autoCompleteTimer_, &QTimer::timeout, this, [this] { requestCompletion(false); });
 
-    connect(editor_->mirror(), &DocumentMirror::changed, this, &EditorLsp::onChanged);
-    connect(editor_->mirror(), &DocumentMirror::reset, this, &EditorLsp::onReset);
-    connect(editor_, &CodeEditor::saved, this, &EditorLsp::onSaved);
-    // 檔案在專案樹裡改名：對伺服器而言和另存新檔一樣 / A rename in the project tree is a Save As to the server.
-    connect(editor_, &CodeEditor::pathChanged, this, &EditorLsp::onSaved);
+    // 被動連結不同步文件：同一份文件由 owner 負責 / A passive link does not sync: the owner owns the document.
+    if (owner_ == nullptr) {
+        connect(editor_->mirror(), &DocumentMirror::changed, this, &EditorLsp::onChanged);
+        connect(editor_->mirror(), &DocumentMirror::reset, this, &EditorLsp::onReset);
+        connect(editor_, &CodeEditor::saved, this, &EditorLsp::onSaved);
+        // 檔案在專案樹裡改名：對伺服器而言和另存新檔一樣 / A rename in the project tree is a Save As to the server.
+        connect(editor_, &CodeEditor::pathChanged, this, &EditorLsp::onSaved);
+    }
     connect(editor_, &CodeEditor::typed, this, &EditorLsp::onTyped);
     connect(editor_, &CodeEditor::completionShortcut, this, [this] { requestCompletion(true); });
     connect(editor_, &CodeEditor::hoverRequested, this, &EditorLsp::onHover);
@@ -80,8 +84,10 @@ EditorLsp::EditorLsp(CodeEditor* editor, LspManager* manager)
     attach(manager_->clientFor(editor_->languageId()));
     // 第二個伺服器（Python 的 ruff）跟著同一個編輯器；它的修正經由這裡送到視窗
     // The second server (ruff for Python) follows the same editor; its fixes reach the window through here.
-    auto* linter = new LinterLsp(editor_, manager_);
-    connect(linter, &LinterLsp::workspaceEditRequested, this, &EditorLsp::workspaceEditRequested);
+    if (owner_ == nullptr) {
+        auto* linter = new LinterLsp(editor_, manager_);
+        connect(linter, &LinterLsp::workspaceEditRequested, this, &EditorLsp::workspaceEditRequested);
+    }
     editor_->setDiagnostics(manager_->diagnostics(editor_->filePath()));
     setupSignatureHelp();
 }
@@ -91,6 +97,9 @@ EditorLsp::~EditorLsp() {
 }
 
 bool EditorLsp::ready() const {
+    if (owner_ != nullptr) {
+        return client_ != nullptr && client_ == owner_->client_ && owner_->ready();
+    }
     return client_ != nullptr && client_->isReady() && opened_;
 }
 
@@ -115,6 +124,9 @@ void EditorLsp::attach(LspClient* client) {
     }
     client_ = client;
     opened_ = false;
+    if (owner_ != nullptr) {
+        return;
+    }
     if (client->isReady()) {
         openDocument();
     } else {
@@ -124,6 +136,9 @@ void EditorLsp::attach(LspClient* client) {
 }
 
 QJsonObject EditorLsp::documentId() const {
+    if (owner_ != nullptr) {
+        return owner_->documentId();
+    }
     return {{"uri", pathToUri(openedPath_)}};
 }
 
