@@ -1,49 +1,132 @@
 #include "core/PluginMarketplace.h"
 
-#include "core/ProcessCleanup.h"
-
+#include "core/BackgroundTasks.h"
 #include "core/PluginFiles.h"
 
 #include <QDir>
-#include <QFile>
+#include <QElapsedTimer>
+#include <QFutureWatcher>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QTemporaryDir>
+#include <QThreadPool>
+#include <QUrl>
+#include <QtConcurrentRun>
 
 namespace je {
 
 namespace {
 
-// 快取的 origin 網址：直接讀 .git/config，不必為此多開一個 git 行程（也不會卡住畫面）
-// The cache's origin URL, read straight from .git/config: no extra git process, nothing blocks.
-QString cachedRemoteUrl(const QString& cacheDir) {
-    QFile config(QDir(cacheDir).filePath(QStringLiteral(".git/config")));
-    if (!config.open(QIODevice::ReadOnly)) {
-        return {};
+constexpr int kPollMs = 75;
+constexpr int kTimeoutMs = 120000;
+constexpr int kMaxIndexEntries = 2000;
+constexpr qint64 kMaxIndexBytes = 2 * 1024 * 1024;
+
+struct RepositoryResult {
+    QList<MarketplaceEntry> entries;
+    QString error;
+};
+
+bool cloneRepository(const QString& git, const QString& url, const QString& target,
+                     const std::atomic_bool& cancel, QString* error) {
+    QProcess process;
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+    environment.insert(QStringLiteral("GCM_INTERACTIVE"), QStringLiteral("Never"));
+    environment.insert(QStringLiteral("GIT_ALLOW_PROTOCOL"), QStringLiteral("file:http:https:ssh:git"));
+    process.setProcessEnvironment(environment);
+    // Git 的錯誤輸出可能包含認證資訊，避免寫進紀錄或顯示在狀態欄。
+    // Git diagnostics can include credentials. Keep them out of the log and status area.
+    process.setStandardOutputFile(QProcess::nullDevice());
+    process.setStandardErrorFile(QProcess::nullDevice());
+    process.setStandardInputFile(QProcess::nullDevice());
+    process.start(git, {"clone", "--depth", "1", "--quiet", "--", url, target});
+    QElapsedTimer timer;
+    timer.start();
+    while (process.state() != QProcess::NotRunning && !cancel.load() && timer.elapsed() < kTimeoutMs) {
+        process.waitForFinished(kPollMs);
     }
-    bool inOrigin = false;
-    for (const QString& raw : QString::fromUtf8(config.readAll()).split(u'\n')) {
-        const QString line = raw.trimmed();
-        if (line.startsWith(u'[')) {
-            inOrigin = line == QStringLiteral("[remote \"origin\"]");
-        } else if (inOrigin && line.startsWith(QStringLiteral("url"))) {
-            return line.section(u'=', 1).trimmed();
-        }
+    if (process.state() != QProcess::NotRunning) {
+        process.kill();
+        process.waitForFinished();
+        *error = cancel.load() ? QStringLiteral("cancelled") : QStringLiteral("git timed out");
+        return false;
     }
-    return {};
+    if (process.error() == QProcess::FailedToStart || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+        *error = QStringLiteral("git clone failed (exit %1)").arg(process.exitCode());
+        return false;
+    }
+    return true;
+}
+
+RepositoryResult fetchRepository(const QString& git, const QString& url, const QString& cacheDir,
+                                 const std::atomic_bool& cancel) {
+    const QFileInfo cache(cacheDir);
+    const QDir parent(cache.absolutePath());
+    if (cacheDir.isEmpty() || cache.isRoot() || pluginLink(cache) || !validPluginRepository(url)
+        || !QDir().mkpath(parent.absolutePath())) {
+        return {{}, QStringLiteral("invalid repository or cache folder")};
+    }
+    if (cancel.load()) {
+        return {{}, QStringLiteral("cancelled")};
+    }
+    QTemporaryDir transaction(parent.filePath(QStringLiteral(".marketplace-XXXXXX")));
+    if (!transaction.isValid()) {
+        return {{}, transaction.errorString()};
+    }
+    const QString staged = transaction.filePath(QStringLiteral("new"));
+    QString error;
+    if (!cloneRepository(git, url, staged, cancel, &error) || !checkPluginTree(staged, cancel, &error)) {
+        return {{}, error};
+    }
+    const auto json = readPluginFile(QDir(staged).filePath(QStringLiteral("index.json")), kMaxIndexBytes, &error);
+    auto entries = parseMarketplaceIndex(json, &error);
+    if (!entries) {
+        return {{}, error};
+    }
+    if (cache.exists() && !QDir(cacheDir).isEmpty()
+        && (!QFileInfo::exists(QDir(cacheDir).filePath(QStringLiteral(".git/HEAD")))
+            || !QFileInfo::exists(QDir(cacheDir).filePath(QStringLiteral("index.json")))
+            || !checkPluginTree(cacheDir, cancel, &error))) {
+        return {{}, QStringLiteral("unexpected cache contents")};
+    }
+    if (cancel.load() || !replacePluginTree(transaction, cacheDir, &error)) {
+        return {{}, cancel.load() ? QStringLiteral("cancelled") : error};
+    }
+    return {std::move(*entries), {}};
 }
 
 }  // namespace
 
+bool validPluginRepository(const QString& url) {
+    if (url.isEmpty() || url.startsWith(u'-') || url.contains(QChar::Null) || url.contains(u'\n') || url.contains(u'\r')) {
+        return false;
+    }
+    const QUrl parsed(url);
+    if (parsed.scheme() == QStringLiteral("https") || parsed.scheme() == QStringLiteral("http")) {
+        return parsed.isValid() && parsed.userInfo().isEmpty() && !parsed.hasQuery() && !parsed.hasFragment();
+    }
+    return parsed.password().isEmpty() && !parsed.hasQuery() && !parsed.hasFragment();
+}
+
 std::optional<QList<MarketplaceEntry>> parseMarketplaceIndex(const QByteArray& json, QString* error) {
+    if (json.size() > kMaxIndexBytes) {
+        *error = QStringLiteral("index.json exceeds the size limit");
+        return std::nullopt;
+    }
     QJsonParseError parseError;
     const QJsonDocument document = QJsonDocument::fromJson(json, &parseError);
     if (!document.isObject() || !document.object().value("plugins").isArray()) {
         *error = parseError.error != QJsonParseError::NoError ? parseError.errorString()
                                                               : QStringLiteral("index.json has no plugins array");
+        return std::nullopt;
+    }
+    if (document.object().value("plugins").toArray().size() > kMaxIndexEntries) {
+        *error = QStringLiteral("index.json exceeds the entry limit");
         return std::nullopt;
     }
     QList<MarketplaceEntry> entries;
@@ -92,73 +175,36 @@ int compareVersions(const QString& left, const QString& right) {
 PluginRepositorySync::PluginRepositorySync(QObject* parent) : QObject(parent) {}
 
 PluginRepositorySync::~PluginRepositorySync() {
-    retireProcess(process_, this);
+    cancel();
 }
 
 bool PluginRepositorySync::isRunning() const {
-    return process_ != nullptr;
+    return cancel_ != nullptr;
+}
+
+void PluginRepositorySync::cancel() {
+    if (cancel_) {
+        cancel_->store(true);
+    }
 }
 
 void PluginRepositorySync::sync(const QString& git, const QString& url, const QString& cacheDir) {
     if (isRunning()) {
         return;
     }
-    git_ = git;
-    url_ = url;
-    cacheDir_ = cacheDir;
-    steps_.clear();
-    output_.clear();
-    // 快取指向同一個倉庫就只抓最新一層再重設；否則整個重新淺層複製
-    // When the cache points at the same repository, fetch the newest commit and reset; otherwise
-    // clone again, shallowly.
-    const bool sameRemote = cachedRemoteUrl(cacheDir) == url;
-    if (sameRemote) {
-        steps_ = {{QStringLiteral("-C"), cacheDir, QStringLiteral("fetch"), QStringLiteral("--depth"), QStringLiteral("1"), QStringLiteral("origin")},
-                  {QStringLiteral("-C"), cacheDir, QStringLiteral("reset"), QStringLiteral("--hard"), QStringLiteral("FETCH_HEAD")}};
-    } else {
-        QDir(cacheDir).removeRecursively();
-        QDir().mkpath(QFileInfo(cacheDir).absolutePath());
-        steps_ = {{QStringLiteral("clone"), QStringLiteral("--depth"), QStringLiteral("1"), QStringLiteral("--quiet"), url, cacheDir}};
-    }
-    runStep();
-}
-
-void PluginRepositorySync::runStep() {
-    if (steps_.isEmpty()) {
-        emit finished(true, output_.trimmed());
-        return;
-    }
-    const QStringList arguments = steps_.takeFirst();
-    process_ = new QProcess(this);
-    process_->setProcessChannelMode(QProcess::MergedChannels);
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    // 缺認證時直接失敗，不在背景等輸入 / Fail at once when credentials are missing instead of waiting for input.
-    environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
-    process_->setProcessEnvironment(environment);
-    connect(process_, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus status) {
-        output_ += QString::fromUtf8(process_->readAll());
-        process_->deleteLater();
-        process_ = nullptr;
-        if (status != QProcess::NormalExit || exitCode != 0) {
-            fail(output_.trimmed());
-            return;
-        }
-        runStep();
+    auto* watcher = new QFutureWatcher<RepositoryResult>(this);
+    const auto token = cancel_ = std::make_shared<std::atomic_bool>(false);
+    BackgroundTasks::instance().watch(watcher, tr("Refreshing plugin repository…"), [token] { token->store(true); });
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        auto result = watcher->future().takeResult();
+        entries_ = std::move(result.entries);
+        cancel_.reset();
+        emit finished(result.error.isEmpty(), result.error);
     });
-    connect(process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            const QString message = QStringLiteral("could not start git: %1").arg(process_->errorString());
-            process_->deleteLater();
-            process_ = nullptr;
-            fail(message);
-        }
-    });
-    process_->start(git_, arguments);
-}
-
-void PluginRepositorySync::fail(const QString& message) {
-    steps_.clear();
-    emit finished(false, message.isEmpty() ? QStringLiteral("git failed") : message);
+    watcher->setFuture(QtConcurrent::run(pluginFilePool(), [git, url, cacheDir, token] {
+        return fetchRepository(git, url, cacheDir, *token);
+    }));
 }
 
 }  // namespace je

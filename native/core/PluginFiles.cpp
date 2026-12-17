@@ -11,6 +11,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QTemporaryDir>
+#include <QThreadPool>
 
 #include <algorithm>
 
@@ -130,6 +131,14 @@ bool walkTree(const QString& source, const QString& target, const std::atomic_bo
 }
 
 }  // namespace
+
+QThreadPool* pluginFilePool() {
+    struct PluginPool final : QThreadPool {
+        PluginPool() { setMaxThreadCount(1); }
+    };
+    static PluginPool pool;
+    return &pool;
+}
 
 bool validPluginId(const QString& id) {
     static const QRegularExpression allowed(QStringLiteral(R"(\A[\p{L}\p{N}_][\p{L}\p{N}_.+-]*\z)"));

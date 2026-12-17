@@ -1,3 +1,4 @@
+#include "core/BackgroundTasks.h"
 #include "core/LanguageServers.h"
 #include "core/PluginFiles.h"
 #include "core/PluginMarketplace.h"
@@ -7,6 +8,8 @@
 #include <QFile>
 #include <QProcess>
 #include <QScopeGuard>
+#include <QSemaphore>
+#include <QThreadPool>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -214,6 +217,33 @@ private slots:
         QCOMPARE(info->warnings.size(), 1);
     }
 
+    void repositoryJobsCanBeCancelledAndRejectCredentialUrls() {
+        QVERIFY(je::validPluginRepository("https://example.invalid/plugins.git"));
+        QVERIFY(je::validPluginRepository("git@example.invalid:plugins.git"));
+        QVERIFY(!je::validPluginRepository("https://user:password@example.invalid/plugins.git"));
+        QVERIFY(!je::validPluginRepository("-c"));
+        QVERIFY(!je::validPluginRepository("https://example.invalid/plugins.git?token=private"));
+        QTemporaryDir dir;
+        const QString cache = dir.filePath("cache");
+        writeFile(cache + "/index.json", "{}");
+        auto blocker = std::make_shared<QSemaphore>();
+        je::pluginFilePool()->start([blocker] { blocker->tryAcquire(1, 30000); });
+        auto release = qScopeGuard([blocker] { blocker->release(); });
+        je::PluginRepositorySync sync;
+        QSignalSpy done(&sync, &je::PluginRepositorySync::finished);
+        sync.sync("missing-git", dir.filePath("repo"), cache);
+        QVERIFY(sync.isRunning());
+        auto& tasks = je::BackgroundTasks::instance();
+        QCOMPARE(tasks.active().size(), 1);
+        tasks.cancel(tasks.active().first().id);
+        blocker->release();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 5000);
+        QVERIFY(!done.first().at(0).toBool());
+        QVERIFY(!sync.isRunning());
+        QVERIFY(tasks.active().isEmpty());
+        QVERIFY(QFile::exists(cache + "/index.json"));
+    }
+
     void theRealPluginRepositoryInstallsCleanly() {
         // 另一份倉庫（只讀）：複製到暫存資料夾，逐一照 index.json 安裝並驗證
         // The plugin repository (read-only): clone it to a temporary folder, then install and validate
@@ -230,6 +260,7 @@ private slots:
         sync.sync(program, QUrl::fromLocalFile(repository).toString(), cache);
         QVERIFY(done.wait(120000));
         QVERIFY2(done.last().at(0).toBool(), qPrintable(done.last().at(1).toString()));
+        QVERIFY(!sync.entries().isEmpty());
         QFile index(cache + "/index.json");
         QVERIFY(index.open(QIODevice::ReadOnly));
         QString error;
@@ -243,6 +274,7 @@ private slots:
         je::PluginRegistry registry;
         registry.scan({}, {plugins}, {});
         QCOMPARE(registry.plugins().size(), entries->size());
+        QCOMPARE(sync.entries().size(), entries->size());
         QVERIFY2(registry.errors().isEmpty(), qPrintable(registry.errors().join('\n')));
         qInfo("%d plugins, %d commands, %d formatters, %d templates, %d second servers, %d translation tables",
               static_cast<int>(registry.plugins().size()), static_cast<int>(registry.commands().size()),
@@ -284,6 +316,7 @@ private slots:
         sync.sync(program, QUrl::fromLocalFile(dir.filePath("missing.git")).toString(), cache);
         QVERIFY(done.wait(60000));
         QVERIFY(!done.last().at(0).toBool());
+        QVERIFY2(QFile::exists(cache + "/plugins/b/plugin.json"), "A failed refresh removed the usable cache");
     }
 };
 

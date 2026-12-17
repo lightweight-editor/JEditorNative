@@ -6,9 +6,9 @@
 #include <QString>
 #include <QStringList>
 
+#include <atomic>
+#include <memory>
 #include <optional>
-
-class QProcess;
 
 namespace je {
 
@@ -41,6 +41,8 @@ bool installPluginFolder(const QString& source, const QString& pluginsDir, const
 /// 刪掉使用者外掛資料夾裡的一個外掛 / Delete one plugin from the user plugin folder.
 bool removeInstalledPlugin(const QString& pluginsDir, const QString& id, QString* error);
 
+bool validPluginRepository(const QString& url);
+
 /// 用 git 把外掛倉庫淺層複製或更新到快取資料夾：私有倉庫走使用者的 Git 認證管理員，程式不連結網路函式庫。
 /// Shallow-clones or updates a plugin repository into a cache folder with git: private repositories
 /// go through the user's Git credential manager, and no network library is linked.
@@ -53,20 +55,15 @@ public:
 
     void sync(const QString& git, const QString& url, const QString& cacheDir);
     bool isRunning() const;
+    void cancel();
+    const QList<MarketplaceEntry>& entries() const { return entries_; }
 
 signals:
     void finished(bool ok, const QString& message);
 
 private:
-    void runStep();
-    void fail(const QString& message);
-
-    QString git_;
-    QString url_;
-    QString cacheDir_;
-    QList<QStringList> steps_;
-    QProcess* process_ = nullptr;
-    QString output_;
+    std::shared_ptr<std::atomic_bool> cancel_;
+    QList<MarketplaceEntry> entries_;
 };
 
 }  // namespace je

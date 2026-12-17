@@ -8,11 +8,15 @@
 
 class QFileInfo;
 class QTemporaryDir;
+class QThreadPool;
 
 namespace je {
 
 inline constexpr qint64 kMaxPluginManifestBytes = 1024 * 1024;
 
+/// 快取交換、手動安裝與重新掃描不可同時改動同一份外掛。
+/// Cache swaps, local installs and discovery must observe the same committed plugin directory.
+QThreadPool* pluginFilePool();
 bool validPluginId(const QString& id);
 bool validPluginPath(const QString& relative);
 bool pluginLink(const QFileInfo& info);
