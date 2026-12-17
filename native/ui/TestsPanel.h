@@ -48,8 +48,8 @@ private:
     enum class Phase { Idle, Preparing, Executing, LoadingReport, Displaying };
 
     QWidget* createToolbar();
-    void start(const QStringList& pytestArguments);
-    void launch(const QStringList& pytestArguments);
+    void start(QStringList targets = {});
+    void launch(const TestInvocation& invocation);
     void rerunFailed();
     void runSelected();
     void onFinished(int exitCode, bool crashed, const QString& launchError);
@@ -85,6 +85,7 @@ private:
     RunCommand command_;
     QList<TestCaseResult> results_;
     TestRunSummary totals_;
+    QStringList failed_;
     QString reportText_;
     std::shared_ptr<std::atomic_bool> cancel_;
     std::shared_ptr<std::atomic_bool> cancelFilter_;

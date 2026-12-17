@@ -14,7 +14,7 @@ namespace je {
 struct TestCaseResult {
     enum class Outcome { Passed, Failed, Error, Skipped };
 
-    /// 測試檔（相對於 pytest 的根目錄，/ 分隔）/ The test file, relative to pytest's root, '/'-separated.
+    /// 測試檔在載入後相對於啟動目錄 / Loading a report rebases file names to the launch directory.
     QString file;
     /// 類別名稱；模組層級的測試為空 / The class name; empty for a module-level test.
     QString className;
@@ -49,9 +49,20 @@ struct TestReport {
     State state = State::Unavailable;
     QList<TestCaseResult> cases;
     TestRunSummary summary;
+    QStringList failed;
 };
 
-TestReport readTestReport(const QString& path, const std::atomic_bool& cancel);
+TestReport readTestReport(const QString& path, const std::atomic_bool& cancel, const QString& workingDirectory = {});
+
+struct TestInvocation {
+    QStringList arguments;
+    QString display;
+    QString error;
+};
+
+/// 只在背景呼叫。重跑時將節點清單放進本次測試的暫存資料夾，避免超出命令列長度。
+/// Worker only. A per-run file carries rerun targets beyond the command line length limit.
+TestInvocation prepareTestInvocation(const QStringList& arguments, const QStringList& targets, const QString& report);
 
 TestRunSummary summarize(const QList<TestCaseResult>& results);
 

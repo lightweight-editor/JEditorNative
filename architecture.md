@@ -147,6 +147,13 @@ switches back immediately. An unreadable environment file or one exceeding 1 MiB
 The initial PyCharm import recognises `.idea/workspace.xml`, `.idea/runConfigurations/*.xml` and
 `.run/*.run.xml`. It reads up to 8 MiB per file, 16 MiB in total and 512 files or configurations.
 
+**Test reruns.** A private temporary directory holds each report and the UTF-8 target list.
+A small pytest hook records the effective root without overriding project configuration. During
+streaming XML import a worker maps paths back to the launch directory, reconstructs class and
+method selectors and stores failed IDs only once. Selected and failed reruns pass their target
+file to pytest or the bundled unittest and doctest runner. Report paths and filter jobs belong to
+one console, so switching to a different run cannot redirect a pending operation.
+
 **Profiler and charts.** The Tools and Run menus instantiate their panels lazily. Profiling starts
 the project interpreter with cProfile. A worker accepts a bounded JSON report (2 MiB, 1,200 functions
 and 4,800 call edges). Benchmarking requires confirmation and launches 2 to 10 separate processes,

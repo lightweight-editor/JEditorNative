@@ -29,6 +29,9 @@ def parse_arguments(argv):
             skip = True
         elif argument.startswith("--junitxml="):
             junit = argument.split("=", 1)[1]
+        elif argument.startswith("--jeditor-targets="):
+            with open(argument.split("=", 1)[1], encoding="utf-8", newline="") as stream:
+                targets.extend(stream.read().split("\0"))
         elif argument.startswith("--mode="):
             mode = argument.split("=", 1)[1]
         else:

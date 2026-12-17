@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QSet>
 #include <QStackedWidget>
 #include <QTabWidget>
 #include <QTimer>
@@ -31,6 +32,11 @@
 namespace je {
 
 namespace {
+
+struct PreparedTests {
+    ConsoleDirectory directory;
+    TestInvocation invocation;
+};
 
 constexpr int kResultRole = Qt::UserRole + 1;
 constexpr int kNameColumn = 0;
@@ -158,7 +164,7 @@ QWidget* TestConsole::createToolbar() {
     connect(batch_, &QTimer::timeout, this, &TestConsole::populateBatch);
     connect(previous_, &QToolButton::clicked, this, [this] { showPage(page_ - 1); });
     connect(next_, &QToolButton::clicked, this, [this] { showPage(page_ + 1); });
-    connect(runAllButton_, &QToolButton::clicked, this, [this] { start(command_.arguments); });
+    connect(runAllButton_, &QToolButton::clicked, this, &TestConsole::rerun);
     connect(rerunFailedButton_, &QToolButton::clicked, this, &TestConsole::rerunFailed);
     connect(runSelectedButton_, &QToolButton::clicked, this, &TestConsole::runSelected);
     connect(stopButton_, &QToolButton::clicked, this, &TestConsole::stop);
@@ -175,11 +181,11 @@ bool TestConsole::isRunning() const {
 void TestConsole::run(const RunCommand& command) {
     if (!isRunning()) {
         command_ = command;
-        start(command.arguments);
+        start();
     }
 }
 
-void TestConsole::start(const QStringList& pytestArguments) {
+void TestConsole::start(QStringList targets) {
     if (isRunning() || command_.program.isEmpty()) {
         return;
     }
@@ -192,6 +198,7 @@ void TestConsole::start(const QStringList& pytestArguments) {
     groups_.clear();
     visible_.clear();
     results_.clear();
+    failed_.clear();
     totals_ = {};
     previous_->hide();
     next_->hide();
@@ -200,20 +207,30 @@ void TestConsole::start(const QStringList& pytestArguments) {
     phase_ = Phase::Preparing;
     const auto name = windowTitle().isEmpty() ? QFileInfo(command_.program).fileName() : windowTitle();
     task_ = BackgroundTasks::instance().start(this, tr("Test %1").arg(name), [this] { stop(); });
-    auto* watcher = new QFutureWatcher<ConsoleDirectory>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, id = task_, pytestArguments] {
+    auto* watcher = new QFutureWatcher<PreparedTests>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, id = task_] {
         watcher->deleteLater();
         if (id != task_) {
             return;
         }
-        directory_ = watcher->result();
-        if (!directory_->isValid()) {
-            finish(directory_->errorString());
+        const auto prepared = watcher->result();
+        directory_ = prepared.directory;
+        if (!prepared.invocation.error.isEmpty()) {
+            finish(prepared.invocation.error);
         } else {
-            launch(pytestArguments);
+            launch(prepared.invocation);
         }
     });
-    watcher->setFuture(createConsoleDirectory(QStringLiteral("tests")));
+    watcher->setFuture(createConsoleDirectory(QStringLiteral("tests")).then(
+        QtFuture::Launch::Async, [arguments = command_.arguments, targets = std::move(targets)](ConsoleDirectory dir) {
+            TestInvocation invocation;
+            if (dir->isValid()) {
+                invocation = prepareTestInvocation(arguments, targets, dir->filePath(QLatin1StringView(kResultFile)));
+            } else {
+                invocation.error = dir->errorString();
+            }
+            return PreparedTests{std::move(dir), std::move(invocation)};
+        }));
     output_->clear();
     details_->clear();
     stack_->setCurrentWidget(output_);
@@ -225,10 +242,10 @@ void TestConsole::start(const QStringList& pytestArguments) {
     emit runningChanged(true);
 }
 
-void TestConsole::launch(const QStringList& pytestArguments) {
+void TestConsole::launch(const TestInvocation& invocation) {
     RunCommand command = command_;
-    command.arguments = pytestArguments + junitArguments(directory_->filePath(QLatin1StringView(kResultFile)));
-    output_->appendText(QStringLiteral("%1 %2\n").arg(QDir::toNativeSeparators(command.program), command.arguments.join(u' ')));
+    command.arguments = invocation.arguments;
+    output_->appendText(QStringLiteral("%1 %2\n").arg(QDir::toNativeSeparators(command.program), invocation.display));
     phase_ = Phase::Executing;
     process_ = new ConsoleProcess(command, this, directory_);
     connect(process_, &ConsoleProcess::received, output_, &ConsoleOutput::appendBatch);
@@ -252,34 +269,30 @@ void TestConsole::stop() {
 }
 
 void TestConsole::rerun() {
-    start(command_.arguments);
+    start();
 }
 
 void TestConsole::rerunFailed() {
-    QStringList failed;
-    for (const TestCaseResult& result : std::as_const(results_)) {
-        if (isProblem(result.outcome)) {
-            failed.append(result.nodeId);
-        }
-    }
-    if (!failed.isEmpty()) {
-        start(pytestPrefix(command_.arguments) + failed);
+    if (!failed_.isEmpty()) {
+        start(failed_);
     }
 }
 
 void TestConsole::runSelected() {
     const QStringList selected = selectedNodeIds();
     if (!selected.isEmpty()) {
-        start(pytestPrefix(command_.arguments) + selected);
+        start(selected);
     }
 }
 
 QStringList TestConsole::selectedNodeIds() const {
     // 選了檔案或類別時跑它底下的全部 / Selecting a file or class runs everything under it.
     QStringList ids;
+    QSet<QString> seen;
     for (QTreeWidgetItem* item : tree_->selectedItems()) {
         const QString id = item->data(kNameColumn, kResultRole).toString();
-        if (!id.isEmpty() && !ids.contains(id)) {
+        if (!id.isEmpty() && !seen.contains(id)) {
+            seen.insert(id);
             ids.append(id);
         }
     }
@@ -316,6 +329,7 @@ void TestConsole::onFinished(int exitCode, bool crashed, const QString& launchEr
         } else {
             phase_ = Phase::Displaying;
             results_ = report.cases;
+            failed_ = report.failed;
             totals_ = report.summary;
             reportText_ = tr("%1 passed, %2 failed, %3 errors, %4 skipped in %5 s")
                               .arg(totals_.passed).arg(totals_.failed).arg(totals_.errors).arg(totals_.skipped)
@@ -323,8 +337,8 @@ void TestConsole::onFinished(int exitCode, bool crashed, const QString& launchEr
             applyFilter();
         }
     });
-    watcher->setFuture(QtConcurrent::run([directory = directory_, cancel = cancel_] {
-        return readTestReport(directory->filePath(QLatin1StringView(kResultFile)), *cancel);
+    watcher->setFuture(QtConcurrent::run([directory = directory_, cancel = cancel_, cwd = command_.workingDirectory] {
+        return readTestReport(directory->filePath(QLatin1StringView(kResultFile)), *cancel, cwd);
     }));
 }
 
@@ -335,7 +349,7 @@ void TestConsole::finish(const QString& text) {
     directory_.reset();
     summary_->setText(text);
     runAllButton_->setEnabled(true);
-    rerunFailedButton_->setEnabled(totals_.failed + totals_.errors > 0);
+    rerunFailedButton_->setEnabled(!failed_.isEmpty());
     runSelectedButton_->setEnabled(!results_.isEmpty());
     stopButton_->setEnabled(false);
     emit runningChanged(false);
@@ -408,7 +422,8 @@ void TestConsole::populateBatch() {
         const auto& result = results_.at(i);
         QTreeWidgetItem* parent = group(root, result.file, result.file);
         if (!result.className.isEmpty()) {
-            parent = group(parent, result.className, result.file + QStringLiteral("::") + result.className);
+            const auto classPath = QString(result.className).replace(u'.', QStringLiteral("::"));
+            parent = group(parent, result.className, result.file + QStringLiteral("::") + classPath);
         }
         auto* item = new QTreeWidgetItem(parent, {outcomeMark(result.outcome) + u' ' + result.name,
                                                   QStringLiteral("%1 ms").arg(qRound(result.seconds * kMillisecondsPerSecond))});
@@ -448,7 +463,7 @@ void TestConsole::showDetails() {
 }
 
 QString TestConsole::absolutePath(const QString& path) const {
-    return QDir::isAbsolutePath(path) ? path : QDir(command_.workingDirectory).filePath(path);
+    return QDir::cleanPath(QDir(command_.workingDirectory).absoluteFilePath(QDir::fromNativeSeparators(path)));
 }
 
 void TestConsole::activate(QTreeWidgetItem* item) {

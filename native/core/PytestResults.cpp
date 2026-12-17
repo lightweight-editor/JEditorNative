@@ -1,6 +1,8 @@
 #include "core/PytestResults.h"
 
+#include <QDir>
 #include <QFile>
+#include <QSet>
 #include <QRegularExpression>
 #include <QXmlStreamReader>
 
@@ -10,10 +12,62 @@ namespace je {
 
 namespace {
 
+// 由 pytest 本身告知組態的根目錄，不覆寫使用者的探索規則。
+// Let pytest report the configured root without changing project discovery.
+constexpr char kPytestEntry[] = R"py(import sys
+import pytest
+root_file = sys.argv.pop(1)
+targets = sys.argv.pop(1)
+if targets:
+    with open(targets, encoding="utf-8", newline="") as stream:
+        sys.argv.extend(stream.read().split("\0"))
+
+class ProjectRoot:
+    def pytest_configure(self, config):
+        root = getattr(config, "rootpath", None) or config.rootdir
+        with open(root_file, "x", encoding="utf-8") as stream:
+            stream.write(str(root))
+
+raise SystemExit(pytest.main(plugins=[ProjectRoot()]))
+)py";
+
 constexpr qint64 kReportBytes = 64 * 1024 * 1024;
 constexpr int kMaxCases = 100000;
 constexpr qsizetype kMaxDetails = 32768;
 constexpr qsizetype kMaxCharacters = 16 * 1024 * 1024;
+
+QStringList selectionOptions(const QStringList& arguments, qsizetype from) {
+    QStringList options;
+    for (qsizetype i = from; i < arguments.size() && arguments[i] != QStringLiteral("--"); ++i) {
+        const QString& option = arguments.at(i);
+        if ((option == QStringLiteral("-c") || option == QStringLiteral("--config-file") || option == QStringLiteral("--rootdir")
+             || option == QStringLiteral("--confcutdir") || option == QStringLiteral("-o")
+             || option == QStringLiteral("--override-ini")) && i + 1 < arguments.size()) {
+            options.append(option);
+            options.append(arguments.at(++i));
+        } else if (option.startsWith(QStringLiteral("--config-file=")) || option.startsWith(QStringLiteral("--rootdir="))
+                   || option.startsWith(QStringLiteral("--confcutdir=")) || option.startsWith(QStringLiteral("--override-ini="))) {
+            options.append(option);
+        }
+    }
+    return options;
+}
+
+QString writeTargets(const QString& path, const QStringList& targets) {
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+        return file.errorString();
+    }
+    bool first = true;
+    for (const auto& target : targets) {
+        const QByteArray bytes = target.toUtf8();
+        if ((!first && !file.putChar('\0')) || file.write(bytes) != bytes.size()) {
+            return file.errorString();
+        }
+        first = false;
+    }
+    return file.flush() ? QString() : file.errorString();
+}
 
 // pytest 的 classname 是「模組路徑.類別」：去掉由檔名推出的模組部分，剩下的就是類別
 // pytest's classname is "module.path.Class": drop the module part implied by the file and the class remains.
@@ -48,16 +102,50 @@ void readOutcome(QXmlStreamReader& reader, TestCaseResult& result) {
     }
 }
 
-TestCaseResult readTestCase(QXmlStreamReader& reader) {
+class ReportPaths {
+public:
+    ReportPaths() = default;
+
+    ReportPaths(const QString& path, const QString& workingDirectory) : launch_(workingDirectory) {
+        QFile file(path + QStringLiteral(".root"));
+        if (workingDirectory.isEmpty() || !file.open(QIODevice::ReadOnly) || file.size() > 128 * 1024) {
+            return;
+        }
+        const QString root = QDir::fromNativeSeparators(QString::fromUtf8(file.readAll()));
+        if (QDir::isAbsolutePath(root) && launch_.relativeFilePath(root) != QStringLiteral(".")) {
+            root_ = QDir(root);
+        }
+    }
+
+    QString atLaunch(const QString& file) {
+        if (!root_ || file.isEmpty() || QDir::isAbsolutePath(file)) {
+            return file;
+        }
+        if (previous_ != file) {
+            previous_ = file;
+            mapped_ = launch_.relativeFilePath(root_->absoluteFilePath(file));
+        }
+        return mapped_;
+    }
+
+private:
+    QDir launch_;
+    std::optional<QDir> root_;
+    QString previous_;
+    QString mapped_;
+};
+
+TestCaseResult readTestCase(QXmlStreamReader& reader, ReportPaths& paths) {
     const QXmlStreamAttributes attributes = reader.attributes();
     TestCaseResult result;
-    result.file = attributes.value("file").toString();
+    const auto file = QDir::fromNativeSeparators(attributes.value("file").toString());
+    result.file = paths.atLaunch(file);
     result.name = attributes.value("name").toString();
     result.seconds = attributes.value("time").toDouble();
     bool hasLine = false;
     const int line = attributes.value("line").toInt(&hasLine);
     result.line = hasLine ? line : -1;
-    result.className = classFrom(attributes.value("classname").toString(), result.file);
+    result.className = classFrom(attributes.value("classname").toString(), file);
     QStringList parts = {result.file};
     if (!result.className.isEmpty()) {
         parts.append(result.className.split(u'.'));
@@ -72,38 +160,41 @@ TestCaseResult readTestCase(QXmlStreamReader& reader) {
 
 QList<TestCaseResult> parseJUnitXml(const QByteArray& xml) {
     QList<TestCaseResult> results;
+    ReportPaths paths;
     QXmlStreamReader reader(xml);
     while (!reader.atEnd()) {
         reader.readNext();
         if (reader.isStartElement() && reader.name() == QStringLiteral("testcase")) {
-            results.append(readTestCase(reader));
+            results.append(readTestCase(reader, paths));
         }
     }
     return reader.hasError() ? QList<TestCaseResult>{} : results;
 }
 
-TestReport readTestReport(const QString& path, const std::atomic_bool& cancel) {
+TestReport readTestReport(const QString& path, const std::atomic_bool& cancel, const QString& workingDirectory) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         return {};
     }
     using State = TestReport::State;
     if (file.size() > kReportBytes) {
-        return {State::TooLarge, {}, {}};
+        return {State::TooLarge, {}, {}, {}};
     }
     TestReport report;
+    ReportPaths paths(path, workingDirectory);
+    QSet<QString> failed;
     QXmlStreamReader reader(&file);
     qsizetype characters = 0;
     while (!reader.atEnd()) {
         if (cancel.load(std::memory_order_relaxed)) {
-            return {State::Cancelled, {}, {}};
+            return {State::Cancelled, {}, {}, {}};
         }
         reader.readNext();
         if (reader.isDTD()) {
-            return {State::Invalid, {}, {}};
+            return {State::Invalid, {}, {}, {}};
         }
         if (reader.isStartElement() && reader.name() == QStringLiteral("testcase")) {
-            auto test = readTestCase(reader);
+            auto test = readTestCase(reader, paths);
             if (test.details.size() > kMaxDetails) {
                 test.details = QStringLiteral("…") + test.details.right(kMaxDetails);
             }
@@ -113,13 +204,18 @@ TestReport readTestReport(const QString& path, const std::atomic_bool& cancel) {
             characters += test.nodeId.size() + test.file.size() + test.name.size() + test.className.size()
                           + test.message.size() + test.details.size();
             if (report.cases.size() >= kMaxCases || characters > kMaxCharacters || test.nodeId.size() > kMaxDetails) {
-                return {State::TooLarge, {}, {}};
+                return {State::TooLarge, {}, {}, {}};
+            }
+            if ((test.outcome == TestCaseResult::Outcome::Failed || test.outcome == TestCaseResult::Outcome::Error)
+                && !test.file.isEmpty() && !failed.contains(test.nodeId)) {
+                failed.insert(test.nodeId);
+                report.failed.append(test.nodeId);
             }
             report.cases.append(std::move(test));
         }
     }
     if (reader.hasError()) {
-        return {State::Invalid, {}, {}};
+        return {State::Invalid, {}, {}, {}};
     }
     report.summary = summarize(report.cases);
     report.state = State::Complete;
@@ -176,6 +272,49 @@ QStringList pytestPrefix(const QStringList& arguments) {
     }
     const qsizetype at = arguments.indexOf(QStringLiteral("pytest"));
     return at >= 0 ? arguments.mid(0, at + 1) : QStringList{QStringLiteral("-m"), QStringLiteral("pytest")};
+}
+
+TestInvocation prepareTestInvocation(const QStringList& arguments, const QStringList& targets, const QString& report) {
+    TestInvocation result;
+    const auto base = targets.isEmpty() ? arguments : pytestPrefix(arguments);
+    const qsizetype module = base.indexOf(QStringLiteral("-m"));
+    const bool pytest = module >= 0 && base.value(module + 1) == QStringLiteral("pytest");
+    const bool embedded = !base.isEmpty() && base.last().startsWith(QStringLiteral("--mode="));
+    QString targetFile;
+    if (!targets.isEmpty() && (pytest || embedded)) {
+        targetFile = report + QStringLiteral(".targets");
+        result.error = writeTargets(targetFile, targets);
+        if (!result.error.isEmpty()) {
+            return result;
+        }
+    }
+    result.arguments = base;
+    if (pytest && !targets.isEmpty()) {
+        result.arguments += selectionOptions(arguments, base.size());
+    }
+    const auto junit = junitArguments(report);
+    const auto separator = result.arguments.indexOf(QStringLiteral("--"));
+    if (separator < 0) {
+        result.arguments += junit;
+    } else {
+        result.arguments = result.arguments.mid(0, separator) + junit + result.arguments.mid(separator);
+    }
+    result.display = result.arguments.join(u' ');
+    if (!targets.isEmpty()) {
+        result.display += u' ' + targets.mid(0, 10).join(u' ');
+        if (targets.size() > 10) {
+            result.display += QStringLiteral(" … (+%1)").arg(targets.size() - 10);
+        }
+    }
+    if (pytest) {
+        result.arguments = base.mid(0, module)
+                           + QStringList{QStringLiteral("-c"), QString::fromLatin1(kPytestEntry),
+                                         report + QStringLiteral(".root"), targetFile}
+                           + result.arguments.mid(module + 2);
+    } else if (!targetFile.isEmpty()) {
+        result.arguments.append(QStringLiteral("--jeditor-targets=") + targetFile);
+    }
+    return result;
 }
 
 }  // namespace je

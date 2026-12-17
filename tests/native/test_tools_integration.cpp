@@ -274,29 +274,75 @@ private slots:
         QVERIFY(seenBetween > 0 && seenBetween < 4000);
     }
 
+    void rerunTargetsCanExceedTheWindowsCommandLineLimit() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QProcess probe;
+        probe.start(python, {"-c", "import pytest"});
+        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode() != 0) {
+            QSKIP("pytest is not installed for the test interpreter");
+        }
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        writeFile(root.filePath("pytest.ini"), "[pytest]\n");
+        writeFile(root.filePath("test_long.py"),
+                  "import pytest\n"
+                  "@pytest.mark.parametrize('v', range(180), ids=lambda n: 'index-' + str(n) + 'x'*200)\n"
+                  "def test_long(v):\n    assert v == 179\n");
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target = "test_long.py";
+        config.parameters = "--tb=no -q";
+        je::TestsPanel panel;
+        QSignalSpy running(&panel, &je::TestsPanel::runningChanged);
+        panel.run("many", je::buildRunCommand(config, root.path(), python, QProcessEnvironment::systemEnvironment()));
+        auto* tree = panel.findChild<QTreeWidget*>();
+        QTRY_COMPARE_WITH_TIMEOUT(running.size(), 2, kTimeoutMs);
+        QCOMPARE(countLeaves(tree->invisibleRootItem()), 180);
+        auto* rerun = panel.findChild<QToolButton*>("rerunFailed");
+        QVERIFY(rerun->isEnabled());
+        rerun->click();
+        QTRY_COMPARE_WITH_TIMEOUT(running.size(), 4, kTimeoutMs);
+        QCOMPARE(countLeaves(tree->invisibleRootItem()), 179);
+        QVERIFY(rerun->isEnabled());
+    }
+
+    void pytestResultsFillTheTreeAndFailuresRerun_data() {
+        QTest::addColumn<QString>("folder");
+        QTest::newRow("project root") << QStringLiteral(".");
+        QTest::newRow("nested root") << QStringLiteral("工具 child");
+    }
+
     void pytestResultsFillTheTreeAndFailuresRerun() {
+        QFETCH(QString, folder);
         const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
         QProcess probe;
         probe.start(python, {"-c", "import pytest"});
         if (python.isEmpty() || !probe.waitForFinished(kTimeoutMs) || probe.exitCode() != 0) {
             QSKIP("pytest is not installed for the test interpreter");
         }
-        QTemporaryDir project;
-        QDir(project.path()).mkpath("tests");
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        writeFile(root.filePath("pytest.ini"), "[pytest]\n");
+        const QDir project(QDir::cleanPath(root.filePath(folder)));
+        QVERIFY(project.mkpath("tests"));
         writeFile(project.filePath("tests/test_sample.py"),
-                  "def test_ok():\n    assert True\n\n\ndef test_bad():\n    assert 1 == 2\n\n\n"
-                  "class TestGroup:\n    def test_inside(self):\n        assert 'a' in 'abc'\n");
+                  "def test_ok():\n    assert True\n\n\nclass TestGroup:\n    def test_bad(self):\n"
+                  "        assert 1 == 2\n\n    def test_inside(self):\n        assert 'a' in 'abc'\n");
         je::RunConfig config;
         config.kind = je::RunConfig::Kind::Pytest;
         config.target = "tests";
         const je::RunCommand command = je::buildRunCommand(config, project.path(), python, QProcessEnvironment::systemEnvironment());
         je::TestsPanel panel;
         QSignalSpy running(&panel, &je::TestsPanel::runningChanged);
+        QSignalSpy locations(&panel, &je::TestsPanel::locationActivated);
         panel.run("tests", command);
         QVERIFY(QTest::qWaitFor([&] { return running.size() >= 2; }, kTimeoutMs));
         auto* tree = panel.findChild<QTreeWidget*>();
         QCOMPARE(tree->topLevelItemCount(), 1);
         QCOMPARE(countLeaves(tree->topLevelItem(0)), 3);
+        emit tree->itemDoubleClicked(tree->topLevelItem(0), 0);
+        QCOMPARE(locations.count(), 1);
+        QCOMPARE(locations.first().first().toString(), project.filePath("tests/test_sample.py"));
         const QList<QLabel*> labels = panel.findChildren<QLabel*>();
         const bool summarised = std::any_of(labels.cbegin(), labels.cend(),
                                             [](QLabel* label) { return label->text().startsWith("2 passed, 1 failed"); });
@@ -307,7 +353,17 @@ private slots:
         QVERIFY(rerun->isEnabled());
         rerun->click();
         QVERIFY(QTest::qWaitFor([&] { return running.size() >= 4; }, kTimeoutMs));
-        QCOMPARE(countLeaves(tree->topLevelItem(0)), 1);
+        QCOMPARE(tree->topLevelItemCount(), 1);
+        auto* file = tree->topLevelItem(0);
+        QCOMPARE(countLeaves(file), 1);
+        QCOMPARE(file->childCount(), 1);
+        auto* group = file->child(0);
+        QCOMPARE(group->text(0), QStringLiteral("TestGroup"));
+        QCOMPARE(group->childCount(), 1);
+        emit tree->itemDoubleClicked(group->child(0), 0);
+        QCOMPARE(locations.count(), 2);
+        QCOMPARE(locations.last().first().toString(), project.filePath("tests/test_sample.py"));
+        QCOMPARE(locations.last().at(1).toInt(), 6);
     }
 
     void blameHistoryAndStashUseRealGit() {

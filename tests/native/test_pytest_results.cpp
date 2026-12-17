@@ -44,6 +44,29 @@ private slots:
         QCOMPARE(je::readTestReport(report.fileName(), cancel).state, State::Invalid);
     }
 
+    void longRerunsUseExactTargetsAndKeepRootOptions() {
+        QTemporaryDir dir;
+        QStringList ids;
+        for (int i = 0; i < 2000; ++i) {
+            ids.append(QStringLiteral("tools/test_算.py::TestGroup::test_%1[¶ x]").arg(i));
+        }
+        const auto report = dir.filePath("run.xml");
+        const auto plan = je::prepareTestInvocation({"-X", "utf8", "-m", "pytest", "other", "-x",
+                                                     "-c", "../pytest.ini", "--rootdir=.."}, ids, report);
+        QVERIFY2(plan.error.isEmpty(), qPrintable(plan.error));
+        QVERIFY(plan.arguments.join(u' ').size() < 4096);
+        QVERIFY(plan.display.size() < 2048);
+        QVERIFY(!plan.arguments.contains("other"));
+        QVERIFY(plan.arguments.contains("--rootdir=.."));
+        QVERIFY(plan.arguments.contains("../pytest.ini"));
+        QVERIFY(plan.arguments.contains("--junitxml=" + report));
+        QFile targets(report + ".targets");
+        QVERIFY(targets.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(targets.readAll()).split(QChar::Null), ids);
+        const auto collision = je::prepareTestInvocation({"-m", "pytest"}, {"stale"}, report);
+        QVERIFY(!collision.error.isEmpty());
+    }
+
     void junitXmlBecomesResultsWithNodeIds() {
         const QList<je::TestCaseResult> results = je::parseJUnitXml(kXml);
         QCOMPARE(results.size(), 4);
