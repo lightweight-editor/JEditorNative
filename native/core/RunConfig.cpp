@@ -1,5 +1,7 @@
 #include "core/RunConfig.h"
 
+#include "core/ProjectLayout.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -187,6 +189,12 @@ QList<std::pair<QString, QString>> parseEnvironmentList(const QString& text) {
 
 RunCommand buildRunCommand(const RunConfig& config, const QString& projectRoot, const QString& interpreter,
                            const QProcessEnvironment& base) {
+    return buildRunCommand(config, ProjectLayout(projectRoot), interpreter, base);
+}
+
+RunCommand buildRunCommand(const RunConfig& config, const ProjectLayout& layout, const QString& interpreter,
+                           const QProcessEnvironment& base) {
+    const QString& projectRoot = layout.root();
     RunConfig effective = config;
     const QString python = config.interpreter.isEmpty() ? interpreter : config.interpreter;
     if (effective.kind == RunConfig::Kind::Tests && !interpreterHasPackage(python, QStringLiteral("pytest"))) {
@@ -220,18 +228,23 @@ RunCommand buildRunCommand(const RunConfig& config, const QString& projectRoot, 
     if (config.kind == RunConfig::Kind::Shell) {
         return command;
     }
-    // 像 PyCharm 的 Add content roots / source roots to PYTHONPATH：專案根目錄與 src 資料夾可直接 import
-    // Like PyCharm's "add content roots and source roots to PYTHONPATH": the project root and its src
-    // folder can be imported directly.
-    QStringList pythonPath = {projectRoot};
-    if (QFileInfo(QDir(projectRoot).filePath(QStringLiteral("src"))).isDir()) {
-        pythonPath.append(QDir(projectRoot).filePath(QStringLiteral("src")));
+    // 維持原本的 src 慣例。使用者明確標記時由該標記決定，避免重複或帶入已排除目錄。
+    // Keep the implicit src default unless an explicit mark overrides it.
+    QStringList pythonPath{QDir::toNativeSeparators(projectRoot)};
+    const QString src = QDir(projectRoot).filePath(QStringLiteral("src"));
+    if (!layout.roleAt(src) && QFileInfo(src).isDir()) {
+        pythonPath.append(QDir::toNativeSeparators(src));
+    }
+    for (const auto& folder : layout.folders()) {
+        if (folder.role != FolderRole::Excluded && layout.contains(folder.path)) {
+            pythonPath.append(QDir::toNativeSeparators(folder.path));
+        }
     }
     const QString existing = command.environment.value(QStringLiteral("PYTHONPATH"));
     if (!existing.isEmpty()) {
         pythonPath.append(existing);
     }
-    command.environment.insert(QStringLiteral("PYTHONPATH"), QDir::toNativeSeparators(pythonPath.join(QDir::listSeparator())));
+    command.environment.insert(QStringLiteral("PYTHONPATH"), pythonPath.join(QDir::listSeparator()));
     return command;
 }
 

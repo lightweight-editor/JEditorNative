@@ -3,6 +3,8 @@
 // Skipped when the test interpreter cannot import debugpy.
 #include "core/BreakpointStore.h"
 #include "core/LspTypes.h"
+#include "core/ProjectLayout.h"
+#include "core/RunConfig.h"
 #include "ui/DebugSession.h"
 
 #include <QFile>
@@ -60,6 +62,38 @@ private slots:
         QFile file(script_);
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write(kScript);
+    }
+
+    void runAndDebugImportAttachedSources() {
+        QTemporaryDir library;
+        QFile helper(library.filePath("external_helper.py"));
+        QVERIFY(helper.open(QIODevice::WriteOnly));
+        helper.write("def value(): return 'import worked'\n");
+        helper.close();
+        QFile app(dir_.filePath("imports.py"));
+        QVERIFY(app.open(QIODevice::WriteOnly));
+        app.write("from external_helper import value\nprint(value())\n");
+        app.close();
+        je::ProjectLayout project(dir_.path());
+        QVERIFY(project.mark(library.path(), je::FolderRole::Sources));
+        const auto command = je::buildRunCommand(je::configForFile(app.fileName()), project, python_,
+                                                 QProcessEnvironment::systemEnvironment());
+        QProcess run;
+        run.setWorkingDirectory(command.workingDirectory);
+        run.setProcessEnvironment(command.environment);
+        run.start(command.program, command.arguments);
+        QVERIFY(run.waitForFinished(kProbeTimeoutMs));
+        QCOMPARE(run.exitCode(), 0);
+        QCOMPARE(run.readAllStandardOutput().trimmed(), QByteArray("import worked"));
+
+        je::BreakpointStore breakpoints;
+        je::DebugSession session(&breakpoints);
+        QSignalSpy finished(&session, &je::DebugSession::finished);
+        QString output;
+        connect(&session, &je::DebugSession::output, this, [&output](const QString& text, const QString&) { output += text; });
+        QVERIFY(session.start({command.program, app.fileName(), {}, {}, command.workingDirectory, command.environment}));
+        QVERIFY2(waitUntil([&] { return !finished.isEmpty(); }), qPrintable(session.errorOutput()));
+        QVERIFY2(output.contains("import worked"), qPrintable(output));
     }
 
     void breakpointStepAndEvaluate() {

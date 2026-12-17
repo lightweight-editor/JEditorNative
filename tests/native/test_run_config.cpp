@@ -1,4 +1,5 @@
 #include "core/RunConfig.h"
+#include "core/ProjectLayout.h"
 
 #include <QDir>
 #include <QFile>
@@ -44,6 +45,30 @@ class TestRunConfig : public QObject {
     Q_OBJECT
 
 private slots:
+    void rootOrderExclusionsAndExistingPythonPathArePreserved() {
+        QTemporaryDir dir;
+        const auto app = dir.filePath("app");
+        QVERIFY(QDir().mkpath(dir.filePath("app/src")));
+        je::ProjectLayout layout(app);
+        QVERIFY(layout.mark("src", je::FolderRole::Sources));
+        QVERIFY(layout.mark("qa", je::FolderRole::Tests));
+        QVERIFY(layout.mark(dir.filePath("library"), je::FolderRole::Content));
+        QVERIFY(layout.mark(dir.filePath("library/source files"), je::FolderRole::Sources));
+        je::RunConfig config;
+        config.target = "main.py";
+        QProcessEnvironment env;
+        env.insert("PYTHONPATH", "existing");
+        const auto pythonPath = [&] {
+            const auto command = je::buildRunCommand(config, layout, "python.exe", env);
+            return QDir::fromNativeSeparators(command.environment.value("PYTHONPATH")).split(QDir::listSeparator());
+        };
+        QCOMPARE(pythonPath(), (QStringList{app, dir.filePath("app/src"), dir.filePath("app/qa"), dir.filePath("library"),
+                                            dir.filePath("library/source files"), "existing"}));
+        QVERIFY(layout.mark("src", je::FolderRole::Excluded));
+        QVERIFY(layout.mark(dir.filePath("library/source files"), je::FolderRole::Excluded));
+        QCOMPARE(pythonPath(), (QStringList{app, dir.filePath("app/qa"), dir.filePath("library"), "existing"}));
+    }
+
     void shellScriptsUseFileArgumentsAndNeverProjectPython() {
         QTemporaryDir root;
         je::RunConfig config;

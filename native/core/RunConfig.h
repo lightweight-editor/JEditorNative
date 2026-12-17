@@ -9,6 +9,8 @@
 
 namespace je {
 
+class ProjectLayout;
+
 /// 一個執行設定，對應 PyCharm 的 Run Configuration（Python 腳本、模組或 pytest）。
 /// One run configuration, like PyCharm's: a Python script, a module or pytest.
 struct RunConfig {
@@ -55,6 +57,8 @@ RunConfig::Kind runKindFromName(const QString& name);
 /// Build the command for a configuration: relative paths are taken from the project root, the .env
 /// file applies first and the configuration's own variables after it.
 RunCommand buildRunCommand(const RunConfig& config, const QString& projectRoot, const QString& interpreter,
+                           const QProcessEnvironment& base);
+RunCommand buildRunCommand(const RunConfig& config, const ProjectLayout& layout, const QString& interpreter,
                            const QProcessEnvironment& base);
 
 /// 解析 .env 檔：KEY=value、可加 export、單雙引號、# 註解。
