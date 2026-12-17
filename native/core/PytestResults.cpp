@@ -1,0 +1,122 @@
+#include "core/PytestResults.h"
+
+#include <QRegularExpression>
+#include <QXmlStreamReader>
+
+namespace je {
+
+namespace {
+
+// pytest 的 classname 是「模組路徑.類別」：去掉由檔名推出的模組部分，剩下的就是類別
+// pytest's classname is "module.path.Class": drop the module part implied by the file and the class remains.
+QString classFrom(const QString& classname, const QString& file) {
+    QString module = file;
+    if (module.endsWith(QStringLiteral(".py"))) {
+        module.chop(3);
+    }
+    module.replace(u'/', u'.');
+    if (classname == module) {
+        return {};
+    }
+    return classname.startsWith(module + u'.') ? classname.mid(module.size() + 1) : QString();
+}
+
+void readOutcome(QXmlStreamReader& reader, TestCaseResult& result) {
+    while (reader.readNextStartElement()) {
+        const QStringView element = reader.name();
+        const QString message = reader.attributes().value("message").toString();
+        if (element == QStringLiteral("failure")) {
+            result.outcome = TestCaseResult::Outcome::Failed;
+        } else if (element == QStringLiteral("error")) {
+            result.outcome = TestCaseResult::Outcome::Error;
+        } else if (element == QStringLiteral("skipped")) {
+            result.outcome = TestCaseResult::Outcome::Skipped;
+        } else {
+            reader.skipCurrentElement();
+            continue;
+        }
+        result.message = message;
+        result.details = reader.readElementText(QXmlStreamReader::IncludeChildElements);
+    }
+}
+
+TestCaseResult readTestCase(QXmlStreamReader& reader) {
+    const QXmlStreamAttributes attributes = reader.attributes();
+    TestCaseResult result;
+    result.file = attributes.value("file").toString();
+    result.name = attributes.value("name").toString();
+    result.seconds = attributes.value("time").toDouble();
+    bool hasLine = false;
+    const int line = attributes.value("line").toInt(&hasLine);
+    result.line = hasLine ? line : -1;
+    result.className = classFrom(attributes.value("classname").toString(), result.file);
+    QStringList parts = {result.file};
+    if (!result.className.isEmpty()) {
+        parts.append(result.className.split(u'.'));
+    }
+    parts.append(result.name);
+    result.nodeId = parts.join(QStringLiteral("::"));
+    readOutcome(reader, result);
+    return result;
+}
+
+}  // namespace
+
+QList<TestCaseResult> parseJUnitXml(const QByteArray& xml) {
+    QList<TestCaseResult> results;
+    QXmlStreamReader reader(xml);
+    while (!reader.atEnd()) {
+        reader.readNext();
+        if (reader.isStartElement() && reader.name() == QStringLiteral("testcase")) {
+            results.append(readTestCase(reader));
+        }
+    }
+    return results;
+}
+
+TestRunSummary summarize(const QList<TestCaseResult>& results) {
+    TestRunSummary summary;
+    for (const TestCaseResult& result : results) {
+        summary.seconds += result.seconds;
+        switch (result.outcome) {
+        case TestCaseResult::Outcome::Passed:
+            ++summary.passed;
+            break;
+        case TestCaseResult::Outcome::Failed:
+            ++summary.failed;
+            break;
+        case TestCaseResult::Outcome::Error:
+            ++summary.errors;
+            break;
+        case TestCaseResult::Outcome::Skipped:
+            ++summary.skipped;
+            break;
+        }
+    }
+    return summary;
+}
+
+std::optional<std::pair<QString, int>> failureLocation(const QString& details) {
+    // pytest 的追蹤訊息以 "tests/test_a.py:12: AssertionError" 這樣的行標出位置
+    // pytest's tracebacks mark places with lines such as "tests/test_a.py:12: AssertionError".
+    static const QRegularExpression location(QStringLiteral(R"re(^((?:[A-Za-z]:)?[^:\n]+\.py):(\d+):)re"),
+                                             QRegularExpression::MultilineOption);
+    std::optional<std::pair<QString, int>> last;
+    QRegularExpressionMatchIterator it = location.globalMatch(details);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch match = it.next();
+        last = std::pair<QString, int>{match.captured(1).trimmed(), match.captured(2).toInt() - 1};
+    }
+    return last;
+}
+
+QStringList junitArguments(const QString& path) {
+    return {QStringLiteral("--junitxml=") + path, QStringLiteral("-o"), QStringLiteral("junit_family=xunit1")};
+}
+
+QStringList pytestPrefix(const QStringList& arguments) {
+    const qsizetype at = arguments.indexOf(QStringLiteral("pytest"));
+    return at >= 0 ? arguments.mid(0, at + 1) : QStringList{QStringLiteral("-m"), QStringLiteral("pytest")};
+}
+
+}  // namespace je

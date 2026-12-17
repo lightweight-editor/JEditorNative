@@ -26,6 +26,7 @@ add_library(jeditor_core STATIC
     plugins/plugins.qrc
     core/LspFeatures.cpp
     core/TodoScan.cpp
+    core/PytestResults.cpp
     core/ColorScheme.cpp
     core/GitParse.cpp
     core/GitRepository.cpp

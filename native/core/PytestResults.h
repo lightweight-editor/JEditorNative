@@ -1,0 +1,58 @@
+#pragma once
+
+#include <QByteArray>
+#include <QList>
+#include <QString>
+#include <QStringList>
+
+#include <optional>
+
+namespace je {
+
+/// 一個測試的結果 / One test's result.
+struct TestCaseResult {
+    enum class Outcome { Passed, Failed, Error, Skipped };
+
+    /// 測試檔（相對於 pytest 的根目錄，/ 分隔）/ The test file, relative to pytest's root, '/'-separated.
+    QString file;
+    /// 類別名稱；模組層級的測試為空 / The class name; empty for a module-level test.
+    QString className;
+    QString name;
+    /// pytest 的節點 id，例如 tests/test_a.py::TestX::test_y / pytest's node id.
+    QString nodeId;
+    /// 測試定義所在的行（0 起算，未知時 -1）/ The test's definition line, 0-based, -1 when unknown.
+    int line = -1;
+    Outcome outcome = Outcome::Passed;
+    double seconds = 0.0;
+    QString message;
+    QString details;
+};
+
+/// 一次 pytest 執行的摘要 / The summary of one pytest run.
+struct TestRunSummary {
+    int passed = 0;
+    int failed = 0;
+    int errors = 0;
+    int skipped = 0;
+    double seconds = 0.0;
+};
+
+/// 解析 pytest 以 `-o junit_family=xunit1` 寫出的 JUnit XML（帶有 file 與 line 屬性）。
+/// Parse the JUnit XML pytest writes with `-o junit_family=xunit1`, which carries file and line attributes.
+QList<TestCaseResult> parseJUnitXml(const QByteArray& xml);
+
+TestRunSummary summarize(const QList<TestCaseResult>& results);
+
+/// 失敗訊息裡最後一個 "path:line:" 位置（行從 0 起算），用來跳到出錯的那一行。
+/// The last "path:line:" location in a failure's text (0-based line), used to jump to the failing line.
+std::optional<std::pair<QString, int>> failureLocation(const QString& details);
+
+/// pytest 需要的額外參數：寫 JUnit XML 到 path，並用帶有行號的 xunit1 格式。
+/// The extra pytest arguments: write JUnit XML to path, in the xunit1 flavour that has line numbers.
+QStringList junitArguments(const QString& path);
+
+/// 在 pytest 指令裡找出 "pytest" 之前（含）的部分，用來換掉要跑的目標。
+/// The part of a pytest command up to and including "pytest", so the targets can be replaced.
+QStringList pytestPrefix(const QStringList& arguments);
+
+}  // namespace je

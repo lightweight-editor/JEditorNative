@@ -19,23 +19,29 @@ QList<int> sortedUnique(QList<int> lines) {
 
 }  // namespace
 
-QList<int> shiftBreakpointLines(const QList<int>& lines, const LineEdit& edit) {
+int shiftLine(int line, const LineEdit& edit) {
     const int delta = edit.newEndRow - edit.oldEndRow;
+    if (line < edit.startRow) {
+        return line;
+    }
+    if (line == edit.startRow) {
+        // 在行首插入（例如在這行前面按 Enter）時，原本的文字被推下去，中斷點跟著走
+        // Inserting at a line start (Enter before the text, say) pushes the text down; the breakpoint follows.
+        const bool pushedDown = edit.pureInsertion && edit.startColumn == 0;
+        return pushedDown ? line + delta : line;
+    }
+    // 位在被取代範圍內的行已經不存在，它的中斷點一併移除
+    // A line inside the replaced range no longer exists, and neither does its breakpoint.
+    return line > edit.oldEndRow ? line + delta : -1;
+}
+
+QList<int> shiftBreakpointLines(const QList<int>& lines, const LineEdit& edit) {
     QList<int> result;
     result.reserve(lines.size());
     for (const int line : lines) {
-        if (line < edit.startRow) {
-            result.append(line);
-        } else if (line == edit.startRow) {
-            // 在行首插入（例如在這行前面按 Enter）時，原本的文字被推下去，中斷點跟著走
-            // Inserting at a line start (Enter before the text, say) pushes the text down; the breakpoint follows.
-            const bool pushedDown = edit.pureInsertion && edit.startColumn == 0;
-            result.append(pushedDown ? line + delta : line);
-        } else if (line > edit.oldEndRow) {
-            result.append(line + delta);
+        if (const int shifted = shiftLine(line, edit); shifted >= 0) {
+            result.append(shifted);
         }
-        // 位在被取代範圍內的行已經不存在，它的中斷點一併移除
-        // A line inside the replaced range no longer exists, and neither does its breakpoint.
     }
     return sortedUnique(result);
 }
@@ -107,6 +113,14 @@ void BreakpointStore::setLines(const QString& path, QList<int> lines) {
     if (lines == lines_.value(key)) {
         return;
     }
+    // 拿掉的中斷點連選項一起丟掉 / A removed breakpoint takes its options with it.
+    if (options_.contains(key)) {
+        QHash<int, BreakpointOptions>& options = options_[key];
+        options.removeIf([&lines](const auto& entry) { return !lines.contains(entry.key()); });
+        if (options.isEmpty()) {
+            options_.remove(key);
+        }
+    }
     if (lines.isEmpty()) {
         lines_.remove(key);
         originalPaths_.remove(key);
@@ -117,6 +131,55 @@ void BreakpointStore::setLines(const QString& path, QList<int> lines) {
     emit changed(path);
 }
 
+void BreakpointStore::applyEdit(const QString& path, const LineEdit& edit) {
+    const QString key = pathKey(path);
+    const QList<int> current = lines_.value(key);
+    if (current.isEmpty()) {
+        return;
+    }
+    QHash<int, BreakpointOptions> moved;
+    const QHash<int, BreakpointOptions> old = options_.value(key);
+    for (auto it = old.cbegin(); it != old.cend(); ++it) {
+        if (const int line = shiftLine(it.key(), edit); line >= 0) {
+            moved.insert(line, it.value());
+        }
+    }
+    if (moved.isEmpty()) {
+        options_.remove(key);
+    } else {
+        options_.insert(key, moved);
+    }
+    setLines(path, shiftBreakpointLines(current, edit));
+}
+
+BreakpointOptions BreakpointStore::options(const QString& path, int line) const {
+    return options_.value(pathKey(path)).value(line);
+}
+
+void BreakpointStore::setOptions(const QString& path, int line, const BreakpointOptions& options) {
+    const QString key = pathKey(path);
+    if (options.isEmpty()) {
+        options_[key].remove(line);
+        if (options_[key].isEmpty()) {
+            options_.remove(key);
+        }
+    } else {
+        options_[key].insert(line, options);
+    }
+    emit changed(path);
+}
+
+void BreakpointStore::setMuted(bool muted) {
+    if (muted_ == muted) {
+        return;
+    }
+    muted_ = muted;
+    emit mutedChanged(muted);
+    for (const QString& path : paths()) {
+        emit changed(path);
+    }
+}
+
 QStringList BreakpointStore::paths() const {
     return originalPaths_.values();
 }
@@ -125,6 +188,7 @@ void BreakpointStore::clear() {
     const QStringList cleared = paths();
     lines_.clear();
     originalPaths_.clear();
+    options_.clear();
     for (const QString& path : cleared) {
         emit changed(path);
     }
@@ -135,7 +199,19 @@ QStringList BreakpointStore::save() const {
     for (auto it = lines_.cbegin(); it != lines_.cend(); ++it) {
         byPath.insert(originalPaths_.value(it.key()), it.value());
     }
-    return encodeBreakpoints(byPath);
+    QStringList entries = encodeBreakpoints(byPath);
+    // 選項另存一筆 "@行<Tab>路徑<Tab>條件<Tab>命中<Tab>訊息"；舊版讀到時會略過
+    // Options are saved as "@line<Tab>path<Tab>condition<Tab>hit<Tab>message"; older versions skip them.
+    const auto clean = [](QString text) { return text.replace(kFieldSeparator, u' ').replace(u'\n', u' '); };
+    for (auto it = options_.cbegin(); it != options_.cend(); ++it) {
+        for (auto line = it.value().cbegin(); line != it.value().cend(); ++line) {
+            const BreakpointOptions& value = line.value();
+            entries.append(QStringList{u'@' + QString::number(line.key()), originalPaths_.value(it.key()), clean(value.condition),
+                                       clean(value.hitCondition), clean(value.logMessage)}
+                               .join(kFieldSeparator));
+        }
+    }
+    return entries;
 }
 
 void BreakpointStore::load(const QStringList& entries) {
@@ -143,6 +219,13 @@ void BreakpointStore::load(const QStringList& entries) {
     const QHash<QString, QList<int>> byPath = decodeBreakpoints(entries);
     for (auto it = byPath.cbegin(); it != byPath.cend(); ++it) {
         setLines(it.key(), it.value());
+    }
+    constexpr qsizetype kOptionFields = 5;
+    for (const QString& entry : entries) {
+        const QStringList fields = entry.split(kFieldSeparator);
+        if (entry.startsWith(u'@') && fields.size() == kOptionFields && contains(fields[1], fields[0].mid(1).toInt())) {
+            setOptions(fields[1], fields[0].mid(1).toInt(), {fields[2], fields[3], fields[4]});
+        }
     }
 }
 
