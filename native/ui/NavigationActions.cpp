@@ -129,6 +129,7 @@ void NavigationActions::addNavigateMenuActions(QMenu* navigate) {
     add(navigate, tr("Switcher"), QKeySequence(Qt::CTRL | Qt::Key_Tab), [this] { showSwitcher(false); });
     add(navigate, tr("Switcher Backward"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Backtab), [this] { showSwitcher(true); });
     add(navigate, tr("Show List of Tabs…"), {}, [this] { showTabList(); });
+    add(navigate, tr("Navigation Bar"), QKeySequence(Qt::ALT | Qt::Key_Home), [this] { showNavigationBar(); });
     add(navigate, tr("File Path…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_F12), [this] { showFilePath(); });
     navigate->addSeparator();
     add(navigate, tr("Show Usages…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_F7), [this] { showUsagesPopup(); });

@@ -176,6 +176,7 @@ add_library(jeditor_ui STATIC
     ui/CoverageRun.cpp
     ui/ProjectSettingsPages.cpp
     ui/NavigationActions.cpp
+    ui/NavigationBar.cpp
     ui/NavigationEditing.cpp
     ui/NavigationLsp.cpp
     ui/NavigationRelations.cpp

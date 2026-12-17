@@ -18,6 +18,7 @@
 #include <QMenuBar>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QTabBar>
 #include <QTextBlock>
 #include <QTreeView>
 #include <QTreeWidget>
@@ -157,6 +158,47 @@ private slots:
         panel.refresh(&points, {}, {{je::pathKey(path), "open\nnew text\nthird"}});
         QTRY_COMPARE(tree->model()->rowCount(), 1);
         QCOMPARE(tree->model()->index(0, 0, tree->model()->index(0, 0)).data().toString(), QString("new text"));
+    }
+
+    void navigationBarWalksFoldersWithoutLeavingThePopupAndSkipsBuildOutput() {
+        Fixture fixture;
+        QTemporaryDir dir;
+        QDir root(dir.path());
+        QVERIFY(root.mkpath("pkg/next"));
+        QVERIFY(root.mkpath("pkg/.git"));
+        QFile file(dir.filePath("pkg/next/target.py"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("answer = 42\n");
+        file.close();
+        fixture.editor()->setFilePath(dir.filePath("pkg/active.py"));
+        fixture.editor()->setPlainText("def unsaved():\n    return 0\n");
+        fixture.shortcut(QKeySequence("Alt+Home"));
+        auto* chooser = fixture.window().findChild<je::QuickOpenDialog*>();
+        QVERIFY(chooser);
+        auto* tabs = chooser->findChild<QTabBar*>();
+        auto* entries = chooser->findChild<QListWidget*>();
+        auto* filter = chooser->findChild<QLineEdit*>();
+        QVERIFY(tabs && filter && entries);
+        QCOMPARE(tabs->tabText(tabs->currentIndex()), QString("pkg"));
+        QTRY_COMPARE(entries->count(), 2);
+        QCOMPARE(entries->item(0)->text(), QString("next"));
+        QTest::keyClick(filter, Qt::Key_Right);
+        QCOMPARE(tabs->tabText(tabs->currentIndex()), QString("active.py"));
+        QTRY_COMPARE(entries->count(), 1);
+        QVERIFY(entries->item(0)->text().contains("unsaved"));
+        QTest::keyClick(filter, Qt::Key_Left);
+        QTRY_COMPARE(entries->count(), 2);
+        QTest::keyClick(filter, Qt::Key_Return);
+        QTRY_COMPARE(tabs->tabText(tabs->currentIndex()), QString("next"));
+        QTRY_COMPARE(entries->count(), 1);
+        QCOMPARE(entries->item(0)->text(), QString("target.py"));
+        QTest::keyClick(filter, Qt::Key_Backspace);
+        QTRY_COMPARE(tabs->tabText(tabs->currentIndex()), QString("pkg"));
+        QTRY_COMPARE(entries->count(), 2);
+        QTest::keyClick(filter, Qt::Key_Return);
+        QTRY_COMPARE(entries->count(), 1);
+        QTest::keyClick(filter, Qt::Key_Return);
+        QTRY_COMPARE(fixture.openedFile, file.fileName());
     }
 
     void methodsNavigateBothDirectionsAndRelatedSymbolsUseUnsavedText() {

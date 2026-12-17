@@ -110,6 +110,7 @@ private:
     void goToLastEdit();
     void showSwitcher(bool backward);
     void showTabList();
+    void showNavigationBar();
     void showFilePath();
     void switchHeaderSource();
     void searchEverywhere();

@@ -178,6 +178,8 @@ It does not import project modules. The worker sends bounded UTF-16 diagnostics 
 It links the nearest method per inheritance branch, breaks cycles and prefers .py implementations.
 The hierarchy expands from that immutable result. A cursor, revision, editor or workspace change
 invalidates pending navigation. Ctrl+U can ask the language server about an external base.
+The Alt+Home picker lists one directory at a time on a worker. Its file tab reads a copied Tree-sitter
+tree paired with the same buffer revision. Closing the picker cancels pending directory reads.
 
 ## 5. Extension points
 

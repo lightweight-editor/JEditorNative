@@ -76,6 +76,10 @@ signals:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    QLineEdit* queryEditor() const { return input_; }
+    QTabBar* tabBar() const { return tabs_; }
+    /// 進入下層時保留清單，最後的選擇才關閉 / Descend into a group without closing the picker.
+    virtual bool enterGroup(const QVariant&) { return false; }
 
 private:
     const QuickSource& currentSource() const { return querySource_ ? *querySource_ : source_; }

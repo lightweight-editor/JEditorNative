@@ -428,7 +428,7 @@ three ways:
 | File Path (`ShowFilePath`) | Ctrl+Alt+F12 | ✓ Ctrl+Alt+F12: 檔案路徑… |
 | ShowFilterPopup (`ShowFilterPopup`) | Ctrl+Alt+F | ✓ Ctrl+Alt+F: 引入欄位… |
 | Show Context Actions (`ShowIntentionActions`) | Alt+Return | ✓ Alt+Return: 顯示意圖動作 |
-| ShowNavBar (`ShowNavBar`) | Alt+Home | — not applicable or not done (see notes) |
+| ShowNavBar (`ShowNavBar`) | Alt+Home | ✓ Navigate directories and the open file's syntax outline with ← →, Backspace and Enter. |
 | Show Context Menu (`ShowPopupMenu`) | CONTEXT_MENU | ✓ handled inside the editor, list or popup (same keys) |
 | Project Structure… (`ShowProjectStructureSettings`) | Ctrl+Alt+Shift+S | ✓ Ctrl+Alt+Shift+S: 專案結構… |
 | Reformat File… (`ShowReformatFileDialog`) | Ctrl+Alt+Shift+L | ✓ Ctrl+Alt+Shift+L: 重新格式化檔案… |

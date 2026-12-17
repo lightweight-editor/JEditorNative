@@ -270,7 +270,8 @@ void QuickOpenDialog::accept() {
         return;
     }
     const QVariant chosenData = current->data(kDataRole);
-    if (!chosenData.isValid()) {
+    if (!chosenData.isValid() || enterGroup(chosenData)) {
+        alternate_ = false;
         return;
     }
     QDialog::accept();
