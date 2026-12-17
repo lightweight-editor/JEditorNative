@@ -150,6 +150,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowNavigation.cpp
     ui/MainWindowProject.cpp
     ui/MainWindowRun.cpp
+    ui/MainWindowExtras.cpp
     ui/MainWindowTests.cpp
     ui/TestsPanel.cpp
     ui/GitExtras.cpp

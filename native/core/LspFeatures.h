@@ -68,6 +68,14 @@ QList<FoldRange> indentationFoldRanges(const QString& text);
 /// Sort by start line, keep the largest region per start line and drop those under two lines.
 QList<FoldRange> normalizeFoldRanges(QList<FoldRange> ranges);
 
+/// 自訂摺疊區段：PyCharm 的 `# region 名稱` … `# endregion`（也認 //、--、<!-- 開頭）；可巢狀。
+/// Custom folding regions: PyCharm's `# region name` … `# endregion` (also after //, -- or <!--); nestable.
+struct NamedRegion {
+    FoldRange range;
+    QString name;
+};
+QList<NamedRegion> customRegions(const QString& text);
+
 /// 把診斷轉回 LSP 的 JSON，放進 codeAction 的 context / A diagnostic back as LSP JSON, for a codeAction context.
 QJsonObject toJson(const Diagnostic& diagnostic);
 

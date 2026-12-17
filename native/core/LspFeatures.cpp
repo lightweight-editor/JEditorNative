@@ -1,6 +1,7 @@
 #include "core/LspFeatures.h"
 
 #include <QJsonArray>
+#include <QRegularExpression>
 #include <QStringList>
 
 #include <algorithm>
@@ -140,6 +141,25 @@ QList<FoldRange> indentationFoldRanges(const QString& text) {
         }
     }
     return normalizeFoldRanges(ranges);
+}
+
+QList<NamedRegion> customRegions(const QString& text) {
+    static const QRegularExpression start(QStringLiteral(R"re(^\s*(?:#|//|--|<!--)\s*region\b\s*(.*?)\s*(?:-->)?\s*$)re"));
+    static const QRegularExpression end(QStringLiteral(R"re(^\s*(?:#|//|--|<!--)\s*endregion\b)re"));
+    QList<NamedRegion> regions;
+    QList<std::pair<int, QString>> open;
+    const QStringList lines = text.split(u'\n');
+    for (int line = 0; line < lines.size(); ++line) {
+        if (const QRegularExpressionMatch match = start.match(lines[line]); match.hasMatch()) {
+            open.append({line, match.captured(1)});
+        } else if (end.match(lines[line]).hasMatch() && !open.isEmpty()) {
+            const auto [first, name] = open.takeLast();
+            regions.append({{first, line}, name});
+        }
+    }
+    std::sort(regions.begin(), regions.end(),
+              [](const NamedRegion& left, const NamedRegion& right) { return left.range.startLine < right.range.startLine; });
+    return regions;
 }
 
 QList<FoldRange> normalizeFoldRanges(QList<FoldRange> ranges) {

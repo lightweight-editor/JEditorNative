@@ -61,7 +61,12 @@ void FoldingController::updateNow() {
 }
 
 void FoldingController::setRanges(const QList<FoldRange>& ranges) {
-    ranges_ = normalizeFoldRanges(ranges + customRanges_);
+    // PyCharm 的 # region … # endregion 也能摺疊 / PyCharm's # region … # endregion folds too.
+    QList<FoldRange> all = ranges + customRanges_;
+    for (const NamedRegion& region : customRegions(editor_->currentText())) {
+        all.append(region.range);
+    }
+    ranges_ = normalizeFoldRanges(all);
     // 不再是區段開頭的摺疊（例如函式被刪掉）就展開 / A fold whose region vanished (a deleted function) opens.
     const qsizetype before = folded_.size();
     folded_.removeIf([this](int line) { return !isFoldStart(line); });

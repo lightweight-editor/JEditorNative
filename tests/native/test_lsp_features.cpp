@@ -83,6 +83,18 @@ private slots:
         QVERIFY(je::indentationFoldRanges("a\nb\n").isEmpty());
     }
 
+    void customRegionsNestAndKeepTheirNames() {
+        const QString text = "# region Setup\nx = 1\n    # region inner part\n    y = 2\n    # endregion\n# endregion\n"
+                             "// region js\n// endregion\n# endregion stray\n";
+        const QList<je::NamedRegion> regions = je::customRegions(text);
+        QCOMPARE(regions.size(), 3);
+        QCOMPARE(regions[0].range, (je::FoldRange{0, 5}));
+        QCOMPARE(regions[0].name, QString("Setup"));
+        QCOMPARE(regions[1].range, (je::FoldRange{2, 4}));
+        QCOMPARE(regions[1].name, QString("inner part"));
+        QCOMPARE(regions[2].range, (je::FoldRange{6, 7}));
+    }
+
     void diagnosticsGoBackToJson() {
         je::Diagnostic diagnostic;
         diagnostic.range = {{1, 2}, {1, 5}};

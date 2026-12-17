@@ -182,6 +182,15 @@ private:
     void editRunConfigs();
     void runPopup();
     void showSettings(const QString& page = {});
+
+    // PyCharm 預設鍵盤配置裡剩下的小動作（MainWindowExtras.cpp）
+    // The last small actions of PyCharm's default keymap (MainWindowExtras.cpp).
+    void addPyCharmExtras();
+    void addExtraWindowActions();
+    void stepBottomResult(int direction);
+    void switchProjectWindow(int direction);
+    void quickEvaluate();
+    void goToCustomRegion();
     void applySettings();
     static void watchClipboard();
 

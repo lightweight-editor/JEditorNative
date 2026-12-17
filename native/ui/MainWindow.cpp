@@ -237,6 +237,7 @@ void MainWindow::createMenus() {
     createViewMenu();
     createHelpMenu();
     addToolActions();
+    addPyCharmExtras();
     applyKeymap();
 }
 
