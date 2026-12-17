@@ -131,12 +131,35 @@ private:
                                                     "--pathspec-file-nul"}, whole)) {
             return false;
         }
+        paths_.removeDuplicates();
         QByteArray tree;
-        if (!execute(private_, {"write-tree"}, {}, &tree)) {
+        if (!verifySelectedPaths() || !execute(private_, {"write-tree"}, {}, &tree)) {
             return false;
         }
         tree_ = QString::fromLatin1(tree.trimmed());
         return true;
+    }
+
+    bool verifySelectedPaths() {
+        // 即使使用 literal pathspec，檔案變成同名目錄後 git add 仍會遞迴加入其下所有檔案。
+        // Even a literal pathspec recurses when a selected file is replaced by a directory.
+        QByteArray data;
+        if (!execute(private_, {"diff", "--cached", "--name-status", "--no-renames", "-z"}, {}, &data)) {
+            return false;
+        }
+        QSet<QString> pending(paths_.begin(), paths_.end());
+        QSet<QString> explicitPaths;
+        for (const auto& selection : request_.files) {
+            explicitPaths.insert(selection.path);
+        }
+        const auto fields = data.split('\0');
+        for (qsizetype i = 0; i + 1 < fields.size(); i += 2) {
+            const auto path = QString::fromUtf8(fields.at(i + 1));
+            if (!pending.remove(path) || (!explicitPaths.contains(path) && fields.at(i) != "D")) {
+                return fail(stale());
+            }
+        }
+        return pending.isEmpty() || fail(stale());
     }
 
     bool applyHunks(const GitSelection& selection) {

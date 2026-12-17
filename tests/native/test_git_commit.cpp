@@ -188,6 +188,23 @@ private slots:
         QCOMPARE(files.oldPaths, QStringList({"example.txt"}));
     }
 
+    void replacingAFileWithADirectoryCannotIncludeUnselectedChildren() {
+        TestRepo temp;
+        temp.init();
+        QVERIFY(QFile::remove(temp.dir.filePath("example.txt")));
+        QVERIFY(QDir(temp.dir.path()).mkdir("example.txt"));
+        temp.write("example.txt/other-list.txt", "belongs to another changelist");
+        je::GitCommitRequest request;
+        request.head = QString::fromUtf8(temp.git({"rev-parse", "HEAD"}).trimmed());
+        request.branch = "main";
+        request.message = "delete only";
+        request.files.append(je::GitSelection{"example.txt", {}, {}});
+        const auto result = je::applyGitSelection(temp.context(), request);
+        QVERIFY(!result.ok);
+        QCOMPARE(temp.git({"rev-parse", "HEAD"}).trimmed(), request.head.toUtf8());
+        QCOMPARE(temp.git({"diff", "--cached"}), QByteArray{});
+    }
+
     void failedCommitNeverStagesTheSelection() {
         TestRepo temp;
         temp.init();

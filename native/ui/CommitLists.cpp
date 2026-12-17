@@ -25,6 +25,8 @@
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
+#include <utility>
+
 namespace je {
 
 namespace {
@@ -39,6 +41,10 @@ QThreadPool* listPool() {
     }();
     Q_UNUSED(configured)
     return &pool;
+}
+
+QString draftKey(const QString& root, const QString& list) {
+    return root + QChar::Null + list;
 }
 
 QString storageKey(const QString& root) {
@@ -80,6 +86,33 @@ void populateHunks(QListWidget* rows, const GitPatch& patch, const FileAssignmen
     }
 }
 
+QComboBox* addDestination(QDialog& dialog, QVBoxLayout* layout, QListWidget* rows, const QStringList& names) {
+    auto* target = new QComboBox(&dialog);
+    target->setEditable(true);
+    target->setInsertPolicy(QComboBox::NoInsert);
+    target->addItems(names);
+    target->setCurrentIndex(-1);
+    target->lineEdit()->setPlaceholderText(QCoreApplication::translate("CommitPanel", "Choose or type a changelist name"));
+    layout->addWidget(target);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+    auto* ok = buttons->button(QDialogButtonBox::Ok);
+    const auto validate = [rows, target, ok] {
+        const auto name = target->currentText().trimmed();
+        bool checked = false;
+        for (int row = 0; !checked && row < rows->count(); ++row) {
+            checked = rows->item(row)->checkState() == Qt::Checked;
+        }
+        ok->setEnabled(checked && !name.isEmpty() && name.size() <= 120);
+    };
+    QObject::connect(target, &QComboBox::currentTextChanged, &dialog, validate);
+    QObject::connect(rows, &QListWidget::itemChanged, &dialog, validate);
+    validate();
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    return target;
+}
+
 }  // namespace
 
 QWidget* CommitPanel::buildListBar() {
@@ -97,11 +130,12 @@ QWidget* CommitPanel::buildListBar() {
     auto* menu = new QMenu(listActions_);
     listActions_->setMenu(menu);
     menu->addAction(tr("New Changelist…"), this, [this] { editList(true); })->setObjectName("newChangelist");
-    menu->addAction(tr("Edit Changelist…\tF2"), this, [this] { editList(false); });
+    menu->addAction(tr("Edit Changelist…") + QStringLiteral("\tF2"), this, [this] { editList(false); });
     auto* remove = menu->addAction(tr("Delete Changelist…"), this, &CommitPanel::deleteList);
-    auto* activate = menu->addAction(tr("Set Active Changelist\tCtrl+Space"), this, &CommitPanel::activateList);
+    remove->setObjectName("deleteChangelist");
+    auto* activate = menu->addAction(tr("Set Active Changelist") + QStringLiteral("\tCtrl+Space"), this, &CommitPanel::activateList);
     menu->addSeparator();
-    auto* move = menu->addAction(tr("Move to Another Changelist…\tAlt+Shift+M"), this, [this] { moveSelection(); });
+    auto* move = menu->addAction(tr("Move to Another Changelist…") + QStringLiteral("\tAlt+Shift+M"), this, [this] { moveSelection(); });
     connect(menu, &QMenu::aboutToShow, this, [this, remove, activate, move] {
         remove->setEnabled(lists_.names().size() > 1);
         activate->setEnabled(visibleList() != lists_.active());
@@ -141,8 +175,8 @@ void CommitPanel::buildOptions() {
     options_->setPopupMode(QToolButton::InstantPopup);
     auto* menu = new QMenu(options_);
     options_->setMenu(menu);
-    directories_ = option(menu, tr("Group by Directory\tCtrl+Alt+P"), "groupDirectory");
-    modules_ = option(menu, tr("Group by Module\tCtrl+Alt+M"), "groupModule");
+    directories_ = option(menu, tr("Group by Directory") + QStringLiteral("\tCtrl+Alt+P"), "groupDirectory");
+    modules_ = option(menu, tr("Group by Module") + QStringLiteral("\tCtrl+Alt+M"), "groupModule");
     unversioned_ = option(menu, tr("Show Unversioned Files"), "showUnversioned");
     unversioned_->setChecked(true);
     for (auto* action : {directories_, modules_, unversioned_}) {
@@ -150,8 +184,8 @@ void CommitPanel::buildOptions() {
     }
     menu->addSeparator();
     signOff_ = option(menu, tr("Add Signed-off-by Trailer"), "signOff");
-    menu->addAction(tr("Toggle Amend\tAlt+M"), this, &CommitPanel::toggleAmend);
-    menu->addAction(tr("Commit Message History\tCtrl+M"), this, &CommitPanel::showMessageHistory);
+    menu->addAction(tr("Toggle Amend") + QStringLiteral("\tAlt+M"), this, &CommitPanel::toggleAmend);
+    menu->addAction(tr("Commit Message History") + QStringLiteral("\tCtrl+M"), this, &CommitPanel::showMessageHistory);
 }
 
 void CommitPanel::showOptions() {
@@ -198,8 +232,21 @@ QString CommitPanel::visibleList() const {
     return list_->currentData().toString();
 }
 
+void CommitPanel::switchDraft(const QString& key) {
+    if (draftKey_ == key) {
+        return;
+    }
+    if (!draftKey_.isEmpty() && !message_->document()->isEmpty()) {
+        drafts_.insert(draftKey_, message_->toPlainText());
+    }
+    draftKey_ = key;
+    message_->setPlainText(drafts_.take(key));
+}
+
 void CommitPanel::resetProject() {
     ++revision_;
+    afterRebuild_ = {};
+    switchDraft({});
     loaded_ = false;
     running_ = false;
     rebuilding_ = false;
@@ -208,7 +255,6 @@ void CommitPanel::resetProject() {
     const QSignalBlocker block(list_);
     list_->clear();
     filter_->clear();
-    message_->clear();
     amend_->setChecked(false);
     signOff_->setChecked(false);
     updateControls();
@@ -232,6 +278,7 @@ void CommitPanel::saveLists() {
 }
 
 void CommitPanel::refreshNames(const QString& selected) {
+    switchDraft(draftKey(repository_->root(), selected));
     const QSignalBlocker block(list_);
     list_->clear();
     for (const auto& name : lists_.names()) {
@@ -241,7 +288,7 @@ void CommitPanel::refreshNames(const QString& selected) {
 }
 
 void CommitPanel::rebuild() {
-    if (!repository_->isValid() || running_) {
+    if (!repository_->hasStatus() || running_) {
         updateControls();
         return;
     }
@@ -250,6 +297,7 @@ void CommitPanel::rebuild() {
     auto next = std::make_shared<ChangeTree>();
     next->files = repository_->status().files;
     next->checks = model_->checks();
+    checksChanged_ = false;
     next->lists = lists_;
     rebuilding_ = true;
     updateControls();
@@ -257,6 +305,10 @@ void CommitPanel::rebuild() {
     connect(watcher, &QFutureWatcher<void>::finished, this, [this, watcher, next, revision = ++revision_] {
         watcher->deleteLater();
         if (revision != revision_) {
+            return;
+        }
+        if (checksChanged_) {
+            rebuild();
             return;
         }
         loaded_ = true;
@@ -269,6 +321,9 @@ void CommitPanel::rebuild() {
         tree_->expandToDepth(0);
         rebuilding_ = false;
         updateControls();
+        if (afterRebuild_) {
+            std::exchange(afterRebuild_, {})();
+        }
     });
     watcher->setFuture(QtConcurrent::run(listPool(), [next, filter, load = !loaded_] {
         if (load) {
@@ -280,7 +335,7 @@ void CommitPanel::rebuild() {
 }
 
 bool CommitPanel::canOperate() const {
-    return repository_->isValid() && loaded_ && !rebuilding_ && !running_;
+    return repository_->hasStatus() && loaded_ && !rebuilding_ && !running_;
 }
 
 void CommitPanel::updateControls() {
@@ -314,6 +369,9 @@ void CommitPanel::editList(bool create) {
         emit message(tr("Use a unique changelist name of 1–120 characters."));
         return;
     }
+    if (!create) {
+        draftKey_ = draftKey(repository_->root(), name);
+    }
     saveLists();
     refreshNames(name);
     rebuild();
@@ -329,6 +387,15 @@ void CommitPanel::deleteList() {
     }
     const auto target = destination(this, tr("Delete %1 and move its changes").arg(previous), names, false);
     if (canOperate() && revision == revision_ && lists_.remove(previous, target)) {
+        const auto key = draftKey(repository_->root(), target);
+        if (!message_->document()->isEmpty()) {
+            auto& destinationDraft = drafts_[key];
+            if (!destinationDraft.isEmpty()) {
+                destinationDraft.append(QStringLiteral("\n\n"));
+            }
+            destinationDraft.append(message_->toPlainText());
+            message_->clear();
+        }
         saveLists();
         refreshNames(target);
         rebuild();
@@ -368,7 +435,7 @@ void CommitPanel::moveSelection(bool wholeFile) {
 }
 
 void CommitPanel::moveChangedLines(const QString& path, int firstLine, int lastLine) {
-    if (!canOperate() || path.isEmpty()) {
+    if (!loaded_ || !repository_->hasStatus() || running_ || path.isEmpty()) {
         return;
     }
     auto patch = std::make_shared<GitPatch>();
@@ -393,6 +460,7 @@ void CommitPanel::showHunks(const GitPatch& patch, int firstLine, int lastLine) 
     auto* path = new QLabel(patch.path, &dialog);
     path->setTextFormat(Qt::PlainText);
     layout->addWidget(path);
+    lists_.ensureFile(patch.path);
     const auto before = lists_.file(patch.path);
     const bool stale = !before.hunks.isEmpty() && patch.fingerprint != before.fingerprint;
     if (stale) {
@@ -414,17 +482,8 @@ void CommitPanel::showHunks(const GitPatch& patch, int firstLine, int lastLine) 
     populateHunks(rows, patch, before, firstLine, lastLine);
     layout->addWidget(rows, 1);
     layout->addWidget(preview, 1);
-    auto* target = new QComboBox(&dialog);
-    target->setEditable(true);
-    target->setInsertPolicy(QComboBox::NoInsert);
-    target->addItems(lists_.names());
-    target->setCurrentIndex(-1);
-    target->lineEdit()->setPlaceholderText(tr("Choose or type a changelist name"));
-    layout->addWidget(target);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
-    layout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    auto* target = addDestination(dialog, layout, rows, lists_.names());
+    connect(repository_, &GitRepository::rootChanged, &dialog, &QDialog::reject);
     const auto checkpoint = repository_->checkpoint();
     if (dialog.exec() != QDialog::Accepted || checkpoint != repository_->checkpoint() || running_ ||
         before != lists_.file(patch.path)) {
@@ -438,13 +497,15 @@ void CommitPanel::showHunks(const GitPatch& patch, int firstLine, int lastLine) 
     }
     const auto name = target->currentText().trimmed();
     auto next = lists_;
-    next.ensureFile(patch.path);
     if ((!next.names().contains(name) && !next.create(name)) || !next.moveHunks(patch, selected, name)) {
         emit message(tr("Select changes and choose a destination changelist."));
         return;
     }
+    ++revision_;
     lists_ = std::move(next);
     saveLists();
+    rebuilding_ = true;
+    updateControls();
     repository_->scheduleRefresh();
 }
 

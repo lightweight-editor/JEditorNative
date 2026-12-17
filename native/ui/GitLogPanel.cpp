@@ -284,28 +284,41 @@ QStringList GitLogPanel::logArguments() const {
 void GitLogPanel::loadPage() {
     loading_ = true;
     const int generation = generation_;
-    repository_->run(logArguments(), GitRepository::Lane::Read, this,
-                     [this, generation](bool ok, const QByteArray& output, const QString& errorText) {
-                         if (generation != generation_) {
-                             return;
-                         }
-                         loading_ = false;
-                         if (!ok) {
-                             emit message(errorText.trimmed());
-                             exhausted_ = true;
-                             return;
-                         }
-                         const QList<GitLogCommit> page = parseGitLogRecords(output);
-                         exhausted_ = page.size() < kPageSize;
-                         appendCommits(page);
-                     });
+    struct Page {
+        QList<GitLogCommit> commits;
+        QList<GraphRow> rows;
+        QStringList lanes;
+        QString error;
+    };
+    auto page = std::make_shared<Page>();
+    page->lanes = lanes_;
+    repository_->runTask(GitRepository::Lane::Read, this, [page, args = logArguments()](const GitContext& ctx) {
+        const auto result = runGitWorker(ctx, args);
+        if (!result.ok) {
+            page->error = result.error;
+            return;
+        }
+        page->commits = parseGitLogRecords(result.data);
+        page->rows = layoutGraph(page->commits, page->lanes);
+    }, [this, generation, page] {
+        if (generation != generation_) {
+            return;
+        }
+        loading_ = false;
+        exhausted_ = page->commits.size() < kPageSize;
+        if (!page->error.isEmpty()) {
+            emit message(page->error);
+            return;
+        }
+        lanes_ = page->lanes;
+        rows_.append(page->rows);
+        appendCommits(page->commits);
+    });
 }
 
 void GitLogPanel::appendCommits(const QList<GitLogCommit>& page) {
-    const QList<GraphRow> rows = layoutGraph(page, lanes_);
     const int first = static_cast<int>(commits_.size());
     commits_.append(page);
-    rows_.append(rows);
     QList<QTreeWidgetItem*> items;
     items.reserve(page.size());
     for (qsizetype i = 0; i < page.size(); ++i) {

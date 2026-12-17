@@ -1,10 +1,13 @@
 #include "GitFixture.h"
 #include "core/GitRepository.h"
 #include "ui/CommitPanel.h"
+#include "ui/CodeEditor.h"
+#include "ui/EditorGit.h"
 #include "ui/GitExtras.h"
 #include "ui/GitLogPanel.h"
 #include <QLineEdit>
 #include <QTreeWidget>
+#include <QStandardPaths>
 
 #include <QComboBox>
 #include <QAbstractItemModelTester>
@@ -24,6 +27,9 @@ class TestChangeLists : public QObject {
 
 private slots:
     void initTestCase() {
+        if (QStandardPaths::findExecutable("git").isEmpty()) {
+            QSKIP("git is not on PATH");
+        }
         QVERIFY(settings_.isValid());
         qputenv("JEDITOR_CONFIG_DIR", settings_.path().toUtf8());
         qputenv("GIT_CONFIG_GLOBAL", settings_.filePath("gitconfig").toUtf8());
@@ -101,6 +107,60 @@ private slots:
         QCOMPARE(first.git({"diff", "--cached"}), QByteArray{});
     }
 
+    void separateDraftsSurviveListRenameAndDelete() {
+        TestRepo temp;
+        temp.init();
+        je::GitRepository repo;
+        je::CommitPanel panel(&repo);
+        repo.setProjectRoot(temp.dir.path());
+        auto* combo = panel.findChild<QComboBox*>("commitChangelist");
+        auto* button = panel.findChild<QPushButton*>("commitButton");
+        auto* text = panel.findChild<QPlainTextEdit*>("commitMessage");
+        auto* create = panel.findChild<QAction*>("newChangelist");
+        auto* remove = panel.findChild<QAction*>("deleteChangelist");
+        QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), 10000);
+        QVERIFY(create && remove && combo && text);
+        text->setPlainText("default draft");
+        submitText("Second");
+        create->trigger();
+        QTRY_VERIFY(button->isEnabled());
+        QCOMPARE(combo->currentData().toString(), "Second");
+        QVERIFY(text->document()->isEmpty());
+        text->setPlainText("second draft");
+        submitText("Renamed");
+        QTest::keyClick(combo, Qt::Key_F6, Qt::ShiftModifier);
+        QTRY_VERIFY(button->isEnabled());
+        QCOMPARE(combo->currentData().toString(), "Renamed");
+        QCOMPARE(text->toPlainText(), "second draft");
+        submitText("Default");
+        remove->trigger();
+        QTRY_VERIFY(button->isEnabled());
+        QCOMPARE(combo->currentData().toString(), "Default");
+        QCOMPARE(text->toPlainText(), "default draft\n\nsecond draft");
+        QCOMPARE(temp.git({"diff", "--cached"}), QByteArray{});
+    }
+
+    void filteredCommitExcludesHiddenCheckedChanges() {
+        TestRepo temp;
+        temp.init();
+        je::GitRepository repo;
+        je::CommitPanel panel(&repo);
+        repo.setProjectRoot(temp.dir.path());
+        auto* button = panel.findChild<QPushButton*>("commitButton");
+        auto* text = panel.findChild<QPlainTextEdit*>("commitMessage");
+        auto* filter = panel.findChild<QLineEdit*>("commitPathFilter");
+        QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), 10000);
+        filter->setText("other");
+        QTRY_VERIFY(button->isEnabled());
+        text->setPlainText("filtered");
+        QSignalSpy done(&repo, &je::GitRepository::commandFinished);
+        button->click();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 30000);
+        QVERIFY2(done.at(0).first().toBool(), qPrintable(done.at(0).at(2).toString()));
+        QCOMPARE(temp.git({"show", "--name-only", "--format=", "HEAD"}).trimmed(), "other.txt");
+        QVERIFY(temp.git({"diff", "--", "example.txt"}).contains("+extra"));
+    }
+
     void selectedLinesStayLocalUntilExplicitCommit() {
         TestRepo temp;
         temp.init();
@@ -135,6 +195,10 @@ private slots:
         panel.moveChangedLines("example.txt", 11, 11);
         QTRY_COMPARE_WITH_TIMEOUT(combo->count(), 2, 10000);
         QCOMPARE(temp.git({"diff", "--cached"}), staged);
+        QSignalSpy warnings(&panel, &je::CommitPanel::message);
+        panel.stageFile("example.txt");
+        QCOMPARE(warnings.size(), 1);
+        QCOMPARE(temp.git({"diff", "--cached"}), staged);
         combo->setCurrentIndex(combo->findData("End"));
         QTRY_VERIFY(button->isEnabled());
         message->setPlainText("End only");
@@ -145,6 +209,26 @@ private slots:
         QCOMPARE(temp.git({"diff", "--cached"}), staged);
         QCOMPARE(temp.git({"show", "HEAD:example.txt"}), "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN\n");
         QVERIFY(temp.git({"diff", "--", "example.txt"}).contains("+extra"));
+    }
+
+    void gutterFollowsOnlyTheLatestTextAndProject() {
+        TestRepo temp;
+        temp.init();
+        je::GitRepository repo;
+        je::CodeEditor editor;
+        QString error;
+        QVERIFY2(editor.loadFile(temp.dir.filePath("example.txt"), &error), qPrintable(error));
+        je::EditorGit binding(&editor, &repo);
+        repo.setProjectRoot(temp.dir.path());
+        QTRY_COMPARE_WITH_TIMEOUT(editor.lineChanges().size(), 2, 10000);
+        editor.setPlainText(QStringLiteral("temporary\n").repeated(1000));
+        QTest::qWait(je::EditorGit::kDiffDelayMs + 1);
+        editor.setPlainText("one\ntwo\nthree\nfour\nfive\nSIX\nseven\neight\nnine\nten\n");
+        QTRY_VERIFY_WITH_TIMEOUT(editor.lineChanges().size() == 1 && editor.lineChanges().first().line == 5, 10000);
+        repo.setProjectRoot({});
+        QTRY_VERIFY(editor.lineChanges().isEmpty());
+        QTest::qWait(je::EditorGit::kDiffDelayMs + 50);
+        QVERIFY(editor.lineChanges().isEmpty());
     }
 
     void logShortcutShowsAllAffectedFilesAndFiltersWithoutAPathspec() {
@@ -194,6 +278,38 @@ private slots:
         auto* dialog = window.findChild<QDialog*>("gitAffectedFiles");
         QCOMPARE(dialog->findChild<QListView*>()->model()->rowCount(), 2);
         dialog->close();
+    }
+
+    void rewordingHeadFromTheLogPreservesStaging() {
+        TestRepo temp;
+        temp.init();
+        temp.git({"add", "other.txt"});
+        const auto staged = temp.git({"diff", "--cached"});
+        je::GitRepository repo;
+        QWidget window;
+        je::GitExtras extras(&window, &repo, [] { return nullptr; }, {}, {});
+        je::GitLogPanel log(&repo, &extras, &window);
+        repo.setProjectRoot(temp.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(!repo.status().headOid.isEmpty(), 10000);
+        window.show();
+        log.show();
+        auto* list = log.findChild<QTreeWidget*>("gitLogCommits");
+        QTRY_VERIFY_WITH_TIMEOUT(list && list->currentItem(), 10000);
+        QSignalSpy done(&repo, &je::GitRepository::commandFinished);
+        QTimer accept;
+        connect(&accept, &QTimer::timeout, this, [&accept] {
+            if (auto* input = qobject_cast<QInputDialog*>(QApplication::activeModalWidget())) {
+                accept.stop();
+                input->setTextValue("reworded");
+                input->accept();
+            }
+        });
+        accept.start(20);
+        QTest::keyClick(list, Qt::Key_F2);
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 30000);
+        QVERIFY2(done.at(0).first().toBool(), qPrintable(done.at(0).at(2).toString()));
+        QCOMPARE(temp.git({"log", "-1", "--format=%s"}).trimmed(), "reworded");
+        QCOMPARE(temp.git({"diff", "--cached"}), staged);
     }
 
     void pendingSaveResumesTheOriginalCommitOnlyOnce() {

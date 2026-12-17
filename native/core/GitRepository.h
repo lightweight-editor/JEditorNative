@@ -57,6 +57,7 @@ public:
 
     /// 換專案：找出它所在的倉庫（找不到時 isValid() 為假）/ Switch project and find its repository.
     void setProjectRoot(const QString& root);
+    bool hasStatus() const { return hasStatus_; }
     bool isValid() const { return !root_.isEmpty(); }
     QString root() const { return root_; }
     QString gitDir() const { return gitDir_; }
@@ -120,6 +121,7 @@ private:
     QString root_;
     QString gitDir_;
     GitStatus status_;
+    bool hasStatus_ = false;
     GitOperation operation_ = GitOperation::None;
     QList<Job> queues_[2];
     QProcess* running_[2] = {nullptr, nullptr};

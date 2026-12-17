@@ -62,6 +62,7 @@ void GitRepository::setProjectRoot(const QString& root) {
     root_.clear();
     gitDir_.clear();
     status_ = {};
+    hasStatus_ = false;
     operation_ = GitOperation::None;
     emit rootChanged();
     emit statusChanged();
@@ -245,8 +246,10 @@ void GitRepository::refreshNow() {
 }
 
 void GitRepository::applyStatus(const GitSnapshot& snapshot) {
-    if (!snapshot.error.isEmpty()) {
+    hasStatus_ = snapshot.error.isEmpty();
+    if (!hasStatus_) {
         emit log(QStringLiteral("git status: %1").arg(snapshot.error));
+        emit statusChanged();
         return;
     }
     const QString previousHead = status_.headOid;
@@ -283,12 +286,15 @@ void GitRepository::fetchHeadText(const QString& absolutePath, QObject* context,
         handler(false, {});
         return;
     }
-    run({QStringLiteral("cat-file"), QStringLiteral("blob"), QStringLiteral("HEAD:") + relative}, Lane::Read, context,
-        [handler](bool ok, const QByteArray& output, const QString&) {
-            QString text = ok ? QString::fromUtf8(output) : QString();
-            text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-            handler(ok, text);
-        });
+    auto text = std::make_shared<QString>();
+    auto ok = std::make_shared<bool>(false);
+    runTask(Lane::Read, context, [relative, text, ok](const GitContext& ctx) {
+        const auto result = runGitWorker(ctx, {"cat-file", "blob", QStringLiteral("HEAD:") + relative});
+        *ok = result.ok;
+        if (result.ok) {
+            *text = QString::fromUtf8(result.data).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        }
+    }, [handler, text, ok] { handler(*ok, *text); });
 }
 
 }  // namespace je

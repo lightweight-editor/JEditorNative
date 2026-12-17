@@ -3,7 +3,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
-#include <QStringList>
+
 
 class QTimer;
 
@@ -35,10 +35,13 @@ private:
     CodeEditor* editor_;
     QPointer<GitRepository> repository_;
     QTimer* diffTimer_;
-    QStringList baseLines_;
+    QString baseText_;
     QString basePath_;
     bool hasBase_ = false;
     int fetchGeneration_ = 0;
+    quint64 textVersion_ = 0;
+    bool comparing_ = false;
+    bool rerun_ = false;
 };
 
 }  // namespace je

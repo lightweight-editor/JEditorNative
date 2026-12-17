@@ -4,17 +4,43 @@
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
 
+#include <QFutureWatcher>
+#include <QThreadPool>
 #include <QTimer>
+#include <QtConcurrentRun>
 
 namespace je {
+
+namespace {
+
+// Myers 的工作記憶體隨差異數量增加，多分頁同時更新時共用一條工作執行緒。
+// Share one comparison worker across tabs to bound the memory used by Myers traces after a checkout.
+QThreadPool* diffPool() {
+    static QThreadPool pool;
+    static const bool initialized = [] {
+        pool.setMaxThreadCount(1);
+        return true;
+    }();
+    Q_UNUSED(initialized)
+    return &pool;
+}
+
+constexpr int kMaxMarkerCharacters = 2 * 1024 * 1024;
+constexpr int kMaxMarkerLines = 100000;
+
+}  // namespace
 
 EditorGit::EditorGit(CodeEditor* editor, GitRepository* repository)
     : QObject(editor), editor_(editor), repository_(repository), diffTimer_(new QTimer(this)) {
     diffTimer_->setSingleShot(true);
     diffTimer_->setInterval(kDiffDelayMs);
     connect(diffTimer_, &QTimer::timeout, this, &EditorGit::recompute);
-    connect(editor_->mirror(), &DocumentMirror::changed, diffTimer_, qOverload<>(&QTimer::start));
-    connect(editor_->mirror(), &DocumentMirror::reset, diffTimer_, qOverload<>(&QTimer::start));
+    const auto changed = [this] {
+        ++textVersion_;
+        diffTimer_->start();
+    };
+    connect(editor_->mirror(), &DocumentMirror::changed, this, changed);
+    connect(editor_->mirror(), &DocumentMirror::reset, this, changed);
     connect(editor_, &CodeEditor::saved, this, [this](const QString& path) {
         if (repository_ != nullptr) {
             repository_->scheduleRefresh();
@@ -23,6 +49,7 @@ EditorGit::EditorGit(CodeEditor* editor, GitRepository* repository)
             fetchBase();
         }
     });
+    connect(editor_, &CodeEditor::pathChanged, this, &EditorGit::fetchBase);
     connect(repository_, &GitRepository::headChanged, this, &EditorGit::fetchBase);
     connect(repository_, &GitRepository::rootChanged, this, &EditorGit::fetchBase);
     fetchBase();
@@ -33,28 +60,51 @@ void EditorGit::fetchBase() {
     // Only the latest request counts: when HEAD moves twice, an older answer must not win.
     const int generation = ++fetchGeneration_;
     basePath_ = editor_->filePath();
-    if (repository_ == nullptr || !repository_->isValid()) {
-        hasBase_ = false;
-        baseLines_.clear();
-        editor_->setLineChanges({});
+    hasBase_ = false;
+    baseText_.clear();
+    editor_->setLineChanges({});
+    if (repository_ == nullptr || !repository_->isValid() || editor_->isPaged()) {
         return;
     }
     repository_->fetchHeadText(basePath_, this, [this, generation](bool ok, const QString& text) {
         if (generation != fetchGeneration_) {
             return;
         }
-        hasBase_ = ok;
-        baseLines_ = ok ? text.split(u'\n') : QStringList();
+        hasBase_ = ok && text.size() <= kMaxMarkerCharacters;
+        baseText_ = hasBase_ ? text : QString();
         recompute();
     });
 }
 
 void EditorGit::recompute() {
-    if (!hasBase_) {
+    if (!repository_ || !hasBase_ || editor_->isPaged() || editor_->isLoading() || editor_->currentText().size() > kMaxMarkerCharacters) {
         editor_->setLineChanges({});
         return;
     }
-    editor_->setLineChanges(diffLines(baseLines_, editor_->currentText().split(u'\n'), kMaxDifferences));
+    if (comparing_) {
+        rerun_ = true;
+        return;
+    }
+    comparing_ = true;
+    rerun_ = false;
+    auto* watcher = new QFutureWatcher<QList<LineChange>>(this);
+    connect(watcher, &QFutureWatcher<QList<LineChange>>::finished, this,
+            [this, watcher, version = textVersion_, generation = fetchGeneration_] {
+        watcher->deleteLater();
+        comparing_ = false;
+        if (repository_ && hasBase_ && generation == fetchGeneration_ && version == textVersion_ && editor_->filePath() == basePath_) {
+            editor_->setLineChanges(watcher->result());
+        }
+        if (rerun_ && !diffTimer_->isActive()) {
+            recompute();
+        }
+    });
+    watcher->setFuture(QtConcurrent::run(diffPool(), [base = baseText_, current = editor_->currentText()] {
+        if (base.count(u'\n') >= kMaxMarkerLines || current.count(u'\n') >= kMaxMarkerLines) {
+            return QList<LineChange>{};
+        }
+        return diffLines(base.split(u'\n'), current.split(u'\n'), kMaxDifferences);
+    }));
 }
 
 }  // namespace je

@@ -1,6 +1,7 @@
 #include "ui/GitIntegration.h"
 
 #include "core/GitRepository.h"
+#include "core/GitPatch.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/CommitPanel.h"
@@ -12,6 +13,7 @@
 #include <QAction>
 #include <QCursor>
 #include <QDockWidget>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -161,11 +163,11 @@ void GitIntegration::moveSelectedLines() {
     const auto cursor = target->textCursor();
     const int first = cursor.selectionStart();
     const int end = cursor.selectionEnd();
-    const int revision = target->document()->revision();
+    const auto captured = target->currentText();
     if (relative.isEmpty() || !repository_->prepareWrite(this, hooks_.saveAll,
-            [this, target, path, first, end, revision] {
+            [this, target, path, first, end, captured] {
         if (target && target == hooks_.currentEditor() && target->filePath() == path &&
-            target->document()->revision() == revision && target->textCursor().selectionStart() == first &&
+            target->currentText() == captured && target->textCursor().selectionStart() == first &&
             target->textCursor().selectionEnd() == end) {
             moveSelectedLines();
         }
@@ -363,8 +365,16 @@ QString GitIntegration::currentFileInRepository() {
 
 void GitIntegration::addCurrentFile() {
     const QString path = currentFileInRepository();
-    if (!path.isEmpty()) {
-        repository_->runCommand(tr("Add to VCS"), {QStringLiteral("add"), QStringLiteral("--"), repository_->relativePath(path)});
+    if (path.isEmpty()) {
+        return;
+    }
+    const QPointer<CodeEditor> editor = hooks_.currentEditor();
+    if (repository_->prepareWrite(this, hooks_.saveAll, [this, editor, path] {
+            if (editor && editor == hooks_.currentEditor() && editor->filePath() == path) {
+                addCurrentFile();
+            }
+        })) {
+        commitPanel_->stageFile(repository_->relativePath(path));
     }
 }
 
@@ -380,20 +390,24 @@ void GitIntegration::rollbackCurrentFile() {
         emit message(tr("%1 has no changes to roll back").arg(QFileInfo(path).fileName()));
         return;
     }
-    if (QMessageBox::question(window_, tr("Rollback"), tr("Roll back the changes in %1? Local changes are lost.").arg(relative))
-        != QMessageBox::Yes) {
+    const bool added = entry->isAdded();
+    const auto expected = repository_->checkpoint();
+    const QPointer<CodeEditor> editor = hooks_.currentEditor();
+    const auto before = editor->currentText();
+    if (QMessageBox::question(window_, tr("Rollback"), tr("Roll back the changes in %1? Local changes are lost.").arg(relative),
+                              QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes ||
+        expected != repository_->checkpoint() || !editor || editor->filePath() != path || editor->currentText() != before) {
         return;
     }
-    QStringList arguments{QStringLiteral("restore"), QStringLiteral("--staged")};
-    if (!entry->isAdded()) {
+    QStringList arguments{"--literal-pathspecs", "restore", "--staged"};
+    if (!added) {
         arguments.append({QStringLiteral("--source=HEAD"), QStringLiteral("--worktree")});
     }
     arguments.append({QStringLiteral("--"), relative});
     // 還原的是磁碟上的檔案；編輯器裡未存的修改也一起丟掉，重新讀檔
     // The file on disk is restored; unsaved edits in the editor are dropped too by reloading it.
-    const QPointer<CodeEditor> editor = hooks_.currentEditor();
-    repository_->runCommand(tr("Rollback"), arguments, {}, [editor, path](bool ok) {
-        if (ok && editor != nullptr && editor->filePath() == path) {
+    repository_->runCommand(tr("Rollback"), arguments, {}, [editor, path, before](bool ok) {
+        if (ok && editor && editor->filePath() == path && editor->currentText() == before) {
             reloadKeepingPosition(editor);
         }
     });
@@ -412,28 +426,44 @@ void GitIntegration::showDiff(const QString& absolutePath) {
     }
     // 還沒有任何提交時沒有 HEAD，只能和索引比 / Before the first commit there is no HEAD; compare with the index.
     const QString base = repository_->status().headOid.isEmpty() ? QStringLiteral("--cached") : QStringLiteral("HEAD");
-    repository_->run(QStringList{QStringLiteral("-c"), QStringLiteral("core.quotepath=false"), QStringLiteral("diff"),
-                                 QStringLiteral("-M"), base, QStringLiteral("--")}
-                         + pathspec,
-                     GitRepository::Lane::Read, this,
-                     [this, absolutePath, relative](bool ok, const QByteArray& output, const QString& errorText) {
-                         if (!ok || output.isEmpty()) {
-                             showDiffWindow(window_, tr("Diff: %1").arg(relative), ok ? QString() : errorText);
-                             return;
-                         }
-                         // 並排顯示：開著的檔案用編輯器裡的文字，其他讀磁碟 / Side by side: an open file uses the editor's text.
-                         QString current;
-                         const QList<CodeEditor*> open = hooks_.editors ? hooks_.editors() : QList<CodeEditor*>();
-                         const auto it = std::find_if(open.cbegin(), open.cend(), [&absolutePath](CodeEditor* editor) {
-                             return QFileInfo(editor->filePath()) == QFileInfo(absolutePath);
-                         });
-                         if (it != open.cend()) {
-                             current = (*it)->currentText();
-                         } else if (QFile file(absolutePath); file.open(QIODevice::ReadOnly)) {
-                             current = QString::fromUtf8(file.readAll()).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-                         }
-                         extras_->showSideBySide(absolutePath, current, QString::fromUtf8(output));
-                     });
+    struct Preview {
+        QString current;
+        QString unified;
+        QString error;
+    };
+    auto preview = std::make_shared<Preview>();
+    repository_->runTask(GitRepository::Lane::Read, this, [absolutePath, base, pathspec, preview](const GitContext& ctx) {
+        const QStringList args{"--literal-pathspecs", "-c", "core.quotepath=false", "diff",
+                               "--no-ext-diff", "--no-textconv", "-M", base, "--"};
+        const auto result = runGitWorker(ctx, args + pathspec, {}, kMaxGitPatchBytes);
+        if (!result.ok || result.data.isEmpty()) {
+            preview->error = result.error;
+            return;
+        }
+        preview->unified = QString::fromUtf8(result.data);
+        QFile file(absolutePath);
+        if (file.open(QIODevice::ReadOnly)) {
+            const auto bytes = file.read(kMaxGitPatchBytes + 1);
+            if (bytes.size() > kMaxGitPatchBytes || bytes.contains('\0')) {
+                preview->error = tr("Unable to preview this file as text.");
+            } else {
+                preview->current = QString::fromUtf8(bytes).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+            }
+        }
+    }, [this, absolutePath, relative, preview] {
+        if (!preview->error.isEmpty() || preview->unified.isEmpty()) {
+            showDiffWindow(window_, tr("Diff: %1").arg(relative), preview->error);
+            return;
+        }
+        const auto open = hooks_.editors ? hooks_.editors() : QList<CodeEditor*>();
+        for (const auto* editor : open) {
+            if (QDir::cleanPath(editor->filePath()) == QDir::cleanPath(absolutePath)) {
+                preview->current = editor->currentText();
+                break;
+            }
+        }
+        extras_->showSideBySide(absolutePath, preview->current, preview->unified);
+    });
 }
 
 void GitIntegration::reloadChangedEditors() {

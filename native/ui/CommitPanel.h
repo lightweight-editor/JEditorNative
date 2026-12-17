@@ -35,6 +35,7 @@ public:
     void focusMessage();
     void toggleAmend();
     void showMessageHistory();
+    void stageFile(const QString& relativePath);
     void moveChangedLines(const QString& path, int firstLine = -1, int lastLine = -1);
 
 signals:
@@ -60,6 +61,7 @@ private:
     void onActivated(const QModelIndex& index);
     void showContextMenu(const QPoint& position);
     void saveLists();
+    void switchDraft(const QString& key);
     void activateList();
     void editList(bool create);
     void deleteList();
@@ -73,6 +75,7 @@ private:
     QList<GitSelection> selections(bool checkedOnly) const;
     GitCommitRequest request(bool stageOnly) const;
     void commit(bool push, bool stageOnly = false);
+    void submit(const GitCommitRequest& pending, bool push);
     void completed(const GitCommitRequest& request, const GitCommitResult& result, bool push);
     void rememberMessage(const QString& text);
     void rollback(const QList<GitFileStatus>& files);
@@ -99,9 +102,13 @@ private:
     QPushButton* commitButton_ = nullptr;
     QPushButton* commitPushButton_ = nullptr;
     ChangeLists lists_;
+    QHash<QString, QString> drafts_;
+    QString draftKey_;
+    std::function<void()> afterRebuild_;
     int revision_ = 0;
     bool loaded_ = false;
     bool rebuilding_ = false;
+    bool checksChanged_ = false;
     bool running_ = false;
 };
 

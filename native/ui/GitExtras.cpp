@@ -139,39 +139,56 @@ void GitExtras::toggleAnnotations(CodeEditor* editor) {
     }
     // 以編輯器目前的文字 blame（--contents -），還沒存的修改也對得上行號
     // Blame the editor's current text (--contents -), so unsaved edits still line up.
+    struct Annotations {
+        QList<BlameLine> lines;
+        QStringList labels;
+        QString error;
+    };
     const QPointer<CodeEditor> target = editor;
-    repository_->run({QStringLiteral("blame"), QStringLiteral("--porcelain"), QStringLiteral("--contents"), QStringLiteral("-"),
-                      QStringLiteral("--"), relative},
-                     GitRepository::Lane::Read, editor,
-                     [this, target](bool ok, const QByteArray& output, const QString& errorText) {
-                         if (!ok) {
-                             emit message(tr("Git blame failed: %1").arg(errorText.trimmed()));
-                             return;
-                         }
-                         const QList<BlameLine> lines = parseBlamePorcelain(output);
-                         QStringList texts;
-                         for (const BlameLine& line : lines) {
-                             texts.append(annotationFor(line));
-                         }
-                         delete target->findChild<QObject*>(QStringLiteral("jeBlame"), Qt::FindDirectChildrenOnly);
-                         auto* data = new BlameData(target, lines);
-                         connect(target, &CodeEditor::annotationClicked, data,
-                                 [this, data](int line) { showCommit(data->commitAt(line)); });
-                         target->setAnnotations(texts);
-                     },
-                     editor->currentText().toUtf8());
+    const auto text = target->currentText();
+    auto annotations = std::make_shared<Annotations>();
+    repository_->runTask(GitRepository::Lane::Read, this, [text, relative, annotations](const GitContext& ctx) {
+        const auto output = runGitWorker(ctx, {"--literal-pathspecs", "blame", "--porcelain", "--contents", "-", "--", relative},
+                                         text.toUtf8());
+        if (!output.ok) {
+            annotations->error = output.error;
+            return;
+        }
+        annotations->lines = parseBlamePorcelain(output.data);
+        for (const auto& line : std::as_const(annotations->lines)) {
+            annotations->labels.append(annotationFor(line));
+        }
+    }, [this, target, relative, annotations, text] {
+        if (!target || target->currentText() != text || repository_->relativePath(target->filePath()) != relative) {
+            return;
+        }
+        if (!annotations->error.isEmpty()) {
+            emit message(tr("Git blame failed: %1").arg(annotations->error));
+            return;
+        }
+        delete target->findChild<QObject*>(QStringLiteral("jeBlame"), Qt::FindDirectChildrenOnly);
+        auto* data = new BlameData(target, std::move(annotations->lines));
+        connect(target, &CodeEditor::annotationClicked, data, [guard = QPointer(this), data](int line) {
+            if (guard) {
+                guard->showCommit(data->commitAt(line));
+            }
+        });
+        target->setAnnotations(annotations->labels);
+    });
 }
 
 void GitExtras::showCommit(const QString& hash) {
     if (hash.isEmpty() || hash.count(u'0') == hash.size()) {
         return;
     }
-    repository_->run({QStringLiteral("-c"), QStringLiteral("core.quotepath=false"), QStringLiteral("show"), QStringLiteral("--stat"),
-                      QStringLiteral("-p"), hash},
-                     GitRepository::Lane::Read, this, [this, hash](bool ok, const QByteArray& output, const QString& errorText) {
-                         showDiffWindow(window_, tr("Commit %1").arg(hash.left(kShortHashLength)),
-                                        ok ? QString::fromUtf8(output) : errorText);
-                     });
+    auto preview = std::make_shared<QString>();
+    repository_->runTask(GitRepository::Lane::Read, this, [preview, hash](const GitContext& ctx) {
+        const auto result = runGitWorker(ctx, {"-c", "core.quotepath=false", "show", "--stat", "-p", hash},
+                                         {}, kMaxGitPatchBytes);
+        *preview = result.ok ? QString::fromUtf8(result.data) : result.error;
+    }, [this, preview, hash] {
+        showDiffWindow(window_, tr("Commit %1").arg(hash.left(kShortHashLength)), *preview);
+    });
 }
 
 void GitExtras::showHistory(const QString& absolutePath) {
@@ -214,19 +231,25 @@ void GitExtras::showHistory(const QString& absolutePath) {
 void GitExtras::compareWithRef(CodeEditor* editor, const QString& ref) {
     const QString relative = repository_->relativePath(editor->filePath());
     const QPointer<CodeEditor> guard = editor;
-    repository_->run({QStringLiteral("show"), ref + u':' + relative}, GitRepository::Lane::Read, this,
-                     [this, guard, relative, ref](bool ok, const QByteArray& output, const QString& errorText) {
-                         if (guard == nullptr) {
-                             return;
-                         }
-                         if (!ok) {
-                             emit message(errorText.trimmed());
-                             return;
-                         }
-                         const QString other = QString::fromUtf8(output).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-                         showSideBySideDiff(window_, tr("%1 vs %2").arg(relative, ref), ref, other, tr("Your version"),
-                                            guard->currentText());
-                     });
+    auto other = std::make_shared<QString>();
+    auto error = std::make_shared<QString>();
+    repository_->runTask(GitRepository::Lane::Read, this, [relative, ref, other, error](const GitContext& ctx) {
+        const auto result = runGitWorker(ctx, {"cat-file", "blob", ref + u':' + relative}, {}, kMaxGitPatchBytes);
+        if (!result.ok) {
+            *error = result.error;
+            return;
+        }
+        *other = QString::fromUtf8(result.data).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    }, [this, guard, relative, ref, other, error] {
+        if (!guard || relative != repository_->relativePath(guard->filePath())) {
+            return;
+        }
+        if (!error->isEmpty()) {
+            emit message(*error);
+            return;
+        }
+        showSideBySideDiff(window_, tr("%1 vs %2").arg(relative, ref), ref, *other, tr("Your version"), guard->currentText());
+    });
 }
 
 void GitExtras::compareWithBranch(CodeEditor* editor) {
@@ -406,7 +429,8 @@ void GitExtras::rollbackLines(CodeEditor* editor, int line) {
     const QString path = editor->filePath();
     const int revision = editor->textRevision();
     const auto valid = [target, path, revision] {
-        return target && !target->isReadOnly() && target->filePath() == path && target->textRevision() == revision;
+        return target && !target->isReadOnly() && !target->isSaving() && target->filePath() == path
+               && target->textRevision() == revision;
     };
     repository_->fetchHeadText(path, this, [this, target, valid, line](bool ok, const QString& headText) {
         if (!valid()) {
@@ -450,9 +474,10 @@ void GitExtras::stash() {
         return;
     }
     bool accepted = false;
+    const auto expected = repository_->checkpoint();
     const QString text = QInputDialog::getText(window_, tr("Stash Changes"), tr("Message (optional):"), QLineEdit::Normal,
                                                QString(), &accepted);
-    if (!accepted) {
+    if (!accepted || expected != repository_->checkpoint()) {
         return;
     }
     QStringList arguments = {QStringLiteral("stash"), QStringLiteral("push")};
@@ -474,6 +499,7 @@ void GitExtras::unstash() {
                              return;
                          }
                          auto* dialog = new QuickOpenDialog(window_, tr("Unstash"));
+                         connect(repository_, &GitRepository::rootChanged, dialog, &QDialog::reject);
                          QList<QuickItem> items;
                          for (const GitStash& stash : stashes) {
                              items.append({stash.description, stash.name, stash.name});
@@ -486,18 +512,26 @@ void GitExtras::unstash() {
 }
 
 void GitExtras::applyStash(const QString& name) {
+    if (!prepareWrite(this, [this, name] { applyStash(name); })) {
+        return;
+    }
+    const auto expected = repository_->checkpoint();
     QMessageBox box(QMessageBox::Question, tr("Unstash"), tr("What should happen to %1?").arg(name), QMessageBox::Cancel, window_);
     QPushButton* pop = box.addButton(tr("Pop"), QMessageBox::AcceptRole);
     QPushButton* apply = box.addButton(tr("Apply"), QMessageBox::AcceptRole);
     QPushButton* drop = box.addButton(tr("Drop"), QMessageBox::DestructiveRole);
     box.setDefaultButton(pop);
     box.exec();
+    if (expected != repository_->checkpoint()) {
+        return;
+    }
     if (box.clickedButton() == pop) {
         repository_->runCommand(tr("Unstash"), {QStringLiteral("stash"), QStringLiteral("pop"), name});
     } else if (box.clickedButton() == apply) {
         repository_->runCommand(tr("Unstash"), {QStringLiteral("stash"), QStringLiteral("apply"), name});
     } else if (box.clickedButton() == drop
-               && QMessageBox::question(window_, tr("Drop Stash"), tr("Delete %1 for good?").arg(name)) == QMessageBox::Yes) {
+               && QMessageBox::question(window_, tr("Drop Stash"), tr("Delete %1 for good?").arg(name)) == QMessageBox::Yes
+               && expected == repository_->checkpoint()) {
         repository_->runCommand(tr("Drop Stash"), {QStringLiteral("stash"), QStringLiteral("drop"), name});
     }
 }

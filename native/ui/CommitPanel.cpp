@@ -143,9 +143,7 @@ void CommitPanel::buildUi() {
     connect(tree_, &QTreeView::activated, this, &CommitPanel::onActivated);
     connect(tree_, &QTreeView::customContextMenuRequested, this, &CommitPanel::showContextMenu);
     connect(model_, &ChangeTreeModel::dataChanged, this, [this] {
-        if (rebuilding_) {
-            rebuild();
-        }
+        checksChanged_ = rebuilding_;
     });
 
     message_ = new QPlainTextEdit(this);
@@ -263,7 +261,7 @@ void CommitPanel::showContextMenu(const QPoint& position) {
         emit openFileRequested(repository_->absolutePath(selected.first().path));
     });
     menu.addSeparator();
-    menu.addAction(tr("Move to Another Changelist…\tAlt+Shift+M"), this, [this] { moveSelection(); });
+    menu.addAction(tr("Move to Another Changelist…") + QStringLiteral("\tAlt+Shift+M"), this, [this] { moveSelection(); });
     if (selected.size() == 1 && !selected.first().untracked) {
         const auto& path = selected.first().path;
         menu.addAction(tr("Move Lines to Another Changelist…"), this, [this, path] { moveChangedLines(path); });
@@ -300,15 +298,47 @@ void CommitPanel::commit(bool push, bool stageOnly) {
         return;
     }
     if (!repository_->prepareWrite(this, saveAll_, [this, push, pending, list = visibleList()] {
-            if (list != visibleList() || pending != request(pending.stageOnly)) {
-                emit message(tr("Selection changed while saving. Review and retry."));
-                return;
+            const auto resume = [this, push, pending, list] {
+                if (list != visibleList() || pending != request(pending.stageOnly)) {
+                    emit message(tr("Selection changed while saving. Review and retry."));
+                    return;
+                }
+                commit(push, pending.stageOnly);
+            };
+            if (rebuilding_) {
+                afterRebuild_ = resume;
+            } else {
+                resume();
             }
-            commit(push, pending.stageOnly);
         })) {
         return;
     }
+    submit(pending, push);
+}
+
+void CommitPanel::stageFile(const QString& relativePath) {
+    if (!canOperate() || relativePath.isEmpty()) {
+        return;
+    }
+    if (!lists_.file(relativePath).hunks.isEmpty()) {
+        emit message(tr("This file spans changelists. Select changes in the Commit panel."));
+        return;
+    }
+    if (repository_->operation() != GitOperation::None) {
+        repository_->runCommand(tr("Add to VCS"), {"--literal-pathspecs", "add", "--", relativePath});
+        return;
+    }
+    GitCommitRequest pending;
+    pending.head = repository_->status().headOid;
+    pending.branch = repository_->status().branch;
+    pending.stageOnly = true;
+    pending.files.append(GitSelection{relativePath, {}, {}});
+    submit(pending, false);
+}
+
+void CommitPanel::submit(const GitCommitRequest& pending, bool push) {
     running_ = true;
+    afterRebuild_ = {};
     updateControls();
     auto result = std::make_shared<GitCommitResult>();
     repository_->runTask(GitRepository::Lane::Write, this, [pending, result](const GitContext& ctx) {
