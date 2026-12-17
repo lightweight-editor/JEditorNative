@@ -11,6 +11,7 @@
 #include "ui/LocationsPanel.h"
 #include "ui/LspManager.h"
 #include "ui/ProblemsPanel.h"
+#include "ui/ProjectView.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/RunPanel.h"
 #include "ui/SearchPanel.h"
@@ -23,7 +24,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QFileSystemModel>
+#include <QFileSystemWatcher>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
@@ -38,8 +39,8 @@
 #include <QStringDecoder>
 #include <QTabWidget>
 #include <QTextBlock>
+#include <QTabBar>
 #include <QTimer>
-#include <QTreeView>
 #include <QVBoxLayout>
 
 namespace je {
@@ -88,28 +89,41 @@ MainWindow::MainWindow(QWidget* parent)
     setCentralWidget(central);
     connect(tabs_, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
     connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::onCurrentTabChanged);
+    // 中鍵關分頁與分頁右鍵選單，像 PyCharm / Middle-click closes a tab and the tab bar has a menu, as in PyCharm.
+    tabs_->tabBar()->installEventFilter(this);
+    tabs_->tabBar()->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tabs_->tabBar(), &QWidget::customContextMenuRequested, this, &MainWindow::showTabMenu);
+    fileWatcher_ = new QFileSystemWatcher(this);
+    connect(fileWatcher_, &QFileSystemWatcher::fileChanged, this, &MainWindow::onFileChangedOnDisk);
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive && isActiveWindow()) {
+            checkFilesChangedOnDisk();
+        }
+    });
 
     createDocks();
     createMenus();
     createStatusBar();
     connect(lsp_, &LspManager::log, this, &MainWindow::appendLog);
+    watchClipboard();
 }
 
 MainWindow::~MainWindow() = default;
 
 void MainWindow::createDocks() {
-    projectTree_ = new QTreeView(this);
-    projectTree_->setHeaderHidden(true);
-    projectTree_->setUniformRowHeights(true);
+    projectTree_ = new ProjectView(this);
     projectDock_ = new QDockWidget(tr("Project"), this);
     projectDock_->setObjectName("ProjectDock");
     projectDock_->setWidget(projectTree_);
     addDockWidget(Qt::LeftDockWidgetArea, projectDock_);
-    connect(projectTree_, &QTreeView::activated, this, [this](const QModelIndex& index) {
-        if (fileModel_ != nullptr && !fileModel_->isDir(index)) {
-            openFile(fileModel_->filePath(index));
-        }
-    });
+    connect(projectTree_, &ProjectView::fileActivated, this, [this](const QString& path) { openFile(path); });
+    connect(projectTree_, &ProjectView::runRequested, this, &MainWindow::runFile);
+    connect(projectTree_, &ProjectView::copyPathRequested, this, &MainWindow::copyPathPopup);
+    connect(projectTree_, &ProjectView::excludedChanged, this, &MainWindow::setExcludedFolders);
+    connect(projectTree_, &ProjectView::pathRenamed, this, &MainWindow::onPathRenamed);
+    connect(projectTree_, &ProjectView::pathDeleted, this, &MainWindow::onPathDeleted);
+    connect(projectTree_, &ProjectView::message, this,
+            [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
 
     problems_ = new ProblemsPanel(lsp_, this);
     run_ = new RunPanel(this);
@@ -172,6 +186,7 @@ void MainWindow::createMenus() {
     createRunMenu();
     createViewMenu();
     createHelpMenu();
+    applyKeymap();
 }
 
 void MainWindow::createFileMenu() {
@@ -179,10 +194,14 @@ void MainWindow::createFileMenu() {
     addAction(file, tr("New File…"), QKeySequence(), [this] { newFile(); });
     addAction(file, tr("Open File…"), QKeySequence::Open, [this] { openFileDialog(); });
     addAction(file, tr("Open Folder…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_O), [this] { openFolderDialog(); });
+    QMenu* recent = file->addMenu(tr("Open Recent"));
+    connect(recent, &QMenu::aboutToShow, this, [this, recent] { populateRecentProjects(recent); });
+    addAction(file, tr("Recent Projects…"), QKeySequence(), [this] { recentProjectsPopup(); });
     file->addSeparator();
     addAction(file, tr("Save"), QKeySequence::Save, [this] { saveEditor(currentEditor()); });
     addAction(file, tr("Save All"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S), [this] { saveAll(); });
     addAction(file, tr("Close Tab"), QKeySequence(Qt::CTRL | Qt::Key_F4), [this] { closeTab(tabs_->currentIndex()); });
+    addAction(file, tr("Reload All from Disk"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Y), [this] { reloadAllFromDisk(); });
     file->addSeparator();
     addAction(file, tr("Exit"), QKeySequence(), [this] { close(); });
 }
@@ -190,7 +209,22 @@ void MainWindow::createFileMenu() {
 void MainWindow::createEditMenu() {
     QMenu* edit = menuBar()->addMenu(tr("&Edit"));
     addAction(edit, tr("Undo"), QKeySequence::Undo, onEditor(&QPlainTextEdit::undo));
-    addAction(edit, tr("Redo"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z), onEditor(&QPlainTextEdit::redo));
+    // 照使用者 PyCharm 的鍵盤配置（Windows Proper Redo）：Ctrl+Y 與 Ctrl+Shift+Z 都是重做
+    // As in the user's PyCharm keymap ("Windows Proper Redo"): Ctrl+Y and Ctrl+Shift+Z both redo.
+    addAction(edit, tr("Redo"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z), onEditor(&QPlainTextEdit::redo))
+        ->setShortcuts({QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z), QKeySequence(Qt::CTRL | Qt::Key_Y)});
+    edit->addSeparator();
+    addAction(edit, tr("Copy Path/Reference…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::ALT | Qt::Key_C), [this] {
+        if (CodeEditor* editor = currentEditor()) {
+            copyPathPopup(editor->filePath());
+        }
+    });
+    addAction(edit, tr("Copy Absolute Path"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_C), [this] {
+        if (CodeEditor* editor = currentEditor(); editor != nullptr && !editor->filePath().isEmpty()) {
+            copyToClipboard(QDir::toNativeSeparators(editor->filePath()));
+        }
+    });
+    addAction(edit, tr("Paste from History…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_V), [this] { pasteFromHistory(); });
     edit->addSeparator();
     addAction(edit, tr("Find…"), QKeySequence::Find, [this] { findBar_->showBar(false); });
     addAction(edit, tr("Replace…"), QKeySequence(Qt::CTRL | Qt::Key_R), [this] { findBar_->showBar(true); });
@@ -203,7 +237,12 @@ void MainWindow::createEditMenu() {
     edit->addSeparator();
     addAction(edit, tr("Comment with Line Comment"), QKeySequence(Qt::CTRL | Qt::Key_Slash), onEditor(&CodeEditor::toggleComment));
     addAction(edit, tr("Duplicate Line or Selection"), QKeySequence(Qt::CTRL | Qt::Key_D), onEditor(&CodeEditor::duplicateLine));
-    addAction(edit, tr("Delete Line"), QKeySequence(Qt::CTRL | Qt::Key_Y), onEditor(&CodeEditor::deleteLines));
+    // 使用者的鍵盤配置拿掉了刪除整行的快捷鍵；要 PyCharm 預設的 Ctrl+Y 時設 keymap/DeleteLine=Ctrl+Y
+    // The user's keymap leaves Delete Line unbound; keymap/DeleteLine=Ctrl+Y restores PyCharm's default.
+    addAction(edit, tr("Delete Line"), QKeySequence(), onEditor(&CodeEditor::deleteLines));
+    addAction(edit, tr("Start New Line\tShift+Enter"), QKeySequence(), onEditor(&CodeEditor::startNewLine));
+    addAction(edit, tr("Start New Line Before Current\tCtrl+Alt+Enter"), QKeySequence(),
+              onEditor(&CodeEditor::startNewLineBefore));
     addAction(edit, tr("Move Line Up"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Up), [this] {
         if (CodeEditor* editor = currentEditor()) {
             editor->moveLines(-1);
@@ -223,6 +262,16 @@ void MainWindow::createNavigateMenu() {
     addAction(navigate, tr("File Structure…"), QKeySequence(Qt::CTRL | Qt::Key_F12), [this] { fileStructure(); });
     addAction(navigate, tr("Recent Files…"), QKeySequence(Qt::CTRL | Qt::Key_E), [this] { recentFiles(); });
     addAction(navigate, tr("Find Action…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_A), [this] { findAction(); });
+    navigate->addSeparator();
+    addAction(navigate, tr("Back"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Left), [this] { navigateBack(); });
+    addAction(navigate, tr("Forward"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Right), [this] { navigateForward(); });
+    addAction(navigate, tr("Select Opened File in Project"), QKeySequence(Qt::ALT | Qt::Key_F1), [this] {
+        if (CodeEditor* editor = currentEditor()) {
+            projectDock_->show();
+            projectTree_->selectPath(editor->filePath());
+            projectTree_->setFocus();
+        }
+    });
     navigate->addSeparator();
     addAction(navigate, tr("Go to Declaration"), QKeySequence(Qt::CTRL | Qt::Key_B), [this] {
         if (EditorLsp* lsp = currentLsp()) {
@@ -276,6 +325,9 @@ void MainWindow::createViewMenu() {
     addAction(view, tr("Usages"), QKeySequence(), [this] { showBottomPanel(usages_); });
     addAction(view, tr("Log"), QKeySequence(), [this] { showBottomPanel(log_); });
     addAction(view, tr("Hide Tool Panel"), QKeySequence(Qt::SHIFT | Qt::Key_Escape), [this] { bottomDock_->hide(); });
+    addAction(view, tr("Hide All Tool Windows"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F12), [this] { toggleAllToolWindows(); });
+    view->addSeparator();
+    addAction(view, tr("Open in Browser"), QKeySequence(Qt::ALT | Qt::Key_F2), [this] { openInBrowser(); });
 }
 
 void MainWindow::createHelpMenu() {
@@ -340,28 +392,24 @@ void MainWindow::openProject(const QString& root) {
     if (!confirmClose(editors())) {
         return;
     }
-    while (tabs_->count() > 0) {
-        QWidget* page = tabs_->widget(0);
-        tabs_->removeTab(0);
-        page->deleteLater();
+    if (!projectRoot_.isEmpty()) {
+        saveProjectSession();
     }
+    closeTabs(editors());
+    history_ = NavigationHistory();
     projectRoot_ = QDir::cleanPath(root);
     QDir::setCurrent(projectRoot_);
     lsp_->setProjectRoot(projectRoot_);
-    fileIndex_->rebuild(projectRoot_);
-    // 檔案系統模型用到時才建立；它自己在背景執行緒讀目錄
-    // The file system model is built when first needed; it reads directories on its own thread.
-    if (fileModel_ == nullptr) {
-        fileModel_ = new QFileSystemModel(this);
-        fileModel_->setReadOnly(true);
-        projectTree_->setModel(fileModel_);
-        for (int column = 1; column < fileModel_->columnCount(); ++column) {
-            projectTree_->hideColumn(column);
-        }
-    }
-    projectTree_->setRootIndex(fileModel_->setRootPath(projectRoot_));
+    const std::unique_ptr<QSettings> settings = openSettings();
+    const QStringList excluded =
+        settings->value(projectGroup(projectRoot_) + u'/' + settings_keys::kProjectExcluded).toStringList();
+    fileIndex_->rebuild(projectRoot_, excluded);
+    projectTree_->setProject(projectRoot_, excluded);
     projectDock_->setWindowTitle(QFileInfo(projectRoot_).fileName());
+    settings->setValue(settings_keys::kRecentProjects,
+                       pushRecent(settings->value(settings_keys::kRecentProjects).toStringList(), projectRoot_, kRecentLimit));
     updateWindowTitle();
+    restoreProjectSession();
 }
 
 QList<CodeEditor*> MainWindow::editors() const {
@@ -421,18 +469,24 @@ CodeEditor* MainWindow::openFile(const QString& path) {
     connect(lsp, &EditorLsp::workspaceEditRequested, this, &MainWindow::applyWorkspaceEdit);
     connect(lsp, &EditorLsp::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     connect(editor->document(), &QTextDocument::modificationChanged, this, [this, editor] { updateTabTitle(editor); });
-    connect(editor, &CodeEditor::cursorMoved, this, [this](int line, int column) {
+    connect(editor, &CodeEditor::cursorMoved, this, [this, editor](int line, int column) {
         positionLabel_->setText(tr("Ln %1, Col %2").arg(line + 1).arg(column + 1));
+        if (editor == currentEditor()) {
+            lastPlace_ = {editor->filePath(), line, column};
+        }
     });
     const int index = tabs_->addTab(editor, editor->displayName());
     tabs_->setTabToolTip(index, editor->filePath());
     tabs_->setCurrentIndex(index);
     editor->setFocus();
     recentFiles_ = pushRecent(recentFiles_, editor->filePath(), kRecentLimit);
+    fileWatcher_->addPath(editor->filePath());
+    enforceTabLimit();
     return editor;
 }
 
 void MainWindow::openLocation(const QString& path, const LspPosition& position) {
+    recordCurrentPlace();
     if (CodeEditor* editor = openFile(path)) {
         editor->goTo(position);
     }
@@ -440,6 +494,15 @@ void MainWindow::openLocation(const QString& path, const LspPosition& position) 
 
 void MainWindow::onCurrentTabChanged() {
     CodeEditor* editor = currentEditor();
+    // 換分頁也算一次跳轉：記下離開的位置 / Switching tabs is a jump too: remember the place being left.
+    if (!navigating_ && lastEditor_ != nullptr && lastEditor_ != editor) {
+        history_.record(lastPlace_);
+    }
+    lastEditor_ = editor;
+    if (editor != nullptr) {
+        tabActivation_.insert(editor, ++activationCounter_);
+        lastPlace_ = currentPlace();
+    }
     findBar_->setEditor(editor);
     if (editor != nullptr) {
         const QTextCursor cursor = editor->textCursor();
@@ -534,8 +597,7 @@ void MainWindow::closeTab(int index) {
     if (editor == nullptr || !confirmClose({editor})) {
         return;
     }
-    tabs_->removeTab(index);
-    editor->deleteLater();
+    closeTabs({editor});
 }
 
 void MainWindow::newFile() {
@@ -602,6 +664,7 @@ void MainWindow::goToLine() {
     if (editor == nullptr) {
         return;
     }
+    recordCurrentPlace();
     bool accepted = false;
     const QString current = QStringLiteral("%1").arg(editor->textCursor().blockNumber() + 1);
     const QString answer = QInputDialog::getText(this, tr("Go to Line"), tr("[Line] [:column]:"), QLineEdit::Normal,
@@ -636,8 +699,9 @@ void MainWindow::fileStructure() {
         }
         dialog->setKeepOrder(true);
         dialog->setItems(std::move(items));
-        connect(dialog, &QuickOpenDialog::chosen, this, [editor](const QVariant& value) {
+        connect(dialog, &QuickOpenDialog::chosen, this, [this, editor](const QVariant& value) {
             const QVariantList position = value.toList();
+            recordCurrentPlace();
             if (editor != nullptr && position.size() == 2) {
                 editor->goTo({position[0].toInt(), position[1].toInt()});
             }
@@ -682,6 +746,10 @@ void MainWindow::runCurrentFile() {
         statusBar()->showMessage(tr("Open a Python file to run it"), kStatusMessageMs);
         return;
     }
+    runFile(editor->filePath());
+}
+
+void MainWindow::runFile(const QString& path) {
     if (!saveAll()) {
         return;
     }
@@ -695,8 +763,8 @@ void MainWindow::runCurrentFile() {
         return;
     }
     showBottomPanel(run_);
-    run_->run(interpreter, {editor->filePath()}, projectRoot_.isEmpty() ? QFileInfo(editor->filePath()).absolutePath() : projectRoot_,
-              editor->displayName());
+    run_->run(interpreter, {path}, projectRoot_.isEmpty() ? QFileInfo(path).absolutePath() : projectRoot_,
+              QFileInfo(path).fileName());
 }
 
 QString MainWindow::linePreview(const QString& path, int line, QHash<QString, QStringList>& cache) const {
@@ -770,9 +838,13 @@ void MainWindow::restoreSession() {
         root = QDir::currentPath();
     }
     openProject(root);
-    for (const QString& path : settings->value(settings_keys::kOpenFiles).toStringList()) {
-        if (QFileInfo(path).isFile()) {
-            openFile(path);
+    // 舊版只存一份全域的開啟檔案清單；專案自己還沒有紀錄時沿用它
+    // Older versions kept one global list of open files; use it while the project has none of its own.
+    if (tabs_->count() == 0) {
+        for (const QString& path : settings->value(settings_keys::kOpenFiles).toStringList()) {
+            if (QFileInfo(path).isFile()) {
+                openFile(path);
+            }
         }
     }
 }
@@ -797,6 +869,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         event->ignore();
         return;
     }
+    saveProjectSession();
     saveSession();
     event->accept();
 }

@@ -2,6 +2,7 @@
 
 #include "core/LspTypes.h"
 
+#include <QDateTime>
 #include <QList>
 #include <QPlainTextEdit>
 #include <QPointer>
@@ -34,6 +35,13 @@ public:
     bool loadFile(const QString& path, QString* error);
     bool save(QString* error);
     bool saveAs(const QString& path, QString* error);
+    /// 檔案在外面被改名或移動後，跟著換路徑（不寫檔）/ Follow a file renamed or moved elsewhere, without writing.
+    void setFilePath(const QString& path);
+
+    /// 磁碟上的檔案在上次讀寫之後是否被別的程式改過 / Whether another program changed the file since we last read or wrote it.
+    bool changedOnDisk() const;
+    /// 從磁碟重新讀入，保留復原紀錄 / Read the file again from disk, keeping the undo history.
+    bool reloadFromDisk(QString* error);
 
     /// 設定語言（決定上色、註解符號與縮排規則），用於沒有檔名的文件。
     /// Set the language (highlighting, comment marker, indentation rules) of a document without a file name.
@@ -70,6 +78,16 @@ public:
     void duplicateLine();
     void deleteLines();
     void moveLines(int direction);
+    /// 在這一行下面（或上面）開新的一行，游標不必先移到行尾 / Open a new line below (or above) this one.
+    void startNewLine();
+    void startNewLineBefore();
+
+    /// 貼上多行文字時是否縮排到游標處（PyCharm 的 Indent to caret on paste）。
+    /// Whether multi-line pastes are indented to the caret (PyCharm's "indent to caret on paste").
+    void setIndentOnPaste(bool enabled) { indentOnPaste_ = enabled; }
+
+    /// 主視窗動作的快捷鍵，編輯器不能先攔下 / The window actions' shortcuts, which the editor must not swallow.
+    static void setReservedShortcuts(const QList<QKeySequence>& shortcuts);
 
     int lineNumberAreaWidth() const;
     void paintLineNumbers(QPaintEvent* event);
@@ -81,6 +99,7 @@ signals:
     void hoverRequested(int position, const QPoint& globalPos);
     void definitionRequested(int position);
     void saved(const QString& path);
+    void pathChanged(const QString& path);
     void cursorMoved(int line, int column);
 
 protected:
@@ -88,8 +107,13 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     bool viewportEvent(QEvent* event) override;
+    bool event(QEvent* event) override;
+    void insertFromMimeData(const QMimeData* source) override;
 
 private:
+    bool readDiskText(const QString& path, QString* text, QString* error);
+    QString decode(QByteArray bytes);
+    void rememberDiskState();
     bool handleSpecialKey(QKeyEvent* event);
     bool handleAutoPair(const QString& text);
     void insertNewline();
@@ -113,7 +137,10 @@ private:
     QString languageId_;
     QString lineEnding_ = QStringLiteral("\n");
     bool hasBom_ = false;
+    bool indentOnPaste_ = true;
     QStringConverter::Encoding encoding_ = QStringConverter::Utf8;
+    QDateTime diskModified_;
+    qint64 diskSize_ = -1;
     QList<Diagnostic> diagnostics_;
     QList<QTextEdit::ExtraSelection> diagnosticSelections_;
     QList<QTextEdit::ExtraSelection> searchSelections_;

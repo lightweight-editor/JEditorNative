@@ -39,6 +39,8 @@ public:
     void rename();
     void format();
     void requestSymbols(std::function<void(const QList<SymbolEntry>&)> handler);
+    /// 伺服器已就緒且能列出符號 / Whether the server is ready and can list symbols.
+    bool canListSymbols() const;
 
 signals:
     void locationRequested(const QString& path, const je::LspPosition& position);

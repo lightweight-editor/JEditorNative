@@ -16,11 +16,15 @@ bool isIgnoredDirectory(const QString& name) {
     return ignored.contains(name) || name.endsWith(".egg-info");
 }
 
-QStringList scanProjectFiles(const QString& root, int limit, const std::atomic_bool* cancel) {
+QStringList scanProjectFiles(const QString& root, int limit, const std::atomic_bool* cancel, const QStringList& excluded) {
     QStringList result;
     const QDir rootDir(root);
     if (root.isEmpty() || !rootDir.exists()) {
         return result;
+    }
+    QSet<QString> excludedKeys;
+    for (const QString& folder : excluded) {
+        excludedKeys.insert(QDir::cleanPath(folder).toLower());
     }
     // 自己走目錄而不用 QDirIterator，才能整棵略過被忽略的資料夾
     // Walk by hand instead of QDirIterator so an ignored folder is skipped as a whole.
@@ -37,7 +41,8 @@ QStringList scanProjectFiles(const QString& root, int limit, const std::atomic_b
                 continue;
             }
             if (entry.isDir()) {
-                if (!isIgnoredDirectory(entry.fileName())) {
+                if (!isIgnoredDirectory(entry.fileName())
+                    && !excludedKeys.contains(rootDir.relativeFilePath(entry.absoluteFilePath()).toLower())) {
                     pending.append(entry.absoluteFilePath());
                 }
                 continue;
@@ -72,9 +77,10 @@ void FileIndex::cancelRunning() {
     }
 }
 
-void FileIndex::rebuild(const QString& root) {
+void FileIndex::rebuild(const QString& root, const QStringList& excluded) {
     cancelRunning();
     root_ = root;
+    excluded_ = excluded;
     ready_ = false;
     files_.clear();
     cancel_ = std::make_shared<std::atomic_bool>(false);
@@ -87,7 +93,8 @@ void FileIndex::rebuild(const QString& root) {
         emit ready();
     });
     const std::shared_ptr<std::atomic_bool> cancel = cancel_;
-    watcher_->setFuture(QtConcurrent::run([root, cancel] { return scanProjectFiles(root, kFileLimit, cancel.get()); }));
+    watcher_->setFuture(QtConcurrent::run(
+        [root, cancel, excluded] { return scanProjectFiles(root, kFileLimit, cancel.get(), excluded); }));
 }
 
 }  // namespace je

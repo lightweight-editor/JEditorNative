@@ -1,10 +1,12 @@
 #pragma once
 
 #include "core/LspTypes.h"
+#include "core/NavigationHistory.h"
 
 #include <QHash>
 #include <QList>
 #include <QMainWindow>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 
@@ -12,12 +14,11 @@
 
 class QAction;
 class QDockWidget;
-class QFileSystemModel;
+class QFileSystemWatcher;
 class QLabel;
 class QMenu;
 class QPlainTextEdit;
 class QTabWidget;
-class QTreeView;
 
 namespace je {
 
@@ -28,6 +29,7 @@ class FindBar;
 class LocationsPanel;
 class LspManager;
 class ProblemsPanel;
+class ProjectView;
 class RunPanel;
 class SearchPanel;
 
@@ -46,11 +48,15 @@ public:
     void startWith(const QString& target);
 
     void openProject(const QString& root);
+    /// 依設定（或詢問）在這個視窗或新視窗開專案，像 PyCharm 開最近的專案。
+    /// Open a project in this window or a new one, by the setting or by asking, as PyCharm does.
+    void requestOpenProject(const QString& root);
     CodeEditor* openFile(const QString& path);
     void openLocation(const QString& path, const LspPosition& position);
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void createDocks();
@@ -101,11 +107,49 @@ private:
     void restoreSession();
     void saveSession();
 
+    // 專案與視窗（MainWindowProject.cpp）/ Projects and windows (MainWindowProject.cpp).
+    void saveProjectSession();
+    void restoreProjectSession();
+    void populateRecentProjects(QMenu* menu);
+    void recentProjectsPopup();
+    void setExcludedFolders(const QStringList& excluded);
+    void onPathRenamed(const QString& oldPath, const QString& newPath);
+    void onPathDeleted(const QString& path);
+    void applyKeymap();
+
+    // 瀏覽與編輯輔助（MainWindowNavigation.cpp）/ Navigation and editing aids (MainWindowNavigation.cpp).
+    NavigationPoint currentPlace() const;
+    void recordCurrentPlace();
+    void navigateBack();
+    void navigateForward();
+    void goToPlace(const NavigationPoint& point);
+    void copyPathPopup(const QString& path);
+    void copyToClipboard(const QString& text);
+    void copyReference(const QString& path);
+    void pasteFromHistory();
+    void toggleAllToolWindows();
+    void openInBrowser();
+    void reloadAllFromDisk();
+    void checkFilesChangedOnDisk();
+    void onFileChangedOnDisk(const QString& path);
+    void showTabMenu(const QPoint& position);
+    void closeTabs(const QList<CodeEditor*>& editors);
+    void enforceTabLimit();
+    void runFile(const QString& path);
+    static void watchClipboard();
+
     QString projectRoot_;
     QTabWidget* tabs_ = nullptr;
     FindBar* findBar_ = nullptr;
-    QTreeView* projectTree_ = nullptr;
-    QFileSystemModel* fileModel_ = nullptr;
+    ProjectView* projectTree_ = nullptr;
+    QFileSystemWatcher* fileWatcher_ = nullptr;
+    NavigationHistory history_;
+    QPointer<CodeEditor> lastEditor_;
+    NavigationPoint lastPlace_;
+    bool navigating_ = false;
+    QList<QDockWidget*> hiddenDocks_;
+    QHash<CodeEditor*, quint64> tabActivation_;
+    quint64 activationCounter_ = 0;
     QDockWidget* projectDock_ = nullptr;
     QDockWidget* bottomDock_ = nullptr;
     QTabWidget* bottomTabs_ = nullptr;

@@ -32,6 +32,16 @@ private slots:
         QCOMPARE(files, (QStringList{"README.md", "src/app.py"}));
     }
 
+    void excludedFoldersAreSkippedWhateverTheirCase() {
+        QTemporaryDir dir;
+        touch(dir.filePath("src/app.py"));
+        touch(dir.filePath("data/big.csv"));
+        touch(dir.filePath("docs/build/out.html"));
+        touch(dir.filePath("docs/index.md"));
+        const QStringList files = je::scanProjectFiles(dir.path(), 1000, nullptr, {"Data", "docs/build"});
+        QCOMPARE(files, (QStringList{"docs/index.md", "src/app.py"}));
+    }
+
     void theLimitStopsTheScan() {
         QTemporaryDir dir;
         for (int i = 0; i < 20; ++i) {

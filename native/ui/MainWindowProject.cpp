@@ -1,0 +1,209 @@
+// MainWindow 的專案、工作階段、多視窗與鍵盤配置部分。
+// The project, session, multi-window and keymap part of MainWindow.
+
+#include "ui/MainWindow.h"
+
+#include "core/FileIndex.h"
+#include "core/Settings.h"
+#include "ui/CodeEditor.h"
+#include "ui/ProjectView.h"
+#include "ui/QuickOpenDialog.h"
+
+#include <QCheckBox>
+#include <QDir>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QStatusBar>
+#include <QTabWidget>
+
+namespace je {
+
+namespace {
+
+constexpr int kNewWindowOffset = 32;
+constexpr int kStatusMessageMs = 5000;
+
+QString settingsKey(const QString& root, const char* key) {
+    return projectGroup(root) + u'/' + QLatin1StringView(key);
+}
+
+// 把一個選單和它所有子選單的動作攤平 / Flatten the actions of a menu and all its submenus.
+void collectActions(const QList<QAction*>& actions, QList<QAction*>& result) {
+    for (QAction* action : actions) {
+        if (QMenu* menu = action->menu()) {
+            collectActions(menu->actions(), result);
+        } else if (!action->isSeparator() && !action->text().isEmpty()) {
+            result.append(action);
+        }
+    }
+}
+
+}  // namespace
+
+void MainWindow::saveProjectSession() {
+    if (projectRoot_.isEmpty()) {
+        return;
+    }
+    QStringList open;
+    for (CodeEditor* editor : editors()) {
+        if (!editor->filePath().isEmpty()) {
+            open.append(editor->filePath());
+        }
+    }
+    const std::unique_ptr<QSettings> settings = openSettings();
+    settings->setValue(settingsKey(projectRoot_, settings_keys::kProjectRoot), projectRoot_);
+    settings->setValue(settingsKey(projectRoot_, settings_keys::kProjectOpenFiles), open);
+    settings->setValue(settingsKey(projectRoot_, settings_keys::kProjectCurrentFile),
+                       currentEditor() != nullptr ? currentEditor()->filePath() : QString());
+}
+
+void MainWindow::restoreProjectSession() {
+    const std::unique_ptr<QSettings> settings = openSettings();
+    const QStringList open = settings->value(settingsKey(projectRoot_, settings_keys::kProjectOpenFiles)).toStringList();
+    const QString current = settings->value(settingsKey(projectRoot_, settings_keys::kProjectCurrentFile)).toString();
+    navigating_ = true;
+    for (const QString& path : open) {
+        if (QFileInfo(path).isFile()) {
+            openFile(path);
+        }
+    }
+    if (CodeEditor* editor = current.isEmpty() ? nullptr : editorForPath(current)) {
+        tabs_->setCurrentWidget(editor);
+    }
+    navigating_ = false;
+}
+
+void MainWindow::populateRecentProjects(QMenu* menu) {
+    menu->clear();
+    const std::unique_ptr<QSettings> settings = openSettings();
+    for (const QString& root : settings->value(settings_keys::kRecentProjects).toStringList()) {
+        if (!QFileInfo(root).isDir()) {
+            continue;
+        }
+        const QString text = QStringLiteral("%1\t%2").arg(QFileInfo(root).fileName(), QDir::toNativeSeparators(root));
+        menu->addAction(text, this, [this, root] { requestOpenProject(root); });
+    }
+    menu->addSeparator();
+    menu->addAction(tr("Clear Recent Projects"), this,
+                    [] { openSettings()->remove(QLatin1StringView(settings_keys::kRecentProjects)); });
+}
+
+void MainWindow::recentProjectsPopup() {
+    auto* dialog = new QuickOpenDialog(this, tr("Recent projects"));
+    QList<QuickItem> items;
+    const std::unique_ptr<QSettings> settings = openSettings();
+    for (const QString& root : settings->value(settings_keys::kRecentProjects).toStringList()) {
+        if (QFileInfo(root).isDir() && pathKey(root) != pathKey(projectRoot_)) {
+            items.append({QFileInfo(root).fileName(), QDir::toNativeSeparators(root), root});
+        }
+    }
+    dialog->setKeepOrder(true);
+    dialog->setItems(std::move(items));
+    connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) { requestOpenProject(value.toString()); });
+    dialog->popup();
+}
+
+void MainWindow::requestOpenProject(const QString& root) {
+    if (pathKey(root) == pathKey(projectRoot_)) {
+        return;
+    }
+    const std::unique_ptr<QSettings> settings = openSettings();
+    QString mode = settings->value(settings_keys::kOpenProjectMode, QLatin1StringView(kOpenModeAsk)).toString();
+    if (mode == QLatin1StringView(kOpenModeAsk) && !projectRoot_.isEmpty()) {
+        // 像 PyCharm 一樣問要在哪個視窗開，可以記住選擇
+        // Ask which window to use, as PyCharm does; the choice can be remembered.
+        QMessageBox box(QMessageBox::Question, tr("Open Project"),
+                        tr("Open %1 in this window or in a new window?").arg(QFileInfo(root).fileName()),
+                        QMessageBox::Cancel, this);
+        QPushButton* thisWindow = box.addButton(tr("This Window"), QMessageBox::AcceptRole);
+        QPushButton* newWindow = box.addButton(tr("New Window"), QMessageBox::AcceptRole);
+        box.setDefaultButton(newWindow);
+        auto* remember = new QCheckBox(tr("Remember, don't ask again"), &box);
+        box.setCheckBox(remember);
+        box.exec();
+        if (box.clickedButton() != thisWindow && box.clickedButton() != newWindow) {
+            return;
+        }
+        mode = QLatin1StringView(box.clickedButton() == newWindow ? kOpenModeNewWindow : kOpenModeThisWindow);
+        if (remember->isChecked()) {
+            settings->setValue(settings_keys::kOpenProjectMode, mode);
+        }
+    }
+    if (mode != QLatin1StringView(kOpenModeNewWindow) || projectRoot_.isEmpty()) {
+        openProject(root);
+        return;
+    }
+    // 同一個行程開新視窗：Qt 與共用的資料只載入一次，比另開一個程式省記憶體
+    // A new window in the same process: Qt and shared data load once, cheaper than a second program.
+    auto* window = new MainWindow;
+    window->setAttribute(Qt::WA_DeleteOnClose);
+    window->restoreState(saveState());
+    window->resize(size());
+    window->move(pos() + QPoint(kNewWindowOffset, kNewWindowOffset));
+    window->openProject(root);
+    window->show();
+}
+
+void MainWindow::setExcludedFolders(const QStringList& excluded) {
+    openSettings()->setValue(settingsKey(projectRoot_, settings_keys::kProjectExcluded), excluded);
+    fileIndex_->rebuild(projectRoot_, excluded);
+}
+
+void MainWindow::onPathRenamed(const QString& oldPath, const QString& newPath) {
+    const QString oldKey = pathKey(oldPath);
+    for (CodeEditor* editor : editors()) {
+        const QString key = pathKey(editor->filePath());
+        if (key != oldKey && !key.startsWith(oldKey + u'/')) {
+            continue;
+        }
+        fileWatcher_->removePath(editor->filePath());
+        editor->setFilePath(newPath + editor->filePath().mid(oldPath.size()));
+        fileWatcher_->addPath(editor->filePath());
+        updateTabTitle(editor);
+    }
+    history_.renamePath(oldPath, newPath);
+    recentFiles_.removeIf([&oldKey](const QString& path) { return pathKey(path) == oldKey; });
+    fileIndex_->rebuild(projectRoot_, projectTree_->excluded());
+}
+
+void MainWindow::onPathDeleted(const QString& path) {
+    const QString deletedKey = pathKey(path);
+    QList<CodeEditor*> gone;
+    for (CodeEditor* editor : editors()) {
+        const QString key = pathKey(editor->filePath());
+        // 有未存修改的分頁留著，讓使用者還能另存 / Tabs with unsaved changes stay, so they can still be saved.
+        if ((key == deletedKey || key.startsWith(deletedKey + u'/')) && !editor->document()->isModified()) {
+            gone.append(editor);
+        }
+    }
+    closeTabs(gone);
+    history_.renamePath(path, QString());
+    fileIndex_->rebuild(projectRoot_, projectTree_->excluded());
+    statusBar()->showMessage(tr("Moved %1 to the Recycle Bin").arg(QFileInfo(path).fileName()), kStatusMessageMs);
+}
+
+void MainWindow::applyKeymap() {
+    // 使用者可在設定檔以 keymap/<動作名稱>=<快捷鍵> 覆寫，例如 keymap/DeleteLine=Ctrl+Y；空字串表示不綁
+    // Users override shortcuts with keymap/<action name>=<keys> in the settings, e.g.
+    // keymap/DeleteLine=Ctrl+Y; an empty value unbinds the action.
+    QList<QAction*> actions;
+    collectActions(menuBar()->actions(), actions);
+    const std::unique_ptr<QSettings> settings = openSettings();
+    QList<QKeySequence> reserved;
+    for (QAction* action : actions) {
+        const QString key = QLatin1StringView(settings_keys::kKeymapPrefix) + actionSettingsName(action->text());
+        if (settings->contains(key)) {
+            action->setShortcuts(QKeySequence::listFromString(settings->value(key).toString(), QKeySequence::PortableText));
+        }
+        for (const QKeySequence& shortcut : action->shortcuts()) {
+            reserved.append(shortcut);
+        }
+    }
+    CodeEditor::setReservedShortcuts(reserved);
+}
+
+}  // namespace je

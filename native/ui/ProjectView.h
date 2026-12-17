@@ -1,0 +1,69 @@
+#pragma once
+
+#include <QSet>
+#include <QString>
+#include <QStringList>
+#include <QTreeView>
+
+class QFileSystemModel;
+class QMenu;
+
+namespace je {
+
+class ProjectModel;
+
+/// 專案樹：檔案系統模型用到時才建立，右鍵選單提供 PyCharm 專案視窗常用的檔案操作。
+/// The project tree: the file system model is created on first use, and the context menu offers the
+/// file operations people use most in PyCharm's Project tool window.
+class ProjectView : public QTreeView {
+    Q_OBJECT
+
+public:
+    explicit ProjectView(QWidget* parent = nullptr);
+    ~ProjectView() override;
+
+    void setProject(const QString& root, const QStringList& excluded);
+    QString root() const { return root_; }
+    QStringList excluded() const { return excluded_; }
+
+    /// 在樹裡選取並顯示某個檔案（PyCharm 的 Select Opened File）/ Select and reveal a file in the tree.
+    void selectPath(const QString& path);
+
+    /// 在檔案總管裡顯示 / Show a path in the system file manager.
+    static void revealInFileManager(const QString& path);
+
+signals:
+    void fileActivated(const QString& path);
+    void runRequested(const QString& path);
+    void terminalRequested(const QString& directory);
+    void copyPathRequested(const QString& path);
+    void excludedChanged(const QStringList& excluded);
+    /// 檔案或資料夾改名（或移動）/ A file or folder was renamed or moved.
+    void pathRenamed(const QString& oldPath, const QString& newPath);
+    void pathDeleted(const QString& path);
+    void message(const QString& text);
+
+protected:
+    void contextMenuEvent(QContextMenuEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+
+private:
+    QString pathAt(const QModelIndex& index) const;
+    QString selectedPath() const;
+    QString directoryFor(const QString& path) const;
+    void addCreateActions(QMenu* menu, const QString& directory);
+    void addPathActions(QMenu* menu, const QString& path);
+    void createFile(const QString& directory, const QString& suffix);
+    void createDirectory(const QString& directory);
+    void renamePath(const QString& path);
+    void deletePath(const QString& path);
+    void toggleExcluded(const QString& path);
+    void addToGitIgnore(const QString& path);
+    QString relativePath(const QString& path) const;
+
+    ProjectModel* model_ = nullptr;
+    QString root_;
+    QStringList excluded_;
+};
+
+}  // namespace je

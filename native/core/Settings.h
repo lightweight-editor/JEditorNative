@@ -18,7 +18,22 @@ inline constexpr char kOpenFiles[] = "project/openFiles";
 inline constexpr char kRecentFiles[] = "project/recentFiles";
 inline constexpr char kServerPrefix[] = "lsp/";
 inline constexpr char kInterpreter[] = "run/interpreter";
+inline constexpr char kRecentProjects[] = "project/recentProjects";
+inline constexpr char kOpenProjectMode[] = "project/openMode";
+inline constexpr char kKeymapPrefix[] = "keymap/";
+// 以下放在每個專案自己的群組裡（見 projectGroup）
+// The keys below live in each project's own group (see projectGroup).
+inline constexpr char kProjectRoot[] = "root";
+inline constexpr char kProjectOpenFiles[] = "openFiles";
+inline constexpr char kProjectCurrentFile[] = "currentFile";
+inline constexpr char kProjectExcluded[] = "excluded";
 }  // namespace settings_keys
+
+/// 開啟專案的方式：每次詢問、一律在新視窗、一律在目前視窗。
+/// How a project opens: ask each time, always in a new window, always in this window.
+inline constexpr char kOpenModeAsk[] = "ask";
+inline constexpr char kOpenModeNewWindow[] = "new";
+inline constexpr char kOpenModeThisWindow[] = "this";
 
 /// 開啟使用者設定（INI，放在使用者的設定資料夾）。
 /// Open the user settings (INI, in the user's configuration folder).
@@ -31,5 +46,14 @@ QStringList serverOverride(const QSettings& settings, const QString& languageId)
 /// 把路徑加到最近開啟清單的最前面，去掉重複，最多保留 limit 個。
 /// Put a path at the front of a recent list, without duplicates, keeping at most limit entries.
 QStringList pushRecent(QStringList recent, const QString& path, int limit);
+
+/// 某專案在設定檔裡的群組名稱（由路徑雜湊而來，INI 的鍵不能含路徑分隔字元）。
+/// The settings group of a project, a hash of its path, since INI keys cannot hold path separators.
+QString projectGroup(const QString& root);
+
+/// 由選單文字得到動作的設定名稱，例如 "Go to File…" → "GoToFile"；用在 keymap/<名稱>。
+/// The settings name of an action from its menu text, e.g. "Go to File…" → "GoToFile"; used as
+/// keymap/<name>.
+QString actionSettingsName(const QString& menuText);
 
 }  // namespace je

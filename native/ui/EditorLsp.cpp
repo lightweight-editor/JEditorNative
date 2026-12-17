@@ -58,6 +58,8 @@ EditorLsp::EditorLsp(CodeEditor* editor, LspManager* manager)
     connect(editor_->mirror(), &DocumentMirror::changed, this, &EditorLsp::onChanged);
     connect(editor_->mirror(), &DocumentMirror::reset, this, &EditorLsp::onReset);
     connect(editor_, &CodeEditor::saved, this, &EditorLsp::onSaved);
+    // 檔案在專案樹裡改名：對伺服器而言和另存新檔一樣 / A rename in the project tree is a Save As to the server.
+    connect(editor_, &CodeEditor::pathChanged, this, &EditorLsp::onSaved);
     connect(editor_, &CodeEditor::typed, this, &EditorLsp::onTyped);
     connect(editor_, &CodeEditor::completionShortcut, this, [this] { requestCompletion(true); });
     connect(editor_, &CodeEditor::hoverRequested, this, &EditorLsp::onHover);
@@ -423,6 +425,10 @@ void EditorLsp::formatWithRuff() {
     process->start(ruff, {"format", "--stdin-filename", editor_->filePath(), "-"});
     process->write(original.toUtf8());
     process->closeWriteChannel();
+}
+
+bool EditorLsp::canListSymbols() const {
+    return ready() && client_->supports("documentSymbolProvider");
 }
 
 void EditorLsp::requestSymbols(std::function<void(const QList<SymbolEntry>&)> handler) {

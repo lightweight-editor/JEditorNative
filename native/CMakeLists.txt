@@ -12,6 +12,9 @@ add_library(jeditor_core STATIC
     core/Settings.cpp
     core/ProcessStats.cpp
     core/ProjectRoot.cpp
+    core/NavigationHistory.cpp
+    core/PathReference.cpp
+    core/TextIndent.cpp
 )
 target_include_directories(jeditor_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(jeditor_core PUBLIC JEDITOR_VERSION="${PROJECT_VERSION}")
@@ -51,6 +54,9 @@ add_library(jeditor_ui STATIC
     ui/LocationsPanel.cpp
     ui/LspManager.cpp
     ui/MainWindow.cpp
+    ui/MainWindowNavigation.cpp
+    ui/MainWindowProject.cpp
+    ui/ProjectView.cpp
     app/Application.cpp
 )
 target_link_libraries(jeditor_ui PUBLIC jeditor_syntax Qt6::Widgets)

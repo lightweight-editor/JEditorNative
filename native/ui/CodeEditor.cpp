@@ -1,6 +1,7 @@
 #include "ui/CodeEditor.h"
 
 #include "core/LanguageServers.h"
+#include "core/TextIndent.h"
 #include "syntax/DocumentMirror.h"
 #include "syntax/SyntaxTree.h"
 #include "syntax/TreeSitterHighlighter.h"
@@ -12,6 +13,7 @@
 #include <QFileInfo>
 #include <QHelpEvent>
 #include <QKeyEvent>
+#include <QMimeData>
 #include <QPainter>
 #include <QSaveFile>
 #include <QScrollBar>
@@ -32,6 +34,14 @@ constexpr int kMinimumDigits = 3;
 constexpr QStringView kOpening = u"([{";
 constexpr QStringView kClosing = u")]}";
 
+// 主視窗動作佔用的快捷鍵：文字元件不能先把它們吃掉（例如 Qt 內建 Ctrl+Y 是重做）
+// Shortcuts taken by the main window's actions; the text widget must not swallow them first (Qt
+// binds Ctrl+Y to Redo, for one).
+QList<QKeySequence>& reservedShortcuts() {
+    static QList<QKeySequence> shortcuts;
+    return shortcuts;
+}
+
 class LineNumberArea : public QWidget {
 public:
     explicit LineNumberArea(CodeEditor* editor) : QWidget(editor), editor_(editor) {}
@@ -43,14 +53,6 @@ protected:
 private:
     CodeEditor* editor_;
 };
-
-QString leadingWhitespace(const QString& line) {
-    qsizetype index = 0;
-    while (index < line.size() && (line[index] == u' ' || line[index] == u'\t')) {
-        ++index;
-    }
-    return line.left(index);
-}
 
 bool isIdentifierChar(QChar ch) {
     return ch.isLetterOrNumber() || ch == u'_';
@@ -117,7 +119,7 @@ const QString& CodeEditor::currentText() const {
     return mirror_->text();
 }
 
-bool CodeEditor::loadFile(const QString& path, QString* error) {
+bool CodeEditor::readDiskText(const QString& path, QString* text, QString* error) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         if (error != nullptr) {
@@ -125,7 +127,11 @@ bool CodeEditor::loadFile(const QString& path, QString* error) {
         }
         return false;
     }
-    QByteArray bytes = file.readAll();
+    *text = decode(file.readAll());
+    return true;
+}
+
+QString CodeEditor::decode(QByteArray bytes) {
     hasBom_ = bytes.startsWith("\xEF\xBB\xBF");
     if (hasBom_) {
         bytes.remove(0, 3);
@@ -141,10 +147,46 @@ bool CodeEditor::loadFile(const QString& path, QString* error) {
     lineEnding_ = text.contains(QStringLiteral("\r\n")) ? QStringLiteral("\r\n") : QStringLiteral("\n");
     text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     text.replace(u'\r', u'\n');
+    return text;
+}
+
+void CodeEditor::rememberDiskState() {
+    const QFileInfo info(filePath_);
+    diskModified_ = info.lastModified();
+    diskSize_ = info.size();
+}
+
+bool CodeEditor::changedOnDisk() const {
+    if (filePath_.isEmpty()) {
+        return false;
+    }
+    const QFileInfo info(filePath_);
+    return info.exists() && (info.lastModified() != diskModified_ || info.size() != diskSize_);
+}
+
+bool CodeEditor::reloadFromDisk(QString* error) {
+    QString text;
+    if (!readDiskText(filePath_, &text, error)) {
+        return false;
+    }
+    // 用一般的編輯換掉內容，Ctrl+Z 還能回到重新載入之前
+    // Replace the content with an ordinary edit, so Ctrl+Z still goes back to before the reload.
+    replaceAllText(text);
+    document()->setModified(false);
+    rememberDiskState();
+    return true;
+}
+
+bool CodeEditor::loadFile(const QString& path, QString* error) {
+    QString text;
+    if (!readDiskText(path, &text, error)) {
+        return false;
+    }
     filePath_ = QFileInfo(path).absoluteFilePath();
     languageId_ = languageIdForPath(filePath_);
     setPlainText(text);
     document()->setModified(false);
+    rememberDiskState();
     setupSyntax();
     return true;
 }
@@ -185,8 +227,20 @@ bool CodeEditor::saveAs(const QString& path, QString* error) {
         setupSyntax();
     }
     document()->setModified(false);
+    rememberDiskState();
     emit saved(filePath_);
     return true;
+}
+
+void CodeEditor::setFilePath(const QString& path) {
+    filePath_ = QFileInfo(path).absoluteFilePath();
+    const QString language = languageIdForPath(filePath_);
+    if (language != languageId_) {
+        languageId_ = language;
+        setupSyntax();
+    }
+    rememberDiskState();
+    emit pathChanged(filePath_);
 }
 
 void CodeEditor::setLanguage(const QString& languageId) {
@@ -596,6 +650,66 @@ void CodeEditor::insertNewline() {
     ensureCursorVisible();
 }
 
+void CodeEditor::startNewLine() {
+    QTextCursor cursor = textCursor();
+    cursor.clearSelection();
+    cursor.movePosition(QTextCursor::EndOfBlock);
+    setTextCursor(cursor);
+    insertNewline();
+}
+
+void CodeEditor::startNewLineBefore() {
+    QTextCursor cursor = textCursor();
+    const QString indent = leadingWhitespace(cursor.block().text());
+    cursor.clearSelection();
+    cursor.beginEditBlock();
+    cursor.movePosition(QTextCursor::StartOfBlock);
+    cursor.insertText(indent + u'\n');
+    cursor.movePosition(QTextCursor::Up);
+    cursor.movePosition(QTextCursor::EndOfBlock);
+    cursor.endEditBlock();
+    setTextCursor(cursor);
+    ensureCursorVisible();
+}
+
+void CodeEditor::setReservedShortcuts(const QList<QKeySequence>& shortcuts) {
+    reservedShortcuts() = shortcuts;
+}
+
+bool CodeEditor::event(QEvent* event) {
+    if (event->type() == QEvent::ShortcutOverride) {
+        const auto* keyEvent = static_cast<QKeyEvent*>(event);
+        const QKeySequence pressed(keyEvent->keyCombination());
+        if (reservedShortcuts().contains(pressed)) {
+            // 不接受覆寫，讓視窗的動作接手 / Decline the override so the window's action takes the key.
+            event->ignore();
+            return false;
+        }
+    }
+    return QPlainTextEdit::event(event);
+}
+
+void CodeEditor::insertFromMimeData(const QMimeData* source) {
+    QTextCursor cursor = textCursor();
+    const QString text = source->hasText() ? source->text() : QString();
+    if (!indentOnPaste_ || !text.contains(u'\n') || languageId_ == "markdown" || languageId_.isEmpty()) {
+        QPlainTextEdit::insertFromMimeData(source);
+        return;
+    }
+    // 游標在縮排裡就縮排到游標處，否則跟這一行的縮排對齊
+    // Indent to the caret when it sits in the indentation, otherwise to this line's indentation.
+    QTextCursor start(document());
+    start.setPosition(cursor.selectionStart());
+    const QString line = start.block().text();
+    const QString before = line.left(start.positionInBlock());
+    const QString target = before.trimmed().isEmpty() ? before : leadingWhitespace(line);
+    QString normalised = text;
+    normalised.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    cursor.insertText(reindentPastedText(normalised, target, kIndentWidth));
+    setTextCursor(cursor);
+    ensureCursorVisible();
+}
+
 void CodeEditor::indentSelection(int direction) {
     QTextCursor cursor = textCursor();
     const auto [first, last] = selectedBlocks(cursor);
@@ -704,14 +818,19 @@ bool CodeEditor::handleSpecialKey(QKeyEvent* event) {
         emit completionShortcut();
         return true;
     }
-    // Ctrl+Y 在 Qt 的文字元件裡是「重做」，這裡照 PyCharm 改成刪除整行
-    // Ctrl+Y is Redo in Qt's text widgets; here it deletes the line, as in PyCharm.
-    if (key == Qt::Key_Y && modifiers == Qt::ControlModifier) {
-        deleteLines();
+    const bool enter = key == Qt::Key_Return || key == Qt::Key_Enter;
+    if (enter && modifiers == Qt::NoModifier) {
+        insertNewline();
         return true;
     }
-    if ((key == Qt::Key_Return || key == Qt::Key_Enter) && (modifiers == Qt::NoModifier || modifiers == Qt::ShiftModifier)) {
-        insertNewline();
+    // PyCharm 的 Start New Line（Shift+Enter）與 Start New Line Before Current（Ctrl+Alt+Enter）
+    // PyCharm's Start New Line (Shift+Enter) and Start New Line Before Current (Ctrl+Alt+Enter).
+    if (enter && modifiers == Qt::ShiftModifier) {
+        startNewLine();
+        return true;
+    }
+    if (enter && modifiers == (Qt::ControlModifier | Qt::AltModifier)) {
+        startNewLineBefore();
         return true;
     }
     if (key == Qt::Key_Tab && modifiers == Qt::NoModifier) {

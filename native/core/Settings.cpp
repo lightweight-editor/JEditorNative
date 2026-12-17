@@ -1,10 +1,19 @@
 #include "core/Settings.h"
 
+#include "core/LspTypes.h"
+
+#include <QCryptographicHash>
 #include <QProcess>
 
 namespace je {
 
 std::unique_ptr<QSettings> openSettings() {
+    // JEDITOR_CONFIG_DIR 讓測試與可攜安裝把設定放在別處，不碰使用者的設定檔
+    // JEDITOR_CONFIG_DIR lets tests and portable installs keep settings elsewhere, away from the user's file.
+    const QString directory = qEnvironmentVariable("JEDITOR_CONFIG_DIR");
+    if (!directory.isEmpty()) {
+        return std::make_unique<QSettings>(directory + QStringLiteral("/JEditorNative.ini"), QSettings::IniFormat);
+    }
     return std::make_unique<QSettings>(QSettings::IniFormat, QSettings::UserScope, "JEditorNative", "JEditorNative");
 }
 
@@ -25,6 +34,30 @@ QStringList pushRecent(QStringList recent, const QString& path, int limit) {
         recent.removeLast();
     }
     return recent;
+}
+
+QString projectGroup(const QString& root) {
+    constexpr int kHashLength = 16;
+    const QByteArray digest = QCryptographicHash::hash(pathKey(root).toUtf8(), QCryptographicHash::Sha1);
+    return QStringLiteral("project-") + QString::fromLatin1(digest.toHex().left(kHashLength));
+}
+
+QString actionSettingsName(const QString& menuText) {
+    // 去掉助記符號、Tab 後面的快捷鍵說明與省略號，每個字首字母大寫後接起來
+    // Drop the mnemonic marker, the shortcut hint after a tab and the ellipsis, then join the words
+    // with their first letters capitalised.
+    const QString text = menuText.section(u'\t', 0, 0).remove(u'&');
+    QString name;
+    bool startOfWord = true;
+    for (const QChar ch : text) {
+        if (!ch.isLetterOrNumber()) {
+            startOfWord = true;
+            continue;
+        }
+        name.append(startOfWord ? ch.toUpper() : ch);
+        startOfWord = false;
+    }
+    return name;
 }
 
 }  // namespace je

@@ -1,0 +1,307 @@
+#include "ui/ProjectView.h"
+
+#include "core/LspTypes.h"
+#include "ui/Theme.h"
+
+#include <QContextMenuEvent>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QFileSystemModel>
+#include <QInputDialog>
+#include <QMenu>
+#include <QMessageBox>
+#include <QProcess>
+#include <QSaveFile>
+#include <QUrl>
+
+namespace je {
+
+/// 把排除的資料夾畫成灰色，像 PyCharm 標成 Excluded 的資料夾。
+/// Draws excluded folders greyed out, like folders PyCharm marks as Excluded.
+class ProjectModel : public QFileSystemModel {
+public:
+    using QFileSystemModel::QFileSystemModel;
+
+    void setExcludedKeys(QSet<QString> keys) { excludedKeys_ = std::move(keys); }
+
+    QVariant data(const QModelIndex& index, int role) const override {
+        if (role == Qt::ForegroundRole && !excludedKeys_.isEmpty() && excludedKeys_.contains(pathKey(filePath(index)))) {
+            return darkTheme().mutedForeground;
+        }
+        return QFileSystemModel::data(index, role);
+    }
+
+private:
+    QSet<QString> excludedKeys_;
+};
+
+namespace {
+
+bool isPythonFile(const QString& path) {
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    return suffix == QStringLiteral("py") || suffix == QStringLiteral("pyw");
+}
+
+bool isBrowserFile(const QString& path) {
+    static const QStringList suffixes = {"html", "htm", "svg", "xhtml"};
+    return suffixes.contains(QFileInfo(path).suffix().toLower());
+}
+
+}  // namespace
+
+ProjectView::ProjectView(QWidget* parent) : QTreeView(parent) {
+    setHeaderHidden(true);
+    setUniformRowHeights(true);
+    connect(this, &QTreeView::activated, this, [this](const QModelIndex& index) {
+        const QString path = pathAt(index);
+        if (!path.isEmpty() && QFileInfo(path).isFile()) {
+            emit fileActivated(path);
+        }
+    });
+}
+
+ProjectView::~ProjectView() = default;
+
+void ProjectView::setProject(const QString& root, const QStringList& excluded) {
+    root_ = root;
+    excluded_ = excluded;
+    // 檔案系統模型用到時才建立；它自己在背景執行緒讀目錄
+    // The file system model is built when first needed; it reads directories on its own thread.
+    if (model_ == nullptr) {
+        model_ = new ProjectModel(this);
+        model_->setReadOnly(true);
+        setModel(model_);
+        for (int column = 1; column < model_->columnCount(); ++column) {
+            hideColumn(column);
+        }
+    }
+    QSet<QString> keys;
+    for (const QString& folder : excluded_) {
+        keys.insert(pathKey(QDir(root_).filePath(folder)));
+    }
+    model_->setExcludedKeys(std::move(keys));
+    setRootIndex(model_->setRootPath(root_));
+}
+
+QString ProjectView::pathAt(const QModelIndex& index) const {
+    return model_ != nullptr && index.isValid() ? model_->filePath(index) : QString();
+}
+
+QString ProjectView::selectedPath() const {
+    return pathAt(currentIndex());
+}
+
+QString ProjectView::directoryFor(const QString& path) const {
+    if (path.isEmpty()) {
+        return root_;
+    }
+    const QFileInfo info(path);
+    return info.isDir() ? info.absoluteFilePath() : info.absolutePath();
+}
+
+QString ProjectView::relativePath(const QString& path) const {
+    return QDir(root_).relativeFilePath(path);
+}
+
+void ProjectView::selectPath(const QString& path) {
+    if (model_ == nullptr || path.isEmpty()) {
+        return;
+    }
+    const QModelIndex index = model_->index(path);
+    if (!index.isValid()) {
+        return;
+    }
+    // 展開所有上層，捲到它並選取 / Expand every ancestor, scroll to it and select it.
+    for (QModelIndex parent = index.parent(); parent.isValid() && parent != rootIndex(); parent = parent.parent()) {
+        expand(parent);
+    }
+    setCurrentIndex(index);
+    scrollTo(index, QAbstractItemView::PositionAtCenter);
+}
+
+void ProjectView::revealInFileManager(const QString& path) {
+#ifdef Q_OS_WIN
+    // explorer 的 /select 參數要自己加引號，所以用原生參數；仍然不經過殼層
+    // explorer's /select argument needs its own quoting, hence native arguments; still no shell.
+    QProcess process;
+    process.setProgram(QStringLiteral("explorer.exe"));
+    process.setNativeArguments(QStringLiteral("/select,\"%1\"").arg(QDir::toNativeSeparators(path)));
+    process.startDetached();
+#else
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+#endif
+}
+
+void ProjectView::contextMenuEvent(QContextMenuEvent* event) {
+    const QModelIndex index = indexAt(event->pos());
+    if (index.isValid()) {
+        setCurrentIndex(index);
+    }
+    const QString path = index.isValid() ? pathAt(index) : root_;
+    if (path.isEmpty()) {
+        return;
+    }
+    QMenu menu(this);
+    addCreateActions(&menu, directoryFor(path));
+    menu.addSeparator();
+    addPathActions(&menu, path);
+    menu.exec(event->globalPos());
+}
+
+void ProjectView::addCreateActions(QMenu* menu, const QString& directory) {
+    QMenu* create = menu->addMenu(tr("New"));
+    create->addAction(tr("File…"), this, [this, directory] { createFile(directory, QString()); });
+    create->addAction(tr("Python File…"), this, [this, directory] { createFile(directory, QStringLiteral("py")); });
+    create->addAction(tr("Directory…"), this, [this, directory] { createDirectory(directory); });
+}
+
+void ProjectView::addPathActions(QMenu* menu, const QString& path) {
+    const QFileInfo info(path);
+    const bool isRoot = pathKey(path) == pathKey(root_);
+    if (info.isFile() && isPythonFile(path)) {
+        menu->addAction(tr("Run '%1'").arg(info.fileName()), this, [this, path] { emit runRequested(path); });
+    }
+    menu->addAction(tr("Copy Path/Reference…"), this, [this, path] { emit copyPathRequested(path); });
+    menu->addAction(tr("Open in Terminal"), this, [this, path] { emit terminalRequested(directoryFor(path)); });
+    menu->addAction(tr("Reveal in Explorer"), this, [path] { revealInFileManager(path); });
+    if (isBrowserFile(path)) {
+        menu->addAction(tr("Open in Browser"), this, [path] { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
+    }
+    menu->addSeparator();
+    if (!isRoot) {
+        menu->addAction(tr("Rename…"), this, [this, path] { renamePath(path); });
+        menu->addAction(tr("Delete…"), this, [this, path] { deletePath(path); });
+        menu->addAction(tr("Add to .gitignore"), this, [this, path] { addToGitIgnore(path); });
+    }
+    if (info.isDir() && !isRoot) {
+        const bool excluded = excluded_.contains(relativePath(path), Qt::CaseInsensitive);
+        menu->addAction(excluded ? tr("Cancel Exclusion") : tr("Mark Directory as Excluded"), this,
+                        [this, path] { toggleExcluded(path); });
+    }
+}
+
+void ProjectView::keyPressEvent(QKeyEvent* event) {
+    const QString path = selectedPath();
+    if (!path.isEmpty() && pathKey(path) != pathKey(root_)) {
+        if (event->key() == Qt::Key_Delete && event->modifiers() == Qt::NoModifier) {
+            deletePath(path);
+            return;
+        }
+        // PyCharm 在專案樹裡用 Shift+F6 改名 / PyCharm renames with Shift+F6 in the project tree.
+        if ((event->key() == Qt::Key_F6 && event->modifiers() == Qt::ShiftModifier) || event->key() == Qt::Key_F2) {
+            renamePath(path);
+            return;
+        }
+    }
+    QTreeView::keyPressEvent(event);
+}
+
+void ProjectView::createFile(const QString& directory, const QString& suffix) {
+    const QString title = suffix.isEmpty() ? tr("New File") : tr("New Python File");
+    QString name = QInputDialog::getText(this, title, tr("Name (may include sub-folders):")).trimmed();
+    if (name.isEmpty()) {
+        return;
+    }
+    if (!suffix.isEmpty() && QFileInfo(name).suffix().isEmpty()) {
+        name += u'.' + suffix;
+    }
+    const QString path = QDir(directory).filePath(name);
+    if (QFileInfo::exists(path)) {
+        QMessageBox::warning(this, title, tr("%1 already exists.").arg(name));
+        return;
+    }
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || !file.commit()) {
+        QMessageBox::warning(this, title, tr("Could not create %1: %2").arg(name, file.errorString()));
+        return;
+    }
+    emit fileActivated(path);
+}
+
+void ProjectView::createDirectory(const QString& directory) {
+    const QString name = QInputDialog::getText(this, tr("New Directory"), tr("Name (may include sub-folders):")).trimmed();
+    if (name.isEmpty()) {
+        return;
+    }
+    if (!QDir(directory).mkpath(name)) {
+        QMessageBox::warning(this, tr("New Directory"), tr("Could not create %1.").arg(name));
+        return;
+    }
+    selectPath(QDir(directory).filePath(name));
+}
+
+void ProjectView::renamePath(const QString& path) {
+    const QFileInfo info(path);
+    bool accepted = false;
+    const QString name =
+        QInputDialog::getText(this, tr("Rename"), tr("New name:"), QLineEdit::Normal, info.fileName(), &accepted).trimmed();
+    if (!accepted || name.isEmpty() || name == info.fileName()) {
+        return;
+    }
+    const QString target = info.dir().filePath(name);
+    if (QFileInfo::exists(target)) {
+        QMessageBox::warning(this, tr("Rename"), tr("%1 already exists.").arg(name));
+        return;
+    }
+    if (!QDir().rename(path, target)) {
+        QMessageBox::warning(this, tr("Rename"), tr("Could not rename %1.").arg(info.fileName()));
+        return;
+    }
+    emit pathRenamed(info.absoluteFilePath(), QFileInfo(target).absoluteFilePath());
+    selectPath(target);
+}
+
+void ProjectView::deletePath(const QString& path) {
+    const QFileInfo info(path);
+    const QString question = info.isDir() ? tr("Move the folder %1 and everything in it to the Recycle Bin?")
+                                          : tr("Move %1 to the Recycle Bin?");
+    if (QMessageBox::question(this, tr("Delete"), question.arg(info.fileName())) != QMessageBox::Yes) {
+        return;
+    }
+    // 移到資源回收筒而不是直接刪除，按錯還救得回來 / To the Recycle Bin rather than gone, so a slip can be undone.
+    if (!QFile::moveToTrash(path)) {
+        QMessageBox::warning(this, tr("Delete"), tr("Could not delete %1.").arg(info.fileName()));
+        return;
+    }
+    emit pathDeleted(info.absoluteFilePath());
+}
+
+void ProjectView::toggleExcluded(const QString& path) {
+    const QString relative = relativePath(path);
+    const qsizetype removed = excluded_.removeIf(
+        [&relative](const QString& folder) { return folder.compare(relative, Qt::CaseInsensitive) == 0; });
+    if (removed == 0) {
+        excluded_.append(relative);
+    }
+    setProject(root_, excluded_);
+    emit excludedChanged(excluded_);
+}
+
+void ProjectView::addToGitIgnore(const QString& path) {
+    const QString ignorePath = QDir(root_).filePath(QStringLiteral(".gitignore"));
+    QFile existing(ignorePath);
+    QByteArray content;
+    if (existing.exists() && existing.open(QIODevice::ReadOnly)) {
+        content = existing.readAll();
+        existing.close();
+    }
+    QString entry = u'/' + relativePath(path);
+    if (QFileInfo(path).isDir()) {
+        entry += u'/';
+    }
+    if (!content.isEmpty() && !content.endsWith('\n')) {
+        content.append('\n');
+    }
+    content.append(entry.toUtf8()).append('\n');
+    QSaveFile file(ignorePath);
+    if (!file.open(QIODevice::WriteOnly) || file.write(content) != content.size() || !file.commit()) {
+        QMessageBox::warning(this, tr("Add to .gitignore"), tr("Could not write .gitignore: %1").arg(file.errorString()));
+        return;
+    }
+    emit message(tr("Added %1 to .gitignore").arg(entry));
+}
+
+}  // namespace je

@@ -1,5 +1,7 @@
 #include "ui/CodeEditor.h"
 
+#include <QApplication>
+#include <QClipboard>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTextBlock>
@@ -128,12 +130,63 @@ private slots:
         QCOMPARE(editor.textCursor().blockNumber(), 1);
     }
 
-    void ctrlYDeletesTheLineInsteadOfRedoing() {
+    void ctrlYRedoesAsInTheUsersKeymap() {
         je::CodeEditor editor;
-        editor.setPlainText("keep\ndrop\n");
-        placeCursor(editor, 6);
+        editor.setPlainText("keep\n");
+        placeCursor(editor, 4);
+        QTest::keyClicks(&editor, "x");
+        editor.undo();
         QTest::keyClick(&editor, Qt::Key_Y, Qt::ControlModifier);
-        QCOMPARE(editor.toPlainText(), QString("keep\n"));
+        QCOMPARE(editor.toPlainText(), QString("keepx\n"));
+    }
+
+    void shiftEnterAndCtrlAltEnterOpenLinesWithoutBreakingThisOne() {
+        je::CodeEditor editor;
+        editor.setLanguage("python");
+        editor.setPlainText("    if x:\n");
+        placeCursor(editor, 5);
+        QTest::keyClick(&editor, Qt::Key_Return, Qt::ShiftModifier);
+        QCOMPARE(editor.toPlainText(), QString("    if x:\n        \n"));
+        QCOMPARE(editor.textCursor().blockNumber(), 1);
+        placeCursor(editor, 2);
+        QTest::keyClick(&editor, Qt::Key_Return, Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(editor.toPlainText(), QString("    \n    if x:\n        \n"));
+        QCOMPARE(editor.textCursor().position(), 4);
+    }
+
+    void reservedShortcutsAreLeftToTheWindow() {
+        je::CodeEditor editor;
+        je::CodeEditor::setReservedShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Y)});
+        QKeyEvent override(QEvent::ShortcutOverride, Qt::Key_Y, Qt::ControlModifier);
+        QApplication::sendEvent(&editor, &override);
+        QVERIFY(!override.isAccepted());
+        je::CodeEditor::setReservedShortcuts({});
+    }
+
+    void multiLinePastesAreIndentedToTheCaret() {
+        je::CodeEditor editor;
+        editor.setLanguage("python");
+        editor.setPlainText("def f():\n    \n");
+        placeCursor(editor, 13);
+        QGuiApplication::clipboard()->setText("if a:\n    b()\n");
+        editor.paste();
+        QCOMPARE(editor.toPlainText(), QString("def f():\n    if a:\n        b()\n    \n"));
+    }
+
+    void anUnmodifiedFileReloadsFromDiskWithUndo() {
+        QTemporaryDir dir;
+        const QString path = writeFile(dir, "r.py", "a = 1\n");
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        QVERIFY(!editor.changedOnDisk());
+        writeFile(dir, "r.py", "a = 22\n");
+        QVERIFY(editor.changedOnDisk());
+        QVERIFY(editor.reloadFromDisk(nullptr));
+        QCOMPARE(editor.currentText(), QString("a = 22\n"));
+        QVERIFY(!editor.document()->isModified());
+        QVERIFY(!editor.changedOnDisk());
+        editor.undo();
+        QCOMPARE(editor.currentText(), QString("a = 1\n"));
     }
 
     void lspPositionsRoundTripAndClampToTheLine() {
