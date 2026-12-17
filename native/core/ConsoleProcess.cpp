@@ -1,10 +1,15 @@
 #include "core/ConsoleProcess.h"
 
 #include <QApplicationStatic>
+#include <QCoreApplication>
+#include <QDir>
 #include <QMutex>
 #include <QProcess>
 #include <QStringDecoder>
+#include <QTemporaryDir>
 #include <QThread>
+#include <QThreadPool>
+#include <QtConcurrentRun>
 #include <QTimer>
 
 #include <algorithm>
@@ -64,8 +69,8 @@ class ConsoleWorker final : public QObject {
     Q_OBJECT
 
 public:
-    explicit ConsoleWorker(std::shared_ptr<ConsoleQueue> queue)
-        : queue_(std::move(queue)), process_(new QProcess(this)) {}
+    ConsoleWorker(std::shared_ptr<ConsoleQueue> queue, ConsoleDirectory directory)
+        : queue_(std::move(queue)), directory_(std::move(directory)), process_(new QProcess(this)) {}
 
     void launch(const RunCommand& command) {
         QProcessEnvironment environment = command.environment;
@@ -196,6 +201,7 @@ private:
     };
 
     std::shared_ptr<ConsoleQueue> queue_;
+    ConsoleDirectory directory_;
     QProcess* process_;
     Stream stdout_;
     Stream stderr_;
@@ -205,9 +211,22 @@ private:
 
 }  // namespace
 
-ConsoleProcess::ConsoleProcess(const RunCommand& command, QObject* parent)
+QFuture<ConsoleDirectory> createConsoleDirectory(const QString& prefix) {
+    return QtConcurrent::run([prefix] {
+        const QString pattern = QDir::tempPath() + QStringLiteral("/jeditor-") + prefix + QStringLiteral("-XXXXXX");
+        return ConsoleDirectory(new QTemporaryDir(pattern), [](QTemporaryDir* dir) {
+            if (QCoreApplication::closingDown()) {
+                delete dir;
+            } else {
+                QThreadPool::globalInstance()->start([dir] { delete dir; });
+            }
+        });
+    });
+}
+
+ConsoleProcess::ConsoleProcess(const RunCommand& command, QObject* parent, ConsoleDirectory directory)
     : QObject(parent), queue_(std::make_shared<ConsoleQueue>()) {
-    auto* worker = new ConsoleWorker(queue_);
+    auto* worker = new ConsoleWorker(queue_, std::move(directory));
     auto* io = consoleThread();
     worker->moveToThread(io);
     connect(io, &QThread::finished, worker, &ConsoleWorker::shutdown);

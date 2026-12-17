@@ -45,10 +45,11 @@ signals:
     void runningChanged(bool running);
 
 private:
-    enum class Phase { Idle, Executing, LoadingReport, Displaying };
+    enum class Phase { Idle, Preparing, Executing, LoadingReport, Displaying };
 
     QWidget* createToolbar();
     void start(const QStringList& pytestArguments);
+    void launch(const QStringList& pytestArguments);
     void rerunFailed();
     void runSelected();
     void onFinished(int exitCode, bool crashed, const QString& launchError);
@@ -78,6 +79,7 @@ private:
     QTimer* batch_;
     QTimer* filterTimer_;
     Phase phase_ = Phase::Idle;
+    quint64 task_ = 0;
     ConsoleProcess* process_ = nullptr;
     std::shared_ptr<QTemporaryDir> directory_;
     RunCommand command_;

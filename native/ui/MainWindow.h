@@ -13,7 +13,6 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
-#include <QTemporaryDir>
 
 #include <functional>
 #include <memory>
@@ -353,12 +352,6 @@ private:
 
     // 專案生命週期：歡迎畫面、新專案、關閉專案、覆蓋率（MainWindowProjectLifecycle.cpp）
     // The project lifecycle: welcome screen, new and closed projects, coverage (MainWindowProjectLifecycle.cpp).
-    struct PendingCoverage {
-        QString title;
-        QString python;
-        QString dataFile;
-        QString root;
-    };
     void createProjectLifecycle();
     void addProjectLifecycleActions(QMenu* file);
     void addCoverageActions(QMenu* runMenu);
@@ -372,14 +365,12 @@ private:
     void attachCoverage(CodeEditor* editor);
     void runSelectedWithCoverage();
     void startCoverageRun(const RunConfig& config, const RunCommand& command);
-    void onCoverageRunFinished(const QString& title);
-    void showCoverageReport(const CoverageReport& report, const PendingCoverage& pending);
     void installPythonPackage(const QString& python, const QString& package, const std::function<void()>& done);
     WelcomePage* welcome_ = nullptr;
     CoveragePanel* coveragePanel_ = nullptr;
     QByteArray welcomeState_;
-    std::unique_ptr<QTemporaryDir> coverageDirectory_;
-    std::optional<PendingCoverage> pendingCoverage_;
+    QHash<QString, quint64> coverageRequests_;
+    quint64 nextCoverageRequest_ = 0;
     QHash<QString, QList<CoverageMark>> coverageMarks_;
     bool showCoverage_ = false;
     QString coverageKeyPath_;

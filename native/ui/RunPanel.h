@@ -1,6 +1,8 @@
 #pragma once
 
-#include "core/RunConfig.h"
+#include "core/ConsoleProcess.h"
+
+#include <functional>
 
 #include <QString>
 #include <QWidget>
@@ -14,7 +16,11 @@ class QTreeWidget;
 namespace je {
 
 class ConsoleOutput;
-class ConsoleProcess;
+struct RunOptions {
+    QString title;
+    std::function<void()> rerun;
+    ConsoleDirectory directory;
+};
 
 /// 一次執行的主控台：輸出（ANSI 顏色、\r 進度列）、標準輸入、重新執行與停止。
 /// One run's console: output (ANSI colours, \r progress bars), standard input, rerun and stop.
@@ -24,7 +30,7 @@ class RunConsole : public QWidget {
 public:
     explicit RunConsole(QWidget* parent = nullptr);
 
-    void run(const RunCommand& command);
+    ConsoleProcess* run(const RunCommand& command, RunOptions options = {});
     void stop();
     bool isRunning() const;
     void clear();
@@ -49,6 +55,7 @@ private:
     QToolButton* stopButton_;
     ConsoleProcess* process_ = nullptr;
     RunCommand command_;
+    std::function<void()> rerun_;
 };
 
 /// 執行面板：每個執行設定一個分頁，像 PyCharm 的 Run 工具視窗；同一設定再執行會先停掉上一次。
@@ -60,7 +67,7 @@ class RunPanel : public QWidget {
 public:
     explicit RunPanel(QWidget* parent = nullptr);
 
-    void run(const QString& title, const RunCommand& command);
+    ConsoleProcess* run(const QString& title, const RunCommand& command, RunOptions options = {});
     /// 重新執行目前分頁；沒有分頁時回傳 false / Rerun the current tab; false when there is none.
     bool rerunCurrent();
     /// 正在跑的分頁標題，以及停掉其中一個 / The titles of the running tabs, and stopping one of them.

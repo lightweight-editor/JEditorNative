@@ -1,12 +1,19 @@
 // 用真正的 pytest 與 git 跑測試執行器與 Git 進階功能；沒有它們時跳過。
 // The test runner and the Git extras against real pytest and git; skipped when either is missing.
+#include "core/BackgroundTasks.h"
 #include "core/GitParse.h"
+#include "core/LspTypes.h"
+#include "ui/CoveragePanel.h"
 #include "core/GitRepository.h"
 #include "core/RunConfig.h"
 #include "ui/RunPanel.h"
 #include "ui/TestsPanel.h"
 
+#include <QComboBox>
 #include <QFile>
+#include <QTabWidget>
+#include <QTreeView>
+#include <QAbstractItemModelTester>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -53,6 +60,89 @@ class TestToolsIntegration : public QObject {
     Q_OBJECT
 
 private slots:
+    void cancellingOneTaskLeavesTheOtherConsoleAlive() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("no test Python");
+        }
+        je::RunPanel runs;
+        const je::RunCommand command{python, {"-c", "import time; time.sleep(90)"}, {}, QProcessEnvironment::systemEnvironment()};
+        auto& tasks = je::BackgroundTasks::instance();
+        runs.run("first", command);
+        runs.run("second", command);
+        const auto active = tasks.active();
+        QCOMPARE(active.size(), 2);
+        QVERIFY(active[0].title.contains("first"));
+        tasks.cancel(active[0].id);
+        QTRY_COMPARE_WITH_TIMEOUT(runs.runningTitles(), QStringList{"second"}, kTimeoutMs);
+        QTRY_COMPARE(tasks.active().size(), 1);
+        tasks.cancel(active[1].id);
+        QTRY_VERIFY_WITH_TIMEOUT(!runs.isRunning(), kTimeoutMs);
+        QTRY_VERIFY(tasks.active().isEmpty());
+    }
+
+    void coverageTracksParallelRunsAndUpdatesOneResultOnRerun() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty()) {
+            QSKIP("no test Python");
+        }
+        QProcess probe;
+        probe.start(python, {"-c", "import coverage"});
+        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode() != 0) {
+            QSKIP("coverage is not installed");
+        }
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        je::RunPanel runs;
+        je::CoveragePanel panel;
+        auto* configurations = panel.findChild<QComboBox*>();
+        auto* tree = panel.findChild<QTreeView*>();
+        QVERIFY(configurations && tree);
+        QAbstractItemModelTester modelTest(tree->model(), QAbstractItemModelTester::FailureReportingMode::QtTest);
+        QSignalSpy ready(&panel, &je::CoveragePanel::reportReady);
+        QSignalSpy failed(&panel, &je::CoveragePanel::reportFailed);
+        QSignalSpy activated(&panel, &je::CoveragePanel::fileActivated);
+        auto start = [&](const QString& name) {
+            const QString path = dir.filePath(name + ".py");
+            writeFile(path, "import time\ntime.sleep(0.5)\nprint(42)\n");
+            je::RunConfig config;
+            config.name = name;
+            panel.run(&runs, config, {python, {path}, dir.path(), QProcessEnvironment::systemEnvironment()}, dir.path());
+        };
+        start("first");
+        start("second");
+        QTRY_COMPARE_WITH_TIMEOUT(runs.runningTitles().size(), 2, kTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size() + failed.size(), 2, kTimeoutMs);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed.first().first().toString()));
+        QCOMPARE(configurations->count(), 2);
+        const auto check = [&](const QString& name) {
+            configurations->setCurrentText(name);
+            const QString path = dir.filePath(name + ".py");
+            QCOMPARE(panel.marks().size(), 1);
+            QCOMPARE(panel.marks().value(je::pathKey(path)).value(2), je::CoverageMark::Covered);
+            QCOMPARE(tree->model()->rowCount(), 1);
+            const auto index = tree->model()->index(0, 0);
+            QCOMPARE(index.data().toString(), name + ".py");
+            emit tree->activated(index);
+            QCOMPARE(je::pathKey(activated.takeFirst().first().toString()), je::pathKey(path));
+        };
+        check("first");
+        check("second");
+        QVERIFY(runs.rerunCurrent());
+        QTRY_COMPARE_WITH_TIMEOUT(ready.size() + failed.size(), 3, kTimeoutMs);
+        QCOMPARE(ready.size(), 3);
+        QCOMPARE(configurations->count(), 2);
+        start("discard");
+        QTRY_VERIFY_WITH_TIMEOUT(!runs.runningTitles().isEmpty(), kTimeoutMs);
+        panel.clear();
+        QTRY_VERIFY_WITH_TIMEOUT(!runs.isRunning(), kTimeoutMs);
+        QTRY_VERIFY(je::BackgroundTasks::instance().active().isEmpty());
+        QCOMPARE(configurations->count(), 0);
+        QVERIFY(panel.marks().isEmpty());
+        QCOMPARE(ready.size(), 3);
+        QVERIFY(failed.isEmpty());
+    }
+
     void launchFailureDoesNotAdvertiseRunning() {
         QTemporaryDir dir;
         je::RunConsole console;

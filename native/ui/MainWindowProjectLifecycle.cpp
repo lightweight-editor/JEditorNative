@@ -4,6 +4,8 @@
 
 #include "ui/MainWindow.h"
 
+#include "core/BackgroundTasks.h"
+#include "core/ConsoleProcess.h"
 #include "core/FileIndex.h"
 #include "core/LspTypes.h"
 #include "core/Packages.h"
@@ -31,12 +33,11 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
-#include <QProcess>
+#include <QProcessEnvironment>
 #include <QStandardPaths>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTabWidget>
-#include <QTemporaryDir>
 #include <QToolBar>
 #include <QVBoxLayout>
 
@@ -46,7 +47,6 @@ namespace {
 
 constexpr int kStatusMessageMs = 5000;
 constexpr int kCoverageBarWidth = 3;
-const QString kCoverageSuffix = QStringLiteral(" (coverage)");
 
 QColor coverageColour(CoverageMark mark) {
     const Theme& theme = currentTheme();
@@ -93,7 +93,24 @@ void MainWindow::createProjectLifecycle() {
     coveragePanel_ = new CoveragePanel(this);
     bottomTabs_->addTab(coveragePanel_, tr("Coverage"));
     connect(coveragePanel_, &CoveragePanel::fileActivated, this, [this](const QString& path) { openFile(path); });
-    connect(run_, &RunPanel::runFinished, this, &MainWindow::onCoverageRunFinished);
+    connect(coveragePanel_, &CoveragePanel::selectionChanged, this, [this] {
+        coverageMarks_ = coveragePanel_->marks();
+        coverageKeyPath_.clear();
+        coverageKey_.clear();
+        showCoverage_ = !coverageMarks_.isEmpty();
+        for (auto* editor : tabs_->findChildren<CodeEditor*>()) {
+            editor->gutter()->update();
+        }
+    });
+    connect(coveragePanel_, &CoveragePanel::reportReady, this, [this] { showBottomPanel(coveragePanel_); });
+    connect(coveragePanel_, &CoveragePanel::reportFailed, this, [this](const QString& detail) {
+        appendLog(detail);
+        statusBar()->showMessage(detail, kStatusMessageMs);
+    });
+    connect(fileIndex_, &FileIndex::projectChanged, this, [this] {
+        coverageRequests_.clear();
+        coveragePanel_->clear();
+    });
 }
 
 void MainWindow::addProjectLifecycleActions(QMenu* file) {
@@ -108,8 +125,8 @@ void MainWindow::addCoverageActions(QMenu* runMenu) {
         if (showCoverage_) {
             showBottomPanel(coveragePanel_);
         }
-        for (CodeEditor* editor : editors()) {
-            editor->update();
+        for (auto* editor : tabs_->findChildren<CodeEditor*>()) {
+            editor->gutter()->update();
         }
     });
     // debugpy 的 stepIn／next 沒有逐次忽略 justMyCode 的選項：Force 版本做一般的逐步執行
@@ -266,104 +283,77 @@ void MainWindow::runWithCoverage(const RunConfig& config) {
     if (!command) {
         return;
     }
-    // 先確認 coverage.py 裝了；沒有就問要不要裝，裝好再跑
-    // Check coverage.py is installed first; when it is not, offer to install it and run afterwards.
-    auto* probe = new QProcess(this);
-    connect(probe, &QProcess::finished, this, [this, probe, config, command](int exitCode) {
-        probe->deleteLater();
-        if (exitCode == 0) {
+    const quint64 request = ++nextCoverageRequest_;
+    coverageRequests_.insert(config.name, request);
+    const auto start = [this, config, command, request] {
+        if (coverageRequests_.value(config.name) == request) {
+            coverageRequests_.remove(config.name);
             startCoverageRun(config, *command);
+        }
+    };
+    auto check = *command;
+    check.arguments = {QStringLiteral("-c"), QStringLiteral("import coverage")};
+    auto* probe = new ConsoleProcess(check, this);
+    const auto task = BackgroundTasks::instance().start(probe, tr("Check coverage package"), [probe] { probe->stop(); });
+    connect(probe, &ConsoleProcess::finished, this,
+            [this, probe, command, start, config, request, task](int exitCode, bool crashed, const QString& error) {
+        BackgroundTasks::instance().finish(task);
+        probe->deleteLater();
+        if (coverageRequests_.value(config.name) != request) {
             return;
         }
-        const auto answer = QMessageBox::question(
-            this, tr("Run with Coverage"),
-            tr("Coverage needs the coverage package, which is not installed for\n%1\n\nInstall it now?")
-                .arg(QDir::toNativeSeparators(command->program)));
-        if (answer == QMessageBox::Yes) {
-            installPythonPackage(command->program, QStringLiteral("coverage"), [this, config, command] {
-                startCoverageRun(config, *command);
-            });
+        if (crashed || !error.isEmpty()) {
+            coverageRequests_.remove(config.name);
+            if (!error.isEmpty()) {
+                statusBar()->showMessage(error, kStatusMessageMs);
+            }
+        } else if (exitCode == 0) {
+            start();
+        } else {
+            const auto answer = QMessageBox::question(
+                this, tr("Run with Coverage"),
+                tr("Coverage needs the coverage package, which is not installed for\n%1\n\nInstall it now?")
+                    .arg(QDir::toNativeSeparators(command->program)));
+            if (answer == QMessageBox::Yes && coverageRequests_.value(config.name) == request) {
+                installPythonPackage(command->program, QStringLiteral("coverage"), start);
+            }
         }
     });
-    probe->start(command->program, {QStringLiteral("-c"), QStringLiteral("import coverage")});
 }
 
 void MainWindow::startCoverageRun(const RunConfig& config, const RunCommand& command) {
-    if (!coverageDirectory_) {
-        coverageDirectory_ = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/jeditor-coverage-XXXXXX"));
-    }
-    const QString title = config.name + kCoverageSuffix;
-    PendingCoverage pending{title, command.program, coverageDirectory_->filePath(QStringLiteral(".coverage")),
-                            command.workingDirectory};
-    QFile::remove(pending.dataFile);
-    pendingCoverage_ = pending;
     showBottomPanel(run_);
-    run_->run(title, withCoverage(config, command, pending.dataFile));
-}
-
-void MainWindow::onCoverageRunFinished(const QString& title) {
-    if (!pendingCoverage_ || pendingCoverage_->title != title) {
-        return;
-    }
-    const PendingCoverage pending = *pendingCoverage_;
-    pendingCoverage_.reset();
-    const QString json = coverageDirectory_->filePath(QStringLiteral("coverage.json"));
-    QFile::remove(json);
-    auto* report = new QProcess(this);
-    report->setWorkingDirectory(pending.root);
-    connect(report, &QProcess::finished, this, [this, report, pending, json](int exitCode) {
-        report->deleteLater();
-        QFile file(json);
-        if (exitCode != 0 || !file.open(QIODevice::ReadOnly)) {
-            appendLog(QString::fromLocal8Bit(report->readAllStandardError()));
-            statusBar()->showMessage(tr("No coverage data was collected"), kStatusMessageMs);
-            return;
-        }
-        showCoverageReport(parseCoverageJson(file.readAll(), pending.root), pending);
-    });
-    report->start(pending.python, coverageJsonArguments(pending.dataFile, json));
-}
-
-void MainWindow::showCoverageReport(const CoverageReport& report, const PendingCoverage& pending) {
-    coverageMarks_.clear();
-    for (const FileCoverage& file : report.files) {
-        int lastLine = 0;
-        for (const QSet<int>* lines : {&file.executed, &file.missing, &file.partial}) {
-            for (const int line : *lines) {
-                lastLine = std::max(lastLine, line);
-            }
-        }
-        coverageMarks_.insert(pathKey(file.path), coverageMarks(file, lastLine));
-    }
-    coverageKeyPath_.clear();
-    showCoverage_ = true;
-    coveragePanel_->setReport(report, projectRoot_.isEmpty() ? pending.root : projectRoot_,
-                              pending.title.chopped(kCoverageSuffix.size()));
-    showBottomPanel(coveragePanel_);
-    for (CodeEditor* editor : editors()) {
-        editor->update();
-    }
+    coveragePanel_->run(run_, config, command, projectRoot_);
 }
 
 void MainWindow::installPythonPackage(const QString& python, const QString& package, const std::function<void()>& done) {
     // uv 建的虛擬環境沒有 pip：這時改用 uv 安裝 / A venv made by uv has no pip: then uv installs it.
     const QStringList command = packageCommand(python, {QStringLiteral("install"), package}, interpreterHasPip(python),
                                                QStandardPaths::findExecutable(QStringLiteral("uv")));
-    auto* process = new QProcess(this);
-    process->setProcessChannelMode(QProcess::MergedChannels);
-    connect(process, &QProcess::readyReadStandardOutput, this,
-            [this, process] { appendLog(QString::fromUtf8(process->readAllStandardOutput())); });
-    connect(process, &QProcess::finished, this, [this, process, package, done](int exitCode, QProcess::ExitStatus status) {
+    auto* process = new ConsoleProcess({command.first(), command.mid(1), {}, QProcessEnvironment::systemEnvironment()}, this);
+    const auto task = BackgroundTasks::instance().start(process, tr("Install %1").arg(package), [process] { process->stop(); });
+    connect(process, &ConsoleProcess::received, this, [this](const QList<ConsoleSpan>& spans, bool) {
+        QString text;
+        for (const auto& span : spans) {
+            text.append(span.text);
+        }
+        appendLog(text);
+    });
+    connect(process, &ConsoleProcess::finished, this,
+            [this, process, package, done, task](int exitCode, bool crashed, const QString& error) {
+        BackgroundTasks::instance().finish(task);
         process->deleteLater();
-        if (status != QProcess::NormalExit || exitCode != 0) {
-            QMessageBox::warning(this, tr("Install Package"), tr("Installing %1 failed. See the Log panel for details.").arg(package));
+        if (!error.isEmpty()) {
+            appendLog(error);
+        }
+        if (crashed || exitCode != 0) {
+            statusBar()->showMessage(tr("Installing %1 failed. See the Log panel for details.").arg(package), kStatusMessageMs);
             return;
         }
         statusBar()->showMessage(tr("%1 installed").arg(package), kStatusMessageMs);
         done();
     });
     appendLog(tr("Installing %1: %2").arg(package, command.join(u' ')));
-    process->start(command.first(), command.mid(1));
 }
 
 }  // namespace je

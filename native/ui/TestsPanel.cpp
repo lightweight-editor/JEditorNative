@@ -1,5 +1,6 @@
 #include "ui/TestsPanel.h"
 
+#include "core/BackgroundTasks.h"
 #include "core/ConsoleProcess.h"
 #include "ui/ConsoleOutput.h"
 #include "ui/UiMetrics.h"
@@ -8,6 +9,7 @@
 
 #include <QCheckBox>
 #include <QDir>
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QStackedWidget>
 #include <QTabWidget>
@@ -194,28 +196,43 @@ void TestConsole::start(const QStringList& pytestArguments) {
     previous_->hide();
     next_->hide();
     pageLabel_->hide();
-    directory_ = std::make_shared<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/jeditor-tests-XXXXXX"));
-    if (!directory_->isValid()) {
-        summary_->setText(directory_->errorString());
-        return;
-    }
-    const QString resultPath = directory_->filePath(QLatin1StringView(kResultFile));
+    directory_.reset();
+    phase_ = Phase::Preparing;
+    const auto name = windowTitle().isEmpty() ? QFileInfo(command_.program).fileName() : windowTitle();
+    task_ = BackgroundTasks::instance().start(this, tr("Test %1").arg(name), [this] { stop(); });
+    auto* watcher = new QFutureWatcher<ConsoleDirectory>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, id = task_, pytestArguments] {
+        watcher->deleteLater();
+        if (id != task_) {
+            return;
+        }
+        directory_ = watcher->result();
+        if (!directory_->isValid()) {
+            finish(directory_->errorString());
+        } else {
+            launch(pytestArguments);
+        }
+    });
+    watcher->setFuture(createConsoleDirectory(QStringLiteral("tests")));
     output_->clear();
     details_->clear();
     stack_->setCurrentWidget(output_);
     summary_->setText(tr("Running…"));
-    RunCommand command = command_;
-    command.arguments = pytestArguments + junitArguments(resultPath);
-    output_->appendText(QStringLiteral("%1 %2\n").arg(QDir::toNativeSeparators(command.program), command.arguments.join(u' ')));
-    phase_ = Phase::Executing;
-    process_ = new ConsoleProcess(command, this);
-    connect(process_, &ConsoleProcess::received, output_, &ConsoleOutput::appendBatch);
-    connect(process_, &ConsoleProcess::finished, this, &TestConsole::onFinished);
     for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_}) {
         button->setEnabled(false);
     }
     stopButton_->setEnabled(true);
     emit runningChanged(true);
+}
+
+void TestConsole::launch(const QStringList& pytestArguments) {
+    RunCommand command = command_;
+    command.arguments = pytestArguments + junitArguments(directory_->filePath(QLatin1StringView(kResultFile)));
+    output_->appendText(QStringLiteral("%1 %2\n").arg(QDir::toNativeSeparators(command.program), command.arguments.join(u' ')));
+    phase_ = Phase::Executing;
+    process_ = new ConsoleProcess(command, this, directory_);
+    connect(process_, &ConsoleProcess::received, output_, &ConsoleOutput::appendBatch);
+    connect(process_, &ConsoleProcess::finished, this, &TestConsole::onFinished);
 }
 
 void TestConsole::stop() {
@@ -313,6 +330,9 @@ void TestConsole::onFinished(int exitCode, bool crashed, const QString& launchEr
 
 void TestConsole::finish(const QString& text) {
     phase_ = Phase::Idle;
+    BackgroundTasks::instance().finish(task_);
+    task_ = 0;
+    directory_.reset();
     summary_->setText(text);
     runAllButton_->setEnabled(true);
     rerunFailedButton_->setEnabled(totals_.failed + totals_.errors > 0);
@@ -491,6 +511,7 @@ void TestsPanel::run(const QString& title, const RunCommand& command) {
         console = addConsole(name);
     }
     tabs_->setCurrentWidget(console);
+    console->setWindowTitle(name);
     console->run(command);
 }
 

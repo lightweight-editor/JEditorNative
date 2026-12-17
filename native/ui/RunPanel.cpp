@@ -1,6 +1,6 @@
 #include "ui/RunPanel.h"
 
-#include "core/ConsoleProcess.h"
+#include "core/BackgroundTasks.h"
 #include "ui/ConsoleOutput.h"
 
 #include "ui/Theme.h"
@@ -12,6 +12,7 @@
 
 #include <QDir>
 #include <QEvent>
+#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -62,7 +63,7 @@ RunConsole::RunConsole(QWidget* parent)
     input_->setEnabled(false);
     stopButton_->setEnabled(false);
     rerunButton_->setEnabled(false);
-    connect(rerunButton_, &QToolButton::clicked, this, [this] { run(command_); });
+    connect(rerunButton_, &QToolButton::clicked, this, &RunConsole::rerun);
     connect(stopButton_, &QToolButton::clicked, this, &RunConsole::stop);
     connect(clearButton, &QToolButton::clicked, this, &RunConsole::clear);
     connect(input_, &QLineEdit::returnPressed, this, &RunConsole::sendInput);
@@ -83,22 +84,30 @@ void RunConsole::clear() {
     output_->clear();
 }
 
-void RunConsole::run(const RunCommand& command) {
+ConsoleProcess* RunConsole::run(const RunCommand& command, RunOptions options) {
     delete process_;
     command_ = command;
     output_->clear();
     output_->appendText(QStringLiteral("%1 %2\n").arg(QDir::toNativeSeparators(command.program), command.arguments.join(u' ')));
-    process_ = new ConsoleProcess(command, this);
+    rerun_ = std::move(options.rerun);
+    process_ = new ConsoleProcess(command, this, std::move(options.directory));
+    const auto title = options.title.isEmpty() ? QFileInfo(command.program).fileName() : options.title;
+    const auto task = BackgroundTasks::instance().start(process_, tr("Run %1").arg(title),
+                                                        [process = process_] { process->stop(); });
+    connect(process_, &ConsoleProcess::finished, this, [task] { BackgroundTasks::instance().finish(task); });
     connect(process_, &ConsoleProcess::received, output_, &ConsoleOutput::appendBatch);
     connect(process_, &ConsoleProcess::finished, this, &RunConsole::onFinished);
     stopButton_->setEnabled(true);
     rerunButton_->setEnabled(true);
     input_->setEnabled(true);
     emit runningChanged(true);
+    return process_;
 }
 
 void RunConsole::rerun() {
-    if (!command_.program.isEmpty()) {
+    if (auto rerun = rerun_) {
+        rerun();
+    } else if (!command_.program.isEmpty()) {
         run(command_);
     }
 }
@@ -195,10 +204,11 @@ RunConsole* RunPanel::consoleFor(const QString& title) {
     return console;
 }
 
-void RunPanel::run(const QString& title, const RunCommand& command) {
+ConsoleProcess* RunPanel::run(const QString& title, const RunCommand& command, RunOptions options) {
     RunConsole* console = consoleFor(title);
     tabs_->setCurrentWidget(console);
-    console->run(command);
+    options.title = title;
+    return console->run(command, std::move(options));
 }
 
 bool RunPanel::rerunCurrent() {

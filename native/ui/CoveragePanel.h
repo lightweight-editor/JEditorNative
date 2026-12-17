@@ -4,29 +4,48 @@
 
 #include <QWidget>
 
+class QComboBox;
 class QLabel;
-class QTreeWidget;
+class QTreeView;
 
 namespace je {
 
-/// PyCharm 的 Coverage 工具視窗：依資料夾與檔案列出語句與分支覆蓋率，雙擊開檔。
-/// PyCharm's Coverage tool window: statement and branch coverage by folder and file; double-click opens.
-class CoveragePanel : public QWidget {
+class CoverageRun;
+class CoverageTreeModel;
+class RunPanel;
+
+/// 依執行設定切換統計與編輯器行號標記。只有目前的報表接到檢視模型。
+/// Switch tree summaries and editor gutters together. Only the selected report is attached to the view.
+class CoveragePanel final : public QWidget {
     Q_OBJECT
 
 public:
     explicit CoveragePanel(QWidget* parent = nullptr);
+    ~CoveragePanel() override;
 
-    void setReport(const CoverageReport& report, const QString& root, const QString& title);
+    void run(RunPanel* runs, const RunConfig& config, const RunCommand& command, const QString& projectRoot);
+    const QHash<QString, QList<CoverageMark>>& marks() const;
     void clear();
 
 signals:
     void fileActivated(const QString& path);
+    void selectionChanged();
+    void reportReady();
+    void reportFailed(const QString& detail);
 
 private:
+    friend class CoverageRun;
+    void cancelRuns();
+    void publish(const QString& name, CoverageSnapshot snapshot);
+    void selectReport(const QString& name);
+
+    QComboBox* configs_;
     QLabel* summary_;
-    QTreeWidget* tree_;
-    QString root_;
+    QTreeView* tree_;
+    CoverageTreeModel* model_;
+    QHash<QString, CoverageSnapshot> reports_;
+    QHash<QString, CoverageRun*> jobs_;
+    quint64 generation_ = 0;
 };
 
 }  // namespace je

@@ -4,10 +4,18 @@
 #include "core/RunConfig.h"
 
 #include <QObject>
+#include <QFuture>
 
 #include <memory>
 
+class QTemporaryDir;
+
 namespace je {
+
+/// 讓報告目錄活到程序和報告讀取都結束，建立與清理均在背景完成。
+/// The directory outlives both the process and its reader. Creation and retirement run off-thread.
+using ConsoleDirectory = std::shared_ptr<QTemporaryDir>;
+QFuture<ConsoleDirectory> createConsoleDirectory(const QString& prefix);
 
 /// 工作執行緒已解碼的片段。進度列的回車指令和顏色可跨越原始讀取邊界。
 /// Decoded on the I/O thread. Progress-line overwrites and colours can span multiple reads.
@@ -26,7 +34,7 @@ class ConsoleProcess final : public QObject {
     Q_OBJECT
 
 public:
-    explicit ConsoleProcess(const RunCommand& command, QObject* parent);
+    explicit ConsoleProcess(const RunCommand& command, QObject* parent, ConsoleDirectory directory = {});
     void clearOutput();
 
 signals:

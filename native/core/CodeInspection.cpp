@@ -1,5 +1,6 @@
 #include "core/CodeInspection.h"
 
+#include "core/BackgroundTasks.h"
 #include "core/FileIndex.h"
 #include "core/InspectionRules.h"
 #include "core/Notebook.h"
@@ -529,6 +530,11 @@ bool InspectionRunner::start(const InspectionRequest& request) {
     }
     cancel_ = std::make_shared<std::atomic_bool>(false);
     auto* watcher = new QFutureWatcher<InspectionReport>(this);
+    BackgroundTasks::instance().watch(watcher, tr("Inspect Code"), [this, ticket = cancel_] {
+        if (ticket == cancel_) {
+            stop();
+        }
+    });
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, ticket = cancel_, generation, guard] {
         watcher->deleteLater();
         if (ticket != cancel_) {

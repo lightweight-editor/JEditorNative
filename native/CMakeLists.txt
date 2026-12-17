@@ -153,6 +153,7 @@ add_library(jeditor_ui STATIC
     ui/WelcomePage.cpp
     ui/NewProjectDialog.cpp
     ui/CoveragePanel.cpp
+    ui/CoverageRun.cpp
     ui/ProjectSettingsPages.cpp
     ui/NavigationActions.cpp
     ui/NavigationEditing.cpp
