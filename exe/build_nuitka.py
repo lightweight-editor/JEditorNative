@@ -63,6 +63,7 @@ def nuitka_command(python: str) -> list[str]:
         "--assume-yes-for-downloads",
         f"--output-dir={OUTPUT_DIR}",
         f"--output-filename={EXECUTABLE_NAME}",
+        f"--windows-icon-from-ico={REPO_ROOT / 'exe' / 'JEditorNative.ico'}",
         "--windows-console-mode=disable",
         "--include-package=jeditor_native",
         # 啟動層只用標準函式庫；擋掉不必要的模組讓執行檔更小
