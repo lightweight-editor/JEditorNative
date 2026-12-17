@@ -1,0 +1,65 @@
+#pragma once
+
+#include <QProcessEnvironment>
+#include <QString>
+#include <QStringList>
+#include <QWidget>
+
+class QStackedWidget;
+class QTabWidget;
+
+namespace je {
+
+class TerminalWidget;
+
+/// 終端機工具面板：多個分頁，每個分頁一個殼層或指令（例如 Python 主控台）。
+/// The Terminal tool panel: tabs, each running a shell or a command such as the Python console.
+///
+/// 第一次顯示時才啟動殼層，沒打開過終端機就不多花任何記憶體。
+/// The first shell starts only when the panel is first shown, so a terminal that is never opened
+/// costs no memory.
+class TerminalPanel : public QWidget {
+    Q_OBJECT
+
+public:
+    explicit TerminalPanel(QWidget* parent = nullptr);
+    ~TerminalPanel() override;
+
+    /// 預設殼層：PATH 上有 pwsh 就用，否則 Windows PowerShell / The default shell: pwsh when on PATH, else Windows PowerShell.
+    static QStringList defaultShellCommand();
+
+    void setDefaultShell(const QStringList& command);
+    /// 新殼層分頁用的資料夾與環境（換專案時更新）/ Folder and environment for new shell tabs (updated per project).
+    void setContext(const QString& workingDirectory, const QProcessEnvironment& environment);
+
+    void openShell(const QString& workingDirectory, const QProcessEnvironment& environment);
+    void openCommand(const QStringList& command, const QString& workingDirectory, const QProcessEnvironment& environment,
+                     const QString& title);
+    /// 在目前的資料夾開一個新殼層 / Open a new shell in the current context.
+    void newTerminal();
+    /// 把焦點放到目前的終端機，沒有就開一個 / Focus the current terminal, opening one if there is none.
+    void focusTerminal();
+    TerminalWidget* currentTerminal() const;
+
+signals:
+    void locationActivated(const QString& path, int line, int column);
+
+protected:
+    void showEvent(QShowEvent* event) override;
+
+private:
+    void addTerminal(TerminalWidget* terminal, const QString& title, bool closeOnExit);
+    void closeTerminal(int index);
+    void updateEmptyState();
+    QString nextShellTitle() const;
+
+    QStackedWidget* stack_;
+    QTabWidget* tabs_;
+    QWidget* empty_;
+    QStringList shell_;
+    QString workingDirectory_;
+    QProcessEnvironment environment_;
+    bool shownOnce_ = false;
+};
+
+}  // namespace je

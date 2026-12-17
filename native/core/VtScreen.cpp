@@ -26,6 +26,7 @@ constexpr int kModeCursorKeys = 1;
 constexpr int kModeAutowrap = 7;
 constexpr int kModeCursorVisible = 25;
 constexpr int kModeAltScreen = 47;
+constexpr int kModeFocusReporting = 1004;
 constexpr int kModeAltScreenClear = 1047;
 constexpr int kModeAltScreenSave = 1049;
 constexpr int kModeBracketedPaste = 2004;
@@ -562,6 +563,9 @@ void VtScreen::setPrivateMode(int mode, bool enable) {
     case kModeBracketedPaste:
         bracketedPaste_ = enable;
         break;
+    case kModeFocusReporting:
+        focusReporting_ = enable;
+        break;
     default:
         break;
     }
@@ -783,6 +787,7 @@ void VtScreen::reset() {
     autowrap_ = true;
     bracketedPaste_ = false;
     applicationCursorKeys_ = false;
+    focusReporting_ = false;
     markAllDirty();
 }
 

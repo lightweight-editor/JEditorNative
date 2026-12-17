@@ -1,4 +1,5 @@
 #include "core/PtyProcess.h"
+#include "core/TerminalKeys.h"
 #include "core/VtScreen.h"
 
 #include <QtTest>
@@ -139,10 +140,11 @@ private slots:
 
     void modesTitleAndReplies() {
         je::VtScreen screen(10, 3);
-        screen.feed(u"\x1b[?25l\x1b[?2004h\x1b[?1h\x1b]0;my title\x07\x1b[2;3H\x1b[6n");
+        screen.feed(u"\x1b[?25l\x1b[?2004h\x1b[?1004h\x1b[?1h\x1b]0;my title\x07\x1b[2;3H\x1b[6n");
         QVERIFY(!screen.cursorVisible());
         QVERIFY(screen.bracketedPaste());
         QVERIFY(screen.applicationCursorKeys());
+        QVERIFY(screen.focusReporting());
         QCOMPARE(screen.title(), QString("my title"));
         QVERIFY(screen.takeTitleChanged());
         QVERIFY(!screen.takeTitleChanged());
@@ -185,6 +187,31 @@ private slots:
         QCOMPARE(row(screen, 3), QString("4"));
         QCOMPARE(screen.cursorRow(), 3);
         QCOMPARE(screen.screenLine(0).cells.size(), std::size_t{6});
+    }
+
+    void keysTranslateToXtermSequences() {
+        const auto bytes = [](int key, Qt::KeyboardModifiers modifiers, const QString& text = {}, bool app = false) {
+            return je::terminalKeyBytes(key, modifiers, text, app);
+        };
+        QCOMPARE(bytes(Qt::Key_Up, Qt::NoModifier), QByteArray("\x1b[A"));
+        QCOMPARE(bytes(Qt::Key_Up, Qt::NoModifier, {}, true), QByteArray("\x1bOA"));
+        QCOMPARE(bytes(Qt::Key_Right, Qt::ControlModifier), QByteArray("\x1b[1;5C"));
+        QCOMPARE(bytes(Qt::Key_Delete, Qt::NoModifier), QByteArray("\x1b[3~"));
+        QCOMPARE(bytes(Qt::Key_F5, Qt::ShiftModifier), QByteArray("\x1b[15;2~"));
+        QCOMPARE(bytes(Qt::Key_F1, Qt::NoModifier), QByteArray("\x1bOP"));
+        QCOMPARE(bytes(Qt::Key_Return, Qt::NoModifier, "\r"), QByteArray("\r"));
+        QCOMPARE(bytes(Qt::Key_Backspace, Qt::NoModifier), QByteArray("\x7f"));
+        QCOMPARE(bytes(Qt::Key_C, Qt::ControlModifier, "\x03"), QByteArray("\x03"));
+        QCOMPARE(bytes(Qt::Key_BracketLeft, Qt::ControlModifier), QByteArray("\x1b"));
+        QCOMPARE(bytes(Qt::Key_B, Qt::AltModifier, "b"), QByteArray("\x1b" "b"));
+        QCOMPARE(bytes(Qt::Key_At, Qt::ControlModifier | Qt::AltModifier, "@"), QByteArray("@"));
+        QCOMPARE(bytes(Qt::Key_unknown, Qt::NoModifier, QString::fromUtf8("中")), QByteArray("中"));
+        QVERIFY(bytes(Qt::Key_Shift, Qt::ShiftModifier).isEmpty());
+    }
+
+    void pastedTextUsesEnterAndBracketedMarkers() {
+        QCOMPARE(je::terminalPasteBytes("a\r\nb\nc", false), QByteArray("a\rb\rc"));
+        QCOMPARE(je::terminalPasteBytes("x\x1b[201~y", true), QByteArray("\x1b[200~xy\x1b[201~"));
     }
 
     void commandLinesAreQuotedForWindows() {

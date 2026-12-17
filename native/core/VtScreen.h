@@ -87,6 +87,8 @@ public:
     bool cursorVisible() const { return cursorVisible_; }
     bool bracketedPaste() const { return bracketedPaste_; }
     bool applicationCursorKeys() const { return applicationCursorKeys_; }
+    /// 程式要知道視窗焦點變化（ESC [ I / ESC [ O）/ The program wants focus changes reported.
+    bool focusReporting() const { return focusReporting_; }
     bool alternateScreen() const { return active_ == kAlternate; }
     QString title() const { return title_; }
 
@@ -195,6 +197,7 @@ private:
     bool autowrap_ = true;
     bool bracketedPaste_ = false;
     bool applicationCursorKeys_ = false;
+    bool focusReporting_ = false;
 
     State state_ = State::Ground;
     char16_t pendingHigh_ = 0;
