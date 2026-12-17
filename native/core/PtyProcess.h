@@ -1,13 +1,16 @@
 #pragma once
 
+#include "core/VtScreen.h"
+
 #include <QByteArray>
 #include <QObject>
+#include <QPointer>
 #include <QProcessEnvironment>
 #include <QString>
 #include <QStringList>
 
-class QThread;
-class QWinEventNotifier;
+#include <memory>
+#include <optional>
 
 namespace je {
 
@@ -16,9 +19,10 @@ namespace je {
 /// escaping backslashes where needed), so no shell is ever involved.
 QString windowsCommandLine(const QStringList& arguments);
 
-/// 在虛擬終端機（Windows ConPTY）裡執行的程式。讀取在背景執行緒阻塞等待，不輪詢。
-/// A program running in a pseudo terminal (Windows ConPTY). Reading blocks on a worker thread;
-/// nothing polls.
+class PtySession;
+
+/// 每次啟動各有獨立的程序、輸入佇列和終端機狀態，介面只接收不可變的快照。
+/// Each launch owns its process, input queue and terminal state. The UI receives immutable snapshots.
 class PtyProcess : public QObject {
     Q_OBJECT
 
@@ -29,37 +33,25 @@ public:
     PtyProcess(const PtyProcess&) = delete;
     PtyProcess& operator=(const PtyProcess&) = delete;
 
-    /// 以參數清單啟動（第一個是程式），失敗時回傳 false 並填入原因。
-    /// Start from an argument list (the program first); false with a reason on failure.
-    bool start(const QStringList& command, const QString& workingDirectory, const QProcessEnvironment& environment,
-               int columns, int rows, QString* error);
-    void write(const QByteArray& bytes);
+    static constexpr qsizetype kInputLimit = 1024 * 1024;
+
+    /// 未指定命令時在背景選擇預設殼層。已排程的啟動失敗會送出 startFailed 和 finished(-1)。
+    /// A nullopt selects the default shell on the worker. A scheduled launch failure emits startFailed and finished(-1).
+    bool start(const std::optional<QStringList>& command, const QString& workingDirectory,
+               const QProcessEnvironment& environment, int columns, int rows, QString* error);
+    bool write(const QByteArray& bytes);
     void resize(int columns, int rows);
-    /// 關掉虛擬終端機（附在上面的程式都會收到關閉事件），再結束殼層 / Close the console, then end the shell.
     void terminate();
-    bool isRunning() const { return running_; }
+    bool isRunning() const;
 
 signals:
-    void dataReceived(const QByteArray& bytes);
+    void screenChanged(const std::shared_ptr<const VtScreen>& screen, DirtyRegion dirty);
+    void startFailed(const QString& error);
     void finished(int exitCode);
 
 private:
-    bool createConsole(int columns, int rows);
-    bool spawn(const QStringList& command, const QString& workingDirectory, const QProcessEnvironment& environment);
-    void startReader();
-    void onProcessExited();
-    void closeConsole();
-    void releaseHandles();
-
-    // Windows 的 HANDLE 與 HPCON 都是指標；放 void* 讓標頭不必引入 windows.h
-    // Windows HANDLEs and HPCON are pointers; void* keeps windows.h out of this header.
-    void* console_ = nullptr;
-    void* process_ = nullptr;
-    void* inputWrite_ = nullptr;
-    void* outputRead_ = nullptr;
-    QThread* reader_ = nullptr;
-    QWinEventNotifier* exitNotifier_ = nullptr;
-    bool running_ = false;
+    QPointer<PtySession> session_;
+    quint64 generation_ = 0;
 };
 
 }  // namespace je

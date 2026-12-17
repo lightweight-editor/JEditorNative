@@ -5,6 +5,8 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <optional>
+
 class QStackedWidget;
 class QTabWidget;
 
@@ -25,9 +27,8 @@ public:
     explicit TerminalPanel(QWidget* parent = nullptr);
     ~TerminalPanel() override;
 
-    /// 預設殼層：PATH 上有 pwsh 就用，否則 Windows PowerShell / The default shell: pwsh when on PATH, else Windows PowerShell.
-    static QStringList defaultShellCommand();
-
+    /// 未指定時在啟動工作執行緒上尋找殼層，避免介面等待遠端 PATH 項目。
+    /// When unset, discover the shell on the launch thread. Remote PATH entries can take time.
     void setDefaultShell(const QStringList& command);
     /// 新殼層分頁用的資料夾與環境（換專案時更新）/ Folder and environment for new shell tabs (updated per project).
     void setContext(const QString& workingDirectory, const QProcessEnvironment& environment);
@@ -58,7 +59,7 @@ private:
     QStackedWidget* stack_;
     QTabWidget* tabs_;
     QWidget* empty_;
-    QStringList shell_;
+    std::optional<QStringList> shell_;
     QString workingDirectory_;
     QProcessEnvironment environment_;
     bool shownOnce_ = false;

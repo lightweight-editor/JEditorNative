@@ -6,7 +6,6 @@
 #include <QDir>
 #include <QPushButton>
 #include <QStackedWidget>
-#include <QStandardPaths>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QToolButton>
@@ -27,7 +26,6 @@ TerminalPanel::TerminalPanel(QWidget* parent)
       stack_(new QStackedWidget(this)),
       tabs_(new QTabWidget(this)),
       empty_(new QWidget(this)),
-      shell_(defaultShellCommand()),
       workingDirectory_(QDir::currentPath()),
       environment_(QProcessEnvironment::systemEnvironment()) {
     auto* layout = new QVBoxLayout(this);
@@ -64,20 +62,8 @@ TerminalPanel::TerminalPanel(QWidget* parent)
 
 TerminalPanel::~TerminalPanel() = default;
 
-QStringList TerminalPanel::defaultShellCommand() {
-#ifdef Q_OS_WIN
-    if (!QStandardPaths::findExecutable(QStringLiteral("pwsh")).isEmpty()) {
-        return {QStringLiteral("pwsh.exe"), QStringLiteral("-NoLogo")};
-    }
-    return {QStringLiteral("powershell.exe"), QStringLiteral("-NoLogo")};
-#else
-    const QString shell = qEnvironmentVariable("SHELL");
-    return {shell.isEmpty() ? QStringLiteral("/bin/sh") : shell};
-#endif
-}
-
 void TerminalPanel::setDefaultShell(const QStringList& command) {
-    shell_ = command.isEmpty() ? defaultShellCommand() : command;
+    shell_ = command.isEmpty() ? std::nullopt : std::make_optional(command);
 }
 
 void TerminalPanel::setContext(const QString& workingDirectory, const QProcessEnvironment& environment) {

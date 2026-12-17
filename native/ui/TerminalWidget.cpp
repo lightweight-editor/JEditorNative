@@ -12,6 +12,7 @@
 #include <QFontMetrics>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QMenu>
 #include <QPainter>
 #include <QRegularExpression>
@@ -24,7 +25,7 @@ namespace je {
 
 namespace {
 
-constexpr int kRepaintDelayMs = 16;
+constexpr int kInputWarningMs = 3500;
 constexpr int kInitialColumns = 80;
 constexpr int kInitialRows = 24;
 constexpr char32_t kRunLimit = 0x250;  // 拉丁字母以內的字元等寬，可以整段畫 / Latin text is monospaced and drawn as runs.
@@ -63,9 +64,8 @@ QString cellString(char32_t ch) {
 
 TerminalWidget::TerminalWidget(QWidget* parent)
     : QAbstractScrollArea(parent),
-      screen_(kInitialColumns, kInitialRows),
-      pty_(new PtyProcess(this)),
-      repaintTimer_(new QTimer(this)) {
+      screen_(std::make_shared<VtScreen>(kInitialColumns, kInitialRows)),
+      pty_(new PtyProcess(this)) {
     setFrameShape(QFrame::NoFrame);
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_InputMethodEnabled);
@@ -77,86 +77,81 @@ TerminalWidget::TerminalWidget(QWidget* parent)
     applyPalette();
     connect(&ThemeManager::instance(), &ThemeManager::editorFontChanged, this, &TerminalWidget::applyFont);
     connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &TerminalWidget::applyPalette);
-    repaintTimer_->setSingleShot(true);
-    repaintTimer_->setInterval(kRepaintDelayMs);
-    connect(repaintTimer_, &QTimer::timeout, this, &TerminalWidget::repaintDirty);
-    connect(pty_, &PtyProcess::dataReceived, this, &TerminalWidget::onData);
+    connect(pty_, &PtyProcess::screenChanged, this, &TerminalWidget::onScreenChanged);
+    connect(pty_, &PtyProcess::startFailed, this, [this](const QString& error) {
+        appendMessage(QStringLiteral("\x1b[31m%1\x1b[0m\r\n").arg(error));
+    });
     connect(pty_, &PtyProcess::finished, this, &TerminalWidget::onFinished);
 }
 
-TerminalWidget::~TerminalWidget() {
-    // 先結束程式，免得它在元件拆到一半時還送資料過來
-    // End the program first so it cannot deliver data while the widget is half torn down.
-    pty_->disconnect(this);
-    delete pty_;
-}
+TerminalWidget::~TerminalWidget() = default;
 
-void TerminalWidget::start(const QStringList& command, const QString& workingDirectory,
+void TerminalWidget::start(const std::optional<QStringList>& command, const QString& workingDirectory,
                            const QProcessEnvironment& environment) {
-    pendingCommand_ = command;
+    if (isRunning()) {
+        return;
+    }
+    pending_ = PendingLaunch{command, environment, {}};
     workingDirectory_ = workingDirectory;
-    environment_ = environment;
-    fallbackTitle_ = command.isEmpty() ? QString() : QFileInfo(command.first()).completeBaseName();
+    fallbackTitle_ = command ? QFileInfo(command->value(0)).completeBaseName() : tr("Local");
     QTimer::singleShot(0, this, &TerminalWidget::startPending);
 }
 
 void TerminalWidget::startPending() {
-    if (started_ || pendingCommand_.isEmpty() || !isVisible()) {
+    if (!pending_ || !isVisible()) {
         return;
     }
-    started_ = true;
+    const auto launch = std::move(*pending_);
+    pending_.reset();
     updateGridSize();
     QString error;
-    if (!pty_->start(pendingCommand_, workingDirectory_, environment_, screen_.columns(), screen_.rows(), &error)) {
-        feed(QStringLiteral("\x1b[31m%1\x1b[0m\r\n").arg(error));
+    if (!pty_->start(launch.command, workingDirectory_, launch.environment, screen_->columns(), screen_->rows(), &error)) {
+        appendMessage(QStringLiteral("\x1b[31m%1\x1b[0m\r\n").arg(error));
         emit finished(-1);
+        return;
     }
+    sendInput(launch.input);
 }
 
 void TerminalWidget::sendText(const QString& text) {
+    if (text.size() > PtyProcess::kInputLimit) {
+        warnAboutInput();
+        return;
+    }
     sendInput(text.toUtf8());
 }
 
 bool TerminalWidget::isRunning() const {
-    return pty_->isRunning();
+    return pending_.has_value() || pty_->isRunning();
 }
 
 QString TerminalWidget::title() const {
-    return screen_.title().isEmpty() ? fallbackTitle_ : screen_.title();
+    return screen_->title().isEmpty() ? fallbackTitle_ : screen_->title();
 }
 
-void TerminalWidget::onData(const QByteArray& bytes) {
-    feed(decoder_.decode(bytes));
+void TerminalWidget::onScreenChanged(const std::shared_ptr<const VtScreen>& screen, DirtyRegion dirty) {
+    const bool changed = screen_->title() != screen->title();
+    screen_ = screen;
+    repaintDirty(dirty);
+    if (changed) {
+        emit titleChanged(title());
+    }
 }
 
 void TerminalWidget::onFinished(int exitCode) {
     // 結束後游標藏起來，免得看起來還能輸入 / Hide the cursor afterwards so it does not look like it takes input.
-    feed(tr("\r\n[Process finished with exit code %1]\r\n").arg(exitCode) + QStringLiteral("\x1b[?25l"));
+    appendMessage(tr("\r\n[Process finished with exit code %1]\r\n").arg(exitCode) + QStringLiteral("\x1b[?25l"));
     emit finished(exitCode);
 }
 
-void TerminalWidget::feed(const QString& text) {
-    screen_.feed(text);
-    const QString replies = screen_.takeReplies();
-    if (!replies.isEmpty()) {
-        pty_->write(replies.toUtf8());
-    }
-    if (screen_.takeTitleChanged()) {
-        emit titleChanged(title());
-    }
-    scheduleRepaint();
+void TerminalWidget::appendMessage(const QString& text) {
+    auto screen = std::make_shared<VtScreen>(*screen_);
+    screen->feed(text);
+    onScreenChanged(screen, screen->takeDirty());
 }
 
-void TerminalWidget::scheduleRepaint() {
-    // 大量輸出時合併成每 16 ms 畫一次 / Heavy output is coalesced into one paint per 16 ms.
-    if (!repaintTimer_->isActive()) {
-        repaintTimer_->start();
-    }
-}
-
-void TerminalWidget::repaintDirty() {
+void TerminalWidget::repaintDirty(DirtyRegion dirty) {
     const bool bottom = atBottom();
-    const DirtyRegion dirty = screen_.takeDirty();
     const int historyBefore = verticalScrollBar()->maximum();
     updateScrollBar(bottom);
     const bool historyChanged = verticalScrollBar()->maximum() != historyBefore;
@@ -166,21 +161,21 @@ void TerminalWidget::repaintDirty() {
         }
     } else {
         // 只重畫變動的列與游標前後所在的列 / Only the changed rows and the cursor's old and new rows.
-        int first = std::min(lastCursorRow_, screen_.cursorRow());
-        int last = std::max(lastCursorRow_, screen_.cursorRow());
+        int first = std::min(lastCursorRow_, screen_->cursorRow());
+        int last = std::max(lastCursorRow_, screen_->cursorRow());
         if (!dirty.isEmpty()) {
             first = std::min(first, dirty.first);
             last = std::max(last, dirty.last);
         }
         viewport()->update(0, first * cellHeight_, viewport()->width(), (last - first + 1) * cellHeight_);
     }
-    lastCursorRow_ = screen_.cursorRow();
+    lastCursorRow_ = screen_->cursorRow();
 }
 
 void TerminalWidget::updateScrollBar(bool stickToBottom) {
     QScrollBar* bar = verticalScrollBar();
-    bar->setPageStep(screen_.rows());
-    bar->setRange(0, screen_.historySize());
+    bar->setPageStep(screen_->rows());
+    bar->setRange(0, screen_->historySize());
     if (stickToBottom) {
         bar->setValue(bar->maximum());
     }
@@ -210,7 +205,7 @@ void TerminalWidget::applyFont() {
     cellWidth_ = std::max(1, metrics.horizontalAdvance(u'M'));
     cellHeight_ = std::max(1, metrics.height());
     ascent_ = metrics.ascent();
-    if (started_) {
+    if (isVisible()) {
         updateGridSize();
     }
     viewport()->update();
@@ -227,27 +222,50 @@ void TerminalWidget::applyPalette() {
 void TerminalWidget::updateGridSize() {
     const int columns = std::max(1, viewport()->width() / cellWidth_);
     const int rows = std::max(1, viewport()->height() / cellHeight_);
-    if (columns == screen_.columns() && rows == screen_.rows()) {
-        return;
+    if (pty_->isRunning()) {
+        pty_->resize(columns, rows);
+    } else if (columns != screen_->columns() || rows != screen_->rows()) {
+        auto screen = std::make_shared<VtScreen>(*screen_);
+        screen->resize(columns, rows);
+        onScreenChanged(screen, screen->takeDirty());
     }
-    screen_.resize(columns, rows);
-    pty_->resize(columns, rows);
-    updateScrollBar(true);
-    lastCursorRow_ = screen_.cursorRow();
-    viewport()->update();
 }
 
 void TerminalWidget::resizeEvent(QResizeEvent* event) {
     QAbstractScrollArea::resizeEvent(event);
-    if (started_) {
-        updateGridSize();
-    } else {
-        startPending();
-    }
+    updateGridSize();
+}
+
+void TerminalWidget::showEvent(QShowEvent* event) {
+    QAbstractScrollArea::showEvent(event);
+    startPending();
 }
 
 void TerminalWidget::sendInput(const QByteArray& bytes) {
-    pty_->write(bytes);
+    // Python Console 可能在第一次排版前就收到要執行的選取內容。
+    // The Python console can receive a selection to execute before its first layout.
+    if (bytes.isEmpty() || !isRunning()) {
+        return;
+    }
+    if (pending_) {
+        if (bytes.size() <= PtyProcess::kInputLimit - pending_->input.size()) {
+            pending_->input += bytes;
+            return;
+        }
+    } else if (pty_->write(bytes)) {
+        return;
+    }
+    warnAboutInput();
+}
+
+void TerminalWidget::warnAboutInput() {
+    if (!inputWarning_) {
+        inputWarning_ = new QLabel(tr("Terminal input is full. Try a smaller selection."), viewport());
+        inputWarning_->setAutoFillBackground(true);
+        inputWarning_->adjustSize();
+        inputWarning_->show();
+        QTimer::singleShot(kInputWarningMs, inputWarning_, &QObject::deleteLater);
+    }
 }
 
 // ---- 鍵盤 / Keyboard ----
@@ -312,7 +330,7 @@ void TerminalWidget::keyPressEvent(QKeyEvent* event) {
         return;
     }
     const QByteArray bytes =
-        terminalKeyBytes(event->key(), event->modifiers(), event->text(), screen_.applicationCursorKeys());
+        terminalKeyBytes(event->key(), event->modifiers(), event->text(), screen_->applicationCursorKeys());
     if (bytes.isEmpty()) {
         event->ignore();
         return;
@@ -347,27 +365,31 @@ void TerminalWidget::copySelection() {
     }
     const TextPoint start = std::min(selectionAnchor_, selectionCaret_);
     const TextPoint end = std::max(selectionAnchor_, selectionCaret_);
-    const qint64 dropped = screen_.droppedLines();
+    const qint64 dropped = screen_->droppedLines();
     const int fromLine = static_cast<int>(std::max<qint64>(0, start.line - dropped));
     const int toLine = static_cast<int>(std::max<qint64>(0, end.line - dropped));
-    QApplication::clipboard()->setText(screen_.text(fromLine, start.column, toLine, end.column));
+    QApplication::clipboard()->setText(screen_->text(fromLine, start.column, toLine, end.column));
 }
 
 void TerminalWidget::paste() {
     const QString text = QApplication::clipboard()->text();
+    if (text.size() > PtyProcess::kInputLimit) {
+        warnAboutInput();
+        return;
+    }
     if (!text.isEmpty()) {
         scrollToBottom();
-        sendInput(terminalPasteBytes(text, screen_.bracketedPaste()));
+        sendInput(terminalPasteBytes(text, screen_->bracketedPaste()));
     }
 }
 
 // ---- 滑鼠與選取 / Mouse and selection ----
 
 TerminalWidget::TextPoint TerminalWidget::pointAt(const QPoint& position, bool roundToNearest) const {
-    const int line = std::clamp(verticalScrollBar()->value() + position.y() / cellHeight_, 0, screen_.lineCount() - 1);
+    const int line = std::clamp(verticalScrollBar()->value() + position.y() / cellHeight_, 0, screen_->lineCount() - 1);
     const int offset = roundToNearest ? cellWidth_ / 2 : 0;
-    const int column = std::clamp((position.x() + offset) / cellWidth_, 0, screen_.columns());
-    return {screen_.droppedLines() + line, column};
+    const int column = std::clamp((position.x() + offset) / cellWidth_, 0, screen_->columns());
+    return {screen_->droppedLines() + line, column};
 }
 
 bool TerminalWidget::isSelected(qint64 absoluteLine, int column) const {
@@ -418,8 +440,8 @@ void TerminalWidget::mouseDoubleClickEvent(QMouseEvent* event) {
 }
 
 void TerminalWidget::selectWordAt(const TextPoint& point) {
-    const int index = static_cast<int>(point.line - screen_.droppedLines());
-    const auto& cells = screen_.line(index).cells;
+    const int index = static_cast<int>(point.line - screen_->droppedLines());
+    const auto& cells = screen_->line(index).cells;
     const auto isWordCell = [&cells](int column) {
         return column >= 0 && column < static_cast<int>(cells.size())
                && cells[static_cast<std::size_t>(column)].ch != U' ';
@@ -441,7 +463,7 @@ void TerminalWidget::selectWordAt(const TextPoint& point) {
 }
 
 bool TerminalWidget::activateLocation(const TextPoint& point) {
-    const QString line = screen_.lineText(static_cast<int>(point.line - screen_.droppedLines()));
+    const QString line = screen_->lineText(static_cast<int>(point.line - screen_->droppedLines()));
     // Python 追蹤訊息的 File "path", line N，或常見的 path:line[:col]
     // A Python traceback's File "path", line N, or the common path:line[:col].
     static const QRegularExpression traceback(QStringLiteral(R"re(File "([^"]+)", line (\d+))re"));
@@ -476,7 +498,7 @@ void TerminalWidget::contextMenuEvent(QContextMenuEvent* event) {
 
 void TerminalWidget::focusInEvent(QFocusEvent* event) {
     QAbstractScrollArea::focusInEvent(event);
-    if (screen_.focusReporting()) {
+    if (screen_->focusReporting()) {
         sendInput("\x1b[I");
     }
     viewport()->update(cursorRect());
@@ -485,7 +507,7 @@ void TerminalWidget::focusInEvent(QFocusEvent* event) {
 void TerminalWidget::focusOutEvent(QFocusEvent* event) {
     QAbstractScrollArea::focusOutEvent(event);
     selecting_ = false;
-    if (screen_.focusReporting()) {
+    if (screen_->focusReporting()) {
         sendInput("\x1b[O");
     }
     viewport()->update(cursorRect());
@@ -542,7 +564,7 @@ void TerminalWidget::paintEvent(QPaintEvent* event) {
     const int top = verticalScrollBar()->value();
     const int firstRow = area.top() / cellHeight_;
     const int lastRow = area.bottom() / cellHeight_;
-    for (int row = firstRow; row <= lastRow && top + row < screen_.lineCount(); ++row) {
+    for (int row = firstRow; row <= lastRow && top + row < screen_->lineCount(); ++row) {
         paintLine(painter, top + row, row * cellHeight_);
     }
     if (atBottom()) {
@@ -551,8 +573,8 @@ void TerminalWidget::paintEvent(QPaintEvent* event) {
 }
 
 void TerminalWidget::paintLine(QPainter& painter, int lineIndex, int y) const {
-    const TermLine& line = screen_.line(lineIndex);
-    const qint64 absoluteLine = screen_.droppedLines() + lineIndex;
+    const TermLine& line = screen_->line(lineIndex);
+    const qint64 absoluteLine = screen_->droppedLines() + lineIndex;
     paintBackgrounds(painter, line, absoluteLine, y);
     paintText(painter, line, absoluteLine, y);
 }
@@ -622,15 +644,15 @@ void TerminalWidget::paintText(QPainter& painter, const TermLine& line, qint64 a
 }
 
 QRect TerminalWidget::cursorRect() const {
-    const TermLine& line = screen_.screenLine(screen_.cursorRow());
-    const auto column = static_cast<std::size_t>(screen_.cursorColumn());
+    const TermLine& line = screen_->screenLine(screen_->cursorRow());
+    const auto column = static_cast<std::size_t>(screen_->cursorColumn());
     const bool wide = column < line.cells.size() && (line.cells[column].flags & kCellWide) != 0;
-    return {screen_.cursorColumn() * cellWidth_, screen_.cursorRow() * cellHeight_, cellWidth_ * (wide ? 2 : 1),
+    return {screen_->cursorColumn() * cellWidth_, screen_->cursorRow() * cellHeight_, cellWidth_ * (wide ? 2 : 1),
             cellHeight_};
 }
 
 void TerminalWidget::paintCursor(QPainter& painter) const {
-    if (!screen_.cursorVisible()) {
+    if (!screen_->cursorVisible()) {
         return;
     }
     const QRect rect = cursorRect();
@@ -641,8 +663,8 @@ void TerminalWidget::paintCursor(QPainter& painter) const {
         return;
     }
     painter.fillRect(rect, cursorColor);
-    const TermLine& line = screen_.screenLine(screen_.cursorRow());
-    const auto column = static_cast<std::size_t>(screen_.cursorColumn());
+    const TermLine& line = screen_->screenLine(screen_->cursorRow());
+    const auto column = static_cast<std::size_t>(screen_->cursorColumn());
     if (column < line.cells.size() && line.cells[column].ch != U' ') {
         painter.setFont(fontFor(line.cells[column].flags));
         painter.setPen(currentTheme().consoleBackground);

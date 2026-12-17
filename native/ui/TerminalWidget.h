@@ -6,13 +6,15 @@
 #include <QColor>
 #include <QFont>
 #include <QProcessEnvironment>
-#include <QStringDecoder>
+#include <QPointer>
 #include <QStringList>
 
 #include <array>
 #include <compare>
+#include <memory>
+#include <optional>
 
-class QTimer;
+class QLabel;
 
 namespace je {
 
@@ -21,9 +23,8 @@ class PtyProcess;
 /// 一個終端機：在 ConPTY 裡跑殼層，用 VtScreen 解析輸出並自己畫格子。
 /// One terminal: runs a shell in ConPTY, parses its output with VtScreen and paints the cells itself.
 ///
-/// 只有畫面變了才重畫，而且合併到一個計時器裡；游標不閃爍，閒置時完全不用 CPU。
-/// Repaints happen only when something changed, coalesced through one timer; the cursor does not
-/// blink, so an idle terminal uses no CPU at all.
+/// 背景解析後只重畫變更的列，閒置時不啟動計時器。
+/// Repaint only changed rows after background parsing. Idle terminals run no timers.
 class TerminalWidget : public QAbstractScrollArea {
     Q_OBJECT
 
@@ -34,7 +35,8 @@ public:
     /// 啟動程式；元件還沒有大小時，等第一次排版好再啟動，終端機大小才會對。
     /// Start the program; before the widget has a size, starting waits for the first layout so the
     /// terminal gets the right size.
-    void start(const QStringList& command, const QString& workingDirectory, const QProcessEnvironment& environment);
+    void start(const std::optional<QStringList>& command, const QString& workingDirectory,
+               const QProcessEnvironment& environment);
     bool isRunning() const;
     /// 把文字當成鍵盤輸入送給程式（Python Console 執行選取的程式碼用）/ Send text to the program as typed input.
     void sendText(const QString& text);
@@ -52,6 +54,7 @@ protected:
     bool event(QEvent* event) override;
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void inputMethodEvent(QInputMethodEvent* event) override;
     QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
@@ -78,15 +81,15 @@ private:
     };
 
     void startPending();
-    void onData(const QByteArray& bytes);
+    void onScreenChanged(const std::shared_ptr<const VtScreen>& screen, DirtyRegion dirty);
     void onFinished(int exitCode);
-    void feed(const QString& text);
-    void scheduleRepaint();
-    void repaintDirty();
+    void appendMessage(const QString& text);
+    void repaintDirty(DirtyRegion dirty);
     void updateScrollBar(bool stickToBottom);
     bool atBottom() const;
     void scrollToBottom();
     void sendInput(const QByteArray& bytes);
+    void warnAboutInput();
     bool handleClipboardKey(const QKeyEvent* event);
     bool keepsIdeShortcut(const QKeyEvent* event) const;
     void updateGridSize();
@@ -111,10 +114,9 @@ private:
     bool activateLocation(const TextPoint& point);
     QRect cursorRect() const;
 
-    VtScreen screen_;
+    std::shared_ptr<const VtScreen> screen_;
     PtyProcess* pty_;
-    QTimer* repaintTimer_;
-    QStringDecoder decoder_{QStringDecoder::Utf8};
+    QPointer<QLabel> inputWarning_;
     std::array<QFont, 4> fonts_;
     std::array<QColor, 16> palette_;
     int cellWidth_ = 1;
@@ -122,10 +124,13 @@ private:
     int ascent_ = 0;
     int lastCursorRow_ = 0;
 
-    QStringList pendingCommand_;
+    struct PendingLaunch {
+        std::optional<QStringList> command;
+        QProcessEnvironment environment;
+        QByteArray input;
+    };
+    std::optional<PendingLaunch> pending_;
     QString workingDirectory_;
-    QProcessEnvironment environment_;
-    bool started_ = false;
     QString fallbackTitle_;
 
     TextPoint selectionAnchor_;
