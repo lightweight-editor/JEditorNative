@@ -147,6 +147,14 @@ switches back immediately. An unreadable environment file or one exceeding 1 MiB
 The initial PyCharm import recognises `.idea/workspace.xml`, `.idea/runConfigurations/*.xml` and
 `.run/*.run.xml`. It reads up to 8 MiB per file, 16 MiB in total and 512 files or configurations.
 
+**Markdown and notebook previews.** Two low-priority workers share the layout work. Each pane
+allows one render in flight and keeps only the most recent pending input. Markdown limits a snapshot
+to 256 Ki UTF-16 code units and 20,000 lines. Images must resolve inside the document folder, with a
+budget of 12 requests, 4 MiB per file and 4 million decoded pixels overall. For large documents a
+read-only layout forwards painting and hit testing to the prepared text document. This preserves
+selection and scroll position on resize without repeating the whole layout when attaching the view.
+A hidden pane releases its large preview immediately.
+
 **Plots.** A serial worker holds the temporary directory alive while it scans files, decodes and
 scales previews, deletes expired plots and saves copies. Resize events coalesce and only the current
 request may replace the visible pixmap. The newest 50 plots are kept. A PNG can contain up to

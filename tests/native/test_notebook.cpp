@@ -1,3 +1,4 @@
+#include "core/BackgroundTasks.h"
 #include "core/Notebook.h"
 #include "core/NotebookKernel.h"
 #include "ui/CodeEditor.h"
@@ -39,6 +40,31 @@ private slots:
     void initTestCase() {
         QVERIFY(config_.isValid());
         qputenv("JEDITOR_CONFIG_DIR", config_.path().toUtf8());
+    }
+
+    void outputCoalescesRapidCellChangesAndCancelsRendering() {
+        je::NotebookOutput output;
+        auto cell = je::NotebookCell::create(je::NotebookCell::Kind::Markdown);
+        auto& tasks = je::BackgroundTasks::instance();
+        const auto baseline = tasks.active().size();
+        for (int i = 0; i < 100; ++i) {
+            cell.source = QString("# Heading %1").arg(i);
+            output.display(cell);
+        }
+        QCOMPARE(tasks.active().size(), baseline + 1);
+        QTRY_COMPARE(output.toPlainText().trimmed(), QString("Heading 99"));
+        QTRY_COMPARE(tasks.active().size(), baseline);
+        cell.source = "# Do not show";
+        output.display(cell);
+        QCOMPARE(tasks.active().size(), baseline + 1);
+        tasks.cancel(tasks.active().last().id);
+        QTRY_COMPARE(tasks.active().size(), baseline);
+        QCOMPARE(output.toPlainText().trimmed(), QString("Heading 99"));
+        output.display(cell);
+        output.resetOutput();
+        QTRY_COMPARE(tasks.active().size(), baseline);
+        QVERIFY(output.isHidden());
+        QVERIFY(output.document()->isEmpty());
     }
 
     void roundTripPreservesMetadataAndUnknownFields() {

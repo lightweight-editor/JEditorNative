@@ -194,6 +194,7 @@ add_library(jeditor_ui STATIC
     ui/GitIntegration.cpp
     ui/MainWindow.cpp
     ui/MarkdownPane.cpp
+    ui/PreviewDocument.cpp
     ui/NotebookOutput.cpp
     ui/NotebookWindow.cpp
     ui/PluginSettingsPages.cpp

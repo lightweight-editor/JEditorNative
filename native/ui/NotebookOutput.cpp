@@ -1,6 +1,8 @@
 #include "ui/NotebookOutput.h"
 
+#include "core/BackgroundTasks.h"
 #include "core/Notebook.h"
+#include "ui/PreviewDocument.h"
 #include "ui/Theme.h"
 
 #include <QBuffer>
@@ -27,7 +29,14 @@ class OutputDocument final : public QTextDocument {
 protected:
     // 未經信任的 Markdown 不得存取本機或網路資源。
     // A notebook may be untrusted. Never resolve file or network references in Markdown.
-    QVariant loadResource(int, const QUrl&) override { return {}; }
+    QVariant loadResource(int type, const QUrl&) override {
+        if (type != ImageResource) {
+            return {};
+        }
+        QImage placeholder(1, 1, QImage::Format_ARGB32_Premultiplied);
+        placeholder.fill(Qt::transparent);
+        return placeholder;
+    }
 };
 
 QImage decodePng(const QString& data) {
@@ -62,13 +71,16 @@ QString outputText(const QJsonObject& output) {
     return notebookText(output.value("data").toObject().value("text/plain"));
 }
 
-void renderResults(QTextDocument* doc, const QJsonArray& outputs) {
+void renderResults(QTextDocument* doc, const QJsonArray& outputs, const std::atomic_bool& cancel) {
     static const QRegularExpression ansi(QStringLiteral(R"(\x1b\[[0-9;?]*[ -/]*[@-~])"));
     QTextCursor cursor(doc);
     int images = 0;
     int remaining = kMaxVisibleText;
     int displayed = 0;
     for (const auto& value : outputs) {
+        if (cancel.load()) {
+            return;
+        }
         if (remaining <= 0 || displayed++ >= kMaxVisibleOutputs) {
             cursor.insertText(QStringLiteral("\n…"));
             break;
@@ -100,8 +112,13 @@ void renderResults(QTextDocument* doc, const QJsonArray& outputs) {
     }
 }
 
-QSharedPointer<QTextDocument> renderNotebookOutput(const NotebookCell& cell, const QFont& font, QThread* guiThread) {
-    auto document = QSharedPointer<QTextDocument>(new OutputDocument, &QObject::deleteLater);
+RenderedDocument renderNotebookOutput(const NotebookCell& cell, const QFont& font, int width, QThread* guiThread,
+                                      const std::atomic_bool& cancel) {
+    if (cancel.load()) {
+        return {};
+    }
+    auto document = std::make_unique<OutputDocument>();
+    document->setLayoutEnabled(false);
     document->setUndoRedoEnabled(false);
     document->setDocumentMargin(kOutputMargin);
     document->setDefaultFont(font);
@@ -110,10 +127,12 @@ QSharedPointer<QTextDocument> renderNotebookOutput(const NotebookCell& cell, con
         document->setMarkdown(cell.source.left(kMaxVisibleText) + suffix,
                               QTextDocument::MarkdownFeatures{QTextDocument::MarkdownDialectGitHub, QTextDocument::MarkdownNoHTML});
     } else {
-        renderResults(document.get(), cell.outputs());
+        renderResults(document.get(), cell.outputs(), cancel);
     }
-    document->moveToThread(guiThread);
-    return document;
+    if (cancel.load()) {
+        return {};
+    }
+    return publishPreview(std::move(document), width, guiThread, PreviewMode::Reflow);
 }
 
 }  // namespace
@@ -125,7 +144,10 @@ NotebookOutput::NotebookOutput(QWidget* parent) : QTextBrowser(parent) {
 }
 
 void NotebookOutput::resetOutput() {
-    ++generation_;
+    pending_.reset();
+    if (cancel_) {
+        cancel_->store(true);
+    }
     hide();
     if (rendered_) {
         setDocument(new QTextDocument(this));
@@ -139,19 +161,36 @@ void NotebookOutput::display(const NotebookCell& cell) {
         resetOutput();
         return;
     }
-    // 使用者可能已選取下一格，舊的解碼與排版結果不能蓋過它。
-    // A slow image decode or Markdown layout must not replace a newer selection.
-    auto* watcher = new QFutureWatcher<QSharedPointer<QTextDocument>>(this);
-    const auto ticket = ++generation_;
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, ticket] {
+    // 切換儲存格時只暫存最新一次要求，避免渲染佇列保留整本筆記的輸出。
+    // Retain only the latest cell while rendering so a backlog cannot hold an entire notebook.
+    if (cancel_) {
+        cancel_->store(true);
+        pending_ = std::make_shared<NotebookCell>(cell);
+        return;
+    }
+    const auto cancel = std::make_shared<std::atomic_bool>(false);
+    cancel_ = cancel;
+    auto* watcher = new QFutureWatcher<RenderedDocument>(this);
+    connect(watcher, &QObject::destroyed, [cancel] { cancel->store(true); });
+    BackgroundTasks::instance().watch(watcher, tr("Rendering cell output…"), [this, cancel] {
+        pending_.reset();
+        cancel->store(true);
+    });
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel] {
         watcher->deleteLater();
-        if (ticket == generation_) {
+        cancel_.reset();
+        if (auto next = std::move(pending_)) {
+            display(*next);
+        } else if (!cancel->load() && watcher->result()) {
             rendered_ = watcher->result();
             setDocument(rendered_.get());
             show();
         }
     });
-    watcher->setFuture(QtConcurrent::run(renderNotebookOutput, cell, markdown ? font() : editorFont(), thread()));
+    const auto face = markdown ? font() : editorFont();
+    watcher->setFuture(QtConcurrent::run(previewWorkers(), [cell, face, width = viewport()->width(), gui = thread(), cancel] {
+        return renderNotebookOutput(cell, face, width, gui, *cancel);
+    }));
 }
 
 }  // namespace je

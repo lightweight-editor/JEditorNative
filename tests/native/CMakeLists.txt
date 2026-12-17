@@ -77,6 +77,7 @@ target_compile_definitions(test_project_structure PRIVATE JEDITOR_TEST_DOCS="$<T
 set_tests_properties(test_project_structure PROPERTIES TIMEOUT 60)
 jeditor_add_test(test_comparison jeditor_core)
 jeditor_add_test(test_diff_view jeditor_ui)
+jeditor_add_test(test_markdown_preview jeditor_ui)
 jeditor_add_test(test_notebook jeditor_ui)
 set_tests_properties(test_notebook PROPERTIES TIMEOUT 120)
 jeditor_add_test(test_git_parse jeditor_core)

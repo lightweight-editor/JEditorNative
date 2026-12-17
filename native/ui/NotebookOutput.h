@@ -3,6 +3,9 @@
 #include <QSharedPointer>
 #include <QTextBrowser>
 
+#include <atomic>
+#include <memory>
+
 namespace je {
 
 struct NotebookCell;
@@ -15,7 +18,8 @@ public:
 
 private:
     QSharedPointer<QTextDocument> rendered_;
-    quint64 generation_ = 0;
+    std::shared_ptr<std::atomic_bool> cancel_;
+    std::shared_ptr<NotebookCell> pending_;
 };
 
 }  // namespace je

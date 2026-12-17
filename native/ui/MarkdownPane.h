@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/PreviewDocument.h"
+
 #include <QWidget>
 
 class QButtonGroup;
@@ -52,6 +54,8 @@ private:
     void ensurePreview();
     void scheduleRefresh();
     void refreshPreview();
+    void clearPreview();
+    void showDocument(const RenderedDocument& document);
     void syncScroll();
     void openLink(const QUrl& url);
 
@@ -59,6 +63,10 @@ private:
     QSplitter* splitter_;
     QTextBrowser* preview_ = nullptr;
     QTimer* refreshTimer_;
+    QTimer* releaseTimer_ = nullptr;
+    std::shared_ptr<std::atomic_bool> cancel_;
+    RenderedDocument rendered_;
+    int renderedRevision_ = -1;
     QButtonGroup* buttons_ = nullptr;
     ViewLayout layout_ = ViewLayout::EditorOnly;
     ViewLayout previousLayout_ = ViewLayout::EditorOnly;
