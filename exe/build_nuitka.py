@@ -18,6 +18,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -117,8 +118,13 @@ def check_executable(seconds: int = 15) -> None:
     # 不讓開發環境的 Python 與 Qt 混進來 / Keep the development Python and Qt out of the way.
     environment["PATH"] = os.environ.get("SystemRoot", r"C:\Windows") + r"\System32"
     environment.pop("PYTHONPATH", None)
-    result = subprocess.run([str(DIST_DIR / f"{EXECUTABLE_NAME}.exe"), str(REPO_ROOT)], env=environment,
-                            capture_output=True, text=True, timeout=seconds + 60, check=False)
+    # 用暫存的設定資料夾：檢查時開專案會寫入最近專案等設定，不能動到使用者的設定檔
+    # A temporary settings folder: opening the project writes recent projects and other settings,
+    # which must never touch the user's own settings file.
+    with tempfile.TemporaryDirectory(prefix="jeditor-check-") as config_dir:
+        environment["JEDITOR_CONFIG_DIR"] = config_dir
+        result = subprocess.run([str(DIST_DIR / f"{EXECUTABLE_NAME}.exe"), str(REPO_ROOT)], env=environment,
+                                capture_output=True, text=True, timeout=seconds + 60, check=False)
     if result.returncode != 0:
         raise RuntimeError(f"the executable exited with {result.returncode}: {result.stderr.strip()}")
     _logger.info("The executable started and exited cleanly")
