@@ -5,7 +5,10 @@
 
 #include <QDir>
 #include <QComboBox>
+#include <QFutureWatcher>
 #include <QHBoxLayout>
+#include <QLabel>
+#include <QtConcurrentRun>
 #include <QHeaderView>
 #include <QToolButton>
 #include <QTimer>
@@ -16,11 +19,26 @@
 
 namespace je {
 
+struct ProblemList {
+    struct Group {
+        QString path;
+        QString title;
+        QList<Diagnostic> diagnostics;
+    };
+    QList<Group> groups;
+    int errors = 0;
+    int warnings = 0;
+    qsizetype group = 0;
+    qsizetype index = 0;
+};
+
 namespace {
 
 constexpr int kPathRole = Qt::UserRole + 1;
 constexpr int kLineRole = Qt::UserRole + 2;
 constexpr int kColumnRole = Qt::UserRole + 3;
+constexpr int kCellRole = Qt::UserRole + 4;
+constexpr int kBatchSize = 96;
 constexpr int kRefreshDelayMs = 100;
 constexpr int kScopeProject = 0;
 constexpr int kScopeFile = 1;
@@ -40,6 +58,51 @@ QString severityName(DiagnosticSeverity severity) {
     return {};
 }
 
+std::shared_ptr<ProblemList> prepareRows(const ProblemsByFile& problems, const QString& project) {
+    auto view = std::make_shared<ProblemList>();
+    const QDir root(project);
+    QStringList paths = problems.keys();
+    paths.sort(Qt::CaseInsensitive);
+    for (const QString& path : std::as_const(paths)) {
+        auto diagnostics = problems.value(path);
+        if (diagnostics.isEmpty()) {
+            continue;
+        }
+        std::stable_sort(diagnostics.begin(), diagnostics.end(), [](const Diagnostic& left, const Diagnostic& right) {
+            if (left.notebookCell != right.notebookCell) {
+                return left.notebookCell < right.notebookCell;
+            }
+            return left.range.start.line < right.range.start.line;
+        });
+        for (const auto& diagnostic : std::as_const(diagnostics)) {
+            view->errors += diagnostic.severity == DiagnosticSeverity::Error ? 1 : 0;
+            view->warnings += diagnostic.severity == DiagnosticSeverity::Warning ? 1 : 0;
+        }
+        const QString title = QStringLiteral("%1  (%2)").arg(root.relativeFilePath(path)).arg(diagnostics.size());
+        view->groups.append({path, title, std::move(diagnostics)});
+    }
+    return view;
+}
+
+void addProblem(QTreeWidgetItem* parent, const QString& path, const Diagnostic& diagnostic, const Theme& theme) {
+    const QString source = diagnostic.code.isEmpty() ? diagnostic.source
+                                                     : QStringLiteral("%1 %2").arg(diagnostic.source, diagnostic.code);
+    const int line = diagnostic.range.start.line;
+    const int cell = diagnostic.notebookCell;
+    const auto where = cell < 0 ? QString::number(line + 1) : QObject::tr("Cell %1 · %2").arg(cell + 1).arg(line + 1);
+    auto* item = new QTreeWidgetItem(parent, {severityName(diagnostic.severity) + QStringLiteral(": ") + diagnostic.message,
+                                              source.trimmed(), where});
+    item->setToolTip(0, diagnostic.message);
+    const bool isError = diagnostic.severity == DiagnosticSeverity::Error;
+    item->setForeground(0, isError ? theme.errorUnderline
+                                   : (diagnostic.severity == DiagnosticSeverity::Warning ? theme.warningUnderline
+                                                                                         : theme.foreground));
+    item->setData(0, kPathRole, path);
+    item->setData(0, kLineRole, line);
+    item->setData(0, kColumnRole, diagnostic.range.start.character);
+    item->setData(0, kCellRole, cell);
+}
+
 }  // namespace
 
 ProblemsPanel::ProblemsPanel(LspManager* manager, QWidget* parent)
@@ -47,32 +110,39 @@ ProblemsPanel::ProblemsPanel(LspManager* manager, QWidget* parent)
     scope_->addItem(tr("Project Errors"), kScopeProject);
     scope_->addItem(tr("Current File"), kScopeFile);
     scope_->addItem(tr("Inspection Results"), kScopeInspection);
-    auto* inspect = new QToolButton(this);
-    inspect->setText(tr("Inspect Code"));
-    inspect->setToolTip(tr("Run ruff and basedpyright over the whole project (Alt+Shift+I)"));
-    inspect->setAutoRaise(true);
+    inspect_ = new QToolButton(this);
+    inspect_->setAutoRaise(true);
+    notes_ = new QLabel(this);
+    notes_->setTextFormat(Qt::PlainText);
+    notes_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    setInspectionRunning(false);
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(4, 2, 4, 2);
     bar->addWidget(scope_);
-    bar->addWidget(inspect);
-    bar->addStretch(1);
+    bar->addWidget(inspect_);
+    bar->addWidget(notes_, 1);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addLayout(bar);
     layout->addWidget(tree_);
     connect(scope_, &QComboBox::currentIndexChanged, this, &ProblemsPanel::scheduleRefresh);
-    connect(inspect, &QToolButton::clicked, this, &ProblemsPanel::inspectRequested);
+
     tree_->setColumnCount(3);
     tree_->setHeaderLabels({tr("Problem"), tr("Source"), tr("Line")});
     tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree_->setUniformRowHeights(true);
     connect(tree_, &QTreeWidget::itemActivated, this, &ProblemsPanel::onItemActivated);
-    connect(manager_, &LspManager::diagnosticsChanged, this, &ProblemsPanel::scheduleRefresh);
+    connect(manager_, &LspManager::diagnosticsChanged, this, [this] {
+        if (scope_->currentData().toInt() != kScopeInspection) {
+            scheduleRefresh();
+        }
+    });
     connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &ProblemsPanel::scheduleRefresh);
 }
 
 void ProblemsPanel::scheduleRefresh() {
+    ++generation_;
     if (refreshScheduled_) {
         return;
     }
@@ -90,7 +160,34 @@ void ProblemsPanel::setCurrentFile(const QString& path) {
     }
 }
 
-void ProblemsPanel::setInspectionResults(const ProblemsByFile& problems) {
+void ProblemsPanel::setInspectionRunning(bool running) {
+    disconnect(inspect_, &QToolButton::clicked, this, nullptr);
+    if (running) {
+        inspect_->setText(tr("Stop"));
+        inspect_->setToolTip(tr("Cancel inspection"));
+        notes_->setText(tr("Inspecting…"));
+        notes_->setToolTip({});
+        connect(inspect_, &QToolButton::clicked, this, &ProblemsPanel::stopInspectionRequested);
+    } else {
+        inspect_->setText(tr("Inspect Code"));
+        inspect_->setToolTip(tr("Run built-in inspections and available external tools (Alt+Shift+I)"));
+        notes_->clear();
+        connect(inspect_, &QToolButton::clicked, this, &ProblemsPanel::inspectRequested);
+    }
+}
+
+void ProblemsPanel::resetInspection() {
+    inspection_.clear();
+    notes_->clear();
+    notes_->setToolTip({});
+    if (scope_->currentData().toInt() == kScopeInspection) {
+        scope_->setCurrentIndex(scope_->findData(kScopeProject));
+    }
+}
+
+void ProblemsPanel::setInspectionResults(const ProblemsByFile& problems, const QStringList& notes) {
+    notes_->setText(notes.value(0));
+    notes_->setToolTip(notes.join(u'\n'));
     inspection_ = problems;
     scope_->setCurrentIndex(scope_->findData(kScopeInspection));
     scheduleRefresh();
@@ -112,41 +209,47 @@ ProblemsByFile ProblemsPanel::problemsInScope() const {
 
 void ProblemsPanel::refresh() {
     tree_->clear();
+    const auto generation = generation_;
+    auto* watcher = new QFutureWatcher<std::shared_ptr<ProblemList>>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, generation] {
+        watcher->deleteLater();
+        if (generation != generation_) {
+            return;
+        }
+        const auto view = watcher->result();
+        if (scope_->currentData().toInt() == kScopeProject) {
+            emit countsChanged(view->errors, view->warnings);
+        }
+        displayBatch(view, generation);
+    });
+    watcher->setFuture(QtConcurrent::run(prepareRows, problemsInScope(), manager_->projectRoot()));
+}
+
+void ProblemsPanel::displayBatch(const std::shared_ptr<ProblemList>& view, quint64 generation) {
+    if (generation != generation_) {
+        return;
+    }
     const Theme& theme = currentTheme();
-    const QDir root(manager_->projectRoot());
-    const ProblemsByFile problems = problemsInScope();
-    QStringList paths = problems.keys();
-    paths.sort(Qt::CaseInsensitive);
-    int errors = 0;
-    int warnings = 0;
-    for (const QString& path : paths) {
-        QList<Diagnostic> diagnostics = problems.value(path);
-        std::stable_sort(diagnostics.begin(), diagnostics.end(), [](const Diagnostic& left, const Diagnostic& right) {
-            return left.range.start.line < right.range.start.line;
-        });
-        auto* fileItem = new QTreeWidgetItem(tree_, {QStringLiteral("%1  (%2)").arg(root.relativeFilePath(path)).arg(diagnostics.size())});
-        fileItem->setToolTip(0, path);
-        for (const Diagnostic& diagnostic : diagnostics) {
-            const QString source = diagnostic.code.isEmpty() ? diagnostic.source
-                                                             : QStringLiteral("%1 %2").arg(diagnostic.source, diagnostic.code);
-            auto* item = new QTreeWidgetItem(fileItem, {severityName(diagnostic.severity) + QStringLiteral(": ") + diagnostic.message,
-                                                        source.trimmed(), QString::number(diagnostic.range.start.line + 1)});
-            item->setToolTip(0, diagnostic.message);
-            const bool isError = diagnostic.severity == DiagnosticSeverity::Error;
-            item->setForeground(0, isError ? theme.errorUnderline
-                                           : (diagnostic.severity == DiagnosticSeverity::Warning ? theme.warningUnderline
-                                                                                                  : theme.foreground));
-            item->setData(0, kPathRole, path);
-            item->setData(0, kLineRole, diagnostic.range.start.line);
-            item->setData(0, kColumnRole, diagnostic.range.start.character);
-            errors += isError ? 1 : 0;
-            warnings += diagnostic.severity == DiagnosticSeverity::Warning ? 1 : 0;
+    int remaining = kBatchSize;
+    while (remaining > 0 && view->group < view->groups.size()) {
+        const auto& group = view->groups.at(view->group);
+        if (!view->index) {
+            auto* item = new QTreeWidgetItem(tree_, {group.title});
+            item->setToolTip(0, group.path);
+            item->setExpanded(true);
+        }
+        auto* parent = tree_->topLevelItem(static_cast<int>(view->group));
+        while (remaining > 0 && view->index < group.diagnostics.size()) {
+            addProblem(parent, group.path, group.diagnostics.at(view->index++), theme);
+            --remaining;
+        }
+        if (view->index == group.diagnostics.size()) {
+            view->index = 0;
+            ++view->group;
         }
     }
-    tree_->expandAll();
-    // 狀態列的數字一律是整個專案的；其他範圍只影響清單 / The status-bar counts are always project-wide.
-    if (scope_->currentData().toInt() == kScopeProject) {
-        emit countsChanged(errors, warnings);
+    if (view->group < view->groups.size()) {
+        QTimer::singleShot(1, this, [this, view, generation] { displayBatch(view, generation); });
     }
 }
 
@@ -154,8 +257,15 @@ void ProblemsPanel::onItemActivated(QTreeWidgetItem* item) {
     if (item == nullptr || item->data(0, kPathRole).isNull()) {
         return;
     }
-    emit locationActivated(item->data(0, kPathRole).toString(), item->data(0, kLineRole).toInt(),
-                           item->data(0, kColumnRole).toInt());
+    const auto path = item->data(0, kPathRole).toString();
+    const int line = item->data(0, kLineRole).toInt();
+    const int column = item->data(0, kColumnRole).toInt();
+    const int cell = item->data(0, kCellRole).toInt();
+    if (cell >= 0) {
+        emit notebookLocationActivated(path, cell, line, column);
+    } else {
+        emit locationActivated(path, line, column);
+    }
 }
 
 }  // namespace je

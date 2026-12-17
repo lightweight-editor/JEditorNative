@@ -196,6 +196,15 @@ void NotebookWindow::createActions() {
     addAction(closeAction);
 }
 
+void NotebookWindow::goToCell(int cell, int line, int column) {
+    if (phase_ == Phase::Loading) {
+        pendingLocation_ = Location{cell, line, column};
+    } else if (cell >= 0 && cell < model_->rowCount()) {
+        focusRow(cell);
+        editor_->goTo({line, column});
+    }
+}
+
 void NotebookWindow::load() {
     setPhase(Phase::Loading, tr("Loading notebook…"));
     auto* watcher = new QFutureWatcher<NotebookRead>(this);
@@ -208,7 +217,10 @@ void NotebookWindow::load() {
         }
         model_->reset([&] { notebook_ = result.notebook; });
         diskHash_ = result.diskHash;
-        focusRow(0);
+        const auto destination = pendingLocation_.value_or(Location{0, 0, 0});
+        pendingLocation_.reset();
+        focusRow(destination.cell);
+        editor_->goTo({destination.line, destination.column});
         setPhase(Phase::Editing, notebook_.isPython() ? tr("Run only notebooks you trust.") : tr("Only Python kernels can run here."));
     });
     watcher->setFuture(QtConcurrent::run(readNotebook, path_));

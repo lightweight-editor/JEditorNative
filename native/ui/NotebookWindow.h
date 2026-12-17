@@ -5,6 +5,8 @@
 
 #include <QMainWindow>
 
+#include <optional>
+
 class QListView;
 class QTimer;
 class QToolBar;
@@ -22,6 +24,7 @@ class NotebookWindow final : public QMainWindow {
 
 public:
     static NotebookWindow* open(const QString& path, const QString& interpreter, bool create = false);
+    void goToCell(int cell, int line, int column);
     static void createNotebook(QWidget* parent, const QString& project, const QString& interpreter);
 
 protected:
@@ -58,6 +61,12 @@ private:
     void completed(const QJsonArray& outputs, const QJsonValue& count, bool ok);
     void stop();
 
+    struct Location {
+        int cell;
+        int line;
+        int column;
+    };
+    std::optional<Location> pendingLocation_;
     QString path_;
     QString interpreter_;
     Notebook notebook_;

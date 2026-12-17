@@ -71,6 +71,9 @@ void RefactorIntegration::addCodeActions(QMenu* code) {
     add(tr("Optimize Imports"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_O), [this] { optimizeImports(hooks_.currentEditor()); });
     add(tr("Reformat File…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_L), [this] { reformatDialog(); });
     add(tr("Inspect Code…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_I), [this] { inspectCode(); });
+    add(tr("Run Inspection…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_I), [this] { pickInspection(false); });
+    add(tr("Configure Current File Analysis…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_H),
+        [this] { pickInspection(true); });
     code->addSeparator();
     add(tr("Generate…"), QKeySequence(Qt::ALT | Qt::Key_Insert), [this] {
         QMenu menu(window_);
@@ -207,13 +210,10 @@ void RefactorIntegration::formatSelection(CodeEditor* editor) {
 
 void RefactorIntegration::inspectCode() {
     const QString root = hooks_.projectRoot();
-    const QString ruff = findTool(root, {QStringLiteral("ruff")});
-    const QString pyright = findTool(root, {QStringLiteral("basedpyright"), QStringLiteral("pyright")});
-    if (!inspection_->start(root, hooks_.excludedFolders(), ruff, pyright)) {
-        emit message(tr("Inspect Code needs ruff or basedpyright in the project's environment or on PATH"));
-        return;
-    }
-    emit message(tr("Inspecting the project…"));
+    InspectionRequest request;
+    request.ruff = findTool(root, {QStringLiteral("ruff")});
+    request.pyright = findTool(root, {QStringLiteral("basedpyright"), QStringLiteral("pyright")});
+    startInspection(std::move(request), nullptr);
 }
 
 void RefactorIntegration::generateMethods(bool implement) {

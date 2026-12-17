@@ -51,6 +51,9 @@ struct Diagnostic {
     QString message;
     QString source;
     QString code;
+    /// Notebook 的座標是儲存格內的 UTF-16 位置。一般檔案維持 -1。
+    /// Notebook ranges are UTF-16 offsets inside a cell. Ordinary files keep -1.
+    int notebookCell = -1;
 };
 
 struct CompletionEntry {

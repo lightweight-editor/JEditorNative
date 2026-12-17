@@ -9,7 +9,9 @@
 #include <QString>
 #include <QStringList>
 
-class QProcess;
+#include <atomic>
+#include <memory>
+#include <optional>
 
 namespace je {
 
@@ -28,9 +30,26 @@ void mergeProblems(ProblemsByFile& into, const ProblemsByFile& from);
 /// 去掉排除資料夾底下的結果（relative 是相對於 root 的資料夾）/ Drop results under excluded folders.
 ProblemsByFile withoutExcluded(const ProblemsByFile& problems, const QString& root, const QStringList& excluded);
 
-/// PyCharm 的 Inspect Code：對整個專案同時跑 ruff 與 basedpyright（有哪個跑哪個），結果合併。
-/// PyCharm's Inspect Code: ruff and basedpyright run over the whole project at the same time
-/// (whichever are installed), and their results are merged.
+struct InspectionDocument {
+    QString path;
+    QString text;
+};
+
+/// 沒有指定輸入文件時檢查專案。具名檢查忽略檔案設定，只執行使用者選取的規則。
+/// A missing document selects the project. A named run explicitly requests just that rule.
+struct InspectionRequest {
+    QString root;
+    QStringList files;
+    QStringList excluded;
+    QString python;
+    QString ruff;
+    QString pyright;
+    QString rule;
+    std::optional<InspectionDocument> document;
+};
+
+/// 所有檔案存取、子程序與報告合併都在背景進行。
+/// All file access, child processes and report merging run on a worker.
 class InspectionRunner : public QObject {
     Q_OBJECT
 
@@ -40,23 +59,16 @@ public:
 
     /// 開始檢查；還在跑的會先停掉。沒有任何工具時回傳 false。
     /// Start an inspection, stopping one still running; false when no tool is available.
-    bool start(const QString& root, const QStringList& excluded, const QString& ruff, const QString& pyright);
+    bool start(const InspectionRequest& request);
     void stop();
-    bool isRunning() const { return pending_ > 0; }
+    bool isRunning() const { return cancel_ != nullptr; }
 
 signals:
+    void runningChanged(bool running);
     void finished(const je::ProblemsByFile& problems, const QStringList& errors);
 
 private:
-    void launch(const QString& program, const QStringList& arguments, bool isRuff);
-    void onProcessDone();
-
-    QList<QProcess*> processes_;
-    ProblemsByFile results_;
-    QStringList errors_;
-    QString root_;
-    QStringList excluded_;
-    int pending_ = 0;
+    std::shared_ptr<std::atomic_bool> cancel_;
 };
 
 }  // namespace je

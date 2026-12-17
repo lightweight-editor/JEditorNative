@@ -63,10 +63,12 @@ public:
 
     void optimizeImports(CodeEditor* editor, const std::function<void()>& done = {});
     void inspectCode();
+    void cancelInspection();
 
 signals:
     void message(const QString& text);
     void log(const QString& text);
+    void inspectionRunning(bool running);
 
 private:
     // 以 rope 做的重構（RefactorIntegration.cpp）/ Refactorings done by rope (RefactorIntegration.cpp).
@@ -95,6 +97,8 @@ private:
     void optimizeWithRuff(CodeEditor* editor, const std::function<void()>& done);
     void reformatDialog();
     void formatSelection(CodeEditor* editor);
+    void pickInspection(bool configure);
+    void startInspection(InspectionRequest request, CodeEditor* editor);
     void generateMethods(bool implement);
     using BaseMethods = QList<std::pair<QString, MethodInfo>>;
     void collectBaseMethods(CodeEditor* editor, bool implement);
@@ -108,6 +112,8 @@ private:
     Hooks hooks_;
     RefactorRunner* runner_;
     InspectionRunner* inspection_;
+    QMetaObject::Connection inspectionEdited_;
+    QMetaObject::Connection inspectionClosed_;
 };
 
 }  // namespace je

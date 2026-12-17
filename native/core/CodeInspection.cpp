@@ -1,15 +1,30 @@
 #include "core/CodeInspection.h"
 
-#include "core/ProcessCleanup.h"
+#include "core/FileIndex.h"
+#include "core/InspectionRules.h"
+#include "core/Notebook.h"
 
 #include <QDir>
+#include <QElapsedTimer>
+#include <QEventLoop>
+#include <QFile>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QSet>
+#include <QTimer>
+#include <QtConcurrentRun>
 
 #include <algorithm>
+
+static QByteArray inspectionScript() {
+    Q_INIT_RESOURCE(inspections);
+    QFile file(QStringLiteral(":/inspections/PythonInspections.py"));
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
 
 namespace je {
 
@@ -48,7 +63,8 @@ ProblemsByFile parseRuffJson(const QByteArray& json) {
         diagnostic.message = item.value("message").toString();
         diagnostic.source = QStringLiteral("Ruff");
         diagnostic.code = code;
-        problems[QDir::cleanPath(item.value("filename").toString())].append(diagnostic);
+        diagnostic.notebookCell = item.value("cell").toInt() - 1;
+        problems[QDir::cleanPath(QDir::fromNativeSeparators(item.value("filename").toString()))].append(diagnostic);
     }
     return problems;
 }
@@ -64,23 +80,22 @@ ProblemsByFile parsePyrightJson(const QByteArray& json) {
         diagnostic.message = item.value("message").toString();
         diagnostic.source = QStringLiteral("basedpyright");
         diagnostic.code = item.value("rule").toString();
-        problems[QDir::cleanPath(item.value("file").toString())].append(diagnostic);
+        problems[QDir::cleanPath(QDir::fromNativeSeparators(item.value("file").toString()))].append(diagnostic);
     }
     return problems;
 }
 
 void mergeProblems(ProblemsByFile& into, const ProblemsByFile& from) {
+    QHash<QString, QString> known;
+    for (auto it = into.cbegin(); it != into.cend(); ++it) {
+        known.insert(pathKey(it.key()), it.key());
+    }
     for (auto it = from.cbegin(); it != from.cend(); ++it) {
-        // 同一個檔案的路徑寫法可能不同（大小寫、斜線）：用 pathKey 找既有的那一筆
-        // The same file may be spelled differently (case, slashes): find the existing entry by pathKey.
-        QString existing = it.key();
-        for (auto known = into.cbegin(); known != into.cend(); ++known) {
-            if (pathKey(known.key()) == pathKey(it.key())) {
-                existing = known.key();
-                break;
-            }
+        const QString key = pathKey(it.key());
+        if (!known.contains(key)) {
+            known.insert(key, it.key());
         }
-        into[existing].append(it.value());
+        into[known.value(key)].append(it.value());
     }
 }
 
@@ -103,70 +118,375 @@ ProblemsByFile withoutExcluded(const ProblemsByFile& problems, const QString& ro
     return kept;
 }
 
-InspectionRunner::InspectionRunner(QObject* parent) : QObject(parent) {}
+namespace {
 
-InspectionRunner::~InspectionRunner() {
-    stop();
-}
+constexpr qint64 kMaxReportBytes = 12 * 1024 * 1024;
+constexpr int kMaxResults = 3000;
+constexpr qint64 kColumnReadLimit = 8 * 1024 * 1024;
+constexpr int kCancellationMs = 75;
+constexpr int kFileTimeoutMs = 30000;
+constexpr int kProjectTimeoutMs = 180000;
 
-void InspectionRunner::stop() {
-    for (QProcess* process : std::as_const(processes_)) {
-        retireProcess(process, this);
+struct InspectionReport {
+    ProblemsByFile problems;
+    QStringList errors;
+};
+
+enum class Tool { Builtin, Ruff, Pyright };
+
+struct Job {
+    Tool tool;
+    QString program;
+    QStringList arguments;
+    QByteArray input;
+    QByteArray output;
+    QString error;
+};
+
+QByteArray pythonInput(const InspectionRequest& request, const std::atomic_bool* cancel) {
+    QJsonArray rules;
+    QSet<InspectionTarget> targets;
+    for (const auto& rule : inspectionRules()) {
+        if (request.rule.isEmpty() ? rule.enabledByDefault : rule.code == request.rule) {
+            rules.append(rule.code);
+            targets.insert(rule.target);
+            if (rule.supports(InspectionTarget::Python)) {
+                targets.insert(InspectionTarget::Python);
+            }
+        }
     }
-    processes_.clear();
-    pending_ = 0;
+    QJsonArray files;
+    QJsonObject documents;
+    QJsonObject profiles;
+    const auto explicitRules = inspectionProfiles(request.root);
+    const auto append = [&](const QString& path) {
+        const auto target = inspectionTarget(path);
+        if (target == InspectionTarget::Unsupported) {
+            return;
+        }
+        const auto selected = explicitRules.constFind(pathKey(path));
+        if (request.rule.isEmpty() && selected != explicitRules.cend()) {
+            if (selected->isEmpty()) {
+                return;
+            }
+            profiles.insert(path, QJsonArray::fromStringList(selected.value()));
+        } else if (!targets.contains(target)) {
+            return;
+        }
+        files.append(path);
+    };
+    if (request.document) {
+        append(request.document->path);
+        documents.insert(request.document->path, request.document->text);
+    } else {
+        const auto paths = request.files.isEmpty()
+                           ? scanProjectFiles(request.root, FileIndex::kFileLimit, cancel, request.excluded)
+                           : request.files;
+        const QDir root(request.root);
+        for (const auto& relative : paths) {
+            if (cancel->load()) {
+                return {};
+            }
+            append(root.filePath(relative));
+        }
+    }
+    const QJsonObject input{{"files", files}, {"rules", rules}, {"profiles", profiles},
+                            {"documents", documents}, {"limit", kMaxResults}};
+    return QJsonDocument(input).toJson(QJsonDocument::Compact);
 }
 
-bool InspectionRunner::start(const QString& root, const QStringList& excluded, const QString& ruff, const QString& pyright) {
-    stop();
-    root_ = root;
-    excluded_ = excluded;
-    results_.clear();
-    errors_.clear();
-    if (!ruff.isEmpty()) {
-        QStringList arguments = {QStringLiteral("check"), QStringLiteral("--output-format"), QStringLiteral("json"),
-                                 QStringLiteral("--exit-zero")};
-        for (const QString& folder : excluded) {
+QList<Job> plan(const InspectionRequest& request, const std::atomic_bool* cancel) {
+    QList<Job> jobs;
+    if (!request.python.isEmpty()) {
+        static const QByteArray script = inspectionScript();
+        // Windows 命令列長度受限。只編譯資源中的固定位元組，其後的專案資料只按 JSON 讀取。
+        // Avoid the Windows command-line limit. Compile exactly the resource bytes, followed by JSON data.
+        const auto loader = QStringLiteral("import sys;exec(compile(sys.stdin.buffer.read(%1),'<inspections>','exec'))")
+                                .arg(script.size());
+        jobs.append({Tool::Builtin, request.python, {"-I", "-B", "-S", "-c", loader},
+                     script + pythonInput(request, cancel), {}, {}});
+    }
+    if (request.document || !request.rule.isEmpty()) {
+        return jobs;
+    }
+    if (!request.ruff.isEmpty()) {
+        QStringList arguments = {"check", "--output-format", "json", "--exit-zero"};
+        for (const QString& folder : request.excluded) {
             arguments << QStringLiteral("--extend-exclude") << folder;
         }
         arguments << QStringLiteral(".");
-        launch(ruff, arguments, true);
+        jobs.append({Tool::Ruff, request.ruff, arguments, {}, {}, {}});
     }
-    if (!pyright.isEmpty()) {
-        launch(pyright, {QStringLiteral("--outputjson"), root}, false);
+    if (!request.pyright.isEmpty()) {
+        jobs.append({Tool::Pyright, request.pyright, {"--outputjson", request.root}, {}, {}, {}});
     }
-    return pending_ > 0;
+    return jobs;
 }
 
-void InspectionRunner::launch(const QString& program, const QStringList& arguments, bool isRuff) {
-    auto* process = new QProcess(this);
-    process->setWorkingDirectory(root_);
-    processes_.append(process);
-    ++pending_;
-    connect(process, &QProcess::finished, this, [this, process, isRuff] {
-        const QByteArray output = process->readAllStandardOutput();
-        mergeProblems(results_, isRuff ? parseRuffJson(output) : parsePyrightJson(output));
-        onProcessDone();
-    });
-    connect(process, &QProcess::errorOccurred, this, [this, process, program](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            errors_.append(tr("Could not start %1: %2").arg(QFileInfo(program).fileName(), process->errorString()));
-            onProcessDone();
-        }
-    });
-    process->start(program, arguments);
-}
-
-void InspectionRunner::onProcessDone() {
-    if (--pending_ > 0) {
+void collect(Job& job, QProcess* process) {
+    if (!job.error.isEmpty()) {
+        process->readAllStandardOutput();
         return;
     }
-    for (QProcess* process : std::as_const(processes_)) {
-        process->deleteLater();
+    job.output.append(process->readAllStandardOutput());
+    if (job.output.size() > kMaxReportBytes) {
+        job.error = QObject::tr("Inspection output exceeded the limit for %1").arg(QFileInfo(job.program).fileName());
+        job.output.clear();
+        process->kill();
     }
-    processes_.clear();
-    pending_ = 0;
-    emit finished(withoutExcluded(results_, root_, excluded_), errors_);
+}
+
+void execute(QList<Job>& jobs, const InspectionRequest& request, const std::atomic_bool* cancel) {
+    // 使用工作執行緒自己的事件迴圈，可同時讀取每支工具的輸出。
+    // A worker-local event loop drains the tools concurrently, including their final bytes.
+    QEventLoop loop;
+    QElapsedTimer elapsed;
+    elapsed.start();
+    QList<QProcess*> children;
+    for (Job& job : jobs) {
+        if (cancel->load()) {
+            return;
+        }
+        auto* process = new QProcess(&loop);
+        children.append(process);
+        process->setWorkingDirectory(request.root);
+        process->setStandardErrorFile(QProcess::nullDevice());
+        QObject::connect(process, &QProcess::readyReadStandardOutput, &loop, [&job, process] { collect(job, process); });
+        QObject::connect(process, &QProcess::started, &loop, [&job, process] {
+            if (!job.input.isEmpty()) {
+                process->write(job.input);
+                job.input.clear();
+            }
+            process->closeWriteChannel();
+        });
+        process->start(job.program, job.arguments);
+    }
+    const int timeout = request.document ? kFileTimeoutMs : kProjectTimeoutMs;
+    QTimer pulse;
+    QObject::connect(&pulse, &QTimer::timeout, &loop, [&] {
+        bool active = false;
+        for (int i = 0; i < children.size(); ++i) {
+            auto* process = children.at(i);
+            if (process->state() == QProcess::NotRunning) {
+                continue;
+            }
+            active = true;
+            if (cancel->load() || elapsed.elapsed() >= timeout) {
+                jobs[i].error = QObject::tr("Inspection timed out for %1").arg(QFileInfo(jobs.at(i).program).fileName());
+                process->kill();
+            }
+        }
+        if (!active) {
+            loop.quit();
+        }
+    });
+    pulse.start(kCancellationMs);
+    loop.exec();
+    for (int i = 0; i < children.size(); ++i) {
+        auto* process = children.at(i);
+        auto& job = jobs[i];
+        collect(job, process);
+        if (job.error.isEmpty() && process->error() == QProcess::FailedToStart) {
+            job.error = QObject::tr("Could not start %1: %2").arg(QFileInfo(job.program).fileName(), process->errorString());
+        } else if (job.error.isEmpty() && (process->exitStatus() != QProcess::NormalExit
+                   || (process->exitCode() != 0 && !(job.tool == Tool::Pyright && process->exitCode() == 1)))) {
+            job.error = QObject::tr("Inspection failed for %1").arg(QFileInfo(job.program).fileName());
+        }
+    }
+}
+
+ProblemsByFile parseBuiltin(const QByteArray& output, QStringList& errors) {
+    const auto report = QJsonDocument::fromJson(output).object();
+    if (!report.value("diagnostics").isArray()) {
+        errors.append(QObject::tr("The Python inspection report is invalid."));
+        return {};
+    }
+    if (const int skipped = report.value("skipped").toInt()) {
+        errors.append(QObject::tr("Skipped %1 unreadable, oversized or unsupported files or cells.").arg(skipped));
+    }
+    if (report.value("truncated").toBool()) {
+        errors.append(QObject::tr("Inspection results were truncated."));
+    }
+    QHash<QString, QString> titles;
+    for (const auto& rule : inspectionRules()) {
+        titles.insert(rule.code, rule.title);
+    }
+    ProblemsByFile problems;
+    for (const auto& value : report.value("diagnostics").toArray()) {
+        const auto item = value.toObject();
+        Diagnostic diagnostic;
+        diagnostic.source = QStringLiteral("JEditor");
+        diagnostic.code = item.value("rule").toString();
+        diagnostic.message = titles.value(diagnostic.code);
+        if (const auto detail = item.value("detail").toString(); !detail.isEmpty()) {
+            diagnostic.message += QStringLiteral("  (%1)").arg(detail);
+        }
+        const int line = item.value("line").toInt();
+        diagnostic.range = {{line, item.value("character").toInt()}, {line, item.value("end").toInt()}};
+        diagnostic.notebookCell = item.value("cell").toInt(-1);
+        diagnostic.severity = diagnostic.code == "JE005" || diagnostic.code == "JE008"
+                              ? DiagnosticSeverity::Error : DiagnosticSeverity::Warning;
+        problems[QDir::cleanPath(item.value("path").toString())].append(diagnostic);
+    }
+    return problems;
+}
+
+void limitResults(InspectionReport& report) {
+    int remaining = kMaxResults;
+    QStringList paths = report.problems.keys();
+    paths.sort(Qt::CaseInsensitive);
+    bool truncated = false;
+    for (const QString& path : std::as_const(paths)) {
+        auto& diagnostics = report.problems[path];
+        if (diagnostics.size() > remaining) {
+            truncated = true;
+            diagnostics.resize(remaining);
+        }
+        remaining -= static_cast<int>(diagnostics.size());
+        if (diagnostics.isEmpty()) {
+            report.problems.remove(path);
+        }
+    }
+    if (truncated) {
+        report.errors.append(QObject::tr("Inspection results were truncated."));
+    }
+}
+
+void mapRuffColumns(const QString& source, QList<LspPosition*> positions) {
+    // Ruff 的欄位按 Unicode 字元計數。依位置排序後只讀一次文字，避免每個問題都從頭算起。
+    // Ruff counts Unicode scalars. Walk the sorted positions together so the source is read only once.
+    std::sort(positions.begin(), positions.end(), [](const auto* a, const auto* b) {
+        return a->line == b->line ? a->character < b->character : a->line < b->line;
+    });
+    int row = 0;
+    int column = 0;
+    qsizetype at = 0;
+    qsizetype start = 0;
+    for (auto* pos : std::as_const(positions)) {
+        while (row < pos->line) {
+            const auto next = source.indexOf(u'\n', at);
+            if (next == -1) {
+                return;
+            }
+            start = at = next + 1;
+            column = 0;
+            ++row;
+        }
+        while (column < pos->character && at < source.size() && source.at(at) != u'\n') {
+            ++at;
+            if (at < source.size() && source.at(at).isLowSurrogate()) {
+                ++at;
+            }
+            ++column;
+        }
+        pos->character = static_cast<int>(at - start);
+    }
+}
+
+void fixRuffLocations(ProblemsByFile& report, const std::atomic_bool* cancel) {
+    for (auto file = report.begin(); file != report.end() && !cancel->load(); ++file) {
+        QFile source(file.key());
+        if (source.size() > kColumnReadLimit || !source.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        QHash<int, QList<LspPosition*>> positions;
+        for (auto& problem : file.value()) {
+            auto& list = positions[problem.notebookCell];
+            list.append(&problem.range.start);
+            list.append(&problem.range.end);
+        }
+        const QByteArray data = source.read(kColumnReadLimit);
+        if (positions.contains(-1)) {
+            mapRuffColumns(QString::fromUtf8(data), positions.take(-1));
+        }
+        if (!positions.isEmpty()) {
+            const auto cells = QJsonDocument::fromJson(data).object().value("cells").toArray();
+            for (auto it = positions.cbegin(); it != positions.cend(); ++it) {
+                const auto text = notebookText(cells.at(it.key()).toObject().value("source"));
+                mapRuffColumns(text, it.value());
+            }
+        }
+    }
+}
+
+InspectionReport inspect(const InspectionRequest& request, const std::shared_ptr<std::atomic_bool>& cancel) {
+    auto jobs = plan(request, cancel.get());
+    if (jobs.isEmpty() || cancel->load()) {
+        return {};
+    }
+    execute(jobs, request, cancel.get());
+    InspectionReport report;
+    for (const Job& job : std::as_const(jobs)) {
+        if (cancel->load()) {
+            return {};
+        }
+        if (!job.error.isEmpty()) {
+            report.errors.append(job.error);
+            continue;
+        }
+        switch (job.tool) {
+            case Tool::Builtin:
+                mergeProblems(report.problems, parseBuiltin(job.output, report.errors));
+                break;
+            case Tool::Ruff: {
+                auto diagnostics = parseRuffJson(job.output);
+                fixRuffLocations(diagnostics, cancel.get());
+                mergeProblems(report.problems, diagnostics);
+                break;
+            }
+            case Tool::Pyright:
+                mergeProblems(report.problems, parsePyrightJson(job.output));
+                break;
+        }
+    }
+    if (!request.document) {
+        report.problems = withoutExcluded(report.problems, request.root, request.excluded);
+    }
+    limitResults(report);
+    return report;
+}
+
+}  // namespace
+
+InspectionRunner::InspectionRunner(QObject* parent) : QObject(parent) {}
+
+InspectionRunner::~InspectionRunner() {
+    if (cancel_) {
+        cancel_->store(true);
+    }
+}
+
+void InspectionRunner::stop() {
+    if (cancel_) {
+        cancel_->store(true);
+        cancel_.reset();
+        emit runningChanged(false);
+    }
+}
+
+bool InspectionRunner::start(const InspectionRequest& request) {
+    stop();
+    const bool external = !request.document && request.rule.isEmpty() && (!request.ruff.isEmpty() || !request.pyright.isEmpty());
+    if (!external && request.python.isEmpty()) {
+        return false;
+    }
+    cancel_ = std::make_shared<std::atomic_bool>(false);
+    auto* watcher = new QFutureWatcher<InspectionReport>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, ticket = cancel_] {
+        watcher->deleteLater();
+        if (ticket != cancel_) {
+            return;
+        }
+        cancel_.reset();
+        const auto report = watcher->result();
+        emit runningChanged(false);
+        if (!cancel_) {
+            emit finished(report.problems, report.errors);
+        }
+    });
+    watcher->setFuture(QtConcurrent::run(inspect, request, cancel_));
+    emit runningChanged(true);
+    return true;
 }
 
 }  // namespace je

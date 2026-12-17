@@ -7,6 +7,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/EditorLsp.h"
 #include "ui/ProblemsPanel.h"
+#include "ui/NotebookWindow.h"
 #include "ui/ProjectView.h"
 #include "ui/RefactorIntegration.h"
 
@@ -36,8 +37,8 @@ void MainWindow::createRefactoring() {
     hooks.pathDeleted = [this](const QString& path) { onPathDeleted(path); };
     hooks.openFile = [this](const QString& path) { openFile(path); };
     hooks.showUsages = [this](const QString& title, const QList<LspLocation>& locations) { showUsages(title, locations); };
-    hooks.showInspection = [this](const ProblemsByFile& problems, const QStringList&) {
-        problems_->setInspectionResults(problems);
+    hooks.showInspection = [this](const ProblemsByFile& problems, const QStringList& notes) {
+        problems_->setInspectionResults(problems, notes);
         showBottomPanel(problems_);
     };
     refactor_ = new RefactorIntegration(this, hooks);
@@ -45,6 +46,18 @@ void MainWindow::createRefactoring() {
     connect(refactor_, &RefactorIntegration::log, this, &MainWindow::appendLog);
     connect(projectTree_, &ProjectView::refactorRequested, refactor_, &RefactorIntegration::onProjectTreeRequest);
     connect(problems_, &ProblemsPanel::inspectRequested, refactor_, &RefactorIntegration::inspectCode);
+    connect(problems_, &ProblemsPanel::stopInspectionRequested, refactor_, &RefactorIntegration::cancelInspection);
+    connect(refactor_, &RefactorIntegration::inspectionRunning, this, [this](bool running) {
+        problems_->setInspectionRunning(running);
+        if (running) {
+            showBottomPanel(problems_);
+        }
+    });
+    connect(problems_, &ProblemsPanel::notebookLocationActivated, this, [this](const QString& path, int cell, int line, int column) {
+        NotebookWindow::open(path, projectInterpreter())->goToCell(cell, line, column);
+    });
+    connect(fileIndex_, &FileIndex::projectChanged, refactor_, &RefactorIntegration::cancelInspection);
+    connect(fileIndex_, &FileIndex::projectChanged, problems_, &ProblemsPanel::resetInspection);
     // Problems 的「目前檔案」範圍跟著分頁走 / The Problems panel's Current File scope follows the tabs.
     connect(tabs_, &QTabWidget::currentChanged, this, [this] {
         problems_->setCurrentFile(currentEditor() != nullptr ? currentEditor()->filePath() : QString());

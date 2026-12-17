@@ -36,6 +36,8 @@ add_library(jeditor_core STATIC
     core/ProjectLifecycle.cpp
     core/RopeBridge.cpp
     core/CodeInspection.cpp
+    core/InspectionRules.cpp
+    core/inspections.qrc
     core/AnsiText.cpp
     core/EditorGuides.cpp
     core/EditorViewOptions.cpp
@@ -210,6 +212,7 @@ add_library(jeditor_ui STATIC
     ui/RefactorIntegration.cpp
     ui/RefactorFiles.cpp
     ui/RefactorCleanup.cpp
+    ui/InspectionActions.cpp
     ui/MainWindowRefactor.cpp
     ui/AdaptiveStyle.cpp
     ui/InterpreterPage.cpp

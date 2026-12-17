@@ -36,6 +36,7 @@ inline constexpr char kLinterPrefix[] = "linter/";
 inline constexpr char kLinterDisabled[] = "none";
 /// 每個專案的中斷點，放在 projectKey() 底下 / Each project's breakpoints, under projectKey().
 inline constexpr char kBreakpoints[] = "breakpoints";
+inline constexpr char kFileInspections[] = "inspectionRules";
 inline constexpr char kDatabaseSources[] = "database/sources";
 inline constexpr char kTerminalShell[] = "terminal/shell";
 // 外觀 / Appearance

@@ -38,6 +38,13 @@ bool needsPreview(const RefactorResult& result) {
 RefactorIntegration::RefactorIntegration(QWidget* window, Hooks hooks)
     : QObject(window), window_(window), hooks_(std::move(hooks)), runner_(new RefactorRunner(this)),
       inspection_(new InspectionRunner(this)) {
+    connect(inspection_, &InspectionRunner::runningChanged, this, [this](bool running) {
+        if (!running) {
+            disconnect(inspectionEdited_);
+            disconnect(inspectionClosed_);
+        }
+        emit inspectionRunning(running);
+    });
     connect(inspection_, &InspectionRunner::finished, this, [this](const ProblemsByFile& problems, const QStringList& errors) {
         for (const QString& error : errors) {
             emit log(error);
