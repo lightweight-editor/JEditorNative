@@ -14,6 +14,21 @@
 
 namespace je {
 
+/// 編輯中的文件以分頁、路徑及文字版本識別。/ A tab, path and text revision identify an editor snapshot.
+struct RefactorDocument {
+    QPointer<CodeEditor> editor;
+    QString path;
+    int revision;
+
+    explicit RefactorDocument(CodeEditor* source)
+        : editor(source), path(source->filePath()), revision(source->textRevision()) {}
+
+    bool current() const {
+        return editor && editor->filePath() == path && editor->textRevision() == revision
+               && !editor->isSaving() && !editor->isLoading();
+    }
+};
+
 struct RefactorTask {
     QFutureWatcherBase* watcher;
     std::function<void()> stop;

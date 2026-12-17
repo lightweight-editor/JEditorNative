@@ -156,6 +156,67 @@ private slots:
         QCOMPARE(editor.currentText(), updated);
     }
 
+    void generateMethodsOnWorkers_data() {
+        QTest::addColumn<QString>("change");
+        for (const auto& kind : QStringList{"apply", "edit", "cancel"}) {
+            QTest::newRow(qPrintable(kind)) << kind;
+        }
+    }
+
+    void generateMethodsOnWorkers() {
+        QFETCH(QString, change);
+        QTemporaryDir root;
+        const auto source = root.filePath("app.py");
+        const QByteArray original = "class Parent:\n    def size(self, n): return n\nclass Child(Parent): pass\n";
+        QVERIFY(writeFile(source, original));
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(source, nullptr));
+        editor.goTo({2, 9});
+        auto hooks = setup(root);
+        hooks.currentEditor = [&] { return &editor; };
+        hooks.lspFor = [](auto*) { return static_cast<je::EditorLsp*>(nullptr); };
+        QWidget window;
+        je::RefactorIntegration integration(&window, hooks);
+        QMenu menu;
+        integration.addCodeActions(&menu);
+        auto* generate = action(menu, QKeySequence(Qt::CTRL | Qt::Key_O));
+        QVERIFY(generate);
+        QTimer driver;
+        connect(&driver, &QTimer::timeout, &window, [&] {
+            if (auto* dialog = window.findChild<je::MethodChooserDialog*>(); dialog && dialog->isVisible()) {
+                driver.stop();
+                auto* list = dialog->findChild<QListWidget*>();
+                QVERIFY(list && list->count() == 1);
+                list->item(0)->setCheckState(Qt::Checked);
+                if (change == "edit") {
+                    editor.setPlainText("class Other:\n    pass\n");
+                }
+                dialog->accept();
+            }
+        });
+        driver.start(5);
+        generate->trigger();
+        auto& tasks = je::BackgroundTasks::instance();
+        QVERIFY(!tasks.active().isEmpty());
+        if (change == "cancel") {
+            tasks.cancel(tasks.active().last().id);
+            QTRY_VERIFY_WITH_TIMEOUT(tasks.active().isEmpty(), kTimeoutMs);
+            QVERIFY(driver.isActive());
+        } else {
+            QTRY_VERIFY_WITH_TIMEOUT(!driver.isActive(), kTimeoutMs);
+            QTRY_VERIFY_WITH_TIMEOUT(tasks.active().isEmpty(), kTimeoutMs);
+        }
+        if (change == "edit") {
+            QCOMPARE(editor.currentText(), QString("class Other:\n    pass\n"));
+            return;
+        }
+        if (change == "apply") {
+            QVERIFY(editor.currentText().endsWith("class Child(Parent):\n    def size(self, n):\n        return super().size(n)\n"));
+            editor.undo();
+        }
+        QCOMPARE(editor.currentText(), QString::fromUtf8(original));
+    }
+
     void typeMigrationAndOptionsHaveDistinctActions() {
         QTemporaryDir root;
         QWidget window;

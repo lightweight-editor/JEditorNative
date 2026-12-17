@@ -98,7 +98,6 @@ private:
     void finishRefactoring(const Job& job, const RefactorCommit& commit);
     void offerRopeInstall(const Job& job);
     RefactorRequest requestAtCaret(const QString& kind) const;
-    QString currentText(const QString& path) const;
 
     // 安全刪除與複製（RefactorFiles.cpp）/ Safe Delete and Copy (RefactorFiles.cpp).
     void safeDelete();
@@ -117,13 +116,10 @@ private:
     void pickInspection(bool configure);
     void startInspection(InspectionRequest request, CodeEditor* editor);
     void generateMethods(bool implement);
-    using BaseMethods = QList<std::pair<QString, MethodInfo>>;
-    void collectBaseMethods(CodeEditor* editor, bool implement);
-    void requestBaseMethods(CodeEditor* editor, int classLine, const QString& base, const std::shared_ptr<BaseMethods>& found,
-                            const std::function<void()>& done);
-    static BaseMethods filterMethods(const BaseMethods& found, QSet<QString> seen, bool implement);
-    void chooseMethods(CodeEditor* editor, int classLine, const BaseMethods& offered, bool implement);
-    void insertMethods(CodeEditor* editor, int classLine, const QList<MethodInfo>& methods, bool implement);
+    struct Generation;
+    void resolveBases(const std::shared_ptr<Generation>& job);
+    void prepareMethods(const std::shared_ptr<Generation>& job);
+    void chooseMethods(const std::shared_ptr<Generation>& job);
 
     QWidget* window_;
     Hooks hooks_;

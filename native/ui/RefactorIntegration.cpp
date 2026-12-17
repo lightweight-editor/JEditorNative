@@ -7,7 +7,6 @@
 #include "ui/RefactorDialogs.h"
 
 #include <QDir>
-#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QInputDialog>
@@ -88,14 +87,6 @@ void RefactorIntegration::addRefactorActions(QMenu* refactor) {
         [this] { extract(QStringLiteral("introduce_field"), tr("Introduce Field"), QStringLiteral("field")); });
     add(tr("Introduce Parameter…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_P), [this] { introduceParameter(); });
     add(tr("Inline…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_N), [this] { inlineSymbol(); });
-}
-
-QString RefactorIntegration::currentText(const QString& path) const {
-    if (CodeEditor* editor = hooks_.editorForPath(path)) {
-        return editor->currentText();
-    }
-    QFile file(path);
-    return file.open(QIODevice::ReadOnly) ? normalizeLineBreaks(QString::fromUtf8(file.readAll())) : QString();
 }
 
 RefactorRequest RefactorIntegration::requestAtCaret(const QString& kind) const {

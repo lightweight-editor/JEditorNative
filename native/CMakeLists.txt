@@ -233,6 +233,7 @@ add_library(jeditor_ui STATIC
     ui/RefactorJobs.cpp
     ui/RefactorFiles.cpp
     ui/RefactorCleanup.cpp
+    ui/RefactorGenerate.cpp
     ui/InspectionActions.cpp
     ui/MainWindowRefactor.cpp
     ui/AdaptiveStyle.cpp
