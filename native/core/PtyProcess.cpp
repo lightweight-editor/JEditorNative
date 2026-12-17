@@ -145,6 +145,9 @@ public:
         std::vector<char> attributes(attributeSize);
         STARTUPINFOEXW startup{};
         startup.StartupInfo.cb = sizeof(startup);
+        // 明確留下三個空控點，避免從啟動編輯器的測試器或管線複製標準輸入輸出。
+        // Leave all three handles explicitly null so ConPTY supplies them even with a redirected host.
+        startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         startup.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributes.data());
         if (!InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &attributeSize)) {
             return GetLastError();

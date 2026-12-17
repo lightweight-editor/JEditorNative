@@ -153,6 +153,19 @@ private slots:
         QVERIFY(!terminal.write("late"));
     }
 
+    void redirectedHostHandlesDoNotLeakIntoThePseudoconsole() {
+        // 啟動器可能只提供管線。讓子測試在這個環境中實際讀寫與調整 ConPTY 大小。
+        // A launcher may only provide pipes. Exercise actual ConPTY I/O and resizing in that environment.
+        QProcess host;
+        host.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
+            args->flags |= CREATE_NO_WINDOW;
+        });
+        host.start(QCoreApplication::applicationFilePath(), {"resizeAndUtf8InputReachTheConsole"});
+        QVERIFY2(host.waitForFinished(3 * kTimeoutMs), qPrintable(host.errorString()));
+        QCOMPARE(host.exitStatus(), QProcess::NormalExit);
+        QVERIFY2(host.exitCode() == 0, host.readAllStandardOutput().constData());
+    }
+
     void outputDrainsWhileTheReceiverIsBusy() {
         je::PtyProcess terminal;
         const QString name = QUuid::createUuid().toString(QUuid::WithoutBraces);
