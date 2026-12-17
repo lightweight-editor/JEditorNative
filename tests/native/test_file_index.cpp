@@ -87,6 +87,15 @@ private slots:
         QCOMPARE(index.files(), (QStringList{"README.md", "src/main.py", "src/qa/test_main.py"}));
     }
 
+    void linksToFilesOutsideTheProjectAreSkipped() {
+        QTemporaryDir dir;
+        touch(dir.filePath("app/test.py"));
+        const auto external = dir.filePath("private.py");
+        touch(external);
+        QVERIFY(QFile::link(external, dir.filePath("app/outside.lnk")));
+        QCOMPARE(je::scanProjectFiles(dir.filePath("app"), 10), QStringList{"test.py"});
+    }
+
     void theLimitStopsTheScan() {
         QTemporaryDir dir;
         for (int i = 0; i < 20; ++i) {

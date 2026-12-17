@@ -14,6 +14,8 @@ class QMenu;
 namespace je {
 
 class ProjectModel;
+struct ProjectFileChange;
+struct ProjectFileResult;
 
 /// 專案樹：檔案系統模型用到時才建立，右鍵選單提供 PyCharm 專案視窗常用的檔案操作。
 /// The project tree: the file system model is created on first use, and the context menu offers the
@@ -54,6 +56,7 @@ signals:
     /// 檔案或資料夾改名（或移動）/ A file or folder was renamed or moved.
     void pathRenamed(const QString& oldPath, const QString& newPath);
     void pathDeleted(const QString& path);
+    void reindexRequested();
     void message(const QString& text);
     /// 重構要求："copy"、"to_module"、"to_package"、"rename_module"、"move_module"、"safe_delete" / A refactoring request.
     void refactorRequested(const QString& kind, const QString& path);
@@ -68,7 +71,8 @@ private:
     QString selectedPath() const;
     QString directoryFor(const QString& path) const;
     void addCreateActions(QMenu* menu, const QString& directory);
-    void addPathActions(QMenu* menu, const QString& path);
+    void addPathActions(QMenu* menu, const QString& path, bool direct);
+    bool directPath(const QModelIndex& index) const;
     void addRefactorActions(QMenu* menu, const QString& path);
     bool handleRefactorKey(QKeyEvent* event, const QString& path);
     static bool isPythonModule(const QString& path);
@@ -79,8 +83,9 @@ private:
     void deletePath(const QString& path);
     void addFolderActions(QMenu* menu, const QString& path);
     void browseRoot();
-    void addToGitIgnore(const QString& path);
-    QString relativePath(const QString& path) const;
+    void submit(ProjectFileChange change);
+    void onChanged(const ProjectFileChange& change, const ProjectFileResult& result);
+    Q_SIGNAL void leavingProject();
 
     ProjectModel* model_ = nullptr;
     QComboBox* roots_ = nullptr;

@@ -202,6 +202,7 @@ void MainWindow::createDocks() {
     });
     connect(projectTree_, &ProjectView::pathRenamed, this, &MainWindow::onPathRenamed);
     connect(projectTree_, &ProjectView::pathDeleted, this, &MainWindow::onPathDeleted);
+    connect(projectTree_, &ProjectView::reindexRequested, fileIndex_, &FileIndex::refresh);
     connect(projectTree_, &ProjectView::message, this,
             [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
 

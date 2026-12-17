@@ -1,3 +1,4 @@
+#include "core/BackgroundTasks.h"
 #include "core/FileIndex.h"
 #include "core/Settings.h"
 #include "core/LspClient.h"
@@ -15,6 +16,7 @@
 #include <QContextMenuEvent>
 #include <QDialogButtonBox>
 #include <QFileSystemModel>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -70,6 +72,36 @@ QLineEdit* fieldWithPlaceholder(QWidget& panel, const QString& text) {
         }
     }
     return nullptr;
+}
+
+void submitNewFile(je::ProjectView* tree, const QString& requested, const QString& nextRoot) {
+    const auto pos = tree->viewport()->rect().bottomRight() - QPoint(5, 5);
+    QVERIFY(!tree->indexAt(pos).isValid());
+    bool submitted = false;
+    QTimer::singleShot(0, tree, [&] {
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        const auto close = qScopeGuard([menu] { menu->close(); });
+        auto* create = menuAction(menu, "New");
+        QVERIFY(create && create->menu());
+        auto* file = menuAction(create->menu(), "File…");
+        QVERIFY(file);
+        QTimer::singleShot(0, tree, [&] {
+            auto* name = tree->findChild<QInputDialog*>();
+            QVERIFY(name);
+            name->setTextValue(requested);
+            submitted = true;
+            name->accept();
+        });
+        file->trigger();
+        QVERIFY(!je::BackgroundTasks::instance().active().isEmpty());
+        if (!nextRoot.isEmpty()) {
+            tree->setProject(je::ProjectLayout(nextRoot));
+        }
+    });
+    QContextMenuEvent event(QContextMenuEvent::Mouse, pos, tree->viewport()->mapToGlobal(pos));
+    QApplication::sendEvent(tree->viewport(), &event);
+    QVERIFY(submitted);
 }
 
 }  // namespace
@@ -164,6 +196,21 @@ private slots:
         }
     }
 
+    void rootPickerDistinguishesFoldersWithTheSameName() {
+        const auto other = files_.filePath("outside/app");
+        QVERIFY(QDir().mkpath(other));
+        QVERIFY(project_.mark(other, je::FolderRole::Content));
+        auto* tree = new je::ProjectView;
+        std::unique_ptr<QWidget> panel(tree->createPanel());
+        tree->setProject(project_);
+        auto* roots = panel->findChild<QComboBox*>("ProjectRoots");
+        QVERIFY(roots);
+        QCOMPARE(roots->count(), 3);
+        QVERIFY(roots->itemText(0) != roots->itemText(2));
+        QCOMPARE(roots->itemText(1), QString("library"));
+        QCOMPARE(roots->itemData(2).toString(), other);
+    }
+
     void rootPickerSelectsOnlyAttachedFoldersAndProtectsExternalFiles() {
         je::MainWindow window;
         window.openProject(project_.root());
@@ -204,8 +251,12 @@ private slots:
         QVERIFY(marked);
         QCOMPARE(je::ProjectLayout::load(project_.root()).roleAt(attached), std::optional{je::FolderRole::Tests});
         QCOMPARE(roots->currentData().toString(), files_.filePath("library"));
-        tree->selectPath(files_.filePath("app/notes.txt"));
+        const auto primaryFile = files_.filePath("app/notes.txt");
+        tree->selectPath(primaryFile);
         QCOMPARE(roots->currentData().toString(), files_.filePath("app"));
+        QCOMPARE(model->filePath(tree->currentIndex()), primaryFile);
+        roots->setCurrentIndex(1);
+        QVERIFY(!tree->currentIndex().isValid() || model->filePath(tree->currentIndex()) != primaryFile);
     }
 
     void findInFilesSupportsSourcesTestsAndAbsoluteFolders() {
@@ -280,6 +331,49 @@ private slots:
         QTRY_COMPARE(list->count(), 1);
         QCOMPARE(list->item(0)->text(), QString("test_case.py"));
         popup->reject();
+    }
+
+    void projectMenuCannotCreateFilesOutsideTheSelectedRoot_data() {
+        QTest::addColumn<QString>("requested");
+        QTest::addColumn<bool>("safe");
+        QTest::addColumn<bool>("switchProject");
+        QTest::newRow("escape") << QString("../outside.txt") << false << false;
+        QTest::newRow("nested") << QString("new/nested.txt") << true << false;
+        QTest::newRow("switch") << QString("new/previous.txt") << true << true;
+    }
+
+    void projectMenuCannotCreateFilesOutsideTheSelectedRoot() {
+        QFETCH(QString, requested);
+        QFETCH(bool, safe);
+        QFETCH(bool, switchProject);
+        auto* tree = new je::ProjectView;
+        std::unique_ptr<QWidget> panel(tree->createPanel());
+        panel->resize(480, 500);
+        panel->show();
+        tree->setProject(project_);
+        QTRY_VERIFY(tree->isVisible());
+        QSignalSpy messages(tree, &je::ProjectView::message);
+        QSignalSpy opened(tree, &je::ProjectView::fileActivated);
+        QSignalSpy refresh(tree, &je::ProjectView::reindexRequested);
+        submitNewFile(tree, requested, switchProject ? files_.filePath("library") : QString());
+        if (switchProject) {
+            QTRY_VERIFY(je::BackgroundTasks::instance().active().isEmpty());
+            QVERIFY(opened.isEmpty() && messages.isEmpty() && refresh.isEmpty());
+            return;
+        }
+        QTRY_VERIFY(!messages.isEmpty() || !opened.isEmpty());
+        QVERIFY(!QFileInfo::exists(files_.filePath("outside.txt")));
+        if (safe) {
+            QCOMPARE(opened.size(), 1);
+            QCOMPARE(refresh.size(), 1);
+            const auto created = QDir(project_.root()).filePath(requested);
+            QCOMPARE(opened.first().first().toString(), created);
+            QVERIFY(QFileInfo::exists(created));
+        } else {
+            QVERIFY(opened.isEmpty());
+            QVERIFY(refresh.isEmpty());
+        }
+        QTRY_VERIFY(je::BackgroundTasks::instance().active().isEmpty());
     }
 
     void changingLayoutReinitializesUnsupportedServersWithOpenDocuments() {

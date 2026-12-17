@@ -1,26 +1,30 @@
 #include "ui/ProjectView.h"
 
+#include "core/BackgroundTasks.h"
 #include "core/LspTypes.h"
-#include "core/Settings.h"
+#include "core/ProjectFileChange.h"
 #include "core/ProjectLifecycle.h"
+#include "core/Settings.h"
 #include "ui/ProjectStructurePage.h"
 #include "ui/Theme.h"
 
 #include <QComboBox>
-
 #include <QContextMenuEvent>
 #include <QDesktopServices>
 #include <QDir>
-#include <QFile>
 #include <QFileInfo>
 #include <QFileSystemModel>
+#include <QFutureWatcher>
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
 #include <QProcess>
-#include <QSaveFile>
+#include <QThreadPool>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrentRun>
+
+#include <memory>
 
 namespace je {
 
@@ -57,6 +61,16 @@ private:
 };
 
 namespace {
+
+using Change = ProjectFileChange::Kind;
+using Outcome = ProjectFileResult::Outcome;
+
+// 同一檔案的樹狀操作依使用者提交順序執行，避免兩次新增互相覆蓋。
+// Serialize tree mutations so two queued creations cannot replace each other.
+class ProjectWriteQueue final : public QThreadPool {
+public:
+    ProjectWriteQueue() { setMaxThreadCount(1); }
+};
 
 bool isPythonFile(const QString& path) {
     const QString suffix = QFileInfo(path).suffix().toLower();
@@ -111,13 +125,22 @@ QWidget* ProjectView::createPanel() {
 }
 
 void ProjectView::setProject(const ProjectLayout& project) {
-    const auto previous = roots_->currentData();
+    if (project_.root() != project.root()) {
+        emit leavingProject();
+    }
+    const auto previous = project_.root() == project.root() ? roots_->currentData() : QVariant();
     project_ = project;
     const QSignalBlocker blocker(roots_);
     roots_->clear();
-    for (const auto& path : project.roots()) {
+    const auto paths = project.roots();
+    QHash<QString, int> counts;
+    for (const auto& path : paths) {
+        ++counts[QFileInfo(path).fileName().toCaseFolded()];
+    }
+    for (const auto& path : paths) {
         const auto name = QFileInfo(path).fileName();
-        roots_->addItem(name.isEmpty() ? path : name, path);
+        const bool showPath = name.isEmpty() || counts.value(name.toCaseFolded()) > 1;
+        roots_->addItem(showPath ? QDir::toNativeSeparators(path) : name, path);
         roots_->setItemData(roots_->count() - 1, QDir::toNativeSeparators(path), Qt::ToolTipRole);
     }
     roots_->setVisible(roots_->count() > 1);
@@ -152,6 +175,11 @@ void ProjectView::browseRoot() {
     roots_->setToolTip(QDir::toNativeSeparators(path));
     const auto index = model_->setRootPath(path);
     const bool available = index.isValid() && pathKey(model_->filePath(index)) == pathKey(path);
+    if (!available || rootIndex() != index) {
+        // 切換根目錄後，Del 或 F2 不能操作剛剛隱藏的選取項目。
+        // Del and F2 must never act on an invisible selection from the previous root.
+        selectionModel()->clear();
+    }
     setVisible(available);
     if (available) {
         setRootIndex(index);
@@ -177,8 +205,17 @@ QString ProjectView::directoryFor(const QString& path) const {
     return info.isDir() ? info.absoluteFilePath() : info.absolutePath();
 }
 
-QString ProjectView::relativePath(const QString& path) const {
-    return QDir(root()).relativeFilePath(path);
+bool ProjectView::directPath(const QModelIndex& index) const {
+    for (auto item = index.isValid() ? index : rootIndex(); item.isValid(); item = item.parent()) {
+        const auto info = model_->fileInfo(item);
+        if (info.isSymLink() || info.isJunction() || info.isShortcut()) {
+            return false;
+        }
+        if (item == rootIndex()) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void ProjectView::selectPath(const QString& path) {
@@ -236,12 +273,14 @@ void ProjectView::contextMenuEvent(QContextMenuEvent* event) {
         return;
     }
     QMenu menu(this);
-    if (project_.inPrimaryRoot(path)) {
+    const bool direct = directPath(index);
+    const bool writable = direct && project_.inPrimaryRoot(path);
+    if (writable) {
         addCreateActions(&menu, directoryFor(path));
         menu.addSeparator();
     }
-    addPathActions(&menu, path);
-    if (menuExtender_ && project_.inPrimaryRoot(path)) {
+    addPathActions(&menu, path, direct);
+    if (menuExtender_ && writable) {
         menuExtender_(&menu, path);
     }
     menu.exec(event->globalPos());
@@ -254,7 +293,7 @@ void ProjectView::addCreateActions(QMenu* menu, const QString& directory) {
     create->addAction(tr("Directory…"), this, [this, directory] { createDirectory(directory); });
 }
 
-void ProjectView::addPathActions(QMenu* menu, const QString& path) {
+void ProjectView::addPathActions(QMenu* menu, const QString& path, bool direct) {
     const QFileInfo info(path);
     const bool isRoot = pathKey(path) == pathKey(root());
     if (info.isFile() && isPythonFile(path)) {
@@ -273,13 +312,13 @@ void ProjectView::addPathActions(QMenu* menu, const QString& path) {
         menu->addAction(tr("Open in Browser"), this, [path] { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
     }
     menu->addSeparator();
-    if (!isRoot && project_.inPrimaryRoot(path)) {
+    if (!isRoot && direct && project_.inPrimaryRoot(path)) {
         addRefactorActions(menu, path);
         menu->addAction(tr("Rename…"), this, [this, path] { renamePath(path); });
         menu->addAction(tr("Delete…"), this, [this, path] { deletePath(path); });
-        menu->addAction(tr("Add to .gitignore"), this, [this, path] { addToGitIgnore(path); });
+        menu->addAction(tr("Add to .gitignore"), this, [this, path] { submit({Change::Ignore, path}); });
     }
-    if (info.isDir() && !isRoot) {
+    if (info.isDir() && !isRoot && direct) {
         addFolderActions(menu, path);
     }
 }
@@ -353,7 +392,13 @@ bool ProjectView::event(QEvent* event) {
 void ProjectView::keyPressEvent(QKeyEvent* event) {
     const QString path = selectedPath();
     if (!path.isEmpty() && pathKey(path) != pathKey(root())) {
-        if (project_.inPrimaryRoot(path) && handleRefactorKey(event, path)) {
+        const auto key = event->key();
+        const bool changesFiles = key == Qt::Key_F2 || key == Qt::Key_F5 || key == Qt::Key_F6 || key == Qt::Key_Delete;
+        if (changesFiles && (!project_.inPrimaryRoot(path) || !directPath(currentIndex()))) {
+            event->accept();
+            return;
+        }
+        if (handleRefactorKey(event, path)) {
             return;
         }
         // Shift+Enter 在旁邊的分割群組開檔（PyCharm 的 Open in Right Split）
@@ -361,10 +406,6 @@ void ProjectView::keyPressEvent(QKeyEvent* event) {
         const bool enter = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
         if (enter && event->modifiers() == Qt::ShiftModifier && QFileInfo(path).isFile()) {
             emit splitOpenRequested(path);
-            return;
-        }
-        if (!project_.inPrimaryRoot(path)) {
-            QTreeView::keyPressEvent(event);
             return;
         }
         if (event->key() == Qt::Key_Delete && event->modifiers() == Qt::NoModifier) {
@@ -389,19 +430,7 @@ void ProjectView::createFile(const QString& directory, const QString& suffix) {
     if (!suffix.isEmpty() && QFileInfo(name).suffix().isEmpty()) {
         name += u'.' + suffix;
     }
-    const QString path = QDir(directory).filePath(name);
-    if (QFileInfo::exists(path)) {
-        QMessageBox::warning(this, title, tr("%1 already exists.").arg(name));
-        return;
-    }
-    QDir().mkpath(QFileInfo(path).absolutePath());
-    QSaveFile file(path);
-    const QByteArray content = initialContent(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(content) != content.size() || !file.commit()) {
-        QMessageBox::warning(this, title, tr("Could not create %1: %2").arg(name, file.errorString()));
-        return;
-    }
-    emit fileActivated(path);
+    submit({Change::NewFile, directory, name, initialContent(name)});
 }
 
 QByteArray ProjectView::initialContent(const QString& path) const {
@@ -426,47 +455,30 @@ void ProjectView::createDirectory(const QString& directory) {
     if (name.isEmpty()) {
         return;
     }
-    if (!QDir(directory).mkpath(name)) {
-        QMessageBox::warning(this, tr("New Directory"), tr("Could not create %1.").arg(name));
-        return;
-    }
-    selectPath(QDir(directory).filePath(name));
+    submit({Change::NewDirectory, directory, name});
 }
 
 void ProjectView::renamePath(const QString& path) {
     const QFileInfo info(path);
+    const auto modified = info.lastModified();
     bool accepted = false;
     const QString name =
         QInputDialog::getText(this, tr("Rename"), tr("New name:"), QLineEdit::Normal, info.fileName(), &accepted).trimmed();
     if (!accepted || name.isEmpty() || name == info.fileName()) {
         return;
     }
-    const QString target = info.dir().filePath(name);
-    if (QFileInfo::exists(target)) {
-        QMessageBox::warning(this, tr("Rename"), tr("%1 already exists.").arg(name));
-        return;
-    }
-    if (!QDir().rename(path, target)) {
-        QMessageBox::warning(this, tr("Rename"), tr("Could not rename %1.").arg(info.fileName()));
-        return;
-    }
-    emit pathRenamed(info.absoluteFilePath(), QFileInfo(target).absoluteFilePath());
-    selectPath(target);
+    submit({Change::Rename, path, name, {}, modified});
 }
 
 void ProjectView::deletePath(const QString& path) {
     const QFileInfo info(path);
+    const auto modified = info.lastModified();
     const QString question = info.isDir() ? tr("Move the folder %1 and everything in it to the Recycle Bin?")
                                           : tr("Move %1 to the Recycle Bin?");
     if (QMessageBox::question(this, tr("Delete"), question.arg(info.fileName())) != QMessageBox::Yes) {
         return;
     }
-    // 移到資源回收筒而不是直接刪除，按錯還救得回來 / To the Recycle Bin rather than gone, so a slip can be undone.
-    if (!QFile::moveToTrash(path)) {
-        QMessageBox::warning(this, tr("Delete"), tr("Could not delete %1.").arg(info.fileName()));
-        return;
-    }
-    emit pathDeleted(info.absoluteFilePath());
+    submit({Change::Trash, path, {}, {}, modified});
 }
 
 void ProjectView::addFolderActions(QMenu* menu, const QString& path) {
@@ -497,28 +509,65 @@ void ProjectView::addFolderActions(QMenu* menu, const QString& path) {
     }
 }
 
-void ProjectView::addToGitIgnore(const QString& path) {
-    const QString ignorePath = QDir(root()).filePath(QStringLiteral(".gitignore"));
-    QFile existing(ignorePath);
-    QByteArray content;
-    if (existing.exists() && existing.open(QIODevice::ReadOnly)) {
-        content = existing.readAll();
-        existing.close();
-    }
-    QString entry = u'/' + relativePath(path);
-    if (QFileInfo(path).isDir()) {
-        entry += u'/';
-    }
-    if (!content.isEmpty() && !content.endsWith('\n')) {
-        content.append('\n');
-    }
-    content.append(entry.toUtf8()).append('\n');
-    QSaveFile file(ignorePath);
-    if (!file.open(QIODevice::WriteOnly) || file.write(content) != content.size() || !file.commit()) {
-        QMessageBox::warning(this, tr("Add to .gitignore"), tr("Could not write .gitignore: %1").arg(file.errorString()));
+void ProjectView::submit(ProjectFileChange change) {
+    static ProjectWriteQueue queue;
+    QThreadPool* pool = &queue;
+    auto* job = new QFutureWatcher<ProjectFileResult>(this);
+    const auto cancel = std::make_shared<std::atomic_bool>(false);
+    const auto stop = [cancel] { cancel->store(true); };
+    connect(job, &QObject::destroyed, stop);
+    connect(this, &ProjectView::leavingProject, job, [this, job, stop] {
+        stop();
+        job->disconnect(this);
+    });
+    BackgroundTasks::instance().watch(job, tr("Updating project files…"), stop);
+    connect(job, &QFutureWatcherBase::finished, job, &QObject::deleteLater);
+    connect(job, &QFutureWatcherBase::finished, this, [this, job, change] { onChanged(change, job->result()); });
+    job->setFuture(QtConcurrent::run(pool, [project = project_, change, cancel] {
+        return changeProjectFile(project, change, *cancel);
+    }));
+}
+
+void ProjectView::onChanged(const ProjectFileChange& change, const ProjectFileResult& result) {
+    if (result.outcome != Outcome::Applied) {
+        switch (result.outcome) {
+        case Outcome::UnsafePath:
+            emit message(tr("Choose a name inside the selected folder. Links cannot be modified."));
+            break;
+        case Outcome::AlreadyExists:
+            emit message(tr("%1 already exists.").arg(change.name));
+            break;
+        case Outcome::Changed:
+            emit message(tr("The file changed on disk. Refresh the project and try again."));
+            break;
+        case Outcome::Failed:
+            emit message(result.detail.isEmpty() ? tr("Could not update %1.").arg(QDir::toNativeSeparators(change.path))
+                                                 : result.detail);
+            break;
+        default: break;
+        }
         return;
     }
-    emit message(tr("Added %1 to .gitignore").arg(entry));
+    switch (change.kind) {
+    case Change::NewFile:
+        emit reindexRequested();
+        emit fileActivated(result.destination);
+        break;
+    case Change::NewDirectory:
+        selectPath(result.destination);
+        break;
+    case Change::Rename:
+        emit pathRenamed(change.path, result.destination);
+        selectPath(result.destination);
+        break;
+    case Change::Trash:
+        emit pathDeleted(change.path);
+        break;
+    case Change::Ignore:
+        emit reindexRequested();
+        emit message(tr("Added %1 to .gitignore").arg(result.detail));
+        break;
+    }
 }
 
 }  // namespace je
