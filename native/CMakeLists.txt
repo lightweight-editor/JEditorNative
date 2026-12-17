@@ -145,6 +145,8 @@ add_library(jeditor_ui STATIC
     ui/EditorGit.cpp
     ui/CompareDialog.cpp
     ui/DiffView.cpp
+    ui/ChangeTreeModel.cpp
+    ui/CommitLists.cpp
     ui/CommitPanel.cpp
     ui/GitIntegration.cpp
     ui/MainWindow.cpp

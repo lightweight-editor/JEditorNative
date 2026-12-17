@@ -2,11 +2,14 @@
 
 #include "core/GitRepository.h"
 #include "core/Settings.h"
+#include "ui/ChangeTreeModel.h"
 #include "ui/Theme.h"
 
 #include <QCheckBox>
 #include <QFile>
-#include <QFileInfo>
+#include <QComboBox>
+#include <QDir>
+#include <QLineEdit>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -18,7 +21,7 @@
 #include <QShortcut>
 #include <QSplitter>
 #include <QToolButton>
-#include <QTreeWidget>
+#include <QTreeView>
 #include <QVBoxLayout>
 
 namespace je {
@@ -29,14 +32,8 @@ constexpr char kMessageHistoryKey[] = "git/commitMessages";
 constexpr int kMessageHistoryLimit = 20;
 constexpr int kMessageMenuWidth = 80;
 
-constexpr int kEntryRole = Qt::UserRole + 1;
-constexpr int kNameColumn = 0;
-constexpr int kDirectoryColumn = 1;
 constexpr int kMessageStretch = 1;
 constexpr int kTreeStretch = 3;
-// PyCharm 用來標示未納入版本控制檔案的紅棕色 / The red-brown PyCharm uses for unversioned files.
-const QColor kUnversionedColor(0xd1, 0x67, 0x5a);
-
 QByteArray nulJoined(const QStringList& paths) {
     QByteArray bytes;
     for (const QString& path : paths) {
@@ -56,21 +53,51 @@ QStringList pathsOf(const QList<GitFileStatus>& files) {
     return paths;
 }
 
-QColor colourFor(const GitFileStatus& file) {
-    const Theme& theme = currentTheme();
-    if (file.conflicted) {
-        return theme.errorUnderline;
+QString rollbackFiles(const GitContext& ctx, const QList<GitFileStatus>& files, GitRepository::Checkpoint checkpoint) {
+    const auto current = readGitSnapshot(ctx);
+    const auto stale = QCoreApplication::translate("CommitPanel", "Changes have moved. Review the selection again.");
+    if (!current.error.isEmpty() || current.status.headOid != checkpoint.head ||
+        current.status.branch != checkpoint.branch || current.operation != checkpoint.operation) {
+        return stale;
     }
-    if (file.untracked) {
-        return kUnversionedColor;
+    QHash<QString, GitFileStatus> live;
+    for (const auto& file : current.status.files) {
+        live.insert(file.path, file);
     }
-    if (file.isAdded()) {
-        return theme.vcsAdded.lighter();
+    QList<GitFileStatus> restore;
+    QList<GitFileStatus> unstage;
+    QStringList trash;
+    for (const auto& file : files) {
+        const auto found = live.value(file.path);
+        if (found.path != file.path || found.originalPath != file.originalPath || found.untracked != file.untracked ||
+            found.index != file.index || found.worktree != file.worktree || file.conflicted || file.path.endsWith(u'/')) {
+            return stale;
+        }
+        if (file.untracked) {
+            trash.append(file.path);
+        } else {
+            (file.isAdded() ? unstage : restore).append(file);
+        }
     }
-    if (file.index == 'D' || file.worktree == 'D') {
-        return theme.mutedForeground;
+    for (const auto* group : {&restore, &unstage}) {
+        if (group->isEmpty()) {
+            continue;
+        }
+        QStringList args{"--literal-pathspecs", "restore", "--staged", "--pathspec-from-file=-", "--pathspec-file-nul"};
+        if (group == &restore) {
+            args << "--source=HEAD" << "--worktree";
+        }
+        const auto result = runGitWorker(ctx, args, nulJoined(pathsOf(*group)));
+        if (!result.ok) {
+            return result.error;
+        }
     }
-    return theme.infoUnderline;
+    for (const auto& path : trash) {
+        if (ctx.cancelled->load() || !QFile::moveToTrash(QDir(ctx.root).filePath(path))) {
+            return QCoreApplication::translate("CommitPanel", "Could not move to the recycle bin:\n%1").arg(path);
+        }
+    }
+    return {};
 }
 
 // 進行中的操作對應的 git 子命令 / The git subcommand of an operation in progress.
@@ -94,25 +121,35 @@ QString operationCommand(GitOperation operation) {
 
 CommitPanel::CommitPanel(GitRepository* repository, QWidget* parent) : QWidget(parent), repository_(repository) {
     buildUi();
+    connect(repository_, &GitRepository::rootChanged, this, &CommitPanel::resetProject);
     connect(repository_, &GitRepository::statusChanged, this, &CommitPanel::rebuild);
-    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &CommitPanel::rebuild);
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, [this] { tree_->viewport()->update(); });
     rebuild();
 }
 
 void CommitPanel::buildUi() {
-    tree_ = new QTreeWidget(this);
-    tree_->setColumnCount(2);
+    tree_ = new QTreeView(this);
+    tree_->setObjectName("commitChanges");
+    model_ = new ChangeTreeModel(tree_);
+    tree_->setModel(model_);
     tree_->setHeaderHidden(true);
     tree_->setUniformRowHeights(true);
     tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    tree_->setSelectionBehavior(QAbstractItemView::SelectRows);
     tree_->setContextMenuPolicy(Qt::CustomContextMenu);
     tree_->header()->setStretchLastSection(true);
-    tree_->header()->setSectionResizeMode(kNameColumn, QHeaderView::ResizeToContents);
-    connect(tree_, &QTreeWidget::itemChanged, this, &CommitPanel::onItemChanged);
-    connect(tree_, &QTreeWidget::itemActivated, this, &CommitPanel::onActivated);
-    connect(tree_, &QTreeWidget::customContextMenuRequested, this, &CommitPanel::showContextMenu);
+    tree_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    tree_->header()->setResizeContentsPrecision(100);
+    connect(tree_, &QTreeView::activated, this, &CommitPanel::onActivated);
+    connect(tree_, &QTreeView::customContextMenuRequested, this, &CommitPanel::showContextMenu);
+    connect(model_, &ChangeTreeModel::dataChanged, this, [this] {
+        if (rebuilding_) {
+            rebuild();
+        }
+    });
 
     message_ = new QPlainTextEdit(this);
+    message_->setObjectName("commitMessage");
     message_->setPlaceholderText(tr("Commit Message"));
     // PyCharm：Ctrl+M 列出之前的提交訊息 / PyCharm: Ctrl+M lists earlier commit messages.
     auto* historyShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_M), message_);
@@ -135,6 +172,11 @@ void CommitPanel::buildUi() {
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addWidget(buildOperationBar());
+    layout->addWidget(buildListBar());
+    tree_->installEventFilter(this);
+    list_->installEventFilter(this);
+    filter_->installEventFilter(this);
+    message_->installEventFilter(this);
     layout->addWidget(splitter, 1);
     layout->addWidget(buildCommitRow());
 }
@@ -160,6 +202,7 @@ QWidget* CommitPanel::buildCommitRow() {
     amend_ = new QCheckBox(tr("Amend"), row);
     commitButton_ = new QPushButton(tr("Commit"), row);
     commitPushButton_ = new QPushButton(tr("Commit and Push…"), row);
+    commitButton_->setObjectName("commitButton");
     commitButton_->setDefault(true);
     connect(commitButton_, &QPushButton::clicked, this, [this] { commit(false); });
     connect(commitPushButton_, &QPushButton::clicked, this, [this] { commit(true); });
@@ -180,52 +223,6 @@ void CommitPanel::focusMessage() {
     message_->setFocus();
 }
 
-void CommitPanel::rebuild() {
-    rebuilding_ = true;
-    tree_->clear();
-    files_ = repository_->status().files;
-    QList<int> changes;
-    QList<int> unversioned;
-    QList<int> conflicts;
-    for (int i = 0; i < files_.size(); ++i) {
-        const GitFileStatus& file = files_[i];
-        (file.conflicted ? conflicts : file.untracked ? unversioned : changes).append(i);
-    }
-    for (const auto& [group, files] : {std::pair{Group::Conflicts, &conflicts}, std::pair{Group::Changes, &changes},
-                                       std::pair{Group::Unversioned, &unversioned}}) {
-        if (!files->isEmpty()) {
-            addGroup(group, *files)->setExpanded(true);
-        }
-    }
-    rebuilding_ = false;
-    updateOperationBar();
-    const bool valid = repository_->isValid();
-    commitButton_->setEnabled(valid);
-    commitPushButton_->setEnabled(valid);
-}
-
-QTreeWidgetItem* CommitPanel::addGroup(Group group, const QList<int>& indexes) {
-    const QString title = group == Group::Changes       ? tr("Changes")
-                          : group == Group::Unversioned ? tr("Unversioned Files")
-                                                        : tr("Conflicts");
-    auto* header = new QTreeWidgetItem(tree_, {title, tr("%n file(s)", nullptr, static_cast<int>(indexes.size()))});
-    header->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable | Qt::ItemIsAutoTristate);
-    // 預設只勾選已追蹤的變更，和 PyCharm 一樣 / Only tracked changes are ticked by default, as in PyCharm.
-    const bool defaultChecked = group == Group::Changes;
-    for (const int index : indexes) {
-        const GitFileStatus& file = files_[index];
-        const QFileInfo info(file.path.endsWith(u'/') ? file.path.chopped(1) : file.path);
-        auto* item = new QTreeWidgetItem(header, {info.fileName(), info.path() == QStringLiteral(".") ? QString() : info.path()});
-        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsUserCheckable);
-        item->setData(kNameColumn, kEntryRole, index);
-        item->setForeground(kNameColumn, colourFor(file));
-        item->setForeground(kDirectoryColumn, currentTheme().mutedForeground);
-        item->setToolTip(kNameColumn, file.originalPath.isEmpty() ? file.path : file.originalPath + QStringLiteral(" → ") + file.path);
-        item->setCheckState(kNameColumn, userChecks_.value(file.path, defaultChecked) ? Qt::Checked : Qt::Unchecked);
-    }
-    return header;
-}
-
 void CommitPanel::updateOperationBar() {
     const QString command = operationCommand(repository_->operation());
     operationBar_->setVisible(!command.isEmpty());
@@ -234,22 +231,12 @@ void CommitPanel::updateOperationBar() {
     }
 }
 
-void CommitPanel::onItemChanged(QTreeWidgetItem* item) {
-    const QVariant entry = item->data(kNameColumn, kEntryRole);
-    if (rebuilding_ || !entry.isValid()) {
+void CommitPanel::onActivated(const QModelIndex& index) {
+    const auto file = model_->file(index);
+    if (file.path.isEmpty()) {
         return;
     }
-    userChecks_.insert(files_.value(entry.toInt()).path, item->checkState(kNameColumn) == Qt::Checked);
-}
-
-void CommitPanel::onActivated(QTreeWidgetItem* item) {
-    const QVariant entry = item->data(kNameColumn, kEntryRole);
-    if (!entry.isValid()) {
-        return;
-    }
-    const GitFileStatus file = files_.value(entry.toInt());
-    const QString path = repository_->absolutePath(file.path);
-    // 未納入版本控制的檔案沒有差異可看，直接開檔 / An unversioned file has no diff, so it is opened.
+    const auto path = repository_->absolutePath(file.path);
     if (file.untracked) {
         emit openFileRequested(path);
     } else {
@@ -257,102 +244,113 @@ void CommitPanel::onActivated(QTreeWidgetItem* item) {
     }
 }
 
-QList<GitFileStatus> CommitPanel::entries(bool checkedOnly) const {
-    QList<GitFileStatus> result;
-    for (int group = 0; group < tree_->topLevelItemCount(); ++group) {
-        const QTreeWidgetItem* header = tree_->topLevelItem(group);
-        for (int child = 0; child < header->childCount(); ++child) {
-            const QTreeWidgetItem* item = header->child(child);
-            if (!checkedOnly || item->checkState(kNameColumn) == Qt::Checked) {
-                result.append(files_.value(item->data(kNameColumn, kEntryRole).toInt()));
-            }
-        }
-    }
-    return result;
+QList<GitSelection> CommitPanel::selections(bool checkedOnly) const {
+    return model_->selection(checkedOnly ? QModelIndexList{} : tree_->selectionModel()->selectedRows(), checkedOnly);
 }
 
 QList<GitFileStatus> CommitPanel::selectedEntries() const {
-    QList<GitFileStatus> result;
-    for (const QTreeWidgetItem* item : tree_->selectedItems()) {
-        const QVariant entry = item->data(kNameColumn, kEntryRole);
-        if (entry.isValid()) {
-            result.append(files_.value(entry.toInt()));
-        }
-    }
-    return result;
+    return model_->entries(tree_->selectionModel()->selectedRows());
 }
 
 void CommitPanel::showContextMenu(const QPoint& position) {
-    const QList<GitFileStatus> selected = selectedEntries();
-    if (selected.isEmpty()) {
+    const auto selected = selectedEntries();
+    if (!canOperate() || selected.isEmpty()) {
         return;
     }
     QMenu menu(this);
-    menu.addAction(tr("Show Diff"), this, [this] { onActivated(tree_->currentItem()); });
+    menu.addAction(tr("Show Diff"), this, [this] { onActivated(tree_->currentIndex()); });
     menu.addAction(tr("Jump to Source"), this, [this, selected] {
         emit openFileRequested(repository_->absolutePath(selected.first().path));
     });
     menu.addSeparator();
+    menu.addAction(tr("Move to Another Changelist…\tAlt+Shift+M"), this, [this] { moveSelection(); });
+    if (selected.size() == 1 && !selected.first().untracked) {
+        const auto& path = selected.first().path;
+        menu.addAction(tr("Move Lines to Another Changelist…"), this, [this, path] { moveChangedLines(path); });
+        if (!lists_.file(path).hunks.isEmpty()) {
+            menu.addAction(tr("Move Entire File…"), this, [this] { moveSelection(true); });
+        }
+    }
+    menu.addSeparator();
     menu.addAction(tr("Rollback…"), this, [this, selected] { rollback(selected); });
     menu.addAction(tr("Add to VCS"), this, [this, selected] { addToVcs(selected); });
     menu.addAction(tr("Add to .gitignore"), this, [this, selected] { addToGitignore(selected); });
+    connect(repository_, &GitRepository::rootChanged, &menu, &QMenu::close);
     menu.exec(tree_->viewport()->mapToGlobal(position));
 }
 
-void CommitPanel::commit(bool push) {
-    if (!repository_->prepareWrite(this, saveAll_, [this, push] { commit(push); })) {
+GitCommitRequest CommitPanel::request(bool stageOnly) const {
+    const auto& status = repository_->status();
+    return {status.headOid, status.branch, selections(!stageOnly), message_->toPlainText().trimmed(),
+            amend_->isChecked(), signOff_->isChecked(), stageOnly};
+}
+
+void CommitPanel::commit(bool push, bool stageOnly) {
+    if (!canOperate() || repository_->operation() != GitOperation::None) {
         return;
     }
-    const QString text = message_->toPlainText().trimmed();
-    if (text.isEmpty()) {
+    const auto pending = request(stageOnly);
+    if (!stageOnly && pending.message.isEmpty()) {
         emit message(tr("Enter a commit message"));
         message_->setFocus();
         return;
     }
-    const QStringList paths = pathsOf(entries(true));
-    if (paths.isEmpty() && !amend_->isChecked()) {
+    if (pending.files.isEmpty() && (stageOnly || !pending.amend)) {
         emit message(tr("Select the files to commit"));
         return;
     }
-    if (paths.isEmpty()) {
-        runCommit({}, text, push);
+    if (!repository_->prepareWrite(this, saveAll_, [this, push, pending, list = visibleList()] {
+            if (list != visibleList() || pending != request(pending.stageOnly)) {
+                emit message(tr("Selection changed while saving. Review and retry."));
+                return;
+            }
+            commit(push, pending.stageOnly);
+        })) {
         return;
     }
-    repository_->runCommand(tr("Add"), {QStringLiteral("add"), QStringLiteral("-A"), QStringLiteral("--pathspec-from-file=-"),
-                                        QStringLiteral("--pathspec-file-nul")},
-                            nulJoined(paths), [this, paths, text, push](bool ok) {
-                                if (ok) {
-                                    runCommit(paths, text, push);
-                                }
-                            });
+    running_ = true;
+    updateControls();
+    auto result = std::make_shared<GitCommitResult>();
+    repository_->runTask(GitRepository::Lane::Write, this, [pending, result](const GitContext& ctx) {
+        *result = applyGitSelection(ctx, pending);
+    }, [this, push, pending, result] { completed(pending, *result, push); });
 }
 
-void CommitPanel::runCommit(const QStringList& paths, const QString& text, bool push) {
-    QStringList arguments{QStringLiteral("commit"), QStringLiteral("-m"), text};
-    if (amend_->isChecked()) {
-        arguments.append(QStringLiteral("--amend"));
+void CommitPanel::completed(const GitCommitRequest& pending, const GitCommitResult& result, bool push) {
+    running_ = false;
+    const auto title = pending.stageOnly ? tr("Add to VCS") : tr("Commit");
+    if (!result.output.isEmpty()) {
+        emit repository_->log(result.output);
     }
-    // 合併或變基進行中，git 不允許只提交部分檔案；這時提交整個索引
-    // Git refuses a partial commit during a merge or rebase, so the whole index is committed then.
-    QByteArray stdinData;
-    if (!paths.isEmpty() && repository_->operation() == GitOperation::None) {
-        arguments.append({QStringLiteral("--pathspec-from-file=-"), QStringLiteral("--pathspec-file-nul")});
-        stdinData = nulJoined(paths);
+    emit repository_->commandFinished(result.ok, title, result.output);
+    repository_->scheduleRefresh();
+    if (!result.ok) {
+        emit message(result.output);
+        updateControls();
+        return;
     }
-    repository_->runCommand(tr("Commit"), arguments, stdinData, [this, push](bool ok) {
-        if (!ok) {
-            emit message(tr("Commit failed; see the Log panel"));
-            return;
+    if (result.committed) {
+        for (const auto& patch : result.remaining) {
+            for (const auto& item : pending.files) {
+                if (item.path == patch.path && lists_.afterCommit(patch, item.hunks)) {
+                    saveLists();
+                }
+            }
         }
-        rememberMessage(message_->toPlainText().trimmed());
-        message_->clear();
+        rememberMessage(pending.message);
+        if (pending.message == message_->toPlainText().trimmed()) {
+            message_->clear();
+        }
         amend_->setChecked(false);
-        userChecks_.clear();
         emit message(tr("Committed"));
         if (push) {
             emit pushRequested();
         }
-    });
+    }
+    // 等最新狀態回來才允許再次送出相同的勾選。
+    // Keep submission disabled until the refreshed status replaces the previous selection.
+    rebuilding_ = true;
+    updateControls();
 }
 
 void CommitPanel::rememberMessage(const QString& text) {
@@ -386,68 +384,84 @@ void CommitPanel::toggleAmend() {
 }
 
 void CommitPanel::rollback(const QList<GitFileStatus>& files) {
-    const QMessageBox::StandardButton answer = QMessageBox::question(
-        this, tr("Rollback"),
-        tr("Roll back the changes in %n file(s)? Local changes are lost; unversioned files go to the recycle bin.", nullptr,
-           static_cast<int>(files.size())));
-    if (answer != QMessageBox::Yes) {
+    if (files.isEmpty() || !canOperate()) {
         return;
     }
-    QList<GitFileStatus> restore;
-    QList<GitFileStatus> unstage;
-    QStringList failed;
-    for (const GitFileStatus& file : files) {
-        if (file.untracked) {
-            if (!QFile::moveToTrash(repository_->absolutePath(file.path))) {
-                failed.append(file.path);
-            }
-        } else {
-            // 新加入的檔案只退出索引，檔案本身留著 / A newly added file only leaves the index; the file stays.
-            (file.isAdded() ? unstage : restore).append(file);
+    for (const auto& file : files) {
+        if (!lists_.file(file.path).hunks.isEmpty()) {
+            emit message(tr("This file spans changelists. Use Rollback Lines in the editor."));
+            return;
         }
     }
-    const QStringList pathspec{QStringLiteral("--pathspec-from-file=-"), QStringLiteral("--pathspec-file-nul")};
-    if (!restore.isEmpty()) {
-        repository_->runCommand(tr("Rollback"),
-                                QStringList{QStringLiteral("restore"), QStringLiteral("--source=HEAD"), QStringLiteral("--staged"),
-                                            QStringLiteral("--worktree")} + pathspec,
-                                nulJoined(pathsOf(restore)));
+    const auto checkpoint = repository_->checkpoint();
+    const auto answer = QMessageBox::question(this, tr("Rollback"),
+        tr("Roll back the changes in %n file(s)? Local changes are lost; unversioned files go to the recycle bin.", nullptr,
+           static_cast<int>(files.size())), QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer != QMessageBox::Yes || checkpoint != repository_->checkpoint()) {
+        return;
     }
-    if (!unstage.isEmpty()) {
-        repository_->runCommand(tr("Rollback"), QStringList{QStringLiteral("restore"), QStringLiteral("--staged")} + pathspec,
-                                nulJoined(pathsOf(unstage)));
-    }
-    if (!failed.isEmpty()) {
-        QMessageBox::warning(this, tr("Rollback"), tr("Could not move to the recycle bin:\n%1").arg(failed.join(u'\n')));
-    }
-    repository_->scheduleRefresh();
+    auto error = std::make_shared<QString>();
+    repository_->runTask(GitRepository::Lane::Write, this, [files, checkpoint, error](const GitContext& ctx) {
+        *error = rollbackFiles(ctx, files, checkpoint);
+    }, [this, error] {
+        if (!error->isEmpty()) {
+            emit message(*error);
+        }
+        repository_->scheduleRefresh();
+    });
 }
 
 void CommitPanel::addToVcs(const QList<GitFileStatus>& files) {
-    repository_->runCommand(tr("Add to VCS"), {QStringLiteral("add"), QStringLiteral("--pathspec-from-file=-"),
-                                               QStringLiteral("--pathspec-file-nul")},
+    if (files.isEmpty() || !canOperate()) {
+        return;
+    }
+    if (repository_->operation() == GitOperation::None) {
+        commit(false, true);
+        return;
+    }
+    for (const auto& file : files) {
+        if (!lists_.file(file.path).hunks.isEmpty()) {
+            emit message(tr("Finish the current Git operation before staging individual changes."));
+            return;
+        }
+    }
+    repository_->runCommand(tr("Add to VCS"), {"--literal-pathspecs", "add", "--pathspec-from-file=-", "--pathspec-file-nul"},
                             nulJoined(pathsOf(files)));
 }
 
 void CommitPanel::addToGitignore(const QList<GitFileStatus>& files) {
-    const QString path = repository_->absolutePath(QStringLiteral(".gitignore"));
-    QFile existing(path);
-    QByteArray content = existing.open(QIODevice::ReadOnly) ? existing.readAll() : QByteArray();
-    existing.close();
-    if (!content.isEmpty() && !content.endsWith('\n')) {
-        content.append('\n');
-    }
-    // 前面加 / 只比對倉庫根目錄下的這個路徑，不會誤中別處同名的檔案
-    // A leading / anchors the pattern at the repository root, so same-named files elsewhere are not hit.
-    for (const GitFileStatus& file : files) {
-        content.append('/').append(file.path.toUtf8()).append('\n');
-    }
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(content) != content.size() || !file.commit()) {
-        QMessageBox::warning(this, tr("Add to .gitignore"), tr("Could not write %1: %2").arg(path, file.errorString()));
-        return;
-    }
-    repository_->scheduleRefresh();
+    auto error = std::make_shared<QString>();
+    repository_->runTask(GitRepository::Lane::Write, this, [files, error](const GitContext& ctx) {
+        const auto path = QDir(ctx.root).filePath(QStringLiteral(".gitignore"));
+        QFile existing(path);
+        if (existing.exists() && !existing.open(QIODevice::ReadOnly)) {
+            *error = tr("Could not write %1: %2").arg(path, existing.errorString());
+            return;
+        }
+        QByteArray content = existing.isOpen() ? existing.read(2 * 1024 * 1024) : QByteArray();
+        if (existing.isOpen() && (!existing.atEnd() || existing.error() != QFile::NoError)) {
+            *error = tr("Cannot read the entire .gitignore file.");
+            return;
+        }
+        existing.close();
+        if (!content.isEmpty() && !content.endsWith('\n')) {
+            content.append('\n');
+        }
+        for (const auto& entry : files) {
+            auto escaped = entry.path.toUtf8();
+            escaped.replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?").replace("[", "\\[");
+            content.append('/').append(escaped).append('\n');
+        }
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly) || file.write(content) != content.size() || !file.commit()) {
+            *error = tr("Could not write %1: %2").arg(path, file.errorString());
+        }
+    }, [this, error] {
+        if (!error->isEmpty()) {
+            emit message(*error);
+        }
+        repository_->scheduleRefresh();
+    });
 }
 
 void CommitPanel::finishOperation(bool abort) {

@@ -127,6 +127,12 @@ bool ChangeLists::reconcile(const QList<GitFileStatus>& changes) {
     return files_.removeIf([&remaining](auto it) { return !remaining.contains(it.key()); }) > 0 || updated;
 }
 
+void ChangeLists::ensureFile(const QString& path) {
+    if (!files_.contains(path)) {
+        files_.insert(path, FileAssignment{active_, {}, {}});
+    }
+}
+
 bool ChangeLists::moveFiles(const QStringList& paths, const QString& destination) {
     if (paths.isEmpty() || !names_.contains(destination)) {
         return false;
@@ -160,10 +166,24 @@ bool ChangeLists::moveHunks(const GitPatch& patch, const QSet<int>& indexes, con
         if (index < 0 || index >= file.hunks.size()) {
             return false;
         }
+    }
+    files_[patch.path] = file;
+    return moveAssigned(patch.path, indexes, destination);
+}
+
+bool ChangeLists::moveAssigned(const QString& path, const QSet<int>& indexes, const QString& destination) {
+    if (!names_.contains(destination) || indexes.isEmpty()) {
+        return false;
+    }
+    auto file = files_.value(path);
+    for (const int index : indexes) {
+        if (index < 0 || index >= file.hunks.size()) {
+            return false;
+        }
         file.hunks[index].list = destination;
     }
     collapse(file);
-    files_[patch.path] = file;
+    files_[path] = file;
     return true;
 }
 

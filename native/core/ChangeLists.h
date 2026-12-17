@@ -35,8 +35,10 @@ public:
     bool rename(const QString& name, const QString& replacement);
     bool remove(const QString& name, const QString& destination);
     bool reconcile(const QList<GitFileStatus>& changes);
+    void ensureFile(const QString& path);
     bool moveFiles(const QStringList& paths, const QString& destination);
     bool moveHunks(const GitPatch& patch, const QSet<int>& indexes, const QString& destination);
+    bool moveAssigned(const QString& path, const QSet<int>& indexes, const QString& destination);
     bool afterCommit(const GitPatch& remaining, const QSet<int>& committed);
 
     QByteArray serialize() const;
