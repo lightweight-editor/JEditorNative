@@ -18,6 +18,7 @@ add_library(jeditor_core STATIC
     core/PathReference.cpp
     core/TextIndent.cpp
     core/RunConfig.cpp
+    core/ColorScheme.cpp
     core/GitParse.cpp
     core/GitRepository.cpp
     core/PtyProcess.cpp
