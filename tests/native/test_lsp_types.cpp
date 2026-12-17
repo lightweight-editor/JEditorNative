@@ -78,6 +78,46 @@ private slots:
         QCOMPARE(entries[1].insertText, QString("zeta"));
     }
 
+    void completionLimitKeepsLateAndStableRanks() {
+        QJsonArray items;
+        for (int i = 0; i < 350; ++i) {
+            items.append(QJsonObject{{"label", QString("candidate%1").arg(i)}, {"sortText", "b"}});
+        }
+        items.append(QJsonObject{{"label", "winner"}, {"sortText", "a"}});
+        const auto entries = je::parseCompletions(items);
+        QCOMPARE(entries.size(), 300);
+        QCOMPARE(entries.first().label, QString("winner"));
+        QCOMPARE(entries[1].label, QString("candidate0"));
+        QCOMPARE(entries.last().label, QString("candidate298"));
+    }
+
+    void completionFiltersByAliasBeforeRankingAndHonoursCancellation() {
+        QJsonArray items;
+        for (int i = 0; i < 500; ++i) {
+            items.append(QJsonObject{{"label", QString("alpha%1").arg(i)}});
+        }
+        items.append(QJsonObject{{"label", "zulu"}, {"filterText", "searchMe"}});
+        const auto entries = je::parseCompletions(items, u"CHme");
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries.first().label, QString("zulu"));
+        QCOMPARE(entries.first().sourceIndex, 500);
+        const std::atomic_bool cancel(true);
+        QVERIFY(je::parseCompletions(items, u"CHme", &cancel).isEmpty());
+    }
+
+    void completionRejectsInvalidOrOversizedEdits() {
+        const auto edit = json(R"j({"insert":{"start":{"line":1,"character":0},"end":{"line":1,"character":2}},
+                                     "newText":"print"})j").toObject();
+        const QJsonArray items{QJsonObject{},
+                               QJsonObject{{"label", "missing range"}, {"textEdit", QJsonObject{{"newText", "oops"}}}},
+                               QJsonObject{{"label", "long"}, {"insertText", QString(64 * 1024, u'x')}},
+                               QJsonObject{{"label", "print"}, {"textEdit", edit}}};
+        const auto entries = je::parseCompletions(items);
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries.first().label, QString("print"));
+        QCOMPARE(entries.first().edit.range.end, (je::LspPosition{1, 2}));
+    }
+
     void aWorkspaceEditGroupsEditsByFile() {
         const QString uri = je::pathToUri(sample("m.py"));
         const QString text = QString::fromUtf8(R"({"documentChanges": [{"textDocument": {"uri": "%1", "version": 1}, "edits": [

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <functional>
 
 #include <QHash>
@@ -8,6 +9,7 @@
 #include <QJsonValue>
 #include <QList>
 #include <QString>
+#include <QStringView>
 
 namespace je {
 
@@ -65,6 +67,7 @@ struct CompletionEntry {
     int kind = 0;
     bool hasEdit = false;
     LspTextEdit edit;
+    qsizetype sourceIndex = 0;
 };
 
 struct SymbolEntry {
@@ -99,9 +102,9 @@ QList<LspLocation> parseLocations(const QJsonValue& result);
 /// 把 hover 結果轉成純文字 / Turn a hover result into plain text.
 QString parseHoverText(const QJsonValue& result);
 
-/// 解析 completion 結果（CompletionItem[] 或 CompletionList），依 sortText 排序。
-/// Parse a completion result (CompletionItem[] or CompletionList), sorted by sortText.
-QList<CompletionEntry> parseCompletions(const QJsonValue& result);
+/// 先用 filterText 篩選，再依 sortText 與伺服器順序保留前 300 項。取消時不回傳部分結果。
+/// Match filterText before keeping the top 300 by sortText and server order. Cancellation discards all rows.
+QList<CompletionEntry> parseCompletions(const QJsonValue& result, QStringView prefix = {}, const std::atomic_bool* cancel = nullptr);
 
 QList<LspTextEdit> parseTextEdits(const QJsonValue& result);
 

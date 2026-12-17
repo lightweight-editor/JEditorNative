@@ -137,27 +137,84 @@ QString parseHoverText(const QJsonValue& result) {
     return markupToText(result.toObject().value("contents")).trimmed();
 }
 
-QList<CompletionEntry> parseCompletions(const QJsonValue& result) {
+namespace {
+
+// 只保留可顯示的候選；單一項目也要有上限，避免大量說明或插入文字常駐。
+// Bound both the popup and each row, including potentially large documentation or insertion text.
+constexpr qsizetype kMaxCompletions = 300;
+constexpr qsizetype kMaxCompletionField = 1024;
+constexpr qsizetype kMaxCompletionText = 16 * 1024;
+
+bool validEditRange(const QJsonValue& value) {
+    const auto range = value.toObject();
+    for (const auto& end : {QStringLiteral("start"), QStringLiteral("end")}) {
+        const auto position = range.value(end).toObject();
+        if (position.value("line").toInt(-1) < 0 || position.value("character").toInt(-1) < 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool completionBefore(const CompletionEntry& left, const CompletionEntry& right) {
+    return left.sortText == right.sortText ? left.sourceIndex < right.sourceIndex : left.sortText < right.sortText;
+}
+
+bool readInsertion(const QJsonObject& item, CompletionEntry& entry) {
+    entry.insertText = item.value("insertText").toString(entry.label);
+    if (entry.insertText.size() > kMaxCompletionText) {
+        return false;
+    }
+    if (!item.contains("textEdit")) {
+        return true;
+    }
+    const auto edit = item.value("textEdit").toObject();
+    if (!edit.value("newText").isString() || !validEditRange(edit.contains("range") ? edit.value("range") : edit.value("insert"))) {
+        return false;
+    }
+    entry.edit = parseTextEdit(edit);
+    entry.hasEdit = true;
+    const auto& range = entry.edit.range;
+    return entry.edit.newText.size() <= kMaxCompletionText && range.start.line == range.end.line
+           && range.start.character <= range.end.character;
+}
+
+}  // namespace
+
+QList<CompletionEntry> parseCompletions(const QJsonValue& result, QStringView prefix, const std::atomic_bool* cancel) {
     const QJsonArray items = result.isArray() ? result.toArray() : result.toObject().value("items").toArray();
     QList<CompletionEntry> entries;
-    entries.reserve(items.size());
-    for (const QJsonValue& value : items) {
-        const QJsonObject item = value.toObject();
+    entries.reserve(std::min(items.size(), kMaxCompletions));
+    for (qsizetype i = 0; i < items.size(); ++i) {
+        if (cancel && cancel->load(std::memory_order_relaxed)) {
+            return {};
+        }
+        const QJsonObject item = items.at(i).toObject();
         CompletionEntry entry;
+        entry.sourceIndex = i;
         entry.label = item.value("label").toString();
-        entry.detail = item.value("detail").toString();
         entry.filterText = item.value("filterText").toString(entry.label);
         entry.sortText = item.value("sortText").toString(entry.label);
-        entry.insertText = item.value("insertText").toString(entry.label);
-        entry.kind = item.value("kind").toInt();
-        if (item.value("textEdit").isObject()) {
-            entry.hasEdit = true;
-            entry.edit = parseTextEdit(item.value("textEdit").toObject());
+        if (entry.label.isEmpty() || entry.label.size() > kMaxCompletionField || entry.sortText.size() > kMaxCompletionField
+            || entry.filterText.size() > kMaxCompletionField || !entry.filterText.contains(prefix, Qt::CaseInsensitive)) {
+            continue;
         }
-        entries.append(entry);
+        // 最大堆的頂端是最差的保留項，先篩選再限量才不會漏掉排在最後面的最佳結果。
+        // A max heap puts the worst retained row first. Filter before limiting so a late match can still win.
+        const bool full = entries.size() == kMaxCompletions;
+        if ((full && !completionBefore(entry, entries.constFirst())) || !readInsertion(item, entry)) {
+            continue;
+        }
+        entry.detail = item.value("detail").toString().left(kMaxCompletionField);
+        entry.kind = item.value("kind").toInt();
+        if (full) {
+            std::pop_heap(entries.begin(), entries.end(), completionBefore);
+            entries.removeLast();
+        }
+        entries.append(std::move(entry));
+        std::push_heap(entries.begin(), entries.end(), completionBefore);
     }
-    std::stable_sort(entries.begin(), entries.end(),
-                     [](const CompletionEntry& left, const CompletionEntry& right) { return left.sortText < right.sortText; });
+    std::sort_heap(entries.begin(), entries.end(), completionBefore);
     return entries;
 }
 
@@ -237,15 +294,8 @@ WorkspaceEdits checkedWorkspaceEdit(const QJsonValue& result) {
         }
         for (const auto& raw : edits.toArray()) {
             const auto edit = raw.toObject();
-            const auto range = edit.value("range").toObject();
-            if (!edit.value("newText").isString()) {
+            if (!edit.value("newText").isString() || !validEditRange(edit.value("range"))) {
                 return false;
-            }
-            for (const auto& end : {QStringLiteral("start"), QStringLiteral("end")}) {
-                const auto position = range.value(end).toObject();
-                if (position.value("line").toInt(-1) < 0 || position.value("character").toInt(-1) < 0) {
-                    return false;
-                }
             }
         }
         return true;
