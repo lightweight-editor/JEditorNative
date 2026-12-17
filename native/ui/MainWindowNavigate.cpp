@@ -19,6 +19,7 @@
 #include <QFileInfo>
 #include <QMenu>
 #include <QMenuBar>
+#include <QTabWidget>
 
 namespace je {
 
@@ -82,6 +83,7 @@ void MainWindow::createNavigationActions() {
     navigation_ = new NavigationActions(this, std::move(hooks));
     // Replace in Files 透過開著的編輯器改檔，保留它們的復原紀錄 / Replace in Files edits open files through their editors.
     search_->setEditorLookup([this](const QString& path) { return editorForPath(path); });
+    connect(tabs_, &QTabWidget::currentChanged, search_, &SearchPanel::checkOpenFiles);
     search_->setOpenFiles([this] {
         QStringList paths;
         for (CodeEditor* editor : editors()) {

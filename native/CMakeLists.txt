@@ -121,6 +121,7 @@ add_library(jeditor_ui STATIC
     ui/ProblemsPanel.cpp
     ui/RunPanel.cpp
     ui/ConsoleOutput.cpp
+    ui/ReplaceJob.cpp
     ui/SearchPanel.cpp
     ui/TaskIndicator.cpp
     ui/LocationsPanel.cpp

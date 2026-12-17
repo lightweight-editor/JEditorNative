@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/TextSearch.h"
+#include "ui/ReplaceJob.h"
 
 #include <QWidget>
 
@@ -33,17 +34,22 @@ public:
     void focusReplace(const QString& text);
     /// 開著的檔案要透過編輯器改（保留復原），其餘直接寫檔 / Open files change through their editor (keeping undo).
     void setEditorLookup(std::function<CodeEditor*(const QString&)> lookup) { editorFor_ = std::move(lookup); }
+    void openingFile(const QString& path);
+    void checkOpenFiles();
     void setOpenFiles(std::function<QStringList()> openFiles) { openFiles_ = std::move(openFiles); }
 
 signals:
     void locationActivated(const QString& path, int line, int column);
 
 private:
+    void wireActions();
+    void resetSearch();
     void startSearch();
     void onFinished(const QList<SearchHit>& hits, bool truncated);
-    QStringList filesInScope() const;
+    QStringList filesInScope(SearchScope& scope);
     void replaceAll();
-    bool replaceInFile(const QString& path, const QRegularExpression& pattern, int* count);
+    void runReplacement();
+    void onReplaced(int count, const QStringList& skipped, bool cancelled);
 
     FileIndex* index_;
     ProjectSearch* search_;
@@ -59,7 +65,11 @@ private:
     QLineEdit* mask_;
     LocationsPanel* results_;
     bool waitingForIndex_ = false;
-    QStringList hitFiles_;
+    quint64 request_ = 0;
+    QString completion_;
+    ReplaceJob* job_ = nullptr;
+    QHash<QString, ReplaceTarget> snapshots_;
+    QList<ReplaceTarget> targets_;
     std::optional<QRegularExpression> lastPattern_;
     QString lastQuery_;
     std::function<CodeEditor*(const QString&)> editorFor_;

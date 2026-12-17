@@ -4,6 +4,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <atomic>
+
 namespace je {
 
 /// 搜尋一整個專案時只編譯一次遮罩 / Compile wildcards once per project search.
@@ -32,6 +34,25 @@ QStringList filterSearchFiles(const QStringList& relativeFiles, const QString& d
 /// Replace every match in a text; without regex the replacement is taken literally (\1 is not
 /// expanded). count reports how many were replaced.
 QString replaceMatches(const QString& text, const QRegularExpression& pattern, const QString& replacement, bool regex,
-                       int* count);
+                       int* count, const std::atomic_bool* cancel = nullptr);
+
+struct ReplacementSpec {
+    QRegularExpression pattern;
+    QString replacement;
+    bool regex = false;
+};
+
+struct PreparedReplacement {
+    QString text;
+    QByteArray bytes;
+    int count = 0;
+};
+
+/// 空的 diskVersion 表示只改編輯器，絕不落盤。磁碟檔在讀入與提交前都要比對搜尋時的版本。
+/// An empty diskVersion means an editor-only edit. Verify disk content on read and again just before commit.
+PreparedReplacement prepareReplacement(const QString& path, const QByteArray& diskVersion, const QString& buffer,
+                                       const ReplacementSpec& spec, const std::atomic_bool& cancel);
+bool commitReplacement(const QString& path, const QByteArray& diskVersion, const QByteArray& bytes,
+                       const std::atomic_bool& cancel, const std::atomic_bool& opened);
 
 }  // namespace je

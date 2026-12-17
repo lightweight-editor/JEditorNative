@@ -1,26 +1,28 @@
 #include "ui/SearchPanel.h"
 
 #include "core/FileIndex.h"
-#include "core/ReplaceInFiles.h"
+#include "core/LspTypes.h"
 #include "ui/CodeEditor.h"
 #include "ui/LocationsPanel.h"
 
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
-#include <QFile>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
-#include <QSaveFile>
-#include <QSet>
-#include <QStringDecoder>
-#include <QStringEncoder>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 namespace je {
+
+namespace {
+
+constexpr int kTaskQueryLength = 96;
+constexpr int kSkippedPreview = 20;
+
+}  // namespace
 
 SearchPanel::SearchPanel(FileIndex* index, QWidget* parent)
     : QWidget(parent),
@@ -37,6 +39,7 @@ SearchPanel::SearchPanel(FileIndex* index, QWidget* parent)
       directory_(new QLineEdit(this)),
       mask_(new QLineEdit(this)),
       results_(new LocationsPanel(this)) {
+    status_->setTextFormat(Qt::PlainText);
     input_->setPlaceholderText(tr("Find in files"));
     input_->setClearButtonEnabled(true);
     auto* bar = new QHBoxLayout;
@@ -66,20 +69,48 @@ SearchPanel::SearchPanel(FileIndex* index, QWidget* parent)
     layout->addLayout(replaceBar);
     layout->addLayout(scopeBar);
     layout->addWidget(results_);
+    wireActions();
+}
+
+void SearchPanel::wireActions() {
+    for (QLineEdit* field : {input_, directory_, mask_}) {
+        connect(field, &QLineEdit::textChanged, this, &SearchPanel::resetSearch);
+        connect(field, &QLineEdit::returnPressed, this, &SearchPanel::startSearch);
+    }
+    for (QCheckBox* option : {regex_, caseSensitive_, wholeWord_}) {
+        connect(option, &QCheckBox::toggled, this, &SearchPanel::resetSearch);
+    }
+    connect(scope_, &QComboBox::currentIndexChanged, this, &SearchPanel::resetSearch);
     connect(scope_, &QComboBox::currentIndexChanged, this, [this](int index) { directory_->setVisible(index == 1); });
     connect(replaceAll_, &QToolButton::clicked, this, &SearchPanel::replaceAll);
-    connect(mask_, &QLineEdit::returnPressed, this, &SearchPanel::startSearch);
-    connect(directory_, &QLineEdit::returnPressed, this, &SearchPanel::startSearch);
-    connect(input_, &QLineEdit::returnPressed, this, &SearchPanel::startSearch);
+    connect(search_, &ProjectSearch::cancelled, this, [this] {
+        resetSearch();
+        status_->setText(tr("Search cancelled"));
+    });
+    connect(index_, &FileIndex::cancelled, this, [this] {
+        if (waitingForIndex_) {
+            waitingForIndex_ = false;
+            status_->setText(tr("Indexing cancelled"));
+        }
+    });
     connect(search_, &ProjectSearch::finished, this, &SearchPanel::onFinished);
     connect(results_, &LocationsPanel::locationActivated, this, &SearchPanel::locationActivated);
+    connect(index_, &FileIndex::rebuilding, this, [this] {
+        if (!job_ && lastPattern_) {
+            resetSearch();
+            waitingForIndex_ = true;
+            status_->setText(tr("Indexing files…"));
+        }
+    });
     connect(index_, &FileIndex::projectChanged, this, [this] {
-        search_->cancel();
-        waitingForIndex_ = false;
-        lastPattern_.reset();
-        hitFiles_.clear();
-        status_->clear();
-        results_->clear();
+        if (job_) {
+            job_->cancel();
+            job_->disconnect(this);
+            job_->deleteLater();
+            job_ = nullptr;
+            setEnabled(true);
+        }
+        resetSearch();
     });
     connect(index_, &FileIndex::ready, this, [this] {
         if (waitingForIndex_) {
@@ -103,124 +134,163 @@ void SearchPanel::focusSearch(const QString& text) {
     input_->selectAll();
 }
 
+void SearchPanel::resetSearch() {
+    ++request_;
+    search_->cancel();
+    waitingForIndex_ = false;
+    lastPattern_.reset();
+    targets_.clear();
+    snapshots_.clear();
+    completion_.clear();
+    status_->clear();
+    status_->setToolTip({});
+    replaceAll_->setEnabled(true);
+    replaceAll_->setToolTip({});
+    results_->clear();
+}
+
 void SearchPanel::startSearch() {
-    SearchOptions options;
-    options.text = input_->text();
-    options.caseSensitive = caseSensitive_->isChecked();
-    options.wholeWord = wholeWord_->isChecked();
-    options.regex = regex_->isChecked();
+    if (job_) {
+        return;
+    }
+    resetSearch();
+    const SearchOptions options{input_->text(), caseSensitive_->isChecked(), regex_->isChecked(), wholeWord_->isChecked()};
     QString error;
-    const std::optional<QRegularExpression> pattern = buildSearchPattern(options, &error);
+    const auto pattern = buildSearchPattern(options, &error);
     if (!pattern) {
         status_->setText(error);
         return;
     }
+    if (index_->root().isEmpty()) {
+        status_->setText(tr("Open a project first"));
+        return;
+    }
     if (!index_->isReady()) {
-        // 檔案清單還在建立，建好之後自動開始 / The file list is still being built; search once it is ready.
+        if (!index_->isIndexing()) {
+            index_->rebuild(index_->root(), index_->excluded());
+        }
         waitingForIndex_ = true;
         status_->setText(tr("Indexing files…"));
         return;
     }
-    hitFiles_.clear();
+    replaceAll_->setEnabled(false);
     status_->setText(tr("Searching…"));
     lastPattern_ = pattern;
     lastQuery_ = input_->text();
-    const QString directory = scope_->currentIndex() == 1 ? directory_->text().trimmed() : QString();
-    search_->start(index_->root(), filesInScope(), *pattern, {directory, mask_->text()});
+    SearchScope scope;
+    scope.directory = scope_->currentIndex() == 1 ? directory_->text().trimmed() : QString();
+    scope.mask = mask_->text();
+    scope.captureVersions = true;
+    const auto paths = filesInScope(scope);
+    search_->setTaskTitle(tr("Find in Files") + QStringLiteral(" — ") + lastQuery_.left(kTaskQueryLength));
+    search_->start(index_->root(), paths, *pattern, scope);
+}
+
+QStringList SearchPanel::filesInScope(SearchScope& scope) {
+    const QDir root(index_->root());
+    QStringList open;
+    // 文字鏡像使用隱式共享。背景搜尋永遠不接觸 QWidget 或 QTextDocument。
+    // The text mirror is implicitly shared. Workers never access QWidget or QTextDocument.
+    if (openFiles_ && editorFor_) {
+        for (const auto& path : openFiles_()) {
+            const auto key = pathKey(path);
+            auto* editor = editorFor_(path);
+            if (!editor || key.isEmpty() || snapshots_.contains(key)) {
+                continue;
+            }
+            snapshots_.insert(key, {path, {}, editor, editor->document()->revision()});
+            scope.buffers.insert(key, editor->currentText());
+            open.append(root.relativeFilePath(path));
+        }
+    }
+    return scope_->currentIndex() == 2 ? open : index_->files();
 }
 
 void SearchPanel::onFinished(const QList<SearchHit>& hits, bool truncated) {
     const QDir root(index_->root());
     QList<LocationItem> items;
     items.reserve(hits.size());
+    QString previous;
+    QString path;
     for (const SearchHit& hit : hits) {
-        items.append({QDir::cleanPath(root.filePath(hit.path)), hit.line, hit.column, hit.length, hit.lineText});
-    }
-    status_->setText(truncated ? tr("Stopped at %1 results").arg(hits.size()) : QString());
-    hitFiles_.clear();
-    QSet<QString> seen;
-    for (const LocationItem& item : std::as_const(items)) {
-        if (!seen.contains(item.path)) {
-            seen.insert(item.path);
-            hitFiles_.append(item.path);
+        if (previous != hit.path) {
+            previous = hit.path;
+            path = QDir::cleanPath(root.filePath(hit.path));
+            if (!truncated) {
+                targets_.append(hit.diskVersion.isEmpty() ? snapshots_.value(pathKey(path))
+                                                          : ReplaceTarget{path, hit.diskVersion, {}, -1});
+            }
         }
+        items.append({path, hit.line, hit.column, hit.length, hit.lineText});
     }
+    snapshots_.clear();
+    replaceAll_->setEnabled(!targets_.isEmpty());
+    if (truncated) {
+        replaceAll_->setToolTip(tr("Narrow the search before replacing truncated results"));
+    }
+    status_->setText(truncated ? tr("Stopped at %1 results").arg(hits.size()) : completion_);
     results_->setLocations(tr("'%1'").arg(lastQuery_), items, index_->root());
 }
 
-QStringList SearchPanel::filesInScope() const {
-    if (scope_->currentIndex() == 2 && openFiles_) {
-        // 只找開著的檔案 / Only the open files.
-        const QDir root(index_->root());
-        QStringList open;
-        for (const QString& path : openFiles_()) {
-            open.append(root.relativeFilePath(path));
-        }
-        return open;
-    }
-    return index_->files();
-}
-
 void SearchPanel::replaceAll() {
-    // 只換畫面上這次搜尋的結果；搜尋字改過就先重新搜尋 / Replace only the results on screen; search again if the text changed.
-    if (!lastPattern_ || hitFiles_.isEmpty() || lastQuery_ != input_->text()) {
+    if (job_) {
+        return;
+    }
+    if (!lastPattern_) {
         startSearch();
-        status_->setText(tr("Search first, then replace the results shown"));
         return;
     }
-    const auto answer = QMessageBox::question(this, tr("Replace in Files"),
-                                              tr("Replace every match in %n file(s)?", nullptr, static_cast<int>(hitFiles_.size())));
-    if (answer != QMessageBox::Yes) {
+    if (targets_.isEmpty()) {
         return;
     }
-    int total = 0;
-    QStringList skipped;
-    for (const QString& path : std::as_const(hitFiles_)) {
-        int count = 0;
-        if (!replaceInFile(path, *lastPattern_, &count)) {
-            skipped.append(QDir::toNativeSeparators(path));
+    auto* dialog = new QMessageBox(QMessageBox::Question, tr("Replace in Files"),
+                                   tr("Replace every match in %n file(s)?", nullptr, static_cast<int>(targets_.size())),
+                                   QMessageBox::Yes | QMessageBox::No, this);
+    dialog->setDefaultButton(QMessageBox::No);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &QMessageBox::finished, this, [this, request = request_](int result) {
+        if (result == QMessageBox::Yes && request == request_ && !job_) {
+            runReplacement();
         }
-        total += count;
-    }
-    status_->setText(tr("Replaced %n occurrence(s)", nullptr, total));
-    if (!skipped.isEmpty()) {
-        QMessageBox::warning(this, tr("Replace in Files"), tr("These files were not changed (not UTF-8 or not writable):\n%1").arg(skipped.join(u'\n')));
-    }
-    startSearch();
+    });
+    dialog->open();
 }
 
-bool SearchPanel::replaceInFile(const QString& path, const QRegularExpression& pattern, int* count) {
-    // 開著的檔案經由編輯器改，一個檔案一個復原步驟 / Open files change through their editor: one undo step each.
-    if (CodeEditor* editor = editorFor_ ? editorFor_(path) : nullptr) {
-        const QString replaced = replaceMatches(editor->currentText(), pattern, replace_->text(), regex_->isChecked(), count);
-        editor->replaceAllText(replaced);
-        return true;
+void SearchPanel::runReplacement() {
+    setEnabled(false);
+    status_->setText(tr("Replacing…"));
+    job_ = new ReplaceJob(this);
+    connect(job_, &ReplaceJob::finished, this, &SearchPanel::onReplaced);
+    job_->start(std::move(targets_), {*lastPattern_, replace_->text(), regex_->isChecked()}, editorFor_);
+}
+
+void SearchPanel::openingFile(const QString& path) {
+    if (job_) {
+        job_->openingFile(path);
     }
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        return false;
+}
+
+void SearchPanel::checkOpenFiles() {
+    if (job_) {
+        job_->checkOpenFiles();
     }
-    QByteArray bytes = file.readAll();
-    file.close();
-    const bool bom = bytes.startsWith("\xEF\xBB\xBF");
-    QStringDecoder decoder(QStringDecoder::Utf8);
-    QString text = decoder.decode(bom ? bytes.mid(3) : bytes);
-    if (decoder.hasError()) {
-        return false;
+}
+
+void SearchPanel::onReplaced(int count, const QStringList& skipped, bool cancelled) {
+    job_->deleteLater();
+    job_ = nullptr;
+    setEnabled(true);
+    if (cancelled) {
+        resetSearch();
+    } else {
+        startSearch();
     }
-    // 換行符號照原樣保留 / Keep the file's line endings.
-    const bool crlf = text.contains(QStringLiteral("\r\n"));
-    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-    QString replaced = replaceMatches(text, pattern, replace_->text(), regex_->isChecked(), count);
-    if (crlf) {
-        replaced.replace(u'\n', QStringLiteral("\r\n"));
+    completion_ = cancelled ? tr("Cancelled after %n replacement(s)", nullptr, count) : tr("Replaced %n occurrence(s)", nullptr, count);
+    if (!skipped.isEmpty()) {
+        completion_ += QStringLiteral(" · ") + tr("Skipped %n file(s)", nullptr, static_cast<int>(skipped.size()));
+        status_->setToolTip(tr("Changed, invalid or unwritable files were skipped") + u'\n' + skipped.mid(0, kSkippedPreview).join(u'\n'));
     }
-    QByteArray out = QStringEncoder(QStringEncoder::Utf8).encode(replaced);
-    if (bom) {
-        out.prepend("\xEF\xBB\xBF");
-    }
-    QSaveFile save(path);
-    return save.open(QIODevice::WriteOnly) && save.write(out) == out.size() && save.commit();
+    status_->setText(completion_);
 }
 
 }  // namespace je
