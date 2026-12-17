@@ -17,8 +17,9 @@ MAX_BYTES = 1024 * 1024
 MAX_NOTEBOOK_BYTES = 8 * MAX_BYTES
 MAX_DETAIL = 180
 MAX_AST_NODES = 100000
-REQUIREMENT = re.compile(r"([\w.-]+)(?:\[[\w., -]+\])?\s*((?:(?:[=<>!~]=?|==)[\d.*]+,?)*)$")
-SPECIFIER = re.compile(r"(==|!=|~=|<=|>=|<|>)(\d+(?:\.\d+)*(?:\.\*)?)$")
+REQUIREMENT = re.compile(r"([A-Za-z0-9][A-Za-z0-9_.-]*)(?:\[[\w., -]+\])?\s*(.*)")
+SPECIFIER = re.compile(r"(==|!=|~=|<=|>=|<|>)\s*(\d+(?:\.\d+)*(?:\.\*)?)")
+DEPENDENCY_LITERAL = re.compile(r"""(['"])([^'"#]+)\1|#.*""")
 BUILTIN_TYPES = {"int", "float", "complex", "bool", "str", "bytes", "dict", "list", "tuple", "set"}
 NUMERIC = {"int", "float", "complex", "bool"}
 CLASS_DECORATORS = {"property", "staticmethod", "classmethod"}
@@ -99,17 +100,30 @@ def installed_versions():
     return installed
 
 
+def specifiers(text):
+    if not text:
+        return []
+    result = []
+    for restriction in text.split(","):
+        match = SPECIFIER.fullmatch(restriction.strip())
+        if not match:
+            return None
+        op, number = match.groups()
+        if number.endswith(".*") and op not in {"==", "!="}:
+            return None
+        if op == "~=" and "." not in number:
+            return None
+        result.append((op, number))
+    return result
+
+
 def compatible(version, restrictions):
     # 只判斷單純的發行版本。預發行、平台條件、網址及自訂版本交給套件管理器。
     # Compare numeric releases only. Leave prereleases, markers, URLs and custom versions to the resolver.
     if not re.fullmatch(r"\d+(?:\.\d+)*", version):
         return True
     actual = tuple(map(int, version.split(".")))
-    for restriction in restrictions.split(","):
-        match = SPECIFIER.fullmatch(restriction)
-        if not match:
-            return True
-        op, number = match.groups()
+    for op, number in restrictions:
         expected = tuple(map(int, number.removesuffix(".*").split(".")))
         width = max(len(actual), len(expected))
         a = actual + (0,) * (width - len(actual))
@@ -134,20 +148,35 @@ def requirements(source, text):
     deps = data.get("project", {}).get("dependencies", [])
     if not isinstance(deps, list):
         return
-    for dep in deps:
-        if isinstance(dep, str):
-            for line, raw in enumerate(source.lines):
-                if dep in raw and not raw.lstrip().startswith("#"):
-                    yield line, raw.index(dep), dep
-                    break
+    # 只在相應的 dependencies 陣列找位置，套件名稱也可能出現在描述或其他欄位。
+    # Locate literals inside the dependencies array, since names may also appear in descriptions.
+    wanted = {dep for dep in deps if isinstance(dep, str)}
+    project = False
+    reading = False
+    for line, raw in enumerate(source.lines):
+        if not reading:
+            if raw.lstrip().startswith("["):
+                project = bool(re.match(r"\s*\[\s*project\s*\]", raw))
+            key = "dependencies" if project else r"project\s*\.\s*dependencies"
+            if not re.match(rf"\s*{key}\s*=\s*\[", raw):
+                continue
+            reading = True
+        for literal in DEPENDENCY_LITERAL.finditer(raw):
+            if literal[2] in wanted:
+                yield line, literal.start(2), literal[2]
+        if "]" in DEPENDENCY_LITERAL.sub("", raw):
+            break
 
 
 def check_dependencies(source, text):
     for line, column, dep in requirements(source, text):
-        match = REQUIREMENT.fullmatch(re.sub(r"\s+", "", dep))
-        if not match:
+        match = REQUIREMENT.fullmatch(dep)
+        if not match or not match[1][-1].isalnum():
             continue
-        name, restrictions = match.groups()
+        name = match[1]
+        restrictions = specifiers(match[2])
+        if restrictions is None:
+            continue
         version = installed_versions().get(package_key(name))
         if version is None:
             source.emit("JE001", line, column, dep, len(name))
@@ -169,7 +198,7 @@ def roles(source, text, first=0, offset=0):
 def cell_names(body):
     names = {}
     for stmt in body:
-        if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+        if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None:
             targets = stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target]
             for target in targets:
                 for node in ast.walk(target):
@@ -182,7 +211,8 @@ def notebook(source, text):
     doc = json.loads(text)
     if doc.get("nbformat", 4) != 4:
         return
-    language = doc.get("metadata", {}).get("language_info", {}).get("name", "python")
+    info = doc.get("metadata", {})
+    language = info.get("language_info", {}).get("name") or info.get("kernelspec", {}).get("language", "python")
     if not language.lower().startswith("python"):
         return
     seen = set()
@@ -221,8 +251,8 @@ def tokens(source, text):
         if (previous and previous.string == "lazy" and token.string in {"import", "from"}
                 and row == previous.start[0]):
             start = previous.start[1]
-            lazy.add(row)
             old = lines[row - 1]
+            lazy.add((row, len(old[:start].encode("utf8"))))
             lines[row - 1] = old[:start] + token.string + " " * (col - start) + old[token.end[1]:]
         if token.type == tokenize.OP:
             depth += int(token.string in "([{") - int(token.string in ")]}")
@@ -341,6 +371,7 @@ class Checker(ast.NodeVisitor):
         self.bound = {}
         self.shared = set()
         self.statement = None
+        self.global_declarations = parent.global_declarations if parent else []
 
     def lookup(self, name):
         current = self
@@ -358,8 +389,11 @@ class Checker(ast.NodeVisitor):
 
     def visit_Global(self, node):
         self.shared.update(node.names)
+        if self.scope != "module" and "JE025" in self.source.rules:
+            self.global_declarations.append(node)
 
-    visit_Nonlocal = visit_Global
+    def visit_Nonlocal(self, node):
+        self.shared.update(node.names)
 
     def visit_Name(self, node):
         if isinstance(node.ctx, ast.Store):
@@ -383,6 +417,10 @@ class Checker(ast.NodeVisitor):
             qualified = self.qualified(node.func)
             if qualified in {"pandas.Series", "pandas.DataFrame"}:
                 return qualified
+            if qualified in {"pandas.read_csv", "pandas.read_table"} and not any(
+                arg.arg in {None, "chunksize", "iterator"} for arg in node.keywords
+            ):
+                return "pandas.DataFrame"
             if qualified in BUILTIN_TYPES:
                 return qualified
             if isinstance(node.func, ast.Name):
@@ -392,7 +430,7 @@ class Checker(ast.NodeVisitor):
         return literal_type(node) or ""
 
     def visit_Import(self, node):
-        lazy = node.lineno in self.lazy
+        lazy = (node.lineno, node.col_offset) in self.lazy
         if lazy and (self.scope != "module" or self.statement is not node
                      or getattr(node, "module", None) == "__future__" or any(a.name == "*" for a in node.names)):
             self.source.at("JE008", node)
@@ -564,15 +602,25 @@ class Checker(ast.NodeVisitor):
 
 
 def python_source(source, text):
-    if not text.isascii() and not any(COOKIE.search(row) for row in source.lines[:2]):
-        source.emit("JE019", 0, 0)
+    if "JE019" in source.rules and not text.isascii():
+        header = source.lines[:2] if re.match(r"\s*(?:#|$)", source.lines[0]) else source.lines[:1]
+        if not any(COOKIE.search(row) for row in header):
+            source.emit("JE019", 0, 0)
     lazy = set()
     if "JE017" in source.rules or "lazy" in text:
         text, lazy = tokens(source, text)
     tree = ast.parse(text)
     if any(index == MAX_AST_NODES for index, _ in enumerate(ast.walk(tree))):
         raise ValueError("too many nodes")
-    Checker(source, lazy).check_body(tree)
+    checker = Checker(source, lazy)
+    checker.check_body(tree)
+    # 模組層級的繫結可能在函式之後才宣告。
+    # A global may be declared at module scope after the function that refers to it.
+    if "*" not in checker.bound:
+        for statement in checker.global_declarations:
+            for name in statement.names:
+                if name not in checker.bound:
+                    source.at("JE025", statement, name)
 
 
 def check_file(report, path, rules, documents):
@@ -598,7 +646,10 @@ def check_file(report, path, rules, documents):
             data = stream.read(size + 1)
         if len(data) > size:
             raise ValueError("file too large")
-        text = data.decode("utf-8-sig")
+        text = data.decode("utf-8")
+    if text.startswith("\ufeff"):
+        text = text[1:]
+        rules = rules - {"JE019"}
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     check(Source(report, path, text, rules), text)
 

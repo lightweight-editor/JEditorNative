@@ -39,6 +39,7 @@ const QList<InspectionRule>& inspectionRules() {
         {QStringLiteral("JE022"), QObject::tr("Unnecessary type cast"), Target::Python, false},
         {QStringLiteral("JE023"), QObject::tr("Name shadows an outer binding"), Target::Python, false},
         {QStringLiteral("JE024"), QObject::tr("Unknown reStructuredText role"), Target::Documentation, false},
+        {QStringLiteral("JE025"), QObject::tr("Global name has no module-level binding"), Target::Python, false},
     };
     return rules;
 }

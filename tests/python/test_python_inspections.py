@@ -51,6 +51,7 @@ def inspect_text(tmp_path, text, *codes, filename="source.py"):
     ("JE020", "def write(): pass\nx = write()", "def stream(): yield 3\nx = stream()"),
     ("JE021", "from typing import cast\nx=cast(str, 1)", "from typing import cast\nx=cast(float, 1)"),
     ("JE022", "import typing as t\nx=t.cast(str, 'a')", "x=cast(str, 'a')"),
+    ("JE025", "def f():\n global name\n name = 1", "def f():\n global name\n name = 2\nname = 0"),
     ("JE023", "name = 2\ndef f(name): pass", "name = 2\ndef f():\n global name\n name = 3"),
 ])
 def test_python_rules_ignore_safe_examples(tmp_path, code, source, valid):
@@ -145,3 +146,50 @@ cast = work
 z = cast(str, 1)
 """
     assert not inspect_text(tmp_path, text, "JE004", "JE006", "JE020", "JE021")
+
+
+def test_simple_readers_and_scoped_imports(tmp_path):
+    source = """import pandas as p
+data = p.read_csv('table.csv')
+assert data
+chunks = p.read_csv('table.csv', chunksize=30)
+if chunks: pass
+lazy import os; import sys
+a = globals()['sys']
+"""
+    assert [d["rule"] for d in inspect_text(tmp_path, source, "JE004", "JE010")] == ["JE004"]
+
+
+def test_requirement_syntax_and_toml_locations(tmp_path):
+    reqs = """not a package
+./folder
+not-valid~1
+pytest~=1
+pytest<2.*
+pytest~=1.0.*
+pytest>=1,<=99999
+jeditor-dummy[dev] >= 1.0, < 2.0
+"""
+    hits = inspect_text(tmp_path, reqs, "JE001", "JE002", filename="requirements.txt")
+    assert [(item["line"], item["rule"]) for item in hits] == [(7, "JE001")]
+    pyproject = """[project]
+description = 'jeditor-dummy'
+dependencies = ['pytest>=1', 'jeditor-dummy']
+"""
+    hit, = inspect_text(tmp_path, pyproject, "JE001", filename="pyproject.toml")
+    assert hit["line"] == 2
+
+
+def test_non_ascii_cookie_must_be_early(tmp_path):
+    assert not inspect_text(tmp_path, "\ufeffx='語'", "JE019")
+    assert not inspect_text(tmp_path, "#!/bin/python\n# coding: utf-8\nx='語'", "JE019")
+    assert len(inspect_text(tmp_path, "x=1\n# coding: utf-8\ny='語'", "JE019")) == 1
+
+
+def test_annotations_do_not_create_notebook_values(tmp_path):
+    doc = {"cells": [{"cell_type": "code", "source": "data: int"},
+                     {"cell_type": "code", "source": "data = 2"}]}
+    assert not inspect_text(tmp_path, json.dumps(doc), "JE012", filename="notes.ipynb")
+    doc["metadata"] = {"kernelspec": {"language": "julia"}}
+    doc["cells"][0]["source"] = "data = 1"
+    assert not inspect_text(tmp_path, json.dumps(doc), "JE012", filename="notes.ipynb")
