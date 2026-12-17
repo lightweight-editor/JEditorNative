@@ -125,6 +125,9 @@ private slots:
         const auto a = project.filePath("a.py");
         const auto b = project.filePath("b.py");
         const auto c = project.filePath("c.py");
+        const auto deps = project.filePath("requirements/local.txt");
+        QVERIFY(QDir(project.path()).mkpath("requirements"));
+        writeFile(deps, "jeditor-imaginary-dependency-for-tests==1.0\n");
         QVERIFY(QDir(project.path()).mkpath("excluded"));
         writeFile(a, "x = 1 / 0");
         writeFile(b, "y = 2 / 0");
@@ -143,7 +146,9 @@ private slots:
         const auto output = done.takeFirst();
         QVERIFY2(output[1].toStringList().isEmpty(), qPrintable(output[1].toStringList().join(" ")));
         const auto report = output[0].value<je::ProblemsByFile>();
-        QCOMPARE(report.size(), 2);
+        QCOMPARE(report.size(), 3);
+        QCOMPARE(report.value(deps).size(), 1);
+        QCOMPARE(report.value(deps).first().code, QString("JE001"));
         QCOMPARE(report.value(a).size(), 1);
         QCOMPARE(report.value(a).first().code, QString("JE005"));
         QCOMPARE(report.value(c).size(), 1);

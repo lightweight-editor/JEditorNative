@@ -81,7 +81,7 @@ def package_key(name):
 
 
 @lru_cache(maxsize=1)
-def installed_versions():
+def package_paths():
     # -S 會略過 .pth 及 sitecustomize。舊版 Python 在這個模式下也不會套用虛擬環境的 prefix。
     # -S skips .pth and sitecustomize. Older Pythons also skip the venv prefix in this mode.
     exe = Path(sys.executable).parent
@@ -91,13 +91,19 @@ def installed_versions():
     if not config.is_file() or re.search(r"(?im)^include-system-site-packages\s*=\s*true", config.read_text("utf8")):
         roots.append(Path(sys.base_prefix))
     version = f"python{sys.version_info.major}.{sys.version_info.minor}"
-    paths = [str(root / folder) for root in roots
-             for folder in ("Lib/site-packages", f"lib/{version}/site-packages", f"lib/{version}/dist-packages")]
-    installed = {}
-    for dist in metadata.distributions(path=paths):
-        if dist.name and dist.version:
-            installed.setdefault(package_key(dist.name), dist.version)
-    return installed
+    return [str(root / folder) for root in dict.fromkeys(roots)
+            for folder in ("Lib/site-packages", f"lib/{version}/site-packages", f"lib/{version}/dist-packages")]
+
+
+@lru_cache(maxsize=2048)
+def installed_version(name):
+    # 一個需求只讀相符的套件，避免開啟整個環境的中繼資料。
+    # Query only the named distribution, avoiding metadata reads for every installed package.
+    for dist in metadata.distributions(name=name, path=package_paths()):
+        info = dist.metadata
+        if info and package_key(info.get("Name", "")) == name:
+            return info.get("Version")
+    return None
 
 
 def specifiers(text):
@@ -177,7 +183,7 @@ def check_dependencies(source, text):
         restrictions = specifiers(match[2])
         if restrictions is None:
             continue
-        version = installed_versions().get(package_key(name))
+        version = installed_version(package_key(name))
         if version is None:
             source.emit("JE001", line, column, dep, len(name))
         elif restrictions and not compatible(version, restrictions):
