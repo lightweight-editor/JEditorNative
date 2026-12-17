@@ -100,6 +100,7 @@ private:
     void showSwitcher(bool backward);
     void showTabList();
     void showFilePath();
+    void switchHeaderSource();
     void searchEverywhere();
     void fillSearchEverywhere(QuickOpenDialog* dialog);
 

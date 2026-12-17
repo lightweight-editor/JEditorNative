@@ -28,6 +28,7 @@ public:
 
     CodeEditor* editor() const { return editor_; }
     ViewLayout viewLayout() const { return layout_; }
+    void togglePreview();
     void setViewLayout(ViewLayout layout);
 
     /// 分頁裡放的元件：Markdown 是這個窗格，其他就是編輯器本身。
@@ -60,6 +61,7 @@ private:
     QTimer* refreshTimer_;
     QButtonGroup* buttons_ = nullptr;
     ViewLayout layout_ = ViewLayout::EditorOnly;
+    ViewLayout previousLayout_ = ViewLayout::EditorOnly;
     bool previewStale_ = true;
 };
 

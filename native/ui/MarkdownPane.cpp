@@ -92,6 +92,15 @@ MarkdownPane::ViewLayout MarkdownPane::defaultLayout() {
     return name == QStringLiteral("preview") ? ViewLayout::PreviewOnly : ViewLayout::Split;
 }
 
+void MarkdownPane::togglePreview() {
+    if (layout_ == ViewLayout::PreviewOnly) {
+        setViewLayout(previousLayout_);
+    } else {
+        previousLayout_ = layout_;
+        setViewLayout(ViewLayout::PreviewOnly);
+    }
+}
+
 void MarkdownPane::setViewLayout(ViewLayout layout) {
     layout_ = layout;
     if (layout != ViewLayout::EditorOnly) {

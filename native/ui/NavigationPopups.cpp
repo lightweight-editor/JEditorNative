@@ -213,6 +213,43 @@ void NavigationActions::selectIn() {
     menu.exec(editor->viewport()->mapToGlobal(editor->cursorRect().bottomLeft()));
 }
 
+void NavigationActions::switchHeaderSource() {
+    const CodeEditor* editor = hooks_.currentEditor();
+    if (!editor) {
+        return;
+    }
+    const QFileInfo current(editor->filePath());
+    const QString suffix = current.suffix().toLower();
+    static const QStringList headers{"h", "hpp", "hh", "hxx", "inl"};
+    static const QStringList sources{"cpp", "c", "cc", "cxx", "m", "mm"};
+    if (!headers.contains(suffix) && !sources.contains(suffix)) {
+        return;
+    }
+    const QStringList& targets = headers.contains(suffix) ? sources : headers;
+    const QString stem = current.completeBaseName();
+    for (const QString& extension : targets) {
+        const QString sibling = current.dir().filePath(stem + u'.' + extension);
+        if (QFileInfo(sibling).isFile()) {
+            hooks_.openFile(sibling);
+            return;
+        }
+    }
+    // include/ 和 src/ 通常分開，用現有的索引，不在 UI 執行緒掃描磁碟。
+    // Headers often live outside src/. Reuse the index rather than walking the project on the UI thread.
+    if (const FileIndex* index = hooks_.fileIndex()) {
+        const QDir root(index->root());
+        for (const QString& path : index->files()) {
+            const QFileInfo candidate(root, path);
+            if (candidate.completeBaseName().compare(stem, Qt::CaseInsensitive) == 0
+                && targets.contains(candidate.suffix().toLower()) && candidate.isFile()) {
+                hooks_.openFile(candidate.absoluteFilePath());
+                return;
+            }
+        }
+    }
+    window_->statusBar()->showMessage(tr("No matching header or source found"), kStatusMessageMs);
+}
+
 void NavigationActions::searchEverywhere() {
     auto* dialog = new QuickOpenDialog(window_, tr("Search everywhere (Tab switches between All, Classes, Files, Symbols, Actions)"));
     dialog->setTabs({tr("All"), tr("Classes"), tr("Files"), tr("Symbols"), tr("Actions")});

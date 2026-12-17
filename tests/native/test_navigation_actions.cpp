@@ -1,12 +1,14 @@
 #include "core/BreakpointStore.h"
 #include "ui/CodeEditor.h"
 #include "ui/FoldingController.h"
+#include "ui/MarkdownPane.h"
 #include "ui/MultiCursor.h"
 #include "ui/NavigationActions.h"
 
 #include <QAction>
 #include <QMainWindow>
 #include <QMenu>
+#include <QMenuBar>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTextBlock>
@@ -23,7 +25,10 @@ public:
         hooks.currentEditor = [this] { return editor_; };
         hooks.editors = [this] { return QList<je::CodeEditor*>{editor_}; };
         hooks.lspFor = [](je::CodeEditor*) { return nullptr; };
-        hooks.openFile = [this](const QString&) { return editor_; };
+        hooks.openFile = [this](const QString& path) {
+            openedFile = path;
+            return editor_;
+        };
         hooks.openLocation = [this](const QString&, const je::LspPosition& position) { editor_->goTo(position); };
         hooks.projectRoot = [] { return QString(); };
         hooks.fileIndex = [] { return nullptr; };
@@ -40,7 +45,21 @@ public:
         actions_->addNavigateMenuActions(&menu_);
         actions_->addEditMenuActions(&menu_);
         actions_->addCodeMenuActions(&menu_);
+        actions_->addViewMenuActions(&menu_);
         actions_->attachEditor(editor_);
+    }
+
+    QString openedFile;
+    QMainWindow& window() { return window_; }
+
+    void shortcut(const QKeySequence& sequence) {
+        for (QAction* action : menu_.actions()) {
+            if (action->shortcut() == sequence) {
+                action->trigger();
+                return;
+            }
+        }
+        QFAIL("Missing shortcut");
     }
 
     je::CodeEditor* editor() { return editor_; }
@@ -90,6 +109,42 @@ private slots:
         // Bookmarks write the settings: the test uses its own folder and never touches the user's.
         QVERIFY(config_.isValid());
         qputenv("JEDITOR_CONFIG_DIR", config_.path().toUtf8());
+    }
+
+    void switchBetweenHeadersAndSources() {
+        Fixture fixture;
+        QTemporaryDir project;
+        const QString source = project.filePath("audio.v2.cpp");
+        const QString header = project.filePath("audio.v2.hpp");
+        QVERIFY(QFile(source).open(QIODevice::WriteOnly));
+        QVERIFY(QFile(header).open(QIODevice::WriteOnly));
+        fixture.editor()->setFilePath(source);
+        fixture.shortcut(QKeySequence(Qt::Key_F10));
+        QCOMPARE(fixture.openedFile, header);
+        fixture.editor()->setFilePath(header);
+        fixture.shortcut(QKeySequence(Qt::Key_F10));
+        QCOMPARE(fixture.openedFile, source);
+    }
+
+    void toggleRenderedMarkdownRestoresSplit() {
+        Fixture fixture;
+        fixture.window().takeCentralWidget();
+        auto* pane = new je::MarkdownPane(fixture.editor());
+        fixture.window().setCentralWidget(pane);
+        pane->setViewLayout(je::MarkdownPane::ViewLayout::Split);
+        fixture.shortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Q));
+        QCOMPARE(pane->viewLayout(), je::MarkdownPane::ViewLayout::PreviewOnly);
+        fixture.shortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Q));
+        QCOMPARE(pane->viewLayout(), je::MarkdownPane::ViewLayout::Split);
+    }
+
+    void showHiddenMainMenu() {
+        Fixture fixture;
+        QMenuBar* bar = fixture.window().menuBar();
+        bar->addMenu("File");
+        bar->hide();
+        fixture.shortcut(QKeySequence(Qt::ALT | Qt::Key_Backslash));
+        QVERIFY(!bar->isHidden());
     }
 
     void statementsMoveAsWholes() {

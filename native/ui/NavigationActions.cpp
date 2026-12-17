@@ -10,6 +10,7 @@
 #include "ui/EditorLsp.h"
 #include "ui/FoldingController.h"
 #include "ui/HierarchyPanel.h"
+#include "ui/MarkdownPane.h"
 #include "ui/MultiCursor.h"
 
 #include <QApplication>
@@ -18,6 +19,7 @@
 #include <QKeyEvent>
 #include <QMainWindow>
 #include <QMenu>
+#include <QMenuBar>
 #include <QPainter>
 #include <QTimer>
 
@@ -90,6 +92,7 @@ NavigationPoint NavigationActions::placeOf(CodeEditor* editor) const {
 void NavigationActions::addNavigateMenuActions(QMenu* navigate) {
     navigate->addSeparator();
     add(navigate, tr("Search Everywhere\tDouble Shift"), {}, [this] { searchEverywhere(); });
+    add(navigate, tr("Switch Header/Source"), QKeySequence(Qt::Key_F10), [this] { switchHeaderSource(); });
     add(navigate, tr("Go to Class…"), QKeySequence(Qt::CTRL | Qt::Key_N), [this] { goToSymbol(true); });
     add(navigate, tr("Go to Symbol…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_N), [this] { goToSymbol(false); });
     add(navigate, tr("Go to Implementation(s)"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_B), [this] {
@@ -205,6 +208,22 @@ void NavigationActions::addViewMenuActions(QMenu* view) {
             bookmarksPanel_->refresh(hooks_.bookmarks(), mnemonics_);
         }
     });
+    add(view, tr("Show Main Menu"), QKeySequence(Qt::ALT | Qt::Key_Backslash), [this] {
+        QMenuBar* bar = window_->menuBar();
+        bar->show();
+        bar->setFocus(Qt::ShortcutFocusReason);
+        for (QAction* action : bar->actions()) {
+            if (action->isVisible() && action->isEnabled() && action->menu()) {
+                bar->setActiveAction(action);
+                break;
+            }
+        }
+    });
+    add(view, tr("Toggle Markdown Preview"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Q), onEditor([](CodeEditor* editor) {
+        if (auto* pane = qobject_cast<MarkdownPane*>(MarkdownPane::pageFor(editor))) {
+            pane->togglePreview();
+        }
+    }));
     add(view, tr("Hierarchy"), {}, [this] { hooks_.showPanel(hierarchy_); });
     // 焦點在工具視窗時關掉那個視窗，否則關掉目前的分頁 / Close the focused tool window, or the current tab.
     add(view, tr("Close Active Tab"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F4), [this] {
