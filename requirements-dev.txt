@@ -12,3 +12,6 @@ debugpy==1.8.22
 # 重構：Refactor 選單的抽出、內聯、改簽名、搬移用 rope；也給 test_refactor_integration 用
 # Refactoring: rope does extract, inline, change signature and move; also used by test_refactor_integration.
 rope==1.16.0
+# 覆蓋率：Run with Coverage 用 coverage.py；也給 test_coverage_integration 用
+# Coverage: Run with Coverage uses coverage.py; also used by test_coverage_integration.
+coverage==7.18.0

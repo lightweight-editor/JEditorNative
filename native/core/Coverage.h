@@ -1,0 +1,73 @@
+#pragma once
+
+#include "core/RunConfig.h"
+
+#include <QByteArray>
+#include <QHash>
+#include <QList>
+#include <QSet>
+#include <QString>
+
+namespace je {
+
+/// 一個檔案的覆蓋結果（行號從 1 起算，和 coverage.py 一致）。
+/// One file's coverage result; lines are 1-based, as coverage.py reports them.
+struct FileCoverage {
+    QString path;
+    QSet<int> executed;
+    QSet<int> missing;
+    /// 有分支沒走到的行 / Lines with a branch that was never taken.
+    QSet<int> partial;
+    int statements = 0;
+    int coveredStatements = 0;
+    int branches = 0;
+    int coveredBranches = 0;
+};
+
+/// 整次執行的覆蓋結果，檔案路徑是絕對路徑 / A run's coverage, keyed by absolute file path.
+struct CoverageReport {
+    QHash<QString, FileCoverage> files;
+    int statements = 0;
+    int coveredStatements = 0;
+    int branches = 0;
+    int coveredBranches = 0;
+    bool isEmpty() const { return files.isEmpty(); }
+};
+
+/// 每行的覆蓋標記 / The coverage mark of one line.
+enum class CoverageMark : unsigned char { None, Covered, Missing, Partial };
+
+/// 解析 `coverage json` 的輸出；相對路徑以 root 補成絕對路徑。
+/// Parse the output of `coverage json`; relative paths are made absolute against root.
+CoverageReport parseCoverageJson(const QByteArray& json, const QString& root);
+
+/// 某檔案每一行的標記（索引 0 是第 1 行）/ The mark of every line of a file (index 0 is line 1).
+QList<CoverageMark> coverageMarks(const FileCoverage& file, int lineCount);
+
+/// 覆蓋率百分比；沒有可計算的項目時回傳 -1 / A percentage, or -1 when there is nothing to count.
+double coveragePercent(int covered, int total);
+
+/// 資料夾一列的彙總 / One row of the per-folder summary.
+struct CoverageRow {
+    QString path;
+    bool directory = false;
+    int depth = 0;
+    int statements = 0;
+    int coveredStatements = 0;
+    int branches = 0;
+    int coveredBranches = 0;
+};
+
+/// 依資料夾彙總，資料夾在前、依名稱排序，路徑相對於 root。
+/// Summarise by folder, folders first, sorted by name, with paths relative to root.
+QList<CoverageRow> coverageTree(const CoverageReport& report, const QString& root);
+
+/// 把一般的執行指令改成在 coverage.py 底下執行（保留直譯器選項，加上分支覆蓋與資料檔）。
+/// Turn a run command into one that runs under coverage.py, keeping the interpreter options and
+/// adding branch coverage and the data file.
+RunCommand withCoverage(const RunConfig& config, RunCommand command, const QString& dataFile);
+
+/// 從 coverage 資料檔輸出 JSON 報告的指令參數 / The arguments that write the JSON report from a data file.
+QStringList coverageJsonArguments(const QString& dataFile, const QString& output);
+
+}  // namespace je
