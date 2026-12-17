@@ -48,6 +48,7 @@ struct InspectionRequest {
     QString rule;
     std::optional<InspectionDocument> document;
     std::optional<ProjectLayout> build;
+    bool discoverTools = false;
 };
 
 /// 所有檔案存取、子程序與報告合併都在背景進行。
@@ -60,7 +61,7 @@ public:
     ~InspectionRunner() override;
 
     /// 開始檢查；還在跑的會先停掉。沒有任何工具時回傳 false。
-    /// Start an inspection, stopping one still running; false when no tool is available.
+    /// Start an inspection and stop the previous one. Optional tool discovery runs on the worker.
     bool start(const InspectionRequest& request);
     bool startBuild(const ProjectLayout& layout, const QString& python);
     bool isBuild() const { return build_; }

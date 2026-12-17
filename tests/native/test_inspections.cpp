@@ -15,6 +15,8 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QPushButton>
+#include <QScopeGuard>
+#include <QStandardPaths>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QTemporaryDir>
@@ -148,6 +150,29 @@ private slots:
         request.rule = "F821";
         QVERIFY(!runner.start(request));
         QVERIFY(!runner.isRunning());
+    }
+
+    void namedChecksDiscoverToolsWithoutBlockingStartup() {
+        QTemporaryDir project;
+        auto request = requestFor(project.path());
+        const auto scripts = QFileInfo(request.python).absolutePath();
+        if (QStandardPaths::findExecutable("ruff", {scripts}).isEmpty()) {
+            QSKIP("Install Ruff beside the test interpreter.");
+        }
+        const auto originalPath = qgetenv("PATH");
+        const auto restore = qScopeGuard([originalPath] { qputenv("PATH", originalPath); });
+        qputenv("PATH", scripts.toLocal8Bit() + QDir::listSeparator().toLatin1() + originalPath);
+        request.rule = "F401";
+        request.document = je::InspectionDocument{project.filePath("draft.py"), "import unused\n"};
+        request.discoverTools = true;
+        je::InspectionRunner runner;
+        QSignalSpy finished(&runner, &je::InspectionRunner::finished);
+        QVERIFY(runner.start(request));
+        QVERIFY(runner.isRunning());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kTimeoutMs);
+        const auto result = qvariant_cast<je::ProblemsByFile>(finished.first().first());
+        QCOMPARE(result.value(request.document->path).size(), 1);
+        QCOMPARE(result.value(request.document->path).first().code, QString("F401"));
     }
 
     void profilesAreScopedAndLegacyChecksAreOptIn() {

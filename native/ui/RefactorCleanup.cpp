@@ -273,12 +273,7 @@ void RefactorIntegration::startInspection(InspectionRequest request, CodeEditor*
     if (!rule || rule->tool == InspectionTool::Builtin) {
         request.python = hooks_.interpreter();
     }
-    if (project || (rule && rule->tool == InspectionTool::Ruff)) {
-        request.ruff = findTool(request.root, {QStringLiteral("ruff")});
-    }
-    if (project || (rule && rule->tool == InspectionTool::Pyright)) {
-        request.pyright = findTool(request.root, {QStringLiteral("basedpyright"), QStringLiteral("pyright")});
-    }
+    request.discoverTools = project || (rule && rule->tool != InspectionTool::Builtin);
     if (!inspection_->start(request)) {
         if (rule && rule->tool != InspectionTool::Builtin) {
             const QString tool = rule->tool == InspectionTool::Ruff ? QStringLiteral("Ruff") : QStringLiteral("Pyright");

@@ -3,6 +3,8 @@
 #include "core/BackgroundTasks.h"
 #include "core/FileIndex.h"
 #include "core/InspectionRules.h"
+#include "core/Interpreter.h"
+#include "core/LanguageServers.h"
 #include "core/Notebook.h"
 #include "core/Settings.h"
 
@@ -481,10 +483,33 @@ void fixRuffLocations(ProblemsByFile& report, const InspectionRequest& request, 
     }
 }
 
-InspectionReport inspect(const InspectionRequest& request, const std::shared_ptr<std::atomic_bool>& cancel) {
+void discoverInspectionTools(InspectionRequest& request) {
+    const auto dirs = virtualEnvBinDirs(request.root);
+    if (enabled(request, Tool::Ruff) && request.ruff.isEmpty()) {
+        request.ruff = findProgram(QStringLiteral("ruff"), dirs);
+    }
+    if (enabled(request, Tool::Pyright) && request.pyright.isEmpty()) {
+        request.pyright = findProgram(QStringLiteral("basedpyright"), dirs);
+        if (request.pyright.isEmpty()) {
+            request.pyright = findProgram(QStringLiteral("pyright"), dirs);
+        }
+    }
+}
+
+InspectionReport inspect(InspectionRequest request, const std::shared_ptr<std::atomic_bool>& cancel) {
+    if (request.discoverTools && !cancel->load()) {
+        discoverInspectionTools(request);
+    }
     auto jobs = plan(request, cancel.get());
-    if (jobs.isEmpty() || cancel->load()) {
+    if (cancel->load()) {
         return {};
+    }
+    if (jobs.isEmpty()) {
+        if (const auto* rule = findInspectionRule(request.rule)) {
+            const auto tool = rule->tool == Tool::Ruff ? QStringLiteral("Ruff") : QStringLiteral("Pyright");
+            return {{}, {QObject::tr("Install %1 in the project environment or add it to PATH.").arg(tool)}};
+        }
+        return {{}, {QObject::tr("Choose a Python interpreter in Settings or install Ruff or Pyright for project inspection.")}};
     }
     execute(jobs, request, cancel.get());
     InspectionReport report;
@@ -568,7 +593,7 @@ bool InspectionRunner::start(const InspectionRequest& request) {
     const bool available = (enabled(request, Tool::Builtin) && !request.python.isEmpty())
                            || (enabled(request, Tool::Ruff) && !request.ruff.isEmpty())
                            || (enabled(request, Tool::Pyright) && !request.pyright.isEmpty());
-    if (!available) {
+    if (!available && !(request.discoverTools && (enabled(request, Tool::Ruff) || enabled(request, Tool::Pyright)))) {
         return false;
     }
     build_ = request.build.has_value();
