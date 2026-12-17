@@ -235,6 +235,7 @@ add_library(jeditor_ui STATIC
     ui/GitExtras.cpp
     ui/BreakpointDialog.cpp
     ui/PlotsPanel.cpp
+    ui/PlotImages.cpp
     ui/RunConfigDialog.cpp
     ui/RunJobs.cpp
     ui/GitLogPanel.cpp

@@ -147,6 +147,12 @@ switches back immediately. An unreadable environment file or one exceeding 1 MiB
 The initial PyCharm import recognises `.idea/workspace.xml`, `.idea/runConfigurations/*.xml` and
 `.run/*.run.xml`. It reads up to 8 MiB per file, 16 MiB in total and 512 files or configurations.
 
+**Plots.** A serial worker holds the temporary directory alive while it scans files, decodes and
+scales previews, deletes expired plots and saves copies. Resize events coalesce and only the current
+request may replace the visible pixmap. The newest 50 plots are kept. A PNG can contain up to
+8 megapixels (8,192 pixels per side) in at most 16 MiB. Export validates the source again and uses
+an atomic file replacement, preserving the destination if the source has changed to an invalid PNG.
+
 **Tool output.** Opening the scratch picker schedules a file scan. The picker retains the 10,000 most
 recent entries and formats only visible rows. A new scratch reserves its empty filename with exclusive
 creation. Text export reads short slices from the live Qt model or document. An isolated I/O thread

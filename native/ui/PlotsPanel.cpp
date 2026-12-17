@@ -1,4 +1,6 @@
 #include "ui/PlotsPanel.h"
+#include "core/BackgroundTasks.h"
+#include "ui/PlotImages.h"
 #include "ui/UiMetrics.h"
 
 #include <QClipboard>
@@ -6,7 +8,10 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileSystemWatcher>
+#include <QFutureWatcher>
 #include <QGuiApplication>
+#include <QTimer>
+#include <QtConcurrentRun>
 #include <QHBoxLayout>
 #include <QImage>
 #include <QLabel>
@@ -26,6 +31,9 @@ namespace je {
 
 namespace {
 
+constexpr int kScanDelayMs = 30;
+constexpr int kPreviewDelayMs = 60;
+constexpr int kMaxThumbnail = 192;
 constexpr int kThumbnailSize = 96;
 constexpr int kThumbnailColumnWidth = 130;
 constexpr int kPathRole = Qt::UserRole + 1;
@@ -90,6 +98,11 @@ QToolButton* toolButton(QWidget* parent, const QString& text, const QString& tip
 // Concurrent runs share one folder. Only workers create, lock and retire the directory.
 class PlotDirectory final {
 public:
+    bool owns(const QString& path) {
+        QMutexLocker guard(&lock_);
+        return folder_ && folder_->filePath(QStringLiteral("plots")) == path;
+    }
+
     QString setup(QProcessEnvironment& env) {
         if (env.contains(QStringLiteral("MPLBACKEND"))) {
             return {};
@@ -126,7 +139,12 @@ PlotsPanel::PlotsPanel(QWidget* parent)
       directory_(new PlotDirectory, [](PlotDirectory* directory) {
           QThreadPool::globalInstance()->start([directory] { delete directory; });
       }),
+      scanDelay_(new QTimer(this)), previewDelay_(new QTimer(this)),
       thumbnails_(new QListWidget(this)), scroll_(new QScrollArea(this)), view_(new QLabel(this)) {
+    scanDelay_->setSingleShot(true);
+    previewDelay_->setSingleShot(true);
+    connect(scanDelay_, &QTimer::timeout, this, &PlotsPanel::scanForPlots);
+    connect(previewDelay_, &QTimer::timeout, this, &PlotsPanel::loadPreview);
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(4, 2, 4, 2);
     QToolButton* close = toolButton(this, tr("Close Plot"), tr("Close the selected plot"));
@@ -138,6 +156,7 @@ PlotsPanel::PlotsPanel(QWidget* parent)
     }
     bar->addStretch(1);
     view_->setAlignment(Qt::AlignCenter);
+    view_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     scroll_->setWidget(view_);
     scroll_->setWidgetResizable(true);
     thumbnails_->setViewMode(QListView::IconMode);
@@ -161,7 +180,13 @@ PlotsPanel::PlotsPanel(QWidget* parent)
     connect(copy, &QToolButton::clicked, this, &PlotsPanel::copyCurrent);
 }
 
-PlotsPanel::~PlotsPanel() = default;
+PlotsPanel::~PlotsPanel() {
+    for (auto& task : {scanning_, preview_}) {
+        if (task) {
+            task->store(true);
+        }
+    }
+}
 
 PlotsPanel::Setup PlotsPanel::setup() const {
     return [store = directory_](QProcessEnvironment& environment) { return store->setup(environment); };
@@ -174,47 +199,110 @@ void PlotsPanel::watch(const QString& folder) {
     plotsPath_ = folder;
     delete watcher_;
     watcher_ = new QFileSystemWatcher({plotsPath_}, this);
-    connect(watcher_, &QFileSystemWatcher::directoryChanged, this, &PlotsPanel::scanForPlots);
+    connect(watcher_, &QFileSystemWatcher::directoryChanged, this, &PlotsPanel::scheduleScan);
+}
+
+void PlotsPanel::scheduleScan() {
+    if (scanning_) {
+        pendingScan_ = true;
+    } else if (!scanDelay_->isActive()) {
+        scanDelay_->start(kScanDelayMs);
+    }
 }
 
 void PlotsPanel::scanForPlots() {
-    const QStringList files = QDir(plotsPath_).entryList({QStringLiteral("*.png")}, QDir::Files, QDir::Name);
-    bool added = false;
-    for (const QString& name : files) {
-        if (known_.contains(name)) {
-            continue;
+    auto* watcher = new QFutureWatcher<PlotBatch>(this);
+    const auto token = std::make_shared<std::atomic_bool>(false);
+    scanning_ = token;
+    BackgroundTasks::instance().watch(watcher, tr("Reading plots…"), [token] { token->store(true); });
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, token] {
+        watcher->deleteLater();
+        scanning_.reset();
+        if (!token->load()) {
+            applyPlots(watcher->future().takeResult());
         }
-        known_.append(name);
-        const QString path = QDir(plotsPath_).filePath(name);
-        // 縮圖只留小圖，原圖等選到時才讀 / Only a small thumbnail is kept; the full image loads when selected.
-        const QImage image(path);
-        auto* item = new QListWidgetItem(QIcon(QPixmap::fromImage(image.scaled(scaled(kThumbnailSize), scaled(kThumbnailSize),
-                                                                               Qt::KeepAspectRatio, Qt::SmoothTransformation))),
-                                         QString());
-        item->setData(kPathRole, path);
-        thumbnails_->addItem(item);
-        added = true;
+        if (std::exchange(pendingScan_, false)) {
+            scheduleScan();
+        }
+    });
+    QSet<QString> known;
+    for (int i = 0; i < thumbnails_->count(); ++i) {
+        known.insert(thumbnails_->item(i)->data(kPathRole).toString());
     }
-    while (thumbnails_->count() > kMaxPlots) {
-        QFile::remove(thumbnails_->item(0)->data(kPathRole).toString());
-        delete thumbnails_->takeItem(0);
+    const int size = std::min(kMaxThumbnail, scaled(kThumbnailSize));
+    watcher->setFuture(QtConcurrent::run(plotWorkers(), [path = plotsPath_, known, size, token, keep = directory_] {
+        return keep->owns(path) ? readPlots(path, known, size, kMaxPlots, *token) : PlotBatch{};
+    }));
+}
+
+void PlotsPanel::applyPlots(const PlotBatch& batch) {
+    const auto previous = currentPath();
+    QSignalBlocker blocker(thumbnails_);
+    for (int row = thumbnails_->count() - 1; row >= 0; --row) {
+        if (!batch.retained.contains(thumbnails_->item(row)->data(kPathRole).toString())) {
+            delete thumbnails_->takeItem(row);
+        }
     }
-    if (added) {
+    for (auto it = batch.thumbnails.cbegin(); it != batch.thumbnails.cend(); ++it) {
+        auto* item = new QListWidgetItem(QIcon(QPixmap::fromImage(it.value())), QString(), thumbnails_);
+        item->setData(kPathRole, it.key());
+        item->setToolTip(QFileInfo(it.key()).fileName());
+        item->setData(Qt::AccessibleTextRole, item->toolTip());
+    }
+    if (!batch.thumbnails.isEmpty()) {
         thumbnails_->setCurrentRow(thumbnails_->count() - 1);
+    }
+    blocker.unblock();
+    if (!batch.thumbnails.isEmpty()) {
         emit plotAdded();
+    }
+    if (previous != currentPath()) {
+        showPlot(thumbnails_->currentRow());
+    }
+    if (batch.invalid) {
+        emit message(tr("Skipped %n invalid or oversized plot(s).", nullptr, batch.invalid));
+    }
+}
+
+void PlotsPanel::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    if (!currentPath().isEmpty()) {
+        previewDelay_->start(kPreviewDelayMs);
     }
 }
 
 void PlotsPanel::showPlot(int row) {
-    if (row < 0) {
-        view_->clear();
+    if (preview_) {
+        preview_->store(true);
+    }
+    previewDelay_->stop();
+    view_->clear();
+    if (row >= 0) {
+        previewDelay_->start(kPreviewDelayMs);
+    }
+}
+
+void PlotsPanel::loadPreview() {
+    const auto path = currentPath();
+    if (path.isEmpty()) {
         return;
     }
-    const QPixmap pixmap(thumbnails_->item(row)->data(kPathRole).toString());
-    const QSize available = scroll_->viewport()->size();
-    // 大圖縮到面板大小，小圖保持原尺寸 / Large plots shrink to the panel; small ones keep their size.
-    const bool tooBig = pixmap.width() > available.width() || pixmap.height() > available.height();
-    view_->setPixmap(tooBig ? pixmap.scaled(available, Qt::KeepAspectRatio, Qt::SmoothTransformation) : pixmap);
+    if (preview_) {
+        preview_->store(true);
+    }
+    auto* watcher = new QFutureWatcher<QImage>(this);
+    const auto token = std::make_shared<std::atomic_bool>(false);
+    preview_ = token;
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, path, watcher, token] {
+        watcher->deleteLater();
+        if (!token->load() && path == currentPath()) {
+            view_->setPixmap(QPixmap::fromImage(watcher->future().takeResult()));
+        }
+    });
+    const auto size = scroll_->viewport()->size().expandedTo({1, 1});
+    watcher->setFuture(QtConcurrent::run(plotWorkers(), [keep = directory_, path, size, token] {
+        return token->load() ? QImage() : readPlot(path, size);
+    }));
 }
 
 QString PlotsPanel::currentPath() const {
@@ -222,22 +310,35 @@ QString PlotsPanel::currentPath() const {
     return item != nullptr ? item->data(kPathRole).toString() : QString();
 }
 
+void PlotsPanel::removePlots(const QStringList& paths) {
+    if (scanning_) {
+        scanning_->store(true);
+        pendingScan_ = true;
+    }
+    plotWorkers()->start([paths, keep = directory_] {
+        for (const auto& path : paths) {
+            removePlot(path);
+        }
+    });
+}
+
 void PlotsPanel::closeCurrent() {
     const int row = thumbnails_->currentRow();
-    if (row < 0) {
-        return;
+    if (row >= 0) {
+        removePlots({currentPath()});
+        delete thumbnails_->takeItem(row);
+        showPlot(thumbnails_->currentRow());
     }
-    QFile::remove(currentPath());
-    delete thumbnails_->takeItem(row);
-    showPlot(thumbnails_->currentRow());
 }
 
 void PlotsPanel::closeAll() {
+    QStringList paths;
     for (int row = 0; row < thumbnails_->count(); ++row) {
-        QFile::remove(thumbnails_->item(row)->data(kPathRole).toString());
+        paths.append(thumbnails_->item(row)->data(kPathRole).toString());
     }
+    removePlots(paths);
     thumbnails_->clear();
-    view_->clear();
+    showPlot(-1);
 }
 
 void PlotsPanel::saveCurrent() {
@@ -245,18 +346,43 @@ void PlotsPanel::saveCurrent() {
     if (source.isEmpty()) {
         return;
     }
-    const QString target = QFileDialog::getSaveFileName(this, tr("Save Plot"), QStringLiteral("plot.png"), tr("PNG images (*.png)"));
-    if (!target.isEmpty()) {
-        QFile::remove(target);
-        QFile::copy(source, target);
-    }
+    auto* dialog = new QFileDialog(this, tr("Save Plot"), QStringLiteral("plot.png"), tr("PNG images (*.png)"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setAcceptMode(QFileDialog::AcceptSave);
+    dialog->setDefaultSuffix(QStringLiteral("png"));
+    connect(dialog, &QFileDialog::fileSelected, this, [this, source](const QString& target) {
+        auto* watcher = new QFutureWatcher<QString>(this);
+        const auto token = std::make_shared<std::atomic_bool>(false);
+        connect(watcher, &QObject::destroyed, [token] { token->store(true); });
+        BackgroundTasks::instance().watch(watcher, tr("Saving plot…"), [token] { token->store(true); });
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+            watcher->deleteLater();
+            const auto error = watcher->future().takeResult();
+            if (!error.isEmpty()) {
+                emit message(error);
+            }
+        });
+        watcher->setFuture(QtConcurrent::run(plotWorkers(), [source, target, keep = directory_, token] {
+            return savePlot(source, target, *token);
+        }));
+    });
+    dialog->open();
 }
 
 void PlotsPanel::copyCurrent() {
-    const QString source = currentPath();
-    if (!source.isEmpty()) {
-        QGuiApplication::clipboard()->setImage(QImage(source));
+    const auto path = currentPath();
+    if (path.isEmpty()) {
+        return;
     }
+    auto* watcher = new QFutureWatcher<QImage>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, path] {
+        watcher->deleteLater();
+        auto image = watcher->future().takeResult();
+        if (!image.isNull() && currentPath() == path) {
+            QGuiApplication::clipboard()->setImage(image);
+        }
+    });
+    watcher->setFuture(QtConcurrent::run(plotWorkers(), [path, keep = directory_] { return readPlot(path); }));
 }
 
 }  // namespace je

@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <atomic>
 #include <functional>
 #include <memory>
 
@@ -11,11 +12,12 @@ class QFileSystemWatcher;
 class QLabel;
 class QListWidget;
 class QScrollArea;
-
+class QTimer;
 
 namespace je {
 
 class PlotDirectory;
+struct PlotBatch;
 
 /// PyCharm 的 Plots 工具視窗：執行的程式用 matplotlib 畫圖時，圖存成 PNG 交給這裡顯示，不另開視窗。
 /// PyCharm's Plots tool window: when a program draws with matplotlib, the figures are saved as PNG
@@ -38,9 +40,17 @@ public:
 
 signals:
     void plotAdded();
+    void message(const QString& text);
+
+protected:
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
+    void scheduleScan();
     void scanForPlots();
+    void applyPlots(const PlotBatch& batch);
+    void loadPreview();
+    void removePlots(const QStringList& paths);
     void showPlot(int row);
     void closeCurrent();
     void closeAll();
@@ -51,7 +61,11 @@ private:
     std::shared_ptr<PlotDirectory> directory_;
     QString plotsPath_;
     QFileSystemWatcher* watcher_ = nullptr;
-    QStringList known_;
+    QTimer* scanDelay_;
+    QTimer* previewDelay_;
+    std::shared_ptr<std::atomic_bool> scanning_;
+    std::shared_ptr<std::atomic_bool> preview_;
+    bool pendingScan_ = false;
     QListWidget* thumbnails_;
     QScrollArea* scroll_;
     QLabel* view_;

@@ -247,6 +247,7 @@ void MainWindow::createRunToolbar(QAction* file, QAction* command) {
     addDockWidget(Qt::RightDockWidgetArea, plotsDock_);
     plotsDock_->hide();
     connect(plots_, &PlotsPanel::plotAdded, plotsDock_, &QDockWidget::show);
+    connect(plots_, &PlotsPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
 }
 
 void MainWindow::addRunControls(QToolBar* toolbar) {
