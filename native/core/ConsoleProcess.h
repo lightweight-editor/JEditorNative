@@ -36,6 +36,9 @@ class ConsoleProcess final : public QObject {
 public:
     explicit ConsoleProcess(const RunCommand& command, QObject* parent, ConsoleDirectory directory = {});
     void clearOutput();
+    /// 從 start 到 finished 的時間，不含 GUI 排隊或顯示輸出的延遲。未結束時為 -1。
+    /// Timed on the I/O thread from start to finished, excluding GUI backlog. -1 until exit.
+    qint64 elapsedNanoseconds() const;
 
 signals:
     void writeInput(const QByteArray& bytes);

@@ -145,7 +145,8 @@ set_tests_properties(test_remote_jobs PROPERTIES
     TIMEOUT 90
     ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/remote-config")
 jeditor_add_test(test_profiler jeditor_core)
-set_tests_properties(test_profiler PROPERTIES
+jeditor_add_test(test_profile_session jeditor_core)
+set_tests_properties(test_profiler test_profile_session PROPERTIES
     TIMEOUT 90
     ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_database jeditor_ui)

@@ -3,6 +3,7 @@
 #include <QApplicationStatic>
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QMutex>
 #include <QProcess>
 #include <QStringDecoder>
@@ -61,6 +62,7 @@ struct ConsoleQueue {
     bool dropped = false;
     bool scheduled = false;
     std::optional<Exit> exit;
+    qint64 elapsed = -1;
 };
 
 namespace {
@@ -95,15 +97,17 @@ public:
             }
         });
         connect(process_, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+            const auto elapsed = clock_.nsecsElapsed();
             read(false);
             read(true);
-            finish({code, status == QProcess::CrashExit, {}});
+            finish({code, status == QProcess::CrashExit, {}}, elapsed);
         });
         connect(process_, &QProcess::started, this, [this] {
             if (stopped_) {
                 process_->kill();
             }
         });
+        clock_.start();
         process_->start();
     }
 
@@ -131,8 +135,9 @@ signals:
     void ready();
 
 private:
-    void finish(Exit exit) {
+    void finish(Exit exit, qint64 elapsed = -1) {
         QMutexLocker lock(&queue_->lock);
+        queue_->elapsed = elapsed;
         queue_->exit = std::move(exit);
         schedule();
         deleteLater();
@@ -203,6 +208,7 @@ private:
     std::shared_ptr<ConsoleQueue> queue_;
     ConsoleDirectory directory_;
     QProcess* process_;
+    QElapsedTimer clock_;
     Stream stdout_;
     Stream stderr_;
     bool carriageReturn_ = false;
@@ -235,6 +241,11 @@ ConsoleProcess::ConsoleProcess(const RunCommand& command, QObject* parent, Conso
     connect(this, &ConsoleProcess::writeInput, worker, &ConsoleWorker::write);
     connect(worker, &ConsoleWorker::ready, this, &ConsoleProcess::drain, Qt::QueuedConnection);
     QMetaObject::invokeMethod(worker, [worker, command] { worker->launch(command); }, Qt::QueuedConnection);
+}
+
+qint64 ConsoleProcess::elapsedNanoseconds() const {
+    QMutexLocker lock(&queue_->lock);
+    return queue_->elapsed;
 }
 
 void ConsoleProcess::clearOutput() {
