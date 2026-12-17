@@ -11,9 +11,7 @@ namespace je {
 
 DapClient::DapClient(QObject* parent) : QObject(parent) {}
 
-DapClient::~DapClient() {
-    kill();
-}
+DapClient::~DapClient() = default;
 
 bool DapClient::start(const QStringList& command, const QString& workingDirectory,
                       const QProcessEnvironment& environment) {
@@ -80,6 +78,11 @@ void DapClient::send(QJsonObject message) {
     message.insert("seq", nextSeq_++);
     if (process_ != nullptr) {
         process_->write(message);
+    }
+    if (message.value("command") == "attach" && message.value("arguments").toObject().contains("endpoint")) {
+        auto arguments = message.value("arguments").toObject();
+        arguments.remove("endpoint");
+        message.insert("arguments", arguments);
     }
     emit messageSent(message);
 }

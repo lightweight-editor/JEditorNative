@@ -357,7 +357,7 @@ void MainWindow::debugSelected() {
     if (const std::optional<RunConfig> config = selectedRunConfig()) {
         debugConfig(*config);
     } else {
-        statusBar()->showMessage(tr("Open a Python file or choose a run configuration"), kStatusMessageMs);
+        debugCurrentFile();
     }
 }
 

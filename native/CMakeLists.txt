@@ -8,6 +8,8 @@ add_library(jeditor_core STATIC
     core/FuzzyMatch.cpp
     core/JsonRpcFraming.cpp
     core/DapInbox.cpp
+    core/JavaScriptDebug.cpp
+    core/javascript.qrc
     core/RpcProcess.cpp
     core/LanguageServers.cpp
     core/LspClient.cpp
@@ -296,6 +298,7 @@ add_library(jeditor_ui STATIC
     ui/AppearanceMenu.cpp
     ui/AppearancePage.cpp
     ui/MainWindowDebug.cpp
+    ui/MainWindowJavaScript.cpp
     app/Application.cpp
 )
 target_link_libraries(jeditor_ui PUBLIC jeditor_syntax Qt6::Widgets)

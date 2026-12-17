@@ -1,8 +1,6 @@
-// MainWindow 的除錯部分：除錯動作、啟動 debugpy、執行位置與中斷點的保存。
-// MainWindow's debugging part: the debug actions, starting debugpy, the execution line and saving
-// breakpoints.
 #include "core/BreakpointStore.h"
 #include "core/Interpreter.h"
+#include "core/JavaScriptDebug.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/DebugPanel.h"
@@ -51,6 +49,7 @@ void MainWindow::createDebugPanel() {
 
 void MainWindow::createDebugActions(QMenu* runMenu) {
     runMenu->addSeparator();
+    addJavaScriptDebugActions(runMenu);
     addAction(runMenu, tr("Toggle Line Breakpoint"), QKeySequence(Qt::CTRL | Qt::Key_F8), onEditor(&CodeEditor::toggleBreakpoint));
     // 逐步執行的動作只在暫停時啟用，所以 F7、F8 平常不會被攔下來
     // Stepping actions are enabled only while paused, so F7 and F8 are not taken otherwise.
@@ -105,8 +104,9 @@ void MainWindow::updateDebugState() {
 
 void MainWindow::debugCurrentFile() {
     CodeEditor* editor = currentEditor();
-    if (editor == nullptr || editor->languageId() != "python") {
-        statusBar()->showMessage(tr("Open a Python file to debug it"), kDebugMessageMs);
+    const bool node = editor && isJavaScriptFile(editor->filePath());
+    if (!editor || (!node && editor->languageId() != "python")) {
+        statusBar()->showMessage(tr("Open a Python or JavaScript file to debug it"), kDebugMessageMs);
         return;
     }
     if (!saveAll([this, target = QPointer<CodeEditor>(editor)] {
@@ -117,13 +117,23 @@ void MainWindow::debugCurrentFile() {
         return;
     }
     DebugLaunch launch;
-    launch.python = projectInterpreter();
-    if (launch.python.isEmpty()) {
-        offerPythonSetup(tr("Debug"));
-        return;
+    if (node) {
+        launch.adapter = DebugLaunch::Adapter::Node;
+    } else {
+        launch.python = projectInterpreter();
+        if (launch.python.isEmpty()) {
+            offerPythonSetup(tr("Debug"));
+            return;
+        }
     }
     launch.program = editor->filePath();
     launch.workingDirectory = projectRoot_.isEmpty() ? QFileInfo(editor->filePath()).absolutePath() : projectRoot_;
+    if (node) {
+        const auto relative = QDir(launch.workingDirectory).relativeFilePath(launch.program);
+        if (relative.startsWith("../") || QDir::isAbsolutePath(relative)) {
+            launch.workingDirectory = QFileInfo(launch.program).absolutePath();
+        }
+    }
     startDebugging(launch);
 }
 
@@ -132,10 +142,11 @@ void MainWindow::startDebugging(const DebugLaunch& launch) {
         QMessageBox::information(this, tr("Debug"), tr("A debug session is already running. Stop it first (Ctrl+F2)."));
         return;
     }
-    lastDebugLaunch_ = launch;
+    lastDebugLaunch_ = launch.isJavaScript() ? DebugLaunch{} : launch;
     debugPanel_->clearConsole();
     showBottomPanel(debugPanel_);
-    const QString target = launch.module.isEmpty() ? QFileInfo(launch.program).fileName() : launch.module;
+    const QString target = launch.adapter == DebugLaunch::Adapter::Chrome ? QStringLiteral("Chrome")
+        : launch.module.isEmpty() ? QFileInfo(launch.program).fileName() : launch.module;
     statusBar()->showMessage(tr("Debugging %1").arg(target), kDebugMessageMs);
     debugSession_->start(launch);
 }
@@ -143,6 +154,11 @@ void MainWindow::startDebugging(const DebugLaunch& launch) {
 void MainWindow::onDebugFinished(bool failedToStart) {
     if (!failedToStart) {
         statusBar()->showMessage(tr("Debug session ended"), kDebugMessageMs);
+        return;
+    }
+    if (debugSession_->isJavaScript()) {
+        statusBar()->showMessage(tr("JavaScript debugging failed. See the Debug console."), kDebugMessageMs);
+        debugPanel_->focusConsole({});
         return;
     }
     const QString errors = debugSession_->errorOutput();

@@ -51,6 +51,7 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    static constexpr int kReferenceRole = Qt::UserRole + 1;
     static constexpr int kTypeColumn = 2;
     QWidget* createDebuggerTab();
     QWidget* createConsoleTab();

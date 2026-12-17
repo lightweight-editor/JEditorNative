@@ -19,6 +19,8 @@ class DapClient;
 /// 要除錯的程式：腳本或模組（二選一）、參數、工作目錄與環境變數。
 /// What to debug: a script or a module (one of them), arguments, working directory and environment.
 struct DebugLaunch {
+    enum class Adapter { Python, Node, Chrome };
+
     QString python;
     QString program;
     QString module;
@@ -31,7 +33,10 @@ struct DebugLaunch {
     /// only starts the adapter then.
     QString attachHost;
     int attachPort = 0;
-    bool isAttach() const { return attachPort > 0; }
+    Adapter adapter = Adapter::Python;
+    QString endpoint;
+    bool isJavaScript() const { return adapter != Adapter::Python; }
+    bool isAttach() const { return adapter == Adapter::Chrome || (adapter == Adapter::Python && attachPort > 0); }
 };
 
 struct DebugThread {
@@ -58,9 +63,8 @@ struct DebugVariable {
     bool readOnly = false;
 };
 
-/// 一次 Python 除錯工作階段：透過 debugpy 的 DAP 轉接器啟動程式、設中斷點、逐步執行與查看變數。
-/// One Python debug session: launches the program through debugpy's DAP adapter, sets
-/// breakpoints, steps and inspects variables. Nothing runs until start() is called.
+/// 只有使用者開始除錯時才啟動對應的 DAP 轉接器。
+/// Start the selected DAP adapter only when the user requests a debug session.
 class DebugSession : public QObject {
     Q_OBJECT
 
@@ -81,6 +85,7 @@ public:
     State state() const { return state_; }
     bool isActive() const { return state_ != State::Idle; }
     bool isPaused() const { return state_ == State::Paused && !stopping_; }
+    bool isJavaScript() const { return launch_.isJavaScript(); }
 
     void resume();
     void pause();
@@ -109,6 +114,7 @@ public:
     void selectFrame(int index);
 
     void fetchVariables(int reference, QObject* context, VariablesHandler handler);
+    void requestJavaScriptType(int reference, QObject* context, std::function<void(const DebugFrame&)> handler);
     void evaluate(const QString& expression, QObject* context, EvaluateHandler handler);
     /// 監看運算式：和 evaluate 一樣，但用 watch 情境，不會在主控台留下輸出。
     /// A watch expression: like evaluate, in the watch context, which leaves nothing in the console.
@@ -133,13 +139,13 @@ signals:
     /// 執行停在這裡（行從 0 起算）/ Execution stopped here (0-based line).
     void locationReached(const QString& path, int line);
     void output(const QString& text, const QString& category);
-    /// 工作階段結束；failedToStart 表示轉接器還沒回應 initialize 就結束了。
-    /// The session ended; failedToStart means the adapter ended before answering initialize.
+    /// failedToStart 包含初始化與啟動目標的錯誤。/ failedToStart covers initialization and launch failures.
     void finished(bool failedToStart);
 
 private:
     void setState(State state);
     void sendLaunch();
+    QString adapterError(const QString& message) const;
     QJsonObject launchArguments() const;
     void onEvent(const QString& name, const QJsonObject& body);
     void onInitializedEvent();
@@ -159,6 +165,7 @@ private:
     DebugLaunch launch_;
     State state_ = State::Idle;
     bool initialized_ = false;
+    bool launchFailed_ = false;
     bool stopping_ = false;
     QTimer* drainLimit_ = nullptr;
     QTimer* drainTimer_ = nullptr;

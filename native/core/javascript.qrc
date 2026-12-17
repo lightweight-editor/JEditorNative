@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/debugger">
+        <file>JavaScriptAdapter.cjs</file>
+    </qresource>
+</RCC>

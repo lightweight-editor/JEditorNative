@@ -2,6 +2,7 @@
 
 #include "core/BreakpointStore.h"
 #include "core/DapClient.h"
+#include "core/JavaScriptDebug.h"
 #include "core/LspTypes.h"
 
 #include <QDir>
@@ -38,6 +39,22 @@ DebugFrame frameFrom(const QJsonObject& object) {
             std::max(0, object.value("column").toInt() - 1)};
 }
 
+QProcessEnvironment adapterEnvironment(const DebugLaunch& launch) {
+    auto environment = launch.environment.isEmpty() ? QProcessEnvironment::systemEnvironment() : launch.environment;
+    if (launch.isJavaScript()) {
+        // 外部預載模組和代理設定不能攔截本機偵錯通道。
+        // Keep preload hooks and proxy settings out of the local inspector connection.
+        for (const auto* name : {"NODE_OPTIONS", "NODE_PATH", "NODE_USE_ENV_PROXY"}) {
+            environment.remove(QString::fromLatin1(name));
+        }
+    } else {
+        environment.insert("PYTHONUNBUFFERED", "1");
+        environment.insert("PYTHONIOENCODING", "utf-8");
+        environment.insert("PYDEVD_DISABLE_FILE_VALIDATION", "1");
+    }
+    return environment;
+}
+
 }  // namespace
 
 DebugSession::DebugSession(BreakpointStore* breakpoints, QObject* parent)
@@ -71,6 +88,34 @@ QString DebugSession::errorOutput() const {
     return client_->errorOutput();
 }
 
+QString DebugSession::adapterError(const QString& message) const {
+    if (!isJavaScript()) {
+        return message;
+    }
+    if (message == "runtime" || message == "debug adapter exited") {
+        return tr("Install Node.js with built-in WebSocket support and put node on PATH.");
+    }
+    if (message == "endpoint" || message == "connect") {
+        return tr("Cannot connect to the local debugger. Check the WebSocket endpoint.");
+    }
+    if (message == "page") {
+        return tr("Use a local development page or a file in this project.");
+    }
+    if (message == "script" || message == "launch") {
+        return tr("Cannot start this JavaScript file in Node.js.");
+    }
+    if (message == "expression") {
+        return tr("JavaScript evaluation failed in the selected frame.");
+    }
+    if (message == "readonly") {
+        return tr("This JavaScript value is read-only.");
+    }
+    if (message == "timeout") {
+        return tr("The JavaScript debugger timed out.");
+    }
+    return tr("The JavaScript debugger could not complete the request.");
+}
+
 void DebugSession::setState(State state) {
     if (state_ != state) {
         state_ = state;
@@ -84,35 +129,39 @@ bool DebugSession::start(const DebugLaunch& launch) {
     }
     launch_ = launch;
     initialized_ = false;
+    launchFailed_ = false;
     forceRun_ = false;
     currentThread_ = 0;
     threads_.clear();
     frames_.clear();
     currentFrame_ = -1;
     temporaryPath_.clear();
-    QProcessEnvironment environment = launch.environment.isEmpty() ? QProcessEnvironment::systemEnvironment() : launch.environment;
-    // 即時、UTF-8 的輸出；關掉 pydevd 對凍結模組的警告，它在 3.11 起每次都會出現
-    // Unbuffered UTF-8 output, and pydevd's frozen-modules warning (shown every time from 3.11) turned off.
-    environment.insert("PYTHONUNBUFFERED", "1");
-    environment.insert("PYTHONIOENCODING", "utf-8");
-    environment.insert("PYDEVD_DISABLE_FILE_VALIDATION", "1");
+    if (launch.adapter == DebugLaunch::Adapter::Chrome && !isChromePageEndpoint(launch.endpoint)) {
+        launch_.endpoint.clear();
+        emit output(adapterError("endpoint") + u'\n', "stderr");
+        emit finished(true);
+        return false;
+    }
+    const auto command = isJavaScript() ? javaScriptAdapterCommand() : QStringList{launch.python, "-m", "debugpy.adapter"};
     setState(State::Starting);
-    if (!client_->start({launch.python, "-m", "debugpy.adapter"}, launch.workingDirectory, environment)) {
+    if (!client_->start(command, launch.workingDirectory, adapterEnvironment(launch))) {
+        launch_.endpoint.clear();
         setState(State::Idle);
         emit finished(true);
         return false;
     }
     const QJsonObject arguments{{"clientID", "jeditor-native"},    {"clientName", "JEditor Native"},
-                                {"adapterID", "python"},           {"pathFormat", "path"},
+                                {"adapterID", isJavaScript() ? "javascript" : "python"}, {"pathFormat", "path"},
                                 {"linesStartAt1", true},           {"columnsStartAt1", true},
                                 {"supportsVariableType", true},    {"supportsRunInTerminalRequest", false}};
     client_->request("initialize", arguments, this, [this](bool success, const QJsonObject&, const QString& message) {
-        if (!success) {
-            emit output(tr("The debug adapter refused to start: %1\n").arg(message), "stderr");
+        if (!success && !stopping_) {
+            launchFailed_ = true;
+            emit output(tr("The debug adapter refused to start: %1\n").arg(adapterError(message)), "stderr");
             stop();
             return;
         }
-        initialized_ = true;
+        initialized_ = success;
         if (!stopping_) {
             sendLaunch();
         }
@@ -121,6 +170,13 @@ bool DebugSession::start(const DebugLaunch& launch) {
 }
 
 QJsonObject DebugSession::launchArguments() const {
+    if (launch_.adapter == DebugLaunch::Adapter::Chrome) {
+        return {{"cwd", launch_.workingDirectory}, {"endpoint", launch_.endpoint}};
+    }
+    if (launch_.adapter == DebugLaunch::Adapter::Node) {
+        return {{"cwd", launch_.workingDirectory}, {"program", launch_.program},
+                {"args", QJsonArray::fromStringList(launch_.arguments)}};
+    }
     if (launch_.isAttach()) {
         const QString host = launch_.attachHost.isEmpty() ? QStringLiteral("127.0.0.1") : launch_.attachHost;
         return {{"type", "python"},
@@ -153,11 +209,13 @@ void DebugSession::sendLaunch() {
     // debugpy answers launch only after configurationDone, so breakpoints cannot wait for that answer.
     const QString command = launch_.isAttach() ? QStringLiteral("attach") : QStringLiteral("launch");
     client_->request(command, launchArguments(), this, [this](bool success, const QJsonObject&, const QString& message) {
-        if (!success) {
-            emit output(tr("Could not launch: %1\n").arg(message), "stderr");
+        if (!success && !stopping_) {
+            launchFailed_ = true;
+            emit output(tr("Could not launch: %1\n").arg(adapterError(message)), "stderr");
             stop();
         }
     });
+    launch_.endpoint.clear();
 }
 
 void DebugSession::onEvent(const QString& name, const QJsonObject& body) {
@@ -204,6 +262,9 @@ void DebugSession::onInitializedEvent() {
 }
 
 void DebugSession::sendBreakpoints(const QString& path) {
+    if (isJavaScript() != isJavaScriptFile(path)) {
+        return;
+    }
     // 停用中斷點時送空清單，但跑到游標處的暫時中斷點照樣有效
     // Muted breakpoints are sent as an empty list; the run-to-cursor breakpoint still applies.
     QList<int> lines = breakpoints_->isMuted() || forceRun_ ? QList<int>() : breakpoints_->lines(path);
@@ -365,6 +426,17 @@ int DebugSession::frameId() const {
     return currentFrame_ >= 0 && currentFrame_ < frames_.size() ? frames_[currentFrame_].id : -1;
 }
 
+void DebugSession::requestJavaScriptType(int reference, QObject* context, std::function<void(const DebugFrame&)> handler) {
+    if (!isPaused() || !isJavaScript() || reference <= 0) {
+        handler({});
+        return;
+    }
+    client_->request("jeditor/typeSource", {{"variablesReference", reference}}, context,
+                     [handler](bool success, const QJsonObject& body, const QString&) {
+                         handler(success ? frameFrom(body) : DebugFrame{});
+                     });
+}
+
 void DebugSession::evaluate(const QString& expression, QObject* context, EvaluateHandler handler) {
     if (!isActive() || !initialized_) {
         handler(false, tr("No debug session"));
@@ -374,8 +446,8 @@ void DebugSession::evaluate(const QString& expression, QObject* context, Evaluat
     if (isPaused() && frameId() >= 0) {
         arguments.insert("frameId", frameId());
     }
-    client_->request("evaluate", arguments, context, [handler](bool success, const QJsonObject& body, const QString& message) {
-        handler(success, success ? body.value("result").toString() : message);
+    client_->request("evaluate", arguments, context, [this, handler](bool success, const QJsonObject& body, const QString& message) {
+        handler(success, success ? body.value("result").toString() : adapterError(message));
     });
 }
 
@@ -385,8 +457,8 @@ void DebugSession::evaluateWatch(const QString& expression, QObject* context, Ev
         return;
     }
     const QJsonObject arguments{{"expression", expression}, {"context", "watch"}, {"frameId", frameId()}};
-    client_->request("evaluate", arguments, context, [handler](bool success, const QJsonObject& body, const QString& message) {
-        handler(success, success ? body.value("result").toString() : message);
+    client_->request("evaluate", arguments, context, [this, handler](bool success, const QJsonObject& body, const QString& message) {
+        handler(success, success ? body.value("result").toString() : adapterError(message));
     });
 }
 
@@ -405,7 +477,7 @@ void DebugSession::setVariable(int parentReference, const QString& name, const Q
             if (success) {
                 requestScopes();
             }
-            handler(success, success ? body.value("value").toString() : message);
+            handler(success, success ? body.value("value").toString() : adapterError(message));
         }
     });
 }
@@ -524,11 +596,12 @@ void DebugSession::stop() {
 }
 
 void DebugSession::onAdapterExited() {
+    const bool failedToStart = launchFailed_ || (!initialized_ && !stopping_);
     stopping_ = false;
     drainLimit_->stop();
     drainTimer_->stop();
-    const bool failedToStart = !initialized_;
     initialized_ = false;
+    launch_.endpoint.clear();
     threads_.clear();
     emit threadsChanged();
     temporaryPath_.clear();

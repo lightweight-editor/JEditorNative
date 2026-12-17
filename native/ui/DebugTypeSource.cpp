@@ -65,6 +65,18 @@ void DebugPanel::jumpToTypeSource(const QPersistentModelIndex& index) {
     if (!index.parent().isValid() || !session_->isPaused() || current < 0 || current >= frames.size()) {
         return;
     }
+    if (session_->isJavaScript()) {
+        session_->requestJavaScriptType(index.data(kReferenceRole).toInt(), this, [this, index](const DebugFrame& source) {
+            if (index.isValid()) {
+                if (source.path.isEmpty()) {
+                    emit message(tr("No type declaration found"));
+                } else {
+                    emit locationActivated(source.path, source.line, source.column);
+                }
+            }
+        });
+        return;
+    }
     const auto type = index.sibling(index.row(), kTypeColumn).data().toString();
     if (type.isEmpty()) {
         emit message(tr("No type declaration found"));

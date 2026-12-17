@@ -28,7 +28,6 @@ namespace je {
 
 namespace {
 
-constexpr int kReferenceRole = Qt::UserRole + 1;
 constexpr int kLoadedRole = Qt::UserRole + 2;
 constexpr int kExpressionRole = Qt::UserRole + 3;
 constexpr int kReadOnlyRole = Qt::UserRole + 4;

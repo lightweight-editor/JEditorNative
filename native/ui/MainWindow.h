@@ -270,6 +270,7 @@ private:
     // 除錯（MainWindowDebug.cpp）/ Debugging (MainWindowDebug.cpp).
     void createDebugPanel();
     void createDebugActions(QMenu* runMenu);
+    void addJavaScriptDebugActions(QMenu* runMenu);
     QString projectInterpreter() const;
     void debugCurrentFile();
     void startDebugging(const DebugLaunch& launch);

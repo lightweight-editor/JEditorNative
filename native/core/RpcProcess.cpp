@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QPointer>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QThread>
 #include <QTimer>
 
@@ -50,7 +51,13 @@ public:
         process_.setWorkingDirectory(launch.directory);
         process_.setProcessEnvironment(launch.environment);
         if (launch.peer == RpcProcess::Peer::DebugAdapter) {
-            process_.setProgram(launch.command.first());
+            const auto& program = launch.command.first();
+            const auto resolved = QFileInfo(program).isAbsolute() ? program : QStandardPaths::findExecutable(program);
+            if (resolved.isEmpty()) {
+                failStart(QStringLiteral("Could not find %1 on PATH").arg(program));
+                return;
+            }
+            process_.setProgram(resolved);
             process_.setArguments(launch.command.mid(1));
             connect(&process_, &QProcess::readyReadStandardError, this, &RpcWorker::readErrors);
         } else {
@@ -120,8 +127,16 @@ public:
         // Timers cannot fire after this loop stops. Reap any remaining child on the I/O thread.
         if (process_.state() != QProcess::NotRunning) {
             process_.disconnect(this);
-            process_.kill();
-            process_.waitForFinished(kCloseTimeoutMs);
+            if (inbox_) {
+                // 偵錯轉接器收到 EOF 後會結束自己啟動的程式。
+                // Let a debug adapter terminate its own launched program on EOF.
+                process_.closeWriteChannel();
+                process_.waitForFinished(kCloseTimeoutMs);
+            }
+            if (process_.state() != QProcess::NotRunning) {
+                process_.kill();
+                process_.waitForFinished(kCloseTimeoutMs);
+            }
         }
         deleteLater();
     }

@@ -175,6 +175,11 @@ set_tests_properties(test_debug_integration PROPERTIES
     TIMEOUT 180
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+jeditor_add_test(test_javascript_debug jeditor_ui)
+target_compile_definitions(test_javascript_debug PRIVATE JEDITOR_CHROME_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/chrome_fixture.py")
+set_tests_properties(test_javascript_debug PROPERTIES
+    TIMEOUT 120
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/javascript-debug-config")
 # 內嵌 unittest／doctest 執行器與 Git Log 分支線對真正的 Python 與 git 的整合測試
 # Integration tests of the embedded unittest/doctest runner and the Git Log lanes against real Python and git.
 jeditor_add_test(test_tools_extras jeditor_core)
