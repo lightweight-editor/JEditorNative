@@ -44,6 +44,7 @@ public:
         std::function<QList<CodeEditor*>()> editors;
         std::function<EditorLsp*(CodeEditor*)> lspFor;
         std::function<CodeEditor*(const QString&)> openFile;
+        std::function<CodeEditor*(const QString&)> openInSplit;
         std::function<void(const QString&, const LspPosition&)> openLocation;
         std::function<QString()> projectRoot;
         std::function<FileIndex*()> fileIndex;

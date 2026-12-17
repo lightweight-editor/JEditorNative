@@ -1,11 +1,22 @@
 #pragma once
 
+#include "core/LspTypes.h"
+
+#include <optional>
 #include <QList>
 #include <QString>
 #include <QStringList>
 #include <QStringView>
 
 namespace je {
+
+struct FileQuery {
+    QString pattern;
+    std::optional<LspPosition> position;
+};
+
+/// 路徑後的行與欄從 1 起算，轉換成編輯器的座標 / Convert one-based path:line[:column] to editor coordinates.
+FileQuery parseFileQuery(const QString& text);
 
 /// 模糊比對分數：pattern 的每個字元依序出現在 candidate 中時回傳 >= 0，否則 -1。
 /// Fuzzy score: >= 0 when every character of pattern appears in order in candidate, -1 otherwise.

@@ -7,6 +7,7 @@
 
 #include "core/EditorNavigation.h"
 #include "core/FileIndex.h"
+#include "core/FuzzyMatch.h"
 #include "core/LspNavigation.h"
 #include "core/PathReference.h"
 #include "syntax/SyntaxNavigation.h"
@@ -216,7 +217,7 @@ void NavigationActions::searchEverywhere() {
     auto* dialog = new QuickOpenDialog(window_, tr("Search everywhere (Tab switches between All, Classes, Files, Symbols, Actions)"));
     dialog->setTabs({tr("All"), tr("Classes"), tr("Files"), tr("Symbols"), tr("Actions")});
     connect(dialog, &QuickOpenDialog::tabChanged, this, [this, dialog] { fillSearchEverywhere(dialog); });
-    connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) {
+    const auto choose = [this, dialog](const QVariant& value, bool split) {
         const QVariantList data = value.toList();
         const int kind = data.value(0).toInt();
         if (kind == kKindAction) {
@@ -225,9 +226,17 @@ void NavigationActions::searchEverywhere() {
             }
             return;
         }
+        const QString path = data.value(1).toString();
+        const auto position = kind == kKindFile ? parseFileQuery(dialog->query()).position
+                                                : std::make_optional(LspPosition{data.value(2).toInt(), data.value(3).toInt()});
         hooks_.recordPlace();
-        hooks_.openLocation(data.value(1).toString(), {data.value(2).toInt(), data.value(3).toInt()});
-    });
+        CodeEditor* editor = split && hooks_.openInSplit ? hooks_.openInSplit(path) : hooks_.openFile(path);
+        if (editor && position) {
+            editor->goTo(*position);
+        }
+    };
+    connect(dialog, &QuickOpenDialog::chosen, this, [choose](const QVariant& value) { choose(value, false); });
+    connect(dialog, &QuickOpenDialog::chosenAlternate, this, [choose](const QVariant& value) { choose(value, true); });
     fillSearchEverywhere(dialog);
     dialog->popup();
 }
@@ -240,7 +249,7 @@ void NavigationActions::fillSearchEverywhere(QuickOpenDialog* dialog) {
     if ((all || tab == 2) && index != nullptr && index->isReady()) {
         const QDir root(index->root());
         for (const QString& relative : index->files()) {
-            items.append({QFileInfo(relative).fileName(), relative, QVariantList{kKindFile, root.filePath(relative), 0, 0}});
+            items.append({QFileInfo(relative).fileName(), relative, QVariantList{kKindFile, root.filePath(relative)}, true});
         }
     }
     if (all || tab == 1 || tab == 3) {

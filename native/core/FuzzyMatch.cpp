@@ -1,5 +1,7 @@
 #include "core/FuzzyMatch.h"
 
+#include <QRegularExpression>
+
 #include <algorithm>
 #include <vector>
 
@@ -37,6 +39,24 @@ qsizetype fileNameStart(QStringView path) {
 }
 
 }  // namespace
+
+FileQuery parseFileQuery(const QString& text) {
+    QString pattern = text.trimmed();
+    pattern.replace(u'\\', u'/');
+    if (pattern.startsWith(QStringLiteral("./"))) {
+        pattern.remove(0, 2);
+    }
+    static const QRegularExpression suffix(QStringLiteral(R"(^((?:[A-Za-z]:/)?[^:]+):([0-9]+)(?::([0-9]+))?$)"));
+    const auto match = suffix.match(pattern);
+    if (match.hasMatch()) {
+        const int line = match.capturedView(2).toInt();
+        const int column = match.hasCaptured(3) ? match.capturedView(3).toInt() : 1;
+        if (line > 0 && column > 0) {
+            return {match.captured(1), LspPosition{line - 1, column - 1}};
+        }
+    }
+    return {pattern, std::nullopt};
+}
 
 int fuzzyScore(QStringView pattern, QStringView candidate) {
     int score = 0;

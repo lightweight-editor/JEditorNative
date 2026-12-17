@@ -88,6 +88,8 @@ QuickOpenDialog::QuickOpenDialog(QWidget* parent, const QString& placeholder)
     layout->addWidget(list_);
     auto* footer = new QHBoxLayout;
     footer->addWidget(new QLabel(QStringLiteral("↑ ↓     Enter   ") + tr("Open") + QStringLiteral("     Esc   ") + tr("Close"), this));
+    splitHint_ = new QLabel(QStringLiteral("   Shift+Enter   ") + tr("Split Right"), this);
+    footer->addWidget(splitHint_);
     footer->addStretch();
     footer->addWidget(count_);
     layout->addLayout(footer);
@@ -105,8 +107,10 @@ void QuickOpenDialog::setItems(QList<QuickItem> items) {
     items_ = std::move(items);
     texts_.clear();
     texts_.reserve(items_.size());
+    hasFiles_ = false;
     for (const QuickItem& item : items_) {
-        texts_.append(item.text);
+        hasFiles_ |= item.file;
+        texts_.append(item.file ? item.detail : item.text);
     }
     applyFilter();
 }
@@ -145,13 +149,28 @@ void QuickOpenDialog::popup() {
         const int height = static_cast<int>(area.height() * kHeightRatio);
         setGeometry(area.x() + (area.width() - width) / 2, area.y() + scaled(kTopOffset), width, height);
     }
+    splitHint_->setVisible(isSignalConnected(QMetaMethod::fromSignal(&QuickOpenDialog::chosenAlternate)));
+    if (hasFiles_) {
+        input_->setPlaceholderText(input_->placeholderText() + QStringLiteral("    src/main.py:12:3"));
+    }
     show();
     input_->setFocus();
 }
 
 void QuickOpenDialog::applyFilter() {
     list_->clear();
-    QList<int> indices = fuzzyRank(input_->text(), texts_, kVisibleLimit);
+    const auto filter = hasFiles_ ? parseFileQuery(input_->text()) : FileQuery{input_->text(), std::nullopt};
+    QStringList candidates = texts_;
+    if (filter.position) {
+        // 指定行號時只搜尋檔案，避免動作或符號搶先匹配。
+        // A line suffix targets files only, so symbols and actions cannot outrank them.
+        for (int i = 0; i < items_.size(); ++i) {
+            if (!items_.at(i).file) {
+                candidates[i].clear();
+            }
+        }
+    }
+    QList<int> indices = fuzzyRank(filter.pattern, candidates, kVisibleLimit);
     if (keepOrder_) {
         std::sort(indices.begin(), indices.end());
     }

@@ -19,6 +19,7 @@ struct QuickItem {
     QString text;
     QString detail;
     QVariant data;
+    bool file = false;
 };
 
 /// 以模糊比對篩選的快速清單：前往檔案、檔案結構、最近檔案、尋找動作都用它。
@@ -64,8 +65,10 @@ private:
     QListWidget* list_;
     QTimer* filterTimer_;
     QLabel* count_;
+    QLabel* splitHint_;
     QList<QuickItem> items_;
     QStringList texts_;
+    bool hasFiles_ = false;
     bool keepOrder_ = false;
     bool alternate_ = false;
     QString lastQuery_;

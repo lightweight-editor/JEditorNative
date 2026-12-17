@@ -7,6 +7,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/EditingTools.h"
 #include "ui/EditorLsp.h"
+#include "ui/EditorSplit.h"
 #include "ui/GitIntegration.h"
 #include "ui/MarkdownPane.h"
 #include "ui/NavigationActions.h"
@@ -42,6 +43,12 @@ void MainWindow::createNavigationActions() {
     hooks.editors = [this] { return editors(); };
     hooks.lspFor = [](CodeEditor* editor) { return editor->findChild<EditorLsp*>(QString(), Qt::FindDirectChildrenOnly); };
     hooks.openFile = [this](const QString& path) { return openFile(path); };
+    hooks.openInSplit = [this](const QString& path) -> CodeEditor* {
+        if (CodeEditor* editor = openFile(path)) {
+            return split_->openView(editor, split_->isSplit() ? split_->orientation() : Qt::Horizontal);
+        }
+        return nullptr;
+    };
     hooks.openLocation = [this](const QString& path, const LspPosition& position) { openLocation(path, position); };
     hooks.projectRoot = [this] { return projectRoot_; };
     hooks.fileIndex = [this] { return fileIndex_; };

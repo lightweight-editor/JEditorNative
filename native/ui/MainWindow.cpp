@@ -2,6 +2,7 @@
 #include "ui/UiMetrics.h"
 
 #include "core/FileIndex.h"
+#include "core/FuzzyMatch.h"
 #include "core/LocalHistory.h"
 #include "core/Interpreter.h"
 #include "core/ProcessStats.h"
@@ -883,11 +884,21 @@ void MainWindow::goToFile() {
     items.reserve(fileIndex_->files().size());
     const QDir root(fileIndex_->root());
     for (const QString& relative : fileIndex_->files()) {
-        items.append({relative, QString(), root.filePath(relative)});
+        items.append({QFileInfo(relative).fileName(), relative, root.filePath(relative), true});
     }
     dialog->setItems(std::move(items));
-    connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) { openFile(value.toString()); });
-    connect(dialog, &QuickOpenDialog::chosenAlternate, this, [this](const QVariant& value) { openInRightSplit(value.toString()); });
+    const auto open = [this, dialog](const QVariant& value, bool split) {
+        const auto position = parseFileQuery(dialog->query()).position;
+        CodeEditor* editor = openFile(value.toString());
+        if (editor && split) {
+            editor = split_->openView(editor, split_->isSplit() ? split_->orientation() : Qt::Horizontal);
+        }
+        if (editor && position) {
+            editor->goTo(*position);
+        }
+    };
+    connect(dialog, &QuickOpenDialog::chosen, this, [open](const QVariant& value) { open(value, false); });
+    connect(dialog, &QuickOpenDialog::chosenAlternate, this, [open](const QVariant& value) { open(value, true); });
     dialog->popup();
 }
 
