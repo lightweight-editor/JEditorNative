@@ -55,7 +55,7 @@ Nuitka 构建的版本连同 Python 运行环境共 44 MB。启动之后，空�
 | Markdown | 实时预览：仅编辑器、拆分或仅预览 | 标签页右上角的按钮 |
 | 外观 | 界面主题（默认 Islands Dark，另有 Dark、Darcula、High Contrast、Islands Light、Light、Paper、与操作系统同步）、编辑器配色方案（PyCharm 内置方案、Monokai、GitHub、Solarized；可导入 `.icls`）、Fusion 或 Windows 11 控件样式、UI 缩放、字体、放大缩小；所有尺寸都跟随 UI 字体 | `Alt+Shift+.` / `Alt+Shift+,`（编辑器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |
 | 语言 | 内置 English、繁體中文、简体中文、日本語；插件可添加更多 | 设置 › 常规 |
-| 插件 | 从含 `plugin.json` 的文件夹添加编程语言、翻译、配色方案、实时模板、外部工具命令、格式化程序、文件模板与第二语言服务器（[docs/plugins.md](../docs/plugins.md)）；插件市场从 [JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) 安装，36 个对应 PyCharm 插件：Docker、Vue、Angular、React、Node.js、ESLint、Prettier、HTTP Client、Django、Flask、FastAPI、Mercurial、Subversion、韩文界面等 | 设置 › 插件 |
+| 插件 | 从含 `plugin.json` 的文件夹添加编程语言、翻译、配色方案、实时模板、外部工具命令、格式化程序、文件模板与第二语言服务器（[docs/plugins.md](../docs/plugins.md)）；插件市场从 [JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) 安装，共 67 个：31 个编程语言（Java、Kotlin、Scala、Clojure、C#、F#、VB.NET、C/C++、Rust、Go、Zig、Swift、Objective-C、Fortran、PHP、Ruby、Perl、Lua、PowerShell、Bash、Deno、Bun、Haskell、Elixir、Erlang、OCaml、R、Julia、MATLAB／Octave、SQL、Dart／Flutter），以及 36 个对应 PyCharm 插件：Docker、Vue、Angular、React、Node.js、ESLint、Prettier、HTTP Client、Django、Flask、FastAPI、Mercurial、Subversion、韩文界面等 | 设置 › 插件 |
 | EditorConfig | `.editorconfig` 的缩进、行分隔符、编码、行尾空白、结尾换行与行长度 | |
 
 保存时保留原有的编码、BOM 与换行符，并以原子方式写入。
