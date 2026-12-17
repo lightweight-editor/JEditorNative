@@ -55,6 +55,8 @@
 | 偵錯 | debugpy：中斷點（條件、命中次數、記錄訊息、暫時中斷點）、檢視中斷點、逐步執行（含智慧逐步執行）、堆疊框架、變數、監看式、評估運算式、例外狀況中斷點、附加至 debugpy | `Shift+F9`、`Ctrl+F8`、`Ctrl+Shift+F8`、`F7`/`F8`/`Shift+F8`、`Shift+F7`、`F9`、`Alt+F9`、`Alt+F8`、`Ctrl+Alt+F8`、`Alt+F10`、`Ctrl+Alt+F5` |
 | 測試 | pytest 樹狀檢視：重新執行失敗的測試、執行選取項目、跳至失敗處 | 「執行」選單、專案樹 |
 | 終端機 | ConPTY 終端機（PowerShell）、分頁、自動啟用專案的 venv、中日韓文字輸入；Python 主控台 | `Alt+F12`、`Ctrl+Shift+T` |
+| Python | 相關 Python 符號與方法階層 | `Ctrl+Alt+Home`, `Ctrl+Shift+H` |
+| 專案與 Git | 額外的專案根目錄、來源與測試資料夾、排除規則、Git 變更清單和分段暫存 | `Ctrl+Alt+Shift+S`, `Alt+Shift+M`, `Ctrl+Space` |
 | Git | 裝訂邊變更標記、提交工具視窗、含線圖的 Git 記錄、VCS 操作快顯視窗、推送、更新專案、分支、還原、Git Blame 標註、歷史記錄、暫存、揀選、重設、從版本控制取得（clone）、並排差異 | `Ctrl+K`、`Alt+9`、``Alt+` ``、`Ctrl+Shift+K`、`Ctrl+T`、`` Ctrl+Shift+` ``、`Ctrl+Alt+A`、`Ctrl+Alt+Z` |
 | 專案 | 歡迎畫面、新增專案（含 `.venv` 與 `git init`）、專案樹：新增／重新命名／刪除（移至資源回收筒）、排除的目錄、`.gitignore`、在終端機或檔案總管中開啟；每個專案各自的工作階段；在此視窗或新視窗開啟專案 | `Alt+1`、`Alt+0`、`Alt+7`、`Alt+2`、`Ctrl+Shift+F12`、`F12`、`Shift+F12`、`Ctrl+Alt+]` / `[` |
 | Python | 每個專案各自的直譯器、建立 `.venv`、安裝／升級／解除安裝套件（pip 或 uv）；找不到 Python 時可選版本下載（uv、winget，或比對固定 SHA-256 的 python.org 安裝程式；只裝給目前使用者，不需系統管理員權限） | 設定 › Python 直譯器 |

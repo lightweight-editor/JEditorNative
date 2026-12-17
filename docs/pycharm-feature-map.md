@@ -35,6 +35,17 @@ mechanical, not from memory. The user's own keymap ("Windows Proper Redo") wins 
 | Notebooks | File › New Jupyter Notebook or open an .ipynb. Edit nbformat 4 cells, run one or all in a persistent Python kernel, stop the kernel, view Markdown, text and PNGs. Requires jupyter_client and ipykernel to run. Interactive widgets, HTML output and stdin are unsupported. |
 | Endpoints, Remote hosts | Pending. |
 
+## Navigation and change review
+
+- Python method navigation uses a cancellable Tree-sitter scan of project files and unsaved buffers. It resolves
+  explicit imports, aliases and the nearest override in each inheritance branch. It cannot infer dynamic bases,
+  monkey patches or arbitrary re-exports. Related tests use file and symbol naming conventions.
+- The Commit panel groups files and hunks into named changelists. Staging and committing a selection use a
+  private Git index. Conflicting staged edits can prevent the operation. Review HEAD and the index if a concurrent
+  change interrupts synchronization. Hunk selection is limited to 2 MiB and 2,000 hunks.
+- Rope previews run in the project interpreter. Applying one validates the previewed file versions again.
+  If a write fails, recovery attempts to restore only the versions written by that operation.
+
 ## Editor
 
 Done: Tree-sitter and regex highlighting for 21 languages, completion, parameter info, quick
@@ -59,8 +70,10 @@ File › Compare Files and Compare Folders use background readers. Text previews
 
 General, Appearance (themes, colour schemes, widget style, fonts, UI scale), Editor (display options),
 Code Style and Templates, Keymap, Python Interpreter (packages), Python Integrated Tools, Languages
-(servers), Run and Terminal, Version Control, Plugins. PyCharm's settings without counterpart: Project
-Structure content roots (the project root and `src` are used), Docker, Remote interpreters.
+(servers), Run and Terminal, Version Control, Plugins. Project Structure (`Ctrl+Alt+Shift+S`) adds content roots, source folders, test folders and exclusions.
+Run and debug use the configured Python import paths. Servers accepting multiple workspace folders receive
+the configured roots and changes. Project tree file operations are limited to the primary root. Docker and
+remote interpreters still need settings pages.
 
 ## Plugins
 
@@ -79,7 +92,7 @@ three ways:
   assistant in the editor and no remote development.
 - Pro-only features (Django, Flask, FastAPI, profiler, remote interpreters) and
   JVM tools (compile, Java refactorings, NuGet).
-- IntelliJ changelists: Git staging is used instead.
+
 
 ## Default keymap, action by action
 
@@ -113,10 +126,10 @@ three ways:
 | Type Migration… (`ChangeTypeSignature`) | Ctrl+Shift+F6 | — not applicable or not done (see notes) |
 | Directory (`ChangesView.GroupBy.Directory`) | Ctrl+Alt+P | ✓ Ctrl+Alt+P: 引入參數… |
 | Module (`ChangesView.GroupBy.Module`) | Ctrl+Alt+M | ✓ Ctrl+Alt+M: 擷取方法… |
-| Move to Another Changelist… (`ChangesView.Move`) | Alt+Shift+M | — not applicable or not done (see notes) |
-| Edit Changelist… (`ChangesView.Rename`) | F2 / Shift+F6 | ✓ F2: 下一個醒目提示的錯誤; Shift+F6: 重新命名… |
+| Move to Another Changelist… (`ChangesView.Move`) | Alt+Shift+M | ✓ Alt+Shift+M in Commit moves the selected changes. |
+| Edit Changelist… (`ChangesView.Rename`) | F2 / Shift+F6 | ✓ F2 or Shift+F6 in Commit renames a changelist. |
 | Rollback… (`ChangesView.Revert`) | Ctrl+Alt+Z | ✓ Ctrl+Alt+Z: 還原檔案… |
-| Set Active Changelist (`ChangesView.SetDefault`) | Ctrl+Space | — not applicable or not done (see notes) |
+| Set Active Changelist (`ChangesView.SetDefault`) | Ctrl+Space | ✓ Ctrl+Space in Commit makes the selected changelist active. |
 | Show Commit Options (`ChangesView.ShowCommitOptions`) | Ctrl+O | ✓ Ctrl+O: 覆寫方法… |
 | Debug… (`ChooseDebugConfiguration`) | Alt+Shift+F9 | ✓ Alt+Shift+F9: 偵錯… |
 | Run… (`ChooseRunConfiguration`) | Alt+Shift+F10 | ✓ Alt+Shift+F10: 執行… |
@@ -281,10 +294,10 @@ three ways:
 | Forward (`Forward`) | Ctrl+Alt+Right | ✓ Ctrl+Alt+Right: 前進 |
 | Fully Expand Tree Node (`FullyExpandTreeNode`) | * | ✓ handled inside the editor, list or popup (same keys) |
 | Generate… (`Generate`) | Alt+Ins | ✓ Alt+Ins: 產生… |
-| Git.CreateNewBranch (`Git.CreateNewBranch`) | Ctrl+Alt+N | ✓ Ctrl+Alt+N: 內嵌… |
-| Git.New.Branch.In.Log (`Git.New.Branch.In.Log`) | Ctrl+Alt+N | ✓ Ctrl+Alt+N: 內嵌… |
-| Git.Rename.Local.Branch (`Git.Rename.Local.Branch`) | F2 / Shift+F6 | ✓ F2: 下一個醒目提示的錯誤; Shift+F6: 重新命名… |
-| Git.Reword.Commit (`Git.Reword.Commit`) | F2 / Shift+F6 | ✓ F2: 下一個醒目提示的錯誤; Shift+F6: 重新命名… |
+| Git.CreateNewBranch (`Git.CreateNewBranch`) | Ctrl+Alt+N | ✓ Ctrl+Alt+N in the branch list creates a branch. |
+| Git.New.Branch.In.Log (`Git.New.Branch.In.Log`) | Ctrl+Alt+N | ✓ Ctrl+Alt+N in Git Log branches from the selected revision. |
+| Git.Rename.Local.Branch (`Git.Rename.Local.Branch`) | F2 / Shift+F6 | ✓ F2 or Shift+F6 in the branch list renames a local branch. |
+| Git.Reword.Commit (`Git.Reword.Commit`) | F2 / Shift+F6 | ✓ F2 or Shift+F6 in Git Log can reword HEAD. Earlier history is unchanged. |
 | Find Action… (`GotoAction`) | Ctrl+Shift+A | ✓ Ctrl+Shift+A: 尋找動作… |
 | GotoBookmark0 (`GotoBookmark0`) | Ctrl+0 | ✓ Ctrl+0: 書籤 0 |
 | GotoBookmark1 (`GotoBookmark1`) | Ctrl+1 | ✓ Ctrl+1: 書籤 1 |
@@ -304,7 +317,7 @@ three ways:
 | Go to Line:Column… (`GotoLine`) | Ctrl+G | ✓ Ctrl+G: 前往行… |
 | Next Highlighted Error (`GotoNextError`) | F2 | ✓ F2: 下一個醒目提示的錯誤 |
 | Previous Highlighted Error (`GotoPreviousError`) | Shift+F2 | ✓ Shift+F2: 上一個醒目提示的錯誤 |
-| Related Symbol… (`GotoRelated`) | Ctrl+Alt+Home | — not applicable or not done (see notes) |
+| Related Symbol… (`GotoRelated`) | Ctrl+Alt+Home | ✓ Ctrl+Alt+Home lists Python test and stub matches, base methods and overrides. |
 | Go to Super Method (`GotoSuperMethod`) | Ctrl+U | ✓ Ctrl+U: 前往父類別方法 |
 | Go to Symbol… (`GotoSymbol`) | Ctrl+Alt+Shift+N | ✓ Ctrl+Alt+Shift+N: 前往符號… |
 | Go to Test (`GotoTest`) | Ctrl+Shift+T | ✓ Ctrl+Shift+T: 新增終端機分頁 |
@@ -326,7 +339,7 @@ three ways:
 | Show Collapsed Main Menu (`MainMenuButton.ShowMenu`) | Alt+\ | ✓ Show Main Menu |
 | MaximizeToolWindow (`MaximizeToolWindow`) | Ctrl+Shift+' | ✓ Ctrl+Shift+': 最大化工具視窗 |
 | Next Method (`MethodDown`) | Alt+Down | ✓ Alt+Down: 下一個方法 |
-| Method Hierarchy (`MethodHierarchy`) | Ctrl+Shift+H | — not applicable or not done (see notes) |
+| Method Hierarchy (`MethodHierarchy`) | Ctrl+Shift+H | ✓ Ctrl+Shift+H explores Python base methods and overrides. |
 | Next Method Overload (`MethodOverloadSwitchDown`) | Ctrl+Down | ✓ handled inside the editor, list or popup (same keys) |
 | Previous Method Overload (`MethodOverloadSwitchUp`) | Ctrl+Up | ✓ handled inside the editor, list or popup (same keys) |
 | Previous Method (`MethodUp`) | Alt+Up | ✓ Alt+Up: 上一個方法 |
@@ -467,12 +480,12 @@ three ways:
 | UsageGrouping.Module (`UsageGrouping.Module`) | Ctrl+Alt+M | ✓ Usages tree groups by top-level directory |
 | UsageGrouping.UsageType (`UsageGrouping.UsageType`) | Ctrl+Alt+T | ✓ Usages tree groups by access category |
 | Include (`UsageView.Include`) | Ins | ✓ Reinclude an excluded result in the Usages tree |
-| Move Lines to Another Changelist… (`Vcs.MoveChangedLinesToChangelist`) | Alt+Shift+M | — not applicable or not done (see notes) |
+| Move Lines to Another Changelist… (`Vcs.MoveChangedLinesToChangelist`) | Alt+Shift+M | ✓ Alt+Shift+M moves the hunk at the caret or hunks covered by the selection. |
 | VCS Operations Popup… (`Vcs.QuickListPopupAction`) | Alt+` | ✓ Alt+`: VCS 操作快顯視窗… |
 | Rollback Lines (`Vcs.RollbackChangedLines`) | Ctrl+Alt+Z | ✓ Ctrl+Alt+Z: 還原檔案… |
 | Commit Message History (`Vcs.ShowMessageHistory`) | Ctrl+M | ✓ handled inside the editor, list or popup (same keys) |
 | Amend Commit (`Vcs.ToggleAmendCommitMode`) | Alt+M | ✓ handled inside the editor, list or popup (same keys) |
-| Show All Affected Files (`VcsHistory.ShowAllAffected`) | Alt+Shift+A | — not applicable or not done (see notes) |
+| Show All Affected Files (`VcsHistory.ShowAllAffected`) | Alt+Shift+A | ✓ Alt+Shift+A in Git Log shows the files affected by the selected revision. |
 | Next Change (`VcsShowNextChangeMarker`) | Ctrl+Alt+Shift+Down | ✓ Ctrl+Alt+Shift+Down: 下一個變更 |
 | Previous Change (`VcsShowPrevChangeMarker`) | Ctrl+Alt+Shift+Up | ✓ Ctrl+Alt+Shift+Up: 上一個變更 |
 | View Breakpoints… (`ViewBreakpoints`) | Ctrl+Shift+F8 | ✓ Ctrl+Shift+F8: 檢視中斷點… |

@@ -153,6 +153,15 @@ undoable editor change. Directory copies verify snapshots at both ends and use a
 per file. Cancellation prevents subsequent copies and preserves completed ones. Oversized, binary and
 ambiguous comparisons cannot drive a text-hunk rollback.
 
+**Project layout and changes.** `ProjectLayout` is a value snapshot used by `FileIndex`, the structure settings,
+the project tree and Python run/debug. Exclusions win over nested marks. Each file is indexed once. LSP clients
+notify supporting servers of workspace-folder changes or restart and replay their document snapshots.
+`ProjectFileChange` validates paths and links on a serial worker. Its result belongs to one project generation.
+The Commit panel stores `ChangeLists` independently from Git. `GitCommit` builds a private index, checks
+the staged content and rechecks the branch before synchronizing the user's index.
+`RefactorJobs` captures an immutable preview. `RefactorPlan` checks disk versions and guarded rollback on a
+worker. Only open-buffer revisions that survived validation can be applied on the GUI thread.
+
 **Python navigation.** The UI snapshots open document mirrors and the last complete file index.
 `PythonRelations` parses source in a cancellable job and resolves imported classes by qualified name.
 It links the nearest method per inheritance branch, breaks cycles and prefers .py implementations.

@@ -55,6 +55,8 @@
 | 调试 | debugpy：断点（条件、命中次数、日志消息、临时断点）、查看断点、单步执行（含智能步入）、栈帧、变量、监视、计算表达式、异常断点、附加到 debugpy | `Shift+F9`、`Ctrl+F8`、`Ctrl+Shift+F8`、`F7`/`F8`/`Shift+F8`、`Shift+F7`、`F9`、`Alt+F9`、`Alt+F8`、`Ctrl+Alt+F8`、`Alt+F10`、`Ctrl+Alt+F5` |
 | 测试 | pytest 树：重新运行失败的测试、运行所选、跳转到失败处 | “运行”菜单、项目树 |
 | 终端 | ConPTY 终端（PowerShell）、标签页、自动激活项目的 venv、中日韩文字输入；Python 控制台 | `Alt+F12`、`Ctrl+Shift+T` |
+| Python | 相关 Python 符号和方法层次结构 | `Ctrl+Alt+Home`, `Ctrl+Shift+H` |
+| 项目和 Git | 附加项目根目录、源代码和测试文件夹、排除规则、Git 更改列表和分块暂存 | `Ctrl+Alt+Shift+S`, `Alt+Shift+M`, `Ctrl+Space` |
 | Git | 边栏更改标记、提交工具窗口、带图形的 Git 日志、VCS 操作弹出窗口、推送、更新项目、分支、回滚、Git Blame 注解、历史记录、储藏、优选、重置、从版本控制获取（克隆）、并排差异 | `Ctrl+K`、`Alt+9`、``Alt+` ``、`Ctrl+Shift+K`、`Ctrl+T`、`` Ctrl+Shift+` ``、`Ctrl+Alt+A`、`Ctrl+Alt+Z` |
 | 项目 | 欢迎屏幕、新建项目（含 `.venv` 与 `git init`）、项目树：新建／重命名／删除（移到回收站）、已排除的目录、`.gitignore`、在终端或资源管理器中打开；每个项目独立的会话；在此窗口或新窗口中打开项目 | `Alt+1`、`Alt+0`、`Alt+7`、`Alt+2`、`Ctrl+Shift+F12`、`F12`、`Shift+F12`、`Ctrl+Alt+]` / `[` |
 | Python | 每个项目独立的解释器、创建 `.venv`、安装／升级／卸载软件包（pip 或 uv）；找不到 Python 时可选择版本下载（uv、winget，或校验固定 SHA-256 的 python.org 安装程序；仅为当前用户安装，无需管理员权限） | 设置 › Python 解释器 |
