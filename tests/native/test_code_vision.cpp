@@ -185,6 +185,10 @@ private:
         auto* tree = panel.findChild<QTreeWidget*>();
         QVERIFY(tree && tree->topLevelItemCount() == 1);
         QCOMPARE(tree->topLevelItem(0)->childCount(), 2);
+        panel.find(editor, editor->findChild<je::EditorLsp*>(), false);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 2, 5000);
+        QCOMPARE(tree->topLevelItemCount(), 1);
+        QCOMPARE(tree->topLevelItem(0)->childCount(), 3);
     }
 
     void verifyLinks(je::CodeEditor* editor, je::EditorDecorations* settings) {
