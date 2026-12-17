@@ -40,7 +40,7 @@ public:
     void requestCompletion(bool explicitRequest, const QString& triggerCharacter = {});
     void showDocumentation();
     void goToDefinition(int position);
-    void findUsages();
+    void findUsages(bool includeDeclaration, std::function<void(const QJsonValue&)> receive);
     void rename();
     void format();
     /// 用 ruff format 排版（Python 的排版程式可選 ruff 時）/ Format with ruff format (when ruff is the chosen Python formatter).
@@ -91,7 +91,6 @@ public:
 
 signals:
     void locationRequested(const QString& path, const je::LspPosition& position);
-    void usagesFound(const QString& title, const QList<je::LspLocation>& locations);
     void workspaceEditRequested(const QHash<QString, QList<je::LspTextEdit>>& edits);
     void message(const QString& text);
 

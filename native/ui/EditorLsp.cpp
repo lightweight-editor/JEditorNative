@@ -365,22 +365,21 @@ void EditorLsp::goToDefinition(int position) {
                      });
 }
 
-void EditorLsp::findUsages() {
+void EditorLsp::findUsages(bool includeDeclaration, std::function<void(const QJsonValue&)> receive) {
     if (!ready() || !client_->supports("referencesProvider")) {
         emit message(tr("The language server cannot find usages"));
         return;
     }
-    const QTextCursor cursor = editor_->textCursor();
-    const QString word = editor_->wordAt(cursor);
-    QJsonObject params = positionParams(cursor.position());
-    params.insert("context", QJsonObject{{"includeDeclaration", true}});
-    client_->request("textDocument/references", params, this, [this, word](const QJsonValue& result, const QJsonObject& error) {
-        if (!error.isEmpty()) {
-            emit message(error.value("message").toString());
-            return;
-        }
-        emit usagesFound(tr("Usages of %1").arg(word), parseLocations(result));
-    });
+    QJsonObject params = positionParams(editor_->textCursor().position());
+    params.insert("context", QJsonObject{{"includeDeclaration", includeDeclaration}});
+    client_->request("textDocument/references", params, this,
+                     [this, receive = std::move(receive)](const QJsonValue& result, const QJsonObject& error) {
+                         if (!error.isEmpty()) {
+                             emit message(error.value("message").toString());
+                             return;
+                         }
+                         receive(result);
+                     });
 }
 
 void EditorLsp::rename() {

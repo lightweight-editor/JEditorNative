@@ -50,6 +50,8 @@ HTML Emmet expands standalone abbreviations with Tab, including children, repeti
 Not done: spelling checks, language injection, code vision (usage counts
 above definitions), minimap (not in PyCharm either).
 
+Find Usages uses server-provided locations. The panel groups and filters them with local shortcuts. Read, write, declaration, import and Python container labels are inferred from nearby syntax. They are hints, especially for multiline statements or non-Python code. Previews use unsaved buffers when available and are limited to 20,000 hits.
+
 File › Compare Files and Compare Folders use background readers. Text previews are limited to 1 MiB and 30,000 lines. Folder scans cover up to 50,000 files. Confirmed sync copies files individually and skips links. It never deletes files. Stopping sync keeps completed copies.
 
 ## Settings pages
@@ -414,7 +416,7 @@ three ways:
 | Reformat File… (`ShowReformatFileDialog`) | Ctrl+Alt+Shift+L | ✓ Ctrl+Alt+Shift+L: 重新格式化檔案… |
 | Show Search History (`ShowSearchHistory`) | Alt+down | ✓ handled inside the editor, list or popup (same keys) |
 | ShowSettings (`ShowSettings`) | Ctrl+Alt+S | ✓ Ctrl+Alt+S: 設定… |
-| Find Usages Settings… (`ShowSettingsAndFindUsages`) | Ctrl+Alt+Shift+F7 | — not applicable or not done (see notes) |
+| Find Usages Settings… (`ShowSettingsAndFindUsages`) | Ctrl+Alt+Shift+F7 | ✓ Choose project, open files, current file or all files and optionally include declarations |
 | Go to Mnemonic… (`ShowTypeBookmarks`) | Ctrl+Shift+F11 | ✓ Ctrl+Shift+F11: 前往助憶鍵… |
 | Show Usages (`ShowUsages`) | Ctrl+Alt+F7 | ✓ Ctrl+Alt+F7: 顯示使用處… |
 | Smart Step Into (`SmartStepInto`) | Shift+F7 | ✓ Shift+F7: 智慧逐步執行 |
@@ -455,15 +457,15 @@ three ways:
 | Type Hierarchy (`TypeHierarchy`) | Ctrl+H | ✓ Ctrl+H: 型別階層 |
 | Unselect Occurrence (`UnselectPreviousOccurrence`) | Alt+Shift+J | ✓ Alt+Shift+J: 取消選取相符項目 |
 | Unwrap/Remove… (`Unwrap`) | Ctrl+Shift+Del | ✓ Ctrl+Shift+Del: 解除包裝/移除… |
-| UsageFiltering.Imports (`UsageFiltering.Imports`) | Ctrl+I | ✓ Ctrl+I: 實作方法… |
-| UsageFiltering.ReadAccess (`UsageFiltering.ReadAccess`) | Ctrl+R | ✓ Ctrl+R: 取代… |
-| UsageFiltering.WriteAccess (`UsageFiltering.WriteAccess`) | Ctrl+W | ✓ Ctrl+W: 擴大選取範圍 |
-| UsageGrouping.DirectoryStructure (`UsageGrouping.DirectoryStructure`) | Ctrl+Alt+D | — not applicable or not done (see notes) |
-| UsageGrouping.FileStructure (`UsageGrouping.FileStructure`) | Ctrl+Alt+F | ✓ Ctrl+Alt+F: 引入欄位… |
-| UsageGrouping.FlattenModules (`UsageGrouping.FlattenModules`) | Ctrl+Alt+O | ✓ Ctrl+Alt+O: 最佳化匯入 |
-| UsageGrouping.Module (`UsageGrouping.Module`) | Ctrl+Alt+M | ✓ Ctrl+Alt+M: 擷取方法… |
-| UsageGrouping.UsageType (`UsageGrouping.UsageType`) | Ctrl+Alt+T | ✓ Ctrl+Alt+T: 環繞… |
-| Include (`UsageView.Include`) | Ins | ✓ handled inside the editor, list or popup (same keys) |
+| UsageFiltering.Imports (`UsageFiltering.Imports`) | Ctrl+I | ✓ Usages tree toggles import rows |
+| UsageFiltering.ReadAccess (`UsageFiltering.ReadAccess`) | Ctrl+R | ✓ Usages tree toggles reads |
+| UsageFiltering.WriteAccess (`UsageFiltering.WriteAccess`) | Ctrl+W | ✓ Usages tree toggles writes |
+| UsageGrouping.DirectoryStructure (`UsageGrouping.DirectoryStructure`) | Ctrl+Alt+D | ✓ Usages tree groups by folders |
+| UsageGrouping.FileStructure (`UsageGrouping.FileStructure`) | Ctrl+Alt+F | ✓ Usages tree groups Python references by enclosing class and function |
+| UsageGrouping.FlattenModules (`UsageGrouping.FlattenModules`) | Ctrl+Alt+O | ✓ Usages tree flattens module directories |
+| UsageGrouping.Module (`UsageGrouping.Module`) | Ctrl+Alt+M | ✓ Usages tree groups by top-level directory |
+| UsageGrouping.UsageType (`UsageGrouping.UsageType`) | Ctrl+Alt+T | ✓ Usages tree groups by access category |
+| Include (`UsageView.Include`) | Ins | ✓ Reinclude an excluded result in the Usages tree |
 | Move Lines to Another Changelist… (`Vcs.MoveChangedLinesToChangelist`) | Alt+Shift+M | — not applicable or not done (see notes) |
 | VCS Operations Popup… (`Vcs.QuickListPopupAction`) | Alt+` | ✓ Alt+`: VCS 操作快顯視窗… |
 | Rollback Lines (`Vcs.RollbackChangedLines`) | Ctrl+Alt+Z | ✓ Ctrl+Alt+Z: 還原檔案… |

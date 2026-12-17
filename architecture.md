@@ -107,7 +107,10 @@ searches and previews. File masks are compiled once per query on the worker. Lon
 bounded excerpt and the original UTF-16 position for navigation. Quick Open shares file and symbol
 snapshots through `QuickSource`. Large lists are ranked on a worker using a heap bounded to 300 hits.
 Only selected rows need absolute paths, widgets or action payloads. Edits cancel obsolete rankings,
-and remote symbol and project text responses must match the exact query revision.
+and remote symbol and project text responses must match the exact query revision. `UsageSearch`
+resolves references and previews on a worker, preferring the document mirrors for open files. It
+retains only snippets when scanning disk files. Both the Usages tree and quick popup use this service.
+Keyboard handling for the grouping and filtering menus is local to the Usages tree.
 
 **Notebook and database tools.** Opening an nbformat 4 file routes to `NotebookWindow` before text
 loading. One cell editor reuses its document, while the file model retains unknown JSON fields.

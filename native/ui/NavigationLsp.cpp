@@ -17,6 +17,7 @@
 #include "ui/EditorLsp.h"
 #include "ui/HierarchyPanel.h"
 #include "ui/QuickOpenDialog.h"
+#include "ui/UsagePanel.h"
 
 #include <QDialog>
 #include <QDir>
@@ -317,33 +318,51 @@ void NavigationActions::showUsagesPopup() {
     if (editor == nullptr || lsp == nullptr) {
         return;
     }
+    auto* dialog = new QuickOpenDialog(window_, tr("Show Usages…"));
+    dialog->setKeepOrder(true);
+    dialog->setItems({{tr("Loading usage previews…"), {}, {}}});
+    if (FileIndex* index = hooks_.fileIndex()) {
+        connect(index, &FileIndex::projectChanged, dialog, &QDialog::reject);
+    }
+    connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) {
+        const QVariantList location = value.toList();
+        hooks_.recordPlace();
+        hooks_.openLocation(location.value(0).toString(), {location.value(1).toInt(), location.value(2).toInt()});
+    });
+    const auto root = hooks_.projectRoot();
+    const QPointer<QuickOpenDialog> target(dialog);
     QJsonObject params = lsp->textPositionParams(editor->textCursor().position());
     params.insert("context", QJsonObject{{"includeDeclaration", false}});
-    const bool sent = lsp->sendRequest("textDocument/references", params, "referencesProvider", [this](const QJsonValue& result) {
-        const QList<LspLocation> locations = parseLocations(result);
-        auto* dialog = new QuickOpenDialog(window_, tr("Usages (%n)", nullptr, static_cast<int>(locations.size())));
-        QList<QuickItem> items;
-        QHash<QString, QStringList> files;
-        for (const LspLocation& location : locations) {
-            if (!files.contains(location.path)) {
-                files.insert(location.path, readText(location.path).split(u'\n'));
-            }
-            const QString preview = files.value(location.path).value(location.range.start.line).trimmed();
-            items.append({preview, QStringLiteral("%1:%2").arg(pathFromRoot(hooks_.projectRoot(), location.path)).arg(location.range.start.line + 1),
-                          locationData(location.path, location.range.start)});
+    const auto receive = [this, target, root](const QJsonValue& response) {
+        if (!target) {
+            return;
         }
-        dialog->setKeepOrder(true);
-        dialog->setItems(std::move(items));
-        connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) {
-            const QVariantList location = value.toList();
-            hooks_.recordPlace();
-            hooks_.openLocation(location.value(0).toString(), {location.value(1).toInt(), location.value(2).toInt()});
+        auto* search = new UsageSearch(target);
+        connect(search, &UsageSearch::cancelled, target, &QDialog::reject);
+        UsageRequest request;
+        request.root = root;
+        request.response = response;
+        request.buffers = usageBuffers(hooks_.editors());
+        search->start(request, [target, root](const UsageResults& results) {
+            if (!target) {
+                return;
+            }
+            const auto rows = results.items;
+            target->setSource({static_cast<int>(rows.size()), false,
+                               [rows](int i, bool) { return rows.at(i).preview; },
+                               [rows, root](int i) {
+                                   const auto& row = rows.at(i);
+                                   return QuickItem{row.preview, QStringLiteral("%1:%2").arg(pathFromRoot(root, row.path)).arg(row.line + 1),
+                                                    locationData(row.path, {row.line, row.column})};
+                               }});
         });
-        dialog->popup();
-    });
-    if (!sent) {
+    };
+    if (!lsp->sendRequest("textDocument/references", params, "referencesProvider", receive)) {
+        delete dialog;
         window_->statusBar()->showMessage(tr("The language server cannot find usages"), kStatusMessageMs);
+        return;
     }
+    dialog->popup();
 }
 
 void NavigationActions::highlightUsagesInFile(bool sticky) {

@@ -20,7 +20,7 @@
 #include "ui/EditorSplit.h"
 #include "ui/FindBar.h"
 #include "ui/GitIntegration.h"
-#include "ui/LocationsPanel.h"
+#include "ui/UsagePanel.h"
 #include "ui/LspManager.h"
 #include "ui/MarkdownPane.h"
 #include "ui/NotebookWindow.h"
@@ -217,7 +217,11 @@ void MainWindow::createDocks() {
     problems_ = new ProblemsPanel(lsp_, this);
     run_ = new RunPanel(this);
     search_ = new SearchPanel(fileIndex_, this);
-    usages_ = new LocationsPanel(this);
+    usages_ = new UsagePanel(fileIndex_, [this] { return editors(); }, this);
+    connect(usages_, &UsagePanel::resultsReady, this, [this] { showBottomPanel(usages_); });
+    connect(usages_, &UsagePanel::message, this, [this](const QString& text) {
+        statusBar()->showMessage(text, kStatusMessageMs);
+    });
     createDebugPanel();
     createTestsPanel();
     log_ = new QPlainTextEdit(this);
@@ -421,7 +425,10 @@ void MainWindow::createNavigateMenu() {
             lsp->goToDefinition(currentEditor()->textCursor().position());
         }
     });
-    addAction(navigate, tr("Find Usages"), QKeySequence(Qt::ALT | Qt::Key_F7), onLsp(&EditorLsp::findUsages));
+    addAction(navigate, tr("Find Usages"), QKeySequence(Qt::ALT | Qt::Key_F7),
+              [this] { usages_->find(currentEditor(), currentLsp(), false); });
+    addAction(navigate, tr("Find Usages Settings…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_F7),
+              [this] { usages_->find(currentEditor(), currentLsp(), true); });
     navigate->addSeparator();
     addAction(navigate, tr("Next Tab"), QKeySequence(Qt::ALT | Qt::Key_Right),
               [this] { tabs_->setCurrentIndex((tabs_->currentIndex() + 1) % std::max(1, tabs_->count())); });
@@ -710,7 +717,6 @@ void MainWindow::attachFileTools(CodeEditor* editor) {
         lsp = new EditorLsp(editor, lsp_);
         git_->attachEditor(editor);
         connect(lsp, &EditorLsp::locationRequested, this, &MainWindow::openLocation);
-        connect(lsp, &EditorLsp::usagesFound, this, &MainWindow::showUsages);
         connect(lsp, &EditorLsp::workspaceEditRequested, this, &MainWindow::applyWorkspaceEdit);
         connect(lsp, &EditorLsp::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     }
@@ -1152,27 +1158,8 @@ void MainWindow::runFile(const QString& path) {
     runConfig(configForFile(path));
 }
 
-QString MainWindow::linePreview(const QString& path, int line, QHash<QString, QStringList>& cache) const {
-    if (const CodeEditor* editor = editorForPath(path)) {
-        return editor->document()->findBlockByNumber(line).text();
-    }
-    const QString key = pathKey(path);
-    if (!cache.contains(key)) {
-        cache.insert(key, readFileText(path, nullptr).split(u'\n'));
-    }
-    return cache.value(key).value(line);
-}
-
 void MainWindow::showUsages(const QString& title, const QList<LspLocation>& locations) {
-    QHash<QString, QStringList> cache;
-    QList<LocationItem> items;
-    items.reserve(locations.size());
-    for (const LspLocation& location : locations) {
-        items.append({location.path, location.range.start.line, location.range.start.character, 0,
-                      linePreview(location.path, location.range.start.line, cache)});
-    }
-    usages_->setLocations(title, items, projectRoot_);
-    showBottomPanel(usages_);
+    usages_->display(title, locations);
 }
 
 void MainWindow::applyWorkspaceEdit(const QHash<QString, QList<LspTextEdit>>& edits) {

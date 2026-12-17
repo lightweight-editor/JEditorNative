@@ -45,7 +45,7 @@ class EditorLsp;
 class FileIndex;
 class FindBar;
 class GitIntegration;
-class LocationsPanel;
+class UsagePanel;
 class LspManager;
 class GitLogPanel;
 class LocalHistory;
@@ -137,7 +137,6 @@ private:
     void runCurrentFile();
     void showUsages(const QString& title, const QList<LspLocation>& locations);
     void applyWorkspaceEdit(const QHash<QString, QList<LspTextEdit>>& edits);
-    QString linePreview(const QString& path, int line, QHash<QString, QStringList>& cache) const;
     void appendLog(const QString& text);
     void updateMemoryLabel();
 
@@ -244,7 +243,7 @@ private:
     ProblemsPanel* problems_ = nullptr;
     RunPanel* run_ = nullptr;
     SearchPanel* search_ = nullptr;
-    LocationsPanel* usages_ = nullptr;
+    UsagePanel* usages_ = nullptr;
     GitIntegration* git_ = nullptr;
     TerminalPanel* terminal_ = nullptr;
     QPlainTextEdit* log_ = nullptr;
