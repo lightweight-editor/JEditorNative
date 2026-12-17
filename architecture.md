@@ -1,82 +1,104 @@
 # JEditor Native Architecture
 
-> Short overview for people and agents. Last verified: 2026-12-17, first version.
+> Short overview for people and agents. Last verified: 2026-12-17, after the PyCharm-parity work
+> (terminal, run configurations, debugger, Git, plugins, themes, translations).
 
 ## 1. Purpose
 
-A lightweight Python IDE in C++ (Qt 6 Widgets) with PyCharm's everyday workflow, built to use a
-small fraction of the memory and CPU of JEditor (PySide6). The editor is a CPython extension module;
-a thin Python layer starts it, and Nuitka builds the executable from that layer. Code intelligence
-comes from external language servers over LSP, so the editor process stays small.
+A lightweight Python IDE in C++ (Qt 6 Widgets) with PyCharm's everyday workflow and the features of
+the original JEditor, at a small fraction of their memory and CPU. The editor is a CPython extension
+module; a thin Python layer starts it, and Nuitka builds the executable from that layer. Code
+intelligence comes from external language servers over LSP and debugging from debugpy over DAP, so
+the editor process stays small. Nothing runs or allocates until the user reaches for it.
 
 ## 2. Layers and directories
 
 | Path | Responsibility |
 | --- | --- |
-| `native/core/` | QtCore only, no widgets. `LspClient` (JSON-RPC over a child process's stdio), `LspTypes` (parsing of LSP results, applying text edits, path keys), `JsonRpcFraming`, `LanguageServers` (suffix → language id, server candidates, lookup), `Interpreter` (project venv, Python lookup), `ProjectRoot`, `FileIndex` and `TextSearch` (worker threads via QtConcurrent), `FuzzyMatch`, `Settings` (INI keys), `ProcessStats` (memory indicator) |
-| `native/syntax/` | Tree-sitter. `DocumentMirror` keeps a plain-text copy of a `QTextDocument` and turns `contentsChange` into real edits; `SyntaxTree` keeps an incremental tree (UTF-16 input); `HighlightQuery` compiles the highlight query and evaluates its predicates; `TreeSitterHighlighter` is the `QSyntaxHighlighter`. The grammar and query table is `grammarFor` / `highlightQueryFor` in `SyntaxTree.cpp` |
-| `native/ui/` | Widgets. `CodeEditor` (editing behaviour, gutter, diagnostics), `EditorLsp` (one editor ↔ its server), `LspManager` (one server per language per project, diagnostics store), `MainWindow`, panels (`ProblemsPanel`, `RunPanel`, `SearchPanel`, `LocationsPanel`), `FindBar`, `QuickOpenDialog`, `Theme` |
-| `native/app/` | `runApplication()`; `main.cpp` is the standalone executable for development and measurement |
+| `native/core/` | QtCore only, no widgets, each with a Qt Test. **Protocols:** `LspClient`, `LspTypes`, `LspFeatures` (code actions, signature help, folding ranges), `JsonRpcFraming`, `DapClient`. **Project:** `ProjectRoot`, `FileIndex`, `TextSearch`, `TodoScan`, `Interpreter` (venv lookup and activation), `Packages` (pip / uv), `RunConfig` (run configurations, `.env`, PyCharm import), `PytestResults` (JUnit XML), `BreakpointStore`. **Git:** `GitParse` (status, diff hunks, blame, log, stash, side-by-side alignment), `GitRepository` (asynchronous runner). **Terminal:** `PtyProcess` (ConPTY), `VtScreen` (VT/xterm emulator), `TerminalKeys`, `AnsiText` (SGR for run output). **Editing logic:** `NavigationHistory`, `PathReference` (Copy Reference), `TextIndent`, `TextTransforms`, `TextEncodings`, `JsonFormat`, `Snippets`, `SelectionRanges`, `FuzzyMatch`. **Platform:** `PluginRegistry`, `LanguageRegistry`, `ColorScheme` (built-in, JSON and `.icls`), `JsonTranslator`, `Settings`, `ProcessStats` |
+| `native/syntax/` | Tree-sitter and highlighting. `DocumentMirror` turns `contentsChange` into real edits; `SyntaxTree` keeps an incremental tree (UTF-16 input); `HighlightQuery` + `TreeSitterHighlighter` colour Python; `RuleHighlighter` colours plugin languages from regex rules; `SyntaxOutline` (definitions, folds) and `SyntaxSelection` (Extend Selection) walk the tree |
+| `native/plugins/` | The built-in plugins (20 languages), embedded with `plugins.qrc` |
+| `native/i18n/` | Built-in interface translations (`zh_TW`, `zh_CN`, `ja`) as JSON tables, embedded with `i18n.qrc` |
+| `native/ui/` | Widgets. `CodeEditor` (editing, gutter: line numbers, folds, breakpoints, bookmarks, Git marks, blame) with helpers `FoldingController`, `MultiCursor`, `SnippetController`, `MacroRecorder`, `UsageHighlighter`, `TextActions`; `EditorLsp` (one editor ↔ its server) and `LspManager`; `MainWindow`, split by area into `MainWindow*.cpp` (Navigation, Project, Run, Debug, Code, Edit, Tests); tool windows (`ProjectView`, `CommitPanel`, `StructurePanel`, `RunPanel`, `DebugPanel`, `TerminalPanel`, `TestsPanel`, `TodoPanel`, `PlotsPanel`, `ProblemsPanel`, `SearchPanel`, `LocationsPanel`); `MarkdownPane`; dialogs (`SettingsDialog` with `SettingsPage`s, `RunConfigDialog`, `BreakpointDialog`, `DiffView`, `QuickOpenDialog`); appearance (`Theme`/`ThemeManager`, `AdaptiveStyle`, `UiMetrics`, `AppearanceMenu`) |
+| `native/app/` | `runApplication()`: UI scale, theme, translations, the window; `main.cpp` is the standalone executable for development and measurement |
 | `native/python/module.cpp` | The `jeditor_native._core` extension module on the stable ABI (3.11+): `run(argv) -> int`, `version() -> str`. Releases the GIL for the event loop |
-| `src/jeditor_native/` | The Python launch layer: DLL folder, `QT_PLUGIN_PATH`, the environment's `Scripts` on `PATH`, then `_core.run`. `cmake --install` puts `_core.pyd`, Qt's DLLs and the `qwindows` plugin here |
-| `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, start-up check) and `launcher.py` |
-| `tests/native/`, `tests/python/` | Qt Test suites run by CTest; pytest for the launch layer |
+| `src/jeditor_native/` | The Python launch layer: DLL folder, `QT_PLUGIN_PATH`, the environment's `Scripts` on `PATH`, then `_core.run`. `cmake --install` puts `_core.pyd`, Qt's DLLs and the `qwindows` and `qmodernwindowsstyle` plugins here |
+| `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, start-up check with a throw-away settings folder), `launcher.py`, `i18n_strings.py` (collects `tr()` strings into the tables) |
+| `tests/native/`, `tests/python/` | Qt Test suites run by CTest (integration tests drive real basedpyright, debugpy, pytest and git); pytest for the launch layer |
 | `cmake/Dependencies.cmake` | Tree-sitter and tree-sitter-python sources, pinned by version and SHA-256 |
 
 Dependencies point downwards: `app` → `ui` → `syntax` → `core`. `core` links only QtCore and
-QtConcurrent; `syntax` adds QtGui and Tree-sitter; only `ui` uses QtWidgets. The Python module
-depends on `app` only through `Application.h`, which includes no Qt header (Qt's `slots` macro
-clashes with `Python.h`).
+QtConcurrent; `syntax` adds QtGui and Tree-sitter; only `ui` uses QtWidgets. No QtNetwork, QML or
+WebEngine. The Python module depends on `app` only through `Application.h`, which includes no Qt
+header (Qt's `slots` macro clashes with `Python.h`).
 
 ## 3. Entry points and public interfaces
 
 - `python -m jeditor_native [folder or file]` → `jeditor_native.main()` → `_core.run(sys.argv)`.
-- `JEditorNative.exe [folder or file]` (Nuitka) runs the same `main()`.
+- `JEditorNative.exe [folder or file]` (Nuitka, the only release package) runs the same `main()`.
 - `build/native/Release/JEditorNative.exe` calls `runApplication()` directly, without Python.
-- Settings: `%APPDATA%\JEditorNative\JEditorNative.ini`, keys in `core/Settings.h`.
-- Environment: `JEDITOR_FONT_ENGINE`, `JEDITOR_EXIT_AFTER_MS`, `JEDITOR_SCREENSHOT` (see README).
+- Settings: `%APPDATA%\JEditorNative\JEditorNative.ini`, or `$JEDITOR_CONFIG_DIR\JEditorNative.ini`.
+  Keys are in `core/Settings.h` and next to the pages that edit them; per-project values live in a
+  `project-<hash>` group (`projectGroup` / `projectKey`). User plugins, colour schemes and
+  `snippets.json` sit beside the settings file.
+- Environment: `JEDITOR_CONFIG_DIR`, `JEDITOR_FONT_ENGINE`, `JEDITOR_EXIT_AFTER_MS`,
+  `JEDITOR_SCREENSHOT` (see README).
 
 ## 4. Main flows
 
-**Start-up.** On Windows `runApplication` selects the GDI font engine unless told otherwise (with
-CJK text on screen, DirectWrite's font fallback costs ~35 MB), applies the palette theme, and
-`MainWindow::startWith` opens a folder, a file inside its detected project root, or the last session.
-Opening a project resets the language servers, rebuilds the file index on a worker thread, and roots
-the lazily created `QFileSystemModel`.
+**Start-up.** `runApplication` applies the UI scale (`QT_SCALE_FACTOR`), selects the GDI font engine
+on Windows unless told otherwise, scans plugin manifests, registers plugin colour schemes, restores
+theme/scheme/style/fonts (`ThemeManager`), installs the interface translation (built-in table, then
+plugin tables for the same locale), and `MainWindow::startWith` opens a folder, a file inside its
+project root, or the last session. Opening a project saves the previous project's session, resets
+the language servers, rebuilds the file index on a worker thread, roots the project tree, loads run
+configurations (importing PyCharm's from `.idea` the first time) and breakpoints/bookmarks, and
+reopens the project's files with their caret, scroll and folds.
 
-**Typing.** `QTextDocument::contentsChange` → `DocumentMirror` (created before the highlighter, so
-its copy is current) → `DocumentChange` with UTF-16 positions and row/column points →
-`SyntaxTree` (`ts_tree_edit`, incremental reparse, changed ranges → queued rehighlight of the blocks
-whose structure changed) and `EditorLsp` (`didChange`, incremental or full as the server asks).
-Formatting-only changes from the highlighter are filtered out by comparing text.
+**Typing.** `QTextDocument::contentsChange` → `DocumentMirror` (created before the highlighter) →
+`DocumentChange` with UTF-16 positions → `SyntaxTree` (incremental reparse, changed ranges →
+rehighlight) and `EditorLsp` (`didChange`). Breakpoints and bookmarks shift with the edit; folds,
+Structure and usage highlights recompute on debounce timers; Git marks diff the editor text against
+the HEAD version in memory.
 
 **Language features.** `EditorLsp` sends requests through `LspClient::request(method, params,
-context, handler)`; the handler is dropped if `context` (the tab) is gone. Responses are parsed in
-`LspTypes`; locations go to `MainWindow::openLocation`, workspace edits to
-`MainWindow::applyWorkspaceEdit` (open files through the editor's undo stack, others on disk with
-their line endings kept). Diagnostics flow `LspClient` → `LspManager` (keyed by `pathKey`, which is
-case-insensitive on Windows) → each `EditorLsp` and the Problems panel.
+context, handler)`; the handler is dropped if `context` (the tab) is gone. Workspace edits — from
+rename, code actions or the server's `workspace/applyEdit` — go to `MainWindow::applyWorkspaceEdit`.
 
-**Run.** `RunPanel` starts the project's interpreter (`run/interpreter`, the project's venv, then
-`python` on PATH) with unbuffered UTF-8 output, one stateful decoder per pipe.
+**Run and debug.** A `RunConfig` (script, module or pytest; `.env`; parameters) becomes a
+`RunCommand` (`buildRunCommand`, adding content and source roots to `PYTHONPATH`, plus the Plots
+backend environment). `RunPanel` runs it in a tab per configuration with ANSI colours, `\r`
+handling and stdin; pytest configurations also feed `TestsPanel` through JUnit XML. Debugging maps the
+same configuration to a `DebugLaunch` for `DebugSession` (debugpy adapter over DAP, or attach).
+
+**Terminal.** `TerminalPanel` starts shells lazily through `PtyProcess` (ConPTY, argument lists, the
+project's venv activated); a reader thread feeds `VtScreen`, and `TerminalWidget` repaints dirty rows
+on a coalescing timer.
+
+**Appearance.** `ThemeManager` owns the UI theme, the editor colour scheme, the widget style wrapped
+in `AdaptiveStyle` (icon, toolbar, tab, indicator and scroll bar sizes derived from the UI font) and
+the fonts; widgets read colours at paint time or refresh on `themeChanged` / `editorFontChanged`.
 
 ## 5. Extension points
 
-- A language's server: `defaultServerCandidates()` in `core/LanguageServers.cpp`, or the
-  `lsp/<language id>` setting.
-- A language's highlighting: link its grammar, add a query, and extend `grammarFor` /
-  `highlightQueryFor`. Capture names map to `TokenStyle` by longest prefix (`styleForCapture`).
-- Colours: `Theme` in `ui/Theme.cpp`.
+- **Plugins** (`docs/plugins.md`): a folder with `plugin.json` adds languages (extensions, comments,
+  servers, regex rules or a Tree-sitter grammar DLL), translations, colour schemes and live templates.
+- A language server for any language: the plugin's `servers`, or the `lsp/<language id>` setting.
+- Colour schemes: `.icls` or JSON in the user `colors` folder (`docs/color-schemes.md`).
+- Shortcuts: `keymap/<Action>` settings, edited on the Keymap settings page.
+- Settings: implement a `SettingsPage` and add it in `MainWindow::showSettings`.
 
 ## 6. Cross-project contracts
 
 Nothing else depends on this repository yet. It relies on:
 
-- Tree-sitter 0.27.3 C API and tree-sitter-python 0.25.0's `queries/highlights.scm` (capture
-  names, `#match?` predicates), pinned in `cmake/Dependencies.cmake`.
+- Tree-sitter 0.27.3 C API and tree-sitter-python 0.25.0's `queries/highlights.scm`, pinned in
+  `cmake/Dependencies.cmake`; plugin grammar DLLs must use ABI 13–15.
 - Qt 6.10 (Core, Gui, Widgets, Concurrent, Test); `windeployqt` for the runtime.
 - CPython's stable ABI from 3.11, and `python3.dll` beside the executable in Nuitka builds.
 - Nuitka 4.4 picking up `_core.pyd` and its DLLs through `--include-package=jeditor_native`.
-- Any LSP 3.17 server speaking UTF-16 positions over stdio.
+- Any LSP 3.17 server speaking UTF-16 positions over stdio; debugpy's DAP adapter; git and pytest
+  command lines; matplotlib's `module://` backend API for the Plots panel.
+- PyCharm's `.idea/workspace.xml` run-configuration format and IntelliJ `.icls` colour schemes (read only).
 
 JEditor (the PySide6 editor) and PyBreeze are untouched: they keep their own code and releases.

@@ -12,36 +12,45 @@
 | | 編輯器工作集 | 編輯器私有記憶體 | 啟動 CPU | 子行程 |
 | --- | --- | --- | --- | --- |
 | JEditor（PySide6） | 419 MB | 297 MB | 6.2 秒 | QtWebEngine，223 MB |
-| JEditor Native（`python -m jeditor_native`） | 72 MB | 27 MB | 0.8 秒 | 語言伺服器（可不裝），約 150 MB |
-| JEditor Native（Nuitka 執行檔） | 75 MB | 28 MB | 1.2 秒 | 語言伺服器（可不裝），約 150 MB |
+| JEditor Native（`python -m jeditor_native`） | 74 MB | 29 MB | 1.0 秒 | 語言伺服器（可不裝），約 150 MB |
+| JEditor Native（Nuitka 執行檔） | 81 MB | 31 MB | 0.6 秒 | 語言伺服器（可不裝），約 150 MB |
 
-Nuitka 建出的版本連 Python 執行環境在內共 40 MB。啟動之後，閒置時完全不耗 CPU。程式碼智慧來自另一個行程裡的
+Nuitka 建出的版本連 Python 執行環境在內共 43 MB。啟動之後，閒置時完全不耗 CPU。程式碼智慧來自另一個行程裡的
 語言伺服器（預設 basedpyright），在小機器上可以完全不裝。
 
 ## 功能
 
-| 類別 | 內容 | 快捷鍵（PyCharm 預設） |
+快速鍵依照 Windows 上的 PyCharm，並採用使用者的按鍵對應（"Windows Proper Redo"：`Ctrl+Y` 是重做）。
+每個快速鍵都能在「設定 › 按鍵對應」中修改。
+
+| 類別 | 內容 | 快速鍵 |
 | --- | --- | --- |
-| 編輯 | Tree-sitter 增量上色、自動縮排與退縮排、括號與引號自動配對、聰明的 Home 與退格、括號配對標示 | |
-| | 註解／取消註解 | `Ctrl+/` |
-| | 複製行或選取範圍、刪除行 | `Ctrl+D`、`Ctrl+Y` |
-| | 上移／下移行 | `Alt+Shift+Up` / `Down` |
-| 程式碼智慧（LSP） | 打字時、輸入 `.` 時與手動觸發的補全 | `Ctrl+Space` |
-| | 快速文件（滑鼠停留也會顯示） | `Ctrl+Q` |
-| | 前往宣告（也可 `Ctrl`＋點擊） | `Ctrl+B` |
-| | 尋找使用處 | `Alt+F7` |
-| | 重新命名 | `Shift+F6` |
-| | 重新排版（伺服器提供，否則退回 `ruff format`） | `Ctrl+Alt+L` |
-| | 問題面板：即時診斷與波浪底線 | `Alt+6` |
-| 導覽 | 前往檔案（模糊比對） | `Ctrl+Shift+N` |
-| | 檔案結構 | `Ctrl+F12` |
-| | 最近的檔案 | `Ctrl+E` |
-| | 尋找動作 | `Ctrl+Shift+A` |
-| | 前往行 | `Ctrl+G` |
-| 搜尋 | 檔案內尋找／取代（正規表示式、大小寫、整個單字） | `Ctrl+F` / `Ctrl+R` |
-| | 在背景執行緒於整個專案中尋找 | `Ctrl+Shift+F` |
-| 執行 | 用專案的 `.venv`（或 PATH 上的 `python`）執行目前檔案；點追蹤訊息的行可跳到該處 | `Shift+F10`，停止 `Ctrl+F2` |
-| 專案 | 專案樹、分頁、還原上次的工作階段、狀態列的記憶體指示 | `Alt+1` |
+| 編輯 | Python 用 Tree-sitter 上色，20 種外掛語言用規則運算式上色；聰明的縮排、括號與引號配對、聰明的 Home 與退格 | |
+| | 以行註解加上註解、重複行或選取範圍、上移／下移行；開始新行（或在目前行之前） | `Ctrl+/`、`Ctrl+D`、`Alt+Shift+Up/Down`、`Shift+Enter`、`Ctrl+Alt+Enter` |
+| | 多重游標 | `Alt+J`、`Alt+Shift+J`、`Ctrl+Alt+Shift+J`、`Alt+Shift`＋點擊 |
+| | 程式碼摺疊（Tree-sitter、LSP 或縮排） | `Ctrl+-` / `Ctrl+=`、`Ctrl+Shift+-` / `Ctrl+Shift+=` |
+| | 擴大／縮小選取範圍 | `Ctrl+W` / `Ctrl+Shift+W` |
+| | 含預留位置的即時範本 | `Tab`、`Ctrl+J` |
+| | 文字工具：大小寫、合併行、排序、移除重複行、移除行尾空白、命名風格、Base64／URL／HTML／JSON、進位制、依分隔符號對齊、統計資訊 | `Ctrl+Shift+U`、`Ctrl+Shift+J`、編輯 › 文字 |
+| | 從歷史記錄貼上、貼上時縮排至游標位置、巨集、書籤 | `Ctrl+Shift+V`、`F11`、`Shift+F11` |
+| | 編碼（UTF-8/16、Big5、GB18030、Shift_JIS…）、換行符號、自動換行、失去焦點時自動儲存、外部變更時重新載入 | 「檔案」選單、狀態列 |
+| 程式碼智慧（LSP） | 補全、快速文件、前往宣告、尋找使用處、重新命名、重新格式化程式碼（伺服器、ruff 或內建 JSON） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
+| | 快速修正、參數資訊、使用處標示、即時診斷 | `Alt+Enter`、`Ctrl+P`、`Alt+6` |
+| 導覽 | 前往檔案、檔案結構、最近的檔案、尋找動作、前往行、最近的專案 | `Ctrl+Shift+N`、`Ctrl+F12`、`Ctrl+E`、`Ctrl+Shift+A`、`Ctrl+G` |
+| | 返回／前進、在專案中選取已開啟的檔案、複製路徑/參考、複製絕對路徑 | `Ctrl+Alt+Left/Right`、`Alt+F1`、`Ctrl+Alt+Shift+C`、`Ctrl+Shift+C` |
+| 搜尋 | 檔案內尋找／取代、在背景執行緒上於檔案中尋找 | `Ctrl+F` / `Ctrl+R`、`Ctrl+Shift+F` |
+| 執行 | 執行組態（指令碼、模組、pytest；參數、環境變數、`.env`），自動匯入 PyCharm 的組態；每個組態一個分頁，支援 ANSI 色彩、進度列與輸入 | `Shift+F10`、`Ctrl+Shift+F10`、`Alt+Shift+F10`、`Ctrl+F2` |
+| | 顯示 matplotlib 圖表的「圖表」工具視窗 | |
+| 偵錯 | debugpy：中斷點（條件、命中次數、記錄訊息）、逐步執行、堆疊框架、變數、監看式、評估運算式、例外狀況中斷點、附加至 debugpy | `Shift+F9`、`Ctrl+F8`、`F7`/`F8`/`Shift+F8`、`F9`、`Alt+F9`、`Alt+F8` |
+| 測試 | pytest 樹狀檢視：重新執行失敗的測試、執行選取項目、跳至失敗處 | 「執行」選單、專案樹 |
+| 終端機 | ConPTY 終端機（PowerShell）、分頁、自動啟用專案的 venv、中日韓文字輸入；Python 主控台 | `Alt+F12`、`Ctrl+Shift+T` |
+| Git | 邊欄變更標記、提交工具視窗、推送、更新專案、分支、還原、Git Blame 標註、歷史記錄、暫存、從版本控制取得（clone）、並排差異 | `Ctrl+K`、`Ctrl+Shift+K`、`Ctrl+T`、`` Ctrl+Shift+` ``、`Ctrl+Alt+A`、`Ctrl+Alt+Z` |
+| 專案 | 專案樹：新增／重新命名／刪除（移至資源回收筒）、排除的目錄、`.gitignore`、在終端機或檔案總管中開啟；每個專案各自的工作階段；在此視窗或新視窗開啟專案 | `Alt+1`、`Alt+0`、`Alt+7`、`Ctrl+Shift+F12` |
+| Python | 每個專案各自的直譯器、建立 `.venv`、安裝／升級／解除安裝套件（pip 或 uv） | 設定 › Python 直譯器 |
+| Markdown | 即時預覽：僅編輯器、分割或僅預覽 | 分頁右上角的按鈕 |
+| 外觀 | 介面主題（預設 Islands Dark，另有 Dark、Darcula、High Contrast、Islands Light、Light、Paper、與作業系統同步）、編輯器配色（PyCharm 內建配色、Monokai、GitHub、Solarized；可匯入 `.icls`）、Fusion 或 Windows 11 元件樣式、介面縮放、字型、放大縮小；所有尺寸都跟著介面字型 | `Ctrl+Shift+.` / `Ctrl+Shift+,` / `Ctrl+0`、`Ctrl+Alt+S` |
+| 語言 | 內建 English、繁體中文、简体中文、日本語；外掛可再增加 | 設定 › 一般 |
+| 外掛 | 從含 `plugin.json` 的資料夾加入程式語言、翻譯、配色與即時範本（[docs/plugins.md](../docs/plugins.md)） | 設定 › 外掛 |
 
 存檔時保留原本的編碼、BOM 與換行，並以原子方式寫入。
 
@@ -51,6 +60,10 @@ Nuitka 建出的版本連 Python 執行環境在內共 40 MB。啟動之後，�
 - 建置：Visual Studio 2026（MSVC 14.50）與它自帶的 CMake、Qt 6.10 for MSVC 2022 x64、Python 3.11 ～ 3.14
 - 程式碼智慧：一個 Python 語言伺服器。依序嘗試 `basedpyright-langserver`、`pyright-langserver`、`pylsp`、
   `jedi-language-server`，先在專案的 `.venv`、`venv` 或 `env`、啟動用 Python 的 `Scripts` 裡找，再找 `PATH`。
+  其他語言使用各自外掛列出的伺服器（clangd、rust-analyzer、gopls、typescript-language-server…），只要它們在
+  `PATH` 上。
+- 選用，裝在專案的直譯器裡：偵錯用 `debugpy`、「測試」視窗用 `pytest`（編輯器會提議安裝 debugpy）、
+  「圖表」視窗用 `matplotlib`；Git 功能需要 `PATH` 上有 `git`。
 
 ## 建置
 
@@ -90,28 +103,36 @@ $env:PYTHONPATH = "src"
 
 ## 設定
 
-設定檔在 `%APPDATA%\JEditorNative\JEditorNative.ini`。
+在「設定」（`Ctrl+Alt+S`）中修改，存放在 `%APPDATA%\JEditorNative\JEditorNative.ini`。
+使用者外掛（`plugins\`）、配色（`colors\`）與 `snippets.json` 也放在同一個資料夾。
 
 | 鍵 | 意義 |
 | --- | --- |
-| `lsp/<language id>` | 某語言的語言伺服器指令，例如 `lsp/python=pylsp` 或 `lsp/rust=rust-analyzer`。依引號規則切開，不經過殼層。 |
-| `run/interpreter` | 「執行」用的 Python，取代專案的虛擬環境 |
+| `lsp/<language id>` | 某語言的語言伺服器命令，例如 `lsp/python=pylsp`。依引號規則拆分，絕不透過 shell 執行。 |
+| `keymap/<Action>` | 某個選單動作的快速鍵，例如 `keymap/DeleteLine=Ctrl+Y`；留空表示取消綁定 |
+| `run/interpreter` | 專案沒有自己的直譯器時，預設使用的 Python |
+| `terminal/shell` | 終端機命令，例如 `cmd.exe`（預設：`pwsh.exe -NoLogo`，沒有 pwsh 時用 `powershell.exe -NoLogo`） |
+| `ui/language` | `en`、`zh_TW`、`zh_CN`、`ja` 或外掛提供的語系；留空則與系統相同 |
+| `appearance/*`、`editor/*` | 主題、配色、元件樣式、介面縮放、字型、分頁上限、自動儲存 |
 
 | 環境變數 | 意義 |
 | --- | --- |
+| `JEDITOR_CONFIG_DIR` | 改用這個資料夾存放設定、外掛與配色（可攜式安裝、測試） |
 | `JEDITOR_FONT_ENGINE=directwrite` | 改用 DirectWrite 而不是預設的 GDI 字型引擎（例如要彩色表情符號時）。畫面上有中日韓文字時，GDI 約省 35 MB。 |
 | `JEDITOR_EXIT_AFTER_MS`、`JEDITOR_SCREENSHOT` | 無人值守的冒煙測試：經過指定毫秒後結束，結束前可先存一張視窗截圖。不會寫入工作階段。 |
 
 ## 目錄結構
 
 ```
-native/core     只用 QtCore：LSP 用戶端與型別、JSON-RPC 框架、檔案索引、全專案搜尋、模糊比對
-native/syntax   Tree-sitter：文件鏡像、增量語法樹、高亮查詢、QSyntaxHighlighter
-native/ui       元件：編輯器、LSP 整合、各面板、主視窗
+native/core     只用 QtCore：LSP／DAP 用戶端、Git、ConPTY 終端機模擬器、執行組態、外掛、文字工具
+native/syntax   Tree-sitter 與規則運算式上色、大綱、摺疊、選取範圍
+native/plugins  內建語言外掛（內嵌）
+native/i18n     內建翻譯（內嵌）
+native/ui       元件：編輯器、工具視窗、對話方塊、主題、主視窗
 native/app      應用程式啟動；main.cpp 是獨立執行檔
 native/python   _core CPython 擴充模組（穩定 ABI，Python 3.11 起）
 src/jeditor_native   薄薄的 Python 啟動層
-exe/            Nuitka 建置
+exe/            Nuitka 建置、翻譯字串收集工具
 tests/native    Qt Test 測試（CTest）· tests/python  pytest 測試
 ```
 

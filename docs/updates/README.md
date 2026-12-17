@@ -20,3 +20,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | ID | 日期 | 標題 | 標籤 |
 | --- | --- | --- | --- |
 | U-20261217-01 | 2026-12-17 | 第一版：C++ 編輯器核心、Python 啟動層與 Nuitka 執行檔 | #done #core #lsp #syntax #nuitka #perf |
+| U-20261217-02 | 2026-12-17 | 依本機 PyCharm 使用習慣補齊功能，並加入原版 JEditor 的功能 | #done #pycharm #terminal #run #debug #git #plugins #theme #i18n #perf |

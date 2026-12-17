@@ -5,28 +5,39 @@
 
 ## 實體驗收
 
-- **#1** 互動操作還沒有人實際點過。自動化測試涵蓋了編輯行為（`test_code_editor`）與真正的 basedpyright 對話
-  （`test_lsp_integration`：診斷、補全、定義、說明、重新命名），截圖確認了上色、問題面板與記憶體指示；但以下要在真的
-  螢幕上用滑鼠鍵盤確認：打字時的補全清單（上下選、Enter／Tab 接受、Esc 關閉）、滑鼠停留的說明提示、`Ctrl`＋點擊跳轉、
-  `Shift+F6` 重新命名對話框跨檔案套用、`Ctrl+Alt+L` 排版、`Ctrl+F` 尋找列與 `Ctrl+Shift+F` 全專案搜尋結果的雙擊跳轉、
-  `Shift+F10` 執行與追蹤訊息雙擊、`Ctrl+Shift+N`／`Ctrl+E`／`Ctrl+F12`／`Ctrl+Shift+A` 快速清單、關閉時的未存檔提示與
-  下次啟動的工作階段還原。
-- **#2** Nuitka 執行檔（`dist\launcher.dist\JEditorNative.exe`）要在一台沒有裝 Python、Visual Studio 與 Qt 的 Windows 上
-  確認能啟動（這台機器的檢查已把 PATH 限縮到 System32，但系統上仍有 VC 執行階段）。
-- **#3** 只在 1920×1080、100% 縮放下看過 GDI 字型引擎的畫面。要在 125%、150% 縮放與高解析度螢幕上確認文字與中文字
-  不模糊、不鋸齒；若 GDI 在高縮放下明顯較差，考慮只在 100% 時預設 GDI。
+自動化測試涵蓋了邏輯、編輯行為，以及對真正 basedpyright、debugpy、pytest、git 的整合；截圖確認了版面、主題與
+Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
+
+- **#1** 基本編輯與 LSP：打字時的補全清單、滑鼠停留說明、`Ctrl`＋點擊、`Shift+F6` 跨檔重新命名、`Ctrl+Alt+L`、
+  `Ctrl+F`／`Ctrl+Shift+F` 結果雙擊、`Ctrl+Shift+N`／`Ctrl+E`／`Ctrl+F12`／`Ctrl+Shift+A`、關閉時的未存檔提示、
+  專案工作階段還原（含游標、捲動、摺疊）、`Alt+Enter` 快速修正、`Ctrl+P` 參數資訊、摺疊標記點擊、`Alt+J` 與
+  `Alt+Shift`＋點擊的多游標、`Ctrl+W` 擴大選取、`Tab` 展開即時範本、`F11` 書籤、巨集錄製（含中文輸入法）。
+- **#2** Nuitka 執行檔（`dist\launcher.dist\JEditorNative.exe`）要在沒有 Python、Visual Studio 與 Qt 的 Windows 上
+  確認能啟動。
+- **#3** 125%、150% 縮放與高解析度螢幕上的文字與中文字（已在 `QT_SCALE_FACTOR=1.5` 比對 GDI 與 DirectWrite 截圖，
+  看不出差別；真正的高 DPI 螢幕還沒看過）；放大後的預設字型（介面 11 點、編輯器 13 點）與圖示大小是否合適；
+  Windows 11 樣式的選單與彈出視窗。
+- **#14** 終端機：實際打字、中文輸入法、滑鼠選取複製貼上、捲動、`Alt+F12`、分頁關閉與 `exit`、Python Console、
+  vim／less 等全螢幕程式。
+- **#15** 執行與除錯：工具列執行設定選單、從 PyCharm 匯入的設定實際執行、輸入框送出 stdin、Plots 視窗顯示
+  matplotlib 圖、行號區點擊與右鍵設中斷點（條件、次數、記錄訊息）、安裝 debugpy 的提示、Attach to debugpy、
+  Tests 視窗的雙擊跳轉。
+- **#16** Git：對真的遠端提交、推送、拉取（含使用者的認證管理員）、切換遠端分支、衝突時的 Continue／Abort、
+  stash pop 衝突、Blame 欄的可讀性、複製私有倉庫；非美式鍵盤上的 ``Ctrl+Shift+` ``。
+- **#17** 外觀與語言：從選單即時切換主題與配色、「與作業系統同步」、匯入真的 `.icls`、介面縮放重啟後的效果、
+  切換介面語言（繁中、簡中、日文）後重啟的畫面；翻譯用詞是否順手。
+- **#18** 檔案：從檔案總管拖放、切到別的程式時自動存檔、Big5／GBK 檔案的重新載入與轉換、狀態列的編碼與換行選單、
+  外掛設定頁安裝外掛、實際載入 Tree-sitter 文法 DLL 的外掛。
 
 ## 待辦
 
 - **#4** 〔決定〕之後與 JEditor／PyBreeze 的關係：並存、取代，或讓 PyBreeze 改用這個。遠端倉庫已建立在
   `lightweight-editor/JEditorNative`（私有）。
 - **#5** CI：GitHub Actions 的 Windows 工作流程（以 aqtinstall 安裝 Qt、CMake 建置、CTest、pytest、Nuitka 建置與啟動檢查）。
-- **#6** 除錯：以 DAP 接 debugpy（中斷點、逐步執行、變數），對應 PyCharm 的 Debug。
-- **#7** 內嵌終端機與 Python 主控台（PyCharm 的 Terminal / Python Console）。
-- **#8** Git 整合：行號區的變更標記、變更清單、提交、分支（用 git 命令列，在背景執行）。
-- **#9** 編輯器：程式碼摺疊（用語法樹的區塊）、簽名提示（`signatureHelp`）、快速修正 `Alt+Enter`（`codeAction`）、
-  多游標、外部修改檔案時的重新載入提示、設定畫面（目前只能改 INI）。
-- **#10** 其他語言的 Tree-sitter 上色（JavaScript、JSON、TOML、Markdown 等）；目前只有 Python 上色，其他語言只有 LSP。
-- **#11** 測試面板（pytest 結果樹、重新執行失敗的測試）。
-- **#12** Linux 與 macOS 的建置（程式碼大致可攜，但 CMakePresets、windeployqt 與 Nuitka 腳本只寫了 Windows）。
-- **#13** 介面文字目前只有英文；要做繁中／簡中翻譯（Qt Linguist `.ts`）。
+- **#12** Linux 與 macOS 的建置（程式碼大致可攜，但 CMakePresets、windeployqt、Nuitka 腳本與 ConPTY 終端機只寫了 Windows）。
+- **#19** 〔決定〕原版 JEditor 有、這裡刻意沒做的：AI 對話（需要網路模組或外部程式）、內嵌瀏覽器（QtWebEngine 會多吃
+  數百 MB）、IPython 主控台與變數檢視器、多根目錄工作區、系統匣。要哪些、用什麼方式做，等擁有者決定。
+- **#20** 分割編輯器（同一份文件左右兩個檢視）與縮圖地圖（minimap）。
+- **#21** 外掛提供的介面主題（`themes` 欄位目前只列出，不會套用；配色、語言、翻譯、範本都已生效）。
+- **#22** 覆蓋率：Tests 視窗的 pytest-cov 選項與編輯器裡的覆蓋標示。
+- **#23** 編輯中的中文輸入法組字文字在終端機裡不會先畫出來（送出後才出現）；終端機的滑鼠回報與調整大小時的重新排行。
