@@ -43,6 +43,8 @@ signals:
     void clientStarted(const QString& languageId, je::LspClient* client);
     void statusChanged(const QString& text);
     void log(const QString& text);
+    /// 某個伺服器要求套用編輯（workspace/applyEdit）/ A server asks for edits to be applied (workspace/applyEdit).
+    void workspaceEditRequested(const QHash<QString, QList<je::LspTextEdit>>& edits);
 
 private:
     void stopAll();

@@ -79,6 +79,7 @@ LspClient* LspManager::clientFor(const QString& languageId) {
     }
     auto* client = new LspClient(this);
     connect(client, &LspClient::logMessage, this, &LspManager::log);
+    connect(client, &LspClient::workspaceEditRequested, this, &LspManager::workspaceEditRequested);
     connect(client, &LspClient::ready, this, [this] { emit statusChanged(statusText()); });
     connect(client, &LspClient::diagnosticsPublished, this, [this](const QString& path, const QJsonArray& array) {
         const QString key = pathKey(path);
