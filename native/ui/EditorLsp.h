@@ -12,10 +12,7 @@
 #include <functional>
 #include <optional>
 
-class QCompleter;
-class QStandardItemModel;
 class QTimer;
-class QModelIndex;
 
 namespace je {
 
@@ -39,6 +36,7 @@ public:
     ~EditorLsp() override;
 
     void requestCompletion(bool explicitRequest, const QString& triggerCharacter = {});
+    QString completionWeights() const;
     void showDocumentation();
     void goToDefinition(int position);
     int documentVersion() const { return owner_ ? owner_->documentVersion() : version_; }
@@ -101,6 +99,8 @@ signals:
     void message(const QString& text);
 
 private:
+    class Completion;
+    void setupCompletion();
     void setupSignatureHelp();
     void requestSignatureHelp(const QString& triggerCharacter);
     void onSignatureTyped(const QString& text);
@@ -112,11 +112,7 @@ private:
     void onChanged(const DocumentChange& change);
     void onReset();
     void onSaved(const QString& path);
-    void onTyped(const QString& text);
     void onHover(int position, const QPoint& globalPos);
-    void showCompletions(const QList<CompletionEntry>& entries);
-    void updateCompletionPrefix();
-    void insertCompletion(const QModelIndex& index);
     bool ready() const;
     QJsonObject documentId() const;
     QJsonObject positionParams(int position) const;
@@ -129,13 +125,8 @@ private:
     bool opened_ = false;
     int version_ = 0;
     quint64 generation_ = 0;
-    QCompleter* completer_;
-    QStandardItemModel* model_;
-    QList<CompletionEntry> entries_;
-    int completionStart_ = -1;
-    int completionRequest_ = -1;
+    Completion* completion_ = nullptr;
     int hoverRequest_ = -1;
-    QTimer* autoCompleteTimer_;
     SignatureHelpPopup* signaturePopup_ = nullptr;
     QTimer* signatureTimer_ = nullptr;
     int signatureRequest_ = -1;

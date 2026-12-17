@@ -139,6 +139,16 @@ void MainWindow::addEditorViewNavigation(QMenu* view) {
     };
     addAction(view, tr("Second Basic Completion"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Space), complete);
     addAction(view, tr("Type-Matching Completion"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Space), complete);
+    addAction(view, tr("Dump Lookup Element Weights to Log"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_W), [this] {
+        const EditorLsp* lsp = currentLsp();
+        const QString weights = lsp ? lsp->completionWeights() : QString();
+        if (weights.isEmpty()) {
+            statusBar()->showMessage(tr("Open completion to inspect the ranking."), kStatusMessageMs);
+            return;
+        }
+        appendLog(weights);
+        statusBar()->showMessage(tr("Completion ranking written to Log."), kStatusMessageMs);
+    });
 }
 
 void MainWindow::splitCurrent(Qt::Orientation orientation) {
