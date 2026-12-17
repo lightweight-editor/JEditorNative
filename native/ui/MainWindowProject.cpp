@@ -6,6 +6,7 @@
 #include "core/FileIndex.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
+#include "ui/EditingTools.h"
 #include "ui/MarkdownPane.h"
 #include "ui/ProjectView.h"
 #include "ui/QuickOpenDialog.h"
@@ -15,6 +16,8 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -28,6 +31,7 @@ namespace {
 
 constexpr int kNewWindowOffset = 32;
 constexpr int kStatusMessageMs = 5000;
+constexpr char kEditorStatesKey[] = "editorStates";
 
 QString settingsKey(const QString& root, const char* key) {
     return projectGroup(root) + u'/' + QLatin1StringView(key);
@@ -61,16 +65,30 @@ void MainWindow::saveProjectSession() {
     settings->setValue(settingsKey(projectRoot_, settings_keys::kProjectOpenFiles), open);
     settings->setValue(settingsKey(projectRoot_, settings_keys::kProjectCurrentFile),
                        currentEditor() != nullptr ? currentEditor()->filePath() : QString());
+    // 每個檔案的游標、捲動與摺疊，以 JSON 存，設定檔才看得懂 / Each file's caret, scroll and folds, as readable JSON.
+    QJsonObject states;
+    for (CodeEditor* editor : editors()) {
+        if (!editor->filePath().isEmpty()) {
+            states.insert(editor->filePath(), QJsonObject::fromVariantMap(EditingTools::editorState(editor)));
+        }
+    }
+    settings->setValue(settingsKey(projectRoot_, kEditorStatesKey), QJsonDocument(states).toJson(QJsonDocument::Compact));
+    editing_->saveProjectState();
 }
 
 void MainWindow::restoreProjectSession() {
     const std::unique_ptr<QSettings> settings = openSettings();
     const QStringList open = settings->value(settingsKey(projectRoot_, settings_keys::kProjectOpenFiles)).toStringList();
     const QString current = settings->value(settingsKey(projectRoot_, settings_keys::kProjectCurrentFile)).toString();
+    const QJsonObject states =
+        QJsonDocument::fromJson(settings->value(settingsKey(projectRoot_, kEditorStatesKey)).toByteArray()).object();
     navigating_ = true;
     for (const QString& path : open) {
-        if (QFileInfo(path).isFile()) {
-            openFile(path);
+        if (!QFileInfo(path).isFile()) {
+            continue;
+        }
+        if (CodeEditor* editor = openFile(path)) {
+            EditingTools::restoreEditorState(editor, states.value(path).toObject().toVariantMap());
         }
     }
     if (CodeEditor* editor = current.isEmpty() ? nullptr : editorForPath(current)) {

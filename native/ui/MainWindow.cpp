@@ -8,6 +8,7 @@
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/DebugPanel.h"
+#include "ui/EditingTools.h"
 #include "ui/EditorLsp.h"
 #include "ui/FindBar.h"
 #include "ui/GitIntegration.h"
@@ -117,6 +118,7 @@ MainWindow::MainWindow(QWidget* parent)
 
     createDocks();
     createRunToolbar();
+    createEditingTools();
     createMenus();
     createStatusBar();
     connect(lsp_, &LspManager::log, this, &MainWindow::appendLog);
@@ -242,6 +244,7 @@ void MainWindow::createFileMenu() {
     addAction(file, tr("Close Tab"), QKeySequence(Qt::CTRL | Qt::Key_F4), [this] { closeTab(tabs_->currentIndex()); });
     addAction(file, tr("Settings…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this] { showSettings(); });
     addAction(file, tr("Reload All from Disk"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Y), [this] { reloadAllFromDisk(); });
+    editing_->addFileMenuActions(file);
     file->addSeparator();
     addAction(file, tr("Exit"), QKeySequence(), [this] { close(); });
 }
@@ -294,6 +297,7 @@ void MainWindow::createEditMenu() {
             editor->moveLines(1);
         }
     });
+    editing_->addEditMenuActions(edit);
 }
 
 void MainWindow::createNavigateMenu() {
@@ -326,6 +330,7 @@ void MainWindow::createNavigateMenu() {
     addAction(navigate, tr("Previous Tab"), QKeySequence(Qt::ALT | Qt::Key_Left), [this] {
         tabs_->setCurrentIndex((tabs_->currentIndex() + tabs_->count() - 1) % std::max(1, tabs_->count()));
     });
+    editing_->addNavigateMenuActions(navigate);
 }
 
 void MainWindow::createCodeMenus() {
@@ -399,6 +404,7 @@ void MainWindow::createViewMenu() {
     addCodeToolWindowActions(view);
     view->addSeparator();
     addAppearanceMenu(view, this);
+    editing_->addViewMenuActions(view);
 }
 
 void MainWindow::createHelpMenu() {
@@ -419,6 +425,7 @@ void MainWindow::createStatusBar() {
     statusBar()->addPermanentWidget(serverLabel_);
     statusBar()->addPermanentWidget(problemsLabel_);
     statusBar()->addPermanentWidget(positionLabel_);
+    editing_->addStatusWidgets(statusBar());
     statusBar()->addPermanentWidget(memoryLabel_);
     connect(lsp_, &LspManager::statusChanged, serverLabel_, &QLabel::setText);
     connect(problems_, &ProblemsPanel::countsChanged, this, [this](int errors, int warnings) {
@@ -514,6 +521,7 @@ void MainWindow::openProject(const QString& root) {
     fileIndex_->rebuild(projectRoot_, excluded);
     projectTree_->setProject(projectRoot_, excluded);
     git_->setProjectRoot(projectRoot_);
+    editing_->setProjectRoot(projectRoot_);
     // 終端機在專案資料夾開，並啟用專案的虛擬環境 / Terminals open in the project with its venv activated.
     terminal_->setContext(projectRoot_,
                           activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_,
@@ -589,6 +597,7 @@ CodeEditor* MainWindow::openFile(const QString& path) {
     connect(lsp, &EditorLsp::workspaceEditRequested, this, &MainWindow::applyWorkspaceEdit);
     connect(lsp, &EditorLsp::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     attachEditorIntelligence(editor, lsp);
+    editing_->attachEditor(editor, lsp);
     connect(editor->document(), &QTextDocument::modificationChanged, this, [this, editor] { updateTabTitle(editor); });
     connect(editor, &CodeEditor::gutterMenuRequested, this,
             [this, editor](int line, const QPoint& globalPos) { showGutterMenu(editor, line, globalPos); });
@@ -635,6 +644,7 @@ void MainWindow::onCurrentTabChanged() {
         lastPlace_ = currentPlace();
     }
     findBar_->setEditor(editor);
+    editing_->setCurrentEditor(editor);
     structure_->setEditor(editor, currentLsp());
     if (editor != nullptr) {
         const QTextCursor cursor = editor->textCursor();

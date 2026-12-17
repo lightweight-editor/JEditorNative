@@ -21,6 +21,11 @@ add_library(jeditor_core STATIC
     core/AnsiText.cpp
     core/JsonTranslator.cpp
     core/Packages.cpp
+    core/TextTransforms.cpp
+    core/JsonFormat.cpp
+    core/TextEncodings.cpp
+    core/Snippets.cpp
+    core/SelectionRanges.cpp
     core/PluginRegistry.cpp
     core/LanguageRegistry.cpp
     plugins/plugins.qrc
@@ -58,6 +63,7 @@ add_library(jeditor_syntax STATIC
     syntax/TreeSitterHighlighter.cpp
     syntax/RuleHighlighter.cpp
     syntax/SyntaxOutline.cpp
+    syntax/SyntaxSelection.cpp
 )
 target_include_directories(jeditor_syntax PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(jeditor_syntax PUBLIC jeditor_core Qt6::Gui tree_sitter PRIVATE tree_sitter_python)
@@ -85,6 +91,13 @@ add_library(jeditor_ui STATIC
     ui/MarkdownPane.cpp
     ui/PluginSettingsPages.cpp
     ui/MainWindowCode.cpp
+    ui/MainWindowEdit.cpp
+    ui/EditingTools.cpp
+    ui/TextActions.cpp
+    ui/SnippetController.cpp
+    ui/MacroRecorder.cpp
+    ui/UsageHighlighter.cpp
+    ui/EditorLspHighlights.cpp
     ui/EditorLspActions.cpp
     ui/FoldingController.cpp
     ui/MultiCursor.cpp

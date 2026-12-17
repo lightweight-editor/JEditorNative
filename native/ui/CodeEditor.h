@@ -11,6 +11,7 @@
 #include <QTextEdit>
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 class QCompleter;
@@ -50,6 +51,26 @@ public:
     bool changedOnDisk() const;
     /// 從磁碟重新讀入，保留復原紀錄 / Read the file again from disk, keeping the undo history.
     bool reloadFromDisk(QString* error);
+
+    /// 檔案的編碼（TextEncodings 的名稱）與換行符號 / The file's encoding (a TextEncodings name) and line separator.
+    QString encodingName() const { return encodingName_; }
+    QString lineSeparator() const { return lineEnding_; }
+    /// 用指定編碼重新讀檔（修正亂碼）/ Read the file again with the given encoding, to fix mojibake.
+    bool reloadWithEncoding(const QString& name, QString* error);
+    /// 下次存檔時改用這個編碼或換行符號 / Use this encoding or line separator from the next save on.
+    void convertToEncoding(const QString& name);
+    void setLineSeparator(const QString& separator);
+
+    /// 外部功能的標示層（例如即時範本欄位、同名識別字），畫在搜尋結果之後。
+    /// Highlight layers owned by other features (live template fields, usages of an identifier),
+    /// drawn after search hits.
+    enum class HighlightLayer { Usages = 0, TemplateFields = 1 };
+    void setHighlightLayer(HighlightLayer layer, const QList<QTextEdit::ExtraSelection>& selections);
+
+    /// 在行號區每一行額外畫東西（例如書籤）；cell 是整個行號區那一行 / Extra gutter drawing per line, such as bookmarks.
+    using GutterPainter = std::function<void(QPainter& painter, int line, const QRect& cell)>;
+    void addGutterPainter(GutterPainter painter);
+    QWidget* gutter() const { return lineNumberArea_; }
 
     /// 設定語言（決定上色、註解符號與縮排規則），用於沒有檔名的文件。
     /// Set the language (highlighting, comment marker, indentation rules) of a document without a file name.
@@ -135,6 +156,8 @@ signals:
     /// 在行號區按右鍵 / The gutter was right-clicked on this line.
     void gutterMenuRequested(int line, const QPoint& globalPos);
     void annotationClicked(int line);
+    /// 編碼或換行符號改了 / The encoding or line separator changed.
+    void formatChanged();
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
@@ -182,9 +205,11 @@ private:
     QString filePath_;
     QString languageId_;
     QString lineEnding_ = QStringLiteral("\n");
-    bool hasBom_ = false;
     bool indentOnPaste_ = true;
-    QStringConverter::Encoding encoding_ = QStringConverter::Utf8;
+    QString encodingName_ = QStringLiteral("UTF-8");
+    bool encodingChosen_ = false;
+    QList<QTextEdit::ExtraSelection> highlightLayers_[2];
+    QList<GutterPainter> gutterPainters_;
     QDateTime diskModified_;
     qint64 diskSize_ = -1;
     QList<Diagnostic> diagnostics_;

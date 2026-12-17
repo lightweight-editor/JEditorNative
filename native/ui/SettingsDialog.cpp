@@ -4,6 +4,7 @@
 #include "core/JsonTranslator.h"
 #include "core/PluginRegistry.h"
 #include "core/Settings.h"
+#include "ui/EditingTools.h"
 
 #include <QAction>
 #include <QCheckBox>
@@ -31,6 +32,7 @@ namespace {
 constexpr int kListWidth = 200;
 constexpr double kScreenShare = 0.6;
 constexpr int kMaxTabLimit = 100;
+constexpr int kMaxIdleSeconds = 3600;
 constexpr int kNameColumn = 0;
 constexpr int kShortcutColumn = 1;
 constexpr int kActionRole = Qt::UserRole + 1;
@@ -99,7 +101,9 @@ GeneralSettingsPage::GeneralSettingsPage(QWidget* parent)
       language_(new QComboBox(this)),
       openMode_(new QComboBox(this)),
       tabLimit_(new QSpinBox(this)),
-      indentOnPaste_(new QCheckBox(tr("Indent pasted lines to the caret"), this)) {
+      indentOnPaste_(new QCheckBox(tr("Indent pasted lines to the caret"), this)),
+      autoSaveOnDeactivate_(new QCheckBox(tr("Save files when switching to a different application"), this)),
+      autoSaveIdle_(new QSpinBox(this)) {
     const std::unique_ptr<QSettings> settings = openSettings();
     language_->addItem(tr("Same as the system"), QString());
     for (const InterfaceLanguage& language : builtInLanguages()) {
@@ -127,6 +131,16 @@ GeneralSettingsPage::GeneralSettingsPage(QWidget* parent)
     layout->addRow(tr("Open a project in:"), openMode_);
     layout->addRow(tr("Editor tab limit:"), tabLimit_);
     layout->addRow(QString(), indentOnPaste_);
+    // 和 PyCharm 一樣：切到別的程式時存檔（預設開），閒置自動存檔（預設關）
+    // As in PyCharm: save when switching to another application (on by default), save when idle (off).
+    autoSaveOnDeactivate_->setChecked(
+        settings->value(QLatin1StringView(EditingTools::kAutoSaveOnDeactivateKey), true).toBool());
+    autoSaveIdle_->setRange(0, kMaxIdleSeconds);
+    autoSaveIdle_->setSpecialValueText(tr("Off"));
+    autoSaveIdle_->setSuffix(tr(" s"));
+    autoSaveIdle_->setValue(settings->value(QLatin1StringView(EditingTools::kAutoSaveIdleSecondsKey), 0).toInt());
+    layout->addRow(QString(), autoSaveOnDeactivate_);
+    layout->addRow(tr("Save files when idle for:"), autoSaveIdle_);
 }
 
 QString GeneralSettingsPage::title() const {
@@ -140,6 +154,8 @@ void GeneralSettingsPage::apply() {
     settings->setValue(settings_keys::kOpenProjectMode, openMode_->currentData().toString());
     settings->setValue(QLatin1StringView(kTabLimitKey), tabLimit_->value());
     settings->setValue(QLatin1StringView(kIndentOnPasteKey), indentOnPaste_->isChecked());
+    settings->setValue(QLatin1StringView(EditingTools::kAutoSaveOnDeactivateKey), autoSaveOnDeactivate_->isChecked());
+    settings->setValue(QLatin1StringView(EditingTools::kAutoSaveIdleSecondsKey), autoSaveIdle_->value());
     if (language != initialLanguage_) {
         initialLanguage_ = language;
         QMessageBox::information(this, title(), tr("The interface language changes the next time JEditor Native starts."));

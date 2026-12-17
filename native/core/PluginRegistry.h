@@ -18,6 +18,8 @@ struct PluginContribution {
     QString file;
     /// 只有翻譯有語系，例如 "zh_TW" / Only translations have a locale, e.g. "zh_TW".
     QString locale;
+    /// 只有即時範本有語言（空白表示所有語言）/ Only live templates have a language (empty for all).
+    QString language;
 };
 
 /// 一個外掛的說明檔（plugin.json）讀到的內容；其餘檔案要用到時才讀。
@@ -35,6 +37,7 @@ struct PluginInfo {
     QList<PluginContribution> translations;
     QList<PluginContribution> colorSchemes;
     QList<PluginContribution> themes;
+    QList<PluginContribution> snippets;
 };
 
 /// 解析 plugin.json；格式不對時回傳空值並寫入 error。
@@ -64,6 +67,7 @@ public:
     QList<PluginContribution> translations() const;
     QList<PluginContribution> colorSchemes() const;
     QList<PluginContribution> themes() const;
+    QList<PluginContribution> snippets() const;
 
     /// 使用者外掛所在的資料夾：設定檔旁邊的 plugins / The user plugin folder: "plugins" next to the settings file.
     static QString userPluginDirectory();

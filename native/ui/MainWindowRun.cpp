@@ -11,6 +11,7 @@
 #include "ui/PlotsPanel.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/RunConfigDialog.h"
+#include "ui/EditingTools.h"
 #include "ui/RunPanel.h"
 #include "ui/AppearancePage.h"
 #include "ui/InterpreterPage.h"
@@ -309,6 +310,7 @@ void MainWindow::showSettings(const QString& page) {
 void MainWindow::applySettings() {
     const std::unique_ptr<QSettings> settings = openSettings();
     applyKeymap();
+    editing_->applySettings();
     const bool indentOnPaste = settings->value(QLatin1StringView(kIndentOnPasteKey), true).toBool();
     for (CodeEditor* editor : editors()) {
         editor->setIndentOnPaste(indentOnPaste);

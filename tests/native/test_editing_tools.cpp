@@ -1,0 +1,175 @@
+#include "core/BreakpointStore.h"
+#include "core/TextTransforms.h"
+#include "ui/CodeEditor.h"
+#include "ui/EditingTools.h"
+#include "ui/MacroRecorder.h"
+#include "ui/SnippetController.h"
+#include "ui/TextActions.h"
+#include "ui/UsageHighlighter.h"
+
+#include <QFile>
+#include <QMainWindow>
+#include <QTemporaryDir>
+#include <QTextBlock>
+#include <QtTest>
+
+namespace {
+
+void placeCursor(je::CodeEditor& editor, int position) {
+    QTextCursor cursor = editor.textCursor();
+    cursor.setPosition(position);
+    editor.setTextCursor(cursor);
+}
+
+QString writeFile(const QTemporaryDir& dir, const QString& name, const QByteArray& bytes) {
+    QFile file(dir.filePath(name));
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(bytes);
+    }
+    return dir.filePath(name);
+}
+
+QByteArray readFile(const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+}  // namespace
+
+class TestEditingTools : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase() { qputenv("JEDITOR_CONFIG_DIR", QDir::tempPath().toUtf8() + "/jeditor-editing-test"); }
+
+    void tabExpandsATemplateAndMirrorsFields() {
+        je::CodeEditor editor;
+        editor.setLanguage("python");
+        new je::SnippetController(&editor);
+        editor.setPlainText("    iter");
+        placeCursor(editor, 8);
+        QTest::keyClick(&editor, Qt::Key_Tab);
+        QCOMPARE(editor.toPlainText(), QString("    for item in iterable:\n        pass"));
+        QCOMPARE(editor.textCursor().selectedText(), QString("item"));
+        QTest::keyClick(&editor, Qt::Key_Tab);
+        QCOMPARE(editor.textCursor().selectedText(), QString("iterable"));
+        QTest::keyClicks(&editor, "rows");
+        QCOMPARE(editor.toPlainText(), QString("    for item in rows:\n        pass"));
+    }
+
+    void mirroredFieldsFollowTyping() {
+        je::CodeEditor editor;
+        editor.setLanguage("python");
+        auto* controller = new je::SnippetController(&editor);
+        controller->insert({"prop", "", "@property\ndef ${1:name}(self):\n    return self._$1$0", "python"});
+        QTest::keyClicks(&editor, "size");
+        QCOMPARE(editor.toPlainText(), QString("@property\ndef size(self):\n    return self._size"));
+        QTest::keyClick(&editor, Qt::Key_Backspace);
+        QCOMPARE(editor.toPlainText(), QString("@property\ndef siz(self):\n    return self._siz"));
+    }
+
+    void extendSelectionUsesTheSyntaxTreeAndShrinkRetraces() {
+        je::CodeEditor editor;
+        editor.setLanguage("python");
+        editor.setPlainText("value = compute(alpha, beta)\n");
+        placeCursor(editor, 18);
+        je::text_actions::extendSelection(&editor);
+        QCOMPARE(editor.textCursor().selectedText(), QString("alpha"));
+        je::text_actions::extendSelection(&editor);
+        QCOMPARE(editor.textCursor().selectedText(), QString("alpha, beta"));
+        je::text_actions::extendSelection(&editor);
+        QCOMPARE(editor.textCursor().selectedText(), QString("(alpha, beta)"));
+        je::text_actions::shrinkSelection(&editor);
+        QCOMPARE(editor.textCursor().selectedText(), QString("alpha, beta"));
+    }
+
+    void transformsApplyToTheSelectionAsOneUndoStep() {
+        je::CodeEditor editor;
+        editor.setPlainText("b\na\nc");
+        je::text_actions::apply(&editor, je::text_actions::Scope::SelectionOrDocument, [](const QString& text) {
+            return std::optional<QString>(je::text::sortLines(text, true));
+        });
+        QCOMPARE(editor.toPlainText(), QString("a\nb\nc"));
+        editor.undo();
+        QCOMPARE(editor.toPlainText(), QString("b\na\nc"));
+        placeCursor(editor, 0);
+        je::text_actions::apply(&editor, je::text_actions::Scope::SelectionOrWord,
+                                [](const QString&) { return std::optional<QString>(); });
+        QCOMPARE(editor.toPlainText(), QString("b\na\nc"));
+    }
+
+    void jsonReformatKeepsOrder() {
+        je::CodeEditor editor;
+        editor.setLanguage("json");
+        editor.setPlainText("{\"z\":1,\"a\":2}");
+        QVERIFY(je::text_actions::reformatJson(&editor, nullptr));
+        QCOMPARE(editor.toPlainText(), QString("{\n    \"z\": 1,\n    \"a\": 2\n}\n"));
+    }
+
+    void macrosReplayKeys() {
+        je::CodeEditor editor;
+        editor.setPlainText("");
+        je::MacroRecorder recorder;
+        recorder.start({&editor});
+        QTest::keyClicks(&editor, "ab");
+        QTest::keyClick(&editor, Qt::Key_Return);
+        recorder.stop();
+        QCOMPARE(recorder.stepCount(), 3);
+        recorder.play(&editor);
+        QCOMPARE(editor.toPlainText(), QString("ab\nab\n"));
+    }
+
+    void usagesAreMarkedLocallyWithoutAServer() {
+        je::CodeEditor editor;
+        editor.resize(400, 300);
+        editor.setPlainText("total = 1\ntotal += 2\nprint(total)\n");
+        je::UsageHighlighter highlighter(&editor, nullptr);
+        placeCursor(editor, 2);
+        QTRY_COMPARE(editor.extraSelections().size(), 4);
+    }
+
+    void encodingReloadAndLineSeparatorsReachTheFile() {
+        QTemporaryDir dir;
+        const QString path = writeFile(dir, "big5.txt", QByteArray("\xA4\xA4\xA4\xE5\r\n"));
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        QCOMPARE(editor.lineSeparator(), QString("\r\n"));
+        QVERIFY(editor.reloadWithEncoding("Big5", nullptr));
+        QCOMPARE(editor.currentText(), QString::fromUtf8("中文\n"));
+        editor.convertToEncoding("UTF-8");
+        editor.setLineSeparator("\n");
+        QVERIFY(editor.save(nullptr));
+        QCOMPARE(readFile(path), QByteArray("中文\n"));
+        editor.convertToEncoding("windows-1252");
+        QVERIFY(!editor.save(nullptr));
+    }
+
+    void bookmarksFollowEditsAndStateRoundTrips() {
+        QTemporaryDir dir;
+        const QString path = writeFile(dir, "a.py", "a = 1\nb = 2\nc = 3\n");
+        QMainWindow window;
+        je::CodeEditor* editor = nullptr;
+        je::EditingTools tools(&window, {[&editor] { return editor; }, [&editor] { return QList<je::CodeEditor*>{editor}; },
+                                         [](je::CodeEditor*) { return true; }, [](const QString&) {}, [](const QString&) {},
+                                         [&dir] { return dir.path(); }});
+        je::CodeEditor file;
+        editor = &file;
+        QVERIFY(file.loadFile(path, nullptr));
+        tools.attachEditor(&file, nullptr);
+        tools.bookmarks()->toggle(path, 2);
+        placeCursor(file, 0);
+        file.insertPlainText("new\n");
+        QCOMPARE(tools.bookmarks()->lines(path), QList<int>{3});
+        placeCursor(file, 6);
+        const QVariantMap state = je::EditingTools::editorState(&file);
+        je::CodeEditor reopened;
+        QVERIFY(reopened.loadFile(path, nullptr));
+        reopened.insertPlainText("new\n");
+        je::EditingTools::restoreEditorState(&reopened, state);
+        QCOMPARE(reopened.textCursor().blockNumber(), 1);
+        QCOMPARE(reopened.textCursor().positionInBlock(), 2);
+    }
+};
+
+QTEST_MAIN(TestEditingTools)
+#include "test_editing_tools.moc"

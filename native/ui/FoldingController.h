@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 #include "core/LspFeatures.h"
 
 #include <QList>
@@ -44,6 +46,12 @@ public:
     bool isFoldStart(int line) const;
     bool isFolded(int line) const { return folded_.contains(line); }
     bool hasFolds() const { return !folded_.isEmpty(); }
+    /// 目前摺起來的區段起始行，給工作階段存檔用 / The start lines of folded regions, for saving the session.
+    QList<int> foldedLines() const {
+        QList<int> lines(folded_.cbegin(), folded_.cend());
+        std::sort(lines.begin(), lines.end());
+        return lines;
+    }
 
     void toggle(int line);
     void fold(int startLine);
