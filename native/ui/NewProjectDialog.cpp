@@ -1,5 +1,8 @@
 #include "ui/NewProjectDialog.h"
 
+#include "ui/DownloadPythonDialog.h"
+#include "ui/PythonDiscovery.h"
+
 #include "core/Interpreter.h"
 #include "core/Packages.h"
 #include "core/ProjectLifecycle.h"
@@ -15,6 +18,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QProcess>
@@ -94,12 +98,21 @@ QWidget* NewProjectDialog::createInterpreterBox() {
     auto* box = new QGroupBox(tr("Python interpreter (Pure Python project)"), this);
     auto* existing = new QRadioButton(tr("Existing interpreter"), box);
     newEnvironment_->setChecked(true);
-    const QString uv = QStandardPaths::findExecutable(QStringLiteral("uv"));
+    const QString uv = PythonDiscovery::instance().tools().uv;
     auto* form = new QFormLayout(box);
     form->addRow(newEnvironment_);
     form->addRow(uv.isEmpty() ? tr("Base interpreter (venv):") : tr("Base interpreter (uv venv):"), baseInterpreter_);
     form->addRow(existing);
     form->addRow(tr("Interpreter:"), existingInterpreter_);
+    // 沒有 Python 時直接在這裡下載 / Without any Python, download one right here.
+    noPython_ = new QLabel(tr("No Python was found on this computer."), box);
+    noPython_->hide();
+    auto* download = new QPushButton(tr("Download Python…"), box);
+    connect(download, &QPushButton::clicked, this, &NewProjectDialog::downloadPython);
+    auto* downloadRow = new QHBoxLayout;
+    downloadRow->addWidget(noPython_, 1);
+    downloadRow->addWidget(download);
+    form->addRow(downloadRow);
     existingInterpreter_->setEditable(true);
     existingInterpreter_->setEnabled(false);
     connect(existing, &QRadioButton::toggled, this, [this](bool on) {
@@ -122,22 +135,31 @@ void NewProjectDialog::addInterpreter(const QString& python) {
 }
 
 void NewProjectDialog::findInterpreters() {
-    addInterpreter(QStandardPaths::findExecutable(QStringLiteral("python")));
     addInterpreter(openSettings()->value(settings_keys::kInterpreter).toString());
-    // Windows 的 py 啟動器列出所有安裝的 Python；非同步，找到就加進清單
-    // The Windows py launcher lists every installed Python; asynchronous, added as they are found.
-    const QString launcher = QStandardPaths::findExecutable(QStringLiteral("py"));
-    if (launcher.isEmpty()) {
-        return;
-    }
-    auto* probe = new QProcess(this);
-    connect(probe, &QProcess::finished, this, [this, probe] {
-        for (const QString& path : parsePyLauncherList(QString::fromLocal8Bit(probe->readAllStandardOutput()))) {
+    // 整個程式共用的搜尋結果（PATH、py 啟動器、uv、python.org）；完成後若仍沒有，提示下載
+    // The program-wide search results (PATH, py launcher, uv, python.org); if there is still none
+    // afterwards, offer a download.
+    PythonDiscovery& discovery = PythonDiscovery::instance();
+    const auto addAll = [this, &discovery] {
+        for (const QString& path : discovery.interpreters()) {
             addInterpreter(path);
         }
-        probe->deleteLater();
-    });
-    probe->start(launcher, {QStringLiteral("-0p")});
+        noPython_->setVisible(discovery.hasScanned() && baseInterpreter_->count() == 0);
+    };
+    addAll();
+    connect(&discovery, &PythonDiscovery::updated, this, addAll);
+    discovery.ensureScanned();
+}
+
+void NewProjectDialog::downloadPython() {
+    DownloadPythonDialog dialog(this);
+    dialog.exec();
+    const QString python = dialog.installedInterpreter();
+    if (!python.isEmpty()) {
+        addInterpreter(python);
+        baseInterpreter_->setCurrentText(QDir::toNativeSeparators(python));
+        noPython_->hide();
+    }
 }
 
 void NewProjectDialog::log(const QString& text) {
@@ -206,7 +228,7 @@ void NewProjectDialog::createVirtualEnvironment() {
         return;
     }
     const QString target = QDir(projectPath_).filePath(QStringLiteral(".venv"));
-    runStep(venvCommand(base, target, QStandardPaths::findExecutable(QStringLiteral("uv"))), [this] { writeWelcomeScript(); },
+    runStep(venvCommand(base, target, PythonDiscovery::instance().tools().uv), [this] { writeWelcomeScript(); },
             tr("Creating the virtual environment failed."));
 }
 

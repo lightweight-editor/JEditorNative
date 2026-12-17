@@ -7,6 +7,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QProcess;
@@ -34,6 +35,7 @@ private:
     QWidget* createInterpreterBox();
     void addInterpreter(const QString& python);
     void findInterpreters();
+    void downloadPython();
     void create();
     void createVirtualEnvironment();
     void writeWelcomeScript();
@@ -52,6 +54,7 @@ private:
     QPlainTextEdit* progress_;
     QPushButton* createButton_ = nullptr;
     QProcess* process_ = nullptr;
+    QLabel* noPython_ = nullptr;
     QString projectPath_;
 };
 

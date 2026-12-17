@@ -9,6 +9,7 @@
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/PlotsPanel.h"
+#include "ui/PythonDiscovery.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/RunConfigDialog.h"
 #include "ui/EditingTools.h"
@@ -208,7 +209,7 @@ std::optional<RunCommand> MainWindow::commandFor(const RunConfig& config) {
     }
     const QString interpreter = projectInterpreter();
     if (interpreter.isEmpty() && config.interpreter.isEmpty()) {
-        QMessageBox::warning(this, tr("Run"), tr("No Python interpreter found. Create a .venv in the project or put python on PATH."));
+        offerPythonSetup(tr("Run"));
         return std::nullopt;
     }
     const QString root = projectRoot_.isEmpty() ? QFileInfo(config.target).absolutePath() : projectRoot_;
@@ -345,7 +346,17 @@ QString MainWindow::projectInterpreter() const {
     if (configured.isEmpty()) {
         configured = settings->value(settings_keys::kInterpreter).toString();
     }
-    return configured.isEmpty() ? findPythonInterpreter(projectRoot_) : configured;
+    if (!configured.isEmpty()) {
+        return configured;
+    }
+    const QString found = findPythonInterpreter(projectRoot_);
+    if (!found.isEmpty()) {
+        return found;
+    }
+    // 不在 PATH 上的安裝（uv、python.org 的使用者安裝）由已快取的搜尋結果補上
+    // Installs not on PATH (uv, python.org per-user) come from the cached discovery results.
+    const QStringList discovered = PythonDiscovery::instance().interpreters();
+    return discovered.isEmpty() ? QString() : discovered.first();
 }
 
 }  // namespace je

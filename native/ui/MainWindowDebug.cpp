@@ -112,7 +112,7 @@ void MainWindow::debugCurrentFile() {
     DebugLaunch launch;
     launch.python = projectInterpreter();
     if (launch.python.isEmpty()) {
-        QMessageBox::warning(this, tr("Debug"), tr("No Python interpreter found. Create a .venv in the project or put python on PATH."));
+        offerPythonSetup(tr("Debug"));
         return;
     }
     launch.program = editor->filePath();

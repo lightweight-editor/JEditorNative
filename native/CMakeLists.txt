@@ -38,6 +38,7 @@ add_library(jeditor_core STATIC
     core/ReplaceInFiles.cpp
     core/JsonTranslator.cpp
     core/Packages.cpp
+    core/PythonInstaller.cpp
     core/TextTransforms.cpp
     core/JsonFormat.cpp
     core/TextEncodings.cpp
@@ -153,6 +154,9 @@ add_library(jeditor_ui STATIC
     ui/MainWindowNavigation.cpp
     ui/MainWindowProject.cpp
     ui/MainWindowRun.cpp
+    ui/MainWindowPython.cpp
+    ui/PythonDiscovery.cpp
+    ui/DownloadPythonDialog.cpp
     ui/MainWindowExtras.cpp
     ui/MainWindowPlugins.cpp
     ui/PluginCommands.cpp

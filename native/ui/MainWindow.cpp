@@ -499,7 +499,7 @@ void MainWindow::openPythonConsole() {
         interpreter = findPythonInterpreter(projectRoot_);
     }
     if (interpreter.isEmpty()) {
-        QMessageBox::warning(this, tr("Python Console"), tr("No Python interpreter found."));
+        offerPythonSetup(tr("Python Console"));
         return;
     }
     showBottomPanel(terminal_);
