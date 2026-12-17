@@ -1,3 +1,4 @@
+#include "core/Emmet.h"
 #include "core/JsonFormat.h"
 #include "core/SelectionRanges.h"
 #include "core/Snippets.h"
@@ -93,6 +94,71 @@ private slots:
             QCOMPARE(decodeText(encodeText("中文", "Big5").value(), "Big5").value(), QString("中文"));
         }
         QCOMPARE(lineSeparatorFromName(lineSeparatorName("\r\n")), QString("\r\n"));
+    }
+
+    void emmetParsesNumberedSiblingsAttributesAndText() {
+        const QString code = R"je(  ul>li#row-$$.entry[data-i=$ aria-label='Row $']*2>a[href="/p?i=$&view=1"]{Row $}+br)je";
+        const auto output = expandHtmlLine(code, "  ");
+        QVERIFY2(output, qPrintable(code));
+        QCOMPARE(output->text, QString("  <ul>\n"
+                                       "    <li id=\"row-01\" class=\"entry\" data-i=\"1\" aria-label=\"Row 1\">\n"
+                                       "      <a href=\"/p?i=1&amp;view=1\">Row 1</a>\n"
+                                       "      <br>\n"
+                                       "    </li>\n"
+                                       "    <li id=\"row-02\" class=\"entry\" data-i=\"2\" aria-label=\"Row 2\">\n"
+                                       "      <a href=\"/p?i=2&amp;view=1\">Row 2</a>\n"
+                                       "      <br>\n"
+                                       "    </li>\n"
+                                       "  </ul>"));
+        const auto input = expandHtmlLine(R"je(input[type=text disabled title="a > b + c"]+p{<test> & ok})je", "  ");
+        QVERIFY(input);
+        QCOMPARE(input->text, QString("<input type=\"text\" disabled title=\"a &gt; b + c\">\n<p>&lt;test&gt; &amp; ok</p>"));
+    }
+
+    void emmetGroupsAndClimbsWithoutBreakingTheCaret() {
+        const auto output = expandHtmlLine("main>(h1{標題}+ul>.item$*2)+p^footer", "\t");
+        QVERIFY(output);
+        QCOMPARE(output->text, QString("<main>\n\t<h1>標題</h1>\n\t<ul>\n\t\t<li class=\"item1\"></li>\n"
+                                       "\t\t<li class=\"item2\"></li>\n\t</ul>\n\t<p></p>\n</main>\n<footer></footer>"));
+        QCOMPARE(output->caret, output->text.indexOf("</li>"));
+        const auto grouped = expandHtmlLine("(dt{Key $}+dd{Value $})*2", "  ");
+        QVERIFY(grouped);
+        QCOMPARE(grouped->text, QString("<dt>Key 1</dt>\n<dd>Value 1</dd>\n<dt>Key 2</dt>\n<dd>Value 2</dd>"));
+    }
+
+    void emmetAllowsMixedSelectorsAndEscapedText() {
+        const auto output = expandHtmlLine(R"je(task-list[data-key=x].wide>span{Price \$5})je", "\t");
+        QVERIFY(output);
+        QCOMPARE(output->text, QString("<task-list data-key=\"x\" class=\"wide\">\n\t<span>Price $5</span>\n</task-list>"));
+        const auto empty = expandHtmlLine("input[name='']", "  ");
+        QVERIFY(empty);
+        QCOMPARE(empty->caret, empty->text.indexOf("\"\"") + 1);
+    }
+
+    void emmetRejectsInvalidOrExcessiveWork() {
+        const QStringList invalid{"div+", "li^^p", "(p+br", "()", "p{foo", "p[text='ok]", "p[text=value",
+                                  "p[id]", "p[id=x ID=y]", "p#x[id=y]", "img{plain}", "p[foo=]", "p#item+p#item",
+                                  "(div+span)*51", "div*10>span*10", "(li*100)*100", "li*100000000000",
+                                  "div>div>div>div>div>div>div>div>div>div>div>div>div", QString(257, 'p')};
+        for (const auto& code : invalid) {
+            QVERIFY2(!expandHtmlLine(code, "  "), qPrintable(code));
+        }
+        QVERIFY(!expandHtmlLine("section>div*90", QString(2000, ' ')));
+        QVERIFY(expandHtmlLine("li*100", "  "));
+    }
+
+    void emmetStylesheetValuesKeepTheirUnitsAndRejectMalformedChains() {
+        const auto result = expandCssLine("\tmt-10+z-1+lh1.5+op.5+p1e-2r-3p-4+pos:a+c#fff");
+        QVERIFY(result);
+        QCOMPARE(result->text, QString("\tmargin-top: -10px;\n\tz-index: -1;\n\tline-height: 1.5;\n\topacity: .5;\n"
+                                       "\tpadding: 1em 2rem 3% 4px;\n\tposition: absolute;\n\tcolor: #fff;"));
+        const auto empty = expandCssLine("  w+h100");
+        QVERIFY(empty);
+        QCOMPARE(empty->caret, empty->text.indexOf(u';'));
+        for (const auto& code : QStringList{"z1.5", "op2", "m1--", "df+", "fw-1", "p:osa", "w10q", "p-4", "h1-2", "bgc#abcde",
+                                            QString("m1+").repeated(16) + "p0", QString(260, ' ') + "df"}) {
+            QVERIFY2(!expandCssLine(code), qPrintable(code));
+        }
     }
 
     void snippetsExpandFieldsAndMirrors() {

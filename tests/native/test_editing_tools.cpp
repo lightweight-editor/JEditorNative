@@ -81,6 +81,32 @@ private slots:
         QCOMPARE(editor.toPlainText(), QString("div "));
     }
 
+    void emmetTabExpandsOnlySupportedStylesheetsAndUndoesOnce() {
+        for (const auto& language : QStringList{"css", "scss", "less"}) {
+            je::CodeEditor editor;
+            editor.setLanguage(language);
+            new je::SnippetController(&editor);
+            const QString abbreviation = "  m10-20+p0-1rem+w100p+df+bgc#e3!";
+            editor.setPlainText(abbreviation);
+            placeCursor(editor, static_cast<int>(abbreviation.size()));
+            QTest::keyClick(&editor, Qt::Key_Tab);
+            QCOMPARE(editor.toPlainText(), QString("  margin: 10px 20px;\n  padding: 0 1rem;\n  width: 100%;\n"
+                                                   "  display: flex;\n  background-color: #e3e3e3 !important;"));
+            QCOMPARE(editor.textCursor().position(), editor.toPlainText().size());
+            editor.undo();
+            QCOMPARE(editor.toPlainText(), abbreviation);
+        }
+        je::CodeEditor editor;
+        editor.setLanguage("css");
+        editor.setIndentWidth(2);
+        for (const auto& code : QStringList{"padding: 0;", "not-valid", "m1+oops", "m1-2-3-4-5", ".test", "c#invalid"}) {
+            editor.setPlainText(code);
+            placeCursor(editor, static_cast<int>(code.size()));
+            QTest::keyClick(&editor, Qt::Key_Tab);
+            QCOMPARE(editor.toPlainText().trimmed(), code);
+        }
+    }
+
     void tabExpandsATemplateAndMirrorsFields() {
         je::CodeEditor editor;
         editor.setLanguage("python");

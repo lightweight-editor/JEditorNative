@@ -1574,8 +1574,11 @@ bool CodeEditor::handleSpecialKey(QKeyEvent* event) {
     }
     if (key == Qt::Key_Tab && modifiers == Qt::NoModifier) {
         QTextCursor cursor = textCursor();
-        if (languageId_ == QStringLiteral("html") && !isReadOnly() && !cursor.hasSelection() && cursor.atBlockEnd()) {
-            if (const auto expanded = expandHtmlLine(cursor.block().text(), indentUnit())) {
+        const bool css = languageId_ == "css" || languageId_ == "scss" || languageId_ == "less";
+        if ((css || languageId_ == "html") && !cursor.hasSelection() && cursor.atBlockEnd()
+            && cursor.block().length() <= kEmmetMaxLine + 1) {
+            const auto line = cursor.block().text();
+            if (const auto expanded = css ? expandCssLine(line) : expandHtmlLine(line, indentUnit())) {
                 const int start = cursor.block().position();
                 cursor.setPosition(start, QTextCursor::KeepAnchor);
                 cursor.beginEditBlock();
