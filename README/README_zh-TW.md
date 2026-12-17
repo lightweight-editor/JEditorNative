@@ -12,43 +12,48 @@
 | | 編輯器工作集 | 編輯器私有記憶體 | 啟動 CPU | 子行程 |
 | --- | --- | --- | --- | --- |
 | JEditor（PySide6） | 419 MB | 297 MB | 6.2 秒 | QtWebEngine，223 MB |
-| JEditor Native（`python -m jeditor_native`） | 74 MB | 29 MB | 1.0 秒 | 語言伺服器（可不裝），約 150 MB |
-| JEditor Native（Nuitka 執行檔） | 81 MB | 31 MB | 0.6 秒 | 語言伺服器（可不裝），約 150 MB |
+| JEditor Native（`python -m jeditor_native`） | 76 MB | 30 MB | 0.8 秒 | 語言伺服器（可不裝），約 150 MB |
+| JEditor Native（Nuitka 執行檔） | 80 MB | 32 MB | 0.7 秒 | 語言伺服器（可不裝），約 150 MB |
 
-Nuitka 建出的版本連 Python 執行環境在內共 43 MB。啟動之後，閒置時完全不耗 CPU。程式碼智慧來自另一個行程裡的
+Nuitka 建出的版本連 Python 執行環境在內共 44 MB。啟動之後，閒置時完全不耗 CPU。程式碼智慧來自另一個行程裡的
 語言伺服器（預設 basedpyright），在小機器上可以完全不裝。
 
 ## 功能
 
 快速鍵依照 Windows 上的 PyCharm，並採用使用者的按鍵對應（"Windows Proper Redo"：`Ctrl+Y` 是重做）。
-每個快速鍵都能在「設定 › 按鍵對應」中修改。
+每個快速鍵都能在「設定 › 按鍵對應」中修改。[docs/pycharm-feature-map.md](../docs/pycharm-feature-map.md)
+逐一列出 PyCharm 預設按鍵對應的 398 個動作與各功能領域，在 JEditor Native 中對應到什麼。
 
 | 類別 | 內容 | 快速鍵 |
 | --- | --- | --- |
 | 編輯 | Python 用 Tree-sitter 上色，20 種外掛語言用規則運算式上色；聰明的縮排、括號與引號配對、聰明的 Home 與退格 | |
+| | 分割編輯器、階層連結列、固定行、嵌入提示、右邊界與視覺輔助線、縮排輔助線、空白字元 | 檢視 › 編輯器分頁、設定 › 編輯器 |
+| | 移動陳述式／元素、完成目前陳述式、環繞／解除包裝、後置範本、循環展開單字、分割行、自動縮排行、區塊註解、對應的括號、欄選取模式 | `Ctrl+Shift+Up/Down`、`Ctrl+Alt+Shift+Left/Right`、`Ctrl+Shift+Enter`、`Ctrl+Alt+T`、`Ctrl+Shift+Delete`、`Alt+/`、`Ctrl+Enter`、`Ctrl+Alt+I`、`Ctrl+Shift+/`、`Ctrl+Shift+M`、`Alt+Shift+Insert` |
 | | 以行註解加上註解、重複行或選取範圍、上移／下移行；開始新行（或在目前行之前） | `Ctrl+/`、`Ctrl+D`、`Alt+Shift+Up/Down`、`Shift+Enter`、`Ctrl+Alt+Enter` |
 | | 多重游標 | `Alt+J`、`Alt+Shift+J`、`Ctrl+Alt+Shift+J`、`Alt+Shift`＋點擊 |
-| | 程式碼摺疊（Tree-sitter、LSP 或縮排） | `Ctrl+-` / `Ctrl+=`、`Ctrl+Shift+-` / `Ctrl+Shift+=` |
+| | 程式碼摺疊（Tree-sitter、LSP、縮排、`# region`） | `Ctrl+-` / `Ctrl+=`、`Ctrl+Shift+-` / `Ctrl+Shift+=`、`Ctrl+.`、`Ctrl+Alt+.` |
 | | 擴大／縮小選取範圍 | `Ctrl+W` / `Ctrl+Shift+W` |
 | | 含預留位置的即時範本 | `Tab`、`Ctrl+J` |
 | | 文字工具：大小寫、合併行、排序、移除重複行、移除行尾空白、命名風格、Base64／URL／HTML／JSON、進位制、依分隔符號對齊、統計資訊 | `Ctrl+Shift+U`、`Ctrl+Shift+J`、編輯 › 文字 |
-| | 從歷史記錄貼上、貼上時縮排至游標位置、巨集、書籤 | `Ctrl+Shift+V`、`F11`、`Shift+F11` |
+| | 從歷史記錄貼上、貼上時縮排至游標位置、巨集、書籤（編號與助憶鍵）、本機歷程記錄、草稿檔案 | `Ctrl+Shift+V`、`F11`、`Shift+F11`、`Ctrl+F11`、`Ctrl+Shift+0-9`、`Ctrl+Alt+Shift+Insert` |
 | | 編碼（UTF-8/16、Big5、GB18030、Shift_JIS…）、換行符號、自動換行、失去焦點時自動儲存、外部變更時重新載入 | 「檔案」選單、狀態列 |
 | 程式碼智慧（LSP） | 補全、快速文件、前往宣告、尋找使用處、重新命名、重新格式化程式碼（伺服器、ruff 或內建 JSON） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
-| | 快速修正、參數資訊、使用處標示、即時診斷 | `Alt+Enter`、`Ctrl+P`、`Alt+6` |
-| 導覽 | 前往檔案、檔案結構、最近的檔案、尋找動作、前往行、最近的專案 | `Ctrl+Shift+N`、`Ctrl+F12`、`Ctrl+E`、`Ctrl+Shift+A`、`Ctrl+G` |
-| | 返回／前進、在專案中選取已開啟的檔案、複製路徑/參考、複製絕對路徑 | `Ctrl+Alt+Left/Right`、`Alt+F1`、`Ctrl+Alt+Shift+C`、`Ctrl+Shift+C` |
-| 搜尋 | 檔案內尋找／取代、在背景執行緒上於檔案中尋找 | `Ctrl+F` / `Ctrl+R`、`Ctrl+Shift+F` |
-| 執行 | 執行組態（指令碼、模組、pytest；參數、環境變數、`.env`），自動匯入 PyCharm 的組態；每個組態一個分頁，支援 ANSI 色彩、進度列與輸入 | `Shift+F10`、`Ctrl+Shift+F10`、`Alt+Shift+F10`、`Ctrl+F2` |
+| | 快速修正與 39 個 PyCharm 的 Python 意圖動作、參數資訊、醒目提示使用處、型別資訊、快速定義、來自 basedpyright 與 ruff 的即時診斷、下一個／上一個錯誤 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
+| 重構 | 重新命名、變更簽章、移動、複製、安全刪除、擷取方法、引入變數／常數／欄位／參數、內嵌（rope）、最佳化匯入、產生（覆寫／實作方法）、檢查程式碼 | `Shift+F6`、`Ctrl+F6`、`F6`、`F5`、`Alt+Delete`、`Ctrl+Alt+M/V/C/F/P/N`、`Ctrl+Alt+O`、`Alt+Insert`、`Alt+Shift+I` |
+| 導覽 | 隨處搜尋、前往檔案／類別／符號／實作／型別宣告／父類別方法／測試、檔案結構、最近的檔案與位置、切換器、尋找動作、前往行、呼叫階層 | Double `Shift`、`Ctrl+Shift+N`、`Ctrl+N`、`Ctrl+Alt+Shift+N`、`Ctrl+Alt+B`、`Ctrl+Shift+B`、`Ctrl+U`、`Ctrl+Shift+T`、`Ctrl+F12`、`Ctrl+E`、`Ctrl+Shift+E`、`Ctrl+Tab`、`Ctrl+Shift+A`、`Ctrl+G`、`Ctrl+Alt+H` |
+| | 返回／前進、上次編輯位置、下一個／上一個方法、選取於、複製路徑/參考、複製絕對路徑 | `Ctrl+Alt+Left/Right`、`Ctrl+Shift+Backspace`、`Alt+Up/Down`、`Alt+F1`、`Ctrl+Alt+Shift+C`、`Ctrl+Shift+C` |
+| 搜尋 | 檔案內尋找／取代（在選取範圍內、歷史記錄），在背景執行緒上於檔案中尋找與取代，可指定範圍與檔案遮罩 | `Ctrl+F` / `Ctrl+R`、`Ctrl+Shift+F` / `Ctrl+Shift+R`、`Ctrl+F3` |
+| 執行 | 執行組態（指令碼、模組、pytest、unittest、doctest；參數、環境變數、`.env`），自動匯入 PyCharm 的組態；每個組態一個分頁，支援 ANSI 色彩、進度列與輸入；裝訂邊執行標記；以涵蓋範圍執行 | `Shift+F10`、`Ctrl+Shift+F10`、`Alt+Shift+F10`、`Ctrl+F5`、`Ctrl+F2`、`Ctrl+Alt+F6` |
+| | 在 Python 主控台中執行選取範圍 | `Alt+Shift+E` |
 | | 顯示 matplotlib 圖表的「圖表」工具視窗 | |
-| 偵錯 | debugpy：中斷點（條件、命中次數、記錄訊息）、逐步執行、堆疊框架、變數、監看式、評估運算式、例外狀況中斷點、附加至 debugpy | `Shift+F9`、`Ctrl+F8`、`F7`/`F8`/`Shift+F8`、`F9`、`Alt+F9`、`Alt+F8` |
+| 偵錯 | debugpy：中斷點（條件、命中次數、記錄訊息、暫時中斷點）、檢視中斷點、逐步執行（含智慧逐步執行）、堆疊框架、變數、監看式、評估運算式、例外狀況中斷點、附加至 debugpy | `Shift+F9`、`Ctrl+F8`、`Ctrl+Shift+F8`、`F7`/`F8`/`Shift+F8`、`Shift+F7`、`F9`、`Alt+F9`、`Alt+F8`、`Ctrl+Alt+F8`、`Alt+F10`、`Ctrl+Alt+F5` |
 | 測試 | pytest 樹狀檢視：重新執行失敗的測試、執行選取項目、跳至失敗處 | 「執行」選單、專案樹 |
 | 終端機 | ConPTY 終端機（PowerShell）、分頁、自動啟用專案的 venv、中日韓文字輸入；Python 主控台 | `Alt+F12`、`Ctrl+Shift+T` |
-| Git | 邊欄變更標記、提交工具視窗、推送、更新專案、分支、還原、Git Blame 標註、歷史記錄、暫存、從版本控制取得（clone）、並排差異 | `Ctrl+K`、`Ctrl+Shift+K`、`Ctrl+T`、`` Ctrl+Shift+` ``、`Ctrl+Alt+A`、`Ctrl+Alt+Z` |
-| 專案 | 專案樹：新增／重新命名／刪除（移至資源回收筒）、排除的目錄、`.gitignore`、在終端機或檔案總管中開啟；每個專案各自的工作階段；在此視窗或新視窗開啟專案 | `Alt+1`、`Alt+0`、`Alt+7`、`Ctrl+Shift+F12` |
+| Git | 裝訂邊變更標記、提交工具視窗、含線圖的 Git 記錄、VCS 操作快顯視窗、推送、更新專案、分支、還原、Git Blame 標註、歷史記錄、暫存、揀選、重設、從版本控制取得（clone）、並排差異 | `Ctrl+K`、`Alt+9`、``Alt+` ``、`Ctrl+Shift+K`、`Ctrl+T`、`` Ctrl+Shift+` ``、`Ctrl+Alt+A`、`Ctrl+Alt+Z` |
+| 專案 | 歡迎畫面、新增專案（含 `.venv` 與 `git init`）、專案樹：新增／重新命名／刪除（移至資源回收筒）、排除的目錄、`.gitignore`、在終端機或檔案總管中開啟；每個專案各自的工作階段；在此視窗或新視窗開啟專案 | `Alt+1`、`Alt+0`、`Alt+7`、`Alt+2`、`Ctrl+Shift+F12`、`F12`、`Shift+F12`、`Ctrl+Alt+]` / `[` |
 | Python | 每個專案各自的直譯器、建立 `.venv`、安裝／升級／解除安裝套件（pip 或 uv） | 設定 › Python 直譯器 |
 | Markdown | 即時預覽：僅編輯器、分割或僅預覽 | 分頁右上角的按鈕 |
-| 外觀 | 介面主題（預設 Islands Dark，另有 Dark、Darcula、High Contrast、Islands Light、Light、Paper、與作業系統同步）、編輯器配色（PyCharm 內建配色、Monokai、GitHub、Solarized；可匯入 `.icls`）、Fusion 或 Windows 11 元件樣式、介面縮放、字型、放大縮小；所有尺寸都跟著介面字型 | `Ctrl+Shift+.` / `Ctrl+Shift+,` / `Ctrl+0`、`Ctrl+Alt+S` |
+| 外觀 | 介面主題（預設 Islands Dark，另有 Dark、Darcula、High Contrast、Islands Light、Light、Paper、與作業系統同步）、編輯器配色（PyCharm 內建配色、Monokai、GitHub、Solarized；可匯入 `.icls`）、Fusion 或 Windows 11 元件樣式、介面縮放、字型、放大縮小；所有尺寸都跟著介面字型 | `Alt+Shift+.` / `Alt+Shift+,`（編輯器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |
 | 語言 | 內建 English、繁體中文、简体中文、日本語；外掛可再增加 | 設定 › 一般 |
 | 外掛 | 從含 `plugin.json` 的資料夾加入程式語言、翻譯、配色與即時範本（[docs/plugins.md](../docs/plugins.md)） | 設定 › 外掛 |
 
@@ -62,8 +67,9 @@ Nuitka 建出的版本連 Python 執行環境在內共 43 MB。啟動之後，�
   `jedi-language-server`，先在專案的 `.venv`、`venv` 或 `env`、啟動用 Python 的 `Scripts` 裡找，再找 `PATH`。
   其他語言使用各自外掛列出的伺服器（clangd、rust-analyzer、gopls、typescript-language-server…），只要它們在
   `PATH` 上。
-- 選用，裝在專案的直譯器裡：偵錯用 `debugpy`、「測試」視窗用 `pytest`（編輯器會提議安裝 debugpy）、
-  「圖表」視窗用 `matplotlib`；Git 功能需要 `PATH` 上有 `git`。
+- 選用，裝在專案的直譯器裡：偵錯用 `debugpy`、重構用 `rope`、「以涵蓋範圍執行」用 `coverage`（這三個
+  編輯器會提議安裝）、「測試」視窗用 `pytest`、「圖表」視窗用 `matplotlib`；即時 PEP 8 之類的檢查需要 venv 裡
+  或 `PATH` 上有 `ruff`；Git 功能需要 `PATH` 上有 `git`。
 
 ## 建置
 

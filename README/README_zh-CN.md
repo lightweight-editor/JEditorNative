@@ -12,43 +12,48 @@
 | | 编辑器工作集 | 编辑器私有内存 | 启动 CPU | 子进程 |
 | --- | --- | --- | --- | --- |
 | JEditor（PySide6） | 419 MB | 297 MB | 6.2 秒 | QtWebEngine，223 MB |
-| JEditor Native（`python -m jeditor_native`） | 74 MB | 29 MB | 1.0 秒 | 语言服务器（可不装），约 150 MB |
-| JEditor Native（Nuitka 可执行文件） | 81 MB | 31 MB | 0.6 秒 | 语言服务器（可不装），约 150 MB |
+| JEditor Native（`python -m jeditor_native`） | 76 MB | 30 MB | 0.8 秒 | 语言服务器（可不装），约 150 MB |
+| JEditor Native（Nuitka 可执行文件） | 80 MB | 32 MB | 0.7 秒 | 语言服务器（可不装），约 150 MB |
 
-Nuitka 构建的版本连同 Python 运行环境共 43 MB。启动之后，空闲时完全不占 CPU。代码智能来自另一个进程里的
+Nuitka 构建的版本连同 Python 运行环境共 44 MB。启动之后，空闲时完全不占 CPU。代码智能来自另一个进程里的
 语言服务器（默认 basedpyright），在小机器上可以完全不装。
 
 ## 功能
 
 快捷键沿用 Windows 上的 PyCharm，并采用用户的按键映射（"Windows Proper Redo"：`Ctrl+Y` 为重做）。
-每个快捷键都可以在“设置 › 按键映射”中修改。
+每个快捷键都可以在“设置 › 按键映射”中修改。[docs/pycharm-feature-map.md](../docs/pycharm-feature-map.md)
+逐一列出 PyCharm 默认按键映射的 398 个操作及各功能领域在 JEditor Native 中的对应。
 
 | 类别 | 内容 | 快捷键 |
 | --- | --- | --- |
 | 编辑 | Python 使用 Tree-sitter 高亮，20 种插件语言使用正则表达式高亮；智能缩进、括号与引号配对、智能 Home 与退格 | |
+| | 拆分编辑器、面包屑、粘滞行、嵌入提示、右边距与视觉参考线、缩进参考线、空白 | 视图 › 编辑器标签页、设置 › 编辑器 |
+| | 移动语句／元素、补全当前语句、包围／解包、后缀模板、循环展开单词、拆分行、自动缩进行、块注释、匹配的括号、列选择模式 | `Ctrl+Shift+Up/Down`、`Ctrl+Alt+Shift+Left/Right`、`Ctrl+Shift+Enter`、`Ctrl+Alt+T`、`Ctrl+Shift+Delete`、`Alt+/`、`Ctrl+Enter`、`Ctrl+Alt+I`、`Ctrl+Shift+/`、`Ctrl+Shift+M`、`Alt+Shift+Insert` |
 | | 使用行注释进行注释、复制行或所选内容、上移／下移行；开始新行（或在当前行之前） | `Ctrl+/`、`Ctrl+D`、`Alt+Shift+Up/Down`、`Shift+Enter`、`Ctrl+Alt+Enter` |
 | | 多光标 | `Alt+J`、`Alt+Shift+J`、`Ctrl+Alt+Shift+J`、`Alt+Shift`＋单击 |
-| | 代码折叠（Tree-sitter、LSP 或缩进） | `Ctrl+-` / `Ctrl+=`、`Ctrl+Shift+-` / `Ctrl+Shift+=` |
+| | 代码折叠（Tree-sitter、LSP、缩进、`# region`） | `Ctrl+-` / `Ctrl+=`、`Ctrl+Shift+-` / `Ctrl+Shift+=`、`Ctrl+.`、`Ctrl+Alt+.` |
 | | 扩展／缩小选择 | `Ctrl+W` / `Ctrl+Shift+W` |
 | | 带占位符的实时模板 | `Tab`、`Ctrl+J` |
 | | 文本工具：大小写、合并行、排序、移除重复行、去除尾随空格、命名风格、Base64／URL／HTML／JSON、数字进制、按分隔符对齐、统计 | `Ctrl+Shift+U`、`Ctrl+Shift+J`、编辑 › 文本 |
-| | 从历史记录粘贴、粘贴时缩进到插入符位置、宏、书签 | `Ctrl+Shift+V`、`F11`、`Shift+F11` |
+| | 从历史记录粘贴、粘贴时缩进到插入符位置、宏、书签（编号与助记符）、本地历史记录、草稿文件 | `Ctrl+Shift+V`、`F11`、`Shift+F11`、`Ctrl+F11`、`Ctrl+Shift+0-9`、`Ctrl+Alt+Shift+Insert` |
 | | 编码（UTF-8/16、Big5、GB18030、Shift_JIS…）、行分隔符、软换行、失去焦点时自动保存、外部更改时重新加载 | “文件”菜单、状态栏 |
 | 代码智能（LSP） | 补全、快速文档、转到声明、查找用法、重命名、重新格式化代码（服务器、ruff 或内置 JSON） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
-| | 快速修复、参数信息、用法高亮、实时诊断 | `Alt+Enter`、`Ctrl+P`、`Alt+6` |
-| 导航 | 转到文件、文件结构、最近的文件、查找操作、转到行、最近的项目 | `Ctrl+Shift+N`、`Ctrl+F12`、`Ctrl+E`、`Ctrl+Shift+A`、`Ctrl+G` |
-| | 后退／前进、在项目中选择已打开的文件、复制路径/引用、复制绝对路径 | `Ctrl+Alt+Left/Right`、`Alt+F1`、`Ctrl+Alt+Shift+C`、`Ctrl+Shift+C` |
-| 搜索 | 文件内查找／替换、在后台线程中在文件中查找 | `Ctrl+F` / `Ctrl+R`、`Ctrl+Shift+F` |
-| 运行 | 运行配置（脚本、模块、pytest；参数、环境变量、`.env`），自动导入 PyCharm 的配置；每个配置一个标签页，支持 ANSI 颜色、进度条与输入 | `Shift+F10`、`Ctrl+Shift+F10`、`Alt+Shift+F10`、`Ctrl+F2` |
+| | 快速修复与 PyCharm 的 39 个 Python 意图操作、参数信息、突出显示用法、类型信息、快速定义、来自 basedpyright 与 ruff 的实时诊断、下一个／上一个错误 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
+| 重构 | 重命名、更改签名、移动、复制、安全删除、提取方法、引入变量／常量／字段／形参、内联（rope）、优化导入、生成（重写／实现方法）、检查代码 | `Shift+F6`、`Ctrl+F6`、`F6`、`F5`、`Alt+Delete`、`Ctrl+Alt+M/V/C/F/P/N`、`Ctrl+Alt+O`、`Alt+Insert`、`Alt+Shift+I` |
+| 导航 | 随处搜索、转到文件／类／符号／实现／类型声明／超方法／测试、文件结构、最近的文件与位置、切换器、查找操作、转到行、调用层次结构 | Double `Shift`、`Ctrl+Shift+N`、`Ctrl+N`、`Ctrl+Alt+Shift+N`、`Ctrl+Alt+B`、`Ctrl+Shift+B`、`Ctrl+U`、`Ctrl+Shift+T`、`Ctrl+F12`、`Ctrl+E`、`Ctrl+Shift+E`、`Ctrl+Tab`、`Ctrl+Shift+A`、`Ctrl+G`、`Ctrl+Alt+H` |
+| | 后退／前进、上一个编辑位置、下一个／上一个方法、选择位置、复制路径/引用、复制绝对路径 | `Ctrl+Alt+Left/Right`、`Ctrl+Shift+Backspace`、`Alt+Up/Down`、`Alt+F1`、`Ctrl+Alt+Shift+C`、`Ctrl+Shift+C` |
+| 搜索 | 文件内查找／替换（在所选内容中、历史记录），在后台线程中在文件中查找与替换，可指定范围与文件掩码 | `Ctrl+F` / `Ctrl+R`、`Ctrl+Shift+F` / `Ctrl+Shift+R`、`Ctrl+F3` |
+| 运行 | 运行配置（脚本、模块、pytest、unittest、doctest；参数、环境变量、`.env`），自动导入 PyCharm 的配置；每个配置一个标签页，支持 ANSI 颜色、进度条与输入；边栏中的运行标记；使用覆盖率运行 | `Shift+F10`、`Ctrl+Shift+F10`、`Alt+Shift+F10`、`Ctrl+F5`、`Ctrl+F2`、`Ctrl+Alt+F6` |
+| | 在 Python 控制台中执行所选内容 | `Alt+Shift+E` |
 | | 显示 matplotlib 图形的“绘图”工具窗口 | |
-| 调试 | debugpy：断点（条件、命中次数、日志消息）、单步执行、栈帧、变量、监视、计算表达式、异常断点、附加到 debugpy | `Shift+F9`、`Ctrl+F8`、`F7`/`F8`/`Shift+F8`、`F9`、`Alt+F9`、`Alt+F8` |
+| 调试 | debugpy：断点（条件、命中次数、日志消息、临时断点）、查看断点、单步执行（含智能步入）、栈帧、变量、监视、计算表达式、异常断点、附加到 debugpy | `Shift+F9`、`Ctrl+F8`、`Ctrl+Shift+F8`、`F7`/`F8`/`Shift+F8`、`Shift+F7`、`F9`、`Alt+F9`、`Alt+F8`、`Ctrl+Alt+F8`、`Alt+F10`、`Ctrl+Alt+F5` |
 | 测试 | pytest 树：重新运行失败的测试、运行所选、跳转到失败处 | “运行”菜单、项目树 |
 | 终端 | ConPTY 终端（PowerShell）、标签页、自动激活项目的 venv、中日韩文字输入；Python 控制台 | `Alt+F12`、`Ctrl+Shift+T` |
-| Git | 边栏更改标记、提交工具窗口、推送、更新项目、分支、回滚、Git Blame 注解、历史记录、储藏、从版本控制获取（克隆）、并排差异 | `Ctrl+K`、`Ctrl+Shift+K`、`Ctrl+T`、`` Ctrl+Shift+` ``、`Ctrl+Alt+A`、`Ctrl+Alt+Z` |
-| 项目 | 项目树：新建／重命名／删除（移到回收站）、已排除的目录、`.gitignore`、在终端或资源管理器中打开；每个项目独立的会话；在此窗口或新窗口中打开项目 | `Alt+1`、`Alt+0`、`Alt+7`、`Ctrl+Shift+F12` |
+| Git | 边栏更改标记、提交工具窗口、带图形的 Git 日志、VCS 操作弹出窗口、推送、更新项目、分支、回滚、Git Blame 注解、历史记录、储藏、优选、重置、从版本控制获取（克隆）、并排差异 | `Ctrl+K`、`Alt+9`、``Alt+` ``、`Ctrl+Shift+K`、`Ctrl+T`、`` Ctrl+Shift+` ``、`Ctrl+Alt+A`、`Ctrl+Alt+Z` |
+| 项目 | 欢迎屏幕、新建项目（含 `.venv` 与 `git init`）、项目树：新建／重命名／删除（移到回收站）、已排除的目录、`.gitignore`、在终端或资源管理器中打开；每个项目独立的会话；在此窗口或新窗口中打开项目 | `Alt+1`、`Alt+0`、`Alt+7`、`Alt+2`、`Ctrl+Shift+F12`、`F12`、`Shift+F12`、`Ctrl+Alt+]` / `[` |
 | Python | 每个项目独立的解释器、创建 `.venv`、安装／升级／卸载软件包（pip 或 uv） | 设置 › Python 解释器 |
 | Markdown | 实时预览：仅编辑器、拆分或仅预览 | 标签页右上角的按钮 |
-| 外观 | 界面主题（默认 Islands Dark，另有 Dark、Darcula、High Contrast、Islands Light、Light、Paper、与操作系统同步）、编辑器配色方案（PyCharm 内置方案、Monokai、GitHub、Solarized；可导入 `.icls`）、Fusion 或 Windows 11 控件样式、UI 缩放、字体、放大缩小；所有尺寸都跟随 UI 字体 | `Ctrl+Shift+.` / `Ctrl+Shift+,` / `Ctrl+0`、`Ctrl+Alt+S` |
+| 外观 | 界面主题（默认 Islands Dark，另有 Dark、Darcula、High Contrast、Islands Light、Light、Paper、与操作系统同步）、编辑器配色方案（PyCharm 内置方案、Monokai、GitHub、Solarized；可导入 `.icls`）、Fusion 或 Windows 11 控件样式、UI 缩放、字体、放大缩小；所有尺寸都跟随 UI 字体 | `Alt+Shift+.` / `Alt+Shift+,`（编辑器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |
 | 语言 | 内置 English、繁體中文、简体中文、日本語；插件可添加更多 | 设置 › 常规 |
 | 插件 | 从含 `plugin.json` 的文件夹添加编程语言、翻译、配色方案与实时模板（[docs/plugins.md](../docs/plugins.md)） | 设置 › 插件 |
 
@@ -62,8 +67,9 @@ Nuitka 构建的版本连同 Python 运行环境共 43 MB。启动之后，空�
   `jedi-language-server`，先在项目的 `.venv`、`venv` 或 `env`、启动用 Python 的 `Scripts` 中查找，再查找 `PATH`。
   其他语言使用各自插件列出的服务器（clangd、rust-analyzer、gopls、typescript-language-server…），前提是它们在
   `PATH` 上。
-- 可选，安装在项目的解释器中：调试用 `debugpy`、“测试”窗口用 `pytest`（编辑器会提示安装 debugpy）、
-  “绘图”窗口用 `matplotlib`；Git 功能需要 `PATH` 上有 `git`。
+- 可选，安装在项目的解释器中：调试用 `debugpy`、重构用 `rope`、“使用覆盖率运行”用 `coverage`（编辑器会
+  提示安装这三个）、“测试”窗口用 `pytest`、“绘图”窗口用 `matplotlib`；实时 PEP 8 等检查需要 venv 中或
+  `PATH` 上有 `ruff`；Git 功能需要 `PATH` 上有 `git`。
 
 ## 构建
 
