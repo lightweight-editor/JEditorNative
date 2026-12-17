@@ -211,6 +211,11 @@ void NavigationActions::addViewMenuActions(QMenu* view) {
     add(view, tr("Show Main Menu"), QKeySequence(Qt::ALT | Qt::Key_Backslash), [this] {
         QMenuBar* bar = window_->menuBar();
         bar->show();
+        // Qt 要為彈出選單選螢幕，等主視窗可見才開啟。
+        // Qt needs the parent window's screen to position a popup.
+        if (!bar->isVisible() || !window_->windowHandle()) {
+            return;
+        }
         bar->setFocus(Qt::ShortcutFocusReason);
         for (QAction* action : bar->actions()) {
             if (action->isVisible() && action->isEnabled() && action->menu()) {
