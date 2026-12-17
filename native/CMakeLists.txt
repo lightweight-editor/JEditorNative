@@ -49,6 +49,7 @@ add_library(jeditor_core STATIC
     core/Coverage.cpp
     core/ChartData.cpp
     core/Profiler.cpp
+    core/ProfileQuery.cpp
     core/ProfileSession.cpp
     core/profile.qrc
     core/ProjectLifecycle.cpp

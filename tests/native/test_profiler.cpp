@@ -1,4 +1,5 @@
 #include "core/Profiler.h"
+#include "core/ProfileQuery.h"
 
 #include <QFile>
 #include <QJsonDocument>
@@ -76,6 +77,46 @@ private slots:
         config.interpreterOptions.clear();
         command.nativeArguments = "native";
         QVERIFY(!je::prepareProfile(config, command, dir.path()).error.isEmpty());
+    }
+
+    void querySortsNumericallyAndUsesPerEdgeCounts() {
+        je::ProfileReport report;
+        report.functions = {{"caller", "/src/app.py", 2, true, 0, {100, 0.1, 1.2}, {}, {0, 1}},
+                            {"leaf", "/src/calc.py", 3, true, 0, {8, 0.5, 0.5}, {0}, {}},
+                            {"leaf", "/vendor/algo.py", 4, false, 0, {9, 0.7, 0.7}, {1}, {}}};
+        report.edges = {{0, 1, {4, 0.25, 0.25}}, {0, 2, {9, 0.7, 0.7}}};
+        je::ProfileQuery query;
+        const auto rows = [&] { return je::queryProfile(report, query, std::atomic_bool{false}); };
+        query.column = je::ProfileColumn::Calls;
+        auto found = rows();
+        QCOMPARE(found.rows.size(), 3);
+        QCOMPARE(found.rows.first().function, 0);
+        QCOMPARE(found.hotspots.first(), 2);
+        query.filter = "LEAF";
+        query.projectOnly = true;
+        found = rows();
+        QCOMPARE(found.rows.size(), 1);
+        QCOMPARE(found.rows[0].source, "calc.py:3");
+        query.projectOnly = false;
+        query.filter = "vendor";
+        QCOMPARE(rows().rows[0].function, 2);
+        query = {};
+        query.focus = 0;
+        query.scope = je::ProfileQuery::Scope::Callees;
+        query.order = Qt::AscendingOrder;
+        found = rows();
+        QCOMPARE(found.rows.size(), 2);
+        QCOMPARE(found.rows.first().function, 1);
+        QCOMPARE(found.rows.first().timing.calls, 4);
+        query.scope = je::ProfileQuery::Scope::Callers;
+        query.focus = 1;
+        found = rows();
+        QCOMPARE(found.rows.size(), 1);
+        QCOMPARE(found.rows.first().function, 0);
+        QCOMPARE(found.rows.first().timing.selfSeconds, 0.25);
+        QVERIFY(je::queryProfile(report, query, std::atomic_bool{true}).rows.isEmpty());
+        query.focus = 99;
+        QVERIFY(rows().rows.isEmpty());
     }
 
     void profileRealPython_data() {
