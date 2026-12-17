@@ -1,6 +1,7 @@
 #include "core/BackgroundTasks.h"
 #include "core/BreakpointStore.h"
 #include "core/Emmet.h"
+#include "core/LargeFile.h"
 #include "core/PluginFiles.h"
 #include "core/TextTransforms.h"
 #include "ui/CodeEditor.h"
@@ -544,6 +545,26 @@ private slots:
         je::UsageHighlighter highlighter(&editor, nullptr);
         placeCursor(editor, 2);
         QTRY_COMPARE(editor.extraSelections().size(), 4);
+    }
+
+    void pendingUsageHighlightSurvivesSwitchToLargeFileMode() {
+        QTemporaryDir dir;
+        const auto path = writeFile(dir, "values.txt", "total = 1\n");
+        je::LspManager manager;
+        je::CodeEditor editor;
+        editor.resize(400, 300);
+        QVERIFY(editor.loadFile(path, nullptr));
+        auto* lsp = new je::EditorLsp(&editor, &manager);
+        QPointer<je::EditorLsp> retired(lsp);
+        connect(&editor, &je::CodeEditor::largeFileModeEntered, lsp, &QObject::deleteLater);
+        je::UsageHighlighter highlighter(&editor, lsp);
+        editor.replaceAllText(QStringLiteral("total = 1\ntotal += 2\nprint(total)\n")
+                              + QStringLiteral("001,002\n").repeated(je::kBackgroundFileBytes / 8));
+        placeCursor(editor, 2);
+        QVERIFY(editor.save(nullptr));
+        QTRY_VERIFY(retired.isNull());
+        QTRY_COMPARE(editor.extraSelections().size(), 4);
+        QTRY_VERIFY(!editor.isSaving());
     }
 
     void encodingReloadAndLineSeparatorsReachTheFile() {

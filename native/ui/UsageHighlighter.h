@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
 
 class QTimer;
 
@@ -29,7 +30,9 @@ private:
     void show(const QList<std::pair<int, int>>& ranges);
 
     CodeEditor* editor_;
-    EditorLsp* lsp_;
+    // 切換成大型檔案時，語言服務連結可能比游標的延遲計時器更早銷毀。
+    // Switching to large-file mode can retire the link before the caret timer fires.
+    QPointer<EditorLsp> lsp_;
     QTimer* timer_;
     int revision_ = 0;
 };
