@@ -10,6 +10,7 @@
 #include "syntax/PythonIntentions.h"
 #include "syntax/SyntaxTree.h"
 #include "ui/CodeEditor.h"
+#include "ui/EditorAssist.h"
 #include "ui/EditorLsp.h"
 #include "ui/PythonTypingAssist.h"
 
@@ -117,6 +118,9 @@ void showIntentionMenu(const std::shared_ptr<PendingIntentions>& pending) {
     if (pending->binding && pending->highlights.contains(pending->binding->start)) {
         menu.addAction(QCoreApplication::translate("PythonIntentions", "Add import alias…"))->setData(-1);
     }
+    if (auto* assist = EditorAssist::forView(editor)) {
+        assist->addActions(menu, editor, editor->textCursor().position());
+    }
     if (menu.isEmpty()) {
         menu.addAction(QCoreApplication::translate("je::MainWindow", "No intentions here"))->setEnabled(false);
     }
@@ -222,6 +226,13 @@ void chooseAndApply(CodeEditor* editor, const QList<IntentionOffer>& options) {
 }  // namespace
 
 void MainWindow::createIntentionActions(QMenu* code) {
+    addAction(code, tr("Next Typo"), QKeySequence(Qt::CTRL | Qt::Key_Semicolon), [this] {
+        if (auto* assist = EditorAssist::forView(currentEditor())) {
+            assist->nextTypo(currentEditor(), [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+        } else {
+            statusBar()->showMessage(tr("Spelling is off or unavailable for this file"), kStatusMessageMs);
+        }
+    });
     addAction(code, tr("Surround With…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_T), [this] { showSurroundWith(); });
     addAction(code, tr("Unwrap/Remove…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Delete), [this] { showUnwrap(); });
     addAction(code, tr("Complete Current Statement"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Return),
@@ -246,6 +257,10 @@ void MainWindow::showIntentionActions() {
         pending->offers = pythonIntentions(tree, editor->currentText(), position, context);
     }
     pending->waiting = 1;
+    if (auto* assist = EditorAssist::forView(editor); assist && assist->requestNow()) {
+        ++pending->waiting;
+        connect(assist, &EditorAssist::updated, editor, [pending] { finishOne(pending); }, Qt::SingleShotConnection);
+    }
     if (pending->lsp != nullptr && pending->lsp->requestCodeActions([pending](const QList<CodeActionEntry>& actions) {
             pending->actions = actions;
             finishOne(pending);

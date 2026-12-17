@@ -574,6 +574,7 @@ void CodeEditor::setFilePath(const QString& path) {
 void CodeEditor::setLanguage(const QString& languageId) {
     languageId_ = languageId;
     setupSyntax();
+    emit languageChanged();
 }
 
 QString CodeEditor::indentUnit() const {

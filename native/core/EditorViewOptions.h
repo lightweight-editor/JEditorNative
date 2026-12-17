@@ -2,6 +2,7 @@
 
 #include <QList>
 #include <QSettings>
+#include <QStringList>
 
 namespace je {
 
@@ -24,6 +25,8 @@ struct EditorViewOptions {
     bool inlayTypes = true;
     bool inlayParameters = false;
     bool runGutter = true;
+    bool spelling = true;
+    QStringList acceptedWords;
 
     friend bool operator==(const EditorViewOptions&, const EditorViewOptions&) = default;
 };

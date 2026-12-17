@@ -1,0 +1,291 @@
+#include "ui/EditorAssist.h"
+
+#include "core/EditorViewOptions.h"
+#include "syntax/RuleHighlighter.h"
+#include "syntax/SyntaxTree.h"
+#include "ui/CodeEditor.h"
+#include "ui/Theme.h"
+
+#include <QContextMenuEvent>
+#include <QMenu>
+#include <QtConcurrentRun>
+
+#include <tree_sitter/api.h>
+
+#include <algorithm>
+
+namespace je {
+
+namespace {
+
+constexpr int kTypingDelayMs = 400;
+
+}  // namespace
+
+EditorAssist::EditorAssist(CodeEditor* primary) : QObject(primary), primary_(primary) {
+    delay_.setInterval(kTypingDelayMs);
+    delay_.setSingleShot(true);
+    connect(&delay_, &QTimer::timeout, this, &EditorAssist::start);
+    connect(&worker_, &QFutureWatcherBase::finished, this, &EditorAssist::finished);
+    connect(primary->mirror(), &DocumentMirror::changed, this, &EditorAssist::invalidate);
+    connect(primary->mirror(), &DocumentMirror::reset, this, &EditorAssist::invalidate);
+    connect(primary, &CodeEditor::languageChanged, this, &EditorAssist::invalidate);
+    connect(primary, &CodeEditor::pathChanged, this, &EditorAssist::invalidate);
+    connect(primary, &CodeEditor::saved, this, [this] {
+        if (requested_.path != primary_->filePath()) {
+            invalidate();
+        }
+    });
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &EditorAssist::applyAll);
+}
+
+EditorAssist::~EditorAssist() {
+    cancel_.request_stop();
+}
+
+EditorAssist* EditorAssist::forView(CodeEditor* view) {
+    if (view == nullptr) {
+        return nullptr;
+    }
+    CodeEditor* owner = view->isSecondaryView() ? view->primaryEditor() : view;
+    return owner->findChild<EditorAssist*>(QString(), Qt::FindDirectChildrenOnly);
+}
+
+void EditorAssist::attach(CodeEditor* view) {
+    view->installEventFilter(this);
+    view->viewport()->installEventFilter(this);
+    if (view->isVisible()) {
+        visibilityChanged(view, true);
+    }
+}
+
+void EditorAssist::configure(const EditorViewOptions& options) {
+    const QSet<QString> accepted(options.acceptedWords.cbegin(), options.acceptedWords.cend());
+    if (spelling_ != options.spelling || accepted != accepted_) {
+        spelling_ = options.spelling;
+        accepted_ = accepted;
+        invalidate();
+    }
+}
+
+EditorAssist::Stamp EditorAssist::stamp() const {
+    return {primary_->textRevision(), primary_->languageId(), primary_->filePath()};
+}
+
+bool EditorAssist::available() const {
+    return spelling_ && !visible_.isEmpty() && !primary_->isLargeFile() && !primary_->isLoading()
+           && !primary_->isPaged() && primary_->currentText().size() <= AnalysisSnapshot::kMaxChars;
+}
+
+bool EditorAssist::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() == QEvent::Show || event->type() == QEvent::Hide) {
+        if (auto* view = qobject_cast<CodeEditor*>(watched)) {
+            visibilityChanged(view, event->type() == QEvent::Show);
+        }
+    } else if (event->type() == QEvent::ContextMenu && phase_ == Phase::Ready) {
+        if (auto* view = qobject_cast<CodeEditor*>(watched->parent())) {
+            return contextMenu(view, event);
+        }
+    }
+    return false;
+}
+
+void EditorAssist::visibilityChanged(CodeEditor* view, bool visible) {
+    visible_.removeAll(nullptr);
+    visible_.removeAll(view);
+    if (visible) {
+        visible_.append(view);
+        if (phase_ == Phase::Ready) {
+            apply(view);
+        } else {
+            schedule();
+        }
+    } else {
+        view->setHighlightLayer(CodeEditor::HighlightLayer::Assistance, {});
+        if (visible_.isEmpty()) {
+            invalidate();
+        }
+    }
+}
+
+void EditorAssist::invalidate() {
+    delay_.stop();
+    if (phase_ == Phase::Running) {
+        cancel_.request_stop();
+        return;
+    }
+    if (phase_ == Phase::Ready) {
+        result_ = {};
+        applyAll();
+    }
+    phase_ = Phase::Idle;
+    schedule();
+}
+
+void EditorAssist::schedule() {
+    if (phase_ == Phase::Idle && available()) {
+        phase_ = Phase::Waiting;
+        delay_.start();
+    }
+}
+
+bool EditorAssist::requestNow() {
+    if (phase_ == Phase::Waiting) {
+        delay_.stop();
+        start();
+    }
+    return phase_ == Phase::Running;
+}
+
+void EditorAssist::start() {
+    visible_.removeAll(nullptr);
+    if (!available()) {
+        phase_ = Phase::Idle;
+        return;
+    }
+    requested_ = stamp();
+    AnalysisSnapshot input;
+    input.path = requested_.path;
+    input.language = requested_.language;
+    input.revision = requested_.revision;
+    input.text = primary_->currentText();
+    input.accepted = accepted_ | ignored_;
+    input.spelling = spelling_;
+    if (const auto* syntax = primary_->syntaxTree(); syntax && syntax->tree()) {
+        // 語法樹下一次按鍵就會修改；淺拷貝讓工作執行緒獨立走訪。
+        // The next keystroke mutates the tree. Give the worker its own shallow copy to traverse.
+        input.tree.reset(ts_tree_copy(syntax->tree()), ts_tree_delete);
+    } else if (input.language != "markdown") {
+        input.rules = HighlightRules::forLanguage(input.language);
+    }
+    phase_ = Phase::Running;
+    cancel_ = std::stop_source();
+    worker_.setFuture(QtConcurrent::run(analyzeEditor, std::move(input), cancel_.get_token()));
+}
+
+void EditorAssist::finished() {
+    phase_ = Phase::Idle;
+    visible_.removeAll(nullptr);
+    if (cancel_.stop_requested() || requested_ != stamp() || !available()) {
+        schedule();
+        return;
+    }
+    result_ = worker_.result();
+    phase_ = Phase::Ready;
+    applyAll();
+    emit updated();
+}
+
+void EditorAssist::applyAll() const {
+    for (const auto& view : visible_) {
+        if (view) {
+            apply(view);
+        }
+    }
+}
+
+void EditorAssist::apply(CodeEditor* view) const {
+    QList<QTextEdit::ExtraSelection> selections;
+    QTextCharFormat format;
+    format.setUnderlineStyle(QTextCharFormat::SpellCheckUnderline);
+    format.setUnderlineColor(currentTheme().infoUnderline);
+    for (const auto& issue : result_.issues) {
+        QTextCursor cursor(view->document());
+        cursor.setPosition(issue.start);
+        cursor.setPosition(issue.start + static_cast<int>(issue.word.size()), QTextCursor::KeepAnchor);
+        selections.append({cursor, format});
+    }
+    view->setHighlightLayer(CodeEditor::HighlightLayer::Assistance, selections);
+}
+
+bool EditorAssist::contextMenu(CodeEditor* view, QEvent* event) {
+    auto* request = static_cast<QContextMenuEvent*>(event);
+    const auto position = request->reason() == QContextMenuEvent::Keyboard ? view->textCursor().position()
+                                                                          : view->cursorForPosition(request->pos()).position();
+    auto* menu = view->createStandardContextMenu(request->pos());
+    const auto before = menu->actions().size();
+    addActions(*menu, view, position);
+    if (menu->actions().size() == before) {
+        delete menu;
+        return false;
+    }
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->popup(request->globalPos());
+    return true;
+}
+
+void EditorAssist::addActions(QMenu& menu, CodeEditor* view, int position) {
+    if (phase_ != Phase::Ready || requested_ != stamp() || view->isReadOnly()) {
+        return;
+    }
+    for (const auto& issue : std::as_const(result_.issues)) {
+        if (position < issue.start || position > issue.start + issue.word.size()) {
+            continue;
+        }
+        QAction* before = menu.actions().value(0);
+        for (const QString& choice : issue.suggestions) {
+            auto* action = new QAction(tr("Change “%1” to “%2”").arg(issue.word, choice), &menu);
+            connect(action, &QAction::triggered, view, [this, view, issue, choice, original = requested_] {
+                if (original == stamp()) {
+                    correct(view, issue, choice);
+                }
+            });
+            menu.insertAction(before, action);
+        }
+        const QString lower = issue.word.toLower();
+        auto* ignore = new QAction(tr("Ignore “%1” in this file").arg(issue.word), &menu);
+        connect(ignore, &QAction::triggered, this, [this, lower] {
+            ignored_.insert(lower);
+            invalidate();
+        });
+        menu.insertAction(before, ignore);
+        auto* accept = new QAction(tr("Add “%1” to dictionary").arg(issue.word), &menu);
+        connect(accept, &QAction::triggered, this, [this, lower] { emit wordAccepted(lower); });
+        menu.insertAction(before, accept);
+        menu.insertSeparator(before);
+        break;
+    }
+}
+
+void EditorAssist::correct(CodeEditor* view, const SpellingIssue& issue, const QString& choice) {
+    if (view->isReadOnly()) {
+        return;
+    }
+    QTextCursor cursor(view->document());
+    cursor.setPosition(issue.start);
+    cursor.setPosition(issue.start + static_cast<int>(issue.word.size()), QTextCursor::KeepAnchor);
+    cursor.insertText(choice);
+    view->setTextCursor(cursor);
+}
+
+void EditorAssist::nextTypo(CodeEditor* view, std::function<void(const QString&)> showStatus) {
+    if (!available()) {
+        showStatus(tr("Spelling is off or unavailable for this file"));
+        return;
+    }
+    if (requestNow()) {
+        connect(this, &EditorAssist::updated, view, [this, view, original = stamp(), showStatus] {
+            if (view->isVisible() && stamp() == original) {
+                nextTypo(view, showStatus);
+            }
+        }, Qt::SingleShotConnection);
+        return;
+    }
+    if (result_.issues.isEmpty()) {
+        showStatus(tr("No common typos found"));
+        return;
+    }
+    QTextCursor cursor(view->document());
+    const auto& issues = result_.issues;
+    const auto next = std::find_if(issues.cbegin(), issues.cend(), [position = view->textCursor().selectionEnd()](const auto& issue) {
+        return issue.start >= position;
+    });
+    const auto& issue = next == issues.cend() ? issues.constFirst() : *next;
+    cursor.setPosition(issue.start);
+    cursor.setPosition(issue.start + static_cast<int>(issue.word.size()), QTextCursor::KeepAnchor);
+    view->setTextCursor(cursor);
+    view->ensureCursorVisible();
+    showStatus(tr("Press Alt+Enter to correct this word"));
+}
+
+}  // namespace je

@@ -114,7 +114,7 @@ public:
     /// 外部功能的標示層（例如即時範本欄位、同名識別字），畫在搜尋結果之後。
     /// Highlight layers owned by other features (live template fields, usages of an identifier),
     /// drawn after search hits.
-    enum class HighlightLayer { Usages = 0, TemplateFields = 1, StickyUsages = 2 };
+    enum class HighlightLayer { Usages, TemplateFields, StickyUsages, Assistance, Count };
     void setHighlightLayer(HighlightLayer layer, const QList<QTextEdit::ExtraSelection>& selections);
 
     /// 在行號區每一行額外畫東西（例如書籤）；cell 是整個行號區那一行 / Extra gutter drawing per line, such as bookmarks.
@@ -210,6 +210,7 @@ signals:
     void saveFinished(bool success);
     void saved(const QString& path);
     void pathChanged(const QString& path);
+    void languageChanged();
     void cursorMoved(int line, int column);
     /// 在行號區按右鍵 / The gutter was right-clicked on this line.
     void gutterMenuRequested(int line, const QPoint& globalPos);
@@ -283,7 +284,7 @@ private:
     bool indentOnPaste_ = true;
     QString encodingName_ = QStringLiteral("UTF-8");
     bool encodingChosen_ = false;
-    QList<QTextEdit::ExtraSelection> highlightLayers_[3];
+    QList<QTextEdit::ExtraSelection> highlightLayers_[static_cast<int>(HighlightLayer::Count)];
     QList<GutterPainter> gutterPainters_;
     QDateTime diskModified_;
     qint64 diskSize_ = -1;

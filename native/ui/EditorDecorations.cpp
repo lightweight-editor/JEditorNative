@@ -6,6 +6,7 @@
 #include "syntax/SyntaxTree.h"
 #include "ui/Breadcrumbs.h"
 #include "ui/CodeEditor.h"
+#include "ui/EditorAssist.h"
 #include "ui/InlayHintsController.h"
 #include "ui/StickyLines.h"
 #include "ui/Theme.h"
@@ -159,6 +160,20 @@ EditorDecorations::EditorDecorations(RunGutter::Hooks hooks, QObject* parent) : 
 }
 
 EditorDecor* EditorDecorations::attach(CodeEditor* editor, EditorLsp* lsp) {
+    auto* assist = EditorAssist::forView(editor);
+    if (!assist) {
+        assist = new EditorAssist(editor->isSecondaryView() ? editor->primaryEditor() : editor);
+        connect(this, &EditorDecorations::optionsChanged, assist, [this, assist] { assist->configure(options_); });
+        connect(assist, &EditorAssist::wordAccepted, this, [this](const QString& word) {
+            if (!options_.acceptedWords.contains(word)) {
+                options_.acceptedWords.append(word);
+                saveEditorViewOptions(*settings_, options_);
+                emit optionsChanged();
+            }
+        });
+        assist->configure(options_);
+    }
+    assist->attach(editor);
     auto* decor = new EditorDecor(editor, lsp, hooks_);
     decor->apply(options_);
     decors_.append(decor);
@@ -166,14 +181,13 @@ EditorDecor* EditorDecorations::attach(CodeEditor* editor, EditorLsp* lsp) {
 }
 
 void EditorDecorations::reload() {
-    const std::unique_ptr<QSettings> settings = openSettings();
-    options_ = loadEditorViewOptions(*settings);
+    settings_ = openSettings();
+    options_ = loadEditorViewOptions(*settings_);
 }
 
 void EditorDecorations::setOptions(const EditorViewOptions& options) {
     options_ = options;
-    const std::unique_ptr<QSettings> settings = openSettings();
-    saveEditorViewOptions(*settings, options_);
+    saveEditorViewOptions(*settings_, options_);
     decors_.removeAll(nullptr);
     for (const QPointer<EditorDecor>& decor : std::as_const(decors_)) {
         decor->apply(options_);

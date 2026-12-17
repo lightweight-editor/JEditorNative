@@ -39,6 +39,8 @@ private:
     QCheckBox* inlayTypes_ = nullptr;
     QCheckBox* inlayParameters_ = nullptr;
     QCheckBox* runGutter_ = nullptr;
+    QCheckBox* spelling_ = nullptr;
+    QLineEdit* acceptedWords_ = nullptr;
 };
 
 }  // namespace je

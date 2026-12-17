@@ -216,6 +216,7 @@ add_library(jeditor_ui STATIC
     ui/SettingsDialog.cpp
     ui/Breadcrumbs.cpp
     ui/EditorDecorations.cpp
+    ui/EditorAssist.cpp
     ui/EditorScopes.cpp
     ui/EditorSplit.cpp
     ui/EditorViewPage.cpp

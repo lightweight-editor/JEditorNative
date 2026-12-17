@@ -7,6 +7,8 @@
 #include <QObject>
 #include <QPointer>
 
+#include <memory>
+
 class QPainter;
 class QTimer;
 
@@ -71,6 +73,7 @@ signals:
 
 private:
     RunGutter::Hooks hooks_;
+    std::unique_ptr<QSettings> settings_;
     EditorViewOptions options_;
     QList<QPointer<EditorDecor>> decors_;
 };
