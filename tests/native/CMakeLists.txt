@@ -116,3 +116,11 @@ jeditor_add_test(test_editor_view_ui jeditor_ui)
 set_tests_properties(test_editor_view_ui PROPERTIES
     TIMEOUT 180
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JEDITOR_TEST_VENV_SCRIPTS};PATH=path_list_prepend:${_qt_bin}")
+
+# 外掛指令真的執行一支程式（專案 .venv 的 Python），以及 EditorConfig 在編輯器裡的效果
+# A plugin command really runs a program (the project .venv's Python), and EditorConfig inside an editor.
+jeditor_add_test(test_plugin_runner jeditor_ui)
+set_tests_properties(test_plugin_runner PROPERTIES
+    TIMEOUT 120
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")

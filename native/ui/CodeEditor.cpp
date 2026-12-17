@@ -325,8 +325,15 @@ void CodeEditor::cleanUpBeforeSave() {
     if (languageId_ == QStringLiteral("markdown")) {
         mode = TrailingSpaces::None;
     }
-    const bool finalNewline =
+    bool finalNewline =
         settings->value(QLatin1StringView(settings_keys::kEditorEnsureFinalNewline), settings_defaults::kEnsureFinalNewline).toBool();
+    // .editorconfig 指定的規則優先於使用者設定 / Rules from .editorconfig win over the user's settings.
+    if (editorConfig_.trimTrailingWhitespace) {
+        mode = *editorConfig_.trimTrailingWhitespace ? TrailingSpaces::All : TrailingSpaces::None;
+    }
+    if (editorConfig_.insertFinalNewline) {
+        finalNewline = *editorConfig_.insertFinalNewline;
+    }
     const QString& text = mirror_->text();
     const QString cleaned = cleanUpForSave(text, mode, savedLineHashes_, textCursor().blockNumber(), finalNewline);
     if (cleaned == text) {
@@ -456,6 +463,40 @@ void CodeEditor::setLanguage(const QString& languageId) {
     setupSyntax();
 }
 
+QString CodeEditor::indentUnit() const {
+    return useTabs_ ? QStringLiteral("\t") : QString(indentWidth_, u' ');
+}
+
+void CodeEditor::applyEditorConfig(const EditorConfigRules& rules) {
+    // EditorConfig（PyCharm 內建）：縮排、換行、編碼、存檔規則與右邊界，蓋過每種語言的設定
+    // EditorConfig (bundled with PyCharm): indentation, line separator, encoding, save rules and the
+    // right margin, over the per-language settings.
+    editorConfig_ = rules;
+    useTabs_ = rules.useTabs.value_or(false);
+    if (rules.indentSize > 0) {
+        setIndentWidth(rules.indentSize);
+    }
+    if (rules.tabWidth > 0) {
+        setTabStopDistance(fontMetrics().horizontalAdvance(u' ') * rules.tabWidth);
+    }
+    // 換行與編碼在下次存檔時生效，打開檔案本身不算修改 / Separator and encoding apply on the next save; opening is no edit.
+    if (!rules.lineSeparator.isEmpty() && rules.lineSeparator != lineEnding_) {
+        lineEnding_ = rules.lineSeparator;
+        emit formatChanged();
+    }
+    const bool bothUtf8 = rules.encoding.startsWith(QStringLiteral("UTF-8")) && encodingName_.startsWith(QStringLiteral("UTF-8"));
+    if (!rules.encoding.isEmpty() && rules.encoding != encodingName_) {
+        if (bothUtf8 || document()->isModified()) {
+            encodingName_ = rules.encoding;
+            emit formatChanged();
+        } else {
+            reloadWithEncoding(rules.encoding, nullptr);
+        }
+    }
+    setProperty("jeRightMargin", rules.maxLineLength > 0 ? QVariant(rules.maxLineLength) : QVariant());
+    viewport()->update();
+}
+
 void CodeEditor::setIndentWidth(int width) {
     if (width <= 0) {
         return;
@@ -466,7 +507,7 @@ void CodeEditor::setIndentWidth(int width) {
 
 void CodeEditor::setupSyntax() {
     // 每種語言各自的縮排寬度（Settings › Editor）/ Each language's own indent width (Settings › Editor).
-    setIndentWidth(indentSize(languageId_));
+    setIndentWidth(editorConfig_.indentSize > 0 ? editorConfig_.indentSize : indentSize(languageId_));
     // 語法樹與上色屬於主要編輯器 / The syntax tree and colouring belong to the primary editor.
     if (primary_ != nullptr) {
         return;
@@ -1166,16 +1207,18 @@ void CodeEditor::insertNewline() {
     if (opensBlock && !opener.isEmpty() && kOpening.contains(opener) && kClosing.indexOf(next) == kOpening.indexOf(opener[0])) {
         // 在一對括號之間換行：括號各佔一行，游標在中間縮排的那一行
         // Enter between a pair of brackets: each bracket on its own line, the cursor indented in between.
-        cursor.insertText(u'\n' + indent + QString(indentWidth_, u' ') + u'\n' + indent);
+        cursor.insertText(u'\n' + indent + indentUnit() + u'\n' + indent);
         cursor.movePosition(QTextCursor::Up);
         cursor.movePosition(QTextCursor::EndOfBlock);
     } else {
         if (opensBlock) {
-            indent += QString(indentWidth_, u' ');
+            indent += indentUnit();
         } else if (languageId_ == "python") {
             static const QStringList dedenters = {"return", "pass", "raise", "break", "continue"};
             const QString firstWord = trimmed.section(u' ', 0, 0);
-            if (dedenters.contains(firstWord) && indent.size() >= indentWidth_) {
+            if (dedenters.contains(firstWord) && indent.endsWith(u'\t')) {
+                indent.chop(1);
+            } else if (dedenters.contains(firstWord) && indent.size() >= indentWidth_) {
                 indent.chop(indentWidth_);
             }
         }
@@ -1253,9 +1296,10 @@ void CodeEditor::indentSelection(int direction) {
     for (QTextBlock block = first;; block = block.next()) {
         QTextCursor edit(block);
         if (direction > 0) {
-            edit.insertText(QString(indentWidth_, u' '));
+            edit.insertText(indentUnit());
         } else {
-            const qsizetype remove = std::min<qsizetype>(indentWidth_, leadingWhitespace(block.text()).size());
+            const QString lead = leadingWhitespace(block.text());
+            const qsizetype remove = lead.startsWith(u'\t') ? 1 : std::min<qsizetype>(indentWidth_, lead.size());
             edit.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, static_cast<int>(remove));
             edit.removeSelectedText();
         }
@@ -1291,7 +1335,7 @@ bool CodeEditor::smartBackspace() {
     }
     // 在縮排裡按退格，一次退到上一個縮排位置 / In indentation, backspace goes back a whole indent step.
     if (column > 0 && line.left(column).trimmed().isEmpty()) {
-        const int remove = column % indentWidth_ == 0 ? indentWidth_ : column % indentWidth_;
+        const int remove = line[column - 1] == u'\t' ? 1 : (column % indentWidth_ == 0 ? indentWidth_ : column % indentWidth_);
         cursor.movePosition(QTextCursor::Left, QTextCursor::KeepAnchor, remove);
         cursor.removeSelectedText();
         return true;
@@ -1375,7 +1419,7 @@ bool CodeEditor::handleSpecialKey(QKeyEvent* event) {
             indentSelection(1);
         } else {
             const int column = cursor.positionInBlock();
-            insertPlainText(QString(indentWidth_ - column % indentWidth_, u' '));
+            insertPlainText(useTabs_ ? QStringLiteral("\t") : QString(indentWidth_ - column % indentWidth_, u' '));
         }
         return true;
     }

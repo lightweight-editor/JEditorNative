@@ -86,8 +86,11 @@ void EditorDecor::paintGuides(QPainter& painter, const QRect& exposed) const {
     QColor margin = theme.lineNumber;
     margin.setAlpha(kMarginAlpha);
     painter.setPen(margin);
-    if (options_.rightMargin > 0) {
-        const qreal x = left + options_.rightMargin * space;
+    // .editorconfig 的 max_line_length 蓋過設定裡的右邊界 / .editorconfig's max_line_length wins over the setting.
+    const QVariant configured = editor_->property("jeRightMargin");
+    const int rightMargin = configured.isValid() ? configured.toInt() : options_.rightMargin;
+    if (rightMargin > 0) {
+        const qreal x = left + rightMargin * space;
         painter.drawLine(QPointF(x, exposed.top()), QPointF(x, exposed.bottom()));
     }
     painter.setPen(QPen(margin, 1, Qt::DashLine));

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/GitParse.h"
+#include "core/EditorConfig.h"
 #include "core/LspTypes.h"
 
 #include <QDateTime>
@@ -88,6 +89,9 @@ public:
     /// 這個編輯器的縮排寬度（依語言的設定）/ This editor's indent width, from the language's setting.
     int indentWidth() const { return indentWidth_; }
     void setIndentWidth(int width);
+    /// 套用 .editorconfig 的規則 / Apply the rules from .editorconfig.
+    void applyEditorConfig(const EditorConfigRules& rules);
+    bool usesTabs() const { return useTabs_; }
 
     /// 檔案的編碼（TextEncodings 的名稱）與換行符號 / The file's encoding (a TextEncodings name) and line separator.
     QString encodingName() const { return encodingName_; }
@@ -265,6 +269,9 @@ private:
     QSet<size_t> savedLineHashes_;
     bool cleanUpOnSave_ = true;
     int indentWidth_ = kIndentWidth;
+    bool useTabs_ = false;
+    EditorConfigRules editorConfig_;
+    QString indentUnit() const;
     QList<Diagnostic> diagnostics_;
     QList<QTextEdit::ExtraSelection> diagnosticSelections_;
     QList<QTextEdit::ExtraSelection> searchSelections_;
