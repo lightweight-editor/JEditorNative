@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/GitParse.h"
 #include "core/LspTypes.h"
 
 #include <QList>
@@ -8,7 +9,11 @@
 #include <QStringConverter>
 #include <QTextEdit>
 
+#include <cstdint>
+#include <vector>
+
 class QCompleter;
+class QPainter;
 
 namespace je {
 
@@ -49,6 +54,9 @@ public:
     void setDiagnostics(const QList<Diagnostic>& diagnostics);
     const QList<Diagnostic>& diagnostics() const { return diagnostics_; }
     void setSearchMatches(const QList<QTextCursor>& matches);
+    /// 行號區右緣的 Git 變更標記 / The Git change markers at the right edge of the line-number area.
+    void setLineChanges(const QList<LineChange>& changes);
+    const QList<LineChange>& lineChanges() const { return lineChanges_; }
 
     /// LSP 位置與文件位置互轉 / Convert between LSP positions and document positions.
     int positionAt(const LspPosition& position) const;
@@ -101,6 +109,7 @@ private:
     void updateLineNumberArea(const QRect& rect, int dy);
     void refreshExtraSelections();
     void updateBracketMatch();
+    void paintLineChange(QPainter& painter, int blockNumber, int top, int bottom) const;
     QString commentPrefix() const;
     const Diagnostic* diagnosticAt(int position) const;
 
@@ -118,6 +127,12 @@ private:
     QList<QTextEdit::ExtraSelection> diagnosticSelections_;
     QList<QTextEdit::ExtraSelection> searchSelections_;
     QList<QTextEdit::ExtraSelection> bracketSelections_;
+    QList<LineChange> lineChanges_;
+    // 每行的變更種類（0 無、1 新增、2 修改）與刪除標記所在的行，畫行號時直接查表
+    // Each line's change kind (0 none, 1 added, 2 modified) and the lines carrying a deletion
+    // marker, looked up directly while the gutter is painted.
+    std::vector<std::uint8_t> lineMarks_;
+    std::vector<int> deletionLines_;
 };
 
 }  // namespace je
