@@ -321,7 +321,6 @@ private:
     void attachToAddress(const QString& address);
     void stopBackgroundProcesses();
     void debugPopup();
-    void recordLocalHistory(CodeEditor* editor);
     void showLocalHistory(const QString& path);
     void newScratchFile();
     void listScratchFiles();

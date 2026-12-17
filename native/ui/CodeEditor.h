@@ -81,6 +81,8 @@ public:
     bool isLoading() const;
     bool isSaving() const;
     bool isPaged() const;
+    /// 大型文件回傳是否已排入背景儲存，完成時發出 saveFinished。
+    /// Large documents report whether a save was queued. saveFinished reports completion.
     bool save(QString* error);
     bool saveAs(const QString& path, QString* error);
     /// 檔案在外面被改名或移動後，跟著換路徑（不寫檔）/ Follow a file renamed or moved elsewhere, without writing.
@@ -198,6 +200,9 @@ signals:
     void completionShortcut();
     void hoverRequested(int position, const QPoint& globalPos);
     void definitionRequested(int position);
+    /// 本機歷史直接使用已讀寫的位元組，避免稍後重讀時錯過快速連續儲存。
+    /// History uses the exact bytes read or committed so rapid consecutive saves retain both versions.
+    void diskSnapshot(const QString& path, const QByteArray& bytes);
     void fileLoaded();
     void fileError(const QString& error);
     void saveFinished(bool success);

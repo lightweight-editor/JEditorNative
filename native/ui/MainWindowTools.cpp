@@ -140,8 +140,7 @@ void MainWindow::createTools() {
     connect(gitLog_, &GitLogPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     localHistory_ = std::make_unique<LocalHistory>(QDir(configDirectory()).filePath(QStringLiteral("LocalHistory")));
     // 舊版本在背景清掉，不拖慢啟動 / Old revisions are pruned in the background, without slowing start-up.
-    const QString store = localHistory_->storeDirectory();
-    (void)QtConcurrent::run([store] { LocalHistory(store).prune(LocalHistory::kDefaultDays, LocalHistory::kDefaultMaxBytes); });
+    localHistory_->pruneAsync();
     auto* keys = new ToolWindowKeys(this, this);
     for (QDockWidget* dock : findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
         dock->installEventFilter(keys);
@@ -402,37 +401,39 @@ void MainWindow::debugPopup() {
     dialog->popup();
 }
 
-void MainWindow::recordLocalHistory(CodeEditor* editor) {
-    // 記下磁碟上的內容：開檔、存檔、外部修改後都呼叫，相同內容不會重複記
-    // Record what is on disk: called after opening, saving and outside changes; identical content is not repeated.
-    if (localHistory_ == nullptr || editor->filePath().isEmpty()) {
-        return;
-    }
-    QFile file(editor->filePath());
-    if (file.size() <= LocalHistory::kMaxFileBytes && file.open(QIODevice::ReadOnly)) {
-        localHistory_->record(editor->filePath(), file.readAll());
-    }
-}
-
 void MainWindow::showLocalHistory(const QString& path) {
     if (path.isEmpty() || localHistory_ == nullptr) {
         return;
     }
-    const auto current = [this, path]() -> QString {
+    if (CodeEditor* editor = editorForPath(path); editor && editor->isReadOnly()) {
+        statusBar()->showMessage(tr("Local history needs a complete editable document."), kStatusMessageMs);
+        return;
+    }
+    const auto current = [this, path]() -> std::optional<QString> {
         if (CodeEditor* editor = editorForPath(path)) {
             return editor->currentText();
         }
-        QFile file(path);
-        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+        return std::nullopt;
     };
-    const auto revert = [this, path](const QByteArray& content) {
-        CodeEditor* editor = openFile(path);
-        if (editor != nullptr) {
-            editor->replaceAllText(QString::fromUtf8(content).replace(QStringLiteral("\r\n"), QStringLiteral("\n")));
+    const auto revert = [this, path](const HistoryTexts& texts) {
+        if (CodeEditor* editor = openFile(path)) {
+            const auto restore = [this, editor, texts] {
+                if (editor->isReadOnly() || editor->isSaving() || editor->currentText() != texts.current) {
+                    statusBar()->showMessage(tr("The document changed. Open Local History again to restore it."), kStatusMessageMs);
+                    return;
+                }
+                editor->replaceAllText(texts.selected);
+            };
+            if (editor->isLoading()) {
+                connect(editor, &CodeEditor::fileLoaded, editor, restore, Qt::SingleShotConnection);
+            } else {
+                restore();
+            }
         }
     };
-    LocalHistoryDialog dialog(localHistory_.get(), path, current, revert, this);
-    dialog.exec();
+    auto* dialog = new LocalHistoryDialog(localHistory_.get(), path, current, revert, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->open();
 }
 
 void MainWindow::newScratchFile() {

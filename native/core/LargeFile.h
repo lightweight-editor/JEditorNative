@@ -21,6 +21,7 @@ struct FileRevision {
 /// Page text must never be saved as the entire document. Page starts use original document coordinates.
 struct LargeFileImage {
     QString text;
+    QByteArray diskBytes;
     QString encoding;
     QString separator;
     FileRevision revision;

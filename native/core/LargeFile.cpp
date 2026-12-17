@@ -136,6 +136,7 @@ void readEditable(QFile& file, LargeFileImage& image, int page, const std::atomi
         return;
     }
     image.text = std::move(text);
+    image.diskBytes = bytes;
     image.revision.digest = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
     image.lineHashes = lineHashes(image.text);
 }

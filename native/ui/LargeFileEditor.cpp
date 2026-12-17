@@ -190,6 +190,7 @@ void LargeFileEditor::finishSave(const QString& source, const QString& destinati
     editor_->savedLineHashes_ = std::move(image.lineHashes);
     editor_->document()->setModified(!unchanged);
     editor_->syncViews();
+    emit editor_->diskSnapshot(destination, image.diskBytes);
     emit editor_->saved(destination);
     emit editor_->saveFinished(true);
 }
@@ -316,6 +317,10 @@ void LargeFileEditor::finishRead() {
         editor_->lineEnding_ = configured.isEmpty() ? image_.separator : configured;
     }
     image_.text.clear();
+    if (editable()) {
+        emit editor_->diskSnapshot(editor_->filePath(), image_.diskBytes);
+        image_.diskBytes.clear();
+    }
     editor_->setUndoRedoEnabled(editable());
     editor_->document()->setModified(false);
     setReadOnly(!editable());

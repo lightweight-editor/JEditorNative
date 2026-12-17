@@ -101,6 +101,7 @@ LargeFileImage writeFileSnapshot(const FileSave& request, const std::atomic_bool
         result.error = file.errorString();
         return result;
     }
+    result.diskBytes = *bytes;
     result.revision = {bytes->size(), QFileInfo(request.path).lastModified(), digest};
     return result;
 }

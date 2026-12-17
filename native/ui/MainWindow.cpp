@@ -720,9 +720,6 @@ void MainWindow::attachFileTools(CodeEditor* editor) {
         connect(lsp, &EditorLsp::workspaceEditRequested, this, &MainWindow::applyWorkspaceEdit);
         connect(lsp, &EditorLsp::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     }
-    // 本機歷史：開檔時記一份，之後每次存檔再記 / Local History: one revision on open, then one per save.
-    recordLocalHistory(editor);
-    connect(editor, &CodeEditor::saved, this, [this, editor] { recordLocalHistory(editor); });
     attachEditorIntelligence(editor, lsp);
     // 導覽的按鍵處理要比即時範本先裝：事件過濾器是後裝的先跑，範本的 Tab 才能優先
     // Navigation key handling installs before live templates: the last filter installed runs first,
@@ -760,6 +757,11 @@ CodeEditor* MainWindow::openFile(const QString& path) {
         return nullptr;
     }
     auto* editor = new CodeEditor(tabs_);
+    connect(editor, &CodeEditor::diskSnapshot, this, [this](const QString& file, const QByteArray& bytes) {
+        if (localHistory_) {
+            localHistory_->recordAsync(file, bytes);
+        }
+    });
     editor->setIndentOnPaste(openSettings()->value(QLatin1StringView(kIndentOnPasteKey), true).toBool());
     QString error;
     if (!editor->loadFile(info.absoluteFilePath(), &error)) {

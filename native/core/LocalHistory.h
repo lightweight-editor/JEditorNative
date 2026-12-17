@@ -2,7 +2,9 @@
 
 #include <QByteArray>
 #include <QDateTime>
+#include <QFuture>
 #include <QList>
+#include <optional>
 #include <QString>
 
 namespace je {
@@ -12,6 +14,12 @@ struct HistoryRevision {
     QString storePath;
     QDateTime time;
     QString label;
+};
+
+struct HistoryTexts {
+    QString selected;
+    QString current;
+    bool valid = false;
 };
 
 /// PyCharm 的 Local History：每次存檔或檔案在外面被改時記下一份壓縮的內容，和版本控制無關。
@@ -41,6 +49,15 @@ public:
     /// 刪掉超過天數的版本，再從最舊的刪到總大小不超過上限 / Drop revisions older than the age limit,
     /// then the oldest ones until the total fits the size limit.
     void prune(int maxDays, qint64 maxBytes, const QDateTime& now = QDateTime::currentDateTimeUtc());
+
+    /// 同一個背景佇列依序處理存檔、讀取與清理，確保顯示清單時可見剛儲存的版本。
+    /// Serialize writes, reads and pruning on a worker so the list includes the most recent save.
+    void recordAsync(const QString& path, const QByteArray& bytes) const;
+    void pruneAsync() const;
+    QFuture<QList<HistoryRevision>> revisionsAsync(const QString& path) const;
+    QFuture<HistoryTexts> textsAsync(const HistoryRevision& revision, const QString& path,
+                                      const std::optional<QString>& current) const;
+    QFuture<bool> labelAsync(const QString& path, const std::optional<QString>& current, const QString& label) const;
 
     QString storeDirectory() const { return store_; }
 

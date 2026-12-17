@@ -1,6 +1,7 @@
 #include "core/GitGraph.h"
 #include "core/LocalHistory.h"
 
+#include <QFile>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -81,6 +82,38 @@ private slots:
         QCOMPARE(history.content(revisions[1]), QByteArray("two"));
         QCOMPARE(history.content(revisions[2]), QByteArray("one"));
         QVERIFY(history.revisions("C:/p/b.py").isEmpty());
+    }
+
+    void historyWorkersKeepRapidSnapshotsInOrderAfterTheOwnerIsGone() {
+        QTemporaryDir store;
+        const QString path = store.filePath("rapid.py");
+        QFuture<QList<je::HistoryRevision>> listing;
+        {
+            je::LocalHistory history(store.path());
+            history.recordAsync(path, "first\r\n");
+            history.recordAsync(path, "second\n");
+            history.recordAsync(path, "second\n");
+            history.recordAsync(path, "third\n");
+            listing = history.revisionsAsync(path);
+        }
+        QTRY_VERIFY(listing.isFinished());
+        const auto revisions = listing.result();
+        QCOMPARE(revisions.size(), 3);
+        const je::LocalHistory history(store.path());
+        QCOMPARE(history.content(revisions.first()), QByteArray("third\n"));
+        QCOMPARE(history.content(revisions.last()), QByteArray("first\r\n"));
+        const auto pair = history.textsAsync(revisions.last(), path, QString("unsaved\n"));
+        QTRY_VERIFY(pair.isFinished());
+        QVERIFY(pair.result().valid);
+        QCOMPARE(pair.result().selected, QString("first\n"));
+        QCOMPARE(pair.result().current, QString("unsaved\n"));
+        QFile corrupt(revisions.first().storePath);
+        QVERIFY(corrupt.open(QIODevice::WriteOnly));
+        QVERIFY(corrupt.write("bad") == 3);
+        corrupt.close();
+        const auto invalid = history.textsAsync(revisions.first(), path, QString("unsaved\n"));
+        QTRY_VERIFY(invalid.isFinished());
+        QVERIFY(!invalid.result().valid);
     }
 
     void localHistoryPrunesByAgeAndSize() {

@@ -278,7 +278,15 @@ bool CodeEditor::readDiskText(const QString& path, QString* text, QString* error
         }
         return false;
     }
-    *text = decode(file.readAll());
+    const QByteArray bytes = file.readAll();
+    if (file.error() != QFile::NoError) {
+        if (error) {
+            *error = file.errorString();
+        }
+        return false;
+    }
+    *text = decode(bytes);
+    emit diskSnapshot(QFileInfo(path).absoluteFilePath(), bytes);
     return true;
 }
 
@@ -497,6 +505,7 @@ bool CodeEditor::saveAs(const QString& path, QString* error) {
     document()->setModified(false);
     rememberDiskState();
     syncViews();
+    emit diskSnapshot(filePath_, bytes);
     emit saved(filePath_);
     return true;
 }

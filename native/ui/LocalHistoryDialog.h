@@ -8,6 +8,7 @@
 #include <functional>
 
 class QListWidget;
+class QPushButton;
 
 namespace je {
 
@@ -20,11 +21,14 @@ class LocalHistoryDialog : public QDialog {
 public:
     /// currentText 取得目前內容（開著的編輯器或磁碟）；revert 把選的版本寫回。
     /// currentText gives the current content (the open editor or the disk); revert writes a revision back.
-    LocalHistoryDialog(LocalHistory* history, const QString& filePath, std::function<QString()> currentText,
-                       std::function<void(const QByteArray&)> revert, QWidget* parent = nullptr);
+    LocalHistoryDialog(LocalHistory* history, const QString& filePath, std::function<std::optional<QString>()> currentText,
+                       std::function<void(const HistoryTexts&)> revert, QWidget* parent = nullptr);
 
 private:
     void populate();
+    void appendRows();
+    void setBusy(bool busy);
+    void loadSelected(bool revert);
     const HistoryRevision* selected() const;
     void showDiff();
     void revertSelected();
@@ -32,9 +36,12 @@ private:
 
     LocalHistory* history_;
     QString filePath_;
-    std::function<QString()> currentText_;
-    std::function<void(const QByteArray&)> revert_;
+    std::function<std::optional<QString>()> currentText_;
+    std::function<void(const HistoryTexts&)> revert_;
     QListWidget* list_;
+    QPushButton* diff_;
+    QPushButton* revertButton_;
+    QPushButton* label_;
     QList<HistoryRevision> revisions_;
 };
 

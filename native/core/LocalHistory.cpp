@@ -1,12 +1,16 @@
 #include "core/LocalHistory.h"
 
 #include "core/LspTypes.h"
+#include "core/TextEncodings.h"
 
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
+#include <QThreadPool>
+#include <QtConcurrentRun>
+#include <QtEndian>
 
 #include <algorithm>
 
@@ -17,6 +21,58 @@ namespace {
 constexpr int kHashLength = 16;
 constexpr char kSuffix[] = ".rev";
 constexpr char kPathFile[] = "path.txt";
+
+class HistoryQueue : public QThreadPool {
+public:
+    HistoryQueue() { setMaxThreadCount(1); }
+};
+
+QThreadPool* historyQueue() {
+    static HistoryQueue queue;
+    return &queue;
+}
+
+std::optional<QByteArray> readRevision(const HistoryRevision& revision) {
+    constexpr qint64 kCompressedMargin = 128 * 1024;
+    constexpr qint64 kLimit = LocalHistory::kMaxFileBytes + kCompressedMargin;
+    QFile file(revision.storePath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return std::nullopt;
+    }
+    const QByteArray packed = file.read(kLimit + 1);
+    if (packed.size() < 4 || packed.size() > kLimit) {
+        return std::nullopt;
+    }
+    // qCompress 在檔頭記錄原始大小。先驗證長度，損壞的版本不得把現有檔案清空。
+    // qCompress prefixes the original size. Reject broken revisions instead of clearing the current file.
+    const quint32 length = qFromBigEndian<quint32>(packed.constData());
+    if (length > LocalHistory::kMaxFileBytes || (length == 0 && packed.size() != 4)) {
+        return std::nullopt;
+    }
+    const QByteArray text = qUncompress(packed);
+    return text.size() == length ? std::make_optional(text) : std::nullopt;
+}
+
+std::optional<QString> normalizedText(const QByteArray& bytes) {
+    auto text = decodeText(bytes, detectEncoding(bytes));
+    if (text) {
+        text->replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        text->replace(u'\r', u'\n');
+    }
+    return text;
+}
+
+std::optional<QByteArray> readCurrent(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly) || file.size() > LocalHistory::kMaxFileBytes) {
+        return std::nullopt;
+    }
+    const auto bytes = file.read(LocalHistory::kMaxFileBytes + 1);
+    if (file.error() != QFile::NoError || bytes.size() != file.size() || bytes.size() > LocalHistory::kMaxFileBytes) {
+        return std::nullopt;
+    }
+    return bytes;
+}
 
 QString encodeLabel(const QString& label) {
     return QString::fromLatin1(label.toUtf8().toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
@@ -86,8 +142,53 @@ QList<HistoryRevision> LocalHistory::revisions(const QString& filePath) const {
 }
 
 QByteArray LocalHistory::content(const HistoryRevision& revision) const {
-    QFile file(revision.storePath);
-    return file.open(QIODevice::ReadOnly) ? qUncompress(file.readAll()) : QByteArray();
+    return readRevision(revision).value_or(QByteArray{});
+}
+
+void LocalHistory::recordAsync(const QString& path, const QByteArray& bytes) const {
+    if (bytes.size() > kMaxFileBytes) {
+        return;
+    }
+    const auto captured = QDateTime::currentDateTimeUtc();
+    (void)QtConcurrent::run(historyQueue(), [store = *this, path, bytes, captured]() mutable {
+        store.record(path, bytes, {}, captured);
+    });
+}
+
+void LocalHistory::pruneAsync() const {
+    (void)QtConcurrent::run(historyQueue(), [store = *this]() mutable { store.prune(kDefaultDays, kDefaultMaxBytes); });
+}
+
+QFuture<QList<HistoryRevision>> LocalHistory::revisionsAsync(const QString& path) const {
+    return QtConcurrent::run(historyQueue(), [store = *this, path] { return store.revisions(path); });
+}
+
+QFuture<HistoryTexts> LocalHistory::textsAsync(const HistoryRevision& revision, const QString& path,
+                                              const std::optional<QString>& current) const {
+    return QtConcurrent::run(historyQueue(), [revision, path, current] {
+        const auto bytes = readRevision(revision);
+        if (!bytes) {
+            return HistoryTexts{};
+        }
+        const auto selected = normalizedText(*bytes);
+        auto other = current;
+        if (!other) {
+            if (const auto disk = readCurrent(path)) {
+                other = normalizedText(*disk);
+            }
+        }
+        if (!selected || !other) {
+            return HistoryTexts{};
+        }
+        return HistoryTexts{*selected, *other, true};
+    });
+}
+
+QFuture<bool> LocalHistory::labelAsync(const QString& path, const std::optional<QString>& current, const QString& label) const {
+    return QtConcurrent::run(historyQueue(), [store = *this, path, current, label]() mutable {
+        const auto bytes = current ? std::make_optional(current->toUtf8()) : readCurrent(path);
+        return bytes && store.record(path, *bytes, label);
+    });
 }
 
 void LocalHistory::prune(int maxDays, qint64 maxBytes, const QDateTime& now) {

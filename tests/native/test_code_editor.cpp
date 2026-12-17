@@ -1,15 +1,15 @@
 #include "ui/CodeEditor.h"
 #include "ui/EditingTools.h"
+#include "ui/LocalHistoryDialog.h"
 #include "ui/MainWindow.h"
 
 #include <QAction>
-#include <QTabWidget>
-
-#include <QSpinBox>
-
 #include <QApplication>
 #include <QClipboard>
 #include <QFile>
+#include <QListWidget>
+#include <QSpinBox>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTextBlock>
 #include <QtTest>
@@ -240,6 +240,31 @@ private slots:
         QVERIFY(editor);
         QTRY_VERIFY_WITH_TIMEOUT(editor.isNull(), 10000);
         QCOMPARE(readFile(path), QByteArray("new\n") + original);
+    }
+
+    void historyListWaitsForAllOriginalDiskSnapshots() {
+        QTemporaryDir dir;
+        const QByteArray bytes = QByteArray("entry\r\n").repeated(22000);
+        const QString path = writeFile(dir, "history.txt", bytes);
+        je::LocalHistory history(dir.filePath("history-store"));
+        je::CodeEditor editor;
+        connect(&editor, &je::CodeEditor::diskSnapshot, &editor, [&history](const QString& file, const QByteArray& snapshot) {
+            history.recordAsync(file, snapshot);
+        });
+        QVERIFY(editor.loadFile(path, nullptr));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
+        editor.insertPlainText("added\n");
+        QVERIFY(editor.save(nullptr));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isSaving(), 10000);
+        je::LocalHistoryDialog dialog(&history, path, [&editor] { return editor.currentText(); }, [](const je::HistoryTexts&) {});
+        auto* rows = dialog.findChild<QListWidget*>();
+        QVERIFY(rows);
+        QVERIFY(!rows->isEnabled());
+        QTRY_VERIFY(rows->isEnabled());
+        QCOMPARE(rows->count(), 2);
+        const auto revisions = history.revisions(path);
+        QCOMPARE(history.content(revisions.first()), "added\r\n" + bytes);
+        QCOMPARE(history.content(revisions.last()), bytes);
     }
 
     void savingStripsChangedTrailingSpacesAndEndsWithALineBreak() {
