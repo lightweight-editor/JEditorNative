@@ -125,7 +125,119 @@ def build(project, resource, request):
     raise ValueError("unknown refactoring: " + kind)
 
 
+def method_targets(classes, owner, kind):
+    import ast
+
+    if kind == "make_function":
+        return []
+    if kind == "pull_up":
+        if len(owner.bases) == 1 and isinstance(owner.bases[0], ast.Name):
+            base = classes.get(owner.bases[0].id)
+            if base and base.lineno < owner.lineno:
+                return [base]
+        raise ValueError("Use a single base class defined earlier in this file.")
+    targets = [cls for cls in classes.values()
+               if any(isinstance(b, ast.Name) and b.id == owner.name for b in cls.bases)]
+    if not targets or any(len(cls.bases) != 1 for cls in targets):
+        raise ValueError("Use direct, single-inheritance subclasses in this file.")
+    return targets
+
+
+def check_method(method, classes, table):
+    import ast
+
+    if method.decorator_list or method.name.startswith("__") or getattr(method, "type_params", []):
+        raise ValueError("Select an ordinary undecorated method.")
+    for default in method.args.defaults + method.args.kw_defaults:
+        if default is not None and not isinstance(default, ast.Constant):
+            raise ValueError("Moving this method could change the evaluation of a default argument.")
+    for node in ast.walk(method):
+        name = getattr(node, "id", "") or getattr(node, "attr", "")
+        if name in ("super", "__class__") or (name.startswith("__") and not name.endswith("__")):
+            raise ValueError("This method depends on its defining class.")
+    scopes = {s.get_lineno(): s.get_identifiers() for s in table.get_children()}
+    for cls in classes:
+        if cls.decorator_list or cls.keywords or getattr(cls, "type_params", []):
+            raise ValueError("Decorated, generic or customized classes are unsupported.")
+        scope = scopes[cls.lineno]
+        if cls != classes[0] and method.name in scope:
+            raise ValueError("Name conflict in " + cls.name)
+        for part in [method.args, method.returns]:
+            if part and any(isinstance(n, ast.Name) and n.id in scope for n in ast.walk(part)):
+                raise ValueError("Class-local defaults or annotations cannot be moved.")
+
+
+def insert_method(lines, target, block, indent):
+    import ast
+
+    first = target.body[0]
+    if first.lineno == target.lineno:
+        if len(target.body) != 1 or not isinstance(first, ast.Pass):
+            raise ValueError("Expand the destination class body onto separate lines first.")
+        line = lines[first.lineno - 1]
+        pos = len(line.encode()[:first.col_offset].decode())
+        lines[first.lineno - 1] = line[:pos].rstrip() + line[pos + len("pass"):].rstrip() + "\n" + block
+    elif lines[first.lineno - 1][:first.col_offset] != indent:
+        raise ValueError("Use matching indentation in both classes.")
+    elif len(target.body) == 1 and isinstance(first, ast.Pass) and lines[first.lineno - 1].strip() == "pass":
+        lines[first.lineno - 1] = block
+    else:
+        lines[target.end_lineno - 1] += "\n" + block
+
+
+def move_method(request):
+    import ast
+    import symtable
+    import tokenize
+
+    kind, path = request["kind"], request["path"]
+    with tokenize.open(path) as source:
+        text = source.read()
+    module = ast.parse(text)
+    table = symtable.symtable(text, path, "exec")
+    definitions = [cls for cls in module.body if isinstance(cls, ast.ClassDef)]
+    classes = {cls.name: cls for cls in definitions}
+    if len(definitions) != len(classes):
+        raise ValueError("Duplicate class definitions in this file.")
+    line = text.count("\n", 0, request["start"]) + 1
+    choices = [(cls, fn) for cls in definitions for fn in cls.body
+               if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and fn.lineno <= line <= fn.end_lineno]
+    if len(choices) != 1:
+        raise ValueError("Place the caret inside a method of a top-level class.")
+    owner, method = choices[0]
+    targets = method_targets(classes, owner, kind)
+    check_method(method, [owner] + targets, table)
+    if sum(getattr(node, "name", "") == method.name for node in owner.body) != 1:
+        raise ValueError("The method is defined more than once.")
+    lines = [s + "\n" for s in text.split("\n")]
+    start, end = method.lineno - 1, method.end_lineno
+    indent = lines[start][:method.col_offset]
+    if targets:
+        block = "".join(lines[start:end])
+        for target in targets:
+            insert_method(lines, target, block, indent)
+        lines[start:end] = [indent + "pass\n"] if len(owner.body) == 1 else []
+        description = "Move %s.%s to %s" % (owner.name, method.name, ", ".join(c.name for c in targets))
+    else:
+        if method.name in table.get_identifiers():
+            raise ValueError("The function name is already used at module level.")
+        function = "".join(s[len(indent):] if s.startswith(indent) else s for s in lines[start:end])
+        if ast.dump(ast.parse(function).body[0]) != ast.dump(method):
+            raise ValueError("Unindenting would change the method body.")
+        # 保留既有的繫結呼叫 / Preserve existing calls through the descriptor.
+        lines[start:end] = [indent + method.name + " = " + method.name + "\n"]
+        lines.insert(owner.lineno - 1, function + "\n\n")
+        description = "Extract %s and keep a binding on %s" % (method.name, owner.name)
+    result = "".join(lines).rstrip("\n") + text[len(text.rstrip("\n")):]
+    compile(result, path, "exec")
+    return {"description": description, "data": {"original": text},
+            "operations": [{"op": "write", "path": path, "text": result}]}
+
+
 def run(request):
+    if request["kind"] in ("pull_up", "push_down", "make_function"):
+        return move_method(request)
+
     from rope.base import libutils
     from rope.base.project import Project
 

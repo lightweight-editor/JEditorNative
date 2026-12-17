@@ -63,6 +63,19 @@ void RefactorIntegration::addRefactorActions(QMenu* refactor) {
     refactor->addSeparator();
     add(tr("Change Signature…"), QKeySequence(Qt::CTRL | Qt::Key_F6), [this] { changeSignature(); });
     add(tr("Move…"), QKeySequence(Qt::Key_F6), [this] { moveSymbol(); });
+    const auto methodAction = [&](const QString& label, const QString& kind) {
+        add(label + QStringLiteral("…"), {}, [this, label, kind] {
+            CodeEditor* editor = hooks_.currentEditor();
+            if (!editor || editor->languageId() != QStringLiteral("python")) {
+                emit message(tr("Refactorings work on Python files"));
+                return;
+            }
+            runRope(requestAtCaret(kind), label, true);
+        });
+    };
+    methodAction(tr("Pull Members Up"), QStringLiteral("pull_up"));
+    methodAction(tr("Push Members Down"), QStringLiteral("push_down"));
+    methodAction(tr("Make Function from Method"), QStringLiteral("make_function"));
     add(tr("Safe Delete…"), QKeySequence(Qt::ALT | Qt::Key_Delete), [this] { safeDelete(); });
     refactor->addSeparator();
     add(tr("Extract Method…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_M),
@@ -242,6 +255,11 @@ void RefactorIntegration::onRopeResult(const RefactorRequest& request, const Ref
         if (preview.exec() != QDialog::Accepted) {
             return;
         }
+    }
+    const auto original = result.data.value("original");
+    if (original.isString() && original.toString() != currentText(request.path)) {
+        emit message(tr("The file changed. Run the refactoring again."));
+        return;
     }
     applyResult(result);
     emit message(result.description.isEmpty() ? title : result.description);

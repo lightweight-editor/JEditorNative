@@ -70,6 +70,36 @@ private slots:
         QVERIFY(!QFileInfo::exists(dir.filePath(".ropeproject")));
     }
 
+    void methodMovesPreviewChangesWithoutWriting() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("app.py");
+        const QString text = "class Base: pass\nclass Child(Base):\n    def value(self): return 1\nclass Leaf(Child): pass\n";
+        write(path, text.toUtf8());
+        const int offset = static_cast<int>(text.indexOf("value"));
+        je::RefactorRunner runner;
+        je::RefactorResult result;
+        for (const QString& kind : QStringList{"pull_up", "push_down", "make_function"}) {
+            runAndWait(runner, {kind, dir.path(), path, offset, offset, {}, {}}, result);
+            QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+            QCOMPARE(result.data.value("original").toString(), text);
+            QCOMPARE(result.operations.size(), 1);
+            const QString changed = result.operations.first().text;
+            if (kind == "make_function") {
+                QVERIFY(changed.contains("\ndef value(self): return 1\n"));
+                QVERIFY(changed.contains("    value = value"));
+            } else {
+                QVERIFY(changed.contains("class Child(Base):\n    pass"));
+                QVERIFY(changed.contains(kind == "pull_up" ? "class Base:\n    def value" : "class Leaf(Child):\n    def value"));
+            }
+        }
+        const QString conflict = "class Base:\n    value = 1\nclass Child(Base):\n    def value(self): return 2\n";
+        write(path, conflict.toUtf8());
+        const int at = static_cast<int>(conflict.indexOf("def value"));
+        runAndWait(runner, {"pull_up", dir.path(), path, at, at, {}, {}}, result);
+        QVERIFY(result.error.contains("Name conflict"));
+        QVERIFY(result.operations.isEmpty());
+    }
+
     void renamingAModuleUpdatesItsImports() {
         QTemporaryDir dir;
         write(dir.filePath("pkg/__init__.py"), "");
