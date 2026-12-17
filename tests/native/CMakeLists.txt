@@ -6,8 +6,12 @@ function(jeditor_add_test name)
     add_test(NAME ${name} COMMAND ${name})
     get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
     get_filename_component(_qt_bin ${_qmake} DIRECTORY)
+    # PATH 用前置的方式修改：直接寫進 ENVIRONMENT 時，PATH 裡的分號會把清單切斷，測試就找不到 git 等程式
+    # PATH is prepended to: written into ENVIRONMENT, the semicolons inside PATH split the list and
+    # the tests could no longer find programs such as git.
     set_tests_properties(${name} PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;PATH=${_qt_bin}\;$ENV{PATH}")
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 endfunction()
 
 jeditor_add_test(test_fuzzy_match jeditor_core)
@@ -27,4 +31,4 @@ get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
 get_filename_component(_qt_bin ${_qmake} DIRECTORY)
 set_tests_properties(test_lsp_integration PROPERTIES
     TIMEOUT 180
-    ENVIRONMENT "PATH=${_qt_bin}\;${CMAKE_SOURCE_DIR}/.venv/Scripts\;$ENV{PATH}")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${CMAKE_SOURCE_DIR}/.venv/Scripts;PATH=path_list_prepend:${_qt_bin}")
