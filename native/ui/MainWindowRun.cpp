@@ -16,6 +16,7 @@
 #include "ui/AppearancePage.h"
 #include "ui/InterpreterPage.h"
 #include "ui/PluginSettingsPages.h"
+#include "ui/ProjectSettingsPages.h"
 #include "ui/SettingsDialog.h"
 #include "ui/TerminalPanel.h"
 
@@ -100,6 +101,7 @@ void MainWindow::createRunToolbar() {
     toolbar->addAction(toolIcon(ToolIcon::Run), tr("Run"), this, [this] { runSelected(); })->setToolTip(tr("Run (Shift+F10)"));
     toolbar->addAction(toolIcon(ToolIcon::Debug), tr("Debug"), this, [this] { debugSelected(); })
         ->setToolTip(tr("Debug (Shift+F9)"));
+    addCoverageToolbarAction(toolbar, nullptr);
     toolbar->addAction(toolIcon(ToolIcon::Stop), tr("Stop"), this, [this] {
         run_->stop();
         debugSession_->stop();
@@ -306,10 +308,13 @@ void MainWindow::showSettings(const QString& page) {
     }
     dialog.addPage(new GeneralSettingsPage);
     dialog.addPage(new AppearancePage);
+    dialog.addPage(new EditorSettingsPage);
     dialog.addPage(new InterpreterPage(projectRoot_, projectInterpreter()));
+    dialog.addPage(new PythonToolsPage);
     dialog.addPage(new LanguagesSettingsPage);
     dialog.addPage(new RunSettingsPage);
     dialog.addPage(new KeymapSettingsPage(actions));
+    dialog.addPage(new VersionControlPage);
     dialog.addPage(new PluginsSettingsPage);
     if (!page.isEmpty()) {
         dialog.showPage(page);

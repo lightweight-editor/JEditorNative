@@ -2,6 +2,7 @@
 
 #include "core/LspTypes.h"
 #include "core/NavigationHistory.h"
+#include "core/Coverage.h"
 #include "core/RunConfig.h"
 #include "ui/DebugSession.h"
 
@@ -11,9 +12,11 @@
 #include <QPointer>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryDir>
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 class QAction;
 class QDockWidget;
@@ -23,6 +26,7 @@ class QLabel;
 class QMenu;
 class QPlainTextEdit;
 class QTabWidget;
+class QToolBar;
 
 namespace je {
 
@@ -46,6 +50,8 @@ class ProjectView;
 class RefactorIntegration;
 class StructurePanel;
 class TestsPanel;
+class CoveragePanel;
+class WelcomePage;
 class TodoPanel;
 class RunPanel;
 class SearchPanel;
@@ -303,6 +309,46 @@ private:
     // actions (MainWindowNavigate.cpp).
     void createNavigationActions();
     NavigationActions* navigation_ = nullptr;
+
+    // 專案生命週期：歡迎畫面、新專案、關閉專案、覆蓋率（MainWindowProjectLifecycle.cpp）
+    // The project lifecycle: welcome screen, new and closed projects, coverage (MainWindowProjectLifecycle.cpp).
+    struct PendingCoverage {
+        QString title;
+        QString python;
+        QString dataFile;
+        QString root;
+    };
+    void createProjectLifecycle();
+    void addProjectLifecycleActions(QMenu* file);
+    void addCoverageActions(QMenu* runMenu);
+    void addCoverageToolbarAction(QToolBar* toolbar, QAction* before);
+    void showWelcome();
+    void hideWelcome();
+    QByteArray layoutToSave() const;
+    bool shouldOpenLastProject(const QString& root) const;
+    void closeProject();
+    void newProject();
+    void attachCoverage(CodeEditor* editor);
+    void runSelectedWithCoverage();
+    void startCoverageRun(const RunConfig& config, const RunCommand& command);
+    void onCoverageRunFinished(const QString& title);
+    void showCoverageReport(const CoverageReport& report, const PendingCoverage& pending);
+    void installPythonPackage(const QString& python, const QString& package, const std::function<void()>& done);
+    WelcomePage* welcome_ = nullptr;
+    CoveragePanel* coveragePanel_ = nullptr;
+    QByteArray welcomeState_;
+    std::unique_ptr<QTemporaryDir> coverageDirectory_;
+    std::optional<PendingCoverage> pendingCoverage_;
+    QHash<QString, QList<CoverageMark>> coverageMarks_;
+    bool showCoverage_ = false;
+    QString coverageKeyPath_;
+    QString coverageKey_;
+
+public:
+    /// 在 coverage.py 底下執行一個設定，結果進 Coverage 視窗與編輯器行號區（執行行號區的按鈕也呼叫它）。
+    /// Run a configuration under coverage.py, with results in the Coverage window and the editors'
+    /// gutters; the run gutter's buttons call this too.
+    void runWithCoverage(const RunConfig& config);
 };
 
 }  // namespace je

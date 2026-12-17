@@ -123,6 +123,7 @@ MainWindow::MainWindow(QWidget* parent)
     createRunToolbar();
     createEditingTools();
     createNavigationActions();
+    createProjectLifecycle();
     createMenus();
     createStatusBar();
     connect(lsp_, &LspManager::log, this, &MainWindow::appendLog);
@@ -247,6 +248,7 @@ void MainWindow::createFileMenu() {
     QMenu* recent = file->addMenu(tr("Open Recent"));
     connect(recent, &QMenu::aboutToShow, this, [this, recent] { populateRecentProjects(recent); });
     addAction(file, tr("Recent Projects…"), QKeySequence(), [this] { recentProjectsPopup(); });
+    addProjectLifecycleActions(file);
     file->addSeparator();
     addAction(file, tr("Save"), QKeySequence::Save, [this] { saveEditor(currentEditor()); });
     addAction(file, tr("Save All"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S), [this] { saveAll(); });
@@ -372,6 +374,7 @@ void MainWindow::createRunMenu() {
     addAction(runMenu, tr("Debug Current File"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F9), [this] { debugCurrentFile(); });
     addAction(runMenu, tr("Run…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_F10), [this] { runPopup(); });
     addAction(runMenu, tr("Edit Configurations…"), QKeySequence(), [this] { editRunConfigs(); });
+    addCoverageActions(runMenu);
     addAction(runMenu, tr("Stop"), QKeySequence(Qt::CTRL | Qt::Key_F2), [this] {
         run_->stop();
         debugSession_->stop();
@@ -519,6 +522,7 @@ void MainWindow::openProject(const QString& root) {
     if (!confirmClose(editors())) {
         return;
     }
+    hideWelcome();
     if (!projectRoot_.isEmpty()) {
         saveProjectSession();
     }
@@ -622,6 +626,7 @@ CodeEditor* MainWindow::openFile(const QString& path) {
     navigation_->attachEditor(editor);
     editing_->attachEditor(editor, lsp);
     attachPythonAssists(editor);
+    attachCoverage(editor);
     connect(editor->document(), &QTextDocument::modificationChanged, this, [this, editor] { updateTabTitle(editor); });
     connect(editor, &CodeEditor::gutterMenuRequested, this,
             [this, editor](int line, const QPoint& globalPos) { showGutterMenu(editor, line, globalPos); });
@@ -989,9 +994,13 @@ void MainWindow::restoreLayout() {
 
 void MainWindow::restoreSession() {
     const std::unique_ptr<QSettings> settings = openSettings();
-    QString root = settings->value(settings_keys::kLastProject).toString();
-    if (root.isEmpty() || !QFileInfo(root).isDir()) {
-        root = QDir::currentPath();
+    const QString root = settings->value(settings_keys::kLastProject).toString();
+    // 沒有上次的專案（或它不見了、是程式自己的資料夾）時顯示歡迎畫面，像 PyCharm
+    // With no last project (or it is gone, or it is the program's own folder) the welcome screen
+    // shows, as in PyCharm.
+    if (!shouldOpenLastProject(root)) {
+        showWelcome();
+        return;
     }
     openProject(root);
     // 舊版只存一份全域的開啟檔案清單；專案自己還沒有紀錄時沿用它
@@ -1008,7 +1017,7 @@ void MainWindow::restoreSession() {
 void MainWindow::saveSession() {
     const std::unique_ptr<QSettings> settings = openSettings();
     settings->setValue(settings_keys::kWindowGeometry, saveGeometry());
-    settings->setValue(settings_keys::kWindowState, saveState());
+    settings->setValue(settings_keys::kWindowState, layoutToSave());
     settings->setValue(settings_keys::kLastProject, projectRoot_);
     settings->setValue(settings_keys::kRecentFiles, recentFiles_);
     saveBreakpoints();

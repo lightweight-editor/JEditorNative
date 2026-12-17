@@ -88,6 +88,8 @@ public:
 signals:
     void locationActivated(const QString& path, int line, int column);
     void runningChanged(bool anyRunning);
+    /// 某個分頁的程式結束了（覆蓋率等後續處理用）/ A tab's program ended (for follow-ups such as coverage).
+    void runFinished(const QString& title);
 
 private:
     RunConsole* consoleFor(const QString& title);

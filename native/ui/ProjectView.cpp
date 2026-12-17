@@ -1,6 +1,8 @@
 #include "ui/ProjectView.h"
 
 #include "core/LspTypes.h"
+#include "core/Settings.h"
+#include "core/ProjectLifecycle.h"
 #include "ui/Theme.h"
 
 #include <QContextMenuEvent>
@@ -294,11 +296,29 @@ void ProjectView::createFile(const QString& directory, const QString& suffix) {
     }
     QDir().mkpath(QFileInfo(path).absolutePath());
     QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || !file.commit()) {
+    const QByteArray content = initialContent(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(content) != content.size() || !file.commit()) {
         QMessageBox::warning(this, title, tr("Could not create %1: %2").arg(name, file.errorString()));
         return;
     }
     emit fileActivated(path);
+}
+
+QByteArray ProjectView::initialContent(const QString& path) const {
+    // 新的 Python 檔用 Settings › Editor 的檔案範本（預設是空的）；使用者名稱只取作業系統帳號名稱
+    // A new Python file uses the file template from Settings › Editor (empty by default); the user
+    // name is only the operating-system account name.
+    if (!isPythonFile(path)) {
+        return {};
+    }
+    const QString text = openSettings()->value(QLatin1StringView(settings_keys::kPythonFileTemplate)).toString();
+    if (text.isEmpty()) {
+        return {};
+    }
+    const QString user = qEnvironmentVariable("USERNAME", qEnvironmentVariable("USER"));
+    const TemplateContext context{QFileInfo(path).completeBaseName(), QFileInfo(root_).fileName(), user,
+                                  QDateTime::currentDateTime()};
+    return expandFileTemplate(text, context).toUtf8();
 }
 
 void ProjectView::createDirectory(const QString& directory) {

@@ -20,6 +20,7 @@
 #include <QSplitter>
 #include <QTabWidget>
 #include <QToolButton>
+#include <QShortcut>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -79,6 +80,23 @@ DebugPanel::DebugPanel(DebugSession* session, QWidget* parent)
         appendConsole(text, category == "stderr");
     });
     onStateChanged(session_->state());
+    setupKeys();
+}
+
+void DebugPanel::setupKeys() {
+    // PyCharm 的 Variables 裡 F2 設定值、Watches 裡 Insert 新增監看式；只在那個清單有焦點時作用
+    // As in PyCharm, F2 sets a value in Variables and Insert adds a watch in Watches; each works only
+    // while its list has focus.
+    auto* setValue = new QShortcut(QKeySequence(Qt::Key_F2), variables_, nullptr, nullptr, Qt::WidgetShortcut);
+    connect(setValue, &QShortcut::activated, this, [this] {
+        if (QTreeWidgetItem* item = variables_->currentItem()) {
+            setVariableValue(item);
+        }
+    });
+    if (watches_ != nullptr) {
+        auto* newWatch = new QShortcut(QKeySequence(Qt::Key_Insert), watches_, nullptr, nullptr, Qt::WidgetShortcut);
+        connect(newWatch, &QShortcut::activated, this, [this] { watchInput_->setFocus(); });
+    }
 }
 
 QWidget* DebugPanel::createDebuggerTab() {

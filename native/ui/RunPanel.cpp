@@ -285,7 +285,12 @@ RunConsole* RunPanel::consoleFor(const QString& title) {
     auto* console = new RunConsole(tabs_);
     tabs_->addTab(console, title);
     connect(console, &RunConsole::locationActivated, this, &RunPanel::locationActivated);
-    connect(console, &RunConsole::runningChanged, this, [this] { emit runningChanged(isRunning()); });
+    connect(console, &RunConsole::runningChanged, this, [this, title](bool running) {
+        emit runningChanged(isRunning());
+        if (!running) {
+            emit runFinished(title);
+        }
+    });
     return console;
 }
 
