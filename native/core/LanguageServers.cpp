@@ -4,6 +4,7 @@
 #include "core/PluginCommands.h"
 #include "core/PluginRegistry.h"
 
+#include <QCoreApplication>
 #include <QFileInfo>
 #include <QStandardPaths>
 
@@ -39,6 +40,13 @@ QList<QStringList> primaryServerCandidates(const QString& languageId, const QStr
             context.pluginDir = plugin->directory;
         }
         candidates.append(substituteCommandArguments(server.command, context));
+    }
+    // 外掛可替換輕量的內建伺服器 / Installed plugins can replace the bundled document server.
+    if (languageId == "json" || languageId == "jsonc" || languageId == "markdown") {
+        const QString helper = QCoreApplication::applicationDirPath() + QStringLiteral("/JEditorDocs.exe");
+        if (QFileInfo(helper).isExecutable()) {
+            candidates.append({helper, languageId});
+        }
     }
     candidates.append(defaultServerCandidates(languageId));
     return candidates;

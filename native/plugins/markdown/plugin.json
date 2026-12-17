@@ -6,6 +6,7 @@
   "languages": [
     {
       "id": "markdown",
+      "servers": [["marksman", "server"]],
       "name": "Markdown",
       "extensions": [
         "md",

@@ -19,6 +19,14 @@ private slots:
         QVERIFY(je::languageIdForPath("README").isEmpty());
     }
 
+    void documentServersHaveExternalFallbacks() {
+        for (const auto& id : {QString("json"), QString("jsonc")}) {
+            QCOMPARE(je::defaultServerCandidates(id).value(0), (QStringList{"vscode-json-language-server", "--stdio"}));
+        }
+        QCOMPARE(je::defaultServerCandidates("markdown").value(0), (QStringList{"marksman", "server"}));
+        QVERIFY(je::defaultServerCandidates("rust").isEmpty());
+    }
+
     void theFirstServerThatCanBeFoundIsChosen() {
         const QList<QStringList> candidates = je::defaultServerCandidates("python");
         QVERIFY(candidates.size() >= 2);

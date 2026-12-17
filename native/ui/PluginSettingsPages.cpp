@@ -291,10 +291,13 @@ void LanguagesSettingsPage::populate() {
         table_->setItem(row, kLanguagePlugin, readOnly(language.pluginId));
         auto* server = new QTableWidgetItem(settings->value(QLatin1StringView(settings_keys::kServerPrefix) + language.id).toString());
         const bool bundled = language.id == QStringLiteral("python") && !LspManager::bundledPythonServer().isEmpty();
-        const QString defaults = bundled ? QStringLiteral("ty server") : serverText(primaryServerCandidates(language.id, {}));
+        const auto candidates = primaryServerCandidates(language.id, {});
+        const QString defaults = bundled ? QStringLiteral("ty server") : serverText(candidates);
         server->setToolTip(tr("Default: %1").arg(defaults.isEmpty() ? tr("Plugins") : defaults));
         if (bundled) {
             table_->item(row, kLanguagePlugin)->setText(tr("Built-in") + QStringLiteral(" · ty"));
+        } else if (QFileInfo(candidates.value(0).value(0)).fileName() == QStringLiteral("JEditorDocs.exe")) {
+            table_->item(row, kLanguagePlugin)->setText(tr("Built-in") + QStringLiteral(" · JEditorDocs"));
         }
         table_->setItem(row, kLanguageServer, server);
         table_->setCellWidget(row, kLanguageFormatter, formatterChoice(language.id, settings->value(

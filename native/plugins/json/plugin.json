@@ -6,6 +6,7 @@
   "languages": [
     {
       "id": "json",
+      "servers": [["vscode-json-language-server", "--stdio"]],
       "name": "JSON",
       "extensions": [
         "json",
@@ -48,6 +49,7 @@
     },
     {
       "id": "jsonc",
+      "servers": [["vscode-json-language-server", "--stdio"]],
       "name": "JSON with Comments",
       "extensions": [
         "jsonc"

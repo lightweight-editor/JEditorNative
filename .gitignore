@@ -10,6 +10,7 @@ compilation-report.xml
 # The C++ module and Qt runtime installed into the package folder by cmake --install
 /src/jeditor_native/*.pyd
 /src/jeditor_native/*.dll
+/src/jeditor_native/JEditorDocs.exe
 /src/jeditor_native/qt_plugins/
 
 # Python

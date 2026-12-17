@@ -181,6 +181,7 @@ def build(cmake: str, skip_native: bool) -> None:
     copy_qt_plugins()
     copy_stable_abi_dll()
     copy_python_server()
+    shutil.copy2(PACKAGE_DIR / "JEditorDocs.exe", DIST_DIR)
     _logger.info("Built %s", DIST_DIR / f"{EXECUTABLE_NAME}.exe")
     check_executable()
 
