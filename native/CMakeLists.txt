@@ -38,6 +38,7 @@ add_library(jeditor_core STATIC
     core/ReplaceInFiles.cpp
     core/JsonTranslator.cpp
     core/Packages.cpp
+    core/PythonInstaller.cpp
     core/TextTransforms.cpp
     core/JsonFormat.cpp
     core/TextEncodings.cpp
