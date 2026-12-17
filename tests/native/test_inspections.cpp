@@ -79,6 +79,24 @@ private slots:
         QVERIFY(findAction(menu, QKeySequence("Ctrl+Alt+Shift+H")));
     }
 
+    void namedChecksUseOneKnownTool() {
+        QSet<QString> codes;
+        for (const auto& rule : je::namedInspections()) {
+            QVERIFY(!codes.contains(rule.code));
+            codes.insert(rule.code);
+            QCOMPARE(je::findInspectionRule(rule.code), &rule);
+        }
+        QCOMPARE(je::findInspectionRule("F401")->tool, je::InspectionTool::Ruff);
+        QCOMPARE(je::findInspectionRule("reportUndefinedVariable")->tool, je::InspectionTool::Pyright);
+        QTemporaryDir project;
+        auto request = requestFor(project.path());
+        je::InspectionRunner runner;
+        request.rule = "unknown";
+        QVERIFY(!runner.start(request));
+        request.rule = "F821";
+        QVERIFY(!runner.start(request));
+        QVERIFY(!runner.isRunning());
+    }
 
     void profilesAreScopedAndLegacyChecksAreOptIn() {
         QTemporaryDir a;
@@ -153,6 +171,7 @@ private slots:
             QSKIP("Install Ruff and basedpyright beside the test interpreter to run the combined test.");
         }
         const auto path = project.filePath("sample.py");
+        writeFile(project.filePath("ruff.toml"), "fix = true\n");
         writeFile(path, QString::fromUtf8("import sys\n'🐍'; v=mystery_name\n4/0\n").toUtf8());
         je::InspectionRunner runner;
         QSignalSpy done(&runner, &je::InspectionRunner::finished);
@@ -173,6 +192,30 @@ private slots:
         }
         QVERIFY(foundUnicode);
         QCOMPARE(sources, (QSet<QString>{"JEditor", "Ruff", "basedpyright"}));
+
+        QFile original(path);
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        QVERIFY(original.readAll().startsWith("import sys"));
+        request.rule = "F821";
+        request.document = je::InspectionDocument{path, QString::fromUtf8("'🐍'; x = unknown\n")};
+        QVERIFY(runner.start(request));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, kTimeoutMs);
+        const auto current = done.takeFirst()[0].value<je::ProblemsByFile>();
+        QCOMPARE(current.value(path).size(), 1);
+        QCOMPARE(current.value(path).first().code, QString("F821"));
+        QCOMPARE(current.value(path).first().range.start, (je::LspPosition{0, 10}));
+
+        request.rule = "reportUndefinedVariable";
+        request.document.reset();
+        QVERIFY(runner.start(request));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 90000);
+        const auto result = done.takeFirst();
+        QVERIFY2(result[1].toStringList().isEmpty(), qPrintable(result[1].toStringList().join(" ")));
+        const auto pyright = result[0].value<je::ProblemsByFile>();
+        QCOMPARE(pyright.size(), 1);
+        QCOMPARE(je::pathKey(pyright.cbegin().key()), je::pathKey(path));
+        QCOMPARE(pyright.cbegin()->size(), 1);
+        QCOMPARE(pyright.cbegin()->first().code, QString("reportUndefinedVariable"));
     }
 
     void problemBatchesAndStopButtonCanBeSuperseded() {
@@ -204,6 +247,13 @@ private slots:
         emit tree->itemActivated(tree->topLevelItem(0)->child(0), 0);
         QCOMPARE(jumps.size(), 1);
         QCOMPARE(jumps.first(), (QVariantList{"b.py", 6, 4}));
+        panel.setInspectionRunning(true);
+        QCOMPARE(tree->topLevelItemCount(), 0);
+        panel.setInspectionRunning(false);
+        panel.setInspectionResults({{"b.py", {current}}});
+        QTRY_COMPARE(tree->topLevelItemCount(), 1);
+        panel.resetInspection();
+        QCOMPARE(tree->topLevelItemCount(), 0);
     }
 
     void restartDoesNotPublishRetiredWorkAndFailuresAreVisible() {

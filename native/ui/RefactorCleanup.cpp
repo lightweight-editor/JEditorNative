@@ -5,6 +5,7 @@
 #include "ui/RefactorIntegration.h"
 
 #include "core/CodeInspection.h"
+#include "core/InspectionRules.h"
 #include "core/Interpreter.h"
 #include "core/LanguageServers.h"
 #include "syntax/PythonClassInfo.h"
@@ -15,12 +16,14 @@
 #include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFileInfo>
 #include <QMenu>
 #include <QPointer>
 #include <QProcess>
 #include <QRadioButton>
 #include <QSet>
 #include <QTextBlock>
+#include <QTextDocument>
 #include <QVBoxLayout>
 
 #include <memory>
@@ -28,6 +31,8 @@
 namespace je {
 
 namespace {
+
+constexpr int kMaxDocumentCharacters = 1024 * 1024;
 
 QString findTool(const QString& root, const QStringList& names) {
     for (const QString& name : names) {
@@ -209,11 +214,60 @@ void RefactorIntegration::formatSelection(CodeEditor* editor) {
 }
 
 void RefactorIntegration::inspectCode() {
-    const QString root = hooks_.projectRoot();
-    InspectionRequest request;
-    request.ruff = findTool(root, {QStringLiteral("ruff")});
-    request.pyright = findTool(root, {QStringLiteral("basedpyright"), QStringLiteral("pyright")});
-    startInspection(std::move(request), nullptr);
+    startInspection({}, nullptr);
+}
+
+void RefactorIntegration::startInspection(InspectionRequest request, CodeEditor* editor) {
+    inspection_->stop();
+    request.root = hooks_.projectRoot();
+    const auto* rule = findInspectionRule(request.rule);
+    if (editor) {
+        if (editor->document()->characterCount() > kMaxDocumentCharacters) {
+            emit message(tr("The current file is too large to inspect."));
+            return;
+        }
+        if (rule && rule->tool == InspectionTool::Pyright && editor->document()->isModified()) {
+            emit message(tr("Save this file before running a Pyright inspection."));
+            return;
+        }
+        request.document = InspectionDocument{editor->filePath(), editor->currentText()};
+        if (request.root.isEmpty()) {
+            request.root = QFileInfo(editor->filePath()).absolutePath();
+        }
+    } else {
+        if (request.root.isEmpty()) {
+            emit message(tr("Open a project first."));
+            return;
+        }
+        request.excluded = hooks_.excludedFolders();
+        request.files = hooks_.projectFiles();
+    }
+    const bool project = !editor && !rule;
+    if (!rule || rule->tool == InspectionTool::Builtin) {
+        request.python = hooks_.interpreter();
+    }
+    if (project || (rule && rule->tool == InspectionTool::Ruff)) {
+        request.ruff = findTool(request.root, {QStringLiteral("ruff")});
+    }
+    if (project || (rule && rule->tool == InspectionTool::Pyright)) {
+        request.pyright = findTool(request.root, {QStringLiteral("basedpyright"), QStringLiteral("pyright")});
+    }
+    if (!inspection_->start(request)) {
+        if (rule && rule->tool != InspectionTool::Builtin) {
+            const QString tool = rule->tool == InspectionTool::Ruff ? QStringLiteral("Ruff") : QStringLiteral("Pyright");
+            emit message(tr("Install %1 in the project environment or add it to PATH.").arg(tool));
+        } else {
+            emit message(tr("Choose a Python interpreter in Settings or install Ruff or Pyright for project inspection."));
+        }
+        return;
+    }
+    if (editor) {
+        // 檢查的是編輯器內容快照。再次編輯或關閉分頁時立刻取消，避免用過期的座標跳轉。
+        // Discard the snapshot on edits or tab closure so old coordinates cannot be published.
+        inspectionEdited_ = connect(editor->document(), &QTextDocument::contentsChange, this, &RefactorIntegration::cancelInspection);
+        inspectionClosed_ = connect(editor, &QObject::destroyed, this, &RefactorIntegration::cancelInspection);
+    }
+    emit message(editor ? tr("Inspecting the current file…") : tr("Inspecting the project…"));
 }
 
 void RefactorIntegration::generateMethods(bool implement) {

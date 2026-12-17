@@ -12,7 +12,6 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
-#include <QTextDocument>
 #include <QVBoxLayout>
 
 namespace je {
@@ -21,7 +20,6 @@ namespace {
 
 constexpr int kDialogWidth = 580;
 constexpr int kDialogHeight = 480;
-constexpr int kMaxDocumentCharacters = 1024 * 1024;
 
 enum class PickerMode { Run, Configure };
 
@@ -91,7 +89,8 @@ public:
 private:
     void populate(const QStringList& selected) {
         list_->clear();
-        for (const auto& rule : inspectionRules()) {
+        const auto& rules = mode_ == PickerMode::Run ? namedInspections() : inspectionRules();
+        for (const auto& rule : rules) {
             if (currentFile() && !rule.supports(target_)) {
                 continue;
             }
@@ -105,11 +104,11 @@ private:
     }
 
     void filter() {
-        const QString text = filter_->text().trimmed();
+        const QString text = filter_->text().trimmed().replace(u'-', u' ');
         int first = -1;
         for (int i = 0; i < list_->count(); ++i) {
             auto* item = list_->item(i);
-            item->setHidden(!item->text().contains(text, Qt::CaseInsensitive));
+            item->setHidden(!item->text().replace(u'-', u' ').contains(text, Qt::CaseInsensitive));
             if (first < 0 && !item->isHidden()) {
                 first = i;
             }
@@ -155,40 +154,6 @@ void RefactorIntegration::pickInspection(bool configure) {
         startInspection(std::move(request), dialog->currentFile() ? editor.data() : nullptr);
     });
     dialog->open();
-}
-
-void RefactorIntegration::startInspection(InspectionRequest request, CodeEditor* editor) {
-    inspection_->stop();
-    request.root = hooks_.projectRoot();
-    request.python = hooks_.interpreter();
-    if (editor) {
-        if (editor->document()->characterCount() > kMaxDocumentCharacters) {
-            emit message(tr("The current file is too large to inspect."));
-            return;
-        }
-        request.document = InspectionDocument{editor->filePath(), editor->currentText()};
-        if (request.root.isEmpty()) {
-            request.root = QFileInfo(editor->filePath()).absolutePath();
-        }
-    } else {
-        if (request.root.isEmpty()) {
-            emit message(tr("Open a project first."));
-            return;
-        }
-        request.excluded = hooks_.excludedFolders();
-        request.files = hooks_.projectFiles();
-    }
-    if (!inspection_->start(request)) {
-        emit message(tr("Choose a Python interpreter in Settings or install Ruff or Pyright for project inspection."));
-        return;
-    }
-    if (editor) {
-        // 檢查的是編輯器內容快照。再次編輯或關閉分頁時立刻取消，避免用過期的座標跳轉。
-        // Discard the snapshot on edits or tab closure so old coordinates cannot be published.
-        inspectionEdited_ = connect(editor->document(), &QTextDocument::contentsChange, this, &RefactorIntegration::cancelInspection);
-        inspectionClosed_ = connect(editor, &QObject::destroyed, this, &RefactorIntegration::cancelInspection);
-    }
-    emit message(editor ? tr("Inspecting the current file…") : tr("Inspecting the project…"));
 }
 
 void RefactorIntegration::cancelInspection() {

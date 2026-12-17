@@ -163,6 +163,10 @@ void ProblemsPanel::setCurrentFile(const QString& path) {
 void ProblemsPanel::setInspectionRunning(bool running) {
     disconnect(inspect_, &QToolButton::clicked, this, nullptr);
     if (running) {
+        inspection_.clear();
+        scope_->setCurrentIndex(scope_->findData(kScopeInspection));
+        tree_->clear();
+        scheduleRefresh();
         inspect_->setText(tr("Stop"));
         inspect_->setToolTip(tr("Cancel inspection"));
         notes_->setText(tr("Inspecting…"));
@@ -181,6 +185,7 @@ void ProblemsPanel::resetInspection() {
     notes_->clear();
     notes_->setToolTip({});
     if (scope_->currentData().toInt() == kScopeInspection) {
+        tree_->clear();
         scope_->setCurrentIndex(scope_->findData(kScopeProject));
     }
 }

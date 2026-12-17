@@ -48,17 +48,18 @@ LspPosition ruffPosition(const QJsonObject& location) {
     return {std::max(0, location.value("row").toInt() - 1), std::max(0, location.value("column").toInt() - 1)};
 }
 
-}  // namespace
-
-ProblemsByFile parseRuffJson(const QByteArray& json) {
+ProblemsByFile ruffDiagnostics(const QJsonArray& issues, const QString& rule) {
     ProblemsByFile problems;
-    for (const QJsonValue& value : parseFromFirst(json, '[').array()) {
+    for (const QJsonValue& value : issues) {
         const QJsonObject item = value.toObject();
+        const QString code = item.value("code").toString();
+        if (!rule.isEmpty() && code != rule) {
+            continue;
+        }
         Diagnostic diagnostic;
         diagnostic.range = {ruffPosition(item.value("location").toObject()), ruffPosition(item.value("end_location").toObject())};
         // 語法錯誤沒有規則代碼，算錯誤；其他規則是警告，和 PyCharm 的檢查等級相近
         // Syntax errors have no rule code and count as errors; rules are warnings, close to PyCharm's levels.
-        const QString code = item.value("code").toString();
         diagnostic.severity = code.isEmpty() ? DiagnosticSeverity::Error : DiagnosticSeverity::Warning;
         diagnostic.message = item.value("message").toString();
         diagnostic.source = QStringLiteral("Ruff");
@@ -69,11 +70,13 @@ ProblemsByFile parseRuffJson(const QByteArray& json) {
     return problems;
 }
 
-ProblemsByFile parsePyrightJson(const QByteArray& json) {
+ProblemsByFile pyrightDiagnostics(const QJsonArray& issues, const QString& rule) {
     ProblemsByFile problems;
-    const QJsonObject root = parseFromFirst(json, '{').object();
-    for (const QJsonValue& value : root.value("generalDiagnostics").toArray()) {
+    for (const QJsonValue& value : issues) {
         const QJsonObject item = value.toObject();
+        if (!rule.isEmpty() && item.value("rule").toString() != rule) {
+            continue;
+        }
         Diagnostic diagnostic;
         diagnostic.range = parseRange(item.value("range"));
         diagnostic.severity = pyrightSeverity(item.value("severity").toString());
@@ -83,6 +86,17 @@ ProblemsByFile parsePyrightJson(const QByteArray& json) {
         problems[QDir::cleanPath(QDir::fromNativeSeparators(item.value("file").toString()))].append(diagnostic);
     }
     return problems;
+}
+
+}  // namespace
+
+ProblemsByFile parseRuffJson(const QByteArray& json) {
+    return ruffDiagnostics(parseFromFirst(json, '[').array(), {});
+}
+
+ProblemsByFile parsePyrightJson(const QByteArray& json) {
+    const auto report = parseFromFirst(json, '{').object();
+    return pyrightDiagnostics(report.value("generalDiagnostics").toArray(), {});
 }
 
 void mergeProblems(ProblemsByFile& into, const ProblemsByFile& from) {
@@ -132,7 +146,15 @@ struct InspectionReport {
     QStringList errors;
 };
 
-enum class Tool { Builtin, Ruff, Pyright };
+using Tool = InspectionTool;
+
+bool enabled(const InspectionRequest& request, Tool tool) {
+    if (request.rule.isEmpty()) {
+        return tool == Tool::Builtin || !request.document;
+    }
+    const auto* rule = findInspectionRule(request.rule);
+    return rule && rule->tool == tool;
+}
 
 struct Job {
     Tool tool;
@@ -197,7 +219,7 @@ QByteArray pythonInput(const InspectionRequest& request, const std::atomic_bool*
 
 QList<Job> plan(const InspectionRequest& request, const std::atomic_bool* cancel) {
     QList<Job> jobs;
-    if (!request.python.isEmpty()) {
+    if (enabled(request, Tool::Builtin) && !request.python.isEmpty()) {
         static const QByteArray script = inspectionScript();
         // Windows 命令列長度受限。只編譯資源中的固定位元組，其後的專案資料只按 JSON 讀取。
         // Avoid the Windows command-line limit. Compile exactly the resource bytes, followed by JSON data.
@@ -206,19 +228,31 @@ QList<Job> plan(const InspectionRequest& request, const std::atomic_bool* cancel
         jobs.append({Tool::Builtin, request.python, {"-I", "-B", "-S", "-c", loader},
                      script + pythonInput(request, cancel), {}, {}});
     }
-    if (request.document || !request.rule.isEmpty()) {
-        return jobs;
-    }
-    if (!request.ruff.isEmpty()) {
-        QStringList arguments = {"check", "--output-format", "json", "--exit-zero"};
-        for (const QString& folder : request.excluded) {
-            arguments << QStringLiteral("--extend-exclude") << folder;
+    if (enabled(request, Tool::Ruff) && !request.ruff.isEmpty()) {
+        // 即使專案設定了 fix 也不能在檢查時寫入檔案。
+        // Inspection is read-only even in projects with fix enabled in ruff.toml.
+        QStringList arguments = {"check", "--no-fix", "--no-fix-only", "--output-format", "json", "--exit-zero"};
+        if (const auto* rule = findInspectionRule(request.rule)) {
+            arguments << QStringLiteral("--select") << rule->code;
+            if (rule->preview) {
+                arguments << QStringLiteral("--preview");
+            }
         }
-        arguments << QStringLiteral(".");
-        jobs.append({Tool::Ruff, request.ruff, arguments, {}, {}, {}});
+        QByteArray input;
+        if (request.document) {
+            arguments << QStringLiteral("--stdin-filename") << request.document->path << QStringLiteral("-");
+            input = request.document->text.toUtf8();
+        } else {
+            for (const QString& folder : request.excluded) {
+                arguments << QStringLiteral("--extend-exclude") << folder;
+            }
+            arguments << QStringLiteral(".");
+        }
+        jobs.append({Tool::Ruff, request.ruff, arguments, input, {}, {}});
     }
-    if (!request.pyright.isEmpty()) {
-        jobs.append({Tool::Pyright, request.pyright, {"--outputjson", request.root}, {}, {}, {}});
+    if (enabled(request, Tool::Pyright) && !request.pyright.isEmpty()) {
+        const auto path = request.document ? request.document->path : request.root;
+        jobs.append({Tool::Pyright, request.pyright, {"--outputjson", path}, {}, {}, {}});
     }
     return jobs;
 }
@@ -245,7 +279,7 @@ void execute(QList<Job>& jobs, const InspectionRequest& request, const std::atom
     QList<QProcess*> children;
     for (Job& job : jobs) {
         if (cancel->load()) {
-            return;
+            break;
         }
         auto* process = new QProcess(&loop);
         children.append(process);
@@ -383,17 +417,21 @@ void mapRuffColumns(const QString& source, QList<LspPosition*> positions) {
     }
 }
 
-void fixRuffLocations(ProblemsByFile& report, const std::atomic_bool* cancel) {
+void fixRuffLocations(ProblemsByFile& report, const InspectionRequest& request, const std::atomic_bool* cancel) {
     for (auto file = report.begin(); file != report.end() && !cancel->load(); ++file) {
-        QFile source(file.key());
-        if (source.size() > kColumnReadLimit || !source.open(QIODevice::ReadOnly)) {
-            continue;
-        }
         QHash<int, QList<LspPosition*>> positions;
         for (auto& problem : file.value()) {
             auto& list = positions[problem.notebookCell];
             list.append(&problem.range.start);
             list.append(&problem.range.end);
+        }
+        if (request.document && pathKey(request.document->path) == pathKey(file.key())) {
+            mapRuffColumns(request.document->text, positions.take(-1));
+            continue;
+        }
+        QFile source(file.key());
+        if (source.size() > kColumnReadLimit || !source.open(QIODevice::ReadOnly)) {
+            continue;
         }
         const QByteArray data = source.read(kColumnReadLimit);
         if (positions.contains(-1)) {
@@ -429,14 +467,25 @@ InspectionReport inspect(const InspectionRequest& request, const std::shared_ptr
                 mergeProblems(report.problems, parseBuiltin(job.output, report.errors));
                 break;
             case Tool::Ruff: {
-                auto diagnostics = parseRuffJson(job.output);
-                fixRuffLocations(diagnostics, cancel.get());
+                const auto json = parseFromFirst(job.output, '[');
+                if (!json.isArray()) {
+                    report.errors.append(QObject::tr("Inspection failed for %1").arg(QStringLiteral("Ruff")));
+                    break;
+                }
+                auto diagnostics = ruffDiagnostics(json.array(), request.rule);
+                fixRuffLocations(diagnostics, request, cancel.get());
                 mergeProblems(report.problems, diagnostics);
                 break;
             }
-            case Tool::Pyright:
-                mergeProblems(report.problems, parsePyrightJson(job.output));
+            case Tool::Pyright: {
+                const auto issues = parseFromFirst(job.output, '{').object().value("generalDiagnostics");
+                if (!issues.isArray()) {
+                    report.errors.append(QObject::tr("Inspection failed for %1").arg(QStringLiteral("Pyright")));
+                    break;
+                }
+                mergeProblems(report.problems, pyrightDiagnostics(issues.toArray(), request.rule));
                 break;
+            }
         }
     }
     if (!request.document) {
@@ -466,8 +515,10 @@ void InspectionRunner::stop() {
 
 bool InspectionRunner::start(const InspectionRequest& request) {
     stop();
-    const bool external = !request.document && request.rule.isEmpty() && (!request.ruff.isEmpty() || !request.pyright.isEmpty());
-    if (!external && request.python.isEmpty()) {
+    const bool available = (enabled(request, Tool::Builtin) && !request.python.isEmpty())
+                           || (enabled(request, Tool::Ruff) && !request.ruff.isEmpty())
+                           || (enabled(request, Tool::Pyright) && !request.pyright.isEmpty());
+    if (!available) {
         return false;
     }
     cancel_ = std::make_shared<std::atomic_bool>(false);

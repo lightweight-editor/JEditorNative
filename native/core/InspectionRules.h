@@ -7,6 +7,7 @@
 
 namespace je {
 
+enum class InspectionTool { Builtin, Ruff, Pyright };
 enum class InspectionTarget { Python, Dependencies, Notebook, Documentation, Unsupported };
 
 struct InspectionRule {
@@ -14,11 +15,15 @@ struct InspectionRule {
     QString title;
     InspectionTarget target;
     bool enabledByDefault;
+    InspectionTool tool = InspectionTool::Builtin;
+    bool preview = false;
 
     bool supports(InspectionTarget file) const;
 };
 
 const QList<InspectionRule>& inspectionRules();
+const QList<InspectionRule>& namedInspections();
+const InspectionRule* findInspectionRule(const QString& code);
 InspectionTarget inspectionTarget(const QString& path);
 QStringList defaultInspections(InspectionTarget target);
 QStringList fileInspections(const QString& root, const QString& path);
