@@ -3,6 +3,7 @@
 #include "core/LspTypes.h"
 
 #include <QCryptographicHash>
+#include <QFileInfo>
 #include <QProcess>
 
 namespace je {
@@ -44,6 +45,36 @@ QString projectGroup(const QString& root) {
     constexpr int kHashLength = 16;
     const QByteArray digest = QCryptographicHash::hash(pathKey(root).toUtf8(), QCryptographicHash::Sha1);
     return QStringLiteral("project-") + QString::fromLatin1(digest.toHex().left(kHashLength));
+}
+
+QString configDirectory() {
+    return QFileInfo(openSettings()->fileName()).absolutePath();
+}
+
+std::optional<double> parseUiScale(const QString& text) {
+    constexpr double kMinimumScale = 0.5;
+    constexpr double kMaximumScale = 3.0;
+    constexpr double kPercent = 100.0;
+    QString value = text.trimmed();
+    if (value.isEmpty() || value.compare(QStringLiteral("auto"), Qt::CaseInsensitive) == 0) {
+        return std::nullopt;
+    }
+    const bool percent = value.endsWith(u'%');
+    if (percent) {
+        value.chop(1);
+    }
+    bool ok = false;
+    double scale = value.toDouble(&ok);
+    if (!ok) {
+        return std::nullopt;
+    }
+    if (percent) {
+        scale /= kPercent;
+    }
+    if (scale < kMinimumScale || scale > kMaximumScale) {
+        return std::nullopt;
+    }
+    return scale;
 }
 
 QString actionSettingsName(const QString& menuText) {

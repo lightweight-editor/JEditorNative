@@ -71,6 +71,11 @@ RunConsole::RunConsole(QWidget* parent)
     connect(stopButton_, &QToolButton::clicked, this, &RunConsole::stop);
     connect(clearButton, &QToolButton::clicked, this, &RunConsole::clear);
     connect(input_, &QLineEdit::returnPressed, this, &RunConsole::sendInput);
+    // 縮放與換字型時跟著編輯器 / Follow the editors when the font is zoomed or changed.
+    connect(&ThemeManager::instance(), &ThemeManager::editorFontChanged, this, [this] {
+        output_->setFont(editorFont());
+        input_->setFont(editorFont());
+    });
 }
 
 RunConsole::~RunConsole() {
@@ -162,7 +167,7 @@ void RunConsole::onFinished(int exitCode, QProcess::ExitStatus status) {
 }
 
 QTextCharFormat RunConsole::formatFor(const AnsiStyle& style, bool error) const {
-    const Theme& theme = darkTheme();
+    const Theme& theme = currentTheme();
     QTextCharFormat format;
     QColor foreground = style.foreground >= 0 ? ansiColour(style.foreground) : (error ? theme.errorUnderline : theme.foreground);
     QColor background = style.background >= 0 ? ansiColour(style.background) : QColor();

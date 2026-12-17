@@ -26,6 +26,7 @@ add_library(jeditor_core STATIC
     plugins/plugins.qrc
     core/LspFeatures.cpp
     core/TodoScan.cpp
+    core/ColorScheme.cpp
     core/GitParse.cpp
     core/GitRepository.cpp
     core/PtyProcess.cpp
@@ -98,6 +99,8 @@ add_library(jeditor_ui STATIC
     ui/InterpreterPage.cpp
     i18n/i18n.qrc
     ui/ProjectView.cpp
+    ui/AppearanceMenu.cpp
+    ui/AppearancePage.cpp
     ui/MainWindowDebug.cpp
     app/Application.cpp
 )
@@ -117,10 +120,10 @@ if(JEDITOR_BUILD_PYTHON_MODULE)
     target_link_libraries(_core PRIVATE jeditor_ui)
     install(TARGETS _core LIBRARY DESTINATION jeditor_native RUNTIME DESTINATION jeditor_native)
     # 把 Qt 的 DLL 與平台外掛放到模組旁邊，讓套件自給自足。用不到的外掛（網路、TLS、圖片格式、
-    # SVG 圖示）不帶，它們會連帶拉進 Qt6Network 與 Qt6Svg。
+    # SVG 圖示）不帶，它們會連帶拉進 Qt6Network 與 Qt6Svg。樣式外掛要帶：Windows 11 樣式在裡面（約 0.2 MB）。
     # Put Qt's DLLs and platform plugins next to the module so the package is self-contained. Plugins
     # the editor never loads (network, TLS, image formats, SVG icons) are left out; they would drag in
-    # Qt6Network and Qt6Svg.
+    # Qt6Network and Qt6Svg. The styles plugin ships: it holds the Windows 11 style (about 0.2 MB).
     get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
     get_filename_component(_qt_bin ${_qmake} DIRECTORY)
     install(CODE "
@@ -128,7 +131,7 @@ if(JEDITOR_BUILD_PYTHON_MODULE)
         execute_process(
             COMMAND \"${_qt_bin}/windeployqt.exe\" --no-translations --no-system-d3d-compiler
                     --no-opengl-sw --no-compiler-runtime --no-quick-import
-                    --skip-plugin-types generic,iconengines,imageformats,networkinformation,tls,styles
+                    --skip-plugin-types generic,iconengines,imageformats,networkinformation,tls
                     --plugindir \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/qt_plugins\"
                     --dir \"\${CMAKE_INSTALL_PREFIX}/jeditor_native\"
                     \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/$<TARGET_FILE_NAME:_core>\"

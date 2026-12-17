@@ -28,7 +28,7 @@ public:
 
     QVariant data(const QModelIndex& index, int role) const override {
         if (role == Qt::ForegroundRole && !excludedKeys_.isEmpty() && excludedKeys_.contains(pathKey(filePath(index)))) {
-            return darkTheme().mutedForeground;
+            return currentTheme().mutedForeground;
         }
         return QFileSystemModel::data(index, role);
     }

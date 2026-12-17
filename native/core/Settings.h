@@ -5,6 +5,7 @@
 #include <QStringList>
 
 #include <memory>
+#include <optional>
 
 namespace je {
 
@@ -31,6 +32,15 @@ inline constexpr char kProjectInterpreter[] = "interpreter";
 /// 每個專案的中斷點，放在 projectKey() 底下 / Each project's breakpoints, under projectKey().
 inline constexpr char kBreakpoints[] = "breakpoints";
 inline constexpr char kTerminalShell[] = "terminal/shell";
+// 外觀 / Appearance
+inline constexpr char kAppearanceTheme[] = "appearance/theme";
+inline constexpr char kAppearanceScheme[] = "appearance/colorScheme";
+inline constexpr char kAppearanceStyle[] = "appearance/style";
+inline constexpr char kUiScale[] = "appearance/uiScale";
+inline constexpr char kUiFontFamily[] = "appearance/uiFontFamily";
+inline constexpr char kUiFontSize[] = "appearance/uiFontSize";
+inline constexpr char kEditorFontFamily[] = "editor/fontFamily";
+inline constexpr char kEditorFontSize[] = "editor/fontSize";
 }  // namespace settings_keys
 
 /// 開啟專案的方式：每次詢問、一律在新視窗、一律在目前視窗。
@@ -64,5 +74,13 @@ QString projectGroup(const QString& root);
 /// The settings name of an action from its menu text, e.g. "Go to File…" → "GoToFile"; used as
 /// keymap/<name>.
 QString actionSettingsName(const QString& menuText);
+
+/// 設定檔所在的資料夾（使用者配色、外掛等放在它底下）/ The folder holding the settings file, where user schemes and plugins live.
+QString configDirectory();
+
+/// 介面縮放設定："auto"（或空白）表示依螢幕 DPI，否則是 0.5–3 的倍數，例如 "1.25" 或 "125%"。
+/// The UI scale setting: "auto" (or empty) follows the screen's DPI; otherwise a factor from 0.5 to 3,
+/// such as "1.25" or "125%". Returns nothing for auto or an invalid value.
+std::optional<double> parseUiScale(const QString& text);
 
 }  // namespace je

@@ -124,6 +124,10 @@ QWidget* DebugPanel::createConsoleTab() {
     layout->addWidget(console_, 1);
     layout->addWidget(prompt_);
     connect(prompt_, &QLineEdit::returnPressed, this, &DebugPanel::evaluatePrompt);
+    connect(&ThemeManager::instance(), &ThemeManager::editorFontChanged, this, [this] {
+        console_->setFont(editorFont());
+        prompt_->setFont(editorFont());
+    });
     return page;
 }
 
@@ -256,7 +260,7 @@ void DebugPanel::appendConsole(const QString& text, bool error) {
     QTextCursor cursor(console_->document());
     cursor.movePosition(QTextCursor::End);
     QTextCharFormat format;
-    format.setForeground(error ? darkTheme().errorUnderline : darkTheme().foreground);
+    format.setForeground(error ? currentTheme().errorUnderline : currentTheme().foreground);
     QString normalised = text;
     normalised.remove(u'\r');
     cursor.insertText(normalised, format);

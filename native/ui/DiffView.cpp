@@ -18,7 +18,7 @@ constexpr int kWindowHeight = 600;
 class DiffHighlighter : public QSyntaxHighlighter {
 public:
     explicit DiffHighlighter(QTextDocument* document) : QSyntaxHighlighter(document) {
-        const Theme& theme = darkTheme();
+        const Theme& theme = currentTheme();
         added_.setForeground(theme.vcsAdded.lighter());
         removed_.setForeground(theme.errorUnderline);
         hunk_.setForeground(theme.infoUnderline);

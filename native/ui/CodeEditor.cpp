@@ -29,6 +29,7 @@
 #include <QStringEncoder>
 #include <QTextBlock>
 #include <QToolTip>
+#include <QWheelEvent>
 
 #include <algorithm>
 
@@ -105,17 +106,15 @@ QTextEdit::ExtraSelection underline(QTextDocument* document, int start, int end,
 
 CodeEditor::CodeEditor(QWidget* parent)
     : QPlainTextEdit(parent), lineNumberArea_(new LineNumberArea(this)), mirror_(new DocumentMirror(document(), this)) {
-    const Theme& theme = darkTheme();
     setFont(editorFont());
     setLineWrapMode(QPlainTextEdit::NoWrap);
     setTabStopDistance(fontMetrics().horizontalAdvance(u' ') * kIndentWidth);
     setFrameShape(QFrame::NoFrame);
-    QPalette editorPalette = palette();
-    editorPalette.setColor(QPalette::Base, theme.editorBackground);
-    editorPalette.setColor(QPalette::Text, theme.foreground);
-    setPalette(editorPalette);
     folding_ = new FoldingController(this);
     multiCursor_ = new MultiCursor(this);
+    applyTheme();
+    connect(&ThemeManager::instance(), &ThemeManager::themeChanged, this, &CodeEditor::applyTheme);
+    connect(&ThemeManager::instance(), &ThemeManager::editorFontChanged, this, &CodeEditor::applyEditorFont);
     connect(this, &QPlainTextEdit::blockCountChanged, this, &CodeEditor::updateLineNumberAreaWidth);
     connect(this, &QPlainTextEdit::updateRequest, this, &CodeEditor::updateLineNumberArea);
     connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] {
@@ -280,14 +279,14 @@ void CodeEditor::setupSyntax() {
     const HighlightQuery* query = highlightQueryFor(languageId_);
     if (grammar != nullptr && query != nullptr) {
         syntaxTree_ = new SyntaxTree(mirror_, grammar, this);
-        highlighter_ = new TreeSitterHighlighter(document(), syntaxTree_, query, darkTheme().tokens);
+        highlighter_ = new TreeSitterHighlighter(document(), syntaxTree_, query, currentTheme().tokens);
         folding_->scheduleUpdate();
         return;
     }
     // 沒有 Tree-sitter 文法的語言用外掛的正規表示式規則；規則是所有分頁共用的
     // Languages without a Tree-sitter grammar use their plugin's regex rules, shared by every tab.
     if (std::shared_ptr<const HighlightRules> rules = HighlightRules::forLanguage(languageId_)) {
-        highlighter_ = new RuleHighlighter(document(), std::move(rules), darkTheme().tokens);
+        highlighter_ = new RuleHighlighter(document(), std::move(rules), currentTheme().tokens);
     }
     folding_->scheduleUpdate();
 }
@@ -370,7 +369,7 @@ void CodeEditor::replaceAllText(const QString& text) {
 void CodeEditor::setDiagnostics(const QList<Diagnostic>& diagnostics) {
     diagnostics_ = diagnostics;
     diagnosticSelections_.clear();
-    const Theme& theme = darkTheme();
+    const Theme& theme = currentTheme();
     for (const Diagnostic& diagnostic : diagnostics_) {
         const int start = positionAt(diagnostic.range.start);
         int end = positionAt(diagnostic.range.end);
@@ -391,7 +390,7 @@ void CodeEditor::setSearchMatches(const QList<QTextCursor>& matches) {
     for (const QTextCursor& match : matches) {
         QTextEdit::ExtraSelection selection;
         selection.cursor = match;
-        selection.format.setBackground(darkTheme().searchHit);
+        selection.format.setBackground(currentTheme().searchHit);
         searchSelections_.append(selection);
     }
     refreshExtraSelections();
@@ -408,10 +407,57 @@ const Diagnostic* CodeEditor::diagnosticAt(int position) const {
     return nullptr;
 }
 
+void CodeEditor::applyTheme() {
+    const Theme& theme = currentTheme();
+    QPalette editorPalette = palette();
+    editorPalette.setColor(QPalette::Base, theme.editorBackground);
+    editorPalette.setColor(QPalette::Text, theme.editorForeground);
+    editorPalette.setColor(QPalette::Highlight, theme.selection);
+    editorPalette.setColor(QPalette::HighlightedText, theme.editorForeground);
+    setPalette(editorPalette);
+    // 兩種上色器沒有共同的虛擬介面，分別處理 / The two highlighters share no virtual interface; handle each.
+    if (auto* treeSitter = dynamic_cast<TreeSitterHighlighter*>(highlighter_)) {
+        treeSitter->setFormats(theme.tokens);
+    } else if (auto* rules = dynamic_cast<RuleHighlighter*>(highlighter_)) {
+        rules->setFormats(theme.tokens);
+    }
+    // 已算好的標示帶著舊顏色，重算一次 / Marks already computed carry the old colours; compute them again.
+    for (QTextEdit::ExtraSelection& selection : searchSelections_) {
+        selection.format.setBackground(theme.searchHit);
+    }
+    setDiagnostics(diagnostics_);
+    updateBracketMatch();
+    refreshExtraSelections();
+    lineNumberArea_->update();
+}
+
+void CodeEditor::applyEditorFont() {
+    setFont(editorFont());
+    setTabStopDistance(fontMetrics().horizontalAdvance(u' ') * kIndentWidth);
+    updateLineNumberAreaWidth();
+    lineNumberArea_->update();
+}
+
+void CodeEditor::wheelEvent(QWheelEvent* event) {
+    // Ctrl+滾輪縮放所有編輯器的字型，和 PyCharm 開啟這個選項時一樣
+    // Ctrl+wheel zooms the font of every editor, as PyCharm does with that option on.
+    if ((event->modifiers() & Qt::ControlModifier) != 0) {
+        const int delta = event->angleDelta().y();
+        if (delta > 0) {
+            ThemeManager::instance().zoomIn();
+        } else if (delta < 0) {
+            ThemeManager::instance().zoomOut();
+        }
+        event->accept();
+        return;
+    }
+    QPlainTextEdit::wheelEvent(event);
+}
+
 void CodeEditor::refreshExtraSelections() {
     QList<QTextEdit::ExtraSelection> selections;
     QTextEdit::ExtraSelection currentLine;
-    currentLine.format.setBackground(darkTheme().currentLine);
+    currentLine.format.setBackground(currentTheme().currentLine);
     currentLine.format.setProperty(QTextFormat::FullWidthSelection, true);
     currentLine.cursor = textCursor();
     currentLine.cursor.clearSelection();
@@ -420,7 +466,7 @@ void CodeEditor::refreshExtraSelections() {
         const QTextBlock block = document()->findBlockByNumber(executionLine_);
         if (block.isValid()) {
             QTextEdit::ExtraSelection execution;
-            execution.format.setBackground(darkTheme().executionLine);
+            execution.format.setBackground(currentTheme().executionLine);
             execution.format.setProperty(QTextFormat::FullWidthSelection, true);
             execution.cursor = QTextCursor(block);
             selections.append(execution);
@@ -462,7 +508,7 @@ void CodeEditor::updateBracketMatch() {
                 selection.cursor = QTextCursor(document());
                 selection.cursor.setPosition(index);
                 selection.cursor.setPosition(index + 1, QTextCursor::KeepAnchor);
-                selection.format.setBackground(darkTheme().matchingBracket);
+                selection.format.setBackground(currentTheme().matchingBracket);
                 bracketSelections_.append(selection);
             }
             return;
@@ -497,7 +543,7 @@ void CodeEditor::resizeEvent(QResizeEvent* event) {
 }
 
 void CodeEditor::paintLineNumbers(QPaintEvent* event) {
-    const Theme& theme = darkTheme();
+    const Theme& theme = currentTheme();
     QPainter painter(lineNumberArea_);
     painter.fillRect(event->rect(), theme.gutterBackground);
     painter.setFont(font());
@@ -616,7 +662,7 @@ void CodeEditor::setLineChanges(const QList<LineChange>& changes) {
 }
 
 void CodeEditor::paintLineChange(QPainter& painter, int blockNumber, int top, int bottom) const {
-    const Theme& theme = darkTheme();
+    const Theme& theme = currentTheme();
     const int x = lineNumberArea_->width() - kChangeBarWidth - kChangeBarMargin;
     const std::size_t index = static_cast<std::size_t>(blockNumber);
     if (index < lineMarks_.size() && lineMarks_[index] != kNoMark) {
