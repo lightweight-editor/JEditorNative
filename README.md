@@ -32,6 +32,8 @@ Use `Alt+Enter` on a Python function to fill in missing annotations. Review the 
 On simple imports, adding an alias updates references highlighted by the language server in this file.
 Install tox, Sphinx, Twisted or Nose in the selected interpreter before running that configuration.
 
+Notebook editing works offline. Running cells uses `jupyter_client` and `ipykernel` in the selected Python environment. Opening a notebook never starts its code. The SQL tool uses Python's built-in SQLite support or `psycopg` 3 for PostgreSQL. Query tabs default to read-only and cap previews at 1,000 rows and 100 columns. These tools start their external processes on demand.
+
 Use `Alt+8` to manage runs and tests, `F10` to switch between C/C++ headers and sources, and `Ctrl+Alt+Q` to toggle Markdown preview. In HTML, type `ul>li.item*2` on its own line and press `Tab`.
 
 | Area | What you get | Shortcut |
@@ -62,6 +64,9 @@ Use `Alt+8` to manage runs and tests, `F10` to switch between C/C++ headers and 
 | Git | Gutter change markers, Commit tool window, Git Log with graph, VCS popup, push, update, branches, rollback, blame, history, stash, cherry-pick, reset, clone, side-by-side diff | `Ctrl+K`, `Alt+9`, ``Alt+` ``, `Ctrl+Shift+K`, `Ctrl+T`, `` Ctrl+Shift+` ``, `Ctrl+Alt+A`, `Ctrl+Alt+Z` |
 | Project | Welcome screen, New Project (with `.venv` and `git init`), project tree with new/rename/delete (Recycle Bin), excluded folders, `.gitignore`, open in terminal or Explorer; per-project sessions; projects in this or a new window | `Alt+1`, `Alt+0`, `Alt+7`, `Alt+2`, `Ctrl+Shift+F12`, `F12`, `Shift+F12`, `Ctrl+Alt+]` / `[` |
 | Python | Interpreter per project, create `.venv`, install / upgrade / remove packages (pip or uv); when no Python is found, download one (uv, winget or the python.org installer checked against a pinned SHA-256, per user, no admin rights) | Settings › Python Interpreter |
+| Notebooks | Create or open nbformat 4 notebooks, edit code and Markdown, run one or all cells in a persistent Python kernel, inspect text and PNG output | File › New Jupyter Notebook, `Ctrl+Enter`, `Shift+Enter` |
+| Database | SQLite or PostgreSQL, independent query tabs, schema and row previews, CSV export. Writes need explicit confirmation | Tools › Database, Settings › Database, `Ctrl+Enter` |
+| Compare | File and folder comparisons in the background, stage text hunks in working diffs, preview and confirm individual or batch copies | File › Compare Files / Compare Folders |
 | Markdown | Live preview: editor only, split or preview only | buttons at the tab's top right |
 | Appearance | UI themes (Feather default, Islands Dark, Dark, Darcula, High Contrast, Islands Light, Light, Paper, sync with OS), editor colour schemes (PyCharm's built-ins, Monokai, GitHub, Solarized; `.icls` import), Fusion or Windows 11 style, UI scale, fonts, zoom; every size follows the UI font | `Alt+Shift+.` / `Alt+Shift+,` (editor), `Alt+Shift+=` / `-` / `0` (IDE), ``Ctrl+` ``, `Ctrl+Alt+S` |
 | Languages | English, 繁體中文, 简体中文, 日本語 built in; plugins add more | Settings › General |

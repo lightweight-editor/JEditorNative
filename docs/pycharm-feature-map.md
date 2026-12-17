@@ -3,8 +3,8 @@
 繁中摘要：這份對照表依 PyCharm Community 的原始碼（`JetBrains/intellij-community`，commit `a07a8c3`）整理：
 平台與 Python 外掛註冊的 1120 個動作、預設鍵盤配置的 398 個快捷鍵、114 個 Python 檢查、41 個 Python 意圖動作，
 以及工具視窗、執行組態類型與設定頁。每一項標出 JEditor Native 的對應功能；預設鍵盤配置的 398 個快捷鍵中，
-272 個綁在相同按鍵上，101 個在編輯器、清單或彈出視窗裡以相同按鍵處理，25 個不適用（Java、建置、資料庫、
-變更清單等）或待實作。檢查的對應見 [pycharm-inspections.md](pycharm-inspections.md)。
+原始盤點有 272 個按鍵相同、101 個由編輯器或清單處理、25 個待核對。按鍵相同只代表有綁定，
+仍要核對作用範圍與實際行為。下表已另列後續實作。檢查的對應見 [pycharm-inspections.md](pycharm-inspections.md)。
 
 How it was made: the action, keymap, intention and inspection registrations were read from a sparse
 checkout of PyCharm Community's source (`platform/**/actions.xml`, `platform/platform-resources/src/keymaps/$default.xml`,
@@ -17,7 +17,7 @@ mechanical, not from memory. The user's own keymap ("Windows Proper Redo") wins 
 
 | Area | PyCharm | JEditor Native |
 | --- | --- | --- |
-| Default keymap shortcuts | 398 | 272 on the same keys, 101 handled inside the editor, lists or popups on the same keys, 25 pending or not applicable (table below) |
+| Default keymap shortcuts | 398 | The baseline dump matched 272 keys and classified 101 contextual handlers and 25 gaps. Shared keys can invoke different commands. See the table for subsequent changes and scope. |
 | Python inspections | 114 | 92 mapped to optional basedpyright and ruff rules, with different coverage under bundled ty ([pycharm-inspections.md](pycharm-inspections.md)) |
 | Python intentions (`Alt+Enter`) | 41 | 39 existing actions plus editable signature annotations (review object placeholders) and alias prompts for simple imports with server-provided highlights |
 | Refactorings | Rename, Change Signature, Move, Copy, Safe Delete, Extract Method, Introduce Variable / Constant / Field / Parameter, Inline, Pull Members Up / Push Members Down, Make Function from Method, Convert to Python Package / Module | Rename via LSP, signature changes, move, copy, safe delete, extract, introduce and inline. Pull Up and Push Down support ordinary methods in a single file with single inheritance. Make Function retains a bound class alias. Module conversion requires a single-file package and absolute imports. |
@@ -30,7 +30,9 @@ mechanical, not from memory. The user's own keymap ("Windows Proper Redo") wins 
 | --- | --- |
 | Project (`Alt+1`), Bookmarks (`Alt+2`), Find (`Alt+3`), Run (`Alt+4`), Debug (`Alt+5`), Problems (`Alt+6`), Structure (`Alt+7`), Git log (`Alt+9`), Commit (`Alt+0`), Terminal (`Alt+F12`), TODO, Python Console, Python Packages, Coverage, Tests | All present; Python Packages is Settings › Python Interpreter; Hierarchy, Plots, Usages and Log are extra windows |
 | Services (`Alt+8`) | Run and test status, start and stop jobs, edit configurations. External services and deployments are pending. |
-| Database, Endpoints, Notebooks, Remote hosts | Pending. SQLite commands are available via plugin. |
+| Database | Tools › Database opens separate SQLite and PostgreSQL consoles. Browse schema and tables, query, cancel, export CSV and explicitly confirm writes. SQLite uses the Python standard library. PostgreSQL needs psycopg 3. |
+| Notebooks | File › New Jupyter Notebook or open an .ipynb. Edit nbformat 4 cells, run one or all in a persistent Python kernel, stop the kernel, view Markdown, text and PNGs. Requires jupyter_client and ipykernel to run. Interactive widgets, HTML output and stdin are unsupported. |
+| Endpoints, Remote hosts | Pending. |
 
 ## Editor
 
@@ -45,15 +47,17 @@ reload on external change, auto-save, indent to caret on paste, paste from histo
 
 HTML Emmet expands standalone abbreviations with Tab, including children, repetitions, IDs and classes. Siblings, custom attributes and CSS abbreviations remain pending.
 
-Not done: spelling checks, language injection, the Jupyter editor, code vision (usage counts
+Not done: spelling checks, language injection, code vision (usage counts
 above definitions), minimap (not in PyCharm either).
+
+File › Compare Files and Compare Folders use background readers. Text previews are limited to 1 MiB and 30,000 lines. Folder scans cover up to 50,000 files. Confirmed sync copies files individually and skips links. It never deletes files. Stopping sync keeps completed copies.
 
 ## Settings pages
 
 General, Appearance (themes, colour schemes, widget style, fonts, UI scale), Editor (display options),
 Code Style and Templates, Keymap, Python Interpreter (packages), Python Integrated Tools, Languages
 (servers), Run and Terminal, Version Control, Plugins. PyCharm's settings without counterpart: Project
-Structure content roots (the project root and `src` are used), Database, Docker, Remote interpreters.
+Structure content roots (the project root and `src` are used), Docker, Remote interpreters.
 
 ## Plugins
 
@@ -64,13 +68,13 @@ three ways:
 | --- | --- |
 | Built into JEditor Native | Git, GitHub/GitLab (Git only), Terminal, Markdown, JSON, YAML, TOML, INI, Shell, XML/HTML, CSS/SCSS/Less, reStructuredText, Bookmarks, TODO, Structure, Problems, Recent Files, Test Runner, Search Everywhere, Nav Bar (breadcrumbs), EditorConfig, Japanese and Chinese localisation, GitHub/Monokai colour schemes, Python/Python CE, Python DAP |
 | Plugins in [JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) (installed from Settings › Plugins › Marketplace) | dotenv, editorconfig (language), Vue.js, Angular, React and styled-components, Next.js, Node.js and JavaScript, ESLint and JSHint, Prettier, Stylelint, Tailwind CSS, Sass/Less/PostCSS, webpack and Vite, Karma, Web Components, Docker and Compose, Swagger/OpenAPI, HTTP Client, Database Tools (SQLite), Mermaid, GNU GetText, Properties, Copyright, Mercurial, Subversion, Perforce, Web Deployment, SSH, Django, Flask, FastAPI, Grazie (spelling through codespell), Twilight and Warm Neon colour schemes, Groovy, Korean localisation |
-| Not done | AI Assistant and Air, Full Line completion, Jupyter and notebooks, remote development and Gateway, Code With Me, database GUI beyond SQLite, Diagrams/UML, Charts, Performance Testing, Features Trainer, Settings Sync, Tasks and time tracking, Microservices/Endpoints, MCP server, TextMate bundles, JSONPath, Chrome Connect and the JavaScript debugger |
+| Not done | AI Assistant and Air, Full Line completion, remote development and Gateway, Code With Me, Diagrams/UML, Charts, Performance Testing, Features Trainer, Settings Sync, Tasks and time tracking, Microservices/Endpoints, MCP server, TextMate bundles, JSONPath, Chrome Connect and the JavaScript debugger |
 
 ## Deliberately left out
 
 - QtWebEngine, QtNetwork and QML are not linked (memory), so there is no embedded browser, no AI
   assistant in the editor and no remote development.
-- Pro-only features (Django, Flask, FastAPI, databases, Jupyter, profiler, remote interpreters) and
+- Pro-only features (Django, Flask, FastAPI, profiler, remote interpreters) and
   JVM tools (compile, Java refactorings, NuGet).
 - IntelliJ changelists: Git staging is used instead.
 
@@ -144,15 +148,15 @@ three ways:
 | Copy Paths (`CopyPaths`) | Ctrl+Shift+C | ✓ Ctrl+Shift+C: 複製絕對路徑 |
 | Copy Reference (`CopyReference`) | Ctrl+Alt+Shift+C | ✓ Ctrl+Alt+Shift+C: 複製路徑/參考… |
 | Debug (`Debug`) | Shift+F9 | ✓ Shift+F9: 偵錯選取的組態 |
-| Accept Left Side (`Diff.ApplyLeftSide`) | Ctrl+Alt+R | — not applicable or not done (see notes) |
+| Accept Left Side (`Diff.ApplyLeftSide`) | Ctrl+Alt+R | ✓ Stage the left hunk in an editable working diff. Apply to Editor commits the draft with one undo. |
 | Accept Right Side (`Diff.ApplyRightSide`) | Ctrl+Alt+A | ✓ Ctrl+Alt+A: 將檔案加入 VCS |
-| Select Opposite Diff Pane (`Diff.FocusOppositePane`) | Ctrl+Shift+Tab | — not applicable or not done (see notes) |
+| Select Opposite Diff Pane (`Diff.FocusOppositePane`) | Ctrl+Shift+Tab | ✓ Focus the opposite comparison pane |
 | Compare Next File (`Diff.NextChange`) | Alt+Shift+Right | ✓ Alt+Shift+Right: 下一個編輯器分頁 |
 | Compare Previous File (`Diff.PrevChange`) | Alt+Shift+Left | ✓ Alt+Shift+Left: 上一個編輯器分頁 |
 | Show Diff (`Diff.ShowDiff`) | Ctrl+D | ✓ Ctrl+D: 重複行或選取範圍 |
-| Show Diff Settings Popup… (`Diff.ShowSettingsPopup`) | Ctrl+Shift+D | — not applicable or not done (see notes) |
-| Synchronize Selected (`DirDiffMenu.SynchronizeDiff`) | Return | — not applicable or not done (see notes) |
-| Synchronize All (`DirDiffMenu.SynchronizeDiff.All`) | Ctrl+Return | — not applicable or not done (see notes) |
+| Show Diff Settings Popup… (`Diff.ShowSettingsPopup`) | Ctrl+Shift+D | ✓ Open diff settings |
+| Synchronize Selected (`DirDiffMenu.SynchronizeDiff`) | Return | ✓ Preview selected folder copies, then confirm |
+| Synchronize All (`DirDiffMenu.SynchronizeDiff.All`) | Ctrl+Return | ✓ Preview all folder copies, then confirm |
 | Dump Lookup Element Weights to Log (`DumpLookupElementWeights`) | Ctrl+Alt+Shift+W | — not applicable or not done (see notes) |
 | DuplicatesForm.SendToLeft (`DuplicatesForm.SendToLeft`) | Ctrl+1 | ✓ Ctrl+1: 書籤 1 |
 | DuplicatesForm.SendToRight (`DuplicatesForm.SendToRight`) | Ctrl+2 | ✓ Ctrl+2: 書籤 2 |

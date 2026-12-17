@@ -91,6 +91,20 @@ snapshots through `QuickSource`. Large lists are ranked on a worker using a heap
 Only selected rows need absolute paths, widgets or action payloads. Edits cancel obsolete rankings,
 and remote symbol and project text responses must match the exact query revision.
 
+**Notebook and database tools.** Opening an nbformat 4 file routes to `NotebookWindow` before text
+loading. One cell editor reuses its document, while the file model retains unknown JSON fields.
+Load and save run on workers. Explicit execution starts a per-window Python kernel bridge. Cells share
+that kernel until it is stopped. The database tool is constructed on demand. Each console owns its
+own `DatabaseRunner` and a short-lived isolated Python process for a request. This process embeds
+`DatabaseBridge.py`, uses sqlite3 or psycopg, and returns bounded results. Parsing and CSV export run
+on workers. Connection settings exclude passwords.
+
+**File comparison.** `CompareDialog` reads snapshots and compares folder content hashes on workers.
+`DiffView` stages text edits in a draft and verifies the source revision before applying a single
+undoable editor change. Directory copies verify snapshots at both ends and use atomic replacement
+per file. Cancellation prevents subsequent copies and preserves completed ones. Oversized, binary and
+ambiguous comparisons cannot drive a text-hunk rollback.
+
 ## 5. Extension points
 
 The PyCharm comparison these features follow is in `docs/pycharm-feature-map.md` and
