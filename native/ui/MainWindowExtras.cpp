@@ -127,7 +127,10 @@ void MainWindow::addExtraWindowActions() {
 }
 
 void MainWindow::stepBottomResult(int direction) {
-    QWidget* panel = bottomTabs_->currentWidget();
+    QWidget* panel = activeToolTab();
+    if (!panel) {
+        panel = bottomTabs_->currentWidget();
+    }
     auto* view = panel != nullptr ? panel->findChild<QAbstractItemView*>() : nullptr;
     if (view == nullptr) {
         statusBar()->showMessage(tr("No results to step through"), kStatusMessageMs);

@@ -119,7 +119,7 @@ QWidget* CommitPanel::buildListBar() {
     auto* bar = new QWidget(this);
     list_ = new QComboBox(bar);
     list_->setObjectName("commitChangelist");
-    list_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    list_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     list_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     list_->setToolTip(tr("New changes go to the active changelist (★)."));
     connect(list_, &QComboBox::currentIndexChanged, this, &CommitPanel::rebuild);
@@ -159,6 +159,7 @@ QWidget* CommitPanel::buildListBar() {
     connect(timer, &QTimer::timeout, this, &CommitPanel::rebuild);
 
     auto* layout = new QVBoxLayout(bar);
+    layout->setContentsMargins(0, 0, 0, 0);
     auto* row = new QHBoxLayout;
     row->addWidget(list_, 1);
     row->addWidget(listActions_);
@@ -349,7 +350,7 @@ void CommitPanel::updateControls() {
     tree_->setEnabled(loaded_ && !running_);
     amend_->setEnabled(!running_);
     commitButton_->setEnabled(available && repository_->operation() == GitOperation::None);
-    commitPushButton_->setEnabled(commitButton_->isEnabled());
+    commitOptions_->setEnabled(commitButton_->isEnabled());
 }
 
 void CommitPanel::activateList() {

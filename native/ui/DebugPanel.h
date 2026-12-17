@@ -7,7 +7,7 @@
 
 class QAction;
 class QComboBox;
-class QHBoxLayout;
+class QToolBar;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -60,7 +60,7 @@ private:
     void evaluatePrompt();
 
     DebugSession* session_;
-    QHBoxLayout* toolbar_;
+    QToolBar* toolbar_;
     QLabel* status_;
     QTabWidget* tabs_;
     QComboBox* threads_;

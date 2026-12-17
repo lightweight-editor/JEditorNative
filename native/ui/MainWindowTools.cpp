@@ -182,7 +182,7 @@ void MainWindow::addToolActions() {
     addAction(tools, tr("Scratch Files…"), QKeySequence(), [this] { listScratchFiles(); });
     addAction(tools, tr("Execute Selection in Python Console"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_E), [this] { executeInPythonConsole(); });
     addAction(tools, tr("Database"), QKeySequence(), [this] {
-        auto* panel = bottomTabs_->findChild<DatabasePanel*>();
+        auto* panel = findChild<DatabasePanel*>();
         if (!panel) {
             panel = new DatabasePanel([this] { return projectInterpreter(); }, bottomTabs_);
             bottomTabs_->addTab(panel, tr("Database"));
@@ -226,10 +226,15 @@ void MainWindow::addRunToolActions(QMenu* runMenu) {
 
 void MainWindow::addLayoutActions(QMenu* view) {
     view->addSeparator();
+    addAction(view, tr("Open as Editor Tab"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Return),
+              [this] { toggleToolTab(); });
+    addAction(view, tr("Quick Actions…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Return),
+              [this] { showQuickToolActions(); });
     addAction(view, tr("Jump to Last Tool Window"), QKeySequence(Qt::Key_F12), [this] { jumpToLastToolWindow(); });
     addAction(view, tr("Maximize Tool Window"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Apostrophe), [this] { toggleMaximizeToolWindow(); });
     addAction(view, tr("Restore Default Layout"), QKeySequence(Qt::SHIFT | Qt::Key_F12), [this] {
         layoutBeforeMaximize_.clear();
+        restoreToolTabs();
         restoreState(defaultLayout_);
     });
     QMenu* zoom = view->addMenu(tr("Zoom IDE"));

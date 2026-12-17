@@ -1401,6 +1401,13 @@ void CodeEditor::setReservedShortcuts(const QList<QKeySequence>& shortcuts) {
 bool CodeEditor::event(QEvent* event) {
     if (event->type() == QEvent::ShortcutOverride) {
         const auto* keyEvent = static_cast<QKeyEvent*>(event);
+        // 工具視窗的快速動作和編輯器的上方插入行共用快捷鍵。
+        // The tool-window picker shares a key with inserting a line above in the editor.
+        if ((keyEvent->key() == Qt::Key_Return || keyEvent->key() == Qt::Key_Enter)
+            && (keyEvent->modifiers() & ~Qt::KeypadModifier) == (Qt::ControlModifier | Qt::AltModifier)) {
+            event->accept();
+            return true;
+        }
         const QKeySequence pressed(keyEvent->keyCombination());
         if (reservedShortcuts().contains(pressed)) {
             // 不接受覆寫，讓視窗的動作接手 / Decline the override so the window's action takes the key.

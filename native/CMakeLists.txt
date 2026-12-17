@@ -220,6 +220,7 @@ add_library(jeditor_ui STATIC
     ui/BreakpointsListDialog.cpp
     ui/LocalHistoryDialog.cpp
     ui/MainWindowTools.cpp
+    ui/MainWindowToolTabs.cpp
     ui/SettingsDialog.cpp
     ui/Breadcrumbs.cpp
     ui/EditorDecorations.cpp

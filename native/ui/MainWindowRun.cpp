@@ -272,7 +272,7 @@ void MainWindow::addRunControls(QToolBar* toolbar) {
 }
 
 void MainWindow::refreshRunSelector() {
-    if (auto* services = bottomTabs_->findChild<ServicesPanel*>()) {
+    if (auto* services = findChild<ServicesPanel*>()) {
         services->setConfigs(runConfigs_);
     }
     const QSignalBlocker blocker(runSelector_);
@@ -493,7 +493,7 @@ void MainWindow::showSettings(const QString& page) {
 void MainWindow::applySettings() {
     const std::unique_ptr<QSettings> settings = openSettings();
     applyKeymap();
-    if (auto* panel = bottomTabs_->findChild<DatabasePanel*>()) {
+    if (auto* panel = findChild<DatabasePanel*>()) {
         panel->refreshSources();
     }
     editing_->applySettings();

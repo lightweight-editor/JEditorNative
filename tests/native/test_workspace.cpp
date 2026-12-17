@@ -2,6 +2,7 @@
 #include "core/Settings.h"
 #include "core/FileIndex.h"
 #include "ui/SearchPanel.h"
+#include "ui/QuickOpenDialog.h"
 #include "ui/CodeEditor.h"
 #include "ui/MainWindow.h"
 #include "ui/RefactorIntegration.h"
@@ -11,7 +12,10 @@
 
 #include <QTreeWidget>
 
+#include <QAction>
 #include <QDockWidget>
+#include <QListWidget>
+#include <QScopeGuard>
 #include <QLineEdit>
 #include <QTabWidget>
 #include <QToolBar>
@@ -155,6 +159,101 @@ private slots:
         QCOMPARE(chosen, second.name);
         services.setConfigs({});
         QCOMPARE(list->topLevelItemCount(), 0);
+    }
+
+    void firstRunToolWindowsLeaveRoomForCode() {
+        QTemporaryDir dir;
+        const auto reset = qScopeGuard([cwd = QDir::currentPath()] { QDir::setCurrent(cwd); });
+        je::MainWindow window;
+        window.startWith(dir.path());
+        window.resize(1152, 720);
+        window.show();
+        auto* side = window.findChild<QDockWidget*>("ProjectDock");
+        auto* commit = window.findChild<QDockWidget*>("CommitDock");
+        QVERIFY(side && commit);
+        QTRY_VERIFY(side->isVisible());
+        auto* dock = window.findChild<QDockWidget*>("ToolsDock");
+        QVERIFY(dock);
+        dock->show();
+        QCoreApplication::processEvents();
+        QCOMPARE_LE(window.width(), 1152);
+        QVERIFY2(side->width() < window.width() * 0.28,
+                 qPrintable(QString("Project %1px, Commit minimum %2px, window %3px")
+                                .arg(side->width()).arg(commit->minimumSizeHint().width()).arg(window.width())));
+    }
+
+    void moveAndReturnLiveToolTabsWithoutRecreatingThem() {
+        QTemporaryDir project;
+        const auto reset = qScopeGuard([cwd = QDir::currentPath()] { QDir::setCurrent(cwd); });
+        je::MainWindow window;
+        window.startWith(project.path());
+        window.show();
+        auto byShortcut = [&window](const QString& keys) -> QAction* {
+            for (auto* action : window.findChildren<QAction*>()) {
+                if (action->shortcuts().contains(QKeySequence(keys))) {
+                    return action;
+                }
+            }
+            return nullptr;
+        };
+        auto* toggle = byShortcut("Alt+Shift+Return");
+        auto* services = byShortcut("Alt+8");
+        auto* quick = byShortcut("Ctrl+Alt+Return");
+        QVERIFY(toggle && services && quick);
+        auto* dock = window.findChild<QDockWidget*>("ToolsDock");
+        auto* tools = qobject_cast<QTabWidget*>(dock->widget());
+        auto* tabs = window.findChild<QTabWidget*>("EditorTabs");
+        QVERIFY(tools && tabs);
+        services->trigger();
+        QPointer<QWidget> original = tools->currentWidget();
+        const int slot = tools->currentIndex();
+        const int count = tools->count();
+        QCOMPARE(tabs->count(), 0);
+        toggle->trigger();
+        QCOMPARE(tabs->currentWidget(), original.data());
+        QCOMPARE(tools->count(), count - 1);
+        QVERIFY(!dock->isVisible());
+        services->trigger();
+        QCOMPARE(window.findChildren<je::ServicesPanel*>().size(), 1);
+        QCOMPARE(tabs->currentWidget(), original.data());
+        QVERIFY(!dock->isVisible());
+        quick->trigger();
+        auto* popup = window.findChild<je::QuickOpenDialog*>();
+        QVERIFY(popup);
+        auto* choices = popup->findChild<QListWidget*>();
+        QTRY_VERIFY(choices->count() >= 2);
+        popup->reject();
+        emit tabs->tabCloseRequested(tabs->currentIndex());
+        QVERIFY(original);
+        QCOMPARE(tools->count(), count);
+        QCOMPARE(tools->currentWidget(), original.data());
+        QCOMPARE(tools->currentIndex(), slot);
+        QVERIFY(dock->isVisible());
+        QCOMPARE(tabs->count(), 0);
+        toggle->trigger();
+        QCOMPARE(tabs->currentWidget(), original.data());
+        toggle->trigger();
+        QCOMPARE(tools->currentWidget(), original.data());
+    }
+
+    void editorKeepsNewLineShortcutWhenToolsHaveQuickActions() {
+        QTemporaryDir project;
+        const auto reset = qScopeGuard([cwd = QDir::currentPath()] { QDir::setCurrent(cwd); });
+        const QString filename = project.filePath("file.txt");
+        QFile file(filename);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("example");
+        file.close();
+        je::MainWindow window;
+        window.startWith(filename);
+        window.show();
+        auto* editor = window.findChild<je::CodeEditor*>();
+        QVERIFY(editor);
+        editor->setFocus();
+        QTRY_VERIFY(editor->hasFocus());
+        QTest::keyClick(editor, Qt::Key_Return, Qt::ControlModifier | Qt::AltModifier);
+        QCOMPARE(editor->toPlainText(), QString("\nexample"));
+        QVERIFY(!window.findChild<je::QuickOpenDialog*>());
     }
 
     void workspaceFollowsTabsAndRestoresPanels() {

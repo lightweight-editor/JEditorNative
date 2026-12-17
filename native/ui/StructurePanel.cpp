@@ -12,6 +12,7 @@
 #include <QIcon>
 #include <QPainter>
 #include <QPixmap>
+#include <QStyle>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -79,10 +80,18 @@ StructurePanel::StructurePanel(QWidget* parent)
     followButton_->setText(tr("Follow Caret"));
     followButton_->setCheckable(true);
     followButton_->setChecked(true);
-    auto* expandButton = new QToolButton(this);
-    expandButton->setText(tr("Expand All"));
-    auto* collapseButton = new QToolButton(this);
-    collapseButton->setText(tr("Collapse All"));
+    // 側欄共用各分頁的最小寬度，兩個樹狀操作只顯示圖示。
+    // Every side tab shares this minimum width. Keep the two tree controls compact.
+    const auto treeButton = [this](QStyle::StandardPixmap icon, const QString& label) {
+        auto* button = new QToolButton(this);
+        button->setIcon(style()->standardIcon(icon));
+        button->setAccessibleName(label);
+        button->setToolTip(label);
+        button->setAutoRaise(true);
+        return button;
+    };
+    auto* expandButton = treeButton(QStyle::SP_ArrowDown, tr("Expand All"));
+    auto* collapseButton = treeButton(QStyle::SP_ArrowUp, tr("Collapse All"));
     bar->addWidget(followButton_);
     bar->addStretch(1);
     bar->addWidget(expandButton);

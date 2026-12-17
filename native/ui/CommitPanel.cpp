@@ -20,6 +20,7 @@
 #include <QSaveFile>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStyle>
 #include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
@@ -177,7 +178,7 @@ void CommitPanel::buildUi() {
     message_->installEventFilter(this);
     layout->addWidget(splitter, 1);
     layout->addWidget(buildCommitRow());
-    for (QWidget* control : QList<QWidget*>{listActions_, options_, amend_, commitButton_, commitPushButton_}) {
+    for (QWidget* control : QList<QWidget*>{listActions_, options_, amend_, commitButton_, commitOptions_}) {
         control->installEventFilter(this);
     }
 }
@@ -202,20 +203,30 @@ QWidget* CommitPanel::buildCommitRow() {
     auto* row = new QWidget(this);
     amend_ = new QCheckBox(tr("Amend"), row);
     commitButton_ = new QPushButton(tr("Commit"), row);
-    commitPushButton_ = new QPushButton(tr("Commit and Push…"), row);
+    commitOptions_ = new QToolButton(row);
+    commitOptions_->setArrowType(Qt::DownArrow);
+    commitOptions_->setAccessibleName(tr("Commit and Push…"));
+    commitOptions_->setToolTip(tr("Commit and Push…"));
+    commitOptions_->setPopupMode(QToolButton::InstantPopup);
+    auto* options = new QMenu(commitOptions_);
+    options->addAction(tr("Commit and Push…"), this, [this] { commit(true); });
+    commitOptions_->setMenu(options);
     commitButton_->setObjectName("commitButton");
     commitButton_->setDefault(true);
     connect(commitButton_, &QPushButton::clicked, this, [this] { commit(false); });
-    connect(commitPushButton_, &QPushButton::clicked, this, [this] { commit(true); });
     auto* refresh = new QToolButton(row);
-    refresh->setText(tr("Refresh"));
+    refresh->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
+    refresh->setAccessibleName(tr("Refresh"));
+    refresh->setToolTip(tr("Refresh"));
     connect(refresh, &QToolButton::clicked, repository_, &GitRepository::scheduleRefresh);
     auto* layout = new QHBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(4);
     layout->addWidget(amend_);
     layout->addWidget(refresh);
     layout->addStretch(1);
     layout->addWidget(commitButton_);
-    layout->addWidget(commitPushButton_);
+    layout->addWidget(commitOptions_);
     return row;
 }
 

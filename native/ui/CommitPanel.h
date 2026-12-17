@@ -100,7 +100,7 @@ private:
     QPlainTextEdit* message_ = nullptr;
     QCheckBox* amend_ = nullptr;
     QPushButton* commitButton_ = nullptr;
-    QPushButton* commitPushButton_ = nullptr;
+    QToolButton* commitOptions_ = nullptr;
     ChangeLists lists_;
     QHash<QString, QString> drafts_;
     QString draftKey_;

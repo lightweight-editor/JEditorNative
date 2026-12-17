@@ -108,6 +108,12 @@ private:
     std::function<void()> onEditor(void (CodeEditor::*method)());
     std::function<void()> onLsp(void (EditorLsp::*method)());
     void showBottomPanel(QWidget* panel);
+    QWidget* activeToolTab() const;
+    void toggleToolTab();
+    void liftToolTab(QWidget* panel);
+    void dockToolTab(QWidget* panel, bool reveal);
+    void restoreToolTabs();
+    void showQuickToolActions();
     void toggleTerminal();
     void openPythonConsole();
 
@@ -242,6 +248,7 @@ private:
     QDockWidget* projectDock_ = nullptr;
     QDockWidget* bottomDock_ = nullptr;
     QTabWidget* bottomTabs_ = nullptr;
+    QList<QPointer<QWidget>> toolOrder_;
     LspManager* lsp_ = nullptr;
     FileIndex* fileIndex_ = nullptr;
     ProblemsPanel* problems_ = nullptr;

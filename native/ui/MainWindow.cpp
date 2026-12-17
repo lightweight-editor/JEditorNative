@@ -144,6 +144,7 @@ MainWindow::MainWindow(QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     tabs_ = new QTabWidget(central);
+    tabs_->setObjectName("EditorTabs");
     tabs_->setTabsClosable(true);
     tabs_->setMovable(true);
     tabs_->setDocumentMode(true);
@@ -462,7 +463,7 @@ void MainWindow::createRunMenu() {
     addAction(runMenu, tr("Run…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_F10), [this] { runPopup(); });
     addAction(runMenu, tr("Edit Configurations…"), QKeySequence(), [this] { editRunConfigs(); });
     addAction(runMenu, tr("Services"), QKeySequence(Qt::ALT | Qt::Key_8), [this] {
-        auto* services = bottomTabs_->findChild<ServicesPanel*>();
+        auto* services = findChild<ServicesPanel*>();
         if (!services) {
             services = new ServicesPanel(run_, tests_, bottomTabs_);
             bottomTabs_->addTab(services, tr("Services"));
@@ -571,6 +572,11 @@ void MainWindow::updateMemoryLabel() {
 }
 
 void MainWindow::showBottomPanel(QWidget* panel) {
+    if (tabs_->indexOf(panel) >= 0) {
+        tabs_->setCurrentWidget(panel);
+        panel->setFocus();
+        return;
+    }
     bottomDock_->show();
     bottomTabs_->setCurrentWidget(panel);
 }
@@ -987,6 +993,8 @@ void MainWindow::requestCloseTabs(const QList<CodeEditor*>& targets) {
 void MainWindow::closeTab(int index) {
     if (CodeEditor* editor = MarkdownPane::editorIn(tabs_->widget(index))) {
         requestCloseTabs({editor});
+    } else {
+        dockToolTab(tabs_->widget(index), true);
     }
 }
 

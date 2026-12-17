@@ -60,7 +60,7 @@ void MainWindow::createNavigationActions() {
         return actions;
     };
     hooks.showPanel = [this](QWidget* panel) {
-        if (bottomTabs_->indexOf(panel) < 0) {
+        if (bottomTabs_->indexOf(panel) < 0 && tabs_->indexOf(panel) < 0) {
             bottomTabs_->addTab(panel, panel->windowTitle().isEmpty() ? tr("Hierarchy") : panel->windowTitle());
         }
         showBottomPanel(panel);

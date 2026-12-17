@@ -106,6 +106,11 @@ pseudoconsole handles even when the launcher redirects its standard streams.
 in `AdaptiveStyle` (icon, toolbar, tab, indicator and scroll bar sizes derived from the UI font) and
 the fonts; widgets read colours at paint time or refresh on `themeChanged` / `editorFontChanged`.
 
+**Tool tabs.** Moving a tool between the bottom dock and the editor reparents the existing widget.
+`MainWindow` keeps the original tool order so closing a lifted tab returns it to the dock. A terminal
+or debugger keeps its session. The editor list, save prompts and tab limit only count code documents.
+A quick action captures its current panel and rejects a selection if that panel has since changed.
+
 **Process lifetimes.** A disappearing tab or dialog hands a running child to `retireProcess`, disconnecting
 callbacks to the old owner before a nonblocking kill. The event loop collects the finished child. A
 failed launch must leave both Run and Tests in the stopped state, including a synchronous Windows failure.

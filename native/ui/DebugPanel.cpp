@@ -19,7 +19,7 @@
 #include <QScrollBar>
 #include <QSplitter>
 #include <QTabWidget>
-#include <QToolButton>
+#include <QToolBar>
 #include <QShortcut>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -51,7 +51,7 @@ QString frameLabel(const DebugFrame& frame) {
 DebugPanel::DebugPanel(DebugSession* session, QWidget* parent)
     : QWidget(parent),
       session_(session),
-      toolbar_(new QHBoxLayout),
+      toolbar_(new QToolBar(this)),
       status_(new QLabel(this)),
       tabs_(new QTabWidget(this)),
       threads_(new QComboBox(this)),
@@ -59,9 +59,14 @@ DebugPanel::DebugPanel(DebugSession* session, QWidget* parent)
       variables_(new QTreeWidget(this)),
       console_(new QPlainTextEdit(this)),
       prompt_(new QLineEdit(this)) {
-    toolbar_->setContentsMargins(4, 2, 4, 2);
-    toolbar_->addStretch(1);
-    toolbar_->addWidget(status_);
+    // 窄視窗讓後面的動作進入延伸選單，保留偵錯狀態與編輯區空間。
+    // QToolBar moves excess actions into an overflow menu and leaves room for the status.
+    toolbar_->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    toolbar_->setMovable(false);
+    auto* controls = new QHBoxLayout;
+    controls->setContentsMargins(4, 2, 4, 2);
+    controls->addWidget(toolbar_, 1);
+    controls->addWidget(status_);
     tabs_->setDocumentMode(true);
     tabs_->addTab(createDebuggerTab(), tr("Debugger"));
     tabs_->addTab(createConsoleTab(), tr("Console"));
@@ -69,7 +74,7 @@ DebugPanel::DebugPanel(DebugSession* session, QWidget* parent)
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    layout->addLayout(toolbar_);
+    layout->addLayout(controls);
     layout->addWidget(tabs_, 1);
 
     connect(session_, &DebugSession::stateChanged, this, &DebugPanel::onStateChanged);
@@ -246,11 +251,7 @@ void DebugPanel::setVariableValue(QTreeWidgetItem* item) {
 }
 
 void DebugPanel::addToolbarAction(QAction* action) {
-    auto* button = new QToolButton(this);
-    button->setDefaultAction(action);
-    button->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    // 放在狀態文字前面（最後兩項是彈簧與狀態）/ Before the status text (the last two items are the stretch and the status).
-    toolbar_->insertWidget(toolbar_->count() - 2, button);
+    toolbar_->addAction(action);
 }
 
 void DebugPanel::focusConsole(const QString& expression) {
