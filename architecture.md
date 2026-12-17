@@ -59,11 +59,16 @@ reopens the project's files with their caret, scroll and folds.
 `DocumentChange` with UTF-16 positions → `SyntaxTree` (incremental reparse, changed ranges →
 rehighlight) and `EditorLsp` (`didChange`). Breakpoints and bookmarks shift with the edit; folds,
 Structure and usage highlights recompute on debounce timers; Git marks diff the editor text against
-the HEAD version in memory.
+the HEAD version in memory. The mirror maintains a text revision distinct from Qt formatting
+revisions. A worker can reject a stale document without reacting to syntax colouring.
 
 **Language features.** `EditorLsp` sends requests through `LspClient::request(method, params,
 context, handler)`; the handler is dropped if `context` (the tab) is gone. Workspace edits — from
-rename, code actions or the server's `workspace/applyEdit` — go to `MainWindow::applyWorkspaceEdit`.
+rename, code actions or the server's `workspace/applyEdit` — go to `ReplaceJob`. Unsupported resource
+operations and non-local URI edits are rejected. The server receives the outcome only after files finish.
+Workers validate UTF-16 ranges, preserve UTF-8 BOMs and original line endings and recheck hashes before
+committing. The GUI checks the editor identity, text revision and any specified LSP version before
+making an undoable change. Commits are atomic per file.
 
 **Run and debug.** A `RunConfig` (script, module or pytest; `.env`; parameters) becomes a
 `RunCommand` (`buildRunCommand`, adding content and source roots to `PYTHONPATH`, plus the Plots
@@ -76,11 +81,26 @@ handles command startup, input, exit, UTF-8 decoding, ANSI and progress lines fo
 queue retains recent output on overload and posts at most one wake-up. `ConsoleOutput` consumes small
 batches and limits visible history by characters as well as lines. Each test configuration has a separate
 tab and result file. Workers stream JUnit XML and filter all cases. The view inserts 128 tests at a time,
-in pages of 4,096. Services can stop one named run or test configuration without stopping another.
+in pages of 4,096. Services and the task menu can independently cancel runs and tests. A shared temporary
+directory lease keeps each report alive through process shutdown and background reading.
+
+**Coverage.** A `CoverageRun` observes one exact process and owns a fresh data file, including on rerun.
+The exporter uses the selected interpreter and environment. A worker reads up to 8 MiB of JSON and builds
+an indexed tree of up to 50,000 rows and a bounded map of gutter marks. The active `CoverageTreeModel`
+only formats requested cells. The panel retains the four most recent configurations and switches marks
+with the selection. A project switch retires outstanding jobs and clears the reports.
+
+**Inspections.** `InspectionRunner` starts one cancellable worker with a private event loop for local
+Python analysis and any requested Ruff or Pyright processes. It reads a ready file index or scans on
+the worker. Current-file checks use an editor snapshot when supported. Cancellation or an intervening
+edit invalidates the result. The Problems panel navigates file and notebook cell positions.
 
 **Terminal.** `TerminalPanel` starts shells lazily through `PtyProcess` (ConPTY, argument lists, the
-project's venv activated); a reader thread feeds `VtScreen`, and `TerminalWidget` repaints dirty rows
-on a coalescing timer.
+project's venv activated). Each session coordinates resize and termination off the UI thread. A reader
+feeds `VtScreen` and publishes coalesced snapshots with shared immutable scrollback. A separate writer
+drains a bounded input queue so a child waiting on output cannot block typing or closing a tab. Retired
+sessions have their own generation and are joined at application exit. The child receives its own
+pseudoconsole handles even when the launcher redirects its standard streams.
 
 **Appearance.** Feather is the default theme for new profiles. The activity bar reuses menu and dock actions. `ThemeManager` owns the UI theme, the editor colour scheme, the widget style wrapped
 in `AdaptiveStyle` (icon, toolbar, tab, indicator and scroll bar sizes derived from the UI font) and
@@ -111,6 +131,13 @@ and remote symbol and project text responses must match the exact query revision
 resolves references and previews on a worker, preferring the document mirrors for open files. It
 retains only snippets when scanning disk files. Both the Usages tree and quick popup use this service.
 Keyboard handling for the grouping and filtering menus is local to the Usages tree.
+
+**Large files and history.** From 128 KiB, two background readers decode files and compute line hashes.
+`LargeFileEditor` applies bounded text slices, yielding to the event loop between them. The shared
+64 MiB estimate for editable large documents counts text, byte buffers and line blocks. Inputs over
+4 MiB, 100,000 lines, 32,768 columns or the available budget use read-only pages. The retry action
+keeps the source location. Save All resumes dependent actions only after successful saves in the same
+workspace. A separate serial queue stores, prunes and reads local history in save order.
 
 **Notebook and database tools.** Opening an nbformat 4 file routes to `NotebookWindow` before text
 loading. One cell editor reuses its document, while the file model retains unknown JSON fields.

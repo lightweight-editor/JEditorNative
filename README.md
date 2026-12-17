@@ -34,7 +34,17 @@ Install tox, Sphinx, Twisted or Nose in the selected interpreter before running 
 
 Notebook editing works offline. Running cells uses `jupyter_client` and `ipykernel` in the selected Python environment. Opening a notebook never starts its code. The SQL tool uses Python's built-in SQLite support or `psycopg` 3 for PostgreSQL. Query tabs default to read-only and cap previews at 1,000 rows and 100 columns. These tools start their external processes on demand.
 
-Click the background task count in the status bar to see indexing, search and replacement progress or cancel an individual task. `Ctrl+Shift+F5` rebuilds the file index and refreshes Git status. Cancelling a multi-file replacement keeps changes already applied.
+Click the background task count in the status bar to follow or cancel an individual search, index,
+replacement, inspection, run, test or coverage job. `Ctrl+Shift+F5` rebuilds the file index and refreshes
+Git status. Cancelling a multi-file replacement keeps changes already applied.
+
+Files of 128 KiB or larger open in plain-text mode. The editor reads them on workers and displays them
+in small batches. Very long lines, dense files and files above the available editing budget use read-only
+pages. Close another large tab and retry to edit when there is space. The open-file limit is 50 MiB.
+
+Use `Ctrl+Alt+Shift+I` to run a named [inspection](docs/pycharm-inspections.md) and `Ctrl+Alt+Shift+H`
+to choose the current file's checks. The Coverage panel keeps the latest result for up to four
+configurations. Selecting a result also changes the editor's coverage marks.
 
 Use `Alt+8` to manage concurrent runs and tests, `F10` to switch between C/C++ headers and sources, and `Ctrl+Alt+Q` to toggle Markdown preview. In HTML, type `ul>li.item*2` on its own line and press `Tab`.
 

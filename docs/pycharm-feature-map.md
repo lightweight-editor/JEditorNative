@@ -18,7 +18,7 @@ mechanical, not from memory. The user's own keymap ("Windows Proper Redo") wins 
 | Area | PyCharm | JEditor Native |
 | --- | --- | --- |
 | Default keymap shortcuts | 398 | The baseline dump matched 272 keys and classified 101 contextual handlers and 25 gaps. Shared keys can invoke different commands. See the table for subsequent changes and scope. |
-| Python inspections | 114 | 92 mapped to optional basedpyright and ruff rules, with different coverage under bundled ty ([pycharm-inspections.md](pycharm-inspections.md)) |
+| Python inspections | 114 | 25 local checks (12 enabled by default), a picker for 100 Ruff and 38 Pyright codes, and live diagnostics from ty. The [rule map](pycharm-inspections.md) describes overlap and gaps. |
 | Python intentions (`Alt+Enter`) | 41 | 39 existing actions plus editable signature annotations (review object placeholders) and alias prompts for simple imports with server-provided highlights |
 | Refactorings | Rename, Change Signature, Move, Copy, Safe Delete, Extract Method, Introduce Variable / Constant / Field / Parameter, Inline, Pull Members Up / Push Members Down, Make Function from Method, Convert to Python Package / Module | Rename via LSP, signature changes, move, copy, safe delete, extract, introduce and inline. Pull Up and Push Down support ordinary methods in a single file with single inheritance. Make Function retains a bound class alias. Module conversion requires a single-file package and absolute imports. |
 | Run configurations | Python (script / module), Python tests (pytest, unittest, Nosetest, Twisted Trial, doctest), Python Docs, tox, Shell Script | Script, module, pytest, unittest, doctest, Python tests (autodetect), Nose, Trial, Sphinx docs and tox (Run console, modules installed separately). Shell scripts run with an explicit interpreter such as pwsh or bash. Debug, coverage and PyCharm XML import are unavailable for shell scripts. |
@@ -30,6 +30,7 @@ mechanical, not from memory. The user's own keymap ("Windows Proper Redo") wins 
 | --- | --- |
 | Project (`Alt+1`), Bookmarks (`Alt+2`), Find (`Alt+3`), Run (`Alt+4`), Debug (`Alt+5`), Problems (`Alt+6`), Structure (`Alt+7`), Git log (`Alt+9`), Commit (`Alt+0`), Terminal (`Alt+F12`), TODO, Python Console, Python Packages, Coverage, Tests | All present; Python Packages is Settings › Python Interpreter; Hierarchy, Plots, Usages and Log are extra windows |
 | Services (`Alt+8`) | Run and test status, concurrent configurations, individual cancellation, edit configurations. External services and deployments are pending. |
+| Coverage | Background export, line and branch marks, folder summary and four recent configurations. Parallel runs have separate data files. The report preview accepts up to 8 MiB and 50,000 tree rows. |
 | Database | Tools › Database opens separate SQLite and PostgreSQL consoles. Browse schema and tables, query, cancel, export CSV and explicitly confirm writes. SQLite uses the Python standard library. PostgreSQL needs psycopg 3. |
 | Notebooks | File › New Jupyter Notebook or open an .ipynb. Edit nbformat 4 cells, run one or all in a persistent Python kernel, stop the kernel, view Markdown, text and PNGs. Requires jupyter_client and ipykernel to run. Interactive widgets, HTML output and stdin are unsupported. |
 | Endpoints, Remote hosts | Pending. |
@@ -352,7 +353,7 @@ three ways:
 | Override Methods… (`OverrideMethods`) | Ctrl+O | ✓ Ctrl+O: 覆寫方法… |
 | Parameter Info (`ParameterInfo`) | Ctrl+P | ✓ Ctrl+P: 參數資訊 |
 | Paste from History… (`PasteMultiple`) | Ctrl+Shift+V / Ctrl+Shift+Ins | ✓ Ctrl+Shift+V: 從歷史記錄貼上… |
-| Configure Current File Analysis… (`PopupHector`) | Ctrl+Alt+Shift+H | — not applicable or not done (see notes) |
+| Configure Current File Analysis… (`PopupHector`) | Ctrl+Alt+Shift+H | ✓ Choose local rules, save the per-file profile and inspect |
 | Prev Parameter (`PrevParameter`) | Shift+Tab | ✓ handled inside the editor, list or popup (same keys) |
 | Previous Difference (`PreviousDiff`) | Shift+F7 | ✓ Shift+F7: 智慧逐步執行 |
 | Select Previous Tab in Multi-Editor File (`PreviousEditorTab`) | Alt+Shift+Left | ✓ Alt+Shift+Left: 上一個編輯器分頁 |
@@ -383,7 +384,7 @@ three ways:
 | Resume Program (`Resume`) | F9 | ✓ F9: 繼續執行程式 |
 | Run (`Run`) | Shift+F10 | ✓ Shift+F10: 執行選取的組態 |
 | RunClass (`RunClass`) | Ctrl+Shift+F10 | ✓ Ctrl+Shift+F10: 執行目前檔案 |
-| RunInspection (`RunInspection`) | Ctrl+Alt+Shift+I | — not applicable or not done (see notes) |
+| RunInspection (`RunInspection`) | Ctrl+Alt+Shift+I | ✓ Select an inspection by name or code, then run it on the current file or project |
 | Run to Cursor (`RunToCursor`) | Alt+F9 | ✓ Alt+F9: 執行至游標處 |
 | Safe Delete… (`SafeDelete`) | Alt+Del | ✓ Alt+Del: 安全刪除… |
 | Save All (`SaveAll`) | Ctrl+S | ✓ Ctrl+S: 儲存 |

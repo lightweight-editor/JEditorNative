@@ -25,3 +25,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261218-01 | 2026-12-18 | PyCharm 外掛的對應外掛、外掛市集、EditorConfig 與下載 Python | #done #plugins #pycharm #python |
 | U-20261218-02 | 2026-12-18 | 程式語言外掛與外掛倉庫 v1.1.0 | #done #plugins #languages |
 | U-20261218-03 | 2026-12-18 | 背景搜尋、差異比對、Notebook 與資料庫 | #done #pycharm #perf #database #notebooks |
+| U-20261218-04 | 2026-12-18 | 多工執行、背景讀寫、覆蓋率與 Python 檢查 | #done #pycharm #perf #terminal #coverage #lsp #python |
