@@ -1,0 +1,464 @@
+# PyCharm feature map
+
+繁中摘要：這份對照表依 PyCharm Community 的原始碼（`JetBrains/intellij-community`，commit `a07a8c3`）整理：
+平台與 Python 外掛註冊的 1120 個動作、預設鍵盤配置的 398 個快捷鍵、114 個 Python 檢查、41 個 Python 意圖動作，
+以及工具視窗、執行組態類型與設定頁。每一項標出 JEditor Native 的對應功能；預設鍵盤配置的 398 個快捷鍵中，
+268 個綁在相同按鍵上，101 個在編輯器、清單或彈出視窗裡以相同按鍵處理，29 個不適用（Java、建置、資料庫、
+變更清單等）或刻意不做，沒有遺漏。檢查的對應見 [pycharm-inspections.md](pycharm-inspections.md)。
+
+How it was made: the action, keymap, intention and inspection registrations were read from a sparse
+checkout of PyCharm Community's source (`platform/**/actions.xml`, `platform/platform-resources/src/keymaps/$default.xml`,
+`python/**/resources/*.xml`, the message bundles). JEditor Native's actions come from the real build:
+`JEDITOR_DUMP_ACTIONS=<file>` writes every menu action and its shortcuts, so the comparison below is
+mechanical, not from memory. The user's own keymap ("Windows Proper Redo") wins where it differs:
+`Ctrl+Y` redoes and Delete Line is unbound.
+
+## Summary
+
+| Area | PyCharm | JEditor Native |
+| --- | --- | --- |
+| Default keymap shortcuts | 398 | 268 on the same keys, 101 handled inside the editor, lists or popups on the same keys, 29 not applicable (table below) |
+| Python inspections | 114 | 92 through basedpyright and ruff ([pycharm-inspections.md](pycharm-inspections.md)) |
+| Python intentions (`Alt+Enter`) | 41 | 39; not done: annotate a whole signature's types, add an import alias (needs inline rename) |
+| Refactorings | Rename, Change Signature, Move, Copy, Safe Delete, Extract Method, Introduce Variable / Constant / Field / Parameter, Inline, Pull Members Up / Push Members Down, Make Function from Method, Convert to Python Package / Module | All but Pull Up / Push Down, Make Function from Method and Convert to Package / Module (rope; Rename through the language server, modules through rope) |
+| Run configurations | Python (script / module), Python tests (pytest, unittest, Nosetest, Twisted Trial, doctest), Python Docs, tox, Shell Script | Script, module, pytest, unittest, doctest, Python tests (autodetect); not: Nose, Trial, Sphinx docs, tox, shell scripts |
+| Debugger | Breakpoints (conditions, hit counts, log, temporary), stepping incl. Smart Step Into, Run to Cursor, frames, variables, watches, Evaluate, exception breakpoints, attach to process | All of these through debugpy; Force Step Into / Over behave like Step Into / Over (debugpy cannot ignore justMyCode per request) |
+
+## Tool windows
+
+| PyCharm | JEditor Native |
+| --- | --- |
+| Project (`Alt+1`), Bookmarks (`Alt+2`), Find (`Alt+3`), Run (`Alt+4`), Debug (`Alt+5`), Problems (`Alt+6`), Structure (`Alt+7`), Git log (`Alt+9`), Commit (`Alt+0`), Terminal (`Alt+F12`), TODO, Python Console, Python Packages, Coverage, Tests | All present; Python Packages is Settings › Python Interpreter; Hierarchy, Plots, Usages and Log are extra windows |
+| Services (`Alt+8`), Database, Endpoints, Notebooks, Remote hosts | Not done (Pro or out of scope) |
+
+## Editor
+
+Done: Tree-sitter and regex highlighting for 21 languages, completion, parameter info, quick
+documentation, inlay hints, usages highlighting, multiple carets and column selection, Extend /
+Shrink Selection, code folding (syntax, LSP, indentation, `# region` custom regions), live templates
+and postfix templates, Surround With / Unwrap, Complete Current Statement, split editors, breadcrumbs,
+sticky lines, right margin and visual guides, indent guides, whitespace, soft wraps, run markers in the
+gutter, Git change markers and blame, breakpoints and bookmarks in the gutter, coverage colours,
+Markdown preview, Local History, scratch files, file templates, encodings and line separators,
+reload on external change, auto-save, indent to caret on paste, paste from history, macros.
+
+Not done: spelling checks, language injection, Emmet, the Jupyter editor, code vision (usage counts
+above definitions), minimap (not in PyCharm either).
+
+## Settings pages
+
+General, Appearance (themes, colour schemes, widget style, fonts, UI scale), Editor (display options),
+Code Style and Templates, Keymap, Python Interpreter (packages), Python Integrated Tools, Languages
+(servers), Run and Terminal, Version Control, Plugins. PyCharm's settings without counterpart: Project
+Structure content roots (the project root and `src` are used), Database, Docker, Remote interpreters.
+
+## Deliberately left out
+
+- QtWebEngine, QtNetwork and QML are not linked (memory), so there is no embedded browser, no AI
+  assistant in the editor and no remote development.
+- Pro-only features (Django, Flask, FastAPI, databases, Jupyter, profiler, remote interpreters) and
+  JVM tools (compile, Java refactorings, NuGet).
+- IntelliJ changelists: Git staging is used instead.
+
+## Default keymap, action by action
+
+| PyCharm action | Default keys | JEditor Native |
+| --- | --- | --- |
+| Copy (`$Copy`) | Ctrl+C / Ctrl+Ins | ✓ handled inside the editor, list or popup (same keys) |
+| Cut (`$Cut`) | Ctrl+X / Shift+Del | ✓ handled inside the editor, list or popup (same keys) |
+| Delete (`$Delete`) | Del | ✓ handled inside the editor, list or popup (same keys) |
+| Paste (`$Paste`) | Ctrl+V / Shift+Ins | ✓ handled inside the editor, list or popup (same keys) |
+| Redo (`$Redo`) | Ctrl+Shift+Z / Alt+Shift+Backspace | ✓ Ctrl+Shift+Z: 重做 |
+| Select All (`$SelectAll`) | Ctrl+A | ✓ handled inside the editor, list or popup (same keys) |
+| Undo (`$Undo`) | Ctrl+Z / Alt+Backspace | ✓ Ctrl+Z: 復原 |
+| ActivateBookmarksToolWindow (`ActivateBookmarksToolWindow`) | Alt+2 | ✓ Alt+2: 書籤 |
+| ActivateCommitToolWindow (`ActivateCommitToolWindow`) | Alt+0 | ✓ Alt+0: 提交工具視窗 |
+| ActivateDebugToolWindow (`ActivateDebugToolWindow`) | Alt+5 | ✓ Alt+5: 偵錯 |
+| Find (`ActivateFindToolWindow`) | Alt+3 | ✓ Alt+3: 尋找 |
+| ActivateNuGetToolWindow (`ActivateNuGetToolWindow`) | Alt+Shift+7 | — not applicable or not done (see notes) |
+| ActivateProblemsViewToolWindow (`ActivateProblemsViewToolWindow`) | Alt+6 | ✓ Alt+6: 問題 |
+| ActivateProjectToolWindow (`ActivateProjectToolWindow`) | Alt+1 | ✓ Alt+1: JEditorNative |
+| Run (`ActivateRunToolWindow`) | Alt+4 | ✓ Alt+4: 執行 |
+| ActivateServicesToolWindow (`ActivateServicesToolWindow`) | Alt+8 | — not applicable or not done (see notes) |
+| ActivateStructureToolWindow (`ActivateStructureToolWindow`) | Alt+7 | ✓ Alt+7: 結構 |
+| ActivateTerminalToolWindow (`ActivateTerminalToolWindow`) | Alt+F12 | ✓ Alt+F12: 終端機 |
+| ActivateUnitTestsToolWindow (`ActivateUnitTestsToolWindow`) | Alt+Shift+8 | ✓ Alt+Shift+8: 測試 |
+| ActivateVersionControlToolWindow (`ActivateVersionControlToolWindow`) | Alt+9 | ✓ Alt+9: Git 記錄 |
+| Auto-Indent Lines (`AutoIndentLines`) | Ctrl+Alt+I | ✓ Ctrl+Alt+I: 自動縮排行 |
+| Back (`Back`) | Ctrl+Alt+Left | ✓ Ctrl+Alt+Left: 返回 |
+| Jump Outside Current Bracket/Quote (`BraceOrQuoteOut`) | Tab | ✓ handled inside the editor, list or popup (same keys) |
+| Call Hierarchy (`CallHierarchy`) | Ctrl+Alt+H | ✓ Ctrl+Alt+H: 呼叫階層 |
+| Change Signature… (`ChangeSignature`) | Ctrl+F6 | ✓ Ctrl+F6: 變更簽章… |
+| Type Migration… (`ChangeTypeSignature`) | Ctrl+Shift+F6 | — not applicable or not done (see notes) |
+| Directory (`ChangesView.GroupBy.Directory`) | Ctrl+Alt+P | ✓ Ctrl+Alt+P: 引入參數… |
+| Module (`ChangesView.GroupBy.Module`) | Ctrl+Alt+M | ✓ Ctrl+Alt+M: 擷取方法… |
+| Move to Another Changelist… (`ChangesView.Move`) | Alt+Shift+M | — not applicable or not done (see notes) |
+| Edit Changelist… (`ChangesView.Rename`) | F2 / Shift+F6 | ✓ F2: 下一個醒目提示的錯誤; Shift+F6: 重新命名… |
+| Rollback… (`ChangesView.Revert`) | Ctrl+Alt+Z | ✓ Ctrl+Alt+Z: 還原檔案… |
+| Set Active Changelist (`ChangesView.SetDefault`) | Ctrl+Space | — not applicable or not done (see notes) |
+| Show Commit Options (`ChangesView.ShowCommitOptions`) | Ctrl+O | ✓ Ctrl+O: 覆寫方法… |
+| Debug… (`ChooseDebugConfiguration`) | Alt+Shift+F9 | ✓ Alt+Shift+F9: 偵錯… |
+| Run… (`ChooseRunConfiguration`) | Alt+Shift+F10 | ✓ Alt+Shift+F10: 執行… |
+| Second Basic Completion (`ClassNameCompletion`) | Ctrl+Alt+Space | ✓ Ctrl+Alt+Space: 第二次基本補全 |
+| Close Active Tab (`CloseActiveTab`) | Ctrl+Shift+F4 | ✓ Ctrl+Shift+F4: 關閉使用中的分頁 |
+| Close Tab (`CloseContent`) | Ctrl+F4 | ✓ Ctrl+F4: 關閉分頁 |
+| Close Got It Tooltip (`CloseGotItTooltip`) | Esc | ✓ handled inside the editor, list or popup (same keys) |
+| Basic (`CodeCompletion`) | Ctrl+Space | ✓ handled inside the editor, list or popup (same keys) |
+| Go to Next Toolbar Menu (`CodeFloatingToolbar.GotoNextMenu`) | Tab | ✓ handled inside the editor, list or popup (same keys) |
+| Go to Previous Toolbar Menu (`CodeFloatingToolbar.GotoPrevMenu`) | Shift+Tab | ✓ handled inside the editor, list or popup (same keys) |
+| Inspect Code with Editor Settings (`CodeInspection.OnEditor`) | Alt+Shift+I | ✓ Alt+Shift+I: 檢查程式碼… |
+| Collapse All (`CollapseAll`) | Ctrl+- / Ctrl+- | ✓ Ctrl+-: 摺疊; Ctrl+-: 摺疊 |
+| Collapse All (`CollapseAllRegions`) | Ctrl+Shift+- / Ctrl+Shift+- | ✓ Ctrl+Shift+-: 全部摺疊; Ctrl+Shift+-: 全部摺疊 |
+| Fold Code Block (`CollapseBlock`) | Ctrl+Shift+. | ✓ Ctrl+Shift+.: 摺疊程式碼區塊 |
+| Collapse Component (`CollapseExpandableComponent`) | Shift+Return / Ctrl+- / Ctrl+- | ✓ Ctrl+-: 摺疊; Ctrl+-: 摺疊 |
+| Collapse (`CollapseRegion`) | Ctrl+- / Ctrl+- | ✓ Ctrl+-: 摺疊; Ctrl+-: 摺疊 |
+| Collapse Recursively (`CollapseRegionRecursively`) | Ctrl+Alt+- / Ctrl+Alt+- | ✓ Ctrl+Alt+-: 遞迴摺疊; Ctrl+Alt+-: 遞迴摺疊 |
+| Fold Selection / Remove Region (`CollapseSelection`) | Ctrl+. | ✓ Ctrl+.: 摺疊選取範圍 |
+| Collapse Tree Node (`CollapseTreeNode`) | - | ✓ handled inside the editor, list or popup (same keys) |
+| Comment with Block Comment (`CommentByBlockComment`) | Ctrl+Shift+/ / Ctrl+Shift+/ | ✓ Ctrl+Shift+/: 以區塊註解加上註解; Ctrl+Shift+/: 以區塊註解加上註解 |
+| Comment with Line Comment (`CommentByLineComment`) | Ctrl+/ / Ctrl+/ | ✓ Ctrl+/: 以行註解加上註解; Ctrl+/: 以行註解加上註解 |
+| Compare with Same Repository Version (`Compare.SameVersion`) | Ctrl+D | ✓ Ctrl+D: 重複行或選取範圍 |
+| Compare Files (`CompareTwoFiles`) | Ctrl+D | ✓ Ctrl+D: 重複行或選取範圍 |
+| Rebuild (`Compile`) | Ctrl+Shift+F9 | ✓ Ctrl+Shift+F9: 偵錯目前檔案 |
+| Build Project (`CompileDirty`) | Ctrl+F9 | — not applicable or not done (see notes) |
+| Execute Current Statement in Console (`Console.Execute`) | Return | ✓ handled inside the editor, list or popup (same keys) |
+| Execute Current Statement in Multiline Console (`Console.Execute.Multiline`) | Ctrl+Return | ✓ handled inside the editor, list or popup (same keys) |
+| Browse Query History (`Console.History.Browse`) | Ctrl+Alt+E | ✓ handled inside the editor, list or popup (same keys) |
+| Open Console (`Console.Open`) | Ctrl+Shift+F10 | ✓ Ctrl+Shift+F10: 執行目前檔案 |
+| Context Help (`ContextHelp`) | F1 | ✓ F1: 內容說明 |
+| Copy… (`CopyElement`) | F5 | ✓ handled inside the editor, list or popup (same keys) |
+| Copy Paths (`CopyPaths`) | Ctrl+Shift+C | ✓ Ctrl+Shift+C: 複製絕對路徑 |
+| Copy Reference (`CopyReference`) | Ctrl+Alt+Shift+C | ✓ Ctrl+Alt+Shift+C: 複製路徑/參考… |
+| Debug (`Debug`) | Shift+F9 | ✓ Shift+F9: 偵錯選取的組態 |
+| Accept Left Side (`Diff.ApplyLeftSide`) | Ctrl+Alt+R | — not applicable or not done (see notes) |
+| Accept Right Side (`Diff.ApplyRightSide`) | Ctrl+Alt+A | ✓ Ctrl+Alt+A: 將檔案加入 VCS |
+| Select Opposite Diff Pane (`Diff.FocusOppositePane`) | Ctrl+Shift+Tab | — not applicable or not done (see notes) |
+| Compare Next File (`Diff.NextChange`) | Alt+Shift+Right | ✓ Alt+Shift+Right: 下一個編輯器分頁 |
+| Compare Previous File (`Diff.PrevChange`) | Alt+Shift+Left | ✓ Alt+Shift+Left: 上一個編輯器分頁 |
+| Show Diff (`Diff.ShowDiff`) | Ctrl+D | ✓ Ctrl+D: 重複行或選取範圍 |
+| Show Diff Settings Popup… (`Diff.ShowSettingsPopup`) | Ctrl+Shift+D | — not applicable or not done (see notes) |
+| Synchronize Selected (`DirDiffMenu.SynchronizeDiff`) | Return | — not applicable or not done (see notes) |
+| Synchronize All (`DirDiffMenu.SynchronizeDiff.All`) | Ctrl+Return | — not applicable or not done (see notes) |
+| Dump Lookup Element Weights to Log (`DumpLookupElementWeights`) | Ctrl+Alt+Shift+W | — not applicable or not done (see notes) |
+| DuplicatesForm.SendToLeft (`DuplicatesForm.SendToLeft`) | Ctrl+1 | ✓ Ctrl+1: 書籤 1 |
+| DuplicatesForm.SendToRight (`DuplicatesForm.SendToRight`) | Ctrl+2 | ✓ Ctrl+2: 書籤 2 |
+| Edit Breakpoint (`EditBreakpoint`) | Ctrl+Shift+F8 | ✓ Ctrl+Shift+F8: 檢視中斷點… |
+| Jump to Source (`EditSource`) | F4 | ✓ F4: 跳至原始碼 |
+| Open Tab in New Window (`EditSourceInNewWindow`) | Shift+F4 | ✓ Shift+F4: 在新視窗中開啟 |
+| Add Carets to Ends of Selected Lines (`EditorAddCaretPerSelectedLine`) | Alt+Shift+G | ✓ Alt+Shift+G: 在選取行的結尾加入游標 |
+| Backspace (`EditorBackSpace`) | Backspace / Shift+Backspace | ✓ handled inside the editor, list or popup (same keys) |
+| Choose Lookup Item (`EditorChooseLookupItem`) | Return | ✓ handled inside the editor, list or popup (same keys) |
+| Choose Lookup Item and Insert Dot (`EditorChooseLookupItemDot`) | Ctrl+. | ✓ Ctrl+.: 摺疊選取範圍 |
+| Choose Lookup Item Replace (`EditorChooseLookupItemReplace`) | Tab | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Code Block End (`EditorCodeBlockEnd`) | Ctrl+] | ✓ Ctrl+]: 將游標移至程式碼區塊結尾 |
+| Move Caret to Code Block End with Selection (`EditorCodeBlockEndWithSelection`) | Ctrl+Shift+] | ✓ Ctrl+Shift+]: 選取至程式碼區塊結尾 |
+| Move Caret to Code Block Start (`EditorCodeBlockStart`) | Ctrl+[ | ✓ Ctrl+[: 將游標移至程式碼區塊開頭 |
+| Move Caret to Code Block Start with Selection (`EditorCodeBlockStartWithSelection`) | Ctrl+Shift+[ | ✓ Ctrl+Shift+[: 選取至程式碼區塊開頭 |
+| Complete Current Statement (`EditorCompleteStatement`) | Ctrl+Shift+Return | ✓ Ctrl+Shift+Return: 完成目前陳述式 |
+| Context Info (`EditorContextInfo`) | Alt+Q | ✓ Alt+Q: 內容資訊 |
+| Decrease Font Size in All Editors (`EditorDecreaseFontSizeGlobal`) | Alt+Shift+, | ✓ Alt+Shift+,: 縮小 |
+| Delete Line (`EditorDeleteLine`) | Ctrl+Y | ✓ Ctrl+Y: 重做 |
+| Delete to Word End (`EditorDeleteToWordEnd`) | Ctrl+Del | ✓ handled inside the editor, list or popup (same keys) |
+| Delete to Word Start (`EditorDeleteToWordStart`) | Ctrl+Backspace | ✓ handled inside the editor, list or popup (same keys) |
+| Down (`EditorDown`) | Down | ✓ handled inside the editor, list or popup (same keys) |
+| Down with Selection (`EditorDownWithSelection`) | Shift+Down | ✓ handled inside the editor, list or popup (same keys) |
+| Duplicate Line or Selection (`EditorDuplicate`) | Ctrl+D | ✓ Ctrl+D: 重複行或選取範圍 |
+| Enter (`EditorEnter`) | Return | ✓ handled inside the editor, list or popup (same keys) |
+| Escape (`EditorEscape`) | Esc | ✓ handled inside the editor, list or popup (same keys) |
+| Focus Gutter (Accessibility) (`EditorFocusGutter`) | Alt+Shift+6 | ✓ handled inside the editor, list or popup (same keys) |
+| Increase Font Size in All Editors (`EditorIncreaseFontSizeGlobal`) | Alt+Shift+. | ✓ Alt+Shift+.: 放大 |
+| Indent Selection (`EditorIndentSelection`) | Tab | ✓ handled inside the editor, list or popup (same keys) |
+| Join Lines (`EditorJoinLines`) | Ctrl+Shift+J | ✓ Ctrl+Shift+J: 合併行 |
+| Left (`EditorLeft`) | Left | ✓ handled inside the editor, list or popup (same keys) |
+| Left with Selection (`EditorLeftWithSelection`) | Shift+Left | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Line End (`EditorLineEnd`) | End | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Line End with Selection (`EditorLineEndWithSelection`) | Shift+End | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Line Start (`EditorLineStart`) | Home | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Line Start with Selection (`EditorLineStartWithSelection`) | Shift+Home | ✓ handled inside the editor, list or popup (same keys) |
+| Lookup Down (`EditorLookupDown`) | Ctrl+Down | ✓ handled inside the editor, list or popup (same keys) |
+| Lookup Up (`EditorLookupUp`) | Ctrl+Up | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Matching Brace (`EditorMatchBrace`) | Ctrl+Shift+M | ✓ Ctrl+Shift+M: 將游標移至對應的括號 |
+| Move Caret to Page Bottom (`EditorMoveToPageBottom`) | Ctrl+PgDown | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Page Bottom with Selection (`EditorMoveToPageBottomWithSelection`) | Ctrl+Shift+PgDown | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Page Top (`EditorMoveToPageTop`) | Ctrl+PgUp | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Page Top with Selection (`EditorMoveToPageTopWithSelection`) | Ctrl+Shift+PgUp | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Next Word (`EditorNextWord`) | Ctrl+Right | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Next Word with Selection (`EditorNextWordWithSelection`) | Ctrl+Shift+Right | ✓ handled inside the editor, list or popup (same keys) |
+| Page Down (`EditorPageDown`) | PgDown | ✓ handled inside the editor, list or popup (same keys) |
+| Page Down with Selection (`EditorPageDownWithSelection`) | Shift+PgDown | ✓ handled inside the editor, list or popup (same keys) |
+| Page Up (`EditorPageUp`) | PgUp | ✓ handled inside the editor, list or popup (same keys) |
+| Page Up with Selection (`EditorPageUpWithSelection`) | Shift+PgUp | ✓ handled inside the editor, list or popup (same keys) |
+| Paste as Plain Text (`EditorPasteSimple`) | Ctrl+Alt+Shift+V | ✓ Ctrl+Alt+Shift+V: 以純文字貼上 |
+| Move Caret to Previous Word (`EditorPreviousWord`) | Ctrl+Left | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Previous Word with Selection (`EditorPreviousWordWithSelection`) | Ctrl+Shift+Left | ✓ handled inside the editor, list or popup (same keys) |
+| Right (`EditorRight`) | Right | ✓ handled inside the editor, list or popup (same keys) |
+| Right with Selection (`EditorRightWithSelection`) | Shift+Right | ✓ handled inside the editor, list or popup (same keys) |
+| Scroll Down (`EditorScrollDown`) | Ctrl+Down | ✓ handled inside the editor, list or popup (same keys) |
+| Scroll to Center (`EditorScrollToCenter`) | Ctrl+M | ✓ handled inside the editor, list or popup (same keys) |
+| Scroll Up (`EditorScrollUp`) | Ctrl+Up | ✓ handled inside the editor, list or popup (same keys) |
+| Extend Selection (`EditorSelectWord`) | Ctrl+W | ✓ Ctrl+W: 擴大選取範圍 |
+| Show Gutter Icon Tooltip (Accessibility) (`EditorShowGutterIconTooltip`) | Alt+Shift+6 | ✓ handled inside the editor, list or popup (same keys) |
+| Split Line (`EditorSplitLine`) | Ctrl+Return | ✓ handled inside the editor, list or popup (same keys) |
+| Start New Line (`EditorStartNewLine`) | Shift+Return | ✓ handled inside the editor, list or popup (same keys) |
+| Start New Line Before Current (`EditorStartNewLineBefore`) | Ctrl+Alt+Return | ✓ handled inside the editor, list or popup (same keys) |
+| Tab (`EditorTab`) | Tab | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Text End (`EditorTextEnd`) | Ctrl+End | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Text End with Selection (`EditorTextEndWithSelection`) | Ctrl+Shift+End | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Text Start (`EditorTextStart`) | Ctrl+Home | ✓ handled inside the editor, list or popup (same keys) |
+| Move Caret to Text Start with Selection (`EditorTextStartWithSelection`) | Ctrl+Shift+Home | ✓ handled inside the editor, list or popup (same keys) |
+| Toggle Case (`EditorToggleCase`) | Ctrl+Shift+U | ✓ Ctrl+Shift+U: 切換大小寫 |
+| Column Selection Mode (`EditorToggleColumnMode`) | Alt+Shift+Ins | ✓ Alt+Shift+Ins: 欄選取模式 |
+| Toggle Insert/Overwrite (`EditorToggleInsertState`) | Ins | ✓ handled inside the editor, list or popup (same keys) |
+| Shrink Selection (`EditorUnSelectWord`) | Ctrl+Shift+W | ✓ Ctrl+Shift+W: 縮小選取範圍 |
+| Unindent Line or Selection (`EditorUnindentSelection`) | Shift+Tab | ✓ handled inside the editor, list or popup (same keys) |
+| Up (`EditorUp`) | Up | ✓ handled inside the editor, list or popup (same keys) |
+| Up with Selection (`EditorUpWithSelection`) | Shift+Up | ✓ handled inside the editor, list or popup (same keys) |
+| Evaluate Expression… (`EvaluateExpression`) | Alt+F8 | ✓ Alt+F8: 評估運算式… |
+| Expand All (`ExpandAll`) | Ctrl++ / Ctrl+= | ✓ Ctrl+=: 展開 |
+| Expand All (`ExpandAllRegions`) | Ctrl+Shift++ / Ctrl+Shift+= | ✓ Ctrl+Shift++: 全部展開 |
+| 1 (`ExpandAllToLevel1`) | Ctrl+Shift+* / Ctrl+Shift+* | ✓ handled inside the editor, list or popup (same keys) |
+| 2 (`ExpandAllToLevel2`) | Ctrl+Shift+* / Ctrl+Shift+* | ✓ handled inside the editor, list or popup (same keys) |
+| 3 (`ExpandAllToLevel3`) | Ctrl+Shift+* / Ctrl+Shift+* | ✓ handled inside the editor, list or popup (same keys) |
+| 4 (`ExpandAllToLevel4`) | Ctrl+Shift+* / Ctrl+Shift+* | ✓ handled inside the editor, list or popup (same keys) |
+| 5 (`ExpandAllToLevel5`) | Ctrl+Shift+* / Ctrl+Shift+* | ✓ handled inside the editor, list or popup (same keys) |
+| Expand Component (`ExpandExpandableComponent`) | Shift+Return / Ctrl++ / Ctrl+= | ✓ Ctrl+=: 展開 |
+| Expand Live Template by Tab (`ExpandLiveTemplateByTab`) | Tab | ✓ handled inside the editor, list or popup (same keys) |
+| Expand (`ExpandRegion`) | Ctrl++ / Ctrl+= | ✓ Ctrl+=: 展開 |
+| Expand Recursively (`ExpandRegionRecursively`) | Ctrl+Alt++ / Ctrl+Alt+= | ✓ Ctrl+Alt+=: 遞迴展開 |
+| 1 (`ExpandToLevel1`) | Ctrl+* / Ctrl+* | ✓ handled inside the editor, list or popup (same keys) |
+| 2 (`ExpandToLevel2`) | Ctrl+* / Ctrl+* | ✓ handled inside the editor, list or popup (same keys) |
+| 3 (`ExpandToLevel3`) | Ctrl+* / Ctrl+* | ✓ handled inside the editor, list or popup (same keys) |
+| 4 (`ExpandToLevel4`) | Ctrl+* / Ctrl+* | ✓ handled inside the editor, list or popup (same keys) |
+| 5 (`ExpandToLevel5`) | Ctrl+* / Ctrl+* | ✓ handled inside the editor, list or popup (same keys) |
+| Expand Tree Node (`ExpandTreeNode`) | + | ✓ handled inside the editor, list or popup (same keys) |
+| Export to Text File (`ExportToTextFile`) | Alt+O | ✓ Alt+O: 匯出至文字檔… |
+| Type Info (`ExpressionTypeInfo`) | Ctrl+Shift+P | ✓ Ctrl+Shift+P: 型別資訊 |
+| External Documentation (`ExternalJavaDoc`) | Shift+F1 | ✓ Shift+F1: 外部文件 |
+| Extract Method… (`ExtractMethod`) | Ctrl+Alt+M | ✓ Ctrl+Alt+M: 擷取方法… |
+| Parent Directory (`FileChooser.GoToParent`) | Backspace | ✓ handled inside the editor, list or popup (same keys) |
+| Root Directory (`FileChooser.GoToRoot`) | Ctrl+\ | ✓ handled inside the editor, list or popup (same keys) |
+| Desktop Directory (`FileChooser.GotoDesktop`) | Ctrl+D | ✓ Ctrl+D: 重複行或選取範圍 |
+| Home Directory (`FileChooser.GotoHome`) | Ctrl+1 | ✓ Ctrl+1: 書籤 1 |
+| Module Directory (`FileChooser.GotoModule`) | Ctrl+3 | ✓ Ctrl+3: 書籤 3 |
+| Project Directory (`FileChooser.GotoProject`) | Ctrl+2 | ✓ Ctrl+2: 書籤 2 |
+| New Directory… (`FileChooser.NewFolder`) | Alt+Ins / Ctrl+N | ✓ Alt+Ins: 產生…; Ctrl+N: 前往類別… |
+| Show/Hide Path Input Field (`FileChooser.TogglePathBar`) | Ctrl+P | ✓ Ctrl+P: 參數資訊 |
+| File Structure (`FileStructurePopup`) | Ctrl+F12 | ✓ Ctrl+F12: 檔案結構… |
+| Find… (`Find`) | Ctrl+F / Alt+F3 | ✓ Ctrl+F: 尋找… |
+| Find in Files… (`FindInPath`) | Ctrl+Shift+F | ✓ Ctrl+Shift+F: 在檔案中尋找… |
+| Find Next / Move to Next Occurrence (`FindNext`) | F3 / Ctrl+L | ✓ F3: 尋找下一個 |
+| Previous Occurrence of the Word at Caret (`FindPrevWordAtCaret`) | Ctrl+Shift+F3 | ✓ Ctrl+Shift+F3: 游標處單字的上一個相符項目 |
+| Find Previous / Move to Previous Occurrence (`FindPrevious`) | Shift+F3 / Ctrl+Shift+L | ✓ Shift+F3: 尋找上一個 |
+| Find Usages (`FindUsages`) | Alt+F7 | ✓ Alt+F7: 尋找使用處 |
+| Find Usages in File (`FindUsagesInFile`) | Ctrl+F7 | ✓ Ctrl+F7: 在檔案中尋找使用處 |
+| Next Occurrence of the Word at Caret (`FindWordAtCaret`) | Ctrl+F3 | ✓ Ctrl+F3: 游標處單字的下一個相符項目 |
+| Focus Editor (`FocusEditor`) | Esc | ✓ handled inside the editor, list or popup (same keys) |
+| Force Refresh (`ForceRefresh`) | Ctrl+Shift+F5 | — not applicable or not done (see notes) |
+| Force Run to Cursor (`ForceRunToCursor`) | Ctrl+Alt+F9 | ✓ Ctrl+Alt+F9: 強制執行至游標處 |
+| Force Step Into (`ForceStepInto`) | Alt+Shift+F7 | ✓ Alt+Shift+F7: 強制逐步執行 |
+| Force Step Over (`ForceStepOver`) | Alt+Shift+F8 | ✓ Alt+Shift+F8: 強制不進入函式 |
+| Forward (`Forward`) | Ctrl+Alt+Right | ✓ Ctrl+Alt+Right: 前進 |
+| Fully Expand Tree Node (`FullyExpandTreeNode`) | * | ✓ handled inside the editor, list or popup (same keys) |
+| Generate… (`Generate`) | Alt+Ins | ✓ Alt+Ins: 產生… |
+| Git.CreateNewBranch (`Git.CreateNewBranch`) | Ctrl+Alt+N | ✓ Ctrl+Alt+N: 內嵌… |
+| Git.New.Branch.In.Log (`Git.New.Branch.In.Log`) | Ctrl+Alt+N | ✓ Ctrl+Alt+N: 內嵌… |
+| Git.Rename.Local.Branch (`Git.Rename.Local.Branch`) | F2 / Shift+F6 | ✓ F2: 下一個醒目提示的錯誤; Shift+F6: 重新命名… |
+| Git.Reword.Commit (`Git.Reword.Commit`) | F2 / Shift+F6 | ✓ F2: 下一個醒目提示的錯誤; Shift+F6: 重新命名… |
+| Find Action… (`GotoAction`) | Ctrl+Shift+A | ✓ Ctrl+Shift+A: 尋找動作… |
+| GotoBookmark0 (`GotoBookmark0`) | Ctrl+0 | ✓ Ctrl+0: 書籤 0 |
+| GotoBookmark1 (`GotoBookmark1`) | Ctrl+1 | ✓ Ctrl+1: 書籤 1 |
+| GotoBookmark2 (`GotoBookmark2`) | Ctrl+2 | ✓ Ctrl+2: 書籤 2 |
+| GotoBookmark3 (`GotoBookmark3`) | Ctrl+3 | ✓ Ctrl+3: 書籤 3 |
+| GotoBookmark4 (`GotoBookmark4`) | Ctrl+4 | ✓ Ctrl+4: 書籤 4 |
+| GotoBookmark5 (`GotoBookmark5`) | Ctrl+5 | ✓ Ctrl+5: 書籤 5 |
+| GotoBookmark6 (`GotoBookmark6`) | Ctrl+6 | ✓ Ctrl+6: 書籤 6 |
+| GotoBookmark7 (`GotoBookmark7`) | Ctrl+7 | ✓ Ctrl+7: 書籤 7 |
+| GotoBookmark8 (`GotoBookmark8`) | Ctrl+8 | ✓ Ctrl+8: 書籤 8 |
+| GotoBookmark9 (`GotoBookmark9`) | Ctrl+9 | ✓ Ctrl+9: 書籤 9 |
+| Go to Class… (`GotoClass`) | Ctrl+N | ✓ Ctrl+N: 前往類別… |
+| Custom Folding… (`GotoCustomRegion`) | Ctrl+Alt+. | ✓ Ctrl+Alt+.: 自訂摺疊區段… |
+| Go to Declaration or Usages (`GotoDeclaration`) | Ctrl+B | ✓ Ctrl+B: 前往宣告 |
+| Go to File… (`GotoFile`) | Ctrl+Shift+N | ✓ Ctrl+Shift+N: 前往檔案… |
+| Go to Implementation(s) (`GotoImplementation`) | Ctrl+Alt+B | ✓ Ctrl+Alt+B: 前往實作 |
+| Go to Line:Column… (`GotoLine`) | Ctrl+G | ✓ Ctrl+G: 前往行… |
+| Next Highlighted Error (`GotoNextError`) | F2 | ✓ F2: 下一個醒目提示的錯誤 |
+| Previous Highlighted Error (`GotoPreviousError`) | Shift+F2 | ✓ Shift+F2: 上一個醒目提示的錯誤 |
+| Related Symbol… (`GotoRelated`) | Ctrl+Alt+Home | — not applicable or not done (see notes) |
+| Go to Super Method (`GotoSuperMethod`) | Ctrl+U | ✓ Ctrl+U: 前往父類別方法 |
+| Go to Symbol… (`GotoSymbol`) | Ctrl+Alt+Shift+N | ✓ Ctrl+Alt+Shift+N: 前往符號… |
+| Go to Test (`GotoTest`) | Ctrl+Shift+T | ✓ Ctrl+Shift+T: 新增終端機分頁 |
+| Go to Type Declaration (`GotoTypeDeclaration`) | Ctrl+Shift+B | ✓ Ctrl+Shift+B: 前往型別宣告 |
+| Hide Active Tool Window (`HideActiveWindow`) | Shift+Esc | ✓ Shift+Esc: 隱藏工具面板 |
+| Hide All Tool Windows (`HideAllWindows`) | Ctrl+Shift+F12 | ✓ Ctrl+Shift+F12: 隱藏所有工具視窗 |
+| Highlight Usages in File (`HighlightUsagesInFile`) | Ctrl+Shift+F7 | ✓ Ctrl+Shift+F7: 醒目提示檔案中的使用處 |
+| Cyclic Expand Word (Backward) (`HippieBackwardCompletion`) | Alt+Shift+/ | ✓ Alt+Shift+/: 循環展開單字 (反向) |
+| Cyclic Expand Word (`HippieCompletion`) | Alt+/ | ✓ Alt+/: 循環展開單字 |
+| Implement Methods… (`ImplementMethods`) | Ctrl+I | ✓ Ctrl+I: 實作方法… |
+| Inline… (`Inline`) | Ctrl+Alt+N | ✓ Ctrl+Alt+N: 內嵌… |
+| Insert Live Template… (`InsertLiveTemplate`) | Ctrl+J | ✓ Ctrl+J: 插入即時範本… |
+| Introduce Constant… (`IntroduceConstant`) | Ctrl+Alt+C | ✓ Ctrl+Alt+C: 引入常數… |
+| Introduce Field… (`IntroduceField`) | Ctrl+Alt+F | ✓ Ctrl+Alt+F: 引入欄位… |
+| Introduce Parameter… (`IntroduceParameter`) | Ctrl+Alt+P | ✓ Ctrl+Alt+P: 引入參數… |
+| Introduce Variable… (`IntroduceVariable`) | Ctrl+Alt+V | ✓ Ctrl+Alt+V: 引入變數… |
+| Last Edit Location (`JumpToLastChange`) | Ctrl+Shift+Backspace | ✓ Ctrl+Shift+Backspace: 上次編輯位置 |
+| Jump to Last Tool Window (`JumpToLastWindow`) | F12 | ✓ F12: 跳至上一個工具視窗 |
+| Show Collapsed Main Menu (`MainMenuButton.ShowMenu`) | Alt+\ | — not applicable or not done (see notes) |
+| MaximizeToolWindow (`MaximizeToolWindow`) | Ctrl+Shift+' | ✓ Ctrl+Shift+': 最大化工具視窗 |
+| Next Method (`MethodDown`) | Alt+Down | ✓ Alt+Down: 下一個方法 |
+| Method Hierarchy (`MethodHierarchy`) | Ctrl+Shift+H | — not applicable or not done (see notes) |
+| Next Method Overload (`MethodOverloadSwitchDown`) | Ctrl+Down | ✓ handled inside the editor, list or popup (same keys) |
+| Previous Method Overload (`MethodOverloadSwitchUp`) | Ctrl+Up | ✓ handled inside the editor, list or popup (same keys) |
+| Previous Method (`MethodUp`) | Alt+Up | ✓ Alt+Up: 上一個方法 |
+| Move… (`Move`) | F6 | ✓ F6: 移動… |
+| Move Element Left (`MoveElementLeft`) | Ctrl+Alt+Shift+Left | ✓ Ctrl+Alt+Shift+Left: 將元素左移 |
+| Move Element Right (`MoveElementRight`) | Ctrl+Alt+Shift+Right | ✓ Ctrl+Alt+Shift+Right: 將元素右移 |
+| Move Line Down (`MoveLineDown`) | Alt+Shift+Down | ✓ Alt+Shift+Down: 下移行 |
+| Move Line Up (`MoveLineUp`) | Alt+Shift+Up | ✓ Alt+Shift+Up: 上移行 |
+| Move Statement Down (`MoveStatementDown`) | Ctrl+Shift+Down | ✓ Ctrl+Shift+Down: 下移陳述式 |
+| Move Statement Up (`MoveStatementUp`) | Ctrl+Shift+Up | ✓ Ctrl+Shift+Up: 上移陳述式 |
+| Open as Editor Tab (`MoveToolWindowTabToEditorAction`) | Alt+Shift+Return | — not applicable or not done (see notes) |
+| New… (`NewElement`) | Alt+Ins | ✓ Alt+Ins: 產生… |
+| New in This Directory… (`NewElementSamePlace`) | Ctrl+Alt+Ins | ✓ Ctrl+Alt+Ins: 在此目錄中新增… |
+| Scratch File (`NewScratchFile`) | Ctrl+Alt+Shift+Ins | ✓ Ctrl+Alt+Shift+Ins: 新增草稿檔案… |
+| Next Difference (`NextDiff`) | F7 | ✓ F7: 逐步執行 |
+| Select Next Tab in Multi-Editor File (`NextEditorTab`) | Alt+Shift+Right | ✓ Alt+Shift+Right: 下一個編輯器分頁 |
+| Next Occurrence (`NextOccurence`) | Ctrl+Alt+Down | ✓ Ctrl+Alt+Down: 結果中的下一個出現處 |
+| Next Parameter (`NextParameter`) | Tab | ✓ handled inside the editor, list or popup (same keys) |
+| Next Project Window (`NextProjectWindow`) | Ctrl+Alt+] | ✓ Ctrl+Alt+]: 下一個專案視窗 |
+| Select Next Tab (`NextTab`) | Alt+Right | ✓ Alt+Right: 下一個分頁 |
+| Next Template Variable or Finish In-Place Refactoring (`NextTemplateVariable`) | Tab / Return | ✓ handled inside the editor, list or popup (same keys) |
+| Open in Right Split (`OpenInRightSplit`) | Shift+Return | ✓ handled inside the editor, list or popup (same keys) |
+| Optimize Imports (`OptimizeImports`) | Ctrl+Alt+O | ✓ Ctrl+Alt+O: 最佳化匯入 |
+| Override Methods… (`OverrideMethods`) | Ctrl+O | ✓ Ctrl+O: 覆寫方法… |
+| Parameter Info (`ParameterInfo`) | Ctrl+P | ✓ Ctrl+P: 參數資訊 |
+| Paste from History… (`PasteMultiple`) | Ctrl+Shift+V / Ctrl+Shift+Ins | ✓ Ctrl+Shift+V: 從歷史記錄貼上… |
+| Configure Current File Analysis… (`PopupHector`) | Ctrl+Alt+Shift+H | — not applicable or not done (see notes) |
+| Prev Parameter (`PrevParameter`) | Shift+Tab | ✓ handled inside the editor, list or popup (same keys) |
+| Previous Difference (`PreviousDiff`) | Shift+F7 | ✓ Shift+F7: 智慧逐步執行 |
+| Select Previous Tab in Multi-Editor File (`PreviousEditorTab`) | Alt+Shift+Left | ✓ Alt+Shift+Left: 上一個編輯器分頁 |
+| Previous Occurrence (`PreviousOccurence`) | Ctrl+Alt+Up | ✓ Ctrl+Alt+Up: 結果中的上一個出現處 |
+| Previous Project Window (`PreviousProjectWindow`) | Ctrl+Alt+[ | ✓ Ctrl+Alt+[: 上一個專案視窗 |
+| Select Previous Tab (`PreviousTab`) | Alt+Left | ✓ Alt+Left: 上一個分頁 |
+| Previous Template Variable (`PreviousTemplateVariable`) | Shift+Tab | ✓ handled inside the editor, list or popup (same keys) |
+| Show Quick Actions Popup (`QuickActionPopup`) | Ctrl+Alt+Return | — not applicable or not done (see notes) |
+| Quick Switch Scheme… (`QuickChangeScheme`) | Ctrl+` | ✓ Ctrl+`: 快速切換配置… |
+| QuickEvaluateExpression (`QuickEvaluateExpression`) | Ctrl+Alt+F8 | ✓ Ctrl+Alt+F8: 快速計算運算式 |
+| Quick Definition (`QuickImplementations`) | Ctrl+Shift+I | ✓ Ctrl+Shift+I: 快速定義 |
+| Quick Documentation (`QuickJavaDoc`) | Ctrl+Q | ✓ Ctrl+Q: 快速文件 |
+| Recent Files (`RecentFiles`) | Ctrl+E | ✓ Ctrl+E: 最近的檔案… |
+| Recent Locations (`RecentLocations`) | Ctrl+Shift+E | ✓ Ctrl+Shift+E: 最近的位置… |
+| Reformat Code (`ReformatCode`) | Ctrl+Alt+L | ✓ Ctrl+Alt+L: 重新格式化程式碼 |
+| Refresh (`Refresh`) | Ctrl+F5 | ✓ Ctrl+F5: 重新執行 |
+| Rename… (`RenameElement`) | Shift+F6 | ✓ Shift+F6: 重新命名… |
+| Replace… (`Replace`) | Ctrl+R | ✓ Ctrl+R: 取代… |
+| Replace in Files… (`ReplaceInPath`) | Ctrl+Shift+R | ✓ Ctrl+Shift+R: 在檔案中取代… |
+| Rerun (`Rerun`) | Ctrl+F5 | ✓ Ctrl+F5: 重新執行 |
+| Rerun Tests (`RerunTests`) | Alt+Shift+R | ✓ Alt+Shift+R: 重新執行測試 |
+| Reset IDE Scale (`ResetIdeScaleAction`) | Alt+Shift+0 | ✓ Alt+Shift+0: 重設 IDE 縮放 |
+| Stretch to Bottom (`ResizeToolWindowDown`) | Ctrl+Alt+Shift+Down | ✓ Ctrl+Alt+Shift+Down: 下一個變更 |
+| Stretch to Left (`ResizeToolWindowLeft`) | Ctrl+Alt+Shift+Left | ✓ Ctrl+Alt+Shift+Left: 將元素左移 |
+| Stretch to Right (`ResizeToolWindowRight`) | Ctrl+Alt+Shift+Right | ✓ Ctrl+Alt+Shift+Right: 將元素右移 |
+| Stretch to Top (`ResizeToolWindowUp`) | Ctrl+Alt+Shift+Up | ✓ Ctrl+Alt+Shift+Up: 上一個變更 |
+| Restore Current Layout (`RestoreDefaultLayout`) | Shift+F12 | ✓ Shift+F12: 還原預設版面配置 |
+| Resume Program (`Resume`) | F9 | ✓ F9: 繼續執行程式 |
+| Run (`Run`) | Shift+F10 | ✓ Shift+F10: 執行選取的組態 |
+| RunClass (`RunClass`) | Ctrl+Shift+F10 | ✓ Ctrl+Shift+F10: 執行目前檔案 |
+| RunInspection (`RunInspection`) | Ctrl+Alt+Shift+I | — not applicable or not done (see notes) |
+| Run to Cursor (`RunToCursor`) | Alt+F9 | ✓ Alt+F9: 執行至游標處 |
+| Safe Delete… (`SafeDelete`) | Alt+Del | ✓ Alt+Del: 安全刪除… |
+| Save All (`SaveAll`) | Ctrl+S | ✓ Ctrl+S: 儲存 |
+| Save As… (`SaveAs`) | Ctrl+Shift+S | ✓ Ctrl+Shift+S: 全部儲存 |
+| Complete Command (`SearchEverywhere.CompleteCommand`) | Tab | ✓ handled inside the editor, list or popup (same keys) |
+| Next Group Element (`SearchEverywhere.NavigateToNextGroup`) | PgDown / Ctrl+Down | ✓ handled inside the editor, list or popup (same keys) |
+| Prev Group Element (`SearchEverywhere.NavigateToPrevGroup`) | PgUp / Ctrl+Up | ✓ handled inside the editor, list or popup (same keys) |
+| Next Tab (`SearchEverywhere.NextTab`) | Tab | ✓ handled inside the editor, list or popup (same keys) |
+| Prev Tab (`SearchEverywhere.PrevTab`) | Shift+Tab | ✓ handled inside the editor, list or popup (same keys) |
+| Select Item (`SearchEverywhere.SelectItem`) | Enter | ✓ handled inside the editor, list or popup (same keys) |
+| Select All Occurrences (`SelectAllOccurrences`) | Ctrl+Alt+Shift+J | ✓ Ctrl+Alt+Shift+J: 選取所有相符項目 |
+| Select In… (`SelectIn`) | Alt+F1 | ✓ Alt+F1: 選取於… |
+| Add Selection for Next Occurrence (`SelectNextOccurrence`) | Alt+J | ✓ Alt+J: 將下一個相符項目加入選取 |
+| Show Options Popup for In-place Refactoring (`SelectVirtualTemplateElement`) | Alt+Shift+O | — not applicable or not done (see notes) |
+| Send EOF (`SendEOF`) | Ctrl+D | ✓ Ctrl+D: 重複行或選取範圍 |
+| Group Services by Type (`ServiceView.GroupByContributor`) | Ctrl+Alt+T | ✓ Ctrl+Alt+T: 環繞… |
+| Show Services Tree (`ServiceView.ShowServices`) | Ctrl+Shift+T | ✓ Ctrl+Shift+T: 新增終端機分頁 |
+| Unshelve… (`ShelveChanges.UnshelveWithDialog`) | Ctrl+Shift+U | ✓ Ctrl+Shift+U: 切換大小寫 |
+| Rename… (`ShelvedChanges.Rename`) | F2 / Shift+F6 | ✓ F2: 下一個醒目提示的錯誤; Shift+F6: 重新命名… |
+| Show Bookmarks… (`ShowBookmarks`) | Shift+F11 | ✓ Shift+F11: 顯示書籤… |
+| Show List of Tabs (`ShowContent`) | Alt+Down | ✓ Alt+Down: 下一個方法 |
+| Error Description (`ShowErrorDescription`) | Ctrl+F1 | ✓ Ctrl+F1: 錯誤描述 |
+| Show Execution Point (`ShowExecutionPoint`) | Alt+F10 | ✓ Alt+F10: 顯示執行點 |
+| File Path (`ShowFilePath`) | Ctrl+Alt+F12 | ✓ Ctrl+Alt+F12: 檔案路徑… |
+| ShowFilterPopup (`ShowFilterPopup`) | Ctrl+Alt+F | ✓ Ctrl+Alt+F: 引入欄位… |
+| Show Context Actions (`ShowIntentionActions`) | Alt+Return | ✓ Alt+Return: 顯示意圖動作 |
+| ShowNavBar (`ShowNavBar`) | Alt+Home | — not applicable or not done (see notes) |
+| Show Context Menu (`ShowPopupMenu`) | CONTEXT_MENU | ✓ handled inside the editor, list or popup (same keys) |
+| Project Structure… (`ShowProjectStructureSettings`) | Ctrl+Alt+Shift+S | ✓ Ctrl+Alt+Shift+S: 專案結構… |
+| Reformat File… (`ShowReformatFileDialog`) | Ctrl+Alt+Shift+L | ✓ Ctrl+Alt+Shift+L: 重新格式化檔案… |
+| Show Search History (`ShowSearchHistory`) | Alt+down | ✓ handled inside the editor, list or popup (same keys) |
+| ShowSettings (`ShowSettings`) | Ctrl+Alt+S | ✓ Ctrl+Alt+S: 設定… |
+| Find Usages Settings… (`ShowSettingsAndFindUsages`) | Ctrl+Alt+Shift+F7 | — not applicable or not done (see notes) |
+| Go to Mnemonic… (`ShowTypeBookmarks`) | Ctrl+Shift+F11 | ✓ Ctrl+Shift+F11: 前往助憶鍵… |
+| Show Usages (`ShowUsages`) | Ctrl+Alt+F7 | ✓ Ctrl+Alt+F7: 顯示使用處… |
+| Smart Step Into (`SmartStepInto`) | Shift+F7 | ✓ Shift+F7: 智慧逐步執行 |
+| Type-Matching (`SmartTypeCompletion`) | Ctrl+Shift+Space | ✓ Ctrl+Shift+Space: 型別比對補全 |
+| Step Into (`StepInto`) | F7 | ✓ F7: 逐步執行 |
+| Step Out (`StepOut`) | Shift+F8 | ✓ Shift+F8: 跳離函式 |
+| Step Over (`StepOver`) | F8 | ✓ F8: 不進入函式 |
+| Stop (`Stop`) | Ctrl+F2 | ✓ Ctrl+F2: 停止 |
+| Stop Background Processes… (`StopBackgroundProcesses`) | Ctrl+Shift+F2 | ✓ Ctrl+Shift+F2: 停止背景處理程序… |
+| Surround With… (`SurroundWith`) | Ctrl+Alt+T | ✓ Ctrl+Alt+T: 環繞… |
+| Surround with Live Template… (`SurroundWithLiveTemplate`) | Ctrl+Alt+J | — not applicable or not done (see notes) |
+| Show Code Coverage Data (`SwitchCoverage`) | Ctrl+Alt+F6 | ✓ Ctrl+Alt+F6: 顯示程式碼涵蓋範圍資料 |
+| SwitchHeaderSource (`SwitchHeaderSource`) | F10 | — not applicable or not done (see notes) |
+| Switcher (`Switcher`) | Ctrl+Tab / Ctrl+Shift+Tab | ✓ Ctrl+Tab: 切換器 |
+| Iterate Recent Files (`SwitcherIterateItems`) | Ctrl+E | ✓ Ctrl+E: 最近的檔案… |
+| Toggle Changed Only Files (`SwitcherRecentEditedChangedToggleCheckBox`) | Ctrl+E | ✓ Ctrl+E: 最近的檔案… |
+| Reload All from Disk (`Synchronize`) | Ctrl+Alt+Y | ✓ Ctrl+Alt+Y: 全部從磁碟重新載入 |
+| Text… (`TextSearchAction`) | Ctrl+Alt+Shift+E | ✓ Ctrl+Alt+Shift+E: 在專案中搜尋文字… |
+| TodoViewGroupByFlattenPackage (`TodoViewGroupByFlattenPackage`) | Ctrl+Alt+C | ✓ Ctrl+Alt+C: 引入常數… |
+| TodoViewGroupByShowModules (`TodoViewGroupByShowModules`) | Ctrl+Alt+M | ✓ Ctrl+Alt+M: 擷取方法… |
+| TodoViewGroupByShowPackages (`TodoViewGroupByShowPackages`) | Ctrl+Alt+P | ✓ Ctrl+Alt+P: 引入參數… |
+| Toggle Bookmark (`ToggleBookmark`) | F11 | ✓ F11: 切換書籤 |
+| ToggleBookmark0 (`ToggleBookmark0`) | Ctrl+Shift+0 | ✓ Ctrl+Shift+0: 書籤 0 |
+| ToggleBookmark1 (`ToggleBookmark1`) | Ctrl+Shift+1 | ✓ Ctrl+Shift+1: 書籤 1 |
+| ToggleBookmark2 (`ToggleBookmark2`) | Ctrl+Shift+2 | ✓ Ctrl+Shift+2: 書籤 2 |
+| ToggleBookmark3 (`ToggleBookmark3`) | Ctrl+Shift+3 | ✓ Ctrl+Shift+3: 書籤 3 |
+| ToggleBookmark4 (`ToggleBookmark4`) | Ctrl+Shift+4 | ✓ Ctrl+Shift+4: 書籤 4 |
+| ToggleBookmark5 (`ToggleBookmark5`) | Ctrl+Shift+5 | ✓ Ctrl+Shift+5: 書籤 5 |
+| ToggleBookmark6 (`ToggleBookmark6`) | Ctrl+Shift+6 | ✓ Ctrl+Shift+6: 書籤 6 |
+| ToggleBookmark7 (`ToggleBookmark7`) | Ctrl+Shift+7 | ✓ Ctrl+Shift+7: 書籤 7 |
+| ToggleBookmark8 (`ToggleBookmark8`) | Ctrl+Shift+8 | ✓ Ctrl+Shift+8: 書籤 8 |
+| ToggleBookmark9 (`ToggleBookmark9`) | Ctrl+Shift+9 | ✓ Ctrl+Shift+9: 書籤 9 |
+| Toggle Bookmark Mnemonic… (`ToggleBookmarkWithMnemonic`) | Ctrl+F11 | ✓ Ctrl+F11: 切換助憶鍵書籤… |
+| Search in Selection Only (`ToggleFindInSelection`) | Ctrl+Alt+E | ✓ handled inside the editor, list or popup (same keys) |
+| Toggle Line Breakpoint (`ToggleLineBreakpoint`) | Ctrl+F8 | ✓ Ctrl+F8: 切換行中斷點 |
+| Toggle Rendered View (`ToggleRenderedDocPresentation`) | Ctrl+Alt+Q | — not applicable or not done (see notes) |
+| Toggle Temporary Line Breakpoint (`ToggleTemporaryLineBreakpoint`) | Ctrl+Alt+Shift+F8 | ✓ Ctrl+Alt+Shift+F8: 切換暫時行中斷點 |
+| Type Hierarchy (`TypeHierarchy`) | Ctrl+H | ✓ Ctrl+H: 型別階層 |
+| Unselect Occurrence (`UnselectPreviousOccurrence`) | Alt+Shift+J | ✓ Alt+Shift+J: 取消選取相符項目 |
+| Unwrap/Remove… (`Unwrap`) | Ctrl+Shift+Del | ✓ Ctrl+Shift+Del: 解除包裝/移除… |
+| UsageFiltering.Imports (`UsageFiltering.Imports`) | Ctrl+I | ✓ Ctrl+I: 實作方法… |
+| UsageFiltering.ReadAccess (`UsageFiltering.ReadAccess`) | Ctrl+R | ✓ Ctrl+R: 取代… |
+| UsageFiltering.WriteAccess (`UsageFiltering.WriteAccess`) | Ctrl+W | ✓ Ctrl+W: 擴大選取範圍 |
+| UsageGrouping.DirectoryStructure (`UsageGrouping.DirectoryStructure`) | Ctrl+Alt+D | — not applicable or not done (see notes) |
+| UsageGrouping.FileStructure (`UsageGrouping.FileStructure`) | Ctrl+Alt+F | ✓ Ctrl+Alt+F: 引入欄位… |
+| UsageGrouping.FlattenModules (`UsageGrouping.FlattenModules`) | Ctrl+Alt+O | ✓ Ctrl+Alt+O: 最佳化匯入 |
+| UsageGrouping.Module (`UsageGrouping.Module`) | Ctrl+Alt+M | ✓ Ctrl+Alt+M: 擷取方法… |
+| UsageGrouping.UsageType (`UsageGrouping.UsageType`) | Ctrl+Alt+T | ✓ Ctrl+Alt+T: 環繞… |
+| Include (`UsageView.Include`) | Ins | ✓ handled inside the editor, list or popup (same keys) |
+| Move Lines to Another Changelist… (`Vcs.MoveChangedLinesToChangelist`) | Alt+Shift+M | — not applicable or not done (see notes) |
+| VCS Operations Popup… (`Vcs.QuickListPopupAction`) | Alt+` | ✓ Alt+`: VCS 操作快顯視窗… |
+| Rollback Lines (`Vcs.RollbackChangedLines`) | Ctrl+Alt+Z | ✓ Ctrl+Alt+Z: 還原檔案… |
+| Commit Message History (`Vcs.ShowMessageHistory`) | Ctrl+M | ✓ handled inside the editor, list or popup (same keys) |
+| Amend Commit (`Vcs.ToggleAmendCommitMode`) | Alt+M | ✓ handled inside the editor, list or popup (same keys) |
+| Show All Affected Files (`VcsHistory.ShowAllAffected`) | Alt+Shift+A | — not applicable or not done (see notes) |
+| Next Change (`VcsShowNextChangeMarker`) | Ctrl+Alt+Shift+Down | ✓ Ctrl+Alt+Shift+Down: 下一個變更 |
+| Previous Change (`VcsShowPrevChangeMarker`) | Ctrl+Alt+Shift+Up | ✓ Ctrl+Alt+Shift+Up: 上一個變更 |
+| View Breakpoints… (`ViewBreakpoints`) | Ctrl+Shift+F8 | ✓ Ctrl+Shift+F8: 檢視中斷點… |
+| Show Source (`ViewSource`) | Ctrl+Return | ✓ handled inside the editor, list or popup (same keys) |
+| XDebugger.AttachToProcess (`XDebugger.AttachToProcess`) | Ctrl+Alt+F5 | ✓ Ctrl+Alt+F5: 附加至處理程序… |
+| XDebugger.JumpToTypeSource (`XDebugger.JumpToTypeSource`) | Shift+F4 | ✓ Shift+F4: 在新視窗中開啟 |
+| XDebugger.NewWatch (`XDebugger.NewWatch`) | Ins | ✓ handled inside the editor, list or popup (same keys) |
+| XDebugger.SetValue (`XDebugger.SetValue`) | F2 | ✓ F2: 下一個醒目提示的錯誤 |
+| Zoom In IDE (`ZoomInIdeAction`) | Alt+Shift+= | ✓ Alt+Shift+=: 放大 IDE |
+| Zoom Out IDE (`ZoomOutIdeAction`) | Alt+Shift+- | ✓ Alt+Shift+-: 縮小 IDE |
