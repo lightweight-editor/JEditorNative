@@ -4,7 +4,7 @@
 
 外掛是一個資料夾，裡面有一個 `plugin.json`，可以為 JEditor Native 加上：
 
-- **程式語言**：副檔名或檔名、註解符號、自動縮排規則、語言伺服器（LSP）指令，以及上色方式——正規表示式規則，或 Tree-sitter 文法 DLL。
+- **程式語言**：副檔名或檔名、註解符號、自動縮排規則、語言伺服器（LSP）指令，以及上色方式——正規表示式規則、TextMate 文法或 Tree-sitter 文法 DLL。
 - **介面語言**：JSON 翻譯表。
 - **配色與主題**：JSON 或 IntelliJ／PyCharm 的 `.icls` 檔。
 - **即時範本**（Live Templates）：輸入縮寫按 Tab 展開，支援 `$1`、`${2:預設}`、`$0` 欄位。
@@ -22,7 +22,7 @@
 
 - A user plugin with the same `id` as a built-in one replaces it, so you can override a built-in language.
 - Disabled plugins are listed in the `plugins/disabled` setting; the Plugins page of the Settings dialog edits it.
-- Only manifests are read at start-up. Rules are compiled the first time a file of that language opens, and then shared by every tab. A grammar DLL loads the first time its language is used, and stays loaded.
+- Opening a language starts a worker that loads and compiles its rules. Open tabs can share the compiled grammar. A grammar DLL loads on demand and stays loaded until exit.
 - Changes apply to tabs opened afterwards.
 
 ## `plugin.json`
@@ -57,6 +57,32 @@
 | `servers` | Language-server commands to try in order, as argument lists; the first one found in the project's virtual environment or on `PATH` is used. The `lsp/<id>` setting overrides them |
 | `highlight` | Regex highlighting rules (below) |
 | `treeSitter` | `{ "library": "grammar.dll", "symbol": "tree_sitter_kotlin", "highlights": "highlights.scm" }`; takes precedence over `highlight` |
+| `textMate` | Relative path to a TextMate grammar, for example `Syntaxes/Notes.tmLanguage.json` |
+
+### TextMate grammars
+
+In **Settings › Plugins › Installed › TextMate**, import a grammar file (`.tmLanguage.json`,
+`.tmLanguage` or XML `.plist`) or pick a bundle directory. The importer checks `Syntaxes`,
+`syntaxes` and `Contents/Resources/Syntaxes`. It takes up to 32 grammars, 1 MiB per file
+and 4 MiB in total. It installs the grammar files without bundle scripts. Reopen the file
+to see the highlighting. If an existing language already handles that extension, it keeps
+its language ID and server.
+
+A plugin can declare a grammar in its `languages` array.
+
+```json
+{ "id": "notes", "name": "Notes", "extensions": ["jn"], "textMate": "Syntaxes/Notes.tmLanguage.json" }
+```
+
+Supported patterns include `match`, `begin` / `end`, captures, `contentName`, backreferences in
+closing delimiters, local repositories and same-grammar includes such as `$self` and `$base`.
+Expressions use Qt's PCRE syntax. Convert Oniguruma-only constructs before importing.
+Zero-width rules, cross-grammar references, `while` and injections are unsupported.
+
+Plugin highlighting scans snapshots of up to 256 Ki UTF-16 code units on two low-priority
+workers. TextMate and regular expression scans skip lines longer than 32 Ki units. Each job
+checks for cancellation and a 500 ms time budget between operations. The GUI applies styles
+in batches of up to 192 blocks or about 4 ms and discards stale scans.
 
 ### Regex highlighting
 
@@ -90,7 +116,10 @@ cl /LD /O2 /I src src\parser.c src\scanner.c /Fe:kotlin.dll /link /EXPORT:tree_s
 
 - The grammar's ABI version must be within the range the editor's Tree-sitter accepts: 13 to 15 for Tree-sitter 0.27.
 - `highlights` is the grammar's `queries/highlights.scm`; `#match?`, `#eq?` and their negations are supported.
-- When the DLL or the query fails to load, the reason goes to the log and the file opens as plain text.
+- Install native code only from sources you trust. It executes inside the editor process. Before loading
+  a grammar, the worker verifies that the installed plugin is enabled and still declares the selected
+  language, DLL, entry point and query. DLLs are limited to 64 MiB and queries to 256 KiB.
+- If loading or scanning fails, the file remains editable without grammar highlighting.
 
 ### Translations
 
@@ -141,6 +170,12 @@ back), `${1:default}` gives a field its starting text, a number used twice is mi
 where the caret ends. `\$` is a literal dollar sign. Type the trigger and press Tab, or choose a
 template with Ctrl+J. Users can also keep their own templates in `<config dir>/snippets.json` in the
 same format.
+
+Use `$SELECTION$` to make a template available through **Surround with Live Template**
+(`Ctrl+Alt+J`). `$INDENT$` inserts one indentation level. Selected code stays literal even
+when it contains dollar signs or field markers. A trigger may use up to 128 UTF-16 code
+units, a body up to 16 Ki, and a selection up to 32 Ki or 1,024 lines. The expanded result
+can use up to 64 Ki. Template files load on a worker when needed.
 
 ## A complete example
 
@@ -271,6 +306,10 @@ unchanged and shows stderr in the Log panel. Settings › Languages has a Format
 language: Automatic (an applicable plugin formatter, else the language server), Language server,
 `ruff format` (Python) or a named plugin; it is stored as `format/<language id>` (empty, `server`,
 `ruff` or `plugin:<id>`).
+
+Commands and formatters share two worker slots. Document and selection replacements accept
+up to 128 Ki UTF-16 units for the input and result. Excess output or an edit to the target
+during execution prevents replacement. The log keeps a preview of up to 64 KiB per stream.
 
 ### File templates
 

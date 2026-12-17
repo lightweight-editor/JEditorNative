@@ -153,6 +153,12 @@ request may replace the visible pixmap. The newest 50 plots are kept. A PNG can 
 8 megapixels (8,192 pixels per side) in at most 16 MiB. Export validates the source again and uses
 an atomic file replacement, preserving the destination if the source has changed to an invalid PNG.
 
+**Remote hosts.** A project can store up to 32 SSH or Docker profiles. A local CLI starts a short
+Python helper in the remote directory. The helper takes a structured request on stdin and uses
+descriptor-relative file operations on POSIX. Jobs check both the selected root and the active
+buffer before copying. The UI requests confirmation before transfers and execution. Each job
+owns its CLI process. Cancelling a job stops that process, but the remote script may continue.
+
 **Tool output.** Opening the scratch picker schedules a file scan. The picker retains the 10,000 most
 recent entries and formats only visible rows. A new scratch reserves its empty filename with exclusive
 creation. Text export reads short slices from the live Qt model or document. An isolated I/O thread
@@ -228,8 +234,12 @@ The PyCharm comparison these features follow is in `docs/pycharm-feature-map.md`
 
 
 - **Plugins** (`docs/plugins.md`): a folder with `plugin.json` adds languages (extensions, comments,
-  servers, regex rules or a Tree-sitter grammar DLL), translations, themes, colour schemes and live templates.
-  format 2 adds commands for external tools, formatters, file templates, plugin settings and second
+  servers, regex rules, TextMate or a Tree-sitter grammar DLL), translations, themes, colour schemes and
+  live templates. The TextMate importer copies inspected grammar files to a plugin and keeps any
+  existing language's server. Two syntax workers share immutable compiled grammars through a weak
+  cache. A scan consumes a UTF-16 snapshot and returns token styles and an optional native syntax
+  tree. The editor checks the revision and installs the result in short batches. Template files load
+  lazily on the plugin I/O pool. Format 2 adds commands, formatters, file templates, settings and second
   language servers. The marketplace installs plugins from a git repository's `index.json` (default:
   the private `Jeffrey-Plugin-Repos/JEditorNative_Plugins`).
 - `LspManager` checks the explicit `lsp/<language id>` command first. Windows releases then use
