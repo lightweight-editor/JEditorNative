@@ -105,6 +105,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 add_library(jeditor_syntax STATIC
     syntax/DocumentMirror.cpp
     syntax/EditorAnalysis.cpp
+    syntax/EmbeddedCode.cpp
     syntax/Spelling.cpp
     syntax/SyntaxTree.cpp
     syntax/HighlightQuery.cpp
