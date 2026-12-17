@@ -146,11 +146,12 @@ void RefactorIntegration::addCodeActions(QMenu* code) {
         [this] { pickInspection(true); });
     code->addSeparator();
     add(tr("Generate…"), QKeySequence(Qt::ALT | Qt::Key_Insert), [this] {
-        QMenu menu(window_);
-        menu.addAction(tr("Override Methods…"), this, [this] { generateMethods(false); });
-        menu.addAction(tr("Implement Methods…"), this, [this] { generateMethods(true); });
+        auto* menu = new QMenu(window_);
+        connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+        menu->addAction(tr("Override Methods…"), this, [this] { generateMethods(false); });
+        menu->addAction(tr("Implement Methods…"), this, [this] { generateMethods(true); });
         CodeEditor* editor = hooks_.currentEditor();
-        menu.exec(editor != nullptr ? editor->viewport()->mapToGlobal(editor->cursorRect().bottomLeft()) : QCursor::pos());
+        menu->popup(editor ? editor->viewport()->mapToGlobal(editor->cursorRect().bottomLeft()) : QCursor::pos());
     });
     add(tr("Override Methods…"), QKeySequence(Qt::CTRL | Qt::Key_O), [this] { generateMethods(false); });
     add(tr("Implement Methods…"), QKeySequence(Qt::CTRL | Qt::Key_I), [this] { generateMethods(true); });
@@ -241,7 +242,7 @@ void RefactorIntegration::reformatDialog() {
             }
             if (onlySelection) {
                 formatSelection(document.editor);
-            } else if (auto* lsp = hooks_.lspFor(document.editor)) {
+            } else if (auto* lsp = hooks_.lspFor ? hooks_.lspFor(document.editor) : nullptr) {
                 lsp->format();
             }
         };

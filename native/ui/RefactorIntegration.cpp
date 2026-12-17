@@ -85,7 +85,8 @@ void RefactorIntegration::addRefactorActions(QMenu* refactor) {
         [this] { extract(QStringLiteral("introduce_constant"), tr("Introduce Constant"), QStringLiteral("CONSTANT")); });
     add(tr("Introduce Field…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_F),
         [this] { extract(QStringLiteral("introduce_field"), tr("Introduce Field"), QStringLiteral("field")); });
-    add(tr("Introduce Parameter…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_P), [this] { introduceParameter(); });
+    add(tr("Introduce Parameter…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_P),
+        [this] { extract(QStringLiteral("introduce_parameter"), tr("Introduce Parameter"), QStringLiteral("value")); });
     add(tr("Inline…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_N), [this] { inlineSymbol(); });
 }
 
@@ -94,7 +95,7 @@ RefactorRequest RefactorIntegration::requestAtCaret(const QString& kind) const {
     request.kind = kind;
     request.root = hooks_.projectRoot();
     CodeEditor* editor = hooks_.currentEditor();
-    if (editor == nullptr) {
+    if (!editor || editor->languageId() != QStringLiteral("python")) {
         return request;
     }
     const QTextCursor cursor = editor->textCursor();
@@ -111,7 +112,8 @@ void RefactorIntegration::extract(const QString& kind, const QString& title, con
         emit message(tr("Refactorings work on Python files"));
         return;
     }
-    const bool needsSelection = kind != QStringLiteral("introduce_field");
+    const bool parameter = kind == QStringLiteral("introduce_parameter");
+    const bool needsSelection = kind != QStringLiteral("introduce_field") && !parameter;
     if (needsSelection && !editor->textCursor().hasSelection()) {
         emit message(tr("Select the code to extract first"));
         return;
@@ -120,6 +122,9 @@ void RefactorIntegration::extract(const QString& kind, const QString& title, con
         previous->close();
     }
     auto* bar = new ExtractionBar(editor, title, suggestion, needsSelection);
+    if (parameter) {
+        bar->requirePreview();
+    }
     connect(editor->mirror(), &DocumentMirror::changed, bar, &QWidget::close);
     connect(editor->mirror(), &DocumentMirror::reset, bar, &QWidget::close);
     connect(editor, &CodeEditor::pathChanged, bar, &QWidget::close);
@@ -151,18 +156,6 @@ void RefactorIntegration::showOptions() {
     emit message(tr("Start an extraction to change its options."));
 }
 
-void RefactorIntegration::introduceParameter() {
-    bool accepted = false;
-    const QString name =
-        QInputDialog::getText(window_, tr("Introduce Parameter"), tr("Name:"), QLineEdit::Normal, QStringLiteral("value"), &accepted)
-            .trimmed();
-    if (accepted && !name.isEmpty()) {
-        RefactorRequest request = requestAtCaret(QStringLiteral("introduce_parameter"));
-        request.name = name;
-        runRope(request, tr("Introduce Parameter"), true);
-    }
-}
-
 void RefactorIntegration::inlineSymbol() {
     runRope(requestAtCaret(QStringLiteral("inline")), tr("Inline"), true);
 }
@@ -172,39 +165,63 @@ void RefactorIntegration::changeSignature() {
 }
 
 void RefactorIntegration::moveSymbol() {
-    RefactorRequest request = requestAtCaret(QStringLiteral("move"));
-    if (request.path.isEmpty()) {
-        return;
-    }
-    const QString destination =
-        QFileDialog::getOpenFileName(window_, tr("Move to Module"), request.root, tr("Python modules (*.py)"));
-    if (!destination.isEmpty()) {
-        request.extra.insert("destination", destination);
-        runRope(request, tr("Move"), true);
+    auto request = requestAtCaret(QStringLiteral("move"));
+    if (!request.path.isEmpty()) {
+        chooseDestination(std::move(request));
     }
 }
 
 void RefactorIntegration::renameModule(const QString& path) {
-    const QFileInfo info(path);
-    bool accepted = false;
-    const QString name = QInputDialog::getText(window_, tr("Rename Module"), tr("New module name (imports are updated):"),
-                                               QLineEdit::Normal, info.completeBaseName(), &accepted)
-                             .trimmed();
-    if (!accepted || name.isEmpty() || name == info.completeBaseName()) {
-        return;
+    const QString oldName = QFileInfo(path).completeBaseName();
+    auto* dialog = new QInputDialog(window_);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(tr("Rename Module"));
+    dialog->setLabelText(tr("New module name (imports are updated):"));
+    dialog->setTextValue(oldName);
+    if (hooks_.fileIndex) {
+        connect(hooks_.fileIndex, &FileIndex::projectChanged, dialog, &QDialog::reject);
     }
-    RefactorRequest request{QStringLiteral("rename_module"), hooks_.projectRoot(), path, 0, 0, name, {}};
-    runRope(request, tr("Rename Module"), true);
+    connect(dialog, &QDialog::accepted, this, [this, dialog, path, oldName, root = hooks_.projectRoot()] {
+        const QString name = dialog->textValue().trimmed();
+        if (name.isEmpty() || name == oldName || root != hooks_.projectRoot()) {
+            return;
+        }
+        RefactorRequest request{QStringLiteral("rename_module"), root, path, 0, 0, name, {}};
+        runRope(std::move(request), tr("Rename Module"), true);
+    });
+    dialog->open();
 }
 
 void RefactorIntegration::moveModule(const QString& path) {
-    const QString destination = QFileDialog::getExistingDirectory(window_, tr("Move to Package"), hooks_.projectRoot());
-    if (destination.isEmpty()) {
-        return;
+    chooseDestination({QStringLiteral("move"), hooks_.projectRoot(), path, -1, -1});
+}
+
+void RefactorIntegration::chooseDestination(RefactorRequest request) {
+    const bool package = request.start < 0;
+    const auto title = package ? tr("Move to Package") : tr("Move to Module");
+    auto* dialog = new QFileDialog(window_, title, request.root);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setFileMode(package ? QFileDialog::Directory : QFileDialog::ExistingFile);
+    if (!package) {
+        dialog->setNameFilter(tr("Python modules (*.py)"));
+        if (auto* editor = hooks_.currentEditor()) {
+            connect(editor->mirror(), &DocumentMirror::changed, dialog, &QDialog::reject);
+            connect(editor->mirror(), &DocumentMirror::reset, dialog, &QDialog::reject);
+            connect(editor, &CodeEditor::pathChanged, dialog, &QDialog::reject);
+            connect(editor, &QObject::destroyed, dialog, &QDialog::reject);
+        }
     }
-    RefactorRequest request{QStringLiteral("move"), hooks_.projectRoot(), path, -1, -1, QString(), {}};
-    request.extra.insert("destination", destination);
-    runRope(request, tr("Move"), true);
+    if (hooks_.fileIndex) {
+        connect(hooks_.fileIndex, &FileIndex::projectChanged, dialog, &QDialog::reject);
+    }
+    connect(dialog, &QDialog::accepted, this, [this, request = std::move(request), dialog]() mutable {
+        const QString destination = dialog->selectedFiles().value(0);
+        if (!destination.isEmpty() && request.root == hooks_.projectRoot()) {
+            request.extra.insert("destination", destination);
+            runRope(std::move(request), tr("Move"), true);
+        }
+    });
+    dialog->open();
 }
 
 }  // namespace je

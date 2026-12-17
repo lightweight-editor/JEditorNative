@@ -9,6 +9,7 @@
 #include "syntax/PythonPackage.h"
 #include "ui/CodeEditor.h"
 #include "ui/RefactorDialogs.h"
+#include "ui/RefactorTask.h"
 
 #include <QDir>
 #include <QFutureWatcher>
@@ -117,8 +118,9 @@ bool RefactorIntegration::current(const Job& job) const {
         if (before == job->open.cend()) {
             return editor == nullptr;
         }
-        return editor && before->editor == editor && !editor->isReadOnly() && !editor->isSaving() && !editor->isLoading()
-               && !editor->document()->isModified() && editor->textRevision() == before->revision;
+        return editor && before->editor == editor && pathKey(editor->filePath()) == key && !editor->isReadOnly()
+               && !editor->isSaving() && !editor->isLoading() && !editor->document()->isModified()
+               && editor->textRevision() == before->revision;
     };
     if (!check(job->request.path)) {
         return false;
@@ -303,9 +305,17 @@ void RefactorIntegration::applyResult(const Job& job) {
             connect(editor, &CodeEditor::pathChanged, watcher, stop);
         }
     }
+    // 限制整批分頁編輯，包含刪除的文字。行數差已由工作執行緒計算。
+    // Bound the whole batch of open-buffer edits, including deletions. The worker counted the lines.
+    qsizetype characters = 0;
+    int lines = 0;
     for (const auto& op : plan.changes.operations) {
-        if (op.kind == RefactorOperation::Kind::Write && plan.buffers.contains(pathKey(op.path))
-            && (op.edit.newText.size() > kMaxOpenEdit || op.edit.range.end.line - op.edit.range.start.line > kMaxOpenLines)) {
+        if (op.kind != RefactorOperation::Kind::Write || !plan.buffers.contains(pathKey(op.path))) {
+            continue;
+        }
+        characters += op.edit.newText.size() + qMax<qsizetype>(0, op.before.size() - op.text.size());
+        lines += op.edit.range.end.line - op.edit.range.start.line + qMax(0, op.linesAfter - op.linesBefore);
+        if (characters > kMaxOpenEdit || lines > kMaxOpenLines) {
             watcher->deleteLater();
             emit message(tr("Close the large file before applying this refactoring: %1").arg(op.path));
             return;
@@ -362,24 +372,53 @@ void RefactorIntegration::finishRefactoring(const Job& job, const RefactorCommit
 
 void RefactorIntegration::offerRopeInstall(const Job& job) {
     const QString python = hooks_.interpreter();
-    if (QMessageBox::question(window_, job->title,
-                              tr("Refactorings need the rope package, which is not installed for\n%1\n\nInstall it now?")
-                                  .arg(QDir::toNativeSeparators(python)))
-        != QMessageBox::Yes || !current(job)) {
-        return;
+    const auto prompt = tr("Refactorings need the rope package, which is not installed for\n%1\n\nInstall it now?")
+                            .arg(QDir::toNativeSeparators(python));
+    auto* dialog = new QMessageBox(QMessageBox::Question, job->title, prompt, QMessageBox::Yes | QMessageBox::No, window_);
+    dialog->setTextFormat(Qt::PlainText);
+    dialog->setDefaultButton(QMessageBox::No);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    if (hooks_.fileIndex) {
+        connect(hooks_.fileIndex, &FileIndex::projectChanged, dialog, &QDialog::reject);
     }
-    const auto command = packageCommand(python, {QStringLiteral("install"), QStringLiteral("rope")}, interpreterHasPip(python),
-                                        QStandardPaths::findExecutable(QStringLiteral("uv")));
+    connect(dialog, &QMessageBox::finished, this, [this, job, python](int answer) {
+        if (answer != QMessageBox::Yes || !current(job) || python != hooks_.interpreter()) {
+            return;
+        }
+        const auto discover = [python](const std::atomic_bool& stop) {
+            if (stop.load()) {
+                return QStringList{};
+            }
+            return packageCommand(python, {QStringLiteral("install"), QStringLiteral("rope")}, interpreterHasPip(python),
+                                  QStandardPaths::findExecutable(QStringLiteral("uv")));
+        };
+        const auto ready = [this, job, python](const QStringList& command, bool cancelled) {
+            if (!cancelled && !command.isEmpty() && current(job) && python == hooks_.interpreter()) {
+                installRope(job, command);
+            }
+        };
+        refactorTask(this, hooks_.fileIndex, tr("Install rope"), discover, ready);
+    });
+    dialog->open();
+}
+
+void RefactorIntegration::installRope(const Job& job, const QStringList& command) {
     auto* process = new ConsoleProcess({command.first(), command.mid(1), {}, QProcessEnvironment::systemEnvironment()}, this);
+    if (hooks_.fileIndex) {
+        connect(hooks_.fileIndex, &FileIndex::projectChanged, process, &ConsoleProcess::stop);
+    }
     const auto id = BackgroundTasks::instance().start(process, tr("Install rope"), [process] { process->stop(); });
     connect(process, &ConsoleProcess::received, this, [this](const QList<ConsoleSpan>& spans) {
         for (const auto& span : spans) {
             emit log(span.text);
         }
     });
-    connect(process, &ConsoleProcess::finished, this, [this, process, job, id](int code, bool crashed) {
+    connect(process, &ConsoleProcess::finished, this, [this, process, job, id, python = hooks_.interpreter()](int code, bool crashed) {
         BackgroundTasks::instance().finish(id);
         process->deleteLater();
+        if (job->cancelled->load() || python != hooks_.interpreter()) {
+            return;
+        }
         if (code != 0 || crashed) {
             emit message(tr("Installing rope failed. See the Log panel for details."));
         } else {

@@ -175,6 +175,11 @@ void ExtractionBar::toggleOptions() {
     options_->toggle();
 }
 
+void ExtractionBar::requirePreview() {
+    preview_->setChecked(true);
+    preview_->setEnabled(false);
+}
+
 void ExtractionBar::submit() {
     const QString name = name_->text().trimmed();
     if (!name.isEmpty() && !isHidden()) {

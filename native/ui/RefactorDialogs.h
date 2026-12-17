@@ -37,6 +37,7 @@ class ExtractionBar : public QFrame {
 public:
     ExtractionBar(CodeEditor* editor, const QString& title, const QString& suggestion, bool supportsSimilar);
     void toggleOptions();
+    void requirePreview();
 
 signals:
     void applyRequested(const QString& name, bool similar, bool preview);

@@ -52,6 +52,9 @@ private slots:
         if (!QFileInfo::exists(python_)) {
             QSKIP("no test Python");
         }
+        QProcess probe;
+        probe.start(python_, {"-I", "-c", "import rope"});
+        hasRope_ = probe.waitForFinished(kTimeoutMs) && probe.exitCode() == 0;
     }
 
     void convertingPackagesAdjustsOnlyRealRelativeImportsAfterPreview() {
@@ -217,6 +220,48 @@ private slots:
         QCOMPARE(editor.currentText(), QString::fromUtf8(original));
     }
 
+    void inputPromptsDoNotWaitAndDisappearOnProjectOrBufferChanges() {
+        QTemporaryDir root;
+        const auto source = root.filePath("shape.py");
+        QVERIFY(writeFile(source, "def area(width): return width * 2\n"));
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(source, nullptr));
+        editor.goTo({0, 32});
+        je::FileIndex index;
+        index.rebuild(root.path());
+        QTRY_VERIFY(index.isReady());
+        auto hooks = setup(root);
+        hooks.fileIndex = &index;
+        hooks.currentEditor = [&] { return &editor; };
+        QWidget window;
+        je::RefactorIntegration integration(&window, hooks);
+        QTimer guard;
+        connect(&guard, &QTimer::timeout, &window, [&] {
+            if (auto* dialog = window.findChild<QInputDialog*>()) {
+                dialog->reject();
+            }
+        });
+        guard.start(20);
+        integration.onProjectTreeRequest("rename_module", source);
+        guard.stop();
+        auto* dialog = window.findChild<QInputDialog*>();
+        QVERIFY(dialog && dialog->isVisible());
+        index.rebuild({});
+        QTRY_VERIFY(!window.findChild<QInputDialog*>());
+        QMenu menu;
+        integration.addRefactorActions(&menu);
+        auto* introduce = action(menu, QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_P));
+        QVERIFY(introduce);
+        guard.start(20);
+        introduce->trigger();
+        guard.stop();
+        auto* bar = editor.findChild<je::ExtractionBar*>();
+        QVERIFY(bar && !bar->isHidden());
+        editor.insertPlainText("changed");
+        QTRY_VERIFY(!editor.findChild<je::ExtractionBar*>());
+        QTRY_VERIFY(je::BackgroundTasks::instance().active().isEmpty());
+    }
+
     void typeMigrationAndOptionsHaveDistinctActions() {
         QTemporaryDir root;
         QWidget window;
@@ -268,6 +313,9 @@ private slots:
     }
 
     void inPlaceRefactoringOptionsAffectThePreviewAndReplaceMatchingExpressions() {
+        if (!hasRope_) {
+            QSKIP("rope is not installed");
+        }
         QTemporaryDir root;
         const auto source = root.filePath("app.py");
         const QByteArray code = "def pair(n):\n    return n + 1, n + 1\n";
@@ -317,9 +365,7 @@ private slots:
 
     void changingAFileOrCancellingARename() {
         QFETCH(QString, change);
-        QProcess probe;
-        probe.start(python_, {"-I", "-c", "import rope"});
-        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode() != 0) {
+        if (!hasRope_) {
             QSKIP("rope is not installed");
         }
         QTemporaryDir root;
@@ -385,7 +431,14 @@ private slots:
         }
     }
 
+    void aDeferredSignatureLookupAbortsIfTheSourceChanges_data() {
+        QTest::addColumn<bool>("rename");
+        QTest::newRow("revision") << false;
+        QTest::newRow("path") << true;
+    }
+
     void aDeferredSignatureLookupAbortsIfTheSourceChanges() {
+        QFETCH(bool, rename);
         QTemporaryDir root;
         const auto source = root.filePath("app.py");
         QVERIFY(writeFile(source, "def area(w, h): return w * h\n"));
@@ -409,11 +462,15 @@ private slots:
         signature->trigger();
         QVERIFY(resume);
         QVERIFY(je::BackgroundTasks::instance().active().isEmpty());
-        editor.setPlainText("new content");
+        if (rename) {
+            editor.setFilePath(root.filePath("other.py"));
+        } else {
+            editor.setPlainText("new content");
+        }
         resume();
         QCOMPARE(messages.count(), 1);
         QVERIFY(je::BackgroundTasks::instance().active().isEmpty());
-        QCOMPARE(editor.currentText(), QString("new content"));
+        QCOMPARE(editor.currentText(), rename ? QString("def area(w, h): return w * h\n") : QString("new content"));
     }
 
     void acceptedEditsUseTheOriginalBufferAndUndoInOneStep() {
@@ -475,6 +532,7 @@ private:
     }
 
     QString python_;
+    bool hasRope_ = false;
 };
 
 QTEST_MAIN(TestRefactorUi)

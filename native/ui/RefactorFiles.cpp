@@ -28,6 +28,8 @@ namespace {
 constexpr int kTrailingBlankLines = 2;
 
 constexpr int kMaxDocumentCharacters = 1024 * 1024;
+constexpr int kMaxDeleteCharacters = 128 * 1024;
+constexpr int kMaxDeleteLines = 4000;
 
 QMessageBox* deleteQuestion(QWidget* parent, const QString& prompt) {
     auto* dialog = new QMessageBox(QMessageBox::Question, QObject::tr("Safe Delete"), prompt,
@@ -144,9 +146,14 @@ void RefactorIntegration::deleteDefinition(CodeEditor* editor, const DefinitionS
     }
     const QTextBlock first = document->findBlockByNumber(span.firstLine);
     const QTextBlock end = document->findBlockByNumber(last + 1);
+    const auto finish = end.isValid() ? end.position() : document->characterCount() - 1;
+    if (!first.isValid() || last - span.firstLine > kMaxDeleteLines || finish - first.position() > kMaxDeleteCharacters) {
+        emit message(tr("This definition is too large to delete in one edit."));
+        return;
+    }
     QTextCursor cursor(document);
     cursor.setPosition(first.position());
-    cursor.setPosition(end.isValid() ? end.position() : document->characterCount() - 1, QTextCursor::KeepAnchor);
+    cursor.setPosition(finish, QTextCursor::KeepAnchor);
     cursor.removeSelectedText();
     emit message(tr("Deleted %1").arg(span.name));
 }

@@ -78,7 +78,7 @@ signals:
 private:
     // 以 rope 做的重構（RefactorIntegration.cpp）/ Refactorings done by rope (RefactorIntegration.cpp).
     void extract(const QString& kind, const QString& title, const QString& suggestion);
-    void introduceParameter();
+    void chooseDestination(RefactorRequest request);
     void inlineSymbol();
     void changeSignature();
     void moveSymbol();
@@ -97,6 +97,7 @@ private:
     void applyResult(const Job& job);
     void finishRefactoring(const Job& job, const RefactorCommit& commit);
     void offerRopeInstall(const Job& job);
+    void installRope(const Job& job, const QStringList& command);
     RefactorRequest requestAtCaret(const QString& kind) const;
 
     // 安全刪除與複製（RefactorFiles.cpp）/ Safe Delete and Copy (RefactorFiles.cpp).

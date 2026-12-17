@@ -6,7 +6,9 @@
 #include "ui/LspManager.h"
 #include "ui/RefactorIntegration.h"
 
+#include <QDialog>
 #include <QFile>
+#include <QMenu>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -89,6 +91,39 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(tasks.active().isEmpty(), kTimeoutMs);
         QCOMPARE(editor.currentText(), QString("import os\nprint('hello')\n"));
         QVERIFY(!continued);
+    }
+
+    void formatSelectionLeavesOtherLinesUntouchedAndUndoable() {
+        QTemporaryDir dir;
+        const QByteArray original = "value= 1\nother= 2\n";
+        const auto path = writeFile(dir, "format.py", original);
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        auto cursor = editor.textCursor();
+        cursor.setPosition(0);
+        cursor.setPosition(8, QTextCursor::KeepAnchor);
+        editor.setTextCursor(cursor);
+        QWidget window;
+        je::RefactorIntegration::Hooks hooks;
+        hooks.projectRoot = [&dir] { return dir.path(); };
+        hooks.currentEditor = [&] { return &editor; };
+        hooks.lspFor = [](auto*) { return nullptr; };
+        je::RefactorIntegration integration(&window, hooks);
+        QMenu menu;
+        integration.addCodeActions(&menu);
+        for (auto* action : menu.actions()) {
+            if (action->shortcut() == QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_L)) {
+                action->trigger();
+                break;
+            }
+        }
+        auto* dialog = window.findChild<QDialog*>();
+        QVERIFY(dialog);
+        dialog->accept();
+        QVERIFY(!je::BackgroundTasks::instance().active().isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(editor.currentText(), QString("value = 1\nother= 2\n"), kTimeoutMs);
+        editor.undo();
+        QCOMPARE(editor.currentText(), QString::fromUtf8(original));
     }
 
     void optimizeImportsSortsAndRemovesUnusedOnes() {
