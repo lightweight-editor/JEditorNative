@@ -183,6 +183,12 @@ private:
     void runPopup();
     void showSettings(const QString& page = {});
 
+    // 找不到 Python 時：下載安裝或選直譯器（MainWindowPython.cpp）
+    // When there is no Python: download one or choose an interpreter (MainWindowPython.cpp).
+    void offerPythonSetup(const QString& title);
+    void downloadPython();
+    void createProjectVenv(const QString& baseInterpreter);
+
     // PyCharm 預設鍵盤配置裡剩下的小動作（MainWindowExtras.cpp）
     // The last small actions of PyCharm's default keymap (MainWindowExtras.cpp).
     void addPyCharmExtras();

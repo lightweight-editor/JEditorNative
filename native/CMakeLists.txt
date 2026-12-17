@@ -151,6 +151,9 @@ add_library(jeditor_ui STATIC
     ui/MainWindowNavigation.cpp
     ui/MainWindowProject.cpp
     ui/MainWindowRun.cpp
+    ui/MainWindowPython.cpp
+    ui/PythonDiscovery.cpp
+    ui/DownloadPythonDialog.cpp
     ui/MainWindowExtras.cpp
     ui/MainWindowTests.cpp
     ui/TestsPanel.cpp

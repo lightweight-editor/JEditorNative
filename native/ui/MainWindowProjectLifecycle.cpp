@@ -2,6 +2,7 @@
 // The project lifecycle of MainWindow: the welcome screen, new and closed projects, runs with
 // coverage and the remaining debugger actions.
 
+#include "ui/PythonDiscovery.h"
 #include "ui/MainWindow.h"
 
 #include "core/LspTypes.h"
@@ -79,6 +80,11 @@ void MainWindow::createProjectLifecycle() {
     connect(welcome_, &WelcomePage::openFolderRequested, this, [this] { openFolderDialog(); });
     connect(welcome_, &WelcomePage::cloneRequested, this, [this] { git_->extras()->cloneRepository(); });
     connect(welcome_, &WelcomePage::settingsRequested, this, [this](const QString& page) { showSettings(page); });
+    connect(welcome_, &WelcomePage::downloadPythonRequested, this, &MainWindow::downloadPython);
+    // 搜尋結果出來才決定要不要顯示下載提示 / The download notice waits for the search results.
+    connect(&PythonDiscovery::instance(), &PythonDiscovery::updated, welcome_, [this] {
+        welcome_->setPythonMissing(PythonDiscovery::instance().interpreters().isEmpty());
+    });
     coveragePanel_ = new CoveragePanel(this);
     bottomTabs_->addTab(coveragePanel_, tr("Coverage"));
     connect(coveragePanel_, &CoveragePanel::fileActivated, this, [this](const QString& path) { openFile(path); });
@@ -140,6 +146,8 @@ void MainWindow::showWelcome() {
     // 歡迎畫面時收起所有工具視窗；版面記下來，開專案時還原
     // The welcome screen hides every tool window; the layout is kept and restored on opening a project.
     welcomeState_ = saveState();
+    PythonDiscovery::instance().ensureScanned();
+    welcome_->setPythonMissing(PythonDiscovery::instance().hasScanned() && PythonDiscovery::instance().interpreters().isEmpty());
     for (QDockWidget* dock : findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
         dock->hide();
     }

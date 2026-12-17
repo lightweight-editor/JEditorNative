@@ -32,6 +32,7 @@ private:
     QHBoxLayout* createPackageButtons();
     void addCandidate(const QString& python);
     void findLauncherInterpreters();
+    void downloadPython();
     QString python() const;
     void refreshPackages();
     void runPackageCommand(const QStringList& arguments, bool refreshAfter);

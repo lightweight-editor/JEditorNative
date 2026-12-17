@@ -51,6 +51,12 @@ WelcomePage::WelcomePage(QWidget* parent)
     connect(projects_, &QWidget::customContextMenuRequested, this, &WelcomePage::showItemMenu);
 }
 
+void WelcomePage::setPythonMissing(bool missing) {
+    if (pythonNotice_ != nullptr) {
+        pythonNotice_->setVisible(missing);
+    }
+}
+
 QWidget* WelcomePage::createActions() {
     auto* column = new QWidget(this);
     column->setFixedWidth(scaled(kActionColumnWidth));
@@ -83,6 +89,18 @@ QWidget* WelcomePage::createActions() {
         layout->addWidget(button);
     }
     layout->addStretch(1);
+    // 像 PyCharm：沒有 Python 時在歡迎畫面就提供下載 / As in PyCharm: without Python, the welcome screen offers a download.
+    pythonNotice_ = new QWidget(column);
+    auto* notice = new QVBoxLayout(pythonNotice_);
+    notice->setContentsMargins(0, 0, 0, 0);
+    auto* text = new QLabel(tr("No Python found on this computer."), pythonNotice_);
+    text->setWordWrap(true);
+    QPushButton* download = actionButton(pythonNotice_, tr("Download Python…"));
+    connect(download, &QPushButton::clicked, this, &WelcomePage::downloadPythonRequested);
+    notice->addWidget(text);
+    notice->addWidget(download);
+    pythonNotice_->hide();
+    layout->addWidget(pythonNotice_);
     return column;
 }
 

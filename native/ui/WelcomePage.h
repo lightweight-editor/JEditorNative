@@ -19,6 +19,8 @@ public:
 
     /// 重新讀最近專案清單（顯示前呼叫）/ Read the recent projects again; called before it shows.
     void refresh();
+    /// 這台電腦找不到 Python 時顯示下載提示 / Show the download notice when this computer has no Python.
+    void setPythonMissing(bool missing);
 
 signals:
     void openProjectRequested(const QString& root, bool newWindow);
@@ -26,6 +28,7 @@ signals:
     void openFolderRequested();
     void cloneRequested();
     void settingsRequested(const QString& page);
+    void downloadPythonRequested();
 
 private:
     QWidget* createActions();
@@ -36,6 +39,7 @@ private:
 
     QLineEdit* filter_;
     QListWidget* projects_;
+    QWidget* pythonNotice_ = nullptr;
 };
 
 }  // namespace je

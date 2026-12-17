@@ -4,6 +4,8 @@
 #include "core/Interpreter.h"
 #include "core/Packages.h"
 #include "core/Settings.h"
+#include "ui/DownloadPythonDialog.h"
+#include "ui/PythonDiscovery.h"
 
 #include <QComboBox>
 #include <QDir>
@@ -46,10 +48,13 @@ InterpreterPage::InterpreterPage(const QString& projectRoot, const QString& curr
     auto* browse = new QToolButton(this);
     browse->setText(QStringLiteral("…"));
     auto* createVenv = new QPushButton(tr("Create .venv"), this);
+    auto* download = new QPushButton(tr("Download Python…"), this);
     auto* row = new QHBoxLayout;
     row->addWidget(interpreter_, 1);
     row->addWidget(browse);
     row->addWidget(createVenv);
+    row->addWidget(download);
+    connect(download, &QPushButton::clicked, this, &InterpreterPage::downloadPython);
     packages_->setHeaderLabels({tr("Package"), tr("Version")});
     packages_->setRootIsDecorated(false);
     packages_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
@@ -132,20 +137,35 @@ void InterpreterPage::addCandidate(const QString& python) {
 }
 
 void InterpreterPage::findLauncherInterpreters() {
-    // Windows 的 py 啟動器知道所有裝好的 Python；沒有它也沒關係
-    // The Windows py launcher knows every installed Python; nothing is lost without it.
-    const QString launcher = QStandardPaths::findExecutable(QStringLiteral("py"));
-    if (launcher.isEmpty()) {
-        return;
-    }
-    auto* process = new QProcess(this);
-    connect(process, &QProcess::finished, this, [this, process] {
-        for (const QString& path : parsePyLauncherList(QString::fromLocal8Bit(process->readAllStandardOutput()))) {
+    // 整個程式共用的搜尋結果：py 啟動器、uv、python.org 的使用者安裝只找一次
+    // The program-wide search results: the py launcher, uv and python.org per-user installs are scanned once.
+    PythonDiscovery& discovery = PythonDiscovery::instance();
+    const auto addAll = [this, &discovery] {
+        for (const QString& path : discovery.interpreters()) {
             addCandidate(path);
         }
-        process->deleteLater();
-    });
-    process->start(launcher, {QStringLiteral("-0p")});
+    };
+    addAll();
+    connect(&discovery, &PythonDiscovery::updated, this, addAll);
+    discovery.ensureScanned();
+}
+
+void InterpreterPage::downloadPython() {
+    DownloadPythonDialog dialog(this);
+    dialog.exec();
+    const QString python = dialog.installedInterpreter();
+    if (python.isEmpty()) {
+        return;
+    }
+    addCandidate(python);
+    interpreter_->setCurrentText(QDir::toNativeSeparators(python));
+    refreshPackages();
+    // 專案還沒有虛擬環境時，提議用新的 Python 建一個 / Without a project venv yet, offer one built on the new Python.
+    const bool hasVenv = QFileInfo::exists(QDir(projectRoot_).filePath(QStringLiteral(".venv")));
+    if (!projectRoot_.isEmpty() && !hasVenv
+        && QMessageBox::question(this, title(), tr("Create a .venv for this project with the new Python?")) == QMessageBox::Yes) {
+        createVirtualEnvironment();
+    }
 }
 
 QString InterpreterPage::python() const {
@@ -191,7 +211,7 @@ void InterpreterPage::runCommand(const QStringList& command, const std::function
 void InterpreterPage::runPackageCommand(const QStringList& arguments, bool refreshAfter) {
     const QString interpreter = python();
     const QStringList command = packageCommand(interpreter, arguments, interpreterHasPip(interpreter),
-                                               QStandardPaths::findExecutable(QStringLiteral("uv")));
+                                               PythonDiscovery::instance().tools().uv);
     runCommand(command, [this, refreshAfter](int exitCode, const QByteArray& output) {
         log_->appendPlainText(QString::fromUtf8(output).trimmed());
         log_->appendPlainText(exitCode == 0 ? tr("Done.") : tr("Failed with exit code %1.").arg(exitCode));
@@ -208,7 +228,7 @@ void InterpreterPage::refreshPackages() {
         return;
     }
     const QStringList command = packageCommand(interpreter, {QStringLiteral("list"), QStringLiteral("--format=json")},
-                                               interpreterHasPip(interpreter), QStandardPaths::findExecutable(QStringLiteral("uv")));
+                                               interpreterHasPip(interpreter), PythonDiscovery::instance().tools().uv);
     runCommand(command, [this](int exitCode, const QByteArray& output) {
         packages_->clear();
         if (exitCode != 0) {
@@ -229,7 +249,7 @@ void InterpreterPage::createVirtualEnvironment() {
     }
     // 有 uv 就用 uv（快，且不需要 pip），否則用目前選的 Python 的 venv 模組
     // uv when available (fast, needs no pip), otherwise the venv module of the chosen Python.
-    const QString uv = QStandardPaths::findExecutable(QStringLiteral("uv"));
+    const QString uv = PythonDiscovery::instance().tools().uv;
     const QStringList command = uv.isEmpty() ? QStringList{python(), QStringLiteral("-m"), QStringLiteral("venv"), target}
                                              : QStringList{uv, QStringLiteral("venv"), target, QStringLiteral("--python"), python()};
     runCommand(command, [this, target](int exitCode, const QByteArray& output) {

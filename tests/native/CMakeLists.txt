@@ -36,6 +36,8 @@ jeditor_add_test(test_navigation_actions jeditor_ui)
 jeditor_add_test(test_json_translator jeditor_core)
 jeditor_add_test(test_packages jeditor_core)
 jeditor_add_test(test_python_installer jeditor_core)
+# 下載 Python 的對話框與直譯器搜尋；不安裝任何東西 / The Download Python dialog and interpreter discovery; nothing is installed.
+jeditor_add_test(test_download_python jeditor_ui)
 jeditor_add_test(test_text_tools jeditor_core)
 jeditor_add_test(test_editing_tools jeditor_ui)
 jeditor_add_test(test_lsp_features jeditor_core)
