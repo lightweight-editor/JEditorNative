@@ -34,6 +34,8 @@ class LocationsPanel;
 class LspManager;
 class ProblemsPanel;
 class ProjectView;
+class StructurePanel;
+class TodoPanel;
 class RunPanel;
 class SearchPanel;
 class TerminalPanel;
@@ -196,6 +198,18 @@ private:
     QAction* stopDebugAction_ = nullptr;
     QString executionPath_;
     int executionLine_ = -1;
+
+    // 程式碼智慧：快速修正、參數提示、摺疊、多重游標、Structure 與 TODO（MainWindowCode.cpp）
+    // Code intelligence: quick fixes, parameter info, folding, multiple carets, Structure and TODO
+    // (MainWindowCode.cpp).
+    void createCodeIntelligence();
+    void addCodeIntelligenceActions(QMenu* code);
+    void addCaretActions(QMenu* edit);
+    void addCodeToolWindowActions(QMenu* view);
+    void attachEditorIntelligence(CodeEditor* editor, EditorLsp* lsp);
+    StructurePanel* structure_ = nullptr;
+    QDockWidget* structureDock_ = nullptr;
+    TodoPanel* todo_ = nullptr;
 };
 
 }  // namespace je

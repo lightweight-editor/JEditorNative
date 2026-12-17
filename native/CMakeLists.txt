@@ -73,9 +73,13 @@ add_library(jeditor_ui STATIC
     ui/CommitPanel.cpp
     ui/GitIntegration.cpp
     ui/MainWindow.cpp
+    ui/MainWindowCode.cpp
+    ui/EditorLspActions.cpp
     ui/FoldingController.cpp
     ui/MultiCursor.cpp
     ui/SignatureHelpPopup.cpp
+    ui/StructurePanel.cpp
+    ui/TodoPanel.cpp
     ui/MainWindowNavigation.cpp
     ui/MainWindowProject.cpp
     ui/ProjectView.cpp

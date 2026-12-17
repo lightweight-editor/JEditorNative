@@ -33,11 +33,14 @@ jeditor_add_test(test_code_editor jeditor_ui)
 # 需要真正的語言伺服器；專案 .venv 裡有就用，否則跳過
 # Needs a real language server: the project's .venv is used when it has one; otherwise skipped.
 jeditor_add_test(test_lsp_integration jeditor_core)
+# 另一個工作目錄（例如 git worktree）沒有自己的 .venv 時，可指向別處的 Scripts
+# A checkout without its own .venv (a git worktree, say) can point at another Scripts folder.
+set(JEDITOR_TEST_VENV_SCRIPTS "${CMAKE_SOURCE_DIR}/.venv/Scripts" CACHE PATH "Scripts folder with the language server used by test_lsp_integration")
 get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
 get_filename_component(_qt_bin ${_qmake} DIRECTORY)
 set_tests_properties(test_lsp_integration PROPERTIES
     TIMEOUT 180
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${CMAKE_SOURCE_DIR}/.venv/Scripts;PATH=path_list_prepend:${_qt_bin}")
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JEDITOR_TEST_VENV_SCRIPTS};PATH=path_list_prepend:${_qt_bin}")
 
 jeditor_add_test(test_dap_client jeditor_core)
 jeditor_add_test(test_breakpoints jeditor_core)
