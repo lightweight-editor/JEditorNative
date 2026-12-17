@@ -1,6 +1,5 @@
 #pragma once
 
-#include "core/JsonRpcFraming.h"
 #include "core/LspTypes.h"
 
 #include <QHash>
@@ -9,13 +8,14 @@
 #include <QJsonValue>
 #include <QList>
 #include <QObject>
-#include <QProcess>
 #include <QString>
 #include <QStringList>
 
 #include <functional>
 
 namespace je {
+
+class RpcProcess;
 
 /// 透過標準輸入輸出與一個語言伺服器對話的 JSON-RPC 用戶端。
 /// A JSON-RPC client talking to one language server over standard input and output.
@@ -34,8 +34,8 @@ public:
     explicit LspClient(QObject* parent = nullptr);
     ~LspClient() override;
 
-    /// 啟動伺服器並送出 initialize；程式無法啟動時回傳 false。
-    /// Start the server and send initialize; false when the program cannot be started.
+    /// 回傳是否接受啟動請求，後續失敗由 stopped 回報。
+    /// Returns whether launch was accepted. Later failures are reported through stopped.
     bool start(const QStringList& command, const QString& rootPath);
 
     /// 依協定關閉伺服器，逾時就強制結束 / Shut the server down by the protocol, killing it on timeout.
@@ -79,15 +79,14 @@ signals:
 private:
     void send(const QJsonObject& message);
     void sendNow(const QJsonObject& message);
-    void onReadyRead();
+    void onExited(bool crashed);
     void handleMessage(const QJsonObject& message);
     void handleServerRequest(const QJsonObject& message);
     void handleNotification(const QJsonObject& message);
     void onInitialized(const QJsonValue& result);
     QJsonObject initializeParams() const;
 
-    QProcess* process_ = nullptr;
-    MessageFramer framer_;
+    RpcProcess* process_ = nullptr;
     QHash<int, ResponseHandler> pending_;
     QList<QJsonObject> queued_;
     QJsonObject capabilities_;
@@ -95,7 +94,8 @@ private:
     QString serverName_;
     int nextId_ = 1;
     bool ready_ = false;
-    bool stopping_ = false;
+    enum class Shutdown { None, Requested, Exiting };
+    Shutdown shutdown_ = Shutdown::None;
 };
 
 }  // namespace je

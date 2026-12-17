@@ -39,7 +39,10 @@ DebugFrame frameFrom(const QJsonObject& object) {
 }  // namespace
 
 DebugSession::DebugSession(BreakpointStore* breakpoints, QObject* parent)
-    : QObject(parent), breakpoints_(breakpoints), client_(new DapClient(this)), drainTimer_(new QTimer(this)) {
+    : QObject(parent), breakpoints_(breakpoints), client_(new DapClient(this)), drainLimit_(new QTimer(this)),
+      drainTimer_(new QTimer(this)) {
+    drainLimit_->setSingleShot(true);
+    connect(drainLimit_, &QTimer::timeout, this, &DebugSession::stop);
     drainTimer_->setSingleShot(true);
     drainTimer_->setInterval(kDrainQuietMs);
     connect(drainTimer_, &QTimer::timeout, this, &DebugSession::stop);
@@ -106,7 +109,9 @@ bool DebugSession::start(const DebugLaunch& launch) {
             return;
         }
         initialized_ = true;
-        sendLaunch();
+        if (!stopping_) {
+            sendLaunch();
+        }
     });
     return true;
 }
@@ -152,6 +157,9 @@ void DebugSession::sendLaunch() {
 }
 
 void DebugSession::onEvent(const QString& name, const QJsonObject& body) {
+    if (stopping_ && name != "output" && name != "exited") {
+        return;
+    }
     if (name == "initialized") {
         onInitializedEvent();
     } else if (name == "stopped") {
@@ -165,7 +173,7 @@ void DebugSession::onEvent(const QString& name, const QJsonObject& body) {
         if (category != "telemetry") {
             emit output(body.value("output").toString(), category);
         }
-        if (draining_) {
+        if (drainLimit_->isActive()) {
             drainTimer_->start();
         }
     } else if (name == "exited") {
@@ -175,14 +183,9 @@ void DebugSession::onEvent(const QString& name, const QJsonObject& body) {
         // 否則最後幾行會不見
         // The program's last output can arrive after terminated, through another channel: wait for the
         // output to go quiet before disconnecting, or the final lines would be lost.
-        if (!draining_) {
-            draining_ = true;
+        if (!drainLimit_->isActive()) {
+            drainLimit_->start(kDrainLimitMs);
             drainTimer_->start();
-            QTimer::singleShot(kDrainLimitMs, this, [this] {
-                if (draining_) {
-                    stop();
-                }
-            });
         }
     }
 }
@@ -469,23 +472,23 @@ void DebugSession::runToLine(const QString& path, int line) {
 }
 
 void DebugSession::stop() {
-    if (!isActive() || !client_->isRunning()) {
+    if (stopping_ || !isActive() || !client_->isRunning()) {
         return;
     }
+    stopping_ = true;
+    drainLimit_->stop();
+    drainTimer_->stop();
     // 依協定請轉接器結束程式；它沒反應就強制結束
     // Ask the adapter by the protocol to end the program; kill it if it does not respond.
     // 附加上去的程式不是我們啟動的，停止除錯時讓它繼續跑
     // An attached program was not started here, so it keeps running when debugging stops.
     client_->request("disconnect", {{"terminateDebuggee", !launch_.isAttach()}}, this, {});
-    QTimer::singleShot(kStopTimeoutMs, this, [this] {
-        if (client_->isRunning()) {
-            client_->kill();
-        }
-    });
+    client_->kill(kStopTimeoutMs);
 }
 
 void DebugSession::onAdapterExited() {
-    draining_ = false;
+    stopping_ = false;
+    drainLimit_->stop();
     drainTimer_->stop();
     const bool failedToStart = !initialized_;
     initialized_ = false;

@@ -51,6 +51,22 @@ private slots:
         QCOMPARE(framer.malformedCount(), 1);
     }
 
+    void invalidJsonAndArraysDoNotHideTheNextMessage() {
+        je::MessageFramer framer;
+        framer.append("Content-Length: 1\r\n\r\n?Content-Length: 2\r\n\r\n[]");
+        framer.append(je::MessageFramer::encode({{"id", 7}}));
+        for (int i = 0; i < 2; ++i) {
+            const auto invalid = framer.nextMessage();
+            QVERIFY(invalid.has_value());
+            QVERIFY(!invalid->error.isEmpty());
+        }
+        const auto valid = framer.nextMessage();
+        QVERIFY(valid.has_value());
+        QVERIFY(valid->error.isEmpty());
+        QCOMPARE(valid->object.value("id").toInt(), 7);
+        QVERIFY(!framer.nextMessage());
+    }
+
     void anAbsurdLengthIsRejected() {
         je::MessageFramer framer;
         framer.append("Content-Length: 99999999999\r\n\r\n");

@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QJsonObject>
+#include <QString>
 
 #include <optional>
 
@@ -21,6 +22,15 @@ public:
     /// The body of the next complete message, or nothing while it is still incomplete.
     /// A header without a valid Content-Length is dropped and counted in malformedCount().
     std::optional<QByteArray> next();
+
+    struct Message {
+        QJsonObject object;
+        QString error;
+    };
+
+    /// 無完整訊息時回傳空值。壞掉的 JSON 會帶著錯誤回傳，讓下一則仍能讀取。
+    /// An incomplete frame returns nothing. Invalid JSON returns an error so the next frame is still read.
+    std::optional<Message> nextMessage();
 
     /// 被丟棄的損壞標頭數 / How many malformed headers were dropped.
     int malformedCount() const { return malformed_; }

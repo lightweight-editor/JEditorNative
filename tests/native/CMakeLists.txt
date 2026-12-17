@@ -75,6 +75,7 @@ set_tests_properties(test_lsp_integration PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JEDITOR_TEST_VENV_SCRIPTS};PATH=path_list_prepend:${_qt_bin}")
 
 jeditor_add_test(test_dap_client jeditor_core)
+jeditor_add_test(test_rpc_process jeditor_core)
 jeditor_add_test(test_breakpoints jeditor_core)
 # 需要裝了 debugpy 的 Python；預設用專案的 .venv，沒有就跳過
 # Needs a Python with debugpy: the project's .venv by default; skipped without one.

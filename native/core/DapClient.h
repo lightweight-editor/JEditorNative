@@ -6,7 +6,6 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QObject>
-#include <QProcess>
 #include <QProcessEnvironment>
 #include <QString>
 #include <QStringList>
@@ -14,6 +13,8 @@
 #include <functional>
 
 namespace je {
+
+class RpcProcess;
 
 /// 透過標準輸入輸出與一個除錯轉接器（Debug Adapter Protocol）對話的用戶端。
 /// A client talking to one debug adapter (Debug Adapter Protocol) over standard input and output.
@@ -31,18 +32,20 @@ public:
     explicit DapClient(QObject* parent = nullptr);
     ~DapClient() override;
 
-    /// 啟動轉接器程式；無法啟動時回傳 false / Start the adapter program; false when it cannot start.
+    /// 回傳是否接受啟動請求，後續失敗由 exited 回報。
+    /// Returns whether launch was accepted. Later failures are reported through exited.
     bool start(const QStringList& command, const QString& workingDirectory, const QProcessEnvironment& environment);
-    /// 立即結束轉接器（先送 disconnect 由呼叫端負責）/ End the adapter now (sending disconnect is the caller's job).
-    void kill();
+    /// 只終止本次啟動的轉接器，可先留時間給 disconnect。
+    /// Kill this adapter only, optionally allowing time for disconnect first.
+    void kill(int timeoutMs = 0);
     bool isRunning() const;
 
     /// 送出請求並回傳它的 seq；context 消失後不再呼叫 handler。
     /// Send a request and return its seq; handler is not called once context has been destroyed.
     int request(const QString& command, const QJsonObject& arguments, QObject* context, ResponseHandler handler);
 
-    /// 處理收到的位元組；測試時可以直接餵入錄好的訊息。
-    /// Handle received bytes; tests feed recorded messages through it directly.
+    /// 僅供測試重播錄好的訊息，實際連線由背景執行緒解碼。
+    /// Replay recorded bytes in tests only. Live connections are decoded on the I/O thread.
     void receive(const QByteArray& bytes);
 
     /// 轉接器 stderr 的內容（啟動失敗時用來判斷原因）/ What the adapter wrote to stderr, to tell why a start failed.
@@ -61,9 +64,8 @@ private:
     void handleMessage(const QJsonObject& message);
     void handleResponse(const QJsonObject& message);
     void handleReverseRequest(const QJsonObject& message);
-    void failPending(const QString& reason);
 
-    QProcess* process_ = nullptr;
+    RpcProcess* process_ = nullptr;
     MessageFramer framer_;
     QHash<int, ResponseHandler> pending_;
     QString errorOutput_;

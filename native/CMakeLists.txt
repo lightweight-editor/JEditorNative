@@ -7,6 +7,7 @@ add_library(jeditor_core STATIC
     core/database.qrc
     core/FuzzyMatch.cpp
     core/JsonRpcFraming.cpp
+    core/RpcProcess.cpp
     core/LanguageServers.cpp
     core/LspClient.cpp
     core/LspTypes.cpp

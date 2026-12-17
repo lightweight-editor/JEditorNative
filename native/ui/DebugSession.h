@@ -71,8 +71,8 @@ public:
     explicit DebugSession(BreakpointStore* breakpoints, QObject* parent = nullptr);
     ~DebugSession() override;
 
-    /// 開始除錯；轉接器無法啟動時回傳 false 並送出 finished(true)。
-    /// Start debugging; false (and finished(true)) when the adapter cannot start.
+    /// 開始除錯，接受請求後的啟動失敗由 finished(true) 回報。
+    /// Start debugging. Launch failures after acceptance are reported through finished(true).
     bool start(const DebugLaunch& launch);
     void stop();
 
@@ -155,7 +155,8 @@ private:
     DebugLaunch launch_;
     State state_ = State::Idle;
     bool initialized_ = false;
-    bool draining_ = false;
+    bool stopping_ = false;
+    QTimer* drainLimit_ = nullptr;
     QTimer* drainTimer_ = nullptr;
     QList<DebugThread> threads_;
     QList<DebugFrame> frames_;

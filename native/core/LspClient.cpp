@@ -1,14 +1,12 @@
 #include "core/LspClient.h"
 
 #include "core/LspTypes.h"
-#include "core/PluginCommands.h"
+#include "core/RpcProcess.h"
 
 #include <QCoreApplication>
 #include <QFileInfo>
-#include <QJsonDocument>
 #include <QMetaMethod>
 #include <QPointer>
-#include <QTimer>
 
 #include <utility>
 
@@ -17,7 +15,6 @@ namespace je {
 namespace {
 
 constexpr int kShutdownTimeoutMs = 2000;
-constexpr int kKillWaitMs = 500;
 constexpr int kMethodNotFound = -32601;
 constexpr int kRequestCancelled = -32800;
 
@@ -30,63 +27,35 @@ QJsonObject errorObject(int code, const QString& message) {
 LspClient::LspClient(QObject* parent) : QObject(parent) {}
 
 LspClient::~LspClient() {
-    if (process_ != nullptr && process_->state() != QProcess::NotRunning) {
-        // 物件要消失了：盡量依協定道別，然後不再等待
-        // Going away: say goodbye by the protocol if possible, then stop waiting.
-        process_->disconnect(this);
-        sendNow({{"jsonrpc", "2.0"}, {"id", nextId_++}, {"method", "shutdown"}});
-        sendNow({{"jsonrpc", "2.0"}, {"method", "exit"}});
-        process_->closeWriteChannel();
-        if (!process_->waitForFinished(kKillWaitMs)) {
-            process_->kill();
-            process_->waitForFinished(kKillWaitMs);
-        }
+    if (!isRunning() || shutdown_ == Shutdown::Exiting) {
+        return;
     }
+    // 等不到回覆也讓背景通道把最後的訊息送完，然後自行關閉。
+    // Leave final writes and the shutdown deadline to the channel when the client goes away.
+    if (shutdown_ == Shutdown::None || !ready_) {
+        process_->write({{"jsonrpc", "2.0"}, {"id", nextId_++}, {"method", "shutdown"}});
+    }
+    process_->write({{"jsonrpc", "2.0"}, {"method", "exit"}});
 }
 
 bool LspClient::start(const QStringList& command, const QString& rootPath) {
-    if (command.isEmpty() || isRunning()) {
+    if (command.isEmpty() || command.first().trimmed().isEmpty() || process_ != nullptr) {
         return false;
     }
     rootPath_ = rootPath;
     serverName_ = QFileInfo(command.first()).completeBaseName();
-    const LaunchPlan plan = planLaunch(command.first(), command.mid(1), [](const QString& path) { return QFileInfo(path).isFile(); });
-    if (!plan.error.isEmpty()) {
-        emit logMessage(plan.error);
-        return false;
-    }
-    process_ = new QProcess(this);
-    process_->setProgram(plan.program);
-    process_->setArguments(plan.arguments);
-#ifdef Q_OS_WIN
-    process_->setNativeArguments(plan.nativeArguments);
-#endif
-    process_->setWorkingDirectory(rootPath);
-    // 伺服器的 stderr 只拿來除錯，直接丟掉，避免管線塞滿卡住伺服器
-    // The server's stderr is for debugging only; discarding it keeps a full pipe from stalling the server.
-    process_->setStandardErrorFile(QProcess::nullDevice());
-    connect(process_, &QProcess::readyReadStandardOutput, this, &LspClient::onReadyRead);
-    connect(process_, &QProcess::finished, this, [this](int, QProcess::ExitStatus status) {
-        const bool crashed = !stopping_ || status == QProcess::CrashExit;
-        ready_ = false;
-        const auto handlers = pending_;
-        pending_.clear();
-        for (const ResponseHandler& handler : handlers) {
-            handler(QJsonValue(), errorObject(kRequestCancelled, "server stopped"));
-        }
-        emit stopped(crashed);
-    });
-    process_->start();
-    if (!process_->waitForStarted()) {
-        emit logMessage(QStringLiteral("Could not start %1: %2").arg(command.first(), process_->errorString()));
-        process_->deleteLater();
-        process_ = nullptr;
-        return false;
-    }
+    shutdown_ = Shutdown::None;
+    process_ = new RpcProcess({RpcProcess::Peer::LanguageServer, command, rootPath}, this);
+    connect(process_, &RpcProcess::message, this, &LspClient::processMessage);
+    connect(process_, &RpcProcess::logMessage, this, &LspClient::logMessage);
+    connect(process_, &RpcProcess::exited, this, [this](int, bool crashed) { onExited(crashed); });
     const int id = nextId_++;
     pending_.insert(id, [this](const QJsonValue& result, const QJsonObject& error) {
         if (!error.isEmpty()) {
-            emit logMessage(QStringLiteral("initialize failed: %1").arg(error.value("message").toString()));
+            if (isRunning()) {
+                process_->killAfter(0);
+                emit logMessage(QStringLiteral("initialize failed: %1").arg(error.value("message").toString()));
+            }
             return;
         }
         onInitialized(result);
@@ -95,23 +64,41 @@ bool LspClient::start(const QStringList& command, const QString& rootPath) {
     return true;
 }
 
+void LspClient::onExited(bool crashed) {
+    const bool unexpected = shutdown_ == Shutdown::None || crashed;
+    ready_ = false;
+    capabilities_ = {};
+    queued_.clear();
+    const QPointer<LspClient> guard(this);
+    const auto handlers = std::exchange(pending_, {});
+    for (const ResponseHandler& handler : handlers) {
+        handler(QJsonValue(), errorObject(kRequestCancelled, "server stopped"));
+        if (!guard) {
+            return;
+        }
+    }
+    process_->deleteLater();
+    process_ = nullptr;
+    emit stopped(unexpected);
+}
+
 void LspClient::stop() {
-    if (!isRunning() || stopping_) {
+    if (!isRunning() || shutdown_ != Shutdown::None) {
         return;
     }
-    stopping_ = true;
+    shutdown_ = Shutdown::Requested;
+    queued_.clear();
+    process_->killAfter(kShutdownTimeoutMs);
     request("shutdown", QJsonValue(), this, [this](const QJsonValue&, const QJsonObject&) {
-        sendNow({{"jsonrpc", "2.0"}, {"method", "exit"}});
-    });
-    QTimer::singleShot(kShutdownTimeoutMs, this, [this] {
         if (isRunning()) {
-            process_->kill();
+            shutdown_ = Shutdown::Exiting;
+            sendNow({{"jsonrpc", "2.0"}, {"method", "exit"}});
         }
     });
 }
 
 bool LspClient::isRunning() const {
-    return process_ != nullptr && process_->state() != QProcess::NotRunning;
+    return process_ != nullptr && process_->isRunning();
 }
 
 QJsonObject LspClient::initializeParams() const {
@@ -172,7 +159,9 @@ void LspClient::onInitialized(const QJsonValue& result) {
     for (const QJsonObject& message : queued) {
         sendNow(message);
     }
-    emit ready();
+    if (shutdown_ == Shutdown::None) {
+        emit ready();
+    }
 }
 
 int LspClient::request(const QString& method, const QJsonValue& params, QObject* context, ResponseHandler handler) {
@@ -181,7 +170,7 @@ int LspClient::request(const QString& method, const QJsonValue& params, QObject*
     // When the context is gone by the time the answer arrives (a closed tab, say), the handler is not called.
     const QPointer<QObject> guard(context);
     pending_.insert(id, [guard, handler = std::move(handler)](const QJsonValue& result, const QJsonObject& error) {
-        if (guard != nullptr) {
+        if (guard != nullptr && handler) {
             handler(result, error);
         }
     });
@@ -198,8 +187,13 @@ void LspClient::notify(const QString& method, const QJsonValue& params) {
 }
 
 void LspClient::cancelRequest(int id) {
-    if (pending_.remove(id) && ready_) {
+    if (!pending_.remove(id)) {
+        return;
+    }
+    if (ready_) {
         notify("$/cancelRequest", QJsonObject{{"id", id}});
+    } else {
+        queued_.removeIf([id](const QJsonObject& message) { return message.value("id").toInt() == id; });
     }
 }
 
@@ -243,23 +237,10 @@ void LspClient::send(const QJsonObject& message) {
 }
 
 void LspClient::sendNow(const QJsonObject& message) {
+    if (process_ != nullptr) {
+        process_->write(message);
+    }
     emit messageSent(message);
-    if (process_ != nullptr && process_->state() == QProcess::Running) {
-        process_->write(MessageFramer::encode(message));
-    }
-}
-
-void LspClient::onReadyRead() {
-    framer_.append(process_->readAllStandardOutput());
-    while (const std::optional<QByteArray> body = framer_.next()) {
-        QJsonParseError parseError{};
-        const QJsonDocument document = QJsonDocument::fromJson(*body, &parseError);
-        if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
-            emit logMessage(QStringLiteral("Unreadable message from %1: %2").arg(serverName_, parseError.errorString()));
-            continue;
-        }
-        processMessage(document.object());
-    }
 }
 
 void LspClient::processMessage(const QJsonObject& message) {

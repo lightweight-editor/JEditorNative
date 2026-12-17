@@ -158,6 +158,19 @@ private slots:
         session.stop();
         QVERIFY(waitUntil([&] { return !finished.isEmpty(); }));
         QVERIFY(!session.isActive());
+
+        // 第二個工作階段停在中斷點時，第一個的強制結束期限不能把它關掉。
+        // Keep the next session paused beyond the first adapter's forced shutdown deadline.
+        constexpr int kPastStopTimeoutMs = 3400;
+        reached.clear();
+        finished.clear();
+        QVERIFY(session.start({python_, script_, {}, {}, dir_.path(), {}}));
+        QVERIFY(waitUntil([&] { return !reached.isEmpty(); }));
+        QTest::qWait(kPastStopTimeoutMs);
+        QVERIFY(session.isPaused());
+        QVERIFY(finished.isEmpty());
+        session.stop();
+        QVERIFY(waitUntil([&] { return !finished.isEmpty(); }));
     }
 
     void missingDebugpyFailsToStart() {

@@ -1,0 +1,340 @@
+#include "core/DapClient.h"
+#include "core/JsonRpcFraming.h"
+#include "core/LspClient.h"
+
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QProcess>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QTimer>
+#include <QtTest>
+
+#include <cstdio>
+#include <memory>
+
+#ifdef Q_OS_WIN
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+namespace {
+
+constexpr int kPastStopTimeoutMs = 2300;
+constexpr int kOwnerTimeoutMs = 10000;
+constexpr int kErrorTailBytes = 16 * 1024;
+
+QStringList peer(const QString& mode) {
+    return {QCoreApplication::applicationFilePath(), "--rpc-peer", mode};
+}
+
+void reply(const QJsonObject& message) {
+    const QByteArray bytes = je::MessageFramer::encode(message);
+    std::fwrite(bytes.constData(), 1, static_cast<size_t>(bytes.size()), stdout);
+    std::fflush(stdout);
+}
+
+bool touch(const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly);
+}
+
+void confirmRelease() {
+    constexpr int kAttempts = 200;
+    constexpr int kIntervalMs = 10;
+    for (int i = 0; i < kAttempts && !QFile::exists("released"); ++i) {
+        QThread::msleep(kIntervalMs);
+    }
+    if (QFile::exists("released")) {
+        // Windows 還在使用工作目錄時，測試端無法移除暫存資料夾。
+        // Leave the temporary working directory before the parent removes it on Windows.
+        const QString confirmed = QDir::current().filePath("confirmed");
+        QDir::setCurrent(QCoreApplication::applicationDirPath());
+        touch(confirmed);
+    }
+}
+
+// 測試程式自己扮演伺服器，沒有 Python 或語言伺服器也能驗證真正的管道。
+// The test doubles as the child process to exercise real pipes without Python or an installed server.
+int runPeer(const QString& mode) {
+#ifdef Q_OS_WIN
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    je::MessageFramer framer;
+    for (int byte = std::getc(stdin); byte != EOF; byte = std::getc(stdin)) {
+        framer.append(QByteArray(1, static_cast<char>(byte)));
+        const auto body = framer.next();
+        if (!body) {
+            continue;
+        }
+        const QJsonObject request = QJsonDocument::fromJson(*body).object();
+        if (mode == "adapter") {
+            std::fputs("Content-Length: 1\r\n\r\n?", stdout);
+            reply({{"type", "response"}, {"request_seq", request["seq"]}, {"success", true},
+                   {"body", request["arguments"]}});
+            std::fputs(QByteArray(kErrorTailBytes * 2, 'x').constData(), stderr);
+            std::fputs("last error", stderr);
+            return 0;
+        }
+        const QString method = request["method"].toString();
+        if (method == "initialize" && mode == "broken-pipe") {
+            std::fclose(stdin);
+            reply({{"jsonrpc", "2.0"}, {"id", request["id"]}, {"result", QJsonObject{}}});
+            QThread::msleep(kOwnerTimeoutMs);
+            return 1;
+        }
+        if (method == "exit") {
+            break;
+        }
+        if (method == "shutdown" && mode == "hang") {
+            QThread::msleep(kOwnerTimeoutMs);
+            return 1;
+        }
+        if (method == "shutdown" && mode == "handshake") {
+            confirmRelease();
+        }
+        if (method == "cancelled") {
+            return 1;
+        }
+        if (request.contains("id")) {
+            reply({{"jsonrpc", "2.0"}, {"id", request["id"]}, {"result", request["params"]}});
+        }
+    }
+    return 0;
+}
+
+// 在用戶端和兩個子程序都還存活時銷毀應用程式，驗證最後一次回收。
+// Destroy the application with both clients and children alive to exercise final thread cleanup.
+int runOwner(QCoreApplication& app) {
+    auto* server = new je::LspClient(&app);
+    auto* adapter = new je::DapClient(&app);
+    QObject::connect(server, &je::LspClient::ready, &app, [] { QCoreApplication::exit(0); });
+    QTimer::singleShot(kOwnerTimeoutMs, &app, [] { QCoreApplication::exit(2); });
+    if (!adapter->start(peer("server"), QDir::currentPath(), QProcessEnvironment::systemEnvironment())
+        || !server->start(peer("server"), QDir::currentPath())) {
+        return 1;
+    }
+    return app.exec();
+}
+
+}  // namespace
+
+class TestRpcProcess : public QObject {
+    Q_OBJECT
+
+private slots:
+    void concurrentPeersDeliverOnClientThread();
+    void startupFailureCompletesPendingRequestOnce();
+    void failedServerDoesNotReplayRequestsOnRestart();
+    void brokenPipeFailsPendingRequest();
+    void destroyingClientDoesNotWaitForPeer();
+    void stoppingDuringStartupCancelsQueuedRequests();
+    void unresponsiveServerDoesNotDelayAdapter();
+    void staleTimeoutCannotKillNextServer();
+    void applicationExitReapsActiveChildren();
+};
+
+void TestRpcProcess::concurrentPeersDeliverOnClientThread() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    je::LspClient server;
+    je::DapClient adapter;
+    QSignalSpy exited(&adapter, &je::DapClient::exited);
+    QSignalSpy log(&adapter, &je::DapClient::logMessage);
+    QSignalSpy stopped(&server, &je::LspClient::stopped);
+    QVERIFY(server.start(peer("server"), dir.path()));
+    QVERIFY(adapter.start(peer("adapter"), dir.path(), QProcessEnvironment::systemEnvironment()));
+    const QJsonObject params{{"text", "測試"}};
+    int responses = 0;
+    const int cancelled = server.request("cancelled", {}, this, [](auto, auto) { QFAIL("Cancelled handler"); });
+    server.cancelRequest(cancelled);
+    {
+        QObject context;
+        server.request("expired", {}, &context, [](auto, auto) { QFAIL("Expired handler"); });
+    }
+    server.request("echo", params, this, [&](const QJsonValue& value, const QJsonObject& error) {
+        QCOMPARE(QThread::currentThread(), thread());
+        QVERIFY(error.isEmpty());
+        QCOMPARE(value.toObject(), params);
+        ++responses;
+    });
+    adapter.request("echo", params, this, [&](bool success, const QJsonObject& body, const QString&) {
+        QCOMPARE(QThread::currentThread(), thread());
+        QVERIFY(success);
+        QCOMPARE(body, params);
+        ++responses;
+    });
+    QTRY_COMPARE(exited.count(), 1);
+    QCOMPARE(log.count(), 1);
+    QCOMPARE(adapter.errorOutput().size(), kErrorTailBytes);
+    QVERIFY(adapter.errorOutput().endsWith("last error"));
+    QTRY_COMPARE(responses, 2);
+    server.stop();
+    QTRY_COMPARE(stopped.count(), 1);
+    QCOMPARE(stopped.first().first().toBool(), false);
+}
+
+void TestRpcProcess::startupFailureCompletesPendingRequestOnce() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    je::DapClient adapter;
+    QSignalSpy exited(&adapter, &je::DapClient::exited);
+    QSignalSpy log(&adapter, &je::DapClient::logMessage);
+    QVERIFY(adapter.start({"jeditor-missing-rpc-executable"}, dir.path(), QProcessEnvironment::systemEnvironment()));
+    int failures = 0;
+    adapter.request("initialize", {}, this, [&](bool success, const QJsonObject&, const QString&) {
+        QVERIFY(!success);
+        ++failures;
+    });
+    QTRY_COMPARE(exited.count(), 1);
+    QCOMPARE(log.count(), 1);
+    QCOMPARE(failures, 1);
+    QVERIFY(!adapter.isRunning());
+    QVERIFY(adapter.start(peer("adapter"), dir.path(), QProcessEnvironment::systemEnvironment()));
+    adapter.request("next", {}, this, {});
+    QTRY_COMPARE(exited.count(), 2);
+    QCOMPARE(failures, 1);
+}
+
+void TestRpcProcess::failedServerDoesNotReplayRequestsOnRestart() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    je::LspClient server;
+    QSignalSpy stopped(&server, &je::LspClient::stopped);
+    QSignalSpy log(&server, &je::LspClient::logMessage);
+    QVERIFY(server.start({"jeditor-missing-rpc-executable"}, dir.path()));
+    int errors = 0;
+    server.request("cancelled", {}, this, [&](const QJsonValue&, const QJsonObject& error) {
+        QVERIFY(!error.isEmpty());
+        ++errors;
+    });
+    QTRY_COMPARE(stopped.count(), 1);
+    QCOMPARE(stopped.first().first().toBool(), true);
+    QCOMPARE(log.count(), 1);
+    QCOMPARE(errors, 1);
+    QVERIFY(server.start(peer("server"), dir.path()));
+    bool acknowledged = false;
+    server.request("echo", {}, this, [&](const QJsonValue&, const QJsonObject& error) {
+        acknowledged = error.isEmpty();
+    });
+    QTRY_VERIFY(acknowledged);
+    server.stop();
+    QTRY_COMPARE(stopped.count(), 2);
+    QCOMPARE(stopped.last().first().toBool(), false);
+    QCOMPARE(errors, 1);
+}
+
+void TestRpcProcess::brokenPipeFailsPendingRequest() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    je::LspClient server;
+    QSignalSpy stopped(&server, &je::LspClient::stopped);
+    QSignalSpy log(&server, &je::LspClient::logMessage);
+    QVERIFY(server.start(peer("broken-pipe"), dir.path()));
+    int errors = 0;
+    server.request("echo", {}, this, [&](const QJsonValue&, const QJsonObject& error) {
+        QVERIFY(!error.isEmpty());
+        ++errors;
+    });
+    QTRY_COMPARE(stopped.count(), 1);
+    QVERIFY(!log.isEmpty());
+    QCOMPARE(stopped.first().first().toBool(), true);
+    QCOMPARE(errors, 1);
+}
+
+void TestRpcProcess::destroyingClientDoesNotWaitForPeer() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    auto server = std::make_unique<je::LspClient>();
+    QVERIFY(server->start(peer("handshake"), dir.path()));
+    QTRY_VERIFY(server->isReady());
+    // 如果解構子等子程序結束，它會先逾時殺掉正在等我們的子程序。
+    // A blocking destructor would time out and kill the peer before the caller can let it exit.
+    server.reset();
+    QVERIFY(touch(dir.filePath("released")));
+    QTRY_VERIFY(QFile::exists(dir.filePath("confirmed")));
+}
+
+void TestRpcProcess::stoppingDuringStartupCancelsQueuedRequests() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    je::LspClient server;
+    QSignalSpy ready(&server, &je::LspClient::ready);
+    QSignalSpy stopped(&server, &je::LspClient::stopped);
+    QVERIFY(server.start(peer("server"), dir.path()));
+    int errors = 0;
+    server.request("echo", {}, this, [&](const QJsonValue&, const QJsonObject& error) {
+        QVERIFY(!error.isEmpty());
+        ++errors;
+    });
+    server.stop();
+    QTRY_COMPARE(stopped.count(), 1);
+    QCOMPARE(stopped.first().first().toBool(), false);
+    QCOMPARE(ready.count(), 0);
+    QCOMPARE(errors, 1);
+    QVERIFY(!server.isRunning());
+}
+
+void TestRpcProcess::unresponsiveServerDoesNotDelayAdapter() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    je::LspClient server;
+    je::DapClient adapter;
+    QSignalSpy stopped(&server, &je::LspClient::stopped);
+    QSignalSpy exited(&adapter, &je::DapClient::exited);
+    QVERIFY(adapter.start(peer("adapter"), dir.path(), QProcessEnvironment::systemEnvironment()));
+    QVERIFY(server.start(peer("hang"), dir.path()));
+    QTRY_VERIFY(server.isReady());
+    server.stop();
+    adapter.request("echo", {}, this, {});
+    QTRY_COMPARE(exited.count(), 1);
+    QCOMPARE(stopped.count(), 0);
+    QTRY_COMPARE(stopped.count(), 1);
+    QVERIFY(!server.isRunning());
+}
+
+void TestRpcProcess::staleTimeoutCannotKillNextServer() {
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    je::LspClient server;
+    QSignalSpy stopped(&server, &je::LspClient::stopped);
+    QVERIFY(server.start(peer("server"), dir.path()));
+    QTRY_VERIFY(server.isReady());
+    server.stop();
+    QTRY_COMPARE(stopped.count(), 1);
+    QVERIFY(server.start(peer("server"), dir.path()));
+    QTRY_VERIFY(server.isReady());
+    QTest::qWait(kPastStopTimeoutMs);
+    QVERIFY(server.isReady());
+    server.stop();
+    QTRY_COMPARE(stopped.count(), 2);
+    QCOMPARE(stopped.last().first().toBool(), false);
+}
+
+void TestRpcProcess::applicationExitReapsActiveChildren() {
+    QProcess owner;
+    QSignalSpy finished(&owner, &QProcess::finished);
+    owner.start(QCoreApplication::applicationFilePath(), {"--rpc-owner"});
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kOwnerTimeoutMs);
+    const QByteArray errors = owner.readAllStandardError();
+    QVERIFY2(errors.isEmpty(), errors.constData());
+    QCOMPARE(owner.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(owner.exitCode(), 0);
+}
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    if (app.arguments().value(1) == "--rpc-peer") {
+        return runPeer(app.arguments().value(2));
+    }
+    if (app.arguments().value(1) == "--rpc-owner") {
+        return runOwner(app);
+    }
+    TestRpcProcess test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+#include "test_rpc_process.moc"

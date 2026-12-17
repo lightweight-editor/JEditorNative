@@ -62,6 +62,22 @@ std::optional<QByteArray> MessageFramer::next() {
     }
 }
 
+std::optional<MessageFramer::Message> MessageFramer::nextMessage() {
+    const auto body = next();
+    if (!body) {
+        return std::nullopt;
+    }
+    QJsonParseError error{};
+    const QJsonDocument document = QJsonDocument::fromJson(*body, &error);
+    if (error.error != QJsonParseError::NoError) {
+        return Message{{}, error.errorString()};
+    }
+    if (!document.isObject()) {
+        return Message{{}, QStringLiteral("expected a JSON object")};
+    }
+    return Message{document.object(), {}};
+}
+
 QByteArray MessageFramer::encode(const QJsonObject& message) {
     const QByteArray body = QJsonDocument(message).toJson(QJsonDocument::Compact);
     QByteArray framed = "Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n";

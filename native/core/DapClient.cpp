@@ -1,79 +1,61 @@
 #include "core/DapClient.h"
 
-#include <QJsonDocument>
+#include "core/RpcProcess.h"
+
+#include <QFileInfo>
 #include <QPointer>
 
 #include <utility>
 
 namespace je {
 
-namespace {
-
-constexpr int kKillWaitMs = 1000;
-// 錯誤輸出只留最後這麼多字元，夠判斷原因又不會無限長大
-// Only this much of the error output is kept: enough to tell the cause, never growing without bound.
-constexpr qsizetype kErrorOutputLimit = 16 * 1024;
-
-}  // namespace
-
 DapClient::DapClient(QObject* parent) : QObject(parent) {}
 
 DapClient::~DapClient() {
-    if (process_ != nullptr) {
-        process_->disconnect(this);
-        kill();
-    }
+    kill();
 }
 
 bool DapClient::start(const QStringList& command, const QString& workingDirectory,
                       const QProcessEnvironment& environment) {
-    if (command.isEmpty() || isRunning()) {
+    if (command.isEmpty() || command.first().trimmed().isEmpty() || process_ != nullptr) {
         return false;
     }
-    if (process_ != nullptr) {
-        process_->deleteLater();
+    errorOutput_.clear();
+    // 保留使用者指定的直譯器不存在時的即時回饋。由系統查找的指令則交給背景程序。
+    // Give immediate feedback for a missing explicit interpreter. Resolve PATH on the I/O thread.
+    const QFileInfo program(command.first());
+    if (program.isAbsolute() && !program.isFile()) {
+        return false;
     }
     framer_ = MessageFramer();
-    errorOutput_.clear();
-    process_ = new QProcess(this);
-    process_->setProgram(command.first());
-    process_->setArguments(command.mid(1));
-    process_->setWorkingDirectory(workingDirectory);
-    process_->setProcessEnvironment(environment);
-    connect(process_, &QProcess::readyReadStandardOutput, this, [this] { receive(process_->readAllStandardOutput()); });
-    connect(process_, &QProcess::readyReadStandardError, this, [this] {
-        errorOutput_.append(QString::fromUtf8(process_->readAllStandardError()));
-        if (errorOutput_.size() > kErrorOutputLimit) {
-            errorOutput_ = errorOutput_.right(kErrorOutputLimit);
+    process_ = new RpcProcess({RpcProcess::Peer::DebugAdapter, command, workingDirectory, environment}, this);
+    connect(process_, &RpcProcess::message, this, &DapClient::handleMessage);
+    connect(process_, &RpcProcess::logMessage, this, &DapClient::logMessage);
+    connect(process_, &RpcProcess::exited, this, [this](int exitCode, bool, const QString& errors) {
+        errorOutput_ = errors;
+        const QPointer<DapClient> guard(this);
+        const auto handlers = std::exchange(pending_, {});
+        for (const ResponseHandler& handler : handlers) {
+            handler(false, {}, QStringLiteral("debug adapter exited"));
+            if (!guard) {
+                return;
+            }
         }
-    });
-    connect(process_, &QProcess::finished, this, [this](int exitCode, QProcess::ExitStatus) {
-        // 結束時管道裡可能還有最後幾則訊息（例如程式最後的輸出），先讀完再宣告結束
-        // The pipe can still hold the last messages (the program's final output, say) when the
-        // adapter exits: read them before announcing the exit.
-        receive(process_->readAllStandardOutput());
-        failPending(QStringLiteral("debug adapter exited"));
-        emit exited(exitCode);
-    });
-    process_->start();
-    if (!process_->waitForStarted()) {
-        emit logMessage(QStringLiteral("Could not start %1: %2").arg(command.first(), process_->errorString()));
         process_->deleteLater();
         process_ = nullptr;
-        return false;
-    }
+        emit exited(exitCode);
+    });
     return true;
 }
 
-void DapClient::kill() {
-    if (isRunning()) {
-        process_->kill();
-        process_->waitForFinished(kKillWaitMs);
+void DapClient::kill(int timeoutMs) {
+    if (process_ != nullptr) {
+        process_->killAfter(timeoutMs);
     }
 }
 
 bool DapClient::isRunning() const {
-    return process_ != nullptr && process_->state() != QProcess::NotRunning;
+    return process_ != nullptr && process_->isRunning();
 }
 
 int DapClient::request(const QString& command, const QJsonObject& arguments, QObject* context, ResponseHandler handler) {
@@ -96,22 +78,20 @@ int DapClient::request(const QString& command, const QJsonObject& arguments, QOb
 
 void DapClient::send(QJsonObject message) {
     message.insert("seq", nextSeq_++);
-    emit messageSent(message);
-    if (process_ != nullptr && process_->state() == QProcess::Running) {
-        process_->write(MessageFramer::encode(message));
+    if (process_ != nullptr) {
+        process_->write(message);
     }
+    emit messageSent(message);
 }
 
 void DapClient::receive(const QByteArray& bytes) {
     framer_.append(bytes);
-    while (const std::optional<QByteArray> body = framer_.next()) {
-        QJsonParseError parseError{};
-        const QJsonDocument document = QJsonDocument::fromJson(*body, &parseError);
-        if (parseError.error != QJsonParseError::NoError || !document.isObject()) {
-            emit logMessage(QStringLiteral("Unreadable message from the debug adapter: %1").arg(parseError.errorString()));
-            continue;
+    while (const auto frame = framer_.nextMessage()) {
+        if (frame->error.isEmpty()) {
+            handleMessage(frame->object);
+        } else {
+            emit logMessage(QStringLiteral("Unreadable message from the debug adapter: %1").arg(frame->error));
         }
-        handleMessage(document.object());
     }
 }
 
@@ -144,13 +124,6 @@ void DapClient::handleReverseRequest(const QJsonObject& message) {
           {"command", command},
           {"success", false},
           {"message", QStringLiteral("%1 is not supported").arg(command)}});
-}
-
-void DapClient::failPending(const QString& reason) {
-    const auto handlers = std::exchange(pending_, {});
-    for (const ResponseHandler& handler : handlers) {
-        handler(false, {}, reason);
-    }
 }
 
 }  // namespace je
