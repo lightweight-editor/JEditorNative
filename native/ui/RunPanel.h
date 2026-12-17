@@ -15,6 +15,7 @@ class QPlainTextEdit;
 class QTabWidget;
 class QToolButton;
 class QLabel;
+class QTreeWidget;
 
 namespace je {
 
@@ -96,6 +97,28 @@ private:
     void closeConsole(int index);
 
     QTabWidget* tabs_;
+};
+
+class TestsPanel;
+
+/// 執行設定及正在執行的工作 / Saved configurations and active jobs.
+class ServicesPanel : public QWidget {
+    Q_OBJECT
+
+public:
+    ServicesPanel(RunPanel* run, TestsPanel* tests, QWidget* parent);
+    void setConfigs(const QList<RunConfig>& configs);
+
+signals:
+    void runRequested(const RunConfig& config);
+    void editRequested();
+
+private:
+    void refresh();
+    RunPanel* run_;
+    TestsPanel* tests_;
+    QTreeWidget* list_;
+    QList<RunConfig> configs_;
 };
 
 }  // namespace je

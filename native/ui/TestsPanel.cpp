@@ -140,6 +140,9 @@ bool TestsPanel::isRunning() const {
 }
 
 void TestsPanel::run(const QString& title, const RunCommand& command) {
+    if (isRunning()) {
+        return;
+    }
     title_ = title;
     command_ = command;
     start(command.arguments);

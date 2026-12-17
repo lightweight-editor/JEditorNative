@@ -1,6 +1,11 @@
 #include "ui/RunPanel.h"
 
 #include "ui/Theme.h"
+#include "ui/TestsPanel.h"
+
+#include <QHeaderView>
+#include <QPushButton>
+#include <QTreeWidget>
 
 #include <QDir>
 #include <QEvent>
@@ -361,6 +366,92 @@ void RunPanel::closeConsole(int index) {
     QWidget* console = tabs_->widget(index);
     tabs_->removeTab(index);
     console->deleteLater();
+    emit runningChanged(isRunning());
+}
+
+ServicesPanel::ServicesPanel(RunPanel* run, TestsPanel* tests, QWidget* parent)
+    : QWidget(parent), run_(run), tests_(tests), list_(new QTreeWidget(this)) {
+    auto* layout = new QVBoxLayout(this);
+    auto* controls = new QHBoxLayout;
+    auto* start = new QPushButton(tr("Run"), this);
+    auto* stop = new QPushButton(tr("Stop"), this);
+    auto* edit = new QPushButton(tr("Edit Configurations…"), this);
+    controls->addWidget(start);
+    controls->addWidget(stop);
+    controls->addStretch();
+    controls->addWidget(edit);
+    layout->addLayout(controls);
+    list_->setHeaderLabels({tr("Configuration"), tr("Status"), tr("Target")});
+    list_->setRootIsDecorated(false);
+    list_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    layout->addWidget(list_);
+    setFocusProxy(list_);
+    connect(edit, &QPushButton::clicked, this, &ServicesPanel::editRequested);
+    connect(start, &QPushButton::clicked, this, [this] {
+        const int index = list_->indexOfTopLevelItem(list_->currentItem());
+        if (index >= 0 && index < configs_.size()) {
+            const RunConfig config = configs_.at(index);
+            emit runRequested(config);
+        }
+    });
+    connect(stop, &QPushButton::clicked, this, [this] {
+        if (auto* item = list_->currentItem()) {
+            const QString name = item->text(0);
+            if (item->data(0, Qt::UserRole).toBool()) {
+                tests_->stop();
+            } else {
+                run_->stopTitled(name);
+            }
+        }
+    });
+    connect(list_, &QTreeWidget::currentItemChanged, this, [this, start, stop](QTreeWidgetItem* item) {
+        const int index = list_->indexOfTopLevelItem(item);
+        const bool test = item && item->data(0, Qt::UserRole).toBool();
+        const bool active = item && (test ? tests_->runningTitle() == item->text(0) : run_->runningTitles().contains(item->text(0)));
+        start->setEnabled(index >= 0 && index < configs_.size() && !active && !(test && tests_->isRunning()));
+        stop->setEnabled(active);
+    });
+    connect(list_, &QTreeWidget::itemActivated, start, &QPushButton::click);
+    connect(run_, &RunPanel::runningChanged, this, &ServicesPanel::refresh);
+    connect(tests_, &TestsPanel::runningChanged, this, &ServicesPanel::refresh);
+    start->setEnabled(false);
+    stop->setEnabled(false);
+}
+
+void ServicesPanel::setConfigs(const QList<RunConfig>& configs) {
+    configs_ = configs;
+    refresh();
+}
+
+void ServicesPanel::refresh() {
+    const QString selected = list_->currentItem() ? list_->currentItem()->text(0) : QString();
+    list_->clear();
+    QStringList running = run_->runningTitles();
+    QString test = tests_->runningTitle();
+    QTreeWidgetItem* current = nullptr;
+    const auto add = [&](const QString& name, bool isTest, bool active, const QString& target) {
+        auto* item = new QTreeWidgetItem(list_, {name, active ? tr("Running") : tr("Idle"), target});
+        item->setData(0, Qt::UserRole, isTest);
+        if (name == selected) {
+            current = item;
+        }
+    };
+    for (const RunConfig& config : std::as_const(configs_)) {
+        const bool isTest = isTestKind(config.kind);
+        const bool active = isTest ? !test.isEmpty() && test == config.name : running.removeOne(config.name);
+        if (isTest && active) {
+            test.clear();
+        }
+        add(config.name, isTest, active, config.target);
+    }
+    // 保留臨時執行與已刪除設定的停止按鈕 / Keep temporary jobs and removed configurations stoppable.
+    for (const QString& name : std::as_const(running)) {
+        add(name, false, true, {});
+    }
+    if (!test.isEmpty()) {
+        add(test, true, true, {});
+    }
+    list_->setCurrentItem(current ? current : list_->topLevelItem(0));
 }
 
 }  // namespace je

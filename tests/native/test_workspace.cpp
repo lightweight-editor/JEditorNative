@@ -3,6 +3,10 @@
 #include "ui/MainWindow.h"
 #include "ui/RefactorIntegration.h"
 #include "ui/WelcomePage.h"
+#include "ui/RunPanel.h"
+#include "ui/TestsPanel.h"
+
+#include <QTreeWidget>
 
 #include <QDockWidget>
 #include <QLineEdit>
@@ -92,6 +96,33 @@ private slots:
         QTest::keyClick(search, Qt::Key_Return);
         QCOMPARE(opened.size(), 1);
         QCOMPARE(opened.first().first().toString(), roots.last());
+    }
+
+    void servicesShowAndLaunchTheSelectedConfiguration() {
+        je::RunPanel run;
+        je::TestsPanel tests;
+        je::ServicesPanel services(&run, &tests, nullptr);
+        auto* list = services.findChild<QTreeWidget*>();
+        QVERIFY(list);
+        je::RunConfig first;
+        first.name = "App";
+        first.target = "main.py";
+        je::RunConfig second;
+        second.name = "Docs";
+        second.kind = je::RunConfig::Kind::Sphinx;
+        second.target = "docs";
+        services.setConfigs({first, second});
+        QCOMPARE(list->topLevelItemCount(), 2);
+        list->setCurrentItem(list->topLevelItem(1));
+        services.setConfigs({second, first});
+        QVERIFY(list->currentItem());
+        QCOMPARE(list->currentItem()->text(2), second.target);
+        QString chosen;
+        connect(&services, &je::ServicesPanel::runRequested, this, [&](const je::RunConfig& config) { chosen = config.name; });
+        emit list->itemActivated(list->currentItem(), 0);
+        QCOMPARE(chosen, second.name);
+        services.setConfigs({});
+        QCOMPARE(list->topLevelItemCount(), 0);
     }
 
     void workspaceFollowsTabsAndRestoresPanels() {

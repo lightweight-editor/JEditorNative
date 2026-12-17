@@ -38,6 +38,7 @@
 #include <QPixmap>
 #include <QStatusBar>
 #include <QToolBar>
+#include <QTabWidget>
 
 namespace je {
 
@@ -267,6 +268,9 @@ void MainWindow::addRunControls(QToolBar* toolbar) {
 }
 
 void MainWindow::refreshRunSelector() {
+    if (auto* services = bottomTabs_->findChild<ServicesPanel*>()) {
+        services->setConfigs(runConfigs_);
+    }
     const QSignalBlocker blocker(runSelector_);
     runSelector_->clear();
     runSelector_->addItem(tr("Current File"), QString());

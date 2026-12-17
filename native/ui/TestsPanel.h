@@ -40,6 +40,7 @@ public:
     void run(const QString& title, const RunCommand& command);
     void stop();
     bool isRunning() const;
+    QString runningTitle() const { return isRunning() ? title_ : QString(); }
     /// 用上次的設定把全部測試再跑一次（Shift+Alt+R）/ Run all tests again with the last settings (Shift+Alt+R).
     void rerun();
 

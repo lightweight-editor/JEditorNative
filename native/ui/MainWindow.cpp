@@ -436,6 +436,18 @@ void MainWindow::createRunMenu() {
     addAction(runMenu, tr("Debug Current File"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F9), [this] { debugCurrentFile(); });
     addAction(runMenu, tr("Run…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_F10), [this] { runPopup(); });
     addAction(runMenu, tr("Edit Configurations…"), QKeySequence(), [this] { editRunConfigs(); });
+    addAction(runMenu, tr("Services"), QKeySequence(Qt::ALT | Qt::Key_8), [this] {
+        auto* services = bottomTabs_->findChild<ServicesPanel*>();
+        if (!services) {
+            services = new ServicesPanel(run_, tests_, bottomTabs_);
+            bottomTabs_->addTab(services, tr("Services"));
+            connect(services, &ServicesPanel::runRequested, this, &MainWindow::runConfig);
+            connect(services, &ServicesPanel::editRequested, this, &MainWindow::editRunConfigs);
+            services->setConfigs(runConfigs_);
+        }
+        showBottomPanel(services);
+        services->setFocus();
+    });
     addCoverageActions(runMenu);
     addAction(runMenu, tr("Stop"), QKeySequence(Qt::CTRL | Qt::Key_F2), [this] {
         run_->stop();
