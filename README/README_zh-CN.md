@@ -15,7 +15,7 @@
 | JEditor Native（`python -m jeditor_native`） | 76 MB | 30 MB | 0.8 秒 | 语言服务器（可不装），约 150 MB |
 | JEditor Native（Nuitka 可执行文件） | 80 MB | 32 MB | 0.7 秒 | 语言服务器（可不装），约 150 MB |
 
-上表是旧版使用外部 Python 语言服务器的记录。Windows 发行版现已内置 **ty**，打开 Python 文件时才启动。
+上表是旧版使用外部 Python 语言服务器的记录。Windows 发行版现已内置 **ty**，并为 JSON、JSONC、Markdown 内置 **JEditorDocs**，提供诊断、文档符号、折叠和基本补全。服务器按需启动。已安装对应插件和可执行文件时，JSON 与 Markdown 优先使用插件。
 新配置默认使用 **Feather** 主题，左侧工具栏可以打开项目树、搜索、Git、问题、终端和设置。
 
 ## 功能
@@ -27,6 +27,8 @@
 按 `Ctrl+Shift+N` 或连按两次 `Shift`，输入 `src/main.py:12:3` 后按 `Enter` 跳到第 12 行第 3 列，按 `Shift+Enter` 则在右侧打开。
 在 Python 函数上按 `Alt+Enter` 补齐注解后，请检查并修改 `object` 占位类型。为简单的导入添加别名时，会同步更新语言服务器在当前文件标出的引用。
 使用 tox、Sphinx、Twisted 或 Nose 前，请先在所选的 Python 环境安装对应包。
+
+按 `Alt+8` 管理运行和测试，`F10` 切换 C/C++ 头文件与源文件，`Ctrl+Alt+Q` 切换 Markdown 预览。在 HTML 空行输入 `ul>li.item*2` 后按 `Tab` 即可展开。
 
 | 类别 | 内容 | 快捷键 |
 | --- | --- | --- |
@@ -43,11 +45,11 @@
 | | 编码（UTF-8/16、Big5、GB18030、Shift_JIS…）、行分隔符、软换行、失去焦点时自动保存、外部更改时重新加载 | “文件”菜单、状态栏 |
 | 代码智能（LSP） | 补全、快速文档、转到声明、查找用法、重命名、重新格式化代码（服务器、ruff 或内置 JSON） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
 | | 快速修复与 Python 意图操作（含函数类型注解和导入别名）、参数信息、突出显示用法、类型信息、快速定义、语言服务器与可选的 Ruff 实时诊断、下一个／上一个错误 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
-| 重构 | 重命名、更改签名、移动、复制、安全删除、提取方法、引入变量／常量／字段／形参、内联（rope）、优化导入、生成（重写／实现方法）、检查代码 | `Shift+F6`、`Ctrl+F6`、`F6`、`F5`、`Alt+Delete`、`Ctrl+Alt+M/V/C/F/P/N`、`Ctrl+Alt+O`、`Alt+Insert`、`Alt+Shift+I` |
+| 重构 | 重命名、更改签名、移动、复制、安全删除、提取方法、引入变量／常量／字段／形参、内联（rope）、同文件内上移或下移方法、将方法转换为函数、模块与单文件包互转、优化导入、生成（重写／实现方法）、检查代码 | `Shift+F6`、`Ctrl+F6`、`F6`、`F5`、`Alt+Delete`、`Ctrl+Alt+M/V/C/F/P/N`、`Ctrl+Alt+O`、`Alt+Insert`、`Alt+Shift+I` |
 | 导航 | 随处搜索、转到文件／类／符号／实现／类型声明／超方法／测试、文件结构、最近的文件与位置、切换器、查找操作、转到行、调用层次结构 | Double `Shift`、`Ctrl+Shift+N`、`Ctrl+N`、`Ctrl+Alt+Shift+N`、`Ctrl+Alt+B`、`Ctrl+Shift+B`、`Ctrl+U`、`Ctrl+Shift+T`、`Ctrl+F12`、`Ctrl+E`、`Ctrl+Shift+E`、`Ctrl+Tab`、`Ctrl+Shift+A`、`Ctrl+G`、`Ctrl+Alt+H` |
 | | 后退／前进、上一个编辑位置、下一个／上一个方法、选择位置、复制路径/引用、复制绝对路径 | `Ctrl+Alt+Left/Right`、`Ctrl+Shift+Backspace`、`Alt+Up/Down`、`Alt+F1`、`Ctrl+Alt+Shift+C`、`Ctrl+Shift+C` |
 | 搜索 | 文件内查找／替换（在所选内容中、历史记录），在后台线程中在文件中查找与替换，可指定范围与文件掩码 | `Ctrl+F` / `Ctrl+R`、`Ctrl+Shift+F` / `Ctrl+Shift+R`、`Ctrl+F3` |
-| 运行 | 运行配置（脚本、模块、pytest、unittest、doctest、tox、Sphinx、Twisted Trial、Nose；参数、环境变量、`.env`），自动导入 PyCharm 的配置；每个配置一个标签页，支持 ANSI 颜色、进度条与输入；边栏中的运行标记；使用覆盖率运行 | `Shift+F10`、`Ctrl+Shift+F10`、`Alt+Shift+F10`、`Ctrl+F5`、`Ctrl+F2`、`Ctrl+Alt+F6` |
+| 运行 | 运行配置（脚本、模块、pytest、unittest、doctest、tox、Sphinx、Twisted Trial、Nose、指定解释器的 Shell 脚本；参数、环境变量、`.env`），自动导入 PyCharm 的配置；每个配置一个标签页，支持 ANSI 颜色、进度条与输入；边栏中的运行标记；使用覆盖率运行 | `Shift+F10`、`Ctrl+Shift+F10`、`Alt+Shift+F10`、`Ctrl+F5`、`Ctrl+F2`、`Ctrl+Alt+F6` |
 | | 在 Python 控制台中执行所选内容 | `Alt+Shift+E` |
 | | 显示 matplotlib 图形的“绘图”工具窗口 | |
 | 调试 | debugpy：断点（条件、命中次数、日志消息、临时断点）、查看断点、单步执行（含智能步入）、栈帧、变量、监视、计算表达式、异常断点、附加到 debugpy | `Shift+F9`、`Ctrl+F8`、`Ctrl+Shift+F8`、`F7`/`F8`/`Shift+F8`、`Shift+F7`、`F9`、`Alt+F9`、`Alt+F8`、`Ctrl+Alt+F8`、`Alt+F10`、`Ctrl+Alt+F5` |
@@ -57,7 +59,7 @@
 | 项目 | 欢迎屏幕、新建项目（含 `.venv` 与 `git init`）、项目树：新建／重命名／删除（移到回收站）、已排除的目录、`.gitignore`、在终端或资源管理器中打开；每个项目独立的会话；在此窗口或新窗口中打开项目 | `Alt+1`、`Alt+0`、`Alt+7`、`Alt+2`、`Ctrl+Shift+F12`、`F12`、`Shift+F12`、`Ctrl+Alt+]` / `[` |
 | Python | 每个项目独立的解释器、创建 `.venv`、安装／升级／卸载软件包（pip 或 uv）；找不到 Python 时可选择版本下载（uv、winget，或校验固定 SHA-256 的 python.org 安装程序；仅为当前用户安装，无需管理员权限） | 设置 › Python 解释器 |
 | Markdown | 实时预览：仅编辑器、拆分或仅预览 | 标签页右上角的按钮 |
-| 外观 | 界面主题（默认 Islands Dark，另有 Dark、Darcula、High Contrast、Islands Light、Light、Paper、与操作系统同步）、编辑器配色方案（PyCharm 内置方案、Monokai、GitHub、Solarized；可导入 `.icls`）、Fusion 或 Windows 11 控件样式、UI 缩放、字体、放大缩小；所有尺寸都跟随 UI 字体 | `Alt+Shift+.` / `Alt+Shift+,`（编辑器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |
+| 外观 | 界面主题（默认 Feather、Islands Dark，另有 Dark、Darcula、High Contrast、Islands Light、Light、Paper、与操作系统同步）、编辑器配色方案（PyCharm 内置方案、Monokai、GitHub、Solarized；可导入 `.icls`）、Fusion 或 Windows 11 控件样式、UI 缩放、字体、放大缩小；所有尺寸都跟随 UI 字体 | `Alt+Shift+.` / `Alt+Shift+,`（编辑器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |
 | 语言 | 内置 English、繁體中文、简体中文、日本語；插件可添加更多 | 设置 › 常规 |
 | 插件 | 从含 `plugin.json` 的文件夹添加编程语言、翻译、配色方案、实时模板、外部工具命令、格式化程序、文件模板与第二语言服务器（[docs/plugins.md](../docs/plugins.md)）；插件市场从 [JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) 安装，共 67 个：31 个编程语言（Java、Kotlin、Scala、Clojure、C#、F#、VB.NET、C/C++、Rust、Go、Zig、Swift、Objective-C、Fortran、PHP、Ruby、Perl、Lua、PowerShell、Bash、Deno、Bun、Haskell、Elixir、Erlang、OCaml、R、Julia、MATLAB／Octave、SQL、Dart／Flutter），以及 36 个对应 PyCharm 插件：Docker、Vue、Angular、React、Node.js、ESLint、Prettier、HTTP Client、Django、Flask、FastAPI、Mercurial、Subversion、韩文界面等 | 设置 › 插件 |
 | EditorConfig | `.editorconfig` 的缩进、行分隔符、编码、行尾空白、结尾换行与行长度 | |

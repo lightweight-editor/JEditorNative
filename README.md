@@ -18,7 +18,7 @@ Chinese comments, about 20 seconds after start:
 | JEditor Native (Nuitka executable) | 80 MB | 32 MB | 0.7 s | language server (optional), ~150 MB |
 
 The table above records the previous build with an external Python server.
-Windows releases now include **ty** for Python. Opening a Python file starts it on demand.
+Windows releases now include **ty** for Python. JSON, JSONC and Markdown use **JEditorDocs** for diagnostics, document symbols, folding and basic completions. Each server starts on demand. Installing the JSON or Markdown server plugin takes precedence when its executable is available.
 The **Feather** theme, activity bar and searchable settings are available in the editor.
 
 ## Features
@@ -31,6 +31,8 @@ Press `Ctrl+Shift+N` or double-tap `Shift`, type `src/main.py:12:3`, then press 
 Use `Alt+Enter` on a Python function to fill in missing annotations. Review the editable `object` placeholders.
 On simple imports, adding an alias updates references highlighted by the language server in this file.
 Install tox, Sphinx, Twisted or Nose in the selected interpreter before running that configuration.
+
+Use `Alt+8` to manage runs and tests, `F10` to switch between C/C++ headers and sources, and `Ctrl+Alt+Q` to toggle Markdown preview. In HTML, type `ul>li.item*2` on its own line and press `Tab`.
 
 | Area | What you get | Shortcut |
 | --- | --- | --- |
@@ -47,11 +49,11 @@ Install tox, Sphinx, Twisted or Nose in the selected interpreter before running 
 | | Encodings (UTF-8/16, Big5, GB18030, Shift_JIS…), line separators, soft-wrap, auto-save on focus loss, reload on external change | File menu, status bar |
 | Code intelligence (LSP) | Completion, quick documentation, go to declaration, find usages, rename, reformat (server, ruff or built-in JSON) | `Ctrl+Space`, `Ctrl+Q`, `Ctrl+B`, `Alt+F7`, `Shift+F6`, `Ctrl+Alt+L` |
 | | Quick fixes and Python intentions including signature annotations and import aliases, parameter info, usage highlighting, type info, quick definition, live diagnostics from the active server and optional Ruff, next/previous error | `Alt+Enter`, `Ctrl+P`, `Ctrl+Shift+F7`, `Ctrl+Shift+P`, `Ctrl+Shift+I`, `Alt+6`, `F2` / `Shift+F2` |
-| Refactoring | Rename, Change Signature, Move, Copy, Safe Delete, Extract Method, Introduce Variable / Constant / Field / Parameter, Inline (rope), Optimize Imports, Generate (override / implement methods), Inspect Code | `Shift+F6`, `Ctrl+F6`, `F6`, `F5`, `Alt+Delete`, `Ctrl+Alt+M/V/C/F/P/N`, `Ctrl+Alt+O`, `Alt+Insert`, `Alt+Shift+I` |
+| Refactoring | Rename, Change Signature, Move, Copy, Safe Delete, Extract Method, Introduce Variable / Constant / Field / Parameter, Inline (rope), move methods up/down in one file, turn a method into a function, convert a module to a single-file package and back, Optimize Imports, Generate (override / implement methods), Inspect Code | `Shift+F6`, `Ctrl+F6`, `F6`, `F5`, `Alt+Delete`, `Ctrl+Alt+M/V/C/F/P/N`, `Ctrl+Alt+O`, `Alt+Insert`, `Alt+Shift+I` |
 | Navigation | Search Everywhere, go to file / class / symbol / implementation / type / super method / test, file structure, recent files and locations, Switcher, find action, go to line, call hierarchy | Double `Shift`, `Ctrl+Shift+N`, `Ctrl+N`, `Ctrl+Alt+Shift+N`, `Ctrl+Alt+B`, `Ctrl+Shift+B`, `Ctrl+U`, `Ctrl+Shift+T`, `Ctrl+F12`, `Ctrl+E`, `Ctrl+Shift+E`, `Ctrl+Tab`, `Ctrl+Shift+A`, `Ctrl+G`, `Ctrl+Alt+H` |
 | | Back / Forward, last edit location, next/previous method, Select In, Copy Path/Reference, Copy Absolute Path | `Ctrl+Alt+Left/Right`, `Ctrl+Shift+Backspace`, `Alt+Up/Down`, `Alt+F1`, `Ctrl+Alt+Shift+C`, `Ctrl+Shift+C` |
 | Search | Find / replace in file (in selection, history), find and replace in files on a worker thread with scope and file mask | `Ctrl+F` / `Ctrl+R`, `Ctrl+Shift+F` / `Ctrl+Shift+R`, `Ctrl+F3` |
-| Run | Run configurations (script, module, pytest, unittest, doctest, tox, Sphinx, Twisted Trial, Nose; parameters, environment, `.env`), PyCharm's imported automatically; a tab per configuration with ANSI colours, progress bars and input; run markers in the gutter; Run with Coverage | `Shift+F10`, `Ctrl+Shift+F10`, `Alt+Shift+F10`, `Ctrl+F5`, `Ctrl+F2`, `Ctrl+Alt+F6` |
+| Run | Run configurations (script, module, pytest, unittest, doctest, tox, Sphinx, Twisted Trial, Nose, shell script with explicit interpreter; parameters, environment, `.env`), PyCharm's imported automatically; a tab per configuration with ANSI colours, progress bars and input; run markers in the gutter; Run with Coverage | `Shift+F10`, `Ctrl+Shift+F10`, `Alt+Shift+F10`, `Ctrl+F5`, `Ctrl+F2`, `Ctrl+Alt+F6` |
 | | Execute selection in the Python Console | `Alt+Shift+E` |
 | | Plots tool window for matplotlib figures | |
 | Debug | debugpy: breakpoints (conditions, hit counts, log messages, temporary), View Breakpoints, stepping incl. Smart Step Into, frames, variables, watches, evaluate, exception breakpoints, attach | `Shift+F9`, `Ctrl+F8`, `Ctrl+Shift+F8`, `F7`/`F8`/`Shift+F8`, `Shift+F7`, `F9`, `Alt+F9`, `Alt+F8`, `Ctrl+Alt+F8`, `Alt+F10`, `Ctrl+Alt+F5` |
@@ -61,7 +63,7 @@ Install tox, Sphinx, Twisted or Nose in the selected interpreter before running 
 | Project | Welcome screen, New Project (with `.venv` and `git init`), project tree with new/rename/delete (Recycle Bin), excluded folders, `.gitignore`, open in terminal or Explorer; per-project sessions; projects in this or a new window | `Alt+1`, `Alt+0`, `Alt+7`, `Alt+2`, `Ctrl+Shift+F12`, `F12`, `Shift+F12`, `Ctrl+Alt+]` / `[` |
 | Python | Interpreter per project, create `.venv`, install / upgrade / remove packages (pip or uv); when no Python is found, download one (uv, winget or the python.org installer checked against a pinned SHA-256, per user, no admin rights) | Settings › Python Interpreter |
 | Markdown | Live preview: editor only, split or preview only | buttons at the tab's top right |
-| Appearance | UI themes (Islands Dark default, Dark, Darcula, High Contrast, Islands Light, Light, Paper, sync with OS), editor colour schemes (PyCharm's built-ins, Monokai, GitHub, Solarized; `.icls` import), Fusion or Windows 11 style, UI scale, fonts, zoom; every size follows the UI font | `Alt+Shift+.` / `Alt+Shift+,` (editor), `Alt+Shift+=` / `-` / `0` (IDE), ``Ctrl+` ``, `Ctrl+Alt+S` |
+| Appearance | UI themes (Feather default, Islands Dark, Dark, Darcula, High Contrast, Islands Light, Light, Paper, sync with OS), editor colour schemes (PyCharm's built-ins, Monokai, GitHub, Solarized; `.icls` import), Fusion or Windows 11 style, UI scale, fonts, zoom; every size follows the UI font | `Alt+Shift+.` / `Alt+Shift+,` (editor), `Alt+Shift+=` / `-` / `0` (IDE), ``Ctrl+` ``, `Ctrl+Alt+S` |
 | Languages | English, 繁體中文, 简体中文, 日本語 built in; plugins add more | Settings › General |
 | Plugins | Languages, translations, colour schemes, live templates, commands for external tools, formatters, file templates and second language servers from a `plugin.json` folder ([docs/plugins.md](docs/plugins.md)); a marketplace installs them from [JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) (67 plugins: 31 programming languages — Java, Kotlin, Scala, Clojure, C#, F#, VB.NET, C/C++, Rust, Go, Zig, Swift, Objective-C, Fortran, PHP, Ruby, Perl, Lua, PowerShell, Bash, Deno, Bun, Haskell, Elixir, Erlang, OCaml, R, Julia, MATLAB/Octave, SQL, Dart/Flutter — and 36 matching PyCharm's plugins: Docker, Vue, Angular, React, Node.js, ESLint, Prettier, HTTP client, Django, Flask, FastAPI, Mercurial, Subversion, Korean interface…) | Settings › Plugins |
 | EditorConfig | `.editorconfig` indentation, line separators, charset, trailing whitespace, final newline and line length | |

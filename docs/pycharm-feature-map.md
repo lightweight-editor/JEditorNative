@@ -3,8 +3,8 @@
 繁中摘要：這份對照表依 PyCharm Community 的原始碼（`JetBrains/intellij-community`，commit `a07a8c3`）整理：
 平台與 Python 外掛註冊的 1120 個動作、預設鍵盤配置的 398 個快捷鍵、114 個 Python 檢查、41 個 Python 意圖動作，
 以及工具視窗、執行組態類型與設定頁。每一項標出 JEditor Native 的對應功能；預設鍵盤配置的 398 個快捷鍵中，
-268 個綁在相同按鍵上，101 個在編輯器、清單或彈出視窗裡以相同按鍵處理，29 個不適用（Java、建置、資料庫、
-變更清單等）或刻意不做，沒有遺漏。檢查的對應見 [pycharm-inspections.md](pycharm-inspections.md)。
+272 個綁在相同按鍵上，101 個在編輯器、清單或彈出視窗裡以相同按鍵處理，25 個不適用（Java、建置、資料庫、
+變更清單等）或待實作。檢查的對應見 [pycharm-inspections.md](pycharm-inspections.md)。
 
 How it was made: the action, keymap, intention and inspection registrations were read from a sparse
 checkout of PyCharm Community's source (`platform/**/actions.xml`, `platform/platform-resources/src/keymaps/$default.xml`,
@@ -17,11 +17,11 @@ mechanical, not from memory. The user's own keymap ("Windows Proper Redo") wins 
 
 | Area | PyCharm | JEditor Native |
 | --- | --- | --- |
-| Default keymap shortcuts | 398 | 268 on the same keys, 101 handled inside the editor, lists or popups on the same keys, 29 not applicable (table below) |
-| Python inspections | 114 | 92 through basedpyright and ruff ([pycharm-inspections.md](pycharm-inspections.md)) |
+| Default keymap shortcuts | 398 | 272 on the same keys, 101 handled inside the editor, lists or popups on the same keys, 25 pending or not applicable (table below) |
+| Python inspections | 114 | 92 mapped to optional basedpyright and ruff rules, with different coverage under bundled ty ([pycharm-inspections.md](pycharm-inspections.md)) |
 | Python intentions (`Alt+Enter`) | 41 | 39 existing actions plus editable signature annotations (review object placeholders) and alias prompts for simple imports with server-provided highlights |
-| Refactorings | Rename, Change Signature, Move, Copy, Safe Delete, Extract Method, Introduce Variable / Constant / Field / Parameter, Inline, Pull Members Up / Push Members Down, Make Function from Method, Convert to Python Package / Module | All but Pull Up / Push Down, Make Function from Method and Convert to Package / Module (rope; Rename through the language server, modules through rope) |
-| Run configurations | Python (script / module), Python tests (pytest, unittest, Nosetest, Twisted Trial, doctest), Python Docs, tox, Shell Script | Script, module, pytest, unittest, doctest, Python tests (autodetect), Nose, Trial, Sphinx docs and tox (Run console, modules installed separately). Shell scripts remain unsupported as a configuration type. |
+| Refactorings | Rename, Change Signature, Move, Copy, Safe Delete, Extract Method, Introduce Variable / Constant / Field / Parameter, Inline, Pull Members Up / Push Members Down, Make Function from Method, Convert to Python Package / Module | Rename via LSP, signature changes, move, copy, safe delete, extract, introduce and inline. Pull Up and Push Down support ordinary methods in a single file with single inheritance. Make Function retains a bound class alias. Module conversion requires a single-file package and absolute imports. |
+| Run configurations | Python (script / module), Python tests (pytest, unittest, Nosetest, Twisted Trial, doctest), Python Docs, tox, Shell Script | Script, module, pytest, unittest, doctest, Python tests (autodetect), Nose, Trial, Sphinx docs and tox (Run console, modules installed separately). Shell scripts run with an explicit interpreter such as pwsh or bash. Debug, coverage and PyCharm XML import are unavailable for shell scripts. |
 | Debugger | Breakpoints (conditions, hit counts, log, temporary), stepping incl. Smart Step Into, Run to Cursor, frames, variables, watches, Evaluate, exception breakpoints, attach to process | All of these through debugpy; Force Step Into / Over behave like Step Into / Over (debugpy cannot ignore justMyCode per request) |
 
 ## Tool windows
@@ -29,7 +29,8 @@ mechanical, not from memory. The user's own keymap ("Windows Proper Redo") wins 
 | PyCharm | JEditor Native |
 | --- | --- |
 | Project (`Alt+1`), Bookmarks (`Alt+2`), Find (`Alt+3`), Run (`Alt+4`), Debug (`Alt+5`), Problems (`Alt+6`), Structure (`Alt+7`), Git log (`Alt+9`), Commit (`Alt+0`), Terminal (`Alt+F12`), TODO, Python Console, Python Packages, Coverage, Tests | All present; Python Packages is Settings › Python Interpreter; Hierarchy, Plots, Usages and Log are extra windows |
-| Services (`Alt+8`), Database, Endpoints, Notebooks, Remote hosts | Not done (Pro or out of scope) |
+| Services (`Alt+8`) | Run and test status, start and stop jobs, edit configurations. External services and deployments are pending. |
+| Database, Endpoints, Notebooks, Remote hosts | Pending. SQLite commands are available via plugin. |
 
 ## Editor
 
@@ -42,7 +43,9 @@ gutter, Git change markers and blame, breakpoints and bookmarks in the gutter, c
 Markdown preview, Local History, scratch files, file templates, encodings and line separators,
 reload on external change, auto-save, indent to caret on paste, paste from history, macros.
 
-Not done: spelling checks, language injection, Emmet, the Jupyter editor, code vision (usage counts
+HTML Emmet expands standalone abbreviations with Tab, including children, repetitions, IDs and classes. Siblings, custom attributes and CSS abbreviations remain pending.
+
+Not done: spelling checks, language injection, the Jupyter editor, code vision (usage counts
 above definitions), minimap (not in PyCharm either).
 
 ## Settings pages
@@ -90,7 +93,7 @@ three ways:
 | ActivateProblemsViewToolWindow (`ActivateProblemsViewToolWindow`) | Alt+6 | ✓ Alt+6: 問題 |
 | ActivateProjectToolWindow (`ActivateProjectToolWindow`) | Alt+1 | ✓ Alt+1: JEditorNative |
 | Run (`ActivateRunToolWindow`) | Alt+4 | ✓ Alt+4: 執行 |
-| ActivateServicesToolWindow (`ActivateServicesToolWindow`) | Alt+8 | — not applicable or not done (see notes) |
+| ActivateServicesToolWindow (`ActivateServicesToolWindow`) | Alt+8 | ✓ Services for runs and tests |
 | ActivateStructureToolWindow (`ActivateStructureToolWindow`) | Alt+7 | ✓ Alt+7: 結構 |
 | ActivateTerminalToolWindow (`ActivateTerminalToolWindow`) | Alt+F12 | ✓ Alt+F12: 終端機 |
 | ActivateUnitTestsToolWindow (`ActivateUnitTestsToolWindow`) | Alt+Shift+8 | ✓ Alt+Shift+8: 測試 |
@@ -313,7 +316,7 @@ three ways:
 | Introduce Variable… (`IntroduceVariable`) | Ctrl+Alt+V | ✓ Ctrl+Alt+V: 引入變數… |
 | Last Edit Location (`JumpToLastChange`) | Ctrl+Shift+Backspace | ✓ Ctrl+Shift+Backspace: 上次編輯位置 |
 | Jump to Last Tool Window (`JumpToLastWindow`) | F12 | ✓ F12: 跳至上一個工具視窗 |
-| Show Collapsed Main Menu (`MainMenuButton.ShowMenu`) | Alt+\ | — not applicable or not done (see notes) |
+| Show Collapsed Main Menu (`MainMenuButton.ShowMenu`) | Alt+\ | ✓ Show Main Menu |
 | MaximizeToolWindow (`MaximizeToolWindow`) | Ctrl+Shift+' | ✓ Ctrl+Shift+': 最大化工具視窗 |
 | Next Method (`MethodDown`) | Alt+Down | ✓ Alt+Down: 下一個方法 |
 | Method Hierarchy (`MethodHierarchy`) | Ctrl+Shift+H | — not applicable or not done (see notes) |
@@ -420,7 +423,7 @@ three ways:
 | Surround With… (`SurroundWith`) | Ctrl+Alt+T | ✓ Ctrl+Alt+T: 環繞… |
 | Surround with Live Template… (`SurroundWithLiveTemplate`) | Ctrl+Alt+J | — not applicable or not done (see notes) |
 | Show Code Coverage Data (`SwitchCoverage`) | Ctrl+Alt+F6 | ✓ Ctrl+Alt+F6: 顯示程式碼涵蓋範圍資料 |
-| SwitchHeaderSource (`SwitchHeaderSource`) | F10 | — not applicable or not done (see notes) |
+| SwitchHeaderSource (`SwitchHeaderSource`) | F10 | ✓ Switch Header/Source |
 | Switcher (`Switcher`) | Ctrl+Tab / Ctrl+Shift+Tab | ✓ Ctrl+Tab: 切換器 |
 | Iterate Recent Files (`SwitcherIterateItems`) | Ctrl+E | ✓ Ctrl+E: 最近的檔案… |
 | Toggle Changed Only Files (`SwitcherRecentEditedChangedToggleCheckBox`) | Ctrl+E | ✓ Ctrl+E: 最近的檔案… |
@@ -443,7 +446,7 @@ three ways:
 | Toggle Bookmark Mnemonic… (`ToggleBookmarkWithMnemonic`) | Ctrl+F11 | ✓ Ctrl+F11: 切換助憶鍵書籤… |
 | Search in Selection Only (`ToggleFindInSelection`) | Ctrl+Alt+E | ✓ handled inside the editor, list or popup (same keys) |
 | Toggle Line Breakpoint (`ToggleLineBreakpoint`) | Ctrl+F8 | ✓ Ctrl+F8: 切換行中斷點 |
-| Toggle Rendered View (`ToggleRenderedDocPresentation`) | Ctrl+Alt+Q | — not applicable or not done (see notes) |
+| Toggle Rendered View (`ToggleRenderedDocPresentation`) | Ctrl+Alt+Q | ✓ Toggle Markdown Preview (Markdown only) |
 | Toggle Temporary Line Breakpoint (`ToggleTemporaryLineBreakpoint`) | Ctrl+Alt+Shift+F8 | ✓ Ctrl+Alt+Shift+F8: 切換暫時行中斷點 |
 | Type Hierarchy (`TypeHierarchy`) | Ctrl+H | ✓ Ctrl+H: 型別階層 |
 | Unselect Occurrence (`UnselectPreviousOccurrence`) | Alt+Shift+J | ✓ Alt+Shift+J: 取消選取相符項目 |

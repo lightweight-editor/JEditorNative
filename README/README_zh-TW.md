@@ -15,7 +15,7 @@
 | JEditor Native（`python -m jeditor_native`） | 76 MB | 30 MB | 0.8 秒 | 語言伺服器（可不裝），約 150 MB |
 | JEditor Native（Nuitka 執行檔） | 80 MB | 32 MB | 0.7 秒 | 語言伺服器（可不裝），約 150 MB |
 
-上表為舊版使用外部 Python 語言伺服器的紀錄。Windows 發行版現已內建 **ty**，開啟 Python 檔案才會啟動。
+上表為舊版使用外部 Python 語言伺服器的紀錄。Windows 發行版現已內建 **ty**，並為 JSON、JSONC、Markdown 內建 **JEditorDocs**，提供診斷、文件符號、折疊和基本補全。伺服器按需啟動。若已安裝對應外掛及其執行檔，JSON 與 Markdown 優先使用外掛。
 新設定檔預設使用 **Feather** 主題，左側工具列可以開啟專案樹、搜尋、Git、問題、終端機和設定。
 
 ## 功能
@@ -27,6 +27,8 @@
 按 `Ctrl+Shift+N` 或連按兩次 `Shift`，輸入 `src/main.py:12:3` 後按 `Enter` 跳到第 12 行第 3 欄，按 `Shift+Enter` 則在右側開啟。
 在 Python 函式上按 `Alt+Enter` 補齊標註後，請檢查並修改 `object` 佔位型別。為簡單的匯入加上別名時，會同步更新語言伺服器在目前檔案標出的引用。
 使用 tox、Sphinx、Twisted 或 Nose 前，請先在所選的 Python 環境安裝對應套件。
+
+按 `Alt+8` 管理執行與測試，`F10` 切換 C/C++ 標頭與原始檔，`Ctrl+Alt+Q` 切換 Markdown 預覽。在 HTML 空行輸入 `ul>li.item*2` 後按 `Tab` 即可展開。
 
 | 類別 | 內容 | 快速鍵 |
 | --- | --- | --- |
@@ -43,11 +45,11 @@
 | | 編碼（UTF-8/16、Big5、GB18030、Shift_JIS…）、換行符號、自動換行、失去焦點時自動儲存、外部變更時重新載入 | 「檔案」選單、狀態列 |
 | 程式碼智慧（LSP） | 補全、快速文件、前往宣告、尋找使用處、重新命名、重新格式化程式碼（伺服器、ruff 或內建 JSON） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
 | | 快速修正與 Python 意圖動作（含函式型別標註與匯入別名）、參數資訊、醒目提示使用處、型別資訊、快速定義、語言伺服器與選用的 Ruff 即時診斷、下一個／上一個錯誤 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
-| 重構 | 重新命名、變更簽章、移動、複製、安全刪除、擷取方法、引入變數／常數／欄位／參數、內嵌（rope）、最佳化匯入、產生（覆寫／實作方法）、檢查程式碼 | `Shift+F6`、`Ctrl+F6`、`F6`、`F5`、`Alt+Delete`、`Ctrl+Alt+M/V/C/F/P/N`、`Ctrl+Alt+O`、`Alt+Insert`、`Alt+Shift+I` |
+| 重構 | 重新命名、變更簽章、移動、複製、安全刪除、擷取方法、引入變數／常數／欄位／參數、內嵌（rope）、同檔案內上移或下移方法、將方法轉成函式、模組與單檔套件互轉、最佳化匯入、產生（覆寫／實作方法）、檢查程式碼 | `Shift+F6`、`Ctrl+F6`、`F6`、`F5`、`Alt+Delete`、`Ctrl+Alt+M/V/C/F/P/N`、`Ctrl+Alt+O`、`Alt+Insert`、`Alt+Shift+I` |
 | 導覽 | 隨處搜尋、前往檔案／類別／符號／實作／型別宣告／父類別方法／測試、檔案結構、最近的檔案與位置、切換器、尋找動作、前往行、呼叫階層 | Double `Shift`、`Ctrl+Shift+N`、`Ctrl+N`、`Ctrl+Alt+Shift+N`、`Ctrl+Alt+B`、`Ctrl+Shift+B`、`Ctrl+U`、`Ctrl+Shift+T`、`Ctrl+F12`、`Ctrl+E`、`Ctrl+Shift+E`、`Ctrl+Tab`、`Ctrl+Shift+A`、`Ctrl+G`、`Ctrl+Alt+H` |
 | | 返回／前進、上次編輯位置、下一個／上一個方法、選取於、複製路徑/參考、複製絕對路徑 | `Ctrl+Alt+Left/Right`、`Ctrl+Shift+Backspace`、`Alt+Up/Down`、`Alt+F1`、`Ctrl+Alt+Shift+C`、`Ctrl+Shift+C` |
 | 搜尋 | 檔案內尋找／取代（在選取範圍內、歷史記錄），在背景執行緒上於檔案中尋找與取代，可指定範圍與檔案遮罩 | `Ctrl+F` / `Ctrl+R`、`Ctrl+Shift+F` / `Ctrl+Shift+R`、`Ctrl+F3` |
-| 執行 | 執行組態（指令碼、模組、pytest、unittest、doctest、tox、Sphinx、Twisted Trial、Nose；參數、環境變數、`.env`），自動匯入 PyCharm 的組態；每個組態一個分頁，支援 ANSI 色彩、進度列與輸入；裝訂邊執行標記；以涵蓋範圍執行 | `Shift+F10`、`Ctrl+Shift+F10`、`Alt+Shift+F10`、`Ctrl+F5`、`Ctrl+F2`、`Ctrl+Alt+F6` |
+| 執行 | 執行組態（指令碼、模組、pytest、unittest、doctest、tox、Sphinx、Twisted Trial、Nose、指定直譯器的 Shell 指令碼；參數、環境變數、`.env`），自動匯入 PyCharm 的組態；每個組態一個分頁，支援 ANSI 色彩、進度列與輸入；裝訂邊執行標記；以涵蓋範圍執行 | `Shift+F10`、`Ctrl+Shift+F10`、`Alt+Shift+F10`、`Ctrl+F5`、`Ctrl+F2`、`Ctrl+Alt+F6` |
 | | 在 Python 主控台中執行選取範圍 | `Alt+Shift+E` |
 | | 顯示 matplotlib 圖表的「圖表」工具視窗 | |
 | 偵錯 | debugpy：中斷點（條件、命中次數、記錄訊息、暫時中斷點）、檢視中斷點、逐步執行（含智慧逐步執行）、堆疊框架、變數、監看式、評估運算式、例外狀況中斷點、附加至 debugpy | `Shift+F9`、`Ctrl+F8`、`Ctrl+Shift+F8`、`F7`/`F8`/`Shift+F8`、`Shift+F7`、`F9`、`Alt+F9`、`Alt+F8`、`Ctrl+Alt+F8`、`Alt+F10`、`Ctrl+Alt+F5` |
@@ -57,7 +59,7 @@
 | 專案 | 歡迎畫面、新增專案（含 `.venv` 與 `git init`）、專案樹：新增／重新命名／刪除（移至資源回收筒）、排除的目錄、`.gitignore`、在終端機或檔案總管中開啟；每個專案各自的工作階段；在此視窗或新視窗開啟專案 | `Alt+1`、`Alt+0`、`Alt+7`、`Alt+2`、`Ctrl+Shift+F12`、`F12`、`Shift+F12`、`Ctrl+Alt+]` / `[` |
 | Python | 每個專案各自的直譯器、建立 `.venv`、安裝／升級／解除安裝套件（pip 或 uv）；找不到 Python 時可選版本下載（uv、winget，或比對固定 SHA-256 的 python.org 安裝程式；只裝給目前使用者，不需系統管理員權限） | 設定 › Python 直譯器 |
 | Markdown | 即時預覽：僅編輯器、分割或僅預覽 | 分頁右上角的按鈕 |
-| 外觀 | 介面主題（預設 Islands Dark，另有 Dark、Darcula、High Contrast、Islands Light、Light、Paper、與作業系統同步）、編輯器配色（PyCharm 內建配色、Monokai、GitHub、Solarized；可匯入 `.icls`）、Fusion 或 Windows 11 元件樣式、介面縮放、字型、放大縮小；所有尺寸都跟著介面字型 | `Alt+Shift+.` / `Alt+Shift+,`（編輯器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |
+| 外觀 | 介面主題（預設 Feather，另有 Islands Dark、Dark、Darcula、High Contrast、Islands Light、Light、Paper、與作業系統同步）、編輯器配色（PyCharm 內建配色、Monokai、GitHub、Solarized；可匯入 `.icls`）、Fusion 或 Windows 11 元件樣式、介面縮放、字型、放大縮小；所有尺寸都跟著介面字型 | `Alt+Shift+.` / `Alt+Shift+,`（編輯器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |
 | 語言 | 內建 English、繁體中文、简体中文、日本語；外掛可再增加 | 設定 › 一般 |
 | 外掛 | 從含 `plugin.json` 的資料夾加入程式語言、翻譯、配色、即時範本、外部工具指令、排版程式、檔案範本與第二語言伺服器（[docs/plugins.md](../docs/plugins.md)）；外掛市集從 [JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) 安裝，共 67 個：31 個程式語言（Java、Kotlin、Scala、Clojure、C#、F#、VB.NET、C/C++、Rust、Go、Zig、Swift、Objective-C、Fortran、PHP、Ruby、Perl、Lua、PowerShell、Bash、Deno、Bun、Haskell、Elixir、Erlang、OCaml、R、Julia、MATLAB／Octave、SQL、Dart／Flutter），以及 36 個對應 PyCharm 外掛：Docker、Vue、Angular、React、Node.js、ESLint、Prettier、HTTP Client、Django、Flask、FastAPI、Mercurial、Subversion、韓文介面等 | 設定 › 外掛 |
 | EditorConfig | `.editorconfig` 的縮排、換行符號、編碼、行尾空白、結尾換行與行長度 | |
