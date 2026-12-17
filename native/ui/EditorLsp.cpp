@@ -94,6 +94,21 @@ bool EditorLsp::ready() const {
     return client_ != nullptr && client_->isReady() && opened_;
 }
 
+bool EditorLsp::supports(const QString& provider) const {
+    return ready() && (provider.isEmpty() || client_->supports(provider));
+}
+
+bool EditorLsp::sendRequest(const QString& method, const QJsonValue& params, const QString& provider,
+                            std::function<void(const QJsonValue&)> handler) {
+    if (!supports(provider)) {
+        return false;
+    }
+    client_->request(method, params, this, [handler = std::move(handler)](const QJsonValue& result, const QJsonObject& error) {
+        handler(error.isEmpty() ? result : QJsonValue());
+    });
+    return true;
+}
+
 void EditorLsp::attach(LspClient* client) {
     if (client == nullptr) {
         return;

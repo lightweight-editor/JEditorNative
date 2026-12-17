@@ -6,6 +6,7 @@
 #include "core/FileIndex.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
+#include "ui/NavigationActions.h"
 #include "ui/EditingTools.h"
 #include "ui/MarkdownPane.h"
 #include "ui/ProjectView.h"
@@ -174,6 +175,7 @@ void MainWindow::setExcludedFolders(const QStringList& excluded) {
 }
 
 void MainWindow::onPathRenamed(const QString& oldPath, const QString& newPath) {
+    navigation_->onPathRenamed(oldPath, newPath);
     const QString oldKey = pathKey(oldPath);
     for (CodeEditor* editor : editors()) {
         const QString key = pathKey(editor->filePath());

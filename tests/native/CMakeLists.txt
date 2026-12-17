@@ -6,11 +6,13 @@ function(jeditor_add_test name)
     add_test(NAME ${name} COMMAND ${name})
     get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
     get_filename_component(_qt_bin ${_qmake} DIRECTORY)
+    # 測試一律用建置資料夾裡的設定檔，絕不寫入使用者的設定 / Tests always use a settings file in the build
+    # folder and never write the user's own.
     # PATH 用前置的方式修改：直接寫進 ENVIRONMENT 時，PATH 裡的分號會把清單切斷，測試就找不到 git 等程式
     # PATH is prepended to: written into ENVIRONMENT, the semicolons inside PATH split the list and
     # the tests could no longer find programs such as git.
     set_tests_properties(${name} PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 endfunction()
 
@@ -26,6 +28,10 @@ jeditor_add_test(test_run_config jeditor_core)
 jeditor_add_test(test_git_graph jeditor_core)
 jeditor_add_test(test_console_input jeditor_core)
 jeditor_add_test(test_ansi_text jeditor_core)
+jeditor_add_test(test_editor_navigation jeditor_core)
+jeditor_add_test(test_lsp_navigation jeditor_core)
+jeditor_add_test(test_syntax_navigation jeditor_syntax)
+jeditor_add_test(test_navigation_actions jeditor_ui)
 jeditor_add_test(test_json_translator jeditor_core)
 jeditor_add_test(test_packages jeditor_core)
 jeditor_add_test(test_text_tools jeditor_core)
@@ -64,12 +70,12 @@ set(JEDITOR_TEST_PYTHON "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe" CACHE FIL
 jeditor_add_test(test_tools_integration jeditor_ui)
 set_tests_properties(test_tools_integration PROPERTIES
     TIMEOUT 180
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_debug_integration jeditor_ui)
 set_tests_properties(test_debug_integration PROPERTIES
     TIMEOUT 180
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 # 內嵌 unittest／doctest 執行器與 Git Log 分支線對真正的 Python 與 git 的整合測試
 # Integration tests of the embedded unittest/doctest runner and the Git Log lanes against real Python and git.

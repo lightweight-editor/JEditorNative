@@ -1,0 +1,25 @@
+#pragma once
+
+#include <QRegularExpression>
+#include <QString>
+#include <QStringList>
+
+namespace je {
+
+/// 檔名是否符合遮罩（以逗號或分號分隔的萬用字元，例如 "*.py, *.md"；!開頭表示排除）；空遮罩全部符合。
+/// Whether a file name matches a mask: comma- or semicolon-separated wildcards such as "*.py, *.md",
+/// with a leading ! to exclude; an empty mask matches everything.
+bool matchesFileMask(const QString& relativePath, const QString& mask);
+
+/// 搜尋範圍內的檔案：directory 是相對於專案根目錄的資料夾（空白表示整個專案），再套用遮罩。
+/// The files in a search scope: directory is relative to the project root (empty for the whole
+/// project), then the mask applies.
+QStringList filterSearchFiles(const QStringList& relativeFiles, const QString& directory, const QString& mask);
+
+/// 把文字裡所有符合處換掉；不是正規表示式時取代文字照字面放（\1 不會被展開），count 回報換了幾處。
+/// Replace every match in a text; without regex the replacement is taken literally (\1 is not
+/// expanded). count reports how many were replaced.
+QString replaceMatches(const QString& text, const QRegularExpression& pattern, const QString& replacement, bool regex,
+                       int* count);
+
+}  // namespace je

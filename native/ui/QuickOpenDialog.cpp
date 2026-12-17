@@ -5,6 +5,7 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QTabBar>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -49,6 +50,33 @@ void QuickOpenDialog::setItems(QList<QuickItem> items) {
     applyFilter();
 }
 
+void QuickOpenDialog::setTabs(const QStringList& names) {
+    if (tabs_ == nullptr) {
+        tabs_ = new QTabBar(this);
+        tabs_->setDrawBase(false);
+        static_cast<QVBoxLayout*>(layout())->insertWidget(0, tabs_);
+        connect(tabs_, &QTabBar::currentChanged, this, &QuickOpenDialog::tabChanged);
+    }
+    while (tabs_->count() > 0) {
+        tabs_->removeTab(0);
+    }
+    for (const QString& name : names) {
+        tabs_->addTab(name);
+    }
+}
+
+int QuickOpenDialog::currentTab() const {
+    return tabs_ != nullptr ? tabs_->currentIndex() : 0;
+}
+
+QString QuickOpenDialog::query() const {
+    return input_->text();
+}
+
+void QuickOpenDialog::replaceItems(QList<QuickItem> items) {
+    setItems(std::move(items));
+}
+
 void QuickOpenDialog::popup() {
     if (QWidget* owner = parentWidget()) {
         const QRect area = owner->window()->geometry();
@@ -75,6 +103,10 @@ void QuickOpenDialog::applyFilter() {
     if (list_->count() > 0) {
         list_->setCurrentRow(0);
     }
+    if (input_->text() != lastQuery_) {
+        lastQuery_ = input_->text();
+        emit queryChanged(lastQuery_);
+    }
 }
 
 void QuickOpenDialog::accept() {
@@ -99,6 +131,15 @@ bool QuickOpenDialog::eventFilter(QObject* watched, QEvent* event) {
             case Qt::Key_Up:
                 list_->setCurrentRow(std::max(row - 1, 0));
                 return true;
+            case Qt::Key_Tab:
+            case Qt::Key_Backtab:
+                // 有分頁時 Tab 換分頁 / With tabs, Tab moves between them.
+                if (tabs_ != nullptr && tabs_->count() > 1) {
+                    const int step = key->key() == Qt::Key_Tab ? 1 : tabs_->count() - 1;
+                    tabs_->setCurrentIndex((tabs_->currentIndex() + step) % tabs_->count());
+                    return true;
+                }
+                break;
             case Qt::Key_PageDown:
             case Qt::Key_PageUp:
                 QCoreApplication::sendEvent(list_, event);

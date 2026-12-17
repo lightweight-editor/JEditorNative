@@ -61,7 +61,7 @@ void FoldingController::updateNow() {
 }
 
 void FoldingController::setRanges(const QList<FoldRange>& ranges) {
-    ranges_ = normalizeFoldRanges(ranges);
+    ranges_ = normalizeFoldRanges(ranges + customRanges_);
     // 不再是區段開頭的摺疊（例如函式被刪掉）就展開 / A fold whose region vanished (a deleted function) opens.
     const qsizetype before = folded_.size();
     folded_.removeIf([this](int line) { return !isFoldStart(line); });
@@ -69,6 +69,15 @@ void FoldingController::setRanges(const QList<FoldRange>& ranges) {
         applyVisibility();
     }
     editor_->update();
+}
+
+void FoldingController::foldCustom(const FoldRange& range) {
+    if (range.endLine <= range.startLine) {
+        return;
+    }
+    customRanges_.append(range);
+    setRanges(ranges_);
+    fold(range.startLine);
 }
 
 bool FoldingController::isFoldStart(int line) const {
@@ -211,6 +220,20 @@ void FoldingController::applyVisibility() {
 }
 
 void FoldingController::onChanged(const DocumentChange& change) {
+    // 自訂的摺疊區段跟著文字移動，頭或尾被刪掉就作廢 / Custom regions follow the text and lapse when an end is deleted.
+    if (!customRanges_.isEmpty()) {
+        const LineEdit edit{change.start.row, change.start.column, change.oldEnd.row, change.newEnd.row,
+                            change.removedText.isEmpty()};
+        QList<FoldRange> kept;
+        for (const FoldRange& range : std::as_const(customRanges_)) {
+            const int start = shiftLine(range.startLine, edit);
+            const int end = shiftLine(range.endLine, edit);
+            if (start >= 0 && end > start) {
+                kept.append({start, end});
+            }
+        }
+        customRanges_ = kept;
+    }
     // 在收起的範圍裡編輯（例如取代全部）先展開那裡 / Editing inside a folded region opens it first.
     if (hasHiddenBlocks_) {
         const QTextBlock block = editor_->document()->findBlock(change.position);

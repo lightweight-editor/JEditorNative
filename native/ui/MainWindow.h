@@ -40,6 +40,7 @@ class LocalHistory;
 class ProblemsPanel;
 class TerminalWidget;
 class EditingTools;
+class NavigationActions;
 class PlotsPanel;
 class ProjectView;
 class RefactorIntegration;
@@ -298,6 +299,10 @@ private:
     void showUnwrap();
     void completeStatement();
     void attachPythonAssists(CodeEditor* editor);
+    // PyCharm 其餘的導覽與編輯動作（MainWindowNavigate.cpp）/ The rest of PyCharm's navigation and editor
+    // actions (MainWindowNavigate.cpp).
+    void createNavigationActions();
+    NavigationActions* navigation_ = nullptr;
 };
 
 }  // namespace je

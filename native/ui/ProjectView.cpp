@@ -239,6 +239,26 @@ bool ProjectView::handleRefactorKey(QKeyEvent* event, const QString& path) {
     return false;
 }
 
+bool ProjectView::event(QEvent* event) {
+    // F2 在編輯器是「下一個錯誤」，在專案樹裡仍是改名：先接下這個鍵，視窗的快捷鍵就不會搶走
+    // F2 is Next Highlighted Error in the editor but still renames in the project tree: claim the key
+    // first so the window shortcut does not take it.
+    // F5、F6、Alt+Delete 在編輯器是重構，在專案樹裡是複製、搬移模組與安全刪除，一樣先接下
+    // F5, F6 and Alt+Delete are refactorings in the editor and copy, move module and safe delete in the
+    // project tree, so they are claimed here too.
+    if (event->type() == QEvent::ShortcutOverride) {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        const Qt::KeyboardModifiers modifiers = key->modifiers() & ~Qt::KeypadModifier;
+        const bool plain = modifiers == Qt::NoModifier;
+        if ((plain && (key->key() == Qt::Key_F2 || key->key() == Qt::Key_F5 || key->key() == Qt::Key_F6))
+            || (modifiers == Qt::AltModifier && key->key() == Qt::Key_Delete)) {
+            event->accept();
+            return true;
+        }
+    }
+    return QTreeView::event(event);
+}
+
 void ProjectView::keyPressEvent(QKeyEvent* event) {
     const QString path = selectedPath();
     if (!path.isEmpty() && pathKey(path) != pathKey(root_)) {

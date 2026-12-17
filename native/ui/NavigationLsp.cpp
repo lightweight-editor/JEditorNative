@@ -1,0 +1,467 @@
+// NavigationActions 裡要靠語言伺服器（或語法樹索引）的部分：Go to Class／Symbol／Implementation／
+// Type Declaration／Super Method／Test、階層、使用處、型別資訊與快速定義。
+// The parts of NavigationActions that rely on the language server (or the syntax-tree index): Go to
+// Class / Symbol / Implementation / Type Declaration / Super Method / Test, hierarchies, usages, type
+// information and quick definition.
+
+#include "ui/NavigationActions.h"
+
+#include "core/EditorNavigation.h"
+#include "core/FileIndex.h"
+#include "core/LspNavigation.h"
+#include "core/PathReference.h"
+#include "syntax/SyntaxNavigation.h"
+#include "syntax/SyntaxOutline.h"
+#include "syntax/SyntaxTree.h"
+#include "ui/CodeEditor.h"
+#include "ui/EditorLsp.h"
+#include "ui/HierarchyPanel.h"
+#include "ui/QuickOpenDialog.h"
+
+#include <QDialog>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QMainWindow>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPointer>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QStatusBar>
+#include <QStringDecoder>
+#include <QTextBlock>
+#include <QToolTip>
+#include <QVBoxLayout>
+
+#include <algorithm>
+
+namespace je {
+
+namespace {
+
+constexpr int kStatusMessageMs = 5000;
+constexpr int kQuickDefinitionLines = 25;
+constexpr qint64 kReadLimit = 4 * 1024 * 1024;
+
+QString readText(const QString& path) {
+    QFile file(path);
+    if (file.size() > kReadLimit || !file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    QString text = QStringDecoder(QStringDecoder::Utf8).decode(file.readAll());
+    return text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+}
+
+QVariant locationData(const QString& path, const LspPosition& position) {
+    return QVariantList{path, position.line, position.character};
+}
+
+HierarchyNode toNode(const HierarchyItem& item) {
+    return {item.name, item.detail, item.path, item.position.line, item.position.character, item.raw};
+}
+
+}  // namespace
+
+void NavigationActions::goToSymbol(bool classesOnly) {
+    auto* dialog = new QuickOpenDialog(window_, classesOnly ? tr("Go to class") : tr("Go to symbol"));
+    connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) {
+        const QVariantList location = value.toList();
+        if (location.size() == 3) {
+            hooks_.recordPlace();
+            hooks_.openLocation(location[0].toString(), {location[1].toInt(), location[2].toInt()});
+        }
+    });
+    connect(dialog, &QuickOpenDialog::queryChanged, this,
+            [this, dialog, classesOnly](const QString& query) { fillSymbols(dialog, classesOnly, query); });
+    fillSymbols(dialog, classesOnly, QString());
+    dialog->popup();
+}
+
+void NavigationActions::fillSymbols(QuickOpenDialog* dialog, bool classesOnly, const QString& query) {
+    const QString root = hooks_.projectRoot();
+    const auto toItems = [root](const QList<WorkspaceSymbolEntry>& symbols, bool classes) {
+        QList<QuickItem> items;
+        for (const WorkspaceSymbolEntry& symbol : symbols) {
+            if (!classes || isClassLikeKind(symbol.kind)) {
+                const QString where = pathFromRoot(root, symbol.path);
+                items.append({symbol.name, symbol.container.isEmpty() ? where : symbol.container + QStringLiteral("  ") + where,
+                              locationData(symbol.path, symbol.position)});
+            }
+        }
+        return items;
+    };
+    // 伺服器提供 workspace/symbol 就用它；否則用 Python 的語法樹索引（第一次用到才在背景建立）
+    // Use the server's workspace/symbol when it offers one; otherwise the Python syntax-tree index,
+    // built on a worker thread the first time it is needed.
+    const QPointer<QuickOpenDialog> target = dialog;
+    if (EditorLsp* lsp = currentLsp(); lsp != nullptr && !query.isEmpty()
+        && lsp->sendRequest("workspace/symbol", QJsonObject{{"query", query}}, "workspaceSymbolProvider",
+                            [target, toItems, classesOnly](const QJsonValue& result) {
+                                if (target != nullptr) {
+                                    target->replaceItems(toItems(parseWorkspaceSymbols(result), classesOnly));
+                                }
+                            })) {
+        return;
+    }
+    if (!query.isEmpty() && symbols_->isReady()) {
+        return;  // 索引已在清單裡，讓對話框自己篩選 / The index is listed already; the dialog filters it.
+    }
+    FileIndex* index = hooks_.fileIndex();
+    const auto fillFromIndex = [this, target, toItems, classesOnly] {
+        QList<WorkspaceSymbolEntry> entries;
+        for (const ProjectSymbol& symbol : symbols_->symbols()) {
+            entries.append({symbol.name, symbol.container, symbol.kind, symbol.path, {symbol.line, symbol.column}});
+        }
+        if (target != nullptr) {
+            target->replaceItems(toItems(entries, classesOnly));
+        }
+    };
+    if (index != nullptr && index->isReady() && symbols_->ensure(index->root(), index->files())) {
+        fillFromIndex();
+    } else {
+        dialog->replaceItems({{tr("Indexing symbols…"), QString(), QVariant()}});
+        connect(symbols_, &SymbolIndex::ready, dialog, fillFromIndex, Qt::SingleShotConnection);
+    }
+}
+
+void NavigationActions::goToLocations(const QString& method, const QString& provider, const QString& missing) {
+    CodeEditor* editor = hooks_.currentEditor();
+    EditorLsp* lsp = currentLsp();
+    if (editor == nullptr) {
+        return;
+    }
+    const auto handler = [this, missing](const QJsonValue& result) {
+        const QList<LspLocation> locations = parseLocations(result);
+        if (locations.isEmpty()) {
+            window_->statusBar()->showMessage(missing, kStatusMessageMs);
+            return;
+        }
+        hooks_.recordPlace();
+        if (locations.size() == 1) {
+            hooks_.openLocation(locations.first().path, locations.first().range.start);
+            return;
+        }
+        auto* dialog = new QuickOpenDialog(window_, tr("Choose a location"));
+        QList<QuickItem> items;
+        for (const LspLocation& location : locations) {
+            items.append({QFileInfo(location.path).fileName() + u':' + QString::number(location.range.start.line + 1),
+                          pathFromRoot(hooks_.projectRoot(), location.path), locationData(location.path, location.range.start)});
+        }
+        dialog->setKeepOrder(true);
+        dialog->setItems(std::move(items));
+        connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) {
+            const QVariantList location = value.toList();
+            hooks_.openLocation(location.value(0).toString(), {location.value(1).toInt(), location.value(2).toInt()});
+        });
+        dialog->popup();
+    };
+    if (lsp == nullptr || !lsp->sendRequest(method, lsp->textPositionParams(editor->textCursor().position()), provider, handler)) {
+        window_->statusBar()->showMessage(tr("The language server does not support this"), kStatusMessageMs);
+    }
+}
+
+void NavigationActions::goToSuperMethod() {
+    // 找出游標所在的方法與它的類別，取類別標頭裡每個父類別的定義，再在那裡找同名方法
+    // Find the method at the caret and its class, take the definition of each base named in the class
+    // header, and look for a method of the same name there.
+    CodeEditor* editor = hooks_.currentEditor();
+    EditorLsp* lsp = currentLsp();
+    if (editor == nullptr || editor->syntaxTree() == nullptr || lsp == nullptr) {
+        return;
+    }
+    const int line = editor->textCursor().blockNumber();
+    const QList<SymbolEntry> symbols = syntaxSymbols(editor->syntaxTree()->tree(), editor->currentText());
+    const SymbolEntry* method = nullptr;
+    const SymbolEntry* owner = nullptr;
+    for (const SymbolEntry& symbol : symbols) {
+        if (symbol.position.line > line) {
+            break;
+        }
+        if (isClassLikeKind(symbol.kind)) {
+            owner = &symbol;
+        } else if (owner != nullptr && symbol.depth == owner->depth + 1) {
+            method = &symbol;
+        }
+    }
+    if (method == nullptr || owner == nullptr) {
+        window_->statusBar()->showMessage(tr("The caret is not inside a method"), kStatusMessageMs);
+        return;
+    }
+    const QString header = editor->document()->findBlockByNumber(owner->position.line).text();
+    const qsizetype open = header.indexOf(u'(');
+    if (open < 0) {
+        window_->statusBar()->showMessage(tr("%1 has no base classes").arg(owner->name), kStatusMessageMs);
+        return;
+    }
+    const int basePosition = editor->positionAt({owner->position.line, static_cast<int>(open) + 1});
+    const QString name = method->name;
+    lsp->sendRequest("textDocument/definition", lsp->textPositionParams(basePosition), "definitionProvider",
+                     [this, name](const QJsonValue& result) {
+                         const QList<LspLocation> bases = parseLocations(result);
+                         for (const LspLocation& base : bases) {
+                             for (const ProjectSymbol& symbol : scanPythonSymbols(readText(base.path), base.path)) {
+                                 if (symbol.name == name && symbol.line > base.range.start.line) {
+                                     hooks_.recordPlace();
+                                     hooks_.openLocation(base.path, {symbol.line, symbol.column});
+                                     return;
+                                 }
+                             }
+                         }
+                         window_->statusBar()->showMessage(tr("No super method found"), kStatusMessageMs);
+                     });
+}
+
+void NavigationActions::goToTest() {
+    CodeEditor* editor = hooks_.currentEditor();
+    if (editor == nullptr || editor->filePath().isEmpty()) {
+        return;
+    }
+    const QString path = editor->filePath();
+    const bool isTest = isTestFile(path);
+    const QStringList candidates = isTest ? subjectFileCandidates(hooks_.projectRoot(), path)
+                                          : testFileCandidates(hooks_.projectRoot(), path);
+    for (const QString& candidate : candidates) {
+        if (QFileInfo(candidate).isFile()) {
+            hooks_.recordPlace();
+            hooks_.openFile(candidate);
+            return;
+        }
+    }
+    if (isTest || candidates.isEmpty()) {
+        window_->statusBar()->showMessage(tr("No tested file found"), kStatusMessageMs);
+        return;
+    }
+    // 像 PyCharm 的 Create Test：沒有測試檔就建一個 / Like PyCharm's Create Test: make one when none exists.
+    const QString target = candidates.value(1, candidates.first());
+    if (QMessageBox::question(window_, tr("Go to Test"), tr("No test found. Create %1?").arg(QDir::toNativeSeparators(target)))
+        != QMessageBox::Yes) {
+        return;
+    }
+    QDir().mkpath(QFileInfo(target).absolutePath());
+    QSaveFile file(target);
+    const QByteArray content = QStringLiteral("import pytest\n\n\ndef test_%1():\n    assert True\n")
+                                   .arg(QFileInfo(path).completeBaseName()).toUtf8();
+    if (file.open(QIODevice::WriteOnly) && file.write(content) == content.size() && file.commit()) {
+        hooks_.openFile(target);
+    }
+}
+
+void NavigationActions::showHierarchy(bool calls) {
+    CodeEditor* editor = hooks_.currentEditor();
+    EditorLsp* lsp = currentLsp();
+    if (editor == nullptr) {
+        return;
+    }
+    const QString provider = calls ? QStringLiteral("callHierarchyProvider") : QStringLiteral("typeHierarchyProvider");
+    const QString prepare = calls ? QStringLiteral("textDocument/prepareCallHierarchy") : QStringLiteral("textDocument/prepareTypeHierarchy");
+    const QPointer<EditorLsp> guard = lsp;
+    const auto fetch = [guard, calls](const QJsonObject& item, bool reverse, std::function<void(QList<HierarchyNode>)> deliver) {
+        const QString method = calls ? (reverse ? QStringLiteral("callHierarchy/outgoingCalls") : QStringLiteral("callHierarchy/incomingCalls"))
+                                     : (reverse ? QStringLiteral("typeHierarchy/subtypes") : QStringLiteral("typeHierarchy/supertypes"));
+        if (guard == nullptr) {
+            return;
+        }
+        guard->sendRequest(method, QJsonObject{{"item", item}}, QString(), [deliver, calls, reverse](const QJsonValue& result) {
+            const QList<HierarchyItem> items = calls ? parseHierarchyCalls(result, !reverse) : parseHierarchyItems(result);
+            QList<HierarchyNode> nodes;
+            for (const HierarchyItem& item : items) {
+                nodes.append(toNode(item));
+            }
+            deliver(nodes);
+        });
+    };
+    const bool sent = lsp != nullptr
+                      && lsp->sendRequest(prepare, lsp->textPositionParams(editor->textCursor().position()), provider,
+                                          [this, calls, fetch](const QJsonValue& result) {
+                                              const QList<HierarchyItem> roots = parseHierarchyItems(result);
+                                              if (roots.isEmpty()) {
+                                                  window_->statusBar()->showMessage(tr("Nothing to show here"), kStatusMessageMs);
+                                                  return;
+                                              }
+                                              hierarchy_->showRoot(calls ? tr("Call Hierarchy") : tr("Type Hierarchy"),
+                                                                   calls ? tr("Callers") : tr("Supertypes"),
+                                                                   calls ? tr("Callees") : tr("Subtypes"), toNode(roots.first()), fetch);
+                                              hooks_.showPanel(hierarchy_);
+                                          });
+    if (!sent) {
+        window_->statusBar()->showMessage(calls ? tr("The language server does not offer a call hierarchy")
+                                                : tr("The language server does not offer a type hierarchy"),
+                                          kStatusMessageMs);
+    }
+}
+
+void NavigationActions::showUsagesPopup() {
+    CodeEditor* editor = hooks_.currentEditor();
+    EditorLsp* lsp = currentLsp();
+    if (editor == nullptr || lsp == nullptr) {
+        return;
+    }
+    QJsonObject params = lsp->textPositionParams(editor->textCursor().position());
+    params.insert("context", QJsonObject{{"includeDeclaration", false}});
+    const bool sent = lsp->sendRequest("textDocument/references", params, "referencesProvider", [this](const QJsonValue& result) {
+        const QList<LspLocation> locations = parseLocations(result);
+        auto* dialog = new QuickOpenDialog(window_, tr("Usages (%n)", nullptr, static_cast<int>(locations.size())));
+        QList<QuickItem> items;
+        QHash<QString, QStringList> files;
+        for (const LspLocation& location : locations) {
+            if (!files.contains(location.path)) {
+                files.insert(location.path, readText(location.path).split(u'\n'));
+            }
+            const QString preview = files.value(location.path).value(location.range.start.line).trimmed();
+            items.append({preview, QStringLiteral("%1:%2").arg(pathFromRoot(hooks_.projectRoot(), location.path)).arg(location.range.start.line + 1),
+                          locationData(location.path, location.range.start)});
+        }
+        dialog->setKeepOrder(true);
+        dialog->setItems(std::move(items));
+        connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) {
+            const QVariantList location = value.toList();
+            hooks_.recordPlace();
+            hooks_.openLocation(location.value(0).toString(), {location.value(1).toInt(), location.value(2).toInt()});
+        });
+        dialog->popup();
+    });
+    if (!sent) {
+        window_->statusBar()->showMessage(tr("The language server cannot find usages"), kStatusMessageMs);
+    }
+}
+
+void NavigationActions::highlightUsagesInFile(bool sticky) {
+    CodeEditor* editor = hooks_.currentEditor();
+    if (editor == nullptr) {
+        return;
+    }
+    const QPointer<CodeEditor> target = editor;
+    const auto apply = [this, target, sticky](QList<LspRange> ranges) {
+        if (target == nullptr || ranges.isEmpty()) {
+            return;
+        }
+        QList<QTextEdit::ExtraSelection> selections;
+        std::sort(ranges.begin(), ranges.end(), [](const LspRange& left, const LspRange& right) {
+            return std::make_pair(left.start.line, left.start.character) < std::make_pair(right.start.line, right.start.character);
+        });
+        for (const LspRange& range : ranges) {
+            QTextEdit::ExtraSelection selection;
+            selection.cursor = QTextCursor(target->document());
+            selection.cursor.setPosition(target->positionAt(range.start));
+            selection.cursor.setPosition(target->positionAt(range.end), QTextCursor::KeepAnchor);
+            selection.format.setBackground(target->palette().color(QPalette::Highlight).darker());
+            selections.append(selection);
+        }
+        target->setHighlightLayer(CodeEditor::HighlightLayer::StickyUsages, selections);
+        window_->statusBar()->showMessage(tr("%n usage(s) in this file; Esc clears the highlight", nullptr,
+                                             static_cast<int>(ranges.size())), kStatusMessageMs);
+        // Find Usages in File 另外跳到下一個使用處 / Find Usages in File also moves to the next usage.
+        if (!sticky) {
+            const int caret = target->textCursor().position();
+            for (const LspRange& range : ranges) {
+                if (target->positionAt(range.start) > caret) {
+                    target->goTo(range.start);
+                    return;
+                }
+            }
+            target->goTo(ranges.first().start);
+        }
+    };
+    EditorLsp* lsp = currentLsp();
+    if (lsp == nullptr || !lsp->requestDocumentHighlights(editor->textCursor().position(), apply)) {
+        // 沒有伺服器時用整個字比對 / Without a server, match the whole word.
+        const QString word = editor->wordAt(editor->textCursor());
+        QList<LspRange> ranges;
+        if (!word.isEmpty()) {
+            const QRegularExpression pattern(QStringLiteral("\\b%1\\b").arg(QRegularExpression::escape(word)));
+            for (auto it = pattern.globalMatch(editor->currentText()); it.hasNext();) {
+                const QRegularExpressionMatch match = it.next();
+                ranges.append({editor->lspPosition(static_cast<int>(match.capturedStart())),
+                               editor->lspPosition(static_cast<int>(match.capturedEnd()))});
+            }
+        }
+        apply(ranges);
+    }
+}
+
+void NavigationActions::showTypeInfo() {
+    CodeEditor* editor = hooks_.currentEditor();
+    EditorLsp* lsp = currentLsp();
+    if (editor == nullptr || lsp == nullptr) {
+        return;
+    }
+    const QPoint where = editor->viewport()->mapToGlobal(editor->cursorRect().bottomLeft());
+    const QPointer<CodeEditor> target = editor;
+    lsp->sendRequest("textDocument/hover", lsp->textPositionParams(editor->textCursor().position()), "hoverProvider",
+                     [target, where](const QJsonValue& result) {
+                         // 說明的第一段通常就是型別簽名 / The first paragraph of the hover is usually the type signature.
+                         QString text = parseHoverText(result).trimmed().section(QStringLiteral("\n\n"), 0, 0);
+                         text.remove(QStringLiteral("```python")).remove(QStringLiteral("```"));
+                         if (target != nullptr && !text.trimmed().isEmpty()) {
+                             QToolTip::showText(where, text.trimmed(), target);
+                         }
+                     });
+}
+
+void NavigationActions::showQuickDefinition() {
+    CodeEditor* editor = hooks_.currentEditor();
+    EditorLsp* lsp = currentLsp();
+    if (editor == nullptr || lsp == nullptr) {
+        return;
+    }
+    const QPoint where = editor->viewport()->mapToGlobal(editor->cursorRect().bottomLeft());
+    const QFont font = editor->font();
+    lsp->sendRequest("textDocument/definition", lsp->textPositionParams(editor->textCursor().position()), "definitionProvider",
+                     [this, where, font](const QJsonValue& result) {
+                         const QList<LspLocation> locations = parseLocations(result);
+                         if (locations.isEmpty()) {
+                             window_->statusBar()->showMessage(tr("No definition found"), kStatusMessageMs);
+                             return;
+                         }
+                         const LspLocation location = locations.first();
+                         const QStringList lines = readText(location.path).split(u'\n');
+                         const auto block = indentedBlockLines(lines, location.range.start.line + 1);
+                         const int last = std::min(std::max(block.second, location.range.start.line),
+                                                   location.range.start.line + kQuickDefinitionLines);
+                         auto* popup = new QDialog(window_, Qt::Popup);
+                         popup->setAttribute(Qt::WA_DeleteOnClose);
+                         auto* view = new QPlainTextEdit(popup);
+                         view->setReadOnly(true);
+                         view->setFont(font);
+                         view->setLineWrapMode(QPlainTextEdit::NoWrap);
+                         view->setPlainText(lines.mid(location.range.start.line, last - location.range.start.line + 1).join(u'\n'));
+                         auto* layout = new QVBoxLayout(popup);
+                         layout->setContentsMargins(1, 1, 1, 1);
+                         layout->addWidget(view);
+                         popup->setWindowTitle(QStringLiteral("%1:%2").arg(QFileInfo(location.path).fileName()).arg(location.range.start.line + 1));
+                         popup->resize(window_->width() / 2, window_->height() / 3);
+                         popup->move(where);
+                         popup->show();
+                     });
+}
+
+void NavigationActions::showContextInfo() {
+    CodeEditor* editor = hooks_.currentEditor();
+    if (editor == nullptr || editor->syntaxTree() == nullptr) {
+        return;
+    }
+    // 游標外層每一層定義的標頭行，像 PyCharm 的 Context Info / The header of each enclosing definition.
+    const int line = editor->textCursor().blockNumber();
+    QStringList headers;
+    QList<int> depths;
+    for (const SymbolEntry& symbol : syntaxSymbols(editor->syntaxTree()->tree(), editor->currentText())) {
+        if (symbol.position.line > line) {
+            break;
+        }
+        while (!depths.isEmpty() && depths.last() >= symbol.depth) {
+            depths.removeLast();
+            headers.removeLast();
+        }
+        depths.append(symbol.depth);
+        headers.append(editor->document()->findBlockByNumber(symbol.position.line).text());
+    }
+    if (headers.isEmpty()) {
+        window_->statusBar()->showMessage(tr("The caret is not inside a definition"), kStatusMessageMs);
+        return;
+    }
+    QToolTip::showText(editor->viewport()->mapToGlobal(QPoint(0, 0)), headers.join(u'\n'), editor);
+}
+
+}  // namespace je

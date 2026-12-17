@@ -72,6 +72,17 @@ public:
     void requestOrganizeImports(std::function<void(const QHash<QString, QList<LspTextEdit>>&)> handler);
     /// 選取範圍的排版；不支援時回傳 false / Format a range; false when unsupported.
     bool requestRangeFormatting(const LspRange& range, std::function<void(const QList<LspTextEdit>&)> handler);
+    /// 其他功能（導覽、階層）直接送請求用：伺服器沒就緒或不支援 provider 時回傳 false，handler 不會被呼叫。
+    /// 結果出錯時 handler 收到 null。
+    /// For other features (navigation, hierarchies) to send their own requests: false, and no handler
+    /// call, when the server is not ready or lacks the provider; the handler gets null on an error.
+    bool sendRequest(const QString& method, const QJsonValue& params, const QString& provider,
+                     std::function<void(const QJsonValue&)> handler);
+    /// 位置請求的參數（textDocument 與 position）/ The parameters of a position request.
+    QJsonObject textPositionParams(int position) const { return positionParams(position); }
+    QJsonObject textDocumentId() const { return documentId(); }
+    /// 伺服器是否已就緒且提供某功能 / Whether the server is ready and offers a feature.
+    bool supports(const QString& provider) const;
 
 signals:
     void locationRequested(const QString& path, const je::LspPosition& position);

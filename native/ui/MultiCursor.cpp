@@ -37,6 +37,12 @@ QList<QTextCursor> MultiCursor::allCursors() const {
     return cursors;
 }
 
+void MultiCursor::setExtraCursors(const QList<QTextCursor>& cursors) {
+    extra_ = cursors;
+    removeDuplicates();
+    editor_->viewport()->update();
+}
+
 void MultiCursor::clear() {
     if (!extra_.isEmpty()) {
         extra_.clear();

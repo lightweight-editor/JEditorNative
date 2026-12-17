@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QPointer>
+#include <QTextCursor>
 #include <QWidget>
 
 class QCheckBox;
@@ -27,8 +28,14 @@ public:
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    /// 只在選取範圍內找（PyCharm 的 Search in Selection Only，Ctrl+Alt+E）/ Search inside the selection only.
+    void setInSelection(bool on);
+    bool inScope(qsizetype start, qsizetype end) const;
+    void remember(QLineEdit* field);
+    void showHistory(QLineEdit* field);
     void refreshMatches();
     void replaceOne();
     void replaceAll();
@@ -40,6 +47,12 @@ private:
     QCheckBox* caseSensitive_;
     QCheckBox* wholeWord_;
     QCheckBox* regex_;
+    QCheckBox* inSelection_;
+    // 選取範圍用 QTextCursor 記住，編輯之後位置會自己跟著移動 / Kept as a cursor, so edits move it along.
+    QTextCursor scope_;
+    int scopeStart_ = -1;
+    int scopeEnd_ = -1;
+    void syncScope();
     QLabel* count_;
     QToolButton* replaceButton_;
     QToolButton* replaceAllButton_;
