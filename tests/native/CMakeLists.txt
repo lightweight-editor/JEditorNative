@@ -32,6 +32,8 @@ jeditor_add_test(test_color_scheme jeditor_core)
 jeditor_add_test(test_theme jeditor_ui)
 jeditor_add_test(test_git_parse jeditor_core)
 jeditor_add_test(test_git_repository jeditor_core)
+jeditor_add_test(test_git_extras jeditor_core)
+jeditor_add_test(test_pytest_results jeditor_core)
 jeditor_add_test(test_vt_screen jeditor_core)
 jeditor_add_test(test_syntax jeditor_syntax)
 jeditor_add_test(test_plugins jeditor_syntax)
@@ -53,6 +55,11 @@ jeditor_add_test(test_breakpoints jeditor_core)
 # 需要裝了 debugpy 的 Python；預設用專案的 .venv，沒有就跳過
 # Needs a Python with debugpy: the project's .venv by default; skipped without one.
 set(JEDITOR_TEST_PYTHON "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe" CACHE FILEPATH "Python used by the debugger integration test")
+jeditor_add_test(test_tools_integration jeditor_ui)
+set_tests_properties(test_tools_integration PROPERTIES
+    TIMEOUT 180
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_debug_integration jeditor_ui)
 set_tests_properties(test_debug_integration PROPERTIES
     TIMEOUT 180

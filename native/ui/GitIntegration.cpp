@@ -5,6 +5,7 @@
 #include "ui/CommitPanel.h"
 #include "ui/DiffView.h"
 #include "ui/EditorGit.h"
+#include "ui/GitExtras.h"
 #include "ui/QuickOpenDialog.h"
 
 #include <QAction>
@@ -52,6 +53,9 @@ GitIntegration::GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hoo
       repository_(new GitRepository(this)),
       branchButton_(new QToolButton(window)) {
     createDock(tabifyWith);
+    extras_ = new GitExtras(window, repository_, hooks_.currentEditor, hooks_.saveAll, hooks_.openProject);
+    connect(extras_, &GitExtras::log, this, &GitIntegration::log);
+    connect(extras_, &GitExtras::message, this, &GitIntegration::message);
     branchButton_->setAutoRaise(true);
     branchButton_->setToolTip(tr("Git branches (Ctrl+Shift+`)"));
     branchButton_->hide();
@@ -116,6 +120,8 @@ void GitIntegration::createMenu(QMenuBar* menuBar) {
         [this] { showBranches(); });
     add(tr("New Branch…"), {}, [this] { newBranch(); });
     add(tr("Refresh Status"), {}, [this] { repository_->scheduleRefresh(); });
+    menu->addSeparator();
+    extras_->addActions(menu);
     menu->addSeparator();
     QAction* toggle = commitDock_->toggleViewAction();
     toggle->setText(tr("Commit Tool Window"));
@@ -334,9 +340,23 @@ void GitIntegration::showDiff(const QString& absolutePath) {
                                  QStringLiteral("-M"), base, QStringLiteral("--")}
                          + pathspec,
                      GitRepository::Lane::Read, this,
-                     [this, relative](bool ok, const QByteArray& output, const QString& errorText) {
-                         showDiffWindow(window_, tr("Diff: %1").arg(relative),
-                                        ok ? QString::fromUtf8(output) : errorText);
+                     [this, absolutePath, relative](bool ok, const QByteArray& output, const QString& errorText) {
+                         if (!ok || output.isEmpty()) {
+                             showDiffWindow(window_, tr("Diff: %1").arg(relative), ok ? QString() : errorText);
+                             return;
+                         }
+                         // 並排顯示：開著的檔案用編輯器裡的文字，其他讀磁碟 / Side by side: an open file uses the editor's text.
+                         QString current;
+                         const QList<CodeEditor*> open = hooks_.editors ? hooks_.editors() : QList<CodeEditor*>();
+                         const auto it = std::find_if(open.cbegin(), open.cend(), [&absolutePath](CodeEditor* editor) {
+                             return QFileInfo(editor->filePath()) == QFileInfo(absolutePath);
+                         });
+                         if (it != open.cend()) {
+                             current = (*it)->currentText();
+                         } else if (QFile file(absolutePath); file.open(QIODevice::ReadOnly)) {
+                             current = QString::fromUtf8(file.readAll()).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+                         }
+                         extras_->showSideBySide(absolutePath, current, QString::fromUtf8(output));
                      });
 }
 

@@ -5,6 +5,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <optional>
+
 namespace je {
 
 /// `git status --porcelain=v2` 的一個檔案。index／worktree 是 X／Y 狀態字元，'.' 表示未變更。
@@ -74,5 +76,75 @@ struct LineChange {
 /// Compare base and current line by line (Myers' algorithm). Gives up with an empty list once there
 /// are more than maxDifferences differences, so a rewritten file never costs long on the UI thread.
 QList<LineChange> diffLines(const QStringList& base, const QStringList& current, int maxDifferences);
+
+/// 一段差異在兩邊的範圍（行從 0 起算）/ One difference with its range on both sides (0-based lines).
+struct DiffHunk {
+    int baseStart = 0;
+    int baseCount = 0;
+    int currentStart = 0;
+    int currentCount = 0;
+    bool operator==(const DiffHunk&) const = default;
+};
+
+/// 和 diffLines 一樣的比較，但保留 base 那一邊的範圍：還原一段變更與並排差異都需要它。
+/// The same comparison as diffLines, keeping the base side's range too: rolling back one change and
+/// the side-by-side diff both need it.
+QList<DiffHunk> diffHunks(const QStringList& base, const QStringList& current, int maxDifferences);
+
+/// 包含某一行（目前內容，0 起算）的差異；刪除標記所在的那一行也算。
+/// The hunk covering a line of the current content (0-based), including the line a deletion marks.
+std::optional<DiffHunk> hunkAtLine(const QList<DiffHunk>& hunks, int line);
+
+/// 把 current 中的一段差異換回 base 的內容 / Replace one hunk of current with base's content.
+QStringList revertHunk(const QStringList& base, const QStringList& current, const DiffHunk& hunk);
+
+/// 並排差異的一列：左右各一行（沒有對應時為空），以及這列的種類。
+/// One row of a side-by-side diff: a line on each side (empty when there is none) and the row's kind.
+struct SideBySideRow {
+    enum class Kind { Same, Changed, Removed, Added };
+    QString left;
+    QString right;
+    int leftLine = -1;
+    int rightLine = -1;
+    Kind kind = Kind::Same;
+};
+
+/// 依差異對齊兩邊，短的一邊補空列，讓兩欄可以同步捲動。
+/// Align both sides by their hunks, padding the shorter side, so two columns can scroll together.
+QList<SideBySideRow> alignSideBySide(const QStringList& base, const QStringList& current, const QList<DiffHunk>& hunks);
+
+/// `git blame --porcelain` 的一行結果 / One line of `git blame --porcelain`.
+struct BlameLine {
+    QString commit;
+    QString author;
+    qint64 authorTime = 0;
+    QString summary;
+    /// 還沒提交的修改（commit 全為 0）/ A change not committed yet (all-zero commit).
+    bool uncommitted() const;
+};
+
+/// 解析 `git blame --porcelain`，依最終行號排列 / Parse `git blame --porcelain`, ordered by final line.
+QList<BlameLine> parseBlamePorcelain(const QByteArray& output);
+
+/// 一筆提交（檔案歷史用）/ One commit, for a file's history.
+struct GitCommitInfo {
+    QString hash;
+    QString shortHash;
+    QString author;
+    QString date;
+    QString subject;
+};
+
+/// 解析 `git log --format=%H%x00%h%x00%an%x00%ad%x00%s` 的輸出 / Parse that `git log` format.
+QList<GitCommitInfo> parseGitLog(const QByteArray& output);
+
+/// 一筆 stash：名稱（stash@{0}）與說明 / One stash: its name (stash@{0}) and description.
+struct GitStash {
+    QString name;
+    QString description;
+};
+
+/// 解析 `git stash list --format=%gd%x00%s` / Parse `git stash list --format=%gd%x00%s`.
+QList<GitStash> parseStashList(const QByteArray& output);
 
 }  // namespace je

@@ -18,6 +18,7 @@ namespace je {
 
 class CodeEditor;
 class CommitPanel;
+class GitExtras;
 class GitRepository;
 
 /// 主視窗的 Git 功能：Commit 工具視窗、Git 選單、狀態列上的分支、編輯器的變更標記。
@@ -37,6 +38,8 @@ public:
         std::function<QList<CodeEditor*>()> editors;
         std::function<void(const QString& path)> openFile;
         std::function<bool()> saveAll;
+        /// 開專案（複製遠端倉庫之後）/ Open a project, after cloning.
+        std::function<void(const QString& path)> openProject;
     };
 
     GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hooks hooks);
@@ -45,6 +48,7 @@ public:
     QWidget* statusWidget() const;
     void setProjectRoot(const QString& root);
     void attachEditor(CodeEditor* editor);
+    GitExtras* extras() const { return extras_; }
 
 signals:
     void log(const QString& text);
@@ -74,6 +78,7 @@ private:
     CommitPanel* commitPanel_ = nullptr;
     QDockWidget* commitDock_ = nullptr;
     QToolButton* branchButton_;
+    GitExtras* extras_ = nullptr;
 };
 
 }  // namespace je

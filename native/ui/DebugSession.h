@@ -24,6 +24,12 @@ struct DebugLaunch {
     QString workingDirectory;
     /// 空的表示沿用系統環境 / Empty means the system environment.
     QProcessEnvironment environment;
+    /// 連到已經以 `debugpy --listen` 執行的程式（埠號大於 0 時）；python 只用來啟動轉接器。
+    /// Attach to a program already running under `debugpy --listen` (when the port is above 0); python
+    /// only starts the adapter then.
+    QString attachHost;
+    int attachPort = 0;
+    bool isAttach() const { return attachPort > 0; }
 };
 
 struct DebugThread {
@@ -89,6 +95,16 @@ public:
 
     void fetchVariables(int reference, QObject* context, VariablesHandler handler);
     void evaluate(const QString& expression, QObject* context, EvaluateHandler handler);
+    /// 監看運算式：和 evaluate 一樣，但用 watch 情境，不會在主控台留下輸出。
+    /// A watch expression: like evaluate, in the watch context, which leaves nothing in the console.
+    void evaluateWatch(const QString& expression, QObject* context, EvaluateHandler handler);
+    /// 改變數值（parentReference 是它所在範圍或物件）/ Change a variable (parentReference is its scope or object).
+    void setVariable(int parentReference, const QString& name, const QString& value, QObject* context,
+                     EvaluateHandler handler);
+
+    /// 例外中斷點的篩選：raised（每次丟出）與 uncaught（沒被接住）/ Exception breakpoint filters: raised and uncaught.
+    void setExceptionFilters(const QStringList& filters);
+    QStringList exceptionFilters() const { return exceptionFilters_; }
 
     /// 轉接器的錯誤輸出，用來判斷啟動失敗的原因（例如沒有安裝 debugpy）。
     /// The adapter's error output, to tell why a start failed (debugpy missing, say).
@@ -131,6 +147,7 @@ private:
     int currentFrame_ = -1;
     QString temporaryPath_;
     int temporaryLine_ = -1;
+    QStringList exceptionFilters_{QStringLiteral("uncaught")};
 };
 
 }  // namespace je

@@ -1,0 +1,129 @@
+// 用真正的 pytest 與 git 跑測試執行器與 Git 進階功能；沒有它們時跳過。
+// The test runner and the Git extras against real pytest and git; skipped when either is missing.
+#include "core/GitParse.h"
+#include "core/GitRepository.h"
+#include "core/RunConfig.h"
+#include "ui/TestsPanel.h"
+
+#include <QFile>
+#include <QLabel>
+#include <QProcess>
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QToolButton>
+#include <QTreeWidget>
+#include <QtTest>
+
+namespace {
+
+constexpr int kTimeoutMs = 60000;
+
+void writeFile(const QString& path, const QByteArray& content) {
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(content);
+}
+
+bool git(const QString& directory, const QStringList& arguments) {
+    QProcess process;
+    process.setWorkingDirectory(directory);
+    process.start("git", arguments);
+    return process.waitForFinished(kTimeoutMs) && process.exitCode() == 0;
+}
+
+int countLeaves(QTreeWidgetItem* item) {
+    if (item->childCount() == 0) {
+        return 1;
+    }
+    int total = 0;
+    for (int i = 0; i < item->childCount(); ++i) {
+        total += countLeaves(item->child(i));
+    }
+    return total;
+}
+
+}  // namespace
+
+class TestToolsIntegration : public QObject {
+    Q_OBJECT
+
+private slots:
+    void pytestResultsFillTheTreeAndFailuresRerun() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QProcess probe;
+        probe.start(python, {"-c", "import pytest"});
+        if (python.isEmpty() || !probe.waitForFinished(kTimeoutMs) || probe.exitCode() != 0) {
+            QSKIP("pytest is not installed for the test interpreter");
+        }
+        QTemporaryDir project;
+        QDir(project.path()).mkpath("tests");
+        writeFile(project.filePath("tests/test_sample.py"),
+                  "def test_ok():\n    assert True\n\n\ndef test_bad():\n    assert 1 == 2\n\n\n"
+                  "class TestGroup:\n    def test_inside(self):\n        assert 'a' in 'abc'\n");
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target = "tests";
+        const je::RunCommand command = je::buildRunCommand(config, project.path(), python, QProcessEnvironment::systemEnvironment());
+        je::TestsPanel panel;
+        QSignalSpy running(&panel, &je::TestsPanel::runningChanged);
+        panel.run("tests", command);
+        QVERIFY(QTest::qWaitFor([&] { return running.size() >= 2; }, kTimeoutMs));
+        auto* tree = panel.findChild<QTreeWidget*>();
+        QCOMPARE(tree->topLevelItemCount(), 1);
+        QCOMPARE(countLeaves(tree->topLevelItem(0)), 3);
+        const QList<QLabel*> labels = panel.findChildren<QLabel*>();
+        const bool summarised = std::any_of(labels.cbegin(), labels.cend(),
+                                            [](QLabel* label) { return label->text().startsWith("2 passed, 1 failed"); });
+        QVERIFY(summarised);
+        // 只重跑失敗的那一個 / Only the failing one runs again.
+        auto* rerun = panel.findChildren<QToolButton*>().at(1);
+        QVERIFY(rerun->isEnabled());
+        rerun->click();
+        QVERIFY(QTest::qWaitFor([&] { return running.size() >= 4; }, kTimeoutMs));
+        QCOMPARE(countLeaves(tree->topLevelItem(0)), 1);
+    }
+
+    void blameHistoryAndStashUseRealGit() {
+        if (QStandardPaths::findExecutable("git").isEmpty()) {
+            QSKIP("git is not on PATH");
+        }
+        QTemporaryDir repo;
+        QVERIFY(git(repo.path(), {"init", "-q"}));
+        QVERIFY(git(repo.path(), {"config", "user.email", "test@example.invalid"}));
+        QVERIFY(git(repo.path(), {"config", "user.name", "Tester"}));
+        writeFile(repo.filePath("a.py"), "one\ntwo\n");
+        QVERIFY(git(repo.path(), {"add", "a.py"}));
+        QVERIFY(git(repo.path(), {"commit", "-q", "-m", "First"}));
+        je::GitRepository repository;
+        repository.setProjectRoot(repo.path());
+        QTRY_VERIFY_WITH_TIMEOUT(!repository.status().headOid.isEmpty(), kTimeoutMs);
+        QByteArray blame;
+        repository.run({"blame", "--porcelain", "--contents", "-", "--", "a.py"}, je::GitRepository::Lane::Read, this,
+                       [&blame](bool ok, const QByteArray& output, const QString&) { blame = ok ? output : QByteArray("failed"); },
+                       "one\nchanged\nthree\n");
+        QVERIFY(QTest::qWaitFor([&] { return !blame.isEmpty(); }, kTimeoutMs));
+        const QList<je::BlameLine> lines = je::parseBlamePorcelain(blame);
+        QCOMPARE(lines.size(), 3);
+        QCOMPARE(lines[0].author, QString("Tester"));
+        QCOMPARE(lines[0].summary, QString("First"));
+        QVERIFY(lines[1].uncommitted());
+        QByteArray log;
+        repository.run({"log", "--date=short", "--format=%H%x00%h%x00%an%x00%ad%x00%s", "--", "a.py"},
+                       je::GitRepository::Lane::Read, this, [&log](bool, const QByteArray& output, const QString&) { log = output; });
+        QVERIFY(QTest::qWaitFor([&] { return !log.isEmpty(); }, kTimeoutMs));
+        QCOMPARE(je::parseGitLog(log).value(0).subject, QString("First"));
+        writeFile(repo.filePath("a.py"), "one\ntwo\nmore\n");
+        QVERIFY(git(repo.path(), {"stash", "push", "-m", "work in progress"}));
+        QByteArray stashes;
+        repository.run({"stash", "list", "--format=%gd%x00%s"}, je::GitRepository::Lane::Read, this,
+                       [&stashes](bool, const QByteArray& output, const QString&) { stashes = output; });
+        QVERIFY(QTest::qWaitFor([&] { return !stashes.isEmpty(); }, kTimeoutMs));
+        const QList<je::GitStash> parsed = je::parseStashList(stashes);
+        QCOMPARE(parsed.size(), 1);
+        QVERIFY(parsed[0].description.contains("work in progress"));
+    }
+};
+
+QTEST_MAIN(TestToolsIntegration)
+#include "test_tools_integration.moc"

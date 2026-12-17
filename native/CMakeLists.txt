@@ -26,6 +26,7 @@ add_library(jeditor_core STATIC
     plugins/plugins.qrc
     core/LspFeatures.cpp
     core/TodoScan.cpp
+    core/PytestResults.cpp
     core/ColorScheme.cpp
     core/GitParse.cpp
     core/GitRepository.cpp
@@ -93,6 +94,10 @@ add_library(jeditor_ui STATIC
     ui/MainWindowNavigation.cpp
     ui/MainWindowProject.cpp
     ui/MainWindowRun.cpp
+    ui/MainWindowTests.cpp
+    ui/TestsPanel.cpp
+    ui/GitExtras.cpp
+    ui/BreakpointDialog.cpp
     ui/PlotsPanel.cpp
     ui/RunConfigDialog.cpp
     ui/SettingsDialog.cpp

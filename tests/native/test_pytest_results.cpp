@@ -1,0 +1,64 @@
+#include "core/PytestResults.h"
+
+#include <QtTest>
+
+namespace {
+
+const char kXml[] = R"j(<?xml version="1.0" encoding="utf-8"?>
+<testsuites><testsuite name="pytest" errors="1" failures="1" skipped="1" tests="4" time="0.5">
+<testcase classname="tests.test_math" name="test_add" file="tests/test_math.py" line="3" time="0.001"/>
+<testcase classname="tests.test_math.TestDivide" name="test_zero[1]" file="tests/test_math.py" line="10" time="0.25">
+<failure message="AssertionError: assert 1 == 2">def test_zero():
+&gt;       assert 1 == 2
+E       AssertionError
+
+tests/test_math.py:12: AssertionError</failure></testcase>
+<testcase classname="tests.test_io" name="test_skip" file="tests/test_io.py" line="0" time="0"><skipped message="not on Windows" type="pytest.skip">skip</skipped></testcase>
+<testcase classname="tests.test_io" name="test_error" file="tests/test_io.py" line="5" time="0.1"><error message="fixture failed">E boom</error></testcase>
+</testsuite></testsuites>)j";
+
+}  // namespace
+
+class TestPytestResults : public QObject {
+    Q_OBJECT
+
+private slots:
+    void junitXmlBecomesResultsWithNodeIds() {
+        const QList<je::TestCaseResult> results = je::parseJUnitXml(kXml);
+        QCOMPARE(results.size(), 4);
+        QCOMPARE(results[0].nodeId, QString("tests/test_math.py::test_add"));
+        QCOMPARE(results[0].outcome, je::TestCaseResult::Outcome::Passed);
+        QCOMPARE(results[0].line, 3);
+        QCOMPARE(results[1].className, QString("TestDivide"));
+        QCOMPARE(results[1].nodeId, QString("tests/test_math.py::TestDivide::test_zero[1]"));
+        QCOMPARE(results[1].outcome, je::TestCaseResult::Outcome::Failed);
+        QVERIFY(results[1].details.contains("assert 1 == 2"));
+        QCOMPARE(results[2].outcome, je::TestCaseResult::Outcome::Skipped);
+        QCOMPARE(results[2].message, QString("not on Windows"));
+        QCOMPARE(results[3].outcome, je::TestCaseResult::Outcome::Error);
+        const je::TestRunSummary summary = je::summarize(results);
+        QCOMPARE(summary.passed, 1);
+        QCOMPARE(summary.failed, 1);
+        QCOMPARE(summary.errors, 1);
+        QCOMPARE(summary.skipped, 1);
+        QVERIFY(je::parseJUnitXml("not xml").isEmpty());
+    }
+
+    void theFailingLineIsFoundInTheTraceback() {
+        const auto location = je::failureLocation(je::parseJUnitXml(kXml)[1].details);
+        QVERIFY(location.has_value());
+        QCOMPARE(location->first, QString("tests/test_math.py"));
+        QCOMPARE(location->second, 11);
+        QVERIFY(!je::failureLocation("no location here").has_value());
+        QCOMPARE(je::failureLocation("C:\\p\\a.py:3: in f\nC:\\p\\b.py:9: Error")->first, QString("C:\\p\\b.py"));
+    }
+
+    void commandPiecesAreBuilt() {
+        QCOMPARE(je::pytestPrefix({"-X", "utf8", "-m", "pytest", "tests", "-x"}), (QStringList{"-X", "utf8", "-m", "pytest"}));
+        QCOMPARE(je::pytestPrefix({"script.py"}), (QStringList{"-m", "pytest"}));
+        QCOMPARE(je::junitArguments("r.xml"), (QStringList{"--junitxml=r.xml", "-o", "junit_family=xunit1"}));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestPytestResults)
+#include "test_pytest_results.moc"

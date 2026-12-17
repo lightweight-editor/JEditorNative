@@ -22,6 +22,7 @@
 #include "ui/RunPanel.h"
 #include "ui/SearchPanel.h"
 #include "ui/SettingsDialog.h"
+#include "ui/TestsPanel.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
 #include "ui/Theme.h"
@@ -131,6 +132,7 @@ void MainWindow::createDocks() {
     addDockWidget(Qt::LeftDockWidgetArea, projectDock_);
     connect(projectTree_, &ProjectView::fileActivated, this, [this](const QString& path) { openFile(path); });
     connect(projectTree_, &ProjectView::runRequested, this, &MainWindow::runFile);
+    connect(projectTree_, &ProjectView::testsRequested, this, &MainWindow::runTests);
     connect(projectTree_, &ProjectView::copyPathRequested, this, &MainWindow::copyPathPopup);
     connect(projectTree_, &ProjectView::excludedChanged, this, &MainWindow::setExcludedFolders);
     connect(projectTree_, &ProjectView::terminalRequested, this, [this](const QString& directory) {
@@ -148,6 +150,7 @@ void MainWindow::createDocks() {
     search_ = new SearchPanel(fileIndex_, this);
     usages_ = new LocationsPanel(this);
     createDebugPanel();
+    createTestsPanel();
     log_ = new QPlainTextEdit(this);
     log_->setReadOnly(true);
     log_->setMaximumBlockCount(kLogLineLimit);
@@ -158,6 +161,7 @@ void MainWindow::createDocks() {
     bottomTabs_->addTab(search_, tr("Find"));
     bottomTabs_->addTab(usages_, tr("Usages"));
     bottomTabs_->addTab(debugPanel_, tr("Debug"));
+    bottomTabs_->addTab(tests_, tr("Tests"));
     terminal_ = new TerminalPanel(this);
     terminal_->setDefaultShell(QProcess::splitCommand(openSettings()->value(settings_keys::kTerminalShell).toString()));
     bottomTabs_->addTab(terminal_, tr("Terminal"));
@@ -178,7 +182,8 @@ void MainWindow::createDocks() {
 
     git_ = new GitIntegration(this, projectDock_,
                               {[this] { return currentEditor(); }, [this] { return editors(); },
-                               [this](const QString& path) { openFile(path); }, [this] { return saveAll(); }});
+                               [this](const QString& path) { openFile(path); }, [this] { return saveAll(); },
+                               [this](const QString& path) { requestOpenProject(path); }});
     connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
     connect(git_, &GitIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     connect(terminal_, &TerminalPanel::locationActivated, this, open);
@@ -352,6 +357,9 @@ void MainWindow::createRunMenu() {
         debugSession_->stop();
     });
     createDebugActions(runMenu);
+    addDebugExtras(runMenu);
+    runMenu->addSeparator();
+    addTestActions(runMenu);
     runMenu->addSeparator();
     addAction(runMenu, tr("Restart Language Servers"), QKeySequence(), [this] {
         lsp_->restartAll();
@@ -581,6 +589,8 @@ CodeEditor* MainWindow::openFile(const QString& path) {
     connect(lsp, &EditorLsp::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     attachEditorIntelligence(editor, lsp);
     connect(editor->document(), &QTextDocument::modificationChanged, this, [this, editor] { updateTabTitle(editor); });
+    connect(editor, &CodeEditor::gutterMenuRequested, this,
+            [this, editor](int line, const QPoint& globalPos) { showGutterMenu(editor, line, globalPos); });
     connect(editor, &CodeEditor::cursorMoved, this, [this, editor](int line, int column) {
         positionLabel_->setText(tr("Ln %1, Col %2").arg(line + 1).arg(column + 1));
         if (editor == currentEditor()) {

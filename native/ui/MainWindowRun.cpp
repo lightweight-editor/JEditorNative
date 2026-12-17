@@ -213,6 +213,11 @@ std::optional<RunCommand> MainWindow::commandFor(const RunConfig& config) {
 
 void MainWindow::runConfig(const RunConfig& config) {
     if (const std::optional<RunCommand> command = commandFor(config)) {
+        // pytest 的設定交給測試執行器，結果會列成樹 / pytest configurations go to the test runner, which lists results as a tree.
+        if (config.kind == RunConfig::Kind::Pytest) {
+            runPytest(config.name, *command);
+            return;
+        }
         showBottomPanel(run_);
         run_->run(config.name, *command);
     }

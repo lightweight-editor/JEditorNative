@@ -38,6 +38,7 @@ class ProblemsPanel;
 class PlotsPanel;
 class ProjectView;
 class StructurePanel;
+class TestsPanel;
 class TodoPanel;
 class RunPanel;
 class SearchPanel;
@@ -232,6 +233,17 @@ private:
     void addCodeToolWindowActions(QMenu* view);
     void attachEditorIntelligence(CodeEditor* editor, EditorLsp* lsp);
     StructurePanel* structure_ = nullptr;
+
+    // 測試執行器、行號區選單與除錯進階選項（MainWindowTests.cpp）
+    // The test runner, the gutter menu and the debugger extras (MainWindowTests.cpp).
+    void createTestsPanel();
+    void runTests(const QString& path);
+    void runPytest(const QString& title, const RunCommand& command);
+    void addTestActions(QMenu* runMenu);
+    void addDebugExtras(QMenu* runMenu);
+    void attachDebugger();
+    void showGutterMenu(CodeEditor* editor, int line, const QPoint& globalPos);
+    TestsPanel* tests_ = nullptr;
     QDockWidget* structureDock_ = nullptr;
     TodoPanel* todo_ = nullptr;
 };

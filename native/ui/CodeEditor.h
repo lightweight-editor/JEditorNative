@@ -115,6 +115,13 @@ public:
     void setExecutionLine(int line);
     int executionLine() const { return executionLine_; }
     void lineNumberAreaPressed(QMouseEvent* event);
+    void lineNumberAreaMenu(QContextMenuEvent* event);
+
+    /// 行號左邊的註記欄（例如 Git blame），每行一段文字；空清單表示關閉。編輯後自動清掉。
+    /// The annotation column left of the line numbers (Git blame, say), one text per line; an empty
+    /// list turns it off. It clears itself on the next edit.
+    void setAnnotations(const QStringList& perLine);
+    bool hasAnnotations() const { return !annotations_.isEmpty(); }
 
 signals:
     /// 使用者打了字（退格鍵為 "\b"）/ The user typed text ("\b" for backspace).
@@ -125,6 +132,9 @@ signals:
     void saved(const QString& path);
     void pathChanged(const QString& path);
     void cursorMoved(int line, int column);
+    /// 在行號區按右鍵 / The gutter was right-clicked on this line.
+    void gutterMenuRequested(int line, const QPoint& globalPos);
+    void annotationClicked(int line);
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
@@ -160,6 +170,7 @@ private:
     void toggleBlockComment(const QString& open, const QString& close);
     bool opensIndentedBlock(const QString& lineBefore) const;
     void paintFoldPlaceholders(QPainter& painter);
+    void paintBreakpoint(QPainter& painter, int line, int top) const;
     int lineAtGutterY(int y) const;
     const Diagnostic* diagnosticAt(int position) const;
 
@@ -183,6 +194,8 @@ private:
     FoldingController* folding_ = nullptr;
     MultiCursor* multiCursor_ = nullptr;
     BreakpointStore* breakpoints_ = nullptr;
+    QStringList annotations_;
+    int annotationWidth_ = 0;
     int executionLine_ = -1;
     QList<LineChange> lineChanges_;
     // 每行的變更種類（0 無、1 新增、2 修改）與刪除標記所在的行，畫行號時直接查表

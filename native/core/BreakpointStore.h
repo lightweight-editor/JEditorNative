@@ -24,6 +24,20 @@ struct LineEdit {
 /// Returns sorted, unique lines.
 QList<int> shiftBreakpointLines(const QList<int>& lines, const LineEdit& edit);
 
+/// 一行經過一次編輯後的新行號；那一行被刪掉時回傳 -1 / A line's number after one edit, or -1 when it was deleted.
+int shiftLine(int line, const LineEdit& edit);
+
+/// 中斷點的條件、命中次數條件與記錄訊息（PyCharm 的 Condition、Pass count 與 Log message）。
+/// A breakpoint's condition, hit condition and log message (PyCharm's Condition, Pass count and Log message).
+struct BreakpointOptions {
+    QString condition;
+    QString hitCondition;
+    /// 有內容時只印出訊息、不停下來 / When set, the breakpoint prints this and does not stop.
+    QString logMessage;
+    bool isEmpty() const { return condition.isEmpty() && hitCondition.isEmpty() && logMessage.isEmpty(); }
+    friend bool operator==(const BreakpointOptions&, const BreakpointOptions&) = default;
+};
+
 /// 中斷點清單與設定檔字串互轉（每個檔案一筆："行,行<Tab>路徑"）。
 /// Convert breakpoints to and from settings strings, one per file: "line,line<Tab>path".
 QStringList encodeBreakpoints(const QHash<QString, QList<int>>& byPath);
@@ -46,15 +60,29 @@ public:
     QStringList paths() const;
     void clear();
 
+    /// 依一次編輯移動某檔的中斷點，選項跟著行走 / Move a file's breakpoints through an edit, options included.
+    void applyEdit(const QString& path, const LineEdit& edit);
+
+    BreakpointOptions options(const QString& path, int line) const;
+    /// 設定選項；空的選項表示一般中斷點 / Set the options; empty options mean a plain breakpoint.
+    void setOptions(const QString& path, int line, const BreakpointOptions& options);
+
+    /// 暫時停用所有中斷點（PyCharm 的 Mute Breakpoints）/ Disable every breakpoint for now (PyCharm's Mute Breakpoints).
+    bool isMuted() const { return muted_; }
+    void setMuted(bool muted);
+
     QStringList save() const;
     void load(const QStringList& entries);
 
 signals:
     void changed(const QString& path);
+    void mutedChanged(bool muted);
 
 private:
     QHash<QString, QList<int>> lines_;
     QHash<QString, QString> originalPaths_;
+    QHash<QString, QHash<int, BreakpointOptions>> options_;
+    bool muted_ = false;
 };
 
 }  // namespace je

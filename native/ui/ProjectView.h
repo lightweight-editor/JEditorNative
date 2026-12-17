@@ -35,6 +35,8 @@ public:
 signals:
     void fileActivated(const QString& path);
     void runRequested(const QString& path);
+    /// 用 pytest 跑這個測試檔或資料夾 / Run pytest on this test file or folder.
+    void testsRequested(const QString& path);
     void terminalRequested(const QString& directory);
     void copyPathRequested(const QString& path);
     void excludedChanged(const QStringList& excluded);
