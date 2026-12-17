@@ -1,6 +1,7 @@
 #include "core/RopeBridge.h"
 
 #include "core/BackgroundTasks.h"
+#include "core/RefactorItems.h"
 #include "core/RefactorPlan.h"
 #include <QCryptographicHash>
 
@@ -59,6 +60,30 @@ private slots:
         if (python().isEmpty() || !hasRope()) {
             QSKIP("rope is not importable by JEDITOR_TEST_PYTHON");
         }
+    }
+
+    void copyRejectsDescendantsConflictsAndCancellation() {
+        QTemporaryDir root;
+        const QString folder = root.filePath("src");
+        const QString target = root.filePath("new/sub/copy");
+        const QByteArray bytes(1024 * 1024 + 10, 'a');
+        write(folder + "/nested/.hidden", bytes);
+        std::atomic_bool cancel{true};
+        QVERIFY(!je::copyRefactorItem(root.path(), folder, target, cancel));
+        QVERIFY(!QFile::exists(root.filePath("new")));
+        cancel.store(false);
+        QVERIFY(!je::copyRefactorItem(root.path(), folder, folder + "/child", cancel));
+        QVERIFY(!je::copyRefactorItem(root.path(), folder, root.filePath("../outside"), cancel));
+        QVERIFY(je::copyRefactorItem(root.path(), folder, target, cancel));
+        QCOMPARE(read(target + "/nested/.hidden"), bytes);
+        const auto original = je::inspectRefactorItem(root.path(), folder, cancel);
+        QVERIFY(original && original->directory);
+        write(folder + "/nested/.hidden", "updated");
+        QVERIFY(original != je::inspectRefactorItem(root.path(), folder, cancel));
+        QVERIFY(!je::copyRefactorItem(root.path(), folder, target, cancel));
+        QCOMPARE(read(target + "/nested/.hidden"), bytes);
+        QVERIFY(je::copyRefactorItem(root.path(), folder + "/nested/.hidden", root.filePath("new/file"), cancel));
+        QCOMPARE(read(root.filePath("new/file")), QByteArray("updated"));
     }
 
     void cancellingAnAnalysisRetiresTheTaskAndSuppressesLateResults() {

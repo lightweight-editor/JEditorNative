@@ -5,6 +5,7 @@
 #include "ui/RefactorDialogs.h"
 #include "ui/RefactorIntegration.h"
 
+#include <QAbstractButton>
 #include <QCheckBox>
 #include <QFile>
 #include <QLineEdit>
@@ -79,6 +80,80 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(readFile(module), before, kTimeoutMs);
         QTRY_VERIFY_WITH_TIMEOUT(je::BackgroundTasks::instance().active().isEmpty(), kTimeoutMs);
         QVERIFY(!QFileInfo::exists(folder));
+    }
+
+    void copyingFoldersStagesHiddenFilesAndHonorsCancellation_data() {
+        QTest::addColumn<bool>("cancel");
+        QTest::newRow("copied") << false;
+        QTest::newRow("cancelled") << true;
+    }
+
+    void copyingFoldersStagesHiddenFilesAndHonorsCancellation() {
+        QFETCH(bool, cancel);
+        QTemporaryDir root;
+        const auto source = root.filePath("source");
+        const auto target = root.filePath("copies/new");
+        QVERIFY(QDir().mkpath(source + "/nested"));
+        const QByteArray body(2 * 1024 * 1024, 'b');
+        QVERIFY(writeFile(source + "/nested/.hidden", body));
+        QWidget window;
+        je::RefactorIntegration integration(&window, setup(root));
+        auto& tasks = je::BackgroundTasks::instance();
+        bool submitted = false;
+        QTimer driver;
+        connect(&driver, &QTimer::timeout, &window, [&] {
+            if (auto* dialog = window.findChild<QInputDialog*>(); dialog && dialog->isVisible()) {
+                driver.stop();
+                dialog->setTextValue("copies/new");
+                dialog->accept();
+                submitted = !tasks.active().isEmpty();
+                if (submitted && cancel) {
+                    tasks.cancel(tasks.active().last().id);
+                }
+            }
+        });
+        driver.start(5);
+        integration.onProjectTreeRequest("copy", source);
+        QTRY_VERIFY_WITH_TIMEOUT(!driver.isActive(), kTimeoutMs);
+        QVERIFY(submitted);
+        QTRY_VERIFY_WITH_TIMEOUT(tasks.active().isEmpty(), kTimeoutMs);
+        if (cancel) {
+            QVERIFY(!QFileInfo::exists(root.filePath("copies")));
+        } else {
+            QCOMPARE(readFile(target + "/nested/.hidden"), body);
+        }
+        QCOMPARE(readFile(source + "/nested/.hidden"), body);
+    }
+
+    void safeDeleteKeepsAChangedDefinitionWhileWaitingForConfirmation() {
+        QTemporaryDir root;
+        const auto source = root.filePath("app.py");
+        QVERIFY(writeFile(source, "def old():\n    return 1\n"));
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(source, nullptr));
+        editor.goTo({0, 5});
+        auto hooks = setup(root);
+        hooks.currentEditor = [&] { return &editor; };
+        hooks.lspFor = [](auto*) { return static_cast<je::EditorLsp*>(nullptr); };
+        QWidget window;
+        je::RefactorIntegration integration(&window, hooks);
+        QMenu menu;
+        integration.addRefactorActions(&menu);
+        auto* remove = action(menu, QKeySequence(Qt::ALT | Qt::Key_Delete));
+        QVERIFY(remove);
+        const QString updated = "def new():\n    return 2\n";
+        QTimer driver;
+        connect(&driver, &QTimer::timeout, &window, [&] {
+            if (auto* question = window.findChild<QMessageBox*>(); question && question->isVisible()) {
+                driver.stop();
+                editor.setPlainText(updated);
+                question->button(QMessageBox::Yes)->click();
+            }
+        });
+        driver.start(5);
+        remove->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!driver.isActive(), kTimeoutMs);
+        QCOMPARE(editor.currentText(), updated);
     }
 
     void typeMigrationAndOptionsHaveDistinctActions() {

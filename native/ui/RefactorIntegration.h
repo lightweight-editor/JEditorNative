@@ -25,6 +25,7 @@ class EditorLsp;
 class FileIndex;
 class InspectionRunner;
 struct RefactorCommit;
+struct RefactorItem;
 
 /// PyCharm 的 Refactor 選單與程式碼整理：rope 做的抽出、內聯、改簽名、搬移、模組改名，安全刪除、
 /// 整理 import、排版對話框、Inspect Code，以及 Generate 的覆寫／實作方法。和主視窗之間只透過 Hooks。
@@ -101,7 +102,10 @@ private:
 
     // 安全刪除與複製（RefactorFiles.cpp）/ Safe Delete and Copy (RefactorFiles.cpp).
     void safeDelete();
-    void deleteDefinition(CodeEditor* editor, int line, int column);
+    void confirmDefinition(CodeEditor* editor, int position, const DefinitionSpan& span);
+    void deleteDefinition(CodeEditor* editor, const DefinitionSpan& span);
+    void searchImports(const RefactorItem& item);
+    void trashItem(const RefactorItem& item);
     void safeDeleteFile(const QString& path);
     void convertModule(const QString& path, bool toPackage);
     void copyPath(const QString& path);
