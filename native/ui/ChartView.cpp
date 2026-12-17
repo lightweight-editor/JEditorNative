@@ -115,8 +115,8 @@ private:
             text(area, pointText(series_, series_.points[selected_]));
         } else {
             const auto half = area.width() / 2;
-            text(area.adjusted(0, 0, -half, 0), series_.yName);
-            text(area.adjusted(half, 0, 0, 0), series_.xName, Qt::AlignRight);
+            text(area.adjusted(0, 0, -half, 0), kind_ == Kind::Ranked ? series_.xName : series_.yName);
+            text(area.adjusted(half, 0, 0, 0), kind_ == Kind::Ranked ? series_.yName : series_.xName, Qt::AlignRight);
         }
     }
 
@@ -137,7 +137,7 @@ private:
                 break;
             }
             const auto& point = series_.points[i];
-            const auto width = maximum > 0 ? std::max(0., point.y / maximum) * barWidth : 0;
+            const auto width = point.y > 0 ? std::max(1., point.y / maximum * barWidth) : 0;
             if (selected_ == i) {
                 p_.fillRect(QRectF(0, top, bounds_.width(), rowHeight), colours_.grid);
             }
@@ -152,10 +152,16 @@ private:
     QRectF axes(Scale x, Scale y) {
         constexpr int kMaxTicks = 5;
         constexpr int kTickWidth = 90;
-        const auto margin = std::min(bounds_.width() / 4, 1.0 * p_.fontMetrics().horizontalAdvance("-000.0000") + kPadding);
+        const double height = bounds_.height() - 2 * line_ - kPadding;
+        const int horizontal = std::clamp(static_cast<int>(height / (line_ * 1.5)), 1, kMaxTicks);
+        double labels = 0;
+        for (int i = 0; i <= horizontal; ++i) {
+            const auto value = std::lerp(y.low, y.high, static_cast<double>(i) / horizontal);
+            labels = std::max(labels, p_.fontMetrics().horizontalAdvance(valueText(value)) + kPadding * 2.);
+        }
+        const auto margin = std::min(bounds_.width() / 3, labels);
         const auto right = std::min(bounds_.width() / 8, kPadding + p_.fontMetrics().horizontalAdvance(valueText(x.high)) / 2.);
         const auto area = bounds_.adjusted(margin, line_ + kPadding, -right, -line_);
-        const int horizontal = std::clamp(static_cast<int>(area.height() / (line_ * 1.5)), 1, kMaxTicks);
         for (int i = 0; i <= horizontal; ++i) {
             const double part = static_cast<double>(i) / horizontal;
             if (y.low == y.high && i > 0) {
