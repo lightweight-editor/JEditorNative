@@ -39,7 +39,8 @@ void MainWindow::createCodeIntelligence() {
 
 void MainWindow::addCodeIntelligenceActions(QMenu* code) {
     code->addSeparator();
-    addAction(code, tr("Show Intention Actions"), QKeySequence(Qt::ALT | Qt::Key_Return), onLsp(&EditorLsp::showCodeActions));
+    addAction(code, tr("Show Intention Actions"), QKeySequence(Qt::ALT | Qt::Key_Return), [this] { showIntentionActions(); });
+    createIntentionActions(code);
     addAction(code, tr("Parameter Info"), QKeySequence(Qt::CTRL | Qt::Key_P), onLsp(&EditorLsp::showSignatureHelp));
     QMenu* folding = code->addMenu(tr("Folding"));
     const auto onFolding = [this](void (FoldingController::*method)()) {

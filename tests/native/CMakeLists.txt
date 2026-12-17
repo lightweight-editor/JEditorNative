@@ -38,6 +38,8 @@ jeditor_add_test(test_git_extras jeditor_core)
 jeditor_add_test(test_pytest_results jeditor_core)
 jeditor_add_test(test_vt_screen jeditor_core)
 jeditor_add_test(test_syntax jeditor_syntax)
+jeditor_add_test(test_python_intentions jeditor_syntax)
+jeditor_add_test(test_python_assist jeditor_ui)
 jeditor_add_test(test_plugins jeditor_syntax)
 jeditor_add_test(test_code_editor jeditor_ui)
 # 需要真正的語言伺服器；專案 .venv 裡有就用，否則跳過

@@ -62,6 +62,13 @@ add_library(jeditor_syntax STATIC
     syntax/HighlightQuery.cpp
     syntax/TreeSitterHighlighter.cpp
     syntax/RuleHighlighter.cpp
+    syntax/PythonIntentions.cpp
+    syntax/PythonIntentionsLogic.cpp
+    syntax/PythonIntentionsStrings.cpp
+    syntax/PythonIntentionsCode.cpp
+    syntax/PythonIntentionsParams.cpp
+    syntax/PythonIntentionsImports.cpp
+    syntax/PythonEditing.cpp
     syntax/SyntaxOutline.cpp
     syntax/SyntaxSelection.cpp
 )
@@ -99,6 +106,9 @@ add_library(jeditor_ui STATIC
     ui/UsageHighlighter.cpp
     ui/EditorLspHighlights.cpp
     ui/EditorLspActions.cpp
+    ui/EditorLspIntentions.cpp
+    ui/MainWindowIntentions.cpp
+    ui/PythonTypingAssist.cpp
     ui/FoldingController.cpp
     ui/MultiCursor.cpp
     ui/SignatureHelpPopup.cpp

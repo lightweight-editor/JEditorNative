@@ -253,6 +253,14 @@ private:
     // (MainWindowEdit.cpp).
     void createEditingTools();
     EditingTools* editing_ = nullptr;
+
+    // Python 意圖動作（MainWindowIntentions.cpp）/ Python intentions (MainWindowIntentions.cpp).
+    void createIntentionActions(QMenu* code);
+    void showIntentionActions();
+    void showSurroundWith();
+    void showUnwrap();
+    void completeStatement();
+    void attachPythonAssists(CodeEditor* editor);
 };
 
 }  // namespace je
