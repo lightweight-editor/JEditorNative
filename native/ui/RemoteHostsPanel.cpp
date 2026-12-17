@@ -74,7 +74,6 @@ public:
             form->addRow(RemoteHostsPanel::tr("Python executable:"), readOnlyPath(host.python));
             arguments_ = new QLineEdit;
             arguments_->setObjectName("remoteArguments");
-            arguments_->setMaxLength(2048);
             form->addRow(RemoteHostsPanel::tr("Script arguments:"), arguments_);
             note->setText(RemoteHostsPanel::tr("Runs the remote copy without uploading. Other processes can see the arguments. Omit secrets."));
         } else {

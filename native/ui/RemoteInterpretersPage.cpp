@@ -217,6 +217,11 @@ void RemoteInterpretersPage::populate(int row) {
             item->setToolTip(column, item->text(column));
         }
     }
+    constexpr int kMaxColumnWidth = 300;
+    for (int column = 0; column + 1 < profiles_->columnCount(); ++column) {
+        profiles_->resizeColumnToContents(column);
+        profiles_->setColumnWidth(column, std::min(profiles_->columnWidth(column), scaled(kMaxColumnWidth)));
+    }
     profiles_->setCurrentItem(profiles_->topLevelItem(row));
     updateButtons();
 }
