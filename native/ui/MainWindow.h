@@ -119,8 +119,11 @@ private:
     void updateWindowTitle();
 
     bool saveEditor(CodeEditor* editor);
-    bool saveAll();
-    bool confirmClose(const QList<CodeEditor*>& editors);
+    bool saveAll(std::function<void()> resume = {});
+    bool saveEditors(const QList<CodeEditor*>& targets, std::function<void()> resume);
+    bool awaitSaves(const QList<CodeEditor*>& targets, std::function<void()> resume);
+    bool confirmClose(const QList<CodeEditor*>& editors, const std::function<void()>& resume);
+    void requestCloseTabs(const QList<CodeEditor*>& targets);
     void closeTab(int index);
     void newFile();
     void openFileDialog();

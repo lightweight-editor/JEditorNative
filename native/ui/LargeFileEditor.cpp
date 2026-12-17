@@ -1,9 +1,12 @@
 #include "ui/LargeFileEditor.h"
 
+#include "core/FileSave.h"
+#include "core/LanguageServers.h"
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
 
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -69,7 +72,7 @@ bool LargeFileEditor::loading() const {
 }
 
 bool LargeFileEditor::saving() const {
-    return state_ == State::Saving;
+    return state_ == State::Saving || (state_ == State::Applying && request_ == Request::Save);
 }
 
 bool LargeFileEditor::editable() const {
@@ -108,13 +111,87 @@ bool LargeFileEditor::reload(const QString& encoding, QString* error) {
         codec = encoding;
     }
     if (state_ == State::Ready) {
-        for (CodeEditor* view : QList<CodeEditor*>{editor_} + editor_->secondaryViews()) {
-            const auto cursor = view->textCursor();
-            carets_.append({view, {cursor.blockNumber(), cursor.positionInBlock()}, view->verticalScrollBar()->value()});
-        }
+        captureCarets();
     }
     startRead(state_ == State::Ready ? Request::Reload : Request::Open, codec, image_.page);
     return true;
+}
+
+void LargeFileEditor::captureCarets() {
+    for (CodeEditor* view : QList<CodeEditor*>{editor_} + editor_->secondaryViews()) {
+        const auto cursor = view->textCursor();
+        carets_.append({view, {cursor.blockNumber(), cursor.positionInBlock()}, view->verticalScrollBar()->value()});
+    }
+}
+
+void LargeFileEditor::save(const QString& destination) {
+    const QString source = editor_->filePath();
+    FileSave request;
+    request.path = QFileInfo(destination).absoluteFilePath();
+    request.text = editor_->currentText();
+    request.encoding = editor_->encodingName_;
+    request.separator = editor_->lineEnding_;
+    request.lines = editor_->savedLineHashes_;
+    request.caretLine = editor_->textCursor().blockNumber();
+    if (editor_->cleanUpOnSave_) {
+        request.cleanup = saveCleanup(editor_->languageId_, editor_->editorConfig_);
+    }
+    const QFileInfo target(request.path);
+    if (request.path == source) {
+        request.expected = image_.revision;
+    } else if (target.exists()) {
+        request.expected = {target.size(), target.lastModified(), {}};
+    }
+    revision_ = editor_->document()->revision();
+    state_ = State::Saving;
+    updatePanel();
+    const auto cancel = std::make_shared<std::atomic_bool>(false);
+    cancel_ = cancel;
+    auto* watcher = new QFutureWatcher<LargeFileImage>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, source, path = request.path] {
+        watcher->deleteLater();
+        cancel_.reset();
+        finishSave(source, path, watcher->future().takeResult());
+    });
+    watcher->setFuture(QtConcurrent::run([request = std::move(request), cancel] {
+        return writeFileSnapshot(request, *cancel);
+    }));
+}
+
+void LargeFileEditor::finishSave(const QString& source, const QString& destination, LargeFileImage image) {
+    state_ = State::Ready;
+    updatePanel();
+    if (editor_->filePath() != source || !image.error.isEmpty()) {
+        const auto error = image.error.isEmpty() ? tr("The file was renamed while saving.") : image.error;
+        label_->setText(error);
+        label_->setToolTip(error);
+        emit editor_->fileError(error);
+        emit editor_->saveFinished(false);
+        return;
+    }
+    const bool unchanged = revision_ == editor_->document()->revision() && image.encoding == editor_->encodingName_
+                           && image.separator == editor_->lineEnding_;
+    if (source != destination) {
+        editor_->filePath_ = destination;
+        editor_->languageId_ = languageIdForPath(destination);
+        editor_->setupSyntax();
+    }
+    if (unchanged && editor_->currentText() != image.text) {
+        captureCarets();
+        setReadOnly(true);
+        applyImage(Request::Save, std::move(image));
+        return;
+    }
+    // 儲存期間仍能打字。只將實際寫入磁碟的那一版標為已儲存。
+    // Typing can continue while saving. Mark only the committed revision as clean.
+    image_.revision = image.revision;
+    editor_->diskSize_ = image.revision.size;
+    editor_->diskModified_ = image.revision.modified;
+    editor_->savedLineHashes_ = std::move(image.lineHashes);
+    editor_->document()->setModified(!unchanged);
+    editor_->syncViews();
+    emit editor_->saved(destination);
+    emit editor_->saveFinished(true);
 }
 
 void LargeFileEditor::startRead(Request request, const QString& encoding, int page) {
@@ -147,7 +224,8 @@ void LargeFileEditor::applyImage(Request request, LargeFileImage image) {
         fail(image.error);
         return;
     }
-    keepUndo_ = request == Request::Reload;
+    request_ = request;
+    keepUndo_ = request == Request::Reload || request == Request::Save;
     if (keepUndo_ && image.paged()) {
         fail(tr("This file now needs a paged view. Close and reopen it to switch views."));
         return;
@@ -233,7 +311,10 @@ void LargeFileEditor::finishRead() {
     editor_->encodingName_ = image_.encoding;
     editor_->encodingChosen_ |= selectEncoding_;
     selectEncoding_ = false;
-    editor_->lineEnding_ = editor_->editorConfig_.lineSeparator.isEmpty() ? image_.separator : editor_->editorConfig_.lineSeparator;
+    if (request_ != Request::Save) {
+        const auto& configured = editor_->editorConfig_.lineSeparator;
+        editor_->lineEnding_ = configured.isEmpty() ? image_.separator : configured;
+    }
     image_.text.clear();
     editor_->setUndoRedoEnabled(editable());
     editor_->document()->setModified(false);
@@ -241,7 +322,10 @@ void LargeFileEditor::finishRead() {
     editor_->syncViews();
     updatePanel();
     restoreCarets();
-    if (!loading() && editor_->changedOnDisk()) {
+    if (request_ == Request::Save) {
+        emit editor_->saved(editor_->filePath());
+        emit editor_->saveFinished(true);
+    } else if (!loading() && editor_->changedOnDisk()) {
         reload({}, nullptr);
     } else if (!loading()) {
         emit editor_->formatChanged();
@@ -250,6 +334,7 @@ void LargeFileEditor::finishRead() {
 }
 
 void LargeFileEditor::fail(const QString& error) {
+    const bool failedSave = saving();
     cancel_.reset();
     carets_.clear();
     state_ = !image_.revision.digest.isEmpty() && state_ == State::Reading ? State::Ready : State::Failed;
@@ -258,6 +343,9 @@ void LargeFileEditor::fail(const QString& error) {
     label_->setText(error);
     label_->setToolTip(error);
     emit editor_->fileError(error);
+    if (failedSave) {
+        emit editor_->saveFinished(false);
+    }
 }
 
 void LargeFileEditor::updatePanel() {

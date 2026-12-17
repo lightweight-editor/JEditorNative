@@ -69,6 +69,9 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <algorithm>
+#include <memory>
+
 namespace je {
 
 namespace {
@@ -267,7 +270,7 @@ QAction* MainWindow::addAction(QMenu* menu, const QString& text, const QKeySeque
 
 std::function<void()> MainWindow::onEditor(void (CodeEditor::*method)()) {
     return [this, method] {
-        if (CodeEditor* editor = currentEditor()) {
+        if (CodeEditor* editor = currentEditor(); editor && !editor->isReadOnly()) {
             (editor->*method)();
         }
     };
@@ -625,7 +628,7 @@ void MainWindow::startWith(const QString& target) {
 }
 
 void MainWindow::openProject(const QString& root) {
-    if (!confirmClose(editors())) {
+    if (!confirmClose(editors(), [this, root] { openProject(root); })) {
         return;
     }
     hideWelcome();
@@ -858,6 +861,14 @@ bool MainWindow::saveEditor(CodeEditor* editor) {
     if (editor == nullptr) {
         return true;
     }
+    if (editor->isSaving()) {
+        statusBar()->showMessage(tr("Saving files in the background…"), kStatusMessageMs);
+        return false;
+    }
+    if (editor->isReadOnly()) {
+        statusBar()->showMessage(tr("This document is not available for saving."), kStatusMessageMs);
+        return false;
+    }
     QString path = editor->filePath();
     if (path.isEmpty()) {
         path = QFileDialog::getSaveFileName(this, tr("Save As"), projectRoot_);
@@ -874,17 +885,68 @@ bool MainWindow::saveEditor(CodeEditor* editor) {
     return true;
 }
 
-bool MainWindow::saveAll() {
+bool MainWindow::saveAll(std::function<void()> resume) {
+    return saveEditors(editors(), std::move(resume));
+}
+
+bool MainWindow::saveEditors(const QList<CodeEditor*>& targets, std::function<void()> resume) {
     bool ok = true;
-    for (CodeEditor* editor : editors()) {
-        if (editor->document()->isModified()) {
+    for (CodeEditor* editor : targets) {
+        if (!editor->isSaving() && editor->document()->isModified()) {
             ok = saveEditor(editor) && ok;
         }
     }
-    return ok;
+    return ok && awaitSaves(targets, std::move(resume));
 }
 
-bool MainWindow::confirmClose(const QList<CodeEditor*>& toClose) {
+bool MainWindow::awaitSaves(const QList<CodeEditor*>& targets, std::function<void()> resume) {
+    auto pending = std::make_shared<QSet<CodeEditor*>>();
+    QList<QPointer<CodeEditor>> guarded;
+    for (CodeEditor* editor : targets) {
+        guarded.append(editor);
+        if (editor->isSaving()) {
+            pending->insert(editor);
+        }
+    }
+    if (pending->isEmpty()) {
+        return true;
+    }
+    if (!resume) {
+        statusBar()->showMessage(tr("Saving files in the background…"), kStatusMessageMs);
+        return false;
+    }
+    // 執行、除錯、關閉等操作必須等所有存檔成功，也不能沿用已關閉的分頁或其他專案。
+    // Run, debug and close depend on every write succeeding in the same project with the same tabs.
+    auto* gate = new QObject(this);
+    for (CodeEditor* editor : std::as_const(*pending)) {
+        connect(editor, &QObject::destroyed, gate, &QObject::deleteLater);
+        connect(editor, &CodeEditor::saveFinished, gate, [this, gate, guarded, pending, editor, root = projectRoot_, resume](bool ok) {
+            if (!ok) {
+                pending->clear();
+                gate->deleteLater();
+                return;
+            }
+            if (!pending->remove(editor) || !pending->isEmpty()) {
+                return;
+            }
+            QTimer::singleShot(0, gate, [this, gate, root, guarded, resume] {
+                gate->deleteLater();
+                const auto open = editors();
+                if (root == projectRoot_ && std::all_of(guarded.cbegin(), guarded.cend(), [&open](const auto& item) {
+                        return item && open.contains(item.data());
+                    })) {
+                    resume();
+                }
+            });
+        });
+    }
+    return false;
+}
+
+bool MainWindow::confirmClose(const QList<CodeEditor*>& toClose, const std::function<void()>& resume) {
+    if (!awaitSaves(toClose, resume)) {
+        return false;
+    }
     QStringList names;
     for (CodeEditor* editor : toClose) {
         if (editor->document()->isModified()) {
@@ -897,25 +959,22 @@ bool MainWindow::confirmClose(const QList<CodeEditor*>& toClose) {
     const QMessageBox::StandardButton answer = QMessageBox::question(
         this, tr("Unsaved Changes"), tr("Save changes to %1?").arg(names.join(QStringLiteral(", "))),
         QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
-    if (answer == QMessageBox::Cancel) {
-        return false;
-    }
     if (answer == QMessageBox::Save) {
-        for (CodeEditor* editor : toClose) {
-            if (editor->document()->isModified() && !saveEditor(editor)) {
-                return false;
-            }
-        }
+        return saveEditors(toClose, resume);
     }
-    return true;
+    return answer == QMessageBox::Discard;
+}
+
+void MainWindow::requestCloseTabs(const QList<CodeEditor*>& targets) {
+    if (confirmClose(targets, [this, targets] { requestCloseTabs(targets); })) {
+        closeTabs(targets);
+    }
 }
 
 void MainWindow::closeTab(int index) {
-    CodeEditor* editor = MarkdownPane::editorIn(tabs_->widget(index));
-    if (editor == nullptr || !confirmClose({editor})) {
-        return;
+    if (CodeEditor* editor = MarkdownPane::editorIn(tabs_->widget(index))) {
+        requestCloseTabs({editor});
     }
-    closeTabs({editor});
 }
 
 void MainWindow::newFile() {
@@ -1200,7 +1259,7 @@ void MainWindow::saveSession() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
-    if (!confirmClose(editors())) {
+    if (!confirmClose(editors(), [this] { close(); })) {
         event->ignore();
         return;
     }

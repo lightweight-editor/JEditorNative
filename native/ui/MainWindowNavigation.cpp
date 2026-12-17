@@ -272,9 +272,7 @@ void MainWindow::showTabMenu(const QPoint& position) {
         }
     }
     const auto closeAll = [this](const QList<CodeEditor*>& list) {
-        if (confirmClose(list)) {
-            closeTabs(list);
-        }
+        requestCloseTabs(list);
     };
     QMenu menu(this);
     menu.addAction(tr("Close"), this, [this, editor] { closeTab(tabs_->indexOf(MarkdownPane::pageFor(editor))); });

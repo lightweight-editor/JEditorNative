@@ -106,7 +106,11 @@ void MainWindow::debugCurrentFile() {
         statusBar()->showMessage(tr("Open a Python file to debug it"), kDebugMessageMs);
         return;
     }
-    if (!saveAll()) {
+    if (!saveAll([this, target = QPointer<CodeEditor>(editor)] {
+            if (target && currentEditor() == target) {
+                debugCurrentFile();
+            }
+        })) {
         return;
     }
     DebugLaunch launch;

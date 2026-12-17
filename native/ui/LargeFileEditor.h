@@ -31,17 +31,20 @@ public:
     bool reload(const QString& encoding, QString* error);
     bool deferNavigation(CodeEditor* view, LspPosition& position);
     void open();
+    void save(const QString& destination);
 
 private:
     enum class State { Reading, Applying, Ready, Paged, Failed, Saving };
-    enum class Request { Open, Reload, Page };
+    enum class Request { Open, Reload, Page, Save };
 
     void startRead(Request request, const QString& encoding, int page);
     void applyImage(Request request, LargeFileImage image);
     void insertSlice();
     void finishRead();
     void updatePanel();
+    void captureCarets();
     void restoreCarets();
+    void finishSave(const QString& source, const QString& destination, LargeFileImage image);
     void fail(const QString& error);
     void setReadOnly(bool on);
 
@@ -53,6 +56,7 @@ private:
 
     CodeEditor* editor_;
     State state_ = State::Reading;
+    Request request_ = Request::Open;
     std::shared_ptr<std::atomic_bool> cancel_;
     LargeFileImage image_;
     QList<Caret> carets_;

@@ -1,3 +1,4 @@
+#include "core/FileSave.h"
 #include "core/LargeFile.h"
 #include "core/TextEncodings.h"
 
@@ -92,6 +93,54 @@ private slots:
         const auto last = je::readLargeFile(path, {}, image.pageFor({800000, 0}), cancel);
         QVERIFY(last.text.endsWith("last"));
         QCOMPARE(last.pageStarts.size(), image.pageStarts.size());
+    }
+
+    void checkedSaveRefusesReplacementEvenWithMatchingSizeAndTimestamp() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("shared.txt");
+        QVERIFY(writeBytes(path, "abc\n"));
+        std::atomic_bool cancel = false;
+        const auto image = je::readLargeFile(path, {}, 0, cancel);
+        je::FileSave request;
+        request.path = path;
+        request.expected = image.revision;
+        request.encoding = image.encoding;
+        request.separator = image.separator;
+        request.text = "my edits\n";
+        QVERIFY(writeBytes(path, "def\n"));
+        request.expected.modified = QFileInfo(path).lastModified();
+        const auto conflict = je::writeFileSnapshot(request, cancel);
+        QVERIFY(!conflict.error.isEmpty());
+        QCOMPARE(je::readLargeFile(path, {}, 0, cancel).text, QString("def\n"));
+        request.expected = je::readLargeFile(path, {}, 0, cancel).revision;
+        cancel = true;
+        je::writeFileSnapshot(request, cancel);
+        cancel = false;
+        QCOMPARE(je::readLargeFile(path, {}, 0, cancel).text, QString("def\n"));
+        const auto saved = je::writeFileSnapshot(request, cancel);
+        QVERIFY2(saved.error.isEmpty(), qPrintable(saved.error));
+        const auto committed = je::readLargeFile(path, {}, 0, cancel);
+        QCOMPARE(committed.text, request.text);
+        QCOMPARE(committed.revision.digest, saved.revision.digest);
+    }
+
+    void saveCleanupPreservesSelectedEncodingAndLeavesTheCaretLineAlone() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("new.txt");
+        const std::atomic_bool cancel = false;
+        je::FileSave request;
+        request.path = path;
+        request.text = QStringLiteral("小計   \nvalue    ");
+        request.encoding = "UTF-16BE";
+        request.separator = "\r\n";
+        request.cleanup = {je::TrailingSpaces::All, true};
+        const auto result = je::writeFileSnapshot(request, cancel);
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+        QCOMPARE(result.text, QStringLiteral("小計   \nvalue\n"));
+        const auto disk = je::readLargeFile(path, {}, 0, cancel);
+        QCOMPARE(disk.text, result.text);
+        QCOMPARE(disk.encoding, request.encoding);
+        QCOMPARE(disk.separator, request.separator);
     }
 
     void cancelledAndMissingInputsNeverYieldPartialEditableText() {

@@ -202,7 +202,7 @@ void MainWindow::closeProject() {
         showWelcome();
         return;
     }
-    if (!confirmClose(editors())) {
+    if (!confirmClose(editors(), [this] { closeProject(); })) {
         return;
     }
     saveProjectSession();
@@ -257,6 +257,9 @@ void MainWindow::runWithCoverage(const RunConfig& config) {
     if (config.kind == RunConfig::Kind::Shell) {
         statusBar()->showMessage(tr("Shell scripts support Run only. Choose a Python configuration for debugging or coverage."),
                                  kStatusMessageMs);
+        return;
+    }
+    if (!saveAll([this, config] { runWithCoverage(config); })) {
         return;
     }
     const std::optional<RunCommand> command = commandFor(config);

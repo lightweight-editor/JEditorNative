@@ -2,6 +2,7 @@
 
 #include "core/BreakpointStore.h"
 #include "core/Emmet.h"
+#include "core/FileSave.h"
 #include "core/LanguageRegistry.h"
 #include "core/LanguageServers.h"
 #include "core/ProjectLifecycle.h"
@@ -350,27 +351,10 @@ void CodeEditor::rememberDiskState() {
 }
 
 void CodeEditor::cleanUpBeforeSave() {
-    // PyCharm 存檔時：去掉改過的行的行尾空白（游標所在行除外）、結尾補換行。Markdown 的行尾兩個空白是換行，不動。
-    // On save, as in PyCharm: strip trailing whitespace from changed lines (not the caret's) and end
-    // with a line break. In Markdown two trailing spaces are a line break, so it is left alone.
-    const std::unique_ptr<QSettings> settings = openSettings();
-    TrailingSpaces mode = trailingSpacesFromName(
-        settings->value(QLatin1StringView(settings_keys::kEditorStripTrailingSpaces),
-                        QLatin1StringView(settings_defaults::kStripTrailingSpaces)).toString());
-    if (languageId_ == QStringLiteral("markdown")) {
-        mode = TrailingSpaces::None;
-    }
-    bool finalNewline =
-        settings->value(QLatin1StringView(settings_keys::kEditorEnsureFinalNewline), settings_defaults::kEnsureFinalNewline).toBool();
-    // .editorconfig 指定的規則優先於使用者設定 / Rules from .editorconfig win over the user's settings.
-    if (editorConfig_.trimTrailingWhitespace) {
-        mode = *editorConfig_.trimTrailingWhitespace ? TrailingSpaces::All : TrailingSpaces::None;
-    }
-    if (editorConfig_.insertFinalNewline) {
-        finalNewline = *editorConfig_.insertFinalNewline;
-    }
+    const SaveCleanup cleanup = saveCleanup(languageId_, editorConfig_);
     const QString& text = mirror_->text();
-    const QString cleaned = cleanUpForSave(text, mode, savedLineHashes_, textCursor().blockNumber(), finalNewline);
+    const QString cleaned = cleanUpForSave(text, cleanup.spaces, savedLineHashes_, textCursor().blockNumber(),
+                                           cleanup.finalNewline);
     if (cleaned == text) {
         return;
     }
@@ -474,6 +458,10 @@ bool CodeEditor::saveAs(const QString& path, QString* error) {
             *error = tr("No file name");
         }
         return false;
+    }
+    if (largeFile_) {
+        largeFile_->save(path);
+        return true;
     }
     if (cleanUpOnSave_) {
         cleanUpBeforeSave();

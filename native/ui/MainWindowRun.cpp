@@ -347,9 +347,6 @@ void MainWindow::debugSelected() {
 }
 
 std::optional<RunCommand> MainWindow::commandFor(const RunConfig& config) {
-    if (!saveAll()) {
-        return std::nullopt;
-    }
     const QString root = projectRoot_.isEmpty() ? QFileInfo(config.target).absolutePath() : projectRoot_;
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     if (config.kind == RunConfig::Kind::Shell) {
@@ -372,6 +369,9 @@ std::optional<RunCommand> MainWindow::commandFor(const RunConfig& config) {
 }
 
 void MainWindow::runConfig(const RunConfig& config) {
+    if (!saveAll([this, config] { runConfig(config); })) {
+        return;
+    }
     if (const std::optional<RunCommand> command = commandFor(config)) {
         // pytest 的設定交給測試執行器，結果會列成樹 / pytest configurations go to the test runner, which lists results as a tree.
         if (isTestKind(config.kind)) {
@@ -387,6 +387,9 @@ void MainWindow::debugConfig(const RunConfig& config) {
     if (config.kind == RunConfig::Kind::Shell) {
         statusBar()->showMessage(tr("Shell scripts support Run only. Choose a Python configuration for debugging or coverage."),
                                  kStatusMessageMs);
+        return;
+    }
+    if (!saveAll([this, config] { debugConfig(config); })) {
         return;
     }
     const std::optional<RunCommand> command = commandFor(config);

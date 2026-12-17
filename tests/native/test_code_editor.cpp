@@ -1,5 +1,9 @@
 #include "ui/CodeEditor.h"
 #include "ui/EditingTools.h"
+#include "ui/MainWindow.h"
+
+#include <QAction>
+#include <QTabWidget>
 
 #include <QSpinBox>
 
@@ -141,6 +145,101 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
         QCOMPARE(page->value(), 1);
         QCOMPARE(editor.textCursor().position(), 0);
+    }
+
+    void workspaceSaveReturnsBeforeCommittingAndKeepsLaterEdits() {
+        QTemporaryDir dir;
+        const QByteArray original = QByteArray("\xEF\xBB\xBF") + QByteArray("alpha = 3\r\n").repeated(16000);
+        const QString path = writeFile(dir, "report.py", original);
+        je::MainWindow window;
+        je::CodeEditor* editor = window.openFile(path);
+        QVERIFY(editor && editor->isLoading());
+        QTRY_VERIFY_WITH_TIMEOUT(!editor->isLoading(), 10000);
+        QVERIFY(!editor->isReadOnly());
+        QVERIFY(!editor->syntaxTree());
+        editor->insertPlainText("first\n");
+        QSignalSpy done(editor, &je::CodeEditor::saveFinished);
+        for (QAction* action : window.findChildren<QAction*>()) {
+            if (action->shortcut() == QKeySequence::Save) {
+                action->trigger();
+                break;
+            }
+        }
+        QVERIFY(editor->isSaving());
+        editor->insertPlainText("later\n");
+        QTRY_COMPARE_WITH_TIMEOUT(done.count(), 1, 10000);
+        QCOMPARE(done.first().first().toBool(), true);
+        QCOMPARE(readFile(path), QByteArray("\xEF\xBB\xBF") + "first\r\n" + original.mid(3));
+        QVERIFY(editor->document()->isModified());
+        QVERIFY(editor->currentText().startsWith("first\nlater\n"));
+    }
+
+    void largeSaveCleanupIsUndoableAndMatchesTheWrittenFile() {
+        QTemporaryDir dir;
+        const QString path = writeFile(dir, "cleanup.txt", QByteArray("unchanged  \r\n").repeated(16000));
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
+        editor.moveCursor(QTextCursor::End);
+        editor.insertPlainText("last line   ");
+        editor.moveCursor(QTextCursor::Start);
+        const QString original = editor.currentText();
+        QSignalSpy saved(&editor, &je::CodeEditor::saveFinished);
+        QVERIFY(editor.save(nullptr));
+        QVERIFY(editor.isSaving());
+        QTRY_COMPARE_WITH_TIMEOUT(saved.count(), 1, 10000);
+        QCOMPARE(saved.first().first().toBool(), true);
+        QVERIFY(!editor.isSaving());
+        QVERIFY(editor.currentText().endsWith("last line\n"));
+        QVERIFY(editor.currentText().startsWith("unchanged  \n"));
+        QCOMPARE(readFile(path), QString(editor.currentText()).replace("\n", "\r\n").toUtf8());
+        QVERIFY(!editor.document()->isModified());
+        editor.undo();
+        QCOMPARE(editor.currentText(), original);
+    }
+
+    void externalWritesWinOverPendingEditorSaves() {
+        QTemporaryDir dir;
+        const QString path = writeFile(dir, "shared.txt", QByteArray("initial\n").repeated(19000));
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
+        editor.insertPlainText("unsaved\n");
+        writeFile(dir, "shared.txt", "another program\n");
+        QSignalSpy saved(&editor, &je::CodeEditor::saveFinished);
+        QSignalSpy error(&editor, &je::CodeEditor::fileError);
+        QVERIFY(editor.save(nullptr));
+        QTRY_COMPARE_WITH_TIMEOUT(saved.count(), 1, 10000);
+        QCOMPARE(saved.first().first().toBool(), false);
+        QCOMPARE(error.count(), 1);
+        QVERIFY(editor.document()->isModified());
+        QVERIFY(editor.currentText().startsWith("unsaved\n"));
+        QCOMPARE(readFile(path), QByteArray("another program\n"));
+    }
+
+    void closingDuringAnExplicitSaveResumesAfterCommit() {
+        QTemporaryDir dir;
+        const QByteArray original = QByteArray("old\n").repeated(36000);
+        const QString path = writeFile(dir, "report.txt", original);
+        je::MainWindow window;
+        QPointer<je::CodeEditor> editor = window.openFile(path);
+        QVERIFY(editor);
+        QTRY_VERIFY_WITH_TIMEOUT(!editor->isLoading(), 10000);
+        editor->insertPlainText("new\n");
+        QVERIFY(editor->save(nullptr));
+        QVERIFY(editor->isSaving());
+        auto* tabs = window.findChild<QTabWidget*>();
+        for (auto* candidate : window.findChildren<QTabWidget*>()) {
+            if (candidate->indexOf(editor) >= 0) {
+                tabs = candidate;
+                break;
+            }
+        }
+        QVERIFY(tabs && tabs->indexOf(editor) >= 0);
+        emit tabs->tabCloseRequested(tabs->indexOf(editor));
+        QVERIFY(editor);
+        QTRY_VERIFY_WITH_TIMEOUT(editor.isNull(), 10000);
+        QCOMPARE(readFile(path), QByteArray("new\n") + original);
     }
 
     void savingStripsChangedTrailingSpacesAndEndsWithALineBreak() {
