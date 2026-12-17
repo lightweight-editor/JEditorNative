@@ -46,6 +46,7 @@ add_library(jeditor_core STATIC
     core/Notebook.cpp
     core/NotebookKernel.cpp
     core/Coverage.cpp
+    core/ChartData.cpp
     core/Profiler.cpp
     core/ProfileSession.cpp
     core/profile.qrc
