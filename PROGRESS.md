@@ -45,9 +45,6 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   `lightweight-editor/JEditorNative`（私有）。
 - **#5** CI：GitHub Actions 的 Windows 工作流程（以 aqtinstall 安裝 Qt、CMake 建置、CTest、pytest、Nuitka 建置與啟動檢查）。
 - **#12** Linux 與 macOS 的建置（程式碼大致可攜，但 CMakePresets、windeployqt、Nuitka 腳本與 ConPTY 終端機只寫了 Windows）。
-- **#19** 〔決定〕原版 JEditor 與 PyCharm 有、這裡刻意沒做的：AI 對話（需要網路模組或外部程式）、內嵌瀏覽器（QtWebEngine 會多吃
-  數百 MB）、IPython 主控台與變數檢視器、系統匣；PyCharm 的拼字檢查、語言注入、程式碼視覺（使用次數）、
-  跨檔案的 Pull Up／Push Down 重構。要哪些、用什麼方式做，等擁有者決定。
-- **#21** 外掛提供的介面主題（`themes` 欄位目前只列出，不會套用；配色、語言、翻譯、範本、指令、排版程式都已生效）。
+- **#19** 〔決定〕內嵌瀏覽器的額外記憶體成本與替代方式、IPython 主控台與變數檢視器、系統匣，以及需由使用者選擇服務的對話功能。
 - **#26** 每種語言只能掛一個第二語言伺服器：同時用 ESLint 與 Tailwind 的專案，HTML／CSS 只會有 Tailwind。
 - **#23** 編輯中的中文輸入法組字文字在終端機裡不會先畫出來（送出後才出現）；終端機的滑鼠回報與調整大小時的重新排行。

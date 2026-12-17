@@ -20,7 +20,7 @@ mechanical, not from memory. The user's own keymap ("Windows Proper Redo") wins 
 | Default keymap shortcuts | 398 | The baseline dump matched 272 keys and classified 101 contextual handlers and 25 gaps. Shared keys can invoke different commands. See the table for subsequent changes and scope. |
 | Python inspections | 114 | 25 local checks (12 enabled by default), a picker for 100 Ruff and 38 Pyright codes, and live diagnostics from ty. The [rule map](pycharm-inspections.md) describes overlap and gaps. |
 | Python intentions (`Alt+Enter`) | 41 | 39 existing actions plus editable signature annotations (review object placeholders) and alias prompts for simple imports with server-provided highlights |
-| Refactorings | Rename, Change Signature, Move, Copy, Safe Delete, Extract Method, Introduce Variable / Constant / Field / Parameter, Inline, Pull Members Up / Push Members Down, Make Function from Method, Convert to Python Package / Module | Rename via LSP, signature changes, move, copy, safe delete, extract, introduce and inline. Pull Up and Push Down support ordinary methods in a single file with single inheritance. Make Function retains a bound class alias. Module conversion requires a single-file package and absolute imports. |
+| Refactorings | Rename, Change Signature, Move, Copy, Safe Delete, Extract Method, Introduce Variable / Constant / Field / Parameter, Inline, Pull Members Up / Push Members Down, Make Function from Method, Convert to Python Package / Module | Rename via LSP, signature changes, move, copy, safe delete, extract, introduce and inline. Pull Up and Push Down support ordinary Python methods between resolvable parent and child classes, including across files with single inheritance. Type Migration targets explicit annotations and directly resolvable uses. Make Function retains a bound class alias. Module conversion requires a single-file package and absolute imports. |
 | Run configurations | Python (script / module), Python tests (pytest, unittest, Nosetest, Twisted Trial, doctest), Python Docs, tox, Shell Script | Script, module, pytest, unittest, doctest, Python tests (autodetect), Nose, Trial, Sphinx docs and tox (Run console, modules installed separately). Shell scripts run with an explicit interpreter such as pwsh or bash. Debug, coverage and PyCharm XML import are unavailable for shell scripts. |
 | Debugger | Breakpoints (conditions, hit counts, log, temporary), stepping incl. Smart Step Into, Run to Cursor, frames, variables, watches, Evaluate, exception breakpoints, attach to process | All of these through debugpy; Force Step Into / Over behave like Step Into / Over (debugpy cannot ignore justMyCode per request) |
 
@@ -29,7 +29,7 @@ mechanical, not from memory. The user's own keymap ("Windows Proper Redo") wins 
 | PyCharm | JEditor Native |
 | --- | --- |
 | Project (`Alt+1`), Bookmarks (`Alt+2`), Find (`Alt+3`), Run (`Alt+4`), Debug (`Alt+5`), Problems (`Alt+6`), Structure (`Alt+7`), Git log (`Alt+9`), Commit (`Alt+0`), Terminal (`Alt+F12`), TODO, Python Console, Python Packages, Coverage, Tests | All present; Python Packages is Settings › Python Interpreter; Hierarchy, Plots, Usages and Log are extra windows |
-| Services (`Alt+8`) | Run and test status, concurrent configurations, individual cancellation, edit configurations. External services and deployments are pending. |
+| Services (`Alt+8`) | Run and test status, concurrent configurations, individual cancellation, edit configurations. External services and deployments are pending. Move any bottom tool to the editor area with Alt+Shift+Enter. Closing the tab returns the live session to its dock. |
 | Coverage | Background export, line and branch marks, folder summary and four recent configurations. Parallel runs have separate data files. The report preview accepts up to 8 MiB and 50,000 tree rows. |
 | Database | Tools › Database opens separate SQLite and PostgreSQL consoles. Browse schema and tables, query, cancel, export CSV and explicitly confirm writes. SQLite uses the Python standard library. PostgreSQL needs psycopg 3. |
 | Notebooks | File › New Jupyter Notebook or open an .ipynb. Edit nbformat 4 cells, run one or all in a persistent Python kernel, stop the kernel, view Markdown, text and PNGs. Requires jupyter_client and ipykernel to run. Interactive widgets, HTML output and stdin are unsupported. |
@@ -59,8 +59,12 @@ reload on external change, auto-save, indent to caret on paste, paste from histo
 
 HTML Emmet expands standalone abbreviations with Tab, including children, repetitions, IDs and classes. Siblings, custom attributes and CSS abbreviations remain pending.
 
-Not done: spelling checks, language injection, code vision (usage counts
-above definitions), minimap (not in PyCharm either).
+Under View, spelling checks cover 418 common English misspellings, with replacements, ignore and a personal dictionary.
+Language injection can highlight and edit selected Python SQL, JSON and regular expression strings and Markdown
+fences through Alt+Enter. Python f-strings, bytes and concatenated strings are skipped. The analysis covers up to
+128 Ki UTF-16 units per document and 16 Ki per fragment. Code Vision is opt-in and requests usage counts for up
+to 48 visible Python definitions per view. Clicking a count lists references without the declaration. Standard Find Usages
+keeps its own declaration and scope settings. There is no minimap.
 
 Find Usages uses server-provided locations. The panel groups and filters them with local shortcuts. Read, write, declaration, import and Python container labels are inferred from nearby syntax. They are hints, especially for multiline statements or non-Python code. Previews use unsaved buffers when available and are limited to 20,000 hits.
 
@@ -127,7 +131,7 @@ three ways:
 | Jump Outside Current Bracket/Quote (`BraceOrQuoteOut`) | Tab | ✓ handled inside the editor, list or popup (same keys) |
 | Call Hierarchy (`CallHierarchy`) | Ctrl+Alt+H | ✓ Ctrl+Alt+H: 呼叫階層 |
 | Change Signature… (`ChangeSignature`) | Ctrl+F6 | ✓ Ctrl+F6: 變更簽章… |
-| Type Migration… (`ChangeTypeSignature`) | Ctrl+Shift+F6 | — not applicable or not done (see notes) |
+| Type Migration… (`ChangeTypeSignature`) | Ctrl+Shift+F6 | ✓ Migrate explicit Python type annotations with a preview. |
 | Directory (`ChangesView.GroupBy.Directory`) | Ctrl+Alt+P | ✓ Ctrl+Alt+P: 引入參數… |
 | Module (`ChangesView.GroupBy.Module`) | Ctrl+Alt+M | ✓ Ctrl+Alt+M: 擷取方法… |
 | Move to Another Changelist… (`ChangesView.Move`) | Alt+Shift+M | ✓ Alt+Shift+M in Commit moves the selected changes. |
@@ -354,7 +358,7 @@ three ways:
 | Move Line Up (`MoveLineUp`) | Alt+Shift+Up | ✓ Alt+Shift+Up: 上移行 |
 | Move Statement Down (`MoveStatementDown`) | Ctrl+Shift+Down | ✓ Ctrl+Shift+Down: 下移陳述式 |
 | Move Statement Up (`MoveStatementUp`) | Ctrl+Shift+Up | ✓ Ctrl+Shift+Up: 上移陳述式 |
-| Open as Editor Tab (`MoveToolWindowTabToEditorAction`) | Alt+Shift+Return | — not applicable or not done (see notes) |
+| Open as Editor Tab (`MoveToolWindowTabToEditorAction`) | Alt+Shift+Return | ✓ Toggle the current bottom tool between the dock and the editor area. |
 | New… (`NewElement`) | Alt+Ins | ✓ Alt+Ins: 產生… |
 | New in This Directory… (`NewElementSamePlace`) | Ctrl+Alt+Ins | ✓ Ctrl+Alt+Ins: 在此目錄中新增… |
 | Scratch File (`NewScratchFile`) | Ctrl+Alt+Shift+Ins | ✓ Ctrl+Alt+Shift+Ins: 新增草稿檔案… |
@@ -378,7 +382,7 @@ three ways:
 | Previous Project Window (`PreviousProjectWindow`) | Ctrl+Alt+[ | ✓ Ctrl+Alt+[: 上一個專案視窗 |
 | Select Previous Tab (`PreviousTab`) | Alt+Left | ✓ Alt+Left: 上一個分頁 |
 | Previous Template Variable (`PreviousTemplateVariable`) | Shift+Tab | ✓ handled inside the editor, list or popup (same keys) |
-| Show Quick Actions Popup (`QuickActionPopup`) | Ctrl+Alt+Return | — not applicable or not done (see notes) |
+| Show Quick Actions Popup (`QuickActionPopup`) | Ctrl+Alt+Return | ✓ Show available actions for the current bottom tool or a lifted tool tab. In code, insert a line above. |
 | Quick Switch Scheme… (`QuickChangeScheme`) | Ctrl+` | ✓ Ctrl+`: 快速切換配置… |
 | QuickEvaluateExpression (`QuickEvaluateExpression`) | Ctrl+Alt+F8 | ✓ Ctrl+Alt+F8: 快速計算運算式 |
 | Quick Definition (`QuickImplementations`) | Ctrl+Shift+I | ✓ Ctrl+Shift+I: 快速定義 |
@@ -415,7 +419,7 @@ three ways:
 | Select All Occurrences (`SelectAllOccurrences`) | Ctrl+Alt+Shift+J | ✓ Ctrl+Alt+Shift+J: 選取所有相符項目 |
 | Select In… (`SelectIn`) | Alt+F1 | ✓ Alt+F1: 選取於… |
 | Add Selection for Next Occurrence (`SelectNextOccurrence`) | Alt+J | ✓ Alt+J: 將下一個相符項目加入選取 |
-| Show Options Popup for In-place Refactoring (`SelectVirtualTemplateElement`) | Alt+Shift+O | — not applicable or not done (see notes) |
+| Show Options Popup for In-place Refactoring (`SelectVirtualTemplateElement`) | Alt+Shift+O | ✓ Open options for an in-progress Python extraction. |
 | Send EOF (`SendEOF`) | Ctrl+D | ✓ Ctrl+D: 重複行或選取範圍 |
 | Group Services by Type (`ServiceView.GroupByContributor`) | Ctrl+Alt+T | ✓ Ctrl+Alt+T: 環繞… |
 | Show Services Tree (`ServiceView.ShowServices`) | Ctrl+Shift+T | ✓ Ctrl+Shift+T: 新增終端機分頁 |

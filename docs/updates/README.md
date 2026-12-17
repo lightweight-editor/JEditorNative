@@ -27,3 +27,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261218-03 | 2026-12-18 | 背景搜尋、差異比對、Notebook 與資料庫 | #done #pycharm #perf #database #notebooks |
 | U-20261218-04 | 2026-12-18 | 多工執行、背景讀寫、覆蓋率與 Python 檢查 | #done #pycharm #perf #terminal #coverage #lsp #python |
 | U-20261218-05 | 2026-12-18 | 多根目錄、方法階層、變更清單和背景重構 | #done #pycharm #git #lsp #perf #python |
+| U-20261218-06 | 2026-12-18 | 背景分析、程式碼提示、外掛與工具分頁 | #done #pycharm #perf #plugins #python |

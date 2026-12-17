@@ -107,7 +107,22 @@ A `Context|source` key applies only in that context, which is the C++ class name
 
 ### Colour schemes and themes
 
-`colorSchemes` lists editor colour schemes: IntelliJ/PyCharm `.icls` files exported from *Settings → Editor → Color Scheme*, or JSON. `themes` lists window themes. The Appearance settings describe both formats.
+Use `colorSchemes` for editor colour schemes in JSON or IntelliJ/PyCharm `.icls` format. A `themes`
+entry points to a JSON file for window colours. The following theme inherits Feather and changes the
+accent and selection colours. Select it in Settings › Appearance.
+
+```json
+{
+  "parent": "feather",
+  "scheme": "github-dark",
+  "colors": { "accent": "#68C7B0", "uiSelection": "#244F5A" }
+}
+```
+
+The parent must name a built-in theme. Omitting it selects `feather` by default or `light` when
+`dark` is false. The other supported colour fields are `windowBackground`, `panelBackground`,
+`foreground` and `mutedForeground`. A colour must contain six RGB hex digits. The editor skips
+themes with invalid colour values. The scheme and theme loader reads up to 512 assets and 16 MiB.
 
 ### Live templates
 
@@ -352,10 +367,9 @@ Git credential manager and no network library is linked. The repository root has
 }
 ```
 
-Installing validates the plugin's `plugin.json` (its `id` must match the index), then copies the folder
-into `<config dir>/plugins/` and swaps it in whole. Commands, templates, snippets and colour schemes
-apply at once; when a plugin adds languages the editor offers to restart the language servers.
-Translations apply after a restart, once the language is chosen in Settings › General. The cache is
-updated with `git fetch --depth 1` and `git reset --hard FETCH_HEAD` while it points at the same
-repository, and cloned again otherwise; `GIT_TERMINAL_PROMPT=0` makes missing credentials fail
-instead of waiting. Nothing is fetched until the Marketplace tab is first shown.
+The first request for the marketplace starts a shallow Git clone in a staging directory. A failed or
+cancelled refresh leaves the existing cache available. Do not put credentials in the repository URL.
+Installation checks the plugin ID against the index and validates the folder before replacing the
+installed copy in `<config dir>/plugins/`. The editor queues changes and updates commands, templates,
+snippets, themes and colour schemes when a change succeeds. Language plugins can require restarting
+the language servers. After selecting a new interface language in Settings › General, restart the editor.

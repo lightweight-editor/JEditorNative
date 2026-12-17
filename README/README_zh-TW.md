@@ -63,7 +63,7 @@
 | Markdown | 即時預覽：僅編輯器、分割或僅預覽 | 分頁右上角的按鈕 |
 | 外觀 | 介面主題（預設 Feather，另有 Islands Dark、Dark、Darcula、High Contrast、Islands Light、Light、Paper、與作業系統同步）、編輯器配色（PyCharm 內建配色、Monokai、GitHub、Solarized；可匯入 `.icls`）、Fusion 或 Windows 11 元件樣式、介面縮放、字型、放大縮小；所有尺寸都跟著介面字型 | `Alt+Shift+.` / `Alt+Shift+,`（編輯器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |
 | 語言 | 內建 English、繁體中文、简体中文、日本語；外掛可再增加 | 設定 › 一般 |
-| 外掛 | 從含 `plugin.json` 的資料夾加入程式語言、翻譯、配色、即時範本、外部工具指令、排版程式、檔案範本與第二語言伺服器（[docs/plugins.md](../docs/plugins.md)）；外掛市集從 [JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) 安裝，共 67 個：31 個程式語言（Java、Kotlin、Scala、Clojure、C#、F#、VB.NET、C/C++、Rust、Go、Zig、Swift、Objective-C、Fortran、PHP、Ruby、Perl、Lua、PowerShell、Bash、Deno、Bun、Haskell、Elixir、Erlang、OCaml、R、Julia、MATLAB／Octave、SQL、Dart／Flutter），以及 36 個對應 PyCharm 外掛：Docker、Vue、Angular、React、Node.js、ESLint、Prettier、HTTP Client、Django、Flask、FastAPI、Mercurial、Subversion、韓文介面等 | 設定 › 外掛 |
+| 外掛 | [市集](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins)提供 82 個外掛，包含 31 個程式語言外掛、15 個涵蓋 22 種內建語言識別碼的伺服器整合，以及 36 個框架、版本控制、排版等工具。外掛列出的伺服器和工具需另行安裝。[外掛格式](../docs/plugins.md) | 設定 › 外掛 |
 | EditorConfig | `.editorconfig` 的縮排、換行符號、編碼、行尾空白、結尾換行與行長度 | |
 
 存檔時保留原本的編碼、BOM 與換行，並以原子方式寫入。
