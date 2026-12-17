@@ -3,6 +3,7 @@
 #include "core/TextEncodings.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QStringList>
@@ -12,6 +13,11 @@ namespace je {
 namespace {
 
 constexpr char kFileName[] = ".editorconfig";
+constexpr int kMaxFolders = 64;
+constexpr int kMaxGlobCharacters = 4096;
+constexpr int kMaxBraceGroups = 64;
+constexpr qint64 kMaxConfigBytes = 256 * 1024;
+constexpr qint64 kMaxTotalBytes = 1024 * 1024;
 
 // 萬用字元轉成的正規表示式，加上 {m..n} 數字範圍要在比對後檢查的群組
 // A glob turned into a regular expression, plus the {m..n} number ranges checked after matching.
@@ -176,6 +182,9 @@ EditorConfigFile parseEditorConfig(const QString& text) {
 }
 
 bool editorConfigGlobMatches(const QString& glob, const QString& relativePath) {
+    if (glob.size() > kMaxGlobCharacters || glob.count(u'{') > kMaxBraceGroups) {
+        return false;
+    }
     QString pattern = glob;
     GlobRegex regex;
     if (pattern.contains(u'/')) {
@@ -187,7 +196,10 @@ bool editorConfigGlobMatches(const QString& glob, const QString& relativePath) {
         regex.pattern = QStringLiteral("(?:.*/)?");
     }
     appendGlob(pattern, regex);
-    const QRegularExpression expression(u'^' + regex.pattern + u'$');
+    const QRegularExpression expression(QStringLiteral("(*LIMIT_MATCH=50000)(*LIMIT_DEPTH=256)^") + regex.pattern + u'$');
+    if (!expression.isValid()) {
+        return false;
+    }
     const QRegularExpressionMatch match = expression.match(relativePath);
     if (!match.hasMatch()) {
         return false;
@@ -202,13 +214,14 @@ bool editorConfigGlobMatches(const QString& glob, const QString& relativePath) {
     return true;
 }
 
-QHash<QString, QString> resolveEditorConfig(const QString& filePath, const ConfigReader& read) {
+QHash<QString, QString> resolveEditorConfig(const QString& filePath, const ConfigReader& read,
+                                             const std::atomic_bool* cancel) {
     // 由近到遠收集，遇到 root = true 就停；套用時由遠到近，近的覆蓋遠的
     // Collect from near to far, stopping at root = true; apply from far to near so nearer files win.
     QList<std::pair<QString, EditorConfigFile>> files;
     // 只拿路徑字串往上走，不靠資料夾存在與否 / Walk up the path text alone, whatever exists on disk.
     QString directory = QFileInfo(filePath).absolutePath();
-    while (true) {
+    while (!cancel || !cancel->load()) {
         if (const std::optional<QString> text = read(QDir(directory).filePath(QLatin1StringView(kFileName)))) {
             files.prepend({directory, parseEditorConfig(*text)});
             if (files.first().second.root) {
@@ -226,6 +239,9 @@ QHash<QString, QString> resolveEditorConfig(const QString& filePath, const Confi
     for (const auto& [folder, file] : std::as_const(files)) {
         const QString relative = QDir(folder).relativeFilePath(absolute);
         for (const EditorConfigSection& section : file.sections) {
+            if (cancel && cancel->load()) {
+                return {};
+            }
             if (editorConfigGlobMatches(section.glob, relative)) {
                 for (const auto& [name, value] : section.properties) {
                     properties.insert(name, value.toLower());
@@ -267,6 +283,33 @@ EditorConfigRules editorConfigRules(const QHash<QString, QString>& properties) {
     const QString maximum = properties.value(QStringLiteral("max_line_length"));
     rules.maxLineLength = maximum == QStringLiteral("off") ? 0 : maximum.toInt();
     return rules;
+}
+
+EditorConfigRules readEditorConfig(const QString& filePath, const std::atomic_bool* cancel) {
+    if (filePath.isEmpty()) {
+        return {};
+    }
+    int folders = kMaxFolders;
+    qint64 remaining = kMaxTotalBytes;
+    const auto read = [cancel, &folders, &remaining](const QString& path) -> std::optional<QString> {
+        if ((cancel && cancel->load()) || --folders < 0 || remaining <= 0) {
+            return {};
+        }
+        QFile file(path);
+        const QFileInfo info(path);
+        const auto limit = std::min(remaining, kMaxConfigBytes);
+        if (!info.isFile() || info.size() > limit || !file.open(QIODevice::ReadOnly)) {
+            return {};
+        }
+        const auto bytes = file.read(limit + 1);
+        if (bytes.size() > limit || file.error() != QFile::NoError) {
+            return {};
+        }
+        remaining -= bytes.size();
+        return QString::fromUtf8(bytes);
+    };
+    const auto properties = resolveEditorConfig(filePath, read, cancel);
+    return (cancel && cancel->load()) ? EditorConfigRules{} : editorConfigRules(properties);
 }
 
 }  // namespace je

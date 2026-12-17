@@ -1,6 +1,7 @@
 #include "core/EditorConfig.h"
 #include "core/PluginRegistry.h"
 #include "ui/CodeEditor.h"
+#include "ui/MainWindow.h"
 #include "ui/PluginCommands.h"
 
 #include <QAction>
@@ -8,6 +9,7 @@
 #include <QFile>
 #include <QMainWindow>
 #include <QMenuBar>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -56,6 +58,31 @@ private slots:
         QVERIFY(editor.save(nullptr));
         // 行尾空白去掉、縮排是 tab、換行是 CRLF、結尾不補換行 / Trailing spaces gone, a tab indent, CRLF, no final newline.
         QCOMPARE(readFile(path), QByteArray("x = 1\r\nif y:\r\n\tz"));
+    }
+
+    void editorConfigArrivesAfterOpenAndNeverRedecodesLaterEdits() {
+        QTemporaryDir profile;
+        qputenv("JEDITOR_CONFIG_DIR", profile.path().toUtf8());
+        const auto reset = qScopeGuard([] { qunsetenv("JEDITOR_CONFIG_DIR"); });
+        QTemporaryDir dir;
+        writeFile(dir.filePath(".editorconfig"), "root = true\n[*.txt]\nindent_size = 7\ncharset = latin1\nend_of_line = crlf\n");
+        writeFile(dir.filePath("first.txt"), "first\n");
+        writeFile(dir.filePath("second.txt"), "second\n");
+        je::MainWindow window;
+        auto* first = window.openFile(dir.filePath("first.txt"));
+        QVERIFY(first);
+        QVERIFY(first->indentWidth() != 7);
+        const auto encoding = first->encodingName();
+        first->insertPlainText("edited ");
+        auto* second = window.openFile(dir.filePath("second.txt"));
+        QVERIFY(second);
+        QTRY_COMPARE(first->indentWidth(), 7);
+        QTRY_COMPARE(second->indentWidth(), 7);
+        QCOMPARE(first->currentText(), QString("edited first\n"));
+        QCOMPARE(first->encodingName(), encoding);
+        QCOMPARE(first->lineSeparator(), QString("\n"));
+        QCOMPARE(second->encodingName(), QString("ISO-8859-1"));
+        QCOMPARE(second->lineSeparator(), QString("\r\n"));
     }
 
     void aCommandPipesTheSelectionThroughAProgram() {

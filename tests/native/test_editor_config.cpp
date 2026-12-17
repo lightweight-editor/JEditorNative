@@ -1,12 +1,42 @@
 #include "core/EditorConfig.h"
 
+#include <QFile>
 #include <QHash>
+#include <QTemporaryDir>
 #include <QtTest>
 
 class TestEditorConfig : public QObject {
     Q_OBJECT
 
 private slots:
+    void backgroundReaderRespectsLimitsAndCancellation() {
+        QTemporaryDir dir;
+        QFile file(dir.filePath(".editorconfig"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("root = true\n[*.txt]\nindent_size = 6\n");
+        file.close();
+        const auto path = dir.filePath("a.txt");
+        QCOMPARE(je::readEditorConfig(path).indentSize, 6);
+        const std::atomic_bool stop = true;
+        QVERIFY(je::readEditorConfig(path, &stop).isEmpty());
+        std::atomic_bool token = false;
+        int reads = 0;
+        const auto reader = [&](const QString&) {
+            ++reads;
+            token.store(true);
+            return QStringLiteral("[*.txt]\nindent_size = 5\n");
+        };
+        QVERIFY(je::resolveEditorConfig(path, reader, &token).isEmpty());
+        QCOMPARE(reads, 1);
+        QVERIFY(file.open(QIODevice::Append));
+        file.write(QByteArray(300 * 1024, '#'));
+        file.close();
+        QVERIFY(je::readEditorConfig(path).isEmpty());
+        const QString longName(5000, 'a');
+        QVERIFY(!je::editorConfigGlobMatches(longName, longName));
+        QVERIFY(!je::editorConfigGlobMatches(QString("{a,b}").repeated(80), QString(80, 'a')));
+    }
+
     void globsFollowTheEditorConfigRules() {
         using je::editorConfigGlobMatches;
         // 沒有 / 的樣式比對任何深度的檔名 / A pattern without / matches a file name at any depth.

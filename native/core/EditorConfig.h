@@ -4,6 +4,7 @@
 #include <QList>
 #include <QString>
 
+#include <atomic>
 #include <functional>
 #include <optional>
 
@@ -37,7 +38,8 @@ using ConfigReader = std::function<std::optional<QString>(const QString& path)>;
 /// 一個檔案最後生效的屬性：從檔案所在資料夾往上找 .editorconfig，到 root = true 為止；越近的越優先。
 /// The properties that apply to a file: .editorconfig files from its folder upwards until root = true;
 /// nearer files win.
-QHash<QString, QString> resolveEditorConfig(const QString& filePath, const ConfigReader& read);
+QHash<QString, QString> resolveEditorConfig(const QString& filePath, const ConfigReader& read,
+                                             const std::atomic_bool* cancel = nullptr);
 
 /// 編輯器要用的設定；沒有指定的項目保持空值，沿用使用者的設定。
 /// The settings an editor uses; anything left unspecified stays empty and the user's settings apply.
@@ -57,5 +59,6 @@ struct EditorConfigRules {
 };
 
 EditorConfigRules editorConfigRules(const QHash<QString, QString>& properties);
+EditorConfigRules readEditorConfig(const QString& filePath, const std::atomic_bool* cancel = nullptr);
 
 }  // namespace je

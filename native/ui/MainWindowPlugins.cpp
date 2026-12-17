@@ -1,6 +1,7 @@
 // MainWindow 的外掛部分：外掛指令、外掛排版程式、新檔範本與 EditorConfig。
 // The plugin part of MainWindow: plugin commands, plugin formatters, file templates and EditorConfig.
 
+#include "core/BackgroundTasks.h"
 #include "core/EditorConfig.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
@@ -13,16 +14,98 @@
 #include "ui/RunPanel.h"
 #include "ui/TerminalPanel.h"
 
-#include <QFile>
+#include <QFutureWatcher>
 #include <QMessageBox>
 #include <QStatusBar>
 #include <QTextCursor>
+#include <QThreadPool>
+#include <QTimer>
+#include <QtConcurrentRun>
 
 namespace je {
 
 namespace {
 
 constexpr int kStatusMessageMs = 5000;
+constexpr int kReportDelayMs = 250;
+
+QThreadPool* configReaders() {
+    struct ConfigPool final : QThreadPool {
+        ConfigPool() { setMaxThreadCount(2); }
+    };
+    static ConfigPool pool;
+    return &pool;
+}
+
+class ConfigLoad final : public QFutureWatcher<EditorConfigRules> {
+public:
+    explicit ConfigLoad(CodeEditor* editor)
+        : QFutureWatcher(editor), editor_(editor), path_(editor->filePath()), cancel_(std::make_shared<std::atomic_bool>(false)) {
+        if (editor->isLoading()) {
+            connect(editor, &CodeEditor::fileLoaded, this, &ConfigLoad::rememberFormat, Qt::SingleShotConnection);
+            connect(editor, &CodeEditor::fileError, this, &QObject::deleteLater);
+        } else {
+            rememberFormat();
+        }
+        connect(this, &QFutureWatcherBase::finished, this, [this] {
+            if (task_) {
+                BackgroundTasks::instance().finish(*task_);
+            }
+            rules_ = future().takeResult();
+            applyWhenReady();
+        });
+        QTimer::singleShot(kReportDelayMs, this, [this] {
+            if (!isFinished()) {
+                task_ = BackgroundTasks::instance().start(this, QObject::tr("Reading EditorConfig…"),
+                                                          [token = cancel_] { token->store(true); });
+            }
+        });
+        setFuture(QtConcurrent::run(configReaders(), [path = path_, token = cancel_] {
+            return readEditorConfig(path, token.get());
+        }));
+    }
+
+    ~ConfigLoad() override { cancel_->store(true); }
+
+private:
+    struct Format {
+        int revision;
+        QString encoding;
+        QString separator;
+    };
+
+    void rememberFormat() {
+        opened_ = Format{editor_->textRevision(), editor_->encodingName(), editor_->lineSeparator()};
+        applyWhenReady();
+    }
+
+    void applyWhenReady() {
+        if (!opened_ || !rules_) {
+            return;
+        }
+        deleteLater();
+        if (cancel_->load() || path_ != editor_->filePath()) {
+            return;
+        }
+        // 讀取期間若已輸入、轉碼或存檔，不重新解碼，也不取代手動選的換行。
+        // Late discovery must not reopen a file or override an encoding or separator the user just selected.
+        if (editor_->textRevision() != opened_->revision || editor_->document()->isModified() || editor_->isSaving()
+            || editor_->encodingName() != opened_->encoding || editor_->lineSeparator() != opened_->separator) {
+            rules_->encoding.clear();
+            rules_->lineSeparator.clear();
+        }
+        if (!rules_->isEmpty()) {
+            editor_->applyEditorConfig(*rules_);
+        }
+    }
+
+    CodeEditor* editor_;
+    QString path_;
+    std::shared_ptr<std::atomic_bool> cancel_;
+    std::optional<BackgroundTasks::Id> task_;
+    std::optional<Format> opened_;
+    std::optional<EditorConfigRules> rules_;
+};
 
 }  // namespace
 
@@ -100,18 +183,7 @@ void MainWindow::reformatCode() {
 }
 
 void MainWindow::applyEditorConfig(CodeEditor* editor) {
-    // 從檔案的資料夾往上讀 .editorconfig（每層只看一個小檔）/ Read .editorconfig upwards from the file's folder (one small file per level).
-    const ConfigReader read = [](const QString& path) -> std::optional<QString> {
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) {
-            return std::nullopt;
-        }
-        return QString::fromUtf8(file.readAll());
-    };
-    const EditorConfigRules rules = editorConfigRules(resolveEditorConfig(editor->filePath(), read));
-    if (!rules.isEmpty()) {
-        editor->applyEditorConfig(rules);
-    }
+    new ConfigLoad(editor);
 }
 
 }  // namespace je

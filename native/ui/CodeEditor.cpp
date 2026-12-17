@@ -593,11 +593,6 @@ void CodeEditor::applyEditorConfig(const EditorConfigRules& rules) {
     if (rules.tabWidth > 0) {
         setTabStopDistance(fontMetrics().horizontalAdvance(u' ') * rules.tabWidth);
     }
-    // 換行與編碼在下次存檔時生效，打開檔案本身不算修改 / Separator and encoding apply on the next save; opening is no edit.
-    if (!rules.lineSeparator.isEmpty() && rules.lineSeparator != lineEnding_) {
-        lineEnding_ = rules.lineSeparator;
-        emit formatChanged();
-    }
     const bool bothUtf8 = rules.encoding.startsWith(QStringLiteral("UTF-8")) && encodingName_.startsWith(QStringLiteral("UTF-8"));
     if (!isLoading() && !rules.encoding.isEmpty() && rules.encoding != encodingName_) {
         if (bothUtf8 || document()->isModified()) {
@@ -606,6 +601,12 @@ void CodeEditor::applyEditorConfig(const EditorConfigRules& rules) {
         } else {
             reloadWithEncoding(rules.encoding, nullptr);
         }
+    }
+    // 重新解碼會重新偵測磁碟上的換行，最後再套用專案的存檔設定。
+    // Decoding redetects line endings on disk. Apply the project's save rule last.
+    if (!rules.lineSeparator.isEmpty() && rules.lineSeparator != lineEnding_) {
+        lineEnding_ = rules.lineSeparator;
+        emit formatChanged();
     }
     setProperty("jeRightMargin", rules.maxLineLength > 0 ? QVariant(rules.maxLineLength) : QVariant());
     viewport()->update();
