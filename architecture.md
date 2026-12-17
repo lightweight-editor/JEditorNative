@@ -147,6 +147,19 @@ switches back immediately. An unreadable environment file or one exceeding 1 MiB
 The initial PyCharm import recognises `.idea/workspace.xml`, `.idea/runConfigurations/*.xml` and
 `.run/*.run.xml`. It reads up to 8 MiB per file, 16 MiB in total and 512 files or configurations.
 
+**Profiler and charts.** The Tools and Run menus instantiate their panels lazily. Profiling starts
+the project interpreter with cProfile. A worker accepts a bounded JSON report (2 MiB, 1,200 functions
+and 4,800 call edges). Benchmarking requires confirmation and launches 2 to 10 separate processes,
+timing each from startup to exit. The CSV/TSV reader accepts 2 MiB, 20,000 rows, 64 columns and
+120,000 cells. Sampling preserves extrema in at most 1,200 displayed points. Charts use QPainter.
+
+**JavaScript debugging.** A Node.js process runs a bundled adapter that translates between DAP and
+the inspector protocol over a local WebSocket. It starts only on an explicit Run action. It launches
+a Node.js script or attaches to a specified Chrome page on loopback. The Chrome target must have
+a local origin or a file inside the open project. The adapter handles the main thread only. Python
+and JavaScript share the Debug panel. The DAP inbox bounds pending output independently of control
+messages, so a print loop cannot displace a breakpoint event.
+
 **Markdown and notebook previews.** Two low-priority workers share the layout work. Each pane
 allows one render in flight and keeps only the most recent pending input. Markdown limits a snapshot
 to 256 Ki UTF-16 code units and 20,000 lines. Images must resolve inside the document folder, with a
@@ -165,7 +178,10 @@ an atomic file replacement, preserving the destination if the source has changed
 for JEditorDocs and builds source ranges for JSONPath. Validation walks the source without a DOM.
 The document server retains up to 4,096 keys and 4,096 multiline folds. It displays decoded key names
 and uses the original UTF-16 span for navigation, including escapes and duplicate keys. Queries use a
-preorder index with sibling and subtree boundaries on demand. The depth limit is 128.
+preorder index with sibling and subtree boundaries on demand. The depth limit is 128. The JSONPath
+panel cancels queries on a source or expression change. A query accepts 4 Mi UTF-16 units, 200,000
+values, a 2,048-unit expression and at most 1,000 results. It returns no partial matches after
+cancellation or an error. Decimal filters compare the original digits without conversion to double.
 
 **Formatting.** A cancellable job handles the server response, local JSON formatter or Ruff CLI.
 It observes the shared mirror for edits in any split and invalidates replies on a rename or server
