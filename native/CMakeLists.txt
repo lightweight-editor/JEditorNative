@@ -150,6 +150,7 @@ add_library(jeditor_ui STATIC
     ui/LargeFileEditor.cpp
     ui/DatabasePanel.cpp
     ui/DatabaseSettingsPage.cpp
+    ui/RemoteInterpretersPage.cpp
     ui/DebugPanel.cpp
     ui/DebugSession.cpp
     ui/EditorLsp.cpp

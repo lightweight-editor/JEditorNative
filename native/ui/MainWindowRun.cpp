@@ -23,6 +23,7 @@
 #include "ui/DatabaseSettingsPage.h"
 #include "ui/EditorViewPage.h"
 #include "ui/InterpreterPage.h"
+#include "ui/RemoteInterpretersPage.h"
 #include "ui/PluginSettingsPages.h"
 #include "ui/ProjectSettingsPages.h"
 #include "ui/ProjectStructurePage.h"
@@ -485,6 +486,7 @@ void MainWindow::showSettings(const QString& page) {
     connect(structure, &ProjectStructurePage::layoutApplied, this, &MainWindow::setProjectLayout);
     dialog.addPage(structure);
     dialog.addPage(new InterpreterPage(projectRoot_, projectInterpreter()));
+    dialog.addPage(new RemoteInterpretersPage(projectRoot_));
     dialog.addPage(new PythonToolsPage);
     dialog.addPage(new LanguagesSettingsPage);
     dialog.addPage(new RunSettingsPage);
