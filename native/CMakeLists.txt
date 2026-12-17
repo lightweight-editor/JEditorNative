@@ -44,6 +44,9 @@ add_library(jeditor_core STATIC
     core/Snippets.cpp
     core/SelectionRanges.cpp
     core/PluginRegistry.cpp
+    core/PluginCommands.cpp
+    core/PluginMarketplace.cpp
+    core/EditorConfig.cpp
     core/LanguageRegistry.cpp
     plugins/plugins.qrc
     core/LspFeatures.cpp
