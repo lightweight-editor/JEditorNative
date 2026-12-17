@@ -62,7 +62,7 @@ void MainWindow::createEditorViewFeatures() {
     hooks.run = [this](const RunConfig& config, bool debug) { debug ? debugConfig(config) : runConfig(config); };
     decorations_ = new EditorDecorations(hooks, this);
     connect(decorations_, &EditorDecorations::findUsagesRequested, this, [this](CodeEditor* view) {
-        usages_->find(view, view->findChild<EditorLsp*>(QString(), Qt::FindDirectChildrenOnly), false);
+        usages_->findReferences(view, view->findChild<EditorLsp*>(QString(), Qt::FindDirectChildrenOnly));
     });
     split_ = new EditorSplitGroups(tabs_, [this](CodeEditor* view) { setupSplitView(view); }, centralWidget());
     // 分割器取代主要分頁群組在版面裡的位置 / The splitter takes the main tab group's place in the layout.

@@ -1,3 +1,4 @@
+#include "core/FileIndex.h"
 #include "core/LspClient.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
@@ -7,6 +8,7 @@
 #include "ui/EditorDecorations.h"
 #include "ui/EditorLsp.h"
 #include "ui/LspManager.h"
+#include "ui/UsagePanel.h"
 
 #include <QFile>
 #include <QMenu>
@@ -14,6 +16,7 @@
 #include <QScrollBar>
 #include <QTemporaryDir>
 #include <QTextBlock>
+#include <QTreeWidget>
 #include <QtTest>
 
 namespace {
@@ -169,6 +172,21 @@ private slots:
     }
 
 private:
+    void verifyUsages(je::CodeEditor* editor, je::EditorDecorations* settings, const QRect& rect) {
+        je::FileIndex index;
+        index.rebuild(QFileInfo(editor->filePath()).absolutePath());
+        je::UsagePanel panel(&index, [editor] { return QList<je::CodeEditor*>{editor}; }, nullptr);
+        QSignalSpy ready(&panel, &je::UsagePanel::resultsReady);
+        connect(settings, &je::EditorDecorations::findUsagesRequested, &panel, [&panel](je::CodeEditor* view) {
+            panel.findReferences(view, view->findChild<je::EditorLsp*>());
+        });
+        activateLink(editor, rect);
+        QTRY_COMPARE_WITH_TIMEOUT(ready.count(), 1, 5000);
+        auto* tree = panel.findChild<QTreeWidget*>();
+        QVERIFY(tree && tree->topLevelItemCount() == 1);
+        QCOMPARE(tree->topLevelItem(0)->childCount(), 2);
+    }
+
     void verifyLinks(je::CodeEditor* editor, je::EditorDecorations* settings) {
         QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<je::CodeVision*>(), 3000);
         auto* vision = editor->findChild<je::CodeVision*>();
@@ -177,7 +195,7 @@ private:
         QVERIFY(!rect.isEmpty());
         QVERIFY(rect.bottom() < editor->cursorRect(QTextCursor(editor->document()->firstBlock())).top());
         QSignalSpy usages(settings, &je::EditorDecorations::findUsagesRequested);
-        activateLink(editor, rect);
+        verifyUsages(editor, settings, rect);
         QCOMPARE(usages.count(), 1);
         QCOMPARE(editor->textCursor().position(), 4);
         QMenu menu;

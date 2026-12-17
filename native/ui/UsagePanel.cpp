@@ -74,6 +74,18 @@ void UsagePanel::find(CodeEditor* editor, EditorLsp* lsp, bool configure) {
     if (configure && !configureSearch()) {
         return;
     }
+    requestUsages(source, client, declarations_, scope_);
+}
+
+void UsagePanel::findReferences(CodeEditor* editor, EditorLsp* lsp) {
+    // Code Vision 的計數範圍是伺服器的所有參照，不包含宣告。保留一般尋找使用處的個人設定。
+    // Code Vision counts every reference except the declaration. Leave the user's normal Find Usages options intact.
+    requestUsages(editor, lsp, false, UsageRequest::Scope::Everywhere);
+}
+
+void UsagePanel::requestUsages(CodeEditor* editor, EditorLsp* lsp, bool declarations, UsageRequest::Scope scope) {
+    QPointer<CodeEditor> source(editor);
+    QPointer<EditorLsp> client(lsp);
     if (!source || !client) {
         emit message(tr("The language server cannot find usages"));
         return;
@@ -82,15 +94,20 @@ void UsagePanel::find(CodeEditor* editor, EditorLsp* lsp, bool configure) {
     const auto revision = source->textRevision();
     const auto generation = ++generation_;
     search_.cancel();
-    client->findUsages(declarations_, [this, guard = QPointer<UsagePanel>(this), source, revision, title, generation](const QJsonValue& result) {
-        if (!guard || !source || generation != generation_ || source->textRevision() != revision) {
+    const auto current = [guard = QPointer<UsagePanel>(this), source, client, revision, generation,
+                          session = client->sessionGeneration()] {
+        return guard && source && client && guard->generation_ == generation && source->textRevision() == revision
+               && client->sessionGeneration() == session;
+    };
+    client->findUsages(declarations, [this, source, title, scope, current](const QJsonValue& result) {
+        if (!current()) {
             return;
         }
         UsageRequest request;
         request.response = result;
-        request.scope = scope_;
+        request.scope = scope;
         request.currentPath = source->filePath();
-        load(title, std::move(request));
+        load(title, std::move(request), current);
     });
 }
 
@@ -101,10 +118,13 @@ void UsagePanel::display(const QString& title, const QList<LspLocation>& locatio
     load(title, std::move(request));
 }
 
-void UsagePanel::load(const QString& title, UsageRequest request) {
+void UsagePanel::load(const QString& title, UsageRequest request, std::function<bool()> current) {
     request.buffers = usageBuffers(editors_());
     request.project = index_->layout();
-    search_.start(request, [this, title](const UsageResults& result) {
+    search_.start(request, [this, title, current = std::move(current)](const UsageResults& result) {
+        if (current && !current()) {
+            return;
+        }
         setLocations(result.truncated ? tr("%1 (limited preview)").arg(title) : title, result.items, index_->root());
         emit resultsReady();
     });

@@ -18,6 +18,7 @@ class UsagePanel final : public LocationsPanel {
 public:
     UsagePanel(FileIndex* index, std::function<QList<CodeEditor*>()> editors, QWidget* parent);
     void find(CodeEditor* editor, EditorLsp* lsp, bool configure);
+    void findReferences(CodeEditor* editor, EditorLsp* lsp);
     void display(const QString& title, const QList<LspLocation>& locations);
 
 signals:
@@ -25,7 +26,8 @@ signals:
     void message(const QString& text);
 
 private:
-    void load(const QString& title, UsageRequest request);
+    void requestUsages(CodeEditor* editor, EditorLsp* lsp, bool declarations, UsageRequest::Scope scope);
+    void load(const QString& title, UsageRequest request, std::function<bool()> current = {});
     bool configureSearch();
 
     FileIndex* index_;
