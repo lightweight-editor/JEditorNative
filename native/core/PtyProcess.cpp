@@ -159,9 +159,9 @@ bool PtyProcess::spawn(const QStringList& command, const QString& workingDirecto
     std::vector<char> attributeBuffer(attributeSize);
     STARTUPINFOEXW startup{};
     startup.StartupInfo.cb = sizeof(STARTUPINFOEXW);
-    // 不繼承編輯器自己的標準輸入輸出，子程序才會用虛擬終端機
-    // Do not hand down the editor's own standard handles, so the child uses the pseudo console.
-    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    // 不設 STARTF_USESTDHANDLES：子程序的標準輸入輸出要是虛擬終端機本身，程式才會當它是主控台（顏色、游標）
+    // No STARTF_USESTDHANDLES: the child's standard handles must be the pseudo console itself, or
+    // programs treat output as redirected and drop colours and cursor control.
     startup.lpAttributeList = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeBuffer.data());
     InitializeProcThreadAttributeList(startup.lpAttributeList, 1, 0, &attributeSize);
     UpdateProcThreadAttribute(startup.lpAttributeList, 0, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, console_, sizeof(HPCON),
