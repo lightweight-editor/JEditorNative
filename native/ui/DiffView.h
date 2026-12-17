@@ -1,21 +1,53 @@
 #pragma once
 
-#include <QString>
+#include "core/Comparison.h"
 
-class QWidget;
+#include <QWidget>
+
+class QLabel;
+class QPlainTextEdit;
+class QPushButton;
+class QTimer;
 
 namespace je {
 
-/// 在非強制回應的視窗裡顯示一段統一差異格式文字，新增與刪除的行分別上色。
-/// Show unified diff text in a modeless window, with added and removed lines coloured.
-///
-/// Deliberately simple: a read-only plain-text view and a line-prefix highlighter, no side-by-side
-/// layout, so opening a diff costs next to nothing.
+// 歷史版本維持唯讀。比較工作檔時，右欄是可復原的草稿，直到使用者按下套用。
+// Revisions stay immutable. A working comparison stages undoable changes in the right pane until applied.
+class DiffView final : public QWidget {
+public:
+    enum class Mode { Revisions, Draft };
+
+    DiffView(QWidget* parent, const QString& leftTitle, const QString& leftText, const QString& rightTitle,
+             const QString& rightText, Mode mode);
+
+    QString draftText() const;
+    QPlainTextEdit* rightEditor() const { return right_; }
+
+private:
+    void startComparison();
+    void showChanges(bool first);
+    void selectHunk(int index);
+    void trackCursor(const QPlainTextEdit* view);
+    void acceptLeft();
+    void updateActions();
+    void configureToolbar();
+
+    QPlainTextEdit* left_;
+    QPlainTextEdit* right_;
+    QPushButton* accept_;
+    QPushButton* next_;
+    QPushButton* previous_;
+    QLabel* status_;
+    QTimer* timer_;
+    Mode mode_;
+    TextComparison comparison_;
+    int current_ = -1;
+    bool running_ = false;
+};
+
 void showDiffWindow(QWidget* parent, const QString& title, const QString& diffText);
 
-/// 並排差異：左邊是舊版、右邊是新版，變更的區塊對齊並上色，兩欄一起捲動；有統一格式文字時另放一頁。
-/// A side-by-side diff: the old version on the left, the new on the right, changed blocks aligned and
-/// coloured, both columns scrolling together; unified text, when given, goes on a second page.
+/// 並排差異與選用的統一格式分頁 / Side-by-side revisions with an optional unified diff tab.
 void showSideBySideDiff(QWidget* parent, const QString& title, const QString& leftTitle, const QString& leftText,
                         const QString& rightTitle, const QString& rightText, const QString& unifiedText = {});
 

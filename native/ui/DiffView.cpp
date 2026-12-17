@@ -1,27 +1,36 @@
 #include "ui/DiffView.h"
-#include "ui/UiMetrics.h"
 
 #include "ui/Theme.h"
-
-#include "core/GitParse.h"
+#include "ui/UiMetrics.h"
 
 #include <QDialog>
+#include <QFutureWatcher>
 #include <QLabel>
+#include <QMenu>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QScrollBar>
+#include <QShortcut>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QSyntaxHighlighter>
 #include <QTabWidget>
 #include <QTextBlock>
+#include <QTimer>
+#include <QToolButton>
 #include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrentRun>
 
 namespace je {
-
 namespace {
 
 constexpr int kWindowWidth = 900;
 constexpr int kWindowHeight = 600;
-constexpr int kMaxDifferences = 20000;
+constexpr int kRefreshMs = 180;
+constexpr int kHighlightAlpha = 70;
+constexpr int kMaxHighlightedLines = 4096;
+constexpr int kMaxText = 1024 * 1024;
+constexpr int kMaxLines = 30000;
 
 /// 依行首字元上色：+ 新增、- 刪除、@@ 區段標頭、diff／index 等檔頭 / Colour by the first characters.
 class DiffHighlighter : public QSyntaxHighlighter {
@@ -68,69 +77,288 @@ QPlainTextEdit* readOnlyView(QWidget* parent) {
     return view;
 }
 
-// 一欄的文字（含行號）與要上色的列 / One column's text, with line numbers, and the rows to colour.
-void fillColumn(QPlainTextEdit* view, const QList<SideBySideRow>& rows, bool left) {
-    const Theme& theme = currentTheme();
-    const int digits = static_cast<int>(QString::number(rows.size()).size());
-    QStringList lines;
-    lines.reserve(rows.size());
-    for (const SideBySideRow& row : rows) {
-        const int number = left ? row.leftLine : row.rightLine;
-        const QString prefix = number >= 0 ? QStringLiteral("%1 ").arg(number + 1, digits) : QString(digits + 1, u' ');
-        lines.append(prefix + (left ? row.left : row.right));
-    }
-    view->setPlainText(lines.join(u'\n'));
-    QList<QTextEdit::ExtraSelection> selections;
-    for (int i = 0; i < rows.size(); ++i) {
-        const SideBySideRow::Kind kind = rows[i].kind;
-        if (kind == SideBySideRow::Kind::Same) {
-            continue;
-        }
-        QColor colour = kind == SideBySideRow::Kind::Changed ? theme.vcsModified
-                        : kind == SideBySideRow::Kind::Added ? theme.vcsAdded
-                                                             : theme.vcsDeleted;
-        constexpr int kHighlightAlpha = 70;
-        colour.setAlpha(kHighlightAlpha);
-        QTextEdit::ExtraSelection selection;
-        selection.cursor = QTextCursor(view->document()->findBlockByNumber(i));
-        selection.format.setBackground(colour);
-        selection.format.setProperty(QTextFormat::FullWidthSelection, true);
-        selections.append(selection);
-    }
-    view->setExtraSelections(selections);
-}
-
-QWidget* titledColumn(QWidget* parent, const QString& title, QPlainTextEdit* view) {
-    auto* column = new QWidget(parent);
+QWidget* titledColumn(const QString& title, QPlainTextEdit* view) {
+    auto* column = new QWidget;
     auto* layout = new QVBoxLayout(column);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(new QLabel(title, column));
+    auto* label = new QLabel(column);
+    label->setTextFormat(Qt::PlainText);
+    label->setText(title);
+    label->setToolTip(Qt::convertFromPlainText(title));
+    label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    layout->addWidget(label);
     layout->addWidget(view, 1);
     return column;
 }
 
-QWidget* sideBySidePage(QWidget* parent, const QString& leftTitle, const QString& leftText, const QString& rightTitle,
-                        const QString& rightText) {
-    const QStringList base = leftText.split(u'\n');
-    const QStringList current = rightText.split(u'\n');
-    const QList<SideBySideRow> rows = alignSideBySide(base, current, diffHunks(base, current, kMaxDifferences));
-    auto* splitter = new QSplitter(parent);
-    QPlainTextEdit* left = readOnlyView(splitter);
-    QPlainTextEdit* right = readOnlyView(splitter);
-    fillColumn(left, rows, true);
-    fillColumn(right, rows, false);
-    splitter->addWidget(titledColumn(splitter, leftTitle, left));
-    splitter->addWidget(titledColumn(splitter, rightTitle, right));
-    // 兩欄的列一一對齊，所以直接同步捲軸數值 / The rows line up one to one, so the scroll values are simply mirrored.
-    for (QScrollBar* bar : {left->verticalScrollBar(), left->horizontalScrollBar()}) {
-        QScrollBar* other = bar->orientation() == Qt::Vertical ? right->verticalScrollBar() : right->horizontalScrollBar();
-        QObject::connect(bar, &QScrollBar::valueChanged, other, &QScrollBar::setValue);
-        QObject::connect(other, &QScrollBar::valueChanged, bar, &QScrollBar::setValue);
+QString plainText(const QPlainTextEdit* view) {
+    // toPlainText 會把不斷行空格變成空格，套用變更時必須保留原字元。
+    // toPlainText normalizes nonbreaking spaces. Keep them intact when applying a draft.
+    return view->document()->toRawText().replace(QChar::ParagraphSeparator, u'\n');
+}
+
+TextComparison alignRevisions(TextComparison comparison) {
+    const auto rows = alignSideBySide(comparison.left, comparison.right, comparison.hunks);
+    const int digits = static_cast<int>(QString::number(rows.size()).size());
+    const auto prefix = [digits](int line) {
+        return line < 0 ? QString(digits + 1, u' ') : QStringLiteral("%1 ").arg(line + 1, digits);
+    };
+    int padding = 0;
+    for (auto& hunk : comparison.hunks) {
+        hunk.baseStart += padding;
+        hunk.currentStart = hunk.baseStart;
+        padding += std::max(hunk.currentCount - hunk.baseCount, 0);
     }
-    return splitter;
+    comparison.left.clear();
+    comparison.right.clear();
+    for (const auto& row : rows) {
+        comparison.left.append(prefix(row.leftLine) + row.left);
+        comparison.right.append(prefix(row.rightLine) + row.right);
+    }
+    return comparison;
+}
+
+void highlight(QPlainTextEdit* view, const QList<DiffHunk>& hunks, bool left, bool aligned) {
+    const Theme& theme = currentTheme();
+    QList<QTextEdit::ExtraSelection> selections;
+    for (const auto& hunk : hunks) {
+        const int start = left ? hunk.baseStart : hunk.currentStart;
+        const int count = aligned ? std::max(hunk.baseCount, hunk.currentCount) : (left ? hunk.baseCount : hunk.currentCount);
+        for (int i = 0; i < count && selections.size() < kMaxHighlightedLines; ++i) {
+            QColor color = i >= hunk.baseCount ? theme.vcsAdded : i >= hunk.currentCount ? theme.vcsDeleted : theme.vcsModified;
+            color.setAlpha(kHighlightAlpha);
+            QTextEdit::ExtraSelection selection;
+            selection.cursor = QTextCursor(view->document()->findBlockByNumber(start + i));
+            selection.format.setBackground(color);
+            selection.format.setProperty(QTextFormat::FullWidthSelection, true);
+            selections.append(selection);
+        }
+    }
+    view->setExtraSelections(selections);
+}
+
+void addShortcut(QWidget* parent, const QKeySequence& keys, const std::function<void()>& action) {
+    auto* shortcut = new QShortcut(keys, parent);
+    shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    QObject::connect(shortcut, &QShortcut::activated, parent, action);
+}
+
+QToolButton* settingsButton(QWidget* parent, QPlainTextEdit* left, QPlainTextEdit* right) {
+    auto* button = new QToolButton(parent);
+    button->setText(QObject::tr("Diff Settings"));
+    button->setToolTip(button->text() + QStringLiteral("  Ctrl+Shift+D"));
+    auto* menu = new QMenu(button);
+    button->setMenu(menu);
+    button->setPopupMode(QToolButton::InstantPopup);
+    addShortcut(parent, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_D), [button, menu] {
+        menu->popup(button->mapToGlobal(button->rect().bottomLeft()));
+    });
+    auto* sync = menu->addAction(QObject::tr("Synchronize Scrolling"));
+    sync->setCheckable(true);
+    sync->setChecked(true);
+    for (auto* from : {left, right}) {
+        auto* to = from == left ? right : left;
+        for (auto* bar : {from->verticalScrollBar(), from->horizontalScrollBar()}) {
+            auto* other = bar->orientation() == Qt::Vertical ? to->verticalScrollBar() : to->horizontalScrollBar();
+            QObject::connect(bar, &QScrollBar::valueChanged, other, [sync, other](int value) {
+                if (sync->isChecked()) {
+                    other->setValue(value);
+                }
+            });
+        }
+    }
+    auto* spaces = menu->addAction(QObject::tr("Show Whitespaces"));
+    spaces->setCheckable(true);
+    auto* wrap = menu->addAction(QObject::tr("Soft Wraps"));
+    wrap->setCheckable(true);
+    for (auto* view : {left, right}) {
+        QObject::connect(spaces, &QAction::toggled, view, [view](bool show) {
+            auto option = view->document()->defaultTextOption();
+            auto flags = option.flags();
+            flags.setFlag(QTextOption::ShowTabsAndSpaces, show);
+            option.setFlags(flags);
+            view->document()->setDefaultTextOption(option);
+        });
+        QObject::connect(wrap, &QAction::toggled, view, [view](bool on) {
+            view->setLineWrapMode(on ? QPlainTextEdit::WidgetWidth : QPlainTextEdit::NoWrap);
+        });
+    }
+    return button;
 }
 
 }  // namespace
+
+DiffView::DiffView(QWidget* parent, const QString& leftTitle, const QString& leftText, const QString& rightTitle,
+                   const QString& rightText, Mode mode)
+    : QWidget(parent), left_(readOnlyView(this)), right_(readOnlyView(this)),
+      accept_(new QPushButton(tr("Accept Left Side"), this)), next_(new QPushButton(tr("Next Difference"), this)),
+      previous_(new QPushButton(tr("Previous Difference"), this)), status_(new QLabel(this)), timer_(new QTimer(this)), mode_(mode) {
+    configureToolbar();
+    auto* splitter = new QSplitter(this);
+    splitter->addWidget(titledColumn(leftTitle, left_));
+    splitter->addWidget(titledColumn(rightTitle, right_));
+    layout()->addWidget(splitter);
+    left_->setObjectName("diffLeft");
+    right_->setObjectName("diffRight");
+    if (leftText.size() > kMaxText || rightText.size() > kMaxText
+        || leftText.count(u'\n') > kMaxLines || rightText.count(u'\n') > kMaxLines) {
+        status_->setText(tr("This comparison is too large to preview."));
+        return;
+    }
+    left_->setPlainText(leftText);
+    right_->setPlainText(rightText);
+    timer_->setSingleShot(true);
+    connect(timer_, &QTimer::timeout, this, [this] { startComparison(); });
+    if (mode_ == Mode::Draft) {
+        right_->setReadOnly(false);
+        connect(right_, &QPlainTextEdit::textChanged, this, [this] {
+            timer_->start(kRefreshMs);
+            updateActions();
+        });
+    }
+    for (auto* view : {left_, right_}) {
+        connect(view, &QPlainTextEdit::cursorPositionChanged, this, [this, view] { trackCursor(view); });
+    }
+    startComparison();
+}
+
+void DiffView::configureToolbar() {
+    auto* toolbar = new QHBoxLayout;
+    auto* box = new QVBoxLayout(this);
+    box->setContentsMargins(0, 0, 0, 0);
+    box->addLayout(toolbar);
+    for (auto* button : {previous_, next_, accept_}) {
+        button->setAutoDefault(false);
+        toolbar->addWidget(button);
+    }
+    toolbar->addWidget(status_, 1);
+    toolbar->addWidget(settingsButton(this, left_, right_));
+    connect(previous_, &QPushButton::clicked, this, [this] { selectHunk(current_ - 1); });
+    connect(next_, &QPushButton::clicked, this, [this] { selectHunk(current_ + 1); });
+    accept_->setObjectName("acceptLeft");
+    accept_->setVisible(mode_ == Mode::Draft);
+    if (mode_ == Mode::Draft) {
+        accept_->setToolTip(tr("Replace this block in the draft") + QStringLiteral("  Ctrl+Alt+R"));
+        connect(accept_, &QPushButton::clicked, this, [this] { acceptLeft(); });
+        addShortcut(this, QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_R), [this] { accept_->click(); });
+    }
+    addShortcut(this, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab), [this] {
+        (right_->hasFocus() ? left_ : right_)->setFocus(Qt::ShortcutFocusReason);
+    });
+    updateActions();
+}
+
+QString DiffView::draftText() const {
+    return plainText(right_);
+}
+
+void DiffView::startComparison() {
+    if (running_) {
+        return;
+    }
+    if (right_->document()->characterCount() > kMaxText + 1 || right_->blockCount() > kMaxLines + 1) {
+        comparison_ = {};
+        updateActions();
+        status_->setText(tr("This comparison is too large to preview."));
+        return;
+    }
+    const int revision = right_->document()->revision();
+    running_ = true;
+    updateActions();
+    auto* watcher = new QFutureWatcher<TextComparison>(this);
+    connect(watcher, &QFutureWatcher<TextComparison>::finished, this, [this, watcher, revision] {
+        watcher->deleteLater();
+        if (revision != right_->document()->revision()) {
+            running_ = false;
+            timer_->start(kRefreshMs);
+            return;
+        }
+        const bool first = comparison_.left.isEmpty();
+        comparison_ = watcher->result();
+        showChanges(first);
+    });
+    watcher->setFuture(QtConcurrent::run([left = plainText(left_), right = draftText(), mode = mode_] {
+        auto diff = compareText(left, right);
+        return mode == Mode::Draft ? diff : alignRevisions(std::move(diff));
+    }));
+}
+
+void DiffView::showChanges(bool first) {
+    const bool aligned = mode_ == Mode::Revisions;
+    if (aligned) {
+        left_->setPlainText(comparison_.left.join(u'\n'));
+        right_->setPlainText(comparison_.right.join(u'\n'));
+    }
+    highlight(left_, comparison_.hunks, true, aligned);
+    highlight(right_, comparison_.hunks, false, aligned);
+    running_ = false;
+    if (first && !comparison_.hunks.isEmpty()) {
+        selectHunk(0);
+    } else {
+        trackCursor(right_);
+    }
+}
+
+void DiffView::selectHunk(int index) {
+    const int count = static_cast<int>(comparison_.hunks.size());
+    if (count == 0) {
+        return;
+    }
+    current_ = index < 0 ? count - 1 : index % count;
+    const auto& hunk = comparison_.hunks.at(current_);
+    for (auto* view : {left_, right_}) {
+        const QSignalBlocker stop(view);
+        const int target = view == left_ ? hunk.baseStart : hunk.currentStart;
+        view->setTextCursor(QTextCursor(view->document()->findBlockByNumber(std::min(target, view->blockCount() - 1))));
+        view->centerCursor();
+    }
+    updateActions();
+}
+
+void DiffView::trackCursor(const QPlainTextEdit* view) {
+    if (running_ || timer_->isActive()) {
+        return;
+    }
+    const int line = view->textCursor().blockNumber();
+    current_ = -1;
+    for (int i = 0; i < comparison_.hunks.size(); ++i) {
+        const auto& hunk = comparison_.hunks.at(i);
+        const int start = view == left_ ? hunk.baseStart : hunk.currentStart;
+        const int count = view == left_ ? hunk.baseCount : hunk.currentCount;
+        const int length = mode_ == Mode::Revisions ? std::max(hunk.baseCount, hunk.currentCount) : count;
+        if (line >= start && line < start + std::max(1, length)) {
+            current_ = i;
+            break;
+        }
+    }
+    updateActions();
+}
+
+void DiffView::updateActions() {
+    const bool ready = !running_ && !timer_->isActive();
+    const int count = static_cast<int>(comparison_.hunks.size());
+    accept_->setEnabled(ready && current_ >= 0 && current_ < count);
+    next_->setEnabled(ready && count > 0);
+    previous_->setEnabled(next_->isEnabled());
+    status_->setText(!ready ? tr("Comparing…") : count == 0 ? tr("No changes")
+                     : comparison_.coarse ? tr("Large change grouped into one block")
+                     : current_ < 0 ? tr("%1 differences").arg(count) : tr("Difference %1 of %2").arg(current_ + 1).arg(count));
+}
+
+void DiffView::acceptLeft() {
+    if (!accept_->isEnabled() || right_->isReadOnly()) {
+        return;
+    }
+    const auto& hunk = comparison_.hunks.at(current_);
+    const QString text = revertHunk(comparison_.left, comparison_.right, hunk).join(u'\n');
+    QTextCursor cursor(right_->document());
+    cursor.beginEditBlock();
+    cursor.select(QTextCursor::Document);
+    cursor.insertText(text);
+    cursor.endEditBlock();
+    right_->setTextCursor(QTextCursor(right_->document()->findBlockByNumber(std::min(hunk.currentStart, right_->blockCount() - 1))));
+    right_->setFocus();
+}
 
 void showSideBySideDiff(QWidget* parent, const QString& title, const QString& leftTitle, const QString& leftText,
                         const QString& rightTitle, const QString& rightText, const QString& unifiedText) {
@@ -140,7 +368,7 @@ void showSideBySideDiff(QWidget* parent, const QString& title, const QString& le
     dialog->resize(scaled(kWindowWidth), scaled(kWindowHeight));
     auto* tabs = new QTabWidget(dialog);
     tabs->setDocumentMode(true);
-    tabs->addTab(sideBySidePage(tabs, leftTitle, leftText, rightTitle, rightText), QObject::tr("Side by Side"));
+    tabs->addTab(new DiffView(tabs, leftTitle, leftText, rightTitle, rightText, DiffView::Mode::Revisions), QObject::tr("Side by Side"));
     if (!unifiedText.isEmpty()) {
         QPlainTextEdit* unified = readOnlyView(tabs);
         new DiffHighlighter(unified->document());
