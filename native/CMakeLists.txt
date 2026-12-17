@@ -111,6 +111,7 @@ add_library(jeditor_syntax STATIC
     syntax/RuleHighlighter.cpp
     syntax/PythonScopes.cpp
     syntax/PythonClassInfo.cpp
+    syntax/PythonPackage.cpp
     syntax/PythonIntentions.cpp
     syntax/PythonIntentionsLogic.cpp
     syntax/PythonIntentionsStrings.cpp

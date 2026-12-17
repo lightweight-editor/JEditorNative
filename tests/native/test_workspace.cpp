@@ -1,3 +1,4 @@
+#include "core/BackgroundTasks.h"
 #include "core/Settings.h"
 #include "core/FileIndex.h"
 #include "ui/SearchPanel.h"
@@ -77,19 +78,22 @@ private slots:
         editor.document()->setModified(false);
         QVERIFY(QDir().mkdir(folder));
         refactor.onProjectTreeRequest("to_package", module);
+        QTRY_VERIFY(je::BackgroundTasks::instance().active().isEmpty());
         QVERIFY(file.exists());
         QVERIFY(QDir().rmdir(folder));
         refactor.onProjectTreeRequest("to_package", module);
-        QCOMPARE(editor.filePath(), init);
+        QVERIFY(!je::BackgroundTasks::instance().active().isEmpty());
+        QTRY_COMPARE(editor.filePath(), init);
         QVERIFY(!file.exists());
         QFile extra(project.filePath("tools/.hidden"));
         QVERIFY(extra.open(QIODevice::WriteOnly));
         extra.close();
         refactor.onProjectTreeRequest("to_module", folder);
+        QTRY_VERIFY(je::BackgroundTasks::instance().active().isEmpty());
         QVERIFY(!file.exists());
         QVERIFY(extra.remove());
         refactor.onProjectTreeRequest("to_module", folder);
-        QCOMPARE(editor.filePath(), module);
+        QTRY_COMPARE(editor.filePath(), module);
         QVERIFY(!QFile::exists(folder));
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), bytes);
@@ -98,6 +102,7 @@ private slots:
         file.write("from . import sibling\n");
         file.close();
         refactor.onProjectTreeRequest("to_package", module);
+        QTRY_VERIFY(je::BackgroundTasks::instance().active().isEmpty());
         QVERIFY(file.exists());
         QVERIFY(!QFile::exists(folder));
     }

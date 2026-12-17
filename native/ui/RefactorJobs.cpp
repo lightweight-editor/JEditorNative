@@ -6,6 +6,7 @@
 #include "core/Packages.h"
 #include "core/RefactorPlan.h"
 #include "syntax/DocumentMirror.h"
+#include "syntax/PythonPackage.h"
 #include "ui/CodeEditor.h"
 #include "ui/RefactorDialogs.h"
 
@@ -22,6 +23,10 @@ namespace {
 
 constexpr int kMaxOpenEdit = 128 * 1024;
 constexpr int kMaxOpenLines = 4000;
+
+bool converting(const RefactorRequest& request) {
+    return request.kind == QStringLiteral("to_package") || request.kind == QStringLiteral("to_module");
+}
 
 struct OpenBuffer {
     QPointer<CodeEditor> editor;
@@ -124,7 +129,8 @@ bool RefactorIntegration::current(const Job& job) const {
         }
         if (op.tree) {
             for (auto it = job->open.cbegin(); it != job->open.cend(); ++it) {
-                if (touches(op, it.key()) && !check(it.key())) {
+                if (touches(op, it.key()) && (!it->editor || pathKey(it->editor->filePath()) != it.key()
+                                                || !check(it->editor->filePath()))) {
                     return false;
                 }
             }
@@ -160,6 +166,23 @@ void RefactorIntegration::dispatch(const Job& job) {
         return;
     }
     emit message(tr("%1…").arg(job->title));
+    if (converting(job->request)) {
+        auto* watcher = new QFutureWatcher<RefactorResult>(this);
+        const auto stop = [cancel = job->cancelled] { cancel->store(true); };
+        job->analysis = BackgroundTasks::instance().watch(watcher, job->title, stop);
+        connect(this, &QObject::destroyed, watcher, stop);
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, job] {
+            job->analysis = 0;
+            watcher->deleteLater();
+            if (!job->cancelled->load()) {
+                onRopeResult(job, watcher->result());
+            }
+        });
+        watcher->setFuture(QtConcurrent::run([request = job->request, cancel = job->cancelled] {
+            return moduleConversion(request, *cancel);
+        }));
+        return;
+    }
     job->analysis = runner_->run(hooks_.interpreter(), job->request, this, [this, job](const RefactorResult& result) {
         job->analysis = 0;
         onRopeResult(job, result);
@@ -191,6 +214,10 @@ void RefactorIntegration::onRopeResult(const Job& job, const RefactorResult& res
     }
     if (result.operations.isEmpty()) {
         emit message(tr("Nothing to change"));
+        return;
+    }
+    if (converting(job->request) && result.operations.first().kind != RefactorOperation::Kind::Write) {
+        applyResult(job);
         return;
     }
     if (!job->alwaysPreview && result.operations.size() == 1

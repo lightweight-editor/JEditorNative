@@ -53,6 +53,34 @@ private slots:
         }
     }
 
+    void convertingPackagesAdjustsOnlyRealRelativeImportsAfterPreview() {
+        QTemporaryDir root;
+        const auto folder = root.filePath("pkg/part");
+        const auto module = root.filePath("pkg/part.py");
+        const auto init = folder + "/__init__.py";
+        QVERIFY(QDir().mkpath(root.filePath("pkg")));
+        QVERIFY(writeFile(root.filePath("pkg/__init__.py"), ""));
+        const QByteArray before = "\xEF\xBB\xBF# from . import ignored\r\nfrom .other import tool\ntext = 'from . import x'\r\n";
+        auto after = before;
+        after.replace(".other", "..other");
+        QVERIFY(writeFile(module, before));
+        QWidget window;
+        je::RefactorIntegration integration(&window, setup(root));
+        integration.onProjectTreeRequest("to_package", module);
+        QVERIFY(!je::BackgroundTasks::instance().active().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<je::RefactorPreviewDialog*>(), kTimeoutMs);
+        QCOMPARE(readFile(module), before);
+        window.findChild<je::RefactorPreviewDialog*>()->accept();
+        QTRY_COMPARE_WITH_TIMEOUT(readFile(init), after, kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(je::BackgroundTasks::instance().active().isEmpty(), kTimeoutMs);
+        integration.onProjectTreeRequest("to_module", folder);
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<je::RefactorPreviewDialog*>(), kTimeoutMs);
+        window.findChild<je::RefactorPreviewDialog*>()->accept();
+        QTRY_COMPARE_WITH_TIMEOUT(readFile(module), before, kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(je::BackgroundTasks::instance().active().isEmpty(), kTimeoutMs);
+        QVERIFY(!QFileInfo::exists(folder));
+    }
+
     void typeMigrationAndOptionsHaveDistinctActions() {
         QTemporaryDir root;
         QWidget window;
