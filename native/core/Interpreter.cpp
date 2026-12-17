@@ -54,6 +54,24 @@ QString findPythonInterpreter(const QString& projectRoot, const FileExists& exis
     return {};
 }
 
+QProcessEnvironment activatedEnvironment(const QProcessEnvironment& base, const QString& projectRoot,
+                                         const FileExists& exists) {
+    QProcessEnvironment environment = base;
+    for (const QString& binDir : virtualEnvBinDirs(projectRoot)) {
+        if (!exists(pythonIn(binDir))) {
+            continue;
+        }
+        const QString path = environment.value(QStringLiteral("PATH"));
+        const QString nativeBin = QDir::toNativeSeparators(binDir);
+        environment.insert(QStringLiteral("PATH"), path.isEmpty() ? nativeBin : nativeBin + QDir::listSeparator() + path);
+        environment.insert(QStringLiteral("VIRTUAL_ENV"), QDir::toNativeSeparators(QFileInfo(binDir).path()));
+        // PYTHONHOME 會讓虛擬環境的 Python 找錯標準函式庫 / PYTHONHOME would point the venv's Python at the wrong stdlib.
+        environment.remove(QStringLiteral("PYTHONHOME"));
+        break;
+    }
+    return environment;
+}
+
 QString findPythonInterpreter(const QString& projectRoot) {
     const QStringList pathCandidates = {
         QStandardPaths::findExecutable("python"),
