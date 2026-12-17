@@ -1,6 +1,8 @@
 # core：只依賴 QtCore，不碰畫面，可以單獨測試
 # core: QtCore only, no widgets, testable on its own.
 add_library(jeditor_core STATIC
+    core/BreakpointStore.cpp
+    core/DapClient.cpp
     core/FuzzyMatch.cpp
     core/JsonRpcFraming.cpp
     core/LanguageServers.cpp

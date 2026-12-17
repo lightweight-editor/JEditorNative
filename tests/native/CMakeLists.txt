@@ -26,3 +26,6 @@ get_filename_component(_qt_bin ${_qmake} DIRECTORY)
 set_tests_properties(test_lsp_integration PROPERTIES
     TIMEOUT 180
     ENVIRONMENT "PATH=${_qt_bin}\;${CMAKE_SOURCE_DIR}/.venv/Scripts\;$ENV{PATH}")
+
+jeditor_add_test(test_dap_client jeditor_core)
+jeditor_add_test(test_breakpoints jeditor_core)

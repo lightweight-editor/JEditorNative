@@ -6,3 +6,6 @@ ruff==0.17.7
 # 語言伺服器：編輯器執行時用，也給 test_lsp_integration 用
 # A language server: used by the editor at run time and by test_lsp_integration.
 basedpyright==1.40.2
+# 除錯轉接器：編輯器的 Debug 用，也給 test_debug_integration 用
+# The debug adapter: used by the editor's Debug and by test_debug_integration.
+debugpy==1.8.22
