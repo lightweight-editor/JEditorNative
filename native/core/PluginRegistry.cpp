@@ -31,7 +31,8 @@ QList<PluginContribution> readContributions(const QJsonValue& value, const QStri
         if (file.isEmpty()) {
             continue;
         }
-        result.append({object.value("name").toString(), directory + u'/' + file, object.value("locale").toString()});
+        result.append({object.value("name").toString(), directory + u'/' + file, object.value("locale").toString(),
+                       object.value("language").toString()});
     }
     return result;
 }
@@ -66,6 +67,7 @@ std::optional<PluginInfo> parsePluginManifest(const QByteArray& json, const QStr
     info.languages = object.value("languages").toArray();
     info.translations = readContributions(object.value("translations"), directory);
     info.colorSchemes = readContributions(object.value("colorSchemes"), directory);
+    info.snippets = readContributions(object.value("snippets"), directory);
     info.themes = readContributions(object.value("themes"), directory);
     return info;
 }
@@ -132,6 +134,16 @@ QList<PluginContribution> PluginRegistry::colorSchemes() const {
     for (const PluginInfo& plugin : plugins_) {
         if (plugin.enabled) {
             result.append(plugin.colorSchemes);
+        }
+    }
+    return result;
+}
+
+QList<PluginContribution> PluginRegistry::snippets() const {
+    QList<PluginContribution> result;
+    for (const PluginInfo& plugin : plugins_) {
+        if (plugin.enabled) {
+            result.append(plugin.snippets);
         }
     }
     return result;

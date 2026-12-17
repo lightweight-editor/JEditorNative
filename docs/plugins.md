@@ -7,6 +7,7 @@
 - **程式語言**：副檔名或檔名、註解符號、自動縮排規則、語言伺服器（LSP）指令，以及上色方式——正規表示式規則，或 Tree-sitter 文法 DLL。
 - **介面語言**：JSON 翻譯表。
 - **配色與主題**：JSON 或 IntelliJ／PyCharm 的 `.icls` 檔。
+- **即時範本**（Live Templates）：輸入縮寫按 Tab 展開，支援 `$1`、`${2:預設}`、`$0` 欄位。
 
 內建的語言（Python、Markdown、JSON、TOML、YAML、JavaScript／TypeScript、C／C++、Rust、Go 等）本身就是外掛，編進程式的資源裡，所以 Nuitka 打包時不必另外帶檔案。使用者自己的外掛放在設定檔旁邊的 `plugins` 資料夾（Windows 上是 `%APPDATA%\JEditorNative\plugins`；設了 `JEDITOR_CONFIG_DIR` 時是那個資料夾底下的 `plugins`）。與內建外掛同 `id` 的使用者外掛會取代內建的那個。
 
@@ -35,7 +36,8 @@
   "languages": [ ... ],
   "translations": [ { "locale": "ja", "name": "日本語", "file": "ja.json" } ],
   "colorSchemes": [ { "name": "Night Owl", "file": "night-owl.icls" } ],
-  "themes": [ { "name": "Night Owl", "file": "night-owl-theme.json" } ]
+  "themes": [ { "name": "Night Owl", "file": "night-owl-theme.json" } ],
+  "snippets": [ { "language": "kotlin", "file": "snippets.json" } ]
 }
 ```
 
@@ -106,6 +108,24 @@ A `Context|source` key applies only in that context, which is the C++ class name
 ### Colour schemes and themes
 
 `colorSchemes` lists editor colour schemes: IntelliJ/PyCharm `.icls` files exported from *Settings → Editor → Color Scheme*, or JSON. `themes` lists window themes. The Appearance settings describe both formats.
+
+### Live templates
+
+`snippets` lists JSON files of live templates. `language` is the default language for the file's
+templates (empty for every language); a template may set its own `language`.
+
+```json
+[
+  { "trigger": "fun", "description": "Function", "body": ["fun ${1:name}(${2}) {", "    $0", "}"] },
+  { "trigger": "todo", "description": "TODO comment", "body": "// TODO: $0", "language": "" }
+]
+```
+
+`body` is a string or an array of lines. `$1`, `$2`, … are fields visited with Tab (Shift+Tab goes
+back), `${1:default}` gives a field its starting text, a number used twice is mirrored, and `$0` is
+where the caret ends. `\$` is a literal dollar sign. Type the trigger and press Tab, or choose a
+template with Ctrl+J. Users can also keep their own templates in `<config dir>/snippets.json` in the
+same format.
 
 ## A complete example
 
