@@ -5,7 +5,10 @@
 #include "ui/RefactorDialogs.h"
 #include "ui/RefactorIntegration.h"
 
+#include <QCheckBox>
 #include <QFile>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
@@ -48,6 +51,97 @@ private slots:
         if (!QFileInfo::exists(python_)) {
             QSKIP("no test Python");
         }
+    }
+
+    void typeMigrationAndOptionsHaveDistinctActions() {
+        QTemporaryDir root;
+        QWidget window;
+        je::RefactorIntegration integration(&window, setup(root));
+        QMenu menu;
+        integration.addRefactorActions(&menu);
+        QVERIFY(action(menu, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F6)));
+        QVERIFY(action(menu, QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_O)));
+    }
+
+    void migrateReturnTypePreviewsTheRelatedFileAndKeepsTheEditorUndoable() {
+        QTemporaryDir root;
+        const auto source = root.filePath("api.py");
+        const auto caller = root.filePath("app.py");
+        const QByteArray code = "def size() -> int:\n    return 2\n";
+        const QByteArray before = "from api import size\r\ncount: int = size()\r\n";
+        QVERIFY(writeFile(source, code));
+        QVERIFY(writeFile(caller, before));
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(source, nullptr));
+        editor.goTo({0, 5});
+        auto hooks = setup(root);
+        hooks.currentEditor = [&] { return &editor; };
+        hooks.editorForPath = [&](const auto& path) { return path == source ? &editor : nullptr; };
+        QWidget window;
+        je::RefactorIntegration integration(&window, hooks);
+        QMenu menu;
+        integration.addRefactorActions(&menu);
+        auto* migration = action(menu, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F6));
+        QVERIFY(migration);
+        migration->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QDialog*>("typeMigration"), kTimeoutMs);
+        auto* dialog = window.findChild<QDialog*>("typeMigration");
+        auto* type = dialog->findChild<QLineEdit*>();
+        QVERIFY(type);
+        QCOMPARE(type->text(), QString("int"));
+        type->setText("int | None");
+        dialog->accept();
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<je::RefactorPreviewDialog*>(), kTimeoutMs);
+        auto* preview = window.findChild<je::RefactorPreviewDialog*>();
+        QCOMPARE(preview->findChild<QListWidget*>()->count(), 2);
+        QCOMPARE(readFile(caller), before);
+        preview->accept();
+        QTRY_VERIFY_WITH_TIMEOUT(editor.currentText().contains("-> int | None:"), kTimeoutMs);
+        QCOMPARE(readFile(caller), QByteArray("from api import size\r\ncount: int | None = size()\r\n"));
+        QCOMPARE(readFile(source), code);
+        editor.undo();
+        QCOMPARE(editor.currentText(), QString::fromUtf8(code));
+    }
+
+    void inPlaceRefactoringOptionsAffectThePreviewAndReplaceMatchingExpressions() {
+        QTemporaryDir root;
+        const auto source = root.filePath("app.py");
+        const QByteArray code = "def pair(n):\n    return n + 1, n + 1\n";
+        QVERIFY(writeFile(source, code));
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(source, nullptr));
+        auto cursor = editor.textCursor();
+        const int start = static_cast<int>(code.indexOf("n + 1"));
+        cursor.setPosition(start);
+        cursor.setPosition(start + 5, QTextCursor::KeepAnchor);
+        editor.setTextCursor(cursor);
+        auto hooks = setup(root);
+        hooks.currentEditor = [&] { return &editor; };
+        hooks.editorForPath = [&](const auto& path) { return path == source ? &editor : nullptr; };
+        QWidget window;
+        je::RefactorIntegration integration(&window, hooks);
+        QMenu menu;
+        integration.addRefactorActions(&menu);
+        auto* options = action(menu, QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_O));
+        QVERIFY(options);
+        auto* extract = action(menu, QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_V));
+        QVERIFY(extract);
+        extract->trigger();
+        auto* name = editor.findChild<QLineEdit*>("refactorName");
+        auto* panel = editor.findChild<QWidget*>("refactorOptions");
+        QVERIFY(name && panel && panel->isHidden());
+        options->trigger();
+        QVERIFY(!panel->isHidden());
+        panel->findChild<QCheckBox*>("similar")->setChecked(true);
+        panel->findChild<QCheckBox*>("preview")->setChecked(true);
+        name->setText("next_value");
+        name->returnPressed();
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<je::RefactorPreviewDialog*>(), kTimeoutMs);
+        QCOMPARE(editor.currentText(), QString::fromUtf8(code));
+        window.findChild<je::RefactorPreviewDialog*>()->accept();
+        QTRY_VERIFY_WITH_TIMEOUT(editor.currentText().contains("return next_value, next_value"), kTimeoutMs);
+        editor.undo();
+        QCOMPARE(editor.currentText(), QString::fromUtf8(code));
     }
 
     void changingAFileOrCancellingARename_data() {

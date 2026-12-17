@@ -4,12 +4,53 @@
 #include "syntax/PythonClassInfo.h"
 
 #include <QDialog>
+#include <QFrame>
 #include <QList>
 
+class QCheckBox;
+class QLineEdit;
 class QListWidget;
+class QPushButton;
 class QTableWidget;
 
 namespace je {
+
+class CodeEditor;
+
+class TypeMigrationDialog : public QDialog {
+    Q_OBJECT
+
+public:
+    TypeMigrationDialog(const QString& name, const QString& type, QWidget* parent);
+    QString replacement() const;
+    bool updateRelated() const;
+
+private:
+    QLineEdit* type_;
+    QCheckBox* related_;
+};
+
+/// 名稱及選項留在原本的編輯器。/ Keep the name and options in the originating editor.
+class ExtractionBar : public QFrame {
+    Q_OBJECT
+
+public:
+    ExtractionBar(CodeEditor* editor, const QString& title, const QString& suggestion, bool supportsSimilar);
+    void toggleOptions();
+
+signals:
+    void applyRequested(const QString& name, bool similar, bool preview);
+
+private:
+    void reposition();
+    void submit();
+    CodeEditor* editor_;
+    QLineEdit* name_;
+    QPushButton* options_;
+    QWidget* choices_;
+    QCheckBox* similar_;
+    QCheckBox* preview_;
+};
 
 /// 多檔案重構前的預覽：列出要改、搬、刪的檔案，雙擊看並排差異，像 PyCharm 的 Refactoring Preview。
 /// The preview before a multi-file refactoring: the files to change, move or delete, with a

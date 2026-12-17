@@ -180,3 +180,73 @@ def test_pull_refuses_duplicate_declarations(tmp_path):
     plan = invoke(tmp_path, "pull_up", start=source.index("def value"))
     assert plan.get("error")
     assert not plan.get("operations")
+
+
+def test_return_type_lookup_and_migration_propagate_to_direct_users_only(tmp_path):
+    source = "def measure() -> int:\n    return 2\ncount: int = measure()\nother: int = 1\n"
+    (tmp_path / "app.py").write_text(source)
+    caller = "from app import measure as m\r\n# 輸出\r\n結果: int = m()\r\ndef display() -> int:\r\n    return m()\r\ndef unrelated(m):\r\n    result: int = m()\r\n"
+    (tmp_path / "client.py").write_bytes(caller.encode())
+    (tmp_path / "other.py").write_text("def measure() -> int:\n    return 2\ncount: int = measure()\n")
+    at = source.index("measure")
+    info = invoke(tmp_path, "type_at", start=at)
+    assert info["data"]["type"] == "int"
+    assert info["data"]["name"] == "measure"
+    plan = invoke(tmp_path, "migrate_type", start=at, name="int | None", extra={"related": True})
+    edits = changes(tmp_path, plan)
+    assert set(edits) == {"app.py", "client.py"}
+    assert edits["app.py"] == source.replace("int", "int | None", 2)
+    assert edits["client.py"] == caller.replace("\r\n", "\n").replace("int", "int | None", 2)
+    op = next(op for op in plan["operations"] if Path(op["path"]).name == "client.py")
+    assert base64.b64decode(op["bytes"]) == caller.replace("int", "int | None", 2).encode()
+
+
+def test_parameter_migration_updates_direct_annotated_arguments_and_result(tmp_path):
+    source = "def identity(item: str) -> str:\n    return item\nother: str = 'test'\n"
+    (tmp_path / "app.py").write_text(source)
+    caller = "import app as a\nname: str = 'Hello'\na.identity(item=name)\ndef test(value: str, other: str):\n    a.identity(value)\n"
+    (tmp_path / "client.py").write_text(caller)
+    plan = invoke(tmp_path, "migrate_type", start=source.index("item"), name="bytes", extra={"related": True})
+    edits = changes(tmp_path, plan)
+    assert edits["app.py"] == source.replace("str", "bytes", 2)
+    assert edits["client.py"] == caller.replace("str", "bytes", 2)
+
+
+def test_local_variable_migration_preserves_shadowed_annotations_and_comments(tmp_path):
+    source = "def run():\n    boxes: list[int] = []  # old\n    more: list[int] = boxes\n    return boxes\nboxes: list[int] = []\n"
+    (tmp_path / "app.py").write_text(source)
+    at = source.index("int")
+    for related in (False, True):
+        plan = invoke(tmp_path, "migrate_type", start=at, name="tuple[str, ...]", extra={"related": related})
+        assert changes(tmp_path, plan)["app.py"] == source.replace("list[int]", "tuple[str, ...]", 2 if related else 1)
+
+
+@pytest.mark.parametrize(
+    "name", ["foo()", "int; print(1)", "lambda: int", "list[", "1 + 2", "str\n# injected", "Unknown"]
+)
+def test_migration_rejects_unsafe_or_unresolved_expressions(tmp_path, name):
+    (tmp_path / "app.py").write_text("value: int = 42\n")
+    plan = invoke(tmp_path, "migrate_type", start=0, name=name)
+    assert plan.get("error")
+    assert not plan.get("operations")
+
+
+def test_migration_preserves_forward_annotations_and_imports_simple_replacement(tmp_path):
+    source = "from decimal import Decimal\ndef measure() -> 'int':\n    return 2\n"
+    (tmp_path / "app.py").write_text(source)
+    caller = "from app import measure\ncount: int = measure()\n"
+    (tmp_path / "client.py").write_text(caller)
+    plan = invoke(tmp_path, "migrate_type", start=source.index("'int'"), name="Decimal", extra={"related": True})
+    edits = changes(tmp_path, plan)
+    assert edits["app.py"] == source.replace("'int'", "'Decimal'")
+    assert edits["client.py"] == "from app import measure\nfrom decimal import Decimal\ncount: Decimal = measure()\n"
+
+
+def test_migration_ignores_locally_rebound_imports(tmp_path):
+    source = "def measure() -> int:\n    return 2\n"
+    (tmp_path / "app.py").write_text(source)
+    (tmp_path / "client.py").write_text(
+        "from app import measure\ndef foo() -> int:\n    from other import measure\n    return measure()\n"
+    )
+    plan = invoke(tmp_path, "migrate_type", start=source.index("int"), name="float", extra={"related": True})
+    assert set(changes(tmp_path, plan)) == {"app.py"}

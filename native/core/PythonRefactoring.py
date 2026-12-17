@@ -18,6 +18,7 @@ import symtable
 import sys
 import tempfile
 import tokenize
+from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
 
@@ -358,8 +359,40 @@ class Module:
                 self.imports[local] = (qualified, statement) if local not in self.imports else None
 
     @cached_property
+    def line_starts(self):
+        return [0] + [match.end() for match in re.finditer("\n", self.text)]
+
+    def offset(self, line, column):
+        start = self.line_starts[line - 1]
+        # AST 欄位是 UTF-8 位元組偏移，編輯範圍是 Unicode 字元。
+        # AST columns count UTF-8 bytes while edit ranges count Unicode code points.
+        return start + len(self.text[start : start + column].encode()[:column].decode())
+
+    def span(self, node):
+        return self.offset(node.lineno, node.col_offset), self.offset(node.end_lineno, node.end_col_offset)
+
+    def import_position(self):
+        for index, node in enumerate(self.tree.body):
+            if index == 0 and isinstance(node, ast.Expr) and forward_type(node.value):
+                continue
+            if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                first = (getattr(node, "decorator_list", None) or [node])[0]
+                return self.line_starts[first.lineno - 1]
+        raise ValueError("No insertion point for imports.")
+
+    @cached_property
     def table(self):
         return symtable.symtable(self.text, str(self.path), "exec")
+
+    @cached_property
+    def locals(self):
+        names = {}
+        for top in self.table.get_children():
+            for scope in [top, *top.get_children()]:
+                names[(scope.get_name(), scope.get_lineno())] = {
+                    symbol.get_name() for symbol in scope.get_symbols() if symbol.is_local()
+                }
+        return names
 
     @property
     def classes(self):
@@ -481,6 +514,10 @@ def dependencies(source, scope, method, destination):
     for part in [method.args, method.returns, *method.decorator_list]:
         if part:
             names.update(node.id for node in ast.walk(part) if isinstance(node, ast.Name))
+    return required_imports(source, destination, names)
+
+
+def required_imports(source, destination, names):
     imports = []
     for name in sorted(names):
         if name in BUILTINS and not source.defines(name) and not destination.defines(name):
@@ -620,7 +657,253 @@ def move_method(request, sources):
     }
 
 
+@dataclass
+class Declaration:
+    scope: ast.AST
+    node: ast.AST
+    name: str
+    annotation: ast.AST
+
+    @property
+    def symbol(self):
+        return self.scope if isinstance(self.node, ast.arg) else self.node
+
+    @property
+    def symbol_name(self):
+        return self.scope.name if isinstance(self.node, ast.arg) else self.name
+
+
+def arguments(fn):
+    return fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs
+
+
+def declarations(module):
+    for scope in ast.walk(module.tree):
+        if not isinstance(scope, (*FUNCTIONS, ast.Module, ast.ClassDef)):
+            continue
+        if isinstance(scope, FUNCTIONS):
+            for arg in arguments(scope):
+                if arg.annotation:
+                    yield Declaration(scope, arg, arg.arg, arg.annotation)
+            if scope.returns:
+                yield Declaration(scope, scope, scope.name, scope.returns)
+        for node in local_nodes(scope.body):
+            if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+                yield Declaration(scope, node, node.target.id, node.annotation)
+
+
+def locate_declaration(module, offset):
+    for decl in declarations(module):
+        start, end = module.span(decl.annotation)
+        if start <= offset <= end:
+            return decl
+        if isinstance(decl.node, ast.AnnAssign):
+            start, end = module.span(decl.node.target)
+        else:
+            start, _ = module.span(decl.node)
+            if isinstance(decl.node, FUNCTIONS):
+                start = module.text.index(decl.name, module.text.index("def", start) + len("def "))
+            end = start + len(decl.name)
+        if start <= offset <= end:
+            return decl
+    raise ValueError("Place the caret on an annotated variable, parameter, or function return type.")
+
+
+def forward_type(node):
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+
+def type_key(node):
+    if forward_type(node):
+        try:
+            node = ast.parse(node.value, mode="eval").body
+        except SyntaxError:
+            return None
+    return ast.dump(node)
+
+
+def type_names(module, replacement):
+    if len(replacement) > 512 or any(c in replacement for c in "\r\n#"):
+        raise ValueError("Enter a single Python type expression.")
+    tree = ast.parse(replacement, mode="eval").body
+    allowed = (
+        ast.Name,
+        ast.Load,
+        ast.Attribute,
+        ast.Tuple,
+        ast.List,
+        ast.Subscript,
+        ast.Constant,
+        ast.BinOp,
+        ast.BitOr,
+    )
+    if not isinstance(tree, (ast.Name, ast.Attribute, ast.Subscript, ast.BinOp)) and not (
+        isinstance(tree, ast.Constant) and tree.value is None
+    ):
+        raise ValueError("Enter a Python type expression.")
+    names = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, allowed) or isinstance(node, ast.BinOp) and not isinstance(node.op, ast.BitOr):
+            raise ValueError("Unsupported type expression.")
+        if isinstance(node, ast.Name):
+            if node.id not in BUILTINS and not module.defines(node.id):
+                raise ValueError(f"Import or define {node.id} first.")
+            names.add(node.id)
+    return names
+
+
+def callers(module):
+    yield module.tree
+    for node in module.tree.body:
+        if isinstance(node, FUNCTIONS):
+            yield node
+        elif isinstance(node, ast.ClassDef):
+            yield from (fn for fn in node.body if isinstance(fn, FUNCTIONS))
+
+
+def matches_reference(node, module, qualified, shadowed):
+    root = node
+    while isinstance(root, ast.Attribute):
+        root = root.value
+    return isinstance(root, ast.Name) and root.id not in shadowed and module.qualified(node) == qualified
+
+
+def passed_argument(call, declaration):
+    for keyword in call.keywords:
+        if keyword.arg == declaration.name:
+            return keyword.value
+    positional = declaration.scope.args.posonlyargs + declaration.scope.args.args
+    if declaration.node in positional:
+        index = positional.index(declaration.node)
+        if index < len(call.args) and not any(isinstance(arg, ast.Starred) for arg in call.args[: index + 1]):
+            return call.args[index]
+    return None
+
+
+def argument_types(scope, declaration, matches):
+    passed = set()
+    for node in local_nodes(scope.body):
+        if isinstance(node, ast.Call) and matches(node.func):
+            value = passed_argument(node, declaration)
+            if isinstance(value, ast.Name):
+                passed.add(value.id)
+    if not passed:
+        return
+    if isinstance(scope, FUNCTIONS):
+        for arg in arguments(scope):
+            if arg.arg in passed and arg.annotation and not binding_count(scope.body, arg.arg):
+                yield arg.annotation
+    for node in local_nodes(scope.body):
+        if (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id in passed
+            and binding_count(scope.body, node.target.id) == 1
+        ):
+            yield node.annotation
+
+
+def consuming_types(scope, matches):
+    returns = []
+    for node in local_nodes(scope.body):
+        if isinstance(node, ast.AnnAssign) and matches(node.value):
+            yield node.annotation
+        elif isinstance(node, ast.Return):
+            returns.append(node.value)
+    if isinstance(scope, FUNCTIONS) and scope.returns and returns and all(matches(value) for value in returns):
+        yield scope.returns
+
+
+def related_types(source, module, decl):
+    if module is source and not isinstance(decl.node, FUNCTIONS):
+        count = binding_count(decl.scope.body, decl.name)
+        if count == int(isinstance(decl.node, ast.AnnAssign)):
+            yield from consuming_types(decl.scope, lambda value: isinstance(value, ast.Name) and value.id == decl.name)
+    if decl.symbol not in source.tree.body or binding_count(source.tree.body, decl.symbol_name) != 1:
+        return
+    qualified = source.name + "." + decl.symbol_name
+    for scope in callers(module):
+        shadowed = module.locals.get((getattr(scope, "name", ""), getattr(scope, "lineno", 0)), set())
+
+        def matches(node, hidden=shadowed):
+            return matches_reference(node, module, qualified, hidden)
+
+        if isinstance(decl.node, ast.arg):
+            yield from argument_types(scope, decl, matches)
+        elif isinstance(decl.node, FUNCTIONS):
+            yield from consuming_types(
+                scope, lambda value, is_match=matches: isinstance(value, ast.Call) and is_match(value.func)
+            )
+        else:
+            yield from consuming_types(scope, matches)
+
+
+@dataclass
+class Migration:
+    source: Module
+    declaration: Declaration
+    replacement: str
+    names: set[str]
+    related: bool
+
+
+def type_edit(module, migration):
+    source, decl, replacement = migration.source, migration.declaration, migration.replacement
+    annotations = {decl.annotation} if module is source else set()
+    if migration.related:
+        old = type_key(decl.annotation)
+        annotations.update(
+            annotation for annotation in related_types(source, module, decl) if old and type_key(annotation) == old
+        )
+    if not annotations:
+        return None
+    text = module.text
+    changes = []
+    for annotation in annotations:
+        start, end = module.span(annotation)
+        if "#" in text[start:end]:
+            raise ValueError("Keep comments outside the type annotation before migrating it.")
+        changes.append((start, end, repr(replacement) if forward_type(annotation) else replacement))
+    if module is not source:
+        imports = required_imports(source, module, migration.names)
+        if imports:
+            position = module.import_position()
+            changes.append((position, position, imports))
+    if len(changes) * len(replacement) > MAX_FILE:
+        raise ValueError("Too many related annotations.")
+    updated, position = [], 0
+    for start, end, value in sorted(changes):
+        updated.extend((text[position:start], value))
+        position = end
+    updated.append(text[position:])
+    result = "".join(updated)
+    return module.write(result) if result != text else None
+
+
+def migrate_type(request, sources):
+    project = Modules(request, sources)
+    source = project.current
+    decl = locate_declaration(source, request["start"])
+    start, end = source.span(decl.annotation)
+    original = decl.annotation.value if forward_type(decl.annotation) else source.text[start:end]
+    if request["kind"] == "type_at":
+        return {"data": {"name": decl.name, "type": original}}
+    replacement = request["name"].strip()
+    names = type_names(source, replacement)
+    related = request["extra"].get("related", False)
+    modules = project.importers(decl.symbol_name) if related and decl.symbol in source.tree.body else [source]
+    migration = Migration(source, decl, replacement, names, related)
+    edits = []
+    for module in modules:
+        edit = type_edit(module, migration)
+        if edit:
+            edits.append(edit)
+    return {"description": f"Migrate {decl.name}: {original} → {replacement}", "operations": edits}
+
+
 def analyze(request, sources):
+    if request["kind"] in ("type_at", "migrate_type"):
+        return migrate_type(request, sources)
     if request["kind"] in ("pull_up", "push_down", "make_function"):
         return move_method(request, sources)
 

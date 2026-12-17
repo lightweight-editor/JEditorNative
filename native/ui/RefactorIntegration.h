@@ -90,6 +90,8 @@ private:
     void dispatch(const Job& job);
     void onRopeResult(const Job& job, const RefactorResult& result);
     void showSignature(const Job& job);
+    void showMigration(const Job& job);
+    void showOptions();
     void applyResult(const Job& job);
     void finishRefactoring(const Job& job, const RefactorCommit& commit);
     void offerRopeInstall(const Job& job);

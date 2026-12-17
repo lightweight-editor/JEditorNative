@@ -181,6 +181,10 @@ void RefactorIntegration::onRopeResult(const Job& job, const RefactorResult& res
         emit message(tr("Cannot perform the refactoring:\n%1").arg(result.error.section(u'\n', 0, 0)));
         return;
     }
+    if (job->request.kind == QStringLiteral("type_at")) {
+        showMigration(job);
+        return;
+    }
     if (job->request.kind == QStringLiteral("signature")) {
         showSignature(job);
         return;
@@ -202,6 +206,27 @@ void RefactorIntegration::onRopeResult(const Job& job, const RefactorResult& res
     }
     connect(preview, &QDialog::accepted, this, [this, job] { applyResult(job); });
     preview->open();
+}
+
+void RefactorIntegration::showMigration(const Job& job) {
+    const auto& data = job->result.data;
+    auto* dialog = new TypeMigrationDialog(data.value("name").toString(), data.value("type").toString(), window_);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    if (hooks_.fileIndex) {
+        connect(hooks_.fileIndex, &FileIndex::projectChanged, dialog, &QDialog::reject);
+    }
+    connect(dialog, &QDialog::accepted, this, [this, job, dialog] {
+        if (!current(job)) {
+            emit message(tr("The file changed. Run the refactoring again."));
+            return;
+        }
+        auto request = job->request;
+        request.kind = QStringLiteral("migrate_type");
+        request.name = dialog->replacement();
+        request.extra.insert("related", dialog->updateRelated());
+        runRope(request, job->title, true);
+    });
+    dialog->open();
 }
 
 void RefactorIntegration::showSignature(const Job& job) {

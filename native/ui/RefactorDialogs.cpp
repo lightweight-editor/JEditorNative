@@ -1,9 +1,13 @@
 #include "ui/RefactorDialogs.h"
 
+#include "ui/CodeEditor.h"
 #include "ui/DiffView.h"
 #include "ui/UiMetrics.h"
 
+#include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QLineEdit>
+#include <QShortcut>
 #include <QDir>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -79,6 +83,105 @@ void RefactorPreviewDialog::showDiff(int row) {
     }
     const QString name = QFileInfo(operation.path).fileName();
     showSideBySideDiff(this, name, tr("Before"), operation.before, tr("After"), operation.text);
+}
+
+TypeMigrationDialog::TypeMigrationDialog(const QString& name, const QString& type, QWidget* parent)
+    : QDialog(parent), type_(new QLineEdit(type, this)),
+      related_(new QCheckBox(tr("Update matching annotations at direct uses"), this)) {
+    setObjectName(QStringLiteral("typeMigration"));
+    setWindowTitle(tr("Type Migration"));
+    auto* layout = new QVBoxLayout(this);
+    auto* label = new QLabel(tr("New type for %1").arg(name), this);
+    label->setBuddy(type_);
+    layout->addWidget(label);
+    layout->addWidget(type_);
+    related_->setChecked(true);
+    layout->addWidget(related_);
+    auto* buttons = okCancel(this, tr("Preview Changes"));
+    layout->addWidget(buttons);
+    auto* preview = buttons->button(QDialogButtonBox::Ok);
+    const auto validate = [this, preview, type] {
+        preview->setEnabled(!replacement().isEmpty() && type != replacement());
+    };
+    connect(type_, &QLineEdit::textChanged, this, validate);
+    validate();
+    type_->selectAll();
+    type_->setFocus();
+}
+
+QString TypeMigrationDialog::replacement() const {
+    return type_->text().trimmed();
+}
+
+bool TypeMigrationDialog::updateRelated() const {
+    return related_->isChecked();
+}
+
+ExtractionBar::ExtractionBar(CodeEditor* editor, const QString& title, const QString& suggestion, bool supportsSimilar)
+    : QFrame(editor->viewport()), editor_(editor), name_(new QLineEdit(suggestion, this)),
+      options_(new QPushButton(tr("Options"), this)), choices_(new QWidget(this)),
+      similar_(new QCheckBox(tr("Replace matching expressions"), choices_)),
+      preview_(new QCheckBox(tr("Preview changes"), choices_)) {
+    setAttribute(Qt::WA_DeleteOnClose);
+    setAutoFillBackground(true);
+    setFrameShape(QFrame::StyledPanel);
+    name_->setObjectName(QStringLiteral("refactorName"));
+    name_->setAccessibleName(tr("Name"));
+    choices_->setObjectName(QStringLiteral("refactorOptions"));
+    similar_->setObjectName(QStringLiteral("similar"));
+    preview_->setObjectName(QStringLiteral("preview"));
+    auto* form = new QVBoxLayout(this);
+    form->addWidget(new QLabel(title, this));
+    auto* row = new QHBoxLayout;
+    row->addWidget(name_, 1);
+    options_->setCheckable(true);
+    options_->setToolTip(tr("In-place Refactoring Options (Alt+Shift+O)"));
+    row->addWidget(options_);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Apply | QDialogButtonBox::Cancel, this);
+    row->addWidget(buttons);
+    form->addLayout(row);
+    auto* checks = new QVBoxLayout(choices_);
+    checks->setContentsMargins(0, 0, 0, 0);
+    checks->addWidget(similar_);
+    checks->addWidget(preview_);
+    similar_->setVisible(supportsSimilar);
+    form->addWidget(choices_);
+    choices_->hide();
+    connect(options_, &QPushButton::toggled, this, [this](bool checked) {
+        choices_->setVisible(checked);
+        reposition();
+    });
+    auto* escape = new QShortcut(QKeySequence(Qt::Key_Escape), this);
+    escape->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(escape, &QShortcut::activated, this, &QWidget::close);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QWidget::close);
+    connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, &ExtractionBar::submit);
+    connect(name_, &QLineEdit::returnPressed, this, &ExtractionBar::submit);
+    reposition();
+    show();
+    name_->setFocus();
+    name_->selectAll();
+}
+
+void ExtractionBar::reposition() {
+    adjustSize();
+    const QRect cursor = editor_->cursorRect();
+    const int x = qBound(0, cursor.left(), qMax(0, parentWidget()->width() - width()));
+    const int y = cursor.bottom() + height() <= parentWidget()->height() ? cursor.bottom() : qMax(0, cursor.top() - height());
+    move(x, y);
+}
+
+void ExtractionBar::toggleOptions() {
+    options_->toggle();
+}
+
+void ExtractionBar::submit() {
+    const QString name = name_->text().trimmed();
+    if (!name.isEmpty() && !isHidden()) {
+        close();
+        editor_->setFocus();
+        emit applyRequested(name, similar_->isChecked(), preview_->isChecked());
+    }
 }
 
 ChangeSignatureDialog::ChangeSignatureDialog(const QString& function, const QList<SignatureParameter>& parameters,

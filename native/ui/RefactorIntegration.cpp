@@ -1,7 +1,10 @@
 #include "ui/RefactorIntegration.h"
 
 #include "core/CodeInspection.h"
+#include "core/FileIndex.h"
+#include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
+#include "ui/RefactorDialogs.h"
 
 #include <QDir>
 #include <QFile>
@@ -46,6 +49,15 @@ void RefactorIntegration::addRefactorActions(QMenu* refactor) {
     };
     refactor->addSeparator();
     add(tr("Change Signature…"), QKeySequence(Qt::CTRL | Qt::Key_F6), [this] { changeSignature(); });
+    add(tr("Type Migration…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F6), [this] {
+        const auto* editor = hooks_.currentEditor();
+        if (editor && editor->languageId() == QStringLiteral("python")) {
+            runRope(requestAtCaret(QStringLiteral("type_at")), tr("Type Migration"), true);
+        } else {
+            emit message(tr("Refactorings work on Python files"));
+        }
+    });
+    add(tr("In-place Refactoring Options…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_O), [this] { showOptions(); });
     add(tr("Move…"), QKeySequence(Qt::Key_F6), [this] { moveSymbol(); });
     const auto methodAction = [&](const QString& label, const QString& kind) {
         add(label + QStringLiteral("…"), {}, [this, label, kind] {
@@ -109,14 +121,39 @@ void RefactorIntegration::extract(const QString& kind, const QString& title, con
         emit message(tr("Select the code to extract first"));
         return;
     }
-    bool accepted = false;
-    const QString name = QInputDialog::getText(window_, title, tr("Name:"), QLineEdit::Normal, suggestion, &accepted).trimmed();
-    if (!accepted || name.isEmpty()) {
-        return;
+    for (auto* previous : editor->findChildren<ExtractionBar*>()) {
+        previous->close();
     }
-    RefactorRequest request = requestAtCaret(kind);
-    request.name = name;
-    runRope(request, title, false);
+    auto* bar = new ExtractionBar(editor, title, suggestion, needsSelection);
+    connect(editor->mirror(), &DocumentMirror::changed, bar, &QWidget::close);
+    connect(editor->mirror(), &DocumentMirror::reset, bar, &QWidget::close);
+    connect(editor, &CodeEditor::pathChanged, bar, &QWidget::close);
+    if (hooks_.fileIndex) {
+        connect(hooks_.fileIndex, &FileIndex::projectChanged, bar, &QWidget::close);
+    }
+    connect(bar, &ExtractionBar::applyRequested, this,
+            [this, editor, request = requestAtCaret(kind), revision = editor->textRevision(), title](
+                const QString& name, bool similar, bool preview) mutable {
+                if (editor->textRevision() != revision || editor->filePath() != request.path || hooks_.projectRoot() != request.root) {
+                    emit message(tr("The file changed. Run the refactoring again."));
+                    return;
+                }
+                request.name = name;
+                request.extra.insert("similar", similar);
+                runRope(std::move(request), title, preview);
+            });
+}
+
+void RefactorIntegration::showOptions() {
+    if (auto* editor = hooks_.currentEditor()) {
+        for (auto* bar : editor->findChildren<ExtractionBar*>()) {
+            if (!bar->isHidden()) {
+                bar->toggleOptions();
+                return;
+            }
+        }
+    }
+    emit message(tr("Start an extraction to change its options."));
 }
 
 void RefactorIntegration::introduceParameter() {
