@@ -291,9 +291,9 @@ void GitExtras::rollbackLines(CodeEditor* editor, int line) {
     }
     const QPointer<CodeEditor> target = editor;
     const QString path = editor->filePath();
-    const int revision = editor->document()->revision();
+    const int revision = editor->textRevision();
     const auto valid = [target, path, revision] {
-        return target && !target->isReadOnly() && target->filePath() == path && target->document()->revision() == revision;
+        return target && !target->isReadOnly() && target->filePath() == path && target->textRevision() == revision;
     };
     repository_->fetchHeadText(path, this, [this, target, valid, line](bool ok, const QString& headText) {
         if (!valid()) {

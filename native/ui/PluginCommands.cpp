@@ -310,7 +310,7 @@ void PluginCommandManager::runProcess(const PluginCommand& command, const RunCom
     const bool whole = command.output == CommandOutput::ReplaceDocument;
     const int start = whole ? -1 : cursor.selectionStart();
     const int end = whole ? -1 : cursor.selectionEnd();
-    const int revision = editor != nullptr ? editor->document()->revision() : 0;
+    const int revision = editor != nullptr ? editor->textRevision() : 0;
     const QString input = !replace ? QString() : (whole ? editor->currentText() : context.selection);
     auto* process = new QProcess(this);
     process->setWorkingDirectory(prepared.workingDirectory);
@@ -352,7 +352,7 @@ void PluginCommandManager::finishReplace(QPointer<CodeEditor> editor, int start,
     }
     // 程式跑的時候使用者又改了文件：不覆蓋，免得蓋掉新的修改
     // The user edited while the program ran: nothing is replaced, so the new edits survive.
-    if (editor->document()->revision() != revision) {
+    if (editor->textRevision() != revision) {
         hooks_.status(tr("The document changed while the command ran; nothing was replaced"));
         return;
     }

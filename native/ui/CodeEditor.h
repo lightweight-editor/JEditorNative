@@ -136,6 +136,7 @@ public:
     MultiCursor* multiCursor() const { return multiCursor_; }
     /// 文件目前的文字（換行為 \n，不經 toPlainText 的轉換）/ The current text, unconverted.
     const QString& currentText() const;
+    int textRevision() const;
 
     void setDiagnostics(const QList<Diagnostic>& diagnostics);
     const QList<Diagnostic>& diagnostics() const { return diagnostics_; }

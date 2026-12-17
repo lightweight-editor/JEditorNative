@@ -5,6 +5,7 @@
 #include <QCryptographicHash>
 #include <QFile>
 #include <QFileInfo>
+#include <QMutex>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStringDecoder>
@@ -105,16 +106,16 @@ bool expand(QString& out, QStringView replacement, const QRegularExpressionMatch
     return append(out, replacement.mid(start));
 }
 
-QByteArray readVersion(const QString& path, const QByteArray& version) {
+std::optional<QByteArray> readVersion(const QString& path, const QByteArray& version = {}) {
     const QFileInfo info(path);
     QFile file(path);
-    if (version.isEmpty() || !info.isFile() || info.isSymLink() || info.isJunction()
+    if (!info.isFile() || !info.isWritable() || info.isSymLink() || info.isJunction()
         || info.size() > ProjectSearch::kMaxFileSize || !file.open(QIODevice::ReadOnly)) {
         return {};
     }
     const QByteArray bytes = file.read(ProjectSearch::kMaxFileSize + 1);
     if (bytes.size() > ProjectSearch::kMaxFileSize || file.error() != QFile::NoError || bytes.contains('\0')
-        || QCryptographicHash::hash(bytes, QCryptographicHash::Sha256) != version) {
+        || (!version.isEmpty() && QCryptographicHash::hash(bytes, QCryptographicHash::Sha256) != version)) {
         return {};
     }
     return bytes;
@@ -177,12 +178,12 @@ PreparedReplacement prepareReplacement(const QString& path, const QByteArray& di
     bool bom = false;
     if (!diskVersion.isEmpty()) {
         const auto bytes = readVersion(path, diskVersion);
-        if (bytes.isEmpty()) {
+        if (!bytes) {
             return {};
         }
-        bom = bytes.startsWith("\xEF\xBB\xBF");
+        bom = bytes->startsWith("\xEF\xBB\xBF");
         QStringDecoder decoder(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
-        text = decoder.decode(bytes);
+        text = decoder.decode(*bytes);
         if (decoder.hasError()) {
             return {};
         }
@@ -190,6 +191,7 @@ PreparedReplacement prepareReplacement(const QString& path, const QByteArray& di
     PreparedReplacement result;
     result.text = replaceMatches(text, spec.pattern, spec.replacement, spec.regex, &result.count, &cancel);
     if (!diskVersion.isEmpty() && result.count > 0) {
+        result.diskVersion = diskVersion;
         result.bytes = result.text.toUtf8();
         result.text.clear();
         if (bom) {
@@ -199,14 +201,108 @@ PreparedReplacement prepareReplacement(const QString& path, const QByteArray& di
     return result;
 }
 
+PreparedReplacement prepareWorkspaceReplacement(const QString& path, const std::optional<QString>& buffer,
+                                                 QList<LspTextEdit> edits, const std::atomic_bool& cancel) {
+    if (edits.isEmpty() || cancel.load()) {
+        return {};
+    }
+    PreparedReplacement result;
+    QString text;
+    bool bom = false;
+    if (buffer) {
+        text = *buffer;
+    } else {
+        const auto bytes = readVersion(path);
+        if (!bytes) {
+            return {};
+        }
+        result.diskVersion = QCryptographicHash::hash(*bytes, QCryptographicHash::Sha256);
+        bom = bytes->startsWith("\xEF\xBB\xBF");
+        QStringDecoder decoder(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
+        text = decoder.decode(*bytes);
+        if (decoder.hasError()) {
+            return {};
+        }
+    }
+
+    // 直接在原始換行上計算 UTF-16 位移，未修改的混合換行也能逐字保留。
+    // Compute UTF-16 offsets on original newlines so untouched mixed line endings stay intact.
+    QList<qsizetype> starts{0};
+    for (qsizetype at = text.indexOf(u'\n'); at >= 0; at = text.indexOf(u'\n', at + 1)) {
+        starts.append(at + 1);
+    }
+    const auto offset = [&](LspPosition position) -> qsizetype {
+        if (position.line < 0 || position.line >= starts.size() || position.character < 0) {
+            return -1;
+        }
+        const qsizetype begin = starts.at(position.line);
+        qsizetype end = position.line + 1 < starts.size() ? starts.at(position.line + 1) - 1 : text.size();
+        if (end > begin && text.at(end - 1) == u'\r') {
+            --end;
+        }
+        const qsizetype index = begin + position.character;
+        if (index > end || (index < end && text.at(index).isLowSurrogate())) {
+            return -1;
+        }
+        return index;
+    };
+    std::stable_sort(edits.begin(), edits.end(), [](const LspTextEdit& a, const LspTextEdit& b) {
+        if (a.range.start.line != b.range.start.line) {
+            return a.range.start.line < b.range.start.line;
+        }
+        return a.range.start.character < b.range.start.character;
+    });
+    const bool crlf = !buffer && text.contains(QStringLiteral("\r\n"));
+    qsizetype last = 0;
+    for (const auto& edit : std::as_const(edits)) {
+        const auto begin = offset(edit.range.start);
+        const auto end = offset(edit.range.end);
+        if (cancel.load() || begin < last || end < begin || (!buffer && edit.version >= 0)) {
+            return {};
+        }
+        if (edit.version >= 0) {
+            if (result.documentVersion >= 0 && edit.version != result.documentVersion) {
+                return {};
+            }
+            result.documentVersion = edit.version;
+        }
+        QString replacement = edit.newText;
+        replacement.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+        if (crlf) {
+            replacement.replace(u'\n', QStringLiteral("\r\n"));
+        }
+        if (!append(result.text, QStringView(text).sliced(last, begin - last)) || !append(result.text, replacement)) {
+            return {};
+        }
+        last = end;
+    }
+    if (!append(result.text, QStringView(text).sliced(last))) {
+        return {};
+    }
+    if (!buffer) {
+        result.bytes = result.text.toUtf8();
+        result.text.clear();
+        if (bom) {
+            result.bytes.prepend("\xEF\xBB\xBF");
+        }
+    }
+    result.count = 1;
+    return result;
+}
+
 bool commitReplacement(const QString& path, const QByteArray& diskVersion, const QByteArray& bytes,
                        const std::atomic_bool& cancel, const std::atomic_bool& opened) {
     QSaveFile save(path);
     if (cancel.load() || opened.load() || diskVersion.isEmpty() || !save.open(QIODevice::WriteOnly)
-        || save.write(bytes) != bytes.size() || readVersion(path, diskVersion).isEmpty()) {
+        || save.write(bytes) != bytes.size()) {
         return false;
     }
-    return !cancel.load() && !opened.load() && save.commit();
+    // 不同工作可同時準備，最後的核對與改名則依路徑分鎖，避免互相覆蓋。
+    // Prepare concurrently. Serialize final verification and rename for the same target.
+    static QMutex locks[32];
+    QMutexLocker guard(&locks[qHash(pathKey(path)) % std::size(locks)]);
+    return !cancel.load() && !opened.load() && readVersion(path, diskVersion).has_value()
+           && !cancel.load() && !opened.load() && save.commit();
 }
 
 }  // namespace je

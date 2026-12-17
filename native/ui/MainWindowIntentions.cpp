@@ -83,7 +83,7 @@ void promptForAlias(const std::shared_ptr<PendingIntentions>& pending) {
     const QString alias = QInputDialog::getText(pending->editor, title,
         QCoreApplication::translate("PythonIntentions", "Alias for %1").arg(pending->binding->name),
         QLineEdit::Normal, {}, &accepted).trimmed();
-    if (!accepted || !pending->editor || pending->editor->document()->revision() != pending->revision) {
+    if (!accepted || !pending->editor || pending->editor->textRevision() != pending->revision) {
         return;
     }
     const auto offer = addImportAlias(pythonTree(pending->editor), pending->editor->currentText(),
@@ -97,7 +97,7 @@ void promptForAlias(const std::shared_ptr<PendingIntentions>& pending) {
 }
 
 void showIntentionMenu(const std::shared_ptr<PendingIntentions>& pending) {
-    if (pending->shown || pending->editor == nullptr || pending->editor->document()->revision() != pending->revision) {
+    if (pending->shown || pending->editor == nullptr || pending->editor->textRevision() != pending->revision) {
         return;
     }
     pending->shown = true;
@@ -123,7 +123,7 @@ void showIntentionMenu(const std::shared_ptr<PendingIntentions>& pending) {
     menu.setActiveAction(menu.actions().constFirst());
     QAction* chosen = menu.exec(editor->viewport()->mapToGlobal(editor->cursorRect().bottomLeft()));
     if (chosen == nullptr || !chosen->data().isValid() || pending->editor == nullptr
-        || pending->editor->document()->revision() != pending->revision) {
+        || pending->editor->textRevision() != pending->revision) {
         return;
     }
     const int index = chosen->data().toInt();
@@ -156,7 +156,7 @@ void requestServerIntentions(const std::shared_ptr<PendingIntentions>& pending, 
     if (pending->binding) {
         ++pending->waiting;
         if (!lsp->requestDocumentHighlights(pending->binding->start, [pending](const QList<LspRange>& ranges) {
-                if (pending->editor && !pending->shown && pending->editor->document()->revision() == pending->revision) {
+                if (pending->editor && !pending->shown && pending->editor->textRevision() == pending->revision) {
                     for (const auto& range : ranges) {
                         pending->highlights.append(pending->editor->positionAt(range.start));
                     }
@@ -235,7 +235,7 @@ void MainWindow::showIntentionActions() {
     }
     auto pending = std::make_shared<PendingIntentions>();
     pending->editor = editor;
-    pending->revision = editor->document()->revision();
+    pending->revision = editor->textRevision();
     pending->lsp = currentLsp();
     const int position = editor->textCursor().position();
     if (const TSTree* tree = pythonTree(editor)) {

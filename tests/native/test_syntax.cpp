@@ -55,6 +55,7 @@ private slots:
         cursor.setPosition(4, QTextCursor::KeepAnchor);
         cursor.insertText("X\nY\nZ");
         QCOMPARE(mirror.text(), document.toPlainText());
+        QCOMPARE(mirror.revision(), 1);
         QCOMPARE(changed.size(), 1);
         const auto change = changed.first().first().value<je::DocumentChange>();
         QCOMPARE(change.position, 1);
@@ -77,6 +78,12 @@ private slots:
         cursor.mergeCharFormat(bold);
         QCOMPARE(changed.size(), 0);
         QCOMPARE(mirror.text(), QString("hello"));
+        mirror.resynchronise();
+        QCOMPARE(mirror.revision(), 0);
+        cursor.insertText("world");
+        QCOMPARE(mirror.revision(), 1);
+        document.undo();
+        QCOMPARE(mirror.revision(), 2);
     }
 
     void thePythonQueryCompilesAndColoursTheUsualSuspects() {

@@ -142,7 +142,7 @@ void LargeFileEditor::save(const QString& destination) {
     } else if (target.exists()) {
         request.expected = {target.size(), target.lastModified(), {}};
     }
-    revision_ = editor_->document()->revision();
+    revision_ = editor_->textRevision();
     state_ = State::Saving;
     updatePanel();
     const auto cancel = std::make_shared<std::atomic_bool>(false);
@@ -169,7 +169,7 @@ void LargeFileEditor::finishSave(const QString& source, const QString& destinati
         emit editor_->saveFinished(false);
         return;
     }
-    const bool unchanged = revision_ == editor_->document()->revision() && image.encoding == editor_->encodingName_
+    const bool unchanged = revision_ == editor_->textRevision() && image.encoding == editor_->encodingName_
                            && image.separator == editor_->lineEnding_;
     if (source != destination) {
         editor_->filePath_ = destination;
@@ -199,7 +199,7 @@ void LargeFileEditor::startRead(Request request, const QString& encoding, int pa
     state_ = State::Reading;
     setReadOnly(true);
     updatePanel();
-    revision_ = editor_->document()->revision();
+    revision_ = editor_->textRevision();
     const auto cancel = std::make_shared<std::atomic_bool>(false);
     cancel_ = cancel;
     const QString path = editor_->filePath();
@@ -209,7 +209,7 @@ void LargeFileEditor::startRead(Request request, const QString& encoding, int pa
         if (cancel_ != cancel || cancel->load()) {
             return;
         }
-        if (path != editor_->filePath() || revision_ != editor_->document()->revision()) {
+        if (path != editor_->filePath() || revision_ != editor_->textRevision()) {
             fail(tr("The document changed while loading. Reload it to try again."));
             return;
         }
@@ -253,7 +253,7 @@ void LargeFileEditor::applyImage(Request request, LargeFileImage image) {
         editor_->clear();
         remove_ = 0;
     }
-    revision_ = editor_->document()->revision();
+    revision_ = editor_->textRevision();
     insertSlice();
 }
 
@@ -261,7 +261,7 @@ void LargeFileEditor::insertSlice() {
     if (state_ != State::Applying) {
         return;
     }
-    if (revision_ != editor_->document()->revision()) {
+    if (revision_ != editor_->textRevision()) {
         fail(tr("The document changed while loading. Reload it to try again."));
         return;
     }
@@ -292,7 +292,7 @@ void LargeFileEditor::insertSlice() {
             editor_->document()->setModified(false);
         }
         firstEdit_ = false;
-        revision_ = editor_->document()->revision();
+        revision_ = editor_->textRevision();
         if (timer.elapsed() >= kSliceMs) {
             label_->setText(tr("Loading %1%").arg(offset_ * 100 / std::max(1, end_)));
             QTimer::singleShot(0, this, &LargeFileEditor::insertSlice);

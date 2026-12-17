@@ -12,7 +12,9 @@
 
 #include <QAbstractItemView>
 #include <QCompleter>
+#include <QFutureWatcher>
 #include <QInputDialog>
+#include <QtConcurrentRun>
 #include <QProcess>
 #include <QScrollBar>
 #include <QStandardItemModel>
@@ -400,17 +402,28 @@ void EditorLsp::rename() {
     }
     QJsonObject params = positionParams(cursor.position());
     params.insert("newName", newName);
-    client_->request("textDocument/rename", params, this, [this](const QJsonValue& result, const QJsonObject& error) {
+    const int revision = editor_->textRevision();
+    const auto source = editor_->filePath();
+    client_->request("textDocument/rename", params, this, [this, revision, source](const QJsonValue& result, const QJsonObject& error) {
         if (!error.isEmpty()) {
             emit message(error.value("message").toString());
             return;
         }
-        const QHash<QString, QList<LspTextEdit>> edits = parseWorkspaceEdit(result);
-        if (edits.isEmpty()) {
-            emit message(tr("Nothing to rename"));
-            return;
-        }
-        emit workspaceEditRequested(edits);
+        auto* watcher = new QFutureWatcher<WorkspaceEdits>(this);
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, revision, source] {
+            watcher->deleteLater();
+            if (editor_->textRevision() != revision || editor_->filePath() != source) {
+                emit message(tr("The document changed. Retry the rename."));
+                return;
+            }
+            const auto edits = watcher->result();
+            if (edits.isEmpty()) {
+                emit message(tr("Nothing to rename"));
+                return;
+            }
+            emit workspaceEditRequested(edits);
+        });
+        watcher->setFuture(QtConcurrent::run(checkedWorkspaceEdit, result));
     });
 }
 

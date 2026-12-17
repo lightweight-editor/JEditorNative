@@ -79,11 +79,11 @@ void UsagePanel::find(CodeEditor* editor, EditorLsp* lsp, bool configure) {
         return;
     }
     const QString title = tr("Usages of %1").arg(source->wordAt(source->textCursor()));
-    const auto revision = source->document()->revision();
+    const auto revision = source->textRevision();
     const auto generation = ++generation_;
     search_.cancel();
     client->findUsages(declarations_, [this, guard = QPointer<UsagePanel>(this), source, revision, title, generation](const QJsonValue& result) {
-        if (!guard || !source || generation != generation_ || source->document()->revision() != revision) {
+        if (!guard || !source || generation != generation_ || source->textRevision() != revision) {
             return;
         }
         UsageRequest request;

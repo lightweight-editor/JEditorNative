@@ -9,6 +9,7 @@
 
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QMetaMethod>
 #include <QProcess>
 
 namespace je {
@@ -144,7 +145,13 @@ void LspManager::storeDiagnostics(const QString& path, const QJsonArray& array, 
 LspClient* LspManager::startClient(const QString& languageId, const QStringList& command, bool linter) {
     auto* client = new LspClient(this);
     connect(client, &LspClient::logMessage, this, &LspManager::log);
-    connect(client, &LspClient::workspaceEditRequested, this, &LspManager::workspaceEditRequested);
+    connect(client, &LspClient::workspaceEditRequested, this, [this](const WorkspaceEdits& edits, WorkspaceEditReply reply) {
+        if (isSignalConnected(QMetaMethod::fromSignal(&LspManager::workspaceEditRequested))) {
+            emit workspaceEditRequested(edits, std::move(reply));
+        } else {
+            reply(false);
+        }
+    });
     connect(client, &LspClient::ready, this, [this] { emit statusChanged(statusText()); });
     connect(client, &LspClient::diagnosticsPublished, this,
             [this, linter](const QString& path, const QJsonArray& array) { storeDiagnostics(path, array, linter); });

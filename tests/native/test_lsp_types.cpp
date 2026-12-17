@@ -86,6 +86,8 @@ private slots:
         const QHash<QString, QList<je::LspTextEdit>> edits = je::parseWorkspaceEdit(json(text.toUtf8().constData()));
         QCOMPARE(edits.size(), 1);
         QCOMPARE(edits.cbegin().value().size(), 1);
+        QCOMPARE(edits.cbegin().value().first().version, 1);
+        QVERIFY(je::checkedWorkspaceEdit(json(text.toUtf8().constData())).isEmpty());
     }
 
     void editsApplyBackToFrontAndClampToTheLine() {

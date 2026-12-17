@@ -219,10 +219,52 @@ QHash<QString, QList<LspTextEdit>> parseWorkspaceEdit(const QJsonValue& result) 
         if (!change.contains("textDocument")) {
             continue;
         }
-        const QString path = uriToPath(change.value("textDocument").toObject().value("uri").toString());
-        byPath[path].append(parseTextEdits(change.value("edits")));
+        const auto document = change.value("textDocument").toObject();
+        const QString path = uriToPath(document.value("uri").toString());
+        auto edits = parseTextEdits(change.value("edits"));
+        for (auto& item : edits) {
+            item.version = document.value("version").toInt(-1);
+        }
+        byPath[path].append(std::move(edits));
     }
     return byPath;
+}
+
+WorkspaceEdits checkedWorkspaceEdit(const QJsonValue& result) {
+    const auto valid = [](const QString& uri, const QJsonValue& edits) {
+        if (!QUrl(uri).isLocalFile() || !QDir::isAbsolutePath(uriToPath(uri)) || !edits.isArray()) {
+            return false;
+        }
+        for (const auto& raw : edits.toArray()) {
+            const auto edit = raw.toObject();
+            const auto range = edit.value("range").toObject();
+            if (!edit.value("newText").isString()) {
+                return false;
+            }
+            for (const auto& end : {QStringLiteral("start"), QStringLiteral("end")}) {
+                const auto position = range.value(end).toObject();
+                if (position.value("line").toInt(-1) < 0 || position.value("character").toInt(-1) < 0) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    };
+    const QJsonObject object = result.toObject();
+    const QJsonObject changes = object.value("changes").toObject();
+    for (auto it = changes.begin(); it != changes.end(); ++it) {
+        if (!valid(it.key(), it.value())) {
+            return {};
+        }
+    }
+    for (const auto& raw : object.value("documentChanges").toArray()) {
+        const auto change = raw.toObject();
+        const auto uri = change.value("textDocument").toObject().value("uri").toString();
+        if (change.contains("kind") || !valid(uri, change.value("edits"))) {
+            return {};
+        }
+    }
+    return parseWorkspaceEdit(result);
 }
 
 QList<SymbolEntry> parseDocumentSymbols(const QJsonValue& result) {

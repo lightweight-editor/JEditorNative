@@ -34,7 +34,7 @@ void MainWindow::createCodeIntelligence() {
     connect(todo_, &TodoPanel::locationActivated, this,
             [this](const QString& path, int line, int column) { openLocation(path, {line, column}); });
     // 伺服器執行快速修正的指令後，會要求套用編輯 / After running a quick-fix command the server asks for edits.
-    connect(lsp_, &LspManager::workspaceEditRequested, this, &MainWindow::applyWorkspaceEdit);
+    connect(lsp_, &LspManager::workspaceEditRequested, this, &MainWindow::applyServerWorkspaceEdit);
 }
 
 void MainWindow::addCodeIntelligenceActions(QMenu* code) {

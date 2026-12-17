@@ -21,6 +21,7 @@
 #include "ui/FindBar.h"
 #include "ui/GitIntegration.h"
 #include "ui/UsagePanel.h"
+#include "ui/ReplaceJob.h"
 #include "ui/LspManager.h"
 #include "ui/MarkdownPane.h"
 #include "ui/NotebookWindow.h"
@@ -62,7 +63,6 @@
 #include <QScreen>
 #include <QStatusBar>
 #include <QStyle>
-#include <QStringDecoder>
 #include <QTabWidget>
 #include <QTextBlock>
 #include <QTabBar>
@@ -133,20 +133,6 @@ protected:
         return false;
     }
 };
-
-QString readFileText(const QString& path, bool* crlf) {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        return {};
-    }
-    QStringDecoder decoder(QStringDecoder::Utf8);
-    QString text = decoder.decode(file.readAll());
-    if (crlf != nullptr) {
-        *crlf = text.contains(QStringLiteral("\r\n"));
-    }
-    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-    return text;
-}
 
 }  // namespace
 
@@ -747,6 +733,9 @@ CodeEditor* MainWindow::openFile(const QString& path) {
     if (search_) {
         search_->openingFile(info.absoluteFilePath());
     }
+    for (auto* job : std::as_const(workspaceJobs_)) {
+        job->openingFile(info.absoluteFilePath());
+    }
     if (info.suffix().compare("ipynb", Qt::CaseInsensitive) == 0) {
         NotebookWindow::open(info.absoluteFilePath(), projectInterpreter());
         recentFiles_ = pushRecent(recentFiles_, info.absoluteFilePath(), kRecentLimit);
@@ -1164,30 +1153,31 @@ void MainWindow::showUsages(const QString& title, const QList<LspLocation>& loca
     usages_->display(title, locations);
 }
 
-void MainWindow::applyWorkspaceEdit(const QHash<QString, QList<LspTextEdit>>& edits) {
-    QStringList failed;
-    for (auto it = edits.cbegin(); it != edits.cend(); ++it) {
-        if (CodeEditor* editor = editorForPath(it.key())) {
-            editor->applyTextEdits(it.value());
-            continue;
+void MainWindow::applyWorkspaceEdit(const WorkspaceEdits& edits) {
+    applyServerWorkspaceEdit(edits, {});
+}
+
+void MainWindow::applyServerWorkspaceEdit(const WorkspaceEdits& edits, WorkspaceEditReply reply) {
+    auto* job = new ReplaceJob(this);
+    workspaceJobs_.insert(job);
+    connect(fileIndex_, &FileIndex::projectChanged, job, &ReplaceJob::cancel);
+    connect(job, &ReplaceJob::finished, this,
+            [this, job, reply = std::move(reply)](int count, const QStringList& skipped, bool cancelled) {
+        workspaceJobs_.remove(job);
+        job->deleteLater();
+        if (reply) {
+            reply(!cancelled && skipped.isEmpty());
         }
-        // 沒開著的檔案直接改檔，保留原本的換行
-        // A file that is not open is edited on disk, keeping its line endings.
-        bool crlf = false;
-        QString text = applyTextEdits(readFileText(it.key(), &crlf), it.value());
-        if (crlf) {
-            text.replace(u'\n', QStringLiteral("\r\n"));
+        if (cancelled) {
+            statusBar()->showMessage(tr("Cancelled after changing %n file(s)", nullptr, count), kStatusMessageMs);
+        } else if (!skipped.isEmpty()) {
+            statusBar()->showMessage(tr("Changed %1 files, skipped %2. See Log.").arg(count).arg(skipped.size()), kStatusMessageMs);
+            appendLog(tr("Could not write:\n%1").arg(skipped.join(u'\n')));
+        } else {
+            statusBar()->showMessage(tr("Changed %n file(s)", nullptr, count), kStatusMessageMs);
         }
-        QSaveFile file(it.key());
-        const QByteArray bytes = text.toUtf8();
-        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-            failed.append(it.key());
-        }
-    }
-    statusBar()->showMessage(tr("Changed %n file(s)", nullptr, static_cast<int>(edits.size())), kStatusMessageMs);
-    if (!failed.isEmpty()) {
-        QMessageBox::warning(this, tr("Rename"), tr("Could not write:\n%1").arg(failed.join(u'\n')));
-    }
+    });
+    job->startWorkspace(edits, editors(), [this](const QString& path) { return editorForPath(path); });
 }
 
 void MainWindow::restoreLayout() {

@@ -5,9 +5,12 @@
 
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QMetaMethod>
+#include <QtConcurrentRun>
 #include <QPointer>
 
+#include <memory>
 #include <utility>
 
 namespace je {
@@ -276,13 +279,36 @@ void LspClient::handleServerRequest(const QJsonObject& message) {
         }
         reply.insert("result", items);
     } else if (method == "workspace/applyEdit") {
-        // 同步套用後才回覆，伺服器收到 applied 時編輯已經在文件裡
-        // Applied synchronously before replying, so the edit is in the documents when the server reads "applied".
-        const bool listening = isSignalConnected(QMetaMethod::fromSignal(&LspClient::workspaceEditRequested));
-        if (listening) {
-            emit workspaceEditRequested(parseWorkspaceEdit(message.value("params").toObject().value("edit")));
+        // 伺服器在實際寫入結束後才收到回覆。重啟後不可將舊結果送給新程序。
+        // Acknowledge after writes finish. Replies must never cross a server restart.
+        const auto complete = [client = QPointer<LspClient>(this), peer = QPointer<RpcProcess>(process_),
+                               hadPeer = process_ != nullptr, answered = std::make_shared<bool>(false), reply](bool applied) mutable {
+            if (!client || (hadPeer && !peer) || client->process_ != peer || std::exchange(*answered, true)) {
+                return;
+            }
+            reply.insert("result", QJsonObject{{"applied", applied}});
+            client->sendNow(reply);
+        };
+        if (isSignalConnected(QMetaMethod::fromSignal(&LspClient::workspaceEditRequested))) {
+            auto* watcher = new QFutureWatcher<WorkspaceEdits>(this);
+            connect(watcher, &QFutureWatcherBase::finished, this,
+                    [this, watcher, peer = QPointer<RpcProcess>(process_), hadPeer = process_ != nullptr,
+                     done = WorkspaceEditReply(complete)] {
+                watcher->deleteLater();
+                if ((hadPeer && !peer) || process_ != peer) {
+                    return;
+                }
+                const auto edits = watcher->result();
+                if (edits.isEmpty()) {
+                    done(false);
+                } else {
+                    emit workspaceEditRequested(edits, done);
+                }
+            });
+            watcher->setFuture(QtConcurrent::run(checkedWorkspaceEdit, message.value("params").toObject().value("edit")));
+            return;
         }
-        reply.insert("result", QJsonObject{{"applied", listening}});
+        reply.insert("result", QJsonObject{{"applied", false}});
     } else if (method == "workspace/workspaceFolders") {
         reply.insert("result", QJsonArray{QJsonObject{{"uri", pathToUri(rootPath_)}, {"name", QFileInfo(rootPath_).fileName()}}});
     } else if (method == "client/registerCapability" || method == "client/unregisterCapability"

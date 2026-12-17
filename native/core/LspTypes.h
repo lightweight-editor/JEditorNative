@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -31,7 +33,15 @@ struct LspLocation {
 struct LspTextEdit {
     LspRange range;
     QString newText;
+    int version = -1;
 };
+
+using WorkspaceEdits = QHash<QString, QList<LspTextEdit>>;
+using WorkspaceEditReply = std::function<void(bool)>;
+
+/// 只接受合法、本機檔案的文字修改。混合檔案操作的請求一律不部分執行。
+/// Accept well-formed local text edits. Do not partially apply requests with resource operations.
+WorkspaceEdits checkedWorkspaceEdit(const QJsonValue& result);
 
 enum class DiagnosticSeverity { Error = 1, Warning = 2, Information = 3, Hint = 4 };
 

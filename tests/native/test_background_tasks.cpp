@@ -283,8 +283,8 @@ private slots:
         changed.setPlainText("x");
         je::ReplaceJob job;
         QSignalSpy done(&job, &je::ReplaceJob::finished);
-        job.start({{disk, version("x"), {}, -1}, {unsaved, {}, &editor, editor.document()->revision()},
-                   {stale, {}, &changed, changed.document()->revision()}, {newlyOpened, version("x"), {}, -1}},
+        job.start({{disk, version("x"), {}, -1}, {unsaved, {}, &editor, editor.textRevision()},
+                   {stale, {}, &changed, changed.textRevision()}, {newlyOpened, version("x"), {}, -1}},
                   replaceX(), [&](const QString& path) -> je::CodeEditor* {
                       if (path == unsaved) {
                           return &editor;
@@ -328,13 +328,86 @@ private slots:
         je::ReplaceJob job;
         QSignalSpy done(&job, &je::ReplaceJob::finished);
         connect(&editor, &je::CodeEditor::textChanged, &job, &je::ReplaceJob::cancel);
-        job.start({{"draft", {}, &editor, editor.document()->revision()}, {path, version("x"), {}, -1}},
+        job.start({{"draft", {}, &editor, editor.textRevision()}, {path, version("x"), {}, -1}},
                   replaceX(), [&](const QString& name) { return name == "draft" ? &editor : nullptr; });
         QTRY_COMPARE(done.count(), 1);
         QVERIFY(done.first().at(2).toBool());
         QCOMPARE(done.first().at(0).toInt(), 1);
         QCOMPARE(editor.currentText(), QString("changed"));
         QCOMPARE(readFile(path), QByteArray("x"));
+    }
+
+    void workspaceChangesRespectDiskCopiesAndUndoInEditors() {
+        QTemporaryDir root;
+        const QString path = root.filePath("disk.py");
+        const QByteArray bom("\xef\xbb\xbf");
+        QVERIFY(writeFile(path, bom + "x\r\nz\n"));
+        const QString open = root.filePath("buffer.py");
+        je::CodeEditor editor;
+        editor.setFilePath(open);
+        editor.setPlainText("x\nz\n");
+        je::ReplaceJob job;
+        QSignalSpy done(&job, &je::ReplaceJob::finished);
+        const QList<je::LspTextEdit> edits{{{{0, 0}, {0, 1}}, "long"}};
+        std::atomic_bool cancel = false;
+        const auto disk = je::prepareWorkspaceReplacement(path, std::nullopt, edits, cancel);
+        QCOMPARE(disk.bytes, bom + "long\r\nz\n");
+        QCOMPARE(disk.diskVersion, version(bom + "x\r\nz\n"));
+        job.startWorkspace({{path, edits}, {open, edits}}, {&editor}, [&](const QString& file) {
+            return file == open ? &editor : nullptr;
+        });
+        QTRY_COMPARE(done.size(), 1);
+        QCOMPARE(done.first().at(1).toStringList().join(u','), QString());
+        QCOMPARE(done.first().at(0).toInt(), 2);
+        QCOMPARE(readFile(path), bom + "long\r\nz\n");
+        QCOMPARE(editor.currentText(), QString("long\nz\n"));
+        editor.undo();
+        QCOMPARE(editor.currentText(), QString("x\nz\n"));
+    }
+
+    void staleOrUnwritableWorkspaceTargetsAreSkipped() {
+        QTemporaryDir root;
+        const QString path = root.filePath("disk.py");
+        const QString missing = root.filePath("gone.py");
+        const QString open = root.filePath("preview.py");
+        const QString newer = root.filePath("newer.py");
+        QVERIFY(writeFile(path, "x"));
+        je::CodeEditor preview;
+        preview.setFilePath(open);
+        preview.setPlainText("x");
+        preview.setReadOnly(true);
+        je::CodeEditor current;
+        current.setFilePath(newer);
+        current.setPlainText("x");
+        je::ReplaceJob job;
+        QSignalSpy done(&job, &je::ReplaceJob::finished);
+        const QList<je::LspTextEdit> edits{{{{0, 0}, {0, 1}}, "long"}};
+        job.startWorkspace({{path, edits}, {open, edits}, {missing, edits}, {newer, edits}},
+                           {&preview, &current}, [&](const QString& file) {
+            return file == open ? &preview : file == newer ? &current : nullptr;
+        });
+        current.setPlainText("newer");
+        job.openingFile(path);
+        QTRY_COMPARE(done.size(), 1);
+        QCOMPARE(done.first().at(0).toInt(), 0);
+        QCOMPARE(done.first().at(1).toStringList().size(), 4);
+        QVERIFY(!QFileInfo::exists(missing));
+        QCOMPARE(readFile(path), QByteArray("x"));
+        QCOMPARE(preview.currentText(), QString("x"));
+        QCOMPARE(current.currentText(), QString("newer"));
+    }
+
+    void workspaceRangeChecksDoNotClampOrSplitSurrogates() {
+        std::atomic_bool cancel = false;
+        const auto prepare = [&](const QList<je::LspTextEdit>& edits) {
+            return je::prepareWorkspaceReplacement({}, QString::fromUtf8("🎯ab\n"), edits, cancel);
+        };
+        QCOMPARE(prepare({{{{0, 2}, {0, 4}}, "yes"}}).text, QString::fromUtf8("🎯yes\n"));
+        QCOMPARE(prepare({{{{0, 1}, {0, 3}}, "split"}}).count, 0);
+        QCOMPARE(prepare({{{{0, 2}, {3, 3}}, "invalid"}}).count, 0);
+        QCOMPARE(prepare({{{{0, 0}, {0, 4}}, "all"}, {{{0, 2}, {0, 3}}, "overlap"}}).count, 0);
+        cancel.store(true);
+        QCOMPARE(prepare({{{{0, 2}, {0, 3}}, "valid"}}).count, 0);
     }
 
     void fileOpeningInBackgroundPreventsDiskReplacement() {

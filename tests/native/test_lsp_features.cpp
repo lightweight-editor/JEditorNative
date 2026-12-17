@@ -120,16 +120,34 @@ private slots:
         je::LspClient client;
         QList<QHash<QString, QList<je::LspTextEdit>>> received;
         connect(&client, &je::LspClient::workspaceEditRequested, this,
-                [&received](const QHash<QString, QList<je::LspTextEdit>>& edits) { received.append(edits); });
+                [&received](const je::WorkspaceEdits& edits, const je::WorkspaceEditReply& reply) {
+                    received.append(edits);
+                    reply(true);
+                });
         QSignalSpy sent(&client, &je::LspClient::messageSent);
         client.processMessage(json(kApplyEdit)
                                   .toObject());
-        QCOMPARE(received.size(), 1);
+        QTRY_COMPARE(received.size(), 1);
         QCOMPARE(received.first().cbegin().value().first().newText, QString("y"));
         QCOMPARE(sent.size(), 1);
         const QJsonObject reply = sent.first().first().toJsonObject();
         QCOMPARE(reply.value("id").toInt(), 7);
         QVERIFY(reply.value("result").toObject().value("applied").toBool());
+    }
+
+    void pendingWorkspaceChangesDoNotReportSuccessBeforeDiskWritesFinish() {
+        je::LspClient client;
+        QSignalSpy sent(&client, &je::LspClient::messageSent);
+        je::WorkspaceEditReply done;
+        connect(&client, &je::LspClient::workspaceEditRequested, this,
+                [&](const je::WorkspaceEdits&, const je::WorkspaceEditReply& reply) { done = reply; });
+        client.processMessage(json(kApplyEdit).toObject());
+        QTRY_VERIFY(done);
+        QVERIFY(sent.isEmpty());
+        done(false);
+        done(true);
+        QCOMPARE(sent.size(), 1);
+        QVERIFY(!sent.first().first().toJsonObject().value("result").toObject().value("applied").toBool());
     }
 
     void applyEditWithoutAListenerIsDeclined() {

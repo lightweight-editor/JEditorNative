@@ -5,6 +5,7 @@
 #include <QTextDocument>
 
 #include <algorithm>
+#include <limits>
 
 namespace je {
 
@@ -33,8 +34,16 @@ DocumentMirror::DocumentMirror(QTextDocument* document, QObject* parent)
     connect(document, &QTextDocument::contentsChange, this, &DocumentMirror::onContentsChange);
 }
 
+void DocumentMirror::advanceRevision() {
+    revision_ = revision_ == std::numeric_limits<int>::max() ? 0 : revision_ + 1;
+}
+
 void DocumentMirror::resynchronise() {
-    text_ = normalised(document_->toRawText());
+    auto text = normalised(document_->toRawText());
+    if (text != text_) {
+        text_ = std::move(text);
+        advanceRevision();
+    }
     emit reset();
 }
 
@@ -75,6 +84,7 @@ void DocumentMirror::onContentsChange(int position, int charsRemoved, int charsA
     change.newEnd = advancePoint(change.start, inserted);
     change.insertedText = std::move(inserted);
     text_.replace(start, removed, change.insertedText);
+    advanceRevision();
     emit changed(change);
 }
 

@@ -250,6 +250,10 @@ const QString& CodeEditor::currentText() const {
     return mirror_->text();
 }
 
+int CodeEditor::textRevision() const {
+    return mirror_->revision();
+}
+
 LargeFileEditor* CodeEditor::largeFile() const {
     return primary_ ? primary_->largeFile_ : largeFile_;
 }

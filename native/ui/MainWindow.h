@@ -10,6 +10,7 @@
 #include <QList>
 #include <QMainWindow>
 #include <QPointer>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -46,6 +47,7 @@ class FileIndex;
 class FindBar;
 class GitIntegration;
 class UsagePanel;
+class ReplaceJob;
 class LspManager;
 class GitLogPanel;
 class LocalHistory;
@@ -136,7 +138,8 @@ private:
     void findAction();
     void runCurrentFile();
     void showUsages(const QString& title, const QList<LspLocation>& locations);
-    void applyWorkspaceEdit(const QHash<QString, QList<LspTextEdit>>& edits);
+    void applyWorkspaceEdit(const WorkspaceEdits& edits);
+    void applyServerWorkspaceEdit(const WorkspaceEdits& edits, WorkspaceEditReply reply);
     void appendLog(const QString& text);
     void updateMemoryLabel();
 
@@ -244,6 +247,7 @@ private:
     RunPanel* run_ = nullptr;
     SearchPanel* search_ = nullptr;
     UsagePanel* usages_ = nullptr;
+    QSet<ReplaceJob*> workspaceJobs_;
     GitIntegration* git_ = nullptr;
     TerminalPanel* terminal_ = nullptr;
     QPlainTextEdit* log_ = nullptr;

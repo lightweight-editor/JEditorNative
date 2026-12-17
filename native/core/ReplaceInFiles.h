@@ -1,10 +1,13 @@
 #pragma once
 
+#include "core/LspTypes.h"
+
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 
 #include <atomic>
+#include <optional>
 
 namespace je {
 
@@ -46,12 +49,18 @@ struct PreparedReplacement {
     QString text;
     QByteArray bytes;
     int count = 0;
+    QByteArray diskVersion;
+    int documentVersion = -1;
 };
 
 /// 空的 diskVersion 表示只改編輯器，絕不落盤。磁碟檔在讀入與提交前都要比對搜尋時的版本。
 /// An empty diskVersion means an editor-only edit. Verify disk content on read and again just before commit.
 PreparedReplacement prepareReplacement(const QString& path, const QByteArray& diskVersion, const QString& buffer,
                                        const ReplacementSpec& spec, const std::atomic_bool& cancel);
+/// 沒有緩衝區時讀取磁碟快照。無效範圍或重疊的編輯會令整份檔案失敗。
+/// Read a disk snapshot when no editor buffer is supplied. Invalid or overlapping ranges reject the whole file.
+PreparedReplacement prepareWorkspaceReplacement(const QString& path, const std::optional<QString>& buffer,
+                                                 QList<LspTextEdit> edits, const std::atomic_bool& cancel);
 bool commitReplacement(const QString& path, const QByteArray& diskVersion, const QByteArray& bytes,
                        const std::atomic_bool& cancel, const std::atomic_bool& opened);
 

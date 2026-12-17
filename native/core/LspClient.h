@@ -72,7 +72,7 @@ signals:
     void stopped(bool crashed);
     /// 伺服器要求套用一組編輯（workspace/applyEdit），例如執行快速修正的指令之後。
     /// The server asks for a set of edits to be applied (workspace/applyEdit), e.g. after a quick-fix command.
-    void workspaceEditRequested(const QHash<QString, QList<je::LspTextEdit>>& edits);
+    void workspaceEditRequested(const je::WorkspaceEdits& edits, je::WorkspaceEditReply reply);
     /// 送往伺服器的訊息（測試用）/ A message sent to the server (for tests).
     void messageSent(const QJsonObject& message);
 

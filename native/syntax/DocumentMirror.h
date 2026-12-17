@@ -42,6 +42,10 @@ public:
     /// 文件目前的文字，換行一律是 \n / The document's current text, with \n line breaks.
     const QString& text() const { return text_; }
 
+    /// 只計入文字變更，Qt 文件本身的版號也會因上色而改變。
+    /// Track content only. Qt's document revision also advances during highlighting.
+    int revision() const { return revision_; }
+
     /// 重新從文件讀取全部文字，並發出 reset() / Reread the whole text and emit reset().
     void resynchronise();
 
@@ -55,6 +59,8 @@ private:
 
     QTextDocument* document_;
     QString text_;
+    int revision_ = 0;
+    void advanceRevision();
 };
 
 }  // namespace je

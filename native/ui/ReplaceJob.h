@@ -18,6 +18,9 @@ struct ReplaceTarget {
     QByteArray diskVersion;
     QPointer<CodeEditor> editor;
     int revision = -1;
+    QList<LspTextEdit> edits;
+
+    bool disk() const { return !diskVersion.isEmpty() || (!edits.isEmpty() && revision < 0); }
 };
 
 /// 一次只準備一個檔案，限制尖峰記憶體。主執行緒只比對編輯器身分並套用可復原的修改。
@@ -31,6 +34,7 @@ public:
     ~ReplaceJob() override;
 
     void start(QList<ReplaceTarget> targets, ReplacementSpec spec, Lookup lookup);
+    void startWorkspace(const WorkspaceEdits& edits, const QList<CodeEditor*>& open, Lookup lookup);
     void cancel();
     void openingFile(const QString& path);
     void checkOpenFiles();
@@ -39,6 +43,7 @@ signals:
     void finished(int replaced, const QStringList& skipped, bool cancelled);
 
 private:
+    void begin(const QString& title);
     void prepareNext();
     bool isCurrent(const ReplaceTarget& target) const;
     void apply(const PreparedReplacement& result);

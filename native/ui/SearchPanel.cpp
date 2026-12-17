@@ -198,7 +198,7 @@ QStringList SearchPanel::filesInScope(SearchScope& scope) {
             if (!editor || key.isEmpty() || snapshots_.contains(key)) {
                 continue;
             }
-            snapshots_.insert(key, {path, {}, editor, editor->document()->revision()});
+            snapshots_.insert(key, {path, {}, editor, editor->textRevision()});
             scope.buffers.insert(key, editor->currentText());
             open.append(root.relativeFilePath(path));
         }

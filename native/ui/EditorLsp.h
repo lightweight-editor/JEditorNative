@@ -40,6 +40,7 @@ public:
     void requestCompletion(bool explicitRequest, const QString& triggerCharacter = {});
     void showDocumentation();
     void goToDefinition(int position);
+    int documentVersion() const { return owner_ ? owner_->documentVersion() : version_; }
     void findUsages(bool includeDeclaration, std::function<void(const QJsonValue&)> receive);
     void rename();
     void format();
