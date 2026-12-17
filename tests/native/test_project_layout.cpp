@@ -83,6 +83,24 @@ private slots:
         QCOMPARE(layout.folders().first().path, dir.filePath("pkg2"));
     }
 
+    void fileReferencesUseTheClosestContentOrImportRoot() {
+        QTemporaryDir dir;
+        ProjectLayout project(dir.filePath("app"));
+        QVERIFY(project.mark("modules", FolderRole::Content));
+        QVERIFY(project.mark("modules/lib", FolderRole::Sources));
+        QVERIFY(project.mark(dir.filePath("outside"), FolderRole::Tests));
+        QVERIFY(project.mark(dir.filePath("outside/cache"), FolderRole::Excluded));
+        QVERIFY(project.mark(dir.filePath("outside/cache/stale"), FolderRole::Sources));
+        const auto source = dir.filePath("app/modules/lib/pkg/util.py");
+        QCOMPARE(project.contentRootFor(source), dir.filePath("app/modules"));
+        QCOMPARE(project.importRootFor(source), dir.filePath("app/modules/lib"));
+        QCOMPARE(project.contentRootFor(dir.filePath("outside/test_one.py")), dir.filePath("outside"));
+        QCOMPARE(project.importRootFor(dir.filePath("outside/test_one.py")), dir.filePath("outside"));
+        QVERIFY(project.contentRootFor(dir.filePath("outside-other/test_two.py")).isEmpty());
+        QCOMPARE(project.workspaceFolders(), (QStringList{project.root(), dir.filePath("app/modules"),
+                                                        dir.filePath("app/modules/lib"), dir.filePath("outside")}));
+    }
+
     void corruptedSettingsCannotAttachUnrequestedRoots() {
         QTemporaryDir dir;
         const auto project = dir.filePath("app");

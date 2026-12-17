@@ -230,15 +230,13 @@ RunCommand buildRunCommand(const RunConfig& config, const ProjectLayout& layout,
     }
     // 維持原本的 src 慣例。使用者明確標記時由該標記決定，避免重複或帶入已排除目錄。
     // Keep the implicit src default unless an explicit mark overrides it.
-    QStringList pythonPath{QDir::toNativeSeparators(projectRoot)};
+    auto pythonPath = layout.workspaceFolders();
     const QString src = QDir(projectRoot).filePath(QStringLiteral("src"));
-    if (!layout.roleAt(src) && QFileInfo(src).isDir()) {
-        pythonPath.append(QDir::toNativeSeparators(src));
+    if (!projectRoot.isEmpty() && !layout.roleAt(src) && QFileInfo(src).isDir()) {
+        pythonPath.insert(1, src);
     }
-    for (const auto& folder : layout.folders()) {
-        if (folder.role != FolderRole::Excluded && layout.contains(folder.path)) {
-            pythonPath.append(QDir::toNativeSeparators(folder.path));
-        }
+    for (auto& folder : pythonPath) {
+        folder = QDir::toNativeSeparators(folder);
     }
     const QString existing = command.environment.value(QStringLiteral("PYTHONPATH"));
     if (!existing.isEmpty()) {

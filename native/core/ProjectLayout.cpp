@@ -143,6 +143,42 @@ QStringList ProjectLayout::roots() const {
     return paths;
 }
 
+QStringList ProjectLayout::workspaceFolders() const {
+    QStringList paths;
+    if (!root_.isEmpty()) {
+        paths.append(root_);
+    }
+    for (const auto& folder : folders_) {
+        if (folder.role != FolderRole::Excluded && contains(folder.path)) {
+            paths.append(folder.path);
+        }
+    }
+    return paths;
+}
+
+QString ProjectLayout::contentRootFor(const QString& path) const {
+    const auto target = absolute(path);
+    QString best = inPrimaryRoot(target) ? root_ : QString();
+    for (const auto& folder : folders_) {
+        if (folder.role != FolderRole::Excluded && folder.path.size() > best.size() && within(target, folder.path)
+            && (folder.role == FolderRole::Content || !hasParentRoot(folder.path))) {
+            best = folder.path;
+        }
+    }
+    return best;
+}
+
+QString ProjectLayout::importRootFor(const QString& path) const {
+    const auto target = absolute(path);
+    QString best;
+    for (const auto& folder : workspaceFolders()) {
+        if (folder.size() > best.size() && within(target, folder)) {
+            best = folder;
+        }
+    }
+    return best;
+}
+
 QStringList ProjectLayout::excluded() const {
     QStringList result;
     const QDir dir(root_);

@@ -117,7 +117,7 @@ void MainWindow::copyPathPopup(const QString& path) {
     // 每一項直接顯示要複製的內容，和 PyCharm 的 Copy Path/Reference 選單一樣
     // Each entry shows what it will copy, like PyCharm's Copy Path/Reference popup.
     const QString absolute = QDir::toNativeSeparators(QFileInfo(path).absoluteFilePath());
-    const QString relative = pathFromRoot(projectRoot_, path);
+    const QString relative = pathFromRoot(fileIndex_->layout().contentRootFor(path), path);
     const QString name = QFileInfo(path).fileName();
     QMenu menu(this);
     const auto add = [this, &menu](const QString& label, const QString& value) {
@@ -135,19 +135,22 @@ void MainWindow::copyPathPopup(const QString& path) {
 }
 
 void MainWindow::copyReference(const QString& path) {
+    const auto suffix = QFileInfo(path).suffix().toLower();
+    const bool python = suffix == "py" || suffix == "pyw" || suffix == "pyi";
+    const auto& project = fileIndex_->layout();
+    const auto root = python ? project.importRootFor(path) : project.contentRootFor(path);
     CodeEditor* editor = editorForPath(path);
     const int line = editor != nullptr ? editor->textCursor().blockNumber() : -1;
     auto* lsp = editor != nullptr ? editor->findChild<EditorLsp*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
     if (lsp == nullptr || !lsp->canListSymbols() || editor->languageId() != "python") {
         // 沒開著的檔案沒有游標：Python 給模組名，其他給相對路徑
         // A file that is not open has no caret: the module for Python, the relative path otherwise.
-        const QString reference = line >= 0 ? je::copyReference(projectRoot_, path, {}, line)
-                                  : QFileInfo(path).suffix() == QStringLiteral("py") ? pythonModuleName(projectRoot_, path)
-                                                                                     : pathFromRoot(projectRoot_, path);
+        const QString reference = line >= 0 ? je::copyReference(root, path, {}, line)
+                                  : python  ? pythonModuleName(root, path)
+                                            : pathFromRoot(root, path);
         copyToClipboard(reference);
         return;
     }
-    const QString root = projectRoot_;
     lsp->requestSymbols([this, root, path, line](const QList<SymbolEntry>& symbols) {
         copyToClipboard(je::copyReference(root, path, symbols, line));
     });

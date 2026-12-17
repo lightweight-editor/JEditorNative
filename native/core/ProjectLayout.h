@@ -27,6 +27,9 @@ public:
     const QString& root() const { return root_; }
     const QList<ProjectFolder>& folders() const { return folders_; }
     QStringList roots() const;
+    QStringList workspaceFolders() const;
+    QString contentRootFor(const QString& path) const;
+    QString importRootFor(const QString& path) const;
     QStringList excluded() const;
     std::optional<FolderRole> roleAt(const QString& path) const;
     bool contains(const QString& path) const;
