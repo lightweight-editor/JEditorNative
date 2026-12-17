@@ -54,9 +54,12 @@ signals:
     void log(const QString& text);
     void message(const QString& text);
 
+public:
+    /// 顯示並聚焦 Commit 工具視窗 / Show and focus the Commit tool window.
+    void showCommitPanel();
+
 private:
     void createDock(QDockWidget* tabifyWith);
-    void showCommitPanel();
     void showBranches();
     void showBranchList(const QList<GitBranch>& branches);
     void checkout(const QString& name, bool remote, const QList<GitBranch>& branches);

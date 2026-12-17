@@ -33,6 +33,8 @@ public:
     /// 在某處加上游標，已有的就移除 / Add a caret at a position, or remove the one already there.
     void toggleCaretAt(int position);
     void clear();
+    /// 直接換成這些額外游標（欄選取、每行行尾加游標）/ Replace the extra carets (column selection, carets at line ends).
+    void setExtraCursors(const QList<QTextCursor>& cursors);
 
     /// 多重游標作用時處理按鍵；回傳是否已處理 / Handle a key while carets are active; whether it was handled.
     bool handleKey(QKeyEvent* event);

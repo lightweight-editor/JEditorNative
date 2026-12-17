@@ -7,6 +7,7 @@
 #include "core/ProjectRoot.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
+#include "ui/NavigationActions.h"
 #include "ui/DebugPanel.h"
 #include "ui/EditingTools.h"
 #include "ui/EditorLsp.h"
@@ -119,6 +120,7 @@ MainWindow::MainWindow(QWidget* parent)
     createDocks();
     createRunToolbar();
     createEditingTools();
+    createNavigationActions();
     createMenus();
     createStatusBar();
     connect(lsp_, &LspManager::log, this, &MainWindow::appendLog);
@@ -277,6 +279,10 @@ void MainWindow::createEditMenu() {
         showBottomPanel(search_);
         search_->focusSearch(currentEditor() != nullptr ? currentEditor()->textCursor().selectedText() : QString());
     });
+    addAction(edit, tr("Replace in Files…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R), [this] {
+        showBottomPanel(search_);
+        search_->focusReplace(currentEditor() != nullptr ? currentEditor()->textCursor().selectedText() : QString());
+    });
     edit->addSeparator();
     addAction(edit, tr("Comment with Line Comment"), QKeySequence(Qt::CTRL | Qt::Key_Slash), onEditor(&CodeEditor::toggleComment));
     addAction(edit, tr("Duplicate Line or Selection"), QKeySequence(Qt::CTRL | Qt::Key_D), onEditor(&CodeEditor::duplicateLine));
@@ -298,6 +304,7 @@ void MainWindow::createEditMenu() {
         }
     });
     editing_->addEditMenuActions(edit);
+    navigation_->addEditMenuActions(edit);
 }
 
 void MainWindow::createNavigateMenu() {
@@ -310,13 +317,8 @@ void MainWindow::createNavigateMenu() {
     navigate->addSeparator();
     addAction(navigate, tr("Back"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Left), [this] { navigateBack(); });
     addAction(navigate, tr("Forward"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Right), [this] { navigateForward(); });
-    addAction(navigate, tr("Select Opened File in Project"), QKeySequence(Qt::ALT | Qt::Key_F1), [this] {
-        if (CodeEditor* editor = currentEditor()) {
-            projectDock_->show();
-            projectTree_->selectPath(editor->filePath());
-            projectTree_->setFocus();
-        }
-    });
+    // PyCharm 的 Select In（Alt+F1）：專案視窗、檔案總管、終端機或提交視窗 / PyCharm's Select In.
+    addAction(navigate, tr("Select In…"), QKeySequence(Qt::ALT | Qt::Key_F1), [this] { navigation_->selectIn(); });
     navigate->addSeparator();
     addAction(navigate, tr("Go to Declaration"), QKeySequence(Qt::CTRL | Qt::Key_B), [this] {
         if (EditorLsp* lsp = currentLsp()) {
@@ -331,6 +333,7 @@ void MainWindow::createNavigateMenu() {
         tabs_->setCurrentIndex((tabs_->currentIndex() + tabs_->count() - 1) % std::max(1, tabs_->count()));
     });
     editing_->addNavigateMenuActions(navigate);
+    navigation_->addNavigateMenuActions(navigate);
 }
 
 void MainWindow::createCodeMenus() {
@@ -343,6 +346,7 @@ void MainWindow::createCodeMenus() {
     addAction(code, tr("Quick Documentation"), QKeySequence(Qt::CTRL | Qt::Key_Q), onLsp(&EditorLsp::showDocumentation));
     addAction(code, tr("Reformat Code"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L), onLsp(&EditorLsp::format));
     addCodeIntelligenceActions(code);
+    navigation_->addCodeMenuActions(code);
 
     QMenu* refactor = menuBar()->addMenu(tr("&Refactor"));
     addAction(refactor, tr("Rename…"), QKeySequence(Qt::SHIFT | Qt::Key_F6), onLsp(&EditorLsp::rename));
@@ -405,6 +409,7 @@ void MainWindow::createViewMenu() {
     view->addSeparator();
     addAppearanceMenu(view, this);
     editing_->addViewMenuActions(view);
+    navigation_->addViewMenuActions(view);
 }
 
 void MainWindow::createHelpMenu() {
@@ -522,6 +527,7 @@ void MainWindow::openProject(const QString& root) {
     projectTree_->setProject(projectRoot_, excluded);
     git_->setProjectRoot(projectRoot_);
     editing_->setProjectRoot(projectRoot_);
+    navigation_->setProjectRoot(projectRoot_);
     // 終端機在專案資料夾開，並啟用專案的虛擬環境 / Terminals open in the project with its venv activated.
     terminal_->setContext(projectRoot_,
                           activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_,
@@ -597,6 +603,10 @@ CodeEditor* MainWindow::openFile(const QString& path) {
     connect(lsp, &EditorLsp::workspaceEditRequested, this, &MainWindow::applyWorkspaceEdit);
     connect(lsp, &EditorLsp::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     attachEditorIntelligence(editor, lsp);
+    // 導覽的按鍵處理要比即時範本先裝：事件過濾器是後裝的先跑，範本的 Tab 才能優先
+    // Navigation key handling installs before live templates: the last filter installed runs first,
+    // so a template's Tab wins.
+    navigation_->attachEditor(editor);
     editing_->attachEditor(editor, lsp);
     connect(editor->document(), &QTextDocument::modificationChanged, this, [this, editor] { updateTabTitle(editor); });
     connect(editor, &CodeEditor::gutterMenuRequested, this,

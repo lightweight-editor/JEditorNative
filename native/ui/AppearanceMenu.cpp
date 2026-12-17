@@ -88,14 +88,16 @@ void addAppearanceMenu(QMenu* view, QWidget* parent) {
     QObject::connect(schemes, &QMenu::aboutToShow, schemes, [schemes, parent] { fillSchemes(schemes, parent); });
     QObject::connect(styles, &QMenu::aboutToShow, styles, [styles] { fillStyles(styles); });
     appearance->addSeparator();
-    // 照 PyCharm：Ctrl+Shift+. 放大、Ctrl+Shift+, 縮小；Ctrl+0 回到設定的大小
-    // As in PyCharm: Ctrl+Shift+. enlarges and Ctrl+Shift+, shrinks; Ctrl+0 goes back to the set size.
+    // 照 PyCharm 的 Increase/Decrease Font Size in All Editors：Alt+Shift+. 放大、Alt+Shift+, 縮小。
+    // Ctrl+Shift+. 是 Fold Code Block、Ctrl+0 是書籤 0，所以重設大小和 PyCharm 一樣沒有預設快捷鍵。
+    // As PyCharm's Increase/Decrease Font Size in All Editors: Alt+Shift+. enlarges and Alt+Shift+,
+    // shrinks. Ctrl+Shift+. is Fold Code Block and Ctrl+0 bookmark 0, so Reset, as in PyCharm, has no
+    // default shortcut.
     QAction* zoomIn = appearance->addAction(QObject::tr("Zoom In"), parent, [] { ThemeManager::instance().zoomIn(); });
-    zoomIn->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Period));
+    zoomIn->setShortcuts({QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Period), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Greater)});
     QAction* zoomOut = appearance->addAction(QObject::tr("Zoom Out"), parent, [] { ThemeManager::instance().zoomOut(); });
-    zoomOut->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Comma));
-    QAction* reset = appearance->addAction(QObject::tr("Reset Zoom"), parent, [] { ThemeManager::instance().resetZoom(); });
-    reset->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_0));
+    zoomOut->setShortcuts({QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Comma), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Less)});
+    appearance->addAction(QObject::tr("Reset Zoom"), parent, [] { ThemeManager::instance().resetZoom(); });
 }
 
 }  // namespace je

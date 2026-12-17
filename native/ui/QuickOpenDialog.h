@@ -7,6 +7,7 @@
 #include <QVariant>
 
 class QLineEdit;
+class QTabBar;
 class QListWidget;
 class QTimer;
 
@@ -34,8 +35,19 @@ public:
     void setKeepOrder(bool keep) { keepOrder_ = keep; }
     void popup();
 
+    /// 上方的分頁（例如 Search Everywhere 的 All／Files／Symbols／Actions），Tab 鍵切換。
+    /// Tabs along the top (Search Everywhere's All/Files/Symbols/Actions, say), switched with Tab.
+    void setTabs(const QStringList& names);
+    int currentTab() const;
+    QString query() const;
+    /// 篩選時不改變目前選的項目以外的東西：伺服器結果陸續到時用 / Replace the items, keeping the typed text.
+    void replaceItems(QList<QuickItem> items);
+
 signals:
     void chosen(const QVariant& data);
+    /// 輸入的文字停下來之後 / After the typed text settles.
+    void queryChanged(const QString& query);
+    void tabChanged(int index);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -44,12 +56,14 @@ private:
     void applyFilter();
     void accept() override;
 
+    QTabBar* tabs_ = nullptr;
     QLineEdit* input_;
     QListWidget* list_;
     QTimer* filterTimer_;
     QList<QuickItem> items_;
     QStringList texts_;
     bool keepOrder_ = false;
+    QString lastQuery_;
 };
 
 }  // namespace je

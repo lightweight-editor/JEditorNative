@@ -19,6 +19,10 @@ add_library(jeditor_core STATIC
     core/TextIndent.cpp
     core/RunConfig.cpp
     core/AnsiText.cpp
+    core/EditorNavigation.cpp
+    core/RecentLocations.cpp
+    core/LspNavigation.cpp
+    core/ReplaceInFiles.cpp
     core/JsonTranslator.cpp
     core/Packages.cpp
     core/TextTransforms.cpp
@@ -63,6 +67,7 @@ add_library(jeditor_syntax STATIC
     syntax/TreeSitterHighlighter.cpp
     syntax/RuleHighlighter.cpp
     syntax/SyntaxOutline.cpp
+    syntax/SyntaxNavigation.cpp
     syntax/SyntaxSelection.cpp
 )
 target_include_directories(jeditor_syntax PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
@@ -92,6 +97,14 @@ add_library(jeditor_ui STATIC
     ui/PluginSettingsPages.cpp
     ui/MainWindowCode.cpp
     ui/MainWindowEdit.cpp
+    ui/MainWindowNavigate.cpp
+    ui/NavigationActions.cpp
+    ui/NavigationEditing.cpp
+    ui/NavigationLsp.cpp
+    ui/NavigationPopups.cpp
+    ui/EditorKeyActions.cpp
+    ui/HierarchyPanel.cpp
+    ui/BookmarksPanel.cpp
     ui/EditingTools.cpp
     ui/TextActions.cpp
     ui/SnippetController.cpp

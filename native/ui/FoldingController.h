@@ -53,6 +53,9 @@ public:
         return lines;
     }
 
+    /// 把任意一段行收起來（PyCharm 的 Fold Selection）；文字一改就失效。
+    /// Fold any run of lines (PyCharm's Fold Selection); it lapses on the next edit.
+    void foldCustom(const FoldRange& range);
     void toggle(int line);
     void fold(int startLine);
     void unfold(int startLine);
@@ -75,6 +78,7 @@ private:
     QTimer* timer_;
     RangeProvider provider_;
     QList<FoldRange> ranges_;
+    QList<FoldRange> customRanges_;
     QSet<int> folded_;
     bool hasHiddenBlocks_ = false;
 };

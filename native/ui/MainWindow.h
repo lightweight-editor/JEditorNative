@@ -36,6 +36,7 @@ class LocationsPanel;
 class LspManager;
 class ProblemsPanel;
 class EditingTools;
+class NavigationActions;
 class PlotsPanel;
 class ProjectView;
 class StructurePanel;
@@ -253,6 +254,11 @@ private:
     // (MainWindowEdit.cpp).
     void createEditingTools();
     EditingTools* editing_ = nullptr;
+
+    // PyCharm 其餘的導覽與編輯動作（MainWindowNavigate.cpp）/ The rest of PyCharm's navigation and editor
+    // actions (MainWindowNavigate.cpp).
+    void createNavigationActions();
+    NavigationActions* navigation_ = nullptr;
 };
 
 }  // namespace je
