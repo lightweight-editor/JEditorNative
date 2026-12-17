@@ -9,6 +9,7 @@
 #include <QProcess>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QtTest>
 
 namespace {
@@ -142,7 +143,7 @@ private slots:
         // Unbuffered print writes in pieces and the log message can land in between ("done" +
         // "logged 45\n" + " 45"): take it out before comparing.
         QString programOutput = output;
-        programOutput.remove(QStringLiteral("logged 45\n"));
+        programOutput.remove(QRegularExpression(QStringLiteral("logged 45\\r?\\n")));
         QVERIFY2(programOutput.contains("done 45"), qPrintable(output));
     }
 

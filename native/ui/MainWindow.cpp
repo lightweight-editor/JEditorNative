@@ -12,6 +12,8 @@
 #include "ui/DebugPanel.h"
 #include "ui/EditingTools.h"
 #include "ui/EditorLsp.h"
+#include "ui/EditorDecorations.h"
+#include "ui/EditorSplit.h"
 #include "ui/FindBar.h"
 #include "ui/GitIntegration.h"
 #include "ui/LocationsPanel.h"
@@ -120,6 +122,7 @@ MainWindow::MainWindow(QWidget* parent)
     });
 
     createDocks();
+    createEditorViewFeatures();
     createRunToolbar();
     createEditingTools();
     createNavigationActions();
@@ -252,7 +255,11 @@ void MainWindow::createFileMenu() {
     file->addSeparator();
     addAction(file, tr("Save"), QKeySequence::Save, [this] { saveEditor(currentEditor()); });
     addAction(file, tr("Save All"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S), [this] { saveAll(); });
-    addAction(file, tr("Close Tab"), QKeySequence(Qt::CTRL | Qt::Key_F4), [this] { closeTab(tabs_->currentIndex()); });
+    addAction(file, tr("Close Tab"), QKeySequence(Qt::CTRL | Qt::Key_F4), [this] {
+        if (!split_->closeActiveView()) {
+            closeTab(tabs_->currentIndex());
+        }
+    });
     addAction(file, tr("Settings…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this] { showSettings(); });
     addAction(file, tr("Reload All from Disk"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Y), [this] { reloadAllFromDisk(); });
     editing_->addFileMenuActions(file);
@@ -420,6 +427,7 @@ void MainWindow::createViewMenu() {
     addAction(markdown, tr("Preview Only"), QKeySequence(), [setMarkdownLayout] { setMarkdownLayout(MarkdownPane::ViewLayout::PreviewOnly); });
     addCodeToolWindowActions(view);
     view->addSeparator();
+    addEditorViewActions(view);
     addAppearanceMenu(view, this);
     editing_->addViewMenuActions(view);
     navigation_->addViewMenuActions(view);
@@ -565,6 +573,10 @@ QList<CodeEditor*> MainWindow::editors() const {
 }
 
 CodeEditor* MainWindow::currentEditor() const {
+    // 焦點在分割群組時，作用中的是那裡的檢視 / With the focus in the split group, its view is the current editor.
+    if (CodeEditor* view = split_ != nullptr ? split_->activeView() : nullptr) {
+        return view;
+    }
     return MarkdownPane::editorIn(tabs_->currentWidget());
 }
 
@@ -625,6 +637,7 @@ CodeEditor* MainWindow::openFile(const QString& path) {
     // so a template's Tab wins.
     navigation_->attachEditor(editor);
     editing_->attachEditor(editor, lsp);
+    decorations_->attach(editor, lsp);
     attachPythonAssists(editor);
     attachCoverage(editor);
     connect(editor->document(), &QTextDocument::modificationChanged, this, [this, editor] { updateTabTitle(editor); });
@@ -812,6 +825,7 @@ void MainWindow::goToFile() {
     }
     dialog->setItems(std::move(items));
     connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) { openFile(value.toString()); });
+    connect(dialog, &QuickOpenDialog::chosenAlternate, this, [this](const QVariant& value) { openInRightSplit(value.toString()); });
     dialog->popup();
 }
 
@@ -827,6 +841,7 @@ void MainWindow::recentFiles() {
     dialog->setKeepOrder(true);
     dialog->setItems(std::move(items));
     connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) { openFile(value.toString()); });
+    connect(dialog, &QuickOpenDialog::chosenAlternate, this, [this](const QVariant& value) { openInRightSplit(value.toString()); });
     dialog->popup();
 }
 

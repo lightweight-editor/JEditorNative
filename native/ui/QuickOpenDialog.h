@@ -45,6 +45,8 @@ public:
 
 signals:
     void chosen(const QVariant& data);
+    /// 用 Shift+Enter 選的（在分割群組開）；沒有人接時當成一般的選擇 / Chosen with Shift+Enter (open in a split).
+    void chosenAlternate(const QVariant& data);
     /// 輸入的文字停下來之後 / After the typed text settles.
     void queryChanged(const QString& query);
     void tabChanged(int index);
@@ -63,6 +65,7 @@ private:
     QList<QuickItem> items_;
     QStringList texts_;
     bool keepOrder_ = false;
+    bool alternate_ = false;
     QString lastQuery_;
 };
 

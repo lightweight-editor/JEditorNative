@@ -28,7 +28,12 @@ class QPlainTextEdit;
 class QTabWidget;
 class QToolBar;
 
+class QSettings;
+
 namespace je {
+
+class EditorDecorations;
+class EditorSplitGroups;
 
 class BreakpointStore;
 class CodeEditor;
@@ -349,6 +354,25 @@ public:
     /// Run a configuration under coverage.py, with results in the Coverage window and the editors'
     /// gutters; the run gutter's buttons call this too.
     void runWithCoverage(const RunConfig& config);
+    // 編輯器的視覺輔助、分割編輯器與其餘檢視動作（MainWindowView.cpp）
+    // Editor visual aids, split editors and the remaining view actions (MainWindowView.cpp).
+    void createEditorViewFeatures();
+    void setupSplitView(CodeEditor* view);
+    void addEditorViewActions(QMenu* view);
+    void addEditorViewNavigation(QMenu* view);
+    void splitCurrent(Qt::Orientation orientation);
+    void openInRightSplit(const QString& path);
+    void moveToOppositeGroup();
+    void openInNewWindow();
+    void jumpToSource();
+    void externalDocumentation();
+    void newInThisDirectory();
+    void createInDirectory(const QString& directory, const QString& suffix);
+    void searchText();
+    void saveSplitSession(QSettings& settings, const QString& group) const;
+    void restoreSplitSession(const QSettings& settings, const QString& group);
+    EditorDecorations* decorations_ = nullptr;
+    EditorSplitGroups* split_ = nullptr;
 };
 
 }  // namespace je

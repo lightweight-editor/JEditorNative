@@ -28,6 +28,7 @@ jeditor_add_test(test_run_config jeditor_core)
 jeditor_add_test(test_git_graph jeditor_core)
 jeditor_add_test(test_console_input jeditor_core)
 jeditor_add_test(test_ansi_text jeditor_core)
+jeditor_add_test(test_editor_visuals jeditor_syntax)
 jeditor_add_test(test_editor_navigation jeditor_core)
 jeditor_add_test(test_lsp_navigation jeditor_core)
 jeditor_add_test(test_syntax_navigation jeditor_syntax)
@@ -106,3 +107,9 @@ set_tests_properties(test_coverage_integration PROPERTIES
     TIMEOUT 300
     ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+# 分割檢視、視覺輔助與嵌入提示；嵌入提示要真正的 basedpyright（專案 .venv），沒有就跳過
+# Split views, visual aids and inlay hints; the inlay hints need the real basedpyright (the project's .venv), skipped without it.
+jeditor_add_test(test_editor_view_ui jeditor_ui)
+set_tests_properties(test_editor_view_ui PROPERTIES
+    TIMEOUT 180
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JEDITOR_TEST_VENV_SCRIPTS};PATH=path_list_prepend:${_qt_bin}")

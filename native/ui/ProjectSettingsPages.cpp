@@ -87,30 +87,13 @@ EditorSettingsPage::EditorSettingsPage(QWidget* parent) : SettingsPage(parent) {
 }
 
 QWidget* EditorSettingsPage::createAppearanceBox() {
+    // 邊界、參考線、空白、麵包屑等畫面選項在「編輯器」頁（即時套用）；這裡只留換行的檔案類型
+    // The margin, guides, whitespace, breadcrumbs and other display options are on the Editor page,
+    // which applies them live; only the soft-wrap file types stay here.
     const std::unique_ptr<QSettings> settings = openSettings();
-    auto* box = new QGroupBox(tr("Appearance"), this);
-    rightMargin_ = new QSpinBox(box);
-    rightMargin_->setRange(0, kMaxMargin);
-    rightMargin_->setValue(settings->value(key(settings_keys::kEditorRightMargin), settings_defaults::kRightMargin).toInt());
-    visualGuides_ = new QLineEdit(settings->value(key(settings_keys::kEditorVisualGuides), key(settings_defaults::kVisualGuides)).toString(), box);
-    visualGuides_->setPlaceholderText(tr("For example: 80, 100"));
-    const auto check = [&settings, box](const QString& text, const char* name, bool fallback) {
-        auto* checkBox = new QCheckBox(text, box);
-        checkBox->setChecked(settings->value(key(name), fallback).toBool());
-        return checkBox;
-    };
-    showWhitespace_ = check(tr("Show whitespaces"), settings_keys::kEditorShowWhitespace, settings_defaults::kShowWhitespace);
-    indentGuides_ = check(tr("Show indent guides"), settings_keys::kEditorIndentGuides, settings_defaults::kIndentGuides);
-    breadcrumbs_ = check(tr("Show breadcrumbs"), settings_keys::kEditorBreadcrumbs, settings_defaults::kBreadcrumbs);
-    stickyLines_ = check(tr("Show sticky lines while scrolling"), settings_keys::kEditorStickyLines, settings_defaults::kStickyLines);
-    inlayHints_ = check(tr("Show inlay hints"), settings_keys::kEditorInlayHints, settings_defaults::kInlayHints);
+    auto* box = new QGroupBox(tr("Soft Wraps"), this);
     softWrapFiles_ = new QLineEdit(settings->value(key(settings_keys::kEditorSoftWrapFiles), key(settings_defaults::kSoftWrapFiles)).toString(), box);
     auto* form = new QFormLayout(box);
-    form->addRow(tr("Hard wrap at (right margin):"), rightMargin_);
-    form->addRow(tr("Visual guides:"), visualGuides_);
-    for (QCheckBox* checkBox : {showWhitespace_, indentGuides_, breadcrumbs_, stickyLines_, inlayHints_}) {
-        form->addRow(QString(), checkBox);
-    }
     form->addRow(tr("Soft-wrap these files:"), softWrapFiles_);
     return box;
 }
@@ -167,18 +150,11 @@ QWidget* EditorSettingsPage::createTemplateBox() {
 }
 
 QString EditorSettingsPage::title() const {
-    return tr("Editor");
+    return tr("Code Style and Templates");
 }
 
 void EditorSettingsPage::apply() {
     const std::unique_ptr<QSettings> settings = openSettings();
-    settings->setValue(key(settings_keys::kEditorRightMargin), rightMargin_->value());
-    settings->setValue(key(settings_keys::kEditorVisualGuides), visualGuides_->text().trimmed());
-    settings->setValue(key(settings_keys::kEditorShowWhitespace), showWhitespace_->isChecked());
-    settings->setValue(key(settings_keys::kEditorIndentGuides), indentGuides_->isChecked());
-    settings->setValue(key(settings_keys::kEditorBreadcrumbs), breadcrumbs_->isChecked());
-    settings->setValue(key(settings_keys::kEditorStickyLines), stickyLines_->isChecked());
-    settings->setValue(key(settings_keys::kEditorInlayHints), inlayHints_->isChecked());
     settings->setValue(key(settings_keys::kEditorSoftWrapFiles), softWrapFiles_->text().trimmed());
     settings->setValue(key(settings_keys::kEditorStripTrailingSpaces), stripTrailing_->currentData());
     settings->setValue(key(settings_keys::kEditorEnsureFinalNewline), finalNewline_->isChecked());

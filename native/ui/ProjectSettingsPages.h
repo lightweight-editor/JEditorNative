@@ -41,13 +41,6 @@ private:
     QWidget* createIndentBox();
     QWidget* createTemplateBox();
 
-    QSpinBox* rightMargin_ = nullptr;
-    QLineEdit* visualGuides_ = nullptr;
-    QCheckBox* showWhitespace_ = nullptr;
-    QCheckBox* indentGuides_ = nullptr;
-    QCheckBox* breadcrumbs_ = nullptr;
-    QCheckBox* stickyLines_ = nullptr;
-    QCheckBox* inlayHints_ = nullptr;
     QLineEdit* softWrapFiles_ = nullptr;
     QComboBox* stripTrailing_ = nullptr;
     QCheckBox* finalNewline_ = nullptr;

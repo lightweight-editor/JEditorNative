@@ -31,7 +31,10 @@ class EditorLsp : public QObject {
     Q_OBJECT
 
 public:
-    EditorLsp(CodeEditor* editor, LspManager* manager);
+    /// owner 不為空時是分割畫面的被動連結：文件由 owner 開啟與同步，這裡只用同一份文件送請求。
+    /// With an owner this is the passive link of a split view: the owner opens and syncs the document,
+    /// and this one only sends requests about it, from the view's own caret.
+    EditorLsp(CodeEditor* editor, LspManager* manager, EditorLsp* owner = nullptr);
     ~EditorLsp() override;
 
     void requestCompletion(bool explicitRequest, const QString& triggerCharacter = {});
@@ -114,6 +117,7 @@ private:
     CodeEditor* editor_;
     LspManager* manager_;
     QPointer<LspClient> client_;
+    QPointer<EditorLsp> owner_;
     QString openedPath_;
     bool opened_ = false;
     int version_ = 0;

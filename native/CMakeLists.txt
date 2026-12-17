@@ -28,6 +28,10 @@ add_library(jeditor_core STATIC
     core/RopeBridge.cpp
     core/CodeInspection.cpp
     core/AnsiText.cpp
+    core/EditorGuides.cpp
+    core/EditorViewOptions.cpp
+    core/ExternalDocs.cpp
+    core/InlayHints.cpp
     core/EditorNavigation.cpp
     core/RecentLocations.cpp
     core/LspNavigation.cpp
@@ -75,6 +79,7 @@ add_library(jeditor_syntax STATIC
     syntax/HighlightQuery.cpp
     syntax/TreeSitterHighlighter.cpp
     syntax/RuleHighlighter.cpp
+    syntax/PythonScopes.cpp
     syntax/PythonClassInfo.cpp
     syntax/PythonIntentions.cpp
     syntax/PythonIntentionsLogic.cpp
@@ -156,6 +161,15 @@ add_library(jeditor_ui STATIC
     ui/LocalHistoryDialog.cpp
     ui/MainWindowTools.cpp
     ui/SettingsDialog.cpp
+    ui/Breadcrumbs.cpp
+    ui/EditorDecorations.cpp
+    ui/EditorScopes.cpp
+    ui/EditorSplit.cpp
+    ui/EditorViewPage.cpp
+    ui/InlayHintsController.cpp
+    ui/MainWindowView.cpp
+    ui/RunGutter.cpp
+    ui/StickyLines.cpp
     ui/LinterLsp.cpp
     ui/EditorLspRefactor.cpp
     ui/RefactorDialogs.cpp
