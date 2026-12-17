@@ -121,12 +121,12 @@ bool EditorLsp::sendRequest(const QString& method, const QJsonValue& params, con
 }
 
 void EditorLsp::attach(LspClient* client) {
-    if (client == nullptr) {
-        return;
+    if (client_) {
+        client_->disconnect(this);
     }
     client_ = client;
     opened_ = false;
-    if (owner_ != nullptr) {
+    if (!client || owner_ != nullptr) {
         return;
     }
     if (client->isReady()) {

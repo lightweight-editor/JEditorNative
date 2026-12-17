@@ -12,6 +12,8 @@
 #include <QMetaMethod>
 #include <QProcess>
 
+#include <utility>
+
 namespace je {
 
 namespace {
@@ -62,11 +64,51 @@ LspManager::~LspManager() {
 }
 
 void LspManager::setProjectRoot(const QString& root) {
-    if (root == root_) {
+    setProject(ProjectLayout(root));
+}
+
+void LspManager::setProject(const ProjectLayout& project) {
+    if (project == project_) {
         return;
     }
-    root_ = root;
-    restartAll();
+    const auto previous = std::exchange(project_, project);
+    if (previous.root() != project.root()) {
+        restartAll();
+        return;
+    }
+    const auto folders = project.workspaceFolders();
+    if (folders != previous.workspaceFolders()) {
+        // 僅重新啟動未訂閱目錄通知的伺服器，現有的編輯器會再送出未存文件。
+        // Only restart peers that did not subscribe. Open editors replay their current unsaved buffers.
+        for (auto* group : {&clients_, &linters_}) {
+            const auto languages = group->keys();
+            for (const auto& language : languages) {
+                auto* client = group->value(language);
+                if (!client || client->setWorkspaceFolders(folders)) {
+                    continue;
+                }
+                group->remove(language);
+                client->disconnect(this);
+                client->stop();
+                client->deleteLater();
+                if (group == &linters_) {
+                    linterFor(language);
+                } else {
+                    clientFor(language);
+                }
+            }
+        }
+    }
+    const auto paths = diagnosedPaths();
+    for (const auto& path : paths) {
+        if (previous.contains(path) && !project.contains(path)) {
+            const auto key = pathKey(path);
+            diagnostics_.remove(key);
+            linterDiagnostics_.remove(key);
+            diagnosticPaths_.remove(key);
+            emit diagnosticsChanged(path);
+        }
+    }
 }
 
 void LspManager::restartAll() {
@@ -97,7 +139,7 @@ void LspManager::stopAll() {
 QStringList LspManager::resolveCommand(const QString& languageId) const {
     const std::unique_ptr<QSettings> settings = openSettings();
     const QStringList override = serverOverride(*settings, languageId);
-    const QStringList searchDirs = virtualEnvBinDirs(root_);
+    const QStringList searchDirs = virtualEnvBinDirs(project_.root());
     const ProgramFinder finder = [&searchDirs](const QString& program) { return findProgram(program, searchDirs); };
     if (!override.isEmpty()) {
         return resolveServerCommand({override}, finder);
@@ -108,7 +150,7 @@ QStringList LspManager::resolveCommand(const QString& languageId) const {
             return {server, QStringLiteral("server")};
         }
     }
-    return resolveServerCommand(primaryServerCandidates(languageId, root_), finder);
+    return resolveServerCommand(primaryServerCandidates(languageId, project_.root()), finder);
 }
 
 QStringList LspManager::resolveLinterCommand(const QString& languageId) const {
@@ -118,10 +160,10 @@ QStringList LspManager::resolveLinterCommand(const QString& languageId) const {
         || (languageId == QStringLiteral("python") && setting.isEmpty() && !bundledPythonServer().isEmpty())) {
         return {};
     }
-    const QStringList searchDirs = virtualEnvBinDirs(root_);
+    const QStringList searchDirs = virtualEnvBinDirs(project_.root());
     const ProgramFinder finder = [&searchDirs](const QString& program) { return findProgram(program, searchDirs); };
     const QList<QStringList> candidates =
-        setting.isEmpty() ? defaultLinterCandidates(languageId, root_) : QList<QStringList>{QProcess::splitCommand(setting)};
+        setting.isEmpty() ? defaultLinterCandidates(languageId, project_.root()) : QList<QStringList>{QProcess::splitCommand(setting)};
     return resolveServerCommand(candidates, finder);
 }
 
@@ -174,7 +216,7 @@ LspClient* LspManager::startClient(const QString& languageId, const QStringList&
         }
         emit statusChanged(statusText());
     });
-    if (!client->start(command, root_)) {
+    if (!client->start(command, project_.root(), project_.workspaceFolders())) {
         delete client;
         return nullptr;
     }
@@ -183,7 +225,7 @@ LspClient* LspManager::startClient(const QString& languageId, const QStringList&
 }
 
 LspClient* LspManager::clientFor(const QString& languageId) {
-    if (languageId.isEmpty() || root_.isEmpty()) {
+    if (languageId.isEmpty() || project_.root().isEmpty()) {
         return nullptr;
     }
     if (LspClient* existing = clients_.value(languageId)) {
@@ -193,7 +235,7 @@ LspClient* LspManager::clientFor(const QString& languageId) {
         return nullptr;
     }
     const QStringList command = resolveCommand(languageId);
-    if (command.isEmpty() && primaryServerCandidates(languageId, root_).isEmpty()
+    if (command.isEmpty() && primaryServerCandidates(languageId, project_.root()).isEmpty()
         && serverOverride(*openSettings(), languageId).isEmpty()) {
         return nullptr;
     }
@@ -211,7 +253,7 @@ LspClient* LspManager::clientFor(const QString& languageId) {
 }
 
 LspClient* LspManager::linterFor(const QString& languageId) {
-    if (languageId.isEmpty() || root_.isEmpty()) {
+    if (languageId.isEmpty() || project_.root().isEmpty()) {
         return nullptr;
     }
     if (LspClient* existing = linters_.value(languageId)) {

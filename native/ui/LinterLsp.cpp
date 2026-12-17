@@ -47,11 +47,14 @@ QJsonObject LinterLsp::documentId() const {
 }
 
 void LinterLsp::attach(LspClient* client) {
-    if (client == nullptr) {
-        return;
+    if (client_) {
+        client_->disconnect(this);
     }
     client_ = client;
     opened_ = false;
+    if (!client) {
+        return;
+    }
     if (client->isReady()) {
         openDocument();
     } else {

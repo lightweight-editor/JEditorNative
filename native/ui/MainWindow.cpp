@@ -190,7 +190,11 @@ void MainWindow::createDocks() {
     connect(projectTree_, &ProjectView::copyPathRequested, this, &MainWindow::copyPathPopup);
     connect(projectTree_, &ProjectView::localHistoryRequested, this, &MainWindow::showLocalHistory);
     connect(projectTree_, &ProjectView::layoutEdited, this, &MainWindow::setProjectLayout);
-    connect(fileIndex_, &FileIndex::projectChanged, this, [this] { projectTree_->setProject(fileIndex_->layout()); });
+    connect(fileIndex_, &FileIndex::projectChanged, this, [this] {
+        const auto& project = fileIndex_->layout();
+        projectTree_->setProject(project);
+        lsp_->setProject(project);
+    });
     connect(projectTree_, &ProjectView::terminalRequested, this, [this](const QString& directory) {
         showBottomPanel(terminal_);
         terminal_->openShell(directory, activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_,
@@ -637,7 +641,6 @@ void MainWindow::openProject(const QString& root) {
     projectRoot_ = QDir::cleanPath(root);
     loadBreakpoints();
     QDir::setCurrent(projectRoot_);
-    lsp_->setProjectRoot(projectRoot_);
     const std::unique_ptr<QSettings> settings = openSettings();
     fileIndex_->setLayout(ProjectLayout::load(projectRoot_));
     git_->setProjectRoot(projectRoot_);

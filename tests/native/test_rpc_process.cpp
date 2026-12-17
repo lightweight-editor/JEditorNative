@@ -80,6 +80,13 @@ int runPeer(const QString& mode) {
             return 0;
         }
         const QString method = request["method"].toString();
+        if (method == "initialize" && mode == "folders") {
+            const QJsonObject support{{"supported", true}, {"changeNotifications", "session-folders"}};
+            const QJsonObject workspace{{"workspaceFolders", support}};
+            const QJsonObject capabilities{{"workspace", workspace}};
+            reply({{"jsonrpc", "2.0"}, {"id", request["id"]}, {"result", QJsonObject{{"capabilities", capabilities}}}});
+            continue;
+        }
         if (method == "initialize" && mode == "broken-pipe") {
             std::fclose(stdin);
             reply({{"jsonrpc", "2.0"}, {"id", request["id"]}, {"result", QJsonObject{}}});
@@ -126,6 +133,7 @@ class TestRpcProcess : public QObject {
     Q_OBJECT
 
 private slots:
+    void workspaceFoldersUseRegistrationAndReportOnlyTheDelta();
     void concurrentPeersDeliverOnClientThread();
     void startupFailureCompletesPendingRequestOnce();
     void failedServerDoesNotReplayRequestsOnRestart();
@@ -136,6 +144,47 @@ private slots:
     void staleTimeoutCannotKillNextServer();
     void applicationExitReapsActiveChildren();
 };
+
+void TestRpcProcess::workspaceFoldersUseRegistrationAndReportOnlyTheDelta() {
+    QTemporaryDir dir;
+    je::LspClient server;
+    QSignalSpy sent(&server, &je::LspClient::messageSent);
+    QSignalSpy stopped(&server, &je::LspClient::stopped);
+    const auto a = dir.filePath("first");
+    const auto b = dir.filePath("second");
+    const auto c = dir.filePath("new folder");
+    QVERIFY(server.start(peer("folders"), dir.path(), {dir.path(), a, b}));
+    const auto params = sent.first().first().toJsonObject().value("params").toObject();
+    const auto initial = params.value("workspaceFolders").toArray();
+    QCOMPARE(initial.size(), 3);
+    QCOMPARE(initial.first().toObject().value("uri").toString(), je::pathToUri(dir.path()));
+    QCOMPARE(initial.last().toObject().value("name").toString(), QString("second"));
+    QTRY_VERIFY(server.isReady());
+    sent.clear();
+    QVERIFY(server.setWorkspaceFolders({dir.path(), b, c}));
+    QCOMPARE(sent.size(), 1);
+    const auto message = sent.takeLast().first().toJsonObject();
+    QCOMPARE(message.value("method").toString(), QString("workspace/didChangeWorkspaceFolders"));
+    const auto change = message.value("params").toObject().value("event").toObject();
+    QCOMPARE(change.value("added").toArray().size(), 1);
+    QCOMPARE(change.value("added").toArray().first().toObject().value("uri").toString(), je::pathToUri(c));
+    QCOMPARE(change.value("removed").toArray(), QJsonArray{initial.at(1)});
+    QVERIFY(server.setWorkspaceFolders({dir.path(), b, c}));
+    QVERIFY(sent.isEmpty());
+    server.processMessage({{"jsonrpc", "2.0"}, {"id", 51}, {"method", "workspace/workspaceFolders"}});
+    const auto folders = sent.takeLast().first().toJsonObject().value("result").toArray();
+    QCOMPARE(folders.size(), 3);
+    QCOMPARE(folders.last().toObject().value("name").toString(), QString("new folder"));
+    const QJsonObject registration{{"method", "workspace/didChangeWorkspaceFolders"}, {"id", "session-folders"}};
+    server.processMessage({{"jsonrpc", "2.0"}, {"id", 52}, {"method", "client/unregisterCapability"},
+                           {"params", QJsonObject{{"unregisterations", QJsonArray{registration}}}}});
+    QVERIFY(!server.setWorkspaceFolders({dir.path(), a}));
+    server.processMessage({{"jsonrpc", "2.0"}, {"id", 53}, {"method", "client/registerCapability"},
+                           {"params", QJsonObject{{"registrations", QJsonArray{registration}}}}});
+    QVERIFY(server.setWorkspaceFolders({dir.path(), a}));
+    server.stop();
+    QTRY_VERIFY(!stopped.isEmpty());
+}
 
 void TestRpcProcess::concurrentPeersDeliverOnClientThread() {
     QTemporaryDir dir;

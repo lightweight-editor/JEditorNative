@@ -1,5 +1,8 @@
 #include "core/FileIndex.h"
 #include "core/Settings.h"
+#include "core/LspClient.h"
+#include "ui/CodeEditor.h"
+#include "ui/LspManager.h"
 #include "ui/MainWindow.h"
 #include "ui/ProjectStructurePage.h"
 #include "ui/ProjectView.h"
@@ -19,6 +22,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QProcess>
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QTabBar>
@@ -98,12 +102,12 @@ private slots:
 
     void cleanup() {
         QVERIFY(QDir::setCurrent(original_));
+        QTRY_VERIFY(QCoreApplication::instance()->findChildren<QProcess*>(QString(), Qt::FindDirectChildrenOnly).isEmpty());
     }
 
     void persistedContentRootsDriveTheIndex() {
-        QTemporaryDir dir;
+        const QDir dir(files_.filePath("persisted"));
         const QString project = dir.filePath("app");
-        const auto restore = qScopeGuard([cwd = QDir::currentPath()] { QDir::setCurrent(cwd); });
         for (const auto& path : {"app/main.txt", "library/tool.txt", "library/data/ignored.txt", "other/secret.txt"}) {
             QFile file(dir.filePath(path));
             QVERIFY(QDir().mkpath(QFileInfo(file).absolutePath()));
@@ -276,6 +280,54 @@ private slots:
         QTRY_COMPARE(list->count(), 1);
         QCOMPARE(list->item(0)->text(), QString("test_case.py"));
         popup->reject();
+    }
+
+    void changingLayoutReinitializesUnsupportedServersWithOpenDocuments() {
+        auto settings = je::openSettings();
+        settings->setValue("lsp/json", QStringLiteral("\"") + QString::fromUtf8(JEDITOR_TEST_DOCS) + u'"');
+        settings->sync();
+        const auto path = files_.filePath("app/unsaved.json");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("{}");
+        file.close();
+        je::MainWindow window;
+        window.openProject(project_.root());
+        auto* editor = window.openFile(path);
+        auto* tree = window.findChild<je::ProjectView*>();
+        auto* manager = window.findChild<je::LspManager*>();
+        QVERIFY(editor && tree && manager);
+        auto* first = manager->clientFor("json");
+        QVERIFY(first);
+        QTRY_VERIFY(first->isReady());
+        const auto folders = [](je::LspClient* client) {
+            QSignalSpy sent(client, &je::LspClient::messageSent);
+            client->processMessage({{"jsonrpc", "2.0"}, {"id", 23}, {"method", "workspace/workspaceFolders"}});
+            QStringList result;
+            const auto reply = sent.last().first().toJsonObject().value("result").toArray();
+            for (const auto& folder : reply) {
+                result.append(je::uriToPath(folder.toObject().value("uri").toString()));
+            }
+            return result;
+        };
+        QCOMPARE(folders(first), (QStringList{project_.root(), files_.filePath("app/test"), files_.filePath("library"),
+                                             files_.filePath("library/pkg")}));
+        QTRY_COMPARE(editor->currentText(), QString("{}"));
+        editor->insertPlainText("{");
+        QTRY_VERIFY(!manager->diagnostics(path).isEmpty());
+        int started = 0;
+        connect(manager, &je::LspManager::clientStarted, this, [&started] { ++started; });
+        QVERIFY(project_.remove(files_.filePath("library")));
+        emit tree->layoutEdited(project_);
+        QTRY_COMPARE(started, 1);
+        auto* next = manager->clientFor("json");
+        QVERIFY(next && next != first);
+        QSignalSpy diagnostics(next, &je::LspClient::diagnosticsPublished);
+        QTRY_VERIFY(next->isReady());
+        QCOMPARE(folders(next), (QStringList{project_.root(), files_.filePath("app/test")}));
+        QTRY_VERIFY(!diagnostics.isEmpty());
+        QVERIFY(!manager->diagnostics(path).isEmpty());
+        QVERIFY(editor->document()->isModified());
     }
 
 private:

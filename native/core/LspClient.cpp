@@ -17,9 +17,38 @@ namespace je {
 
 namespace {
 
+constexpr auto kFoldersChanged = "workspace/didChangeWorkspaceFolders";
 constexpr int kShutdownTimeoutMs = 2000;
 constexpr int kMethodNotFound = -32601;
 constexpr int kRequestCancelled = -32800;
+
+QJsonArray folderEntries(const QString& root, const QStringList& folders) {
+    QJsonArray entries;
+    QSet<QString> seen;
+    const auto append = [&](const QString& path) {
+        const QString key = pathKey(path);
+        if (!key.isEmpty() && !seen.contains(key)) {
+            seen.insert(key);
+            const auto name = QFileInfo(path).fileName();
+            entries.append(QJsonObject{{"uri", pathToUri(path)}, {"name", name.isEmpty() ? path : name}});
+        }
+    };
+    append(root);
+    for (const auto& folder : folders) {
+        append(folder);
+    }
+    return entries;
+}
+
+QJsonArray difference(const QJsonArray& folders, const QJsonArray& other) {
+    QJsonArray delta;
+    for (const auto& folder : folders) {
+        if (!other.contains(folder)) {
+            delta.append(folder);
+        }
+    }
+    return delta;
+}
 
 QJsonObject errorObject(int code, const QString& message) {
     return {{"code", code}, {"message", message}};
@@ -41,11 +70,13 @@ LspClient::~LspClient() {
     process_->write({{"jsonrpc", "2.0"}, {"method", "exit"}});
 }
 
-bool LspClient::start(const QStringList& command, const QString& rootPath) {
+bool LspClient::start(const QStringList& command, const QString& rootPath, const QStringList& workspaceFolders) {
     if (command.isEmpty() || command.first().trimmed().isEmpty() || process_ != nullptr) {
         return false;
     }
     rootPath_ = rootPath;
+    workspaceFolders_ = folderEntries(rootPath_, workspaceFolders);
+    folderSubscriptions_.clear();
     serverName_ = QFileInfo(command.first()).completeBaseName();
     shutdown_ = Shutdown::None;
     process_ = new RpcProcess({RpcProcess::Peer::LanguageServer, command, rootPath}, this);
@@ -147,7 +178,7 @@ QJsonObject LspClient::initializeParams() const {
         {"clientInfo", QJsonObject{{"name", "JEditorNative"}}},
         {"rootUri", rootUri},
         {"rootPath", rootPath_},
-        {"workspaceFolders", QJsonArray{QJsonObject{{"uri", rootUri}, {"name", QFileInfo(rootPath_).fileName()}}}},
+        {"workspaceFolders", workspaceFolders_},
         {"capabilities", QJsonObject{{"textDocument", textDocument},
                                      {"workspace", workspace},
                                      {"general", QJsonObject{{"positionEncodings", QJsonArray{"utf-16"}}}}}},
@@ -156,6 +187,11 @@ QJsonObject LspClient::initializeParams() const {
 
 void LspClient::onInitialized(const QJsonValue& result) {
     capabilities_ = result.toObject().value("capabilities").toObject();
+    const auto workspace = capabilities_.value("workspace").toObject();
+    const auto changes = workspace.value("workspaceFolders").toObject().value("changeNotifications");
+    if (changes.isString() || changes.toBool()) {
+        folderSubscriptions_.insert(changes.toString());
+    }
     sendNow({{"jsonrpc", "2.0"}, {"method", "initialized"}, {"params", QJsonObject{}}});
     ready_ = true;
     const QList<QJsonObject> queued = std::exchange(queued_, {});
@@ -164,6 +200,42 @@ void LspClient::onInitialized(const QJsonValue& result) {
     }
     if (shutdown_ == Shutdown::None) {
         emit ready();
+    }
+}
+
+bool LspClient::setWorkspaceFolders(const QStringList& folders) {
+    const auto next = folderEntries(rootPath_, folders);
+    if (next == workspaceFolders_) {
+        return true;
+    }
+    if (!ready_ || shutdown_ != Shutdown::None || folderSubscriptions_.isEmpty()) {
+        return false;
+    }
+    const auto previous = std::exchange(workspaceFolders_, next);
+    const auto added = difference(next, previous);
+    const auto removed = difference(previous, next);
+    if (!added.isEmpty() || !removed.isEmpty()) {
+        notify(QLatin1StringView(kFoldersChanged),
+               QJsonObject{{"event", QJsonObject{{"added", added}, {"removed", removed}}}});
+    }
+    return true;
+}
+
+void LspClient::updateFolderRegistrations(const QJsonObject& params, bool add) {
+    // LSP 3.17 的取消註冊欄位拼成 unregisterations，也接受修正後的拼法。
+    // LSP 3.17 spells the field unregisterations. Accept the corrected spelling too.
+    const auto unregister = params.contains("unregisterations") ? "unregisterations" : "unregistrations";
+    const auto registrations = params.value(add ? "registrations" : unregister).toArray();
+    for (const auto& value : registrations) {
+        const auto entry = value.toObject();
+        const auto id = entry.value("id").toString();
+        if (!id.isEmpty() && entry.value("method").toString() == QLatin1StringView(kFoldersChanged)) {
+            if (add) {
+                folderSubscriptions_.insert(id);
+            } else {
+                folderSubscriptions_.remove(id);
+            }
+        }
     }
 }
 
@@ -310,9 +382,11 @@ void LspClient::handleServerRequest(const QJsonObject& message) {
         }
         reply.insert("result", QJsonObject{{"applied", false}});
     } else if (method == "workspace/workspaceFolders") {
-        reply.insert("result", QJsonArray{QJsonObject{{"uri", pathToUri(rootPath_)}, {"name", QFileInfo(rootPath_).fileName()}}});
-    } else if (method == "client/registerCapability" || method == "client/unregisterCapability"
-               || method == "window/workDoneProgress/create" || method == "window/showMessageRequest") {
+        reply.insert("result", workspaceFolders_);
+    } else if (method == "client/registerCapability" || method == "client/unregisterCapability") {
+        updateFolderRegistrations(message.value("params").toObject(), method == "client/registerCapability");
+        reply.insert("result", QJsonValue::Null);
+    } else if (method == "window/workDoneProgress/create" || method == "window/showMessageRequest") {
         reply.insert("result", QJsonValue::Null);
     } else {
         reply.insert("error", errorObject(kMethodNotFound, QStringLiteral("%1 is not supported").arg(method)));

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/LspTypes.h"
+#include "core/ProjectLayout.h"
 
 #include <QHash>
 #include <QList>
@@ -25,7 +26,8 @@ public:
 
     /// 換專案：停掉所有伺服器並清掉診斷 / Switch project: stop every server and clear diagnostics.
     void setProjectRoot(const QString& root);
-    QString projectRoot() const { return root_; }
+    void setProject(const ProjectLayout& project);
+    QString projectRoot() const { return project_.root(); }
 
     /// 某語言的伺服器；需要時啟動，沒有可用的伺服器時回傳空指標。
     /// The server for a language, started when needed; null when no server is available.
@@ -62,7 +64,7 @@ private:
     LspClient* startClient(const QString& languageId, const QStringList& command, bool linter);
     void storeDiagnostics(const QString& path, const QJsonArray& array, bool linter);
 
-    QString root_;
+    ProjectLayout project_;
     QHash<QString, LspClient*> clients_;
     QHash<QString, QString> unavailable_;
     QHash<QString, QList<Diagnostic>> diagnostics_;

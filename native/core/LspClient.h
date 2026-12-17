@@ -8,6 +8,7 @@
 #include <QJsonValue>
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -36,7 +37,10 @@ public:
 
     /// 回傳是否接受啟動請求，後續失敗由 stopped 回報。
     /// Returns whether launch was accepted. Later failures are reported through stopped.
-    bool start(const QStringList& command, const QString& rootPath);
+    bool start(const QStringList& command, const QString& rootPath, const QStringList& workspaceFolders = {});
+    /// 若伺服器未訂閱資料夾變更，就需要以新清單重新初始化。
+    /// A server that did not register for folder changes needs a fresh initialization.
+    bool setWorkspaceFolders(const QStringList& folders);
 
     /// 依協定關閉伺服器，逾時就強制結束 / Shut the server down by the protocol, killing it on timeout.
     void stop();
@@ -83,6 +87,7 @@ private:
     void handleMessage(const QJsonObject& message);
     void handleServerRequest(const QJsonObject& message);
     void handleNotification(const QJsonObject& message);
+    void updateFolderRegistrations(const QJsonObject& params, bool add);
     void onInitialized(const QJsonValue& result);
     QJsonObject initializeParams() const;
 
@@ -91,6 +96,8 @@ private:
     QList<QJsonObject> queued_;
     QJsonObject capabilities_;
     QString rootPath_;
+    QJsonArray workspaceFolders_;
+    QSet<QString> folderSubscriptions_;
     QString serverName_;
     int nextId_ = 1;
     bool ready_ = false;
