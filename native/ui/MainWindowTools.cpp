@@ -413,7 +413,7 @@ void MainWindow::showLocalHistory(const QString& path) {
                     statusBar()->showMessage(tr("The document changed. Open Local History again to restore it."), kStatusMessageMs);
                     return;
                 }
-                editor->restoreHistoryText(texts.selected);
+                editor->replaceDocumentText(texts.selected);
             };
             if (editor->isLoading()) {
                 connect(editor, &CodeEditor::fileLoaded, editor, restore, Qt::SingleShotConnection);

@@ -9,6 +9,7 @@
 #include <memory>
 
 class QTemporaryDir;
+class QThreadPool;
 
 namespace je {
 
@@ -58,6 +59,9 @@ struct PluginResult {
     RunCommand launch = {};
     int exitCode = 0;
 };
+
+QThreadPool* pluginCommandPool();
+PluginResult runRuffFormatter(const QString& root, const QString& file, const QString& text, const std::atomic_bool& cancel);
 
 PluginResult executePlugin(const PluginRequest& request, PluginResources& resources, const std::atomic_bool& cancel);
 

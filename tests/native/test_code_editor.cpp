@@ -51,7 +51,7 @@ private slots:
         QVERIFY(editor.loadFile(path, nullptr));
         const auto restored = QString("a long recovered line\n").repeated(12000);
         QSignalSpy snapshots(&editor, &je::CodeEditor::diskSnapshot);
-        editor.restoreHistoryText(restored);
+        editor.replaceDocumentText(restored);
         QVERIFY(editor.isLoading());
         QCOMPARE(editor.currentText(), QString("old\n"));
         QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
@@ -77,7 +77,7 @@ private slots:
         je::CodeEditor editor;
         QVERIFY(editor.loadFile(path, nullptr));
         QSignalSpy error(&editor, &je::CodeEditor::fileError);
-        editor.restoreHistoryText(QString("x\n").repeated(150000));
+        editor.replaceDocumentText(QString("x\n").repeated(150000));
         QTRY_COMPARE_WITH_TIMEOUT(error.count(), 1, 10000);
         QVERIFY(!editor.isReadOnly());
         QVERIFY(!editor.document()->isModified());

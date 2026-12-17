@@ -239,7 +239,7 @@ void LargeFileEditor::startRead(Request request, const QString& encoding, int pa
     cancel_ = cancel;
     const QString path = editor_->filePath();
     auto* watcher = new QFutureWatcher<ReadResult>(this);
-    const auto label = request == Request::Restore ? tr("Restoring %1…") : tr("Loading %1…");
+    const auto label = request == Request::Restore ? tr("Updating %1…") : tr("Loading %1…");
     BackgroundTasks::instance().watch(watcher, label.arg(editor_->displayName()), [cancel] { cancel->store(true); });
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel, request, path] {
         watcher->deleteLater();

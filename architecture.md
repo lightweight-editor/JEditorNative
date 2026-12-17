@@ -153,6 +153,12 @@ request may replace the visible pixmap. The newest 50 plots are kept. A PNG can 
 8 megapixels (8,192 pixels per side) in at most 16 MiB. Export validates the source again and uses
 an atomic file replacement, preserving the destination if the source has changed to an invalid PNG.
 
+**Formatting.** A cancellable job handles the server response, local JSON formatter or Ruff CLI.
+It observes the shared mirror for edits in any split and invalidates replies on a rename or server
+session change. Formatting workers validate the whole edit set before replacing a buffer. Ruff shares
+two process slots and the bounded output reader with plugin commands. Full replacements at 128 Ki
+UTF-16 units enter the large document path and are applied in slices with one undo step.
+
 **Remote hosts.** A project can store up to 32 SSH or Docker profiles. A local CLI starts a short
 Python helper in the remote directory. The helper takes a structured request on stdin and uses
 descriptor-relative file operations on POSIX. Jobs check both the selected root and the active

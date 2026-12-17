@@ -131,7 +131,8 @@ jeditor_add_test(test_lsp_integration jeditor_core)
 set(JEDITOR_TEST_VENV_SCRIPTS "${CMAKE_SOURCE_DIR}/.venv/Scripts" CACHE PATH "Scripts folder with the language server used by test_lsp_integration")
 get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
 get_filename_component(_qt_bin ${_qmake} DIRECTORY)
-set_tests_properties(test_lsp_integration PROPERTIES
+jeditor_add_test(test_editor_formatting jeditor_ui)
+set_tests_properties(test_lsp_integration test_editor_formatting PROPERTIES
     TIMEOUT 180
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JEDITOR_TEST_VENV_SCRIPTS};PATH=path_list_prepend:${_qt_bin}")
 

@@ -1,19 +1,14 @@
 #include "ui/EditorLsp.h"
 
-#include "core/Interpreter.h"
-#include "core/LanguageServers.h"
 #include "core/LspClient.h"
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
 #include "ui/LinterLsp.h"
 #include "ui/LspManager.h"
-#include "ui/TextActions.h"
 
 #include <QFutureWatcher>
 #include <QInputDialog>
 #include <QtConcurrentRun>
-#include <QProcess>
-#include <QTimer>
 #include <QToolTip>
 
 namespace je {
@@ -21,7 +16,6 @@ namespace je {
 namespace {
 
 constexpr int kMaxTooltipLength = 3000;
-constexpr int kRuffTimeoutMs = 15000;
 
 }  // namespace
 
@@ -311,64 +305,6 @@ void EditorLsp::rename() {
         });
         watcher->setFuture(QtConcurrent::run(checkedWorkspaceEdit, result));
     });
-}
-
-void EditorLsp::format() {
-    if (ready() && client_->supports("documentFormattingProvider")) {
-        const QJsonObject params{{"textDocument", documentId()},
-                                 {"options", QJsonObject{{"tabSize", CodeEditor::kIndentWidth}, {"insertSpaces", true}}}};
-        const int expectedVersion = version_;
-        client_->request("textDocument/formatting", params, this,
-                         [this, expectedVersion](const QJsonValue& result, const QJsonObject& error) {
-                             if (!error.isEmpty() || version_ != expectedVersion) {
-                                 return;
-                             }
-                             editor_->applyTextEdits(parseTextEdits(result));
-                         });
-        return;
-    }
-    if (editor_->languageId() == "python") {
-        formatWithRuff();
-        return;
-    }
-    // JSON 不需要伺服器：自己排版，保留鍵的順序與註解 / JSON needs no server: format it here, keeping key order and comments.
-    if (editor_->languageId().startsWith(QStringLiteral("json"))) {
-        QString error;
-        if (!text_actions::reformatJson(editor_, &error)) {
-            emit message(tr("Cannot format JSON: %1").arg(error));
-        }
-        return;
-    }
-    emit message(tr("No formatter for this file"));
-}
-
-void EditorLsp::formatWithRuff() {
-    const QString ruff = findProgram("ruff", virtualEnvBinDirs(manager_->projectRoot()));
-    if (ruff.isEmpty()) {
-        emit message(tr("Install ruff or a language server that formats to reformat Python"));
-        return;
-    }
-    // 在背景跑 ruff format，原文從標準輸入送進去，結果回來才換掉文字
-    // Run ruff format in the background with the text on standard input; replace the text when it answers.
-    auto* process = new QProcess(this);
-    const QString original = editor_->currentText();
-    process->setWorkingDirectory(manager_->projectRoot());
-    connect(process, &QProcess::finished, this, [this, process, original](int exitCode, QProcess::ExitStatus status) {
-        process->deleteLater();
-        if (status != QProcess::NormalExit || exitCode != 0) {
-            emit message(tr("ruff format failed: %1").arg(QString::fromUtf8(process->readAllStandardError()).trimmed()));
-            return;
-        }
-        if (editor_->currentText() != original) {
-            emit message(tr("The file changed while formatting; formatting skipped"));
-            return;
-        }
-        editor_->replaceAllText(QString::fromUtf8(process->readAllStandardOutput()));
-    });
-    QTimer::singleShot(kRuffTimeoutMs, process, [process] { process->kill(); });
-    process->start(ruff, {"format", "--stdin-filename", editor_->filePath(), "-"});
-    process->write(original.toUtf8());
-    process->closeWriteChannel();
 }
 
 bool EditorLsp::canListSymbols() const {

@@ -164,6 +164,7 @@ add_library(jeditor_ui STATIC
     ui/DebugSession.cpp
     ui/EditorLsp.cpp
     ui/EditorCompletion.cpp
+    ui/EditorFormatting.cpp
     ui/FindBar.cpp
     ui/QuickOpenDialog.cpp
     ui/ProblemsPanel.cpp

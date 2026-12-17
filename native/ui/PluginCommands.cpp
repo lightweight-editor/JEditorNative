@@ -55,14 +55,6 @@ void collectShortcuts(const QList<QAction*>& actions, QSet<QKeySequence>& taken)
     }
 }
 
-QThreadPool* commandWorkers() {
-    struct CommandPool final : QThreadPool {
-        CommandPool() { setMaxThreadCount(2); }
-    };
-    static CommandPool pool;
-    return &pool;
-}
-
 template <class Work, class Finish>
 void runTask(QObject* owner, QThreadPool* pool, const QString& title, Work work, Finish finish) {
     using Result = std::invoke_result_t<Work, const std::atomic_bool&>;
@@ -93,7 +85,7 @@ struct Target {
 
     void replace(const QString& output, bool whole) const {
         if (whole) {
-            editor->replaceAllText(output);
+            editor->replaceDocumentText(output);
             return;
         }
         QTextCursor cursor(editor->document());
@@ -372,7 +364,7 @@ void PluginCommandManager::dispatch(CodeEditor* editor, const QList<PluginComman
     const auto work = [request = std::move(request), resources = resources_](const std::atomic_bool& token) {
         return executePlugin(request, *resources, token);
     };
-    runTask(this, commandWorkers(), title, work, [=, this](const PluginResult& result) {
+    runTask(this, pluginCommandPool(), title, work, [=, this](const PluginResult& result) {
         if (root != hooks_.projectRoot()) {
             return;
         }

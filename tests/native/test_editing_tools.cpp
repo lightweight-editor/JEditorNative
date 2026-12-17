@@ -5,6 +5,8 @@
 #include "core/TextTransforms.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditingTools.h"
+#include "ui/EditorLsp.h"
+#include "ui/LspManager.h"
 #include "ui/MacroRecorder.h"
 #include "ui/PluginCommands.h"
 #include "ui/QuickOpenDialog.h"
@@ -439,12 +441,70 @@ private slots:
         QCOMPARE(editor.toPlainText(), QString("b\na\nc"));
     }
 
-    void jsonReformatKeepsOrder() {
+    void jsonFormattingYieldsAndKeepsLaterEdits() {
+        je::LspManager manager;
         je::CodeEditor editor;
         editor.setLanguage("json");
-        editor.setPlainText("{\"z\":1,\"a\":2}");
-        QVERIFY(je::text_actions::reformatJson(&editor, nullptr));
-        QCOMPARE(editor.toPlainText(), QString("{\n    \"z\": 1,\n    \"a\": 2\n}\n"));
+        const QString original = "{\"b\": 1,\"a\":[2,3]}";
+        editor.setPlainText(original);
+        je::EditorLsp link(&editor, &manager);
+        link.format();
+        QCOMPARE(editor.currentText(), original);
+        editor.insertPlainText(" ");
+        QTRY_VERIFY(je::BackgroundTasks::instance().active().isEmpty());
+        QCOMPARE(editor.currentText(), " " + original);
+        link.format();
+        QTRY_COMPARE(editor.currentText(), QString("{\n    \"b\": 1,\n    \"a\": [\n        2,\n        3\n    ]\n}\n"));
+        editor.undo();
+        QCOMPARE(editor.currentText(), " " + original);
+    }
+
+    void cancellationAndPathChangesDiscardFormatResults() {
+        je::LspManager manager;
+        je::CodeEditor editor;
+        editor.setLanguage("jsonc");
+        const QString original = "{\"field\":42,// memo\n}";
+        editor.setPlainText(original);
+        je::EditorLsp link(&editor, &manager);
+        auto& tasks = je::BackgroundTasks::instance();
+        link.format();
+        QVERIFY(!tasks.active().isEmpty());
+        tasks.cancel(tasks.active().constLast().id);
+        QTRY_VERIFY(tasks.active().isEmpty());
+        QCOMPARE(editor.currentText(), original);
+        link.format();
+        editor.setFilePath("changed.jsonc");
+        QTRY_VERIFY(tasks.active().isEmpty());
+        QCOMPARE(editor.currentText(), original);
+        link.format();
+        QTRY_VERIFY(editor.currentText().contains("\n    \"field\": 42,"));
+        QVERIFY(editor.currentText().contains("// memo"));
+    }
+
+    void largeFormattedTextIsAppliedInSlicesAsOneUndoStep() {
+        je::LspManager manager;
+        je::CodeEditor editor;
+        editor.setLanguage("json");
+        const QString original = "[" + QString("{\"a\":1,\"b\":[3,4]},\n").repeated(3000) + "null]";
+        editor.setPlainText(original);
+        je::EditorLsp link(&editor, &manager);
+        int ticks = 0;
+        QTimer spin;
+        connect(&spin, &QTimer::timeout, &editor, [&] {
+            if (editor.isLoading()) {
+                ++ticks;
+            }
+        });
+        spin.start(0);
+        link.format();
+        QCOMPARE(editor.currentText(), original);
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading() && editor.currentText().endsWith("    null\n]\n"), 10000);
+        spin.stop();
+        QVERIFY(ticks > 0);
+        QVERIFY(!editor.isReadOnly());
+        QVERIFY(editor.document()->isModified());
+        editor.undo();
+        QCOMPARE(editor.currentText(), original);
     }
 
     void macrosReplayKeys() {

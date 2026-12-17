@@ -99,6 +99,7 @@ signals:
     void message(const QString& text);
 
 private:
+    class Formatting;
     class Completion;
     void setupCompletion();
     void setupSignatureHelp();
@@ -125,6 +126,7 @@ private:
     bool opened_ = false;
     int version_ = 0;
     quint64 generation_ = 0;
+    QPointer<Formatting> formatting_;
     Completion* completion_ = nullptr;
     int hoverRequest_ = -1;
     SignatureHelpPopup* signaturePopup_ = nullptr;

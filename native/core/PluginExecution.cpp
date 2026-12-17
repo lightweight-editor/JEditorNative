@@ -1,10 +1,13 @@
 #include "core/PluginExecution.h"
 
 #include "core/Interpreter.h"
+#include "core/LanguageServers.h"
 #include "core/PluginFiles.h"
 #include "core/ProjectLifecycle.h"
 #include "core/Settings.h"
 
+#include <QCoreApplication>
+#include <QDeadlineTimer>
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
@@ -19,6 +22,9 @@ namespace {
 
 using Outcome = PluginResult::Outcome;
 
+enum class PipeMode { Plugin, Ruff };
+
+constexpr int kRuffTimeoutMs = 15000;
 constexpr int kCancelPollMs = 50;
 constexpr int kStartTimeoutMs = 10000;
 constexpr int kStopTimeoutMs = 2000;
@@ -69,7 +75,7 @@ struct OutputBuffer {
 };
 
 PluginResult completed(const PluginCommand& command, const QString& input, const QProcess& process,
-                       const OutputBuffer& out, const OutputBuffer& errors) {
+                       const OutputBuffer& out, const OutputBuffer& errors, bool preserveEol) {
     const bool ok = process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0;
     if (!ok || command.output == CommandOutput::Log) {
         const auto exitCode = process.exitCode();
@@ -84,14 +90,16 @@ PluginResult completed(const PluginCommand& command, const QString& input, const
         return {Outcome::TooLarge, command.title};
     }
     text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-    if (!input.endsWith(u'\n') && text.endsWith(u'\n')) {
+    if (preserveEol && !input.endsWith(u'\n') && text.endsWith(u'\n')) {
         text.chop(1);
     }
     return {Outcome::Success, command.title, text};
 }
 
 PluginResult pipe(const PluginCommand& command, const QString& input, const RunCommand& prepared,
-                  const std::atomic_bool& cancel) {
+                  const std::atomic_bool& cancel, PipeMode mode = PipeMode::Plugin) {
+    const QDeadlineTimer deadline = mode == PipeMode::Ruff ? QDeadlineTimer(kRuffTimeoutMs)
+                                                          : QDeadlineTimer(QDeadlineTimer::Forever);
     const bool edit = command.output == CommandOutput::ReplaceSelection || command.output == CommandOutput::ReplaceDocument;
     OutputBuffer output{edit ? kMaxUtf8EditBytes : kMaxLogBytes};
     OutputBuffer errors{kMaxLogBytes};
@@ -113,7 +121,7 @@ PluginResult pipe(const PluginCommand& command, const QString& input, const RunC
     const bool sent = bytes.isEmpty() || process.write(bytes) == bytes.size();
     process.closeWriteChannel();
     while (process.state() != QProcess::NotRunning) {
-        if (cancel.load() || !sent || (edit && output.truncated)) {
+        if (cancel.load() || !sent || (edit && output.truncated) || deadline.hasExpired()) {
             process.kill();
             process.waitForFinished(kStopTimeoutMs);
             break;
@@ -131,7 +139,13 @@ PluginResult pipe(const PluginCommand& command, const QString& input, const RunC
     if (edit && output.truncated) {
         return {Outcome::TooLarge, command.title};
     }
-    return completed(command, input, process, output, errors);
+    if (deadline.hasExpired()) {
+        return {Outcome::Failed, command.title, QCoreApplication::translate("PluginExecution", "Formatter timed out.")};
+    }
+    if (edit && process.exitStatus() == QProcess::NormalExit && process.exitCode() == 0 && !output.data.isValidUtf8()) {
+        return {Outcome::Failed, command.title, QCoreApplication::translate("PluginExecution", "Invalid UTF-8 from formatter.")};
+    }
+    return completed(command, input, process, output, errors, mode == PipeMode::Plugin);
 }
 
 PluginResult prepare(const PluginCommand& command, const CommandContext& context, const PathExists& isFile) {
@@ -166,6 +180,33 @@ PluginResult prepare(const PluginCommand& command, const CommandContext& context
 }
 
 }  // namespace
+
+QThreadPool* pluginCommandPool() {
+    struct CommandPool final : QThreadPool {
+        CommandPool() { setMaxThreadCount(2); }
+    };
+    static CommandPool pool;
+    return &pool;
+}
+
+PluginResult runRuffFormatter(const QString& root, const QString& file, const QString& text, const std::atomic_bool& cancel) {
+    PluginCommand command;
+    command.title = QStringLiteral("ruff format");
+    command.output = CommandOutput::ReplaceDocument;
+    if (text.size() > kMaxPluginEditUnits) {
+        return {Outcome::TooLarge, command.title};
+    }
+    const QString ruff = findProgram(QStringLiteral("ruff"), virtualEnvBinDirs(root));
+    if (cancel.load()) {
+        return {Outcome::Cancelled, command.title};
+    }
+    if (ruff.isEmpty()) {
+        return {Outcome::MissingProgram, command.title};
+    }
+    const RunCommand prepared{ruff, {"format", "--stdin-filename", file.isEmpty() ? QStringLiteral("untitled.py") : file, "-"},
+                              root, QProcessEnvironment::systemEnvironment(), {}};
+    return pipe(command, text, prepared, cancel, PipeMode::Ruff);
+}
 
 PluginResources::~PluginResources() {
     if (!folders_.isEmpty()) {

@@ -730,9 +730,9 @@ void CodeEditor::applyTextEdits(QList<LspTextEdit> edits) {
     cursor.endEditBlock();
 }
 
-void CodeEditor::restoreHistoryText(const QString& text) {
+void CodeEditor::replaceDocumentText(const QString& text) {
     if (primary_) {
-        primary_->restoreHistoryText(text);
+        primary_->replaceDocumentText(text);
         return;
     }
     if (isReadOnly() || isSaving() || text == currentText()) {

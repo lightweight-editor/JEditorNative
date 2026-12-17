@@ -31,8 +31,6 @@ void shrinkSelection(CodeEditor* editor);
 void incrementNumber(CodeEditor* editor, int delta);
 void showStatistics(CodeEditor* editor, QWidget* parent);
 void alignByDelimiter(CodeEditor* editor, QWidget* parent);
-/// 沒有語言伺服器時排版 JSON；失敗時寫入 error / Reformat JSON without a server; error is set on failure.
-bool reformatJson(CodeEditor* editor, QString* error);
 
 }  // namespace text_actions
 

@@ -1,6 +1,5 @@
 #include "ui/TextActions.h"
 
-#include "core/JsonFormat.h"
 #include "core/SelectionRanges.h"
 #include "core/TextTransforms.h"
 #include "syntax/SyntaxSelection.h"
@@ -162,15 +161,6 @@ void alignByDelimiter(CodeEditor* editor, QWidget* parent) {
         apply(editor, Scope::SelectionOrDocument,
               [delimiter](const QString& text) { return std::optional<QString>(text::alignByDelimiter(text, delimiter)); });
     }
-}
-
-bool reformatJson(CodeEditor* editor, QString* error) {
-    const std::optional<QString> formatted = formatJson(editor->currentText(), CodeEditor::kIndentWidth, error);
-    if (!formatted) {
-        return false;
-    }
-    editor->replaceAllText(*formatted);
-    return true;
 }
 
 }  // namespace je::text_actions
