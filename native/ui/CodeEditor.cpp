@@ -1,5 +1,6 @@
 #include "ui/CodeEditor.h"
 
+#include "core/BreakpointStore.h"
 #include "core/LanguageServers.h"
 #include "core/TextIndent.h"
 #include "syntax/DocumentMirror.h"
@@ -14,6 +15,7 @@
 #include <QHelpEvent>
 #include <QKeyEvent>
 #include <QMimeData>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QSaveFile>
 #include <QScrollBar>
@@ -31,6 +33,10 @@ namespace {
 constexpr int kBracketScanLimit = 50000;
 constexpr int kLineNumberPadding = 12;
 constexpr int kMinimumDigits = 3;
+// 中斷點圓點放在行號左邊的留白裡，直徑與邊距以像素計
+// The breakpoint dot sits in the padding left of the line numbers; diameter and margin in pixels.
+constexpr int kBreakpointDiameter = 10;
+constexpr int kBreakpointMargin = 1;
 constexpr QStringView kOpening = u"([{";
 constexpr QStringView kClosing = u")]}";
 
@@ -49,6 +55,7 @@ public:
 
 protected:
     void paintEvent(QPaintEvent* event) override { editor_->paintLineNumbers(event); }
+    void mousePressEvent(QMouseEvent* event) override { editor_->lineNumberAreaPressed(event); }
 
 private:
     CodeEditor* editor_;
@@ -386,6 +393,16 @@ void CodeEditor::refreshExtraSelections() {
     currentLine.cursor = textCursor();
     currentLine.cursor.clearSelection();
     selections.append(currentLine);
+    if (executionLine_ >= 0) {
+        const QTextBlock block = document()->findBlockByNumber(executionLine_);
+        if (block.isValid()) {
+            QTextEdit::ExtraSelection execution;
+            execution.format.setBackground(darkTheme().executionLine);
+            execution.format.setProperty(QTextFormat::FullWidthSelection, true);
+            execution.cursor = QTextCursor(block);
+            selections.append(execution);
+        }
+    }
     selections.append(searchSelections_);
     selections.append(bracketSelections_);
     selections.append(diagnosticSelections_);
@@ -468,6 +485,14 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
     const int width = lineNumberArea_->width() - kLineNumberPadding;
     while (block.isValid() && top <= event->rect().bottom()) {
         if (block.isVisible() && bottom >= event->rect().top()) {
+            if (breakpoints_ != nullptr && breakpoints_->contains(filePath_, block.blockNumber())) {
+                const int lineHeight = fontMetrics().height();
+                painter.setRenderHint(QPainter::Antialiasing);
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(theme.breakpoint);
+                painter.drawEllipse(kBreakpointMargin, top + (lineHeight - kBreakpointDiameter) / 2, kBreakpointDiameter,
+                                    kBreakpointDiameter);
+            }
             painter.setPen(block.blockNumber() == currentBlock ? theme.lineNumberCurrent : theme.lineNumber);
             painter.drawText(0, top, width, fontMetrics().height(), Qt::AlignRight,
                              QString::number(block.blockNumber() + 1));
@@ -475,6 +500,59 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
         block = block.next();
         top = bottom;
         bottom = top + qRound(blockBoundingRect(block).height());
+    }
+}
+
+void CodeEditor::setBreakpointStore(BreakpointStore* store) {
+    breakpoints_ = store;
+    connect(store, &BreakpointStore::changed, this, [this](const QString& path) {
+        if (pathKey(path) == pathKey(filePath_)) {
+            lineNumberArea_->update();
+        }
+    });
+    // 中斷點跟著文字走：每次編輯都把這個檔的行號平移
+    // Breakpoints stay with their text: every edit shifts this file's lines.
+    connect(mirror_, &DocumentMirror::changed, this, [this](const DocumentChange& change) {
+        if (breakpoints_ == nullptr || filePath_.isEmpty()) {
+            return;
+        }
+        const QList<int> lines = breakpoints_->lines(filePath_);
+        if (!lines.isEmpty()) {
+            const LineEdit edit{change.start.row, change.start.column, change.oldEnd.row, change.newEnd.row,
+                                change.removedText.isEmpty()};
+            breakpoints_->setLines(filePath_, shiftBreakpointLines(lines, edit));
+        }
+    });
+}
+
+void CodeEditor::toggleBreakpoint() {
+    if (breakpoints_ != nullptr && !filePath_.isEmpty()) {
+        breakpoints_->toggle(filePath_, textCursor().blockNumber());
+    }
+}
+
+void CodeEditor::lineNumberAreaPressed(QMouseEvent* event) {
+    if (event->button() != Qt::LeftButton || breakpoints_ == nullptr || filePath_.isEmpty()) {
+        return;
+    }
+    // 點在哪一行：從第一個可見區塊往下找 / Which line was clicked: walk down from the first visible block.
+    const int y = event->position().toPoint().y();
+    for (QTextBlock block = firstVisibleBlock(); block.isValid(); block = block.next()) {
+        const QRectF bounds = blockBoundingGeometry(block).translated(contentOffset());
+        if (bounds.top() > y) {
+            break;
+        }
+        if (block.isVisible() && y < bounds.bottom()) {
+            breakpoints_->toggle(filePath_, block.blockNumber());
+            return;
+        }
+    }
+}
+
+void CodeEditor::setExecutionLine(int line) {
+    if (executionLine_ != line) {
+        executionLine_ = line;
+        refreshExtraSelections();
     }
 }
 

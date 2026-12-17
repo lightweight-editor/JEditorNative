@@ -1,6 +1,8 @@
 # core：只依賴 QtCore，不碰畫面，可以單獨測試
 # core: QtCore only, no widgets, testable on its own.
 add_library(jeditor_core STATIC
+    core/BreakpointStore.cpp
+    core/DapClient.cpp
     core/FuzzyMatch.cpp
     core/JsonRpcFraming.cpp
     core/LanguageServers.cpp
@@ -45,6 +47,8 @@ target_link_libraries(jeditor_syntax PUBLIC jeditor_core Qt6::Gui tree_sitter PR
 add_library(jeditor_ui STATIC
     ui/Theme.cpp
     ui/CodeEditor.cpp
+    ui/DebugPanel.cpp
+    ui/DebugSession.cpp
     ui/EditorLsp.cpp
     ui/FindBar.cpp
     ui/QuickOpenDialog.cpp
@@ -57,6 +61,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowNavigation.cpp
     ui/MainWindowProject.cpp
     ui/ProjectView.cpp
+    ui/MainWindowDebug.cpp
     app/Application.cpp
 )
 target_link_libraries(jeditor_ui PUBLIC jeditor_syntax Qt6::Widgets)

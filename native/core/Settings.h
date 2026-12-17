@@ -27,6 +27,8 @@ inline constexpr char kProjectRoot[] = "root";
 inline constexpr char kProjectOpenFiles[] = "openFiles";
 inline constexpr char kProjectCurrentFile[] = "currentFile";
 inline constexpr char kProjectExcluded[] = "excluded";
+/// 每個專案的中斷點，放在 projectKey() 底下 / Each project's breakpoints, under projectKey().
+inline constexpr char kBreakpoints[] = "breakpoints";
 }  // namespace settings_keys
 
 /// 開啟專案的方式：每次詢問、一律在新視窗、一律在目前視窗。
@@ -42,6 +44,11 @@ std::unique_ptr<QSettings> openSettings();
 /// 使用者為某語言指定的伺服器指令，沒有指定時回傳空清單。
 /// The server command the user set for a language, or an empty list when there is none.
 QStringList serverOverride(const QSettings& settings, const QString& languageId);
+
+/// 某專案專屬設定的完整鍵："projects/<根目錄雜湊>/name"；路徑不直接當鍵，因為 INI 鍵不能含斜線。
+/// The full key of a project-specific setting, "projects/<root hash>/name"; the path itself cannot
+/// be the key because INI keys cannot hold slashes.
+QString projectKey(const QString& projectRoot, const QString& name);
 
 /// 把路徑加到最近開啟清單的最前面，去掉重複，最多保留 limit 個。
 /// Put a path at the front of a recent list, without duplicates, keeping at most limit entries.

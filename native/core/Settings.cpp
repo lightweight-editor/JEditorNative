@@ -27,6 +27,10 @@ QStringList serverOverride(const QSettings& settings, const QString& languageId)
     return QProcess::splitCommand(command);
 }
 
+QString projectKey(const QString& projectRoot, const QString& name) {
+    return projectGroup(projectRoot) + u'/' + name;
+}
+
 QStringList pushRecent(QStringList recent, const QString& path, int limit) {
     recent.removeAll(path);
     recent.prepend(path);

@@ -2,6 +2,7 @@
 
 #include "core/LspTypes.h"
 #include "core/NavigationHistory.h"
+#include "ui/DebugSession.h"
 
 #include <QHash>
 #include <QList>
@@ -22,7 +23,9 @@ class QTabWidget;
 
 namespace je {
 
+class BreakpointStore;
 class CodeEditor;
+class DebugPanel;
 class EditorLsp;
 class FileIndex;
 class FindBar;
@@ -165,6 +168,28 @@ private:
     QLabel* problemsLabel_ = nullptr;
     QLabel* memoryLabel_ = nullptr;
     QStringList recentFiles_;
+
+    // 除錯（MainWindowDebug.cpp）/ Debugging (MainWindowDebug.cpp).
+    void createDebugPanel();
+    void createDebugActions(QMenu* runMenu);
+    QString projectInterpreter() const;
+    void debugCurrentFile();
+    void startDebugging(const DebugLaunch& launch);
+    void onDebugFinished(bool failedToStart);
+    void installDebugpy(const DebugLaunch& launch);
+    void showExecutionLine(const QString& path, int line);
+    void updateDebugState();
+    void loadBreakpoints();
+    void saveBreakpoints();
+    BreakpointStore* breakpoints_ = nullptr;
+    DebugSession* debugSession_ = nullptr;
+    DebugPanel* debugPanel_ = nullptr;
+    DebugLaunch lastDebugLaunch_;
+    QList<QAction*> pausedActions_;
+    QAction* pauseAction_ = nullptr;
+    QAction* stopDebugAction_ = nullptr;
+    QString executionPath_;
+    int executionLine_ = -1;
 };
 
 }  // namespace je

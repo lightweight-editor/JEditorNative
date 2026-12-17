@@ -6,6 +6,7 @@
 #include "core/ProjectRoot.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
+#include "ui/DebugPanel.h"
 #include "ui/EditorLsp.h"
 #include "ui/FindBar.h"
 #include "ui/LocationsPanel.h"
@@ -129,6 +130,7 @@ void MainWindow::createDocks() {
     run_ = new RunPanel(this);
     search_ = new SearchPanel(fileIndex_, this);
     usages_ = new LocationsPanel(this);
+    createDebugPanel();
     log_ = new QPlainTextEdit(this);
     log_->setReadOnly(true);
     log_->setMaximumBlockCount(kLogLineLimit);
@@ -138,6 +140,7 @@ void MainWindow::createDocks() {
     bottomTabs_->addTab(run_, tr("Run"));
     bottomTabs_->addTab(search_, tr("Find"));
     bottomTabs_->addTab(usages_, tr("Usages"));
+    bottomTabs_->addTab(debugPanel_, tr("Debug"));
     bottomTabs_->addTab(log_, tr("Log"));
     bottomDock_ = new QDockWidget(tr("Tools"), this);
     bottomDock_->setObjectName("ToolsDock");
@@ -151,6 +154,7 @@ void MainWindow::createDocks() {
     connect(run_, &RunPanel::locationActivated, this, open);
     connect(search_, &SearchPanel::locationActivated, this, open);
     connect(usages_, &LocationsPanel::locationActivated, this, open);
+    connect(debugPanel_, &DebugPanel::locationActivated, this, open);
 }
 
 QAction* MainWindow::addAction(QMenu* menu, const QString& text, const QKeySequence& shortcut,
@@ -304,7 +308,11 @@ void MainWindow::createCodeMenus() {
 void MainWindow::createRunMenu() {
     QMenu* runMenu = menuBar()->addMenu(tr("R&un"));
     addAction(runMenu, tr("Run Current File"), QKeySequence(Qt::SHIFT | Qt::Key_F10), [this] { runCurrentFile(); });
-    addAction(runMenu, tr("Stop"), QKeySequence(Qt::CTRL | Qt::Key_F2), [this] { run_->stop(); });
+    addAction(runMenu, tr("Stop"), QKeySequence(Qt::CTRL | Qt::Key_F2), [this] {
+        run_->stop();
+        debugSession_->stop();
+    });
+    createDebugActions(runMenu);
     runMenu->addSeparator();
     addAction(runMenu, tr("Restart Language Servers"), QKeySequence(), [this] {
         lsp_->restartAll();
@@ -321,6 +329,7 @@ void MainWindow::createViewMenu() {
     view->addAction(projectToggle);
     addAction(view, tr("Find"), QKeySequence(Qt::ALT | Qt::Key_3), [this] { showBottomPanel(search_); });
     addAction(view, tr("Run"), QKeySequence(Qt::ALT | Qt::Key_4), [this] { showBottomPanel(run_); });
+    addAction(view, tr("Debug"), QKeySequence(Qt::ALT | Qt::Key_5), [this] { showBottomPanel(debugPanel_); });
     addAction(view, tr("Problems"), QKeySequence(Qt::ALT | Qt::Key_6), [this] { showBottomPanel(problems_); });
     addAction(view, tr("Usages"), QKeySequence(), [this] { showBottomPanel(usages_); });
     addAction(view, tr("Log"), QKeySequence(), [this] { showBottomPanel(log_); });
@@ -395,9 +404,12 @@ void MainWindow::openProject(const QString& root) {
     if (!projectRoot_.isEmpty()) {
         saveProjectSession();
     }
+    debugSession_->stop();
+    saveBreakpoints();
     closeTabs(editors());
     history_ = NavigationHistory();
     projectRoot_ = QDir::cleanPath(root);
+    loadBreakpoints();
     QDir::setCurrent(projectRoot_);
     lsp_->setProjectRoot(projectRoot_);
     const std::unique_ptr<QSettings> settings = openSettings();
@@ -462,6 +474,10 @@ CodeEditor* MainWindow::openFile(const QString& path) {
         delete editor;
         QMessageBox::warning(this, tr("Open File"), tr("Could not open %1: %2").arg(path, error));
         return nullptr;
+    }
+    editor->setBreakpointStore(breakpoints_);
+    if (pathKey(editor->filePath()) == pathKey(executionPath_)) {
+        editor->setExecutionLine(executionLine_);
     }
     auto* lsp = new EditorLsp(editor, lsp_);
     connect(lsp, &EditorLsp::locationRequested, this, &MainWindow::openLocation);
@@ -855,6 +871,7 @@ void MainWindow::saveSession() {
     settings->setValue(settings_keys::kWindowState, saveState());
     settings->setValue(settings_keys::kLastProject, projectRoot_);
     settings->setValue(settings_keys::kRecentFiles, recentFiles_);
+    saveBreakpoints();
     QStringList open;
     for (CodeEditor* editor : editors()) {
         if (!editor->filePath().isEmpty()) {

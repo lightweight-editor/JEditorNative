@@ -27,6 +27,8 @@ struct Theme {
     QColor warningUnderline;
     QColor infoUnderline;
     QColor accent;
+    QColor breakpoint;
+    QColor executionLine;
     TokenFormats tokens;
 };
 
