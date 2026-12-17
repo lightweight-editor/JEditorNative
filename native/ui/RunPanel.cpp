@@ -86,10 +86,17 @@ void RunConsole::clear() {
 
 ConsoleProcess* RunConsole::run(const RunCommand& command, RunOptions options) {
     delete process_;
-    command_ = command;
     output_->clear();
-    output_->appendText(QStringLiteral("%1 %2\n").arg(QDir::toNativeSeparators(command.program), command.arguments.join(u' ')));
+    const auto text = options.displayCommand.isEmpty()
+                          ? QStringLiteral("%1 %2").arg(QDir::toNativeSeparators(command.program), command.arguments.join(u' '))
+                          : options.displayCommand;
+    output_->appendText(text + u'\n');
     rerun_ = std::move(options.rerun);
+    openLocation_ = std::move(options.openLocation);
+    // 有專用的重跑程序時，不保留傳輸用的指令和參數。
+    // A custom rerun owns its launch. Do not retain the transport command or its arguments.
+    command_ = rerun_ ? RunCommand{} : command;
+    command_.workingDirectory = command.workingDirectory;
     process_ = new ConsoleProcess(command, this, std::move(options.directory));
     const auto title = options.title.isEmpty() ? QFileInfo(command.program).fileName() : options.title;
     const auto task = BackgroundTasks::instance().start(process_, tr("Run %1").arg(title),
@@ -158,11 +165,16 @@ bool RunConsole::jumpToLocation(const QString& line) {
         return false;
     }
     QString path = match.captured(1);
+    const int row = match.captured(2).toInt() - 1;
+    const int column = match.lastCapturedIndex() >= 3 ? std::max(0, match.captured(3).toInt() - 1) : 0;
+    if (openLocation_) {
+        openLocation_(path, row, column);
+        return true;
+    }
     if (QDir::isRelativePath(path)) {
         path = QDir(command_.workingDirectory).filePath(path);
     }
-    const int column = match.lastCapturedIndex() >= 3 ? std::max(0, match.captured(3).toInt() - 1) : 0;
-    emit locationActivated(path, match.captured(2).toInt() - 1, column);
+    emit locationActivated(path, row, column);
     return true;
 }
 

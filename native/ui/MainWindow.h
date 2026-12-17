@@ -328,6 +328,7 @@ private:
     void jumpToLastToolWindow();
     void toggleMaximizeToolWindow();
     void executeInPythonConsole();
+    void showRemoteHosts();
     void toggleTemporaryBreakpoint();
     void smartStepInto();
     void viewBreakpoints();

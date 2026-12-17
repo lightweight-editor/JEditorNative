@@ -20,6 +20,8 @@ struct RunOptions {
     QString title;
     std::function<void()> rerun;
     ConsoleDirectory directory;
+    QString displayCommand;
+    std::function<void(const QString&, int, int)> openLocation;
 };
 
 /// 一次執行的主控台：輸出（ANSI 顏色、\r 進度列）、標準輸入、重新執行與停止。
@@ -56,6 +58,7 @@ private:
     ConsoleProcess* process_ = nullptr;
     RunCommand command_;
     std::function<void()> rerun_;
+    std::function<void(const QString&, int, int)> openLocation_;
 };
 
 /// 執行面板：每個執行設定一個分頁，像 PyCharm 的 Run 工具視窗；同一設定再執行會先停掉上一次。

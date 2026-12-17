@@ -23,6 +23,7 @@
 #include "ui/DatabaseSettingsPage.h"
 #include "ui/EditorViewPage.h"
 #include "ui/InterpreterPage.h"
+#include "ui/RemoteHostsPanel.h"
 #include "ui/RemoteInterpretersPage.h"
 #include "ui/PluginSettingsPages.h"
 #include "ui/ProjectSettingsPages.h"
@@ -504,6 +505,9 @@ void MainWindow::showSettings(const QString& page) {
 void MainWindow::applySettings() {
     const std::unique_ptr<QSettings> settings = openSettings();
     applyKeymap();
+    if (auto* panel = findChild<RemoteHostsPanel*>()) {
+        panel->refreshProfiles(projectRoot_);
+    }
     if (auto* panel = findChild<DatabasePanel*>()) {
         panel->refreshSources();
     }
