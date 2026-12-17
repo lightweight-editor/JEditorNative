@@ -706,6 +706,7 @@
   "Line Separators": "行区切り文字",
   "Ln %1, Col %2": "%1 行、%2 列",
   "Loading %1%": "読み込み中 %1%",
+  "Loading bookmarks…": "ブックマークを読み込んでいます…",
   "Loading notebook…": "ノートブックを読み込んでいます…",
   "Loading usage previews…": "使用箇所のプレビューを読み込み中…",
   "Loading…": "読み込み中…",

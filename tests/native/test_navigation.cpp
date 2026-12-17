@@ -1,4 +1,5 @@
 #include "core/NavigationHistory.h"
+#include "core/NavigationPreview.h"
 #include "core/PathReference.h"
 #include "core/Settings.h"
 
@@ -26,6 +27,14 @@ class TestNavigation : public QObject {
     Q_OBJECT
 
 private slots:
+    void quickDefinitionOnlyIncludesTheRequestedBlock() {
+        const QString text = "one\r\nclass A:\r\n    def run(self):\r\n        text = 1\r\n\r\n        return text\r\n\r\n    def other(self):\r\n        pass\r\n";
+        QCOMPARE(je::definitionExcerpt(text, 2), QString("    def run(self):\n        text = 1\n\n        return text"));
+        QVERIFY(je::definitionExcerpt(text, -1).isEmpty());
+        QVERIFY(je::definitionExcerpt(text, 400).isEmpty());
+        QVERIFY(je::definitionExcerpt(QString(80000, 'x'), 0).size() < 600);
+    }
+
     void backAndForwardRetraceJumps() {
         je::NavigationHistory history;
         QVERIFY(!history.canGoBack());

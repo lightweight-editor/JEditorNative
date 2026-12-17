@@ -430,12 +430,17 @@ void NavigationActions::toggleNumberedBookmark(int number) {
             bookmarks->toggle(here.path, here.line);
         }
     }
+    saveMnemonics();
+    editor->gutter()->update();
+}
+
+void NavigationActions::saveMnemonics() {
     QStringList saved;
     for (auto it = mnemonics_.cbegin(); it != mnemonics_.cend(); ++it) {
         saved.append(QStringLiteral("%1\t%2\t%3").arg(it.key()).arg(it->line).arg(it->path));
     }
     openSettings()->setValue(projectKey(hooks_.projectRoot(), QLatin1StringView(kMnemonicsKey)), saved);
-    editor->gutter()->update();
+    refreshBookmarks();
 }
 
 void NavigationActions::goToNumberedBookmark(int number) {
@@ -468,6 +473,7 @@ void NavigationActions::toggleMnemonicBookmark() {
     if (BreakpointStore* bookmarks = hooks_.bookmarks(); bookmarks != nullptr && !bookmarks->contains(editor->filePath(), placeOf(editor).line)) {
         bookmarks->toggle(editor->filePath(), placeOf(editor).line);
     }
+    saveMnemonics();
     editor->gutter()->update();
 }
 

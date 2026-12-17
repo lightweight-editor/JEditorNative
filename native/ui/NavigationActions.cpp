@@ -13,6 +13,7 @@
 #include "ui/HierarchyPanel.h"
 #include "ui/MarkdownPane.h"
 #include "ui/MultiCursor.h"
+#include "ui/UsagePanel.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -32,6 +33,7 @@ constexpr int kDoubleShiftMs = 400;
 constexpr int kBookmarkCount = 10;
 constexpr char kMnemonicsKey[] = "mnemonicBookmarks";
 constexpr int kMaxFoldLevel = 5;
+constexpr int kBookmarkDelayMs = 180;
 
 Qt::Key digitKey(int number) {
     return static_cast<Qt::Key>(Qt::Key_0 + number);
@@ -207,11 +209,18 @@ void NavigationActions::addViewMenuActions(QMenu* view) {
     QAction* toggle = bookmarksDock_->toggleViewAction();
     toggle->setShortcut(QKeySequence(Qt::ALT | Qt::Key_2));
     view->addAction(toggle);
-    connect(toggle, &QAction::triggered, this, [this](bool shown) {
-        if (shown) {
-            bookmarksPanel_->refresh(hooks_.bookmarks(), mnemonics_);
-        }
-    });
+    bookmarkTimer_ = new QTimer(this);
+    bookmarkTimer_->setSingleShot(true);
+    bookmarkTimer_->setInterval(kBookmarkDelayMs);
+    connect(bookmarkTimer_, &QTimer::timeout, this, &NavigationActions::refreshBookmarks);
+    connect(bookmarksDock_, &QDockWidget::visibilityChanged, this, &NavigationActions::refreshBookmarks);
+    if (auto* store = hooks_.bookmarks ? hooks_.bookmarks() : nullptr) {
+        connect(store, &BreakpointStore::changed, this, [this] {
+            if (bookmarksDock_->isVisible()) {
+                bookmarkTimer_->start();
+            }
+        });
+    }
     add(view, tr("Show Main Menu"), QKeySequence(Qt::ALT | Qt::Key_Backslash), [this] {
         QMenuBar* bar = window_->menuBar();
         bar->show();
@@ -254,6 +263,10 @@ void NavigationActions::attachEditor(CodeEditor* editor) {
     // 最近編輯的位置與記號書籤都跟著文字移動 / Recent edits and mnemonic bookmarks follow the text.
     connect(editor->mirror(), &DocumentMirror::changed, this, [this, editor](const DocumentChange& change) {
         recent_.record({editor->filePath(), change.newEnd.row, change.newEnd.column}, true);
+        if (bookmarkTimer_ && bookmarksDock_->isVisible() && hooks_.bookmarks
+            && hooks_.bookmarks() && !hooks_.bookmarks()->lines(editor->filePath()).isEmpty()) {
+            bookmarkTimer_->start();
+        }
         const LineEdit edit{change.start.row, change.start.column, change.oldEnd.row, change.newEnd.row,
                             change.removedText.isEmpty()};
         for (auto it = mnemonics_.begin(); it != mnemonics_.end(); ++it) {
@@ -277,7 +290,16 @@ void NavigationActions::attachEditor(CodeEditor* editor) {
     });
 }
 
+void NavigationActions::refreshBookmarks() {
+    if (bookmarksDock_->isVisible() && hooks_.bookmarks) {
+        bookmarksPanel_->refresh(hooks_.bookmarks(), mnemonics_, usageBuffers(hooks_.editors()));
+    } else {
+        bookmarksPanel_->refresh(nullptr, {});
+    }
+}
+
 void NavigationActions::setProjectRoot(const QString& root) {
+    ++definitionRequest_;
     const std::unique_ptr<QSettings> settings = openSettings();
     mnemonics_.clear();
     for (const QString& entry : settings->value(projectKey(root, QLatin1StringView(kMnemonicsKey))).toStringList()) {
@@ -287,6 +309,7 @@ void NavigationActions::setProjectRoot(const QString& root) {
         }
     }
     symbols_->markStale();
+    refreshBookmarks();
 }
 
 void NavigationActions::onPathRenamed(const QString& oldPath, const QString& newPath) {

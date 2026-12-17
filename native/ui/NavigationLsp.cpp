@@ -9,6 +9,7 @@
 #include "core/EditorNavigation.h"
 #include "core/FileIndex.h"
 #include "core/LspNavigation.h"
+#include "core/NavigationPreview.h"
 #include "core/PathReference.h"
 #include "syntax/SyntaxNavigation.h"
 #include "syntax/SyntaxOutline.h"
@@ -21,7 +22,6 @@
 
 #include <QDialog>
 #include <QDir>
-#include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QJsonArray>
@@ -33,7 +33,6 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStatusBar>
-#include <QStringDecoder>
 #include <QTextBlock>
 #include <QToolTip>
 #include <QVBoxLayout>
@@ -45,16 +44,19 @@ namespace je {
 namespace {
 
 constexpr int kStatusMessageMs = 5000;
-constexpr int kQuickDefinitionLines = 25;
-constexpr qint64 kReadLimit = 4 * 1024 * 1024;
+struct DefinitionPreview {
+    LspLocation location;
+    QString text;
+};
 
-QString readText(const QString& path) {
-    QFile file(path);
-    if (file.size() > kReadLimit || !file.open(QIODevice::ReadOnly)) {
+DefinitionPreview resolveDefinition(const QJsonValue& result, const QHash<QString, QString>& buffers) {
+    const auto locations = parseLocations(result);
+    if (locations.isEmpty()) {
         return {};
     }
-    QString text = QStringDecoder(QStringDecoder::Utf8).decode(file.readAll());
-    return text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    const auto& location = locations.first();
+    const auto text = navigationText(location.path, buffers);
+    return {location, definitionExcerpt(text, location.range.start.line)};
 }
 
 QVariant locationData(const QString& path, const LspPosition& position) {
@@ -217,20 +219,44 @@ void NavigationActions::goToSuperMethod() {
     }
     const int basePosition = editor->positionAt({owner->position.line, static_cast<int>(open) + 1});
     const QString name = method->name;
-    lsp->sendRequest("textDocument/definition", lsp->textPositionParams(basePosition), "definitionProvider",
-                     [this, name](const QJsonValue& result) {
-                         const QList<LspLocation> bases = parseLocations(result);
-                         for (const LspLocation& base : bases) {
-                             for (const ProjectSymbol& symbol : scanPythonSymbols(readText(base.path), base.path)) {
-                                 if (symbol.name == name && symbol.line > base.range.start.line) {
-                                     hooks_.recordPlace();
-                                     hooks_.openLocation(base.path, {symbol.line, symbol.column});
-                                     return;
-                                 }
-                             }
-                         }
-                         window_->statusBar()->showMessage(tr("No super method found"), kStatusMessageMs);
-                     });
+    const auto current = navigationGuard(editor);
+    const auto receive = [this, current, name](const QJsonValue& result) {
+        if (!current()) {
+            return;
+        }
+        auto* watcher = new QFutureWatcher<LspLocation>(this);
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, current] {
+            watcher->deleteLater();
+            if (!current()) {
+                return;
+            }
+            const auto location = watcher->result();
+            if (location.path.isEmpty()) {
+                window_->statusBar()->showMessage(tr("No super method found"), kStatusMessageMs);
+                return;
+            }
+            hooks_.recordPlace();
+            hooks_.openLocation(location.path, location.range.start);
+        });
+        watcher->setFuture(QtConcurrent::run([result, name, buffers = usageBuffers(hooks_.editors())]() -> LspLocation {
+            for (const auto& base : parseLocations(result)) {
+                const auto source = navigationText(base.path, buffers);
+                const auto symbols = scanPythonSymbols(source, base.path);
+                QString baseName;
+                for (const auto& candidate : symbols) {
+                    if (candidate.line == base.range.start.line && isClassLikeKind(candidate.kind)) {
+                        baseName = candidate.container.isEmpty() ? candidate.name : candidate.container + u'.' + candidate.name;
+                    } else if (!baseName.isEmpty() && candidate.container == baseName && candidate.name == name) {
+                        return {base.path, {{candidate.line, candidate.column}, {candidate.line, candidate.column}}};
+                    }
+                }
+            }
+            return {};
+        }));
+    };
+    if (!lsp->sendRequest("textDocument/definition", lsp->textPositionParams(basePosition), "definitionProvider", receive)) {
+        window_->statusBar()->showMessage(tr("No super method found"), kStatusMessageMs);
+    }
 }
 
 void NavigationActions::goToTest() {
@@ -438,41 +464,61 @@ void NavigationActions::showTypeInfo() {
                      });
 }
 
+std::function<bool()> NavigationActions::navigationGuard(CodeEditor* editor) {
+    const auto revision = editor->textRevision();
+    const auto position = editor->textCursor().position();
+    return [this, guard = QPointer<NavigationActions>(this), source = QPointer<CodeEditor>(editor), revision, position,
+            path = editor->filePath(), request = ++definitionRequest_] {
+        return guard && source && request == definitionRequest_ && hooks_.currentEditor() == source
+               && revision == source->textRevision() && position == source->textCursor().position()
+               && source->filePath() == path;
+    };
+}
+
 void NavigationActions::showQuickDefinition() {
     CodeEditor* editor = hooks_.currentEditor();
     EditorLsp* lsp = currentLsp();
-    if (editor == nullptr || lsp == nullptr) {
+    if (!editor || !lsp) {
         return;
     }
-    const QPoint where = editor->viewport()->mapToGlobal(editor->cursorRect().bottomLeft());
-    const QFont font = editor->font();
-    lsp->sendRequest("textDocument/definition", lsp->textPositionParams(editor->textCursor().position()), "definitionProvider",
-                     [this, where, font](const QJsonValue& result) {
-                         const QList<LspLocation> locations = parseLocations(result);
-                         if (locations.isEmpty()) {
-                             window_->statusBar()->showMessage(tr("No definition found"), kStatusMessageMs);
-                             return;
-                         }
-                         const LspLocation location = locations.first();
-                         const QStringList lines = readText(location.path).split(u'\n');
-                         const auto block = indentedBlockLines(lines, location.range.start.line + 1);
-                         const int last = std::min(std::max(block.second, location.range.start.line),
-                                                   location.range.start.line + kQuickDefinitionLines);
-                         auto* popup = new QDialog(window_, Qt::Popup);
-                         popup->setAttribute(Qt::WA_DeleteOnClose);
-                         auto* view = new QPlainTextEdit(popup);
-                         view->setReadOnly(true);
-                         view->setFont(font);
-                         view->setLineWrapMode(QPlainTextEdit::NoWrap);
-                         view->setPlainText(lines.mid(location.range.start.line, last - location.range.start.line + 1).join(u'\n'));
-                         auto* layout = new QVBoxLayout(popup);
-                         layout->setContentsMargins(1, 1, 1, 1);
-                         layout->addWidget(view);
-                         popup->setWindowTitle(QStringLiteral("%1:%2").arg(QFileInfo(location.path).fileName()).arg(location.range.start.line + 1));
-                         popup->resize(window_->width() / 2, window_->height() / 3);
-                         popup->move(where);
-                         popup->show();
-                     });
+    const auto current = navigationGuard(editor);
+    const auto receive = [this, editor, current](const QJsonValue& result) {
+        if (!current()) {
+            return;
+        }
+        auto* watcher = new QFutureWatcher<DefinitionPreview>(this);
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, current, editor] {
+            watcher->deleteLater();
+            if (!current()) {
+                return;
+            }
+            const auto preview = watcher->result();
+            if (preview.text.isEmpty()) {
+                window_->statusBar()->showMessage(tr("No definition found"), kStatusMessageMs);
+                return;
+            }
+            auto* popup = new QDialog(window_, Qt::Popup);
+            popup->setAttribute(Qt::WA_DeleteOnClose);
+            auto* view = new QPlainTextEdit(popup);
+            view->setReadOnly(true);
+            view->setFont(editor->font());
+            view->setLineWrapMode(QPlainTextEdit::NoWrap);
+            view->setPlainText(preview.text);
+            auto* layout = new QVBoxLayout(popup);
+            layout->setContentsMargins(1, 1, 1, 1);
+            layout->addWidget(view);
+            popup->setWindowTitle(QStringLiteral("%1:%2").arg(QFileInfo(preview.location.path).fileName())
+                                      .arg(preview.location.range.start.line + 1));
+            popup->resize(window_->width() / 2, window_->height() / 3);
+            popup->move(editor->viewport()->mapToGlobal(editor->cursorRect().bottomLeft()));
+            popup->show();
+        });
+        watcher->setFuture(QtConcurrent::run(resolveDefinition, result, usageBuffers(hooks_.editors())));
+    };
+    if (!lsp->sendRequest("textDocument/definition", lsp->textPositionParams(editor->textCursor().position()),
+                          "definitionProvider", receive)) {
+        window_->statusBar()->showMessage(tr("The language server does not support this"), kStatusMessageMs);
+    }
 }
 
 void NavigationActions::showContextInfo() {

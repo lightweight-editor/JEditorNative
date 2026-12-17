@@ -1,4 +1,5 @@
 #include "core/BreakpointStore.h"
+#include "ui/BookmarksPanel.h"
 #include "ui/CodeEditor.h"
 #include "ui/FoldingController.h"
 #include "ui/MarkdownPane.h"
@@ -16,6 +17,8 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTextBlock>
+#include <QTreeView>
+#include <QAbstractItemModelTester>
 #include <QtTest>
 
 namespace {
@@ -113,6 +116,43 @@ private slots:
         // Bookmarks write the settings: the test uses its own folder and never touches the user's.
         QVERIFY(config_.isValid());
         qputenv("JEDITOR_CONFIG_DIR", config_.path().toUtf8());
+    }
+
+    void bookmarkLineReadsYieldToTheEventLoopAndDiscardStaleRows() {
+        QTemporaryDir dir;
+        je::BreakpointStore points;
+        const auto path = dir.filePath("one.txt");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("top\n");
+        file.write(QByteArray(25000, 'x'));
+        file.write("\nbottom\n");
+        file.close();
+        points.setLines(path, {0, 1});
+        je::BookmarksPanel panel;
+        auto* tree = panel.findChild<QTreeView*>();
+        QVERIFY(tree);
+        QAbstractItemModelTester tester(tree->model(), QAbstractItemModelTester::FailureReportingMode::QtTest);
+        panel.refresh(&points, {});
+        QCOMPARE(tree->model()->rowCount(), 0);
+        panel.refresh(nullptr, {});
+        points.setLines(path, {1, 2});
+        panel.refresh(&points, {{u'A', {path, 2, 0}}});
+        QTRY_COMPARE(tree->model()->rowCount(), 1);
+        const auto fileIndex = tree->model()->index(0, 0);
+        QCOMPARE(fileIndex.data().toString(), QString("one.txt"));
+        QCOMPARE(tree->model()->rowCount(fileIndex), 2);
+        QVERIFY(tree->model()->index(0, 0, fileIndex).data().toString().size() < 300);
+        const auto row = tree->model()->index(1, 0, fileIndex);
+        QCOMPARE(row.data().toString(), QString("[A] bottom"));
+        QSignalSpy opened(&panel, &je::BookmarksPanel::locationActivated);
+        emit tree->activated(row);
+        QCOMPARE(opened.size(), 1);
+        QCOMPARE(opened.first().at(0).toString(), path);
+        QCOMPARE(opened.first().at(1).toInt(), 2);
+        panel.refresh(&points, {}, {{je::pathKey(path), "open\nnew text\nthird"}});
+        QTRY_COMPARE(tree->model()->rowCount(), 1);
+        QCOMPARE(tree->model()->index(0, 0, tree->model()->index(0, 0)).data().toString(), QString("new text"));
     }
 
     void aSelectionDuringSearchNeverOpensAStaleRow() {

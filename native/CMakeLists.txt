@@ -16,6 +16,7 @@ add_library(jeditor_core STATIC
     core/FileIndex.cpp
     core/TextSearch.cpp
     core/UsageSearch.cpp
+    core/NavigationPreview.cpp
     core/Settings.cpp
     core/ProcessStats.cpp
     core/ProjectRoot.cpp

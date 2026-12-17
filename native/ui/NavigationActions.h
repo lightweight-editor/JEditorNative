@@ -91,6 +91,7 @@ private:
     void showUsagesPopup();
     void highlightUsagesInFile(bool sticky);
     void showTypeInfo();
+    std::function<bool()> navigationGuard(CodeEditor* editor);
     void showQuickDefinition();
     void showContextInfo();
 
@@ -119,6 +120,8 @@ private:
     void foldSelection();
     void foldRecursively(bool fold);
     void foldToLevel(int level, bool all);
+    void refreshBookmarks();
+    void saveMnemonics();
     void toggleNumberedBookmark(int number);
     void goToNumberedBookmark(int number);
     void toggleMnemonicBookmark();
@@ -138,6 +141,8 @@ private:
     int expansionStart_ = -1;
     int expansionEnd_ = -1;
     QPointer<CodeEditor> expansionEditor_;
+    QTimer* bookmarkTimer_ = nullptr;
+    quint64 definitionRequest_ = 0;
     QTimer* shiftTimer_;
     bool shiftArmed_ = false;
     int usageIndex_ = -1;

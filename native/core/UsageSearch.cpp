@@ -1,9 +1,9 @@
 #include "core/UsageSearch.h"
 
 #include "core/BackgroundTasks.h"
+#include "core/NavigationPreview.h"
 
 #include <QDir>
-#include <QFile>
 #include <QJsonArray>
 #include <QRegularExpression>
 #include <QtConcurrentRun>
@@ -16,7 +16,6 @@ namespace {
 
 constexpr int kMaxResults = 20000;
 constexpr int kPreviewCharacters = 200;
-constexpr qint64 kMaxSourceBytes = 4 * 1024 * 1024;
 
 UsageKind classify(QStringView line, const LocationItem& item) {
     // references 回應不含存取類型。只按該行可見的語法提示分類，位置仍以伺服器為準。
@@ -75,22 +74,6 @@ public:
 private:
     QList<std::pair<qsizetype, QString>> nesting_;
 };
-
-QString sourceFor(const UsageRequest& request, const QString& key, const QString& path) {
-    const auto buffer = request.buffers.constFind(key);
-    if (buffer != request.buffers.constEnd()) {
-        return *buffer;
-    }
-    QFile file(path);
-    if (file.size() > kMaxSourceBytes || !file.open(QIODevice::ReadOnly)) {
-        return {};
-    }
-    const QByteArray bytes = file.read(kMaxSourceBytes + 1);
-    if (bytes.size() > kMaxSourceBytes || bytes.contains('\0')) {
-        return {};
-    }
-    return QString::fromUtf8(bytes);
-}
 
 void fillPreviews(QList<LocationItem>& items, QList<int>& indices, const QString& source, const std::atomic_bool& cancel) {
     if (source.isEmpty() || indices.isEmpty()) {
@@ -185,7 +168,7 @@ UsageResults collectUsages(const UsageRequest& request, const std::atomic_bool& 
             return {};
         }
         const QString path = results.items.at(it.value().first()).path;
-        fillPreviews(results.items, it.value(), sourceFor(request, it.key(), path), cancel);
+        fillPreviews(results.items, it.value(), navigationText(path, request.buffers), cancel);
     }
     return results;
 }

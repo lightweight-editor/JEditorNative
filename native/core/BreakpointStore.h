@@ -57,6 +57,14 @@ class BreakpointStore : public QObject {
 public:
     explicit BreakpointStore(QObject* parent = nullptr);
 
+    /// 隱式共用的快照，讓工作執行緒能讀取標記，不必逐檔呼叫 GUI 物件。
+    /// Implicitly shared data allows a worker to resolve marks without querying the UI per file.
+    struct Snapshot {
+        QHash<QString, QList<int>> lines;
+        QHash<QString, QString> paths;
+    };
+    Snapshot snapshot() const { return {lines_, originalPaths_}; }
+
     QList<int> lines(const QString& path) const;
     bool contains(const QString& path, int line) const;
     void toggle(const QString& path, int line);
