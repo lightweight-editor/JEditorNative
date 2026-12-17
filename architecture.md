@@ -71,6 +71,13 @@ backend environment). `RunPanel` runs it in a tab per configuration with ANSI co
 handling and stdin; pytest configurations also feed `TestsPanel` through JUnit XML. Debugging maps the
 same configuration to a `DebugLaunch` for `DebugSession` (debugpy adapter over DAP, or attach).
 
+**Run and test output.** Each launch has its own `ConsoleProcess`. One Qt event loop outside the GUI
+handles command startup, input, exit, UTF-8 decoding, ANSI and progress lines for all consoles. A bounded
+queue retains recent output on overload and posts at most one wake-up. `ConsoleOutput` consumes small
+batches and limits visible history by characters as well as lines. Each test configuration has a separate
+tab and result file. Workers stream JUnit XML and filter all cases. The view inserts 128 tests at a time,
+in pages of 4,096. Services can stop one named run or test configuration without stopping another.
+
 **Terminal.** `TerminalPanel` starts shells lazily through `PtyProcess` (ConPTY, argument lists, the
 project's venv activated); a reader thread feeds `VtScreen`, and `TerminalWidget` repaints dirty rows
 on a coalescing timer.

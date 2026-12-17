@@ -1,13 +1,18 @@
 #include "ui/TestsPanel.h"
 
-#include "core/ProcessCleanup.h"
+#include "core/ConsoleProcess.h"
+#include "ui/ConsoleOutput.h"
 #include "ui/UiMetrics.h"
 
 #include "ui/Theme.h"
 
 #include <QCheckBox>
 #include <QDir>
-#include <QFile>
+#include <QFutureWatcher>
+#include <QStackedWidget>
+#include <QTabWidget>
+#include <QTimer>
+#include <QtConcurrentRun>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -19,7 +24,7 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
-#include <functional>
+#include <algorithm>
 
 namespace je {
 
@@ -30,6 +35,9 @@ constexpr int kNameColumn = 0;
 constexpr int kTimeColumn = 1;
 constexpr int kNameColumnWidth = 420;
 constexpr int kMillisecondsPerSecond = 1000;
+constexpr int kPageSize = 4096;
+constexpr int kBatchSize = 128;
+constexpr int kFilterDelayMs = 120;
 constexpr char kResultFile[] = "results.xml";
 
 QString outcomeMark(TestCaseResult::Outcome outcome) {
@@ -74,7 +82,7 @@ bool isProblem(TestCaseResult::Outcome outcome) {
 
 }  // namespace
 
-TestsPanel::TestsPanel(QWidget* parent)
+TestConsole::TestConsole(QWidget* parent)
     : QWidget(parent),
       runAllButton_(toolButton(this, tr("Run All"), tr("Run every test of the last run again"))),
       rerunFailedButton_(toolButton(this, tr("Rerun Failed"), tr("Run only the tests that failed"))),
@@ -84,32 +92,47 @@ TestsPanel::TestsPanel(QWidget* parent)
       showPassed_(new QCheckBox(tr("Show passed"), this)),
       summary_(new QLabel(this)),
       tree_(new QTreeWidget(this)),
-      details_(new QPlainTextEdit(this)) {
+      details_(new QPlainTextEdit(this)),
+      output_(new ConsoleOutput(this)),
+      stack_(new QStackedWidget(this)),
+      previous_(toolButton(this, QStringLiteral("‹"), tr("Previous page"))),
+      next_(toolButton(this, QStringLiteral("›"), tr("Next page"))),
+      pageLabel_(new QLabel(this)),
+      batch_(new QTimer(this)),
+      filterTimer_(new QTimer(this)) {
+    rerunFailedButton_->setObjectName(QStringLiteral("rerunFailed"));
+    tree_->setUniformRowHeights(true);
     tree_->setHeaderLabels({tr("Test"), tr("Time")});
     tree_->header()->resizeSection(kNameColumn, scaled(kNameColumnWidth));
     tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     details_->setReadOnly(true);
     details_->setFont(editorFont());
-    details_->setMaximumBlockCount(kMaxOutputLines);
     details_->setLineWrapMode(QPlainTextEdit::NoWrap);
     auto* splitter = new QSplitter(this);
     splitter->addWidget(tree_);
-    splitter->addWidget(details_);
+    stack_->addWidget(output_);
+    stack_->addWidget(details_);
+    splitter->addWidget(stack_);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     layout->addWidget(createToolbar());
     layout->addWidget(splitter, 1);
-    connect(tree_, &QTreeWidget::itemSelectionChanged, this, &TestsPanel::showDetails);
-    connect(tree_, &QTreeWidget::itemDoubleClicked, this, &TestsPanel::activate);
+    connect(tree_, &QTreeWidget::itemSelectionChanged, this, &TestConsole::showDetails);
+    connect(tree_, &QTreeWidget::itemDoubleClicked, this, &TestConsole::activate);
     connect(&ThemeManager::instance(), &ThemeManager::editorFontChanged, this, [this] { details_->setFont(editorFont()); });
 }
 
-TestsPanel::~TestsPanel() {
-    retireProcess(process_, this);
+TestConsole::~TestConsole() {
+    if (cancel_) {
+        cancel_->store(true);
+    }
+    if (cancelFilter_) {
+        cancelFilter_->store(true);
+    }
 }
 
-QWidget* TestsPanel::createToolbar() {
+QWidget* TestConsole::createToolbar() {
     auto* bar = new QWidget(this);
     auto* layout = new QHBoxLayout(bar);
     layout->setContentsMargins(4, 2, 4, 2);
@@ -123,63 +146,71 @@ QWidget* TestsPanel::createToolbar() {
     layout->addWidget(showPassed_);
     layout->addWidget(summary_);
     showPassed_->setChecked(true);
+    for (QWidget* widget : QList<QWidget*>{previous_, pageLabel_, next_}) {
+        widget->hide();
+        layout->addWidget(widget);
+    }
+    filterTimer_->setSingleShot(true);
+    filterTimer_->setInterval(kFilterDelayMs);
+    batch_->setInterval(1);
+    connect(batch_, &QTimer::timeout, this, &TestConsole::populateBatch);
+    connect(previous_, &QToolButton::clicked, this, [this] { showPage(page_ - 1); });
+    connect(next_, &QToolButton::clicked, this, [this] { showPage(page_ + 1); });
     connect(runAllButton_, &QToolButton::clicked, this, [this] { start(command_.arguments); });
-    connect(rerunFailedButton_, &QToolButton::clicked, this, &TestsPanel::rerunFailed);
-    connect(runSelectedButton_, &QToolButton::clicked, this, &TestsPanel::runSelected);
-    connect(stopButton_, &QToolButton::clicked, this, &TestsPanel::stop);
-    connect(filter_, &QLineEdit::textChanged, this, &TestsPanel::applyFilter);
-    connect(showPassed_, &QCheckBox::toggled, this, &TestsPanel::applyFilter);
+    connect(rerunFailedButton_, &QToolButton::clicked, this, &TestConsole::rerunFailed);
+    connect(runSelectedButton_, &QToolButton::clicked, this, &TestConsole::runSelected);
+    connect(stopButton_, &QToolButton::clicked, this, &TestConsole::stop);
+    connect(filter_, &QLineEdit::textChanged, filterTimer_, qOverload<>(&QTimer::start));
+    connect(filterTimer_, &QTimer::timeout, this, &TestConsole::applyFilter);
+    connect(showPassed_, &QCheckBox::toggled, this, &TestConsole::applyFilter);
     return bar;
 }
 
-bool TestsPanel::isRunning() const {
-    return process_ != nullptr && process_->state() != QProcess::NotRunning;
+bool TestConsole::isRunning() const {
+    return phase_ != Phase::Idle;
 }
 
-void TestsPanel::run(const QString& title, const RunCommand& command) {
-    if (isRunning()) {
-        return;
+void TestConsole::run(const RunCommand& command) {
+    if (!isRunning()) {
+        command_ = command;
+        start(command.arguments);
     }
-    title_ = title;
-    command_ = command;
-    start(command.arguments);
 }
 
-void TestsPanel::start(const QStringList& pytestArguments) {
+void TestConsole::start(const QStringList& pytestArguments) {
     if (isRunning() || command_.program.isEmpty()) {
         return;
     }
-    if (!directory_) {
-        directory_ = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/jeditor-tests-XXXXXX"));
+    if (cancelFilter_) {
+        cancelFilter_->store(true);
     }
-    const QString resultPath = directory_->filePath(QLatin1StringView(kResultFile));
-    QFile::remove(resultPath);
-    output_.clear();
-    details_->clear();
-    summary_->setText(tr("Running…"));
-    process_ = new QProcess(this);
-    process_->setProcessChannelMode(QProcess::MergedChannels);
-    QProcessEnvironment environment = command_.environment;
-    environment.insert("PYTHONUNBUFFERED", "1");
-    environment.insert("PYTHONIOENCODING", "utf-8");
-    process_->setProcessEnvironment(environment);
-    process_->setWorkingDirectory(command_.workingDirectory);
-    decoder_ = QStringDecoder(QStringDecoder::Utf8);
-    connect(process_, &QProcess::readyReadStandardOutput, this,
-            [this] { appendOutput(decoder_.decode(process_->readAllStandardOutput())); });
-    connect(process_, &QProcess::finished, this, &TestsPanel::onFinished);
-    connect(process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            appendOutput(process_->errorString());
-            onFinished(-1, QProcess::CrashExit);
-        }
-    });
-    const QStringList arguments = pytestArguments + junitArguments(resultPath);
-    appendOutput(QStringLiteral("%1 %2\n").arg(QDir::toNativeSeparators(command_.program), arguments.join(u' ')));
-    process_->start(command_.program, arguments);
-    if (!process_) {
+    filterTimer_->stop();
+    batch_->stop();
+    tree_->clear();
+    groups_.clear();
+    visible_.clear();
+    results_.clear();
+    totals_ = {};
+    previous_->hide();
+    next_->hide();
+    pageLabel_->hide();
+    directory_ = std::make_shared<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/jeditor-tests-XXXXXX"));
+    if (!directory_->isValid()) {
+        summary_->setText(directory_->errorString());
         return;
     }
+    const QString resultPath = directory_->filePath(QLatin1StringView(kResultFile));
+    output_->clear();
+    details_->clear();
+    stack_->setCurrentWidget(output_);
+    summary_->setText(tr("Running…"));
+    RunCommand command = command_;
+    command.arguments = pytestArguments + junitArguments(resultPath);
+    output_->appendText(QStringLiteral("%1 %2\n").arg(QDir::toNativeSeparators(command.program), command.arguments.join(u' ')));
+    phase_ = Phase::Executing;
+    process_ = new ConsoleProcess(command, this);
+    connect(process_, &ConsoleProcess::received, output_, &ConsoleOutput::appendBatch);
+    connect(process_, &ConsoleProcess::finished, this, &TestConsole::onFinished);
     for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_}) {
         button->setEnabled(false);
     }
@@ -187,17 +218,27 @@ void TestsPanel::start(const QStringList& pytestArguments) {
     emit runningChanged(true);
 }
 
-void TestsPanel::stop() {
-    if (isRunning()) {
-        process_->kill();
+void TestConsole::stop() {
+    if (process_) {
+        process_->stop();
+    } else if (isRunning()) {
+        if (cancel_) {
+            cancel_->store(true);
+            cancel_.reset();
+        }
+        if (cancelFilter_) {
+            cancelFilter_->store(true);
+        }
+        batch_->stop();
+        finish(tr("Stopped"));
     }
 }
 
-void TestsPanel::rerun() {
+void TestConsole::rerun() {
     start(command_.arguments);
 }
 
-void TestsPanel::rerunFailed() {
+void TestConsole::rerunFailed() {
     QStringList failed;
     for (const TestCaseResult& result : std::as_const(results_)) {
         if (isProblem(result.outcome)) {
@@ -209,14 +250,14 @@ void TestsPanel::rerunFailed() {
     }
 }
 
-void TestsPanel::runSelected() {
+void TestConsole::runSelected() {
     const QStringList selected = selectedNodeIds();
     if (!selected.isEmpty()) {
         start(pytestPrefix(command_.arguments) + selected);
     }
 }
 
-QStringList TestsPanel::selectedNodeIds() const {
+QStringList TestConsole::selectedNodeIds() const {
     // 選了檔案或類別時跑它底下的全部 / Selecting a file or class runs everything under it.
     QStringList ids;
     for (QTreeWidgetItem* item : tree_->selectedItems()) {
@@ -228,57 +269,126 @@ QStringList TestsPanel::selectedNodeIds() const {
     return ids;
 }
 
-void TestsPanel::appendOutput(const QString& text) {
-    output_ += text;
-    if (tree_->selectedItems().isEmpty()) {
-        details_->moveCursor(QTextCursor::End);
-        details_->insertPlainText(text);
-    }
-}
-
-void TestsPanel::onFinished(int exitCode, QProcess::ExitStatus status) {
+void TestConsole::onFinished(int exitCode, bool crashed, const QString& launchError) {
     process_->deleteLater();
     process_ = nullptr;
-    QFile file(directory_->filePath(QLatin1StringView(kResultFile)));
-    results_ = file.open(QIODevice::ReadOnly) ? parseJUnitXml(file.readAll()) : QList<TestCaseResult>();
-    populate();
-    const TestRunSummary summary = summarize(results_);
-    QString text = tr("%1 passed, %2 failed, %3 errors, %4 skipped in %5 s")
-                       .arg(summary.passed)
-                       .arg(summary.failed)
-                       .arg(summary.errors)
-                       .arg(summary.skipped)
-                       .arg(summary.seconds, 0, 'f', 2);
-    if (results_.isEmpty()) {
-        text = status == QProcess::CrashExit ? tr("Stopped") : tr("No test results (exit code %1)").arg(exitCode);
+    if (crashed) {
+        if (!launchError.isEmpty()) {
+            output_->appendText(launchError, true);
+        }
+        finish(tr("Stopped"));
+        return;
     }
+    phase_ = Phase::LoadingReport;
+    summary_->setText(tr("Reading results…"));
+    cancel_ = std::make_shared<std::atomic_bool>(false);
+    auto* watcher = new QFutureWatcher<TestReport>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel = cancel_, exitCode] {
+        watcher->deleteLater();
+        if (cancel->load()) {
+            return;
+        }
+        cancel_.reset();
+        const auto report = watcher->result();
+        if (report.state == TestReport::State::TooLarge) {
+            finish(tr("Test report exceeds the preview limit"));
+        } else if (report.state == TestReport::State::Invalid) {
+            finish(tr("Incomplete or invalid test report"));
+        } else if (report.cases.isEmpty()) {
+            finish(tr("No test results (exit code %1)").arg(exitCode));
+        } else {
+            phase_ = Phase::Displaying;
+            results_ = report.cases;
+            totals_ = report.summary;
+            reportText_ = tr("%1 passed, %2 failed, %3 errors, %4 skipped in %5 s")
+                              .arg(totals_.passed).arg(totals_.failed).arg(totals_.errors).arg(totals_.skipped)
+                              .arg(totals_.seconds, 0, 'f', 2);
+            applyFilter();
+        }
+    });
+    watcher->setFuture(QtConcurrent::run([directory = directory_, cancel = cancel_] {
+        return readTestReport(directory->filePath(QLatin1StringView(kResultFile)), *cancel);
+    }));
+}
+
+void TestConsole::finish(const QString& text) {
+    phase_ = Phase::Idle;
     summary_->setText(text);
     runAllButton_->setEnabled(true);
-    rerunFailedButton_->setEnabled(summary.failed + summary.errors > 0);
+    rerunFailedButton_->setEnabled(totals_.failed + totals_.errors > 0);
     runSelectedButton_->setEnabled(!results_.isEmpty());
     stopButton_->setEnabled(false);
     emit runningChanged(false);
 }
 
-QTreeWidgetItem* TestsPanel::groupItem(QTreeWidgetItem* parent, const QString& text) {
-    for (int i = 0; i < parent->childCount(); ++i) {
-        if (parent->child(i)->text(kNameColumn) == text) {
-            return parent->child(i);
-        }
+void TestConsole::applyFilter() {
+    if (results_.isEmpty()) {
+        return;
     }
-    return new QTreeWidgetItem(parent, {text});
+    filterTimer_->stop();
+    batch_->stop();
+    if (cancelFilter_) {
+        cancelFilter_->store(true);
+    }
+    cancelFilter_ = std::make_shared<std::atomic_bool>(false);
+    auto* watcher = new QFutureWatcher<QList<int>>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel = cancelFilter_] {
+        watcher->deleteLater();
+        if (!cancel->load()) {
+            cancelFilter_.reset();
+            visible_ = watcher->result();
+            showPage(0);
+        }
+    });
+    watcher->setFuture(QtConcurrent::run([results = results_, text = filter_->text().trimmed(),
+                                          passed = showPassed_->isChecked(), cancel = cancelFilter_] {
+        QList<int> indices;
+        for (int i = 0; i < results.size() && !cancel->load(std::memory_order_relaxed); ++i) {
+            const auto& result = results.at(i);
+            if ((passed || result.outcome != TestCaseResult::Outcome::Passed)
+                && (text.isEmpty() || result.nodeId.contains(text, Qt::CaseInsensitive))) {
+                indices.append(i);
+            }
+        }
+        return indices;
+    }));
 }
 
-void TestsPanel::populate() {
+void TestConsole::showPage(int page) {
+    batch_->stop();
+    groups_.clear();
     tree_->clear();
+    const int pages = std::max(1, (static_cast<int>(visible_.size()) + kPageSize - 1) / kPageSize);
+    page_ = std::clamp(page, 0, pages - 1);
+    previous_->setEnabled(page_ > 0);
+    next_->setEnabled(page_ + 1 < pages);
+    pageLabel_->setText(QStringLiteral("%1 / %2").arg(page_ + 1).arg(pages));
+    previous_->setVisible(pages > 1);
+    next_->setVisible(pages > 1);
+    pageLabel_->setVisible(pages > 1);
+    inserted_ = page_ * kPageSize;
+    batch_->start();
+}
+
+void TestConsole::populateBatch() {
     QTreeWidgetItem* root = tree_->invisibleRootItem();
-    for (int i = 0; i < results_.size(); ++i) {
-        const TestCaseResult& result = results_[i];
-        QTreeWidgetItem* parent = groupItem(root, result.file);
-        parent->setData(kNameColumn, kResultRole, result.file);
+    const int end = std::min((page_ + 1) * kPageSize, static_cast<int>(visible_.size()));
+    const int limit = std::min(inserted_ + kBatchSize, end);
+    const auto group = [this](QTreeWidgetItem* parent, const QString& name, const QString& id) {
+        auto*& item = groups_[id];
+        if (!item) {
+            item = new QTreeWidgetItem(parent, {name});
+            item->setData(kNameColumn, kResultRole, id);
+            item->setExpanded(true);
+        }
+        return item;
+    };
+    while (inserted_ < limit) {
+        const int i = visible_.at(inserted_++);
+        const auto& result = results_.at(i);
+        QTreeWidgetItem* parent = group(root, result.file, result.file);
         if (!result.className.isEmpty()) {
-            parent = groupItem(parent, result.className);
-            parent->setData(kNameColumn, kResultRole, result.file + QStringLiteral("::") + result.className);
+            parent = group(parent, result.className, result.file + QStringLiteral("::") + result.className);
         }
         auto* item = new QTreeWidgetItem(parent, {outcomeMark(result.outcome) + u' ' + result.name,
                                                   QStringLiteral("%1 ms").arg(qRound(result.seconds * kMillisecondsPerSecond))});
@@ -290,43 +400,22 @@ void TestsPanel::populate() {
             up->setForeground(kNameColumn, outcomeColour(result.outcome));
         }
     }
-    tree_->expandAll();
-    applyFilter();
-}
-
-void TestsPanel::applyFilter() {
-    const QString text = filter_->text().trimmed();
-    const bool passed = showPassed_->isChecked();
-    // 由下往上：測試依條件顯示，群組在有任何可見子項時顯示
-    // Bottom up: tests show by the conditions; groups show when any child is visible.
-    std::function<bool(QTreeWidgetItem*)> visit = [&](QTreeWidgetItem* item) {
-        const QVariant index = item->data(kTimeColumn, kResultRole);
-        bool visible = false;
-        if (index.isValid()) {
-            const TestCaseResult& result = results_[index.toInt()];
-            visible = (passed || result.outcome != TestCaseResult::Outcome::Passed)
-                      && (text.isEmpty() || result.nodeId.contains(text, Qt::CaseInsensitive));
-        } else {
-            for (int i = 0; i < item->childCount(); ++i) {
-                visible = visit(item->child(i)) || visible;
-            }
+    if (inserted_ == end) {
+        batch_->stop();
+        if (phase_ == Phase::Displaying) {
+            finish(reportText_);
         }
-        item->setHidden(!visible);
-        return visible;
-    };
-    for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
-        visit(tree_->topLevelItem(i));
     }
 }
 
-void TestsPanel::showDetails() {
+void TestConsole::showDetails() {
     const QList<QTreeWidgetItem*> selected = tree_->selectedItems();
     const QVariant index = selected.isEmpty() ? QVariant() : selected.first()->data(kTimeColumn, kResultRole);
     if (!index.isValid()) {
-        details_->setPlainText(output_);
+        stack_->setCurrentWidget(output_);
         return;
     }
-    const TestCaseResult& result = results_[index.toInt()];
+    const TestCaseResult& result = results_.at(index.toInt());
     QString text = result.nodeId + u'\n';
     if (!result.message.isEmpty()) {
         text += u'\n' + result.message + u'\n';
@@ -335,13 +424,14 @@ void TestsPanel::showDetails() {
         text += u'\n' + result.details;
     }
     details_->setPlainText(text);
+    stack_->setCurrentWidget(details_);
 }
 
-QString TestsPanel::absolutePath(const QString& path) const {
+QString TestConsole::absolutePath(const QString& path) const {
     return QDir::isAbsolutePath(path) ? path : QDir(command_.workingDirectory).filePath(path);
 }
 
-void TestsPanel::activate(QTreeWidgetItem* item) {
+void TestConsole::activate(QTreeWidgetItem* item) {
     const QVariant index = item->data(kTimeColumn, kResultRole);
     if (!index.isValid()) {
         const QString file = item->data(kNameColumn, kResultRole).toString().section(QStringLiteral("::"), 0, 0);
@@ -350,13 +440,93 @@ void TestsPanel::activate(QTreeWidgetItem* item) {
         }
         return;
     }
-    const TestCaseResult& result = results_[index.toInt()];
+    const TestCaseResult& result = results_.at(index.toInt());
     // 失敗的測試跳到出錯的那一行，其他跳到測試的定義 / A failure jumps to the failing line, others to the definition.
     if (const auto location = failureLocation(result.details); location && isProblem(result.outcome)) {
         emit locationActivated(absolutePath(location->first), location->second, 0);
         return;
     }
     emit locationActivated(absolutePath(result.file), std::max(0, result.line), 0);
+}
+
+TestsPanel::TestsPanel(QWidget* parent) : QWidget(parent), tabs_(new QTabWidget(this)) {
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(tabs_);
+    tabs_->setDocumentMode(true);
+    tabs_->setTabBarAutoHide(true);
+    tabs_->setTabsClosable(true);
+    tabs_->setMovable(true);
+    addConsole({});
+    connect(tabs_, &QTabWidget::tabCloseRequested, this, [this](int index) {
+        QWidget* console = tabs_->widget(index);
+        tabs_->removeTab(index);
+        delete console;
+        if (tabs_->count() == 0) {
+            addConsole({});
+        }
+        emit runningChanged(isRunning());
+    });
+}
+
+TestConsole* TestsPanel::addConsole(const QString& title) {
+    auto* console = new TestConsole(tabs_);
+    tabs_->addTab(console, title);
+    connect(console, &TestConsole::locationActivated, this, &TestsPanel::locationActivated);
+    connect(console, &TestConsole::runningChanged, this, [this] { emit runningChanged(isRunning()); });
+    return console;
+}
+
+void TestsPanel::run(const QString& title, const RunCommand& command) {
+    const QString name = title.isEmpty() ? command.program : title;
+    TestConsole* console = nullptr;
+    for (int i = 0; i < tabs_->count(); ++i) {
+        if (tabs_->tabText(i) == name || tabs_->tabText(i).isEmpty()) {
+            console = static_cast<TestConsole*>(tabs_->widget(i));
+            tabs_->setTabText(i, name);
+            break;
+        }
+    }
+    if (!console) {
+        console = addConsole(name);
+    }
+    tabs_->setCurrentWidget(console);
+    console->run(command);
+}
+
+QStringList TestsPanel::runningTitles() const {
+    QStringList titles;
+    for (int i = 0; i < tabs_->count(); ++i) {
+        if (static_cast<TestConsole*>(tabs_->widget(i))->isRunning()) {
+            titles.append(tabs_->tabText(i));
+        }
+    }
+    return titles;
+}
+
+bool TestsPanel::isRunning() const {
+    return !runningTitles().isEmpty();
+}
+
+void TestsPanel::stopTitled(const QString& title) {
+    for (int i = 0; i < tabs_->count(); ++i) {
+        if (tabs_->tabText(i) == title) {
+            static_cast<TestConsole*>(tabs_->widget(i))->stop();
+            return;
+        }
+    }
+}
+
+void TestsPanel::stop() {
+    for (const QString& title : runningTitles()) {
+        stopTitled(title);
+    }
+}
+
+void TestsPanel::rerun() {
+    if (auto* console = qobject_cast<TestConsole*>(tabs_->currentWidget())) {
+        console->rerun();
+    }
 }
 
 }  // namespace je

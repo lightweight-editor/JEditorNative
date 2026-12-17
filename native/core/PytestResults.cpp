@@ -1,5 +1,6 @@
 #include "core/PytestResults.h"
 
+#include <QFile>
 #include <QRegularExpression>
 #include <QXmlStreamReader>
 
@@ -8,6 +9,11 @@
 namespace je {
 
 namespace {
+
+constexpr qint64 kReportBytes = 64 * 1024 * 1024;
+constexpr int kMaxCases = 100000;
+constexpr qsizetype kMaxDetails = 32768;
+constexpr qsizetype kMaxCharacters = 16 * 1024 * 1024;
 
 // pytest 的 classname 是「模組路徑.類別」：去掉由檔名推出的模組部分，剩下的就是類別
 // pytest's classname is "module.path.Class": drop the module part implied by the file and the class remains.
@@ -73,7 +79,51 @@ QList<TestCaseResult> parseJUnitXml(const QByteArray& xml) {
             results.append(readTestCase(reader));
         }
     }
-    return results;
+    return reader.hasError() ? QList<TestCaseResult>{} : results;
+}
+
+TestReport readTestReport(const QString& path, const std::atomic_bool& cancel) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    using State = TestReport::State;
+    if (file.size() > kReportBytes) {
+        return {State::TooLarge, {}, {}};
+    }
+    TestReport report;
+    QXmlStreamReader reader(&file);
+    qsizetype characters = 0;
+    while (!reader.atEnd()) {
+        if (cancel.load(std::memory_order_relaxed)) {
+            return {State::Cancelled, {}, {}};
+        }
+        reader.readNext();
+        if (reader.isDTD()) {
+            return {State::Invalid, {}, {}};
+        }
+        if (reader.isStartElement() && reader.name() == QStringLiteral("testcase")) {
+            auto test = readTestCase(reader);
+            if (test.details.size() > kMaxDetails) {
+                test.details = QStringLiteral("…") + test.details.right(kMaxDetails);
+            }
+            if (test.message.size() > kMaxDetails) {
+                test.message = test.message.left(kMaxDetails) + QStringLiteral("…");
+            }
+            characters += test.nodeId.size() + test.file.size() + test.name.size() + test.className.size()
+                          + test.message.size() + test.details.size();
+            if (report.cases.size() >= kMaxCases || characters > kMaxCharacters || test.nodeId.size() > kMaxDetails) {
+                return {State::TooLarge, {}, {}};
+            }
+            report.cases.append(std::move(test));
+        }
+    }
+    if (reader.hasError()) {
+        return {State::Invalid, {}, {}};
+    }
+    report.summary = summarize(report.cases);
+    report.state = State::Complete;
+    return report;
 }
 
 TestRunSummary summarize(const QList<TestCaseResult>& results) {

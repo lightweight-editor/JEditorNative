@@ -23,6 +23,27 @@ class TestPytestResults : public QObject {
     Q_OBJECT
 
 private slots:
+    void streamedReportsHandleCancellationInvalidXmlAndLongFailures() {
+        QTemporaryFile report;
+        QVERIFY(report.open());
+        QVERIFY(report.write("<testsuite><testcase name='a'><failure>") > 0);
+        QVERIFY(report.write(QByteArray(100000, 'x')) > 0);
+        QVERIFY(report.write("test.py:32: Error</failure></testcase></testsuite>") > 0);
+        QVERIFY(report.flush());
+        std::atomic_bool cancel{true};
+        using State = je::TestReport::State;
+        QCOMPARE(je::readTestReport(report.fileName(), cancel).state, State::Cancelled);
+        cancel.store(false);
+        const auto read = je::readTestReport(report.fileName(), cancel);
+        QCOMPARE(read.state, State::Complete);
+        QCOMPARE(read.summary.failed, 1);
+        QVERIFY(read.cases.first().details.endsWith("test.py:32: Error"));
+        QVERIFY(read.cases.first().details.size() < 40000);
+        QVERIFY(report.resize(50));
+        QVERIFY(report.flush());
+        QCOMPARE(je::readTestReport(report.fileName(), cancel).state, State::Invalid);
+    }
+
     void junitXmlBecomesResultsWithNodeIds() {
         const QList<je::TestCaseResult> results = je::parseJUnitXml(kXml);
         QCOMPARE(results.size(), 4);

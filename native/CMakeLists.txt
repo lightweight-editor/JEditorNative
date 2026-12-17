@@ -24,6 +24,7 @@ add_library(jeditor_core STATIC
     core/GitGraph.cpp
     core/LocalHistory.cpp
     core/ConsoleInput.cpp
+    core/ConsoleProcess.cpp
     core/ProcessList.cpp
     core/TestRunnerScript.cpp
     core/Notebook.cpp
@@ -117,6 +118,7 @@ add_library(jeditor_ui STATIC
     ui/QuickOpenDialog.cpp
     ui/ProblemsPanel.cpp
     ui/RunPanel.cpp
+    ui/ConsoleOutput.cpp
     ui/SearchPanel.cpp
     ui/LocationsPanel.cpp
     ui/TerminalWidget.cpp

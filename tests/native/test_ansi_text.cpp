@@ -6,6 +6,14 @@ class TestAnsiText : public QObject {
     Q_OBJECT
 
 private slots:
+    void brokenWindowTitleCannotSwallowSubsequentOutputIndefinitely() {
+        je::AnsiParser parser;
+        parser.feed(QStringLiteral("\x1b]0;") + QString(8192, u'x'));
+        const auto output = parser.feed(QStringLiteral("still here"));
+        QCOMPARE(output.size(), 1);
+        QCOMPARE(output.first().text, QStringLiteral("still here"));
+    }
+
     void sgrColoursAndResetsSplitTheText() {
         je::AnsiParser parser;
         const QList<je::AnsiSpan> spans = parser.feed("ok \x1b[1;31mFAIL\x1b[0m done");

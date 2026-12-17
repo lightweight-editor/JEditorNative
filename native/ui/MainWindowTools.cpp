@@ -364,8 +364,8 @@ void MainWindow::stopBackgroundProcesses() {
     for (const QString& title : run_->runningTitles()) {
         menu.addAction(tr("Run: %1").arg(title), this, [this, title] { run_->stopTitled(title); });
     }
-    if (tests_->isRunning()) {
-        menu.addAction(tr("Tests"), this, [this] { tests_->stop(); });
+    for (const QString& title : tests_->runningTitles()) {
+        menu.addAction(tr("Tests: %1").arg(title), this, [this, title] { tests_->stopTitled(title); });
     }
     if (debugSession_->isActive()) {
         menu.addAction(tr("Debug session"), this, [this] { debugSession_->stop(); });

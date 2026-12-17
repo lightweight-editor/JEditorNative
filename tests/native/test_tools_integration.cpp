@@ -3,17 +3,20 @@
 #include "core/GitParse.h"
 #include "core/GitRepository.h"
 #include "core/RunConfig.h"
+#include "ui/RunPanel.h"
 #include "ui/TestsPanel.h"
 
 #include <QFile>
 #include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QProcess>
+#include <QTimer>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QTreeWidget>
-#include "ui/RunPanel.h"
 #include <QtTest>
 
 namespace {
@@ -94,6 +97,93 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!second.isRunning(), kTimeoutMs);
     }
 
+    void runOutputSurvivesFloodsWithoutAnUnlimitedSingleLine() {
+        QTemporaryDir dir;
+        je::RunCommand command;
+        command.program = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QVERIFY(QFileInfo::exists(command.program));
+        command.workingDirectory = dir.path();
+        command.environment = QProcessEnvironment::systemEnvironment();
+        command.arguments = {"-I", "-c", "print('x' * 720000);print('10%\\r100%');print('\\x1b[31mfinal\\x1b[0m')"};
+        je::RunConsole console;
+        auto* output = console.findChild<QPlainTextEdit*>();
+        console.run(command);
+        QTRY_VERIFY_WITH_TIMEOUT(!console.isRunning(), kTimeoutMs);
+        const QString text = output->toPlainText();
+        QVERIFY(text.contains("100%\nfinal\n"));
+        QVERIFY(!text.contains(QChar(0x1b)));
+        QVERIFY(text.size() < 600000);
+    }
+
+    void runHandlesSplitUtf8AndInputWhileAnotherConsoleIsBusy() {
+        QTemporaryDir dir;
+        je::RunCommand command;
+        command.program = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QVERIFY(QFileInfo::exists(command.program));
+        command.workingDirectory = dir.path();
+        command.environment = QProcessEnvironment::systemEnvironment();
+        command.arguments = {"-I", "-c", "import os,time; os.write(1, b'\\xe9'); time.sleep(.05); "
+                                          "os.write(1, b'\\x9b\\xaa\\n');print('read:',input())"};
+        je::RunConsole console;
+        je::RunConsole other;
+        console.run(command);
+        other.run(command);
+        auto* output = console.findChild<QPlainTextEdit*>();
+        QTRY_VERIFY_WITH_TIMEOUT(output->toPlainText().contains("雪"), kTimeoutMs);
+        auto* line = console.findChild<QLineEdit*>();
+        line->setText("active");
+        emit line->returnPressed();
+        QTRY_VERIFY_WITH_TIMEOUT(!console.isRunning(), kTimeoutMs);
+        QVERIFY(output->toPlainText().contains("read: active"));
+        QVERIFY(other.isRunning());
+        other.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(!other.isRunning(), kTimeoutMs);
+    }
+
+    void twoTestConfigurationsCanBeStoppedIndependently() {
+        QTemporaryDir dir;
+        je::RunCommand command;
+        command.program = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QVERIFY(QFileInfo::exists(command.program));
+        command.workingDirectory = dir.path();
+        command.environment = QProcessEnvironment::systemEnvironment();
+        command.arguments = {"-I", "-c", "import time; time.sleep(30)"};
+        je::TestsPanel panel;
+        panel.run("first", command);
+        panel.run("second", command);
+        panel.run("first", command);
+        QCOMPARE(panel.runningTitles(), (QStringList{"first", "second"}));
+        panel.stopTitled("first");
+        QTRY_COMPARE_WITH_TIMEOUT(panel.runningTitles(), QStringList{"second"}, kTimeoutMs);
+        panel.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+    }
+
+    void largeTestTreeYieldsBetweenBatches() {
+        QTemporaryDir dir;
+        je::RunCommand command;
+        command.program = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QVERIFY(QFileInfo::exists(command.program));
+        command.workingDirectory = dir.path();
+        command.environment = QProcessEnvironment::systemEnvironment();
+        command.arguments = {"-I", "-c", "import pathlib,sys\n"
+                                          "p=next(a.split('=',1)[1] for a in sys.argv if a.startswith('--junitxml='))\n"
+                                          "pathlib.Path(p).write_text('<testsuite>'+''.join("
+                                          "'<testcase file=\"test.py\" name=\"test_%d\"/>'%i for i in range(4000))"
+                                          "+'</testsuite>')"};
+        je::TestsPanel panel;
+        auto* tree = panel.findChild<QTreeWidget*>();
+        int seenBetween = -1;
+        connect(tree->model(), &QAbstractItemModel::rowsInserted, &panel, [&] {
+            QTimer::singleShot(0, &panel, [&] { seenBetween = countLeaves(tree->invisibleRootItem()); });
+        }, Qt::SingleShotConnection);
+        QSignalSpy states(&panel, &je::TestsPanel::runningChanged);
+        panel.run("batch", command);
+        QTRY_VERIFY_WITH_TIMEOUT(states.size() >= 2, kTimeoutMs);
+        QCOMPARE(countLeaves(tree->invisibleRootItem()), 4000);
+        QVERIFY(seenBetween > 0 && seenBetween < 4000);
+    }
+
     void pytestResultsFillTheTreeAndFailuresRerun() {
         const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
         QProcess probe;
@@ -122,7 +212,8 @@ private slots:
                                             [](QLabel* label) { return label->text().startsWith("2 passed, 1 failed"); });
         QVERIFY(summarised);
         // 只重跑失敗的那一個 / Only the failing one runs again.
-        auto* rerun = panel.findChildren<QToolButton*>().at(1);
+        auto* rerun = panel.findChild<QToolButton*>("rerunFailed");
+        QVERIFY(rerun);
         QVERIFY(rerun->isEnabled());
         rerun->click();
         QVERIFY(QTest::qWaitFor([&] { return running.size() >= 4; }, kTimeoutMs));

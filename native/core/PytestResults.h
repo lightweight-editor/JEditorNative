@@ -5,6 +5,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <atomic>
 #include <optional>
 
 namespace je {
@@ -40,6 +41,17 @@ struct TestRunSummary {
 /// 解析 pytest 以 `-o junit_family=xunit1` 寫出的 JUnit XML（帶有 file 與 line 屬性）。
 /// Parse the JUnit XML pytest writes with `-o junit_family=xunit1`, which carries file and line attributes.
 QList<TestCaseResult> parseJUnitXml(const QByteArray& xml);
+
+/// 讀取大型報告時直接串流 XML，切勿把不完整的報告當成通過的測試。
+/// Stream large XML reports. Never present a partial report as a successful test run.
+struct TestReport {
+    enum class State { Complete, Unavailable, Invalid, TooLarge, Cancelled };
+    State state = State::Unavailable;
+    QList<TestCaseResult> cases;
+    TestRunSummary summary;
+};
+
+TestReport readTestReport(const QString& path, const std::atomic_bool& cancel);
 
 TestRunSummary summarize(const QList<TestCaseResult>& results);
 

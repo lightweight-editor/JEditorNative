@@ -1,6 +1,7 @@
 #include "ui/RunPanel.h"
 
-#include "core/ProcessCleanup.h"
+#include "core/ConsoleProcess.h"
+#include "ui/ConsoleOutput.h"
 
 #include "ui/Theme.h"
 #include "ui/TestsPanel.h"
@@ -17,7 +18,6 @@
 #include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QRegularExpression>
-#include <QScrollBar>
 #include <QTabWidget>
 #include <QTextBlock>
 #include <QToolButton>
@@ -35,17 +35,11 @@ QToolButton* toolButton(QWidget* parent, const QString& text, const QString& tip
     return button;
 }
 
-QColor ansiColour(int value) {
-    const unsigned int rgb = (value & AnsiStyle::kRgbFlag) != 0 ? static_cast<unsigned int>(value) & 0xffffffU
-                                                                : AnsiParser::paletteRgb(value);
-    return QColor::fromRgb(rgb);
-}
-
 }  // namespace
 
 RunConsole::RunConsole(QWidget* parent)
     : QWidget(parent),
-      output_(new QPlainTextEdit(this)),
+      output_(new ConsoleOutput(this)),
       input_(new QLineEdit(this)),
       rerunButton_(toolButton(this, tr("Rerun"), tr("Run again"))),
       stopButton_(toolButton(this, tr("Stop"), tr("Stop the program"))) {
@@ -62,10 +56,6 @@ RunConsole::RunConsole(QWidget* parent)
     layout->addLayout(bar);
     layout->addWidget(output_, 1);
     layout->addWidget(input_);
-    output_->setReadOnly(true);
-    output_->setFont(editorFont());
-    output_->setMaximumBlockCount(kMaxOutputLines);
-    output_->setLineWrapMode(QPlainTextEdit::NoWrap);
     output_->viewport()->installEventFilter(this);
     input_->setFont(editorFont());
     input_->setPlaceholderText(tr("Input for the program (Enter sends a line)"));
@@ -78,64 +68,29 @@ RunConsole::RunConsole(QWidget* parent)
     connect(input_, &QLineEdit::returnPressed, this, &RunConsole::sendInput);
     // 縮放與換字型時跟著編輯器 / Follow the editors when the font is zoomed or changed.
     connect(&ThemeManager::instance(), &ThemeManager::editorFontChanged, this, [this] {
-        output_->setFont(editorFont());
         input_->setFont(editorFont());
     });
 }
 
-RunConsole::~RunConsole() {
-    retireProcess(process_, this);
-}
-
 bool RunConsole::isRunning() const {
-    return process_ != nullptr && process_->state() != QProcess::NotRunning;
+    return process_ != nullptr;
 }
 
 void RunConsole::clear() {
+    if (process_) {
+        process_->clearOutput();
+    }
     output_->clear();
-    pendingCarriageReturn_ = false;
 }
 
 void RunConsole::run(const RunCommand& command) {
-    retireProcess(process_, this);
+    delete process_;
     command_ = command;
-    clear();
-    append(QStringLiteral("%1 %2\n").arg(QDir::toNativeSeparators(command.program), command.arguments.join(u' ')), false);
-    process_ = new QProcess(this);
-    QProcessEnvironment environment = command.environment;
-    // 讓 Python 立即輸出且一律用 UTF-8，輸出才不會卡住或亂碼
-    // Unbuffered UTF-8 output from Python, so nothing is held back or garbled.
-    environment.insert("PYTHONUNBUFFERED", "1");
-    environment.insert("PYTHONIOENCODING", "utf-8");
-    process_->setProcessEnvironment(environment);
-    process_->setWorkingDirectory(command.workingDirectory);
-    stdoutDecoder_ = QStringDecoder(QStringDecoder::Utf8);
-    stderrDecoder_ = QStringDecoder(QStringDecoder::Utf8);
-    stdoutAnsi_.reset();
-    stderrAnsi_.reset();
-    connect(process_, &QProcess::readyReadStandardOutput, this,
-            [this] { append(stdoutDecoder_.decode(process_->readAllStandardOutput()), false); });
-    connect(process_, &QProcess::readyReadStandardError, this,
-            [this] { append(stderrDecoder_.decode(process_->readAllStandardError()), true); });
-    connect(process_, &QProcess::finished, this, &RunConsole::onFinished);
-    connect(process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            append(tr("Could not start: %1\n").arg(process_->errorString()), true);
-            onFinished(-1, QProcess::CrashExit);
-        }
-    });
-    if (command.nativeArguments.isEmpty()) {
-        process_->start(command.program, command.arguments);
-    } else {
-        process_->setProgram(command.program);
-        process_->setNativeArguments(command.nativeArguments);
-        process_->start();
-    }
-    // Windows 上不存在的程式可能在 start() 返回前就觸發 FailedToStart。
-    // Windows can report a missing executable before start() returns.
-    if (!process_) {
-        return;
-    }
+    output_->clear();
+    output_->appendText(QStringLiteral("%1 %2\n").arg(QDir::toNativeSeparators(command.program), command.arguments.join(u' ')));
+    process_ = new ConsoleProcess(command, this);
+    connect(process_, &ConsoleProcess::received, output_, &ConsoleOutput::appendBatch);
+    connect(process_, &ConsoleProcess::finished, this, &RunConsole::onFinished);
     stopButton_->setEnabled(true);
     rerunButton_->setEnabled(true);
     input_->setEnabled(true);
@@ -150,7 +105,7 @@ void RunConsole::rerun() {
 
 void RunConsole::stop() {
     if (isRunning()) {
-        process_->kill();
+        process_->stop();
     }
 }
 
@@ -160,85 +115,25 @@ void RunConsole::sendInput() {
     }
     const QString line = input_->text();
     input_->clear();
-    append(line + u'\n', false);
-    process_->write((line + u'\n').toUtf8());
+    output_->appendText(line + u'\n', false);
+    process_->writeInput((line + u'\n').toUtf8());
 }
 
-void RunConsole::onFinished(int exitCode, QProcess::ExitStatus status) {
+void RunConsole::onFinished(int exitCode, bool crashed, const QString& launchError) {
     if (process_ == nullptr) {
         return;
     }
-    const QString summary = status == QProcess::CrashExit ? tr("\nProcess stopped\n")
-                                                          : tr("\nProcess finished with exit code %1\n").arg(exitCode);
-    append(summary, exitCode != 0 || status == QProcess::CrashExit);
+    if (!launchError.isEmpty()) {
+        output_->appendText(tr("Could not start: %1\n").arg(launchError), true);
+    }
+    const QString summary = crashed ? tr("\nProcess stopped\n")
+                                    : tr("\nProcess finished with exit code %1\n").arg(exitCode);
+    output_->appendText(summary, exitCode != 0 || crashed);
     process_->deleteLater();
     process_ = nullptr;
     stopButton_->setEnabled(false);
     input_->setEnabled(false);
     emit runningChanged(false);
-}
-
-QTextCharFormat RunConsole::formatFor(const AnsiStyle& style, bool error) const {
-    const Theme& theme = currentTheme();
-    QTextCharFormat format;
-    QColor foreground = style.foreground >= 0 ? ansiColour(style.foreground) : (error ? theme.errorUnderline : theme.foreground);
-    QColor background = style.background >= 0 ? ansiColour(style.background) : QColor();
-    if (style.inverse) {
-        std::swap(foreground, background);
-        if (!foreground.isValid()) {
-            foreground = theme.editorBackground;
-        }
-    }
-    format.setForeground(foreground);
-    if (background.isValid()) {
-        format.setBackground(background);
-    }
-    if (style.bold) {
-        format.setFontWeight(QFont::Bold);
-    }
-    format.setFontItalic(style.italic);
-    format.setFontUnderline(style.underline);
-    return format;
-}
-
-void RunConsole::insertPlain(QTextCursor& cursor, const QString& text, const QTextCharFormat& format) {
-    // \r 而後面不是 \n：回到行首覆寫，像 tqdm 之類的進度列
-    // A \r not followed by \n returns to the line start and overwrites it, as progress bars such as tqdm expect.
-    qsizetype start = 0;
-    for (qsizetype i = 0; i <= text.size(); ++i) {
-        const bool end = i == text.size();
-        if (!end && text[i] != u'\r' && text[i] != u'\n') {
-            continue;
-        }
-        const QString piece = text.mid(start, i - start);
-        if (!piece.isEmpty() && pendingCarriageReturn_) {
-            cursor.movePosition(QTextCursor::StartOfBlock, QTextCursor::KeepAnchor);
-            cursor.removeSelectedText();
-            pendingCarriageReturn_ = false;
-        }
-        cursor.insertText(piece, format);
-        if (!end && text[i] == u'\n') {
-            cursor.insertText(QStringLiteral("\n"), format);
-            pendingCarriageReturn_ = false;
-        } else if (!end) {
-            pendingCarriageReturn_ = true;
-        }
-        start = i + 1;
-    }
-}
-
-void RunConsole::append(const QString& text, bool error) {
-    QScrollBar* bar = output_->verticalScrollBar();
-    const bool atBottom = bar->value() == bar->maximum();
-    QTextCursor cursor(output_->document());
-    cursor.movePosition(QTextCursor::End);
-    AnsiParser& parser = error ? stderrAnsi_ : stdoutAnsi_;
-    for (const AnsiSpan& span : parser.feed(text)) {
-        insertPlain(cursor, span.text, formatFor(span.style, error));
-    }
-    if (atBottom) {
-        bar->setValue(bar->maximum());
-    }
 }
 
 bool RunConsole::jumpToLocation(const QString& line) {
@@ -393,7 +288,7 @@ ServicesPanel::ServicesPanel(RunPanel* run, TestsPanel* tests, QWidget* parent)
         if (auto* item = list_->currentItem()) {
             const QString name = item->text(0);
             if (item->data(0, Qt::UserRole).toBool()) {
-                tests_->stop();
+                tests_->stopTitled(name);
             } else {
                 run_->stopTitled(name);
             }
@@ -402,8 +297,8 @@ ServicesPanel::ServicesPanel(RunPanel* run, TestsPanel* tests, QWidget* parent)
     connect(list_, &QTreeWidget::currentItemChanged, this, [this, start, stop](QTreeWidgetItem* item) {
         const int index = list_->indexOfTopLevelItem(item);
         const bool test = item && item->data(0, Qt::UserRole).toBool();
-        const bool active = item && (test ? tests_->runningTitle() == item->text(0) : run_->runningTitles().contains(item->text(0)));
-        start->setEnabled(index >= 0 && index < configs_.size() && !active && !(test && tests_->isRunning()));
+        const bool active = item && (test ? tests_->runningTitles().contains(item->text(0)) : run_->runningTitles().contains(item->text(0)));
+        start->setEnabled(index >= 0 && index < configs_.size() && !active);
         stop->setEnabled(active);
     });
     connect(list_, &QTreeWidget::itemActivated, start, &QPushButton::click);
@@ -422,7 +317,7 @@ void ServicesPanel::refresh() {
     const QString selected = list_->currentItem() ? list_->currentItem()->text(0) : QString();
     list_->clear();
     QStringList running = run_->runningTitles();
-    QString test = tests_->runningTitle();
+    QStringList testing = tests_->runningTitles();
     QTreeWidgetItem* current = nullptr;
     const auto add = [&](const QString& name, bool isTest, bool active, const QString& target) {
         auto* item = new QTreeWidgetItem(list_, {name, active ? tr("Running") : tr("Idle"), target});
@@ -433,18 +328,15 @@ void ServicesPanel::refresh() {
     };
     for (const RunConfig& config : std::as_const(configs_)) {
         const bool isTest = isTestKind(config.kind);
-        const bool active = isTest ? !test.isEmpty() && test == config.name : running.removeOne(config.name);
-        if (isTest && active) {
-            test.clear();
-        }
+        const bool active = isTest ? testing.removeOne(config.name) : running.removeOne(config.name);
         add(config.name, isTest, active, config.target);
     }
     // 保留臨時執行與已刪除設定的停止按鈕 / Keep temporary jobs and removed configurations stoppable.
     for (const QString& name : std::as_const(running)) {
         add(name, false, true, {});
     }
-    if (!test.isEmpty()) {
-        add(test, true, true, {});
+    for (const QString& name : std::as_const(testing)) {
+        add(name, true, true, {});
     }
     list_->setCurrentItem(current ? current : list_->topLevelItem(0));
 }

@@ -10,6 +10,7 @@ namespace {
 
 constexpr QChar kEscape = u'\x1b';
 constexpr QChar kBell = u'\x07';
+constexpr qsizetype kMaxPendingEscape = 4096;
 constexpr int kBasicColours = 8;
 constexpr int kBrightOffset = 8;
 constexpr int kCubeStart = 16;
@@ -174,7 +175,10 @@ QList<AnsiSpan> AnsiParser::feed(const QString& input) {
         current += QStringView(text).mid(i, escape - i);
         const qsizetype next = consumeEscape(text, escape, spans, current);
         if (next < 0) {
-            pending_ = text.mid(escape);
+            // 損壞的控制序列不可無限制累積 / Malformed escape sequences must not grow indefinitely.
+            if (text.size() - escape <= kMaxPendingEscape) {
+                pending_ = text.mid(escape);
+            }
             break;
         }
         i = next;
