@@ -136,6 +136,12 @@ void RunConsole::run(const RunCommand& command) {
     emit runningChanged(true);
 }
 
+void RunConsole::rerun() {
+    if (!command_.program.isEmpty()) {
+        run(command_);
+    }
+}
+
 void RunConsole::stop() {
     if (isRunning()) {
         process_->kill();
@@ -287,6 +293,34 @@ void RunPanel::run(const QString& title, const RunCommand& command) {
     RunConsole* console = consoleFor(title);
     tabs_->setCurrentWidget(console);
     console->run(command);
+}
+
+bool RunPanel::rerunCurrent() {
+    auto* console = qobject_cast<RunConsole*>(tabs_->currentWidget());
+    if (console == nullptr) {
+        return false;
+    }
+    console->rerun();
+    return true;
+}
+
+QStringList RunPanel::runningTitles() const {
+    QStringList titles;
+    for (int i = 0; i < tabs_->count(); ++i) {
+        if (auto* console = qobject_cast<RunConsole*>(tabs_->widget(i)); console != nullptr && console->isRunning()) {
+            titles.append(tabs_->tabText(i));
+        }
+    }
+    return titles;
+}
+
+void RunPanel::stopTitled(const QString& title) {
+    for (int i = 0; i < tabs_->count(); ++i) {
+        auto* console = qobject_cast<RunConsole*>(tabs_->widget(i));
+        if (console != nullptr && tabs_->tabText(i) == title) {
+            console->stop();
+        }
+    }
 }
 
 void RunPanel::stop() {

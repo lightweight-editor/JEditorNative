@@ -330,11 +330,28 @@ void ThemeManager::applyUiFont(const QString& family, int pointSize, bool restyl
     if (!family.isEmpty()) {
         uiFont_.setFamily(family);
     }
-    uiFont_.setPointSize(pointSize > 0 ? pointSize : kDefaultUiPointSize);
+    uiFont_.setPointSize(std::clamp((pointSize > 0 ? pointSize : kDefaultUiPointSize) + uiZoom_, kMinimumPointSize, kMaximumPointSize));
     // 圖示等尺寸由字型推算，字型變了就重建樣式；setWidgetStyle 也會重新套用字型
     // Icon and other sizes follow the font, so rebuild the style; setWidgetStyle also re-applies the font.
     if (restyle) {
         setWidgetStyle(styleId_);
+    }
+}
+
+void ThemeManager::zoomUi(int steps) {
+    const int current = uiFont_.pointSize();
+    const int target = std::clamp(current + steps, kMinimumPointSize, kMaximumPointSize);
+    if (target == current) {
+        return;
+    }
+    uiZoom_ += target - current;
+    uiFont_.setPointSize(target);
+    setWidgetStyle(styleId_);
+}
+
+void ThemeManager::resetUiZoom() {
+    if (uiZoom_ != 0) {
+        zoomUi(-uiZoom_);
     }
 }
 

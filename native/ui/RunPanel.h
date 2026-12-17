@@ -33,6 +33,8 @@ public:
     void stop();
     bool isRunning() const;
     void clear();
+    /// 用上次的指令再跑一次（Ctrl+F5）/ Run the last command again (Ctrl+F5).
+    void rerun();
 
 signals:
     void locationActivated(const QString& path, int line, int column);
@@ -74,6 +76,11 @@ public:
     explicit RunPanel(QWidget* parent = nullptr);
 
     void run(const QString& title, const RunCommand& command);
+    /// 重新執行目前分頁；沒有分頁時回傳 false / Rerun the current tab; false when there is none.
+    bool rerunCurrent();
+    /// 正在跑的分頁標題，以及停掉其中一個 / The titles of the running tabs, and stopping one of them.
+    QStringList runningTitles() const;
+    void stopTitled(const QString& title);
     /// 停掉目前分頁的程式 / Stop the program of the current tab.
     void stop();
     bool isRunning() const;

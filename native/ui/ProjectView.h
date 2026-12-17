@@ -39,6 +39,8 @@ signals:
     void testsRequested(const QString& path);
     void terminalRequested(const QString& directory);
     void copyPathRequested(const QString& path);
+    /// 本機歷史（PyCharm 的 Local History › Show History）/ Local History (PyCharm's Local History › Show History).
+    void localHistoryRequested(const QString& path);
     void excludedChanged(const QStringList& excluded);
     /// 檔案或資料夾改名（或移動）/ A file or folder was renamed or moved.
     void pathRenamed(const QString& oldPath, const QString& newPath);

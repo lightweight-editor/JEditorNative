@@ -179,6 +179,9 @@ void ProjectView::addPathActions(QMenu* menu, const QString& path) {
         menu->addAction(tr("Run pytest in '%1'").arg(info.fileName()), this, [this, path] { emit testsRequested(path); });
     }
     menu->addAction(tr("Copy Path/Reference…"), this, [this, path] { emit copyPathRequested(path); });
+    if (info.isFile()) {
+        menu->addAction(tr("Show Local History…"), this, [this, path] { emit localHistoryRequested(path); });
+    }
     menu->addAction(tr("Open in Terminal"), this, [this, path] { emit terminalRequested(directoryFor(path)); });
     menu->addAction(tr("Reveal in Explorer"), this, [path] { revealInFileManager(path); });
     if (isBrowserFile(path)) {

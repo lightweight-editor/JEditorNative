@@ -33,10 +33,12 @@ public:
     void setContext(const QString& workingDirectory, const QProcessEnvironment& environment);
 
     void openShell(const QString& workingDirectory, const QProcessEnvironment& environment);
-    void openCommand(const QStringList& command, const QString& workingDirectory, const QProcessEnvironment& environment,
+    TerminalWidget* openCommand(const QStringList& command, const QString& workingDirectory, const QProcessEnvironment& environment,
                      const QString& title);
     /// 在目前的資料夾開一個新殼層 / Open a new shell in the current context.
     void newTerminal();
+    /// 把這個終端機的分頁帶到前面 / Bring this terminal's tab to the front.
+    void showTerminal(TerminalWidget* terminal);
     /// 把焦點放到目前的終端機，沒有就開一個 / Focus the current terminal, opening one if there is none.
     void focusTerminal();
     TerminalWidget* currentTerminal() const;

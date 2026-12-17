@@ -91,11 +91,18 @@ void TerminalPanel::openShell(const QString& workingDirectory, const QProcessEnv
     terminal->start(shell_, workingDirectory, environment);
 }
 
-void TerminalPanel::openCommand(const QStringList& command, const QString& workingDirectory,
-                                const QProcessEnvironment& environment, const QString& title) {
+TerminalWidget* TerminalPanel::openCommand(const QStringList& command, const QString& workingDirectory,
+                                           const QProcessEnvironment& environment, const QString& title) {
     auto* terminal = new TerminalWidget(tabs_);
     addTerminal(terminal, title, false);
     terminal->start(command, workingDirectory, environment);
+    return terminal;
+}
+
+void TerminalPanel::showTerminal(TerminalWidget* terminal) {
+    if (tabs_->indexOf(terminal) >= 0) {
+        tabs_->setCurrentWidget(terminal);
+    }
 }
 
 void TerminalPanel::newTerminal() {

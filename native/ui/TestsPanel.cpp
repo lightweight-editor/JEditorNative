@@ -184,6 +184,10 @@ void TestsPanel::stop() {
     }
 }
 
+void TestsPanel::rerun() {
+    start(command_.arguments);
+}
+
 void TestsPanel::rerunFailed() {
     QStringList failed;
     for (const TestCaseResult& result : std::as_const(results_)) {

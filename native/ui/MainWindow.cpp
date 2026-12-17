@@ -2,6 +2,7 @@
 #include "ui/UiMetrics.h"
 
 #include "core/FileIndex.h"
+#include "core/LocalHistory.h"
 #include "core/Interpreter.h"
 #include "core/ProcessStats.h"
 #include "core/ProjectRoot.h"
@@ -137,6 +138,7 @@ void MainWindow::createDocks() {
     connect(projectTree_, &ProjectView::runRequested, this, &MainWindow::runFile);
     connect(projectTree_, &ProjectView::testsRequested, this, &MainWindow::runTests);
     connect(projectTree_, &ProjectView::copyPathRequested, this, &MainWindow::copyPathPopup);
+    connect(projectTree_, &ProjectView::localHistoryRequested, this, &MainWindow::showLocalHistory);
     connect(projectTree_, &ProjectView::excludedChanged, this, &MainWindow::setExcludedFolders);
     connect(projectTree_, &ProjectView::terminalRequested, this, [this](const QString& directory) {
         showBottomPanel(terminal_);
@@ -227,6 +229,7 @@ void MainWindow::createMenus() {
     git_->createMenu(menuBar());
     createViewMenu();
     createHelpMenu();
+    addToolActions();
     applyKeymap();
 }
 
@@ -478,7 +481,7 @@ void MainWindow::openPythonConsole() {
     const auto isFile = [](const QString& path) { return QFileInfo(path).isFile(); };
     const QProcessEnvironment environment =
         activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_, isFile);
-    terminal_->openCommand({interpreter, QStringLiteral("-i")}, directory, environment, tr("Python Console"));
+    pythonConsole_ = terminal_->openCommand({interpreter, QStringLiteral("-i")}, directory, environment, tr("Python Console"));
 }
 
 void MainWindow::appendLog(const QString& text) {
@@ -592,6 +595,9 @@ CodeEditor* MainWindow::openFile(const QString& path) {
     }
     auto* lsp = new EditorLsp(editor, lsp_);
     git_->attachEditor(editor);
+    // 本機歷史：開檔時記一份，之後每次存檔再記 / Local History: one revision on open, then one per save.
+    recordLocalHistory(editor);
+    connect(editor, &CodeEditor::saved, this, [this, editor] { recordLocalHistory(editor); });
     connect(lsp, &EditorLsp::locationRequested, this, &MainWindow::openLocation);
     connect(lsp, &EditorLsp::usagesFound, this, &MainWindow::showUsages);
     connect(lsp, &EditorLsp::workspaceEditRequested, this, &MainWindow::applyWorkspaceEdit);
