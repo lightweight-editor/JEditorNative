@@ -160,6 +160,8 @@ private:
     void debugConfig(const RunConfig& config);
     void editRunConfigs();
     void runPopup();
+    void showSettings(const QString& page = {});
+    void applySettings();
     static void watchClipboard();
 
     QString projectRoot_;

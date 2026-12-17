@@ -10,6 +10,7 @@
 #include "ui/EditorLsp.h"
 #include "ui/ProjectView.h"
 #include "ui/QuickOpenDialog.h"
+#include "ui/SettingsDialog.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -38,8 +39,6 @@ constexpr int kClipboardHistoryLimit = 30;
 constexpr qsizetype kClipboardEntryLimit = 512 * 1024;
 constexpr int kClipboardPreviewLength = 120;
 constexpr int kMenuPreviewLength = 70;
-constexpr int kDefaultTabLimit = 10;
-constexpr char kTabLimitKey[] = "editor/tabLimit";
 
 // 剪貼簿歷程由所有視窗共用，只接一次訊號 / The clipboard history is shared by every window and connected once.
 QStringList& clipboardHistory() {

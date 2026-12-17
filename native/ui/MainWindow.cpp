@@ -17,6 +17,7 @@
 #include "ui/QuickOpenDialog.h"
 #include "ui/RunPanel.h"
 #include "ui/SearchPanel.h"
+#include "ui/SettingsDialog.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
 #include "ui/Theme.h"
@@ -226,6 +227,7 @@ void MainWindow::createFileMenu() {
     addAction(file, tr("Save"), QKeySequence::Save, [this] { saveEditor(currentEditor()); });
     addAction(file, tr("Save All"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S), [this] { saveAll(); });
     addAction(file, tr("Close Tab"), QKeySequence(Qt::CTRL | Qt::Key_F4), [this] { closeTab(tabs_->currentIndex()); });
+    addAction(file, tr("Settings…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this] { showSettings(); });
     addAction(file, tr("Reload All from Disk"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Y), [this] { reloadAllFromDisk(); });
     file->addSeparator();
     addAction(file, tr("Exit"), QKeySequence(), [this] { close(); });
@@ -539,6 +541,7 @@ CodeEditor* MainWindow::openFile(const QString& path) {
         return nullptr;
     }
     auto* editor = new CodeEditor(tabs_);
+    editor->setIndentOnPaste(openSettings()->value(QLatin1StringView(kIndentOnPasteKey), true).toBool());
     QString error;
     if (!editor->loadFile(info.absoluteFilePath(), &error)) {
         delete editor;

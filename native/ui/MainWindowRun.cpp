@@ -11,6 +11,11 @@
 #include "ui/QuickOpenDialog.h"
 #include "ui/RunConfigDialog.h"
 #include "ui/RunPanel.h"
+#include "ui/InterpreterPage.h"
+#include "ui/SettingsDialog.h"
+#include "ui/TerminalPanel.h"
+
+#include <QMenuBar>
 
 #include <QComboBox>
 #include <QDir>
@@ -30,7 +35,6 @@ constexpr int kSelectorWidth = 200;
 constexpr char kRunConfigsKey[] = "runConfigs";
 constexpr char kSelectedRunKey[] = "selectedRun";
 constexpr char kImportedKey[] = "runConfigsImported";
-constexpr char kShowPlotsKey[] = "run/showPlots";
 // 選單最後一項「編輯設定」的資料值，不可能是設定名稱 / The data of the last "Edit" item; never a configuration name.
 const QString kEditItem = QStringLiteral("<edit configurations>");
 
@@ -225,6 +229,40 @@ void MainWindow::runPopup() {
         runSelected();
     });
     dialog->popup();
+}
+
+void MainWindow::showSettings(const QString& page) {
+    SettingsDialog dialog(this);
+    QList<QAction*> actions;
+    for (QAction* menuAction : menuBar()->actions()) {
+        if (QMenu* menu = menuAction->menu()) {
+            for (QAction* action : menu->actions()) {
+                if (!action->isSeparator() && !action->text().isEmpty() && action->menu() == nullptr) {
+                    actions.append(action);
+                }
+            }
+        }
+    }
+    dialog.addPage(new GeneralSettingsPage);
+    dialog.addPage(new InterpreterPage(projectRoot_, projectInterpreter()));
+    dialog.addPage(new RunSettingsPage);
+    dialog.addPage(new KeymapSettingsPage(actions));
+    if (!page.isEmpty()) {
+        dialog.showPage(page);
+    }
+    connect(&dialog, &SettingsDialog::applied, this, &MainWindow::applySettings);
+    dialog.exec();
+}
+
+void MainWindow::applySettings() {
+    const std::unique_ptr<QSettings> settings = openSettings();
+    applyKeymap();
+    const bool indentOnPaste = settings->value(QLatin1StringView(kIndentOnPasteKey), true).toBool();
+    for (CodeEditor* editor : editors()) {
+        editor->setIndentOnPaste(indentOnPaste);
+    }
+    terminal_->setDefaultShell(QProcess::splitCommand(settings->value(settings_keys::kTerminalShell).toString()));
+    enforceTabLimit();
 }
 
 QString MainWindow::projectInterpreter() const {

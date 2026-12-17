@@ -1,13 +1,45 @@
 #include "app/Application.h"
 
+#include "core/JsonTranslator.h"
+#include "core/Settings.h"
 #include "ui/MainWindow.h"
+#include "ui/SettingsDialog.h"
 #include "ui/Theme.h"
 
 #include <QApplication>
+#include <QLibraryInfo>
+#include <QLocale>
 #include <QStringList>
 #include <QTimer>
 
+// 靜態函式庫裡的資源要手動註冊，否則連結器會把它丟掉
+// Resources in a static library must be registered by hand, or the linker drops them.
+static void initResources() {
+    Q_INIT_RESOURCE(i18n);
+}
+
 namespace je {
+
+namespace {
+
+// 介面語言：內建的翻譯表嵌在程式裡，英文不載入任何東西
+// The interface language: built-in tables are embedded in the program; English loads nothing.
+void installTranslator(QApplication& app) {
+    const QString locale = resolveInterfaceLocale(
+        openSettings()->value(QLatin1StringView(kInterfaceLanguageKey)).toString(), QLocale::system().name());
+    if (locale == QStringLiteral("en")) {
+        return;
+    }
+    auto* translator = new JsonTranslator(&app);
+    if (translator->loadFile(QStringLiteral(":/i18n/%1.json").arg(locale)) && !translator->isEmpty()) {
+        QApplication::installTranslator(translator);
+        QLocale::setDefault(QLocale(locale));
+    } else {
+        delete translator;
+    }
+}
+
+}  // namespace
 
 const char* applicationVersion() {
     return JEDITOR_VERSION;
@@ -31,6 +63,8 @@ int runApplication(int& argc, char** argv) {
     QApplication::setOrganizationName(QStringLiteral("JEditorNative"));
     QApplication::setApplicationVersion(QStringLiteral(JEDITOR_VERSION));
     applyApplicationTheme(app, darkTheme());
+    initResources();
+    installTranslator(app);
 
     MainWindow window;
     const QStringList arguments = QApplication::arguments();

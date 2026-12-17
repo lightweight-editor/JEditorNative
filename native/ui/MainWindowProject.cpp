@@ -8,6 +8,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/ProjectView.h"
 #include "ui/QuickOpenDialog.h"
+#include "ui/SettingsDialog.h"
 
 #include <QCheckBox>
 #include <QDir>
@@ -195,10 +196,15 @@ void MainWindow::applyKeymap() {
     const std::unique_ptr<QSettings> settings = openSettings();
     QList<QKeySequence> reserved;
     for (QAction* action : actions) {
-        const QString key = QLatin1StringView(settings_keys::kKeymapPrefix) + actionSettingsName(action->text());
-        if (settings->contains(key)) {
-            action->setShortcuts(QKeySequence::listFromString(settings->value(key).toString(), QKeySequence::PortableText));
+        // 第一次記下程式內建的快捷鍵，之後每次都從預設重新套用覆寫
+        // Remember the built-in shortcuts the first time, then reapply overrides on top of them each time.
+        if (!action->property(kDefaultShortcutsProperty).isValid()) {
+            action->setProperty(kDefaultShortcutsProperty, QVariant::fromValue(action->shortcuts()));
         }
+        const QString key = QLatin1StringView(settings_keys::kKeymapPrefix) + actionSettingsName(action->text());
+        action->setShortcuts(settings->contains(key)
+                                 ? QKeySequence::listFromString(settings->value(key).toString(), QKeySequence::PortableText)
+                                 : action->property(kDefaultShortcutsProperty).value<QList<QKeySequence>>());
         for (const QKeySequence& shortcut : action->shortcuts()) {
             reserved.append(shortcut);
         }
