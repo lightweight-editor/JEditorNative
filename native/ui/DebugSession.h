@@ -54,6 +54,8 @@ struct DebugVariable {
     QString value;
     QString type;
     int reference = 0;
+    QString evaluateName;
+    bool readOnly = false;
 };
 
 /// 一次 Python 除錯工作階段：透過 debugpy 的 DAP 轉接器啟動程式、設中斷點、逐步執行與查看變數。
@@ -78,7 +80,7 @@ public:
 
     State state() const { return state_; }
     bool isActive() const { return state_ != State::Idle; }
-    bool isPaused() const { return state_ == State::Paused; }
+    bool isPaused() const { return state_ == State::Paused && !stopping_; }
 
     void resume();
     void pause();
@@ -146,6 +148,8 @@ private:
     void sendBreakpoints(const QString& path);
     void requestThreads();
     void requestStackTrace();
+    void clearFrames();
+    void requestScopes();
     void sendStep(const QString& command);
     void removeTemporaryBreakpointHit();
     int frameId() const;
@@ -162,6 +166,7 @@ private:
     QList<DebugFrame> frames_;
     int currentThread_ = 0;
     int currentFrame_ = -1;
+    quint64 frameRevision_ = 0;
     QString temporaryPath_;
     int temporaryLine_ = -1;
     bool forceRun_ = false;

@@ -1,15 +1,18 @@
 #include "ui/DebugPanel.h"
-#include "ui/UiMetrics.h"
 
+#include "core/FileIndex.h"
 #include "ui/Theme.h"
+#include "ui/UiMetrics.h"
 
 #include <QAction>
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QInputDialog>
+#include <QKeyEvent>
 #include <QMenu>
 #include <QComboBox>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -20,7 +23,6 @@
 #include <QSplitter>
 #include <QTabWidget>
 #include <QToolBar>
-#include <QShortcut>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -30,9 +32,10 @@ namespace {
 
 constexpr int kReferenceRole = Qt::UserRole + 1;
 constexpr int kLoadedRole = Qt::UserRole + 2;
+constexpr int kExpressionRole = Qt::UserRole + 3;
+constexpr int kReadOnlyRole = Qt::UserRole + 4;
 constexpr int kNameColumn = 0;
 constexpr int kValueColumn = 1;
-constexpr int kTypeColumn = 2;
 constexpr int kFramesShare = 1;
 constexpr int kVariablesShare = 2;
 constexpr int kNameColumnWidth = 200;
@@ -46,11 +49,19 @@ QString frameLabel(const DebugFrame& frame) {
     return QStringLiteral("%1, %2:%3").arg(frame.name, QFileInfo(frame.path).fileName()).arg(frame.line + 1);
 }
 
+QMenu* itemMenu(QTreeWidget* tree) {
+    auto* menu = new QMenu(tree);
+    QObject::connect(tree->model(), &QAbstractItemModel::modelAboutToBeReset, menu, &QMenu::close);
+    QObject::connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+    return menu;
+}
+
 }  // namespace
 
-DebugPanel::DebugPanel(DebugSession* session, QWidget* parent)
+DebugPanel::DebugPanel(DebugSession* session, QWidget* parent, FileIndex* files)
     : QWidget(parent),
       session_(session),
+      files_(files),
       toolbar_(new QToolBar(this)),
       status_(new QLabel(this)),
       tabs_(new QTabWidget(this)),
@@ -85,23 +96,38 @@ DebugPanel::DebugPanel(DebugSession* session, QWidget* parent)
         appendConsole(text, category == "stderr");
     });
     onStateChanged(session_->state());
-    setupKeys();
+    variables_->installEventFilter(this);
+    watches_->installEventFilter(this);
 }
 
-void DebugPanel::setupKeys() {
-    // PyCharm 的 Variables 裡 F2 設定值、Watches 裡 Insert 新增監看式；只在那個清單有焦點時作用
-    // As in PyCharm, F2 sets a value in Variables and Insert adds a watch in Watches; each works only
-    // while its list has focus.
-    auto* setValue = new QShortcut(QKeySequence(Qt::Key_F2), variables_, nullptr, nullptr, Qt::WidgetShortcut);
-    connect(setValue, &QShortcut::activated, this, [this] {
-        if (QTreeWidgetItem* item = variables_->currentItem()) {
-            setVariableValue(item);
-        }
-    });
-    if (watches_ != nullptr) {
-        auto* newWatch = new QShortcut(QKeySequence(Qt::Key_Insert), watches_, nullptr, nullptr, Qt::WidgetShortcut);
-        connect(newWatch, &QShortcut::activated, this, [this] { watchInput_->setFocus(); });
+bool DebugPanel::eventFilter(QObject* watched, QEvent* event) {
+    if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress) {
+        return QWidget::eventFilter(watched, event);
     }
+    const auto* key = static_cast<QKeyEvent*>(event);
+    const auto chord = key->keyCombination();
+    const bool insert = (watched == variables_ || watched == watches_) && chord == QKeyCombination(Qt::Key_Insert);
+    const bool set = watched == variables_ && chord == QKeyCombination(Qt::Key_F2);
+    const bool jump = watched == variables_ && chord == (Qt::SHIFT | Qt::Key_F4);
+    if (!insert && !set && !jump) {
+        return QWidget::eventFilter(watched, event);
+    }
+    // 先攔下視窗的 F2 與 Shift+F4，否則 Qt 會在兩個動作間判定衝突。
+    // Claim F2 and Shift+F4 before Qt resolves the window shortcuts as ambiguous.
+    event->accept();
+    if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
+        if (insert) {
+            newWatch();
+        } else {
+            const auto index = variables_->indexFromItem(variables_->currentItem());
+            if (set) {
+                setVariableValue(index);
+            } else {
+                jumpToTypeSource(index);
+            }
+        }
+    }
+    return true;
 }
 
 QWidget* DebugPanel::createDebuggerTab() {
@@ -128,6 +154,12 @@ QWidget* DebugPanel::createDebuggerTab() {
     variables_->header()->resizeSection(kNameColumn, scaled(kNameColumnWidth));
     variables_->header()->resizeSection(kValueColumn, scaled(kValueColumnWidth));
     connect(variables_, &QTreeWidget::itemExpanded, this, &DebugPanel::onItemExpanded);
+    connect(variables_->model(), &QAbstractItemModel::modelAboutToBeReset, this, [this] {
+        ++generation_;
+        if (typeLookup_) {
+            typeLookup_->cancel();
+        }
+    });
     variables_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(variables_, &QWidget::customContextMenuRequested, this, &DebugPanel::showVariableMenu);
     connect(variables_, &QTreeWidget::itemCollapsed, this,
@@ -180,74 +212,101 @@ QWidget* DebugPanel::createWatchesTab() {
         addWatch(watchInput_->text().trimmed());
         watchInput_->clear();
     });
-    connect(watches_, &QWidget::customContextMenuRequested, this, [this](const QPoint& position) {
-        QTreeWidgetItem* item = watches_->itemAt(position);
-        if (item == nullptr) {
-            return;
-        }
-        QMenu menu(this);
-        menu.addAction(tr("Remove Watch"), this, [item] { delete item; });
-        menu.addAction(tr("Remove All Watches"), watches_, &QTreeWidget::clear);
-        menu.exec(watches_->viewport()->mapToGlobal(position));
-    });
+    connect(watches_, &QWidget::customContextMenuRequested, this, &DebugPanel::showWatchMenu);
     return page;
 }
 
-void DebugPanel::addWatch(const QString& expression) {
-    if (expression.isEmpty()) {
-        return;
-    }
-    new QTreeWidgetItem(watches_, {expression, QString()});
-    refreshWatches();
+void DebugPanel::newWatch() {
+    tabs_->setCurrentWidget(watches_->parentWidget());
+    watchInput_->setFocus();
+    watchInput_->selectAll();
 }
 
-void DebugPanel::refreshWatches() {
-    // 每次停下來重新算一次；回應晚到時項目可能已被刪掉，所以用運算式找回它
-    // Recomputed at every stop; an item may be gone when a late answer arrives, so it is found again by expression.
-    for (int i = 0; i < watches_->topLevelItemCount(); ++i) {
-        const QString expression = watches_->topLevelItem(i)->text(kNameColumn);
-        session_->evaluateWatch(expression, this, [this, expression](bool ok, const QString& result) {
-            for (int j = 0; j < watches_->topLevelItemCount(); ++j) {
-                QTreeWidgetItem* item = watches_->topLevelItem(j);
-                if (item->text(kNameColumn) == expression) {
-                    item->setText(kValueColumn, result);
-                    item->setToolTip(kValueColumn, result);
-                    item->setForeground(kValueColumn, ok ? currentTheme().foreground : currentTheme().errorUnderline);
-                }
+void DebugPanel::showWatchMenu(const QPoint& position) {
+    const QPersistentModelIndex index = watches_->indexAt(position).siblingAtColumn(kNameColumn);
+    auto* menu = itemMenu(watches_);
+    menu->addAction(tr("New Watch") + QStringLiteral("\tIns"), this, &DebugPanel::newWatch);
+    if (index.isValid()) {
+        menu->addAction(tr("Remove Watch"), this, [this, index] {
+            if (index.isValid()) {
+                delete watches_->itemFromIndex(index);
             }
         });
     }
+    if (watches_->topLevelItemCount() > 0) {
+        menu->addAction(tr("Remove All Watches"), watches_, &QTreeWidget::clear);
+    }
+    menu->popup(watches_->viewport()->mapToGlobal(position));
+}
+
+void DebugPanel::addWatch(const QString& expression) {
+    if (!expression.isEmpty()) {
+        refreshWatch(new QTreeWidgetItem(watches_, {expression, QString()}));
+    }
+}
+
+void DebugPanel::refreshWatch(QTreeWidgetItem* item) {
+    const QPersistentModelIndex index = watches_->indexFromItem(item);
+    const auto receive = [this, index, generation = generation_](bool ok, const QString& result) {
+        if (index.isValid() && generation == generation_) {
+            auto* watch = watches_->itemFromIndex(index);
+            watch->setText(kValueColumn, result);
+            watch->setToolTip(kValueColumn, result);
+            watch->setForeground(kValueColumn, ok ? currentTheme().foreground : currentTheme().errorUnderline);
+        }
+    };
+    session_->evaluateWatch(item->text(kNameColumn), this, receive);
 }
 
 void DebugPanel::showVariableMenu(const QPoint& position) {
-    QTreeWidgetItem* item = variables_->itemAt(position);
-    if (item == nullptr || item->parent() == nullptr) {
+    const QPersistentModelIndex index = variables_->indexAt(position).siblingAtColumn(kNameColumn);
+    if (!index.parent().isValid()) {
         return;
     }
-    QMenu menu(this);
-    menu.addAction(tr("Copy Value"), this, [item] { QGuiApplication::clipboard()->setText(item->text(kValueColumn)); });
-    menu.addAction(tr("Set Value…"), this, [this, item] { setVariableValue(item); });
-    menu.addAction(tr("Add to Watches"), this, [this, item] { addWatch(item->text(kNameColumn)); });
-    menu.exec(variables_->viewport()->mapToGlobal(position));
+    auto* menu = itemMenu(variables_);
+    menu->addAction(tr("Copy Value"), this, [index] {
+        if (index.isValid()) {
+            QGuiApplication::clipboard()->setText(index.sibling(index.row(), kValueColumn).data().toString());
+        }
+    });
+    auto* set = menu->addAction(tr("Set Value…") + QStringLiteral("\tF2"), this, [this, index] { setVariableValue(index); });
+    set->setEnabled(!index.data(kReadOnlyRole).toBool());
+    menu->addAction(tr("Add to Watches"), this, [this, index] { addWatch(index.data(kExpressionRole).toString()); });
+    auto* jump = menu->addAction(tr("Jump to Type Source") + QStringLiteral("\tShift+F4"), this,
+                                 [this, index] { jumpToTypeSource(index); });
+    jump->setEnabled(!index.sibling(index.row(), kTypeColumn).data().toString().isEmpty());
+    menu->popup(variables_->viewport()->mapToGlobal(position));
 }
 
-void DebugPanel::setVariableValue(QTreeWidgetItem* item) {
-    bool accepted = false;
-    const QString value = QInputDialog::getText(this, tr("Set Value"), item->text(kNameColumn), QLineEdit::Normal,
-                                                item->text(kValueColumn), &accepted);
-    if (!accepted) {
+void DebugPanel::setVariableValue(const QPersistentModelIndex& index) {
+    const auto reference = index.parent().data(kReferenceRole).toInt();
+    if (reference <= 0 || !session_->isPaused() || index.data(kReadOnlyRole).toBool()) {
         return;
     }
-    const int parentReference = item->parent()->data(kNameColumn, kReferenceRole).toInt();
-    const int generation = generation_;
-    session_->setVariable(parentReference, item->text(kNameColumn), value, this,
-                          [this, item, generation](bool ok, const QString& result) {
-                              if (!ok) {
-                                  appendConsole(tr("Could not set the value: %1\n").arg(result), true);
-                              } else if (generation == generation_) {
-                                  item->setText(kValueColumn, result);
-                              }
-                          });
+    if (valueEditor_) {
+        valueEditor_->reject();
+    }
+    const auto name = index.data().toString();
+    auto* dialog = new QInputDialog(variables_);
+    valueEditor_ = dialog;
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(tr("Set Value"));
+    dialog->setLabelText(name);
+    dialog->setTextValue(index.sibling(index.row(), kValueColumn).data().toString());
+    connect(variables_->model(), &QAbstractItemModel::modelAboutToBeReset, dialog, &QDialog::reject);
+    connect(dialog, &QDialog::accepted, this, [this, index, reference, name, dialog] {
+        if (!index.isValid()) {
+            return;
+        }
+        session_->setVariable(reference, name, dialog->textValue(), this, [this](bool ok, const QString& result) {
+            if (!ok) {
+                const auto error = tr("Could not set the value: %1\n").arg(result);
+                appendConsole(error, true);
+                emit message(error.trimmed());
+            }
+        });
+    });
+    dialog->show();
 }
 
 void DebugPanel::addToolbarAction(QAction* action) {
@@ -302,18 +361,22 @@ void DebugPanel::onFramesChanged() {
         item->setToolTip(frame.path);
     }
     if (session_->frames().isEmpty()) {
-        ++generation_;
-        variables_->clear();
+        onScopesChanged({});
     }
 }
 
 void DebugPanel::onScopesChanged(const QList<DebugVariable>& scopes) {
-    ++generation_;
-    if (!scopes.isEmpty()) {
-        refreshWatches();
-    }
     variables_->clear();
     frames_->setCurrentRow(session_->currentFrame());
+    for (int i = 0; i < watches_->topLevelItemCount(); ++i) {
+        auto* item = watches_->topLevelItem(i);
+        if (scopes.isEmpty()) {
+            item->setText(kValueColumn, {});
+            item->setToolTip(kValueColumn, {});
+        } else {
+            refreshWatch(item);
+        }
+    }
     for (int i = 0; i < scopes.size(); ++i) {
         QTreeWidgetItem* item = createVariableItem(scopes[i]);
         variables_->addTopLevelItem(item);
@@ -328,6 +391,8 @@ QTreeWidgetItem* DebugPanel::createVariableItem(const DebugVariable& variable) c
     auto* item = new QTreeWidgetItem({variable.name, variable.value, variable.type});
     item->setData(kNameColumn, kReferenceRole, variable.reference);
     item->setData(kNameColumn, kLoadedRole, false);
+    item->setData(kNameColumn, kExpressionRole, variable.evaluateName.isEmpty() ? variable.name : variable.evaluateName);
+    item->setData(kNameColumn, kReadOnlyRole, variable.readOnly);
     item->setToolTip(kValueColumn, variable.value);
     item->setChildIndicatorPolicy(variable.reference > 0 ? QTreeWidgetItem::ShowIndicator
                                                          : QTreeWidgetItem::DontShowIndicator);
@@ -349,12 +414,10 @@ void DebugPanel::onItemExpanded(QTreeWidgetItem* item) {
         return;
     }
     item->setData(kNameColumn, kLoadedRole, true);
-    const int generation = generation_;
-    session_->fetchVariables(reference, this, [this, item, generation](const QList<DebugVariable>& variables) {
-        // 樹在等待期間被清掉（換了框架或繼續執行）時，item 已經不在
-        // If the tree was cleared meanwhile (another frame, or execution resumed), item no longer exists.
-        if (generation == generation_) {
-            addVariables(item, variables);
+    const QPersistentModelIndex index = variables_->indexFromItem(item);
+    session_->fetchVariables(reference, this, [this, index](const QList<DebugVariable>& variables) {
+        if (index.isValid()) {
+            addVariables(variables_->itemFromIndex(index), variables);
         }
     });
 }

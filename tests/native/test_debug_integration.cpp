@@ -2,16 +2,24 @@
 // A real debugpy session: stop at a breakpoint, list variables, step, evaluate, run to the end.
 // Skipped when the test interpreter cannot import debugpy.
 #include "core/BreakpointStore.h"
+#include "core/FileIndex.h"
 #include "core/LspTypes.h"
 #include "core/ProjectLayout.h"
 #include "core/RunConfig.h"
+#include "ui/DebugPanel.h"
 #include "ui/DebugSession.h"
 
 #include <QFile>
+#include <QInputDialog>
+#include <QMenu>
+#include <QPointer>
 #include <QProcess>
 #include <QSignalSpy>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QRegularExpression>
+#include <QTimer>
+#include <QTreeWidget>
 #include <QtTest>
 
 namespace {
@@ -30,6 +38,10 @@ const char* const kScript =
 
 constexpr int kBreakpointLine = 1;
 constexpr int kNextLine = 2;
+
+QTreeWidgetItem* variable(QTreeWidget* tree, const QString& name) {
+    return tree->findItems(name, Qt::MatchExactly | Qt::MatchRecursive).value(0);
+}
 
 }  // namespace
 
@@ -141,6 +153,126 @@ private slots:
         QCOMPARE(finished.last().at(0).toBool(), false);
         QVERIFY2(output.contains("result 6"), qPrintable(output));
         QVERIFY(!session.isActive());
+    }
+
+    void setValueChangesThePausedProgramAndIgnoresScopeRoots() {
+        je::BreakpointStore breakpoints;
+        breakpoints.toggle(script_, kBreakpointLine);
+        je::DebugSession session(&breakpoints);
+        je::DebugPanel panel(&session);
+        auto* tree = panel.findChild<QTabWidget*>()->currentWidget()->findChild<QTreeWidget*>();
+        auto* global = panel.addAction("Next error", QKeySequence(Qt::Key_F2));
+        QSignalSpy errors(global, &QAction::triggered);
+        QSignalSpy finished(&session, &je::DebugSession::finished);
+        QString output;
+        connect(&session, &je::DebugSession::output, &panel, [&](const QString& text, const QString&) { output += text; });
+        panel.show();
+        QVERIFY(session.start({python_, script_, {}, {}, dir_.path(), {}}));
+        QVERIFY(waitUntil([&] { return variable(tree, "a"); }));
+        tree->setFocus();
+        tree->setCurrentItem(variable(tree, "a")->parent());
+        QTest::keyClick(tree, Qt::Key_F2);
+        QCOMPARE(errors.size(), 0);
+        QVERIFY(!panel.findChild<QInputDialog*>());
+
+        tree->setCurrentItem(variable(tree, "a"));
+        QTest::keyClick(tree, Qt::Key_F2);
+        auto* dialog = panel.findChild<QInputDialog*>();
+        QVERIFY(dialog && dialog->isVisible() && !dialog->isModal());
+        QCOMPARE(dialog->textValue(), "1");
+        dialog->setTextValue("7");
+        dialog->accept();
+        QTRY_VERIFY(variable(tree, "a") && variable(tree, "a")->text(1) == "7");
+        QCOMPARE(variable(tree, "a")->toolTip(1), "7");
+        QCOMPARE(errors.size(), 0);
+        session.resume();
+        QVERIFY(waitUntil([&] { return !finished.isEmpty(); }));
+        QVERIFY2(output.contains("result 12"), qPrintable(output));
+    }
+
+    void changingFramesRetiresEditorsAndMenus() {
+        je::BreakpointStore breakpoints;
+        breakpoints.toggle(script_, kBreakpointLine);
+        je::DebugSession session(&breakpoints);
+        je::DebugPanel panel(&session);
+        auto* tree = panel.findChild<QTabWidget*>()->currentWidget()->findChild<QTreeWidget*>();
+        QSignalSpy finished(&session, &je::DebugSession::finished);
+        panel.show();
+        QVERIFY(session.start({python_, script_, {}, {}, dir_.path(), {}}));
+        QVERIFY(waitUntil([&] { return variable(tree, "a"); }));
+        tree->setFocus();
+        tree->setCurrentItem(variable(tree, "a"));
+        QTimer::singleShot(0, &panel, [&panel] {
+            if (auto* dialog = panel.findChild<QInputDialog*>(); dialog && dialog->isModal()) {
+                dialog->reject();
+            }
+        });
+        QTest::keyClick(tree, Qt::Key_F2);
+        QPointer<QInputDialog> dialog = panel.findChild<QInputDialog*>();
+        QVERIFY(dialog && dialog->isVisible());
+        dialog->setTextValue("42");
+        session.selectFrame(1);
+        QVERIFY(!dialog || !dialog->isVisible());
+        if (dialog) {
+            dialog->accept();
+        }
+        QVERIFY(waitUntil([&] { return variable(tree, "items"); }));
+        tree->customContextMenuRequested(tree->visualItemRect(variable(tree, "items")).center());
+        QPointer<QMenu> menu = tree->findChild<QMenu*>();
+        QVERIFY(menu && menu->isVisible());
+        session.selectFrame(0);
+        QVERIFY(!menu || !menu->isVisible());
+        QVERIFY(waitUntil([&] { return variable(tree, "a"); }));
+        QCOMPARE(variable(tree, "a")->text(1), "1");
+        session.stop();
+        QVERIFY(waitUntil([&] { return !finished.isEmpty(); }));
+    }
+
+    void jumpToTypeOpensTheClass_data() {
+        QTest::addColumn<bool>("imported");
+        QTest::newRow("in the current frame") << false;
+        QTest::newRow("in an imported module") << true;
+    }
+
+    void jumpToTypeOpensTheClass() {
+        QFETCH(bool, imported);
+        QTemporaryDir project;
+        const QByteArray definition = "# example\nclass Example:\n    pass\n";
+        QFile library(project.filePath("library.py"));
+        if (imported) {
+            QVERIFY(library.open(QIODevice::WriteOnly));
+            library.write(definition);
+            library.close();
+        }
+        QFile script(project.filePath("types_sample.py"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write(imported ? QByteArray("from library import Example\n") : definition);
+        script.write("item = Example()\nprint(item)\n");
+        script.close();
+        je::FileIndex index;
+        index.rebuild(project.path());
+        QTRY_VERIFY(index.isReady());
+        je::BreakpointStore breakpoints;
+        breakpoints.toggle(script.fileName(), imported ? 2 : 4);
+        je::DebugSession session(&breakpoints);
+        je::DebugPanel panel(&session, nullptr, &index);
+        auto* tree = panel.findChild<QTabWidget*>()->currentWidget()->findChild<QTreeWidget*>();
+        auto* global = panel.addAction("New window", QKeySequence(Qt::SHIFT | Qt::Key_F4));
+        QSignalSpy windows(global, &QAction::triggered);
+        QSignalSpy source(&panel, &je::DebugPanel::locationActivated);
+        QSignalSpy finished(&session, &je::DebugSession::finished);
+        panel.show();
+        QVERIFY(session.start({python_, script.fileName(), {}, {}, project.path(), {}}));
+        QVERIFY(waitUntil([&] { return variable(tree, "item"); }));
+        tree->setFocus();
+        tree->setCurrentItem(variable(tree, "item"));
+        QTest::keyClick(tree, Qt::Key_F4, Qt::ShiftModifier);
+        QCOMPARE(windows.size(), 0);
+        QTRY_COMPARE(source.size(), 1);
+        QCOMPARE(je::pathKey(source.first().at(0).toString()), je::pathKey(imported ? library.fileName() : script.fileName()));
+        QCOMPARE(source.first().at(1).toInt(), 1);
+        session.stop();
+        QVERIFY(waitUntil([&] { return !finished.isEmpty(); }));
     }
 
     void conditionsLogMessagesAndWatchesWork() {

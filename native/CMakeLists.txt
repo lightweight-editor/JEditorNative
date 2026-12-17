@@ -162,6 +162,7 @@ add_library(jeditor_ui STATIC
     ui/RemoteHostsPanel.cpp
     ui/MainWindowRemote.cpp
     ui/DebugPanel.cpp
+    ui/DebugTypeSource.cpp
     ui/DebugSession.cpp
     ui/EditorLsp.cpp
     ui/EditorCompletion.cpp

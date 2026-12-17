@@ -24,8 +24,10 @@ constexpr int kDrainLimitMs = 3000;
 constexpr int kMaxFrames = 200;
 
 DebugVariable variableFrom(const QJsonObject& object) {
+    const auto hint = object.value("presentationHint").toObject();
     return {object.value("name").toString(), object.value("value").toString(), object.value("type").toString(),
-            object.value("variablesReference").toInt()};
+            object.value("variablesReference").toInt(), object.value("evaluateName").toString(),
+            hint.value("kind") == "virtual" || hint.value("attributes").toArray().contains("readOnly")};
 }
 
 DebugFrame frameFrom(const QJsonObject& object) {
@@ -82,6 +84,8 @@ bool DebugSession::start(const DebugLaunch& launch) {
     }
     launch_ = launch;
     initialized_ = false;
+    forceRun_ = false;
+    currentThread_ = 0;
     threads_.clear();
     frames_.clear();
     currentFrame_ = -1;
@@ -165,9 +169,8 @@ void DebugSession::onEvent(const QString& name, const QJsonObject& body) {
     } else if (name == "stopped") {
         onStopped(body);
     } else if (name == "continued") {
-        frames_.clear();
+        clearFrames();
         setState(State::Running);
-        emit framesChanged();
     } else if (name == "output") {
         const QString category = body.value("category").toString();
         if (category != "telemetry") {
@@ -250,7 +253,7 @@ void DebugSession::onStopped(const QJsonObject& body) {
 
 void DebugSession::requestThreads() {
     client_->request("threads", {}, this, [this](bool success, const QJsonObject& body, const QString&) {
-        if (!success) {
+        if (!success || !isPaused()) {
             return;
         }
         threads_.clear();
@@ -262,10 +265,23 @@ void DebugSession::requestThreads() {
     });
 }
 
-void DebugSession::requestStackTrace() {
-    const QJsonObject arguments{{"threadId", currentThread_}, {"startFrame", 0}, {"levels", kMaxFrames}};
-    client_->request("stackTrace", arguments, this, [this](bool success, const QJsonObject& body, const QString&) {
+void DebugSession::clearFrames() {
+    ++frameRevision_;
+    currentFrame_ = -1;
+    if (!frames_.isEmpty()) {
         frames_.clear();
+        emit framesChanged();
+    }
+}
+
+void DebugSession::requestStackTrace() {
+    clearFrames();
+    const QJsonObject arguments{{"threadId", currentThread_}, {"startFrame", 0}, {"levels", kMaxFrames}};
+    const auto revision = frameRevision_;
+    client_->request("stackTrace", arguments, this, [this, revision](bool success, const QJsonObject& body, const QString&) {
+        if (revision != frameRevision_ || !isPaused()) {
+            return;
+        }
         if (success) {
             for (const QJsonValue& value : body.value("stackFrames").toArray()) {
                 frames_.append(frameFrom(value.toObject()));
@@ -293,24 +309,40 @@ void DebugSession::selectThread(int threadId) {
 }
 
 void DebugSession::selectFrame(int index) {
-    if (index < 0 || index >= frames_.size()) {
+    if (!isPaused() || index < 0 || index >= frames_.size()) {
         return;
     }
-    currentFrame_ = index;
-    const DebugFrame& frame = frames_[index];
+    // 轉接器可能重用 frameId。先移除上一個框架的操作再等新的範圍回覆。
+    // Adapters can reuse frame IDs. Retire the old frame's actions before waiting for new scopes.
+    const auto revision = ++frameRevision_;
+    const auto previous = std::exchange(currentFrame_, index);
+    const auto frame = frames_[index];
+    if (previous >= 0) {
+        emit scopesChanged({});
+    }
     if (!frame.path.isEmpty()) {
         emit locationReached(frame.path, frame.line);
     }
-    client_->request("scopes", {{"frameId", frame.id}}, this, [this](bool success, const QJsonObject& body, const QString&) {
+    if (revision == frameRevision_) {
+        requestScopes();
+    }
+}
+
+void DebugSession::requestScopes() {
+    const auto revision = frameRevision_;
+    const auto receive = [this, revision](bool success, const QJsonObject& body, const QString&) {
+        if (revision != frameRevision_ || !isPaused()) {
+            return;
+        }
         QList<DebugVariable> scopes;
         if (success) {
             for (const QJsonValue& value : body.value("scopes").toArray()) {
-                const QJsonObject scope = value.toObject();
-                scopes.append({scope.value("name").toString(), QString(), QString(), scope.value("variablesReference").toInt()});
+                scopes.append(variableFrom(value.toObject()));
             }
         }
         emit scopesChanged(scopes);
-    });
+    };
+    client_->request("scopes", {{"frameId", frameId()}}, this, receive);
 }
 
 void DebugSession::fetchVariables(int reference, QObject* context, VariablesHandler handler) {
@@ -365,8 +397,16 @@ void DebugSession::setVariable(int parentReference, const QString& name, const Q
         return;
     }
     const QJsonObject arguments{{"variablesReference", parentReference}, {"name", name}, {"value", value}};
-    client_->request("setVariable", arguments, context, [handler](bool success, const QJsonObject& body, const QString& message) {
-        handler(success, success ? body.value("value").toString() : message);
+    const auto revision = frameRevision_;
+    client_->request("setVariable", arguments, context, [this, revision, handler](bool success, const QJsonObject& body, const QString& message) {
+        if (revision == frameRevision_ && isPaused()) {
+            // 設值也可能改變型別、子項目與監看式，重新取得同一框架的範圍。
+            // Assignment can change the type, children and watch results. Refresh the same frame.
+            if (success) {
+                requestScopes();
+            }
+            handler(success, success ? body.value("value").toString() : message);
+        }
     });
 }
 
@@ -383,10 +423,8 @@ void DebugSession::sendStep(const QString& command) {
     }
     // debugpy 逐步執行後不一定送 continued，先自己切到執行中
     // debugpy does not always send continued after a step, so switch to running here.
-    frames_.clear();
-    currentFrame_ = -1;
     setState(State::Running);
-    emit framesChanged();
+    clearFrames();
     client_->request(command, {{"threadId", currentThread_}}, this, {});
 }
 
@@ -442,10 +480,8 @@ void DebugSession::stepIntoTarget(int targetId) {
     if (!isPaused()) {
         return;
     }
-    frames_.clear();
-    currentFrame_ = -1;
     setState(State::Running);
-    emit framesChanged();
+    clearFrames();
     client_->request("stepIn", {{"threadId", currentThread_}, {"targetId", targetId}}, this, {});
 }
 
@@ -476,6 +512,7 @@ void DebugSession::stop() {
         return;
     }
     stopping_ = true;
+    clearFrames();
     drainLimit_->stop();
     drainTimer_->stop();
     // 依協定請轉接器結束程式；它沒反應就強制結束
@@ -493,11 +530,10 @@ void DebugSession::onAdapterExited() {
     const bool failedToStart = !initialized_;
     initialized_ = false;
     threads_.clear();
-    frames_.clear();
-    currentFrame_ = -1;
+    emit threadsChanged();
     temporaryPath_.clear();
     setState(State::Idle);
-    emit framesChanged();
+    clearFrames();
     emit scopesChanged({});
     emit finished(failedToStart);
 }

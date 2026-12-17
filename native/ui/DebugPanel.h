@@ -2,11 +2,15 @@
 
 #include "ui/DebugSession.h"
 
+#include <QPersistentModelIndex>
+#include <QPointer>
 #include <QSet>
 #include <QWidget>
 
 class QAction;
 class QComboBox;
+class QFutureWatcherBase;
+class QInputDialog;
 class QToolBar;
 class QLabel;
 class QLineEdit;
@@ -18,6 +22,9 @@ class QTreeWidgetItem;
 
 namespace je {
 
+class FileIndex;
+struct ProjectSymbol;
+
 /// 除錯面板：工具列、呼叫堆疊、變數樹（展開時才向轉接器要資料）與主控台（輸出與求值）。
 /// The debug panel: toolbar, call stack, a variables tree that asks the adapter only when a node is
 /// expanded, and a console with the program's output and an evaluation prompt.
@@ -27,7 +34,7 @@ class DebugPanel : public QWidget {
 public:
     static constexpr int kMaxConsoleLines = 20000;
 
-    explicit DebugPanel(DebugSession* session, QWidget* parent = nullptr);
+    explicit DebugPanel(DebugSession* session, QWidget* parent = nullptr, FileIndex* files = nullptr);
 
     /// 工具列按鈕用 MainWindow 的動作，快捷鍵與啟用狀態只管一處。
     /// Toolbar buttons use MainWindow's actions, so shortcuts and enabled state live in one place.
@@ -38,16 +45,24 @@ public:
 
 signals:
     void locationActivated(const QString& path, int line, int column);
+    void message(const QString& text);
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    static constexpr int kTypeColumn = 2;
     QWidget* createDebuggerTab();
     QWidget* createConsoleTab();
     QWidget* createWatchesTab();
-    void refreshWatches();
-    void setupKeys();
+    void refreshWatch(QTreeWidgetItem* item);
     void addWatch(const QString& expression);
+    void newWatch();
+    void showWatchMenu(const QPoint& position);
     void showVariableMenu(const QPoint& position);
-    void setVariableValue(QTreeWidgetItem* item);
+    void setVariableValue(const QPersistentModelIndex& index);
+    void jumpToTypeSource(const QPersistentModelIndex& index);
+    void showTypeMatches(const QList<ProjectSymbol>& matches);
     void onStateChanged(DebugSession::State state);
     void onThreadsChanged();
     void onFramesChanged();
@@ -60,6 +75,9 @@ private:
     void evaluatePrompt();
 
     DebugSession* session_;
+    QPointer<FileIndex> files_;
+    QPointer<QInputDialog> valueEditor_;
+    QFutureWatcherBase* typeLookup_ = nullptr;
     QToolBar* toolbar_;
     QLabel* status_;
     QTabWidget* tabs_;
@@ -72,7 +90,7 @@ private:
     QLineEdit* watchInput_ = nullptr;
     // 每次換框架就換一代，舊的變數回應不會填進新的樹
     // A new generation per frame change, so a late answer never fills the new tree.
-    int generation_ = 0;
+    quint64 generation_ = 0;
     // 使用者展開過的節點（名稱路徑），逐步執行之後自動再展開，就像 PyCharm
     // Nodes the user expanded, by name path, re-expanded after each step as PyCharm does.
     QSet<QString> expandedPaths_;

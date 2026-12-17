@@ -40,7 +40,10 @@ bool hasPip(const QString& python) {
 void MainWindow::createDebugPanel() {
     breakpoints_ = new BreakpointStore(this);
     debugSession_ = new DebugSession(breakpoints_, this);
-    debugPanel_ = new DebugPanel(debugSession_, this);
+    debugPanel_ = new DebugPanel(debugSession_, this, fileIndex_);
+    connect(debugPanel_, &DebugPanel::message, this, [this](const QString& text) {
+        statusBar()->showMessage(text, kDebugMessageMs);
+    });
     connect(debugSession_, &DebugSession::locationReached, this, &MainWindow::showExecutionLine);
     connect(debugSession_, &DebugSession::finished, this, &MainWindow::onDebugFinished);
     connect(debugSession_, &DebugSession::stateChanged, this, &MainWindow::updateDebugState);
