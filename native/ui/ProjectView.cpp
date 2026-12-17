@@ -44,6 +44,18 @@ bool isPythonFile(const QString& path) {
     return suffix == QStringLiteral("py") || suffix == QStringLiteral("pyw");
 }
 
+// pytest 會收集的檔案：test_*.py 與 *_test.py；資料夾一律可以跑
+// Files pytest collects: test_*.py and *_test.py; any folder can be run.
+bool isTestTarget(const QString& path) {
+    const QFileInfo info(path);
+    if (info.isDir()) {
+        return true;
+    }
+    const QString name = info.fileName();
+    return name.endsWith(QStringLiteral(".py"))
+           && (name.startsWith(QStringLiteral("test_")) || name.endsWith(QStringLiteral("_test.py")));
+}
+
 bool isBrowserFile(const QString& path) {
     static const QStringList suffixes = {"html", "htm", "svg", "xhtml"};
     return suffixes.contains(QFileInfo(path).suffix().toLower());
@@ -162,6 +174,9 @@ void ProjectView::addPathActions(QMenu* menu, const QString& path) {
     const bool isRoot = pathKey(path) == pathKey(root_);
     if (info.isFile() && isPythonFile(path)) {
         menu->addAction(tr("Run '%1'").arg(info.fileName()), this, [this, path] { emit runRequested(path); });
+    }
+    if (isTestTarget(path)) {
+        menu->addAction(tr("Run pytest in '%1'").arg(info.fileName()), this, [this, path] { emit testsRequested(path); });
     }
     menu->addAction(tr("Copy Path/Reference…"), this, [this, path] { emit copyPathRequested(path); });
     menu->addAction(tr("Open in Terminal"), this, [this, path] { emit terminalRequested(directoryFor(path)); });

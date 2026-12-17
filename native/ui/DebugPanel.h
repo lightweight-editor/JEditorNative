@@ -42,6 +42,11 @@ signals:
 private:
     QWidget* createDebuggerTab();
     QWidget* createConsoleTab();
+    QWidget* createWatchesTab();
+    void refreshWatches();
+    void addWatch(const QString& expression);
+    void showVariableMenu(const QPoint& position);
+    void setVariableValue(QTreeWidgetItem* item);
     void onStateChanged(DebugSession::State state);
     void onThreadsChanged();
     void onFramesChanged();
@@ -62,6 +67,8 @@ private:
     QTreeWidget* variables_;
     QPlainTextEdit* console_;
     QLineEdit* prompt_;
+    QTreeWidget* watches_ = nullptr;
+    QLineEdit* watchInput_ = nullptr;
     // 每次換框架就換一代，舊的變數回應不會填進新的樹
     // A new generation per frame change, so a late answer never fills the new tree.
     int generation_ = 0;

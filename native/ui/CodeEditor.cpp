@@ -21,6 +21,7 @@
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QContextMenuEvent>
 #include <QPainter>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -71,6 +72,7 @@ public:
 protected:
     void paintEvent(QPaintEvent* event) override { editor_->paintLineNumbers(event); }
     void mousePressEvent(QMouseEvent* event) override { editor_->lineNumberAreaPressed(event); }
+    void contextMenuEvent(QContextMenuEvent* event) override { editor_->lineNumberAreaMenu(event); }
 
 private:
     CodeEditor* editor_;
@@ -109,6 +111,12 @@ CodeEditor::CodeEditor(QWidget* parent)
     setFont(editorFont());
     setLineWrapMode(QPlainTextEdit::NoWrap);
     setTabStopDistance(fontMetrics().horizontalAdvance(u' ') * kIndentWidth);
+    // blame 註記對應的是編輯前的文字，一改就過時 / Blame annotations describe the text before an edit; any edit outdates them.
+    connect(mirror_, &DocumentMirror::changed, this, [this] {
+        if (!annotations_.isEmpty()) {
+            setAnnotations({});
+        }
+    });
     setFrameShape(QFrame::NoFrame);
     folding_ = new FoldingController(this);
     multiCursor_ = new MultiCursor(this);
@@ -518,7 +526,59 @@ void CodeEditor::updateBracketMatch() {
 
 int CodeEditor::lineNumberAreaWidth() const {
     const int digits = std::max(kMinimumDigits, static_cast<int>(QString::number(blockCount()).size()));
-    return kLineNumberPadding * 2 + fontMetrics().horizontalAdvance(u'9') * digits + FoldingController::kMarkerWidth;
+    return annotationWidth_ + kLineNumberPadding * 2 + fontMetrics().horizontalAdvance(u'9') * digits
+           + FoldingController::kMarkerWidth;
+}
+
+void CodeEditor::setAnnotations(const QStringList& perLine) {
+    annotations_ = perLine;
+    // 欄寬取最長的那一行，再留一點空隙 / The column is as wide as the longest entry, plus a gap.
+    int widest = 0;
+    for (const QString& text : annotations_) {
+        widest = std::max(widest, fontMetrics().horizontalAdvance(text));
+    }
+    annotationWidth_ = annotations_.isEmpty() ? 0 : widest + kLineNumberPadding;
+    updateLineNumberAreaWidth();
+    lineNumberArea_->update();
+}
+
+void CodeEditor::paintBreakpoint(QPainter& painter, int line, int top) const {
+    if (breakpoints_ == nullptr || !breakpoints_->contains(filePath_, line)) {
+        return;
+    }
+    // 一般中斷點是實心圓；只記錄訊息的是菱形；有條件的中間有點；全部停用時畫空心
+    // A plain breakpoint is a filled circle, a logging one a diamond, a conditional one has a centre
+    // dot, and all of them are hollow while breakpoints are muted.
+    const Theme& theme = currentTheme();
+    const BreakpointOptions options = breakpoints_->options(filePath_, line);
+    const QRectF box(annotationWidth_ + kBreakpointMargin, top + (fontMetrics().height() - kBreakpointDiameter) / 2.0,
+                     kBreakpointDiameter, kBreakpointDiameter);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(breakpoints_->isMuted() ? QPen(theme.breakpoint) : Qt::NoPen);
+    painter.setBrush(breakpoints_->isMuted() ? Qt::NoBrush : QBrush(theme.breakpoint));
+    if (!options.logMessage.isEmpty()) {
+        const QPointF centre = box.center();
+        const double half = box.width() / 2;
+        const QPointF diamond[] = {{centre.x(), centre.y() - half}, {centre.x() + half, centre.y()},
+                                   {centre.x(), centre.y() + half}, {centre.x() - half, centre.y()}};
+        painter.drawPolygon(diamond, static_cast<int>(std::size(diamond)));
+    } else {
+        painter.drawEllipse(box);
+    }
+    if (!options.condition.isEmpty() || !options.hitCondition.isEmpty()) {
+        constexpr double kDotRatio = 0.3;
+        const double dot = box.width() * kDotRatio;
+        painter.setBrush(theme.gutterBackground);
+        painter.setPen(Qt::NoPen);
+        painter.drawEllipse(box.center(), dot / 2, dot / 2);
+    }
+}
+
+void CodeEditor::lineNumberAreaMenu(QContextMenuEvent* event) {
+    const int line = lineAtGutterY(event->pos().y());
+    if (line >= 0) {
+        emit gutterMenuRequested(line, event->globalPos());
+    }
 }
 
 void CodeEditor::updateLineNumberAreaWidth() {
@@ -555,14 +615,12 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
     const int width = lineNumberArea_->width() - kLineNumberPadding - FoldingController::kMarkerWidth;
     while (block.isValid() && top <= event->rect().bottom()) {
         if (block.isVisible() && bottom >= event->rect().top()) {
-            if (breakpoints_ != nullptr && breakpoints_->contains(filePath_, block.blockNumber())) {
-                const int lineHeight = fontMetrics().height();
-                painter.setRenderHint(QPainter::Antialiasing);
-                painter.setPen(Qt::NoPen);
-                painter.setBrush(theme.breakpoint);
-                painter.drawEllipse(kBreakpointMargin, top + (lineHeight - kBreakpointDiameter) / 2, kBreakpointDiameter,
-                                    kBreakpointDiameter);
+            if (block.blockNumber() < annotations_.size()) {
+                painter.setPen(theme.mutedForeground);
+                painter.drawText(kBreakpointMargin, top, annotationWidth_, fontMetrics().height(), Qt::AlignLeft,
+                                 annotations_[block.blockNumber()]);
             }
+            paintBreakpoint(painter, block.blockNumber(), top);
             painter.setPen(block.blockNumber() == currentBlock ? theme.lineNumberCurrent : theme.lineNumber);
             painter.drawText(0, top, width, fontMetrics().height(), Qt::AlignRight,
                              QString::number(block.blockNumber() + 1));
@@ -589,11 +647,9 @@ void CodeEditor::setBreakpointStore(BreakpointStore* store) {
         if (breakpoints_ == nullptr || filePath_.isEmpty()) {
             return;
         }
-        const QList<int> lines = breakpoints_->lines(filePath_);
-        if (!lines.isEmpty()) {
-            const LineEdit edit{change.start.row, change.start.column, change.oldEnd.row, change.newEnd.row,
-                                change.removedText.isEmpty()};
-            breakpoints_->setLines(filePath_, shiftBreakpointLines(lines, edit));
+        if (!breakpoints_->lines(filePath_).isEmpty()) {
+            breakpoints_->applyEdit(filePath_, {change.start.row, change.start.column, change.oldEnd.row,
+                                                change.newEnd.row, change.removedText.isEmpty()});
         }
     });
 }
@@ -626,6 +682,13 @@ void CodeEditor::lineNumberAreaPressed(QMouseEvent* event) {
     // A click in the fold-marker column toggles the fold; anywhere else toggles a breakpoint.
     const int markerLeft = lineNumberArea_->width() - kLineNumberPadding - FoldingController::kMarkerWidth;
     const QPoint point = event->position().toPoint();
+    // 點在註記欄（Git blame）顯示那個提交 / A click in the annotation column (Git blame) shows that commit.
+    if (point.x() < annotationWidth_) {
+        if (const int line = lineAtGutterY(point.y()); line >= 0) {
+            emit annotationClicked(line);
+        }
+        return;
+    }
     if (point.x() >= markerLeft && point.x() < markerLeft + FoldingController::kMarkerWidth) {
         const int line = lineAtGutterY(point.y());
         if (line >= 0 && folding_->isFoldStart(line)) {

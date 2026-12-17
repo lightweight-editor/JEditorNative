@@ -108,6 +108,39 @@ private slots:
         QVERIFY(!session.isActive());
     }
 
+    void conditionsLogMessagesAndWatchesWork() {
+        const QString loop = dir_.filePath("loop.py");
+        QFile file(loop);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("total = 0\nfor i in range(10):\n    total += i\nprint('done', total)\n");
+        file.close();
+        constexpr int kLoopBody = 2;
+        constexpr int kPrintLine = 3;
+        je::BreakpointStore breakpoints;
+        breakpoints.toggle(loop, kLoopBody);
+        breakpoints.setOptions(loop, kLoopBody, {"i == 6", "", ""});
+        breakpoints.toggle(loop, kPrintLine);
+        breakpoints.setOptions(loop, kPrintLine, {"", "", "logged {total}"});
+        je::DebugSession session(&breakpoints);
+        QSignalSpy reached(&session, &je::DebugSession::locationReached);
+        QSignalSpy finished(&session, &je::DebugSession::finished);
+        QString output;
+        connect(&session, &je::DebugSession::output, this, [&output](const QString& text, const QString&) { output += text; });
+        QVERIFY(session.start({python_, loop, {}, {}, dir_.path(), {}}));
+        QVERIFY2(waitUntil([&] { return session.isPaused() && session.currentFrame() >= 0; }), qPrintable(session.errorOutput()));
+        QCOMPARE(reached.last().at(1).toInt(), kLoopBody);
+        QString value;
+        session.evaluateWatch("i * 2", this, [&value](bool, const QString& result) { value = result; });
+        QVERIFY(waitUntil([&] { return !value.isEmpty(); }));
+        QCOMPARE(value, QString("12"));
+        // 記錄訊息的中斷點不停下來，程式直接跑完 / The logging breakpoint does not stop; the program runs to the end.
+        session.resume();
+        QVERIFY(waitUntil([&] { return !finished.isEmpty(); }));
+        QCOMPARE(reached.size(), 1);
+        QVERIFY2(output.contains("logged 45"), qPrintable(output));
+        QVERIFY(output.contains("done 45"));
+    }
+
     void stopEndsTheSession() {
         je::BreakpointStore breakpoints;
         breakpoints.toggle(script_, kBreakpointLine);

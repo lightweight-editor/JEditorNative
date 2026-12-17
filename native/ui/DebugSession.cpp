@@ -43,6 +43,13 @@ DebugSession::DebugSession(BreakpointStore* breakpoints, QObject* parent)
             sendBreakpoints(path);
         }
     });
+    connect(breakpoints_, &BreakpointStore::mutedChanged, this, [this] {
+        if (initialized_) {
+            for (const QString& path : breakpoints_->paths()) {
+                sendBreakpoints(path);
+            }
+        }
+    });
 }
 
 DebugSession::~DebugSession() = default;
@@ -97,6 +104,15 @@ bool DebugSession::start(const DebugLaunch& launch) {
 }
 
 QJsonObject DebugSession::launchArguments() const {
+    if (launch_.isAttach()) {
+        const QString host = launch_.attachHost.isEmpty() ? QStringLiteral("127.0.0.1") : launch_.attachHost;
+        return {{"type", "python"},
+                {"request", "attach"},
+                {"name", "JEditor Native"},
+                {"connect", QJsonObject{{"host", host}, {"port", launch_.attachPort}}},
+                {"justMyCode", true},
+                {"redirectOutput", true}};
+    }
     QJsonObject arguments{{"type", "python"},
                           {"request", "launch"},
                           {"name", "JEditor Native"},
@@ -118,7 +134,8 @@ QJsonObject DebugSession::launchArguments() const {
 void DebugSession::sendLaunch() {
     // debugpy 要等 configurationDone 之後才回覆 launch，所以不能等它的回應再設中斷點
     // debugpy answers launch only after configurationDone, so breakpoints cannot wait for that answer.
-    client_->request("launch", launchArguments(), this, [this](bool success, const QJsonObject&, const QString& message) {
+    const QString command = launch_.isAttach() ? QStringLiteral("attach") : QStringLiteral("launch");
+    client_->request(command, launchArguments(), this, [this](bool success, const QJsonObject&, const QString& message) {
         if (!success) {
             emit output(tr("Could not launch: %1\n").arg(message), "stderr");
             stop();
@@ -151,20 +168,33 @@ void DebugSession::onInitializedEvent() {
     for (const QString& path : breakpoints_->paths()) {
         sendBreakpoints(path);
     }
-    // 像 PyCharm：未處理的例外會停下來 / As in PyCharm, an uncaught exception stops execution.
-    client_->request("setExceptionBreakpoints", {{"filters", QJsonArray{"uncaught"}}}, this, {});
+    // 像 PyCharm：預設未處理的例外會停下來 / As in PyCharm, an uncaught exception stops execution by default.
+    client_->request("setExceptionBreakpoints", {{"filters", QJsonArray::fromStringList(exceptionFilters_)}}, this, {});
     client_->request("configurationDone", {}, this, {});
     setState(State::Running);
 }
 
 void DebugSession::sendBreakpoints(const QString& path) {
-    QList<int> lines = breakpoints_->lines(path);
+    // 停用中斷點時送空清單，但跑到游標處的暫時中斷點照樣有效
+    // Muted breakpoints are sent as an empty list; the run-to-cursor breakpoint still applies.
+    QList<int> lines = breakpoints_->isMuted() ? QList<int>() : breakpoints_->lines(path);
     if (!temporaryPath_.isEmpty() && pathKey(temporaryPath_) == pathKey(path) && !lines.contains(temporaryLine_)) {
         lines.append(temporaryLine_);
     }
     QJsonArray breakpoints;
     for (const int line : lines) {
-        breakpoints.append(QJsonObject{{"line", line + 1}});
+        QJsonObject breakpoint{{"line", line + 1}};
+        const BreakpointOptions options = breakpoints_->options(path, line);
+        if (!options.condition.isEmpty()) {
+            breakpoint.insert("condition", options.condition);
+        }
+        if (!options.hitCondition.isEmpty()) {
+            breakpoint.insert("hitCondition", options.hitCondition);
+        }
+        if (!options.logMessage.isEmpty()) {
+            breakpoint.insert("logMessage", options.logMessage);
+        }
+        breakpoints.append(breakpoint);
     }
     const QJsonObject arguments{{"source", QJsonObject{{"path", QDir::toNativeSeparators(path)}}}, {"breakpoints", breakpoints}};
     client_->request("setBreakpoints", arguments, this, {});
@@ -282,6 +312,36 @@ void DebugSession::evaluate(const QString& expression, QObject* context, Evaluat
     });
 }
 
+void DebugSession::evaluateWatch(const QString& expression, QObject* context, EvaluateHandler handler) {
+    if (!isPaused() || frameId() < 0) {
+        handler(false, tr("Not available while running"));
+        return;
+    }
+    const QJsonObject arguments{{"expression", expression}, {"context", "watch"}, {"frameId", frameId()}};
+    client_->request("evaluate", arguments, context, [handler](bool success, const QJsonObject& body, const QString& message) {
+        handler(success, success ? body.value("result").toString() : message);
+    });
+}
+
+void DebugSession::setVariable(int parentReference, const QString& name, const QString& value, QObject* context,
+                               EvaluateHandler handler) {
+    if (!isPaused() || parentReference <= 0) {
+        handler(false, tr("Values can be changed only while paused"));
+        return;
+    }
+    const QJsonObject arguments{{"variablesReference", parentReference}, {"name", name}, {"value", value}};
+    client_->request("setVariable", arguments, context, [handler](bool success, const QJsonObject& body, const QString& message) {
+        handler(success, success ? body.value("value").toString() : message);
+    });
+}
+
+void DebugSession::setExceptionFilters(const QStringList& filters) {
+    exceptionFilters_ = filters;
+    if (initialized_) {
+        client_->request("setExceptionBreakpoints", {{"filters", QJsonArray::fromStringList(filters)}}, this, {});
+    }
+}
+
 void DebugSession::sendStep(const QString& command) {
     if (!isPaused()) {
         return;
@@ -333,7 +393,9 @@ void DebugSession::stop() {
     }
     // 依協定請轉接器結束程式；它沒反應就強制結束
     // Ask the adapter by the protocol to end the program; kill it if it does not respond.
-    client_->request("disconnect", {{"terminateDebuggee", true}}, this, {});
+    // 附加上去的程式不是我們啟動的，停止除錯時讓它繼續跑
+    // An attached program was not started here, so it keeps running when debugging stops.
+    client_->request("disconnect", {{"terminateDebuggee", !launch_.isAttach()}}, this, {});
     QTimer::singleShot(kStopTimeoutMs, this, [this] {
         if (client_->isRunning()) {
             client_->kill();

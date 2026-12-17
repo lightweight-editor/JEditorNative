@@ -1,0 +1,136 @@
+// MainWindow 的測試執行器、行號區右鍵選單與除錯的進階選項（附加、停用中斷點、例外中斷點）。
+// MainWindow's test runner, gutter context menu and debugger extras (attach, mute, exception breakpoints).
+
+#include "core/BreakpointStore.h"
+#include "core/Settings.h"
+#include "ui/BreakpointDialog.h"
+#include "ui/CodeEditor.h"
+#include "ui/GitExtras.h"
+#include "ui/GitIntegration.h"
+#include "ui/MainWindow.h"
+#include "ui/TestsPanel.h"
+
+#include <QAction>
+#include <QFileInfo>
+#include <QInputDialog>
+#include <QMenu>
+#include <QMessageBox>
+#include <QStatusBar>
+
+namespace je {
+
+namespace {
+
+constexpr int kStatusMessageMs = 5000;
+constexpr int kDefaultDebugPort = 5678;
+constexpr char kExceptionFiltersKey[] = "debug/exceptionFilters";
+constexpr char kRaisedFilter[] = "raised";
+constexpr char kUncaughtFilter[] = "uncaught";
+
+}  // namespace
+
+void MainWindow::createTestsPanel() {
+    tests_ = new TestsPanel(this);
+    connect(tests_, &TestsPanel::locationActivated, this,
+            [this](const QString& path, int line, int column) { openLocation(path, {line, column}); });
+}
+
+void MainWindow::runTests(const QString& path) {
+    RunConfig config;
+    config.name = tr("pytest in %1").arg(QFileInfo(path).fileName());
+    config.kind = RunConfig::Kind::Pytest;
+    config.target = path;
+    runConfig(config);
+}
+
+void MainWindow::runPytest(const QString& title, const RunCommand& command) {
+    showBottomPanel(tests_);
+    tests_->run(title, command);
+}
+
+void MainWindow::addTestActions(QMenu* runMenu) {
+    addAction(runMenu, tr("Run Tests in Current File"), QKeySequence(), [this] {
+        if (CodeEditor* editor = currentEditor(); editor != nullptr && !editor->filePath().isEmpty()) {
+            runTests(editor->filePath());
+        }
+    });
+    addAction(runMenu, tr("Run All Tests in Project"), QKeySequence(), [this] { runTests(projectRoot_); });
+}
+
+void MainWindow::addDebugExtras(QMenu* runMenu) {
+    addAction(runMenu, tr("Attach to debugpy…"), QKeySequence(), [this] { attachDebugger(); });
+    QAction* mute = addAction(runMenu, tr("Mute Breakpoints"), QKeySequence(), [this] { breakpoints_->setMuted(!breakpoints_->isMuted()); });
+    mute->setCheckable(true);
+    connect(breakpoints_, &BreakpointStore::mutedChanged, mute, &QAction::setChecked);
+    QMenu* exceptions = runMenu->addMenu(tr("Exception Breakpoints"));
+    const QStringList saved = openSettings()
+                                  ->value(QLatin1StringView(kExceptionFiltersKey), QStringList{QLatin1StringView(kUncaughtFilter)})
+                                  .toStringList();
+    debugSession_->setExceptionFilters(saved);
+    for (const auto& [filter, text] : {std::pair{kRaisedFilter, tr("Stop on Raised Exceptions")},
+                                       std::pair{kUncaughtFilter, tr("Stop on Uncaught Exceptions")}}) {
+        QAction* action = exceptions->addAction(text);
+        action->setCheckable(true);
+        action->setChecked(saved.contains(QLatin1StringView(filter)));
+        const QString name = QLatin1StringView(filter);
+        connect(action, &QAction::toggled, this, [this, name](bool on) {
+            QStringList filters = debugSession_->exceptionFilters();
+            filters.removeAll(name);
+            if (on) {
+                filters.append(name);
+            }
+            debugSession_->setExceptionFilters(filters);
+            openSettings()->setValue(QLatin1StringView(kExceptionFiltersKey), filters);
+        });
+    }
+}
+
+void MainWindow::attachDebugger() {
+    // 對方要先以 python -m debugpy --listen host:port 啟動 / The program must run under python -m debugpy --listen host:port.
+    bool accepted = false;
+    const QString address = QInputDialog::getText(this, tr("Attach to debugpy"),
+                                                  tr("Host and port of a program started with python -m debugpy --listen:"),
+                                                  QLineEdit::Normal, QStringLiteral("127.0.0.1:%1").arg(kDefaultDebugPort), &accepted)
+                                .trimmed();
+    if (!accepted || address.isEmpty()) {
+        return;
+    }
+    DebugLaunch launch;
+    launch.python = projectInterpreter();
+    launch.attachHost = address.contains(u':') ? address.section(u':', 0, -2) : QStringLiteral("127.0.0.1");
+    launch.attachPort = address.section(u':', -1).toInt();
+    launch.workingDirectory = projectRoot_;
+    if (launch.attachPort <= 0 || launch.python.isEmpty()) {
+        QMessageBox::warning(this, tr("Attach to debugpy"), tr("Give a port, and make sure the project has a Python interpreter."));
+        return;
+    }
+    startDebugging(launch);
+}
+
+void MainWindow::showGutterMenu(CodeEditor* editor, int line, const QPoint& globalPos) {
+    QMenu menu(this);
+    const QString path = editor->filePath();
+    const bool hasBreakpoint = breakpoints_->contains(path, line);
+    menu.addAction(hasBreakpoint ? tr("Remove Breakpoint") : tr("Add Breakpoint"), this,
+                   [this, path, line] { breakpoints_->toggle(path, line); });
+    if (hasBreakpoint) {
+        menu.addAction(tr("Edit Breakpoint…"), this, [this, path, line] {
+            BreakpointDialog dialog(QStringLiteral("%1:%2").arg(QFileInfo(path).fileName()).arg(line + 1),
+                                    breakpoints_->options(path, line), this);
+            if (dialog.exec() == QDialog::Accepted) {
+                breakpoints_->setOptions(path, line, dialog.options());
+            }
+        });
+    }
+    QAction* mute = menu.addAction(tr("Mute Breakpoints"), this, [this] { breakpoints_->setMuted(!breakpoints_->isMuted()); });
+    mute->setCheckable(true);
+    mute->setChecked(breakpoints_->isMuted());
+    menu.addSeparator();
+    QAction* annotate = menu.addAction(tr("Annotate with Git Blame"), this, [this, editor] { git_->extras()->toggleAnnotations(editor); });
+    annotate->setCheckable(true);
+    annotate->setChecked(editor->hasAnnotations());
+    menu.addAction(tr("Rollback Lines"), this, [this, editor, line] { git_->extras()->rollbackLines(editor, line); });
+    menu.exec(globalPos);
+}
+
+}  // namespace je

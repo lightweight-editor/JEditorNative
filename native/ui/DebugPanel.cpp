@@ -3,6 +3,10 @@
 #include "ui/Theme.h"
 
 #include <QAction>
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QInputDialog>
+#include <QMenu>
 #include <QComboBox>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -59,6 +63,7 @@ DebugPanel::DebugPanel(DebugSession* session, QWidget* parent)
     tabs_->setDocumentMode(true);
     tabs_->addTab(createDebuggerTab(), tr("Debugger"));
     tabs_->addTab(createConsoleTab(), tr("Console"));
+    tabs_->addTab(createWatchesTab(), tr("Watches"));
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
@@ -99,6 +104,8 @@ QWidget* DebugPanel::createDebuggerTab() {
     variables_->header()->resizeSection(kNameColumn, kNameColumnWidth);
     variables_->header()->resizeSection(kValueColumn, kValueColumnWidth);
     connect(variables_, &QTreeWidget::itemExpanded, this, &DebugPanel::onItemExpanded);
+    variables_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(variables_, &QWidget::customContextMenuRequested, this, &DebugPanel::showVariableMenu);
     connect(variables_, &QTreeWidget::itemCollapsed, this,
             [this](QTreeWidgetItem* item) { expandedPaths_.remove(itemPath(item)); });
 
@@ -129,6 +136,94 @@ QWidget* DebugPanel::createConsoleTab() {
         prompt_->setFont(editorFont());
     });
     return page;
+}
+
+QWidget* DebugPanel::createWatchesTab() {
+    auto* page = new QWidget(this);
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    watches_ = new QTreeWidget(page);
+    watches_->setHeaderLabels({tr("Expression"), tr("Value")});
+    watches_->setRootIsDecorated(false);
+    watches_->header()->resizeSection(kNameColumn, kNameColumnWidth);
+    watches_->setContextMenuPolicy(Qt::CustomContextMenu);
+    watchInput_ = new QLineEdit(page);
+    watchInput_->setPlaceholderText(tr("Add a watch expression (Enter)"));
+    layout->addWidget(watches_, 1);
+    layout->addWidget(watchInput_);
+    connect(watchInput_, &QLineEdit::returnPressed, this, [this] {
+        addWatch(watchInput_->text().trimmed());
+        watchInput_->clear();
+    });
+    connect(watches_, &QWidget::customContextMenuRequested, this, [this](const QPoint& position) {
+        QTreeWidgetItem* item = watches_->itemAt(position);
+        if (item == nullptr) {
+            return;
+        }
+        QMenu menu(this);
+        menu.addAction(tr("Remove Watch"), this, [item] { delete item; });
+        menu.addAction(tr("Remove All Watches"), watches_, &QTreeWidget::clear);
+        menu.exec(watches_->viewport()->mapToGlobal(position));
+    });
+    return page;
+}
+
+void DebugPanel::addWatch(const QString& expression) {
+    if (expression.isEmpty()) {
+        return;
+    }
+    new QTreeWidgetItem(watches_, {expression, QString()});
+    refreshWatches();
+}
+
+void DebugPanel::refreshWatches() {
+    // 每次停下來重新算一次；回應晚到時項目可能已被刪掉，所以用運算式找回它
+    // Recomputed at every stop; an item may be gone when a late answer arrives, so it is found again by expression.
+    for (int i = 0; i < watches_->topLevelItemCount(); ++i) {
+        const QString expression = watches_->topLevelItem(i)->text(kNameColumn);
+        session_->evaluateWatch(expression, this, [this, expression](bool ok, const QString& result) {
+            for (int j = 0; j < watches_->topLevelItemCount(); ++j) {
+                QTreeWidgetItem* item = watches_->topLevelItem(j);
+                if (item->text(kNameColumn) == expression) {
+                    item->setText(kValueColumn, result);
+                    item->setToolTip(kValueColumn, result);
+                    item->setForeground(kValueColumn, ok ? currentTheme().foreground : currentTheme().errorUnderline);
+                }
+            }
+        });
+    }
+}
+
+void DebugPanel::showVariableMenu(const QPoint& position) {
+    QTreeWidgetItem* item = variables_->itemAt(position);
+    if (item == nullptr || item->parent() == nullptr) {
+        return;
+    }
+    QMenu menu(this);
+    menu.addAction(tr("Copy Value"), this, [item] { QGuiApplication::clipboard()->setText(item->text(kValueColumn)); });
+    menu.addAction(tr("Set Value…"), this, [this, item] { setVariableValue(item); });
+    menu.addAction(tr("Add to Watches"), this, [this, item] { addWatch(item->text(kNameColumn)); });
+    menu.exec(variables_->viewport()->mapToGlobal(position));
+}
+
+void DebugPanel::setVariableValue(QTreeWidgetItem* item) {
+    bool accepted = false;
+    const QString value = QInputDialog::getText(this, tr("Set Value"), item->text(kNameColumn), QLineEdit::Normal,
+                                                item->text(kValueColumn), &accepted);
+    if (!accepted) {
+        return;
+    }
+    const int parentReference = item->parent()->data(kNameColumn, kReferenceRole).toInt();
+    const int generation = generation_;
+    session_->setVariable(parentReference, item->text(kNameColumn), value, this,
+                          [this, item, generation](bool ok, const QString& result) {
+                              if (!ok) {
+                                  appendConsole(tr("Could not set the value: %1\n").arg(result), true);
+                              } else if (generation == generation_) {
+                                  item->setText(kValueColumn, result);
+                              }
+                          });
 }
 
 void DebugPanel::addToolbarAction(QAction* action) {
@@ -194,6 +289,9 @@ void DebugPanel::onFramesChanged() {
 
 void DebugPanel::onScopesChanged(const QList<DebugVariable>& scopes) {
     ++generation_;
+    if (!scopes.isEmpty()) {
+        refreshWatches();
+    }
     variables_->clear();
     frames_->setCurrentRow(session_->currentFrame());
     for (int i = 0; i < scopes.size(); ++i) {
