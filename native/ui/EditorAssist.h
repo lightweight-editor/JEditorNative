@@ -57,6 +57,7 @@ private:
     void visibilityChanged(CodeEditor* view, bool visible);
     void invalidate();
     void schedule();
+    bool deferUntilReady(CodeEditor* view, std::function<void()> command);
     void start();
     void finished();
     void updateVision();
@@ -76,6 +77,8 @@ private:
     bool codeVision_ = false;
     CodeVision* vision_ = nullptr;
     Phase phase_ = Phase::Idle;
+    QMetaObject::Connection command_;
+    QPointer<CodeEditor> commandView_;
     QTimer delay_;
     QFutureWatcher<EditorAnalysis> worker_;
     std::stop_source cancel_;

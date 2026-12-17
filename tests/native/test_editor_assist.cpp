@@ -3,6 +3,7 @@
 #include "ui/EditorDecorations.h"
 
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QLabel>
@@ -227,6 +228,60 @@ private slots:
         apply->click();
         QCOMPARE(editor.currentText(), "Newer text");
         dialog->close();
+    }
+
+    void hidingCancelsThePendingFragmentAction() {
+        je::EditorDecorations settings({});
+        je::CodeEditor editor;
+        editor.setLanguage("markdown");
+        editor.setPlainText("~~~sql\nselect 42;\n~~~");
+        settings.attach(&editor, nullptr);
+        editor.show();
+        auto* assist = je::EditorAssist::forView(&editor);
+        QSignalSpy updates(assist, &je::EditorAssist::updated);
+        assist->editFragment(&editor, 8, [](const QString&) {});
+        editor.hide();
+        editor.show();
+        QTRY_COMPARE(updates.count(), 1);
+        QVERIFY(hasToken(&editor, "select"));
+        QVERIFY(!editor.findChild<QDialog*>());
+    }
+
+    void queuedCommandsRespectTheLatestCaret() {
+        je::EditorDecorations settings({});
+        je::CodeEditor editor;
+        editor.setLanguage("markdown");
+        editor.setPlainText("teh title\nother line");
+        settings.attach(&editor, nullptr);
+        editor.show();
+        auto* assist = je::EditorAssist::forView(&editor);
+        QString message;
+        assist->nextTypo(&editor, [&message](const QString& text) { message = text; });
+        editor.goTo({1, 0});
+        QTRY_COMPARE(spellingMarks(&editor), QStringList{"teh"});
+        QCOMPARE(editor.textCursor().blockNumber(), 1);
+        QVERIFY(!editor.textCursor().hasSelection());
+        QVERIFY(message.isEmpty());
+    }
+
+    void contextMenuMergesStandardActionsAndCorrections() {
+        je::EditorDecorations settings({});
+        je::CodeEditor editor;
+        editor.setLanguage("markdown");
+        editor.setPlainText("teh title");
+        settings.attach(&editor, nullptr);
+        editor.show();
+        QTRY_COMPARE(spellingMarks(&editor), QStringList{"teh"});
+        auto* viewport = editor.viewport();
+        const QPoint pos = editor.cursorRect().center();
+        QContextMenuEvent event(QContextMenuEvent::Mouse, pos, viewport->mapToGlobal(pos));
+        QVERIFY(QCoreApplication::sendEvent(viewport, &event));
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        QVERIFY(findAction(*menu, "the"));
+        QVERIFY(findAction(*menu, "Ignore"));
+        QVERIFY(findAction(*menu, "Undo"));
+        menu->close();
     }
 
     void hiddenDisabledAndLargeEditorsStayIdle() {

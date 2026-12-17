@@ -112,6 +112,9 @@ void EditorAssist::visibilityChanged(CodeEditor* view, bool visible) {
             schedule();
         }
     } else {
+        if (commandView_ == view) {
+            disconnect(command_);
+        }
         view->setHighlightLayer(CodeEditor::HighlightLayer::Assistance, {});
         if (visible_.isEmpty()) {
             invalidate();
@@ -123,6 +126,7 @@ void EditorAssist::visibilityChanged(CodeEditor* view, bool visible) {
 }
 
 void EditorAssist::invalidate() {
+    disconnect(command_);
     delay_.stop();
     if (vision_) {
         const bool keepSpace = codeVision_ && available() && primary_->languageId() == "python";
@@ -153,6 +157,23 @@ bool EditorAssist::requestNow() {
         start();
     }
     return phase_ == Phase::Running;
+}
+
+bool EditorAssist::deferUntilReady(CodeEditor* view, std::function<void()> command) {
+    disconnect(command_);
+    if (!requestNow()) {
+        return false;
+    }
+    // 快速換頁、重新下指令或移動游標都不應把焦點搶回舊位置。
+    // A newer command, tab switch or caret movement must not return focus to an old location.
+    commandView_ = view;
+    const auto caret = view->textCursor().position();
+    command_ = connect(this, &EditorAssist::updated, view, [this, view, original = stamp(), caret, command = std::move(command)] {
+        if (view->isVisible() && view->textCursor().position() == caret && stamp() == original) {
+            command();
+        }
+    }, Qt::SingleShotConnection);
+    return true;
 }
 
 void EditorAssist::start() {
@@ -193,6 +214,9 @@ void EditorAssist::finished() {
     auto current = worker_.future().takeResult();
     if (cancel_.stop_requested() || requested_ != stamp() || !available()) {
         schedule();
+        if (command_) {
+            requestNow();
+        }
         return;
     }
     result_ = std::move(current);
@@ -338,12 +362,8 @@ const EmbeddedCode* EditorAssist::fragmentAt(int position) const {
 }
 
 void EditorAssist::editFragment(CodeEditor* view, int position, std::function<void(const QString&)> showStatus) {
-    if (requestNow()) {
-        connect(this, &EditorAssist::updated, view, [this, view, original = stamp(), position, showStatus] {
-            if (view->isVisible() && stamp() == original) {
-                editFragment(view, position, showStatus);
-            }
-        }, Qt::SingleShotConnection);
+    if (injections_ && available()
+        && deferUntilReady(view, [this, view, position, showStatus] { editFragment(view, position, showStatus); })) {
         return;
     }
     const auto* code = fragmentAt(position);
@@ -360,12 +380,7 @@ void EditorAssist::nextTypo(CodeEditor* view, std::function<void(const QString&)
         showStatus(tr("Spelling is off or unavailable for this file"));
         return;
     }
-    if (requestNow()) {
-        connect(this, &EditorAssist::updated, view, [this, view, original = stamp(), showStatus] {
-            if (view->isVisible() && stamp() == original) {
-                nextTypo(view, showStatus);
-            }
-        }, Qt::SingleShotConnection);
+    if (deferUntilReady(view, [this, view, showStatus] { nextTypo(view, showStatus); })) {
         return;
     }
     if (result_.issues.isEmpty()) {

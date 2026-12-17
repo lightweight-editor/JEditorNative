@@ -73,9 +73,17 @@ struct PendingIntentions {
     QList<IntentionOffer> offers;
     std::optional<ImportBinding> binding;
     QList<int> highlights;
+    QMetaObject::Connection analysis;
+    QString path;
+    int position = 0;
     int revision = 0;
     int waiting = 0;
     bool shown = false;
+
+    bool current() const {
+        return editor && editor->isVisible() && editor->filePath() == path && editor->textRevision() == revision
+               && editor->textCursor().position() == position;
+    }
 };
 
 void promptForAlias(const std::shared_ptr<PendingIntentions>& pending) {
@@ -84,7 +92,7 @@ void promptForAlias(const std::shared_ptr<PendingIntentions>& pending) {
     const QString alias = QInputDialog::getText(pending->editor, title,
         QCoreApplication::translate("PythonIntentions", "Alias for %1").arg(pending->binding->name),
         QLineEdit::Normal, {}, &accepted).trimmed();
-    if (!accepted || !pending->editor || pending->editor->textRevision() != pending->revision) {
+    if (!accepted || !pending->current()) {
         return;
     }
     const auto offer = addImportAlias(pythonTree(pending->editor), pending->editor->currentText(),
@@ -98,10 +106,14 @@ void promptForAlias(const std::shared_ptr<PendingIntentions>& pending) {
 }
 
 void showIntentionMenu(const std::shared_ptr<PendingIntentions>& pending) {
-    if (pending->shown || pending->editor == nullptr || pending->editor->textRevision() != pending->revision) {
+    if (pending->shown) {
         return;
     }
     pending->shown = true;
+    QObject::disconnect(pending->analysis);
+    if (!pending->current()) {
+        return;
+    }
     CodeEditor* editor = pending->editor;
     QMenu menu(editor);
     std::stable_sort(pending->actions.begin(), pending->actions.end(),
@@ -126,8 +138,7 @@ void showIntentionMenu(const std::shared_ptr<PendingIntentions>& pending) {
     }
     menu.setActiveAction(menu.actions().constFirst());
     QAction* chosen = menu.exec(editor->viewport()->mapToGlobal(editor->cursorRect().bottomLeft()));
-    if (chosen == nullptr || !chosen->data().isValid() || pending->editor == nullptr
-        || pending->editor->textRevision() != pending->revision) {
+    if (chosen == nullptr || !chosen->data().isValid() || !pending->current()) {
         return;
     }
     const int index = chosen->data().toInt();
@@ -253,9 +264,11 @@ void MainWindow::showIntentionActions() {
     }
     auto pending = std::make_shared<PendingIntentions>();
     pending->editor = editor;
+    pending->path = editor->filePath();
+    pending->position = editor->textCursor().position();
     pending->revision = editor->textRevision();
     pending->lsp = currentLsp();
-    const int position = editor->textCursor().position();
+    const int position = pending->position;
     if (const TSTree* tree = pythonTree(editor)) {
         IntentionContext context;
         context.filePath = editor->filePath();
@@ -266,7 +279,7 @@ void MainWindow::showIntentionActions() {
     pending->waiting = 1;
     if (auto* assist = EditorAssist::forView(editor); assist && assist->requestNow()) {
         ++pending->waiting;
-        connect(assist, &EditorAssist::updated, editor, [pending] { finishOne(pending); }, Qt::SingleShotConnection);
+        pending->analysis = connect(assist, &EditorAssist::updated, editor, [pending] { finishOne(pending); }, Qt::SingleShotConnection);
     }
     if (pending->lsp != nullptr && pending->lsp->requestCodeActions([pending](const QList<CodeActionEntry>& actions) {
             pending->actions = actions;
