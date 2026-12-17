@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/profiler">
+        <file>ProfileRunner.py</file>
+    </qresource>
+</RCC>

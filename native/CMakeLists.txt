@@ -46,6 +46,8 @@ add_library(jeditor_core STATIC
     core/Notebook.cpp
     core/NotebookKernel.cpp
     core/Coverage.cpp
+    core/Profiler.cpp
+    core/profile.qrc
     core/ProjectLifecycle.cpp
     core/RopeBridge.cpp
     core/RefactorPlan.cpp
