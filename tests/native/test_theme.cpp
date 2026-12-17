@@ -24,6 +24,14 @@ private slots:
         qputenv("JEDITOR_CONFIG_DIR", configDir_.path().toUtf8());
     }
 
+    void featherPairsTheDefaultPaletteWithDarkSyntax() {
+        auto& manager = je::ThemeManager::instance();
+        QCOMPARE(manager.uiThemeId(), QString("feather"));
+        QCOMPARE(manager.effectiveSchemeId(), QString("github-dark"));
+        QCOMPARE(QApplication::palette().color(QPalette::Link), QColor(0x58, 0xe1, 0xc1));
+        QCOMPARE(manager.theme().editorBackground, QColor(0x0d, 0x11, 0x17));
+    }
+
     void switchingTheThemeRecoloursAnOpenEditor() {
         je::ThemeManager& manager = je::ThemeManager::instance();
         manager.setUiTheme("islands-dark");

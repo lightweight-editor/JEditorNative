@@ -68,7 +68,8 @@ class ThemeManager : public QObject {
 
 public:
     static constexpr char kSystemThemeId[] = "system";
-    static constexpr char kDefaultThemeId[] = "islands-dark";
+    static constexpr char kDefaultThemeId[] = "feather";
+    static constexpr QRgb kFeatherAccent = 0x58e1c1;
     static constexpr char kDefaultStyleId[] = "fusion";
 
     static ThemeManager& instance();
