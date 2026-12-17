@@ -9,16 +9,16 @@
 #include <QString>
 #include <QObject>
 #include <QStringList>
-#include <QTemporaryDir>
+#include <QHash>
 
 #include <functional>
-#include <memory>
+#include <optional>
 
 namespace je {
 
-/// 交給 rope 輔助程式的一個重構要求。offset 是 Python 字串的位置（碼位，不是 UTF-16）。
-/// One refactoring request for the rope helper. Offsets are Python string positions (code points,
-/// not UTF-16 units).
+/// 有文件快照時使用編輯器的 UTF-16 位置，背景工作會轉碼並驗證檔案內容。
+/// A buffer carries UTF-16 offsets. The worker converts them and verifies the saved text.
+/// 沒有文件快照的呼叫端直接提供 Python 碼位。 / Other callers supply Python code-point offsets.
 struct RefactorRequest {
     QString kind;
     QString root;
@@ -28,6 +28,7 @@ struct RefactorRequest {
     QString name;
     /// 其他參數，例如 Move 的目的地或 Change Signature 的修改 / Extra arguments: a Move destination, signature changes.
     QJsonObject extra;
+    std::optional<QString> buffer;
 };
 
 /// 重構結果裡的一個檔案操作，依序套用 / One file operation of a refactoring result, applied in order.
@@ -38,6 +39,13 @@ struct RefactorOperation {
     /// Move 的目的地 / The destination of a Move.
     QString target;
     QString text;
+    QString before;
+    QByteArray version;
+    QByteArray bytes;
+    std::optional<QHash<QString, QByteArray>> tree;
+    LspTextEdit edit;
+    int linesBefore = 0;
+    int linesAfter = 0;
 };
 
 struct RefactorResult {
@@ -48,6 +56,7 @@ struct RefactorResult {
     QString error;
     /// 缺少的 Python 模組（通常是 rope）/ The missing Python module, usually rope.
     QString missingModule;
+    QByteArray sourceVersion;
 };
 
 /// 內嵌的 rope 輔助程式原始碼（執行時寫到暫存資料夾）/ The embedded rope helper's source, written to a temp folder at run time.
@@ -85,25 +94,19 @@ struct SignatureParameter {
 /// one reorder.
 QJsonArray signatureChangers(int originalCount, const QList<SignatureParameter>& final);
 
-/// 在背景執行 rope 輔助程式：輔助程式第一次用到時才寫到暫存資料夾，每個要求一個 QProcess。
-/// Runs the rope helper in the background: the helper is written to a temporary folder on first
-/// use, and each request gets its own QProcess.
+/// 程序、輔助程式與結果解析全部留在工作執行緒，取消時只設定旗標。
+/// The worker owns the whole helper lifetime and result parsing. Cancellation only sets a flag.
 class RefactorRunner : public QObject {
     Q_OBJECT
 
 public:
     explicit RefactorRunner(QObject* parent = nullptr);
-    ~RefactorRunner() override;
 
     /// 用 python 執行要求；context 消失後不再呼叫 handler。
     /// Run a request with python; handler is not called once context is gone.
     void run(const QString& python, const RefactorRequest& request, QObject* context,
              std::function<void(const RefactorResult&)> handler);
 
-private:
-    QString helperPath();
-
-    std::unique_ptr<QTemporaryDir> directory_;
 };
 
 }  // namespace je

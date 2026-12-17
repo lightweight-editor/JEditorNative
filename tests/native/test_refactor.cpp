@@ -29,6 +29,13 @@ private slots:
         QCOMPARE(je::applyTextEdits("x = 1\ny = x * 2\n", {edit}), QString("x = 1\nproduct = x * 2\ny = product\n"));
     }
 
+    void minimalEditsNeverCutInsideSurrogatePairs() {
+        const auto edit = je::minimalEdit(QString::fromUtf8("x😀y"), QString::fromUtf8("x😄y"));
+        QCOMPARE(edit.range.start.character, 1);
+        QCOMPARE(edit.range.end.character, 3);
+        QCOMPARE(edit.newText, QString::fromUtf8("😄"));
+    }
+
     void resultsKeepTheirOrderAndLineBreaksAreNormalised() {
         const QByteArray json = R"j(warning: noise
 {"description": "Renaming", "operations": [

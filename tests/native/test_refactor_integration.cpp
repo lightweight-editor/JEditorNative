@@ -1,5 +1,7 @@
 #include "core/RopeBridge.h"
 
+#include "core/BackgroundTasks.h"
+
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -50,6 +52,33 @@ private slots:
         if (python().isEmpty() || !hasRope()) {
             QSKIP("rope is not importable by JEDITOR_TEST_PYTHON");
         }
+    }
+
+    void cancellingAnAnalysisRetiresTheTaskAndSuppressesLateResults() {
+        QTemporaryDir dir;
+        write(dir.filePath("app.py"), "value = 42\nprint(value)\n");
+        je::RefactorRunner runner;
+        QObject context;
+        auto& tasks = je::BackgroundTasks::instance();
+        int called = 0;
+        const je::RefactorRequest request{"inline", dir.path(), dir.filePath("app.py"), 1, 1, {}, {}};
+        runner.run(python(), request, &context, [&](const je::RefactorResult&) { ++called; });
+        QCOMPARE(tasks.active().size(), 1);
+        tasks.cancel(tasks.active().first().id);
+        QTRY_VERIFY_WITH_TIMEOUT(tasks.active().isEmpty(), kTimeoutMs);
+        QCOMPARE(called, 0);
+        auto* detached = new QObject;
+        runner.run(python(), request, detached, [&](const je::RefactorResult&) { ++called; });
+        delete detached;
+        QTRY_VERIFY_WITH_TIMEOUT(tasks.active().isEmpty(), kTimeoutMs);
+        QCOMPARE(called, 0);
+    }
+
+    void unsupportedOperationsAreNeverTreatedAsWrites() {
+        const QByteArray reply = R"j({"operations":[{"op":"unknown","path":"app.py","text":"unexpected"}]})j";
+        const auto result = je::parseRefactorResult(reply);
+        QVERIFY(!result.error.isEmpty());
+        QVERIFY(result.operations.isEmpty());
     }
 
     void extractVariableHandlesTextBeyondTheBasicPlane() {

@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/refactor">
+        <file>PythonRefactoring.py</file>
+    </qresource>
+</RCC>
