@@ -50,6 +50,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QPushButton>
 #include <QProcess>
 #include <QSaveFile>
 #include <QScreen>
@@ -76,6 +77,51 @@ constexpr int kBottomPanelHeight = 220;
 constexpr double kFirstRunScreenShare = 0.8;
 constexpr double kFirstRunProjectShare = 0.18;
 constexpr double kFirstRunBottomShare = 0.28;
+
+// 快捷操作放在分頁上方，不佔一個檔案分頁，也不影響分割檢視。
+// The shortcuts overlay an empty tab group without adding a document or changing split views.
+class WorkspaceShortcuts final : public QWidget {
+public:
+    WorkspaceShortcuts(QTabWidget* tabs, const QList<QAction*>& actions) : QWidget(tabs) {
+        setObjectName("WorkspaceShortcuts");
+        setBackgroundRole(QPalette::Base);
+        setAutoFillBackground(true);
+        auto* layout = new QVBoxLayout(this);
+        layout->addStretch();
+        auto* heading = new QLabel(QStringLiteral("JEditor Native"), this);
+        QFont font = heading->font();
+        font.setWeight(QFont::DemiBold);
+        font.setPixelSize(scaled(24));
+        heading->setFont(font);
+        layout->addWidget(heading, 0, Qt::AlignHCenter);
+        layout->addSpacing(uiUnit());
+        for (QAction* action : actions) {
+            auto* button = new QPushButton(this);
+            button->setFlat(true);
+            button->setMinimumSize(scaled(280), scaled(32));
+            const auto refresh = [button, action] {
+                const QString keys = action->shortcut().toString(QKeySequence::NativeText);
+                button->setText(keys.isEmpty() ? action->text() : action->text() + QStringLiteral("    ") + keys);
+                button->setEnabled(action->isEnabled());
+            };
+            refresh();
+            connect(action, &QAction::changed, button, refresh);
+            connect(button, &QPushButton::clicked, action, &QAction::trigger);
+            layout->addWidget(button, 0, Qt::AlignHCenter);
+        }
+        layout->addStretch();
+        tabs->installEventFilter(this);
+        connect(tabs, &QTabWidget::currentChanged, this, [this](int index) { setVisible(index < 0); });
+    }
+
+protected:
+    bool eventFilter(QObject* object, QEvent* event) override {
+        if (object == parentWidget() && event->type() == QEvent::Resize) {
+            setGeometry(parentWidget()->rect());
+        }
+        return false;
+    }
+};
 
 QString readFileText(const QString& path, bool* crlf) {
     QFile file(path);
@@ -124,7 +170,6 @@ MainWindow::MainWindow(QWidget* parent)
 
     createDocks();
     createEditorViewFeatures();
-    createRunToolbar();
     createEditingTools();
     createNavigationActions();
     createProjectLifecycle();
@@ -185,6 +230,7 @@ void MainWindow::createDocks() {
     addDockWidget(Qt::BottomDockWidgetArea, bottomDock_);
     resizeDocks({projectDock_}, {scaled(kProjectTreeWidth)}, Qt::Horizontal);
     resizeDocks({bottomDock_}, {scaled(kBottomPanelHeight)}, Qt::Vertical);
+    bottomDock_->hide();
 
     const auto open = [this](const QString& path, int line, int column) { openLocation(path, {line, column}); };
     connect(problems_, &ProblemsPanel::locationActivated, this, open);
@@ -328,11 +374,13 @@ void MainWindow::createEditMenu() {
 
 void MainWindow::createNavigateMenu() {
     QMenu* navigate = menuBar()->addMenu(tr("&Navigate"));
-    addAction(navigate, tr("Go to File…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N), [this] { goToFile(); });
+    auto* file = addAction(navigate, tr("Go to File…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N), [this] { goToFile(); });
     addAction(navigate, tr("Go to Line…"), QKeySequence(Qt::CTRL | Qt::Key_G), [this] { goToLine(); });
     addAction(navigate, tr("File Structure…"), QKeySequence(Qt::CTRL | Qt::Key_F12), [this] { fileStructure(); });
-    addAction(navigate, tr("Recent Files…"), QKeySequence(Qt::CTRL | Qt::Key_E), [this] { recentFiles(); });
-    addAction(navigate, tr("Find Action…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_A), [this] { findAction(); });
+    auto* recent = addAction(navigate, tr("Recent Files…"), QKeySequence(Qt::CTRL | Qt::Key_E), [this] { recentFiles(); });
+    auto* command = addAction(navigate, tr("Find Action…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_A), [this] { findAction(); });
+    createRunToolbar(file, command);
+    new WorkspaceShortcuts(tabs_, {file, recent, command});
     navigate->addSeparator();
     addAction(navigate, tr("Back"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Left), [this] { navigateBack(); });
     addAction(navigate, tr("Forward"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Right), [this] { navigateForward(); });
@@ -446,6 +494,7 @@ void MainWindow::createHelpMenu() {
 }
 
 void MainWindow::createStatusBar() {
+    statusBar()->setMinimumHeight(scaled(26));
     positionLabel_ = new ElidingLabel(this);
     serverLabel_ = new ElidingLabel(this);
     problemsLabel_ = new ElidingLabel(this);
@@ -456,6 +505,9 @@ void MainWindow::createStatusBar() {
     statusBar()->addPermanentWidget(positionLabel_);
     editing_->addStatusWidgets(statusBar());
     statusBar()->addPermanentWidget(memoryLabel_);
+    for (QLabel* label : {serverLabel_, problemsLabel_, positionLabel_, memoryLabel_}) {
+        label->setContentsMargins(scaled(5), 0, scaled(5), 0);
+    }
     connect(lsp_, &LspManager::statusChanged, serverLabel_, &QLabel::setText);
     connect(problems_, &ProblemsPanel::countsChanged, this, [this](int errors, int warnings) {
         problemsLabel_->setText(tr("%1 errors, %2 warnings").arg(errors).arg(warnings));

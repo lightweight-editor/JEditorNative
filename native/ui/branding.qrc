@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/branding">
+        <file>feather.png</file>
+    </qresource>
+</RCC>

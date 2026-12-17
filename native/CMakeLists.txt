@@ -125,6 +125,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowEdit.cpp
     ui/MainWindowNavigate.cpp
     ui/MainWindowProjectLifecycle.cpp
+    ui/branding.qrc
     ui/WelcomePage.cpp
     ui/NewProjectDialog.cpp
     ui/CoveragePanel.cpp

@@ -172,7 +172,7 @@ private:
     void runFile(const QString& path);
 
     // 執行設定（MainWindowRun.cpp）/ Run configurations (MainWindowRun.cpp).
-    void createRunToolbar();
+    void createRunToolbar(QAction* file, QAction* command);
     void refreshRunSelector();
     void loadRunConfigs();
     void saveRunConfigs();

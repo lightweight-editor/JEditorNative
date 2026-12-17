@@ -40,7 +40,7 @@ namespace je {
 namespace {
 
 constexpr int kStatusMessageMs = 5000;
-constexpr int kSelectorWidth = 200;
+constexpr int kSelectorWidth = 150;
 constexpr char kRunConfigsKey[] = "runConfigs";
 constexpr char kSelectedRunKey[] = "selectedRun";
 constexpr char kImportedKey[] = "runConfigsImported";
@@ -54,7 +54,7 @@ constexpr int kIconMargin = 3;
 const QColor kRunColour(0x5f, 0xb8, 0x65);
 const QColor kStopColour(0xdb, 0x5c, 0x5c);
 
-enum class ToolIcon { Run, Debug, Stop };
+enum class ToolIcon { Run, Debug, Stop, Sidebar, Panel, Search };
 
 // 自己畫的小圖示：不用表情符號字型（會載入很大的備援字型），任何主題下都清楚
 // Small hand-drawn icons: no emoji glyphs (they pull in a large fallback font), clear on any theme.
@@ -66,7 +66,19 @@ QIcon toolIcon(ToolIcon kind) {
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
     const QRectF box(kIconMargin, kIconMargin, kIconSize - 2 * kIconMargin, kIconSize - 2 * kIconMargin);
-    if (kind == ToolIcon::Run) {
+    if (kind == ToolIcon::Sidebar || kind == ToolIcon::Panel) {
+        painter.setPen(QPen(QColor(0x53, 0xa6, 0xbb), 1.4));
+        painter.drawRoundedRect(box.adjusted(-1, 0, 1, 0), 1.5, 1.5);
+        if (kind == ToolIcon::Sidebar) {
+            painter.drawLine(QPointF(6, 3), QPointF(6, 13));
+        } else {
+            painter.drawLine(QPointF(2, 9), QPointF(14, 9));
+        }
+    } else if (kind == ToolIcon::Search) {
+        painter.setPen(QPen(QColor(0x53, 0xa6, 0xbb), 1.6, Qt::SolidLine, Qt::RoundCap));
+        painter.drawEllipse(QPointF(6.5, 6.5), 4, 4);
+        painter.drawLine(QPointF(9.5, 9.5), QPointF(13.5, 13.5));
+    } else if (kind == ToolIcon::Run) {
         painter.setBrush(kRunColour);
         painter.drawPolygon(QPolygonF({box.topLeft(), QPointF(box.right(), box.center().y()), box.bottomLeft()}));
     } else if (kind == ToolIcon::Stop) {
@@ -87,12 +99,20 @@ QIcon toolIcon(ToolIcon kind) {
 
 }  // namespace
 
-void MainWindow::createRunToolbar() {
+void MainWindow::createRunToolbar(QAction* file, QAction* command) {
     // 像 PyCharm 右上角的執行設定選單與執行、除錯、停止鈕
     // Like PyCharm's run configuration selector with Run, Debug and Stop at the top right.
     auto* toolbar = new QToolBar(tr("Run"), this);
     toolbar->setObjectName("RunToolbar");
     toolbar->setMovable(false);
+    projectDock_->toggleViewAction()->setIcon(toolIcon(ToolIcon::Sidebar));
+    bottomDock_->toggleViewAction()->setIcon(toolIcon(ToolIcon::Panel));
+    toolbar->addAction(projectDock_->toggleViewAction());
+    toolbar->addAction(bottomDock_->toggleViewAction());
+    toolbar->addSeparator();
+    file->setIcon(toolIcon(ToolIcon::Search));
+    toolbar->addAction(file);
+    toolbar->addAction(command);
     auto* spacer = new QWidget(toolbar);
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     toolbar->addWidget(spacer);

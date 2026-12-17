@@ -2,6 +2,10 @@
 
 #include "ui/UiMetrics.h"
 
+#include <QPainter>
+#include <QStyleOptionTab>
+#include <QTabBar>
+
 namespace je {
 
 namespace {
@@ -19,9 +23,34 @@ constexpr int kMinimumIcon = 16;
 
 AdaptiveStyle::AdaptiveStyle(QStyle* base) : QProxyStyle(base), unit_(uiUnit()) {}
 
+void AdaptiveStyle::drawControl(ControlElement element, const QStyleOption* option, QPainter* painter,
+                                const QWidget* widget) const {
+    const auto* tab = qstyleoption_cast<const QStyleOptionTab*>(option);
+    if (element != CE_TabBarTabShape || !tab || !tab->documentMode || tab->shape != QTabBar::RoundedNorth) {
+        QProxyStyle::drawControl(element, option, painter, widget);
+        return;
+    }
+    const bool selected = tab->state.testFlag(State_Selected);
+    const auto role = selected ? QPalette::Base : tab->state.testFlag(State_MouseOver) ? QPalette::AlternateBase
+                                                                                       : QPalette::Window;
+    painter->fillRect(tab->rect, tab->palette.brush(role));
+    if (selected) {
+        QRect line = tab->rect;
+        line.setHeight(std::max(2, unit_ / 7));
+        painter->fillRect(line, tab->palette.brush(QPalette::Link));
+    }
+}
+
 int AdaptiveStyle::pixelMetric(PixelMetric metric, const QStyleOption* option, const QWidget* widget) const {
     const auto size = [this](double ratio) { return std::max(kMinimumIcon, qRound(unit_ * ratio)); };
     switch (metric) {
+    case PM_TabBarTabVSpace:
+        if (const auto* bar = qobject_cast<const QTabBar*>(widget); bar && bar->documentMode()) {
+            return qRound(unit_ * 0.8);
+        }
+        break;
+    case PM_DockWidgetTitleMargin:
+        return qRound(unit_ * 0.35);
     case PM_SmallIconSize:
     case PM_ListViewIconSize:
     case PM_TabBarIconSize:
@@ -43,8 +72,9 @@ int AdaptiveStyle::pixelMetric(PixelMetric metric, const QStyleOption* option, c
     case PM_TabCloseIndicatorHeight:
         return std::max(QProxyStyle::pixelMetric(metric, option, widget), qRound(unit_ * kTabClose));
     default:
-        return QProxyStyle::pixelMetric(metric, option, widget);
+        break;
     }
+    return QProxyStyle::pixelMetric(metric, option, widget);
 }
 
 }  // namespace je

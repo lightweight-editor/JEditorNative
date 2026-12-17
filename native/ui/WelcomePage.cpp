@@ -4,9 +4,7 @@
 #include "ui/ProjectView.h"
 #include "ui/UiMetrics.h"
 
-#include <QCoreApplication>
 #include <QDir>
-#include <QFileIconProvider>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -59,7 +57,11 @@ WelcomePage::WelcomePage(QWidget* parent)
     stack->addWidget(createPythonNotice());
     auto* layout = new QVBoxLayout(this);
     layout->addStretch();
-    layout->addWidget(content);
+    auto* row = new QHBoxLayout;
+    row->addStretch();
+    row->addWidget(content, 1);
+    row->addStretch();
+    layout->addLayout(row);
     layout->addStretch();
 
     connect(filter_, &QLineEdit::returnPressed, this, [this] {
@@ -143,13 +145,11 @@ QWidget* WelcomePage::createPythonNotice() {
 }
 
 void WelcomePage::refresh() {
-    // 只在顯示歡迎頁時載入打包的圖示 / Load the packaged icon only when showing this page.
-    const QFileInfo executable(QCoreApplication::applicationFilePath());
-    if (logo_->pixmap().isNull() && executable.fileName() == QStringLiteral("JEditorNative.exe")) {
+    if (logo_->pixmap().isNull()) {
         const int size = scaled(kLogoSize);
-        logo_->setPixmap(QFileIconProvider().icon(executable).pixmap(size, size));
+        logo_->setPixmap(QPixmap(QStringLiteral(":/branding/feather.png")).scaled(
+            size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     }
-    logo_->setVisible(!logo_->pixmap().isNull());
     projects_->clear();
     const std::unique_ptr<QSettings> settings = openSettings();
     const QStringList pinned = settings->value(QLatin1StringView(settings_keys::kPinnedProjects)).toStringList();

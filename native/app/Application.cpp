@@ -23,6 +23,7 @@
 // Resources in a static library must be registered by hand, or the linker drops them.
 static void initResources() {
     Q_INIT_RESOURCE(i18n);
+    Q_INIT_RESOURCE(branding);
 }
 
 namespace je {
