@@ -1,23 +1,31 @@
 #include "core/JsonFormat.h"
 
 #include <QCoreApplication>
-#include <QStringList>
+#include <algorithm>
 
 namespace je {
 
 namespace {
 
-// 排版狀態：輸出、縮排深度、目前行是否已有內容 / Formatter state: output, depth, whether the line has content.
+constexpr int kMaxDepth = 256;
+constexpr int kMaxIndent = 16;
+constexpr qsizetype kMaxOutput = 4 * 1024 * 1024;
+
 struct Printer {
     QString out;
-    int depth = 0;
+    QString closing;
     int indentWidth = 4;
 
     void newline() {
         while (out.endsWith(u' ')) {
             out.chop(1);
         }
-        out += u'\n' + QString(depth * indentWidth, u' ');
+        // 只合併排版器自己的空行，保留多行註解原文。
+        // Collapse only the formatter's line breaks. Blank lines inside comments are significant.
+        if (!out.endsWith(u'\n')) {
+            out += u'\n';
+        }
+        out += QString(closing.size() * indentWidth, u' ');
     }
 };
 
@@ -55,44 +63,62 @@ QChar nextSignificant(const QString& text, qsizetype from) {
     return {};
 }
 
-bool handlePunctuation(Printer& printer, const QString& text, qsizetype i) {
+bool appendToken(Printer& printer, const QString& text, qsizetype i) {
     const QChar ch = text[i];
     if (ch == u'{' || ch == u'[') {
-        const QChar close = ch == u'{' ? u'}' : u']';
+        if (printer.closing.size() == kMaxDepth) {
+            return false;
+        }
+        const auto close = ch == u'{' ? u'}' : u']';
+        printer.closing += close;
         printer.out += ch;
         if (nextSignificant(text, i + 1) != close) {
-            ++printer.depth;
             printer.newline();
         }
-        return true;
-    }
-    if (ch == u'}' || ch == u']') {
-        const bool empty = printer.out.endsWith(ch == u'}' ? u'{' : u'[');
-        if (!empty) {
-            --printer.depth;
+    } else if (ch == u'}' || ch == u']') {
+        if (!printer.closing.endsWith(ch)) {
+            return false;
+        }
+        printer.closing.chop(1);
+        if (!printer.out.endsWith(ch == u'}' ? u'{' : u'[')) {
             printer.newline();
         }
         printer.out += ch;
-        return true;
-    }
-    if (ch == u',') {
+    } else if (ch == u',') {
         printer.out += ch;
         printer.newline();
-        return true;
-    }
-    if (ch == u':') {
+    } else if (ch == u':') {
         printer.out += QStringLiteral(": ");
-        return true;
+    } else {
+        printer.out += ch;
     }
-    return false;
+    return true;
 }
 
 }  // namespace
 
-std::optional<QString> formatJson(const QString& text, int indentWidth, QString* error) {
+std::optional<QString> formatJson(const QString& text, int indentWidth, QString* error, const std::atomic_bool* cancel) {
     Printer printer;
-    printer.indentWidth = indentWidth;
+    printer.indentWidth = std::clamp(indentWidth, 0, kMaxIndent);
+    const auto fail = [error](const QString& reason) -> std::optional<QString> {
+        if (error) {
+            *error = reason;
+        }
+        return std::nullopt;
+    };
+    const auto tooLarge = [] {
+        return QCoreApplication::translate("JsonFormat", "The JSON document is too large or deeply nested to format.");
+    };
+    if (text.size() > kMaxOutput) {
+        return fail(tooLarge());
+    }
     for (qsizetype i = 0; i < text.size();) {
+        if (cancel && cancel->load(std::memory_order_relaxed)) {
+            return std::nullopt;
+        }
+        if (printer.out.size() >= kMaxOutput) {
+            return fail(tooLarge());
+        }
         const QChar ch = text[i];
         if (ch.isSpace()) {
             ++i;
@@ -101,10 +127,7 @@ std::optional<QString> formatJson(const QString& text, int indentWidth, QString*
         if (ch == u'"' || (ch == u'/' && i + 1 < text.size() && (text[i + 1] == u'/' || text[i + 1] == u'*'))) {
             const qsizetype end = ch == u'"' ? skipString(text, i) : skipComment(text, i);
             if (end < 0) {
-                if (error != nullptr) {
-                    *error = QCoreApplication::translate("JsonFormat", "Unterminated string or comment at offset %1").arg(i);
-                }
-                return std::nullopt;
+                return fail(QCoreApplication::translate("JsonFormat", "Unterminated string or comment at offset %1").arg(i));
             }
             // 註解放在自己那一行，前面已有內容時空一格 / A comment keeps to its line, one space after content.
             if (ch == u'/' && !printer.out.isEmpty() && !printer.out.endsWith(u' ') && !printer.out.endsWith(u'\n')) {
@@ -117,21 +140,21 @@ std::optional<QString> formatJson(const QString& text, int indentWidth, QString*
             i = end;
             continue;
         }
-        if (!handlePunctuation(printer, text, i)) {
-            printer.out += ch;
+        if (!appendToken(printer, text, i)) {
+            return fail(ch == u'[' || ch == u'{' ? tooLarge() : QCoreApplication::translate("JsonFormat", "Unbalanced brackets"));
         }
         ++i;
     }
-    if (printer.depth != 0) {
-        if (error != nullptr) {
-            *error = QCoreApplication::translate("JsonFormat", "Unbalanced brackets");
-        }
-        return std::nullopt;
+    if (!printer.closing.isEmpty()) {
+        return fail(QCoreApplication::translate("JsonFormat", "Unbalanced brackets"));
     }
-    // 註解後的換行可能留下空白行 / A line break after a comment can leave blank lines behind.
-    QStringList lines = printer.out.split(u'\n');
-    lines.removeIf([](const QString& line) { return line.trimmed().isEmpty(); });
-    return lines.join(u'\n') + u'\n';
+    if (printer.out.size() >= kMaxOutput) {
+        return fail(tooLarge());
+    }
+    if (!printer.out.endsWith(u'\n')) {
+        printer.out += u'\n';
+    }
+    return printer.out;
 }
 
 }  // namespace je

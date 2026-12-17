@@ -2,6 +2,7 @@
 
 #include <QString>
 
+#include <atomic>
 #include <optional>
 
 namespace je {
@@ -11,6 +12,7 @@ namespace je {
 /// Reformat JSON (JSONC comments and trailing commas too), keeping key order and comments; empty
 /// objects and arrays stay on one line. QJsonDocument sorts keys and drops comments, hence a
 /// character-level scanner here.
-std::optional<QString> formatJson(const QString& text, int indentWidth, QString* error = nullptr);
+std::optional<QString> formatJson(const QString& text, int indentWidth, QString* error = nullptr,
+                                  const std::atomic_bool* cancel = nullptr);
 
 }  // namespace je

@@ -79,8 +79,24 @@ private slots:
         const QString expected = "{\n  \"b\": 1,\n  \"a\": [\n    1,\n    2,\n    {}\n  ],\n  // note\n  \"c\": {\n"
                                  "    \"d\": \"x,y\"\n  },\n  \"e\": []\n}\n";
         QCOMPARE(formatJson(input, 2).value(), expected);
-        QVERIFY(!formatJson("{\"a\": [1}", 2).has_value() || !formatJson("{\"a\": \"x", 2).has_value());
+        QVERIFY(!formatJson("{\"a\": [1}", 2).has_value());
         QVERIFY(!formatJson("{\"a\": \"x", 2).has_value());
+    }
+
+    void jsonRejectsMismatchedClosingDelimiters() {
+        QString error;
+        QVERIFY(!formatJson("{\"x\":[1}}", 2, &error));
+        QVERIFY(!error.isEmpty());
+        QVERIFY(!formatJson("}{", 2));
+    }
+
+    void jsonLimitsIndentExpansionAndPreservesBlankLinesInComments() {
+        const auto nested = QString(300, u'[') + "1" + QString(300, u']');
+        QVERIFY(!formatJson(nested, 2));
+        const QString text = "{/* one\n\n  two */\"b\":0}";
+        const auto result = formatJson(text, 4);
+        QVERIFY(result);
+        QVERIFY(result->contains("/* one\n\n  two */"));
     }
 
     void encodingsRoundTripAndDetect() {
