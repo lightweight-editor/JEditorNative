@@ -16,6 +16,7 @@ namespace je {
 namespace {
 
 constexpr int kStopTimeoutMs = 3000;
+constexpr int kTerminateGraceMs = 300;
 constexpr int kMaxFrames = 200;
 
 DebugVariable variableFrom(const QJsonObject& object) {
@@ -160,7 +161,10 @@ void DebugSession::onEvent(const QString& name, const QJsonObject& body) {
     } else if (name == "exited") {
         emit output(tr("\nProcess finished with exit code %1\n").arg(body.value("exitCode").toInt()), "console");
     } else if (name == "terminated") {
-        stop();
+        // 程式最後的輸出可能在 terminated 之後才送到：稍等一下再中斷連線，免得最後幾行不見
+        // The program's last output can arrive after terminated: wait briefly before disconnecting,
+        // or the final lines would be lost.
+        QTimer::singleShot(kTerminateGraceMs, this, &DebugSession::stop);
     }
 }
 
