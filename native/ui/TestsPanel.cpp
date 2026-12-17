@@ -1,4 +1,6 @@
 #include "ui/TestsPanel.h"
+
+#include "core/ProcessCleanup.h"
 #include "ui/UiMetrics.h"
 
 #include "ui/Theme.h"
@@ -23,7 +25,6 @@ namespace je {
 
 namespace {
 
-constexpr int kStopWaitMs = 1000;
 constexpr int kResultRole = Qt::UserRole + 1;
 constexpr int kNameColumn = 0;
 constexpr int kTimeColumn = 1;
@@ -105,11 +106,7 @@ TestsPanel::TestsPanel(QWidget* parent)
 }
 
 TestsPanel::~TestsPanel() {
-    if (process_ != nullptr) {
-        process_->disconnect(this);
-        process_->kill();
-        process_->waitForFinished(kStopWaitMs);
-    }
+    retireProcess(process_, this);
 }
 
 QWidget* TestsPanel::createToolbar() {
@@ -171,9 +168,18 @@ void TestsPanel::start(const QStringList& pytestArguments) {
     connect(process_, &QProcess::readyReadStandardOutput, this,
             [this] { appendOutput(decoder_.decode(process_->readAllStandardOutput())); });
     connect(process_, &QProcess::finished, this, &TestsPanel::onFinished);
+    connect(process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            appendOutput(process_->errorString());
+            onFinished(-1, QProcess::CrashExit);
+        }
+    });
     const QStringList arguments = pytestArguments + junitArguments(resultPath);
     appendOutput(QStringLiteral("%1 %2\n").arg(QDir::toNativeSeparators(command_.program), arguments.join(u' ')));
     process_->start(command_.program, arguments);
+    if (!process_) {
+        return;
+    }
     for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_}) {
         button->setEnabled(false);
     }

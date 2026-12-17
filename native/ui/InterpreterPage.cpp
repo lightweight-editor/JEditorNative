@@ -1,4 +1,6 @@
 #include "ui/InterpreterPage.h"
+
+#include "core/ProcessCleanup.h"
 #include "ui/UiMetrics.h"
 
 #include "core/Interpreter.h"
@@ -31,8 +33,6 @@ namespace {
 
 constexpr int kLogLines = 500;
 constexpr int kLogHeight = 120;
-constexpr int kStopWaitMs = 1000;
-
 }  // namespace
 
 InterpreterPage::InterpreterPage(const QString& projectRoot, const QString& currentInterpreter, QWidget* parent)
@@ -118,11 +118,7 @@ QHBoxLayout* InterpreterPage::createPackageButtons() {
 }
 
 InterpreterPage::~InterpreterPage() {
-    if (process_ != nullptr) {
-        process_->disconnect(this);
-        process_->kill();
-        process_->waitForFinished(kStopWaitMs);
-    }
+    retireProcess(process_, this);
 }
 
 QString InterpreterPage::title() const {

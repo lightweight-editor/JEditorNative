@@ -1,5 +1,7 @@
 #include "ui/DownloadPythonDialog.h"
 
+#include "core/ProcessCleanup.h"
+
 #include "ui/PythonDiscovery.h"
 #include "ui/UiMetrics.h"
 
@@ -24,7 +26,6 @@ namespace {
 
 constexpr int kDialogWidth = 620;
 constexpr int kDialogHeight = 520;
-constexpr int kStopWaitMs = 2000;
 constexpr int kVersionRole = Qt::UserRole + 1;
 constexpr int kMinorRole = Qt::UserRole + 2;
 
@@ -100,11 +101,7 @@ DownloadPythonDialog::DownloadPythonDialog(QWidget* parent)
 }
 
 DownloadPythonDialog::~DownloadPythonDialog() {
-    if (process_ != nullptr) {
-        process_->disconnect(this);
-        process_->kill();
-        process_->waitForFinished(kStopWaitMs);
-    }
+    retireProcess(process_, this);
 }
 
 void DownloadPythonDialog::fillVersions(const QList<OfferedPython>& versions) {

@@ -1,5 +1,7 @@
 #include "core/GitRepository.h"
 
+#include "core/ProcessCleanup.h"
+
 #include "core/Settings.h"
 
 #include <QDir>
@@ -13,8 +15,6 @@
 namespace je {
 
 namespace {
-
-constexpr int kStopWaitMs = 1000;
 
 int laneIndex(GitRepository::Lane lane) {
     return lane == GitRepository::Lane::Read ? 0 : 1;
@@ -46,11 +46,7 @@ GitRepository::GitRepository(QObject* parent) : QObject(parent), refreshTimer_(n
 
 GitRepository::~GitRepository() {
     for (QProcess*& process : running_) {
-        if (process != nullptr) {
-            process->disconnect(this);
-            process->kill();
-            process->waitForFinished(kStopWaitMs);
-        }
+        retireProcess(process, this);
     }
 }
 

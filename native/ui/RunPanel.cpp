@@ -1,5 +1,7 @@
 #include "ui/RunPanel.h"
 
+#include "core/ProcessCleanup.h"
+
 #include "ui/Theme.h"
 #include "ui/TestsPanel.h"
 
@@ -24,8 +26,6 @@
 namespace je {
 
 namespace {
-
-constexpr int kStopWaitMs = 1000;
 
 QToolButton* toolButton(QWidget* parent, const QString& text, const QString& tip) {
     auto* button = new QToolButton(parent);
@@ -84,11 +84,7 @@ RunConsole::RunConsole(QWidget* parent)
 }
 
 RunConsole::~RunConsole() {
-    if (process_ != nullptr) {
-        process_->disconnect(this);
-        process_->kill();
-        process_->waitForFinished(kStopWaitMs);
-    }
+    retireProcess(process_, this);
 }
 
 bool RunConsole::isRunning() const {
@@ -101,13 +97,7 @@ void RunConsole::clear() {
 }
 
 void RunConsole::run(const RunCommand& command) {
-    if (isRunning()) {
-        process_->disconnect(this);
-        process_->kill();
-        process_->waitForFinished(kStopWaitMs);
-        process_->deleteLater();
-        process_ = nullptr;
-    }
+    retireProcess(process_, this);
     command_ = command;
     clear();
     append(QStringLiteral("%1 %2\n").arg(QDir::toNativeSeparators(command.program), command.arguments.join(u' ')), false);
@@ -140,6 +130,11 @@ void RunConsole::run(const RunCommand& command) {
         process_->setProgram(command.program);
         process_->setNativeArguments(command.nativeArguments);
         process_->start();
+    }
+    // Windows 上不存在的程式可能在 start() 返回前就觸發 FailedToStart。
+    // Windows can report a missing executable before start() returns.
+    if (!process_) {
+        return;
     }
     stopButton_->setEnabled(true);
     rerunButton_->setEnabled(true);

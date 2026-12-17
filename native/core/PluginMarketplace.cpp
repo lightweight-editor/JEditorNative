@@ -1,5 +1,7 @@
 #include "core/PluginMarketplace.h"
 
+#include "core/ProcessCleanup.h"
+
 #include "core/PluginRegistry.h"
 
 #include <QDir>
@@ -16,7 +18,6 @@ namespace je {
 
 namespace {
 
-constexpr int kStopWaitMs = 2000;
 constexpr char kManifestName[] = "plugin.json";
 
 bool isSafeRelativePath(const QString& path) {
@@ -171,11 +172,7 @@ bool removeInstalledPlugin(const QString& pluginsDir, const QString& id, QString
 PluginRepositorySync::PluginRepositorySync(QObject* parent) : QObject(parent) {}
 
 PluginRepositorySync::~PluginRepositorySync() {
-    if (process_ != nullptr) {
-        process_->disconnect(this);
-        process_->kill();
-        process_->waitForFinished(kStopWaitMs);
-    }
+    retireProcess(process_, this);
 }
 
 bool PluginRepositorySync::isRunning() const {

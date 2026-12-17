@@ -13,6 +13,7 @@
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QTreeWidget>
+#include "ui/RunPanel.h"
 #include <QtTest>
 
 namespace {
@@ -49,6 +50,50 @@ class TestToolsIntegration : public QObject {
     Q_OBJECT
 
 private slots:
+    void launchFailureDoesNotAdvertiseRunning() {
+        QTemporaryDir dir;
+        je::RunConsole console;
+        QSignalSpy changes(&console, &je::RunConsole::runningChanged);
+        je::RunCommand command;
+        command.program = dir.filePath("missing-interpreter.exe");
+        command.workingDirectory = dir.path();
+        command.environment = QProcessEnvironment::systemEnvironment();
+        console.run(command);
+        QTRY_VERIFY(!console.isRunning() && !changes.isEmpty());
+        QCOMPARE(changes.last().first().toBool(), false);
+        je::TestsPanel tests;
+        QSignalSpy states(&tests, &je::TestsPanel::runningChanged);
+        tests.run("missing", command);
+        QTRY_VERIFY(!tests.isRunning() && !states.isEmpty());
+        QCOMPARE(states.last().first().toBool(), false);
+    }
+
+    void twoRunsStayIndependentOnRapidRerun() {
+        QTemporaryDir dir;
+        je::RunConsole first;
+        je::RunConsole second;
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("Test interpreter unavailable");
+        }
+        je::RunCommand command;
+        command.program = python;
+        command.workingDirectory = dir.path();
+        command.environment = QProcessEnvironment::systemEnvironment();
+        command.arguments = {"-I", "-c", "import time;time.sleep(30)"};
+        first.run(command);
+        second.run(command);
+        QVERIFY(first.isRunning() && second.isRunning());
+        QSignalSpy changes(&first, &je::RunConsole::runningChanged);
+        command.arguments = {"-I", "-c", "print('replacement finished')"};
+        first.run(command);
+        QTRY_VERIFY_WITH_TIMEOUT(!first.isRunning(), kTimeoutMs);
+        QVERIFY(second.isRunning());
+        QCOMPARE(changes.last().first().toBool(), false);
+        second.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(!second.isRunning(), kTimeoutMs);
+    }
+
     void pytestResultsFillTheTreeAndFailuresRerun() {
         const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
         QProcess probe;

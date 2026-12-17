@@ -1,5 +1,7 @@
 #include "core/CodeInspection.h"
 
+#include "core/ProcessCleanup.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -12,8 +14,6 @@
 namespace je {
 
 namespace {
-
-constexpr int kStopWaitMs = 1000;
 
 QJsonDocument parseFromFirst(const QByteArray& json, char opening) {
     // 前面可能有警告文字 / Warnings may come before the JSON.
@@ -111,10 +111,7 @@ InspectionRunner::~InspectionRunner() {
 
 void InspectionRunner::stop() {
     for (QProcess* process : std::as_const(processes_)) {
-        process->disconnect(this);
-        process->kill();
-        process->waitForFinished(kStopWaitMs);
-        process->deleteLater();
+        retireProcess(process, this);
     }
     processes_.clear();
     pending_ = 0;
