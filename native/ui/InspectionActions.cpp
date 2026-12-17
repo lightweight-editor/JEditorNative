@@ -137,15 +137,16 @@ void RefactorIntegration::pickInspection(bool configure) {
         return;
     }
     const auto mode = configure ? PickerMode::Configure : PickerMode::Run;
-    auto* dialog = new InspectionPicker(window_, mode, path, configure ? fileInspections(root, path) : QStringList{});
-    connect(dialog, &QDialog::accepted, this, [this, dialog, configure, root, editor, path] {
+    const auto profileRoot = root.isEmpty() ? QFileInfo(path).absolutePath() : root;
+    auto* dialog = new InspectionPicker(window_, mode, path, configure ? fileInspections(profileRoot, path) : QStringList{});
+    connect(dialog, &QDialog::accepted, this, [this, dialog, configure, root, profileRoot, editor, path] {
         if (hooks_.projectRoot() != root || (dialog->currentFile() && (!editor || editor->filePath() != path))) {
             return;
         }
         InspectionRequest request;
         const auto codes = dialog->codes();
         if (configure) {
-            saveFileInspections(root, path, codes);
+            saveFileInspections(profileRoot, path, codes);
         } else if (!codes.isEmpty()) {
             request.rule = codes.first();
         } else {

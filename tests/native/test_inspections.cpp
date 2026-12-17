@@ -278,7 +278,34 @@ private slots:
         QVERIFY(!runner.isRunning());
     }
 
+    void cancellationFromReentrantStatusHandlersSuppressesOldResults() {
+        QTemporaryDir project;
+        auto request = requestFor(project.path());
+        request.document = je::InspectionDocument{project.filePath("one.py"), "1 / 0"};
+        je::InspectionRunner runner;
+        QSignalSpy done(&runner, &je::InspectionRunner::finished);
+        bool reentered = false;
+        connect(&runner, &je::InspectionRunner::runningChanged, this, [&](bool running) {
+            if (!running && !reentered) {
+                reentered = true;
+                QVERIFY(runner.start(request));
+                runner.stop();
+            }
+        });
+        QVERIFY(runner.start(request));
+        QTRY_VERIFY_WITH_TIMEOUT(reentered, kTimeoutMs);
+        QVERIFY(!runner.isRunning());
+        QCOMPARE(done.size(), 0);
+    }
+
+    void pickRuleRunsUnsavedSourceAndRejectsStaleEdits_data() {
+        QTest::addColumn<bool>("hasProject");
+        QTest::newRow("project") << true;
+        QTest::newRow("standalone") << false;
+    }
+
     void pickRuleRunsUnsavedSourceAndRejectsStaleEdits() {
+        QFETCH(bool, hasProject);
         QTemporaryDir project;
         QWidget owner;
         je::CodeEditor editor;
@@ -289,7 +316,7 @@ private slots:
         je::RefactorIntegration::Hooks hooks;
         hooks.currentEditor = [&] { return &editor; };
         hooks.interpreter = [] { return qEnvironmentVariable("JEDITOR_TEST_PYTHON"); };
-        hooks.projectRoot = [&] { return project.path(); };
+        hooks.projectRoot = [&] { return hasProject ? project.path() : QString(); };
         je::ProblemsByFile report;
         int published = 0;
         hooks.showInspection = [&](const je::ProblemsByFile& result, const QStringList&) {
@@ -306,8 +333,12 @@ private slots:
             run->trigger();
             auto* dialog = owner.findChild<QDialog*>();
             QVERIFY(dialog);
-            dialog->findChild<QLineEdit*>()->setText("JE005");
             auto* rules = dialog->findChild<QListWidget*>();
+            auto* filter = dialog->findChild<QLineEdit*>();
+            filter->setText("unused import");
+            QVERIFY(rules->currentItem());
+            QCOMPARE(rules->currentItem()->data(Qt::UserRole).toString(), QString("F401"));
+            filter->setText("JE005");
             QVERIFY(rules->currentItem());
             QCOMPARE(rules->currentItem()->data(Qt::UserRole).toString(), QString("JE005"));
             QVERIFY(applyButton(dialog));

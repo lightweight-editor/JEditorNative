@@ -13,6 +13,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QProcess>
 #include <QSet>
 #include <QTimer>
@@ -514,7 +515,12 @@ void InspectionRunner::stop() {
 }
 
 bool InspectionRunner::start(const InspectionRequest& request) {
+    const QPointer<InspectionRunner> guard(this);
+    const auto generation = ++generation_;
     stop();
+    if (!guard || generation != generation_) {
+        return false;
+    }
     const bool available = (enabled(request, Tool::Builtin) && !request.python.isEmpty())
                            || (enabled(request, Tool::Ruff) && !request.ruff.isEmpty())
                            || (enabled(request, Tool::Pyright) && !request.pyright.isEmpty());
@@ -523,15 +529,17 @@ bool InspectionRunner::start(const InspectionRequest& request) {
     }
     cancel_ = std::make_shared<std::atomic_bool>(false);
     auto* watcher = new QFutureWatcher<InspectionReport>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, ticket = cancel_] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, ticket = cancel_, generation, guard] {
         watcher->deleteLater();
         if (ticket != cancel_) {
             return;
         }
         cancel_.reset();
         const auto report = watcher->result();
+        // 狀態回呼可能在訊號返回前啟動又取消另一個檢查。
+        // A status handler can start and cancel a newer run before returning.
         emit runningChanged(false);
-        if (!cancel_) {
+        if (guard && generation == generation_) {
             emit finished(report.problems, report.errors);
         }
     });
