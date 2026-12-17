@@ -1,0 +1,165 @@
+{
+  "id": "sql",
+  "name": "SQL",
+  "version": "1.0.0",
+  "description": "SQL files.",
+  "languages": [
+    {
+      "id": "sql",
+      "name": "SQL",
+      "extensions": [
+        "sql",
+        "ddl",
+        "dml"
+      ],
+      "lineComment": "--",
+      "blockComment": [
+        "/*",
+        "*/"
+      ],
+      "highlight": {
+        "ignoreCase": true,
+        "keywords": {
+          "keyword": [
+            "select",
+            "from",
+            "where",
+            "and",
+            "or",
+            "not",
+            "insert",
+            "into",
+            "values",
+            "update",
+            "set",
+            "delete",
+            "create",
+            "alter",
+            "drop",
+            "table",
+            "view",
+            "index",
+            "trigger",
+            "function",
+            "procedure",
+            "as",
+            "join",
+            "inner",
+            "left",
+            "right",
+            "full",
+            "outer",
+            "cross",
+            "on",
+            "group",
+            "by",
+            "order",
+            "having",
+            "limit",
+            "offset",
+            "union",
+            "all",
+            "distinct",
+            "case",
+            "when",
+            "then",
+            "else",
+            "end",
+            "is",
+            "null",
+            "like",
+            "in",
+            "between",
+            "exists",
+            "primary",
+            "key",
+            "foreign",
+            "references",
+            "default",
+            "unique",
+            "check",
+            "constraint",
+            "begin",
+            "commit",
+            "rollback",
+            "transaction",
+            "with",
+            "returning",
+            "asc",
+            "desc",
+            "if",
+            "replace",
+            "database",
+            "schema",
+            "grant",
+            "revoke",
+            "cascade"
+          ],
+          "constant.builtin": [
+            "true",
+            "false",
+            "null"
+          ],
+          "type": [
+            "int",
+            "integer",
+            "bigint",
+            "smallint",
+            "tinyint",
+            "decimal",
+            "numeric",
+            "real",
+            "float",
+            "double",
+            "boolean",
+            "bool",
+            "char",
+            "varchar",
+            "nvarchar",
+            "text",
+            "blob",
+            "date",
+            "time",
+            "timestamp",
+            "datetime",
+            "serial",
+            "uuid",
+            "json",
+            "jsonb"
+          ]
+        },
+        "regions": [
+          {
+            "begin": "/\\*",
+            "end": "\\*/",
+            "style": "comment"
+          }
+        ],
+        "rules": [
+          {
+            "match": "--.*$",
+            "style": "comment"
+          },
+          {
+            "match": "'(?:[^']|'')*'",
+            "style": "string"
+          },
+          {
+            "match": "\"[^\"]*\"|`[^`]*`|\\[[^\\]]*\\]",
+            "style": "property"
+          },
+          {
+            "match": "\\b([A-Za-z_]\\w*)(?=\\s*\\()",
+            "captures": {
+              "1": "function"
+            }
+          },
+          {
+            "match": "\\b\\d+(\\.\\d+)?\\b",
+            "style": "number"
+          }
+        ]
+      }
+    }
+  ]
+}

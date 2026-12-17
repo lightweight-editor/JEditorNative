@@ -21,6 +21,9 @@ add_library(jeditor_core STATIC
     core/AnsiText.cpp
     core/JsonTranslator.cpp
     core/Packages.cpp
+    core/PluginRegistry.cpp
+    core/LanguageRegistry.cpp
+    plugins/plugins.qrc
     core/GitParse.cpp
     core/GitRepository.cpp
     core/PtyProcess.cpp
@@ -49,6 +52,7 @@ add_library(jeditor_syntax STATIC
     syntax/SyntaxTree.cpp
     syntax/HighlightQuery.cpp
     syntax/TreeSitterHighlighter.cpp
+    syntax/RuleHighlighter.cpp
 )
 target_include_directories(jeditor_syntax PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(jeditor_syntax PUBLIC jeditor_core Qt6::Gui tree_sitter PRIVATE tree_sitter_python)
@@ -73,6 +77,8 @@ add_library(jeditor_ui STATIC
     ui/CommitPanel.cpp
     ui/GitIntegration.cpp
     ui/MainWindow.cpp
+    ui/MarkdownPane.cpp
+    ui/PluginSettingsPages.cpp
     ui/MainWindowNavigation.cpp
     ui/MainWindowProject.cpp
     ui/MainWindowRun.cpp

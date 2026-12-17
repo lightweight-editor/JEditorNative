@@ -1,0 +1,82 @@
+{
+  "id": "markdown",
+  "name": "Markdown",
+  "version": "1.0.0",
+  "description": "Markdown highlighting and the marksman language server.",
+  "languages": [
+    {
+      "id": "markdown",
+      "name": "Markdown",
+      "extensions": [
+        "md",
+        "markdown",
+        "mdown",
+        "mkd"
+      ],
+      "blockComment": [
+        "<!--",
+        "-->"
+      ],
+      "servers": [
+        [
+          "marksman",
+          "server"
+        ]
+      ],
+      "highlight": {
+        "regions": [
+          {
+            "begin": "^\\s*(```|~~~)",
+            "end": "^\\s*(```|~~~)\\s*$",
+            "style": "string"
+          },
+          {
+            "begin": "<!--",
+            "end": "-->",
+            "style": "comment"
+          }
+        ],
+        "rules": [
+          {
+            "match": "^#{1,6}(\\s.*)?$",
+            "style": "keyword"
+          },
+          {
+            "match": "^\\s{0,3}>.*$",
+            "style": "comment"
+          },
+          {
+            "match": "^\\s*([-*_])(\\s*\\1){2,}\\s*$",
+            "style": "punctuation"
+          },
+          {
+            "match": "^\\s*([-*+]|\\d+[.)])(?=\\s)",
+            "captures": {
+              "1": "punctuation"
+            }
+          },
+          {
+            "match": "`[^`]+`",
+            "style": "string"
+          },
+          {
+            "match": "!?\\[([^\\]]*)\\]\\(([^)]*)\\)",
+            "style": "punctuation",
+            "captures": {
+              "1": "function",
+              "2": "property"
+            }
+          },
+          {
+            "match": "\\*\\*[^*]+\\*\\*|__[^_]+__",
+            "style": "constant"
+          },
+          {
+            "match": "(?<![\\w*])\\*[^*\\s][^*]*\\*|(?<!\\w)_[^_\\s][^_]*_(?!\\w)",
+            "style": "variable.builtin"
+          }
+        ]
+      }
+    }
+  ]
+}

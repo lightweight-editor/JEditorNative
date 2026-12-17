@@ -1,0 +1,326 @@
+{
+  "id": "c-cpp",
+  "name": "C and C++",
+  "version": "1.0.0",
+  "description": "C and C++ with clangd.",
+  "languages": [
+    {
+      "id": "c",
+      "name": "C",
+      "extensions": [
+        "c",
+        "h"
+      ],
+      "lineComment": "//",
+      "blockComment": [
+        "/*",
+        "*/"
+      ],
+      "indentAfter": "[{(\\[]\\s*$",
+      "servers": [
+        [
+          "clangd"
+        ]
+      ],
+      "highlight": {
+        "keywords": {
+          "keyword": [
+            "auto",
+            "break",
+            "case",
+            "char",
+            "const",
+            "continue",
+            "default",
+            "do",
+            "double",
+            "else",
+            "enum",
+            "extern",
+            "float",
+            "for",
+            "goto",
+            "if",
+            "inline",
+            "int",
+            "long",
+            "register",
+            "restrict",
+            "return",
+            "short",
+            "signed",
+            "sizeof",
+            "static",
+            "struct",
+            "switch",
+            "typedef",
+            "union",
+            "unsigned",
+            "void",
+            "volatile",
+            "while",
+            "_Bool",
+            "bool"
+          ],
+          "constant.builtin": [
+            "true",
+            "false",
+            "NULL",
+            "nullptr"
+          ],
+          "type": [
+            "size_t",
+            "ptrdiff_t",
+            "int8_t",
+            "int16_t",
+            "int32_t",
+            "int64_t",
+            "uint8_t",
+            "uint16_t",
+            "uint32_t",
+            "uint64_t",
+            "wchar_t",
+            "char8_t",
+            "char16_t",
+            "char32_t"
+          ]
+        },
+        "regions": [
+          {
+            "begin": "/\\*",
+            "end": "\\*/",
+            "style": "comment"
+          },
+          {
+            "begin": "R\"([^(\\s]*)\\(",
+            "end": "\\)[^\"\\s]*\"",
+            "style": "string"
+          }
+        ],
+        "rules": [
+          {
+            "match": "//.*$",
+            "style": "comment"
+          },
+          {
+            "match": "^\\s*#\\s*\\w+",
+            "style": "decorator"
+          },
+          {
+            "match": "(?<=#include)\\s*<[^>]*>",
+            "style": "string"
+          },
+          {
+            "match": "(?:u8|u|U|L)?\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "(?:u8|u|U|L)?'(?:[^'\\\\]|\\\\.)+'",
+            "style": "string"
+          },
+          {
+            "match": "\\b[A-Z][A-Z0-9_]{2,}\\b",
+            "style": "constant"
+          },
+          {
+            "match": "\\b([A-Za-z_]\\w*)(?=\\s*\\()",
+            "captures": {
+              "1": "function"
+            }
+          },
+          {
+            "match": "\\b(?:0[xX][0-9a-fA-F']+|0[bB][01']+|\\d[\\d']*(?:\\.\\d*)?(?:[eE][+-]?\\d+)?)[uUlLfF]*\\b",
+            "style": "number"
+          }
+        ]
+      }
+    },
+    {
+      "id": "cpp",
+      "name": "C++",
+      "extensions": [
+        "cpp",
+        "cc",
+        "cxx",
+        "c++",
+        "hpp",
+        "hh",
+        "hxx",
+        "h++",
+        "ipp",
+        "inl",
+        "ixx",
+        "cppm"
+      ],
+      "lineComment": "//",
+      "blockComment": [
+        "/*",
+        "*/"
+      ],
+      "indentAfter": "[{(\\[]\\s*$",
+      "servers": [
+        [
+          "clangd"
+        ]
+      ],
+      "highlight": {
+        "keywords": {
+          "keyword": [
+            "auto",
+            "break",
+            "case",
+            "char",
+            "const",
+            "continue",
+            "default",
+            "do",
+            "double",
+            "else",
+            "enum",
+            "extern",
+            "float",
+            "for",
+            "goto",
+            "if",
+            "inline",
+            "int",
+            "long",
+            "register",
+            "restrict",
+            "return",
+            "short",
+            "signed",
+            "sizeof",
+            "static",
+            "struct",
+            "switch",
+            "typedef",
+            "union",
+            "unsigned",
+            "void",
+            "volatile",
+            "while",
+            "_Bool",
+            "bool",
+            "alignas",
+            "alignof",
+            "and",
+            "asm",
+            "catch",
+            "class",
+            "concept",
+            "consteval",
+            "constexpr",
+            "constinit",
+            "co_await",
+            "co_return",
+            "co_yield",
+            "decltype",
+            "delete",
+            "explicit",
+            "export",
+            "friend",
+            "mutable",
+            "namespace",
+            "new",
+            "noexcept",
+            "not",
+            "operator",
+            "or",
+            "override",
+            "final",
+            "private",
+            "protected",
+            "public",
+            "requires",
+            "static_assert",
+            "static_cast",
+            "dynamic_cast",
+            "reinterpret_cast",
+            "const_cast",
+            "template",
+            "this",
+            "thread_local",
+            "throw",
+            "try",
+            "typeid",
+            "typename",
+            "using",
+            "virtual",
+            "xor"
+          ],
+          "constant.builtin": [
+            "true",
+            "false",
+            "NULL",
+            "nullptr"
+          ],
+          "type": [
+            "size_t",
+            "ptrdiff_t",
+            "int8_t",
+            "int16_t",
+            "int32_t",
+            "int64_t",
+            "uint8_t",
+            "uint16_t",
+            "uint32_t",
+            "uint64_t",
+            "wchar_t",
+            "char8_t",
+            "char16_t",
+            "char32_t"
+          ]
+        },
+        "regions": [
+          {
+            "begin": "/\\*",
+            "end": "\\*/",
+            "style": "comment"
+          },
+          {
+            "begin": "R\"([^(\\s]*)\\(",
+            "end": "\\)[^\"\\s]*\"",
+            "style": "string"
+          }
+        ],
+        "rules": [
+          {
+            "match": "//.*$",
+            "style": "comment"
+          },
+          {
+            "match": "^\\s*#\\s*\\w+",
+            "style": "decorator"
+          },
+          {
+            "match": "(?<=#include)\\s*<[^>]*>",
+            "style": "string"
+          },
+          {
+            "match": "(?:u8|u|U|L)?\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "(?:u8|u|U|L)?'(?:[^'\\\\]|\\\\.)+'",
+            "style": "string"
+          },
+          {
+            "match": "\\b[A-Z][A-Z0-9_]{2,}\\b",
+            "style": "constant"
+          },
+          {
+            "match": "\\b([A-Za-z_]\\w*)(?=\\s*\\()",
+            "captures": {
+              "1": "function"
+            }
+          },
+          {
+            "match": "\\b(?:0[xX][0-9a-fA-F']+|0[bB][01']+|\\d[\\d']*(?:\\.\\d*)?(?:[eE][+-]?\\d+)?)[uUlLfF]*\\b",
+            "style": "number"
+          }
+        ]
+      }
+    }
+  ]
+}

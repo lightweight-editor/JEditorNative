@@ -8,6 +8,7 @@
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditorLsp.h"
+#include "ui/MarkdownPane.h"
 #include "ui/ProjectView.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/SettingsDialog.h"
@@ -255,7 +256,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
 
 void MainWindow::showTabMenu(const QPoint& position) {
     const int index = tabs_->tabBar()->tabAt(position);
-    auto* editor = qobject_cast<CodeEditor*>(tabs_->widget(index));
+    CodeEditor* editor = MarkdownPane::editorIn(tabs_->widget(index));
     if (editor == nullptr) {
         return;
     }
@@ -275,7 +276,7 @@ void MainWindow::showTabMenu(const QPoint& position) {
         }
     };
     QMenu menu(this);
-    menu.addAction(tr("Close"), this, [this, editor] { closeTab(tabs_->indexOf(editor)); });
+    menu.addAction(tr("Close"), this, [this, editor] { closeTab(tabs_->indexOf(MarkdownPane::pageFor(editor))); });
     menu.addAction(tr("Close Other Tabs"), this, [closeAll, others] { closeAll(others); });
     menu.addAction(tr("Close All Tabs"), this, [closeAll, all] { closeAll(all); });
     menu.addAction(tr("Close Tabs to the Right"), this, [closeAll, right] { closeAll(right); });
@@ -294,7 +295,8 @@ void MainWindow::closeTabs(const QList<CodeEditor*>& toClose) {
     // 先複製一份：關分頁會改變分頁清單 / Work on a copy: closing tabs changes the tab list.
     const QList<CodeEditor*> list = toClose;
     for (CodeEditor* editor : list) {
-        const int index = tabs_->indexOf(editor);
+        QWidget* page = MarkdownPane::pageFor(editor);
+        const int index = tabs_->indexOf(page);
         if (index < 0) {
             continue;
         }
@@ -307,7 +309,7 @@ void MainWindow::closeTabs(const QList<CodeEditor*>& toClose) {
             lastEditor_ = nullptr;
         }
         tabs_->removeTab(index);
-        editor->deleteLater();
+        page->deleteLater();
     }
 }
 

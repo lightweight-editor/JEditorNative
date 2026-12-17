@@ -1,0 +1,63 @@
+{
+  "id": "requirements",
+  "name": "pip requirements",
+  "version": "1.0.0",
+  "description": "requirements.txt and constraints files.",
+  "languages": [
+    {
+      "id": "pip-requirements",
+      "name": "pip Requirements",
+      "extensions": [
+        "pip"
+      ],
+      "filenames": [
+        "requirements.txt",
+        "requirements-dev.txt",
+        "requirements_dev.txt",
+        "dev-requirements.txt",
+        "requirements-test.txt",
+        "requirements_test.txt",
+        "test-requirements.txt",
+        "requirements-docs.txt",
+        "constraints.txt"
+      ],
+      "lineComment": "#",
+      "highlight": {
+        "rules": [
+          {
+            "match": "(?<!\\S)#.*$",
+            "style": "comment"
+          },
+          {
+            "match": "^\\s*(-{1,2}[\\w-]+)",
+            "captures": {
+              "1": "keyword"
+            }
+          },
+          {
+            "match": "^\\s*([A-Za-z0-9][A-Za-z0-9._-]*)",
+            "captures": {
+              "1": "function"
+            }
+          },
+          {
+            "match": "\\[[^\\]]*\\]",
+            "style": "type"
+          },
+          {
+            "match": "===|==|>=|<=|~=|!=|>|<",
+            "style": "operator"
+          },
+          {
+            "match": ";.*$",
+            "style": "decorator"
+          },
+          {
+            "match": "\\b\\d+(\\.[\\w*]+)*\\b",
+            "style": "number"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,118 @@
+{
+  "id": "shell",
+  "name": "Shell",
+  "version": "1.0.0",
+  "description": "Bash, sh and zsh scripts with bash-language-server.",
+  "languages": [
+    {
+      "id": "shellscript",
+      "name": "Shell Script",
+      "extensions": [
+        "sh",
+        "bash",
+        "zsh",
+        "ksh"
+      ],
+      "filenames": [
+        ".bashrc",
+        ".bash_profile",
+        ".profile",
+        ".zshrc",
+        ".zprofile",
+        ".envrc"
+      ],
+      "lineComment": "#",
+      "indentAfter": "(\\bthen|\\bdo|\\{)\\s*$",
+      "servers": [
+        [
+          "bash-language-server",
+          "start"
+        ]
+      ],
+      "highlight": {
+        "keywords": {
+          "keyword": [
+            "if",
+            "then",
+            "else",
+            "elif",
+            "fi",
+            "case",
+            "esac",
+            "for",
+            "select",
+            "while",
+            "until",
+            "do",
+            "done",
+            "in",
+            "function",
+            "time",
+            "coproc",
+            "return",
+            "exit",
+            "break",
+            "continue",
+            "local",
+            "export",
+            "readonly",
+            "declare",
+            "typeset",
+            "unset",
+            "shift",
+            "source",
+            "alias",
+            "set",
+            "trap",
+            "eval",
+            "exec"
+          ],
+          "constant.builtin": [
+            "true",
+            "false"
+          ]
+        },
+        "rules": [
+          {
+            "match": "^#!.*$",
+            "style": "decorator"
+          },
+          {
+            "match": "(?<![\\w$])#.*$",
+            "style": "comment"
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "'[^']*'",
+            "style": "string"
+          },
+          {
+            "match": "\\$\\{[^}]*\\}|\\$[\\w@#?*!$-]|\\$\\w+",
+            "style": "variable.builtin"
+          },
+          {
+            "match": "\\$\\(|`",
+            "style": "operator"
+          },
+          {
+            "match": "^\\s*([\\w-]+)\\s*\\(\\)",
+            "captures": {
+              "1": "function"
+            }
+          },
+          {
+            "match": "(?<=\\s)--?[\\w-]+",
+            "style": "property"
+          },
+          {
+            "match": "\\b\\d+\\b",
+            "style": "number"
+          }
+        ]
+      }
+    }
+  ]
+}

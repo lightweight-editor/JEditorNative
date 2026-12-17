@@ -1,10 +1,12 @@
 #include "ui/CodeEditor.h"
 
 #include "core/BreakpointStore.h"
+#include "core/LanguageRegistry.h"
 #include "core/LanguageServers.h"
 #include "core/TextIndent.h"
 #include "syntax/DocumentMirror.h"
 #include "syntax/SyntaxTree.h"
+#include "syntax/RuleHighlighter.h"
 #include "syntax/TreeSitterHighlighter.h"
 #include "ui/Theme.h"
 
@@ -12,11 +14,13 @@
 #include <QCompleter>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QHelpEvent>
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QScrollBar>
 #include <QStringDecoder>
@@ -270,11 +274,16 @@ void CodeEditor::setupSyntax() {
     syntaxTree_ = nullptr;
     const TSLanguage* grammar = grammarFor(languageId_);
     const HighlightQuery* query = highlightQueryFor(languageId_);
-    if (grammar == nullptr || query == nullptr) {
+    if (grammar != nullptr && query != nullptr) {
+        syntaxTree_ = new SyntaxTree(mirror_, grammar, this);
+        highlighter_ = new TreeSitterHighlighter(document(), syntaxTree_, query, darkTheme().tokens);
         return;
     }
-    syntaxTree_ = new SyntaxTree(mirror_, grammar, this);
-    highlighter_ = new TreeSitterHighlighter(document(), syntaxTree_, query, darkTheme().tokens);
+    // 沒有 Tree-sitter 文法的語言用外掛的正規表示式規則；規則是所有分頁共用的
+    // Languages without a Tree-sitter grammar use their plugin's regex rules, shared by every tab.
+    if (std::shared_ptr<const HighlightRules> rules = HighlightRules::forLanguage(languageId_)) {
+        highlighter_ = new RuleHighlighter(document(), std::move(rules), darkTheme().tokens);
+    }
 }
 
 int CodeEditor::positionAt(const LspPosition& position) const {
@@ -609,21 +618,52 @@ void CodeEditor::setExecutionLine(int line) {
 }
 
 QString CodeEditor::commentPrefix() const {
-    if (languageId_ == "python" || languageId_ == "toml" || languageId_.isEmpty()) {
+    // 註解符號來自語言外掛；沒有語言的文件（未存的新檔）用 #
+    // The comment marker comes from the language plugin; a document without a language uses #.
+    if (languageId_.isEmpty()) {
         return QStringLiteral("#");
     }
-    if (languageId_ == "lua") {
-        return QStringLiteral("--");
+    const LanguageDefinition* language = LanguageRegistry::instance().byId(languageId_);
+    return language != nullptr ? language->lineComment : QString();
+}
+
+void CodeEditor::toggleBlockComment(const QString& open, const QString& close) {
+    QTextCursor cursor = textCursor();
+    const auto [first, last] = selectedBlocks(cursor);
+    const QString firstText = first.text();
+    const QString lastText = last.text();
+    const qsizetype indent = leadingWhitespace(firstText).size();
+    const QString trimmedLast = lastText.trimmed();
+    const bool commented = firstText.mid(indent).startsWith(open) && trimmedLast.endsWith(close);
+    const int closeAt = last.position() + static_cast<int>(lastText.lastIndexOf(close));
+    cursor.beginEditBlock();
+    QTextCursor edit(document());
+    if (commented) {
+        // 先刪結尾再刪開頭，前面的位置才不會移動 / Remove the end first so the start position stays valid.
+        edit.setPosition(closeAt);
+        edit.setPosition(closeAt + static_cast<int>(close.size()), QTextCursor::KeepAnchor);
+        edit.removeSelectedText();
+        edit.setPosition(first.position() + static_cast<int>(indent));
+        edit.setPosition(first.position() + static_cast<int>(indent + open.size()), QTextCursor::KeepAnchor);
+        edit.removeSelectedText();
+    } else {
+        edit.setPosition(last.position() + static_cast<int>(lastText.size()));
+        edit.insertText(close);
+        edit.setPosition(first.position() + static_cast<int>(indent));
+        edit.insertText(open);
     }
-    if (languageId_ == "json" || languageId_ == "markdown") {
-        return {};
-    }
-    return QStringLiteral("//");
+    cursor.endEditBlock();
 }
 
 void CodeEditor::toggleComment() {
     const QString prefix = commentPrefix();
     if (prefix.isEmpty()) {
+        // 只有區塊註解的語言（HTML、CSS、Markdown）把選取的行包起來
+        // Languages with only block comments (HTML, CSS, Markdown) wrap the selected lines.
+        const LanguageDefinition* language = LanguageRegistry::instance().byId(languageId_);
+        if (language != nullptr && !language->blockCommentStart.isEmpty()) {
+            toggleBlockComment(language->blockCommentStart, language->blockCommentEnd);
+        }
         return;
     }
     QTextCursor cursor = textCursor();
@@ -743,6 +783,22 @@ void CodeEditor::moveLines(int direction) {
     setTextCursor(restored);
 }
 
+bool CodeEditor::opensIndentedBlock(const QString& lineBefore) const {
+    // 語言外掛的 indentAfter（例如 Python 的行尾冒號）決定下一行要不要多縮排
+    // The language plugin's indentAfter (a trailing colon in Python, say) decides whether the next
+    // line is indented one step deeper.
+    const LanguageDefinition* language = LanguageRegistry::instance().byId(languageId_);
+    if (language == nullptr || language->indentAfter.isEmpty()) {
+        return false;
+    }
+    static QHash<QString, QRegularExpression> compiled;
+    auto it = compiled.find(language->indentAfter);
+    if (it == compiled.end()) {
+        it = compiled.insert(language->indentAfter, QRegularExpression(language->indentAfter));
+    }
+    return it->isValid() && it->match(lineBefore).hasMatch();
+}
+
 void CodeEditor::insertNewline() {
     QTextCursor cursor = textCursor();
     const QString line = cursor.block().text();
@@ -753,11 +809,11 @@ void CodeEditor::insertNewline() {
     }
     const QString trimmed = before.trimmed();
     const QString opener = trimmed.isEmpty() ? QString() : trimmed.right(1);
-    const bool opensBlock = opener == u":" || kOpening.contains(opener);
+    const bool opensBlock = (!opener.isEmpty() && kOpening.contains(opener)) || opensIndentedBlock(before);
     const QChar next = cursor.positionInBlock() < line.size() ? line[cursor.positionInBlock()] : QChar();
     cursor.beginEditBlock();
     cursor.removeSelectedText();
-    if (opensBlock && kOpening.contains(opener) && kClosing.indexOf(next) == kOpening.indexOf(opener[0])) {
+    if (opensBlock && !opener.isEmpty() && kOpening.contains(opener) && kClosing.indexOf(next) == kOpening.indexOf(opener[0])) {
         // 在一對括號之間換行：括號各佔一行，游標在中間縮排的那一行
         // Enter between a pair of brackets: each bracket on its own line, the cursor indented in between.
         cursor.insertText(u'\n' + indent + QString(kIndentWidth, u' ') + u'\n' + indent);

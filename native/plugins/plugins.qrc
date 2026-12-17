@@ -1,0 +1,27 @@
+<!-- 內建外掛，編進程式裡（Nuitka 打包時不必另帶檔案）。新增外掛檔案時要加在這裡。 -->
+<!-- Built-in plugins, compiled into the program so Nuitka packages need no loose files. List new plugin files here. -->
+<RCC>
+    <qresource prefix="/plugins">
+        <file>batch/plugin.json</file>
+        <file>c-cpp/plugin.json</file>
+        <file>css/plugin.json</file>
+        <file>dockerfile/plugin.json</file>
+        <file>gitignore/plugin.json</file>
+        <file>go/plugin.json</file>
+        <file>ini/plugin.json</file>
+        <file>javascript/plugin.json</file>
+        <file>json/plugin.json</file>
+        <file>lua/plugin.json</file>
+        <file>markdown/plugin.json</file>
+        <file>markup/plugin.json</file>
+        <file>powershell/plugin.json</file>
+        <file>python/plugin.json</file>
+        <file>requirements/plugin.json</file>
+        <file>rst/plugin.json</file>
+        <file>rust/plugin.json</file>
+        <file>shell/plugin.json</file>
+        <file>sql/plugin.json</file>
+        <file>toml/plugin.json</file>
+        <file>yaml/plugin.json</file>
+    </qresource>
+</RCC>

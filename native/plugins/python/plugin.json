@@ -1,0 +1,35 @@
+{
+  "id": "python",
+  "name": "Python",
+  "version": "1.0.0",
+  "description": "Python files: comments, indentation and language servers. Highlighting uses the built-in Tree-sitter grammar.",
+  "languages": [
+    {
+      "id": "python",
+      "name": "Python",
+      "extensions": [
+        "py",
+        "pyi",
+        "pyw"
+      ],
+      "lineComment": "#",
+      "indentAfter": ":\\s*(#.*)?$",
+      "servers": [
+        [
+          "basedpyright-langserver",
+          "--stdio"
+        ],
+        [
+          "pyright-langserver",
+          "--stdio"
+        ],
+        [
+          "pylsp"
+        ],
+        [
+          "jedi-language-server"
+        ]
+      ]
+    }
+  ]
+}

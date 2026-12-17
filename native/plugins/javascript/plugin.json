@@ -1,0 +1,564 @@
+{
+  "id": "javascript",
+  "name": "JavaScript and TypeScript",
+  "version": "1.0.0",
+  "description": "JavaScript, TypeScript, JSX and TSX with typescript-language-server.",
+  "languages": [
+    {
+      "id": "javascript",
+      "name": "JavaScript",
+      "extensions": [
+        "js",
+        "mjs",
+        "cjs"
+      ],
+      "lineComment": "//",
+      "blockComment": [
+        "/*",
+        "*/"
+      ],
+      "indentAfter": "[{(\\[]\\s*$",
+      "servers": [
+        [
+          "typescript-language-server",
+          "--stdio"
+        ]
+      ],
+      "highlight": {
+        "keywords": {
+          "keyword": [
+            "async",
+            "await",
+            "break",
+            "case",
+            "catch",
+            "class",
+            "const",
+            "continue",
+            "debugger",
+            "default",
+            "delete",
+            "do",
+            "else",
+            "export",
+            "extends",
+            "finally",
+            "for",
+            "from",
+            "function",
+            "get",
+            "if",
+            "import",
+            "in",
+            "instanceof",
+            "let",
+            "new",
+            "of",
+            "return",
+            "set",
+            "static",
+            "super",
+            "switch",
+            "this",
+            "throw",
+            "try",
+            "typeof",
+            "var",
+            "void",
+            "while",
+            "with",
+            "yield",
+            "as"
+          ],
+          "constant.builtin": [
+            "true",
+            "false",
+            "null",
+            "undefined",
+            "NaN",
+            "Infinity"
+          ],
+          "variable.builtin": [
+            "this",
+            "super",
+            "arguments"
+          ]
+        },
+        "regions": [
+          {
+            "begin": "/\\*",
+            "end": "\\*/",
+            "style": "comment"
+          },
+          {
+            "begin": "`",
+            "end": "`",
+            "style": "string"
+          }
+        ],
+        "rules": [
+          {
+            "match": "//.*$",
+            "style": "comment"
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "'(?:[^'\\\\]|\\\\.)*'",
+            "style": "string"
+          },
+          {
+            "match": "@\\w+",
+            "style": "decorator"
+          },
+          {
+            "match": "\\b[A-Z][A-Za-z0-9_]*\\b",
+            "style": "type"
+          },
+          {
+            "match": "\\b([A-Za-z_]\\w*)(?=\\s*\\()",
+            "captures": {
+              "1": "function"
+            }
+          },
+          {
+            "match": "\\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?)\\bn?",
+            "style": "number"
+          }
+        ]
+      }
+    },
+    {
+      "id": "javascriptreact",
+      "name": "JavaScript React",
+      "extensions": [
+        "jsx"
+      ],
+      "lineComment": "//",
+      "blockComment": [
+        "/*",
+        "*/"
+      ],
+      "indentAfter": "[{(\\[]\\s*$",
+      "servers": [
+        [
+          "typescript-language-server",
+          "--stdio"
+        ]
+      ],
+      "highlight": {
+        "keywords": {
+          "keyword": [
+            "async",
+            "await",
+            "break",
+            "case",
+            "catch",
+            "class",
+            "const",
+            "continue",
+            "debugger",
+            "default",
+            "delete",
+            "do",
+            "else",
+            "export",
+            "extends",
+            "finally",
+            "for",
+            "from",
+            "function",
+            "get",
+            "if",
+            "import",
+            "in",
+            "instanceof",
+            "let",
+            "new",
+            "of",
+            "return",
+            "set",
+            "static",
+            "super",
+            "switch",
+            "this",
+            "throw",
+            "try",
+            "typeof",
+            "var",
+            "void",
+            "while",
+            "with",
+            "yield",
+            "as"
+          ],
+          "constant.builtin": [
+            "true",
+            "false",
+            "null",
+            "undefined",
+            "NaN",
+            "Infinity"
+          ],
+          "variable.builtin": [
+            "this",
+            "super",
+            "arguments"
+          ]
+        },
+        "regions": [
+          {
+            "begin": "/\\*",
+            "end": "\\*/",
+            "style": "comment"
+          },
+          {
+            "begin": "`",
+            "end": "`",
+            "style": "string"
+          }
+        ],
+        "rules": [
+          {
+            "match": "//.*$",
+            "style": "comment"
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "'(?:[^'\\\\]|\\\\.)*'",
+            "style": "string"
+          },
+          {
+            "match": "@\\w+",
+            "style": "decorator"
+          },
+          {
+            "match": "\\b[A-Z][A-Za-z0-9_]*\\b",
+            "style": "type"
+          },
+          {
+            "match": "\\b([A-Za-z_]\\w*)(?=\\s*\\()",
+            "captures": {
+              "1": "function"
+            }
+          },
+          {
+            "match": "\\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?)\\bn?",
+            "style": "number"
+          }
+        ]
+      }
+    },
+    {
+      "id": "typescript",
+      "name": "TypeScript",
+      "extensions": [
+        "ts",
+        "mts",
+        "cts"
+      ],
+      "lineComment": "//",
+      "blockComment": [
+        "/*",
+        "*/"
+      ],
+      "indentAfter": "[{(\\[]\\s*$",
+      "servers": [
+        [
+          "typescript-language-server",
+          "--stdio"
+        ]
+      ],
+      "highlight": {
+        "keywords": {
+          "keyword": [
+            "async",
+            "await",
+            "break",
+            "case",
+            "catch",
+            "class",
+            "const",
+            "continue",
+            "debugger",
+            "default",
+            "delete",
+            "do",
+            "else",
+            "export",
+            "extends",
+            "finally",
+            "for",
+            "from",
+            "function",
+            "get",
+            "if",
+            "import",
+            "in",
+            "instanceof",
+            "let",
+            "new",
+            "of",
+            "return",
+            "set",
+            "static",
+            "super",
+            "switch",
+            "this",
+            "throw",
+            "try",
+            "typeof",
+            "var",
+            "void",
+            "while",
+            "with",
+            "yield",
+            "as",
+            "abstract",
+            "declare",
+            "enum",
+            "implements",
+            "interface",
+            "keyof",
+            "namespace",
+            "private",
+            "protected",
+            "public",
+            "readonly",
+            "type",
+            "is",
+            "infer",
+            "satisfies",
+            "override",
+            "module"
+          ],
+          "constant.builtin": [
+            "true",
+            "false",
+            "null",
+            "undefined",
+            "NaN",
+            "Infinity"
+          ],
+          "variable.builtin": [
+            "this",
+            "super",
+            "arguments"
+          ],
+          "type": [
+            "any",
+            "boolean",
+            "never",
+            "number",
+            "object",
+            "string",
+            "symbol",
+            "unknown",
+            "bigint"
+          ]
+        },
+        "regions": [
+          {
+            "begin": "/\\*",
+            "end": "\\*/",
+            "style": "comment"
+          },
+          {
+            "begin": "`",
+            "end": "`",
+            "style": "string"
+          }
+        ],
+        "rules": [
+          {
+            "match": "//.*$",
+            "style": "comment"
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "'(?:[^'\\\\]|\\\\.)*'",
+            "style": "string"
+          },
+          {
+            "match": "@\\w+",
+            "style": "decorator"
+          },
+          {
+            "match": "\\b[A-Z][A-Za-z0-9_]*\\b",
+            "style": "type"
+          },
+          {
+            "match": "\\b([A-Za-z_]\\w*)(?=\\s*\\()",
+            "captures": {
+              "1": "function"
+            }
+          },
+          {
+            "match": "\\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?)\\bn?",
+            "style": "number"
+          }
+        ]
+      }
+    },
+    {
+      "id": "typescriptreact",
+      "name": "TypeScript React",
+      "extensions": [
+        "tsx"
+      ],
+      "lineComment": "//",
+      "blockComment": [
+        "/*",
+        "*/"
+      ],
+      "indentAfter": "[{(\\[]\\s*$",
+      "servers": [
+        [
+          "typescript-language-server",
+          "--stdio"
+        ]
+      ],
+      "highlight": {
+        "keywords": {
+          "keyword": [
+            "async",
+            "await",
+            "break",
+            "case",
+            "catch",
+            "class",
+            "const",
+            "continue",
+            "debugger",
+            "default",
+            "delete",
+            "do",
+            "else",
+            "export",
+            "extends",
+            "finally",
+            "for",
+            "from",
+            "function",
+            "get",
+            "if",
+            "import",
+            "in",
+            "instanceof",
+            "let",
+            "new",
+            "of",
+            "return",
+            "set",
+            "static",
+            "super",
+            "switch",
+            "this",
+            "throw",
+            "try",
+            "typeof",
+            "var",
+            "void",
+            "while",
+            "with",
+            "yield",
+            "as",
+            "abstract",
+            "declare",
+            "enum",
+            "implements",
+            "interface",
+            "keyof",
+            "namespace",
+            "private",
+            "protected",
+            "public",
+            "readonly",
+            "type",
+            "is",
+            "infer",
+            "satisfies",
+            "override",
+            "module"
+          ],
+          "constant.builtin": [
+            "true",
+            "false",
+            "null",
+            "undefined",
+            "NaN",
+            "Infinity"
+          ],
+          "variable.builtin": [
+            "this",
+            "super",
+            "arguments"
+          ],
+          "type": [
+            "any",
+            "boolean",
+            "never",
+            "number",
+            "object",
+            "string",
+            "symbol",
+            "unknown",
+            "bigint"
+          ]
+        },
+        "regions": [
+          {
+            "begin": "/\\*",
+            "end": "\\*/",
+            "style": "comment"
+          },
+          {
+            "begin": "`",
+            "end": "`",
+            "style": "string"
+          }
+        ],
+        "rules": [
+          {
+            "match": "//.*$",
+            "style": "comment"
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "'(?:[^'\\\\]|\\\\.)*'",
+            "style": "string"
+          },
+          {
+            "match": "@\\w+",
+            "style": "decorator"
+          },
+          {
+            "match": "\\b[A-Z][A-Za-z0-9_]*\\b",
+            "style": "type"
+          },
+          {
+            "match": "\\b([A-Za-z_]\\w*)(?=\\s*\\()",
+            "captures": {
+              "1": "function"
+            }
+          },
+          {
+            "match": "\\b(?:0[xX][0-9a-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?)\\bn?",
+            "style": "number"
+          }
+        ]
+      }
+    }
+  ]
+}

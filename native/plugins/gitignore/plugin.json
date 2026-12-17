@@ -1,0 +1,49 @@
+{
+  "id": "gitignore",
+  "name": "Ignore files",
+  "version": "1.0.0",
+  "description": "Ignore files: .gitignore, .dockerignore and friends.",
+  "languages": [
+    {
+      "id": "ignore",
+      "name": "Ignore File",
+      "extensions": [
+        "gitignore"
+      ],
+      "filenames": [
+        ".gitignore",
+        ".dockerignore",
+        ".npmignore",
+        ".hgignore",
+        ".eslintignore",
+        ".prettierignore",
+        ".gitattributes"
+      ],
+      "lineComment": "#",
+      "highlight": {
+        "rules": [
+          {
+            "match": "^\\s*#.*$",
+            "style": "comment"
+          },
+          {
+            "match": "^!",
+            "style": "keyword"
+          },
+          {
+            "match": "\\*\\*|[*?]",
+            "style": "operator"
+          },
+          {
+            "match": "\\[[^\\]]*\\]",
+            "style": "string"
+          },
+          {
+            "match": "/$",
+            "style": "punctuation"
+          }
+        ]
+      }
+    }
+  ]
+}

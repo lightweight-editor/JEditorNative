@@ -1,0 +1,81 @@
+{
+  "id": "batch",
+  "name": "Batch",
+  "version": "1.0.0",
+  "description": "Windows batch files.",
+  "languages": [
+    {
+      "id": "bat",
+      "name": "Batch",
+      "extensions": [
+        "bat",
+        "cmd"
+      ],
+      "lineComment": "REM",
+      "highlight": {
+        "ignoreCase": true,
+        "keywords": {
+          "keyword": [
+            "if",
+            "else",
+            "for",
+            "in",
+            "do",
+            "goto",
+            "call",
+            "set",
+            "setlocal",
+            "endlocal",
+            "echo",
+            "exit",
+            "shift",
+            "not",
+            "exist",
+            "defined",
+            "errorlevel",
+            "equ",
+            "neq",
+            "lss",
+            "leq",
+            "gtr",
+            "geq",
+            "pushd",
+            "popd",
+            "start",
+            "cd",
+            "chdir",
+            "title",
+            "pause",
+            "cls"
+          ]
+        },
+        "rules": [
+          {
+            "match": "(?i)^\\s*(@?rem\\b.*|::.*)$",
+            "style": "comment"
+          },
+          {
+            "match": "^\\s*:\\w+",
+            "style": "function"
+          },
+          {
+            "match": "^\\s*@",
+            "style": "punctuation"
+          },
+          {
+            "match": "%~?[\\w$:]*\\d|%[^%\\s]+%|![^!\\s]+!|%%~?\\w",
+            "style": "variable.builtin"
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "\\b\\d+\\b",
+            "style": "number"
+          }
+        ]
+      }
+    }
+  ]
+}

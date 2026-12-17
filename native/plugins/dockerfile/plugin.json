@@ -1,0 +1,65 @@
+{
+  "id": "dockerfile",
+  "name": "Dockerfile",
+  "version": "1.0.0",
+  "description": "Dockerfiles with docker-langserver.",
+  "languages": [
+    {
+      "id": "dockerfile",
+      "name": "Dockerfile",
+      "extensions": [
+        "dockerfile",
+        "containerfile"
+      ],
+      "filenames": [
+        "dockerfile",
+        "containerfile"
+      ],
+      "lineComment": "#",
+      "servers": [
+        [
+          "docker-langserver",
+          "--stdio"
+        ]
+      ],
+      "highlight": {
+        "rules": [
+          {
+            "match": "^\\s*#.*$",
+            "style": "comment"
+          },
+          {
+            "match": "(?i)^\\s*(FROM|RUN|CMD|LABEL|MAINTAINER|EXPOSE|ENV|ADD|COPY|ENTRYPOINT|VOLUME|USER|WORKDIR|ARG|ONBUILD|STOPSIGNAL|HEALTHCHECK|SHELL)\\b",
+            "captures": {
+              "1": "keyword"
+            }
+          },
+          {
+            "match": "(?i)\\bAS\\b",
+            "style": "keyword"
+          },
+          {
+            "match": "\\$\\{[^}]*\\}|\\$\\w+",
+            "style": "variable.builtin"
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "'[^']*'",
+            "style": "string"
+          },
+          {
+            "match": "(?<=\\s)--[\\w-]+",
+            "style": "property"
+          },
+          {
+            "match": "\\b\\d+\\b",
+            "style": "number"
+          }
+        ]
+      }
+    }
+  ]
+}
