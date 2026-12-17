@@ -735,6 +735,9 @@ CodeEditor* MainWindow::openFile(const QString& path) {
     if (search_) {
         search_->openingFile(info.absoluteFilePath());
     }
+    if (refactor_) {
+        refactor_->openingFile(info.absoluteFilePath());
+    }
     for (auto* job : std::as_const(workspaceJobs_)) {
         job->openingFile(info.absoluteFilePath());
     }
