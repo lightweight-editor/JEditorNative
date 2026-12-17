@@ -26,6 +26,7 @@ struct Request {
     QString root;
     QString file;
     QString text;
+    JsonFormatOptions style;
     QJsonValue edits;
 };
 
@@ -60,7 +61,7 @@ Result prepare(const Request& request, const std::atomic_bool& cancel) {
     }
     if (request.provider == Provider::Json) {
         QString error;
-        auto formatted = formatJson(request.text, CodeEditor::kIndentWidth, &error, &cancel);
+        auto formatted = formatJson(request.text, request.style, &error, &cancel);
         return formatted ? Result{std::move(formatted)} : Result{{}, QObject::tr("Cannot format JSON: %1").arg(error)};
     }
     if (request.edits.isNull() || (request.edits.isArray() && request.edits.toArray().isEmpty())) {
@@ -71,9 +72,11 @@ Result prepare(const Request& request, const std::atomic_bool& cancel) {
     if (request.edits.isArray() && request.edits.toArray().size() <= kMaxFormatEdits) {
         const QJsonObject changes{{pathToUri(request.file), request.edits}};
         auto edits = checkedWorkspaceEdit(QJsonObject{{"changes", changes}});
-        auto result = prepareWorkspaceReplacement(request.file, request.text, edits.take(request.file), cancel);
-        if (result.count) {
-            return {std::move(result.text)};
+        if (edits.size() == 1) {
+            auto result = prepareWorkspaceReplacement(request.file, request.text, std::move(*edits.begin()), cancel);
+            if (result.count) {
+                return {std::move(result.text)};
+            }
         }
     }
     return {{}, QObject::tr("The language server returned invalid or oversized formatting edits.")};
@@ -108,7 +111,8 @@ public:
 private:
     Formatting(EditorLsp* link, Provider provider)
         : QObject(link), link_(link), editor_(link->editor_), revision_(editor_->textRevision()),
-          input_{provider, link->manager_->projectRoot(), editor_->filePath(), editor_->currentText(), {}} {
+          input_{provider, link->manager_->projectRoot(), editor_->filePath(), editor_->currentText(),
+                 {editor_->indentWidth(), editor_->usesTabs(), editor_->languageId() == "jsonc"}, {}} {
         const auto title = tr("Formatting %1…").arg(editor_->displayName());
         task_ = BackgroundTasks::instance().start(this, title, [this] { stop(); });
         connect(editor_, &CodeEditor::pathChanged, this, &Formatting::stop);

@@ -454,7 +454,7 @@ private slots:
         QTRY_VERIFY(je::BackgroundTasks::instance().active().isEmpty());
         QCOMPARE(editor.currentText(), " " + original);
         link.format();
-        QTRY_COMPARE(editor.currentText(), QString("{\n    \"b\": 1,\n    \"a\": [\n        2,\n        3\n    ]\n}\n"));
+        QTRY_COMPARE(editor.currentText(), QString("{\n  \"b\": 1,\n  \"a\": [\n    2,\n    3\n  ]\n}\n"));
         editor.undo();
         QCOMPARE(editor.currentText(), " " + original);
     }
@@ -477,14 +477,31 @@ private slots:
         QTRY_VERIFY(tasks.active().isEmpty());
         QCOMPARE(editor.currentText(), original);
         link.format();
-        QTRY_VERIFY(editor.currentText().contains("\n    \"field\": 42,"));
+        QTRY_VERIFY(editor.currentText().contains("\n  \"field\": 42,"));
         QVERIFY(editor.currentText().contains("// memo"));
+    }
+
+    void invalidJsonNeverReplacesTheBuffer() {
+        je::LspManager manager;
+        je::CodeEditor editor;
+        editor.setLanguage("json");
+        je::EditorLsp link(&editor, &manager);
+        QSignalSpy messages(&link, &je::EditorLsp::message);
+        for (const auto* text : {"[12 34]", "{\n\"a\": true,}", "/* memo */ null"}) {
+            editor.setPlainText(text);
+            link.format();
+            QTRY_VERIFY(!messages.isEmpty());
+            messages.clear();
+            QCOMPARE(editor.currentText(), QString::fromUtf8(text));
+            QVERIFY(!editor.document()->isModified());
+        }
     }
 
     void largeFormattedTextIsAppliedInSlicesAsOneUndoStep() {
         je::LspManager manager;
         je::CodeEditor editor;
         editor.setLanguage("json");
+        editor.setIndentWidth(4);
         const QString original = "[" + QString("{\"a\":1,\"b\":[3,4]},\n").repeated(3000) + "null]";
         editor.setPlainText(original);
         je::EditorLsp link(&editor, &manager);

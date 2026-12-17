@@ -55,6 +55,18 @@ def test_json_and_comments() -> None:
     assert relaxed[5]["result"] == [{"startLine": 0, "endLine": 2}]
 
 
+def test_jsonc_preserves_key_ranges_and_strict_errors() -> None:
+    text = r'{"🎲": 1, "\u4e2d" /* title */ : true, "🎲":2,}'
+    replies = exchange("jsonc", '{"bad": 12 34}', text)
+    assert replies[1]["params"]["diagnostics"][0]["range"]["start"] == {"line": 0, "character": 11}
+    entries = replies[3]["result"]
+    assert [item["name"] for item in entries] == ["🎲", "中", "🎲"]
+    assert entries[1]["selectionRange"] == {
+        "start": {"line": 0, "character": 11},
+        "end": {"line": 0, "character": 17},
+    }
+
+
 def test_markdown() -> None:
     replies = exchange("markdown", "~~~\n", "# 一 Two\n~~~py\n# hidden\n~~~\n")
     assert [item["name"] for item in replies[3]["result"]] == ["一 Two"]

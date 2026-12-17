@@ -153,6 +153,12 @@ request may replace the visible pixmap. The newest 50 plots are kept. A PNG can 
 8 megapixels (8,192 pixels per side) in at most 16 MiB. Export validates the source again and uses
 an atomic file replacement, preserving the destination if the source has changed to an invalid PNG.
 
+**JSON and JSONC.** A single reader validates local formatting input, collects symbols and folds
+for JEditorDocs and builds source ranges for JSONPath. Validation walks the source without a DOM.
+The document server retains up to 4,096 keys and 4,096 multiline folds. It displays decoded key names
+and uses the original UTF-16 span for navigation, including escapes and duplicate keys. Queries use a
+preorder index with sibling and subtree boundaries on demand. The depth limit is 128.
+
 **Formatting.** A cancellable job handles the server response, local JSON formatter or Ruff CLI.
 It observes the shared mirror for edits in any split and invalidates replies on a rename or server
 session change. Formatting workers validate the whole edit set before replacing a buffer. Ruff shares

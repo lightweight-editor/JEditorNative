@@ -1,4 +1,5 @@
 // 離線 JSON、JSONC 與 Markdown 文件分析 / Offline JSON, JSONC and Markdown analysis.
+#include "core/JsonPath.h"
 #include "core/JsonRpcFraming.h"
 #include "core/LspTypes.h"
 
@@ -26,11 +27,12 @@ struct Analysis {
         diagnostics.append(QJsonObject{{"range", range}, {"message", message}, {"source", "JEditorDocs"}, {"severity", severity}});
     }
 
-    void symbol(int line, int column, const QString& name, int kind) {
+    void symbol(int line, int column, const QString& name, int kind, int sourceLength = -1) {
         if (symbols.size() >= 4096) {
             return;
         }
-        const auto range = je::toJson(je::LspRange{{line, column}, {line, column + static_cast<int>(name.size())}});
+        const int length = sourceLength < 0 ? static_cast<int>(name.size()) : sourceLength;
+        const auto range = je::toJson(je::LspRange{{line, column}, {line, column + length}});
         symbols.append(QJsonObject{{"name", name}, {"kind", kind}, {"range", range}, {"selectionRange", range}});
     }
 
@@ -89,93 +91,24 @@ Analysis markdown(const QString& text) {
     return result;
 }
 
-Analysis json(QString text, bool comments) {
+Analysis json(const QString& text, bool comments) {
     Analysis result;
     for (const auto* literal : {"true", "false", "null"}) {
         result.completions.append(QJsonObject{{"label", literal}, {"kind", 12}});
     }
-    // 留下換行與 UTF-16 位置，字串裡的斜線不算註解。
-    // Preserve newlines and UTF-16 offsets. Slashes inside strings are literal.
-    QList<int> openings;
-    int line = 0;
-    qsizetype lineStart = 0;
-    qsizetype previous = -1;
-    qsizetype beforePrevious = -1;
-    for (qsizetype i = 0; i < text.size(); ++i) {
-        const QChar c = text.at(i);
-        if (c == u'\n') {
-            ++line;
-            lineStart = i + 1;
-        }
-        if (c.isSpace()) {
-            continue;
-        }
-        if (comments && c == u'/' && i + 1 < text.size() && (text.at(i + 1) == u'/' || text.at(i + 1) == u'*')) {
-            const bool block = text.at(i + 1) == u'*';
-            const auto end = block ? text.indexOf("*/", i + 2) : text.indexOf(u'\n', i + 2);
-            if (block && end < 0) {
-                result.warn(line, static_cast<int>(i - lineStart), QStringLiteral("Unclosed block comment"), 1);
-                return result;
-            }
-            const qsizetype limit = end < 0 ? text.size() : end + (block ? 2 : 0);
-            for (; i < limit; ++i) {
-                if (text.at(i) == u'\n') {
-                    ++line;
-                    lineStart = i + 1;
-                } else {
-                    text[i] = u' ';
-                }
-            }
-            --i;
-            continue;
-        }
-        if (c == u'"') {
-            const auto begin = ++i;
-            while (i < text.size() && text.at(i) != u'"' && text.at(i) != u'\n') {
-                if (text.at(i) == u'\\' && i + 1 < text.size()) {
-                    ++i;
-                }
-                ++i;
-            }
-            if (i >= text.size() || text.at(i) != u'"') {
-                break;
-            }
-            auto next = i + 1;
-            while (next < text.size() && text.at(next).isSpace()) {
-                ++next;
-            }
-            if (next < text.size() && text.at(next) == u':' && i > begin) {
-                result.symbol(line, static_cast<int>(begin - lineStart), text.mid(begin, i - begin), 7);
-            }
-        } else if (c == u'{' || c == u'[') {
-            openings.append(line);
-        } else if (c == u'}' || c == u']') {
-            if (comments && beforePrevious >= 0 && text.at(previous) == u','
-                && !QStringLiteral("[{,:").contains(text.at(beforePrevious))) {
-                text[previous] = u' ';
-            }
-            if (!openings.isEmpty()) {
-                result.fold(openings.takeLast(), line);
-            }
-        }
-        beforePrevious = previous;
-        previous = i;
+    // 診斷、格式化和 JSONPath 共用語法。顯示解碼後的鍵，選取範圍仍依原文。
+    // Diagnostics, formatting and JSONPath share a parser. Display decoded names but select source spans.
+    const std::atomic_bool cancel{false};
+    const auto outline = je::jsonOutline(text, comments, cancel);
+    if (!outline.error.message.isEmpty()) {
+        result.warn(outline.error.line - 1, outline.error.column - 1, outline.error.message, 1);
+        return result;
     }
-    const auto bytes = text.toUtf8();
-    QJsonParseError error;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
-    QJsonValue::fromJson(bytes, &error);
-#else
-    const auto wrapped = QJsonDocument::fromJson("[" + bytes + "]", &error);
-    if (error.error == QJsonParseError::NoError && wrapped.array().size() != 1) {
-        error.error = QJsonParseError::IllegalValue;
+    for (const auto& key : outline.keys) {
+        result.symbol(key.line, key.column, key.name, 7, key.length);
     }
-    --error.offset;
-#endif
-    if (error.error != QJsonParseError::NoError) {
-        const auto prefix = QString::fromUtf8(bytes.left(qBound(0, error.offset, static_cast<int>(bytes.size()))));
-        result.warn(static_cast<int>(prefix.count(u'\n')), static_cast<int>(prefix.size() - prefix.lastIndexOf(u'\n') - 1),
-                    error.errorString(), 1);
+    for (const auto& fold : outline.folds) {
+        result.fold(fold.startLine, fold.endLine);
     }
     return result;
 }

@@ -78,23 +78,43 @@ private slots:
         const QString input = "{\"b\":1,\"a\":[1,2,{}],// note\n\"c\":{\"d\":\"x,y\"},\"e\":[]}";
         const QString expected = "{\n  \"b\": 1,\n  \"a\": [\n    1,\n    2,\n    {}\n  ],\n  // note\n  \"c\": {\n"
                                  "    \"d\": \"x,y\"\n  },\n  \"e\": []\n}\n";
-        QCOMPARE(formatJson(input, 2).value(), expected);
-        QVERIFY(!formatJson("{\"a\": [1}", 2).has_value());
-        QVERIFY(!formatJson("{\"a\": \"x", 2).has_value());
+        QCOMPARE(formatJson(input, {2}).value(), expected);
+        QVERIFY(!formatJson("{\"a\": [1}", {2}).has_value());
+        QVERIFY(!formatJson("{\"a\": \"x", {2}).has_value());
+    }
+
+    void jsonRejectsCorruptTokensBeforeErasingWhitespace() {
+        QString error;
+        QVERIFY(!formatJson("[12 34]", {4}, &error));
+        QVERIFY(!error.isEmpty());
+        QVERIFY(!formatJson("{\"x\": fals e}", {2}));
+        QVERIFY(!formatJson("{\"x\": \"\\q\"}", {2}));
+        QVERIFY(!formatJson("[null] 0", {4}));
+    }
+
+    void jsonHonoursLanguageAndIndentation() {
+        const QString document = "{\"z\":9,// note\n\"a\":{\"n\":true},}";
+        QVERIFY(!formatJson(document, {4, false, false}));
+        const auto formatted = formatJson(document, {4, true, true});
+        QVERIFY(formatted);
+        QCOMPARE(*formatted, QString("{\n\t\"z\": 9,\n\t// note\n\t\"a\": {\n\t\t\"n\": true\n\t},\n}\n"));
+        QCOMPARE(formatJson(*formatted, {4, true, true}), formatted);
+        const std::atomic_bool cancel{true};
+        QVERIFY(!formatJson(document, {}, nullptr, &cancel));
     }
 
     void jsonRejectsMismatchedClosingDelimiters() {
         QString error;
-        QVERIFY(!formatJson("{\"x\":[1}}", 2, &error));
+        QVERIFY(!formatJson("{\"x\":[1}}", {2}, &error));
         QVERIFY(!error.isEmpty());
-        QVERIFY(!formatJson("}{", 2));
+        QVERIFY(!formatJson("}{", {2}));
     }
 
     void jsonLimitsIndentExpansionAndPreservesBlankLinesInComments() {
         const auto nested = QString(300, u'[') + "1" + QString(300, u']');
-        QVERIFY(!formatJson(nested, 2));
+        QVERIFY(!formatJson(nested, {2}));
         const QString text = "{/* one\n\n  two */\"b\":0}";
-        const auto result = formatJson(text, 4);
+        const auto result = formatJson(text, {4});
         QVERIFY(result);
         QVERIFY(result->contains("/* one\n\n  two */"));
     }
