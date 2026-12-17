@@ -414,6 +414,9 @@ bool CodeEditor::reloadFromDisk(QString* error) {
 }
 
 bool CodeEditor::loadFile(const QString& path, QString* error) {
+    if (primary_) {
+        return primary_->loadFile(path, error);
+    }
     if (isSaving()) {
         if (error) {
             *error = tr("Wait for the current file operation to finish.");
@@ -421,6 +424,11 @@ bool CodeEditor::loadFile(const QString& path, QString* error) {
         return false;
     }
     const QFileInfo info(path);
+    const bool background = info.isFile() && info.size() >= kBackgroundFileBytes;
+    QString text;
+    if (!background && !readDiskText(path, &text, error)) {
+        return false;
+    }
     if (largeFile_) {
         delete largeFile_;
         largeFile_ = nullptr;
@@ -429,7 +437,7 @@ bool CodeEditor::loadFile(const QString& path, QString* error) {
         setUndoRedoEnabled(true);
         refreshViewportMargins();
     }
-    if (info.isFile() && info.size() >= kBackgroundFileBytes && !primary_) {
+    if (background) {
         filePath_ = info.absoluteFilePath();
         languageId_ = languageIdForPath(filePath_);
         largeFile_ = new LargeFileEditor(this);
@@ -437,11 +445,7 @@ bool CodeEditor::loadFile(const QString& path, QString* error) {
         largeFile_->open();
         return true;
     }
-    QString text;
-    if (!readDiskText(path, &text, error)) {
-        return false;
-    }
-    filePath_ = QFileInfo(path).absoluteFilePath();
+    filePath_ = info.absoluteFilePath();
     languageId_ = languageIdForPath(filePath_);
     setPlainText(text);
     document()->setModified(false);

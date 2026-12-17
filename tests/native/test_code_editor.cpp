@@ -310,6 +310,26 @@ private slots:
         QVERIFY(!paged->document()->isModified());
     }
 
+    void failedReopenNeverMakesAPartialPageWritable() {
+        QTemporaryDir dir;
+        const QByteArray input = QByteArray("hello\n").repeated(120000);
+        const QString path = writeFile(dir, "original.txt", input);
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
+        QVERIFY(editor.isPaged());
+        QVERIFY(!editor.loadFile(dir.filePath("missing.txt"), nullptr));
+        QVERIFY(editor.isReadOnly());
+        QVERIFY(editor.isPaged());
+        QVERIFY(!editor.save(nullptr));
+        QCOMPARE(readFile(path), input);
+        const auto other = writeFile(dir, "other.txt", "new file\n");
+        QVERIFY(editor.loadFile(other, nullptr));
+        QVERIFY(!editor.isLargeFile());
+        QVERIFY(!editor.isReadOnly());
+        QCOMPARE(editor.currentText(), QString("new file\n"));
+    }
+
     void savingStripsChangedTrailingSpacesAndEndsWithALineBreak() {
         // 用暫存的設定資料夾，預設值就是 PyCharm 的：只整理改過的行、結尾補換行
         // A throw-away settings folder, so PyCharm's defaults apply: changed lines only, final newline.
