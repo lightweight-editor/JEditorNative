@@ -2,7 +2,12 @@
 #include "ui/EditorAssist.h"
 #include "ui/EditorDecorations.h"
 
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QLabel>
 #include <QMenu>
+#include <QPushButton>
 #include <QScopeGuard>
 #include <QSemaphore>
 #include <QTemporaryDir>
@@ -20,6 +25,24 @@ QStringList spellingMarks(je::CodeEditor* view) {
         }
     }
     return words;
+}
+
+QAction* findAction(const QMenu& menu, const QString& text) {
+    for (auto* action : menu.actions()) {
+        if (action->text().contains(text)) {
+            return action;
+        }
+    }
+    return nullptr;
+}
+
+bool hasToken(je::CodeEditor* view, const QString& expected) {
+    for (const auto& selection : view->extraSelections()) {
+        if (selection.cursor.selectedText() == expected && selection.format.hasProperty(QTextFormat::ForegroundBrush)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 }  // namespace
@@ -119,6 +142,93 @@ private slots:
         QVERIFY(spellingMarks(&editor).isEmpty());
     }
 
+    void syntaxAndFragmentEditsRespectTheHostString() {
+        je::EditorDecorations settings({});
+        je::CodeEditor editor;
+        editor.setLanguage("python");
+        const QString original = "query = 'select 42'\nvalue = json.loads(\"{\\\"count\\\":1}\")";
+        editor.setPlainText(original);
+        settings.attach(&editor, nullptr);
+        editor.show();
+        auto* assist = je::EditorAssist::forView(&editor);
+        QVERIFY(assist->requestNow());
+        QTRY_VERIFY_WITH_TIMEOUT(hasToken(&editor, "select"), 1000);
+        QMenu menu;
+        assist->addActions(menu, &editor, static_cast<int>(original.indexOf("count")));
+        auto* edit = findAction(menu, "JSON");
+        QVERIFY(edit);
+        edit->trigger();
+        auto* dialog = editor.findChild<QDialog*>();
+        QVERIFY(dialog && dialog->isVisible());
+        auto* fragment = dialog->findChild<QPlainTextEdit*>();
+        auto* buttons = dialog->findChild<QDialogButtonBox*>();
+        QVERIFY(fragment && buttons);
+        auto* apply = buttons->button(QDialogButtonBox::Ok);
+        QCOMPARE(fragment->toPlainText(), "{\"count\":1}");
+        fragment->setPlainText("{\"count\":}");
+        QTRY_VERIFY(dialog->findChild<QLabel*>("fragmentStatus")->text().contains("Invalid JSON"));
+        QVERIFY(!apply->isEnabled());
+        fragment->setPlainText("{\n  \"count\":2\n}");
+        QTRY_VERIFY(apply->isEnabled());
+        apply->click();
+        QCOMPARE(editor.currentText(), "query = 'select 42'\nvalue = json.loads(\"{\\n  \\\"count\\\":2\\n}\")");
+        editor.undo();
+        QCOMPARE(editor.currentText(), original);
+    }
+
+    void manuallyInjectAndEditAnOrdinaryString() {
+        je::EditorDecorations settings({});
+        je::CodeEditor editor;
+        editor.setLanguage("python");
+        editor.setPlainText("pattern = 'old'");
+        settings.attach(&editor, nullptr);
+        editor.show();
+        auto* assist = je::EditorAssist::forView(&editor);
+        QString message;
+        assist->editFragment(&editor, 12, [&message](const QString& text) { message = text; });
+        QTRY_VERIFY(editor.findChild<QDialog*>());
+        auto* dialog = editor.findChild<QDialog*>();
+        auto* languages = dialog->findChild<QComboBox*>();
+        QVERIFY(languages);
+        languages->setCurrentIndex(languages->findData("regex"));
+        QCOMPARE(languages->currentData().toString(), "regex");
+        auto* apply = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+        dialog->findChild<QPlainTextEdit*>()->setPlainText("[a-z]+\\d");
+        QTRY_VERIFY(apply->isEnabled());
+        apply->click();
+        QCOMPARE(editor.currentText(), "pattern = '[a-z]+\\\\d'");
+        QVERIFY(message.isEmpty());
+    }
+
+    void aSplitEditInvalidatesAnOpenFragmentDialog() {
+        je::EditorDecorations settings({});
+        je::CodeEditor editor;
+        editor.setLanguage("markdown");
+        editor.setPlainText("~~~sql\nselect 1;\n~~~");
+        settings.attach(&editor, nullptr);
+        editor.show();
+        auto* other = new je::CodeEditor(&editor, nullptr);
+        settings.attach(other, nullptr);
+        other->show();
+        QTRY_VERIFY_WITH_TIMEOUT(hasToken(other, "select"), 1200);
+        auto* assist = je::EditorAssist::forView(other);
+        QMenu menu;
+        assist->addActions(menu, other, 8);
+        auto* edit = findAction(menu, "SQL");
+        QVERIFY(edit);
+        edit->trigger();
+        auto* dialog = other->findChild<QDialog*>();
+        QVERIFY(dialog && dialog->isVisible());
+        auto* apply = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+        dialog->findChild<QPlainTextEdit*>()->setPlainText("select 2;");
+        QTRY_VERIFY(apply->isEnabled());
+        editor.setPlainText("Newer text");
+        QVERIFY(!apply->isEnabled());
+        apply->click();
+        QCOMPARE(editor.currentText(), "Newer text");
+        dialog->close();
+    }
+
     void hiddenDisabledAndLargeEditorsStayIdle() {
         je::EditorDecorations settings({});
         je::CodeEditor editor;
@@ -133,6 +243,7 @@ private slots:
         QVERIFY(!assist->requestNow());
         auto options = settings.options();
         options.spelling = false;
+        options.injections = false;
         settings.setOptions(options);
         editor.show();
         editor.setPlainText("teh teh");

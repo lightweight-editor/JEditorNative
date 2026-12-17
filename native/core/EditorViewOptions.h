@@ -26,6 +26,7 @@ struct EditorViewOptions {
     bool inlayParameters = false;
     bool runGutter = true;
     bool spelling = true;
+    bool injections = true;
     QStringList acceptedWords;
 
     friend bool operator==(const EditorViewOptions&, const EditorViewOptions&) = default;

@@ -29,6 +29,7 @@ public:
     void configure(const EditorViewOptions& options);
     void addActions(QMenu& menu, CodeEditor* view, int position);
     void nextTypo(CodeEditor* view, std::function<void(const QString&)> showStatus);
+    void editFragment(CodeEditor* view, int position, std::function<void(const QString&)> showStatus);
     bool requestNow();
 
 signals:
@@ -59,12 +60,14 @@ private:
     void applyAll() const;
     bool contextMenu(CodeEditor* view, QEvent* event);
     void correct(CodeEditor* view, const SpellingIssue& issue, const QString& choice);
+    const EmbeddedCode* fragmentAt(int position) const;
 
     CodeEditor* primary_;
     QList<QPointer<CodeEditor>> visible_;
     QSet<QString> accepted_;
     QSet<QString> ignored_;
     bool spelling_ = false;
+    bool injections_ = false;
     Phase phase_ = Phase::Idle;
     QTimer delay_;
     QFutureWatcher<EditorAnalysis> worker_;

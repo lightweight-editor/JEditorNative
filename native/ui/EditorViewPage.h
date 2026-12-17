@@ -40,6 +40,7 @@ private:
     QCheckBox* inlayParameters_ = nullptr;
     QCheckBox* runGutter_ = nullptr;
     QCheckBox* spelling_ = nullptr;
+    QCheckBox* injections_ = nullptr;
     QLineEdit* acceptedWords_ = nullptr;
 };
 

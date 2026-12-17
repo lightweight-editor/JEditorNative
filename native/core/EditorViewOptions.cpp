@@ -24,6 +24,7 @@ constexpr char kInlayTypes[] = "editor/inlayTypes";
 constexpr char kInlayParameters[] = "editor/inlayParameters";
 constexpr char kRunGutter[] = "editor/runGutter";
 constexpr char kSpelling[] = "editor/spelling";
+constexpr char kInjections[] = "editor/injections";
 constexpr char kAcceptedWords[] = "editor/acceptedWords";
 constexpr int kMaxStickyLines = 10;
 
@@ -51,6 +52,7 @@ EditorViewOptions loadEditorViewOptions(const QSettings& settings) {
     options.inlayParameters = flag(settings, kInlayParameters, defaults.inlayParameters);
     options.runGutter = flag(settings, kRunGutter, defaults.runGutter);
     options.spelling = flag(settings, kSpelling, defaults.spelling);
+    options.injections = flag(settings, kInjections, defaults.injections);
     options.acceptedWords = settings.value(QLatin1StringView(kAcceptedWords)).toStringList();
     return options;
 }
@@ -74,6 +76,7 @@ void saveEditorViewOptions(QSettings& settings, const EditorViewOptions& options
     settings.setValue(QLatin1StringView(kInlayParameters), options.inlayParameters);
     settings.setValue(QLatin1StringView(kRunGutter), options.runGutter);
     settings.setValue(QLatin1StringView(kSpelling), options.spelling);
+    settings.setValue(QLatin1StringView(kInjections), options.injections);
     settings.setValue(QLatin1StringView(kAcceptedWords), options.acceptedWords);
 }
 

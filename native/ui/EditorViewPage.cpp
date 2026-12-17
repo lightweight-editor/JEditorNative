@@ -47,6 +47,7 @@ EditorViewPage::EditorViewPage(EditorDecorations* decorations, QWidget* parent)
     inlayTypes_ = addCheck(tr("Inlay hints: types"), options.inlayTypes);
     inlayParameters_ = addCheck(tr("Inlay hints: parameter names"), options.inlayParameters);
     runGutter_ = addCheck(tr("Show run markers in the gutter"), options.runGutter);
+    injections_ = addCheck(tr("Language injection in Python and Markdown"), options.injections);
     spelling_ = addCheck(tr("Check common English typos in comments, strings and Markdown"), options.spelling);
     acceptedWords_ = new QLineEdit(options.acceptedWords.join(QStringLiteral(", ")), this);
     acceptedWords_->setPlaceholderText(tr("Separate words with commas"));
@@ -80,6 +81,7 @@ void EditorViewPage::apply() {
     options.inlayParameters = inlayParameters_->isChecked();
     options.runGutter = runGutter_->isChecked();
     options.spelling = spelling_->isChecked();
+    options.injections = injections_->isChecked();
     options.acceptedWords = acceptedWords_->text().toLower().replace(u',', u' ').simplified().split(u' ', Qt::SkipEmptyParts);
     options.acceptedWords.removeDuplicates();
     decorations_->setOptions(options);

@@ -226,6 +226,13 @@ void chooseAndApply(CodeEditor* editor, const QList<IntentionOffer>& options) {
 }  // namespace
 
 void MainWindow::createIntentionActions(QMenu* code) {
+    addAction(code, tr("Edit Injected Code…"), QKeySequence(), [this] {
+        auto* view = currentEditor();
+        if (auto* assist = EditorAssist::forView(view)) {
+            assist->editFragment(view, view->textCursor().position(),
+                                 [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+        }
+    });
     addAction(code, tr("Next Typo"), QKeySequence(Qt::CTRL | Qt::Key_Semicolon), [this] {
         if (auto* assist = EditorAssist::forView(currentEditor())) {
             assist->nextTypo(currentEditor(), [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });

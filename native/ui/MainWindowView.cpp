@@ -118,6 +118,7 @@ void MainWindow::addEditorViewActions(QMenu* view) {
     toggle(tr("Inlay Hints"), &EditorViewOptions::inlayHints);
     toggle(tr("Run Markers in Gutter"), &EditorViewOptions::runGutter);
     toggle(tr("Check Spelling"), &EditorViewOptions::spelling);
+    toggle(tr("Language Injection"), &EditorViewOptions::injections);
     addEditorViewNavigation(view);
 }
 

@@ -4,6 +4,7 @@
 #include "syntax/RuleHighlighter.h"
 #include "syntax/SyntaxTree.h"
 #include "ui/CodeEditor.h"
+#include "ui/FragmentEditor.h"
 #include "ui/Theme.h"
 
 #include <QContextMenuEvent>
@@ -62,7 +63,8 @@ void EditorAssist::attach(CodeEditor* view) {
 
 void EditorAssist::configure(const EditorViewOptions& options) {
     const QSet<QString> accepted(options.acceptedWords.cbegin(), options.acceptedWords.cend());
-    if (spelling_ != options.spelling || accepted != accepted_) {
+    if (spelling_ != options.spelling || injections_ != options.injections || accepted != accepted_) {
+        injections_ = options.injections;
         spelling_ = options.spelling;
         accepted_ = accepted;
         invalidate();
@@ -74,7 +76,9 @@ EditorAssist::Stamp EditorAssist::stamp() const {
 }
 
 bool EditorAssist::available() const {
-    return spelling_ && !visible_.isEmpty() && !primary_->isLargeFile() && !primary_->isLoading()
+    const auto language = primary_->languageId();
+    const bool enabled = spelling_ || (injections_ && (language == "python" || language == "markdown"));
+    return enabled && !visible_.isEmpty() && !primary_->isLargeFile() && !primary_->isLoading()
            && !primary_->isPaged() && primary_->currentText().size() <= AnalysisSnapshot::kMaxChars;
 }
 
@@ -152,6 +156,10 @@ void EditorAssist::start() {
     input.text = primary_->currentText();
     input.accepted = accepted_ | ignored_;
     input.spelling = spelling_;
+    input.injections = injections_;
+    if (injections_ && (input.language == "python" || input.language == "markdown")) {
+        input.languages = LanguageRegistry::instance().languages();
+    }
     if (const auto* syntax = primary_->syntaxTree(); syntax && syntax->tree()) {
         // 語法樹下一次按鍵就會修改；淺拷貝讓工作執行緒獨立走訪。
         // The next keystroke mutates the tree. Give the worker its own shallow copy to traverse.
@@ -167,11 +175,12 @@ void EditorAssist::start() {
 void EditorAssist::finished() {
     phase_ = Phase::Idle;
     visible_.removeAll(nullptr);
+    auto current = worker_.future().takeResult();
     if (cancel_.stop_requested() || requested_ != stamp() || !available()) {
         schedule();
         return;
     }
-    result_ = worker_.result();
+    result_ = std::move(current);
     phase_ = Phase::Ready;
     applyAll();
     emit updated();
@@ -186,7 +195,7 @@ void EditorAssist::applyAll() const {
 }
 
 void EditorAssist::apply(CodeEditor* view) const {
-    QList<QTextEdit::ExtraSelection> selections;
+    auto selections = tokenSelections(view->document(), result_.tokens);
     QTextCharFormat format;
     format.setUnderlineStyle(QTextCharFormat::SpellCheckUnderline);
     format.setUnderlineColor(currentTheme().infoUnderline);
@@ -203,6 +212,11 @@ bool EditorAssist::contextMenu(CodeEditor* view, QEvent* event) {
     auto* request = static_cast<QContextMenuEvent*>(event);
     const auto position = request->reason() == QContextMenuEvent::Keyboard ? view->textCursor().position()
                                                                           : view->cursorForPosition(request->pos()).position();
+    if (!fragmentAt(position) && std::none_of(result_.issues.cbegin(), result_.issues.cend(), [position](const auto& issue) {
+            return position >= issue.start && position <= issue.start + issue.word.size();
+        })) {
+        return false;
+    }
     auto* menu = view->createStandardContextMenu(request->pos());
     const auto before = menu->actions().size();
     addActions(*menu, view, position);
@@ -218,6 +232,17 @@ bool EditorAssist::contextMenu(CodeEditor* view, QEvent* event) {
 void EditorAssist::addActions(QMenu& menu, CodeEditor* view, int position) {
     if (phase_ != Phase::Ready || requested_ != stamp() || view->isReadOnly()) {
         return;
+    }
+    if (const EmbeddedCode* code = fragmentAt(position)) {
+        QAction* before = menu.actions().value(0);
+        auto* action = new QAction(FragmentEditor::actionTitle(*code), &menu);
+        connect(action, &QAction::triggered, view, [this, view, position, original = requested_] {
+            if (stamp() == original) {
+                editFragment(view, position, [](const QString&) {});
+            }
+        });
+        menu.insertAction(before, action);
+        menu.insertSeparator(before);
     }
     for (const auto& issue : std::as_const(result_.issues)) {
         if (position < issue.start || position > issue.start + issue.word.size()) {
@@ -235,13 +260,19 @@ void EditorAssist::addActions(QMenu& menu, CodeEditor* view, int position) {
         }
         const QString lower = issue.word.toLower();
         auto* ignore = new QAction(tr("Ignore “%1” in this file").arg(issue.word), &menu);
-        connect(ignore, &QAction::triggered, this, [this, lower] {
-            ignored_.insert(lower);
-            invalidate();
+        connect(ignore, &QAction::triggered, this, [this, lower, original = requested_] {
+            if (stamp() == original) {
+                ignored_.insert(lower);
+                invalidate();
+            }
         });
         menu.insertAction(before, ignore);
         auto* accept = new QAction(tr("Add “%1” to dictionary").arg(issue.word), &menu);
-        connect(accept, &QAction::triggered, this, [this, lower] { emit wordAccepted(lower); });
+        connect(accept, &QAction::triggered, this, [this, lower, original = requested_] {
+            if (stamp() == original) {
+                emit wordAccepted(lower);
+            }
+        });
         menu.insertAction(before, accept);
         menu.insertSeparator(before);
         break;
@@ -259,8 +290,35 @@ void EditorAssist::correct(CodeEditor* view, const SpellingIssue& issue, const Q
     view->setTextCursor(cursor);
 }
 
+const EmbeddedCode* EditorAssist::fragmentAt(int position) const {
+    for (const auto& code : result_.fragments) {
+        if (position >= code.start && position <= code.end) {
+            return &code;
+        }
+    }
+    return nullptr;
+}
+
+void EditorAssist::editFragment(CodeEditor* view, int position, std::function<void(const QString&)> showStatus) {
+    if (requestNow()) {
+        connect(this, &EditorAssist::updated, view, [this, view, original = stamp(), position, showStatus] {
+            if (view->isVisible() && stamp() == original) {
+                editFragment(view, position, showStatus);
+            }
+        }, Qt::SingleShotConnection);
+        return;
+    }
+    const auto* code = fragmentAt(position);
+    if (!code || phase_ != Phase::Ready || !injections_ || requested_ != stamp() || view->isReadOnly()) {
+        showStatus(tr("Place the caret in a Python string or a Markdown code block with language injection enabled."));
+        return;
+    }
+    auto* dialog = new FragmentEditor(view, *code);
+    dialog->show();
+}
+
 void EditorAssist::nextTypo(CodeEditor* view, std::function<void(const QString&)> showStatus) {
-    if (!available()) {
+    if (!spelling_ || !available()) {
         showStatus(tr("Spelling is off or unavailable for this file"));
         return;
     }
