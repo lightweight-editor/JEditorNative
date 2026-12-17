@@ -1,4 +1,5 @@
 #include "core/BreakpointStore.h"
+#include "core/Emmet.h"
 #include "core/TextTransforms.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditingTools.h"
@@ -41,6 +42,44 @@ class TestEditingTools : public QObject {
 
 private slots:
     void initTestCase() { qputenv("JEDITOR_CONFIG_DIR", QDir::tempPath().toUtf8() + "/jeditor-editing-test"); }
+
+    void htmlTabExpandsIndentedChildrenAndUndoesOnce() {
+        je::CodeEditor editor;
+        editor.setLanguage("html");
+        editor.setIndentWidth(2);
+        new je::SnippetController(&editor);
+        const QString abbreviation = "  ul#items>li.item.active*2";
+        editor.setPlainText(abbreviation);
+        placeCursor(editor, static_cast<int>(abbreviation.size()));
+        QTest::keyClick(&editor, Qt::Key_Tab);
+        const QString expected = "  <ul id=\"items\">\n    <li class=\"item active\"></li>\n    <li class=\"item active\"></li>\n  </ul>";
+        QCOMPARE(editor.toPlainText(), expected);
+        QCOMPARE(editor.textCursor().position(), static_cast<int>(expected.indexOf("</li>")));
+        editor.undo();
+        QCOMPARE(editor.toPlainText(), abbreviation);
+    }
+
+    void htmlAbbreviationsRespectLimitsAndNormalTab() {
+        for (const QString& text : QStringList{"", "   ", "hello", "a b", "p>", "li*0", "ul*20>li*20", "img>div",
+                                                "script", "div#x#y", "ul*2>li#x", "<p>div"}) {
+            QVERIFY2(!je::expandHtmlLine(text, "  "), qPrintable(text));
+        }
+        const auto expansion = je::expandHtmlLine(".card>br", "\t");
+        QVERIFY(expansion.has_value());
+        QCOMPARE(expansion->text, QString("<div class=\"card\">\n\t<br>\n</div>"));
+        je::CodeEditor editor;
+        editor.setLanguage("html");
+        editor.setIndentWidth(4);
+        editor.setPlainText("div text");
+        placeCursor(editor, 3);
+        QTest::keyClick(&editor, Qt::Key_Tab);
+        QCOMPARE(editor.toPlainText(), QString("div  text"));
+        editor.setLanguage("python");
+        editor.setPlainText("div");
+        placeCursor(editor, 3);
+        QTest::keyClick(&editor, Qt::Key_Tab);
+        QCOMPARE(editor.toPlainText(), QString("div "));
+    }
 
     void tabExpandsATemplateAndMirrorsFields() {
         je::CodeEditor editor;

@@ -16,6 +16,7 @@ add_library(jeditor_core STATIC
     core/ProjectRoot.cpp
     core/NavigationHistory.cpp
     core/PathReference.cpp
+    core/Emmet.cpp
     core/TextIndent.cpp
     core/RunConfig.cpp
     core/GitGraph.cpp

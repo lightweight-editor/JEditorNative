@@ -1,6 +1,7 @@
 #include "ui/CodeEditor.h"
 
 #include "core/BreakpointStore.h"
+#include "core/Emmet.h"
 #include "core/LanguageRegistry.h"
 #include "core/LanguageServers.h"
 #include "core/ProjectLifecycle.h"
@@ -1414,7 +1415,19 @@ bool CodeEditor::handleSpecialKey(QKeyEvent* event) {
         return true;
     }
     if (key == Qt::Key_Tab && modifiers == Qt::NoModifier) {
-        const QTextCursor cursor = textCursor();
+        QTextCursor cursor = textCursor();
+        if (languageId_ == QStringLiteral("html") && !isReadOnly() && !cursor.hasSelection() && cursor.atBlockEnd()) {
+            if (const auto expanded = expandHtmlLine(cursor.block().text(), indentUnit())) {
+                const int start = cursor.block().position();
+                cursor.setPosition(start, QTextCursor::KeepAnchor);
+                cursor.beginEditBlock();
+                cursor.insertText(expanded->text);
+                cursor.endEditBlock();
+                cursor.setPosition(start + expanded->caret);
+                setTextCursor(cursor);
+                return true;
+            }
+        }
         if (cursor.hasSelection() && cursor.document()->findBlock(cursor.selectionStart()) != cursor.document()->findBlock(cursor.selectionEnd())) {
             indentSelection(1);
         } else {
