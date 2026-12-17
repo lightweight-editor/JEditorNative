@@ -65,6 +65,7 @@ private:
     static bool isPythonModule(const QString& path);
     void createFile(const QString& directory, const QString& suffix);
     void createDirectory(const QString& directory);
+    QByteArray initialContent(const QString& path) const;
     void renamePath(const QString& path);
     void deletePath(const QString& path);
     void toggleExcluded(const QString& path);

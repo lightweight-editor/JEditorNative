@@ -1,6 +1,7 @@
 #include "ui/GitIntegration.h"
 
 #include "core/GitRepository.h"
+#include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/CommitPanel.h"
 #include "ui/DiffView.h"
@@ -270,10 +271,16 @@ void GitIntegration::pull() {
     if (!requireRepository() || (hooks_.saveAll && !hooks_.saveAll())) {
         return;
     }
-    // 只快轉：不會在背後產生合併提交；不能快轉時把錯誤顯示出來
-    // Fast-forward only: no merge commit behind the user's back; when it cannot, the error is shown.
+    // 預設只快轉：不會在背後產生合併提交；可在 Settings › Version Control 改成 rebase 或 merge
+    // Fast-forward only by default: no merge commit behind the user's back; Settings › Version Control
+    // can switch it to rebase or merge.
     emit message(tr("Updating…"));
-    repository_->runCommand(tr("Update Project"), {QStringLiteral("pull"), QStringLiteral("--ff-only")});
+    const QString method = openSettings()->value(QLatin1StringView(settings_keys::kGitUpdateMethod),
+                                                 QLatin1StringView(settings_defaults::kUpdateMethod)).toString();
+    const QString option = method == QStringLiteral("rebase") ? QStringLiteral("--rebase")
+                           : method == QStringLiteral("merge") ? QStringLiteral("--no-rebase")
+                                                               : QStringLiteral("--ff-only");
+    repository_->runCommand(tr("Update Project"), {QStringLiteral("pull"), option});
 }
 
 void GitIntegration::fetch() {

@@ -503,7 +503,7 @@ void EditingTools::updateIndicators() {
     languageButton_->setText(language != nullptr ? language->name : tr("Plain text"));
     // 縮排：看第一個有縮排的行 / Indentation: judged from the first indented line.
     const bool tabs = editor->currentText().contains(QStringLiteral("\n\t"));
-    indentButton_->setText(tabs ? tr("Tab") : tr("%n spaces", nullptr, CodeEditor::kIndentWidth));
+    indentButton_->setText(tabs ? tr("Tab") : tr("%n spaces", nullptr, editor->indentWidth()));
     if (softWrapAction_ != nullptr) {
         softWrapAction_->setChecked(editor->lineWrapMode() != QPlainTextEdit::NoWrap);
     }

@@ -44,6 +44,7 @@ private:
     QWidget* createConsoleTab();
     QWidget* createWatchesTab();
     void refreshWatches();
+    void setupKeys();
     void addWatch(const QString& expression);
     void showVariableMenu(const QPoint& position);
     void setVariableValue(QTreeWidgetItem* item);

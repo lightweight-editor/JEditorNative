@@ -23,6 +23,8 @@ add_library(jeditor_core STATIC
     core/ConsoleInput.cpp
     core/ProcessList.cpp
     core/TestRunnerScript.cpp
+    core/Coverage.cpp
+    core/ProjectLifecycle.cpp
     core/RopeBridge.cpp
     core/CodeInspection.cpp
     core/AnsiText.cpp
@@ -113,6 +115,11 @@ add_library(jeditor_ui STATIC
     ui/MainWindowCode.cpp
     ui/MainWindowEdit.cpp
     ui/MainWindowNavigate.cpp
+    ui/MainWindowProjectLifecycle.cpp
+    ui/WelcomePage.cpp
+    ui/NewProjectDialog.cpp
+    ui/CoveragePanel.cpp
+    ui/ProjectSettingsPages.cpp
     ui/NavigationActions.cpp
     ui/NavigationEditing.cpp
     ui/NavigationLsp.cpp

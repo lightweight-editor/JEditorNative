@@ -97,3 +97,12 @@ jeditor_add_test(test_linter_integration jeditor_ui)
 set_tests_properties(test_linter_integration PROPERTIES
     TIMEOUT 180
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JEDITOR_TEST_VENV_SCRIPTS};PATH=path_list_prepend:${_qt_bin}")
+
+jeditor_add_test(test_project_lifecycle jeditor_core)
+# 需要裝了 coverage 的 Python；預設用專案的 .venv，沒有就跳過。也實際建立一個虛擬環境
+# Needs a Python with coverage: the project's .venv by default; skipped without one. Also creates a real venv.
+jeditor_add_test(test_coverage_integration jeditor_core)
+set_tests_properties(test_coverage_integration PROPERTIES
+    TIMEOUT 300
+    ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")

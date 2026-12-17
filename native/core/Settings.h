@@ -46,13 +46,62 @@ inline constexpr char kUiFontFamily[] = "appearance/uiFontFamily";
 inline constexpr char kUiFontSize[] = "appearance/uiFontSize";
 inline constexpr char kEditorFontFamily[] = "editor/fontFamily";
 inline constexpr char kEditorFontSize[] = "editor/fontSize";
+// 編輯器（Settings › Editor）；預設值照 PyCharm / The editor (Settings › Editor), with PyCharm's defaults.
+inline constexpr char kEditorRightMargin[] = "editor/rightMargin";
+inline constexpr char kEditorVisualGuides[] = "editor/visualGuides";
+inline constexpr char kEditorShowWhitespace[] = "editor/showWhitespace";
+inline constexpr char kEditorIndentGuides[] = "editor/indentGuides";
+inline constexpr char kEditorBreadcrumbs[] = "editor/breadcrumbs";
+inline constexpr char kEditorStickyLines[] = "editor/stickyLines";
+inline constexpr char kEditorInlayHints[] = "editor/inlayHints";
+inline constexpr char kEditorSoftWrapFiles[] = "editor/softWrapFiles";
+inline constexpr char kEditorStripTrailingSpaces[] = "editor/stripTrailingSpaces";
+inline constexpr char kEditorEnsureFinalNewline[] = "editor/ensureFinalNewline";
+inline constexpr char kEditorIndentPrefix[] = "editor/indent/";
+inline constexpr char kPythonFileTemplate[] = "editor/template/python";
+inline constexpr char kProjectsDirectory[] = "project/projectsDirectory";
+inline constexpr char kPinnedProjects[] = "project/pinnedProjects";
+// Python 整合工具 / Python Integrated Tools
+inline constexpr char kDefaultTestRunner[] = "python/testRunner";
+inline constexpr char kDocstringFormat[] = "python/docstringFormat";
+// 版本控制 / Version Control
+inline constexpr char kGitExecutable[] = "vcs/gitExecutable";
+inline constexpr char kGitUpdateMethod[] = "vcs/updateMethod";
+inline constexpr char kCommitMessageMargin[] = "vcs/commitMessageMargin";
 }  // namespace settings_keys
+
+/// 編輯器設定的預設值（照 PyCharm）/ Editor setting defaults, as in PyCharm.
+namespace settings_defaults {
+inline constexpr int kRightMargin = 120;
+inline constexpr char kVisualGuides[] = "";
+inline constexpr bool kShowWhitespace = false;
+inline constexpr bool kIndentGuides = true;
+inline constexpr bool kBreadcrumbs = true;
+inline constexpr bool kStickyLines = true;
+inline constexpr bool kInlayHints = true;
+inline constexpr char kSoftWrapFiles[] = "*.md; *.txt; *.rst; *.adoc";
+inline constexpr char kStripTrailingSpaces[] = "modified";
+inline constexpr bool kEnsureFinalNewline = true;
+inline constexpr int kIndentSize = 4;
+inline constexpr char kTestRunner[] = "autodetect";
+inline constexpr char kDocstringFormat[] = "rest";
+inline constexpr char kUpdateMethod[] = "ff-only";
+inline constexpr int kCommitMessageMargin = 72;
+}  // namespace settings_defaults
 
 /// 開啟專案的方式：每次詢問、一律在新視窗、一律在目前視窗。
 /// How a project opens: ask each time, always in a new window, always in this window.
 inline constexpr char kOpenModeAsk[] = "ask";
 inline constexpr char kOpenModeNewWindow[] = "new";
 inline constexpr char kOpenModeThisWindow[] = "this";
+
+/// 某語言預設的縮排寬度（PyCharm：JSON 與 YAML 兩格，其餘四格）/ A language's default indent (PyCharm: 2 for JSON and YAML, else 4).
+int defaultIndentSize(const QString& languageId);
+/// 某語言的縮排寬度：設定 editor/indent/<語言>，沒有時用預設 / A language's indent: editor/indent/<language>, else the default.
+int indentSize(const QString& languageId);
+
+/// git 程式：設定裡指定的，沒有時用 PATH 上的 git / The git program: the configured one, else git on PATH.
+QString gitExecutable();
 
 /// 開啟使用者設定（INI，放在使用者的設定資料夾）。
 /// Open the user settings (INI, in the user's configuration folder).

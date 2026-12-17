@@ -5,6 +5,7 @@
 
 #include <QDateTime>
 #include <QList>
+#include <QSet>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QStringConverter>
@@ -51,6 +52,12 @@ public:
     bool changedOnDisk() const;
     /// 從磁碟重新讀入，保留復原紀錄 / Read the file again from disk, keeping the undo history.
     bool reloadFromDisk(QString* error);
+    /// 存檔前是否依設定整理行尾空白與結尾換行（預設開）/ Whether saves clean up trailing whitespace and the final newline.
+    void setCleanUpOnSave(bool enabled) { cleanUpOnSave_ = enabled; }
+
+    /// 這個編輯器的縮排寬度（依語言的設定）/ This editor's indent width, from the language's setting.
+    int indentWidth() const { return indentWidth_; }
+    void setIndentWidth(int width);
 
     /// 檔案的編碼（TextEncodings 的名稱）與換行符號 / The file's encoding (a TextEncodings name) and line separator.
     QString encodingName() const { return encodingName_; }
@@ -174,6 +181,7 @@ private:
     bool readDiskText(const QString& path, QString* text, QString* error);
     QString decode(QByteArray bytes);
     void rememberDiskState();
+    void cleanUpBeforeSave();
     bool handleSpecialKey(QKeyEvent* event);
     bool handleAutoPair(const QString& text);
     void insertNewline();
@@ -212,6 +220,10 @@ private:
     QList<GutterPainter> gutterPainters_;
     QDateTime diskModified_;
     qint64 diskSize_ = -1;
+    // 上次讀寫時各行的雜湊：存檔時用來判斷哪些行改過 / Line hashes at the last read or write, telling changed lines apart on save.
+    QSet<size_t> savedLineHashes_;
+    bool cleanUpOnSave_ = true;
+    int indentWidth_ = kIndentWidth;
     QList<Diagnostic> diagnostics_;
     QList<QTextEdit::ExtraSelection> diagnosticSelections_;
     QList<QTextEdit::ExtraSelection> searchSelections_;

@@ -1,5 +1,7 @@
 #include "core/GitRepository.h"
 
+#include "core/Settings.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QProcess>
@@ -145,7 +147,7 @@ void GitRepository::startNext(Lane lane) {
                 finishJob(lane, process, *job, false);
             }
         });
-        process->start(QStringLiteral("git"), job->arguments);
+        process->start(gitExecutable(), job->arguments);
         // 一律關掉標準輸入：git 若想詢問什麼，會讀到結尾而不是一直等
         // Always close standard input: if git wants to ask something it reads end-of-file instead of waiting.
         if (!job->stdinData.isEmpty()) {

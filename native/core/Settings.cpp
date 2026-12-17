@@ -8,6 +8,23 @@
 
 namespace je {
 
+int defaultIndentSize(const QString& languageId) {
+    constexpr int kNarrowIndent = 2;
+    static const QStringList narrow = {QStringLiteral("json"), QStringLiteral("jsonc"), QStringLiteral("yaml")};
+    return narrow.contains(languageId) ? kNarrowIndent : settings_defaults::kIndentSize;
+}
+
+int indentSize(const QString& languageId) {
+    constexpr int kMaximumIndent = 16;
+    const int configured = openSettings()->value(QLatin1StringView(settings_keys::kEditorIndentPrefix) + languageId).toInt();
+    return configured > 0 && configured <= kMaximumIndent ? configured : defaultIndentSize(languageId);
+}
+
+QString gitExecutable() {
+    const QString configured = openSettings()->value(QLatin1StringView(settings_keys::kGitExecutable)).toString().trimmed();
+    return configured.isEmpty() ? QStringLiteral("git") : configured;
+}
+
 std::unique_ptr<QSettings> openSettings() {
     // JEDITOR_CONFIG_DIR 讓測試與可攜安裝把設定放在別處，不碰使用者的設定檔
     // JEDITOR_CONFIG_DIR lets tests and portable installs keep settings elsewhere, away from the user's file.
