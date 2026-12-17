@@ -14,7 +14,7 @@ namespace je {
 struct RunConfig {
     /// Tests 是 PyCharm 的「Python tests」：有 pytest 就用 pytest，否則用 unittest。
     /// Tests is PyCharm's "Python tests": pytest when it is installed, otherwise unittest.
-    enum class Kind { Script, Module, Pytest, Unittest, Doctest, Tests, Tox, Sphinx, Trial, Nose };
+    enum class Kind { Script, Module, Pytest, Unittest, Doctest, Tests, Tox, Sphinx, Trial, Nose, Shell };
 
     QString name;
     Kind kind = Kind::Script;
@@ -28,7 +28,7 @@ struct RunConfig {
     /// 以分號分隔的 NAME=value / NAME=value pairs separated by semicolons.
     QString environment;
     QString envFile;
-    /// 空白表示專案的直譯器 / Empty means the project's interpreter.
+    /// Shell 必填 / Required for shell scripts, otherwise defaults to project Python.
     QString interpreter;
     /// Sphinx 的輸出資料夾 / Sphinx build output directory.
     QString outputDirectory;

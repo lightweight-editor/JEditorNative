@@ -344,13 +344,21 @@ std::optional<RunCommand> MainWindow::commandFor(const RunConfig& config) {
     if (!saveAll()) {
         return std::nullopt;
     }
+    const QString root = projectRoot_.isEmpty() ? QFileInfo(config.target).absolutePath() : projectRoot_;
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    if (config.kind == RunConfig::Kind::Shell) {
+        const RunCommand command = buildRunCommand(config, root, {}, environment);
+        if (command.program.isEmpty()) {
+            statusBar()->showMessage(tr("Choose a script file and a shell executable such as bash or pwsh."), kStatusMessageMs);
+            return std::nullopt;
+        }
+        return command;
+    }
     const QString interpreter = projectInterpreter();
     if (interpreter.isEmpty() && config.interpreter.isEmpty()) {
         offerPythonSetup(tr("Run"));
         return std::nullopt;
     }
-    const QString root = projectRoot_.isEmpty() ? QFileInfo(config.target).absolutePath() : projectRoot_;
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     if (openSettings()->value(QLatin1StringView(kShowPlotsKey), true).toBool()) {
         environment = plots_->prepareEnvironment(environment);
     }
@@ -370,6 +378,11 @@ void MainWindow::runConfig(const RunConfig& config) {
 }
 
 void MainWindow::debugConfig(const RunConfig& config) {
+    if (config.kind == RunConfig::Kind::Shell) {
+        statusBar()->showMessage(tr("Shell scripts support Run only. Choose a Python configuration for debugging or coverage."),
+                                 kStatusMessageMs);
+        return;
+    }
     const std::optional<RunCommand> command = commandFor(config);
     if (!command) {
         return;

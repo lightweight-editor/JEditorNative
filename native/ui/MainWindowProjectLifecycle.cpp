@@ -252,6 +252,11 @@ void MainWindow::runSelectedWithCoverage() {
 }
 
 void MainWindow::runWithCoverage(const RunConfig& config) {
+    if (config.kind == RunConfig::Kind::Shell) {
+        statusBar()->showMessage(tr("Shell scripts support Run only. Choose a Python configuration for debugging or coverage."),
+                                 kStatusMessageMs);
+        return;
+    }
     const std::optional<RunCommand> command = commandFor(config);
     if (!command) {
         return;

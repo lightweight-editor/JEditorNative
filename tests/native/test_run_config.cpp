@@ -44,6 +44,36 @@ class TestRunConfig : public QObject {
     Q_OBJECT
 
 private slots:
+    void shellScriptsUseFileArgumentsAndNeverProjectPython() {
+        QTemporaryDir root;
+        je::RunConfig config;
+        config.name = "Build";
+        config.kind = je::RunConfig::Kind::Shell;
+        config.target = "build & test.sh";
+        config.interpreter = "C:/Program Files/Git/bin/bash.exe";
+        config.interpreterOptions = "-eu";
+        config.parameters = R"("a b" & $HOME)";
+        config.environment = "MODE=test";
+        const auto command = [&] { return je::buildRunCommand(config, root.path(), "python.exe", QProcessEnvironment()); };
+        QCOMPARE(je::runConfigsFromJson(je::runConfigsToJson({config})).value(0), config);
+        QVERIFY(!je::isTestKind(config.kind));
+        QCOMPARE(command().program, config.interpreter);
+        QCOMPARE(command().arguments, (QStringList{"-eu", root.filePath(config.target), "a b", "&", "$HOME"}));
+        QCOMPARE(command().environment.value("MODE"), QString("test"));
+        QVERIFY(!command().environment.contains("PYTHONPATH"));
+        config.interpreter = "pwsh";
+        config.interpreterOptions = "-NoProfile";
+        config.target = "build.ps1";
+        QCOMPARE(command().arguments, (QStringList{"-NoProfile", "-File", root.filePath(config.target), "a b", "&", "$HOME"}));
+        for (const QString& invalid : QStringList{"", "cmd.exe", "run.BAT", "wrapper.cmd"}) {
+            config.interpreter = invalid;
+            QVERIFY(command().program.isEmpty());
+        }
+        config.interpreter = "bash";
+        config.target.clear();
+        QVERIFY(command().program.isEmpty());
+    }
+
     void pycharmConfigurationsAreImported() {
         const QList<je::RunConfig> configs = je::parsePyCharmRunConfigs(kWorkspace, "C:/p");
         QCOMPARE(configs.size(), 3);

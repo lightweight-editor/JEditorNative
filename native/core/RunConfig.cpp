@@ -47,6 +47,14 @@ void applyPairs(QProcessEnvironment& environment, const QList<std::pair<QString,
 QStringList commandArguments(const RunConfig& config, const QString& projectRoot) {
     QStringList arguments = QProcess::splitCommand(config.interpreterOptions);
     switch (config.kind) {
+    case RunConfig::Kind::Shell: {
+        const QString shell = QFileInfo(config.interpreter).completeBaseName().toLower();
+        if (shell == QStringLiteral("pwsh") || shell == QStringLiteral("powershell")) {
+            arguments << QStringLiteral("-File");
+        }
+        arguments.append(absoluteIn(projectRoot, config.target));
+        break;
+    }
     case RunConfig::Kind::Script:
         arguments.append(absoluteIn(projectRoot, config.target));
         break;
@@ -121,6 +129,8 @@ QString runKindName(RunConfig::Kind kind) {
         return QStringLiteral("trial");
     case RunConfig::Kind::Nose:
         return QStringLiteral("nose");
+    case RunConfig::Kind::Shell:
+        return QStringLiteral("shell");
     case RunConfig::Kind::Script:
         break;
     }
@@ -137,7 +147,7 @@ bool isTestKind(RunConfig::Kind kind) {
 RunConfig::Kind runKindFromName(const QString& name) {
     using Kind = RunConfig::Kind;
     for (const auto kind : {Kind::Module, Kind::Pytest, Kind::Unittest, Kind::Doctest, Kind::Tests,
-                            Kind::Tox, Kind::Sphinx, Kind::Trial, Kind::Nose}) {
+                            Kind::Tox, Kind::Sphinx, Kind::Trial, Kind::Nose, Kind::Shell}) {
         if (runKindName(kind) == name) {
             return kind;
         }
@@ -183,7 +193,19 @@ RunCommand buildRunCommand(const RunConfig& config, const QString& projectRoot, 
         effective.kind = RunConfig::Kind::Unittest;
     }
     RunCommand command;
-    command.program = config.interpreter.isEmpty() ? interpreter : config.interpreter;
+    if (config.kind == RunConfig::Kind::Shell) {
+        // cmd 與批次檔會重新解讀特殊字元 / cmd and batch wrappers reinterpret argument metacharacters.
+        const QFileInfo shell(config.interpreter);
+        const QString suffix = shell.suffix().toLower();
+        if (config.interpreter.trimmed().isEmpty() || config.target.trimmed().isEmpty()
+            || shell.completeBaseName().compare(QStringLiteral("cmd"), Qt::CaseInsensitive) == 0
+            || suffix == QStringLiteral("cmd") || suffix == QStringLiteral("bat")) {
+            return {};
+        }
+        command.program = config.interpreter;
+    } else {
+        command.program = python;
+    }
     command.arguments = commandArguments(effective, projectRoot);
     command.workingDirectory =
         config.workingDirectory.isEmpty() ? projectRoot : absoluteIn(projectRoot, config.workingDirectory);
@@ -195,6 +217,9 @@ RunCommand buildRunCommand(const RunConfig& config, const QString& projectRoot, 
         }
     }
     applyPairs(command.environment, parseEnvironmentList(config.environment));
+    if (config.kind == RunConfig::Kind::Shell) {
+        return command;
+    }
     // 像 PyCharm 的 Add content roots / source roots to PYTHONPATH：專案根目錄與 src 資料夾可直接 import
     // Like PyCharm's "add content roots and source roots to PYTHONPATH": the project root and its src
     // folder can be imported directly.

@@ -112,6 +112,7 @@ QWidget* RunConfigDialog::createForm() {
     kind_->addItem(QStringLiteral("Sphinx"), runKindName(RunConfig::Kind::Sphinx));
     kind_->addItem(QStringLiteral("Twisted Trial"), runKindName(RunConfig::Kind::Trial));
     kind_->addItem(QStringLiteral("Nose"), runKindName(RunConfig::Kind::Nose));
+    kind_->addItem(tr("Shell script"), runKindName(RunConfig::Kind::Shell));
     layout->addRow(tr("Name:"), name_);
     layout->addRow(tr("Run:"), kind_);
     target_ = addPathField(form_, tr("Target:"), false, &targetBrowse_);
@@ -126,8 +127,7 @@ QWidget* RunConfigDialog::createForm() {
     envFile_ = addPathField(form_, tr("Paths to .env file:"), false);
     workingDirectory_ = addPathField(form_, tr("Working directory:"), true);
     workingDirectory_->setPlaceholderText(tr("Project root"));
-    interpreter_ = addPathField(form_, tr("Python interpreter:"), false);
-    interpreter_->setPlaceholderText(tr("Project interpreter"));
+    interpreter_ = addPathField(form_, tr("Interpreter:"), false);
     interpreterOptions_ = new QLineEdit(form_);
     layout->addRow(tr("Interpreter options:"), interpreterOptions_);
     connect(kind_, &QComboBox::currentIndexChanged, this, &RunConfigDialog::updateTargetHints);
@@ -147,7 +147,11 @@ void RunConfigDialog::updateTargetHints() {
     static_cast<QFormLayout*>(form_->layout())->setRowVisible(outputDirectory_, kind == Kind::Sphinx);
     QString target;
     QString options;
-    if (kind == Kind::Tox) {
+    interpreter_->setPlaceholderText(kind == Kind::Shell ? tr("Required: bash, pwsh or another shell executable")
+                                                         : tr("Project interpreter"));
+    if (kind == Kind::Shell) {
+        target = QStringLiteral("scripts/build.sh");
+    } else if (kind == Kind::Tox) {
         target = tr("Environment names, e.g. py311,py312 (blank for defaults)");
         options = QStringLiteral("-- -q");
     } else if (kind == Kind::Sphinx) {
