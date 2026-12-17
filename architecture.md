@@ -120,6 +120,11 @@ session and document. Usage counts exclude the definition even when Find Usages 
 or debugger keeps its session. The editor list, save prompts and tab limit only count code documents.
 A quick action captures its current panel and rejects a selection if that panel has since changed.
 
+**Memory readout.** Windows process enumeration and working set reads run in a worker. The status bar
+shows decimal MB for the editor and its accessible descendants. Parent creation times exclude stale
+process IDs. Shared pages can occur in more than one working set. The tooltip reports the breakdown
+and any inaccessible process. Other systems fall back to the editor counter when available.
+
 **Process lifetimes.** A disappearing tab or dialog hands a running child to `retireProcess`, disconnecting
 callbacks to the old owner before a nonblocking kill. The event loop collects the finished child. A
 failed launch must leave both Run and Tests in the stopped state, including a synchronous Windows failure.

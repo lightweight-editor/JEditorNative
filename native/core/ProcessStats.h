@@ -8,6 +8,18 @@ namespace je {
 /// The physical memory this process uses right now, in bytes; -1 when it cannot be read.
 qint64 currentMemoryUsage();
 
+struct MemorySample {
+    qint64 editor = -1;
+    qint64 childBytes = 0;
+    int children = 0;
+    bool includesChildren = false;
+    bool incomplete = false;
+
+    qint64 total() const { return editor < 0 ? -1 : editor + childBytes; }
+};
+
+MemorySample sampleMemory();
+
 /// 以 MB 顯示的記憶體量 / A memory amount shown in megabytes.
 QString formatMegabytes(qint64 bytes);
 

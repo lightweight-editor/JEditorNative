@@ -17,6 +17,7 @@
 #include <QDockWidget>
 #include <QListWidget>
 #include <QScopeGuard>
+#include <QLabel>
 #include <QLineEdit>
 #include <QTabWidget>
 #include <QToolBar>
@@ -160,6 +161,23 @@ private slots:
         QCOMPARE(chosen, second.name);
         services.setConfigs({});
         QCOMPARE(list->topLevelItemCount(), 0);
+    }
+
+    void memoryIndicatorDescribesWhatItCounts() {
+        QTemporaryDir project;
+        const auto reset = qScopeGuard([cwd = QDir::currentPath()] { QDir::setCurrent(cwd); });
+        je::MainWindow window;
+        window.startWith(project.path());
+        window.show();
+        auto* label = window.findChild<QLabel*>("MemoryIndicator");
+        QVERIFY(label);
+#ifdef Q_OS_WIN
+        QTRY_VERIFY(label->toolTip().contains("Child processes"));
+        QVERIFY(label->toolTip().contains("Editor"));
+        QVERIFY(label->text().endsWith(" MB"));
+#else
+        QTRY_VERIFY(label->toolTip().contains("Editor"));
+#endif
     }
 
     void firstRunToolWindowsLeaveRoomForCode() {

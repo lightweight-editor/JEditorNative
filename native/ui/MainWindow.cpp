@@ -50,6 +50,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QFutureWatcher>
+#include <QtConcurrentRun>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
@@ -77,6 +79,7 @@ namespace je {
 namespace {
 
 constexpr int kRecentLimit = 30;
+constexpr int kInitialSampleMs = 800;
 constexpr int kMemoryRefreshMs = 5000;
 constexpr int kStatusMessageMs = 5000;
 constexpr int kLogLineLimit = 5000;
@@ -559,16 +562,32 @@ void MainWindow::createStatusBar() {
     connect(problems_, &ProblemsPanel::countsChanged, this, [this](int errors, int warnings) {
         problemsLabel_->setText(tr("%1 errors, %2 warnings").arg(errors).arg(warnings));
     });
-    // 像 PyCharm 的記憶體指示：只讀一個計數器，幾乎不花 CPU
-    // A memory indicator like PyCharm's: one counter read, next to no CPU.
-    auto* timer = new QTimer(this);
-    connect(timer, &QTimer::timeout, this, &MainWindow::updateMemoryLabel);
-    timer->start(kMemoryRefreshMs);
-    updateMemoryLabel();
+    memoryLabel_->setObjectName("MemoryIndicator");
+    QTimer::singleShot(kInitialSampleMs, this, &MainWindow::updateMemoryLabel);
 }
 
 void MainWindow::updateMemoryLabel() {
-    memoryLabel_->setText(formatMegabytes(currentMemoryUsage()));
+    // 完成後才計時下一次取樣，避免系統忙碌時堆積工作。
+    // Start the next interval on completion. A busy system never accumulates pending samples.
+    auto* watcher = new QFutureWatcher<MemorySample>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+        const auto sample = watcher->result();
+        watcher->deleteLater();
+        const auto total = formatMegabytes(sample.total());
+        auto details = tr("Editor  %1").arg(formatMegabytes(sample.editor));
+        if (sample.includesChildren) {
+            details += u'\n' + tr("Child processes (%1)  %2").arg(sample.children).arg(formatMegabytes(sample.childBytes));
+            details += u'\n' + tr("Sum of working sets. Shared pages can be counted more than once.");
+        }
+        if (sample.incomplete) {
+            details += u'\n' + tr("Some child processes could not be measured.");
+        }
+        memoryLabel_->setText(sample.incomplete ? tr("≥ %1").arg(total) : total);
+        memoryLabel_->setToolTip(details);
+        memoryLabel_->setAccessibleName(details);
+        QTimer::singleShot(kMemoryRefreshMs, this, &MainWindow::updateMemoryLabel);
+    });
+    watcher->setFuture(QtConcurrent::run(&sampleMemory));
 }
 
 void MainWindow::showBottomPanel(QWidget* panel) {
