@@ -15,6 +15,8 @@
 
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QInputDialog>
+#include <QMessageBox>
 #include <QMenu>
 #include <QPointer>
 #include <QStatusBar>
@@ -68,10 +70,31 @@ struct PendingIntentions {
     QPointer<EditorLsp> lsp;
     QList<CodeActionEntry> actions;
     QList<IntentionOffer> offers;
+    std::optional<ImportBinding> binding;
+    QList<int> highlights;
     int revision = 0;
     int waiting = 0;
     bool shown = false;
 };
+
+void promptForAlias(const std::shared_ptr<PendingIntentions>& pending) {
+    const QString title = QCoreApplication::translate("PythonIntentions", "Add import alias…");
+    bool accepted = false;
+    const QString alias = QInputDialog::getText(pending->editor, title,
+        QCoreApplication::translate("PythonIntentions", "Alias for %1").arg(pending->binding->name),
+        QLineEdit::Normal, {}, &accepted).trimmed();
+    if (!accepted || !pending->editor || pending->editor->document()->revision() != pending->revision) {
+        return;
+    }
+    const auto offer = addImportAlias(pythonTree(pending->editor), pending->editor->currentText(),
+                                      *pending->binding, pending->highlights, alias);
+    if (offer) {
+        applyOffer(pending->editor, *offer);
+    } else {
+        QMessageBox::warning(pending->editor, title, QCoreApplication::translate(
+            "PythonIntentions", "Use a valid, unused Python name and check for duplicate imports."));
+    }
+}
 
 void showIntentionMenu(const std::shared_ptr<PendingIntentions>& pending) {
     if (pending->shown || pending->editor == nullptr || pending->editor->document()->revision() != pending->revision) {
@@ -91,6 +114,9 @@ void showIntentionMenu(const std::shared_ptr<PendingIntentions>& pending) {
     for (qsizetype i = 0; i < pending->offers.size(); ++i) {
         menu.addAction(pending->offers[i].title)->setData(static_cast<int>(pending->actions.size() + i));
     }
+    if (pending->binding && pending->highlights.contains(pending->binding->start)) {
+        menu.addAction(QCoreApplication::translate("PythonIntentions", "Add import alias…"))->setData(-1);
+    }
     if (menu.isEmpty()) {
         menu.addAction(QCoreApplication::translate("je::MainWindow", "No intentions here"))->setEnabled(false);
     }
@@ -101,7 +127,9 @@ void showIntentionMenu(const std::shared_ptr<PendingIntentions>& pending) {
         return;
     }
     const int index = chosen->data().toInt();
-    if (index < pending->actions.size()) {
+    if (index < 0) {
+        promptForAlias(pending);
+    } else if (index < pending->actions.size()) {
         if (pending->lsp != nullptr) {
             pending->lsp->applyCodeAction(pending->actions[index]);
         }
@@ -122,6 +150,21 @@ void requestServerIntentions(const std::shared_ptr<PendingIntentions>& pending, 
     EditorLsp* lsp = pending->lsp;
     const TSTree* tree = pythonTree(editor);
     if (tree == nullptr || lsp == nullptr) {
+        return;
+    }
+    pending->binding = importBindingAt(tree, editor->currentText(), position);
+    if (pending->binding) {
+        ++pending->waiting;
+        if (!lsp->requestDocumentHighlights(pending->binding->start, [pending](const QList<LspRange>& ranges) {
+                if (pending->editor && !pending->shown && pending->editor->document()->revision() == pending->revision) {
+                    for (const auto& range : ranges) {
+                        pending->highlights.append(pending->editor->positionAt(range.start));
+                    }
+                }
+                finishOne(pending);
+            })) {
+            --pending->waiting;
+        }
         return;
     }
     if (const std::optional<int> open = pythonCallArgumentsStart(tree, position)) {

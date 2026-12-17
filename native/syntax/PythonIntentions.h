@@ -45,6 +45,16 @@ QList<IntentionOffer> pythonIntentions(const TSTree* tree, const QString& text, 
 /// 把一組不重疊的編輯套到文字上 / Apply a set of non-overlapping edits to a text.
 QString applySourceEdits(QString text, QList<SourceEdit> edits);
 
+/// 未設別名的單一匯入名稱與其起點 / A simple unaliased import and its name offset.
+struct ImportBinding {
+    int start;
+    QString name;
+};
+
+std::optional<ImportBinding> importBindingAt(const TSTree* tree, const QString& text, int position);
+std::optional<IntentionOffer> addImportAlias(const TSTree* tree, const QString& text, const ImportBinding& binding,
+                                              const QList<int>& highlights, const QString& alias);
+
 struct TreeDeleter {
     void operator()(TSTree* tree) const;
 };

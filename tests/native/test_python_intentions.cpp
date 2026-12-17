@@ -65,6 +65,28 @@ private slots:
         QFAIL("Signature intention missing");
     }
 
+    void aliasOnlyChangesReferencesOfTheImportedName() {
+        const QString text = "from os import getcwd\nprint(getcwd())\ndef f(getcwd): return getcwd\n";
+        const je::PythonTree tree = je::parsePython(text);
+        QVERIFY(!je::importBindingAt(tree.get(), text, 6));
+        const auto binding = je::importBindingAt(tree.get(), text, 17);
+        QVERIFY(binding);
+        QCOMPARE(binding->name, QString("getcwd"));
+        const QList<int> locations{15, 28, 28};
+        const auto offer = je::addImportAlias(tree.get(), text, *binding, locations, "cwd");
+        QVERIFY(offer);
+        QCOMPARE(je::applySourceEdits(text, offer->edits),
+                 QString("from os import getcwd as cwd\nprint(cwd())\ndef f(getcwd): return getcwd\n"));
+        for (const auto& bad : {"f", "if", "a.b", "getcwd", "a b", "42"}) {
+            QVERIFY(!je::addImportAlias(tree.get(), text, *binding, locations, bad));
+        }
+        QVERIFY(!je::addImportAlias(tree.get(), text, *binding, {}, "cwd"));
+        for (const QString& invalid : QStringList{"import os.path", "import os as other", "import os.path as other"}) {
+            const auto parsed = je::parsePython(invalid);
+            QVERIFY(!je::importBindingAt(parsed.get(), invalid, 8));
+        }
+    }
+
     void comparisonsFlipAndNegate() {
         QCOMPARE(applyIntention("if a <| b:\n    pass\n", "PyFlipComparison"), QString("if b > a:\n    pass\n"));
         QCOMPARE(applyIntention("ok = x is| not None\n", "PyNegateComparison"), QString("ok = not x is None\n"));

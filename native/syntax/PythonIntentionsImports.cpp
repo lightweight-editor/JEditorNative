@@ -6,6 +6,8 @@
 #include "core/PathReference.h"
 
 #include <QCoreApplication>
+#include <QRegularExpression>
+#include <QSet>
 
 namespace je::py {
 
@@ -169,3 +171,60 @@ QList<Offer> importIntentions(const Input& in) {
 }
 
 }  // namespace je::py
+
+namespace je {
+
+std::optional<ImportBinding> importBindingAt(const TSTree* tree, const QString& text, int position) {
+    if (!tree) {
+        return std::nullopt;
+    }
+    const TSNode name = py::ancestor(py::nodeAt(tree, position), {"dotted_name"});
+    if (py::isNull(name) || ts_node_named_child_count(name) != 1) {
+        return std::nullopt;
+    }
+    const TSNode statement = ts_node_parent(name);
+    if (!py::is(statement, "import_statement") && !py::is(statement, "import_from_statement")) {
+        return std::nullopt;
+    }
+    if (ts_node_eq(name, py::field(statement, "module_name")) || ts_node_has_error(statement)) {
+        return std::nullopt;
+    }
+    return ImportBinding{py::startOf(name), py::textOf(text, name)};
+}
+
+std::optional<IntentionOffer> addImportAlias(const TSTree* tree, const QString& text, const ImportBinding& binding,
+                                              const QList<int>& highlights, const QString& alias) {
+    static const QRegularExpression identifier(QStringLiteral(R"(^[_\p{L}][_\p{L}\p{N}]*$)"));
+    static const QStringList reserved = QStringLiteral("False None True and as assert async await break class continue "
+        "def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return "
+        "try while with yield __debug__").split(u' ');
+    if (!tree || !identifier.match(alias).hasMatch() || reserved.contains(alias) || !highlights.contains(binding.start)) {
+        return std::nullopt;
+    }
+    for (const TSNode id : py::descendants(ts_tree_root_node(tree), "identifier")) {
+        if (py::textOf(text, id) == alias) {
+            return std::nullopt;
+        }
+    }
+    const int length = static_cast<int>(binding.name.size());
+    const int end = binding.start + length;
+    QList<SourceEdit> edits{{end, end, QStringLiteral(" as ") + alias}};
+    // 只使用同一綁定的語意標示，略過同名參數、字串及註解。
+    // Only the server's highlights for this binding can distinguish shadowed parameters from uses.
+    QSet<int> seen{binding.start};
+    for (int pos : highlights) {
+        if (seen.contains(pos)) {
+            continue;
+        }
+        const TSNode id = py::nodeAt(tree, pos);
+        if (!py::is(id, "identifier") || py::startOf(id) != pos || py::textOf(text, id) != binding.name
+            || !py::isNull(py::ancestor(id, {"import_from_statement", "import_statement"}))) {
+            return std::nullopt;
+        }
+        seen.insert(pos);
+        edits.append({pos, pos + length, alias});
+    }
+    return py::offer("ImportToggleAlias", QCoreApplication::translate("PythonIntentions", "Add import alias…"), edits);
+}
+
+}  // namespace je
