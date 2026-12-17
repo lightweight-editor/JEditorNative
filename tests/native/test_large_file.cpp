@@ -24,6 +24,24 @@ class TestLargeFile : public QObject {
     Q_OBJECT
 
 private slots:
+    void replacementNeverDividesASurrogatePair() {
+        const auto before = QString::fromUtf8("abc😀zz");
+        const auto after = QString::fromUtf8("abc😎zz");
+        const auto changed = je::replacementRange(before, after);
+        QCOMPARE(changed.start, 3);
+        QCOMPARE(changed.remove, 2);
+        QCOMPARE(changed.end, 5);
+        QCOMPARE(je::replacementRange(u"same", u"same").remove, 0);
+        const auto added = je::replacementRange(u"abc", u"abc!");
+        QCOMPARE(added.start, 3);
+        QCOMPARE(added.remove, 0);
+        QCOMPARE(added.end, 4);
+        const auto removed = je::replacementRange(u"alphabeta", u"beta");
+        QCOMPARE(removed.start, 0);
+        QCOMPARE(removed.remove, 5);
+        QCOMPARE(removed.end, 0);
+    }
+
     void retainsBomAndSeparatorsAndHashesOriginalBytes() {
         QTemporaryDir dir;
         const QString path = dir.filePath("large.txt");

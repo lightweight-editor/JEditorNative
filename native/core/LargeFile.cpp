@@ -136,8 +136,7 @@ void readEditable(QFile& file, LargeFileImage& image, int page, const std::atomi
     text.replace(u'\r', u'\n');
     text.replace(QChar::ParagraphSeparator, u'\n');
     const bool oversized = needsPages(text);
-    const qint64 cost = bytes.size() + text.size() * kTextCopies * static_cast<qint64>(sizeof(QChar))
-                        + (text.count(u'\n') + 1) * kBytesPerBlock;
+    const qint64 cost = documentCost(text.size(), text.count(u'\n') + 1, bytes.size());
     if (oversized || cost > budget) {
         image.limitedByBudget = !oversized;
         PageReader(image, page).append(text);
@@ -151,6 +150,46 @@ void readEditable(QFile& file, LargeFileImage& image, int page, const std::atomi
 }
 
 }  // namespace
+
+qint64 documentCost(qsizetype characters, qsizetype lines, qint64 bytes) {
+    return std::max<qint64>(0, bytes) + characters * kTextCopies * static_cast<qint64>(sizeof(QChar))
+           + lines * kBytesPerBlock;
+}
+
+ReplacementRange replacementRange(QStringView previous, QStringView next) {
+    int start = 0;
+    int last = static_cast<int>(previous.size());
+    int end = static_cast<int>(next.size());
+    while (start < last && start < end && previous[start] == next[start]) {
+        ++start;
+    }
+    // 兩個 emoji 可能只差代理對的後半部，Qt 游標必須停在完整字元之間。
+    // Emoji may share a high surrogate. Cursor edits must start and end between whole code points.
+    if (start && start < last && previous[start].isLowSurrogate()) {
+        --start;
+    }
+    while (last > start && end > start && previous[last - 1] == next[end - 1]) {
+        --last;
+        --end;
+    }
+    if (last < previous.size() && previous[last].isLowSurrogate()) {
+        ++last;
+        ++end;
+    }
+    return {start, last - start, end};
+}
+
+LargeFileImage prepareHistoryRestore(const QString& revision, const QString& current, qint64 budget) {
+    LargeFileImage image;
+    image.editCost = documentCost(revision.size(), revision.count(u'\n') + 1, revision.size() * 2);
+    if (revision.size() > kEditBytes || image.editCost > budget || needsPages(revision)) {
+        image.error = QCoreApplication::translate("CodeEditor", "This revision exceeds the editable document limit.");
+        return image;
+    }
+    image.text = revision;
+    image.change = replacementRange(current, revision);
+    return image;
+}
 
 int LargeFileImage::pageFor(LspPosition position) const {
     const auto it = std::upper_bound(pageStarts.cbegin(), pageStarts.cend(), position,

@@ -125,6 +125,8 @@ LargeFileImage writeFileSnapshot(const FileSave& request, const std::atomic_bool
                            .arg(result.encoding);
         return result;
     }
+    result.change = replacementRange(request.text, result.text);
+    result.editCost = documentCost(result.text.size(), result.text.count(u'\n') + 1, bytes->size());
     result.lineHashes = lineHashes(result.text);
     const auto digest = QCryptographicHash::hash(*bytes, QCryptographicHash::Sha256);
     result.error = commitSnapshot(request, *bytes, cancel);

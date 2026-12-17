@@ -44,6 +44,47 @@ class TestCodeEditor : public QObject {
     Q_OBJECT
 
 private slots:
+    void restoringALargeRevisionIsUndoableAndKeepsTheOriginalDiskVersion() {
+        QTemporaryDir dir;
+        const auto path = writeFile(dir, "history.txt", "old\r\n");
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        const auto restored = QString("a long recovered line\n").repeated(12000);
+        QSignalSpy snapshots(&editor, &je::CodeEditor::diskSnapshot);
+        editor.restoreHistoryText(restored);
+        QVERIFY(editor.isLoading());
+        QCOMPARE(editor.currentText(), QString("old\n"));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
+        QCOMPARE(editor.currentText(), restored);
+        QVERIFY(editor.document()->isModified());
+        QVERIFY(!editor.changedOnDisk());
+        QCOMPARE(editor.lineSeparator(), QString("\r\n"));
+        QCOMPARE(readFile(path), QByteArray("old\r\n"));
+        QCOMPARE(snapshots.count(), 0);
+        editor.undo();
+        QCOMPARE(editor.currentText(), QString("old\n"));
+        QVERIFY(!editor.document()->isModified());
+        editor.redo();
+        QCOMPARE(editor.currentText(), restored);
+        QVERIFY(editor.save(nullptr));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isSaving(), 10000);
+        QCOMPARE(readFile(path), QByteArray("a long recovered line\r\n").repeated(12000));
+    }
+
+    void oversizedHistoryCannotReplaceTextWithAPartialPage() {
+        QTemporaryDir dir;
+        const auto path = writeFile(dir, "history.txt", "old\n");
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        QSignalSpy error(&editor, &je::CodeEditor::fileError);
+        editor.restoreHistoryText(QString("x\n").repeated(150000));
+        QTRY_COMPARE_WITH_TIMEOUT(error.count(), 1, 10000);
+        QVERIFY(!editor.isReadOnly());
+        QVERIFY(!editor.document()->isModified());
+        QCOMPARE(editor.currentText(), QString("old\n"));
+        QCOMPARE(readFile(path), QByteArray("old\n"));
+    }
+
     void reloadAfterExternalGrowthKeepsThePreviousRevisionUntilTheWorkerFinishes() {
         QTemporaryDir dir;
         const auto path = writeFile(dir, "grown.py", "x = 1\ny = 2\n");

@@ -32,13 +32,14 @@ public:
     bool deferNavigation(CodeEditor* view, LspPosition& position);
     void open();
     void adopt(FileRevision previous);
+    void restore(const QString& text);
     void save(const QString& destination);
 
 private:
     enum class State { Reading, Applying, Ready, Paged, Failed, Saving };
-    enum class Request { Open, Reload, Page, Save };
+    enum class Request { Open, Reload, Page, Save, Restore };
 
-    void startRead(Request request, const QString& encoding, int page);
+    void startRead(Request request, const QString& encoding, int page, const QString& history = {});
     void applyImage(Request request, LargeFileImage image);
     void insertSlice();
     void finishRead();

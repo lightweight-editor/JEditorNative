@@ -158,6 +158,7 @@ public:
     void applyTextEdits(QList<LspTextEdit> edits);
     /// 換掉全部文字但保留復原紀錄與游標所在行 / Replace the whole text, keeping undo and the cursor's line.
     void replaceAllText(const QString& text);
+    void restoreHistoryText(const QString& text);
 
     void setCompleter(QCompleter* completer);
 

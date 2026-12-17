@@ -104,9 +104,16 @@ void LargeFileEditor::setReadOnly(bool on) {
 }
 
 void LargeFileEditor::adopt(FileRevision previous) {
+    reserved_ = documentCost(editor_->currentText().size(), editor_->blockCount(), previous.size);
+    allocated += reserved_;
     image_.revision = std::move(previous);
     state_ = State::Ready;
     updatePanel();
+}
+
+void LargeFileEditor::restore(const QString& text) {
+    captureCarets();
+    startRead(Request::Restore, {}, 0, text);
 }
 
 void LargeFileEditor::open() {
@@ -200,7 +207,9 @@ void LargeFileEditor::finishSave(const QString& source, const QString& destinati
         editor_->languageId_ = languageIdForPath(destination);
         editor_->setupSyntax();
     }
-    if (unchanged && editor_->currentText() != image.text) {
+    allocated += image.editCost - reserved_;
+    reserved_ = image.editCost;
+    if (unchanged && !image.change.empty()) {
         captureCarets();
         setReadOnly(true);
         applyImage(Request::Save, std::move(image));
@@ -219,7 +228,7 @@ void LargeFileEditor::finishSave(const QString& source, const QString& destinati
     emit editor_->saveFinished(true);
 }
 
-void LargeFileEditor::startRead(Request request, const QString& encoding, int page) {
+void LargeFileEditor::startRead(Request request, const QString& encoding, int page, const QString& history) {
     readFallback_ = (state_ == State::Ready || state_ == State::Paged) ? state_ : State::Failed;
     state_ = State::Reading;
     setReadOnly(true);
@@ -229,7 +238,8 @@ void LargeFileEditor::startRead(Request request, const QString& encoding, int pa
     cancel_ = cancel;
     const QString path = editor_->filePath();
     auto* watcher = new QFutureWatcher<LargeFileImage>(this);
-    BackgroundTasks::instance().watch(watcher, tr("Loading %1…").arg(editor_->displayName()), [cancel] { cancel->store(true); });
+    const auto label = request == Request::Restore ? tr("Restoring %1…") : tr("Loading %1…");
+    BackgroundTasks::instance().watch(watcher, label.arg(editor_->displayName()), [cancel] { cancel->store(true); });
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel, request, path] {
         watcher->deleteLater();
         if (cancel_ != cancel) {
@@ -246,8 +256,16 @@ void LargeFileEditor::startRead(Request request, const QString& encoding, int pa
         applyImage(request, watcher->future().takeResult());
     });
     const qint64 available = request == Request::Page ? 0 : kLargeDocumentBudget - allocated + reserved_;
-    watcher->setFuture(QtConcurrent::run(fileReaders(), [path, encoding, page, cancel, available] {
-        return readLargeFile(path, encoding, page, *cancel, available);
+    const QString previous = request == Request::Reload || request == Request::Restore ? editor_->currentText() : QString();
+    watcher->setFuture(QtConcurrent::run(fileReaders(), [path, encoding, page, cancel, available, request, previous, history] {
+        if (request == Request::Restore) {
+            return prepareHistoryRestore(history, previous, available);
+        }
+        auto image = readLargeFile(path, encoding, page, *cancel, available);
+        if (request == Request::Reload && image.error.isEmpty() && !image.paged() && !cancel->load()) {
+            image.change = replacementRange(previous, image.text);
+        }
+        return image;
     }));
 }
 
@@ -257,7 +275,7 @@ void LargeFileEditor::applyImage(Request request, LargeFileImage image) {
         return;
     }
     request_ = request;
-    keepUndo_ = request == Request::Reload || request == Request::Save;
+    keepUndo_ = request == Request::Reload || request == Request::Save || request == Request::Restore;
     if (keepUndo_ && image.paged()) {
         fail(image.limitedByBudget ? tr("Close another large file before reloading this document.")
                                    : tr("This file now needs a paged view. Close and reopen it to switch views."));
@@ -275,22 +293,21 @@ void LargeFileEditor::applyImage(Request request, LargeFileImage image) {
         allocated += image.editCost - reserved_;
         reserved_ = image.editCost;
     }
+    if (request == Request::Restore) {
+        // 還原是未儲存的編輯。下次寫入前仍須核對原本的磁碟版本。
+        // Restoring is an unsaved edit. A later save still needs the original disk fingerprint.
+        image.revision = image_.revision;
+        image.encoding = editor_->encodingName_;
+    }
     image_ = std::move(image);
     state_ = State::Applying;
     offset_ = 0;
     end_ = static_cast<int>(image_.text.size());
     firstEdit_ = true;
     if (keepUndo_) {
-        const QString& previous = editor_->currentText();
-        while (offset_ < previous.size() && offset_ < end_ && previous[offset_] == image_.text.at(offset_)) {
-            ++offset_;
-        }
-        int last = static_cast<int>(previous.size());
-        while (last > offset_ && end_ > offset_ && previous[last - 1] == image_.text.at(end_ - 1)) {
-            --last;
-            --end_;
-        }
-        remove_ = last - static_cast<int>(offset_);
+        offset_ = image_.change.start;
+        end_ = image_.change.end;
+        remove_ = image_.change.remove;
     } else {
         const QSignalBlocker blocker(editor_->mirror());
         editor_->setUndoRedoEnabled(false);
@@ -350,6 +367,14 @@ void LargeFileEditor::insertSlice() {
 void LargeFileEditor::finishRead() {
     cancel_.reset();
     state_ = image_.paged() ? State::Paged : State::Ready;
+    if (request_ == Request::Restore) {
+        image_.text.clear();
+        setReadOnly(false);
+        updatePanel();
+        restoreCarets();
+        emit editor_->fileLoaded();
+        return;
+    }
     editor_->diskSize_ = image_.revision.size;
     editor_->diskModified_ = image_.revision.modified;
     editor_->savedLineHashes_ = std::move(image_.lineHashes);

@@ -720,6 +720,22 @@ void CodeEditor::applyTextEdits(QList<LspTextEdit> edits) {
     cursor.endEditBlock();
 }
 
+void CodeEditor::restoreHistoryText(const QString& text) {
+    if (primary_) {
+        primary_->restoreHistoryText(text);
+        return;
+    }
+    if (isReadOnly() || isSaving() || text == currentText()) {
+        return;
+    }
+    if (!largeFile_ && text.size() < kBackgroundFileBytes && currentText().size() < kBackgroundFileBytes) {
+        replaceAllText(text);
+        return;
+    }
+    adoptLargeFile();
+    largeFile_->restore(text);
+}
+
 void CodeEditor::replaceAllText(const QString& text) {
     if ((isLargeFile() && isReadOnly()) || text == mirror_->text()) {
         return;
