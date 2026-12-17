@@ -1,5 +1,6 @@
 #include "ui/GitExtras.h"
 
+#include "core/Comparison.h"
 #include "core/GitParse.h"
 #include "core/Settings.h"
 #include "core/GitRepository.h"
@@ -12,6 +13,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QInputDialog>
 #include <QMenu>
 #include <QMessageBox>
@@ -21,6 +23,7 @@
 #include <QRegularExpression>
 #include <QTextBlock>
 #include <QUrl>
+#include <QtConcurrent/QtConcurrentRun>
 
 namespace je {
 
@@ -28,7 +31,6 @@ namespace {
 
 constexpr int kShortHashLength = 7;
 constexpr int kAuthorLength = 12;
-constexpr int kMaxDifferences = 20000;
 constexpr int kHistoryLimit = 500;
 
 QString annotationFor(const BlameLine& line) {
@@ -288,22 +290,45 @@ void GitExtras::rollbackLines(CodeEditor* editor, int line) {
         return;
     }
     const QPointer<CodeEditor> target = editor;
-    repository_->fetchHeadText(editor->filePath(), editor, [this, target, line](bool ok, const QString& headText) {
-        const QStringList base = ok ? headText.split(u'\n') : QStringList();
-        const QStringList current = target->currentText().split(u'\n');
-        const std::optional<DiffHunk> hunk = hunkAtLine(diffHunks(base, current, kMaxDifferences), line);
-        if (!hunk) {
-            emit message(tr("There is no change on this line"));
+    const QString path = editor->filePath();
+    const int revision = editor->document()->revision();
+    const auto valid = [target, path, revision] {
+        return target && !target->isReadOnly() && target->filePath() == path && target->document()->revision() == revision;
+    };
+    repository_->fetchHeadText(path, this, [this, target, valid, line](bool ok, const QString& headText) {
+        if (!valid()) {
             return;
         }
-        // 以一次編輯換掉那段，Ctrl+Z 可以復原 / One edit replaces the hunk, so Ctrl+Z brings it back.
-        const int lastLine = target->document()->blockCount();
-        const int end = hunk->currentStart + hunk->currentCount;
-        QString text = base.mid(hunk->baseStart, hunk->baseCount).join(u'\n');
-        if (end < lastLine && hunk->baseCount > 0) {
-            text += u'\n';
+        if (!ok || headText.contains(QChar::Null) || headText.contains(QChar::ReplacementCharacter)) {
+            emit message(tr("Unable to read HEAD safely. No changes were reverted."));
+            return;
         }
-        target->applyTextEdits({{{{hunk->currentStart, 0}, {end, 0}}, text}});
+        auto* watcher = new QFutureWatcher<TextComparison>(this);
+        connect(watcher, &QFutureWatcher<TextComparison>::finished, this, [this, watcher, valid, target, line] {
+            watcher->deleteLater();
+            if (!valid()) {
+                return;
+            }
+            // 整段替換只適用於預覽，不能把整段當成游標所在的一處變更來還原。
+            // A coarse preview may cover multiple edits. Never revert it as one line change.
+            const auto diff = watcher->result();
+            if (diff.coarse) {
+                emit message(tr("Too many changes to revert a single block safely."));
+                return;
+            }
+            const auto hunk = hunkAtLine(diff.hunks, line);
+            if (!hunk) {
+                emit message(tr("There is no change on this line"));
+                return;
+            }
+            const int end = hunk->currentStart + hunk->currentCount;
+            QString text = diff.left.mid(hunk->baseStart, hunk->baseCount).join(u'\n');
+            if (end < target->document()->blockCount() && hunk->baseCount > 0) {
+                text += u'\n';
+            }
+            target->applyTextEdits({{{{hunk->currentStart, 0}, {end, 0}}, text}});
+        });
+        watcher->setFuture(QtConcurrent::run([headText, current = target->currentText()] { return compareText(headText, current); }));
     });
 }
 

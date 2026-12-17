@@ -1,4 +1,6 @@
+#include "core/GitRepository.h"
 #include "ui/CodeEditor.h"
+#include "ui/GitExtras.h"
 #include "ui/CompareDialog.h"
 #include "ui/DiffView.h"
 
@@ -11,7 +13,9 @@
 
 #include <QMenu>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QPushButton>
+#include <QStandardPaths>
 #include <QTextBlock>
 #include <QToolButton>
 #include <QtTest>
@@ -163,6 +167,46 @@ private slots:
         QCOMPARE(table->model()->rowCount(), 0);
     }
 
+    void gitRollbackRejectsCoarseOrMissingRevisions() {
+        const QString git = QStandardPaths::findExecutable("git");
+        if (git.isEmpty()) {
+            QSKIP("Git unavailable");
+        }
+        QTemporaryDir dir;
+        const auto run = [&dir, &git](const QStringList& args) {
+            return QProcess::execute(git, QStringList{"-C", dir.path(), "-c", "user.name=Test", "-c",
+                                                     "user.email=test@example.invalid", "-c", "commit.gpgsign=false"} + args) == 0;
+        };
+        QVERIFY(run({"init", "-q"}));
+        const auto path = dir.filePath("source.txt");
+        const QByteArray base = QByteArray("original\n").repeated(1000);
+        writeFile(path, base);
+        QVERIFY(run({"add", "source.txt"}));
+        QVERIFY(run({"commit", "-q", "-m", "Initial"}));
+        je::GitRepository repo;
+        repo.setProjectRoot(dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(!repo.status().headOid.isEmpty(), 30000);
+        QWidget parent;
+        je::CodeEditor editor;
+        QString error;
+        QVERIFY(editor.loadFile(path, &error));
+        je::GitExtras extras(&parent, &repo, [&editor] { return &editor; }, [] { return false; }, [](const QString&) {});
+        QSignalSpy messages(&extras, &je::GitExtras::message);
+        const QString changed = QStringLiteral("replacement\n").repeated(1000);
+        editor.setPlainText(changed);
+        extras.rollbackLines(&editor, 5);
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 30000);
+        QCOMPARE(editor.currentText(), changed);
+        editor.setPlainText(QString::fromUtf8(base));
+        editor.insertPlainText("local ");
+        extras.rollbackLines(&editor, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(editor.currentText(), QString::fromUtf8(base), 30000);
+        editor.setFilePath(dir.filePath("untracked.txt"));
+        extras.rollbackLines(&editor, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 2, 30000);
+        QCOMPARE(editor.currentText(), QString::fromUtf8(base));
+    }
+
     void revisionsRemainReadOnlyButAllowFocusAndSettings() {
         je::DiffView pane(nullptr, "left", "a\nb\nc", "right", "a\nc", je::DiffView::Mode::Revisions);
         pane.show();
@@ -171,7 +215,8 @@ private slots:
         QVERIFY(left->isReadOnly());
         QVERIFY(right->isReadOnly());
         QVERIFY(!pane.findChild<QPushButton*>("acceptLeft")->isVisible());
-        QTRY_COMPARE(right->blockCount(), left->blockCount());
+        QTRY_COMPARE(right->blockCount(), 3);
+        QCOMPARE(left->blockCount(), 3);
         right->setFocus();
         QTRY_VERIFY(right->hasFocus());
         QTest::keyClick(right, Qt::Key_Tab, Qt::ControlModifier | Qt::ShiftModifier);
