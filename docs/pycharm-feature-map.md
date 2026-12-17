@@ -66,6 +66,10 @@ Find Usages uses server-provided locations. The panel groups and filters them wi
 
 File › Compare Files and Compare Folders use background readers. Text previews are limited to 1 MiB and 30,000 lines. Folder scans cover up to 50,000 files. Confirmed sync copies files individually and skips links. It never deletes files. Stopping sync keeps completed copies.
 
+Code › Build Project checks Python sources up to 8 MiB per file. Compiled files are cached under
+`cache/python-build` in the editor configuration directory. Errors appear in Problems. The build uses
+the current project interpreter and runs no project entry point.
+
 ## Settings pages
 
 General, Appearance (themes, colour schemes, widget style, fonts, UI scale), Editor (display options),
@@ -91,7 +95,7 @@ three ways:
 - QtWebEngine, QtNetwork and QML are not linked (memory), so there is no embedded browser, no AI
   assistant in the editor and no remote development.
 - Pro-only features (Django, Flask, FastAPI, profiler, remote interpreters) and
-  JVM tools (compile, Java refactorings, NuGet).
+  JVM tools (Java builds and Java refactorings).
 
 
 ## Default keymap, action by action
@@ -154,7 +158,7 @@ three ways:
 | Compare with Same Repository Version (`Compare.SameVersion`) | Ctrl+D | ✓ Ctrl+D: 重複行或選取範圍 |
 | Compare Files (`CompareTwoFiles`) | Ctrl+D | ✓ Ctrl+D: 重複行或選取範圍 |
 | Rebuild (`Compile`) | Ctrl+Shift+F9 | ✓ Ctrl+Shift+F9: 偵錯目前檔案 |
-| Build Project (`CompileDirty`) | Ctrl+F9 | — not applicable or not done (see notes) |
+| Build Project (`CompileDirty`) | Ctrl+F9 | ✓ Compiles .py and .pyw files in the project interpreter after Save All and reuses unchanged bytecode. |
 | Execute Current Statement in Console (`Console.Execute`) | Return | ✓ handled inside the editor, list or popup (same keys) |
 | Execute Current Statement in Multiline Console (`Console.Execute.Multiline`) | Ctrl+Return | ✓ handled inside the editor, list or popup (same keys) |
 | Browse Query History (`Console.History.Browse`) | Ctrl+Alt+E | ✓ handled inside the editor, list or popup (same keys) |

@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/inspections">
         <file>PythonInspections.py</file>
+        <file>PythonBuild.py</file>
     </qresource>
 </RCC>

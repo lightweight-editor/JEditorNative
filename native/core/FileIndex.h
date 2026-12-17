@@ -21,6 +21,8 @@ bool isIgnoredDirectory(const QString& name);
 QStringList scanProjectFiles(const QString& root, int limit, const std::atomic_bool* cancel = nullptr,
                              const QStringList& excluded = {});
 
+QStringList scanProjectFiles(const ProjectLayout& layout, int limit, const std::atomic_bool* cancel = nullptr);
+
 enum class ProjectScope { Project, Sources, Tests };
 
 /// 路徑字串共享儲存空間，GUI 切換範圍只換清單，不需要重新篩過每個檔案。

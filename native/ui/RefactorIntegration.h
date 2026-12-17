@@ -64,6 +64,7 @@ public:
 
     void optimizeImports(CodeEditor* editor, const std::function<void()>& done = {});
     void inspectCode();
+    void buildProject();
     void cancelInspection();
     void openingFile(const QString& path) { emit fileOpening(path); }
 

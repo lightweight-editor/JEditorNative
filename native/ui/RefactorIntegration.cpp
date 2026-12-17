@@ -33,7 +33,11 @@ RefactorIntegration::RefactorIntegration(QWidget* window, Hooks hooks)
         for (const QList<Diagnostic>& list : problems) {
             count += static_cast<int>(list.size());
         }
-        emit message(tr("Inspection finished: %n problem(s)", nullptr, count));
+        if (inspection_->isBuild()) {
+            emit message(errors.value(0, tr("Python build failed.")));
+        } else {
+            emit message(tr("Inspection finished: %n problem(s)", nullptr, count));
+        }
         hooks_.showInspection(problems, errors);
     });
 }

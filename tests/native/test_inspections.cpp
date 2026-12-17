@@ -79,6 +79,58 @@ private slots:
         QVERIFY(findAction(menu, QKeySequence("Ctrl+Alt+Shift+H")));
     }
 
+    void buildProjectWaitsForSaveAndReportsIncrementalResults() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkdir("ignored"));
+        const auto good = dir.filePath("one.py");
+        const auto bad = dir.filePath("two.py");
+        writeFile(good, "open('executed.txt', 'w')\n");
+        writeFile(bad, "answer = 1\n");
+        writeFile(dir.filePath("ignored/broken.py"), "!\n");
+        QWidget owner;
+        std::function<void()> resume;
+        je::ProblemsByFile problems;
+        QStringList notes;
+        int reports = 0;
+        je::RefactorIntegration::Hooks hooks;
+        hooks.projectRoot = [&] { return dir.path(); };
+        hooks.interpreter = [] { return qEnvironmentVariable("JEDITOR_TEST_PYTHON"); };
+        hooks.excludedFolders = [] { return QStringList{"ignored"}; };
+        hooks.saveAll = [&](std::function<void()> callback) {
+            resume = std::move(callback);
+            return false;
+        };
+        hooks.showInspection = [&](const je::ProblemsByFile& report, const QStringList& info) {
+            ++reports;
+            problems = report;
+            notes = info;
+        };
+        je::RefactorIntegration integration(&owner, hooks);
+        QMenu menu;
+        integration.addCodeActions(&menu);
+        auto* build = findAction(menu, QKeySequence("Ctrl+F9"));
+        QVERIFY(build);
+        build->trigger();
+        QVERIFY(resume);
+        QCOMPARE(reports, 0);
+        writeFile(bad, "a = 1\nreturn a\n");
+        resume();
+        QTRY_COMPARE_WITH_TIMEOUT(reports, 1, kTimeoutMs);
+        QCOMPARE(problems.keys(), QStringList{bad});
+        const auto diagnostic = problems.value(bad).first();
+        QCOMPARE(diagnostic.code, QString("PYCOMPILE"));
+        QCOMPARE(diagnostic.range.start.line, 1);
+        QCOMPARE(diagnostic.severity, je::DiagnosticSeverity::Error);
+        QVERIFY(!QFileInfo::exists(dir.filePath("executed.txt")));
+        QVERIFY(!QFileInfo::exists(dir.filePath("__pycache__")));
+        writeFile(bad, "a = 2\n");
+        build->trigger();
+        resume();
+        QTRY_COMPARE_WITH_TIMEOUT(reports, 2, kTimeoutMs);
+        QVERIFY(problems.isEmpty());
+        QVERIFY2(notes.value(0).contains("1 unchanged"), qPrintable(notes.join(" | ")));
+    }
+
     void namedChecksUseOneKnownTool() {
         QSet<QString> codes;
         for (const auto& rule : je::namedInspections()) {

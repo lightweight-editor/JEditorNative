@@ -76,6 +76,7 @@ void RefactorIntegration::addCodeActions(QMenu* code) {
     code->addSeparator();
     add(tr("Optimize Imports"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_O), [this] { optimizeImports(hooks_.currentEditor()); });
     add(tr("Reformat File…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_L), [this] { reformatDialog(); });
+    add(tr("Build Project"), QKeySequence(Qt::CTRL | Qt::Key_F9), [this] { buildProject(); });
     add(tr("Inspect Code…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_I), [this] { inspectCode(); });
     add(tr("Run Inspection…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_I), [this] { pickInspection(false); });
     add(tr("Configure Current File Analysis…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_H),
@@ -212,6 +213,29 @@ void RefactorIntegration::formatSelection(CodeEditor* editor) {
                     {QStringLiteral("format"), QStringLiteral("--range"), span, QStringLiteral("--stdin-filename"),
                      editor->filePath(), QStringLiteral("-")},
                     editor, [this](bool ok) { emit message(ok ? tr("Selection reformatted") : tr("ruff could not format the selection")); });
+}
+
+void RefactorIntegration::buildProject() {
+    const auto root = hooks_.projectRoot();
+    if (root.isEmpty()) {
+        emit message(tr("Open a project first."));
+        return;
+    }
+    const auto run = [this, guard = QPointer<RefactorIntegration>(this), root] {
+        if (!guard || hooks_.projectRoot() != root) {
+            return;
+        }
+        const auto layout = hooks_.fileIndex && hooks_.fileIndex->root() == root
+                            ? hooks_.fileIndex->layout() : ProjectLayout(root, hooks_.excludedFolders());
+        if (inspection_->startBuild(layout, hooks_.interpreter())) {
+            emit message(tr("Building Python project…"));
+        } else {
+            emit message(tr("Choose a Python interpreter before building."));
+        }
+    };
+    if (!hooks_.saveAll || hooks_.saveAll(run)) {
+        run();
+    }
 }
 
 void RefactorIntegration::inspectCode() {

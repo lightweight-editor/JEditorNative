@@ -112,7 +112,11 @@ ProjectFiles scanFiles(const ProjectLayout& layout, int limit, const std::atomic
 }  // namespace
 
 QStringList scanProjectFiles(const QString& root, int limit, const std::atomic_bool* cancel, const QStringList& excluded) {
-    return scanFiles(ProjectLayout(root, excluded), limit, cancel, nullptr).all;
+    return scanProjectFiles(ProjectLayout(root, excluded), limit, cancel);
+}
+
+QStringList scanProjectFiles(const ProjectLayout& layout, int limit, const std::atomic_bool* cancel) {
+    return scanFiles(layout, limit, cancel, nullptr).all;
 }
 
 const QStringList& FileIndex::files(ProjectScope scope) const {

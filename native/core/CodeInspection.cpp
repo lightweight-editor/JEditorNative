@@ -4,6 +4,7 @@
 #include "core/FileIndex.h"
 #include "core/InspectionRules.h"
 #include "core/Notebook.h"
+#include "core/Settings.h"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -22,9 +23,9 @@
 
 #include <algorithm>
 
-static QByteArray inspectionScript() {
+static QByteArray inspectionScript(const QString& name) {
     Q_INIT_RESOURCE(inspections);
-    QFile file(QStringLiteral(":/inspections/PythonInspections.py"));
+    QFile file(QStringLiteral(":/inspections/") + name);
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
 
@@ -151,6 +152,9 @@ struct InspectionReport {
 using Tool = InspectionTool;
 
 bool enabled(const InspectionRequest& request, Tool tool) {
+    if (request.build) {
+        return tool == Tool::Builtin;
+    }
     if (request.rule.isEmpty()) {
         return tool == Tool::Builtin || !request.document;
     }
@@ -219,16 +223,36 @@ QByteArray pythonInput(const InspectionRequest& request, const std::atomic_bool*
     return QJsonDocument(input).toJson(QJsonDocument::Compact);
 }
 
+QByteArray buildInput(const ProjectLayout& layout, const std::atomic_bool* cancel) {
+    // 先存檔再掃描，建置也能找到尚未進入導覽索引的新檔案。
+    // Rescan after Save All to include new sources absent from the last navigation index.
+    const auto paths = scanProjectFiles(layout, FileIndex::kFileLimit, cancel);
+    const QDir root(layout.root());
+    QJsonArray files;
+    for (const auto& relative : paths) {
+        if (cancel->load()) {
+            return {};
+        }
+        if (relative.endsWith(QStringLiteral(".py"), Qt::CaseInsensitive)
+            || relative.endsWith(QStringLiteral(".pyw"), Qt::CaseInsensitive)) {
+            files.append(QDir::cleanPath(root.filePath(relative)));
+        }
+    }
+    const auto cache = QDir(configDirectory()).absoluteFilePath(QStringLiteral("cache/python-build"));
+    return QJsonDocument(QJsonObject{{"files", files}, {"cache", cache}, {"limit", kMaxResults},
+                                     {"limited", paths.size() >= FileIndex::kFileLimit}}).toJson(QJsonDocument::Compact);
+}
+
 QList<Job> plan(const InspectionRequest& request, const std::atomic_bool* cancel) {
     QList<Job> jobs;
     if (enabled(request, Tool::Builtin) && !request.python.isEmpty()) {
-        static const QByteArray script = inspectionScript();
+        const auto script = inspectionScript(request.build ? QStringLiteral("PythonBuild.py") : QStringLiteral("PythonInspections.py"));
         // Windows 命令列長度受限。只編譯資源中的固定位元組，其後的專案資料只按 JSON 讀取。
         // Avoid the Windows command-line limit. Compile exactly the resource bytes, followed by JSON data.
         const auto loader = QStringLiteral("import sys;exec(compile(sys.stdin.buffer.read(%1),'<inspections>','exec'))")
                                 .arg(script.size());
         jobs.append({Tool::Builtin, request.python, {"-I", "-B", "-S", "-c", loader},
-                     script + pythonInput(request, cancel), {}, {}});
+                     script + (request.build ? buildInput(*request.build, cancel) : pythonInput(request, cancel)), {}, {}});
     }
     if (enabled(request, Tool::Ruff) && !request.ruff.isEmpty()) {
         // 即使專案設定了 fix 也不能在檢查時寫入檔案。
@@ -337,6 +361,13 @@ ProblemsByFile parseBuiltin(const QByteArray& output, QStringList& errors) {
         errors.append(QObject::tr("The Python inspection report is invalid."));
         return {};
     }
+    if (report.contains("built")) {
+        errors.append(QObject::tr("Python build finished. %1 compiled, %2 unchanged, %3 failed.")
+                          .arg(report.value("built").toInt()).arg(report.value("unchanged").toInt()).arg(report.value("failed").toInt()));
+        if (report.value("limited").toBool()) {
+            errors.append(QObject::tr("The project file limit was reached. Some files may have been skipped."));
+        }
+    }
     if (const int skipped = report.value("skipped").toInt()) {
         errors.append(QObject::tr("Skipped %1 unreadable, oversized or unsupported files or cells.").arg(skipped));
     }
@@ -353,14 +384,15 @@ ProblemsByFile parseBuiltin(const QByteArray& output, QStringList& errors) {
         Diagnostic diagnostic;
         diagnostic.source = QStringLiteral("JEditor");
         diagnostic.code = item.value("rule").toString();
-        diagnostic.message = titles.value(diagnostic.code);
+        const bool build = diagnostic.code == QStringLiteral("PYCOMPILE");
+        diagnostic.message = build ? QObject::tr("Python compilation failed") : titles.value(diagnostic.code);
         if (const auto detail = item.value("detail").toString(); !detail.isEmpty()) {
             diagnostic.message += QStringLiteral("  (%1)").arg(detail);
         }
         const int line = item.value("line").toInt();
         diagnostic.range = {{line, item.value("character").toInt()}, {line, item.value("end").toInt()}};
         diagnostic.notebookCell = item.value("cell").toInt(-1);
-        diagnostic.severity = diagnostic.code == "JE005" || diagnostic.code == "JE008"
+        diagnostic.severity = build || diagnostic.code == "JE005" || diagnostic.code == "JE008"
                               ? DiagnosticSeverity::Error : DiagnosticSeverity::Warning;
         problems[QDir::cleanPath(item.value("path").toString())].append(diagnostic);
     }
@@ -515,6 +547,17 @@ void InspectionRunner::stop() {
     }
 }
 
+bool InspectionRunner::startBuild(const ProjectLayout& layout, const QString& python) {
+    if (layout.root().isEmpty()) {
+        return false;
+    }
+    InspectionRequest request;
+    request.root = layout.root();
+    request.build = layout;
+    request.python = python;
+    return start(request);
+}
+
 bool InspectionRunner::start(const InspectionRequest& request) {
     const QPointer<InspectionRunner> guard(this);
     const auto generation = ++generation_;
@@ -528,9 +571,10 @@ bool InspectionRunner::start(const InspectionRequest& request) {
     if (!available) {
         return false;
     }
+    build_ = request.build.has_value();
     cancel_ = std::make_shared<std::atomic_bool>(false);
     auto* watcher = new QFutureWatcher<InspectionReport>(this);
-    BackgroundTasks::instance().watch(watcher, tr("Inspect Code"), [this, ticket = cancel_] {
+    BackgroundTasks::instance().watch(watcher, build_ ? tr("Build Project") : tr("Inspect Code"), [this, ticket = cancel_] {
         if (ticket == cancel_) {
             stop();
         }

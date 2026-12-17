@@ -168,6 +168,11 @@ the staged content and rechecks the branch before synchronizing the user's index
 `RefactorJobs` captures an immutable preview. `RefactorPlan` checks disk versions and guarded rollback on a
 worker. Only open-buffer revisions that survived validation can be applied on the GUI thread.
 
+**Python builds.** Ctrl+F9 resumes after Save All. `InspectionRunner` scans a fresh layout and
+runs the bundled `PythonBuild.py` under the selected isolated interpreter. It writes checked-hash
+bytecode under the application's configuration directory, keyed by interpreter and source path.
+It does not import project modules. The worker sends bounded UTF-16 diagnostics to Problems.
+
 **Python navigation.** The UI snapshots open document mirrors and the last complete file index.
 `PythonRelations` parses source in a cancellable job and resolves imported classes by qualified name.
 It links the nearest method per inheritance branch, breaks cycles and prefers .py implementations.

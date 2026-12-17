@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/LspTypes.h"
+#include "core/ProjectLayout.h"
 
 #include <QByteArray>
 #include <QHash>
@@ -46,6 +47,7 @@ struct InspectionRequest {
     QString pyright;
     QString rule;
     std::optional<InspectionDocument> document;
+    std::optional<ProjectLayout> build;
 };
 
 /// 所有檔案存取、子程序與報告合併都在背景進行。
@@ -60,6 +62,8 @@ public:
     /// 開始檢查；還在跑的會先停掉。沒有任何工具時回傳 false。
     /// Start an inspection, stopping one still running; false when no tool is available.
     bool start(const InspectionRequest& request);
+    bool startBuild(const ProjectLayout& layout, const QString& python);
+    bool isBuild() const { return build_; }
     void stop();
     bool isRunning() const { return cancel_ != nullptr; }
 
@@ -69,6 +73,7 @@ signals:
 
 private:
     quint64 generation_ = 0;
+    bool build_ = false;
     std::shared_ptr<std::atomic_bool> cancel_;
 };
 
