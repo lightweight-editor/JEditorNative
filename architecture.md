@@ -106,6 +106,15 @@ pseudoconsole handles even when the launcher redirects its standard streams.
 in `AdaptiveStyle` (icon, toolbar, tab, indicator and scroll bar sizes derived from the UI font) and
 the fonts; widgets read colours at paint time or refresh on `themeChanged` / `editorFontChanged`.
 
+**Plugin discovery.** After QApplication starts, a worker builds the registries, translated labels and
+appearance catalogue before the first document opens. Marketplace refreshes validate a staged clone.
+Install and removal jobs share a serial queue and publish fresh snapshots after a successful swap.
+
+**Editor analysis.** Spelling, embedded languages and Code Vision share cancellable snapshots.
+A tab or caret change invalidates pending editing actions. A Code Vision header does not alter the text.
+Split views share a single queue of reference requests. Each response must match the active server
+session and document. Usage counts exclude the definition even when Find Usages includes declarations.
+
 **Tool tabs.** Moving a tool between the bottom dock and the editor reparents the existing widget.
 `MainWindow` keeps the original tool order so closing a lifted tab returns it to the dock. A terminal
 or debugger keeps its session. The editor list, save prompts and tab limit only count code documents.
@@ -137,7 +146,9 @@ resolves references and previews on a worker, preferring the document mirrors fo
 retains only snippets when scanning disk files. Both the Usages tree and quick popup use this service.
 Keyboard handling for the grouping and filtering menus is local to the Usages tree.
 
-**Large files and history.** From 128 KiB, two background readers decode files and compute line hashes.
+**Large files and history.** From 128 KiB, two background readers resolve EditorConfig before decoding
+files and computing line hashes. Smaller files discover rules separately and retain any subsequent edit,
+encoding change or line separator selection.
 `LargeFileEditor` applies bounded text slices, yielding to the event loop between them. The shared
 64 MiB estimate for editable large documents counts text, byte buffers and line blocks. Inputs over
 4 MiB, 100,000 lines, 32,768 columns or the available budget use read-only pages. The retry action
@@ -193,7 +204,7 @@ The PyCharm comparison these features follow is in `docs/pycharm-feature-map.md`
 
 
 - **Plugins** (`docs/plugins.md`): a folder with `plugin.json` adds languages (extensions, comments,
-  servers, regex rules or a Tree-sitter grammar DLL), translations, colour schemes and live templates;
+  servers, regex rules or a Tree-sitter grammar DLL), translations, themes, colour schemes and live templates.
   format 2 adds commands for external tools, formatters, file templates, plugin settings and second
   language servers. The marketplace installs plugins from a git repository's `index.json` (default:
   the private `Jeffrey-Plugin-Repos/JEditorNative_Plugins`).

@@ -41,18 +41,12 @@ class ConfigLoad final : public QFutureWatcher<EditorConfigRules> {
 public:
     explicit ConfigLoad(CodeEditor* editor)
         : QFutureWatcher(editor), editor_(editor), path_(editor->filePath()), cancel_(std::make_shared<std::atomic_bool>(false)) {
-        if (editor->isLoading()) {
-            connect(editor, &CodeEditor::fileLoaded, this, &ConfigLoad::rememberFormat, Qt::SingleShotConnection);
-            connect(editor, &CodeEditor::fileError, this, &QObject::deleteLater);
-        } else {
-            rememberFormat();
-        }
+        opened_ = {editor_->textRevision(), editor_->encodingName(), editor_->lineSeparator()};
         connect(this, &QFutureWatcherBase::finished, this, [this] {
             if (task_) {
                 BackgroundTasks::instance().finish(*task_);
             }
-            rules_ = future().takeResult();
-            applyWhenReady();
+            apply(future().takeResult());
         });
         QTimer::singleShot(kReportDelayMs, this, [this] {
             if (!isFinished()) {
@@ -74,28 +68,20 @@ private:
         QString separator;
     };
 
-    void rememberFormat() {
-        opened_ = Format{editor_->textRevision(), editor_->encodingName(), editor_->lineSeparator()};
-        applyWhenReady();
-    }
-
-    void applyWhenReady() {
-        if (!opened_ || !rules_) {
-            return;
-        }
+    void apply(EditorConfigRules rules) {
         deleteLater();
         if (cancel_->load() || path_ != editor_->filePath()) {
             return;
         }
         // 讀取期間若已輸入、轉碼或存檔，不重新解碼，也不取代手動選的換行。
         // Late discovery must not reopen a file or override an encoding or separator the user just selected.
-        if (editor_->textRevision() != opened_->revision || editor_->document()->isModified() || editor_->isSaving()
-            || editor_->encodingName() != opened_->encoding || editor_->lineSeparator() != opened_->separator) {
-            rules_->encoding.clear();
-            rules_->lineSeparator.clear();
+        if (editor_->textRevision() != opened_.revision || editor_->document()->isModified() || editor_->isSaving()
+            || editor_->encodingName() != opened_.encoding || editor_->lineSeparator() != opened_.separator) {
+            rules.encoding.clear();
+            rules.lineSeparator.clear();
         }
-        if (!rules_->isEmpty()) {
-            editor_->applyEditorConfig(*rules_);
+        if (!rules.isEmpty()) {
+            editor_->applyEditorConfig(rules);
         }
     }
 
@@ -103,8 +89,7 @@ private:
     QString path_;
     std::shared_ptr<std::atomic_bool> cancel_;
     std::optional<BackgroundTasks::Id> task_;
-    std::optional<Format> opened_;
-    std::optional<EditorConfigRules> rules_;
+    Format opened_;
 };
 
 }  // namespace
@@ -183,7 +168,11 @@ void MainWindow::reformatCode() {
 }
 
 void MainWindow::applyEditorConfig(CodeEditor* editor) {
-    new ConfigLoad(editor);
+    // 大檔案由讀取工作在解碼前套用同一份規則。
+    // The large-file reader already resolves the rules before decoding.
+    if (!editor->isLargeFile()) {
+        new ConfigLoad(editor);
+    }
 }
 
 }  // namespace je

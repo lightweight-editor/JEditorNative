@@ -1,6 +1,7 @@
 #include "ui/LargeFileEditor.h"
 
 #include "core/BackgroundTasks.h"
+#include "core/EditorConfig.h"
 #include "core/FileSave.h"
 #include "core/LanguageServers.h"
 #include "syntax/DocumentMirror.h"
@@ -28,6 +29,11 @@ namespace {
 // 在 GUI 執行緒扣還額度。背景讀取的預估值只對送出當下有效，收到結果後須再檢查一次。
 // Charge and release on the GUI thread. A worker's budget may be out of date when its result arrives.
 qint64 allocated = 0;
+
+struct ReadResult {
+    LargeFileImage image;
+    EditorConfigRules rules;
+};
 
 class FileReaders : public QThreadPool {
 public:
@@ -120,12 +126,7 @@ void LargeFileEditor::open() {
     if (cancel_) {
         cancel_->store(true);
     }
-    state_ = State::Reading;
-    setReadOnly(true);
-    updatePanel();
-    // 主視窗在建立分頁後才提供 .editorconfig。等同一輪事件結束後再決定解碼方式。
-    // The window supplies .editorconfig when it creates the tab. Pick the codec after that turn.
-    QTimer::singleShot(0, this, [this] { startRead(Request::Open, editor_->editorConfig_.encoding, 0); });
+    startRead(Request::Open, {}, 0);
 }
 
 bool LargeFileEditor::reload(const QString& encoding, QString* error) {
@@ -237,7 +238,7 @@ void LargeFileEditor::startRead(Request request, const QString& encoding, int pa
     const auto cancel = std::make_shared<std::atomic_bool>(false);
     cancel_ = cancel;
     const QString path = editor_->filePath();
-    auto* watcher = new QFutureWatcher<LargeFileImage>(this);
+    auto* watcher = new QFutureWatcher<ReadResult>(this);
     const auto label = request == Request::Restore ? tr("Restoring %1…") : tr("Loading %1…");
     BackgroundTasks::instance().watch(watcher, label.arg(editor_->displayName()), [cancel] { cancel->store(true); });
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel, request, path] {
@@ -253,19 +254,26 @@ void LargeFileEditor::startRead(Request request, const QString& encoding, int pa
             fail(tr("The document changed while loading. Reload it to try again."));
             return;
         }
-        applyImage(request, watcher->future().takeResult());
+        auto result = watcher->future().takeResult();
+        if (result.image.error.isEmpty() && !result.rules.isEmpty()) {
+            editor_->applyEditorConfig(result.rules);
+        }
+        applyImage(request, std::move(result.image));
     });
     const qint64 available = request == Request::Page ? 0 : kLargeDocumentBudget - allocated + reserved_;
     const QString previous = request == Request::Reload || request == Request::Restore ? editor_->currentText() : QString();
     watcher->setFuture(QtConcurrent::run(fileReaders(), [path, encoding, page, cancel, available, request, previous, history] {
         if (request == Request::Restore) {
-            return prepareHistoryRestore(history, previous, available);
+            return ReadResult{prepareHistoryRestore(history, previous, available), {}};
         }
-        auto image = readLargeFile(path, encoding, page, *cancel, available);
+        // 初次解碼前先在同個工作讀取規則。手動轉碼和翻頁保留已選擇的編碼。
+        // Resolve rules before decoding once. Keep the selected encoding on manual reload and paging.
+        auto rules = request == Request::Open ? readEditorConfig(path, cancel.get()) : EditorConfigRules{};
+        auto image = readLargeFile(path, encoding.isEmpty() ? rules.encoding : encoding, page, *cancel, available);
         if (request == Request::Reload && image.error.isEmpty() && !image.paged() && !cancel->load()) {
             image.change = replacementRange(previous, image.text);
         }
-        return image;
+        return ReadResult{std::move(image), std::move(rules)};
     }));
 }
 

@@ -147,6 +147,29 @@ private slots:
         QCOMPARE(readFile(path), text.toUtf8() + "small\n");
     }
 
+    void largeFileUsesEditorConfigBeforeItsFirstDecode() {
+        QTemporaryDir dir;
+        writeFile(dir, ".editorconfig", "root = true\n[*.txt]\ncharset = latin1\nend_of_line = crlf\nindent_size = 7\n");
+        // 同一串位元組也能以 UTF-8 解碼，須由規則決定正確的字元數。
+        // These bytes are valid UTF-8 too. Only the project rule tells us how many characters to expect.
+        const auto bytes = QByteArray("item \xc3\xa9\n").repeated(18000);
+        const auto path = writeFile(dir, "latin.txt", bytes);
+        je::CodeEditor editor;
+        QSignalSpy loaded(&editor, &je::CodeEditor::fileLoaded);
+        QVERIFY(editor.loadFile(path, nullptr));
+        QVERIFY(editor.isLoading());
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.size(), 1, 10000);
+        QCOMPARE(editor.encodingName(), QString("ISO-8859-1"));
+        QCOMPARE(editor.indentWidth(), 7);
+        QCOMPARE(editor.lineSeparator(), QString("\r\n"));
+        QCOMPARE(editor.currentText(), QString::fromLatin1(bytes));
+        QVERIFY(!editor.document()->isModified());
+        QVERIFY(editor.reloadWithEncoding("UTF-8", nullptr));
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.size(), 2, 10000);
+        QCOMPARE(editor.currentText(), QString::fromUtf8(bytes));
+        QCOMPARE(editor.lineSeparator(), QString("\r\n"));
+    }
+
     void openingLargeSourcesReturnsBeforePublishingEditableText() {
         QTemporaryDir dir;
         const QByteArray bytes = QByteArray("def main(value: int):\n    return value + 2\n\n").repeated(9000);
