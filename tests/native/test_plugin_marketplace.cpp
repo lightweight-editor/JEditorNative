@@ -1,9 +1,11 @@
+#include "core/LanguageServers.h"
 #include "core/PluginMarketplace.h"
 #include "core/PluginRegistry.h"
 
 #include <QDir>
 #include <QFile>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -84,6 +86,39 @@ private slots:
         QCOMPARE(tables.first().locale, QString("ko"));
         QCOMPARE(tables.first().name, QString::fromUtf8("한국어"));
         QVERIFY(QFile::exists(tables.first().file));
+    }
+
+    void primaryServersPrecedeLanguageDefaultsOnlyWhenApplicable() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString pluginDir = dir.filePath("plugins/tools");
+        writeFile(pluginDir + "/plugin.json", R"j({
+            "id": "tools", "formatVersion": 2,
+            "primaryLanguageServers": [
+                {"language": "python", "command": ["${pluginDir}/server", "${projectRoot}"],
+                 "when": {"projectFiles": ["tools.toml"]}},
+                {"language": "go", "command": ["other"]},
+                {"command": ["invalid"]}
+            ],
+            "languageServers": [{"language": "python", "command": ["lint"]}]
+        })j");
+        auto& registry = je::PluginRegistry::instance();
+        const auto reset = qScopeGuard([&registry] { registry.reload(); });
+        const auto defaults = je::defaultServerCandidates("python");
+        QVERIFY(!defaults.isEmpty());
+        const QStringList plugins{dir.filePath("plugins")};
+        registry.scan({}, plugins, {});
+        QCOMPARE(registry.primaryLanguageServers().size(), 2);
+        QCOMPARE(registry.languageServers().size(), 1);
+        QCOMPARE(registry.errors().size(), 1);
+        QCOMPARE(je::primaryServerCandidates("python", dir.path()), defaults);
+        writeFile(dir.filePath("tools.toml"), {});
+        auto expected = defaults;
+        expected.prepend(QStringList{QDir::toNativeSeparators(pluginDir) + "/server", QDir::toNativeSeparators(dir.path())});
+        QCOMPARE(je::primaryServerCandidates("python", dir.path()), expected);
+        registry.scan({}, plugins, {"tools"});
+        QVERIFY(registry.primaryLanguageServers().isEmpty());
+        QCOMPARE(je::primaryServerCandidates("python", dir.path()), defaults);
     }
 
     void secondLanguageServersAreRead() {

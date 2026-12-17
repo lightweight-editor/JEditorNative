@@ -1,6 +1,8 @@
 #include "core/LanguageServers.h"
 
 #include "core/LanguageRegistry.h"
+#include "core/PluginCommands.h"
+#include "core/PluginRegistry.h"
 
 #include <QFileInfo>
 #include <QStandardPaths>
@@ -17,6 +19,29 @@ QList<QStringList> defaultServerCandidates(const QString& languageId) {
     // most complete type inference first).
     const LanguageDefinition* language = LanguageRegistry::instance().byId(languageId);
     return language != nullptr ? language->servers : QList<QStringList>();
+}
+
+QList<QStringList> primaryServerCandidates(const QString& languageId, const QString& root) {
+    QList<QStringList> candidates;
+    const auto& registry = PluginRegistry::instance();
+    const PathExists exists = [](const QString& path) { return QFileInfo::exists(path); };
+    for (const PluginLanguageServer& server : registry.primaryLanguageServers()) {
+        if (server.language != languageId) {
+            continue;
+        }
+        CommandContext context;
+        context.projectRoot = root;
+        context.language = languageId;
+        if (!commandApplies(server.when, context, exists)) {
+            continue;
+        }
+        if (const auto* plugin = registry.plugin(server.pluginId); plugin && !plugin->builtIn) {
+            context.pluginDir = plugin->directory;
+        }
+        candidates.append(substituteCommandArguments(server.command, context));
+    }
+    candidates.append(defaultServerCandidates(languageId));
+    return candidates;
 }
 
 QStringList resolveServerCommand(const QList<QStringList>& candidates, const ProgramFinder& finder) {

@@ -281,6 +281,31 @@ Each plugin's settings are edited on Settings › Plugins (stored as `plugins/<i
 commands as `${setting:<key>}`. Secrets do not belong here: commands that need credentials rely on
 the tool's own credential store (SSH agent, Git credential manager, Docker login).
 
+### Primary language servers
+
+A format 2 plugin can provide the main language server for an existing language. For example,
+this plugin supplies a Python server for projects that contain `tools.toml`.
+
+```json
+{
+  "id": "tools",
+  "formatVersion": 2,
+  "primaryLanguageServers": [
+    {
+      "language": "python",
+      "command": ["${pluginDir}/server", "--stdio"],
+      "when": { "projectFiles": ["tools.toml"] }
+    }
+  ]
+}
+```
+
+Enabled plugins contribute matching commands in registry order, before the language definition's
+`servers` list. The editor tries the next candidate when it cannot find the program. Use
+`${pluginDir}` for a server shipped with a user plugin and `${projectRoot}` for the project path.
+Omit `when` to match every project. The primary server provides navigation and completion.
+Use `languageServers` below for a separate diagnostic server.
+
 ### Language servers for existing languages
 
 ```json

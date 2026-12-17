@@ -16,6 +16,10 @@ QString languageIdForPath(const QString& path);
 /// The language-server commands tried for a language, most preferred first.
 QList<QStringList> defaultServerCandidates(const QString& languageId);
 
+/// 先試符合專案條件的外掛主伺服器，再試語言本身的預設值。
+/// Project-matched primary servers from plugins precede the language's own defaults.
+QList<QStringList> primaryServerCandidates(const QString& languageId, const QString& root);
+
 /// 找到程式的絕對路徑，找不到時回傳空字串 / Finds a program's absolute path, or an empty string.
 using ProgramFinder = std::function<QString(const QString& program)>;
 
