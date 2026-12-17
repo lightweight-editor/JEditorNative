@@ -2,7 +2,11 @@
 
 #include "ui/SettingsPage.h"
 
+#include <QHash>
+
 class QCheckBox;
+class QFormLayout;
+class QGroupBox;
 class QTableWidget;
 class QTreeWidget;
 
@@ -25,11 +29,21 @@ public:
     /// 重新載入外掛、語言與上色規則（安裝或停用之後）/ Reload plugins, languages and rules after a change.
     static void reloadPlugins();
 
+    /// 每個語言的排版程式選擇：format/<語言>，值為空（自動）、server、ruff 或 plugin:<外掛>。
+    /// Each language's formatter choice: format/<language>, empty (automatic), server, ruff or plugin:<id>.
+    static constexpr char kFormatterPrefix[] = "format/";
+
 private:
+    QWidget* createInstalledTab();
     void populate();
     void installFromFolder();
+    void showPluginSettings();
 
     QTreeWidget* list_;
+    QGroupBox* settingsBox_ = nullptr;
+    QFormLayout* settingsForm_ = nullptr;
+    /// 還沒套用的外掛設定：外掛 → 鍵 → 值 / Plugin settings not yet applied: plugin → key → value.
+    QHash<QString, QHash<QString, QString>> pendingSettings_;
 };
 
 /// 設定裡的「語言」頁：每個語言的副檔名、來源外掛與語言伺服器指令（lsp/<id>）。
