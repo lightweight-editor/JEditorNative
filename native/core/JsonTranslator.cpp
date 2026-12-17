@@ -50,6 +50,7 @@ QList<InterfaceLanguage> builtInLanguages() {
         {QStringLiteral("en"), QStringLiteral("English")},
         {QStringLiteral("zh_TW"), QStringLiteral("繁體中文")},
         {QStringLiteral("zh_CN"), QStringLiteral("简体中文")},
+        {QStringLiteral("ja"), QStringLiteral("日本語")},
     };
 }
 
@@ -59,6 +60,9 @@ QString resolveInterfaceLocale(const QString& configured, const QString& systemL
     }
     // 台灣、香港、澳門與繁體字（Hant）用繁中，其他中文用簡中
     // Taiwan, Hong Kong, Macau and the Hant script get Traditional Chinese; other Chinese gets Simplified.
+    if (systemLocale.startsWith(QStringLiteral("ja"))) {
+        return QStringLiteral("ja");
+    }
     if (systemLocale.startsWith(QStringLiteral("zh"))) {
         const bool traditional = systemLocale.contains(QStringLiteral("TW")) || systemLocale.contains(QStringLiteral("HK"))
                                  || systemLocale.contains(QStringLiteral("MO")) || systemLocale.contains(QStringLiteral("Hant"));

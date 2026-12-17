@@ -1,6 +1,7 @@
 #include "app/Application.h"
 
 #include "core/JsonTranslator.h"
+#include "core/PluginRegistry.h"
 #include "core/Settings.h"
 #include "ui/MainWindow.h"
 #include "ui/SettingsDialog.h"
@@ -31,7 +32,15 @@ void installTranslator(QApplication& app) {
         return;
     }
     auto* translator = new JsonTranslator(&app);
-    if (translator->loadFile(QStringLiteral(":/i18n/%1.json").arg(locale)) && !translator->isEmpty()) {
+    translator->loadFile(QStringLiteral(":/i18n/%1.json").arg(locale));
+    // 外掛的翻譯表疊在內建的上面：可以補一種新語言，也可以改內建的用詞
+    // Plugin tables layer over the built-in one: they can add a language or adjust built-in wording.
+    for (const PluginContribution& translation : PluginRegistry::instance().translations()) {
+        if (translation.locale == locale) {
+            translator->loadFile(translation.file);
+        }
+    }
+    if (!translator->isEmpty()) {
         QApplication::installTranslator(translator);
         QLocale::setDefault(QLocale(locale));
     } else {
@@ -81,6 +90,11 @@ int runApplication(int& argc, char** argv) {
     QApplication::setOrganizationName(QStringLiteral("JEditorNative"));
     QApplication::setApplicationVersion(QStringLiteral(JEDITOR_VERSION));
     // 主題、配色、元件樣式與字型都從設定讀出 / Theme, colour scheme, widget style and fonts come from the settings.
+    // 外掛提供的配色先登記，設定裡選的配色才找得到
+    // Plugin colour schemes are registered first, so a scheme chosen in the settings can be found.
+    for (const PluginContribution& scheme : PluginRegistry::instance().colorSchemes()) {
+        ThemeManager::instance().registerColorSchemeFile(scheme.file);
+    }
     ThemeManager::instance().restoreFromSettings();
     initResources();
     installTranslator(app);

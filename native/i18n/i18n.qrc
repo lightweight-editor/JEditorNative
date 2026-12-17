@@ -3,5 +3,6 @@
     <qresource prefix="/i18n">
         <file>zh_TW.json</file>
         <file>zh_CN.json</file>
+        <file>ja.json</file>
     </qresource>
 </RCC>

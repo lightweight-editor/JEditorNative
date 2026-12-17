@@ -11,7 +11,9 @@
 #include "ui/QuickOpenDialog.h"
 #include "ui/RunConfigDialog.h"
 #include "ui/RunPanel.h"
+#include "ui/AppearancePage.h"
 #include "ui/InterpreterPage.h"
+#include "ui/PluginSettingsPages.h"
 #include "ui/SettingsDialog.h"
 #include "ui/TerminalPanel.h"
 
@@ -23,6 +25,8 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QMessageBox>
+#include <QPainter>
+#include <QPixmap>
 #include <QStatusBar>
 #include <QToolBar>
 
@@ -37,6 +41,41 @@ constexpr char kSelectedRunKey[] = "selectedRun";
 constexpr char kImportedKey[] = "runConfigsImported";
 // 選單最後一項「編輯設定」的資料值，不可能是設定名稱 / The data of the last "Edit" item; never a configuration name.
 const QString kEditItem = QStringLiteral("<edit configurations>");
+
+constexpr int kIconSize = 16;
+constexpr int kIconMargin = 3;
+const QColor kRunColour(0x5f, 0xb8, 0x65);
+const QColor kStopColour(0xdb, 0x5c, 0x5c);
+
+enum class ToolIcon { Run, Debug, Stop };
+
+// 自己畫的小圖示：不用表情符號字型（會載入很大的備援字型），任何主題下都清楚
+// Small hand-drawn icons: no emoji glyphs (they pull in a large fallback font), clear on any theme.
+QIcon toolIcon(ToolIcon kind) {
+    QPixmap pixmap(kIconSize, kIconSize);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    const QRectF box(kIconMargin, kIconMargin, kIconSize - 2 * kIconMargin, kIconSize - 2 * kIconMargin);
+    if (kind == ToolIcon::Run) {
+        painter.setBrush(kRunColour);
+        painter.drawPolygon(QPolygonF({box.topLeft(), QPointF(box.right(), box.center().y()), box.bottomLeft()}));
+    } else if (kind == ToolIcon::Stop) {
+        painter.setBrush(kStopColour);
+        painter.drawRoundedRect(box, 1, 1);
+    } else {
+        // 蟲：身體加三對腳 / A bug: a body with three pairs of legs.
+        painter.setPen(QPen(kRunColour, 1.2));
+        for (const double y : {box.top() + 3, box.center().y(), box.bottom() - 2}) {
+            painter.drawLine(QPointF(box.left() - 1, y), QPointF(box.right() + 1, y));
+        }
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(kRunColour);
+        painter.drawEllipse(box.adjusted(2, 1, -2, 0));
+    }
+    return QIcon(pixmap);
+}
 
 }  // namespace
 
@@ -53,9 +92,10 @@ void MainWindow::createRunToolbar() {
     runSelector_->setMinimumContentsLength(kSelectorWidth / fontMetrics().averageCharWidth());
     runSelector_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     toolbar->addWidget(runSelector_);
-    toolbar->addAction(QStringLiteral("▶"), this, [this] { runSelected(); })->setToolTip(tr("Run (Shift+F10)"));
-    toolbar->addAction(QStringLiteral("🐞"), this, [this] { debugSelected(); })->setToolTip(tr("Debug (Shift+F9)"));
-    toolbar->addAction(QStringLiteral("■"), this, [this] {
+    toolbar->addAction(toolIcon(ToolIcon::Run), tr("Run"), this, [this] { runSelected(); })->setToolTip(tr("Run (Shift+F10)"));
+    toolbar->addAction(toolIcon(ToolIcon::Debug), tr("Debug"), this, [this] { debugSelected(); })
+        ->setToolTip(tr("Debug (Shift+F9)"));
+    toolbar->addAction(toolIcon(ToolIcon::Stop), tr("Stop"), this, [this] {
         run_->stop();
         debugSession_->stop();
     })->setToolTip(tr("Stop (Ctrl+F2)"));
@@ -244,9 +284,12 @@ void MainWindow::showSettings(const QString& page) {
         }
     }
     dialog.addPage(new GeneralSettingsPage);
+    dialog.addPage(new AppearancePage);
     dialog.addPage(new InterpreterPage(projectRoot_, projectInterpreter()));
+    dialog.addPage(new LanguagesSettingsPage);
     dialog.addPage(new RunSettingsPage);
     dialog.addPage(new KeymapSettingsPage(actions));
+    dialog.addPage(new PluginsSettingsPage);
     if (!page.isEmpty()) {
         dialog.showPage(page);
     }

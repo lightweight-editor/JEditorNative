@@ -31,6 +31,7 @@ private slots:
         QCOMPARE(je::resolveInterfaceLocale("", "zh_CN"), QString("zh_CN"));
         QCOMPARE(je::resolveInterfaceLocale("", "de_DE"), QString("en"));
         QCOMPARE(je::resolveInterfaceLocale("ja", "zh_TW"), QString("ja"));
+        QCOMPARE(je::resolveInterfaceLocale("", "ja_JP"), QString("ja"));
     }
 };
 

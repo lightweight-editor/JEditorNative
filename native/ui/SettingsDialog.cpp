@@ -1,6 +1,7 @@
 #include "ui/SettingsDialog.h"
 
 #include "core/JsonTranslator.h"
+#include "core/PluginRegistry.h"
 #include "core/Settings.h"
 
 #include <QAction>
@@ -102,6 +103,12 @@ GeneralSettingsPage::GeneralSettingsPage(QWidget* parent)
     language_->addItem(tr("Same as the system"), QString());
     for (const InterfaceLanguage& language : builtInLanguages()) {
         language_->addItem(language.name, language.locale);
+    }
+    // 外掛也能加介面語言 / Plugins can add interface languages too.
+    for (const PluginContribution& translation : PluginRegistry::instance().translations()) {
+        if (language_->findData(translation.locale) < 0) {
+            language_->addItem(translation.name, translation.locale);
+        }
     }
     initialLanguage_ = settings->value(QLatin1StringView(kInterfaceLanguageKey)).toString();
     language_->setCurrentIndex(std::max(0, language_->findData(initialLanguage_)));
