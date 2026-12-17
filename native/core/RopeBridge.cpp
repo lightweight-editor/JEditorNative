@@ -12,6 +12,7 @@
 #include <QProcess>
 #include <QSaveFile>
 #include <QTemporaryDir>
+#include <QThreadPool>
 #include <QtConcurrentRun>
 
 #include <algorithm>
@@ -27,6 +28,18 @@ static QByteArray refactorScript() {
 namespace je {
 
 namespace {
+
+// 每次分析各有 Python 程序。限制並行數量，避免和全域執行緒池的索引互相等待。
+// Each analysis owns a Python process. Bound their number and keep indexing off the same queue.
+class AnalysisPool final : public QThreadPool {
+public:
+    AnalysisPool() { setMaxThreadCount(2); }
+};
+
+QThreadPool* analysisPool() {
+    static AnalysisPool pool;
+    return &pool;
+}
 
 constexpr qsizetype kMaxReply = 16 * 1024 * 1024;
 constexpr int kMaxOperations = 256;
@@ -333,7 +346,9 @@ quint64 RefactorRunner::run(const QString& python, const RefactorRequest& reques
             handler(watcher->result());
         }
     });
-    watcher->setFuture(QtConcurrent::run([python, request, cancel] { return analyze(python, request, *cancel); }));
+    watcher->setFuture(QtConcurrent::run(analysisPool(), [python, request, cancel] {
+        return analyze(python, request, *cancel);
+    }));
     return task;
 }
 

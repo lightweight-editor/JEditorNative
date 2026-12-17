@@ -9,7 +9,11 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QProcess>
+#include <QScopeGuard>
+#include <QSemaphore>
 #include <QSignalSpy>
+#include <QThreadPool>
+#include <QtConcurrentRun>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -84,6 +88,33 @@ private slots:
         QCOMPARE(read(target + "/nested/.hidden"), bytes);
         QVERIFY(je::copyRefactorItem(root.path(), folder + "/nested/.hidden", root.filePath("new/file"), cancel));
         QCOMPARE(read(root.filePath("new/file")), QByteArray("updated"));
+    }
+
+    void analysisDoesNotWaitBehindUnrelatedGlobalPoolWork() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("app.py");
+        write(path, "value: int = 3\n");
+        auto* sharedPool = QThreadPool::globalInstance();
+        const int previous = sharedPool->maxThreadCount();
+        sharedPool->setMaxThreadCount(1);
+        QSemaphore started;
+        QSemaphore release;
+        auto busy = QtConcurrent::run(sharedPool, [&] {
+            started.release();
+            release.acquire();
+        });
+        const auto restore = qScopeGuard([&] {
+            release.release();
+            busy.waitForFinished();
+            sharedPool->setMaxThreadCount(previous);
+        });
+        QVERIFY(started.tryAcquire(1, 3000));
+        je::RefactorRunner runner;
+        std::optional<je::RefactorResult> result;
+        runner.run(python(), {"type_at", dir.path(), path}, &runner,
+                   [&](const je::RefactorResult& lookup) { result = lookup; });
+        QTRY_VERIFY_WITH_TIMEOUT(result.has_value(), 3000);
+        QCOMPARE(result->data.value("type").toString(), QString("int"));
     }
 
     void cancellingAnAnalysisRetiresTheTaskAndSuppressesLateResults() {
