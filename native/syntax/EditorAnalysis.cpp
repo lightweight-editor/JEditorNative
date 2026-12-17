@@ -2,6 +2,7 @@
 
 #include "syntax/LanguageInjection.h"
 #include "syntax/PythonNodes.h"
+#include "syntax/PythonScopes.h"
 #include "syntax/RuleHighlighter.h"
 #include "syntax/Spelling.h"
 
@@ -23,7 +24,12 @@ public:
             return {};
         }
         if (input_.language == "python" && input_.tree) {
-            python();
+            if (input_.methodSeparators) {
+                result_.separators = pythonDefinitionLines(input_.tree.get());
+            }
+            if (input_.spelling || input_.injections) {
+                python();
+            }
         } else if (input_.language == "markdown") {
             markdown();
         } else if (input_.spelling && input_.rules) {

@@ -27,6 +27,7 @@ public:
     static EditorAssist* forView(CodeEditor* view);
     void attach(CodeEditor* view);
     void configure(const EditorViewOptions& options);
+    const QList<int>& separatorLines() const { return result_.separators; }
     void addActions(QMenu& menu, CodeEditor* view, int position);
     void nextTypo(CodeEditor* view, std::function<void(const QString&)> showStatus);
     void editFragment(CodeEditor* view, int position, std::function<void(const QString&)> showStatus);
@@ -68,6 +69,7 @@ private:
     QSet<QString> ignored_;
     bool spelling_ = false;
     bool injections_ = false;
+    bool separators_ = false;
     Phase phase_ = Phase::Idle;
     QTimer delay_;
     QFutureWatcher<EditorAnalysis> worker_;

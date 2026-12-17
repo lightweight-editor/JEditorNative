@@ -2,8 +2,6 @@
 
 #include "core/EditorGuides.h"
 #include "core/Settings.h"
-#include "syntax/PythonScopes.h"
-#include "syntax/SyntaxTree.h"
 #include "ui/Breadcrumbs.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditorAssist.h"
@@ -14,13 +12,12 @@
 #include <QPainter>
 #include <QTextBlock>
 #include <QTextOption>
-#include <QTimer>
+#include <algorithm>
 
 namespace je {
 
 namespace {
 
-constexpr int kSeparatorDelayMs = 400;
 // 空白行的參考線深度要看前後的行：可見範圍外多帶這麼多行 / Blank-line guides look at neighbours this far outside the view.
 constexpr int kGuideContext = 50;
 constexpr int kGuideAlpha = 70;
@@ -30,7 +27,7 @@ constexpr int kMarginAlpha = 110;
 
 EditorDecor::EditorDecor(CodeEditor* editor, EditorLsp* lsp, const RunGutter::Hooks& hooks)
     : QObject(editor), editor_(editor), breadcrumbs_(new Breadcrumbs(editor)),
-      sticky_(new StickyLines(editor, EditorViewOptions::kDefaultStickyLines)), separatorTimer_(new QTimer(this)) {
+      sticky_(new StickyLines(editor, EditorViewOptions::kDefaultStickyLines)), assist_(EditorAssist::forView(editor)) {
     editor_->setBottomPanel(breadcrumbs_);
     editor_->addViewportPainter([this](QPainter& painter, const QRect& exposed) { paintGuides(painter, exposed); }, true);
     if (lsp != nullptr) {
@@ -40,10 +37,6 @@ EditorDecor::EditorDecor(CodeEditor* editor, EditorLsp* lsp, const RunGutter::Ho
     if (editor_->languageId() == "python") {
         runGutter_ = new RunGutter(editor_, hooks);
     }
-    separatorTimer_->setSingleShot(true);
-    separatorTimer_->setInterval(kSeparatorDelayMs);
-    connect(separatorTimer_, &QTimer::timeout, this, &EditorDecor::refreshSeparators);
-    connect(editor_->document(), &QTextDocument::contentsChanged, separatorTimer_, qOverload<>(&QTimer::start));
 }
 
 void EditorDecor::apply(const EditorViewOptions& options) {
@@ -69,15 +62,12 @@ void EditorDecor::apply(const EditorViewOptions& options) {
     if (runGutter_ != nullptr) {
         runGutter_->setEnabled(options.runGutter);
     }
-    refreshSeparators();
     editor_->viewport()->update();
 }
 
-void EditorDecor::refreshSeparators() {
-    const SyntaxTree* tree = editor_->syntaxTree();
-    const bool wanted = options_.methodSeparators && tree != nullptr && tree->tree() != nullptr;
-    separators_ = wanted ? pythonDefinitionLines(tree->tree()) : QList<int>();
-    editor_->viewport()->update();
+const QList<int>& EditorDecor::separatorLines() const {
+    static const QList<int> none;
+    return options_.methodSeparators && assist_ && editor_->isVisible() ? assist_->separatorLines() : none;
 }
 
 void EditorDecor::paintGuides(QPainter& painter, const QRect& exposed) const {
@@ -102,7 +92,7 @@ void EditorDecor::paintGuides(QPainter& painter, const QRect& exposed) const {
     if (options_.indentGuides) {
         paintIndentGuides(painter, left, space);
     }
-    if (!separators_.isEmpty()) {
+    if (!separatorLines().isEmpty()) {
         paintSeparators(painter);
     }
 }
@@ -143,7 +133,11 @@ void EditorDecor::paintIndentGuides(QPainter& painter, qreal left, qreal space) 
 void EditorDecor::paintSeparators(QPainter& painter) const {
     painter.setPen(currentTheme().lineNumber);
     const int width = editor_->viewport()->width();
-    for (const int line : separators_) {
+    const auto& lines = separatorLines();
+    const int first = editor_->firstVisibleBlock().blockNumber();
+    const int last = editor_->cursorForPosition(editor_->viewport()->rect().bottomLeft()).blockNumber();
+    for (auto it = std::lower_bound(lines.cbegin(), lines.cend(), first); it != lines.cend() && *it <= last; ++it) {
+        const int line = *it;
         const QTextBlock block = editor_->document()->findBlockByNumber(line);
         if (line == 0 || !block.isValid() || !block.isVisible()) {
             continue;

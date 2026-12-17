@@ -13,6 +13,7 @@
 #include "syntax/SyntaxTree.h"
 #include "syntax/RuleHighlighter.h"
 #include "syntax/TreeSitterHighlighter.h"
+#include "ui/CodeVisionLayout.h"
 #include "ui/FoldingController.h"
 #include "ui/LargeFileEditor.h"
 #include "ui/MultiCursor.h"
@@ -115,6 +116,7 @@ QTextEdit::ExtraSelection underline(QTextDocument* document, int start, int end,
 
 CodeEditor::CodeEditor(QWidget* parent)
     : QPlainTextEdit(parent), lineNumberArea_(new LineNumberArea(this)), mirror_(new DocumentMirror(document(), this)) {
+    document()->setDocumentLayout(new CodeVisionLayout(document()));
     initialize();
 }
 
@@ -998,6 +1000,9 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
     const int numbersRight = width - runColumnWidth_;
     while (block.isValid() && top <= event->rect().bottom()) {
         if (block.isVisible() && bottom >= event->rect().top()) {
+            if (block.layout()->lineCount() > 0) {
+                top += qRound(block.layout()->lineAt(0).position().y());
+            }
             if (block.blockNumber() < annotations_.size()) {
                 painter.setPen(theme.mutedForeground);
                 painter.drawText(kBreakpointMargin, top, annotationWidth_, fontMetrics().height(), Qt::AlignLeft,
@@ -1683,7 +1688,8 @@ void CodeEditor::paintFoldPlaceholders(QPainter& painter) {
         }
         // 「…」放在摺起那一行的文字後面，像 PyCharm / The "…" sits after the folded line's text, as in PyCharm.
         const qreal x = bounds.left() + block.layout()->lineAt(0).naturalTextWidth() + kPlaceholderGap;
-        const QRectF box(x, bounds.top(), fontMetrics().horizontalAdvance(text) + 2 * kPlaceholderPadding,
+        const qreal y = bounds.top() + block.layout()->lineAt(0).position().y();
+        const QRectF box(x, y, fontMetrics().horizontalAdvance(text) + 2 * kPlaceholderPadding,
                          fontMetrics().height());
         painter.setPen(Qt::NoPen);
         painter.setBrush(darkTheme().matchingBracket);

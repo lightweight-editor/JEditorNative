@@ -10,12 +10,12 @@
 #include <memory>
 
 class QPainter;
-class QTimer;
 
 namespace je {
 
 class Breadcrumbs;
 class CodeEditor;
+class EditorAssist;
 class EditorLsp;
 class InlayHintsController;
 class StickyLines;
@@ -36,13 +36,12 @@ public:
     StickyLines* stickyLines() const { return sticky_; }
     InlayHintsController* inlayHints() const { return inlay_; }
     RunGutter* runGutter() const { return runGutter_; }
-    const QList<int>& separatorLines() const { return separators_; }
+    const QList<int>& separatorLines() const;
 
 private:
     void paintGuides(QPainter& painter, const QRect& exposed) const;
     void paintIndentGuides(QPainter& painter, qreal left, qreal space) const;
     void paintSeparators(QPainter& painter) const;
-    void refreshSeparators();
 
     CodeEditor* editor_;
     EditorViewOptions options_;
@@ -50,8 +49,7 @@ private:
     StickyLines* sticky_;
     InlayHintsController* inlay_ = nullptr;
     RunGutter* runGutter_ = nullptr;
-    QTimer* separatorTimer_;
-    QList<int> separators_;
+    EditorAssist* assist_;
 };
 
 /// 所有編輯器的視覺輔助與它們共用的選項（Settings › Editor 與 View 選單）。

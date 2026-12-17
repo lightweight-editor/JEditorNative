@@ -36,6 +36,7 @@ struct AnalysisSnapshot {
     QSet<QString> accepted;
     bool spelling = true;
     bool injections = true;
+    bool methodSeparators = false;
     QList<LanguageDefinition> languages;
 };
 
@@ -43,6 +44,7 @@ struct EditorAnalysis {
     static constexpr int kMaxIssues = 100;
     static constexpr int kMaxFragments = 256;
     static constexpr int kMaxTokens = 512;
+    QList<int> separators;
     QList<SpellingIssue> issues;
     QList<EmbeddedCode> fragments;
     QList<HighlightSpan> tokens;

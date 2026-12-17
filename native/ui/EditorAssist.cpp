@@ -63,7 +63,9 @@ void EditorAssist::attach(CodeEditor* view) {
 
 void EditorAssist::configure(const EditorViewOptions& options) {
     const QSet<QString> accepted(options.acceptedWords.cbegin(), options.acceptedWords.cend());
-    if (spelling_ != options.spelling || injections_ != options.injections || accepted != accepted_) {
+    if (spelling_ != options.spelling || injections_ != options.injections || accepted != accepted_
+        || separators_ != options.methodSeparators) {
+        separators_ = options.methodSeparators;
         injections_ = options.injections;
         spelling_ = options.spelling;
         accepted_ = accepted;
@@ -77,7 +79,8 @@ EditorAssist::Stamp EditorAssist::stamp() const {
 
 bool EditorAssist::available() const {
     const auto language = primary_->languageId();
-    const bool enabled = spelling_ || (injections_ && (language == "python" || language == "markdown"));
+    const bool enabled = spelling_ || (injections_ && (language == "python" || language == "markdown"))
+                         || (separators_ && language == "python");
     return enabled && !visible_.isEmpty() && !primary_->isLargeFile() && !primary_->isLoading()
            && !primary_->isPaged() && primary_->currentText().size() <= AnalysisSnapshot::kMaxChars;
 }
@@ -157,6 +160,7 @@ void EditorAssist::start() {
     input.accepted = accepted_ | ignored_;
     input.spelling = spelling_;
     input.injections = injections_;
+    input.methodSeparators = separators_;
     if (injections_ && (input.language == "python" || input.language == "markdown")) {
         input.languages = LanguageRegistry::instance().languages();
     }
@@ -206,6 +210,9 @@ void EditorAssist::apply(CodeEditor* view) const {
         selections.append({cursor, format});
     }
     view->setHighlightLayer(CodeEditor::HighlightLayer::Assistance, selections);
+    if (separators_) {
+        view->viewport()->update();
+    }
 }
 
 bool EditorAssist::contextMenu(CodeEditor* view, QEvent* event) {

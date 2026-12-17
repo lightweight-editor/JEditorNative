@@ -114,7 +114,8 @@ void InlayHintsController::paint(QPainter& painter) const {
             continue;
         }
         const qreal x = bounds.left() + block.layout()->lineAt(0).naturalTextWidth() + kHintGap;
-        const QRectF box(x, bounds.top() + 1, metrics.horizontalAdvance(it.value()) + 2 * kHintPadding,
+        const qreal y = bounds.top() + block.layout()->lineAt(0).position().y();
+        const QRectF box(x, y + 1, metrics.horizontalAdvance(it.value()) + 2 * kHintPadding,
                          editor_->fontMetrics().height() - 2);
         painter.setPen(Qt::NoPen);
         painter.setBrush(theme.currentLine);
