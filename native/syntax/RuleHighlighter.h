@@ -15,6 +15,7 @@
 namespace je {
 
 class DocumentMirror;
+class SyntaxTree;
 struct LanguageDefinition;
 
 /// 編譯好的正規表示式上色規則，同一種語言的所有分頁共用一份。
@@ -80,7 +81,7 @@ class RuleHighlighter : public QSyntaxHighlighter {
 
 public:
     RuleHighlighter(QTextDocument* document, DocumentMirror* mirror, const LanguageDefinition& language,
-                    const TokenFormats& formats);
+                    const TokenFormats& formats, SyntaxTree* pluginTree = nullptr);
     ~RuleHighlighter() override;
 
     void setFormats(const TokenFormats& formats);

@@ -4,12 +4,17 @@
 #include "core/LanguageRegistry.h"
 #include "core/PluginFiles.h"
 #include "syntax/DocumentMirror.h"
+#include "syntax/PluginSyntax.h"
+#include "syntax/SyntaxTree.h"
 #include "syntax/TextMate.h"
 
 #include <QCryptographicHash>
+#include <QDateTime>
 #include <QDeadlineTimer>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QFutureWatcher>
+#include <QPointer>
 #include <QJsonDocument>
 #include <QMutex>
 #include <QTextBlock>
@@ -31,7 +36,8 @@ constexpr int kPaintBlocks = 192;
 
 using TextMate = std::shared_ptr<const TextMateGrammar>;
 using Native = std::shared_ptr<const HighlightRules>;
-using Program = std::variant<TextMate, Native>;
+using TreeSitter = std::shared_ptr<const PluginSyntax>;
+using Program = std::variant<TextMate, Native, TreeSitter>;
 using SharedProgram = std::shared_ptr<const Program>;
 
 struct ProgramCache {
@@ -47,12 +53,14 @@ std::shared_ptr<ProgramCache> sharedCache() {
 struct Source {
     TextMateGrammarSpec grammar;
     QJsonObject rules;
+    std::optional<PluginSyntaxSource> plugin = {};
     std::shared_ptr<ProgramCache> cache = sharedCache();
 };
 
 struct Scan {
     SharedProgram program;
     LexicalStyles styles;
+    std::shared_ptr<const TSTree> tree = {};
 };
 
 QThreadPool* syntaxWorkers() {
@@ -66,6 +74,13 @@ QThreadPool* syntaxWorkers() {
     return &pool;
 }
 
+void addPluginKey(QCryptographicHash& hash, const PluginSyntaxSource& plugin) {
+    const auto& grammar = plugin.grammar;
+    const auto bytes = QJsonArray{plugin.pluginId, plugin.languageId, grammar.library, grammar.symbol, grammar.highlights,
+                                  QFileInfo(grammar.highlights).lastModified().toMSecsSinceEpoch()};
+    hash.addData(QJsonDocument(bytes).toJson(QJsonDocument::Compact));
+}
+
 SharedProgram compile(const Source& source, const std::atomic_bool& token) {
     QByteArray bytes;
     if (!source.grammar.file.isEmpty()) {
@@ -76,6 +91,9 @@ SharedProgram compile(const Source& source, const std::atomic_bool& token) {
         return {};
     }
     QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (source.plugin) {
+        addPluginKey(hash, *source.plugin);
+    }
     hash.addData(bytes);
     hash.addData(QJsonDocument(source.rules).toJson(QJsonDocument::Compact));
     const auto digest = hash.result();
@@ -91,20 +109,38 @@ SharedProgram compile(const Source& source, const std::atomic_bool& token) {
         return {};
     }
     programs.removeIf([](auto it) { return it.value().expired(); });
+    guard.unlock();
     SharedProgram result;
-    if (!bytes.isEmpty()) {
+    if (source.plugin) {
+        if (auto grammar = PluginSyntax::load(*source.plugin, token)) {
+            result = std::make_shared<Program>(std::move(grammar));
+        }
+    }
+    if (!result && !bytes.isEmpty()) {
         if (auto grammar = TextMateGrammar::compile(bytes, nullptr, &token)) {
             result = std::make_shared<Program>(std::move(grammar));
         }
     }
-    if (!result && !source.rules.isEmpty() && !token.load()) {
+    if (token.load()) {
+        return {};
+    }
+    if (!result) {
+        // 失敗時保留空規則，避免使用者每次輸入都再次呼叫錯誤的外掛入口。
+        // Cache even an empty fallback so edits do not repeatedly invoke a failing native plugin.
         result = std::make_shared<Program>(HighlightRules::compile(source.rules, nullptr));
+    }
+    guard.relock();
+    if (auto found = programs.value(digest).lock()) {
+        return found;
     }
     programs.insert(digest, result);
     return result;
 }
 
 LexicalStyles colourRules(const HighlightRules& rules, const QString& text, const std::atomic_bool& token) {
+    if (rules.isEmpty()) {
+        return {};
+    }
     const QDeadlineTimer deadline(kMaxLexicalMs);
     const auto stopped = [&] { return token.load() || deadline.hasExpired(); };
     LexicalStyles styles(text.size(), TokenStyle::None);
@@ -136,6 +172,10 @@ Scan colour(SharedProgram program, const Source& source, const QString& text, co
     if (!program || token.load()) {
         return {};
     }
+    if (const auto* plugin = std::get_if<TreeSitter>(program.get())) {
+        auto snapshot = (*plugin)->scan(text, token);
+        return {program, std::move(snapshot.styles), std::move(snapshot.tree)};
+    }
     if (const auto* grammar = std::get_if<TextMate>(program.get())) {
         return {program, (*grammar)->highlight(text, token)};
     }
@@ -145,13 +185,20 @@ Scan colour(SharedProgram program, const Source& source, const QString& text, co
 }  // namespace
 
 struct RuleHighlighter::State {
-    State(DocumentMirror* snapshot, const LanguageDefinition& language)
-        : mirror(snapshot), source{language.textMate, language.highlight} {
+    State(DocumentMirror* snapshot, const LanguageDefinition& language, SyntaxTree* tree)
+        : mirror(snapshot), pluginTree(tree), source{language.textMate, language.highlight} {
+        if (tree) {
+            const auto* plugin = PluginRegistry::instance().plugin(language.pluginId);
+            if (plugin && !plugin->builtIn) {
+                source.plugin = PluginSyntaxSource{plugin->id, plugin->directory, language.id, language.treeSitter};
+            }
+        }
         debounce.setSingleShot(true);
         paint.setSingleShot(true);
     }
 
     DocumentMirror* mirror;
+    QPointer<SyntaxTree> pluginTree;
     Source source;
     QTimer debounce;
     QTimer paint;
@@ -162,8 +209,8 @@ struct RuleHighlighter::State {
 };
 
 RuleHighlighter::RuleHighlighter(QTextDocument* document, DocumentMirror* mirror, const LanguageDefinition& language,
-                                 const TokenFormats& formats)
-    : QSyntaxHighlighter(document), state_(std::make_unique<State>(mirror, language)), formats_(formats) {
+                                 const TokenFormats& formats, SyntaxTree* pluginTree)
+    : QSyntaxHighlighter(document), state_(std::make_unique<State>(mirror, language, pluginTree)), formats_(formats) {
     connect(mirror, &DocumentMirror::changed, this, &RuleHighlighter::edited);
     connect(mirror, &DocumentMirror::reset, this, &RuleHighlighter::edited);
     connect(&state_->debounce, &QTimer::timeout, this, &RuleHighlighter::scan);
@@ -210,12 +257,18 @@ void RuleHighlighter::scan() {
         if (!token->load()) {
             state_->result = watcher->future().takeResult();
             state_->revision = revision;
+            if (state_->pluginTree) {
+                state_->pluginTree->publish(std::move(state_->result.tree), revision);
+            }
             state_->nextBlock = 0;
             state_->paint.start(0);
         }
     });
-    watcher->setFuture(QtConcurrent::run(syntaxWorkers(), [program = state_->result.program, source = state_->source,
-                                                         text = state_->mirror->text(), token] {
+    // 首次載入 DLL 與安裝、移除互斥。後續重新剖析走一般語法工作佇列。
+    // Serialize first DLL access with plugin installation. Subsequent parses use the syntax workers.
+    auto* pool = state_->source.plugin && !state_->result.program ? pluginFilePool() : syntaxWorkers();
+    watcher->setFuture(QtConcurrent::run(pool, [program = state_->result.program, source = state_->source,
+                                               text = state_->mirror->text(), token] {
         return colour(program, source, text, *token);
     }));
 }

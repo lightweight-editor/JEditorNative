@@ -5,6 +5,8 @@
 #include <QObject>
 #include <QString>
 
+#include <memory>
+
 struct TSLanguage;
 struct TSParser;
 struct TSTree;
@@ -13,8 +15,8 @@ namespace je {
 
 class HighlightQuery;
 
-/// 某語言的 Tree-sitter 文法與高亮查詢，不支援時回傳空指標。
-/// The Tree-sitter grammar and highlight query for a language, or null when it is not supported.
+/// 同步提供內建語法。原生外掛只有在開啟相符的檔案時才由工作執行緒載入。
+/// Synchronous access to built-in grammars. A worker loads native plugins only for matching files.
 const TSLanguage* grammarFor(const QString& languageId);
 const HighlightQuery* highlightQueryFor(const QString& languageId);
 
@@ -33,13 +35,15 @@ public:
     /// 超過這個長度的文件不解析，只顯示純文字 / Documents longer than this are not parsed.
     static constexpr int kMaxParsedLength = 8 * 1024 * 1024;
 
+    /// 傳入空文法時只接受背景剖析的快照 / A null language selects worker-published snapshots.
     SyntaxTree(DocumentMirror* mirror, const TSLanguage* language, QObject* parent = nullptr);
     ~SyntaxTree() override;
 
     SyntaxTree(const SyntaxTree&) = delete;
     SyntaxTree& operator=(const SyntaxTree&) = delete;
 
-    const TSTree* tree() const { return tree_; }
+    const TSTree* tree() const;
+    void publish(std::shared_ptr<const TSTree> snapshot, int revision);
     const QString& text() const { return mirror_->text(); }
 
 signals:
@@ -54,6 +58,8 @@ private:
     DocumentMirror* mirror_;
     TSParser* parser_;
     TSTree* tree_ = nullptr;
+    std::shared_ptr<const TSTree> snapshot_;
+    int snapshotRevision_ = -1;
 };
 
 }  // namespace je

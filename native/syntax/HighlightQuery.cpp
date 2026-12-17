@@ -147,7 +147,8 @@ void HighlightQuery::loadPredicates() {
             }
             if ((name == "match?" || name == "not-match?") && !arguments.isEmpty()) {
                 predicate.kind = name == "match?" ? Predicate::Kind::Match : Predicate::Kind::NotMatch;
-                predicate.regex = QRegularExpression(arguments.first());
+                const auto limits = QStringLiteral("(*LIMIT_MATCH=30000)(*LIMIT_DEPTH=256)(*LIMIT_HEAP=1024)");
+                predicate.regex = QRegularExpression(limits + arguments.first());
             } else if ((name == "eq?" || name == "not-eq?") && !arguments.isEmpty()) {
                 predicate.kind = name == "eq?" ? Predicate::Kind::Eq : Predicate::Kind::NotEq;
                 predicate.literal = arguments.first();
@@ -197,18 +198,30 @@ bool HighlightQuery::predicatesHold(std::uint32_t pattern, const void* matchPoin
     return true;
 }
 
-std::vector<HighlightSpan> HighlightQuery::spans(const TSTree* tree, const QString& text, int start, int end) const {
+std::vector<HighlightSpan> HighlightQuery::spans(const TSTree* tree, const QString& text, int start, int end,
+                                                   const std::function<bool()>& stopped) const {
     std::vector<HighlightSpan> result;
     if (tree == nullptr || start >= end) {
         return result;
     }
     TSQueryCursor* cursor = ts_query_cursor_new();
     ts_query_cursor_set_byte_range(cursor, static_cast<std::uint32_t>(start) * 2, static_cast<std::uint32_t>(end) * 2);
-    ts_query_cursor_exec(cursor, query_, ts_tree_root_node(tree));
+    auto shouldStop = [&stopped] { return stopped && stopped(); };
+    TSQueryCursorOptions options{&shouldStop, [](TSQueryCursorState* state) {
+        return (*static_cast<decltype(shouldStop)*>(state->payload))();
+    }};
+    if (stopped) {
+        ts_query_cursor_set_match_limit(cursor, 512);
+        ts_query_cursor_exec_with_options(cursor, query_, ts_tree_root_node(tree), &options);
+    } else {
+        ts_query_cursor_exec(cursor, query_, ts_tree_root_node(tree));
+    }
     std::vector<OrderedSpan> ordered;
     TSQueryMatch match;
     std::uint32_t captureIndex = 0;
-    while (ts_query_cursor_next_capture(cursor, &match, &captureIndex)) {
+    constexpr std::size_t kMaxWorkerSpans = 65536;
+    while ((!stopped || (ordered.size() < kMaxWorkerSpans && !shouldStop()))
+           && ts_query_cursor_next_capture(cursor, &match, &captureIndex)) {
         const TSQueryCapture& capture = match.captures[captureIndex];
         const TokenStyle style = captureStyles_[capture.index];
         if (style == TokenStyle::None || !predicatesHold(match.pattern_index, &match, text)) {

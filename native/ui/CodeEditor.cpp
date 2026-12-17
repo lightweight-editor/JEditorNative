@@ -647,8 +647,16 @@ void CodeEditor::setupSyntax() {
         return;
     }
     const auto* language = LanguageRegistry::instance().byId(languageId_);
-    if (language && (!language->highlight.isEmpty() || !language->textMate.file.isEmpty())) {
-        highlighter_ = new RuleHighlighter(document(), mirror_, *language, currentTheme().tokens);
+    if (language && !language->treeSitter.isEmpty() && !filePath_.isEmpty()
+        && languageIdForPath(filePath_) == languageId_) {
+        const auto* plugin = PluginRegistry::instance().plugin(language->pluginId);
+        if (plugin && !plugin->builtIn) {
+            syntaxTree_ = new SyntaxTree(mirror_, nullptr, this);
+            connect(syntaxTree_, &SyntaxTree::rangeInvalidated, this, [this] { folding_->scheduleUpdate(); });
+        }
+    }
+    if (language && (syntaxTree_ || !language->highlight.isEmpty() || !language->textMate.file.isEmpty())) {
+        highlighter_ = new RuleHighlighter(document(), mirror_, *language, currentTheme().tokens, syntaxTree_);
     }
     folding_->scheduleUpdate();
     syncViews();

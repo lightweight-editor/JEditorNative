@@ -94,6 +94,31 @@ jeditor_add_test(test_plugins jeditor_syntax)
 jeditor_add_test(test_textmate jeditor_syntax)
 jeditor_add_test(test_textmate_editor jeditor_ui)
 jeditor_add_test(test_textmate_import jeditor_ui)
+
+# 測試自己的 DLL 只提供靜態測試文法，記錄它在哪條執行緒首次被呼叫。
+# A private fixture exports the test grammar and records the thread that loaded it.
+set(_grammar_profile "${CMAKE_CURRENT_BINARY_DIR}/grammar-profile/$<CONFIG>")
+set(_grammar_plugin "${_grammar_profile}/plugins/worker")
+add_library(je_test_grammar MODULE plugin_grammar_fixture.cpp)
+target_link_libraries(je_test_grammar PRIVATE Qt6::Core tree_sitter_python)
+set_target_properties(je_test_grammar PROPERTIES
+    LIBRARY_OUTPUT_DIRECTORY "${_grammar_plugin}" RUNTIME_OUTPUT_DIRECTORY "${_grammar_plugin}")
+file(GENERATE OUTPUT "${_grammar_plugin}/plugin.json" CONTENT [=[
+{"id":"worker","name":"Grammar fixture","languages":[
+  {"id":"worker","extensions":["worker"],
+   "treeSitter":{"library":"$<TARGET_FILE_NAME:je_test_grammar>","symbol":"tree_sitter_worker_fixture","highlights":"ok.scm"},
+   "highlight":{"rules":[{"match":"[0-9]+","style":"number"}]}},
+  {"id":"noquery","extensions":["noquery"],
+   "treeSitter":{"library":"$<TARGET_FILE_NAME:je_test_grammar>","symbol":"tree_sitter_worker_fixture","highlights":"missing.scm"},
+   "highlight":{"rules":[{"match":"[0-9]+","style":"number"}]}}
+]}
+]=])
+file(GENERATE OUTPUT "${_grammar_plugin}/ok.scm" CONTENT "(identifier) @function\n(integer) @number\n")
+jeditor_add_test(test_plugin_syntax jeditor_ui)
+add_dependencies(test_plugin_syntax je_test_grammar)
+set_tests_properties(test_plugin_syntax PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_CONFIG_DIR=${_grammar_profile}")
+
 jeditor_add_test(test_code_editor jeditor_ui)
 # 需要真正的語言伺服器；專案 .venv 裡有就用，否則跳過
 # Needs a real language server: the project's .venv is used when it has one; otherwise skipped.

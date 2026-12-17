@@ -119,6 +119,7 @@ add_library(jeditor_syntax STATIC
     syntax/LanguageInjection.cpp
     syntax/Spelling.cpp
     syntax/SyntaxTree.cpp
+    syntax/PluginSyntax.cpp
     syntax/HighlightQuery.cpp
     syntax/TreeSitterHighlighter.cpp
     syntax/RuleHighlighter.cpp

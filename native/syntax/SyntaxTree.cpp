@@ -2,11 +2,7 @@
 
 #include "syntax/HighlightQuery.h"
 
-#include "core/LanguageRegistry.h"
-
 #include <QByteArray>
-#include <QFile>
-#include <QHash>
 #include <QLibrary>
 #include <QLoggingCategory>
 
@@ -38,14 +34,14 @@ std::uint32_t toByte(qsizetype position) {
 const TSLanguage* loadGrammarLibrary(const QString& libraryPath, const QString& symbol, QString* error) {
     // 文法 DLL 載入後一直留著：TSLanguage 指標指向它的靜態資料
     // A grammar DLL stays loaded: the TSLanguage pointer points into its static data.
-    auto* library = new QLibrary(libraryPath);
+    QLibrary library(libraryPath);
+    library.setLoadHints(QLibrary::PreventUnloadHint);
     using LanguageFunction = const TSLanguage* (*)();
-    const auto function = reinterpret_cast<LanguageFunction>(library->resolve(symbol.toLatin1().constData()));
+    const auto function = reinterpret_cast<LanguageFunction>(library.resolve(symbol.toLatin1().constData()));
     if (function == nullptr) {
         if (error != nullptr) {
-            *error = library->errorString();
+            *error = library.errorString();
         }
-        delete library;
         return nullptr;
     }
     const TSLanguage* language = function();
@@ -66,37 +62,6 @@ const TSLanguage* loadGrammarLibrary(const QString& libraryPath, const QString& 
 
 namespace {
 
-// 外掛文法與它的查詢，依語言快取；載入失敗也記下，不會每開一個分頁就重試
-// Plugin grammars and their queries, cached per language; failures are cached too, so a failing
-// grammar is not retried for every tab.
-struct PluginGrammar {
-    const TSLanguage* language = nullptr;
-    std::unique_ptr<HighlightQuery> query;
-};
-
-const PluginGrammar& pluginGrammar(const QString& languageId) {
-    static QHash<QString, std::shared_ptr<PluginGrammar>> cache;
-    auto it = cache.find(languageId);
-    if (it != cache.end()) {
-        return **it;
-    }
-    auto grammar = std::make_shared<PluginGrammar>();
-    const LanguageDefinition* definition = LanguageRegistry::instance().byId(languageId);
-    if (definition != nullptr && !definition->treeSitter.isEmpty()) {
-        QString error;
-        grammar->language = loadGrammarLibrary(definition->treeSitter.library, definition->treeSitter.symbol, &error);
-        QFile queryFile(definition->treeSitter.highlights);
-        if (grammar->language != nullptr && queryFile.open(QIODevice::ReadOnly)) {
-            grammar->query = HighlightQuery::create(grammar->language, queryFile.readAll(), &error);
-        }
-        if (grammar->language == nullptr || !grammar->query) {
-            qCWarning(lcSyntax, "Grammar for %s unavailable: %s", qUtf8Printable(languageId), qUtf8Printable(error));
-            grammar->language = nullptr;
-        }
-    }
-    return **cache.insert(languageId, grammar);
-}
-
 const HighlightQuery* pythonQuery() {
     // 查詢只編譯一次，所有 Python 分頁共用
     // Compiled once and shared by every Python tab.
@@ -116,21 +81,18 @@ const HighlightQuery* pythonQuery() {
 }  // namespace
 
 const TSLanguage* grammarFor(const QString& languageId) {
-    if (languageId == "python") {
-        return tree_sitter_python();
-    }
-    return languageId.isEmpty() ? nullptr : pluginGrammar(languageId).language;
+    return languageId == QStringLiteral("python") ? tree_sitter_python() : nullptr;
 }
 
 const HighlightQuery* highlightQueryFor(const QString& languageId) {
-    if (languageId == "python") {
-        return pythonQuery();
-    }
-    return languageId.isEmpty() ? nullptr : pluginGrammar(languageId).query.get();
+    return languageId == QStringLiteral("python") ? pythonQuery() : nullptr;
 }
 
 SyntaxTree::SyntaxTree(DocumentMirror* mirror, const TSLanguage* language, QObject* parent)
-    : QObject(parent), mirror_(mirror), parser_(ts_parser_new()) {
+    : QObject(parent), mirror_(mirror), parser_(language ? ts_parser_new() : nullptr) {
+    if (!parser_) {
+        return;
+    }
     ts_parser_set_language(parser_, language);
     connect(mirror_, &DocumentMirror::changed, this, &SyntaxTree::onChanged);
     connect(mirror_, &DocumentMirror::reset, this, &SyntaxTree::reparseAll);
@@ -141,7 +103,24 @@ SyntaxTree::~SyntaxTree() {
     if (tree_ != nullptr) {
         ts_tree_delete(tree_);
     }
-    ts_parser_delete(parser_);
+    if (parser_) {
+        ts_parser_delete(parser_);
+    }
+}
+
+const TSTree* SyntaxTree::tree() const {
+    if (parser_) {
+        return tree_;
+    }
+    return snapshotRevision_ == mirror_->revision() ? snapshot_.get() : nullptr;
+}
+
+void SyntaxTree::publish(std::shared_ptr<const TSTree> snapshot, int revision) {
+    if (!parser_ && revision == mirror_->revision()) {
+        snapshot_ = std::move(snapshot);
+        snapshotRevision_ = revision;
+        emit rangeInvalidated(0, static_cast<int>(mirror_->text().size()));
+    }
 }
 
 TSTree* SyntaxTree::parse(const TSTree* oldTree) const {

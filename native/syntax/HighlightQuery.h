@@ -7,6 +7,7 @@
 #include <QStringView>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -63,7 +64,8 @@ public:
 
     /// [start, end) 範圍內的上色片段，依出現順序；後面的片段覆蓋前面的。
     /// The spans inside [start, end), in order; a later span overrides an earlier one.
-    std::vector<HighlightSpan> spans(const TSTree* tree, const QString& text, int start, int end) const;
+    std::vector<HighlightSpan> spans(const TSTree* tree, const QString& text, int start, int end,
+                                     const std::function<bool()>& stopped = {}) const;
 
 private:
     struct Predicate {
