@@ -23,6 +23,9 @@ QProcessEnvironment gitEnvironment(GitRepository::Lane lane) {
     // 缺少帳密時直接失敗，不要在看不見的終端機上等輸入
     // Fail when a credential is missing instead of waiting for input on a terminal nobody sees.
     environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+    // 「繼續變基」等命令不要開編輯器等人存檔，直接用現成的訊息
+    // Commands such as rebase --continue must not open an editor and wait; the prepared message is used.
+    environment.insert(QStringLiteral("GIT_EDITOR"), QStringLiteral("true"));
     if (lane == GitRepository::Lane::Read) {
         // 查狀態時不搶索引鎖，使用者同時在終端機下的 git 指令才不會失敗
         // Status reads take no index lock, so a git command the user runs meanwhile does not fail.

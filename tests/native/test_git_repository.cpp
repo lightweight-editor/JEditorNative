@@ -80,6 +80,42 @@ private slots:
         QVERIFY(repository.status().files[0].untracked);
     }
 
+    // Commit 面板用的命令組合：路徑由標準輸入以 NUL 分隔傳入，只提交勾選的檔案，再還原另一個
+    // The Commit panel's command sequence: paths come NUL-separated on standard input, only the ticked
+    // files are committed, and another one is rolled back.
+    void partialCommitAndRollbackThroughPathspecFiles() {
+        QTemporaryDir dir;
+        const QString root = dir.path();
+        QVERIFY(runGit(root, {"init", "-q", "-b", "main"}));
+        QVERIFY(runGit(root, {"config", "user.name", "Test"}));
+        QVERIFY(runGit(root, {"config", "user.email", "test@example.invalid"}));
+        QVERIFY(runGit(root, {"config", "commit.gpgsign", "false"}));
+        writeFile(QDir(root).filePath("a.txt"), "a\n");
+        writeFile(QDir(root).filePath("b.txt"), "b\n");
+        QVERIFY(runGit(root, {"add", "."}));
+        QVERIFY(runGit(root, {"commit", "-q", "-m", "first"}));
+        writeFile(QDir(root).filePath("a.txt"), "a2\n");
+        writeFile(QDir(root).filePath("b.txt"), "b2\n");
+        writeFile(QDir(root).filePath("new file.txt"), "n\n");
+
+        je::GitRepository repository;
+        repository.setProjectRoot(root);
+        QTRY_VERIFY_WITH_TIMEOUT(repository.status().files.size() == 3, kGitTimeoutMs);
+        const QByteArray paths("a.txt\0new file.txt\0", sizeof("a.txt\0new file.txt\0") - 1);
+        const QStringList pathspec{"--pathspec-from-file=-", "--pathspec-file-nul"};
+        int finished = 0;
+        repository.runCommand("Add", QStringList{"add", "-A"} + pathspec, paths, [&](bool ok) { finished += ok ? 1 : 0; });
+        repository.runCommand("Commit", QStringList{"commit", "-m", "partial"} + pathspec, paths,
+                              [&](bool ok) { finished += ok ? 1 : 0; });
+        repository.runCommand("Rollback", QStringList{"restore", "--source=HEAD", "--staged", "--worktree"} + pathspec,
+                              QByteArray("b.txt", 5).append('\0'), [&](bool ok) { finished += ok ? 1 : 0; });
+        QTRY_COMPARE_WITH_TIMEOUT(finished, 3, kGitTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(repository.status().files.isEmpty(), kGitTimeoutMs);
+        QFile b(QDir(root).filePath("b.txt"));
+        QVERIFY(b.open(QIODevice::ReadOnly));
+        QCOMPARE(b.readAll().trimmed(), QByteArray("b"));
+    }
+
     void aFolderOutsideAnyRepositoryIsNotValid() {
         QTemporaryDir dir;
         je::GitRepository repository;

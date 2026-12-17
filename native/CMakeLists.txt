@@ -52,6 +52,10 @@ add_library(jeditor_ui STATIC
     ui/SearchPanel.cpp
     ui/LocationsPanel.cpp
     ui/LspManager.cpp
+    ui/EditorGit.cpp
+    ui/DiffView.cpp
+    ui/CommitPanel.cpp
+    ui/GitIntegration.cpp
     ui/MainWindow.cpp
     app/Application.cpp
 )

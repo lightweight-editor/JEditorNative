@@ -8,6 +8,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/EditorLsp.h"
 #include "ui/FindBar.h"
+#include "ui/GitIntegration.h"
 #include "ui/LocationsPanel.h"
 #include "ui/LspManager.h"
 #include "ui/ProblemsPanel.h"
@@ -137,6 +138,12 @@ void MainWindow::createDocks() {
     connect(run_, &RunPanel::locationActivated, this, open);
     connect(search_, &SearchPanel::locationActivated, this, open);
     connect(usages_, &LocationsPanel::locationActivated, this, open);
+
+    git_ = new GitIntegration(this, projectDock_,
+                              {[this] { return currentEditor(); }, [this] { return editors(); },
+                               [this](const QString& path) { openFile(path); }, [this] { return saveAll(); }});
+    connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
+    connect(git_, &GitIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
 }
 
 QAction* MainWindow::addAction(QMenu* menu, const QString& text, const QKeySequence& shortcut,
@@ -170,6 +177,7 @@ void MainWindow::createMenus() {
     createNavigateMenu();
     createCodeMenus();
     createRunMenu();
+    git_->createMenu(menuBar());
     createViewMenu();
     createHelpMenu();
 }
@@ -292,6 +300,7 @@ void MainWindow::createStatusBar() {
     serverLabel_ = new QLabel(this);
     problemsLabel_ = new QLabel(this);
     memoryLabel_ = new QLabel(this);
+    statusBar()->addPermanentWidget(git_->statusWidget());
     statusBar()->addPermanentWidget(serverLabel_);
     statusBar()->addPermanentWidget(problemsLabel_);
     statusBar()->addPermanentWidget(positionLabel_);
@@ -349,6 +358,7 @@ void MainWindow::openProject(const QString& root) {
     QDir::setCurrent(projectRoot_);
     lsp_->setProjectRoot(projectRoot_);
     fileIndex_->rebuild(projectRoot_);
+    git_->setProjectRoot(projectRoot_);
     // 檔案系統模型用到時才建立；它自己在背景執行緒讀目錄
     // The file system model is built when first needed; it reads directories on its own thread.
     if (fileModel_ == nullptr) {
@@ -416,6 +426,7 @@ CodeEditor* MainWindow::openFile(const QString& path) {
         return nullptr;
     }
     auto* lsp = new EditorLsp(editor, lsp_);
+    git_->attachEditor(editor);
     connect(lsp, &EditorLsp::locationRequested, this, &MainWindow::openLocation);
     connect(lsp, &EditorLsp::usagesFound, this, &MainWindow::showUsages);
     connect(lsp, &EditorLsp::workspaceEditRequested, this, &MainWindow::applyWorkspaceEdit);
