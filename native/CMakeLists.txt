@@ -116,6 +116,7 @@ add_library(jeditor_syntax STATIC
     syntax/PythonEditing.cpp
     syntax/SyntaxOutline.cpp
     syntax/SyntaxNavigation.cpp
+    syntax/PythonRelations.cpp
     syntax/SyntaxSelection.cpp
 )
 target_include_directories(jeditor_syntax PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
