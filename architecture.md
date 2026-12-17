@@ -79,6 +79,11 @@ on a coalescing timer.
 in `AdaptiveStyle` (icon, toolbar, tab, indicator and scroll bar sizes derived from the UI font) and
 the fonts; widgets read colours at paint time or refresh on `themeChanged` / `editorFontChanged`.
 
+**Indexing and search.** Workers receive immutable path lists and cancellation flags. Rebuilding an index or
+replacing a query detaches the previous watcher without waiting for disk I/O. Project changes clear pending
+searches and previews. File masks are compiled once per query on the worker. Long-line previews keep a
+bounded excerpt and the original UTF-16 position for navigation.
+
 ## 5. Extension points
 
 The PyCharm comparison these features follow is in `docs/pycharm-feature-map.md` and

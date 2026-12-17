@@ -49,6 +49,38 @@ private slots:
         QCOMPARE(je::searchInText(QString(500, u'a'), *je::buildSearchPattern(options, nullptr), 10).size(), 10);
     }
 
+    void previewsOfLongLinesAreBoundedAndKeepOriginalOffsets() {
+        const auto pattern = QRegularExpression("needle");
+        const QString text = QString(80000, u'a') + "needle" + QString(80000, u'b');
+        const auto hits = je::searchInText(text, pattern, 1);
+        QCOMPARE(hits.size(), 1);
+        QCOMPARE(hits.first().column, 80000);
+        QVERIFY(hits.first().lineText.contains("needle"));
+        QVERIFY2(hits.first().lineText.size() <= 512, qPrintable(QString::number(hits.first().lineText.size())));
+    }
+
+    void onlyTheLatestSearchPublishesAndItsScopeIsRespected() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkdir("src"));
+        for (const QString& path : QStringList{"unrelated.py", "src/skip.py", "src/main.py", "src/notes.md"}) {
+            QFile file(dir.filePath(path));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("needle\n# needle\n");
+        }
+        const QStringList files{"unrelated.py", "src/skip.py", "src/main.py", "src/notes.md"};
+        je::ProjectSearch search;
+        QSignalSpy finished(&search, &je::ProjectSearch::finished);
+        const QRegularExpression pattern("needle");
+        search.start(dir.path(), files, pattern);
+        search.start(dir.path(), files, pattern, {"src/", "*.py,!skip.*", true});
+        QVERIFY(finished.wait(5000));
+        const auto hits = finished.first().first().value<QList<je::SearchHit>>();
+        QCOMPARE(hits.size(), 1);
+        QCOMPARE(hits.first().path, QString("src/main.py"));
+        QCOMPARE(hits.first().line, 1);
+        QCOMPARE(finished.size(), 1);
+    }
+
     void aProjectSearchSkipsBinaryFilesAndReportsRelativePaths() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());

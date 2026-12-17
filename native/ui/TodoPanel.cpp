@@ -37,6 +37,12 @@ TodoPanel::TodoPanel(FileIndex* index, QWidget* parent)
     tree_->setUniformRowHeights(true);
     connect(refreshButton, &QToolButton::clicked, this, &TodoPanel::refresh);
     connect(search_, &ProjectSearch::finished, this, &TodoPanel::showHits);
+    connect(index_, &FileIndex::projectChanged, this, [this] {
+        search_->cancel();
+        tree_->clear();
+        summary_->clear();
+        stale_ = true;
+    });
     connect(index_, &FileIndex::ready, this, &TodoPanel::markStale);
     connect(tree_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
         if (item->data(0, kLineRole).isValid()) {
@@ -67,7 +73,7 @@ void TodoPanel::refresh() {
     }
     stale_ = false;
     summary_->setText(tr("Searching…"));
-    search_->start(index_->root(), index_->files(), todoPattern());
+    search_->start(index_->root(), index_->files(), todoPattern(), {{}, {}, true});
 }
 
 void TodoPanel::showHits(const QList<SearchHit>& hits, bool truncated) {
@@ -78,9 +84,6 @@ void TodoPanel::showHits(const QList<SearchHit>& hits, bool truncated) {
     int count = 0;
     const QDir root(index_->root());
     for (const SearchHit& hit : hits) {
-        if (!isInComment(hit.lineText, hit.column)) {
-            continue;
-        }
         if (hit.path != currentPath) {
             currentPath = hit.path;
             // 搜尋結果的路徑相對於專案根目錄 / Search hits carry paths relative to the project root.

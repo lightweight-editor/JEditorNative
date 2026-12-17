@@ -6,6 +6,18 @@
 
 namespace je {
 
+/// 搜尋一整個專案時只編譯一次遮罩 / Compile wildcards once per project search.
+class FileScope {
+public:
+    FileScope(const QString& directory, const QString& mask);
+    bool contains(const QString& relativePath) const;
+
+private:
+    QString prefix_;
+    QList<QRegularExpression> included_;
+    QList<QRegularExpression> excluded_;
+};
+
 /// 檔名是否符合遮罩（以逗號或分號分隔的萬用字元，例如 "*.py, *.md"；!開頭表示排除）；空遮罩全部符合。
 /// Whether a file name matches a mask: comma- or semicolon-separated wildcards such as "*.py, *.md",
 /// with a leading ! to exclude; an empty mask matches everything.

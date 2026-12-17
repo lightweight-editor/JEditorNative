@@ -1,48 +1,55 @@
 #include "core/ReplaceInFiles.h"
 
-#include <QFileInfo>
 #include <QRegularExpression>
+
+#include <algorithm>
+#include <iterator>
 
 namespace je {
 
-bool matchesFileMask(const QString& relativePath, const QString& mask) {
-    const QStringList parts = mask.split(QRegularExpression(QStringLiteral("[,;]")), Qt::SkipEmptyParts);
-    const QString name = QFileInfo(relativePath).fileName();
-    bool anyInclude = false;
-    bool included = false;
-    for (QString part : parts) {
+FileScope::FileScope(const QString& directory, const QString& mask) : prefix_(directory) {
+    prefix_.replace(u'\\', u'/');
+    while (prefix_.endsWith(u'/')) {
+        prefix_.chop(1);
+    }
+    if (prefix_ == QStringLiteral(".")) {
+        prefix_.clear();
+    } else if (!prefix_.isEmpty()) {
+        prefix_.append(u'/');
+    }
+    static const QRegularExpression separators(QStringLiteral("[,;]"));
+    for (QString part : mask.split(separators, Qt::SkipEmptyParts)) {
         part = part.trimmed();
-        if (part.isEmpty()) {
-            continue;
-        }
-        const bool exclude = part.startsWith(u'!');
-        const QRegularExpression wildcard(QRegularExpression::wildcardToRegularExpression(exclude ? part.mid(1) : part),
-                                          QRegularExpression::CaseInsensitiveOption);
-        const bool hit = wildcard.match(name).hasMatch();
-        if (exclude && hit) {
-            return false;
-        }
-        if (!exclude) {
-            anyInclude = true;
-            included = included || hit;
+        if (!part.isEmpty()) {
+            const bool exclude = part.startsWith(u'!');
+            const auto expression = QRegularExpression::wildcardToRegularExpression(exclude ? part.mid(1) : part);
+            (exclude ? excluded_ : included_).append(QRegularExpression(expression, QRegularExpression::CaseInsensitiveOption));
         }
     }
-    return !anyInclude || included;
+}
+
+bool FileScope::contains(const QString& relativePath) const {
+    if (!prefix_.isEmpty() && !relativePath.startsWith(prefix_, Qt::CaseInsensitive)) {
+        return false;
+    }
+    if (included_.isEmpty() && excluded_.isEmpty()) {
+        return true;
+    }
+    const auto name = QStringView(relativePath).mid(relativePath.lastIndexOf(u'/') + 1);
+    const auto matches = [name](const QRegularExpression& mask) { return mask.matchView(name).hasMatch(); };
+    return (included_.isEmpty() || std::any_of(included_.cbegin(), included_.cend(), matches))
+           && std::none_of(excluded_.cbegin(), excluded_.cend(), matches);
+}
+
+bool matchesFileMask(const QString& relativePath, const QString& mask) {
+    return FileScope({}, mask).contains(relativePath);
 }
 
 QStringList filterSearchFiles(const QStringList& relativeFiles, const QString& directory, const QString& mask) {
-    QString prefix = QString(directory).replace(u'\\', u'/');
-    while (prefix.endsWith(u'/')) {
-        prefix.chop(1);
-    }
+    const FileScope scope(directory, mask);
     QStringList result;
-    for (const QString& file : relativeFiles) {
-        const bool inDirectory = prefix.isEmpty() || prefix == QStringLiteral(".")
-                                 || file.startsWith(prefix + u'/', Qt::CaseInsensitive);
-        if (inDirectory && matchesFileMask(file, mask)) {
-            result.append(file);
-        }
-    }
+    std::copy_if(relativeFiles.cbegin(), relativeFiles.cend(), std::back_inserter(result),
+                 [&scope](const QString& path) { return scope.contains(path); });
     return result;
 }
 

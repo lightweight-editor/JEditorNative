@@ -2,6 +2,8 @@
 
 #include <QStringList>
 
+#include <algorithm>
+
 namespace je {
 
 const QRegularExpression& todoPattern() {
@@ -10,16 +12,24 @@ const QRegularExpression& todoPattern() {
     return pattern;
 }
 
-bool isInComment(const QString& line, int column) {
+qsizetype commentStart(QStringView line) {
     static const QStringList markers = {"#", "//", "/*", "<!--", "--", ";"};
-    const QString before = line.left(column);
+    auto start = line.size();
     for (const QString& marker : markers) {
-        if (before.contains(marker)) {
-            return true;
+        const auto found = line.indexOf(marker);
+        if (found >= 0) {
+            start = std::min(start, found + marker.size());
         }
     }
     // 區塊註解的續行常以 * 開頭 / Continuation lines of block comments often start with *.
-    return before.trimmed().startsWith(u'*');
+    if (line.trimmed().startsWith(u'*')) {
+        start = std::min(start, line.indexOf(u'*') + 1);
+    }
+    return start;
+}
+
+bool isInComment(const QString& line, int column) {
+    return column < line.size() && column >= commentStart(line);
 }
 
 }  // namespace je

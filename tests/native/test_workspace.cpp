@@ -1,4 +1,6 @@
 #include "core/Settings.h"
+#include "core/FileIndex.h"
+#include "ui/SearchPanel.h"
 #include "ui/CodeEditor.h"
 #include "ui/MainWindow.h"
 #include "ui/RefactorIntegration.h"
@@ -22,6 +24,31 @@ private slots:
     void initTestCase() {
         QVERIFY(config_.isValid());
         qputenv("JEDITOR_CONFIG_DIR", config_.path().toUtf8());
+    }
+
+    void changingProjectDiscardsSearchResults() {
+        QTemporaryDir oldProject;
+        QTemporaryDir currentProject;
+        QFile file(oldProject.filePath("old.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("needle");
+        file.close();
+        je::FileIndex index;
+        je::SearchPanel panel(&index);
+        index.rebuild(oldProject.path());
+        QTRY_VERIFY(index.isReady());
+        panel.focusSearch("needle");
+        for (auto* field : panel.findChildren<QLineEdit*>()) {
+            if (field->text() == "needle") {
+                emit field->returnPressed();
+            }
+        }
+        auto* results = panel.findChild<QTreeWidget*>();
+        QVERIFY(results);
+        QTRY_COMPARE(results->topLevelItemCount(), 1);
+        index.rebuild(currentProject.path());
+        QTRY_VERIFY(index.isReady());
+        QCOMPARE(results->topLevelItemCount(), 0);
     }
 
     void convertPythonModuleAndPackageSafely() {

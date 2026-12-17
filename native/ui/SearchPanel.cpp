@@ -14,6 +14,7 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QSaveFile>
+#include <QSet>
 #include <QStringDecoder>
 #include <QStringEncoder>
 #include <QToolButton>
@@ -72,6 +73,14 @@ SearchPanel::SearchPanel(FileIndex* index, QWidget* parent)
     connect(input_, &QLineEdit::returnPressed, this, &SearchPanel::startSearch);
     connect(search_, &ProjectSearch::finished, this, &SearchPanel::onFinished);
     connect(results_, &LocationsPanel::locationActivated, this, &SearchPanel::locationActivated);
+    connect(index_, &FileIndex::projectChanged, this, [this] {
+        search_->cancel();
+        waitingForIndex_ = false;
+        lastPattern_.reset();
+        hitFiles_.clear();
+        status_->clear();
+        results_->clear();
+    });
     connect(index_, &FileIndex::ready, this, [this] {
         if (waitingForIndex_) {
             waitingForIndex_ = false;
@@ -112,10 +121,12 @@ void SearchPanel::startSearch() {
         status_->setText(tr("Indexing files…"));
         return;
     }
+    hitFiles_.clear();
     status_->setText(tr("Searching…"));
     lastPattern_ = pattern;
     lastQuery_ = input_->text();
-    search_->start(index_->root(), filesInScope(), *pattern);
+    const QString directory = scope_->currentIndex() == 1 ? directory_->text().trimmed() : QString();
+    search_->start(index_->root(), filesInScope(), *pattern, {directory, mask_->text()});
 }
 
 void SearchPanel::onFinished(const QList<SearchHit>& hits, bool truncated) {
@@ -127,16 +138,17 @@ void SearchPanel::onFinished(const QList<SearchHit>& hits, bool truncated) {
     }
     status_->setText(truncated ? tr("Stopped at %1 results").arg(hits.size()) : QString());
     hitFiles_.clear();
+    QSet<QString> seen;
     for (const LocationItem& item : std::as_const(items)) {
-        if (!hitFiles_.contains(item.path)) {
+        if (!seen.contains(item.path)) {
+            seen.insert(item.path);
             hitFiles_.append(item.path);
         }
     }
-    results_->setLocations(tr("'%1'").arg(input_->text()), items, index_->root());
+    results_->setLocations(tr("'%1'").arg(lastQuery_), items, index_->root());
 }
 
 QStringList SearchPanel::filesInScope() const {
-    const QString mask = mask_->text();
     if (scope_->currentIndex() == 2 && openFiles_) {
         // 只找開著的檔案 / Only the open files.
         const QDir root(index_->root());
@@ -144,10 +156,9 @@ QStringList SearchPanel::filesInScope() const {
         for (const QString& path : openFiles_()) {
             open.append(root.relativeFilePath(path));
         }
-        return filterSearchFiles(open, QString(), mask);
+        return open;
     }
-    const QString directory = scope_->currentIndex() == 1 ? directory_->text().trimmed() : QString();
-    return filterSearchFiles(index_->files(), directory, mask);
+    return index_->files();
 }
 
 void SearchPanel::replaceAll() {

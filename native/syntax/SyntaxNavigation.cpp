@@ -169,7 +169,7 @@ void SymbolIndex::cancelRunning() {
     }
     if (watcher_ != nullptr) {
         watcher_->disconnect(this);
-        watcher_->waitForFinished();
+        watcher_->cancel();
         watcher_->deleteLater();
         watcher_ = nullptr;
     }
@@ -187,12 +187,6 @@ bool SymbolIndex::ensure(const QString& root, const QStringList& relativeFiles) 
     stale_ = false;
     ready_ = false;
     cancel_ = std::make_shared<std::atomic_bool>(false);
-    QStringList files;
-    for (const QString& relative : relativeFiles) {
-        if (relative.endsWith(QStringLiteral(".py")) || relative.endsWith(QStringLiteral(".pyi"))) {
-            files.append(QDir(root).filePath(relative));
-        }
-    }
     watcher_ = new QFutureWatcher<QList<ProjectSymbol>>(this);
     connect(watcher_, &QFutureWatcher<QList<ProjectSymbol>>::finished, this, [this] {
         symbols_ = watcher_->result();
@@ -202,12 +196,17 @@ bool SymbolIndex::ensure(const QString& root, const QStringList& relativeFiles) 
         emit ready();
     });
     const std::shared_ptr<std::atomic_bool> cancel = cancel_;
-    watcher_->setFuture(QtConcurrent::run([files, cancel] {
+    watcher_->setFuture(QtConcurrent::run([root, relativeFiles, cancel] {
+        const QDir directory(root);
         QList<ProjectSymbol> all;
-        for (const QString& path : files) {
+        for (const QString& relative : relativeFiles) {
             if (cancel->load()) {
                 return QList<ProjectSymbol>();
             }
+            if (!relative.endsWith(QStringLiteral(".py")) && !relative.endsWith(QStringLiteral(".pyi"))) {
+                continue;
+            }
+            const auto path = directory.filePath(relative);
             QFile file(path);
             if (file.size() > kMaxFileSize || !file.open(QIODevice::ReadOnly)) {
                 continue;

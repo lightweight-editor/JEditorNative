@@ -42,6 +42,7 @@ public:
     bool isReady() const { return ready_; }
 
 signals:
+    void projectChanged();
     void ready();
 
 private:

@@ -37,7 +37,10 @@ QStringList scanProjectFiles(const QString& root, int limit, const std::atomic_b
         const QFileInfoList entries =
             dir.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden, QDir::Name);
         for (const QFileInfo& entry : entries) {
-            if (entry.isSymLink()) {
+            if (cancel && cancel->load()) {
+                return {};
+            }
+            if (entry.isSymLink() || entry.isJunction()) {
                 continue;
             }
             if (entry.isDir()) {
@@ -69,9 +72,7 @@ void FileIndex::cancelRunning() {
     }
     if (watcher_ != nullptr) {
         watcher_->disconnect(this);
-        // 等背景掃描結束，避免它在物件消失後還在跑
-        // Wait for the scan so it never outlives this object.
-        watcher_->waitForFinished();
+        watcher_->cancel();
         watcher_->deleteLater();
         watcher_ = nullptr;
     }
@@ -79,10 +80,14 @@ void FileIndex::cancelRunning() {
 
 void FileIndex::rebuild(const QString& root, const QStringList& excluded) {
     cancelRunning();
+    const bool changedProject = root_ != root;
     root_ = root;
     excluded_ = excluded;
     ready_ = false;
     files_.clear();
+    if (changedProject) {
+        emit projectChanged();
+    }
     cancel_ = std::make_shared<std::atomic_bool>(false);
     watcher_ = new QFutureWatcher<QStringList>(this);
     connect(watcher_, &QFutureWatcher<QStringList>::finished, this, [this] {
