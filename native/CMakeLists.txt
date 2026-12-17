@@ -26,6 +26,10 @@ add_library(jeditor_core STATIC
     core/RopeBridge.cpp
     core/CodeInspection.cpp
     core/AnsiText.cpp
+    core/EditorGuides.cpp
+    core/EditorViewOptions.cpp
+    core/ExternalDocs.cpp
+    core/InlayHints.cpp
     core/EditorNavigation.cpp
     core/RecentLocations.cpp
     core/LspNavigation.cpp
@@ -73,6 +77,7 @@ add_library(jeditor_syntax STATIC
     syntax/HighlightQuery.cpp
     syntax/TreeSitterHighlighter.cpp
     syntax/RuleHighlighter.cpp
+    syntax/PythonScopes.cpp
     syntax/PythonClassInfo.cpp
     syntax/PythonIntentions.cpp
     syntax/PythonIntentionsLogic.cpp
