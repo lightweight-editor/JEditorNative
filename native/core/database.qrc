@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/database">
+        <file>DatabaseBridge.py</file>
+    </qresource>
+</RCC>

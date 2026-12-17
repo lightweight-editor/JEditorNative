@@ -3,6 +3,8 @@
 add_library(jeditor_core STATIC
     core/BreakpointStore.cpp
     core/DapClient.cpp
+    core/Database.cpp
+    core/database.qrc
     core/FuzzyMatch.cpp
     core/JsonRpcFraming.cpp
     core/LanguageServers.cpp
@@ -103,6 +105,8 @@ target_link_libraries(jeditor_syntax PUBLIC jeditor_core Qt6::Gui tree_sitter PR
 add_library(jeditor_ui STATIC
     ui/Theme.cpp
     ui/CodeEditor.cpp
+    ui/DatabasePanel.cpp
+    ui/DatabaseSettingsPage.cpp
     ui/DebugPanel.cpp
     ui/DebugSession.cpp
     ui/EditorLsp.cpp

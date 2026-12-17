@@ -13,6 +13,7 @@
 #include "core/Settings.h"
 #include "ui/BreakpointsListDialog.h"
 #include "ui/CodeEditor.h"
+#include "ui/DatabasePanel.h"
 #include "ui/DebugSession.h"
 #include "ui/GitExtras.h"
 #include "ui/GitIntegration.h"
@@ -181,6 +182,15 @@ void MainWindow::addToolActions() {
     addAction(tools, tr("New Scratch File…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_Insert), [this] { newScratchFile(); });
     addAction(tools, tr("Scratch Files…"), QKeySequence(), [this] { listScratchFiles(); });
     addAction(tools, tr("Execute Selection in Python Console"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_E), [this] { executeInPythonConsole(); });
+    addAction(tools, tr("Database"), QKeySequence(), [this] {
+        auto* panel = bottomTabs_->findChild<DatabasePanel*>();
+        if (!panel) {
+            panel = new DatabasePanel([this] { return projectInterpreter(); }, bottomTabs_);
+            bottomTabs_->addTab(panel, tr("Database"));
+            connect(panel, &DatabasePanel::configureRequested, this, [this] { showSettings(tr("Database")); });
+        }
+        showBottomPanel(panel);
+    });
     addAction(tools, tr("Export to Text File…"), QKeySequence(Qt::ALT | Qt::Key_O), [this] { exportToTextFile(); });
     if (help != nullptr) {
         addAction(help, tr("Context Help"), QKeySequence(Qt::Key_F1), [this] { contextHelp(); });

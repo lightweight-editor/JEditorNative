@@ -17,6 +17,8 @@
 #include "ui/EditingTools.h"
 #include "ui/RunPanel.h"
 #include "ui/AppearancePage.h"
+#include "ui/DatabasePanel.h"
+#include "ui/DatabaseSettingsPage.h"
 #include "ui/EditorViewPage.h"
 #include "ui/InterpreterPage.h"
 #include "ui/PluginSettingsPages.h"
@@ -470,6 +472,7 @@ void MainWindow::showSettings(const QString& page) {
     dialog.addPage(new RunSettingsPage);
     dialog.addPage(new KeymapSettingsPage(actions));
     dialog.addPage(new VersionControlPage);
+    dialog.addPage(new DatabaseSettingsPage);
     dialog.addPage(new PluginsSettingsPage);
     if (!page.isEmpty()) {
         dialog.showPage(page);
@@ -481,6 +484,9 @@ void MainWindow::showSettings(const QString& page) {
 void MainWindow::applySettings() {
     const std::unique_ptr<QSettings> settings = openSettings();
     applyKeymap();
+    if (auto* panel = bottomTabs_->findChild<DatabasePanel*>()) {
+        panel->refreshSources();
+    }
     editing_->applySettings();
     const bool indentOnPaste = settings->value(QLatin1StringView(kIndentOnPasteKey), true).toBool();
     for (CodeEditor* editor : editors()) {
