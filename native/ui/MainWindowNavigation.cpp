@@ -74,8 +74,8 @@ NavigationPoint MainWindow::currentPlace() const {
     if (editor == nullptr || editor->filePath().isEmpty()) {
         return {};
     }
-    const QTextCursor cursor = editor->textCursor();
-    return {editor->filePath(), cursor.blockNumber(), cursor.positionInBlock()};
+    const auto position = editor->lspPosition(editor->textCursor().position());
+    return {editor->filePath(), position.line, position.character};
 }
 
 void MainWindow::recordCurrentPlace() {

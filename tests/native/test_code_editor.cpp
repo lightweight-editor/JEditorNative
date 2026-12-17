@@ -1,4 +1,7 @@
 #include "ui/CodeEditor.h"
+#include "ui/EditingTools.h"
+
+#include <QSpinBox>
 
 #include <QApplication>
 #include <QClipboard>
@@ -35,6 +38,111 @@ class TestCodeEditor : public QObject {
     Q_OBJECT
 
 private slots:
+    void openingLargeSourcesReturnsBeforePublishingEditableText() {
+        QTemporaryDir dir;
+        const QByteArray bytes = QByteArray("def main(value: int):\n    return value + 2\n\n").repeated(9000);
+        const QString path = writeFile(dir, "large.py", bytes);
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        QCOMPARE(editor.filePath(), path);
+        QVERIFY(editor.isReadOnly());
+        QVERIFY(editor.currentText().isEmpty());
+        QVERIFY(!editor.save(nullptr));
+        QCOMPARE(readFile(path), bytes);
+        editor.goTo({26002, 5});
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isReadOnly(), 10000);
+        QCOMPARE(editor.currentText(), QString::fromUtf8(bytes));
+        QCOMPARE(editor.textCursor().blockNumber(), 26002);
+        QCOMPARE(editor.textCursor().positionInBlock(), 5);
+        QVERIFY(!editor.document()->isModified());
+        QVERIFY(!editor.document()->isUndoAvailable());
+    }
+
+    void secondTabOpensWhileAFileLoadsAndClosingCancelsTheFirst() {
+        QTemporaryDir dir;
+        const QString first = writeFile(dir, "first.txt", QByteArray("alpha\n").repeated(130000));
+        const QString second = writeFile(dir, "second.py", QByteArray("beta = 4\n").repeated(22000));
+        auto* unneeded = new je::CodeEditor;
+        QVERIFY(unneeded->loadFile(first, nullptr));
+        QVERIFY(unneeded->isLoading());
+        je::CodeEditor primary;
+        QVERIFY(primary.loadFile(second, nullptr));
+        QPointer<je::CodeEditor> split = new je::CodeEditor(&primary);
+        QVERIFY(split->isLoading());
+        QVERIFY(split->isReadOnly());
+        split->goTo({21888, 3});
+        primary.goTo({1201, 2});
+        QTimer::singleShot(0, unneeded, &QObject::deleteLater);
+        QTRY_VERIFY_WITH_TIMEOUT(!primary.isLoading(), 10000);
+        QVERIFY(!primary.isReadOnly());
+        QVERIFY(!split->isReadOnly());
+        QCOMPARE(primary.textCursor().blockNumber(), 1201);
+        QCOMPARE(split->textCursor().blockNumber(), 21888);
+        QCOMPARE(split->currentText().toUtf8(), readFile(second));
+        QVERIFY(!primary.syntaxTree());
+    }
+
+    void largeFileSessionRestoresAfterTheDocumentIsComplete() {
+        QTemporaryDir dir;
+        const QString path = writeFile(dir, "data.txt", QByteArray("example\n").repeated(27000));
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        const QVariantMap state{{"line", 23000}, {"column", 4}, {"scroll", 22993}};
+        je::EditingTools::restoreEditorState(&editor, state);
+        QCOMPARE(je::EditingTools::editorState(&editor), state);
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
+        QCOMPARE(editor.textCursor().blockNumber(), 23000);
+        QCOMPARE(editor.textCursor().positionInBlock(), 4);
+    }
+
+    void changesToLargeFilesReloadWithoutLosingUndo() {
+        QTemporaryDir dir;
+        const QByteArray before = QByteArray("one item\r\n").repeated(14000);
+        const QByteArray after = QByteArray("new item\r\n").repeated(15000);
+        const QString path = writeFile(dir, "change.txt", before);
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
+        QCOMPARE(editor.lineSeparator(), QString("\r\n"));
+        editor.goTo({5010, 2});
+        writeFile(dir, "change.txt", after);
+        QVERIFY(editor.changedOnDisk());
+        QVERIFY(editor.reloadFromDisk(nullptr));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
+        QCOMPARE(editor.currentText(), QString("new item\n").repeated(15000));
+        QCOMPARE(editor.textCursor().blockNumber(), 5010);
+        QVERIFY(!editor.document()->isModified());
+        QVERIFY(!editor.changedOnDisk());
+        editor.undo();
+        QCOMPARE(editor.currentText(), QString("one item\n").repeated(14000));
+        QVERIFY(editor.document()->isModified());
+    }
+
+    void readOnlyPagesCannotOverwriteTheOriginalAndNavigateBySourceLine() {
+        QTemporaryDir dir;
+        const QByteArray input = QByteArray("key\n").repeated(138000) + "last\n";
+        const QString path = writeFile(dir, "many.txt", input);
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        editor.goTo({138000, 1});
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
+        QVERIFY(editor.isReadOnly());
+        QCOMPARE(editor.textCursor().block().text(), QString("last"));
+        QCOMPARE(editor.lspPosition(editor.textCursor().position()).line, 138000);
+        QCOMPARE(je::EditingTools::editorState(&editor).value("line").toInt(), 138000);
+        QCOMPARE(editor.textCursor().positionInBlock(), 1);
+        const auto* page = editor.findChild<QSpinBox*>();
+        QVERIFY(page && page->value() == page->maximum());
+        QTest::keyClick(&editor, Qt::Key_Tab);
+        QVERIFY(!editor.document()->isModified());
+        QVERIFY(!editor.save(nullptr));
+        QCOMPARE(readFile(path), input);
+        editor.goTo({0, 0});
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
+        QCOMPARE(page->value(), 1);
+        QCOMPARE(editor.textCursor().position(), 0);
+    }
+
     void savingStripsChangedTrailingSpacesAndEndsWithALineBreak() {
         // 用暫存的設定資料夾，預設值就是 PyCharm 的：只整理改過的行、結尾補換行
         // A throw-away settings folder, so PyCharm's defaults apply: changed lines only, final newline.

@@ -69,6 +69,10 @@ void MainWindow::createEditorViewFeatures() {
 
 void MainWindow::setupSplitView(CodeEditor* view) {
     CodeEditor* primary = view->primaryEditor();
+    if (primary->isLargeFile()) {
+        view->setBreakpointStore(breakpoints_);
+        return;
+    }
     auto* owner = primary->findChild<EditorLsp*>(QString(), Qt::FindDirectChildrenOnly);
     auto* lsp = new EditorLsp(view, lsp_, owner);
     connect(lsp, &EditorLsp::locationRequested, this, &MainWindow::openLocation);

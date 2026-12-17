@@ -44,6 +44,9 @@ void FoldingController::scheduleUpdate() {
 
 void FoldingController::updateNow() {
     timer_->stop();
+    if (editor_->isLargeFile()) {
+        return;
+    }
     const SyntaxTree* tree = editor_->syntaxTree();
     if (tree != nullptr && tree->tree() != nullptr) {
         setRanges(syntaxFoldRanges(tree->tree()));

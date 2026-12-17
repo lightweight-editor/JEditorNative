@@ -693,6 +693,40 @@ CodeEditor* MainWindow::editorForPath(const QString& path) const {
     return nullptr;
 }
 
+void MainWindow::attachFileTools(CodeEditor* editor) {
+    if (editor->isReadOnly()) {
+        return;
+    }
+    pluginCommands_->attachEditor(editor);
+    editor->setBreakpointStore(breakpoints_);
+    if (pathKey(editor->filePath()) == pathKey(executionPath_)) {
+        editor->setExecutionLine(executionLine_);
+    }
+    EditorLsp* lsp = nullptr;
+    if (!editor->isLargeFile()) {
+        lsp = new EditorLsp(editor, lsp_);
+        git_->attachEditor(editor);
+        connect(lsp, &EditorLsp::locationRequested, this, &MainWindow::openLocation);
+        connect(lsp, &EditorLsp::usagesFound, this, &MainWindow::showUsages);
+        connect(lsp, &EditorLsp::workspaceEditRequested, this, &MainWindow::applyWorkspaceEdit);
+        connect(lsp, &EditorLsp::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+    }
+    // 本機歷史：開檔時記一份，之後每次存檔再記 / Local History: one revision on open, then one per save.
+    recordLocalHistory(editor);
+    connect(editor, &CodeEditor::saved, this, [this, editor] { recordLocalHistory(editor); });
+    attachEditorIntelligence(editor, lsp);
+    // 導覽的按鍵處理要比即時範本先裝：事件過濾器是後裝的先跑，範本的 Tab 才能優先
+    // Navigation key handling installs before live templates: the last filter installed runs first,
+    // so a template's Tab wins.
+    navigation_->attachEditor(editor);
+    editing_->attachEditor(editor, lsp);
+    if (lsp) {
+        decorations_->attach(editor, lsp);
+        attachPythonAssists(editor);
+    }
+    attachCoverage(editor);
+}
+
 CodeEditor* MainWindow::openFile(const QString& path) {
     if (CodeEditor* existing = editorForPath(path)) {
         tabs_->setCurrentWidget(MarkdownPane::pageFor(existing));
@@ -725,42 +759,34 @@ CodeEditor* MainWindow::openFile(const QString& path) {
         return nullptr;
     }
     applyEditorConfig(editor);
-    pluginCommands_->attachEditor(editor);
-    editor->setBreakpointStore(breakpoints_);
-    if (pathKey(editor->filePath()) == pathKey(executionPath_)) {
-        editor->setExecutionLine(executionLine_);
+    if (editor->isLoading()) {
+        connect(editor, &CodeEditor::fileLoaded, this, [this, editor] {
+            attachFileTools(editor);
+            updateTabTitle(editor);
+        }, Qt::SingleShotConnection);
+        connect(editor, &CodeEditor::fileError, this, [this](const QString& message) {
+            statusBar()->showMessage(message, kStatusMessageMs);
+        });
+    } else {
+        attachFileTools(editor);
     }
-    auto* lsp = new EditorLsp(editor, lsp_);
-    git_->attachEditor(editor);
-    // 本機歷史：開檔時記一份，之後每次存檔再記 / Local History: one revision on open, then one per save.
-    recordLocalHistory(editor);
-    connect(editor, &CodeEditor::saved, this, [this, editor] { recordLocalHistory(editor); });
-    connect(lsp, &EditorLsp::locationRequested, this, &MainWindow::openLocation);
-    connect(lsp, &EditorLsp::usagesFound, this, &MainWindow::showUsages);
-    connect(lsp, &EditorLsp::workspaceEditRequested, this, &MainWindow::applyWorkspaceEdit);
-    connect(lsp, &EditorLsp::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
-    attachEditorIntelligence(editor, lsp);
-    // 導覽的按鍵處理要比即時範本先裝：事件過濾器是後裝的先跑，範本的 Tab 才能優先
-    // Navigation key handling installs before live templates: the last filter installed runs first,
-    // so a template's Tab wins.
-    navigation_->attachEditor(editor);
-    editing_->attachEditor(editor, lsp);
-    decorations_->attach(editor, lsp);
-    attachPythonAssists(editor);
-    attachCoverage(editor);
-    connect(editor->document(), &QTextDocument::modificationChanged, this, [this, editor] { updateTabTitle(editor); });
+    connect(editor->document(), &QTextDocument::modificationChanged, this, [this, editor] {
+        if (!editor->isLoading()) {
+            updateTabTitle(editor);
+        }
+    });
     connect(editor, &CodeEditor::gutterMenuRequested, this,
             [this, editor](int line, const QPoint& globalPos) { showGutterMenu(editor, line, globalPos); });
     connect(editor, &CodeEditor::cursorMoved, this, [this, editor](int line, int column) {
-        positionLabel_->setText(tr("Ln %1, Col %2").arg(line + 1).arg(column + 1));
-        if (editor == currentEditor()) {
+        if (!editor->isLoading() && editor == currentEditor()) {
+            positionLabel_->setText(tr("Ln %1, Col %2").arg(line + 1).arg(column + 1));
             lastPlace_ = {editor->filePath(), line, column};
         }
     });
     // Markdown 分頁多一個預覽窗格；其他語言的分頁就是編輯器本身，不多花記憶體
     // A Markdown tab gets a preview pane; other tabs hold the editor itself and cost nothing extra.
     QWidget* page = editor;
-    if (editor->languageId() == "markdown") {
+    if (editor->languageId() == "markdown" && !editor->isLargeFile()) {
         auto* pane = new MarkdownPane(editor, tabs_);
         connect(pane, &MarkdownPane::fileLinkActivated, this, [this](const QString& target) { openFile(target); });
         page = pane;
@@ -797,8 +823,8 @@ void MainWindow::onCurrentTabChanged() {
     editing_->setCurrentEditor(editor);
     structure_->setEditor(editor, currentLsp());
     if (editor != nullptr) {
-        const QTextCursor cursor = editor->textCursor();
-        positionLabel_->setText(tr("Ln %1, Col %2").arg(cursor.blockNumber() + 1).arg(cursor.positionInBlock() + 1));
+        const auto position = editor->lspPosition(editor->textCursor().position());
+        positionLabel_->setText(tr("Ln %1, Col %2").arg(position.line + 1).arg(position.character + 1));
     } else {
         positionLabel_->clear();
     }

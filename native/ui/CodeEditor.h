@@ -25,6 +25,7 @@ namespace je {
 class BreakpointStore;
 class DocumentMirror;
 class FoldingController;
+class LargeFileEditor;
 class MultiCursor;
 class SyntaxTree;
 
@@ -73,7 +74,13 @@ public:
     /// 讀入檔案（UTF-8，不合法時改用系統編碼），保留換行與 BOM 以便原樣存回。
     /// Load a file (UTF-8, or the system encoding when it is not valid UTF-8), remembering its line
     /// endings and BOM so it is saved back the same way.
+    /// 大型檔案會先傳回唯讀分頁，等 fileLoaded 後才能編輯。超大型檔案維持唯讀分頁。
+    /// Large files return a read-only tab until fileLoaded. Oversized inputs remain paged and read-only.
     bool loadFile(const QString& path, QString* error);
+    bool isLargeFile() const;
+    bool isLoading() const;
+    bool isSaving() const;
+    bool isPaged() const;
     bool save(QString* error);
     bool saveAs(const QString& path, QString* error);
     /// 檔案在外面被改名或移動後，跟著換路徑（不寫檔）/ Follow a file renamed or moved elsewhere, without writing.
@@ -191,6 +198,9 @@ signals:
     void completionShortcut();
     void hoverRequested(int position, const QPoint& globalPos);
     void definitionRequested(int position);
+    void fileLoaded();
+    void fileError(const QString& error);
+    void saveFinished(bool success);
     void saved(const QString& path);
     void pathChanged(const QString& path);
     void cursorMoved(int line, int column);
@@ -212,6 +222,8 @@ protected:
     void insertFromMimeData(const QMimeData* source) override;
 
 private:
+    friend class LargeFileEditor;
+    LargeFileEditor* largeFile() const;
     void initialize();
     void syncViews();
     int bottomPanelHeight() const;
@@ -244,6 +256,7 @@ private:
 
     QWidget* lineNumberArea_;
     DocumentMirror* mirror_;
+    LargeFileEditor* largeFile_ = nullptr;
     QPointer<CodeEditor> primary_;
     QList<QPointer<CodeEditor>> views_;
     QList<ViewportPainter> underlays_;

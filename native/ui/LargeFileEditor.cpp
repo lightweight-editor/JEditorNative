@@ -1,0 +1,345 @@
+#include "ui/LargeFileEditor.h"
+
+#include "syntax/DocumentMirror.h"
+#include "ui/CodeEditor.h"
+
+#include <QElapsedTimer>
+#include <QFutureWatcher>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QScrollBar>
+#include <QSpinBox>
+#include <QTextCursor>
+#include <QTimer>
+#include <QToolButton>
+#include <QtConcurrentRun>
+
+#include <algorithm>
+
+namespace je {
+
+namespace {
+
+constexpr int kSliceMs = 4;
+constexpr int kCharactersPerEdit = 8192;
+constexpr int kLinesPerEdit = 384;
+
+int sliceLength(QStringView text) {
+    const int limit = static_cast<int>(std::min<qsizetype>(text.size(), kCharactersPerEdit));
+    int lines = 0;
+    for (int i = 0; i < limit; ++i) {
+        if (text[i] == u'\n' && ++lines == kLinesPerEdit) {
+            return i + 1;
+        }
+    }
+    return limit > 1 && text[limit - 1].isHighSurrogate() ? limit - 1 : limit;
+}
+
+}  // namespace
+
+LargeFileEditor::LargeFileEditor(CodeEditor* editor)
+    : QObject(editor), editor_(editor), label_(new QLabel(editor)), page_(new QSpinBox(editor)), retry_(new QToolButton(editor)) {
+    auto* panel = new QWidget(editor_);
+    auto* layout = new QHBoxLayout(panel);
+    layout->setContentsMargins(6, 2, 6, 2);
+    label_->setTextFormat(Qt::PlainText);
+    layout->addWidget(label_, 1);
+    layout->addWidget(page_);
+    layout->addWidget(retry_);
+    page_->setAccessibleName(tr("Page"));
+    page_->setKeyboardTracking(false);
+    retry_->setText(tr("Reload"));
+    editor_->setBottomPanel(panel);
+    connect(page_, &QSpinBox::valueChanged, this, [this](int page) {
+        if (state_ == State::Paged) {
+            startRead(Request::Page, image_.encoding, page - 1);
+        }
+    });
+    connect(retry_, &QToolButton::clicked, this, [this] { reload({}, nullptr); });
+}
+
+LargeFileEditor::~LargeFileEditor() {
+    if (cancel_) {
+        cancel_->store(true);
+    }
+}
+
+bool LargeFileEditor::loading() const {
+    return state_ == State::Reading || state_ == State::Applying;
+}
+
+bool LargeFileEditor::saving() const {
+    return state_ == State::Saving;
+}
+
+bool LargeFileEditor::editable() const {
+    return state_ == State::Ready;
+}
+
+void LargeFileEditor::setReadOnly(bool on) {
+    editor_->setReadOnly(on);
+    for (auto* view : editor_->secondaryViews()) {
+        view->setReadOnly(on);
+    }
+}
+
+void LargeFileEditor::open() {
+    if (cancel_) {
+        cancel_->store(true);
+    }
+    state_ = State::Reading;
+    setReadOnly(true);
+    updatePanel();
+    // 主視窗在建立分頁後才提供 .editorconfig。等同一輪事件結束後再決定解碼方式。
+    // The window supplies .editorconfig when it creates the tab. Pick the codec after that turn.
+    QTimer::singleShot(0, this, [this] { startRead(Request::Open, editor_->editorConfig_.encoding, 0); });
+}
+
+bool LargeFileEditor::reload(const QString& encoding, QString* error) {
+    if (loading() || saving()) {
+        if (error) {
+            *error = tr("Wait for the current file operation to finish.");
+        }
+        return false;
+    }
+    QString codec = editor_->encodingChosen_ ? editor_->encodingName_ : editor_->editorConfig_.encoding;
+    selectEncoding_ = !encoding.isEmpty();
+    if (selectEncoding_) {
+        codec = encoding;
+    }
+    if (state_ == State::Ready) {
+        for (CodeEditor* view : QList<CodeEditor*>{editor_} + editor_->secondaryViews()) {
+            const auto cursor = view->textCursor();
+            carets_.append({view, {cursor.blockNumber(), cursor.positionInBlock()}, view->verticalScrollBar()->value()});
+        }
+    }
+    startRead(state_ == State::Ready ? Request::Reload : Request::Open, codec, image_.page);
+    return true;
+}
+
+void LargeFileEditor::startRead(Request request, const QString& encoding, int page) {
+    state_ = State::Reading;
+    setReadOnly(true);
+    updatePanel();
+    revision_ = editor_->document()->revision();
+    const auto cancel = std::make_shared<std::atomic_bool>(false);
+    cancel_ = cancel;
+    const QString path = editor_->filePath();
+    auto* watcher = new QFutureWatcher<LargeFileImage>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel, request, path] {
+        watcher->deleteLater();
+        if (cancel_ != cancel || cancel->load()) {
+            return;
+        }
+        if (path != editor_->filePath() || revision_ != editor_->document()->revision()) {
+            fail(tr("The document changed while loading. Reload it to try again."));
+            return;
+        }
+        applyImage(request, watcher->future().takeResult());
+    });
+    watcher->setFuture(QtConcurrent::run([path, encoding, page, cancel] {
+        return readLargeFile(path, encoding, page, *cancel);
+    }));
+}
+
+void LargeFileEditor::applyImage(Request request, LargeFileImage image) {
+    if (!image.error.isEmpty()) {
+        fail(image.error);
+        return;
+    }
+    keepUndo_ = request == Request::Reload;
+    if (keepUndo_ && image.paged()) {
+        fail(tr("This file now needs a paged view. Close and reopen it to switch views."));
+        return;
+    }
+    image_ = std::move(image);
+    state_ = State::Applying;
+    offset_ = 0;
+    end_ = static_cast<int>(image_.text.size());
+    firstEdit_ = true;
+    if (keepUndo_) {
+        const QString& previous = editor_->currentText();
+        while (offset_ < previous.size() && offset_ < end_ && previous[offset_] == image_.text.at(offset_)) {
+            ++offset_;
+        }
+        int last = static_cast<int>(previous.size());
+        while (last > offset_ && end_ > offset_ && previous[last - 1] == image_.text.at(end_ - 1)) {
+            --last;
+            --end_;
+        }
+        remove_ = last - static_cast<int>(offset_);
+    } else {
+        const QSignalBlocker blocker(editor_->mirror());
+        editor_->setUndoRedoEnabled(false);
+        editor_->clear();
+        remove_ = 0;
+    }
+    revision_ = editor_->document()->revision();
+    insertSlice();
+}
+
+void LargeFileEditor::insertSlice() {
+    if (state_ != State::Applying) {
+        return;
+    }
+    if (revision_ != editor_->document()->revision()) {
+        fail(tr("The document changed while loading. Reload it to try again."));
+        return;
+    }
+    QElapsedTimer timer;
+    timer.start();
+    // 分段插入不代表使用者編輯，否則書籤和中斷點會跟著每一段移動。
+    // Insertion batches are not user edits. Sending them to observers would move bookmarks and breakpoints.
+    QSignalBlocker blocker(editor_->mirror());
+    while (remove_ > 0 || offset_ < end_) {
+        QTextCursor cursor(editor_->document());
+        cursor.setPosition(static_cast<int>(offset_));
+        if (keepUndo_) {
+            firstEdit_ ? cursor.beginEditBlock() : cursor.joinPreviousEditBlock();
+        }
+        if (remove_ > 0) {
+            const int count = std::min(remove_, kCharactersPerEdit);
+            cursor.setPosition(static_cast<int>(offset_) + count, QTextCursor::KeepAnchor);
+            cursor.removeSelectedText();
+            remove_ -= count;
+        } else {
+            const int count = sliceLength(QStringView(image_.text).mid(offset_, end_ - offset_));
+            cursor.insertText(image_.text.mid(offset_, count));
+            offset_ += count;
+        }
+        if (keepUndo_) {
+            cursor.endEditBlock();
+        } else {
+            editor_->document()->setModified(false);
+        }
+        firstEdit_ = false;
+        revision_ = editor_->document()->revision();
+        if (timer.elapsed() >= kSliceMs) {
+            label_->setText(tr("Loading %1%").arg(offset_ * 100 / std::max(1, end_)));
+            QTimer::singleShot(0, this, &LargeFileEditor::insertSlice);
+            return;
+        }
+    }
+    blocker.unblock();
+    finishRead();
+}
+
+void LargeFileEditor::finishRead() {
+    cancel_.reset();
+    state_ = image_.paged() ? State::Paged : State::Ready;
+    editor_->diskSize_ = image_.revision.size;
+    editor_->diskModified_ = image_.revision.modified;
+    editor_->savedLineHashes_ = std::move(image_.lineHashes);
+    editor_->encodingName_ = image_.encoding;
+    editor_->encodingChosen_ |= selectEncoding_;
+    selectEncoding_ = false;
+    editor_->lineEnding_ = editor_->editorConfig_.lineSeparator.isEmpty() ? image_.separator : editor_->editorConfig_.lineSeparator;
+    image_.text.clear();
+    editor_->setUndoRedoEnabled(editable());
+    editor_->document()->setModified(false);
+    setReadOnly(!editable());
+    editor_->syncViews();
+    updatePanel();
+    restoreCarets();
+    if (!loading() && editor_->changedOnDisk()) {
+        reload({}, nullptr);
+    } else if (!loading()) {
+        emit editor_->formatChanged();
+        emit editor_->fileLoaded();
+    }
+}
+
+void LargeFileEditor::fail(const QString& error) {
+    cancel_.reset();
+    carets_.clear();
+    state_ = !image_.revision.digest.isEmpty() && state_ == State::Reading ? State::Ready : State::Failed;
+    setReadOnly(!editable());
+    updatePanel();
+    label_->setText(error);
+    label_->setToolTip(error);
+    emit editor_->fileError(error);
+}
+
+void LargeFileEditor::updatePanel() {
+    page_->setVisible(state_ == State::Paged);
+    retry_->setVisible(state_ == State::Failed);
+    if (state_ == State::Paged) {
+        const QSignalBlocker blocker(page_);
+        page_->setRange(1, static_cast<int>(image_.pageStarts.size()));
+        page_->setValue(image_.page + 1);
+        page_->setPrefix(tr("Page") + u' ');
+        page_->setSuffix(QStringLiteral(" / %1").arg(image_.pageStarts.size()));
+        const auto start = image_.pageStarts.at(image_.page);
+        label_->setText(tr("Read-only page from line %1, column %2").arg(start.line + 1).arg(start.character + 1));
+    } else if (state_ == State::Ready) {
+        label_->setText(tr("Large file • Plain text editing"));
+    } else {
+        label_->setText(saving() ? tr("Saving…") : tr("Loading…"));
+    }
+    label_->setToolTip(label_->text());
+    editor_->refreshViewportMargins();
+}
+
+LspPosition LargeFileEditor::sourcePosition(LspPosition local) const {
+    if (paged()) {
+        const auto start = image_.pageStarts.at(image_.page);
+        if (local.line == 0) {
+            local.character += start.character;
+        }
+        local.line += start.line;
+    }
+    return local;
+}
+
+bool LargeFileEditor::deferNavigation(CodeEditor* view, LspPosition& position) {
+    if (!loading() && !image_.paged()) {
+        return false;
+    }
+    if (loading() || image_.pageFor(position) != image_.page) {
+        carets_.removeIf([view](const Caret& caret) { return !caret.view || caret.view == view; });
+        carets_.append({view, position});
+        if (!loading()) {
+            startRead(Request::Page, image_.encoding, image_.pageFor(position));
+        }
+        return true;
+    }
+    const auto start = image_.pageStarts.at(image_.page);
+    position.line -= start.line;
+    if (position.line == 0) {
+        position.character -= start.character;
+    }
+    return false;
+}
+
+void LargeFileEditor::restoreCarets() {
+    if (image_.paged() && !carets_.isEmpty()) {
+        const int page = image_.pageFor(carets_.last().position);
+        if (page != image_.page) {
+            startRead(Request::Page, image_.encoding, page);
+            return;
+        }
+    }
+    for (CodeEditor* view : QList<CodeEditor*>{editor_} + editor_->secondaryViews()) {
+        QTextCursor cursor(view->document());
+        view->setTextCursor(cursor);
+        view->verticalScrollBar()->setValue(0);
+    }
+    for (const Caret& caret : std::as_const(carets_)) {
+        if (!caret.view || (image_.paged() && image_.pageFor(caret.position) != image_.page)) {
+            continue;
+        }
+        LspPosition local = caret.position;
+        deferNavigation(caret.view, local);
+        QTextCursor cursor(caret.view->document());
+        cursor.setPosition(caret.view->positionAt(local));
+        caret.view->setTextCursor(cursor);
+        if (caret.scroll >= 0) {
+            caret.view->verticalScrollBar()->setValue(caret.scroll);
+        } else {
+            caret.view->centerCursor();
+        }
+    }
+    carets_.clear();
+}
+
+}  // namespace je

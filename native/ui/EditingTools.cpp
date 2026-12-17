@@ -127,7 +127,7 @@ void EditingTools::autoSave() {
     // 沒有檔名的新檔不自動存：存檔對話框不該自己跳出來
     // Untitled buffers are never auto-saved: a Save As dialog must not pop up by itself.
     for (CodeEditor* editor : hooks_.editors()) {
-        if (editor->document()->isModified() && !editor->filePath().isEmpty()) {
+        if (!editor->isReadOnly() && !editor->isSaving() && editor->document()->isModified() && !editor->filePath().isEmpty()) {
             hooks_.saveEditor(editor);
         }
     }
@@ -139,7 +139,7 @@ void EditingTools::attachEditor(CodeEditor* editor, EditorLsp* lsp) {
     macros_->watch(editor);
     connectBookmarks(editor);
     editor->viewport()->installEventFilter(this);
-    if (editor->languageId() == QStringLiteral("markdown")) {
+    if (!editor->isLargeFile() && editor->languageId() == QStringLiteral("markdown")) {
         editor->setLineWrapMode(QPlainTextEdit::WidgetWidth);
     }
     connect(editor, &CodeEditor::formatChanged, this, &EditingTools::updateIndicators);
@@ -510,19 +510,36 @@ void EditingTools::updateIndicators() {
 }
 
 QVariantMap EditingTools::editorState(CodeEditor* editor) {
+    if (editor->isLoading() && editor->property("pendingSession").isValid()) {
+        return editor->property("pendingSession").toMap();
+    }
     QVariantList folded;
     for (const int line : editor->folding()->foldedLines()) {
         folded.append(line);
     }
-    const QTextCursor cursor = editor->textCursor();
-    return {{QStringLiteral("line"), cursor.blockNumber()},
-            {QStringLiteral("column"), cursor.positionInBlock()},
+    const auto position = editor->lspPosition(editor->textCursor().position());
+    return {{QStringLiteral("line"), position.line},
+            {QStringLiteral("column"), position.character},
             {QStringLiteral("scroll"), editor->verticalScrollBar()->value()},
             {QStringLiteral("folded"), folded}};
 }
 
 void EditingTools::restoreEditorState(CodeEditor* editor, const QVariantMap& state) {
     if (state.isEmpty()) {
+        return;
+    }
+    if (editor->isLoading()) {
+        auto* primary = editor->isSecondaryView() ? editor->primaryEditor() : editor;
+        editor->setProperty("pendingSession", state);
+        connect(primary, &CodeEditor::fileLoaded, editor, [editor] {
+            const auto pending = editor->property("pendingSession").toMap();
+            editor->setProperty("pendingSession", {});
+            restoreEditorState(editor, pending);
+        }, Qt::SingleShotConnection);
+        return;
+    }
+    if (editor->isPaged()) {
+        editor->goTo({state.value(QStringLiteral("line")).toInt(), state.value(QStringLiteral("column")).toInt()});
         return;
     }
     const QVariantList folded = state.value(QStringLiteral("folded")).toList();

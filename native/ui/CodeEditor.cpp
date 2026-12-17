@@ -13,6 +13,7 @@
 #include "syntax/RuleHighlighter.h"
 #include "syntax/TreeSitterHighlighter.h"
 #include "ui/FoldingController.h"
+#include "ui/LargeFileEditor.h"
 #include "ui/MultiCursor.h"
 #include "ui/Theme.h"
 
@@ -149,7 +150,8 @@ void CodeEditor::initialize() {
         updateBracketMatch();
         refreshExtraSelections();
         const QTextCursor cursor = textCursor();
-        emit cursorMoved(cursor.blockNumber(), cursor.positionInBlock());
+        const auto position = lspPosition(cursor.position());
+        emit cursorMoved(position.line, position.character);
     });
     updateLineNumberAreaWidth();
     refreshExtraSelections();
@@ -176,6 +178,9 @@ QList<CodeEditor*> CodeEditor::secondaryViews() const {
 void CodeEditor::syncViews() {
     for (CodeEditor* view : secondaryViews()) {
         view->filePath_ = filePath_;
+        if (largeFile_) {
+            view->setReadOnly(isReadOnly());
+        }
         view->languageId_ = languageId_;
         view->syntaxTree_ = syntaxTree_;
         view->lineEnding_ = lineEnding_;
@@ -244,6 +249,26 @@ const QString& CodeEditor::currentText() const {
     return mirror_->text();
 }
 
+LargeFileEditor* CodeEditor::largeFile() const {
+    return primary_ ? primary_->largeFile_ : largeFile_;
+}
+
+bool CodeEditor::isLargeFile() const {
+    return largeFile() != nullptr;
+}
+
+bool CodeEditor::isLoading() const {
+    return largeFile() && largeFile()->loading();
+}
+
+bool CodeEditor::isSaving() const {
+    return largeFile() && largeFile()->saving();
+}
+
+bool CodeEditor::isPaged() const {
+    return largeFile() && largeFile()->paged();
+}
+
 bool CodeEditor::readDiskText(const QString& path, QString* text, QString* error) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
@@ -273,6 +298,9 @@ QString CodeEditor::decode(QByteArray bytes) {
 }
 
 bool CodeEditor::reloadWithEncoding(const QString& name, QString* error) {
+    if (largeFile()) {
+        return largeFile()->reload(name, error);
+    }
     encodingChosen_ = true;
     encodingName_ = name;
     const bool ok = filePath_.isEmpty() || reloadFromDisk(error);
@@ -281,6 +309,9 @@ bool CodeEditor::reloadWithEncoding(const QString& name, QString* error) {
 }
 
 void CodeEditor::convertToEncoding(const QString& name) {
+    if (isReadOnly()) {
+        return;
+    }
     if (name == encodingName_) {
         return;
     }
@@ -292,6 +323,9 @@ void CodeEditor::convertToEncoding(const QString& name) {
 }
 
 void CodeEditor::setLineSeparator(const QString& separator) {
+    if (isReadOnly()) {
+        return;
+    }
     if (separator != lineEnding_) {
         lineEnding_ = separator;
         document()->setModified(true);
@@ -360,7 +394,7 @@ void CodeEditor::cleanUpBeforeSave() {
 }
 
 bool CodeEditor::changedOnDisk() const {
-    if (filePath_.isEmpty()) {
+    if (filePath_.isEmpty() || isLoading() || isSaving()) {
         return false;
     }
     const QFileInfo info(filePath_);
@@ -368,6 +402,9 @@ bool CodeEditor::changedOnDisk() const {
 }
 
 bool CodeEditor::reloadFromDisk(QString* error) {
+    if (largeFile()) {
+        return largeFile()->reload({}, error);
+    }
     QString text;
     if (!readDiskText(filePath_, &text, error)) {
         return false;
@@ -381,6 +418,29 @@ bool CodeEditor::reloadFromDisk(QString* error) {
 }
 
 bool CodeEditor::loadFile(const QString& path, QString* error) {
+    if (isSaving()) {
+        if (error) {
+            *error = tr("Wait for the current file operation to finish.");
+        }
+        return false;
+    }
+    const QFileInfo info(path);
+    if (largeFile_) {
+        delete largeFile_;
+        largeFile_ = nullptr;
+        delete bottomPanel_.data();
+        setReadOnly(false);
+        setUndoRedoEnabled(true);
+        refreshViewportMargins();
+    }
+    if (info.isFile() && info.size() >= kBackgroundFileBytes && !primary_) {
+        filePath_ = info.absoluteFilePath();
+        languageId_ = languageIdForPath(filePath_);
+        largeFile_ = new LargeFileEditor(this);
+        setupSyntax();
+        largeFile_->open();
+        return true;
+    }
     QString text;
     if (!readDiskText(path, &text, error)) {
         return false;
@@ -402,6 +462,12 @@ bool CodeEditor::saveAs(const QString& path, QString* error) {
     // 分割檢視存檔就是存主要編輯器的文件 / Saving a split view saves the primary editor's document.
     if (primary_ != nullptr) {
         return primary_->saveAs(path, error);
+    }
+    if (largeFile_ && !largeFile_->editable()) {
+        if (error) {
+            *error = tr("This document is not available for saving.");
+        }
+        return false;
     }
     if (path.isEmpty()) {
         if (error != nullptr) {
@@ -486,7 +552,7 @@ void CodeEditor::applyEditorConfig(const EditorConfigRules& rules) {
         emit formatChanged();
     }
     const bool bothUtf8 = rules.encoding.startsWith(QStringLiteral("UTF-8")) && encodingName_.startsWith(QStringLiteral("UTF-8"));
-    if (!rules.encoding.isEmpty() && rules.encoding != encodingName_) {
+    if (!isLoading() && !rules.encoding.isEmpty() && rules.encoding != encodingName_) {
         if (bothUtf8 || document()->isModified()) {
             encodingName_ = rules.encoding;
             emit formatChanged();
@@ -517,6 +583,10 @@ void CodeEditor::setupSyntax() {
     highlighter_ = nullptr;
     delete syntaxTree_;
     syntaxTree_ = nullptr;
+    if (largeFile_) {
+        syncViews();
+        return;
+    }
     const TSLanguage* grammar = grammarFor(languageId_);
     const HighlightQuery* query = highlightQueryFor(languageId_);
     if (grammar != nullptr && query != nullptr) {
@@ -545,12 +615,17 @@ int CodeEditor::positionAt(const LspPosition& position) const {
 
 LspPosition CodeEditor::lspPosition(int position) const {
     const QTextBlock block = document()->findBlock(position);
-    return {block.blockNumber(), position - block.position()};
+    LspPosition local{block.blockNumber(), position - block.position()};
+    return isPaged() ? largeFile()->sourcePosition(local) : local;
 }
 
 void CodeEditor::goTo(const LspPosition& position) {
+    LspPosition local = position;
+    if (largeFile() && largeFile()->deferNavigation(this, local)) {
+        return;
+    }
     QTextCursor cursor = textCursor();
-    cursor.setPosition(positionAt(position));
+    cursor.setPosition(positionAt(local));
     setTextCursor(cursor);
     centerCursor();
     setFocus();
@@ -577,6 +652,9 @@ QString CodeEditor::wordAt(const QTextCursor& cursor) const {
 }
 
 void CodeEditor::applyTextEdits(QList<LspTextEdit> edits) {
+    if (isLargeFile() && isReadOnly()) {
+        return;
+    }
     // 從後往前套用，前面的位置才不會被後面的編輯推移
     // Apply from the end backwards so earlier positions are not shifted by later edits.
     std::stable_sort(edits.begin(), edits.end(), [](const LspTextEdit& left, const LspTextEdit& right) {
@@ -596,7 +674,7 @@ void CodeEditor::applyTextEdits(QList<LspTextEdit> edits) {
 }
 
 void CodeEditor::replaceAllText(const QString& text) {
-    if (text == mirror_->text()) {
+    if ((isLargeFile() && isReadOnly()) || text == mirror_->text()) {
         return;
     }
     const int line = textCursor().blockNumber();
@@ -764,7 +842,8 @@ void CodeEditor::updateBracketMatch() {
 }
 
 int CodeEditor::lineNumberAreaWidth() const {
-    const int digits = std::max(kMinimumDigits, static_cast<int>(QString::number(blockCount()).size()));
+    const int last = blockCount() + (isPaged() ? largeFile()->sourcePosition({}).line : 0);
+    const int digits = std::max(kMinimumDigits, static_cast<int>(QString::number(last).size()));
     const int numbers = lineNumbersVisible_ ? fontMetrics().horizontalAdvance(u'9') * digits : 0;
     return annotationWidth_ + kLineNumberPadding * 2 + numbers + runColumnWidth_ + FoldingController::kMarkerWidth;
 }
@@ -864,7 +943,7 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
             if (lineNumbersVisible_) {
                 painter.setPen(block.blockNumber() == currentBlock ? theme.lineNumberCurrent : theme.lineNumber);
                 painter.drawText(0, top, numbersRight, fontMetrics().height(), Qt::AlignRight,
-                                 QString::number(block.blockNumber() + 1));
+                                 QString::number(block.blockNumber() + 1 + (isPaged() ? largeFile()->sourcePosition({}).line : 0)));
             }
             paintLineChange(painter, block.blockNumber(), top, bottom);
             for (const GutterPainter& extra : std::as_const(gutterPainters_)) {
@@ -1270,6 +1349,9 @@ bool CodeEditor::event(QEvent* event) {
 }
 
 void CodeEditor::insertFromMimeData(const QMimeData* source) {
+    if (isReadOnly()) {
+        return;
+    }
     QTextCursor cursor = textCursor();
     const QString text = source->hasText() ? source->text() : QString();
     if (!indentOnPaste_ || !text.contains(u'\n') || languageId_ == "markdown" || languageId_.isEmpty()) {
@@ -1454,6 +1536,10 @@ bool CodeEditor::handleSpecialKey(QKeyEvent* event) {
 }
 
 void CodeEditor::keyPressEvent(QKeyEvent* event) {
+    if (isReadOnly()) {
+        QPlainTextEdit::keyPressEvent(event);
+        return;
+    }
     if (multiCursor_->handleKey(event)) {
         return;
     }

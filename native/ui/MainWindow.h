@@ -114,6 +114,7 @@ private:
     CodeEditor* editorForPath(const QString& path) const;
     QList<CodeEditor*> editors() const;
     void onCurrentTabChanged();
+    void attachFileTools(CodeEditor* editor);
     void updateTabTitle(CodeEditor* editor);
     void updateWindowTitle();
 

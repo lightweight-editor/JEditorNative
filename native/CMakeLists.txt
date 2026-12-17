@@ -112,6 +112,7 @@ target_link_libraries(jeditor_syntax PUBLIC jeditor_core Qt6::Gui tree_sitter PR
 add_library(jeditor_ui STATIC
     ui/Theme.cpp
     ui/CodeEditor.cpp
+    ui/LargeFileEditor.cpp
     ui/DatabasePanel.cpp
     ui/DatabaseSettingsPage.cpp
     ui/DebugPanel.cpp
