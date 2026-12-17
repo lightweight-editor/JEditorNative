@@ -1,6 +1,8 @@
 #include "core/RopeBridge.h"
 
 #include "core/BackgroundTasks.h"
+#include "core/RefactorPlan.h"
+#include <QCryptographicHash>
 
 #include <QDir>
 #include <QFile>
@@ -29,6 +31,11 @@ void write(const QString& path, const QByteArray& text) {
     QFile file(path);
     QVERIFY(file.open(QIODevice::WriteOnly));
     file.write(text);
+}
+
+QByteArray read(const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
 
 // 等待背景的 rope 結果；失敗時 QTRY 會記下並提早離開 / Wait for the background rope result; QTRY records a failure.
@@ -148,6 +155,95 @@ private slots:
         QVERIFY(moved);
         // 輔助程式只算變更，不改檔 / The helper only computes changes; nothing is written.
         QVERIFY(QFileInfo::exists(dir.filePath("pkg/geo.py")));
+    }
+
+    void aCommitChecksTheEntirePreviewBeforeChangingAnything() {
+        using State = je::RefactorCommit::State;
+        QTemporaryDir dir;
+        const auto path = dir.filePath("geometry.py");
+        const auto target = dir.filePath("shapes.py");
+        const auto caller = dir.filePath("main.py");
+        const QByteArray content = "\xef\xbb\xbf" "from geometry import size\r\nprint(size)\n";
+        write(path, "size = 2\n");
+        write(caller, content);
+        je::RefactorPlan plan{dir.path(), path};
+        je::RefactorRunner runner;
+        runAndWait(runner, {"rename_module", dir.path(), path, 0, 0, "shapes", {}}, plan.changes);
+        QVERIFY2(plan.changes.error.isEmpty(), qPrintable(plan.changes.error));
+        std::atomic_bool cancelled = true;
+        QCOMPARE(je::commitRefactoring(plan, cancelled).state, State::Cancelled);
+        QVERIFY(QFileInfo::exists(path));
+        cancelled.store(false);
+        write(target, "user file");
+        QCOMPARE(je::commitRefactoring(plan, cancelled).state, State::Conflict);
+        QCOMPARE(read(caller), content);
+        QCOMPARE(read(target), QByteArray("user file"));
+        QVERIFY(QFile::remove(target));
+        write(caller, "# external edit");
+        QCOMPARE(je::commitRefactoring(plan, cancelled).state, State::Conflict);
+        QVERIFY(QFileInfo::exists(path));
+        QCOMPARE(read(caller), QByteArray("# external edit"));
+        write(caller, content);
+        const auto applied = je::commitRefactoring(plan, cancelled);
+        QCOMPARE(applied.state, State::Applied);
+        QCOMPARE(read(target), QByteArray("size = 2\n"));
+        QCOMPARE(read(caller), QByteArray(content).replace("geometry", "shapes"));
+        QVERIFY(je::revertRefactoring(applied));
+        QCOMPARE(read(caller), content);
+        QCOMPARE(read(path), QByteArray("size = 2\n"));
+        QVERIFY(!QFileInfo::exists(target));
+    }
+
+    void openContentHasADistinctUndoableRouteAndMismatchesRejectTheMove() {
+        using State = je::RefactorCommit::State;
+        QTemporaryDir dir;
+        const auto source = dir.filePath("geometry.py");
+        const auto caller = dir.filePath("main.py");
+        write(source, "size = 2\n");
+        write(caller, "from geometry import size\n");
+        je::RefactorPlan plan{dir.path(), source};
+        je::RefactorRunner runner;
+        runAndWait(runner, {"rename_module", dir.path(), source, 0, 0, "shapes", {}}, plan.changes);
+        std::atomic_bool cancel = false;
+        plan.buffers.insert(je::pathKey(caller), "edited");
+        QCOMPARE(je::commitRefactoring(plan, cancel).state, State::Conflict);
+        QVERIFY(QFileInfo::exists(source));
+        plan.buffers.insert(je::pathKey(caller), "from geometry import size\n");
+        QCOMPARE(je::commitRefactoring(plan, cancel).state, State::Applied);
+        QCOMPARE(read(caller), QByteArray("from geometry import size\n"));
+        QVERIFY(QFileInfo::exists(dir.filePath("shapes.py")));
+    }
+
+    void transactionsRollbackOnlyTheirOwnVersion() {
+        using State = je::RefactorCommit::State;
+        using Kind = je::RefactorOperation::Kind;
+        QTemporaryDir dir;
+        QTemporaryDir outside;
+        const auto path = dir.filePath("app.py");
+        write(path, "x = 1\n");
+        je::RefactorPlan plan{dir.path(), path};
+        je::RefactorOperation rewrite;
+        rewrite.path = path;
+        rewrite.version = QCryptographicHash::hash("x = 1\n", QCryptographicHash::Sha256);
+        rewrite.bytes = "x = 2\n";
+        plan.changes.operations.append(rewrite);
+        const auto occupied = dir.filePath("generated.py");
+        plan.changes.operations.append({Kind::Create, occupied});
+        plan.changes.operations.append({Kind::Create, occupied});
+        std::atomic_bool cancel = false;
+        QCOMPARE(je::commitRefactoring(plan, cancel).state, State::Conflict);
+        QCOMPARE(read(path), QByteArray("x = 1\n"));
+        QVERIFY(!QFileInfo::exists(occupied));
+        plan.changes.operations.removeLast();
+        plan.changes.operations.last().path = outside.filePath("app.py");
+        QCOMPARE(je::commitRefactoring(plan, cancel).state, State::Conflict);
+        QVERIFY(!QFileInfo::exists(outside.filePath("app.py")));
+        plan.changes.operations.removeLast();
+        const auto commit = je::commitRefactoring(plan, cancel);
+        QCOMPARE(commit.state, State::Applied);
+        write(path, "# changed after the commit");
+        QVERIFY(!je::revertRefactoring(commit));
+        QCOMPARE(read(path), QByteArray("# changed after the commit"));
     }
 
     void changeSignatureListsAndReordersArguments() {

@@ -42,6 +42,7 @@ add_library(jeditor_core STATIC
     core/Coverage.cpp
     core/ProjectLifecycle.cpp
     core/RopeBridge.cpp
+    core/RefactorPlan.cpp
     core/refactor.qrc
     core/CodeInspection.cpp
     core/InspectionRules.cpp
