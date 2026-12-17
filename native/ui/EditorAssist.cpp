@@ -29,6 +29,7 @@ EditorAssist::EditorAssist(CodeEditor* primary) : QObject(primary), primary_(pri
     connect(&worker_, &QFutureWatcherBase::finished, this, &EditorAssist::finished);
     connect(primary->mirror(), &DocumentMirror::changed, this, &EditorAssist::invalidate);
     connect(primary->mirror(), &DocumentMirror::reset, this, &EditorAssist::invalidate);
+    connect(primary, &CodeEditor::largeFileModeEntered, this, &EditorAssist::invalidate);
     connect(primary, &CodeEditor::languageChanged, this, &EditorAssist::invalidate);
     connect(primary, &CodeEditor::pathChanged, this, &EditorAssist::invalidate);
     connect(primary, &CodeEditor::saved, this, [this] {
