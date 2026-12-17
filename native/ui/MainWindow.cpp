@@ -611,6 +611,7 @@ CodeEditor* MainWindow::openFile(const QString& path) {
     connect(lsp, &EditorLsp::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     attachEditorIntelligence(editor, lsp);
     editing_->attachEditor(editor, lsp);
+    attachPythonAssists(editor);
     connect(editor->document(), &QTextDocument::modificationChanged, this, [this, editor] { updateTabTitle(editor); });
     connect(editor, &CodeEditor::gutterMenuRequested, this,
             [this, editor](int line, const QPoint& globalPos) { showGutterMenu(editor, line, globalPos); });

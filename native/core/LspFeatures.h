@@ -22,6 +22,9 @@ struct CodeActionEntry {
     QJsonObject command;
     /// 原始物件：編輯與指令都沒有時要用 codeAction/resolve 補齊 / The raw object, for codeAction/resolve.
     QJsonObject raw;
+    /// 來自檢查伺服器（ruff）而不是主要伺服器；套用時要送回同一個伺服器
+    /// Offered by the linter (ruff) rather than the primary server; applying it goes back to the same server.
+    bool fromLinter = false;
 };
 
 /// 解析 codeAction 結果（Command 或 CodeAction 的陣列）；停用的略過，偏好的排最前面。

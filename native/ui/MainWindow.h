@@ -291,6 +291,13 @@ private:
     // 重構與程式碼整理（MainWindowRefactor.cpp）/ Refactoring and code clean-up (MainWindowRefactor.cpp).
     void createRefactoring();
     RefactorIntegration* refactor_ = nullptr;
+    // Python 意圖動作（MainWindowIntentions.cpp）/ Python intentions (MainWindowIntentions.cpp).
+    void createIntentionActions(QMenu* code);
+    void showIntentionActions();
+    void showSurroundWith();
+    void showUnwrap();
+    void completeStatement();
+    void attachPythonAssists(CodeEditor* editor);
 };
 
 }  // namespace je

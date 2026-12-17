@@ -84,73 +84,36 @@ void EditorLsp::requestSignatureHelp(const QString& triggerCharacter) {
 }
 
 void EditorLsp::showCodeActions() {
-    LinterLsp* linter = editor_->findChild<LinterLsp*>(QString(), Qt::FindDirectChildrenOnly);
-    const bool primary = ready() && client_->supports("codeActionProvider");
-    if (!primary && (linter == nullptr || !linter->isReady())) {
+    if (!requestCodeActions([this](const QList<CodeActionEntry>& actions) { chooseCodeAction(actions); })) {
         emit message(tr("The language server offers no quick fixes"));
-        return;
     }
-    // 範圍是選取或游標；context 放這一行上的診斷，伺服器才能提出對應的修正
-    // The range is the selection or the caret; the context carries this line's diagnostics, so the
-    // server can offer the matching fixes.
-    const QTextCursor cursor = editor_->textCursor();
-    const LspRange range{editor_->lspPosition(cursor.selectionStart()), editor_->lspPosition(cursor.selectionEnd())};
-    QJsonArray diagnostics;
-    for (const Diagnostic& diagnostic : editor_->diagnostics()) {
-        if (diagnostic.range.start.line <= range.end.line && diagnostic.range.end.line >= range.start.line) {
-            diagnostics.append(toJson(diagnostic));
-        }
-    }
-    const QJsonObject params{{"textDocument", documentId()},
-                             {"range", toJson(range)},
-                             {"context", QJsonObject{{"diagnostics", diagnostics}, {"triggerKind", kTriggerInvoked}}}};
-    // 主要伺服器的修正在前，檢查伺服器（ruff）的接在後面 / The primary server's fixes first, then the linter's (ruff).
-    const auto withLinter = [this, linter, range, diagnostics](QList<CodeActionEntry> actions) {
-        const int primaryCount = static_cast<int>(actions.size());
-        if (linter == nullptr || !linter->isReady()) {
-            chooseCodeAction(actions, primaryCount);
-            return;
-        }
-        const QPointer<LinterLsp> guard(linter);
-        linter->requestCodeActions(range, diagnostics, [this, guard, actions, primaryCount](const QList<CodeActionEntry>& more) mutable {
-            if (guard != nullptr) {
-                actions.append(more);
-            }
-            chooseCodeAction(actions, primaryCount);
-        });
-    };
-    if (!primary) {
-        withLinter({});
-        return;
-    }
-    client_->request("textDocument/codeAction", params, this, [withLinter](const QJsonValue& result, const QJsonObject& error) {
-        withLinter(error.isEmpty() ? parseCodeActions(result) : QList<CodeActionEntry>());
-    });
 }
 
-void EditorLsp::chooseCodeAction(const QList<CodeActionEntry>& actions, int primaryCount) {
+void EditorLsp::chooseCodeAction(const QList<CodeActionEntry>& actions) {
     if (actions.isEmpty()) {
         emit message(tr("No quick fixes here"));
         return;
     }
     QMenu menu(editor_);
-    for (const CodeActionEntry& action : actions) {
-        QAction* item = menu.addAction(action.title);
-        item->setData(static_cast<int>(&action - actions.data()));
+    for (qsizetype i = 0; i < actions.size(); ++i) {
+        menu.addAction(actions[i].title)->setData(static_cast<int>(i));
     }
     menu.setActiveAction(menu.actions().constFirst());
     const QPoint where = editor_->viewport()->mapToGlobal(editor_->cursorRect().bottomLeft());
     if (QAction* chosen = menu.exec(where)) {
-        const int index = chosen->data().toInt();
-        if (index < primaryCount) {
-            applyCodeAction(actions.at(index));
-        } else if (auto* linter = editor_->findChild<LinterLsp*>(QString(), Qt::FindDirectChildrenOnly)) {
-            linter->applyCodeAction(actions.at(index));
-        }
+        applyCodeAction(actions.at(chosen->data().toInt()));
     }
 }
 
 void EditorLsp::applyCodeAction(const CodeActionEntry& action) {
+    // ruff 提出的修正交回 ruff 處理（解析與執行指令都要在同一個伺服器）
+    // A fix ruff offered goes back to ruff, which must resolve it and run its command.
+    if (action.fromLinter) {
+        if (auto* linter = editor_->findChild<LinterLsp*>(QString(), Qt::FindDirectChildrenOnly)) {
+            linter->applyCodeAction(action);
+        }
+        return;
+    }
     if (client_ == nullptr) {
         return;
     }

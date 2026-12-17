@@ -1,5 +1,7 @@
 #include "ui/SnippetController.h"
 
+#include "syntax/PythonEditing.h"
+
 #include "core/PluginRegistry.h"
 #include "core/Settings.h"
 #include "core/TextIndent.h"
@@ -158,6 +160,14 @@ bool SnippetController::tryExpand() {
     for (auto it = snippets.crbegin(); it != snippets.crend(); ++it) {
         if (it->trigger == trigger) {
             expand(*it, start);
+            return true;
+        }
+    }
+    // PyCharm 的後綴範本：expr.if、expr.for…，在即時範本之後才試
+    // PyCharm's postfix templates (expr.if, expr.for…), tried after the live templates.
+    if (editor_->languageId() == "python") {
+        if (const std::optional<PostfixExpansion> postfix = pythonPostfixAt(editor_->currentText(), cursor.position())) {
+            expand(Snippet{QString(), QString(), postfix->body, QStringLiteral("python")}, postfix->replaceFrom);
             return true;
         }
     }

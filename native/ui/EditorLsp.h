@@ -50,6 +50,14 @@ public:
     void showCodeActions();
     /// 參數提示（Ctrl+P）/ Parameter info (Ctrl+P).
     void showSignatureHelp();
+
+    // 給合併的 Alt+Enter 選單用：拿到結果後才組選單；伺服器不支援時回傳 false、不呼叫 handler
+    // For the combined Alt+Enter menu, which is built once the answers are in; false, with no
+    // callback, when the server does not support the request.
+    bool requestCodeActions(std::function<void(const QList<CodeActionEntry>&)> handler);
+    bool requestSignatureParameters(int position, std::function<void(const QStringList&)> handler);
+    bool requestHoverText(int position, std::function<void(const QString&)> handler);
+    void applyCodeAction(const CodeActionEntry& action);
     /// 伺服器能否提供摺疊區段 / Whether the server offers folding ranges.
     bool canFold() const;
     void requestFoldingRanges(std::function<void(const QList<FoldRange>&)> handler);
@@ -75,8 +83,7 @@ private:
     void setupSignatureHelp();
     void requestSignatureHelp(const QString& triggerCharacter);
     void onSignatureTyped(const QString& text);
-    void chooseCodeAction(const QList<CodeActionEntry>& actions, int primaryCount);
-    void applyCodeAction(const CodeActionEntry& action);
+    void chooseCodeAction(const QList<CodeActionEntry>& actions);
     void attach(LspClient* client);
     void openDocument();
     void closeDocument();
