@@ -5,7 +5,11 @@
 #include "ui/MultiCursor.h"
 #include "ui/NavigationActions.h"
 
+#include "ui/QuickOpenDialog.h"
+
 #include <QAction>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QMainWindow>
 #include <QMenu>
 #include <QMenuBar>
@@ -109,6 +113,82 @@ private slots:
         // Bookmarks write the settings: the test uses its own folder and never touches the user's.
         QVERIFY(config_.isValid());
         qputenv("JEDITOR_CONFIG_DIR", config_.path().toUtf8());
+    }
+
+    void aSelectionDuringSearchNeverOpensAStaleRow() {
+        auto dialog = std::make_unique<je::QuickOpenDialog>(nullptr, "Choose");
+        dialog->setAttribute(Qt::WA_DeleteOnClose, false);
+        dialog->setItems({{"first", "first.py", 1}, {"second", "second.py", 2}});
+        QSignalSpy chosen(dialog.get(), &je::QuickOpenDialog::chosen);
+        auto* list = dialog->findChild<QListWidget*>();
+        dialog->findChild<QLineEdit*>()->setText("second");
+        emit list->itemActivated(list->item(0));
+        QVERIFY(chosen.isEmpty() || chosen.first().first().toInt() == 2);
+    }
+
+    void largeListsRankOnWorkersAndOnlyBuildVisibleRows() {
+        je::QuickOpenDialog dialog(nullptr, "Choose");
+        dialog.setAttribute(Qt::WA_DeleteOnClose, false);
+        const auto guiKeys = std::make_shared<std::atomic_int>(0);
+        int guiRows = 0;
+        dialog.setSource({200000, true,
+                          [guiKeys](int i, bool) {
+                              if (QThread::currentThread() == qApp->thread()) {
+                                  ++*guiKeys;
+                              }
+                              return QString::number(i);
+                          },
+                          [&](int i) {
+                              if (QThread::currentThread() == qApp->thread()) {
+                                  ++guiRows;
+                              }
+                              return je::QuickItem{QString::number(i), {}, i};
+                          }});
+        QTRY_COMPARE(guiRows, je::QuickOpenDialog::kVisibleLimit);
+        QCOMPARE(guiKeys->load(), 0);
+        dialog.findChild<QLineEdit*>()->setText("199999");
+        auto* list = dialog.findChild<QListWidget*>();
+        QTRY_COMPARE(list->count(), 1);
+        QCOMPARE(list->item(0)->text(), QString("199999"));
+        QCOMPARE(guiRows, je::QuickOpenDialog::kVisibleLimit + 1);
+        QCOMPARE(guiKeys->load(), 0);
+    }
+
+    void lateResultsCannotReplaceANewerQueryWithTheSameText() {
+        je::QuickOpenDialog dialog(nullptr, "Choose");
+        dialog.setAttribute(Qt::WA_DeleteOnClose, false);
+        dialog.setItems({{"alpha local", "", 1}});
+        auto* field = dialog.findChild<QLineEdit*>();
+        auto* list = dialog.findChild<QListWidget*>();
+        QSignalSpy queries(&dialog, &je::QuickOpenDialog::queryChanged);
+        field->setText("alpha");
+        QTRY_COMPARE(queries.size(), 1);
+        const auto first = dialog.queryRevision();
+        dialog.setQuerySource(first, je::QuickSource::fromItems({{"alpha remote", "", 2}}));
+        QCOMPARE(list->item(0)->text(), QString("alpha remote"));
+        field->setText("beta");
+        field->setText("alpha");
+        dialog.setQuerySource(first, je::QuickSource::fromItems({{"alpha stale", "", 3}}));
+        QTRY_COMPARE(queries.size(), 2);
+        QCOMPARE(list->count(), 1);
+        QCOMPARE(list->item(0)->text(), QString("alpha local"));
+    }
+
+    void enteringANewQuerySupersedesPendingRanking() {
+        auto dialog = std::make_unique<je::QuickOpenDialog>(nullptr, "Choose");
+        dialog->setAttribute(Qt::WA_DeleteOnClose, false);
+        QList<je::QuickItem> rows;
+        for (int i = 0; i < 12000; ++i) {
+            rows.append({QString("mod%1").arg(i), QString("src/mod%1.py").arg(i), i, true});
+        }
+        dialog->setItems(rows);
+        QSignalSpy chosen(dialog.get(), &je::QuickOpenDialog::chosenAlternate);
+        auto* field = dialog->findChild<QLineEdit*>();
+        field->setText("mod11111");
+        field->setText("src/mod11999.py:12");
+        QTest::keyClick(field, Qt::Key_Return, Qt::ShiftModifier);
+        QTRY_COMPARE(chosen.size(), 1);
+        QCOMPARE(chosen.first().first().toInt(), 11999);
     }
 
     void switchBetweenHeadersAndSources() {

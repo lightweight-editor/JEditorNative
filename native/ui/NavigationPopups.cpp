@@ -25,6 +25,7 @@
 #include <QListWidget>
 #include <QMainWindow>
 #include <QMenu>
+#include <QPointer>
 #include <QStatusBar>
 #include <QTextBlock>
 #include <QTimer>
@@ -254,11 +255,16 @@ void NavigationActions::searchEverywhere() {
     auto* dialog = new QuickOpenDialog(window_, tr("Search everywhere (Tab switches between All, Classes, Files, Symbols, Actions)"));
     dialog->setTabs({tr("All"), tr("Classes"), tr("Files"), tr("Symbols"), tr("Actions")});
     connect(dialog, &QuickOpenDialog::tabChanged, this, [this, dialog] { fillSearchEverywhere(dialog); });
+    if (FileIndex* index = hooks_.fileIndex()) {
+        connect(index, &FileIndex::ready, dialog, [this, dialog] { fillSearchEverywhere(dialog); });
+        connect(index, &FileIndex::projectChanged, dialog, &QDialog::reject);
+    }
+    connect(symbols_, &SymbolIndex::ready, dialog, [this, dialog] { fillSearchEverywhere(dialog); });
     const auto choose = [this, dialog](const QVariant& value, bool split) {
         const QVariantList data = value.toList();
         const int kind = data.value(0).toInt();
         if (kind == kKindAction) {
-            if (auto* action = qobject_cast<QAction*>(data.value(1).value<QObject*>())) {
+            if (auto* action = data.value(1).value<QPointer<QAction>>().data()) {
                 QTimer::singleShot(0, action, &QAction::trigger);
             }
             return;
@@ -281,36 +287,61 @@ void NavigationActions::searchEverywhere() {
 void NavigationActions::fillSearchEverywhere(QuickOpenDialog* dialog) {
     const int tab = dialog->currentTab();
     const bool all = tab == 0;
-    QList<QuickItem> items;
     FileIndex* index = hooks_.fileIndex();
-    if ((all || tab == 2) && index != nullptr && index->isReady()) {
-        const QDir root(index->root());
-        for (const QString& relative : index->files()) {
-            items.append({QFileInfo(relative).fileName(), relative, QVariantList{kKindFile, root.filePath(relative)}, true});
-        }
+    const bool ready = index != nullptr && index->isReady();
+    const bool classes = tab == 1;
+    const QStringList files = (all || tab == 2) && ready ? index->files() : QStringList{};
+    QList<ProjectSymbol> symbols;
+    if ((all || classes || tab == 3) && ready && symbols_->ensure(index->root(), index->files())) {
+        symbols = symbols_->symbols();
     }
-    if (all || tab == 1 || tab == 3) {
-        if (index != nullptr && index->isReady() && symbols_->ensure(index->root(), index->files())) {
-            for (const ProjectSymbol& symbol : symbols_->symbols()) {
-                if (tab == 1 && !isClassLikeKind(symbol.kind)) {
-                    continue;
-                }
-                const QString detail = (symbol.container.isEmpty() ? QString() : symbol.container + QStringLiteral("  "))
-                                       + pathFromRoot(hooks_.projectRoot(), symbol.path);
-                items.append({symbol.name, detail, QVariantList{kKindSymbol, symbol.path, symbol.line, symbol.column}});
-            }
-        } else if (index != nullptr) {
-            connect(symbols_, &SymbolIndex::ready, dialog, [this, dialog] { fillSearchEverywhere(dialog); }, Qt::SingleShotConnection);
-        }
-    }
+    QList<QuickItem> actions;
     if (all || tab == 4) {
         for (QAction* action : hooks_.menuActions()) {
             const QString shortcut = action->shortcut().toString(QKeySequence::NativeText);
-            items.append({action->text().section(u'\t', 0, 0).remove(u'&'), shortcut,
-                          QVariantList{kKindAction, QVariant::fromValue(static_cast<QObject*>(action))}});
+            actions.append({action->text().section(u'\t', 0, 0).remove(u'&'), shortcut,
+                            QVariantList{kKindAction, QVariant::fromValue(QPointer<QAction>(action))}});
         }
     }
-    dialog->replaceItems(std::move(items));
+    // 不複製整份索引，也不在背景存取 QAction。只為可見的檔案組出絕對路徑。
+    // Share snapshots of both indexes. Workers only see action labels. Resolve paths for visible hits.
+    QStringList labels;
+    labels.reserve(actions.size());
+    for (const auto& action : std::as_const(actions)) {
+        labels.append(action.text);
+    }
+    const auto key = [files, symbols, labels, classes](int i, bool filesOnly) -> std::optional<QString> {
+        if (i < files.size()) {
+            return files.at(i);
+        }
+        if (filesOnly) {
+            return std::nullopt;
+        }
+        const auto offset = i - files.size();
+        if (offset < symbols.size()) {
+            const auto& symbol = symbols.at(offset);
+            if (classes && !isClassLikeKind(symbol.kind)) {
+                return std::nullopt;
+            }
+            return symbol.name;
+        }
+        return labels.at(offset - symbols.size());
+    };
+    const auto item = [files, symbols, actions, root = hooks_.projectRoot()](int i) -> QuickItem {
+        if (i < files.size()) {
+            const auto& relative = files.at(i);
+            return {QFileInfo(relative).fileName(), relative, QVariantList{kKindFile, QDir(root).filePath(relative)}, true};
+        }
+        const auto offset = i - files.size();
+        if (offset < symbols.size()) {
+            const auto& symbol = symbols.at(offset);
+            const QString detail = (symbol.container.isEmpty() ? QString() : symbol.container + QStringLiteral("  "))
+                                   + pathFromRoot(root, symbol.path);
+            return {symbol.name, detail, QVariantList{kKindSymbol, symbol.path, symbol.line, symbol.column}};
+        }
+        return actions.at(offset - symbols.size());
+    };
+    dialog->setSource({static_cast<int>(files.size() + symbols.size() + actions.size()), !files.isEmpty(), key, item});
 }
 
 }  // namespace je

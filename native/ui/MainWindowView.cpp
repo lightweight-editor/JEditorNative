@@ -32,6 +32,8 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <memory>
+
 namespace je {
 
 namespace {
@@ -282,25 +284,35 @@ void MainWindow::searchText() {
     auto* timer = new QTimer(dialog);
     timer->setSingleShot(true);
     timer->setInterval(kTextSearchDelayMs);
-    connect(dialog, &QuickOpenDialog::queryChanged, timer, qOverload<>(&QTimer::start));
-    connect(timer, &QTimer::timeout, dialog, [this, dialog, search] {
+    connect(fileIndex_, &FileIndex::projectChanged, dialog, &QDialog::reject);
+    connect(dialog, &QuickOpenDialog::queryChanged, timer, [timer, search] {
+        search->cancel();
+        timer->start();
+    });
+    const auto started = std::make_shared<quint64>();
+    connect(timer, &QTimer::timeout, dialog, [this, dialog, search, started] {
         const QString query = dialog->query();
         if (query.size() < kTextSearchMinimum) {
             return;
         }
         QString error;
         if (const std::optional<QRegularExpression> pattern = buildSearchPattern({query, false, false, false}, &error)) {
+            *started = dialog->queryRevision();
             search->start(fileIndex_->root(), fileIndex_->files(), *pattern);
         }
     });
-    connect(search, &ProjectSearch::finished, dialog, [this, dialog](const QList<SearchHit>& hits, bool) {
+    connect(search, &ProjectSearch::finished, dialog, [this, dialog, started](const QList<SearchHit>& hits, bool) {
+        const quint64 revision = *started;
+        if (revision != dialog->queryRevision()) {
+            return;
+        }
         QList<QuickItem> items;
         const QDir root(projectRoot_);
         for (const SearchHit& hit : hits.mid(0, kTextSearchHits)) {
             items.append({hit.lineText.trimmed(), QStringLiteral("%1:%2").arg(root.relativeFilePath(hit.path)).arg(hit.line + 1),
                           QVariantList{hit.path, hit.line, hit.column}});
         }
-        dialog->replaceItems(std::move(items));
+        dialog->setQuerySource(revision, QuickSource::fromItems(items));
     });
     connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) {
         const QVariantList place = value.toList();

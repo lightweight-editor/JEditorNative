@@ -22,7 +22,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QJsonArray>
+#include <QtConcurrentRun>
 #include <QMainWindow>
 #include <QMessageBox>
 #include <QPlainTextEdit>
@@ -62,6 +64,23 @@ HierarchyNode toNode(const HierarchyItem& item) {
     return {item.name, item.detail, item.path, item.position.line, item.position.character, item.raw};
 }
 
+QuickSource symbolSource(const QList<ProjectSymbol>& symbols, const QString& root, bool classesOnly) {
+    const auto key = [symbols, classesOnly](int i, bool) -> std::optional<QString> {
+        const auto& symbol = symbols.at(i);
+        if (classesOnly && !isClassLikeKind(symbol.kind)) {
+            return std::nullopt;
+        }
+        return symbol.name;
+    };
+    const auto item = [symbols, root](int i) -> QuickItem {
+        const auto& symbol = symbols.at(i);
+        const QString where = pathFromRoot(root, symbol.path);
+        return {symbol.name, symbol.container.isEmpty() ? where : symbol.container + QStringLiteral("  ") + where,
+                locationData(symbol.path, {symbol.line, symbol.column})};
+    };
+    return {static_cast<int>(symbols.size()), false, key, item};
+}
+
 }  // namespace
 
 void NavigationActions::goToSymbol(bool classesOnly) {
@@ -73,57 +92,53 @@ void NavigationActions::goToSymbol(bool classesOnly) {
             hooks_.openLocation(location[0].toString(), {location[1].toInt(), location[2].toInt()});
         }
     });
+    const auto local = [this, dialog, classesOnly] {
+        FileIndex* index = hooks_.fileIndex();
+        if (index && index->isReady() && symbols_->ensure(index->root(), index->files())) {
+            dialog->setSource(symbolSource(symbols_->symbols(), index->root(), classesOnly));
+        } else {
+            dialog->setItems({{tr("Indexing symbols…"), QString(), QVariant()}});
+        }
+    };
+    if (FileIndex* index = hooks_.fileIndex()) {
+        connect(index, &FileIndex::ready, dialog, local);
+        connect(index, &FileIndex::projectChanged, dialog, &QDialog::reject);
+    }
+    connect(symbols_, &SymbolIndex::ready, dialog, local);
     connect(dialog, &QuickOpenDialog::queryChanged, this,
             [this, dialog, classesOnly](const QString& query) { fillSymbols(dialog, classesOnly, query); });
-    fillSymbols(dialog, classesOnly, QString());
+    local();
     dialog->popup();
 }
 
 void NavigationActions::fillSymbols(QuickOpenDialog* dialog, bool classesOnly, const QString& query) {
-    const QString root = hooks_.projectRoot();
-    const auto toItems = [root](const QList<WorkspaceSymbolEntry>& symbols, bool classes) {
-        QList<QuickItem> items;
-        for (const WorkspaceSymbolEntry& symbol : symbols) {
-            if (!classes || isClassLikeKind(symbol.kind)) {
-                const QString where = pathFromRoot(root, symbol.path);
-                items.append({symbol.name, symbol.container.isEmpty() ? where : symbol.container + QStringLiteral("  ") + where,
-                              locationData(symbol.path, symbol.position)});
-            }
-        }
-        return items;
-    };
-    // 伺服器提供 workspace/symbol 就用它；否則用 Python 的語法樹索引（第一次用到才在背景建立）
-    // Use the server's workspace/symbol when it offers one; otherwise the Python syntax-tree index,
-    // built on a worker thread the first time it is needed.
-    const QPointer<QuickOpenDialog> target = dialog;
-    if (EditorLsp* lsp = currentLsp(); lsp != nullptr && !query.isEmpty()
-        && lsp->sendRequest("workspace/symbol", QJsonObject{{"query", query}}, "workspaceSymbolProvider",
-                            [target, toItems, classesOnly](const QJsonValue& result) {
-                                if (target != nullptr) {
-                                    target->replaceItems(toItems(parseWorkspaceSymbols(result), classesOnly));
-                                }
-                            })) {
+    EditorLsp* lsp = currentLsp();
+    if (lsp == nullptr || query.isEmpty()) {
         return;
     }
-    if (!query.isEmpty() && symbols_->isReady()) {
-        return;  // 索引已在清單裡，讓對話框自己篩選 / The index is listed already; the dialog filters it.
-    }
-    FileIndex* index = hooks_.fileIndex();
-    const auto fillFromIndex = [this, target, toItems, classesOnly] {
-        QList<WorkspaceSymbolEntry> entries;
-        for (const ProjectSymbol& symbol : symbols_->symbols()) {
-            entries.append({symbol.name, symbol.container, symbol.kind, symbol.path, {symbol.line, symbol.column}});
+    const QPointer<QuickOpenDialog> target = dialog;
+    const auto revision = dialog->queryRevision();
+    const auto receive = [target, revision, root = hooks_.projectRoot(), classesOnly](const QJsonValue& result) {
+        if (!target || target->queryRevision() != revision || !result.isArray()) {
+            return;
         }
-        if (target != nullptr) {
-            target->replaceItems(toItems(entries, classesOnly));
-        }
+        auto* watcher = new QFutureWatcher<QList<ProjectSymbol>>(target);
+        connect(watcher, &QFutureWatcherBase::finished, target, [watcher, target, revision, root, classesOnly] {
+            watcher->deleteLater();
+            if (target && target->queryRevision() == revision && !watcher->result().isEmpty()) {
+                target->setQuerySource(revision, symbolSource(watcher->result(), root, classesOnly));
+            }
+        });
+        watcher->setFuture(QtConcurrent::run([result] {
+            QList<ProjectSymbol> entries;
+            for (const auto& symbol : parseWorkspaceSymbols(result)) {
+                entries.append({symbol.name, symbol.container, symbol.kind, symbol.path,
+                                symbol.position.line, symbol.position.character});
+            }
+            return entries;
+        }));
     };
-    if (index != nullptr && index->isReady() && symbols_->ensure(index->root(), index->files())) {
-        fillFromIndex();
-    } else {
-        dialog->replaceItems({{tr("Indexing symbols…"), QString(), QVariant()}});
-        connect(symbols_, &SymbolIndex::ready, dialog, fillFromIndex, Qt::SingleShotConnection);
-    }
+    lsp->sendRequest("workspace/symbol", QJsonObject{{"query", query}}, "workspaceSymbolProvider", receive);
 }
 
 void NavigationActions::goToLocations(const QString& method, const QString& provider, const QString& missing) {

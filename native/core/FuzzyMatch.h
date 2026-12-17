@@ -2,6 +2,8 @@
 
 #include "core/LspTypes.h"
 
+#include <atomic>
+#include <functional>
 #include <optional>
 #include <QList>
 #include <QString>
@@ -27,5 +29,10 @@ int fuzzyScore(QStringView pattern, QStringView candidate);
 /// Rank candidates by score, preferring matches inside a path's file name; returns indices, at most limit.
 /// An empty pattern keeps the original order.
 QList<int> fuzzyRank(const QString& pattern, const QStringList& candidates, int limit);
+
+/// 從不可變的快照按需讀取比對字串，nullopt 表示這一列不參與本次搜尋。
+/// Read keys from an immutable snapshot on demand. A nullopt skips the row.
+using FuzzyKey = std::function<std::optional<QString>(int)>;
+QList<int> fuzzyRank(const QString& pattern, int size, const FuzzyKey& key, int limit, const std::atomic_bool* cancel);
 
 }  // namespace je

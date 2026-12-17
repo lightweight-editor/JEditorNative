@@ -59,6 +59,31 @@ private slots:
         QCOMPARE(je::fuzzyRank("", candidates, 2), (QList<int>{0, 1}));
     }
 
+    void ranksOnlyEligibleRowsAndBreaksTiesByOriginalPosition() {
+        const QStringList names{"A/long.py", "a.py", "a.py", "A.py", "a_b.py"};
+        const auto key = [names](int i) -> std::optional<QString> {
+            if (i == 1) {
+                return std::nullopt;
+            }
+            return names[i];
+        };
+        QCOMPARE(je::fuzzyRank("a", 5, key, 2, nullptr), (QList<int>{2, 3}));
+        QCOMPARE(je::fuzzyRank("", 5, key, 2, nullptr), (QList<int>{0, 2}));
+        QCOMPARE(je::fuzzyRank("", names, -1), QList<int>());
+    }
+
+    void stopsReadingKeysAsSoonAsSuperseded() {
+        std::atomic_bool cancel = false;
+        int read = 0;
+        const auto key = [&](int i) {
+            ++read;
+            cancel.store(i == 3);
+            return QString::number(i);
+        };
+        QVERIFY(je::fuzzyRank("1", 200000, key, 300, &cancel).isEmpty());
+        QCOMPARE(read, 4);
+    }
+
     void theLimitIsRespected() {
         QStringList candidates;
         for (int i = 0; i < 50; ++i) {

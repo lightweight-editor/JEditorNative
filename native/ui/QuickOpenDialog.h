@@ -1,5 +1,10 @@
 #pragma once
 
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <optional>
+
 #include <QDialog>
 #include <QList>
 #include <QString>
@@ -22,6 +27,17 @@ struct QuickItem {
     bool file = false;
 };
 
+/// keyAt 只捕捉不可變資料，可在工作執行緒呼叫。itemAt 在 GUI 執行緒只建立可見的結果。
+/// keyAt captures immutable values only and can run on a worker. itemAt builds visible hits on the GUI thread.
+struct QuickSource {
+    int count;
+    bool hasFiles;
+    std::function<std::optional<QString>(int index, bool filesOnly)> keyAt;
+    std::function<QuickItem(int index)> itemAt;
+
+    static QuickSource fromItems(const QList<QuickItem>& items);
+};
+
 /// 以模糊比對篩選的快速清單：前往檔案、檔案結構、最近檔案、尋找動作都用它。
 /// A fuzzy-filtered quick list, used by Go to File, File Structure, Recent Files and Find Action.
 class QuickOpenDialog : public QDialog {
@@ -32,7 +48,14 @@ public:
 
     QuickOpenDialog(QWidget* parent, const QString& placeholder);
 
+    ~QuickOpenDialog() override;
+
+    void setSource(QuickSource source);
     void setItems(QList<QuickItem> items);
+    /// 查詢結果只能取代發出請求時那次輸入，改字時回到本機索引。
+    /// Apply remote results to their originating query only. Editing returns to the local index.
+    quint64 queryRevision() const { return queryRevision_; }
+    void setQuerySource(quint64 revision, QuickSource source);
     /// 篩選時保持原本的順序（例如依行號排列的符號）/ Keep the original order while filtering (symbols by line, say).
     void setKeepOrder(bool keep) { keepOrder_ = keep; }
     void popup();
@@ -42,8 +65,6 @@ public:
     void setTabs(const QStringList& names);
     int currentTab() const;
     QString query() const;
-    /// 篩選時不改變目前選的項目以外的東西：伺服器結果陸續到時用 / Replace the items, keeping the typed text.
-    void replaceItems(QList<QuickItem> items);
 
 signals:
     void chosen(const QVariant& data);
@@ -57,7 +78,11 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    const QuickSource& currentSource() const { return querySource_ ? *querySource_ : source_; }
+    void invalidateResults();
     void applyFilter();
+    void showResults(const QList<int>& indices);
+    void done(int result) override;
     void accept() override;
 
     QTabBar* tabs_ = nullptr;
@@ -66,12 +91,14 @@ private:
     QTimer* filterTimer_;
     QLabel* count_;
     QLabel* splitHint_;
-    QList<QuickItem> items_;
-    QStringList texts_;
-    bool hasFiles_ = false;
+    QuickSource source_{};
+    std::optional<QuickSource> querySource_;
+    quint64 queryRevision_ = 0;
+    std::shared_ptr<std::atomic_bool> cancel_;
+    bool acceptWhenReady_ = false;
     bool keepOrder_ = false;
     bool alternate_ = false;
-    QString lastQuery_;
+    quint64 issuedRevision_ = 0;
 };
 
 }  // namespace je

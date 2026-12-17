@@ -910,13 +910,13 @@ void MainWindow::goToFile() {
         return;
     }
     auto* dialog = new QuickOpenDialog(this, tr("Go to file"));
-    QList<QuickItem> items;
-    items.reserve(fileIndex_->files().size());
-    const QDir root(fileIndex_->root());
-    for (const QString& relative : fileIndex_->files()) {
-        items.append({QFileInfo(relative).fileName(), relative, root.filePath(relative), true});
-    }
-    dialog->setItems(std::move(items));
+    const QStringList files = fileIndex_->files();
+    dialog->setSource({static_cast<int>(files.size()), true,
+                       [files](int i, bool) { return files.at(i); },
+                       [files, root = QDir(fileIndex_->root())](int i) {
+                           const QString& path = files.at(i);
+                           return QuickItem{QFileInfo(path).fileName(), path, root.filePath(path), true};
+                       }});
     const auto open = [this, dialog](const QVariant& value, bool split) {
         const auto position = parseFileQuery(dialog->query()).position;
         CodeEditor* editor = openFile(value.toString());

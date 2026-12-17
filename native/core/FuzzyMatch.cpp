@@ -87,38 +87,67 @@ int fuzzyScore(QStringView pattern, QStringView candidate) {
 }
 
 QList<int> fuzzyRank(const QString& pattern, const QStringList& candidates, int limit) {
-    QList<int> result;
-    if (pattern.trimmed().isEmpty()) {
-        const int count = std::min<int>(limit, static_cast<int>(candidates.size()));
-        result.reserve(count);
-        for (int i = 0; i < count; ++i) {
-            result.append(i);
-        }
-        return result;
+    return fuzzyRank(pattern, static_cast<int>(candidates.size()), [&candidates](int i) { return candidates.at(i); },
+                     limit, nullptr);
+}
+
+QList<int> fuzzyRank(const QString& pattern, int size, const FuzzyKey& key, int limit, const std::atomic_bool* cancel) {
+    if (limit <= 0 || size <= 0) {
+        return {};
     }
+    const bool empty = pattern.trimmed().isEmpty();
+    QList<int> result;
+    result.reserve(std::min(limit, size));
     struct Scored {
         int index;
         int score;
+        qsizetype length;
     };
-    std::vector<Scored> scored;
-    for (int i = 0; i < candidates.size(); ++i) {
-        const QStringView candidate(candidates[i]);
+    const auto better = [](const Scored& a, const Scored& b) {
+        if (a.score != b.score) {
+            return a.score > b.score;
+        }
+        return a.length == b.length ? a.index < b.index : a.length < b.length;
+    };
+    // 只保留會顯示的前幾筆，同分依原始順序排列。首筆是目前最弱的候選項。
+    // Keep just the visible hits, breaking ties in input order. The weakest hit is at the front.
+    std::vector<Scored> best;
+    best.reserve(static_cast<std::size_t>(std::min(limit, size)));
+    for (int i = 0; i < size; ++i) {
+        if (cancel && cancel->load(std::memory_order_relaxed)) {
+            return {};
+        }
+        const auto text = key(i);
+        if (!text) {
+            continue;
+        }
+        if (empty) {
+            result.append(i);
+            if (result.size() == limit) {
+                break;
+            }
+            continue;
+        }
+        const QStringView candidate(*text);
         const int nameScore = fuzzyScore(pattern, candidate.mid(fileNameStart(candidate)));
         const int score = nameScore >= 0 ? nameScore + kFileNameBonus : fuzzyScore(pattern, candidate);
-        if (score >= 0) {
-            scored.push_back({i, score});
+        if (score < 0) {
+            continue;
         }
+        const Scored hit{i, score, candidate.size()};
+        if (static_cast<int>(best.size()) == limit) {
+            if (!better(hit, best.front())) {
+                continue;
+            }
+            std::pop_heap(best.begin(), best.end(), better);
+            best.pop_back();
+        }
+        best.push_back(hit);
+        std::push_heap(best.begin(), best.end(), better);
     }
-    std::stable_sort(scored.begin(), scored.end(), [&candidates](const Scored& left, const Scored& right) {
-        if (left.score != right.score) {
-            return left.score > right.score;
-        }
-        return candidates[left.index].size() < candidates[right.index].size();
-    });
-    const auto count = std::min<std::size_t>(scored.size(), static_cast<std::size_t>(std::max(limit, 0)));
-    result.reserve(static_cast<qsizetype>(count));
-    for (std::size_t i = 0; i < count; ++i) {
-        result.append(scored[i].index);
+    std::sort_heap(best.begin(), best.end(), better);
+    for (const auto& hit : best) {
+        result.append(hit.index);
     }
     return result;
 }

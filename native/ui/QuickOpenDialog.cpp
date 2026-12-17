@@ -3,7 +3,9 @@
 #include "core/FuzzyMatch.h"
 #include "ui/UiMetrics.h"
 
+#include <QFutureWatcher>
 #include <QLabel>
+#include <QtConcurrentRun>
 #include <QPainter>
 #include <QStyle>
 #include <QStyledItemDelegate>
@@ -22,7 +24,8 @@ namespace je {
 
 namespace {
 
-constexpr int kIndexRole = Qt::UserRole + 1;
+constexpr int kDataRole = Qt::UserRole + 1;
+constexpr int kInlineSearchLimit = 1024;
 constexpr int kFilterDelayMs = 30;
 constexpr double kWidthRatio = 0.55;
 constexpr double kHeightRatio = 0.6;
@@ -99,20 +102,57 @@ QuickOpenDialog::QuickOpenDialog(QWidget* parent, const QString& placeholder)
     filterTimer_->setSingleShot(true);
     filterTimer_->setInterval(kFilterDelayMs);
     connect(filterTimer_, &QTimer::timeout, this, &QuickOpenDialog::applyFilter);
-    connect(input_, &QLineEdit::textChanged, filterTimer_, qOverload<>(&QTimer::start));
+    connect(input_, &QLineEdit::textChanged, this, [this] {
+        ++queryRevision_;
+        querySource_.reset();
+        acceptWhenReady_ = false;
+        alternate_ = false;
+        invalidateResults();
+        filterTimer_->start();
+    });
     connect(list_, &QListWidget::itemActivated, this, &QuickOpenDialog::accept);
 }
 
-void QuickOpenDialog::setItems(QList<QuickItem> items) {
-    items_ = std::move(items);
-    texts_.clear();
-    texts_.reserve(items_.size());
-    hasFiles_ = false;
-    for (const QuickItem& item : items_) {
-        hasFiles_ |= item.file;
-        texts_.append(item.file ? item.detail : item.text);
+QuickOpenDialog::~QuickOpenDialog() {
+    if (cancel_) {
+        cancel_->store(true);
     }
-    applyFilter();
+}
+
+void QuickOpenDialog::setSource(QuickSource source) {
+    source_ = std::move(source);
+    if (!querySource_ && !filterTimer_->isActive()) {
+        invalidateResults();
+        applyFilter();
+    }
+}
+
+void QuickOpenDialog::setQuerySource(quint64 revision, QuickSource source) {
+    if (queryRevision_ != revision) {
+        return;
+    }
+    querySource_ = std::move(source);
+    invalidateResults();
+    if (!filterTimer_->isActive()) {
+        applyFilter();
+    }
+}
+
+void QuickOpenDialog::setItems(QList<QuickItem> items) {
+    setSource(QuickSource::fromItems(items));
+}
+
+QuickSource QuickSource::fromItems(const QList<QuickItem>& items) {
+    const bool files = std::any_of(items.cbegin(), items.cend(), [](const QuickItem& item) { return item.file; });
+    return {static_cast<int>(items.size()), files,
+            [items](int i, bool filesOnly) -> std::optional<QString> {
+                const auto& item = items.at(i);
+                if (filesOnly && !item.file) {
+                    return std::nullopt;
+                }
+                return item.file ? item.detail : item.text;
+            },
+            [items](int i) { return items.at(i); }};
 }
 
 void QuickOpenDialog::setTabs(const QStringList& names) {
@@ -120,7 +160,11 @@ void QuickOpenDialog::setTabs(const QStringList& names) {
         tabs_ = new QTabBar(this);
         tabs_->setDrawBase(false);
         static_cast<QVBoxLayout*>(layout())->insertWidget(0, tabs_);
-        connect(tabs_, &QTabBar::currentChanged, this, &QuickOpenDialog::tabChanged);
+        connect(tabs_, &QTabBar::currentChanged, this, [this](int index) {
+            alternate_ = false;
+            acceptWhenReady_ = false;
+            emit tabChanged(index);
+        });
     }
     while (tabs_->count() > 0) {
         tabs_->removeTab(0);
@@ -138,10 +182,6 @@ QString QuickOpenDialog::query() const {
     return input_->text();
 }
 
-void QuickOpenDialog::replaceItems(QList<QuickItem> items) {
-    setItems(std::move(items));
-}
-
 void QuickOpenDialog::popup() {
     if (QWidget* owner = parentWidget()) {
         const QRect area = owner->window()->geometry();
@@ -150,60 +190,95 @@ void QuickOpenDialog::popup() {
         setGeometry(area.x() + (area.width() - width) / 2, area.y() + scaled(kTopOffset), width, height);
     }
     splitHint_->setVisible(isSignalConnected(QMetaMethod::fromSignal(&QuickOpenDialog::chosenAlternate)));
-    if (hasFiles_) {
+    if (currentSource().hasFiles) {
         input_->setPlaceholderText(input_->placeholderText() + QStringLiteral("    src/main.py:12:3"));
     }
     show();
     input_->setFocus();
 }
 
-void QuickOpenDialog::applyFilter() {
+void QuickOpenDialog::invalidateResults() {
+    if (cancel_) {
+        cancel_->store(true);
+        cancel_.reset();
+    }
     list_->clear();
-    const auto filter = hasFiles_ ? parseFileQuery(input_->text()) : FileQuery{input_->text(), std::nullopt};
-    QStringList candidates = texts_;
-    if (filter.position) {
-        // 指定行號時只搜尋檔案，避免動作或符號搶先匹配。
-        // A line suffix targets files only, so symbols and actions cannot outrank them.
-        for (int i = 0; i < items_.size(); ++i) {
-            if (!items_.at(i).file) {
-                candidates[i].clear();
+    count_->setText(QStringLiteral("…"));
+}
+
+void QuickOpenDialog::done(int result) {
+    filterTimer_->stop();
+    ++queryRevision_;
+    acceptWhenReady_ = false;
+    invalidateResults();
+    QDialog::done(result);
+}
+
+void QuickOpenDialog::applyFilter() {
+    const auto filter = currentSource().hasFiles ? parseFileQuery(query()) : FileQuery{query(), std::nullopt};
+    const auto rank = [key = currentSource().keyAt, size = currentSource().count, filter](const std::atomic_bool* cancel) {
+        return fuzzyRank(filter.pattern, size, [&](int i) { return key(i, filter.position.has_value()); },
+                         kVisibleLimit, cancel);
+    };
+    if (currentSource().count <= kInlineSearchLimit) {
+        showResults(rank(nullptr));
+    } else {
+        const auto cancel = std::make_shared<std::atomic_bool>(false);
+        cancel_ = cancel;
+        auto* watcher = new QFutureWatcher<QList<int>>(this);
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel] {
+            watcher->deleteLater();
+            if (cancel_ == cancel) {
+                cancel_.reset();
+                showResults(watcher->result());
             }
-        }
+        });
+        watcher->setFuture(QtConcurrent::run([rank, cancel] { return rank(cancel.get()); }));
     }
-    QList<int> indices = fuzzyRank(filter.pattern, candidates, kVisibleLimit);
+    if (issuedRevision_ != queryRevision_) {
+        issuedRevision_ = queryRevision_;
+        emit queryChanged(query());
+    }
+}
+
+void QuickOpenDialog::showResults(const QList<int>& indices) {
+    QList<int> ordered = indices;
     if (keepOrder_) {
-        std::sort(indices.begin(), indices.end());
+        std::sort(ordered.begin(), ordered.end());
     }
-    for (const int index : indices) {
-        const QuickItem& item = items_[index];
+    for (const int index : std::as_const(ordered)) {
+        const QuickItem item = currentSource().itemAt(index);
         auto* row = new QListWidgetItem(item.text, list_);
         row->setData(kDetailRole, item.detail);
         row->setData(Qt::AccessibleDescriptionRole, item.detail);
-        row->setData(kIndexRole, index);
+        row->setData(kDataRole, item.data);
     }
-    count_->setText(QStringLiteral("%1 / %2").arg(list_->count()).arg(items_.size()));
+    count_->setText(QStringLiteral("%1 / %2").arg(list_->count()).arg(currentSource().count));
     if (list_->count() > 0) {
         list_->setCurrentRow(0);
     }
-    if (input_->text() != lastQuery_) {
-        lastQuery_ = input_->text();
-        emit queryChanged(lastQuery_);
+    if (acceptWhenReady_) {
+        acceptWhenReady_ = false;
+        accept();
     }
 }
 
 void QuickOpenDialog::accept() {
     QListWidgetItem* current = list_->currentItem();
-    if (current != nullptr) {
-        const QVariant chosenData = items_[current->data(kIndexRole).toInt()].data;
-        QDialog::accept();
-        if (alternate_ && isSignalConnected(QMetaMethod::fromSignal(&QuickOpenDialog::chosenAlternate))) {
-            emit chosenAlternate(chosenData);
-        } else {
-            emit chosen(chosenData);
-        }
+    if (current == nullptr) {
+        alternate_ = false;
         return;
     }
-    QDialog::reject();
+    const QVariant chosenData = current->data(kDataRole);
+    if (!chosenData.isValid()) {
+        return;
+    }
+    QDialog::accept();
+    if (alternate_ && isSignalConnected(QMetaMethod::fromSignal(&QuickOpenDialog::chosenAlternate))) {
+        emit chosenAlternate(chosenData);
+    } else {
+        emit chosen(chosenData);
+    }
 }
 
 bool QuickOpenDialog::eventFilter(QObject* watched, QEvent* event) {
@@ -240,11 +315,12 @@ bool QuickOpenDialog::eventFilter(QObject* watched, QEvent* event) {
                 }
                 // Shift+Enter 在旁邊的分割群組開（PyCharm 的 Open in Right Split）
                 // Shift+Enter opens in the split group beside (PyCharm's Open in Right Split).
-                if (list_->currentItem() == nullptr) {
-                    return true;
-                }
                 alternate_ = key->modifiers().testFlag(Qt::ShiftModifier);
-                accept();
+                if (cancel_) {
+                    acceptWhenReady_ = true;
+                } else {
+                    accept();
+                }
                 return true;
             default:
                 break;

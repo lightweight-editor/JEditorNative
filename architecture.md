@@ -86,7 +86,10 @@ failed launch must leave both Run and Tests in the stopped state, including a sy
 **Indexing and search.** Workers receive immutable path lists and cancellation flags. Rebuilding an index or
 replacing a query detaches the previous watcher without waiting for disk I/O. Project changes clear pending
 searches and previews. File masks are compiled once per query on the worker. Long-line previews keep a
-bounded excerpt and the original UTF-16 position for navigation.
+bounded excerpt and the original UTF-16 position for navigation. Quick Open shares file and symbol
+snapshots through `QuickSource`. Large lists are ranked on a worker using a heap bounded to 300 hits.
+Only selected rows need absolute paths, widgets or action payloads. Edits cancel obsolete rankings,
+and remote symbol and project text responses must match the exact query revision.
 
 ## 5. Extension points
 
