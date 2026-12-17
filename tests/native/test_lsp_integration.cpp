@@ -3,6 +3,7 @@
 #include "core/LanguageServers.h"
 #include "core/LspClient.h"
 #include "core/LspFeatures.h"
+#include "core/LspNavigation.h"
 #include "core/LspTypes.h"
 
 #include <QFile>
@@ -155,6 +156,26 @@ private slots:
         const QJsonObject params{{"textDocument", QJsonObject{{"uri", je::pathToUri(path_)}}}};
         const QList<je::FoldRange> ranges = je::parseFoldingRanges(waitFor("textDocument/foldingRange", params));
         QVERIFY(ranges.contains(je::FoldRange{0, 1}));
+    }
+
+    void workspaceSymbolsFindTheFunction() {
+        if (!client_->supports("workspaceSymbolProvider")) {
+            QSKIP("the server offers no workspace symbols");
+        }
+        const QList<je::WorkspaceSymbolEntry> symbols = je::parseWorkspaceSymbols(waitFor("workspace/symbol", QJsonObject{{"query", "greet"}}));
+        QVERIFY(std::any_of(symbols.cbegin(), symbols.cend(), [](const je::WorkspaceSymbolEntry& symbol) { return symbol.name == "greet"; }));
+    }
+
+    void callHierarchyFindsTheCaller() {
+        if (!client_->supports("callHierarchyProvider")) {
+            QSKIP("the server offers no call hierarchy");
+        }
+        const QList<je::HierarchyItem> roots = je::parseHierarchyItems(waitFor("textDocument/prepareCallHierarchy", at(0, 5)));
+        QCOMPARE(roots.size(), 1);
+        QCOMPARE(roots.first().name, QString("greet"));
+        const QList<je::HierarchyItem> callers =
+            je::parseHierarchyCalls(waitFor("callHierarchy/incomingCalls", QJsonObject{{"item", roots.first().raw}}), true);
+        QVERIFY(!callers.isEmpty());
     }
 
     void cleanupTestCase() {
