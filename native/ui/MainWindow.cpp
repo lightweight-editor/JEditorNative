@@ -12,6 +12,7 @@
 #include "ui/GitIntegration.h"
 #include "ui/LocationsPanel.h"
 #include "ui/LspManager.h"
+#include "ui/MarkdownPane.h"
 #include "ui/ProblemsPanel.h"
 #include "ui/ProjectView.h"
 #include "ui/QuickOpenDialog.h"
@@ -354,6 +355,15 @@ void MainWindow::createViewMenu() {
     addAction(view, tr("Hide All Tool Windows"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F12), [this] { toggleAllToolWindows(); });
     view->addSeparator();
     addAction(view, tr("Open in Browser"), QKeySequence(Qt::ALT | Qt::Key_F2), [this] { openInBrowser(); });
+    QMenu* markdown = view->addMenu(tr("Markdown Preview"));
+    const auto setMarkdownLayout = [this](MarkdownPane::ViewLayout layout) {
+        if (auto* pane = qobject_cast<MarkdownPane*>(tabs_->currentWidget())) {
+            pane->setViewLayout(layout);
+        }
+    };
+    addAction(markdown, tr("Editor Only"), QKeySequence(), [setMarkdownLayout] { setMarkdownLayout(MarkdownPane::ViewLayout::EditorOnly); });
+    addAction(markdown, tr("Editor and Preview"), QKeySequence(), [setMarkdownLayout] { setMarkdownLayout(MarkdownPane::ViewLayout::Split); });
+    addAction(markdown, tr("Preview Only"), QKeySequence(), [setMarkdownLayout] { setMarkdownLayout(MarkdownPane::ViewLayout::PreviewOnly); });
 }
 
 void MainWindow::createHelpMenu() {
@@ -483,7 +493,7 @@ void MainWindow::openProject(const QString& root) {
 QList<CodeEditor*> MainWindow::editors() const {
     QList<CodeEditor*> result;
     for (int i = 0; i < tabs_->count(); ++i) {
-        if (auto* editor = qobject_cast<CodeEditor*>(tabs_->widget(i))) {
+        if (CodeEditor* editor = MarkdownPane::editorIn(tabs_->widget(i))) {
             result.append(editor);
         }
     }
@@ -491,7 +501,7 @@ QList<CodeEditor*> MainWindow::editors() const {
 }
 
 CodeEditor* MainWindow::currentEditor() const {
-    return qobject_cast<CodeEditor*>(tabs_->currentWidget());
+    return MarkdownPane::editorIn(tabs_->currentWidget());
 }
 
 EditorLsp* MainWindow::currentLsp() const {
@@ -511,7 +521,7 @@ CodeEditor* MainWindow::editorForPath(const QString& path) const {
 
 CodeEditor* MainWindow::openFile(const QString& path) {
     if (CodeEditor* existing = editorForPath(path)) {
-        tabs_->setCurrentWidget(existing);
+        tabs_->setCurrentWidget(MarkdownPane::pageFor(existing));
         existing->setFocus();
         return existing;
     }
@@ -548,7 +558,15 @@ CodeEditor* MainWindow::openFile(const QString& path) {
             lastPlace_ = {editor->filePath(), line, column};
         }
     });
-    const int index = tabs_->addTab(editor, editor->displayName());
+    // Markdown 分頁多一個預覽窗格；其他語言的分頁就是編輯器本身，不多花記憶體
+    // A Markdown tab gets a preview pane; other tabs hold the editor itself and cost nothing extra.
+    QWidget* page = editor;
+    if (editor->languageId() == "markdown") {
+        auto* pane = new MarkdownPane(editor, tabs_);
+        connect(pane, &MarkdownPane::fileLinkActivated, this, [this](const QString& target) { openFile(target); });
+        page = pane;
+    }
+    const int index = tabs_->addTab(page, editor->displayName());
     tabs_->setTabToolTip(index, editor->filePath());
     tabs_->setCurrentIndex(index);
     editor->setFocus();
@@ -587,7 +605,7 @@ void MainWindow::onCurrentTabChanged() {
 }
 
 void MainWindow::updateTabTitle(CodeEditor* editor) {
-    const int index = tabs_->indexOf(editor);
+    const int index = tabs_->indexOf(MarkdownPane::pageFor(editor));
     if (index < 0) {
         return;
     }
@@ -666,7 +684,7 @@ bool MainWindow::confirmClose(const QList<CodeEditor*>& toClose) {
 }
 
 void MainWindow::closeTab(int index) {
-    auto* editor = qobject_cast<CodeEditor*>(tabs_->widget(index));
+    CodeEditor* editor = MarkdownPane::editorIn(tabs_->widget(index));
     if (editor == nullptr || !confirmClose({editor})) {
         return;
     }

@@ -6,6 +6,7 @@
 #include "core/FileIndex.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
+#include "ui/MarkdownPane.h"
 #include "ui/ProjectView.h"
 #include "ui/QuickOpenDialog.h"
 
@@ -72,7 +73,7 @@ void MainWindow::restoreProjectSession() {
         }
     }
     if (CodeEditor* editor = current.isEmpty() ? nullptr : editorForPath(current)) {
-        tabs_->setCurrentWidget(editor);
+        tabs_->setCurrentWidget(MarkdownPane::pageFor(editor));
     }
     navigating_ = false;
 }
