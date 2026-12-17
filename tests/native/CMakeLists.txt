@@ -98,3 +98,10 @@ jeditor_add_test(test_linter_integration jeditor_ui)
 set_tests_properties(test_linter_integration PROPERTIES
     TIMEOUT 180
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JEDITOR_TEST_VENV_SCRIPTS};PATH=path_list_prepend:${_qt_bin}")
+
+# 分割檢視、視覺輔助與嵌入提示；嵌入提示要真正的 basedpyright（專案 .venv），沒有就跳過
+# Split views, visual aids and inlay hints; the inlay hints need the real basedpyright (the project's .venv), skipped without it.
+jeditor_add_test(test_editor_view_ui jeditor_ui)
+set_tests_properties(test_editor_view_ui PROPERTIES
+    TIMEOUT 180
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JEDITOR_TEST_VENV_SCRIPTS};PATH=path_list_prepend:${_qt_bin}")

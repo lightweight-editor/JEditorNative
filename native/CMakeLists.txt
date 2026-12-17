@@ -154,6 +154,13 @@ add_library(jeditor_ui STATIC
     ui/LocalHistoryDialog.cpp
     ui/MainWindowTools.cpp
     ui/SettingsDialog.cpp
+    ui/Breadcrumbs.cpp
+    ui/EditorDecorations.cpp
+    ui/EditorScopes.cpp
+    ui/EditorViewPage.cpp
+    ui/InlayHintsController.cpp
+    ui/RunGutter.cpp
+    ui/StickyLines.cpp
     ui/LinterLsp.cpp
     ui/EditorLspRefactor.cpp
     ui/RefactorDialogs.cpp
