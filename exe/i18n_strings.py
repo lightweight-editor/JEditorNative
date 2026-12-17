@@ -28,7 +28,7 @@ TABLE_DIR = SOURCE_DIR / "i18n"
 # tr("…") and QT_TR_NOOP("…"); adjacent string literals are joined.
 _CALL = re.compile(r'\b(?:tr|QT_TR_NOOP)\(\s*((?:"(?:[^"\\]|\\.)*"\s*)+)')
 _LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"')
-_ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\"}
+_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\"}
 
 # Qt 自己的對話框按鈕與選單文字，翻好才不會中英夾雜
 # Qt's own dialog buttons and menu texts, translated so the interface is not half English.
