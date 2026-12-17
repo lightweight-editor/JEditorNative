@@ -1,10 +1,12 @@
 #include "core/RpcProcess.h"
 
+#include "core/DapInbox.h"
 #include "core/JsonRpcFraming.h"
 #include "core/PluginCommands.h"
 
 #include <QApplicationStatic>
 #include <QFileInfo>
+#include <QPointer>
 #include <QProcess>
 #include <QThread>
 #include <QTimer>
@@ -16,6 +18,7 @@ namespace je {
 namespace {
 
 constexpr int kCloseTimeoutMs = 500;
+constexpr int kOutputIntervalMs = 4;
 constexpr qsizetype kErrorOutputLimit = 16 * 1024;
 
 // 多個伺服器共用一個事件迴圈，不為閒置的伺服器各留一條執行緒。
@@ -41,6 +44,8 @@ class RpcWorker final : public QObject {
     Q_OBJECT
 
 public:
+    explicit RpcWorker(std::shared_ptr<DapInbox> inbox) : inbox_(std::move(inbox)) {}
+
     void launch(const RpcProcess::Launch& launch) {
         process_.setWorkingDirectory(launch.directory);
         process_.setProcessEnvironment(launch.environment);
@@ -70,8 +75,7 @@ public:
             // A peer may exit immediately after its final write. Deliver that message before the exit.
             readOutput();
             readErrors();
-            emit exited(code, status == QProcess::CrashExit, QString::fromUtf8(errors_));
-            deleteLater();
+            finish(code, status == QProcess::CrashExit, QString::fromUtf8(errors_));
         });
         connect(&process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart) {
@@ -124,6 +128,7 @@ public:
 
 signals:
     void message(const QJsonObject& message);
+    void adapterReady();
     void logMessage(const QString& text);
     void exited(int exitCode, bool crashed, const QString& errorOutput);
 
@@ -131,7 +136,15 @@ private:
     void failStart(const QString& text) {
         // 啟動失敗時 Qt 不會送出 finished / Qt omits finished on startup failure.
         emit logMessage(text);
-        emit exited(-1, true, text);
+        finish(-1, true, text);
+    }
+
+    void finish(int code, bool crashed, const QString& errors) {
+        if (!inbox_) {
+            emit exited(code, crashed, errors);
+        } else if (inbox_->finish({code, crashed, errors})) {
+            emit adapterReady();
+        }
         deleteLater();
     }
 
@@ -151,10 +164,12 @@ private:
     void readOutput() {
         framer_.append(process_.readAllStandardOutput());
         while (const auto frame = framer_.nextMessage()) {
-            if (frame->error.isEmpty()) {
-                emit message(frame->object);
-            } else {
+            if (!frame->error.isEmpty()) {
                 emit logMessage(QStringLiteral("Unreadable message from %1: %2").arg(process_.program(), frame->error));
+            } else if (!inbox_) {
+                emit message(frame->object);
+            } else if (inbox_->append(frame->object)) {
+                emit adapterReady();
             }
         }
     }
@@ -165,6 +180,7 @@ private:
     }
 
     QProcess process_{this};
+    std::shared_ptr<DapInbox> inbox_;
     MessageFramer framer_;
     QList<QJsonObject> startup_;
     QByteArray errors_;
@@ -175,19 +191,45 @@ private:
 }  // namespace
 
 RpcProcess::RpcProcess(Launch launch, QObject* parent) : QObject(parent) {
-    auto* worker = new RpcWorker;
+    if (launch.peer == Peer::DebugAdapter) {
+        inbox_ = std::make_shared<DapInbox>();
+    }
+    auto* worker = new RpcWorker(inbox_);
     worker->moveToThread(rpcThread());
     connect(rpcThread(), &QThread::finished, worker, &RpcWorker::finishThread);
     connect(this, &RpcProcess::write, worker, &RpcWorker::write, Qt::QueuedConnection);
     connect(this, &RpcProcess::killAfter, worker, &RpcWorker::killAfter, Qt::QueuedConnection);
     connect(this, &RpcProcess::released, worker, &RpcWorker::release, Qt::QueuedConnection);
     connect(worker, &RpcWorker::message, this, &RpcProcess::message, Qt::QueuedConnection);
+    connect(worker, &RpcWorker::adapterReady, this, &RpcProcess::drainAdapter, Qt::QueuedConnection);
     connect(worker, &RpcWorker::logMessage, this, &RpcProcess::logMessage, Qt::QueuedConnection);
-    connect(worker, &RpcWorker::exited, this, [this](int code, bool crashed, const QString& errors) {
-        running_ = false;
-        emit exited(code, crashed, errors);
-    }, Qt::QueuedConnection);
+    connect(worker, &RpcWorker::exited, this, &RpcProcess::finish, Qt::QueuedConnection);
     QMetaObject::invokeMethod(worker, [worker, launch = std::move(launch)] { worker->launch(launch); }, Qt::QueuedConnection);
+}
+
+void RpcProcess::drainAdapter() {
+    const QPointer<RpcProcess> guard(this);
+    auto batch = inbox_->take();
+    if (batch.omitted) {
+        const QJsonObject body{{"category", "stderr"}, {"output", tr("\n… output skipped while catching up …\n")}};
+        batch.messages.prepend({{"type", "event"}, {"event", "output"}, {"body", body}});
+    }
+    for (const auto& packet : std::as_const(batch.messages)) {
+        emit message(packet);
+        if (!guard) {
+            return;
+        }
+    }
+    if (batch.more) {
+        QTimer::singleShot(kOutputIntervalMs, this, &RpcProcess::drainAdapter);
+    } else if (batch.exit) {
+        finish(batch.exit->code, batch.exit->crashed, batch.exit->errors);
+    }
+}
+
+void RpcProcess::finish(int exitCode, bool crashed, const QString& errors) {
+    running_ = false;
+    emit exited(exitCode, crashed, errors);
 }
 
 RpcProcess::~RpcProcess() {

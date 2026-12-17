@@ -4,8 +4,10 @@
 #include <QAction>
 #include <QInputDialog>
 #include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QSignalSpy>
 #include <QTabWidget>
+#include <QTextBlock>
 #include <QTreeWidget>
 #include <QtTest>
 
@@ -66,6 +68,46 @@ private slots:
         QTest::keyClick(watches, Qt::Key_Insert);
         QCOMPARE(global.size(), 0);
         QVERIFY(prompt->hasFocus());
+    }
+
+    void longCompletedLinesAndOpenLinesKeepTheirTails() {
+        je::BreakpointStore breakpoints;
+        je::DebugSession session(&breakpoints);
+        je::DebugPanel panel(&session);
+        auto* console = panel.findChild<QPlainTextEdit*>();
+        constexpr int kLineLimit = 16 * 1024;
+        const auto span = QString::fromUcs4(U"🟦").repeated(2047);
+        for (int i = 0; i < 4; ++i) {
+            session.output(span, "stdout");
+        }
+        session.output("final-characters\r\n" + span.repeated(20) + "end", "stderr");
+        const auto lines = console->toPlainText().split(u'\n');
+        QCOMPARE(lines.size(), 2);
+        QVERIFY(lines.first().endsWith("final-characters"));
+        QVERIFY(lines.last().endsWith("end"));
+        for (const auto& line : lines) {
+            QVERIFY(line.size() <= kLineLimit);
+            QCOMPARE(QString::fromUtf8(line.toUtf8()), line);
+        }
+        panel.clearConsole();
+        session.output("fresh", "stdout");
+        QCOMPARE(console->toPlainText(), "fresh");
+    }
+
+    void multilineOutputBoundsBothTextAndBlockCount() {
+        je::BreakpointStore breakpoints;
+        je::DebugSession session(&breakpoints);
+        je::DebugPanel panel(&session);
+        auto* console = panel.findChild<QPlainTextEdit*>();
+        const auto lines = (QString(256, u'x') + u'\n').repeated(16);
+        for (int i = 0; i < 256; ++i) {
+            session.output(lines, "stdout");
+        }
+        constexpr int kHistoryLimit = 512 * 1024;
+        QVERIFY(console->document()->characterCount() <= kHistoryLimit);
+        session.output(QStringLiteral("log\n").repeated(25000) + "last", "stdout");
+        QVERIFY(console->blockCount() <= je::DebugPanel::kMaxConsoleLines);
+        QCOMPARE(console->document()->lastBlock().text(), "last");
     }
 };
 

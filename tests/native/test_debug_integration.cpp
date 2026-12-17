@@ -18,6 +18,7 @@
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QRegularExpression>
+#include <QTextBlock>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QtTest>
@@ -311,6 +312,30 @@ private slots:
         QString programOutput = output;
         programOutput.remove(QRegularExpression(QStringLiteral("logged 45\\r?\\n")));
         QVERIFY2(programOutput.contains("done 45"), qPrintable(output));
+    }
+
+    void outputFloodPreservesBreakpointsAndFinalText() {
+        QFile script(dir_.filePath("output.py"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("print('x' * 720000)\nprint('line\\n' * 25000)\nprint('debug-tail')\n");
+        script.close();
+        je::BreakpointStore breakpoints;
+        breakpoints.toggle(script.fileName(), 2);
+        je::DebugSession session(&breakpoints);
+        je::DebugPanel panel(&session);
+        auto* console = panel.findChild<QPlainTextEdit*>();
+        QSignalSpy finished(&session, &je::DebugSession::finished);
+        QVERIFY(session.start({python_, script.fileName(), {}, {}, dir_.path(), {}}));
+        QVERIFY(waitUntil([&] { return session.isPaused() && session.currentFrame() >= 0; }));
+        QCOMPARE(session.frames().first().line, 2);
+        session.resume();
+        QVERIFY(waitUntil([&] { return !finished.isEmpty(); }));
+        QVERIFY(console->toPlainText().contains("debug-tail"));
+        QVERIFY(console->document()->characterCount() <= 512 * 1024);
+        QVERIFY(console->blockCount() <= je::DebugPanel::kMaxConsoleLines);
+        for (auto line = console->document()->begin(); line.isValid(); line = line.next()) {
+            QVERIFY(line.length() - 1 <= 16 * 1024);
+        }
     }
 
     void stopEndsTheSession() {

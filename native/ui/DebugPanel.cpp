@@ -18,8 +18,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QPlainTextEdit>
-#include <QScrollBar>
 #include <QSplitter>
 #include <QTabWidget>
 #include <QToolBar>
@@ -68,7 +66,7 @@ DebugPanel::DebugPanel(DebugSession* session, QWidget* parent, FileIndex* files)
       threads_(new QComboBox(this)),
       frames_(new QListWidget(this)),
       variables_(new QTreeWidget(this)),
-      console_(new QPlainTextEdit(this)),
+      console_(new ConsoleOutput(this)),
       prompt_(new QLineEdit(this)) {
     // 窄視窗讓後面的動作進入延伸選單，保留偵錯狀態與編輯區空間。
     // QToolBar moves excess actions into an overflow menu and leaves room for the status.
@@ -178,19 +176,12 @@ QWidget* DebugPanel::createConsoleTab() {
     auto* layout = new QVBoxLayout(page);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
-    console_->setReadOnly(true);
-    console_->setFont(editorFont());
-    console_->setMaximumBlockCount(kMaxConsoleLines);
-    console_->setLineWrapMode(QPlainTextEdit::NoWrap);
     prompt_->setFont(editorFont());
     prompt_->setPlaceholderText(tr("Evaluate an expression in the current frame (Enter)"));
     layout->addWidget(console_, 1);
     layout->addWidget(prompt_);
     connect(prompt_, &QLineEdit::returnPressed, this, &DebugPanel::evaluatePrompt);
-    connect(&ThemeManager::instance(), &ThemeManager::editorFontChanged, this, [this] {
-        console_->setFont(editorFont());
-        prompt_->setFont(editorFont());
-    });
+    connect(&ThemeManager::instance(), &ThemeManager::editorFontChanged, this, [this] { prompt_->setFont(editorFont()); });
     return page;
 }
 
@@ -436,18 +427,9 @@ void DebugPanel::addVariables(QTreeWidgetItem* parent, const QList<DebugVariable
 }
 
 void DebugPanel::appendConsole(const QString& text, bool error) {
-    QScrollBar* bar = console_->verticalScrollBar();
-    const bool atBottom = bar->value() == bar->maximum();
-    QTextCursor cursor(console_->document());
-    cursor.movePosition(QTextCursor::End);
-    QTextCharFormat format;
-    format.setForeground(error ? currentTheme().errorUnderline : currentTheme().foreground);
     QString normalised = text;
     normalised.remove(u'\r');
-    cursor.insertText(normalised, format);
-    if (atBottom) {
-        bar->setValue(bar->maximum());
-    }
+    console_->appendText(normalised, error);
 }
 
 void DebugPanel::evaluatePrompt() {

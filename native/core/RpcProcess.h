@@ -5,7 +5,11 @@
 #include <QProcessEnvironment>
 #include <QStringList>
 
+#include <memory>
+
 namespace je {
+
+class DapInbox;
 
 /// 每次啟動都使用新的通道，舊的強制結束期限不會影響下一個程序。
 /// One channel per launch keeps a previous process's shutdown deadline local to that process.
@@ -39,6 +43,9 @@ signals:
 
 private:
     Q_SIGNAL void released();
+    void drainAdapter();
+    void finish(int exitCode, bool crashed, const QString& errors);
+    std::shared_ptr<DapInbox> inbox_;
     bool running_ = true;
 };
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/ConsoleOutput.h"
 #include "ui/DebugSession.h"
 
 #include <QPersistentModelIndex>
@@ -15,7 +16,6 @@ class QToolBar;
 class QLabel;
 class QLineEdit;
 class QListWidget;
-class QPlainTextEdit;
 class QTabWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
@@ -32,7 +32,7 @@ class DebugPanel : public QWidget {
     Q_OBJECT
 
 public:
-    static constexpr int kMaxConsoleLines = 20000;
+    static constexpr int kMaxConsoleLines = ConsoleOutput::kHistoryLines;
 
     explicit DebugPanel(DebugSession* session, QWidget* parent = nullptr, FileIndex* files = nullptr);
 
@@ -84,7 +84,7 @@ private:
     QComboBox* threads_;
     QListWidget* frames_;
     QTreeWidget* variables_;
-    QPlainTextEdit* console_;
+    ConsoleOutput* console_;
     QLineEdit* prompt_;
     QTreeWidget* watches_ = nullptr;
     QLineEdit* watchInput_ = nullptr;

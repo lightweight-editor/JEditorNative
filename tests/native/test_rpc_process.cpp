@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QtTest>
 
+#include <algorithm>
 #include <cstdio>
 #include <memory>
 
@@ -56,6 +57,21 @@ void confirmRelease() {
     }
 }
 
+void floodAdapter(const QJsonObject& request) {
+    const auto output = [](const QString& text, const QString& category) {
+        reply({{"type", "event"}, {"event", "output"},
+               {"body", QJsonObject{{"output", text}, {"category", category}}}});
+    };
+    for (int i = 0; i < 5000; ++i) {
+        output("noise\n", "stdout");
+    }
+    reply({{"type", "event"}, {"event", "stopped"}, {"body", QJsonObject{{"threadId", 7}}}});
+    output(QStringLiteral("a🟦").repeated(400000) + "first-tail\n", "stdout");
+    reply({{"type", "response"}, {"request_seq", request["seq"]}, {"success", true}});
+    output(QStringLiteral("x\n").repeated(2000) + "final-tail", "stderr");
+    touch("sent");
+}
+
 // 測試程式自己扮演伺服器，沒有 Python 或語言伺服器也能驗證真正的管道。
 // The test doubles as the child process to exercise real pipes without Python or an installed server.
 int runPeer(const QString& mode) {
@@ -71,6 +87,10 @@ int runPeer(const QString& mode) {
             continue;
         }
         const QJsonObject request = QJsonDocument::fromJson(*body).object();
+        if (mode == "flood") {
+            floodAdapter(request);
+            return 0;
+        }
         if (mode == "adapter") {
             std::fputs("Content-Length: 1\r\n\r\n?", stdout);
             reply({{"type", "response"}, {"request_seq", request["seq"]}, {"success", true},
@@ -135,6 +155,7 @@ class TestRpcProcess : public QObject {
 private slots:
     void workspaceFoldersUseRegistrationAndReportOnlyTheDelta();
     void concurrentPeersDeliverOnClientThread();
+    void adapterFloodKeepsControlMessagesAndTheLastOutputBeforeExit();
     void startupFailureCompletesPendingRequestOnce();
     void failedServerDoesNotReplayRequestsOnRestart();
     void brokenPipeFailsPendingRequest();
@@ -144,6 +165,59 @@ private slots:
     void staleTimeoutCannotKillNextServer();
     void applicationExitReapsActiveChildren();
 };
+
+void TestRpcProcess::adapterFloodKeepsControlMessagesAndTheLastOutputBeforeExit() {
+    QTemporaryDir dir;
+    je::DapClient adapter;
+    QSignalSpy exited(&adapter, &je::DapClient::exited);
+    QStringList events;
+    qsizetype characters = 0;
+    qsizetype largestChunk = 0;
+    qsizetype mostLines = 0;
+    bool validUtf16 = true;
+    bool yielded = false;
+    connect(&adapter, &je::DapClient::event, this, [&](const QString& name, const QJsonObject& body) {
+        if (name == "stopped") {
+            events << QString::number(body["threadId"].toInt());
+        }
+        if (name != "output") {
+            return;
+        }
+        const auto text = body["output"].toString();
+        if (!characters) {
+            QTimer::singleShot(0, &adapter, [&] { yielded = true; });
+        }
+        if (text.endsWith("final-tail")) {
+            QVERIFY(yielded);
+        }
+        characters += text.size();
+        largestChunk = std::max(largestChunk, text.size());
+        mostLines = std::max(mostLines, text.count(u'\n'));
+        validUtf16 &= text == QString::fromUtf8(text.toUtf8());
+        if (text.endsWith("first-tail\n") || text.endsWith("final-tail")) {
+            events << body["category"].toString();
+        }
+    });
+    connect(&adapter, &je::DapClient::exited, this, [&] { events << "exit"; });
+    QVERIFY(adapter.start(peer("flood"), dir.path(), QProcessEnvironment::systemEnvironment()));
+    adapter.request("threads", {}, this, [&](bool ok, const QJsonObject&, const QString&) {
+        events << (ok ? "reply" : "failure");
+    });
+    // 暫時不處理用戶端事件，驗證輸出在進入 GUI 佇列之前就有上限。
+    // Stall the consumer so the test exercises the limit before events reach the GUI.
+    QElapsedTimer wait;
+    wait.start();
+    while (!QFile::exists(dir.filePath("sent")) && wait.elapsed() < kOwnerTimeoutMs) {
+        QThread::msleep(5);
+    }
+    QVERIFY(QFile::exists(dir.filePath("sent")));
+    QTRY_COMPARE_WITH_TIMEOUT(exited.size(), 1, kOwnerTimeoutMs);
+    QCOMPARE(events, QStringList({"7", "stdout", "reply", "stderr", "exit"}));
+    QVERIFY(validUtf16);
+    QVERIFY2(characters <= 300 * 1024, qPrintable(QString::number(characters)));
+    QVERIFY(largestChunk <= 4096);
+    QVERIFY(mostLines <= 128);
+}
 
 void TestRpcProcess::workspaceFoldersUseRegistrationAndReportOnlyTheDelta() {
     QTemporaryDir dir;
