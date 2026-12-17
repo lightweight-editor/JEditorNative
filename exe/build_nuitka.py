@@ -13,6 +13,8 @@ Qt's location must be in the JEDITOR_QT_DIR environment variable, which CMakePre
 from __future__ import annotations
 
 import argparse
+import hashlib
+import io
 import logging
 import os
 import shutil
@@ -20,12 +22,20 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.request import urlopen
+from zipfile import ZipFile
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PACKAGE_DIR = REPO_ROOT / "src" / "jeditor_native"
 OUTPUT_DIR = REPO_ROOT / "dist"
 DIST_DIR = OUTPUT_DIR / "launcher.dist"
 EXECUTABLE_NAME = "JEditorNative"
+
+TY_VERSION = "1.5.0"
+TY_WHEEL = f"ty-{TY_VERSION}-py3-none-win_amd64.whl"
+TY_URL = ("https://files.pythonhosted.org/packages/b2/96/"
+          f"e425c6d203dca6ea6a086a9773f48468221743c4fc08618c83adc0631710/{TY_WHEEL}")
+TY_SHA256 = "17498058539ef9ba5fc90259ac0e5837f31e98812ffb7c380316aa59ccdab72a"
 
 _logger = logging.getLogger("build_nuitka")
 
@@ -103,6 +113,27 @@ def copy_stable_abi_dll() -> None:
     shutil.copy2(source, DIST_DIR / source.name)
 
 
+def copy_python_server() -> None:
+    """內建 ty 的獨立執行檔與授權，啟動時不連網 / Bundle standalone ty and its license for offline use."""
+    cache = REPO_ROOT / "build" / "servers" / TY_WHEEL
+    wheel = cache.read_bytes() if cache.is_file() else b""
+    if hashlib.sha256(wheel).hexdigest() != TY_SHA256:
+        _logger.info("Downloading %s", TY_WHEEL)
+        with urlopen(TY_URL, timeout=60) as response:  # noqa: S310 - 固定 HTTPS 網址 / Pinned HTTPS URL
+            wheel = response.read()
+        if hashlib.sha256(wheel).hexdigest() != TY_SHA256:
+            raise RuntimeError(f"SHA-256 mismatch for {TY_WHEEL}")
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_bytes(wheel)
+
+    target = DIST_DIR / "servers"
+    target.mkdir(parents=True, exist_ok=True)
+    with ZipFile(io.BytesIO(wheel)) as archive:
+        (target / "ty-LICENSE.txt").write_bytes(archive.read(f"ty-{TY_VERSION}.dist-info/licenses/LICENSE"))
+        with archive.open(f"ty-{TY_VERSION}.data/scripts/ty.exe") as source, (target / "ty.exe").open("wb") as dest:
+            shutil.copyfileobj(source, dest)
+
+
 def check_executable(seconds: int = 15) -> None:
     """
     啟動執行檔並等它自己結束，確認 C++ 模組真的載入得了。用真正的 Windows 平台：
@@ -149,6 +180,7 @@ def build(cmake: str, skip_native: bool) -> None:
     subprocess.run(nuitka_command(sys.executable), cwd=REPO_ROOT, env=environment, check=True)
     copy_qt_plugins()
     copy_stable_abi_dll()
+    copy_python_server()
     _logger.info("Built %s", DIST_DIR / f"{EXECUTABLE_NAME}.exe")
     check_executable()
 
