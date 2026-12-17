@@ -430,7 +430,11 @@ class Module:
             raise ValueError("Decorated, generic or customized classes are unsupported.")
         if sum(node.name == cls.name for node in self.classes) != 1:
             raise ValueError(f"Multiple classes named {cls.name} in {self.path.name}.")
-        return next(scope for scope in self.table.get_children() if scope.get_lineno() == cls.lineno)
+        return next(
+            scope
+            for scope in self.table.get_children()
+            if isinstance(scope, symtable.Class) and scope.get_name() == cls.name and scope.get_lineno() == cls.lineno
+        )
 
 
 def direct_base(project, owner):
@@ -509,7 +513,15 @@ def global_names(scope):
 
 
 def dependencies(source, scope, method, destination):
-    method_scope = next(child for child in scope.get_children() if child.get_lineno() == method.lineno)
+    # Python 3.14 會在方法同一行建立註記作用域，必須明確選取函式。
+    # Python 3.14 creates an annotation scope on the same line. Select the actual function.
+    method_scope = next(
+        child
+        for child in scope.get_children()
+        if isinstance(child, symtable.Function)
+        and child.get_name() == method.name
+        and child.get_lineno() == method.lineno
+    )
     names = set(global_names(method_scope))
     for part in [method.args, method.returns, *method.decorator_list]:
         if part:
