@@ -19,6 +19,9 @@
 #include <optional>
 
 class QAction;
+namespace je {
+class PluginCommandManager;
+}
 class QDockWidget;
 class QComboBox;
 class QFileSystemWatcher;
@@ -182,6 +185,14 @@ private:
     void editRunConfigs();
     void runPopup();
     void showSettings(const QString& page = {});
+
+    // 外掛指令、排版程式、範本與 EditorConfig（MainWindowPlugins.cpp）
+    // Plugin commands, formatters, templates and EditorConfig (MainWindowPlugins.cpp).
+    void createPluginCommands();
+    void onPluginsChanged(bool languagesChanged);
+    void reformatCode();
+    void applyEditorConfig(CodeEditor* editor);
+    PluginCommandManager* pluginCommands_ = nullptr;
 
     // PyCharm 預設鍵盤配置裡剩下的小動作（MainWindowExtras.cpp）
     // The last small actions of PyCharm's default keymap (MainWindowExtras.cpp).

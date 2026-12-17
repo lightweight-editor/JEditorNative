@@ -254,7 +254,7 @@ void KeymapSettingsPage::apply() {
     for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
         QTreeWidgetItem* item = tree_->topLevelItem(i);
         auto* action = qobject_cast<QAction*>(item->data(kNameColumn, kActionRole).value<QObject*>());
-        const QString key = QLatin1StringView(settings_keys::kKeymapPrefix) + actionSettingsName(action->text());
+        const QString key = QLatin1StringView(settings_keys::kKeymapPrefix) + actionKeymapName(action);
         const QString defaults = shortcutText(action->property(kDefaultShortcutsProperty).value<QList<QKeySequence>>());
         const QString chosen = item->text(kShortcutColumn);
         if (chosen == defaults) {

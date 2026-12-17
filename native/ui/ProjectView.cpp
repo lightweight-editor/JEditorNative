@@ -161,6 +161,9 @@ void ProjectView::contextMenuEvent(QContextMenuEvent* event) {
     addCreateActions(&menu, directoryFor(path));
     menu.addSeparator();
     addPathActions(&menu, path);
+    if (menuExtender_) {
+        menuExtender_(&menu, path);
+    }
     menu.exec(event->globalPos());
 }
 

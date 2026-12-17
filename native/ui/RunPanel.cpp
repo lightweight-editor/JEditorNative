@@ -129,7 +129,13 @@ void RunConsole::run(const RunCommand& command) {
             onFinished(-1, QProcess::CrashExit);
         }
     });
-    process_->start(command.program, command.arguments);
+    if (command.nativeArguments.isEmpty()) {
+        process_->start(command.program, command.arguments);
+    } else {
+        process_->setProgram(command.program);
+        process_->setNativeArguments(command.nativeArguments);
+        process_->start();
+    }
     stopButton_->setEnabled(true);
     rerunButton_->setEnabled(true);
     input_->setEnabled(true);

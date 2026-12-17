@@ -43,7 +43,7 @@ void dumpActions(const QWidget& window, const QString& path) {
             shortcuts.append(shortcut.toString(QKeySequence::PortableText));
         }
         actions.append(QJsonObject{{"text", action->text().section(u'\t', 0, 0).remove(u'&')},
-                                   {"name", actionSettingsName(action->text())},
+                                   {"name", actionKeymapName(action)},
                                    {"shortcuts", shortcuts}});
     }
     QSaveFile file(path);

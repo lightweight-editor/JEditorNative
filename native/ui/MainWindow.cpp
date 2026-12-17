@@ -22,6 +22,7 @@
 #include "ui/ProblemsPanel.h"
 #include "ui/AppearanceMenu.h"
 #include "ui/ElidingLabel.h"
+#include "ui/PluginCommands.h"
 #include "ui/ProjectView.h"
 #include "ui/RefactorIntegration.h"
 #include "ui/StructurePanel.h"
@@ -238,6 +239,7 @@ void MainWindow::createMenus() {
     createHelpMenu();
     addToolActions();
     addPyCharmExtras();
+    createPluginCommands();
     applyKeymap();
 }
 
@@ -361,7 +363,7 @@ void MainWindow::createCodeMenus() {
         }
     });
     addAction(code, tr("Quick Documentation"), QKeySequence(Qt::CTRL | Qt::Key_Q), onLsp(&EditorLsp::showDocumentation));
-    addAction(code, tr("Reformat Code"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L), onLsp(&EditorLsp::format));
+    addAction(code, tr("Reformat Code"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L), [this] { reformatCode(); });
     addCodeIntelligenceActions(code);
     createRefactoring();
     refactor_->addCodeActions(code);
@@ -619,6 +621,8 @@ CodeEditor* MainWindow::openFile(const QString& path) {
         QMessageBox::warning(this, tr("Open File"), tr("Could not open %1: %2").arg(path, error));
         return nullptr;
     }
+    applyEditorConfig(editor);
+    pluginCommands_->attachEditor(editor);
     editor->setBreakpointStore(breakpoints_);
     if (pathKey(editor->filePath()) == pathKey(executionPath_)) {
         editor->setExecutionLine(executionLine_);

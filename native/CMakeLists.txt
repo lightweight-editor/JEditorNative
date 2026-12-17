@@ -154,6 +154,9 @@ add_library(jeditor_ui STATIC
     ui/MainWindowProject.cpp
     ui/MainWindowRun.cpp
     ui/MainWindowExtras.cpp
+    ui/MainWindowPlugins.cpp
+    ui/PluginCommands.cpp
+    ui/PluginMarketplaceWidget.cpp
     ui/MainWindowTests.cpp
     ui/TestsPanel.cpp
     ui/GitExtras.cpp
