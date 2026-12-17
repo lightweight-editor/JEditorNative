@@ -35,6 +35,31 @@ class TestCodeEditor : public QObject {
     Q_OBJECT
 
 private slots:
+    void savingStripsChangedTrailingSpacesAndEndsWithALineBreak() {
+        // 用暫存的設定資料夾，預設值就是 PyCharm 的：只整理改過的行、結尾補換行
+        // A throw-away settings folder, so PyCharm's defaults apply: changed lines only, final newline.
+        QTemporaryDir config;
+        const QByteArray previousConfig = qgetenv("JEDITOR_CONFIG_DIR");
+        qputenv("JEDITOR_CONFIG_DIR", config.path().toUtf8());
+        QTemporaryDir dir;
+        const QString path = writeFile(dir, "t.py", "keep = 1   \nb = 2");
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        QTextCursor cursor(editor.document());
+        cursor.movePosition(QTextCursor::End);
+        cursor.insertText("\nnew = 3  ");
+        placeCursor(editor, 0);
+        QVERIFY(editor.save(nullptr));
+        QCOMPARE(readFile(path), QByteArray("keep = 1   \nb = 2\nnew = 3\n"));
+        QCOMPARE(editor.currentText(), QString("keep = 1   \nb = 2\nnew = 3\n"));
+        editor.setCleanUpOnSave(false);
+        cursor.movePosition(QTextCursor::End);
+        cursor.insertText("x  ");
+        QVERIFY(editor.save(nullptr));
+        QCOMPARE(readFile(path), QByteArray("keep = 1   \nb = 2\nnew = 3\nx  "));
+        qputenv("JEDITOR_CONFIG_DIR", previousConfig);
+    }
+
     void lineEndingsAndTheBomSurviveASave() {
         QTemporaryDir dir;
         const QString path = writeFile(dir, "crlf.py", "\xEF\xBB\xBFx = 1\r\ny = 2\r\n");

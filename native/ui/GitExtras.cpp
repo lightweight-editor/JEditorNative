@@ -1,6 +1,7 @@
 #include "ui/GitExtras.h"
 
 #include "core/GitParse.h"
+#include "core/Settings.h"
 #include "core/GitRepository.h"
 #include "ui/CodeEditor.h"
 #include "ui/DiffView.h"
@@ -397,7 +398,7 @@ void GitExtras::cloneRepository() {
         }
     });
     emit message(tr("Cloning %1…").arg(url));
-    process->start(QStringLiteral("git"), {QStringLiteral("clone"), QStringLiteral("--"), url, target});
+    process->start(gitExecutable(), {QStringLiteral("clone"), QStringLiteral("--"), url, target});
 }
 
 }  // namespace je

@@ -3,6 +3,8 @@
 #include "core/BreakpointStore.h"
 #include "core/LanguageRegistry.h"
 #include "core/LanguageServers.h"
+#include "core/ProjectLifecycle.h"
+#include "core/Settings.h"
 #include "core/TextEncodings.h"
 #include "core/TextIndent.h"
 #include "syntax/DocumentMirror.h"
@@ -111,7 +113,7 @@ CodeEditor::CodeEditor(QWidget* parent)
     : QPlainTextEdit(parent), lineNumberArea_(new LineNumberArea(this)), mirror_(new DocumentMirror(document(), this)) {
     setFont(editorFont());
     setLineWrapMode(QPlainTextEdit::NoWrap);
-    setTabStopDistance(fontMetrics().horizontalAdvance(u' ') * kIndentWidth);
+    setTabStopDistance(fontMetrics().horizontalAdvance(u' ') * indentWidth_);
     // blame 註記對應的是編輯前的文字，一改就過時 / Blame annotations describe the text before an edit; any edit outdates them.
     connect(mirror_, &DocumentMirror::changed, this, [this] {
         if (!annotations_.isEmpty()) {
@@ -218,6 +220,44 @@ void CodeEditor::rememberDiskState() {
     const QFileInfo info(filePath_);
     diskModified_ = info.lastModified();
     diskSize_ = info.size();
+    savedLineHashes_ = lineHashes(mirror_->text());
+}
+
+void CodeEditor::cleanUpBeforeSave() {
+    // PyCharm 存檔時：去掉改過的行的行尾空白（游標所在行除外）、結尾補換行。Markdown 的行尾兩個空白是換行，不動。
+    // On save, as in PyCharm: strip trailing whitespace from changed lines (not the caret's) and end
+    // with a line break. In Markdown two trailing spaces are a line break, so it is left alone.
+    const std::unique_ptr<QSettings> settings = openSettings();
+    TrailingSpaces mode = trailingSpacesFromName(
+        settings->value(QLatin1StringView(settings_keys::kEditorStripTrailingSpaces),
+                        QLatin1StringView(settings_defaults::kStripTrailingSpaces)).toString());
+    if (languageId_ == QStringLiteral("markdown")) {
+        mode = TrailingSpaces::None;
+    }
+    const bool finalNewline =
+        settings->value(QLatin1StringView(settings_keys::kEditorEnsureFinalNewline), settings_defaults::kEnsureFinalNewline).toBool();
+    const QString& text = mirror_->text();
+    const QString cleaned = cleanUpForSave(text, mode, savedLineHashes_, textCursor().blockNumber(), finalNewline);
+    if (cleaned == text) {
+        return;
+    }
+    // 只刪掉每行尾端多出來的部分，游標與捲動都不動 / Only each line's surplus tail is removed, so caret and scroll stay.
+    const QStringList newLines = cleaned.split(u'\n');
+    QTextCursor edit(document());
+    edit.beginEditBlock();
+    for (QTextBlock block = document()->firstBlock(); block.isValid(); block = block.next()) {
+        const int number = block.blockNumber();
+        if (number < newLines.size() && newLines[number].size() < block.text().size()) {
+            edit.setPosition(block.position() + static_cast<int>(newLines[number].size()));
+            edit.setPosition(block.position() + block.length() - 1, QTextCursor::KeepAnchor);
+            edit.removeSelectedText();
+        }
+    }
+    if (cleaned.endsWith(u'\n') && !mirror_->text().endsWith(u'\n')) {
+        edit.movePosition(QTextCursor::End);
+        edit.insertText(QStringLiteral("\n"));
+    }
+    edit.endEditBlock();
 }
 
 bool CodeEditor::changedOnDisk() const {
@@ -265,6 +305,9 @@ bool CodeEditor::saveAs(const QString& path, QString* error) {
             *error = tr("No file name");
         }
         return false;
+    }
+    if (cleanUpOnSave_) {
+        cleanUpBeforeSave();
     }
     QString text = mirror_->text();
     if (lineEnding_ != QStringLiteral("\n")) {
@@ -316,7 +359,17 @@ void CodeEditor::setLanguage(const QString& languageId) {
     setupSyntax();
 }
 
+void CodeEditor::setIndentWidth(int width) {
+    if (width <= 0) {
+        return;
+    }
+    indentWidth_ = width;
+    setTabStopDistance(fontMetrics().horizontalAdvance(u' ') * indentWidth_);
+}
+
 void CodeEditor::setupSyntax() {
+    // 每種語言各自的縮排寬度（Settings › Editor）/ Each language's own indent width (Settings › Editor).
+    setIndentWidth(indentSize(languageId_));
     delete highlighter_;
     highlighter_ = nullptr;
     delete syntaxTree_;
@@ -479,7 +532,7 @@ void CodeEditor::applyTheme() {
 
 void CodeEditor::applyEditorFont() {
     setFont(editorFont());
-    setTabStopDistance(fontMetrics().horizontalAdvance(u' ') * kIndentWidth);
+    setTabStopDistance(fontMetrics().horizontalAdvance(u' ') * indentWidth_);
     updateLineNumberAreaWidth();
     lineNumberArea_->update();
 }
@@ -998,17 +1051,17 @@ void CodeEditor::insertNewline() {
     if (opensBlock && !opener.isEmpty() && kOpening.contains(opener) && kClosing.indexOf(next) == kOpening.indexOf(opener[0])) {
         // 在一對括號之間換行：括號各佔一行，游標在中間縮排的那一行
         // Enter between a pair of brackets: each bracket on its own line, the cursor indented in between.
-        cursor.insertText(u'\n' + indent + QString(kIndentWidth, u' ') + u'\n' + indent);
+        cursor.insertText(u'\n' + indent + QString(indentWidth_, u' ') + u'\n' + indent);
         cursor.movePosition(QTextCursor::Up);
         cursor.movePosition(QTextCursor::EndOfBlock);
     } else {
         if (opensBlock) {
-            indent += QString(kIndentWidth, u' ');
+            indent += QString(indentWidth_, u' ');
         } else if (languageId_ == "python") {
             static const QStringList dedenters = {"return", "pass", "raise", "break", "continue"};
             const QString firstWord = trimmed.section(u' ', 0, 0);
-            if (dedenters.contains(firstWord) && indent.size() >= kIndentWidth) {
-                indent.chop(kIndentWidth);
+            if (dedenters.contains(firstWord) && indent.size() >= indentWidth_) {
+                indent.chop(indentWidth_);
             }
         }
         cursor.insertText(u'\n' + indent);
@@ -1073,7 +1126,7 @@ void CodeEditor::insertFromMimeData(const QMimeData* source) {
     const QString target = before.trimmed().isEmpty() ? before : leadingWhitespace(line);
     QString normalised = text;
     normalised.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-    cursor.insertText(reindentPastedText(normalised, target, kIndentWidth));
+    cursor.insertText(reindentPastedText(normalised, target, indentWidth_));
     setTextCursor(cursor);
     ensureCursorVisible();
 }
@@ -1085,9 +1138,9 @@ void CodeEditor::indentSelection(int direction) {
     for (QTextBlock block = first;; block = block.next()) {
         QTextCursor edit(block);
         if (direction > 0) {
-            edit.insertText(QString(kIndentWidth, u' '));
+            edit.insertText(QString(indentWidth_, u' '));
         } else {
-            const qsizetype remove = std::min<qsizetype>(kIndentWidth, leadingWhitespace(block.text()).size());
+            const qsizetype remove = std::min<qsizetype>(indentWidth_, leadingWhitespace(block.text()).size());
             edit.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, static_cast<int>(remove));
             edit.removeSelectedText();
         }
@@ -1123,7 +1176,7 @@ bool CodeEditor::smartBackspace() {
     }
     // 在縮排裡按退格，一次退到上一個縮排位置 / In indentation, backspace goes back a whole indent step.
     if (column > 0 && line.left(column).trimmed().isEmpty()) {
-        const int remove = column % kIndentWidth == 0 ? kIndentWidth : column % kIndentWidth;
+        const int remove = column % indentWidth_ == 0 ? indentWidth_ : column % indentWidth_;
         cursor.movePosition(QTextCursor::Left, QTextCursor::KeepAnchor, remove);
         cursor.removeSelectedText();
         return true;
@@ -1207,7 +1260,7 @@ bool CodeEditor::handleSpecialKey(QKeyEvent* event) {
             indentSelection(1);
         } else {
             const int column = cursor.positionInBlock();
-            insertPlainText(QString(kIndentWidth - column % kIndentWidth, u' '));
+            insertPlainText(QString(indentWidth_ - column % indentWidth_, u' '));
         }
         return true;
     }
