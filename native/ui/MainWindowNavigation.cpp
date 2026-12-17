@@ -321,7 +321,7 @@ void MainWindow::enforceTabLimit() {
     while (tabs_->count() > limit) {
         CodeEditor* oldest = nullptr;
         for (CodeEditor* editor : editors()) {
-            if (editor == currentEditor() || editor->document()->isModified()) {
+            if (editor == currentEditor() || editor->isSaving() || editor->document()->isModified()) {
                 continue;
             }
             if (oldest == nullptr || tabActivation_.value(editor) < tabActivation_.value(oldest)) {

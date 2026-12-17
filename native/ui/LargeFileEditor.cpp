@@ -13,6 +13,7 @@
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QTextCursor>
+#include <QThreadPool>
 #include <QTimer>
 #include <QToolButton>
 #include <QtConcurrentRun>
@@ -22,6 +23,20 @@
 namespace je {
 
 namespace {
+
+// 在 GUI 執行緒扣還額度。背景讀取的預估值只對送出當下有效，收到結果後須再檢查一次。
+// Charge and release on the GUI thread. A worker's budget may be out of date when its result arrives.
+qint64 allocated = 0;
+
+class FileReaders : public QThreadPool {
+public:
+    FileReaders() { setMaxThreadCount(2); }
+};
+
+QThreadPool* fileReaders() {
+    static FileReaders pool;
+    return &pool;
+}
 
 constexpr int kSliceMs = 4;
 constexpr int kCharactersPerEdit = 8192;
@@ -51,7 +66,7 @@ LargeFileEditor::LargeFileEditor(CodeEditor* editor)
     layout->addWidget(retry_);
     page_->setAccessibleName(tr("Page"));
     page_->setKeyboardTracking(false);
-    retry_->setText(tr("Reload"));
+    retry_->setObjectName(QStringLiteral("largeFileRetry"));
     editor_->setBottomPanel(panel);
     connect(page_, &QSpinBox::valueChanged, this, [this](int page) {
         if (state_ == State::Paged) {
@@ -62,6 +77,7 @@ LargeFileEditor::LargeFileEditor(CodeEditor* editor)
 }
 
 LargeFileEditor::~LargeFileEditor() {
+    allocated -= reserved_;
     if (cancel_) {
         cancel_->store(true);
     }
@@ -110,7 +126,7 @@ bool LargeFileEditor::reload(const QString& encoding, QString* error) {
     if (selectEncoding_) {
         codec = encoding;
     }
-    if (state_ == State::Ready) {
+    if (state_ == State::Ready || paged()) {
         captureCarets();
     }
     startRead(state_ == State::Ready ? Request::Reload : Request::Open, codec, image_.page);
@@ -119,8 +135,8 @@ bool LargeFileEditor::reload(const QString& encoding, QString* error) {
 
 void LargeFileEditor::captureCarets() {
     for (CodeEditor* view : QList<CodeEditor*>{editor_} + editor_->secondaryViews()) {
-        const auto cursor = view->textCursor();
-        carets_.append({view, {cursor.blockNumber(), cursor.positionInBlock()}, view->verticalScrollBar()->value()});
+        const auto position = view->lspPosition(view->textCursor().position());
+        carets_.append({view, position, paged() ? -1 : view->verticalScrollBar()->value()});
     }
 }
 
@@ -215,8 +231,9 @@ void LargeFileEditor::startRead(Request request, const QString& encoding, int pa
         }
         applyImage(request, watcher->future().takeResult());
     });
-    watcher->setFuture(QtConcurrent::run([path, encoding, page, cancel] {
-        return readLargeFile(path, encoding, page, *cancel);
+    const qint64 available = request == Request::Page ? 0 : kLargeDocumentBudget - allocated + reserved_;
+    watcher->setFuture(QtConcurrent::run(fileReaders(), [path, encoding, page, cancel, available] {
+        return readLargeFile(path, encoding, page, *cancel, available);
     }));
 }
 
@@ -228,8 +245,21 @@ void LargeFileEditor::applyImage(Request request, LargeFileImage image) {
     request_ = request;
     keepUndo_ = request == Request::Reload || request == Request::Save;
     if (keepUndo_ && image.paged()) {
-        fail(tr("This file now needs a paged view. Close and reopen it to switch views."));
+        fail(image.limitedByBudget ? tr("Close another large file before reloading this document.")
+                                   : tr("This file now needs a paged view. Close and reopen it to switch views."));
         return;
+    }
+    if (request != Request::Save) {
+        if (image.editCost > kLargeDocumentBudget - allocated + reserved_) {
+            if (keepUndo_) {
+                fail(tr("Close another large file before reloading this document."));
+            } else {
+                startRead(Request::Page, image.encoding, image.page);
+            }
+            return;
+        }
+        allocated += image.editCost - reserved_;
+        reserved_ = image.editCost;
     }
     image_ = std::move(image);
     state_ = State::Applying;
@@ -277,7 +307,7 @@ void LargeFileEditor::insertSlice() {
             firstEdit_ ? cursor.beginEditBlock() : cursor.joinPreviousEditBlock();
         }
         if (remove_ > 0) {
-            const int count = std::min(remove_, kCharactersPerEdit);
+            const int count = sliceLength(QStringView(editor_->currentText()).mid(offset_, remove_));
             cursor.setPosition(static_cast<int>(offset_) + count, QTextCursor::KeepAnchor);
             cursor.removeSelectedText();
             remove_ -= count;
@@ -355,7 +385,9 @@ void LargeFileEditor::fail(const QString& error) {
 
 void LargeFileEditor::updatePanel() {
     page_->setVisible(state_ == State::Paged);
-    retry_->setVisible(state_ == State::Failed);
+    retry_->setVisible(state_ == State::Failed || (paged() && image_.limitedByBudget));
+    retry_->setText(paged() ? tr("Try editing") : tr("Reload"));
+    retry_->setToolTip(paged() ? tr("Close another large file to free memory, then try editing here.") : tr("Reload"));
     if (state_ == State::Paged) {
         const QSignalBlocker blocker(page_);
         page_->setRange(1, static_cast<int>(image_.pageStarts.size()));
@@ -363,7 +395,9 @@ void LargeFileEditor::updatePanel() {
         page_->setPrefix(tr("Page") + u' ');
         page_->setSuffix(QStringLiteral(" / %1").arg(image_.pageStarts.size()));
         const auto start = image_.pageStarts.at(image_.page);
-        label_->setText(tr("Read-only page from line %1, column %2").arg(start.line + 1).arg(start.character + 1));
+        label_->setText(image_.limitedByBudget
+                            ? tr("Read-only to save memory • Line %1, column %2").arg(start.line + 1).arg(start.character + 1)
+                            : tr("Read-only page from line %1, column %2").arg(start.line + 1).arg(start.character + 1));
     } else if (state_ == State::Ready) {
         label_->setText(tr("Large file • Plain text editing"));
     } else {

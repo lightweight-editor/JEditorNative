@@ -12,6 +12,7 @@
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTextBlock>
+#include <QToolButton>
 #include <QtTest>
 
 namespace {
@@ -265,6 +266,48 @@ private slots:
         const auto revisions = history.revisions(path);
         QCOMPARE(history.content(revisions.first()), "added\r\n" + bytes);
         QCOMPARE(history.content(revisions.last()), bytes);
+    }
+
+    void denseDocumentsShareAnEditBudgetAndCanRetryInPlace() {
+        QTemporaryDir dir;
+        std::vector<std::unique_ptr<je::CodeEditor>> editors;
+        const QByteArray dense = QByteArray("k\n").repeated(90000);
+        for (int i = 0; i < 3; ++i) {
+            auto editor = std::make_unique<je::CodeEditor>();
+            QVERIFY(editor->loadFile(writeFile(dir, QString("dense%1.txt").arg(i), dense), nullptr));
+            editors.push_back(std::move(editor));
+        }
+        je::CodeEditor* paged = nullptr;
+        int editable = 0;
+        for (const auto& editor : editors) {
+            QTRY_VERIFY_WITH_TIMEOUT(!editor->isLoading(), 20000);
+            if (editor->isPaged()) {
+                paged = editor.get();
+            } else if (!editor->isReadOnly()) {
+                ++editable;
+            }
+        }
+        QVERIFY(paged);
+        QCOMPARE(editable, 2);
+        auto* retry = paged->findChild<QToolButton*>("largeFileRetry");
+        QVERIFY(retry && !retry->isHidden());
+        paged->goTo({84000, 1});
+        QTRY_VERIFY_WITH_TIMEOUT(!paged->isLoading(), 10000);
+        QVERIFY(paged->isPaged());
+        for (auto& editor : editors) {
+            if (editor.get() != paged) {
+                editor.reset();
+                break;
+            }
+        }
+        retry->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!paged->isLoading(), 20000);
+        QVERIFY(!paged->isPaged());
+        QVERIFY(!paged->isReadOnly());
+        QCOMPARE(paged->currentText().toUtf8(), dense);
+        QCOMPARE(paged->textCursor().blockNumber(), 84000);
+        QCOMPARE(paged->textCursor().positionInBlock(), 1);
+        QVERIFY(!paged->document()->isModified());
     }
 
     void savingStripsChangedTrailingSpacesAndEndsWithALineBreak() {

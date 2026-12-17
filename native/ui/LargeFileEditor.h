@@ -64,6 +64,7 @@ private:
     int end_ = 0;
     int remove_ = 0;
     int revision_ = 0;
+    qint64 reserved_ = 0;
     bool selectEncoding_ = false;
     bool keepUndo_ = false;
     bool firstEdit_ = true;

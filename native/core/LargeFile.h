@@ -10,6 +10,7 @@
 namespace je {
 
 inline constexpr qint64 kBackgroundFileBytes = 128 * 1024;
+inline constexpr qint64 kLargeDocumentBudget = 64 * 1024 * 1024;
 
 struct FileRevision {
     qint64 size = -1;
@@ -28,12 +29,15 @@ struct LargeFileImage {
     QSet<size_t> lineHashes;
     QList<LspPosition> pageStarts;
     int page = 0;
+    qint64 editCost = 0;
+    bool limitedByBudget = false;
     QString error;
 
     bool paged() const { return !pageStarts.isEmpty(); }
     int pageFor(LspPosition position) const;
 };
 
-LargeFileImage readLargeFile(const QString& path, const QString& encoding, int page, const std::atomic_bool& cancel);
+LargeFileImage readLargeFile(const QString& path, const QString& encoding, int page, const std::atomic_bool& cancel,
+                             qint64 budget = kLargeDocumentBudget);
 
 }  // namespace je

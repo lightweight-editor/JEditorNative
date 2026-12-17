@@ -20,6 +20,10 @@ namespace {
 constexpr qint64 kEditBytes = 4 * 1024 * 1024;
 constexpr int kEditLines = 100000;
 constexpr int kEditColumns = 32768;
+// 除了原始位元組與兩份 UTF-16 文字，還要為 QTextBlock、標記與行雜湊保留空間。
+// Allow for QTextBlock, markers and line hashes in addition to the bytes and two UTF-16 copies.
+constexpr int kBytesPerBlock = 320;
+constexpr int kTextCopies = 2;
 constexpr int kPageLines = 1024;
 constexpr int kPageCharacters = 16384;
 constexpr qint64 kReadChunk = 64 * 1024;
@@ -97,8 +101,8 @@ void streamPage(QFile& file, LargeFileImage& image, int page, const std::atomic_
         return;
     }
     PageReader reader(image, page);
-    while (!file.atEnd() && !cancel.load(std::memory_order_relaxed)) {
-        const QByteArray chunk = file.read(kReadChunk);
+    while (file.pos() < image.revision.size && !cancel.load(std::memory_order_relaxed)) {
+        const QByteArray chunk = file.read(std::min(kReadChunk, image.revision.size - file.pos()));
         if (chunk.isEmpty()) {
             image.error = file.errorString();
             return;
@@ -108,7 +112,7 @@ void streamPage(QFile& file, LargeFileImage& image, int page, const std::atomic_
     }
 }
 
-void readEditable(QFile& file, LargeFileImage& image, int page, const std::atomic_bool& cancel) {
+void readEditable(QFile& file, LargeFileImage& image, int page, const std::atomic_bool& cancel, qint64 budget) {
     const QByteArray bytes = file.read(kEditBytes + 1);
     if (cancel || bytes.size() != image.revision.size) {
         image.error = file.errorString();
@@ -131,10 +135,15 @@ void readEditable(QFile& file, LargeFileImage& image, int page, const std::atomi
     text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     text.replace(u'\r', u'\n');
     text.replace(QChar::ParagraphSeparator, u'\n');
-    if (needsPages(text)) {
+    const bool oversized = needsPages(text);
+    const qint64 cost = bytes.size() + text.size() * kTextCopies * static_cast<qint64>(sizeof(QChar))
+                        + (text.count(u'\n') + 1) * kBytesPerBlock;
+    if (oversized || cost > budget) {
+        image.limitedByBudget = !oversized;
         PageReader(image, page).append(text);
         return;
     }
+    image.editCost = cost;
     image.text = std::move(text);
     image.diskBytes = bytes;
     image.revision.digest = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
@@ -151,7 +160,8 @@ int LargeFileImage::pageFor(LspPosition position) const {
     return std::max(0, static_cast<int>(it - pageStarts.cbegin()) - 1);
 }
 
-LargeFileImage readLargeFile(const QString& path, const QString& encoding, int page, const std::atomic_bool& cancel) {
+LargeFileImage readLargeFile(const QString& path, const QString& encoding, int page, const std::atomic_bool& cancel,
+                             qint64 budget) {
     if (cancel) {
         return {};
     }
@@ -165,7 +175,7 @@ LargeFileImage readLargeFile(const QString& path, const QString& encoding, int p
     image.encoding = encoding;
     image.separator = QStringLiteral("\n");
     if (image.revision.size <= kEditBytes) {
-        readEditable(file, image, page, cancel);
+        readEditable(file, image, page, cancel, budget);
     } else {
         if (image.encoding.isEmpty()) {
             image.encoding = detectEncoding(file.peek(kReadChunk));

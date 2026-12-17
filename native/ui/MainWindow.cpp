@@ -760,10 +760,14 @@ CodeEditor* MainWindow::openFile(const QString& path) {
     }
     applyEditorConfig(editor);
     if (editor->isLoading()) {
-        connect(editor, &CodeEditor::fileLoaded, this, [this, editor] {
-            attachFileTools(editor);
-            updateTabTitle(editor);
-        }, Qt::SingleShotConnection);
+        auto* activation = new QObject(editor);
+        connect(editor, &CodeEditor::fileLoaded, activation, [this, editor, activation] {
+            if (!editor->isReadOnly()) {
+                activation->deleteLater();
+                attachFileTools(editor);
+            }
+        });
+        connect(editor, &CodeEditor::fileLoaded, this, [this, editor] { updateTabTitle(editor); });
         connect(editor, &CodeEditor::fileError, this, [this](const QString& message) {
             statusBar()->showMessage(message, kStatusMessageMs);
         });
@@ -836,7 +840,8 @@ void MainWindow::updateTabTitle(CodeEditor* editor) {
     if (index < 0) {
         return;
     }
-    const QString marker = editor->document()->isModified() ? QStringLiteral(" *") : QString();
+    const QString marker = editor->isPaged() ? QStringLiteral(" · ") + tr("Read-only")
+                          : editor->document()->isModified() ? QStringLiteral(" *") : QString();
     tabs_->setTabText(index, editor->displayName() + marker);
     tabs_->setTabToolTip(index, editor->filePath());
     updateWindowTitle();
