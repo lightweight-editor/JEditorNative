@@ -30,6 +30,7 @@ inline constexpr char kProjectCurrentFile[] = "currentFile";
 inline constexpr char kProjectExcluded[] = "excluded";
 inline constexpr char kProjectFolders[] = "folders";
 inline constexpr char kProjectInterpreter[] = "interpreter";
+inline constexpr char kRemoteHosts[] = "remoteHosts";
 // 和主要語言伺服器並行的檢查伺服器指令；空白用預設，"none" 停用（目前只有 Python 的 ruff server）
 // The linting server run beside a language's primary server; empty uses the default, "none" turns it
 // off (only ruff server for Python so far).

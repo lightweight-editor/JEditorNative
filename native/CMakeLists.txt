@@ -29,6 +29,7 @@ add_library(jeditor_core STATIC
     core/EmmetCss.cpp
     core/TextIndent.cpp
     core/RunConfig.cpp
+    core/RemoteHost.cpp
     core/ChangeLists.cpp
     core/GitCommit.cpp
     core/GitPatch.cpp
