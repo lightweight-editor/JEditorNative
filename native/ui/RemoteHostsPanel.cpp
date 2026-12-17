@@ -258,17 +258,21 @@ void RemoteHostsPanel::rerun(const RemoteHost& host, const QString& path) {
     confirm({host, Action::Run, path});
 }
 
-void RemoteHostsPanel::confirm(RemoteRequest request) {
-    if (job_ || confirmation_ || !(selectedHost() == request.host)) {
-        return;
-    }
+bool RemoteHostsPanel::transferAllowed(const RemoteRequest& request) {
     const auto local = request.host.localPath(request.path);
     if (request.action == Action::Upload && hooks_.modified(local)) {
         status_->setText(tr("Save the local file before uploading."));
-        return;
+        return false;
     }
     if (request.action == Action::Download && hooks_.isOpen(local)) {
         status_->setText(tr("Close the local file before downloading."));
+        return false;
+    }
+    return true;
+}
+
+void RemoteHostsPanel::confirm(RemoteRequest request) {
+    if (job_ || confirmation_ || selectedHost() != request.host || !transferAllowed(request)) {
         return;
     }
     auto* dialog = new Confirmation(request, this);
@@ -286,7 +290,7 @@ void RemoteHostsPanel::confirm(RemoteRequest request) {
 }
 
 void RemoteHostsPanel::submit(RemoteRequest request) {
-    if (job_ || confirmation_ || !(selectedHost() == request.host)) {
+    if (job_ || confirmation_ || selectedHost() != request.host || !transferAllowed(request)) {
         return;
     }
     auto* watcher = new QFutureWatcher<RemoteResult>(this);

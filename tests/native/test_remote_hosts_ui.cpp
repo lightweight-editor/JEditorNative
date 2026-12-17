@@ -4,6 +4,8 @@
 #include "ui/MainWindow.h"
 #include "ui/RunPanel.h"
 #include "ui/ConsoleOutput.h"
+#include "ui/CodeEditor.h"
+#include "ui/RemoteHostsPanel.h"
 #include "ui/SettingsDialog.h"
 #include "ui/RemoteInterpretersPage.h"
 
@@ -15,11 +17,14 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QLineEdit>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QTemporaryDir>
 #include <QtTest>
+
+#include <algorithm>
 
 namespace {
 
@@ -152,6 +157,84 @@ private slots:
         QTRY_VERIFY(panel->findChildren<QFutureWatcherBase*>().isEmpty());
     }
 
+    void folderNavigationAndTaskCancellationDoNotReconnect() {
+        remote_fixture::Clients clients;
+        QVERIFY(clients.install());
+        QTemporaryDir project;
+        saveHost(project.path());
+        auto profiles = je::remoteHosts(project.path());
+        auto container = profiles.front();
+        container.name = "Local";
+        container.kind = je::RemoteHost::Kind::Docker;
+        container.address = "web-dev";
+        profiles.append(container);
+        je::saveRemoteHosts(project.path(), profiles);
+        je::RemoteHostsPanel panel(testHooks());
+        panel.refreshProfiles(project.path());
+        auto* refresh = panel.findChild<QPushButton*>("remoteRefresh");
+        auto* list = panel.findChild<QTreeWidget*>("remoteFiles");
+        auto* location = panel.findChild<QLineEdit*>("remoteDirectory");
+        auto* profile = panel.findChild<QComboBox*>("remoteProfile");
+        auto* up = panel.findChild<QPushButton*>("remoteUp");
+        QVERIFY(refresh && list && location && profile && up);
+        refresh->click();
+        QTRY_COMPARE(list->topLevelItemCount(), 2);
+        emit list->itemActivated(list->topLevelItem(0), 0);
+        QTRY_COMPARE(location->text(), QString("/srv/project/src"));
+        QVERIFY(up->isEnabled());
+        up->click();
+        QTRY_COMPARE(location->text(), QString("/srv/project"));
+        QVERIFY(!up->isEnabled());
+        qputenv("JEDITOR_REMOTE_MODE", "slow");
+        refresh->click();
+        QTRY_COMPARE(clients.actions().count('\n'), 4);
+        const auto active = je::BackgroundTasks::instance().active();
+        const auto task = std::find_if(active.cbegin(), active.cend(), [](const auto& t) { return t.title.contains("Example"); });
+        QVERIFY(task != active.cend());
+        je::BackgroundTasks::instance().cancel(task->id);
+        QTRY_VERIFY(refresh->isEnabled());
+        profile->setCurrentIndex(1);
+        QCOMPARE(list->topLevelItemCount(), 0);
+        QTRY_VERIFY(panel.findChildren<QFutureWatcherBase*>().isEmpty());
+        QCOMPARE(clients.actions().count('\n'), 4);
+        qunsetenv("JEDITOR_REMOTE_MODE");
+    }
+
+    void changedBuffersBlockTransfersEvenDuringConfirmation() {
+        remote_fixture::Clients clients;
+        QVERIFY(clients.install());
+        QTemporaryDir project;
+        saveHost(project.path());
+        const auto path = project.filePath("module.py");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(remote_fixture::content());
+        file.close();
+        bool modified = false;
+        bool open = false;
+        je::RemoteHostsPanel panel({[path] { return path; }, [&](const auto&) { return modified; }, [&](const auto&) { return open; }});
+        panel.refreshProfiles(project.path());
+        auto* upload = panel.findChild<QPushButton*>("remoteUpload");
+        auto* download = panel.findChild<QPushButton*>("remoteDownload");
+        auto* refresh = panel.findChild<QPushButton*>("remoteRefresh");
+        auto* list = panel.findChild<QTreeWidget*>("remoteFiles");
+        QVERIFY(upload && download && refresh && list);
+        upload->click();
+        modified = true;
+        confirm(panel);
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY2(clients.actions().isEmpty(), "An edit made during confirmation was ignored");
+        modified = false;
+        refresh->click();
+        QTRY_COMPARE(list->topLevelItemCount(), 2);
+        list->setCurrentItem(list->topLevelItem(1));
+        download->click();
+        open = true;
+        confirm(panel);
+        QTRY_VERIFY(refresh->isEnabled());
+        QCOMPARE(clients.actions(), QByteArray("list\n"));
+    }
+
     void transferConfirmationsDefaultToCancelAndCheckTheDestination() {
         remote_fixture::Clients clients;
         QVERIFY(clients.install());
@@ -196,6 +279,54 @@ private slots:
         QVERIFY(local.open(QIODevice::ReadOnly));
         QCOMPARE(local.readAll(), remote_fixture::content());
         QCOMPARE(clients.actions(), QByteArray("list\nupload\ndownload\n"));
+    }
+
+    void tracebacksOpenOnlyMappedFiles() {
+        remote_fixture::Clients clients;
+        QVERIFY(clients.install());
+        QTemporaryDir project;
+        saveHost(project.path());
+        QFile file(project.filePath("module.py"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("def task():\n    pass\n");
+        file.close();
+        const auto original = QDir::currentPath();
+        const auto restore = qScopeGuard([original] { QDir::setCurrent(original); });
+        je::MainWindow window;
+        window.openProject(project.path());
+        window.show();
+        auto* action = actionNamed(window, "Remote Hosts");
+        QVERIFY(action);
+        action->trigger();
+        auto* files = window.findChild<QTreeWidget*>("remoteFiles");
+        auto* run = window.findChild<QPushButton*>("remoteRun");
+        auto* refresh = window.findChild<QPushButton*>("remoteRefresh");
+        QVERIFY(files && run && refresh);
+        refresh->click();
+        QTRY_COMPARE(files->topLevelItemCount(), 2);
+        files->setCurrentItem(files->topLevelItem(1));
+        run->click();
+        confirm(window);
+        auto* panel = window.findChild<je::RunPanel*>();
+        QTRY_VERIFY(panel->findChild<je::ConsoleOutput*>());
+        auto* output = panel->findChild<je::ConsoleOutput*>();
+        QTRY_VERIFY(output->toPlainText().contains("outside.py"));
+        QSignalSpy plainPaths(panel, &je::RunPanel::locationActivated);
+        followTraceback(output, "outside.py");
+        QCOMPARE(plainPaths.size(), 0);
+        auto find = [&]() -> je::CodeEditor* {
+            for (auto* editor : window.findChildren<je::CodeEditor*>()) {
+                if (editor->filePath() == file.fileName()) {
+                    return editor;
+                }
+            }
+            return nullptr;
+        };
+        QVERIFY(!find());
+        followTraceback(output, "module.py\", line 2");
+        QTRY_VERIFY(find());
+        QCOMPARE(find()->textCursor().blockNumber(), 1);
+        QCOMPARE(plainPaths.size(), 0);
     }
 
     void runUsesRemoteCopyAndRerunRequestsFreshConsent() {
@@ -243,7 +374,22 @@ private slots:
     }
 
 private:
-    static void confirm(je::MainWindow& window) {
+    static void followTraceback(je::ConsoleOutput* output, const QString& needle) {
+        auto cursor = output->document()->find(needle);
+        QVERIFY(!cursor.isNull());
+        output->setTextCursor(cursor);
+        output->ensureCursorVisible();
+        QCoreApplication::processEvents();
+        const auto point = output->cursorRect(cursor).center();
+        QMouseEvent event(QEvent::MouseButtonDblClick, point, point, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(output->viewport(), &event);
+    }
+
+    static je::RemoteHostsPanel::Hooks testHooks() {
+        return {[] { return QString(); }, [](const auto&) { return false; }, [](const auto&) { return false; }};
+    }
+
+    static void confirm(QWidget& window) {
         auto* dialog = window.findChild<QDialog*>("remoteConfirm");
         QVERIFY(dialog);
         dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();

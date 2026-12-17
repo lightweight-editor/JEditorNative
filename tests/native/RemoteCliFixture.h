@@ -78,6 +78,8 @@ inline int respond(const QJsonObject& request, QFile& output, const QByteArray& 
     QByteArray data;
     if (action == "run") {
         output.write("remote script is running\n");
+        output.write("  File \"/srv/project/../outside.py\", line 2\n");
+        output.write("  File \"/srv/project/module.py\", line 2\n");
         return 0;
     }
     if (action == "list") {

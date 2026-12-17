@@ -48,6 +48,7 @@ private:
     void updateButtons();
     void activateDirectory(QTreeWidgetItem* item);
     void choose(RemoteRequest::Action action);
+    bool transferAllowed(const RemoteRequest& request);
     void confirm(RemoteRequest request);
     void submit(RemoteRequest request);
     void cancel();

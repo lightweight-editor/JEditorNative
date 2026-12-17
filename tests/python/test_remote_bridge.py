@@ -2,12 +2,15 @@
 
 import base64
 import hashlib
+import io
 import json
 import os
 import runpy
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 HELPER = Path(__file__).resolve().parents[2] / "native/core/RemoteBridge.py"
 
@@ -40,6 +43,34 @@ def test_download_reads_binary_data_and_ignores_access_time(tmp_path):
     os.utime(path, (1, 1))
     with path.open("rb") as stream:
         assert bridge["download"](stream) == data
+
+
+def test_script_wrapper_runs_the_verified_descriptor_and_preserves_path_and_arguments(tmp_path):
+    bridge = runpy.run_path(str(HELPER))
+    script = tmp_path / "script '$(date).py"
+    script.write_bytes(b"raise AssertionError('must not reopen by path')\n")
+    (tmp_path / "sibling.py").write_bytes(b"VALUE = 123\n")
+    source = b"import json, sys, sibling\nprint(json.dumps([__file__, sys.argv, sibling.VALUE]))\n"
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", "-B", "-c", bridge["RUN_SCRIPT"], "0", str(script), "two words"],
+        input=source,
+        capture_output=True,
+        timeout=10,
+        check=True,
+    )
+    assert json.loads(result.stdout) == [str(script), [str(script), "two words"], 123]
+
+
+def test_upload_rejects_truncated_trailing_and_mismatched_data(monkeypatch):
+    bridge = runpy.run_path(str(HELPER))
+    body = b"binary\xff\x00\r\n"
+    request = bridge["metadata"](body)
+    for invalid in (body[:-1], body + b"extra", body[::-1]):
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(invalid)))
+        with pytest.raises(bridge["Rejected"], match="changed"):
+            bridge["receive"](request)
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(body)))
+    assert bridge["receive"](request) == body
 
 
 def test_requires_posix_with_descriptor_relative_file_operations(tmp_path):
