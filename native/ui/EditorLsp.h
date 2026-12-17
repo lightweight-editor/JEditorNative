@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/LspFeatures.h"
 #include "core/LspTypes.h"
 
 #include <QHash>
@@ -20,6 +21,7 @@ namespace je {
 class CodeEditor;
 class LspClient;
 class LspManager;
+class SignatureHelpPopup;
 struct DocumentChange;
 
 /// 把一個 CodeEditor 接上語言伺服器：同步內容、補全、說明、跳到定義、找使用處、重新命名、排版。
@@ -42,6 +44,14 @@ public:
     /// 伺服器已就緒且能列出符號 / Whether the server is ready and can list symbols.
     bool canListSymbols() const;
 
+    /// 快速修正與意圖動作（Alt+Enter）/ Quick fixes and intentions (Alt+Enter).
+    void showCodeActions();
+    /// 參數提示（Ctrl+P）/ Parameter info (Ctrl+P).
+    void showSignatureHelp();
+    /// 伺服器能否提供摺疊區段 / Whether the server offers folding ranges.
+    bool canFold() const;
+    void requestFoldingRanges(std::function<void(const QList<FoldRange>&)> handler);
+
 signals:
     void locationRequested(const QString& path, const je::LspPosition& position);
     void usagesFound(const QString& title, const QList<je::LspLocation>& locations);
@@ -49,6 +59,11 @@ signals:
     void message(const QString& text);
 
 private:
+    void setupSignatureHelp();
+    void requestSignatureHelp(const QString& triggerCharacter);
+    void onSignatureTyped(const QString& text);
+    void chooseCodeAction(const QList<CodeActionEntry>& actions);
+    void applyCodeAction(const CodeActionEntry& action);
     void attach(LspClient* client);
     void openDocument();
     void closeDocument();
@@ -78,6 +93,9 @@ private:
     int completionRequest_ = -1;
     int hoverRequest_ = -1;
     QTimer* autoCompleteTimer_;
+    SignatureHelpPopup* signaturePopup_ = nullptr;
+    QTimer* signatureTimer_ = nullptr;
+    int signatureRequest_ = -1;
 };
 
 }  // namespace je

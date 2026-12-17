@@ -21,6 +21,8 @@ namespace je {
 
 class BreakpointStore;
 class DocumentMirror;
+class FoldingController;
+class MultiCursor;
 class SyntaxTree;
 
 /// 程式碼編輯器：行號、縮排、括號配對、註解切換、診斷底線，以及 Tree-sitter 上色。
@@ -57,6 +59,10 @@ public:
     QString languageId() const { return languageId_; }
     QString displayName() const;
     DocumentMirror* mirror() const { return mirror_; }
+    /// 語法樹；這個語言沒有文法時為空 / The syntax tree, or null when the language has no grammar.
+    SyntaxTree* syntaxTree() const { return syntaxTree_; }
+    FoldingController* folding() const { return folding_; }
+    MultiCursor* multiCursor() const { return multiCursor_; }
     /// 文件目前的文字（換行為 \n，不經 toPlainText 的轉換）/ The current text, unconverted.
     const QString& currentText() const;
 
@@ -124,6 +130,8 @@ protected:
     void keyPressEvent(QKeyEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
     bool viewportEvent(QEvent* event) override;
     bool event(QEvent* event) override;
     void insertFromMimeData(const QMimeData* source) override;
@@ -147,6 +155,8 @@ private:
     QString commentPrefix() const;
     void toggleBlockComment(const QString& open, const QString& close);
     bool opensIndentedBlock(const QString& lineBefore) const;
+    void paintFoldPlaceholders(QPainter& painter);
+    int lineAtGutterY(int y) const;
     const Diagnostic* diagnosticAt(int position) const;
 
     QWidget* lineNumberArea_;
@@ -166,6 +176,8 @@ private:
     QList<QTextEdit::ExtraSelection> diagnosticSelections_;
     QList<QTextEdit::ExtraSelection> searchSelections_;
     QList<QTextEdit::ExtraSelection> bracketSelections_;
+    FoldingController* folding_ = nullptr;
+    MultiCursor* multiCursor_ = nullptr;
     BreakpointStore* breakpoints_ = nullptr;
     int executionLine_ = -1;
     QList<LineChange> lineChanges_;

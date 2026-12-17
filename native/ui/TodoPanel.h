@@ -1,0 +1,43 @@
+#pragma once
+
+#include "core/TextSearch.h"
+
+#include <QWidget>
+
+class QLabel;
+class QTreeWidget;
+
+namespace je {
+
+class FileIndex;
+
+/// TODO 工具視窗：在背景執行緒找專案裡註解中的 TODO 與 FIXME，依檔案分組。只在打開或按重新整理時搜尋。
+/// The TODO tool window: finds TODO and FIXME in the project's comments on a worker thread, grouped
+/// by file. It searches only when opened or refreshed.
+class TodoPanel : public QWidget {
+    Q_OBJECT
+
+public:
+    TodoPanel(FileIndex* index, QWidget* parent = nullptr);
+
+    /// 檔案有變動：下次打開時重新搜尋 / Files changed: search again the next time the panel opens.
+    void markStale();
+    void refresh();
+
+signals:
+    void locationActivated(const QString& path, int line, int column);
+
+protected:
+    void showEvent(QShowEvent* event) override;
+
+private:
+    void showHits(const QList<SearchHit>& hits, bool truncated);
+
+    FileIndex* index_;
+    ProjectSearch* search_;
+    QTreeWidget* tree_;
+    QLabel* summary_;
+    bool stale_ = true;
+};
+
+}  // namespace je

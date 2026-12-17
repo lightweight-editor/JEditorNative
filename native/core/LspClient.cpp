@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QMetaMethod>
 #include <QPointer>
 #include <QTimer>
 
@@ -117,12 +118,29 @@ QJsonObject LspClient::initializeParams() const {
         {"rename", QJsonObject{{"prepareSupport", false}}},
         {"formatting", QJsonObject{}},
         {"documentSymbol", QJsonObject{{"hierarchicalDocumentSymbolSupport", true}}},
+        {"codeAction",
+         QJsonObject{{"codeActionLiteralSupport",
+                      QJsonObject{{"codeActionKind",
+                                   QJsonObject{{"valueSet", QJsonArray{"", "quickfix", "refactor", "refactor.extract",
+                                                                       "refactor.inline", "refactor.rewrite", "source",
+                                                                       "source.organizeImports"}}}}}},
+                     {"isPreferredSupport", true},
+                     {"resolveSupport", QJsonObject{{"properties", QJsonArray{"edit"}}}}}},
+        {"signatureHelp",
+         QJsonObject{{"signatureInformation",
+                      QJsonObject{{"documentationFormat", QJsonArray{"plaintext", "markdown"}},
+                                  {"parameterInformation", QJsonObject{{"labelOffsetSupport", true}}},
+                                  {"activeParameterSupport", true}}},
+                     {"contextSupport", true}}},
+        {"foldingRange", QJsonObject{{"lineFoldingOnly", true}}},
         {"publishDiagnostics", QJsonObject{{"relatedInformation", false}}},
     };
     const QJsonObject workspace{
         {"workspaceFolders", true},
         {"configuration", true},
-        {"applyEdit", false},
+        {"applyEdit", true},
+        {"workspaceEdit", QJsonObject{{"documentChanges", true}}},
+        {"executeCommand", QJsonObject{}},
     };
     const QString rootUri = pathToUri(rootPath_);
     return {
@@ -187,6 +205,18 @@ LspClient::SyncKind LspClient::syncKind() const {
     return kind == 2 ? SyncKind::Incremental : (kind == 1 ? SyncKind::Full : SyncKind::None);
 }
 
+QStringList LspClient::signatureTriggers() const {
+    QStringList triggers;
+    const QJsonObject provider = capabilities_.value("signatureHelpProvider").toObject();
+    for (const char* key : {"triggerCharacters", "retriggerCharacters"}) {
+        for (const QJsonValue& value : provider.value(QLatin1StringView(key)).toArray()) {
+            triggers.append(value.toString());
+        }
+    }
+    triggers.removeDuplicates();
+    return triggers;
+}
+
 QStringList LspClient::completionTriggers() const {
     QStringList triggers;
     for (const QJsonValue& value : capabilities_.value("completionProvider").toObject().value("triggerCharacters").toArray()) {
@@ -204,6 +234,7 @@ void LspClient::send(const QJsonObject& message) {
 }
 
 void LspClient::sendNow(const QJsonObject& message) {
+    emit messageSent(message);
     if (process_ != nullptr && process_->state() == QProcess::Running) {
         process_->write(MessageFramer::encode(message));
     }
@@ -218,8 +249,12 @@ void LspClient::onReadyRead() {
             emit logMessage(QStringLiteral("Unreadable message from %1: %2").arg(serverName_, parseError.errorString()));
             continue;
         }
-        handleMessage(document.object());
+        processMessage(document.object());
     }
+}
+
+void LspClient::processMessage(const QJsonObject& message) {
+    handleMessage(message);
 }
 
 void LspClient::handleMessage(const QJsonObject& message) {
@@ -250,6 +285,14 @@ void LspClient::handleServerRequest(const QJsonObject& message) {
             items.append(QJsonValue::Null);
         }
         reply.insert("result", items);
+    } else if (method == "workspace/applyEdit") {
+        // 同步套用後才回覆，伺服器收到 applied 時編輯已經在文件裡
+        // Applied synchronously before replying, so the edit is in the documents when the server reads "applied".
+        const bool listening = isSignalConnected(QMetaMethod::fromSignal(&LspClient::workspaceEditRequested));
+        if (listening) {
+            emit workspaceEditRequested(parseWorkspaceEdit(message.value("params").toObject().value("edit")));
+        }
+        reply.insert("result", QJsonObject{{"applied", listening}});
     } else if (method == "workspace/workspaceFolders") {
         reply.insert("result", QJsonArray{QJsonObject{{"uri", pathToUri(rootPath_)}, {"name", QFileInfo(rootPath_).fileName()}}});
     } else if (method == "client/registerCapability" || method == "client/unregisterCapability"

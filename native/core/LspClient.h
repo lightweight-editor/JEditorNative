@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/JsonRpcFraming.h"
+#include "core/LspTypes.h"
 
 #include <QHash>
 #include <QJsonArray>
@@ -57,12 +58,23 @@ public:
     SyncKind syncKind() const;
     /// 補全的觸發字元 / The characters that trigger completion.
     QStringList completionTriggers() const;
+    /// 簽名說明的觸發與重新觸發字元 / The characters that trigger or re-trigger signature help.
+    QStringList signatureTriggers() const;
+
+    /// 處理一則已解碼的訊息；傳輸層與測試都由此進入。
+    /// Handle one decoded message; the transport and the tests both come in here.
+    void processMessage(const QJsonObject& message);
 
 signals:
     void ready();
     void diagnosticsPublished(const QString& path, const QJsonArray& diagnostics);
     void logMessage(const QString& text);
     void stopped(bool crashed);
+    /// 伺服器要求套用一組編輯（workspace/applyEdit），例如執行快速修正的指令之後。
+    /// The server asks for a set of edits to be applied (workspace/applyEdit), e.g. after a quick-fix command.
+    void workspaceEditRequested(const QHash<QString, QList<je::LspTextEdit>>& edits);
+    /// 送往伺服器的訊息（測試用）/ A message sent to the server (for tests).
+    void messageSent(const QJsonObject& message);
 
 private:
     void send(const QJsonObject& message);

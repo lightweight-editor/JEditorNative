@@ -15,6 +15,7 @@
 #include "ui/MarkdownPane.h"
 #include "ui/ProblemsPanel.h"
 #include "ui/ProjectView.h"
+#include "ui/StructurePanel.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/RunPanel.h"
 #include "ui/SearchPanel.h"
@@ -177,6 +178,7 @@ void MainWindow::createDocks() {
     connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
     connect(git_, &GitIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     connect(terminal_, &TerminalPanel::locationActivated, this, open);
+    createCodeIntelligence();
 }
 
 QAction* MainWindow::addAction(QMenu* menu, const QString& text, const QKeySequence& shortcut,
@@ -271,6 +273,7 @@ void MainWindow::createEditMenu() {
     addAction(edit, tr("Start New Line\tShift+Enter"), QKeySequence(), onEditor(&CodeEditor::startNewLine));
     addAction(edit, tr("Start New Line Before Current\tCtrl+Alt+Enter"), QKeySequence(),
               onEditor(&CodeEditor::startNewLineBefore));
+    addCaretActions(edit);
     addAction(edit, tr("Move Line Up"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Up), [this] {
         if (CodeEditor* editor = currentEditor()) {
             editor->moveLines(-1);
@@ -324,6 +327,7 @@ void MainWindow::createCodeMenus() {
     });
     addAction(code, tr("Quick Documentation"), QKeySequence(Qt::CTRL | Qt::Key_Q), onLsp(&EditorLsp::showDocumentation));
     addAction(code, tr("Reformat Code"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L), onLsp(&EditorLsp::format));
+    addCodeIntelligenceActions(code);
 
     QMenu* refactor = menuBar()->addMenu(tr("&Refactor"));
     addAction(refactor, tr("Rename…"), QKeySequence(Qt::SHIFT | Qt::Key_F6), onLsp(&EditorLsp::rename));
@@ -379,6 +383,7 @@ void MainWindow::createViewMenu() {
     addAction(markdown, tr("Editor Only"), QKeySequence(), [setMarkdownLayout] { setMarkdownLayout(MarkdownPane::ViewLayout::EditorOnly); });
     addAction(markdown, tr("Editor and Preview"), QKeySequence(), [setMarkdownLayout] { setMarkdownLayout(MarkdownPane::ViewLayout::Split); });
     addAction(markdown, tr("Preview Only"), QKeySequence(), [setMarkdownLayout] { setMarkdownLayout(MarkdownPane::ViewLayout::PreviewOnly); });
+    addCodeToolWindowActions(view);
 }
 
 void MainWindow::createHelpMenu() {
@@ -568,6 +573,7 @@ CodeEditor* MainWindow::openFile(const QString& path) {
     connect(lsp, &EditorLsp::usagesFound, this, &MainWindow::showUsages);
     connect(lsp, &EditorLsp::workspaceEditRequested, this, &MainWindow::applyWorkspaceEdit);
     connect(lsp, &EditorLsp::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+    attachEditorIntelligence(editor, lsp);
     connect(editor->document(), &QTextDocument::modificationChanged, this, [this, editor] { updateTabTitle(editor); });
     connect(editor, &CodeEditor::cursorMoved, this, [this, editor](int line, int column) {
         positionLabel_->setText(tr("Ln %1, Col %2").arg(line + 1).arg(column + 1));
@@ -612,6 +618,7 @@ void MainWindow::onCurrentTabChanged() {
         lastPlace_ = currentPlace();
     }
     findBar_->setEditor(editor);
+    structure_->setEditor(editor, currentLsp());
     if (editor != nullptr) {
         const QTextCursor cursor = editor->textCursor();
         positionLabel_->setText(tr("Ln %1, Col %2").arg(cursor.blockNumber() + 1).arg(cursor.positionInBlock() + 1));

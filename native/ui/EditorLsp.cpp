@@ -76,6 +76,7 @@ EditorLsp::EditorLsp(CodeEditor* editor, LspManager* manager)
     });
     attach(manager_->clientFor(editor_->languageId()));
     editor_->setDiagnostics(manager_->diagnostics(editor_->filePath()));
+    setupSignatureHelp();
 }
 
 EditorLsp::~EditorLsp() {

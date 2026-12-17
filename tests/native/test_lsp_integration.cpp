@@ -2,9 +2,11 @@
 // The protocol against a real language server; skipped when none can be found.
 #include "core/LanguageServers.h"
 #include "core/LspClient.h"
+#include "core/LspFeatures.h"
 #include "core/LspTypes.h"
 
 #include <QFile>
+#include <QJsonArray>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -115,6 +117,44 @@ private slots:
         const QString renamed = je::applyTextEdits(QString::fromUtf8(kSource), edits.cbegin().value());
         QVERIFY(renamed.startsWith("def welcome(name):"));
         QVERIFY(renamed.contains("\nwelcome('x')\n"));
+    }
+
+    void signatureHelpNamesTheParameter() {
+        if (!client_->supports("signatureHelpProvider")) {
+            QSKIP("the server offers no signature help");
+        }
+        QJsonObject params = at(3, 6);
+        params.insert("context", QJsonObject{{"triggerKind", 1}, {"isRetrigger", false}});
+        const je::SignatureHelpResult help = je::parseSignatureHelp(waitFor("textDocument/signatureHelp", params));
+        QVERIFY(!help.isEmpty());
+        const je::SignatureInfo& signature = help.signatures[help.activeSignature];
+        QVERIFY(signature.label.contains("name"));
+        QCOMPARE(signature.activeParameter, 0);
+        const auto [start, end] = signature.parameters.value(0);
+        QVERIFY(signature.label.mid(start, end - start).startsWith("name"));
+    }
+
+    void codeActionsAnswerWithAList() {
+        if (!client_->supports("codeActionProvider")) {
+            QSKIP("the server offers no code actions");
+        }
+        const QJsonObject params{{"textDocument", QJsonObject{{"uri", je::pathToUri(path_)}}},
+                                 {"range", je::toJson(je::LspRange{{5, 6}, {5, 20}})},
+                                 {"context", QJsonObject{{"diagnostics", QJsonArray{}}, {"triggerKind", 1}}}};
+        const QJsonValue result = waitFor("textDocument/codeAction", params);
+        QVERIFY(result.isArray() || result.isNull());
+        for (const je::CodeActionEntry& action : je::parseCodeActions(result)) {
+            QVERIFY(!action.title.isEmpty());
+        }
+    }
+
+    void foldingRangesCoverTheFunction() {
+        if (!client_->supports("foldingRangeProvider")) {
+            QSKIP("the server offers no folding ranges");
+        }
+        const QJsonObject params{{"textDocument", QJsonObject{{"uri", je::pathToUri(path_)}}}};
+        const QList<je::FoldRange> ranges = je::parseFoldingRanges(waitFor("textDocument/foldingRange", params));
+        QVERIFY(ranges.contains(je::FoldRange{0, 1}));
     }
 
     void cleanupTestCase() {
