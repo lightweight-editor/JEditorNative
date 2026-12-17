@@ -36,6 +36,9 @@ public:
     /// 提交前要先存檔，未存的修改才會一起提交 / Save everything before committing so unsaved edits are included.
     void setSaveAll(std::function<bool()> saveAll) { saveAll_ = std::move(saveAll); }
     void focusMessage();
+    /// 勾選或取消「修改上一次提交」（Alt+M）/ Toggle "amend the last commit" (Alt+M).
+    void toggleAmend();
+    void showMessageHistory();
 
 signals:
     void openFileRequested(const QString& absolutePath);
@@ -60,6 +63,7 @@ private:
     QList<GitFileStatus> entries(bool checkedOnly) const;
     QList<GitFileStatus> selectedEntries() const;
     void commit(bool push);
+    void rememberMessage(const QString& text);
     void runCommit(const QStringList& paths, const QString& text, bool push);
     void rollback(const QList<GitFileStatus>& files);
     void addToVcs(const QList<GitFileStatus>& files);

@@ -9,6 +9,7 @@
 #include "ui/QuickOpenDialog.h"
 
 #include <QAction>
+#include <QCursor>
 #include <QDockWidget>
 #include <QFile>
 #include <QFileInfo>
@@ -95,6 +96,7 @@ void GitIntegration::createDock(QDockWidget* tabifyWith) {
 void GitIntegration::createMenu(QMenuBar* menuBar) {
     // 快捷鍵照使用者的 PyCharm 鍵盤配置 / Shortcuts follow the user's PyCharm keymap.
     QMenu* menu = menuBar->addMenu(tr("&Git"));
+    menu_ = menu;
     const auto add = [this, menu](const QString& text, const QList<QKeySequence>& shortcuts, auto slot) {
         QAction* action = menu->addAction(text);
         action->setShortcuts(shortcuts);
@@ -127,6 +129,13 @@ void GitIntegration::createMenu(QMenuBar* menuBar) {
     toggle->setText(tr("Commit Tool Window"));
     toggle->setShortcut(QKeySequence(Qt::ALT | Qt::Key_0));
     menu->addAction(toggle);
+}
+
+void GitIntegration::showOperationsPopup() {
+    // 和 Git 選單是同一組動作，在游標附近彈出 / The same actions as the Git menu, popped up near the pointer.
+    if (menu_ != nullptr) {
+        menu_->exec(QCursor::pos());
+    }
 }
 
 QWidget* GitIntegration::statusWidget() const {

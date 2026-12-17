@@ -10,6 +10,7 @@
 
 class QDockWidget;
 class QMainWindow;
+class QMenu;
 class QMenuBar;
 class QToolButton;
 class QWidget;
@@ -49,6 +50,9 @@ public:
     void setProjectRoot(const QString& root);
     void attachEditor(CodeEditor* editor);
     GitExtras* extras() const { return extras_; }
+    GitRepository* repository() const { return repository_; }
+    /// PyCharm 的 VCS Operations 彈出選單（Alt+`）/ PyCharm's VCS Operations popup (Alt+`).
+    void showOperationsPopup();
 
 signals:
     void log(const QString& text);
@@ -78,6 +82,7 @@ private:
     CommitPanel* commitPanel_ = nullptr;
     QDockWidget* commitDock_ = nullptr;
     QToolButton* branchButton_;
+    QMenu* menu_ = nullptr;
     GitExtras* extras_ = nullptr;
 };
 

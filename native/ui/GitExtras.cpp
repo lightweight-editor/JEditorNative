@@ -77,6 +77,8 @@ void GitExtras::addActions(QMenu* menu) {
     menu->addAction(tr("Annotate with Git Blame"), this, onEditor([this](CodeEditor* editor) { toggleAnnotations(editor); }));
     menu->addAction(tr("Show History for Current File"), this,
                     onEditor([this](CodeEditor* editor) { showHistory(editor->filePath()); }));
+    menu->addAction(tr("Compare with Branch…"), this, onEditor([this](CodeEditor* editor) { compareWithBranch(editor); }));
+    menu->addAction(tr("Compare with Revision…"), this, onEditor([this](CodeEditor* editor) { compareWithRevision(editor); }));
     menu->addAction(tr("Rollback Lines at Caret"), this,
                     onEditor([this](CodeEditor* editor) { rollbackLines(editor, editor->textCursor().blockNumber()); }));
     QAction* next = menu->addAction(tr("Next Change"), this, onEditor([this](CodeEditor* editor) { jumpToChange(editor, 1); }));
@@ -156,6 +158,78 @@ void GitExtras::showHistory(const QString& absolutePath) {
                          dialog->setItems(std::move(items));
                          connect(dialog, &QuickOpenDialog::chosen, this,
                                  [this, relative](const QVariant& value) { showCommitDiff(value.toString(), relative); });
+                         dialog->popup();
+                     });
+}
+
+void GitExtras::compareWithRef(CodeEditor* editor, const QString& ref) {
+    const QString relative = repository_->relativePath(editor->filePath());
+    const QPointer<CodeEditor> guard = editor;
+    repository_->run({QStringLiteral("show"), ref + u':' + relative}, GitRepository::Lane::Read, this,
+                     [this, guard, relative, ref](bool ok, const QByteArray& output, const QString& errorText) {
+                         if (guard == nullptr) {
+                             return;
+                         }
+                         if (!ok) {
+                             emit message(errorText.trimmed());
+                             return;
+                         }
+                         const QString other = QString::fromUtf8(output).replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+                         showSideBySideDiff(window_, tr("%1 vs %2").arg(relative, ref), ref, other, tr("Your version"),
+                                            guard->currentText());
+                     });
+}
+
+void GitExtras::compareWithBranch(CodeEditor* editor) {
+    if (!requireRepository() || repository_->relativePath(editor->filePath()).isEmpty()) {
+        return;
+    }
+    const QPointer<CodeEditor> guard = editor;
+    repository_->run({QStringLiteral("branch"), QStringLiteral("-a"), QStringLiteral("--format=%(refname:short)")},
+                     GitRepository::Lane::Read, this, [this, guard](bool ok, const QByteArray& output, const QString&) {
+                         if (!ok || guard == nullptr) {
+                             return;
+                         }
+                         auto* dialog = new QuickOpenDialog(window_, tr("Compare with branch"));
+                         QList<QuickItem> items;
+                         for (const QString& name : QString::fromUtf8(output).split(u'\n', Qt::SkipEmptyParts)) {
+                             items.append({name.trimmed(), QString(), name.trimmed()});
+                         }
+                         dialog->setItems(std::move(items));
+                         connect(dialog, &QuickOpenDialog::chosen, this, [this, guard](const QVariant& value) {
+                             if (guard != nullptr) {
+                                 compareWithRef(guard, value.toString());
+                             }
+                         });
+                         dialog->popup();
+                     });
+}
+
+void GitExtras::compareWithRevision(CodeEditor* editor) {
+    const QString relative = repository_->relativePath(editor->filePath());
+    if (!requireRepository() || relative.isEmpty()) {
+        return;
+    }
+    const QPointer<CodeEditor> guard = editor;
+    repository_->run({QStringLiteral("log"), QStringLiteral("-n"), QString::number(kHistoryLimit), QStringLiteral("--date=short"),
+                      QStringLiteral("--format=%H%x00%h%x00%an%x00%ad%x00%s"), QStringLiteral("--"), relative},
+                     GitRepository::Lane::Read, this, [this, guard](bool ok, const QByteArray& output, const QString&) {
+                         if (!ok || guard == nullptr) {
+                             return;
+                         }
+                         auto* dialog = new QuickOpenDialog(window_, tr("Compare with revision"));
+                         QList<QuickItem> items;
+                         for (const GitCommitInfo& commit : parseGitLog(output)) {
+                             items.append({commit.shortHash + QStringLiteral("  ") + commit.subject,
+                                           commit.author + QStringLiteral("  ") + commit.date, commit.hash});
+                         }
+                         dialog->setKeepOrder(true);
+                         dialog->setItems(std::move(items));
+                         connect(dialog, &QuickOpenDialog::chosen, this, [this, guard](const QVariant& value) {
+                             if (guard != nullptr) {
+                                 compareWithRef(guard, value.toString());
+                             }
+                         });
                          dialog->popup();
                      });
 }

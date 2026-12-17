@@ -34,7 +34,13 @@ struct BreakpointOptions {
     QString hitCondition;
     /// 有內容時只印出訊息、不停下來 / When set, the breakpoint prints this and does not stop.
     QString logMessage;
-    bool isEmpty() const { return condition.isEmpty() && hitCondition.isEmpty() && logMessage.isEmpty(); }
+    /// 停用的中斷點保留在行號區但不送給除錯器 / A disabled breakpoint stays in the gutter but is not sent.
+    bool enabled = true;
+    /// 暫時的中斷點停一次就自動拿掉（Ctrl+Alt+Shift+F8）/ A temporary breakpoint removes itself after one stop.
+    bool temporary = false;
+    bool isEmpty() const {
+        return condition.isEmpty() && hitCondition.isEmpty() && logMessage.isEmpty() && enabled && !temporary;
+    }
     friend bool operator==(const BreakpointOptions&, const BreakpointOptions&) = default;
 };
 

@@ -206,8 +206,13 @@ QStringList BreakpointStore::save() const {
     for (auto it = options_.cbegin(); it != options_.cend(); ++it) {
         for (auto line = it.value().cbegin(); line != it.value().cend(); ++line) {
             const BreakpointOptions& value = line.value();
+            // 第六欄是旗標：d 表示停用；暫時中斷點不存 / The sixth field holds flags: d for disabled; temporary ones are not saved.
+            if (value.temporary) {
+                continue;
+            }
             entries.append(QStringList{u'@' + QString::number(line.key()), originalPaths_.value(it.key()), clean(value.condition),
-                                       clean(value.hitCondition), clean(value.logMessage)}
+                                       clean(value.hitCondition), clean(value.logMessage),
+                                       value.enabled ? QString() : QStringLiteral("d")}
                                .join(kFieldSeparator));
         }
     }
@@ -223,8 +228,10 @@ void BreakpointStore::load(const QStringList& entries) {
     constexpr qsizetype kOptionFields = 5;
     for (const QString& entry : entries) {
         const QStringList fields = entry.split(kFieldSeparator);
-        if (entry.startsWith(u'@') && fields.size() == kOptionFields && contains(fields[1], fields[0].mid(1).toInt())) {
-            setOptions(fields[1], fields[0].mid(1).toInt(), {fields[2], fields[3], fields[4]});
+        if (entry.startsWith(u'@') && fields.size() >= kOptionFields && contains(fields[1], fields[0].mid(1).toInt())) {
+            BreakpointOptions options{fields[2], fields[3], fields[4]};
+            options.enabled = !fields.value(kOptionFields).contains(u'd');
+            setOptions(fields[1], fields[0].mid(1).toInt(), options);
         }
     }
 }
