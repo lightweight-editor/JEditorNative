@@ -31,6 +31,8 @@ struct MethodNode {
 struct PythonRelations {
     QList<MethodNode> methods;
     QList<RelationTarget> related;
+    QString method;
+    NavigationPoint firstBase;
     int root = -1;
     bool limited = false;
 };

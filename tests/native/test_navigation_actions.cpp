@@ -1,7 +1,9 @@
+#include "core/BackgroundTasks.h"
 #include "core/BreakpointStore.h"
 #include "ui/BookmarksPanel.h"
 #include "ui/CodeEditor.h"
 #include "ui/FoldingController.h"
+#include "ui/HierarchyPanel.h"
 #include "ui/MarkdownPane.h"
 #include "ui/MultiCursor.h"
 #include "ui/NavigationActions.h"
@@ -18,6 +20,8 @@
 #include <QTemporaryDir>
 #include <QTextBlock>
 #include <QTreeView>
+#include <QTreeWidget>
+#include <QToolButton>
 #include <QAbstractItemModelTester>
 #include <QtTest>
 
@@ -153,6 +157,61 @@ private slots:
         panel.refresh(&points, {}, {{je::pathKey(path), "open\nnew text\nthird"}});
         QTRY_COMPARE(tree->model()->rowCount(), 1);
         QCOMPARE(tree->model()->index(0, 0, tree->model()->index(0, 0)).data().toString(), QString("new text"));
+    }
+
+    void methodsNavigateBothDirectionsAndRelatedSymbolsUseUnsavedText() {
+        Fixture fixture;
+        QTemporaryDir dir;
+        auto* editor = fixture.editor();
+        editor->setFilePath(dir.filePath("unsaved.py"));
+        editor->setPlainText("class Parent:\n    def run(self): pass\nclass Middle(Parent):\n"
+                             "    def run(self): pass\nclass Leaf(Middle):\n    def run(self): pass\n");
+        editor->goTo({3, 8});
+        auto* panel = fixture.window().findChild<je::HierarchyPanel*>();
+        auto* tree = panel->findChild<QTreeWidget*>();
+        fixture.shortcut(QKeySequence("Ctrl+Shift+H"));
+        QTRY_COMPARE(tree->topLevelItemCount(), 1);
+        auto* root = tree->topLevelItem(0);
+        QVERIFY(root->text(0).contains("Middle.run"));
+        QCOMPARE(root->childCount(), 1);
+        QVERIFY(root->child(0)->text(0).contains("Parent.run"));
+        panel->findChild<QToolButton*>()->click();
+        root = tree->topLevelItem(0);
+        QCOMPARE(root->childCount(), 1);
+        QVERIFY(root->child(0)->text(0).contains("Leaf.run"));
+        fixture.shortcut(QKeySequence("Ctrl+Alt+Home"));
+        QTRY_VERIFY(fixture.window().findChild<je::QuickOpenDialog*>());
+        auto* popup = fixture.window().findChild<je::QuickOpenDialog*>();
+        auto* list = popup->findChild<QListWidget*>();
+        QTRY_COMPARE(list->count(), 2);
+        popup->reject();
+        fixture.shortcut(QKeySequence("Ctrl+U"));
+        QTRY_COMPARE(editor->textCursor().blockNumber(), 1);
+    }
+
+    void cancelledOrStaleMethodSearchDoesNotDisplaceTheCurrentEditor() {
+        Fixture fixture;
+        QTemporaryDir dir;
+        auto* editor = fixture.editor();
+        editor->setFilePath(dir.filePath("unsaved.py"));
+        editor->setPlainText("class Base:\n    def run(self): pass\nclass Child(Base):\n    def run(self): pass\n");
+        auto& tasks = je::BackgroundTasks::instance();
+        QTRY_VERIFY(tasks.active().isEmpty());
+        editor->goTo({3, 8});
+        fixture.shortcut(QKeySequence("Ctrl+U"));
+        QCOMPARE(tasks.active().size(), 1);
+        tasks.cancel(tasks.active().first().id);
+        QTRY_VERIFY(tasks.active().isEmpty());
+        QCOMPARE(editor->textCursor().blockNumber(), 3);
+        fixture.shortcut(QKeySequence("Ctrl+U"));
+        editor->goTo({2, 0});
+        QTRY_VERIFY(tasks.active().isEmpty());
+        QCOMPARE(editor->textCursor().blockNumber(), 2);
+        fixture.shortcut(QKeySequence("Ctrl+Shift+H"));
+        editor->insertPlainText("# ");
+        QTRY_VERIFY(tasks.active().isEmpty());
+        auto* panel = fixture.window().findChild<je::HierarchyPanel*>();
+        QCOMPARE(panel->findChild<QTreeWidget*>()->topLevelItemCount(), 0);
     }
 
     void aSelectionDuringSearchNeverOpensAStaleRow() {

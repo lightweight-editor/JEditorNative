@@ -170,6 +170,7 @@ add_library(jeditor_ui STATIC
     ui/NavigationActions.cpp
     ui/NavigationEditing.cpp
     ui/NavigationLsp.cpp
+    ui/NavigationRelations.cpp
     ui/NavigationPopups.cpp
     ui/EditorKeyActions.cpp
     ui/HierarchyPanel.cpp

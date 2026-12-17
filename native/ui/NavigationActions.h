@@ -9,7 +9,9 @@
 #include <QPointer>
 #include <QString>
 
+#include <atomic>
 #include <functional>
+#include <memory>
 
 class QAction;
 class QDockWidget;
@@ -27,6 +29,8 @@ class HierarchyPanel;
 class BookmarksPanel;
 class QuickOpenDialog;
 class SymbolIndex;
+struct PythonRelations;
+struct RelationRequest;
 
 /// PyCharm 預設鍵盤配置裡其餘的導覽與編輯動作：Go to Class／Symbol／Implementation／Test、呼叫與型別階層、
 /// 錯誤跳轉、最近位置、Switcher、Search Everywhere、使用處、括號與區塊移動、敘述與元素搬移、摺疊進階、
@@ -85,7 +89,13 @@ private:
     void goToSymbol(bool classesOnly);
     void fillSymbols(QuickOpenDialog* dialog, bool classesOnly, const QString& query);
     void goToLocations(const QString& method, const QString& provider, const QString& missing);
-    void goToSuperMethod();
+    enum class RelationView { Base, Methods, Related };
+    void showRelations(RelationView view);
+    void startRelations(RelationView view, RelationRequest request, const QStringList& open,
+                        const std::function<bool()>& current);
+    void presentRelations(RelationView view, const PythonRelations& relations);
+    void goToSuperMethod(const QString& name, const NavigationPoint& base);
+    void cancelRelations();
     void goToTest();
     void showHierarchy(bool calls);
     void showUsagesPopup();
@@ -143,6 +153,7 @@ private:
     QPointer<CodeEditor> expansionEditor_;
     QTimer* bookmarkTimer_ = nullptr;
     quint64 definitionRequest_ = 0;
+    std::shared_ptr<std::atomic_bool> relationCancel_;
     QTimer* shiftTimer_;
     bool shiftArmed_ = false;
     int usageIndex_ = -1;

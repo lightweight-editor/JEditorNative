@@ -39,6 +39,7 @@ struct Definition {
 struct Type {
     QString name;
     QStringList bases;
+    NavigationPoint firstBase;
     int method = -1;
 };
 
@@ -155,6 +156,11 @@ void readClass(Module& module, const QString& text, TSNode statement) {
         const auto raw = fragment(text, base);
         const auto head = raw.section(u'.', 0, 0);
         if (!head.isEmpty()) {
+            if (type.firstBase.path.isEmpty()) {
+                const auto last = nodeIs(base, "attribute") ? field(base, "attribute") : base;
+                const auto pos = ts_node_start_point(last);
+                type.firstBase = {module.path, static_cast<int>(pos.row), static_cast<int>(pos.column / 2)};
+            }
             type.bases.append(module.imports.value(head, qualified(module.name, head)) + raw.sliced(head.size()));
         }
     }
@@ -292,6 +298,8 @@ struct Graph {
                 result.methods.append(MethodNode{target(module, *def)});
                 if (current && def->owner == focus.owner) {
                     result.root = type.method;
+                    result.firstBase = type.firstBase;
+                    result.method = focus.name;
                 }
             }
             index.insert(type.name, static_cast<int>(types.size()));

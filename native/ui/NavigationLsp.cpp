@@ -184,41 +184,14 @@ void NavigationActions::goToLocations(const QString& method, const QString& prov
     }
 }
 
-void NavigationActions::goToSuperMethod() {
-    // 找出游標所在的方法與它的類別，取類別標頭裡每個父類別的定義，再在那裡找同名方法
-    // Find the method at the caret and its class, take the definition of each base named in the class
-    // header, and look for a method of the same name there.
+void NavigationActions::goToSuperMethod(const QString& name, const NavigationPoint& base) {
     CodeEditor* editor = hooks_.currentEditor();
     EditorLsp* lsp = currentLsp();
-    if (editor == nullptr || editor->syntaxTree() == nullptr || lsp == nullptr) {
+    if (!editor || !lsp || base.path.isEmpty()) {
+        window_->statusBar()->showMessage(tr("No super method found"), kStatusMessageMs);
         return;
     }
-    const int line = editor->textCursor().blockNumber();
-    const QList<SymbolEntry> symbols = syntaxSymbols(editor->syntaxTree()->tree(), editor->currentText());
-    const SymbolEntry* method = nullptr;
-    const SymbolEntry* owner = nullptr;
-    for (const SymbolEntry& symbol : symbols) {
-        if (symbol.position.line > line) {
-            break;
-        }
-        if (isClassLikeKind(symbol.kind)) {
-            owner = &symbol;
-        } else if (owner != nullptr && symbol.depth == owner->depth + 1) {
-            method = &symbol;
-        }
-    }
-    if (method == nullptr || owner == nullptr) {
-        window_->statusBar()->showMessage(tr("The caret is not inside a method"), kStatusMessageMs);
-        return;
-    }
-    const QString header = editor->document()->findBlockByNumber(owner->position.line).text();
-    const qsizetype open = header.indexOf(u'(');
-    if (open < 0) {
-        window_->statusBar()->showMessage(tr("%1 has no base classes").arg(owner->name), kStatusMessageMs);
-        return;
-    }
-    const int basePosition = editor->positionAt({owner->position.line, static_cast<int>(open) + 1});
-    const QString name = method->name;
+    const int basePosition = editor->positionAt({base.line, base.column});
     const auto current = navigationGuard(editor);
     const auto receive = [this, current, name](const QJsonValue& result) {
         if (!current()) {
@@ -464,6 +437,7 @@ void NavigationActions::showTypeInfo() {
 }
 
 std::function<bool()> NavigationActions::navigationGuard(CodeEditor* editor) {
+    cancelRelations();
     const auto revision = editor->textRevision();
     const auto position = editor->textCursor().position();
     return [this, guard = QPointer<NavigationActions>(this), source = QPointer<CodeEditor>(editor), revision, position,

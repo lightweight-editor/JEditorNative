@@ -45,6 +45,7 @@ NavigationActions::NavigationActions(QMainWindow* window, Hooks hooks)
     : QObject(window), window_(window), hooks_(std::move(hooks)), symbols_(new SymbolIndex(this)), shiftTimer_(new QTimer(this)) {
     if (hooks_.fileIndex && hooks_.fileIndex()) {
         connect(hooks_.fileIndex(), &FileIndex::rebuilding, symbols_, &SymbolIndex::markStale);
+        connect(hooks_.fileIndex(), &FileIndex::projectChanged, this, &NavigationActions::cancelRelations);
     }
     shiftTimer_->setSingleShot(true);
     shiftTimer_->setInterval(kDoubleShiftMs);
@@ -67,6 +68,7 @@ NavigationActions::NavigationActions(QMainWindow* window, Hooks hooks)
 }
 
 NavigationActions::~NavigationActions() {
+    cancelRelations();
     qApp->removeEventFilter(this);
 }
 
@@ -107,12 +109,16 @@ void NavigationActions::addNavigateMenuActions(QMenu* navigate) {
     add(navigate, tr("Go to Type Declaration"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_B), [this] {
         goToLocations("textDocument/typeDefinition", "typeDefinitionProvider", tr("No type declaration found"));
     });
-    add(navigate, tr("Go to Super Method"), QKeySequence(Qt::CTRL | Qt::Key_U), [this] { goToSuperMethod(); });
+    add(navigate, tr("Go to Super Method"), QKeySequence(Qt::CTRL | Qt::Key_U), [this] { showRelations(RelationView::Base); });
+    add(navigate, tr("Related Symbol..."), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Home),
+        [this] { showRelations(RelationView::Related); });
     // Ctrl+Shift+T 在終端機裡是新分頁，所以這個快捷鍵由編輯器自己處理 / Ctrl+Shift+T is a new terminal tab
     // there, so the editor handles this key itself.
     add(navigate, tr("Go to Test\tCtrl+Shift+T"), {}, [this] { goToTest(); });
     add(navigate, tr("Call Hierarchy"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_H), [this] { showHierarchy(true); });
     add(navigate, tr("Type Hierarchy"), QKeySequence(Qt::CTRL | Qt::Key_H), [this] { showHierarchy(false); });
+    add(navigate, tr("Method Hierarchy"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_H),
+        [this] { showRelations(RelationView::Methods); });
     navigate->addSeparator();
     add(navigate, tr("Next Method"), QKeySequence(Qt::ALT | Qt::Key_Down), [this] { stepMethod(1); });
     add(navigate, tr("Previous Method"), QKeySequence(Qt::ALT | Qt::Key_Up), [this] { stepMethod(-1); });
@@ -299,6 +305,7 @@ void NavigationActions::refreshBookmarks() {
 }
 
 void NavigationActions::setProjectRoot(const QString& root) {
+    cancelRelations();
     ++definitionRequest_;
     const std::unique_ptr<QSettings> settings = openSettings();
     mnemonics_.clear();

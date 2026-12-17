@@ -54,6 +54,9 @@ private slots:
         QVERIFY(result.root >= 0);
         const auto& root = result.methods.at(result.root);
         QCOMPARE(root.target.label, QString("pkg.focus.Choice.calc"));
+        QCOMPARE(result.firstBase.line, 1);
+        QCOMPARE(result.firstBase.column, 13);
+        QCOMPARE(result.method, QString("calc"));
         QCOMPARE(root.target.point.line, 3);
         QCOMPARE(root.target.point.column, 14);
         QCOMPARE(root.parents.size(), 1);
