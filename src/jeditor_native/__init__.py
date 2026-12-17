@@ -1,0 +1,93 @@
+"""
+JEditor Native 的 Python 啟動層
+The Python launch layer of JEditor Native.
+
+編輯器本身是 C++（``_core`` 擴充模組）；這一層只準備好環境再把控制權交出去，
+所以啟動後幾乎不佔 Python 的記憶體與 CPU。Nuitka 從這一層建出執行檔。
+The editor itself is C++ (the ``_core`` extension module); this layer only prepares the
+environment and hands over control, so Python costs next to no memory or CPU once the
+editor runs. Nuitka builds the executable from this layer.
+"""
+from __future__ import annotations
+
+import os
+import sys
+from collections.abc import MutableMapping, Sequence
+from pathlib import Path
+
+__all__ = ["main", "prepare_environment", "qt_plugin_dir", "tool_dirs"]
+
+_PACKAGE_DIR = Path(__file__).resolve().parent
+
+# os.add_dll_directory 回傳的物件要留著，關掉就失效
+# The handles os.add_dll_directory returns must be kept; closing one undoes it.
+_dll_directories: list[object] = []
+
+
+def qt_plugin_dir(package_dir: Path = _PACKAGE_DIR) -> Path:
+    """
+    Qt 外掛（平台外掛等）所在的資料夾
+    The folder holding Qt's plugins (the platform plugin and friends).
+
+    :param package_dir: 套件資料夾 / the package folder
+    :return: 外掛資料夾 / the plugin folder
+    """
+    return package_dir / "qt_plugins"
+
+
+def tool_dirs(prefix: str = sys.prefix) -> list[str]:
+    """
+    目前 Python 環境放執行檔的資料夾，用 pip 裝在同一環境的語言伺服器才找得到
+    The executable folder of the running Python environment, so language servers
+    installed into the same environment with pip are found.
+
+    :param prefix: Python 環境的根目錄 / the root of the Python environment
+    :return: 存在的資料夾，可能是空清單 / the folders that exist, possibly none
+    """
+    scripts = Path(prefix) / ("Scripts" if os.name == "nt" else "bin")
+    return [str(scripts)] if scripts.is_dir() else []
+
+
+def prepare_environment(environ: MutableMapping[str, str], package_dir: Path = _PACKAGE_DIR,
+                        prefix: str = sys.prefix) -> None:
+    """
+    設定 Qt 外掛路徑並把工具資料夾加到 PATH 前面
+    Point Qt at its plugins and put the tool folders at the front of PATH.
+
+    QT_PLUGIN_PATH 一律覆寫：別的 Qt（例如 PySide6）的外掛版本不合會讓程式當掉。
+    QT_PLUGIN_PATH is always overwritten: plugins of another Qt (PySide6, say) with a
+    different version would crash the editor.
+
+    :param environ: 要修改的環境變數 / the environment to change
+    :param package_dir: 套件資料夾 / the package folder
+    :param prefix: Python 環境的根目錄 / the root of the Python environment
+    """
+    plugins = qt_plugin_dir(package_dir)
+    if plugins.is_dir():
+        environ["QT_PLUGIN_PATH"] = str(plugins)
+    else:
+        environ.pop("QT_PLUGIN_PATH", None)
+    tools = tool_dirs(prefix)
+    rest = [entry for entry in environ.get("PATH", "").split(os.pathsep) if entry and entry not in tools]
+    environ["PATH"] = os.pathsep.join([*tools, *rest])
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """
+    啟動編輯器並回傳結束代碼
+    Start the editor and return its exit code.
+
+    :param argv: 命令列參數，第二個（若有）是要開的資料夾或檔案；``None`` 用 ``sys.argv``
+                 the command line; its second item, if any, is the folder or file to open.
+                 ``None`` means ``sys.argv``
+    :return: 結束代碼 / the exit code
+    :raises ImportError: C++ 模組沒有建置時 / when the C++ module has not been built
+    """
+    if os.name == "nt" and _PACKAGE_DIR.is_dir():
+        # 開發時 Qt 的 DLL 放在模組旁邊；Nuitka 建出的版本則放在執行檔旁邊
+        # In development Qt's DLLs sit next to the module; in a Nuitka build, next to the executable.
+        _dll_directories.append(os.add_dll_directory(str(_PACKAGE_DIR)))
+    prepare_environment(os.environ)
+    from jeditor_native import _core  # noqa: PLC0415 - 環境備妥後才能載入 / loadable only once the environment is ready
+
+    return _core.run(list(sys.argv if argv is None else argv))

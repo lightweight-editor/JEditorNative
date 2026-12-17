@@ -1,0 +1,57 @@
+#include "app/Application.h"
+
+#include "ui/MainWindow.h"
+#include "ui/Theme.h"
+
+#include <QApplication>
+#include <QStringList>
+#include <QTimer>
+
+namespace je {
+
+const char* applicationVersion() {
+    return JEDITOR_VERSION;
+}
+
+int runApplication(int& argc, char** argv) {
+#ifdef Q_OS_WIN
+    // Windows 上預設用 GDI 字型引擎：顯示中日韓文字時，DirectWrite 的字型備援多吃約 35 MB 私有記憶體、
+    // 啟動的 CPU 也多一倍；畫面在一般縮放下看不出差別。要彩色表情符號等 DirectWrite 功能時設
+    // JEDITOR_FONT_ENGINE=directwrite；使用者自己設了 QT_QPA_PLATFORM 時一律尊重。
+    // On Windows the GDI font engine is the default: with CJK text on screen, DirectWrite's font
+    // fallback costs about 35 MB more private memory and twice the start-up CPU, with no visible
+    // difference at normal scaling. Set JEDITOR_FONT_ENGINE=directwrite for colour emoji and other
+    // DirectWrite features; a QT_QPA_PLATFORM the user set is always respected.
+    if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM") && qEnvironmentVariable("JEDITOR_FONT_ENGINE") != "directwrite") {
+        qputenv("QT_QPA_PLATFORM", "windows:fontengine=gdi");
+    }
+#endif
+    QApplication app(argc, argv);
+    QApplication::setApplicationName(QStringLiteral("JEditorNative"));
+    QApplication::setOrganizationName(QStringLiteral("JEditorNative"));
+    QApplication::setApplicationVersion(QStringLiteral(JEDITOR_VERSION));
+    applyApplicationTheme(app, darkTheme());
+
+    MainWindow window;
+    const QStringList arguments = QApplication::arguments();
+    window.startWith(arguments.size() > 1 ? arguments.at(1) : QString());
+    window.show();
+    // 無人值守的冒煙測試：過一段時間自動結束，可先存一張視窗截圖。用 exit() 而不是 quit()：
+    // Qt 6 的 quit() 會先關閉視窗，觸發 closeEvent 寫入使用者的工作階段。
+    // Unattended smoke runs: quit after a while, optionally saving a picture of the window first.
+    // exit() rather than quit(): Qt 6's quit() closes the windows first, and closeEvent would write
+    // the user's session.
+    const int exitAfterMs = qEnvironmentVariableIntValue("JEDITOR_EXIT_AFTER_MS");
+    if (exitAfterMs > 0) {
+        QTimer::singleShot(exitAfterMs, &window, [&window] {
+            const QString screenshot = qEnvironmentVariable("JEDITOR_SCREENSHOT");
+            if (!screenshot.isEmpty()) {
+                window.grab().save(screenshot);
+            }
+            QCoreApplication::exit(0);
+        });
+    }
+    return QApplication::exec();
+}
+
+}  // namespace je

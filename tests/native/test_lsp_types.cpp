@@ -1,0 +1,118 @@
+#include "core/LspTypes.h"
+
+#include <QDir>
+#include <QJsonDocument>
+#include <QtTest>
+
+namespace {
+
+QJsonValue json(const char* text) {
+    const QJsonDocument document = QJsonDocument::fromJson(text);
+    return document.isArray() ? QJsonValue(document.array()) : QJsonValue(document.object());
+}
+
+QString sample(const QString& name) {
+    return QDir::cleanPath(QDir::temp().filePath(name));
+}
+
+}  // namespace
+
+class TestLspTypes : public QObject {
+    Q_OBJECT
+
+private slots:
+    void aPathSurvivesTheTripThroughAUri() {
+        const QString path = sample("some folder/中文.py");
+        const QString uri = je::pathToUri(path);
+        QVERIFY(uri.startsWith("file:///"));
+        QVERIFY(!uri.contains(u' '));
+        QCOMPARE(je::pathKey(je::uriToPath(uri)), je::pathKey(path));
+    }
+
+    void diagnosticsKeepTheirSeverityAndCode() {
+        const QList<je::Diagnostic> parsed = je::parseDiagnostics(json(R"([
+            {"range": {"start": {"line": 2, "character": 4}, "end": {"line": 2, "character": 9}},
+             "severity": 2, "message": "unused", "source": "ruff", "code": "F401"},
+            {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}},
+             "message": "no severity", "code": 7}
+        ])").toArray());
+        QCOMPARE(parsed.size(), 2);
+        QCOMPARE(parsed[0].severity, je::DiagnosticSeverity::Warning);
+        QCOMPARE(parsed[0].code, QString("F401"));
+        QCOMPARE(parsed[0].range.start.character, 4);
+        QCOMPARE(parsed[1].severity, je::DiagnosticSeverity::Error);
+        QCOMPARE(parsed[1].code, QString("7"));
+    }
+
+    void locationsComeFromALocationAListOrLocationLinks() {
+        const QString uri = je::pathToUri(sample("a.py"));
+        const QString single = QStringLiteral(R"({"uri": "%1", "range": {"start": {"line": 1, "character": 2}, "end": {"line": 1, "character": 3}}})").arg(uri);
+        QCOMPARE(je::parseLocations(json(single.toUtf8().constData())).size(), 1);
+        // 多行的原始字串不能放進巨集參數（MSVC），所以這裡不用 QStringLiteral
+        // A multi-line raw string cannot be a macro argument under MSVC, hence no QStringLiteral here.
+        const QString links = QString::fromUtf8(R"([{"targetUri": "%1",
+            "targetRange": {"start": {"line": 5, "character": 0}, "end": {"line": 9, "character": 0}},
+            "targetSelectionRange": {"start": {"line": 5, "character": 4}, "end": {"line": 5, "character": 8}}}])").arg(uri);
+        const QList<je::LspLocation> parsed = je::parseLocations(json(links.toUtf8().constData()));
+        QCOMPARE(parsed.size(), 1);
+        QCOMPARE(parsed[0].range.start, (je::LspPosition{5, 4}));
+        QVERIFY(je::parseLocations(QJsonValue()).isEmpty());
+    }
+
+    void hoverAcceptsMarkupStringsAndArrays() {
+        QCOMPARE(je::parseHoverText(json(R"j({"contents": {"kind": "markdown", "value": "def f()"}})j")), QString("def f()"));
+        QCOMPARE(je::parseHoverText(json(R"({"contents": ["a", {"language": "python", "value": "b"}]})")), QString("a\n\nb"));
+        QVERIFY(je::parseHoverText(QJsonValue()).isEmpty());
+    }
+
+    void completionsAreSortedAndKeepTheirEdits() {
+        const QList<je::CompletionEntry> entries = je::parseCompletions(json(R"j({"isIncomplete": false, "items": [
+            {"label": "zeta", "sortText": "b"},
+            {"label": "alpha", "sortText": "a", "textEdit": {"range": {"start": {"line": 0, "character": 0},
+             "end": {"line": 0, "character": 2}}, "newText": "alpha()"}}
+        ]})j"));
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries[0].label, QString("alpha"));
+        QVERIFY(entries[0].hasEdit);
+        QCOMPARE(entries[0].edit.newText, QString("alpha()"));
+        QCOMPARE(entries[1].insertText, QString("zeta"));
+    }
+
+    void aWorkspaceEditGroupsEditsByFile() {
+        const QString uri = je::pathToUri(sample("m.py"));
+        const QString text = QString::fromUtf8(R"({"documentChanges": [{"textDocument": {"uri": "%1", "version": 1}, "edits": [
+            {"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}}, "newText": "y"}]},
+            {"kind": "create", "uri": "%1"}]})").arg(uri);
+        const QHash<QString, QList<je::LspTextEdit>> edits = je::parseWorkspaceEdit(json(text.toUtf8().constData()));
+        QCOMPARE(edits.size(), 1);
+        QCOMPARE(edits.cbegin().value().size(), 1);
+    }
+
+    void editsApplyBackToFrontAndClampToTheLine() {
+        const QString text = "x = 1\nprint(x)\n";
+        const QList<je::LspTextEdit> edits = {
+            {{{0, 0}, {0, 1}}, "value"},
+            {{{1, 6}, {1, 7}}, "value"},
+            {{{1, 100}, {1, 200}}, "  # end"},
+        };
+        QCOMPARE(je::applyTextEdits(text, edits), QString("value = 1\nprint(value)  # end\n"));
+    }
+
+    void hierarchicalSymbolsAreFlattenedWithTheirDepth() {
+        const QList<je::SymbolEntry> symbols = je::parseDocumentSymbols(json(R"([
+            {"name": "Widget", "kind": 5,
+             "range": {"start": {"line": 0, "character": 0}, "end": {"line": 9, "character": 0}},
+             "selectionRange": {"start": {"line": 0, "character": 6}, "end": {"line": 0, "character": 12}},
+             "children": [{"name": "draw", "kind": 6,
+                "range": {"start": {"line": 3, "character": 4}, "end": {"line": 5, "character": 0}},
+                "selectionRange": {"start": {"line": 3, "character": 8}, "end": {"line": 3, "character": 12}}}]}
+        ])"));
+        QCOMPARE(symbols.size(), 2);
+        QCOMPARE(symbols[1].name, QString("draw"));
+        QCOMPARE(symbols[1].depth, 1);
+        QCOMPARE(je::symbolKindName(symbols[0].kind), QString("class"));
+    }
+};
+
+QTEST_APPLESS_MAIN(TestLspTypes)
+#include "test_lsp_types.moc"

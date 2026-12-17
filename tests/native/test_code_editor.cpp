@@ -1,0 +1,158 @@
+#include "ui/CodeEditor.h"
+
+#include <QFile>
+#include <QTemporaryDir>
+#include <QTextBlock>
+#include <QtTest>
+
+namespace {
+
+QString writeFile(const QTemporaryDir& dir, const QString& name, const QByteArray& bytes) {
+    const QString path = dir.filePath(name);
+    QFile file(path);
+    if (file.open(QIODevice::WriteOnly)) {
+        file.write(bytes);
+    }
+    return path;
+}
+
+QByteArray readFile(const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+void placeCursor(je::CodeEditor& editor, int position) {
+    QTextCursor cursor = editor.textCursor();
+    cursor.setPosition(position);
+    editor.setTextCursor(cursor);
+}
+
+}  // namespace
+
+class TestCodeEditor : public QObject {
+    Q_OBJECT
+
+private slots:
+    void lineEndingsAndTheBomSurviveASave() {
+        QTemporaryDir dir;
+        const QString path = writeFile(dir, "crlf.py", "\xEF\xBB\xBFx = 1\r\ny = 2\r\n");
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        QCOMPARE(editor.currentText(), QString("x = 1\ny = 2\n"));
+        QCOMPARE(editor.languageId(), QString("python"));
+        QVERIFY(editor.save(nullptr));
+        QCOMPARE(readFile(path), QByteArray("\xEF\xBB\xBFx = 1\r\ny = 2\r\n"));
+    }
+
+    void aLoadedPythonFileIsColouredAndRecolouredAfterAnEdit() {
+        QTemporaryDir dir;
+        const QString path = writeFile(dir, "colour.py", "x = 1\ny = 2\n\"\"\"\n");
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        const auto formatsOf = [&editor](int blockNumber) {
+            return editor.document()->findBlockByNumber(blockNumber).layout()->formats();
+        };
+        QTRY_VERIFY(!formatsOf(0).isEmpty());
+        // 開頭插入三引號，和結尾落單的那個配成一對：y 那行變成字串，雖然沒被編輯也要重新上色
+        // A triple quote at the top pairs with the stray one at the end: the y line becomes a string and
+        // must be recoloured although it was not edited.
+        const QList<QTextLayout::FormatRange> before = formatsOf(2);
+        QTextCursor cursor(editor.document());
+        cursor.insertText("\"\"\"\n");
+        QTRY_VERIFY(formatsOf(2).size() == 1 && formatsOf(2) != before);
+        QCOMPARE(formatsOf(2).first().length, 5);
+    }
+
+    void enterAfterAColonIndentsAndAfterReturnDedents() {
+        je::CodeEditor editor;
+        editor.setLanguage("python");
+        editor.setPlainText("def f():");
+        editor.moveCursor(QTextCursor::End);
+        QTest::keyClick(&editor, Qt::Key_Return);
+        QTest::keyClicks(&editor, "return 1");
+        QTest::keyClick(&editor, Qt::Key_Return);
+        QCOMPARE(editor.toPlainText(), QString("def f():\n    return 1\n"));
+    }
+
+    void withoutALanguageEnterOnlyKeepsTheIndent() {
+        je::CodeEditor editor;
+        editor.setPlainText("    return 1");
+        editor.moveCursor(QTextCursor::End);
+        QTest::keyClick(&editor, Qt::Key_Return);
+        QCOMPARE(editor.toPlainText(), QString("    return 1\n    "));
+    }
+
+    void bracketsAndQuotesArePairedAndSteppedOver() {
+        je::CodeEditor editor;
+        QTest::keyClicks(&editor, "print(");
+        QCOMPARE(editor.toPlainText(), QString("print()"));
+        QTest::keyClicks(&editor, "'a");
+        QCOMPARE(editor.toPlainText(), QString("print('a')"));
+        QTest::keyClicks(&editor, "')");
+        QCOMPARE(editor.toPlainText(), QString("print('a')"));
+        QCOMPARE(editor.textCursor().position(), 10);
+    }
+
+    void backspaceInIndentationRemovesAWholeStep() {
+        je::CodeEditor editor;
+        editor.setPlainText("        x");
+        placeCursor(editor, 8);
+        QTest::keyClick(&editor, Qt::Key_Backspace);
+        QCOMPARE(editor.toPlainText(), QString("    x"));
+    }
+
+    void commentsToggleOnAndOffAtTheSmallestIndent() {
+        je::CodeEditor editor;
+        editor.setPlainText("if x:\n    y()\n");
+        QTextCursor cursor = editor.textCursor();
+        cursor.setPosition(0);
+        cursor.setPosition(12, QTextCursor::KeepAnchor);
+        editor.setTextCursor(cursor);
+        editor.toggleComment();
+        QCOMPARE(editor.toPlainText(), QString("# if x:\n#     y()\n"));
+        editor.toggleComment();
+        QCOMPARE(editor.toPlainText(), QString("if x:\n    y()\n"));
+    }
+
+    void linesDuplicateDeleteAndMove() {
+        je::CodeEditor editor;
+        editor.setPlainText("a\nb\nc");
+        placeCursor(editor, 2);
+        editor.duplicateLine();
+        QCOMPARE(editor.toPlainText(), QString("a\nb\nb\nc"));
+        editor.deleteLines();
+        QCOMPARE(editor.toPlainText(), QString("a\nb\nc"));
+        placeCursor(editor, 4);
+        editor.moveLines(-1);
+        QCOMPARE(editor.toPlainText(), QString("a\nc\nb"));
+        QCOMPARE(editor.textCursor().blockNumber(), 1);
+    }
+
+    void ctrlYDeletesTheLineInsteadOfRedoing() {
+        je::CodeEditor editor;
+        editor.setPlainText("keep\ndrop\n");
+        placeCursor(editor, 6);
+        QTest::keyClick(&editor, Qt::Key_Y, Qt::ControlModifier);
+        QCOMPARE(editor.toPlainText(), QString("keep\n"));
+    }
+
+    void lspPositionsRoundTripAndClampToTheLine() {
+        je::CodeEditor editor;
+        editor.setPlainText("名稱\nab");
+        QCOMPARE(editor.positionAt({1, 1}), 4);
+        QCOMPARE(editor.positionAt({0, 99}), 2);
+        QCOMPARE(editor.lspPosition(4), (je::LspPosition{1, 1}));
+    }
+
+    void textEditsApplyAsOneUndoStep() {
+        je::CodeEditor editor;
+        editor.setPlainText("x = 1\nprint(x)");
+        editor.applyTextEdits({{{{0, 0}, {0, 1}}, "y"}, {{{1, 6}, {1, 7}}, "y"}});
+        QCOMPARE(editor.toPlainText(), QString("y = 1\nprint(y)"));
+        editor.undo();
+        QCOMPARE(editor.toPlainText(), QString("x = 1\nprint(x)"));
+    }
+};
+
+QTEST_MAIN(TestCodeEditor)
+#include "test_code_editor.moc"

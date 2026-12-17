@@ -1,0 +1,72 @@
+#include "core/JsonRpcFraming.h"
+
+#include <QJsonDocument>
+#include <QList>
+
+namespace je {
+
+namespace {
+
+constexpr QByteArrayView kHeaderEnd = "\r\n\r\n";
+constexpr QByteArrayView kContentLength = "content-length";
+
+// 標頭裡的 Content-Length，沒有或不合法時回傳 -1
+// The Content-Length in a header block, or -1 when it is missing or invalid.
+qsizetype contentLength(QByteArrayView header) {
+    const QList<QByteArray> lines = header.toByteArray().split('\n');
+    for (const QByteArray& rawLine : lines) {
+        const qsizetype colon = rawLine.indexOf(':');
+        if (colon < 0) {
+            continue;
+        }
+        if (rawLine.left(colon).trimmed().toLower() != kContentLength) {
+            continue;
+        }
+        bool ok = false;
+        const qlonglong value = rawLine.mid(colon + 1).trimmed().toLongLong(&ok);
+        if (!ok || value < 0 || value > MessageFramer::kMaxMessageSize) {
+            return -1;
+        }
+        return static_cast<qsizetype>(value);
+    }
+    return -1;
+}
+
+}  // namespace
+
+void MessageFramer::append(const QByteArray& chunk) {
+    buffer_.append(chunk);
+}
+
+std::optional<QByteArray> MessageFramer::next() {
+    while (true) {
+        const qsizetype headerEnd = buffer_.indexOf(kHeaderEnd);
+        if (headerEnd < 0) {
+            return std::nullopt;
+        }
+        const qsizetype length = contentLength(QByteArrayView(buffer_).first(headerEnd));
+        const qsizetype bodyStart = headerEnd + kHeaderEnd.size();
+        if (length < 0) {
+            // 標頭損壞：丟掉它，繼續找下一個
+            // A broken header: drop it and look for the next one.
+            ++malformed_;
+            buffer_.remove(0, bodyStart);
+            continue;
+        }
+        if (buffer_.size() - bodyStart < length) {
+            return std::nullopt;
+        }
+        QByteArray body = buffer_.mid(bodyStart, length);
+        buffer_.remove(0, bodyStart + length);
+        return body;
+    }
+}
+
+QByteArray MessageFramer::encode(const QJsonObject& message) {
+    const QByteArray body = QJsonDocument(message).toJson(QJsonDocument::Compact);
+    QByteArray framed = "Content-Length: " + QByteArray::number(body.size()) + "\r\n\r\n";
+    framed.append(body);
+    return framed;
+}
+
+}  // namespace je

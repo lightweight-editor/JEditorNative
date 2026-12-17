@@ -1,0 +1,8 @@
+# 建置、測試與打包用的工具（執行期的 Python 層只用標準函式庫）
+# Tools for building, testing and packaging (the Python layer itself needs only the standard library).
+nuitka==4.4.3
+pytest==9.2.0
+ruff==0.17.7
+# 語言伺服器：編輯器執行時用，也給 test_lsp_integration 用
+# A language server: used by the editor at run time and by test_lsp_integration.
+basedpyright==1.40.2

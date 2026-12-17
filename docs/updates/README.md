@@ -1,0 +1,22 @@
+# docs/updates：已完成工作的紀錄
+
+每月一個檔案（`YYYY-MM.md`），每件工作一筆，標題格式：
+
+```
+## U-YYYYMMDD-NN · 日期 · 標題 · #標籤
+```
+
+`PROGRESS.md` 的項目做完時，刪掉那一條，並在同一個 commit 裡新增一筆 `#done` 紀錄與下表的索引列。
+
+## 查詢 / Queries
+
+```powershell
+Select-String -Path docs\updates\*.md -Pattern '^## U-'            # 所有紀錄 / every entry
+Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 / by tag
+```
+
+## 索引 / Index
+
+| ID | 日期 | 標題 | 標籤 |
+| --- | --- | --- | --- |
+| U-20261217-01 | 2026-12-17 | 第一版：C++ 編輯器核心、Python 啟動層與 Nuitka 執行檔 | #done #core #lsp #syntax #nuitka #perf |

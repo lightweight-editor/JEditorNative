@@ -1,0 +1,165 @@
+"""
+建置 JEditor Native 的執行檔：先建 C++ 模組，再用 Nuitka 包 Python 啟動層
+Build the JEditor Native executable: the C++ module first, then the Python launch
+layer packaged with Nuitka.
+
+用法 / Usage::
+
+    python exe/build_nuitka.py [--cmake <cmake.exe>] [--skip-native]
+
+需要 Qt 的路徑在環境變數 JEDITOR_QT_DIR（CMakePresets.json 讀它）。
+Qt's location must be in the JEDITOR_QT_DIR environment variable, which CMakePresets.json reads.
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PACKAGE_DIR = REPO_ROOT / "src" / "jeditor_native"
+OUTPUT_DIR = REPO_ROOT / "dist"
+DIST_DIR = OUTPUT_DIR / "launcher.dist"
+EXECUTABLE_NAME = "JEditorNative"
+
+_logger = logging.getLogger("build_nuitka")
+
+# Visual Studio 自帶的 CMake，PATH 上沒有 cmake 時用 / Visual Studio's own CMake, used when PATH has none.
+_VS_CMAKE = Path(r"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE"
+                 r"\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe")
+
+
+def find_cmake(explicit: str | None) -> str:
+    """
+    找出要用的 cmake
+    Find the cmake to use.
+
+    :param explicit: 命令列指定的路徑 / a path given on the command line
+    :return: cmake 的路徑 / the path of cmake
+    :raises FileNotFoundError: 找不到時 / when there is none
+    """
+    for candidate in (explicit, os.environ.get("CMAKE"), shutil.which("cmake"), str(_VS_CMAKE)):
+        if candidate and Path(candidate).is_file():
+            return candidate
+    raise FileNotFoundError("cmake not found: pass --cmake or set CMAKE")
+
+
+def nuitka_command(python: str) -> list[str]:
+    """
+    Nuitka 的指令；C++ 模組與 Qt 的 DLL 由 Nuitka 依相依關係帶進來
+    The Nuitka command; the C++ module and Qt's DLLs come in through Nuitka's dependency scan.
+
+    :param python: 執行 Nuitka 的直譯器 / the interpreter that runs Nuitka
+    :return: 指令的參數清單 / the command as an argument list
+    """
+    return [
+        python, "-m", "nuitka",
+        "--standalone",
+        "--assume-yes-for-downloads",
+        f"--output-dir={OUTPUT_DIR}",
+        f"--output-filename={EXECUTABLE_NAME}",
+        "--windows-console-mode=disable",
+        "--include-package=jeditor_native",
+        # 啟動層只用標準函式庫；擋掉不必要的模組讓執行檔更小
+        # The launch layer uses only the standard library; keep the rest out to stay small.
+        "--nofollow-import-to=tkinter,unittest,pydoc,email,http,xml,sqlite3",
+        str(REPO_ROOT / "exe" / "launcher.py"),
+    ]
+
+
+def copy_qt_plugins() -> None:
+    """
+    Qt 的外掛是執行時才載入的，Nuitka 看不到，要自己複製
+    Qt's plugins are loaded at run time, invisible to Nuitka, so they are copied by hand.
+
+    :raises FileNotFoundError: 套件裡沒有外掛時（C++ 模組沒有安裝）/ when the package has no plugins
+    """
+    source = PACKAGE_DIR / "qt_plugins"
+    if not source.is_dir():
+        raise FileNotFoundError(f"{source} is missing; run the native build first")
+    target = DIST_DIR / "jeditor_native" / "qt_plugins"
+    shutil.rmtree(target, ignore_errors=True)
+    shutil.copytree(source, target)
+
+
+def copy_stable_abi_dll() -> None:
+    """
+    C++ 模組用穩定 ABI 建置，連結的是 python3.dll；Nuitka 只帶 python3XX.dll，少了它
+    載入模組時只會丟出沒有訊息的 ImportError
+    The C++ module is built on the stable ABI and links python3.dll; Nuitka ships only
+    python3XX.dll, and without python3.dll loading the module fails with a bare ImportError.
+
+    :raises FileNotFoundError: Python 安裝裡沒有 python3.dll 時 / when the Python install has none
+    """
+    source = Path(sys.base_prefix) / "python3.dll"
+    if not source.is_file():
+        raise FileNotFoundError(f"{source} is missing")
+    shutil.copy2(source, DIST_DIR / source.name)
+
+
+def check_executable(seconds: int = 15) -> None:
+    """
+    啟動執行檔並等它自己結束，確認 C++ 模組真的載入得了。用真正的 Windows 平台：
+    發佈版只帶 qwindows 外掛，沒有 offscreen。
+    Start the executable and let it quit on its own, proving the C++ module actually loads. The
+    real Windows platform is used: the release ships only the qwindows plugin, not offscreen.
+
+    :param seconds: 編輯器開著的秒數 / how long the editor stays open
+    :raises RuntimeError: 執行檔沒有正常結束時 / when the executable does not exit cleanly
+    """
+    environment = dict(os.environ)
+    environment.pop("QT_QPA_PLATFORM", None)
+    environment["JEDITOR_EXIT_AFTER_MS"] = str(seconds * 1000)
+    # 不讓開發環境的 Python 與 Qt 混進來 / Keep the development Python and Qt out of the way.
+    environment["PATH"] = os.environ.get("SystemRoot", r"C:\Windows") + r"\System32"
+    environment.pop("PYTHONPATH", None)
+    result = subprocess.run([str(DIST_DIR / f"{EXECUTABLE_NAME}.exe"), str(REPO_ROOT)], env=environment,
+                            capture_output=True, text=True, timeout=seconds + 60, check=False)
+    if result.returncode != 0:
+        raise RuntimeError(f"the executable exited with {result.returncode}: {result.stderr.strip()}")
+    _logger.info("The executable started and exited cleanly")
+
+
+def build(cmake: str, skip_native: bool) -> None:
+    """
+    依序建置 C++ 模組與執行檔
+    Build the C++ module, then the executable.
+
+    :param cmake: cmake 的路徑 / the path of cmake
+    :param skip_native: 為真時沿用已安裝的 C++ 模組 / reuse the installed C++ module when true
+    :raises subprocess.CalledProcessError: 任何一步失敗時 / when a step fails
+    """
+    if not skip_native:
+        for step in (["--preset", "windows"], ["--build", "--preset", "release"],
+                     ["--install", "build", "--config", "Release"]):
+            subprocess.run([cmake, *step], cwd=REPO_ROOT, check=True)
+    environment = dict(os.environ)
+    environment["PYTHONPATH"] = os.pathsep.join(filter(None, [str(REPO_ROOT / "src"), environment.get("PYTHONPATH")]))
+    subprocess.run(nuitka_command(sys.executable), cwd=REPO_ROOT, env=environment, check=True)
+    copy_qt_plugins()
+    copy_stable_abi_dll()
+    _logger.info("Built %s", DIST_DIR / f"{EXECUTABLE_NAME}.exe")
+    check_executable()
+
+
+def main() -> int:
+    """
+    命令列進入點 / The command-line entry point.
+
+    :return: 結束代碼 / the exit code
+    """
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
+    parser.add_argument("--cmake", help="path of cmake.exe")
+    parser.add_argument("--skip-native", action="store_true", help="reuse the C++ module already installed in src/")
+    arguments = parser.parse_args()
+    build(find_cmake(arguments.cmake), arguments.skip_native)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

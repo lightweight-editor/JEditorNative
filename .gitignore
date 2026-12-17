@@ -1,0 +1,26 @@
+# 建置輸出 / Build output
+/build/
+/dist/
+*.build/
+*.dist/
+*.onefile-build/
+compilation-report.xml
+
+# 安裝進套件資料夾的 C++ 模組與 Qt 執行檔（由 cmake --install 產生）
+# The C++ module and Qt runtime installed into the package folder by cmake --install
+/src/jeditor_native/*.pyd
+/src/jeditor_native/*.dll
+/src/jeditor_native/qt_plugins/
+
+# Python
+__pycache__/
+*.pyc
+/.venv/
+.pytest_cache/
+.ruff_cache/
+
+# 個人設定 / Personal settings
+/.claude/settings.local.json
+/CMakeUserPresets.json
+.vs/
+.idea/

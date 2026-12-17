@@ -1,0 +1,804 @@
+#include "ui/MainWindow.h"
+
+#include "core/FileIndex.h"
+#include "core/Interpreter.h"
+#include "core/ProcessStats.h"
+#include "core/ProjectRoot.h"
+#include "core/Settings.h"
+#include "ui/CodeEditor.h"
+#include "ui/EditorLsp.h"
+#include "ui/FindBar.h"
+#include "ui/LocationsPanel.h"
+#include "ui/LspManager.h"
+#include "ui/ProblemsPanel.h"
+#include "ui/QuickOpenDialog.h"
+#include "ui/RunPanel.h"
+#include "ui/SearchPanel.h"
+#include "ui/Theme.h"
+
+#include <QApplication>
+#include <QCloseEvent>
+#include <QDir>
+#include <QDockWidget>
+#include <QFile>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFileSystemModel>
+#include <QHeaderView>
+#include <QInputDialog>
+#include <QLabel>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QPointer>
+#include <QSaveFile>
+#include <QScreen>
+#include <QStatusBar>
+#include <QStyle>
+#include <QStringDecoder>
+#include <QTabWidget>
+#include <QTextBlock>
+#include <QTimer>
+#include <QTreeView>
+#include <QVBoxLayout>
+
+namespace je {
+
+namespace {
+
+constexpr int kRecentLimit = 30;
+constexpr int kMemoryRefreshMs = 5000;
+constexpr int kStatusMessageMs = 5000;
+constexpr int kLogLineLimit = 5000;
+constexpr qint64 kMaxOpenFileSize = 50LL * 1024 * 1024;
+constexpr int kProjectTreeWidth = 260;
+constexpr int kBottomPanelHeight = 220;
+constexpr double kFirstRunScreenShare = 0.8;
+
+QString readFileText(const QString& path, bool* crlf) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    QStringDecoder decoder(QStringDecoder::Utf8);
+    QString text = decoder.decode(file.readAll());
+    if (crlf != nullptr) {
+        *crlf = text.contains(QStringLiteral("\r\n"));
+    }
+    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    return text;
+}
+
+}  // namespace
+
+MainWindow::MainWindow(QWidget* parent)
+    : QMainWindow(parent), lsp_(new LspManager(this)), fileIndex_(new FileIndex(this)) {
+    setObjectName("MainWindow");
+    auto* central = new QWidget(this);
+    auto* layout = new QVBoxLayout(central);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    tabs_ = new QTabWidget(central);
+    tabs_->setTabsClosable(true);
+    tabs_->setMovable(true);
+    tabs_->setDocumentMode(true);
+    findBar_ = new FindBar(central);
+    layout->addWidget(tabs_, 1);
+    layout->addWidget(findBar_);
+    setCentralWidget(central);
+    connect(tabs_, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
+    connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::onCurrentTabChanged);
+
+    createDocks();
+    createMenus();
+    createStatusBar();
+    connect(lsp_, &LspManager::log, this, &MainWindow::appendLog);
+}
+
+MainWindow::~MainWindow() = default;
+
+void MainWindow::createDocks() {
+    projectTree_ = new QTreeView(this);
+    projectTree_->setHeaderHidden(true);
+    projectTree_->setUniformRowHeights(true);
+    projectDock_ = new QDockWidget(tr("Project"), this);
+    projectDock_->setObjectName("ProjectDock");
+    projectDock_->setWidget(projectTree_);
+    addDockWidget(Qt::LeftDockWidgetArea, projectDock_);
+    connect(projectTree_, &QTreeView::activated, this, [this](const QModelIndex& index) {
+        if (fileModel_ != nullptr && !fileModel_->isDir(index)) {
+            openFile(fileModel_->filePath(index));
+        }
+    });
+
+    problems_ = new ProblemsPanel(lsp_, this);
+    run_ = new RunPanel(this);
+    search_ = new SearchPanel(fileIndex_, this);
+    usages_ = new LocationsPanel(this);
+    log_ = new QPlainTextEdit(this);
+    log_->setReadOnly(true);
+    log_->setMaximumBlockCount(kLogLineLimit);
+    bottomTabs_ = new QTabWidget(this);
+    bottomTabs_->setDocumentMode(true);
+    bottomTabs_->addTab(problems_, tr("Problems"));
+    bottomTabs_->addTab(run_, tr("Run"));
+    bottomTabs_->addTab(search_, tr("Find"));
+    bottomTabs_->addTab(usages_, tr("Usages"));
+    bottomTabs_->addTab(log_, tr("Log"));
+    bottomDock_ = new QDockWidget(tr("Tools"), this);
+    bottomDock_->setObjectName("ToolsDock");
+    bottomDock_->setWidget(bottomTabs_);
+    addDockWidget(Qt::BottomDockWidgetArea, bottomDock_);
+    resizeDocks({projectDock_}, {kProjectTreeWidth}, Qt::Horizontal);
+    resizeDocks({bottomDock_}, {kBottomPanelHeight}, Qt::Vertical);
+
+    const auto open = [this](const QString& path, int line, int column) { openLocation(path, {line, column}); };
+    connect(problems_, &ProblemsPanel::locationActivated, this, open);
+    connect(run_, &RunPanel::locationActivated, this, open);
+    connect(search_, &SearchPanel::locationActivated, this, open);
+    connect(usages_, &LocationsPanel::locationActivated, this, open);
+}
+
+QAction* MainWindow::addAction(QMenu* menu, const QString& text, const QKeySequence& shortcut,
+                               const std::function<void()>& slot) {
+    QAction* action = menu->addAction(text);
+    action->setShortcut(shortcut);
+    connect(action, &QAction::triggered, this, slot);
+    return action;
+}
+
+std::function<void()> MainWindow::onEditor(void (CodeEditor::*method)()) {
+    return [this, method] {
+        if (CodeEditor* editor = currentEditor()) {
+            (editor->*method)();
+        }
+    };
+}
+
+std::function<void()> MainWindow::onLsp(void (EditorLsp::*method)()) {
+    return [this, method] {
+        if (EditorLsp* lsp = currentLsp()) {
+            (lsp->*method)();
+        }
+    };
+}
+
+void MainWindow::createMenus() {
+    // 快捷鍵照 PyCharm 在 Windows 上的預設 / Shortcuts follow PyCharm's Windows defaults.
+    createFileMenu();
+    createEditMenu();
+    createNavigateMenu();
+    createCodeMenus();
+    createRunMenu();
+    createViewMenu();
+    createHelpMenu();
+}
+
+void MainWindow::createFileMenu() {
+    QMenu* file = menuBar()->addMenu(tr("&File"));
+    addAction(file, tr("New File…"), QKeySequence(), [this] { newFile(); });
+    addAction(file, tr("Open File…"), QKeySequence::Open, [this] { openFileDialog(); });
+    addAction(file, tr("Open Folder…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_O), [this] { openFolderDialog(); });
+    file->addSeparator();
+    addAction(file, tr("Save"), QKeySequence::Save, [this] { saveEditor(currentEditor()); });
+    addAction(file, tr("Save All"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S), [this] { saveAll(); });
+    addAction(file, tr("Close Tab"), QKeySequence(Qt::CTRL | Qt::Key_F4), [this] { closeTab(tabs_->currentIndex()); });
+    file->addSeparator();
+    addAction(file, tr("Exit"), QKeySequence(), [this] { close(); });
+}
+
+void MainWindow::createEditMenu() {
+    QMenu* edit = menuBar()->addMenu(tr("&Edit"));
+    addAction(edit, tr("Undo"), QKeySequence::Undo, onEditor(&QPlainTextEdit::undo));
+    addAction(edit, tr("Redo"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z), onEditor(&QPlainTextEdit::redo));
+    edit->addSeparator();
+    addAction(edit, tr("Find…"), QKeySequence::Find, [this] { findBar_->showBar(false); });
+    addAction(edit, tr("Replace…"), QKeySequence(Qt::CTRL | Qt::Key_R), [this] { findBar_->showBar(true); });
+    addAction(edit, tr("Find Next"), QKeySequence(Qt::Key_F3), [this] { findBar_->findNext(false); });
+    addAction(edit, tr("Find Previous"), QKeySequence(Qt::SHIFT | Qt::Key_F3), [this] { findBar_->findNext(true); });
+    addAction(edit, tr("Find in Files…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F), [this] {
+        showBottomPanel(search_);
+        search_->focusSearch(currentEditor() != nullptr ? currentEditor()->textCursor().selectedText() : QString());
+    });
+    edit->addSeparator();
+    addAction(edit, tr("Comment with Line Comment"), QKeySequence(Qt::CTRL | Qt::Key_Slash), onEditor(&CodeEditor::toggleComment));
+    addAction(edit, tr("Duplicate Line or Selection"), QKeySequence(Qt::CTRL | Qt::Key_D), onEditor(&CodeEditor::duplicateLine));
+    addAction(edit, tr("Delete Line"), QKeySequence(Qt::CTRL | Qt::Key_Y), onEditor(&CodeEditor::deleteLines));
+    addAction(edit, tr("Move Line Up"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Up), [this] {
+        if (CodeEditor* editor = currentEditor()) {
+            editor->moveLines(-1);
+        }
+    });
+    addAction(edit, tr("Move Line Down"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Down), [this] {
+        if (CodeEditor* editor = currentEditor()) {
+            editor->moveLines(1);
+        }
+    });
+}
+
+void MainWindow::createNavigateMenu() {
+    QMenu* navigate = menuBar()->addMenu(tr("&Navigate"));
+    addAction(navigate, tr("Go to File…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N), [this] { goToFile(); });
+    addAction(navigate, tr("Go to Line…"), QKeySequence(Qt::CTRL | Qt::Key_G), [this] { goToLine(); });
+    addAction(navigate, tr("File Structure…"), QKeySequence(Qt::CTRL | Qt::Key_F12), [this] { fileStructure(); });
+    addAction(navigate, tr("Recent Files…"), QKeySequence(Qt::CTRL | Qt::Key_E), [this] { recentFiles(); });
+    addAction(navigate, tr("Find Action…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_A), [this] { findAction(); });
+    navigate->addSeparator();
+    addAction(navigate, tr("Go to Declaration"), QKeySequence(Qt::CTRL | Qt::Key_B), [this] {
+        if (EditorLsp* lsp = currentLsp()) {
+            lsp->goToDefinition(currentEditor()->textCursor().position());
+        }
+    });
+    addAction(navigate, tr("Find Usages"), QKeySequence(Qt::ALT | Qt::Key_F7), onLsp(&EditorLsp::findUsages));
+    navigate->addSeparator();
+    addAction(navigate, tr("Next Tab"), QKeySequence(Qt::ALT | Qt::Key_Right),
+              [this] { tabs_->setCurrentIndex((tabs_->currentIndex() + 1) % std::max(1, tabs_->count())); });
+    addAction(navigate, tr("Previous Tab"), QKeySequence(Qt::ALT | Qt::Key_Left), [this] {
+        tabs_->setCurrentIndex((tabs_->currentIndex() + tabs_->count() - 1) % std::max(1, tabs_->count()));
+    });
+}
+
+void MainWindow::createCodeMenus() {
+    QMenu* code = menuBar()->addMenu(tr("&Code"));
+    addAction(code, tr("Basic Completion\tCtrl+Space"), QKeySequence(), [this] {
+        if (EditorLsp* lsp = currentLsp()) {
+            lsp->requestCompletion(true);
+        }
+    });
+    addAction(code, tr("Quick Documentation"), QKeySequence(Qt::CTRL | Qt::Key_Q), onLsp(&EditorLsp::showDocumentation));
+    addAction(code, tr("Reformat Code"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_L), onLsp(&EditorLsp::format));
+
+    QMenu* refactor = menuBar()->addMenu(tr("&Refactor"));
+    addAction(refactor, tr("Rename…"), QKeySequence(Qt::SHIFT | Qt::Key_F6), onLsp(&EditorLsp::rename));
+}
+
+void MainWindow::createRunMenu() {
+    QMenu* runMenu = menuBar()->addMenu(tr("R&un"));
+    addAction(runMenu, tr("Run Current File"), QKeySequence(Qt::SHIFT | Qt::Key_F10), [this] { runCurrentFile(); });
+    addAction(runMenu, tr("Stop"), QKeySequence(Qt::CTRL | Qt::Key_F2), [this] { run_->stop(); });
+    runMenu->addSeparator();
+    addAction(runMenu, tr("Restart Language Servers"), QKeySequence(), [this] {
+        lsp_->restartAll();
+        for (CodeEditor* editor : editors()) {
+            lsp_->clientFor(editor->languageId());
+        }
+    });
+}
+
+void MainWindow::createViewMenu() {
+    QMenu* view = menuBar()->addMenu(tr("&View"));
+    QAction* projectToggle = projectDock_->toggleViewAction();
+    projectToggle->setShortcut(QKeySequence(Qt::ALT | Qt::Key_1));
+    view->addAction(projectToggle);
+    addAction(view, tr("Find"), QKeySequence(Qt::ALT | Qt::Key_3), [this] { showBottomPanel(search_); });
+    addAction(view, tr("Run"), QKeySequence(Qt::ALT | Qt::Key_4), [this] { showBottomPanel(run_); });
+    addAction(view, tr("Problems"), QKeySequence(Qt::ALT | Qt::Key_6), [this] { showBottomPanel(problems_); });
+    addAction(view, tr("Usages"), QKeySequence(), [this] { showBottomPanel(usages_); });
+    addAction(view, tr("Log"), QKeySequence(), [this] { showBottomPanel(log_); });
+    addAction(view, tr("Hide Tool Panel"), QKeySequence(Qt::SHIFT | Qt::Key_Escape), [this] { bottomDock_->hide(); });
+}
+
+void MainWindow::createHelpMenu() {
+    QMenu* help = menuBar()->addMenu(tr("&Help"));
+    addAction(help, tr("About JEditor Native"), QKeySequence(), [this] {
+        QMessageBox::about(this, tr("About JEditor Native"),
+                           tr("JEditor Native %1\nQt %2\n\nA lightweight Python IDE written in C++.")
+                               .arg(QStringLiteral(JEDITOR_VERSION), QString::fromLatin1(qVersion())));
+    });
+}
+
+void MainWindow::createStatusBar() {
+    positionLabel_ = new QLabel(this);
+    serverLabel_ = new QLabel(this);
+    problemsLabel_ = new QLabel(this);
+    memoryLabel_ = new QLabel(this);
+    statusBar()->addPermanentWidget(serverLabel_);
+    statusBar()->addPermanentWidget(problemsLabel_);
+    statusBar()->addPermanentWidget(positionLabel_);
+    statusBar()->addPermanentWidget(memoryLabel_);
+    connect(lsp_, &LspManager::statusChanged, serverLabel_, &QLabel::setText);
+    connect(problems_, &ProblemsPanel::countsChanged, this, [this](int errors, int warnings) {
+        problemsLabel_->setText(tr("%1 errors, %2 warnings").arg(errors).arg(warnings));
+    });
+    // 像 PyCharm 的記憶體指示：只讀一個計數器，幾乎不花 CPU
+    // A memory indicator like PyCharm's: one counter read, next to no CPU.
+    auto* timer = new QTimer(this);
+    connect(timer, &QTimer::timeout, this, &MainWindow::updateMemoryLabel);
+    timer->start(kMemoryRefreshMs);
+    updateMemoryLabel();
+}
+
+void MainWindow::updateMemoryLabel() {
+    memoryLabel_->setText(formatMegabytes(currentMemoryUsage()));
+}
+
+void MainWindow::showBottomPanel(QWidget* panel) {
+    bottomDock_->show();
+    bottomTabs_->setCurrentWidget(panel);
+}
+
+void MainWindow::appendLog(const QString& text) {
+    log_->appendPlainText(text.trimmed());
+}
+
+void MainWindow::startWith(const QString& target) {
+    restoreLayout();
+    const QFileInfo info(target);
+    if (!target.isEmpty() && info.isDir()) {
+        openProject(info.absoluteFilePath());
+        return;
+    }
+    if (!target.isEmpty() && info.isFile()) {
+        openProject(findProjectRoot(info.absolutePath()));
+        openFile(info.absoluteFilePath());
+        return;
+    }
+    restoreSession();
+}
+
+void MainWindow::openProject(const QString& root) {
+    if (!confirmClose(editors())) {
+        return;
+    }
+    while (tabs_->count() > 0) {
+        QWidget* page = tabs_->widget(0);
+        tabs_->removeTab(0);
+        page->deleteLater();
+    }
+    projectRoot_ = QDir::cleanPath(root);
+    QDir::setCurrent(projectRoot_);
+    lsp_->setProjectRoot(projectRoot_);
+    fileIndex_->rebuild(projectRoot_);
+    // 檔案系統模型用到時才建立；它自己在背景執行緒讀目錄
+    // The file system model is built when first needed; it reads directories on its own thread.
+    if (fileModel_ == nullptr) {
+        fileModel_ = new QFileSystemModel(this);
+        fileModel_->setReadOnly(true);
+        projectTree_->setModel(fileModel_);
+        for (int column = 1; column < fileModel_->columnCount(); ++column) {
+            projectTree_->hideColumn(column);
+        }
+    }
+    projectTree_->setRootIndex(fileModel_->setRootPath(projectRoot_));
+    projectDock_->setWindowTitle(QFileInfo(projectRoot_).fileName());
+    updateWindowTitle();
+}
+
+QList<CodeEditor*> MainWindow::editors() const {
+    QList<CodeEditor*> result;
+    for (int i = 0; i < tabs_->count(); ++i) {
+        if (auto* editor = qobject_cast<CodeEditor*>(tabs_->widget(i))) {
+            result.append(editor);
+        }
+    }
+    return result;
+}
+
+CodeEditor* MainWindow::currentEditor() const {
+    return qobject_cast<CodeEditor*>(tabs_->currentWidget());
+}
+
+EditorLsp* MainWindow::currentLsp() const {
+    CodeEditor* editor = currentEditor();
+    return editor != nullptr ? editor->findChild<EditorLsp*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+}
+
+CodeEditor* MainWindow::editorForPath(const QString& path) const {
+    const QString key = pathKey(path);
+    for (CodeEditor* editor : editors()) {
+        if (pathKey(editor->filePath()) == key) {
+            return editor;
+        }
+    }
+    return nullptr;
+}
+
+CodeEditor* MainWindow::openFile(const QString& path) {
+    if (CodeEditor* existing = editorForPath(path)) {
+        tabs_->setCurrentWidget(existing);
+        existing->setFocus();
+        return existing;
+    }
+    const QFileInfo info(path);
+    if (!info.isFile()) {
+        statusBar()->showMessage(tr("File not found: %1").arg(path), kStatusMessageMs);
+        return nullptr;
+    }
+    if (info.size() > kMaxOpenFileSize) {
+        QMessageBox::warning(this, tr("Open File"), tr("%1 is too large to open.").arg(info.fileName()));
+        return nullptr;
+    }
+    auto* editor = new CodeEditor(tabs_);
+    QString error;
+    if (!editor->loadFile(info.absoluteFilePath(), &error)) {
+        delete editor;
+        QMessageBox::warning(this, tr("Open File"), tr("Could not open %1: %2").arg(path, error));
+        return nullptr;
+    }
+    auto* lsp = new EditorLsp(editor, lsp_);
+    connect(lsp, &EditorLsp::locationRequested, this, &MainWindow::openLocation);
+    connect(lsp, &EditorLsp::usagesFound, this, &MainWindow::showUsages);
+    connect(lsp, &EditorLsp::workspaceEditRequested, this, &MainWindow::applyWorkspaceEdit);
+    connect(lsp, &EditorLsp::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+    connect(editor->document(), &QTextDocument::modificationChanged, this, [this, editor] { updateTabTitle(editor); });
+    connect(editor, &CodeEditor::cursorMoved, this, [this](int line, int column) {
+        positionLabel_->setText(tr("Ln %1, Col %2").arg(line + 1).arg(column + 1));
+    });
+    const int index = tabs_->addTab(editor, editor->displayName());
+    tabs_->setTabToolTip(index, editor->filePath());
+    tabs_->setCurrentIndex(index);
+    editor->setFocus();
+    recentFiles_ = pushRecent(recentFiles_, editor->filePath(), kRecentLimit);
+    return editor;
+}
+
+void MainWindow::openLocation(const QString& path, const LspPosition& position) {
+    if (CodeEditor* editor = openFile(path)) {
+        editor->goTo(position);
+    }
+}
+
+void MainWindow::onCurrentTabChanged() {
+    CodeEditor* editor = currentEditor();
+    findBar_->setEditor(editor);
+    if (editor != nullptr) {
+        const QTextCursor cursor = editor->textCursor();
+        positionLabel_->setText(tr("Ln %1, Col %2").arg(cursor.blockNumber() + 1).arg(cursor.positionInBlock() + 1));
+    } else {
+        positionLabel_->clear();
+    }
+    updateWindowTitle();
+}
+
+void MainWindow::updateTabTitle(CodeEditor* editor) {
+    const int index = tabs_->indexOf(editor);
+    if (index < 0) {
+        return;
+    }
+    const QString marker = editor->document()->isModified() ? QStringLiteral(" *") : QString();
+    tabs_->setTabText(index, editor->displayName() + marker);
+    tabs_->setTabToolTip(index, editor->filePath());
+    updateWindowTitle();
+}
+
+void MainWindow::updateWindowTitle() {
+    QStringList parts;
+    if (CodeEditor* editor = currentEditor()) {
+        parts.append(editor->displayName());
+    }
+    if (!projectRoot_.isEmpty()) {
+        parts.append(QFileInfo(projectRoot_).fileName());
+    }
+    parts.append(QStringLiteral("JEditor Native"));
+    setWindowTitle(parts.join(QStringLiteral(" — ")));
+}
+
+bool MainWindow::saveEditor(CodeEditor* editor) {
+    if (editor == nullptr) {
+        return true;
+    }
+    QString path = editor->filePath();
+    if (path.isEmpty()) {
+        path = QFileDialog::getSaveFileName(this, tr("Save As"), projectRoot_);
+        if (path.isEmpty()) {
+            return false;
+        }
+    }
+    QString error;
+    if (!editor->saveAs(path, &error)) {
+        QMessageBox::warning(this, tr("Save"), tr("Could not save %1: %2").arg(path, error));
+        return false;
+    }
+    updateTabTitle(editor);
+    return true;
+}
+
+bool MainWindow::saveAll() {
+    bool ok = true;
+    for (CodeEditor* editor : editors()) {
+        if (editor->document()->isModified()) {
+            ok = saveEditor(editor) && ok;
+        }
+    }
+    return ok;
+}
+
+bool MainWindow::confirmClose(const QList<CodeEditor*>& toClose) {
+    QStringList names;
+    for (CodeEditor* editor : toClose) {
+        if (editor->document()->isModified()) {
+            names.append(editor->displayName());
+        }
+    }
+    if (names.isEmpty()) {
+        return true;
+    }
+    const QMessageBox::StandardButton answer = QMessageBox::question(
+        this, tr("Unsaved Changes"), tr("Save changes to %1?").arg(names.join(QStringLiteral(", "))),
+        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Save);
+    if (answer == QMessageBox::Cancel) {
+        return false;
+    }
+    if (answer == QMessageBox::Save) {
+        for (CodeEditor* editor : toClose) {
+            if (editor->document()->isModified() && !saveEditor(editor)) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+void MainWindow::closeTab(int index) {
+    auto* editor = qobject_cast<CodeEditor*>(tabs_->widget(index));
+    if (editor == nullptr || !confirmClose({editor})) {
+        return;
+    }
+    tabs_->removeTab(index);
+    editor->deleteLater();
+}
+
+void MainWindow::newFile() {
+    const QString path = QFileDialog::getSaveFileName(this, tr("New File"), projectRoot_);
+    if (path.isEmpty()) {
+        return;
+    }
+    QSaveFile file(path);
+    if (!QFileInfo::exists(path) && (!file.open(QIODevice::WriteOnly) || !file.commit())) {
+        QMessageBox::warning(this, tr("New File"), tr("Could not create %1: %2").arg(path, file.errorString()));
+        return;
+    }
+    openFile(path);
+}
+
+void MainWindow::openFileDialog() {
+    const QStringList paths = QFileDialog::getOpenFileNames(this, tr("Open File"), projectRoot_);
+    for (const QString& path : paths) {
+        openFile(path);
+    }
+}
+
+void MainWindow::openFolderDialog() {
+    const QString root = QFileDialog::getExistingDirectory(this, tr("Open Folder"), projectRoot_);
+    if (!root.isEmpty()) {
+        openProject(root);
+    }
+}
+
+void MainWindow::goToFile() {
+    if (!fileIndex_->isReady()) {
+        statusBar()->showMessage(tr("Still indexing project files…"), kStatusMessageMs);
+        return;
+    }
+    auto* dialog = new QuickOpenDialog(this, tr("Go to file"));
+    QList<QuickItem> items;
+    items.reserve(fileIndex_->files().size());
+    const QDir root(fileIndex_->root());
+    for (const QString& relative : fileIndex_->files()) {
+        items.append({relative, QString(), root.filePath(relative)});
+    }
+    dialog->setItems(std::move(items));
+    connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) { openFile(value.toString()); });
+    dialog->popup();
+}
+
+void MainWindow::recentFiles() {
+    auto* dialog = new QuickOpenDialog(this, tr("Recent files"));
+    QList<QuickItem> items;
+    const QDir root(projectRoot_);
+    for (const QString& path : recentFiles_) {
+        if (QFileInfo::exists(path)) {
+            items.append({QFileInfo(path).fileName(), root.relativeFilePath(path), path});
+        }
+    }
+    dialog->setKeepOrder(true);
+    dialog->setItems(std::move(items));
+    connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) { openFile(value.toString()); });
+    dialog->popup();
+}
+
+void MainWindow::goToLine() {
+    CodeEditor* editor = currentEditor();
+    if (editor == nullptr) {
+        return;
+    }
+    bool accepted = false;
+    const QString current = QStringLiteral("%1").arg(editor->textCursor().blockNumber() + 1);
+    const QString answer = QInputDialog::getText(this, tr("Go to Line"), tr("[Line] [:column]:"), QLineEdit::Normal,
+                                                 current, &accepted);
+    if (!accepted) {
+        return;
+    }
+    const QStringList parts = answer.split(u':');
+    const int line = parts.value(0).trimmed().toInt();
+    const int column = parts.value(1).trimmed().toInt();
+    if (line > 0) {
+        editor->goTo({line - 1, std::max(0, column - 1)});
+    }
+}
+
+void MainWindow::fileStructure() {
+    EditorLsp* lsp = currentLsp();
+    if (lsp == nullptr) {
+        return;
+    }
+    const QPointer<CodeEditor> editor = currentEditor();
+    lsp->requestSymbols([this, editor](const QList<SymbolEntry>& symbols) {
+        if (editor == nullptr) {
+            return;
+        }
+        auto* dialog = new QuickOpenDialog(this, tr("File structure"));
+        QList<QuickItem> items;
+        for (const SymbolEntry& symbol : symbols) {
+            const QString indent(symbol.depth * 2, u' ');
+            items.append({indent + symbol.name, symbolKindName(symbol.kind),
+                          QVariantList{symbol.position.line, symbol.position.character}});
+        }
+        dialog->setKeepOrder(true);
+        dialog->setItems(std::move(items));
+        connect(dialog, &QuickOpenDialog::chosen, this, [editor](const QVariant& value) {
+            const QVariantList position = value.toList();
+            if (editor != nullptr && position.size() == 2) {
+                editor->goTo({position[0].toInt(), position[1].toInt()});
+            }
+        });
+        dialog->popup();
+    });
+}
+
+void MainWindow::findAction() {
+    auto* dialog = new QuickOpenDialog(this, tr("Find action"));
+    QList<QuickItem> items;
+    for (QAction* menuAction : menuBar()->actions()) {
+        QMenu* menu = menuAction->menu();
+        if (menu == nullptr) {
+            continue;
+        }
+        const QString menuName = menuAction->text().remove(u'&');
+        for (QAction* action : menu->actions()) {
+            if (action->isSeparator() || action->text().isEmpty()) {
+                continue;
+            }
+            const QString name = action->text().remove(u'&').section(u'\t', 0, 0);
+            const QString shortcut = action->shortcut().toString(QKeySequence::NativeText);
+            items.append({name, shortcut.isEmpty() ? menuName : QStringLiteral("%1  (%2)").arg(shortcut, menuName),
+                          QVariant::fromValue(static_cast<QObject*>(action))});
+        }
+    }
+    dialog->setItems(std::move(items));
+    connect(dialog, &QuickOpenDialog::chosen, this, [](const QVariant& value) {
+        if (auto* action = qobject_cast<QAction*>(value.value<QObject*>())) {
+            // 等選單對話框關掉再執行，焦點才會回到編輯器
+            // Trigger once the popup has closed, so focus is back in the editor.
+            QTimer::singleShot(0, action, &QAction::trigger);
+        }
+    });
+    dialog->popup();
+}
+
+void MainWindow::runCurrentFile() {
+    CodeEditor* editor = currentEditor();
+    if (editor == nullptr || editor->languageId() != "python") {
+        statusBar()->showMessage(tr("Open a Python file to run it"), kStatusMessageMs);
+        return;
+    }
+    if (!saveAll()) {
+        return;
+    }
+    const std::unique_ptr<QSettings> settings = openSettings();
+    QString interpreter = settings->value(settings_keys::kInterpreter).toString();
+    if (interpreter.isEmpty()) {
+        interpreter = findPythonInterpreter(projectRoot_);
+    }
+    if (interpreter.isEmpty()) {
+        QMessageBox::warning(this, tr("Run"), tr("No Python interpreter found. Create a .venv in the project or put python on PATH."));
+        return;
+    }
+    showBottomPanel(run_);
+    run_->run(interpreter, {editor->filePath()}, projectRoot_.isEmpty() ? QFileInfo(editor->filePath()).absolutePath() : projectRoot_,
+              editor->displayName());
+}
+
+QString MainWindow::linePreview(const QString& path, int line, QHash<QString, QStringList>& cache) const {
+    if (const CodeEditor* editor = editorForPath(path)) {
+        return editor->document()->findBlockByNumber(line).text();
+    }
+    const QString key = pathKey(path);
+    if (!cache.contains(key)) {
+        cache.insert(key, readFileText(path, nullptr).split(u'\n'));
+    }
+    return cache.value(key).value(line);
+}
+
+void MainWindow::showUsages(const QString& title, const QList<LspLocation>& locations) {
+    QHash<QString, QStringList> cache;
+    QList<LocationItem> items;
+    items.reserve(locations.size());
+    for (const LspLocation& location : locations) {
+        items.append({location.path, location.range.start.line, location.range.start.character, 0,
+                      linePreview(location.path, location.range.start.line, cache)});
+    }
+    usages_->setLocations(title, items, projectRoot_);
+    showBottomPanel(usages_);
+}
+
+void MainWindow::applyWorkspaceEdit(const QHash<QString, QList<LspTextEdit>>& edits) {
+    QStringList failed;
+    for (auto it = edits.cbegin(); it != edits.cend(); ++it) {
+        if (CodeEditor* editor = editorForPath(it.key())) {
+            editor->applyTextEdits(it.value());
+            continue;
+        }
+        // 沒開著的檔案直接改檔，保留原本的換行
+        // A file that is not open is edited on disk, keeping its line endings.
+        bool crlf = false;
+        QString text = applyTextEdits(readFileText(it.key(), &crlf), it.value());
+        if (crlf) {
+            text.replace(u'\n', QStringLiteral("\r\n"));
+        }
+        QSaveFile file(it.key());
+        const QByteArray bytes = text.toUtf8();
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+            failed.append(it.key());
+        }
+    }
+    statusBar()->showMessage(tr("Changed %n file(s)", nullptr, static_cast<int>(edits.size())), kStatusMessageMs);
+    if (!failed.isEmpty()) {
+        QMessageBox::warning(this, tr("Rename"), tr("Could not write:\n%1").arg(failed.join(u'\n')));
+    }
+}
+
+void MainWindow::restoreLayout() {
+    const std::unique_ptr<QSettings> settings = openSettings();
+    if (!restoreGeometry(settings->value(settings_keys::kWindowGeometry).toByteArray())) {
+        // 第一次啟動：佔螢幕可用區域的大部分並置中 / First start: most of the available screen, centred.
+        if (const QScreen* screen = QGuiApplication::primaryScreen()) {
+            const QRect available = screen->availableGeometry();
+            const QSize size(static_cast<int>(available.width() * kFirstRunScreenShare),
+                             static_cast<int>(available.height() * kFirstRunScreenShare));
+            setGeometry(QStyle::alignedRect(Qt::LeftToRight, Qt::AlignCenter, size, available));
+        }
+    }
+    restoreState(settings->value(settings_keys::kWindowState).toByteArray());
+    recentFiles_ = settings->value(settings_keys::kRecentFiles).toStringList();
+}
+
+void MainWindow::restoreSession() {
+    const std::unique_ptr<QSettings> settings = openSettings();
+    QString root = settings->value(settings_keys::kLastProject).toString();
+    if (root.isEmpty() || !QFileInfo(root).isDir()) {
+        root = QDir::currentPath();
+    }
+    openProject(root);
+    for (const QString& path : settings->value(settings_keys::kOpenFiles).toStringList()) {
+        if (QFileInfo(path).isFile()) {
+            openFile(path);
+        }
+    }
+}
+
+void MainWindow::saveSession() {
+    const std::unique_ptr<QSettings> settings = openSettings();
+    settings->setValue(settings_keys::kWindowGeometry, saveGeometry());
+    settings->setValue(settings_keys::kWindowState, saveState());
+    settings->setValue(settings_keys::kLastProject, projectRoot_);
+    settings->setValue(settings_keys::kRecentFiles, recentFiles_);
+    QStringList open;
+    for (CodeEditor* editor : editors()) {
+        if (!editor->filePath().isEmpty()) {
+            open.append(editor->filePath());
+        }
+    }
+    settings->setValue(settings_keys::kOpenFiles, open);
+}
+
+void MainWindow::closeEvent(QCloseEvent* event) {
+    if (!confirmClose(editors())) {
+        event->ignore();
+        return;
+    }
+    saveSession();
+    event->accept();
+}
+
+}  // namespace je

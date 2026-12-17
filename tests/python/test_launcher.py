@@ -1,0 +1,58 @@
+"""
+Python 啟動層的測試 / Tests of the Python launch layer.
+"""
+from __future__ import annotations
+
+import importlib.util
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import jeditor_native
+
+_CORE_BUILT = importlib.util.find_spec("jeditor_native._core") is not None
+
+
+def test_the_plugin_folder_is_used_when_it_exists(tmp_path: Path) -> None:
+    (tmp_path / "qt_plugins").mkdir()
+    environ = {"PATH": "", "QT_PLUGIN_PATH": "C:/other/qt/plugins"}
+    jeditor_native.prepare_environment(environ, package_dir=tmp_path, prefix=str(tmp_path / "no-env"))
+    assert environ["QT_PLUGIN_PATH"] == str(tmp_path / "qt_plugins")
+
+
+def test_a_foreign_plugin_path_is_dropped_when_the_package_has_none(tmp_path: Path) -> None:
+    environ = {"PATH": "", "QT_PLUGIN_PATH": "C:/PySide6/plugins"}
+    jeditor_native.prepare_environment(environ, package_dir=tmp_path, prefix=str(tmp_path))
+    assert "QT_PLUGIN_PATH" not in environ
+
+
+def test_the_environment_tool_folder_goes_first_on_path_once(tmp_path: Path) -> None:
+    scripts = tmp_path / ("Scripts" if os.name == "nt" else "bin")
+    scripts.mkdir()
+    environ = {"PATH": os.pathsep.join(["C:/first", str(scripts), "C:/last"])}
+    jeditor_native.prepare_environment(environ, package_dir=tmp_path, prefix=str(tmp_path))
+    jeditor_native.prepare_environment(environ, package_dir=tmp_path, prefix=str(tmp_path))
+    entries = environ["PATH"].split(os.pathsep)
+    assert entries == [str(scripts), "C:/first", "C:/last"]
+    assert jeditor_native.tool_dirs(str(tmp_path / "missing")) == []
+
+
+@pytest.mark.skipif(not _CORE_BUILT, reason="the C++ module has not been built and installed")
+def test_the_native_module_loads_on_the_stable_abi() -> None:
+    # 在子行程載入，避免 Qt 的 DLL 留在測試行程裡 / Loaded in a child process so Qt's DLLs stay out of this one.
+    code = (
+        "import os, sys\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "import jeditor_native\n"
+        "os.add_dll_directory(str(jeditor_native._PACKAGE_DIR))\n"
+        "from jeditor_native import _core\n"
+        "print(_core.version())\n"
+    )
+    source_root = str(Path(jeditor_native.__file__).parent.parent)
+    result = subprocess.run([sys.executable, "-I", "-c", code, source_root], capture_output=True, text=True,
+                            timeout=60, check=False)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip().count(".") == 2

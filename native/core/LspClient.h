@@ -1,0 +1,89 @@
+#pragma once
+
+#include "core/JsonRpcFraming.h"
+
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QList>
+#include <QObject>
+#include <QProcess>
+#include <QString>
+#include <QStringList>
+
+#include <functional>
+
+namespace je {
+
+/// 透過標準輸入輸出與一個語言伺服器對話的 JSON-RPC 用戶端。
+/// A JSON-RPC client talking to one language server over standard input and output.
+///
+/// Requests and notifications made before the server has answered `initialize` are queued and sent
+/// once it has. Every callback runs on the thread that owns this object.
+class LspClient : public QObject {
+    Q_OBJECT
+
+public:
+    /// 回應的處理函式；error 為空物件表示成功 / A response handler; an empty error means success.
+    using ResponseHandler = std::function<void(const QJsonValue& result, const QJsonObject& error)>;
+
+    enum class SyncKind { None = 0, Full = 1, Incremental = 2 };
+
+    explicit LspClient(QObject* parent = nullptr);
+    ~LspClient() override;
+
+    /// 啟動伺服器並送出 initialize；程式無法啟動時回傳 false。
+    /// Start the server and send initialize; false when the program cannot be started.
+    bool start(const QStringList& command, const QString& rootPath);
+
+    /// 依協定關閉伺服器，逾時就強制結束 / Shut the server down by the protocol, killing it on timeout.
+    void stop();
+
+    bool isRunning() const;
+    bool isReady() const { return ready_; }
+    QString serverName() const { return serverName_; }
+
+    /// 送出請求，回傳請求編號；context 消失後不再呼叫 handler。
+    /// Send a request and return its id; handler is not called once context has been destroyed.
+    int request(const QString& method, const QJsonValue& params, QObject* context, ResponseHandler handler);
+    void notify(const QString& method, const QJsonValue& params);
+    /// 取消請求；之後到達的回應會被忽略 / Cancel a request; a response arriving later is ignored.
+    void cancelRequest(int id);
+
+    const QJsonObject& capabilities() const { return capabilities_; }
+    /// 伺服器是否提供某功能，例如 "hoverProvider" / Whether the server offers a feature, e.g. "hoverProvider".
+    bool supports(const QString& provider) const;
+    SyncKind syncKind() const;
+    /// 補全的觸發字元 / The characters that trigger completion.
+    QStringList completionTriggers() const;
+
+signals:
+    void ready();
+    void diagnosticsPublished(const QString& path, const QJsonArray& diagnostics);
+    void logMessage(const QString& text);
+    void stopped(bool crashed);
+
+private:
+    void send(const QJsonObject& message);
+    void sendNow(const QJsonObject& message);
+    void onReadyRead();
+    void handleMessage(const QJsonObject& message);
+    void handleServerRequest(const QJsonObject& message);
+    void handleNotification(const QJsonObject& message);
+    void onInitialized(const QJsonValue& result);
+    QJsonObject initializeParams() const;
+
+    QProcess* process_ = nullptr;
+    MessageFramer framer_;
+    QHash<int, ResponseHandler> pending_;
+    QList<QJsonObject> queued_;
+    QJsonObject capabilities_;
+    QString rootPath_;
+    QString serverName_;
+    int nextId_ = 1;
+    bool ready_ = false;
+    bool stopping_ = false;
+};
+
+}  // namespace je

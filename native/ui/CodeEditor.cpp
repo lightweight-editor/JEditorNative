@@ -1,0 +1,786 @@
+#include "ui/CodeEditor.h"
+
+#include "core/LanguageServers.h"
+#include "syntax/DocumentMirror.h"
+#include "syntax/SyntaxTree.h"
+#include "syntax/TreeSitterHighlighter.h"
+#include "ui/Theme.h"
+
+#include <QAbstractItemView>
+#include <QCompleter>
+#include <QFile>
+#include <QFileInfo>
+#include <QHelpEvent>
+#include <QKeyEvent>
+#include <QPainter>
+#include <QSaveFile>
+#include <QScrollBar>
+#include <QStringDecoder>
+#include <QStringEncoder>
+#include <QTextBlock>
+#include <QToolTip>
+
+#include <algorithm>
+
+namespace je {
+
+namespace {
+
+constexpr int kBracketScanLimit = 50000;
+constexpr int kLineNumberPadding = 12;
+constexpr int kMinimumDigits = 3;
+constexpr QStringView kOpening = u"([{";
+constexpr QStringView kClosing = u")]}";
+
+class LineNumberArea : public QWidget {
+public:
+    explicit LineNumberArea(CodeEditor* editor) : QWidget(editor), editor_(editor) {}
+    QSize sizeHint() const override { return {editor_->lineNumberAreaWidth(), 0}; }
+
+protected:
+    void paintEvent(QPaintEvent* event) override { editor_->paintLineNumbers(event); }
+
+private:
+    CodeEditor* editor_;
+};
+
+QString leadingWhitespace(const QString& line) {
+    qsizetype index = 0;
+    while (index < line.size() && (line[index] == u' ' || line[index] == u'\t')) {
+        ++index;
+    }
+    return line.left(index);
+}
+
+bool isIdentifierChar(QChar ch) {
+    return ch.isLetterOrNumber() || ch == u'_';
+}
+
+// 選取範圍涵蓋的第一個與最後一個區塊 / The first and last blocks a selection covers.
+std::pair<QTextBlock, QTextBlock> selectedBlocks(const QTextCursor& cursor) {
+    QTextDocument* document = cursor.document();
+    const int start = cursor.selectionStart();
+    int end = cursor.selectionEnd();
+    // 選取結束在行首時，那一行不算在內 / A selection ending at a line start leaves that line out.
+    if (cursor.hasSelection() && end > start && document->findBlock(end).position() == end) {
+        --end;
+    }
+    return {document->findBlock(start), document->findBlock(end)};
+}
+
+QTextEdit::ExtraSelection underline(QTextDocument* document, int start, int end, const QColor& color) {
+    QTextEdit::ExtraSelection selection;
+    selection.cursor = QTextCursor(document);
+    selection.cursor.setPosition(start);
+    selection.cursor.setPosition(end, QTextCursor::KeepAnchor);
+    selection.format.setUnderlineStyle(QTextCharFormat::WaveUnderline);
+    selection.format.setUnderlineColor(color);
+    return selection;
+}
+
+}  // namespace
+
+CodeEditor::CodeEditor(QWidget* parent)
+    : QPlainTextEdit(parent), lineNumberArea_(new LineNumberArea(this)), mirror_(new DocumentMirror(document(), this)) {
+    const Theme& theme = darkTheme();
+    setFont(editorFont());
+    setLineWrapMode(QPlainTextEdit::NoWrap);
+    setTabStopDistance(fontMetrics().horizontalAdvance(u' ') * kIndentWidth);
+    setFrameShape(QFrame::NoFrame);
+    QPalette editorPalette = palette();
+    editorPalette.setColor(QPalette::Base, theme.editorBackground);
+    editorPalette.setColor(QPalette::Text, theme.foreground);
+    setPalette(editorPalette);
+    connect(this, &QPlainTextEdit::blockCountChanged, this, &CodeEditor::updateLineNumberAreaWidth);
+    connect(this, &QPlainTextEdit::updateRequest, this, &CodeEditor::updateLineNumberArea);
+    connect(this, &QPlainTextEdit::cursorPositionChanged, this, [this] {
+        updateBracketMatch();
+        refreshExtraSelections();
+        const QTextCursor cursor = textCursor();
+        emit cursorMoved(cursor.blockNumber(), cursor.positionInBlock());
+    });
+    updateLineNumberAreaWidth();
+    refreshExtraSelections();
+}
+
+CodeEditor::~CodeEditor() = default;
+
+void CodeEditor::setCompleter(QCompleter* completer) {
+    completer_ = completer;
+}
+
+QString CodeEditor::displayName() const {
+    return filePath_.isEmpty() ? tr("untitled") : QFileInfo(filePath_).fileName();
+}
+
+const QString& CodeEditor::currentText() const {
+    return mirror_->text();
+}
+
+bool CodeEditor::loadFile(const QString& path, QString* error) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        if (error != nullptr) {
+            *error = file.errorString();
+        }
+        return false;
+    }
+    QByteArray bytes = file.readAll();
+    hasBom_ = bytes.startsWith("\xEF\xBB\xBF");
+    if (hasBom_) {
+        bytes.remove(0, 3);
+    }
+    QStringDecoder utf8(QStringDecoder::Utf8);
+    QString text = utf8.decode(bytes);
+    encoding_ = QStringConverter::Utf8;
+    if (utf8.hasError()) {
+        QStringDecoder system(QStringDecoder::System);
+        text = system.decode(bytes);
+        encoding_ = QStringConverter::System;
+    }
+    lineEnding_ = text.contains(QStringLiteral("\r\n")) ? QStringLiteral("\r\n") : QStringLiteral("\n");
+    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    text.replace(u'\r', u'\n');
+    filePath_ = QFileInfo(path).absoluteFilePath();
+    languageId_ = languageIdForPath(filePath_);
+    setPlainText(text);
+    document()->setModified(false);
+    setupSyntax();
+    return true;
+}
+
+bool CodeEditor::save(QString* error) {
+    return saveAs(filePath_, error);
+}
+
+bool CodeEditor::saveAs(const QString& path, QString* error) {
+    if (path.isEmpty()) {
+        if (error != nullptr) {
+            *error = tr("No file name");
+        }
+        return false;
+    }
+    QString text = mirror_->text();
+    if (lineEnding_ != QStringLiteral("\n")) {
+        text.replace(u'\n', lineEnding_);
+    }
+    QStringEncoder encoder(encoding_);
+    QByteArray bytes = encoder.encode(text);
+    if (hasBom_) {
+        bytes.prepend("\xEF\xBB\xBF");
+    }
+    // QSaveFile 先寫暫存檔再換上去，存到一半當掉也不會毀掉原檔
+    // QSaveFile writes a temporary file and swaps it in, so a crash mid-save never ruins the original.
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+        if (error != nullptr) {
+            *error = file.errorString();
+        }
+        return false;
+    }
+    const bool renamed = QFileInfo(path).absoluteFilePath() != filePath_;
+    filePath_ = QFileInfo(path).absoluteFilePath();
+    if (renamed) {
+        languageId_ = languageIdForPath(filePath_);
+        setupSyntax();
+    }
+    document()->setModified(false);
+    emit saved(filePath_);
+    return true;
+}
+
+void CodeEditor::setLanguage(const QString& languageId) {
+    languageId_ = languageId;
+    setupSyntax();
+}
+
+void CodeEditor::setupSyntax() {
+    delete highlighter_;
+    highlighter_ = nullptr;
+    delete syntaxTree_;
+    syntaxTree_ = nullptr;
+    const TSLanguage* grammar = grammarFor(languageId_);
+    const HighlightQuery* query = highlightQueryFor(languageId_);
+    if (grammar == nullptr || query == nullptr) {
+        return;
+    }
+    syntaxTree_ = new SyntaxTree(mirror_, grammar, this);
+    highlighter_ = new TreeSitterHighlighter(document(), syntaxTree_, query, darkTheme().tokens);
+}
+
+int CodeEditor::positionAt(const LspPosition& position) const {
+    const QTextBlock block = document()->findBlockByNumber(position.line);
+    if (!block.isValid()) {
+        return document()->characterCount() - 1;
+    }
+    return block.position() + std::clamp(position.character, 0, block.length() - 1);
+}
+
+LspPosition CodeEditor::lspPosition(int position) const {
+    const QTextBlock block = document()->findBlock(position);
+    return {block.blockNumber(), position - block.position()};
+}
+
+void CodeEditor::goTo(const LspPosition& position) {
+    QTextCursor cursor = textCursor();
+    cursor.setPosition(positionAt(position));
+    setTextCursor(cursor);
+    centerCursor();
+    setFocus();
+}
+
+int CodeEditor::identifierStart(int position) const {
+    const QString& text = mirror_->text();
+    int start = std::min(position, static_cast<int>(text.size()));
+    while (start > 0 && isIdentifierChar(text[start - 1])) {
+        --start;
+    }
+    return start;
+}
+
+QString CodeEditor::wordAt(const QTextCursor& cursor) const {
+    const QString& text = mirror_->text();
+    const int position = cursor.position();
+    const int start = identifierStart(position);
+    int end = position;
+    while (end < text.size() && isIdentifierChar(text[end])) {
+        ++end;
+    }
+    return text.mid(start, end - start);
+}
+
+void CodeEditor::applyTextEdits(QList<LspTextEdit> edits) {
+    // 從後往前套用，前面的位置才不會被後面的編輯推移
+    // Apply from the end backwards so earlier positions are not shifted by later edits.
+    std::stable_sort(edits.begin(), edits.end(), [](const LspTextEdit& left, const LspTextEdit& right) {
+        if (left.range.start.line != right.range.start.line) {
+            return left.range.start.line > right.range.start.line;
+        }
+        return left.range.start.character > right.range.start.character;
+    });
+    QTextCursor cursor(document());
+    cursor.beginEditBlock();
+    for (const LspTextEdit& edit : edits) {
+        cursor.setPosition(positionAt(edit.range.start));
+        cursor.setPosition(positionAt(edit.range.end), QTextCursor::KeepAnchor);
+        cursor.insertText(edit.newText);
+    }
+    cursor.endEditBlock();
+}
+
+void CodeEditor::replaceAllText(const QString& text) {
+    if (text == mirror_->text()) {
+        return;
+    }
+    const int line = textCursor().blockNumber();
+    const int scroll = verticalScrollBar()->value();
+    QTextCursor cursor(document());
+    cursor.beginEditBlock();
+    cursor.select(QTextCursor::Document);
+    cursor.insertText(text);
+    cursor.endEditBlock();
+    goTo({line, 0});
+    verticalScrollBar()->setValue(scroll);
+}
+
+void CodeEditor::setDiagnostics(const QList<Diagnostic>& diagnostics) {
+    diagnostics_ = diagnostics;
+    diagnosticSelections_.clear();
+    const Theme& theme = darkTheme();
+    for (const Diagnostic& diagnostic : diagnostics_) {
+        const int start = positionAt(diagnostic.range.start);
+        int end = positionAt(diagnostic.range.end);
+        if (end <= start) {
+            // 空範圍至少畫一個字元，否則看不到 / An empty range still underlines one character.
+            end = std::min(start + 1, document()->characterCount() - 1);
+        }
+        const QColor color = diagnostic.severity == DiagnosticSeverity::Error     ? theme.errorUnderline
+                             : diagnostic.severity == DiagnosticSeverity::Warning ? theme.warningUnderline
+                                                                                  : theme.infoUnderline;
+        diagnosticSelections_.append(underline(document(), start, end, color));
+    }
+    refreshExtraSelections();
+}
+
+void CodeEditor::setSearchMatches(const QList<QTextCursor>& matches) {
+    searchSelections_.clear();
+    for (const QTextCursor& match : matches) {
+        QTextEdit::ExtraSelection selection;
+        selection.cursor = match;
+        selection.format.setBackground(darkTheme().searchHit);
+        searchSelections_.append(selection);
+    }
+    refreshExtraSelections();
+}
+
+const Diagnostic* CodeEditor::diagnosticAt(int position) const {
+    for (const Diagnostic& diagnostic : diagnostics_) {
+        const int start = positionAt(diagnostic.range.start);
+        const int end = std::max(positionAt(diagnostic.range.end), start + 1);
+        if (position >= start && position <= end) {
+            return &diagnostic;
+        }
+    }
+    return nullptr;
+}
+
+void CodeEditor::refreshExtraSelections() {
+    QList<QTextEdit::ExtraSelection> selections;
+    QTextEdit::ExtraSelection currentLine;
+    currentLine.format.setBackground(darkTheme().currentLine);
+    currentLine.format.setProperty(QTextFormat::FullWidthSelection, true);
+    currentLine.cursor = textCursor();
+    currentLine.cursor.clearSelection();
+    selections.append(currentLine);
+    selections.append(searchSelections_);
+    selections.append(bracketSelections_);
+    selections.append(diagnosticSelections_);
+    setExtraSelections(selections);
+}
+
+void CodeEditor::updateBracketMatch() {
+    bracketSelections_.clear();
+    const QString& text = mirror_->text();
+    const int position = textCursor().position();
+    // 先看游標後面的字元，再看前面的 / The character after the cursor first, then the one before.
+    int at = -1;
+    if (position < text.size() && (kOpening.contains(text[position]) || kClosing.contains(text[position]))) {
+        at = position;
+    } else if (position > 0 && (kOpening.contains(text[position - 1]) || kClosing.contains(text[position - 1]))) {
+        at = position - 1;
+    }
+    if (at < 0) {
+        return;
+    }
+    const QChar bracket = text[at];
+    const bool forward = kOpening.contains(bracket);
+    const QChar partner = forward ? kClosing[kOpening.indexOf(bracket)] : kOpening[kClosing.indexOf(bracket)];
+    int depth = 0;
+    const int step = forward ? 1 : -1;
+    const int limit = forward ? std::min<int>(static_cast<int>(text.size()), at + kBracketScanLimit)
+                              : std::max(-1, at - kBracketScanLimit);
+    for (int i = at; i != limit; i += step) {
+        if (text[i] == bracket) {
+            ++depth;
+        } else if (text[i] == partner && --depth == 0) {
+            for (const int index : {at, i}) {
+                QTextEdit::ExtraSelection selection;
+                selection.cursor = QTextCursor(document());
+                selection.cursor.setPosition(index);
+                selection.cursor.setPosition(index + 1, QTextCursor::KeepAnchor);
+                selection.format.setBackground(darkTheme().matchingBracket);
+                bracketSelections_.append(selection);
+            }
+            return;
+        }
+    }
+}
+
+int CodeEditor::lineNumberAreaWidth() const {
+    const int digits = std::max(kMinimumDigits, static_cast<int>(QString::number(blockCount()).size()));
+    return kLineNumberPadding * 2 + fontMetrics().horizontalAdvance(u'9') * digits;
+}
+
+void CodeEditor::updateLineNumberAreaWidth() {
+    setViewportMargins(lineNumberAreaWidth(), 0, 0, 0);
+}
+
+void CodeEditor::updateLineNumberArea(const QRect& rect, int dy) {
+    if (dy != 0) {
+        lineNumberArea_->scroll(0, dy);
+    } else {
+        lineNumberArea_->update(0, rect.y(), lineNumberArea_->width(), rect.height());
+    }
+    if (rect.contains(viewport()->rect())) {
+        updateLineNumberAreaWidth();
+    }
+}
+
+void CodeEditor::resizeEvent(QResizeEvent* event) {
+    QPlainTextEdit::resizeEvent(event);
+    const QRect area = contentsRect();
+    lineNumberArea_->setGeometry(QRect(area.left(), area.top(), lineNumberAreaWidth(), area.height()));
+}
+
+void CodeEditor::paintLineNumbers(QPaintEvent* event) {
+    const Theme& theme = darkTheme();
+    QPainter painter(lineNumberArea_);
+    painter.fillRect(event->rect(), theme.gutterBackground);
+    painter.setFont(font());
+    const int currentBlock = textCursor().blockNumber();
+    QTextBlock block = firstVisibleBlock();
+    int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
+    int bottom = top + qRound(blockBoundingRect(block).height());
+    const int width = lineNumberArea_->width() - kLineNumberPadding;
+    while (block.isValid() && top <= event->rect().bottom()) {
+        if (block.isVisible() && bottom >= event->rect().top()) {
+            painter.setPen(block.blockNumber() == currentBlock ? theme.lineNumberCurrent : theme.lineNumber);
+            painter.drawText(0, top, width, fontMetrics().height(), Qt::AlignRight,
+                             QString::number(block.blockNumber() + 1));
+        }
+        block = block.next();
+        top = bottom;
+        bottom = top + qRound(blockBoundingRect(block).height());
+    }
+}
+
+QString CodeEditor::commentPrefix() const {
+    if (languageId_ == "python" || languageId_ == "toml" || languageId_.isEmpty()) {
+        return QStringLiteral("#");
+    }
+    if (languageId_ == "lua") {
+        return QStringLiteral("--");
+    }
+    if (languageId_ == "json" || languageId_ == "markdown") {
+        return {};
+    }
+    return QStringLiteral("//");
+}
+
+void CodeEditor::toggleComment() {
+    const QString prefix = commentPrefix();
+    if (prefix.isEmpty()) {
+        return;
+    }
+    QTextCursor cursor = textCursor();
+    const auto [first, last] = selectedBlocks(cursor);
+    // 所有非空行都已註解時取消註解，否則在最小縮排處加上註解
+    // Uncomment when every non-empty line is commented; otherwise comment at the smallest indentation.
+    bool allCommented = true;
+    qsizetype indent = -1;
+    for (QTextBlock block = first;; block = block.next()) {
+        const QString line = block.text();
+        if (!line.trimmed().isEmpty()) {
+            const QString lead = leadingWhitespace(line);
+            indent = indent < 0 ? lead.size() : std::min(indent, lead.size());
+            allCommented = allCommented && line.mid(lead.size()).startsWith(prefix);
+        }
+        if (block == last) {
+            break;
+        }
+    }
+    if (indent < 0) {
+        return;
+    }
+    cursor.beginEditBlock();
+    for (QTextBlock block = first;; block = block.next()) {
+        const QString line = block.text();
+        if (!line.trimmed().isEmpty()) {
+            QTextCursor edit(block);
+            if (allCommented) {
+                const qsizetype at = leadingWhitespace(line).size();
+                const qsizetype length = prefix.size() + (line.mid(at + prefix.size()).startsWith(u' ') ? 1 : 0);
+                edit.setPosition(block.position() + static_cast<int>(at));
+                edit.setPosition(block.position() + static_cast<int>(at + length), QTextCursor::KeepAnchor);
+                edit.removeSelectedText();
+            } else {
+                edit.setPosition(block.position() + static_cast<int>(indent));
+                edit.insertText(prefix + u' ');
+            }
+        }
+        if (block == last) {
+            break;
+        }
+    }
+    cursor.endEditBlock();
+}
+
+void CodeEditor::duplicateLine() {
+    QTextCursor cursor = textCursor();
+    cursor.beginEditBlock();
+    if (cursor.hasSelection()) {
+        const QString selected = cursor.selectedText();
+        const int end = cursor.selectionEnd();
+        cursor.setPosition(end);
+        cursor.insertText(selected);
+    } else {
+        const QTextBlock block = cursor.block();
+        const int column = cursor.positionInBlock();
+        cursor.movePosition(QTextCursor::EndOfBlock);
+        cursor.insertText(u'\n' + block.text());
+        cursor.setPosition(cursor.block().position() + column);
+        setTextCursor(cursor);
+    }
+    cursor.endEditBlock();
+}
+
+void CodeEditor::deleteLines() {
+    QTextCursor cursor = textCursor();
+    const auto [first, last] = selectedBlocks(cursor);
+    cursor.beginEditBlock();
+    cursor.setPosition(first.position());
+    if (last.next().isValid()) {
+        cursor.setPosition(last.next().position(), QTextCursor::KeepAnchor);
+    } else {
+        // 最後一行：連同前面的換行一起刪 / The last line: take the line break before it too.
+        if (first.previous().isValid()) {
+            cursor.setPosition(first.previous().position() + first.previous().length() - 1);
+        }
+        cursor.setPosition(last.position() + last.length() - 1, QTextCursor::KeepAnchor);
+    }
+    cursor.removeSelectedText();
+    cursor.endEditBlock();
+}
+
+void CodeEditor::moveLines(int direction) {
+    QTextCursor cursor = textCursor();
+    const auto [first, last] = selectedBlocks(cursor);
+    const QTextBlock neighbour = direction < 0 ? first.previous() : last.next();
+    if (!neighbour.isValid()) {
+        return;
+    }
+    const int anchorOffset = cursor.anchor() - first.position();
+    const int positionOffset = cursor.position() - first.position();
+    QStringList lines;
+    for (QTextBlock block = first;; block = block.next()) {
+        lines.append(block.text());
+        if (block == last) {
+            break;
+        }
+    }
+    const QString moved = lines.join(u'\n');
+    // 編輯之後區塊物件可能失效，所以先記下位置與文字
+    // Block handles may go stale once edited, so positions and text are taken first.
+    const QString neighbourText = neighbour.text();
+    const QTextBlock top = direction < 0 ? neighbour : first;
+    const QTextBlock bottom = direction < 0 ? last : neighbour;
+    const int topPosition = top.position();
+    const int bottomEnd = bottom.position() + bottom.length() - 1;
+    QTextCursor edit(document());
+    edit.beginEditBlock();
+    edit.setPosition(topPosition);
+    edit.setPosition(bottomEnd, QTextCursor::KeepAnchor);
+    edit.insertText(direction < 0 ? moved + u'\n' + neighbourText : neighbourText + u'\n' + moved);
+    edit.endEditBlock();
+    const int newFirst = direction < 0 ? topPosition : topPosition + static_cast<int>(neighbourText.size()) + 1;
+    QTextCursor restored(document());
+    restored.setPosition(newFirst + anchorOffset);
+    restored.setPosition(newFirst + positionOffset, QTextCursor::KeepAnchor);
+    setTextCursor(restored);
+}
+
+void CodeEditor::insertNewline() {
+    QTextCursor cursor = textCursor();
+    const QString line = cursor.block().text();
+    const QString before = line.left(cursor.positionInBlock());
+    QString indent = leadingWhitespace(line);
+    if (indent.size() > before.size()) {
+        indent = before;
+    }
+    const QString trimmed = before.trimmed();
+    const QString opener = trimmed.isEmpty() ? QString() : trimmed.right(1);
+    const bool opensBlock = opener == u":" || kOpening.contains(opener);
+    const QChar next = cursor.positionInBlock() < line.size() ? line[cursor.positionInBlock()] : QChar();
+    cursor.beginEditBlock();
+    cursor.removeSelectedText();
+    if (opensBlock && kOpening.contains(opener) && kClosing.indexOf(next) == kOpening.indexOf(opener[0])) {
+        // 在一對括號之間換行：括號各佔一行，游標在中間縮排的那一行
+        // Enter between a pair of brackets: each bracket on its own line, the cursor indented in between.
+        cursor.insertText(u'\n' + indent + QString(kIndentWidth, u' ') + u'\n' + indent);
+        cursor.movePosition(QTextCursor::Up);
+        cursor.movePosition(QTextCursor::EndOfBlock);
+    } else {
+        if (opensBlock) {
+            indent += QString(kIndentWidth, u' ');
+        } else if (languageId_ == "python") {
+            static const QStringList dedenters = {"return", "pass", "raise", "break", "continue"};
+            const QString firstWord = trimmed.section(u' ', 0, 0);
+            if (dedenters.contains(firstWord) && indent.size() >= kIndentWidth) {
+                indent.chop(kIndentWidth);
+            }
+        }
+        cursor.insertText(u'\n' + indent);
+    }
+    cursor.endEditBlock();
+    setTextCursor(cursor);
+    ensureCursorVisible();
+}
+
+void CodeEditor::indentSelection(int direction) {
+    QTextCursor cursor = textCursor();
+    const auto [first, last] = selectedBlocks(cursor);
+    cursor.beginEditBlock();
+    for (QTextBlock block = first;; block = block.next()) {
+        QTextCursor edit(block);
+        if (direction > 0) {
+            edit.insertText(QString(kIndentWidth, u' '));
+        } else {
+            const qsizetype remove = std::min<qsizetype>(kIndentWidth, leadingWhitespace(block.text()).size());
+            edit.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, static_cast<int>(remove));
+            edit.removeSelectedText();
+        }
+        if (block == last) {
+            break;
+        }
+    }
+    cursor.endEditBlock();
+}
+
+bool CodeEditor::smartBackspace() {
+    QTextCursor cursor = textCursor();
+    if (cursor.hasSelection()) {
+        return false;
+    }
+    const QString line = cursor.block().text();
+    const int column = cursor.positionInBlock();
+    const QString& text = mirror_->text();
+    const int position = cursor.position();
+    // 刪掉一對空括號或引號的左半邊時，右半邊一起刪
+    // Deleting the left half of an empty pair removes the right half too.
+    if (position > 0 && position < text.size()) {
+        const QChar left = text[position - 1];
+        const QChar right = text[position];
+        const qsizetype opening = kOpening.indexOf(left);
+        if ((opening >= 0 && kClosing[opening] == right) || ((left == u'"' || left == u'\'') && left == right)) {
+            cursor.beginEditBlock();
+            cursor.deletePreviousChar();
+            cursor.deleteChar();
+            cursor.endEditBlock();
+            return true;
+        }
+    }
+    // 在縮排裡按退格，一次退到上一個縮排位置 / In indentation, backspace goes back a whole indent step.
+    if (column > 0 && line.left(column).trimmed().isEmpty()) {
+        const int remove = column % kIndentWidth == 0 ? kIndentWidth : column % kIndentWidth;
+        cursor.movePosition(QTextCursor::Left, QTextCursor::KeepAnchor, remove);
+        cursor.removeSelectedText();
+        return true;
+    }
+    return false;
+}
+
+void CodeEditor::smartHome(bool select) {
+    QTextCursor cursor = textCursor();
+    const int indent = static_cast<int>(leadingWhitespace(cursor.block().text()).size());
+    const int target = cursor.positionInBlock() == indent ? 0 : indent;
+    cursor.setPosition(cursor.block().position() + target, select ? QTextCursor::KeepAnchor : QTextCursor::MoveAnchor);
+    setTextCursor(cursor);
+}
+
+bool CodeEditor::handleAutoPair(const QString& text) {
+    if (text.size() != 1) {
+        return false;
+    }
+    const QChar ch = text[0];
+    QTextCursor cursor = textCursor();
+    const QString& content = mirror_->text();
+    const int position = cursor.position();
+    const QChar next = position < content.size() ? content[position] : QChar();
+    // 打的是右括號或引號，而它剛好就在游標後面：直接跳過
+    // Typing a closing bracket or quote that is already right after the cursor: step over it.
+    if ((kClosing.contains(ch) || ch == u'"' || ch == u'\'') && next == ch && !cursor.hasSelection()) {
+        cursor.movePosition(QTextCursor::Right);
+        setTextCursor(cursor);
+        return true;
+    }
+    const qsizetype opening = kOpening.indexOf(ch);
+    const bool quote = ch == u'"' || ch == u'\'';
+    if (opening < 0 && !quote) {
+        return false;
+    }
+    const bool nextAllowsPair = next.isNull() || next.isSpace() || kClosing.contains(next) || next == u',' || next == u':';
+    const QChar previous = position > 0 ? content[position - 1] : QChar();
+    if (!nextAllowsPair || (quote && isIdentifierChar(previous))) {
+        return false;
+    }
+    const QChar closing = quote ? ch : kClosing[opening];
+    cursor.beginEditBlock();
+    if (cursor.hasSelection()) {
+        const QString selected = cursor.selectedText();
+        cursor.insertText(ch + selected + closing);
+    } else {
+        cursor.insertText(QString(ch) + closing);
+        cursor.movePosition(QTextCursor::Left);
+    }
+    cursor.endEditBlock();
+    setTextCursor(cursor);
+    return true;
+}
+
+bool CodeEditor::handleSpecialKey(QKeyEvent* event) {
+    const Qt::KeyboardModifiers modifiers = event->modifiers() & ~Qt::KeypadModifier;
+    const int key = event->key();
+    if (key == Qt::Key_Space && modifiers == Qt::ControlModifier) {
+        emit completionShortcut();
+        return true;
+    }
+    // Ctrl+Y 在 Qt 的文字元件裡是「重做」，這裡照 PyCharm 改成刪除整行
+    // Ctrl+Y is Redo in Qt's text widgets; here it deletes the line, as in PyCharm.
+    if (key == Qt::Key_Y && modifiers == Qt::ControlModifier) {
+        deleteLines();
+        return true;
+    }
+    if ((key == Qt::Key_Return || key == Qt::Key_Enter) && (modifiers == Qt::NoModifier || modifiers == Qt::ShiftModifier)) {
+        insertNewline();
+        return true;
+    }
+    if (key == Qt::Key_Tab && modifiers == Qt::NoModifier) {
+        const QTextCursor cursor = textCursor();
+        if (cursor.hasSelection() && cursor.document()->findBlock(cursor.selectionStart()) != cursor.document()->findBlock(cursor.selectionEnd())) {
+            indentSelection(1);
+        } else {
+            const int column = cursor.positionInBlock();
+            insertPlainText(QString(kIndentWidth - column % kIndentWidth, u' '));
+        }
+        return true;
+    }
+    if (key == Qt::Key_Backtab) {
+        indentSelection(-1);
+        return true;
+    }
+    if (key == Qt::Key_Backspace && modifiers == Qt::NoModifier) {
+        return smartBackspace();
+    }
+    if (key == Qt::Key_Home && (modifiers == Qt::NoModifier || modifiers == Qt::ShiftModifier)) {
+        smartHome(modifiers == Qt::ShiftModifier);
+        return true;
+    }
+    if (modifiers == Qt::NoModifier || modifiers == Qt::ShiftModifier) {
+        return handleAutoPair(event->text());
+    }
+    return false;
+}
+
+void CodeEditor::keyPressEvent(QKeyEvent* event) {
+    const int key = event->key();
+    const bool popupVisible = completer_ != nullptr && completer_->popup()->isVisible();
+    if (popupVisible && (key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Escape || key == Qt::Key_Tab
+                         || key == Qt::Key_Backtab)) {
+        // 交給補全清單處理 / Left for the completion list to handle.
+        event->ignore();
+        return;
+    }
+    if (!handleSpecialKey(event)) {
+        QPlainTextEdit::keyPressEvent(event);
+    }
+    const QString text = event->text();
+    if (key == Qt::Key_Backspace) {
+        emit typed(QStringLiteral("\b"));
+    } else if (!text.isEmpty() && text[0].isPrint()) {
+        emit typed(text);
+    }
+}
+
+void CodeEditor::mouseReleaseEvent(QMouseEvent* event) {
+    QPlainTextEdit::mouseReleaseEvent(event);
+    if (event->button() == Qt::LeftButton && (event->modifiers() & Qt::ControlModifier) != 0 && !textCursor().hasSelection()) {
+        emit definitionRequested(cursorForPosition(event->position().toPoint()).position());
+    }
+}
+
+bool CodeEditor::viewportEvent(QEvent* event) {
+    if (event->type() == QEvent::ToolTip) {
+        auto* help = static_cast<QHelpEvent*>(event);
+        const int position = cursorForPosition(help->pos()).position();
+        if (const Diagnostic* diagnostic = diagnosticAt(position)) {
+            const QString source = diagnostic->source.isEmpty() ? QString() : QStringLiteral("[%1] ").arg(diagnostic->source);
+            QToolTip::showText(help->globalPos(), source + diagnostic->message, this);
+        } else {
+            emit hoverRequested(position, help->globalPos());
+        }
+        return true;
+    }
+    return QPlainTextEdit::viewportEvent(event);
+}
+
+}  // namespace je

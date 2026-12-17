@@ -1,0 +1,93 @@
+#include "core/FileIndex.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QSet>
+#include <QtConcurrent/QtConcurrentRun>
+
+namespace je {
+
+bool isIgnoredDirectory(const QString& name) {
+    static const QSet<QString> ignored = {
+        ".git", ".hg", ".svn", ".venv", "venv", "env", "node_modules", "__pycache__",
+        ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox", ".nox", ".idea", ".vs",
+        ".vscode", "build", "dist", ".eggs", ".cache",
+    };
+    return ignored.contains(name) || name.endsWith(".egg-info");
+}
+
+QStringList scanProjectFiles(const QString& root, int limit, const std::atomic_bool* cancel) {
+    QStringList result;
+    const QDir rootDir(root);
+    if (root.isEmpty() || !rootDir.exists()) {
+        return result;
+    }
+    // 自己走目錄而不用 QDirIterator，才能整棵略過被忽略的資料夾
+    // Walk by hand instead of QDirIterator so an ignored folder is skipped as a whole.
+    QStringList pending = {rootDir.absolutePath()};
+    while (!pending.isEmpty() && result.size() < limit) {
+        if (cancel != nullptr && cancel->load()) {
+            return {};
+        }
+        const QDir dir(pending.takeLast());
+        const QFileInfoList entries =
+            dir.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden, QDir::Name);
+        for (const QFileInfo& entry : entries) {
+            if (entry.isSymLink()) {
+                continue;
+            }
+            if (entry.isDir()) {
+                if (!isIgnoredDirectory(entry.fileName())) {
+                    pending.append(entry.absoluteFilePath());
+                }
+                continue;
+            }
+            result.append(rootDir.relativeFilePath(entry.absoluteFilePath()));
+            if (result.size() >= limit) {
+                break;
+            }
+        }
+    }
+    result.sort(Qt::CaseInsensitive);
+    return result;
+}
+
+FileIndex::FileIndex(QObject* parent) : QObject(parent) {}
+
+FileIndex::~FileIndex() {
+    cancelRunning();
+}
+
+void FileIndex::cancelRunning() {
+    if (cancel_) {
+        cancel_->store(true);
+    }
+    if (watcher_ != nullptr) {
+        watcher_->disconnect(this);
+        // 等背景掃描結束，避免它在物件消失後還在跑
+        // Wait for the scan so it never outlives this object.
+        watcher_->waitForFinished();
+        watcher_->deleteLater();
+        watcher_ = nullptr;
+    }
+}
+
+void FileIndex::rebuild(const QString& root) {
+    cancelRunning();
+    root_ = root;
+    ready_ = false;
+    files_.clear();
+    cancel_ = std::make_shared<std::atomic_bool>(false);
+    watcher_ = new QFutureWatcher<QStringList>(this);
+    connect(watcher_, &QFutureWatcher<QStringList>::finished, this, [this] {
+        files_ = watcher_->result();
+        ready_ = true;
+        watcher_->deleteLater();
+        watcher_ = nullptr;
+        emit ready();
+    });
+    const std::shared_ptr<std::atomic_bool> cancel = cancel_;
+    watcher_->setFuture(QtConcurrent::run([root, cancel] { return scanProjectFiles(root, kFileLimit, cancel.get()); }));
+}
+
+}  // namespace je
