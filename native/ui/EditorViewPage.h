@@ -4,6 +4,7 @@
 #include "ui/SettingsPage.h"
 
 class QCheckBox;
+class QFormLayout;
 class QLineEdit;
 class QSpinBox;
 
@@ -23,7 +24,7 @@ public:
     void apply() override;
 
 private:
-    QCheckBox* addCheck(const QString& text, bool checked);
+    QCheckBox* addCheck(QFormLayout* layout, const QString& text, bool checked);
 
     EditorDecorations* decorations_;
     QSpinBox* rightMargin_;
@@ -41,6 +42,7 @@ private:
     QCheckBox* runGutter_ = nullptr;
     QCheckBox* spelling_ = nullptr;
     QCheckBox* injections_ = nullptr;
+    QCheckBox* codeVision_ = nullptr;
     QLineEdit* acceptedWords_ = nullptr;
 };
 

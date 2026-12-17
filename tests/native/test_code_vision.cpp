@@ -2,17 +2,29 @@
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/CodeVisionLayout.h"
+#include "ui/CodeVision.h"
+#include "ui/EditorAssist.h"
 #include "ui/EditorDecorations.h"
 #include "ui/EditorLsp.h"
 #include "ui/LspManager.h"
 
 #include <QFile>
+#include <QMenu>
+#include <QMouseEvent>
 #include <QScrollBar>
 #include <QTemporaryDir>
 #include <QTextBlock>
 #include <QtTest>
 
 namespace {
+
+void activateLink(je::CodeEditor* editor, const QRect& rect) {
+    const auto center = rect.center();
+    QMouseEvent press(QEvent::MouseButtonPress, center, center, Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+    QMouseEvent release(QEvent::MouseButtonRelease, center, center, Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(editor->viewport(), &press);
+    QCoreApplication::sendEvent(editor->viewport(), &release);
+}
 
 void checkCursor(je::CodeEditor* editor, int line) {
     const auto block = editor->document()->findBlockByNumber(line);
@@ -132,6 +144,7 @@ private slots:
         const int next = lsp->requestUsageCount(4, &editor, count);
         lsp->cancelUsageCount(next, generation);
         QTRY_COMPARE_WITH_TIMEOUT(received, 2, 5000);
+        verifyLinks(&editor, &settings);
         QSignalSpy stopped(replacement, &je::LspClient::stopped);
         replacement->stop();
         QTRY_COMPARE_WITH_TIMEOUT(stopped.count(), 1, 5000);
@@ -156,6 +169,45 @@ private slots:
     }
 
 private:
+    void verifyLinks(je::CodeEditor* editor, je::EditorDecorations* settings) {
+        QTRY_VERIFY_WITH_TIMEOUT(editor->findChild<je::CodeVision*>(), 3000);
+        auto* vision = editor->findChild<je::CodeVision*>();
+        QTRY_COMPARE_WITH_TIMEOUT(vision->count(0).value_or(-1), 2, 5000);
+        const auto rect = vision->linkRect(editor, 0);
+        QVERIFY(!rect.isEmpty());
+        QVERIFY(rect.bottom() < editor->cursorRect(QTextCursor(editor->document()->firstBlock())).top());
+        QSignalSpy usages(settings, &je::EditorDecorations::findUsagesRequested);
+        activateLink(editor, rect);
+        QCOMPARE(usages.count(), 1);
+        QCOMPARE(editor->textCursor().position(), 4);
+        QMenu menu;
+        je::EditorAssist::forView(editor)->addActions(menu, editor, 4);
+        QVERIFY(!menu.actions().isEmpty());
+        QVERIFY(menu.actions().constFirst()->text().contains("2"));
+        menu.actions().constFirst()->trigger();
+        QCOMPARE(usages.count(), 2);
+        auto* other = new je::CodeEditor(editor, nullptr);
+        settings->attach(other, nullptr);
+        other->show();
+        QTRY_VERIFY(!vision->linkRect(other, 0).isEmpty());
+        activateLink(other, vision->linkRect(other, 0));
+        QCOMPARE(usages.count(), 3);
+        QCOMPARE(usages.last().first().value<je::CodeEditor*>(), other);
+        editor->hide();
+        other->appendPlainText("greet('third')");
+        QVERIFY(!vision->count(0));
+        menu.actions().constFirst()->trigger();
+        QCOMPARE(usages.count(), 3);
+        QTRY_COMPARE_WITH_TIMEOUT(vision->count(0).value_or(-1), 3, 5000);
+        auto options = settings->options();
+        options.codeVision = false;
+        settings->setOptions(options);
+        QVERIFY(!vision->count(0));
+        QVERIFY(vision->linkRect(other, 0).isEmpty());
+        other->cursorRect(QTextCursor(other->document()->firstBlock()));
+        QCOMPARE(other->document()->firstBlock().layout()->lineAt(0).position().y(), 0);
+    }
+
     QTemporaryDir settings_;
 };
 

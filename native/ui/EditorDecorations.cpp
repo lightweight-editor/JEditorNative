@@ -157,6 +157,7 @@ EditorDecor* EditorDecorations::attach(CodeEditor* editor, EditorLsp* lsp) {
     auto* assist = EditorAssist::forView(editor);
     if (!assist) {
         assist = new EditorAssist(editor->isSecondaryView() ? editor->primaryEditor() : editor);
+        connect(assist, &EditorAssist::findUsagesRequested, this, &EditorDecorations::findUsagesRequested);
         connect(this, &EditorDecorations::optionsChanged, assist, [this, assist] { assist->configure(options_); });
         connect(assist, &EditorAssist::wordAccepted, this, [this](const QString& word) {
             if (!options_.acceptedWords.contains(word)) {

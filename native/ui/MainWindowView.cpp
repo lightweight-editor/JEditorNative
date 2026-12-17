@@ -14,6 +14,7 @@
 #include "ui/EditorSplit.h"
 #include "ui/ProjectView.h"
 #include "ui/QuickOpenDialog.h"
+#include "ui/UsagePanel.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -60,6 +61,9 @@ void MainWindow::createEditorViewFeatures() {
     RunGutter::Hooks hooks;
     hooks.run = [this](const RunConfig& config, bool debug) { debug ? debugConfig(config) : runConfig(config); };
     decorations_ = new EditorDecorations(hooks, this);
+    connect(decorations_, &EditorDecorations::findUsagesRequested, this, [this](CodeEditor* view) {
+        usages_->find(view, view->findChild<EditorLsp*>(QString(), Qt::FindDirectChildrenOnly), false);
+    });
     split_ = new EditorSplitGroups(tabs_, [this](CodeEditor* view) { setupSplitView(view); }, centralWidget());
     // 分割器取代主要分頁群組在版面裡的位置 / The splitter takes the main tab group's place in the layout.
     static_cast<QVBoxLayout*>(centralWidget()->layout())->insertWidget(0, split_->splitter(), 1);
@@ -119,6 +123,7 @@ void MainWindow::addEditorViewActions(QMenu* view) {
     toggle(tr("Run Markers in Gutter"), &EditorViewOptions::runGutter);
     toggle(tr("Check Spelling"), &EditorViewOptions::spelling);
     toggle(tr("Language Injection"), &EditorViewOptions::injections);
+    toggle(tr("Code Vision: Python Usages"), &EditorViewOptions::codeVision);
     addEditorViewNavigation(view);
 }
 

@@ -8,6 +8,8 @@
 #include <QLineEdit>
 #include <QSpinBox>
 #include <QStringList>
+#include <QTabWidget>
+#include <QVBoxLayout>
 
 namespace je {
 
@@ -22,7 +24,14 @@ EditorViewPage::EditorViewPage(EditorDecorations* decorations, QWidget* parent)
     : SettingsPage(parent), decorations_(decorations), rightMargin_(new QSpinBox(this)), guides_(new QLineEdit(this)),
       stickyLimit_(new QSpinBox(this)) {
     const EditorViewOptions& options = decorations_->options();
-    auto* layout = new QFormLayout(this);
+    auto* tabs = new QTabWidget(this);
+    auto* appearance = new QWidget(tabs);
+    auto* insight = new QWidget(tabs);
+    tabs->addTab(appearance, tr("Appearance"));
+    tabs->addTab(insight, tr("Code Insight"));
+    auto* root = new QVBoxLayout(this);
+    root->addWidget(tabs);
+    auto* layout = new QFormLayout(appearance);
     rightMargin_->setRange(0, kMaxMargin);
     rightMargin_->setSpecialValueText(tr("Off"));
     rightMargin_->setValue(options.rightMargin);
@@ -36,28 +45,30 @@ EditorViewPage::EditorViewPage(EditorDecorations* decorations, QWidget* parent)
     stickyLimit_->setValue(options.stickyLineLimit);
     layout->addRow(tr("Hard wrap at (right margin):"), rightMargin_);
     layout->addRow(tr("Visual guides:"), guides_);
-    whitespace_ = addCheck(tr("Show whitespaces"), options.showWhitespace);
-    lineNumbers_ = addCheck(tr("Show line numbers"), options.showLineNumbers);
-    indentGuides_ = addCheck(tr("Show indent guides"), options.indentGuides);
-    separators_ = addCheck(tr("Show method separators"), options.methodSeparators);
-    breadcrumbs_ = addCheck(tr("Show breadcrumbs"), options.breadcrumbs);
-    sticky_ = addCheck(tr("Show sticky lines while scrolling"), options.stickyLines);
+    whitespace_ = addCheck(layout, tr("Show whitespaces"), options.showWhitespace);
+    lineNumbers_ = addCheck(layout, tr("Show line numbers"), options.showLineNumbers);
+    indentGuides_ = addCheck(layout, tr("Show indent guides"), options.indentGuides);
+    separators_ = addCheck(layout, tr("Show method separators"), options.methodSeparators);
+    breadcrumbs_ = addCheck(layout, tr("Show breadcrumbs"), options.breadcrumbs);
+    sticky_ = addCheck(layout, tr("Show sticky lines while scrolling"), options.stickyLines);
     layout->addRow(tr("Maximum sticky lines:"), stickyLimit_);
-    inlay_ = addCheck(tr("Show inlay hints"), options.inlayHints);
-    inlayTypes_ = addCheck(tr("Inlay hints: types"), options.inlayTypes);
-    inlayParameters_ = addCheck(tr("Inlay hints: parameter names"), options.inlayParameters);
-    runGutter_ = addCheck(tr("Show run markers in the gutter"), options.runGutter);
-    injections_ = addCheck(tr("Language injection in Python and Markdown"), options.injections);
-    spelling_ = addCheck(tr("Check common English typos in comments, strings and Markdown"), options.spelling);
+    auto* code = new QFormLayout(insight);
+    codeVision_ = addCheck(code, tr("Code Vision: Python Usages"), options.codeVision);
+    inlay_ = addCheck(code, tr("Show inlay hints"), options.inlayHints);
+    inlayTypes_ = addCheck(code, tr("Inlay hints: types"), options.inlayTypes);
+    inlayParameters_ = addCheck(code, tr("Inlay hints: parameter names"), options.inlayParameters);
+    runGutter_ = addCheck(layout, tr("Show run markers in the gutter"), options.runGutter);
+    injections_ = addCheck(code, tr("Language injection in Python and Markdown"), options.injections);
+    spelling_ = addCheck(code, tr("Check common English typos in comments, strings and Markdown"), options.spelling);
     acceptedWords_ = new QLineEdit(options.acceptedWords.join(QStringLiteral(", ")), this);
     acceptedWords_->setPlaceholderText(tr("Separate words with commas"));
-    layout->addRow(tr("Accepted words:"), acceptedWords_);
+    code->addRow(tr("Accepted words:"), acceptedWords_);
 }
 
-QCheckBox* EditorViewPage::addCheck(const QString& text, bool checked) {
+QCheckBox* EditorViewPage::addCheck(QFormLayout* layout, const QString& text, bool checked) {
     auto* box = new QCheckBox(text, this);
     box->setChecked(checked);
-    static_cast<QFormLayout*>(layout())->addRow(QString(), box);
+    layout->addRow(box);
     return box;
 }
 
@@ -82,6 +93,7 @@ void EditorViewPage::apply() {
     options.runGutter = runGutter_->isChecked();
     options.spelling = spelling_->isChecked();
     options.injections = injections_->isChecked();
+    options.codeVision = codeVision_->isChecked();
     options.acceptedWords = acceptedWords_->text().toLower().replace(u',', u' ').simplified().split(u' ', Qt::SkipEmptyParts);
     options.acceptedWords.removeDuplicates();
     decorations_->setOptions(options);

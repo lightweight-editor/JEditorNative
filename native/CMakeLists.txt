@@ -136,6 +136,7 @@ add_library(jeditor_ui STATIC
     ui/Theme.cpp
     ui/CodeEditor.cpp
     ui/CodeVisionLayout.cpp
+    ui/CodeVision.cpp
     ui/LargeFileEditor.cpp
     ui/DatabasePanel.cpp
     ui/DatabaseSettingsPage.cpp

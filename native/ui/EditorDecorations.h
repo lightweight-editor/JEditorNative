@@ -68,6 +68,7 @@ public:
 
 signals:
     void optionsChanged();
+    void findUsagesRequested(je::CodeEditor* view);
 
 private:
     RunGutter::Hooks hooks_;

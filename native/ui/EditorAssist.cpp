@@ -4,6 +4,8 @@
 #include "syntax/RuleHighlighter.h"
 #include "syntax/SyntaxTree.h"
 #include "ui/CodeEditor.h"
+#include "ui/CodeVision.h"
+#include "ui/EditorLsp.h"
 #include "ui/FragmentEditor.h"
 #include "ui/Theme.h"
 
@@ -64,7 +66,8 @@ void EditorAssist::attach(CodeEditor* view) {
 void EditorAssist::configure(const EditorViewOptions& options) {
     const QSet<QString> accepted(options.acceptedWords.cbegin(), options.acceptedWords.cend());
     if (spelling_ != options.spelling || injections_ != options.injections || accepted != accepted_
-        || separators_ != options.methodSeparators) {
+        || separators_ != options.methodSeparators || codeVision_ != options.codeVision) {
+        codeVision_ = options.codeVision;
         separators_ = options.methodSeparators;
         injections_ = options.injections;
         spelling_ = options.spelling;
@@ -80,7 +83,7 @@ EditorAssist::Stamp EditorAssist::stamp() const {
 bool EditorAssist::available() const {
     const auto language = primary_->languageId();
     const bool enabled = spelling_ || (injections_ && (language == "python" || language == "markdown"))
-                         || (separators_ && language == "python");
+                         || ((separators_ || codeVision_) && language == "python");
     return enabled && !visible_.isEmpty() && !primary_->isLargeFile() && !primary_->isLoading()
            && !primary_->isPaged() && primary_->currentText().size() <= AnalysisSnapshot::kMaxChars;
 }
@@ -114,10 +117,17 @@ void EditorAssist::visibilityChanged(CodeEditor* view, bool visible) {
             invalidate();
         }
     }
+    if (vision_) {
+        vision_->setViews(visible_);
+    }
 }
 
 void EditorAssist::invalidate() {
     delay_.stop();
+    if (vision_) {
+        const bool keepSpace = codeVision_ && available() && primary_->languageId() == "python";
+        vision_->clear(keepSpace);
+    }
     if (phase_ == Phase::Running) {
         cancel_.request_stop();
         return;
@@ -161,6 +171,7 @@ void EditorAssist::start() {
     input.spelling = spelling_;
     input.injections = injections_;
     input.methodSeparators = separators_;
+    input.codeVision = codeVision_;
     if (injections_ && (input.language == "python" || input.language == "markdown")) {
         input.languages = LanguageRegistry::instance().languages();
     }
@@ -186,8 +197,25 @@ void EditorAssist::finished() {
     }
     result_ = std::move(current);
     phase_ = Phase::Ready;
+    updateVision();
     applyAll();
     emit updated();
+}
+
+void EditorAssist::updateVision() {
+    if (!codeVision_) {
+        return;
+    }
+    if (!vision_) {
+        auto* lsp = primary_->findChild<EditorLsp*>(QString(), Qt::FindDirectChildrenOnly);
+        if (!lsp || result_.definitions.isEmpty()) {
+            return;
+        }
+        vision_ = new CodeVision(primary_, lsp, this);
+        connect(vision_, &CodeVision::findUsagesRequested, this, &EditorAssist::findUsagesRequested);
+        vision_->setViews(visible_);
+    }
+    vision_->setDefinitions(result_.definitions);
 }
 
 void EditorAssist::applyAll() const {
@@ -219,7 +247,7 @@ bool EditorAssist::contextMenu(CodeEditor* view, QEvent* event) {
     auto* request = static_cast<QContextMenuEvent*>(event);
     const auto position = request->reason() == QContextMenuEvent::Keyboard ? view->textCursor().position()
                                                                           : view->cursorForPosition(request->pos()).position();
-    if (!fragmentAt(position) && std::none_of(result_.issues.cbegin(), result_.issues.cend(), [position](const auto& issue) {
+    if (!vision_ && !fragmentAt(position) && std::none_of(result_.issues.cbegin(), result_.issues.cend(), [position](const auto& issue) {
             return position >= issue.start && position <= issue.start + issue.word.size();
         })) {
         return false;
@@ -239,6 +267,9 @@ bool EditorAssist::contextMenu(CodeEditor* view, QEvent* event) {
 void EditorAssist::addActions(QMenu& menu, CodeEditor* view, int position) {
     if (phase_ != Phase::Ready || requested_ != stamp() || view->isReadOnly()) {
         return;
+    }
+    if (vision_) {
+        vision_->addActions(menu, view, position);
     }
     if (const EmbeddedCode* code = fragmentAt(position)) {
         QAction* before = menu.actions().value(0);

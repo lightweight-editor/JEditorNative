@@ -14,6 +14,7 @@ class QMenu;
 namespace je {
 
 class CodeEditor;
+class CodeVision;
 struct EditorViewOptions;
 
 // 每份文件共用一個分析工作，結果只套用到仍然可見的檢視。
@@ -35,6 +36,7 @@ public:
 
 signals:
     void updated();
+    void findUsagesRequested(je::CodeEditor* view);
     void wordAccepted(const QString& word);
 
 protected:
@@ -57,6 +59,7 @@ private:
     void schedule();
     void start();
     void finished();
+    void updateVision();
     void apply(CodeEditor* view) const;
     void applyAll() const;
     bool contextMenu(CodeEditor* view, QEvent* event);
@@ -70,6 +73,8 @@ private:
     bool spelling_ = false;
     bool injections_ = false;
     bool separators_ = false;
+    bool codeVision_ = false;
+    CodeVision* vision_ = nullptr;
     Phase phase_ = Phase::Idle;
     QTimer delay_;
     QFutureWatcher<EditorAnalysis> worker_;
