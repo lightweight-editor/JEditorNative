@@ -2,6 +2,7 @@
 
 #include "core/LspTypes.h"
 #include "core/NavigationHistory.h"
+#include "core/RunConfig.h"
 #include "ui/DebugSession.h"
 
 #include <QHash>
@@ -15,6 +16,7 @@
 
 class QAction;
 class QDockWidget;
+class QComboBox;
 class QFileSystemWatcher;
 class QLabel;
 class QMenu;
@@ -33,6 +35,7 @@ class GitIntegration;
 class LocationsPanel;
 class LspManager;
 class ProblemsPanel;
+class PlotsPanel;
 class ProjectView;
 class RunPanel;
 class SearchPanel;
@@ -143,12 +146,31 @@ private:
     void closeTabs(const QList<CodeEditor*>& editors);
     void enforceTabLimit();
     void runFile(const QString& path);
+
+    // 執行設定（MainWindowRun.cpp）/ Run configurations (MainWindowRun.cpp).
+    void createRunToolbar();
+    void refreshRunSelector();
+    void loadRunConfigs();
+    void saveRunConfigs();
+    std::optional<RunConfig> selectedRunConfig() const;
+    std::optional<RunCommand> commandFor(const RunConfig& config);
+    void runSelected();
+    void debugSelected();
+    void runConfig(const RunConfig& config);
+    void debugConfig(const RunConfig& config);
+    void editRunConfigs();
+    void runPopup();
     static void watchClipboard();
 
     QString projectRoot_;
     QTabWidget* tabs_ = nullptr;
     FindBar* findBar_ = nullptr;
     ProjectView* projectTree_ = nullptr;
+    QComboBox* runSelector_ = nullptr;
+    PlotsPanel* plots_ = nullptr;
+    QDockWidget* plotsDock_ = nullptr;
+    QList<RunConfig> runConfigs_;
+    QString selectedRun_;
     QFileSystemWatcher* fileWatcher_ = nullptr;
     NavigationHistory history_;
     QPointer<CodeEditor> lastEditor_;

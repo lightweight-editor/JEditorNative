@@ -18,6 +18,7 @@ add_library(jeditor_core STATIC
     core/PathReference.cpp
     core/TextIndent.cpp
     core/RunConfig.cpp
+    core/AnsiText.cpp
     core/GitParse.cpp
     core/GitRepository.cpp
     core/PtyProcess.cpp
@@ -72,6 +73,9 @@ add_library(jeditor_ui STATIC
     ui/MainWindow.cpp
     ui/MainWindowNavigation.cpp
     ui/MainWindowProject.cpp
+    ui/MainWindowRun.cpp
+    ui/PlotsPanel.cpp
+    ui/RunConfigDialog.cpp
     ui/ProjectView.cpp
     ui/MainWindowDebug.cpp
     app/Application.cpp

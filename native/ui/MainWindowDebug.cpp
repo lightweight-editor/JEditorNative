@@ -48,7 +48,6 @@ void MainWindow::createDebugPanel() {
 
 void MainWindow::createDebugActions(QMenu* runMenu) {
     runMenu->addSeparator();
-    addAction(runMenu, tr("Debug Current File"), QKeySequence(Qt::SHIFT | Qt::Key_F9), [this] { debugCurrentFile(); });
     addAction(runMenu, tr("Toggle Line Breakpoint"), QKeySequence(Qt::CTRL | Qt::Key_F8), onEditor(&CodeEditor::toggleBreakpoint));
     // 逐步執行的動作只在暫停時啟用，所以 F7、F8 平常不會被攔下來
     // Stepping actions are enabled only while paused, so F7 and F8 are not taken otherwise.
@@ -99,12 +98,6 @@ void MainWindow::updateDebugState() {
             editor->setExecutionLine(-1);
         }
     }
-}
-
-QString MainWindow::projectInterpreter() const {
-    const std::unique_ptr<QSettings> settings = openSettings();
-    const QString configured = settings->value(settings_keys::kInterpreter).toString();
-    return configured.isEmpty() ? findPythonInterpreter(projectRoot_) : configured;
 }
 
 void MainWindow::debugCurrentFile() {

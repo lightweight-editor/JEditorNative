@@ -107,6 +107,7 @@ MainWindow::MainWindow(QWidget* parent)
     });
 
     createDocks();
+    createRunToolbar();
     createMenus();
     createStatusBar();
     connect(lsp_, &LspManager::log, this, &MainWindow::appendLog);
@@ -125,6 +126,11 @@ void MainWindow::createDocks() {
     connect(projectTree_, &ProjectView::runRequested, this, &MainWindow::runFile);
     connect(projectTree_, &ProjectView::copyPathRequested, this, &MainWindow::copyPathPopup);
     connect(projectTree_, &ProjectView::excludedChanged, this, &MainWindow::setExcludedFolders);
+    connect(projectTree_, &ProjectView::terminalRequested, this, [this](const QString& directory) {
+        showBottomPanel(terminal_);
+        terminal_->openShell(directory, activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_,
+                                                             [](const QString& path) { return QFileInfo(path).isFile(); }));
+    });
     connect(projectTree_, &ProjectView::pathRenamed, this, &MainWindow::onPathRenamed);
     connect(projectTree_, &ProjectView::pathDeleted, this, &MainWindow::onPathDeleted);
     connect(projectTree_, &ProjectView::message, this,
@@ -322,7 +328,14 @@ void MainWindow::createCodeMenus() {
 
 void MainWindow::createRunMenu() {
     QMenu* runMenu = menuBar()->addMenu(tr("R&un"));
-    addAction(runMenu, tr("Run Current File"), QKeySequence(Qt::SHIFT | Qt::Key_F10), [this] { runCurrentFile(); });
+    // PyCharm：Shift+F10／Shift+F9 執行或除錯選取的設定，Ctrl+Shift+F10／F9 針對目前檔案
+    // PyCharm: Shift+F10 / Shift+F9 run or debug the selected configuration, Ctrl+Shift+F10 / F9 the current file.
+    addAction(runMenu, tr("Run Selected Configuration"), QKeySequence(Qt::SHIFT | Qt::Key_F10), [this] { runSelected(); });
+    addAction(runMenu, tr("Debug Selected Configuration"), QKeySequence(Qt::SHIFT | Qt::Key_F9), [this] { debugSelected(); });
+    addAction(runMenu, tr("Run Current File"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F10), [this] { runCurrentFile(); });
+    addAction(runMenu, tr("Debug Current File"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F9), [this] { debugCurrentFile(); });
+    addAction(runMenu, tr("Run…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_F10), [this] { runPopup(); });
+    addAction(runMenu, tr("Edit Configurations…"), QKeySequence(), [this] { editRunConfigs(); });
     addAction(runMenu, tr("Stop"), QKeySequence(Qt::CTRL | Qt::Key_F2), [this] {
         run_->stop();
         debugSession_->stop();
@@ -477,6 +490,7 @@ void MainWindow::openProject(const QString& root) {
     settings->setValue(settings_keys::kRecentProjects,
                        pushRecent(settings->value(settings_keys::kRecentProjects).toStringList(), projectRoot_, kRecentLimit));
     updateWindowTitle();
+    loadRunConfigs();
     restoreProjectSession();
 }
 
@@ -823,21 +837,7 @@ void MainWindow::runCurrentFile() {
 }
 
 void MainWindow::runFile(const QString& path) {
-    if (!saveAll()) {
-        return;
-    }
-    const std::unique_ptr<QSettings> settings = openSettings();
-    QString interpreter = settings->value(settings_keys::kInterpreter).toString();
-    if (interpreter.isEmpty()) {
-        interpreter = findPythonInterpreter(projectRoot_);
-    }
-    if (interpreter.isEmpty()) {
-        QMessageBox::warning(this, tr("Run"), tr("No Python interpreter found. Create a .venv in the project or put python on PATH."));
-        return;
-    }
-    showBottomPanel(run_);
-    run_->run(interpreter, {path}, projectRoot_.isEmpty() ? QFileInfo(path).absolutePath() : projectRoot_,
-              QFileInfo(path).fileName());
+    runConfig(configForFile(path));
 }
 
 QString MainWindow::linePreview(const QString& path, int line, QHash<QString, QStringList>& cache) const {

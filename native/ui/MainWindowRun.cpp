@@ -1,0 +1,241 @@
+// MainWindow 的執行設定：工具列選單、執行與除錯、編輯對話框、Plots 面板。
+// The run configurations of MainWindow: the toolbar selector, run and debug, the editing dialog and
+// the Plots panel.
+
+#include "ui/MainWindow.h"
+
+#include "core/Interpreter.h"
+#include "core/Settings.h"
+#include "ui/CodeEditor.h"
+#include "ui/PlotsPanel.h"
+#include "ui/QuickOpenDialog.h"
+#include "ui/RunConfigDialog.h"
+#include "ui/RunPanel.h"
+
+#include <QComboBox>
+#include <QDir>
+#include <QDockWidget>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QMessageBox>
+#include <QStatusBar>
+#include <QToolBar>
+
+namespace je {
+
+namespace {
+
+constexpr int kStatusMessageMs = 5000;
+constexpr int kSelectorWidth = 200;
+constexpr char kRunConfigsKey[] = "runConfigs";
+constexpr char kSelectedRunKey[] = "selectedRun";
+constexpr char kImportedKey[] = "runConfigsImported";
+constexpr char kShowPlotsKey[] = "run/showPlots";
+// 選單最後一項「編輯設定」的資料值，不可能是設定名稱 / The data of the last "Edit" item; never a configuration name.
+const QString kEditItem = QStringLiteral("<edit configurations>");
+
+}  // namespace
+
+void MainWindow::createRunToolbar() {
+    // 像 PyCharm 右上角的執行設定選單與執行、除錯、停止鈕
+    // Like PyCharm's run configuration selector with Run, Debug and Stop at the top right.
+    auto* toolbar = new QToolBar(tr("Run"), this);
+    toolbar->setObjectName("RunToolbar");
+    toolbar->setMovable(false);
+    auto* spacer = new QWidget(toolbar);
+    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    toolbar->addWidget(spacer);
+    runSelector_ = new QComboBox(toolbar);
+    runSelector_->setMinimumContentsLength(kSelectorWidth / fontMetrics().averageCharWidth());
+    runSelector_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    toolbar->addWidget(runSelector_);
+    toolbar->addAction(QStringLiteral("▶"), this, [this] { runSelected(); })->setToolTip(tr("Run (Shift+F10)"));
+    toolbar->addAction(QStringLiteral("🐞"), this, [this] { debugSelected(); })->setToolTip(tr("Debug (Shift+F9)"));
+    toolbar->addAction(QStringLiteral("■"), this, [this] {
+        run_->stop();
+        debugSession_->stop();
+    })->setToolTip(tr("Stop (Ctrl+F2)"));
+    addToolBar(Qt::TopToolBarArea, toolbar);
+    connect(runSelector_, &QComboBox::activated, this, [this](int index) {
+        const QString value = runSelector_->itemData(index).toString();
+        if (value == kEditItem) {
+            refreshRunSelector();
+            editRunConfigs();
+            return;
+        }
+        selectedRun_ = value;
+        saveRunConfigs();
+    });
+
+    plots_ = new PlotsPanel(this);
+    plotsDock_ = new QDockWidget(tr("Plots"), this);
+    plotsDock_->setObjectName("PlotsDock");
+    plotsDock_->setWidget(plots_);
+    addDockWidget(Qt::RightDockWidgetArea, plotsDock_);
+    plotsDock_->hide();
+    connect(plots_, &PlotsPanel::plotAdded, plotsDock_, &QDockWidget::show);
+}
+
+void MainWindow::refreshRunSelector() {
+    const QSignalBlocker blocker(runSelector_);
+    runSelector_->clear();
+    runSelector_->addItem(tr("Current File"), QString());
+    for (const RunConfig& config : std::as_const(runConfigs_)) {
+        runSelector_->addItem(config.name, config.name);
+    }
+    runSelector_->insertSeparator(runSelector_->count());
+    runSelector_->addItem(tr("Edit Configurations…"), kEditItem);
+    const int index = runSelector_->findData(selectedRun_);
+    runSelector_->setCurrentIndex(index >= 0 ? index : 0);
+}
+
+void MainWindow::loadRunConfigs() {
+    const std::unique_ptr<QSettings> settings = openSettings();
+    const QString group = projectGroup(projectRoot_) + u'/';
+    runConfigs_ = runConfigsFromJson(
+        QJsonDocument::fromJson(settings->value(group + QLatin1StringView(kRunConfigsKey)).toByteArray()).array());
+    selectedRun_ = settings->value(group + QLatin1StringView(kSelectedRunKey)).toString();
+    // 第一次開這個專案時，接手使用者在 PyCharm 裡建好的執行設定
+    // The first time a project opens here, take over the run configurations the user made in PyCharm.
+    if (!settings->value(group + QLatin1StringView(kImportedKey)).toBool()) {
+        settings->setValue(group + QLatin1StringView(kImportedKey), true);
+        const QList<RunConfig> imported = importPyCharmRunConfigs(projectRoot_);
+        if (!imported.isEmpty() && runConfigs_.isEmpty()) {
+            runConfigs_ = imported;
+            selectedRun_ = imported.first().name;
+            saveRunConfigs();
+            appendLog(tr("Imported %n run configuration(s) from PyCharm", nullptr, static_cast<int>(imported.size())));
+        }
+    }
+    refreshRunSelector();
+}
+
+void MainWindow::saveRunConfigs() {
+    if (projectRoot_.isEmpty()) {
+        return;
+    }
+    const std::unique_ptr<QSettings> settings = openSettings();
+    const QString group = projectGroup(projectRoot_) + u'/';
+    settings->setValue(group + QLatin1StringView(kRunConfigsKey),
+                       QJsonDocument(runConfigsToJson(runConfigs_)).toJson(QJsonDocument::Compact));
+    settings->setValue(group + QLatin1StringView(kSelectedRunKey), selectedRun_);
+}
+
+std::optional<RunConfig> MainWindow::selectedRunConfig() const {
+    for (const RunConfig& config : runConfigs_) {
+        if (config.name == selectedRun_) {
+            return config;
+        }
+    }
+    CodeEditor* editor = currentEditor();
+    if (editor == nullptr || editor->languageId() != "python") {
+        return std::nullopt;
+    }
+    return configForFile(editor->filePath());
+}
+
+void MainWindow::runSelected() {
+    if (const std::optional<RunConfig> config = selectedRunConfig()) {
+        runConfig(*config);
+    } else {
+        statusBar()->showMessage(tr("Open a Python file or choose a run configuration"), kStatusMessageMs);
+    }
+}
+
+void MainWindow::debugSelected() {
+    if (const std::optional<RunConfig> config = selectedRunConfig()) {
+        debugConfig(*config);
+    } else {
+        statusBar()->showMessage(tr("Open a Python file or choose a run configuration"), kStatusMessageMs);
+    }
+}
+
+std::optional<RunCommand> MainWindow::commandFor(const RunConfig& config) {
+    if (!saveAll()) {
+        return std::nullopt;
+    }
+    const QString interpreter = projectInterpreter();
+    if (interpreter.isEmpty() && config.interpreter.isEmpty()) {
+        QMessageBox::warning(this, tr("Run"), tr("No Python interpreter found. Create a .venv in the project or put python on PATH."));
+        return std::nullopt;
+    }
+    const QString root = projectRoot_.isEmpty() ? QFileInfo(config.target).absolutePath() : projectRoot_;
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    if (openSettings()->value(QLatin1StringView(kShowPlotsKey), true).toBool()) {
+        environment = plots_->prepareEnvironment(environment);
+    }
+    return buildRunCommand(config, root, interpreter, environment);
+}
+
+void MainWindow::runConfig(const RunConfig& config) {
+    if (const std::optional<RunCommand> command = commandFor(config)) {
+        showBottomPanel(run_);
+        run_->run(config.name, *command);
+    }
+}
+
+void MainWindow::debugConfig(const RunConfig& config) {
+    const std::optional<RunCommand> command = commandFor(config);
+    if (!command) {
+        return;
+    }
+    DebugLaunch launch;
+    launch.python = command->program;
+    launch.workingDirectory = command->workingDirectory;
+    launch.environment = command->environment;
+    launch.arguments = QProcess::splitCommand(config.parameters);
+    if (config.kind == RunConfig::Kind::Module) {
+        launch.module = config.target;
+    } else if (config.kind == RunConfig::Kind::Pytest) {
+        launch.module = QStringLiteral("pytest");
+        if (!config.target.isEmpty()) {
+            launch.arguments.prepend(config.target);
+        }
+    } else {
+        launch.program = QFileInfo(config.target).isAbsolute() ? config.target : QDir(projectRoot_).filePath(config.target);
+    }
+    startDebugging(launch);
+}
+
+void MainWindow::editRunConfigs() {
+    RunConfigDialog dialog(runConfigs_, projectRoot_, selectedRun_, this);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    runConfigs_ = dialog.configs();
+    if (!dialog.selectedName().isEmpty()) {
+        selectedRun_ = dialog.selectedName();
+    }
+    saveRunConfigs();
+    refreshRunSelector();
+}
+
+void MainWindow::runPopup() {
+    auto* dialog = new QuickOpenDialog(this, tr("Run configuration"));
+    QList<QuickItem> items;
+    for (const RunConfig& config : std::as_const(runConfigs_)) {
+        items.append({config.name, runKindName(config.kind) + QStringLiteral("  ") + config.target, config.name});
+    }
+    dialog->setKeepOrder(true);
+    dialog->setItems(std::move(items));
+    connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) {
+        selectedRun_ = value.toString();
+        saveRunConfigs();
+        refreshRunSelector();
+        runSelected();
+    });
+    dialog->popup();
+}
+
+QString MainWindow::projectInterpreter() const {
+    // 專案自己的直譯器優先，再來是全域設定，最後自動找（.venv、PATH）
+    // The project's own interpreter first, then the global setting, then automatic lookup (.venv, PATH).
+    const std::unique_ptr<QSettings> settings = openSettings();
+    QString configured = settings->value(projectKey(projectRoot_, QLatin1StringView(settings_keys::kProjectInterpreter))).toString();
+    if (configured.isEmpty()) {
+        configured = settings->value(settings_keys::kInterpreter).toString();
+    }
+    return configured.isEmpty() ? findPythonInterpreter(projectRoot_) : configured;
+}
+
+}  // namespace je

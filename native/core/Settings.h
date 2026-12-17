@@ -27,6 +27,7 @@ inline constexpr char kProjectRoot[] = "root";
 inline constexpr char kProjectOpenFiles[] = "openFiles";
 inline constexpr char kProjectCurrentFile[] = "currentFile";
 inline constexpr char kProjectExcluded[] = "excluded";
+inline constexpr char kProjectInterpreter[] = "interpreter";
 /// 每個專案的中斷點，放在 projectKey() 底下 / Each project's breakpoints, under projectKey().
 inline constexpr char kBreakpoints[] = "breakpoints";
 inline constexpr char kTerminalShell[] = "terminal/shell";
