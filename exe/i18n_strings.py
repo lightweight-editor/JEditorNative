@@ -27,6 +27,9 @@ TABLE_DIR = SOURCE_DIR / "i18n"
 # tr("…") 與 QT_TR_NOOP("…")；多段相鄰字串常值會接起來
 # tr("…") and QT_TR_NOOP("…"); adjacent string literals are joined.
 _CALL = re.compile(r'\b(?:tr|QT_TR_NOOP)\(\s*((?:"(?:[^"\\]|\\.)*"\s*)+)')
+# QCoreApplication::translate("Context", "…") 與 QT_TRANSLATE_NOOP：第二個參數是原文
+# QCoreApplication::translate("Context", "…") and QT_TRANSLATE_NOOP: the second argument is the source.
+_CONTEXT_CALL = re.compile(r'\b(?:translate|QT_TRANSLATE_NOOP)\(\s*"[^"]*"\s*,\s*((?:"(?:[^"\\]|\\.)*"\s*)+)')
 _LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"')
 _ESCAPES = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\"}
 
@@ -71,8 +74,9 @@ def collect_sources(source_dir: Path) -> set[str]:
     found: set[str] = set(QT_STRINGS)
     for path in sorted(source_dir.rglob("*.cpp")) + sorted(source_dir.rglob("*.h")):
         content = path.read_text(encoding="utf-8")
-        for call in _CALL.finditer(content):
-            found.add("".join(unescape(part) for part in _LITERAL.findall(call.group(1))))
+        for pattern in (_CALL, _CONTEXT_CALL):
+            for call in pattern.finditer(content):
+                found.add("".join(unescape(part) for part in _LITERAL.findall(call.group(1))))
     return found
 
 
