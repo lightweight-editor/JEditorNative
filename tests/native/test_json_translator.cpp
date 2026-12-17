@@ -12,6 +12,8 @@ private slots:
         QVERIFY(translator.loadJson(R"j({"Save": "儲存", "QPlatformTheme|Save": "存檔", "Empty": ""})j"));
         QCOMPARE(translator.translate("je::MainWindow", "Save"), QString("儲存"));
         QCOMPARE(translator.translate("QPlatformTheme", "Save"), QString("存檔"));
+        QVERIFY(translator.loadJson(R"j({"MainWindow|Run": "執行程式"})j"));
+        QCOMPARE(translator.translate("je::MainWindow", "Run"), QString("執行程式"));
         QVERIFY(translator.translate("x", "Empty").isEmpty());
         QVERIFY(translator.translate("x", "Missing").isEmpty());
         QVERIFY(!translator.loadJson("not json"));

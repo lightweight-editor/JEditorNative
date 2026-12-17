@@ -37,9 +37,17 @@ QString JsonTranslator::translate(const char* context, const char* sourceText, c
     }
     const QString source = QString::fromUtf8(sourceText);
     if (context != nullptr) {
-        const auto withContext = table_.constFind(QString::fromUtf8(context) + u'|' + source);
-        if (withContext != table_.constEnd()) {
-            return withContext.value();
+        // 類別名稱可寫成 je::Name 或 Name（外掛文件用後者）/ A class context may be written je::Name or Name (the plugin docs use the latter).
+        QString name = QString::fromUtf8(context);
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            const auto withContext = table_.constFind(name + u'|' + source);
+            if (withContext != table_.constEnd()) {
+                return withContext.value();
+            }
+            if (!name.startsWith(QStringLiteral("je::"))) {
+                break;
+            }
+            name = name.mid(QStringLiteral("je::").size());
         }
     }
     return table_.value(source);
