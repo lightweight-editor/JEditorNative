@@ -257,7 +257,7 @@ void NavigationActions::searchEverywhere() {
     connect(dialog, &QuickOpenDialog::tabChanged, this, [this, dialog] { fillSearchEverywhere(dialog); });
     if (FileIndex* index = hooks_.fileIndex()) {
         connect(index, &FileIndex::ready, dialog, [this, dialog] { fillSearchEverywhere(dialog); });
-        connect(index, &FileIndex::projectChanged, dialog, &QDialog::reject);
+        connect(index, &FileIndex::rebuilding, dialog, &QDialog::reject);
     }
     connect(symbols_, &SymbolIndex::ready, dialog, [this, dialog] { fillSearchEverywhere(dialog); });
     const auto choose = [this, dialog](const QVariant& value, bool split) {

@@ -90,6 +90,17 @@ the fonts; widgets read colours at paint time or refresh on `themeChanged` / `ed
 callbacks to the old owner before a nonblocking kill. The event loop collects the finished child. A
 failed launch must leave both Run and Tests in the stopped state, including a synchronous Windows failure.
 
+**Protocol I/O.** `RpcProcess` owns a separate session for each language server or debug adapter. A
+shared background event loop launches and stops the child, frames JSON messages and dispatches replies
+to the owning client. Timers belong to the initiating session. Closing a project never joins the I/O
+thread. The process-wide I/O loops are joined when the application is destroyed.
+
+**Background jobs.** `BackgroundTasks` registers a job with an owner, progress and an individual cancellation
+callback. The status bar `TaskIndicator` lists active jobs. A new scan invalidates the previous generation.
+`ReplaceJob` prepares changes using open document revisions or disk fingerprints. It applies undoable editor
+changes on the GUI thread and sends checked atomic file writes to workers. Opening a document invalidates a
+pending disk write to that path. Cancellation leaves already committed changes in place.
+
 **Indexing and search.** Workers receive immutable path lists and cancellation flags. Rebuilding an index or
 replacing a query detaches the previous watcher without waiting for disk I/O. Project changes clear pending
 searches and previews. File masks are compiled once per query on the worker. Long-line previews keep a

@@ -96,15 +96,19 @@ void NavigationActions::goToSymbol(bool classesOnly) {
         FileIndex* index = hooks_.fileIndex();
         if (index && index->isReady() && symbols_->ensure(index->root(), index->files())) {
             dialog->setSource(symbolSource(symbols_->symbols(), index->root(), classesOnly));
+        } else if (index && (index->isReady() || index->isIndexing())) {
+            dialog->setItems({{tr("Indexing symbols…"), {}, {}}});
         } else {
-            dialog->setItems({{tr("Indexing symbols…"), QString(), QVariant()}});
+            dialog->setItems({{tr("No files indexed. Use Force Refresh to rebuild the index."), {}, {}}});
         }
     };
     if (FileIndex* index = hooks_.fileIndex()) {
         connect(index, &FileIndex::ready, dialog, local);
-        connect(index, &FileIndex::projectChanged, dialog, &QDialog::reject);
+        connect(index, &FileIndex::rebuilding, dialog, &QDialog::reject);
+        connect(index, &FileIndex::cancelled, dialog, &QDialog::reject);
     }
     connect(symbols_, &SymbolIndex::ready, dialog, local);
+    connect(symbols_, &SymbolIndex::cancelled, dialog, &QDialog::reject);
     connect(dialog, &QuickOpenDialog::queryChanged, this,
             [this, dialog, classesOnly](const QString& query) { fillSymbols(dialog, classesOnly, query); });
     local();

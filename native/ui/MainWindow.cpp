@@ -704,6 +704,9 @@ CodeEditor* MainWindow::openFile(const QString& path) {
         statusBar()->showMessage(tr("File not found: %1").arg(path), kStatusMessageMs);
         return nullptr;
     }
+    if (search_) {
+        search_->openingFile(info.absoluteFilePath());
+    }
     if (info.suffix().compare("ipynb", Qt::CaseInsensitive) == 0) {
         NotebookWindow::open(info.absoluteFilePath(), projectInterpreter());
         recentFiles_ = pushRecent(recentFiles_, info.absoluteFilePath(), kRecentLimit);
@@ -917,18 +920,28 @@ void MainWindow::openFolderDialog() {
 }
 
 void MainWindow::goToFile() {
-    if (!fileIndex_->isReady()) {
-        statusBar()->showMessage(tr("Still indexing project files…"), kStatusMessageMs);
+    if (!fileIndex_->isReady() && !fileIndex_->isIndexing()) {
+        statusBar()->showMessage(tr("No files indexed. Use Force Refresh to rebuild the index."), kStatusMessageMs);
         return;
     }
     auto* dialog = new QuickOpenDialog(this, tr("Go to file"));
-    const QStringList files = fileIndex_->files();
-    dialog->setSource({static_cast<int>(files.size()), true,
-                       [files](int i, bool) { return files.at(i); },
-                       [files, root = QDir(fileIndex_->root())](int i) {
-                           const QString& path = files.at(i);
-                           return QuickItem{QFileInfo(path).fileName(), path, root.filePath(path), true};
-                       }});
+    const auto load = [this, dialog] {
+        const QStringList files = fileIndex_->files();
+        dialog->setSource({static_cast<int>(files.size()), true,
+                           [files](int i, bool) { return files.at(i); },
+                           [files, root = QDir(fileIndex_->root())](int i) {
+                               const QString& path = files.at(i);
+                               return QuickItem{QFileInfo(path).fileName(), path, root.filePath(path), true};
+                           }});
+    };
+    connect(fileIndex_, &FileIndex::rebuilding, dialog, &QDialog::reject);
+    if (fileIndex_->isReady()) {
+        load();
+    } else {
+        dialog->setItems({{tr("Still indexing project files…"), {}, {}}});
+        connect(fileIndex_, &FileIndex::ready, dialog, load, Qt::SingleShotConnection);
+        connect(fileIndex_, &FileIndex::cancelled, dialog, &QDialog::reject);
+    }
     const auto open = [this, dialog](const QVariant& value, bool split) {
         const auto position = parseFileQuery(dialog->query()).position;
         CodeEditor* editor = openFile(value.toString());

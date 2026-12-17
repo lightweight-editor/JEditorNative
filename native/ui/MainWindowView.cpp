@@ -283,12 +283,10 @@ void MainWindow::searchText() {
     auto* search = new ProjectSearch(dialog);
     search->setTaskTitle(tr("Text in project files"));
     connect(fileIndex_, &FileIndex::rebuilding, dialog, &QDialog::reject);
-    connect(dialog, &QuickOpenDialog::queryChanged, search, &ProjectSearch::cancel);
     connect(search, &ProjectSearch::cancelled, dialog, &QDialog::reject);
     auto* timer = new QTimer(dialog);
     timer->setSingleShot(true);
     timer->setInterval(kTextSearchDelayMs);
-    connect(fileIndex_, &FileIndex::projectChanged, dialog, &QDialog::reject);
     connect(dialog, &QuickOpenDialog::queryChanged, timer, [timer, search] {
         search->cancel();
         timer->start();
@@ -297,7 +295,6 @@ void MainWindow::searchText() {
     connect(timer, &QTimer::timeout, dialog, [this, dialog, search, started] {
         const QString query = dialog->query();
         if (query.size() < kTextSearchMinimum) {
-            dialog->replaceItems({});
             return;
         }
         QString error;

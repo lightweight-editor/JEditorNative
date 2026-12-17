@@ -29,7 +29,7 @@ mechanical, not from memory. The user's own keymap ("Windows Proper Redo") wins 
 | PyCharm | JEditor Native |
 | --- | --- |
 | Project (`Alt+1`), Bookmarks (`Alt+2`), Find (`Alt+3`), Run (`Alt+4`), Debug (`Alt+5`), Problems (`Alt+6`), Structure (`Alt+7`), Git log (`Alt+9`), Commit (`Alt+0`), Terminal (`Alt+F12`), TODO, Python Console, Python Packages, Coverage, Tests | All present; Python Packages is Settings › Python Interpreter; Hierarchy, Plots, Usages and Log are extra windows |
-| Services (`Alt+8`) | Run and test status, start and stop jobs, edit configurations. External services and deployments are pending. |
+| Services (`Alt+8`) | Run and test status, concurrent configurations, individual cancellation, edit configurations. External services and deployments are pending. |
 | Database | Tools › Database opens separate SQLite and PostgreSQL consoles. Browse schema and tables, query, cancel, export CSV and explicitly confirm writes. SQLite uses the Python standard library. PostgreSQL needs psycopg 3. |
 | Notebooks | File › New Jupyter Notebook or open an .ipynb. Edit nbformat 4 cells, run one or all in a persistent Python kernel, stop the kernel, view Markdown, text and PNGs. Requires jupyter_client and ipykernel to run. Interactive widgets, HTML output and stdin are unsupported. |
 | Endpoints, Remote hosts | Pending. |
@@ -271,7 +271,7 @@ three ways:
 | Find Usages in File (`FindUsagesInFile`) | Ctrl+F7 | ✓ Ctrl+F7: 在檔案中尋找使用處 |
 | Next Occurrence of the Word at Caret (`FindWordAtCaret`) | Ctrl+F3 | ✓ Ctrl+F3: 游標處單字的下一個相符項目 |
 | Focus Editor (`FocusEditor`) | Esc | ✓ handled inside the editor, list or popup (same keys) |
-| Force Refresh (`ForceRefresh`) | Ctrl+Shift+F5 | — not applicable or not done (see notes) |
+| Force Refresh (`ForceRefresh`) | Ctrl+Shift+F5 | ✓ Rebuild project indexes and refresh Git status without replacing unsaved buffers |
 | Force Run to Cursor (`ForceRunToCursor`) | Ctrl+Alt+F9 | ✓ Ctrl+Alt+F9: 強制執行至游標處 |
 | Force Step Into (`ForceStepInto`) | Alt+Shift+F7 | ✓ Alt+Shift+F7: 強制逐步執行 |
 | Force Step Over (`ForceStepOver`) | Alt+Shift+F8 | ✓ Alt+Shift+F8: 強制不進入函式 |
