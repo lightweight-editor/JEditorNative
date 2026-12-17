@@ -188,6 +188,7 @@ void EditorDecorations::reload() {
 void EditorDecorations::setOptions(const EditorViewOptions& options) {
     options_ = options;
     saveEditorViewOptions(*settings_, options_);
+    settings_->sync();
     decors_.removeAll(nullptr);
     for (const QPointer<EditorDecor>& decor : std::as_const(decors_)) {
         decor->apply(options_);
