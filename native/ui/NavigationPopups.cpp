@@ -330,7 +330,7 @@ void NavigationActions::fillSearchEverywhere(QuickOpenDialog* dialog) {
     const auto item = [files, symbols, actions, root = hooks_.projectRoot()](int i) -> QuickItem {
         if (i < files.size()) {
             const auto& relative = files.at(i);
-            return {QFileInfo(relative).fileName(), relative, QVariantList{kKindFile, QDir(root).filePath(relative)}, true};
+            return {QFileInfo(relative).fileName(), relative, QVariantList{kKindFile, QDir::cleanPath(QDir(root).filePath(relative))}, true};
         }
         const auto offset = i - files.size();
         if (offset < symbols.size()) {

@@ -5,6 +5,7 @@
 #include "ui/MainWindow.h"
 #include "ui/UiMetrics.h"
 
+#include "core/FileIndex.h"
 #include "core/Interpreter.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
@@ -23,6 +24,7 @@
 #include "ui/InterpreterPage.h"
 #include "ui/PluginSettingsPages.h"
 #include "ui/ProjectSettingsPages.h"
+#include "ui/ProjectStructurePage.h"
 #include "ui/SettingsDialog.h"
 #include "ui/TerminalPanel.h"
 
@@ -365,7 +367,8 @@ std::optional<RunCommand> MainWindow::commandFor(const RunConfig& config) {
     if (openSettings()->value(QLatin1StringView(kShowPlotsKey), true).toBool()) {
         environment = plots_->prepareEnvironment(environment);
     }
-    return buildRunCommand(config, root, interpreter, environment);
+    const auto layout = projectRoot_.isEmpty() ? ProjectLayout(root) : fileIndex_->layout();
+    return buildRunCommand(config, layout, interpreter, environment);
 }
 
 void MainWindow::runConfig(const RunConfig& config) {
@@ -469,6 +472,9 @@ void MainWindow::showSettings(const QString& page) {
     dialog.addPage(new AppearancePage);
     dialog.addPage(new EditorViewPage(decorations_));
     dialog.addPage(new EditorSettingsPage);
+    auto* structure = new ProjectStructurePage(fileIndex_->layout());
+    connect(structure, &ProjectStructurePage::layoutApplied, this, &MainWindow::setProjectLayout);
+    dialog.addPage(structure);
     dialog.addPage(new InterpreterPage(projectRoot_, projectInterpreter()));
     dialog.addPage(new PythonToolsPage);
     dialog.addPage(new LanguagesSettingsPage);

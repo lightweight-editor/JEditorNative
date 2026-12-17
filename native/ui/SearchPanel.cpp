@@ -19,6 +19,7 @@ namespace je {
 
 namespace {
 
+enum ScopeChoice { Project, Directory, OpenFiles, Sources, Tests };
 constexpr int kTaskQueryLength = 96;
 constexpr int kSkippedPreview = 20;
 
@@ -48,8 +49,8 @@ SearchPanel::SearchPanel(FileIndex* index, QWidget* parent)
     bar->addWidget(wholeWord_);
     bar->addWidget(regex_);
     bar->addWidget(status_);
-    scope_->addItems({tr("Project"), tr("Directory"), tr("Open files")});
-    directory_->setPlaceholderText(tr("Folder, relative to the project"));
+    scope_->addItems({tr("Project"), tr("Directory"), tr("Open files"), tr("Sources"), tr("Tests")});
+    directory_->setPlaceholderText(tr("Folder or relative path"));
     directory_->hide();
     mask_->setPlaceholderText(tr("File mask, e.g. *.py, !test_*"));
     replace_->setPlaceholderText(tr("Replace with"));
@@ -81,7 +82,7 @@ void SearchPanel::wireActions() {
         connect(option, &QCheckBox::toggled, this, &SearchPanel::resetSearch);
     }
     connect(scope_, &QComboBox::currentIndexChanged, this, &SearchPanel::resetSearch);
-    connect(scope_, &QComboBox::currentIndexChanged, this, [this](int index) { directory_->setVisible(index == 1); });
+    connect(scope_, &QComboBox::currentIndexChanged, this, [this](int index) { directory_->setVisible(index == Directory); });
     connect(replaceAll_, &QToolButton::clicked, this, &SearchPanel::replaceAll);
     connect(search_, &ProjectSearch::cancelled, this, [this] {
         resetSearch();
@@ -140,6 +141,7 @@ void SearchPanel::resetSearch() {
     waitingForIndex_ = false;
     lastPattern_.reset();
     targets_.clear();
+    externalTargets_ = 0;
     snapshots_.clear();
     completion_.clear();
     status_->clear();
@@ -167,7 +169,7 @@ void SearchPanel::startSearch() {
     }
     if (!index_->isReady()) {
         if (!index_->isIndexing()) {
-            index_->rebuild(index_->root(), index_->excluded());
+            index_->refresh();
         }
         waitingForIndex_ = true;
         status_->setText(tr("Indexing files…"));
@@ -178,7 +180,10 @@ void SearchPanel::startSearch() {
     lastPattern_ = pattern;
     lastQuery_ = input_->text();
     SearchScope scope;
-    scope.directory = scope_->currentIndex() == 1 ? directory_->text().trimmed() : QString();
+    if (scope_->currentIndex() == Directory) {
+        const auto path = QDir::fromNativeSeparators(directory_->text().trimmed());
+        scope.directory = QDir::cleanPath(QDir(index_->root()).filePath(path));
+    }
     scope.mask = mask_->text();
     scope.captureVersions = true;
     const auto paths = filesInScope(scope);
@@ -203,7 +208,12 @@ QStringList SearchPanel::filesInScope(SearchScope& scope) {
             open.append(root.relativeFilePath(path));
         }
     }
-    return scope_->currentIndex() == 2 ? open : index_->files();
+    switch (scope_->currentIndex()) {
+    case OpenFiles: return open;
+    case Sources: return index_->files(ProjectScope::Sources);
+    case Tests: return index_->files(ProjectScope::Tests);
+    default: return index_->files();
+    }
 }
 
 void SearchPanel::onFinished(const QList<SearchHit>& hits, bool truncated) {
@@ -217,6 +227,9 @@ void SearchPanel::onFinished(const QList<SearchHit>& hits, bool truncated) {
             previous = hit.path;
             path = QDir::cleanPath(root.filePath(hit.path));
             if (!truncated) {
+                if (!index_->layout().inPrimaryRoot(path)) {
+                    ++externalTargets_;
+                }
                 targets_.append(hit.diskVersion.isEmpty() ? snapshots_.value(pathKey(path))
                                                           : ReplaceTarget{path, hit.diskVersion, {}, -1});
             }
@@ -246,6 +259,9 @@ void SearchPanel::replaceAll() {
     auto* dialog = new QMessageBox(QMessageBox::Question, tr("Replace in Files"),
                                    tr("Replace every match in %n file(s)?", nullptr, static_cast<int>(targets_.size())),
                                    QMessageBox::Yes | QMessageBox::No, this);
+    if (externalTargets_ > 0) {
+        dialog->setInformativeText(tr("Includes %n file(s) outside the main project folder.", nullptr, externalTargets_));
+    }
     dialog->setDefaultButton(QMessageBox::No);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &QMessageBox::finished, this, [this, request = request_](int result) {

@@ -42,6 +42,7 @@ public:
 
     void rebuild(const QString& root, const QStringList& excluded = {});
     void setLayout(const ProjectLayout& layout);
+    /// 保留附加根目錄和標記重新掃描 / Rescan the same roots and marks.
     void refresh();
 
     quint64 generation() const { return generation_; }

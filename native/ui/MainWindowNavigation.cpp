@@ -206,7 +206,7 @@ void MainWindow::openInBrowser() {
 
 void MainWindow::reloadAllFromDisk() {
     checkFilesChangedOnDisk();
-    fileIndex_->rebuild(projectRoot_, projectTree_->excluded());
+    fileIndex_->refresh();
     statusBar()->showMessage(tr("Synchronized with the disk"), kStatusMessageMs);
 }
 

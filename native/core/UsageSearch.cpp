@@ -121,8 +121,6 @@ UsageResults collectUsages(const UsageRequest& request, const std::atomic_bool& 
     if (cancel.load()) {
         return results;
     }
-    const auto root = pathKey(request.root);
-    const auto prefix = root.endsWith(u'/') ? root : root + u'/';
     const auto current = pathKey(request.currentPath);
     using Scope = UsageRequest::Scope;
     QHash<QString, QList<int>> grouped;
@@ -134,7 +132,7 @@ UsageResults collectUsages(const UsageRequest& request, const std::atomic_bool& 
         const QString key = pathKey(location.path);
         if ((request.scope == Scope::CurrentFile && key != current)
             || (request.scope == Scope::OpenFiles && !request.buffers.contains(key))
-            || (request.scope == Scope::Project && (root.isEmpty() || !key.startsWith(prefix)))) {
+            || (request.scope == Scope::Project && !request.project.contains(location.path))) {
             return;
         }
         if (results.items.size() >= kMaxResults) {

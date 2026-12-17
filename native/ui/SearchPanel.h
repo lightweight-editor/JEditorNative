@@ -70,6 +70,7 @@ private:
     ReplaceJob* job_ = nullptr;
     QHash<QString, ReplaceTarget> snapshots_;
     QList<ReplaceTarget> targets_;
+    int externalTargets_ = 0;
     std::optional<QRegularExpression> lastPattern_;
     QString lastQuery_;
     std::function<CodeEditor*(const QString&)> editorFor_;

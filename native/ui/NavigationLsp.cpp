@@ -366,7 +366,6 @@ void NavigationActions::showUsagesPopup() {
         auto* search = new UsageSearch(target);
         connect(search, &UsageSearch::cancelled, target, &QDialog::reject);
         UsageRequest request;
-        request.root = root;
         request.response = response;
         request.buffers = usageBuffers(hooks_.editors());
         search->start(request, [target, root](const UsageResults& results) {

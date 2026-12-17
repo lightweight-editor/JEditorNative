@@ -23,7 +23,7 @@ private slots:
         QTemporaryDir project;
         const auto path = project.filePath("mod.py");
         je::UsageRequest request;
-        request.root = project.path();
+        request.project = je::ProjectLayout(project.path());
         request.buffers.insert(je::pathKey(path), "class Bird:\n    def call(self):\n        count = 2\n"
                                                   "        count += 1\n        return count\nfrom lib import count\n");
         request.locations = {at(path, 4, 15, 5), at(path, 2, 8, 5), at(path, 3, 8, 5),
@@ -45,7 +45,7 @@ private slots:
     void filtersProjectCurrentAndOpenFilesAndBoundsDiskPreviews() {
         QTemporaryDir project;
         je::UsageRequest request;
-        request.root = project.path();
+        request.project = je::ProjectLayout(project.path());
         request.currentPath = project.filePath("source.py");
         const auto other = project.filePath("lib.py");
         const auto external = project.path() + "-other/f.py";
@@ -67,6 +67,24 @@ private slots:
         QCOMPARE(je::collectUsages(request, cancel).items.first().path, request.currentPath);
         request.scope = je::UsageRequest::Scope::OpenFiles;
         QCOMPARE(je::collectUsages(request, cancel).items.first().path, external);
+    }
+
+    void projectScopeIncludesTheAttachedTreeAndRespectsExclusions() {
+        QTemporaryDir dir;
+        je::UsageRequest request;
+        request.project = je::ProjectLayout(dir.filePath("app"));
+        QVERIFY(request.project.mark(dir.filePath("library"), je::FolderRole::Content));
+        QVERIFY(request.project.mark(dir.filePath("library/out"), je::FolderRole::Excluded));
+        request.scope = je::UsageRequest::Scope::Project;
+        for (const auto& path : {"app/run.py", "library/tools.py", "library/out/x.py", "other/tools.py"}) {
+            request.locations.append(at(dir.filePath(path), 0, 0, 1));
+            request.buffers.insert(je::pathKey(dir.filePath(path)), "x");
+        }
+        std::atomic_bool cancel = false;
+        const auto found = je::collectUsages(request, cancel);
+        QCOMPARE(found.items.size(), 2);
+        QCOMPARE(found.items.first().path, dir.filePath("app/run.py"));
+        QCOMPARE(found.items.last().path, dir.filePath("library/tools.py"));
     }
 
     void cancelledRequestsCannotReplaceNewerServerResults() {

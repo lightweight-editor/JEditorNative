@@ -182,14 +182,15 @@ void MainWindow::createDocks() {
     projectTree_ = new ProjectView(this);
     projectDock_ = new QDockWidget(tr("Project"), this);
     projectDock_->setObjectName("ProjectDock");
-    projectDock_->setWidget(projectTree_);
+    projectDock_->setWidget(projectTree_->createPanel());
     addDockWidget(Qt::LeftDockWidgetArea, projectDock_);
     connect(projectTree_, &ProjectView::fileActivated, this, [this](const QString& path) { openFile(path); });
     connect(projectTree_, &ProjectView::runRequested, this, &MainWindow::runFile);
     connect(projectTree_, &ProjectView::testsRequested, this, &MainWindow::runTests);
     connect(projectTree_, &ProjectView::copyPathRequested, this, &MainWindow::copyPathPopup);
     connect(projectTree_, &ProjectView::localHistoryRequested, this, &MainWindow::showLocalHistory);
-    connect(projectTree_, &ProjectView::excludedChanged, this, &MainWindow::setExcludedFolders);
+    connect(projectTree_, &ProjectView::layoutEdited, this, &MainWindow::setProjectLayout);
+    connect(fileIndex_, &FileIndex::projectChanged, this, [this] { projectTree_->setProject(fileIndex_->layout()); });
     connect(projectTree_, &ProjectView::terminalRequested, this, [this](const QString& directory) {
         showBottomPanel(terminal_);
         terminal_->openShell(directory, activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_,
@@ -316,7 +317,7 @@ void MainWindow::createFileMenu() {
     settingsAction_ = addAction(file, tr("Settings…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this] { showSettings(); });
     addAction(file, tr("Force Refresh"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F5), [this] {
         if (!projectRoot_.isEmpty()) {
-            fileIndex_->rebuild(projectRoot_, projectTree_->excluded());
+            fileIndex_->refresh();
             git_->repository()->scheduleRefresh();
         }
     });
@@ -637,10 +638,7 @@ void MainWindow::openProject(const QString& root) {
     QDir::setCurrent(projectRoot_);
     lsp_->setProjectRoot(projectRoot_);
     const std::unique_ptr<QSettings> settings = openSettings();
-    const QStringList excluded =
-        settings->value(projectGroup(projectRoot_) + u'/' + settings_keys::kProjectExcluded).toStringList();
-    fileIndex_->rebuild(projectRoot_, excluded);
-    projectTree_->setProject(projectRoot_, excluded);
+    fileIndex_->setLayout(ProjectLayout::load(projectRoot_));
     git_->setProjectRoot(projectRoot_);
     editing_->setProjectRoot(projectRoot_);
     navigation_->setProjectRoot(projectRoot_);
@@ -1012,15 +1010,21 @@ void MainWindow::goToFile() {
         return;
     }
     auto* dialog = new QuickOpenDialog(this, tr("Go to file"));
+    dialog->setTabs({tr("Project"), tr("Sources"), tr("Tests")});
     const auto load = [this, dialog] {
-        const QStringList files = fileIndex_->files();
+        if (!fileIndex_->isReady()) {
+            return;
+        }
+        const auto scope = static_cast<ProjectScope>(dialog->currentTab());
+        const QStringList files = fileIndex_->files(scope);
         dialog->setSource({static_cast<int>(files.size()), true,
                            [files](int i, bool) { return files.at(i); },
                            [files, root = QDir(fileIndex_->root())](int i) {
                                const QString& path = files.at(i);
-                               return QuickItem{QFileInfo(path).fileName(), path, root.filePath(path), true};
+                               return QuickItem{QFileInfo(path).fileName(), path, QDir::cleanPath(root.filePath(path)), true};
                            }});
     };
+    connect(dialog, &QuickOpenDialog::tabChanged, dialog, load);
     connect(fileIndex_, &FileIndex::rebuilding, dialog, &QDialog::reject);
     if (fileIndex_->isReady()) {
         load();

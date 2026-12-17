@@ -55,6 +55,7 @@ class TerminalWidget;
 class EditingTools;
 class NavigationActions;
 class PlotsPanel;
+class ProjectLayout;
 class ProjectView;
 class RefactorIntegration;
 class StructurePanel;
@@ -151,7 +152,8 @@ private:
     void restoreProjectSession();
     void populateRecentProjects(QMenu* menu);
     void recentProjectsPopup();
-    void setExcludedFolders(const QStringList& excluded);
+    void setProjectLayout(const ProjectLayout& project);
+    void refreshAfterMove(const QString& from, const QString& to);
     void onPathRenamed(const QString& oldPath, const QString& newPath);
     void onPathDeleted(const QString& path);
     void applyKeymap();

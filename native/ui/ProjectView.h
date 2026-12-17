@@ -1,13 +1,14 @@
 #pragma once
 
-#include <QSet>
+#include "core/ProjectLayout.h"
+
 #include <QString>
 #include <QStringList>
 #include <QTreeView>
 
 #include <functional>
 
-class QFileSystemModel;
+class QComboBox;
 class QMenu;
 
 namespace je {
@@ -24,9 +25,11 @@ public:
     explicit ProjectView(QWidget* parent = nullptr);
     ~ProjectView() override;
 
-    void setProject(const QString& root, const QStringList& excluded);
-    QString root() const { return root_; }
-    QStringList excluded() const { return excluded_; }
+    /// 外部目錄切換器與樹共用同一個面板 / The external-root selector and tree share one dock panel.
+    QWidget* createPanel();
+    void setProject(const ProjectLayout& project);
+    QString root() const { return project_.root(); }
+    QStringList excluded() const { return project_.excluded(); }
 
     /// 在樹裡選取並顯示某個檔案（PyCharm 的 Select Opened File）/ Select and reveal a file in the tree.
     void selectPath(const QString& path);
@@ -47,7 +50,7 @@ signals:
     void copyPathRequested(const QString& path);
     /// 本機歷史（PyCharm 的 Local History › Show History）/ Local History (PyCharm's Local History › Show History).
     void localHistoryRequested(const QString& path);
-    void excludedChanged(const QStringList& excluded);
+    void layoutEdited(const ProjectLayout& project);
     /// 檔案或資料夾改名（或移動）/ A file or folder was renamed or moved.
     void pathRenamed(const QString& oldPath, const QString& newPath);
     void pathDeleted(const QString& path);
@@ -74,13 +77,14 @@ private:
     QByteArray initialContent(const QString& path) const;
     void renamePath(const QString& path);
     void deletePath(const QString& path);
-    void toggleExcluded(const QString& path);
+    void addFolderActions(QMenu* menu, const QString& path);
+    void browseRoot();
     void addToGitIgnore(const QString& path);
     QString relativePath(const QString& path) const;
 
     ProjectModel* model_ = nullptr;
-    QString root_;
-    QStringList excluded_;
+    QComboBox* roots_ = nullptr;
+    ProjectLayout project_;
     std::function<void(QMenu*, const QString&)> menuExtender_;
 };
 

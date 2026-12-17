@@ -3,7 +3,10 @@
 #include "core/LspTypes.h"
 #include "core/Settings.h"
 #include "core/ProjectLifecycle.h"
+#include "ui/ProjectStructurePage.h"
 #include "ui/Theme.h"
+
+#include <QComboBox>
 
 #include <QContextMenuEvent>
 #include <QDesktopServices>
@@ -17,26 +20,40 @@
 #include <QProcess>
 #include <QSaveFile>
 #include <QUrl>
+#include <QVBoxLayout>
 
 namespace je {
 
-/// 把排除的資料夾畫成灰色，像 PyCharm 標成 Excluded 的資料夾。
-/// Draws excluded folders greyed out, like folders PyCharm marks as Excluded.
 class ProjectModel : public QFileSystemModel {
 public:
     using QFileSystemModel::QFileSystemModel;
 
-    void setExcludedKeys(QSet<QString> keys) { excludedKeys_ = std::move(keys); }
+    void setMarks(const ProjectLayout& project) {
+        marks_.clear();
+        for (const auto& folder : project.folders()) {
+            marks_.insert(pathKey(folder.path), folder.role);
+        }
+    }
 
     QVariant data(const QModelIndex& index, int role) const override {
-        if (role == Qt::ForegroundRole && !excludedKeys_.isEmpty() && excludedKeys_.contains(pathKey(filePath(index)))) {
-            return currentTheme().mutedForeground;
+        if (index.column() == 0 && !marks_.isEmpty() && (role == Qt::ForegroundRole || role == Qt::DisplayRole)) {
+            const auto mark = marks_.constFind(pathKey(filePath(index)));
+            if (mark != marks_.cend()) {
+                if (role == Qt::DisplayRole) {
+                    return fileName(index) + QStringLiteral("  ·  ") + folderRoleName(mark.value());
+                }
+                const auto& theme = currentTheme();
+                if (*mark == FolderRole::Excluded) {
+                    return theme.mutedForeground;
+                }
+                return *mark == FolderRole::Tests ? theme.vcsAdded : theme.accent;
+            }
         }
         return QFileSystemModel::data(index, role);
     }
 
 private:
-    QSet<QString> excludedKeys_;
+    QHash<QString, FolderRole> marks_;
 };
 
 namespace {
@@ -65,7 +82,12 @@ bool isBrowserFile(const QString& path) {
 
 }  // namespace
 
-ProjectView::ProjectView(QWidget* parent) : QTreeView(parent) {
+ProjectView::ProjectView(QWidget* parent) : QTreeView(parent), roots_(new QComboBox(this)) {
+    roots_->setObjectName("ProjectRoots");
+    roots_->setAccessibleName(tr("Project folders"));
+    roots_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    roots_->hide();
+    connect(roots_, &QComboBox::currentIndexChanged, this, &ProjectView::browseRoot);
     setHeaderHidden(true);
     setUniformRowHeights(true);
     connect(this, &QTreeView::activated, this, [this](const QModelIndex& index) {
@@ -78,12 +100,38 @@ ProjectView::ProjectView(QWidget* parent) : QTreeView(parent) {
 
 ProjectView::~ProjectView() = default;
 
-void ProjectView::setProject(const QString& root, const QStringList& excluded) {
-    root_ = root;
-    excluded_ = excluded;
-    // 檔案系統模型用到時才建立；它自己在背景執行緒讀目錄
-    // The file system model is built when first needed; it reads directories on its own thread.
-    if (model_ == nullptr) {
+QWidget* ProjectView::createPanel() {
+    auto* panel = new QWidget(parentWidget());
+    auto* layout = new QVBoxLayout(panel);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->addWidget(roots_);
+    layout->addWidget(this, 1);
+    return panel;
+}
+
+void ProjectView::setProject(const ProjectLayout& project) {
+    const auto previous = roots_->currentData();
+    project_ = project;
+    const QSignalBlocker blocker(roots_);
+    roots_->clear();
+    for (const auto& path : project.roots()) {
+        const auto name = QFileInfo(path).fileName();
+        roots_->addItem(name.isEmpty() ? path : name, path);
+        roots_->setItemData(roots_->count() - 1, QDir::toNativeSeparators(path), Qt::ToolTipRole);
+    }
+    roots_->setVisible(roots_->count() > 1);
+    if (project.root().isEmpty()) {
+        setModel(nullptr);
+        if (model_) {
+            model_->deleteLater();
+            model_ = nullptr;
+        }
+        return;
+    }
+    // 所有根目錄共用延後載入的模型，切換時僅改變顯示範圍。
+    // All roots share one lazy filesystem model. Selection only changes the visible subtree.
+    if (!model_) {
         model_ = new ProjectModel(this);
         model_->setReadOnly(true);
         setModel(model_);
@@ -91,12 +139,26 @@ void ProjectView::setProject(const QString& root, const QStringList& excluded) {
             hideColumn(column);
         }
     }
-    QSet<QString> keys;
-    for (const QString& folder : excluded_) {
-        keys.insert(pathKey(QDir(root_).filePath(folder)));
+    model_->setMarks(project);
+    roots_->setCurrentIndex(std::max(0, roots_->findData(previous)));
+    browseRoot();
+}
+
+void ProjectView::browseRoot() {
+    const auto path = roots_->currentData().toString();
+    if (!model_ || path.isEmpty()) {
+        return;
     }
-    model_->setExcludedKeys(std::move(keys));
-    setRootIndex(model_->setRootPath(root_));
+    roots_->setToolTip(QDir::toNativeSeparators(path));
+    const auto index = model_->setRootPath(path);
+    const bool available = index.isValid() && pathKey(model_->filePath(index)) == pathKey(path);
+    setVisible(available);
+    if (available) {
+        setRootIndex(index);
+        viewport()->update();
+    } else {
+        emit message(tr("Folder unavailable: %1").arg(QDir::toNativeSeparators(path)));
+    }
 }
 
 QString ProjectView::pathAt(const QModelIndex& index) const {
@@ -109,20 +171,36 @@ QString ProjectView::selectedPath() const {
 
 QString ProjectView::directoryFor(const QString& path) const {
     if (path.isEmpty()) {
-        return root_;
+        return roots_->currentData().toString();
     }
     const QFileInfo info(path);
     return info.isDir() ? info.absoluteFilePath() : info.absolutePath();
 }
 
 QString ProjectView::relativePath(const QString& path) const {
-    return QDir(root_).relativeFilePath(path);
+    return QDir(root()).relativeFilePath(path);
 }
 
 void ProjectView::selectPath(const QString& path) {
     if (model_ == nullptr || path.isEmpty()) {
         return;
     }
+    const int target = roots_->findData(project_.root());
+    int selected = target;
+    if (!project_.inPrimaryRoot(path)) {
+        selected = -1;
+        for (int i = 0; i < roots_->count(); ++i) {
+            const auto relative = QDir(roots_->itemData(i).toString()).relativeFilePath(path);
+            if (!QDir::isAbsolutePath(relative) && relative != ".." && !relative.startsWith("../")) {
+                selected = i;
+                break;
+            }
+        }
+    }
+    if (selected < 0) {
+        return;
+    }
+    roots_->setCurrentIndex(selected);
     const QModelIndex index = model_->index(path);
     if (!index.isValid()) {
         return;
@@ -153,15 +231,17 @@ void ProjectView::contextMenuEvent(QContextMenuEvent* event) {
     if (index.isValid()) {
         setCurrentIndex(index);
     }
-    const QString path = index.isValid() ? pathAt(index) : root_;
+    const QString path = index.isValid() ? pathAt(index) : roots_->currentData().toString();
     if (path.isEmpty()) {
         return;
     }
     QMenu menu(this);
-    addCreateActions(&menu, directoryFor(path));
-    menu.addSeparator();
+    if (project_.inPrimaryRoot(path)) {
+        addCreateActions(&menu, directoryFor(path));
+        menu.addSeparator();
+    }
     addPathActions(&menu, path);
-    if (menuExtender_) {
+    if (menuExtender_ && project_.inPrimaryRoot(path)) {
         menuExtender_(&menu, path);
     }
     menu.exec(event->globalPos());
@@ -176,7 +256,7 @@ void ProjectView::addCreateActions(QMenu* menu, const QString& directory) {
 
 void ProjectView::addPathActions(QMenu* menu, const QString& path) {
     const QFileInfo info(path);
-    const bool isRoot = pathKey(path) == pathKey(root_);
+    const bool isRoot = pathKey(path) == pathKey(root());
     if (info.isFile() && isPythonFile(path)) {
         menu->addAction(tr("Run '%1'").arg(info.fileName()), this, [this, path] { emit runRequested(path); });
     }
@@ -193,16 +273,14 @@ void ProjectView::addPathActions(QMenu* menu, const QString& path) {
         menu->addAction(tr("Open in Browser"), this, [path] { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
     }
     menu->addSeparator();
-    if (!isRoot) {
+    if (!isRoot && project_.inPrimaryRoot(path)) {
         addRefactorActions(menu, path);
         menu->addAction(tr("Rename…"), this, [this, path] { renamePath(path); });
         menu->addAction(tr("Delete…"), this, [this, path] { deletePath(path); });
         menu->addAction(tr("Add to .gitignore"), this, [this, path] { addToGitIgnore(path); });
     }
     if (info.isDir() && !isRoot) {
-        const bool excluded = excluded_.contains(relativePath(path), Qt::CaseInsensitive);
-        menu->addAction(excluded ? tr("Cancel Exclusion") : tr("Mark Directory as Excluded"), this,
-                        [this, path] { toggleExcluded(path); });
+        addFolderActions(menu, path);
     }
 }
 
@@ -274,8 +352,8 @@ bool ProjectView::event(QEvent* event) {
 
 void ProjectView::keyPressEvent(QKeyEvent* event) {
     const QString path = selectedPath();
-    if (!path.isEmpty() && pathKey(path) != pathKey(root_)) {
-        if (handleRefactorKey(event, path)) {
+    if (!path.isEmpty() && pathKey(path) != pathKey(root())) {
+        if (project_.inPrimaryRoot(path) && handleRefactorKey(event, path)) {
             return;
         }
         // Shift+Enter 在旁邊的分割群組開檔（PyCharm 的 Open in Right Split）
@@ -283,6 +361,10 @@ void ProjectView::keyPressEvent(QKeyEvent* event) {
         const bool enter = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
         if (enter && event->modifiers() == Qt::ShiftModifier && QFileInfo(path).isFile()) {
             emit splitOpenRequested(path);
+            return;
+        }
+        if (!project_.inPrimaryRoot(path)) {
+            QTreeView::keyPressEvent(event);
             return;
         }
         if (event->key() == Qt::Key_Delete && event->modifiers() == Qt::NoModifier) {
@@ -334,7 +416,7 @@ QByteArray ProjectView::initialContent(const QString& path) const {
         return {};
     }
     const QString user = qEnvironmentVariable("USERNAME", qEnvironmentVariable("USER"));
-    const TemplateContext context{QFileInfo(path).completeBaseName(), QFileInfo(root_).fileName(), user,
+    const TemplateContext context{QFileInfo(path).completeBaseName(), QFileInfo(root()).fileName(), user,
                                   QDateTime::currentDateTime()};
     return expandFileTemplate(text, context).toUtf8();
 }
@@ -387,19 +469,36 @@ void ProjectView::deletePath(const QString& path) {
     emit pathDeleted(info.absoluteFilePath());
 }
 
-void ProjectView::toggleExcluded(const QString& path) {
-    const QString relative = relativePath(path);
-    const qsizetype removed = excluded_.removeIf(
-        [&relative](const QString& folder) { return folder.compare(relative, Qt::CaseInsensitive) == 0; });
-    if (removed == 0) {
-        excluded_.append(relative);
+void ProjectView::addFolderActions(QMenu* menu, const QString& path) {
+    auto* mark = menu->addMenu(tr("Mark Directory as"));
+    const auto current = project_.roleAt(path);
+    const bool topLevel = project_.roots().contains(path, Qt::CaseInsensitive);
+    for (const auto role : {FolderRole::Content, FolderRole::Sources, FolderRole::Tests, FolderRole::Excluded}) {
+        if (role == FolderRole::Excluded && topLevel) {
+            continue;
+        }
+        auto* action = mark->addAction(folderRoleName(role), this, [this, path, role, project = project_]() mutable {
+            if (project_ == project && project.mark(path, role)) {
+                emit layoutEdited(project);
+            }
+        });
+        action->setCheckable(true);
+        action->setChecked(current == role);
+        action->setEnabled(current != role);
     }
-    setProject(root_, excluded_);
-    emit excludedChanged(excluded_);
+    if (current) {
+        mark->addSeparator();
+        mark->addAction(topLevel ? tr("Detach Root") : tr("Unmark Directory"), this,
+                        [this, path, project = project_]() mutable {
+                            if (project_ == project && project.remove(path)) {
+                                emit layoutEdited(project);
+                            }
+                        });
+    }
 }
 
 void ProjectView::addToGitIgnore(const QString& path) {
-    const QString ignorePath = QDir(root_).filePath(QStringLiteral(".gitignore"));
+    const QString ignorePath = QDir(root()).filePath(QStringLiteral(".gitignore"));
     QFile existing(ignorePath);
     QByteArray content;
     if (existing.exists() && existing.open(QIODevice::ReadOnly)) {

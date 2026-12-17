@@ -26,6 +26,7 @@ bool looksBinary(const QByteArray& bytes) {
 void searchFiles(QPromise<QList<SearchHit>>& promise, const QString& root, const QStringList& paths,
                  const QRegularExpression& pattern, const SearchScope& scope, const std::atomic_bool* cancel) {
     const FileScope files(scope.directory, scope.mask);
+    const bool absoluteDirectory = QDir::isAbsolutePath(scope.directory);
     QList<SearchHit> hits;
     const QDir rootDir(root);
     const int total = static_cast<int>(paths.size());
@@ -36,7 +37,7 @@ void searchFiles(QPromise<QList<SearchHit>>& promise, const QString& root, const
             break;
         }
         promise.setProgressValue(processed++);
-        if (!files.contains(relative)) {
+        if (!files.contains(absoluteDirectory ? QDir::cleanPath(rootDir.filePath(relative)) : relative)) {
             continue;
         }
         const QString path = rootDir.filePath(relative);

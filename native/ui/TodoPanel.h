@@ -4,6 +4,7 @@
 
 #include <QWidget>
 
+class QComboBox;
 class QLabel;
 
 namespace je {
@@ -37,6 +38,7 @@ private:
     ProjectSearch* search_;
     LocationsPanel* results_;
     QLabel* summary_;
+    QComboBox* scope_;
     bool stale_ = true;
 };
 

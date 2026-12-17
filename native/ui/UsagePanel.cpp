@@ -103,7 +103,7 @@ void UsagePanel::display(const QString& title, const QList<LspLocation>& locatio
 
 void UsagePanel::load(const QString& title, UsageRequest request) {
     request.buffers = usageBuffers(editors_());
-    request.root = index_->root();
+    request.project = index_->layout();
     search_.start(request, [this, title](const UsageResults& result) {
         setLocations(result.truncated ? tr("%1 (limited preview)").arg(title) : title, result.items, index_->root());
         emit resultsReady();

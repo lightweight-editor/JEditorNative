@@ -7,7 +7,7 @@
 #include "ui/AppearanceMenu.h"
 #include "ui/CodeEditor.h"
 #include "ui/DebugSession.h"
-#include "ui/InterpreterPage.h"
+#include "ui/ProjectStructurePage.h"
 #include "ui/MainWindow.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/TestsPanel.h"
@@ -119,7 +119,7 @@ void MainWindow::addExtraWindowActions() {
     });
     addAction(view, tr("Tests"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_8), [this] { showBottomPanel(tests_); });
     addAction(view, tr("Project Structure…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_S),
-              [this] { showSettings(InterpreterPage::tr("Python Interpreter")); });
+              [this] { showSettings(ProjectStructurePage::tr("Project Structure")); });
     addAction(view, tr("Next Project Window"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_BracketRight),
               [this] { switchProjectWindow(1); });
     addAction(view, tr("Previous Project Window"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_BracketLeft),

@@ -1,0 +1,289 @@
+#include "core/FileIndex.h"
+#include "core/Settings.h"
+#include "ui/MainWindow.h"
+#include "ui/ProjectStructurePage.h"
+#include "ui/ProjectView.h"
+#include "ui/QuickOpenDialog.h"
+#include "ui/SearchPanel.h"
+#include "ui/SettingsDialog.h"
+#include "ui/TodoPanel.h"
+
+#include <QComboBox>
+#include <QContextMenuEvent>
+#include <QDialogButtonBox>
+#include <QFileSystemModel>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QStackedWidget>
+#include <QTabBar>
+#include <QTemporaryDir>
+#include <QToolButton>
+#include <QTreeWidget>
+#include <QtTest>
+
+namespace {
+
+QAction* actionFor(QWidget& window, const QKeySequence& sequence) {
+    for (auto* action : window.findChildren<QAction*>()) {
+        if (action->shortcuts().contains(sequence)) {
+            return action;
+        }
+    }
+    return nullptr;
+}
+
+QAction* menuAction(QMenu* menu, const QString& text) {
+    for (auto* action : menu->actions()) {
+        if (action->text() == text) {
+            return action;
+        }
+    }
+    return nullptr;
+}
+
+QStringList hitPaths(QSignalSpy& finished) {
+    QStringList paths;
+    if (finished.isEmpty() && !finished.wait(5000)) {
+        return {};
+    }
+    const auto hits = finished.takeFirst().first().value<QList<je::SearchHit>>();
+    for (const auto& hit : hits) {
+        paths.append(hit.path);
+    }
+    return paths;
+}
+
+QLineEdit* fieldWithPlaceholder(QWidget& panel, const QString& text) {
+    for (auto* field : panel.findChildren<QLineEdit*>()) {
+        if (field->placeholderText() == text) {
+            return field;
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+class TestProjectStructure : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase() {
+        QVERIFY(config_.isValid());
+        QVERIFY(files_.isValid());
+        qputenv("JEDITOR_CONFIG_DIR", config_.path().toUtf8());
+        for (const auto& path : {"app/notes.txt", "app/test/test_case.py", "library/pkg/tool.py", "library/out/skip.py",
+                                 "unrelated/secret.py"}) {
+            QFile file(files_.filePath(path));
+            QVERIFY(QDir().mkpath(QFileInfo(file).absolutePath()));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("# TODO needle\n");
+        }
+    }
+
+    void init() {
+        project_ = je::ProjectLayout(files_.filePath("app"));
+        QVERIFY(project_.mark("test", je::FolderRole::Tests));
+        QVERIFY(project_.mark(files_.filePath("library"), je::FolderRole::Content));
+        QVERIFY(project_.mark(files_.filePath("library/pkg"), je::FolderRole::Sources));
+        QVERIFY(project_.mark(files_.filePath("library/out"), je::FolderRole::Excluded));
+        project_.save();
+    }
+
+    void cleanup() {
+        QVERIFY(QDir::setCurrent(original_));
+    }
+
+    void persistedContentRootsDriveTheIndex() {
+        QTemporaryDir dir;
+        const QString project = dir.filePath("app");
+        const auto restore = qScopeGuard([cwd = QDir::currentPath()] { QDir::setCurrent(cwd); });
+        for (const auto& path : {"app/main.txt", "library/tool.txt", "library/data/ignored.txt", "other/secret.txt"}) {
+            QFile file(dir.filePath(path));
+            QVERIFY(QDir().mkpath(QFileInfo(file).absolutePath()));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        QJsonArray folders;
+        folders.append(QJsonObject{{"role", "content"}, {"path", dir.filePath("library")}});
+        auto settings = je::openSettings();
+        settings->setValue(je::projectKey(project, "folders"), QJsonDocument(folders).toJson(QJsonDocument::Compact));
+        settings->setValue(je::projectKey(project, "excluded"), QStringList{"../library/data"});
+        settings->sync();
+        je::MainWindow window;
+        window.openProject(project);
+        auto* index = window.findChild<je::FileIndex*>();
+        QVERIFY(index);
+        QTRY_VERIFY(index->isReady());
+        QCOMPARE(index->files(), (QStringList{"../library/tool.txt", "main.txt"}));
+    }
+
+    void shortcutShowsProjectStructureAndCancelKeepsThePreviousSettings() {
+        je::MainWindow window;
+        window.openProject(project_.root());
+        auto* index = window.findChild<je::FileIndex*>();
+        auto* action = actionFor(window, QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_S));
+        QVERIFY(index && action);
+        QTRY_VERIFY(index->isReady());
+        for (bool apply : {false, true}) {
+            bool changed = false;
+            QTimer::singleShot(0, &window, [&] {
+                auto* dialog = window.findChild<je::SettingsDialog*>();
+                QVERIFY(dialog);
+                const auto close = qScopeGuard([dialog] { dialog->reject(); });
+                auto* page = dialog->findChild<je::ProjectStructurePage*>();
+                QVERIFY(page && page->isVisible());
+                auto* tree = page->findChild<QTreeWidget*>();
+                QVERIFY(tree);
+                QCOMPARE(tree->topLevelItemCount(), 5);
+                auto* box = qobject_cast<QComboBox*>(tree->itemWidget(tree->topLevelItem(1), 1));
+                QVERIFY(box);
+                box->setCurrentText("Sources Root");
+                auto* buttons = dialog->findChild<QDialogButtonBox*>(QString(), Qt::FindDirectChildrenOnly);
+                QVERIFY(buttons);
+                if (apply) {
+                    buttons->button(QDialogButtonBox::Apply)->click();
+                }
+                changed = true;
+            });
+            action->trigger();
+            QVERIFY(changed);
+            QTRY_VERIFY(index->isReady());
+            const auto saved = je::ProjectLayout::load(project_.root());
+            QCOMPARE(saved.roleAt("test"), std::optional{apply ? je::FolderRole::Sources : je::FolderRole::Tests});
+            QCOMPARE(index->files(je::ProjectScope::Tests).isEmpty(), apply);
+        }
+    }
+
+    void rootPickerSelectsOnlyAttachedFoldersAndProtectsExternalFiles() {
+        je::MainWindow window;
+        window.openProject(project_.root());
+        window.resize(1160, 760);
+        window.show();
+        auto* tree = window.findChild<je::ProjectView*>();
+        auto* roots = window.findChild<QComboBox*>("ProjectRoots");
+        QVERIFY(tree && roots);
+        QTRY_VERIFY(tree->isVisible());
+        QCOMPARE(roots->count(), 2);
+        auto* model = qobject_cast<QFileSystemModel*>(tree->model());
+        QVERIFY(model);
+        const auto attached = files_.filePath("library/pkg");
+        tree->selectPath(attached);
+        QTRY_COMPARE(model->filePath(tree->currentIndex()), attached);
+        QCOMPARE(roots->currentData().toString(), files_.filePath("library"));
+        tree->selectPath(files_.filePath("unrelated/secret.py"));
+        QCOMPARE(model->filePath(tree->currentIndex()), attached);
+        QTRY_VERIFY(!tree->visualRect(tree->currentIndex()).isEmpty());
+        const auto pos = tree->visualRect(tree->currentIndex()).center();
+        bool marked = false;
+        QTimer::singleShot(0, tree, [&] {
+            auto* popup = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+            QVERIFY(popup);
+            const auto close = qScopeGuard([popup] { popup->close(); });
+            QVERIFY(!menuAction(popup, "Delete…"));
+            QVERIFY(!menuAction(popup, "Rename…"));
+            QVERIFY(!menuAction(popup, "New"));
+            auto* mark = menuAction(popup, "Mark Directory as");
+            QVERIFY(mark && mark->menu());
+            auto* tests = menuAction(mark->menu(), "Test Sources Root");
+            QVERIFY(tests);
+            tests->trigger();
+            marked = true;
+        });
+        QContextMenuEvent event(QContextMenuEvent::Mouse, pos, tree->viewport()->mapToGlobal(pos));
+        QApplication::sendEvent(tree->viewport(), &event);
+        QVERIFY(marked);
+        QCOMPARE(je::ProjectLayout::load(project_.root()).roleAt(attached), std::optional{je::FolderRole::Tests});
+        QCOMPARE(roots->currentData().toString(), files_.filePath("library"));
+        tree->selectPath(files_.filePath("app/notes.txt"));
+        QCOMPARE(roots->currentData().toString(), files_.filePath("app"));
+    }
+
+    void findInFilesSupportsSourcesTestsAndAbsoluteFolders() {
+        je::FileIndex index;
+        index.setLayout(project_);
+        QTRY_VERIFY(index.isReady());
+        je::SearchPanel search(&index);
+        auto* scope = search.findChild<QComboBox*>(QString(), Qt::FindDirectChildrenOnly);
+        auto* worker = search.findChild<je::ProjectSearch*>();
+        auto* input = fieldWithPlaceholder(search, "Find in files");
+        auto* directory = fieldWithPlaceholder(search, "Folder or relative path");
+        QVERIFY(scope && worker && input && directory);
+        QSignalSpy finished(worker, &je::ProjectSearch::finished);
+        search.focusReplace("needle");
+        emit input->returnPressed();
+        QCOMPARE(hitPaths(finished), (QStringList{"../library/pkg/tool.py", "notes.txt", "test/test_case.py"}));
+        scope->setCurrentText("Tests");
+        emit input->returnPressed();
+        QCOMPARE(hitPaths(finished), QStringList{"test/test_case.py"});
+        scope->setCurrentText("Directory");
+        directory->setText(project_.root());
+        emit input->returnPressed();
+        QCOMPARE(hitPaths(finished), (QStringList{"notes.txt", "test/test_case.py"}));
+        directory->setText(files_.filePath("library"));
+        emit input->returnPressed();
+        QCOMPARE(hitPaths(finished), QStringList{"../library/pkg/tool.py"});
+        scope->setCurrentText("Sources");
+        emit input->returnPressed();
+        QCOMPARE(hitPaths(finished), QStringList{"../library/pkg/tool.py"});
+        for (auto* button : search.findChildren<QToolButton*>()) {
+            if (button->text() == "Replace All") {
+                button->click();
+                break;
+            }
+        }
+        auto* box = search.findChild<QMessageBox*>();
+        QVERIFY(box);
+        QVERIFY(box->informativeText().contains("outside the main project folder"));
+        box->button(QMessageBox::No)->click();
+    }
+
+    void todoAndGoToFileUseTheSameScopeSnapshots() {
+        je::MainWindow window;
+        window.openProject(project_.root());
+        auto* index = window.findChild<je::FileIndex*>();
+        auto* todo = window.findChild<je::TodoPanel*>();
+        QVERIFY(index && todo);
+        QTRY_VERIFY(index->isReady());
+        auto* scope = todo->findChild<QComboBox*>(QString(), Qt::FindDirectChildrenOnly);
+        auto* worker = todo->findChild<je::ProjectSearch*>();
+        QVERIFY(scope && worker);
+        QSignalSpy finished(worker, &je::ProjectSearch::finished);
+        scope->setCurrentText("Tests");
+        QCOMPARE(hitPaths(finished), QStringList{"test/test_case.py"});
+        scope->setCurrentText("Sources");
+        QCOMPARE(hitPaths(finished), QStringList{"../library/pkg/tool.py"});
+
+        auto* action = actionFor(window, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
+        QVERIFY(action);
+        action->trigger();
+        auto* popup = window.findChild<je::QuickOpenDialog*>();
+        QVERIFY(popup);
+        auto* tabs = popup->findChild<QTabBar*>();
+        auto* list = popup->findChild<QListWidget*>();
+        QVERIFY(tabs && list);
+        QCOMPARE(tabs->count(), 3);
+        QTRY_COMPARE(list->count(), 3);
+        tabs->setCurrentIndex(1);
+        QTRY_COMPARE(list->count(), 1);
+        QCOMPARE(list->item(0)->text(), QString("tool.py"));
+        tabs->setCurrentIndex(2);
+        QTRY_COMPARE(list->count(), 1);
+        QCOMPARE(list->item(0)->text(), QString("test_case.py"));
+        popup->reject();
+    }
+
+private:
+    QString original_ = QDir::currentPath();
+    QTemporaryDir config_;
+    QTemporaryDir files_;
+    je::ProjectLayout project_;
+};
+
+QTEST_MAIN(TestProjectStructure)
+#include "test_project_structure.moc"

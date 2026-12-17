@@ -171,9 +171,21 @@ void MainWindow::requestOpenProject(const QString& root) {
     window->show();
 }
 
-void MainWindow::setExcludedFolders(const QStringList& excluded) {
-    openSettings()->setValue(settingsKey(projectRoot_, settings_keys::kProjectExcluded), excluded);
-    fileIndex_->rebuild(projectRoot_, excluded);
+void MainWindow::setProjectLayout(const ProjectLayout& project) {
+    if (project == fileIndex_->layout() || pathKey(project.root()) != pathKey(projectRoot_)) {
+        return;
+    }
+    project.save();
+    fileIndex_->setLayout(project);
+}
+
+void MainWindow::refreshAfterMove(const QString& from, const QString& to) {
+    auto layout = fileIndex_->layout();
+    if (layout.relocate(from, to)) {
+        setProjectLayout(layout);
+    } else {
+        fileIndex_->refresh();
+    }
 }
 
 void MainWindow::onPathRenamed(const QString& oldPath, const QString& newPath) {
@@ -191,7 +203,7 @@ void MainWindow::onPathRenamed(const QString& oldPath, const QString& newPath) {
     }
     history_.renamePath(oldPath, newPath);
     recentFiles_.removeIf([&oldKey](const QString& path) { return pathKey(path) == oldKey; });
-    fileIndex_->rebuild(projectRoot_, projectTree_->excluded());
+    refreshAfterMove(oldPath, newPath);
 }
 
 void MainWindow::onPathDeleted(const QString& path) {
@@ -206,7 +218,7 @@ void MainWindow::onPathDeleted(const QString& path) {
     }
     closeTabs(gone);
     history_.renamePath(path, QString());
-    fileIndex_->rebuild(projectRoot_, projectTree_->excluded());
+    refreshAfterMove(path, {});
     statusBar()->showMessage(tr("Moved %1 to the Recycle Bin").arg(QFileInfo(path).fileName()), kStatusMessageMs);
 }
 

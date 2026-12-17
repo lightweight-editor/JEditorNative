@@ -4,6 +4,7 @@
 #include "core/TodoScan.h"
 #include "ui/LocationsPanel.h"
 
+#include <QComboBox>
 #include <QDir>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -14,11 +15,13 @@ namespace je {
 
 TodoPanel::TodoPanel(FileIndex* index, QWidget* parent)
     : QWidget(parent), index_(index), search_(new ProjectSearch(this)), results_(new LocationsPanel(this)),
-      summary_(new QLabel(this)) {
+      summary_(new QLabel(this)), scope_(new QComboBox(this)) {
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(4, 2, 4, 2);
     auto* refreshButton = new QToolButton(this);
     refreshButton->setText(tr("Refresh"));
+    scope_->addItems({tr("Project"), tr("Sources"), tr("Tests")});
+    bar->addWidget(scope_);
     bar->addWidget(summary_, 1);
     bar->addWidget(refreshButton);
     auto* layout = new QVBoxLayout(this);
@@ -28,6 +31,7 @@ TodoPanel::TodoPanel(FileIndex* index, QWidget* parent)
     layout->addWidget(results_);
     connect(results_, &LocationsPanel::locationActivated, this, &TodoPanel::locationActivated);
     connect(refreshButton, &QToolButton::clicked, this, &TodoPanel::refresh);
+    connect(scope_, &QComboBox::currentIndexChanged, this, &TodoPanel::refresh);
     search_->setTaskTitle(tr("TODO"));
     connect(search_, &ProjectSearch::finished, this, &TodoPanel::showHits);
     connect(search_, &ProjectSearch::cancelled, this, [this] {
@@ -64,7 +68,7 @@ void TodoPanel::refresh() {
             return;
         }
         if (!index_->isIndexing()) {
-            index_->rebuild(index_->root(), index_->excluded());
+            index_->refresh();
         }
         summary_->setText(tr("Indexing project files…"));
         return;
@@ -72,7 +76,8 @@ void TodoPanel::refresh() {
     stale_ = false;
     results_->clear();
     summary_->setText(tr("Searching…"));
-    search_->start(index_->root(), index_->files(), todoPattern(), {{}, {}, true});
+    const auto scope = static_cast<ProjectScope>(scope_->currentIndex());
+    search_->start(index_->root(), index_->files(scope), todoPattern(), {{}, {}, true});
 }
 
 void TodoPanel::showHits(const QList<SearchHit>& hits, bool truncated) {
@@ -80,7 +85,7 @@ void TodoPanel::showHits(const QList<SearchHit>& hits, bool truncated) {
     items.reserve(hits.size());
     const QDir root(index_->root());
     for (const auto& hit : hits) {
-        items.append({root.filePath(hit.path), hit.line, hit.column, hit.length, hit.lineText});
+        items.append({QDir::cleanPath(root.filePath(hit.path)), hit.line, hit.column, hit.length, hit.lineText});
     }
     results_->setLocations({}, items, index_->root());
     const int count = static_cast<int>(items.size());

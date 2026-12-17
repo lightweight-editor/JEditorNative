@@ -221,6 +221,7 @@ add_library(jeditor_ui STATIC
     ui/InterpreterPage.cpp
     i18n/i18n.qrc
     ui/ProjectView.cpp
+    ui/ProjectStructurePage.cpp
     ui/AppearanceMenu.cpp
     ui/AppearancePage.cpp
     ui/MainWindowDebug.cpp

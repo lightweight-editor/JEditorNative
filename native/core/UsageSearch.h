@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/LspTypes.h"
+#include "core/ProjectLayout.h"
 
 #include <QFutureWatcher>
 #include <QHash>
@@ -29,7 +30,7 @@ struct LocationItem {
 struct UsageRequest {
     enum class Scope { Everywhere, Project, OpenFiles, CurrentFile };
     Scope scope = Scope::Everywhere;
-    QString root;
+    ProjectLayout project;
     QString currentPath;
     QHash<QString, QString> buffers;
     QList<LspLocation> locations;
