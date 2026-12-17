@@ -20,6 +20,7 @@ add_library(jeditor_core STATIC
     core/Settings.cpp
     core/ProcessStats.cpp
     core/ProjectRoot.cpp
+    core/ProjectLayout.cpp
     core/NavigationHistory.cpp
     core/PathReference.cpp
     core/Emmet.cpp

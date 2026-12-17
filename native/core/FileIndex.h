@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/ProjectLayout.h"
+
 #include <QFutureWatcher>
 #include <QObject>
 #include <QString>
@@ -15,15 +17,20 @@ namespace je {
 bool isIgnoredDirectory(const QString& name);
 
 /// 列出專案裡的檔案（相對路徑，以 / 分隔），最多 limit 個；cancel 為真時提早結束。
-/// excluded 是使用者標成排除的資料夾（相對路徑），整棵略過，像 PyCharm 的 Mark Directory as Excluded。
-/// List the project's files as '/'-separated relative paths, at most limit; stops early once cancel is
-/// set. excluded holds the folders the user marked as excluded (relative paths), skipped as a whole, as
-/// PyCharm's Mark Directory as Excluded does.
+/// List '/'-separated project files up to limit, stopping as soon as cancel is set.
 QStringList scanProjectFiles(const QString& root, int limit, const std::atomic_bool* cancel = nullptr,
                              const QStringList& excluded = {});
 
-/// 在背景執行緒建立並保存專案的檔案清單。
-/// Builds and keeps the project's file list on a worker thread.
+enum class ProjectScope { Project, Sources, Tests };
+
+/// 路徑字串共享儲存空間，GUI 切換範圍只換清單，不需要重新篩過每個檔案。
+/// Scope lists share their path strings. Switching scopes on the GUI never walks the files.
+struct ProjectFiles {
+    QStringList all;
+    QStringList sources;
+    QStringList tests;
+};
+
 class FileIndex : public QObject {
     Q_OBJECT
 
@@ -33,13 +40,15 @@ public:
     explicit FileIndex(QObject* parent = nullptr);
     ~FileIndex() override;
 
-    /// 重新掃描 root；之前的掃描會被取消 / Rescan root; a scan still running is cancelled.
     void rebuild(const QString& root, const QStringList& excluded = {});
+    void setLayout(const ProjectLayout& layout);
+    void refresh();
 
     quint64 generation() const { return generation_; }
-    QString root() const { return root_; }
-    const QStringList& excluded() const { return excluded_; }
-    const QStringList& files() const { return files_; }
+    const ProjectLayout& layout() const { return layout_; }
+    QString root() const { return layout_.root(); }
+    QStringList excluded() const { return layout_.excluded(); }
+    const QStringList& files(ProjectScope scope = ProjectScope::Project) const;
     bool isReady() const { return ready_; }
     bool isIndexing() const { return watcher_ != nullptr; }
 
@@ -53,12 +62,11 @@ private:
     void cancelRunning();
 
     quint64 generation_ = 0;
-    QString root_;
-    QStringList excluded_;
-    QStringList files_;
+    ProjectLayout layout_;
+    ProjectFiles files_;
     bool ready_ = false;
     std::shared_ptr<std::atomic_bool> cancel_;
-    QFutureWatcher<QStringList>* watcher_ = nullptr;
+    QFutureWatcher<ProjectFiles>* watcher_ = nullptr;
 };
 
 }  // namespace je

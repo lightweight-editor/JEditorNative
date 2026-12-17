@@ -42,6 +42,51 @@ private slots:
         QCOMPARE(files, (QStringList{"docs/index.md", "src/app.py"}));
     }
 
+    void absoluteExclusionInsideContentRootSkipsTheWholeFolder() {
+        QTemporaryDir dir;
+        touch(dir.filePath("library/src/code.py"));
+        touch(dir.filePath("library/output/report.xml"));
+        const QStringList files = je::scanProjectFiles(dir.path(), 1000, nullptr, {dir.filePath("library/output")});
+        QCOMPARE(files, QStringList{"library/src/code.py"});
+    }
+
+    void nestedRootsDoNotDuplicateFilesOrReviveExcludedTrees() {
+        QTemporaryDir dir;
+        const auto project = dir.filePath("app");
+        touch(dir.filePath("app/src/main.py"));
+        touch(dir.filePath("app/src/qa/test_main.py"));
+        touch(dir.filePath("app/src/qa/data/secret.json"));
+        touch(dir.filePath("app/README.md"));
+        touch(dir.filePath("library/src/api.py"));
+        touch(dir.filePath("library/data/reports/report.html"));
+        touch(dir.filePath("library/vendor/old.py"));
+        touch(dir.filePath("library-other/private.txt"));
+        je::ProjectLayout layout(project);
+        QVERIFY(layout.mark("src/qa", je::FolderRole::Tests));
+        QVERIFY(layout.mark("src/qa/data", je::FolderRole::Excluded));
+        QVERIFY(layout.mark(dir.filePath("library"), je::FolderRole::Content));
+        QVERIFY(layout.mark(dir.filePath("library/src"), je::FolderRole::Sources));
+        QVERIFY(layout.mark(dir.filePath("library/data/reports"), je::FolderRole::Sources));
+        QVERIFY(layout.mark(dir.filePath("library/data"), je::FolderRole::Excluded));
+        je::FileIndex index;
+        index.setLayout(layout);
+        QTRY_VERIFY(index.isReady());
+        QCOMPARE(index.files(), (QStringList{"../library/src/api.py", "../library/vendor/old.py", "README.md",
+                                             "src/main.py", "src/qa/test_main.py"}));
+        QCOMPARE(index.files(je::ProjectScope::Sources), (QStringList{"../library/src/api.py", "src/main.py"}));
+        QCOMPARE(index.files(je::ProjectScope::Tests), QStringList{"src/qa/test_main.py"});
+
+        QSignalSpy ready(&index, &je::FileIndex::ready);
+        QSignalSpy changed(&index, &je::FileIndex::projectChanged);
+        index.refresh();
+        QVERIFY(layout.remove(dir.filePath("library")));
+        index.setLayout(layout);
+        QTRY_VERIFY(index.isReady());
+        QCOMPARE(ready.size(), 1);
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(index.files(), (QStringList{"README.md", "src/main.py", "src/qa/test_main.py"}));
+    }
+
     void theLimitStopsTheScan() {
         QTemporaryDir dir;
         for (int i = 0; i < 20; ++i) {

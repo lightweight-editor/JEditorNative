@@ -6,7 +6,10 @@
 #include <QDirIterator>
 #include <QFileInfo>
 #include <QSet>
+#include <QThreadPool>
 #include <QtConcurrent/QtConcurrentRun>
+
+#include <utility>
 
 namespace je {
 
@@ -23,63 +26,102 @@ namespace {
 
 constexpr qsizetype kProgressInterval = 64;
 
-QStringList scanFiles(const QString& root, int limit, const std::atomic_bool* cancel, const QStringList& excluded,
-                      QPromise<QStringList>* progress) {
-    QStringList result;
-    const QDir rootDir(root);
-    if (root.isEmpty() || !rootDir.exists()) {
-        return result;
+bool isCancelled(const std::atomic_bool* cancel) {
+    return cancel && cancel->load();
+}
+
+void appendFile(ProjectFiles& files, const QString& path, FolderRole role) {
+    files.all.append(path);
+    if (role == FolderRole::Sources) {
+        files.sources.append(path);
+    } else if (role == FolderRole::Tests) {
+        files.tests.append(path);
     }
-    QSet<QString> excludedKeys;
-    for (const QString& folder : excluded) {
-        excludedKeys.insert(QDir::cleanPath(folder).toLower());
-    }
-    // 逐項讀取單層目錄，避免巨大目錄的暫存清單，並整棵略過已排除的子目錄。
-    // Stream one level at a time to avoid materializing large directories and skip entire excluded subtrees.
-    QStringList pending = {rootDir.absolutePath()};
-    while (!pending.isEmpty() && result.size() < limit) {
-        if (cancel != nullptr && cancel->load()) {
+}
+
+QList<ProjectFolder> scanRoots(const ProjectLayout& layout, QSet<QString>& boundaries, const std::atomic_bool* cancel) {
+    QList<ProjectFolder> result;
+    // 子根目錄各自掃一次，父目錄在交界處停下。排除的上層不能被更深的標記繞過。
+    // Stop each parent at the next mark. Nested roots scan once and cannot bypass an enclosing exclusion.
+    for (const auto& folder : layout.folders()) {
+        if (isCancelled(cancel)) {
             return {};
         }
-        QDirIterator entries(pending.takeLast(), QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden);
-        while (entries.hasNext()) {
-            if (cancel && cancel->load()) {
+        boundaries.insert(folder.path.toLower());
+        if (folder.role != FolderRole::Excluded && layout.contains(folder.path)) {
+            const QFileInfo entry(folder.path);
+            if (entry.isDir() && !entry.isSymLink() && !entry.isJunction()
+                && entry.canonicalFilePath().compare(folder.path, Qt::CaseInsensitive) == 0) {
+                result.append(folder);
+            }
+        }
+    }
+    result.append({layout.root(), FolderRole::Content});
+    return result;
+}
+
+ProjectFiles scanFiles(const ProjectLayout& layout, int limit, const std::atomic_bool* cancel, QPromise<ProjectFiles>* progress) {
+    ProjectFiles result;
+    if (layout.root().isEmpty() || isCancelled(cancel)) {
+        return result;
+    }
+    const QDir rootDir(layout.root());
+    const QString source = rootDir.filePath(QStringLiteral("src"));
+    QSet<QString> boundaries;
+    auto pending = scanRoots(layout, boundaries, cancel);
+    while (!pending.isEmpty() && result.all.size() < limit) {
+        if (isCancelled(cancel)) {
+            return {};
+        }
+        const auto folder = pending.takeLast();
+        QDirIterator entries(folder.path, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden);
+        while (result.all.size() < limit && entries.hasNext()) {
+            if (isCancelled(cancel)) {
                 return {};
             }
             const QFileInfo entry = entries.nextFileInfo();
             if (entry.isSymLink() || entry.isJunction()) {
                 continue;
             }
+            const auto path = entry.absoluteFilePath();
             if (entry.isDir()) {
-                if (!isIgnoredDirectory(entry.fileName())
-                    && !excludedKeys.contains(rootDir.relativeFilePath(entry.absoluteFilePath()).toLower())) {
-                    pending.append(entry.absoluteFilePath());
+                if (!isIgnoredDirectory(entry.fileName()) && !boundaries.contains(path.toLower())) {
+                    const auto role = path.compare(source, Qt::CaseInsensitive) == 0 ? FolderRole::Sources : folder.role;
+                    pending.append({path, role});
                 }
                 continue;
             }
-            result.append(rootDir.relativeFilePath(entry.absoluteFilePath()));
-            if (progress && result.size() % kProgressInterval == 0) {
-                progress->setProgressValue(static_cast<int>(result.size()));
-            }
-            if (result.size() >= limit) {
-                break;
+            appendFile(result, rootDir.relativeFilePath(path), folder.role);
+            if (progress && result.all.size() % kProgressInterval == 0) {
+                progress->setProgressValue(static_cast<int>(result.all.size()));
             }
         }
     }
-    if (cancel && cancel->load()) {
-        return {};
-    }
     if (progress) {
-        progress->setProgressValue(static_cast<int>(result.size()));
+        progress->setProgressValue(static_cast<int>(result.all.size()));
     }
-    result.sort(Qt::CaseInsensitive);
+    for (auto* list : {&result.all, &result.sources, &result.tests}) {
+        if (isCancelled(cancel)) {
+            return {};
+        }
+        list->sort(Qt::CaseInsensitive);
+    }
     return result;
 }
 
 }  // namespace
 
 QStringList scanProjectFiles(const QString& root, int limit, const std::atomic_bool* cancel, const QStringList& excluded) {
-    return scanFiles(root, limit, cancel, excluded, nullptr);
+    return scanFiles(ProjectLayout(root, excluded), limit, cancel, nullptr).all;
+}
+
+const QStringList& FileIndex::files(ProjectScope scope) const {
+    switch (scope) {
+    case ProjectScope::Sources: return files_.sources;
+    case ProjectScope::Tests: return files_.tests;
+    case ProjectScope::Project: return files_.all;
+    }
+    Q_UNREACHABLE();
 }
 
 FileIndex::FileIndex(QObject* parent) : QObject(parent) {}
@@ -101,39 +143,52 @@ void FileIndex::cancelRunning() {
 }
 
 void FileIndex::rebuild(const QString& root, const QStringList& excluded) {
+    setLayout(ProjectLayout(root, excluded));
+}
+
+void FileIndex::refresh() {
+    setLayout(layout_);
+}
+
+void FileIndex::setLayout(const ProjectLayout& layout) {
     cancelRunning();
-    const bool changedProject = root_ != root || excluded_ != excluded;
-    root_ = root;
-    excluded_ = excluded;
+    const bool changedProject = layout_ != layout;
+    layout_ = layout;
     ready_ = false;
-    files_.clear();
-    ++generation_;
+    // 釋放大量路徑也可能阻塞視窗，交給執行緒池回收。
+    // Releasing a large path snapshot can stall the window too.
+    if (!files_.all.isEmpty()) {
+        QThreadPool::globalInstance()->start([old = std::exchange(files_, ProjectFiles{})]() mutable { old = {}; });
+    }
+    const auto generation = ++generation_;
     emit rebuilding();
     if (changedProject) {
         emit projectChanged();
     }
-    if (root.isEmpty()) {
+    if (layout_.root().isEmpty() || generation != generation_) {
         return;
     }
     cancel_ = std::make_shared<std::atomic_bool>(false);
-    watcher_ = new QFutureWatcher<QStringList>(this);
+    watcher_ = new QFutureWatcher<ProjectFiles>(this);
     BackgroundTasks::instance().watch(watcher_, tr("Indexing project files…"), [this, job = watcher_] {
         if (watcher_ == job) {
             cancelRunning();
             emit cancelled();
         }
     }, BackgroundTasks::Progress::Count);
-    connect(watcher_, &QFutureWatcher<QStringList>::finished, this, [this] {
-        files_ = watcher_->result();
+    connect(watcher_, &QFutureWatcher<ProjectFiles>::finished, this, [this, job = watcher_, generation] {
+        if (generation != generation_ || watcher_ != job) {
+            return;
+        }
+        files_ = job->result();
         ready_ = true;
-        watcher_->deleteLater();
+        job->deleteLater();
         watcher_ = nullptr;
         emit ready();
     });
-    const std::shared_ptr<std::atomic_bool> cancel = cancel_;
-    watcher_->setFuture(QtConcurrent::run([root, cancel, excluded](QPromise<QStringList>& promise) {
+    watcher_->setFuture(QtConcurrent::run([layout = layout_, cancel = cancel_](QPromise<ProjectFiles>& promise) {
         promise.setProgressRange(0, kFileLimit);
-        promise.addResult(scanFiles(root, kFileLimit, cancel.get(), excluded, &promise));
+        promise.addResult(scanFiles(layout, kFileLimit, cancel.get(), &promise));
     }));
 }
 
