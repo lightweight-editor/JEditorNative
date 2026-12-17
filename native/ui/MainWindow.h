@@ -13,6 +13,7 @@
 #include <QStringList>
 
 #include <functional>
+#include <memory>
 
 class QAction;
 class QDockWidget;
@@ -34,7 +35,10 @@ class FindBar;
 class GitIntegration;
 class LocationsPanel;
 class LspManager;
+class GitLogPanel;
+class LocalHistory;
 class ProblemsPanel;
+class TerminalWidget;
 class EditingTools;
 class PlotsPanel;
 class ProjectView;
@@ -253,6 +257,36 @@ private:
     // (MainWindowEdit.cpp).
     void createEditingTools();
     EditingTools* editing_ = nullptr;
+
+    // PyCharm 的工具：Git Log、VCS 彈出選單、執行與除錯補充、Python Console、版面、縮放、本機歷史、草稿檔
+    // （MainWindowTools.cpp）/ PyCharm's tools: Git Log, the VCS popup, run and debug extras, the Python
+    // Console, layout, zoom, Local History and scratch files (MainWindowTools.cpp).
+    void createTools();
+    void addToolActions();
+    void addRunToolActions(QMenu* runMenu);
+    void addLayoutActions(QMenu* view);
+    void jumpToLastToolWindow();
+    void toggleMaximizeToolWindow();
+    void executeInPythonConsole();
+    void toggleTemporaryBreakpoint();
+    void smartStepInto();
+    void viewBreakpoints();
+    void attachToProcess();
+    void attachToAddress(const QString& address);
+    void stopBackgroundProcesses();
+    void debugPopup();
+    void recordLocalHistory(CodeEditor* editor);
+    void showLocalHistory(const QString& path);
+    void newScratchFile();
+    void listScratchFiles();
+    void contextHelp();
+    void exportToTextFile();
+    GitLogPanel* gitLog_ = nullptr;
+    std::unique_ptr<LocalHistory> localHistory_;
+    QPointer<TerminalWidget> pythonConsole_;
+    QPointer<QDockWidget> lastToolDock_;
+    QByteArray defaultLayout_;
+    QByteArray layoutBeforeMaximize_;
 };
 
 }  // namespace je

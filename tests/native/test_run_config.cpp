@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -95,6 +96,25 @@ private slots:
         config.parameters = "-x";
         config.interpreterOptions.clear();
         QCOMPARE(je::buildRunCommand(config, root.path(), "py", {}).arguments, (QStringList{"-m", "pytest", "-x"}));
+    }
+
+    void unittestAndDoctestUseTheEmbeddedRunner() {
+        QTemporaryDir root;
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Unittest;
+        config.target = "tests/test_a.py::Case::test_x";
+        const je::RunCommand command = je::buildRunCommand(config, root.path(), "py", {});
+        QVERIFY(command.arguments.value(0).endsWith("jeditor_test_runner.py"));
+        QVERIFY(QFileInfo::exists(command.arguments.value(0)));
+        QCOMPARE(command.arguments.mid(1), (QStringList{"--mode=unittest", "tests/test_a.py::Case::test_x"}));
+        config.kind = je::RunConfig::Kind::Doctest;
+        QCOMPARE(je::buildRunCommand(config, root.path(), "py", {}).arguments.value(1), QString("--mode=doctest"));
+        // 自動偵測：這個直譯器沒有 pytest，就退回 unittest / Auto-detect: no pytest here, so unittest.
+        config.kind = je::RunConfig::Kind::Tests;
+        QCOMPARE(je::buildRunCommand(config, root.path(), root.filePath("Scripts/python.exe"), {}).arguments.value(1),
+                 QString("--mode=unittest"));
+        QVERIFY(je::isTestKind(je::RunConfig::Kind::Doctest));
+        QCOMPARE(je::runKindFromName("doctest"), je::RunConfig::Kind::Doctest);
     }
 
     void configurationsRoundTripThroughJson() {

@@ -35,6 +35,11 @@ public:
     void stash();
     void unstash();
     void cloneRepository();
+    /// 某個提交裡一個檔案的並排差異 / The side-by-side diff of one file in a commit.
+    void showCommitDiff(const QString& hash, const QString& relative);
+    /// 目前的檔案和某個分支或某個版本比較 / Compare the current file with a branch or a revision.
+    void compareWithBranch(CodeEditor* editor);
+    void compareWithRevision(CodeEditor* editor);
 
 signals:
     void log(const QString& text);
@@ -42,7 +47,7 @@ signals:
 
 private:
     void showCommit(const QString& hash);
-    void showCommitDiff(const QString& hash, const QString& relative);
+    void compareWithRef(CodeEditor* editor, const QString& ref);
     void applyStash(const QString& name);
     bool requireRepository();
 

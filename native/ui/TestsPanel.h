@@ -40,6 +40,8 @@ public:
     void run(const QString& title, const RunCommand& command);
     void stop();
     bool isRunning() const;
+    /// 用上次的設定把全部測試再跑一次（Shift+Alt+R）/ Run all tests again with the last settings (Shift+Alt+R).
+    void rerun();
 
 signals:
     void locationActivated(const QString& path, int line, int column);

@@ -595,8 +595,9 @@ void CodeEditor::paintBreakpoint(QPainter& painter, int line, int top) const {
     const QRectF box(annotationWidth_ + kBreakpointMargin, top + (fontMetrics().height() - kBreakpointDiameter) / 2.0,
                      kBreakpointDiameter, kBreakpointDiameter);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(breakpoints_->isMuted() ? QPen(theme.breakpoint) : Qt::NoPen);
-    painter.setBrush(breakpoints_->isMuted() ? Qt::NoBrush : QBrush(theme.breakpoint));
+    const bool hollow = breakpoints_->isMuted() || !options.enabled;
+    painter.setPen(hollow ? QPen(theme.breakpoint) : Qt::NoPen);
+    painter.setBrush(hollow ? Qt::NoBrush : QBrush(theme.breakpoint));
     if (!options.logMessage.isEmpty()) {
         const QPointF centre = box.center();
         const double half = box.width() / 2;

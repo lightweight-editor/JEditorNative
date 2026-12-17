@@ -101,6 +101,9 @@ QWidget* RunConfigDialog::createForm() {
     kind_->addItem(tr("Script path"), runKindName(RunConfig::Kind::Script));
     kind_->addItem(tr("Module name"), runKindName(RunConfig::Kind::Module));
     kind_->addItem(tr("pytest"), runKindName(RunConfig::Kind::Pytest));
+    kind_->addItem(tr("unittest"), runKindName(RunConfig::Kind::Unittest));
+    kind_->addItem(tr("doctest"), runKindName(RunConfig::Kind::Doctest));
+    kind_->addItem(tr("Python tests (pytest if installed, else unittest)"), runKindName(RunConfig::Kind::Tests));
     layout->addRow(tr("Name:"), name_);
     layout->addRow(tr("Run:"), kind_);
     target_ = addPathField(form_, tr("Script / module / tests:"), false);

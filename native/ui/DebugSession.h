@@ -85,6 +85,17 @@ public:
     void stepOut();
     /// 跑到某一行（0 起算）：設一個暫時中斷點再繼續 / Run to a line (0-based): a temporary breakpoint, then continue.
     void runToLine(const QString& path, int line);
+    /// 忽略途中的中斷點跑到這一行（PyCharm 的 Force Run to Cursor）/ Run to this line ignoring breakpoints on the way.
+    void forceRunToLine(const QString& path, int line);
+
+    /// 目前這一行可以逐步進入的呼叫（Smart Step Into）/ The calls on the current line one can step into.
+    struct StepTarget {
+        int id = 0;
+        QString label;
+    };
+    using StepTargetsHandler = std::function<void(const QList<StepTarget>& targets)>;
+    void requestStepInTargets(QObject* context, StepTargetsHandler handler);
+    void stepIntoTarget(int targetId);
 
     QList<DebugThread> threads() const { return threads_; }
     int currentThread() const { return currentThread_; }
@@ -134,6 +145,7 @@ private:
     void requestThreads();
     void requestStackTrace();
     void sendStep(const QString& command);
+    void removeTemporaryBreakpointHit();
     int frameId() const;
 
     BreakpointStore* breakpoints_;
@@ -147,6 +159,8 @@ private:
     int currentFrame_ = -1;
     QString temporaryPath_;
     int temporaryLine_ = -1;
+    bool forceRun_ = false;
+    bool stoppedAtBreakpoint_ = false;
     QStringList exceptionFilters_{QStringLiteral("uncaught")};
 };
 

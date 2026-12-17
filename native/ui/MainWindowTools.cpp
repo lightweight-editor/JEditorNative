@@ -1,0 +1,502 @@
+// MainWindow 的 PyCharm 工具：Git Log、VCS 彈出選單、執行與除錯補充、Python Console、工具視窗版面、
+// 介面縮放、本機歷史、草稿檔、說明與匯出文字。
+// MainWindow's PyCharm tools: Git Log, the VCS popup, run and debug extras, the Python Console, tool
+// window layout, interface zoom, Local History, scratch files, help and text export.
+
+#include "ui/MainWindow.h"
+
+#include "core/BreakpointStore.h"
+#include "core/ConsoleInput.h"
+#include "core/LanguageRegistry.h"
+#include "core/LocalHistory.h"
+#include "core/ProcessList.h"
+#include "core/Settings.h"
+#include "ui/BreakpointsListDialog.h"
+#include "ui/CodeEditor.h"
+#include "ui/DebugSession.h"
+#include "ui/GitExtras.h"
+#include "ui/GitIntegration.h"
+#include "ui/GitLogPanel.h"
+#include "ui/LocalHistoryDialog.h"
+#include "ui/QuickOpenDialog.h"
+#include "ui/RunPanel.h"
+#include "ui/TerminalPanel.h"
+#include "ui/TerminalWidget.h"
+#include "ui/TestsPanel.h"
+#include "ui/Theme.h"
+
+#include <QAbstractItemView>
+#include <QApplication>
+#include <QDesktopServices>
+#include <QDir>
+#include <QDockWidget>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QFutureWatcher>
+#include <QKeyEvent>
+#include <QMenu>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QSaveFile>
+#include <QStatusBar>
+#include <QTabWidget>
+#include <QTextBlock>
+#include <QUrl>
+#include <QtConcurrent/QtConcurrentRun>
+
+namespace je {
+
+namespace {
+
+constexpr int kStatusMessageMs = 5000;
+constexpr int kStretchStep = 40;
+constexpr double kMaximizedShare = 0.9;
+constexpr char kManualAttach[] = "<manual>";
+constexpr char kPythonDocsSearch[] = "https://docs.python.org/3/search.html?q=%1";
+
+// 在選單列找某個選單（比對翻譯後的標題）/ Find a menu in the menu bar by its translated title.
+QMenu* findMenu(QMenuBar* bar, const QString& title) {
+    for (QAction* action : bar->actions()) {
+        if (action->menu() != nullptr && action->text() == title) {
+            return action->menu();
+        }
+    }
+    return nullptr;
+}
+
+QDockWidget* dockContaining(QWidget* widget) {
+    for (QWidget* parent = widget; parent != nullptr; parent = parent->parentWidget()) {
+        if (auto* dock = qobject_cast<QDockWidget*>(parent)) {
+            return dock;
+        }
+    }
+    return nullptr;
+}
+
+// 把清單、樹或表格的內容攤成文字，一列一行、欄以 Tab 分隔，子項目縮排
+// Flatten a list, tree or table into text: a line per row, tabs between columns, children indented.
+void appendRows(const QAbstractItemModel* model, const QModelIndex& parent, int depth, QString& out) {
+    for (int row = 0; row < model->rowCount(parent); ++row) {
+        QStringList cells;
+        for (int column = 0; column < model->columnCount(parent); ++column) {
+            cells.append(model->index(row, column, parent).data().toString());
+        }
+        out += QString(depth * 2, u' ') + cells.join(u'\t') + u'\n';
+        appendRows(model, model->index(row, 0, parent), depth + 1, out);
+    }
+}
+
+/// 工具視窗有焦點時，Ctrl+Alt+Shift+方向鍵調整它的大小（PyCharm 的 Stretch to …）；其他時候不攔這些鍵。
+/// While a tool window has focus, Ctrl+Alt+Shift+arrows resize it (PyCharm's Stretch to …); the keys
+/// are left alone everywhere else.
+class ToolWindowKeys : public QObject {
+public:
+    ToolWindowKeys(QMainWindow* window, QObject* parent) : QObject(parent), window_(window) {}
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override {
+        if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress) {
+            return false;
+        }
+        const auto* key = static_cast<QKeyEvent*>(event);
+        const Qt::KeyboardModifiers wanted = Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier;
+        const bool arrow = key->key() == Qt::Key_Left || key->key() == Qt::Key_Right || key->key() == Qt::Key_Up
+                           || key->key() == Qt::Key_Down;
+        auto* dock = qobject_cast<QDockWidget*>(watched);
+        if (!arrow || (key->modifiers() & ~Qt::KeypadModifier) != wanted || dock == nullptr) {
+            return false;
+        }
+        if (event->type() == QEvent::ShortcutOverride) {
+            event->accept();
+            return true;
+        }
+        stretch(dock, key->key());
+        return true;
+    }
+
+private:
+    void stretch(QDockWidget* dock, int key) {
+        const Qt::DockWidgetArea area = window_->dockWidgetArea(dock);
+        const bool vertical = area == Qt::TopDockWidgetArea || area == Qt::BottomDockWidgetArea;
+        const int size = vertical ? dock->height() : dock->width();
+        // 往工具視窗所在的那一側以外的方向按，就是把它拉大 / Pressing away from the window's own side grows it.
+        const bool grow = (area == Qt::BottomDockWidgetArea && key == Qt::Key_Up) || (area == Qt::TopDockWidgetArea && key == Qt::Key_Down)
+                          || (area == Qt::LeftDockWidgetArea && key == Qt::Key_Right)
+                          || (area == Qt::RightDockWidgetArea && key == Qt::Key_Left);
+        const int delta = grow ? kStretchStep : -kStretchStep;
+        window_->resizeDocks({dock}, {std::max(kStretchStep, size + delta)}, vertical ? Qt::Vertical : Qt::Horizontal);
+    }
+
+    QMainWindow* window_;
+};
+
+}  // namespace
+
+void MainWindow::createTools() {
+    gitLog_ = new GitLogPanel(git_->repository(), git_->extras(), this);
+    bottomTabs_->addTab(gitLog_, tr("Git"));
+    connect(gitLog_, &GitLogPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+    localHistory_ = std::make_unique<LocalHistory>(QDir(configDirectory()).filePath(QStringLiteral("LocalHistory")));
+    // 舊版本在背景清掉，不拖慢啟動 / Old revisions are pruned in the background, without slowing start-up.
+    const QString store = localHistory_->storeDirectory();
+    (void)QtConcurrent::run([store] { LocalHistory(store).prune(LocalHistory::kDefaultDays, LocalHistory::kDefaultMaxBytes); });
+    auto* keys = new ToolWindowKeys(this, this);
+    for (QDockWidget* dock : findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
+        dock->installEventFilter(keys);
+    }
+    // 記住最後一個有焦點的工具視窗，F12 跳回去 / Remember the last tool window with focus, for F12.
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* now) {
+        if (QDockWidget* dock = dockContaining(now); dock != nullptr && dock->window() == this) {
+            lastToolDock_ = dock;
+        }
+    });
+    defaultLayout_ = saveState();
+}
+
+void MainWindow::addToolActions() {
+    createTools();
+    QMenu* runMenu = findMenu(menuBar(), tr("R&un"));
+    QMenu* gitMenu = findMenu(menuBar(), GitIntegration::tr("&Git"));
+    QMenu* view = findMenu(menuBar(), tr("&View"));
+    QMenu* help = findMenu(menuBar(), tr("&Help"));
+    if (runMenu != nullptr) {
+        addRunToolActions(runMenu);
+    }
+    if (gitMenu != nullptr) {
+        gitMenu->addSeparator();
+        addAction(gitMenu, tr("Git Log"), QKeySequence(Qt::ALT | Qt::Key_9), [this] { showBottomPanel(gitLog_); });
+        addAction(gitMenu, tr("VCS Operations Popup…"), QKeySequence(Qt::ALT | Qt::Key_QuoteLeft), [this] { git_->showOperationsPopup(); });
+        addAction(gitMenu, tr("Show Local History…"), QKeySequence(), [this] {
+            if (CodeEditor* editor = currentEditor()) {
+                showLocalHistory(editor->filePath());
+            }
+        });
+    }
+    if (view != nullptr) {
+        addLayoutActions(view);
+    }
+    QMenu* tools = new QMenu(tr("&Tools"), this);
+    menuBar()->insertMenu(help != nullptr ? help->menuAction() : nullptr, tools);
+    addAction(tools, tr("New Scratch File…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_Insert), [this] { newScratchFile(); });
+    addAction(tools, tr("Scratch Files…"), QKeySequence(), [this] { listScratchFiles(); });
+    addAction(tools, tr("Execute Selection in Python Console"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_E), [this] { executeInPythonConsole(); });
+    addAction(tools, tr("Export to Text File…"), QKeySequence(Qt::ALT | Qt::Key_O), [this] { exportToTextFile(); });
+    if (help != nullptr) {
+        addAction(help, tr("Context Help"), QKeySequence(Qt::Key_F1), [this] { contextHelp(); });
+    }
+}
+
+void MainWindow::addRunToolActions(QMenu* runMenu) {
+    runMenu->addSeparator();
+    addAction(runMenu, tr("Rerun"), QKeySequence(Qt::CTRL | Qt::Key_F5), [this] {
+        if (!run_->rerunCurrent()) {
+            runSelected();
+        }
+    });
+    addAction(runMenu, tr("Rerun Tests"), QKeySequence(Qt::SHIFT | Qt::ALT | Qt::Key_R), [this] { tests_->rerun(); });
+    addAction(runMenu, tr("Debug…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_F9), [this] { debugPopup(); });
+    addAction(runMenu, tr("Stop Background Processes…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F2), [this] { stopBackgroundProcesses(); });
+    runMenu->addSeparator();
+    addAction(runMenu, tr("Show Execution Point"), QKeySequence(Qt::ALT | Qt::Key_F10), [this] {
+        if (!executionPath_.isEmpty()) {
+            openLocation(executionPath_, {executionLine_, 0});
+        }
+    });
+    addAction(runMenu, tr("Smart Step Into"), QKeySequence(Qt::SHIFT | Qt::Key_F7), [this] { smartStepInto(); });
+    addAction(runMenu, tr("Force Run to Cursor"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_F9), [this] {
+        if (CodeEditor* editor = currentEditor()) {
+            debugSession_->forceRunToLine(editor->filePath(), editor->textCursor().blockNumber());
+        }
+    });
+    addAction(runMenu, tr("Toggle Temporary Line Breakpoint"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_F8),
+              [this] { toggleTemporaryBreakpoint(); });
+    addAction(runMenu, tr("View Breakpoints…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F8), [this] { viewBreakpoints(); });
+    addAction(runMenu, tr("Attach to Process…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_F5), [this] { attachToProcess(); });
+}
+
+void MainWindow::addLayoutActions(QMenu* view) {
+    view->addSeparator();
+    addAction(view, tr("Jump to Last Tool Window"), QKeySequence(Qt::Key_F12), [this] { jumpToLastToolWindow(); });
+    addAction(view, tr("Maximize Tool Window"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Apostrophe), [this] { toggleMaximizeToolWindow(); });
+    addAction(view, tr("Restore Default Layout"), QKeySequence(Qt::SHIFT | Qt::Key_F12), [this] {
+        layoutBeforeMaximize_.clear();
+        restoreState(defaultLayout_);
+    });
+    QMenu* zoom = view->addMenu(tr("Zoom IDE"));
+    addAction(zoom, tr("Zoom In IDE"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Equal), [] { ThemeManager::instance().zoomUi(1); });
+    addAction(zoom, tr("Zoom Out IDE"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Minus), [] { ThemeManager::instance().zoomUi(-1); });
+    addAction(zoom, tr("Reset IDE Zoom"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_0), [] { ThemeManager::instance().resetUiZoom(); });
+}
+
+void MainWindow::jumpToLastToolWindow() {
+    QDockWidget* dock = lastToolDock_ != nullptr ? lastToolDock_.data() : bottomDock_;
+    dock->show();
+    dock->raise();
+    if (QWidget* target = dock == bottomDock_ ? bottomTabs_->currentWidget() : dock->widget()) {
+        target->setFocus();
+    }
+}
+
+void MainWindow::toggleMaximizeToolWindow() {
+    if (!layoutBeforeMaximize_.isEmpty()) {
+        restoreState(std::exchange(layoutBeforeMaximize_, {}));
+        return;
+    }
+    QDockWidget* dock = dockContaining(QApplication::focusWidget());
+    if (dock == nullptr) {
+        dock = lastToolDock_ != nullptr ? lastToolDock_.data() : bottomDock_;
+    }
+    layoutBeforeMaximize_ = saveState();
+    const bool vertical = dockWidgetArea(dock) == Qt::BottomDockWidgetArea || dockWidgetArea(dock) == Qt::TopDockWidgetArea;
+    dock->show();
+    resizeDocks({dock}, {static_cast<int>((vertical ? height() : width()) * kMaximizedShare)}, vertical ? Qt::Vertical : Qt::Horizontal);
+}
+
+void MainWindow::executeInPythonConsole() {
+    CodeEditor* editor = currentEditor();
+    if (editor == nullptr) {
+        return;
+    }
+    const QTextCursor cursor = editor->textCursor();
+    QString code = cursor.hasSelection() ? cursor.selectedText() : cursor.block().text();
+    code.replace(QChar::ParagraphSeparator, u'\n');
+    if (pythonConsole_ == nullptr || !pythonConsole_->isRunning()) {
+        openPythonConsole();
+    }
+    if (pythonConsole_ == nullptr) {
+        return;
+    }
+    showBottomPanel(terminal_);
+    terminal_->showTerminal(pythonConsole_);
+    pythonConsole_->sendText(prepareConsoleInput(code));
+    editor->setFocus();
+}
+
+void MainWindow::toggleTemporaryBreakpoint() {
+    CodeEditor* editor = currentEditor();
+    if (editor == nullptr || editor->filePath().isEmpty()) {
+        return;
+    }
+    const QString path = editor->filePath();
+    const int line = editor->textCursor().blockNumber();
+    if (breakpoints_->contains(path, line)) {
+        breakpoints_->toggle(path, line);
+        return;
+    }
+    breakpoints_->toggle(path, line);
+    BreakpointOptions options;
+    options.temporary = true;
+    breakpoints_->setOptions(path, line, options);
+}
+
+void MainWindow::smartStepInto() {
+    CodeEditor* editor = currentEditor();
+    debugSession_->requestStepInTargets(this, [this, editor = QPointer<CodeEditor>(editor)](const QList<DebugSession::StepTarget>& targets) {
+        if (targets.size() <= 1) {
+            targets.isEmpty() ? debugSession_->stepInto() : debugSession_->stepIntoTarget(targets.first().id);
+            return;
+        }
+        // 一行有好幾個呼叫：讓使用者選要進哪一個 / Several calls on the line: let the user pick one.
+        QMenu menu(this);
+        for (const DebugSession::StepTarget& target : targets) {
+            menu.addAction(target.label, this, [this, id = target.id] { debugSession_->stepIntoTarget(id); });
+        }
+        const QPoint where = editor != nullptr ? editor->viewport()->mapToGlobal(editor->cursorRect().bottomLeft()) : QCursor::pos();
+        menu.exec(where);
+    });
+}
+
+void MainWindow::viewBreakpoints() {
+    BreakpointsListDialog dialog(breakpoints_, this);
+    connect(&dialog, &BreakpointsListDialog::locationActivated, this, [this](const QString& path, int line) { openLocation(path, {line, 0}); });
+    dialog.exec();
+}
+
+void MainWindow::attachToProcess() {
+    // 在背景列出 python 程序與命令列，再找出以 debugpy --listen 啟動的
+    // List python processes and their command lines in the background, then pick the debugpy --listen ones.
+    auto* watcher = new QFutureWatcher<QList<ProcessInfo>>(this);
+    connect(watcher, &QFutureWatcher<QList<ProcessInfo>>::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        QList<QuickItem> items;
+        for (const ProcessInfo& process : watcher->result()) {
+            if (const std::optional<ListenAddress> address = debugpyListenAddress(process.commandLine)) {
+                const QString target = QStringLiteral("%1:%2").arg(address->host).arg(address->port);
+                items.append({QStringLiteral("%1  (pid %2)").arg(target).arg(process.pid), process.commandLine, target});
+            }
+        }
+        items.append({tr("Enter host and port…"), tr("A program started with python -m debugpy --listen"), QLatin1StringView(kManualAttach)});
+        auto* dialog = new QuickOpenDialog(this, tr("Attach to a debugpy process"));
+        dialog->setKeepOrder(true);
+        dialog->setItems(std::move(items));
+        connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) { attachToAddress(value.toString()); });
+        dialog->popup();
+    });
+    watcher->setFuture(QtConcurrent::run([] { return listProcesses(QStringLiteral("python")); }));
+}
+
+void MainWindow::attachToAddress(const QString& address) {
+    if (address == QLatin1StringView(kManualAttach)) {
+        attachDebugger();
+        return;
+    }
+    DebugLaunch launch;
+    launch.python = projectInterpreter();
+    launch.attachHost = address.section(u':', 0, -2);
+    launch.attachPort = address.section(u':', -1).toInt();
+    launch.workingDirectory = projectRoot_;
+    startDebugging(launch);
+}
+
+void MainWindow::stopBackgroundProcesses() {
+    QMenu menu(this);
+    for (const QString& title : run_->runningTitles()) {
+        menu.addAction(tr("Run: %1").arg(title), this, [this, title] { run_->stopTitled(title); });
+    }
+    if (tests_->isRunning()) {
+        menu.addAction(tr("Tests"), this, [this] { tests_->stop(); });
+    }
+    if (debugSession_->isActive()) {
+        menu.addAction(tr("Debug session"), this, [this] { debugSession_->stop(); });
+    }
+    if (menu.isEmpty()) {
+        statusBar()->showMessage(tr("No background processes are running"), kStatusMessageMs);
+        return;
+    }
+    menu.addSeparator();
+    menu.addAction(tr("Stop All"), this, [this] {
+        for (const QString& title : run_->runningTitles()) {
+            run_->stopTitled(title);
+        }
+        tests_->stop();
+        debugSession_->stop();
+    });
+    menu.exec(mapToGlobal(rect().center()) - QPoint(menu.sizeHint().width() / 2, 0));
+}
+
+void MainWindow::debugPopup() {
+    auto* dialog = new QuickOpenDialog(this, tr("Debug configuration"));
+    QList<QuickItem> items = {{tr("Current File"), QString(), QString()}};
+    for (const RunConfig& config : std::as_const(runConfigs_)) {
+        items.append({config.name, runKindName(config.kind) + QStringLiteral("  ") + config.target, config.name});
+    }
+    dialog->setKeepOrder(true);
+    dialog->setItems(std::move(items));
+    connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) {
+        selectedRun_ = value.toString();
+        saveRunConfigs();
+        refreshRunSelector();
+        debugSelected();
+    });
+    dialog->popup();
+}
+
+void MainWindow::recordLocalHistory(CodeEditor* editor) {
+    // 記下磁碟上的內容：開檔、存檔、外部修改後都呼叫，相同內容不會重複記
+    // Record what is on disk: called after opening, saving and outside changes; identical content is not repeated.
+    if (localHistory_ == nullptr || editor->filePath().isEmpty()) {
+        return;
+    }
+    QFile file(editor->filePath());
+    if (file.size() <= LocalHistory::kMaxFileBytes && file.open(QIODevice::ReadOnly)) {
+        localHistory_->record(editor->filePath(), file.readAll());
+    }
+}
+
+void MainWindow::showLocalHistory(const QString& path) {
+    if (path.isEmpty() || localHistory_ == nullptr) {
+        return;
+    }
+    const auto current = [this, path]() -> QString {
+        if (CodeEditor* editor = editorForPath(path)) {
+            return editor->currentText();
+        }
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+    };
+    const auto revert = [this, path](const QByteArray& content) {
+        CodeEditor* editor = openFile(path);
+        if (editor != nullptr) {
+            editor->replaceAllText(QString::fromUtf8(content).replace(QStringLiteral("\r\n"), QStringLiteral("\n")));
+        }
+    };
+    LocalHistoryDialog dialog(localHistory_.get(), path, current, revert, this);
+    dialog.exec();
+}
+
+void MainWindow::newScratchFile() {
+    auto* dialog = new QuickOpenDialog(this, tr("New scratch file: choose a language"));
+    QList<QuickItem> items;
+    for (const LanguageDefinition& language : LanguageRegistry::instance().languages()) {
+        if (!language.extensions.isEmpty()) {
+            items.append({language.name, QStringLiteral(".") + language.extensions.first(), language.extensions.first()});
+        }
+    }
+    items.append({tr("Text"), QStringLiteral(".txt"), QStringLiteral("txt")});
+    dialog->setItems(std::move(items));
+    connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) {
+        const QDir scratches(QDir(configDirectory()).filePath(QStringLiteral("scratches")));
+        QDir().mkpath(scratches.path());
+        QString path;
+        for (int number = 1; path.isEmpty() || QFileInfo::exists(path); ++number) {
+            path = scratches.filePath(QStringLiteral("scratch_%1.%2").arg(number).arg(value.toString()));
+        }
+        QSaveFile file(path);
+        if (file.open(QIODevice::WriteOnly) && file.commit()) {
+            openFile(path);
+        }
+    });
+    dialog->popup();
+}
+
+void MainWindow::listScratchFiles() {
+    const QDir scratches(QDir(configDirectory()).filePath(QStringLiteral("scratches")));
+    auto* dialog = new QuickOpenDialog(this, tr("Scratch files"));
+    QList<QuickItem> items;
+    for (const QFileInfo& file : scratches.entryInfoList(QDir::Files, QDir::Time)) {
+        items.append({file.fileName(), QLocale().toString(file.lastModified(), QLocale::ShortFormat), file.absoluteFilePath()});
+    }
+    dialog->setKeepOrder(true);
+    dialog->setItems(std::move(items));
+    connect(dialog, &QuickOpenDialog::chosen, this, [this](const QVariant& value) { openFile(value.toString()); });
+    dialog->popup();
+}
+
+void MainWindow::contextHelp() {
+    // Python 的說明在 docs.python.org；用系統瀏覽器開，不需要網路模組
+    // Python's documentation lives on docs.python.org, opened in the system browser; no network module.
+    CodeEditor* editor = currentEditor();
+    if (editor == nullptr || editor->languageId() != QStringLiteral("python")) {
+        return;
+    }
+    const QString word = editor->wordAt(editor->textCursor());
+    if (!word.isEmpty()) {
+        QDesktopServices::openUrl(QUrl(QString::fromLatin1(kPythonDocsSearch).arg(QString::fromLatin1(QUrl::toPercentEncoding(word)))));
+    }
+}
+
+void MainWindow::exportToTextFile() {
+    QWidget* focus = QApplication::focusWidget();
+    QString text;
+    if (auto* plain = qobject_cast<QPlainTextEdit*>(focus); plain != nullptr && dockContaining(plain) != nullptr) {
+        text = plain->toPlainText();
+    } else if (auto* view = qobject_cast<QAbstractItemView*>(focus); view != nullptr && view->model() != nullptr) {
+        appendRows(view->model(), view->rootIndex(), 0, text);
+    }
+    if (text.isEmpty()) {
+        statusBar()->showMessage(tr("Focus a tool window list or output to export it"), kStatusMessageMs);
+        return;
+    }
+    const QString path = QFileDialog::getSaveFileName(this, tr("Export to Text File"), projectRoot_, tr("Text files (*.txt)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    QSaveFile file(path);
+    const QByteArray bytes = text.toUtf8();
+    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+        QMessageBox::warning(this, tr("Export to Text File"), tr("Could not write %1: %2").arg(path, file.errorString()));
+    }
+}
+
+}  // namespace je

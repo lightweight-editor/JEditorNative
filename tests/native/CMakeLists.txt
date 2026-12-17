@@ -23,6 +23,8 @@ jeditor_add_test(test_file_index jeditor_core)
 jeditor_add_test(test_navigation jeditor_core)
 jeditor_add_test(test_text_indent jeditor_core)
 jeditor_add_test(test_run_config jeditor_core)
+jeditor_add_test(test_git_graph jeditor_core)
+jeditor_add_test(test_console_input jeditor_core)
 jeditor_add_test(test_ansi_text jeditor_core)
 jeditor_add_test(test_json_translator jeditor_core)
 jeditor_add_test(test_packages jeditor_core)
@@ -66,4 +68,11 @@ jeditor_add_test(test_debug_integration jeditor_ui)
 set_tests_properties(test_debug_integration PROPERTIES
     TIMEOUT 180
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+# 內嵌 unittest／doctest 執行器與 Git Log 分支線對真正的 Python 與 git 的整合測試
+# Integration tests of the embedded unittest/doctest runner and the Git Log lanes against real Python and git.
+jeditor_add_test(test_tools_extras jeditor_core)
+set_tests_properties(test_tools_extras PROPERTIES
+    TIMEOUT 180
+    ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")

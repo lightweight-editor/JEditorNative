@@ -113,6 +113,10 @@ void TerminalWidget::startPending() {
     }
 }
 
+void TerminalWidget::sendText(const QString& text) {
+    sendInput(text.toUtf8());
+}
+
 bool TerminalWidget::isRunning() const {
     return pty_->isRunning();
 }

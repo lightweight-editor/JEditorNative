@@ -240,6 +240,7 @@ void MainWindow::onFileChangedOnDisk(const QString& path) {
     if (!editor->reloadFromDisk(&error)) {
         statusBar()->showMessage(tr("Could not reload %1: %2").arg(editor->displayName(), error), kStatusMessageMs);
     }
+    recordLocalHistory(editor);
 }
 
 bool MainWindow::eventFilter(QObject* watched, QEvent* event) {

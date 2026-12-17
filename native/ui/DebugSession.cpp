@@ -181,7 +181,8 @@ void DebugSession::onInitializedEvent() {
 void DebugSession::sendBreakpoints(const QString& path) {
     // 停用中斷點時送空清單，但跑到游標處的暫時中斷點照樣有效
     // Muted breakpoints are sent as an empty list; the run-to-cursor breakpoint still applies.
-    QList<int> lines = breakpoints_->isMuted() ? QList<int>() : breakpoints_->lines(path);
+    QList<int> lines = breakpoints_->isMuted() || forceRun_ ? QList<int>() : breakpoints_->lines(path);
+    lines.removeIf([this, &path](int line) { return !breakpoints_->options(path, line).enabled; });
     if (!temporaryPath_.isEmpty() && pathKey(temporaryPath_) == pathKey(path) && !lines.contains(temporaryLine_)) {
         lines.append(temporaryLine_);
     }
@@ -213,6 +214,13 @@ void DebugSession::onStopped(const QJsonObject& body) {
         const QString path = std::exchange(temporaryPath_, QString());
         sendBreakpoints(path);
     }
+    if (std::exchange(forceRun_, false)) {
+        // 強制跑到游標處時暫停了其他中斷點，停下來後送回去 / Force Run to Cursor held the others back; restore them.
+        for (const QString& path : breakpoints_->paths()) {
+            sendBreakpoints(path);
+        }
+    }
+    stoppedAtBreakpoint_ = body.value("reason").toString() == QStringLiteral("breakpoint");
     setState(State::Paused);
     requestThreads();
     requestStackTrace();
@@ -242,6 +250,7 @@ void DebugSession::requestStackTrace() {
             }
         }
         emit framesChanged();
+        removeTemporaryBreakpointHit();
         // 第一個有原始碼的框架才是使用者要看的地方 / The first frame with a source is where the user looks.
         for (int i = 0; i < frames_.size(); ++i) {
             if (!frames_[i].path.isEmpty()) {
@@ -379,6 +388,55 @@ void DebugSession::pause() {
     if (state_ == State::Running) {
         client_->request("pause", {{"threadId", currentThread_}}, this, {});
     }
+}
+
+void DebugSession::removeTemporaryBreakpointHit() {
+    if (!std::exchange(stoppedAtBreakpoint_, false) || frames_.isEmpty()) {
+        return;
+    }
+    const DebugFrame& top = frames_.first();
+    if (breakpoints_->contains(top.path, top.line) && breakpoints_->options(top.path, top.line).temporary) {
+        breakpoints_->toggle(top.path, top.line);
+        sendBreakpoints(top.path);
+    }
+}
+
+void DebugSession::requestStepInTargets(QObject* context, StepTargetsHandler handler) {
+    if (!isPaused() || frameId() < 0) {
+        handler({});
+        return;
+    }
+    client_->request("stepInTargets", {{"frameId", frameId()}}, context,
+                     [handler](bool success, const QJsonObject& body, const QString&) {
+                         QList<StepTarget> targets;
+                         for (const QJsonValue& value : success ? body.value("targets").toArray() : QJsonArray()) {
+                             targets.append({value.toObject().value("id").toInt(), value.toObject().value("label").toString()});
+                         }
+                         handler(targets);
+                     });
+}
+
+void DebugSession::stepIntoTarget(int targetId) {
+    if (!isPaused()) {
+        return;
+    }
+    frames_.clear();
+    currentFrame_ = -1;
+    setState(State::Running);
+    emit framesChanged();
+    client_->request("stepIn", {{"threadId", currentThread_}, {"targetId", targetId}}, this, {});
+}
+
+void DebugSession::forceRunToLine(const QString& path, int line) {
+    if (!isPaused() || path.isEmpty()) {
+        return;
+    }
+    // 先把其他中斷點都撤掉，只留這一行 / Withdraw every other breakpoint, keeping only this line.
+    forceRun_ = true;
+    for (const QString& other : breakpoints_->paths()) {
+        sendBreakpoints(other);
+    }
+    runToLine(path, line);
 }
 
 void DebugSession::runToLine(const QString& path, int line) {

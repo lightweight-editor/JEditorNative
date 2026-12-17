@@ -115,6 +115,10 @@ public:
     void zoomIn();
     void zoomOut();
     void resetZoom();
+    /// 整個介面縮放（PyCharm 的 Zoom IDE，Alt+Shift+= / - / 0）：只在這次執行有效，不寫入設定。
+    /// Zoom the whole interface (PyCharm's Zoom IDE, Alt+Shift+= / - / 0): for this run only, not saved.
+    void zoomUi(int steps);
+    void resetUiZoom();
     int zoom() const { return zoom_; }
 
     /// 從設定讀出並套用全部外觀（啟動時呼叫一次）/ Read and apply every appearance setting (once at start-up).
@@ -139,6 +143,7 @@ private:
     QString styleId_ = QLatin1StringView(kDefaultStyleId);
     QFont editorFont_;
     QFont uiFont_;
+    int uiZoom_ = 0;
     int zoom_ = 0;
 };
 

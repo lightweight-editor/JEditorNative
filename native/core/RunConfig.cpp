@@ -8,6 +8,8 @@
 #include <QSet>
 #include <QXmlStreamReader>
 
+#include "core/TestRunnerScript.h"
+
 namespace je {
 
 namespace {
@@ -52,7 +54,17 @@ QStringList commandArguments(const RunConfig& config, const QString& projectRoot
         arguments << QStringLiteral("-m") << config.target;
         break;
     case RunConfig::Kind::Pytest:
+    case RunConfig::Kind::Tests:
         arguments << QStringLiteral("-m") << QStringLiteral("pytest");
+        if (!config.target.isEmpty()) {
+            arguments.append(config.target);
+        }
+        break;
+    case RunConfig::Kind::Unittest:
+    case RunConfig::Kind::Doctest:
+        // 內嵌的執行器：和 pytest 一樣寫 JUnit XML / The embedded runner, writing JUnit XML as pytest does.
+        arguments << ensureTestRunner()
+                  << (config.kind == RunConfig::Kind::Doctest ? QStringLiteral("--mode=doctest") : QStringLiteral("--mode=unittest"));
         if (!config.target.isEmpty()) {
             arguments.append(config.target);
         }
@@ -70,17 +82,37 @@ QString runKindName(RunConfig::Kind kind) {
         return QStringLiteral("module");
     case RunConfig::Kind::Pytest:
         return QStringLiteral("pytest");
+    case RunConfig::Kind::Unittest:
+        return QStringLiteral("unittest");
+    case RunConfig::Kind::Doctest:
+        return QStringLiteral("doctest");
+    case RunConfig::Kind::Tests:
+        return QStringLiteral("tests");
     case RunConfig::Kind::Script:
         break;
     }
     return QStringLiteral("script");
 }
 
+bool isTestKind(RunConfig::Kind kind) {
+    return kind == RunConfig::Kind::Pytest || kind == RunConfig::Kind::Unittest || kind == RunConfig::Kind::Doctest
+           || kind == RunConfig::Kind::Tests;
+}
+
 RunConfig::Kind runKindFromName(const QString& name) {
     if (name == QStringLiteral("module")) {
         return RunConfig::Kind::Module;
     }
-    return name == QStringLiteral("pytest") ? RunConfig::Kind::Pytest : RunConfig::Kind::Script;
+    static const QList<std::pair<QString, RunConfig::Kind>> kinds = {
+        {QStringLiteral("pytest"), RunConfig::Kind::Pytest},     {QStringLiteral("unittest"), RunConfig::Kind::Unittest},
+        {QStringLiteral("doctest"), RunConfig::Kind::Doctest},   {QStringLiteral("tests"), RunConfig::Kind::Tests},
+    };
+    for (const auto& [kindName, kind] : kinds) {
+        if (kindName == name) {
+            return kind;
+        }
+    }
+    return RunConfig::Kind::Script;
 }
 
 QList<std::pair<QString, QString>> parseDotEnv(const QString& text) {
@@ -115,9 +147,14 @@ QList<std::pair<QString, QString>> parseEnvironmentList(const QString& text) {
 
 RunCommand buildRunCommand(const RunConfig& config, const QString& projectRoot, const QString& interpreter,
                            const QProcessEnvironment& base) {
+    RunConfig effective = config;
+    const QString python = config.interpreter.isEmpty() ? interpreter : config.interpreter;
+    if (effective.kind == RunConfig::Kind::Tests && !interpreterHasPackage(python, QStringLiteral("pytest"))) {
+        effective.kind = RunConfig::Kind::Unittest;
+    }
     RunCommand command;
     command.program = config.interpreter.isEmpty() ? interpreter : config.interpreter;
-    command.arguments = commandArguments(config, projectRoot);
+    command.arguments = commandArguments(effective, projectRoot);
     command.workingDirectory =
         config.workingDirectory.isEmpty() ? projectRoot : absoluteIn(projectRoot, config.workingDirectory);
     command.environment = base;

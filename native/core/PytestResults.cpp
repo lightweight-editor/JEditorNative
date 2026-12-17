@@ -3,6 +3,8 @@
 #include <QRegularExpression>
 #include <QXmlStreamReader>
 
+#include "core/TestRunnerScript.h"
+
 namespace je {
 
 namespace {
@@ -115,6 +117,13 @@ QStringList junitArguments(const QString& path) {
 }
 
 QStringList pytestPrefix(const QStringList& arguments) {
+    // 內嵌的 unittest／doctest 執行器：前綴到 --mode= 為止 / The embedded runner: the prefix runs through --mode=.
+    for (qsizetype i = 0; i < arguments.size(); ++i) {
+        if (arguments[i].startsWith(QStringLiteral("--mode=")) && i > 0
+            && arguments[i - 1].endsWith(QLatin1StringView(kTestRunnerFileName))) {
+            return arguments.mid(0, i + 1);
+        }
+    }
     const qsizetype at = arguments.indexOf(QStringLiteral("pytest"));
     return at >= 0 ? arguments.mid(0, at + 1) : QStringList{QStringLiteral("-m"), QStringLiteral("pytest")};
 }

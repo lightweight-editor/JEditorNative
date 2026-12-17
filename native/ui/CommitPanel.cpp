@@ -1,6 +1,7 @@
 #include "ui/CommitPanel.h"
 
 #include "core/GitRepository.h"
+#include "core/Settings.h"
 #include "ui/Theme.h"
 
 #include <QCheckBox>
@@ -23,6 +24,10 @@
 namespace je {
 
 namespace {
+
+constexpr char kMessageHistoryKey[] = "git/commitMessages";
+constexpr int kMessageHistoryLimit = 20;
+constexpr int kMessageMenuWidth = 80;
 
 constexpr int kEntryRole = Qt::UserRole + 1;
 constexpr int kNameColumn = 0;
@@ -109,6 +114,13 @@ void CommitPanel::buildUi() {
 
     message_ = new QPlainTextEdit(this);
     message_->setPlaceholderText(tr("Commit Message"));
+    // PyCharm：Ctrl+M 列出之前的提交訊息 / PyCharm: Ctrl+M lists earlier commit messages.
+    auto* historyShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_M), message_);
+    historyShortcut->setContext(Qt::WidgetShortcut);
+    connect(historyShortcut, &QShortcut::activated, this, &CommitPanel::showMessageHistory);
+    auto* amendShortcut = new QShortcut(QKeySequence(Qt::ALT | Qt::Key_M), this);
+    amendShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(amendShortcut, &QShortcut::activated, this, &CommitPanel::toggleAmend);
     auto* commitShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Return), message_);
     commitShortcut->setContext(Qt::WidgetShortcut);
     connect(commitShortcut, &QShortcut::activated, this, [this] { commit(false); });
@@ -332,6 +344,7 @@ void CommitPanel::runCommit(const QStringList& paths, const QString& text, bool 
             emit message(tr("Commit failed; see the Log panel"));
             return;
         }
+        rememberMessage(message_->toPlainText().trimmed());
         message_->clear();
         amend_->setChecked(false);
         userChecks_.clear();
@@ -340,6 +353,36 @@ void CommitPanel::runCommit(const QStringList& paths, const QString& text, bool 
             emit pushRequested();
         }
     });
+}
+
+void CommitPanel::rememberMessage(const QString& text) {
+    if (text.isEmpty()) {
+        return;
+    }
+    const std::unique_ptr<QSettings> settings = openSettings();
+    settings->setValue(QLatin1StringView(kMessageHistoryKey),
+                       pushRecent(settings->value(QLatin1StringView(kMessageHistoryKey)).toStringList(), text, kMessageHistoryLimit));
+}
+
+void CommitPanel::showMessageHistory() {
+    const QStringList history = openSettings()->value(QLatin1StringView(kMessageHistoryKey)).toStringList();
+    if (history.isEmpty()) {
+        emit message(tr("No earlier commit messages"));
+        return;
+    }
+    QMenu menu(this);
+    for (const QString& text : history) {
+        QString title = text.section(u'\n', 0, 0);
+        if (title.size() > kMessageMenuWidth) {
+            title = title.left(kMessageMenuWidth) + QStringLiteral("…");
+        }
+        menu.addAction(title, this, [this, text] { message_->setPlainText(text); });
+    }
+    menu.exec(message_->mapToGlobal(message_->cursorRect().bottomLeft()));
+}
+
+void CommitPanel::toggleAmend() {
+    amend_->setChecked(!amend_->isChecked());
 }
 
 void CommitPanel::rollback(const QList<GitFileStatus>& files) {
