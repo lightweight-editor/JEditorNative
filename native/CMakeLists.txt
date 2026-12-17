@@ -255,6 +255,13 @@ target_link_libraries(jeditor_ui PUBLIC jeditor_syntax Qt6::Widgets)
 
 add_executable(JEditorDocs app/DocumentServer.cpp)
 target_link_libraries(JEditorDocs PRIVATE jeditor_core)
+if(WIN32)
+    # 讓測試和獨立啟動直接找到相符的 QtCore，不必修改全域 PATH。
+    # Keep standalone stdio launches and tests independent of the user's PATH.
+    add_custom_command(TARGET JEditorDocs POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::Core>" "$<TARGET_FILE_DIR:JEditorDocs>"
+        VERBATIM)
+endif()
 install(TARGETS JEditorDocs RUNTIME DESTINATION jeditor_native)
 
 if(JEDITOR_BUILD_APP)
