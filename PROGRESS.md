@@ -32,6 +32,10 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   Files、Git Log 的右鍵動作（含 reset）、Smart Step Into、Attach、Alt+Shift+E 送進 Python Console、IDE 縮放、
   Local History 的差異與還原、草稿檔、分割編輯器與 Shift+Enter、麵包屑與固定行的點擊、長檔案捲動時的嵌入提示、
   行號區的執行標記、歡迎畫面、新專案（uv 與 venv、git init）、Run with Coverage 與行號區顏色、`# region` 摺疊。
+- **#25** 外掛與 Python 下載：外掛市集連到私有倉庫（經由 git 認證管理員）的安裝、全部更新與移除；外掛指令的
+  `${input:}` 對話框、外掛設定、Formatter 欄、New 範本、編輯器與專案樹右鍵的外掛指令；真的 `.editorconfig`；
+  韓文介面外掛安裝後重啟；在沒有 Python 的電腦上用 uv、winget、python.org 安裝程式各下載安裝一次，含失敗時改用
+  下一種方式的提示、取消，以及之後建立 `.venv`。
 - **#18** 檔案：從檔案總管拖放、切到別的程式時自動存檔、Big5／GBK 檔案的重新載入與轉換、狀態列的編碼與換行選單、
   外掛設定頁安裝外掛、實際載入 Tree-sitter 文法 DLL 的外掛。
 
@@ -44,5 +48,6 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 - **#19** 〔決定〕原版 JEditor 與 PyCharm 有、這裡刻意沒做的：AI 對話（需要網路模組或外部程式）、內嵌瀏覽器（QtWebEngine 會多吃
   數百 MB）、IPython 主控台與變數檢視器、多根目錄工作區、系統匣；PyCharm 的拼字檢查、語言注入、程式碼視覺（使用次數）、
   Pull Up／Push Down 重構、Nose／Trial／tox／Sphinx 執行組態。要哪些、用什麼方式做，等擁有者決定。
-- **#21** 外掛提供的介面主題（`themes` 欄位目前只列出，不會套用；配色、語言、翻譯、範本都已生效）。
+- **#21** 外掛提供的介面主題（`themes` 欄位目前只列出，不會套用；配色、語言、翻譯、範本、指令、排版程式都已生效）。
+- **#26** 每種語言只能掛一個第二語言伺服器：同時用 ESLint 與 Tailwind 的專案，HTML／CSS 只會有 Tailwind。
 - **#23** 編輯中的中文輸入法組字文字在終端機裡不會先畫出來（送出後才出現）；終端機的滑鼠回報與調整大小時的重新排行。

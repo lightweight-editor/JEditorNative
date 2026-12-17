@@ -55,11 +55,12 @@ maps each of PyCharm's 398 default-keymap actions and its feature areas to what 
 | Terminal | ConPTY terminal (PowerShell), tabs, the project's venv activated, CJK input; Python Console | `Alt+F12`, `Ctrl+Shift+T` |
 | Git | Gutter change markers, Commit tool window, Git Log with graph, VCS popup, push, update, branches, rollback, blame, history, stash, cherry-pick, reset, clone, side-by-side diff | `Ctrl+K`, `Alt+9`, ``Alt+` ``, `Ctrl+Shift+K`, `Ctrl+T`, `` Ctrl+Shift+` ``, `Ctrl+Alt+A`, `Ctrl+Alt+Z` |
 | Project | Welcome screen, New Project (with `.venv` and `git init`), project tree with new/rename/delete (Recycle Bin), excluded folders, `.gitignore`, open in terminal or Explorer; per-project sessions; projects in this or a new window | `Alt+1`, `Alt+0`, `Alt+7`, `Alt+2`, `Ctrl+Shift+F12`, `F12`, `Shift+F12`, `Ctrl+Alt+]` / `[` |
-| Python | Interpreter per project, create `.venv`, install / upgrade / remove packages (pip or uv) | Settings › Python Interpreter |
+| Python | Interpreter per project, create `.venv`, install / upgrade / remove packages (pip or uv); when no Python is found, download one (uv, winget or the python.org installer checked against a pinned SHA-256, per user, no admin rights) | Settings › Python Interpreter |
 | Markdown | Live preview: editor only, split or preview only | buttons at the tab's top right |
 | Appearance | UI themes (Islands Dark default, Dark, Darcula, High Contrast, Islands Light, Light, Paper, sync with OS), editor colour schemes (PyCharm's built-ins, Monokai, GitHub, Solarized; `.icls` import), Fusion or Windows 11 style, UI scale, fonts, zoom; every size follows the UI font | `Alt+Shift+.` / `Alt+Shift+,` (editor), `Alt+Shift+=` / `-` / `0` (IDE), ``Ctrl+` ``, `Ctrl+Alt+S` |
 | Languages | English, 繁體中文, 简体中文, 日本語 built in; plugins add more | Settings › General |
-| Plugins | Languages, translations, colour schemes and live templates from a `plugin.json` folder ([docs/plugins.md](docs/plugins.md)) | Settings › Plugins |
+| Plugins | Languages, translations, colour schemes, live templates, commands for external tools, formatters, file templates and second language servers from a `plugin.json` folder ([docs/plugins.md](docs/plugins.md)); a marketplace installs them from [JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) (36 plugins matching PyCharm's: Docker, Vue, Angular, React, Node.js, ESLint, Prettier, HTTP client, Django, Flask, FastAPI, Mercurial, Subversion, Korean interface…) | Settings › Plugins |
+| EditorConfig | `.editorconfig` indentation, line separators, charset, trailing whitespace, final newline and line length | |
 
 Files keep their encoding, BOM and line endings when saved, and are written atomically.
 

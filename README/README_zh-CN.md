@@ -51,11 +51,12 @@ Nuitka 构建的版本连同 Python 运行环境共 44 MB。启动之后，空�
 | 终端 | ConPTY 终端（PowerShell）、标签页、自动激活项目的 venv、中日韩文字输入；Python 控制台 | `Alt+F12`、`Ctrl+Shift+T` |
 | Git | 边栏更改标记、提交工具窗口、带图形的 Git 日志、VCS 操作弹出窗口、推送、更新项目、分支、回滚、Git Blame 注解、历史记录、储藏、优选、重置、从版本控制获取（克隆）、并排差异 | `Ctrl+K`、`Alt+9`、``Alt+` ``、`Ctrl+Shift+K`、`Ctrl+T`、`` Ctrl+Shift+` ``、`Ctrl+Alt+A`、`Ctrl+Alt+Z` |
 | 项目 | 欢迎屏幕、新建项目（含 `.venv` 与 `git init`）、项目树：新建／重命名／删除（移到回收站）、已排除的目录、`.gitignore`、在终端或资源管理器中打开；每个项目独立的会话；在此窗口或新窗口中打开项目 | `Alt+1`、`Alt+0`、`Alt+7`、`Alt+2`、`Ctrl+Shift+F12`、`F12`、`Shift+F12`、`Ctrl+Alt+]` / `[` |
-| Python | 每个项目独立的解释器、创建 `.venv`、安装／升级／卸载软件包（pip 或 uv） | 设置 › Python 解释器 |
+| Python | 每个项目独立的解释器、创建 `.venv`、安装／升级／卸载软件包（pip 或 uv）；找不到 Python 时可选择版本下载（uv、winget，或校验固定 SHA-256 的 python.org 安装程序；仅为当前用户安装，无需管理员权限） | 设置 › Python 解释器 |
 | Markdown | 实时预览：仅编辑器、拆分或仅预览 | 标签页右上角的按钮 |
 | 外观 | 界面主题（默认 Islands Dark，另有 Dark、Darcula、High Contrast、Islands Light、Light、Paper、与操作系统同步）、编辑器配色方案（PyCharm 内置方案、Monokai、GitHub、Solarized；可导入 `.icls`）、Fusion 或 Windows 11 控件样式、UI 缩放、字体、放大缩小；所有尺寸都跟随 UI 字体 | `Alt+Shift+.` / `Alt+Shift+,`（编辑器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |
 | 语言 | 内置 English、繁體中文、简体中文、日本語；插件可添加更多 | 设置 › 常规 |
-| 插件 | 从含 `plugin.json` 的文件夹添加编程语言、翻译、配色方案与实时模板（[docs/plugins.md](../docs/plugins.md)） | 设置 › 插件 |
+| 插件 | 从含 `plugin.json` 的文件夹添加编程语言、翻译、配色方案、实时模板、外部工具命令、格式化程序、文件模板与第二语言服务器（[docs/plugins.md](../docs/plugins.md)）；插件市场从 [JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) 安装，36 个对应 PyCharm 插件：Docker、Vue、Angular、React、Node.js、ESLint、Prettier、HTTP Client、Django、Flask、FastAPI、Mercurial、Subversion、韩文界面等 | 设置 › 插件 |
+| EditorConfig | `.editorconfig` 的缩进、行分隔符、编码、行尾空白、结尾换行与行长度 | |
 
 保存时保留原有的编码、BOM 与换行符，并以原子方式写入。
 

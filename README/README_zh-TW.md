@@ -51,11 +51,12 @@ Nuitka 建出的版本連 Python 執行環境在內共 44 MB。啟動之後，�
 | 終端機 | ConPTY 終端機（PowerShell）、分頁、自動啟用專案的 venv、中日韓文字輸入；Python 主控台 | `Alt+F12`、`Ctrl+Shift+T` |
 | Git | 裝訂邊變更標記、提交工具視窗、含線圖的 Git 記錄、VCS 操作快顯視窗、推送、更新專案、分支、還原、Git Blame 標註、歷史記錄、暫存、揀選、重設、從版本控制取得（clone）、並排差異 | `Ctrl+K`、`Alt+9`、``Alt+` ``、`Ctrl+Shift+K`、`Ctrl+T`、`` Ctrl+Shift+` ``、`Ctrl+Alt+A`、`Ctrl+Alt+Z` |
 | 專案 | 歡迎畫面、新增專案（含 `.venv` 與 `git init`）、專案樹：新增／重新命名／刪除（移至資源回收筒）、排除的目錄、`.gitignore`、在終端機或檔案總管中開啟；每個專案各自的工作階段；在此視窗或新視窗開啟專案 | `Alt+1`、`Alt+0`、`Alt+7`、`Alt+2`、`Ctrl+Shift+F12`、`F12`、`Shift+F12`、`Ctrl+Alt+]` / `[` |
-| Python | 每個專案各自的直譯器、建立 `.venv`、安裝／升級／解除安裝套件（pip 或 uv） | 設定 › Python 直譯器 |
+| Python | 每個專案各自的直譯器、建立 `.venv`、安裝／升級／解除安裝套件（pip 或 uv）；找不到 Python 時可選版本下載（uv、winget，或比對固定 SHA-256 的 python.org 安裝程式；只裝給目前使用者，不需系統管理員權限） | 設定 › Python 直譯器 |
 | Markdown | 即時預覽：僅編輯器、分割或僅預覽 | 分頁右上角的按鈕 |
 | 外觀 | 介面主題（預設 Islands Dark，另有 Dark、Darcula、High Contrast、Islands Light、Light、Paper、與作業系統同步）、編輯器配色（PyCharm 內建配色、Monokai、GitHub、Solarized；可匯入 `.icls`）、Fusion 或 Windows 11 元件樣式、介面縮放、字型、放大縮小；所有尺寸都跟著介面字型 | `Alt+Shift+.` / `Alt+Shift+,`（編輯器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |
 | 語言 | 內建 English、繁體中文、简体中文、日本語；外掛可再增加 | 設定 › 一般 |
-| 外掛 | 從含 `plugin.json` 的資料夾加入程式語言、翻譯、配色與即時範本（[docs/plugins.md](../docs/plugins.md)） | 設定 › 外掛 |
+| 外掛 | 從含 `plugin.json` 的資料夾加入程式語言、翻譯、配色、即時範本、外部工具指令、排版程式、檔案範本與第二語言伺服器（[docs/plugins.md](../docs/plugins.md)）；外掛市集從 [JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) 安裝，36 個對應 PyCharm 外掛：Docker、Vue、Angular、React、Node.js、ESLint、Prettier、HTTP Client、Django、Flask、FastAPI、Mercurial、Subversion、韓文介面等 | 設定 › 外掛 |
+| EditorConfig | `.editorconfig` 的縮排、換行符號、編碼、行尾空白、結尾換行與行長度 | |
 
 存檔時保留原本的編碼、BOM 與換行，並以原子方式寫入。
 

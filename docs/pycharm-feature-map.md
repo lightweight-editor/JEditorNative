@@ -52,6 +52,17 @@ Code Style and Templates, Keymap, Python Interpreter (packages), Python Integrat
 (servers), Run and Terminal, Version Control, Plugins. PyCharm's settings without counterpart: Project
 Structure content roots (the project root and `src` are used), Database, Docker, Remote interpreters.
 
+## Plugins
+
+PyCharm Professional 2025.3 bundles about 119 plugins, and the user installed 16 more. Their features are covered in
+three ways:
+
+| How | PyCharm plugins |
+| --- | --- |
+| Built into JEditor Native | Git, GitHub/GitLab (Git only), Terminal, Markdown, JSON, YAML, TOML, INI, Shell, XML/HTML, CSS/SCSS/Less, reStructuredText, Bookmarks, TODO, Structure, Problems, Recent Files, Test Runner, Search Everywhere, Nav Bar (breadcrumbs), EditorConfig, Japanese and Chinese localisation, GitHub/Monokai colour schemes, Python/Python CE, Python DAP |
+| Plugins in [JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) (installed from Settings › Plugins › Marketplace) | dotenv, editorconfig (language), Vue.js, Angular, React and styled-components, Next.js, Node.js and JavaScript, ESLint and JSHint, Prettier, Stylelint, Tailwind CSS, Sass/Less/PostCSS, webpack and Vite, Karma, Web Components, Docker and Compose, Swagger/OpenAPI, HTTP Client, Database Tools (SQLite), Mermaid, GNU GetText, Properties, Copyright, Mercurial, Subversion, Perforce, Web Deployment, SSH, Django, Flask, FastAPI, Grazie (spelling through codespell), Twilight and Warm Neon colour schemes, Groovy, Korean localisation |
+| Not done | AI Assistant and Air, Full Line completion, Jupyter and notebooks, remote development and Gateway, Code With Me, database GUI beyond SQLite, Diagrams/UML, Charts, Performance Testing, Features Trainer, Settings Sync, Tasks and time tracking, Microservices/Endpoints, MCP server, TextMate bundles, JSONPath, Chrome Connect and the JavaScript debugger |
+
 ## Deliberately left out
 
 - QtWebEngine, QtNetwork and QML are not linked (memory), so there is no embedded browser, no AI
