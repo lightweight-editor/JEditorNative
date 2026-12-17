@@ -646,10 +646,9 @@ void CodeEditor::setupSyntax() {
         syncViews();
         return;
     }
-    // 沒有 Tree-sitter 文法的語言用外掛的正規表示式規則；規則是所有分頁共用的
-    // Languages without a Tree-sitter grammar use their plugin's regex rules, shared by every tab.
-    if (std::shared_ptr<const HighlightRules> rules = HighlightRules::forLanguage(languageId_)) {
-        highlighter_ = new RuleHighlighter(document(), std::move(rules), currentTheme().tokens);
+    const auto* language = LanguageRegistry::instance().byId(languageId_);
+    if (language && (!language->highlight.isEmpty() || !language->textMate.file.isEmpty())) {
+        highlighter_ = new RuleHighlighter(document(), mirror_, *language, currentTheme().tokens);
     }
     folding_->scheduleUpdate();
     syncViews();

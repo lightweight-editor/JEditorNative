@@ -9,11 +9,8 @@ namespace {
 
 using textmate::Rule;
 
-constexpr qsizetype kMaxScanUnits = 256 * 1024;
-constexpr qsizetype kMaxLineUnits = 32 * 1024;
 constexpr int kMaxRegionDepth = 64;
 constexpr int kMaxSteps = 2000000;
-constexpr int kMaxScanMs = 500;
 
 TokenStyle inherited(TokenStyle style, TokenStyle parent) {
     return style == TokenStyle::None ? parent : style;
@@ -44,7 +41,7 @@ public:
         : program_(program), cancel_(token), searches_(program.rules.size()) {}
 
     LexicalStyles scan(const QString& text) {
-        if (cancel_.load() || text.size() > kMaxScanUnits) {
+        if (cancel_.load() || text.size() > kMaxLexicalUnits) {
             return {};
         }
         styles_.resize(text.size(), TokenStyle::None);
@@ -52,7 +49,7 @@ public:
             const auto nextLine = text.indexOf(u'\n', offset_);
             const auto stop = nextLine < 0 ? text.size() : nextLine + 1;
             line_ = QStringView(text).mid(offset_, stop - offset_);
-            if (line_.size() <= kMaxLineUnits) {
+            if (line_.size() <= kMaxLexicalLine) {
                 scanLine();
             }
             offset_ = stop;
@@ -157,7 +154,7 @@ private:
     const std::atomic_bool& cancel_;
     QList<Search> searches_;
     QList<Region> stack_;
-    QDeadlineTimer deadline_{kMaxScanMs};
+    QDeadlineTimer deadline_{kMaxLexicalMs};
     int remaining_ = kMaxSteps;
     LexicalStyles styles_;
     QStringView line_;

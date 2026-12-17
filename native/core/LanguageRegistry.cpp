@@ -63,6 +63,10 @@ LanguageDefinition readLanguage(const QJsonObject& object, const PluginInfo& plu
     language.indentAfter = object.value("indentAfter").toString();
     language.servers = readServers(object.value("servers"));
     language.highlight = object.value("highlight").toObject();
+    const auto textMate = object.value("textMate").toString();
+    if (validPluginPath(textMate)) {
+        language.textMate = {plugin.directory, textMate};
+    }
     language.treeSitter = readTreeSitter(object.value("treeSitter").toObject(), plugin.directory);
     return language;
 }

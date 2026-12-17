@@ -14,10 +14,17 @@ namespace je {
 
 namespace {
 
+constexpr int kMaxRules = 512;
+constexpr int kMaxPatternLength = 16384;
+constexpr int kMaxEmptyMatches = 64;
 constexpr qsizetype kNoMatch = std::numeric_limits<qsizetype>::max();
 
 QRegularExpression compilePattern(const QString& source, QRegularExpression::PatternOptions options, QStringList* errors) {
-    QRegularExpression pattern(source, options | QRegularExpression::UseUnicodePropertiesOption);
+    if (source.isEmpty() || source.size() > kMaxPatternLength) {
+        return {};
+    }
+    const auto limits = QStringLiteral("(*LIMIT_MATCH=30000)(*LIMIT_DEPTH=256)(*LIMIT_HEAP=1024)");
+    QRegularExpression pattern(limits + source, options | QRegularExpression::UseUnicodePropertiesOption);
     if (!pattern.isValid()) {
         if (errors != nullptr) {
             errors->append(QStringLiteral("%1: %2").arg(source, pattern.errorString()));
@@ -32,7 +39,8 @@ QRegularExpression compilePattern(const QString& source, QRegularExpression::Pat
 // The first non-empty match from `from`; an empty match cannot advance, so search again one step on.
 QRegularExpressionMatch firstMatch(const QRegularExpression& pattern, const QString& text, qsizetype from) {
     QRegularExpressionMatch match = pattern.match(text, from);
-    while (match.hasMatch() && match.capturedLength() == 0 && match.capturedStart() < text.size()) {
+    int remaining = kMaxEmptyMatches;
+    while (match.hasMatch() && match.capturedLength() == 0 && match.capturedStart() < text.size() && --remaining > 0) {
         match = pattern.match(text, match.capturedStart() + 1);
     }
     if (match.hasMatch() && match.capturedLength() == 0) {
@@ -45,6 +53,14 @@ QRegularExpressionMatch firstMatch(const QRegularExpression& pattern, const QStr
 
 std::shared_ptr<const HighlightRules> HighlightRules::compile(const QJsonObject& highlight, QStringList* errors) {
     auto rules = std::make_shared<HighlightRules>();
+    const auto total = highlight.value("regions").toArray().size() + highlight.value("rules").toArray().size()
+                     + highlight.value("keywords").toObject().size();
+    if (total > kMaxRules) {
+        if (errors) {
+            errors->append(QStringLiteral("too many highlighting rules"));
+        }
+        return rules;
+    }
     rules->addRegions(highlight.value("regions").toArray(), errors);
     rules->addKeywords(highlight.value("keywords").toObject(), highlight.value("ignoreCase").toBool());
     rules->addRules(highlight.value("rules").toArray(), errors);
@@ -66,7 +82,10 @@ void HighlightRules::addKeywords(const QJsonObject& keywords, bool ignoreCase) {
         // 用環視代替 \b：PowerShell 的 -eq 這類以連字號開頭的字也能整字比對
         // Lookarounds instead of \b, so words starting with a hyphen (PowerShell's -eq) match whole.
         const QString source = QStringLiteral(R"((?<![\w-])(?:%1)(?![\w-]))").arg(words.join(u'|'));
-        rules_.push_back({compilePattern(source, options, nullptr), styleForCapture(it.key()), {}});
+        const auto pattern = compilePattern(source, options, nullptr);
+        if (!pattern.pattern().isEmpty()) {
+            rules_.push_back({pattern, styleForCapture(it.key()), {}});
+        }
     }
 }
 
@@ -94,7 +113,7 @@ void HighlightRules::addRegions(const QJsonArray& regions, QStringList* errors) 
         region.begin = compilePattern(object.value("begin").toString(), QRegularExpression::NoPatternOption, errors);
         region.end = compilePattern(object.value("end").toString(), QRegularExpression::NoPatternOption, errors);
         region.style = styleForCapture(object.value("style").toString());
-        if (region.begin.isValid() && region.end.isValid() && !region.begin.pattern().isEmpty()) {
+        if (region.begin.isValid() && region.end.isValid() && !region.begin.pattern().isEmpty() && !region.end.pattern().isEmpty()) {
             regions_.push_back(region);
         }
     }
@@ -130,7 +149,8 @@ int HighlightRules::finishRegion(const QString& text, int regionIndex, int from,
     return -1;
 }
 
-int HighlightRules::highlightLine(const QString& text, int previousState, const Sink& sink) const {
+int HighlightRules::highlightLine(const QString& text, int previousState, const Sink& sink,
+                                  const std::function<bool()>& stopped) const {
     int position = 0;
     if (previousState >= 0 && previousState < static_cast<int>(regions_.size())) {
         if (finishRegion(text, previousState, 0, 0, sink, &position) >= 0) {
@@ -144,7 +164,7 @@ int HighlightRules::highlightLine(const QString& text, int previousState, const 
     // a few times per line.
     std::vector<QRegularExpressionMatch> matches(total);
     std::vector<qsizetype> starts(total, -1);
-    while (position < text.size()) {
+    while (position < text.size() && (!stopped || !stopped())) {
         std::size_t best = total;
         qsizetype bestStart = kNoMatch;
         for (std::size_t i = 0; i < total; ++i) {
@@ -208,22 +228,6 @@ std::shared_ptr<const HighlightRules> HighlightRules::forLanguage(const QString&
 
 void HighlightRules::clearCache() {
     ruleCache().clear();
-}
-
-RuleHighlighter::RuleHighlighter(QTextDocument* document, std::shared_ptr<const HighlightRules> rules,
-                                 const TokenFormats& formats)
-    : QSyntaxHighlighter(document), rules_(std::move(rules)), formats_(formats) {}
-
-void RuleHighlighter::setFormats(const TokenFormats& formats) {
-    formats_ = formats;
-    rehighlight();
-}
-
-void RuleHighlighter::highlightBlock(const QString& text) {
-    const int state = rules_->highlightLine(text, previousBlockState(), [this](int start, int length, TokenStyle style) {
-        setFormat(start, length, formats_[static_cast<std::size_t>(style)]);
-    });
-    setCurrentBlockState(state);
 }
 
 }  // namespace je

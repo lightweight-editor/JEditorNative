@@ -13,6 +13,9 @@ struct Program;
 }
 
 inline constexpr qint64 kMaxTextMateBytes = 1024 * 1024;
+inline constexpr qsizetype kMaxLexicalUnits = 256 * 1024;
+inline constexpr qsizetype kMaxLexicalLine = 32 * 1024;
+inline constexpr int kMaxLexicalMs = 500;
 
 /// 一條 UTF-16 文字單位對應一個顏色索引，編譯與比對都在背景處理。
 /// Compile and scan on a worker. One colour index per UTF-16 unit keeps offsets aligned with Qt.

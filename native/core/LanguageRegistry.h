@@ -20,6 +20,13 @@ struct TreeSitterGrammarSpec {
     bool isEmpty() const { return library.isEmpty() || symbol.isEmpty(); }
 };
 
+/// 將相對路徑留到工作執行緒再檢查，以免開檔時走訪磁碟。
+/// Keep the relative path so the worker can validate every component at the time of use.
+struct TextMateGrammarSpec {
+    QString root;
+    QString file;
+};
+
 /// 一個程式語言的定義，全部來自外掛的 plugin.json。
 /// One programming language's definition, all of it from a plugin's plugin.json.
 struct LanguageDefinition {
@@ -39,6 +46,7 @@ struct LanguageDefinition {
     /// 正規表示式上色規則（RuleHighlighter 的格式）/ Regex highlighting rules, in RuleHighlighter's format.
     QJsonObject highlight;
     TreeSitterGrammarSpec treeSitter;
+    TextMateGrammarSpec textMate;
 };
 
 /// 從一個外掛的 languages 陣列讀出語言定義 / Read the language definitions of one plugin's languages array.

@@ -14,6 +14,9 @@
 
 namespace je {
 
+class DocumentMirror;
+struct LanguageDefinition;
+
 /// 編譯好的正規表示式上色規則，同一種語言的所有分頁共用一份。
 /// Compiled regex highlighting rules, one copy shared by every tab of a language.
 ///
@@ -41,7 +44,8 @@ public:
     /// 上色一行：previousState 是上一行結束時所在的跨行區域（-1 表示沒有），回傳這一行結束時的狀態。
     /// Colour one line: previousState is the multi-line region the previous line ended in (-1 for
     /// none); returns the state at the end of this line.
-    int highlightLine(const QString& text, int previousState, const Sink& sink) const;
+    int highlightLine(const QString& text, int previousState, const Sink& sink,
+                      const std::function<bool()>& stopped = {}) const;
 
     bool isEmpty() const { return regions_.empty() && rules_.empty(); }
 
@@ -69,14 +73,15 @@ private:
     std::vector<Rule> rules_;
 };
 
-/// 依 HighlightRules 上色的 QSyntaxHighlighter；跨行區域記在區塊狀態裡，每次只重算改到的行。
-/// A QSyntaxHighlighter driven by HighlightRules; multi-line regions live in the block state, so only
-/// the edited lines (and those whose state changed) are recoloured.
+/// 工作執行緒產生文件的顏色索引，主執行緒按小批次套用最新版本。
+/// A worker computes styles for a snapshot. The GUI applies the latest revision in small batches.
 class RuleHighlighter : public QSyntaxHighlighter {
     Q_OBJECT
 
 public:
-    RuleHighlighter(QTextDocument* document, std::shared_ptr<const HighlightRules> rules, const TokenFormats& formats);
+    RuleHighlighter(QTextDocument* document, DocumentMirror* mirror, const LanguageDefinition& language,
+                    const TokenFormats& formats);
+    ~RuleHighlighter() override;
 
     void setFormats(const TokenFormats& formats);
 
@@ -84,7 +89,12 @@ protected:
     void highlightBlock(const QString& text) override;
 
 private:
-    std::shared_ptr<const HighlightRules> rules_;
+    void edited();
+    void scan();
+    void paintBatch();
+
+    struct State;
+    std::unique_ptr<State> state_;
     TokenFormats formats_;
 };
 

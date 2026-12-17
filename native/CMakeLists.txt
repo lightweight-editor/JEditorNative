@@ -120,6 +120,7 @@ add_library(jeditor_syntax STATIC
     syntax/HighlightQuery.cpp
     syntax/TreeSitterHighlighter.cpp
     syntax/RuleHighlighter.cpp
+    syntax/RuleHighlighting.cpp
     syntax/TextMate.cpp
     syntax/TextMateLexer.cpp
     syntax/TextMateReader.cpp
