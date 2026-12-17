@@ -11,7 +11,9 @@
 #include <QImage>
 #include <QLabel>
 #include <QListWidget>
+#include <QMutex>
 #include <QPixmap>
+#include <QThreadPool>
 #include <QResizeEvent>
 #include <QSaveFile>
 #include <QScrollArea>
@@ -84,8 +86,47 @@ QToolButton* toolButton(QWidget* parent, const QString& text, const QString& tip
 
 }  // namespace
 
+// 同時啟動的執行設定共用目錄。只有工作執行緒會建立、鎖定或回收目錄。
+// Concurrent runs share one folder. Only workers create, lock and retire the directory.
+class PlotDirectory final {
+public:
+    QString setup(QProcessEnvironment& env) {
+        if (env.contains(QStringLiteral("MPLBACKEND"))) {
+            return {};
+        }
+        QMutexLocker guard(&lock_);
+        if (!folder_) {
+            auto dir = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/jeditor-plots-XXXXXX"));
+            if (!dir->isValid() || !QDir(dir->path()).mkdir(QStringLiteral("plots"))) {
+                return {};
+            }
+            QSaveFile backend(dir->filePath(QLatin1StringView(kBackendModule) + QStringLiteral(".py")));
+            if (!backend.open(QIODevice::WriteOnly) || backend.write(kBackendSource) != sizeof(kBackendSource) - 1
+                || !backend.commit()) {
+                return {};
+            }
+            folder_ = std::move(dir);
+        }
+        const auto path = folder_->filePath(QStringLiteral("plots"));
+        env.insert(QStringLiteral("MPLBACKEND"), QStringLiteral("module://") + QLatin1StringView(kBackendModule));
+        env.insert(QStringLiteral("JEDITOR_PLOTS_DIR"), QDir::toNativeSeparators(path));
+        const QString existing = env.value(QStringLiteral("PYTHONPATH"));
+        const QString backend = QDir::toNativeSeparators(folder_->path());
+        env.insert(QStringLiteral("PYTHONPATH"), existing.isEmpty() ? backend : existing + QDir::listSeparator() + backend);
+        return path;
+    }
+
+private:
+    QMutex lock_;
+    std::unique_ptr<QTemporaryDir> folder_;
+};
+
 PlotsPanel::PlotsPanel(QWidget* parent)
-    : QWidget(parent), thumbnails_(new QListWidget(this)), scroll_(new QScrollArea(this)), view_(new QLabel(this)) {
+    : QWidget(parent),
+      directory_(new PlotDirectory, [](PlotDirectory* directory) {
+          QThreadPool::globalInstance()->start([directory] { delete directory; });
+      }),
+      thumbnails_(new QListWidget(this)), scroll_(new QScrollArea(this)), view_(new QLabel(this)) {
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(4, 2, 4, 2);
     QToolButton* close = toolButton(this, tr("Close Plot"), tr("Close the selected plot"));
@@ -122,37 +163,18 @@ PlotsPanel::PlotsPanel(QWidget* parent)
 
 PlotsPanel::~PlotsPanel() = default;
 
-bool PlotsPanel::ensureDirectory() {
-    if (directory_) {
-        return true;
-    }
-    directory_ = std::make_unique<QTemporaryDir>(QDir::tempPath() + QStringLiteral("/jeditor-plots-XXXXXX"));
-    if (!directory_->isValid()) {
-        directory_.reset();
-        return false;
-    }
-    QDir(directory_->path()).mkpath(QStringLiteral("plots"));
-    plotsPath_ = directory_->filePath(QStringLiteral("plots"));
-    QSaveFile backend(directory_->filePath(QLatin1StringView(kBackendModule) + QStringLiteral(".py")));
-    if (!backend.open(QIODevice::WriteOnly) || backend.write(kBackendSource) < 0 || !backend.commit()) {
-        directory_.reset();
-        return false;
-    }
-    watcher_ = new QFileSystemWatcher({plotsPath_}, this);
-    connect(watcher_, &QFileSystemWatcher::directoryChanged, this, &PlotsPanel::scanForPlots);
-    return true;
+PlotsPanel::Setup PlotsPanel::setup() const {
+    return [store = directory_](QProcessEnvironment& environment) { return store->setup(environment); };
 }
 
-QProcessEnvironment PlotsPanel::prepareEnvironment(QProcessEnvironment environment) {
-    if (environment.contains(QStringLiteral("MPLBACKEND")) || !ensureDirectory()) {
-        return environment;
+void PlotsPanel::watch(const QString& folder) {
+    if (folder.isEmpty() || folder == plotsPath_) {
+        return;
     }
-    environment.insert(QStringLiteral("MPLBACKEND"), QStringLiteral("module://") + QLatin1StringView(kBackendModule));
-    environment.insert(QStringLiteral("JEDITOR_PLOTS_DIR"), QDir::toNativeSeparators(plotsPath_));
-    const QString existing = environment.value(QStringLiteral("PYTHONPATH"));
-    const QString backendDir = QDir::toNativeSeparators(directory_->path());
-    environment.insert(QStringLiteral("PYTHONPATH"), existing.isEmpty() ? backendDir : existing + QDir::listSeparator() + backendDir);
-    return environment;
+    plotsPath_ = folder;
+    delete watcher_;
+    watcher_ = new QFileSystemWatcher({plotsPath_}, this);
+    connect(watcher_, &QFileSystemWatcher::directoryChanged, this, &PlotsPanel::scanForPlots);
 }
 
 void PlotsPanel::scanForPlots() {

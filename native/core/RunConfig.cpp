@@ -2,7 +2,9 @@
 
 #include "core/ProjectLayout.h"
 
+#include <QCoreApplication>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonObject>
@@ -15,6 +17,11 @@
 namespace je {
 
 namespace {
+
+constexpr qint64 kMaxEnvironment = 1024 * 1024;
+constexpr qint64 kMaxConfigFile = 8 * 1024 * 1024;
+constexpr qint64 kImportBudget = 16 * 1024 * 1024;
+constexpr int kConfigLimit = 512;
 
 constexpr char kProjectDirMacro[] = "$PROJECT_DIR$";
 
@@ -193,7 +200,7 @@ RunCommand buildRunCommand(const RunConfig& config, const QString& projectRoot, 
 }
 
 RunCommand buildRunCommand(const RunConfig& config, const ProjectLayout& layout, const QString& interpreter,
-                           const QProcessEnvironment& base) {
+                           const QProcessEnvironment& base, QString* error) {
     const QString& projectRoot = layout.root();
     RunConfig effective = config;
     const QString python = config.interpreter.isEmpty() ? interpreter : config.interpreter;
@@ -220,9 +227,14 @@ RunCommand buildRunCommand(const RunConfig& config, const ProjectLayout& layout,
     command.environment = base;
     if (!config.envFile.isEmpty()) {
         QFile file(absoluteIn(projectRoot, config.envFile));
-        if (file.open(QIODevice::ReadOnly)) {
-            applyPairs(command.environment, parseDotEnv(QString::fromUtf8(file.readAll())));
+        const auto bytes = file.open(QIODevice::ReadOnly) ? file.read(kMaxEnvironment + 1) : QByteArray();
+        if (!file.isOpen() || file.error() != QFile::NoError || bytes.size() > kMaxEnvironment) {
+            if (error) {
+                *error = QCoreApplication::translate("RunConfig", "Cannot read the environment file or it exceeds 1 MiB.");
+            }
+            return {};
         }
+        applyPairs(command.environment, parseDotEnv(QString::fromUtf8(bytes)));
     }
     applyPairs(command.environment, parseEnvironmentList(config.environment));
     if (config.kind == RunConfig::Kind::Shell) {
@@ -346,8 +358,10 @@ std::optional<RunConfig> toRunConfig(const PyCharmConfiguration& source, const Q
 QList<RunConfig> parsePyCharmRunConfigs(const QString& xml, const QString& projectRoot) {
     QList<RunConfig> configs;
     QXmlStreamReader reader(xml);
-    while (!reader.atEnd()) {
-        reader.readNext();
+    while (!reader.atEnd() && configs.size() <= kConfigLimit) {
+        if (reader.readNext() == QXmlStreamReader::DTD) {
+            return {};
+        }
         if (!reader.isStartElement() || reader.name() != QStringLiteral("configuration")) {
             continue;
         }
@@ -366,23 +380,79 @@ QList<RunConfig> parsePyCharmRunConfigs(const QString& xml, const QString& proje
     return configs;
 }
 
-QList<RunConfig> importPyCharmRunConfigs(const QString& projectRoot) {
-    const QDir idea(QDir(projectRoot).filePath(QStringLiteral(".idea")));
-    QStringList files = {idea.filePath(QStringLiteral("workspace.xml"))};
-    for (const QString& name : QDir(idea.filePath(QStringLiteral("runConfigurations"))).entryList({"*.xml"}, QDir::Files)) {
-        files.append(idea.filePath(QStringLiteral("runConfigurations/") + name));
+namespace {
+
+bool plainConfig(const QFileInfo& file) {
+    return !file.isSymLink() && !file.isShortcut() && !file.isJunction();
+}
+
+QStringList configurationPaths(const QDir& root, const std::atomic_bool* cancel, bool& limited) {
+    QStringList files;
+    const auto appendFolder = [&](const QString& folder, const QString& pattern) {
+        if (!plainConfig(QFileInfo(folder))) {
+            return;
+        }
+        QDirIterator it(folder, {pattern}, QDir::Files | QDir::NoSymLinks);
+        QStringList sorted;
+        while ((!cancel || !*cancel) && it.hasNext()) {
+            if (files.size() + sorted.size() >= kConfigLimit) {
+                limited = true;
+                break;
+            }
+            const auto entry = it.nextFileInfo();
+            if (plainConfig(entry)) {
+                sorted.append(entry.absoluteFilePath());
+            }
+        }
+        sorted.sort();
+        files.append(sorted);
+    };
+    const QDir idea(root.filePath(".idea"));
+    if (plainConfig(QFileInfo(idea.path()))) {
+        const QFileInfo workspace(idea.filePath("workspace.xml"));
+        if (workspace.isFile() && plainConfig(workspace)) {
+            files.append(workspace.filePath());
+        }
+        appendFolder(idea.filePath("runConfigurations"), "*.xml");
     }
-    QList<RunConfig> result;
+    appendFolder(root.filePath(".run"), "*.run.xml");
+    return files;
+}
+
+}  // namespace
+
+RunImport importPyCharmRunConfigs(const QString& projectRoot, const std::atomic_bool* cancel) {
+    RunImport result;
+    if (projectRoot.isEmpty() || (cancel && *cancel)) {
+        return result;
+    }
+    const auto files = configurationPaths(QDir(projectRoot), cancel, result.limited);
     QSet<QString> names;
+    qint64 budget = kImportBudget;
     for (const QString& path : files) {
+        if (cancel && *cancel) {
+            return {};
+        }
         QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) {
+        const auto limit = std::min(kMaxConfigFile, budget);
+        if (!file.open(QIODevice::ReadOnly) || file.size() > limit) {
+            result.limited = true;
             continue;
         }
-        for (const RunConfig& config : parsePyCharmRunConfigs(QString::fromUtf8(file.readAll()), projectRoot)) {
+        const auto bytes = file.read(limit + 1);
+        if (bytes.size() > limit || file.error() != QFile::NoError) {
+            result.limited = true;
+            continue;
+        }
+        budget -= bytes.size();
+        for (const auto& config : parsePyCharmRunConfigs(QString::fromUtf8(bytes), projectRoot)) {
+            if (result.items.size() >= kConfigLimit) {
+                result.limited = true;
+                return result;
+            }
             if (!names.contains(config.name)) {
                 names.insert(config.name);
-                result.append(config);
+                result.items.append(config);
             }
         }
     }

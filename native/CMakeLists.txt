@@ -229,6 +229,7 @@ add_library(jeditor_ui STATIC
     ui/BreakpointDialog.cpp
     ui/PlotsPanel.cpp
     ui/RunConfigDialog.cpp
+    ui/RunJobs.cpp
     ui/GitLogPanel.cpp
     ui/BreakpointsListDialog.cpp
     ui/LocalHistoryDialog.cpp

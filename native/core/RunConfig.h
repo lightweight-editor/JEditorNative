@@ -7,6 +7,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <atomic>
+
 namespace je {
 
 class ProjectLayout;
@@ -59,7 +61,7 @@ RunConfig::Kind runKindFromName(const QString& name);
 RunCommand buildRunCommand(const RunConfig& config, const QString& projectRoot, const QString& interpreter,
                            const QProcessEnvironment& base);
 RunCommand buildRunCommand(const RunConfig& config, const ProjectLayout& layout, const QString& interpreter,
-                           const QProcessEnvironment& base);
+                           const QProcessEnvironment& base, QString* error = nullptr);
 
 /// 解析 .env 檔：KEY=value、可加 export、單雙引號、# 註解。
 /// Parse a .env file: KEY=value, an optional export, single or double quotes, # comments.
@@ -78,7 +80,12 @@ QList<RunConfig> runConfigsFromJson(const QJsonArray& array);
 QList<RunConfig> parsePyCharmRunConfigs(const QString& xml, const QString& projectRoot);
 
 /// 讀一個專案資料夾裡所有 PyCharm 執行設定，名稱不重複 / Every PyCharm run configuration of a project folder, unique by name.
-QList<RunConfig> importPyCharmRunConfigs(const QString& projectRoot);
+struct RunImport {
+    QList<RunConfig> items;
+    bool limited = false;
+};
+
+RunImport importPyCharmRunConfigs(const QString& projectRoot, const std::atomic_bool* cancel = nullptr);
 
 /// 單一檔案的暫時設定（Run Current File）/ The temporary configuration for one file (Run Current File).
 RunConfig configForFile(const QString& path);

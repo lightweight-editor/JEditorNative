@@ -279,19 +279,23 @@ void MainWindow::runWithCoverage(const RunConfig& config) {
     if (!saveAll([this, config] { runWithCoverage(config); })) {
         return;
     }
-    const std::optional<RunCommand> command = commandFor(config);
-    if (!command) {
-        return;
-    }
     const quint64 request = ++nextCoverageRequest_;
     coverageRequests_.insert(config.name, request);
+    prepareCommand(config, [this, config, request](const RunCommand& command) {
+        if (coverageRequests_.value(config.name) == request) {
+            checkCoverage(config, command, request);
+        }
+    });
+}
+
+void MainWindow::checkCoverage(const RunConfig& config, const RunCommand& command, quint64 request) {
     const auto start = [this, config, command, request] {
         if (coverageRequests_.value(config.name) == request) {
             coverageRequests_.remove(config.name);
-            startCoverageRun(config, *command);
+            startCoverageRun(config, command);
         }
     };
-    auto check = *command;
+    auto check = command;
     check.arguments = {QStringLiteral("-c"), QStringLiteral("import coverage")};
     auto* probe = new ConsoleProcess(check, this);
     const auto task = BackgroundTasks::instance().start(probe, tr("Check coverage package"), [probe] { probe->stop(); });
@@ -313,9 +317,9 @@ void MainWindow::runWithCoverage(const RunConfig& config) {
             const auto answer = QMessageBox::question(
                 this, tr("Run with Coverage"),
                 tr("Coverage needs the coverage package, which is not installed for\n%1\n\nInstall it now?")
-                    .arg(QDir::toNativeSeparators(command->program)));
+                    .arg(QDir::toNativeSeparators(command.program)));
             if (answer == QMessageBox::Yes && coverageRequests_.value(config.name) == request) {
-                installPythonPackage(command->program, QStringLiteral("coverage"), start);
+                installPythonPackage(command.program, QStringLiteral("coverage"), start);
             }
         }
     });

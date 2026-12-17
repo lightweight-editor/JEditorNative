@@ -14,6 +14,7 @@
 #include <QTreeWidget>
 
 #include <QAction>
+#include <QComboBox>
 #include <QDockWidget>
 #include <QListWidget>
 #include <QScopeGuard>
@@ -161,6 +162,40 @@ private slots:
         QCOMPARE(chosen, second.name);
         services.setConfigs({});
         QCOMPARE(list->topLevelItemCount(), 0);
+    }
+
+    void automaticRunImportDoesNotBlockOrRetargetAnotherProject() {
+        QTemporaryDir first;
+        QTemporaryDir second;
+        const auto reset = qScopeGuard([cwd = QDir::currentPath()] { QDir::setCurrent(cwd); });
+        auto writeConfig = [](const QTemporaryDir& project, const QByteArray& name) {
+            QVERIFY(QDir(project.path()).mkpath(".idea"));
+            QFile file(project.filePath(".idea/workspace.xml"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("<project><component name=\"RunManager\"><configuration name=\"" + name
+                + "\" type=\"PythonConfigurationType\"><option name=\"SCRIPT_NAME\" value=\"main.py\"/>"
+                  "</configuration></component></project>");
+        };
+        writeConfig(first, "oldConfig");
+        writeConfig(second, "newConfig");
+        je::MainWindow window;
+        window.startWith(first.path());
+        auto has = [&window](const QString& name) {
+            for (auto* box : window.findChildren<QComboBox*>()) {
+                if (box->findData(name) >= 0) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        QVERIFY(!has("oldConfig"));
+        window.startWith(second.path());
+        QVERIFY(!has("newConfig"));
+        QTRY_VERIFY(has("newConfig"));
+        QVERIFY(!has("oldConfig"));
+        window.startWith(first.path());
+        QTRY_VERIFY(has("oldConfig"));
+        QVERIFY(!has("newConfig"));
     }
 
     void memoryIndicatorDescribesWhatItCounts() {

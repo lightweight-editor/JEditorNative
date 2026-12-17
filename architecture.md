@@ -140,6 +140,13 @@ callback. The status bar `TaskIndicator` lists active jobs. A new scan invalidat
 changes on the GUI thread and sends checked atomic file writes to workers. Opening a document invalidates a
 pending disk write to that path. Cancellation leaves already committed changes in place.
 
+**Run preparation.** A two-worker pool reads shared run configurations, resolves interpreters and
+packages, loads environment files and initialises the optional Matplotlib backend. Run, Debug and
+Coverage use the same prepared command. A project change cancels pending launches even if the user
+switches back immediately. An unreadable environment file or one exceeding 1 MiB prevents launch.
+The initial PyCharm import recognises `.idea/workspace.xml`, `.idea/runConfigurations/*.xml` and
+`.run/*.run.xml`. It reads up to 8 MiB per file, 16 MiB in total and 512 files or configurations.
+
 **Tool output.** Opening the scratch picker schedules a file scan. The picker retains the 10,000 most
 recent entries and formats only visible rows. A new scratch reserves its empty filename with exclusive
 creation. Text export reads short slices from the live Qt model or document. An isolated I/O thread

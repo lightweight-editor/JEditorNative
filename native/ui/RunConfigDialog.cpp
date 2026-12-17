@@ -1,4 +1,5 @@
 #include "ui/RunConfigDialog.h"
+#include "ui/RunJobs.h"
 #include "ui/UiMetrics.h"
 
 #include <QComboBox>
@@ -11,6 +12,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSplitter>
+#include <QSet>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -260,18 +262,37 @@ void RunConfigDialog::removeConfig() {
 }
 
 void RunConfigDialog::importFromPyCharm() {
-    storeCurrent();
-    int added = 0;
-    for (const RunConfig& config : importPyCharmRunConfigs(projectRoot_)) {
-        const bool exists = std::any_of(configs_.cbegin(), configs_.cend(),
-                                        [&config](const RunConfig& existing) { return existing.name == config.name; });
-        if (!exists) {
-            configs_.append(config);
-            ++added;
+    auto* button = qobject_cast<QToolButton*>(sender());
+    auto* job = discoverRunConfigs(this, nullptr, projectRoot_, [this](RunImport result) {
+        // 以讀取完成時的表單為準，保留工作進行中輸入的設定。
+        // Merge with the current form so changes made during discovery are retained.
+        storeCurrent();
+        QSet<QString> names;
+        for (const auto& existing : std::as_const(configs_)) {
+            names.insert(existing.name);
         }
+        int added = 0;
+        for (auto& config : result.items) {
+            if (!names.contains(config.name)) {
+                configs_.append(std::move(config));
+                ++added;
+            }
+        }
+        if (added > 0) {
+            refreshList(static_cast<int>(configs_.size()) - 1);
+        }
+        auto message = tr("Imported %n configuration(s) from PyCharm.", nullptr, added);
+        if (result.limited) {
+            message += u'\n' + tr("Some configurations could not be read or exceeded the import limit.");
+        }
+        auto* notice = new QMessageBox(QMessageBox::Information, tr("Import"), message, QMessageBox::Ok, this);
+        notice->setAttribute(Qt::WA_DeleteOnClose);
+        notice->open();
+    });
+    if (button) {
+        button->setEnabled(false);
+        connect(job, &QObject::destroyed, button, [button] { button->setEnabled(true); });
     }
-    refreshList(static_cast<int>(configs_.size()) - 1);
-    QMessageBox::information(this, tr("Import"), tr("Imported %n configuration(s) from PyCharm.", nullptr, added));
 }
 
 QString RunConfigDialog::selectedName() const {

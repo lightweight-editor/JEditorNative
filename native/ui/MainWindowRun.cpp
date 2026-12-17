@@ -15,6 +15,7 @@
 #include "ui/PythonDiscovery.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/RunConfigDialog.h"
+#include "ui/RunJobs.h"
 #include "ui/EditingTools.h"
 #include "ui/RunPanel.h"
 #include "ui/AppearancePage.h"
@@ -293,19 +294,27 @@ void MainWindow::loadRunConfigs() {
     runConfigs_ = runConfigsFromJson(
         QJsonDocument::fromJson(settings->value(group + QLatin1StringView(kRunConfigsKey)).toByteArray()).array());
     selectedRun_ = settings->value(group + QLatin1StringView(kSelectedRunKey)).toString();
-    // 第一次開這個專案時，接手使用者在 PyCharm 裡建好的執行設定
-    // The first time a project opens here, take over the run configurations the user made in PyCharm.
-    if (!settings->value(group + QLatin1StringView(kImportedKey)).toBool()) {
-        settings->setValue(group + QLatin1StringView(kImportedKey), true);
-        const QList<RunConfig> imported = importPyCharmRunConfigs(projectRoot_);
-        if (!imported.isEmpty() && runConfigs_.isEmpty()) {
-            runConfigs_ = imported;
-            selectedRun_ = imported.first().name;
-            saveRunConfigs();
-            appendLog(tr("Imported %n run configuration(s) from PyCharm", nullptr, static_cast<int>(imported.size())));
-        }
-    }
     refreshRunSelector();
+    const auto imported = group + QLatin1StringView(kImportedKey);
+    if (projectRoot_.isEmpty() || settings->value(imported).toBool() || !runConfigs_.isEmpty()) {
+        return;
+    }
+    discoverRunConfigs(this, fileIndex_, projectRoot_, [this, imported, root = projectRoot_](RunImport result) {
+        if (root != projectRoot_ || !runConfigs_.isEmpty() || openSettings()->value(imported).toBool()) {
+            return;
+        }
+        if (result.limited) {
+            appendLog(tr("Some configurations could not be read or exceeded the import limit."));
+        }
+        openSettings()->setValue(imported, true);
+        if (!result.items.isEmpty()) {
+            runConfigs_ = std::move(result.items);
+            selectedRun_ = runConfigs_.first().name;
+            saveRunConfigs();
+            refreshRunSelector();
+            appendLog(tr("Imported %n run configuration(s) from PyCharm", nullptr, static_cast<int>(runConfigs_.size())));
+        }
+    });
 }
 
 void MainWindow::saveRunConfigs() {
@@ -314,6 +323,7 @@ void MainWindow::saveRunConfigs() {
     }
     const std::unique_ptr<QSettings> settings = openSettings();
     const QString group = projectGroup(projectRoot_) + u'/';
+    settings->setValue(group + QLatin1StringView(kImportedKey), true);
     settings->setValue(group + QLatin1StringView(kRunConfigsKey),
                        QJsonDocument(runConfigsToJson(runConfigs_)).toJson(QJsonDocument::Compact));
     settings->setValue(group + QLatin1StringView(kSelectedRunKey), selectedRun_);
@@ -348,42 +358,41 @@ void MainWindow::debugSelected() {
     }
 }
 
-std::optional<RunCommand> MainWindow::commandFor(const RunConfig& config) {
-    const QString root = projectRoot_.isEmpty() ? QFileInfo(config.target).absolutePath() : projectRoot_;
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    if (config.kind == RunConfig::Kind::Shell) {
-        const RunCommand command = buildRunCommand(config, root, {}, environment);
-        if (command.program.isEmpty()) {
-            statusBar()->showMessage(tr("Choose a script file and a shell executable such as bash or pwsh."), kStatusMessageMs);
-            return std::nullopt;
-        }
-        return command;
-    }
-    const QString interpreter = projectInterpreter();
-    if (interpreter.isEmpty() && config.interpreter.isEmpty()) {
-        offerPythonSetup(tr("Run"));
-        return std::nullopt;
-    }
+void MainWindow::prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready) {
+    RunPreparation request;
+    request.config = config;
+    request.layout = projectRoot_.isEmpty() ? ProjectLayout(QFileInfo(config.target).absolutePath()) : fileIndex_->layout();
+    request.discovered = PythonDiscovery::instance().interpreters();
     if (openSettings()->value(QLatin1StringView(kShowPlotsKey), true).toBool()) {
-        environment = plots_->prepareEnvironment(environment);
+        request.setupPlots = plots_->setup();
     }
-    const auto layout = projectRoot_.isEmpty() ? ProjectLayout(root) : fileIndex_->layout();
-    return buildRunCommand(config, layout, interpreter, environment);
+    prepareRun(this, fileIndex_, std::move(request), [this, ready = std::move(ready)](PreparedRun result) {
+        if (result.needsPython) {
+            offerPythonSetup(tr("Run"));
+        } else if (!result.error.isEmpty()) {
+            statusBar()->showMessage(result.error, kStatusMessageMs);
+        } else if (result.command.program.isEmpty()) {
+            statusBar()->showMessage(tr("Choose a script file and a shell executable such as bash or pwsh."), kStatusMessageMs);
+        } else {
+            plots_->watch(result.plotFolder);
+            ready(std::move(result.command));
+        }
+    });
 }
 
 void MainWindow::runConfig(const RunConfig& config) {
     if (!saveAll([this, config] { runConfig(config); })) {
         return;
     }
-    if (const std::optional<RunCommand> command = commandFor(config)) {
+    prepareCommand(config, [this, config](const RunCommand& command) {
         // pytest 的設定交給測試執行器，結果會列成樹 / pytest configurations go to the test runner, which lists results as a tree.
         if (isTestKind(config.kind)) {
-            runPytest(config.name, *command);
+            runPytest(config.name, command);
             return;
         }
         showBottomPanel(run_);
-        run_->run(config.name, *command);
-    }
+        run_->run(config.name, command);
+    });
 }
 
 void MainWindow::debugConfig(const RunConfig& config) {
@@ -395,20 +404,20 @@ void MainWindow::debugConfig(const RunConfig& config) {
     if (!saveAll([this, config] { debugConfig(config); })) {
         return;
     }
-    const std::optional<RunCommand> command = commandFor(config);
-    if (!command) {
-        return;
-    }
+    prepareCommand(config, [this, config](const RunCommand& command) { debugPrepared(config, command); });
+}
+
+void MainWindow::debugPrepared(const RunConfig& config, const RunCommand& command) {
     DebugLaunch launch;
-    launch.python = command->program;
-    launch.workingDirectory = command->workingDirectory;
-    launch.environment = command->environment;
+    launch.python = command.program;
+    launch.workingDirectory = command.workingDirectory;
+    launch.environment = command.environment;
     launch.arguments = QProcess::splitCommand(config.parameters);
     if (config.kind == RunConfig::Kind::Module) {
         launch.module = config.target;
     } else if (config.kind != RunConfig::Kind::Script) {
         // 測試與工具沿用執行指令的模組及參數 / Debug tests and tools with the module and arguments used by Run.
-        const QStringList arguments = command->arguments;
+        const QStringList arguments = command.arguments;
         const qsizetype module = arguments.indexOf(QStringLiteral("-m"));
         if (module >= 0 && module + 1 < arguments.size()) {
             launch.module = arguments[module + 1];
@@ -506,24 +515,7 @@ void MainWindow::applySettings() {
 }
 
 QString MainWindow::projectInterpreter() const {
-    // 專案自己的直譯器優先，再來是全域設定，最後自動找（.venv、PATH）
-    // The project's own interpreter first, then the global setting, then automatic lookup (.venv, PATH).
-    const std::unique_ptr<QSettings> settings = openSettings();
-    QString configured = settings->value(projectKey(projectRoot_, QLatin1StringView(settings_keys::kProjectInterpreter))).toString();
-    if (configured.isEmpty()) {
-        configured = settings->value(settings_keys::kInterpreter).toString();
-    }
-    if (!configured.isEmpty()) {
-        return configured;
-    }
-    const QString found = findPythonInterpreter(projectRoot_);
-    if (!found.isEmpty()) {
-        return found;
-    }
-    // 不在 PATH 上的安裝（uv、python.org 的使用者安裝）由已快取的搜尋結果補上
-    // Installs not on PATH (uv, python.org per-user) come from the cached discovery results.
-    const QStringList discovered = PythonDiscovery::instance().interpreters();
-    return discovered.isEmpty() ? QString() : discovered.first();
+    return resolveProjectPython(projectRoot_, PythonDiscovery::instance().interpreters());
 }
 
 }  // namespace je

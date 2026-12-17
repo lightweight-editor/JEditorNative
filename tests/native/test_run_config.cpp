@@ -45,6 +45,32 @@ class TestRunConfig : public QObject {
     Q_OBJECT
 
 private slots:
+    void readsSharedRunFiles() {
+        QTemporaryDir project;
+        QVERIFY(QDir(project.path()).mkpath(".run"));
+        QFile file(project.filePath(".run/shared.run.xml"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(kWorkspace);
+        file.close();
+        const auto shared = je::importPyCharmRunConfigs(project.path()).items;
+        QVERIFY(!shared.isEmpty());
+        QCOMPARE(shared.first().name, "start");
+    }
+
+    void oversizedEnvironmentNeverStartsAPartiallyConfiguredRun() {
+        QTemporaryDir project;
+        QFile file(project.filePath(".env"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("MODE=bad\n#");
+        QVERIFY(file.resize(1024 * 1024 + 1));
+        file.close();
+        je::RunConfig config;
+        config.target = "app.py";
+        config.envFile = ".env";
+        const auto command = je::buildRunCommand(config, project.path(), "python", {});
+        QVERIFY(command.program.isEmpty());
+    }
+
     void rootOrderExclusionsAndExistingPythonPathArePreserved() {
         QTemporaryDir dir;
         const auto app = dir.filePath("app");

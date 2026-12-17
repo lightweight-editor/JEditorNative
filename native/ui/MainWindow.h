@@ -193,7 +193,9 @@ private:
     void loadRunConfigs();
     void saveRunConfigs();
     std::optional<RunConfig> selectedRunConfig() const;
-    std::optional<RunCommand> commandFor(const RunConfig& config);
+    void prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready);
+    void debugPrepared(const RunConfig& config, const RunCommand& command);
+    void checkCoverage(const RunConfig& config, const RunCommand& command, quint64 request);
     void runSelected();
     void debugSelected();
     void runConfig(const RunConfig& config);
