@@ -175,3 +175,118 @@ same format.
 ```
 
 Put the folder in the plugins directory, or use *Settings → Plugins → Install Plugin from Folder…*, then open a `.kt` file.
+
+## Format version 2: commands, formatters, file templates, settings
+
+繁中摘要：第 2 版格式讓外掛能執行外部工具（Docker、npm、Prettier、Mercurial 等）：`commands` 加選單動作，
+`formatters` 提供排版程式，`fileTemplates` 加新檔範本，`settings` 讓使用者填外掛自己的設定值。指令一律以參數清單
+啟動，不經過殼層；變數在拆好參數之後才代入，所以檔名裡的空白或引號不會變成另一個參數。
+
+A manifest may declare `"formatVersion": 2`. Older editors ignore the new arrays; they never break a
+plugin that also has languages.
+
+### Commands
+
+```json
+"commands": [
+  {
+    "id": "docker.compose.up",
+    "title": "Compose Up",
+    "menu": "Tools/Docker",
+    "command": ["docker", "compose", "up", "-d"],
+    "workingDirectory": "${projectRoot}",
+    "output": "run",
+    "when": { "projectFiles": ["compose.yaml", "compose.yml", "docker-compose.yml"] },
+    "shortcut": ""
+  },
+  {
+    "id": "node.run.file",
+    "title": "Run with Node.js",
+    "menu": "Run",
+    "command": ["node", "${file}"],
+    "output": "run",
+    "when": { "files": ["*.js", "*.mjs", "*.cjs"] }
+  }
+]
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Unique within the plugin; the action's keymap name is `plugin.<plugin id>.<id>` |
+| `title` | Menu text (translated through the plugin's translation tables if they contain it) |
+| `menu` | `Tools/<Submenu>` (default `Tools/<plugin name>`), `Run`, `Code`, `VCS`, `ProjectView` (the project tree's context menu) or `Editor` (the editor's context menu) |
+| `command` | Argument list; the first element is the program, looked up in the project's virtual environment, then on `PATH` (with `.cmd`/`.exe` on Windows, so `npm` and `npx` work) |
+| `workingDirectory` | Default `${projectRoot}` |
+| `output` | `run` (a tab in the Run window, with stdin), `terminal` (a new terminal tab), `log` (the Log panel), `replaceSelection` / `replaceDocument` (stdout replaces the selection or the whole editor text as one undo step; stdin receives the same text), `silent` |
+| `when` | Optional. `files`: glob patterns the current file must match; `languages`: language ids; `projectFiles`: at least one of these exists in the project root. Unmet conditions hide the action |
+| `shortcut` | Optional default shortcut; ignored when it is already taken |
+| `confirm` | Optional question shown before running (for destructive commands) |
+| `env` | Optional object of extra environment variables (values may use variables) |
+
+Variables, substituted after the argument list is split: `${file}` (current file), `${fileDir}`,
+`${fileName}`, `${fileBase}` (name without extension), `${relativeFile}`, `${projectRoot}`,
+`${selection}`, `${line}`, `${column}`, `${python}` (the project's interpreter), `${pluginDir}`,
+`${setting:<key>}` (a plugin setting), `${input:<prompt>}` (asks the user once per run). An argument
+whose variables are all empty is dropped. Missing programs are reported in the status bar; nothing
+is installed automatically.
+
+### Formatters
+
+```json
+"formatters": [
+  { "languages": ["javascript", "typescript", "css", "json", "markdown", "yaml", "vue", "html"],
+    "command": ["npx", "--no-install", "prettier", "--stdin-filepath", "${file}"],
+    "when": { "projectFiles": [".prettierrc", ".prettierrc.json", "prettier.config.js", "package.json"] } }
+]
+```
+
+Reformat Code (`Ctrl+Alt+L`) uses a plugin formatter for these languages when one applies: the
+document goes to stdin, stdout replaces it as one undo step, and a non-zero exit leaves the text
+unchanged and shows stderr in the Log panel. Settings › Languages can choose, per language, between
+the language server and an installed plugin formatter.
+
+### File templates
+
+```json
+"fileTemplates": [
+  { "name": "Vue Component", "extension": "vue", "body": ["<script setup lang=\"ts\">", "$0", "</script>", "", "<template>", "</template>"] }
+]
+```
+
+They appear under New in the project tree. `${NAME}`, `${DATE}`, `${YEAR}`, `${USER}` and
+`${PROJECT_NAME}` are substituted; `$0` places the caret.
+
+### Settings
+
+```json
+"settings": [
+  { "key": "deployHost", "title": "Deployment host", "default": "user@example.com" },
+  { "key": "deployPath", "title": "Remote path", "default": "/var/www/app" }
+]
+```
+
+Each plugin's settings are edited on Settings › Plugins (stored as `plugins/<id>/<key>`) and used in
+commands as `${setting:<key>}`. Secrets do not belong here: commands that need credentials rely on
+the tool's own credential store (SSH agent, Git credential manager, Docker login).
+
+## Plugin marketplace
+
+Settings › Plugins › Marketplace lists the plugins of a repository and installs, updates and removes
+them. The default repository is `https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins.git`
+(the `plugins/repository` setting changes it). The editor fetches it with `git` into
+`<config dir>/plugin-cache/` (shallow, asynchronous), so private repositories work through the user's
+Git credential manager and no network library is linked. The repository root has `index.json`:
+
+```json
+{
+  "formatVersion": 2,
+  "plugins": [
+    { "id": "docker", "name": "Docker", "version": "1.0.0", "path": "plugins/docker",
+      "description": "Dockerfile and Compose support, docker compose commands.", "tags": ["deployment"] }
+  ]
+}
+```
+
+Installing copies the plugin folder into `<config dir>/plugins/`; the plugin loads without a restart
+when it only adds commands, templates, snippets or colour schemes, and after Restart Language Servers
+when it adds languages.
