@@ -26,6 +26,9 @@ add_library(jeditor_core STATIC
     core/Emmet.cpp
     core/TextIndent.cpp
     core/RunConfig.cpp
+    core/ChangeLists.cpp
+    core/GitPatch.cpp
+    core/GitWorker.cpp
     core/GitGraph.cpp
     core/LocalHistory.cpp
     core/ConsoleInput.cpp

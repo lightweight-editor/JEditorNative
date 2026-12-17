@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/GitParse.h"
+#include "core/GitWorker.h"
 
 #include <QByteArray>
 #include <QList>
@@ -30,6 +30,25 @@ public:
     using Handler = std::function<void(bool ok, const QByteArray& output, const QString& errorText)>;
 
     enum class Lane { Read, Write };
+
+    struct Checkpoint {
+        int generation;
+        QString head;
+        QString branch;
+        GitOperation operation;
+        bool operator==(const Checkpoint&) const = default;
+    };
+    Checkpoint checkpoint() const { return {generation_, status_.headOid, status_.branch, operation_}; }
+    using SaveAll = std::function<bool(std::function<void()>)>;
+
+    /// 非同步存檔後重新核對專案、分支和 HEAD，再繼續原來的操作。
+    /// After an asynchronous save revalidate the project, branch and HEAD before resuming.
+    bool prepareWrite(QObject* context, const SaveAll& saveAll, std::function<void()> retry);
+
+    /// 多步驟工作占用同一條命令佇列，完成前不插入其他寫入。
+    /// A multi-step job occupies its lane until completion, preventing interleaved writes.
+    void runTask(Lane lane, QObject* context, std::function<void(const GitContext&)> task,
+                 std::function<void()> finished);
 
     static constexpr int kRefreshDelayMs = 300;
 
@@ -86,13 +105,17 @@ private:
         QPointer<QObject> context;
         bool hasContext = false;
         Handler handler;
+        int generation = 0;
+        std::function<void(const GitContext&)> task;
+        std::function<void()> finished;
     };
 
     void enqueue(Job job, Lane lane);
     void startNext(Lane lane);
+    void startTask(Lane lane, const std::shared_ptr<Job>& job);
     void finishJob(Lane lane, QProcess* process, const Job& job, bool ok);
     void refreshNow();
-    void applyStatus(const QByteArray& output);
+    void applyStatus(const GitSnapshot& snapshot);
 
     QString root_;
     QString gitDir_;
@@ -100,6 +123,8 @@ private:
     GitOperation operation_ = GitOperation::None;
     QList<Job> queues_[2];
     QProcess* running_[2] = {nullptr, nullptr};
+    bool busy_[2] = {false, false};
+    std::shared_ptr<std::atomic_bool> cancelled_ = std::make_shared<std::atomic_bool>(false);
     QTimer* refreshTimer_;
     int generation_ = 0;
 };

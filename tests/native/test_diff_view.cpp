@@ -190,7 +190,7 @@ private slots:
         je::CodeEditor editor;
         QString error;
         QVERIFY(editor.loadFile(path, &error));
-        je::GitExtras extras(&parent, &repo, [&editor] { return &editor; }, [] { return false; }, [](const QString&) {});
+        je::GitExtras extras(&parent, &repo, [&editor] { return &editor; }, [](std::function<void()>) { return false; }, [](const QString&) {});
         QSignalSpy messages(&extras, &je::GitExtras::message);
         const QString changed = QStringLiteral("replacement\n").repeated(1000);
         editor.setPlainText(changed);

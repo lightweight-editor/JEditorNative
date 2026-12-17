@@ -243,7 +243,8 @@ void MainWindow::createDocks() {
 
     git_ = new GitIntegration(this, projectDock_,
                               {[this] { return currentEditor(); }, [this] { return editors(); },
-                               [this](const QString& path) { openFile(path); }, [this] { return saveAll(); },
+                               [this](const QString& path) { openFile(path); },
+                               [this](std::function<void()> resume) { return saveAll(std::move(resume)); },
                                [this](const QString& path) { requestOpenProject(path); }});
     connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
     connect(git_, &GitIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });

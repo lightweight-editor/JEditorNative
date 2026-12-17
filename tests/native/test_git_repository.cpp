@@ -116,6 +116,58 @@ private slots:
         QCOMPARE(b.readAll().trimmed(), QByteArray("b"));
     }
 
+    void saveRetriesOnlyForTheSameProjectAndBranch() {
+        QTemporaryDir dir;
+        const auto root = dir.path();
+        QVERIFY(runGit(root, {"init", "-q", "-b", "main"}));
+        je::GitRepository repo;
+        repo.setProjectRoot(root);
+        QTRY_COMPARE_WITH_TIMEOUT(repo.status().branch, "main", kGitTimeoutMs);
+        std::function<void()> resume;
+        const auto pending = [&resume](std::function<void()> retry) {
+            resume = std::move(retry);
+            return false;
+        };
+        int retries = 0;
+        const auto retry = [&retries] { ++retries; };
+        QVERIFY(!repo.prepareWrite(this, pending, retry));
+        resume();
+        QTRY_COMPARE_WITH_TIMEOUT(retries, 1, kGitTimeoutMs);
+        QVERIFY(!repo.prepareWrite(this, pending, retry));
+        QVERIFY(runGit(root, {"switch", "--orphan", "another"}));
+        QSignalSpy finished(&repo, &je::GitRepository::commandFinished);
+        resume();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, kGitTimeoutMs);
+        QCOMPARE(retries, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(repo.status().branch, "another", kGitTimeoutMs);
+        QVERIFY(!repo.prepareWrite(this, pending, retry));
+        repo.setProjectRoot({});
+        resume();
+        QCOMPARE(retries, 1);
+        QVERIFY(!repo.prepareWrite(this, {}, retry));
+    }
+
+    void tasksAreSerializedOnTheWriteLaneAndRunOutsideTheGuiThread() {
+        QTemporaryDir dir;
+        QVERIFY(runGit(dir.path(), {"init", "-q", "-b", "main"}));
+        je::GitRepository repo;
+        repo.setProjectRoot(dir.path());
+        QTRY_COMPARE_WITH_TIMEOUT(repo.status().branch, "main", kGitTimeoutMs);
+        const auto gui = QThread::currentThread();
+        auto worker = std::make_shared<bool>(false);
+        QStringList order;
+        repo.runTask(je::GitRepository::Lane::Write, this, [worker, gui](const je::GitContext&) {
+            *worker = gui != QThread::currentThread();
+        }, [&order] { order.append("worker"); });
+        repo.run({"status"}, je::GitRepository::Lane::Write, this, [&order](bool ok, const QByteArray&, const QString&) {
+            QVERIFY(ok);
+            order.append("process");
+        });
+        QTRY_COMPARE_WITH_TIMEOUT(order.size(), 2, kGitTimeoutMs);
+        QCOMPARE(order, QStringList({"worker", "process"}));
+        QVERIFY(*worker);
+    }
+
     void aFolderOutsideAnyRepositoryIsNotValid() {
         QTemporaryDir dir;
         je::GitRepository repository;

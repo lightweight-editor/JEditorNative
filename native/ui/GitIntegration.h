@@ -38,7 +38,7 @@ public:
         std::function<CodeEditor*()> currentEditor;
         std::function<QList<CodeEditor*>()> editors;
         std::function<void(const QString& path)> openFile;
-        std::function<bool()> saveAll;
+        std::function<bool(std::function<void()>)> saveAll;
         /// 開專案（複製遠端倉庫之後）/ Open a project, after cloning.
         std::function<void(const QString& path)> openProject;
     };

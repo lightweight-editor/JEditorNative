@@ -57,7 +57,7 @@ private:
 }  // namespace
 
 GitExtras::GitExtras(QWidget* window, GitRepository* repository, std::function<CodeEditor*()> currentEditor,
-                     std::function<bool()> saveAll, std::function<void(const QString&)> openProject)
+                     std::function<bool(std::function<void()>)> saveAll, std::function<void(const QString&)> openProject)
     : QObject(window), window_(window), repository_(repository), currentEditor_(std::move(currentEditor)),
       saveAll_(std::move(saveAll)), openProject_(std::move(openProject)) {}
 
@@ -333,7 +333,7 @@ void GitExtras::rollbackLines(CodeEditor* editor, int line) {
 }
 
 void GitExtras::stash() {
-    if (!requireRepository() || !saveAll_()) {
+    if (!requireRepository() || !repository_->prepareWrite(this, saveAll_, [this] { stash(); })) {
         return;
     }
     bool accepted = false;

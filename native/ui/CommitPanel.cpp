@@ -300,7 +300,7 @@ void CommitPanel::showContextMenu(const QPoint& position) {
 }
 
 void CommitPanel::commit(bool push) {
-    if (!repository_->isValid() || (saveAll_ && !saveAll_())) {
+    if (!repository_->prepareWrite(this, saveAll_, [this, push] { commit(push); })) {
         return;
     }
     const QString text = message_->toPlainText().trimmed();

@@ -219,7 +219,9 @@ void GitIntegration::showBranchList(const QList<GitBranch>& branches) {
 }
 
 void GitIntegration::checkout(const QString& name, bool remote, const QList<GitBranch>& branches) {
-    if (hooks_.saveAll && !hooks_.saveAll()) {
+    if (!repository_->prepareWrite(this, hooks_.saveAll, [this, name, remote, branches] {
+            checkout(name, remote, branches);
+        })) {
         return;
     }
     QStringList arguments{QStringLiteral("switch")};
@@ -268,7 +270,7 @@ void GitIntegration::push() {
 }
 
 void GitIntegration::pull() {
-    if (!requireRepository() || (hooks_.saveAll && !hooks_.saveAll())) {
+    if (!requireRepository() || !repository_->prepareWrite(this, hooks_.saveAll, [this] { pull(); })) {
         return;
     }
     // 預設只快轉：不會在背後產生合併提交；可在 Settings › Version Control 改成 rebase 或 merge

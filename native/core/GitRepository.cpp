@@ -5,7 +5,8 @@
 #include "core/Settings.h"
 
 #include <QDir>
-#include <QFileInfo>
+#include <QFutureWatcher>
+#include <QtConcurrentRun>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QTimer>
@@ -45,6 +46,7 @@ GitRepository::GitRepository(QObject* parent) : QObject(parent), refreshTimer_(n
 }
 
 GitRepository::~GitRepository() {
+    cancelled_->store(true);
     for (QProcess*& process : running_) {
         retireProcess(process, this);
     }
@@ -52,6 +54,9 @@ GitRepository::~GitRepository() {
 
 void GitRepository::setProjectRoot(const QString& root) {
     ++generation_;
+    cancelled_->store(true);
+    cancelled_ = std::make_shared<std::atomic_bool>(false);
+    refreshTimer_->stop();
     queues_[0].clear();
     queues_[1].clear();
     root_.clear();
@@ -119,17 +124,61 @@ void GitRepository::run(const QStringList& arguments, Lane lane, QObject* contex
     enqueue(std::move(job), lane);
 }
 
+bool GitRepository::prepareWrite(QObject* context, const SaveAll& saveAll, std::function<void()> retry) {
+    if (!isValid()) {
+        return false;
+    }
+    if (!saveAll) {
+        return true;
+    }
+    return saveAll([guard = QPointer(this), target = QPointer(context), expected = checkpoint(), retry] {
+        if (!guard || !target || expected != guard->checkpoint()) {
+            return;
+        }
+        auto result = std::make_shared<GitSnapshot>();
+        guard->runTask(Lane::Write, target, [result](const GitContext& ctx) { *result = readGitSnapshot(ctx); },
+                       [guard, expected, retry, result] {
+            if (!result->error.isEmpty() || expected != guard->checkpoint() ||
+                result->status.headOid != expected.head || result->status.branch != expected.branch ||
+                result->operation != expected.operation) {
+                guard->scheduleRefresh();
+                emit guard->commandFinished(false, tr("Git"), tr("Repository changed while saving. Review and retry."));
+                return;
+            }
+            retry();
+        });
+    });
+}
+
+void GitRepository::runTask(Lane lane, QObject* context, std::function<void(const GitContext&)> task,
+                            std::function<void()> finished) {
+    if (!isValid()) {
+        return;
+    }
+    Job job;
+    job.context = context;
+    job.hasContext = context != nullptr;
+    job.task = std::move(task);
+    job.finished = std::move(finished);
+    enqueue(std::move(job), lane);
+}
+
 void GitRepository::enqueue(Job job, Lane lane) {
+    job.generation = generation_;
     queues_[laneIndex(lane)].append(std::move(job));
     startNext(lane);
 }
 
 void GitRepository::startNext(Lane lane) {
     const int index = laneIndex(lane);
-    while (running_[index] == nullptr && !queues_[index].isEmpty()) {
+    while (!busy_[index] && running_[index] == nullptr && !queues_[index].isEmpty()) {
         auto job = std::make_shared<Job>(queues_[index].takeFirst());
         if (job->hasContext && job->context == nullptr) {
             continue;
+        }
+        if (job->task) {
+            startTask(lane, job);
+            return;
         }
         auto* process = new QProcess(this);
         running_[index] = process;
@@ -153,6 +202,21 @@ void GitRepository::startNext(Lane lane) {
     }
 }
 
+void GitRepository::startTask(Lane lane, const std::shared_ptr<Job>& job) {
+    busy_[laneIndex(lane)] = true;
+    auto* watcher = new QFutureWatcher<void>(this);
+    connect(watcher, &QFutureWatcher<void>::finished, this, [this, lane, watcher, job] {
+        watcher->deleteLater();
+        busy_[laneIndex(lane)] = false;
+        if (job->generation == generation_ && (!job->hasContext || job->context) && job->finished) {
+            job->finished();
+        }
+        startNext(lane);
+    });
+    const GitContext context{gitExecutable(), root_, gitDir_, gitEnvironment(lane), cancelled_};
+    watcher->setFuture(QtConcurrent::run([task = job->task, context] { task(context); }));
+}
+
 void GitRepository::finishJob(Lane lane, QProcess* process, const Job& job, bool ok) {
     const int index = laneIndex(lane);
     if (running_[index] != process) {
@@ -165,7 +229,7 @@ void GitRepository::finishJob(Lane lane, QProcess* process, const Job& job, bool
         errorText = tr("Could not start git: %1").arg(process->errorString());
     }
     process->deleteLater();
-    if (job.handler && (!job.hasContext || job.context != nullptr)) {
+    if (job.generation == generation_ && job.handler && (!job.hasContext || job.context != nullptr)) {
         job.handler(ok, output, errorText);
     }
     startNext(lane);
@@ -175,24 +239,19 @@ void GitRepository::refreshNow() {
     if (!isValid()) {
         return;
     }
-    const int generation = generation_;
-    run({QStringLiteral("status"), QStringLiteral("--porcelain=v2"), QStringLiteral("--branch"), QStringLiteral("-z")},
-        Lane::Read, this, [this, generation](bool ok, const QByteArray& output, const QString& errorText) {
-            if (generation != generation_) {
-                return;
-            }
-            if (!ok) {
-                emit log(QStringLiteral("git status: %1").arg(errorText.trimmed()));
-                return;
-            }
-            applyStatus(output);
-        });
+    auto snapshot = std::make_shared<GitSnapshot>();
+    runTask(Lane::Read, this, [snapshot](const GitContext& ctx) { *snapshot = readGitSnapshot(ctx); },
+            [this, snapshot] { applyStatus(*snapshot); });
 }
 
-void GitRepository::applyStatus(const QByteArray& output) {
+void GitRepository::applyStatus(const GitSnapshot& snapshot) {
+    if (!snapshot.error.isEmpty()) {
+        emit log(QStringLiteral("git status: %1").arg(snapshot.error));
+        return;
+    }
     const QString previousHead = status_.headOid;
-    status_ = parseGitStatus(output);
-    operation_ = detectGitOperation(gitDir_);
+    status_ = snapshot.status;
+    operation_ = snapshot.operation;
     if (status_.headOid != previousHead) {
         emit headChanged();
     }

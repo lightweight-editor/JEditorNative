@@ -23,7 +23,7 @@ class GitExtras : public QObject {
 
 public:
     GitExtras(QWidget* window, GitRepository* repository, std::function<CodeEditor*()> currentEditor,
-              std::function<bool()> saveAll, std::function<void(const QString&)> openProject);
+              std::function<bool(std::function<void()>)> saveAll, std::function<void(const QString&)> openProject);
 
     void addActions(QMenu* menu);
 
@@ -54,7 +54,7 @@ private:
     QWidget* window_;
     GitRepository* repository_;
     std::function<CodeEditor*()> currentEditor_;
-    std::function<bool()> saveAll_;
+    std::function<bool(std::function<void()>)> saveAll_;
     std::function<void(const QString&)> openProject_;
 };
 

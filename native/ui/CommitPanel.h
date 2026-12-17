@@ -34,7 +34,7 @@ public:
     CommitPanel(GitRepository* repository, QWidget* parent = nullptr);
 
     /// 提交前要先存檔，未存的修改才會一起提交 / Save everything before committing so unsaved edits are included.
-    void setSaveAll(std::function<bool()> saveAll) { saveAll_ = std::move(saveAll); }
+    void setSaveAll(std::function<bool(std::function<void()>)> saveAll) { saveAll_ = std::move(saveAll); }
     void focusMessage();
     /// 勾選或取消「修改上一次提交」（Alt+M）/ Toggle "amend the last commit" (Alt+M).
     void toggleAmend();
@@ -71,7 +71,7 @@ private:
     void finishOperation(bool abort);
 
     GitRepository* repository_;
-    std::function<bool()> saveAll_;
+    std::function<bool(std::function<void()>)> saveAll_;
     QWidget* operationBar_ = nullptr;
     QLabel* operationLabel_ = nullptr;
     QTreeWidget* tree_ = nullptr;
