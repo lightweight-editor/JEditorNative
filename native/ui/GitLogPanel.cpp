@@ -145,11 +145,14 @@ private:
 }  // namespace
 
 GitLogPanel::GitLogPanel(GitRepository* repository, GitExtras* extras, QWidget* parent)
-    : QWidget(parent), repository_(repository), extras_(extras), filterTimer_(new QTimer(this)) {
+    : QWidget(parent), repository_(repository), extras_(extras), filterTimer_(new QTimer(this)), detailsTimer_(new QTimer(this)) {
     buildUi();
     filterTimer_->setSingleShot(true);
     filterTimer_->setInterval(kFilterDelayMs);
     connect(filterTimer_, &QTimer::timeout, this, &GitLogPanel::reload);
+    detailsTimer_->setSingleShot(true);
+    detailsTimer_->setInterval(kDetailsDelayMs);
+    connect(detailsTimer_, &QTimer::timeout, this, [this] { showDetails(list_->currentItem()); });
     connect(repository_, &GitRepository::rootChanged, this, [this] {
         loadBranchesDone_ = false;
         reload();
@@ -207,7 +210,7 @@ void GitLogPanel::buildUi() {
     }
     connect(branch_, &QComboBox::activated, this, &GitLogPanel::reload);
     connect(refresh, &QToolButton::clicked, this, &GitLogPanel::reload);
-    connect(list_, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) { showDetails(item); });
+    connect(list_, &QTreeWidget::currentItemChanged, this, &GitLogPanel::scheduleDetails);
     connect(list_, &QWidget::customContextMenuRequested, this, &GitLogPanel::showContextMenu);
     connect(list_->verticalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
         if (value == list_->verticalScrollBar()->maximum() && !loading_ && !exhausted_) {
@@ -351,26 +354,49 @@ QString GitLogPanel::hashAt(QTreeWidgetItem* item) const {
     return item != nullptr ? item->data(kSubjectColumn, kHashRole).toString() : QString();
 }
 
+void GitLogPanel::scheduleDetails() {
+    // 換選取時立刻清掉舊內容並讓排隊中的讀取作廢，停下來之後才讀新的
+    // A new selection clears the old details at once and voids any queued read; the new one is read once
+    // the selection rests.
+    detailsRequest_->fetch_add(1);
+    files_->clear();
+    details_->clear();
+    detailsTimer_->start();
+}
+
 void GitLogPanel::showDetails(QTreeWidgetItem* item) {
     const QString hash = hashAt(item);
+    const int request = detailsRequest_->fetch_add(1) + 1;
     files_->clear();
     details_->clear();
     if (hash.isEmpty()) {
         return;
     }
-    repository_->run({QStringLiteral("show"), QStringLiteral("-s"), QStringLiteral("--format=%H%n%an <%ae>%n%ad%n%n%B"), hash},
-                     GitRepository::Lane::Read, this, [this, hash](bool ok, const QByteArray& output, const QString&) {
-                         if (ok && hashAt(list_->currentItem()) == hash) {
-                             details_->setPlainText(QString::fromUtf8(output));
-                         }
-                     });
-    auto files = std::make_shared<AffectedFiles>();
-    repository_->runTask(GitRepository::Lane::Read, this, [files, hash](const GitContext& ctx) {
-        *files = readAffectedFiles(ctx, hash);
-    }, [this, files, hash] {
-        if (hashAt(list_->currentItem()) != hash) {
+    struct Details {
+        GitOutput message;
+        AffectedFiles files;
+    };
+    auto details = std::make_shared<Details>();
+    // 內容與變更的檔案在同一個工作裡讀；讀取佇列是依序的，所以每一步之前都確認還沒被取代
+    // The message and the changed files are read in one task; the read lane is serial, so each step first
+    // checks that the request has not been superseded.
+    repository_->runTask(GitRepository::Lane::Read, this, [details, hash, request, latest = detailsRequest_](const GitContext& ctx) {
+        if (latest->load() != request) {
             return;
         }
+        details->message = runGitWorker(ctx, {QStringLiteral("show"), QStringLiteral("-s"),
+                                              QStringLiteral("--format=%H%n%an <%ae>%n%ad%n%n%B"), hash});
+        if (latest->load() == request) {
+            details->files = readAffectedFiles(ctx, hash);
+        }
+    }, [this, details, hash, request] {
+        if (detailsRequest_->load() != request || hashAt(list_->currentItem()) != hash) {
+            return;
+        }
+        if (details->message.ok) {
+            details_->setPlainText(QString::fromUtf8(details->message.data));
+        }
+        const AffectedFiles* files = &details->files;
         files_->clear();
         if (!files->error.isEmpty()) {
             emit message(files->error);

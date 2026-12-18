@@ -8,6 +8,7 @@
 #include <QLabel>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QtConcurrentRun>
 #include <QtTest>
 
 namespace {
@@ -204,6 +205,24 @@ private slots:
         comboWith(panel, "Current folder")->setCurrentIndex(1);
         QTRY_COMPARE(summary->text(), QString("2 class(es)"));
         QVERIFY(panel.canvas()->boxOf(0).bottom() < panel.canvas()->boxOf(1).top());
+    }
+
+    void exportPaintsOnAWorkerFromACopy() {
+        ClassDiagram diagram;
+        diagram.classes = {{"Base", "a.py", 0, 0, {"x"}, {"run"}, {}}, {"Child", "a.py", 3, 0, {}, {"go"}, {"Base"}}};
+        diagram.edges = {{1, 0}};
+        je::DiagramCanvas canvas;
+        canvas.setDiagram(diagram);
+        const QImage onUiThread = canvas.render();
+        QVERIFY(!onUiThread.isNull());
+        // 複製的資料在工作執行緒畫出同樣大小的圖 / The copied drawing paints a picture of the same size on a worker.
+        const QImage onWorker = QtConcurrent::run([drawing = canvas.drawing()] { return drawing.toImage(); }).result();
+        QCOMPARE(onWorker.size(), onUiThread.size());
+        QImage blank(onWorker.size(), onWorker.format());
+        blank.fill(canvas.palette().color(QPalette::Base));
+        QVERIFY(onWorker != blank);
+        QVERIFY(je::DiagramDrawing().exportSize().isEmpty());
+        QVERIFY(je::DiagramDrawing().toImage().isNull());
     }
 };
 

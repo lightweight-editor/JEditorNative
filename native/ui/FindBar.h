@@ -1,12 +1,19 @@
 #pragma once
 
+#include <QList>
 #include <QPointer>
+#include <QRegularExpression>
 #include <QTextCursor>
 #include <QWidget>
+
+#include <atomic>
+#include <memory>
+#include <utility>
 
 class QCheckBox;
 class QLabel;
 class QLineEdit;
+class QTimer;
 class QToolButton;
 
 namespace je {
@@ -18,9 +25,30 @@ class FindBar : public QWidget {
     Q_OBJECT
 
 public:
-    static constexpr int kMaxHighlights = 10000;
+    /// 最多標示幾個符合處；每個標示都是一個額外選取，太多會拖慢每次重繪與游標移動，總數照算。
+    /// At most this many matches are highlighted. Each is an extra selection that slows every repaint and
+    /// caret move; the total is still counted.
+    static constexpr int kMaxHighlights = 2000;
+    /// 不超過這麼多字元的文件在 UI 執行緒上立刻找；更大的停止打字後在工作執行緒找。
+    /// Documents up to this many characters are searched at once on the UI thread; larger ones on a worker
+    /// once typing pauses.
+    static constexpr int kSyncSearchChars = 200000;
+    static constexpr int kSearchDelayMs = 150;
+
+    /// 一次搜尋的結果：前 kMaxHighlights 個符合處的 [開始, 結束)，以及範圍內的總數。
+    /// One search's result: [start, end) of the first kMaxHighlights matches and the total in scope.
+    struct Matches {
+        QList<std::pair<int, int>> spans;
+        int total = 0;
+    };
+    /// 純函式，可在任何執行緒執行；scopeStart 小於 0 表示整份文件；cancel 設起來就提早結束。
+    /// A pure function for any thread. A negative scopeStart means the whole document; it returns early
+    /// once cancel is set.
+    static Matches collectMatches(const QString& text, const QRegularExpression& pattern, int scopeStart, int scopeEnd,
+                                  const std::atomic_bool* cancel = nullptr);
 
     explicit FindBar(QWidget* parent = nullptr);
+    ~FindBar() override;
 
     void setEditor(CodeEditor* editor);
     void showBar(bool withReplace);
@@ -38,6 +66,9 @@ private:
     void remember(QLineEdit* field);
     void showHistory(QLineEdit* field);
     void refreshMatches();
+    void searchInBackground();
+    void showMatches(const Matches& matches);
+    void cancelSearch();
     void replaceOne();
     void replaceAll();
     void closeBar();
@@ -57,6 +88,11 @@ private:
     QLabel* count_;
     QToolButton* replaceButton_;
     QToolButton* replaceAllButton_;
+    QTimer* searchTimer_;
+    // 進行中的背景搜尋；文字或條件一改就設起來並換新的，舊結果到了也丟掉
+    // The running background search. Any change to the text or the pattern sets it and starts a new one, so
+    // a stale result is dropped when it arrives.
+    std::shared_ptr<std::atomic_bool> search_;
 };
 
 }  // namespace je

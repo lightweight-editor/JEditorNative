@@ -73,6 +73,13 @@ int gutterPixels(const QWidget* editor, int designPixels) {
     return std::max(designPixels, qRound(designPixels * editor->fontMetrics().height() / kDesignLineHeight));
 }
 
+// 摺疊標記那一欄和行號區其他部分一樣跟著字型與縮放變寬，大字型時三角形才點得到
+// The fold-marker column widens with the font and zoom like the rest of the gutter, so the triangle stays
+// easy to hit at large sizes.
+int foldColumnWidth(const QWidget* editor) {
+    return gutterPixels(editor, FoldingController::kMarkerDesignWidth);
+}
+
 // 主視窗動作佔用的快捷鍵：文字元件不能先把它們吃掉（例如 Qt 內建 Ctrl+Y 是重做）
 // Shortcuts taken by the main window's actions; the text widget must not swallow them first (Qt
 // binds Ctrl+Y to Redo, for one).
@@ -216,7 +223,7 @@ void CodeEditor::setRunColumnWidth(int width) {
 }
 
 int CodeEditor::runColumnLeft() const {
-    return lineNumberArea_->width() - gutterPixels(this, kLineNumberPadding) - FoldingController::kMarkerWidth - runColumnWidth_;
+    return lineNumberArea_->width() - gutterPixels(this, kLineNumberPadding) - foldColumnWidth(this) - runColumnWidth_;
 }
 
 void CodeEditor::setLineNumbersVisible(bool visible) {
@@ -929,7 +936,7 @@ int CodeEditor::lineNumberAreaWidth() const {
     const int last = blockCount() + (isPaged() ? largeFile()->sourcePosition({}).line : 0);
     const int digits = std::max(kMinimumDigits, static_cast<int>(QString::number(last).size()));
     const int numbers = lineNumbersVisible_ ? fontMetrics().horizontalAdvance(u'9') * digits : 0;
-    return annotationWidth_ + gutterPixels(this, kLineNumberPadding) * 2 + numbers + runColumnWidth_ + FoldingController::kMarkerWidth;
+    return annotationWidth_ + gutterPixels(this, kLineNumberPadding) * 2 + numbers + runColumnWidth_ + foldColumnWidth(this);
 }
 
 void CodeEditor::setAnnotations(const QStringList& perLine) {
@@ -1015,7 +1022,7 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
     int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
     int bottom = top + qRound(blockBoundingRect(block).height());
     // 行號右邊留一欄畫摺疊標記 / A column right of the numbers holds the fold markers.
-    const int width = lineNumberArea_->width() - gutterPixels(this, kLineNumberPadding) - FoldingController::kMarkerWidth;
+    const int width = lineNumberArea_->width() - gutterPixels(this, kLineNumberPadding) - foldColumnWidth(this);
     const int numbersRight = width - runColumnWidth_;
     const int annotationLeft = gutterPixels(this, kBreakpointMargin);
     while (block.isValid() && top <= event->rect().bottom()) {
@@ -1039,7 +1046,7 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
                 extra(painter, block.blockNumber(), QRect(0, top, lineNumberArea_->width(), bottom - top));
             }
             folding_->paintMarker(painter, block.blockNumber(),
-                                  QRect(width, top, FoldingController::kMarkerWidth, fontMetrics().height()));
+                                  QRect(width, top, foldColumnWidth(this), fontMetrics().height()));
         }
         block = block.next();
         top = bottom;
@@ -1097,7 +1104,7 @@ void CodeEditor::lineNumberAreaPressed(QMouseEvent* event) {
     }
     // 點在摺疊標記那一欄就切換摺疊，其餘位置切換中斷點
     // A click in the fold-marker column toggles the fold; anywhere else toggles a breakpoint.
-    const int markerLeft = lineNumberArea_->width() - gutterPixels(this, kLineNumberPadding) - FoldingController::kMarkerWidth;
+    const int markerLeft = lineNumberArea_->width() - gutterPixels(this, kLineNumberPadding) - foldColumnWidth(this);
     const QPoint point = event->position().toPoint();
     // 點在註記欄（Git blame）顯示那個提交 / A click in the annotation column (Git blame) shows that commit.
     if (point.x() < annotationWidth_) {
@@ -1112,7 +1119,7 @@ void CodeEditor::lineNumberAreaPressed(QMouseEvent* event) {
             return;
         }
     }
-    if (point.x() >= markerLeft && point.x() < markerLeft + FoldingController::kMarkerWidth) {
+    if (point.x() >= markerLeft && point.x() < markerLeft + foldColumnWidth(this)) {
         const int line = lineAtGutterY(point.y());
         if (line >= 0 && folding_->isFoldStart(line)) {
             folding_->toggle(line);

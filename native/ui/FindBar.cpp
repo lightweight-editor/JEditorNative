@@ -5,13 +5,16 @@
 #include "ui/UiMetrics.h"
 
 #include <QCheckBox>
+#include <QFutureWatcher>
 #include <QGridLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QShortcut>
+#include <QTimer>
 #include <QToolButton>
+#include <QtConcurrentRun>
 
 namespace je {
 
@@ -61,7 +64,13 @@ FindBar::FindBar(QWidget* parent)
       inSelection_(new QCheckBox(tr("In selection"), this)),
       count_(new QLabel(this)),
       replaceButton_(makeButton(tr("Replace"), this)),
-      replaceAllButton_(makeButton(tr("Replace all"), this)) {
+      replaceAllButton_(makeButton(tr("Replace all"), this)),
+      searchTimer_(new QTimer(this)) {
+    find_->setObjectName(QStringLiteral("findText"));
+    count_->setObjectName(QStringLiteral("findCount"));
+    searchTimer_->setSingleShot(true);
+    searchTimer_->setInterval(kSearchDelayMs);
+    connect(searchTimer_, &QTimer::timeout, this, &FindBar::searchInBackground);
     find_->setPlaceholderText(tr("Find"));
     replace_->setPlaceholderText(tr("Replace"));
     find_->setClearButtonEnabled(true);
@@ -85,6 +94,10 @@ FindBar::FindBar(QWidget* parent)
     find_->installEventFilter(this);
     replace_->installEventFilter(this);
     hide();
+}
+
+FindBar::~FindBar() {
+    cancelSearch();
 }
 
 void FindBar::createLayout() {
@@ -115,6 +128,7 @@ void FindBar::createLayout() {
 }
 
 void FindBar::setEditor(CodeEditor* editor) {
+    cancelSearch();
     if (editor_ != nullptr) {
         editor_->setSearchMatches({});
         editor_->disconnect(this);
@@ -148,7 +162,31 @@ void FindBar::showBar(bool withReplace) {
     refreshMatches();
 }
 
+FindBar::Matches FindBar::collectMatches(const QString& text, const QRegularExpression& pattern, int scopeStart,
+                                         int scopeEnd, const std::atomic_bool* cancel) {
+    Matches result;
+    QRegularExpressionMatchIterator it = pattern.globalMatch(text);
+    while (it.hasNext()) {
+        // 每個符合處都看一次是否已被取代；寬鬆的原子讀取幾乎不花成本
+        // Check for supersession at every match; a relaxed atomic load costs next to nothing.
+        if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) {
+            return {};
+        }
+        const QRegularExpressionMatch match = it.next();
+        const bool inside = scopeStart < 0 || (match.capturedStart() >= scopeStart && match.capturedEnd() <= scopeEnd);
+        if (match.capturedLength() == 0 || !inside) {
+            continue;
+        }
+        ++result.total;
+        if (result.spans.size() < kMaxHighlights) {
+            result.spans.append({static_cast<int>(match.capturedStart()), static_cast<int>(match.capturedEnd())});
+        }
+    }
+    return result;
+}
+
 void FindBar::refreshMatches() {
+    cancelSearch();
     if (editor_ == nullptr || !isVisible()) {
         return;
     }
@@ -159,20 +197,66 @@ void FindBar::refreshMatches() {
         count_->setText(find_->text().isEmpty() ? QString() : tr("invalid"));
         return;
     }
-    QList<QTextCursor> matches;
-    QRegularExpressionMatchIterator it = pattern->globalMatch(editor_->currentText());
-    while (it.hasNext() && matches.size() < kMaxHighlights) {
-        const QRegularExpressionMatch match = it.next();
-        if (match.capturedLength() == 0 || !inScope(match.capturedStart(), match.capturedEnd())) {
-            continue;
-        }
-        QTextCursor cursor(editor_->document());
-        cursor.setPosition(static_cast<int>(match.capturedStart()));
-        cursor.setPosition(static_cast<int>(match.capturedEnd()), QTextCursor::KeepAnchor);
-        matches.append(cursor);
+    // 小文件立刻找，回饋即時；大文件等打字停下來再交給工作執行緒，按鍵不會卡住
+    // A small document is searched at once for instant feedback; a large one waits for typing to pause and
+    // goes to a worker, so keystrokes never stall.
+    if (editor_->currentText().size() <= kSyncSearchChars) {
+        showMatches(collectMatches(editor_->currentText(), *pattern, scopeStart_, scopeEnd_));
+        return;
     }
-    editor_->setSearchMatches(matches);
-    count_->setText(tr("%n match(es)", nullptr, static_cast<int>(matches.size())));
+    count_->setText(QStringLiteral("…"));
+    searchTimer_->start();
+}
+
+void FindBar::searchInBackground() {
+    cancelSearch();
+    if (editor_ == nullptr || !isVisible()) {
+        return;
+    }
+    syncScope();
+    const std::optional<QRegularExpression> pattern = patternFrom(find_, caseSensitive_, wholeWord_, regex_);
+    if (!pattern) {
+        return;
+    }
+    const auto token = std::make_shared<std::atomic_bool>(false);
+    search_ = token;
+    const int revision = editor_->textRevision();
+    auto* watcher = new QFutureWatcher<Matches>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, token, revision] {
+        watcher->deleteLater();
+        // 被取代或文字已變的結果直接丟掉 / A superseded result, or one for older text, is dropped.
+        if (search_ != token || token->load() || editor_ == nullptr || editor_->textRevision() != revision) {
+            return;
+        }
+        search_.reset();
+        showMatches(watcher->future().takeResult());
+    });
+    // 工作執行緒用自己的 QRegularExpression，不和 UI 執行緒共用 / The worker builds its own QRegularExpression.
+    watcher->setFuture(QtConcurrent::run([text = editor_->currentText(), source = pattern->pattern(),
+                                          options = pattern->patternOptions(), from = scopeStart_, to = scopeEnd_, token] {
+        return collectMatches(text, QRegularExpression(source, options), from, to, token.get());
+    }));
+}
+
+void FindBar::showMatches(const Matches& matches) {
+    QList<QTextCursor> cursors;
+    cursors.reserve(matches.spans.size());
+    for (const auto& [start, end] : matches.spans) {
+        QTextCursor cursor(editor_->document());
+        cursor.setPosition(start);
+        cursor.setPosition(end, QTextCursor::KeepAnchor);
+        cursors.append(cursor);
+    }
+    editor_->setSearchMatches(cursors);
+    count_->setText(tr("%n match(es)", nullptr, matches.total));
+}
+
+void FindBar::cancelSearch() {
+    searchTimer_->stop();
+    if (search_) {
+        search_->store(true);
+        search_.reset();
+    }
 }
 
 void FindBar::findNext(bool backward) {
@@ -354,6 +438,7 @@ bool FindBar::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void FindBar::closeBar() {
+    cancelSearch();
     if (editor_ != nullptr) {
         editor_->setSearchMatches({});
         editor_->disconnect(this);
