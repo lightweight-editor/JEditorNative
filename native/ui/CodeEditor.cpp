@@ -548,10 +548,9 @@ bool CodeEditor::saveAs(const QString& path, QString* error) {
     const QByteArray& bytes = *encoded;
     // QSaveFile 先寫暫存檔再換上去，存到一半當掉也不會毀掉原檔
     // QSaveFile writes a temporary file and swaps it in, so a crash mid-save never ruins the original.
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+    if (const QString failure = writeFileReplacing(path, bytes); !failure.isEmpty()) {
         if (error != nullptr) {
-            *error = file.errorString();
+            *error = failure;
         }
         return false;
     }
