@@ -23,6 +23,9 @@ QString recordKey(const RemoteHost& host) {
 DeploymentQueue::DeploymentQueue(QObject* parent) : QObject(parent) {}
 
 DeploymentQueue::~DeploymentQueue() {
+    // 銷毀時取消但不回報：接收者（主視窗）可能正在拆解 / Cancel without reporting while being destroyed: the receiver,
+    // the main window, may be tearing down.
+    blockSignals(true);
     cancel();
 }
 

@@ -182,7 +182,14 @@ MainWindow::MainWindow(QWidget* parent)
     watchClipboard();
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow() {
+    // 子物件在這之後才被刪除；先切斷它們到主視窗的連線，免得最後送出的訊號碰到拆了一半的視窗
+    // The children are deleted after this body. Cut their connections to the window first, so a last signal never
+    // reaches a half-destroyed window.
+    for (QObject* child : findChildren<QObject*>()) {
+        QObject::disconnect(child, nullptr, this, nullptr);
+    }
+}
 
 void MainWindow::createDocks() {
     projectTree_ = new ProjectView(this);
