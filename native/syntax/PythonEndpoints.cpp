@@ -1,13 +1,12 @@
 #include "syntax/PythonEndpoints.h"
 
 #include "core/NavigationPreview.h"
+#include "syntax/PythonIntentions.h"
 #include "syntax/PythonNodes.h"
-#include "syntax/SyntaxTree.h"
 
 #include <QDir>
 #include <QSet>
 
-#include <memory>
 #include <optional>
 
 namespace je {
@@ -292,15 +291,7 @@ QList<HttpEndpoint> pythonEndpoints(const QString& text, const QString& file) {
     if (text.isEmpty() || text.size() > kMaxFileChars || !mayDeclareRoutes(text)) {
         return {};
     }
-    std::unique_ptr<TSParser, decltype(&ts_parser_delete)> parser(ts_parser_new(), &ts_parser_delete);
-    const auto* grammar = grammarFor(QStringLiteral("python"));
-    if (!parser || !grammar || !ts_parser_set_language(parser.get(), grammar)) {
-        return {};
-    }
-    std::unique_ptr<TSTree, decltype(&ts_tree_delete)> tree(
-        ts_parser_parse_string_encoding(parser.get(), nullptr, reinterpret_cast<const char*>(text.utf16()),
-                                        static_cast<uint32_t>(text.size() * py::kBytesPerUnit), TSInputEncodingUTF16LE),
-        &ts_tree_delete);
+    const PythonTree tree = parsePython(text);
     if (!tree) {
         return {};
     }
