@@ -70,6 +70,8 @@ inline constexpr char kDefaultTestRunner[] = "python/testRunner";
 inline constexpr char kDocstringFormat[] = "python/docstringFormat";
 // 版本控制 / Version Control
 inline constexpr char kGitExecutable[] = "vcs/gitExecutable";
+/// JavaScript 除錯用的 Node.js；空白時找 PATH / The Node.js for JavaScript debugging; empty means PATH.
+inline constexpr char kNodeExecutable[] = "debug/nodeExecutable";
 inline constexpr char kGitUpdateMethod[] = "vcs/updateMethod";
 inline constexpr char kCommitMessageMargin[] = "vcs/commitMessageMargin";
 }  // namespace settings_keys
