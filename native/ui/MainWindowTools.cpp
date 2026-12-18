@@ -20,6 +20,7 @@
 #include "ui/JsonPathPanel.h"
 #include "ui/DiagramPanel.h"
 #include "ui/LearnPanel.h"
+#include "ui/AssistantPanel.h"
 #include "ui/UsagePanel.h"
 #include "ui/LocalHistoryDialog.h"
 #include "ui/QuickOpenDialog.h"
@@ -188,6 +189,7 @@ void MainWindow::addToolActions() {
     addContextActions(tools);
     addDeploymentActions(tools);
     addMcpActions(tools);
+    addAction(tools, tr("AI Assistant"), QKeySequence(), [this] { showAssistant(); });
     addAction(tools, tr("Database"), QKeySequence(), [this] {
         auto* panel = findChild<DatabasePanel*>();
         if (!panel) {
@@ -202,6 +204,23 @@ void MainWindow::addToolActions() {
         addAction(help, tr("Context Help"), QKeySequence(Qt::Key_F1), [this] { contextHelp(); });
         addAction(help, tr("Learn IDE Features"), QKeySequence(), [this] { showLearn(); });
     }
+}
+
+void MainWindow::showAssistant() {
+    auto* panel = findChild<AssistantPanel*>();
+    if (!panel) {
+        panel = new AssistantPanel([this] {
+            CodeEditor* editor = currentEditor();
+            if (!editor) {
+                return AssistantPanel::Context{};
+            }
+            const QString selection = editor->textCursor().selectedText().replace(QChar::ParagraphSeparator, u'\n');
+            return AssistantPanel::Context{editor->filePath(), editor->toPlainText(), selection};
+        }, {}, bottomTabs_);
+        bottomTabs_->addTab(panel, tr("AI Assistant"));
+        connect(panel, &AssistantPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+    }
+    showBottomPanel(panel);
 }
 
 void MainWindow::showLearn() {

@@ -347,6 +347,7 @@ private:
     void showRemoteHosts();
     void showDiagram();
     void showLearn();
+    void showAssistant();
     void addContextActions(QMenu* tools);
     void saveContext();
     void chooseContext(bool remove);

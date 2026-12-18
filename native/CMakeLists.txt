@@ -25,6 +25,7 @@ add_library(jeditor_core STATIC
     core/SettingsRepository.cpp
     core/HttpMessage.cpp
     core/McpProtocol.cpp
+    core/ClaudeChat.cpp
     core/ProcessStats.cpp
     core/ScratchFiles.cpp
     core/ProjectRoot.cpp
@@ -289,6 +290,7 @@ add_library(jeditor_ui STATIC
     ui/DatabaseDiagram.cpp
     ui/McpBridge.cpp
     ui/MainWindowMcp.cpp
+    ui/AssistantPanel.cpp
     ui/ToolExport.cpp
     ui/MainWindowToolTabs.cpp
     ui/SettingsDialog.cpp
