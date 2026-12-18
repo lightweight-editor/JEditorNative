@@ -215,6 +215,7 @@ void MainWindow::addToolActions() {
     if (help != nullptr) {
         addAction(help, tr("Context Help"), QKeySequence(Qt::Key_F1), [this] { contextHelp(); });
         addAction(help, tr("Learn IDE Features"), QKeySequence(), [this] { showLearn(); });
+        addAction(help, tr("Run Performance Script…"), QKeySequence(), [this] { runPerformanceScript(); });
     }
 }
 

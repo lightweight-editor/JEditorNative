@@ -66,6 +66,23 @@ nav_order: 9
 `YOUTRACK_TOKEN`，或每個工作階段詢問一次），也可以透過 `gh` 取得 GitHub 議題、透過 `glab` 取得 GitLab 議題。每個工作
 都保有自己的情境，編輯器位於前景的時間也會依工作分別累計。
 
+## 效能腳本
+
+**說明 › 執行效能腳本…** 會量測 IDE 操作花多久時間，像 JetBrains 的 Performance Testing 外掛。腳本是一個文字檔，一行一個步驟：
+
+```text
+# 開一個大檔案並在裡面打字
+%openFile src/app.py 120
+%goto 120 1
+%type value = compute()\n
+%action Reformat Code
+%waitForBackground 10000
+%wait 500
+```
+
+`%openFile`（相對於專案，可加行號）、`%goto <行> <欄>`、`%type`（真的按鍵，`\n` 是 Enter）、`%action`（選單指令的文字）、
+`%wait <毫秒>` 與 `%waitForBackground [毫秒]` 都在真正的視窗裡執行。結果會列出每一步的時間與之後的編輯器記憶體，並有 **複製** 按鈕。
+
 ## 其他工具
 
 - **繪圖** 工具視窗會顯示執行時產生的 matplotlib 圖。

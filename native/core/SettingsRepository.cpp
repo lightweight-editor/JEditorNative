@@ -2,6 +2,7 @@
 
 #include "core/GitWorker.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QSaveFile>
@@ -69,6 +70,14 @@ SettingsRepositoryResult pullSettingsRepository(const QString& git, const QStrin
     if (!isRepositoryRoot(repo, folder)) {
         return {Problem::NotRepository};
     }
+    // 剛建立、還沒有任何分支的遠端沒有東西可拉 / A new remote with no branch yet has nothing to pull.
+    const GitOutput heads = runGitWorker(repo, {QStringLiteral("ls-remote"), QStringLiteral("--heads"), QStringLiteral("origin")});
+    if (!heads.ok) {
+        return failure(heads);
+    }
+    if (heads.data.trimmed().isEmpty()) {
+        return {Problem::NoSettingsFile};
+    }
     if (const GitOutput pull = runGitWorker(repo, {QStringLiteral("pull"), QStringLiteral("--ff-only")}); !pull.ok) {
         return failure(pull);
     }
@@ -81,6 +90,49 @@ SettingsRepositoryResult pullSettingsRepository(const QString& git, const QStrin
         return {Problem::InvalidSettings};
     }
     return {Problem::None, {}, false, std::move(bundle)};
+}
+
+SettingsSyncAction decideSettingsSync(const QByteArray& local, const QByteArray& remote, const QByteArray& last) {
+    if (remote.isEmpty()) {
+        return SettingsSyncAction::Push;
+    }
+    if (remote == local) {
+        return SettingsSyncAction::None;
+    }
+    // 這台電腦第一次同步：採用倉庫的設定，就像在新電腦登入後取得設定
+    // This computer's first sync: take the repository's settings, like signing in on a new computer.
+    if (last.isEmpty() || local == last) {
+        return SettingsSyncAction::ApplyRemote;
+    }
+    // 兩邊都改了：保留這台電腦的設定並推送，免得默默丟掉剛做的修改
+    // Both changed: keep this computer's settings and push them, so a change just made is never dropped silently.
+    return remote == last ? SettingsSyncAction::Push : SettingsSyncAction::KeepLocal;
+}
+
+QByteArray settingsHash(const QByteArray& encoded) {
+    return QCryptographicHash::hash(encoded, QCryptographicHash::Sha256).toHex();
+}
+
+SettingsSyncResult syncSettingsRepository(const QString& git, const QString& folder, const QByteArray& localEncoded,
+                                          const QByteArray& lastHash, const std::shared_ptr<std::atomic_bool>& cancelled) {
+    SettingsSyncResult result;
+    result.repository = pullSettingsRepository(git, folder, cancelled);
+    using Problem = SettingsRepositoryResult::Problem;
+    if (result.repository.problem != Problem::None && result.repository.problem != Problem::NoSettingsFile) {
+        return result;
+    }
+    const QByteArray local = settingsHash(localEncoded);
+    const QByteArray remote = result.repository.bundle ? settingsHash(encodeSettings(*result.repository.bundle)) : QByteArray();
+    result.action = decideSettingsSync(local, remote, lastHash);
+    if (result.action == SettingsSyncAction::Push || result.action == SettingsSyncAction::KeepLocal) {
+        const auto bundle = std::move(result.repository.bundle);
+        result.repository = pushSettingsRepository(git, folder, localEncoded, cancelled);
+        result.synced = result.repository.problem == Problem::None ? local : QByteArray();
+        result.repository.bundle = bundle;
+        return result;
+    }
+    result.synced = result.action == SettingsSyncAction::None ? local : remote;
+    return result;
 }
 
 }  // namespace je

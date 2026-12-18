@@ -72,6 +72,25 @@ A context is a named set of open files. **Tools › Tasks & Contexts**:
 from `JIRA_API_TOKEN` / `YOUTRACK_TOKEN` or asked once per session) or through `gh` for GitHub and `glab` for
 GitLab. Each task keeps its own context, and the time the editor is in the foreground is added up per task.
 
+## Performance scripts
+
+**Help › Run Performance Script…** measures how long IDE operations take, like JetBrains' Performance Testing
+plugin. A script is a text file with one step per line:
+
+```text
+# open a big file and type in it
+%openFile src/app.py 120
+%goto 120 1
+%type value = compute()\n
+%action Reformat Code
+%waitForBackground 10000
+%wait 500
+```
+
+`%openFile` (relative to the project, optional line), `%goto <line> <column>`, `%type` (real key presses, `\n` is
+Enter), `%action` (a menu command's text), `%wait <ms>` and `%waitForBackground [ms]` run in the real window. The
+results list each step's time and the editor's memory afterwards, with a **Copy** button.
+
 ## Other tools
 
 - **Plots** shows matplotlib figures from runs.

@@ -1,6 +1,7 @@
 #include "core/Settings.h"
 #include "core/SettingsRepository.h"
 #include "core/SettingsTransfer.h"
+#include "ui/SettingsTransferDialog.h"
 
 #include <QDir>
 #include <QFile>
@@ -8,7 +9,9 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QSettings>
+#include <QWidget>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -147,6 +150,88 @@ private slots:
                 == je::SettingsRepositoryResult::Problem::NotRepository);
     }
 
+    void automaticSyncChoosesTheRightDirection() {
+        using Action = je::SettingsSyncAction;
+        QVERIFY(je::decideSettingsSync("L", "", "") == Action::Push);
+        QVERIFY(je::decideSettingsSync("L", "L", "old") == Action::None);
+        QVERIFY(je::decideSettingsSync("L", "R", "L") == Action::ApplyRemote);
+        QVERIFY(je::decideSettingsSync("L", "R", "R") == Action::Push);
+        QVERIFY(je::decideSettingsSync("L", "R", "X") == Action::KeepLocal);
+        QVERIFY(je::decideSettingsSync("L", "R", "") == Action::ApplyRemote);
+
+        QTemporaryDir dir;
+        const QString remote = dir.filePath("remote.git");
+        QVERIFY(git(dir.path(), {"init", "--bare", "-b", "main", remote}));
+        for (const QString clone : {"a", "b"}) {
+            QVERIFY(git(dir.path(), {"clone", remote, clone}));
+            QVERIFY(git(dir.filePath(clone), {"config", "user.name", "Settings Test"}));
+            QVERIFY(git(dir.filePath(clone), {"config", "user.email", "settings@example.invalid"}));
+        }
+        const auto encoded = [&dir](const QString& name, const QString& key) {
+            QSettings settings(dir.filePath(name), QSettings::IniFormat);
+            settings.setValue("keymap/GoToFile", key);
+            return je::encodeSettings(je::collectSettings(settings, {SettingsCategory::Keymap}));
+        };
+        const auto cancelled = std::make_shared<std::atomic_bool>(false);
+        // 第一台電腦：倉庫是空的，推送 / First computer: the repository is empty, so it pushes.
+        const auto first = je::syncSettingsRepository(je::gitExecutable(), dir.filePath("a"), encoded("a.ini", "Ctrl+Alt+G"), {}, cancelled);
+        QVERIFY2(first.action == Action::Push && !first.synced.isEmpty(), qPrintable(first.repository.detail));
+        // 第二台電腦沒改過：套用倉庫的設定 / Second computer, unchanged since its last sync: apply the repository's.
+        const QByteArray secondLocal = encoded("b.ini", "Ctrl+Shift+N");
+        const auto second = je::syncSettingsRepository(je::gitExecutable(), dir.filePath("b"), secondLocal, je::settingsHash(secondLocal), cancelled);
+        QVERIFY(second.action == Action::ApplyRemote);
+        QCOMPARE(second.repository.bundle->values.value("keymap/GoToFile").toString(), QString("Ctrl+Alt+G"));
+        QCOMPARE(second.synced, first.synced);
+        // 兩邊都改了：保留本機並推送 / Both changed: keep local and push.
+        const auto conflict = je::syncSettingsRepository(je::gitExecutable(), dir.filePath("b"), encoded("b2.ini", "Ctrl+Alt+F"), {"x"}, cancelled);
+        QVERIFY(conflict.action == Action::KeepLocal);
+        const auto again = je::syncSettingsRepository(je::gitExecutable(), dir.filePath("a"), encoded("a.ini", "Ctrl+Alt+G"), first.synced, cancelled);
+        QVERIFY(again.action == Action::ApplyRemote);
+        QCOMPARE(again.repository.bundle->values.value("keymap/GoToFile").toString(), QString("Ctrl+Alt+F"));
+    }
+
+    void twoComputersStayInSyncAutomatically() {
+        QTemporaryDir dir;
+        const QString remote = dir.filePath("remote.git");
+        QVERIFY(git(dir.path(), {"init", "--bare", "-b", "main", remote}));
+        for (const QString name : {"a", "b"}) {
+            QVERIFY(git(dir.path(), {"clone", remote, "repo-" + name}));
+            QVERIFY(git(dir.filePath("repo-" + name), {"config", "user.name", "Settings Test"}));
+            QVERIFY(git(dir.filePath("repo-" + name), {"config", "user.email", "settings@example.invalid"}));
+            QDir().mkpath(dir.filePath("config-" + name));
+        }
+        const QByteArray original = qgetenv("JEDITOR_CONFIG_DIR");
+        const auto restore = qScopeGuard([original] { qputenv("JEDITOR_CONFIG_DIR", original); });
+        QWidget parent;
+        QStringList reports;
+        int applied = 0;
+        // 每台電腦用自己的設定資料夾與自己的倉庫複本 / Each computer has its own settings folder and repository clone.
+        const auto computer = [&](const QString& name, const QString& key) {
+            qputenv("JEDITOR_CONFIG_DIR", dir.filePath("config-" + name).toUtf8());
+            auto settings = je::openSettings();
+            settings->setValue("settingsRepository/folder", dir.filePath("repo-" + name));
+            if (!key.isEmpty()) {
+                settings->setValue("keymap/GoToFile", key);
+            }
+            settings.reset();
+            const qsizetype before = reports.size();
+            je::SettingsTransferDialog::syncAutomatically(&parent, [&reports](const QString& text) { reports.append(text); }, [&applied] { ++applied; });
+            if (!QTest::qWaitFor([&reports, before] { return reports.size() > before; }, 30000)) {
+                return QStringLiteral("(no report)");
+            }
+            return reports.last();
+        };
+        QVERIFY(computer("a", "Ctrl+Alt+G").contains("pushed"));
+        QVERIFY2(computer("b", {}).contains("updated from the repository"), qPrintable(reports.last()));
+        QCOMPARE(applied, 1);
+        qputenv("JEDITOR_CONFIG_DIR", dir.filePath("config-b").toUtf8());
+        QCOMPARE(je::openSettings()->value("keymap/GoToFile").toString(), QString("Ctrl+Alt+G"));
+        QVERIFY(computer("b", "Ctrl+Alt+F").contains("pushed"));
+        QVERIFY(computer("a", {}).contains("updated from the repository"));
+        qputenv("JEDITOR_CONFIG_DIR", dir.filePath("config-a").toUtf8());
+        QCOMPARE(je::openSettings()->value("keymap/GoToFile").toString(), QString("Ctrl+Alt+F"));
+    }
+
     void tamperedOrForeignFilesAreRefusedWhole() {
         QTemporaryDir dir;
         QSettings source(dir.filePath("source.ini"), QSettings::IniFormat);
@@ -177,5 +262,5 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestSettingsTransfer)
+QTEST_MAIN(TestSettingsTransfer)
 #include "test_settings_transfer.moc"

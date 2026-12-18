@@ -203,6 +203,15 @@ four most frequent next tokens with Misra–Gries counters, so the model stays u
 200,000 contexts. Completion backs off from three tokens to two, needs a context seen at least twice and a
 next token with at least 40 % of it, stops at the end of the line, and joins tokens with Python spacing.
 
+**Settings sync and performance scripts.** Sync Settings Automatically runs `syncSettingsRepository` on a
+worker shortly after start and every ten minutes: it pulls (a remote with no branch counts as empty), hashes
+the local and the repository's settings export and compares both with the hash stored after the last sync.
+Only-remote changes are written and applied without a dialog, only-local changes are pushed, both-changed keeps
+and pushes the local settings, and a computer without a stored hash adopts the repository. Help › Run Performance
+Script parses `core/PerfScript` and `ui/PerfRunner` runs each step in the real window, typing with real key
+events, triggering actions by menu text and polling `BackgroundTasks` for `%waitForBackground`, and records the
+wall time and `currentMemoryUsage()` after each step.
+
 **AI agent mode.** With Agent mode ticked the request carries five client tools (`core/AgentTools`):
 `read_file`, `list_files` and `search_text` reuse the MCP server's handlers, and `edit_file` (one exact,
 unique replacement) and `create_file` change files. Tools use `eager_input_streaming`; `ClaudeStream`

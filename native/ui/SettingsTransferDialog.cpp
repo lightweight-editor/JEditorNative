@@ -26,6 +26,8 @@ namespace {
 
 constexpr int kCategoryRole = Qt::UserRole + 1;
 constexpr char kRepositoryKey[] = "settingsRepository/folder";
+constexpr char kAutomaticKey[] = "settingsRepository/automatic";
+constexpr char kSyncedKey[] = "settingsRepository/synced";
 
 QString repositoryFolder() {
     return openSettings()->value(kRepositoryKey).toString();
@@ -255,6 +257,70 @@ void SettingsTransferDialog::pullRepository(QWidget* parent, std::function<void(
                                           result.bundle->categories, parent);
             if (dialog.exec() == QDialog::Accepted) {
                 applyImport(parent, *result.bundle, dialog.chosen(), std::move(applied));
+            }
+        });
+}
+
+QString SettingsTransferDialog::repository() {
+    return repositoryFolder();
+}
+
+bool SettingsTransferDialog::automaticSync() {
+    return openSettings()->value(kAutomaticKey, false).toBool();
+}
+
+void SettingsTransferDialog::setAutomaticSync(bool enabled) {
+    openSettings()->setValue(kAutomaticKey, enabled);
+}
+
+// 像 JetBrains 的 Settings Sync：拉取、比較、只改有變的那一邊；兩邊都改時保留這台電腦的並推送
+// Like JetBrains Settings Sync: pull, compare and change only the side that is behind; when both changed, keep this
+// computer's settings and push them.
+void SettingsTransferDialog::syncAutomatically(QWidget* parent, std::function<void(const QString&)> report,
+                                               std::function<void()> applied) {
+    static bool syncing = false;
+    const QString folder = repositoryFolder();
+    if (folder.isEmpty() || syncing) {
+        return;
+    }
+    syncing = true;
+    runInBackground<SettingsSyncResult>(
+        parent, tr("Synchronizing settings…"),
+        [bundle = collectSettings(*openSettings(), allSettingsCategories()), config = configDirectory(), folder, git = gitExecutable(),
+         last = openSettings()->value(kSyncedKey).toByteArray()]() mutable {
+            SettingsSyncResult result;
+            if (!collectSettingsFiles(bundle, config)) {
+                result.repository = {SettingsRepositoryResult::Problem::WriteFailed, tr("A user file exceeds 1 MiB.")};
+                return result;
+            }
+            result = syncSettingsRepository(git, folder, encodeSettings(bundle), last, std::make_shared<std::atomic_bool>(false));
+            if (result.action == SettingsSyncAction::ApplyRemote && !writeSettingsFiles(*result.repository.bundle, allSettingsCategories(), config)) {
+                result.action = SettingsSyncAction::None;
+                result.synced.clear();
+                result.repository = {SettingsRepositoryResult::Problem::WriteFailed, tr("Live templates or color schemes")};
+            }
+            return result;
+        },
+        [report = std::move(report), applied = std::move(applied)](const SettingsSyncResult& result) {
+            syncing = false;
+            using Problem = SettingsRepositoryResult::Problem;
+            if (result.repository.problem != Problem::None && result.repository.problem != Problem::NoSettingsFile) {
+                report(problemText(result.repository));
+                return;
+            }
+            if (result.action == SettingsSyncAction::ApplyRemote) {
+                applySettingsValues(*result.repository.bundle, allSettingsCategories(), *openSettings());
+                if (applied) {
+                    applied();
+                }
+                report(tr("Settings updated from the repository."));
+            } else if (result.action == SettingsSyncAction::KeepLocal) {
+                report(tr("Settings changed here and in the repository; this computer's settings were kept and pushed."));
+            } else if (result.action == SettingsSyncAction::Push) {
+                report(tr("Settings pushed to the repository."));
+            }
+            if (!result.synced.isEmpty()) {
+                openSettings()->setValue(kSyncedKey, result.synced);
             }
         });
 }

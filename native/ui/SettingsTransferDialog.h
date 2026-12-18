@@ -30,6 +30,12 @@ public:
     static void chooseRepository(QWidget* parent);
     static void pushRepository(QWidget* parent);
     static void pullRepository(QWidget* parent, std::function<void()> applied);
+    /// 自動同步：不問問題，結果用 report 回報（狀態列）/ Automatic sync: asks nothing and reports through report
+    /// (the status bar).
+    static void syncAutomatically(QWidget* parent, std::function<void(const QString&)> report, std::function<void()> applied);
+    static bool automaticSync();
+    static QString repository();
+    static void setAutomaticSync(bool enabled);
 
 private:
     QListWidget* list_;

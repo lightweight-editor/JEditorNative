@@ -32,4 +32,24 @@ SettingsRepositoryResult pushSettingsRepository(const QString& git, const QStrin
 SettingsRepositoryResult pullSettingsRepository(const QString& git, const QString& folder,
                                                 const std::shared_ptr<std::atomic_bool>& cancelled);
 
+/// 自動同步（像 JetBrains 的 Settings Sync）：比較本機、倉庫與上次同步時的內容雜湊決定方向。
+/// Automatic sync, like JetBrains Settings Sync: the hashes of the local settings, the repository's and the last
+/// synced ones decide the direction.
+enum class SettingsSyncAction { None, ApplyRemote, Push, KeepLocal };
+/// remote 為空表示倉庫還沒有設定檔 / An empty remote means the repository has no settings file yet.
+SettingsSyncAction decideSettingsSync(const QByteArray& local, const QByteArray& remote, const QByteArray& last);
+QByteArray settingsHash(const QByteArray& encoded);
+
+struct SettingsSyncResult {
+    SettingsSyncAction action = SettingsSyncAction::None;
+    SettingsRepositoryResult repository;
+    /// 同步後雙方一致的雜湊，存起來給下次比較 / The hash both sides agree on after the sync, kept for next time.
+    QByteArray synced;
+};
+
+/// 只在工作執行緒呼叫：拉取、決定、必要時推送；套用遠端設定交給呼叫者
+/// Worker only: pull, decide and push if needed; applying the remote settings is left to the caller.
+SettingsSyncResult syncSettingsRepository(const QString& git, const QString& folder, const QByteArray& localEncoded,
+                                          const QByteArray& lastHash, const std::shared_ptr<std::atomic_bool>& cancelled);
+
 }  // namespace je

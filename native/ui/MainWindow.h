@@ -101,6 +101,8 @@ public:
     /// AI 代理的工具：讀取直接回答，edit_file 與 create_file 先請使用者核准 / Run an AI agent tool: reads answer at
     /// once, edit_file and create_file ask the user to approve first.
     void runAgentTool(const QString& name, const QJsonObject& input, std::function<void(const QString&, bool)> done);
+    /// 說明 › 執行效能腳本 / Help › Run Performance Script.
+    void runPerformanceScript();
     void openLocation(const QString& path, const LspPosition& position);
 
 protected:
@@ -392,7 +394,8 @@ private:
     void openRemoteTerminal();
     void useRemoteLanguageServer();
     void completeLineLocally();
-    void trainLineModel(std::function<void()> then);    bool approveAgentEdit(const QString& title, const QString& preview);
+    void addSettingsSync(QMenu* manage, std::function<void()> reapply);
+    void showPerformanceReport(const QString& report);    void trainLineModel(std::function<void()> then);    bool approveAgentEdit(const QString& title, const QString& preview);
     void editForAgent(const QString& path, const QJsonObject& input, std::function<void(const QString&, bool)> done);
     void createForAgent(const QString& path, const QString& content, std::function<void(const QString&, bool)> done);
     void enableDeployment(const QString& root, const QString& hostName);

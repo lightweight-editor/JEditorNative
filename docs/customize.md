@@ -62,6 +62,10 @@ TextMate grammars and bundles can be imported from the same page. To write your 
   layout, projects, interpreters, database connections and commit history are never included.
 - **Settings Repository…** keeps that file in a Git repository you cloned: **Push Settings to Repository** and
   **Pull Settings from Repository** keep several computers in step. git handles sign-in.
+- **Sync Settings Automatically** does it for you, like JetBrains Settings Sync: shortly after start and every ten
+  minutes the editor pulls the repository, takes its settings when only the repository changed, pushes when only
+  this computer changed, and when both changed keeps this computer's settings, pushes them and tells you. A computer
+  that has never synced takes the repository's settings first. Results appear in the status bar.
 
 ## The settings file
 

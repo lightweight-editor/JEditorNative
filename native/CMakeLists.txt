@@ -30,6 +30,7 @@ add_library(jeditor_core STATIC
     core/AgentTools.cpp
     core/NotebookWidgets.cpp
     core/LineModel.cpp
+    core/PerfScript.cpp
     core/SecureChannel.cpp
     core/ProcessStats.cpp
     core/ScratchFiles.cpp
@@ -304,6 +305,9 @@ add_library(jeditor_ui STATIC
     ui/MainWindowRemoteDev.cpp
     ui/MainWindowAgent.cpp
     ui/MainWindowLocalCompletion.cpp
+    ui/MainWindowSettingsSync.cpp
+    ui/MainWindowPerf.cpp
+    ui/PerfRunner.cpp
     ui/NotebookWidgetView.cpp
     ui/WidgetHostClient.cpp
     ui/ShareSession.cpp

@@ -342,6 +342,7 @@ void MainWindow::createFileMenu() {
     addAction(manage, tr("Pull Settings from Repository"), QKeySequence(), [this, reapply] {
         SettingsTransferDialog::pullRepository(this, reapply);
     });
+    addSettingsSync(manage, reapply);
     addAction(file, tr("Force Refresh"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F5), [this] {
         if (!projectRoot_.isEmpty()) {
             fileIndex_->refresh();
