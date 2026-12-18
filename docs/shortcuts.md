@@ -45,7 +45,7 @@ and find any command by name with `Ctrl+Shift+A`.
 | `Ctrl+Shift+V` | Paste from history |
 | `Ctrl+Shift+U` / `Ctrl+Shift+J` | Toggle case / join lines |
 | `F11` / `Shift+F11` | Toggle bookmark / show bookmarks |
-| `Alt+Shift+\` / `Ctrl+Alt+\` | Complete line with AI / locally |
+| `Alt+Shift+\` / `Ctrl+Alt+\` / `Ctrl+Alt+Shift+\` | Complete line with AI / locally / with a local model |
 
 ## Navigation
 

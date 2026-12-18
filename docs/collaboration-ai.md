@@ -64,6 +64,11 @@ learns which lines usually follow which from the project's own Python files (in 
 for a large project, about 25 MB at most), then completes the line only when one continuation is clearly the most
 common. Nothing leaves your computer. It relearns after ten minutes, so new code is picked up.
 
+**Tools › Complete Line with Local Model** (`Ctrl+Alt+Shift+\`) uses a code model you run yourself, for example
+`ollama pull qwen2.5-coder:1.5b` with Ollama, or a llama.cpp or LM Studio server. Set it up in **Tools › Configure
+Local Model…** (server kind, address and model name). Only addresses on this computer are accepted, so your code
+never leaves it.
+
 The AI Assistant and Complete Line with AI need `curl.exe` (built into Windows) and an Anthropic account:
 
 - sign in with `ant auth login` in a terminal, or

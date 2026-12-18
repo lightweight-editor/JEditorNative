@@ -25,6 +25,9 @@ public:
     void complete(CodeEditor* editor);
     /// 去掉模型可能加上的 Markdown 程式碼框 / Strip a Markdown code fence the model may add.
     static QString cleanCompletion(const QString& text);
+    /// 在 position 插入並選取；等待期間文件或游標改了就不插入並回傳假
+    /// Insert at position and select it; returns false without inserting when the text or caret moved while waiting.
+    static bool insertSelected(CodeEditor* editor, int revision, int position, const QString& code);
 
 signals:
     void message(const QString& text);

@@ -46,7 +46,7 @@ nav_order: 13
 | `Ctrl+Shift+V` | 從歷史記錄貼上 |
 | `Ctrl+Shift+U` / `Ctrl+Shift+J` | 切換大小寫／合併行 |
 | `F11` / `Shift+F11` | 切換書籤／顯示書籤 |
-| `Alt+Shift+\` / `Ctrl+Alt+\` | 以 AI 補完這一行／在本機補完這一行 |
+| `Alt+Shift+\` / `Ctrl+Alt+\` / `Ctrl+Alt+Shift+\` | 以 AI 補完這一行／在本機補完這一行／以本機模型補完這一行 |
 
 ## 導覽
 

@@ -31,6 +31,7 @@ add_library(jeditor_core STATIC
     core/NotebookWidgets.cpp
     core/LineModel.cpp
     core/PerfScript.cpp
+    core/LocalModel.cpp
     core/SecureChannel.cpp
     core/ProcessStats.cpp
     core/ScratchFiles.cpp
@@ -308,6 +309,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowSettingsSync.cpp
     ui/MainWindowPerf.cpp
     ui/PerfRunner.cpp
+    ui/LocalModelCompletion.cpp
     ui/NotebookWidgetView.cpp
     ui/WidgetHostClient.cpp
     ui/ShareSession.cpp

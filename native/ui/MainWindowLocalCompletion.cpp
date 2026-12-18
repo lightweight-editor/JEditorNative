@@ -9,9 +9,16 @@
 #include "core/LineModel.h"
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
+#include "ui/LocalModelCompletion.h"
 
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
+#include <QFormLayout>
 #include <QFutureWatcher>
+#include <QLineEdit>
+#include <QMessageBox>
 #include <QStatusBar>
 #include <QTextCursor>
 #include <QtConcurrentRun>
@@ -90,6 +97,53 @@ void MainWindow::trainLineModel(std::function<void()> then) {
         }
     });
     watcher->setFuture(QtConcurrent::run([files, cancel] { return LineModel::train(files, *cancel); }));
+}
+
+void MainWindow::completeLineWithLocalModel() {
+    auto* completion = findChild<LocalModelCompletion*>();
+    if (!completion) {
+        completion = new LocalModelCompletion({}, this);
+        connect(completion, &LocalModelCompletion::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMs); });
+    }
+    const LocalModelConfig config = LocalModelCompletion::storedConfig();
+    if (!config.problem().isEmpty()) {
+        configureLocalModel();
+        return;
+    }
+    completion->complete(currentEditor(), config);
+}
+
+// 本機模型伺服器的設定：種類、位址（只能是本機）與模型名稱 / The local model server: kind, address (local only) and model.
+void MainWindow::configureLocalModel() {
+    LocalModelConfig config = LocalModelCompletion::storedConfig();
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Configure Local Model"));
+    auto* form = new QFormLayout(&dialog);
+    auto* kind = new QComboBox(&dialog);
+    kind->addItems({tr("Ollama"), tr("OpenAI-compatible (llama.cpp server, LM Studio)")});
+    kind->setCurrentIndex(config.kind == LocalModelConfig::Kind::Ollama ? 0 : 1);
+    auto* url = new QLineEdit(config.url, &dialog);
+    auto* model = new QLineEdit(config.model, &dialog);
+    model->setPlaceholderText(QStringLiteral("qwen2.5-coder:1.5b"));
+    form->addRow(tr("Server:"), kind);
+    form->addRow(tr("Address:"), url);
+    form->addRow(tr("Model:"), model);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        config.kind = kind->currentIndex() == 0 ? LocalModelConfig::Kind::Ollama : LocalModelConfig::Kind::OpenAiCompatible;
+        config.url = url->text().trimmed();
+        config.model = model->text().trimmed();
+        if (const QString problem = config.problem(); !problem.isEmpty()) {
+            QMessageBox::warning(&dialog, tr("Configure Local Model"), problem);
+            return;
+        }
+        dialog.accept();
+    });
+    if (dialog.exec() == QDialog::Accepted) {
+        LocalModelCompletion::storeConfig(config);
+    }
 }
 
 }  // namespace je

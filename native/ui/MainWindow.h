@@ -394,6 +394,8 @@ private:
     void openRemoteTerminal();
     void useRemoteLanguageServer();
     void completeLineLocally();
+    void completeLineWithLocalModel();
+    void configureLocalModel();
     void addSettingsSync(QMenu* manage, std::function<void()> reapply);
     void showPerformanceReport(const QString& report);    void trainLineModel(std::function<void()> then);    bool approveAgentEdit(const QString& title, const QString& preview);
     void editForAgent(const QString& path, const QJsonObject& input, std::function<void(const QString&, bool)> done);

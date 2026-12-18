@@ -212,6 +212,12 @@ Script parses `core/PerfScript` and `ui/PerfRunner` runs each step in the real w
 events, triggering actions by menu text and polling `BackgroundTasks` for `%waitForBackground`, and records the
 wall time and `currentMemoryUsage()` after each step.
 
+**Local model completion.** Complete Line with Local Model posts fill-in-the-middle requests (`prompt`
+and `suffix`, stop at the end of the line, 128 tokens) to Ollama's `/api/generate` or an OpenAI-compatible
+`/v1/completions` through the system `curl.exe` with `--noproxy *`, so the editor still loads no network
+module. `core/LocalModel` accepts only `localhost`, `127.0.0.0/8` and `::1`, checked without QtNetwork. The
+answer is inserted and selected like Complete Line with AI.
+
 **AI agent mode.** With Agent mode ticked the request carries five client tools (`core/AgentTools`):
 `read_file`, `list_files` and `search_text` reuse the MCP server's handlers, and `edit_file` (one exact,
 unique replacement) and `create_file` change files. Tools use `eager_input_streaming`; `ClaudeStream`

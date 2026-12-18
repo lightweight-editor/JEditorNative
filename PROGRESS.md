@@ -40,7 +40,7 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   外掛設定頁安裝外掛、實際載入 Tree-sitter 文法 DLL 的外掛。
 - **#27** 第三輪功能：結構面板在大型檔案的捲動與跟隨游標、工作列與標題列的程式圖示（含 `python -m` 啟動）、
   Endpoints 雙擊跳轉、類別圖與模組匯入圖的版面與縮放及另存 PNG、匯出後在另一台電腦匯入設定、Services 的 Docker 分頁的版面與操作手感（真的 Docker 已用
-  `JEDITOR_TEST_DOCKER=1` 自動驗證 Compose Up／停止／Down）、Tasks & Contexts 的快捷鍵與 Open Task（真的 Jira／YouTrack 伺服器、gh 已登入且有指派議題的倉庫）、Deployment 對真的 SSH 主機上傳與儲存時自動上傳（Docker 容器已自動驗證）、Notebook 的 DataFrame 表格與 `input()`／`getpass()` 對話框、Learn IDE Features 的課程進度、MCP 伺服器接上真的 AI 用戶端（例如 Claude Code）、AI Assistant 以真的帳號（ant auth login 或 API 金鑰）對話、資料庫的實體關聯圖、Settings Repository 對真的遠端推送與拉取（含認證管理員）、Code With Me 在兩台電腦之間共同編輯（Windows 防火牆的允許提示、對方的中文輸入法、大段貼上）、AI 助理代理模式以真的帳號完成一項多步驟修改、Notebook 互動元件的版面與拖動手感、開啟互動檢視裡的 bqplot 與 ipyleaflet（選取、縮放、回呼）、兩台電腦用自動同步設定透過真的遠端倉庫（含認證管理員）同步、Remote Development 對真的 SSH 主機開啟專案、同步、儲存上傳、遠端終端機與遠端語言伺服器（只用假的 ssh 與本機 Python 轉接測試過）。
+  `JEDITOR_TEST_DOCKER=1` 自動驗證 Compose Up／停止／Down）、Tasks & Contexts 的快捷鍵與 Open Task（真的 Jira／YouTrack 伺服器、gh 已登入且有指派議題的倉庫）、Deployment 對真的 SSH 主機上傳與儲存時自動上傳（Docker 容器已自動驗證）、Notebook 的 DataFrame 表格與 `input()`／`getpass()` 對話框、Learn IDE Features 的課程進度、MCP 伺服器接上真的 AI 用戶端（例如 Claude Code）、AI Assistant 以真的帳號（ant auth login 或 API 金鑰）對話、資料庫的實體關聯圖、Settings Repository 對真的遠端推送與拉取（含認證管理員）、Code With Me 在兩台電腦之間共同編輯（Windows 防火牆的允許提示、對方的中文輸入法、大段貼上）、AI 助理代理模式以真的帳號完成一項多步驟修改、Notebook 互動元件的版面與拖動手感、開啟互動檢視裡的 bqplot 與 ipyleaflet（選取、縮放、回呼）、兩台電腦用自動同步設定透過真的遠端倉庫（含認證管理員）同步、以本機模型補完這一行接上真的 Ollama 或 llama.cpp server、Remote Development 對真的 SSH 主機開啟專案、同步、儲存上傳、遠端終端機與遠端語言伺服器（只用假的 ssh 與本機 Python 轉接測試過）。
 
 ## 待辦
 

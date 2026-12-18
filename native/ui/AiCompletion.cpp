@@ -104,17 +104,22 @@ void AiCompletion::finish(const QByteArray& output, const QString& error) {
         emit message(stream.error().isEmpty() ? tr("Claude suggested nothing here.") : stream.error() + u' ' + error);
         return;
     }
-    // 等待期間有編輯或移動游標就不插入，避免放錯位置 / Skip it if the text or caret moved while waiting.
-    if (!editor_ || editor_->textRevision() != revision_ || editor_->textCursor().position() != position_) {
-        emit message(tr("The file changed while waiting, so the completion was discarded."));
-        return;
+    emit message(insertSelected(editor_, revision_, position_, code)
+                     ? tr("Completion inserted and selected. Type to replace it or undo to remove it.")
+                     : tr("The file changed while waiting, so the completion was discarded."));
+}
+
+// 等待期間有編輯或移動游標就不插入，避免放錯位置 / Skip it if the text or caret moved while waiting.
+bool AiCompletion::insertSelected(CodeEditor* editor, int revision, int position, const QString& code) {
+    if (!editor || editor->textRevision() != revision || editor->textCursor().position() != position) {
+        return false;
     }
-    QTextCursor cursor = editor_->textCursor();
+    QTextCursor cursor = editor->textCursor();
     cursor.insertText(code);
-    cursor.setPosition(position_);
-    cursor.setPosition(position_ + static_cast<int>(code.size()), QTextCursor::KeepAnchor);
-    editor_->setTextCursor(cursor);
-    emit message(tr("Completion inserted and selected. Type to replace it or undo to remove it."));
+    cursor.setPosition(position);
+    cursor.setPosition(position + static_cast<int>(code.size()), QTextCursor::KeepAnchor);
+    editor->setTextCursor(cursor);
+    return true;
 }
 
 }  // namespace je

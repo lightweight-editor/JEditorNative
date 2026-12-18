@@ -194,6 +194,9 @@ void MainWindow::addToolActions() {
     addRemoteDevelopmentActions(tools);
     addAction(tools, tr("AI Assistant"), QKeySequence(), [this] { showAssistant(); });
     addAction(tools, tr("Complete Line Locally"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Backslash), [this] { completeLineLocally(); });
+    addAction(tools, tr("Complete Line with Local Model"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_Backslash),
+              [this] { completeLineWithLocalModel(); });
+    addAction(tools, tr("Configure Local Model…"), QKeySequence(), [this] { configureLocalModel(); });
     addAction(tools, tr("Complete Line with AI"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Backslash), [this] {
         auto* completion = findChild<AiCompletion*>();
         if (!completion) {

@@ -1,5 +1,6 @@
 #include "core/AgentTools.h"
 #include "core/ClaudeChat.h"
+#include "core/LocalModel.h"
 #include "ui/AiCompletion.h"
 #include "ui/AssistantPanel.h"
 #include "ui/CodeEditor.h"
@@ -268,6 +269,40 @@ private slots:
         // 第一次先學（檔案索引好之後），學完自動補 / The first use learns (once the file index is ready), then completes.
         QTRY_VERIFY_WITH_TIMEOUT((complete->trigger(), editor->toPlainText().endsWith("getLogger(__name__)")), 15000);
         QCOMPARE(editor->textCursor().selectedText(), QString("getLogger(__name__)"));
+    }
+
+    void localModelRequestsStayOnThisComputer() {
+        for (const auto* url : {"http://127.0.0.1:11434", "http://localhost:8080/", "http://[::1]:1234", "https://127.0.0.2:9000"}) {
+            QVERIFY2(je::localModelUrlAllowed(url), url);
+        }
+        for (const auto* url : {"http://192.168.1.5:11434", "http://example.com", "http://127.0.0.1.example.com", "ftp://127.0.0.1",
+                                "http://user:pw@127.0.0.1", "http://127.0.0.1/?x=1", "not a url"}) {
+            QVERIFY2(!je::localModelUrlAllowed(url), url);
+        }
+        je::LocalModelConfig ollama;
+        ollama.model = "qwen2.5-coder:1.5b";
+        QVERIFY(ollama.problem().isEmpty());
+        QCOMPARE(ollama.endpoint(), QString("http://127.0.0.1:11434/api/generate"));
+        const QJsonObject body = QJsonDocument::fromJson(je::localCompletionBody(ollama, "def f(", ")\n")).object();
+        QCOMPARE(body.value("prompt").toString(), QString("def f("));
+        QCOMPARE(body.value("suffix").toString(), QString(")\n"));
+        QVERIFY(!body.value("stream").toBool());
+        QCOMPARE(body.value("options").toObject().value("stop").toArray().first().toString(), QString("\n"));
+        QString error;
+        QCOMPARE(*je::parseLocalCompletion(ollama, R"({"response":"x, y","done":true})", &error), QString("x, y"));
+        QVERIFY(!je::parseLocalCompletion(ollama, R"({"error":"model not found"})", &error));
+        QCOMPARE(error, QString("model not found"));
+        QVERIFY(!je::parseLocalCompletion(ollama, "", &error));
+
+        je::LocalModelConfig openai{je::LocalModelConfig::Kind::OpenAiCompatible, "http://localhost:8080/", "local"};
+        QCOMPARE(openai.endpoint(), QString("http://localhost:8080/v1/completions"));
+        QCOMPARE(QJsonDocument::fromJson(je::localCompletionBody(openai, "a", "b")).object().value("max_tokens").toInt(), 128);
+        QCOMPARE(*je::parseLocalCompletion(openai, R"({"choices":[{"text":"pass"}]})", &error), QString("pass"));
+        QVERIFY(!je::parseLocalCompletion(openai, R"({"error":{"message":"busy"}})", &error));
+        QCOMPARE(error, QString("busy"));
+        QVERIFY(je::localCompletionCurlArguments(openai).contains("--noproxy"));
+        openai.url = "http://10.0.0.1:8080";
+        QVERIFY(!openai.problem().isEmpty());
     }
 
     void panelStreamsAnswersAndSendsHistoryBack() {
