@@ -10,15 +10,39 @@
 class QLabel;
 class QPlainTextEdit;
 class QProcess;
+class QTabWidget;
 class QToolButton;
 class QTreeWidget;
 
 namespace je {
 
-/// Services 的 Docker 分頁：列出容器、啟動、停止、重新啟動與看記錄。全部透過非同步的 docker CLI 程序，
-/// 有逾時與輸出上限；一次只執行一個動作。
-/// The Docker page of Services: lists containers and starts, stops, restarts or shows their logs. Everything
-/// goes through asynchronous docker CLI processes with timeouts and output limits, one action at a time.
+/// 一次執行一個 docker 程序：非同步、有逾時與輸出上限，結束時回報成功與否和輸出。
+/// Runs one docker process at a time: asynchronous, with a timeout and an output limit, reporting
+/// success and output when it ends.
+class DockerRunner final : public QObject {
+    Q_OBJECT
+
+public:
+    using Done = std::function<void(bool ok, const QByteArray& output)>;
+    explicit DockerRunner(QObject* parent = nullptr);
+    ~DockerRunner() override;
+    bool busy() const { return process_ != nullptr; }
+    /// jsonOnly：只讀標準輸出（清單）；否則合併錯誤輸出，失敗時才看得到原因。
+    /// jsonOnly reads standard output alone (lists). Otherwise errors are merged so a failure shows its reason.
+    void run(const QStringList& command, const QStringList& arguments, qsizetype limit, int timeoutMs, bool jsonOnly,
+             Done done);
+
+signals:
+    void busyChanged();
+
+private:
+    QPointer<QProcess> process_;
+};
+
+/// Services 的 Docker 分頁：容器（依 Compose 專案分組）與映像。可啟動、停止、重新啟動、看記錄與移除映像，
+/// 全部透過 docker CLI。
+/// The Docker page of Services: containers, grouped by Compose project, and images. It starts, stops,
+/// restarts, shows logs and removes images, all through the docker CLI.
 class DockerPanel final : public QWidget {
     Q_OBJECT
 
@@ -27,7 +51,6 @@ public:
     /// An empty command finds docker on PATH, skipping same-named programs inside the project. Tests may
     /// pass a stand-in program with leading arguments.
     explicit DockerPanel(const QString& project, QStringList command = {}, QWidget* parent = nullptr);
-    ~DockerPanel() override;
 
     void refresh();
 
@@ -38,23 +61,30 @@ protected:
     void showEvent(QShowEvent* event) override;
 
 private:
-    using Done = std::function<void(bool ok, const QByteArray& output)>;
+    QWidget* createContainersPage();
+    QWidget* createImagesPage();
     void withCommand(std::function<void()> next);
-    void runDocker(const QStringList& arguments, qsizetype limit, int timeoutMs, Done done);
+    void loadImages();
     void act(DockerAction action);
+    void removeImage();
     void display(const QList<DockerContainer>& containers);
+    void displayImages(const QList<DockerImage>& images);
     void updateButtons();
 
     QString project_;
     QStringList command_;
+    DockerRunner* runner_;
+    QTabWidget* pages_;
     QTreeWidget* list_;
     QPlainTextEdit* logs_;
+    QTreeWidget* images_;
     QLabel* summary_;
     QToolButton* start_;
     QToolButton* stop_;
     QToolButton* restart_;
     QToolButton* logsButton_;
-    QPointer<QProcess> process_;
+    QToolButton* remove_;
+    QString containerSummary_;
     bool resolving_ = false;
     bool loaded_ = false;
 };

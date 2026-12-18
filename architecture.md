@@ -97,7 +97,9 @@ and an arrow that points down in a cycle is shifted aside so the two directions 
 Every call is an asynchronous `QProcess` with a timeout and an output limit (4 MiB for the list, 1 MiB
 for logs and actions), and only one runs at a time. `core/DockerContainers` rejects the whole
 `docker ps` output if any line is unexpected. It builds action arguments only from container IDs of 12
-to 64 lower-case hexadecimal characters, so an ID can never pass as an option.
+to 64 lower-case hexadecimal characters, so an ID can never pass as an option. Compose actions use
+`docker compose -p` with a validated project name from the container labels, and image removal takes a
+full `sha256:` ID after a non-modal confirmation. `DockerRunner` owns the single process for both tabs.
 
 **Contexts.** Tools › Tasks & Contexts stores up to 50 named contexts per project in its settings group
 (`core/WorkContexts`). Each holds up to 200 open files with caret, scroll and fold state and the current

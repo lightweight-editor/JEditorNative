@@ -24,10 +24,21 @@ struct DockerContainer {
     QString state;
     QString status;
     QString ports;
+    /// Compose 專案名稱（標籤 com.docker.compose.project），沒有時空白 / The Compose project label, empty when absent.
+    QString compose;
     bool running() const { return state == QLatin1String("running") || state == QLatin1String("restarting"); }
 };
 
 enum class DockerAction { Start, Stop, Restart, Logs };
+
+struct DockerImage {
+    /// 完整 ID，例如 "sha256:…" / The full ID, such as "sha256:…".
+    QString id;
+    QString repository;
+    QString tag;
+    QString created;
+    QString size;
+};
 
 /// docker ps -a 每行一個 JSON 物件 / docker ps -a with one JSON object per line.
 QStringList dockerListArguments();
@@ -40,5 +51,17 @@ std::optional<QList<DockerContainer>> parseDockerContainers(const QByteArray& ou
 bool validDockerId(const QString& id);
 /// ID 無效時回傳空清單 / Empty when the ID is invalid.
 QStringList dockerActionArguments(DockerAction action, const QString& id);
+
+/// Compose 專案名稱只能是小寫英數、底線與連字號，且不以連字號開頭。
+/// A Compose project name holds lower-case letters, digits, underscores and hyphens and never starts with a hyphen.
+bool validComposeProject(const QString& project);
+/// docker compose -p 專案 …；名稱無效時回傳空清單 / docker compose -p project …, empty for an invalid name.
+QStringList dockerComposeArguments(DockerAction action, const QString& project);
+
+QStringList dockerImageListArguments();
+std::optional<QList<DockerImage>> parseDockerImages(const QByteArray& output);
+/// 映像 ID 是 "sha256:" 加 64 個十六進位字元 / An image ID is "sha256:" followed by 64 hexadecimal characters.
+bool validDockerImageId(const QString& id);
+QStringList dockerRemoveImageArguments(const QString& id);
 
 }  // namespace je

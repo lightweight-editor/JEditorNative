@@ -5,6 +5,9 @@
 #include <QDir>
 #include <QFile>
 #include <QLabel>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QTabWidget>
 #include <QPlainTextEdit>
 #include <QProcessEnvironment>
 #include <QSignalSpy>
@@ -24,12 +27,17 @@ const char* const kFakeDocker =
     "import json, sys\n"
     "args = sys.argv[1:]\n"
     "if args[0] == 'ps':\n"
-    "    print(json.dumps({'ID': 'a' * 64, 'Names': 'web', 'Image': 'nginx', 'State': 'running', 'Status': 'Up 2 minutes', 'Ports': '80/tcp'}))\n"
-    "    print(json.dumps({'ID': 'b' * 64, 'Names': 'db', 'Image': 'postgres', 'State': 'exited', 'Status': 'Exited (0)', 'Ports': ''}))\n"
+    "    print(json.dumps({'ID': 'a' * 64, 'Names': 'web', 'Image': 'nginx', 'State': 'running', 'Status': 'Up 2 minutes', 'Ports': '80/tcp', 'Labels': 'com.docker.compose.project=shop,tier=front'}))\n"
+    "    print(json.dumps({'ID': 'b' * 64, 'Names': 'db', 'Image': 'postgres', 'State': 'exited', 'Status': 'Exited (0)', 'Ports': '', 'Labels': ''}))\n"
+    "elif args[0] == 'images':\n"
+    "    print(json.dumps({'ID': 'sha256:' + 'c' * 64, 'Repository': 'nginx', 'Tag': 'latest', 'CreatedSince': '2 days ago', 'Size': '180MB'}))\n"
+    "    print(json.dumps({'ID': 'sha256:' + 'd' * 64, 'Repository': '<none>', 'Tag': '<none>', 'CreatedSince': '3 weeks ago', 'Size': '1MB'}))\n"
     "elif args[0] == 'logs':\n"
     "    print('hello from ' + args[-1][:4])\n"
-    "elif args[0] == 'stop':\n"
+    "elif args[0] in ('stop', 'rmi'):\n"
     "    print(args[1])\n"
+    "elif args[0] == 'compose' and args[1:3] == ['-p', 'shop']:\n"
+    "    print('compose ' + args[3])\n"
     "else:\n"
     "    sys.stderr.write('refused by stand-in\\n')\n"
     "    sys.exit(1)\n";
@@ -74,6 +82,27 @@ private slots:
         }
     }
 
+    void composeLabelsAndImagesAreReadStrictly() {
+        const QByteArray id = kRunningId.toUtf8();
+        const auto grouped = je::parseDockerContainers("{\"ID\":\"" + id + "\",\"Names\":\"w\",\"Image\":\"i\",\"Status\":\"Up\","
+                                                       "\"Labels\":\"a=b,com.docker.compose.project=shop\"}");
+        QVERIFY(grouped);
+        QCOMPARE(grouped->first().compose, QString("shop"));
+        const auto unsafe = je::parseDockerContainers("{\"ID\":\"" + id + "\",\"Names\":\"w\",\"Image\":\"i\",\"Status\":\"Up\","
+                                                      "\"Labels\":\"com.docker.compose.project=-p\"}");
+        QVERIFY(unsafe && unsafe->first().compose.isEmpty());
+        QCOMPARE(je::dockerComposeArguments(je::DockerAction::Restart, "shop"), QStringList({"compose", "-p", "shop", "restart"}));
+        for (const QString& project : QStringList{"-p", "Shop", "", "a b", QString(64, u'a')}) {
+            QVERIFY2(je::dockerComposeArguments(je::DockerAction::Stop, project).isEmpty(), qPrintable(project));
+        }
+        const QByteArray image = "{\"ID\":\"sha256:" + QByteArray(64, 'e') + "\",\"Repository\":\"r\",\"Tag\":\"t\"}";
+        const auto images = je::parseDockerImages(image);
+        QVERIFY(images && images->size() == 1);
+        QCOMPARE(je::dockerRemoveImageArguments(images->first().id), QStringList({"rmi", "sha256:" + QString(64, u'e')}));
+        QVERIFY(!je::parseDockerImages("{\"ID\":\"--force\",\"Repository\":\"r\",\"Tag\":\"t\"}"));
+        QVERIFY(je::dockerRemoveImageArguments("eeeeeeeeeeee").isEmpty());
+    }
+
     void actionArgumentsNeverCarryAnOption() {
         QCOMPARE(je::dockerActionArguments(je::DockerAction::Stop, kRunningId), QStringList({"stop", kRunningId}));
         QCOMPARE(je::dockerActionArguments(je::DockerAction::Logs, kRunningId).last(), kRunningId);
@@ -108,7 +137,7 @@ private slots:
         QVERIFY(!je::trustedClient(name, environment, QString()).isEmpty());
     }
 
-    void panelListsContainersAndRunsActions() {
+    void panelGroupsComposeProjectsAndRunsActions() {
         const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
         if (python.isEmpty() || !QFile::exists(python)) {
             QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
@@ -116,9 +145,13 @@ private slots:
         je::DockerPanel panel({}, {python, "-c", kFakeDocker});
         QSignalSpy messages(&panel, &je::DockerPanel::message);
         panel.show();
-        auto* list = panel.findChild<QTreeWidget*>();
+        auto* list = panel.findChild<QTreeWidget*>("dockerContainers");
         QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, 15000);
-        QCOMPARE(list->currentItem()->text(0), QString("web"));
+        auto* project = list->topLevelItem(0);
+        QCOMPARE(project->text(0), QString("shop"));
+        QCOMPARE(project->childCount(), 1);
+        QCOMPARE(project->text(2), QString("1 of 1 running"));
+        list->setCurrentItem(project->child(0));
         QTRY_VERIFY(button(panel, "Stop")->isEnabled());
         QVERIFY(!button(panel, "Start")->isEnabled());
         button(panel, "Logs")->click();
@@ -128,18 +161,46 @@ private slots:
         button(panel, "Stop")->click();
         QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 15000);
         QCOMPARE(messages.at(0).at(0).toString(), QString("Stopped web"));
-        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, 15000);
-        list->setCurrentItem(list->topLevelItem(1));
-        QTRY_VERIFY(button(panel, "Start")->isEnabled());
+        // 重新整理（容器再映像）結束後，選取會回到仍在執行的 web / After the refresh, containers then images, web is selected again.
+        QTRY_VERIFY_WITH_TIMEOUT(button(panel, "Stop")->isEnabled(), 15000);
+        list->setCurrentItem(list->topLevelItem(0));
+        QVERIFY(button(panel, "Start")->isEnabled());
         button(panel, "Start")->click();
         QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 2, 15000);
-        QVERIFY(messages.at(1).at(0).toString().contains("refused by stand-in"));
+        QCOMPARE(messages.at(1).at(0).toString(), QString("Started shop"));
+        QTRY_VERIFY_WITH_TIMEOUT(button(panel, "Start")->isEnabled(), 15000);
+        list->setCurrentItem(list->topLevelItem(1));
+        button(panel, "Start")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 3, 15000);
+        QVERIFY(messages.at(2).at(0).toString().contains("refused by stand-in"));
+    }
+
+    void imagesAreListedAndRemovedAfterConfirmation() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !QFile::exists(python)) {
+            QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        je::DockerPanel panel({}, {python, "-c", kFakeDocker});
+        QSignalSpy messages(&panel, &je::DockerPanel::message);
+        panel.show();
+        panel.findChild<QTabWidget*>()->setCurrentIndex(1);
+        auto* images = panel.findChild<QTreeWidget*>("dockerImages");
+        QTRY_COMPARE_WITH_TIMEOUT(images->topLevelItemCount(), 2, 15000);
+        QCOMPARE(images->topLevelItem(0)->text(2), QString(12, u'c'));
+        QTRY_VERIFY(button(panel, "Remove Image")->isEnabled());
+        button(panel, "Remove Image")->click();
+        QTRY_VERIFY(panel.findChild<QMessageBox*>());
+        auto* box = panel.findChild<QMessageBox*>();
+        QVERIFY(box->text().contains("nginx:latest"));
+        box->button(QMessageBox::Yes)->click();
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 15000);
+        QCOMPARE(messages.at(0).at(0).toString(), QString("Removed image nginx:latest"));
     }
 
     void missingDockerIsReported() {
         je::DockerPanel panel({}, {QDir::temp().filePath("no-such-docker-program.exe")});
         panel.show();
-        auto* list = panel.findChild<QTreeWidget*>();
+        auto* list = panel.findChild<QTreeWidget*>("dockerContainers");
         QTRY_VERIFY(panel.findChild<QLabel*>()->text().contains("did not answer"));
         QCOMPARE(list->topLevelItemCount(), 0);
     }

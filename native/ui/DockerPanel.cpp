@@ -5,12 +5,15 @@
 #include <QDir>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
+#include <QHash>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QScrollBar>
 #include <QSplitter>
+#include <QTabWidget>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -28,9 +31,13 @@ constexpr int kListTimeoutMs = 30000;
 constexpr int kActionTimeoutMs = 120000;
 constexpr int kIdRole = Qt::UserRole + 1;
 constexpr int kRunningRole = Qt::UserRole + 2;
+constexpr int kComposeRole = Qt::UserRole + 3;
 constexpr int kMaxLogBlocks = 5000;
 constexpr qsizetype kMaxErrorChars = 300;
+constexpr int kShortIdChars = 12;
+constexpr int kImagesPage = 1;
 enum Column { kName, kImage, kState, kStatus, kPorts };
+enum ImageColumn { kRepository, kTag, kImageId, kCreated, kSize };
 
 QString actionMessage(DockerAction action, bool ok, const QString& name, const QByteArray& output) {
     if (!ok) {
@@ -46,52 +53,125 @@ QString actionMessage(DockerAction action, bool ok, const QString& name, const Q
     return {};
 }
 
+QToolButton* toolButton(QWidget* parent, QHBoxLayout* bar, const QString& text) {
+    auto* button = new QToolButton(parent);
+    button->setText(text);
+    bar->addWidget(button);
+    return button;
+}
+
+QTreeWidget* tree(QWidget* parent, const QStringList& headers) {
+    auto* view = new QTreeWidget(parent);
+    view->setHeaderLabels(headers);
+    view->setUniformRowHeights(true);
+    view->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    return view;
+}
+
 }  // namespace
 
+DockerRunner::DockerRunner(QObject* parent) : QObject(parent) {}
+
+DockerRunner::~DockerRunner() {
+    if (process_) {
+        process_->disconnect(this);
+        process_->kill();
+    }
+}
+
+void DockerRunner::run(const QStringList& command, const QStringList& arguments, qsizetype limit, int timeoutMs,
+                       bool jsonOnly, Done done) {
+    auto* process = new QProcess(this);
+    process_ = process;
+    process->setProgram(command.first());
+    process->setArguments(command.mid(1) + arguments);
+    process->setWorkingDirectory(QDir::homePath());
+    if (jsonOnly) {
+        process->setStandardErrorFile(QProcess::nullDevice());
+    } else {
+        process->setProcessChannelMode(QProcess::MergedChannels);
+    }
+    auto output = std::make_shared<QByteArray>();
+    auto failed = std::make_shared<bool>(false);
+    connect(process, &QProcess::readyReadStandardOutput, process, [process, output, failed, limit] {
+        output->append(process->readAllStandardOutput());
+        if (output->size() > limit) {
+            *failed = true;
+            process->kill();
+        }
+    });
+    QTimer::singleShot(timeoutMs, process, [process, failed] {
+        *failed = true;
+        process->kill();
+    });
+    const auto finish = [this, process, output, failed, done = std::move(done)](bool ok) {
+        process->disconnect(this);
+        process->deleteLater();
+        process_ = nullptr;
+        emit busyChanged();
+        done(ok && !*failed, *output);
+    };
+    connect(process, &QProcess::finished, this, [finish](int code, QProcess::ExitStatus status) {
+        finish(status == QProcess::NormalExit && code == 0);
+    });
+    connect(process, &QProcess::errorOccurred, this, [finish](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            finish(false);
+        }
+    });
+    process->start();
+    emit busyChanged();
+}
+
 DockerPanel::DockerPanel(const QString& project, QStringList command, QWidget* parent)
-    : QWidget(parent), project_(project), command_(std::move(command)), list_(new QTreeWidget(this)),
-      logs_(new QPlainTextEdit(this)), summary_(new QLabel(this)), start_(new QToolButton(this)), stop_(new QToolButton(this)),
-      restart_(new QToolButton(this)), logsButton_(new QToolButton(this)) {
+    : QWidget(parent), project_(project), command_(std::move(command)), runner_(new DockerRunner(this)),
+      pages_(new QTabWidget(this)), summary_(new QLabel(this)) {
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(4, 2, 4, 2);
-    auto* refreshButton = new QToolButton(this);
-    refreshButton->setText(tr("Refresh"));
-    start_->setText(tr("Start"));
-    stop_->setText(tr("Stop"));
-    restart_->setText(tr("Restart"));
-    logsButton_->setText(tr("Logs"));
-    for (auto* button : {refreshButton, start_, stop_, restart_, logsButton_}) {
-        bar->addWidget(button);
-    }
+    auto* refreshButton = toolButton(this, bar, tr("Refresh"));
+    start_ = toolButton(this, bar, tr("Start"));
+    stop_ = toolButton(this, bar, tr("Stop"));
+    restart_ = toolButton(this, bar, tr("Restart"));
+    logsButton_ = toolButton(this, bar, tr("Logs"));
+    remove_ = toolButton(this, bar, tr("Remove Image"));
     bar->addWidget(summary_, 1);
-    list_->setHeaderLabels({tr("Container"), tr("Image"), tr("State"), tr("Status"), tr("Ports")});
-    list_->setRootIsDecorated(false);
-    list_->setUniformRowHeights(true);
-    list_->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    logs_->setReadOnly(true);
-    logs_->setMaximumBlockCount(kMaxLogBlocks);
-    logs_->setPlaceholderText(tr("Select a container and choose Logs."));
-    auto* splitter = new QSplitter(Qt::Vertical, this);
-    splitter->addWidget(list_);
-    splitter->addWidget(logs_);
+    pages_->addTab(createContainersPage(), tr("Containers"));
+    pages_->addTab(createImagesPage(), tr("Images"));
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addLayout(bar);
-    layout->addWidget(splitter, 1);
+    layout->addWidget(pages_, 1);
     connect(refreshButton, &QToolButton::clicked, this, &DockerPanel::refresh);
     connect(start_, &QToolButton::clicked, this, [this] { act(DockerAction::Start); });
     connect(stop_, &QToolButton::clicked, this, [this] { act(DockerAction::Stop); });
     connect(restart_, &QToolButton::clicked, this, [this] { act(DockerAction::Restart); });
     connect(logsButton_, &QToolButton::clicked, this, [this] { act(DockerAction::Logs); });
-    connect(list_, &QTreeWidget::currentItemChanged, this, &DockerPanel::updateButtons);
+    connect(remove_, &QToolButton::clicked, this, &DockerPanel::removeImage);
+    connect(pages_, &QTabWidget::currentChanged, this, &DockerPanel::updateButtons);
+    connect(runner_, &DockerRunner::busyChanged, this, &DockerPanel::updateButtons);
     updateButtons();
 }
 
-DockerPanel::~DockerPanel() {
-    if (process_) {
-        process_->disconnect(this);
-        process_->kill();
-    }
+QWidget* DockerPanel::createContainersPage() {
+    auto* splitter = new QSplitter(Qt::Vertical, this);
+    list_ = tree(splitter, {tr("Container"), tr("Image"), tr("State"), tr("Status"), tr("Ports")});
+    list_->setObjectName(QStringLiteral("dockerContainers"));
+    logs_ = new QPlainTextEdit(splitter);
+    logs_->setReadOnly(true);
+    logs_->setMaximumBlockCount(kMaxLogBlocks);
+    logs_->setPlaceholderText(tr("Select a container and choose Logs."));
+    splitter->addWidget(list_);
+    splitter->addWidget(logs_);
+    connect(list_, &QTreeWidget::currentItemChanged, this, &DockerPanel::updateButtons);
+    return splitter;
+}
+
+QWidget* DockerPanel::createImagesPage() {
+    images_ = tree(this, {tr("Repository"), tr("Tag"), tr("Image ID"), tr("Created"), tr("Size")});
+    images_->setRootIsDecorated(false);
+    images_->setObjectName(QStringLiteral("dockerImages"));
+    connect(images_, &QTreeWidget::currentItemChanged, this, &DockerPanel::updateButtons);
+    return images_;
 }
 
 void DockerPanel::showEvent(QShowEvent* event) {
@@ -132,58 +212,15 @@ void DockerPanel::withCommand(std::function<void()> next) {
     }));
 }
 
-void DockerPanel::runDocker(const QStringList& arguments, qsizetype limit, int timeoutMs, Done done) {
-    auto* process = new QProcess(this);
-    process_ = process;
-    process->setProgram(command_.first());
-    process->setArguments(command_.mid(1) + arguments);
-    process->setWorkingDirectory(QDir::homePath());
-    // 清單只讀 JSON；其他動作把錯誤一起收進來，好顯示原因
-    // The list reads JSON only. Other actions merge stderr so a failure can show its reason.
-    if (arguments == dockerListArguments()) {
-        process->setStandardErrorFile(QProcess::nullDevice());
-    } else {
-        process->setProcessChannelMode(QProcess::MergedChannels);
-    }
-    auto output = std::make_shared<QByteArray>();
-    auto failed = std::make_shared<bool>(false);
-    connect(process, &QProcess::readyReadStandardOutput, process, [process, output, failed, limit] {
-        output->append(process->readAllStandardOutput());
-        if (output->size() > limit) {
-            *failed = true;
-            process->kill();
-        }
-    });
-    QTimer::singleShot(timeoutMs, process, [process, failed] {
-        *failed = true;
-        process->kill();
-    });
-    const auto finish = [this, process, output, failed, done = std::move(done)](bool ok) {
-        process->disconnect(this);
-        process->deleteLater();
-        process_ = nullptr;
-        updateButtons();
-        done(ok && !*failed, *output);
-    };
-    connect(process, &QProcess::finished, this, [finish](int code, QProcess::ExitStatus status) {
-        finish(status == QProcess::NormalExit && code == 0);
-    });
-    connect(process, &QProcess::errorOccurred, this, [finish](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            finish(false);
-        }
-    });
-    process->start();
-    updateButtons();
-}
-
+// 先讀容器，再讀映像；同一時間只有一個 docker 程序 / Containers first, then images: one docker process at a time.
 void DockerPanel::refresh() {
-    if (process_ || resolving_) {
+    if (runner_->busy() || resolving_) {
         return;
     }
     withCommand([this] {
         summary_->setText(tr("Loading containers…"));
-        runDocker(dockerListArguments(), kMaxDockerListBytes, kListTimeoutMs, [this](bool ok, const QByteArray& output) {
+        runner_->run(command_, dockerListArguments(), kMaxDockerListBytes, kListTimeoutMs, true,
+                     [this](bool ok, const QByteArray& output) {
             const auto containers = ok ? parseDockerContainers(output) : std::nullopt;
             if (!ok) {
                 summary_->setText(tr("Docker did not answer. Start Docker, then refresh."));
@@ -191,21 +228,39 @@ void DockerPanel::refresh() {
                 summary_->setText(tr("docker ps returned output that could not be read."));
             } else {
                 display(*containers);
+                loadImages();
             }
         });
     });
 }
 
+void DockerPanel::loadImages() {
+    runner_->run(command_, dockerImageListArguments(), kMaxDockerListBytes, kListTimeoutMs, true,
+                 [this](bool ok, const QByteArray& output) {
+        const auto images = ok ? parseDockerImages(output) : std::nullopt;
+        if (images) {
+            displayImages(*images);
+        } else {
+            summary_->setText(containerSummary_ + QStringLiteral(" · ") + tr("Images could not be listed."));
+        }
+    });
+}
+
 void DockerPanel::act(DockerAction action) {
     auto* item = list_->currentItem();
-    const QStringList arguments = item ? dockerActionArguments(action, item->data(kName, kIdRole).toString()) : QStringList();
-    if (arguments.isEmpty() || process_) {
+    if (!item || runner_->busy()) {
+        return;
+    }
+    const QString compose = item->data(kName, kComposeRole).toString();
+    const QStringList arguments = compose.isEmpty() ? dockerActionArguments(action, item->data(kName, kIdRole).toString())
+                                                    : dockerComposeArguments(action, compose);
+    if (arguments.isEmpty()) {
         return;
     }
     const QString name = item->text(kName);
     if (action == DockerAction::Logs) {
         logs_->setPlainText(tr("Loading the logs of %1…").arg(name));
-        runDocker(arguments, kMaxDockerLogBytes, kListTimeoutMs, [this, name](bool ok, const QByteArray& output) {
+        runner_->run(command_, arguments, kMaxDockerLogBytes, kListTimeoutMs, false, [this, name](bool ok, const QByteArray& output) {
             logs_->setPlainText(QString::fromUtf8(output));
             logs_->verticalScrollBar()->setValue(logs_->verticalScrollBar()->maximum());
             if (!ok) {
@@ -215,39 +270,99 @@ void DockerPanel::act(DockerAction action) {
         return;
     }
     summary_->setText(tr("Updating %1…").arg(name));
-    runDocker(arguments, kMaxDockerLogBytes, kActionTimeoutMs, [this, action, name](bool ok, const QByteArray& output) {
+    runner_->run(command_, arguments, kMaxDockerLogBytes, kActionTimeoutMs, false,
+                 [this, action, name](bool ok, const QByteArray& output) {
         emit message(actionMessage(action, ok, name, output));
         refresh();
     });
 }
 
+// 移除映像無法復原，先確認；對話框不阻塞事件迴圈 / Removing an image cannot be undone, so confirm first without blocking the event loop.
+void DockerPanel::removeImage() {
+    auto* item = images_->currentItem();
+    const QStringList arguments = item ? dockerRemoveImageArguments(item->data(kRepository, kIdRole).toString()) : QStringList();
+    if (arguments.isEmpty() || runner_->busy()) {
+        return;
+    }
+    const QString name = item->data(kRepository, Qt::ToolTipRole).toString();
+    auto* box = new QMessageBox(QMessageBox::Question, tr("Remove Image"),
+                                tr("Remove image %1? Containers that use it must be removed first.").arg(name),
+                                QMessageBox::Yes | QMessageBox::No, this);
+    box->setDefaultButton(QMessageBox::No);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    connect(box, &QMessageBox::finished, this, [this, arguments, name](int result) {
+        if (result != QMessageBox::Yes || runner_->busy()) {
+            return;
+        }
+        runner_->run(command_, arguments, kMaxDockerLogBytes, kActionTimeoutMs, false, [this, name](bool ok, const QByteArray& output) {
+            emit message(ok ? tr("Removed image %1").arg(name)
+                            : tr("Docker could not remove %1: %2").arg(name, QString::fromUtf8(output).simplified().left(kMaxErrorChars)));
+            refresh();
+        });
+    });
+    box->open();
+}
+
 void DockerPanel::display(const QList<DockerContainer>& containers) {
-    const QString selected = list_->currentItem() ? list_->currentItem()->data(kName, kIdRole).toString() : QString();
+    const auto* current = list_->currentItem();
+    const QString selected = current ? current->data(kName, kIdRole).toString() + current->data(kName, kComposeRole).toString() : QString();
     list_->clear();
-    QTreeWidgetItem* current = nullptr;
+    QHash<QString, QTreeWidgetItem*> projects;
+    QTreeWidgetItem* restore = nullptr;
     for (const auto& container : containers) {
-        auto* item = new QTreeWidgetItem(list_, {container.name, container.image, container.state, container.status,
-                                                 container.ports});
+        QTreeWidgetItem* parent = projects.value(container.compose);
+        if (!container.compose.isEmpty() && !parent) {
+            parent = new QTreeWidgetItem(list_, {container.compose, tr("Compose project")});
+            parent->setData(kName, kComposeRole, container.compose);
+            projects.insert(container.compose, parent);
+            restore = container.compose == selected ? parent : restore;
+        }
+        const QStringList columns{container.name, container.image, container.state, container.status, container.ports};
+        auto* item = parent ? new QTreeWidgetItem(parent, columns) : new QTreeWidgetItem(list_, columns);
         item->setData(kName, kIdRole, container.id);
         item->setData(kName, kRunningRole, container.running());
-        if (container.id == selected) {
-            current = item;
-        }
+        restore = container.id == selected ? item : restore;
     }
-    list_->setCurrentItem(current ? current : list_->topLevelItem(0));
-    const int count = static_cast<int>(containers.size());
-    summary_->setText(tr("%n container(s)", nullptr, count));
+    for (auto* project : std::as_const(projects)) {
+        int running = 0;
+        for (int i = 0; i < project->childCount(); ++i) {
+            running += project->child(i)->data(kName, kRunningRole).toBool() ? 1 : 0;
+        }
+        project->setText(kState, tr("%1 of %2 running").arg(running).arg(project->childCount()));
+        project->setData(kName, kRunningRole, running > 0);
+        project->setExpanded(true);
+    }
+    list_->setCurrentItem(restore ? restore : list_->topLevelItem(0));
+    containerSummary_ = tr("%n container(s)", nullptr, static_cast<int>(containers.size()));
+    summary_->setText(containerSummary_);
+    updateButtons();
+}
+
+void DockerPanel::displayImages(const QList<DockerImage>& images) {
+    images_->clear();
+    for (const auto& image : images) {
+        const QString shortId = image.id.mid(image.id.indexOf(u':') + 1, kShortIdChars);
+        auto* item = new QTreeWidgetItem(images_, {image.repository, image.tag, shortId, image.created, image.size});
+        item->setData(kRepository, kIdRole, image.id);
+        const bool dangling = image.repository == QLatin1String("<none>");
+        item->setData(kRepository, Qt::ToolTipRole, dangling ? shortId : image.repository + u':' + image.tag);
+    }
+    images_->setCurrentItem(images_->topLevelItem(0));
+    summary_->setText(containerSummary_ + QStringLiteral(" · ") + tr("%n image(s)", nullptr, static_cast<int>(images.size())));
     updateButtons();
 }
 
 void DockerPanel::updateButtons() {
+    const bool idle = !runner_->busy() && !resolving_;
+    const bool containers = pages_->currentIndex() != kImagesPage;
     const auto* item = list_->currentItem();
-    const bool idle = !process_ && !resolving_;
     const bool running = item && item->data(kName, kRunningRole).toBool();
-    start_->setEnabled(idle && item && !running);
-    stop_->setEnabled(idle && running);
-    restart_->setEnabled(idle && running);
-    logsButton_->setEnabled(idle && item);
+    const bool compose = item && !item->data(kName, kComposeRole).toString().isEmpty();
+    start_->setEnabled(idle && containers && item && (compose || !running));
+    stop_->setEnabled(idle && containers && running);
+    restart_->setEnabled(idle && containers && running);
+    logsButton_->setEnabled(idle && containers && item);
+    remove_->setEnabled(idle && !containers && images_->currentItem());
 }
 
 }  // namespace je

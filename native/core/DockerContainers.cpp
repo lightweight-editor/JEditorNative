@@ -4,12 +4,15 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 
+#include <cstring>
+
 namespace je {
 
 namespace {
 
 constexpr qsizetype kMaxLineBytes = 64 * 1024;
 constexpr qsizetype kMaxFieldChars = 4096;
+constexpr char kComposeLabel[] = "com.docker.compose.project=";
 
 std::optional<QString> textField(const QJsonObject& object, const char* key, bool required) {
     const QJsonValue value = object.value(QLatin1String(key));
@@ -22,27 +25,78 @@ std::optional<QString> textField(const QJsonObject& object, const char* key, boo
     return value.toString();
 }
 
-std::optional<DockerContainer> parseLine(const QByteArray& line) {
+std::optional<QJsonObject> lineObject(const QByteArray& line) {
     QJsonParseError error;
     const QJsonDocument document = QJsonDocument::fromJson(line, &error);
     if (error.error != QJsonParseError::NoError || !document.isObject()) {
         return {};
     }
-    const QJsonObject object = document.object();
+    return document.object();
+}
+
+// Labels 是 "k=v,k2=v2" 的字串；只取 Compose 專案 / Labels is a "k=v,k2=v2" string. Only the Compose project is read.
+QString composeProject(const QString& labels) {
+    for (const QString& label : labels.split(u',')) {
+        if (label.startsWith(QLatin1String(kComposeLabel))) {
+            const QString project = label.mid(static_cast<qsizetype>(std::strlen(kComposeLabel)));
+            return validComposeProject(project) ? project : QString();
+        }
+    }
+    return {};
+}
+
+std::optional<DockerContainer> parseContainer(const QJsonObject& object) {
     const auto id = textField(object, "ID", true);
     const auto name = textField(object, "Names", true);
     const auto image = textField(object, "Image", true);
     const auto state = textField(object, "State", false);
     const auto status = textField(object, "Status", true);
     const auto ports = textField(object, "Ports", false);
-    if (!id || !name || !image || !state || !status || !ports || !validDockerId(*id)) {
+    const auto labels = textField(object, "Labels", false);
+    if (!id || !name || !image || !state || !status || !ports || !labels || !validDockerId(*id)) {
         return {};
     }
     // 舊版 Docker 沒有 State：由 Status 的 "Up …" 判斷 / Older Docker has no State: infer it from Status ("Up …").
     const QString effective = !state->isEmpty() ? *state
                               : status->startsWith(QLatin1String("Up")) ? QStringLiteral("running")
                                                                         : QStringLiteral("exited");
-    return DockerContainer{*id, *name, *image, effective, *status, *ports};
+    return DockerContainer{*id, *name, *image, effective, *status, *ports, composeProject(*labels)};
+}
+
+std::optional<DockerImage> parseImage(const QJsonObject& object) {
+    const auto id = textField(object, "ID", true);
+    const auto repository = textField(object, "Repository", true);
+    const auto tag = textField(object, "Tag", true);
+    const auto created = textField(object, "CreatedSince", false);
+    const auto size = textField(object, "Size", false);
+    if (!id || !repository || !tag || !created || !size || !validDockerImageId(*id)) {
+        return {};
+    }
+    return DockerImage{*id, *repository, *tag, *created, *size};
+}
+
+// 每行一個 JSON 物件；任何一行不符就整份拒絕 / One JSON object per line; any unexpected line rejects the whole output.
+template <typename Item, typename Parse>
+std::optional<QList<Item>> parseLines(const QByteArray& output, Parse parse) {
+    if (output.size() > kMaxDockerListBytes) {
+        return {};
+    }
+    QList<Item> items;
+    for (const QByteArray& raw : output.split('\n')) {
+        const QByteArray line = raw.trimmed();
+        if (line.isEmpty()) {
+            continue;
+        }
+        const auto object = line.size() <= kMaxLineBytes ? lineObject(line) : std::nullopt;
+        const auto item = object ? parse(*object) : std::nullopt;
+        if (!item) {
+            return {};
+        }
+        if (items.size() < kMaxDockerContainers) {
+            items.append(*item);
+        }
+    }
+    return items;
 }
 
 }  // namespace
@@ -53,24 +107,7 @@ QStringList dockerListArguments() {
 }
 
 std::optional<QList<DockerContainer>> parseDockerContainers(const QByteArray& output) {
-    if (output.size() > kMaxDockerListBytes) {
-        return {};
-    }
-    QList<DockerContainer> containers;
-    for (const QByteArray& raw : output.split('\n')) {
-        const QByteArray line = raw.trimmed();
-        if (line.isEmpty()) {
-            continue;
-        }
-        const auto container = line.size() <= kMaxLineBytes ? parseLine(line) : std::nullopt;
-        if (!container) {
-            return {};
-        }
-        if (containers.size() < kMaxDockerContainers) {
-            containers.append(*container);
-        }
-    }
-    return containers;
+    return parseLines<DockerContainer>(output, parseContainer);
 }
 
 bool validDockerId(const QString& id) {
@@ -90,6 +127,44 @@ QStringList dockerActionArguments(DockerAction action, const QString& id) {
         return {QStringLiteral("logs"), QStringLiteral("--tail"), QString::number(kDockerLogLines), QStringLiteral("--timestamps"), id};
     }
     return {};
+}
+
+bool validComposeProject(const QString& project) {
+    static const QRegularExpression pattern(QStringLiteral("^[a-z0-9][a-z0-9_-]{0,62}$"));
+    return pattern.match(project).hasMatch();
+}
+
+QStringList dockerComposeArguments(DockerAction action, const QString& project) {
+    if (!validComposeProject(project)) {
+        return {};
+    }
+    const QStringList prefix{QStringLiteral("compose"), QStringLiteral("-p"), project};
+    switch (action) {
+    case DockerAction::Start: return prefix + QStringList{QStringLiteral("start")};
+    case DockerAction::Stop: return prefix + QStringList{QStringLiteral("stop")};
+    case DockerAction::Restart: return prefix + QStringList{QStringLiteral("restart")};
+    case DockerAction::Logs:
+        return prefix + QStringList{QStringLiteral("logs"), QStringLiteral("--tail"), QString::number(kDockerLogLines),
+                                    QStringLiteral("--timestamps")};
+    }
+    return {};
+}
+
+QStringList dockerImageListArguments() {
+    return {QStringLiteral("images"), QStringLiteral("--no-trunc"), QStringLiteral("--format"), QStringLiteral("{{json .}}")};
+}
+
+std::optional<QList<DockerImage>> parseDockerImages(const QByteArray& output) {
+    return parseLines<DockerImage>(output, parseImage);
+}
+
+bool validDockerImageId(const QString& id) {
+    static const QRegularExpression pattern(QStringLiteral("^sha256:[0-9a-f]{64}$"));
+    return pattern.match(id).hasMatch();
+}
+
+QStringList dockerRemoveImageArguments(const QString& id) {
+    return validDockerImageId(id) ? QStringList{QStringLiteral("rmi"), id} : QStringList();
 }
 
 }  // namespace je
