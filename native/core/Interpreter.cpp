@@ -32,6 +32,8 @@ QStringList virtualEnvBinDirs(const QString& projectRoot) {
     for (const QString& name : venvNames()) {
 #ifdef Q_OS_WIN
         dirs.append(QDir::cleanPath(root.filePath(name + "/Scripts")));
+        // conda 環境的 python.exe 在環境根目錄，不在 Scripts / A conda environment keeps python.exe at its root, not in Scripts.
+        dirs.append(QDir::cleanPath(root.filePath(name)));
 #else
         dirs.append(QDir::cleanPath(root.filePath(name + "/bin")));
 #endif
@@ -62,9 +64,18 @@ QProcessEnvironment activatedEnvironment(const QProcessEnvironment& base, const 
             continue;
         }
         const QString path = environment.value(QStringLiteral("PATH"));
-        const QString nativeBin = QDir::toNativeSeparators(binDir);
-        environment.insert(QStringLiteral("PATH"), path.isEmpty() ? nativeBin : nativeBin + QDir::listSeparator() + path);
-        environment.insert(QStringLiteral("VIRTUAL_ENV"), QDir::toNativeSeparators(QFileInfo(binDir).path()));
+        const bool scripts = QFileInfo(binDir).fileName().compare(QStringLiteral("Scripts"), Qt::CaseInsensitive) == 0
+                             || QFileInfo(binDir).fileName() == QLatin1String("bin");
+        const QString envDir = scripts ? QFileInfo(binDir).path() : binDir;
+        // conda 環境還要 Library/bin（DLL）與 Scripts（工具）/ A conda environment also needs Library/bin (DLLs) and Scripts (tools).
+        QStringList entries{QDir::toNativeSeparators(binDir)};
+        if (!scripts) {
+            entries << QDir::toNativeSeparators(envDir + QStringLiteral("/Library/bin"))
+                    << QDir::toNativeSeparators(envDir + QStringLiteral("/Scripts"));
+        }
+        const QString prefix = entries.join(QDir::listSeparator());
+        environment.insert(QStringLiteral("PATH"), path.isEmpty() ? prefix : prefix + QDir::listSeparator() + path);
+        environment.insert(QStringLiteral("VIRTUAL_ENV"), QDir::toNativeSeparators(envDir));
         // PYTHONHOME 會讓虛擬環境的 Python 找錯標準函式庫 / PYTHONHOME would point the venv's Python at the wrong stdlib.
         environment.remove(QStringLiteral("PYTHONHOME"));
         break;
