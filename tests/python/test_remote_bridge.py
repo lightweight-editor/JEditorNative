@@ -73,6 +73,15 @@ def test_upload_rejects_truncated_trailing_and_mismatched_data(monkeypatch):
     assert bridge["receive"](request) == body
 
 
+def test_fetch_rejects_malformed_path_lists(monkeypatch):
+    bridge = runpy.run_path(str(HELPER))
+    for paths in ({"a": 1}, ["ok.py", 3], ["x.py"] * (bridge["MAX_FETCH_FILES"] + 1)):
+        body = json.dumps(paths).encode()
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(body)))
+        with pytest.raises(bridge["Rejected"], match="invalid"):
+            bridge["fetch"](["srv"], bridge["metadata"](body))
+
+
 def test_requires_posix_with_descriptor_relative_file_operations(tmp_path):
     if os.name != "posix":
         result = invoke("/project", "list")
@@ -129,3 +138,22 @@ if os.name == "posix":
         assert result.returncode != 0
         assert target.read_bytes() == b"keep this version"
         assert list(tmp_path.iterdir()) == [target]
+
+    def test_tree_and_fetch_mirror_the_project_without_hidden_links_or_caches(tmp_path):
+        root = tmp_path / "project"
+        (root / "pkg" / "__pycache__").mkdir(parents=True)
+        (root / ".git").mkdir()
+        (root / "pkg" / "mod.py").write_bytes(b"x = 1\n")
+        (root / "pkg" / "__pycache__" / "mod.pyc").write_bytes(b"cache")
+        (root / ".git" / "config").write_bytes(b"secret")
+        (root / "main.py").write_bytes(b"print('hi')\n")
+        (root / "link.py").symlink_to(root / "main.py")
+        listing = json.loads(invoke(root, "tree").stdout)
+        assert sorted(item["path"] for item in listing["files"]) == ["main.py", "pkg/mod.py"]
+        assert listing["truncated"] is False
+        body = json.dumps(["main.py", "pkg/mod.py", "link.py", "../outside.py", "gone.py"]).encode()
+        result = invoke(root, "fetch", "", body, size=len(body), sha256=hashlib.sha256(body).hexdigest())
+        header, content = result.stdout.split(b"\n", 1)
+        files = json.loads(header)["files"]
+        assert [item.get("error") for item in files] == [None, None, "path", "path", "missing"]
+        assert content == b"print('hi')\nx = 1\n"

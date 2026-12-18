@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -72,6 +73,35 @@ inline bool isClient() {
     return qEnvironmentVariableIsSet("JEDITOR_REMOTE_LOG") && (name == "docker" || name == "ssh");
 }
 
+// 遠端開發的鏡像：一個兩檔的專案，fetch 時只回傳存在的檔案 / The remote development mirror: a two-file project;
+// fetch returns only the files that exist.
+inline QHash<QString, QByteArray> remoteProject() {
+    return {{"module.py", content()}, {"src/app.py", "print('app')\n"}};
+}
+
+inline QByteArray fetchReply(QJsonObject& response, const QByteArray& mode) {
+    QFile input;
+    if (!input.open(stdin, QIODevice::ReadOnly)) {
+        return {};
+    }
+    const auto files = remoteProject();
+    QJsonArray entries;
+    QByteArray data;
+    for (const auto& value : QJsonDocument::fromJson(input.readAll()).array()) {
+        const auto path = mode == "escape" ? QStringLiteral("../secret.txt") : value.toString();
+        if (!files.contains(path)) {
+            entries.append(QJsonObject{{"path", path}, {"error", "missing"}});
+            continue;
+        }
+        const auto bytes = files.value(path);
+        const auto hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
+        entries.append(QJsonObject{{"path", path}, {"size", bytes.size()}, {"sha256", mode == "corrupt" ? QString("bad") : QString::fromLatin1(hash)}});
+        data += bytes;
+    }
+    response.insert("files", entries);
+    return data;
+}
+
 inline int respond(const QJsonObject& request, QFile& output, const QByteArray& mode) {
     QJsonObject response{{"jeditor", 1}};
     const auto action = request.value("action").toString();
@@ -89,6 +119,17 @@ inline int respond(const QJsonObject& request, QFile& output, const QByteArray& 
         response.insert("version", "3.12.0");
         response.insert("entries", QJsonArray{file, folder});
         response.insert("truncated", false);
+    } else if (action == "tree") {
+        const auto modified = qEnvironmentVariableIntValue("JEDITOR_REMOTE_STAMP");
+        QJsonArray files;
+        for (const auto& path : {QStringLiteral("module.py"), QStringLiteral("src/app.py")}) {
+            files.append(QJsonObject{{"path", mode == "escape" ? "../" + path : path}, {"size", remoteProject().value(path).size()}, {"modified", modified}});
+        }
+        response.insert("files", files);
+        response.insert("truncated", false);
+        response.insert("version", "3.12.0");
+    } else if (action == "fetch") {
+        data = fetchReply(response, mode);
     } else if (action == "download" || action == "upload") {
         auto bytes = content();
         if (action == "upload") {

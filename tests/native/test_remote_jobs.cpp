@@ -139,6 +139,29 @@ private slots:
         }
     }
 
+    void listsTheTreeAndFetchesSeveralFilesAtOnce() {
+        const auto tree = request(Action::Tree);
+        QVERIFY2(tree.error.isEmpty(), qPrintable(tree.error));
+        QCOMPARE(tree.files.size(), 2);
+        QCOMPARE(tree.files.at(1).name, QString("src/app.py"));
+        je::RemoteRequest fetch{host_, Action::Fetch, {}};
+        fetch.paths = QStringList{"module.py", "src/app.py", "gone.py"};
+        const auto result = je::startRemoteRequest(fetch).result();
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+        QCOMPARE(result.fetched.size(), 3);
+        QCOMPARE(result.fetched.at(0).data, remote_fixture::content());
+        QCOMPARE(result.fetched.at(1).data, QByteArray("print('app')\n"));
+        QVERIFY(!result.fetched.at(2).error.isEmpty());
+        for (const auto& mode : {"escape", "corrupt"}) {
+            qputenv("JEDITOR_REMOTE_MODE", mode);
+            QVERIFY2(!je::startRemoteRequest(fetch).result().error.isEmpty(), mode);
+            QVERIFY2(!request(Action::Tree).error.isEmpty() || QByteArray(mode) == "corrupt", mode);
+        }
+        qunsetenv("JEDITOR_REMOTE_MODE");
+        fetch.paths = QStringList{"../outside.py"};
+        QVERIFY(!je::startRemoteRequest(fetch).result().error.isEmpty());
+    }
+
     void invalidPathsAndOversizedSourcesNeverStartAClient() {
         const auto before = clients_.actions();
         for (const auto& path : {"../run.py", "dir/../test", "file:stream", "src/.env", "/project/file.py"}) {

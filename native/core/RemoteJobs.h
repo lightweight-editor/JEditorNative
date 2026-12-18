@@ -8,14 +8,21 @@
 namespace je {
 
 struct RemoteRequest {
-    enum class Action { List, Upload, Download, Run };
+    /// Tree 列出整個專案的檔案；Fetch 一次讀回 paths 裡的多個檔案（給遠端開發的鏡像用）。
+    /// Tree lists every file of the project; Fetch reads back the files in paths at once (for the remote
+    /// development mirror).
+    enum class Action { List, Upload, Download, Run, Tree, Fetch };
     static constexpr int kMaxBytes = 4 * 1024 * 1024;
     static constexpr int kMaxEntries = 512;
+    static constexpr int kMaxTreeFiles = 5000;
+    static constexpr int kMaxFetchFiles = 200;
+    static constexpr int kMaxFetchBytes = 16 * 1024 * 1024;
 
     RemoteHost host;
     Action action = Action::List;
     QString path;
     QStringList arguments;
+    QStringList paths;
 };
 
 struct RemoteEntry {
@@ -25,10 +32,19 @@ struct RemoteEntry {
     qint64 modified = 0;
 };
 
+struct FetchedFile {
+    QString path;
+    QByteArray data;
+    QString error;
+};
+
 struct RemoteResult {
     QString error;
     QString pythonVersion;
     QList<RemoteEntry> entries;
+    /// Tree：name 是相對於專案的路徑，modified 以毫秒計 / Tree: name is the project-relative path, modified in ms.
+    QList<RemoteEntry> files;
+    QList<FetchedFile> fetched;
     bool truncated = false;
     qint64 transferred = 0;
     RunCommand command;

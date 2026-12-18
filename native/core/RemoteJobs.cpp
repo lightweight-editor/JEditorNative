@@ -113,6 +113,17 @@ QString prepare(const RemoteRequest& request, LocalFile& local) {
     if (request.action == Action::List) {
         return request.path.isEmpty() || remoteRelativePathAllowed(request.path) ? QString() : badMapping();
     }
+    if (request.action == Action::Tree) {
+        return request.path.isEmpty() ? QString() : badMapping();
+    }
+    if (request.action == Action::Fetch) {
+        if (!request.path.isEmpty() || request.paths.isEmpty() || request.paths.size() > RemoteRequest::kMaxFetchFiles
+            || !std::all_of(request.paths.cbegin(), request.paths.cend(), remoteRelativePathAllowed)) {
+            return badMapping();
+        }
+        local.upload = QJsonDocument(QJsonArray::fromStringList(request.paths)).toJson(QJsonDocument::Compact);
+        return {};
+    }
     local.path = host.checkedFile(request.path);
     if (local.path.isEmpty()) {
         return badMapping();
@@ -164,6 +175,14 @@ QByteArray payload(const RemoteRequest& request, const QByteArray& upload) {
     case Action::Download:
         json.insert("action", "download");
         break;
+    case Action::Tree:
+        json.insert("action", "tree");
+        break;
+    case Action::Fetch:
+        json.insert("action", "fetch");
+        json.insert("size", upload.size());
+        json.insert("sha256", QString::fromLatin1(digest(upload)));
+        break;
     }
     return QJsonDocument(json).toJson(QJsonDocument::Compact).toBase64();
 }
@@ -200,7 +219,7 @@ QString buildCommand(const RemoteRequest& request, const LocalFile& local, RunCo
     return {};
 }
 
-Reply exchange(const RunCommand& command, const QByteArray& input, Promise& promise) {
+Reply exchange(const RunCommand& command, const QByteArray& input, qsizetype maxBytes, Promise& promise) {
     Reply reply;
     QEventLoop loop;
     QTimer timer;
@@ -211,7 +230,7 @@ Reply exchange(const RunCommand& command, const QByteArray& input, Promise& prom
     process.setStandardErrorFile(QProcess::nullDevice());
     const auto collect = [&] {
         const auto bytes = process.readAllStandardOutput();
-        if (reply.bytes.size() + bytes.size() > RemoteRequest::kMaxBytes + kMaxHeaderBytes) {
+        if (reply.bytes.size() + bytes.size() > maxBytes + kMaxHeaderBytes) {
             reply.error = invalidReply();
             process.kill();
         } else {
@@ -288,6 +307,59 @@ QString listing(const QJsonObject& json, RemoteResult& result) {
     return {};
 }
 
+QString treeListing(const QJsonObject& json, RemoteResult& result) {
+    const auto items = json.value("files").toArray();
+    if (!json.value("files").isArray() || items.size() > RemoteRequest::kMaxTreeFiles || !json.value("truncated").isBool()) {
+        return invalidReply();
+    }
+    QList<RemoteEntry> files;
+    for (const auto& value : items) {
+        const auto obj = value.toObject();
+        const auto path = obj.value("path").toString();
+        const auto size = obj.value("size").toInteger(-1);
+        if (!remoteRelativePathAllowed(path) || size < 0) {
+            return invalidReply();
+        }
+        files.append({path, false, size, obj.value("modified").toInteger()});
+    }
+    result.files = std::move(files);
+    result.pythonVersion = json.value("version").toString();
+    result.truncated = json.value("truncated").toBool();
+    return {};
+}
+
+// 依標頭的大小切開資料並核對雜湊；只接受請求過的路徑 / Split the data by the header's sizes and check each hash;
+// only requested paths are accepted.
+QString fetched(const RemoteRequest& request, const QJsonObject& json, const QByteArray& data, RemoteResult& result) {
+    const auto items = json.value("files").toArray();
+    if (!json.value("files").isArray() || items.size() > request.paths.size()) {
+        return invalidReply();
+    }
+    qsizetype offset = 0;
+    for (const auto& value : items) {
+        const auto obj = value.toObject();
+        FetchedFile file{obj.value("path").toString(), {}, obj.value("error").toString()};
+        if (!request.paths.contains(file.path)) {
+            return invalidReply();
+        }
+        if (file.error.isEmpty()) {
+            const auto size = obj.value("size").toInteger(-1);
+            if (size < 0 || size > RemoteRequest::kMaxBytes || offset + size > data.size()) {
+                return invalidReply();
+            }
+            file.data = data.mid(offset, size);
+            offset += size;
+            if (obj.value("sha256").toString().toLatin1() != digest(file.data)) {
+                return tr("The transferred file failed its size or checksum check.");
+            }
+        } else {
+            file.error = errorFromBridge(file.error);
+        }
+        result.fetched.append(std::move(file));
+    }
+    return offset == data.size() ? QString() : invalidReply();
+}
+
 QString commitDownload(const RemoteRequest& request, const LocalFile& local, const QByteArray& data, Promise& promise) {
     // 多個視窗可能同時下載到同一個檔案。最後一次比對到 commit 之間不能交錯。
     // Two windows may download the same path. Serialize the final revision check and commit.
@@ -323,11 +395,18 @@ QString parseReply(const RemoteRequest& request, const LocalFile& local, const R
     if (json.contains("error")) {
         return errorFromBridge(json.value("error").toString());
     }
-    if (reply.code != 0 || (request.action != Action::Download && reply.bytes.size() != split + 1)) {
+    const bool carriesData = request.action == Action::Download || request.action == Action::Fetch;
+    if (reply.code != 0 || (!carriesData && reply.bytes.size() != split + 1)) {
         return clientError(request.host);
     }
     if (request.action == Action::List) {
         return listing(json, result);
+    }
+    if (request.action == Action::Tree) {
+        return treeListing(json, result);
+    }
+    if (request.action == Action::Fetch) {
+        return fetched(request, json, reply.bytes.mid(split + 1), result);
     }
     const bool upload = request.action == Action::Upload;
     const auto bytes = upload ? local.upload : reply.bytes.mid(split + 1);
@@ -360,7 +439,8 @@ RemoteResult execute(const RemoteRequest& request, Promise& promise) {
         result.command = std::move(command);
         return result;
     }
-    const auto reply = exchange(command, local.upload, promise);
+    const qsizetype limit = request.action == Action::Fetch ? RemoteRequest::kMaxFetchBytes : RemoteRequest::kMaxBytes;
+    const auto reply = exchange(command, local.upload, limit, promise);
     if (!promise.isCanceled()) {
         result.error = parseReply(request, local, reply, promise, result);
     }

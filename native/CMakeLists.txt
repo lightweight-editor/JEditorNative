@@ -41,6 +41,7 @@ add_library(jeditor_core STATIC
     core/RunConfig.cpp
     core/RemoteHost.cpp
     core/RemoteJobs.cpp
+    core/RemoteMirror.cpp
     core/DockerContainers.cpp
     core/WorkContexts.cpp
     core/Deployment.cpp

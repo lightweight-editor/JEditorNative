@@ -15,6 +15,12 @@ MAX_INSPECTED = 4096
 MAX_COMPONENT = 255
 MAX_PATH = 1024
 MAX_DEPTH = 64
+MAX_TREE_FILES = 5000
+MAX_TREE_INSPECTED = 50000
+MAX_FETCH_FILES = 200
+MAX_FETCH_BYTES = 16 * 1024 * 1024
+# 遠端專案鏡像不需要的大型產生目錄 / Large generated folders a remote project mirror does not need.
+SKIPPED_FOLDERS = frozenset({"__pycache__", "node_modules", "venv", "env", "site-packages"})
 
 
 class Rejected(Exception):
@@ -84,6 +90,65 @@ def listing(folder):
             if is_dir or stat.S_ISREG(info.st_mode):
                 entries.append(dict(name=item.name, directory=is_dir, size=info.st_size, modified=int(info.st_mtime)))
     return dict(entries=entries, truncated=truncated, version=sys.version.split()[0])
+
+
+def tree(root):
+    """
+    列出 root 底下所有一般檔案（不含隱藏、連結與產生目錄），每層都從已開啟的父目錄解析。
+    List every regular file under root, without hidden entries, links or generated folders, resolving each level
+    from an open parent.
+    """
+    files = []
+    inspected = 0
+    pending = [[]]
+    while pending:
+        names = pending.pop()
+        with directory(root + names) as folder, os.scandir(folder) as items:
+            for item in items:
+                inspected += 1
+                if inspected > MAX_TREE_INSPECTED or len(files) >= MAX_TREE_FILES:
+                    return dict(files=files, truncated=True, version=sys.version.split()[0])
+                try:
+                    parts(item.name)
+                    info = item.stat(follow_symlinks=False)
+                except (Rejected, OSError, UnicodeError):
+                    continue
+                if stat.S_ISDIR(info.st_mode) and item.name not in SKIPPED_FOLDERS and len(root) + len(names) + 1 < MAX_DEPTH:
+                    pending.append([*names, item.name])
+                elif stat.S_ISREG(info.st_mode):
+                    path = "/".join([*names, item.name])
+                    files.append(dict(path=path, size=info.st_size, modified=info.st_mtime_ns // 1_000_000))
+    return dict(files=files, truncated=False, version=sys.version.split()[0])
+
+
+def fetch(root, request):
+    """
+    一次讀多個檔案：路徑清單從 stdin 讀入並核對雜湊；個別檔案失敗只記在該檔，總量有上限。
+    Read several files at once. The path list arrives on stdin with a checked hash; a failing file is reported on
+    its own entry, and the total is capped.
+    """
+    paths = json.loads(receive(request))
+    if not isinstance(paths, list) or len(paths) > MAX_FETCH_FILES or not all(isinstance(p, str) for p in paths):
+        raise Rejected("invalid")
+    entries, chunks, total = [], [], 0
+    for path in paths:
+        try:
+            target = parts(path)
+            with directory(root + target[:-1]) as parent, open_file(parent, target[-1]) as stream:
+                data = download(stream)
+        except Rejected as error:
+            entries.append(dict(path=path, error=str(error)))
+            continue
+        except OSError:
+            entries.append(dict(path=path, error="missing"))
+            continue
+        if total + len(data) > MAX_FETCH_BYTES:
+            entries.append(dict(path=path, error="budget"))
+            continue
+        total += len(data)
+        entries.append(dict(path=path, **metadata(data)))
+        chunks.append(data)
+    return dict(files=entries), b"".join(chunks)
 
 
 def regular(info):
@@ -190,8 +255,12 @@ def dispatch(request):
     if not request["root"].startswith("/"):
         raise Rejected("path")
     root = parts(request["root"][1:])
-    target = parts(request["path"], allow_empty=action == "list")
+    target = parts(request["path"], allow_empty=action in ("list", "tree", "fetch"))
     require_posix()
+    if action == "tree":
+        return tree(root + target), b""
+    if action == "fetch":
+        return fetch(root + target, request)
     if action == "list":
         with directory(root + target) as folder:
             return listing(folder), b""
