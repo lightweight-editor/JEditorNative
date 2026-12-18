@@ -77,6 +77,27 @@ std::optional<DockerImage> parseImage(const QJsonObject& object) {
     return DockerImage{*id, *repository, *tag, *created, *size};
 }
 
+std::optional<DockerResource> parseVolume(const QJsonObject& object) {
+    const auto name = textField(object, "Name", true);
+    const auto driver = textField(object, "Driver", false);
+    const auto scope = textField(object, "Scope", false);
+    if (!name || !driver || !scope || !validDockerVolume(*name)) {
+        return {};
+    }
+    return DockerResource{*name, *name, *driver, *scope};
+}
+
+std::optional<DockerResource> parseNetwork(const QJsonObject& object) {
+    const auto id = textField(object, "ID", true);
+    const auto name = textField(object, "Name", true);
+    const auto driver = textField(object, "Driver", false);
+    const auto scope = textField(object, "Scope", false);
+    if (!id || !name || !driver || !scope || !validDockerId(*id)) {
+        return {};
+    }
+    return DockerResource{*id, *name, *driver, *scope};
+}
+
 // 每行一個 JSON 物件；任何一行不符就整份拒絕 / One JSON object per line; any unexpected line rejects the whole output.
 template <typename Item, typename Parse>
 std::optional<QList<Item>> parseLines(const QByteArray& output, Parse parse) {
@@ -190,6 +211,40 @@ bool validDockerImageId(const QString& id) {
 
 QStringList dockerRemoveImageArguments(const QString& id) {
     return validDockerImageId(id) ? QStringList{QStringLiteral("rmi"), id} : QStringList();
+}
+
+QStringList dockerVolumeListArguments() {
+    return {QStringLiteral("volume"), QStringLiteral("ls"), QStringLiteral("--format"), QStringLiteral("{{json .}}")};
+}
+
+std::optional<QList<DockerResource>> parseDockerVolumes(const QByteArray& output) {
+    return parseLines<DockerResource>(output, parseVolume);
+}
+
+bool validDockerVolume(const QString& name) {
+    static const QRegularExpression pattern(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9_.-]{0,254}$"));
+    return pattern.match(name).hasMatch();
+}
+
+QStringList dockerRemoveVolumeArguments(const QString& name) {
+    return validDockerVolume(name) ? QStringList{QStringLiteral("volume"), QStringLiteral("rm"), name} : QStringList();
+}
+
+QStringList dockerNetworkListArguments() {
+    return {QStringLiteral("network"), QStringLiteral("ls"), QStringLiteral("--no-trunc"), QStringLiteral("--format"),
+            QStringLiteral("{{json .}}")};
+}
+
+std::optional<QList<DockerResource>> parseDockerNetworks(const QByteArray& output) {
+    return parseLines<DockerResource>(output, parseNetwork);
+}
+
+bool builtInDockerNetwork(const QString& name) {
+    return name == QLatin1String("bridge") || name == QLatin1String("host") || name == QLatin1String("none");
+}
+
+QStringList dockerRemoveNetworkArguments(const QString& id) {
+    return validDockerId(id) ? QStringList{QStringLiteral("network"), QStringLiteral("rm"), id} : QStringList();
 }
 
 }  // namespace je

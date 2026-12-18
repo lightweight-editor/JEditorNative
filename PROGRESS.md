@@ -39,8 +39,8 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 - **#18** 檔案：從檔案總管拖放、切到別的程式時自動存檔、Big5／GBK 檔案的重新載入與轉換、狀態列的編碼與換行選單、
   外掛設定頁安裝外掛、實際載入 Tree-sitter 文法 DLL 的外掛。
 - **#27** 第三輪功能：結構面板在大型檔案的捲動與跟隨游標、工作列與標題列的程式圖示（含 `python -m` 啟動）、
-  Endpoints 雙擊跳轉、類別圖的版面與縮放及另存 PNG、匯出後在另一台電腦匯入設定、Services 的 Docker 分頁對真的
-  Docker（啟動、停止、記錄）、Tasks & Contexts 的快捷鍵、Notebook 的 DataFrame 表格與 `input()`／`getpass()` 對話框。
+  Endpoints 雙擊跳轉、類別圖與模組匯入圖的版面與縮放及另存 PNG、匯出後在另一台電腦匯入設定、Services 的 Docker 分頁對真的
+  Docker（啟動、停止、記錄、Compose 分組與 Up／Down、移除映像／磁碟區／網路）、Tasks & Contexts 的快捷鍵、Notebook 的 DataFrame 表格與 `input()`／`getpass()` 對話框。
 
 ## 待辦
 

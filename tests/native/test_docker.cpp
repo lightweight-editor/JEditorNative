@@ -32,6 +32,13 @@ const char* const kFakeDocker =
     "elif args[0] == 'images':\n"
     "    print(json.dumps({'ID': 'sha256:' + 'c' * 64, 'Repository': 'nginx', 'Tag': 'latest', 'CreatedSince': '2 days ago', 'Size': '180MB'}))\n"
     "    print(json.dumps({'ID': 'sha256:' + 'd' * 64, 'Repository': '<none>', 'Tag': '<none>', 'CreatedSince': '3 weeks ago', 'Size': '1MB'}))\n"
+    "elif args[:2] == ['volume', 'ls']:\n"
+    "    print(json.dumps({'Name': 'pgdata', 'Driver': 'local', 'Scope': 'local'}))\n"
+    "elif args[:2] == ['network', 'ls']:\n"
+    "    print(json.dumps({'ID': 'e' * 64, 'Name': 'bridge', 'Driver': 'bridge', 'Scope': 'local'}))\n"
+    "    print(json.dumps({'ID': 'f' * 64, 'Name': 'shop_default', 'Driver': 'bridge', 'Scope': 'local'}))\n"
+    "elif args[0] in ('volume', 'network') and args[1] == 'rm':\n"
+    "    print(args[2])\n"
     "elif args[0] == 'logs':\n"
     "    print('hello from ' + args[-1][:4])\n"
     "elif args[0] in ('stop', 'rmi'):\n"
@@ -103,6 +110,13 @@ private slots:
         QCOMPARE(je::dockerRemoveImageArguments(images->first().id), QStringList({"rmi", "sha256:" + QString(64, u'e')}));
         QVERIFY(!je::parseDockerImages("{\"ID\":\"--force\",\"Repository\":\"r\",\"Tag\":\"t\"}"));
         QVERIFY(je::dockerRemoveImageArguments("eeeeeeeeeeee").isEmpty());
+        const auto volumes = je::parseDockerVolumes("{\"Name\":\"data.v1\",\"Driver\":\"local\",\"Scope\":\"local\"}");
+        QVERIFY(volumes && volumes->first().name == "data.v1");
+        QVERIFY(!je::parseDockerVolumes("{\"Name\":\"-f\",\"Driver\":\"local\"}"));
+        QCOMPARE(je::dockerRemoveVolumeArguments("data.v1"), QStringList({"volume", "rm", "data.v1"}));
+        const auto networks = je::parseDockerNetworks("{\"ID\":\"" + QByteArray(64, 'f') + "\",\"Name\":\"host\",\"Driver\":\"host\"}");
+        QVERIFY(networks && je::builtInDockerNetwork(networks->first().name));
+        QVERIFY(je::dockerRemoveNetworkArguments("host").isEmpty());
     }
 
     void actionArgumentsNeverCarryAnOption() {
@@ -189,14 +203,40 @@ private slots:
         auto* images = panel.findChild<QTreeWidget*>("dockerImages");
         QTRY_COMPARE_WITH_TIMEOUT(images->topLevelItemCount(), 2, 15000);
         QCOMPARE(images->topLevelItem(0)->text(2), QString(12, u'c'));
-        QTRY_VERIFY(button(panel, "Remove Image")->isEnabled());
-        button(panel, "Remove Image")->click();
+        QTRY_VERIFY(button(panel, "Remove")->isEnabled());
+        button(panel, "Remove")->click();
         QTRY_VERIFY(panel.findChild<QMessageBox*>());
         auto* box = panel.findChild<QMessageBox*>();
         QVERIFY(box->text().contains("nginx:latest"));
         box->button(QMessageBox::Yes)->click();
         QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 15000);
-        QCOMPARE(messages.at(0).at(0).toString(), QString("Removed image nginx:latest"));
+        QCOMPARE(messages.at(0).at(0).toString(), QString("Removed nginx:latest"));
+    }
+
+    void volumesAndNetworksAreListedAndBuiltInNetworksKept() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !QFile::exists(python)) {
+            QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        je::DockerPanel panel({}, {python, "-c", kFakeDocker});
+        QSignalSpy messages(&panel, &je::DockerPanel::message);
+        panel.show();
+        auto* label = panel.findChild<QLabel*>();
+        QTRY_VERIFY_WITH_TIMEOUT(label->text().contains("2 network(s)"), 15000);
+        QVERIFY(label->text().contains("1 volume(s)"));
+        auto* pages = panel.findChild<QTabWidget*>();
+        auto* networks = panel.findChild<QTreeWidget*>("dockerNetworks");
+        pages->setCurrentIndex(3);
+        QCOMPARE(networks->currentItem()->text(0), QString("bridge"));
+        QVERIFY(!button(panel, "Remove")->isEnabled());
+        networks->setCurrentItem(networks->topLevelItem(1));
+        QVERIFY(button(panel, "Remove")->isEnabled());
+        pages->setCurrentIndex(2);
+        button(panel, "Remove")->click();
+        QTRY_VERIFY(panel.findChild<QMessageBox*>());
+        panel.findChild<QMessageBox*>()->button(QMessageBox::Yes)->click();
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 15000);
+        QCOMPARE(messages.at(0).at(0).toString(), QString("Removed pgdata"));
     }
 
     void composeFileIsFoundAndPassedAsAnAbsolutePath() {

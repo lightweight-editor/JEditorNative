@@ -64,14 +64,16 @@ private:
     QWidget* createContainersPage();
     QWidget* createImagesPage();
     void withCommand(std::function<void()> next);
+    QTreeWidget* resourceTree(const QString& name, const QStringList& headers);
     void loadImages();
+    void loadVolumes();
+    void loadNetworks();
     void act(DockerAction action);
-    void removeImage();
+    void removeSelected();
     void findCompose();
     void compose(bool up);
     void runCompose(bool up);
     void display(const QList<DockerContainer>& containers);
-    void displayImages(const QList<DockerImage>& images);
     void updateButtons();
 
     QString project_;
@@ -81,6 +83,8 @@ private:
     QTreeWidget* list_;
     QPlainTextEdit* logs_;
     QTreeWidget* images_;
+    QTreeWidget* volumes_;
+    QTreeWidget* networks_;
     QLabel* summary_;
     QToolButton* start_;
     QToolButton* stop_;

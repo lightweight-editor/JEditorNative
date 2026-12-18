@@ -40,6 +40,15 @@ struct DockerImage {
     QString size;
 };
 
+/// 磁碟區或網路：名稱、驅動程式與範圍；網路另有 ID。
+/// A volume or network: name, driver and scope. Networks also carry an ID.
+struct DockerResource {
+    QString id;
+    QString name;
+    QString driver;
+    QString scope;
+};
+
 /// docker ps -a 每行一個 JSON 物件 / docker ps -a with one JSON object per line.
 QStringList dockerListArguments();
 /// 任何一行不是預期格式就整份拒絕，不顯示猜出來的內容。
@@ -71,5 +80,17 @@ std::optional<QList<DockerImage>> parseDockerImages(const QByteArray& output);
 /// 映像 ID 是 "sha256:" 加 64 個十六進位字元 / An image ID is "sha256:" followed by 64 hexadecimal characters.
 bool validDockerImageId(const QString& id);
 QStringList dockerRemoveImageArguments(const QString& id);
+
+QStringList dockerVolumeListArguments();
+std::optional<QList<DockerResource>> parseDockerVolumes(const QByteArray& output);
+/// 磁碟區名稱以英數開頭，只含英數、底線、點與連字號 / A volume name starts alphanumeric and holds letters, digits, _ . and -.
+bool validDockerVolume(const QString& name);
+QStringList dockerRemoveVolumeArguments(const QString& name);
+
+QStringList dockerNetworkListArguments();
+std::optional<QList<DockerResource>> parseDockerNetworks(const QByteArray& output);
+/// Docker 內建的 bridge、host 與 none 網路不能移除 / Docker's built-in bridge, host and none networks cannot be removed.
+bool builtInDockerNetwork(const QString& name);
+QStringList dockerRemoveNetworkArguments(const QString& id);
 
 }  // namespace je

@@ -98,8 +98,8 @@ Every call is an asynchronous `QProcess` with a timeout and an output limit (4 M
 for logs and actions), and only one runs at a time. `core/DockerContainers` rejects the whole
 `docker ps` output if any line is unexpected. It builds action arguments only from container IDs of 12
 to 64 lower-case hexadecimal characters, so an ID can never pass as an option. Compose actions use
-`docker compose -p` with a validated project name from the container labels, and image removal takes a
-full `sha256:` ID after a non-modal confirmation. `DockerRunner` owns the single process for both tabs. Compose Up and Down find the project root's
+`docker compose -p` with a validated project name from the container labels, and removal takes a full
+`sha256:` image ID, a validated volume name or a hexadecimal network ID after a non-modal confirmation. `DockerRunner` owns the single process for both tabs. Compose Up and Down find the project root's
 Compose file on a worker and pass it to `docker compose -f` as an absolute path; up may run for 10
 minutes and its output replaces the log pane.
 

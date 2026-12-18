@@ -37,9 +37,9 @@ constexpr int kComposeRole = Qt::UserRole + 3;
 constexpr int kMaxLogBlocks = 5000;
 constexpr qsizetype kMaxErrorChars = 300;
 constexpr int kShortIdChars = 12;
-constexpr int kImagesPage = 1;
+constexpr int kRemovableRole = Qt::UserRole + 4;
+enum Page { kContainersPage, kImagesPage, kVolumesPage, kNetworksPage };
 enum Column { kName, kImage, kState, kStatus, kPorts };
-enum ImageColumn { kRepository, kTag, kImageId, kCreated, kSize };
 
 QString actionMessage(DockerAction action, bool ok, const QString& name, const QByteArray& output) {
     if (!ok) {
@@ -60,6 +60,48 @@ QToolButton* toolButton(QWidget* parent, QHBoxLayout* bar, const QString& text) 
     button->setText(text);
     bar->addWidget(button);
     return button;
+}
+
+// 映像、磁碟區或網路的一列：欄位、移除用的 ID、對話框裡的名稱 / One image, volume or network row: columns, removal ID and display name.
+struct ResourceRow {
+    QStringList columns;
+    QString id;
+    QString label;
+    bool removable = true;
+};
+
+QList<ResourceRow> imageRows(const QList<DockerImage>& images) {
+    QList<ResourceRow> rows;
+    for (const auto& image : images) {
+        const QString shortId = image.id.mid(image.id.indexOf(u':') + 1, kShortIdChars);
+        const bool dangling = image.repository == QLatin1String("<none>");
+        rows.append({{image.repository, image.tag, shortId, image.created, image.size}, image.id,
+                     dangling ? shortId : image.repository + u':' + image.tag});
+    }
+    return rows;
+}
+
+QList<ResourceRow> resourceRows(const QList<DockerResource>& resources, bool networks) {
+    QList<ResourceRow> rows;
+    for (const auto& resource : resources) {
+        QStringList columns{resource.name, resource.driver, resource.scope};
+        if (networks) {
+            columns.append(resource.id.left(kShortIdChars));
+        }
+        rows.append({columns, resource.id, resource.name, !networks || !builtInDockerNetwork(resource.name)});
+    }
+    return rows;
+}
+
+void fill(QTreeWidget* view, const QList<ResourceRow>& rows) {
+    view->clear();
+    for (const auto& row : rows) {
+        auto* item = new QTreeWidgetItem(view, row.columns);
+        item->setData(0, kIdRole, row.id);
+        item->setData(0, Qt::ToolTipRole, row.label);
+        item->setData(0, kRemovableRole, row.removable);
+    }
+    view->setCurrentItem(view->topLevelItem(0));
 }
 
 QTreeWidget* tree(QWidget* parent, const QStringList& headers) {
@@ -135,12 +177,16 @@ DockerPanel::DockerPanel(const QString& project, QStringList command, QWidget* p
     stop_ = toolButton(this, bar, tr("Stop"));
     restart_ = toolButton(this, bar, tr("Restart"));
     logsButton_ = toolButton(this, bar, tr("Logs"));
-    remove_ = toolButton(this, bar, tr("Remove Image"));
+    remove_ = toolButton(this, bar, tr("Remove"));
     composeUp_ = toolButton(this, bar, tr("Compose Up"));
     composeDown_ = toolButton(this, bar, tr("Compose Down"));
     bar->addWidget(summary_, 1);
     pages_->addTab(createContainersPage(), tr("Containers"));
     pages_->addTab(createImagesPage(), tr("Images"));
+    volumes_ = resourceTree(QStringLiteral("dockerVolumes"), {tr("Volume"), tr("Driver"), tr("Scope")});
+    pages_->addTab(volumes_, tr("Volumes"));
+    networks_ = resourceTree(QStringLiteral("dockerNetworks"), {tr("Network"), tr("Driver"), tr("Scope"), tr("Network ID")});
+    pages_->addTab(networks_, tr("Networks"));
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addLayout(bar);
@@ -150,7 +196,7 @@ DockerPanel::DockerPanel(const QString& project, QStringList command, QWidget* p
     connect(stop_, &QToolButton::clicked, this, [this] { act(DockerAction::Stop); });
     connect(restart_, &QToolButton::clicked, this, [this] { act(DockerAction::Restart); });
     connect(logsButton_, &QToolButton::clicked, this, [this] { act(DockerAction::Logs); });
-    connect(remove_, &QToolButton::clicked, this, &DockerPanel::removeImage);
+    connect(remove_, &QToolButton::clicked, this, &DockerPanel::removeSelected);
     connect(composeUp_, &QToolButton::clicked, this, [this] { compose(true); });
     connect(composeDown_, &QToolButton::clicked, this, [this] { compose(false); });
     connect(pages_, &QTabWidget::currentChanged, this, &DockerPanel::updateButtons);
@@ -173,11 +219,16 @@ QWidget* DockerPanel::createContainersPage() {
 }
 
 QWidget* DockerPanel::createImagesPage() {
-    images_ = tree(this, {tr("Repository"), tr("Tag"), tr("Image ID"), tr("Created"), tr("Size")});
-    images_->setRootIsDecorated(false);
-    images_->setObjectName(QStringLiteral("dockerImages"));
-    connect(images_, &QTreeWidget::currentItemChanged, this, &DockerPanel::updateButtons);
+    images_ = resourceTree(QStringLiteral("dockerImages"), {tr("Repository"), tr("Tag"), tr("Image ID"), tr("Created"), tr("Size")});
     return images_;
+}
+
+QTreeWidget* DockerPanel::resourceTree(const QString& name, const QStringList& headers) {
+    auto* view = tree(this, headers);
+    view->setRootIsDecorated(false);
+    view->setObjectName(name);
+    connect(view, &QTreeWidget::currentItemChanged, this, &DockerPanel::updateButtons);
+    return view;
 }
 
 void DockerPanel::showEvent(QShowEvent* event) {
@@ -301,15 +352,35 @@ void DockerPanel::refresh() {
     });
 }
 
+// 映像 → 磁碟區 → 網路，一個接一個 / Images, then volumes, then networks, one after another.
 void DockerPanel::loadImages() {
     runner_->run(command_, dockerImageListArguments(), kMaxDockerListBytes, kListTimeoutMs, true,
                  [this](bool ok, const QByteArray& output) {
         const auto images = ok ? parseDockerImages(output) : std::nullopt;
-        if (images) {
-            displayImages(*images);
-        } else {
-            summary_->setText(containerSummary_ + QStringLiteral(" · ") + tr("Images could not be listed."));
-        }
+        fill(images_, images ? imageRows(*images) : QList<ResourceRow>());
+        loadVolumes();
+    });
+}
+
+void DockerPanel::loadVolumes() {
+    runner_->run(command_, dockerVolumeListArguments(), kMaxDockerListBytes, kListTimeoutMs, true,
+                 [this](bool ok, const QByteArray& output) {
+        const auto volumes = ok ? parseDockerVolumes(output) : std::nullopt;
+        fill(volumes_, volumes ? resourceRows(*volumes, false) : QList<ResourceRow>());
+        loadNetworks();
+    });
+}
+
+void DockerPanel::loadNetworks() {
+    runner_->run(command_, dockerNetworkListArguments(), kMaxDockerListBytes, kListTimeoutMs, true,
+                 [this](bool ok, const QByteArray& output) {
+        const auto networks = ok ? parseDockerNetworks(output) : std::nullopt;
+        fill(networks_, networks ? resourceRows(*networks, true) : QList<ResourceRow>());
+        summary_->setText(QStringList{containerSummary_, tr("%n image(s)", nullptr, images_->topLevelItemCount()),
+                                      tr("%n volume(s)", nullptr, volumes_->topLevelItemCount()),
+                                      tr("%n network(s)", nullptr, networks_->topLevelItemCount())}
+                              .join(QStringLiteral(" · ")));
+        updateButtons();
     });
 }
 
@@ -344,16 +415,23 @@ void DockerPanel::act(DockerAction action) {
     });
 }
 
-// 移除映像無法復原，先確認；對話框不阻塞事件迴圈 / Removing an image cannot be undone, so confirm first without blocking the event loop.
-void DockerPanel::removeImage() {
-    auto* item = images_->currentItem();
-    const QStringList arguments = item ? dockerRemoveImageArguments(item->data(kRepository, kIdRole).toString()) : QStringList();
-    if (arguments.isEmpty() || runner_->busy()) {
+// 移除無法復原，先確認；對話框不阻塞事件迴圈 / Removal cannot be undone, so confirm first without blocking the event loop.
+void DockerPanel::removeSelected() {
+    const int page = pages_->currentIndex();
+    QTreeWidget* view = page == kImagesPage ? images_ : page == kVolumesPage ? volumes_ : page == kNetworksPage ? networks_ : nullptr;
+    auto* item = view ? view->currentItem() : nullptr;
+    if (!item || !item->data(0, kRemovableRole).toBool() || runner_->busy()) {
         return;
     }
-    const QString name = item->data(kRepository, Qt::ToolTipRole).toString();
-    auto* box = new QMessageBox(QMessageBox::Question, tr("Remove Image"),
-                                tr("Remove image %1? Containers that use it must be removed first.").arg(name),
+    const QString id = item->data(0, kIdRole).toString();
+    const QStringList arguments = page == kImagesPage    ? dockerRemoveImageArguments(id)
+                                  : page == kVolumesPage ? dockerRemoveVolumeArguments(id)
+                                                         : dockerRemoveNetworkArguments(id);
+    if (arguments.isEmpty()) {
+        return;
+    }
+    const QString name = item->data(0, Qt::ToolTipRole).toString();
+    auto* box = new QMessageBox(QMessageBox::Question, tr("Remove"), tr("Remove %1? This cannot be undone.").arg(name),
                                 QMessageBox::Yes | QMessageBox::No, this);
     box->setDefaultButton(QMessageBox::No);
     box->setAttribute(Qt::WA_DeleteOnClose);
@@ -362,7 +440,7 @@ void DockerPanel::removeImage() {
             return;
         }
         runner_->run(command_, arguments, kMaxDockerLogBytes, kActionTimeoutMs, false, [this, name](bool ok, const QByteArray& output) {
-            emit message(ok ? tr("Removed image %1").arg(name)
+            emit message(ok ? tr("Removed %1").arg(name)
                             : tr("Docker could not remove %1: %2").arg(name, QString::fromUtf8(output).simplified().left(kMaxErrorChars)));
             refresh();
         });
@@ -405,23 +483,9 @@ void DockerPanel::display(const QList<DockerContainer>& containers) {
     updateButtons();
 }
 
-void DockerPanel::displayImages(const QList<DockerImage>& images) {
-    images_->clear();
-    for (const auto& image : images) {
-        const QString shortId = image.id.mid(image.id.indexOf(u':') + 1, kShortIdChars);
-        auto* item = new QTreeWidgetItem(images_, {image.repository, image.tag, shortId, image.created, image.size});
-        item->setData(kRepository, kIdRole, image.id);
-        const bool dangling = image.repository == QLatin1String("<none>");
-        item->setData(kRepository, Qt::ToolTipRole, dangling ? shortId : image.repository + u':' + image.tag);
-    }
-    images_->setCurrentItem(images_->topLevelItem(0));
-    summary_->setText(containerSummary_ + QStringLiteral(" · ") + tr("%n image(s)", nullptr, static_cast<int>(images.size())));
-    updateButtons();
-}
-
 void DockerPanel::updateButtons() {
     const bool idle = !runner_->busy() && !resolving_;
-    const bool containers = pages_->currentIndex() != kImagesPage;
+    const bool containers = pages_->currentIndex() == kContainersPage;
     const auto* item = list_->currentItem();
     const bool running = item && item->data(kName, kRunningRole).toBool();
     const bool compose = item && !item->data(kName, kComposeRole).toString().isEmpty();
@@ -429,7 +493,9 @@ void DockerPanel::updateButtons() {
     stop_->setEnabled(idle && containers && running);
     restart_->setEnabled(idle && containers && running);
     logsButton_->setEnabled(idle && containers && item);
-    remove_->setEnabled(idle && !containers && images_->currentItem());
+    const auto* view = qobject_cast<QTreeWidget*>(pages_->currentWidget());
+    const auto* resource = !containers && view ? view->currentItem() : nullptr;
+    remove_->setEnabled(idle && resource && resource->data(0, kRemovableRole).toBool());
     composeUp_->setEnabled(idle && !composeFile_.isEmpty());
     composeDown_->setEnabled(idle && !composeFile_.isEmpty());
 }
