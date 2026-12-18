@@ -49,12 +49,14 @@ jeditor_add_test(test_endpoints jeditor_ui)
 jeditor_add_test(test_settings_transfer jeditor_core)
 jeditor_add_test(test_class_diagram jeditor_ui)
 jeditor_add_test(test_work_contexts jeditor_ui)
+target_compile_definitions(test_work_contexts PRIVATE JEDITOR_TRACKER_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tracker_fixture.py")
+set_tests_properties(test_work_contexts PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config")
 jeditor_add_test(test_deployment jeditor_ui)
 jeditor_add_test(test_learn jeditor_ui)
 jeditor_add_test(test_assistant jeditor_ui)
 set_tests_properties(test_assistant PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config")
 jeditor_add_test(test_mcp jeditor_ui Qt6::Network)
 target_compile_definitions(test_mcp PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
 add_dependencies(test_mcp JEditorMcp)

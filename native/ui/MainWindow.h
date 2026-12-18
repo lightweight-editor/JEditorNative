@@ -58,6 +58,7 @@ class EditingTools;
 struct WorkContext;
 struct IssueTask;
 struct IssueClient;
+struct IssueTracker;
 struct RemoteHost;
 class DeploymentQueue;
 class McpBridge;
@@ -263,6 +264,8 @@ private:
     FileIndex* fileIndex_ = nullptr;
     DeploymentQueue* deployment_ = nullptr;
     McpBridge* mcp_ = nullptr;
+    /// 本次啟動輸入的議題系統權杖，只在記憶體 / Issue tracker tokens entered this session, in memory only.
+    QHash<QString, QString> trackerTokens_;
     /// 目前的工作（情境）與它這段前景時間的計時 / The active task (context) and the clock of its current foreground time.
     QString activeContext_;
     QElapsedTimer contextClock_;
@@ -358,6 +361,9 @@ private:
     void switchToTask(const QString& name);
     void showTasks(const QList<IssueTask>& tasks);
     void queryIssues(QList<IssueClient> clients);
+    std::optional<IssueTracker> configuredTracker() const;
+    void configureTracker();
+    void queryTracker(const IssueTracker& tracker);
     void addDeploymentActions(QMenu* tools);
     void withDeploymentHost(std::function<void(const RemoteHost&)> next, bool choose = false);
     void planDeployment(const RemoteHost& host, const QStringList& files, bool onlyChanged, bool confirm);

@@ -3,6 +3,7 @@
 #include "core/DockerContainers.h"
 
 #include <QPointer>
+#include <QProcessEnvironment>
 #include <QWidget>
 
 #include <functional>
@@ -29,6 +30,8 @@ public:
     bool busy() const { return process_ != nullptr; }
     /// 空白時用家目錄 / Empty means the home folder.
     void setWorkingDirectory(const QString& folder) { workingDirectory_ = folder; }
+    /// 憑證等只給子程序的值 / Values only the child process sees, such as a credential.
+    void setEnvironment(const QProcessEnvironment& environment) { environment_ = environment; }
     /// jsonOnly：只讀標準輸出（清單）；否則合併錯誤輸出，失敗時才看得到原因。
     /// jsonOnly reads standard output alone (lists). Otherwise errors are merged so a failure shows its reason.
     void run(const QStringList& command, const QStringList& arguments, qsizetype limit, int timeoutMs, bool jsonOnly,
@@ -40,6 +43,7 @@ signals:
 private:
     QPointer<QProcess> process_;
     QString workingDirectory_;
+    QProcessEnvironment environment_ = QProcessEnvironment::systemEnvironment();
 };
 
 /// Services 的 Docker 分頁：容器（依 Compose 專案分組）與映像。可啟動、停止、重新啟動、看記錄與移除映像，

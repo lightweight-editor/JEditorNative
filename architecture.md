@@ -114,7 +114,10 @@ modified buffer is never discarded. The active context gains foreground time, fl
 loses focus, the context changes or the window closes, at most 8 hours per update. Open Task finds `gh`
 and `glab` with `trustedClient` and runs their issue list in the project folder, trying `glab` when `gh`
 fails; sign-in stays with the CLI. Choosing an
-issue saves the open files into the current task and switches to that issue's context.
+issue saves the open files into the current task and switches to that issue's context. A configured Jira
+or YouTrack server is queried through `curl.exe` instead: the URL and Jira email are settings, the token
+comes from `JIRA_API_TOKEN`, `YOUTRACK_TOKEN` or a prompt kept in memory, and reaches curl only through
+the child environment (`--expand-user` or `--expand-header`).
 
 **Deployment.** Tools › Deployment reuses the remote helper's upload request. `planDeployment`
 (`core/Deployment`) compares size and modification time with the per-host record on a worker. It skips

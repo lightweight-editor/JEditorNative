@@ -17,7 +17,28 @@ struct IssueTask {
     int number = 0;
     QString title;
     QString url;
+    /// Jira 或 YouTrack 的議題代號，例如 "PROJ-12"；GitHub／GitLab 為空 / A Jira or YouTrack key such as "PROJ-12"; empty for GitHub and GitLab.
+    QString key;
 };
+
+/// 透過 REST 查詢的議題系統。網址與帳號存在設定；權杖只經環境變數或本次啟動的記憶體。
+/// An issue tracker queried over REST. The URL and user live in settings; the token only in the environment
+/// or this session's memory.
+struct IssueTracker {
+    enum class Kind { Jira, YouTrack };
+    Kind kind = Kind::Jira;
+    QString url;
+    /// Jira Cloud 的電子郵件；空白時用個人存取權杖（Bearer）/ The Jira Cloud email; empty means a personal access token (Bearer).
+    QString user;
+};
+
+inline constexpr char kTrackerUserVariable[] = "JE_TRACKER_USER";
+inline constexpr char kTrackerTokenVariable[] = "JE_TRACKER_TOKEN";
+
+/// 只接受 https（或本機 http）且沒有帳密、查詢字串的網址 / Only https, or local http, without credentials or a query.
+bool validTrackerUrl(const QString& url);
+QStringList trackerCurlArguments(const IssueTracker& tracker);
+std::optional<QList<IssueTask>> parseTrackerIssues(const IssueTracker& tracker, const QByteArray& output);
 
 /// 找到的議題 CLI：gh（GitHub）或 glab（GitLab）/ A found issue CLI: gh (GitHub) or glab (GitLab).
 struct IssueClient {

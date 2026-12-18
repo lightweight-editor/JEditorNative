@@ -14,6 +14,13 @@
 #include "ui/QuickOpenDialog.h"
 
 #include <QApplication>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMessageBox>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QProcessEnvironment>
@@ -30,6 +37,9 @@ namespace {
 
 constexpr int kStatusMs = 5000;
 constexpr int kTaskTimeoutMs = 30000;
+constexpr char kTrackerKindKey[] = "tasks/tracker/kind";
+constexpr char kTrackerUrlKey[] = "tasks/tracker/url";
+constexpr char kTrackerUserKey[] = "tasks/tracker/user";
 constexpr char kContextsKey[] = "contexts";
 
 QString contextsKey(const QString& root) {
@@ -76,6 +86,7 @@ void MainWindow::addContextActions(QMenu* tools) {
     addAction(menu, tr("Delete Context…"), QKeySequence(), [this] { chooseContext(true); });
     menu->addSeparator();
     addAction(menu, tr("Open Task…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_N), [this] { openTask(); });
+    addAction(menu, tr("Configure Issue Tracker…"), QKeySequence(), [this] { configureTracker(); });
     // 只在前景計時：切到別的程式時先記下，回來再開始 / Time counts only in the foreground: flush on leaving, restart on return.
     connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
         if (state == Qt::ApplicationActive) {
@@ -203,6 +214,10 @@ void MainWindow::openTask() {
         statusBar()->showMessage(tr("Open a project to list its issues"), kStatusMs);
         return;
     }
+    if (const auto tracker = configuredTracker()) {
+        queryTracker(*tracker);
+        return;
+    }
     auto* watcher = new QFutureWatcher<QList<IssueClient>>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, root = projectRoot_] {
         watcher->deleteLater();
@@ -300,6 +315,100 @@ void MainWindow::switchToTask(const QString& name) {
     applyContext(target);
     activateContext(name);
     statusBar()->showMessage(tr("Active task: %1").arg(name), kStatusMs);
+}
+
+// Jira 或 YouTrack 的網址與帳號存在設定，權杖不存 / A Jira or YouTrack URL and user are saved; the token never is.
+std::optional<IssueTracker> MainWindow::configuredTracker() const {
+    const auto settings = openSettings();
+    const QString kind = settings->value(kTrackerKindKey).toString();
+    if (kind != QLatin1String("jira") && kind != QLatin1String("youtrack")) {
+        return {};
+    }
+    IssueTracker tracker{kind == QLatin1String("jira") ? IssueTracker::Kind::Jira : IssueTracker::Kind::YouTrack,
+                         settings->value(kTrackerUrlKey).toString(), settings->value(kTrackerUserKey).toString()};
+    return validTrackerUrl(tracker.url) ? std::optional<IssueTracker>(tracker) : std::nullopt;
+}
+
+void MainWindow::configureTracker() {
+    QDialog dialog(this);
+    dialog.setWindowTitle(tr("Issue Tracker"));
+    auto* form = new QFormLayout(&dialog);
+    auto* kind = new QComboBox(&dialog);
+    kind->addItems({tr("GitHub or GitLab (gh / glab)"), QStringLiteral("Jira"), QStringLiteral("YouTrack")});
+    auto* url = new QLineEdit(&dialog);
+    auto* user = new QLineEdit(&dialog);
+    url->setPlaceholderText(QStringLiteral("https://example.atlassian.net"));
+    user->setPlaceholderText(tr("Jira Cloud email; leave empty for a personal access token"));
+    const auto settings = openSettings();
+    const QString stored = settings->value(kTrackerKindKey).toString();
+    kind->setCurrentIndex(stored == QLatin1String("jira") ? 1 : stored == QLatin1String("youtrack") ? 2 : 0);
+    url->setText(settings->value(kTrackerUrlKey).toString());
+    user->setText(settings->value(kTrackerUserKey).toString());
+    form->addRow(tr("Tracker:"), kind);
+    form->addRow(tr("Server URL:"), url);
+    form->addRow(tr("User:"), user);
+    form->addRow(new QLabel(tr("Tokens come from JIRA_API_TOKEN or YOUTRACK_TOKEN, or are asked once per session and never saved."), &dialog));
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        if (kind->currentIndex() == 0 || validTrackerUrl(url->text().trimmed())) {
+            dialog.accept();
+        } else {
+            QMessageBox::warning(&dialog, tr("Issue Tracker"), tr("Enter an https:// server URL without a path query."));
+        }
+    });
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    static const char* const kinds[] = {"", "jira", "youtrack"};
+    settings->setValue(kTrackerKindKey, QLatin1String(kinds[kind->currentIndex()]));
+    settings->setValue(kTrackerUrlKey, url->text().trimmed());
+    settings->setValue(kTrackerUserKey, user->text().trimmed());
+}
+
+void MainWindow::queryTracker(const IssueTracker& tracker) {
+    const bool jira = tracker.kind == IssueTracker::Kind::Jira;
+    QString token = qEnvironmentVariable(jira ? "JIRA_API_TOKEN" : "YOUTRACK_TOKEN");
+    if (token.isEmpty()) {
+        token = trackerTokens_.value(tracker.url);
+    }
+    if (token.isEmpty()) {
+        bool ok = false;
+        token = QInputDialog::getText(this, tr("Issue Tracker"), tr("API token for %1 (kept until the editor closes):").arg(tracker.url),
+                                      QLineEdit::Password, {}, &ok);
+        if (!ok || token.isEmpty()) {
+            return;
+        }
+        trackerTokens_.insert(tracker.url, token);
+    }
+    auto* runner = findChild<DockerRunner*>(QStringLiteral("trackerRunner"));
+    if (!runner) {
+        runner = new DockerRunner(this);
+        runner->setObjectName(QStringLiteral("trackerRunner"));
+    }
+    const QString curl = trustedClient(QStringLiteral("curl"), QProcessEnvironment::systemEnvironment(), {});
+    if (runner->busy() || curl.isEmpty()) {
+        return;
+    }
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QLatin1String(kTrackerTokenVariable), token);
+    environment.insert(QLatin1String(kTrackerUserVariable), tracker.user);
+    runner->setEnvironment(environment);
+    statusBar()->showMessage(tr("Loading issues from %1…").arg(tracker.url), kStatusMs);
+    runner->run({curl}, trackerCurlArguments(tracker), kMaxIssueOutput, kTaskTimeoutMs, true,
+                [this, tracker, root = projectRoot_](bool ok, const QByteArray& output) {
+        const auto tasks = ok ? parseTrackerIssues(tracker, output) : std::nullopt;
+        if (root != projectRoot_) {
+            return;
+        }
+        if (!tasks) {
+            trackerTokens_.remove(tracker.url);
+            statusBar()->showMessage(tr("The issue tracker did not answer. Check the URL and token."), kStatusMs);
+            return;
+        }
+        showTasks(*tasks);
+    });
 }
 
 }  // namespace je

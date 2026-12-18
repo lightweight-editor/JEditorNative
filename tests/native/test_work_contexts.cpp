@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QListWidget>
+#include <QProcess>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -123,6 +124,59 @@ private slots:
         QVERIFY(je::gitlabIssueArguments().contains("json"));
         const je::IssueTask longTask{7, QString(500, u'x'), QStringLiteral("https:/") + "/github.com/o/r/issues/7"};
         QCOMPARE(je::taskContextName(longTask).size(), je::kMaxContextName);
+    }
+
+    void trackerRequestsKeepTokensOutOfTheCommandLine() {
+        const je::IssueTracker jira{je::IssueTracker::Kind::Jira, "https:/" "/acme.atlassian.net/", "dev@example.invalid"};
+        const QStringList jiraArguments = je::trackerCurlArguments(jira);
+        QVERIFY(jiraArguments.contains("{{JE_TRACKER_USER}}:{{JE_TRACKER_TOKEN}}"));
+        QVERIFY(jiraArguments.last().startsWith("https:/" "/acme.atlassian.net/rest/api/3/search/jql?jql=assignee"));
+        const je::IssueTracker youtrack{je::IssueTracker::Kind::YouTrack, "https:/" "/yt.example.invalid", {}};
+        QVERIFY(je::trackerCurlArguments(youtrack).contains("Authorization: Bearer {{JE_TRACKER_TOKEN}}"));
+        for (const QString url : {"http:/" "/remote.example.invalid", "https:/" "/user:pw@x.example.invalid", "https:/" "/x.example.invalid?a=1", "ftp:/" "/x", ""}) {
+            QVERIFY2(!je::validTrackerUrl(url), qPrintable(url));
+        }
+        QVERIFY(je::validTrackerUrl("http:/" "/127.0.0.1:8080"));
+        const auto issues = je::parseTrackerIssues(jira, "{\"issues\":[{\"key\":\"PROJ-1\",\"fields\":{\"summary\":\"Fix\"}}]}");
+        QVERIFY(issues && issues->first().url == "https:/" "/acme.atlassian.net/browse/PROJ-1");
+        QCOMPARE(je::taskContextName(issues->first()), QString("PROJ-1 Fix"));
+        QVERIFY(!je::parseTrackerIssues(jira, "[]"));
+        QVERIFY(!je::parseTrackerIssues(youtrack, "{\"issues\":[]}"));
+    }
+
+    void openTaskListsJiraAndYouTrackIssuesThroughCurl() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !QFile::exists(python)) {
+            QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        QProcess fixture;
+        fixture.start(python, {QStringLiteral(JEDITOR_TRACKER_FIXTURE)});
+        QVERIFY(fixture.waitForReadyRead(15000));
+        const QString url = "http:/" "/127.0.0.1:" + QString::fromLatin1(fixture.readLine().trimmed());
+        QTemporaryDir dir;
+        je::MainWindow window;
+        window.startWith(QDir::cleanPath(dir.path()));
+        auto settings = je::openSettings();
+        const auto chooseIssue = [&](const char* kind, const char* variable, const char* token, const QString& expected) {
+            settings->setValue("tasks/tracker/kind", kind);
+            settings->setValue("tasks/tracker/url", url);
+            settings->setValue("tasks/tracker/user", QString(kind) == "jira" ? "dev@example.invalid" : "");
+            qputenv(variable, token);
+            actionFor(window, QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_N))->trigger();
+            QTRY_VERIFY_WITH_TIMEOUT(window.findChild<je::QuickOpenDialog*>(), 15000);
+            auto* popup = window.findChild<je::QuickOpenDialog*>();
+            auto* list = popup->findChild<QListWidget*>();
+            QTRY_COMPARE(list->count(), 1);
+            QVERIFY2(list->item(0)->text().contains(expected), qPrintable(list->item(0)->text()));
+            popup->reject();
+            QTRY_VERIFY(!window.findChild<je::QuickOpenDialog*>());
+            qunsetenv(variable);
+        };
+        chooseIssue("jira", "JIRA_API_TOKEN", "jira-token", "PROJ-12 Fix login");
+        chooseIssue("youtrack", "YOUTRACK_TOKEN", "yt-token", "YT-3 Crash on start");
+        settings->remove("tasks/tracker");
+        fixture.kill();
+        fixture.waitForFinished();
     }
 
     void loadingAContextKeepsUnsavedTabs() {
