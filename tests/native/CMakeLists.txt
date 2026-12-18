@@ -56,6 +56,7 @@ jeditor_add_test(test_deployment jeditor_ui)
 jeditor_add_test(test_learn jeditor_ui)
 jeditor_add_test(test_assistant jeditor_ui)
 jeditor_add_test(test_shared_text jeditor_core)
+jeditor_add_test(test_secure_channel jeditor_core)
 set_tests_properties(test_assistant PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config")
 jeditor_add_test(test_mcp jeditor_ui Qt6::Network)

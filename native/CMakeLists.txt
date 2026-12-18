@@ -27,6 +27,7 @@ add_library(jeditor_core STATIC
     core/McpProtocol.cpp
     core/ClaudeChat.cpp
     core/SharedText.cpp
+    core/SecureChannel.cpp
     core/ProcessStats.cpp
     core/ScratchFiles.cpp
     core/ProjectRoot.cpp
@@ -121,6 +122,10 @@ add_library(jeditor_core STATIC
 target_include_directories(jeditor_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(jeditor_core PUBLIC JEDITOR_VERSION="${PROJECT_VERSION}")
 target_link_libraries(jeditor_core PUBLIC Qt6::Core Qt6::Concurrent)
+if(WIN32)
+    # 共同編輯的 AES-GCM 用 Windows CNG / Shared editing's AES-GCM uses Windows CNG.
+    target_link_libraries(jeditor_core PRIVATE bcrypt)
+endif()
 
 # 把 Tree-sitter 的高亮查詢嵌進程式，執行時不必找檔案
 # Embed the Tree-sitter highlight query so nothing has to be found on disk at run time.
