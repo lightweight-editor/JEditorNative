@@ -18,6 +18,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QApplicationStatic>
 #include <QThreadPool>
 #include <QTimer>
 #include <QToolButton>
@@ -32,15 +33,18 @@ namespace je {
 namespace {
 
 // 關閉專案後仍要寫完已接受的分類。序列化讀寫也避免快速切回專案時載入舊版本。
+// 隨 QApplication 一起銷毀，不是在行程結束時：那時工作執行緒已被系統終止，QThreadPool 的解構會永遠等下去。
 // Finish accepted edits after closing a project. Serial reads and writes avoid loading an older version on reopen.
+// It is destroyed with QApplication, not at process exit: by then Windows has ended the worker threads and the
+// QThreadPool destructor would wait for them forever.
+struct ListPool final : QThreadPool {
+    ListPool() { setMaxThreadCount(1); }
+};
+
+Q_APPLICATION_STATIC(ListPool, listPoolInstance)
+
 QThreadPool* listPool() {
-    static QThreadPool pool;
-    static const bool configured = [] {
-        pool.setMaxThreadCount(1);
-        return true;
-    }();
-    Q_UNUSED(configured)
-    return &pool;
+    return listPoolInstance();
 }
 
 QString draftKey(const QString& root, const QString& list) {
