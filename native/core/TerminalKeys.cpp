@@ -155,7 +155,11 @@ QByteArray terminalKeyBytes(int key, Qt::KeyboardModifiers modifiers, const QStr
         return key == Qt::Key_Backtab || key == Qt::Key_Escape ? bytes : altPrefix + bytes;
     }
     // AltGr 在 Windows 上就是 Ctrl+Alt，有字就送字 / AltGr is Ctrl+Alt on Windows: send the text it produced.
-    const bool printable = !text.isEmpty() && text.at(0).isPrint();
+    // 以碼位判斷：表情符號等補充平面字元的第一個 UTF-16 單元是代理碼，本身不算可列印
+    // Judge by code point: an emoji's first UTF-16 unit is a surrogate, which alone is not printable.
+    const bool pair = text.size() > 1 && text.at(0).isHighSurrogate() && text.at(1).isLowSurrogate();
+    const char32_t first = text.isEmpty() ? 0 : pair ? QChar::surrogateToUcs4(text.at(0), text.at(1)) : text.at(0).unicode();
+    const bool printable = !text.isEmpty() && QChar::isPrint(first);
     if (control && !(alt && printable)) {
         const int character = controlCharacter(key);
         return character < 0 ? QByteArray() : altPrefix + QByteArray(1, static_cast<char>(character));

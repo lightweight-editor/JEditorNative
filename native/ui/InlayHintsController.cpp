@@ -3,6 +3,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/EditorLsp.h"
 #include "ui/Theme.h"
+#include "ui/UiMetrics.h"
 
 #include <QPainter>
 #include <QScrollBar>
@@ -16,8 +17,10 @@ namespace {
 constexpr int kRequestDelayMs = 300;
 // 可見範圍上下多要一點，捲一小段不必馬上再問 / A margin around the visible lines, so short scrolls need no new request.
 constexpr int kLineMargin = 20;
+// 以 16 像素行高設計，畫的時候經 scaled() 換算 / Designed at a 16-pixel line height and scaled when painting.
 constexpr int kHintGap = 12;
 constexpr int kHintPadding = 4;
+constexpr int kHintInset = 1;
 constexpr qreal kCornerRadius = 3.0;
 constexpr int kSmallerFont = 1;
 
@@ -104,6 +107,9 @@ void InlayHintsController::paint(QPainter& painter) const {
     painter.setFont(font);
     const QFontMetrics metrics(font);
     const int height = editor_->viewport()->height();
+    const int gap = scaled(kHintGap);
+    const int padding = scaled(kHintPadding);
+    const int inset = scaled(kHintInset);
     for (QTextBlock block = editor_->firstVisibleBlock(); block.isValid(); block = block.next()) {
         const QRectF bounds = editor_->blockBoundingGeometry(block).translated(editor_->contentOffset());
         if (bounds.top() > height) {
@@ -113,10 +119,10 @@ void InlayHintsController::paint(QPainter& painter) const {
         if (it == lineTexts_.cend() || !block.isVisible() || block.layout()->lineCount() == 0) {
             continue;
         }
-        const qreal x = bounds.left() + block.layout()->lineAt(0).naturalTextWidth() + kHintGap;
+        const qreal x = bounds.left() + block.layout()->lineAt(0).naturalTextWidth() + gap;
         const qreal y = bounds.top() + block.layout()->lineAt(0).position().y();
-        const QRectF box(x, y + 1, metrics.horizontalAdvance(it.value()) + 2 * kHintPadding,
-                         editor_->fontMetrics().height() - 2);
+        const QRectF box(x, y + inset, metrics.horizontalAdvance(it.value()) + 2 * padding,
+                         editor_->fontMetrics().height() - 2 * inset);
         painter.setPen(Qt::NoPen);
         painter.setBrush(theme.currentLine);
         painter.drawRoundedRect(box, kCornerRadius, kCornerRadius);

@@ -20,6 +20,9 @@ namespace je {
 
 namespace {
 
+// 以 16 像素行高設計的最小寬度 / The minimum width, designed for a 16-pixel line height.
+constexpr int kSourceDialogWidth = 410;
+
 class SourceDialog : public QDialog {
 public:
     SourceDialog(const DatabaseSource& source, QWidget* parent)
@@ -52,7 +55,7 @@ public:
         form->addRow(buttons);
         connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-        setMinimumWidth(scaled(410));
+        setMinimumWidth(scaled(kSourceDialogWidth));
     }
 
     DatabaseSource profile() const {

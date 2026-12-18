@@ -1,6 +1,7 @@
 #include "ui/DiagramPanel.h"
 
 #include "core/BackgroundTasks.h"
+#include "ui/UiMetrics.h"
 
 #include <QComboBox>
 #include <QDir>
@@ -45,6 +46,9 @@ constexpr int kMaxListedMembers = 12;
 // 匯出圖片用兩倍解析度，貼到文件時仍然清楚 / Export at twice the resolution so the picture stays sharp in documents.
 constexpr double kExportScale = 2.0;
 constexpr qsizetype kMaxExportPixels = 64LL * 1024 * 1024;
+// 上面的間距以這個行高設計；字型較大時等比放大，方塊才放得下文字而不被截斷。
+// The spacings above were designed for this line height; larger fonts enlarge them so boxes still fit their text.
+constexpr double kDesignLineHeight = 16.0;
 
 QFont boldFont(const QFont& font) {
     QFont bold = font;
@@ -55,10 +59,10 @@ QFont boldFont(const QFont& font) {
 // 從 to 往 from 方向畫箭頭：繼承是實線加空心三角形，相依（匯入）是虛線加開放箭頭，與 UML 相同
 // An arrow at to, pointing away from from. Inheritance is a solid line with a hollow triangle; a dependency
 // (import) is a dashed line with an open head, as in UML.
-void paintArrow(QPainter& painter, QPointF from, QPointF to, const QColor& fill, bool dependency) {
+void paintArrow(QPainter& painter, QPointF from, QPointF to, const QColor& fill, bool dependency, double size) {
     const double angle = std::atan2(from.y() - to.y(), from.x() - to.x());
-    const QPointF left = to + QPointF(std::cos(angle + kArrowSpread), std::sin(angle + kArrowSpread)) * kArrowSize;
-    const QPointF right = to + QPointF(std::cos(angle - kArrowSpread), std::sin(angle - kArrowSpread)) * kArrowSize;
+    const QPointF left = to + QPointF(std::cos(angle + kArrowSpread), std::sin(angle + kArrowSpread)) * size;
+    const QPointF right = to + QPointF(std::cos(angle - kArrowSpread), std::sin(angle - kArrowSpread)) * size;
     const QPen solid = painter.pen();
     if (dependency) {
         QPen dashed = solid;
@@ -75,7 +79,7 @@ void paintArrow(QPainter& painter, QPointF from, QPointF to, const QColor& fill,
     head.lineTo(left);
     head.lineTo(right);
     head.closeSubpath();
-    const QPointF base = to + QPointF(std::cos(angle), std::sin(angle)) * kArrowSize * std::cos(kArrowSpread);
+    const QPointF base = to + QPointF(std::cos(angle), std::sin(angle)) * size * std::cos(kArrowSpread);
     painter.drawLine(from, base);
     painter.fillPath(head, fill);
     painter.drawPath(head);
@@ -143,20 +147,26 @@ double DiagramCanvas::lineHeight() const {
     return std::max(QFontMetricsF(font()).lineSpacing(), QFontMetricsF(boldFont(font())).lineSpacing());
 }
 
+double DiagramCanvas::metric(double designPixels) const {
+    // 只放大不縮小：小字型時維持原本的版面 / Only enlarge, so small fonts keep the original layout.
+    return designPixels * std::max(1.0, QFontMetricsF(font()).height() / kDesignLineHeight);
+}
+
 // 名稱列，加上欄位與方法兩格（外部類別沒有）；空的格子仍留一點高度，像 UML 一樣看得出分隔
 // The name row plus the field and method compartments (none for external classes). An empty
 // compartment keeps a little height so the split stays visible, as in UML.
 QSizeF DiagramCanvas::boxSize(int id) const {
     const QFontMetricsF plain(font());
+    const double padding = metric(kPadding);
     double width = QFontMetricsF(boldFont(font())).horizontalAdvance(diagram_.classes.at(id).name);
-    double height = lineHeight() + 2 * kPadding;
+    double height = lineHeight() + 2 * padding;
     for (const QStringList& section : sectionsOf(id)) {
         for (const QString& line : section) {
             width = std::max(width, plain.horizontalAdvance(line));
         }
-        height += section.size() * lineHeight() + kPadding;
+        height += section.size() * lineHeight() + padding;
     }
-    return {std::clamp(width + 2 * kPadding, kMinBoxWidth, kMaxBoxWidth), height};
+    return {std::clamp(width + 2 * padding, metric(kMinBoxWidth), metric(kMaxBoxWidth)), height};
 }
 
 // 一層裡的一格：類別方塊，或跨層箭頭經過的中繼點（id 為 -1）
@@ -194,22 +204,25 @@ void DiagramCanvas::layoutBoxes() {
     routes_ = QList<QList<QPointF>>(diagram_.edges.size());
     QList<double> widths;
     double widest = 0;
+    const double gap = metric(kHorizontalGap);
     for (const auto& row : rows) {
         double width = 0;
         for (const auto& slot : row) {
             if (slot.id >= 0) {
                 boxes_[slot.id] = QRectF(QPointF(), boxSize(slot.id));
             }
-            width += (slot.id >= 0 ? boxes_[slot.id].width() : kWaypointWidth) + (width > 0 ? kHorizontalGap : 0);
+            width += (slot.id >= 0 ? boxes_[slot.id].width() : metric(kWaypointWidth)) + (width > 0 ? gap : 0);
         }
         widths.append(width);
         widest = std::max(widest, width);
     }
-    double y = kMargin;
+    const double margin = metric(kMargin);
+    const double vertical = metric(kVerticalGap);
+    double y = margin;
     for (int index = 0; index < rows.size(); ++index) {
-        y += placeRow(rows[index], kMargin + (widest - widths[index]) / 2, y) + kVerticalGap;
+        y += placeRow(rows[index], margin + (widest - widths[index]) / 2, y) + vertical;
     }
-    scene_ = QSizeF(widest + 2 * kMargin, std::max(kMargin * 2, y - kVerticalGap + kMargin));
+    scene_ = QSizeF(widest + 2 * margin, std::max(margin * 2, y - vertical + margin));
     setZoom(zoom_);
 }
 
@@ -218,14 +231,16 @@ void DiagramCanvas::layoutBoxes() {
 double DiagramCanvas::placeRow(const QList<DiagramSlot>& row, double x, double y) {
     double tallest = 0;
     QList<std::pair<int, double>> waypoints;
+    const double gap = metric(kHorizontalGap);
+    const double waypoint = metric(kWaypointWidth);
     for (const auto& slot : row) {
         if (slot.id >= 0) {
             boxes_[slot.id].moveTo(x, y);
             tallest = std::max(tallest, boxes_[slot.id].height());
-            x += boxes_[slot.id].width() + kHorizontalGap;
+            x += boxes_[slot.id].width() + gap;
         } else {
-            waypoints.append({slot.edge, x + kWaypointWidth / 2});
-            x += kWaypointWidth + kHorizontalGap;
+            waypoints.append({slot.edge, x + waypoint / 2});
+            x += waypoint + gap;
         }
     }
     for (const auto& [edge, center] : std::as_const(waypoints)) {
@@ -243,27 +258,28 @@ void DiagramCanvas::paintBox(QPainter& painter, int id) const {
     painter.setPen(QPen(palette().color(QPalette::Mid), 1, external ? Qt::DashLine : Qt::SolidLine));
     painter.setBrush(fill);
     painter.drawRect(box);
-    const double textWidth = box.width() - 2 * kPadding;
+    const double padding = metric(kPadding);
+    const double textWidth = box.width() - 2 * padding;
     const double height = lineHeight();
-    double y = box.top() + kPadding;
+    double y = box.top() + padding;
     painter.setPen(palette().color(QPalette::Text));
     painter.setFont(boldFont(font()));
-    painter.drawText(QRectF(box.left() + kPadding, y, textWidth, height), Qt::AlignHCenter | Qt::AlignVCenter,
+    painter.drawText(QRectF(box.left() + padding, y, textWidth, height), Qt::AlignHCenter | Qt::AlignVCenter,
                      QFontMetricsF(painter.font()).elidedText(entry.name, Qt::ElideRight, textWidth));
     painter.setFont(font());
     const QFontMetricsF plain(font());
-    y += height + kPadding;
+    y += height + padding;
     for (const QStringList& section : sectionsOf(id)) {
         painter.setPen(palette().color(QPalette::Mid));
         painter.drawLine(QPointF(box.left(), y), QPointF(box.right(), y));
         painter.setPen(palette().color(QPalette::Text));
-        y += kPadding / 2;
+        y += padding / 2;
         for (const QString& line : section) {
-            painter.drawText(QRectF(box.left() + kPadding, y, textWidth, height), Qt::AlignLeft | Qt::AlignVCenter,
+            painter.drawText(QRectF(box.left() + padding, y, textWidth, height), Qt::AlignLeft | Qt::AlignVCenter,
                              plain.elidedText(line, Qt::ElideRight, textWidth));
             y += height;
         }
-        y += kPadding / 2;
+        y += padding / 2;
     }
 }
 
@@ -276,12 +292,14 @@ void DiagramCanvas::paintEdge(QPainter& painter, int edge) const {
     const QRectF to = boxes_.at(parent);
     const bool dependency = diagram_.kind == ClassDiagram::Kind::Modules;
     const QColor fill = palette().color(QPalette::Base);
+    const double arrow = metric(kArrowSize);
     if (from.top() <= to.bottom()) {
         // 循環（例如互相匯入）時箭頭往下；往右錯開，才不會和反方向的箭頭疊在一起
         // In a cycle, such as mutual imports, the arrow points down. It is shifted right so it never
         // overlaps the arrow going the other way.
-        paintArrow(painter, QPointF(from.center().x() + kBackEdgeOffset, from.bottom()),
-                   QPointF(to.center().x() + kBackEdgeOffset, to.top()), fill, dependency);
+        const double offset = metric(kBackEdgeOffset);
+        paintArrow(painter, QPointF(from.center().x() + offset, from.bottom()),
+                   QPointF(to.center().x() + offset, to.top()), fill, dependency, arrow);
         return;
     }
     QList<QPointF> points{QPointF(from.center().x(), from.top())};
@@ -297,7 +315,7 @@ void DiagramCanvas::paintEdge(QPainter& painter, int edge) const {
         painter.drawLine(points[i], points[i + 1]);
     }
     painter.setPen(solid);
-    paintArrow(painter, points.last(), QPointF(to.center().x(), to.bottom()), fill, dependency);
+    paintArrow(painter, points.last(), QPointF(to.center().x(), to.bottom()), fill, dependency, arrow);
 }
 
 void DiagramCanvas::paintScene(QPainter& painter) const {
@@ -346,7 +364,7 @@ DiagramPanel::DiagramPanel(QWidget* parent)
     : QWidget(parent), kind_(new QComboBox(this)), scope_(new QComboBox(this)), summary_(new QLabel(this)), scroll_(new QScrollArea(this)),
       canvas_(new DiagramCanvas) {
     auto* bar = new QHBoxLayout;
-    bar->setContentsMargins(4, 2, 4, 2);
+    bar->setContentsMargins(toolBarMargins());
     kind_->addItems({tr("Classes"), tr("Module imports")});
     scope_->addItems({tr("Current file"), tr("Current folder")});
     bar->addWidget(kind_);

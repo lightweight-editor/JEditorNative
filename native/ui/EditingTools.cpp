@@ -14,6 +14,7 @@
 #include "ui/SnippetController.h"
 #include "ui/TextActions.h"
 #include "ui/Theme.h"
+#include "ui/UiMetrics.h"
 #include "ui/UsageHighlighter.h"
 
 #include <QApplication>
@@ -380,7 +381,7 @@ void EditingTools::addNavigateMenuActions(QMenu* navigate) {
 void EditingTools::connectBookmarks(CodeEditor* editor) {
     editor->addGutterPainter([this, editor](QPainter& painter, int line, const QRect& cell) {
         if (bookmarks_->contains(editor->filePath(), line)) {
-            painter.fillRect(QRect(cell.left(), cell.top(), kBookmarkBarWidth, cell.height()), currentTheme().accent);
+            painter.fillRect(QRect(cell.left(), cell.top(), scaled(kBookmarkBarWidth), cell.height()), currentTheme().accent);
         }
     });
     connect(bookmarks_, &BreakpointStore::changed, editor, [editor](const QString& path) {

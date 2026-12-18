@@ -4,6 +4,7 @@
 #include "syntax/SyntaxTree.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditorLsp.h"
+#include "ui/UiMetrics.h"
 
 #include <QAbstractItemModel>
 #include <QHBoxLayout>
@@ -27,6 +28,12 @@ constexpr int kRefreshDelayMs = 600;
 // 圖示畫成 64 像素，放大的介面與高 DPI 螢幕上縮小顯示仍然清楚
 // Icons are drawn at 64 pixels, so they stay sharp when shrunk on a scaled UI or a high-DPI screen.
 constexpr int kIconSize = 64;
+// 圓與圖示邊緣留的空隙、字母的高度，都是圖示邊長的比例，所以圖示縮放時一起縮放
+// The disc's inset and the letter's height are fractions of the icon side, so they scale with the icon.
+constexpr int kDiscInset = kIconSize / 16;
+constexpr int kLetterPixels = kIconSize * 2 / 3;
+// LSP 的 SymbolKind 從 1（File）到 26（TypeParameter）/ LSP SymbolKind runs from 1 (File) to 26 (TypeParameter).
+constexpr int kLastSymbolKind = 26;
 constexpr int kAutoExpandLimit = 2000;
 constexpr int kInitialDelayMs = 30;
 constexpr int kKindClass = 5;
@@ -38,7 +45,7 @@ constexpr int kKindConstant = 14;
 // 像 PyCharm 的符號圖示：有顏色的圓，裡面是種類的字母；同一種只畫一次
 // Symbol icons in PyCharm's manner: a coloured disc with the kind's letter, drawn once per kind.
 QIcon kindIcon(int kind) {
-    if (kind < 1 || kind > 26) {
+    if (kind < 1 || kind > kLastSymbolKind) {
         kind = 0;
     }
     static QHash<int, QIcon> cache;
@@ -63,11 +70,11 @@ QIcon kindIcon(int kind) {
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
     painter.setBrush(badge.colour);
-    painter.drawEllipse(pixmap.rect().adjusted(kIconSize / 16, kIconSize / 16, -kIconSize / 16, -kIconSize / 16));
+    painter.drawEllipse(pixmap.rect().adjusted(kDiscInset, kDiscInset, -kDiscInset, -kDiscInset));
     painter.setPen(Qt::white);
     QFont font = painter.font();
     font.setBold(true);
-    font.setPixelSize(kIconSize * 2 / 3);
+    font.setPixelSize(kLetterPixels);
     painter.setFont(font);
     painter.drawText(pixmap.rect(), Qt::AlignCenter, QString(badge.letter));
     painter.end();
@@ -144,7 +151,7 @@ StructurePanel::StructurePanel(QWidget* parent)
       timer_(new QTimer(this)) {
     tree_->setModel(model_);
     auto* bar = new QHBoxLayout;
-    bar->setContentsMargins(4, 2, 4, 2);
+    bar->setContentsMargins(toolBarMargins());
     followButton_->setText(tr("Follow Caret"));
     followButton_->setCheckable(true);
     followButton_->setChecked(true);

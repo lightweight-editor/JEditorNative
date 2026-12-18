@@ -54,10 +54,10 @@ struct RemoteResult {
 /// Workers browse and transfer files. For scripts, prepare the command for Run to own I/O and cancellation.
 QFuture<RemoteResult> startRemoteRequest(RemoteRequest request);
 
-/// 在 SSH 主機上執行語言伺服器的指令：遠端的轉接程式找 basedpyright、pyright 或 pylsp，並在本機鏡像與遠端資料夾
-/// 之間轉換路徑。
-/// The command that runs a language server on the SSH host. The remote relay finds basedpyright, pyright or pylsp
-/// and maps paths between the local mirror and the remote folder.
+/// 在 SSH 主機上執行語言伺服器的指令：遠端的轉接程式依序找 basedpyright、pyright、pylsp 或 jedi-language-server，
+/// 並在本機鏡像與遠端資料夾之間轉換路徑。
+/// The command that runs a language server on the SSH host. The remote relay finds basedpyright, pyright, pylsp or
+/// jedi-language-server, in that order, and maps paths between the local mirror and the remote folder.
 QStringList remoteLanguageServerCommand(const RemoteHost& host, QString* error);
 
 /// 在 PATH 的絕對目錄中找 ssh 或 docker 這類用戶端，略過相對項目與專案內的檔案，避免專案裡的同名程式攔截。

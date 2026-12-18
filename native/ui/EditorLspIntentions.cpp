@@ -18,10 +18,17 @@ constexpr int kTriggerInvoked = 1;
 
 }  // namespace
 
+LinterLsp* EditorLsp::linter() const {
+    // 檢查伺服器只掛在主要編輯器上；分割檢視是同一份文件，借用它的
+    // The linter hangs off the primary editor only; a split view shows the same document and borrows it.
+    const CodeEditor* owner = editor_->isSecondaryView() ? editor_->primaryEditor() : editor_;
+    return owner != nullptr ? owner->findChild<LinterLsp*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+}
+
 bool EditorLsp::requestCodeActions(std::function<void(const QList<CodeActionEntry>&)> handler) {
-    LinterLsp* linter = editor_->findChild<LinterLsp*>(QString(), Qt::FindDirectChildrenOnly);
+    LinterLsp* link = linter();
     const bool primary = ready() && client_->supports("codeActionProvider");
-    const bool secondary = linter != nullptr && linter->isReady();
+    const bool secondary = link != nullptr && link->isReady();
     if (!primary && !secondary) {
         return false;
     }
@@ -38,7 +45,7 @@ bool EditorLsp::requestCodeActions(std::function<void(const QList<CodeActionEntr
     }
     // 主要伺服器的修正在前，檢查伺服器（ruff）的接在後面並標上來源
     // The primary server's fixes first, then the linter's (ruff), marked with where they came from.
-    const QPointer<LinterLsp> guard(linter);
+    const QPointer<LinterLsp> guard(link);
     auto withLinter = [guard, range, diagnostics, handler = std::move(handler)](QList<CodeActionEntry> actions) {
         if (guard == nullptr || !guard->isReady()) {
             handler(actions);

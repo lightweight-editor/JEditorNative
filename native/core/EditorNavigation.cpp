@@ -96,6 +96,11 @@ QStringList subjectFileCandidates(const QString& root, const QString& path) {
 }
 
 int matchingBracketPosition(const QString& text, int position) {
+    // 游標位置來自另一份文件快照時可能超出範圍，索引前先擋下。
+    // A caret from a stale snapshot can lie outside the text; reject it before indexing.
+    if (position < 0 || position > text.size()) {
+        return -1;
+    }
     int at = -1;
     if (position < text.size() && (kOpening.contains(text[position]) || kClosing.contains(text[position]))) {
         at = position;

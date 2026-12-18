@@ -229,6 +229,11 @@ void MainWindow::closeProject() {
     // 關掉專案就停掉它的語言伺服器，不留在背景吃記憶體 / Closing a project stops its language servers.
     lsp_->setProjectRoot(QString());
     projectRoot_.clear();
+    // 關掉的專案的執行設定不能留著：Shift+F10 會在沒有專案時執行它們
+    // The closed project's run configurations must go, or Shift+F10 would run them with no project open.
+    runConfigs_.clear();
+    selectedRun_.clear();
+    refreshRunSelector();
     fileIndex_->rebuild({});
     showWelcome();
 }

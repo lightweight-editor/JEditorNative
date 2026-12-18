@@ -46,6 +46,8 @@ private:
     QList<QStringList> sectionsOf(int id) const;
     QSizeF boxSize(int id) const;
     double lineHeight() const;
+    /// 以 16 像素行高設計的間距，依畫布字型放大 / A spacing designed for a 16-pixel line, enlarged with the canvas font.
+    double metric(double designPixels) const;
 
     ClassDiagram diagram_;
     QList<QRectF> boxes_;

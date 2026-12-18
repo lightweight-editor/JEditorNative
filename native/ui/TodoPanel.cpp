@@ -3,6 +3,7 @@
 #include "core/FileIndex.h"
 #include "core/TodoScan.h"
 #include "ui/LocationsPanel.h"
+#include "ui/UiMetrics.h"
 
 #include <QComboBox>
 #include <QDir>
@@ -17,7 +18,7 @@ TodoPanel::TodoPanel(FileIndex* index, QWidget* parent)
     : QWidget(parent), index_(index), search_(new ProjectSearch(this)), results_(new LocationsPanel(this)),
       summary_(new QLabel(this)), scope_(new QComboBox(this)) {
     auto* bar = new QHBoxLayout;
-    bar->setContentsMargins(4, 2, 4, 2);
+    bar->setContentsMargins(toolBarMargins());
     auto* refreshButton = new QToolButton(this);
     refreshButton->setText(tr("Refresh"));
     scope_->addItems({tr("Project"), tr("Sources"), tr("Tests")});

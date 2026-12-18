@@ -2,6 +2,7 @@
 
 #include "core/BackgroundTasks.h"
 #include "ui/Theme.h"
+#include "ui/UiMetrics.h"
 
 #include <QFutureWatcher>
 #include <QKeyEvent>
@@ -20,8 +21,15 @@ namespace je {
 namespace {
 
 using Kind = ChartView::Kind;
+// 留白、刻度寬與點選半徑以 16 像素行高設計，依繪圖字型換算，大字型時圖表跟著放大。
+// Padding, tick width and hit radius are designed for a 16-pixel line and follow the drawing font, so
+// the chart grows with larger fonts.
+constexpr double kDesignLineHeight = 16.0;
 constexpr int kPadding = 8;
 constexpr int kMinPlotWidth = 120;
+constexpr int kMinPlotHeight = 90;
+// 繪製時至少要有幾行寬，否則只畫背景 / The plot needs at least this many lines of width, or only the background is drawn.
+constexpr int kMinPlotLines = 4;
 constexpr int kHitRadius = 16;
 constexpr int kExportWidth = 1200;
 constexpr int kExportHeight = 640;
@@ -64,6 +72,11 @@ Colours colours(const QPalette& palette) {
     return {palette.base().color(), palette.text().color(), currentTheme().accent, grid};
 }
 
+// 只放大不縮小：小字型時維持原本的版面 / Only enlarge, so small fonts keep the original layout.
+double fontScale(int lineHeight) {
+    return std::max(1.0, lineHeight / kDesignLineHeight);
+}
+
 QString valueText(double value) {
     constexpr int kDigits = 6;
     return QString::number(value, 'g', kDigits);
@@ -78,11 +91,12 @@ class Drawing {
 public:
     Drawing(QPainter& painter, const ChartSeries& series, Kind kind, Colours palette, int selected)
         : p_(painter), series_(series), kind_(kind), colours_(std::move(palette)), selected_(selected),
-          bounds_(p_.viewport()), line_(p_.fontMetrics().height() + kPadding), count_(static_cast<int>(series.points.size())) {}
+          bounds_(p_.viewport()), scale_(fontScale(p_.fontMetrics().height())), padding_(kPadding * scale_),
+          line_(p_.fontMetrics().height() + padding_), count_(static_cast<int>(series.points.size())) {}
 
     QList<QPointF> render() {
         p_.fillRect(bounds_, colours_.background);
-        if (!count_ || bounds_.width() < kMinPlotWidth || bounds_.height() < 2 * line_) {
+        if (!count_ || bounds_.width() < kMinPlotLines * line_ || bounds_.height() < 2 * line_) {
             return {};
         }
         header();
@@ -110,7 +124,7 @@ private:
     }
 
     void header() {
-        const QRectF area(kPadding, 0, bounds_.width() - 2 * kPadding, line_);
+        const QRectF area(padding_, 0, bounds_.width() - 2 * padding_, line_);
         if (selected_ >= 0 && selected_ < count_) {
             text(area, pointText(series_, series_.points[selected_]));
         } else {
@@ -124,7 +138,7 @@ private:
         constexpr double kLabelShare = 0.42;
         const auto labelWidth = bounds_.width() * kLabelShare;
         const auto valueWidth = std::min(bounds_.width() / 4, 1.0 * p_.fontMetrics().horizontalAdvance("000.00000"));
-        const auto barWidth = std::max(1., bounds_.width() - labelWidth - valueWidth - 3 * kPadding);
+        const auto barWidth = std::max(1., bounds_.width() - labelWidth - valueWidth - 3 * padding_);
         const auto rowHeight = std::max(line_, (bounds_.height() - line_) / count_);
         double maximum = 0;
         for (const auto& point : series_.points) {
@@ -141,8 +155,8 @@ private:
             if (selected_ == i) {
                 p_.fillRect(QRectF(0, top, bounds_.width(), rowHeight), colours_.grid);
             }
-            text({kPadding, top, labelWidth - 2 * kPadding, rowHeight}, point.label);
-            text({bounds_.width() - valueWidth - kPadding, top, valueWidth, rowHeight}, valueText(point.y), Qt::AlignRight);
+            text({padding_, top, labelWidth - 2 * padding_, rowHeight}, point.label);
+            text({bounds_.width() - valueWidth - padding_, top, valueWidth, rowHeight}, valueText(point.y), Qt::AlignRight);
             p_.fillRect(QRectF(labelWidth, top + rowHeight / 4, width, rowHeight / 2), colours_.accent);
             anchors.append({labelWidth + width, top + rowHeight / 2});
         }
@@ -152,30 +166,30 @@ private:
     QRectF axes(Scale x, Scale y) {
         constexpr int kMaxTicks = 5;
         constexpr int kTickWidth = 90;
-        const double height = bounds_.height() - 2 * line_ - kPadding;
+        const double height = bounds_.height() - 2 * line_ - padding_;
         const int horizontal = std::clamp(static_cast<int>(height / (line_ * 1.5)), 1, kMaxTicks);
         double labels = 0;
         for (int i = 0; i <= horizontal; ++i) {
             const auto value = std::lerp(y.low, y.high, static_cast<double>(i) / horizontal);
-            labels = std::max(labels, p_.fontMetrics().horizontalAdvance(valueText(value)) + kPadding * 2.);
+            labels = std::max(labels, p_.fontMetrics().horizontalAdvance(valueText(value)) + padding_ * 2.);
         }
         const auto margin = std::min(bounds_.width() / 3, labels);
-        const auto right = std::min(bounds_.width() / 8, kPadding + p_.fontMetrics().horizontalAdvance(valueText(x.high)) / 2.);
-        const auto area = bounds_.adjusted(margin, line_ + kPadding, -right, -line_);
+        const auto right = std::min(bounds_.width() / 8, padding_ + p_.fontMetrics().horizontalAdvance(valueText(x.high)) / 2.);
+        const auto area = bounds_.adjusted(margin, line_ + padding_, -right, -line_);
         for (int i = 0; i <= horizontal; ++i) {
             const double part = static_cast<double>(i) / horizontal;
             if (y.low == y.high && i > 0) {
                 break;
             }
             const double top = y.low == y.high ? area.center().y() : area.bottom() - area.height() * part;
-            text({0, top - line_ / 2, margin - kPadding, line_}, valueText(std::lerp(y.low, y.high, part)), Qt::AlignRight);
+            text({0, top - line_ / 2, margin - padding_, line_}, valueText(std::lerp(y.low, y.high, part)), Qt::AlignRight);
             p_.setPen(colours_.grid);
             p_.drawLine(QPointF(area.left(), top), QPointF(area.right(), top));
         }
-        const int ticks = std::clamp(static_cast<int>(area.width() / kTickWidth), 1, kMaxTicks);
+        const int ticks = std::clamp(static_cast<int>(area.width() / (kTickWidth * scale_)), 1, kMaxTicks);
         const bool ordinal = kind_ == Kind::Bars || series_.categorical;
         const int intervals = !ordinal && x.low == x.high ? 0 : std::min(ticks, count_ - 1);
-        const double maxWidth = area.width() / std::max(1, intervals) - kPadding;
+        const double maxWidth = area.width() / std::max(1, intervals) - padding_;
         for (int i = 0; i <= intervals; ++i) {
             const double part = intervals ? static_cast<double>(i) / intervals : 0.5;
             const int index = qRound(part * (count_ - 1));
@@ -227,13 +241,13 @@ private:
             for (int i = 0; i < count_; ++i) {
                 const bool isolated = (i == 0 || series_.points[i].gap) && (i + 1 == count_ || series_.points[i + 1].gap);
                 if (kind_ == Kind::Scatter || count_ < kMarkerLimit || isolated) {
-                    p_.drawEllipse(anchors[i], kRadius, kRadius);
+                    p_.drawEllipse(anchors[i], kRadius * scale_, kRadius * scale_);
                 }
             }
         }
         if (selected_ >= 0 && selected_ < count_) {
             p_.setPen(QPen(colours_.text, 2));
-            p_.drawEllipse(anchors[selected_], 2 * kRadius, 2 * kRadius);
+            p_.drawEllipse(anchors[selected_], 2 * kRadius * scale_, 2 * kRadius * scale_);
         }
         return anchors;
     }
@@ -244,6 +258,8 @@ private:
     Colours colours_;
     int selected_;
     QRectF bounds_;
+    double scale_;
+    double padding_;
     double line_;
     int count_;
 };
@@ -269,7 +285,7 @@ ChartView::ChartView(QWidget* parent) : QWidget(parent) {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    setMinimumSize(kMinPlotWidth, 90);
+    setMinimumSize(scaled(kMinPlotWidth), scaled(kMinPlotHeight));
 }
 
 void ChartView::setSeries(ChartSeries series) {
@@ -303,7 +319,7 @@ void ChartView::select(int point) {
 
 int ChartView::nearest(const QPointF& position) const {
     int best = -1;
-    double limit = kHitRadius;
+    double limit = kHitRadius * fontScale(fontMetrics().height());
     for (int i = 0; i < anchors_.size(); ++i) {
         const auto delta = position - anchors_[i];
         const auto distance = kind_ == Kind::Ranked ? std::abs(delta.y())

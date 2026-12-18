@@ -22,8 +22,9 @@ QString nodeText(const QString& source, TSNode node) {
     return source.mid(start, end - start);
 }
 
+// 空節點讀型別會讀到空指標而當掉，一律當成不符 / A null node's type read dereferences null, so it never matches.
 bool isType(TSNode node, const char* type) {
-    return std::strcmp(ts_node_type(node), type) == 0;
+    return !ts_node_is_null(node) && std::strcmp(ts_node_type(node), type) == 0;
 }
 
 TreePointer parse(const QString& source) {
@@ -46,7 +47,8 @@ QString callArgument(const QString& source, TSNode parameter, bool& keywordOnly)
         keywordOnly = keywordOnly || isType(parameter, "list_splat_pattern");
         return nodeText(source, parameter);
     }
-    if (isType(parameter, "positional_separator")) {
+    // 參數清單裡的註解也是具名節點，不是參數 / Comments inside the parameter list are named nodes too, not parameters.
+    if (isType(parameter, "positional_separator") || isType(parameter, "comment")) {
         return {};
     }
     TSNode name = ts_node_child_by_field_name(parameter, "name", 4);
@@ -58,7 +60,7 @@ QString callArgument(const QString& source, TSNode parameter, bool& keywordOnly)
         return nodeText(source, name);
     }
     const QString text = nodeText(source, name);
-    return keywordOnly ? text + u'=' + text : text;
+    return keywordOnly && !text.isEmpty() ? text + u'=' + text : text;
 }
 
 MethodInfo readMethod(const QString& source, TSNode function, const QStringList& decorators) {
@@ -66,7 +68,9 @@ MethodInfo readMethod(const QString& source, TSNode function, const QStringList&
     method.name = nodeText(source, ts_node_child_by_field_name(function, "name", 4));
     method.isAsync = nodeText(source, function).startsWith(QStringLiteral("async"));
     const TSNode parameters = ts_node_child_by_field_name(function, "parameters", 10);
-    method.parameters = nodeText(source, parameters).mid(1).chopped(1);
+    // 語法錯誤時參數可能是長度 0 的補位節點，chopped 不能超過長度 / A syntax error can leave an empty placeholder node.
+    const QString parameterText = nodeText(source, parameters);
+    method.parameters = parameterText.size() >= 2 ? parameterText.mid(1).chopped(1) : QString();
     const TSNode returns = ts_node_child_by_field_name(function, "return_type", 11);
     method.returnType = ts_node_is_null(returns) ? QString() : nodeText(source, returns);
     method.decorators = decorators;
@@ -75,7 +79,8 @@ MethodInfo readMethod(const QString& source, TSNode function, const QStringList&
     QStringList arguments;
     bool keywordOnly = false;
     const bool isStatic = decorators.contains(QStringLiteral("staticmethod"));
-    for (std::uint32_t i = isStatic ? 0 : 1; i < ts_node_named_child_count(parameters); ++i) {
+    const std::uint32_t parameterCount = ts_node_is_null(parameters) ? 0 : ts_node_named_child_count(parameters);
+    for (std::uint32_t i = isStatic ? 0 : 1; i < parameterCount; ++i) {
         const QString argument = callArgument(source, ts_node_named_child(parameters, i), keywordOnly);
         if (!argument.isEmpty()) {
             arguments.append(argument);

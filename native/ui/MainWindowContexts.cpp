@@ -102,7 +102,8 @@ void MainWindow::flushContextTime() {
     if (activeContext_.isEmpty() || projectRoot_.isEmpty() || !contextClock_.isValid()) {
         return;
     }
-    const qint64 seconds = contextClock_.restart() / 1000;
+    constexpr qint64 kMillisecondsPerSecond = 1000;
+    const qint64 seconds = contextClock_.restart() / kMillisecondsPerSecond;
     if (seconds > 0) {
         storeContexts(projectRoot_, withTimeSpent(storedContexts(projectRoot_), activeContext_, seconds));
     }
@@ -347,7 +348,9 @@ void MainWindow::configureTracker() {
     form->addRow(tr("Tracker:"), kind);
     form->addRow(tr("Server URL:"), url);
     form->addRow(tr("User:"), user);
-    form->addRow(new QLabel(tr("Tokens come from JIRA_API_TOKEN or YOUTRACK_TOKEN, or are asked once per session and never saved."), &dialog));
+    auto* note = new QLabel(tr("Tokens come from JIRA_API_TOKEN or YOUTRACK_TOKEN, or are asked once per session and never saved."), &dialog);
+    note->setWordWrap(true);
+    form->addRow(note);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
@@ -387,7 +390,9 @@ void MainWindow::queryTracker(const IssueTracker& tracker) {
         runner = new DockerRunner(this);
         runner->setObjectName(QStringLiteral("trackerRunner"));
     }
-    const QString curl = trustedClient(QStringLiteral("curl"), QProcessEnvironment::systemEnvironment(), {});
+    // 目前目錄就是專案：和 gh、glab 一樣不接受專案裡的同名程式 / The current directory is the project: as for gh and glab,
+    // a same-named program inside the project is never used.
+    const QString curl = trustedClient(QStringLiteral("curl"), QProcessEnvironment::systemEnvironment(), projectRoot_);
     if (runner->busy() || curl.isEmpty()) {
         return;
     }

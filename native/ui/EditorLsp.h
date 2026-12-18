@@ -17,6 +17,7 @@ class QTimer;
 namespace je {
 
 class CodeEditor;
+class LinterLsp;
 class LspClient;
 class LspManager;
 class SignatureHelpPopup;
@@ -118,6 +119,8 @@ private:
     void onSaved(const QString& path);
     void onHover(int position, const QPoint& globalPos);
     bool ready() const;
+    /// 這份文件的檢查伺服器連結；分割檢視用主要編輯器的 / The document's linter link; a split view uses the primary's.
+    LinterLsp* linter() const;
     QJsonObject documentId() const;
     QJsonObject positionParams(int position) const;
 

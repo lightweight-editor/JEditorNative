@@ -6,6 +6,16 @@
 
 namespace je {
 
+namespace {
+
+// 輪詢間隔決定取消多快生效；讀取逾時避免卡住的 git（例如網路磁碟）永遠佔住讀取通道。
+// The poll interval bounds how fast cancellation lands; the read timeout keeps a stuck git (a network
+// drive, say) from holding the read lane forever.
+constexpr int kPollMs = 100;
+constexpr qint64 kReadTimeoutMs = 90000;
+
+}  // namespace
+
 GitOutput runGitWorker(const GitContext& context, const QStringList& arguments, const QByteArray& input, int maxBytes) {
     if (context.cancelled && context.cancelled->load()) {
         return {};
@@ -24,10 +34,10 @@ GitOutput runGitWorker(const GitContext& context, const QStringList& arguments, 
     QByteArray output;
     QByteArray error;
     do {
-        process.waitForFinished(100);
+        process.waitForFinished(kPollMs);
         output += process.readAllStandardOutput();
         error += process.readAllStandardError();
-        if (readOnly && ((context.cancelled && context.cancelled->load()) || timer.hasExpired(90000))) {
+        if (readOnly && ((context.cancelled && context.cancelled->load()) || timer.hasExpired(kReadTimeoutMs))) {
             process.kill();
             process.waitForFinished();
             return {false, {}, QCoreApplication::translate("GitWorker", "Git read cancelled or timed out.")};

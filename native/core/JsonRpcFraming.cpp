@@ -9,6 +9,9 @@ namespace {
 
 constexpr QByteArrayView kHeaderEnd = "\r\n\r\n";
 constexpr QByteArrayView kContentLength = "content-length";
+// 標頭只有幾行；超過這個大小仍找不到結尾就是垃圾輸出。
+// A header is a few lines; this much data without its terminator is garbage output.
+constexpr qsizetype kMaxHeaderSize = 64 * 1024;
 
 // 標頭裡的 Content-Length，沒有或不合法時回傳 -1
 // The Content-Length in a header block, or -1 when it is missing or invalid.
@@ -42,6 +45,13 @@ std::optional<QByteArray> MessageFramer::next() {
     while (true) {
         const qsizetype headerEnd = buffer_.indexOf(kHeaderEnd);
         if (headerEnd < 0) {
+            // 伺服器在 stdout 印出沒有空行的雜訊時，緩衝區不可無限成長；保留可能是結尾前半的最後幾個位元組。
+            // Noise on stdout without a blank line must not grow the buffer forever. Keep the last bytes in case
+            // they begin a terminator.
+            if (buffer_.size() > kMaxHeaderSize) {
+                ++malformed_;
+                buffer_.remove(0, buffer_.size() - (kHeaderEnd.size() - 1));
+            }
             return std::nullopt;
         }
         const qsizetype length = contentLength(QByteArrayView(buffer_).first(headerEnd));

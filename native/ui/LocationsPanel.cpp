@@ -1,5 +1,7 @@
 #include "ui/LocationsPanel.h"
 
+#include "ui/UiMetrics.h"
+
 #include <QAction>
 #include <QDir>
 #include <QKeyEvent>
@@ -18,6 +20,8 @@ constexpr int kIndexRole = Qt::UserRole + 1;
 constexpr int kMaxPreview = 204;
 constexpr int kExpandLimit = 50;
 constexpr int kBatchSize = 128;
+// 以 16 像素行高設計的邊距 / A margin designed at a 16-pixel line height.
+constexpr int kDesignMargin = 4;
 
 }  // namespace
 
@@ -27,7 +31,8 @@ LocationsPanel::LocationsPanel(QWidget* parent)
     render_->setSingleShot(true);
     connect(render_, &QTimer::timeout, this, &LocationsPanel::renderBatch);
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(4, 4, 4, 4);
+    const int margin = scaled(kDesignMargin);
+    layout->setContentsMargins(margin, margin, margin, margin);
     header_->addWidget(title_, 1);
     layout->addLayout(header_);
     layout->addWidget(tree_);

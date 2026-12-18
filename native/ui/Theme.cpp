@@ -31,6 +31,11 @@ constexpr int kDefaultEditorPointSize = 13;
 constexpr int kDefaultUiPointSize = 11;
 constexpr int kMinimumPointSize = 6;
 constexpr int kMaximumPointSize = 72;
+// Feather 主題的按鈕與立體邊框色，由主題底色推不出來 / Feather's button and bevel colours, not derivable from its base colours.
+constexpr quint32 kFeatherButton = 0x223247;
+constexpr quint32 kFeatherMid = 0x35485f;
+constexpr quint32 kFeatherLight = 0x435a72;
+constexpr quint32 kFeatherDark = 0x0c131d;
 
 QColor rgb(quint32 value) {
     return QColor::fromRgb(static_cast<QRgb>(value));
@@ -428,10 +433,10 @@ void applyApplicationTheme(QApplication& app, const Theme& theme) {
     palette.setColor(QPalette::Disabled, QPalette::WindowText, theme.mutedForeground);
     palette.setColor(QPalette::Disabled, QPalette::ButtonText, theme.mutedForeground);
     if (theme.accent == rgb(ThemeManager::kFeatherAccent)) {
-        palette.setColor(QPalette::Button, rgb(0x223247));
-        palette.setColor(QPalette::Mid, rgb(0x35485f));
-        palette.setColor(QPalette::Light, rgb(0x435a72));
-        palette.setColor(QPalette::Dark, rgb(0x0c131d));
+        palette.setColor(QPalette::Button, rgb(kFeatherButton));
+        palette.setColor(QPalette::Mid, rgb(kFeatherMid));
+        palette.setColor(QPalette::Light, rgb(kFeatherLight));
+        palette.setColor(QPalette::Dark, rgb(kFeatherDark));
     }
     app.setPalette(palette);
 }

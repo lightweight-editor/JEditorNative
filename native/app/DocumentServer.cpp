@@ -16,19 +16,34 @@
 
 namespace {
 
+// 結果數量上限，病態的大文件也不會產生過大的回覆 / Result limits, so a pathological document cannot produce a huge reply.
+constexpr qsizetype kMaxSymbols = 4096;
+constexpr qsizetype kMaxFolds = 4096;
+constexpr qsizetype kMaxCompletions = 256;
+constexpr int kReadChunk = 16384;
+// LSP 規格裡的列舉值 / Enumeration values from the LSP specification.
+constexpr int kSeverityError = 1;
+constexpr int kSeverityWarning = 2;
+constexpr int kSymbolProperty = 7;
+constexpr int kSymbolString = 15;
+constexpr int kCompletionValue = 12;
+constexpr int kCompletionReference = 18;
+constexpr int kSyncFull = 1;
+constexpr int kMethodNotFound = -32601;
+
 struct Analysis {
     QJsonArray diagnostics;
     QJsonArray symbols;
     QJsonArray completions;
     QJsonArray folds;
 
-    void warn(int line, int column, const QString& message, int severity = 2) {
+    void warn(int line, int column, const QString& message, int severity = kSeverityWarning) {
         const auto range = je::toJson(je::LspRange{{line, column}, {line, column}});
         diagnostics.append(QJsonObject{{"range", range}, {"message", message}, {"source", "JEditorDocs"}, {"severity", severity}});
     }
 
     void symbol(int line, int column, const QString& name, int kind, int sourceLength = -1) {
-        if (symbols.size() >= 4096) {
+        if (symbols.size() >= kMaxSymbols) {
             return;
         }
         const int length = sourceLength < 0 ? static_cast<int>(name.size()) : sourceLength;
@@ -37,7 +52,7 @@ struct Analysis {
     }
 
     void fold(int start, int end) {
-        if (end > start && folds.size() < 4096) {
+        if (end > start && folds.size() < kMaxFolds) {
             folds.append(QJsonObject{{"startLine", start}, {"endLine", end}});
         }
     }
@@ -71,13 +86,14 @@ Analysis markdown(const QString& text) {
                 result.fold(headings.takeLast().second, i - 1);
             }
             headings.append({level, i});
-            result.symbol(i, static_cast<int>(lines.at(i).indexOf(tail, match.capturedEnd(1))), tail, 15);
-            if (result.completions.size() < 256) {
+            result.symbol(i, static_cast<int>(lines.at(i).indexOf(tail, match.capturedEnd(1))), tail, kSymbolString);
+            if (result.completions.size() < kMaxCompletions) {
+                static const QRegularExpression unsafe(R"([^\p{L}\p{M}\p{N} _-])");
                 QString slug = tail.toLower();
-                slug.remove(QRegularExpression(R"([^\p{L}\p{M}\p{N} _-])"));
+                slug.remove(unsafe);
                 slug.replace(u' ', u'-');
                 if (!slug.isEmpty()) {
-                    result.completions.append(QJsonObject{{"label", slug}, {"detail", tail}, {"kind", 18}});
+                    result.completions.append(QJsonObject{{"label", slug}, {"detail", tail}, {"kind", kCompletionReference}});
                 }
             }
         }
@@ -94,18 +110,18 @@ Analysis markdown(const QString& text) {
 Analysis json(const QString& text, bool comments) {
     Analysis result;
     for (const auto* literal : {"true", "false", "null"}) {
-        result.completions.append(QJsonObject{{"label", literal}, {"kind", 12}});
+        result.completions.append(QJsonObject{{"label", literal}, {"kind", kCompletionValue}});
     }
     // 診斷、格式化和 JSONPath 共用語法。顯示解碼後的鍵，選取範圍仍依原文。
     // Diagnostics, formatting and JSONPath share a parser. Display decoded names but select source spans.
     const std::atomic_bool cancel{false};
     const auto outline = je::jsonOutline(text, comments, cancel);
     if (!outline.error.message.isEmpty()) {
-        result.warn(outline.error.line - 1, outline.error.column - 1, outline.error.message, 1);
+        result.warn(outline.error.line - 1, outline.error.column - 1, outline.error.message, kSeverityError);
         return result;
     }
     for (const auto& key : outline.keys) {
-        result.symbol(key.line, key.column, key.name, 7, key.length);
+        result.symbol(key.line, key.column, key.name, kSymbolProperty, key.length);
     }
     for (const auto& fold : outline.folds) {
         result.fold(fold.startLine, fold.endLine);
@@ -130,7 +146,7 @@ int main() {
     je::MessageFramer framer;
     QHash<QString, Analysis> documents;
     QHash<QString, QString> languages;
-    char buffer[16384];
+    char buffer[kReadChunk];
     for (;;) {
 #ifdef _WIN32
         const int size = _read(_fileno(stdin), buffer, sizeof(buffer));
@@ -152,7 +168,7 @@ int main() {
                 return 0;
             }
             if (method == "initialize") {
-                const QJsonObject caps{{"textDocumentSync", 1}, {"documentSymbolProvider", true},
+                const QJsonObject caps{{"textDocumentSync", kSyncFull}, {"documentSymbolProvider", true},
                                        {"foldingRangeProvider", true}, {"completionProvider", QJsonObject{}}};
                 result = QJsonObject{{"capabilities", caps}};
             } else if (method == "textDocument/didClose") {
@@ -182,7 +198,7 @@ int main() {
             } else if (method == "textDocument/foldingRange") {
                 result = documents.value(uri).folds;
             } else if (request.contains("id") && method != "shutdown") {
-                send({{"id", request.value("id")}, {"error", QJsonObject{{"code", -32601}, {"message", "Method not found"}}}});
+                send({{"id", request.value("id")}, {"error", QJsonObject{{"code", kMethodNotFound}, {"message", "Method not found"}}}});
                 continue;
             }
             if (request.contains("id")) {

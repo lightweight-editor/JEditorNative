@@ -16,6 +16,8 @@ namespace je {
 
 namespace {
 
+constexpr int kStatusMessageMs = 4000;
+
 void movePage(QTabWidget* source, int from, QTabWidget* target, int to) {
     QWidget* page = source->widget(from);
     const QString title = source->tabText(from);
@@ -79,7 +81,7 @@ void MainWindow::toggleToolTab() {
         return;
     }
     if (!bottomTabs_->currentWidget()) {
-        statusBar()->showMessage(tr("Choose a tool window tab first."), 4000);
+        statusBar()->showMessage(tr("Choose a tool window tab first."), kStatusMessageMs);
         return;
     }
     liftToolTab(bottomTabs_->currentWidget());
@@ -136,7 +138,7 @@ void MainWindow::showQuickToolActions() {
     QWidget* lifted = activeToolTab();
     QPointer<QWidget> panel = lifted ? lifted : bottomTabs_->currentWidget();
     if (!panel) {
-        statusBar()->showMessage(tr("Choose a tool window tab first."), 4000);
+        statusBar()->showMessage(tr("Choose a tool window tab first."), kStatusMessageMs);
         return;
     }
     QList<ToolCommand> commands;

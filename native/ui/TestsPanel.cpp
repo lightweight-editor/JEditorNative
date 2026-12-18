@@ -143,7 +143,7 @@ TestConsole::~TestConsole() {
 QWidget* TestConsole::createToolbar() {
     auto* bar = new QWidget(this);
     auto* layout = new QHBoxLayout(bar);
-    layout->setContentsMargins(4, 2, 4, 2);
+    layout->setContentsMargins(toolBarMargins());
     for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_, stopButton_}) {
         layout->addWidget(button);
         button->setEnabled(false);

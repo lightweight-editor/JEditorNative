@@ -34,6 +34,8 @@ constexpr int kStatusMessageMs = 5000;
 // Do not wait forever for a slow language server: open the menu with what has arrived.
 constexpr int kMenuTimeoutMs = 1500;
 constexpr char kDocstringFormatKey[] = "python/docstringFormat";
+// 助記鍵只有 1 到 9 / Mnemonics run from 1 to 9 only.
+constexpr qsizetype kDigitMnemonics = 9;
 
 const TSTree* pythonTree(CodeEditor* editor) {
     return editor->languageId() == "python" && editor->syntaxTree() != nullptr ? editor->syntaxTree()->tree() : nullptr;
@@ -225,7 +227,7 @@ void chooseAndApply(CodeEditor* editor, const QList<IntentionOffer>& options) {
     QMenu menu(editor);
     for (qsizetype i = 0; i < options.size(); ++i) {
         // 像 PyCharm 一樣用數字當助記鍵 / Numbers as mnemonics, as PyCharm does.
-        const QString mnemonic = i < 9 ? QStringLiteral("&%1. ").arg(i + 1) : QString();
+        const QString mnemonic = i < kDigitMnemonics ?QStringLiteral("&%1. ").arg(i + 1) : QString();
         menu.addAction(mnemonic + options[i].title)->setData(static_cast<int>(i));
     }
     menu.setActiveAction(menu.actions().constFirst());

@@ -14,6 +14,8 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace je {
 
 namespace {
@@ -25,11 +27,33 @@ constexpr int kRecentHeight = 280;
 constexpr int kTitleScale = 2;
 constexpr int kRecentLimit = 30;
 const QString kPinMark = QStringLiteral("★ ");
+constexpr int kButtonHeight = 36;
+constexpr int kBorderWidth = 1;
+constexpr int kFocusBorderWidth = 2;
+constexpr int kCornerRadius = 5;
+constexpr int kButtonPadding = 12;
+constexpr int kListSpacing = 4;
+constexpr int kColumnSpacing = 32;
+constexpr int kPanelPadding = 22;
+constexpr int kPanelSpacing = 10;
 
 QPushButton* actionButton(QWidget* parent, const QString& text) {
     auto* button = new QPushButton(text, parent);
-    button->setMinimumHeight(scaled(36));
+    button->setMinimumHeight(scaled(kButtonHeight));
     return button;
+}
+
+// 主要按鈕的樣式；邊框、圓角與內距都跟著介面字型縮放
+// The primary button's style sheet; border, corner radius and padding follow the interface font.
+QString primaryButtonStyle() {
+    return QStringLiteral("QPushButton { background: palette(highlight); color: palette(highlighted-text);"
+                          "border: %1px solid palette(link); border-radius: %3px; padding: 0 %4px; font-weight: bold; }"
+                          "QPushButton:hover, QPushButton:focus { border: %2px solid palette(link); }"
+                          "QPushButton:pressed { background: palette(base); color: palette(text); }")
+        .arg(std::max(1, scaled(kBorderWidth)))
+        .arg(std::max(1, scaled(kFocusBorderWidth)))
+        .arg(scaled(kCornerRadius))
+        .arg(scaled(kButtonPadding));
 }
 
 }  // namespace
@@ -41,7 +65,7 @@ WelcomePage::WelcomePage(QWidget* parent)
     projects_->setContextMenuPolicy(Qt::CustomContextMenu);
     filter_->setMinimumHeight(2 * uiUnit());
     projects_->setFrameShape(QFrame::NoFrame);
-    projects_->setSpacing(scaled(4));
+    projects_->setSpacing(scaled(kListSpacing));
     projects_->setUniformItemSizes(true);
     projects_->setTextElideMode(Qt::ElideMiddle);
     projects_->setMaximumHeight(scaled(kRecentHeight));
@@ -49,15 +73,15 @@ WelcomePage::WelcomePage(QWidget* parent)
     auto* content = new QWidget(this);
     content->setMaximumWidth(scaled(kContentWidth));
     auto* columns = new QHBoxLayout(content);
-    columns->setSpacing(scaled(32));
+    columns->setSpacing(scaled(kColumnSpacing));
     columns->addWidget(createActions(), 2);
     auto* panel = new QWidget(content);
     panel->setAutoFillBackground(true);
     panel->setBackgroundRole(QPalette::Base);
     auto* stack = new QVBoxLayout(panel);
-    const int padding = scaled(22);
+    const int padding = scaled(kPanelPadding);
     stack->setContentsMargins(padding, padding, padding, padding);
-    stack->setSpacing(scaled(10));
+    stack->setSpacing(scaled(kPanelSpacing));
     recentTitle_ = new QLabel(tr("Recent projects"), panel);
     QFont heading = font();
     heading.setBold(true);
@@ -104,7 +128,12 @@ QWidget* WelcomePage::createActions() {
     layout->addWidget(logo_, 0, Qt::AlignHCenter);
     auto* title = new QLabel(QStringLiteral("JEditor Native"), column);
     QFont titleFont = title->font();
-    titleFont.setPointSize(titleFont.pointSize() * kTitleScale);
+    // 以像素設定的字型沒有點數，改放大像素大小 / A font set in pixels has no point size; scale its pixels instead.
+    if (titleFont.pointSizeF() > 0) {
+        titleFont.setPointSizeF(titleFont.pointSizeF() * kTitleScale);
+    } else {
+        titleFont.setPixelSize(titleFont.pixelSize() * kTitleScale);
+    }
     titleFont.setBold(true);
     title->setFont(titleFont);
     layout->addWidget(title, 0, Qt::AlignHCenter);
@@ -119,11 +148,7 @@ QWidget* WelcomePage::createActions() {
         return button;
     };
     open_ = add(tr("Open Project"), &WelcomePage::openFolderRequested);
-    open_->setStyleSheet(QStringLiteral(
-        "QPushButton { background: palette(highlight); color: palette(highlighted-text);"
-        "border: 1px solid palette(link); border-radius: 5px; padding: 0 12px; font-weight: bold; }"
-        "QPushButton:hover, QPushButton:focus { border: 2px solid palette(link); }"
-        "QPushButton:pressed { background: palette(base); color: palette(text); }"));
+    open_->setStyleSheet(primaryButtonStyle());
     add(tr("New Project…"), &WelcomePage::newProjectRequested);
     add(tr("Get from VCS…"), &WelcomePage::cloneRequested);
     auto* settings = actionButton(column, tr("All settings…"));

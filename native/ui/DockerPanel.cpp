@@ -1,6 +1,8 @@
 #include "ui/DockerPanel.h"
 
+#include "core/ProcessCleanup.h"
 #include "core/RemoteJobs.h"
+#include "ui/UiMetrics.h"
 
 #include <QDir>
 #include <QFutureWatcher>
@@ -117,10 +119,9 @@ QTreeWidget* tree(QWidget* parent, const QStringList& headers) {
 DockerRunner::DockerRunner(QObject* parent) : QObject(parent) {}
 
 DockerRunner::~DockerRunner() {
-    if (process_) {
-        process_->disconnect(this);
-        process_->kill();
-    }
+    // 子程序若仍在執行，QProcess 的解構會在介面執行緒等它結束；改交給事件迴圈回收。
+    // A still-running child would make QProcess's destructor wait on the UI thread; let the event loop reap it.
+    retireProcess(process_, this);
 }
 
 void DockerRunner::run(const QStringList& command, const QStringList& arguments, qsizetype limit, int timeoutMs,
@@ -172,7 +173,7 @@ DockerPanel::DockerPanel(const QString& project, QStringList command, QWidget* p
     : QWidget(parent), project_(project), command_(std::move(command)), runner_(new DockerRunner(this)),
       pages_(new QTabWidget(this)), summary_(new QLabel(this)) {
     auto* bar = new QHBoxLayout;
-    bar->setContentsMargins(4, 2, 4, 2);
+    bar->setContentsMargins(toolBarMargins());
     auto* refreshButton = toolButton(this, bar, tr("Refresh"));
     start_ = toolButton(this, bar, tr("Start"));
     stop_ = toolButton(this, bar, tr("Stop"));

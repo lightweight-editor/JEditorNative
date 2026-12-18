@@ -129,7 +129,8 @@ VtScreen::VtScreen(int columns, int rows, int scrollbackLimit)
 }
 
 const TermLine& VtScreen::line(int index) const {
-    if (index < historySize()) {
+    // 負數索引（例如選取點落在已丟棄的回捲行）不能拿去索引回捲 / A negative index (a dropped line) must not index history.
+    if (index >= 0 && index < historySize()) {
         return *history_[static_cast<std::size_t>(index)];
     }
     return buffer().lines[static_cast<std::size_t>(std::clamp(index - historySize(), 0, rows_ - 1))];
@@ -848,11 +849,23 @@ void VtScreen::eraseInLine(int mode) {
 }
 
 void VtScreen::insertCells(int count) {
-    auto& cells = currentLine().cells;
+    TermLine& target = currentLine();
+    auto& cells = target.cells;
     count = std::min(count, columns_ - cursorColumn_);
-    clearWideNeighbours(currentLine(), cursorColumn_);
+    const auto at = static_cast<std::size_t>(cursorColumn_);
+    // 插在寬字元右半會把它拆開，兩半都清掉；插在左半時整個字一起右移，不能先清掉右半。
+    // Inserting at a wide character's right half splits it, so both halves go; at its left half the whole
+    // character shifts right and must stay intact.
+    if ((cells[at].flags & kCellWideTail) != 0) {
+        clearWideNeighbours(target, cursorColumn_);
+        cells[at] = blankCell();
+    }
     cells.insert(cells.begin() + cursorColumn_, static_cast<std::size_t>(count), blankCell());
     cells.resize(static_cast<std::size_t>(columns_));
+    // 被擠出行尾而只剩左半的寬字元 / A wide character pushed half off the end of the line.
+    if ((cells.back().flags & kCellWide) != 0) {
+        cells.back() = blankCell();
+    }
     wrapPending_ = false;
     markDirty(cursorRow_);
 }
@@ -861,6 +874,8 @@ void VtScreen::deleteCells(int count) {
     auto& cells = currentLine().cells;
     count = std::min(count, columns_ - cursorColumn_);
     clearWideNeighbours(currentLine(), cursorColumn_);
+    // 刪除範圍的最後一格若是寬字元左半，右半會被移進來變成孤兒 / A right half left behind would shift in orphaned.
+    clearWideNeighbours(currentLine(), cursorColumn_ + count - 1);
     cells.erase(cells.begin() + cursorColumn_, cells.begin() + cursorColumn_ + count);
     cells.resize(static_cast<std::size_t>(columns_), blankCell());
     wrapPending_ = false;

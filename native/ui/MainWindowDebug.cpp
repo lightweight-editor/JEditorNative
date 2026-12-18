@@ -196,6 +196,15 @@ void MainWindow::installDebugpy(const DebugLaunch& launch) {
         statusBar()->showMessage(tr("debugpy installed"), kDebugMessageMs);
         startDebugging(launch);
     });
+    // 程式啟動不了時不會有 finished：在這裡回報並釋放行程 / A program that never starts emits no finished: report and
+    // release the process here.
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            process->deleteLater();
+            appendLog(process->errorString());
+            QMessageBox::warning(this, tr("Debug"), tr("Installing debugpy failed. See the Log panel for details."));
+        }
+    });
     appendLog(tr("Installing debugpy: %1").arg(command.join(u' ')));
     statusBar()->showMessage(tr("Installing debugpy…"), kDebugMessageMs);
     process->start(command.first(), command.mid(1));

@@ -55,7 +55,9 @@ bool EditorKeyActions::handleKey(QKeyEvent* event) {
         return false;
     }
     const bool enter = key == Qt::Key_Return || key == Qt::Key_Enter;
-    if (enter && modifiers == Qt::ControlModifier) {
+    // QTextCursor 的編輯不看唯讀旗標，唯讀的編輯器要自己擋下
+    // QTextCursor edits ignore the read-only flag, so a read-only editor must refuse Split Line itself.
+    if (enter && modifiers == Qt::ControlModifier && !editor_->isReadOnly()) {
         splitLine();
         return true;
     }

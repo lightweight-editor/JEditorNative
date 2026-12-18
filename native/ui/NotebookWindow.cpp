@@ -192,7 +192,10 @@ void NotebookWindow::createWorkspace() {
         }
     });
     right->setChildrenCollapsible(false);
-    right->setSizes({scaled(kWindowHeight / 2), scaled(kWindowHeight / 2)});
+    // 三格依序是程式碼、互動元件（平常隱藏）與輸出；每一格都要給大小，少給的那一格大小未定義。
+    // The panes are code, widgets (usually hidden) and output; every pane needs a size, since a
+    // missing entry leaves that pane's size undefined.
+    right->setSizes({scaled(kWindowHeight / 2), scaled(kWindowHeight / 4), scaled(kWindowHeight / 2)});
     workspace->setChildrenCollapsible(false);
     workspace->setSizes({scaled(kCellListWidth), scaled(kWindowWidth - kCellListWidth)});
     setCentralWidget(workspace);

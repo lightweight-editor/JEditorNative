@@ -72,7 +72,7 @@ DebugPanel::DebugPanel(DebugSession* session, QWidget* parent, FileIndex* files)
     toolbar_->setToolButtonStyle(Qt::ToolButtonTextOnly);
     toolbar_->setMovable(false);
     auto* controls = new QHBoxLayout;
-    controls->setContentsMargins(4, 2, 4, 2);
+    controls->setContentsMargins(toolBarMargins());
     controls->addWidget(toolbar_, 1);
     controls->addWidget(status_);
     tabs_->setDocumentMode(true);

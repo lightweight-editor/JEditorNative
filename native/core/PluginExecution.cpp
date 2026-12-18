@@ -6,6 +6,7 @@
 #include "core/ProjectLifecycle.h"
 #include "core/Settings.h"
 
+#include <QApplicationStatic>
 #include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QDir>

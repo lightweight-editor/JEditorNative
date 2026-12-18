@@ -56,6 +56,7 @@ QString McpBridge::helperPath(const QString& program) {
 
 void McpBridge::start(quint16 port) {
     stop();
+    buffer_.clear();
     const QString helper = helperPath();
     if (helper.isEmpty()) {
         emit failed(tr("JEditorMcp.exe was not found next to the editor."));
@@ -87,11 +88,20 @@ void McpBridge::stop() {
     }
     QProcess* process = std::exchange(process_, nullptr);
     process->disconnect(this);
-    process->closeWriteChannel();
-    QTimer::singleShot(kStopTimeoutMs, process, &QProcess::kill);
-    connect(process, &QProcess::finished, process, &QObject::deleteLater);
     process->setParent(nullptr);
+    if (process->state() == QProcess::NotRunning) {
+        // 沒啟動成功的處理程序不會發 finished，直接回收 / One that never started emits no finished.
+        process->deleteLater();
+    } else {
+        process->closeWriteChannel();
+        QTimer::singleShot(kStopTimeoutMs, process, &QProcess::kill);
+        connect(process, &QProcess::finished, process, &QObject::deleteLater);
+    }
     token_.clear();
+    // 舊程序剩下的半行不能接到下一次啟動的輸出前面（超量時也不能讓下一次一開始就失敗）。
+    // A partial line from the old process must not prefix the next start's output, nor make the next
+    // start fail at once after an overflow.
+    buffer_.clear();
     port_ = 0;
     emit stateChanged();
 }

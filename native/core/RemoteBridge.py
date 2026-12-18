@@ -108,21 +108,31 @@ def tree(root):
     pending = [[]]
     while pending:
         names = pending.pop()
-        with directory(root + names) as folder, os.scandir(folder) as items:
-            for item in items:
-                inspected += 1
-                if inspected > MAX_TREE_INSPECTED or len(files) >= MAX_TREE_FILES:
-                    return dict(files=files, truncated=True, version=sys.version.split()[0])
-                try:
-                    parts(item.name)
-                    info = item.stat(follow_symlinks=False)
-                except (Rejected, OSError, UnicodeError):
-                    continue
-                if stat.S_ISDIR(info.st_mode) and item.name not in SKIPPED_FOLDERS and len(root) + len(names) + 1 < MAX_DEPTH:
-                    pending.append([*names, item.name])
-                elif stat.S_ISREG(info.st_mode):
-                    path = "/".join([*names, item.name])
-                    files.append(dict(path=path, size=info.st_size, modified=info.st_mtime_ns // 1_000_000))
+        try:
+            with directory(root + names) as folder, os.scandir(folder) as items:
+                for item in items:
+                    inspected += 1
+                    if inspected > MAX_TREE_INSPECTED or len(files) >= MAX_TREE_FILES:
+                        return dict(files=files, truncated=True, version=sys.version.split()[0])
+                    try:
+                        parts(item.name)
+                        info = item.stat(follow_symlinks=False)
+                    except (Rejected, OSError, UnicodeError):
+                        continue
+                    if (
+                        stat.S_ISDIR(info.st_mode) and item.name not in SKIPPED_FOLDERS
+                        and len(root) + len(names) + 1 < MAX_DEPTH
+                    ):
+                        pending.append([*names, item.name])
+                    elif stat.S_ISREG(info.st_mode):
+                        path = "/".join([*names, item.name])
+                        files.append(dict(path=path, size=info.st_size, modified=info.st_mtime_ns // 1_000_000))
+        except OSError:
+            # 子資料夾可能沒有讀取權限或剛被刪掉：略過它，不要讓整個鏡像失敗；專案根目錄本身的錯誤照常回報。
+            # A subfolder may be unreadable or just removed: skip it rather than fail the whole mirror. Errors on
+            # the project root itself are still reported.
+            if not names:
+                raise
     return dict(files=files, truncated=False, version=sys.version.split()[0])
 
 
@@ -287,7 +297,9 @@ def dispatch(request):
 # The remote language server: map file URIs and paths between the local mirror and the remote folder; document text
 # itself is left alone.
 MAX_MESSAGE = 64 * 1024 * 1024
-LANGUAGE_SERVERS = (["basedpyright-langserver", "--stdio"], ["pyright-langserver", "--stdio"], ["pylsp"])
+LANGUAGE_SERVERS = (
+    ["basedpyright-langserver", "--stdio"], ["pyright-langserver", "--stdio"], ["pylsp"], ["jedi-language-server"],
+)
 UNMAPPED_KEYS = frozenset({"text", "newText"})
 DRIVE = re.compile(r"/[A-Za-z]:")
 
@@ -397,7 +409,7 @@ def language_server(request):
     parts(root[1:])
     command = find_server(root)
     if command is None:
-        sys.stderr.write("No language server found: install basedpyright, pyright or python-lsp-server on the remote.\n")
+        sys.stderr.write("No language server found: install basedpyright, pyright, python-lsp-server or jedi-language-server on the remote.\n")
         return 3
     return relay(command, PathMap(request["local"], root), sys.stdin.buffer, sys.stdout.buffer, root)
 

@@ -101,7 +101,13 @@ DownloadPythonDialog::DownloadPythonDialog(QWidget* parent)
 }
 
 DownloadPythonDialog::~DownloadPythonDialog() {
-    retireProcess(process_, this);
+    // 版本清單的 uv 程序也可能還在跑；QProcess 的解構會在介面執行緒等它結束，所以一併交給事件迴圈。
+    // The uv version listing may still be running too; QProcess's destructor would wait for it on the UI
+    // thread, so hand every child process to the event loop.
+    const QList<QProcess*> processes = findChildren<QProcess*>(QString(), Qt::FindDirectChildrenOnly);
+    for (QProcess* process : processes) {
+        retireProcess(process, this);
+    }
 }
 
 void DownloadPythonDialog::fillVersions(const QList<OfferedPython>& versions) {
@@ -127,6 +133,11 @@ void DownloadPythonDialog::refreshVersionsFromUv() {
         process->deleteLater();
         if (!offered.isEmpty() && process_ == nullptr) {
             fillVersions(offered);
+        }
+    });
+    connect(process, &QProcess::errorOccurred, this, [process](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            process->deleteLater();
         }
     });
     process->start(tools_.uv, {QStringLiteral("python"), QStringLiteral("list"), QStringLiteral("--only-downloads"),
@@ -176,30 +187,43 @@ void DownloadPythonDialog::install() {
 void DownloadPythonDialog::runStep(const QStringList& command, const std::function<void(bool, const QByteArray&)>& done) {
     log(QStringLiteral("> ") + command.join(u' '));
     setBusy(true);
-    process_ = new QProcess(this);
-    process_->setProcessChannelMode(QProcess::MergedChannels);
+    auto* process = new QProcess(this);
+    process_ = process;
+    process->setProcessChannelMode(QProcess::MergedChannels);
     auto output = std::make_shared<QByteArray>();
-    connect(process_, &QProcess::readyReadStandardOutput, this, [this, output] {
-        const QByteArray chunk = process_->readAllStandardOutput();
+    connect(process, &QProcess::readyReadStandardOutput, this, [this, process, output] {
+        const QByteArray chunk = process->readAllStandardOutput();
         output->append(chunk);
         log(cleanOutput(chunk));
     });
-    connect(process_, &QProcess::finished, this, [this, output, done](int exitCode, QProcess::ExitStatus status) {
-        process_->deleteLater();
+    // 無法啟動時 QProcess 不會發出 finished，兩條路都要結束這一步，否則對話框一直停在忙碌。
+    // QProcess emits no finished when it fails to start; both paths must end the step, or the dialog
+    // stays busy forever.
+    const auto end = [this, process, output, done](bool ok) {
+        process->disconnect(this);
+        process->deleteLater();
         process_ = nullptr;
         setBusy(false);
         if (cancelled_) {
             log(tr("Cancelled."));
             return;
         }
-        done(status == QProcess::NormalExit && exitCode == 0, *output);
+        done(ok, *output);
+    };
+    connect(process, &QProcess::finished, this, [end](int exitCode, QProcess::ExitStatus status) {
+        end(status == QProcess::NormalExit && exitCode == 0);
     });
-    connect(process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+    connect(process, &QProcess::errorOccurred, this, [this, process, end](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
-            log(tr("Could not start: %1").arg(process_->errorString()));
+            log(tr("Could not start: %1").arg(process->errorString()));
+            end(false);
         }
     });
-    process_->start(command.first(), command.mid(1));
+    if (command.isEmpty()) {
+        end(false);
+        return;
+    }
+    process->start(command.first(), command.mid(1));
 }
 
 void DownloadPythonDialog::runStrategy(InstallStrategy strategy, const OfferedPython& version) {

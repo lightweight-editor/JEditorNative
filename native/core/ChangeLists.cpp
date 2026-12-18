@@ -10,6 +10,10 @@ namespace je {
 
 namespace {
 
+constexpr qsizetype kMaxNameLength = 120;
+// 指紋與區塊識別碼都是 SHA-256 / Fingerprints and hunk ids are SHA-256 digests.
+constexpr qsizetype kDigestBytes = 32;
+
 void collapse(FileAssignment& file) {
     if (file.hunks.isEmpty()) {
         return;
@@ -29,14 +33,14 @@ FileAssignment readFile(const QJsonObject& data, const QStringList& names) {
     FileAssignment file{data["list"].toString(), QByteArray::fromHex(data["sha"].toString().toLatin1()), {}};
     const auto hunks = data["hunks"].toArray();
     if (!names.contains(file.list) || hunks.size() > kMaxGitHunks ||
-        (!hunks.isEmpty() && file.fingerprint.size() != 32)) {
+        (!hunks.isEmpty() && file.fingerprint.size() != kDigestBytes)) {
         return {};
     }
     for (const auto value : hunks) {
         const auto fields = value.toArray();
         HunkAssignment hunk{fields[0].toString(), QByteArray::fromHex(fields[1].toString().toLatin1()),
                             fields[2].toInt(-1), fields[3].toInt(-1)};
-        if (!names.contains(hunk.list) || hunk.id.size() != 32 || hunk.start < 0 || hunk.count < 0) {
+        if (!names.contains(hunk.list) || hunk.id.size() != kDigestBytes || hunk.start < 0 || hunk.count < 0) {
             return {};
         }
         file.hunks.append(hunk);
@@ -47,7 +51,7 @@ FileAssignment readFile(const QJsonObject& data, const QStringList& names) {
 }  // namespace
 
 bool ChangeLists::canName(const QString& name, const QString& except) const {
-    if (name.isEmpty() || name.size() > 120 || name.contains(u'\n') || name.contains(u'\r')) {
+    if (name.isEmpty() || name.size() > kMaxNameLength || name.contains(u'\n') || name.contains(u'\r')) {
         return false;
     }
     for (const auto& existing : names_) {

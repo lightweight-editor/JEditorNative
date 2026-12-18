@@ -7,6 +7,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QPlainTextEdit>
+#include <QScreen>
 #include <QVBoxLayout>
 
 namespace je {
@@ -23,7 +24,8 @@ SignatureHelpPopup::SignatureHelpPopup(QPlainTextEdit* editor)
     : QFrame(editor, Qt::ToolTip | Qt::FramelessWindowHint), editor_(editor), label_(new QLabel(this)) {
     setFrameShape(QFrame::Box);
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(kMargin, kMargin, kMargin, kMargin);
+    const int margin = scaled(kMargin);
+    layout->setContentsMargins(margin, margin, margin, margin);
     layout->addWidget(label_);
     label_->setTextFormat(Qt::RichText);
     label_->setWordWrap(true);
@@ -71,7 +73,11 @@ void SignatureHelpPopup::showHelp(const SignatureHelpResult& help) {
 void SignatureHelpPopup::placeAtCaret() {
     const QRect caret = editor_->cursorRect();
     const QPoint topLeft = editor_->viewport()->mapToGlobal(QPoint(caret.left(), caret.top()));
-    move(topLeft.x(), topLeft.y() - height());
+    // 游標在螢幕頂端時改放到游標下方，提示才不會跑出螢幕外
+    // With the caret at the top of the screen, show the help below it so it stays on screen.
+    const QScreen* screen = editor_->screen();
+    const bool fitsAbove = screen == nullptr || topLeft.y() - height() >= screen->availableGeometry().top();
+    move(topLeft.x(), fitsAbove ? topLeft.y() - height() : topLeft.y() + caret.height());
 }
 
 bool SignatureHelpPopup::eventFilter(QObject* watched, QEvent* event) {

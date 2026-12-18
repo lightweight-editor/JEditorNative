@@ -32,8 +32,14 @@ namespace je {
 
 namespace {
 
+// 以 16 像素行高設計的大小 / Sizes designed for a 16-pixel line height.
 constexpr int kDiagramWidth = 900;
 constexpr int kDiagramHeight = 600;
+constexpr int kCatalogWidth = 230;
+constexpr int kQueryWidth = 700;
+constexpr int kResultColumnWidth = 155;
+constexpr int kSqlHeight = 100;
+constexpr int kResultsHeight = 180;
 
 }  // namespace
 
@@ -100,7 +106,7 @@ DatabaseConsole::DatabaseConsole(std::function<QString()> interpreter, QWidget* 
     splitter->addWidget(catalogPane());
     splitter->addWidget(queryPane());
     splitter->setStretchFactor(1, 1);
-    splitter->setSizes({scaled(230), scaled(700)});
+    splitter->setSizes({scaled(kCatalogWidth), scaled(kQueryWidth)});
     layout->addWidget(splitter);
     status_->setTextFormat(Qt::PlainText);
     status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -184,9 +190,9 @@ QWidget* DatabaseConsole::queryPane() {
     results_->setModel(output_);
     results_->setAlternatingRowColors(true);
     results_->setWordWrap(false);
-    results_->horizontalHeader()->setDefaultSectionSize(scaled(155));
+    results_->horizontalHeader()->setDefaultSectionSize(scaled(kResultColumnWidth));
     pane->addWidget(results_);
-    pane->setSizes({scaled(100), scaled(180)});
+    pane->setSizes({scaled(kSqlHeight), scaled(kResultsHeight)});
     connect(sql_, &CodeEditor::textChanged, this, &DatabaseConsole::updateActions);
     return pane;
 }

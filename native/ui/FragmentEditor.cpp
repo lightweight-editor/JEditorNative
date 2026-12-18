@@ -4,6 +4,7 @@
 #include "syntax/LanguageInjection.h"
 #include "ui/CodeEditor.h"
 #include "ui/Theme.h"
+#include "ui/UiMetrics.h"
 
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -55,7 +56,7 @@ FragmentEditor::FragmentEditor(CodeEditor* view, const EmbeddedCode& fragment)
       mirror_(new DocumentMirror(editor_->document(), this)), status_(new QLabel(this)) {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("Edit Injected Code"));
-    resize(kWindowWidth, kWindowHeight);
+    resize(scaled(kWindowWidth), scaled(kWindowHeight));
     auto* layout = new QVBoxLayout(this);
     populateLanguages();
     layout->addWidget(languages_);

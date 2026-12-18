@@ -4,6 +4,7 @@
 #include "core/Settings.h"
 #include "ui/ChangeTreeModel.h"
 #include "ui/Theme.h"
+#include "ui/UiMetrics.h"
 
 #include <QCheckBox>
 #include <QFile>
@@ -35,6 +36,10 @@ constexpr int kMessageMenuWidth = 80;
 
 constexpr int kMessageStretch = 1;
 constexpr int kTreeStretch = 3;
+constexpr int kCommitRowSpacing = 4;
+// 超過這個大小的 .gitignore 不改寫，避免讀入意外的巨大檔案 / A .gitignore larger than this is left alone.
+constexpr qint64 kMaxGitignoreBytes = 2 * 1024 * 1024;
+
 QByteArray nulJoined(const QStringList& paths) {
     QByteArray bytes;
     for (const QString& path : paths) {
@@ -221,7 +226,7 @@ QWidget* CommitPanel::buildCommitRow() {
     connect(refresh, &QToolButton::clicked, repository_, &GitRepository::scheduleRefresh);
     auto* layout = new QHBoxLayout(row);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(4);
+    layout->setSpacing(scaled(kCommitRowSpacing));
     layout->addWidget(amend_);
     layout->addWidget(refresh);
     layout->addStretch(1);
@@ -499,7 +504,7 @@ void CommitPanel::addToGitignore(const QList<GitFileStatus>& files) {
             *error = tr("Could not write %1: %2").arg(path, existing.errorString());
             return;
         }
-        QByteArray content = existing.isOpen() ? existing.read(2 * 1024 * 1024) : QByteArray();
+        QByteArray content = existing.isOpen() ? existing.read(kMaxGitignoreBytes) : QByteArray();
         if (existing.isOpen() && (!existing.atEnd() || existing.error() != QFile::NoError)) {
             *error = tr("Cannot read the entire .gitignore file.");
             return;

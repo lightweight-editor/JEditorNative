@@ -24,6 +24,7 @@ namespace je {
 class PluginCommandManager;
 }
 class QDockWidget;
+class QFileInfo;
 class QJsonObject;
 class QComboBox;
 class QFileSystemWatcher;
@@ -141,6 +142,10 @@ private:
     QList<CodeEditor*> editors() const;
     void onCurrentTabChanged();
     void attachFileTools(CodeEditor* editor);
+    /// 圖片、媒體與筆記本不當文字開；處理了就回傳 true / Images, media and notebooks never open as text; true when handled.
+    bool openNonTextFile(const QFileInfo& info);
+    /// 新開的編輯器分頁的訊號接線 / The signal wiring of a newly opened editor tab.
+    void wireEditor(CodeEditor* editor);
     void updateTabTitle(CodeEditor* editor);
     void updateWindowTitle();
 
@@ -258,6 +263,8 @@ private:
     QList<RunConfig> runConfigs_;
     QString selectedRun_;
     QFileSystemWatcher* fileWatcher_ = nullptr;
+    /// 正在問「磁碟上的版本要不要載入」的檔案 / Files whose "load the version on disk?" question is open.
+    QSet<QString> diskPrompts_;
     NavigationHistory history_;
     QPointer<CodeEditor> lastEditor_;
     NavigationPoint lastPlace_;
@@ -281,7 +288,8 @@ private:
     std::shared_ptr<const LineModel> lineModel_;
     QString lineModelRoot_;
     QElapsedTimer lineModelAge_;
-    bool lineModelTraining_ = false;    /// 本次啟動輸入的議題系統權杖，只在記憶體 / Issue tracker tokens entered this session, in memory only.
+    bool lineModelTraining_ = false;
+    /// 本次啟動輸入的議題系統權杖，只在記憶體 / Issue tracker tokens entered this session, in memory only.
     QHash<QString, QString> trackerTokens_;
     /// 目前的工作（情境）與它這段前景時間的計時 / The active task (context) and the clock of its current foreground time.
     QString activeContext_;

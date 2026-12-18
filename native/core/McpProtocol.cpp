@@ -11,6 +11,9 @@ constexpr int kInvalidRequest = -32600;
 constexpr int kMethodNotFound = -32601;
 constexpr int kInvalidParams = -32602;
 constexpr char kLatestVersion[] = "2025-11-25";
+// 清單工具一次最多回傳的筆數，與編輯器端的上限一致。
+// The most rows a listing tool returns at once, matching the editor's own cap.
+constexpr int kMaxListLimit = 1000;
 
 QJsonObject schema(const QJsonObject& properties, const QStringList& required = {}) {
     return {{"type", "object"}, {"properties", properties}, {"required", QJsonArray::fromStringList(required)}};
@@ -46,7 +49,7 @@ bool knownTool(const QString& name) {
 
 QJsonArray mcpTools() {
     const QJsonObject path{{"type", "string"}, {"description", "A path relative to the project root, or absolute inside it."}};
-    const QJsonObject limit{{"type", "integer"}, {"minimum", 1}, {"maximum", 1000}};
+    const QJsonObject limit{{"type", "integer"}, {"minimum", 1}, {"maximum", kMaxListLimit}};
     return {
         tool("get_open_files", "List the files open in the editor, marking the current one.", schema({})),
         tool("get_current_editor", "Return the current file, caret line and column (1-based) and the selected text.", schema({})),

@@ -1,6 +1,7 @@
 #include "ui/ProfileResults.h"
 
 #include "ui/ChartView.h"
+#include "ui/UiMetrics.h"
 
 #include <QAbstractTableModel>
 #include <QCheckBox>
@@ -33,6 +34,14 @@ constexpr int kHistoryLimit = 32;
 constexpr int kPrecision = 5;
 constexpr double kMilliseconds = 1000.0;
 constexpr double kMicroseconds = 1e6;
+// 以下像素以 16 像素行高設計，用 scaled() 換算 / The pixel sizes below are designed for a 16-pixel
+// line height and converted with scaled().
+constexpr int kRowPadding = 6;
+constexpr int kTableWidth = 560;
+constexpr int kDetailWidth = 420;
+constexpr int kBarMarginX = 4;
+constexpr int kBarMarginY = 2;
+constexpr int kBarSpacing = 6;
 
 QString milliseconds(double seconds) {
     return QString::number(seconds * kMilliseconds, 'g', kPrecision);
@@ -60,9 +69,9 @@ void setupTable(QTableView* view, QAbstractTableModel* model, const QString& nam
     view->setShowGrid(false);
     view->setAlternatingRowColors(true);
     view->verticalHeader()->hide();
-    view->verticalHeader()->setDefaultSectionSize(view->fontMetrics().height() + 6);
+    view->verticalHeader()->setDefaultSectionSize(view->fontMetrics().height() + scaled(kRowPadding));
     for (int i = 0; i < static_cast<int>(Column::Count); ++i) {
-        view->setColumnWidth(i, kWidths[i]);
+        view->setColumnWidth(i, scaled(kWidths[i]));
     }
     view->horizontalHeader()->setStretchLastSection(true);
     view->horizontalHeader()->setSortIndicator(static_cast<int>(Column::Self), Qt::DescendingOrder);
@@ -108,7 +117,8 @@ public:
             return QVariant::fromValue(Qt::AlignRight | Qt::AlignVCenter);
         }
         if (role == Qt::ToolTipRole) {
-            const auto micros = row.timing.selfSeconds * kMicroseconds / static_cast<double>(row.timing.calls);
+            // 沒有記錄到呼叫次數時不除以零 / No division by zero when no calls were recorded.
+            const auto micros = row.timing.calls > 0 ? row.timing.selfSeconds * kMicroseconds / static_cast<double>(row.timing.calls) : 0.0;
             auto text = node.name + u'\n' + ProfileResults::tr("%1 µs self time per call").arg(QString::number(micros, 'g', kPrecision));
             if (node.recursiveCalls > 0) {
                 text += u'\n' + ProfileResults::tr("%1 recursive calls in total").arg(node.recursiveCalls);
@@ -205,7 +215,7 @@ ProfileResults::ProfileResults(const ProfileReport& report, QWidget* parent)
     auto* splitter = new QSplitter(this);
     splitter->addWidget(table_);
     splitter->addWidget(detail_);
-    splitter->setSizes({560, 420});
+    splitter->setSizes({scaled(kTableWidth), scaled(kDetailWidth)});
     layout->addWidget(splitter, 1);
     connectTables();
     refresh();
@@ -213,8 +223,8 @@ ProfileResults::ProfileResults(const ProfileReport& report, QWidget* parent)
 
 void ProfileResults::createTools() {
     auto* row = new QHBoxLayout;
-    row->setContentsMargins(4, 2, 4, 2);
-    row->setSpacing(6);
+    row->setContentsMargins(scaled(kBarMarginX), scaled(kBarMarginY), scaled(kBarMarginX), scaled(kBarMarginY));
+    row->setSpacing(scaled(kBarSpacing));
     filter_->setObjectName("profileFilter");
     filter_->setPlaceholderText(tr("Filter by function or file"));
     filter_->setClearButtonEnabled(true);

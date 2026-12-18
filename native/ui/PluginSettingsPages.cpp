@@ -124,9 +124,12 @@ QWidget* PluginsSettingsPage::createInstalledTab() {
     buttons->addWidget(remove_);
     buttons->addStretch(1);
     auto* layout = new QVBoxLayout(page);
-    layout->addWidget(new QLabel(tr("Plugins add programming languages, commands, formatters, file templates, translations, "
-                                    "colour schemes and themes. Changes apply to tabs opened afterwards."),
-                                 page));
+    auto* intro = new QLabel(tr("Plugins add programming languages, commands, formatters, file templates, translations, "
+                                "colour schemes and themes. Changes apply to tabs opened afterwards."),
+                             page);
+    // 長說明要換行，否則它的寬度會撐大整個設定視窗 / The long text wraps, or it would widen the whole window.
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
     layout->addWidget(list_, 1);
     layout->addWidget(settingsBox_);
     layout->addLayout(buttons);

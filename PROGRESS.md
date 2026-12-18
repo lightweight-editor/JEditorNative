@@ -41,6 +41,9 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 - **#27** 第三輪功能：結構面板在大型檔案的捲動與跟隨游標、工作列與標題列的程式圖示（含 `python -m` 啟動）、
   Endpoints 雙擊跳轉、類別圖與模組匯入圖的版面與縮放及另存 PNG、匯出後在另一台電腦匯入設定、Services 的 Docker 分頁的版面與操作手感（真的 Docker 已用
   `JEDITOR_TEST_DOCKER=1` 自動驗證 Compose Up／停止／Down）、Tasks & Contexts 的快捷鍵與 Open Task（真的 Jira／YouTrack 伺服器、gh 已登入且有指派議題的倉庫）、Deployment 對真的 SSH 主機上傳與儲存時自動上傳（Docker 容器已自動驗證）、Notebook 的 DataFrame 表格與 `input()`／`getpass()` 對話框、Learn IDE Features 的課程進度、MCP 伺服器接上真的 AI 用戶端（例如 Claude Code）、AI Assistant 以真的帳號（ant auth login 或 API 金鑰）對話、資料庫的實體關聯圖、Settings Repository 對真的遠端推送與拉取（含認證管理員）、Code With Me 在兩台電腦之間共同編輯（Windows 防火牆的允許提示、對方的中文輸入法、大段貼上）、AI 助理代理模式以真的帳號完成一項多步驟修改、Notebook 互動元件的版面與拖動手感、開啟互動檢視裡的 bqplot 與 ipyleaflet（選取、縮放、回呼）、兩台電腦用自動同步設定透過真的遠端倉庫（含認證管理員）同步、以本機模型補完這一行接上真的 Ollama 或 llama.cpp server、影片播放視窗的畫面與操作手感（H.264 MP4 已自動驗證能解碼播放）、圖片檢視的縮放與動畫、Remote Development 對真的 SSH 主機開啟專案、同步、儲存上傳、遠端終端機與遠端語言伺服器（只用假的 ssh 與本機 Python 轉接測試過）。
+- **#28** 2026-12-19 全專案審查後：AI 助理以真的 `claude -p`、`codex exec`、`gemini -p`、`agy -p` 各問一次（含 npm 的
+  `.cmd` 版本與「指令…」修改）與以 AI 補完這一行；black／autopep8／yapf 排版；套件管理器選 pip、uv；終端機的
+  中文輸入法組字顯示與表情符號輸入；放大介面後各對話框、圖表、行號區標記與類別圖的大小；雙擊 Shift 不再被單擊觸發。
 
 ## 待辦
 
@@ -51,4 +54,13 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   自帶 JavaScript 的 Jupyter 元件已由獨立的 JEditorWidgets 完成；IPython 主控台與變數檢視器、系統匣仍待實作。
   CI（#5）的工作流程已加上 qtwebengine、qtwebchannel、qtpositioning 模組。
 - **#26** 每種語言只能掛一個第二語言伺服器：同時用 ESLint 與 Tailwind 的專案，HTML／CSS 只會有 Tailwind。
-- **#23** 編輯中的中文輸入法組字文字在終端機裡不會先畫出來（送出後才出現）；終端機的滑鼠回報與調整大小時的重新排行。
+- **#23** 終端機的滑鼠回報與調整大小時的重新排行。
+- **#29** 〔決定〕匯入或同步的設定可以指定編輯器之後會執行的程式（`lsp/`、`linter/`、`vcs/gitExecutable`、`terminal/shell`），
+  被竄改的設定倉庫因此能執行任意程式。選項：匯入時列出這些鍵請使用者確認，或從允許清單拿掉。
+- **#30** 還可以補的選項：Docker 與 Podman（`podman ps` 的 JSON 欄位不同）、MySQL／MariaDB、新專案的環境工具
+  （venv／uv／virtualenv／conda）、Profiler（cProfile／pyinstrument／yappi）、終端機殼層的下拉選單、推送時選遠端、
+  JavaScript 除錯用的 Node 路徑、片段編輯器的語言清單、TODO 樣式自訂。
+- **#31** 審查時看到但還沒改：JavaScript 除錯的轉接腳本整段放在 `node --eval` 命令列，接近 Windows 32767 字元上限；
+  `offerPythonSetup` 在 UI 執行緒跑巢狀事件迴圈最多 8 秒；Find 列每次按鍵都在 UI 執行緒重掃整份文件、Git Log 選取時
+  沒有延遲合併；歡迎頁在 UI 執行緒檢查最近專案資料夾是否存在；摺疊欄寬 `FoldingController::kMarkerWidth` 仍是固定像素；
+  類別圖另存 PNG 在 UI 執行緒繪製；`closeProject` 後 Git、終端機與目前目錄仍指向舊專案。

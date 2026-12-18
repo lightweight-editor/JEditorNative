@@ -340,6 +340,13 @@ bool NavigationActions::eventFilter(QObject* watched, QEvent* event) {
     }
     if (type == QEvent::KeyRelease && !key->isAutoRepeat() && key->modifiers() == Qt::NoModifier
         && QApplication::activeWindow() == window_) {
+        // 同一個放開事件會先送到視窗、再沿父元件傳遞，應用程式過濾器會看到好幾次；同一時間戳只算一次。
+        // One release reaches the filter several times (the window, then each parent it propagates
+        // to), so a single press must not count twice: one timestamp counts once.
+        if (key->timestamp() != 0 && key->timestamp() == shiftReleaseTimestamp_) {
+            return QObject::eventFilter(watched, event);
+        }
+        shiftReleaseTimestamp_ = key->timestamp();
         if (shiftArmed_ && shiftTimer_->isActive()) {
             shiftArmed_ = false;
             QTimer::singleShot(0, this, &NavigationActions::searchEverywhere);

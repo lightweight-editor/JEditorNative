@@ -157,6 +157,7 @@ private:
     std::shared_ptr<std::atomic_bool> relationCancel_;
     QTimer* shiftTimer_;
     bool shiftArmed_ = false;
+    quint64 shiftReleaseTimestamp_ = 0;
     int usageIndex_ = -1;
 };
 

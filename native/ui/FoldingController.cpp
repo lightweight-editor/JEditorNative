@@ -20,7 +20,9 @@ namespace {
 
 // 停止打字多久之後重算摺疊區段 / How long after typing stops the regions are recomputed.
 constexpr int kUpdateDelayMs = 400;
-constexpr int kMarkerSize = 8;
+// 三角形佔標記格的比例（原本 12 像素的格子畫 8 像素），格子隨字型變大時一起變大
+// The triangle's share of the marker cell (8 pixels in the original 12-pixel cell), so it grows with the cell.
+constexpr qreal kMarkerRatio = 2.0 / 3.0;
 constexpr qreal kHalf = 0.5;
 
 }  // namespace
@@ -286,7 +288,7 @@ void FoldingController::paintMarker(QPainter& painter, int line, const QRect& ce
     }
     // 收起是向右的三角形，展開是向下的 / A right-pointing triangle when folded, a down-pointing one when open.
     const QPointF centre(cell.left() + cell.width() * kHalf, cell.top() + cell.height() * kHalf);
-    const qreal half = kMarkerSize * kHalf;
+    const qreal half = std::min(cell.width(), cell.height()) * kMarkerRatio * kHalf;
     QPolygonF triangle;
     if (folded_.contains(line)) {
         triangle << QPointF(centre.x() - half * kHalf, centre.y() - half) << QPointF(centre.x() + half * kHalf, centre.y())

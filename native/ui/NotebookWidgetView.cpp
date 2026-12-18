@@ -17,6 +17,7 @@
 #include <QTextDocumentFragment>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 
 namespace je {
@@ -34,6 +35,16 @@ const WidgetModel& emptyModel() {
 
 double number(const WidgetModel& model, const char* key, double fallback) {
     return model.state.value(QLatin1String(key)).toDouble(fallback);
+}
+
+// 核心送來的數值可能超出範圍或不是數字；轉成整數前先夾住，否則轉型是未定義行為。
+// Values from the kernel may be out of range or not numbers; clamp before converting, or the cast
+// is undefined behaviour.
+int clampedSteps(double steps) {
+    if (!std::isfinite(steps)) {
+        return 0;
+    }
+    return static_cast<int>(std::clamp(std::round(steps), 0.0, static_cast<double>(kMaxSliderSteps)));
 }
 
 bool isFloat(const WidgetModel& model) {
@@ -149,8 +160,8 @@ QWidget* NotebookWidgetView::slider(const QString& id, const WidgetModel& model)
         const double low = number(now, "min", 0);
         const double step = number(now, "step", 1) > 0 ? number(now, "step", 1) : 1;
         const QSignalBlocker blocker(bar);
-        bar->setRange(0, static_cast<int>(std::min<double>(kMaxSliderSteps, std::round((number(now, "max", 100) - low) / step))));
-        bar->setValue(static_cast<int>(std::round((number(now, "value", low) - low) / step)));
+        bar->setRange(0, clampedSteps((number(now, "max", 100) - low) / step));
+        bar->setValue(clampedSteps((number(now, "value", low) - low) / step));
         value->setText(isFloat(now) ? QString::number(number(now, "value", low)) : QString::number(qRound64(number(now, "value", low))));
     };
     refresh();
@@ -201,7 +212,7 @@ QWidget* NotebookWidgetView::control(const QString& id, const WidgetModel& model
             const double low = number(now, "min", 0);
             const double high = number(now, "max", 100);
             bar->setRange(0, kMaxSliderSteps);
-            bar->setValue(high > low ? static_cast<int>((number(now, "value", low) - low) / (high - low) * kMaxSliderSteps) : 0);
+            bar->setValue(high > low ? clampedSteps((number(now, "value", low) - low) / (high - low) * kMaxSliderSteps) : 0);
         };
         refresh();
         refresh_.insert(id, refresh);

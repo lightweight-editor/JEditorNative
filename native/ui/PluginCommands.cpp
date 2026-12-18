@@ -306,7 +306,10 @@ void PluginCommandManager::run(const PluginCommand& command, const QString& path
 
 bool PluginCommandManager::askInputs(const PluginCommand& command, CommandContext& context) {
     constexpr int kMaxPrompts = 16;
-    const auto prompts = commandInputPrompts(command.command, command.environment);
+    // 工作目錄也會代入變數，裡面的 ${input:…} 一樣要先問，否則會被換成空字串。
+    // The working directory is substituted too, so its ${input:…} must be asked as well, or it
+    // would expand to an empty string.
+    const auto prompts = commandInputPrompts(command.command + QStringList{command.workingDirectory}, command.environment);
     if (prompts.size() > kMaxPrompts) {
         hooks_.status(tr("The input or output of %1 is too large").arg(command.title));
         return false;

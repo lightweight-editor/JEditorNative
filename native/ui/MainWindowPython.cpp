@@ -104,6 +104,15 @@ void MainWindow::createProjectVenv(const QString& baseInterpreter) {
             PythonDiscovery::instance().refresh();
         }
     });
+    // 程式啟動不了時不會有 finished：在這裡回報並釋放行程 / A program that never starts emits no finished: report and
+    // release the process here.
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            process->deleteLater();
+            appendLog(process->errorString());
+            statusBar()->showMessage(tr("Creating .venv failed; see the Log"), kStatusMessageMs);
+        }
+    });
     process->start(command.first(), command.mid(1));
 }
 

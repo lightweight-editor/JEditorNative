@@ -7,6 +7,12 @@ namespace je {
 
 namespace {
 
+// 每批路徑的命令列長度留在 Windows 32K 上限之內；同步修補的總量也設上限。
+// Keep each batch of paths well inside the Windows 32K command line; bound the total sync patch too.
+constexpr int kMaxBatchCharacters = 12000;
+constexpr int kPathOverhead = 3;
+constexpr qsizetype kMaxSyncPatchBytes = 16 * 1024 * 1024;
+
 QString stale() {
     return QCoreApplication::translate("GitCommit", "Changes have moved. Review the selected files and hunks again.");
 }
@@ -204,13 +210,13 @@ private:
             do {
                 const auto& path = paths_.at(pos++);
                 batch.append(path);
-                length += static_cast<int>(path.size()) + 3;
-            } while (pos < paths_.size() && length < 12000);
+                length += static_cast<int>(path.size()) + kPathOverhead;
+            } while (pos < paths_.size() && length < kMaxBatchCharacters);
             QByteArray patch;
             if ((!result_.committed && !checkOverlap(batch)) || !execute(real_, args + batch, {}, &patch)) {
                 return false;
             }
-            if (data.size() + patch.size() > 16 * 1024 * 1024) {
+            if (data.size() + patch.size() > kMaxSyncPatchBytes) {
                 return fail(tooLarge());
             }
             data += patch;

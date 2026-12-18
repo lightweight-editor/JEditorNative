@@ -16,6 +16,10 @@ namespace {
 
 constexpr int kMaxResults = 20000;
 constexpr int kPreviewCharacters = 200;
+// 巢狀容器的層數與名稱長度上限，避免病態檔案讓標籤無限變長
+// Bound container depth and name length so a pathological file cannot grow the label without limit.
+constexpr qsizetype kMaxContainerDepth = 16;
+constexpr qsizetype kMaxContainerName = 80;
 
 UsageKind classify(QStringView line, const LocationItem& item) {
     // references 回應不含存取類型。只按該行可見的語法提示分類，位置仍以伺服器為準。
@@ -58,8 +62,8 @@ public:
         }
         static const QRegularExpression declaration(QStringLiteral(R"(^(?:async\s+)?(?:def|class)\s+([^\s(:\[]+))"));
         const auto match = declaration.matchView(text);
-        if (match.hasMatch() && nesting_.size() < 16) {
-            nesting_.append({indent, match.captured(1).left(80)});
+        if (match.hasMatch() && nesting_.size() < kMaxContainerDepth) {
+            nesting_.append({indent, match.captured(1).left(kMaxContainerName)});
         }
     }
 

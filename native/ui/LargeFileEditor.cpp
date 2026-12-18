@@ -76,7 +76,8 @@ LargeFileEditor::LargeFileEditor(CodeEditor* editor)
     : QObject(editor), editor_(editor), label_(new QLabel(editor)), page_(new QSpinBox(editor)), retry_(new QToolButton(editor)) {
     auto* panel = new QWidget(editor_);
     auto* layout = new QHBoxLayout(panel);
-    layout->setContentsMargins(6, 2, 6, 2);
+    layout->setContentsMargins(scaled(kPanelDesignMarginX), scaled(kPanelDesignMarginY), scaled(kPanelDesignMarginX),
+                               scaled(kPanelDesignMarginY));
     label_->setTextFormat(Qt::PlainText);
     layout->addWidget(label_, 1);
     layout->addWidget(page_);

@@ -24,8 +24,13 @@ QList<std::pair<int, int>> parameterSpans(const QString& label, const QJsonArray
     for (const QJsonValue& value : parameters) {
         const QJsonValue parameterLabel = value.toObject().value("label");
         if (parameterLabel.isArray()) {
+            // 伺服器給的位移不一定落在簽名之內；超出範圍時視為沒有位置，介面才不會切錯字串。
+            // Server offsets may fall outside the label; treat them as absent so callers never slice wrongly.
             const QJsonArray offsets = parameterLabel.toArray();
-            spans.append({offsets.at(0).toInt(), offsets.at(1).toInt()});
+            const int start = offsets.at(0).toInt(-1);
+            const int end = offsets.at(1).toInt(-1);
+            const bool inside = start >= 0 && start <= end && end <= label.size();
+            spans.append(inside ? std::pair{start, end} : std::pair{0, 0});
             continue;
         }
         // 字串形式的參數名：在簽名裡依序往後找 / A string label: search forward through the signature.

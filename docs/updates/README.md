@@ -29,3 +29,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261218-05 | 2026-12-18 | 多根目錄、方法階層、變更清單和背景重構 | #done #pycharm #git #lsp #perf #python |
 | U-20261218-06 | 2026-12-18 | 背景分析、程式碼提示、外掛與工具分頁 | #done #pycharm #perf #plugins #python |
 | U-20261218-07 | 2026-12-18 | 結構面板、端點、類別圖、設定匯出、Docker 與情境 | #done #pycharm #perf #notebooks #docker |
+| U-20261219-01 | 2026-12-19 | 全專案審查：修正錯誤、介面隨字型縮放、可切換功能的多個選項 | #done #review #ai #ui #perf #python |

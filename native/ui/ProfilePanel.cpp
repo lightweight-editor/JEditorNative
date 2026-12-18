@@ -3,6 +3,7 @@
 #include "ui/ChartView.h"
 #include "ui/ConsoleOutput.h"
 #include "ui/ProfileResults.h"
+#include "ui/UiMetrics.h"
 
 #include <QFileInfo>
 #include <QHeaderView>
@@ -25,6 +26,9 @@ using State = ProfileSession::State;
 constexpr int kMaxActive = 2;
 constexpr int kMaxHistory = 6;
 constexpr int kOutputLines = 1024;
+constexpr int kLeadMargin = 6;
+constexpr int kTrailMargin = 4;
+constexpr int kRowMargin = 2;
 
 QString seconds(double value) {
     constexpr int kPrecision = 6;
@@ -84,7 +88,7 @@ public:
         column->setContentsMargins(0, 0, 0, 0);
         column->setSpacing(0);
         auto* tools = new QHBoxLayout;
-        tools->setContentsMargins(6, 2, 4, 2);
+        tools->setContentsMargins(scaled(kLeadMargin), scaled(kRowMargin), scaled(kTrailMargin), scaled(kRowMargin));
         status_->setTextFormat(Qt::PlainText);
         status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         stop_->setText(ProfilePanel::tr("Stop"));
@@ -145,7 +149,7 @@ private:
                 body_->addWidget(benchmarkView(session_->samples(), body_));
                 auto* note = new QLabel(ProfilePanel::tr("Each sample includes interpreter startup through process exit."), this);
                 note->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-                note->setContentsMargins(6, 2, 6, 2);
+                note->setContentsMargins(scaled(kLeadMargin), scaled(kRowMargin), scaled(kLeadMargin), scaled(kRowMargin));
                 note->setToolTip(note->text());
                 layout()->addWidget(note);
             }

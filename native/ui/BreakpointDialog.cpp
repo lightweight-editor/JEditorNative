@@ -9,7 +9,7 @@
 namespace je {
 
 BreakpointDialog::BreakpointDialog(const QString& location, const BreakpointOptions& options, QWidget* parent)
-    : QDialog(parent), condition_(new QLineEdit(this)), hitCondition_(new QLineEdit(this)), logMessage_(new QLineEdit(this)) {
+    : QDialog(parent), original_(options), condition_(new QLineEdit(this)), hitCondition_(new QLineEdit(this)), logMessage_(new QLineEdit(this)) {
     setWindowTitle(tr("Breakpoint at %1").arg(location));
     condition_->setText(options.condition);
     condition_->setPlaceholderText(tr("Python expression, e.g. count > 10"));
@@ -33,7 +33,11 @@ BreakpointDialog::BreakpointDialog(const QString& location, const BreakpointOpti
 }
 
 BreakpointOptions BreakpointDialog::options() const {
-    return {condition_->text().trimmed(), hitCondition_->text().trimmed(), logMessage_->text().trimmed()};
+    BreakpointOptions result = original_;
+    result.condition = condition_->text().trimmed();
+    result.hitCondition = hitCondition_->text().trimmed();
+    result.logMessage = logMessage_->text().trimmed();
+    return result;
 }
 
 }  // namespace je

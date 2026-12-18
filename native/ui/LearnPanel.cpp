@@ -2,6 +2,7 @@
 
 #include "core/Settings.h"
 #include "ui/SettingsDialog.h"
+#include "ui/UiMetrics.h"
 
 #include <QAction>
 #include <QDir>
@@ -52,7 +53,7 @@ LearnPanel::LearnPanel(QWidget* parent)
     right->addWidget(steps_, 1);
     auto* layout = new QHBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    lessons_->setMaximumWidth(kLessonListWidth);
+    lessons_->setMaximumWidth(scaled(kLessonListWidth));
     layout->addWidget(lessons_);
     layout->addLayout(right, 1);
     steps_->setSelectionMode(QAbstractItemView::NoSelection);

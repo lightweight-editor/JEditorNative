@@ -12,6 +12,7 @@
 #include "ui/ProjectView.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/SettingsDialog.h"
+#include "ui/UiMetrics.h"
 
 #include <QCheckBox>
 #include <QDir>
@@ -166,7 +167,7 @@ void MainWindow::requestOpenProject(const QString& root) {
     window->setAttribute(Qt::WA_DeleteOnClose);
     window->restoreState(saveState());
     window->resize(size());
-    window->move(pos() + QPoint(kNewWindowOffset, kNewWindowOffset));
+    window->move(pos() + QPoint(scaled(kNewWindowOffset), scaled(kNewWindowOffset)));
     window->openProject(root);
     window->show();
 }

@@ -49,7 +49,13 @@ bool safeParents(const QString& path) {
         if (isLink(info) || (info.exists() && !info.isDir())) {
             return false;
         }
-        dir = QFileInfo(dir.absolutePath()).absoluteDir();
+        // UNC 等路徑的頂端未必被 isRoot 認出，路徑不再變短時就停，免得無窮迴圈。
+        // The top of a UNC path is not always reported by isRoot; stop once the path stops shrinking.
+        const QDir parent = info.absoluteDir();
+        if (parent.absolutePath() == dir.absolutePath()) {
+            break;
+        }
+        dir = parent;
     }
     return true;
 }

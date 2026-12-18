@@ -49,6 +49,18 @@ bool WidgetHostClient::start() {
         }
         process->deleteLater();
     });
+    // 沒能啟動時不會有 finished；不清掉的話之後每次顯示都寫進一個死掉的程序
+    // A failed start emits no finished; without this, every later show would write into a dead process.
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) {
+            return;
+        }
+        if (process_ == process) {
+            process_ = nullptr;
+        }
+        process->deleteLater();
+        emit message(tr("The interactive widget view is not installed."));
+    });
     process->start();
     return true;
 }
@@ -105,6 +117,11 @@ void WidgetHostClient::stop() {
     }
     QProcess* process = std::exchange(process_, nullptr);
     process->disconnect(this);
+    // 已結束的程序不會再發出 finished，直接釋放 / A process that already ended emits no further finished; release it now.
+    if (process->state() == QProcess::NotRunning) {
+        process->deleteLater();
+        return;
+    }
     process->closeWriteChannel();
     QTimer::singleShot(kStopTimeoutMs, process, &QProcess::kill);
     connect(process, &QProcess::finished, process, &QObject::deleteLater);

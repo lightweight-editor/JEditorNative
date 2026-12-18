@@ -4,6 +4,7 @@
 #include "ui/ChartPanel.h"
 #include "ui/CodeEditor.h"
 #include "ui/ProfilePanel.h"
+#include "ui/UiMetrics.h"
 
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -50,7 +51,7 @@ void confirmBenchmark(MainWindow* parent, FileIndex* index, const RunConfig& con
     warning->setObjectName("benchmarkWarning");
     warning->setWordWrap(true);
     warning->setTextFormat(Qt::PlainText);
-    warning->setMinimumWidth(kDialogWidth);
+    warning->setMinimumWidth(scaled(kDialogWidth));
     layout->addWidget(warning);
     auto* counts = new QFormLayout;
     auto* runs = new QSpinBox(dialog);

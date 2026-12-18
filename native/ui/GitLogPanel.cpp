@@ -46,6 +46,13 @@ constexpr int kLaneDesignWidth = 14;
 constexpr int kNodeDesignSize = 7;
 constexpr int kRefPadding = 4;
 constexpr int kRefMaxDesignWidth = 140;
+constexpr int kRefDesignInset = 2;
+constexpr int kRefDesignRadius = 3;
+// 標籤比分支的底色深一點，一眼就分得出來 / Tags are drawn a little darker than branches so they stand apart.
+constexpr int kTagDarker = 160;
+constexpr int kBranchDarker = 130;
+constexpr int kBarDesignMarginX = 4;
+constexpr int kBarDesignMarginY = 2;
 constexpr int kSubjectColumn = 0;
 constexpr int kAuthorColumn = 1;
 constexpr int kDateColumn = 2;
@@ -117,14 +124,17 @@ private:
         for (const QString& fullRef : refs) {
             // 很長的分支名稱縮短，提交訊息才看得到 / Long branch names are shortened so the subject stays visible.
             const QString ref = option.fontMetrics.elidedText(fullRef, Qt::ElideMiddle, scaled(kRefMaxDesignWidth));
-            const int width = option.fontMetrics.horizontalAdvance(ref) + 2 * kRefPadding;
-            const QRect box(x, option.rect.top() + 2, width, option.rect.height() - 4);
+            const int padding = scaled(kRefPadding);
+            const int inset = scaled(kRefDesignInset);
+            const int radius = scaled(kRefDesignRadius);
+            const int width = option.fontMetrics.horizontalAdvance(ref) + 2 * padding;
+            const QRect box(x, option.rect.top() + inset, width, option.rect.height() - 2 * inset);
             painter->setPen(Qt::NoPen);
-            painter->setBrush(currentTheme().accent.darker(ref.startsWith(QStringLiteral("tag:")) ? 160 : 130));
-            painter->drawRoundedRect(box, 3, 3);
+            painter->setBrush(currentTheme().accent.darker(ref.startsWith(QStringLiteral("tag:")) ? kTagDarker : kBranchDarker));
+            painter->drawRoundedRect(box, radius, radius);
             painter->setPen(Qt::white);
             painter->drawText(box, Qt::AlignCenter, ref);
-            x += width + kRefPadding;
+            x += width + padding;
         }
         return x;
     }
@@ -158,7 +168,8 @@ void GitLogPanel::buildUi() {
     auto* refresh = new QToolButton(this);
     refresh->setText(tr("Refresh"));
     auto* bar = new QHBoxLayout;
-    bar->setContentsMargins(4, 2, 4, 2);
+    bar->setContentsMargins(scaled(kBarDesignMarginX), scaled(kBarDesignMarginY), scaled(kBarDesignMarginX),
+                            scaled(kBarDesignMarginY));
     bar->addWidget(text_, 2);
     bar->addWidget(branch_, 1);
     bar->addWidget(author_, 1);
@@ -455,7 +466,9 @@ void GitLogPanel::showContextMenu(const QPoint& position) {
         runOnCommit(tr("Revert Commit"), {QStringLiteral("revert"), QStringLiteral("--no-edit"), hash});
     });
     QMenu* reset = menu.addMenu(tr("Reset Current Branch to Here"));
-    for (const QString& mode : {QStringLiteral("soft"), QStringLiteral("mixed"), QStringLiteral("hard")}) {
+    // 和 PyCharm 的 Reset 對話框一樣提供 keep：保留未提交的修改，會衝突時 git 拒絕而不是覆蓋
+    // Keep is offered as in PyCharm's Reset dialog: uncommitted changes stay, and git refuses rather than overwrite them.
+    for (const QString& mode : {QStringLiteral("soft"), QStringLiteral("mixed"), QStringLiteral("keep"), QStringLiteral("hard")}) {
         reset->addAction(mode, this, [this, hash, mode] { resetTo(hash, mode); });
     }
     connect(repository_, &GitRepository::rootChanged, &menu, &QMenu::close);
@@ -487,10 +500,12 @@ void GitLogPanel::createBranchAt(const QString& hash) {
 
 void GitLogPanel::resetTo(const QString& hash, const QString& mode) {
     // hard 會丟掉未提交的修改，先問清楚 / hard throws away uncommitted changes, so ask first.
+    // hard 的訊息只有 %1；多給的引數會讓 QString::arg 發出警告 / The hard message has only %1; an extra argument makes arg() warn.
+    const QString shortHash = hash.left(kShortHashDisplay);
     const QString warning = mode == QStringLiteral("hard")
-                                ? tr("Reset the current branch to %1 with --hard?\nUncommitted changes will be lost.")
-                                : tr("Reset the current branch to %1 with --%2?");
-    if (QMessageBox::question(this, tr("Reset"), warning.arg(hash.left(kShortHashDisplay), mode)) != QMessageBox::Yes) {
+                                ? tr("Reset the current branch to %1 with --hard?\nUncommitted changes will be lost.").arg(shortHash)
+                                : tr("Reset the current branch to %1 with --%2?").arg(shortHash, mode);
+    if (QMessageBox::question(this, tr("Reset"), warning) != QMessageBox::Yes) {
         return;
     }
     runOnCommit(tr("Reset"), {QStringLiteral("reset"), QStringLiteral("--") + mode, hash});

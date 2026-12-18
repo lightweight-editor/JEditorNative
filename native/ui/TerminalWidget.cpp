@@ -346,6 +346,15 @@ void TerminalWidget::inputMethodEvent(QInputMethodEvent* event) {
         scrollToBottom();
         sendInput(event->commitString().toUtf8());
     }
+    // 組字中的文字不送給程式，但要畫出來，否則打注音、拼音時看不到正在拼的字
+    // Composing text is not sent to the program, but it must be drawn, or Zhuyin and Pinyin input is typed blind.
+    if (preedit_ != event->preeditString()) {
+        preedit_ = event->preeditString();
+        if (!preedit_.isEmpty()) {
+            scrollToBottom();
+        }
+        updateCursorRow();
+    }
     event->accept();
 }
 
@@ -354,9 +363,15 @@ QVariant TerminalWidget::inputMethodQuery(Qt::InputMethodQuery query) const {
         return true;
     }
     if (query == Qt::ImCursorRectangle) {
-        return cursorRect().translated(viewport()->pos());
+        // 往回捲時游標列在畫面下方，候選字窗要跟著它 / Scrolled back, the cursor row sits lower; the candidate window follows it.
+        const int scrolledBack = verticalScrollBar()->maximum() - verticalScrollBar()->value();
+        return cursorRect().translated(viewport()->pos() + QPoint(0, scrolledBack * cellHeight_));
     }
     return QAbstractScrollArea::inputMethodQuery(query);
+}
+
+void TerminalWidget::updateCursorRow() {
+    viewport()->update(0, cursorRect().top(), viewport()->width(), cellHeight_);
 }
 
 void TerminalWidget::copySelection() {
@@ -510,6 +525,11 @@ void TerminalWidget::focusOutEvent(QFocusEvent* event) {
     if (screen_->focusReporting()) {
         sendInput("\x1b[O");
     }
+    // 離開時輸入法會放棄組字，不留下畫著的殘字 / Leaving abandons the composition; do not keep drawing it.
+    if (!preedit_.isEmpty()) {
+        preedit_.clear();
+        updateCursorRow();
+    }
     viewport()->update(cursorRect());
 }
 
@@ -569,6 +589,9 @@ void TerminalWidget::paintEvent(QPaintEvent* event) {
     }
     if (atBottom()) {
         paintCursor(painter);
+        if (!preedit_.isEmpty()) {
+            paintPreedit(painter);
+        }
     }
 }
 
@@ -670,6 +693,21 @@ void TerminalWidget::paintCursor(QPainter& painter) const {
         painter.setPen(currentTheme().consoleBackground);
         painter.drawText(rect.left(), rect.top() + ascent_, cellString(line.cells[column].ch));
     }
+}
+
+void TerminalWidget::paintPreedit(QPainter& painter) const {
+    // 組字文字蓋在游標處並加底線，和一般輸入框的行內組字一樣
+    // The composing text covers the cursor position with an underline, like inline composition in a text field.
+    const QFont& font = fonts_[0];
+    const QRect cursor = cursorRect();
+    const QRect area(cursor.left(), cursor.top(), QFontMetrics(font).horizontalAdvance(preedit_), cellHeight_);
+    const Theme& theme = currentTheme();
+    painter.fillRect(area, theme.consoleBackground);
+    painter.setFont(font);
+    painter.setPen(theme.editorForeground);
+    painter.drawText(area.left(), area.top() + ascent_, preedit_);
+    const int underline = area.top() + ascent_ + 1;
+    painter.drawLine(area.left(), underline, area.right(), underline);
 }
 
 }  // namespace je

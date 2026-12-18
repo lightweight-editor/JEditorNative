@@ -28,6 +28,11 @@ std::optional<QRegularExpression> patternFrom(const QLineEdit* find, const QChec
 }
 
 constexpr int kHistoryLimit = 20;
+// 以 16 像素行高設計的尺寸，經 scaled() 跟著字型縮放 / Sizes designed at a 16-pixel line height, scaled with the font.
+constexpr int kButtonDesignSize = 28;
+constexpr int kFieldDesignHeight = 30;
+constexpr int kMarginDesignX = 10;
+constexpr int kMarginDesignY = 6;
 
 // 尋找與取代的歷程，所有視窗共用 / The find and replace histories, shared by every window.
 QStringList& historyFor(bool replace) {
@@ -39,7 +44,7 @@ QStringList& historyFor(bool replace) {
 QToolButton* makeButton(const QString& text, QWidget* parent) {
     auto* button = new QToolButton(parent);
     button->setText(text);
-    button->setMinimumSize(scaled(28), scaled(28));
+    button->setMinimumSize(scaled(kButtonDesignSize), scaled(kButtonDesignSize));
     button->setAutoRaise(true);
     return button;
 }
@@ -61,8 +66,8 @@ FindBar::FindBar(QWidget* parent)
     replace_->setPlaceholderText(tr("Replace"));
     find_->setClearButtonEnabled(true);
     replace_->setClearButtonEnabled(true);
-    find_->setMinimumHeight(scaled(30));
-    replace_->setMinimumHeight(scaled(30));
+    find_->setMinimumHeight(scaled(kFieldDesignHeight));
+    replace_->setMinimumHeight(scaled(kFieldDesignHeight));
     createLayout();
     connect(find_, &QLineEdit::textChanged, this, &FindBar::refreshMatches);
     connect(find_, &QLineEdit::returnPressed, this, [this] { findNext(false); });
@@ -90,7 +95,7 @@ void FindBar::createLayout() {
     next->setToolTip(tr("Find Next") + QStringLiteral("  Enter"));
     close->setToolTip(tr("Close") + QStringLiteral("  Esc"));
     auto* layout = new QGridLayout(this);
-    layout->setContentsMargins(scaled(10), scaled(6), scaled(10), scaled(6));
+    layout->setContentsMargins(scaled(kMarginDesignX), scaled(kMarginDesignY), scaled(kMarginDesignX), scaled(kMarginDesignY));
     layout->addWidget(find_, 0, 0);
     layout->addWidget(count_, 0, 1);
     layout->addWidget(previous, 0, 2);
@@ -221,7 +226,10 @@ void FindBar::findNext(bool backward) {
 }
 
 void FindBar::replaceOne() {
-    if (editor_ == nullptr) {
+    // 取代經由 QTextCursor，不受唯讀旗標保護，所以唯讀的編輯器（差異、預覽）要在這裡擋下
+    // Replacing goes through QTextCursor, which ignores the read-only flag, so read-only editors
+    // (diffs, previews) are refused here.
+    if (editor_ == nullptr || editor_->isReadOnly()) {
         return;
     }
     const std::optional<QRegularExpression> pattern = patternFrom(find_, caseSensitive_, wholeWord_, regex_);
@@ -240,7 +248,7 @@ void FindBar::replaceOne() {
 }
 
 void FindBar::replaceAll() {
-    if (editor_ == nullptr) {
+    if (editor_ == nullptr || editor_->isReadOnly()) {
         return;
     }
     const std::optional<QRegularExpression> pattern = patternFrom(find_, caseSensitive_, wholeWord_, regex_);

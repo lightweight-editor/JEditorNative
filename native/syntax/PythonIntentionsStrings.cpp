@@ -36,7 +36,12 @@ std::optional<StringLiteral> literalOf(const QString& text, TSNode node) {
     while (quoteAt < source.size() && source[quoteAt] != u'"' && source[quoteAt] != u'\'') {
         ++quoteAt;
     }
-    const QChar quoteChar = quoteAt < source.size() ? source[quoteAt] : QChar(u'"');
+    // 沒有引號（語法錯誤留下的空節點）時不算字串常值，呼叫端會讀 quote 的第一個字
+    // Without a quote (an empty node left by a syntax error) it is no literal: callers read quote's first character.
+    if (quoteAt >= source.size()) {
+        return std::nullopt;
+    }
+    const QChar quoteChar = source[quoteAt];
     const bool triple = source.mid(quoteAt, kTripleQuote) == QString(kTripleQuote, quoteChar);
     literal.prefix = source.left(quoteAt);
     literal.quote = source.mid(quoteAt, triple ? kTripleQuote : 1);

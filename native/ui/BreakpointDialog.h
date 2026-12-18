@@ -19,6 +19,10 @@ public:
     BreakpointOptions options() const;
 
 private:
+    // 對話框只編輯文字欄位；啟用與暫時旗標原樣帶回，編輯停用的中斷點不會把它重新啟用。
+    // The dialog edits only the text fields; enabled and temporary are carried through, so editing a
+    // disabled breakpoint does not re-enable it.
+    BreakpointOptions original_;
     QLineEdit* condition_;
     QLineEdit* hitCondition_;
     QLineEdit* logMessage_;

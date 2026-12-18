@@ -275,15 +275,19 @@ void EditorLsp::rename() {
         return;
     }
     bool accepted = false;
+    const int revision = editor_->textRevision();
+    const auto source = editor_->filePath();
+    const QPointer<EditorLsp> self(this);
     const QString newName =
         QInputDialog::getText(editor_, tr("Rename"), tr("Rename '%1' to:").arg(current), QLineEdit::Normal, current, &accepted);
-    if (!accepted || newName.isEmpty() || newName == current) {
+    // 對話框是模態迴圈：期間分頁可能關閉、伺服器可能停止、檔案可能重新載入
+    // The dialog runs a nested event loop: the tab may close, the server stop or the file reload meanwhile.
+    if (!self || !accepted || newName.isEmpty() || newName == current || !ready() || editor_->textRevision() != revision
+        || editor_->filePath() != source) {
         return;
     }
     QJsonObject params = positionParams(cursor.position());
     params.insert("newName", newName);
-    const int revision = editor_->textRevision();
-    const auto source = editor_->filePath();
     client_->request("textDocument/rename", params, this, [this, revision, source](const QJsonValue& result, const QJsonObject& error) {
         if (!error.isEmpty()) {
             emit message(error.value("message").toString());

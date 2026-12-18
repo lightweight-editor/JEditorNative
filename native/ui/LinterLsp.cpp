@@ -18,14 +18,10 @@ constexpr int kTriggerInvoked = 1;
 LinterLsp::LinterLsp(CodeEditor* editor, LspManager* manager) : QObject(editor), editor_(editor), manager_(manager) {
     connect(editor_->mirror(), &DocumentMirror::changed, this, &LinterLsp::onChanged);
     connect(editor_->mirror(), &DocumentMirror::reset, this, &LinterLsp::sendFullText);
-    connect(editor_, &CodeEditor::saved, this, [this](const QString& path) {
-        if (pathKey(path) != pathKey(openedPath_)) {
-            closeDocument();
-            attach(manager_->linterFor(editor_->languageId()));
-        } else if (opened_ && client_ != nullptr) {
-            client_->notify("textDocument/didSave", QJsonObject{{"textDocument", documentId()}});
-        }
-    });
+    connect(editor_, &CodeEditor::saved, this, &LinterLsp::onSaved);
+    // 專案樹裡改名和另存新檔一樣，主要伺服器也這樣處理；否則 ruff 會留著舊路徑
+    // A rename in the project tree is a Save As, as the primary server treats it; otherwise ruff keeps the old URI.
+    connect(editor_, &CodeEditor::pathChanged, this, &LinterLsp::onSaved);
     connect(manager_, &LspManager::linterStarted, this, [this](const QString& languageId, LspClient* client) {
         if (languageId == editor_->languageId() && client != client_) {
             attach(client);
@@ -36,6 +32,15 @@ LinterLsp::LinterLsp(CodeEditor* editor, LspManager* manager) : QObject(editor),
 
 LinterLsp::~LinterLsp() {
     closeDocument();
+}
+
+void LinterLsp::onSaved(const QString& path) {
+    if (pathKey(path) != pathKey(openedPath_)) {
+        closeDocument();
+        attach(manager_->linterFor(editor_->languageId()));
+    } else if (opened_ && client_ != nullptr) {
+        client_->notify("textDocument/didSave", QJsonObject{{"textDocument", documentId()}});
+    }
 }
 
 bool LinterLsp::isReady() const {

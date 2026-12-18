@@ -31,6 +31,8 @@
 #include "ui/TestsPanel.h"
 #include "ui/Theme.h"
 #include "ui/ToolExport.h"
+#include "ui/UiMetrics.h"
+#include "ui/DatabaseSettingsPage.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -116,8 +118,10 @@ private:
         const bool grow = (area == Qt::BottomDockWidgetArea && key == Qt::Key_Up) || (area == Qt::TopDockWidgetArea && key == Qt::Key_Down)
                           || (area == Qt::LeftDockWidgetArea && key == Qt::Key_Right)
                           || (area == Qt::RightDockWidgetArea && key == Qt::Key_Left);
-        const int delta = grow ? kStretchStep : -kStretchStep;
-        window_->resizeDocks({dock}, {std::max(kStretchStep, size + delta)}, vertical ? Qt::Vertical : Qt::Horizontal);
+        // 每步的距離跟著介面字型縮放 / Each step follows the UI font size.
+        const int step = scaled(kStretchStep);
+        const int delta = grow ? step : -step;
+        window_->resizeDocks({dock}, {std::max(step, size + delta)}, vertical ? Qt::Vertical : Qt::Horizontal);
     }
 
     QMainWindow* window_;
@@ -210,7 +214,8 @@ void MainWindow::addToolActions() {
         if (!panel) {
             panel = new DatabasePanel([this] { return projectInterpreter(); }, bottomTabs_);
             bottomTabs_->addTab(panel, tr("Database"));
-            connect(panel, &DatabasePanel::configureRequested, this, [this] { showSettings(tr("Database")); });
+            // 頁面以它自己的標題找，翻譯後才對得上 / The page is found by its own title, which stays right once translated.
+            connect(panel, &DatabasePanel::configureRequested, this, [this] { showSettings(DatabaseSettingsPage::tr("Database")); });
         }
         showBottomPanel(panel);
     });
