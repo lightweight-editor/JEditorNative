@@ -75,36 +75,61 @@ def identifier(value):
     return '"' + value.replace('"', '""') + '"'
 
 
+def catalog_statement(_request, pg):
+    if pg:
+        return ("SELECT table_schema, table_name, table_type FROM information_schema.tables "
+                "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1, 2", ())
+    return ("SELECT 'main', name, type FROM sqlite_master WHERE type IN ('table','view') "
+            "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name", ())
+
+
+def schema_statement(_request, pg):
+    # 每列：表格、欄位、型別、是否主鍵、參照的表格與欄位
+    # Per row: table, column, type, primary key, referenced table and column.
+    if pg:
+        return (PG_SCHEMA, ())
+    return ("SELECT m.name, p.name, p.type, p.pk, f.\"table\", f.\"to\" FROM sqlite_master m "
+            "JOIN pragma_table_info(m.name) p LEFT JOIN pragma_foreign_key_list(m.name) f ON f.\"from\" = p.name "
+            "WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY m.name, p.cid", ())
+
+
+def describe_statement(request, pg):
+    if pg:
+        return ("SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns "
+                "WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position",
+                (request["schema"], request["table"]))
+    return ("SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info(?)", (request["table"],))
+
+
+def browse_statement(request, pg):
+    schema = identifier(request["schema"] if pg else "main")
+    table = identifier(request["table"])
+    limit = "%s" if pg else "?"
+    return f"SELECT * FROM {schema}.{table} LIMIT {limit}", (MAX_ROWS + 1,)  # noqa: S608
+
+
+def raw_statement(request, _pg):
+    return request["sql"], ()
+
+
+# 每種操作各自產生 SQL，分派表讓單一函式不必有一長串分支
+# Each operation builds its own SQL; the dispatch table keeps any one function from a long branch chain.
+STATEMENTS = {
+    "catalog": catalog_statement,
+    "create": catalog_statement,
+    "schema": schema_statement,
+    "describe": describe_statement,
+    "browse": browse_statement,
+    "query": raw_statement,
+    "commit": raw_statement,
+}
+
+
 def statement(request, pg):
-    operation = request["operation"]
-    if operation in {"catalog", "create"}:
-        if pg:
-            return ("SELECT table_schema, table_name, table_type FROM information_schema.tables "
-                    "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1, 2", ())
-        return ("SELECT 'main', name, type FROM sqlite_master WHERE type IN ('table','view') "
-                "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name", ())
-    if operation == "schema":
-        # 每列：表格、欄位、型別、是否主鍵、參照的表格與欄位
-        # Per row: table, column, type, primary key, referenced table and column.
-        if pg:
-            return (PG_SCHEMA, ())
-        return ("SELECT m.name, p.name, p.type, p.pk, f.\"table\", f.\"to\" FROM sqlite_master m "
-                "JOIN pragma_table_info(m.name) p LEFT JOIN pragma_foreign_key_list(m.name) f ON f.\"from\" = p.name "
-                "WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY m.name, p.cid", ())
-    if operation == "describe":
-        if pg:
-            return ("SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns "
-                    "WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position",
-                    (request["schema"], request["table"]))
-        return ("SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info(?)", (request["table"],))
-    if operation == "browse":
-        schema = identifier(request["schema"] if pg else "main")
-        table = identifier(request["table"])
-        limit = "%s" if pg else "?"
-        return f"SELECT * FROM {schema}.{table} LIMIT {limit}", (MAX_ROWS + 1,)  # noqa: S608
-    if operation in {"query", "commit"}:
-        return request["sql"], ()
-    raise ValueError("Unknown database operation.")
+    builder = STATEMENTS.get(request["operation"])
+    if builder is None:
+        raise ValueError("Unknown database operation.")
+    return builder(request, pg)
 
 
 def cell(value):
