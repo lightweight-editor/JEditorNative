@@ -184,7 +184,9 @@ keeps the models: `update` changes values or, for `children` and `outputs`, the 
 dragged is not rebuilt. `ui/NotebookWidgetView` draws the views found in the current cell's
 `application/vnd.jupyter.widget-view+json` outputs with native controls, refreshes a single control on a
 value change, and sends user changes as `update` and button clicks as `custom` click events. HTML widgets
-show text only. Widgets with their own JavaScript show their model name.
+show text only. Widgets with their own JavaScript get an Open in Browser button: the kernel
+runs a silent, history-free helper (`runSilently`) that calls `ipywidgets.embed.embed_minimal_html` for that
+model id (hexadecimal only) into the temporary folder, and the page opens in the system browser.
 
 **Local line completion.** Tools › Complete Line Locally learns `core/LineModel` from the project's `.py`
 files on a worker the first time it is used (at most 5,000 files and 16 MiB) and relearns after ten minutes.

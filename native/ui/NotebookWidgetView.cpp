@@ -281,17 +281,36 @@ QWidget* NotebookWidgetView::displayControl(const QString& id, const WidgetModel
         }
         return labelled(model, text);
     }
+    const bool known = name == QLatin1String("LabelModel") || name.startsWith(QLatin1String("HTML"));
+    if (!known) {
+        return foreignControl(id, model);
+    }
     auto* label = new QLabel;
     label->setTextFormat(Qt::PlainText);
     label->setWordWrap(true);
-    const bool known = name == QLatin1String("LabelModel") || name.startsWith(QLatin1String("HTML"));
-    const auto refresh = [this, id, label, known, name] {
+    const auto refresh = [this, id, label] {
         const WidgetModel& now = store_.model(id) ? *store_.model(id) : emptyModel();
-        label->setText(known ? plainHtml(now.state.value("value").toString()) : tr("Unsupported widget: %1").arg(name));
+        label->setText(plainHtml(now.state.value("value").toString()));
     };
     refresh();
     refresh_.insert(id, refresh);
     return labelled(model, label);
+}
+
+// 自帶 JavaScript 的元件（bqplot、地圖…）沒有原生畫法：提供在瀏覽器開啟匯出頁的按鈕
+// A widget with its own JavaScript (bqplot, maps…) has no native drawing: offer to open its exported page in the browser.
+QWidget* NotebookWidgetView::foreignControl(const QString& id, const WidgetModel& model) {
+    auto* row = new QWidget;
+    auto* layout = new QHBoxLayout(row);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto* label = new QLabel(tr("%1 needs a browser.").arg(model.state.value("_view_name").toString(model.name)), row);
+    auto* open = new QPushButton(tr("Open in Browser"), row);
+    open->setObjectName(QStringLiteral("widgetOpenInBrowser"));
+    layout->addWidget(label);
+    layout->addWidget(open);
+    layout->addStretch(1);
+    connect(open, &QPushButton::clicked, this, [this, id] { emit openInBrowser(id); });
+    return row;
 }
 
 }  // namespace je

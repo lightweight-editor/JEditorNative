@@ -1,6 +1,8 @@
 #include "core/NotebookWidgets.h"
 
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QRegularExpression>
 
 namespace je {
 
@@ -84,6 +86,28 @@ QStringList WidgetStore::children(const WidgetModel& model) {
 
 QJsonObject WidgetStore::updateMessage(const QJsonObject& state) {
     return {{"method", "update"}, {"state", state}, {"buffer_paths", QJsonArray()}};
+}
+
+QString WidgetStore::embedScript(const QString& modelId, const QString& path) {
+    static const QRegularExpression hex(QStringLiteral("^[0-9a-f]{1,64}$"));
+    if (!hex.match(modelId).hasMatch()) {
+        return {};
+    }
+    // 路徑用 JSON 字串表示，也是合法的 Python 字串 / The path as a JSON string, which is also a valid Python string.
+    const QString literal = QString::fromUtf8(QJsonDocument(QJsonArray{path}).toJson(QJsonDocument::Compact)).mid(1).chopped(1);
+    return QStringLiteral(
+               "def __jeditor_embed(path, model):\n"
+               "    import ipywidgets.widgets.widget as w\n"
+               "    from ipywidgets.embed import embed_minimal_html\n"
+               "    found = getattr(w, '_instances', {}).get(model)\n"
+               "    if found is None:\n"
+               "        raise LookupError('The widget no longer exists in the kernel.')\n"
+               "    embed_minimal_html(path, views=[found], title='JEditor Native widget')\n"
+               "try:\n"
+               "    __jeditor_embed(%1, '%2')\n"
+               "finally:\n"
+               "    del __jeditor_embed\n")
+        .arg(literal, modelId);
 }
 
 QJsonObject WidgetStore::clickMessage() {

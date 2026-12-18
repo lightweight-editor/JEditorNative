@@ -22,12 +22,16 @@ public:
     bool provideInput(const QString& text);
     /// 把互動元件的變更送給核心 / Send an interactive widget's change to the kernel.
     bool sendComm(const QString& commId, const QJsonObject& data);
+    /// 在核心裡執行編輯器自己的輔助程式碼（不留歷史、不產生輸出）；只在沒有儲存格執行時可用
+    /// Run the editor's own helper code in the kernel (no history, no outputs); only while no cell runs.
+    bool runSilently(const QString& source);
     void stop();
 
 signals:
     void inputRequested(const QString& prompt, bool password);
     /// 核心的 comm_open、comm_msg、comm_close（互動元件）/ A comm_open, comm_msg or comm_close from the kernel (widgets).
     void commReceived(const QString& kind, const QJsonObject& content);
+    void silentFinished(bool ok, const QString& error);
     void completed(const QJsonArray& outputs, const QJsonValue& executionCount, bool ok);
     void failed(const QString& error);
     void shutdownFinished();
@@ -43,6 +47,7 @@ private:
     QByteArray buffer_;
     bool busy_ = false;
     bool decoding_ = false;
+    bool silentBusy_ = false;
     int replyBytes_ = 0;
 };
 

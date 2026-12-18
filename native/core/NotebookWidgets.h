@@ -38,6 +38,10 @@ public:
     static QStringList children(const WidgetModel& model);
     static QJsonObject updateMessage(const QJsonObject& state);
     static QJsonObject clickMessage();
+    /// 讓核心用 ipywidgets.embed 把元件與目前狀態匯出成 HTML 的程式碼；ID 不是十六進位時回傳空字串
+    /// Code for the kernel to export a widget and its current state as HTML with ipywidgets.embed; empty when the id
+    /// is not hexadecimal.
+    static QString embedScript(const QString& modelId, const QString& path);
 
 private:
     QHash<QString, WidgetModel> models_;

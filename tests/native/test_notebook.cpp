@@ -302,6 +302,9 @@ private slots:
         QVERIFY(!store.model("s"));
         QCOMPARE(je::WidgetStore::viewModelId({{"application/vnd.jupyter.widget-view+json", QJsonObject{{"model_id", "abc"}}}}), QString("abc"));
         QCOMPARE(je::WidgetStore::clickMessage().value("content").toObject().value("event").toString(), QString("click"));
+        const QString script = je::WidgetStore::embedScript("0abc", "C:\\tmp\\it's \"x\".html");
+        QVERIFY(script.contains("__jeditor_embed(\"C:\\\\tmp\\\\it's \\\"x\\\".html\", '0abc')"));
+        QVERIFY(je::WidgetStore::embedScript("'); import os; ('", "x").isEmpty());
     }
 
     void widgetViewDrawsNativeControlsAndSendsChanges() {
@@ -342,6 +345,14 @@ private slots:
             }
         }
         QCOMPARE(sent.last().second.value("method").toString(), QString("custom"));
+        // 自帶 JavaScript 的元件：提供在瀏覽器開啟 / A widget with its own JavaScript offers Open in Browser.
+        open("f", {{"_model_name", "FigureModel"}, {"_view_name", "Figure"}});
+        view.showModels({"f"});
+        QSignalSpy browser(&view, &je::NotebookWidgetView::openInBrowser);
+        auto* export_ = view.findChild<QPushButton*>("widgetOpenInBrowser");
+        QVERIFY(export_);
+        export_->click();
+        QCOMPARE(browser.first().first().toString(), QString("f"));
         view.showModels({});
         QVERIFY(view.isHidden());
     }
@@ -376,6 +387,21 @@ private slots:
         QVERIFY(kernel.sendComm(children.first(), je::WidgetStore::updateMessage({{"value", 7}})));
         QTRY_COMPARE_WITH_TIMEOUT(store.model(children.last())->state.value("value").toString(), QString("14"), 15000);
         QCOMPARE(store.model(children.first())->state.value("value").toInt(), 7);
+        // 匯出成瀏覽器可開的 HTML，含元件狀態 / Export to HTML a browser can open, with the widget state.
+        QSignalSpy silent(&kernel, &je::NotebookKernel::silentFinished);
+        const QString page = dir.filePath("widget.html");
+        QVERIFY(kernel.runSilently(je::WidgetStore::embedScript(box, page)));
+        QTRY_VERIFY_WITH_TIMEOUT(!silent.isEmpty(), 15000);
+        QVERIFY2(silent.first().at(0).toBool(), qPrintable(silent.first().at(1).toString()));
+        QFile html(page);
+        QVERIFY(html.open(QIODevice::ReadOnly));
+        const QByteArray content = html.readAll();
+        QVERIFY(content.contains("application/vnd.jupyter.widget-state+json"));
+        QVERIFY(content.contains(box.toUtf8()));
+        html.close();
+        QVERIFY(kernel.runSilently(je::WidgetStore::embedScript("ffff", page)));
+        QTRY_COMPARE_WITH_TIMEOUT(silent.size(), 2, 15000);
+        QVERIFY(!silent.last().at(0).toBool());
         kernel.stop();
     }
 

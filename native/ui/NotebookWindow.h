@@ -27,6 +27,7 @@ class NotebookWindow final : public QMainWindow {
 public:
     static NotebookWindow* open(const QString& path, const QString& interpreter, bool create = false);
     void goToCell(int cell, int line, int column);
+    void openWidgetInBrowser(const QString& modelId);
     static void createNotebook(QWidget* parent, const QString& project, const QString& interpreter);
 
 protected:

@@ -24,7 +24,10 @@ nav_order: 9
 - **Interactive widgets** from ipywidgets appear as native controls above the output: sliders, progress bars, text
   and number fields, checkboxes, toggle buttons, dropdowns and radio buttons, buttons, labels, HTML (as text),
   HBox / VBox and Output. Moving a slider or clicking a button runs the kernel's observers and callbacks, as in
-  JupyterLab. Widgets that need their own JavaScript, such as interactive plots or maps, show their name instead.
+  JupyterLab. Widgets that need their own JavaScript, such as bqplot charts or ipyleaflet maps, show an
+  **Open in Browser** button: the kernel saves the widget with its current state as a web page, and your browser
+  shows it with zoom, pan and hover. That page loads the widget's JavaScript from the internet, and changes made
+  there do not reach the kernel.
 - Opening a notebook never runs its code.
 
 ## Database

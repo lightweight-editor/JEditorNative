@@ -29,6 +29,11 @@ public:
     /// 核心改了模型之後呼叫 / Call after the kernel changed a model.
     void modelChanged(const QString& modelId, WidgetStore::Change change);
 
+signals:
+    /// 這個元件需要自己的 JavaScript：請在瀏覽器開啟它的匯出頁 / This widget needs its own JavaScript: open its
+    /// exported page in the browser.
+    void openInBrowser(const QString& modelId);
+
 private:
     void rebuild();
     QWidget* build(const QString& id, int depth);
@@ -38,6 +43,7 @@ private:
     QWidget* box(const QString& id, const WidgetModel& model, int depth);
     QWidget* textControl(const QString& id, const WidgetModel& model);
     QWidget* displayControl(const QString& id, const WidgetModel& model);
+    QWidget* foreignControl(const QString& id, const WidgetModel& model);
     QWidget* labelled(const WidgetModel& model, QWidget* control);
     void change(const QString& id, const QJsonObject& state);
 

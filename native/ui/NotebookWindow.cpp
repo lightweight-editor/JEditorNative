@@ -10,6 +10,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -25,6 +26,7 @@
 #include <QStyle>
 #include <QTimer>
 #include <QToolBar>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
@@ -173,6 +175,7 @@ void NotebookWindow::createWorkspace() {
     // the kernel's comm messages update them.
     widgetView_ = new NotebookWidgetView(widgets_, [this](const QString& id, const QJsonObject& message) { kernel_.sendComm(id, message); }, right);
     right->insertWidget(1, widgetView_);
+    connect(widgetView_, &NotebookWidgetView::openInBrowser, this, &NotebookWindow::openWidgetInBrowser);
     connect(&kernel_, &NotebookKernel::commReceived, this, [this](const QString& kind, const QJsonObject& content) {
         QString id;
         const auto change = widgets_.apply(kind, content, &id);
@@ -508,6 +511,28 @@ void NotebookWindow::completed(const QJsonArray& outputs, const QJsonValue& coun
         focusRow(index + 1);
     }
     setPhase(Phase::Editing, ok ? tr("Finished.") : tr("Cell %1 failed.").arg(index + 1));
+}
+
+// 核心用 ipywidgets.embed 匯出目前狀態，再交給系統瀏覽器；瀏覽器裡的互動不會回到核心
+// The kernel exports the current state with ipywidgets.embed for the system browser; interaction there does not
+// reach the kernel.
+void NotebookWindow::openWidgetInBrowser(const QString& modelId) {
+    const QString path = QDir(QDir::tempPath()).filePath(QStringLiteral("jeditor-widget-%1.html").arg(modelId));
+    const QString script = WidgetStore::embedScript(modelId, path);
+    if (script.isEmpty() || !kernel_.runSilently(script)) {
+        statusBar()->showMessage(tr("Wait for the running cell to finish, then try again."));
+        return;
+    }
+    auto* once = new QObject(this);
+    connect(&kernel_, &NotebookKernel::silentFinished, once, [this, once, path](bool ok, const QString& error) {
+        once->deleteLater();
+        if (ok) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+            statusBar()->showMessage(tr("Opened a snapshot in the browser. Changes there do not reach the kernel."));
+        } else {
+            statusBar()->showMessage(tr("Could not export the widget: %1").arg(error));
+        }
+    });
 }
 
 void NotebookWindow::stop() {

@@ -78,6 +78,14 @@ def drain_comms(client):
             forward_comm(msg["msg_type"], msg["content"])
 
 
+def run_silent(manager, client, source):
+    # Helper code from the editor (for example exporting a widget): no history, no outputs, no stdin.
+    msg_id = client.execute(source, silent=True, store_history=False, allow_stdin=False)
+    reply = read_reply(manager, client.get_shell_msg, msg_id)
+    content = reply["content"] if reply else {}
+    respond({"silent": {"ok": content.get("status") == "ok", "error": str(content.get("evalue", ""))[:1000]}})
+
+
 def output_record(kind, content):
     if kind == "stream":
         return {"output_type": kind, "name": content["name"], "text": content["text"]}
@@ -190,6 +198,8 @@ def run():
             if "comm" in request:
                 send_comm(client, request["comm"])
                 drain_comms(client)
+            elif "silent" in request:
+                run_silent(manager, client, request["silent"])
             elif "source" in request:
                 execute(manager, client, request["source"])
     finally:
@@ -253,6 +263,7 @@ void NotebookKernel::start(const QString& interpreter, const QString& folder) {
 void NotebookKernel::stop() {
     busy_ = false;
     decoding_ = false;
+    silentBusy_ = false;
     buffer_.clear();
     if (!process_) {
         return;
@@ -313,6 +324,15 @@ void NotebookKernel::drainLines() {
     }
 }
 
+bool NotebookKernel::runSilently(const QString& source) {
+    if (!process_ || busy_ || silentBusy_) {
+        return false;
+    }
+    const auto line = QJsonDocument(QJsonObject{{"silent", source}}).toJson(QJsonDocument::Compact) + '\n';
+    silentBusy_ = process_->write(line) == line.size();
+    return silentBusy_;
+}
+
 bool NotebookKernel::sendComm(const QString& commId, const QJsonObject& data) {
     if (!process_) {
         return false;
@@ -330,6 +350,12 @@ bool NotebookKernel::provideInput(const QString& text) {
 }
 
 void NotebookKernel::accept(const QJsonObject& packet) {
+    if (packet.value("silent").isObject()) {
+        silentBusy_ = false;
+        const QJsonObject result = packet.value("silent").toObject();
+        emit silentFinished(result.value("ok").toBool(), result.value("error").toString());
+        return;
+    }
     if (packet.value("comm").isObject()) {
         const QJsonObject comm = packet.value("comm").toObject();
         emit commReceived(comm.value("kind").toString(), comm.value("content").toObject());
