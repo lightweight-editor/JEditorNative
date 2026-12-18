@@ -28,7 +28,7 @@ QList<DatabaseSource> databaseSources();
 void saveDatabaseSources(const QList<DatabaseSource>& sources);
 
 struct DatabaseRequest {
-    enum class Operation { Catalog, Create, Describe, Browse, Query, Commit };
+    enum class Operation { Catalog, Create, Describe, Browse, Query, Commit, Schema };
     Operation operation = Operation::Catalog;
     QString schema;
     QString table;

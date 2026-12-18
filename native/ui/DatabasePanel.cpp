@@ -1,10 +1,13 @@
 #include "ui/DatabasePanel.h"
 
 #include "ui/CodeEditor.h"
+#include "ui/DatabaseDiagram.h"
+#include "ui/DiagramPanel.h"
 #include "ui/UiMetrics.h"
 
 #include <QAbstractTableModel>
 #include <QComboBox>
+#include <QDialog>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -16,6 +19,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSortFilterProxyModel>
 #include <QSplitter>
@@ -25,6 +29,13 @@
 #include <QtConcurrent/QtConcurrentRun>
 
 namespace je {
+
+namespace {
+
+constexpr int kDiagramWidth = 900;
+constexpr int kDiagramHeight = 600;
+
+}  // namespace
 
 // 只繪製可見儲存格，匯出時與檢視共用不可變快照。
 // Render only visible cells. The export worker shares an immutable snapshot with the view.
@@ -75,7 +86,7 @@ private:
 
 DatabaseConsole::DatabaseConsole(std::function<QString()> interpreter, QWidget* parent)
     : QWidget(parent), interpreter_(std::move(interpreter)), source_(new QComboBox(this)),
-      refresh_(new QPushButton(tr("Refresh"), this)), columns_(new QPushButton(tr("Columns"), this)),
+      refresh_(new QPushButton(tr("Refresh"), this)), diagram_(new QPushButton(tr("Diagram"), this)), columns_(new QPushButton(tr("Columns"), this)),
       browse_(new QPushButton(tr("Browse"), this)), execute_(new QPushButton(tr("Run read-only"), this)),
       commit_(new QPushButton(tr("Write…"), this)), stop_(new QPushButton(tr("Stop"), this)),
       export_(new QPushButton(tr("Export CSV…"), this)), sqlite_(new QToolButton(this)),
@@ -116,6 +127,9 @@ void DatabaseConsole::addActions(QVBoxLayout* layout) {
     auto* settings = new QPushButton(tr("Data Sources…"), this);
     actions->addWidget(settings);
     actions->addWidget(refresh_);
+    actions->addWidget(diagram_);
+    diagram_->setToolTip(tr("Show the tables, columns and foreign keys as a diagram"));
+    diagram_->setObjectName(QStringLiteral("databaseDiagramButton"));
     actions->addWidget(execute_);
     actions->addWidget(commit_);
     actions->addWidget(stop_);
@@ -126,6 +140,7 @@ void DatabaseConsole::addActions(QVBoxLayout* layout) {
     stop_->setObjectName(QStringLiteral("databaseStop"));
     connect(settings, &QPushButton::clicked, this, &DatabaseConsole::configureRequested);
     connect(refresh_, &QPushButton::clicked, this, [this] { inspect(Operation::Catalog); });
+    connect(diagram_, &QPushButton::clicked, this, [this] { inspect(Operation::Schema); });
     connect(execute_, &QPushButton::clicked, this, [this] { query(false); });
     connect(commit_, &QPushButton::clicked, this, [this] { query(true); });
     connect(stop_, &QPushButton::clicked, this, &DatabaseConsole::cancel);
@@ -226,6 +241,7 @@ void DatabaseConsole::updateActions() {
     source_->setEnabled(!busy());
     sqlite_->setEnabled(!busy());
     refresh_->setEnabled(ready);
+    diagram_->setEnabled(ready);
     columns_->setEnabled(selected);
     browse_->setEnabled(selected);
     execute_->setEnabled(ready && !sql_->document()->isEmpty());
@@ -276,7 +292,7 @@ void DatabaseConsole::query(bool commit) {
 void DatabaseConsole::inspect(Operation operation) {
     DatabaseRequest request;
     request.operation = operation;
-    if (operation != Operation::Catalog) {
+    if (operation != Operation::Catalog && operation != Operation::Schema) {
         const auto current = filtered_->mapToSource(objects_->currentIndex());
         if (!current.isValid()) {
             return;
@@ -326,6 +342,29 @@ void DatabaseConsole::cancel() {
     updateActions();
 }
 
+// 實體關聯圖開在獨立視窗，可以和主控台並排 / The entity-relationship diagram opens in its own window beside the console.
+void DatabaseConsole::showSchemaDiagram(const DatabaseResult& result) {
+    ClassDiagram diagram = databaseDiagram(result);
+    const auto tables = std::count_if(diagram.classes.cbegin(), diagram.classes.cend(),
+                                      [](const DiagramClass& box) { return !box.file.isEmpty(); });
+    status_->setText(diagram.limited ? tr("Diagram of %n table(s), schema truncated", nullptr, static_cast<int>(tables))
+                                     : tr("Diagram of %n table(s)", nullptr, static_cast<int>(tables)));
+    auto* window = new QDialog(this);
+    window->setAttribute(Qt::WA_DeleteOnClose);
+    window->setWindowTitle(tr("Database Diagram — %1").arg(pendingSource_.name));
+    auto* scroll = new QScrollArea(window);
+    auto* canvas = new DiagramCanvas;
+    canvas->setObjectName(QStringLiteral("databaseDiagram"));
+    canvas->setDiagram(std::move(diagram));
+    scroll->setWidget(canvas);
+    scroll->setAlignment(Qt::AlignCenter);
+    auto* layout = new QVBoxLayout(window);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(scroll);
+    window->resize(scaled(kDiagramWidth), scaled(kDiagramHeight));
+    window->show();
+}
+
 void DatabaseConsole::showResult(const DatabaseResult& result) {
     if (!busy()) {
         return;
@@ -334,6 +373,8 @@ void DatabaseConsole::showResult(const DatabaseResult& result) {
     operation_.reset();
     if (!result.error.isEmpty()) {
         status_->setText(result.error);
+    } else if (completed == Operation::Schema) {
+        showSchemaDiagram(result);
     } else {
         const bool schema = completed == Operation::Catalog || completed == Operation::Create;
         if (schema) {

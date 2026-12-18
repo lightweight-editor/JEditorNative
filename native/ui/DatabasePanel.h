@@ -48,6 +48,7 @@ private:
     void run(DatabaseRequest request, const DatabaseSource& source);
     void showResult(const DatabaseResult& result);
     void exportCsv();
+    void showSchemaDiagram(const DatabaseResult& result);
 
     std::function<QString()> interpreter_;
     QList<DatabaseSource> sources_;
@@ -57,6 +58,7 @@ private:
     quint64 statusGeneration_ = 0;
     QComboBox* source_;
     QPushButton* refresh_;
+    QPushButton* diagram_;
     QPushButton* columns_;
     QPushButton* browse_;
     QPushButton* execute_;

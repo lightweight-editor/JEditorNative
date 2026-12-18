@@ -45,6 +45,7 @@ QString operationName(Operation operation) {
     case Operation::Browse: return QStringLiteral("browse");
     case Operation::Query: return QStringLiteral("query");
     case Operation::Commit: return QStringLiteral("commit");
+    case Operation::Schema: return QStringLiteral("schema");
     }
     return {};
 }

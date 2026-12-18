@@ -51,6 +51,25 @@ def postgres_connection(source, password, writable):
     return db
 
 
+PG_SCHEMA = (
+    "SELECT c.table_schema || '.' || c.table_name, c.column_name, c.data_type, "
+    "CASE WHEN pk.column_name IS NULL THEN 0 ELSE 1 END, fk.target_table, fk.target_column "
+    "FROM information_schema.columns c "
+    "LEFT JOIN (SELECT k.table_schema, k.table_name, k.column_name FROM information_schema.table_constraints t "
+    "JOIN information_schema.key_column_usage k ON t.constraint_name = k.constraint_name "
+    "AND t.table_schema = k.table_schema WHERE t.constraint_type = 'PRIMARY KEY') pk "
+    "ON pk.table_schema = c.table_schema AND pk.table_name = c.table_name AND pk.column_name = c.column_name "
+    "LEFT JOIN (SELECT k.table_schema, k.table_name, k.column_name, "
+    "u.table_schema || '.' || u.table_name AS target_table, u.column_name AS target_column "
+    "FROM information_schema.table_constraints t JOIN information_schema.key_column_usage k "
+    "ON t.constraint_name = k.constraint_name AND t.table_schema = k.table_schema "
+    "JOIN information_schema.constraint_column_usage u ON t.constraint_name = u.constraint_name "
+    "AND t.table_schema = u.constraint_schema WHERE t.constraint_type = 'FOREIGN KEY') fk "
+    "ON fk.table_schema = c.table_schema AND fk.table_name = c.table_name AND fk.column_name = c.column_name "
+    "WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1, c.ordinal_position"
+)
+
+
 def identifier(value):
     # 驅動程式不接受把表格名稱當值參數 / A table identifier cannot be bound as a parameter.
     return '"' + value.replace('"', '""') + '"'
@@ -64,6 +83,14 @@ def statement(request, pg):
                     "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1, 2", ())
         return ("SELECT 'main', name, type FROM sqlite_master WHERE type IN ('table','view') "
                 "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name", ())
+    if operation == "schema":
+        # 每列：表格、欄位、型別、是否主鍵、參照的表格與欄位
+        # Per row: table, column, type, primary key, referenced table and column.
+        if pg:
+            return (PG_SCHEMA, ())
+        return ("SELECT m.name, p.name, p.type, p.pk, f.\"table\", f.\"to\" FROM sqlite_master m "
+                "JOIN pragma_table_info(m.name) p LEFT JOIN pragma_foreign_key_list(m.name) f ON f.\"from\" = p.name "
+                "WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY m.name, p.cid", ())
     if operation == "describe":
         if pg:
             return ("SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns "

@@ -88,7 +88,9 @@ folder on a worker. Unsaved buffers take precedence over disk files. Bases match
 name, preferring the same file. `diagramLayers` places parents above children with longest-path layering,
 then orders each layer by the mean position of its parents. `DiagramCanvas` sizes boxes from font metrics.
 Edges spanning several layers pass through narrow waypoint slots, so they never run behind a box.
-PNG export renders on the GUI thread and encodes on a worker. `pythonModuleDiagram` draws imports
+PNG export renders on the GUI thread and encodes on a worker. The database console's Diagram runs a
+read-only schema query (SQLite pragmas or PostgreSQL `information_schema`) through the bridge and
+converts it with `databaseDiagram` into the same canvas, with foreign keys as reference arrows. `pythonModuleDiagram` draws imports
 between the modules of one folder, matched by file name. The edges are dashed with open arrowheads,
 and an arrow that points down in a cycle is shifted aside so the two directions stay apart.
 

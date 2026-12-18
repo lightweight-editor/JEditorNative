@@ -282,6 +282,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowDeployment.cpp
     ui/DeploymentQueue.cpp
     ui/LearnPanel.cpp
+    ui/DatabaseDiagram.cpp
     ui/ToolExport.cpp
     ui/MainWindowToolTabs.cpp
     ui/SettingsDialog.cpp

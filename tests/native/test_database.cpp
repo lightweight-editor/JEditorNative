@@ -1,10 +1,14 @@
 #include "core/Database.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
+#include "ui/DatabaseDiagram.h"
 #include "ui/DatabasePanel.h"
+#include "ui/DiagramPanel.h"
 
 #include <QComboBox>
 #include <QFile>
+#include <QLabel>
+#include <QProcess>
 #include <QPushButton>
 #include <QTableView>
 #include <QTemporaryDir>
@@ -102,6 +106,48 @@ private slots:
         panel.refreshSources();
         QVERIFY(firstValue(a).isEmpty());
         QVERIFY(!a->findChild<QPushButton*>("databaseRun")->isEnabled());
+    }
+
+    void schemaRowsBecomeAnEntityRelationshipDiagram() {
+        je::DatabaseResult schema;
+        schema.rows = {{"authors", "id", "INTEGER", "1", "", ""},
+                       {"authors", "name", "TEXT", "0", "", ""},
+                       {"books", "id", "INTEGER", "1", "", ""},
+                       {"books", "author_id", "INTEGER", "0", "authors", "id"},
+                       {"books", "author_id", "INTEGER", "0", "authors", "id"},
+                       {"books", "shelf", "INTEGER", "0", "archive.shelves", ""},
+                       {"books", "parent", "INTEGER", "0", "books", "id"},
+                       {"short"}};
+        const auto diagram = je::databaseDiagram(schema);
+        QCOMPARE(diagram.classes.size(), 3);
+        QCOMPARE(diagram.classes.at(0).fields, QStringList({"id: INTEGER (PK)", "name: TEXT"}));
+        QCOMPARE(diagram.classes.at(1).methods.first(), QString("author_id → authors.id"));
+        QVERIFY(diagram.classes.at(2).file.isEmpty());
+        QCOMPARE(diagram.classes.at(2).name, QString("archive.shelves"));
+        QCOMPARE(diagram.edges, (QList<std::pair<int, int>>{{1, 0}, {1, 2}}));
+    }
+
+    void diagramButtonDrawsTheSqliteSchema() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QVERIFY(QFileInfo(python).isFile());
+        const auto local = sqlite(sandbox_.filePath("library.db"));
+        QProcess create;
+        create.start(python, {"-c", "import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); db.executescript("
+                              "'create table authors(id integer primary key, name text);"
+                              "create table books(id integer primary key, author_id integer references authors(id));'); "
+                              "db.commit()",
+                              local.database});
+        QVERIFY(create.waitForFinished(kTimeoutMs) && create.exitCode() == 0);
+        je::saveDatabaseSources({local});
+        je::DatabasePanel panel([python] { return python; });
+        auto* console = qobject_cast<je::DatabaseConsole*>(panel.widget(0));
+        QVERIFY(console);
+        console->findChild<QPushButton*>("databaseDiagramButton")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(console->findChild<je::DiagramCanvas*>("databaseDiagram"), kTimeoutMs);
+        auto* canvas = console->findChild<je::DiagramCanvas*>("databaseDiagram");
+        QVERIFY(canvas->boxOf(0).bottom() < canvas->boxOf(1).top());
+        QVERIFY(!canvas->render().isNull());
+        je::saveDatabaseSources({});
     }
 
 private:
