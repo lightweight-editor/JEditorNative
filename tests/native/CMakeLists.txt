@@ -168,6 +168,11 @@ jeditor_add_test(test_database jeditor_ui)
 set_tests_properties(test_database PROPERTIES
     TIMEOUT 90
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/database-config")
+jeditor_add_test(test_docker jeditor_ui)
+set_tests_properties(test_docker PROPERTIES
+    TIMEOUT 90
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_tools_integration jeditor_ui)
 set_tests_properties(test_tools_integration PROPERTIES
     TIMEOUT 180

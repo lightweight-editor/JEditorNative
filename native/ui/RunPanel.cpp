@@ -2,6 +2,7 @@
 
 #include "core/BackgroundTasks.h"
 #include "ui/ConsoleOutput.h"
+#include "ui/DockerPanel.h"
 
 #include "ui/Theme.h"
 #include "ui/TestsPanel.h"
@@ -283,7 +284,21 @@ void RunPanel::closeConsole(int index) {
 
 ServicesPanel::ServicesPanel(RunPanel* run, TestsPanel* tests, QWidget* parent)
     : QWidget(parent), run_(run), tests_(tests), list_(new QTreeWidget(this)) {
-    auto* layout = new QVBoxLayout(this);
+    // 分頁：執行設定，以及第一次打開才建立的 Docker / Pages: run configurations, and Docker created on first open.
+    auto* pages = new QTabWidget(this);
+    auto* runPage = new QWidget(pages);
+    auto* dockerPage = new QWidget(pages);
+    pages->addTab(runPage, tr("Run Configurations"));
+    pages->addTab(dockerPage, tr("Docker"));
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->addWidget(pages);
+    connect(pages, &QTabWidget::currentChanged, this, [this, pages, dockerPage](int index) {
+        if (pages->widget(index) == dockerPage) {
+            showDocker(dockerPage);
+        }
+    });
+    auto* layout = new QVBoxLayout(runPage);
     auto* controls = new QHBoxLayout;
     auto* start = new QPushButton(tr("Run"), this);
     auto* stop = new QPushButton(tr("Stop"), this);
@@ -328,6 +343,17 @@ ServicesPanel::ServicesPanel(RunPanel* run, TestsPanel* tests, QWidget* parent)
     connect(tests_, &TestsPanel::runningChanged, this, &ServicesPanel::refresh);
     start->setEnabled(false);
     stop->setEnabled(false);
+}
+
+void ServicesPanel::showDocker(QWidget* page) {
+    if (page->findChild<DockerPanel*>()) {
+        return;
+    }
+    auto* docker = new DockerPanel(project_, {}, page);
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(docker);
+    connect(docker, &DockerPanel::message, this, &ServicesPanel::message);
 }
 
 void ServicesPanel::setConfigs(const QList<RunConfig>& configs) {

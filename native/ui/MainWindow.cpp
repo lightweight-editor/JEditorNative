@@ -483,6 +483,9 @@ void MainWindow::createRunMenu() {
             bottomTabs_->addTab(services, tr("Services"));
             connect(services, &ServicesPanel::runRequested, this, &MainWindow::runConfig);
             connect(services, &ServicesPanel::editRequested, this, &MainWindow::editRunConfigs);
+            connect(services, &ServicesPanel::message, this,
+                    [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+            services->setProject(projectRoot_);
             services->setConfigs(runConfigs_);
         }
         showBottomPanel(services);

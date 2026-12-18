@@ -102,17 +102,22 @@ class ServicesPanel : public QWidget {
 public:
     ServicesPanel(RunPanel* run, TestsPanel* tests, QWidget* parent);
     void setConfigs(const QList<RunConfig>& configs);
+    /// Docker 分頁找 docker 時要略過的專案資料夾 / The project folder the Docker page skips when finding docker.
+    void setProject(const QString& project) { project_ = project; }
 
 signals:
     void runRequested(const RunConfig& config);
     void editRequested();
+    void message(const QString& text);
 
 private:
     void refresh();
+    void showDocker(QWidget* page);
     RunPanel* run_;
     TestsPanel* tests_;
     QTreeWidget* list_;
     QList<RunConfig> configs_;
+    QString project_;
 };
 
 }  // namespace je

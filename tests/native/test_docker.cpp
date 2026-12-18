@@ -1,0 +1,149 @@
+#include "core/DockerContainers.h"
+#include "core/RemoteJobs.h"
+#include "ui/DockerPanel.h"
+
+#include <QDir>
+#include <QFile>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QProcessEnvironment>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QToolButton>
+#include <QTreeWidget>
+#include <QtTest>
+
+namespace {
+
+const QString kRunningId = QString(64, u'a');
+const QString kExitedId = QString(64, u'b');
+
+// 替身 docker：ps 回兩個容器，logs 回一行，stop 成功，其他動作失敗
+// A stand-in docker: ps lists two containers, logs prints a line, stop succeeds and other actions fail.
+const char* const kFakeDocker =
+    "import json, sys\n"
+    "args = sys.argv[1:]\n"
+    "if args[0] == 'ps':\n"
+    "    print(json.dumps({'ID': 'a' * 64, 'Names': 'web', 'Image': 'nginx', 'State': 'running', 'Status': 'Up 2 minutes', 'Ports': '80/tcp'}))\n"
+    "    print(json.dumps({'ID': 'b' * 64, 'Names': 'db', 'Image': 'postgres', 'State': 'exited', 'Status': 'Exited (0)', 'Ports': ''}))\n"
+    "elif args[0] == 'logs':\n"
+    "    print('hello from ' + args[-1][:4])\n"
+    "elif args[0] == 'stop':\n"
+    "    print(args[1])\n"
+    "else:\n"
+    "    sys.stderr.write('refused by stand-in\\n')\n"
+    "    sys.exit(1)\n";
+
+QToolButton* button(QWidget& panel, const QString& text) {
+    for (auto* candidate : panel.findChildren<QToolButton*>()) {
+        if (candidate->text() == text) {
+            return candidate;
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+class TestDocker : public QObject {
+    Q_OBJECT
+
+private slots:
+    void parsesPsJsonAndRejectsAnythingElse() {
+        const QByteArray output = "{\"ID\":\"" + kRunningId.toUtf8()
+                                  + "\",\"Names\":\"web\",\"Image\":\"nginx\",\"State\":\"running\",\"Status\":\"Up\",\"Ports\":\"80/tcp\"}\n"
+                                    "{\"ID\":\"" + kExitedId.toUtf8()
+                                  + "\",\"Names\":\"old\",\"Image\":\"busybox\",\"Status\":\"Up 3 hours\"}\n\n";
+        const auto containers = je::parseDockerContainers(output);
+        QVERIFY(containers);
+        QCOMPARE(containers->size(), 2);
+        QVERIFY(containers->at(0).running());
+        QCOMPARE(containers->at(0).ports, QString("80/tcp"));
+        QCOMPARE(containers->at(1).state, QString("running"));
+        QVERIFY(je::parseDockerContainers("").has_value());
+        const QByteArray id = kRunningId.toUtf8();
+        const QList<QByteArray> invalid{
+            "not json",
+            "[]",
+            "{\"ID\":\"--rm\",\"Names\":\"x\",\"Image\":\"i\",\"Status\":\"Up\"}",
+            "{\"ID\":\"" + id + "\",\"Names\":1,\"Image\":\"i\",\"Status\":\"Up\"}",
+            "{\"ID\":\"" + id + "\",\"Image\":\"i\",\"Status\":\"Up\"}",
+        };
+        for (const QByteArray& bad : invalid) {
+            QVERIFY2(!je::parseDockerContainers(bad), bad.constData());
+        }
+    }
+
+    void actionArgumentsNeverCarryAnOption() {
+        QCOMPARE(je::dockerActionArguments(je::DockerAction::Stop, kRunningId), QStringList({"stop", kRunningId}));
+        QCOMPARE(je::dockerActionArguments(je::DockerAction::Logs, kRunningId).last(), kRunningId);
+        for (const QString& id : QStringList{"--help", "ABCDEF123456", "abc", QString(65, u'a'), "aaaaaaaaaaaa aaaa"}) {
+            QVERIFY2(je::dockerActionArguments(je::DockerAction::Start, id).isEmpty(), qPrintable(id));
+        }
+        QVERIFY(je::validDockerId("0123456789ab"));
+    }
+
+    void trustedClientSkipsRelativeAndProjectEntries() {
+        QTemporaryDir project;
+        QTemporaryDir tools;
+        const QString name = "fakeclient";
+#ifdef Q_OS_WIN
+        const QString file = name + ".exe";
+#else
+        const QString file = name;
+#endif
+        for (const QString& dir : {project.filePath("bin"), tools.path()}) {
+            QDir().mkpath(dir);
+            QFile client(QDir(dir).filePath(file));
+            QVERIFY(client.open(QIODevice::WriteOnly));
+            client.setPermissions(client.permissions() | QFile::ExeOwner);
+        }
+        QProcessEnvironment environment;
+        const auto separator = QDir::listSeparator();
+        environment.insert("PATH", QStringList{"bin", project.filePath("bin"), tools.path()}.join(separator));
+        const QString found = je::trustedClient(name, environment, project.path());
+        QCOMPARE(QFileInfo(found).canonicalPath(), QFileInfo(tools.path()).canonicalFilePath());
+        environment.insert("PATH", project.filePath("bin"));
+        QVERIFY(je::trustedClient(name, environment, project.path()).isEmpty());
+        QVERIFY(!je::trustedClient(name, environment, QString()).isEmpty());
+    }
+
+    void panelListsContainersAndRunsActions() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !QFile::exists(python)) {
+            QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        je::DockerPanel panel({}, {python, "-c", kFakeDocker});
+        QSignalSpy messages(&panel, &je::DockerPanel::message);
+        panel.show();
+        auto* list = panel.findChild<QTreeWidget*>();
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, 15000);
+        QCOMPARE(list->currentItem()->text(0), QString("web"));
+        QTRY_VERIFY(button(panel, "Stop")->isEnabled());
+        QVERIFY(!button(panel, "Start")->isEnabled());
+        button(panel, "Logs")->click();
+        auto* logs = panel.findChild<QPlainTextEdit*>();
+        QTRY_VERIFY_WITH_TIMEOUT(logs->toPlainText().contains("hello from aaaa"), 15000);
+        QTRY_VERIFY(button(panel, "Stop")->isEnabled());
+        button(panel, "Stop")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 15000);
+        QCOMPARE(messages.at(0).at(0).toString(), QString("Stopped web"));
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, 15000);
+        list->setCurrentItem(list->topLevelItem(1));
+        QTRY_VERIFY(button(panel, "Start")->isEnabled());
+        button(panel, "Start")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 2, 15000);
+        QVERIFY(messages.at(1).at(0).toString().contains("refused by stand-in"));
+    }
+
+    void missingDockerIsReported() {
+        je::DockerPanel panel({}, {QDir::temp().filePath("no-such-docker-program.exe")});
+        panel.show();
+        auto* list = panel.findChild<QTreeWidget*>();
+        QTRY_VERIFY(panel.findChild<QLabel*>()->text().contains("did not answer"));
+        QCOMPARE(list->topLevelItemCount(), 0);
+    }
+};
+
+QTEST_MAIN(TestDocker)
+#include "test_docker.moc"

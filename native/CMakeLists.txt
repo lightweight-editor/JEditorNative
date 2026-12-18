@@ -35,6 +35,7 @@ add_library(jeditor_core STATIC
     core/RunConfig.cpp
     core/RemoteHost.cpp
     core/RemoteJobs.cpp
+    core/DockerContainers.cpp
     core/remote.qrc
     core/ChangeLists.cpp
     core/GitCommit.cpp
@@ -249,6 +250,7 @@ add_library(jeditor_ui STATIC
     ui/EndpointsPanel.cpp
     ui/SettingsTransferDialog.cpp
     ui/DiagramPanel.cpp
+    ui/DockerPanel.cpp
     ui/MainWindowNavigation.cpp
     ui/MainWindowProject.cpp
     ui/MainWindowRun.cpp
