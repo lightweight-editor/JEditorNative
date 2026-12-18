@@ -36,8 +36,13 @@ SettingsRepositoryResult pullSettingsRepository(const QString& git, const QStrin
 /// Automatic sync, like JetBrains Settings Sync: the hashes of the local settings, the repository's and the last
 /// synced ones decide the direction.
 enum class SettingsSyncAction { None, ApplyRemote, Push, KeepLocal };
-/// remote 為空表示倉庫還沒有設定檔 / An empty remote means the repository has no settings file yet.
-SettingsSyncAction decideSettingsSync(const QByteArray& local, const QByteArray& remote, const QByteArray& last);
+/// remote 為空表示倉庫還沒有設定檔。kept 是上次同步時使用者保留了目前程式設定後、這台電腦設定的雜湊：
+/// 本機仍等於 kept 就當作自上次同步後沒改過，免得把拒絕的差異推回倉庫或每次同步都再問一次。
+/// An empty remote means the repository has no settings file yet. kept is the hash of this computer's settings
+/// right after a sync in which the user kept the current programs: while the local settings still equal it, they
+/// count as unchanged since the last sync, so the declined difference is neither pushed back nor asked again.
+SettingsSyncAction decideSettingsSync(const QByteArray& local, const QByteArray& remote, const QByteArray& last,
+                                      const QByteArray& kept = {});
 QByteArray settingsHash(const QByteArray& encoded);
 
 struct SettingsSyncResult {
@@ -50,6 +55,7 @@ struct SettingsSyncResult {
 /// 只在工作執行緒呼叫：拉取、決定、必要時推送；套用遠端設定交給呼叫者
 /// Worker only: pull, decide and push if needed; applying the remote settings is left to the caller.
 SettingsSyncResult syncSettingsRepository(const QString& git, const QString& folder, const QByteArray& localEncoded,
-                                          const QByteArray& lastHash, const std::shared_ptr<std::atomic_bool>& cancelled);
+                                          const QByteArray& lastHash, const std::shared_ptr<std::atomic_bool>& cancelled,
+                                          const QByteArray& keptHash = {});
 
 }  // namespace je

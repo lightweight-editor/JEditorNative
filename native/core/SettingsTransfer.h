@@ -4,6 +4,7 @@
 #include <QList>
 #include <QMap>
 #include <QString>
+#include <QStringList>
 #include <QVariantMap>
 
 #include <optional>
@@ -49,6 +50,33 @@ std::optional<SettingsBundle> decodeSettings(const QByteArray& data);
 
 /// 在工作執行緒以 QSaveFile 寫入所選類別的檔案 / On a worker, write the chosen categories' files through QSaveFile.
 bool writeSettingsFiles(const SettingsBundle& bundle, const QList<SettingsCategory>& chosen, const QString& configDirectory);
-void applySettingsValues(const SettingsBundle& bundle, const QList<SettingsCategory>& chosen, QSettings& settings);
+
+/// 值是編輯器之後會執行的程式或指令列的設定鍵：語言伺服器（lsp/ 開頭）、檢查伺服器（linter/ 開頭）、
+/// git 執行檔（vcs/gitExecutable）與終端機 shell（terminal/shell）。匯入或同步要新增或改變它們時先問使用者，
+/// 免得被竄改的匯出檔或共用設定倉庫讓編輯器執行任意程式。白名單加了新的程式鍵時，也要加進這裡。
+/// The keys whose value is a program or command line the editor runs later: language servers (prefix lsp/),
+/// linting servers (prefix linter/), the git executable (vcs/gitExecutable) and the terminal shell
+/// (terminal/shell). An import or sync asks the user before adding or changing them, so a tampered export or
+/// shared settings repository cannot make the editor run an arbitrary program. A program key added to the
+/// allowlist must be added here too.
+bool isExecutableSettingKey(const QString& key);
+
+/// 匯入會新增或改變的一個程式設定；current 為空表示目前沒有設定 / One program setting an import would add or
+/// change; an empty current means it is not set now.
+struct ExecutableSettingChange {
+    QString key;
+    QString current;
+    QString incoming;
+};
+
+/// 套用所選類別時會新增或改變的程式設定，還不寫入任何東西。值不變、移除或改成空白（回到內建預設）的不算。
+/// The program settings that applying the chosen categories would add or change, without writing anything. Keys
+/// that stay the same, are removed or become empty (back to the built-in default) are not listed.
+QList<ExecutableSettingChange> executableSettingChanges(const SettingsBundle& bundle, const QList<SettingsCategory>& chosen,
+                                                        const QSettings& settings);
+/// kept 裡的鍵保留目前的值（使用者拒絕的程式設定），其餘照匯入取代 / Keys in kept keep their current value (the
+/// program settings the user declined); everything else is replaced from the import.
+void applySettingsValues(const SettingsBundle& bundle, const QList<SettingsCategory>& chosen, QSettings& settings,
+                         const QStringList& kept = {});
 
 }  // namespace je

@@ -1,5 +1,7 @@
 #include "core/SettingsTransfer.h"
 
+#include "core/Settings.h"
+
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -109,6 +111,12 @@ std::optional<QVariant> decodeValue(const QJsonValue& value) {
         items.append(item.toString());
     }
     return QVariant(items);
+}
+
+// 顯示用的設定值文字；從 INI 讀回的含逗號指令會變成清單 / A value's text for display. A command with commas
+// read back from INI comes back as a list.
+QString settingText(const QVariant& value) {
+    return value.typeId() == QMetaType::QStringList ? value.toStringList().join(QStringLiteral(", ")) : value.toString();
 }
 
 bool readSmallFile(const QString& path, QByteArray& bytes) {
@@ -299,19 +307,47 @@ bool writeSettingsFiles(const SettingsBundle& bundle, const QList<SettingsCatego
     return true;
 }
 
-void applySettingsValues(const SettingsBundle& bundle, const QList<SettingsCategory>& chosen, QSettings& settings) {
-    // 所選類別整組取代：匯出時沒有的鍵（例如自訂快捷鍵）也要移除，結果才會和來源一致
+bool isExecutableSettingKey(const QString& key) {
+    const QLatin1StringView serverPrefix(settings_keys::kServerPrefix);
+    const QLatin1StringView linterPrefix(settings_keys::kLinterPrefix);
+    return (key.startsWith(serverPrefix) && key.size() > serverPrefix.size())
+           || (key.startsWith(linterPrefix) && key.size() > linterPrefix.size())
+           || key == QLatin1StringView(settings_keys::kGitExecutable) || key == QLatin1StringView(settings_keys::kTerminalShell)
+           || key == QLatin1StringView(settings_keys::kNodeExecutable);
+}
+
+QList<ExecutableSettingChange> executableSettingChanges(const SettingsBundle& bundle, const QList<SettingsCategory>& chosen,
+                                                        const QSettings& settings) {
+    QList<ExecutableSettingChange> changes;
+    for (auto it = bundle.values.cbegin(); it != bundle.values.cend(); ++it) {
+        const auto category = settingsCategoryOf(it.key());
+        if (!category || !chosen.contains(*category) || !isExecutableSettingKey(it.key())) {
+            continue;
+        }
+        const QString incoming = settingText(it.value());
+        const QVariant current = settings.value(it.key());
+        // 空白表示用內建預設，不會執行匯入檔指定的程式 / Empty means the built-in default, so nothing from the import runs.
+        if (!incoming.trimmed().isEmpty() && current != it.value()) {
+            changes.append(ExecutableSettingChange{it.key(), settingText(current), incoming});
+        }
+    }
+    return changes;
+}
+
+void applySettingsValues(const SettingsBundle& bundle, const QList<SettingsCategory>& chosen, QSettings& settings,
+                         const QStringList& kept) {
+    // 所選類別整組取代：匯出時沒有的鍵（例如自訂快捷鍵）也要移除，結果才會和來源一致；使用者拒絕的程式設定維持原值
     // Each chosen category is replaced as a whole. Keys absent from the export, such as a custom
-    // shortcut, are removed too, so the result matches the source.
+    // shortcut, are removed too, so the result matches the source. Program settings the user declined stay as they are.
     for (const QString& key : settings.allKeys()) {
         const auto category = settingsCategoryOf(key);
-        if (category && chosen.contains(*category) && bundle.categories.contains(*category)) {
+        if (category && chosen.contains(*category) && bundle.categories.contains(*category) && !kept.contains(key)) {
             settings.remove(key);
         }
     }
     for (auto it = bundle.values.cbegin(); it != bundle.values.cend(); ++it) {
         const auto category = settingsCategoryOf(it.key());
-        if (category && chosen.contains(*category)) {
+        if (category && chosen.contains(*category) && !kept.contains(it.key())) {
             settings.setValue(it.key(), it.value());
         }
     }

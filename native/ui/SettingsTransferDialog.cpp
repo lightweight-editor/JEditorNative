@@ -3,21 +3,26 @@
 #include "core/BackgroundTasks.h"
 #include "core/Settings.h"
 #include "core/SettingsRepository.h"
+#include "ui/UiMetrics.h"
 
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
 #include <QFutureWatcher>
+#include <QGuiApplication>
+#include <QHeaderView>
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
 #include <QSaveFile>
+#include <QTableWidget>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
+#include <memory>
 #include <optional>
 
 namespace je {
@@ -28,6 +33,18 @@ constexpr int kCategoryRole = Qt::UserRole + 1;
 constexpr char kRepositoryKey[] = "settingsRepository/folder";
 constexpr char kAutomaticKey[] = "settingsRepository/automatic";
 constexpr char kSyncedKey[] = "settingsRepository/synced";
+// 使用者保留目前程式設定後這台電腦設定的雜湊（見 decideSettingsSync）/ The hash of this computer's settings after the
+// user kept the current programs (see decideSettingsSync).
+constexpr char kKeptKey[] = "settingsRepository/kept";
+constexpr int kConfirmWidth = 720;
+constexpr int kConfirmHeight = 320;
+enum ProgramColumn { kProgramKey, kProgramIncoming, kProgramCurrent, kProgramColumns };
+
+// 一次只跑一個自動同步，包括等使用者回答程式確認的期間 / One automatic sync at a time, including while it waits
+// for the user to answer the program confirmation.
+bool syncRunning = false;
+
+using SyncReport = std::function<void(const QString&)>;
 
 QString repositoryFolder() {
     return openSettings()->value(kRepositoryKey).toString();
@@ -82,19 +99,19 @@ void runInBackground(QWidget* parent, const QString& title, Work work, Done done
     watcher->setFuture(QtConcurrent::run(std::move(work)));
 }
 
-void applyImport(QWidget* parent, const SettingsBundle& bundle, const QList<SettingsCategory>& chosen,
+void applyImport(QWidget* parent, const SettingsBundle& bundle, const QList<SettingsCategory>& chosen, const QStringList& kept,
                  std::function<void()> applied) {
     runInBackground<bool>(
         parent, SettingsTransferDialog::tr("Importing settings…"),
         [bundle, chosen, folder = configDirectory()] { return writeSettingsFiles(bundle, chosen, folder); },
-        [parent, bundle, chosen, applied = std::move(applied)](bool written) {
+        [parent, bundle, chosen, kept, applied = std::move(applied)](bool written) {
             if (!written) {
                 QMessageBox::warning(parent, SettingsTransferDialog::tr("Import Settings"),
                                      SettingsTransferDialog::tr("The live templates or color schemes could not be written. "
                                                                 "No setting was changed."));
                 return;
             }
-            applySettingsValues(bundle, chosen, *openSettings());
+            applySettingsValues(bundle, chosen, *openSettings(), kept);
             if (applied) {
                 applied();
             }
@@ -102,6 +119,147 @@ void applyImport(QWidget* parent, const SettingsBundle& bundle, const QList<Sett
                                      SettingsTransferDialog::tr("Settings imported. Restart JEditor Native to apply "
                                                                 "every change, including imported color schemes."));
         });
+}
+
+// 選類別、確認會改變的程式設定，再套用 / Choose the categories, confirm the program settings that change, then apply.
+void chooseAndApply(QWidget* parent, const QString& title, const SettingsBundle& bundle, std::function<void()> applied) {
+    SettingsTransferDialog dialog(title, SettingsTransferDialog::tr("Each chosen category replaces the current settings of that category."),
+                                  bundle.categories, parent);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    const QList<SettingsCategory> chosen = dialog.chosen();
+    const QStringList kept =
+        SettingsTransferDialog::confirmPrograms(parent, executableSettingChanges(bundle, chosen, *openSettings()));
+    applyImport(parent, bundle, chosen, kept, std::move(applied));
+}
+
+QTableWidget* programTable(QWidget* parent, const QList<ExecutableSettingChange>& changes) {
+    auto* table = new QTableWidget(static_cast<int>(changes.size()), kProgramColumns, parent);
+    table->setHorizontalHeaderLabels({SettingsTransferDialog::tr("Setting"), SettingsTransferDialog::tr("New program"),
+                                      SettingsTransferDialog::tr("Current program")});
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setWordWrap(true);
+    table->verticalHeader()->hide();
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    table->horizontalHeader()->setSectionResizeMode(kProgramKey, QHeaderView::ResizeToContents);
+    for (int row = 0; row < table->rowCount(); ++row) {
+        const ExecutableSettingChange& change = changes.at(row);
+        const QString current = change.current.isEmpty() ? SettingsTransferDialog::tr("(default)") : change.current;
+        const QStringList cells{change.key, change.incoming, current};
+        for (int column = kProgramKey; column < kProgramColumns; ++column) {
+            auto* item = new QTableWidgetItem(cells.at(column));
+            item->setToolTip(cells.at(column));
+            table->setItem(row, column, item);
+        }
+    }
+    table->resizeRowsToContents();
+    return table;
+}
+
+QList<ExecutableSettingChange> programChanges(const SettingsBundle& bundle) {
+    return executableSettingChanges(bundle, allSettingsCategories(), *openSettings());
+}
+
+// 記下同步結果並結束這次同步；kept 為 nullopt 時不動原本的 kept 雜湊，空的表示清掉
+// Record the sync and end it. A nullopt kept leaves the stored kept hash alone; an empty one clears it.
+void finishSync(const QByteArray& synced, const std::optional<QByteArray>& kept) {
+    const auto settings = openSettings();
+    if (!synced.isEmpty()) {
+        settings->setValue(kSyncedKey, synced);
+    }
+    if (kept && kept->isEmpty()) {
+        settings->remove(kKeptKey);
+    } else if (kept) {
+        settings->setValue(kKeptKey, *kept);
+    }
+    syncRunning = false;
+}
+
+void applyRemote(QWidget* parent, const SettingsSyncResult& result, const QStringList& kept, SyncReport report,
+                 std::function<void()> applied) {
+    applySettingsValues(*result.repository.bundle, allSettingsCategories(), *openSettings(), kept);
+    if (applied) {
+        applied();
+    }
+    if (kept.isEmpty()) {
+        finishSync(result.synced, QByteArray());
+        report(SettingsTransferDialog::tr("Settings updated from the repository."));
+        return;
+    }
+    // 記下保留目前程式後的雜湊，下次同步才不會把差異推回倉庫或再問一次
+    // Record the hash after keeping the current programs, so the next sync neither pushes the difference back nor asks again.
+    runInBackground<QByteArray>(
+        parent, SettingsTransferDialog::tr("Synchronizing settings…"),
+        [bundle = collectSettings(*openSettings(), allSettingsCategories()), config = configDirectory()]() mutable {
+            return collectSettingsFiles(bundle, config) ? settingsHash(encodeSettings(bundle)) : QByteArray();
+        },
+        [synced = result.synced, report = std::move(report)](const QByteArray& hash) {
+            finishSync(synced, hash);
+            report(SettingsTransferDialog::tr("Settings updated from the repository; the current programs were kept."));
+        });
+}
+
+// 使用者在這個程式裡時才詢問：背景同步不在別的程式上跳出對話框，也不在沒人時默默套用
+// Ask only while the user is in this application: a background sync never pops a dialog over another program, nor
+// applies anything silently while nobody is there.
+void whenUserPresent(QWidget* parent, std::function<void()> ask) {
+    if (QGuiApplication::applicationState() == Qt::ApplicationActive) {
+        ask();
+        return;
+    }
+    auto connection = std::make_shared<QMetaObject::Connection>();
+    *connection = QObject::connect(qGuiApp, &QGuiApplication::applicationStateChanged, parent,
+                                   [connection, ask = std::move(ask)](Qt::ApplicationState state) {
+                                       if (state != Qt::ApplicationActive) {
+                                           return;
+                                       }
+                                       const auto run = ask;
+                                       QObject::disconnect(*connection);
+                                       run();
+                                   });
+}
+
+// 倉庫帶來新的程式設定時先問；其餘設定照常套用 / Ask first when the repository brings new program settings; the
+// other settings are applied as usual.
+void applyRemoteWhenConfirmed(QWidget* parent, const SettingsSyncResult& result, SyncReport report,
+                              std::function<void()> applied) {
+    if (programChanges(*result.repository.bundle).isEmpty()) {
+        applyRemote(parent, result, {}, std::move(report), std::move(applied));
+        return;
+    }
+    whenUserPresent(parent, [parent, result, report = std::move(report), applied = std::move(applied)] {
+        // 等待期間設定可能變了，問之前重新比較 / The settings may have changed while waiting, so compare again.
+        const QStringList kept = SettingsTransferDialog::confirmPrograms(parent, programChanges(*result.repository.bundle));
+        applyRemote(parent, result, kept, report, applied);
+    });
+}
+
+void finishAutomaticSync(QWidget* parent, const SettingsSyncResult& result, SyncReport report,
+                         std::function<void()> applied) {
+    using Problem = SettingsRepositoryResult::Problem;
+    if (result.repository.problem != Problem::None && result.repository.problem != Problem::NoSettingsFile) {
+        syncRunning = false;
+        report(problemText(result.repository));
+        return;
+    }
+    switch (result.action) {
+    case SettingsSyncAction::ApplyRemote:
+        applyRemoteWhenConfirmed(parent, result, std::move(report), std::move(applied));
+        return;
+    case SettingsSyncAction::None:
+        finishSync(result.synced, std::nullopt);
+        return;
+    case SettingsSyncAction::KeepLocal:
+        finishSync(result.synced, QByteArray());
+        report(SettingsTransferDialog::tr("Settings changed here and in the repository; this computer's settings were kept and pushed."));
+        return;
+    case SettingsSyncAction::Push:
+        finishSync(result.synced, QByteArray());
+        report(SettingsTransferDialog::tr("Settings pushed to the repository."));
+        return;
+    }
 }
 
 }  // namespace
@@ -153,6 +311,39 @@ QString SettingsTransferDialog::categoryTitle(SettingsCategory category) {
     return {};
 }
 
+QStringList SettingsTransferDialog::confirmPrograms(QWidget* parent, const QList<ExecutableSettingChange>& changes) {
+    QStringList keys;
+    for (const auto& change : changes) {
+        keys.append(change.key);
+    }
+    if (keys.isEmpty()) {
+        return keys;
+    }
+    QDialog dialog(parent);
+    dialog.setWindowTitle(tr("Confirm Programs"));
+    dialog.setSizeGripEnabled(true);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* note = new QLabel(tr("These settings change programs that JEditor Native runs. Apply them only if you trust "
+                               "where the settings came from. Keeping the current programs still applies every other "
+                               "setting."),
+                            &dialog);
+    note->setWordWrap(true);
+    layout->addWidget(note);
+    layout->addWidget(programTable(&dialog, changes), 1);
+    auto* buttons = new QDialogButtonBox(&dialog);
+    QPushButton* keep = buttons->addButton(tr("Keep Current Programs"), QDialogButtonBox::RejectRole);
+    QPushButton* apply = buttons->addButton(tr("Apply New Programs"), QDialogButtonBox::AcceptRole);
+    // 預設按鈕是保留目前的程式，按 Enter 不會套用 / Keeping the current programs is the default, so Enter applies nothing.
+    apply->setAutoDefault(false);
+    keep->setDefault(true);
+    keep->setFocus();
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    dialog.resize(scaled(kConfirmWidth), scaled(kConfirmHeight));
+    return dialog.exec() == QDialog::Accepted ? QStringList() : keys;
+}
+
 void SettingsTransferDialog::exportSettings(QWidget* parent) {
     SettingsTransferDialog dialog(tr("Export Settings"),
                                   tr("Window layout, projects, interpreters, database connections and commit history "
@@ -197,12 +388,7 @@ void SettingsTransferDialog::importSettings(QWidget* parent, std::function<void(
                                      tr("The file is not a JEditor Native settings export, or it is damaged."));
                 return;
             }
-            SettingsTransferDialog dialog(tr("Import Settings"),
-                                          tr("Each chosen category replaces the current settings of that category."),
-                                          bundle->categories, parent);
-            if (dialog.exec() == QDialog::Accepted) {
-                applyImport(parent, *bundle, dialog.chosen(), std::move(applied));
-            }
+            chooseAndApply(parent, tr("Import Settings"), *bundle, std::move(applied));
         });
 }
 
@@ -253,11 +439,7 @@ void SettingsTransferDialog::pullRepository(QWidget* parent, std::function<void(
                 QMessageBox::warning(parent, tr("Pull Settings"), problemText(result));
                 return;
             }
-            SettingsTransferDialog dialog(tr("Pull Settings"), tr("Each chosen category replaces the current settings of that category."),
-                                          result.bundle->categories, parent);
-            if (dialog.exec() == QDialog::Accepted) {
-                applyImport(parent, *result.bundle, dialog.chosen(), std::move(applied));
-            }
+            chooseAndApply(parent, tr("Pull Settings"), *result.bundle, std::move(applied));
         });
 }
 
@@ -278,22 +460,22 @@ void SettingsTransferDialog::setAutomaticSync(bool enabled) {
 // computer's settings and push them.
 void SettingsTransferDialog::syncAutomatically(QWidget* parent, std::function<void(const QString&)> report,
                                                std::function<void()> applied) {
-    static bool syncing = false;
     const QString folder = repositoryFolder();
-    if (folder.isEmpty() || syncing) {
+    if (folder.isEmpty() || syncRunning) {
         return;
     }
-    syncing = true;
+    syncRunning = true;
+    const auto settings = openSettings();
     runInBackground<SettingsSyncResult>(
         parent, tr("Synchronizing settings…"),
-        [bundle = collectSettings(*openSettings(), allSettingsCategories()), config = configDirectory(), folder, git = gitExecutable(),
-         last = openSettings()->value(kSyncedKey).toByteArray()]() mutable {
+        [bundle = collectSettings(*settings, allSettingsCategories()), config = configDirectory(), folder, git = gitExecutable(),
+         last = settings->value(kSyncedKey).toByteArray(), kept = settings->value(kKeptKey).toByteArray()]() mutable {
             SettingsSyncResult result;
             if (!collectSettingsFiles(bundle, config)) {
                 result.repository = {SettingsRepositoryResult::Problem::WriteFailed, tr("A user file exceeds 1 MiB.")};
                 return result;
             }
-            result = syncSettingsRepository(git, folder, encodeSettings(bundle), last, std::make_shared<std::atomic_bool>(false));
+            result = syncSettingsRepository(git, folder, encodeSettings(bundle), last, std::make_shared<std::atomic_bool>(false), kept);
             if (result.action == SettingsSyncAction::ApplyRemote && !writeSettingsFiles(*result.repository.bundle, allSettingsCategories(), config)) {
                 result.action = SettingsSyncAction::None;
                 result.synced.clear();
@@ -301,27 +483,8 @@ void SettingsTransferDialog::syncAutomatically(QWidget* parent, std::function<vo
             }
             return result;
         },
-        [report = std::move(report), applied = std::move(applied)](const SettingsSyncResult& result) {
-            syncing = false;
-            using Problem = SettingsRepositoryResult::Problem;
-            if (result.repository.problem != Problem::None && result.repository.problem != Problem::NoSettingsFile) {
-                report(problemText(result.repository));
-                return;
-            }
-            if (result.action == SettingsSyncAction::ApplyRemote) {
-                applySettingsValues(*result.repository.bundle, allSettingsCategories(), *openSettings());
-                if (applied) {
-                    applied();
-                }
-                report(tr("Settings updated from the repository."));
-            } else if (result.action == SettingsSyncAction::KeepLocal) {
-                report(tr("Settings changed here and in the repository; this computer's settings were kept and pushed."));
-            } else if (result.action == SettingsSyncAction::Push) {
-                report(tr("Settings pushed to the repository."));
-            }
-            if (!result.synced.isEmpty()) {
-                openSettings()->setValue(kSyncedKey, result.synced);
-            }
+        [parent, report = std::move(report), applied = std::move(applied)](const SettingsSyncResult& result) mutable {
+            finishAutomaticSync(parent, result, std::move(report), std::move(applied));
         });
 }
 
