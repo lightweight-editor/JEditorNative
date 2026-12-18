@@ -1,7 +1,7 @@
 # JEditor Native Architecture
 
-> Short overview for people and agents. Last verified: 2026-12-17, after the second PyCharm-parity
-> round (refactoring, intentions, navigation, tools, editor visuals, project lifecycle, coverage).
+> Short overview for people and agents. Last verified: 2026-12-19, after a full review and the tool-choice
+> round (settings import confirmation, Podman, MySQL, profilers, environment tools, shells, Node.js choice).
 
 ## 1. Purpose
 
@@ -84,6 +84,13 @@ key and file names, value types and sizes. Workers read the export and write liv
 schemes through QSaveFile. The GUI then replaces the chosen categories' keys. `core/SettingsRepository`
 writes the same export into a user-cloned Git repository on a worker, commits only when it changed and
 pushes; a pull is fast-forward only. `GIT_TERMINAL_PROMPT=0` keeps git from waiting on a terminal.
+Keys that name a program the editor runs (`isExecutableSettingKey`: `lsp/*`, `linter/*`,
+`vcs/gitExecutable`, `terminal/shell`, `debug/nodeExecutable`; any new program key must be added there)
+are never applied silently: `executableSettingChanges` lists the added or changed ones and
+`SettingsTransferDialog` asks, defaulting to keeping the current programs, before import, pull or
+automatic sync applies them. Declined keys are passed as `kept`; automatic sync remembers the declined
+state (`settingsRepository/kept`) so it does not push it back or ask again, and when the app is in the
+background it waits for activation instead of applying.
 
 **Class diagrams.** `pythonClassDiagram` (`syntax/PythonDiagram`) reads the classes of one file or
 folder on a worker. Unsaved buffers take precedence over disk files. Bases match by their last dotted
@@ -97,7 +104,9 @@ between the modules of one folder, matched by file name. The edges are dashed wi
 and an arrow that points down in a cycle is shifted aside so the two directions stay apart.
 
 **Docker services.** The Services window creates its Docker page on first open. `trustedClient`
-(`core/RemoteJobs`) finds `docker` on a worker, accepting only absolute PATH entries outside the project.
+(`core/RemoteJobs`) finds `docker` or `podman` (setting `docker/engine`: auto, docker or podman) on a
+worker, accepting only absolute PATH entries outside the project. The parser reads docker's one-object-per-
+line `{{json .}}` output and podman's JSON arrays with their own field names.
 Every call is an asynchronous `QProcess` with a timeout and an output limit (4 MiB for the list, 1 MiB
 for logs and actions), and only one runs at a time. `core/DockerContainers` rejects the whole
 `docker ps` output if any line is unexpected. It builds action arguments only from container IDs of 12
@@ -185,6 +194,20 @@ question goes in on stdin, or replaces `{prompt}` (at most 30,000 characters); a
 questions and answers are prepended; output is decoded as UTF-8, stripped of ANSI escapes and capped at
 8 MiB. Agent mode stays API-only. Complete Line with AI uses the same backend. `assistant/` keys are not in
 the settings-transfer allowlist, so an imported or synced file cannot choose the program the editor runs.
+
+**Tool choices and responsiveness.** New Project and Create .venv share `newProject/environmentTool`
+(automatic, venv, uv, virtualenv, conda/mamba; programs found on a worker, conda's version from the base
+interpreter); `Interpreter` also treats an environment root holding `python.exe` as a conda env (PATH gains
+`Library/bin` and `Scripts`). Terminal shells (pwsh, powershell, cmd, Git Bash, WSL) are detected on a worker
+for the settings combo and the Terminal tab's ▾ menu. Push without an upstream lists remotes asynchronously and
+asks when there are several. TODO words come from `todo/words` (literal, whole word, at most 32). Find counts
+and highlights synchronously up to 200,000 characters and otherwise on a worker after a 150 ms pause, dropping
+stale results and highlighting at most 2,000 matches. Git Log loads details 150 ms after the selection settles;
+the welcome page checks recent folders on a worker and greys out missing ones; Save as PNG paints a copied
+`DiagramDrawing` on a worker; the fold column scales with the editor font. Python setup questions wait for
+discovery asynchronously instead of a nested event loop, and opening or closing a project goes through
+`leaveProject`, which stops runs (after asking), closes terminals and resets Git, bookmarks, breakpoints and the
+current directory.
 
 **Notebook widgets.** The kernel bridge forwards `comm_open`, `comm_msg` and `comm_close` for the
 `jupyter.widget` target as `{"comm": …}` lines, also while the kernel is idle so callbacks after a cell
@@ -347,12 +370,18 @@ file to pytest or the bundled unittest and doctest runner. Report paths and filt
 one console, so switching to a different run cannot redirect a pending operation.
 
 **Profiler and charts.** The Tools and Run menus instantiate their panels lazily. Profiling starts
-the project interpreter with cProfile. A worker accepts a bounded JSON report (2 MiB, 1,200 functions
+the project interpreter with the profiler chosen in Run › Profile With (`profile/profiler`: cProfile, yappi wall
+or CPU clock, pyinstrument). `ProfileRunner.py` converts each into one version-2 report; sampled reports
+(pyinstrument) carry no call counts and the Calls column is hidden. A missing profiler is checked on a worker
+and offered for install. A worker accepts a bounded JSON report (2 MiB, 1,200 functions
 and 4,800 call edges). Benchmarking requires confirmation and launches 2 to 10 separate processes,
 timing each from startup to exit. The CSV/TSV reader accepts 2 MiB, 20,000 rows, 64 columns and
 120,000 cells. Sampling preserves extrema in at most 1,200 displayed points. Charts use QPainter.
 
-**JavaScript debugging.** A Node.js process runs a bundled adapter that translates between DAP and
+**JavaScript debugging.** A Node.js process (`debug/nodeExecutable`, else `node` from absolute PATH entries
+outside the project; Run › Node.js Interpreter…) runs a bundled adapter written to a private temporary folder
+created by this process, named by content hash and verified on a worker before each start (the 25 KB script
+no longer rides on the command line, and `require` cannot resolve from the project). The adapter translates between DAP and
 the inspector protocol over a local WebSocket. It starts only on an explicit Run action. It launches
 a Node.js script or attaches to a specified Chrome page on loopback. The Chrome target must have
 a local origin or a file inside the open project. The adapter handles the main thread only. Python
@@ -436,7 +465,8 @@ loading. One cell editor reuses its document, while the file model retains unkno
 Load and save run on workers. Explicit execution starts a per-window Python kernel bridge. Cells share
 that kernel until it is stopped. The database tool is constructed on demand. Each console owns its
 own `DatabaseRunner` and a short-lived isolated Python process for a request. This process embeds
-`DatabaseBridge.py`, uses sqlite3 or psycopg, and returns bounded results. Parsing and CSV export run
+`DatabaseBridge.py`, uses sqlite3, psycopg or PyMySQL (dialect-specific SQL from one dispatch table; remote
+MySQL requires verified TLS; read-only runs accept only read statements), and returns bounded results. Parsing and CSV export run
 on workers. Connection settings exclude passwords.
 
 **File comparison.** `CompareDialog` reads snapshots and compares folder content hashes on workers.

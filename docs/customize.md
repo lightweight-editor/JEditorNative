@@ -66,6 +66,10 @@ TextMate grammars and bundles can be imported from the same page. To write your 
   minutes the editor pulls the repository, takes its settings when only the repository changed, pushes when only
   this computer changed, and when both changed keeps this computer's settings, pushes them and tells you. A computer
   that has never synced takes the repository's settings first. Results appear in the status bar.
+- When imported or synchronized settings would add or change a program the editor runs (language and lint
+  servers, git, the terminal shell, the Node.js for JavaScript debugging), you are asked first. **Keep Current
+  Programs** is the default and still applies every other setting. Automatic sync waits until you are back in the
+  editor before asking, and does not ask again for the same declined change.
 
 ## The settings file
 

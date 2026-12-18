@@ -28,7 +28,8 @@ jedi-language-server from the project's venv or `PATH`. Other languages need a s
 | Context info | `Alt+Q` |
 
 Inlay hints, Code Vision usage counts and language injection (highlighting SQL, JSON or regular expressions inside
-Python strings) are optional, under **View**.
+Python strings) are optional, under **View**. Editing an injected fragment in its own window offers every language
+the editor can highlight, with SQL, JSON and regular expressions first.
 
 ## Quick fixes and intentions
 

@@ -40,8 +40,10 @@ lists every running configuration so you can stop them one by one.
 
 - **Run with Coverage** (toolbar or Run menu) colours covered, partly covered and missed lines in the gutter.
   **Show Code Coverage Data** (`Ctrl+Alt+F6`) switches between the last four results.
-- **Run › Profile** runs the program under cProfile and shows functions and call edges; **Benchmark…** times 2–10
-  separate runs.
+- **Run › Profile** runs the program under a profiler and shows functions and call edges; **Benchmark…** times 2–10
+  separate runs. **Run › Profile With** picks cProfile (built in), yappi (wall clock or CPU time, all threads) or
+  pyinstrument (sampling, so the Calls column is hidden). If the chosen profiler is missing, the editor offers to
+  install it or to use cProfile for this run.
 - Plots from matplotlib appear in the **Plots** tool window.
 
 ## Debug
@@ -77,4 +79,5 @@ frames, variables (with Set Value), watches and an evaluation line. **Run › St
 ## JavaScript
 
 **Run › Debug JavaScript with Node.js** and **Connect to Chrome…** debug JavaScript through the Chrome DevTools
-protocol, with breakpoints and stepping like Python.
+protocol, with breakpoints and stepping like Python. **Run › Node.js Interpreter…** chooses the Node.js that runs it;
+leave it empty to use `node` from `PATH`, skipping folders inside the project.

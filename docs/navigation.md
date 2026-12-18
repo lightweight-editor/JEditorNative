@@ -53,7 +53,8 @@ imports. Previews include unsaved edits.
 - **View › Endpoints** lists Flask and FastAPI routes and Django `path` entries; double-click opens the handler.
 - **Tools › Show Diagram** (`Ctrl+Alt+Shift+U`) draws a UML class diagram of the current file or folder, or a
   module import diagram. Zoom and Save as PNG are on its toolbar.
-- **View › TODO** collects `TODO` and `FIXME` comments in the project.
+- **View › TODO** collects `TODO` and `FIXME` comments in the project. **Patterns…** in its toolbar sets your own
+  words (one per line, optionally case sensitive).
 
 ## Find and replace
 

@@ -35,6 +35,7 @@ JEditor Native 可在 **Windows 10 或 11（x64）** 上執行，其他平台目
 | Python 語言伺服器 | 從原始碼建置時的補全與診斷 | venv 或 `PATH` 中的 `basedpyright`、`pyright`、`pylsp` 或 `jedi-language-server`。封裝版已內含 **ty**。 |
 | `jupyter_client`、`ipykernel` | 執行筆記本儲存格 | 在直譯器中執行 `pip install ipykernel` |
 | `psycopg` 3 | PostgreSQL 主控台 | `pip install "psycopg[binary]"` |
+| `PyMySQL` | MySQL／MariaDB 主控台 | `pip install PyMySQL` |
 | OpenSSH 用戶端 | 遠端主機、部署、遠端開發 | Windows 內建（設定 › 選用功能） |
 | Docker | Docker 頁面與 Docker 直譯器 | Docker Desktop |
 | `gh` / `glab` | 以 GitHub 或 GitLab 議題開啟工作 | GitHub CLI / GitLab CLI |

@@ -6,7 +6,8 @@ nav_order: 8
 # Git
 
 The Git menu works when `git` is on `PATH`. Sign-in for pushes and pulls goes through git and its credential
-manager, as in a terminal.
+manager, as in a terminal. Pushing a branch that has no upstream asks which remote to use when the repository has
+more than one (origin is preselected).
 
 ## Commit
 

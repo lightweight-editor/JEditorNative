@@ -44,6 +44,10 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 - **#28** 2026-12-19 全專案審查後：AI 助理以真的 `claude -p`、`codex exec`、`gemini -p`、`agy -p` 各問一次（含 npm 的
   `.cmd` 版本與「指令…」修改）與以 AI 補完這一行；black／autopep8／yapf 排版；套件管理器選 pip、uv；終端機的
   中文輸入法組字顯示與表情符號輸入；放大介面後各對話框、圖表、行號區標記與類別圖的大小；雙擊 Shift 不再被單擊觸發。
+- **#32** 2026-12-19 工具選項：匯入與同步設定時的「確認程式」對話框（含自動同步在背景時延後詢問）；Podman 的容器、
+  映像與 Compose；對真的 MySQL／MariaDB 連線（含遠端 TLS 與唯讀查詢）；yappi 與 pyinstrument 的分析結果；新專案用
+  virtualenv 與 conda 建環境後終端機與語言伺服器是否找到它；終端機 ▾ 選單的各 Shell；有多個遠端時的推送詢問；
+  TODO 樣式；Node.js 直譯器對話框；關閉專案時的停止詢問與終端機關閉；大檔案尋找與 Git Log 快速切換時的手感。
 
 ## 待辦
 
@@ -55,12 +59,5 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   CI（#5）的工作流程已加上 qtwebengine、qtwebchannel、qtpositioning 模組。
 - **#26** 每種語言只能掛一個第二語言伺服器：同時用 ESLint 與 Tailwind 的專案，HTML／CSS 只會有 Tailwind。
 - **#23** 終端機的滑鼠回報與調整大小時的重新排行。
-- **#29** 〔決定〕匯入或同步的設定可以指定編輯器之後會執行的程式（`lsp/`、`linter/`、`vcs/gitExecutable`、`terminal/shell`），
-  被竄改的設定倉庫因此能執行任意程式。選項：匯入時列出這些鍵請使用者確認，或從允許清單拿掉。
-- **#30** 還可以補的選項：Docker 與 Podman（`podman ps` 的 JSON 欄位不同）、MySQL／MariaDB、新專案的環境工具
-  （venv／uv／virtualenv／conda）、Profiler（cProfile／pyinstrument／yappi）、終端機殼層的下拉選單、推送時選遠端、
-  JavaScript 除錯用的 Node 路徑、片段編輯器的語言清單、TODO 樣式自訂。
-- **#31** 審查時看到但還沒改：JavaScript 除錯的轉接腳本整段放在 `node --eval` 命令列，接近 Windows 32767 字元上限；
-  `offerPythonSetup` 在 UI 執行緒跑巢狀事件迴圈最多 8 秒；Find 列每次按鍵都在 UI 執行緒重掃整份文件、Git Log 選取時
-  沒有延遲合併；歡迎頁在 UI 執行緒檢查最近專案資料夾是否存在；摺疊欄寬 `FoldingController::kMarkerWidth` 仍是固定像素；
-  類別圖另存 PNG 在 UI 執行緒繪製；`closeProject` 後 Git、終端機與目前目錄仍指向舊專案。
+- **#33** 小項目：遠端主機的 Docker 種類仍只用 docker（`core/RemoteJobs`，可比照 Docker 分頁加 Podman）；`MainWindowRemoteDev` 在 UI
+  執行緒找 ssh；Docker 分頁部分錯誤訊息在 Podman 時仍寫「Docker」。
