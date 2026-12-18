@@ -60,7 +60,7 @@ gutter, Git change markers and blame, breakpoints and bookmarks in the gutter, c
 Markdown preview, Local History, scratch files, file templates, encodings and line separators,
 reload on external change, auto-save, indent to caret on paste, paste from history, macros.
 
-HTML Emmet expands standalone abbreviations with Tab, including children, repetitions, IDs and classes. Siblings, custom attributes and CSS abbreviations remain pending.
+Emmet expands a standalone abbreviation at the end of a line with Tab. HTML covers children, siblings, climbing, groups, repetition with `$` numbering, IDs, classes, attributes and text. CSS, SCSS and Less cover property abbreviations with units, colours and `!important`. An HTML expansion is limited to 256 input characters, 100 elements, 12 levels and 32 Ki UTF-16 units of output.
 
 Under View, spelling checks cover 418 common English misspellings, with replacements, ignore and a personal dictionary.
 Language injection can highlight and edit selected Python SQL, JSON and regular expression strings and Markdown
