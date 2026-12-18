@@ -24,6 +24,7 @@ namespace je {
 class PluginCommandManager;
 }
 class QDockWidget;
+class QJsonObject;
 class QComboBox;
 class QFileSystemWatcher;
 class QLabel;
@@ -59,6 +60,7 @@ struct IssueTask;
 struct IssueClient;
 struct RemoteHost;
 class DeploymentQueue;
+class McpBridge;
 class NavigationActions;
 class PlotsPanel;
 class ProjectLayout;
@@ -260,6 +262,7 @@ private:
     LspManager* lsp_ = nullptr;
     FileIndex* fileIndex_ = nullptr;
     DeploymentQueue* deployment_ = nullptr;
+    McpBridge* mcp_ = nullptr;
     /// 目前的工作（情境）與它這段前景時間的計時 / The active task (context) and the clock of its current foreground time.
     QString activeContext_;
     QElapsedTimer contextClock_;
@@ -360,6 +363,10 @@ private:
     void deployChangedFiles();
     void deployCurrentFile();
     void uploadOnSave(const QString& path);
+    void addMcpActions(QMenu* tools);
+    QString mcpProjectPath(const QString& input) const;
+    void answerMcpTool(const QString& name, const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
+    void answerMcpQuery(const QString& name, const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
     void toggleTemporaryBreakpoint();
     void smartStepInto();
     void viewBreakpoints();

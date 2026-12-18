@@ -102,14 +102,14 @@ three ways:
 
 | How | PyCharm plugins |
 | --- | --- |
-| Built into JEditor Native | Git, GitHub/GitLab (Git only), Terminal, Markdown, JSON, YAML, TOML, INI, Shell, XML/HTML, CSS/SCSS/Less, reStructuredText, Bookmarks, TODO, Structure, Problems, Recent Files, Test Runner, Search Everywhere, Nav Bar (breadcrumbs), EditorConfig, Japanese and Chinese localisation, GitHub/Monokai colour schemes, Python/Python CE, Python DAP, JSONPath, Charts, the JavaScript debugger and Chrome Connect, TextMate grammar and bundle import (Settings › Plugins), Features Trainer (Help › Learn IDE Features: five interactive lessons that advance when the step's action runs), Tasks and time tracking (Tools › Tasks & Contexts: Open Task lists issues assigned to you through `gh` for GitHub or `glab` for GitLab, each task keeps its own context, and foreground time accumulates per context) |
+| Built into JEditor Native | Git, GitHub/GitLab (Git only), Terminal, Markdown, JSON, YAML, TOML, INI, Shell, XML/HTML, CSS/SCSS/Less, reStructuredText, Bookmarks, TODO, Structure, Problems, Recent Files, Test Runner, Search Everywhere, Nav Bar (breadcrumbs), EditorConfig, Japanese and Chinese localisation, GitHub/Monokai colour schemes, Python/Python CE, Python DAP, JSONPath, Charts, the JavaScript debugger and Chrome Connect, TextMate grammar and bundle import (Settings › Plugins), MCP server (Tools › MCP Server: a local Streamable HTTP endpoint for AI clients with read-only project tools and open_file, token per session), Features Trainer (Help › Learn IDE Features: five interactive lessons that advance when the step's action runs), Tasks and time tracking (Tools › Tasks & Contexts: Open Task lists issues assigned to you through `gh` for GitHub or `glab` for GitLab, each task keeps its own context, and foreground time accumulates per context) |
 | Plugins in [JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) (installed from Settings › Plugins › Marketplace) | dotenv, editorconfig (language), Vue.js, Angular, React and styled-components, Next.js, Node.js and JavaScript, ESLint and JSHint, Prettier, Stylelint, Tailwind CSS, Sass/Less/PostCSS, webpack and Vite, Karma, Web Components, Docker and Compose, Swagger/OpenAPI, HTTP Client, Database Tools (SQLite), Mermaid, GNU GetText, Properties, Copyright, Mercurial, Subversion, Perforce, Web Deployment, SSH, Django, Flask, FastAPI, Grazie (spelling through codespell), Twilight and Warm Neon colour schemes, Groovy, Korean localisation |
 
 ## Deliberately left out
 
 - QtWebEngine, QtNetwork and QML are not linked (memory). Features that need them are out of scope:
   AI Assistant and Air, Full Line completion (a bundled model), remote development and Gateway, Code With
-  Me, JetBrains-account Settings Sync (File › Manage IDE Settings syncs through a Git repository instead), the MCP server, issue
+  Me, JetBrains-account Settings Sync (File › Manage IDE Settings syncs through a Git repository instead), issue
   trackers without a command-line client such as Jira and YouTrack, and interactive Jupyter widgets, which
   need a browser engine.
 - Performance Testing is JetBrains' plugin for benchmarking the IDE itself and has no user feature to map.

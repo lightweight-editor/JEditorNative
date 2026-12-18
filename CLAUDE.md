@@ -45,7 +45,8 @@ cmake --install build --config Release    # _core.pyd + Qt into src/jeditor_nati
 - Every LSP request passes a context object so a closed tab never receives its answer.
 - Positions are UTF-16 everywhere (QString, LSP, Tree-sitter input), so no conversion is needed.
 - `DocumentMirror` must be created before any `QSyntaxHighlighter` on the same document.
-- Do not add Qt modules casually (no WebEngine, QML, Network): each one costs memory and ships DLLs.
+- Do not add Qt modules casually: each one costs memory and ships DLLs. QtNetwork is linked only by the
+  separate `JEditorMcp` helper, and the editor process must not load it; HTTPS clients use `curl.exe`.
 - Functions under 50 lines (hard limit 80); no magic numbers. C++ types in `PascalCase`, functions
   and variables in `camelCase`, data members with a trailing underscore, all inside namespace `je`.
 - Comments are bilingual (Traditional Chinese, then English) and explain why, not what.

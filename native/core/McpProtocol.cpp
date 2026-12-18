@@ -1,0 +1,112 @@
+#include "core/McpProtocol.h"
+
+#include <QRegularExpression>
+#include <QStringList>
+
+namespace je {
+
+namespace {
+
+constexpr int kInvalidRequest = -32600;
+constexpr int kMethodNotFound = -32601;
+constexpr int kInvalidParams = -32602;
+constexpr char kLatestVersion[] = "2025-11-25";
+
+QJsonObject schema(const QJsonObject& properties, const QStringList& required = {}) {
+    return {{"type", "object"}, {"properties", properties}, {"required", QJsonArray::fromStringList(required)}};
+}
+
+QJsonObject tool(const char* name, const char* description, const QJsonObject& inputSchema, bool readOnly = true) {
+    return {{"name", QLatin1String(name)},
+            {"description", QLatin1String(description)},
+            {"inputSchema", inputSchema},
+            {"annotations", QJsonObject{{"readOnlyHint", readOnly}}}};
+}
+
+QJsonObject initializeResult(const QJsonObject& params) {
+    static const QStringList supported{QLatin1String(kLatestVersion), QStringLiteral("2025-06-18"), QStringLiteral("2025-03-26"),
+                                       QStringLiteral("2024-11-05")};
+    const QString requested = params.value("protocolVersion").toString();
+    return {{"protocolVersion", supported.contains(requested) ? requested : QLatin1String(kLatestVersion)},
+            {"capabilities", QJsonObject{{"tools", QJsonObject{{"listChanged", false}}}}},
+            {"serverInfo", QJsonObject{{"name", "jeditor-native"}, {"version", "1"}}},
+            {"instructions", "Read-only access to the project open in JEditor Native, plus opening files in its editor."}};
+}
+
+bool knownTool(const QString& name) {
+    for (const auto& entry : mcpTools()) {
+        if (entry.toObject().value("name").toString() == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+QJsonArray mcpTools() {
+    const QJsonObject path{{"type", "string"}, {"description", "A path relative to the project root, or absolute inside it."}};
+    const QJsonObject limit{{"type", "integer"}, {"minimum", 1}, {"maximum", 1000}};
+    return {
+        tool("get_open_files", "List the files open in the editor, marking the current one.", schema({})),
+        tool("get_current_editor", "Return the current file, caret line and column (1-based) and the selected text.", schema({})),
+        tool("read_file", "Read a project file, including unsaved editor changes. At most 1 MiB.", schema({{"path", path}}, {"path"})),
+        tool("list_files", "List project files whose relative path contains the filter.",
+             schema({{"filter", QJsonObject{{"type", "string"}}}, {"limit", limit}})),
+        tool("search_text", "Search project files for literal text and return path:line: text matches.",
+             schema({{"query", QJsonObject{{"type", "string"}}}, {"limit", limit}}, {"query"})),
+        tool("open_file", "Open a project file in the editor, optionally at a 1-based line.",
+             schema({{"path", path}, {"line", QJsonObject{{"type", "integer"}, {"minimum", 1}}}}, {"path"}), false),
+    };
+}
+
+QJsonObject mcpResult(const QJsonValue& id, const QJsonObject& result) {
+    return {{"jsonrpc", "2.0"}, {"id", id}, {"result", result}};
+}
+
+QJsonObject mcpError(const QJsonValue& id, int code, const QString& message) {
+    return {{"jsonrpc", "2.0"}, {"id", id}, {"error", QJsonObject{{"code", code}, {"message", message}}}};
+}
+
+QJsonObject mcpTextResult(const QString& text, bool error) {
+    return {{"content", QJsonArray{QJsonObject{{"type", "text"}, {"text", text}}}}, {"isError", error}};
+}
+
+McpDecision handleMcpMessage(const QJsonValue& message) {
+    const QJsonObject object = message.toObject();
+    const QString method = object.value("method").toString();
+    const QJsonValue id = object.value("id");
+    if (!message.isObject() || object.value("jsonrpc").toString() != QLatin1String("2.0") || method.isEmpty()) {
+        return {McpDecision::Kind::Reply, mcpError(QJsonValue::Null, kInvalidRequest, "Invalid request")};
+    }
+    // 沒有 id 的是通知（例如 notifications/initialized），只需回 202
+    // A message without an id is a notification, such as notifications/initialized, answered with 202 only.
+    if (id.isUndefined()) {
+        return {McpDecision::Kind::Accepted};
+    }
+    const QJsonObject params = object.value("params").toObject();
+    if (method == QLatin1String("initialize")) {
+        return {McpDecision::Kind::Reply, mcpResult(id, initializeResult(params))};
+    }
+    if (method == QLatin1String("ping")) {
+        return {McpDecision::Kind::Reply, mcpResult(id, {})};
+    }
+    if (method == QLatin1String("tools/list")) {
+        return {McpDecision::Kind::Reply, mcpResult(id, {{"tools", mcpTools()}})};
+    }
+    if (method == QLatin1String("tools/call")) {
+        const QString name = params.value("name").toString();
+        if (!knownTool(name) || (params.contains("arguments") && !params.value("arguments").isObject())) {
+            return {McpDecision::Kind::Reply, mcpError(id, kInvalidParams, QStringLiteral("Unknown tool or invalid arguments"))};
+        }
+        return {McpDecision::Kind::Forward, {}, id, name, params.value("arguments").toObject()};
+    }
+    return {McpDecision::Kind::Reply, mcpError(id, kMethodNotFound, QStringLiteral("Method not found: ") + method)};
+}
+
+bool allowedMcpOrigin(const QByteArray& origin) {
+    static const QRegularExpression local(QStringLiteral(R"j(^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$)j"));
+    return origin.isEmpty() || local.match(QString::fromLatin1(origin)).hasMatch();
+}
+
+}  // namespace je

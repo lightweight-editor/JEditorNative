@@ -51,6 +51,13 @@ jeditor_add_test(test_class_diagram jeditor_ui)
 jeditor_add_test(test_work_contexts jeditor_ui)
 jeditor_add_test(test_deployment jeditor_ui)
 jeditor_add_test(test_learn jeditor_ui)
+jeditor_add_test(test_mcp jeditor_ui Qt6::Network)
+target_compile_definitions(test_mcp PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
+add_dependencies(test_mcp JEditorMcp)
+# 主視窗在自己的程式旁找輔助程式 / The main window looks for the helper beside its own program.
+add_custom_command(TARGET test_mcp POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:JEditorMcp>" "$<TARGET_FILE_DIR:test_mcp>"
+    VERBATIM)
 jeditor_add_test(test_python_relations jeditor_syntax)
 jeditor_add_test(test_navigation_actions jeditor_ui)
 jeditor_add_test(test_json_translator jeditor_core)

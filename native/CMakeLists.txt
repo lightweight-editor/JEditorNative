@@ -23,6 +23,8 @@ add_library(jeditor_core STATIC
     core/Settings.cpp
     core/SettingsTransfer.cpp
     core/SettingsRepository.cpp
+    core/HttpMessage.cpp
+    core/McpProtocol.cpp
     core/ProcessStats.cpp
     core/ScratchFiles.cpp
     core/ProjectRoot.cpp
@@ -285,6 +287,8 @@ add_library(jeditor_ui STATIC
     ui/DeploymentQueue.cpp
     ui/LearnPanel.cpp
     ui/DatabaseDiagram.cpp
+    ui/McpBridge.cpp
+    ui/MainWindowMcp.cpp
     ui/ToolExport.cpp
     ui/MainWindowToolTabs.cpp
     ui/SettingsDialog.cpp
@@ -337,6 +341,19 @@ if(WIN32)
 endif()
 install(TARGETS JEditorDocs RUNTIME DESTINATION jeditor_native)
 
+# 本機 MCP 伺服器：唯一連結 QtNetwork 的程式，只在使用者開啟時啟動
+# The local MCP server: the only program linking QtNetwork, started only when the user turns it on.
+add_executable(JEditorMcp app/McpServer.cpp)
+target_link_libraries(JEditorMcp PRIVATE jeditor_core Qt6::Network)
+if(WIN32)
+    add_custom_command(TARGET JEditorMcp POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Qt6::Core>" "$<TARGET_FILE:Qt6::Network>"
+                "$<TARGET_FILE_DIR:JEditorMcp>"
+        VERBATIM)
+endif()
+install(TARGETS JEditorMcp RUNTIME DESTINATION jeditor_native)
+install(FILES "$<TARGET_FILE:Qt6::Network>" DESTINATION jeditor_native)
+
 if(JEDITOR_BUILD_APP)
     add_executable(jeditor_app WIN32 app/main.cpp)
     target_link_libraries(jeditor_app PRIVATE jeditor_ui)
@@ -349,7 +366,7 @@ if(JEDITOR_BUILD_PYTHON_MODULE)
     find_package(Python 3.11 REQUIRED COMPONENTS Interpreter Development.SABIModule)
     Python_add_library(_core MODULE USE_SABI 3.11 WITH_SOABI python/module.cpp)
     target_link_libraries(_core PRIVATE jeditor_ui)
-    add_dependencies(_core JEditorDocs)
+    add_dependencies(_core JEditorDocs JEditorMcp)
     install(TARGETS _core LIBRARY DESTINATION jeditor_native RUNTIME DESTINATION jeditor_native)
     # 把 Qt 的 DLL 與平台外掛放到模組旁邊，讓套件自給自足。用不到的外掛（網路、TLS、圖片格式、
     # SVG 圖示）不帶，它們會連帶拉進 Qt6Network 與 Qt6Svg。樣式外掛要帶：Windows 11 樣式在裡面（約 0.2 MB）。

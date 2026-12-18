@@ -187,6 +187,7 @@ void MainWindow::addToolActions() {
     addAction(tools, tr("Show Diagram"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_U), [this] { showDiagram(); });
     addContextActions(tools);
     addDeploymentActions(tools);
+    addMcpActions(tools);
     addAction(tools, tr("Database"), QKeySequence(), [this] {
         auto* panel = findChild<DatabasePanel*>();
         if (!panel) {

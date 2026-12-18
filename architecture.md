@@ -127,6 +127,15 @@ action, so a custom keymap or another UI language does not break them. `LearnPan
 actions and advances when the step's action runs from a key, a menu or Find Action. A test checks that
 every step's shortcut is bound in a real window.
 
+**MCP server.** Tools › MCP Server starts `JEditorMcp.exe`, the only program that links QtNetwork. It
+listens on 127.0.0.1, answers MCP Streamable HTTP (JSON responses, protocol 2024-11-05 to 2025-11-25),
+requires a bearer token made per session and kept in memory, rejects non-local Origins and accepts only
+Content-Length bodies up to 1 MiB (`core/HttpMessage`, `core/McpProtocol`). `initialize`, `ping` and
+`tools/list` are answered in the helper. A tool call goes to the editor as a JSON line on stdout and the
+result returns on stdin within 60 seconds. The editor resolves paths inside the project only and reads
+files and searches on workers. Copy Client Configuration puts the JSON and a `claude mcp add` command on
+the clipboard.
+
 **Application icon.** `runApplication` sets an explicit AppUserModelID before any window exists, so
 a `python -m jeditor_native` launch is not grouped under `python.exe` on the taskbar. It then sets
 the window icon from PNG copies of `exe/JEditorNative.ico` (`ui/appicon/`); the release has no
