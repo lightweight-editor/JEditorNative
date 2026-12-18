@@ -1,11 +1,11 @@
 #include "ui/EditorGit.h"
 
 #include "core/GitRepository.h"
+#include "core/WorkerPools.h"
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
 
 #include <QFutureWatcher>
-#include <QApplicationStatic>
 #include <QThreadPool>
 #include <QTimer>
 #include <QtConcurrentRun>
@@ -15,17 +15,12 @@ namespace je {
 namespace {
 
 // Myers 的工作記憶體隨差異數量增加，多分頁同時更新時共用一條工作執行緒。
-// 隨 QApplication 一起銷毀，避免在行程結束時等待已被終止的執行緒而卡住。
 // Share one comparison worker across tabs to bound the memory used by Myers traces after a checkout.
-// Destroyed with QApplication, so process exit never waits for worker threads Windows has already ended.
-struct DiffPool final : QThreadPool {
-    DiffPool() { setMaxThreadCount(1); }
-};
-
-Q_APPLICATION_STATIC(DiffPool, diffPoolInstance)
-
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* diffPool() {
-    return diffPoolInstance();
+    static QThreadPool* const pool = createWorkerPool(1);
+    return pool;
 }
 
 constexpr int kMaxMarkerCharacters = 2 * 1024 * 1024;

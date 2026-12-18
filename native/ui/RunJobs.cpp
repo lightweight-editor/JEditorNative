@@ -4,8 +4,8 @@
 #include "core/FileIndex.h"
 #include "core/Interpreter.h"
 #include "core/Settings.h"
+#include "core/WorkerPools.h"
 
-#include <QApplicationStatic>
 #include <QFutureWatcher>
 #include <QThreadPool>
 #include <QtConcurrentRun>
@@ -13,18 +13,11 @@
 namespace je {
 namespace {
 
-class PreparationPool final : public QThreadPool {
-public:
-    PreparationPool() { setMaxThreadCount(2); }
-};
-
-// 隨 QApplication 一起銷毀，不是在行程結束時：那時工作執行緒已被系統終止，解構會永遠等下去。
-// Destroyed with QApplication rather than at process exit, when Windows has already ended the worker
-// threads and the destructor would wait for them forever.
-Q_APPLICATION_STATIC(PreparationPool, preparationPoolInstance)
-
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* preparationPool() {
-    return preparationPoolInstance();
+    static QThreadPool* const pool = createWorkerPool(2);
+    return pool;
 }
 
 template<class Result, class Job>

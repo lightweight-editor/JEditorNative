@@ -4,11 +4,11 @@
 #include "core/EditorConfig.h"
 #include "core/FileSave.h"
 #include "core/LanguageServers.h"
+#include "core/WorkerPools.h"
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
 #include "ui/UiMetrics.h"
 
-#include <QApplicationStatic>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -37,19 +37,11 @@ struct ReadResult {
     EditorConfigRules rules;
 };
 
-// 隨 QApplication 一起銷毀，不是函式內的 static：行程結束時 Windows 已終止工作執行緒，
-// 那時才解構的執行緒池會永遠等下去（和 EditorGit 的差異執行緒池同樣的問題）。
-// Destroyed with QApplication rather than as a function-local static: by process exit Windows has
-// already ended the worker threads, and a pool destroyed then waits for them forever (the same
-// problem EditorGit's diff pool had).
-struct FileReaders final : QThreadPool {
-    FileReaders() { setMaxThreadCount(2); }
-};
-
-Q_APPLICATION_STATIC(FileReaders, fileReadersInstance)
-
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* fileReaders() {
-    return fileReadersInstance();
+    static QThreadPool* const pool = createWorkerPool(2);
+    return pool;
 }
 
 constexpr int kSliceMs = 4;

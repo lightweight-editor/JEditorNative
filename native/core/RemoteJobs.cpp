@@ -1,8 +1,8 @@
 #include "core/RemoteJobs.h"
 
 #include "core/LspTypes.h"
+#include "core/WorkerPools.h"
 
-#include <QApplicationStatic>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDeadlineTimer>
@@ -457,14 +457,12 @@ RemoteResult execute(const RemoteRequest& request, Promise& promise) {
     return result;
 }
 
-class ClientPool final : public QThreadPool {
-public:
-    ClientPool() {
-        setMaxThreadCount(kMaxClientJobs);
-    }
-};
-
-Q_APPLICATION_STATIC(ClientPool, clientPool)
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
+QThreadPool* clientPool() {
+    static QThreadPool* const pool = createWorkerPool(kMaxClientJobs);
+    return pool;
+}
 
 }  // namespace
 

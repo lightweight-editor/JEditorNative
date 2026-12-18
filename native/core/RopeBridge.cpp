@@ -1,8 +1,8 @@
 #include "core/RopeBridge.h"
 
 #include "core/BackgroundTasks.h"
+#include "core/WorkerPools.h"
 
-#include <QApplicationStatic>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
@@ -32,18 +32,11 @@ namespace {
 
 // 每次分析各有 Python 程序。限制並行數量，避免和全域執行緒池的索引互相等待。
 // Each analysis owns a Python process. Bound their number and keep indexing off the same queue.
-class AnalysisPool final : public QThreadPool {
-public:
-    AnalysisPool() { setMaxThreadCount(2); }
-};
-
-// 隨 QApplication 一起銷毀，不是在行程結束時：那時工作執行緒已被系統終止，解構會永遠等下去。
-// Destroyed with QApplication rather than at process exit, when Windows has already ended the worker
-// threads and the destructor would wait for them forever.
-Q_APPLICATION_STATIC(AnalysisPool, analysisPoolInstance)
-
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* analysisPool() {
-    return analysisPoolInstance();
+    static QThreadPool* const pool = createWorkerPool(2);
+    return pool;
 }
 
 constexpr qsizetype kMaxReply = 16 * 1024 * 1024;

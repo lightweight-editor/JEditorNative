@@ -1,6 +1,6 @@
 #include "ui/PlotImages.h"
+#include "core/WorkerPools.h"
 
-#include <QApplicationStatic>
 #include <QCoreApplication>
 #include <QDirIterator>
 #include <QFile>
@@ -39,19 +39,13 @@ namespace {
 
 // 解碼原圖時的瞬間用量遠大於縮圖，同一時間只解碼一張。
 // Decode only one original at a time. Peak use is much higher than the thumbnail cache.
-// 隨 QApplication 一起銷毀，不是在行程結束時：那時工作執行緒已被系統終止，解構會永遠等下去。
-// Destroyed with QApplication rather than at process exit, when Windows has already ended the worker
-// threads and the destructor would wait for them forever.
-struct Pool final : QThreadPool {
-    Pool() { setMaxThreadCount(1); }
-};
-
-Q_APPLICATION_STATIC(Pool, plotWorkersInstance)
-
 }  // namespace
 
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* plotWorkers() {
-    return plotWorkersInstance();
+    static QThreadPool* const pool = createWorkerPool(1);
+    return pool;
 }
 
 QImage readPlot(const QString& path, QSize target) {

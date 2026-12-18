@@ -3,12 +3,12 @@
 #include "core/BackgroundTasks.h"
 #include "core/LanguageRegistry.h"
 #include "core/PluginFiles.h"
+#include "core/WorkerPools.h"
 #include "syntax/DocumentMirror.h"
 #include "syntax/PluginSyntax.h"
 #include "syntax/SyntaxTree.h"
 #include "syntax/TextMate.h"
 
-#include <QApplicationStatic>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDeadlineTimer>
@@ -64,24 +64,11 @@ struct Scan {
     std::shared_ptr<const TSTree> tree = {};
 };
 
-namespace {
-
-// 隨 QApplication 一起銷毀，不是在行程結束時：那時工作執行緒已被系統終止，解構會永遠等下去。
-// Destroyed with QApplication rather than at process exit, when Windows has already ended the worker
-// threads and the destructor would wait for them forever.
-struct SyntaxPool final : QThreadPool {
-    SyntaxPool() {
-        setMaxThreadCount(2);
-        setThreadPriority(QThread::LowPriority);
-    }
-};
-
-Q_APPLICATION_STATIC(SyntaxPool, syntaxWorkersInstance)
-
-}  // namespace
-
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* syntaxWorkers() {
-    return syntaxWorkersInstance();
+    static QThreadPool* const pool = createWorkerPool(2, QThread::LowPriority);
+    return pool;
 }
 
 void addPluginKey(QCryptographicHash& hash, const PluginSyntaxSource& plugin) {

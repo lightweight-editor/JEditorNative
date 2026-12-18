@@ -5,8 +5,8 @@
 #include "core/PluginFiles.h"
 #include "core/ProjectLifecycle.h"
 #include "core/Settings.h"
+#include "core/WorkerPools.h"
 
-#include <QApplicationStatic>
 #include <QCoreApplication>
 #include <QDeadlineTimer>
 #include <QDir>
@@ -182,21 +182,11 @@ PluginResult prepare(const PluginCommand& command, const CommandContext& context
 
 }  // namespace
 
-namespace {
-
-// 隨 QApplication 一起銷毀，不是在行程結束時：那時工作執行緒已被系統終止，解構會永遠等下去。
-// Destroyed with QApplication rather than at process exit, when Windows has already ended the worker
-// threads and the destructor would wait for them forever.
-struct CommandPool final : QThreadPool {
-    CommandPool() { setMaxThreadCount(2); }
-};
-
-Q_APPLICATION_STATIC(CommandPool, pluginCommandPoolInstance)
-
-}  // namespace
-
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* pluginCommandPool() {
-    return pluginCommandPoolInstance();
+    static QThreadPool* const pool = createWorkerPool(2);
+    return pool;
 }
 
 PluginResult runRuffFormatter(const QString& root, const QString& file, const QString& text, const std::atomic_bool& cancel) {
