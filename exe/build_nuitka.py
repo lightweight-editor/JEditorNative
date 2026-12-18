@@ -183,6 +183,11 @@ def build(cmake: str, skip_native: bool) -> None:
     copy_python_server()
     for helper in ("JEditorDocs.exe", "JEditorMcp.exe", "JEditorShare.exe", "Qt6Network.dll"):
         shutil.copy2(PACKAGE_DIR / helper, DIST_DIR)
+    # 有 WebEngine 時才有 webview 資料夾（Jupyter 的 JavaScript 元件）/ The webview folder exists only with WebEngine.
+    webview = PACKAGE_DIR / "webview"
+    if webview.is_dir():
+        shutil.rmtree(DIST_DIR / "webview", ignore_errors=True)
+        shutil.copytree(webview, DIST_DIR / "webview")
     _logger.info("Built %s", DIST_DIR / f"{EXECUTABLE_NAME}.exe")
     check_executable()
 

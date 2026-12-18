@@ -21,7 +21,8 @@ constexpr qsizetype kInlineBytes = 8192;
 
 // 獨立的控制通道監看 EOF，執行中的儲存格也能停止。
 // The reader watches for EOF even during a long cell, allowing cancellation without blocking the GUI.
-const char kKernelBridge[] = R"py(import json
+const char kKernelBridge[] = R"py(import base64
+import json
 import os
 import queue
 import subprocess
@@ -55,16 +56,19 @@ def listen():
         shutdown.set()
 
 
-def forward_comm(kind, content):
+def forward_comm(kind, content, buffers=None):
     # Interactive widgets: hand the comm message to the editor, which draws native controls.
     packet = {"kind": kind, "content": {key: content.get(key) for key in ("comm_id", "target_name", "data")}}
+    # Binary buffers (array data of plotting widgets) travel as base64.
+    packet["content"]["buffers"] = [base64.b64encode(bytes(buffer)).decode("ascii") for buffer in buffers or []]
     if len(json.dumps(packet, default=str)) <= MAX_BYTES:
         respond({"comm": packet})
 
 
 def send_comm(client, request):
     content = {"comm_id": str(request.get("comm_id", "")), "data": request.get("data", {})}
-    client.shell_channel.send(client.session.msg("comm_msg", content))
+    buffers = [base64.b64decode(item) for item in request.get("buffers", [])[:64]]
+    client.session.send(client.shell_channel.socket, "comm_msg", content, buffers=buffers)
 
 
 def drain_comms(client):
@@ -75,7 +79,7 @@ def drain_comms(client):
         except queue.Empty:
             return
         if msg["msg_type"] in COMM_KINDS:
-            forward_comm(msg["msg_type"], msg["content"])
+            forward_comm(msg["msg_type"], msg["content"], msg.get("buffers"))
 
 
 def run_silent(manager, client, source):
@@ -143,7 +147,7 @@ def execute(manager, client, source):
         if kind == "status" and content.get("execution_state") == "idle":
             break
         if kind in COMM_KINDS:
-            forward_comm(kind, content)
+            forward_comm(kind, content, msg.get("buffers"))
             continue
         record = output_record(kind, content)
         if kind == "clear_output" and content.get("wait"):
@@ -333,11 +337,12 @@ bool NotebookKernel::runSilently(const QString& source) {
     return silentBusy_;
 }
 
-bool NotebookKernel::sendComm(const QString& commId, const QJsonObject& data) {
+bool NotebookKernel::sendComm(const QString& commId, const QJsonObject& data, const QJsonArray& buffers) {
     if (!process_) {
         return false;
     }
-    const auto line = QJsonDocument(QJsonObject{{"comm", QJsonObject{{"comm_id", commId}, {"data", data}}}}).toJson(QJsonDocument::Compact) + '\n';
+    const QJsonObject comm{{"comm_id", commId}, {"data", data}, {"buffers", buffers}};
+    const auto line = QJsonDocument(QJsonObject{{"comm", comm}}).toJson(QJsonDocument::Compact) + '\n';
     return process_->write(line) == line.size();
 }
 

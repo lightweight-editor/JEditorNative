@@ -5,6 +5,7 @@
 #include "core/NotebookWidgets.h"
 #include "ui/NotebookOutput.h"
 #include "ui/NotebookWidgetView.h"
+#include "ui/WidgetHostClient.h"
 #include "ui/NotebookWindow.h"
 
 #include <QAction>
@@ -347,7 +348,11 @@ private slots:
         QCOMPARE(sent.last().second.value("method").toString(), QString("custom"));
         // 自帶 JavaScript 的元件：提供在瀏覽器開啟 / A widget with its own JavaScript offers Open in Browser.
         open("f", {{"_model_name", "FigureModel"}, {"_view_name", "Figure"}});
+        view.setLiveAvailable(true);
         view.showModels({"f"});
+        QSignalSpy live(&view, &je::NotebookWidgetView::openLive);
+        view.findChild<QPushButton*>("widgetOpenLive")->click();
+        QCOMPARE(live.first().first().toString(), QString("f"));
         QSignalSpy browser(&view, &je::NotebookWidgetView::openInBrowser);
         auto* export_ = view.findChild<QPushButton*>("widgetOpenInBrowser");
         QVERIFY(export_);
@@ -402,7 +407,72 @@ private slots:
         QVERIFY(kernel.runSilently(je::WidgetStore::embedScript("ffff", page)));
         QTRY_COMPARE_WITH_TIMEOUT(silent.size(), 2, 15000);
         QVERIFY(!silent.last().at(0).toBool());
+        // 給內嵌即時畫面的狀態：管理器格式加上要顯示的模型 / State for the embedded live view: manager format plus the view.
+        const QString statePath = dir.filePath("state.json");
+        QVERIFY(kernel.runSilently(je::WidgetStore::stateScript(box, statePath)));
+        QTRY_COMPARE_WITH_TIMEOUT(silent.size(), 3, 15000);
+        QVERIFY2(silent.last().at(0).toBool(), qPrintable(silent.last().at(1).toString()));
+        QFile stateFile(statePath);
+        QVERIFY(stateFile.open(QIODevice::ReadOnly));
+        const QJsonObject spec = QJsonDocument::fromJson(stateFile.readAll()).object();
+        QCOMPARE(spec.value("view").toString(), box);
+        QCOMPARE(spec.value("state").toObject().value("version_major").toInt(), 2);
+        QVERIFY(spec.value("state").toObject().value("state").toObject().contains(children.first()));
         kernel.stop();
+    }
+
+    void liveWidgetViewTalksToTheRealKernel() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_NOTEBOOK_PYTHON");
+        const auto helper = qEnvironmentVariable("JEDITOR_TEST_WIDGETS_HELPER");
+        if (python.isEmpty() || helper.isEmpty()) {
+            QSKIP("Set JEDITOR_TEST_NOTEBOOK_PYTHON and JEDITOR_TEST_WIDGETS_HELPER (an installed JEditorWidgets.exe).");
+        }
+        qputenv("JEDITOR_WIDGETS_TEST", "1");
+        QTemporaryDir dir;
+        je::NotebookKernel kernel;
+        je::WidgetStore store;
+        je::WidgetHostClient host(nullptr, helper);
+        QSignalSpy results(&kernel, &je::NotebookKernel::completed);
+        QSignalSpy silent(&kernel, &je::NotebookKernel::silentFinished);
+        QSignalSpy ready(&host, &je::WidgetHostClient::ready);
+        QSignalSpy logs(&host, &je::WidgetHostClient::message);
+        connect(&kernel, &je::NotebookKernel::commReceived, &kernel, [&store, &host](const QString& kind, const QJsonObject& content) {
+            QString id;
+            store.apply(kind, content, &id);
+            host.forward(kind, content);
+        });
+        connect(&host, &je::WidgetHostClient::commSend, &kernel, [&kernel](const QString& id, const QJsonObject& data, const QJsonArray& buffers) {
+            kernel.sendComm(id, data, buffers);
+        });
+        QVERIFY(kernel.execute(python, dir.path(),
+                               "import ipywidgets as w\n"
+                               "s = w.IntSlider(value=3, max=10)\n"
+                               "l = w.Label('x')\n"
+                               "s.observe(lambda c: setattr(l, 'value', str(c['new'] * 2)), 'value')\n"
+                               "w.VBox([s, l])"));
+        QTRY_VERIFY_WITH_TIMEOUT(!results.isEmpty(), 60000);
+        QString box;
+        for (const auto& output : results.first().at(0).toJsonArray()) {
+            box = je::WidgetStore::viewModelId(output.toObject().value("data").toObject());
+        }
+        const QStringList children = je::WidgetStore::children(*store.model(box));
+        const QString statePath = dir.filePath("state.json");
+        QVERIFY(kernel.runSilently(je::WidgetStore::stateScript(box, statePath)));
+        QTRY_VERIFY_WITH_TIMEOUT(!silent.isEmpty() && silent.first().at(0).toBool(), 15000);
+        QFile state(statePath);
+        QVERIFY(state.open(QIODevice::ReadOnly));
+        host.show(box, "test", QJsonDocument::fromJson(state.readAll()).object());
+        QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty(), 60000);
+        // 在頁面上把滑桿改成 7：核心的 observe 把標籤改成 14，再回到頁面
+        // Move the slider to 7 on the page: the kernel's observer sets the label to 14, which comes back to the page.
+        host.evaluateForTest(box, QStringLiteral("jeditorManager.get_model('%1').then(m => { m.set('value', 7); m.save_changes(); })").arg(children.first()));
+        QTRY_COMPARE_WITH_TIMEOUT(store.model(children.last())->state.value("value").toString(), QString("14"), 30000);
+        host.evaluateForTest(box, QStringLiteral("new QWebChannel(qt.webChannelTransport, c => jeditorManager.get_model('%1')"
+                                                 ".then(m => c.objects.host.log('label=' + m.get('value'))));").arg(children.last()));
+        QTRY_VERIFY_WITH_TIMEOUT(!logs.isEmpty() && logs.last().first().toString() == "label=14", 30000);
+        host.stop();
+        kernel.stop();
+        qunsetenv("JEDITOR_WIDGETS_TEST");
     }
 
 private:

@@ -305,6 +305,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowAgent.cpp
     ui/MainWindowLocalCompletion.cpp
     ui/NotebookWidgetView.cpp
+    ui/WidgetHostClient.cpp
     ui/ShareSession.cpp
     ui/AssistantPanel.cpp
     ui/AiCompletion.cpp
@@ -378,6 +379,36 @@ add_executable(JEditorShare app/ShareServer.cpp)
 target_link_libraries(JEditorShare PRIVATE jeditor_core Qt6::Network)
 install(TARGETS JEditorShare RUNTIME DESTINATION jeditor_native)
 install(FILES "$<TARGET_FILE:Qt6::Network>" DESTINATION jeditor_native)
+
+# 自帶 JavaScript 的 Jupyter 元件：獨立程式，WebEngine 與它的檔案放在 webview 子資料夾，編輯器不載入
+# Jupyter widgets with their own JavaScript: a separate program; WebEngine and its files live in a webview subfolder
+# the editor never loads.
+if(TARGET Qt6::WebEngineWidgets AND TARGET Qt6::WebChannel)
+    # 元件管理器的 JavaScript 依版本與 SHA-256 固定，建置時下載並嵌進程式
+    # The widget manager's JavaScript is pinned by version and SHA-256, downloaded at build time and embedded.
+    set(_webview_assets "${CMAKE_CURRENT_BINARY_DIR}/webview")
+    file(DOWNLOAD "https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.4/require.min.js" "${_webview_assets}/require.min.js"
+         EXPECTED_HASH SHA256=01ed95cffe1e3dd22ee99c88ff9646b189dbfa6d0994e98a3e3b7a5d9f492640)
+    file(DOWNLOAD "https://cdn.jsdelivr.net/npm/@jupyter-widgets/html-manager@1.0.15/dist/embed-amd.js" "${_webview_assets}/embed-amd.js"
+         EXPECTED_HASH SHA256=ca87dff57c70ffb2658794fde0eab0e27e5f5472a1f5df7ab2b08e1039fc4b72)
+    configure_file(app/webview/widget.html "${_webview_assets}/widget.html" COPYONLY)
+    configure_file(app/webview/host.js "${_webview_assets}/host.js" COPYONLY)
+    add_executable(JEditorWidgets WIN32 app/WidgetHost.cpp)
+    qt_add_resources(JEditorWidgets webview PREFIX "/webview" BASE "${_webview_assets}"
+                     FILES "${_webview_assets}/widget.html" "${_webview_assets}/host.js" "${_webview_assets}/require.min.js"
+                           "${_webview_assets}/embed-amd.js")
+    target_link_libraries(JEditorWidgets PRIVATE Qt6::WebEngineWidgets Qt6::WebChannel)
+    install(TARGETS JEditorWidgets RUNTIME DESTINATION jeditor_native/webview)
+    get_target_property(_widgets_qmake Qt6::qmake IMPORTED_LOCATION)
+    get_filename_component(_widgets_qt_bin ${_widgets_qmake} DIRECTORY)
+    install(CODE "
+        execute_process(
+            COMMAND \"${_widgets_qt_bin}/windeployqt.exe\" --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime
+                    --no-quick-import --skip-plugin-types generic,iconengines,networkinformation,tls,qmltooling
+                    \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/webview/$<TARGET_FILE_NAME:JEditorWidgets>\"
+            COMMAND_ERROR_IS_FATAL ANY)
+    ")
+endif()
 
 if(JEDITOR_BUILD_APP)
     add_executable(jeditor_app WIN32 app/main.cpp)

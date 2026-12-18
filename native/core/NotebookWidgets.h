@@ -42,6 +42,9 @@ public:
     /// Code for the kernel to export a widget and its current state as HTML with ipywidgets.embed; empty when the id
     /// is not hexadecimal.
     static QString embedScript(const QString& modelId, const QString& path);
+    /// 匯出 {"state": 元件管理器狀態, "view": 模型 ID} 的程式碼，給內嵌的即時元件畫面用
+    /// Code exporting {"state": manager state, "view": model id}, for the embedded live widget view.
+    static QString stateScript(const QString& modelId, const QString& path);
 
 private:
     QHash<QString, WidgetModel> models_;

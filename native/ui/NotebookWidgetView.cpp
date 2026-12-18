@@ -307,6 +307,12 @@ QWidget* NotebookWidgetView::foreignControl(const QString& id, const WidgetModel
     auto* open = new QPushButton(tr("Open in Browser"), row);
     open->setObjectName(QStringLiteral("widgetOpenInBrowser"));
     layout->addWidget(label);
+    if (live_) {
+        auto* live = new QPushButton(tr("Open Interactive View"), row);
+        live->setObjectName(QStringLiteral("widgetOpenLive"));
+        layout->addWidget(live);
+        connect(live, &QPushButton::clicked, this, [this, id] { emit openLive(id); });
+    }
     layout->addWidget(open);
     layout->addStretch(1);
     connect(open, &QPushButton::clicked, this, [this, id] { emit openInBrowser(id); });

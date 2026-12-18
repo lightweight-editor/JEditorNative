@@ -17,6 +17,10 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Concurrent)
 # QtNetwork 只給獨立的 JEditorMcp 與 JEditorShare 程式用，編輯器本身不載入
 # QtNetwork serves only the separate JEditorMcp and JEditorShare programs; the editor never loads it.
 find_package(Qt6 6.5 REQUIRED COMPONENTS Network)
+# WebEngine 只給獨立的 JEditorWidgets 用（自帶 JavaScript 的 Jupyter 元件）；沒裝就不建這個輔助程式
+# WebEngine serves only the separate JEditorWidgets program (Jupyter widgets with their own JavaScript); without it
+# the helper is simply not built.
+find_package(Qt6 6.5 QUIET COMPONENTS WebEngineWidgets WebChannel)
 
 include(cmake/Dependencies.cmake)
 

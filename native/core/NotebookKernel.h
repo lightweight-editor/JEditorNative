@@ -21,7 +21,7 @@ public:
     /// 回覆儲存格裡 input() 的提示 / Answer the prompt of an input() call in the running cell.
     bool provideInput(const QString& text);
     /// 把互動元件的變更送給核心 / Send an interactive widget's change to the kernel.
-    bool sendComm(const QString& commId, const QJsonObject& data);
+    bool sendComm(const QString& commId, const QJsonObject& data, const QJsonArray& buffers = {});
     /// 在核心裡執行編輯器自己的輔助程式碼（不留歷史、不產生輸出）；只在沒有儲存格執行時可用
     /// Run the editor's own helper code in the kernel (no history, no outputs); only while no cell runs.
     bool runSilently(const QString& source);

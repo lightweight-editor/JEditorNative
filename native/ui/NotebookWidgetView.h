@@ -28,11 +28,14 @@ public:
     void showModels(const QStringList& modelIds);
     /// 核心改了模型之後呼叫 / Call after the kernel changed a model.
     void modelChanged(const QString& modelId, WidgetStore::Change change);
+    void setLiveAvailable(bool available) { live_ = available; }
 
 signals:
     /// 這個元件需要自己的 JavaScript：請在瀏覽器開啟它的匯出頁 / This widget needs its own JavaScript: open its
     /// exported page in the browser.
     void openInBrowser(const QString& modelId);
+    /// 在內嵌的即時畫面開啟（JEditorWidgets 可用時）/ Open in the embedded live view (when JEditorWidgets is available).
+    void openLive(const QString& modelId);
 
 private:
     void rebuild();
@@ -50,6 +53,7 @@ private:
     WidgetStore& store_;
     Sender send_;
     QStringList roots_;
+    bool live_ = false;
     /// 每個模型的重畫函式；核心只改值時呼叫它，不重建整個畫面 / Per-model refresh functions, called when the kernel
     /// changes only values, without rebuilding the whole view.
     QHash<QString, std::function<void()>> refresh_;

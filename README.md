@@ -111,6 +111,8 @@ Files keep their encoding, BOM and line endings when saved, and are written atom
 - For other languages, install a language server integration from **Settings → Plugins → Marketplace**
   and put its executable on `PATH`. The [plugin catalog](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins)
   lists dependencies. An explicit command in **Settings → Languages** takes precedence.
+- Optional: Qt WebEngine for the same Qt version (`aqt install-qt ... -m qtwebengine qtwebchannel qtpositioning`)
+  builds `JEditorWidgets`, the window for notebook widgets with their own JavaScript such as bqplot.
 - Optional programs on `PATH`: the OpenSSH client for remote work, `docker` for the Docker page, `gh` or `glab` for
   Open Task, and `curl.exe` (part of Windows) with `ant auth login` or `ANTHROPIC_API_KEY` for the AI features.
 - Optional, in the project's interpreter: `debugpy` for debugging, `rope` for refactorings, `coverage`

@@ -4,6 +4,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/NotebookOutput.h"
 #include "ui/NotebookWidgetView.h"
+#include "ui/WidgetHostClient.h"
 #include "ui/UiMetrics.h"
 
 #include <QAbstractListModel>
@@ -12,10 +13,12 @@
 #include <QCloseEvent>
 #include <QDesktopServices>
 #include <QDir>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QInputDialog>
+#include <QJsonDocument>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListView>
@@ -176,11 +179,16 @@ void NotebookWindow::createWorkspace() {
     widgetView_ = new NotebookWidgetView(widgets_, [this](const QString& id, const QJsonObject& message) { kernel_.sendComm(id, message); }, right);
     right->insertWidget(1, widgetView_);
     connect(widgetView_, &NotebookWidgetView::openInBrowser, this, &NotebookWindow::openWidgetInBrowser);
+    connect(widgetView_, &NotebookWidgetView::openLive, this, &NotebookWindow::openWidgetLive);
+    widgetView_->setLiveAvailable(!WidgetHostClient::helperPath().isEmpty());
     connect(&kernel_, &NotebookKernel::commReceived, this, [this](const QString& kind, const QJsonObject& content) {
         QString id;
         const auto change = widgets_.apply(kind, content, &id);
         if (change != WidgetStore::Change::None) {
             widgetView_->modelChanged(id, change);
+        }
+        if (widgetHost_) {
+            widgetHost_->forward(kind, content);
         }
     });
     right->setChildrenCollapsible(false);
@@ -535,8 +543,52 @@ void NotebookWindow::openWidgetInBrowser(const QString& modelId) {
     });
 }
 
+// 核心匯出元件與它依賴的模型狀態，交給 JEditorWidgets 顯示；之後雙方的 comm 訊息都經過這裡
+// The kernel exports the widget and the state of the models it uses for JEditorWidgets to show; from then on comm
+// messages in both directions pass through here.
+void NotebookWindow::openWidgetLive(const QString& modelId) {
+    const QString path = QDir(QDir::tempPath()).filePath(QStringLiteral("jeditor-widget-%1.json").arg(modelId));
+    const QString script = WidgetStore::stateScript(modelId, path);
+    if (script.isEmpty() || !kernel_.runSilently(script)) {
+        statusBar()->showMessage(tr("Wait for the running cell to finish, then try again."));
+        return;
+    }
+    if (!widgetHost_) {
+        widgetHost_ = new WidgetHostClient(this);
+        connect(widgetHost_, &WidgetHostClient::commSend, this, [this](const QString& id, const QJsonObject& payload, const QJsonArray& buffers) {
+            kernel_.sendComm(id, payload, buffers);
+        });
+        connect(widgetHost_, &WidgetHostClient::message, this, [this](const QString& text) { statusBar()->showMessage(text); });
+    }
+    auto* once = new QObject(this);
+    connect(&kernel_, &NotebookKernel::silentFinished, once, [this, once, path, modelId](bool ok, const QString& error) {
+        once->deleteLater();
+        if (!ok) {
+            statusBar()->showMessage(tr("Could not export the widget: %1").arg(error));
+            return;
+        }
+        auto* watcher = new QFutureWatcher<QJsonObject>(this);
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, modelId] {
+            watcher->deleteLater();
+            if (widgetHost_) {
+                widgetHost_->show(modelId, QFileInfo(path_).fileName(), watcher->result());
+            }
+        });
+        watcher->setFuture(QtConcurrent::run([path] {
+            QFile file(path);
+            const QJsonObject spec = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+            file.close();
+            QFile::remove(path);
+            return spec;
+        }));
+    });
+}
+
 void NotebookWindow::stop() {
     kernel_.stop();
+    if (widgetHost_) {
+        widgetHost_->stop();
+    }
     widgets_.clear();
     widgetView_->showModels({});
     executing_ = -1;

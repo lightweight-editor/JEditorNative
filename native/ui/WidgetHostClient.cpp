@@ -1,0 +1,114 @@
+#include "ui/WidgetHostClient.h"
+
+#include "ui/McpBridge.h"
+
+#include <QJsonDocument>
+#include <QProcess>
+#include <QTimer>
+
+namespace je {
+
+namespace {
+
+constexpr int kStopTimeoutMs = 3000;
+constexpr qsizetype kMaxLine = 16 * 1024 * 1024;
+
+}  // namespace
+
+WidgetHostClient::WidgetHostClient(QObject* parent, QString program) : QObject(parent), program_(std::move(program)) {}
+
+WidgetHostClient::~WidgetHostClient() {
+    stop();
+}
+
+QString WidgetHostClient::helperPath() {
+    return McpBridge::helperPath(QStringLiteral("webview/JEditorWidgets.exe"));
+}
+
+bool WidgetHostClient::start() {
+    if (process_) {
+        return true;
+    }
+    const QString helper = program_.isEmpty() ? helperPath() : program_;
+    if (helper.isEmpty()) {
+        return false;
+    }
+    auto* process = new QProcess(this);
+    process_ = process;
+    process->setProgram(helper);
+    // WebEngine 要用真正的平台外掛；編輯器自己的字型引擎或測試的 offscreen 設定不傳下去
+    // WebEngine needs the real platform plugin: the editor's font engine choice or a test's offscreen setting stays here.
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.remove(QStringLiteral("QT_QPA_PLATFORM"));
+    process->setProcessEnvironment(environment);
+    process->setStandardErrorFile(QProcess::nullDevice());
+    connect(process, &QProcess::readyReadStandardOutput, this, &WidgetHostClient::readOutput);
+    connect(process, &QProcess::finished, this, [this, process] {
+        if (process_ == process) {
+            process_ = nullptr;
+        }
+        process->deleteLater();
+    });
+    process->start();
+    return true;
+}
+
+void WidgetHostClient::show(const QString& key, const QString& title, const QJsonObject& spec) {
+    if (!start()) {
+        emit message(tr("The interactive widget view is not installed."));
+        return;
+    }
+    write({{"show", QJsonObject{{"key", key}, {"title", title}, {"spec", spec}}}});
+}
+
+void WidgetHostClient::forward(const QString& kind, const QJsonObject& content) {
+    if (process_) {
+        write({{"comm", QJsonObject{{"kind", kind}, {"content", content}, {"buffers", content.value("buffers").toArray()}}}});
+    }
+}
+
+void WidgetHostClient::write(const QJsonObject& object) {
+    if (process_) {
+        process_->write(QJsonDocument(object).toJson(QJsonDocument::Compact) + '\n');
+    }
+}
+
+void WidgetHostClient::readOutput() {
+    buffer_ += process_->readAllStandardOutput();
+    if (buffer_.size() > kMaxLine) {
+        buffer_.clear();
+        stop();
+        return;
+    }
+    qsizetype end = -1;
+    while ((end = buffer_.indexOf('\n')) >= 0) {
+        const QJsonObject line = QJsonDocument::fromJson(buffer_.left(end)).object();
+        buffer_.remove(0, end + 1);
+        if (line.value("send").isObject()) {
+            const QJsonObject send = line.value("send").toObject();
+            emit commSend(send.value("comm_id").toString(), send.value("data").toObject(), send.value("buffers").toArray());
+        } else if (line.contains("ready")) {
+            emit ready(line.value("ready").toString());
+        } else if (line.contains("log")) {
+            emit message(line.value("log").toString());
+        }
+    }
+}
+
+void WidgetHostClient::evaluateForTest(const QString& key, const QString& script) {
+    write({{"eval", QJsonObject{{"key", key}, {"script", script}}}});
+}
+
+void WidgetHostClient::stop() {
+    if (!process_) {
+        return;
+    }
+    QProcess* process = std::exchange(process_, nullptr);
+    process->disconnect(this);
+    process->closeWriteChannel();
+    QTimer::singleShot(kStopTimeoutMs, process, &QProcess::kill);
+    connect(process, &QProcess::finished, process, &QObject::deleteLater);
+    process->setParent(nullptr);
+}
+
+}  // namespace je

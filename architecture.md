@@ -184,7 +184,15 @@ keeps the models: `update` changes values or, for `children` and `outputs`, the 
 dragged is not rebuilt. `ui/NotebookWidgetView` draws the views found in the current cell's
 `application/vnd.jupyter.widget-view+json` outputs with native controls, refreshes a single control on a
 value change, and sends user changes as `update` and button clicks as `custom` click events. HTML widgets
-show text only. Widgets with their own JavaScript get an Open in Browser button: the kernel
+show text only. Widgets with their own JavaScript get Open Interactive View when `webview/JEditorWidgets.exe` is
+installed. That helper is the only program linking Qt WebEngine and WebChannel, lives with its WebEngine
+files in its own `webview` folder (about 240 MB) and starts on first use, so the editor never loads it. The
+kernel exports the widget's manager state with `ipywidgets.embed.embed_data`; the helper's page runs the
+`@jupyter-widgets/html-manager` 1.0.15 AMD bundle and require.js 2.3.4, both downloaded at build time with
+pinned SHA-256 and embedded, and loads custom modules such as bqplot from jsDelivr. After `set_state` each
+model gets a comm whose messages, binary buffers included as base64, go through `WidgetHostClient` to the
+kernel, and kernel comm messages are forwarded back. Links open in the system browser. CMake builds the helper
+only when Qt WebEngine is installed. Widgets with their own JavaScript also get an Open in Browser button: the kernel
 runs a silent, history-free helper (`runSilently`) that calls `ipywidgets.embed.embed_minimal_html` for that
 model id (hexadecimal only) into the temporary folder, and the page opens in the system browser.
 

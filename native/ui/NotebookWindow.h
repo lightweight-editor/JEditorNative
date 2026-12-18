@@ -18,6 +18,7 @@ class CodeEditor;
 class NotebookListModel;
 class NotebookOutput;
 class NotebookWidgetView;
+class WidgetHostClient;
 
 /// 同時只建立一個儲存格編輯器，未選取的儲存格只有資料。
 /// One reusable cell editor per notebook. Inactive cells need no editor widgets.
@@ -28,6 +29,7 @@ public:
     static NotebookWindow* open(const QString& path, const QString& interpreter, bool create = false);
     void goToCell(int cell, int line, int column);
     void openWidgetInBrowser(const QString& modelId);
+    void openWidgetLive(const QString& modelId);
     static void createNotebook(QWidget* parent, const QString& project, const QString& interpreter);
 
 protected:
@@ -85,6 +87,7 @@ private:
     NotebookOutput* output_ = nullptr;
     WidgetStore widgets_;
     NotebookWidgetView* widgetView_ = nullptr;
+    WidgetHostClient* widgetHost_ = nullptr;
     QTimer* preview_ = nullptr;
     QToolBar* cellBar_ = nullptr;
     QAction* save_ = nullptr;

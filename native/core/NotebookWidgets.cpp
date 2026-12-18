@@ -110,6 +110,20 @@ QString WidgetStore::embedScript(const QString& modelId, const QString& path) {
         .arg(literal, modelId);
 }
 
+QString WidgetStore::stateScript(const QString& modelId, const QString& path) {
+    QString script = embedScript(modelId, path);
+    if (script.isEmpty()) {
+        return {};
+    }
+    script.replace(QStringLiteral("    from ipywidgets.embed import embed_minimal_html\n"),
+                   QStringLiteral("    import json\n    from ipywidgets.embed import embed_data\n"));
+    script.replace(QStringLiteral("    embed_minimal_html(path, views=[found], title='JEditor Native widget')\n"),
+                   QStringLiteral("    data = embed_data(views=[found])\n"
+                                  "    with open(path, 'w', encoding='utf-8') as stream:\n"
+                                  "        json.dump({'state': data['manager_state'], 'view': model}, stream)\n"));
+    return script;
+}
+
 QJsonObject WidgetStore::clickMessage() {
     return {{"method", "custom"}, {"content", QJsonObject{{"event", "click"}}}};
 }
