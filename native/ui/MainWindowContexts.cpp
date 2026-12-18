@@ -3,25 +3,33 @@
 
 #include "ui/MainWindow.h"
 
+#include "core/IssueTasks.h"
+#include "core/RemoteJobs.h"
 #include "core/Settings.h"
 #include "core/WorkContexts.h"
 #include "ui/CodeEditor.h"
+#include "ui/DockerPanel.h"
 #include "ui/EditingTools.h"
 #include "ui/MarkdownPane.h"
 #include "ui/QuickOpenDialog.h"
 
+#include <QApplication>
 #include <QFileInfo>
+#include <QFutureWatcher>
+#include <QProcessEnvironment>
 #include <QInputDialog>
 #include <QLocale>
 #include <QMenu>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QtConcurrentRun>
 
 namespace je {
 
 namespace {
 
 constexpr int kStatusMs = 5000;
+constexpr int kTaskTimeoutMs = 30000;
 constexpr char kContextsKey[] = "contexts";
 
 QString contextsKey(const QString& root) {
@@ -36,14 +44,63 @@ void storeContexts(const QString& root, const QList<WorkContext>& contexts) {
     openSettings()->setValue(contextsKey(root), writeWorkContexts(contexts));
 }
 
+QString durationText(qint64 seconds) {
+    constexpr qint64 kMinute = 60;
+    constexpr qint64 kHour = 60 * kMinute;
+    return seconds >= kHour ? MainWindow::tr("%1 h %2 min").arg(seconds / kHour).arg(seconds % kHour / kMinute)
+                            : MainWindow::tr("%1 min").arg(seconds / kMinute);
+}
+
+// 目前開啟的檔案（含游標、捲動與摺疊）存成情境 / The open files, with caret, scroll and folds, as a context.
+WorkContext snapshot(const QString& name, const QList<CodeEditor*>& editors, CodeEditor* current) {
+    WorkContext context{name, {}, current ? current->filePath() : QString(), {}, QDateTime::currentDateTimeUtc()};
+    for (CodeEditor* editor : editors) {
+        if (!editor->filePath().isEmpty() && !context.files.contains(editor->filePath())) {
+            context.files.append(editor->filePath());
+            context.states.insert(editor->filePath(), QJsonObject::fromVariantMap(EditingTools::editorState(editor)));
+        }
+    }
+    return context;
+}
+
 }  // namespace
 
 void MainWindow::addContextActions(QMenu* tools) {
     QMenu* menu = tools->addMenu(tr("Tasks && Contexts"));
     addAction(menu, tr("Save Context…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_S), [this] { saveContext(); });
     addAction(menu, tr("Load Context…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_L), [this] { chooseContext(false); });
-    addAction(menu, tr("Clear Context"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_X), [this] { applyContext({}); });
+    addAction(menu, tr("Clear Context"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_X), [this] {
+        applyContext({});
+        activateContext({});
+    });
     addAction(menu, tr("Delete Context…"), QKeySequence(), [this] { chooseContext(true); });
+    menu->addSeparator();
+    addAction(menu, tr("Open Task…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_N), [this] { openTask(); });
+    // 只在前景計時：切到別的程式時先記下，回來再開始 / Time counts only in the foreground: flush on leaving, restart on return.
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive) {
+            contextClock_.restart();
+        } else {
+            flushContextTime();
+            contextClock_.invalidate();
+        }
+    });
+}
+
+void MainWindow::flushContextTime() {
+    if (activeContext_.isEmpty() || projectRoot_.isEmpty() || !contextClock_.isValid()) {
+        return;
+    }
+    const qint64 seconds = contextClock_.restart() / 1000;
+    if (seconds > 0) {
+        storeContexts(projectRoot_, withTimeSpent(storedContexts(projectRoot_), activeContext_, seconds));
+    }
+}
+
+void MainWindow::activateContext(const QString& name) {
+    flushContextTime();
+    activeContext_ = name;
+    contextClock_.restart();
 }
 
 void MainWindow::saveContext() {
@@ -58,14 +115,10 @@ void MainWindow::saveContext() {
     if (!ok || name.trimmed().isEmpty()) {
         return;
     }
-    WorkContext context{name, {}, current ? current->filePath() : QString(), {}, QDateTime::currentDateTimeUtc()};
-    for (CodeEditor* editor : editors()) {
-        if (!editor->filePath().isEmpty() && !context.files.contains(editor->filePath())) {
-            context.files.append(editor->filePath());
-            context.states.insert(editor->filePath(), QJsonObject::fromVariantMap(EditingTools::editorState(editor)));
-        }
-    }
+    flushContextTime();
+    const WorkContext context = snapshot(name, editors(), current);
     storeContexts(projectRoot_, withContext(storedContexts(projectRoot_), context));
+    activateContext(context.name.trimmed());
     const int count = static_cast<int>(std::min<qsizetype>(context.files.size(), kMaxContextFiles));
     statusBar()->showMessage(tr("Saved context %1 with %n file(s)", nullptr, count).arg(name.trimmed()), kStatusMs);
 }
@@ -81,8 +134,11 @@ void MainWindow::chooseContext(bool remove) {
     QList<QuickItem> items;
     for (const auto& context : contexts) {
         const QString saved = QLocale().toString(context.saved.toLocalTime(), QLocale::ShortFormat);
-        items.append({context.name, tr("%n file(s) · %1", nullptr, static_cast<int>(context.files.size())).arg(saved),
-                      context.name});
+        QString detail = tr("%n file(s) · %1", nullptr, static_cast<int>(context.files.size())).arg(saved);
+        if (context.seconds > 0) {
+            detail += QStringLiteral(" · ") + durationText(context.seconds);
+        }
+        items.append({context.name == activeContext_ ? QStringLiteral("● ") + context.name : context.name, detail, context.name});
     }
     dialog->setItems(std::move(items));
     connect(dialog, &QuickOpenDialog::chosen, this, [this, remove, root = projectRoot_](const QVariant& value) {
@@ -99,6 +155,7 @@ void MainWindow::chooseContext(bool remove) {
         for (const auto& context : stored) {
             if (context.name == name) {
                 applyContext(context);
+                activateContext(name);
                 return;
             }
         }
@@ -136,6 +193,95 @@ void MainWindow::applyContext(const WorkContext& context) {
     if (kept > 0) {
         statusBar()->showMessage(tr("%n tab(s) with unsaved changes stayed open", nullptr, kept), kStatusMs);
     }
+}
+
+// GitHub 議題透過 gh CLI 取得；登入與權杖完全交給 gh，編輯器不碰任何憑證
+// GitHub issues come through the gh CLI. Sign-in and tokens stay with gh; the editor never handles credentials.
+void MainWindow::openTask() {
+    if (projectRoot_.isEmpty()) {
+        statusBar()->showMessage(tr("Open a project to list its issues"), kStatusMs);
+        return;
+    }
+    auto* runner = findChild<DockerRunner*>(QStringLiteral("taskRunner"));
+    if (!runner) {
+        runner = new DockerRunner(this);
+        runner->setObjectName(QStringLiteral("taskRunner"));
+    }
+    if (runner->busy()) {
+        return;
+    }
+    auto* watcher = new QFutureWatcher<QString>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, runner, root = projectRoot_] {
+        watcher->deleteLater();
+        const QString gh = watcher->result();
+        if (root != projectRoot_ || runner->busy()) {
+            return;
+        }
+        if (gh.isEmpty()) {
+            statusBar()->showMessage(tr("Install the GitHub CLI (gh) and run gh auth login to list issues"), kStatusMs);
+            return;
+        }
+        statusBar()->showMessage(tr("Loading GitHub issues…"), kStatusMs);
+        runner->setWorkingDirectory(root);
+        runner->run({gh}, githubIssueArguments(), kMaxIssueOutput, kTaskTimeoutMs, true, [this, root](bool ok, const QByteArray& output) {
+            const auto tasks = ok ? parseGitHubIssues(output) : std::nullopt;
+            if (root != projectRoot_) {
+                return;
+            }
+            if (!tasks) {
+                statusBar()->showMessage(tr("gh could not list issues. Check the GitHub remote and gh auth status."), kStatusMs);
+                return;
+            }
+            showTasks(*tasks);
+        });
+    });
+    watcher->setFuture(QtConcurrent::run([root = projectRoot_] {
+        return trustedClient(QStringLiteral("gh"), QProcessEnvironment::systemEnvironment(), root);
+    }));
+}
+
+void MainWindow::showTasks(const QList<IssueTask>& tasks) {
+    if (tasks.isEmpty()) {
+        statusBar()->showMessage(tr("No open issues are assigned to you"), kStatusMs);
+        return;
+    }
+    auto* dialog = new QuickOpenDialog(this, tr("Open task"));
+    dialog->setKeepOrder(true);
+    QList<QuickItem> items;
+    for (const IssueTask& task : tasks) {
+        items.append({taskContextName(task), task.url, taskContextName(task)});
+    }
+    dialog->setItems(std::move(items));
+    connect(dialog, &QuickOpenDialog::chosen, this, [this, root = projectRoot_](const QVariant& value) {
+        if (root == projectRoot_) {
+            switchToTask(value.toString());
+        }
+    });
+    dialog->popup();
+}
+
+// 先把開著的檔案存回目前的工作，再切到另一個工作的情境（沒有時建立空的）
+// Save the open files into the current task first, then switch to the other task's context, creating an
+// empty one when it has none.
+void MainWindow::switchToTask(const QString& name) {
+    if (!activeContext_.isEmpty()) {
+        storeContexts(projectRoot_, withContext(storedContexts(projectRoot_), snapshot(activeContext_, editors(), currentEditor())));
+    }
+    const QList<WorkContext> stored = storedContexts(projectRoot_);
+    WorkContext target{name, {}, {}, {}, QDateTime::currentDateTimeUtc()};
+    bool known = false;
+    for (const auto& context : stored) {
+        if (context.name == name) {
+            target = context;
+            known = true;
+        }
+    }
+    if (!known) {
+        storeContexts(projectRoot_, withContext(stored, target));
+    }
+    applyContext(target);
+    activateContext(name);
+    statusBar()->showMessage(tr("Active task: %1").arg(name), kStatusMs);
 }
 
 }  // namespace je

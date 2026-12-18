@@ -129,7 +129,7 @@ void DockerRunner::run(const QStringList& command, const QStringList& arguments,
     process_ = process;
     process->setProgram(command.first());
     process->setArguments(command.mid(1) + arguments);
-    process->setWorkingDirectory(QDir::homePath());
+    process->setWorkingDirectory(workingDirectory_.isEmpty() ? QDir::homePath() : workingDirectory_);
     if (jsonOnly) {
         process->setStandardErrorFile(QProcess::nullDevice());
     } else {

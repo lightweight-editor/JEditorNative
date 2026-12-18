@@ -108,7 +108,10 @@ minutes and its output replaces the log pane.
 **Contexts.** Tools › Tasks & Contexts stores up to 50 named contexts per project in its settings group
 (`core/WorkContexts`). Each holds up to 200 open files with caret, scroll and fold state and the current
 file. Loading or clearing a context closes only tabs outside it that have no unsaved changes, so a
-modified buffer is never discarded.
+modified buffer is never discarded. The active context gains foreground time, flushed when the app
+loses focus, the context changes or the window closes, at most 8 hours per update. Open Task finds `gh`
+with `trustedClient`, runs `gh issue list` in the project folder and leaves sign-in to `gh`. Choosing an
+issue saves the open files into the current task and switches to that issue's context.
 
 **Deployment.** Tools › Deployment reuses the remote helper's upload request. `planDeployment`
 (`core/Deployment`) compares size and modification time with the per-host record on a worker. It skips

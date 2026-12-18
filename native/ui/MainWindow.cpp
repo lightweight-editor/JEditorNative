@@ -1305,6 +1305,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
         event->ignore();
         return;
     }
+    flushContextTime();
     saveProjectSession();
     saveSession();
     event->accept();

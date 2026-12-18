@@ -6,6 +6,7 @@
 #include "core/RunConfig.h"
 #include "ui/DebugSession.h"
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QList>
 #include <QMainWindow>
@@ -54,6 +55,7 @@ class ProblemsPanel;
 class TerminalWidget;
 class EditingTools;
 struct WorkContext;
+struct IssueTask;
 struct RemoteHost;
 class DeploymentQueue;
 class NavigationActions;
@@ -257,6 +259,9 @@ private:
     LspManager* lsp_ = nullptr;
     FileIndex* fileIndex_ = nullptr;
     DeploymentQueue* deployment_ = nullptr;
+    /// 目前的工作（情境）與它這段前景時間的計時 / The active task (context) and the clock of its current foreground time.
+    QString activeContext_;
+    QElapsedTimer contextClock_;
     ProblemsPanel* problems_ = nullptr;
     RunPanel* run_ = nullptr;
     SearchPanel* search_ = nullptr;
@@ -342,6 +347,11 @@ private:
     void saveContext();
     void chooseContext(bool remove);
     void applyContext(const WorkContext& context);
+    void activateContext(const QString& name);
+    void flushContextTime();
+    void openTask();
+    void switchToTask(const QString& name);
+    void showTasks(const QList<IssueTask>& tasks);
     void addDeploymentActions(QMenu* tools);
     void withDeploymentHost(std::function<void(const RemoteHost&)> next, bool choose = false);
     void planDeployment(const RemoteHost& host, const QStringList& files, bool onlyChanged, bool confirm);

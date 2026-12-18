@@ -22,7 +22,12 @@ struct WorkContext {
     /// 檔案路徑 → 編輯器狀態 / File path → editor state.
     QJsonObject states;
     QDateTime saved;
+    /// 這個情境（工作）在前景累計的秒數 / Seconds spent with this context (task) active in the foreground.
+    qint64 seconds = 0;
 };
+
+/// 單次累加的上限：電腦睡眠或忘了切換時不會灌進好幾天 / The most one update adds, so sleep or a forgotten switch cannot add days.
+inline constexpr qint64 kMaxContextSecondsPerUpdate = 8 * 60 * 60;
 
 /// 依儲存時間由新到舊；損毀或超出上限的項目略過，不影響其他項目。
 /// Newest first. A damaged or oversized entry is skipped without affecting the others.
@@ -34,5 +39,7 @@ QByteArray writeWorkContexts(const QList<WorkContext>& contexts);
 /// dropped. An empty name changes nothing.
 QList<WorkContext> withContext(QList<WorkContext> contexts, WorkContext context);
 QList<WorkContext> withoutContext(QList<WorkContext> contexts, const QString& name);
+/// 把時間加到同名情境；沒有這個情境時不變 / Add time to the named context; nothing changes when it is missing.
+QList<WorkContext> withTimeSpent(QList<WorkContext> contexts, const QString& name, qint64 seconds);
 
 }  // namespace je

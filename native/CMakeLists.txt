@@ -39,6 +39,7 @@ add_library(jeditor_core STATIC
     core/WorkContexts.cpp
     core/Deployment.cpp
     core/Lessons.cpp
+    core/IssueTasks.cpp
     core/remote.qrc
     core/ChangeLists.cpp
     core/GitCommit.cpp

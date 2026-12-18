@@ -1,3 +1,4 @@
+#include "core/IssueTasks.h"
 #include "core/Settings.h"
 #include "core/WorkContexts.h"
 #include "ui/CodeEditor.h"
@@ -92,6 +93,34 @@ private slots:
         QVERIFY(je::readWorkContexts("not json").isEmpty());
     }
 
+    void timeAccumulatesPerContextWithinBounds() {
+        auto contexts = je::withContext({}, context("bug", {"C:/p/a.py"}));
+        contexts = je::withTimeSpent(contexts, "bug", 90);
+        contexts = je::withTimeSpent(contexts, "bug", -5);
+        contexts = je::withTimeSpent(contexts, "missing", 10);
+        QCOMPARE(contexts.first().seconds, 90);
+        contexts = je::withTimeSpent(contexts, "bug", 10 * je::kMaxContextSecondsPerUpdate);
+        QCOMPARE(contexts.first().seconds, 90 + je::kMaxContextSecondsPerUpdate);
+        contexts = je::withContext(contexts, context("bug", {"C:/p/b.py"}));
+        QCOMPARE(contexts.first().seconds, 90 + je::kMaxContextSecondsPerUpdate);
+        QCOMPARE(je::readWorkContexts(je::writeWorkContexts(contexts)).first().seconds, contexts.first().seconds);
+    }
+
+    void githubIssuesAreReadStrictly() {
+        const auto tasks = je::parseGitHubIssues("[{\"number\":12,\"title\":\"Fix  login\\n\",\"url\":\"https:/" "/github.com/o/r/issues/12\"}]");
+        QVERIFY(tasks && tasks->size() == 1);
+        QCOMPARE(je::taskContextName(tasks->first()), QString("#12 Fix login"));
+        QVERIFY(je::parseGitHubIssues("[]").has_value());
+        const QList<QByteArray> invalid{"{}", "not json", "[{\"number\":0,\"title\":\"x\",\"url\":\"https:/" "/a\"}]",
+                                        "[{\"number\":3,\"title\":\"x\",\"url\":\"file:/" "//etc/passwd\"}]"};
+        for (const QByteArray& bad : invalid) {
+            QVERIFY2(!je::parseGitHubIssues(bad), bad.constData());
+        }
+        QVERIFY(je::githubIssueArguments().contains("@me"));
+        const je::IssueTask longTask{7, QString(500, u'x'), QStringLiteral("https:/") + "/github.com/o/r/issues/7"};
+        QCOMPARE(je::taskContextName(longTask).size(), je::kMaxContextName);
+    }
+
     void loadingAContextKeepsUnsavedTabs() {
         QTemporaryDir dir;
         for (const QString name : {"a.py", "b.py", "c.py"}) {
@@ -118,6 +147,12 @@ private slots:
         QTRY_COMPARE(list->count(), 1);
         QTest::keyClick(list, Qt::Key_Return);
         QTRY_COMPARE(openPaths(window), QStringList({"b.py", "c.py", "extra.py"}));
+        actionFor(window, QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_L))->trigger();
+        QTRY_VERIFY(window.findChildren<je::QuickOpenDialog*>().size() == 1 && window.findChild<je::QuickOpenDialog*>() != popup);
+        auto* again = window.findChild<je::QuickOpenDialog*>()->findChild<QListWidget*>();
+        QTRY_COMPARE(again->count(), 1);
+        QVERIFY(again->item(0)->text().startsWith(QString::fromUtf8("● review")));
+        window.findChild<je::QuickOpenDialog*>()->reject();
         clear->trigger();
         QTRY_COMPARE(openPaths(window), QStringList{"extra.py"});
     }
