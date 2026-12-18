@@ -30,6 +30,7 @@ import threading
 
 MAX_BYTES = 2 * 1024 * 1024
 MAX_OUTPUTS = 256
+MAX_INPUT = 64 * 1024
 shutdown = threading.Event()
 inbox = queue.Queue()
 
@@ -66,13 +67,35 @@ def output_record(kind, content):
     return None
 
 
-def read_reply(manager, channel, msg_id):
+def answer_input(client, msg_id):
+    # input() in a cell: forward the prompt and wait for the editor's reply.
+    try:
+        msg = client.get_stdin_msg(timeout=0)
+    except queue.Empty:
+        return
+    if msg["msg_type"] != "input_request" or msg["parent_header"].get("msg_id") != msg_id:
+        return
+    content = msg["content"]
+    respond({"input": {"prompt": str(content.get("prompt", ""))[:1000], "password": bool(content.get("password"))}})
+    while not shutdown.is_set():
+        try:
+            request = inbox.get(timeout=0.2)
+        except queue.Empty:
+            continue
+        if "input" in request:
+            client.input(str(request["input"])[:MAX_INPUT])
+            return
+
+
+def read_reply(manager, channel, msg_id, idle=None):
     while not shutdown.is_set():
         try:
             msg = channel(timeout=0.2)
         except queue.Empty:
             if not manager.is_alive():
                 raise RuntimeError("Jupyter kernel exited")
+            if idle:
+                idle()
             continue
         if msg["parent_header"].get("msg_id") == msg_id:
             return msg
@@ -80,10 +103,10 @@ def read_reply(manager, channel, msg_id):
 
 
 def execute(manager, client, source):
-    msg_id = client.execute(source, allow_stdin=False, stop_on_error=True)
+    msg_id = client.execute(source, allow_stdin=True, stop_on_error=True)
     outputs, displays, size = [], {}, 0
     clear_pending, truncated = False, False
-    while msg := read_reply(manager, client.get_iopub_msg, msg_id):
+    while msg := read_reply(manager, client.get_iopub_msg, msg_id, lambda: answer_input(client, msg_id)):
         kind, content = msg["msg_type"], msg["content"]
         if kind == "status" and content.get("execution_state") == "idle":
             break
@@ -248,7 +271,20 @@ void NotebookKernel::readOutput() {
     watcher->setFuture(QtConcurrent::run(decode, std::move(data)));
 }
 
+bool NotebookKernel::provideInput(const QString& text) {
+    if (!process_ || !busy_) {
+        return false;
+    }
+    const auto data = QJsonDocument(QJsonObject{{"input", text}}).toJson(QJsonDocument::Compact) + '\n';
+    return process_->write(data) == data.size();
+}
+
 void NotebookKernel::accept(const QJsonObject& packet) {
+    if (busy_ && packet.value("input").isObject()) {
+        const QJsonObject request = packet.value("input").toObject();
+        emit inputRequested(request.value("prompt").toString(), request.value("password").toBool());
+        return;
+    }
     if (packet.contains("error")) {
         fail(tr("Jupyter needs jupyter_client and ipykernel in the selected interpreter. %1").arg(packet.value("error").toString()));
     } else if (!busy_ || !packet.value("outputs").isArray() || !packet.value("ok").isBool()) {

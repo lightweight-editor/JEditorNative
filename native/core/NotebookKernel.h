@@ -18,9 +18,12 @@ public:
     bool active() const { return process_ != nullptr; }
     int replyBytes() const { return replyBytes_; }
     bool execute(const QString& interpreter, const QString& folder, const QString& source);
+    /// 回覆儲存格裡 input() 的提示 / Answer the prompt of an input() call in the running cell.
+    bool provideInput(const QString& text);
     void stop();
 
 signals:
+    void inputRequested(const QString& prompt, bool password);
     void completed(const QJsonArray& outputs, const QJsonValue& executionCount, bool ok);
     void failed(const QString& error);
     void shutdownFinished();

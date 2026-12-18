@@ -257,6 +257,14 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!results.isEmpty(), 15000);
         const auto second = results.takeFirst();
         QCOMPARE(second.at(0).toJsonArray().first().toObject().value("data").toObject().value("text/plain").toString(), QString("42"));
+        QSignalSpy prompts(&kernel, &je::NotebookKernel::inputRequested);
+        QVERIFY(kernel.execute(python, dir.path(), "name = input('Who? ')\nprint('hi ' + name)"));
+        QTRY_VERIFY_WITH_TIMEOUT(!prompts.isEmpty(), 15000);
+        QCOMPARE(prompts.first().at(0).toString(), QString("Who? "));
+        QVERIFY(!prompts.first().at(1).toBool());
+        QVERIFY(kernel.provideInput("Ada"));
+        QTRY_VERIFY_WITH_TIMEOUT(!results.isEmpty(), 15000);
+        QVERIFY(QJsonDocument(results.takeFirst().at(0).toJsonArray()).toJson().contains("hi Ada"));
         QVERIFY(kernel.execute(python, dir.path(), "import time; time.sleep(120)"));
         QSignalSpy stopped(&kernel, &je::NotebookKernel::shutdownFinished);
         kernel.stop();

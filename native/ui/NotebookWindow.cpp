@@ -13,7 +13,9 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFutureWatcher>
+#include <QInputDialog>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QListView>
 #include <QMessageBox>
 #include <QSignalBlocker>
@@ -119,6 +121,13 @@ NotebookWindow::NotebookWindow(QString path, QString interpreter)
     preview_->setInterval(kPreviewDelayMs);
     connect(preview_, &QTimer::timeout, this, &NotebookWindow::updateOutput);
     connect(&kernel_, &NotebookKernel::completed, this, &NotebookWindow::completed);
+    connect(&kernel_, &NotebookKernel::inputRequested, this, [this](const QString& prompt, bool password) {
+        bool ok = false;
+        const QString text = QInputDialog::getText(this, tr("Cell Input"), prompt.isEmpty() ? tr("Input:") : prompt,
+                                                   password ? QLineEdit::Password : QLineEdit::Normal, {}, &ok);
+        // 取消時送空字串，儲存格才不會一直等 / Cancelling sends an empty string so the cell never waits forever.
+        kernel_.provideInput(ok ? text : QString());
+    });
     connect(&kernel_, &NotebookKernel::failed, this, [this](const QString& message) {
         executing_ = -1;
         if (phase_ == Phase::Running) {

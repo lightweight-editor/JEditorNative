@@ -221,7 +221,8 @@ selection and scroll position on resize without repeating the whole layout when 
 A hidden pane releases its large preview immediately.
 Notebook outputs prefer PNG, then HTML, then plain text. HTML is limited to 256 KiB per output and
 512 KiB per cell, and `<script>` and `<style>` blocks are removed before layout. The output document
-never loads resources, and links do not open.
+never loads resources, and links do not open. A cell's `input()` reaches the editor through the
+bridge's stdin channel; the reply is limited to 64 Ki characters, and cancelling sends an empty line.
 
 **Plots.** A serial worker holds the temporary directory alive while it scans files, decodes and
 scales previews, deletes expired plots and saves copies. Resize events coalesce and only the current
