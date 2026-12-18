@@ -32,6 +32,7 @@ constexpr double kMaxBoxWidth = 360;
 constexpr double kHorizontalGap = 40;
 // 跨層箭頭在中間層佔的寬度 / The width an edge takes in each layer it crosses.
 constexpr double kWaypointWidth = 8;
+constexpr double kBackEdgeOffset = 14;
 constexpr double kVerticalGap = 70;
 constexpr double kMargin = 24;
 constexpr double kArrowSize = 10;
@@ -51,16 +52,30 @@ QFont boldFont(const QFont& font) {
     return bold;
 }
 
-// 從 to 往 from 方向畫空心三角形，表示 UML 的繼承 / A hollow triangle at to, pointing away from from: UML generalization.
-void paintArrow(QPainter& painter, QPointF from, QPointF to, const QColor& fill) {
+// 從 to 往 from 方向畫箭頭：繼承是實線加空心三角形，相依（匯入）是虛線加開放箭頭，與 UML 相同
+// An arrow at to, pointing away from from. Inheritance is a solid line with a hollow triangle; a dependency
+// (import) is a dashed line with an open head, as in UML.
+void paintArrow(QPainter& painter, QPointF from, QPointF to, const QColor& fill, bool dependency) {
     const double angle = std::atan2(from.y() - to.y(), from.x() - to.x());
-    const double spread = kArrowSpread;
+    const QPointF left = to + QPointF(std::cos(angle + kArrowSpread), std::sin(angle + kArrowSpread)) * kArrowSize;
+    const QPointF right = to + QPointF(std::cos(angle - kArrowSpread), std::sin(angle - kArrowSpread)) * kArrowSize;
+    const QPen solid = painter.pen();
+    if (dependency) {
+        QPen dashed = solid;
+        dashed.setStyle(Qt::DashLine);
+        painter.setPen(dashed);
+        painter.drawLine(from, to);
+        painter.setPen(solid);
+        painter.drawLine(to, left);
+        painter.drawLine(to, right);
+        return;
+    }
     QPainterPath head;
     head.moveTo(to);
-    head.lineTo(to + QPointF(std::cos(angle + spread), std::sin(angle + spread)) * kArrowSize);
-    head.lineTo(to + QPointF(std::cos(angle - spread), std::sin(angle - spread)) * kArrowSize);
+    head.lineTo(left);
+    head.lineTo(right);
     head.closeSubpath();
-    const QPointF base = to + QPointF(std::cos(angle), std::sin(angle)) * kArrowSize * std::cos(spread);
+    const QPointF base = to + QPointF(std::cos(angle), std::sin(angle)) * kArrowSize * std::cos(kArrowSpread);
     painter.drawLine(from, base);
     painter.fillPath(head, fill);
     painter.drawPath(head);
@@ -259,8 +274,14 @@ void DiagramCanvas::paintEdge(QPainter& painter, int edge) const {
     const auto& [child, parent] = diagram_.edges.at(edge);
     const QRectF from = boxes_.at(child);
     const QRectF to = boxes_.at(parent);
+    const bool dependency = diagram_.kind == ClassDiagram::Kind::Modules;
+    const QColor fill = palette().color(QPalette::Base);
     if (from.top() <= to.bottom()) {
-        paintArrow(painter, from.center(), QPointF(to.center().x(), to.top()), palette().color(QPalette::Base));
+        // 循環（例如互相匯入）時箭頭往下；往右錯開，才不會和反方向的箭頭疊在一起
+        // In a cycle, such as mutual imports, the arrow points down. It is shifted right so it never
+        // overlaps the arrow going the other way.
+        paintArrow(painter, QPointF(from.center().x() + kBackEdgeOffset, from.bottom()),
+                   QPointF(to.center().x() + kBackEdgeOffset, to.top()), fill, dependency);
         return;
     }
     QList<QPointF> points{QPointF(from.center().x(), from.top())};
@@ -268,10 +289,15 @@ void DiagramCanvas::paintEdge(QPainter& painter, int edge) const {
     for (auto it = route.crbegin(); it != route.crend(); ++it) {
         points.append(*it);
     }
+    const QPen solid = painter.pen();
+    QPen line = solid;
+    line.setStyle(dependency ? Qt::DashLine : Qt::SolidLine);
+    painter.setPen(line);
     for (int i = 0; i + 1 < points.size(); ++i) {
         painter.drawLine(points[i], points[i + 1]);
     }
-    paintArrow(painter, points.last(), QPointF(to.center().x(), to.bottom()), palette().color(QPalette::Base));
+    painter.setPen(solid);
+    paintArrow(painter, points.last(), QPointF(to.center().x(), to.bottom()), fill, dependency);
 }
 
 void DiagramCanvas::paintScene(QPainter& painter) const {
@@ -317,11 +343,13 @@ void DiagramCanvas::mouseDoubleClickEvent(QMouseEvent* event) {
 }
 
 DiagramPanel::DiagramPanel(QWidget* parent)
-    : QWidget(parent), scope_(new QComboBox(this)), summary_(new QLabel(this)), scroll_(new QScrollArea(this)),
+    : QWidget(parent), kind_(new QComboBox(this)), scope_(new QComboBox(this)), summary_(new QLabel(this)), scroll_(new QScrollArea(this)),
       canvas_(new DiagramCanvas) {
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(4, 2, 4, 2);
+    kind_->addItems({tr("Classes"), tr("Module imports")});
     scope_->addItems({tr("Current file"), tr("Current folder")});
+    bar->addWidget(kind_);
     bar->addWidget(scope_);
     bar->addWidget(summary_, 1);
     const auto button = [this, bar](const QString& text, auto slot) {
@@ -343,6 +371,7 @@ DiagramPanel::DiagramPanel(QWidget* parent)
     layout->addLayout(bar);
     layout->addWidget(scroll_);
     connect(scope_, &QComboBox::currentIndexChanged, this, &DiagramPanel::refresh);
+    connect(kind_, &QComboBox::currentIndexChanged, this, &DiagramPanel::refresh);
     connect(canvas_, &DiagramCanvas::classActivated, this, &DiagramPanel::classActivated);
 }
 
@@ -385,12 +414,22 @@ void DiagramPanel::refresh() {
         auto diagram = watcher->future().takeResult();
         const int count = static_cast<int>(std::count_if(diagram.classes.cbegin(), diagram.classes.cend(),
                                                          [](const DiagramClass& entry) { return !entry.file.isEmpty(); }));
-        summary_->setText(diagram.limited ? tr("%n class(es), diagram truncated", nullptr, count)
-                                          : tr("%n class(es)", nullptr, count));
+        if (diagram.kind == ClassDiagram::Kind::Modules) {
+            summary_->setText(diagram.limited ? tr("%n module(s), diagram truncated", nullptr, count)
+                                              : tr("%n module(s)", nullptr, count));
+        } else {
+            summary_->setText(diagram.limited ? tr("%n class(es), diagram truncated", nullptr, count)
+                                              : tr("%n class(es)", nullptr, count));
+        }
         canvas_->setDiagram(std::move(diagram));
     });
-    watcher->setFuture(QtConcurrent::run([file = file_, folder = scope_->currentIndex() == 1, buffers = buffers_, token] {
-        return pythonClassDiagram(directoryFiles(file, folder), buffers, *token);
+    const bool modules = kind_->currentIndex() == 1;
+    const bool folder = scope_->currentIndex() == 1;
+    watcher->setFuture(QtConcurrent::run([file = file_, modules, folder, buffers = buffers_, token] {
+        // 單一檔案的模組圖要看同資料夾的其他模組，才找得到它匯入誰、誰匯入它
+        // A single file's module diagram reads its folder, to find what it imports and what imports it.
+        return modules ? pythonModuleDiagram(directoryFiles(file, true), folder ? QString() : file, buffers, *token)
+                       : pythonClassDiagram(directoryFiles(file, folder), buffers, *token);
     }));
 }
 

@@ -23,8 +23,11 @@ struct DiagramClass {
 };
 
 struct ClassDiagram {
+    /// 類別圖的箭頭是繼承；模組圖的箭頭是「匯入」/ Class diagram arrows mean inheritance; module diagram arrows mean "imports".
+    enum class Kind { Classes, Modules };
+    Kind kind = Kind::Classes;
     QList<DiagramClass> classes;
-    /// 子類別 → 父類別的索引 / Child index → parent index.
+    /// 子類別 → 父類別（模組圖：匯入者 → 被匯入者）的索引 / Child → parent index (module diagram: importer → imported).
     QList<std::pair<int, int>> edges;
     /// 類別或檔案數超過上限 / The class or file limit was reached.
     bool limited = false;
@@ -34,6 +37,14 @@ struct ClassDiagram {
 /// Source only. Bases match by their last dotted name, preferring the same file; unmatched ones become external boxes.
 ClassDiagram pythonClassDiagram(const QStringList& files, const QHash<QString, QString>& buffers,
                                 const std::atomic_bool& cancel);
+
+/// 模組相依圖：資料夾裡每個模組一個方塊，列出頂層類別與函式；匯入依模組檔名比對，只連到 files 裡的模組。
+/// focus 不空白時只保留它、它匯入的與匯入它的模組。
+/// A module dependency diagram: one box per module in files, listing its top-level classes and functions.
+/// Imports match module file names and link only modules in files. A non-empty focus keeps only that
+/// module and the modules it imports or that import it.
+ClassDiagram pythonModuleDiagram(const QStringList& files, const QString& focus, const QHash<QString, QString>& buffers,
+                                 const std::atomic_bool& cancel);
 
 /// 分層：父類別在子類別上一層以上；每一層內依父類別的平均位置排序以減少交叉。回傳每層的類別索引。
 /// Layering: a parent sits at least one layer above its children, and each layer is ordered by the mean

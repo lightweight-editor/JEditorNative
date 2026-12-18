@@ -88,7 +88,9 @@ folder on a worker. Unsaved buffers take precedence over disk files. Bases match
 name, preferring the same file. `diagramLayers` places parents above children with longest-path layering,
 then orders each layer by the mean position of its parents. `DiagramCanvas` sizes boxes from font metrics.
 Edges spanning several layers pass through narrow waypoint slots, so they never run behind a box.
-PNG export renders on the GUI thread and encodes on a worker.
+PNG export renders on the GUI thread and encodes on a worker. `pythonModuleDiagram` draws imports
+between the modules of one folder, matched by file name. The edges are dashed with open arrowheads,
+and an arrow that points down in a cycle is shifted aside so the two directions stay apart.
 
 **Docker services.** The Services window creates its Docker page on first open. `trustedClient`
 (`core/RemoteJobs`) finds `docker` on a worker, accepting only absolute PATH entries outside the project.

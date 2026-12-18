@@ -37,6 +37,16 @@ QStringList edgeNames(const ClassDiagram& diagram) {
     return edges;
 }
 
+// 依選項文字找下拉選單：面板上有「種類」與「範圍」兩個 / Find a combo box by an item, since the panel has kind and scope boxes.
+QComboBox* comboWith(QWidget& panel, const QString& item) {
+    for (auto* combo : panel.findChildren<QComboBox*>()) {
+        if (combo->findText(item) >= 0) {
+            return combo;
+        }
+    }
+    return nullptr;
+}
+
 ClassDiagram diagramOf(const QString& path, const QString& text) {
     std::atomic_bool cancel = false;
     return je::pythonClassDiagram({path}, {{je::pathKey(path), text}}, cancel);
@@ -151,6 +161,38 @@ private slots:
         QVERIFY(!canvas.render().isNull());
     }
 
+    void moduleDiagramLinksImportsAndFocusesOnNeighbours() {
+        QTemporaryDir dir;
+        write(dir.filePath("a.py"), "import b\nfrom . import c\nclass A: pass\n@cache\ndef run(): pass\n");
+        write(dir.filePath("b.py"), "from .c import thing\ndef helper():\n    import a\n");
+        write(dir.filePath("c.py"), "import os\n");
+        write(dir.filePath("d.py"), "import json\n");
+        const QStringList files{dir.filePath("a.py"), dir.filePath("b.py"), dir.filePath("c.py"), dir.filePath("d.py")};
+        std::atomic_bool cancel = false;
+        const auto all = je::pythonModuleDiagram(files, {}, {}, cancel);
+        QCOMPARE(all.kind, ClassDiagram::Kind::Modules);
+        QCOMPARE(all.classes.size(), 4);
+        QCOMPARE(edgeNames(all), QStringList({"a -> b", "a -> c", "b -> a", "b -> c"}));
+        QCOMPARE(all.classes.at(0).fields, QStringList{"A"});
+        QCOMPARE(all.classes.at(0).methods, QStringList{"run()"});
+        const auto focused = je::pythonModuleDiagram(files, dir.filePath("c.py"), {}, cancel);
+        QStringList names;
+        for (const auto& module : focused.classes) {
+            names.append(module.name);
+        }
+        QCOMPARE(names, QStringList({"a", "b", "c"}));
+        QCOMPARE(edgeNames(focused), QStringList({"a -> b", "a -> c", "b -> a", "b -> c"}));
+        QCOMPARE(je::pythonModuleDiagram(files, dir.filePath("d.py"), {}, cancel).classes.size(), 1);
+        je::DiagramCanvas canvas;
+        canvas.setDiagram(all);
+        QVERIFY(!canvas.render().isNull());
+        je::DiagramPanel panel;
+        panel.showFor(dir.filePath("d.py"), {});
+        comboWith(panel, "Module imports")->setCurrentIndex(1);
+        comboWith(panel, "Current folder")->setCurrentIndex(1);
+        QTRY_COMPARE(panel.findChild<QLabel*>()->text(), QString("4 module(s)"));
+    }
+
     void panelScopesToTheFileOrItsFolder() {
         QTemporaryDir dir;
         write(dir.filePath("one.py"), "class One: pass\n");
@@ -159,7 +201,7 @@ private slots:
         panel.showFor(dir.filePath("two.py"), {});
         auto* summary = panel.findChild<QLabel*>();
         QTRY_COMPARE(summary->text(), QString("1 class(es)"));
-        panel.findChild<QComboBox*>()->setCurrentIndex(1);
+        comboWith(panel, "Current folder")->setCurrentIndex(1);
         QTRY_COMPARE(summary->text(), QString("2 class(es)"));
         QVERIFY(panel.canvas()->boxOf(0).bottom() < panel.canvas()->boxOf(1).top());
     }

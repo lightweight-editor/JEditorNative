@@ -75,6 +75,7 @@ private:
     void saveImage();
     void cancel();
 
+    QComboBox* kind_;
     QComboBox* scope_;
     QLabel* summary_;
     QScrollArea* scroll_;

@@ -1,8 +1,12 @@
 #include "syntax/PythonDiagram.h"
 
+#include "core/LspTypes.h"
 #include "core/NavigationPreview.h"
 #include "syntax/PythonIntentions.h"
 #include "syntax/PythonNodes.h"
+
+#include <QFileInfo>
+#include <QSet>
 
 #include <algorithm>
 
@@ -218,7 +222,127 @@ void orderLayer(const ClassDiagram& diagram, const QList<int>& layer, QList<doub
     }
 }
 
+// 匯入可能指到的模組檔名：import a.b 的 a 與 b；from .a import b 的 a 與 b（b 也可能是子模組）
+// The module file names an import may refer to: a and b for import a.b; a and b for from .a import b,
+// since b may be a submodule.
+void addImportNames(const QString& text, TSNode statement, QSet<QString>& names) {
+    const auto addDotted = [&names](const QString& dotted) {
+        // 相對匯入去掉開頭的點；只有點時（from . import x）由 x 自己代表模組
+        // Relative imports drop their leading dots. Dots alone (from . import x) leave x to name the module.
+        QString bare = QString(dotted).remove(u' ');
+        qsizetype start = 0;
+        while (start < bare.size() && bare.at(start) == u'.') {
+            ++start;
+        }
+        bare = bare.mid(start);
+        if (!bare.isEmpty()) {
+            names.insert(bare.section(u'.', 0, 0));
+            names.insert(bare.section(u'.', -1));
+        }
+    };
+    for (TSNode child : py::namedChildren(statement)) {
+        if (py::is(child, "aliased_import")) {
+            child = py::field(child, "name");
+        }
+        if (py::is(child, "dotted_name") || py::is(child, "relative_import")) {
+            addDotted(py::textOf(text, child));
+        }
+    }
+}
+
+DiagramClass readModuleBox(const QString& text, const QString& path, QSet<QString>& imports) {
+    DiagramClass box;
+    box.name = QFileInfo(path).completeBaseName();
+    box.file = path;
+    const PythonTree tree = text.size() <= kMaxFileChars ? parsePython(text) : PythonTree();
+    if (!tree) {
+        return box;
+    }
+    const TSNode root = ts_tree_root_node(tree.get());
+    for (TSNode statement : py::namedChildren(root)) {
+        if (py::is(statement, "decorated_definition")) {
+            statement = py::field(statement, "definition");
+        }
+        const QString name = py::textOf(text, py::field(statement, "name"));
+        if (py::is(statement, "class_definition")) {
+            addMember(box.fields, name);
+        } else if (py::is(statement, "function_definition")) {
+            addMember(box.methods, name + QStringLiteral("()"));
+        }
+    }
+    for (const char* type : {"import_statement", "import_from_statement"}) {
+        for (const TSNode statement : py::descendants(root, type)) {
+            addImportNames(text, statement, imports);
+        }
+    }
+    return box;
+}
+
+// 只留下 focus 與直接相連的模組，並重新編號 / Keep focus and its direct neighbours, renumbering them.
+void keepNeighbourhood(ClassDiagram& diagram, int focus) {
+    QList<int> kept{focus};
+    for (const auto& [from, to] : std::as_const(diagram.edges)) {
+        const int other = from == focus ? to : to == focus ? from : -1;
+        if (other >= 0 && !kept.contains(other)) {
+            kept.append(other);
+        }
+    }
+    std::sort(kept.begin(), kept.end());
+    ClassDiagram result;
+    result.kind = diagram.kind;
+    result.limited = diagram.limited;
+    for (const int id : std::as_const(kept)) {
+        result.classes.append(diagram.classes.at(id));
+    }
+    for (const auto& [from, to] : std::as_const(diagram.edges)) {
+        if (kept.contains(from) && kept.contains(to)) {
+            result.edges.append({static_cast<int>(kept.indexOf(from)), static_cast<int>(kept.indexOf(to))});
+        }
+    }
+    diagram = std::move(result);
+}
+
 }  // namespace
+
+ClassDiagram pythonModuleDiagram(const QStringList& files, const QString& focus, const QHash<QString, QString>& buffers,
+                                 const std::atomic_bool& cancel) {
+    ClassDiagram diagram;
+    diagram.kind = ClassDiagram::Kind::Modules;
+    QList<QSet<QString>> imports;
+    QHash<QString, int> byStem;
+    int focusIndex = -1;
+    for (const QString& path : files) {
+        if (cancel.load(std::memory_order_relaxed)) {
+            return {};
+        }
+        if (!path.endsWith(QLatin1String(".py"), Qt::CaseInsensitive) && !path.endsWith(QLatin1String(".pyi"), Qt::CaseInsensitive)) {
+            continue;
+        }
+        if (diagram.classes.size() >= kMaxClasses) {
+            diagram.limited = true;
+            break;
+        }
+        QSet<QString> names;
+        diagram.classes.append(readModuleBox(navigationText(path, buffers), path, names));
+        imports.append(std::move(names));
+        const int index = static_cast<int>(diagram.classes.size() - 1);
+        byStem.insert(diagram.classes.last().name, index);
+        focusIndex = pathKey(path) == pathKey(focus) ? index : focusIndex;
+    }
+    for (int from = 0; from < imports.size(); ++from) {
+        for (const QString& name : std::as_const(imports[from])) {
+            const int to = byStem.value(name, -1);
+            if (to >= 0 && to != from && !diagram.edges.contains(std::pair{from, to})) {
+                diagram.edges.append({from, to});
+            }
+        }
+    }
+    std::sort(diagram.edges.begin(), diagram.edges.end());
+    if (focusIndex >= 0) {
+        keepNeighbourhood(diagram, focusIndex);
+    }
+    return diagram;
+}
 
 ClassDiagram pythonClassDiagram(const QStringList& files, const QHash<QString, QString>& buffers,
                                 const std::atomic_bool& cancel) {
