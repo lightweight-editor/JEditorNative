@@ -64,6 +64,7 @@ struct MirrorOutcome;
 class DeploymentQueue;
 class McpBridge;
 class ShareSession;
+class LineModel;
 class NavigationActions;
 class PlotsPanel;
 class ProjectLayout;
@@ -270,7 +271,11 @@ private:
     DeploymentQueue* deployment_ = nullptr;
     McpBridge* mcp_ = nullptr;
     QPointer<ShareSession> share_;
-    /// 本次啟動輸入的議題系統權杖，只在記憶體 / Issue tracker tokens entered this session, in memory only.
+    /// 本機整行補全的模型；第一次使用時才學 / The local line completion model, learned on first use.
+    std::shared_ptr<const LineModel> lineModel_;
+    QString lineModelRoot_;
+    QElapsedTimer lineModelAge_;
+    bool lineModelTraining_ = false;    /// 本次啟動輸入的議題系統權杖，只在記憶體 / Issue tracker tokens entered this session, in memory only.
     QHash<QString, QString> trackerTokens_;
     /// 目前的工作（情境）與它這段前景時間的計時 / The active task (context) and the clock of its current foreground time.
     QString activeContext_;
@@ -386,7 +391,8 @@ private:
     void reportMirrorOutcome(const MirrorOutcome& outcome);
     void openRemoteTerminal();
     void useRemoteLanguageServer();
-    bool approveAgentEdit(const QString& title, const QString& preview);
+    void completeLineLocally();
+    void trainLineModel(std::function<void()> then);    bool approveAgentEdit(const QString& title, const QString& preview);
     void editForAgent(const QString& path, const QJsonObject& input, std::function<void(const QString&, bool)> done);
     void createForAgent(const QString& path, const QString& content, std::function<void(const QString&, bool)> done);
     void enableDeployment(const QString& root, const QString& hostName);

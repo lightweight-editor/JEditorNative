@@ -186,6 +186,13 @@ dragged is not rebuilt. `ui/NotebookWidgetView` draws the views found in the cur
 value change, and sends user changes as `update` and button clicks as `custom` click events. HTML widgets
 show text only. Widgets with their own JavaScript show their model name.
 
+**Local line completion.** Tools › Complete Line Locally learns `core/LineModel` from the project's `.py`
+files on a worker the first time it is used (at most 5,000 files and 16 MiB) and relearns after ten minutes.
+Tokens get integer ids (60,000 at most); each context of one to three tokens is a 64-bit hash that keeps its
+four most frequent next tokens with Misra–Gries counters, so the model stays under about 25 MB with
+200,000 contexts. Completion backs off from three tokens to two, needs a context seen at least twice and a
+next token with at least 40 % of it, stops at the end of the line, and joins tokens with Python spacing.
+
 **AI agent mode.** With Agent mode ticked the request carries five client tools (`core/AgentTools`):
 `read_file`, `list_files` and `search_text` reuse the MCP server's handlers, and `edit_file` (one exact,
 unique replacement) and `create_file` change files. Tools use `eager_input_streaming`; `ClaudeStream`

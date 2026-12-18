@@ -59,7 +59,12 @@ proposes edits and new files. Each tool call is listed in the chat.
 inserted and selected: press `End` or an arrow key to keep it, `Ctrl+Z` to remove it, or simply type to replace
 it. If you edit or move the caret while Claude is answering, the suggestion is discarded.
 
-Both need `curl.exe` (built into Windows) and an Anthropic account:
+**Tools › Complete Line Locally** (`Ctrl+Alt+\`) does the same without any account or network: the first time, it
+learns which lines usually follow which from the project's own Python files (in the background, a second or two
+for a large project, about 25 MB at most), then completes the line only when one continuation is clearly the most
+common. Nothing leaves your computer. It relearns after ten minutes, so new code is picked up.
+
+The AI Assistant and Complete Line with AI need `curl.exe` (built into Windows) and an Anthropic account:
 
 - sign in with `ant auth login` in a terminal, or
 - set the `ANTHROPIC_API_KEY` environment variable,

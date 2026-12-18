@@ -238,6 +238,38 @@ private slots:
         QVERIFY(failed);
     }
 
+    void localCompletionLearnsFromTheProject() {
+        QTemporaryDir project;
+        for (const char* name : {"a.py", "b.py"}) {
+            QFile file(project.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("import logging\nlogger = logging.getLogger(__name__)\n");
+        }
+        QFile target(project.filePath("c.py"));
+        QVERIFY(target.open(QIODevice::WriteOnly) && target.write("import logging\n") > 0);
+        target.close();
+        const QString original = QDir::currentPath();
+        const auto restore = qScopeGuard([original] { QDir::setCurrent(original); });
+        je::MainWindow window;
+        window.openProject(project.path());
+        je::CodeEditor* editor = window.openFile(project.filePath("c.py"));
+        QVERIFY(editor);
+        QTextCursor cursor = editor->textCursor();
+        cursor.movePosition(QTextCursor::End);
+        cursor.insertText("logger = logging.");
+        editor->setTextCursor(cursor);
+        QAction* complete = nullptr;
+        for (auto* action : window.findChildren<QAction*>()) {
+            if (action->text().remove(u'&') == "Complete Line Locally") {
+                complete = action;
+            }
+        }
+        QVERIFY(complete);
+        // 第一次先學（檔案索引好之後），學完自動補 / The first use learns (once the file index is ready), then completes.
+        QTRY_VERIFY_WITH_TIMEOUT((complete->trigger(), editor->toPlainText().endsWith("getLogger(__name__)")), 15000);
+        QCOMPARE(editor->textCursor().selectedText(), QString("getLogger(__name__)"));
+    }
+
     void panelStreamsAnswersAndSendsHistoryBack() {
         const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
         if (python.isEmpty() || !QFile::exists(python)) {
