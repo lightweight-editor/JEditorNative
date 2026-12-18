@@ -50,7 +50,5 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 - **#19** 擁有者已同意使用 QtNetwork 與 QtWebEngine（2026-12-18），WebEngine 已用 aqtinstall 裝進 D:\Qt\6.10.3。
   自帶 JavaScript 的 Jupyter 元件已由獨立的 JEditorWidgets 完成；IPython 主控台與變數檢視器、系統匣仍待實作。
   CI（#5）的工作流程已加上 qtwebengine、qtwebchannel、qtpositioning 模組。
-- **#28** 〔決定〕發佈使用指南網站：`docs/` 已合併到 `main`（2026-12-18）。要在倉庫的 Settings › Pages 選 Deploy from a branch、
-  `main` 的 `/docs` 才會上線；私有倉庫需要付費方案，而且網站是公開的。上線後確認導覽、搜尋、截圖與中英互相連結。
 - **#26** 每種語言只能掛一個第二語言伺服器：同時用 ESLint 與 Tailwind 的專案，HTML／CSS 只會有 Tailwind。
 - **#23** 編輯中的中文輸入法組字文字在終端機裡不會先畫出來（送出後才出現）；終端機的滑鼠回報與調整大小時的重新排行。
