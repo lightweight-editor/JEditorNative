@@ -3,11 +3,13 @@
 #include "ui/CodeEditor.h"
 #include "ui/DatabaseDiagram.h"
 #include "ui/DatabasePanel.h"
+#include "ui/DatabaseSettingsPage.h"
 #include "ui/DiagramPanel.h"
 
 #include <QComboBox>
 #include <QFile>
 #include <QLabel>
+#include <QMenu>
 #include <QProcess>
 #include <QPushButton>
 #include <QTableView>
@@ -47,14 +49,34 @@ private slots:
         auto invalid = remote;
         invalid.database = QStringLiteral("postgresql://user@example.test/metrics");
         QVERIFY(!invalid.valid());
-        je::saveDatabaseSources({local, remote, invalid});
+        auto maria = remote;
+        maria.name = QStringLiteral("Shop");
+        maria.driver = je::DatabaseSource::Driver::MySQL;
+        maria.port = je::databaseDefaultPort(maria.driver);
+        QCOMPARE(maria.port, 3306);
+        je::saveDatabaseSources({local, remote, invalid, maria});
         const auto sources = je::databaseSources();
-        QCOMPARE(sources.size(), 2);
+        QCOMPARE(sources.size(), 3);
         QVERIFY(sources.at(0) == local);
         QVERIFY(sources.at(1) == remote);
+        QVERIFY(sources.at(2) == maria);
         const auto bytes = je::openSettings()->value(je::settings_keys::kDatabaseSources).toByteArray();
         QVERIFY(!bytes.contains("password"));
         QVERIFY(!bytes.contains("example.test"));
+        QVERIFY(bytes.contains("\"driver\":\"mysql\""));
+        je::saveDatabaseSources({});
+    }
+
+    void settingsOfferEveryDriver() {
+        je::DatabaseSettingsPage page;
+        auto* add = page.findChild<QPushButton*>("databaseAddSource");
+        QVERIFY(add && add->menu());
+        QStringList titles;
+        for (const auto* action : add->menu()->actions()) {
+            titles.append(action->text());
+        }
+        QCOMPARE(titles, QStringList({"SQLite…", "PostgreSQL…", "MySQL / MariaDB…"}));
+        QCOMPARE(je::databaseDriverKey(je::DatabaseSource::Driver::MySQL), QString("mysql"));
     }
 
     void csvQuotesAndEscapesUntrustedText() {

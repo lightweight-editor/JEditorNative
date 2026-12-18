@@ -316,9 +316,9 @@ void DatabaseConsole::run(DatabaseRequest request, const DatabaseSource& source)
     }
     const QString python = interpreter_();
     QString password;
-    if (!python.isEmpty() && source.driver == DatabaseSource::Driver::PostgreSQL) {
+    if (!python.isEmpty() && source.driver != DatabaseSource::Driver::SQLite) {
         bool ok = false;
-        password = QInputDialog::getText(this, tr("PostgreSQL connection"),
+        password = QInputDialog::getText(this, tr("%1 connection").arg(databaseDriverTitle(source.driver)),
                                          tr("Password for %1 on %2\nInterpreter: %3").arg(source.user, source.host, python),
                                          QLineEdit::Password, {}, &ok);
         if (!ok) {

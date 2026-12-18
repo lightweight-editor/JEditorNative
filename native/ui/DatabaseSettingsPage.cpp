@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
@@ -29,7 +30,7 @@ public:
         : QDialog(parent), driver_(source.driver), name_(new QLineEdit(source.name, this)),
           database_(new QLineEdit(source.database, this)) {
         const bool local = driver_ == DatabaseSource::Driver::SQLite;
-        setWindowTitle(local ? QStringLiteral("SQLite") : QStringLiteral("PostgreSQL"));
+        setWindowTitle(databaseDriverTitle(driver_));
         auto* form = new QFormLayout(this);
         form->addRow(DatabaseSettingsPage::tr("Name:"), name_);
         if (local) {
@@ -85,8 +86,13 @@ private:
         form->addRow(DatabaseSettingsPage::tr("Port:"), port_);
         form->addRow(DatabaseSettingsPage::tr("Database:"), database_);
         form->addRow(DatabaseSettingsPage::tr("User:"), user_);
-        auto* help = new QLabel(DatabaseSettingsPage::tr("Requires psycopg 3. Remote hosts need a trusted TLS certificate. "
-                                                        "Passwords are requested at connection time."), this);
+        // 各驅動程式需要的 Python 套件不同 / Each driver needs a different Python package.
+        const QString text = driver_ == DatabaseSource::Driver::MySQL
+                                 ? DatabaseSettingsPage::tr("Requires PyMySQL (pip install PyMySQL). Remote hosts need a trusted "
+                                                            "TLS certificate. Passwords are requested at connection time.")
+                                 : DatabaseSettingsPage::tr("Requires psycopg 3. Remote hosts need a trusted TLS certificate. "
+                                                            "Passwords are requested at connection time.");
+        auto* help = new QLabel(text, this);
         help->setWordWrap(true);
         form->addRow(help);
     }
@@ -110,22 +116,30 @@ DatabaseSettingsPage::DatabaseSettingsPage(QWidget* parent)
     layout->addWidget(list_);
     auto* controls = new QHBoxLayout;
     layout->addLayout(controls);
-    auto* local = new QPushButton(tr("Add SQLite…"), this);
-    auto* remote = new QPushButton(tr("Add PostgreSQL…"), this);
+    // 新增按鈕以選單列出驅動程式，日後再加驅動程式也不會撐寬這一列。
+    // One Add button lists the drivers in a menu, so another driver never widens this row.
+    auto* add = new QPushButton(tr("Add"), this);
+    auto* drivers = new QMenu(add);
+    for (const auto driver : {DatabaseSource::Driver::SQLite, DatabaseSource::Driver::PostgreSQL,
+                              DatabaseSource::Driver::MySQL}) {
+        drivers->addAction(databaseDriverTitle(driver) + QStringLiteral("…"), this, [this, driver] {
+            DatabaseSource source;
+            source.driver = driver;
+            source.port = databaseDefaultPort(driver);
+            if (driver != DatabaseSource::Driver::SQLite) {
+                source.host = QStringLiteral("localhost");
+            }
+            edit(-1, source);
+        });
+    }
+    add->setMenu(drivers);
+    add->setObjectName(QStringLiteral("databaseAddSource"));
     auto* modify = new QPushButton(tr("Edit…"), this);
     auto* remove = new QPushButton(tr("Remove"), this);
-    controls->addWidget(local);
-    controls->addWidget(remote);
+    controls->addWidget(add);
     controls->addStretch();
     controls->addWidget(modify);
     controls->addWidget(remove);
-    connect(local, &QPushButton::clicked, this, [this] { edit(-1, DatabaseSource{}); });
-    connect(remote, &QPushButton::clicked, this, [this] {
-        DatabaseSource source;
-        source.driver = DatabaseSource::Driver::PostgreSQL;
-        source.host = QStringLiteral("localhost");
-        edit(-1, source);
-    });
     connect(modify, &QPushButton::clicked, this, [this] {
         const int index = list_->currentRow();
         if (index >= 0) {
@@ -159,7 +173,10 @@ void DatabaseSettingsPage::refresh(int selected) {
     for (const auto& profile : std::as_const(sources_)) {
         const QString target = profile.driver == DatabaseSource::Driver::SQLite
                                    ? QDir::toNativeSeparators(profile.database)
-                                   : QStringLiteral("%1@%2:%3/%4").arg(profile.user, profile.host).arg(profile.port).arg(profile.database);
+                                   : QStringLiteral("%1 %2@%3:%4/%5")
+                                         .arg(databaseDriverTitle(profile.driver), profile.user, profile.host)
+                                         .arg(profile.port)
+                                         .arg(profile.database);
         list_->addItem(profile.name + QStringLiteral("    ·    ") + target);
     }
     list_->setCurrentRow(qMin(selected, list_->count() - 1));

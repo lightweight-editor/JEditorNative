@@ -12,8 +12,9 @@ namespace je {
 // 連線設定不含密碼，密碼只傳入單次請求的 stdin。
 // A profile cannot hold a password. Only a request's stdin carries it.
 struct DatabaseSource {
-    enum class Driver { SQLite, PostgreSQL };
+    enum class Driver { SQLite, PostgreSQL, MySQL };
     static constexpr int kPostgresPort = 5432;
+    static constexpr int kMySqlPort = 3306;
     QString name;
     Driver driver = Driver::SQLite;
     QString database;
@@ -23,6 +24,12 @@ struct DatabaseSource {
     bool valid() const;
     bool operator==(const DatabaseSource&) const = default;
 };
+
+// 設定與輔助程式使用的驅動程式名稱、顯示名稱與預設連接埠。
+// The driver's name in settings and the helper, its display name and its default port.
+QString databaseDriverKey(DatabaseSource::Driver driver);
+QString databaseDriverTitle(DatabaseSource::Driver driver);
+int databaseDefaultPort(DatabaseSource::Driver driver);
 
 QList<DatabaseSource> databaseSources();
 void saveDatabaseSources(const QList<DatabaseSource>& sources);
