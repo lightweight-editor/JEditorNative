@@ -1,5 +1,7 @@
 #include "core/DockerContainers.h"
 
+#include <QDir>
+#include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -148,6 +150,29 @@ QStringList dockerComposeArguments(DockerAction action, const QString& project) 
                                     QStringLiteral("--timestamps")};
     }
     return {};
+}
+
+QString findComposeFile(const QString& projectRoot) {
+    if (projectRoot.isEmpty()) {
+        return {};
+    }
+    const QDir root(projectRoot);
+    for (const char* name : {"compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"}) {
+        const QFileInfo file(root.filePath(QLatin1String(name)));
+        if (file.isFile() && !file.isSymLink()) {
+            return file.absoluteFilePath();
+        }
+    }
+    return {};
+}
+
+QStringList dockerComposeFileArguments(const QString& file, bool up) {
+    const QString suffix = QFileInfo(file).suffix().toLower();
+    if (!QDir::isAbsolutePath(file) || (suffix != QLatin1String("yml") && suffix != QLatin1String("yaml"))) {
+        return {};
+    }
+    const QStringList prefix{QStringLiteral("compose"), QStringLiteral("-f"), QDir::toNativeSeparators(file)};
+    return up ? prefix + QStringList{QStringLiteral("up"), QStringLiteral("-d")} : prefix + QStringList{QStringLiteral("down")};
 }
 
 QStringList dockerImageListArguments() {

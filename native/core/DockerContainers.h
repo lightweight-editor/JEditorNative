@@ -58,6 +58,14 @@ bool validComposeProject(const QString& project);
 /// docker compose -p 專案 …；名稱無效時回傳空清單 / docker compose -p project …, empty for an invalid name.
 QStringList dockerComposeArguments(DockerAction action, const QString& project);
 
+/// 專案根目錄裡 Docker Compose 預設會找的檔案（compose.yaml 優先），沒有時空白；會讀檔案系統，請在工作執行緒呼叫。
+/// The file Docker Compose looks for by default in the project root (compose.yaml first), or empty. It
+/// touches the file system, so call it on a worker.
+QString findComposeFile(const QString& projectRoot);
+/// docker compose -f 檔案 up -d 或 down；檔案必須是絕對路徑的 .yml／.yaml。
+/// docker compose -f file up -d, or down. The file must be an absolute .yml or .yaml path.
+QStringList dockerComposeFileArguments(const QString& file, bool up);
+
 QStringList dockerImageListArguments();
 std::optional<QList<DockerImage>> parseDockerImages(const QByteArray& output);
 /// 映像 ID 是 "sha256:" 加 64 個十六進位字元 / An image ID is "sha256:" followed by 64 hexadecimal characters.

@@ -99,7 +99,9 @@ for logs and actions), and only one runs at a time. `core/DockerContainers` reje
 `docker ps` output if any line is unexpected. It builds action arguments only from container IDs of 12
 to 64 lower-case hexadecimal characters, so an ID can never pass as an option. Compose actions use
 `docker compose -p` with a validated project name from the container labels, and image removal takes a
-full `sha256:` ID after a non-modal confirmation. `DockerRunner` owns the single process for both tabs.
+full `sha256:` ID after a non-modal confirmation. `DockerRunner` owns the single process for both tabs. Compose Up and Down find the project root's
+Compose file on a worker and pass it to `docker compose -f` as an absolute path; up may run for 10
+minutes and its output replaces the log pane.
 
 **Contexts.** Tools › Tasks & Contexts stores up to 50 named contexts per project in its settings group
 (`core/WorkContexts`). Each holds up to 200 open files with caret, scroll and fold state and the current

@@ -36,6 +36,8 @@ const char* const kFakeDocker =
     "    print('hello from ' + args[-1][:4])\n"
     "elif args[0] in ('stop', 'rmi'):\n"
     "    print(args[1])\n"
+    "elif args[0] == 'compose' and args[1] == '-f':\n"
+    "    print('stack ' + args[3])\n"
     "elif args[0] == 'compose' and args[1:3] == ['-p', 'shop']:\n"
     "    print('compose ' + args[3])\n"
     "else:\n"
@@ -195,6 +197,50 @@ private slots:
         box->button(QMessageBox::Yes)->click();
         QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 15000);
         QCOMPARE(messages.at(0).at(0).toString(), QString("Removed image nginx:latest"));
+    }
+
+    void composeFileIsFoundAndPassedAsAnAbsolutePath() {
+        QTemporaryDir project;
+        QVERIFY(je::findComposeFile(project.path()).isEmpty());
+        QFile legacy(project.filePath("docker-compose.yml"));
+        QVERIFY(legacy.open(QIODevice::WriteOnly));
+        legacy.close();
+        QCOMPARE(QFileInfo(je::findComposeFile(project.path())).fileName(), QString("docker-compose.yml"));
+        QFile preferred(project.filePath("compose.yaml"));
+        QVERIFY(preferred.open(QIODevice::WriteOnly));
+        preferred.close();
+        const QString file = je::findComposeFile(project.path());
+        QCOMPARE(QFileInfo(file).fileName(), QString("compose.yaml"));
+        QCOMPARE(je::dockerComposeFileArguments(file, true).mid(3), QStringList({"up", "-d"}));
+        QCOMPARE(je::dockerComposeFileArguments(file, false).last(), QString("down"));
+        QVERIFY(je::dockerComposeFileArguments("compose.yaml", true).isEmpty());
+        QVERIFY(je::dockerComposeFileArguments(project.filePath("run.sh"), true).isEmpty());
+    }
+
+    void composeUpAndDownRunOnTheProjectFile() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !QFile::exists(python)) {
+            QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        QTemporaryDir project;
+        QFile file(project.filePath("compose.yaml"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("services: {}\n");
+        file.close();
+        je::DockerPanel panel(project.path(), {python, "-c", kFakeDocker});
+        QSignalSpy messages(&panel, &je::DockerPanel::message);
+        panel.show();
+        QTRY_VERIFY_WITH_TIMEOUT(button(panel, "Compose Up")->isEnabled(), 15000);
+        button(panel, "Compose Up")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 15000);
+        QCOMPARE(messages.at(0).at(0).toString(), QString("The Compose stack is up"));
+        QTRY_VERIFY(panel.findChild<QPlainTextEdit*>()->toPlainText().contains("stack up"));
+        QTRY_VERIFY_WITH_TIMEOUT(button(panel, "Compose Down")->isEnabled(), 15000);
+        button(panel, "Compose Down")->click();
+        QTRY_VERIFY(panel.findChild<QMessageBox*>());
+        panel.findChild<QMessageBox*>()->button(QMessageBox::Yes)->click();
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 2, 15000);
+        QCOMPARE(messages.at(1).at(0).toString(), QString("The Compose stack is down"));
     }
 
     void missingDockerIsReported() {

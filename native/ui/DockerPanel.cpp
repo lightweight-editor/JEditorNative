@@ -29,6 +29,8 @@ namespace {
 constexpr int kListTimeoutMs = 30000;
 // docker stop 預設等容器 10 秒再強制結束；留足時間 / docker stop waits 10 s before killing a container, so allow ample time.
 constexpr int kActionTimeoutMs = 120000;
+// compose up 可能要先下載映像 / compose up may have to pull images first.
+constexpr int kComposeTimeoutMs = 10 * 60 * 1000;
 constexpr int kIdRole = Qt::UserRole + 1;
 constexpr int kRunningRole = Qt::UserRole + 2;
 constexpr int kComposeRole = Qt::UserRole + 3;
@@ -134,6 +136,8 @@ DockerPanel::DockerPanel(const QString& project, QStringList command, QWidget* p
     restart_ = toolButton(this, bar, tr("Restart"));
     logsButton_ = toolButton(this, bar, tr("Logs"));
     remove_ = toolButton(this, bar, tr("Remove Image"));
+    composeUp_ = toolButton(this, bar, tr("Compose Up"));
+    composeDown_ = toolButton(this, bar, tr("Compose Down"));
     bar->addWidget(summary_, 1);
     pages_->addTab(createContainersPage(), tr("Containers"));
     pages_->addTab(createImagesPage(), tr("Images"));
@@ -147,6 +151,8 @@ DockerPanel::DockerPanel(const QString& project, QStringList command, QWidget* p
     connect(restart_, &QToolButton::clicked, this, [this] { act(DockerAction::Restart); });
     connect(logsButton_, &QToolButton::clicked, this, [this] { act(DockerAction::Logs); });
     connect(remove_, &QToolButton::clicked, this, &DockerPanel::removeImage);
+    connect(composeUp_, &QToolButton::clicked, this, [this] { compose(true); });
+    connect(composeDown_, &QToolButton::clicked, this, [this] { compose(false); });
     connect(pages_, &QTabWidget::currentChanged, this, &DockerPanel::updateButtons);
     connect(runner_, &DockerRunner::busyChanged, this, &DockerPanel::updateButtons);
     updateButtons();
@@ -178,8 +184,69 @@ void DockerPanel::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
     if (!loaded_) {
         loaded_ = true;
+        findCompose();
         refresh();
     }
+}
+
+// 在工作執行緒找專案根目錄的 Compose 檔 / Look for the project's Compose file on a worker.
+void DockerPanel::findCompose() {
+    if (composeSearched_) {
+        return;
+    }
+    composeSearched_ = true;
+    auto* watcher = new QFutureWatcher<QString>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        composeFile_ = watcher->result();
+        const QString tip = composeFile_.isEmpty() ? tr("No compose.yaml or docker-compose.yml in the project root.")
+                                                   : QDir::toNativeSeparators(composeFile_);
+        composeUp_->setToolTip(tip);
+        composeDown_->setToolTip(tip);
+        updateButtons();
+    });
+    watcher->setFuture(QtConcurrent::run([project = project_] { return findComposeFile(project); }));
+}
+
+// down 會移除整個堆疊的容器與網路，先確認 / down removes the stack's containers and networks, so confirm first.
+void DockerPanel::compose(bool up) {
+    if (composeFile_.isEmpty() || runner_->busy()) {
+        return;
+    }
+    if (up) {
+        withCommand([this] { runCompose(true); });
+        return;
+    }
+    auto* box = new QMessageBox(QMessageBox::Question, tr("Compose Down"),
+                                tr("Stop and remove the containers and networks of %1?")
+                                    .arg(QDir::toNativeSeparators(composeFile_)),
+                                QMessageBox::Yes | QMessageBox::No, this);
+    box->setDefaultButton(QMessageBox::No);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    connect(box, &QMessageBox::finished, this, [this](int result) {
+        if (result == QMessageBox::Yes) {
+            withCommand([this] { runCompose(false); });
+        }
+    });
+    box->open();
+}
+
+void DockerPanel::runCompose(bool up) {
+    const QStringList arguments = dockerComposeFileArguments(composeFile_, up);
+    if (arguments.isEmpty() || runner_->busy()) {
+        return;
+    }
+    pages_->setCurrentIndex(0);
+    logs_->setPlainText(up ? tr("Running docker compose up…") : tr("Running docker compose down…"));
+    runner_->run(command_, arguments, kMaxDockerLogBytes, kComposeTimeoutMs, false, [this, up](bool ok, const QByteArray& output) {
+        logs_->setPlainText(QString::fromUtf8(output));
+        if (ok) {
+            emit message(up ? tr("The Compose stack is up") : tr("The Compose stack is down"));
+        } else {
+            emit message(tr("docker compose failed. Its output is in the log pane."));
+        }
+        refresh();
+    });
 }
 
 // docker 的路徑在工作執行緒找：PATH 的每個目錄都要檢查 / Find docker on a worker, since every PATH entry is checked.
@@ -363,6 +430,8 @@ void DockerPanel::updateButtons() {
     restart_->setEnabled(idle && containers && running);
     logsButton_->setEnabled(idle && containers && item);
     remove_->setEnabled(idle && !containers && images_->currentItem());
+    composeUp_->setEnabled(idle && !composeFile_.isEmpty());
+    composeDown_->setEnabled(idle && !composeFile_.isEmpty());
 }
 
 }  // namespace je

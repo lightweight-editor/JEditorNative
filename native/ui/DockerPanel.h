@@ -67,6 +67,9 @@ private:
     void loadImages();
     void act(DockerAction action);
     void removeImage();
+    void findCompose();
+    void compose(bool up);
+    void runCompose(bool up);
     void display(const QList<DockerContainer>& containers);
     void displayImages(const QList<DockerImage>& images);
     void updateButtons();
@@ -84,6 +87,10 @@ private:
     QToolButton* restart_;
     QToolButton* logsButton_;
     QToolButton* remove_;
+    QToolButton* composeUp_;
+    QToolButton* composeDown_;
+    QString composeFile_;
+    bool composeSearched_ = false;
     QString containerSummary_;
     bool resolving_ = false;
     bool loaded_ = false;
