@@ -21,6 +21,7 @@
 #include "ui/DiagramPanel.h"
 #include "ui/LearnPanel.h"
 #include "ui/AssistantPanel.h"
+#include "ui/AiCompletion.h"
 #include "ui/UsagePanel.h"
 #include "ui/LocalHistoryDialog.h"
 #include "ui/QuickOpenDialog.h"
@@ -190,6 +191,14 @@ void MainWindow::addToolActions() {
     addDeploymentActions(tools);
     addMcpActions(tools);
     addAction(tools, tr("AI Assistant"), QKeySequence(), [this] { showAssistant(); });
+    addAction(tools, tr("Complete Line with AI"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Backslash), [this] {
+        auto* completion = findChild<AiCompletion*>();
+        if (!completion) {
+            completion = new AiCompletion({}, this);
+            connect(completion, &AiCompletion::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+        }
+        completion->complete(currentEditor());
+    });
     addAction(tools, tr("Database"), QKeySequence(), [this] {
         auto* panel = findChild<DatabasePanel*>();
         if (!panel) {

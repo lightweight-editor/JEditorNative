@@ -38,17 +38,18 @@ public:
     void send(const QString& question);
     void newChat();
 
-signals:
-    void message(const QString& text);
-
-private:
     struct Credential {
         QString value;
         bool bearer = false;
         QString problem;
     };
-
+    /// 只在工作執行緒呼叫 / Worker only.
     static Credential findCredential();
+
+signals:
+    void message(const QString& text);
+
+private:
     void start(const Credential& credential);
     void readStream();
     void finished();

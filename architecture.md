@@ -146,7 +146,9 @@ worker, and reaches curl only through the child's environment (`--variable` and 
 Requests use adaptive thinking, effort `high`, automatic prefix caching and server-side refusal fallbacks
 (`fallbacks: "default"`). The SSE parser rebuilds content blocks, thinking signatures included, and
 sends them back unchanged on the next turn. The current file goes into the user message, not the system
-prompt, so the cached prefix stays stable.
+prompt, so the cached prefix stays stable. Complete Line with AI sends 8,000 characters before and
+2,000 after the caret at effort `low`, inserts the answer selected, and discards it when the text
+revision or the caret changed while waiting.
 
 **Application icon.** `runApplication` sets an explicit AppUserModelID before any window exists, so
 a `python -m jeditor_native` launch is not grouped under `python.exe` on the taskbar. It then sets

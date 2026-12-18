@@ -1,10 +1,14 @@
 #include "core/ClaudeChat.h"
+#include "ui/AiCompletion.h"
 #include "ui/AssistantPanel.h"
+#include "ui/CodeEditor.h"
 
 #include <QJsonDocument>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSignalSpy>
 #include <QTextBrowser>
+#include <QTextCursor>
 #include <QtTest>
 
 namespace {
@@ -109,6 +113,40 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("turns=3 credential=True signed=True"), 15000);
         panel.newChat();
         QVERIFY(transcript->toPlainText().isEmpty());
+        qunsetenv("ANTHROPIC_API_KEY");
+    }
+
+    void completionIsInsertedSelectedOnlyWhenNothingMoved() {
+        QCOMPARE(je::AiCompletion::cleanCompletion("```python\nreturn x\n```"), QString("return x"));
+        QCOMPARE(je::AiCompletion::cleanCompletion("x + 1\n"), QString("x + 1"));
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !QFile::exists(python)) {
+            QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        // 替身 curl：檢查請求是 effort low，回一段補全 / A stand-in curl: checks effort low and answers with a completion.
+        const QString fake = QStringLiteral(
+            "import json, sys\n"
+            "body = json.loads(sys.stdin.read())\n"
+            "text = 'sum(values)' if body['output_config']['effort'] == 'low' and '<code_before>' in body['messages'][0]['content'][0]['text'] else 'wrong'\n"
+            "def send(e, d): sys.stdout.write('event: %s\\ndata: %s\\n\\n' % (e, json.dumps(d)))\n"
+            "send('content_block_start', {'type': 'content_block_start', 'index': 0, 'content_block': {'type': 'text', 'text': ''}})\n"
+            "send('content_block_delta', {'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'text_delta', 'text': text}})\n"
+            "send('message_stop', {'type': 'message_stop'})\n");
+        qputenv("ANTHROPIC_API_KEY", "test-key");
+        je::CodeEditor editor;
+        editor.setPlainText("def total(values):\n    return ");
+        QTextCursor cursor = editor.textCursor();
+        cursor.movePosition(QTextCursor::End);
+        editor.setTextCursor(cursor);
+        je::AiCompletion completion({python, "-c", fake});
+        QSignalSpy messages(&completion, &je::AiCompletion::message);
+        completion.complete(&editor);
+        QTRY_VERIFY_WITH_TIMEOUT(editor.toPlainText().endsWith("return sum(values)"), 15000);
+        QCOMPARE(editor.textCursor().selectedText(), QString("sum(values)"));
+        completion.complete(&editor);
+        editor.insertPlainText("x");
+        QTRY_VERIFY_WITH_TIMEOUT(messages.last().first().toString().contains("discarded"), 15000);
+        QVERIFY(!editor.toPlainText().contains("sum(values)sum"));
         qunsetenv("ANTHROPIC_API_KEY");
     }
 };

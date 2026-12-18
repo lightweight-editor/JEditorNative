@@ -10,6 +10,7 @@
 namespace je {
 
 inline constexpr char kClaudeModel[] = "claude-opus-5-5";
+inline constexpr int kClaudeMaxTokens = 64000;
 /// curl 子程序讀取憑證的環境變數名稱；憑證不進命令列 / The environment variable the curl child reads the credential from.
 inline constexpr char kClaudeCredentialVariable[] = "JE_CLAUDE_CREDENTIAL";
 
@@ -23,7 +24,8 @@ struct ChatTurn {
 /// Messages API 串流請求：claude-opus-5-5、自適應思考（預設）、effort high、自動快取前綴、伺服器端拒答備援。
 /// A streaming Messages API request: claude-opus-5-5, adaptive thinking (the default), effort high, automatic
 /// prefix caching and server-side refusal fallbacks.
-QByteArray claudeRequestBody(const QString& system, const QList<ChatTurn>& history);
+QByteArray claudeRequestBody(const QString& system, const QList<ChatTurn>& history, const QString& effort = QStringLiteral("high"),
+                             int maxTokens = kClaudeMaxTokens);
 /// bearer 為真時用 Authorization: Bearer（ant 登入或 ANTHROPIC_AUTH_TOKEN），否則用 x-api-key。
 /// With bearer set, send Authorization: Bearer (an ant sign-in or ANTHROPIC_AUTH_TOKEN); otherwise x-api-key.
 QStringList claudeCurlArguments(bool bearer);

@@ -6,7 +6,6 @@ namespace je {
 
 namespace {
 
-constexpr int kMaxOutputTokens = 64000;
 constexpr qsizetype kMaxBuffer = 8 * 1024 * 1024;
 constexpr char kApiVersion[] = "2026-10-21";
 constexpr char kFallbackBeta[] = "server-side-fallback-2026-07-01";
@@ -17,7 +16,7 @@ QJsonObject parse(const QByteArray& json) {
 
 }  // namespace
 
-QByteArray claudeRequestBody(const QString& system, const QList<ChatTurn>& history) {
+QByteArray claudeRequestBody(const QString& system, const QList<ChatTurn>& history, const QString& effort, int maxTokens) {
     QJsonArray messages;
     for (const ChatTurn& turn : history) {
         messages.append(QJsonObject{{"role", turn.role}, {"content", turn.content}});
@@ -25,11 +24,11 @@ QByteArray claudeRequestBody(const QString& system, const QList<ChatTurn>& histo
     // 拒答時由伺服器依類別改用適合的模型重跑，免得自己維護模型清單
     // On a refusal the server reruns on a model chosen by category, so no model list is maintained here.
     const QJsonObject body{{"model", QLatin1String(kClaudeModel)},
-                           {"max_tokens", kMaxOutputTokens},
+                           {"max_tokens", maxTokens},
                            {"stream", true},
                            {"system", system},
                            {"cache_control", QJsonObject{{"type", "ephemeral"}}},
-                           {"output_config", QJsonObject{{"effort", "high"}}},
+                           {"output_config", QJsonObject{{"effort", effort}}},
                            {"fallbacks", "default"},
                            {"messages", messages}};
     return QJsonDocument(body).toJson(QJsonDocument::Compact);

@@ -291,6 +291,7 @@ add_library(jeditor_ui STATIC
     ui/McpBridge.cpp
     ui/MainWindowMcp.cpp
     ui/AssistantPanel.cpp
+    ui/AiCompletion.cpp
     ui/ToolExport.cpp
     ui/MainWindowToolTabs.cpp
     ui/SettingsDialog.cpp
