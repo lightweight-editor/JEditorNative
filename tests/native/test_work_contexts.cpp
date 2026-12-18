@@ -117,6 +117,10 @@ private slots:
             QVERIFY2(!je::parseGitHubIssues(bad), bad.constData());
         }
         QVERIFY(je::githubIssueArguments().contains("@me"));
+        const auto gitlab = je::parseGitLabIssues("[{\"iid\":4,\"title\":\"Crash\",\"web_url\":\"https:/" "/gitlab.com/o/r/-/issues/4\"}]");
+        QVERIFY(gitlab && gitlab->first().number == 4);
+        QVERIFY(!je::parseGitLabIssues("[{\"number\":4,\"title\":\"Crash\",\"url\":\"https:/" "/x\"}]"));
+        QVERIFY(je::gitlabIssueArguments().contains("json"));
         const je::IssueTask longTask{7, QString(500, u'x'), QStringLiteral("https:/") + "/github.com/o/r/issues/7"};
         QCOMPARE(je::taskContextName(longTask).size(), je::kMaxContextName);
     }

@@ -195,49 +195,67 @@ void MainWindow::applyContext(const WorkContext& context) {
     }
 }
 
-// GitHub 議題透過 gh CLI 取得；登入與權杖完全交給 gh，編輯器不碰任何憑證
-// GitHub issues come through the gh CLI. Sign-in and tokens stay with gh; the editor never handles credentials.
+// 議題透過 gh（GitHub）或 glab（GitLab）取得；登入與權杖完全交給它們，編輯器不碰任何憑證
+// Issues come through gh (GitHub) or glab (GitLab). Sign-in and tokens stay with them; the editor never
+// handles credentials.
 void MainWindow::openTask() {
     if (projectRoot_.isEmpty()) {
         statusBar()->showMessage(tr("Open a project to list its issues"), kStatusMs);
         return;
     }
+    auto* watcher = new QFutureWatcher<QList<IssueClient>>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, root = projectRoot_] {
+        watcher->deleteLater();
+        const QList<IssueClient> clients = watcher->result();
+        if (root != projectRoot_) {
+            return;
+        }
+        if (clients.isEmpty()) {
+            statusBar()->showMessage(tr("Install the GitHub CLI (gh) or GitLab CLI (glab) and sign in to list issues"), kStatusMs);
+            return;
+        }
+        queryIssues(clients);
+    });
+    watcher->setFuture(QtConcurrent::run([root = projectRoot_] {
+        const auto environment = QProcessEnvironment::systemEnvironment();
+        QList<IssueClient> clients;
+        for (const bool gitlab : {false, true}) {
+            const QString program = trustedClient(gitlab ? QStringLiteral("glab") : QStringLiteral("gh"), environment, root);
+            if (!program.isEmpty()) {
+                clients.append({program, gitlab});
+            }
+        }
+        return clients;
+    }));
+}
+
+// 依序嘗試；前一個失敗（例如不是 GitHub 倉庫）就換下一個 / Try each in turn; when one fails, such as outside GitHub, use the next.
+void MainWindow::queryIssues(QList<IssueClient> clients) {
     auto* runner = findChild<DockerRunner*>(QStringLiteral("taskRunner"));
     if (!runner) {
         runner = new DockerRunner(this);
         runner->setObjectName(QStringLiteral("taskRunner"));
     }
-    if (runner->busy()) {
+    if (clients.isEmpty() || runner->busy()) {
         return;
     }
-    auto* watcher = new QFutureWatcher<QString>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, runner, root = projectRoot_] {
-        watcher->deleteLater();
-        const QString gh = watcher->result();
-        if (root != projectRoot_ || runner->busy()) {
+    const IssueClient client = clients.takeFirst();
+    statusBar()->showMessage(client.gitlab ? tr("Loading GitLab issues…") : tr("Loading GitHub issues…"), kStatusMs);
+    runner->setWorkingDirectory(projectRoot_);
+    runner->run({client.program}, client.gitlab ? gitlabIssueArguments() : githubIssueArguments(), kMaxIssueOutput, kTaskTimeoutMs,
+                true, [this, client, clients, root = projectRoot_](bool ok, const QByteArray& output) {
+        if (root != projectRoot_) {
             return;
         }
-        if (gh.isEmpty()) {
-            statusBar()->showMessage(tr("Install the GitHub CLI (gh) and run gh auth login to list issues"), kStatusMs);
-            return;
-        }
-        statusBar()->showMessage(tr("Loading GitHub issues…"), kStatusMs);
-        runner->setWorkingDirectory(root);
-        runner->run({gh}, githubIssueArguments(), kMaxIssueOutput, kTaskTimeoutMs, true, [this, root](bool ok, const QByteArray& output) {
-            const auto tasks = ok ? parseGitHubIssues(output) : std::nullopt;
-            if (root != projectRoot_) {
-                return;
-            }
-            if (!tasks) {
-                statusBar()->showMessage(tr("gh could not list issues. Check the GitHub remote and gh auth status."), kStatusMs);
-                return;
-            }
+        const auto tasks = !ok ? std::nullopt : client.gitlab ? parseGitLabIssues(output) : parseGitHubIssues(output);
+        if (tasks) {
             showTasks(*tasks);
-        });
+        } else if (!clients.isEmpty()) {
+            queryIssues(clients);
+        } else {
+            statusBar()->showMessage(tr("Issues could not be listed. Check the remote and the CLI sign-in status."), kStatusMs);
+        }
     });
-    watcher->setFuture(QtConcurrent::run([root = projectRoot_] {
-        return trustedClient(QStringLiteral("gh"), QProcessEnvironment::systemEnvironment(), root);
-    }));
 }
 
 void MainWindow::showTasks(const QList<IssueTask>& tasks) {

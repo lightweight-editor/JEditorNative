@@ -56,6 +56,7 @@ class TerminalWidget;
 class EditingTools;
 struct WorkContext;
 struct IssueTask;
+struct IssueClient;
 struct RemoteHost;
 class DeploymentQueue;
 class NavigationActions;
@@ -352,6 +353,7 @@ private:
     void openTask();
     void switchToTask(const QString& name);
     void showTasks(const QList<IssueTask>& tasks);
+    void queryIssues(QList<IssueClient> clients);
     void addDeploymentActions(QMenu* tools);
     void withDeploymentHost(std::function<void(const RemoteHost&)> next, bool choose = false);
     void planDeployment(const RemoteHost& host, const QStringList& files, bool onlyChanged, bool confirm);
