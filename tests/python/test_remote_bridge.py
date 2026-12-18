@@ -82,6 +82,65 @@ def test_fetch_rejects_malformed_path_lists(monkeypatch):
             bridge["fetch"](["srv"], bridge["metadata"](body))
 
 
+def test_language_server_paths_map_both_ways_and_leave_document_text_alone():
+    bridge = runpy.run_path(str(HELPER))
+    paths = bridge["PathMap"]("C:\\Users\\me\\remote\\my project", "/srv/my project")
+    local_uri = "file:///C:/Users/me/remote/my%20project/pkg/a.py"
+    assert paths.to_remote(local_uri) == "file:///srv/my%20project/pkg/a.py"
+    assert paths.to_remote("file:///c%3A/users/ME/remote/my%20project/b.py") == "file:///srv/my%20project/b.py"
+    assert paths.to_remote("C:/Users/me/remote/my project") == "/srv/my project"
+    assert paths.to_remote("file:///C:/elsewhere/x.py") == "file:///C:/elsewhere/x.py"
+    assert paths.to_local("file:///srv/my%20project/pkg/a.py") == local_uri
+    assert paths.to_local("/srv/my project/pkg/a.py") == "C:/Users/me/remote/my project/pkg/a.py"
+    assert paths.to_local("/srv/my projectx/a.py") == "/srv/my projectx/a.py"
+    message = {
+        "params": {
+            "textDocument": {"uri": local_uri, "text": "C:/Users/me/remote/my project"},
+            "edit": {"changes": {local_uri: [{"newText": "C:/Users/me/remote/my project"}]}},
+        }
+    }
+    remote = bridge["mapped"](message, paths.to_remote)
+    assert remote["params"]["textDocument"] == {"uri": "file:///srv/my%20project/pkg/a.py", "text": "C:/Users/me/remote/my project"}
+    assert list(remote["params"]["edit"]["changes"]) == ["file:///srv/my%20project/pkg/a.py"]
+    assert remote["params"]["edit"]["changes"]["file:///srv/my%20project/pkg/a.py"][0]["newText"] == "C:/Users/me/remote/my project"
+
+
+def test_relay_forwards_framed_messages_through_the_server(tmp_path):
+    bridge = runpy.run_path(str(HELPER))
+    server = tmp_path / "echo_server.py"
+    server.write_text(
+        "import json, sys\n"
+        "sys.path.insert(0, '')\n"
+        "def read():\n"
+        "    length = None\n"
+        "    while True:\n"
+        "        line = sys.stdin.buffer.readline()\n"
+        "        if not line: return None\n"
+        "        if line == b'\\r\\n': break\n"
+        "        length = int(line.split(b':')[1])\n"
+        "    return json.loads(sys.stdin.buffer.read(length))\n"
+        "while (message := read()) is not None:\n"
+        "    body = json.dumps({'id': message['id'], 'result': {'uri': message['params']['uri']}}).encode()\n"
+        "    sys.stdout.buffer.write(b'Content-Length: %d\\r\\n\\r\\n' % len(body) + body)\n"
+        "    sys.stdout.buffer.flush()\n",
+        encoding="utf-8",
+    )
+    request = {"jsonrpc": "2.0", "id": 1, "params": {"uri": "file:///C:/mirror/a.py"}}
+    source = io.BytesIO()
+    bridge["write_message"](source, request)
+    source.seek(0)
+
+    class Sink(io.BytesIO):
+        def close(self):
+            self.closed_by_relay = True
+
+    target = Sink()
+    code = bridge["relay"]([sys.executable, "-I", str(server)], bridge["PathMap"]("C:/mirror", "/srv/app"), source, target, str(tmp_path))
+    assert code == 0
+    target.seek(0)
+    assert bridge["read_message"](target) == {"id": 1, "result": {"uri": "file:///C:/mirror/a.py"}}
+
+
 def test_requires_posix_with_descriptor_relative_file_operations(tmp_path):
     if os.name != "posix":
         result = invoke("/project", "list")

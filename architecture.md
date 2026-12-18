@@ -142,6 +142,19 @@ copy against the editor after every remote edit (`core/SharedText`, `ui/ShareSes
 snapshot under the configuration folder's `shared/` and opens it as an ordinary file. Remote edits enter the
 local undo stack.
 
+**Remote development.** Tools › Remote Development › Open Remote Project asks for an SSH destination and
+a remote folder, then mirrors the folder under the configuration folder's `remote/<id>/` and opens the
+mirror as an ordinary project. Its Remote Interpreters profile makes Remote Hosts, Deployment and remote
+runs work, and automatic upload on save is turned on. `RemoteBridge.py` gains `tree` (every regular file
+without hidden entries, links or generated folders, at most 5000) and `fetch` (up to 200 files and 16 MiB
+per connection, a hash per file). `core/RemoteMirror` keeps a manifest of each file's remote size and time
+and its content hash at the last sync, so a file changed locally is never overwritten or deleted; it is
+reported instead. For the Python language server the bridge's `lsp` action runs basedpyright, pyright or
+pylsp on the host (the project's `.venv` first) and rewrites file URIs, paths and WorkspaceEdit keys
+between the mirror and the remote folder, leaving document text alone; `LspManager` takes that command
+for remote projects. The embedded bridge is zlib-compressed to stay inside the Windows command-line
+limit. Open Remote Terminal runs an interactive `ssh -t`, which is also where a new host key is accepted.
+
 **MCP server.** Tools › MCP Server starts `JEditorMcp.exe`, a helper that links QtNetwork. It
 listens on 127.0.0.1, answers MCP Streamable HTTP (JSON responses, protocol 2024-11-05 to 2025-11-25),
 requires a bearer token made per session and kept in memory, rejects non-local Origins and accepts only

@@ -298,6 +298,7 @@ add_library(jeditor_ui STATIC
     ui/McpBridge.cpp
     ui/MainWindowMcp.cpp
     ui/MainWindowShare.cpp
+    ui/MainWindowRemoteDev.cpp
     ui/ShareSession.cpp
     ui/AssistantPanel.cpp
     ui/AiCompletion.cpp

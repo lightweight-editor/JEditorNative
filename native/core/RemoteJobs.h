@@ -11,7 +11,7 @@ struct RemoteRequest {
     /// Tree 列出整個專案的檔案；Fetch 一次讀回 paths 裡的多個檔案（給遠端開發的鏡像用）。
     /// Tree lists every file of the project; Fetch reads back the files in paths at once (for the remote
     /// development mirror).
-    enum class Action { List, Upload, Download, Run, Tree, Fetch };
+    enum class Action { List, Upload, Download, Run, Tree, Fetch, Lsp };
     static constexpr int kMaxBytes = 4 * 1024 * 1024;
     static constexpr int kMaxEntries = 512;
     static constexpr int kMaxTreeFiles = 5000;
@@ -53,6 +53,12 @@ struct RemoteResult {
 /// 瀏覽與傳輸在工作執行緒完成。執行腳本只準備指令，讓 Run 管理輸入、輸出與取消。
 /// Workers browse and transfer files. For scripts, prepare the command for Run to own I/O and cancellation.
 QFuture<RemoteResult> startRemoteRequest(RemoteRequest request);
+
+/// 在 SSH 主機上執行語言伺服器的指令：遠端的轉接程式找 basedpyright、pyright 或 pylsp，並在本機鏡像與遠端資料夾
+/// 之間轉換路徑。
+/// The command that runs a language server on the SSH host. The remote relay finds basedpyright, pyright or pylsp
+/// and maps paths between the local mirror and the remote folder.
+QStringList remoteLanguageServerCommand(const RemoteHost& host, QString* error);
 
 /// 在 PATH 的絕對目錄中找 ssh 或 docker 這類用戶端，略過相對項目與專案內的檔案，避免專案裡的同名程式攔截。
 /// Find a client such as ssh or docker in absolute PATH directories, skipping relative entries and anything

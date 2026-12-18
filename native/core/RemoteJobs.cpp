@@ -31,7 +31,13 @@ static QString remoteScript() {
     if (!source.open(QIODevice::ReadOnly)) {
         return {};
     }
-    return QStringLiteral("exec(__import__(\"base64\").b64decode(\"%1\"))").arg(QString::fromLatin1(source.readAll().toBase64()));
+    // 壓縮後放進命令列，維持在 Windows 命令列長度限制之內；qCompress 前 4 位元組是長度，其後是 zlib 資料流
+    // Compressed to stay within the Windows command-line limit. qCompress prefixes a 4-byte length before the zlib stream.
+    constexpr int kLengthPrefix = 4;
+    constexpr int kBestCompression = 9;
+    const QByteArray packed = qCompress(source.readAll(), kBestCompression).mid(kLengthPrefix);
+    return QStringLiteral("exec(__import__(\"zlib\").decompress(__import__(\"base64\").b64decode(\"%1\")))")
+        .arg(QString::fromLatin1(packed.toBase64()));
 }
 
 namespace je {
@@ -177,6 +183,10 @@ QByteArray payload(const RemoteRequest& request, const QByteArray& upload) {
         break;
     case Action::Tree:
         json.insert("action", "tree");
+        break;
+    case Action::Lsp:
+        json.insert("action", "lsp");
+        json.insert("local", request.host.project);
         break;
     case Action::Fetch:
         json.insert("action", "fetch");
@@ -465,6 +475,16 @@ QFuture<RemoteResult> startRemoteRequest(RemoteRequest request) {
             promise.addResult(execute(request, promise));
         }
     });
+}
+
+QStringList remoteLanguageServerCommand(const RemoteHost& host, QString* error) {
+    if (host.kind != RemoteHost::Kind::Ssh || !host.valid()) {
+        *error = tr("Check the remote interpreter settings for this project.");
+        return {};
+    }
+    RunCommand command;
+    *error = buildCommand({host, Action::Lsp, {}}, {}, command);
+    return error->isEmpty() ? QStringList{command.program} + command.arguments : QStringList();
 }
 
 QString trustedClient(const QString& name, const QProcessEnvironment& environment, const QString& project) {

@@ -136,6 +136,13 @@ void LspManager::stopAll() {
     }
 }
 
+void LspManager::setRemotePythonServer(const QStringList& command) {
+    if (remotePythonServer_ != command) {
+        remotePythonServer_ = command;
+        restartAll();
+    }
+}
+
 QStringList LspManager::resolveCommand(const QString& languageId) const {
     const std::unique_ptr<QSettings> settings = openSettings();
     const QStringList override = serverOverride(*settings, languageId);
@@ -143,6 +150,9 @@ QStringList LspManager::resolveCommand(const QString& languageId) const {
     const ProgramFinder finder = [&searchDirs](const QString& program) { return findProgram(program, searchDirs); };
     if (!override.isEmpty()) {
         return resolveServerCommand({override}, finder);
+    }
+    if (languageId == QStringLiteral("python") && !remotePythonServer_.isEmpty()) {
+        return remotePythonServer_;
     }
     if (languageId == QStringLiteral("python")) {
         const QString server = bundledPythonServer();

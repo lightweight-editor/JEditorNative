@@ -167,6 +167,12 @@ void MainWindow::deployCurrentFile() {
     });
 }
 
+void MainWindow::enableDeployment(const QString& root, const QString& hostName) {
+    auto settings = openSettings();
+    settings->setValue(deploymentKey(root, kHostKey), hostName);
+    settings->setValue(deploymentKey(root, kAutomaticKey), true);
+}
+
 // 只有使用者開啟自動上傳且已選好主機時才會動作 / Acts only after the user enabled automatic upload and chose a host.
 void MainWindow::uploadOnSave(const QString& path) {
     if (projectRoot_.isEmpty() || !openSettings()->value(deploymentKey(projectRoot_, kAutomaticKey)).toBool()) {

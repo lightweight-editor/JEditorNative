@@ -157,6 +157,46 @@ private slots:
         QTRY_VERIFY(panel->findChildren<QFutureWatcherBase*>().isEmpty());
     }
 
+    void openRemoteProjectMirrorsItAndUploadsOnSave() {
+        remote_fixture::Clients clients;
+        QVERIFY(clients.install());
+        const auto original = QDir::currentPath();
+        const auto restore = qScopeGuard([original] { QDir::setCurrent(original); });
+        je::MainWindow window;
+        QTimer::singleShot(0, [] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            const auto fields = dialog->findChildren<QLineEdit*>();
+            QCOMPARE(fields.size(), 4);  // 目的地、連接埠的輸入框、資料夾、Python / destination, the port's editor, folder, Python
+            fields.at(0)->setText("dev@host.example");
+            fields.at(2)->setText("/srv/remote project");
+            fields.at(3)->setText("python3");
+            dialog->accept();
+        });
+        auto* open = actionNamed(window, "Open Remote Project…");
+        QVERIFY(open);
+        open->trigger();
+        const QString remote = settings_.filePath("remote");
+        QTRY_VERIFY_WITH_TIMEOUT(!QDir(remote).entryList(QDir::Dirs | QDir::NoDotAndDotDot).isEmpty(), 10000);
+        const QString id = QDir(remote).entryList(QDir::Dirs | QDir::NoDotAndDotDot).first();
+        const QString mirror = QDir::cleanPath(QFileInfo(remote + "/" + id + "/remote project").canonicalFilePath());
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(mirror + "/src/app.py"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(window.windowTitle().contains("remote project"), 10000);
+        QVERIFY(QFile::exists(remote + "/" + id + "/manifest.json"));
+        const auto hosts = je::remoteHosts(mirror);
+        QCOMPARE(hosts.size(), 1);
+        QCOMPARE(hosts.first().root, QString("/srv/remote project"));
+        QCOMPARE(clients.actions(), QByteArray("tree\nfetch\n"));
+
+        // 儲存就上傳到遠端 / Saving uploads to the remote.
+        auto* editor = window.openFile(mirror + "/module.py");
+        QVERIFY(editor);
+        editor->setPlainText(QString::fromLatin1(remote_fixture::content()));
+        QString error;
+        QVERIFY2(editor->save(&error), qPrintable(error));
+        QTRY_VERIFY_WITH_TIMEOUT(clients.actions().endsWith("upload\n"), 10000);
+    }
+
     void folderNavigationAndTaskCancellationDoNotReconnect() {
         remote_fixture::Clients clients;
         QVERIFY(clients.install());

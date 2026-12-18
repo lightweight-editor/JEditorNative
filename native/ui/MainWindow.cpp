@@ -200,6 +200,7 @@ void MainWindow::createDocks() {
         const auto& project = fileIndex_->layout();
         projectTree_->setProject(project);
         lsp_->setProject(project);
+        useRemoteLanguageServer();
     });
     connect(projectTree_, &ProjectView::terminalRequested, this, [this](const QString& directory) {
         showBottomPanel(terminal_);

@@ -5,9 +5,14 @@ import hashlib
 import json
 import os
 import secrets
+import re
+import shutil
 import stat
+import subprocess
 import sys
+import threading
 from contextlib import contextmanager
+from urllib.parse import quote, unquote, urlsplit
 
 MAX_BYTES = 4 * 1024 * 1024
 MAX_ENTRIES = 512
@@ -278,9 +283,130 @@ def dispatch(request):
     raise Rejected("invalid")
 
 
+# 遠端語言伺服器：在本機鏡像與遠端資料夾之間轉換 file URI 與路徑；文件內容本身不轉換。
+# The remote language server: map file URIs and paths between the local mirror and the remote folder; document text
+# itself is left alone.
+MAX_MESSAGE = 64 * 1024 * 1024
+LANGUAGE_SERVERS = (["basedpyright-langserver", "--stdio"], ["pyright-langserver", "--stdio"], ["pylsp"])
+UNMAPPED_KEYS = frozenset({"text", "newText"})
+DRIVE = re.compile(r"/[A-Za-z]:")
+
+
+class PathMap:
+    def __init__(self, local, remote):
+        self.local = local.replace("\\", "/").rstrip("/")
+        self.remote = remote.rstrip("/")
+        self.windows = bool(re.match(r"[A-Za-z]:", self.local))
+
+    @staticmethod
+    def _under(path, root, fold=False):
+        same, base = (path.casefold(), root.casefold()) if fold else (path, root)
+        if same == base:
+            return ""
+        return path[len(root):] if same.startswith(base + "/") else None
+
+    def _uri(self, path):
+        prefix = "file:///" if self.windows else "file://"
+        return prefix + quote(path.lstrip("/") if self.windows else path, safe="/:")
+
+    def to_remote(self, text):
+        if text.startswith("file:"):
+            path = unquote(urlsplit(text).path)
+            path = path[1:] if DRIVE.match(path) else path
+            rest = self._under(path, self.local, self.windows)
+            return text if rest is None else "file://" + quote(self.remote + rest, safe="/")
+        rest = self._under(text.replace("\\", "/"), self.local, self.windows) if len(text) >= len(self.local) else None
+        return text if rest is None else self.remote + rest
+
+    def to_local(self, text):
+        if text.startswith("file:"):
+            rest = self._under(unquote(urlsplit(text).path), self.remote)
+            return text if rest is None else self._uri(self.local + rest)
+        rest = self._under(text, self.remote) if text.startswith("/") else None
+        return text if rest is None else self.local + rest
+
+
+def mapped(value, convert, key=None):
+    if isinstance(value, str):
+        return value if key in UNMAPPED_KEYS else convert(value)
+    if isinstance(value, list):
+        return [mapped(item, convert) for item in value]
+    if isinstance(value, dict):
+        return {convert(name): mapped(item, convert, name) for name, item in value.items()}
+    return value
+
+
+def read_message(stream):
+    length = None
+    while True:
+        line = stream.readline(4096)
+        if not line:
+            return None
+        if line in (b"\r\n", b"\n"):
+            break
+        name, _, number = line.decode("ascii").partition(":")
+        if name.strip().lower() == "content-length":
+            length = int(number)
+    if length is None or not 0 <= length <= MAX_MESSAGE:
+        raise Rejected("invalid")
+    body = stream.read(length)
+    return json.loads(body) if len(body) == length else None
+
+
+def write_message(stream, message):
+    body = json.dumps(message, separators=(",", ":")).encode()
+    stream.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    stream.flush()
+
+
+def pump(source, target, convert):
+    try:
+        while (message := read_message(source)) is not None:
+            write_message(target, mapped(message, convert))
+    except (OSError, ValueError, Rejected):
+        pass
+    finally:
+        try:
+            target.close()
+        except OSError:
+            pass
+
+
+def find_server(root):
+    for command in LANGUAGE_SERVERS:
+        for folder in (root + "/.venv/bin", root + "/venv/bin"):
+            candidate = folder + "/" + command[0]
+            if os.access(candidate, os.X_OK):
+                return [candidate, *command[1:]]
+        found = shutil.which(command[0])
+        if found:
+            return [found, *command[1:]]
+    return None
+
+
+def relay(command, paths, source, target, cwd):
+    server = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=cwd)  # noqa: S603
+    inbound = threading.Thread(target=pump, args=(source, server.stdin, paths.to_remote), daemon=True)
+    inbound.start()
+    pump(server.stdout, target, paths.to_local)
+    return server.wait()
+
+
+def language_server(request):
+    root = request["root"]
+    parts(root[1:])
+    command = find_server(root)
+    if command is None:
+        sys.stderr.write("No language server found: install basedpyright, pyright or python-lsp-server on the remote.\n")
+        return 3
+    return relay(command, PathMap(request["local"], root), sys.stdin.buffer, sys.stdout.buffer, root)
+
+
 def main():
     try:
         request = json.loads(base64.b64decode(sys.argv[1], validate=True))
+        if request.get("action") == "lsp" and request.get("root", "").startswith("/"):
+            return language_server(request)
         response, data = dispatch(request)
     except Rejected as error:
         response, data = {"error": str(error)}, b""

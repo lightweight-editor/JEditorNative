@@ -162,6 +162,22 @@ private slots:
         QVERIFY(!je::startRemoteRequest(fetch).result().error.isEmpty());
     }
 
+    void languageServerRunsThroughStrictSshWithThePathMap() {
+        QString error;
+        const auto command = je::remoteLanguageServerCommand(host_, &error);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(command.first().endsWith("ssh.exe") || command.first().endsWith("ssh"));
+        QVERIFY(command.contains("BatchMode=yes") && command.contains("StrictHostKeyChecking=yes"));
+        const auto payload = QJsonDocument::fromJson(QByteArray::fromBase64(command.last().toLatin1())).object();
+        QCOMPARE(payload.value("action").toString(), QString("lsp"));
+        QCOMPARE(payload.value("root").toString(), host_.root);
+        QCOMPARE(payload.value("local").toString(), host_.project);
+        host_.kind = je::RemoteHost::Kind::Docker;
+        host_.address = "container";
+        QVERIFY(je::remoteLanguageServerCommand(host_, &error).isEmpty());
+        QVERIFY(!error.isEmpty());
+    }
+
     void invalidPathsAndOversizedSourcesNeverStartAClient() {
         const auto before = clients_.actions();
         for (const auto& path : {"../run.py", "dir/../test", "file:stream", "src/.env", "/project/file.py"}) {
