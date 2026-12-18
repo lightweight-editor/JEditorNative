@@ -11,6 +11,7 @@
 #include "ui/MultiCursor.h"
 #include "ui/StructurePanel.h"
 #include "ui/TodoPanel.h"
+#include "ui/EndpointsPanel.h"
 
 #include <QDockWidget>
 #include <QMenu>
@@ -86,6 +87,17 @@ void MainWindow::addCodeToolWindowActions(QMenu* view) {
     structureToggle->setShortcut(QKeySequence(Qt::ALT | Qt::Key_7));
     view->addAction(structureToggle);
     addAction(view, tr("TODO"), QKeySequence(), [this] { showBottomPanel(todo_); });
+    // 第一次打開才建立，平常不佔記憶體 / Created on first use, so it costs nothing until then.
+    addAction(view, tr("Endpoints"), QKeySequence(), [this] {
+        auto* panel = findChild<EndpointsPanel*>();
+        if (!panel) {
+            panel = new EndpointsPanel(fileIndex_, [this] { return editors(); }, bottomTabs_);
+            bottomTabs_->addTab(panel, tr("Endpoints"));
+            connect(panel, &EndpointsPanel::locationActivated, this,
+                    [this](const QString& path, int line, int column) { openLocation(path, {line, column}); });
+        }
+        showBottomPanel(panel);
+    });
 }
 
 void MainWindow::attachEditorIntelligence(CodeEditor* editor, EditorLsp* lsp) {
@@ -100,6 +112,11 @@ void MainWindow::attachEditorIntelligence(CodeEditor* editor, EditorLsp* lsp) {
         return true;
     });
     connect(editor, &CodeEditor::saved, todo_, &TodoPanel::markStale);
+    connect(editor, &CodeEditor::saved, this, [this] {
+        if (auto* endpoints = findChild<EndpointsPanel*>()) {
+            endpoints->markStale();
+        }
+    });
 }
 
 }  // namespace je

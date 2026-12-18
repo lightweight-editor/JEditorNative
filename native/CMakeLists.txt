@@ -153,6 +153,7 @@ add_library(jeditor_syntax STATIC
     syntax/SyntaxOutline.cpp
     syntax/SyntaxNavigation.cpp
     syntax/PythonRelations.cpp
+    syntax/PythonEndpoints.cpp
     syntax/SyntaxSelection.cpp
 )
 target_include_directories(jeditor_syntax PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
@@ -243,6 +244,7 @@ add_library(jeditor_ui STATIC
     ui/EditorOutline.cpp
     ui/StructurePanel.cpp
     ui/TodoPanel.cpp
+    ui/EndpointsPanel.cpp
     ui/MainWindowNavigation.cpp
     ui/MainWindowProject.cpp
     ui/MainWindowRun.cpp
