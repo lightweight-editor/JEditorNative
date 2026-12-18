@@ -33,7 +33,7 @@ mechanical, not from memory. The user's own keymap ("Windows Proper Redo") wins 
 | Coverage | Background export, line and branch marks, folder summary and four recent configurations. Parallel runs have separate data files. The report preview accepts up to 8 MiB and 50,000 tree rows. |
 | Database | Tools › Database opens separate SQLite and PostgreSQL consoles. Browse schema and tables, query, cancel, export CSV and explicitly confirm writes. SQLite uses the Python standard library. PostgreSQL needs psycopg 3. |
 | Notebooks | File › New Jupyter Notebook or open an .ipynb. Edit nbformat 4 cells, run one or all in a persistent Python kernel, stop the kernel, view Markdown, text and PNGs. Requires jupyter_client and ipykernel to run. Interactive widgets, HTML output and stdin are unsupported. |
-| Remote hosts | Tools › Remote Hosts stores up to 32 SSH or Docker profiles per project. It browses the remote folder, copies files and runs commands through the local `ssh` or `docker` CLI after confirmation. Remote interpreters are not supported. |
+| Remote hosts | Tools › Remote Hosts stores up to 32 SSH or Docker profiles per project. It browses the remote folder, copies files and runs the remote copy of a script through the local `ssh` or `docker` CLI after confirmation. Nothing uploads automatically. |
 | Profiler, Charts | Run › Profile runs the project interpreter under cProfile and shows functions and call edges. Benchmarking times 2 to 10 separate runs. Tools › Charts plots a CSV or TSV file. |
 | JSONPath | Tools › JSONPath queries the current JSON or JSONC buffer, highlights results in the source and copies values exactly. |
 | Endpoints | Pending. |
@@ -83,8 +83,9 @@ General, Appearance (themes, colour schemes, widget style, fonts, UI scale), Edi
 Code Style and Templates, Keymap, Python Interpreter (packages), Python Integrated Tools, Languages
 (servers), Run and Terminal, Version Control, Plugins. Project Structure (`Ctrl+Alt+Shift+S`) adds content roots, source folders, test folders and exclusions.
 Run and debug use the configured Python import paths. Servers accepting multiple workspace folders receive
-the configured roots and changes. Project tree file operations are limited to the primary root. SSH and
-Docker interpreters are not supported. Tools › Remote Hosts covers file transfer and remote commands.
+the configured roots and changes. Project tree file operations are limited to the primary root. Remote
+Interpreters stores SSH and Docker profiles with a remote project folder and Python executable. Remote runs have
+no debugger, coverage or test runner.
 
 ## Plugins
 
