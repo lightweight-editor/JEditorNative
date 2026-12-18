@@ -136,7 +136,9 @@ cmake --install build --config Release                # puts _core.pyd and Qt in
 ```
 
 GitHub Actions runs the same steps on every push to `main` and `dev` and on pull requests
-([`.github/workflows/windows.yml`](.github/workflows/windows.yml)), and uploads the packaged editor.
+([`.github/workflows/windows.yml`](.github/workflows/windows.yml)), and uploads the packaged editor. Every push to
+`main` also publishes a release, `v<version>.<run number>`, with the packaged editor as a zip:
+[download the latest release](https://github.com/lightweight-editor/JEditorNative/releases/latest).
 
 Qt can be installed without an account with `uvx --from aqtinstall aqt install-qt windows desktop
 6.10.3 win64_msvc2022_64 -O D:\Qt --archives qtbase qtsvg`. Tree-sitter and its Python grammar are

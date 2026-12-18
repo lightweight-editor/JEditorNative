@@ -79,3 +79,31 @@ jobs:
           name: JEditorNative-windows-x64
           path: dist/launcher.dist
           retention-days: 14
+
+  # 每次推送到 main 都發佈正式版：標籤是 v<版本>.<執行編號>，附上打包好的編輯器
+  # Every push to main publishes a release tagged v<version>.<run number> with the packaged editor attached.
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: JEditorNative-windows-x64
+          path: JEditorNative
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^project(JEditorNative VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          tag="v${version}.${GITHUB_RUN_NUMBER}"
+          archive="JEditorNative-${tag}-windows-x64.zip"
+          (cd JEditorNative && zip -qr "../${archive}" .)
+          gh release create "$tag" "$archive" --target "$GITHUB_SHA" --title "JEditor Native ${tag}" --generate-notes --latest

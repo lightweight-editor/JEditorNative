@@ -10,6 +10,8 @@ JEditor Native 可在 **Windows 10 或 11（x64）** 上執行，其他平台目
 
 ## 使用封裝好的版本
 
+從[最新的發行版本](https://github.com/lightweight-editor/JEditorNative/releases/latest)下載 `JEditorNative-<版本>-windows-x64.zip` 並解壓縮。
+
 封裝版是一個名為 `launcher.dist` 的資料夾，內含 `JEditorNative.exe`、編輯器模組、Qt 的 DLL 與輔助程式
 （`JEditorDocs.exe`、`JEditorMcp.exe`、`JEditorShare.exe`）。不需要安裝 Python、Visual Studio 或 Qt。
 

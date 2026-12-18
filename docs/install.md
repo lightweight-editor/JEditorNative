@@ -9,6 +9,9 @@ JEditor Native runs on **Windows 10 or 11, x64**. Other platforms are not built 
 
 ## Use a packaged build
 
+Download `JEditorNative-<version>-windows-x64.zip` from the
+[latest release](https://github.com/lightweight-editor/JEditorNative/releases/latest) and unzip it.
+
 A packaged build is a folder named `launcher.dist` that holds `JEditorNative.exe`, the editor module, Qt's
 DLLs and the helper programs (`JEditorDocs.exe`, `JEditorMcp.exe`, `JEditorShare.exe`). It does not need Python,
 Visual Studio or Qt installed.
