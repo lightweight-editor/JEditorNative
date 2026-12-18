@@ -1,5 +1,7 @@
 #include "core/Packages.h"
 
+#include "core/Settings.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -52,6 +54,46 @@ QStringList packageCommand(const QString& python, const QStringList& arguments, 
     command << QStringLiteral("--python") << python;
     command.append(arguments.mid(1));
     return command;
+}
+
+namespace {
+
+constexpr char kPackageToolKey[] = "python/packageManager";
+
+}  // namespace
+
+QStringList packageCommandFor(PackageTool tool, const QString& python, const QStringList& arguments, bool hasPip,
+                              const QString& uv) {
+    switch (tool) {
+    case PackageTool::Pip:
+        return packageCommand(python, arguments, true, uv);
+    case PackageTool::Uv:
+        return packageCommand(python, arguments, uv.isEmpty(), uv);
+    case PackageTool::Automatic:
+        break;
+    }
+    return packageCommand(python, arguments, hasPip, uv);
+}
+
+PackageTool savedPackageTool() {
+    const QString value = openSettings()->value(QLatin1StringView(kPackageToolKey)).toString();
+    if (value == QLatin1String("pip")) {
+        return PackageTool::Pip;
+    }
+    return value == QLatin1String("uv") ? PackageTool::Uv : PackageTool::Automatic;
+}
+
+void savePackageTool(PackageTool tool) {
+    const auto settings = openSettings();
+    if (tool == PackageTool::Automatic) {
+        settings->remove(QLatin1StringView(kPackageToolKey));
+    } else {
+        settings->setValue(QLatin1StringView(kPackageToolKey), tool == PackageTool::Pip ? QStringLiteral("pip") : QStringLiteral("uv"));
+    }
+}
+
+QStringList preferredPackageCommand(const QString& python, const QStringList& arguments, bool hasPip, const QString& uv) {
+    return packageCommandFor(savedPackageTool(), python, arguments, hasPip, uv);
 }
 
 QStringList parsePyLauncherList(const QString& output) {

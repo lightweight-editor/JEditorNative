@@ -33,7 +33,9 @@ Open **Settings › Python Interpreter** (`Ctrl+Alt+S`).
 - **Create .venv** makes a virtual environment for the project.
 - **Download Python…** installs Python for your user when none is found (uv, winget or the python.org installer
   checked against a pinned SHA-256; no admin rights needed).
-- The package list installs, upgrades and removes packages with pip or uv.
+- The package list installs, upgrades and removes packages with pip or uv. **Package manager** chooses Automatic
+  (pip when the environment has it, else uv), pip or uv; the choice also applies to packages the editor offers
+  to install, such as debugpy and rope.
 
 The interpreter is used for running, debugging, tests, the Python Console, notebooks and the language server's
 analysis. The terminal activates the project's venv automatically.

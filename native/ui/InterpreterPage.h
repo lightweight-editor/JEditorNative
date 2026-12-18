@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Packages.h"
 #include "ui/SettingsPage.h"
 
 #include <QStringList>
@@ -40,11 +41,13 @@ private:
     void createVirtualEnvironment();
     QString selectedPackage() const;
     void setBusy(bool busy);
+    PackageTool packageTool() const;
 
     QString projectRoot_;
     QComboBox* interpreter_;
     QTreeWidget* packages_;
     QPlainTextEdit* log_;
+    QComboBox* packageTool_ = nullptr;
     QList<QPushButton*> buttons_;
     QProcess* process_ = nullptr;
 };

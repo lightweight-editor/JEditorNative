@@ -389,7 +389,7 @@ void RefactorIntegration::offerRopeInstall(const Job& job) {
             if (stop.load()) {
                 return QStringList{};
             }
-            return packageCommand(python, {QStringLiteral("install"), QStringLiteral("rope")}, interpreterHasPip(python),
+            return preferredPackageCommand(python, {QStringLiteral("install"), QStringLiteral("rope")}, interpreterHasPip(python),
                                   QStandardPaths::findExecutable(QStringLiteral("uv")));
         };
         const auto ready = [this, job, python](const QStringList& command, bool cancelled) {

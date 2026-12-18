@@ -23,6 +23,7 @@ enum class Provider { Json, Ruff, Server };
 
 struct Request {
     Provider provider;
+    QString tool;
     QString root;
     QString file;
     QString text;
@@ -37,18 +38,20 @@ struct Result {
 
 Result formatRuff(const Request& request, const std::atomic_bool& cancel) {
     using Outcome = PluginResult::Outcome;
-    const auto result = runRuffFormatter(request.root, request.file, request.text, cancel);
+    const auto result = runPythonFormatter(request.tool, request.root, request.file, request.text, cancel);
     switch (result.outcome) {
     case Outcome::Success:
         return {result.detail};
     case Outcome::MissingProgram:
-        return {{}, QObject::tr("Install ruff or a language server that formats to reformat Python")};
+        return {{}, request.tool == QLatin1String("ruff")
+                        ? QObject::tr("Install ruff or a language server that formats to reformat Python")
+                        : QObject::tr("Install %1 in the project's environment or on PATH to reformat Python").arg(request.tool)};
     case Outcome::TooLarge:
         return {{}, QObject::tr("The input or output of %1 is too large").arg(result.title)};
     case Outcome::Cancelled:
         return {};
     default:
-        return {{}, QObject::tr("ruff format failed: %1").arg(result.detail.trimmed())};
+        return {{}, QObject::tr("%1 failed: %2").arg(result.title, result.detail.trimmed())};
     }
 }
 
@@ -86,7 +89,7 @@ Result prepare(const Request& request, const std::atomic_bool& cancel) {
 
 class EditorLsp::Formatting final : public QObject {
 public:
-    static void start(EditorLsp* link, Provider provider) {
+    static void start(EditorLsp* link, Provider provider, const QString& tool = QStringLiteral("ruff")) {
         auto* editor = link->editor_;
         if (editor->isReadOnly() || editor->isLoading() || editor->isSaving()) {
             return;
@@ -94,7 +97,7 @@ public:
         if (link->formatting_) {
             link->formatting_->stop();
         }
-        auto* job = new Formatting(link, provider);
+        auto* job = new Formatting(link, provider, tool);
         link->formatting_ = job;
         if (provider == Provider::Server) {
             job->requestEdits();
@@ -109,9 +112,9 @@ public:
     }
 
 private:
-    Formatting(EditorLsp* link, Provider provider)
+    Formatting(EditorLsp* link, Provider provider, const QString& tool)
         : QObject(link), link_(link), editor_(link->editor_), revision_(editor_->textRevision()),
-          input_{provider, link->manager_->projectRoot(), editor_->filePath(), editor_->currentText(),
+          input_{provider, tool, link->manager_->projectRoot(), editor_->filePath(), editor_->currentText(),
                  {editor_->indentWidth(), editor_->usesTabs(), editor_->languageId() == "jsonc"}, {}} {
         const auto title = tr("Formatting %1…").arg(editor_->displayName());
         task_ = BackgroundTasks::instance().start(this, title, [this] { stop(); });
@@ -210,7 +213,11 @@ void EditorLsp::format() {
 }
 
 void EditorLsp::formatWithRuff() {
-    Formatting::start(this, Provider::Ruff);
+    formatWithTool(QStringLiteral("ruff"));
+}
+
+void EditorLsp::formatWithTool(const QString& tool) {
+    Formatting::start(this, Provider::Ruff, tool);
 }
 
 }  // namespace je

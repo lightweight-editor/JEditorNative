@@ -332,7 +332,7 @@ void MainWindow::startCoverageRun(const RunConfig& config, const RunCommand& com
 
 void MainWindow::installPythonPackage(const QString& python, const QString& package, const std::function<void()>& done) {
     // uv 建的虛擬環境沒有 pip：這時改用 uv 安裝 / A venv made by uv has no pip: then uv installs it.
-    const QStringList command = packageCommand(python, {QStringLiteral("install"), package}, interpreterHasPip(python),
+    const QStringList command = preferredPackageCommand(python, {QStringLiteral("install"), package}, interpreterHasPip(python),
                                                QStandardPaths::findExecutable(QStringLiteral("uv")));
     auto* process = new ConsoleProcess({command.first(), command.mid(1), {}, QProcessEnvironment::systemEnvironment()}, this);
     const auto task = BackgroundTasks::instance().start(process, tr("Install %1").arg(package), [process] { process->stop(); });

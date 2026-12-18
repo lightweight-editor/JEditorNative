@@ -62,6 +62,12 @@ struct PluginResult {
 
 QThreadPool* pluginCommandPool();
 PluginResult runRuffFormatter(const QString& root, const QString& file, const QString& text, const std::atomic_bool& cancel);
+/// 內建的 Python 排版程式（都從標準輸入讀、標準輸出寫）：ruff、black、autopep8、yapf
+/// The built-in Python formatters, all stdin to stdout: ruff, black, autopep8 and yapf.
+const QStringList& pythonFormatterTools();
+/// tool 不是 pythonFormatterTools 之一時回傳 MissingProgram / An unknown tool gives MissingProgram.
+PluginResult runPythonFormatter(const QString& tool, const QString& root, const QString& file, const QString& text,
+                                const std::atomic_bool& cancel);
 
 PluginResult executePlugin(const PluginRequest& request, PluginResources& resources, const std::atomic_bool& cancel);
 

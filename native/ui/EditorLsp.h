@@ -48,6 +48,9 @@ public:
     void format();
     /// 用 ruff format 排版（Python 的排版程式可選 ruff 時）/ Format with ruff format (when ruff is the chosen Python formatter).
     void formatWithRuff();
+    /// 用內建的 Python 排版程式之一（ruff、black、autopep8、yapf）/ Format with one of the built-in Python formatters
+    /// (ruff, black, autopep8, yapf).
+    void formatWithTool(const QString& tool);
     void requestSymbols(std::function<void(const QList<SymbolEntry>&)> handler);
     /// 伺服器已就緒且能列出符號 / Whether the server is ready and can list symbols.
     bool canListSymbols() const;

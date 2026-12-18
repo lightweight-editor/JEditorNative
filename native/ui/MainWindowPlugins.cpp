@@ -4,6 +4,7 @@
 #include "core/BackgroundTasks.h"
 #include "core/EditorConfig.h"
 #include "core/FileIndex.h"
+#include "core/PluginExecution.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditorLsp.h"
@@ -158,8 +159,8 @@ void MainWindow::reformatCode() {
         }
         return;
     }
-    if (lsp != nullptr && choice == QStringLiteral("ruff")) {
-        lsp->formatWithRuff();
+    if (lsp != nullptr && editor->languageId() == QLatin1String("python") && pythonFormatterTools().contains(choice)) {
+        lsp->formatWithTool(choice);
         return;
     }
     const auto fallback = [server = QPointer<EditorLsp>(lsp)] {
