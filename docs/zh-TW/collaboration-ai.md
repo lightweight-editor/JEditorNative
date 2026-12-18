@@ -41,6 +41,24 @@ Windows 可能會詢問是否允許 `JEditorShare.exe` 接受連線；請在私�
 **工具 › AI 助理** 可以和 Claude（Opus 5.5）討論你的程式碼。勾選 **附上目前的檔案**，就會把正在編輯的檔案連同問題一起送出；
 按 `Ctrl+Enter` 送出。**新對話** 會重新開始，**停止** 會中斷正在產生的回答。
 
+### 選擇由哪個 AI 回答
+
+面板左下角的清單選擇 AI。選擇會被記住，**以 AI 補完這一行** 也用同一個。
+
+| 選項 | 執行的程式 | 說明 |
+| --- | --- | --- |
+| Claude API（claude-opus-5-5） | `curl.exe` 呼叫 Anthropic API | 預設。需要 Anthropic 帳號（見下方）。支援代理模式。 |
+| Claude Code (claude -p) | `claude -p` | 用你在 Claude Code 的登入。 |
+| Codex CLI (codex exec) | `codex exec --skip-git-repo-check -` | 用你在 Codex 的登入。預設唯讀。 |
+| Gemini CLI (gemini -p) | `gemini -p "…"` | 用你在 Gemini CLI 的登入。 |
+| Antigravity CLI (agy -p) | `agy -p {prompt}` | 先在終端機執行一次 `agy` 登入。 |
+| 自訂指令 | 你輸入的任何命令列 | 給其他從標準輸出回答的工具。 |
+
+命令列工具在專案資料夾執行，使用它自己的帳號與權限設定；編輯器不會傳任何憑證給它。問題連同這次對話先前的問答從
+標準輸入送入；參數含有 `{prompt}` 時則取代該處。**指令…** 可以修改所選工具的命令列，例如加上選擇模型的參數。
+用 npm 安裝的工具（`codex.cmd`、`gemini.cmd`）會經過 `cmd.exe` 執行，所以必須從標準輸入讀問題；編輯器不會把問題放進
+批次檔的參數。代理模式只在 Claude API 提供；命令列工具則依它自己的權限設定修改檔案。
+
 ### 代理模式
 
 勾選 **代理模式**，Claude 就能在整個專案裡處理一項工作：讀取、列出與搜尋檔案，並提出修改或新增檔案。每一次工具呼叫都會列在對話中。

@@ -228,10 +228,10 @@ void MainWindow::showAssistant() {
         panel = new AssistantPanel([this] {
             CodeEditor* editor = currentEditor();
             if (!editor) {
-                return AssistantPanel::Context{};
+                return AssistantPanel::Context{{}, {}, {}, projectRoot_};
             }
             const QString selection = editor->textCursor().selectedText().replace(QChar::ParagraphSeparator, u'\n');
-            return AssistantPanel::Context{editor->filePath(), editor->toPlainText(), selection};
+            return AssistantPanel::Context{editor->filePath(), editor->toPlainText(), selection, projectRoot_};
         }, {}, bottomTabs_);
         bottomTabs_->addTab(panel, tr("AI Assistant"));
         panel->setToolRunner([this](const QString& name, const QJsonObject& input, std::function<void(const QString&, bool)> done) {

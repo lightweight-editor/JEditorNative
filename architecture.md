@@ -175,6 +175,17 @@ prompt, so the cached prefix stays stable. Complete Line with AI sends 8,000 cha
 2,000 after the caret at effort `low`, inserts the answer selected, and discards it when the text
 revision or the caret changed while waiting.
 
+**AI backends.** The panel's backend list (`core/AssistantBackends`, setting `assistant/backend`) is the
+Claude API above or a local command-line tool: `claude -p`, `codex exec --skip-git-repo-check -`,
+`gemini -p`, `agy -p {prompt}` or a custom command line (`assistant/command/<id>`, split with
+`QProcess::splitCommand`). A tool is resolved on absolute `PATH` entries outside the project (`.exe`, then
+`.cmd`/`.bat` for npm installs) and runs in the project folder with no credential from the editor. The
+question goes in on stdin, or replaces `{prompt}` (at most 30,000 characters); a batch file runs through
+`cmd.exe`, so an argument with a cmd metacharacter is refused. Tools keep no conversation, so earlier
+questions and answers are prepended; output is decoded as UTF-8, stripped of ANSI escapes and capped at
+8 MiB. Agent mode stays API-only. Complete Line with AI uses the same backend. `assistant/` keys are not in
+the settings-transfer allowlist, so an imported or synced file cannot choose the program the editor runs.
+
 **Notebook widgets.** The kernel bridge forwards `comm_open`, `comm_msg` and `comm_close` for the
 `jupyter.widget` target as `{"comm": …}` lines, also while the kernel is idle so callbacks after a cell
 are seen, and sends the editor's `comm_msg` back on the shell channel. `NotebookKernel` now reads one
