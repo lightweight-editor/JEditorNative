@@ -155,6 +155,7 @@ add_library(jeditor_syntax STATIC
     syntax/SyntaxNavigation.cpp
     syntax/PythonRelations.cpp
     syntax/PythonEndpoints.cpp
+    syntax/PythonDiagram.cpp
     syntax/SyntaxSelection.cpp
 )
 target_include_directories(jeditor_syntax PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
@@ -247,6 +248,7 @@ add_library(jeditor_ui STATIC
     ui/TodoPanel.cpp
     ui/EndpointsPanel.cpp
     ui/SettingsTransferDialog.cpp
+    ui/DiagramPanel.cpp
     ui/MainWindowNavigation.cpp
     ui/MainWindowProject.cpp
     ui/MainWindowRun.cpp

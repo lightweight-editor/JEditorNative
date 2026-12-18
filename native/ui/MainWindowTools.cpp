@@ -18,6 +18,8 @@
 #include "ui/GitIntegration.h"
 #include "ui/GitLogPanel.h"
 #include "ui/JsonPathPanel.h"
+#include "ui/DiagramPanel.h"
+#include "ui/UsagePanel.h"
 #include "ui/LocalHistoryDialog.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/RunPanel.h"
@@ -180,6 +182,8 @@ void MainWindow::addToolActions() {
         panel->focusQuery();
     });
     jsonPath->setObjectName(QStringLiteral("jsonPathAction"));
+    // PyCharm 的 Show Diagram；第一次使用才建立面板 / PyCharm's Show Diagram. The panel is created on first use.
+    addAction(tools, tr("Show Diagram"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_U), [this] { showDiagram(); });
     addAction(tools, tr("Database"), QKeySequence(), [this] {
         auto* panel = findChild<DatabasePanel*>();
         if (!panel) {
@@ -193,6 +197,28 @@ void MainWindow::addToolActions() {
     if (help != nullptr) {
         addAction(help, tr("Context Help"), QKeySequence(Qt::Key_F1), [this] { contextHelp(); });
     }
+}
+
+void MainWindow::showDiagram() {
+    CodeEditor* editor = currentEditor();
+    const QString path = editor ? editor->filePath() : QString();
+    if (path.isEmpty() || (!path.endsWith(QLatin1String(".py"), Qt::CaseInsensitive)
+                           && !path.endsWith(QLatin1String(".pyi"), Qt::CaseInsensitive))) {
+        statusBar()->showMessage(tr("Open a saved Python file to show its class diagram"), kStatusMessageMs);
+        return;
+    }
+    auto* panel = findChild<DiagramPanel*>();
+    if (!panel) {
+        panel = new DiagramPanel(bottomTabs_);
+        bottomTabs_->addTab(panel, tr("Diagram"));
+        connect(panel, &DiagramPanel::classActivated, this,
+                [this](const QString& file, int line, int column) { openLocation(file, {line, column}); });
+        connect(panel, &DiagramPanel::message, this, [this](const QString& text) {
+            statusBar()->showMessage(text, kStatusMessageMs);
+        });
+    }
+    showBottomPanel(panel);
+    panel->showFor(path, usageBuffers(editors()));
 }
 
 void MainWindow::addRunToolActions(QMenu* runMenu) {

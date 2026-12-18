@@ -1,0 +1,169 @@
+#include "core/LspTypes.h"
+#include "syntax/PythonDiagram.h"
+#include "ui/DiagramPanel.h"
+
+#include <QComboBox>
+#include <QDir>
+#include <QFile>
+#include <QLabel>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+namespace {
+
+using je::ClassDiagram;
+
+void write(const QString& path, const QByteArray& content) {
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(content);
+}
+
+int indexOf(const ClassDiagram& diagram, const QString& name) {
+    for (int i = 0; i < diagram.classes.size(); ++i) {
+        if (diagram.classes.at(i).name == name) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+QStringList edgeNames(const ClassDiagram& diagram) {
+    QStringList edges;
+    for (const auto& [child, parent] : diagram.edges) {
+        edges.append(diagram.classes.at(child).name + " -> " + diagram.classes.at(parent).name);
+    }
+    return edges;
+}
+
+ClassDiagram diagramOf(const QString& path, const QString& text) {
+    std::atomic_bool cancel = false;
+    return je::pythonClassDiagram({path}, {{je::pathKey(path), text}}, cancel);
+}
+
+const char* const kModels = "from django.db import models\n"
+                            "class Base:\n"
+                            "    kind = 'base'\n"
+                            "    size: int\n"
+                            "    def __init__(self, name):\n"
+                            "        self.name = name\n"
+                            "        if name:\n"
+                            "            self.label = name.title()\n"
+                            "    @property\n"
+                            "    def title(self): ...\n"
+                            "    @classmethod\n"
+                            "    def build(cls, *args, **kwargs): ...\n"
+                            "class Mixin: pass\n"
+                            "class Child(Base): pass\n"
+                            "@dataclass\n"
+                            "class Grand(Child, Mixin, metaclass=Meta):\n"
+                            "    class Inner(object): pass\n"
+                            "class Record(models.Model): pass\n"
+                            "def factory():\n"
+                            "    class Hidden: pass\n";
+
+}  // namespace
+
+class TestClassDiagram : public QObject {
+    Q_OBJECT
+
+private slots:
+    void classesMembersAndBasesComeFromTheSource() {
+        const auto diagram = diagramOf("models.py", kModels);
+        QStringList names;
+        for (const auto& entry : diagram.classes) {
+            names.append(entry.name);
+        }
+        QCOMPARE(names, QStringList({"Base", "Mixin", "Child", "Grand", "Grand.Inner", "Record", "models.Model"}));
+        const auto& base = diagram.classes.at(0);
+        QCOMPARE(base.fields, QStringList({"kind", "size", "name", "label"}));
+        QCOMPARE(base.methods, QStringList({"__init__(name)", "title()", "build(*args, **kwargs)"}));
+        QCOMPARE(base.line, 1);
+        QCOMPARE(base.column, 6);
+        QCOMPARE(edgeNames(diagram), QStringList({"Child -> Base", "Grand -> Child", "Grand -> Mixin",
+                                                  "Record -> models.Model"}));
+        QVERIFY(diagram.classes.last().file.isEmpty());
+        QVERIFY(!diagram.limited);
+    }
+
+    void namesakesPreferTheSameFile() {
+        QTemporaryDir dir;
+        write(dir.filePath("a.py"), "class Base: pass\nclass A(Base): pass\n");
+        write(dir.filePath("b.py"), "class Base: pass\nclass B(pkg.Base): pass\n");
+        std::atomic_bool cancel = false;
+        const auto diagram = je::pythonClassDiagram({dir.filePath("a.py"), dir.filePath("b.py")}, {}, cancel);
+        QCOMPARE(diagram.edges.size(), 2);
+        for (const auto& [child, parent] : diagram.edges) {
+            QCOMPARE(diagram.classes.at(child).file, diagram.classes.at(parent).file);
+        }
+        cancel = true;
+        QVERIFY(je::pythonClassDiagram({dir.filePath("a.py")}, {}, cancel).classes.isEmpty());
+    }
+
+    void layersPutParentsAboveAndSurviveCycles() {
+        const auto diagram = diagramOf("models.py", kModels);
+        const auto layers = je::diagramLayers(diagram);
+        QCOMPARE(layers.size(), 3);
+        const auto layerOf = [&layers, &diagram](const QString& name) {
+            for (int i = 0; i < layers.size(); ++i) {
+                if (layers[i].contains(indexOf(diagram, name))) {
+                    return i;
+                }
+            }
+            return -1;
+        };
+        QCOMPARE(layerOf("Base"), 0);
+        QCOMPARE(layerOf("models.Model"), 0);
+        QCOMPARE(layerOf("Child"), 1);
+        QCOMPARE(layerOf("Record"), 1);
+        QCOMPARE(layerOf("Grand"), 2);
+        const auto cycle = diagramOf("cycle.py", "class A(B): pass\nclass B(A): pass\n");
+        QCOMPARE(cycle.edges.size(), 2);
+        int total = 0;
+        for (const auto& row : je::diagramLayers(cycle)) {
+            total += static_cast<int>(row.size());
+        }
+        QCOMPARE(total, 2);
+    }
+
+    void canvasPlacesBoxesAndOpensProjectClasses() {
+        je::DiagramCanvas canvas;
+        auto diagram = diagramOf("models.py", kModels);
+        const int base = indexOf(diagram, "Base");
+        const int child = indexOf(diagram, "Child");
+        const int external = indexOf(diagram, "models.Model");
+        canvas.setDiagram(diagram);
+        canvas.show();
+        QVERIFY(canvas.boxOf(base).bottom() < canvas.boxOf(child).top());
+        for (int i = 0; i < diagram.classes.size(); ++i) {
+            for (int j = i + 1; j < diagram.classes.size(); ++j) {
+                QVERIFY(!canvas.boxOf(i).intersects(canvas.boxOf(j)));
+            }
+        }
+        QSignalSpy opened(&canvas, &je::DiagramCanvas::classActivated);
+        canvas.setZoom(2.0);
+        QTest::mouseDClick(&canvas, Qt::LeftButton, {}, (canvas.boxOf(child).center() * 2).toPoint());
+        QCOMPARE(opened.size(), 1);
+        QCOMPARE(opened.at(0).at(1).toInt(), 13);
+        QTest::mouseDClick(&canvas, Qt::LeftButton, {}, (canvas.boxOf(external).center() * 2).toPoint());
+        QCOMPARE(opened.size(), 1);
+        QVERIFY(!canvas.render().isNull());
+    }
+
+    void panelScopesToTheFileOrItsFolder() {
+        QTemporaryDir dir;
+        write(dir.filePath("one.py"), "class One: pass\n");
+        write(dir.filePath("two.py"), "class Two(One): pass\n");
+        je::DiagramPanel panel;
+        panel.showFor(dir.filePath("two.py"), {});
+        auto* summary = panel.findChild<QLabel*>();
+        QTRY_COMPARE(summary->text(), QString("1 class(es)"));
+        panel.findChild<QComboBox*>()->setCurrentIndex(1);
+        QTRY_COMPARE(summary->text(), QString("2 class(es)"));
+        QVERIFY(panel.canvas()->boxOf(0).bottom() < panel.canvas()->boxOf(1).top());
+    }
+};
+
+QTEST_MAIN(TestClassDiagram)
+#include "test_class_diagram.moc"

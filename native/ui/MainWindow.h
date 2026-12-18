@@ -332,6 +332,7 @@ private:
     void toggleMaximizeToolWindow();
     void executeInPythonConsole();
     void showRemoteHosts();
+    void showDiagram();
     void toggleTemporaryBreakpoint();
     void smartStepInto();
     void viewBreakpoints();
