@@ -22,6 +22,7 @@ add_library(jeditor_core STATIC
     core/NavigationPreview.cpp
     core/Settings.cpp
     core/SettingsTransfer.cpp
+    core/SettingsRepository.cpp
     core/ProcessStats.cpp
     core/ScratchFiles.cpp
     core/ProjectRoot.cpp

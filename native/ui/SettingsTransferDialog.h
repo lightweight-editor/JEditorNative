@@ -26,6 +26,10 @@ public:
     static void exportSettings(QWidget* parent);
     /// 匯入後呼叫 applied，讓主視窗重新套用主題、快捷鍵與範本 / applied lets the window reapply theme, keymap and templates.
     static void importSettings(QWidget* parent, std::function<void()> applied);
+    /// Settings Repository：選擇自己複製的 Git 倉庫，再推送或拉取設定 / Choose a cloned Git repository, then push or pull settings.
+    static void chooseRepository(QWidget* parent);
+    static void pushRepository(QWidget* parent);
+    static void pullRepository(QWidget* parent, std::function<void()> applied);
 
 private:
     QListWidget* list_;

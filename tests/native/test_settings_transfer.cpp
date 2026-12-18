@@ -1,3 +1,5 @@
+#include "core/Settings.h"
+#include "core/SettingsRepository.h"
 #include "core/SettingsTransfer.h"
 
 #include <QDir>
@@ -5,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -18,6 +21,13 @@ void write(const QString& path, const QByteArray& content) {
     QFile file(path);
     QVERIFY(file.open(QIODevice::WriteOnly));
     file.write(content);
+}
+
+bool git(const QString& folder, const QStringList& arguments) {
+    QProcess process;
+    process.setWorkingDirectory(folder);
+    process.start(je::gitExecutable(), arguments);
+    return process.waitForFinished(30000) && process.exitCode() == 0;
 }
 
 QByteArray read(const QString& path) {
@@ -110,6 +120,31 @@ private slots:
         QCOMPARE(target.value("window/state").toString(), QString("kept"));
         QCOMPARE(read(dir.filePath("target/colors/Day.icls")), QByteArray("<scheme/>"));
         QVERIFY(!QFile::exists(dir.filePath("target/snippets.json")));
+    }
+
+    void repositoryPushesAndPullsTheExport() {
+        QTemporaryDir dir;
+        const QString remote = dir.filePath("remote.git");
+        QVERIFY(git(dir.path(), {"init", "--bare", "-b", "main", remote}));
+        for (const QString clone : {"a", "b"}) {
+            QVERIFY(git(dir.path(), {"clone", remote, clone}));
+            QVERIFY(git(dir.filePath(clone), {"config", "user.name", "Settings Test"}));
+            QVERIFY(git(dir.filePath(clone), {"config", "user.email", "settings@example.invalid"}));
+        }
+        QSettings source(dir.filePath("source.ini"), QSettings::IniFormat);
+        source.setValue("keymap/GoToFile", "Ctrl+Alt+G");
+        const QByteArray encoded = je::encodeSettings(je::collectSettings(source, {SettingsCategory::Keymap}));
+        const auto cancelled = std::make_shared<std::atomic_bool>(false);
+        const auto pushed = je::pushSettingsRepository(je::gitExecutable(), dir.filePath("a"), encoded, cancelled);
+        QVERIFY2(pushed.problem == je::SettingsRepositoryResult::Problem::None, qPrintable(pushed.detail));
+        QVERIFY(pushed.committed);
+        QVERIFY(!je::pushSettingsRepository(je::gitExecutable(), dir.filePath("a"), encoded, cancelled).committed);
+        const auto pulled = je::pullSettingsRepository(je::gitExecutable(), dir.filePath("b"), cancelled);
+        QVERIFY2(pulled.bundle, qPrintable(pulled.detail));
+        QCOMPARE(pulled.bundle->values.value("keymap/GoToFile").toString(), QString("Ctrl+Alt+G"));
+        QDir().mkpath(dir.filePath("a/sub"));
+        QVERIFY(je::pushSettingsRepository(je::gitExecutable(), dir.filePath("a/sub"), encoded, cancelled).problem
+                == je::SettingsRepositoryResult::Problem::NotRepository);
     }
 
     void tamperedOrForeignFilesAreRefusedWhole() {

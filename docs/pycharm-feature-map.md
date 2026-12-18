@@ -91,7 +91,9 @@ no debugger, coverage or test runner.
 File › Manage IDE Settings exports and imports appearance, editor, keymap, language server, tool and plugin
 settings with user live templates and color schemes as one JSON file. Each chosen category replaces the
 current one on import. Window layout, projects, interpreters, database connections and commit history are
-never included.
+never included. Settings Repository keeps that file in a Git repository you cloned: Push commits and pushes
+it, Pull fast-forwards and imports it, and git with its credential manager handles sign-in, as in PyCharm's
+Settings Repository plugin.
 
 ## Plugins
 
@@ -107,7 +109,7 @@ three ways:
 
 - QtWebEngine, QtNetwork and QML are not linked (memory). Features that need them are out of scope:
   AI Assistant and Air, Full Line completion (a bundled model), remote development and Gateway, Code With
-  Me, cloud Settings Sync (File › Manage IDE Settings exports a local file instead), the MCP server, issue
+  Me, JetBrains-account Settings Sync (File › Manage IDE Settings syncs through a Git repository instead), the MCP server, issue
   trackers without a command-line client such as Jira and YouTrack, and interactive Jupyter widgets, which
   need a browser engine.
 - Performance Testing is JetBrains' plugin for benchmarking the IDE itself and has no user feature to map.

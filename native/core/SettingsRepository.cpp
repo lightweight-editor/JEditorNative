@@ -1,0 +1,86 @@
+#include "core/SettingsRepository.h"
+
+#include "core/GitWorker.h"
+
+#include <QDir>
+#include <QFile>
+#include <QSaveFile>
+
+namespace je {
+
+namespace {
+
+constexpr int kMaxErrorChars = 400;
+
+GitContext context(const QString& git, const QString& folder, const std::shared_ptr<std::atomic_bool>& cancelled) {
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    // 不在終端機等密碼；需要登入時交給 git 的認證管理員 / Never wait for a terminal password; sign-in goes to git's credential manager.
+    environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+    return {git, folder, QDir(folder).filePath(QStringLiteral(".git")), environment, cancelled};
+}
+
+using Problem = SettingsRepositoryResult::Problem;
+
+SettingsRepositoryResult failure(const GitOutput& output) {
+    const QString message = output.error.isEmpty() ? QString::fromUtf8(output.data).trimmed() : output.error;
+    return {Problem::Git, message.left(kMaxErrorChars)};
+}
+
+// 只接受工作樹的最上層，避免把設定寫進別的倉庫的子資料夾
+// Accept only the top of a work tree, so the settings never land in a subfolder of some other repository.
+bool isRepositoryRoot(const GitContext& git, const QString& folder) {
+    const GitOutput top = runGitWorker(git, {QStringLiteral("rev-parse"), QStringLiteral("--show-toplevel")});
+    return top.ok && QDir::cleanPath(QString::fromUtf8(top.data).trimmed()).compare(QDir::cleanPath(QDir(folder).absolutePath()),
+                                                                                  Qt::CaseInsensitive) == 0;
+}
+
+}  // namespace
+
+SettingsRepositoryResult pushSettingsRepository(const QString& git, const QString& folder, const QByteArray& encoded,
+                                                const std::shared_ptr<std::atomic_bool>& cancelled) {
+    const GitContext repo = context(git, folder, cancelled);
+    if (!isRepositoryRoot(repo, folder)) {
+        return {Problem::NotRepository};
+    }
+    QSaveFile file(QDir(folder).filePath(QLatin1String(kSettingsRepositoryFile)));
+    if (!file.open(QIODevice::WriteOnly) || file.write(encoded) != encoded.size() || !file.commit()) {
+        return {Problem::WriteFailed, file.errorString()};
+    }
+    if (const GitOutput add = runGitWorker(repo, {QStringLiteral("add"), QStringLiteral("--"), QLatin1String(kSettingsRepositoryFile)}); !add.ok) {
+        return failure(add);
+    }
+    const GitOutput staged = runGitWorker(repo, {QStringLiteral("diff"), QStringLiteral("--cached"), QStringLiteral("--quiet")});
+    SettingsRepositoryResult result;
+    if (!staged.ok) {
+        const GitOutput commit = runGitWorker(repo, {QStringLiteral("commit"), QStringLiteral("-m"), QStringLiteral("Update JEditor Native settings"),
+                                                     QStringLiteral("--"), QLatin1String(kSettingsRepositoryFile)});
+        if (!commit.ok) {
+            return failure(commit);
+        }
+        result.committed = true;
+    }
+    const GitOutput push = runGitWorker(repo, {QStringLiteral("push")});
+    return push.ok ? result : failure(push);
+}
+
+SettingsRepositoryResult pullSettingsRepository(const QString& git, const QString& folder,
+                                                const std::shared_ptr<std::atomic_bool>& cancelled) {
+    const GitContext repo = context(git, folder, cancelled);
+    if (!isRepositoryRoot(repo, folder)) {
+        return {Problem::NotRepository};
+    }
+    if (const GitOutput pull = runGitWorker(repo, {QStringLiteral("pull"), QStringLiteral("--ff-only")}); !pull.ok) {
+        return failure(pull);
+    }
+    QFile file(QDir(folder).filePath(QLatin1String(kSettingsRepositoryFile)));
+    if (file.size() > kMaxSettingsExport || !file.open(QIODevice::ReadOnly)) {
+        return {Problem::NoSettingsFile};
+    }
+    auto bundle = decodeSettings(file.read(kMaxSettingsExport + 1));
+    if (!bundle) {
+        return {Problem::InvalidSettings};
+    }
+    return {Problem::None, {}, false, std::move(bundle)};
+}
+
+}  // namespace je

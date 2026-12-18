@@ -81,7 +81,9 @@ count as paths, so f-strings, bytes and concatenations are skipped. Without a kn
 Keys outside it, such as window state, projects, database sources and run interpreters, are never read
 into an export or written by an import. An import is validated as a whole: format, version, categories,
 key and file names, value types and sizes. Workers read the export and write live templates and color
-schemes through QSaveFile. The GUI then replaces the chosen categories' keys.
+schemes through QSaveFile. The GUI then replaces the chosen categories' keys. `core/SettingsRepository`
+writes the same export into a user-cloned Git repository on a worker, commits only when it changed and
+pushes; a pull is fast-forward only. `GIT_TERMINAL_PROMPT=0` keeps git from waiting on a terminal.
 
 **Class diagrams.** `pythonClassDiagram` (`syntax/PythonDiagram`) reads the classes of one file or
 folder on a worker. Unsaved buffers take precedence over disk files. Bases match by their last dotted

@@ -2,6 +2,7 @@
 
 #include "core/BackgroundTasks.h"
 #include "core/Settings.h"
+#include "core/SettingsRepository.h"
 
 #include <QDialogButtonBox>
 #include <QDir>
@@ -24,6 +25,24 @@ namespace je {
 namespace {
 
 constexpr int kCategoryRole = Qt::UserRole + 1;
+constexpr char kRepositoryKey[] = "settingsRepository/folder";
+
+QString repositoryFolder() {
+    return openSettings()->value(kRepositoryKey).toString();
+}
+
+QString problemText(const SettingsRepositoryResult& result) {
+    using Problem = SettingsRepositoryResult::Problem;
+    switch (result.problem) {
+    case Problem::None: return {};
+    case Problem::NotRepository: return SettingsTransferDialog::tr("Choose the top folder of a cloned Git repository.");
+    case Problem::WriteFailed: return SettingsTransferDialog::tr("The settings file could not be written: %1").arg(result.detail);
+    case Problem::NoSettingsFile: return SettingsTransferDialog::tr("The repository has no jeditor-settings.json yet. Push settings first.");
+    case Problem::InvalidSettings: return SettingsTransferDialog::tr("The repository's jeditor-settings.json is damaged or not a JEditor Native export.");
+    case Problem::Git: return SettingsTransferDialog::tr("git failed: %1").arg(result.detail);
+    }
+    return {};
+}
 
 QString fileFilter() {
     return SettingsTransferDialog::tr("JEditor Native settings (*.json)");
@@ -181,6 +200,61 @@ void SettingsTransferDialog::importSettings(QWidget* parent, std::function<void(
                                           bundle->categories, parent);
             if (dialog.exec() == QDialog::Accepted) {
                 applyImport(parent, *bundle, dialog.chosen(), std::move(applied));
+            }
+        });
+}
+
+void SettingsTransferDialog::chooseRepository(QWidget* parent) {
+    const QString folder = QFileDialog::getExistingDirectory(parent, tr("Settings Repository"), repositoryFolder());
+    if (!folder.isEmpty()) {
+        openSettings()->setValue(kRepositoryKey, QDir::cleanPath(folder));
+    }
+}
+
+// 每次都匯出全部類別；倉庫只放一份檔案，git 會記下歷史 / Every push exports all categories into one file; git keeps the history.
+void SettingsTransferDialog::pushRepository(QWidget* parent) {
+    const QString folder = repositoryFolder();
+    if (folder.isEmpty()) {
+        chooseRepository(parent);
+        return;
+    }
+    runInBackground<SettingsRepositoryResult>(
+        parent, tr("Pushing settings…"),
+        [bundle = collectSettings(*openSettings(), allSettingsCategories()), config = configDirectory(), folder,
+         git = gitExecutable()]() mutable {
+            if (!collectSettingsFiles(bundle, config)) {
+                return SettingsRepositoryResult{SettingsRepositoryResult::Problem::WriteFailed, tr("A user file exceeds 1 MiB.")};
+            }
+            return pushSettingsRepository(git, folder, encodeSettings(bundle), std::make_shared<std::atomic_bool>(false));
+        },
+        [parent](const SettingsRepositoryResult& result) {
+            if (result.problem != SettingsRepositoryResult::Problem::None) {
+                QMessageBox::warning(parent, tr("Push Settings"), problemText(result));
+            } else {
+                QMessageBox::information(parent, tr("Push Settings"),
+                                         result.committed ? tr("Settings committed and pushed.") : tr("Settings were already up to date."));
+            }
+        });
+}
+
+void SettingsTransferDialog::pullRepository(QWidget* parent, std::function<void()> applied) {
+    const QString folder = repositoryFolder();
+    if (folder.isEmpty()) {
+        chooseRepository(parent);
+        return;
+    }
+    runInBackground<SettingsRepositoryResult>(
+        parent, tr("Pulling settings…"),
+        [folder, git = gitExecutable()] { return pullSettingsRepository(git, folder, std::make_shared<std::atomic_bool>(false)); },
+        [parent, applied = std::move(applied)](const SettingsRepositoryResult& result) mutable {
+            if (!result.bundle) {
+                QMessageBox::warning(parent, tr("Pull Settings"), problemText(result));
+                return;
+            }
+            SettingsTransferDialog dialog(tr("Pull Settings"), tr("Each chosen category replaces the current settings of that category."),
+                                          result.bundle->categories, parent);
+            if (dialog.exec() == QDialog::Accepted) {
+                applyImport(parent, *result.bundle, dialog.chosen(), std::move(applied));
             }
         });
 }

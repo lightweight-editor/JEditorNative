@@ -329,12 +329,17 @@ void MainWindow::createFileMenu() {
     settingsAction_ = addAction(file, tr("Settings…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this] { showSettings(); });
     QMenu* manage = file->addMenu(tr("Manage IDE Settings"));
     addAction(manage, tr("Export Settings…"), QKeySequence(), [this] { SettingsTransferDialog::exportSettings(this); });
-    addAction(manage, tr("Import Settings…"), QKeySequence(), [this] {
-        SettingsTransferDialog::importSettings(this, [this] {
-            ThemeManager::instance().restoreFromSettings();
-            SnippetLibrary::instance().reload();
-            applyKeymap();
-        });
+    const auto reapply = [this] {
+        ThemeManager::instance().restoreFromSettings();
+        SnippetLibrary::instance().reload();
+        applyKeymap();
+    };
+    addAction(manage, tr("Import Settings…"), QKeySequence(), [this, reapply] { SettingsTransferDialog::importSettings(this, reapply); });
+    manage->addSeparator();
+    addAction(manage, tr("Settings Repository…"), QKeySequence(), [this] { SettingsTransferDialog::chooseRepository(this); });
+    addAction(manage, tr("Push Settings to Repository"), QKeySequence(), [this] { SettingsTransferDialog::pushRepository(this); });
+    addAction(manage, tr("Pull Settings from Repository"), QKeySequence(), [this, reapply] {
+        SettingsTransferDialog::pullRepository(this, reapply);
     });
     addAction(file, tr("Force Refresh"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F5), [this] {
         if (!projectRoot_.isEmpty()) {
