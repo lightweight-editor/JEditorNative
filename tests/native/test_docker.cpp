@@ -283,6 +283,52 @@ private slots:
         QCOMPARE(messages.at(1).at(0).toString(), QString("The Compose stack is down"));
     }
 
+    // 對真的 Docker 守護程式跑一次；只有設定 JEDITOR_TEST_DOCKER=1 才執行，會下載 busybox
+    // One run against a real Docker daemon. It needs JEDITOR_TEST_DOCKER=1 and pulls busybox.
+    void realDockerComposeRoundTrip() {
+        if (qEnvironmentVariable("JEDITOR_TEST_DOCKER") != "1") {
+            QSKIP("Set JEDITOR_TEST_DOCKER=1 to run against the local Docker daemon.");
+        }
+        QTemporaryDir project;
+        QFile file(project.filePath("compose.yaml"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("name: jeditor-docker-test\nservices:\n  probe:\n    image: busybox\n    command: sleep 300\n");
+        file.close();
+        je::DockerPanel panel(QDir::cleanPath(project.path()));
+        QSignalSpy messages(&panel, &je::DockerPanel::message);
+        panel.show();
+        QTRY_VERIFY_WITH_TIMEOUT(button(panel, "Compose Up")->isEnabled(), 60000);
+        button(panel, "Compose Up")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 300000);
+        QCOMPARE(messages.at(0).at(0).toString(), QString("The Compose stack is up"));
+        auto* list = panel.findChild<QTreeWidget*>("dockerContainers");
+        const auto stack = [list]() -> QTreeWidgetItem* {
+            for (int i = 0; i < list->topLevelItemCount(); ++i) {
+                if (list->topLevelItem(i)->text(0) == "jeditor-docker-test") {
+                    return list->topLevelItem(i);
+                }
+            }
+            return nullptr;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(stack() && stack()->childCount() == 1 && button(panel, "Refresh")->isEnabled(), 60000);
+        QCOMPARE(stack()->child(0)->text(2), QString("running"));
+        QTRY_VERIFY_WITH_TIMEOUT(button(panel, "Stop")->isEnabled() || button(panel, "Start")->isEnabled(), 60000);
+        list->setCurrentItem(stack());
+        QTRY_VERIFY_WITH_TIMEOUT(button(panel, "Stop")->isEnabled(), 60000);
+        button(panel, "Stop")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 2, 120000);
+        QCOMPARE(messages.at(1).at(0).toString(), QString("Stopped jeditor-docker-test"));
+        auto* images = panel.findChild<QTreeWidget*>("dockerImages");
+        QTRY_VERIFY_WITH_TIMEOUT(!images->findItems("busybox", Qt::MatchExactly).isEmpty(), 60000);
+        QTRY_VERIFY_WITH_TIMEOUT(button(panel, "Compose Down")->isEnabled(), 60000);
+        button(panel, "Compose Down")->click();
+        QTRY_VERIFY(panel.findChild<QMessageBox*>());
+        panel.findChild<QMessageBox*>()->button(QMessageBox::Yes)->click();
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 3, 120000);
+        QCOMPARE(messages.at(2).at(0).toString(), QString("The Compose stack is down"));
+        QTRY_VERIFY_WITH_TIMEOUT(!stack() && button(panel, "Refresh")->isEnabled(), 60000);
+    }
+
     void missingDockerIsReported() {
         je::DockerPanel panel({}, {QDir::temp().filePath("no-such-docker-program.exe")});
         panel.show();
