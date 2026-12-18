@@ -35,6 +35,16 @@ QJsonArray textOpsToJson(const TextOps& ops);
 /// 格式不對就回傳空值 / Nothing when the JSON is malformed.
 std::optional<TextOps> textOpsFromJson(const QJsonArray& array);
 
+/// 邀請碼：jeshare:<主機>:<連接埠>:<64 個十六進位字元的密鑰>。主機可以是 IPv6，所以從右邊拆。
+/// An invitation: jeshare:<host>:<port>:<64 hex characters of secret>. The host may be IPv6, so it is split from the right.
+struct ShareInvitation {
+    QString host;
+    quint16 port = 0;
+    QByteArray secret;
+};
+QString shareInvitation(const ShareInvitation& invitation);
+std::optional<ShareInvitation> parseShareInvitation(const QString& text);
+
 /// 主持人的文件：依序套用各參與者的操作，回傳轉換後要廣播的版本。
 /// The host's document: applies each participant's operations in order and returns the transformed version to broadcast.
 class SharedHostDocument {

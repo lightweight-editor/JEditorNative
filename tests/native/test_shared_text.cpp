@@ -68,6 +68,25 @@ private slots:
         QVERIFY(!je::textOpsFromJson(QJsonArray{QJsonObject{{"d", 1}, {"n", -2}}}));
     }
 
+    void invitationsRoundTrip() {
+        const QByteArray secret(32, '\x5a');
+        const QString text = je::shareInvitation({"192.168.1.20", 50123, secret});
+        QCOMPARE(text, QString("jeshare:192.168.1.20:50123:") + QString("5a").repeated(32));
+        const auto parsed = je::parseShareInvitation("  " + text + "\n");
+        QVERIFY(parsed);
+        QCOMPARE(parsed->host, QString("192.168.1.20"));
+        QCOMPARE(parsed->port, quint16(50123));
+        QCOMPARE(parsed->secret, secret);
+        const auto ipv6 = je::parseShareInvitation(je::shareInvitation({"fe80::1", 7, secret}));
+        QVERIFY(ipv6 && ipv6->host == "fe80::1" && ipv6->port == 7);
+        QVERIFY(!je::parseShareInvitation("jeshare:host:0:" + QString(64, u'a')));
+        QVERIFY(!je::parseShareInvitation("jeshare:host:70000:" + QString(64, u'a')));
+        QVERIFY(!je::parseShareInvitation("jeshare:host:80:" + QString(63, u'a')));
+        QVERIFY(!je::parseShareInvitation("jeshare:host:80:" + QString(64, u'g')));
+        QVERIFY(!je::parseShareInvitation("jeshare:bad host:80:" + QString(64, u'a')));
+        QVERIFY(!je::parseShareInvitation("http:host:80:" + QString(64, u'a')));
+    }
+
     void randomConcurrentEditingConverges() {
         QRandomGenerator random(20261218);
         for (int round = 0; round < 2000; ++round) {

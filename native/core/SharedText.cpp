@@ -1,6 +1,7 @@
 #include "core/SharedText.h"
 
 #include <QJsonObject>
+#include <QRegularExpression>
 
 #include <algorithm>
 
@@ -117,6 +118,35 @@ std::optional<TextOps> textOpsFromJson(const QJsonArray& array) {
         }
     }
     return ops;
+}
+
+QString shareInvitation(const ShareInvitation& invitation) {
+    return QStringLiteral("jeshare:%1:%2:%3").arg(invitation.host).arg(invitation.port).arg(QString::fromLatin1(invitation.secret.toHex()));
+}
+
+std::optional<ShareInvitation> parseShareInvitation(const QString& text) {
+    constexpr qsizetype kSecretHex = 64;
+    const QString trimmed = text.trimmed();
+    const QString prefix = QStringLiteral("jeshare:");
+    if (!trimmed.startsWith(prefix, Qt::CaseInsensitive)) {
+        return {};
+    }
+    const qsizetype secretAt = trimmed.lastIndexOf(u':');
+    const qsizetype portAt = trimmed.lastIndexOf(u':', secretAt - 1);
+    if (portAt < prefix.size()) {
+        return {};
+    }
+    bool ok = false;
+    const uint port = trimmed.mid(portAt + 1, secretAt - portAt - 1).toUInt(&ok);
+    const QString hex = trimmed.mid(secretAt + 1);
+    const QString host = trimmed.mid(prefix.size(), portAt - prefix.size());
+    static const QRegularExpression hexPattern(QStringLiteral("^[0-9a-fA-F]+$"));
+    static const QRegularExpression hostPattern(QStringLiteral("^[0-9A-Za-z.:\\-]+$"));
+    if (!ok || port == 0 || port > 0xFFFF || hex.size() != kSecretHex || !hexPattern.match(hex).hasMatch()
+        || !hostPattern.match(host).hasMatch()) {
+        return {};
+    }
+    return ShareInvitation{host, static_cast<quint16>(port), QByteArray::fromHex(hex.toLatin1())};
 }
 
 std::optional<TextOps> SharedHostDocument::receive(int site, int base, const TextOps& ops) {

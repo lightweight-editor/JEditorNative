@@ -296,6 +296,8 @@ add_library(jeditor_ui STATIC
     ui/DatabaseDiagram.cpp
     ui/McpBridge.cpp
     ui/MainWindowMcp.cpp
+    ui/MainWindowShare.cpp
+    ui/ShareSession.cpp
     ui/AssistantPanel.cpp
     ui/AiCompletion.cpp
     ui/ToolExport.cpp
@@ -361,6 +363,12 @@ if(WIN32)
         VERBATIM)
 endif()
 install(TARGETS JEditorMcp RUNTIME DESTINATION jeditor_native)
+
+# 共同編輯的網路端：同樣是獨立程式，只在使用者開始或加入工作階段時啟動
+# The network side of shared editing: also a separate program, started only when the user hosts or joins a session.
+add_executable(JEditorShare app/ShareServer.cpp)
+target_link_libraries(JEditorShare PRIVATE jeditor_core Qt6::Network)
+install(TARGETS JEditorShare RUNTIME DESTINATION jeditor_native)
 install(FILES "$<TARGET_FILE:Qt6::Network>" DESTINATION jeditor_native)
 
 if(JEDITOR_BUILD_APP)
@@ -375,7 +383,7 @@ if(JEDITOR_BUILD_PYTHON_MODULE)
     find_package(Python 3.11 REQUIRED COMPONENTS Interpreter Development.SABIModule)
     Python_add_library(_core MODULE USE_SABI 3.11 WITH_SOABI python/module.cpp)
     target_link_libraries(_core PRIVATE jeditor_ui)
-    add_dependencies(_core JEditorDocs JEditorMcp)
+    add_dependencies(_core JEditorDocs JEditorMcp JEditorShare)
     install(TARGETS _core LIBRARY DESTINATION jeditor_native RUNTIME DESTINATION jeditor_native)
     # 把 Qt 的 DLL 與平台外掛放到模組旁邊，讓套件自給自足。用不到的外掛（網路、TLS、圖片格式、
     # SVG 圖示）不帶，它們會連帶拉進 Qt6Network 與 Qt6Svg。樣式外掛要帶：Windows 11 樣式在裡面（約 0.2 MB）。

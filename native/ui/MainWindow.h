@@ -62,6 +62,7 @@ struct IssueTracker;
 struct RemoteHost;
 class DeploymentQueue;
 class McpBridge;
+class ShareSession;
 class NavigationActions;
 class PlotsPanel;
 class ProjectLayout;
@@ -264,6 +265,7 @@ private:
     FileIndex* fileIndex_ = nullptr;
     DeploymentQueue* deployment_ = nullptr;
     McpBridge* mcp_ = nullptr;
+    QPointer<ShareSession> share_;
     /// 本次啟動輸入的議題系統權杖，只在記憶體 / Issue tracker tokens entered this session, in memory only.
     QHash<QString, QString> trackerTokens_;
     /// 目前的工作（情境）與它這段前景時間的計時 / The active task (context) and the clock of its current foreground time.
@@ -371,6 +373,12 @@ private:
     void deployCurrentFile();
     void uploadOnSave(const QString& path);
     void addMcpActions(QMenu* tools);
+    void addShareActions(QMenu* tools);
+    std::optional<QString> askShareName();
+    void shareCurrentFile();
+    void joinShareSession();
+    void openSharedSnapshot(QPointer<ShareSession> session, const QString& fileName, const QString& text);
+    void watchShareSession(ShareSession* session);
     QString mcpProjectPath(const QString& input) const;
     void answerMcpTool(const QString& name, const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
     void answerMcpQuery(const QString& name, const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);

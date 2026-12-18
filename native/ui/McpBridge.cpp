@@ -44,9 +44,9 @@ McpBridge::~McpBridge() {
     stop();
 }
 
-QString McpBridge::helperPath() {
+QString McpBridge::helperPath(const QString& program) {
     for (const QString& folder : {moduleDirectory(), QCoreApplication::applicationDirPath()}) {
-        const QString path = folder + QStringLiteral("/JEditorMcp.exe");
+        const QString path = folder + u'/' + program;
         if (QFileInfo(path).isExecutable()) {
             return path;
         }

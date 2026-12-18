@@ -190,6 +190,7 @@ void MainWindow::addToolActions() {
     addContextActions(tools);
     addDeploymentActions(tools);
     addMcpActions(tools);
+    addShareActions(tools);
     addAction(tools, tr("AI Assistant"), QKeySequence(), [this] { showAssistant(); });
     addAction(tools, tr("Complete Line with AI"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Backslash), [this] {
         auto* completion = findChild<AiCompletion*>();

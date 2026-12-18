@@ -29,7 +29,8 @@ public:
     /// 給 MCP 用戶端的設定（JSON 與 claude mcp add 指令）/ The client configuration: JSON and a claude mcp add command.
     QString clientConfiguration() const;
 
-    static QString helperPath();
+    /// 在編輯器旁找輔助程式 / Find a helper program beside the editor.
+    static QString helperPath(const QString& program = QStringLiteral("JEditorMcp.exe"));
 
 signals:
     void stateChanged();

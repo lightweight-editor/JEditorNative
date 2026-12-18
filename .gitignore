@@ -12,6 +12,7 @@ compilation-report.xml
 /src/jeditor_native/*.dll
 /src/jeditor_native/JEditorDocs.exe
 /src/jeditor_native/JEditorMcp.exe
+/src/jeditor_native/JEditorShare.exe
 /src/jeditor_native/qt_plugins/
 
 # Python

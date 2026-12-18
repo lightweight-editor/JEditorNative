@@ -57,6 +57,11 @@ jeditor_add_test(test_learn jeditor_ui)
 jeditor_add_test(test_assistant jeditor_ui)
 jeditor_add_test(test_shared_text jeditor_core)
 jeditor_add_test(test_secure_channel jeditor_core)
+jeditor_add_test(test_share_session jeditor_ui)
+add_dependencies(test_share_session JEditorShare)
+add_custom_command(TARGET test_share_session POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:JEditorShare>" "$<TARGET_FILE_DIR:test_share_session>"
+    VERBATIM)
 set_tests_properties(test_assistant PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config")
 jeditor_add_test(test_mcp jeditor_ui Qt6::Network)

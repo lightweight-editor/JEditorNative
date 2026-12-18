@@ -14,7 +14,8 @@ option(JEDITOR_BUILD_TESTS "Build the Qt Test suites" ON)
 # 只用 Qt 的基本模組：不載入 QtWebEngine、QML，記憶體才壓得下來
 # Only the base Qt modules: no QtWebEngine or QML, which is what keeps memory low.
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Concurrent)
-# QtNetwork 只給獨立的 JEditorMcp 程式用，編輯器本身不載入 / QtNetwork serves only the separate JEditorMcp program; the editor never loads it.
+# QtNetwork 只給獨立的 JEditorMcp 與 JEditorShare 程式用，編輯器本身不載入
+# QtNetwork serves only the separate JEditorMcp and JEditorShare programs; the editor never loads it.
 find_package(Qt6 6.5 REQUIRED COMPONENTS Network)
 
 include(cmake/Dependencies.cmake)

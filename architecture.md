@@ -130,7 +130,19 @@ action, so a custom keymap or another UI language does not break them. `LearnPan
 actions and advances when the step's action runs from a key, a menu or Find Action. A test checks that
 every step's shortcut is bound in a real window.
 
-**MCP server.** Tools › MCP Server starts `JEditorMcp.exe`, the only program that links QtNetwork. It
+**Code With Me.** Tools › Code With Me shares the current tab through `JEditorShare.exe`, a second helper
+that links QtNetwork, so the editor process still does not load it. The host's helper listens on every
+interface and reports the LAN addresses; the invitation `jeshare:<host>:<port>:<secret>` carries a random
+32-byte secret. Each connection exchanges random salts, derives its key with HMAC-SHA256 and seals every
+frame with AES-256-GCM from Windows CNG, with a per-direction counter as nonce (`core/SecureChannel`), so a
+wrong secret, replay or tampering drops the link before any text is sent. The host keeps the ordered
+history (`SharedHostDocument`) and rebases each guest batch over what came after its base revision; a guest
+keeps one unacknowledged batch and queues the rest (`SharedClientDocument`), and both sides check a shadow
+copy against the editor after every remote edit (`core/SharedText`, `ui/ShareSession`). A guest saves the
+snapshot under the configuration folder's `shared/` and opens it as an ordinary file. Remote edits enter the
+local undo stack.
+
+**MCP server.** Tools › MCP Server starts `JEditorMcp.exe`, a helper that links QtNetwork. It
 listens on 127.0.0.1, answers MCP Streamable HTTP (JSON responses, protocol 2024-11-05 to 2025-11-25),
 requires a bearer token made per session and kept in memory, rejects non-local Origins and accepts only
 Content-Length bodies up to 1 MiB (`core/HttpMessage`, `core/McpProtocol`). `initialize`, `ping` and

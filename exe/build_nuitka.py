@@ -181,7 +181,7 @@ def build(cmake: str, skip_native: bool) -> None:
     copy_qt_plugins()
     copy_stable_abi_dll()
     copy_python_server()
-    for helper in ("JEditorDocs.exe", "JEditorMcp.exe", "Qt6Network.dll"):
+    for helper in ("JEditorDocs.exe", "JEditorMcp.exe", "JEditorShare.exe", "Qt6Network.dll"):
         shutil.copy2(PACKAGE_DIR / helper, DIST_DIR)
     _logger.info("Built %s", DIST_DIR / f"{EXECUTABLE_NAME}.exe")
     check_executable()
