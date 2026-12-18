@@ -133,6 +133,9 @@ cmake --install build --config Release                # puts _core.pyd and Qt in
 .venv\Scripts\python.exe -m pytest                    # Python layer tests
 ```
 
+GitHub Actions runs the same steps on every push to `main` and `dev` and on pull requests
+([`.github/workflows/windows.yml`](.github/workflows/windows.yml)), and uploads the packaged editor.
+
 Qt can be installed without an account with `uvx --from aqtinstall aqt install-qt windows desktop
 6.10.3 win64_msvc2022_64 -O D:\Qt --archives qtbase qtsvg`. Tree-sitter and its Python grammar are
 downloaded by CMake, pinned by version and SHA-256.

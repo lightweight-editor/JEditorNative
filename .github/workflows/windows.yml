@@ -1,0 +1,81 @@
+# Windows 建置：以 aqtinstall 安裝 Qt（含 WebEngine）、CMake 建置、CTest、pytest、ruff、Nuitka 打包與啟動檢查。
+# Windows build: Qt (with WebEngine) through aqtinstall, CMake build, CTest, pytest, ruff, Nuitka packaging and the
+# start-up check. Actions are pinned by commit SHA.
+name: Windows
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.10.3"
+  QT_ARCH: win64_msvc2022_64
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+
+      - name: Python environment
+        run: |
+          uv venv --python 3.12 .venv
+          uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
+
+      - name: Install Qt
+        run: >
+          uvx --from aqtinstall==3.3.0 aqt install-qt windows desktop $env:QT_VERSION $env:QT_ARCH
+          -O "$env:RUNNER_TEMP\Qt" -m qtwebengine qtwebchannel qtpositioning
+
+      # 不用 CMakePresets 的固定產生器：讓 CMake 選執行器上最新的 Visual Studio
+      # The preset's fixed generator is not used: CMake picks the newest Visual Studio on the runner.
+      - name: Configure
+        run: >
+          cmake -S . -B build -A x64
+          -DCMAKE_PREFIX_PATH="$env:RUNNER_TEMP\Qt\$env:QT_VERSION\msvc2022_64"
+          -DPython_EXECUTABLE="$env:GITHUB_WORKSPACE\.venv\Scripts\python.exe"
+          -DCMAKE_INSTALL_PREFIX="$env:GITHUB_WORKSPACE\src"
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: C++ tests
+        run: ctest --test-dir build -C Release --output-on-failure --timeout 600
+
+      - name: Install the module
+        run: cmake --install build --config Release
+
+      - name: Python tests
+        run: .venv\Scripts\python.exe -m pytest
+
+      - name: Lint
+        run: .venv\Scripts\ruff.exe check src exe tests
+
+      - name: Translations complete
+        run: .venv\Scripts\python.exe exe\i18n_strings.py --check
+
+      # 打包後會在真正的 Windows 平台啟動一次並確認正常結束
+      # The package is started once on the real Windows platform and must exit cleanly.
+      - name: Package with Nuitka
+        run: .venv\Scripts\python.exe exe\build_nuitka.py --skip-native
+
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: JEditorNative-windows-x64
+          path: dist/launcher.dist
+          retention-days: 14

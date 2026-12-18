@@ -46,11 +46,13 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 
 - **#4** 〔決定〕之後與 JEditor／PyBreeze 的關係：並存、取代，或讓 PyBreeze 改用這個。遠端倉庫已建立在
   `lightweight-editor/JEditorNative`（私有）。
-- **#5** CI：GitHub Actions 的 Windows 工作流程（以 aqtinstall 安裝 Qt、CMake 建置、CTest、pytest、Nuitka 建置與啟動檢查）。
+- **#5** 〔未確認〕CI：`.github/workflows/windows.yml` 已寫好（windows-2025 執行器、aqtinstall 3.3.0 安裝 Qt 6.10.3 含 WebEngine、
+  CMake 建置、CTest、pytest、ruff、翻譯檢查、Nuitka 打包與啟動檢查、上傳成品；動作都以提交 SHA 固定）。還沒推送，要看第一次
+  在 GitHub 上的執行結果（執行器沒有桌面時，Nuitka 的啟動檢查與需要真實平台的測試可能要調整）。
 - **#12** Linux 與 macOS 的建置（程式碼大致可攜，但 CMakePresets、windeployqt、Nuitka 腳本與 ConPTY 終端機只寫了 Windows）。
 - **#19** 擁有者已同意使用 QtNetwork 與 QtWebEngine（2026-12-18），WebEngine 已用 aqtinstall 裝進 D:\Qt\6.10.3。
   自帶 JavaScript 的 Jupyter 元件已由獨立的 JEditorWidgets 完成；IPython 主控台與變數檢視器、系統匣仍待實作。
-  CI（#5）安裝 Qt 時要加上 qtwebengine、qtwebchannel、qtpositioning 模組，否則不會建出 JEditorWidgets。
+  CI（#5）的工作流程已加上 qtwebengine、qtwebchannel、qtpositioning 模組。
 - **#28** 〔決定〕發佈使用指南網站：`docs/` 已是 just-the-docs 的 Jekyll 網站（英文與繁中），要在倉庫的
   Settings › Pages 選 Deploy from a branch、`main` 的 `/docs` 才會上線。私有倉庫需要付費方案，而且網站是公開的。
   上線後確認導覽、搜尋、截圖與中英互相連結；這台電腦沒有 Ruby，還沒在本機用 Jekyll 建置過。
