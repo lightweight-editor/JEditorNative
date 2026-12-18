@@ -97,6 +97,9 @@ public:
     /// Open a project in this window or a new one, by the setting or by asking, as PyCharm does.
     void requestOpenProject(const QString& root);
     CodeEditor* openFile(const QString& path);
+    /// AI 代理的工具：讀取直接回答，edit_file 與 create_file 先請使用者核准 / Run an AI agent tool: reads answer at
+    /// once, edit_file and create_file ask the user to approve first.
+    void runAgentTool(const QString& name, const QJsonObject& input, std::function<void(const QString&, bool)> done);
     void openLocation(const QString& path, const LspPosition& position);
 
 protected:
@@ -383,6 +386,9 @@ private:
     void reportMirrorOutcome(const MirrorOutcome& outcome);
     void openRemoteTerminal();
     void useRemoteLanguageServer();
+    bool approveAgentEdit(const QString& title, const QString& preview);
+    void editForAgent(const QString& path, const QJsonObject& input, std::function<void(const QString&, bool)> done);
+    void createForAgent(const QString& path, const QString& content, std::function<void(const QString&, bool)> done);
     void enableDeployment(const QString& root, const QString& hostName);
     std::optional<QString> askShareName();
     void shareCurrentFile();

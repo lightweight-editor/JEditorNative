@@ -44,6 +44,17 @@ share it only with people you trust, on a trusted network.
 file you are editing with your question, and press `Ctrl+Enter` to send. **New Chat** starts over and **Stop**
 interrupts an answer.
 
+### Agent mode
+
+Tick **Agent mode** and Claude can work on a task across your project: it reads, lists and searches files, and
+proposes edits and new files. Each tool call is listed in the chat.
+
+- Every change opens a **Review Claude's Change** dialog with the lines removed (`-`) and added (`+`). **Reject** is
+  the default; nothing changes until you press **Apply**.
+- An applied edit goes into the editor as one change you can undo with `Ctrl+Z`. It is not saved until you save.
+- Claude cannot touch hidden files or folders such as `.git` or `.venv`, or anything outside the project.
+- **Stop** ends the task at any point; after 30 rounds of tools Claude stops and you can ask it to continue.
+
 **Tools › Complete Line with AI** (`Alt+Shift+\`) asks Claude to finish the current line. The suggestion is
 inserted and selected: press `End` or an arrow key to keep it, `Ctrl+Z` to remove it, or simply type to replace
 it. If you edit or move the caret while Claude is answering, the suggestion is discarded.

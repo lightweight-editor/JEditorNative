@@ -1,5 +1,6 @@
 #include "ui/AssistantPanel.h"
 
+#include "core/AgentTools.h"
 #include "core/RemoteJobs.h"
 
 #include <QAction>
@@ -31,6 +32,12 @@ const char* const kSystemPrompt =
     "code and project. When the user shares the current file, refer to it by line where that helps. Prefer short, "
     "concrete answers with code blocks the user can paste; say when you are unsure.";
 
+const char* const kAgentPrompt =
+    "\n\nAgent mode is on: you can read, search and edit files in the user's project with the tools. Read a file "
+    "before editing it, make small focused edits with edit_file, and create files only when needed. The user approves "
+    "each edit; when one is declined, ask before trying something else. Finish with a short summary of what changed.";
+constexpr qsizetype kMaxToolResultChars = 200 * 1024;
+
 QString fenced(const QString& text) {
     return QStringLiteral("```\n%1\n```\n").arg(text);
 }
@@ -40,6 +47,7 @@ QString fenced(const QString& text) {
 AssistantPanel::AssistantPanel(std::function<Context()> context, QStringList command, QWidget* parent)
     : QWidget(parent), context_(std::move(context)), command_(std::move(command)), transcript_(new QTextBrowser(this)),
       input_(new QPlainTextEdit(this)), includeFile_(new QCheckBox(tr("Include the current file"), this)),
+      agentMode_(new QCheckBox(tr("Agent mode (Claude can edit files after you approve)"), this)),
       send_(new QPushButton(tr("Send"), this)), stop_(new QPushButton(tr("Stop"), this)), status_(new QLabel(this)),
       renderTimer_(new QTimer(this)) {
     transcript_->setOpenExternalLinks(true);
@@ -50,6 +58,8 @@ AssistantPanel::AssistantPanel(std::function<Context()> context, QStringList com
     auto* newChat = new QPushButton(tr("New Chat"), this);
     auto* bar = new QHBoxLayout;
     bar->addWidget(includeFile_);
+    bar->addWidget(agentMode_);
+    agentMode_->setVisible(false);
     bar->addWidget(status_, 1);
     bar->addWidget(newChat);
     bar->addWidget(stop_);
@@ -103,10 +113,17 @@ AssistantPanel::Credential AssistantPanel::findCredential() {
     return {{}, false, tr("Sign in with ant auth login in a terminal, or set ANTHROPIC_API_KEY, then restart the editor.")};
 }
 
+void AssistantPanel::setToolRunner(ToolRunner runner) {
+    tools_ = std::move(runner);
+    agentMode_->setVisible(static_cast<bool>(tools_));
+}
+
 void AssistantPanel::send(const QString& question) {
-    if (question.trimmed().isEmpty() || process_ || resolving_) {
+    if (question.trimmed().isEmpty() || process_ || resolving_ || runningTools_) {
         return;
     }
+    questionStart_ = history_.size();
+    rounds_ = 0;
     QString prompt;
     const Context context = context_ ? context_() : Context{};
     if (includeFile_->isChecked() && !context.path.isEmpty()) {
@@ -130,29 +147,24 @@ void AssistantPanel::send(const QString& question) {
         resolving_ = false;
         const Credential credential = watcher->result();
         if (!credential.problem.isEmpty()) {
-            markdown_ += QStringLiteral("\n\n> ") + credential.problem;
-            history_.removeLast();
-            status_->clear();
-            render();
-            updateButtons();
+            abandon(credential.problem);
             return;
         }
-        start(credential);
+        credential_ = credential;
+        start();
     });
     watcher->setFuture(QtConcurrent::run(&AssistantPanel::findCredential));
 }
 
-void AssistantPanel::start(const Credential& credential) {
+void AssistantPanel::start() {
+    const Credential& credential = credential_;
     const QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     QStringList program = command_;
     if (program.isEmpty()) {
         program = {trustedClient(QStringLiteral("curl"), environment, {})};
     }
     if (program.first().isEmpty()) {
-        markdown_ += QStringLiteral("\n\n> ") + tr("curl.exe was not found on PATH.");
-        history_.removeLast();
-        render();
-        updateButtons();
+        abandon(tr("curl.exe was not found on PATH."));
         return;
     }
     auto* process = new QProcess(this);
@@ -169,7 +181,9 @@ void AssistantPanel::start(const Credential& credential) {
         }
     });
     process->start(program.first(), program.mid(1) + claudeCurlArguments(credential.bearer));
-    process->write(claudeRequestBody(QString::fromLatin1(kSystemPrompt), history_));
+    const bool agent = tools_ && agentMode_->isChecked();
+    const QString system = QString::fromLatin1(kSystemPrompt) + (agent ? QString::fromLatin1(kAgentPrompt) : QString());
+    process->write(claudeRequestBody(system, history_, QStringLiteral("high"), kClaudeMaxTokens, agent ? agentToolDefinitions() : QJsonArray()));
     process->closeWriteChannel();
     status_->setText(tr("Claude is answering…"));
     updateButtons();
@@ -197,14 +211,82 @@ void AssistantPanel::finished() {
     stream_.finish();
     markdown_ += stream_.takeText();
     if (!stream_.error().isEmpty()) {
-        markdown_ += QStringLiteral("\n\n> ") + stream_.error() + (curlError.isEmpty() ? QString() : u' ' + curlError);
-        history_.removeLast();
-    } else if (stream_.stopReason() == QLatin1String("refusal")) {
-        markdown_ += QStringLiteral("\n\n> ") + tr("Claude declined this request.");
-        history_.removeLast();
-    } else {
-        history_.append({QStringLiteral("assistant"), stream_.content()});
+        abandon(stream_.error() + (curlError.isEmpty() ? QString() : u' ' + curlError));
+        return;
     }
+    if (stream_.stopReason() == QLatin1String("refusal")) {
+        abandon(tr("Claude declined this request."));
+        return;
+    }
+    history_.append({QStringLiteral("assistant"), stream_.content()});
+    // 只有正常要求用工具時才執行；被 max_tokens 截斷的工具呼叫不可信
+    // Tools run only on a tool_use stop; a call cut off by max_tokens cannot be trusted.
+    if (stream_.stopReason() == QLatin1String("tool_use") && tools_ && agentMode_->isChecked()) {
+        runTools();
+        return;
+    }
+    if (stream_.stopReason() == QLatin1String("max_tokens")) {
+        markdown_ += QStringLiteral("\n\n> ") + tr("The answer reached its length limit and was cut off.");
+    }
+    status_->clear();
+    render();
+    updateButtons();
+}
+
+void AssistantPanel::runTools() {
+    pendingCalls_.clear();
+    pendingResults_ = {};
+    for (const QJsonValue& block : history_.last().content) {
+        if (block.toObject().value("type").toString() == QLatin1String("tool_use")) {
+            pendingCalls_.append(block.toObject());
+        }
+    }
+    if (++rounds_ > kMaxAgentRounds) {
+        abandon(tr("Stopped after %1 tool rounds. Ask again to continue.").arg(kMaxAgentRounds));
+        return;
+    }
+    runningTools_ = true;
+    status_->setText(tr("Working…"));
+    updateButtons();
+    runNextTool();
+}
+
+// 一次執行一個工具，編輯的確認對話框才會依序出現 / One tool at a time, so edit approvals appear in order.
+void AssistantPanel::runNextTool() {
+    if (pendingCalls_.isEmpty()) {
+        runningTools_ = false;
+        history_.append({QStringLiteral("user"), pendingResults_});
+        render();
+        start();
+        return;
+    }
+    const QJsonObject call = pendingCalls_.takeFirst();
+    const QString id = call.value("id").toString();
+    const QString name = call.value("name").toString();
+    const QJsonObject input = call.value("input").toObject();
+    const QString problem = stream_.toolInputValid(id) ? validateAgentInput(name, input) : tr("The tool input was incomplete.");
+    const QString target = input.value("path").toString(input.value("query").toString(input.value("filter").toString()));
+    markdown_ += QStringLiteral("\n\n> %1 `%2` %3\n\n").arg(tr("Tool:"), name, target);
+    render();
+    if (!problem.isEmpty()) {
+        pendingResults_.append(agentToolResult(id, problem, true));
+        runNextTool();
+        return;
+    }
+    tools_(name, input, [this, id, generation = generation_](const QString& text, bool isError) {
+        if (generation != generation_ || !runningTools_) {
+            return;
+        }
+        pendingResults_.append(agentToolResult(id, text.left(kMaxToolResultChars), isError));
+        QMetaObject::invokeMethod(this, &AssistantPanel::runNextTool, Qt::QueuedConnection);
+    });
+}
+
+void AssistantPanel::abandon(const QString& note) {
+    markdown_ += QStringLiteral("\n\n> ") + note;
+    history_.resize(std::min(history_.size(), questionStart_));
+    runningTools_ = false;
+    ++generation_;
     status_->clear();
     render();
     updateButtons();
@@ -216,18 +298,15 @@ void AssistantPanel::render() {
 }
 
 void AssistantPanel::stop() {
-    if (!process_) {
+    if (!process_ && !runningTools_) {
         return;
     }
-    QProcess* process = std::exchange(process_, nullptr);
-    process->disconnect(this);
-    process->kill();
-    process->deleteLater();
-    markdown_ += QStringLiteral("\n\n> ") + tr("Stopped.");
-    history_.removeLast();
-    status_->clear();
-    render();
-    updateButtons();
+    if (QProcess* process = std::exchange(process_, nullptr)) {
+        process->disconnect(this);
+        process->kill();
+        process->deleteLater();
+    }
+    abandon(tr("Stopped."));
 }
 
 void AssistantPanel::newChat() {
@@ -238,9 +317,9 @@ void AssistantPanel::newChat() {
 }
 
 void AssistantPanel::updateButtons() {
-    const bool busy = process_ || resolving_;
+    const bool busy = process_ || resolving_ || runningTools_;
     send_->setEnabled(!busy);
-    stop_->setEnabled(process_ != nullptr);
+    stop_->setEnabled(process_ != nullptr || runningTools_);
 }
 
 }  // namespace je

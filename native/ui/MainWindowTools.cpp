@@ -229,6 +229,9 @@ void MainWindow::showAssistant() {
             return AssistantPanel::Context{editor->filePath(), editor->toPlainText(), selection};
         }, {}, bottomTabs_);
         bottomTabs_->addTab(panel, tr("AI Assistant"));
+        panel->setToolRunner([this](const QString& name, const QJsonObject& input, std::function<void(const QString&, bool)> done) {
+            runAgentTool(name, input, std::move(done));
+        });
         connect(panel, &AssistantPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     }
     showBottomPanel(panel);

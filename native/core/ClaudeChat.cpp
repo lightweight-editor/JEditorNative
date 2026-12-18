@@ -16,14 +16,15 @@ QJsonObject parse(const QByteArray& json) {
 
 }  // namespace
 
-QByteArray claudeRequestBody(const QString& system, const QList<ChatTurn>& history, const QString& effort, int maxTokens) {
+QByteArray claudeRequestBody(const QString& system, const QList<ChatTurn>& history, const QString& effort, int maxTokens,
+                             const QJsonArray& tools) {
     QJsonArray messages;
     for (const ChatTurn& turn : history) {
         messages.append(QJsonObject{{"role", turn.role}, {"content", turn.content}});
     }
     // 拒答時由伺服器依類別改用適合的模型重跑，免得自己維護模型清單
     // On a refusal the server reruns on a model chosen by category, so no model list is maintained here.
-    const QJsonObject body{{"model", QLatin1String(kClaudeModel)},
+    QJsonObject body{{"model", QLatin1String(kClaudeModel)},
                            {"max_tokens", maxTokens},
                            {"stream", true},
                            {"system", system},
@@ -31,6 +32,9 @@ QByteArray claudeRequestBody(const QString& system, const QList<ChatTurn>& histo
                            {"output_config", QJsonObject{{"effort", effort}}},
                            {"fallbacks", "default"},
                            {"messages", messages}};
+    if (!tools.isEmpty()) {
+        body.insert("tools", tools);
+    }
     return QJsonDocument(body).toJson(QJsonDocument::Compact);
 }
 
@@ -82,6 +86,8 @@ void ClaudeStream::event(const QByteArray& name, const QJsonObject& data) {
         blocks_.append(data.value("content_block").toObject());
     } else if (type == QLatin1String("content_block_delta")) {
         delta(data);
+    } else if (type == QLatin1String("content_block_stop")) {
+        finishTool(data.value("index").toInt(-1));
     } else if (type == QLatin1String("message_delta")) {
         stopReason_ = data.value("delta").toObject().value("stop_reason").toString(stopReason_);
     } else if (type == QLatin1String("message_stop")) {
@@ -105,9 +111,28 @@ void ClaudeStream::delta(const QJsonObject& data) {
         pendingText_ += text;
     } else if (kind == QLatin1String("thinking_delta")) {
         block.insert("thinking", block.value("thinking").toString() + change.value("thinking").toString());
+    } else if (kind == QLatin1String("input_json_delta")) {
+        partialJson_[index] += change.value("partial_json").toString();
     } else if (kind == QLatin1String("signature_delta")) {
         block.insert("signature", change.value("signature").toString());
     }
+}
+
+// 工具輸入是逐段送來的 JSON；結束時才解析，失敗就記下來不執行
+// A tool's input arrives as JSON fragments, parsed when the block ends; a failure is recorded so the call never runs.
+void ClaudeStream::finishTool(int index) {
+    if (index < 0 || index >= blocks_.size() || blocks_[index].value("type").toString() != QLatin1String("tool_use")) {
+        return;
+    }
+    QJsonObject& block = blocks_[index];
+    const QString json = partialJson_.take(index);
+    QJsonParseError error{};
+    const QJsonDocument parsed = QJsonDocument::fromJson(json.isEmpty() ? QByteArrayLiteral("{}") : json.toUtf8(), &error);
+    if (error.error != QJsonParseError::NoError || !parsed.isObject()) {
+        invalidTools_.insert(block.value("id").toString());
+        return;
+    }
+    block.insert("input", parsed.object());
 }
 
 void ClaudeStream::finish() {
@@ -116,6 +141,10 @@ void ClaudeStream::finish() {
         error_ = body.value("error").toObject().value("message").toString(QStringLiteral("No response from the API."));
     } else if (!complete_ && error_.isEmpty()) {
         error_ = QStringLiteral("The response ended early.");
+    }
+    // 沒收到結束事件的工具呼叫一律視為不完整 / A tool call without its stop event counts as incomplete.
+    for (auto it = partialJson_.cbegin(); it != partialJson_.cend(); ++it) {
+        invalidTools_.insert(blocks_.value(it.key()).value("id").toString());
     }
 }
 

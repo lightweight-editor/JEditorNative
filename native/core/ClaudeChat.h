@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QByteArray>
+#include <QHash>
+#include <QSet>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
@@ -24,8 +26,9 @@ struct ChatTurn {
 /// Messages API 串流請求：claude-opus-5-5、自適應思考（預設）、effort high、自動快取前綴、伺服器端拒答備援。
 /// A streaming Messages API request: claude-opus-5-5, adaptive thinking (the default), effort high, automatic
 /// prefix caching and server-side refusal fallbacks.
+/// tools 不是空的時加入工具定義（代理模式）/ A non-empty tools adds the tool definitions (agent mode).
 QByteArray claudeRequestBody(const QString& system, const QList<ChatTurn>& history, const QString& effort = QStringLiteral("high"),
-                             int maxTokens = kClaudeMaxTokens);
+                             int maxTokens = kClaudeMaxTokens, const QJsonArray& tools = {});
 /// bearer 為真時用 Authorization: Bearer（ant 登入或 ANTHROPIC_AUTH_TOKEN），否則用 x-api-key。
 /// With bearer set, send Authorization: Bearer (an ant sign-in or ANTHROPIC_AUTH_TOKEN); otherwise x-api-key.
 QStringList claudeCurlArguments(bool bearer);
@@ -45,13 +48,19 @@ public:
     QString error() const { return error_; }
     QString stopReason() const { return stopReason_; }
     QJsonArray content() const;
+    /// 工具輸入串流不完整或不是 JSON 物件時為假；這種呼叫不能執行 / False when a tool's streamed input is incomplete or not a
+    /// JSON object; such a call must not run.
+    bool toolInputValid(const QString& toolUseId) const { return !invalidTools_.contains(toolUseId); }
 
 private:
     void event(const QByteArray& name, const QJsonObject& data);
     void delta(const QJsonObject& data);
+    void finishTool(int index);
 
     QByteArray buffer_;
     QList<QJsonObject> blocks_;
+    QHash<int, QString> partialJson_;
+    QSet<QString> invalidTools_;
     QString pendingText_;
     QString error_;
     QString stopReason_;

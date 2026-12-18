@@ -175,6 +175,17 @@ prompt, so the cached prefix stays stable. Complete Line with AI sends 8,000 cha
 2,000 after the caret at effort `low`, inserts the answer selected, and discards it when the text
 revision or the caret changed while waiting.
 
+**AI agent mode.** With Agent mode ticked the request carries five client tools (`core/AgentTools`):
+`read_file`, `list_files` and `search_text` reuse the MCP server's handlers, and `edit_file` (one exact,
+unique replacement) and `create_file` change files. Tools use `eager_input_streaming`; `ClaudeStream`
+assembles each `input_json_delta` and marks a call whose JSON is incomplete or not an object, and every
+input is checked against its schema before it runs. Tools run only on a `tool_use` stop, one at a time,
+and the results go back in one user turn; a loop stops after 30 rounds. `MainWindow::runAgentTool` shows
+each edit in a Review dialog (Reject is the default), applies an approved edit to the editor buffer as one
+undoable change without saving, refuses hidden paths such as `.git` and paths leaving the project through
+a link, and writes new files through `QSaveFile` on a worker. A failure, refusal or Stop truncates the
+history back to the question, so no tool call is left without a result.
+
 **Application icon.** `runApplication` sets an explicit AppUserModelID before any window exists, so
 a `python -m jeditor_native` launch is not grouped under `python.exe` on the taskbar. It then sets
 the window icon from PNG copies of `exe/JEditorNative.ico` (`ui/appicon/`); the release has no

@@ -38,6 +38,13 @@ public:
     void send(const QString& question);
     void newChat();
 
+    /// 代理模式的工具執行者：讀取直接回答，編輯先問使用者。done(文字, 是否錯誤) 可以晚點才呼叫。
+    /// The agent mode's tool runner: reading answers at once, editing asks the user first. done(text, isError) may be
+    /// called later.
+    using ToolRunner = std::function<void(const QString& name, const QJsonObject& input, std::function<void(const QString&, bool)> done)>;
+    /// 設定後才顯示「代理模式」選項 / The Agent mode option appears only once this is set.
+    void setToolRunner(ToolRunner runner);
+
     struct Credential {
         QString value;
         bool bearer = false;
@@ -50,7 +57,10 @@ signals:
     void message(const QString& text);
 
 private:
-    void start(const Credential& credential);
+    void start();
+    void runTools();
+    void runNextTool();
+    void abandon(const QString& note);
     void readStream();
     void finished();
     void render();
@@ -62,12 +72,23 @@ private:
     QTextBrowser* transcript_;
     QPlainTextEdit* input_;
     QCheckBox* includeFile_;
+    QCheckBox* agentMode_;
     QPushButton* send_;
     QPushButton* stop_;
     QLabel* status_;
     QTimer* renderTimer_;
     QPointer<QProcess> process_;
     QList<ChatTurn> history_;
+    ToolRunner tools_;
+    Credential credential_;
+    /// 這次提問開始前的歷史長度；失敗或停止時退回這裡，不留下沒有結果的工具呼叫
+    /// The history length before this question; failure or Stop truncates back to it, so no tool call is left unanswered.
+    qsizetype questionStart_ = 0;
+    int rounds_ = 0;
+    QList<QJsonObject> pendingCalls_;
+    QJsonArray pendingResults_;
+    quint64 generation_ = 0;
+    bool runningTools_ = false;
     ClaudeStream stream_;
     QString markdown_;
     bool resolving_ = false;

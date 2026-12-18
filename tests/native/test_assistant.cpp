@@ -1,8 +1,16 @@
+#include "core/AgentTools.h"
 #include "core/ClaudeChat.h"
 #include "ui/AiCompletion.h"
 #include "ui/AssistantPanel.h"
 #include "ui/CodeEditor.h"
+#include "ui/MainWindow.h"
 
+#include <QApplication>
+#include <QCheckBox>
+#include <QDialog>
+#include <QScopeGuard>
+#include <QTemporaryDir>
+#include <QTimer>
 #include <QJsonDocument>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -95,6 +103,139 @@ private slots:
         cut.feed("event: message_start\ndata: {\"type\":\"message_start\"}\n\n");
         cut.finish();
         QVERIFY(!cut.error().isEmpty());
+    }
+
+    void toolInputsStreamAndValidate() {
+        const QByteArray sse = "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,"
+                               "\"content_block\":{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"read_file\",\"input\":{}}}\n\n"
+                               "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,"
+                               "\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\": \\\"a\"}}\n\n"
+                               "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,"
+                               "\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\".py\\\"}\"}}\n\n"
+                               "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n"
+                               "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,"
+                               "\"content_block\":{\"type\":\"tool_use\",\"id\":\"t2\",\"name\":\"read_file\",\"input\":{}}}\n\n"
+                               "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,"
+                               "\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"pa\"}}\n\n"
+                               "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"}}\n\n"
+                               "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
+        je::ClaudeStream stream;
+        stream.feed(sse);
+        stream.finish();
+        QCOMPARE(stream.content().at(0).toObject().value("input").toObject().value("path").toString(), QString("a.py"));
+        QVERIFY(stream.toolInputValid("t1"));
+        QVERIFY(!stream.toolInputValid("t2"));
+
+        const QJsonArray tools = je::agentToolDefinitions();
+        QStringList names;
+        for (const auto& tool : tools) {
+            names.append(tool.toObject().value("name").toString());
+            QVERIFY(tool.toObject().value("eager_input_streaming").toBool());
+        }
+        QCOMPARE(names, (QStringList{"read_file", "list_files", "search_text", "edit_file", "create_file"}));
+        const QJsonObject body = QJsonDocument::fromJson(je::claudeRequestBody("s", {}, "high", 100, tools)).object();
+        QCOMPARE(body.value("tools").toArray().size(), 5);
+        QVERIFY(!QJsonDocument::fromJson(je::claudeRequestBody("s", {})).object().contains("tools"));
+        QVERIFY(je::validateAgentInput("edit_file", {{"path", "a.py"}, {"old_text", "x"}, {"new_text", "y"}}).isEmpty());
+        QVERIFY(!je::validateAgentInput("edit_file", {{"path", "a.py"}, {"old_text", "x"}}).isEmpty());
+        QVERIFY(!je::validateAgentInput("edit_file", {{"path", 3}, {"old_text", "x"}, {"new_text", "y"}}).isEmpty());
+        QVERIFY(!je::validateAgentInput("read_file", {{"path", "a.py"}, {"extra", "x"}}).isEmpty());
+        QVERIFY(!je::validateAgentInput("delete_everything", {}).isEmpty());
+        QString error;
+        QCOMPARE(*je::applyAgentEdit("a = 1\nb = 2\n", "b = 2", "b = 3", &error), QString("a = 1\nb = 3\n"));
+        QVERIFY(!je::applyAgentEdit("x x", "x", "y", &error));
+        QVERIFY(!je::applyAgentEdit("abc", "zzz", "y", &error));
+    }
+
+    void agentModeRunsToolsAndSendsResultsBack() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !QFile::exists(python)) {
+            QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        // 替身 curl：第一輪要求讀檔，第二輪確認收到工具結果後回答 / A stand-in curl: the first round asks to read a file,
+        // the second answers after checking the tool result arrived.
+        const QString fake = QStringLiteral(
+            "import json, sys\n"
+            "body = json.loads(sys.stdin.read())\n"
+            "def send(e, d): sys.stdout.write('event: %s\\ndata: %s\\n\\n' % (e, json.dumps(d)))\n"
+            "last = body['messages'][-1]['content']\n"
+            "results = [b for b in last if isinstance(b, dict) and b.get('type') == 'tool_result']\n"
+            "if not results:\n"
+            "    send('content_block_start', {'type': 'content_block_start', 'index': 0, 'content_block': {'type': 'tool_use', 'id': 'call1', 'name': 'read_file', 'input': {}}})\n"
+            "    send('content_block_delta', {'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'input_json_delta', 'partial_json': json.dumps({'path': 'main.py'})}})\n"
+            "    send('content_block_stop', {'type': 'content_block_stop', 'index': 0})\n"
+            "    send('message_delta', {'type': 'message_delta', 'delta': {'stop_reason': 'tool_use'}})\n"
+            "else:\n"
+            "    tools = len(body.get('tools', []))\n"
+            "    text = 'got=%s id=%s tools=%d' % (results[0]['content'], results[0]['tool_use_id'], tools)\n"
+            "    send('content_block_start', {'type': 'content_block_start', 'index': 0, 'content_block': {'type': 'text', 'text': ''}})\n"
+            "    send('content_block_delta', {'type': 'content_block_delta', 'index': 0, 'delta': {'type': 'text_delta', 'text': text}})\n"
+            "    send('message_delta', {'type': 'message_delta', 'delta': {'stop_reason': 'end_turn'}})\n"
+            "send('message_stop', {'type': 'message_stop'})\n");
+        qputenv("ANTHROPIC_API_KEY", "test-key");
+        je::AssistantPanel panel([] { return je::AssistantPanel::Context{}; }, {python, "-c", fake});
+        QStringList calls;
+        panel.setToolRunner([&calls](const QString& name, const QJsonObject& input, std::function<void(const QString&, bool)> done) {
+            calls.append(name + ":" + input.value("path").toString());
+            done("print(1)", false);
+        });
+        auto* agent = panel.findChild<QCheckBox*>();
+        for (auto* box : panel.findChildren<QCheckBox*>()) {
+            if (box->text().startsWith("Agent mode")) {
+                agent = box;
+            }
+        }
+        agent->setChecked(true);
+        auto* transcript = panel.findChild<QTextBrowser*>();
+        panel.send("Read main.py");
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("got=print(1) id=call1 tools=5"), 15000);
+        QCOMPARE(calls, QStringList{"read_file:main.py"});
+        QTRY_VERIFY(button(panel, "Send")->isEnabled());
+        qunsetenv("ANTHROPIC_API_KEY");
+    }
+
+    void agentEditsNeedApprovalAndStayInTheProject() {
+        QTemporaryDir project;
+        QFile main(project.filePath("main.py"));
+        QVERIFY(main.open(QIODevice::WriteOnly) && main.write("x = 1\n") > 0);
+        main.close();
+        const QString original = QDir::currentPath();
+        const auto restore = qScopeGuard([original] { QDir::setCurrent(original); });
+        je::MainWindow window;
+        window.openProject(project.path());
+        QString reply;
+        bool failed = false;
+        const auto done = [&reply, &failed](const QString& text, bool error) {
+            reply = text;
+            failed = error;
+        };
+        const auto answer = [](bool apply) {
+            QTimer::singleShot(0, [apply] {
+                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+                QVERIFY(dialog && dialog->objectName() == "agentEditApproval");
+                apply ? dialog->accept() : dialog->reject();
+            });
+        };
+        answer(false);
+        window.runAgentTool("edit_file", {{"path", "main.py"}, {"old_text", "x = 1"}, {"new_text", "x = 2"}}, done);
+        QVERIFY(failed && reply.contains("declined"));
+        answer(true);
+        window.runAgentTool("edit_file", {{"path", "main.py"}, {"old_text", "x = 1"}, {"new_text", "x = 2"}}, done);
+        QVERIFY2(!failed, qPrintable(reply));
+        QVERIFY(window.openFile(project.filePath("main.py"))->toPlainText().startsWith("x = 2"));
+        // 讀取工具看得到還沒存檔的修改 / The read tool sees the unsaved change.
+        window.runAgentTool("read_file", {{"path", "main.py"}}, done);
+        QTRY_VERIFY(reply.contains("x = 2"));
+        for (const auto& path : {".git/hooks/pre-commit", "../outside.py", "C:/Windows/evil.py"}) {
+            window.runAgentTool("create_file", {{"path", path}, {"content", "boom"}}, done);
+            QVERIFY2(failed, path);
+        }
+        answer(true);
+        window.runAgentTool("create_file", {{"path", "pkg/new.py"}, {"content", "y = 3\n"}}, done);
+        QTRY_VERIFY(QFile::exists(project.filePath("pkg/new.py")));
+        QTRY_VERIFY(!failed && reply.startsWith("Created"));
+        window.runAgentTool("create_file", {{"path", "pkg/new.py"}, {"content", "again"}}, done);
+        QVERIFY(failed);
     }
 
     void panelStreamsAnswersAndSendsHistoryBack() {

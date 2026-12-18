@@ -27,6 +27,7 @@ add_library(jeditor_core STATIC
     core/McpProtocol.cpp
     core/ClaudeChat.cpp
     core/SharedText.cpp
+    core/AgentTools.cpp
     core/SecureChannel.cpp
     core/ProcessStats.cpp
     core/ScratchFiles.cpp
@@ -299,6 +300,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowMcp.cpp
     ui/MainWindowShare.cpp
     ui/MainWindowRemoteDev.cpp
+    ui/MainWindowAgent.cpp
     ui/ShareSession.cpp
     ui/AssistantPanel.cpp
     ui/AiCompletion.cpp
