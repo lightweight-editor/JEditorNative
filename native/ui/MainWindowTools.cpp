@@ -19,6 +19,7 @@
 #include "ui/GitLogPanel.h"
 #include "ui/JsonPathPanel.h"
 #include "ui/DiagramPanel.h"
+#include "ui/LearnPanel.h"
 #include "ui/UsagePanel.h"
 #include "ui/LocalHistoryDialog.h"
 #include "ui/QuickOpenDialog.h"
@@ -198,7 +199,21 @@ void MainWindow::addToolActions() {
     addAction(tools, tr("Export to Text File…"), QKeySequence(Qt::ALT | Qt::Key_O), [this] { exportToTextFile(); });
     if (help != nullptr) {
         addAction(help, tr("Context Help"), QKeySequence(Qt::Key_F1), [this] { contextHelp(); });
+        addAction(help, tr("Learn IDE Features"), QKeySequence(), [this] { showLearn(); });
     }
+}
+
+void MainWindow::showLearn() {
+    auto* panel = findChild<LearnPanel*>();
+    if (!panel) {
+        panel = new LearnPanel(bottomTabs_);
+        bottomTabs_->addTab(panel, tr("Learn"));
+        connect(panel, &LearnPanel::practiceReady, this, [this](const QString& path) { openFile(path); });
+        connect(panel, &LearnPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+    }
+    // 所有選單動作，包括外掛指令；Find Action 觸發的也算 / Every menu action, plugin commands included; Find Action counts too.
+    panel->watch(findChildren<QAction*>());
+    showBottomPanel(panel);
 }
 
 void MainWindow::showDiagram() {
