@@ -21,6 +21,9 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Network)
 # WebEngine serves only the separate JEditorWidgets program (Jupyter widgets with their own JavaScript); without it
 # the helper is simply not built.
 find_package(Qt6 6.5 QUIET COMPONENTS WebEngineWidgets WebChannel)
+# Multimedia 只給獨立的 JEditorMedia 用（音訊與影片）；沒裝就不建 / Multimedia serves only the separate JEditorMedia
+# (audio and video); without it the player is not built.
+find_package(Qt6 6.5 QUIET COMPONENTS MultimediaWidgets)
 
 include(cmake/Dependencies.cmake)
 

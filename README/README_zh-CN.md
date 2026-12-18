@@ -73,6 +73,7 @@
 | 远程 | SSH 与 Docker 解释器、远程主机（浏览、传输、运行）、保存时自动上传的部署、远程开发：把 SSH 主机上的项目镜像到本地打开并同步，附远程终端，Python 语言服务器在主机上运行 | 工具 › 远程主机、工具 › 部署、工具 › 远程开发 |
 | Code With Me | 在局域网共享当前标签页，对方用邀请码加入实时协同编辑；以 AES-256-GCM 加密 | 工具 › Code With Me |
 | AI | 与 Claude 讨论当前文件的 AI 助手、用 AI 补全当前行、供 Claude Code 等 AI 客户端使用的本地 MCP 服务器 | 工具 › AI 助手、`Alt+Shift+\`、工具 › MCP 服务器 |
+| 图片与影音 | 图片（PNG、JPEG、GIF、WebP、TIFF、SVG…）在标签页中查看并可缩放；音频与视频（MP3、WAV、FLAC、MP4、MKV、WebM…）在需要时才启动的独立播放器中播放 | 打开文件 |
 | 学习 | 五节交互式课程，实际完成每一步才会继续 | 帮助 › 学习 IDE 功能 |
 | 设置同步 | 把设置导出／导入为一个 JSON 文件，或放在 Git 仓库（设置仓库） | 文件 › 管理 IDE 设置 |
 | 外观 | 界面主题（默认 Feather、Islands Dark，另有 Dark、Darcula、High Contrast、Islands Light、Light、Paper、与操作系统同步）、编辑器配色方案（PyCharm 内置方案、Monokai、GitHub、Solarized；可导入 `.icls`）、Fusion 或 Windows 11 控件样式、UI 缩放、字体、放大缩小；所有尺寸都跟随 UI 字体 | `Alt+Shift+.` / `Alt+Shift+,`（编辑器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |

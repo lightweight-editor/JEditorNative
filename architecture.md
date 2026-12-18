@@ -203,6 +203,15 @@ four most frequent next tokens with Misra–Gries counters, so the model stays u
 200,000 contexts. Completion backs off from three tokens to two, needs a context seen at least twice and a
 next token with at least 40 % of it, stops at the end of the line, and joins tokens with Python spacing.
 
+**Images and media.** `openFile` sends images to `ImageViewer` and audio and video to `MediaPlayerClient`
+before anything is read as text. The viewer decodes with `QImageReader` on a worker, asks the decoder to
+scale anything over 4096 pixels per side instead of decoding it whole, rasterizes SVG at twice its size for
+sharp zoom, and plays GIFs with `QMovie` in `CacheNone` mode; closing the tab frees the image. The editor
+package now ships the image format plugins (SVG bringing Qt6Svg, PDF still excluded), which Qt loads only for
+a matching file. `JEditorMedia` links Qt Multimedia and FFmpeg in its own `media` folder (about 48 MB), starts
+with the first media file, opens one window per file from `{"open": path}` lines and exits when the editor
+closes its input; without it the file goes to the system's default program.
+
 **Settings sync and performance scripts.** Sync Settings Automatically runs `syncSettingsRepository` on a
 worker shortly after start and every ten minutes: it pulls (a remote with no branch counts as empty), hashes
 the local and the repository's settings export and compares both with the hash stored after the last sync.

@@ -64,6 +64,7 @@ struct MirrorOutcome;
 class DeploymentQueue;
 class McpBridge;
 class ShareSession;
+class MediaPlayerClient;
 class LineModel;
 class NavigationActions;
 class PlotsPanel;
@@ -273,6 +274,9 @@ private:
     DeploymentQueue* deployment_ = nullptr;
     McpBridge* mcp_ = nullptr;
     QPointer<ShareSession> share_;
+    MediaPlayerClient* media_ = nullptr;
+    /// 「當文字編輯」時略過圖片檢視 / Skips the image viewer for Edit as Text.
+    bool openingAsText_ = false;
     /// 本機整行補全的模型；第一次使用時才學 / The local line completion model, learned on first use.
     std::shared_ptr<const LineModel> lineModel_;
     QString lineModelRoot_;
@@ -394,6 +398,8 @@ private:
     void openRemoteTerminal();
     void useRemoteLanguageServer();
     void completeLineLocally();
+    void openImage(const QString& path);
+    void openMedia(const QString& path);
     void completeLineWithLocalModel();
     void configureLocalModel();
     void addSettingsSync(QMenu* manage, std::function<void()> reapply);

@@ -73,6 +73,7 @@
 | 遠端 | SSH 與 Docker 直譯器、遠端主機（瀏覽、傳輸、執行）、儲存時自動上傳的部署、遠端開發：把 SSH 主機上的專案鏡像到本機開啟並同步，附遠端終端機，Python 語言伺服器在主機上執行 | 工具 › 遠端主機、工具 › 部署、工具 › 遠端開發 |
 | Code With Me | 在區網分享目前的分頁，對方用邀請碼加入即時共同編輯；以 AES-256-GCM 加密 | 工具 › Code With Me |
 | AI | 與 Claude 討論目前檔案的 AI 助理、以 AI 補完這一行、給 Claude Code 等 AI 用戶端用的本機 MCP 伺服器 | 工具 › AI 助理、`Alt+Shift+\`、工具 › MCP 伺服器 |
+| 圖片與影音 | 圖片（PNG、JPEG、GIF、WebP、TIFF、SVG…）在分頁中檢視並可縮放；音訊與影片（MP3、WAV、FLAC、MP4、MKV、WebM…）在需要時才啟動的獨立播放器中播放 | 開啟檔案 |
 | 學習 | 五堂互動課程，實際做出每一步才會前進 | 說明 › 學習 IDE 功能 |
 | 設定同步 | 把設定匯出／匯入成一個 JSON 檔，或放在 Git 倉庫（設定倉庫） | 檔案 › 管理 IDE 設定 |
 | 外觀 | 介面主題（預設 Feather，另有 Islands Dark、Dark、Darcula、High Contrast、Islands Light、Light、Paper、與作業系統同步）、編輯器配色（PyCharm 內建配色、Monokai、GitHub、Solarized；可匯入 `.icls`）、Fusion 或 Windows 11 元件樣式、介面縮放、字型、放大縮小；所有尺寸都跟著介面字型 | `Alt+Shift+.` / `Alt+Shift+,`（編輯器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |

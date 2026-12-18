@@ -184,10 +184,12 @@ def build(cmake: str, skip_native: bool) -> None:
     for helper in ("JEditorDocs.exe", "JEditorMcp.exe", "JEditorShare.exe", "Qt6Network.dll"):
         shutil.copy2(PACKAGE_DIR / helper, DIST_DIR)
     # 有 WebEngine 時才有 webview 資料夾（Jupyter 的 JavaScript 元件）/ The webview folder exists only with WebEngine.
-    webview = PACKAGE_DIR / "webview"
-    if webview.is_dir():
-        shutil.rmtree(DIST_DIR / "webview", ignore_errors=True)
-        shutil.copytree(webview, DIST_DIR / "webview")
+    # 有 Multimedia 時才有 media 資料夾（音訊與影片播放器）/ The media folder exists only with Qt Multimedia.
+    for folder in ("webview", "media"):
+        source = PACKAGE_DIR / folder
+        if source.is_dir():
+            shutil.rmtree(DIST_DIR / folder, ignore_errors=True)
+            shutil.copytree(source, DIST_DIR / folder)
     _logger.info("Built %s", DIST_DIR / f"{EXECUTABLE_NAME}.exe")
     check_executable()
 

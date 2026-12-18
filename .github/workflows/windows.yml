@@ -39,7 +39,7 @@ jobs:
       - name: Install Qt
         run: >
           uvx --from aqtinstall==3.3.0 aqt install-qt windows desktop $env:QT_VERSION $env:QT_ARCH
-          -O "$env:RUNNER_TEMP\Qt" -m qtwebengine qtwebchannel qtpositioning
+          -O "$env:RUNNER_TEMP\Qt" -m qtwebengine qtwebchannel qtpositioning qtmultimedia qtimageformats
 
       # 不用 CMakePresets 的固定產生器：讓 CMake 選執行器上最新的 Visual Studio
       # The preset's fixed generator is not used: CMake picks the newest Visual Studio on the runner.

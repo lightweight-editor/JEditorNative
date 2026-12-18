@@ -23,7 +23,9 @@
 #include "ui/UsagePanel.h"
 #include "ui/ReplaceJob.h"
 #include "ui/LspManager.h"
+#include "ui/ImageViewer.h"
 #include "ui/MarkdownPane.h"
+#include "ui/MediaPlayerClient.h"
 #include "ui/NotebookWindow.h"
 #include "ui/ProblemsPanel.h"
 #include "ui/AppearanceMenu.h"
@@ -796,6 +798,18 @@ CodeEditor* MainWindow::openFile(const QString& path) {
     for (auto* job : std::as_const(workspaceJobs_)) {
         job->openingFile(info.absoluteFilePath());
     }
+    // 圖片在分頁裡看，音訊與影片交給播放器；都不當成文字開 / Images open in a viewer tab and audio and video in
+    // the player; neither is opened as text.
+    if (!openingAsText_ && ImageViewer::isImageFile(path)) {
+        openImage(info.absoluteFilePath());
+        recentFiles_ = pushRecent(recentFiles_, info.absoluteFilePath(), kRecentLimit);
+        return nullptr;
+    }
+    if (MediaPlayerClient::isMediaFile(path)) {
+        openMedia(info.absoluteFilePath());
+        recentFiles_ = pushRecent(recentFiles_, info.absoluteFilePath(), kRecentLimit);
+        return nullptr;
+    }
     if (info.suffix().compare("ipynb", Qt::CaseInsensitive) == 0) {
         NotebookWindow::open(info.absoluteFilePath(), projectInterpreter());
         recentFiles_ = pushRecent(recentFiles_, info.absoluteFilePath(), kRecentLimit);
@@ -1040,6 +1054,10 @@ void MainWindow::requestCloseTabs(const QList<CodeEditor*>& targets) {
 void MainWindow::closeTab(int index) {
     if (CodeEditor* editor = MarkdownPane::editorIn(tabs_->widget(index))) {
         requestCloseTabs({editor});
+    } else if (auto* viewer = qobject_cast<ImageViewer*>(tabs_->widget(index))) {
+        // 關掉就釋放圖片的記憶體 / Closing releases the image's memory.
+        tabs_->removeTab(index);
+        viewer->deleteLater();
     } else {
         dockToolTab(tabs_->widget(index), true);
     }

@@ -91,6 +91,7 @@ Use `Alt+8` to manage concurrent runs and tests, `F10` to switch between C/C++ h
 | Remote | SSH and Docker interpreters, Remote Hosts (browse, transfer, run), Deployment with upload on save, Remote Development: open an SSH project as a synchronised local mirror with a remote terminal and the Python language server running on the host | Tools › Remote Hosts, Tools › Deployment, Tools › Remote Development |
 | Code With Me | Share the current tab on the LAN; guests join with an invitation and edit live. Encrypted with AES-256-GCM | Tools › Code With Me |
 | AI | AI Assistant chat with Claude about the current file, Complete Line with AI, a local MCP server for AI clients such as Claude Code | Tools › AI Assistant, `Alt+Shift+\`, Tools › MCP Server |
+| Images and media | Images (PNG, JPEG, GIF, WebP, TIFF, SVG…) open in a viewer tab with zoom; audio and video (MP3, WAV, FLAC, MP4, MKV, WebM…) play in a separate player that starts only when needed | Open the file |
 | Learning | Five interactive lessons that advance when you perform each step | Help › Learn IDE Features |
 | Compare | File and folder comparisons in the background, stage text hunks in working diffs, preview and confirm individual or batch copies | File › Compare Files / Compare Folders |
 | Markdown | Live preview: editor only, split or preview only | buttons at the tab's top right |
@@ -112,7 +113,8 @@ Files keep their encoding, BOM and line endings when saved, and are written atom
   and put its executable on `PATH`. The [plugin catalog](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins)
   lists dependencies. An explicit command in **Settings → Languages** takes precedence.
 - Optional: Qt WebEngine for the same Qt version (`aqt install-qt ... -m qtwebengine qtwebchannel qtpositioning`)
-  builds `JEditorWidgets`, the window for notebook widgets with their own JavaScript such as bqplot.
+  builds `JEditorWidgets`, the window for notebook widgets with their own JavaScript such as bqplot; `qtmultimedia`
+  builds `JEditorMedia`, the audio and video player; `qtimageformats` adds WebP, TIFF, TGA and ICNS images.
 - Optional programs on `PATH`: the OpenSSH client for remote work, `docker` for the Docker page, `gh` or `glab` for
   Open Task, and `curl.exe` (part of Windows) with `ant auth login` or `ANTHROPIC_API_KEY` for the AI features.
 - Optional, in the project's interpreter: `debugpy` for debugging, `rope` for refactorings, `coverage`

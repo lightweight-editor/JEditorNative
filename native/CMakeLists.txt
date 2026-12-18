@@ -310,6 +310,9 @@ add_library(jeditor_ui STATIC
     ui/MainWindowPerf.cpp
     ui/PerfRunner.cpp
     ui/LocalModelCompletion.cpp
+    ui/ImageViewer.cpp
+    ui/MediaPlayerClient.cpp
+    ui/MainWindowMedia.cpp
     ui/NotebookWidgetView.cpp
     ui/WidgetHostClient.cpp
     ui/ShareSession.cpp
@@ -416,6 +419,25 @@ if(TARGET Qt6::WebEngineWidgets AND TARGET Qt6::WebChannel)
     ")
 endif()
 
+# 音訊與影片播放器：獨立程式，Qt Multimedia 與 FFmpeg 放在 media 子資料夾，編輯器不載入
+# The audio and video player: a separate program; Qt Multimedia and FFmpeg live in a media subfolder the editor never
+# loads.
+if(TARGET Qt6::MultimediaWidgets)
+    add_executable(JEditorMedia WIN32 app/MediaPlayer.cpp)
+    target_link_libraries(JEditorMedia PRIVATE Qt6::MultimediaWidgets)
+    install(TARGETS JEditorMedia RUNTIME DESTINATION jeditor_native/media)
+    get_target_property(_media_qmake Qt6::qmake IMPORTED_LOCATION)
+    get_filename_component(_media_qt_bin ${_media_qmake} DIRECTORY)
+    install(CODE "
+        execute_process(
+            COMMAND \"${_media_qt_bin}/windeployqt.exe\" --no-translations --no-system-d3d-compiler --no-opengl-sw
+                    --no-compiler-runtime --no-quick-import
+                    --skip-plugin-types generic,iconengines,imageformats,networkinformation,tls
+                    \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/media/$<TARGET_FILE_NAME:JEditorMedia>\"
+            COMMAND_ERROR_IS_FATAL ANY)
+    ")
+endif()
+
 if(JEDITOR_BUILD_APP)
     add_executable(jeditor_app WIN32 app/main.cpp)
     target_link_libraries(jeditor_app PRIVATE jeditor_ui)
@@ -430,11 +452,12 @@ if(JEDITOR_BUILD_PYTHON_MODULE)
     target_link_libraries(_core PRIVATE jeditor_ui)
     add_dependencies(_core JEditorDocs JEditorMcp JEditorShare)
     install(TARGETS _core LIBRARY DESTINATION jeditor_native RUNTIME DESTINATION jeditor_native)
-    # 把 Qt 的 DLL 與平台外掛放到模組旁邊，讓套件自給自足。用不到的外掛（網路、TLS、圖片格式、
-    # SVG 圖示）不帶，它們會連帶拉進 Qt6Network 與 Qt6Svg。樣式外掛要帶：Windows 11 樣式在裡面（約 0.2 MB）。
-    # Put Qt's DLLs and platform plugins next to the module so the package is self-contained. Plugins
-    # the editor never loads (network, TLS, image formats, SVG icons) are left out; they would drag in
-    # Qt6Network and Qt6Svg. The styles plugin ships: it holds the Windows 11 style (about 0.2 MB).
+    # 把 Qt 的 DLL 與平台外掛放到模組旁邊，讓套件自給自足。用不到的外掛（網路、TLS、SVG 圖示、PDF）不帶。圖片格式外掛
+    # （JPEG、GIF、WebP、TIFF、SVG…，SVG 會帶上 Qt6Svg）要帶給圖片檢視，只在開到那種圖時才載入。
+    # 樣式外掛要帶：Windows 11 樣式在裡面（約 0.2 MB）。
+    # Put Qt's DLLs and platform plugins next to the module so the package is self-contained. Plugins the editor never
+    # loads (network, TLS, SVG icons, PDF) are left out. The image format plugins (JPEG, GIF, WebP, TIFF, SVG…, SVG
+    # bringing Qt6Svg) ship for the image viewer and load only when such an image is opened. The styles plugin ships: it holds the Windows 11 style (about 0.2 MB).
     get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
     get_filename_component(_qt_bin ${_qmake} DIRECTORY)
     install(CODE "
@@ -442,7 +465,7 @@ if(JEDITOR_BUILD_PYTHON_MODULE)
         execute_process(
             COMMAND \"${_qt_bin}/windeployqt.exe\" --no-translations --no-system-d3d-compiler
                     --no-opengl-sw --no-compiler-runtime --no-quick-import
-                    --skip-plugin-types generic,iconengines,imageformats,networkinformation,tls
+                    --skip-plugin-types generic,iconengines,networkinformation,tls --exclude-plugins qpdf
                     --plugindir \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/qt_plugins\"
                     --dir \"\${CMAKE_INSTALL_PREFIX}/jeditor_native\"
                     \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/$<TARGET_FILE_NAME:_core>\"

@@ -79,6 +79,16 @@ PascalCase, kebab-case, UPPER_SNAKE_CASE), Base64, URL, HTML and JSON escaping, 
   **Tools › Scratch Files…** lists them.
 - **Macros**: **Edit › Start Macro Recording**, then **Play Back Last Macro**.
 
+## Images, audio and video
+
+- **Images** (PNG, JPEG, GIF, BMP, ICO, WebP, TIFF, TGA, ICNS, SVG and more) open in a viewer tab. Zoom with the
+  toolbar or `Ctrl`+mouse wheel, **Fit** the window or show it at **1:1**. Animated GIFs play. Very large images are
+  reduced to 4096 pixels per side while loading, which keeps memory low; the info line says so. SVG files have an
+  **Edit as Text** button that opens the code.
+- **Audio and video** (MP3, WAV, FLAC, OGG, M4A, AAC, MP4, MOV, MKV, WebM, AVI…) open in a small player window with
+  play/pause, a position bar, time, volume and mute. The player is a separate program that starts with the first
+  media file, so the editor itself never loads the media libraries.
+
 ## Bookmarks
 
 | Action | Keys |
