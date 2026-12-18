@@ -1,0 +1,46 @@
+#pragma once
+
+#include <QHash>
+#include <QJsonObject>
+#include <QString>
+#include <QStringList>
+
+namespace je {
+
+/// Jupyter 互動元件（ipywidgets）的模型，依 comm 協定從核心收到。介面用原生 Qt 元件畫，不需要瀏覽器引擎。
+/// Jupyter interactive widget (ipywidgets) models, received from the kernel over the comm protocol. The interface
+/// draws them with native Qt widgets, so no browser engine is needed.
+struct WidgetModel {
+    QString name;
+    QJsonObject state;
+};
+
+class WidgetStore {
+public:
+    static constexpr int kMaxModels = 5000;
+
+    enum class Change { None, Value, Structure };
+    /// 套用核心的 comm_open、comm_msg 或 comm_close。Structure 表示子元件或輸出改變，需要重建畫面。
+    /// Apply a comm_open, comm_msg or comm_close from the kernel. Structure means children or outputs changed and the
+    /// view needs rebuilding.
+    Change apply(const QString& kind, const QJsonObject& content, QString* modelId);
+
+    const WidgetModel* model(const QString& id) const;
+    void clear() { models_.clear(); }
+    qsizetype size() const { return models_.size(); }
+
+    /// 介面改值時，本地先更新再送出 / Update locally first when the interface changes a value, then send.
+    void setLocal(const QString& id, const QJsonObject& state);
+
+    /// 顯示輸出裡的 widget 模型 ID；不是元件輸出時為空 / The widget model id in a display output; empty otherwise.
+    static QString viewModelId(const QJsonObject& outputData);
+    /// "IPY_MODEL_<id>" 清單轉成 ID / Turn a list of "IPY_MODEL_<id>" references into ids.
+    static QStringList children(const WidgetModel& model);
+    static QJsonObject updateMessage(const QJsonObject& state);
+    static QJsonObject clickMessage();
+
+private:
+    QHash<QString, WidgetModel> models_;
+};
+
+}  // namespace je

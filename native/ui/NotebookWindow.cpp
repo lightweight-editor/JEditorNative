@@ -3,6 +3,7 @@
 #include "core/LspTypes.h"
 #include "ui/CodeEditor.h"
 #include "ui/NotebookOutput.h"
+#include "ui/NotebookWidgetView.h"
 #include "ui/UiMetrics.h"
 
 #include <QAbstractListModel>
@@ -130,6 +131,8 @@ NotebookWindow::NotebookWindow(QString path, QString interpreter)
     });
     connect(&kernel_, &NotebookKernel::failed, this, [this](const QString& message) {
         executing_ = -1;
+        widgets_.clear();
+        widgetView_->showModels({});
         if (phase_ == Phase::Running) {
             setPhase(Phase::Editing, message);
         } else {
@@ -166,6 +169,17 @@ void NotebookWindow::createWorkspace() {
     editor_->setAccessibleName(tr("Cell source"));
     output_ = new NotebookOutput(right);
     output_->setAccessibleName(tr("Cell output"));
+    // 互動元件畫在程式碼與輸出之間；核心的 comm 訊息更新它們 / Interactive widgets sit between the code and the output;
+    // the kernel's comm messages update them.
+    widgetView_ = new NotebookWidgetView(widgets_, [this](const QString& id, const QJsonObject& message) { kernel_.sendComm(id, message); }, right);
+    right->insertWidget(1, widgetView_);
+    connect(&kernel_, &NotebookKernel::commReceived, this, [this](const QString& kind, const QJsonObject& content) {
+        QString id;
+        const auto change = widgets_.apply(kind, content, &id);
+        if (change != WidgetStore::Change::None) {
+            widgetView_->modelChanged(id, change);
+        }
+    });
     right->setChildrenCollapsible(false);
     right->setSizes({scaled(kWindowHeight / 2), scaled(kWindowHeight / 2)});
     workspace->setChildrenCollapsible(false);
@@ -347,9 +361,19 @@ void NotebookWindow::editSource() {
 }
 
 void NotebookWindow::updateOutput() {
-    if (row() >= 0) {
-        output_->display(notebook_.cells.at(row()));
+    if (row() < 0) {
+        return;
     }
+    const NotebookCell& cell = notebook_.cells.at(row());
+    output_->display(cell);
+    QStringList views;
+    for (const QJsonValue& output : cell.outputs()) {
+        const QString id = WidgetStore::viewModelId(output.toObject().value("data").toObject());
+        if (!id.isEmpty() && widgets_.model(id)) {
+            views.append(id);
+        }
+    }
+    widgetView_->showModels(views);
 }
 
 void NotebookWindow::insertCell(NotebookCell::Kind kind) {
@@ -488,6 +512,8 @@ void NotebookWindow::completed(const QJsonArray& outputs, const QJsonValue& coun
 
 void NotebookWindow::stop() {
     kernel_.stop();
+    widgets_.clear();
+    widgetView_->showModels({});
     executing_ = -1;
     setPhase(Phase::Editing, tr("Kernel stopped. Run a cell to start a new session."));
 }

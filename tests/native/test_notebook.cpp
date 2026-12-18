@@ -2,13 +2,19 @@
 #include "core/Notebook.h"
 #include "core/NotebookKernel.h"
 #include "ui/CodeEditor.h"
+#include "core/NotebookWidgets.h"
 #include "ui/NotebookOutput.h"
+#include "ui/NotebookWidgetView.h"
 #include "ui/NotebookWindow.h"
 
 #include <QAction>
 #include <QFile>
 #include <QJsonDocument>
+#include <QComboBox>
+#include <QLabel>
 #include <QListView>
+#include <QPushButton>
+#include <QSlider>
 #include <QSaveFile>
 #include <QStatusBar>
 #include <QTemporaryDir>
@@ -271,6 +277,106 @@ private slots:
         QVERIFY(!kernel.active());
         QTRY_COMPARE_WITH_TIMEOUT(stopped.size(), 1, 10000);
         QVERIFY(errors.isEmpty());
+    }
+
+    void widgetStoreFollowsTheCommProtocol() {
+        je::WidgetStore store;
+        QString id;
+        const auto open = [&store, &id](const QString& comm, const QJsonObject& state) {
+            return store.apply("comm_open", {{"comm_id", comm}, {"target_name", "jupyter.widget"}, {"data", QJsonObject{{"state", state}}}}, &id);
+        };
+        QCOMPARE(open("s", {{"_model_name", "IntSliderModel"}, {"value", 3}, {"min", 0}, {"max", 10}}), je::WidgetStore::Change::Structure);
+        QCOMPARE(open("box", {{"_model_name", "VBoxModel"}, {"children", QJsonArray{"IPY_MODEL_s", "bad"}}}), je::WidgetStore::Change::Structure);
+        QVERIFY(store.apply("comm_open", {{"comm_id", "x"}, {"target_name", "other"}}, &id) == je::WidgetStore::Change::None);
+        QCOMPARE(je::WidgetStore::children(*store.model("box")), QStringList{"s"});
+        const auto update = [&store, &id](const QString& comm, const QString& method, const QJsonObject& state) {
+            return store.apply("comm_msg", {{"comm_id", comm}, {"data", QJsonObject{{"method", method}, {"state", state}}}}, &id);
+        };
+        QCOMPARE(update("s", "update", {{"value", 5}}), je::WidgetStore::Change::Value);
+        QCOMPARE(store.model("s")->state.value("value").toInt(), 5);
+        QCOMPARE(update("s", "echo_update", {{"value", 6}}), je::WidgetStore::Change::None);
+        QCOMPARE(store.model("s")->state.value("value").toInt(), 6);
+        QCOMPARE(update("box", "update", {{"children", QJsonArray{}}}), je::WidgetStore::Change::Structure);
+        QCOMPARE(update("missing", "update", {{"value", 1}}), je::WidgetStore::Change::None);
+        QCOMPARE(store.apply("comm_close", {{"comm_id", "s"}}, &id), je::WidgetStore::Change::Structure);
+        QVERIFY(!store.model("s"));
+        QCOMPARE(je::WidgetStore::viewModelId({{"application/vnd.jupyter.widget-view+json", QJsonObject{{"model_id", "abc"}}}}), QString("abc"));
+        QCOMPARE(je::WidgetStore::clickMessage().value("content").toObject().value("event").toString(), QString("click"));
+    }
+
+    void widgetViewDrawsNativeControlsAndSendsChanges() {
+        je::WidgetStore store;
+        QString id;
+        const auto open = [&store, &id](const QString& comm, const QJsonObject& state) {
+            store.apply("comm_open", {{"comm_id", comm}, {"target_name", "jupyter.widget"}, {"data", QJsonObject{{"state", state}}}}, &id);
+        };
+        open("s", {{"_model_name", "IntSliderModel"}, {"value", 3}, {"min", 0}, {"max", 10}, {"step", 1}, {"description", "n"}});
+        open("l", {{"_model_name", "LabelModel"}, {"value", "x"}});
+        open("d", {{"_model_name", "DropdownModel"}, {"_options_labels", QJsonArray{"a", "b"}}, {"index", 0}});
+        open("b", {{"_model_name", "ButtonModel"}, {"description", "Go"}});
+        open("v", {{"_model_name", "VBoxModel"}, {"children", QJsonArray{"IPY_MODEL_s", "IPY_MODEL_l", "IPY_MODEL_d", "IPY_MODEL_b"}}});
+        QList<std::pair<QString, QJsonObject>> sent;
+        je::NotebookWidgetView view(store, [&sent](const QString& model, const QJsonObject& data) { sent.append({model, data}); });
+        view.showModels({"v"});
+        QVERIFY(!view.isHidden());
+        auto* slider = view.findChild<QSlider*>();
+        QVERIFY(slider);
+        QCOMPARE(slider->value(), 3);
+        slider->setValue(7);
+        QCOMPARE(sent.last().first, QString("s"));
+        QCOMPARE(sent.last().second.value("state").toObject().value("value").toInt(), 7);
+        // 核心改了標籤：只更新那個控制項，滑桿不被重建 / The kernel changes the label: only that control updates.
+        store.apply("comm_msg", {{"comm_id", "l"}, {"data", QJsonObject{{"method", "update"}, {"state", QJsonObject{{"value", "14"}}}}}}, &id);
+        view.modelChanged("l", je::WidgetStore::Change::Value);
+        QCOMPARE(view.findChild<QSlider*>(), slider);
+        bool labelled = false;
+        for (auto* label : view.findChildren<QLabel*>()) {
+            labelled = labelled || label->text() == "14";
+        }
+        QVERIFY(labelled);
+        view.findChild<QComboBox*>()->setCurrentIndex(1);
+        QCOMPARE(sent.last().second.value("state").toObject().value("index").toInt(), 1);
+        for (auto* button : view.findChildren<QPushButton*>()) {
+            if (button->text() == "Go") {
+                button->click();
+            }
+        }
+        QCOMPARE(sent.last().second.value("method").toString(), QString("custom"));
+        view.showModels({});
+        QVERIFY(view.isHidden());
+    }
+
+    void realKernelWidgetsRoundTrip() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_NOTEBOOK_PYTHON");
+        if (python.isEmpty()) {
+            QSKIP("Set JEDITOR_TEST_NOTEBOOK_PYTHON to a Python with jupyter_client, ipykernel and ipywidgets.");
+        }
+        QTemporaryDir dir;
+        je::NotebookKernel kernel;
+        je::WidgetStore store;
+        QSignalSpy results(&kernel, &je::NotebookKernel::completed);
+        connect(&kernel, &je::NotebookKernel::commReceived, &kernel, [&store](const QString& kind, const QJsonObject& content) {
+            QString id;
+            store.apply(kind, content, &id);
+        });
+        QVERIFY(kernel.execute(python, dir.path(),
+                               "import ipywidgets as w\n"
+                               "s = w.IntSlider(value=3, max=10)\n"
+                               "l = w.Label('x')\n"
+                               "s.observe(lambda c: setattr(l, 'value', str(c['new'] * 2)), 'value')\n"
+                               "w.VBox([s, l])"));
+        QTRY_VERIFY_WITH_TIMEOUT(!results.isEmpty(), 60000);
+        QString box;
+        for (const auto& output : results.first().at(0).toJsonArray()) {
+            box = je::WidgetStore::viewModelId(output.toObject().value("data").toObject());
+        }
+        QVERIFY2(store.model(box), "ipywidgets is not installed in JEDITOR_TEST_NOTEBOOK_PYTHON");
+        const QStringList children = je::WidgetStore::children(*store.model(box));
+        QCOMPARE(children.size(), 2);
+        QVERIFY(kernel.sendComm(children.first(), je::WidgetStore::updateMessage({{"value", 7}})));
+        QTRY_COMPARE_WITH_TIMEOUT(store.model(children.last())->state.value("value").toString(), QString("14"), 15000);
+        QCOMPARE(store.model(children.first())->state.value("value").toInt(), 7);
+        kernel.stop();
     }
 
 private:

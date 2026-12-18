@@ -31,6 +31,7 @@ import threading
 MAX_BYTES = 2 * 1024 * 1024
 MAX_OUTPUTS = 256
 MAX_INPUT = 64 * 1024
+COMM_KINDS = {"comm_open", "comm_msg", "comm_close"}
 shutdown = threading.Event()
 inbox = queue.Queue()
 
@@ -52,6 +53,29 @@ def listen():
                 del packet[:end + 1]
     finally:
         shutdown.set()
+
+
+def forward_comm(kind, content):
+    # Interactive widgets: hand the comm message to the editor, which draws native controls.
+    packet = {"kind": kind, "content": {key: content.get(key) for key in ("comm_id", "target_name", "data")}}
+    if len(json.dumps(packet, default=str)) <= MAX_BYTES:
+        respond({"comm": packet})
+
+
+def send_comm(client, request):
+    content = {"comm_id": str(request.get("comm_id", "")), "data": request.get("data", {})}
+    client.shell_channel.send(client.session.msg("comm_msg", content))
+
+
+def drain_comms(client):
+    # Widget callbacks run after the cell finished; their updates arrive while the kernel is idle.
+    while True:
+        try:
+            msg = client.get_iopub_msg(timeout=0)
+        except queue.Empty:
+            return
+        if msg["msg_type"] in COMM_KINDS:
+            forward_comm(msg["msg_type"], msg["content"])
 
 
 def output_record(kind, content):
@@ -110,6 +134,9 @@ def execute(manager, client, source):
         kind, content = msg["msg_type"], msg["content"]
         if kind == "status" and content.get("execution_state") == "idle":
             break
+        if kind in COMM_KINDS:
+            forward_comm(kind, content)
+            continue
         record = output_record(kind, content)
         if kind == "clear_output" and content.get("wait"):
             clear_pending = True
@@ -158,8 +185,13 @@ def run():
             except queue.Empty:
                 if not manager.is_alive():
                     raise RuntimeError("Jupyter kernel exited")
+                drain_comms(client)
                 continue
-            execute(manager, client, request["source"])
+            if "comm" in request:
+                send_comm(client, request["comm"])
+                drain_comms(client)
+            elif "source" in request:
+                execute(manager, client, request["source"])
     finally:
         client.stop_channels()
         manager.shutdown_kernel(now=True)
@@ -220,6 +252,7 @@ void NotebookKernel::start(const QString& interpreter, const QString& folder) {
 
 void NotebookKernel::stop() {
     busy_ = false;
+    decoding_ = false;
     buffer_.clear();
     if (!process_) {
         return;
@@ -247,28 +280,45 @@ void NotebookKernel::stop() {
 
 void NotebookKernel::readOutput() {
     buffer_ += process_->readAllStandardOutput();
-    if (buffer_.size() > kMaxPacketBytes) {
-        fail(tr("The kernel response exceeded the output limit."));
-        return;
-    }
-    if (!buffer_.endsWith('\n')) {
-        return;
-    }
-    replyBytes_ = static_cast<int>(buffer_.size());
-    auto data = std::move(buffer_);
-    buffer_.clear();
-    if (data.size() <= kInlineBytes) {
-        accept(decode(data));
-        return;
-    }
-    auto* watcher = new QFutureWatcher<QJsonObject>(this);
-    connect(watcher, &QFutureWatcher<QJsonObject>::finished, this, [this, watcher, owner = QPointer<QProcess>(process_)] {
-        watcher->deleteLater();
-        if (owner && owner == process_) {
-            accept(watcher->result());
+    drainLines();
+}
+
+// 一行一個封包（元件的 comm 訊息常常一次來好幾行）。大的封包在工作執行緒解析，解析時後面的行先等著，維持順序。
+// One packet per line; widget comm messages often arrive several at once. A large packet is parsed on a worker and
+// the lines after it wait, keeping the order.
+void NotebookKernel::drainLines() {
+    qsizetype end = -1;
+    while (process_ && !decoding_ && (end = buffer_.indexOf('\n')) >= 0) {
+        QByteArray line = buffer_.left(end + 1);
+        buffer_.remove(0, end + 1);
+        replyBytes_ = static_cast<int>(line.size());
+        if (line.size() <= kInlineBytes) {
+            accept(decode(line));
+            continue;
         }
-    });
-    watcher->setFuture(QtConcurrent::run(decode, std::move(data)));
+        decoding_ = true;
+        auto* watcher = new QFutureWatcher<QJsonObject>(this);
+        connect(watcher, &QFutureWatcher<QJsonObject>::finished, this, [this, watcher, owner = QPointer<QProcess>(process_)] {
+            watcher->deleteLater();
+            decoding_ = false;
+            if (owner && owner == process_) {
+                accept(watcher->result());
+                drainLines();
+            }
+        });
+        watcher->setFuture(QtConcurrent::run(decode, std::move(line)));
+    }
+    if (process_ && buffer_.size() > kMaxPacketBytes) {
+        fail(tr("The kernel response exceeded the output limit."));
+    }
+}
+
+bool NotebookKernel::sendComm(const QString& commId, const QJsonObject& data) {
+    if (!process_) {
+        return false;
+    }
+    const auto line = QJsonDocument(QJsonObject{{"comm", QJsonObject{{"comm_id", commId}, {"data", data}}}}).toJson(QJsonDocument::Compact) + '\n';
+    return process_->write(line) == line.size();
 }
 
 bool NotebookKernel::provideInput(const QString& text) {
@@ -280,6 +330,11 @@ bool NotebookKernel::provideInput(const QString& text) {
 }
 
 void NotebookKernel::accept(const QJsonObject& packet) {
+    if (packet.value("comm").isObject()) {
+        const QJsonObject comm = packet.value("comm").toObject();
+        emit commReceived(comm.value("kind").toString(), comm.value("content").toObject());
+        return;
+    }
     if (busy_ && packet.value("input").isObject()) {
         const QJsonObject request = packet.value("input").toObject();
         emit inputRequested(request.value("prompt").toString(), request.value("password").toBool());

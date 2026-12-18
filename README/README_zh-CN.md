@@ -65,7 +65,7 @@
 | 项目 | 欢迎屏幕、新建项目（含 `.venv` 与 `git init`）、项目树：新建／重命名／删除（移到回收站）、已排除的目录、`.gitignore`、在终端或资源管理器中打开；每个项目独立的会话；在此窗口或新窗口中打开项目 | `Alt+1`、`Alt+0`、`Alt+7`、`Alt+2`、`Ctrl+Shift+F12`、`F12`、`Shift+F12`、`Ctrl+Alt+]` / `[` |
 | Python | 每个项目独立的解释器、创建 `.venv`、安装／升级／卸载软件包（pip 或 uv）；找不到 Python 时可选择版本下载（uv、winget，或校验固定 SHA-256 的 python.org 安装程序；仅为当前用户安装，无需管理员权限） | 设置 › Python 解释器 |
 | Markdown | 实时预览：仅编辑器、拆分或仅预览 | 标签页右上角的按钮 |
-| Notebook | 新建或打开 nbformat 4 笔记本、编辑代码与 Markdown 单元格、在常驻的 Python 内核中运行单个或全部单元格；显示文本、PNG 与 DataFrame 等静态 HTML 输出，单元格中的 `input()` 会弹出输入框 | 文件 › 新建 Jupyter 笔记本、`Ctrl+Enter`、`Shift+Enter` |
+| Notebook | 新建或打开 nbformat 4 笔记本、编辑代码与 Markdown 单元格、在常驻的 Python 内核中运行单个或全部单元格；显示文本、PNG 与 DataFrame 等静态 HTML 输出，单元格中的 `input()` 会弹出输入框；ipywidgets（滑块、下拉菜单、按钮…）以原生控件显示 | 文件 › 新建 Jupyter 笔记本、`Ctrl+Enter`、`Shift+Enter` |
 | 数据库 | SQLite 或 PostgreSQL、独立的查询标签页、结构与数据预览、导出 CSV、实体关系图；写入前必须确认 | 工具 › 数据库、`Ctrl+Enter` |
 | 服务与 Docker | 运行中的配置；Docker 容器按 Compose 项目分组（启动、停止、重启、日志）、Compose Up／Down、镜像、卷与网络 | `Alt+8` |
 | 图表与视图 | UML 类图与模块导入图、Endpoints（Flask、FastAPI、Django 路由）、CSV 图表、JSONPath、cProfile 性能分析与基准测试 | `Ctrl+Alt+Shift+U`、视图 › 端点、工具、运行 › 分析性能 |

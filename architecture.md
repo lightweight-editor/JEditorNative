@@ -175,6 +175,17 @@ prompt, so the cached prefix stays stable. Complete Line with AI sends 8,000 cha
 2,000 after the caret at effort `low`, inserts the answer selected, and discards it when the text
 revision or the caret changed while waiting.
 
+**Notebook widgets.** The kernel bridge forwards `comm_open`, `comm_msg` and `comm_close` for the
+`jupyter.widget` target as `{"comm": …}` lines, also while the kernel is idle so callbacks after a cell
+are seen, and sends the editor's `comm_msg` back on the shell channel. `NotebookKernel` now reads one
+packet per line and keeps their order when a large one is parsed on a worker. `core/NotebookWidgets`
+keeps the models: `update` changes values or, for `children` and `outputs`, the structure, and
+`echo_update` (the kernel confirming our own change) is stored without redrawing, so a slider being
+dragged is not rebuilt. `ui/NotebookWidgetView` draws the views found in the current cell's
+`application/vnd.jupyter.widget-view+json` outputs with native controls, refreshes a single control on a
+value change, and sends user changes as `update` and button clicks as `custom` click events. HTML widgets
+show text only. Widgets with their own JavaScript show their model name.
+
 **AI agent mode.** With Agent mode ticked the request carries five client tools (`core/AgentTools`):
 `read_file`, `list_files` and `search_text` reuse the MCP server's handlers, and `edit_file` (one exact,
 unique replacement) and `create_file` change files. Tools use `eager_input_streaming`; `ClaudeStream`

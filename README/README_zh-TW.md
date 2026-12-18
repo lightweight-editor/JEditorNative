@@ -65,7 +65,7 @@
 | 專案 | 歡迎畫面、新增專案（含 `.venv` 與 `git init`）、專案樹：新增／重新命名／刪除（移至資源回收筒）、排除的目錄、`.gitignore`、在終端機或檔案總管中開啟；每個專案各自的工作階段；在此視窗或新視窗開啟專案 | `Alt+1`、`Alt+0`、`Alt+7`、`Alt+2`、`Ctrl+Shift+F12`、`F12`、`Shift+F12`、`Ctrl+Alt+]` / `[` |
 | Python | 每個專案各自的直譯器、建立 `.venv`、安裝／升級／解除安裝套件（pip 或 uv）；找不到 Python 時可選版本下載（uv、winget，或比對固定 SHA-256 的 python.org 安裝程式；只裝給目前使用者，不需系統管理員權限） | 設定 › Python 直譯器 |
 | Markdown | 即時預覽：僅編輯器、分割或僅預覽 | 分頁右上角的按鈕 |
-| Notebook | 建立或開啟 nbformat 4 筆記本、編輯程式碼與 Markdown 儲存格、在常駐的 Python 核心執行單一或全部儲存格；顯示文字、PNG 與 DataFrame 等靜態 HTML 輸出，儲存格的 `input()` 會跳出輸入框 | 檔案 › 新增 Jupyter 筆記本、`Ctrl+Enter`、`Shift+Enter` |
+| Notebook | 建立或開啟 nbformat 4 筆記本、編輯程式碼與 Markdown 儲存格、在常駐的 Python 核心執行單一或全部儲存格；顯示文字、PNG 與 DataFrame 等靜態 HTML 輸出，儲存格的 `input()` 會跳出輸入框；ipywidgets（滑桿、下拉選單、按鈕…）以原生控制項顯示 | 檔案 › 新增 Jupyter 筆記本、`Ctrl+Enter`、`Shift+Enter` |
 | 資料庫 | SQLite 或 PostgreSQL、獨立的查詢分頁、結構與資料預覽、匯出 CSV、實體關聯圖；寫入前一律確認 | 工具 › 資料庫、`Ctrl+Enter` |
 | 服務與 Docker | 執行中的組態；Docker 容器依 Compose 專案分組（啟動、停止、重新啟動、記錄）、Compose Up／Down、映像、磁碟區與網路 | `Alt+8` |
 | 圖表與檢視 | UML 類別圖與模組匯入圖、Endpoints（Flask、FastAPI、Django 路由）、CSV 圖表、JSONPath、cProfile 效能分析與基準測試 | `Ctrl+Alt+Shift+U`、檢視 › 端點、工具、執行 › 分析效能 |

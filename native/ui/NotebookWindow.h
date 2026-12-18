@@ -2,6 +2,7 @@
 
 #include "core/Notebook.h"
 #include "core/NotebookKernel.h"
+#include "core/NotebookWidgets.h"
 
 #include <QMainWindow>
 
@@ -16,6 +17,7 @@ namespace je {
 class CodeEditor;
 class NotebookListModel;
 class NotebookOutput;
+class NotebookWidgetView;
 
 /// 同時只建立一個儲存格編輯器，未選取的儲存格只有資料。
 /// One reusable cell editor per notebook. Inactive cells need no editor widgets.
@@ -80,6 +82,8 @@ private:
     QListView* cells_ = nullptr;
     CodeEditor* editor_ = nullptr;
     NotebookOutput* output_ = nullptr;
+    WidgetStore widgets_;
+    NotebookWidgetView* widgetView_ = nullptr;
     QTimer* preview_ = nullptr;
     QToolBar* cellBar_ = nullptr;
     QAction* save_ = nullptr;

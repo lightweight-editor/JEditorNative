@@ -20,10 +20,14 @@ public:
     bool execute(const QString& interpreter, const QString& folder, const QString& source);
     /// 回覆儲存格裡 input() 的提示 / Answer the prompt of an input() call in the running cell.
     bool provideInput(const QString& text);
+    /// 把互動元件的變更送給核心 / Send an interactive widget's change to the kernel.
+    bool sendComm(const QString& commId, const QJsonObject& data);
     void stop();
 
 signals:
     void inputRequested(const QString& prompt, bool password);
+    /// 核心的 comm_open、comm_msg、comm_close（互動元件）/ A comm_open, comm_msg or comm_close from the kernel (widgets).
+    void commReceived(const QString& kind, const QJsonObject& content);
     void completed(const QJsonArray& outputs, const QJsonValue& executionCount, bool ok);
     void failed(const QString& error);
     void shutdownFinished();
@@ -31,12 +35,14 @@ signals:
 private:
     void start(const QString& interpreter, const QString& folder);
     void readOutput();
+    void drainLines();
     void accept(const QJsonObject& packet);
     void fail(const QString& message);
 
     QProcess* process_ = nullptr;
     QByteArray buffer_;
     bool busy_ = false;
+    bool decoding_ = false;
     int replyBytes_ = 0;
 };
 

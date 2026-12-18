@@ -20,6 +20,9 @@ nav_order: 9
   `jupyter_client` 與 `ipykernel`。
 - 輸出可以顯示文字、PNG 圖片，以及 HTML（例如 pandas DataFrame）的靜態表格（絕不會載入腳本與外部資源）。
   `input()` 與 `getpass()` 會開啟輸入框。
+- ipywidgets 的 **互動元件** 會以原生控制項顯示在輸出上方：滑桿、進度條、文字與數字欄位、核取方塊、切換按鈕、下拉選單與
+  選項按鈕、按鈕、標籤、HTML（以文字顯示）、HBox／VBox 與 Output。拖動滑桿或按下按鈕會執行核心裡的 observe 與
+  回呼，和 JupyterLab 一樣。需要自己 JavaScript 的元件（例如互動式圖表或地圖）只會顯示名稱。
 - 開啟筆記本時絕不會執行其中的程式碼。
 
 ## 資料庫

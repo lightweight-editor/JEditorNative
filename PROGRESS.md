@@ -40,7 +40,7 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   外掛設定頁安裝外掛、實際載入 Tree-sitter 文法 DLL 的外掛。
 - **#27** 第三輪功能：結構面板在大型檔案的捲動與跟隨游標、工作列與標題列的程式圖示（含 `python -m` 啟動）、
   Endpoints 雙擊跳轉、類別圖與模組匯入圖的版面與縮放及另存 PNG、匯出後在另一台電腦匯入設定、Services 的 Docker 分頁的版面與操作手感（真的 Docker 已用
-  `JEDITOR_TEST_DOCKER=1` 自動驗證 Compose Up／停止／Down）、Tasks & Contexts 的快捷鍵與 Open Task（真的 Jira／YouTrack 伺服器、gh 已登入且有指派議題的倉庫）、Deployment 對真的 SSH 主機上傳與儲存時自動上傳（Docker 容器已自動驗證）、Notebook 的 DataFrame 表格與 `input()`／`getpass()` 對話框、Learn IDE Features 的課程進度、MCP 伺服器接上真的 AI 用戶端（例如 Claude Code）、AI Assistant 以真的帳號（ant auth login 或 API 金鑰）對話、資料庫的實體關聯圖、Settings Repository 對真的遠端推送與拉取（含認證管理員）、Code With Me 在兩台電腦之間共同編輯（Windows 防火牆的允許提示、對方的中文輸入法、大段貼上）、AI 助理代理模式以真的帳號完成一項多步驟修改、Remote Development 對真的 SSH 主機開啟專案、同步、儲存上傳、遠端終端機與遠端語言伺服器（只用假的 ssh 與本機 Python 轉接測試過）。
+  `JEDITOR_TEST_DOCKER=1` 自動驗證 Compose Up／停止／Down）、Tasks & Contexts 的快捷鍵與 Open Task（真的 Jira／YouTrack 伺服器、gh 已登入且有指派議題的倉庫）、Deployment 對真的 SSH 主機上傳與儲存時自動上傳（Docker 容器已自動驗證）、Notebook 的 DataFrame 表格與 `input()`／`getpass()` 對話框、Learn IDE Features 的課程進度、MCP 伺服器接上真的 AI 用戶端（例如 Claude Code）、AI Assistant 以真的帳號（ant auth login 或 API 金鑰）對話、資料庫的實體關聯圖、Settings Repository 對真的遠端推送與拉取（含認證管理員）、Code With Me 在兩台電腦之間共同編輯（Windows 防火牆的允許提示、對方的中文輸入法、大段貼上）、AI 助理代理模式以真的帳號完成一項多步驟修改、Notebook 互動元件的版面與拖動手感、Remote Development 對真的 SSH 主機開啟專案、同步、儲存上傳、遠端終端機與遠端語言伺服器（只用假的 ssh 與本機 Python 轉接測試過）。
 
 ## 待辦
 
@@ -49,7 +49,8 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 - **#5** CI：GitHub Actions 的 Windows 工作流程（以 aqtinstall 安裝 Qt、CMake 建置、CTest、pytest、Nuitka 建置與啟動檢查）。
 - **#12** Linux 與 macOS 的建置（程式碼大致可攜，但 CMakePresets、windeployqt、Nuitka 腳本與 ConPTY 終端機只寫了 Windows）。
 - **#19** 〔阻塞〕擁有者已同意使用 QtNetwork 與 QtWebEngine（2026-12-18）。這台電腦的 Qt 6.10.3 沒有安裝 WebEngine，
-  擁有者會用 Qt Maintenance Tool 自行安裝；互動式 Jupyter 元件與內嵌瀏覽器要等安裝後才能做；IPython 主控台與變數檢視器、系統匣仍待實作。
+  擁有者會用 Qt Maintenance Tool 自行安裝；內嵌瀏覽器與需要自帶 JavaScript 的 Jupyter 元件（bqplot、地圖等）要等安裝後才能做
+  （標準的 ipywidgets 已用原生控制項完成）；IPython 主控台與變數檢視器、系統匣仍待實作。
 - **#28** 〔決定〕發佈使用指南網站：`docs/` 已是 just-the-docs 的 Jekyll 網站（英文與繁中），要在倉庫的
   Settings › Pages 選 Deploy from a branch、`main` 的 `/docs` 才會上線。私有倉庫需要付費方案，而且網站是公開的。
   上線後確認導覽、搜尋、截圖與中英互相連結；這台電腦沒有 Ruby，還沒在本機用 Jekyll 建置過。
