@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QList>
 #include <QProcessEnvironment>
 #include <QString>
 #include <QStringList>
@@ -7,12 +8,34 @@
 
 #include <optional>
 
+class QMenu;
 class QStackedWidget;
 class QTabWidget;
 
 namespace je {
 
 class TerminalWidget;
+
+/// 這台電腦上找到的殼層 / A shell found on this machine.
+struct ShellChoice {
+    QString name;
+    QStringList command;
+};
+
+/// 找常見的殼層（Windows：pwsh、powershell、cmd、Git Bash、wsl），只用 PATH 的絕對目錄與 Git 的安裝資料夾，
+/// 略過專案裡的同名程式。會讀磁碟，只能在工作執行緒呼叫。
+/// Finds the common shells (on Windows: pwsh, powershell, cmd, Git Bash, wsl) in absolute PATH directories
+/// and Git's install folder, skipping same-named programs inside the project. It touches the disk, so call
+/// it on a worker thread only.
+QList<ShellChoice> detectShells(const QProcessEnvironment& environment, const QString& project);
+/// Git for Windows 的 bash.exe 可能在的位置：由 git.exe 的位置與標準安裝資料夾推出，不碰磁碟。
+/// Where Git for Windows' bash.exe may be, derived from git.exe's location and the standard install
+/// folders without touching the disk.
+QStringList gitBashCandidates(const QString& gitProgram, const QProcessEnvironment& environment);
+/// 組成 QProcess::splitCommand 讀得回同一串參數的一行文字（含空白或引號的參數加上引號）。
+/// One line that QProcess::splitCommand reads back into the same arguments; arguments with spaces or
+/// quotes are quoted.
+QString shellCommandLine(const QStringList& command);
 
 /// 終端機工具面板：多個分頁，每個分頁一個殼層或指令（例如 Python 主控台）。
 /// The Terminal tool panel: tabs, each running a shell or a command such as the Python console.
@@ -38,6 +61,8 @@ public:
                      const QString& title);
     /// 在目前的資料夾開一個新殼層 / Open a new shell in the current context.
     void newTerminal();
+    /// 只為這個分頁用指定的殼層，不改預設 / Use this shell for one new tab without changing the default.
+    void newTerminalWith(const ShellChoice& shell);
     /// 把這個終端機的分頁帶到前面 / Bring this terminal's tab to the front.
     void showTerminal(TerminalWidget* terminal);
     /// 把焦點放到目前的終端機，沒有就開一個 / Focus the current terminal, opening one if there is none.
@@ -54,12 +79,18 @@ private:
     void addTerminal(TerminalWidget* terminal, const QString& title, bool closeOnExit);
     void closeTerminal(int index);
     void updateEmptyState();
-    QString nextShellTitle() const;
+    QString nextShellTitle(const QString& base) const;
+    void populateShellMenu();
+    void detectShellsLater();
 
     QStackedWidget* stack_;
     QTabWidget* tabs_;
     QWidget* empty_;
     std::optional<QStringList> shell_;
+    QMenu* shellMenu_;
+    /// 偵測過的殼層；換專案時清掉重找 / The detected shells; cleared and found again for another project.
+    std::optional<QList<ShellChoice>> shells_;
+    bool detecting_ = false;
     QString workingDirectory_;
     QProcessEnvironment environment_;
     bool shownOnce_ = false;

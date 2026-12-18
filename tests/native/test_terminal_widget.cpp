@@ -3,7 +3,10 @@
 #include "ui/TerminalWidget.h"
 
 #include <QApplication>
+#include <QDir>
+#include <QFile>
 #include <QLabel>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -97,6 +100,42 @@ private slots:
         terminal.show();
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, kTimeoutMs);
         QCOMPARE(done.first().first().toInt(), kInputConfirmed);
+    }
+
+    void shellCommandLinesReadBackIntoTheSameArguments() {
+        const QStringList bash{"C:\\Program Files\\Git\\bin\\bash.exe", "--login", "-i"};
+        QCOMPARE(je::shellCommandLine(bash), QStringLiteral("\"C:\\Program Files\\Git\\bin\\bash.exe\" --login -i"));
+        for (const QStringList& command : {bash, QStringList{"pwsh.exe", "-NoLogo"}, QStringList{"a\"b", "\"x", "y z\""}}) {
+            QCOMPARE(QProcess::splitCommand(je::shellCommandLine(command)), command);
+        }
+    }
+
+    void gitBashIsFoundBesideGitAndInTheStandardFolders() {
+        QProcessEnvironment none;
+        QCOMPARE(je::gitBashCandidates("C:/Program Files/Git/cmd/git.exe", none),
+                 QStringList{"C:/Program Files/Git/bin/bash.exe"});
+        QCOMPARE(je::gitBashCandidates("D:\\Tools\\Git\\mingw64\\bin\\git.exe", none), QStringList{"D:/Tools/Git/bin/bash.exe"});
+        QProcessEnvironment standard;
+        standard.insert("ProgramFiles", "C:\\Program Files");
+        standard.insert("LOCALAPPDATA", "C:\\Users\\a\\AppData\\Local");
+        standard.insert("ProgramW6432", "relative");
+        QCOMPARE(je::gitBashCandidates("C:/Program Files/Git/bin/git.exe", standard),
+                 (QStringList{"C:/Program Files/Git/bin/bash.exe", "C:/Users/a/AppData/Local/Programs/Git/bin/bash.exe"}));
+    }
+
+    void detectedShellsNeverComeFromTheProject() {
+        QTemporaryDir project;
+        QDir(project.path()).mkpath("bin");
+        QFile fake(project.filePath("bin/cmd.exe"));
+        QVERIFY(fake.open(QIODevice::WriteOnly));
+        fake.close();
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert("PATH", QDir::toNativeSeparators(project.filePath("bin")) + ";" + environment.value("PATH"));
+        const QString inside = QDir::toNativeSeparators(project.path()).toLower();
+        for (const je::ShellChoice& shell : je::detectShells(environment, project.path())) {
+            QVERIFY(!shell.command.isEmpty());
+            QVERIFY2(!shell.command.first().toLower().startsWith(inside), qPrintable(shell.command.first()));
+        }
     }
 };
 

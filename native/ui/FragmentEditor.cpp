@@ -1,5 +1,6 @@
 #include "ui/FragmentEditor.h"
 
+#include "core/LanguageRegistry.h"
 #include "syntax/DocumentMirror.h"
 #include "syntax/LanguageInjection.h"
 #include "ui/CodeEditor.h"
@@ -13,6 +14,8 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
+
+#include <algorithm>
 
 namespace je {
 
@@ -106,10 +109,29 @@ void FragmentEditor::populateLanguages() {
     if (!fragment_.language.isEmpty()) {
         languages_->addItem(displayLanguage(fragment_.language), fragment_.language);
         languages_->setEnabled(false);
-    } else {
-        for (const auto& id : {QStringLiteral("sql"), QStringLiteral("json"), QStringLiteral("regex")}) {
-            languages_->addItem(displayLanguage(id), id);
+        return;
+    }
+    // 常用的三種放最前面，接著是外掛提供、能上色的其他語言（依名稱排序）
+    // The three common ones first, then every other plugin language that can be highlighted, by name.
+    const QStringList common{QStringLiteral("sql"), QStringLiteral("json"), QStringLiteral("regex")};
+    for (const auto& id : common) {
+        languages_->addItem(displayLanguage(id), id);
+    }
+    QList<const LanguageDefinition*> others;
+    for (const auto& definition : LanguageRegistry::instance().languages()) {
+        const bool highlighted = !definition.highlight.isEmpty() || definition.id == QStringLiteral("python");
+        if (highlighted && !common.contains(definition.id)) {
+            others.append(&definition);
         }
+    }
+    std::sort(others.begin(), others.end(), [](const LanguageDefinition* left, const LanguageDefinition* right) {
+        return QString::localeAwareCompare(left->name, right->name) < 0;
+    });
+    if (!others.isEmpty()) {
+        languages_->insertSeparator(languages_->count());
+    }
+    for (const auto* definition : std::as_const(others)) {
+        languages_->addItem(definition->name.isEmpty() ? definition->id : definition->name, definition->id);
     }
 }
 

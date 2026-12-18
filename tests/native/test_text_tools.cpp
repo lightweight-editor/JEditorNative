@@ -6,6 +6,7 @@
 #include "core/Snippets.h"
 #include "core/TextEncodings.h"
 #include "core/TextTransforms.h"
+#include "core/TodoScan.h"
 
 #include <QFile>
 #include <QTemporaryDir>
@@ -303,6 +304,28 @@ private slots:
         QCOMPARE(range, (TextRange{1, 17}));
         QCOMPARE(expandSelection(source, 11, 11), (TextRange{10, 12}));
         QCOMPARE(expandSelection(source, 10, 15), (TextRange{9, 16}));
+    }
+
+    void todoWordsAreLiteralBoundedAndWholeWords() {
+        const auto words = cleanTodoWords({" HACK ", "", "hack", "a.b", QString(kMaxTodoWordLength + 1, u'x')}, false);
+        QCOMPARE(words, (QStringList{"HACK", "a.b"}));
+        QCOMPARE(cleanTodoWords({"  ", ""}, false), defaultTodoWords());
+        QStringList many;
+        for (int i = 0; i < kMaxTodoWords + 5; ++i) {
+            many.append(QStringLiteral("W%1").arg(i));
+        }
+        QCOMPARE(cleanTodoWords(many, true).size(), kMaxTodoWords);
+        const auto pattern = todoPatternFor({"a.b", "@todo", "TODO2", "TODO"}, false);
+        QVERIFY(pattern.isValid());
+        QVERIFY(pattern.match("# A.B later").hasMatch());
+        QVERIFY(!pattern.match("# axb later").hasMatch());
+        QVERIFY(pattern.match("// @Todo: x").hasMatch());
+        QCOMPARE(pattern.match("# todo2 x").capturedLength(), 5);
+        QVERIFY(!pattern.match("# todolist").hasMatch());
+        const auto exact = todoPatternFor({"FIXME"}, true);
+        QVERIFY(exact.match("# FIXME").hasMatch());
+        QVERIFY(!exact.match("# fixme").hasMatch());
+        QVERIFY(todoPattern().match("# fixme: x").hasMatch());
     }
 };
 
