@@ -2046,6 +2046,7 @@
   "Test report exceeds the preview limit": "測試報告超過預覽上限",
   "Test Sources Root": "測試原始碼根目錄",
   "Tests": "測試",
+  "Tests in %1": "%1 中的測試",
   "Tests: %1": "測試：%1",
   "Text": "文字",
   "Text files (*.txt)": "文字檔 (*.txt)",

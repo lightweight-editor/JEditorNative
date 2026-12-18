@@ -1,5 +1,6 @@
 #include "ui/RunGutter.h"
 
+#include "core/Settings.h"
 #include "syntax/SyntaxTree.h"
 #include "ui/CodeEditor.h"
 #include "ui/Theme.h"
@@ -88,10 +89,16 @@ RunConfig RunGutter::configFor(const RunMarker& marker) const {
         config.target = path;
         return config;
     }
-    // 測試用 pytest 的節點 id：檔案::類別::函式（pytest 也能跑 unittest 的 TestCase）
-    // Tests use pytest node ids, file::Class::function (pytest runs unittest TestCases too).
-    config.name = QStringLiteral("pytest: %1").arg(marker.nodePath);
-    config.kind = RunConfig::Kind::Pytest;
+    // 測試用 pytest 的節點 id：檔案::類別::函式（pytest 也能跑 unittest 的 TestCase，內建的 unittest 執行器也接受）。
+    // 設定裡選了 unittest 為預設執行器時照著用；自動偵測維持 pytest。
+    // Tests use pytest node ids, file::Class::function (pytest runs unittest TestCases too, and the
+    // built-in unittest runner accepts them). Settings' default runner unittest is honoured; autodetect keeps pytest.
+    const QString runner = openSettings()
+                               ->value(settings_keys::kDefaultTestRunner, QString::fromLatin1(settings_defaults::kTestRunner))
+                               .toString();
+    const bool unittest = runner == runKindName(RunConfig::Kind::Unittest);
+    config.kind = unittest ? RunConfig::Kind::Unittest : RunConfig::Kind::Pytest;
+    config.name = QStringLiteral("%1: %2").arg(runKindName(config.kind), marker.nodePath);
     config.target = path + QStringLiteral("::") + marker.nodePath;
     return config;
 }

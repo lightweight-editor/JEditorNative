@@ -2046,6 +2046,7 @@
   "Test report exceeds the preview limit": "テストレポートがプレビューの上限を超えました",
   "Test Sources Root": "テストソースルート",
   "Tests": "テスト",
+  "Tests in %1": "%1 のテスト",
   "Tests: %1": "テスト：%1",
   "Text": "テキスト",
   "Text files (*.txt)": "テキストファイル (*.txt)",

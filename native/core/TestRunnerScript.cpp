@@ -4,6 +4,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
+#include <QStandardPaths>
+#include <QStringList>
 
 namespace je {
 
@@ -196,11 +198,23 @@ QString ensureTestRunner() {
 }
 
 bool interpreterHasPackage(const QString& python, const QString& package) {
+    // 只有指令名稱（例如 python）時先在 PATH 上找到實際的直譯器，否則目錄會變成目前目錄而永遠找不到套件。
+    // A bare command such as python is resolved on PATH first; otherwise its folder would be the current one and
+    // the package would always look missing.
+    const bool bare = !python.contains(u'/') && !python.contains(u'\\');
+    const QString resolved = bare ? QStandardPaths::findExecutable(python) : QString();
+    const QDir binDir = QFileInfo(resolved.isEmpty() ? python : resolved).absoluteDir();
     // 虛擬環境：<venv>/Scripts/python.exe 與 <venv>/Lib/site-packages；一般安裝：<prefix>/Lib/site-packages
     // A venv: <venv>/Scripts/python.exe with <venv>/Lib/site-packages; an install: <prefix>/Lib/site-packages.
-    const QDir binDir = QFileInfo(python).absoluteDir();
-    for (const QString& sitePackages : {QStringLiteral("../Lib/site-packages"), QStringLiteral("Lib/site-packages")}) {
-        const QDir site(binDir.filePath(sitePackages));
+    QStringList sites{binDir.filePath(QStringLiteral("../Lib/site-packages")), binDir.filePath(QStringLiteral("Lib/site-packages"))};
+    // POSIX 的虛擬環境與安裝放在 <prefix>/lib/pythonX.Y/site-packages
+    // POSIX venvs and installs keep packages in <prefix>/lib/pythonX.Y/site-packages.
+    const QDir lib(binDir.filePath(QStringLiteral("../lib")));
+    for (const QString& version : lib.entryList({QStringLiteral("python3*")}, QDir::Dirs | QDir::NoDotAndDotDot)) {
+        sites.append(lib.filePath(version + QStringLiteral("/site-packages")));
+    }
+    for (const QString& sitePackages : std::as_const(sites)) {
+        const QDir site(sitePackages);
         if (QFileInfo(site.filePath(package)).isDir() || QFileInfo(site.filePath(package + QStringLiteral(".py"))).isFile()) {
             return true;
         }
