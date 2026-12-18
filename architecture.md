@@ -219,6 +219,9 @@ budget of 12 requests, 4 MiB per file and 4 million decoded pixels overall. For 
 read-only layout forwards painting and hit testing to the prepared text document. This preserves
 selection and scroll position on resize without repeating the whole layout when attaching the view.
 A hidden pane releases its large preview immediately.
+Notebook outputs prefer PNG, then HTML, then plain text. HTML is limited to 256 KiB per output and
+512 KiB per cell, and `<script>` and `<style>` blocks are removed before layout. The output document
+never loads resources, and links do not open.
 
 **Plots.** A serial worker holds the temporary directory alive while it scans files, decodes and
 scales previews, deletes expired plots and saves copies. Resize events coalesce and only the current

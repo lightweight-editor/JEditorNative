@@ -67,6 +67,28 @@ private slots:
         QVERIFY(output.document()->isEmpty());
     }
 
+    void htmlOutputRendersTablesWithoutScriptsOrStyles() {
+        je::NotebookOutput output;
+        auto cell = je::NotebookCell::create(je::NotebookCell::Kind::Code);
+        const QString table = "<style scoped>.dataframe td { color: red; }</style>"
+                              "<table class=\"dataframe\" border=\"1\"><thead><tr><th></th><th>price</th></tr></thead>"
+                              "<tbody><tr><th>0</th><td>1.5</td></tr></tbody></table>"
+                              "<img src=\"file:///C:/secret.png\"><script>alert('x')</script><script>never closed";
+        const QJsonObject html{{"output_type", "execute_result"},
+                               {"data", QJsonObject{{"text/html", table}, {"text/plain", "   price\n0    1.5"}}}};
+        const QJsonObject huge{{"output_type", "display_data"},
+                               {"data", QJsonObject{{"text/html", QString(300 * 1024, u'x')}, {"text/plain", "plain fallback"}}}};
+        cell.setResult(QJsonArray{html, huge}, 1);
+        output.display(cell);
+        QTRY_VERIFY(output.toPlainText().contains("1.5"));
+        const QString text = output.toPlainText();
+        QVERIFY(text.contains("price"));
+        QVERIFY(text.contains("plain fallback"));
+        QVERIFY(!text.contains("alert") && !text.contains("color") && !text.contains("never closed"));
+        QVERIFY(!text.contains("0    1.5"));
+        QVERIFY(output.document()->toHtml().contains("<table"));
+    }
+
     void roundTripPreservesMetadataAndUnknownFields() {
         QTemporaryDir dir;
         const QString path = dir.filePath("中文.ipynb");

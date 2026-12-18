@@ -24,6 +24,11 @@ constexpr int kMaxPixels = 4 * 1024 * 1024;
 constexpr int kMaxImageWidth = 960;
 constexpr int kMaxImageHeight = 720;
 constexpr int kOutputMargin = 12;
+// pandas 的 DataFrame 預設最多 60 列，HTML 約數十 KiB；上限留足但不讓巨大表格拖慢排版
+// A pandas DataFrame shows at most 60 rows by default, a few dozen KiB of HTML. The limits leave room
+// without letting a huge table slow the layout.
+constexpr int kMaxHtml = 256 * 1024;
+constexpr int kMaxCellHtml = 512 * 1024;
 
 class OutputDocument final : public QTextDocument {
 protected:
@@ -56,6 +61,15 @@ QImage decodePng(const QString& data) {
     return reader.read();
 }
 
+// 輸出的 HTML 只用來排版：移除 script 與 style；連結不會開啟，圖片等資源也不會讀取（見 OutputDocument）
+// Output HTML is layout only. Scripts and styles are removed, links never open and resources such as
+// images are never loaded (see OutputDocument).
+QString safeHtml(QString html) {
+    static const QRegularExpression closed(QStringLiteral(R"j((?is)<(script|style)\b.*?</\1\s*>)j"));
+    static const QRegularExpression unclosed(QStringLiteral(R"j((?is)<(script|style)\b.*$)j"));
+    return html.remove(closed).remove(unclosed);
+}
+
 QString outputText(const QJsonObject& output) {
     const auto type = output.value("output_type").toString();
     if (type == "stream") {
@@ -75,6 +89,7 @@ void renderResults(QTextDocument* doc, const QJsonArray& outputs, const std::ato
     static const QRegularExpression ansi(QStringLiteral(R"(\x1b\[[0-9;?]*[ -/]*[@-~])"));
     QTextCursor cursor(doc);
     int images = 0;
+    int htmlBudget = kMaxCellHtml;
     int remaining = kMaxVisibleText;
     int displayed = 0;
     for (const auto& value : outputs) {
@@ -95,6 +110,13 @@ void renderResults(QTextDocument* doc, const QJsonArray& outputs, const std::ato
                 cursor.insertBlock();
                 continue;
             }
+        }
+        const QString html = notebookText(data.value("text/html"));
+        if (!html.isEmpty() && html.size() <= qMin(kMaxHtml, htmlBudget)) {
+            htmlBudget -= static_cast<int>(html.size());
+            cursor.insertHtml(safeHtml(html));
+            cursor.insertBlock();
+            continue;
         }
         QString text = outputText(output);
         if (text.isEmpty() && !data.isEmpty()) {
@@ -122,6 +144,9 @@ RenderedDocument renderNotebookOutput(const NotebookCell& cell, const QFont& fon
     document->setUndoRedoEnabled(false);
     document->setDocumentMargin(kOutputMargin);
     document->setDefaultFont(font);
+    // DataFrame 等表格需要留白才讀得清楚；數字靠右，與 Jupyter 相同
+    // Tables such as DataFrames need padding to read well, with numbers right-aligned as in Jupyter.
+    document->setDefaultStyleSheet(QStringLiteral("th, td { padding: 2px 8px; text-align: right; }"));
     if (cell.kind == NotebookCell::Kind::Markdown) {
         const QString suffix = cell.source.size() > kMaxVisibleText ? QStringLiteral("\n\n…") : QString();
         document->setMarkdown(cell.source.left(kMaxVisibleText) + suffix,
