@@ -94,9 +94,9 @@ three ways:
 
 | How | PyCharm plugins |
 | --- | --- |
-| Built into JEditor Native | Git, GitHub/GitLab (Git only), Terminal, Markdown, JSON, YAML, TOML, INI, Shell, XML/HTML, CSS/SCSS/Less, reStructuredText, Bookmarks, TODO, Structure, Problems, Recent Files, Test Runner, Search Everywhere, Nav Bar (breadcrumbs), EditorConfig, Japanese and Chinese localisation, GitHub/Monokai colour schemes, Python/Python CE, Python DAP, JSONPath, Charts, the JavaScript debugger and Chrome Connect |
+| Built into JEditor Native | Git, GitHub/GitLab (Git only), Terminal, Markdown, JSON, YAML, TOML, INI, Shell, XML/HTML, CSS/SCSS/Less, reStructuredText, Bookmarks, TODO, Structure, Problems, Recent Files, Test Runner, Search Everywhere, Nav Bar (breadcrumbs), EditorConfig, Japanese and Chinese localisation, GitHub/Monokai colour schemes, Python/Python CE, Python DAP, JSONPath, Charts, the JavaScript debugger and Chrome Connect, TextMate grammar and bundle import (Settings › Plugins) |
 | Plugins in [JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) (installed from Settings › Plugins › Marketplace) | dotenv, editorconfig (language), Vue.js, Angular, React and styled-components, Next.js, Node.js and JavaScript, ESLint and JSHint, Prettier, Stylelint, Tailwind CSS, Sass/Less/PostCSS, webpack and Vite, Karma, Web Components, Docker and Compose, Swagger/OpenAPI, HTTP Client, Database Tools (SQLite), Mermaid, GNU GetText, Properties, Copyright, Mercurial, Subversion, Perforce, Web Deployment, SSH, Django, Flask, FastAPI, Grazie (spelling through codespell), Twilight and Warm Neon colour schemes, Groovy, Korean localisation |
-| Not done | AI Assistant and Air, Full Line completion, remote development and Gateway, Code With Me, Diagrams/UML, Performance Testing, Features Trainer, Settings Sync, Tasks and time tracking, Microservices (Endpoints is built in), MCP server, TextMate bundles |
+| Not done | AI Assistant and Air, Full Line completion, remote development and Gateway, Code With Me, Diagrams/UML, Performance Testing, Features Trainer, Settings Sync, Tasks and time tracking, Microservices (Endpoints is built in), MCP server |
 
 ## Deliberately left out
 
