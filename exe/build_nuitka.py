@@ -17,6 +17,7 @@ import hashlib
 import io
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -59,6 +60,18 @@ def find_cmake(explicit: str | None) -> str:
     raise FileNotFoundError("cmake not found: pass --cmake or set CMAKE")
 
 
+def project_version() -> str:
+    """
+    從 CMakeLists.txt 的 project() 讀版本，讓執行檔與發行版本一致
+    Read the version from project() in CMakeLists.txt, so the executable matches the release.
+
+    :return: 例如 "0.1.0" / for example "0.1.0"
+    """
+    text = (REPO_ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+    match = re.search(r"project\(JEditorNative VERSION ([0-9.]+)", text)
+    return match.group(1) if match else "0.0.0"
+
+
 def nuitka_command(python: str) -> list[str]:
     """
     Nuitka 的指令；C++ 模組與 Qt 的 DLL 由 Nuitka 依相依關係帶進來
@@ -74,6 +87,13 @@ def nuitka_command(python: str) -> list[str]:
         f"--output-dir={OUTPUT_DIR}",
         f"--output-filename={EXECUTABLE_NAME}",
         f"--windows-icon-from-ico={REPO_ROOT / 'exe' / 'JEditorNative.ico'}",
+        # 工作管理員與檔案內容用這些名稱顯示，沒有它們只看得到檔名 / Task Manager and file properties show these;
+        # without them only the file name appears.
+        "--product-name=JEditor Native",
+        "--file-description=JEditor Native",
+        "--company-name=JEditor Native",
+        f"--product-version={project_version()}",
+        f"--file-version={project_version()}",
         "--windows-console-mode=disable",
         "--include-package=jeditor_native",
         # 啟動層只用標準函式庫；擋掉不必要的模組讓執行檔更小
