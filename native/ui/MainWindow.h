@@ -53,6 +53,7 @@ class LocalHistory;
 class ProblemsPanel;
 class TerminalWidget;
 class EditingTools;
+struct WorkContext;
 class NavigationActions;
 class PlotsPanel;
 class ProjectLayout;
@@ -333,6 +334,10 @@ private:
     void executeInPythonConsole();
     void showRemoteHosts();
     void showDiagram();
+    void addContextActions(QMenu* tools);
+    void saveContext();
+    void chooseContext(bool remove);
+    void applyContext(const WorkContext& context);
     void toggleTemporaryBreakpoint();
     void smartStepInto();
     void viewBreakpoints();
