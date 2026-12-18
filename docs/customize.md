@@ -1,0 +1,82 @@
+---
+title: Customize
+nav_order: 12
+---
+
+# Customize
+
+Open **Settings** with `Ctrl+Alt+S` (**File › Settings…**). The search box at the top finds any option.
+
+| Page | What you set |
+| --- | --- |
+| General | Interface language, open projects in this or a new window, editor tab limit, auto-save when idle or when switching apps, indent pasted lines |
+| Appearance | UI theme, editor colour scheme, widget style (Fusion or Windows 11), UI scale, fonts |
+| Editor | Line numbers, whitespace, indent guides, right margin, soft-wrap and other display options |
+| Code Style and Templates | Indentation per language, live templates, file templates |
+| Keymap | Every shortcut |
+| Python Interpreter | The project's interpreter, `.venv`, packages, Python download |
+| Python Integrated Tools | Test runner, docstring format and similar tools |
+| Languages | The language server command per language |
+| Run and Terminal | Terminal shell, Plots window |
+| Version Control | Git options |
+| Remote Interpreters | SSH and Docker profiles (see [Remote work](remote.md)) |
+| Database | Database connections |
+| Plugins | Installed plugins and the marketplace |
+
+**File › Project Structure…** (`Ctrl+Alt+Shift+S`) adds content roots and marks source, test and excluded folders.
+
+## Themes and colours
+
+- UI themes: Feather (default), Islands Dark, Dark, Darcula, High Contrast, Islands Light, Light, Paper, or
+  **sync with the operating system**.
+- Editor colour schemes: PyCharm's built-ins, Monokai, GitHub, Solarized and more; import an IntelliJ `.icls` file
+  from **Settings › Appearance**. ``Ctrl+` `` (**View › Quick Switch Scheme…**) changes the theme or colour scheme from a popup.
+  See [Colour schemes](color-schemes.md) for the file format.
+- Fonts, UI scale and zoom: every size follows the UI font. Zoom the IDE with `Alt+Shift+=` / `Alt+Shift+-`.
+
+## Keymap
+
+**Settings › Keymap** lists every action. Select one, press the new shortcut and apply; **Remove Shortcut** unbinds
+it and **Reset to Default** restores PyCharm's key. Shortcuts are stored as `keymap/<Action>` in the settings file.
+
+## Interface language
+
+English, 繁體中文, 简体中文 and 日本語 are built in; plugins add more, such as Korean. Change it in
+**Settings › General** or on the welcome screen; it takes effect at the next start.
+
+## Plugins
+
+**Settings › Plugins › Marketplace** installs plugins from the
+[JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) catalogue: about 80 plugins
+for 31 programming languages, language server integrations (TypeScript, Rust, Go, C/C++ and more), frameworks
+(Django, Flask, FastAPI, React, Vue, Angular), formatters and linters (Prettier, ESLint, Stylelint), Docker, the HTTP
+client and colour schemes. Each plugin's page lists the program it needs, which you install separately.
+
+TextMate grammars and bundles can be imported from the same page. To write your own plugin, see
+[Plugin format](plugins.md).
+
+## Move settings between computers
+
+- **File › Manage IDE Settings › Export Settings…** writes appearance, editor, keymap, language server, tool and
+  plugin settings, live templates and colour schemes to one JSON file; **Import Settings…** reads it back. Window
+  layout, projects, interpreters, database connections and commit history are never included.
+- **Settings Repository…** keeps that file in a Git repository you cloned: **Push Settings to Repository** and
+  **Pull Settings from Repository** keep several computers in step. git handles sign-in.
+
+## The settings file
+
+Everything is stored in `%APPDATA%\JEditorNative\JEditorNative.ini`. A few keys you might edit directly:
+
+| Key | Meaning |
+| --- | --- |
+| `lsp/<language id>` | Language server command, for example `lsp/python=pylsp`. Split by quoting rules, never through a shell. |
+| `keymap/<Action>` | Shortcuts for an action; empty unbinds it |
+| `run/interpreter` | Default Python when a project has none |
+| `terminal/shell` | Terminal command, for example `cmd.exe` |
+| `ui/language` | `en`, `zh_TW`, `zh_CN`, `ja` or a plugin's locale; empty follows the system |
+| `mcp/port` | The MCP server's port (default 64342) |
+
+| Environment variable | Meaning |
+| --- | --- |
+| `JEDITOR_CONFIG_DIR` | Use another folder for settings, plugins and schemes (portable installs) |
+| `JEDITOR_FONT_ENGINE=directwrite` | Use DirectWrite instead of GDI, for colour emoji (GDI saves about 35 MB with CJK text) |

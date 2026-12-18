@@ -6,6 +6,11 @@ starts it, and Nuitka builds the executable from that layer.
 
 [繁體中文](README/README_zh-TW.md) · [简体中文](README/README_zh-CN.md)
 
+**[User guide](https://lightweight-editor.github.io/JEditorNative/)** ([繁體中文](https://lightweight-editor.github.io/JEditorNative/zh-TW/)):
+installing, your first project, editing, navigation, refactoring, running and debugging, Git, tools, remote work,
+Code With Me, the AI Assistant, customisation, a shortcut cheat sheet and troubleshooting. Its source is in
+[`docs/`](docs/index.md).
+
 ## Why
 
 Measured on Windows 11 (1920×1080, 100 % scaling), each editor opening the same Python file with
@@ -78,10 +83,18 @@ Use `Alt+8` to manage concurrent runs and tests, `F10` to switch between C/C++ h
 | Git | Gutter change markers, Commit tool window, Git Log with graph, VCS popup, push, update, branches, rollback, blame, history, stash, cherry-pick, reset, clone, side-by-side diff | `Ctrl+K`, `Alt+9`, ``Alt+` ``, `Ctrl+Shift+K`, `Ctrl+T`, `` Ctrl+Shift+` ``, `Ctrl+Alt+A`, `Ctrl+Alt+Z` |
 | Project | Welcome screen, New Project (with `.venv` and `git init`), project tree with new/rename/delete (Recycle Bin), excluded folders, `.gitignore`, open in terminal or Explorer; per-project sessions; projects in this or a new window | `Alt+1`, `Alt+0`, `Alt+7`, `Alt+2`, `Ctrl+Shift+F12`, `F12`, `Shift+F12`, `Ctrl+Alt+]` / `[` |
 | Python | Interpreter per project, create `.venv`, install / upgrade / remove packages (pip or uv); when no Python is found, download one (uv, winget or the python.org installer checked against a pinned SHA-256, per user, no admin rights) | Settings › Python Interpreter |
-| Notebooks | Create or open nbformat 4 notebooks, edit code and Markdown, run one or all cells in a persistent Python kernel, inspect text and PNG output | File › New Jupyter Notebook, `Ctrl+Enter`, `Shift+Enter` |
-| Database | SQLite or PostgreSQL, independent query tabs, schema and row previews, CSV export. Writes need explicit confirmation | Tools › Database, Settings › Database, `Ctrl+Enter` |
+| Notebooks | Create or open nbformat 4 notebooks, edit code and Markdown, run one or all cells in a persistent Python kernel, inspect text, PNG and static HTML output such as DataFrames, answer `input()` prompts | File › New Jupyter Notebook, `Ctrl+Enter`, `Shift+Enter` |
+| Database | SQLite or PostgreSQL, independent query tabs, schema and row previews, CSV export, entity-relationship diagram. Writes need explicit confirmation | Tools › Database, Settings › Database, `Ctrl+Enter` |
+| Services and Docker | Running configurations; Docker containers grouped by Compose project (start, stop, restart, logs), Compose Up / Down, images, volumes and networks | `Alt+8` |
+| Diagrams and views | UML class and module import diagrams, Endpoints (Flask, FastAPI, Django routes), Charts for CSV, JSONPath, cProfile profiler and benchmarks | `Ctrl+Alt+Shift+U`, View › Endpoints, Tools, Run › Profile |
+| Tasks | Contexts of open files, Open Task from Jira, YouTrack, GitHub (`gh`) or GitLab (`glab`) with time tracking per task | `Alt+Shift+N`, `Alt+Shift+S` / `L` / `X` |
+| Remote | SSH and Docker interpreters, Remote Hosts (browse, transfer, run), Deployment with upload on save, Remote Development: open an SSH project as a synchronised local mirror with a remote terminal and the Python language server running on the host | Tools › Remote Hosts, Tools › Deployment, Tools › Remote Development |
+| Code With Me | Share the current tab on the LAN; guests join with an invitation and edit live. Encrypted with AES-256-GCM | Tools › Code With Me |
+| AI | AI Assistant chat with Claude about the current file, Complete Line with AI, a local MCP server for AI clients such as Claude Code | Tools › AI Assistant, `Alt+Shift+\`, Tools › MCP Server |
+| Learning | Five interactive lessons that advance when you perform each step | Help › Learn IDE Features |
 | Compare | File and folder comparisons in the background, stage text hunks in working diffs, preview and confirm individual or batch copies | File › Compare Files / Compare Folders |
 | Markdown | Live preview: editor only, split or preview only | buttons at the tab's top right |
+| Settings sync | Export and import settings as one JSON file, or keep them in a Git repository (Settings Repository) | File › Manage IDE Settings |
 | Appearance | UI themes (Feather default, Islands Dark, Dark, Darcula, High Contrast, Islands Light, Light, Paper, sync with OS), editor colour schemes (PyCharm's built-ins, Monokai, GitHub, Solarized; `.icls` import), Fusion or Windows 11 style, UI scale, fonts, zoom; every size follows the UI font | `Alt+Shift+.` / `Alt+Shift+,` (editor), `Alt+Shift+=` / `-` / `0` (IDE), ``Ctrl+` ``, `Ctrl+Alt+S` |
 | Languages | English, 繁體中文, 简体中文, 日本語 built in; plugins add more | Settings › General |
 | Plugins | The [marketplace](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) offers 82 plugins. These include 31 programming language plugins, 15 server integrations for 22 built-in language IDs, and 36 tools for frameworks, version control, formatting and other workflows. Install the listed server or tool separately. [Plugin format](docs/plugins.md) | Settings › Plugins |
@@ -98,6 +111,8 @@ Files keep their encoding, BOM and line endings when saved, and are written atom
 - For other languages, install a language server integration from **Settings → Plugins → Marketplace**
   and put its executable on `PATH`. The [plugin catalog](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins)
   lists dependencies. An explicit command in **Settings → Languages** takes precedence.
+- Optional programs on `PATH`: the OpenSSH client for remote work, `docker` for the Docker page, `gh` or `glab` for
+  Open Task, and `curl.exe` (part of Windows) with `ant auth login` or `ANTHROPIC_API_KEY` for the AI features.
 - Optional, in the project's interpreter: `debugpy` for debugging, `rope` for refactorings, `coverage`
   for Run with Coverage (the editor offers to install these three), `pytest` for the Tests window,
   `matplotlib` for the Plots window; `ruff` in the venv or on `PATH` for live PEP 8 and similar checks;
@@ -170,14 +185,26 @@ native/syntax   Tree-sitter and regex highlighting, outline, folds, selection ra
 native/plugins  Built-in language plugins (embedded)
 native/i18n     Built-in translations (embedded)
 native/ui       Widgets: editor, tool windows, dialogs, themes, main window
-native/app      Application start-up; main.cpp is the standalone executable
+native/app      Application start-up; main.cpp is the standalone executable; McpServer.cpp and ShareServer.cpp build
+                the JEditorMcp and JEditorShare helpers, the only programs that link QtNetwork
 native/python   The _core CPython extension module (stable ABI, Python 3.11+)
 src/jeditor_native   The thin Python launch layer
 exe/            Nuitka build, translation string collector
 tests/native    Qt Test suites (CTest) · tests/python  pytest suites
+docs/           The user guide (GitHub Pages) and reference documents
 ```
 
 See [architecture.md](architecture.md) for how the parts fit together.
+
+## Documentation site
+
+The user guide in `docs/` is a Jekyll site with the [just-the-docs](https://github.com/just-the-docs/just-the-docs)
+theme (pinned to v0.12.0 in `docs/_config.yml`). To publish it, open the repository's **Settings › Pages**, choose
+**Deploy from a branch**, then the `main` branch and the `/docs` folder. GitHub builds the site on every push to
+that branch. GitHub Pages for a private repository needs a paid plan, and the published site is public.
+
+To preview locally with Ruby installed: `gem install bundler jekyll github-pages`, then
+`jekyll serve --source docs` and open `http://127.0.0.1:4000/`.
 
 ## License
 

@@ -1,0 +1,72 @@
+---
+title: Tools
+nav_order: 9
+---
+
+# Tools
+
+## Terminal and Python Console
+
+- **Terminal** (`Alt+F12`) opens PowerShell in the project folder with the project's venv activated. Open more tabs
+  with `Ctrl+Shift+T`. Chinese, Japanese and Korean input work, and file paths in output are
+  links. Choose another shell with the `terminal/shell` setting, for example `cmd.exe`.
+- **View › Python Console** starts an interactive interpreter of the project. Select code in the editor and press
+  `Alt+Shift+E` to send it there.
+
+## Jupyter notebooks
+
+**File › New Jupyter Notebook…** creates one; opening an `.ipynb` file shows its cells. Editing works offline.
+
+- Run a cell with `Ctrl+Enter`, or run it and move on with `Shift+Enter`. Cells run in a persistent kernel of the
+  project's interpreter, which needs `jupyter_client` and `ipykernel`.
+- Output shows text, PNG images and HTML such as pandas DataFrames as static tables (scripts and external
+  resources are never loaded). `input()` and `getpass()` open an input box.
+- Opening a notebook never runs its code.
+
+## Database
+
+**Tools › Database** opens SQLite and PostgreSQL consoles (PostgreSQL needs `psycopg` 3; set connections in
+**Settings › Database**).
+
+- Browse schemas and tables, preview rows, and run queries with `Ctrl+Enter` in independent query tabs.
+- Query tabs are read-only by default; writes need an explicit confirmation. Results are capped at 1,000 rows
+  and 100 columns and can be exported to CSV.
+- **Diagram** draws the tables, columns, primary keys and foreign keys as an entity-relationship diagram.
+
+## Services and Docker
+
+**Services** (`Alt+8`) lists running configurations and, when the `docker` CLI is available, a **Docker** page:
+
+- containers grouped by Compose project: start, stop, restart, or show the last 500 log lines of a container
+  or a whole project;
+- **Compose Up** / **Compose Down** for the project's `compose.yaml` or `docker-compose.yml` (down asks first);
+- **Images**, **Volumes** and **Networks** tabs that remove a resource after confirmation.
+
+## Diagrams and charts
+
+- **Tools › Show Diagram** (`Ctrl+Alt+Shift+U`): UML class diagrams of a file or folder, and module import
+  diagrams. Double-click a box to open it; Save as PNG on the toolbar.
+- **Tools › Charts** plots a CSV or TSV file.
+- **Tools › JSONPath** queries the current JSON buffer and highlights the matches.
+
+## Tasks and contexts
+
+A context is a named set of open files. **Tools › Tasks & Contexts**:
+
+| Action | Keys |
+| --- | --- |
+| Save the open files as a context | `Alt+Shift+S` |
+| Load a context | `Alt+Shift+L` |
+| Clear the context (close tabs without unsaved changes) | `Alt+Shift+X` |
+| Open a task from your issue tracker | `Alt+Shift+N` |
+
+**Open Task…** lists the open issues assigned to you, from Jira or YouTrack (**Configure Issue Tracker…**, token
+from `JIRA_API_TOKEN` / `YOUTRACK_TOKEN` or asked once per session) or through `gh` for GitHub and `glab` for
+GitLab. Each task keeps its own context, and the time the editor is in the foreground is added up per task.
+
+## Other tools
+
+- **Plots** shows matplotlib figures from runs.
+- **Code › Build Project** (`Ctrl+F9`) checks every Python file for syntax errors.
+- **Tools › Remote Hosts**, **Deployment** and **Remote Development**: see [Remote work](remote.md).
+- **Code With Me**, **AI Assistant** and **MCP Server**: see [Collaboration and AI](collaboration-ai.md).

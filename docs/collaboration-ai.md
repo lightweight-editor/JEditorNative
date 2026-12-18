@@ -1,0 +1,69 @@
+---
+title: Collaboration and AI
+nav_order: 11
+---
+
+# Collaboration and AI
+
+## Code With Me
+
+Code With Me lets several people edit one file at the same time over the local network. The host's editor is the
+source of truth; everyone sees each other's typing as it happens.
+
+### Host a session
+
+1. Open the file and choose **Tools › Code With Me › Share Current File…**.
+2. Enter the name others will see.
+3. An invitation such as `jeshare:192.168.1.20:50123:…` is copied to the clipboard. Send it to the people you want
+   to invite. The dialog also lists the computer's other addresses in case the first one is not reachable.
+
+Windows may ask whether `JEditorShare.exe` can accept connections; allow it on private networks.
+
+### Join a session
+
+1. Copy the invitation, then choose **Tools › Code With Me › Join Session…**. The invitation is filled in from
+   the clipboard.
+2. Enter your name. The shared file opens in a new tab and stays in sync while you both type.
+
+### During the session
+
+- **Participants** lists who is connected; **Copy Invitation** copies it again.
+- **End Session** ends it for everyone (host) or leaves it (guest). Closing the shared tab does the same.
+- Guests get a local copy of the file; saving it saves that copy, not the host's file.
+
+### Security
+
+The invitation contains a random 256-bit key. Each connection derives its own key from it and encrypts every
+message with AES-256-GCM, so someone without the invitation cannot read or change the text, and a wrong key is
+dropped before anything is sent. Anyone who has the invitation can edit the file until you end the session, so
+share it only with people you trust, on a trusted network.
+
+## AI Assistant
+
+**Tools › AI Assistant** chats with Claude (Opus 5.5) about your code. Tick **Include the current file** to send the
+file you are editing with your question, and press `Ctrl+Enter` to send. **New Chat** starts over and **Stop**
+interrupts an answer.
+
+**Tools › Complete Line with AI** (`Alt+Shift+\`) asks Claude to finish the current line. The suggestion is
+inserted and selected: press `End` or an arrow key to keep it, `Ctrl+Z` to remove it, or simply type to replace
+it. If you edit or move the caret while Claude is answering, the suggestion is discarded.
+
+Both need `curl.exe` (built into Windows) and an Anthropic account:
+
+- sign in with `ant auth login` in a terminal, or
+- set the `ANTHROPIC_API_KEY` environment variable,
+
+then restart the editor. The credential is passed to `curl` through its environment only; the editor never stores
+it. Requests go directly from your computer to Anthropic's API and are billed to that account.
+
+## MCP server
+
+The MCP server lets AI clients such as Claude Code read your open project and editor state.
+
+1. **Tools › MCP Server › Run MCP Server** starts `JEditorMcp.exe` on `127.0.0.1` (port `mcp/port`, default 64342).
+2. **Copy Client Configuration** copies a JSON configuration and a `claude mcp add` command that include this
+   session's access token.
+3. Paste it into your client.
+
+The client can list and read project files, search text, see the open files and the current editor, and open a file
+in the editor. It cannot change files. The token changes every time the server starts and is kept only in memory.

@@ -1,0 +1,80 @@
+---
+title: Run, debug and test
+nav_order: 7
+---
+
+# Run, debug and test
+
+## Run
+
+| Action | Keys |
+| --- | --- |
+| Run the current file | `Ctrl+Shift+F10` (or the green arrow in the gutter next to `if __name__ == "__main__":`) |
+| Run the selected configuration | `Shift+F10` |
+| Choose a configuration and run it | `Alt+Shift+F10` |
+| Rerun | `Ctrl+F5` |
+| Stop | `Ctrl+F2` |
+| Stop background processes | `Ctrl+Shift+F2` |
+| Execute selection in the Python Console | `Alt+Shift+E` |
+
+Each configuration runs in its own tab of the **Run** window (`Alt+4`) with ANSI colours, progress bars and an input
+line that sends text to the program's standard input. File paths in tracebacks are links. **Services** (`Alt+8`)
+lists every running configuration so you can stop them one by one.
+
+### Run configurations
+
+**Run › Edit Configurations…** creates and edits configurations:
+
+| Type | What it runs |
+| --- | --- |
+| Script / Module | `python script.py` or `python -m module`, with parameters, interpreter options, working directory, environment variables and `.env` files |
+| Python tests | pytest when installed, otherwise unittest |
+| pytest, unittest, doctest, Nose, Twisted Trial | The chosen runner |
+| tox | Selected environments, for example `py311,py312` |
+| Sphinx docs | A documentation build into an output folder |
+| Shell script | A script run by an explicit shell such as `pwsh` or `bash` |
+
+**Import** reads the run configurations in the project's `.idea` folder, so PyCharm projects keep theirs.
+
+### Profile, benchmark and coverage
+
+- **Run with Coverage** (toolbar or Run menu) colours covered, partly covered and missed lines in the gutter.
+  **Show Code Coverage Data** (`Ctrl+Alt+F6`) switches between the last four results.
+- **Run › Profile** runs the program under cProfile and shows functions and call edges; **Benchmark…** times 2–10
+  separate runs.
+- Plots from matplotlib appear in the **Plots** tool window.
+
+## Debug
+
+Debugging uses **debugpy** in the project's interpreter; the editor offers to install it.
+
+| Action | Keys |
+| --- | --- |
+| Debug the current file / the selected configuration | `Ctrl+Shift+F9` / `Shift+F9` |
+| Toggle a line breakpoint | `Ctrl+F8` or click the gutter |
+| Toggle a temporary breakpoint | `Ctrl+Alt+Shift+F8` |
+| View breakpoints | `Ctrl+Shift+F8` |
+| Step over / into / out | `F8` / `F7` / `Shift+F8` |
+| Smart step into | `Shift+F7` |
+| Run to cursor | `Alt+F9` |
+| Resume | `F9` |
+| Evaluate expression / quick evaluate | `Alt+F8` / `Ctrl+Alt+F8` |
+| Show execution point | `Alt+F10` |
+| Attach to a process / to debugpy | `Ctrl+Alt+F5` / **Run › Attach to debugpy…** |
+
+Right-click a breakpoint to add a condition, a hit count or a log message. The **Debug** window (`Alt+5`) shows
+frames, variables (with Set Value), watches and an evaluation line. **Run › Stop on Raised Exceptions** and
+**Stop on Uncaught Exceptions** pause where an exception happens.
+
+## Test
+
+- Click the run marker next to a test, or use **Run › Run Tests in Current File** / **Run All Tests in Project**.
+- The **Tests** window (`Alt+Shift+8`) shows a tree of passed, failed and skipped tests with durations. Filter
+  it, run the selected tests or **Rerun Failed**, rerun the last tests with `Alt+Shift+R`, and double-click a
+  failure to open it.
+- **Navigate › Go to Test** jumps between a module and its tests.
+
+## JavaScript
+
+**Run › Debug JavaScript with Node.js** and **Connect to Chrome…** debug JavaScript through the Chrome DevTools
+protocol, with breakpoints and stepping like Python.

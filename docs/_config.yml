@@ -1,0 +1,54 @@
+# GitHub Pages 的使用指南網站（Jekyll）。在倉庫的 Settings › Pages 選「Deploy from a branch」、資料夾選 /docs。
+# The user guide site for GitHub Pages (Jekyll). In the repository's Settings › Pages choose
+# "Deploy from a branch" and the /docs folder.
+title: JEditor Native
+description: A lightweight Python IDE in C++ with PyCharm's everyday workflow
+remote_theme: just-the-docs/just-the-docs@v0.12.0
+plugins:
+  - jekyll-remote-theme
+  - jekyll-relative-links
+  - jekyll-optional-front-matter
+  - jekyll-titles-from-headings
+
+color_scheme: dark
+search_enabled: true
+heading_anchors: true
+back_to_top: true
+back_to_top_text: "Back to top"
+aux_links:
+  "GitHub": "https://github.com/lightweight-editor/JEditorNative"
+footer_content: "JEditor Native is released under the MIT License."
+
+relative_links:
+  enabled: true
+  collections: false
+
+# 內部的更新紀錄不放進網站 / The internal update log stays out of the site.
+exclude:
+  - updates/
+
+defaults:
+  - scope:
+      path: "pycharm-feature-map.md"
+    values:
+      title: PyCharm feature map
+      parent: Reference
+      nav_order: 1
+  - scope:
+      path: "pycharm-inspections.md"
+    values:
+      title: Python inspections
+      parent: Reference
+      nav_order: 2
+  - scope:
+      path: "plugins.md"
+    values:
+      title: Plugin format
+      parent: Reference
+      nav_order: 3
+  - scope:
+      path: "color-schemes.md"
+    values:
+      title: Colour schemes
+      parent: Reference
+      nav_order: 4

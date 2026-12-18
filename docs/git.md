@@ -1,0 +1,53 @@
+---
+title: Git
+nav_order: 8
+---
+
+# Git
+
+The Git menu works when `git` is on `PATH`. Sign-in for pushes and pulls goes through git and its credential
+manager, as in a terminal.
+
+## Commit
+
+1. Open **Commit** (`Alt+0`, or `Ctrl+K`). Changed files are grouped into changelists.
+2. Tick files, or expand a file and tick single hunks, to choose what goes in.
+3. Write the message (**Commit Message History** recalls earlier ones) and press **Commit**, or **Commit and Push…**.
+
+| Action | Keys |
+| --- | --- |
+| Commit | `Ctrl+K` |
+| Push | `Ctrl+Shift+K` |
+| Update project (pull) | `Ctrl+T` |
+| Branches | ``Ctrl+Shift+` `` |
+| VCS operations popup | ``Alt+` `` |
+| Add the file to Git | `Ctrl+Alt+A` |
+| Roll back the lines at the caret | `Ctrl+Alt+Z` |
+| Next / previous change | `Ctrl+Alt+Shift+Down` / `Ctrl+Alt+Shift+Up` |
+| Move lines to another changelist | `Alt+Shift+M` |
+
+Changelists (**New Changelist…**, **Set Active Changelist**, **Move to Another Changelist…**) split your work into
+separate commits, like in PyCharm. Toggle Amend changes the last commit instead.
+
+## See what changed
+
+- Coloured bars in the gutter mark added, changed and deleted lines; click one to see or roll back the hunk.
+- **Git › Show Diff** compares with the last commit side by side; **Compare with Branch…** and
+  **Compare with Revision…** compare with others.
+- **Git › Annotate with Git Blame** shows who last changed each line.
+- **Git › Show History for Current File** lists the file's commits.
+
+## Log and branches
+
+**Git Log** (`Alt+9`) draws the commit graph. Right-click a commit to check it out, start a new branch there,
+cherry-pick or revert it, or reset the current branch to it (a hard reset asks first). **Branches…** switches to a
+local or remote branch, and **New Branch…** creates one.
+
+When a merge, rebase or cherry-pick stops on a conflict, the Commit window offers **Continue** and **Abort**.
+
+## Stash, fetch and clone
+
+- **Stash Changes…** / **Unstash Changes…** keep work aside.
+- **Fetch** updates remote branches without merging.
+- **Get from Version Control…** (also on the welcome screen) clones a repository and opens it.
+- **Refresh Status** and **Force Refresh** (`Ctrl+Shift+F5`) reread Git status and the file index.

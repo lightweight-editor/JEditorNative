@@ -5,6 +5,10 @@
 
 [English](../README.md) · [繁體中文](README_zh-TW.md)
 
+**[使用指南](https://lightweight-editor.github.io/JEditorNative/)**（英文，另有[繁體中文版](https://lightweight-editor.github.io/JEditorNative/zh-TW/)）：
+安装、第一个项目、编辑、导航、重构、运行与调试、Git、工具、远程工作、Code With Me、AI 助手、自定义、快捷键速查与故障排除。
+源文件在 [`docs/`](../docs/index.md)。
+
 ## 为什么
 
 在 Windows 11（1920×1080、100% 缩放）上测量，各编辑器打开同一个含中文注释的 Python 文件，启动后约 20 秒：
@@ -61,6 +65,16 @@
 | 项目 | 欢迎屏幕、新建项目（含 `.venv` 与 `git init`）、项目树：新建／重命名／删除（移到回收站）、已排除的目录、`.gitignore`、在终端或资源管理器中打开；每个项目独立的会话；在此窗口或新窗口中打开项目 | `Alt+1`、`Alt+0`、`Alt+7`、`Alt+2`、`Ctrl+Shift+F12`、`F12`、`Shift+F12`、`Ctrl+Alt+]` / `[` |
 | Python | 每个项目独立的解释器、创建 `.venv`、安装／升级／卸载软件包（pip 或 uv）；找不到 Python 时可选择版本下载（uv、winget，或校验固定 SHA-256 的 python.org 安装程序；仅为当前用户安装，无需管理员权限） | 设置 › Python 解释器 |
 | Markdown | 实时预览：仅编辑器、拆分或仅预览 | 标签页右上角的按钮 |
+| Notebook | 新建或打开 nbformat 4 笔记本、编辑代码与 Markdown 单元格、在常驻的 Python 内核中运行单个或全部单元格；显示文本、PNG 与 DataFrame 等静态 HTML 输出，单元格中的 `input()` 会弹出输入框 | 文件 › 新建 Jupyter 笔记本、`Ctrl+Enter`、`Shift+Enter` |
+| 数据库 | SQLite 或 PostgreSQL、独立的查询标签页、结构与数据预览、导出 CSV、实体关系图；写入前必须确认 | 工具 › 数据库、`Ctrl+Enter` |
+| 服务与 Docker | 运行中的配置；Docker 容器按 Compose 项目分组（启动、停止、重启、日志）、Compose Up／Down、镜像、卷与网络 | `Alt+8` |
+| 图表与视图 | UML 类图与模块导入图、Endpoints（Flask、FastAPI、Django 路由）、CSV 图表、JSONPath、cProfile 性能分析与基准测试 | `Ctrl+Alt+Shift+U`、视图 › 端点、工具、运行 › 分析性能 |
+| 任务 | 打开文件的上下文、从 Jira、YouTrack、GitHub（`gh`）或 GitLab（`glab`）打开任务并按任务累计时间 | `Alt+Shift+N`、`Alt+Shift+S` / `L` / `X` |
+| 远程 | SSH 与 Docker 解释器、远程主机（浏览、传输、运行）、保存时自动上传的部署、远程开发：把 SSH 主机上的项目镜像到本地打开并同步，附远程终端，Python 语言服务器在主机上运行 | 工具 › 远程主机、工具 › 部署、工具 › 远程开发 |
+| Code With Me | 在局域网共享当前标签页，对方用邀请码加入实时协同编辑；以 AES-256-GCM 加密 | 工具 › Code With Me |
+| AI | 与 Claude 讨论当前文件的 AI 助手、用 AI 补全当前行、供 Claude Code 等 AI 客户端使用的本地 MCP 服务器 | 工具 › AI 助手、`Alt+Shift+\`、工具 › MCP 服务器 |
+| 学习 | 五节交互式课程，实际完成每一步才会继续 | 帮助 › 学习 IDE 功能 |
+| 设置同步 | 把设置导出／导入为一个 JSON 文件，或放在 Git 仓库（设置仓库） | 文件 › 管理 IDE 设置 |
 | 外观 | 界面主题（默认 Feather、Islands Dark，另有 Dark、Darcula、High Contrast、Islands Light、Light、Paper、与操作系统同步）、编辑器配色方案（PyCharm 内置方案、Monokai、GitHub、Solarized；可导入 `.icls`）、Fusion 或 Windows 11 控件样式、UI 缩放、字体、放大缩小；所有尺寸都跟随 UI 字体 | `Alt+Shift+.` / `Alt+Shift+,`（编辑器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |
 | 语言 | 内置 English、繁體中文、简体中文、日本語；插件可添加更多 | 设置 › 常规 |
 | 插件 | [市场](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins)提供 82 个插件，包括 31 个编程语言插件、15 个覆盖 22 种内置语言标识符的服务器集成，以及 36 个框架、版本控制、格式化等工具。插件列出的服务器和工具需要另行安装。[插件格式](../docs/plugins.md) | 设置 › 插件 |
@@ -76,6 +90,8 @@
 - 其他语言请到“设置 → 插件 → 市场”安装集成插件，并将相应的服务器加入 `PATH`。
   [插件目录](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins)列出了依赖项。
   “设置 → 语言”中手动指定的服务器命令优先。
+- 可选、位于 `PATH` 的程序：远程工作用 OpenSSH 客户端、Docker 页面用 `docker`、打开任务用 `gh` 或 `glab`，
+  AI 功能用 Windows 自带的 `curl.exe` 配合 `ant auth login` 或 `ANTHROPIC_API_KEY`。
 - 可选，安装在项目的解释器中：调试用 `debugpy`、重构用 `rope`、“使用覆盖率运行”用 `coverage`（编辑器会
   提示安装这三个）、“测试”窗口用 `pytest`、“绘图”窗口用 `matplotlib`；实时 PEP 8 等检查需要 venv 中或
   `PATH` 上有 `ruff`；Git 功能需要 `PATH` 上有 `git`。
@@ -144,14 +160,26 @@ native/syntax   Tree-sitter 与正则表达式高亮、大纲、折叠、选择�
 native/plugins  内置语言插件（嵌入）
 native/i18n     内置翻译（嵌入）
 native/ui       组件：编辑器、工具窗口、对话框、主题、主窗口
-native/app      应用程序启动；main.cpp 是独立可执行文件
+native/app      应用程序启动；main.cpp 是独立可执行文件；McpServer.cpp 与 ShareServer.cpp 构建 JEditorMcp 与
+                JEditorShare 辅助程序，只有它们链接 QtNetwork
 native/python   _core CPython 扩展模块（稳定 ABI，Python 3.11 起）
 src/jeditor_native   很薄的 Python 启动层
 exe/            Nuitka 构建、翻译字符串收集工具
 tests/native    Qt Test 测试（CTest）· tests/python  pytest 测试
+docs/           使用指南（GitHub Pages）与参考文档
 ```
 
 各部分如何衔接见 [architecture.md](../architecture.md)。
+
+## 文档网站
+
+`docs/` 中的使用指南是使用 [just-the-docs](https://github.com/just-the-docs/just-the-docs) 主题（在 `docs/_config.yml`
+中固定为 v0.12.0）的 Jekyll 网站。发布时，在仓库的 **Settings › Pages** 选择 **Deploy from a branch**，再选择 `main`
+分支与 `/docs` 文件夹，之后每次推送到该分支 GitHub 都会重新构建网站。私有仓库使用 GitHub Pages 需要付费方案，且发布出去的
+网站是公开的。
+
+本地预览（需已安装 Ruby）：`gem install bundler jekyll github-pages`，再运行 `jekyll serve --source docs`，打开
+`http://127.0.0.1:4000/`。
 
 ## 许可证
 

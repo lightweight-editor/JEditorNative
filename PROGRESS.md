@@ -50,5 +50,8 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 - **#12** Linux 與 macOS 的建置（程式碼大致可攜，但 CMakePresets、windeployqt、Nuitka 腳本與 ConPTY 終端機只寫了 Windows）。
 - **#19** 〔阻塞〕擁有者已同意使用 QtNetwork 與 QtWebEngine（2026-12-18）。這台電腦的 Qt 6.10.3 沒有安裝 WebEngine，
   擁有者會用 Qt Maintenance Tool 自行安裝；互動式 Jupyter 元件與內嵌瀏覽器要等安裝後才能做；IPython 主控台與變數檢視器、系統匣仍待實作。
+- **#28** 〔決定〕發佈使用指南網站：`docs/` 已是 just-the-docs 的 Jekyll 網站（英文與繁中），要在倉庫的
+  Settings › Pages 選 Deploy from a branch、`main` 的 `/docs` 才會上線。私有倉庫需要付費方案，而且網站是公開的。
+  上線後確認導覽、搜尋、截圖與中英互相連結；這台電腦沒有 Ruby，還沒在本機用 Jekyll 建置過。
 - **#26** 每種語言只能掛一個第二語言伺服器：同時用 ESLint 與 Tailwind 的專案，HTML／CSS 只會有 Tailwind。
 - **#23** 編輯中的中文輸入法組字文字在終端機裡不會先畫出來（送出後才出現）；終端機的滑鼠回報與調整大小時的重新排行。
