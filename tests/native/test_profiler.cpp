@@ -17,6 +17,13 @@ bool writeFile(const QString& path, const QByteArray& bytes) {
     return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
 }
 
+// 第三方分析器只在測試直譯器已安裝時才測 / Third-party profilers run only when the test interpreter has them.
+bool hasModule(const QString& python, const QString& module) {
+    QProcess probe;
+    probe.start(python, {"-c", "import " + module});
+    return probe.waitForFinished(kTimeoutMs) && probe.exitStatus() == QProcess::NormalExit && probe.exitCode() == 0;
+}
+
 int findFunction(const je::ProfileReport& report, const QString& name) {
     for (int i = 0; i < report.functions.size(); ++i) {
         if (report.functions[i].name == name) {
@@ -41,15 +48,17 @@ private slots:
         QCOMPARE(read(), State::Missing);
         QVERIFY(writeFile(path, QByteArray("invalid JSON")));
         QCOMPARE(read(), State::Invalid);
-        const auto valid = QByteArray(R"({"version":1,"elapsed":0.1,"calls":2,"truncated":false,)"
-                                      R"("functions":[["x","x.py",3,2,0,0.1,0.1]],"edges":[[0,0,1,0.1,0.1]]})");
+        const auto valid = QByteArray(R"({"version":2,"profiler":"cprofile","counted":true,"elapsed":0.1,"calls":2,)"
+                                      R"("truncated":false,"functions":[["x","x.py",3,2,0,0.1,0.1]],"edges":[[0,0,1,0.1,0.1]]})");
         QVERIFY(writeFile(path, valid));
         QCOMPARE(read(), State::Ready);
         const auto malformed = [&](QByteArray from, QByteArray to) {
             QVERIFY(writeFile(path, QByteArray(valid).replace(from, to)));
             QCOMPARE(read(), State::Invalid);
         };
-        malformed("version\":1", "version\":2");
+        malformed("version\":2", "version\":1");
+        malformed("cprofile", "unknown");
+        malformed("counted\":true", "counted\":false");
         malformed("0,0,1", "0,2,1");
         malformed("0,0,1", "0,0,-1");
         malformed("3,2,0", "3,2,4");
@@ -60,6 +69,56 @@ private slots:
         QCOMPARE(read(), State::TooLarge);
         cancel = true;
         QCOMPARE(read(), State::Cancelled);
+    }
+
+    void readSampledReportsWithoutCallCounts() {
+        using State = je::ProfileReport::State;
+        QTemporaryDir dir;
+        const auto path = dir.filePath("profile.json");
+        const auto read = [&] { return je::readProfileReport(path, dir.path(), dir.path(), std::atomic_bool{false}); };
+        const auto sampled = QByteArray(R"({"version":2,"profiler":"pyinstrument","counted":false,"elapsed":0.1,"calls":40,)"
+                                        R"("truncated":false,"functions":[["a","a.py",1,0,0,0.0,0.1],["b","b.py",2,0,0,0.1,0.1]],)"
+                                        R"("edges":[[0,1,0,0.1,0.1]]})");
+        QVERIFY(writeFile(path, sampled));
+        auto report = read();
+        QCOMPARE(report.state, State::Ready);
+        QCOMPARE(report.profiler, je::ProfilerKind::Pyinstrument);
+        QVERIFY(!report.counted);
+        QCOMPARE(report.calls, 40);
+        QCOMPARE(report.functions[1].incoming.size(), 1);
+        // 取樣報告的次數必須是 0；yappi 報告必須有次數。
+        // Sampled rows must have zero counts, and a yappi report must count calls.
+        QVERIFY(writeFile(path, QByteArray(sampled).replace("1,0,0,0.0", "1,3,0,0.0")));
+        QCOMPARE(read().state, State::Invalid);
+        QVERIFY(writeFile(path, QByteArray(sampled).replace("pyinstrument\",\"counted\":false", "yappi-cpu\",\"counted\":true")));
+        QCOMPARE(read().state, State::Invalid);
+        const auto empty = QByteArray(R"({"version":2,"profiler":"pyinstrument","counted":false,"elapsed":0.001,"calls":0,)"
+                                      R"("truncated":false,"functions":[],"edges":[]})");
+        QVERIFY(writeFile(path, empty));
+        report = read();
+        QCOMPARE(report.state, State::Ready);
+        QVERIFY(report.functions.isEmpty());
+    }
+
+    void profilerIdentifiersRoundTrip() {
+        for (const auto kind : je::kProfilerKinds) {
+            QCOMPARE(je::profilerFromId(je::profilerId(kind)), kind);
+            QVERIFY(!je::profilerLabel(kind).isEmpty());
+            QCOMPARE(je::profilerPackage(kind).isEmpty(), kind == je::ProfilerKind::CProfile);
+        }
+        QCOMPARE(je::profilerFromId("unknown"), je::ProfilerKind::CProfile);
+        QCOMPARE(je::profilerFromId({}), je::ProfilerKind::CProfile);
+        QVERIFY(!je::profilerCountsCalls(je::ProfilerKind::Pyinstrument));
+        QVERIFY(je::profilerCountsCalls(je::ProfilerKind::YappiWall));
+        QTemporaryDir dir;
+        je::RunConfig config;
+        const auto target = dir.filePath("target.py");
+        const auto launch = je::prepareProfile(config, {"python", {target}}, dir.path(), je::ProfilerKind::YappiCpu);
+        QVERIFY2(launch.error.isEmpty(), qPrintable(launch.error));
+        QCOMPARE(launch.command.arguments.size(), 4);
+        QCOMPARE(launch.command.arguments[1], launch.reportPath);
+        QCOMPARE(launch.command.arguments[2], "yappi-cpu");
+        QCOMPARE(launch.command.arguments[3], target);
     }
 
     void cannotStartShellOrChangeTarget() {
@@ -173,6 +232,63 @@ private slots:
         QCOMPARE(report.edges[edge].timing.calls, 4);
     }
 
+    void profileWithThirdPartyProfilers_data() {
+        QTest::addColumn<int>("kind");
+        QTest::newRow("yappi wall") << static_cast<int>(je::ProfilerKind::YappiWall);
+        QTest::newRow("yappi cpu") << static_cast<int>(je::ProfilerKind::YappiCpu);
+        QTest::newRow("pyinstrument") << static_cast<int>(je::ProfilerKind::Pyinstrument);
+    }
+
+    void profileWithThirdPartyProfilers() {
+        QFETCH(int, kind);
+        const auto profiler = static_cast<je::ProfilerKind>(kind);
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !hasModule(python, je::profilerPackage(profiler))) {
+            QSKIP("the test interpreter lacks this profiler");
+        }
+        QTemporaryDir project, results;
+        je::RunConfig config;
+        config.target = project.filePath("threads.py");
+        const QByteArray script = "import threading, time\n"
+                                  "def leaf(n): return n * 2\n"
+                                  "def caller(n): return leaf(n)\n"
+                                  "def recurse(n): return recurse(n - 1) if n else 1\n"
+                                  "def spin():\n"
+                                  "    end = time.perf_counter() + 0.2\n"
+                                  "    while time.perf_counter() < end: caller(1)\n"
+                                  "worker = threading.Thread(target=lambda: [caller(2) for _ in range(3)])\n"
+                                  "worker.start(); worker.join()\n"
+                                  "assert recurse(3) == 1\n"
+                                  "spin()\n";
+        QVERIFY(writeFile(config.target, script));
+        je::ProfileReport report;
+        execute(config, project.path(), results.path(), report, profiler);
+        if (report.state != je::ProfileReport::State::Ready) {
+            return;
+        }
+        QCOMPARE(report.profiler, profiler);
+        QCOMPARE(report.counted, je::profilerCountsCalls(profiler));
+        const int spin = findFunction(report, "spin");
+        QVERIFY(spin >= 0);
+        QCOMPARE(report.functions[spin].path, config.target);
+        QVERIFY(report.functions[spin].timing.totalSeconds > 0);
+        if (!report.counted) {
+            QVERIFY(report.calls > 0);
+            QCOMPARE(report.functions[spin].timing.calls, 0);
+            return;
+        }
+        // yappi 合併所有執行緒：工作執行緒的 3 次呼叫也算在內。
+        // yappi merges every thread, so the worker thread's three calls count too.
+        const int recurse = findFunction(report, "recurse");
+        QVERIFY(recurse >= 0);
+        QCOMPARE(report.functions[recurse].timing.calls, 4);
+        QCOMPARE(report.functions[recurse].recursiveCalls, 3);
+        const int caller = findFunction(report, "caller");
+        QVERIFY(caller >= 0 && report.functions[caller].timing.calls > 3);
+        const int leaf = findFunction(report, "leaf");
+        QVERIFY(leaf >= 0 && !report.functions[leaf].incoming.isEmpty());
+    }
+
     void capHugeProfilesInPython() {
         QTemporaryDir project, results;
         je::RunConfig config;
@@ -190,13 +306,14 @@ private slots:
     }
 
 private:
-    void execute(const je::RunConfig& config, const QString& project, const QString& dir, je::ProfileReport& report) {
+    void execute(const je::RunConfig& config, const QString& project, const QString& dir, je::ProfileReport& report,
+                 je::ProfilerKind profiler = je::ProfilerKind::CProfile) {
         const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
         if (python.isEmpty() || !QFile::exists(python)) {
             QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
         }
         const auto command = je::buildRunCommand(config, project, python, QProcessEnvironment::systemEnvironment());
-        const auto launch = je::prepareProfile(config, command, dir);
+        const auto launch = je::prepareProfile(config, command, dir, profiler);
         QVERIFY2(launch.error.isEmpty(), qPrintable(launch.error));
         QCOMPARE(launch.command.environment, command.environment);
         QCOMPARE(launch.command.workingDirectory, project);

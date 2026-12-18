@@ -44,6 +44,12 @@ bool ProfileSession::active() const {
     return state_ == State::Preparing || state_ == State::Running || state_ == State::Reading;
 }
 
+void ProfileSession::setProfiler(ProfilerKind profiler) {
+    if (state_ == State::Idle) {
+        profiler_ = profiler;
+    }
+}
+
 void ProfileSession::start(const RunConfig& config, RunCommand command, const QString& projectRoot) {
     if (state_ != State::Idle) {
         return;
@@ -85,12 +91,13 @@ void ProfileSession::prepare(const RunConfig& config) {
         launch();
     });
     watcher->setFuture(createConsoleDirectory(QStringLiteral("profile")).then(
-        QtFuture::Launch::Async, [config, command = std::move(command_), cancel = cancel_](ConsoleDirectory dir) mutable {
+        QtFuture::Launch::Async,
+        [config, command = std::move(command_), profiler = profiler_, cancel = cancel_](ConsoleDirectory dir) mutable {
             PreparedProfile result{dir, {}};
             if (!dir->isValid()) {
                 result.launch.error = dir->errorString();
             } else if (!cancel->load()) {
-                result.launch = prepareProfile(config, std::move(command), dir->path());
+                result.launch = prepareProfile(config, std::move(command), dir->path(), profiler);
             }
             return result;
         }));

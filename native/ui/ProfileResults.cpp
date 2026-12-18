@@ -117,9 +117,13 @@ public:
             return QVariant::fromValue(Qt::AlignRight | Qt::AlignVCenter);
         }
         if (role == Qt::ToolTipRole) {
-            // 沒有記錄到呼叫次數時不除以零 / No division by zero when no calls were recorded.
-            const auto micros = row.timing.calls > 0 ? row.timing.selfSeconds * kMicroseconds / static_cast<double>(row.timing.calls) : 0.0;
-            auto text = node.name + u'\n' + ProfileResults::tr("%1 µs self time per call").arg(QString::number(micros, 'g', kPrecision));
+            auto text = node.name;
+            // 取樣式分析器沒有呼叫次數，不顯示每次呼叫的時間。
+            // A sampling profiler has no call counts, so there is no time per call.
+            if (row.timing.calls > 0) {
+                const auto micros = row.timing.selfSeconds * kMicroseconds / static_cast<double>(row.timing.calls);
+                text += u'\n' + ProfileResults::tr("%1 µs self time per call").arg(QString::number(micros, 'g', kPrecision));
+            }
             if (node.recursiveCalls > 0) {
                 text += u'\n' + ProfileResults::tr("%1 recursive calls in total").arg(node.recursiveCalls);
             }
@@ -202,9 +206,14 @@ ProfileResults::ProfileResults(const ProfileReport& report, QWidget* parent)
     setupTable(table_, functions_, "profileFunctions");
     setupTable(links_, related_, "profileRelations");
     links_->setColumnHidden(static_cast<int>(Column::Source), true);
+    // 取樣結果沒有次數，整欄隱藏比顯示一排 0 清楚。
+    // Sampled reports have no counts. Hiding the column is clearer than a column of zeros.
+    table_->setColumnHidden(static_cast<int>(Column::Calls), !report_.counted);
+    links_->setColumnHidden(static_cast<int>(Column::Calls), !report_.counted);
     links_->horizontalHeader()->setStretchLastSection(false);
     links_->horizontalHeader()->setSectionResizeMode(static_cast<int>(Column::Name), QHeaderView::Stretch);
     links_->setToolTip(tr("Activate a row to inspect that function."));
+    empty_->setObjectName("profileEmpty");
     empty_->setAlignment(Qt::AlignCenter);
     empty_->setTextFormat(Qt::PlainText);
     empty_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
@@ -316,7 +325,8 @@ void ProfileResults::details() {
     related_->cancel();
     source_->setEnabled(focus_ >= 0 && !report_.functions[focus_].path.isEmpty());
     if (focus_ < 0) {
-        empty_->setText(tr("No matching functions"));
+        // 很短的取樣執行可能沒有任何樣本 / A very short sampled run may record no sample at all.
+        empty_->setText(report_.functions.isEmpty() ? tr("No samples recorded") : tr("No matching functions"));
         detail_->setCurrentWidget(empty_);
         return;
     }

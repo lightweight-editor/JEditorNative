@@ -42,8 +42,12 @@ QString summary(const ProfileSession& session) {
             .arg(seconds(stats.median), seconds(stats.mean), seconds(stats.minimum), seconds(stats.maximum));
     }
     const auto& report = session.report();
-    auto text = ProfilePanel::tr("%1 calls   %2 s   %3 functions")
-                    .arg(QString::number(report.calls), seconds(report.elapsedSeconds), QString::number(report.functions.size()));
+    // 取樣式分析器只有樣本數，不能稱為呼叫次數 / A sampling profiler reports samples, not calls.
+    const auto counts = report.counted ? ProfilePanel::tr("%1 calls   %2 s   %3 functions")
+                                       : ProfilePanel::tr("%1 samples   %2 s   %3 functions");
+    QString text = profilerLabel(report.profiler) + QStringLiteral("   \u2022   ")
+              + counts.arg(QString::number(report.calls), seconds(report.elapsedSeconds),
+                           QString::number(report.functions.size()));
     if (report.truncated) {
         text += ProfilePanel::tr("   •   Call graph truncated");
     }
@@ -126,7 +130,7 @@ private:
         case State::Preparing: status_->setText(ProfilePanel::tr("Preparing profiler…")); break;
         case State::Running:
             if (session_->mode() == Mode::Profile) {
-                status_->setText(ProfilePanel::tr("Profiling…"));
+                status_->setText(ProfilePanel::tr("Profiling with %1…").arg(profilerLabel(session_->profiler())));
             } else {
                 const auto completed = session_->samples().size();
                 status_->setText(ProfilePanel::tr("Benchmark run %1 of %2").arg(completed + 1).arg(session_->iterations()));
@@ -202,11 +206,13 @@ QString ProfilePanel::capacityError() const {
     return active >= kMaxActive ? tr("Two measurements are running. Stop one to start another.") : QString();
 }
 
-ProfileSession* ProfilePanel::run(const RunConfig& config, RunCommand command, const QString& root, Mode mode, int iterations) {
+ProfileSession* ProfilePanel::run(const RunConfig& config, RunCommand command, const QString& root, Mode mode, int iterations,
+                                  ProfilerKind profiler) {
     if (!capacityError().isEmpty()) {
         return nullptr;
     }
     auto* page = new ProfilePage(mode, iterations, this);
+    page->session()->setProfiler(profiler);
     const auto name = config.name.isEmpty() ? QFileInfo(config.target).fileName() : config.name;
     tabs_->addTab(page, (mode == Mode::Profile ? tr("Profile %1") : tr("Benchmark %1")).arg(name));
     tabs_->setCurrentWidget(page);

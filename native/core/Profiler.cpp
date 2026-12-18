@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -25,7 +26,7 @@ namespace je {
 
 namespace {
 
-constexpr int kVersion = 1;
+constexpr int kVersion = 2;
 constexpr int kMaxNameUnits = 512;
 constexpr int kMaxPathUnits = 2048;
 constexpr double kMaxSeconds = 365.0 * 24 * 60 * 60;
@@ -35,11 +36,14 @@ bool duration(double seconds) {
     return std::isfinite(seconds) && seconds >= 0 && seconds <= kMaxSeconds;
 }
 
-bool timing(const QJsonArray& row, int calls, int self, ProfileTiming& out) {
+bool timing(const QJsonArray& row, int calls, int self, bool counted, ProfileTiming& out) {
     out.calls = row.at(calls).toInteger(-1);
     out.selfSeconds = row.at(self).toDouble(-1);
     out.totalSeconds = row.at(self + 1).toDouble(-1);
-    return out.calls > 0 && duration(out.selfSeconds) && duration(out.totalSeconds);
+    // 取樣式分析器沒有次數，必須是 0，介面才不會把取樣數當成呼叫次數。
+    // A sampling profiler has no counts. Require zero so the UI never shows samples as calls.
+    const bool callsValid = counted ? out.calls > 0 : out.calls == 0;
+    return callsValid && duration(out.selfSeconds) && duration(out.totalSeconds);
 }
 
 QString sourceFile(QString path, const QDir& working, const QString& runner) {
@@ -83,7 +87,7 @@ bool indexFunctions(const QJsonArray& rows, ProfileReport& report, const QDir& w
         node.line = row[2].toInt(-1);
         node.recursiveCalls = row[4].toInteger(-1);
         if (node.name.size() > kMaxNameUnits || row[1].toString().size() > kMaxPathUnits || node.line < 0
-            || !timing(row, 3, 5, node.timing) || node.recursiveCalls < 0 || node.recursiveCalls > node.timing.calls) {
+            || !timing(row, 3, 5, report.counted, node.timing) || node.recursiveCalls < 0 || node.recursiveCalls > node.timing.calls) {
             return false;
         }
         if (node.line > 0) {
@@ -108,7 +112,7 @@ bool indexEdges(const QJsonArray& rows, ProfileReport& report, const std::atomic
         edge.callee = row[1].toInt(-1);
         const auto count = report.functions.size();
         if (edge.caller < 0 || edge.caller >= count || edge.callee < 0 || edge.callee >= count
-            || !timing(row, 2, 3, edge.timing)) {
+            || !timing(row, 2, 3, report.counted, edge.timing)) {
             return false;
         }
         const int index = static_cast<int>(report.edges.size());
@@ -132,9 +136,68 @@ bool validTarget(const RunConfig& config, const RunCommand& command, const QStri
     return QDir::isAbsolutePath(args[start]);
 }
 
+bool readHeader(const QJsonObject& object, ProfileReport& report) {
+    const auto profiler = object.value("profiler").toString();
+    report.profiler = profilerFromId(profiler);
+    report.counted = object.value("counted").toBool(true);
+    report.calls = object.value("calls").toInteger(-1);
+    report.elapsedSeconds = object.value("elapsed").toDouble(-1);
+    // 取樣太短時可能沒有任何樣本，此時允許空的函式表。
+    // A very short sampled run may record no sample, so it may have no functions.
+    const bool hasFunctions = report.counted ? report.calls > 0 && !object.value("functions").toArray().isEmpty()
+                                             : report.calls >= 0;
+    return object.value("version").toInt() == kVersion && profilerId(report.profiler) == profiler
+        && object.value("counted").isBool() && report.counted == profilerCountsCalls(report.profiler)
+        && duration(report.elapsedSeconds) && hasFunctions && object.value("truncated").isBool()
+        && object.value("functions").isArray() && object.value("edges").isArray();
+}
+
 }  // namespace
 
-ProfileLaunch prepareProfile(const RunConfig& config, RunCommand command, const QString& directory) {
+QString profilerId(ProfilerKind kind) {
+    switch (kind) {
+    case ProfilerKind::CProfile: break;
+    case ProfilerKind::YappiWall: return QStringLiteral("yappi-wall");
+    case ProfilerKind::YappiCpu: return QStringLiteral("yappi-cpu");
+    case ProfilerKind::Pyinstrument: return QStringLiteral("pyinstrument");
+    }
+    return QStringLiteral("cprofile");
+}
+
+ProfilerKind profilerFromId(const QString& id) {
+    for (const auto kind : kProfilerKinds) {
+        if (profilerId(kind) == id) {
+            return kind;
+        }
+    }
+    return ProfilerKind::CProfile;
+}
+
+QString profilerPackage(ProfilerKind kind) {
+    switch (kind) {
+    case ProfilerKind::CProfile: break;
+    case ProfilerKind::YappiWall:
+    case ProfilerKind::YappiCpu: return QStringLiteral("yappi");
+    case ProfilerKind::Pyinstrument: return QStringLiteral("pyinstrument");
+    }
+    return {};
+}
+
+QString profilerLabel(ProfilerKind kind) {
+    switch (kind) {
+    case ProfilerKind::CProfile: break;
+    case ProfilerKind::YappiWall: return QCoreApplication::translate("Profiler", "yappi (wall clock)");
+    case ProfilerKind::YappiCpu: return QCoreApplication::translate("Profiler", "yappi (CPU time)");
+    case ProfilerKind::Pyinstrument: return QCoreApplication::translate("Profiler", "pyinstrument (sampling)");
+    }
+    return QCoreApplication::translate("Profiler", "cProfile (built in)");
+}
+
+bool profilerCountsCalls(ProfilerKind kind) {
+    return kind != ProfilerKind::Pyinstrument;
+}
+
+ProfileLaunch prepareProfile(const RunConfig& config, RunCommand command, const QString& directory, ProfilerKind profiler) {
     const auto options = QProcess::splitCommand(config.interpreterOptions);
     if (!validTarget(config, command, options)) {
         return {{}, {}, QCoreApplication::translate("Profiler", "Choose a Python script or module to profile.")};
@@ -151,6 +214,7 @@ ProfileLaunch prepareProfile(const RunConfig& config, RunCommand command, const 
     const QString report = QDir(directory).filePath(QStringLiteral("profile.json"));
     command.arguments.insert(options.size(), runner);
     command.arguments.insert(options.size() + 1, report);
+    command.arguments.insert(options.size() + 2, profilerId(profiler));
     return {std::move(command), report, {}};
 }
 
@@ -173,10 +237,7 @@ ProfileReport readProfileReport(const QString& file, const QString& workingDirec
     const auto object = QJsonDocument::fromJson(bytes).object();
     const auto functions = object.value("functions").toArray();
     const auto edges = object.value("edges").toArray();
-    report.calls = object.value("calls").toInteger(-1);
-    report.elapsedSeconds = object.value("elapsed").toDouble(-1);
-    if (object.value("version").toInt() != kVersion || !duration(report.elapsedSeconds) || report.calls <= 0
-        || !object.value("truncated").isBool() || functions.isEmpty() || !object.value("edges").isArray()) {
+    if (!readHeader(object, report)) {
         return {State::Invalid};
     }
     if (functions.size() > kMaxProfileFunctions || edges.size() > kMaxProfileEdges) {
