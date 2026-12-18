@@ -1,5 +1,15 @@
 <RCC>
     <qresource prefix="/branding">
         <file>feather.png</file>
+        <file>appicon/app-16.png</file>
+        <file>appicon/app-20.png</file>
+        <file>appicon/app-24.png</file>
+        <file>appicon/app-32.png</file>
+        <file>appicon/app-40.png</file>
+        <file>appicon/app-48.png</file>
+        <file>appicon/app-64.png</file>
+        <file>appicon/app-96.png</file>
+        <file>appicon/app-128.png</file>
+        <file>appicon/app-256.png</file>
     </qresource>
 </RCC>

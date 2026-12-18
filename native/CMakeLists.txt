@@ -303,6 +303,10 @@ add_library(jeditor_ui STATIC
     app/Application.cpp
 )
 target_link_libraries(jeditor_ui PUBLIC jeditor_syntax Qt6::Widgets)
+if(WIN32)
+    # SetCurrentProcessExplicitAppUserModelID：工作列圖示 / The taskbar identity.
+    target_link_libraries(jeditor_ui PRIVATE shell32)
+endif()
 
 add_executable(JEditorDocs app/DocumentServer.cpp)
 target_link_libraries(JEditorDocs PRIVATE jeditor_core)

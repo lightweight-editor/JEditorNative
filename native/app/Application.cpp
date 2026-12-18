@@ -10,15 +10,26 @@
 #include <QAction>
 #include <QMenu>
 #include <QApplication>
+#include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QSize>
 #include <QLocale>
 #include <QStringList>
 #include <QTimer>
 
+#include <array>
 #include <memory>
+
+#ifdef Q_OS_WIN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shobjidl.h>
+#endif
 
 // 靜態函式庫裡的資源要手動註冊，否則連結器會把它丟掉
 // Resources in a static library must be registered by hand, or the linker drops them.
@@ -30,6 +41,32 @@ static void initResources() {
 namespace je {
 
 namespace {
+
+// 與 exe/JEditorNative.ico 相同的尺寸，Windows 依縮放比例挑最接近的一張
+// The sizes in exe/JEditorNative.ico; Windows picks the closest one for the display scale.
+constexpr std::array<int, 10> kAppIconSizes = {16, 20, 24, 32, 40, 48, 64, 96, 128, 256};
+
+// 視窗與工作列圖示。只用 PNG：發行版不帶 imageformats 外掛，讀不了 .ico 或 SVG。
+// The window and taskbar icon. PNG only: the release ships without the imageformats plugins, so
+// neither .ico nor SVG would load.
+QIcon applicationIcon() {
+    QIcon icon;
+    for (const int size : kAppIconSizes) {
+        icon.addFile(QStringLiteral(":/branding/appicon/app-%1.png").arg(size), QSize(size, size));
+    }
+    return icon;
+}
+
+// 以 python -m jeditor_native 啟動時，工作列會把視窗歸在 python.exe 底下並顯示 Python 的圖示；
+// 自己的 AppUserModelID 讓工作列改用視窗圖示，也不再跟其他 Python 程式擠在同一格。必須在任何視窗出現前設定。
+// Launched as python -m jeditor_native, the taskbar would group the window under python.exe with
+// Python's icon. An AppUserModelID of its own makes the taskbar use the window icon and keeps it apart
+// from other Python programs. It must be set before any window appears.
+void useOwnTaskbarIdentity() {
+#ifdef Q_OS_WIN
+    SetCurrentProcessExplicitAppUserModelID(L"JEditorNative.Editor");
+#endif
+}
 
 // 把所有選單動作與快捷鍵寫成 JSON，用來和 PyCharm 的預設鍵盤配置自動比對功能
 // Write every menu action and its shortcuts as JSON, so the features can be compared with
@@ -128,11 +165,13 @@ int runApplication(int& argc, char** argv) {
         qputenv("QT_QPA_PLATFORM", "windows:fontengine=gdi");
     }
 #endif
+    useOwnTaskbarIdentity();
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("JEditorNative"));
     QApplication::setOrganizationName(QStringLiteral("JEditorNative"));
     QApplication::setApplicationVersion(QStringLiteral(JEDITOR_VERSION));
     initResources();
+    QApplication::setWindowIcon(applicationIcon());
     std::unique_ptr<MainWindow> window;
     discoverPlugins(&app, [&app, &window](const PluginStartup& startup) {
         ThemeManager::instance().restoreFromSettings();

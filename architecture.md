@@ -70,6 +70,11 @@ a lazy `QAbstractItemModel`, so the view reads only visible rows. It expands eve
 symbols, releases the outline when hidden and ignores clicks until a refresh finishes after an edit.
 Caret following uses a binary search, as does the enclosing-scope chain for breadcrumbs and sticky lines.
 
+**Application icon.** `runApplication` sets an explicit AppUserModelID before any window exists, so
+a `python -m jeditor_native` launch is not grouped under `python.exe` on the taskbar. It then sets
+the window icon from PNG copies of `exe/JEditorNative.ico` (`ui/appicon/`); the release has no
+image-format plugin to read `.ico` or SVG. The Nuitka build still embeds the `.ico` in the executable.
+
 **Language features.** `EditorLsp` sends requests through `LspClient::request(method, params,
 context, handler)`; the handler is dropped if `context` (the tab) is gone. Workspace edits — from
 rename, code actions or the server's `workspace/applyEdit` — go to `ReplaceJob`. Unsupported resource
