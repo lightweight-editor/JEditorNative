@@ -11,6 +11,13 @@ installing, your first project, editing, navigation, refactoring, running and de
 Code With Me, the AI Assistant, customisation, a shortcut cheat sheet and troubleshooting. Its source is in
 [`docs/`](docs/index.md).
 
+## Download
+
+Windows 10 and 11 (x64): download `JEditorNative-<version>-windows-x64.zip` from the
+**[latest release](https://github.com/lightweight-editor/JEditorNative/releases/latest)**, unzip it anywhere and run
+`JEditorNative.exe`. No Python, Visual Studio or Qt is needed. Every push to `main` publishes a new release after the
+build and all tests pass.
+
 ## Why
 
 Measured on Windows 11 (1920×1080, 100 % scaling), each editor opening the same Python file with
@@ -22,7 +29,17 @@ Chinese comments, about 20 seconds after start:
 | JEditor Native (`python -m jeditor_native`) | 76 MB | 30 MB | 0.8 s | language server (optional), ~150 MB |
 | JEditor Native (Nuitka executable) | 80 MB | 32 MB | 0.7 s | language server (optional), ~150 MB |
 
-The table above records the previous build with an external Python server.
+The table above records the previous build with an external Python server. The welcome screen of the current
+build uses about 18 MB of private memory. Everything heavy is a separate program that starts only when used: language
+servers, debuggers and Jupyter kernels, and the helpers below.
+
+| Helper | Started by | Libraries it keeps out of the editor |
+| --- | --- | --- |
+| `JEditorMcp` | Tools › MCP Server | QtNetwork |
+| `JEditorShare` | Tools › Code With Me | QtNetwork |
+| `JEditorWidgets` | Open Interactive View on a notebook widget | Qt WebEngine (about 240 MB on disk) |
+| `JEditorMedia` | Opening an audio or video file | Qt Multimedia and FFmpeg (about 48 MB) |
+
 Windows releases now include **ty** for Python. JSON, JSONC and Markdown use **JEditorDocs** for diagnostics, document symbols, folding and basic completions. Each server starts on demand. Installing the JSON or Markdown server plugin takes precedence when its executable is available.
 The **Feather** theme, activity bar and searchable settings are available in the editor.
 
@@ -90,12 +107,14 @@ Use `Alt+8` to manage concurrent runs and tests, `F10` to switch between C/C++ h
 | Tasks | Contexts of open files, Open Task from Jira, YouTrack, GitHub (`gh`) or GitLab (`glab`) with time tracking per task | `Alt+Shift+N`, `Alt+Shift+S` / `L` / `X` |
 | Remote | SSH and Docker interpreters, Remote Hosts (browse, transfer, run), Deployment with upload on save, Remote Development: open an SSH project as a synchronised local mirror with a remote terminal and the Python language server running on the host | Tools › Remote Hosts, Tools › Deployment, Tools › Remote Development |
 | Code With Me | Share the current tab on the LAN; guests join with an invitation and edit live. Encrypted with AES-256-GCM | Tools › Code With Me |
-| AI | AI Assistant chat with Claude about the current file, Complete Line with AI, a local MCP server for AI clients such as Claude Code | Tools › AI Assistant, `Alt+Shift+\`, Tools › MCP Server |
+| AI | AI Assistant chat with Claude about the current file, Agent mode where Claude reads, searches and edits project files with your approval of every change, Complete Line with AI, a local MCP server for AI clients such as Claude Code | Tools › AI Assistant, `Alt+Shift+\`, Tools › MCP Server |
+| Offline completion | Complete Line Locally learns from the project's own code (n-gram model, about 25 MB at most); Complete Line with Local Model uses your own Ollama, llama.cpp or LM Studio server on this computer | `Ctrl+Alt+\`, `Ctrl+Alt+Shift+\`, Tools › Configure Local Model |
 | Images and media | Images (PNG, JPEG, GIF, WebP, TIFF, SVG…) open in a viewer tab with zoom; audio and video (MP3, WAV, FLAC, MP4, MKV, WebM…) play in a separate player that starts only when needed | Open the file |
 | Learning | Five interactive lessons that advance when you perform each step | Help › Learn IDE Features |
 | Compare | File and folder comparisons in the background, stage text hunks in working diffs, preview and confirm individual or batch copies | File › Compare Files / Compare Folders |
 | Markdown | Live preview: editor only, split or preview only | buttons at the tab's top right |
-| Settings sync | Export and import settings as one JSON file, or keep them in a Git repository (Settings Repository) | File › Manage IDE Settings |
+| Settings sync | Export and import settings as one JSON file, keep them in a Git repository (Settings Repository), or sync them automatically every ten minutes like JetBrains Settings Sync | File › Manage IDE Settings |
+| Performance scripts | Time scripted steps (open, type, run actions, wait for background work) in the real window and see each step's duration and memory | Help › Run Performance Script |
 | Appearance | UI themes (Feather default, Islands Dark, Dark, Darcula, High Contrast, Islands Light, Light, Paper, sync with OS), editor colour schemes (PyCharm's built-ins, Monokai, GitHub, Solarized; `.icls` import), Fusion or Windows 11 style, UI scale, fonts, zoom; every size follows the UI font | `Alt+Shift+.` / `Alt+Shift+,` (editor), `Alt+Shift+=` / `-` / `0` (IDE), ``Ctrl+` ``, `Ctrl+Alt+S` |
 | Languages | English, 繁體中文, 简体中文, 日本語 built in; plugins add more | Settings › General |
 | Plugins | The [marketplace](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) offers 82 plugins. These include 31 programming language plugins, 15 server integrations for 22 built-in language IDs, and 36 tools for frameworks, version control, formatting and other workflows. Install the listed server or tool separately. [Plugin format](docs/plugins.md) | Settings › Plugins |

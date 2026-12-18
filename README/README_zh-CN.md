@@ -9,6 +9,12 @@
 安装、第一个项目、编辑、导航、重构、运行与调试、Git、工具、远程工作、Code With Me、AI 助手、自定义、快捷键速查与故障排除。
 源文件在 [`docs/`](../docs/index.md)。
 
+## 下载
+
+Windows 10、11（x64）：从 **[最新的发行版本](https://github.com/lightweight-editor/JEditorNative/releases/latest)** 下载
+`JEditorNative-<版本>-windows-x64.zip`，解压到任意位置后运行 `JEditorNative.exe`，无需安装 Python、Visual Studio 或 Qt。
+每次推送到 `main`、构建与所有测试通过后，都会发布新版本。
+
 ## 为什么
 
 在 Windows 11（1920×1080、100% 缩放）上测量，各编辑器打开同一个含中文注释的 Python 文件，启动后约 20 秒：
@@ -19,7 +25,17 @@
 | JEditor Native（`python -m jeditor_native`） | 76 MB | 30 MB | 0.8 秒 | 语言服务器（可不装），约 150 MB |
 | JEditor Native（Nuitka 可执行文件） | 80 MB | 32 MB | 0.7 秒 | 语言服务器（可不装），约 150 MB |
 
-上表是旧版使用外部 Python 语言服务器的记录。Windows 发行版现已内置 **ty**，并为 JSON、JSONC、Markdown 内置 **JEditorDocs**，提供诊断、文档符号、折叠和基本补全。服务器按需启动。已安装对应插件和可执行文件时，JSON 与 Markdown 优先使用插件。
+上表是旧版使用外部 Python 语言服务器的记录。当前版本的欢迎界面约使用 18 MB 私有内存。较重的部分都是需要时才启动的独立程序：
+语言服务器、调试器、Jupyter 内核，以及下列辅助程序。
+
+| 辅助程序 | 何时启动 | 让编辑器无需加载的库 |
+| --- | --- | --- |
+| `JEditorMcp` | 工具 › MCP 服务器 | QtNetwork |
+| `JEditorShare` | 工具 › Code With Me | QtNetwork |
+| `JEditorWidgets` | 在 Notebook 控件上点击“打开交互视图” | Qt WebEngine（磁盘上约 240 MB） |
+| `JEditorMedia` | 打开音频或视频文件 | Qt Multimedia 与 FFmpeg（约 48 MB） |
+
+Windows 发行版现已内置 **ty**，并为 JSON、JSONC、Markdown 内置 **JEditorDocs**，提供诊断、文档符号、折叠和基本补全。服务器按需启动。已安装对应插件和可执行文件时，JSON 与 Markdown 优先使用插件。
 新配置默认使用 **Feather** 主题，左侧工具栏可以打开项目树、搜索、Git、问题、终端和设置。
 
 ## 功能
@@ -72,10 +88,12 @@
 | 任务 | 打开文件的上下文、从 Jira、YouTrack、GitHub（`gh`）或 GitLab（`glab`）打开任务并按任务累计时间 | `Alt+Shift+N`、`Alt+Shift+S` / `L` / `X` |
 | 远程 | SSH 与 Docker 解释器、远程主机（浏览、传输、运行）、保存时自动上传的部署、远程开发：把 SSH 主机上的项目镜像到本地打开并同步，附远程终端，Python 语言服务器在主机上运行 | 工具 › 远程主机、工具 › 部署、工具 › 远程开发 |
 | Code With Me | 在局域网共享当前标签页，对方用邀请码加入实时协同编辑；以 AES-256-GCM 加密 | 工具 › Code With Me |
-| AI | 与 Claude 讨论当前文件的 AI 助手、用 AI 补全当前行、供 Claude Code 等 AI 客户端使用的本地 MCP 服务器 | 工具 › AI 助手、`Alt+Shift+\`、工具 › MCP 服务器 |
+| AI | 与 Claude 讨论当前文件的 AI 助手、代理模式（Claude 读取、搜索并修改项目文件，每项修改都需你批准）、用 AI 补全当前行、供 Claude Code 等 AI 客户端使用的本地 MCP 服务器 | 工具 › AI 助手、`Alt+Shift+\`、工具 › MCP 服务器 |
+| 离线补全 | 在本地补全当前行：从项目自身代码学习（n-gram 模型，最多约 25 MB）；用本地模型补全当前行：使用你在本机运行的 Ollama、llama.cpp 或 LM Studio | `Ctrl+Alt+\`、`Ctrl+Alt+Shift+\`、工具 › 设置本地模型 |
 | 图片与影音 | 图片（PNG、JPEG、GIF、WebP、TIFF、SVG…）在标签页中查看并可缩放；音频与视频（MP3、WAV、FLAC、MP4、MKV、WebM…）在需要时才启动的独立播放器中播放 | 打开文件 |
 | 学习 | 五节交互式课程，实际完成每一步才会继续 | 帮助 › 学习 IDE 功能 |
-| 设置同步 | 把设置导出／导入为一个 JSON 文件，或放在 Git 仓库（设置仓库） | 文件 › 管理 IDE 设置 |
+| 设置同步 | 把设置导出／导入为一个 JSON 文件、放在 Git 仓库（设置仓库），或像 JetBrains Settings Sync 一样每十分钟自动同步 | 文件 › 管理 IDE 设置 |
+| 性能脚本 | 在真实窗口中执行脚本步骤（打开文件、输入、执行操作、等待后台任务），列出每一步的耗时与内存 | 帮助 › 运行性能脚本 |
 | 外观 | 界面主题（默认 Feather、Islands Dark，另有 Dark、Darcula、High Contrast、Islands Light、Light、Paper、与操作系统同步）、编辑器配色方案（PyCharm 内置方案、Monokai、GitHub、Solarized；可导入 `.icls`）、Fusion 或 Windows 11 控件样式、UI 缩放、字体、放大缩小；所有尺寸都跟随 UI 字体 | `Alt+Shift+.` / `Alt+Shift+,`（编辑器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |
 | 语言 | 内置 English、繁體中文、简体中文、日本語；插件可添加更多 | 设置 › 常规 |
 | 插件 | [市场](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins)提供 82 个插件，包括 31 个编程语言插件、15 个覆盖 22 种内置语言标识符的服务器集成，以及 36 个框架、版本控制、格式化等工具。插件列出的服务器和工具需要另行安装。[插件格式](../docs/plugins.md) | 设置 › 插件 |
