@@ -11,8 +11,6 @@
 #include <QFileInfo>
 #include <QMenu>
 #include <QMessageBox>
-#include <QProcess>
-#include <QStandardPaths>
 #include <QStatusBar>
 
 namespace je {
@@ -20,18 +18,6 @@ namespace je {
 namespace {
 
 constexpr int kDebugMessageMs = 5000;
-
-// 直譯器旁邊有沒有 pip（虛擬環境放在同一層，正式安裝放在 Scripts）
-// Whether the interpreter has pip next to it (beside it in a venv, under Scripts in an installation).
-bool hasPip(const QString& python) {
-    const QDir dir = QFileInfo(python).dir();
-    for (const char* candidate : {"pip.exe", "pip", "Scripts/pip.exe"}) {
-        if (QFileInfo::exists(dir.filePath(QString::fromLatin1(candidate)))) {
-            return true;
-        }
-    }
-    return false;
-}
 
 }  // namespace
 
@@ -172,42 +158,10 @@ void MainWindow::onDebugFinished(bool failedToStart) {
         this, tr("Debug"),
         tr("Debugging needs the debugpy package, which is not installed for\n%1\n\nInstall it now?").arg(QDir::toNativeSeparators(python)));
     if (answer == QMessageBox::Yes) {
-        installDebugpy(lastDebugLaunch_);
+        // 和 coverage 共用安裝流程：pip 與 uv 的判斷在工作執行緒做 / Shares the coverage install flow, which decides
+        // between pip and uv on a worker thread.
+        installPythonPackage(python, QStringLiteral("debugpy"), [this, launch = lastDebugLaunch_] { startDebugging(launch); });
     }
-}
-
-void MainWindow::installDebugpy(const DebugLaunch& launch) {
-    // uv 建的虛擬環境沒有 pip：這時改用 uv 安裝 / A venv made by uv has no pip: then uv installs it.
-    const QString uv = QStandardPaths::findExecutable(QStringLiteral("uv"));
-    QStringList command = {launch.python, "-m", "pip", "install", "debugpy"};
-    if (!hasPip(launch.python) && !uv.isEmpty()) {
-        command = {uv, "pip", "install", "--python", launch.python, "debugpy"};
-    }
-    auto* process = new QProcess(this);
-    process->setProcessChannelMode(QProcess::MergedChannels);
-    connect(process, &QProcess::readyReadStandardOutput, this,
-            [this, process] { appendLog(QString::fromUtf8(process->readAllStandardOutput())); });
-    connect(process, &QProcess::finished, this, [this, process, launch](int exitCode, QProcess::ExitStatus status) {
-        process->deleteLater();
-        if (status != QProcess::NormalExit || exitCode != 0) {
-            QMessageBox::warning(this, tr("Debug"), tr("Installing debugpy failed. See the Log panel for details."));
-            return;
-        }
-        statusBar()->showMessage(tr("debugpy installed"), kDebugMessageMs);
-        startDebugging(launch);
-    });
-    // 程式啟動不了時不會有 finished：在這裡回報並釋放行程 / A program that never starts emits no finished: report and
-    // release the process here.
-    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            process->deleteLater();
-            appendLog(process->errorString());
-            QMessageBox::warning(this, tr("Debug"), tr("Installing debugpy failed. See the Log panel for details."));
-        }
-    });
-    appendLog(tr("Installing debugpy: %1").arg(command.join(u' ')));
-    statusBar()->showMessage(tr("Installing debugpy…"), kDebugMessageMs);
-    process->start(command.first(), command.mid(1));
 }
 
 void MainWindow::showExecutionLine(const QString& path, int line) {

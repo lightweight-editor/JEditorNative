@@ -371,6 +371,34 @@ void MainWindow::configureTracker() {
 }
 
 void MainWindow::queryTracker(const IssueTracker& tracker) {
+    // 先找 curl 再問權杖，找不到時不必白輸入；目前目錄就是專案：和 gh、glab 一樣不接受專案裡的同名程式，
+    // 逐一檢查 PATH 放到工作執行緒
+    // Find curl before asking for a token, so none is typed in vain. The current directory is the project:
+    // as for gh and glab, a same-named program inside the project is never used. Checking every PATH folder
+    // runs on a worker thread.
+    auto* watcher = new QFutureWatcher<QString>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, tracker, root = projectRoot_] {
+        watcher->deleteLater();
+        if (root != projectRoot_) {
+            return;
+        }
+        const QString curl = watcher->result();
+        if (curl.isEmpty()) {
+            statusBar()->showMessage(tr("curl.exe was not found on PATH."), kStatusMs);
+            return;
+        }
+        runTrackerQuery(tracker, curl);
+    });
+    watcher->setFuture(QtConcurrent::run([root = projectRoot_] {
+        return trustedClient(QStringLiteral("curl"), QProcessEnvironment::systemEnvironment(), root);
+    }));
+}
+
+void MainWindow::runTrackerQuery(const IssueTracker& tracker, const QString& curl) {
+    auto* runner = findChild<DockerRunner*>(QStringLiteral("trackerRunner"));
+    if (runner != nullptr && runner->busy()) {
+        return;
+    }
     const bool jira = tracker.kind == IssueTracker::Kind::Jira;
     QString token = qEnvironmentVariable(jira ? "JIRA_API_TOKEN" : "YOUTRACK_TOKEN");
     if (token.isEmpty()) {
@@ -385,16 +413,9 @@ void MainWindow::queryTracker(const IssueTracker& tracker) {
         }
         trackerTokens_.insert(tracker.url, token);
     }
-    auto* runner = findChild<DockerRunner*>(QStringLiteral("trackerRunner"));
     if (!runner) {
         runner = new DockerRunner(this);
         runner->setObjectName(QStringLiteral("trackerRunner"));
-    }
-    // 目前目錄就是專案：和 gh、glab 一樣不接受專案裡的同名程式 / The current directory is the project: as for gh and glab,
-    // a same-named program inside the project is never used.
-    const QString curl = trustedClient(QStringLiteral("curl"), QProcessEnvironment::systemEnvironment(), projectRoot_);
-    if (runner->busy() || curl.isEmpty()) {
-        return;
     }
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
     environment.insert(QLatin1String(kTrackerTokenVariable), token);

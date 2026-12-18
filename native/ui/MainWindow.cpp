@@ -690,17 +690,11 @@ void MainWindow::startWith(const QString& target) {
 }
 
 void MainWindow::openProject(const QString& root) {
-    if (!confirmClose(editors(), [this, root] { openProject(root); })) {
+    if (!confirmClose(editors(), [this, root] { openProject(root); }) || !confirmStopProjectProcesses()) {
         return;
     }
     hideWelcome();
-    if (!projectRoot_.isEmpty()) {
-        saveProjectSession();
-    }
-    debugSession_->stop();
-    saveBreakpoints();
-    closeTabs(editors());
-    history_ = NavigationHistory();
+    leaveProject();
     projectRoot_ = QDir::cleanPath(root);
     loadBreakpoints();
     QDir::setCurrent(projectRoot_);

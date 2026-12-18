@@ -4,6 +4,7 @@
 
 #include "core/Interpreter.h"
 #include "core/ProjectLifecycle.h"
+#include "core/PythonInstaller.h"
 #include "core/Settings.h"
 #include "ui/DownloadPythonDialog.h"
 #include "ui/InterpreterPage.h"
@@ -11,13 +12,19 @@
 #include "ui/PythonDiscovery.h"
 
 #include <QDir>
-#include <QEventLoop>
-#include <QTimer>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QMessageBox>
 #include <QProcess>
+#include <QProcessEnvironment>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QStatusBar>
+#include <QTimer>
+#include <QtConcurrentRun>
+
+#include <memory>
+#include <utility>
 
 namespace je {
 
@@ -29,20 +36,44 @@ constexpr int kDiscoveryWaitMs = 8000;
 }  // namespace
 
 void MainWindow::offerPythonSetup(const QString& title) {
-    // 還沒找過時先完整找一次（uv、py 啟動器），最多等幾秒；這是使用者要執行時才發生
-    // Run the full search once if it never ran (uv, the py launcher), waiting a few seconds at most;
-    // this happens only when the user asks to run something.
-    PythonDiscovery& discovery = PythonDiscovery::instance();
-    if (!discovery.hasScanned()) {
-        QEventLoop loop;
-        QTimer::singleShot(kDiscoveryWaitMs, &loop, &QEventLoop::quit);
-        connect(&discovery, &PythonDiscovery::updated, &loop, &QEventLoop::quit);
-        discovery.ensureScanned();
-        if (discovery.isScanning()) {
-            loop.exec();
-        }
+    // 已經在等搜尋或正在問時不再疊一個 / Never stack a second request while one waits or asks.
+    if (pythonSetupPending_) {
+        return;
     }
-    const QStringList found = discovery.interpreters();
+    PythonDiscovery& discovery = PythonDiscovery::instance();
+    discovery.ensureScanned();
+    if (!discovery.isScanning()) {
+        askPythonSetup(title);
+        return;
+    }
+    // 完整搜尋（uv、py 啟動器）在背景跑，結束或逾時才問，介面不必等；接線的情境物件是視窗的子物件，視窗關掉就一起斷開
+    // The full search (uv, the py launcher) runs in the background and the question comes once it ends or
+    // times out, so the UI never waits; the connections' context object is a child of the window, so
+    // closing the window cuts them.
+    pythonSetupPending_ = true;
+    const QString searching = tr("Looking for Python…");
+    statusBar()->showMessage(searching, kDiscoveryWaitMs);
+    auto* waiter = new QObject(this);
+    const auto done = std::make_shared<bool>(false);
+    const auto finish = [this, waiter, done, title, searching] {
+        if (std::exchange(*done, true)) {
+            return;
+        }
+        waiter->deleteLater();
+        if (statusBar()->currentMessage() == searching) {
+            statusBar()->clearMessage();
+        }
+        // 排到事件迴圈再問：不在搜尋的訊號裡開對話框 / Ask from the event loop, not inside the search's signal.
+        QMetaObject::invokeMethod(this, [this, title] { askPythonSetup(title); }, Qt::QueuedConnection);
+    };
+    connect(&discovery, &PythonDiscovery::updated, waiter, finish);
+    QTimer::singleShot(kDiscoveryWaitMs, waiter, finish);
+}
+
+void MainWindow::askPythonSetup(const QString& title) {
+    pythonSetupPending_ = true;
+    const auto release = qScopeGuard([this] { pythonSetupPending_ = false; });
+    const QStringList found = PythonDiscovery::instance().interpreters();
     // 像 PyCharm：沒有直譯器時直接提供下載，而不是只說找不到
     // As in PyCharm: with no interpreter, offer to download one instead of only saying none was found.
     QMessageBox box(QMessageBox::Question, title,
@@ -86,8 +117,40 @@ void MainWindow::downloadPython() {
 }
 
 void MainWindow::createProjectVenv(const QString& baseInterpreter) {
-    const QString target = QDir(projectRoot_).filePath(QStringLiteral(".venv"));
-    const QStringList command = venvCommand(baseInterpreter, target, PythonDiscovery::instance().tools().uv);
+    // 照新專案選的環境工具（自動、venv、uv、virtualenv、conda）；找程式與 conda 要的版本要讀很多資料夾、啟動 Python，
+    // 放到工作執行緒；回來時專案換了就不建。
+    // Follow the environment tool chosen for new projects. Finding the programs and the Python version conda needs
+    // reads many folders and starts Python, so it runs on a worker; if the project changed meanwhile, nothing is created.
+    constexpr int kVersionTimeoutMs = 10000;
+    const EnvironmentTool chosen =
+        environmentToolFromName(openSettings()->value(QLatin1StringView(kEnvironmentToolKey)).toString());
+    auto* watcher = new QFutureWatcher<QStringList>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, root = projectRoot_] {
+        watcher->deleteLater();
+        if (root.isEmpty() || root != projectRoot_ || watcher->result().isEmpty()) {
+            return;
+        }
+        runVenvCommand(watcher->result());
+    });
+    watcher->setFuture(QtConcurrent::run([chosen, baseInterpreter, root = projectRoot_] {
+        const EnvironmentPrograms programs = findEnvironmentPrograms(
+            QProcessEnvironment::systemEnvironment(), root, [](const QString& path) { return QFileInfo(path).isFile(); });
+        EnvironmentRequest request{environmentToolAvailable(chosen, programs) ? chosen : EnvironmentTool::Automatic,
+                                   baseInterpreter, QDir(root).filePath(QStringLiteral(".venv")), {}};
+        if (request.tool == EnvironmentTool::Conda && !baseInterpreter.isEmpty()) {
+            QProcess version;
+            version.setProcessChannelMode(QProcess::MergedChannels);
+            version.start(baseInterpreter, {QStringLiteral("--version")});
+            if (version.waitForFinished(kVersionTimeoutMs)) {
+                request.pythonVersion = pythonVersionForConda(QString::fromLocal8Bit(version.readAll()));
+            }
+        }
+        QStringList command = environmentCommand(request, programs);
+        return command.isEmpty() ? venvCommand(baseInterpreter, request.target, programs.uv) : command;
+    }));
+}
+
+void MainWindow::runVenvCommand(const QStringList& command) {
     appendLog(QStringLiteral("> ") + command.join(u' '));
     auto* process = new QProcess(this);
     process->setProcessChannelMode(QProcess::MergedChannels);
