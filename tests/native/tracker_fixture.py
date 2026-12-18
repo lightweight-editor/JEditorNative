@@ -1,7 +1,6 @@
 """本機的 Jira／YouTrack 替身，只用來測試 / A local Jira and YouTrack stand-in, for tests only."""
 import base64
 import json
-import sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
