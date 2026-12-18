@@ -6,7 +6,9 @@
 #include "core/LanguageServers.h"
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
+#include "ui/UiMetrics.h"
 
+#include <QApplicationStatic>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -35,19 +37,27 @@ struct ReadResult {
     EditorConfigRules rules;
 };
 
-class FileReaders : public QThreadPool {
-public:
+// 隨 QApplication 一起銷毀，不是函式內的 static：行程結束時 Windows 已終止工作執行緒，
+// 那時才解構的執行緒池會永遠等下去（和 EditorGit 的差異執行緒池同樣的問題）。
+// Destroyed with QApplication rather than as a function-local static: by process exit Windows has
+// already ended the worker threads, and a pool destroyed then waits for them forever (the same
+// problem EditorGit's diff pool had).
+struct FileReaders final : QThreadPool {
     FileReaders() { setMaxThreadCount(2); }
 };
 
+Q_APPLICATION_STATIC(FileReaders, fileReadersInstance)
+
 QThreadPool* fileReaders() {
-    static FileReaders pool;
-    return &pool;
+    return fileReadersInstance();
 }
 
 constexpr int kSliceMs = 4;
 constexpr int kCharactersPerEdit = 8192;
 constexpr int kLinesPerEdit = 384;
+// 以 16 像素行高設計的面板邊距 / Panel margins designed at a 16-pixel line height.
+constexpr int kPanelDesignMarginX = 6;
+constexpr int kPanelDesignMarginY = 2;
 
 int sliceLength(QStringView text) {
     const int limit = static_cast<int>(std::min<qsizetype>(text.size(), kCharactersPerEdit));

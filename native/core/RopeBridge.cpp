@@ -2,6 +2,7 @@
 
 #include "core/BackgroundTasks.h"
 
+#include <QApplicationStatic>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
@@ -36,9 +37,13 @@ public:
     AnalysisPool() { setMaxThreadCount(2); }
 };
 
+// 隨 QApplication 一起銷毀，不是在行程結束時：那時工作執行緒已被系統終止，解構會永遠等下去。
+// Destroyed with QApplication rather than at process exit, when Windows has already ended the worker
+// threads and the destructor would wait for them forever.
+Q_APPLICATION_STATIC(AnalysisPool, analysisPoolInstance)
+
 QThreadPool* analysisPool() {
-    static AnalysisPool pool;
-    return &pool;
+    return analysisPoolInstance();
 }
 
 constexpr qsizetype kMaxReply = 16 * 1024 * 1024;

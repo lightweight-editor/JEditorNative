@@ -1,5 +1,6 @@
 #include "ui/PreviewDocument.h"
 
+#include <QApplicationStatic>
 #include <QAbstractTextDocumentLayout>
 #include <QBuffer>
 #include <QCoreApplication>
@@ -194,15 +195,24 @@ QString previewText(const QString& text) {
 
 }  // namespace
 
+namespace {
+
+// 隨 QApplication 一起銷毀，不是在行程結束時：那時工作執行緒已被系統終止，解構會永遠等下去。
+// Destroyed with QApplication rather than at process exit, when Windows has already ended the worker
+// threads and the destructor would wait for them forever.
+struct Pool final : QThreadPool {
+    Pool() {
+        setMaxThreadCount(2);
+        setThreadPriority(QThread::LowPriority);
+    }
+};
+
+Q_APPLICATION_STATIC(Pool, previewWorkersInstance)
+
+}  // namespace
+
 QThreadPool* previewWorkers() {
-    struct Pool final : QThreadPool {
-        Pool() {
-            setMaxThreadCount(2);
-            setThreadPriority(QThread::LowPriority);
-        }
-    };
-    static Pool pool;
-    return &pool;
+    return previewWorkersInstance();
 }
 
 RenderedDocument publishPreview(std::unique_ptr<QTextDocument> document, int width, QThread* gui, PreviewMode mode) {

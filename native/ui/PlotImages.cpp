@@ -1,5 +1,6 @@
 #include "ui/PlotImages.h"
 
+#include <QApplicationStatic>
 #include <QCoreApplication>
 #include <QDirIterator>
 #include <QFile>
@@ -34,14 +35,23 @@ bool supportedSize(const QSize& size) {
 
 }  // namespace
 
+namespace {
+
+// 解碼原圖時的瞬間用量遠大於縮圖，同一時間只解碼一張。
+// Decode only one original at a time. Peak use is much higher than the thumbnail cache.
+// 隨 QApplication 一起銷毀，不是在行程結束時：那時工作執行緒已被系統終止，解構會永遠等下去。
+// Destroyed with QApplication rather than at process exit, when Windows has already ended the worker
+// threads and the destructor would wait for them forever.
+struct Pool final : QThreadPool {
+    Pool() { setMaxThreadCount(1); }
+};
+
+Q_APPLICATION_STATIC(Pool, plotWorkersInstance)
+
+}  // namespace
+
 QThreadPool* plotWorkers() {
-    // 解碼原圖時的瞬間用量遠大於縮圖，同一時間只解碼一張。
-    // Decode only one original at a time. Peak use is much higher than the thumbnail cache.
-    struct Pool final : QThreadPool {
-        Pool() { setMaxThreadCount(1); }
-    };
-    static Pool pool;
-    return &pool;
+    return plotWorkersInstance();
 }
 
 QImage readPlot(const QString& path, QSize target) {

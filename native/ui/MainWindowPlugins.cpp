@@ -17,6 +17,7 @@
 #include "ui/RunPanel.h"
 #include "ui/TerminalPanel.h"
 
+#include <QApplicationStatic>
 #include <QFutureWatcher>
 #include <QMessageBox>
 #include <QStatusBar>
@@ -32,12 +33,21 @@ namespace {
 constexpr int kStatusMessageMs = 5000;
 constexpr int kReportDelayMs = 250;
 
+namespace {
+
+// 隨 QApplication 一起銷毀，不是在行程結束時：那時工作執行緒已被系統終止，解構會永遠等下去。
+// Destroyed with QApplication rather than at process exit, when Windows has already ended the worker
+// threads and the destructor would wait for them forever.
+struct ConfigPool final : QThreadPool {
+    ConfigPool() { setMaxThreadCount(2); }
+};
+
+Q_APPLICATION_STATIC(ConfigPool, configReadersInstance)
+
+}  // namespace
+
 QThreadPool* configReaders() {
-    struct ConfigPool final : QThreadPool {
-        ConfigPool() { setMaxThreadCount(2); }
-    };
-    static ConfigPool pool;
-    return &pool;
+    return configReadersInstance();
 }
 
 class ConfigLoad final : public QFutureWatcher<EditorConfigRules> {

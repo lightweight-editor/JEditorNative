@@ -3,6 +3,7 @@
 #include "core/PluginMarketplace.h"
 #include "core/PluginRegistry.h"
 
+#include <QApplicationStatic>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
@@ -132,12 +133,21 @@ bool walkTree(const QString& source, const QString& target, const std::atomic_bo
 
 }  // namespace
 
+namespace {
+
+// 隨 QApplication 一起銷毀，不是在行程結束時：那時工作執行緒已被系統終止，解構會永遠等下去。
+// Destroyed with QApplication rather than at process exit, when Windows has already ended the worker
+// threads and the destructor would wait for them forever.
+struct PluginPool final : QThreadPool {
+    PluginPool() { setMaxThreadCount(1); }
+};
+
+Q_APPLICATION_STATIC(PluginPool, pluginFilePoolInstance)
+
+}  // namespace
+
 QThreadPool* pluginFilePool() {
-    struct PluginPool final : QThreadPool {
-        PluginPool() { setMaxThreadCount(1); }
-    };
-    static PluginPool pool;
-    return &pool;
+    return pluginFilePoolInstance();
 }
 
 bool validPluginId(const QString& id) {

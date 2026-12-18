@@ -5,6 +5,7 @@
 #include "core/Interpreter.h"
 #include "core/Settings.h"
 
+#include <QApplicationStatic>
 #include <QFutureWatcher>
 #include <QThreadPool>
 #include <QtConcurrentRun>
@@ -17,9 +18,13 @@ public:
     PreparationPool() { setMaxThreadCount(2); }
 };
 
+// 隨 QApplication 一起銷毀，不是在行程結束時：那時工作執行緒已被系統終止，解構會永遠等下去。
+// Destroyed with QApplication rather than at process exit, when Windows has already ended the worker
+// threads and the destructor would wait for them forever.
+Q_APPLICATION_STATIC(PreparationPool, preparationPoolInstance)
+
 QThreadPool* preparationPool() {
-    static PreparationPool pool;
-    return &pool;
+    return preparationPoolInstance();
 }
 
 template<class Result, class Job>
