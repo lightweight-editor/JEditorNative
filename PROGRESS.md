@@ -40,7 +40,7 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   外掛設定頁安裝外掛、實際載入 Tree-sitter 文法 DLL 的外掛。
 - **#27** 第三輪功能：結構面板在大型檔案的捲動與跟隨游標、工作列與標題列的程式圖示（含 `python -m` 啟動）、
   Endpoints 雙擊跳轉、類別圖與模組匯入圖的版面與縮放及另存 PNG、匯出後在另一台電腦匯入設定、Services 的 Docker 分頁的版面與操作手感（真的 Docker 已用
-  `JEDITOR_TEST_DOCKER=1` 自動驗證 Compose Up／停止／Down）、Tasks & Contexts 的快捷鍵與 Open Task（gh 已登入、有指派議題的倉庫）、Deployment 對真的 SSH 主機上傳與儲存時自動上傳、Notebook 的 DataFrame 表格與 `input()`／`getpass()` 對話框、Learn IDE Features 的課程進度、資料庫的實體關聯圖、Settings Repository 對真的遠端推送與拉取（含認證管理員）。
+  `JEDITOR_TEST_DOCKER=1` 自動驗證 Compose Up／停止／Down）、Tasks & Contexts 的快捷鍵與 Open Task（gh 已登入、有指派議題的倉庫）、Deployment 對真的 SSH 主機上傳與儲存時自動上傳（Docker 容器已自動驗證）、Notebook 的 DataFrame 表格與 `input()`／`getpass()` 對話框、Learn IDE Features 的課程進度、資料庫的實體關聯圖、Settings Repository 對真的遠端推送與拉取（含認證管理員）。
 
 ## 待辦
 
