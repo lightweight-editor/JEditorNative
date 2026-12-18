@@ -26,6 +26,7 @@ add_library(jeditor_core STATIC
     core/HttpMessage.cpp
     core/McpProtocol.cpp
     core/ClaudeChat.cpp
+    core/SharedText.cpp
     core/ProcessStats.cpp
     core/ScratchFiles.cpp
     core/ProjectRoot.cpp
