@@ -36,6 +36,8 @@
 #include "ui/RunPanel.h"
 #include "ui/SearchPanel.h"
 #include "ui/SettingsDialog.h"
+#include "ui/SettingsTransferDialog.h"
+#include "ui/SnippetController.h"
 #include "ui/TestsPanel.h"
 #include "ui/TaskIndicator.h"
 #include "ui/TerminalPanel.h"
@@ -325,6 +327,15 @@ void MainWindow::createFileMenu() {
         }
     });
     settingsAction_ = addAction(file, tr("Settings…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_S), [this] { showSettings(); });
+    QMenu* manage = file->addMenu(tr("Manage IDE Settings"));
+    addAction(manage, tr("Export Settings…"), QKeySequence(), [this] { SettingsTransferDialog::exportSettings(this); });
+    addAction(manage, tr("Import Settings…"), QKeySequence(), [this] {
+        SettingsTransferDialog::importSettings(this, [this] {
+            ThemeManager::instance().restoreFromSettings();
+            SnippetLibrary::instance().reload();
+            applyKeymap();
+        });
+    });
     addAction(file, tr("Force Refresh"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F5), [this] {
         if (!projectRoot_.isEmpty()) {
             fileIndex_->refresh();

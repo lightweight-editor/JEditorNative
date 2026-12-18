@@ -21,6 +21,7 @@ add_library(jeditor_core STATIC
     core/UsageSearch.cpp
     core/NavigationPreview.cpp
     core/Settings.cpp
+    core/SettingsTransfer.cpp
     core/ProcessStats.cpp
     core/ScratchFiles.cpp
     core/ProjectRoot.cpp
@@ -245,6 +246,7 @@ add_library(jeditor_ui STATIC
     ui/StructurePanel.cpp
     ui/TodoPanel.cpp
     ui/EndpointsPanel.cpp
+    ui/SettingsTransferDialog.cpp
     ui/MainWindowNavigation.cpp
     ui/MainWindowProject.cpp
     ui/MainWindowRun.cpp

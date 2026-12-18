@@ -1,0 +1,188 @@
+#include "ui/SettingsTransferDialog.h"
+
+#include "core/BackgroundTasks.h"
+#include "core/Settings.h"
+
+#include <QDialogButtonBox>
+#include <QDir>
+#include <QFile>
+#include <QFileDialog>
+#include <QFutureWatcher>
+#include <QLabel>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPointer>
+#include <QPushButton>
+#include <QSaveFile>
+#include <QVBoxLayout>
+#include <QtConcurrentRun>
+
+#include <optional>
+
+namespace je {
+
+namespace {
+
+constexpr int kCategoryRole = Qt::UserRole + 1;
+
+QString fileFilter() {
+    return SettingsTransferDialog::tr("JEditor Native settings (*.json)");
+}
+
+bool writeExport(SettingsBundle bundle, const QString& configDirectory, const QString& target) {
+    if (!collectSettingsFiles(bundle, configDirectory)) {
+        return false;
+    }
+    const QByteArray data = encodeSettings(bundle);
+    QSaveFile file(target);
+    return data.size() <= kMaxSettingsExport && file.open(QIODevice::WriteOnly) && file.write(data) == data.size()
+           && file.commit();
+}
+
+std::optional<SettingsBundle> readExport(const QString& source) {
+    QFile file(source);
+    if (file.size() > kMaxSettingsExport || !file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    const QByteArray data = file.read(kMaxSettingsExport + 1);
+    return file.error() == QFile::NoError ? decodeSettings(data) : std::nullopt;
+}
+
+// 在工作執行緒跑 work，完成時若 parent 還在就呼叫 done / Run work on a worker and call done if parent still exists.
+template <typename Result, typename Work, typename Done>
+void runInBackground(QWidget* parent, const QString& title, Work work, Done done) {
+    auto* watcher = new QFutureWatcher<Result>(parent);
+    // 這些工作只讀寫幾個小檔案，不提供取消 / These jobs touch a few small files, so they offer no cancellation.
+    BackgroundTasks::instance().watch(watcher, title, [] {});
+    QObject::connect(watcher, &QFutureWatcherBase::finished, parent, [watcher, done = std::move(done)]() mutable {
+        watcher->deleteLater();
+        done(watcher->future().takeResult());
+    });
+    watcher->setFuture(QtConcurrent::run(std::move(work)));
+}
+
+void applyImport(QWidget* parent, const SettingsBundle& bundle, const QList<SettingsCategory>& chosen,
+                 std::function<void()> applied) {
+    runInBackground<bool>(
+        parent, SettingsTransferDialog::tr("Importing settings…"),
+        [bundle, chosen, folder = configDirectory()] { return writeSettingsFiles(bundle, chosen, folder); },
+        [parent, bundle, chosen, applied = std::move(applied)](bool written) {
+            if (!written) {
+                QMessageBox::warning(parent, SettingsTransferDialog::tr("Import Settings"),
+                                     SettingsTransferDialog::tr("The live templates or color schemes could not be written. "
+                                                                "No setting was changed."));
+                return;
+            }
+            applySettingsValues(bundle, chosen, *openSettings());
+            if (applied) {
+                applied();
+            }
+            QMessageBox::information(parent, SettingsTransferDialog::tr("Import Settings"),
+                                     SettingsTransferDialog::tr("Settings imported. Restart JEditor Native to apply "
+                                                                "every change, including imported color schemes."));
+        });
+}
+
+}  // namespace
+
+SettingsTransferDialog::SettingsTransferDialog(const QString& title, const QString& note,
+                                               const QList<SettingsCategory>& available, QWidget* parent)
+    : QDialog(parent), list_(new QListWidget(this)), available_(available) {
+    setWindowTitle(title);
+    auto* layout = new QVBoxLayout(this);
+    auto* label = new QLabel(note, this);
+    label->setWordWrap(true);
+    layout->addWidget(label);
+    for (const auto category : available) {
+        auto* item = new QListWidgetItem(categoryTitle(category), list_);
+        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+        item->setCheckState(Qt::Checked);
+        item->setData(kCategoryRole, static_cast<int>(category));
+    }
+    layout->addWidget(list_);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(list_, &QListWidget::itemChanged, this,
+            [this, ok = buttons->button(QDialogButtonBox::Ok)] { ok->setEnabled(!chosen().isEmpty()); });
+}
+
+QList<SettingsCategory> SettingsTransferDialog::chosen() const {
+    QList<SettingsCategory> categories;
+    for (int i = 0; i < list_->count(); ++i) {
+        if (list_->item(i)->checkState() == Qt::Checked) {
+            categories.append(static_cast<SettingsCategory>(list_->item(i)->data(kCategoryRole).toInt()));
+        }
+    }
+    return categories;
+}
+
+QString SettingsTransferDialog::categoryTitle(SettingsCategory category) {
+    switch (category) {
+    case SettingsCategory::Appearance: return tr("Appearance and fonts");
+    case SettingsCategory::Editor: return tr("Editor and code style");
+    case SettingsCategory::Keymap: return tr("Keymap");
+    case SettingsCategory::Languages: return tr("Language servers and linters");
+    case SettingsCategory::Tools: return tr("Terminal, version control and debugger");
+    case SettingsCategory::Plugins: return tr("Disabled plugins");
+    case SettingsCategory::LiveTemplates: return tr("Live templates");
+    case SettingsCategory::ColorSchemes: return tr("Color schemes");
+    }
+    return {};
+}
+
+void SettingsTransferDialog::exportSettings(QWidget* parent) {
+    SettingsTransferDialog dialog(tr("Export Settings"),
+                                  tr("Window layout, projects, interpreters, database connections and commit history "
+                                     "are never exported."),
+                                  allSettingsCategories(), parent);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    const QString target = QFileDialog::getSaveFileName(parent, tr("Export Settings"),
+                                                        QDir::home().filePath(QStringLiteral("jeditor-settings.json")),
+                                                        fileFilter());
+    if (target.isEmpty()) {
+        return;
+    }
+    runInBackground<bool>(
+        parent, tr("Exporting settings…"),
+        [bundle = collectSettings(*openSettings(), dialog.chosen()), folder = configDirectory(), target] {
+            return writeExport(bundle, folder, target);
+        },
+        [parent, target](bool written) {
+            if (written) {
+                QMessageBox::information(parent, tr("Export Settings"),
+                                         tr("Settings exported to %1.").arg(QDir::toNativeSeparators(target)));
+            } else {
+                QMessageBox::warning(parent, tr("Export Settings"),
+                                     tr("The settings could not be exported. A user file may exceed 1 MiB, or the "
+                                        "target may not be writable."));
+            }
+        });
+}
+
+void SettingsTransferDialog::importSettings(QWidget* parent, std::function<void()> applied) {
+    const QString source = QFileDialog::getOpenFileName(parent, tr("Import Settings"), QDir::homePath(), fileFilter());
+    if (source.isEmpty()) {
+        return;
+    }
+    runInBackground<std::optional<SettingsBundle>>(
+        parent, tr("Reading settings…"), [source] { return readExport(source); },
+        [parent, applied = std::move(applied)](const std::optional<SettingsBundle>& bundle) mutable {
+            if (!bundle || bundle->categories.isEmpty()) {
+                QMessageBox::warning(parent, tr("Import Settings"),
+                                     tr("The file is not a JEditor Native settings export, or it is damaged."));
+                return;
+            }
+            SettingsTransferDialog dialog(tr("Import Settings"),
+                                          tr("Each chosen category replaces the current settings of that category."),
+                                          bundle->categories, parent);
+            if (dialog.exec() == QDialog::Accepted) {
+                applyImport(parent, *bundle, dialog.chosen(), std::move(applied));
+            }
+        });
+}
+
+}  // namespace je

@@ -87,6 +87,11 @@ the configured roots and changes. Project tree file operations are limited to th
 Interpreters stores SSH and Docker profiles with a remote project folder and Python executable. Remote runs have
 no debugger, coverage or test runner.
 
+File › Manage IDE Settings exports and imports appearance, editor, keymap, language server, tool and plugin
+settings with user live templates and color schemes as one JSON file. Each chosen category replaces the
+current one on import. Window layout, projects, interpreters, database connections and commit history are
+never included.
+
 ## Plugins
 
 PyCharm Professional 2025.3 bundles about 119 plugins, and the user installed 16 more. Their features are covered in
@@ -96,7 +101,7 @@ three ways:
 | --- | --- |
 | Built into JEditor Native | Git, GitHub/GitLab (Git only), Terminal, Markdown, JSON, YAML, TOML, INI, Shell, XML/HTML, CSS/SCSS/Less, reStructuredText, Bookmarks, TODO, Structure, Problems, Recent Files, Test Runner, Search Everywhere, Nav Bar (breadcrumbs), EditorConfig, Japanese and Chinese localisation, GitHub/Monokai colour schemes, Python/Python CE, Python DAP, JSONPath, Charts, the JavaScript debugger and Chrome Connect, TextMate grammar and bundle import (Settings › Plugins) |
 | Plugins in [JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) (installed from Settings › Plugins › Marketplace) | dotenv, editorconfig (language), Vue.js, Angular, React and styled-components, Next.js, Node.js and JavaScript, ESLint and JSHint, Prettier, Stylelint, Tailwind CSS, Sass/Less/PostCSS, webpack and Vite, Karma, Web Components, Docker and Compose, Swagger/OpenAPI, HTTP Client, Database Tools (SQLite), Mermaid, GNU GetText, Properties, Copyright, Mercurial, Subversion, Perforce, Web Deployment, SSH, Django, Flask, FastAPI, Grazie (spelling through codespell), Twilight and Warm Neon colour schemes, Groovy, Korean localisation |
-| Not done | AI Assistant and Air, Full Line completion, remote development and Gateway, Code With Me, Diagrams/UML, Performance Testing, Features Trainer, Settings Sync, Tasks and time tracking, Microservices (Endpoints is built in), MCP server |
+| Not done | AI Assistant and Air, Full Line completion, remote development and Gateway, Code With Me, Diagrams/UML, Performance Testing, Features Trainer, Settings Sync (File › Manage IDE Settings exports and imports a local file instead), Tasks and time tracking, Microservices (Endpoints is built in), MCP server |
 
 ## Deliberately left out
 
