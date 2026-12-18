@@ -92,6 +92,11 @@ TSNode ancestor(TSNode node, std::initializer_list<const char*> types) {
 
 QList<TSNode> namedChildren(TSNode node) {
     QList<TSNode> children;
+    // 空節點（例如沒有基底類別時的 superclasses）讀子節點數會當掉
+    // A null node, such as missing superclasses, would crash when asked for its children.
+    if (ts_node_is_null(node)) {
+        return children;
+    }
     const uint32_t count = ts_node_named_child_count(node);
     for (uint32_t i = 0; i < count; ++i) {
         children.append(ts_node_named_child(node, i));
