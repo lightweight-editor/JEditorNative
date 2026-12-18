@@ -49,6 +49,6 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 - **#5** CI：GitHub Actions 的 Windows 工作流程（以 aqtinstall 安裝 Qt、CMake 建置、CTest、pytest、Nuitka 建置與啟動檢查）。
 - **#12** Linux 與 macOS 的建置（程式碼大致可攜，但 CMakePresets、windeployqt、Nuitka 腳本與 ConPTY 終端機只寫了 Windows）。
 - **#19** 〔阻塞〕擁有者已同意使用 QtNetwork 與 QtWebEngine（2026-12-18）。這台電腦的 Qt 6.10.3 沒有安裝 WebEngine，
-  互動式 Jupyter 元件與內嵌瀏覽器要等安裝後才能做；IPython 主控台與變數檢視器、系統匣仍待實作。
+  擁有者會用 Qt Maintenance Tool 自行安裝；互動式 Jupyter 元件與內嵌瀏覽器要等安裝後才能做；IPython 主控台與變數檢視器、系統匣仍待實作。
 - **#26** 每種語言只能掛一個第二語言伺服器：同時用 ESLint 與 Tailwind 的專案，HTML／CSS 只會有 Tailwind。
 - **#23** 編輯中的中文輸入法組字文字在終端機裡不會先畫出來（送出後才出現）；終端機的滑鼠回報與調整大小時的重新排行。
