@@ -17,7 +17,7 @@ mechanical, not from memory. The user's own keymap ("Windows Proper Redo") wins 
 
 | Area | PyCharm | JEditor Native |
 | --- | --- | --- |
-| Default keymap shortcuts | 398 | The baseline dump matched 272 keys and classified 101 contextual handlers and 25 gaps. Shared keys can invoke different commands. See the table for subsequent changes and scope. |
+| Default keymap shortcuts | 398 | The baseline dump matched 272 keys and classified 101 contextual handlers and 25 gaps. The 2026-12-18 dump leaves one gap, the .NET NuGet window. Shared keys can invoke different commands. See the table for scope. |
 | Python inspections | 114 | 25 local checks (12 enabled by default), a picker for 100 Ruff and 38 Pyright codes, and live diagnostics from ty. The [rule map](pycharm-inspections.md) describes overlap and gaps. |
 | Python intentions (`Alt+Enter`) | 41 | 39 existing actions plus editable signature annotations (review object placeholders) and alias prompts for simple imports with server-provided highlights |
 | Refactorings | Rename, Change Signature, Move, Copy, Safe Delete, Extract Method, Introduce Variable / Constant / Field / Parameter, Inline, Pull Members Up / Push Members Down, Make Function from Method, Convert to Python Package / Module | Rename via LSP, signature changes, move, copy, safe delete, extract, introduce and inline. Pull Up and Push Down support ordinary Python methods between resolvable parent and child classes, including across files with single inheritance. Type Migration targets explicit annotations and directly resolvable uses. Make Function retains a bound class alias. Module conversion requires a single-file package and absolute imports. |
@@ -33,7 +33,10 @@ mechanical, not from memory. The user's own keymap ("Windows Proper Redo") wins 
 | Coverage | Background export, line and branch marks, folder summary and four recent configurations. Parallel runs have separate data files. The report preview accepts up to 8 MiB and 50,000 tree rows. |
 | Database | Tools › Database opens separate SQLite and PostgreSQL consoles. Browse schema and tables, query, cancel, export CSV and explicitly confirm writes. SQLite uses the Python standard library. PostgreSQL needs psycopg 3. |
 | Notebooks | File › New Jupyter Notebook or open an .ipynb. Edit nbformat 4 cells, run one or all in a persistent Python kernel, stop the kernel, view Markdown, text and PNGs. Requires jupyter_client and ipykernel to run. Interactive widgets, HTML output and stdin are unsupported. |
-| Endpoints, Remote hosts | Pending. |
+| Remote hosts | Tools › Remote Hosts stores up to 32 SSH or Docker profiles per project. It browses the remote folder, copies files and runs commands through the local `ssh` or `docker` CLI after confirmation. Remote interpreters are not supported. |
+| Profiler, Charts | Run › Profile runs the project interpreter under cProfile and shows functions and call edges. Benchmarking times 2 to 10 separate runs. Tools › Charts plots a CSV or TSV file. |
+| JSONPath | Tools › JSONPath queries the current JSON or JSONC buffer, highlights results in the source and copies values exactly. |
+| Endpoints | Pending. |
 
 ## Navigation and change review
 
@@ -80,8 +83,8 @@ General, Appearance (themes, colour schemes, widget style, fonts, UI scale), Edi
 Code Style and Templates, Keymap, Python Interpreter (packages), Python Integrated Tools, Languages
 (servers), Run and Terminal, Version Control, Plugins. Project Structure (`Ctrl+Alt+Shift+S`) adds content roots, source folders, test folders and exclusions.
 Run and debug use the configured Python import paths. Servers accepting multiple workspace folders receive
-the configured roots and changes. Project tree file operations are limited to the primary root. Docker and
-remote interpreters still need settings pages.
+the configured roots and changes. Project tree file operations are limited to the primary root. SSH and
+Docker interpreters are not supported. Tools › Remote Hosts covers file transfer and remote commands.
 
 ## Plugins
 
@@ -90,9 +93,9 @@ three ways:
 
 | How | PyCharm plugins |
 | --- | --- |
-| Built into JEditor Native | Git, GitHub/GitLab (Git only), Terminal, Markdown, JSON, YAML, TOML, INI, Shell, XML/HTML, CSS/SCSS/Less, reStructuredText, Bookmarks, TODO, Structure, Problems, Recent Files, Test Runner, Search Everywhere, Nav Bar (breadcrumbs), EditorConfig, Japanese and Chinese localisation, GitHub/Monokai colour schemes, Python/Python CE, Python DAP |
+| Built into JEditor Native | Git, GitHub/GitLab (Git only), Terminal, Markdown, JSON, YAML, TOML, INI, Shell, XML/HTML, CSS/SCSS/Less, reStructuredText, Bookmarks, TODO, Structure, Problems, Recent Files, Test Runner, Search Everywhere, Nav Bar (breadcrumbs), EditorConfig, Japanese and Chinese localisation, GitHub/Monokai colour schemes, Python/Python CE, Python DAP, JSONPath, Charts, the JavaScript debugger and Chrome Connect |
 | Plugins in [JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) (installed from Settings › Plugins › Marketplace) | dotenv, editorconfig (language), Vue.js, Angular, React and styled-components, Next.js, Node.js and JavaScript, ESLint and JSHint, Prettier, Stylelint, Tailwind CSS, Sass/Less/PostCSS, webpack and Vite, Karma, Web Components, Docker and Compose, Swagger/OpenAPI, HTTP Client, Database Tools (SQLite), Mermaid, GNU GetText, Properties, Copyright, Mercurial, Subversion, Perforce, Web Deployment, SSH, Django, Flask, FastAPI, Grazie (spelling through codespell), Twilight and Warm Neon colour schemes, Groovy, Korean localisation |
-| Not done | AI Assistant and Air, Full Line completion, remote development and Gateway, Code With Me, Diagrams/UML, Charts, Performance Testing, Features Trainer, Settings Sync, Tasks and time tracking, Microservices/Endpoints, MCP server, TextMate bundles, JSONPath, Chrome Connect and the JavaScript debugger |
+| Not done | AI Assistant and Air, Full Line completion, remote development and Gateway, Code With Me, Diagrams/UML, Performance Testing, Features Trainer, Settings Sync, Tasks and time tracking, Microservices/Endpoints, MCP server, TextMate bundles |
 
 ## Deliberately left out
 
@@ -181,7 +184,7 @@ three ways:
 | Show Diff Settings Popup… (`Diff.ShowSettingsPopup`) | Ctrl+Shift+D | ✓ Open diff settings |
 | Synchronize Selected (`DirDiffMenu.SynchronizeDiff`) | Return | ✓ Preview selected folder copies, then confirm |
 | Synchronize All (`DirDiffMenu.SynchronizeDiff.All`) | Ctrl+Return | ✓ Preview all folder copies, then confirm |
-| Dump Lookup Element Weights to Log (`DumpLookupElementWeights`) | Ctrl+Alt+Shift+W | — not applicable or not done (see notes) |
+| Dump Lookup Element Weights to Log (`DumpLookupElementWeights`) | Ctrl+Alt+Shift+W | ✓ Ctrl+Alt+Shift+W: 將補全候選項目的權重寫入記錄 |
 | DuplicatesForm.SendToLeft (`DuplicatesForm.SendToLeft`) | Ctrl+1 | ✓ Ctrl+1: 書籤 1 |
 | DuplicatesForm.SendToRight (`DuplicatesForm.SendToRight`) | Ctrl+2 | ✓ Ctrl+2: 書籤 2 |
 | Edit Breakpoint (`EditBreakpoint`) | Ctrl+Shift+F8 | ✓ Ctrl+Shift+F8: 檢視中斷點… |
@@ -449,7 +452,7 @@ three ways:
 | Stop (`Stop`) | Ctrl+F2 | ✓ Ctrl+F2: 停止 |
 | Stop Background Processes… (`StopBackgroundProcesses`) | Ctrl+Shift+F2 | ✓ Ctrl+Shift+F2: 停止背景處理程序… |
 | Surround With… (`SurroundWith`) | Ctrl+Alt+T | ✓ Ctrl+Alt+T: 環繞… |
-| Surround with Live Template… (`SurroundWithLiveTemplate`) | Ctrl+Alt+J | — not applicable or not done (see notes) |
+| Surround with Live Template… (`SurroundWithLiveTemplate`) | Ctrl+Alt+J | ✓ Ctrl+Alt+J: 用即時範本包圍… |
 | Show Code Coverage Data (`SwitchCoverage`) | Ctrl+Alt+F6 | ✓ Ctrl+Alt+F6: 顯示程式碼涵蓋範圍資料 |
 | SwitchHeaderSource (`SwitchHeaderSource`) | F10 | ✓ Switch Header/Source |
 | Switcher (`Switcher`) | Ctrl+Tab / Ctrl+Shift+Tab | ✓ Ctrl+Tab: 切換器 |
