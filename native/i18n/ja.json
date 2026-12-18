@@ -550,6 +550,7 @@
   "Database Diagram — %1": "データベース図 — %1",
   "Database file:": "データベースファイル：",
   "Database:": "データベース：",
+  "DatabasePanel|Diagram": "ER 図",
   "Date": "日付",
   "Debug": "デバッグ",
   "Debug '%1'": "'%1' をデバッグ",
