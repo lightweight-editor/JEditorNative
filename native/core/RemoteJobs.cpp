@@ -142,28 +142,8 @@ QString prepare(const RemoteRequest& request, LocalFile& local) {
 }
 
 QString findClient(const RemoteHost& host, const QProcessEnvironment& env) {
-    QString program = host.kind == RemoteHost::Kind::Ssh ? QStringLiteral("ssh") : QStringLiteral("docker");
-#ifdef Q_OS_WIN
-    program += ".exe";
-#endif
-    // 編輯器會把目前目錄設為專案。不能讓專案中的同名程式攔截傳輸。
-    // The project becomes the current directory. Never resolve a client from there or from a relative PATH entry.
-    const auto project = pathKey(host.project) + u'/';
-    const auto paths = env.value("PATH").split(QDir::listSeparator(), Qt::SkipEmptyParts);
-    for (const auto& entry : paths) {
-        const auto directory = QDir::fromNativeSeparators(entry);
-        if (!QDir::isAbsolutePath(directory) || directory.startsWith("//") || directory.startsWith(u':')) {
-            continue;
-        }
-        const QFileInfo info(QDir(directory).filePath(program));
-        if (info.isFile() && info.isExecutable()) {
-            const auto absolute = info.canonicalFilePath();
-            if (!absolute.isEmpty() && !pathKey(absolute).startsWith(project) && !pathKey(info.filePath()).startsWith(project)) {
-                return absolute;
-            }
-        }
-    }
-    return {};
+    return trustedClient(host.kind == RemoteHost::Kind::Ssh ? QStringLiteral("ssh") : QStringLiteral("docker"), env,
+                         host.project);
 }
 
 QByteArray payload(const RemoteRequest& request, const QByteArray& upload) {
@@ -405,6 +385,34 @@ QFuture<RemoteResult> startRemoteRequest(RemoteRequest request) {
             promise.addResult(execute(request, promise));
         }
     });
+}
+
+QString trustedClient(const QString& name, const QProcessEnvironment& environment, const QString& project) {
+    QString program = name;
+#ifdef Q_OS_WIN
+    program += ".exe";
+#endif
+    // 編輯器會把目前目錄設為專案。不能讓專案中的同名程式攔截傳輸；沒有專案時只排除相對路徑。
+    // The project becomes the current directory. Never resolve a client from there or from a relative PATH
+    // entry. Without a project only relative entries are excluded.
+    const auto inside = [prefix = pathKey(project) + u'/', any = !project.isEmpty()](const QString& path) {
+        return any && pathKey(path).startsWith(prefix);
+    };
+    const auto paths = environment.value("PATH").split(QDir::listSeparator(), Qt::SkipEmptyParts);
+    for (const auto& entry : paths) {
+        const auto directory = QDir::fromNativeSeparators(entry);
+        if (!QDir::isAbsolutePath(directory) || directory.startsWith("//") || directory.startsWith(u':')) {
+            continue;
+        }
+        const QFileInfo info(QDir(directory).filePath(program));
+        if (info.isFile() && info.isExecutable()) {
+            const auto absolute = info.canonicalFilePath();
+            if (!absolute.isEmpty() && !inside(absolute) && !inside(info.filePath())) {
+                return absolute;
+            }
+        }
+    }
+    return {};
 }
 
 }  // namespace je
