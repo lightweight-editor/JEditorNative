@@ -62,6 +62,14 @@ Structure and usage highlights recompute on debounce timers; Git marks diff the 
 the HEAD version in memory. The mirror maintains a text revision distinct from Qt formatting
 revisions. A worker can reject a stale document without reacting to syntax colouring.
 
+**Structure outline.** `OutlineRequest` (`ui/EditorOutline`) keeps only the latest request per panel.
+It takes the server's symbols, or walks a copy of the syntax tree on a worker. That worker also
+builds the parent/child table and a line-sorted index. The result is published only if the editor,
+path, language, text revision and server session are unchanged. `StructurePanel` shows it through
+a lazy `QAbstractItemModel`, so the view reads only visible rows. It expands everything up to 2,000
+symbols, releases the outline when hidden and ignores clicks until a refresh finishes after an edit.
+Caret following uses a binary search, as does the enclosing-scope chain for breadcrumbs and sticky lines.
+
 **Language features.** `EditorLsp` sends requests through `LspClient::request(method, params,
 context, handler)`; the handler is dropped if `context` (the tab) is gone. Workspace edits — from
 rename, code actions or the server's `workspace/applyEdit` — go to `ReplaceJob`. Unsupported resource

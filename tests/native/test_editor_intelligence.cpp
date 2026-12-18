@@ -6,6 +6,10 @@
 #include "ui/FoldingController.h"
 #include "ui/MultiCursor.h"
 #include "ui/SignatureHelpPopup.h"
+#include "ui/StructurePanel.h"
+
+#include <QAbstractItemModelTester>
+#include <QTreeView>
 
 #include <QTextBlock>
 #include <QTextDocument>
@@ -40,6 +44,66 @@ class TestEditorIntelligence : public QObject {
     Q_OBJECT
 
 private slots:
+    void structureFollowsCaretAndActivatesOnlyLiveSymbols() {
+        je::CodeEditor editor;
+        editor.setLanguage("python");
+        editor.setPlainText(kPython);
+        je::StructurePanel panel;
+        panel.setEditor(&editor, nullptr);
+        panel.show();
+        auto* tree = panel.findChild<QTreeView*>();
+        QVERIFY(tree);
+        auto* model = tree->model();
+        QAbstractItemModelTester tester(model, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        QTRY_COMPARE(model->rowCount(), 2);
+        const auto shape = model->index(0, 0);
+        const auto method = model->index(0, 0, shape);
+        QCOMPARE(shape.data().toString(), QStringLiteral("Shape"));
+        QCOMPARE(model->rowCount(shape), 1);
+        QCOMPARE(method.parent(), shape);
+        QCOMPARE(method.data().toString(), QStringLiteral("area"));
+        QVERIFY(tree->isExpanded(shape));
+        emit tree->activated(method);
+        QCOMPARE(editor.textCursor().blockNumber(), 1);
+        QCOMPARE(editor.textCursor().positionInBlock(), 8);
+        editor.goTo({9, 0});
+        QCOMPARE(tree->currentIndex(), model->index(1, 0));
+        tree->collapse(shape);
+        editor.goTo({4, 0});
+        QCOMPARE(tree->currentIndex(), method);
+        QVERIFY(tree->isExpanded(shape));
+        editor.setPlainText("def replacement():\n    pass\n");
+        emit tree->clicked(method);
+        QCOMPARE(editor.textCursor().blockNumber(), 0);
+        QTRY_COMPARE(model->rowCount(), 1);
+        QCOMPARE(model->index(0, 0).data().toString(), QStringLiteral("replacement"));
+    }
+
+    void hiddenAndSwitchedStructureNeverPublishesAStaleOutline() {
+        je::CodeEditor large;
+        large.setLanguage("python");
+        large.setPlainText(QStringLiteral("def first():\n    pass\n").repeated(12000));
+        je::CodeEditor latest;
+        latest.setLanguage("python");
+        latest.setPlainText("class 最新:\n    pass\n");
+        je::StructurePanel panel;
+        panel.setEditor(&large, nullptr);
+        panel.show();
+        auto* view = panel.findChild<QTreeView*>();
+        auto* model = view->model();
+        QTRY_COMPARE_WITH_TIMEOUT(model->rowCount(), 12000, 10000);
+        large.goTo({23999, 0});
+        QCOMPARE(view->currentIndex().row(), 11999);
+        panel.hide();
+        QCOMPARE(model->rowCount(), 0);
+        panel.show();
+        panel.setEditor(&latest, nullptr);
+        QTRY_COMPARE(model->rowCount(), 1);
+        QCOMPARE(model->index(0, 0).data().toString(), QStringLiteral("最新"));
+        panel.setEditor(nullptr, nullptr);
+        QCOMPARE(model->rowCount(), 0);
+    }
+
     void pythonFoldsComeFromTheSyntaxTree() {
         QTextDocument document;
         je::DocumentMirror mirror(&document);

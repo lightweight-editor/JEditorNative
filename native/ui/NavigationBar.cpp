@@ -80,11 +80,14 @@ QuickSource folderItems(const BarSnapshot& snapshot, const QString& folder, cons
     return QuickSource::fromItems(items);
 }
 
-QuickSource outlineItems(const BarSnapshot& snapshot) {
+QuickSource outlineItems(const BarSnapshot& snapshot, const std::atomic_bool& cancelled) {
     QList<QuickItem> items;
     if (snapshot.tree) {
-        const auto entries = syntaxSymbols(snapshot.tree.get(), snapshot.text);
+        const auto entries = syntaxSymbols(snapshot.tree.get(), snapshot.text, &cancelled);
         for (const auto& entry : entries) {
+            if (cancelled) {
+                return {};
+            }
             const auto at = entry.position;
             BarItem item{BarItem::Kind::Symbol, {snapshot.currentFile, at.line, at.character}};
             const QString name = QString(std::min(12, entry.depth) * 2, u' ') + entry.name;
@@ -193,7 +196,7 @@ private:
             }
         });
         watcher->setFuture(QtConcurrent::run([snapshot = snapshot_, path, outline, token] {
-            return outline ? outlineItems(snapshot) : folderItems(snapshot, path, *token);
+            return outline ? outlineItems(snapshot, *token) : folderItems(snapshot, path, *token);
         }));
     }
 

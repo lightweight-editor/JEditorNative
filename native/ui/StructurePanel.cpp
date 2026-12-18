@@ -1,11 +1,11 @@
 #include "ui/StructurePanel.h"
 
 #include "syntax/DocumentMirror.h"
-#include "syntax/SyntaxOutline.h"
 #include "syntax/SyntaxTree.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditorLsp.h"
 
+#include <QAbstractItemModel>
 #include <QHBoxLayout>
 #include <QHash>
 #include <QHeaderView>
@@ -15,7 +15,7 @@
 #include <QStyle>
 #include <QTimer>
 #include <QToolButton>
-#include <QTreeWidget>
+#include <QTreeView>
 #include <QVBoxLayout>
 
 namespace je {
@@ -27,8 +27,8 @@ constexpr int kRefreshDelayMs = 600;
 // 圖示畫成 64 像素，放大的介面與高 DPI 螢幕上縮小顯示仍然清楚
 // Icons are drawn at 64 pixels, so they stay sharp when shrunk on a scaled UI or a high-DPI screen.
 constexpr int kIconSize = 64;
-constexpr int kLineRole = Qt::UserRole + 1;
-constexpr int kColumnRole = Qt::UserRole + 2;
+constexpr int kAutoExpandLimit = 2000;
+constexpr int kInitialDelayMs = 30;
 constexpr int kKindClass = 5;
 constexpr int kKindMethod = 6;
 constexpr int kKindFunction = 12;
@@ -38,6 +38,9 @@ constexpr int kKindConstant = 14;
 // 像 PyCharm 的符號圖示：有顏色的圓，裡面是種類的字母；同一種只畫一次
 // Symbol icons in PyCharm's manner: a coloured disc with the kind's letter, drawn once per kind.
 QIcon kindIcon(int kind) {
+    if (kind < 1 || kind > 26) {
+        kind = 0;
+    }
     static QHash<int, QIcon> cache;
     if (const auto it = cache.constFind(kind); it != cache.cend()) {
         return *it;
@@ -73,8 +76,73 @@ QIcon kindIcon(int kind) {
 
 }  // namespace
 
+class StructureModel final : public QAbstractItemModel {
+public:
+    using QAbstractItemModel::QAbstractItemModel;
+
+    void replace(const EditorOutline& outline) {
+        if (outline.symbols.isEmpty() && outline_.symbols.isEmpty()) {
+            return;
+        }
+        beginResetModel();
+        outline_ = outline;
+        endResetModel();
+    }
+
+    int columnCount(const QModelIndex& = {}) const override { return 1; }
+
+    int rowCount(const QModelIndex& parent = {}) const override {
+        return static_cast<int>(children(parent).size());
+    }
+
+    QModelIndex index(int row, int column, const QModelIndex& parent = {}) const override {
+        const auto& list = children(parent);
+        if (column != 0 || row < 0 || row >= list.size()) {
+            return {};
+        }
+        return createIndex(row, 0, static_cast<quintptr>(list.at(row)));
+    }
+
+    QModelIndex parent(const QModelIndex& index) const override {
+        return index.isValid() ? forId(outline_.nodes.at(id(index)).parent) : QModelIndex{};
+    }
+
+    QVariant data(const QModelIndex& index, int role) const override {
+        if (!index.isValid()) {
+            return {};
+        }
+        const auto& entry = outline_.symbols.at(id(index));
+        if (role == Qt::DecorationRole) {
+            return kindIcon(entry.kind);
+        }
+        if (role == Qt::DisplayRole) {
+            return entry.detail.isEmpty() ? entry.name : QStringLiteral("%1  %2").arg(entry.name, entry.detail);
+        }
+        return {};
+    }
+
+    QModelIndex atLine(int line) const { return forId(outline_.atLine(line)); }
+
+    LspPosition position(const QModelIndex& index) const { return outline_.symbols.at(id(index)).position; }
+
+private:
+    static int id(const QModelIndex& index) { return static_cast<int>(index.internalId()); }
+
+    const QList<int>& children(const QModelIndex& parent) const {
+        return parent.isValid() ? outline_.nodes.at(id(parent)).children : outline_.roots;
+    }
+
+    QModelIndex forId(int id) const {
+        return id < 0 ? QModelIndex{} : createIndex(outline_.nodes.at(id).row, 0, static_cast<quintptr>(id));
+    }
+
+    EditorOutline outline_;
+};
+
 StructurePanel::StructurePanel(QWidget* parent)
-    : QWidget(parent), tree_(new QTreeWidget(this)), followButton_(new QToolButton(this)), timer_(new QTimer(this)) {
+    : QWidget(parent), tree_(new QTreeView(this)), model_(new StructureModel(this)), followButton_(new QToolButton(this)),
+      timer_(new QTimer(this)) {
+    tree_->setModel(model_);
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(4, 2, 4, 2);
     followButton_->setText(tr("Follow Caret"));
@@ -106,108 +174,113 @@ StructurePanel::StructurePanel(QWidget* parent)
     timer_->setSingleShot(true);
     timer_->setInterval(kRefreshDelayMs);
     connect(timer_, &QTimer::timeout, this, &StructurePanel::refresh);
-    connect(expandButton, &QToolButton::clicked, tree_, &QTreeWidget::expandAll);
-    connect(collapseButton, &QToolButton::clicked, tree_, &QTreeWidget::collapseAll);
-    connect(tree_, &QTreeWidget::itemClicked, this, [this](QTreeWidgetItem* item) {
-        if (editor_ != nullptr) {
-            editor_->goTo({item->data(0, kLineRole).toInt(), item->data(0, kColumnRole).toInt()});
+    connect(expandButton, &QToolButton::clicked, tree_, &QTreeView::expandAll);
+    connect(collapseButton, &QToolButton::clicked, tree_, &QTreeView::collapseAll);
+    connect(tree_, &QTreeView::clicked, this, &StructurePanel::activate);
+    connect(tree_, &QTreeView::activated, this, &StructurePanel::activate);
+    connect(followButton_, &QToolButton::toggled, this, [this](bool enabled) {
+        if (enabled && editor_) {
+            followCaret(editor_->textCursor().blockNumber());
         }
     });
 }
 
 void StructurePanel::setEditor(CodeEditor* editor, EditorLsp* lsp) {
-    for (const QMetaObject::Connection& connection : std::as_const(connections_)) {
+    for (const auto& connection : std::as_const(connections_)) {
         disconnect(connection);
     }
     connections_.clear();
+    request_.cancel();
+    timer_->stop();
     editor_ = editor;
     lsp_ = lsp;
-    tree_->clear();
-    items_.clear();
-    symbols_.clear();
-    if (editor == nullptr) {
+    dirty_ = true;
+    model_->replace({});
+    if (!editor) {
         return;
     }
     connections_.append(connect(editor->mirror(), &DocumentMirror::changed, this, &StructurePanel::scheduleRefresh));
+    connections_.append(connect(editor->mirror(), &DocumentMirror::reset, this, &StructurePanel::scheduleRefresh));
+    connections_.append(connect(editor, &CodeEditor::pathChanged, this, &StructurePanel::scheduleRefresh));
+    connections_.append(connect(editor, &CodeEditor::languageChanged, this, [this] { setEditor(editor_, lsp_); }));
+    connections_.append(connect(editor, &QObject::destroyed, this, [this] { setEditor(nullptr, nullptr); }));
     connections_.append(connect(editor, &CodeEditor::cursorMoved, this, [this](int line) {
         if (followButton_->isChecked() && isVisible()) {
             followCaret(line);
         }
     }));
-    dirty_ = true;
-    scheduleRefresh();
+    if (auto* tree = editor->syntaxTree()) {
+        connections_.append(connect(tree, &SyntaxTree::rangeInvalidated, this, [this] {
+            if (!lsp_ || !lsp_->canListSymbols()) {
+                scheduleRefresh();
+            }
+        }));
+    }
+    if (lsp) {
+        connections_.append(connect(lsp, &EditorLsp::sessionChanged, this, &StructurePanel::scheduleRefresh));
+    }
+    if (isVisible()) {
+        timer_->start(kInitialDelayMs);
+    }
 }
 
 void StructurePanel::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
-    if (dirty_) {
-        scheduleRefresh();
+    if (dirty_ && editor_) {
+        timer_->start(kInitialDelayMs);
     }
+}
+
+void StructurePanel::hideEvent(QHideEvent* event) {
+    QWidget::hideEvent(event);
+    timer_->stop();
+    request_.cancel();
+    dirty_ = true;
+    model_->replace({});
 }
 
 void StructurePanel::scheduleRefresh() {
     dirty_ = true;
-    // 看不見就不問伺服器，等面板打開再說 / Hidden means no request; it waits until the panel opens.
+    request_.cancel();
     if (isVisible()) {
-        timer_->start();
+        timer_->start(kRefreshDelayMs);
     }
 }
 
 void StructurePanel::refresh() {
-    if (editor_ == nullptr || !isVisible()) {
+    if (!editor_ || !isVisible()) {
         return;
     }
-    dirty_ = false;
-    if (lsp_ != nullptr && lsp_->canListSymbols()) {
-        const QPointer<CodeEditor> editor = editor_;
-        lsp_->requestSymbols([this, editor](const QList<SymbolEntry>& symbols) {
-            if (editor == editor_) {
-                populate(symbols);
-            }
-        });
-        return;
-    }
-    // 沒有伺服器時，Python 用語法樹列出類別與函式 / Without a server, Python lists classes and functions from its tree.
-    const SyntaxTree* tree = editor_->syntaxTree();
-    populate(tree != nullptr ? syntaxSymbols(tree->tree(), editor_->currentText()) : QList<SymbolEntry>{});
+    request_.start(this, editor_, lsp_, [this](const EditorOutline& outline) {
+        dirty_ = false;
+        model_->replace(outline);
+        if (outline.symbols.size() <= kAutoExpandLimit) {
+            tree_->expandAll();
+        }
+        if (editor_ && followButton_->isChecked()) {
+            followCaret(editor_->textCursor().blockNumber());
+        }
+    });
 }
 
-void StructurePanel::populate(const QList<SymbolEntry>& symbols) {
-    tree_->setUpdatesEnabled(false);
-    tree_->clear();
-    items_.clear();
-    symbols_ = symbols;
-    QList<QTreeWidgetItem*> parents;
-    for (const SymbolEntry& symbol : symbols) {
-        while (parents.size() > symbol.depth) {
-            parents.removeLast();
-        }
-        auto* item = parents.isEmpty() ? new QTreeWidgetItem(tree_) : new QTreeWidgetItem(parents.last());
-        item->setText(0, symbol.detail.isEmpty() ? symbol.name : QStringLiteral("%1  %2").arg(symbol.name, symbol.detail));
-        item->setIcon(0, kindIcon(symbol.kind));
-        item->setData(0, kLineRole, symbol.position.line);
-        item->setData(0, kColumnRole, symbol.position.character);
-        items_.append(item);
-        parents.append(item);
-    }
-    tree_->expandAll();
-    tree_->setUpdatesEnabled(true);
-    if (editor_ != nullptr && followButton_->isChecked()) {
-        followCaret(editor_->textCursor().blockNumber());
+void StructurePanel::activate(const QModelIndex& index) {
+    if (!dirty_ && editor_ && index.isValid() && index.model() == model_) {
+        editor_->goTo(model_->position(index));
     }
 }
 
 void StructurePanel::followCaret(int line) {
-    // 最後一個從 line 之前開始的符號就是游標所在的定義 / The last symbol starting before line encloses the caret.
-    QTreeWidgetItem* best = nullptr;
-    for (qsizetype i = 0; i < symbols_.size() && symbols_[i].position.line <= line; ++i) {
-        best = items_[i];
+    if (dirty_) {
+        return;
     }
-    if (best != nullptr && best != tree_->currentItem()) {
-        const QSignalBlocker blocker(tree_);
-        tree_->setCurrentItem(best);
-        tree_->scrollToItem(best);
+    const auto index = model_->atLine(line);
+    if (index == tree_->currentIndex()) {
+        return;
     }
+    if (index.isValid()) {
+        tree_->scrollTo(index);
+    }
+    tree_->setCurrentIndex(index);
 }
 
 }  // namespace je

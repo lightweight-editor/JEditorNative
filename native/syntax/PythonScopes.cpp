@@ -26,6 +26,9 @@ int endRow(TSNode node) {
 
 // 節點文字：語法樹的位元組位移是 UTF-16 位置的兩倍 / A node's text: byte offsets are twice the UTF-16 positions.
 QString nodeText(TSNode node, const QString& text) {
+    if (ts_node_is_null(node)) {
+        return {};
+    }
     const int start = static_cast<int>(ts_node_start_byte(node) / 2);
     const int end = static_cast<int>(ts_node_end_byte(node) / 2);
     return text.mid(start, end - start);
@@ -48,23 +51,34 @@ void collectChain(TSNode node, const QString& text, int line, int depth, QList<S
     if (depth > kMaxDepth) {
         return;
     }
-    const uint32_t count = ts_node_named_child_count(node);
-    for (uint32_t i = 0; i < count; ++i) {
-        const TSNode child = ts_node_named_child(node, i);
-        if (startRow(child) > line || endRow(child) < line) {
-            continue;
+    // 每次移動游標只找包含該行的分支。兄弟節點依結束行排序。
+    // Caret movement follows a single branch. Siblings are ordered by end line.
+    uint32_t first = 0;
+    uint32_t end = ts_node_named_child_count(node);
+    const auto count = end;
+    while (first < end) {
+        const auto middle = first + (end - first) / 2;
+        if (endRow(ts_node_named_child(node, middle)) < line) {
+            first = middle + 1;
+        } else {
+            end = middle;
         }
-        const TSNode definition = definitionOf(child);
-        const bool defines = !ts_node_is_null(definition) && isDefinition(definition);
-        if (defines && line >= startRow(definition)) {
-            chain.append({startRow(definition), endRow(definition), nodeText(field(definition, "name"), text),
-                          isType(definition, "class_definition")});
-        }
-        // 有裝飾器時往定義本身裡面找，同一個定義才不會算兩次
-        // With decorators, descend into the definition itself, so the same definition is not counted twice.
-        collectChain(defines ? definition : child, text, line, depth + 1, chain);
+    }
+    if (first == count) {
         return;
     }
+    const TSNode child = ts_node_named_child(node, first);
+    if (startRow(child) > line) {
+        return;
+    }
+    const TSNode definition = definitionOf(child);
+    const bool defines = !ts_node_is_null(definition) && isDefinition(definition);
+    if (defines && line >= startRow(definition)) {
+        chain.append({startRow(definition), endRow(definition), nodeText(field(definition, "name"), text),
+                      isType(definition, "class_definition")});
+    }
+    // 跳過裝飾器外層以免列出兩次 / Descend past the decorator wrapper to avoid duplicates.
+    collectChain(defines ? definition : child, text, line, depth + 1, chain);
 }
 
 QList<TSNode> definitionsIn(TSNode block) {

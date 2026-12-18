@@ -1,6 +1,6 @@
 #pragma once
 
-#include "core/LspTypes.h"
+#include "ui/EditorOutline.h"
 
 #include <QList>
 #include <QPointer>
@@ -8,13 +8,13 @@
 
 class QTimer;
 class QToolButton;
-class QTreeWidget;
-class QTreeWidgetItem;
+class QTreeView;
 
 namespace je {
 
 class CodeEditor;
 class EditorLsp;
+class StructureModel;
 
 /// Structure 工具視窗：目前檔案的類別、函式與變數樹。只有看得見時才更新，編輯後延遲一下再問伺服器。
 /// The Structure tool window: the current file's classes, functions and variables as a tree. It only
@@ -29,20 +29,21 @@ public:
 
 protected:
     void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     void scheduleRefresh();
     void refresh();
-    void populate(const QList<SymbolEntry>& symbols);
+    void activate(const QModelIndex& index);
     void followCaret(int line);
 
-    QTreeWidget* tree_;
+    QTreeView* tree_;
+    StructureModel* model_;
+    OutlineRequest request_;
     QToolButton* followButton_;
     QTimer* timer_;
     QPointer<CodeEditor> editor_;
     QPointer<EditorLsp> lsp_;
-    QList<SymbolEntry> symbols_;
-    QList<QTreeWidgetItem*> items_;
     QList<QMetaObject::Connection> connections_;
     bool dirty_ = true;
 };

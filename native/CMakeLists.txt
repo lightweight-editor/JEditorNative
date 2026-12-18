@@ -240,6 +240,7 @@ add_library(jeditor_ui STATIC
     ui/FoldingController.cpp
     ui/MultiCursor.cpp
     ui/SignatureHelpPopup.cpp
+    ui/EditorOutline.cpp
     ui/StructurePanel.cpp
     ui/TodoPanel.cpp
     ui/MainWindowNavigation.cpp
