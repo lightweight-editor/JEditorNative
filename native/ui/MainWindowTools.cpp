@@ -185,6 +185,7 @@ void MainWindow::addToolActions() {
     // PyCharm 的 Show Diagram；第一次使用才建立面板 / PyCharm's Show Diagram. The panel is created on first use.
     addAction(tools, tr("Show Diagram"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_U), [this] { showDiagram(); });
     addContextActions(tools);
+    addDeploymentActions(tools);
     addAction(tools, tr("Database"), QKeySequence(), [this] {
         auto* panel = findChild<DatabasePanel*>();
         if (!panel) {

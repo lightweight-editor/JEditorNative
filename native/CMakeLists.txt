@@ -37,6 +37,7 @@ add_library(jeditor_core STATIC
     core/RemoteJobs.cpp
     core/DockerContainers.cpp
     core/WorkContexts.cpp
+    core/Deployment.cpp
     core/remote.qrc
     core/ChangeLists.cpp
     core/GitCommit.cpp
@@ -277,6 +278,8 @@ add_library(jeditor_ui STATIC
     ui/MainWindowTools.cpp
     ui/MainWindowScratch.cpp
     ui/MainWindowContexts.cpp
+    ui/MainWindowDeployment.cpp
+    ui/DeploymentQueue.cpp
     ui/ToolExport.cpp
     ui/MainWindowToolTabs.cpp
     ui/SettingsDialog.cpp

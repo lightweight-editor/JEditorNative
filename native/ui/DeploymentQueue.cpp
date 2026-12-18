@@ -1,0 +1,102 @@
+#include "ui/DeploymentQueue.h"
+
+#include "core/Settings.h"
+
+#include <QCryptographicHash>
+
+namespace je {
+
+namespace {
+
+constexpr int kRecordKeyChars = 16;
+
+// 每個專案、每台主機各有一份紀錄；鍵用雜湊，主機名稱裡的字元不會影響設定檔結構
+// One record per project and host. The key is a hash, so characters in a host name never shape the settings file.
+QString recordKey(const RemoteHost& host) {
+    const QByteArray identity = (host.name + u'\n' + host.destination() + u'\n' + host.root).toUtf8();
+    const QString digest = QString::fromLatin1(QCryptographicHash::hash(identity, QCryptographicHash::Sha256).toHex());
+    return projectGroup(host.project) + QStringLiteral("/deployment-") + digest.left(kRecordKeyChars);
+}
+
+}  // namespace
+
+DeploymentQueue::DeploymentQueue(QObject* parent) : QObject(parent) {}
+
+DeploymentQueue::~DeploymentQueue() {
+    cancel();
+}
+
+QHash<QString, QString> DeploymentQueue::record(const RemoteHost& host) {
+    return readDeploymentRecord(openSettings()->value(recordKey(host)).toByteArray());
+}
+
+void DeploymentQueue::remember(const Item& item) {
+    auto settings = openSettings();
+    auto stored = readDeploymentRecord(settings->value(recordKey(item.host)).toByteArray());
+    stored.insert(item.file, item.stamp);
+    settings->setValue(recordKey(item.host), writeDeploymentRecord(stored));
+}
+
+void DeploymentQueue::upload(const RemoteHost& host, const DeploymentPlan& plan) {
+    for (const QString& file : plan.files) {
+        queue_.append({host, file, plan.stamps.value(file)});
+    }
+    total_ += static_cast<int>(plan.files.size());
+    if (!task_ && !queue_.isEmpty()) {
+        done_ = 0;
+        failed_ = 0;
+        firstError_.clear();
+        task_ = BackgroundTasks::instance().start(this, tr("Uploading to %1…").arg(host.name), [this] { cancel(); });
+    }
+    if (!current_) {
+        next();
+    }
+}
+
+void DeploymentQueue::cancel() {
+    queue_.clear();
+    if (current_) {
+        std::exchange(current_, nullptr)->cancel();
+    }
+    if (task_) {
+        BackgroundTasks::instance().finish(std::exchange(task_, 0));
+        emit finished(done_ - failed_, failed_, tr("Canceled. If a transfer had started, check the remote copy."));
+    }
+    total_ = 0;
+}
+
+void DeploymentQueue::next() {
+    if (queue_.isEmpty()) {
+        if (task_) {
+            BackgroundTasks::instance().finish(std::exchange(task_, 0));
+            total_ = 0;
+            emit finished(done_ - failed_, failed_, firstError_);
+        }
+        return;
+    }
+    const Item item = queue_.takeFirst();
+    BackgroundTasks::instance().update(task_, done_, total_);
+    auto* watcher = new QFutureWatcher<RemoteResult>(this);
+    current_ = watcher;
+    connect(watcher, &QFutureWatcher<RemoteResult>::finished, this, [this, watcher, item] {
+        watcher->deleteLater();
+        if (watcher != current_) {
+            return;
+        }
+        current_ = nullptr;
+        ++done_;
+        const RemoteResult result = watcher->isCanceled() ? RemoteResult{} : watcher->result();
+        if (watcher->isCanceled() || !result.error.isEmpty()) {
+            ++failed_;
+            if (firstError_.isEmpty()) {
+                firstError_ = item.file + QStringLiteral(": ") + (result.error.isEmpty() ? tr("canceled") : result.error);
+            }
+        } else {
+            remember(item);
+        }
+        next();
+    });
+    watcher->setFuture(startRemoteRequest({item.host, RemoteRequest::Action::Upload, item.file, {}}));
+}
+
+}  // namespace je

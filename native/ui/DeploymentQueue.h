@@ -1,0 +1,51 @@
+#pragma once
+
+#include "core/BackgroundTasks.h"
+#include "core/Deployment.h"
+#include "core/RemoteJobs.h"
+
+#include <QFutureWatcher>
+#include <QObject>
+
+namespace je {
+
+/// Deployment：一次上傳一個檔案到遠端主機，成功的寫進該主機的上傳紀錄。可在背景工作清單取消。
+/// Deployment: uploads one file at a time to a remote host and records each success for that host. It can
+/// be cancelled from the background task list.
+class DeploymentQueue final : public QObject {
+    Q_OBJECT
+
+public:
+    explicit DeploymentQueue(QObject* parent = nullptr);
+    ~DeploymentQueue() override;
+
+    bool busy() const { return current_ != nullptr; }
+    /// 上傳中再呼叫會排到後面 / Called while busy, the files are queued behind the current ones.
+    void upload(const RemoteHost& host, const DeploymentPlan& plan);
+    void cancel();
+
+    static QHash<QString, QString> record(const RemoteHost& host);
+
+signals:
+    void finished(int uploaded, int failed, const QString& firstError);
+
+private:
+    struct Item {
+        RemoteHost host;
+        QString file;
+        QString stamp;
+    };
+
+    void next();
+    void remember(const Item& item);
+
+    QList<Item> queue_;
+    QFutureWatcher<RemoteResult>* current_ = nullptr;
+    BackgroundTasks::Id task_ = 0;
+    int done_ = 0;
+    int total_ = 0;
+    int failed_ = 0;
+    QString firstError_;
+};
+
+}  // namespace je

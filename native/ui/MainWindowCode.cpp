@@ -112,10 +112,11 @@ void MainWindow::attachEditorIntelligence(CodeEditor* editor, EditorLsp* lsp) {
         return true;
     });
     connect(editor, &CodeEditor::saved, todo_, &TodoPanel::markStale);
-    connect(editor, &CodeEditor::saved, this, [this] {
+    connect(editor, &CodeEditor::saved, this, [this, editor] {
         if (auto* endpoints = findChild<EndpointsPanel*>()) {
             endpoints->markStale();
         }
+        uploadOnSave(editor->filePath());
     });
 }
 
