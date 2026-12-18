@@ -1,7 +1,9 @@
 #include "core/DockerContainers.h"
 #include "core/RemoteJobs.h"
+#include "core/Settings.h"
 #include "ui/DockerPanel.h"
 
+#include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QLabel>
@@ -51,6 +53,84 @@ const char* const kFakeDocker =
     "    sys.stderr.write('refused by stand-in\\n')\n"
     "    sys.exit(1)\n";
 
+// podman ps -a --format json 的真實樣子：一個陣列，Names 是陣列、Labels 與 Ports 是物件或 null、時間是紀元秒數。
+// What podman ps -a --format json really prints: one array, Names an array, Labels and Ports objects or
+// null, times in epoch seconds.
+const char* const kPodmanPs = R"j([
+  {
+    "AutoRemove": false,
+    "Command": ["nginx", "-g", "daemon off;"],
+    "Created": 1700000000,
+    "CreatedAt": "2 minutes ago",
+    "Exited": false,
+    "ExitedAt": -62135596800,
+    "ExitCode": 0,
+    "Id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "Image": "docker.io/library/nginx:latest",
+    "ImageID": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "IsInfra": false,
+    "Labels": {"com.docker.compose.project": "shop", "io.podman.compose.project": "shop"},
+    "Mounts": [],
+    "Names": ["web"],
+    "Namespaces": {},
+    "Networks": ["shop_default"],
+    "Pid": 4242,
+    "Pod": "",
+    "PodName": "",
+    "Ports": [{"host_ip": "", "container_port": 80, "host_port": 8080, "range": 1, "protocol": "tcp"},
+              {"host_ip": "127.0.0.1", "container_port": 5000, "host_port": 5000, "range": 2, "protocol": "udp"}],
+    "Size": null,
+    "StartedAt": 1700000005,
+    "State": "running",
+    "Status": "Up 2 minutes"
+  },
+  {
+    "Id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "Image": "docker.io/library/postgres:16",
+    "Labels": null,
+    "Names": ["db"],
+    "Ports": null,
+    "State": "exited"
+  }
+]
+)j";
+
+// podman images --format json：每筆一個映像，RepoTags 可有多個，懸置映像為 null；大小是位元組數。
+// podman images --format json: one entry per image, several RepoTags or null when dangling; sizes in bytes.
+const char* const kPodmanImages = R"j([
+  {"Id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc", "ParentId": "",
+   "RepoTags": ["docker.io/library/nginx:latest", "localhost:5000/nginx:1.25"],
+   "RepoDigests": ["docker.io/library/nginx@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"],
+   "Size": 187000000, "SharedSize": 0, "VirtualSize": 187000000, "Labels": {"maintainer": "NGINX"},
+   "Containers": 1, "Names": ["docker.io/library/nginx:latest", "localhost:5000/nginx:1.25"],
+   "Digest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+   "History": [], "Created": 1700000000, "CreatedAt": "2023-11-14T22:13:20Z"},
+  {"Id": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "RepoTags": null,
+   "Size": 1200, "Created": 1690000000, "Dangling": true}
+]
+)j";
+
+// 替身 podman：只接受 --format json，其餘和替身 docker 相同的子命令
+// A stand-in podman: it accepts only --format json and otherwise the same subcommands as the docker stand-in.
+const char* const kFakePodman =
+    "import json, sys\n"
+    "args = sys.argv[1:]\n"
+    "if args[0] == 'ps' and args[-2:] == ['--format', 'json']:\n"
+    "    print(json.dumps([{'Id': 'a' * 64, 'Names': ['web'], 'Image': 'nginx', 'State': 'running', 'Status': 'Up 2 minutes',\n"
+    "                       'Ports': [{'host_ip': '', 'container_port': 80, 'host_port': 8080, 'range': 1, 'protocol': 'tcp'}],\n"
+    "                       'Labels': {'com.docker.compose.project': 'shop'}, 'Created': 1700000000}], indent=2))\n"
+    "elif args[0] == 'images' and args[-1] == 'json':\n"
+    "    print(json.dumps([{'Id': 'c' * 64, 'RepoTags': ['docker.io/library/nginx:latest'], 'Size': 1000, 'Created': 1700000000}], indent=2))\n"
+    "elif args[:2] == ['volume', 'ls'] and args[-1] == 'json':\n"
+    "    print(json.dumps([{'Name': 'pgdata', 'Driver': 'local', 'Scope': 'local'}]))\n"
+    "elif args[:2] == ['network', 'ls'] and args[-1] == 'json':\n"
+    "    print(json.dumps([{'name': 'podman', 'id': 'e' * 64, 'driver': 'bridge'}, {'name': 'shop_default', 'id': 'f' * 64, 'driver': 'bridge'}]))\n"
+    "elif args[0] in ('stop', 'rmi'):\n"
+    "    print(args[1])\n"
+    "else:\n"
+    "    sys.stderr.write('refused by stand-in\\n')\n"
+    "    sys.exit(1)\n";
+
 QToolButton* button(QWidget& panel, const QString& text) {
     for (auto* candidate : panel.findChildren<QToolButton*>()) {
         if (candidate->text() == text) {
@@ -66,6 +146,9 @@ class TestDocker : public QObject {
     Q_OBJECT
 
 private slots:
+    // 引擎選擇存在共用的測試設定檔，每個測試都從自動開始 / The engine choice lives in the shared test settings, so each test starts from automatic.
+    void init() { je::openSettings()->remove(QLatin1String(je::kContainerEngineKey)); }
+
     void parsesPsJsonAndRejectsAnythingElse() {
         const QByteArray output = "{\"ID\":\"" + kRunningId.toUtf8()
                                   + "\",\"Names\":\"web\",\"Image\":\"nginx\",\"State\":\"running\",\"Status\":\"Up\",\"Ports\":\"80/tcp\"}\n"
@@ -81,7 +164,8 @@ private slots:
         const QByteArray id = kRunningId.toUtf8();
         const QList<QByteArray> invalid{
             "not json",
-            "[]",
+            "[1]",
+            "[{\"Id\":\"" + kRunningId.toUtf8() + "\"",
             "{\"ID\":\"--rm\",\"Names\":\"x\",\"Image\":\"i\",\"Status\":\"Up\"}",
             "{\"ID\":\"" + id + "\",\"Names\":1,\"Image\":\"i\",\"Status\":\"Up\"}",
             "{\"ID\":\"" + id + "\",\"Image\":\"i\",\"Status\":\"Up\"}",
@@ -327,6 +411,119 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 3, 120000);
         QCOMPARE(messages.at(2).at(0).toString(), QString("The Compose stack is down"));
         QTRY_VERIFY_WITH_TIMEOUT(!stack() && button(panel, "Refresh")->isEnabled(), 60000);
+    }
+
+    void podmanArraysAreParsedWithTheirOwnFieldNames() {
+        const auto containers = je::parseDockerContainers(kPodmanPs);
+        QVERIFY(containers);
+        QCOMPARE(containers->size(), 2);
+        const je::DockerContainer& web = containers->at(0);
+        QCOMPARE(web.id, kRunningId);
+        QCOMPARE(web.name, QString("web"));
+        QCOMPARE(web.image, QString("docker.io/library/nginx:latest"));
+        QVERIFY(web.running());
+        QCOMPARE(web.status, QString("Up 2 minutes"));
+        QCOMPARE(web.ports, QString("8080->80/tcp, 127.0.0.1:5000-5001->5000-5001/udp"));
+        QCOMPARE(web.compose, QString("shop"));
+        const je::DockerContainer& db = containers->at(1);
+        QVERIFY(!db.running());
+        QCOMPARE(db.status, QString("exited"));
+        QVERIFY(db.ports.isEmpty() && db.compose.isEmpty());
+        QVERIFY(je::parseDockerContainers("[]").has_value());
+        QVERIFY(je::parseDockerContainers("[]")->isEmpty());
+        const QByteArray id = kRunningId.toUtf8();
+        const QList<QByteArray> invalid{
+            "[{\"Id\":\"" + id + "\",\"Names\":[],\"Image\":\"i\",\"State\":\"running\"}]",
+            "[{\"Id\":\"" + id + "\",\"Names\":[\"w\"],\"Image\":\"i\"}]",
+            "[{\"Id\":\"" + id + "\",\"Names\":[\"w\"],\"Image\":\"i\",\"State\":\"running\",\"Ports\":[1]}]",
+            "[{\"Id\":\"--all\",\"Names\":[\"w\"],\"Image\":\"i\",\"State\":\"running\"}]",
+        };
+        for (const QByteArray& bad : invalid) {
+            QVERIFY2(!je::parseDockerContainers(bad), bad.constData());
+        }
+    }
+
+    void podmanImagesVolumesAndNetworksAreRead() {
+        const auto images = je::parseDockerImages(kPodmanImages);
+        QVERIFY(images);
+        QCOMPARE(images->size(), 3);
+        const QString nginx = "sha256:" + QString(64, u'c');
+        QCOMPARE(images->at(0).id, nginx);
+        QCOMPARE(images->at(0).repository, QString("docker.io/library/nginx"));
+        QCOMPARE(images->at(0).tag, QString("latest"));
+        QCOMPARE(images->at(1).repository, QString("localhost:5000/nginx"));
+        QCOMPARE(images->at(1).tag, QString("1.25"));
+        QVERIFY(images->at(0).size.contains("MB"));
+        QVERIFY(images->at(0).created.startsWith("2023-11-1"));
+        QCOMPARE(images->at(2).repository, QString("<none>"));
+        QCOMPARE(images->at(2).tag, QString("<none>"));
+        QCOMPARE(je::dockerRemoveImageArguments(nginx, je::ContainerEngine::Podman), QStringList({"rmi", QString(64, u'c')}));
+        QCOMPARE(je::dockerRemoveImageArguments(nginx), QStringList({"rmi", nginx}));
+        QVERIFY(!je::parseDockerImages("[{\"Id\":\"cafe\",\"RepoTags\":null}]"));
+        const auto volumes = je::parseDockerVolumes(
+            R"j([{"Name": "pgdata", "Driver": "local", "Mountpoint": "/var/lib/containers/storage/volumes/pgdata/_data",
+                  "CreatedAt": "2023-11-14T22:13:20Z", "Labels": {}, "Scope": "local", "Options": {}, "MountCount": 0}])j");
+        QVERIFY(volumes && volumes->size() == 1 && volumes->first().name == "pgdata");
+        const auto networks = je::parseDockerNetworks(
+            R"j([{"name": "podman", "id": "2f259bab93aaaaa2542ba43ef33eb990d0999ee1b9924b557b7be53c0b7a1bb9", "driver": "bridge",
+                  "network_interface": "podman0", "created": "2023-11-14T22:13:20Z", "subnets": [{"subnet": "10.88.0.0/16"}],
+                  "ipv6_enabled": false, "internal": false, "dns_enabled": false},
+                 {"name": "legacy", "driver": "bridge"}])j");
+        QVERIFY(networks && networks->size() == 2);
+        QCOMPARE(networks->at(0).driver, QString("bridge"));
+        QVERIFY(je::builtInDockerNetwork(networks->at(0).name, je::ContainerEngine::Podman));
+        QVERIFY(!je::builtInDockerNetwork(networks->at(0).name));
+        QVERIFY(networks->at(1).id.isEmpty());
+        const QByteArray optionId = R"j([{"name": "x", "id": "--force"}])j";
+        QVERIFY(!je::parseDockerNetworks(optionId));
+    }
+
+    void engineChoiceSelectsProgramsAndFormats() {
+        using je::ContainerEngine;
+        for (const ContainerEngine engine : {ContainerEngine::Automatic, ContainerEngine::Docker, ContainerEngine::Podman}) {
+            QCOMPARE(je::containerEngineFromKey(je::containerEngineKey(engine)), engine);
+        }
+        QCOMPARE(je::containerEngineFromKey("something else"), ContainerEngine::Automatic);
+        QCOMPARE(je::containerEnginePrograms(ContainerEngine::Automatic), QStringList({"docker", "podman"}));
+        QCOMPARE(je::containerEnginePrograms(ContainerEngine::Podman), QStringList({"podman"}));
+        QCOMPARE(je::containerEngineForProgram("C:/Program Files/RedHat/Podman/podman.exe"), ContainerEngine::Podman);
+        QCOMPARE(je::containerEngineForProgram("/usr/bin/docker"), ContainerEngine::Docker);
+        QCOMPARE(je::dockerListArguments(ContainerEngine::Podman).mid(0, 1), QStringList({"ps"}));
+        QCOMPARE(je::dockerListArguments(ContainerEngine::Podman).last(), QString("json"));
+        QCOMPARE(je::dockerListArguments().last(), QString("{{json .}}"));
+        QCOMPARE(je::dockerImageListArguments(ContainerEngine::Podman).last(), QString("json"));
+        QCOMPARE(je::dockerVolumeListArguments(ContainerEngine::Podman), QStringList({"volume", "ls", "--format", "json"}));
+        QCOMPARE(je::dockerNetworkListArguments(ContainerEngine::Podman).last(), QString("json"));
+    }
+
+    void podmanEngineIsChosenInTheToolbar() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !QFile::exists(python)) {
+            QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        je::DockerPanel panel({}, {python, "-c", kFakePodman});
+        QSignalSpy messages(&panel, &je::DockerPanel::message);
+        auto* engine = panel.findChild<QComboBox*>("dockerEngine");
+        QCOMPARE(engine->currentIndex(), 0);
+        engine->setCurrentIndex(engine->findText("Podman"));
+        QCOMPARE(je::openSettings()->value(QLatin1String(je::kContainerEngineKey)).toString(), QString("podman"));
+        panel.show();
+        auto* list = panel.findChild<QTreeWidget*>("dockerContainers");
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 1, 15000);
+        QCOMPARE(list->topLevelItem(0)->text(0), QString("shop"));
+        QCOMPARE(list->topLevelItem(0)->child(0)->text(4), QString("8080->80/tcp"));
+        auto* label = panel.findChild<QLabel*>();
+        QTRY_VERIFY_WITH_TIMEOUT(label->text().contains("2 network(s)"), 15000);
+        auto* pages = panel.findChild<QTabWidget*>();
+        pages->setCurrentIndex(3);
+        QVERIFY(!button(panel, "Remove")->isEnabled());
+        pages->setCurrentIndex(1);
+        QTRY_VERIFY(button(panel, "Remove")->isEnabled());
+        button(panel, "Remove")->click();
+        QTRY_VERIFY(panel.findChild<QMessageBox*>());
+        panel.findChild<QMessageBox*>()->button(QMessageBox::Yes)->click();
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 15000);
+        QCOMPARE(messages.at(0).at(0).toString(), QString("Removed docker.io/library/nginx:latest"));
     }
 
     void missingDockerIsReported() {

@@ -8,6 +8,7 @@
 
 #include <functional>
 
+class QComboBox;
 class QLabel;
 class QPlainTextEdit;
 class QProcess;
@@ -47,16 +48,19 @@ private:
 };
 
 /// Services 的 Docker 分頁：容器（依 Compose 專案分組）與映像。可啟動、停止、重新啟動、看記錄與移除映像，
-/// 全部透過 docker CLI。
+/// 全部透過 docker 或 podman CLI（工具列可選，存在設定裡）。
 /// The Docker page of Services: containers, grouped by Compose project, and images. It starts, stops,
-/// restarts, shows logs and removes images, all through the docker CLI.
+/// restarts, shows logs and removes images, all through the docker or podman CLI, chosen in the
+/// toolbar and kept in the settings.
 class DockerPanel final : public QWidget {
     Q_OBJECT
 
 public:
-    /// command 空白時在 PATH 找 docker（略過專案內的同名程式）；測試可給替身程式與前置參數。
-    /// An empty command finds docker on PATH, skipping same-named programs inside the project. Tests may
-    /// pass a stand-in program with leading arguments.
+    /// command 空白時依引擎選擇在 PATH 找 docker 或 podman（略過專案內的同名程式）；測試可給替身程式與前置參數，
+    /// 這時選 Docker 或 Podman 只決定參數與輸出格式。
+    /// An empty command finds docker or podman on PATH, as the engine choice says, skipping same-named
+    /// programs inside the project. Tests may pass a stand-in program with leading arguments; the choice
+    /// then only decides the arguments and output format.
     explicit DockerPanel(const QString& project, QStringList command = {}, QWidget* parent = nullptr);
 
     void refresh();
@@ -70,6 +74,9 @@ protected:
 private:
     QWidget* createContainersPage();
     QWidget* createImagesPage();
+    QComboBox* createEngineBox();
+    void changeEngine();
+    void resolved(const QString& program, std::function<void()> next);
     void withCommand(std::function<void()> next);
     QTreeWidget* resourceTree(const QString& name, const QStringList& headers);
     void loadImages();
@@ -85,6 +92,11 @@ private:
 
     QString project_;
     QStringList command_;
+    /// 建構時給的替身指令不會被引擎選擇換掉 / A command given at construction is never replaced by the engine choice.
+    bool fixedCommand_;
+    /// 實際使用的引擎（Docker 或 Podman），決定參數與輸出格式 / The engine in use, Docker or Podman: it decides arguments and formats.
+    ContainerEngine engine_ = ContainerEngine::Docker;
+    QComboBox* engineBox_ = nullptr;
     DockerRunner* runner_;
     QTabWidget* pages_;
     QTreeWidget* list_;
