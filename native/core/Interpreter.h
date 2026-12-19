@@ -37,4 +37,15 @@ QString findPythonInterpreter(const QString& projectRoot);
 QProcessEnvironment activatedEnvironment(const QProcessEnvironment& base, const QString& projectRoot,
                                          const FileExists& exists);
 
+/// 把搜尋路徑缺少的資料夾依序補到最前面；已經在路徑上的資料夾保持原位，所以從終端機啟動時不會改變順序。
+/// Put the folders a search path lacks at its front, in the given order; folders already on it keep their place, so
+/// a launch from a terminal keeps its order.
+QString withSearchFolders(const QString& path, const QStringList& folders);
+
+/// macOS 登入殼層會放進 PATH、而且存在的工具資料夾（Homebrew、/etc/paths、/etc/paths.d、~/.local/bin）；
+/// 從 Finder 或 Dock 啟動的程式只有系統資料夾。其他平台回傳空清單。
+/// The existing tool folders a macOS login shell puts on PATH (Homebrew, /etc/paths, /etc/paths.d, ~/.local/bin); a
+/// program started from the Finder or the Dock only has the system folders. Empty on other platforms.
+QStringList loginToolFolders();
+
 }  // namespace je

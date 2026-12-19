@@ -33,7 +33,7 @@ private slots:
     }
 
     void processesCanBeListed() {
-#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
         // 至少找得到測試自己（名稱以 test_ 開頭）/ At least this test itself is found (its name starts with test_).
         const QList<je::ProcessInfo> processes = je::listProcesses("test_console");
         QVERIFY(!processes.isEmpty());

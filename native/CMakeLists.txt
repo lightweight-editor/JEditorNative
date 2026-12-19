@@ -369,26 +369,31 @@ else()
     target_link_libraries(jeditor_ui PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
-# Linux 上決定要不要把 Qt 帶進套件：系統的 Qt（/usr 底下，例如 Raspberry Pi OS 的套件）由系統負責，
-# 另外裝的 Qt（aqtinstall）要帶，套件才能搬到別台機器
-# Whether Qt is bundled into the package on Linux: a system Qt (under /usr, such as Raspberry Pi OS packages) is the
-# system's business; a separately installed Qt (aqtinstall) is bundled so the package can move to another machine.
-if(UNIX AND NOT APPLE)
+# Linux 與 macOS 上決定要不要把 Qt 帶進套件：系統的 Qt（/usr 底下，例如 Raspberry Pi OS 的套件；macOS 上 Homebrew
+# 的 Qt）由系統負責，另外裝的 Qt（aqtinstall）要帶，套件才能搬到別台機器
+# Whether Qt is bundled into the package on Linux and macOS: a system Qt (under /usr, such as Raspberry Pi OS
+# packages; Homebrew's Qt on macOS) is the system's business; a separately installed Qt (aqtinstall) is bundled so
+# the package can move to another machine.
+if(UNIX)
     get_target_property(_qt_core_location Qt6::Core LOCATION)
-    if(_qt_core_location MATCHES "^/usr/")
+    if(_qt_core_location MATCHES "^/usr/" OR (APPLE AND _qt_core_location MATCHES "^/opt/homebrew/"))
         set(_bundle_qt_default OFF)
     else()
         set(_bundle_qt_default ON)
     endif()
-    option(JEDITOR_BUNDLE_QT "Copy Qt's libraries and plugins into the installed package (Linux)" ${_bundle_qt_default})
+    option(JEDITOR_BUNDLE_QT "Copy Qt's libraries and plugins into the installed package (Linux, macOS)"
+           ${_bundle_qt_default})
 endif()
 
-# 在 Linux 上安裝後的程式先找套件的 lib/（帶進來的 Qt）；不帶 Qt 時記住建置時連結的 Qt 位置
-# Installed Linux binaries look in the package's lib/ (the bundled Qt) first; without bundling they remember where
-# the Qt they were linked against lives.
+# 安裝後的程式先找套件的 lib/（帶進來的 Qt）；不帶 Qt 時記住建置時連結的 Qt 位置。macOS 的 @loader_path 和 Linux 的
+# $ORIGIN 一樣是程式自己所在的資料夾
+# Installed binaries look in the package's lib/ (the bundled Qt) first; without bundling they remember where the Qt
+# they were linked against lives. On macOS @loader_path is, like $ORIGIN on Linux, the binary's own folder.
 function(jeditor_set_install_rpath)
-    if(UNIX AND NOT APPLE)
-        if(JEDITOR_BUNDLE_QT)
+    if(UNIX)
+        if(JEDITOR_BUNDLE_QT AND APPLE)
+            set_target_properties(${ARGN} PROPERTIES INSTALL_RPATH "@loader_path/lib")
+        elseif(JEDITOR_BUNDLE_QT)
             set_target_properties(${ARGN} PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
         else()
             set_target_properties(${ARGN} PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
@@ -531,21 +536,36 @@ if(JEDITOR_BUILD_PYTHON_MODULE)
                 COMMAND_ERROR_IS_FATAL ANY)
         ")
     elseif(JEDITOR_BUNDLE_QT)
-        # Linux 上的對應做法：Qt 的函式庫放 lib/、外掛放 qt_plugins/，系統函式庫不帶
-        # The Linux counterpart: Qt's libraries go to lib/ and its plugins to qt_plugins/; system libraries stay out.
+        # Linux 與 macOS 上的對應做法：Qt 的函式庫放 lib/、外掛放 qt_plugins/，系統函式庫不帶
+        # The Linux and macOS counterpart: Qt's libraries go to lib/ and its plugins to qt_plugins/; system libraries
+        # stay out.
         if(DEFINED QT6_INSTALL_PREFIX AND DEFINED QT6_INSTALL_PLUGINS)
             set(_qt_plugin_dir "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}")
         else()
             get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
             get_filename_component(_qt_plugin_dir "${_qmake}/../../plugins" ABSOLUTE)
         endif()
-        install(CODE "
-            set(JE_PACKAGE_DIR \"\${CMAKE_INSTALL_PREFIX}/jeditor_native\")
-            set(JE_LIBRARIES \"$<TARGET_FILE:_core>\")
-            set(JE_EXECUTABLES \"$<TARGET_FILE:JEditorDocs>;$<TARGET_FILE:JEditorMcp>;$<TARGET_FILE:JEditorShare>\")
-            set(JE_QT_LIB_DIR \"$<TARGET_FILE_DIR:Qt6::Core>\")
-            set(JE_QT_PLUGIN_DIR \"${_qt_plugin_dir}\")
-            include(\"${PROJECT_SOURCE_DIR}/cmake/DeployQtLinux.cmake\")
-        ")
+        if(APPLE)
+            # macOS：Qt 的 framework 放 lib/、外掛放 qt_plugins/；安裝時改過 rpath 的程式要重新簽章
+            # macOS: Qt's frameworks go to lib/ and its plugins to qt_plugins/; binaries whose rpath the install
+            # changed are signed again.
+            set(_installed "\${CMAKE_INSTALL_PREFIX}/jeditor_native")
+            install(CODE "
+                set(JE_PACKAGE_DIR \"${_installed}\")
+                set(JE_BINARIES \"${_installed}/$<TARGET_FILE_NAME:_core>;${_installed}/$<TARGET_FILE_NAME:JEditorDocs>;${_installed}/$<TARGET_FILE_NAME:JEditorMcp>;${_installed}/$<TARGET_FILE_NAME:JEditorShare>\")
+                set(JE_QT_CORE \"$<TARGET_FILE:Qt6::Core>\")
+                set(JE_QT_PLUGIN_DIR \"${_qt_plugin_dir}\")
+                include(\"${PROJECT_SOURCE_DIR}/cmake/DeployQtMacOS.cmake\")
+            ")
+        else()
+            install(CODE "
+                set(JE_PACKAGE_DIR \"\${CMAKE_INSTALL_PREFIX}/jeditor_native\")
+                set(JE_LIBRARIES \"$<TARGET_FILE:_core>\")
+                set(JE_EXECUTABLES \"$<TARGET_FILE:JEditorDocs>;$<TARGET_FILE:JEditorMcp>;$<TARGET_FILE:JEditorShare>\")
+                set(JE_QT_LIB_DIR \"$<TARGET_FILE_DIR:Qt6::Core>\")
+                set(JE_QT_PLUGIN_DIR \"${_qt_plugin_dir}\")
+                include(\"${PROJECT_SOURCE_DIR}/cmake/DeployQtLinux.cmake\")
+            ")
+        endif()
     endif()
 endif()

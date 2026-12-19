@@ -34,6 +34,23 @@ find_package(Qt6 6.5 QUIET COMPONENTS MultimediaWidgets)
 # 子目錄裡的測試連結 jeditor_core 時才看得到這個匯入目標
 # Shared editing's encryption uses CNG on Windows and OpenSSL's libcrypto (AES-256-GCM and ECDH) elsewhere. It is
 # found at the top level so the tests in other directories that link jeditor_core can see the imported target.
+if(APPLE)
+    # macOS 沒有系統的 OpenSSL 標頭：沒指定 OPENSSL_ROOT_DIR 時用 Homebrew 的 openssl@3。靜態連結 libcrypto，
+    # 程式包裡就不必再帶一個 dylib、也不必改寫它的安裝路徑
+    # macOS has no system OpenSSL headers: without OPENSSL_ROOT_DIR, Homebrew's openssl@3 is used. libcrypto is
+    # linked statically, so the application carries no extra dylib whose install name would need rewriting.
+    if(NOT OPENSSL_ROOT_DIR AND NOT DEFINED ENV{OPENSSL_ROOT_DIR})
+        find_program(JEDITOR_BREW brew PATHS /opt/homebrew/bin /usr/local/bin)
+        if(JEDITOR_BREW)
+            execute_process(COMMAND "${JEDITOR_BREW}" --prefix openssl@3
+                            OUTPUT_VARIABLE _openssl_prefix OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        endif()
+        if(_openssl_prefix AND IS_DIRECTORY "${_openssl_prefix}")
+            set(OPENSSL_ROOT_DIR "${_openssl_prefix}")
+        endif()
+    endif()
+    set(OPENSSL_USE_STATIC_LIBS TRUE)
+endif()
 if(NOT WIN32)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
 endif()

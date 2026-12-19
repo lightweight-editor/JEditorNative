@@ -4,6 +4,7 @@
 #include "core/Settings.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QSet>
 
 #include <QtTest>
@@ -69,6 +70,28 @@ private slots:
         QVERIFY(!activated.contains("PYTHONHOME"));
         const je::FileExists none = [](const QString&) { return false; };
         QCOMPARE(je::activatedEnvironment(base, root, none), base);
+    }
+
+    void missingToolFoldersGoFirstAndPresentOnesKeepTheirPlace() {
+        const QChar separator = QDir::listSeparator();
+        const auto path = [separator](const QStringList& folders) { return folders.join(separator); };
+        // Finder 啟動時的 PATH / The PATH of a launch from the Finder.
+        const QString finder = path({"/usr/bin", "/bin", "/usr/sbin", "/sbin"});
+        const QStringList tools{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/opt/homebrew/bin"};
+        QCOMPARE(je::withSearchFolders(finder, tools),
+                 path({"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"}));
+        // 終端機的 PATH 已經有它們，順序不變 / A terminal's PATH already has them and keeps its order.
+        const QString terminal = path({"/Users/me/.pyenv/shims", "/usr/local/bin", "/usr/bin", "/opt/homebrew/bin"});
+        QCOMPARE(je::withSearchFolders(terminal, tools), terminal);
+        QCOMPARE(je::withSearchFolders(QString(), {"/opt/homebrew/bin"}), QString("/opt/homebrew/bin"));
+        QCOMPARE(je::withSearchFolders(finder, {}), finder);
+#ifdef Q_OS_MACOS
+        for (const QString& folder : je::loginToolFolders()) {
+            QVERIFY2(QDir::isAbsolutePath(folder) && QFileInfo(folder).isDir(), qPrintable(folder));
+        }
+#else
+        QVERIFY(je::loginToolFolders().isEmpty());
+#endif
     }
 
     void theProjectRootIsTheNearestFolderWithAMarker() {
