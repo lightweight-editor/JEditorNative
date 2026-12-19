@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/ExtraLanguageServers.h"
 #include "core/LspTypes.h"
 #include "core/ProjectLayout.h"
 
@@ -13,9 +14,9 @@ namespace je {
 
 class LspClient;
 
-/// 專案層級的語言伺服器管理：每種語言一個伺服器，用到時才啟動，並保存各檔案的診斷。
-/// Project-wide language-server management: one server per language, started on first use, plus
-/// the diagnostics of every file.
+/// 專案層級的語言伺服器管理：每種語言一個主要伺服器加上任意多個附加伺服器，用到時才啟動，並保存各檔案的診斷。
+/// Project-wide language-server management: one primary server per language plus any number of additional
+/// ones, started on first use, and the diagnostics of every file.
 class LspManager : public QObject {
     Q_OBJECT
 
@@ -36,11 +37,24 @@ public:
     /// The server for a language, started when needed; null when no server is available.
     LspClient* clientFor(const QString& languageId);
 
-    /// 某語言的第二個、只做檢查的伺服器（Python 預設 ruff server）；沒有或停用時回傳空指標。
-    /// 它的診斷和主要伺服器的合併，像 PyCharm 同時有型別檢查與 PEP 8 檢查。
-    /// The second, linting-only server of a language (ruff server for Python by default); null when
-    /// there is none or it is turned off. Its diagnostics are merged with the primary server's, as
-    /// PyCharm shows type checks and PEP 8 checks together.
+    /// 主要伺服器以外的一個附加伺服器（ruff、ESLint、Tailwind…）/ One additional server besides the primary (ruff,
+    /// ESLint, Tailwind…).
+    struct ExtraServer {
+        QString id;
+        LspClient* client = nullptr;
+        bool formatting = false;
+    };
+
+    /// 啟動某語言所有條件成立的附加伺服器（每種語言可有任意多個），回傳已啟動的。它們的診斷和主要伺服器的
+    /// 合併，像 PyCharm 同時有型別檢查與 PEP 8 檢查。
+    /// Start every additional server of a language whose conditions hold (any number per language) and return
+    /// those running. Their diagnostics are merged with the primary server's, as PyCharm shows type checks and
+    /// PEP 8 checks together.
+    QList<ExtraServer> ensureExtraServers(const QString& languageId);
+    /// 已啟動的附加伺服器，不會啟動新的 / The additional servers already running; never starts one.
+    QList<ExtraServer> extraServers(const QString& languageId) const;
+    /// 相容舊呼叫：啟動附加伺服器並回傳第一個，沒有時回傳空指標。
+    /// For older callers: start the additional servers and return the first, or null when there is none.
     LspClient* linterFor(const QString& languageId);
 
     /// 重新啟動所有伺服器（也會重試之前找不到或當掉的）/ Restart every server, retrying failed ones.
@@ -63,18 +77,26 @@ signals:
 private:
     void stopAll();
     QStringList resolveCommand(const QString& languageId) const;
-    QStringList resolveLinterCommand(const QString& languageId) const;
-    LspClient* startClient(const QString& languageId, const QStringList& command, bool linter);
-    void storeDiagnostics(const QString& path, const QJsonArray& array, bool linter);
+    QList<ExtraServerSpec> resolveExtraSpecs(const QString& languageId) const;
+    void startExtraServers(const QString& languageId);
+    void restartExtraServers(const QStringList& folders);
+    /// extraId 空白是主要伺服器 / An empty extraId means the primary server.
+    LspClient* startClient(const QString& languageId, const QStringList& command, const QString& extraId);
+    void onClientStopped(const QString& languageId, LspClient* client, const QString& extraId, bool crashed);
+    void storeDiagnostics(const QString& path, const QJsonArray& array, const QString& serverKey);
 
     ProjectLayout project_;
     QStringList remotePythonServer_;
     QHash<QString, LspClient*> clients_;
     QHash<QString, QString> unavailable_;
-    QHash<QString, QList<Diagnostic>> diagnostics_;
-    QHash<QString, QList<Diagnostic>> linterDiagnostics_;
-    QHash<QString, LspClient*> linters_;
-    QSet<QString> lintersUnavailable_;
+    /// 路徑鍵 → 伺服器鍵 → 診斷；主要伺服器的鍵是空字串，排在最前 / Path key → server key → diagnostics; the primary
+    /// server's key is empty and sorts first.
+    QHash<QString, QHash<QString, QList<Diagnostic>>> diagnostics_;
+    QHash<QString, QList<ExtraServer>> extras_;
+    /// 語言 → 找不到或當掉的附加伺服器 / Language → additional servers not found or crashed.
+    QHash<QString, QSet<QString>> extrasUnavailable_;
+    /// 已解析過附加伺服器的語言 / The languages whose additional servers were resolved.
+    QSet<QString> extrasResolved_;
     QHash<QString, QString> diagnosticPaths_;
 };
 

@@ -1,5 +1,6 @@
 #include "ui/EditorLsp.h"
 
+#include "core/ExtraLanguageServers.h"
 #include "core/LspClient.h"
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
@@ -10,6 +11,8 @@
 #include <QInputDialog>
 #include <QtConcurrentRun>
 #include <QToolTip>
+
+#include <memory>
 
 namespace je {
 
@@ -210,20 +213,56 @@ void EditorLsp::onSaved(const QString& path) {
 }
 
 void EditorLsp::onHover(int position, const QPoint& globalPos) {
+    const quint64 serial = ++hoverSerial_;
     if (!ready() || !client_->supports("hoverProvider")) {
+        showExtraHover(position, globalPos, serial);
         return;
     }
     if (hoverRequest_ >= 0) {
         client_->cancelRequest(hoverRequest_);
     }
     hoverRequest_ = client_->request("textDocument/hover", positionParams(position), this,
-                                     [this, globalPos](const QJsonValue& result, const QJsonObject& error) {
+                                     [this, position, globalPos, serial](const QJsonValue& result, const QJsonObject& error) {
                                          hoverRequest_ = -1;
-                                         const QString text = parseHoverText(result);
-                                         if (error.isEmpty() && !text.isEmpty()) {
+                                         const QString text = error.isEmpty() ? parseHoverText(result) : QString();
+                                         if (!text.isEmpty()) {
                                              QToolTip::showText(globalPos, text.left(kMaxTooltipLength), editor_);
+                                         } else {
+                                             showExtraHover(position, globalPos, serial);
                                          }
                                      });
+}
+
+// 主要伺服器沒有內容時才問附加伺服器（例如 Tailwind 的 class 說明），全部回來後一起顯示
+// The additional servers (Tailwind's class docs, say) are asked only when the primary has nothing; their texts show
+// together once all have answered.
+void EditorLsp::showExtraHover(int position, const QPoint& globalPos, quint64 serial) {
+    const QList<QPointer<LspClient>> servers = extraClients(QStringLiteral("hoverProvider"));
+    if (servers.isEmpty()) {
+        return;
+    }
+    struct Gather {
+        QStringList texts;
+        qsizetype pending = 0;
+    };
+    auto gather = std::make_shared<Gather>();
+    gather->texts.resize(servers.size());
+    gather->pending = servers.size();
+    const QJsonObject params{{"textDocument", QJsonObject{{"uri", pathToUri(editor_->filePath())}}},
+                             {"position", toJson(editor_->lspPosition(position))}};
+    for (qsizetype i = 0; i < servers.size(); ++i) {
+        servers.at(i)->request("textDocument/hover", params, this,
+                               [this, gather, i, globalPos, serial](const QJsonValue& result, const QJsonObject& error) {
+                                   gather->texts[i] = error.isEmpty() ? parseHoverText(result) : QString();
+                                   if (--gather->pending > 0 || serial != hoverSerial_) {
+                                       return;
+                                   }
+                                   const QString text = mergeHoverText(QString(), gather->texts);
+                                   if (!text.isEmpty()) {
+                                       QToolTip::showText(globalPos, text.left(kMaxTooltipLength), editor_);
+                                   }
+                               });
+    }
 }
 
 void EditorLsp::showDocumentation() {

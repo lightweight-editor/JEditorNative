@@ -12,6 +12,7 @@ add_library(jeditor_core STATIC
     core/javascript.qrc
     core/RpcProcess.cpp
     core/LanguageServers.cpp
+    core/ExtraLanguageServers.cpp
     core/LspClient.cpp
     core/LspTypes.cpp
     core/Interpreter.cpp

@@ -141,7 +141,11 @@ private:
     }
 
     void requestEdits() {
-        client_ = link_->client_;
+        client_ = link_->formattingClient();
+        if (client_ == nullptr) {
+            stop();
+            return;
+        }
         auto* owner = link_->owner_ ? link_->owner_.data() : link_;
         connect(owner, &EditorLsp::sessionChanged, this, &Formatting::stop);
         const QJsonObject params{{"textDocument", link_->documentId()},
@@ -201,7 +205,7 @@ private:
 };
 
 void EditorLsp::format() {
-    if (supports(QStringLiteral("documentFormattingProvider"))) {
+    if (formattingClient() != nullptr) {
         Formatting::start(this, Provider::Server);
     } else if (editor_->languageId() == "python") {
         formatWithRuff();

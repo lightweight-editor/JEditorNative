@@ -1,6 +1,7 @@
 #include "ui/EditorLsp.h"
 
 #include "core/BackgroundTasks.h"
+#include "core/ExtraLanguageServers.h"
 #include "core/LspClient.h"
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
@@ -15,6 +16,7 @@
 #include <QTimer>
 #include <QtConcurrentRun>
 
+#include <algorithm>
 #include <memory>
 #include <utility>
 
@@ -31,6 +33,9 @@ constexpr int kDetailLength = 60;
 constexpr int kLogFieldLength = 72;
 constexpr int kEntryIndexRole = Qt::UserRole + 1;
 constexpr int kFilterRole = Qt::UserRole + 2;
+// 請求已回覆（或伺服器已停）的標記，和尚未送出的 -1 區分 / Marks a request as answered (or its server as stopped),
+// apart from -1 for one not yet sent.
+constexpr int kAnswered = -2;
 
 bool identifierChar(QChar ch) {
     return ch.isLetterOrNumber() || ch == u'_';
@@ -74,7 +79,8 @@ struct RankedCompletions {
 };
 
 struct RankingWork {
-    QJsonValue reply;
+    /// 每個伺服器一份回覆，主要伺服器在前 / One reply per server, the primary's first.
+    QList<QJsonValue> replies;
     std::atomic_bool cancelled{false};
 };
 
@@ -85,9 +91,18 @@ RankedCompletions rank(std::weak_ptr<RankingWork> pending, const QString& prefix
     }
     // 只有背景工作會讀取回覆。排隊時被取消的工作只留下 weak_ptr，不保留整包 JSON。
     // Only the worker consumes the reply. Cancelled queued work retains a weak_ptr, not the JSON payload.
-    const QJsonValue reply = std::move(work->reply);
+    const QList<QJsonValue> replies = std::move(work->replies);
+    QList<QList<CompletionEntry>> perServer;
+    for (const QJsonValue& reply : replies) {
+        perServer.append(parseCompletions(reply, prefix, &work->cancelled));
+        if (work->cancelled.load(std::memory_order_relaxed)) {
+            return {};
+        }
+    }
+    // 各伺服器的結果合併：主要伺服器在前，label 與 kind 相同的只留一個
+    // Merge every server's answer: the primary's first, one entry per label and kind.
     RankedCompletions results;
-    results.rows = parseCompletions(reply, prefix, &work->cancelled);
+    results.rows = mergeCompletions(perServer);
     int row = 0;
     for (const auto& entry : std::as_const(results.rows)) {
         if (work->cancelled.load(std::memory_order_relaxed)) {
@@ -103,26 +118,34 @@ RankedCompletions rank(std::weak_ptr<RankingWork> pending, const QString& prefix
     return results;
 }
 
-// 每次查詢獨享連線的生命週期。重打、移動或關閉編輯器都會同時取消伺服器與本機工作。
-// A query owns its connections. Typing, moving or closing cancels both the server request and local work.
+// 每次查詢獨享連線的生命週期，也是所有請求的情境物件。重打、移動或關閉編輯器都會同時取消每個伺服器的請求與本機工作。
+// A query owns its connections and is the context of every request. Typing, moving or closing cancels each server's
+// request and the local work together.
 struct Lookup final : QObject {
     Lookup(LspClient* server, CodeEditor* editor, int from, int caret)
-        : client(server), revision(editor->textRevision()), start(from), position(caret),
+        : client(server), primary(server != nullptr), revision(editor->textRevision()), start(from), position(caret),
           prefix(editor->currentText().mid(from, caret - from)) {}
 
     ~Lookup() override {
         work->cancelled.store(true);
-        if (client && request >= 0) {
-            client->cancelRequest(request);
+        for (const auto& [server, id] : std::as_const(requests)) {
+            if (server && id >= 0) {
+                server->cancelRequest(id);
+            }
         }
     }
 
+    /// 送出時的主要伺服器；只有附加伺服器回答時為空 / The primary server when sent; null when only additional servers answer.
     QPointer<LspClient> client;
+    bool primary;
     int revision;
     int start;
     int position;
     QString prefix;
-    int request = -1;
+    /// 每個伺服器的請求編號 / Each server's request id.
+    QList<std::pair<QPointer<LspClient>, int>> requests;
+    QList<QJsonValue> replies;
+    qsizetype pending = 0;
     std::shared_ptr<RankingWork> work = std::make_shared<RankingWork>();
 };
 
@@ -145,7 +168,9 @@ private:
     bool current() const;
     void cancel();
     void typed(const QString& text);
-    void rankReply(const QJsonValue& result);
+    void ask(qsizetype index, LspClient* client, const QJsonObject& params, bool primary);
+    void answer(qsizetype index, const QJsonValue& result);
+    void rankReply();
     void show(RankedCompletions results);
     void insert(const QModelIndex& index);
 
@@ -228,8 +253,8 @@ bool EditorLsp::Completion::eventFilter(QObject* watched, QEvent* event) {
 }
 
 bool EditorLsp::Completion::current() const {
-    if (!lookup_ || lookup_->work->cancelled.load() || lookup_->client != link_->client_ || !link_->ready()
-        || editor_->isReadOnly() || editor_->textRevision() != lookup_->revision || !editor_->isVisible()) {
+    if (!lookup_ || lookup_->work->cancelled.load()
+        || (lookup_->primary && (lookup_->client != link_->client_ || !link_->ready())) || editor_->isReadOnly() || editor_->textRevision() != lookup_->revision || !editor_->isVisible()) {
         return false;
     }
     const auto cursor = editor_->textCursor();
@@ -248,7 +273,9 @@ void EditorLsp::Completion::cancel() {
 }
 
 void EditorLsp::Completion::typed(const QString& text) {
-    if (link_->client_ && link_->client_->completionTriggers().contains(text)) {
+    const auto triggers = [&text](const LspClient* client) { return client != nullptr && client->completionTriggers().contains(text); };
+    const QList<QPointer<LspClient>> extras = link_->extraClients(QStringLiteral("completionProvider"));
+    if (triggers(link_->client_) || std::any_of(extras.cbegin(), extras.cend(), triggers)) {
         request(false, text);
     } else if (text == QStringLiteral("\b") || (text.size() == 1 && identifierChar(text.front()))) {
         automatic_.start();
@@ -259,7 +286,9 @@ void EditorLsp::Completion::typed(const QString& text) {
 
 void EditorLsp::Completion::request(bool explicitRequest, const QString& trigger) {
     cancel();
-    if (!link_->supports(QStringLiteral("completionProvider"))) {
+    bool primary = link_->supports(QStringLiteral("completionProvider"));
+    QList<QPointer<LspClient>> servers = link_->extraClients(QStringLiteral("completionProvider"));
+    if (!primary && servers.isEmpty()) {
         if (explicitRequest) {
             emit link_->message(EditorLsp::tr("No language server for completion"));
         }
@@ -274,35 +303,76 @@ void EditorLsp::Completion::request(bool explicitRequest, const QString& trigger
     if (start < 0 || (!explicitRequest && trigger.isEmpty() && start == position)) {
         return;
     }
+    // 觸發字元只送給登記了它的伺服器（例如 Tailwind 的引號與空白）/ A trigger character goes only to the servers that
+    // registered it (Tailwind's quotes and space, say).
+    if (!trigger.isEmpty()) {
+        primary = primary && link_->client_->completionTriggers().contains(trigger);
+        servers.removeIf([&trigger](const QPointer<LspClient>& server) { return !server->completionTriggers().contains(trigger); });
+    }
     QJsonObject context{{"triggerKind", trigger.isEmpty() ? 1 : 2}};
     if (!trigger.isEmpty()) {
         context.insert("triggerCharacter", trigger);
     }
-    QJsonObject params = link_->positionParams(position);
+    QJsonObject params{{"textDocument", QJsonObject{{"uri", pathToUri(editor_->filePath())}}},
+                       {"position", toJson(editor_->lspPosition(position))}};
+    if (primary) {
+        params = link_->positionParams(position);
+        servers.prepend(link_->client_);
+    }
     params.insert("context", context);
-    const QPointer<LspClient> client = link_->client_;
-    lookup_ = std::make_unique<Lookup>(client, editor_, start, position);
-    connect(client, &LspClient::stopped, lookup_.get(), [this] { cancel(); });
-    connect(client, &QObject::destroyed, lookup_.get(), [this] { cancel(); });
-    const QPointer<Lookup> query = lookup_.get();
+    if (servers.isEmpty()) {
+        return;
+    }
+    lookup_ = std::make_unique<Lookup>(primary ? link_->client_.data() : nullptr, editor_, start, position);
+    lookup_->replies.resize(servers.size());
+    lookup_->pending = servers.size();
+    for (qsizetype i = 0; i < servers.size() && lookup_; ++i) {
+        ask(i, servers.at(i), params, primary && i == 0);
+    }
+}
+
+void EditorLsp::Completion::ask(qsizetype index, LspClient* client, const QJsonObject& params, bool primary) {
+    Lookup* query = lookup_.get();
+    // 主要伺服器停了就整個取消；附加伺服器停了只當它沒有結果
+    // When the primary stops the lookup is cancelled; an additional server that stops just counts as having no answer.
+    if (primary) {
+        connect(client, &LspClient::stopped, query, [this] { cancel(); });
+        connect(client, &QObject::destroyed, query, [this] { cancel(); });
+    } else {
+        connect(client, &LspClient::stopped, query, [this, index] { answer(index, QJsonValue()); });
+        connect(client, &QObject::destroyed, query, [this, index] { answer(index, QJsonValue()); });
+    }
+    query->requests.append({client, -1});
+    const QPointer<Lookup> guard = query;
     const int id = client->request("textDocument/completion", params, query,
-                                   [this](const QJsonValue& result, const QJsonObject& error) {
-        lookup_->request = -1;
-        if (error.isEmpty() && current()) {
-            rankReply(result);
-        } else {
-            cancel();
-        }
+                                   [this, index](const QJsonValue& result, const QJsonObject& error) {
+        answer(index, error.isEmpty() ? result : QJsonValue());
     });
-    if (query) {
-        query->request = id;
-    } else if (client) {
+    if (guard && guard->requests.at(index).second != kAnswered) {
+        guard->requests[index].second = id;
+    } else if (!guard && client != nullptr) {
         client->cancelRequest(id);
     }
 }
 
-void EditorLsp::Completion::rankReply(const QJsonValue& result) {
-    lookup_->work->reply = result;
+void EditorLsp::Completion::answer(qsizetype index, const QJsonValue& result) {
+    if (!lookup_ || index >= lookup_->requests.size() || lookup_->requests.at(index).second == kAnswered) {
+        return;
+    }
+    lookup_->requests[index].second = kAnswered;
+    lookup_->replies[index] = result;
+    if (--lookup_->pending > 0) {
+        return;
+    }
+    if (current()) {
+        rankReply();
+    } else {
+        cancel();
+    }
+}
+
+void EditorLsp::Completion::rankReply() {
+    lookup_->work->replies = std::move(lookup_->replies);
     const std::weak_ptr<RankingWork> pending = lookup_->work;
     auto* watcher = new QFutureWatcher<RankedCompletions>(this);
     connect(lookup_.get(), &QObject::destroyed, watcher, &QObject::deleteLater);

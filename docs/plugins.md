@@ -369,11 +369,14 @@ Use `languageServers` below for a separate diagnostic server.
 ]
 ```
 
-A plugin can attach a second server to a language it does not define, as ruff is attached to Python:
-its diagnostics merge with the primary server's and its quick fixes join `Alt+Enter`. Each language
-uses one second server: the built-in one first (ruff for Python), then the first plugin entry whose
-`when` holds and whose program is found. `command` may use `${projectRoot}` and `${pluginDir}`.
-Changes apply after Run › Restart Language Servers.
+A plugin can attach extra servers to a language it does not define, as ruff is attached to Python:
+their diagnostics merge with the primary server's, their completions join the list (duplicates
+dropped, the primary's first) and their quick fixes join `Alt+Enter`. A language runs every extra
+server whose `when` holds and whose program is found, so ESLint and Tailwind can both serve one
+project: the built-in one first (ruff for Python, replaced by a custom linter setting), then the
+plugin entries in registry order. Add `"formatting": true` to the entry that should format whole
+documents; otherwise the primary server formats. `command` may use `${projectRoot}` and
+`${pluginDir}`. Changes apply after Run › Restart Language Servers.
 
 ### Overriding built-ins
 

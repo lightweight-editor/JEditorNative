@@ -51,6 +51,9 @@ struct PluginLanguageServer {
     QString language;
     QStringList command;
     CommandWhen when;
+    /// "formatting": true：整份文件的排版改由這個附加伺服器做 / "formatting": true: this additional server formats
+    /// whole documents instead of the primary one.
+    bool formatting = false;
 };
 
 struct PluginFileTemplate {

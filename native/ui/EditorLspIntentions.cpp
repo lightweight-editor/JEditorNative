@@ -25,6 +25,22 @@ LinterLsp* EditorLsp::linter() const {
     return owner != nullptr ? owner->findChild<LinterLsp*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
 }
 
+QList<QPointer<LspClient>> EditorLsp::extraClients(const QString& provider) const {
+    const LinterLsp* link = linter();
+    return link != nullptr ? link->clientsWith(provider) : QList<QPointer<LspClient>>();
+}
+
+LspClient* EditorLsp::formattingClient() const {
+    // 外掛指定了排版的附加伺服器（例如 ESLint）時只用它，不和主要伺服器的結果混用
+    // When a plugin designates an additional server to format (ESLint, say), only it formats; results are never mixed.
+    if (const LinterLsp* link = linter()) {
+        if (LspClient* client = link->formattingClient()) {
+            return client;
+        }
+    }
+    return supports(QStringLiteral("documentFormattingProvider")) ? client_.data() : nullptr;
+}
+
 bool EditorLsp::requestCodeActions(std::function<void(const QList<CodeActionEntry>&)> handler) {
     LinterLsp* link = linter();
     const bool primary = ready() && client_->supports("codeActionProvider");
