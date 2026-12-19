@@ -20,6 +20,9 @@ let nextHandle = 0;
 let socket;
 let child;
 let root;
+// 編輯器給的專案路徑（未解析連結），用來辨認它寄來的路徑 / The project path as the editor gave it, links unresolved,
+// to recognise the paths it sends.
+let givenRoot;
 let webOrigin;
 let paused;
 let closing = false;
@@ -113,11 +116,14 @@ function localFile(name) {
     if (!path.isAbsolute(name) || /^[\\/]{2}/.test(name)) {
         return '';
     }
-    const inside = file => {
-        const relative = path.relative(root, file);
+    const inside = (file, base = root) => {
+        const relative = path.relative(base, file);
         return relative && !path.isAbsolute(relative) && !relative.startsWith('..' + path.sep) && relative !== '..';
     };
-    if (inside(name)) {
+    // 專案上層可能是連結（macOS 的 /var 指向 /private/var）：編輯器寄來的是未解析的路徑，解析後仍須在真正的根目錄內。
+    // A folder above the project may be a link (/var points to /private/var on macOS): the editor sends unresolved
+    // paths, and the resolved file must still sit inside the real root.
+    if (inside(name) || inside(name, givenRoot)) {
         try {
             const file = fs.realpathSync(name);
             if (inside(file) && fs.statSync(file).isFile()) {
@@ -229,6 +235,7 @@ async function start(command, args) {
     if (!path.isAbsolute(args.cwd) || /^[\\/]{2}/.test(args.cwd)) {
         throw new DebugError('script');
     }
+    givenRoot = path.resolve(args.cwd);
     root = fs.realpathSync(args.cwd);
     if (command === 'launch') {
         await connect(await launchNode(args));
