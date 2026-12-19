@@ -31,6 +31,7 @@
 #include "ui/ProjectStructurePage.h"
 #include "ui/SettingsDialog.h"
 #include "ui/TerminalPanel.h"
+#include "ui/TrayIcon.h"
 
 #include <QMenuBar>
 #include <QToolButton>
@@ -593,6 +594,7 @@ void MainWindow::showSettings(const QString& page) {
     const QString behaviour = tr("Appearance & Behavior");
     dialog.addPage(new GeneralSettingsPage, behaviour);
     dialog.addPage(new AppearancePage, behaviour);
+    dialog.addPage(new SystemSettingsPage, behaviour);
     dialog.addPage(new KeymapSettingsPage(actions));
     const QString editor = tr("Editor");
     dialog.addPage(new EditorViewPage(decorations_), editor);

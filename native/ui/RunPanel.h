@@ -44,6 +44,9 @@ public:
 signals:
     void locationActivated(const QString& path, int line, int column);
     void runningChanged(bool running);
+    /// 程式結束：結束代碼與是否被停掉（系統通知用）/ The program ended: its exit code and whether it was
+    /// stopped (for system notifications).
+    void ended(int exitCode, bool crashed);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -87,6 +90,8 @@ signals:
     void runningChanged(bool anyRunning);
     /// 某個分頁的程式結束了（覆蓋率等後續處理用）/ A tab's program ended (for follow-ups such as coverage).
     void runFinished(const QString& title);
+    /// 同上，附結束代碼（系統通知用）/ The same, with the exit code (for system notifications).
+    void runEnded(const QString& title, int exitCode, bool crashed);
 
 private:
     RunConsole* consoleFor(const QString& title);

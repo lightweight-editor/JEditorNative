@@ -156,6 +156,7 @@ void RunConsole::onFinished(int exitCode, bool crashed, const QString& launchErr
     process_ = nullptr;
     stopButton_->setEnabled(false);
     input_->setEnabled(false);
+    emit ended(exitCode, crashed);
     emit runningChanged(false);
 }
 
@@ -220,6 +221,8 @@ RunConsole* RunPanel::consoleFor(const QString& title) {
             emit runFinished(title);
         }
     });
+    connect(console, &RunConsole::ended, this,
+            [this, title](int exitCode, bool crashed) { emit runEnded(title, exitCode, crashed); });
     return console;
 }
 

@@ -17,6 +17,8 @@ add_library(jeditor_core STATIC
     core/LspTypes.cpp
     core/Interpreter.cpp
     core/BackgroundTasks.cpp
+    # 系統通知的文字、節流與合併 / System notification text, rate limiting and coalescing
+    core/SystemNotifications.cpp
     core/FileIndex.cpp
     core/TextSearch.cpp
     core/UsageSearch.cpp
@@ -237,6 +239,8 @@ add_library(jeditor_ui STATIC
     ui/StructuralSearchDialog.cpp
     ui/MainWindowStructuralSearch.cpp
     ui/TaskIndicator.cpp
+    # 系統匣圖示與系統通知 / The system tray icon and system notifications
+    ui/TrayIcon.cpp
     ui/LocationsPanel.cpp
     ui/UsagePanel.cpp
     ui/TerminalWidget.cpp

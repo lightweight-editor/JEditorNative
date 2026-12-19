@@ -352,6 +352,7 @@ void TestConsole::finish(const QString& text) {
     rerunFailedButton_->setEnabled(!failed_.isEmpty());
     runSelectedButton_->setEnabled(!results_.isEmpty());
     stopButton_->setEnabled(false);
+    emit ended(totals_.passed, totals_.failed + totals_.errors, text);
     emit runningChanged(false);
 }
 
@@ -509,6 +510,9 @@ TestConsole* TestsPanel::addConsole(const QString& title) {
     tabs_->addTab(console, title);
     connect(console, &TestConsole::locationActivated, this, &TestsPanel::locationActivated);
     connect(console, &TestConsole::runningChanged, this, [this] { emit runningChanged(isRunning()); });
+    connect(console, &TestConsole::ended, this, [this, console](int passed, int failed, const QString& summary) {
+        emit sessionEnded(console->windowTitle(), passed, failed, summary);
+    });
     return console;
 }
 

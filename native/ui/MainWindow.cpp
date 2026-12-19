@@ -43,6 +43,7 @@
 #include "ui/SnippetController.h"
 #include "ui/TestsPanel.h"
 #include "ui/TaskIndicator.h"
+#include "ui/TrayIcon.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
 #include "ui/Theme.h"
@@ -190,6 +191,11 @@ MainWindow::MainWindow(QWidget* parent)
     createStatusBar();
     connect(lsp_, &LspManager::log, this, &MainWindow::appendLog);
     watchClipboard();
+    // 系統匣圖示與系統通知（TrayIcon.cpp）/ The system tray icon and system notifications (TrayIcon.cpp).
+    TrayIcon::attach(this, {run_, tests_, debugSession_, debugPanel_,
+                            [this] { return QFileInfo(projectRoot_).fileName(); },
+                            [this](QWidget* panel) { showBottomPanel(panel); },
+                            [this](const QString& root) { requestOpenProject(root); }});
 }
 
 MainWindow::~MainWindow() {
