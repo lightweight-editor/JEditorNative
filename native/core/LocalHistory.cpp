@@ -2,6 +2,7 @@
 
 #include "core/LspTypes.h"
 #include "core/TextEncodings.h"
+#include "core/WorkerPools.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -22,14 +23,11 @@ constexpr int kHashLength = 16;
 constexpr char kSuffix[] = ".rev";
 constexpr char kPathFile[] = "path.txt";
 
-class HistoryQueue : public QThreadPool {
-public:
-    HistoryQueue() { setMaxThreadCount(1); }
-};
-
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* historyQueue() {
-    static HistoryQueue queue;
-    return &queue;
+    static QThreadPool* const pool = createWorkerPool(1);
+    return pool;
 }
 
 std::optional<QByteArray> readRevision(const HistoryRevision& revision) {
