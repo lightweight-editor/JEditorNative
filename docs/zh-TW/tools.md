@@ -93,6 +93,14 @@ nav_order: 9
 `%openFile`（相對於專案，可加行號）、`%goto <行> <欄>`、`%type`（真的按鍵，`\n` 是 Enter）、`%action`（選單指令的文字）、
 `%wait <毫秒>` 與 `%waitForBackground [毫秒]` 都在真正的視窗裡執行。結果會列出每一步的時間與之後的編輯器記憶體，並有 **複製** 按鈕。
 
+## HTTP Client
+
+開啟 `.http` 或 `.rest` 檔（或用 **工具 › HTTP Client › 在 HTTP Client 建立請求**），按 `Ctrl+Enter` 或點請求旁的綠色箭頭，
+即以 curl 送出；**執行檔案中所有請求** 會依序送出。請求使用 PyCharm 的格式：請求之間用 `###`、`# @name`、標頭、本文或
+`< ./file`，以及來自檔案、`http-client.env.json` 與 `http-client.private.env.json` 的 `{{變數}}`（在橫幅選擇環境）。
+**HTTP Client** 工具視窗顯示狀態、時間、標頭與本文，並保存每個專案最近 50 筆回應，含認證的標頭會遮蔽。不會執行回應處理腳本
+（`> {% %}`）。
+
 ## 其他工具
 
 - **繪圖** 工具視窗會顯示執行時產生的 matplotlib 圖。

@@ -55,6 +55,9 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 - **#36** 2026-12-20 第四批：連按兩下 Ctrl 的 Run Anything（含輸入法與其他程式切換時不誤觸）、結構化搜尋與取代對真的專案、
   `requirements.txt`／`pyproject.toml` 的橫幅與安裝、同步需求檔；終端機在 vim／htop／mc 的滑鼠、調整大小時
   ConPTY 是否在回捲裡重複行；ESLint 與 Tailwind 同時啟用；遠端主機用 Podman。
+- **#37** 2026-12-20 第五批：系統匣圖示、最小化到系統匣與系統通知（圖示關閉時也能通知、點通知開啟工具視窗）；除錯時行尾的
+  變數值與變動顏色；`.http` 檔以 curl 對真的服務送出請求（含環境檔與 HTTPS）；互動式 rebase 對真的倉庫（衝突、edit、
+  Skip、autostash）；pytest fixture 的跳轉、補全、尋找使用處與弱警告；macOS／Linux 封裝版實際安裝與啟動。
 - **#35** 2026-12-19 介面與 PyCharm 功能：重整後的選單（子選單是否好找、各語言名稱）、釘選分頁與重新開啟關閉的分頁、與剪貼簿比較、
   無干擾／簡報／禪／全螢幕模式在真的螢幕與多螢幕上的效果、對真的合併衝突使用三欄合併視窗、執行前工作串接另一個組態與外部指令；
   macOS 上補全彈窗的按鍵（offscreen 測不到）與清單按 Return 開啟；Python 主控台變數窗格與 IPython、Python Packages
@@ -65,8 +68,3 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 
 - **#4** 〔決定〕之後與 JEditor／PyBreeze 的關係：並存、取代，或讓 PyBreeze 改用這個。遠端倉庫已建立在
   `lightweight-editor/JEditorNative`（私有）。
-- **#12** macOS 的建置與 Linux 的封裝版本：Linux（x64、ARM64）已能從原始碼建置並在 CI 測試，但還沒有發佈封裝好的版本，
-  也還沒有 `.desktop` 檔（程式的 desktop file name 是 `jeditor-native`）；macOS 尚未處理。
-- **#19** 擁有者已同意使用 QtNetwork 與 QtWebEngine（2026-12-18），WebEngine 已用 aqtinstall 裝進 D:\Qt\6.10.3。
-  自帶 JavaScript 的 Jupyter 元件已由獨立的 JEditorWidgets 完成，IPython 主控台與變數檢視器也已完成；系統匣仍待實作。
-  CI（#5）的工作流程已加上 qtwebengine、qtwebchannel、qtpositioning 模組。

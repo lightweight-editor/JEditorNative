@@ -36,3 +36,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261219-05 | 2026-12-19 | Python 主控台變數、Python Packages、擱置與最近的變更 | #done #pycharm #python #git |
 | U-20261219-06 | 2026-12-19 | Pull Request、Data View、右鍵選單與設定分組 | #done #pycharm #git #python #ui |
 | U-20261220-01 | 2026-12-20 | Run Anything、結構化搜尋、套件需求、終端機滑鼠與多個附加語言伺服器 | #done #pycharm #terminal #lsp |
+| U-20261220-02 | 2026-12-20 | 系統匣、行內除錯值、HTTP Client、互動式 rebase 與 pytest fixture | #done #pycharm #git #debug #ui |

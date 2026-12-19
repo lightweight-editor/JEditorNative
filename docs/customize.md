@@ -43,6 +43,10 @@ hidden, the text centred at the right-margin width), **Toggle Zen Mode** (the sa
 Presentation Mode** (Zen with a large font for showing code) and **Toggle Full Screen**. Choose the same item again
 to return to your exact previous layout; modes are not kept after a restart.
 
+**Settings › Appearance & Behavior › System Settings** can show an icon in the system tray (with **Minimize to
+tray**) and system notifications: while the window is in the background you hear when a run or tests finish, a long
+task ends or the debugger pauses, and clicking the notification opens the related tool window.
+
 ## Keymap
 
 **Settings › Keymap** lists every action. Select one, press the new shortcut and apply; **Remove Shortcut** unbinds

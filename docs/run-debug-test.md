@@ -80,7 +80,16 @@ Right-click a breakpoint to add a condition, a hit count or a log message. The *
 frames, variables (with Set Value), watches and an evaluation line. **Run › Stop on Raised Exceptions** and
 **Stop on Uncaught Exceptions** pause where an exception happens.
 
+While paused, each line of the current function shows the values of the locals it uses at its end, and values that
+changed since the previous stop are coloured. Turn this off with **Show Values Inline** in the Debug window's
+**Settings** menu or in **Settings › Run and Terminal**.
+
 ## Test
+
+In pytest tests, `Ctrl`+click or `Ctrl+B` on a fixture parameter opens the fixture (class, module or the nearest
+`conftest.py`), Quick Documentation shows its scope and docstring, completion in a test's parameter list offers
+fixtures, and Find Usages on a fixture lists the tests that use it. An unknown fixture gets a weak warning.
+
 
 - Click the run marker next to a test, or use **View › Tool Windows › Tests › Run Tests in Current File** / **Run All Tests in Project**.
 - The **Tests** window (`Alt+Shift+8`) shows a tree of passed, failed and skipped tests with durations. Filter

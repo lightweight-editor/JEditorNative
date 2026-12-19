@@ -70,7 +70,13 @@ Conflicts** group with **Resolve…** (also **Git › Resolve Conflicts…**).
 cherry-pick or revert it, or reset the current branch to it (a hard reset asks first). **Branches…** switches to a
 local or remote branch, and **New Branch…** creates one.
 
-When a merge, rebase or cherry-pick stops on a conflict, the Commit window offers **Continue** and **Abort**.
+When a merge, rebase or cherry-pick stops on a conflict, the Commit window offers **Continue**, **Skip** and **Abort**.
+
+**Git › Rebase…** rebases the current branch onto a branch or commit. Tick **Interactive**, or right-click a commit in
+the Git Log and choose **Interactively Rebase from Here…**, to pick, reword, edit, squash, fix up or drop each commit
+and reorder them by dragging or `Alt+Up` / `Alt+Down`. **Squash Commits…**, **Drop Commits** and rewording an older
+commit (`F2`) build the plan for you. No editor window ever opens; uncommitted changes can be stashed for the rebase,
+and commits that were already pushed get a warning.
 
 ## Stash, fetch and clone
 

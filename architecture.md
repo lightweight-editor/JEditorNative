@@ -245,6 +245,17 @@ parses requirements files and pyproject dependencies with PEP 440/508 comparison
 reads the interpreter's packages with one asynchronous snippet and adds its warnings beside the language
 servers' diagnostics.
 
+**Tray, inline values, HTTP Client, rebase and fixtures.** `TrayIcon` owns one `QSystemTrayIcon` for
+the process and turns run, test, task and debugger events into rate-limited notifications
+(`core/SystemNotifications`). `InlineDebugValuesController` paints `name: value` after line ends from the
+Locals the Debug window already loaded (`core/InlineDebugValues` picks the names per line). The HTTP Client
+parses `.http` files in `core/HttpRequests` and runs curl with an argument list and the body on stdin, so
+the editor still links no network module; history lives under the config folder. Interactive rebase
+(`core/GitRebase`, `GitRebaseFlow`) writes its own todo and message files in the git directory and replaces
+git's todo through a builtin-only sequence editor, so no editor ever opens. `syntax/PytestFixtures`
+indexes fixtures with Tree-sitter; `PytestFixtureAssist` answers definition, hover, completion and usages
+before or beside the language server.
+
 **Tool choices and responsiveness.** New Project and Create .venv share `newProject/environmentTool`
 (automatic, venv, uv, virtualenv, conda/mamba; programs found on a worker, conda's version from the base
 interpreter); `Interpreter` also treats an environment root holding `python.exe` as a conda env (PATH gains
