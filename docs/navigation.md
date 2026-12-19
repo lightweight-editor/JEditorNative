@@ -71,6 +71,11 @@ mask such as `*.py, !test_*`, and Match case, Words or Regex. Replace in Files l
 All**; files that changed meanwhile or cannot be written are skipped, and cancelling keeps the changes already
 applied. Watch or cancel any background job by clicking the task count in the status bar.
 
+**Edit › Find › Search Structurally…** and **Replace Structurally…** find Python code by shape. Write a template such as
+`$x$ == None` or `print($args$)`; give each variable a regex, a count or make it the target; choose the current file,
+the selection or the project; then preview and apply the replacement (`$x$ is None`), one undo step per file. Save
+your own templates beside the built-in examples.
+
 ## Compare
 
 **File › Compare › Compare Files…** and **Compare Folders…** run in the background. Folder comparisons can copy files in

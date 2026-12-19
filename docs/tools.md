@@ -9,7 +9,8 @@ nav_order: 9
 
 - **Terminal** (`Alt+F12`) opens PowerShell in the project folder with the project's venv activated. Open more tabs
   with `Ctrl+Shift+T`. Chinese, Japanese and Korean input work, and file paths in output are
-  links. **Settings › Run and Terminal** sets the default shell from the shells found on this computer (PowerShell 7,
+  links. Programs that use the mouse (vim, htop, mc) get clicks and the wheel; hold `Shift` to select text yourself.
+  Resizing rewraps long lines, scrollback included. **Settings › Run and Terminal** sets the default shell from the shells found on this computer (PowerShell 7,
   Windows PowerShell, Command Prompt, Git Bash, WSL) or any command line; the **▾** beside **+** opens one tab with
   another shell.
 - **View › Tool Windows › Python Console** starts an interactive interpreter of the project. Select code in the editor and press

@@ -234,6 +234,17 @@ console bridge for a versioned `data` window (rows and columns on demand, clippe
 self-contained expression in a paused debugpy frame. The editor context menu (`MainWindowContextMenu.cpp`) reuses the
 main menu's actions; Settings pages carry PyCharm categories and the search box also matches the texts inside pages.
 
+**Extra language servers, Run Anything, structural search and requirements.** `LspManager` keeps one
+primary and a list of extra servers per language (`core/ExtraLanguageServers` resolves them and merges
+diagnostics per server, completions, code actions and hover); `LinterLsp` sends each fix back to the
+server that offered it. Run Anything (`core/RunAnything`, `RunAnythingPopup`) turns Python command lines
+into ad-hoc run configurations and runs anything else through `planLaunch` without a shell.
+`syntax/StructuralSearch` copies the Tree-sitter trees of a `$var$` template and of each file into plain
+trees so project scope runs on a worker, and replacements go through `ReplaceJob`. `core/Requirements`
+parses requirements files and pyproject dependencies with PEP 440/508 comparisons; `RequirementsInspector`
+reads the interpreter's packages with one asynchronous snippet and adds its warnings beside the language
+servers' diagnostics.
+
 **Tool choices and responsiveness.** New Project and Create .venv share `newProject/environmentTool`
 (automatic, venv, uv, virtualenv, conda/mamba; programs found on a worker, conda's version from the base
 interpreter); `Interpreter` also treats an environment root holding `python.exe` as a conda env (PATH gains
@@ -353,7 +364,10 @@ edit invalidates the result. The Problems panel navigates file and notebook cell
 `posix_openpt` + `fork`/`execve` from the argument list with one `poll()` loop, pidfd exit detection,
 `TIOCSWINSZ` resize and SIGHUP then SIGKILL on stop; `$SHELL` else `/bin/bash`; the
 project's venv activated). Each session coordinates resize and termination off the UI thread. A reader
-feeds `VtScreen` and publishes coalesced snapshots with shared immutable scrollback. A separate writer
+feeds `VtScreen` and publishes coalesced snapshots with shared immutable scrollback. Rows remember
+whether they wrapped automatically (a wide character that did not fit leaves a `kCellWrapPad` cell), so a
+width change rewraps the normal screen and scrollback with `TerminalReflow`; mouse and focus reports
+are encoded by the pure functions in `TerminalMouse`. A separate writer
 drains a bounded input queue so a child waiting on output cannot block typing or closing a tab. Retired
 sessions have their own generation and are joined at application exit. The child receives its own
 pseudoconsole handles even when the launcher redirects its standard streams.

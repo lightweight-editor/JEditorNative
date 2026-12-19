@@ -52,6 +52,9 @@ fixes, Ruff fixes and the editor's Python intentions, for example:
 - **Code › Analyze Code › Inspect Code…** (`Alt+Shift+I`) checks the project or a folder in the background.
 - **Code › Analyze Code › Run Inspection…** (`Ctrl+Alt+Shift+I`) runs a single named inspection.
 - **Code › Analyze Code › Configure Current File Analysis…** (`Ctrl+Alt+Shift+H`) chooses the checks for the current file.
+- Opening `requirements.txt` or `pyproject.toml` checks the listed packages against the project interpreter: a banner
+  offers **Install requirements** or **Ignore requirements**, and unsatisfied lines are underlined. **Tools › Python ›
+  Sync Python Requirements…** writes the packages your code imports into a requirements file.
 - **Code › Build Project** (`Ctrl+F9`) compiles every Python file to catch syntax errors without running anything.
 
 See [Python inspections](pycharm-inspections.md) for how the checks map to PyCharm's.

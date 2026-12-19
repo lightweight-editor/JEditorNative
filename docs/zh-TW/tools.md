@@ -9,7 +9,8 @@ nav_order: 9
 ## 終端機與 Python 主控台
 
 - **終端機**（`Alt+F12`）會在專案資料夾中開啟 PowerShell，並已啟用專案的 venv。用 `Ctrl+Shift+T` 開啟更多分頁。
-  支援中文、日文與韓文輸入，輸出中的檔案路徑都是連結。**設定 › 執行與終端機** 可從這台電腦找到的 Shell（PowerShell 7、Windows PowerShell、命令提示字元、Git Bash、WSL）
+  支援中文、日文與韓文輸入，輸出中的檔案路徑都是連結。使用滑鼠的程式（vim、htop、mc）會收到點擊與滾輪，按住 `Shift` 可自行選取文字；
+  調整大小時長行（包括回捲內容）會重新排行。**設定 › 執行與終端機** 可從這台電腦找到的 Shell（PowerShell 7、Windows PowerShell、命令提示字元、Git Bash、WSL）
   或任何命令列選擇預設 Shell；**+** 旁的 **▾** 可用其他 Shell 開一個分頁。
 - **檢視 › 工具視窗 › Python 主控台** 會啟動專案的互動式直譯器。在編輯器中選取程式碼後按 `Alt+Shift+E`，就會把它送到主控台執行。工具列的 **顯示變數** 會在主控台旁列出它的變數；字典、串列與物件可以展開查看內容（安全地顯示值，不會執行屬性）。
   開啟 **有 IPython 時使用 IPython** 時，專案直譯器裝有 IPython 就會使用它。

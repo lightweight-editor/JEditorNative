@@ -12,6 +12,7 @@ nav_order: 7
 | Run the current file | `Ctrl+Shift+F10` (or the green arrow in the gutter next to `if __name__ == "__main__":`) |
 | Run the selected configuration | `Shift+F10` |
 | Choose a configuration and run it | `Alt+Shift+F10` |
+| Run Anything: a configuration, a Python file, `pytest`, `pip install`, `npm run` or any command | `Ctrl` twice |
 | Rerun | `Ctrl+F5` |
 | Stop | `Ctrl+F2` |
 | Stop background processes | `Ctrl+Shift+F2` |
@@ -53,6 +54,9 @@ Another Configuration** (which runs its own tasks too; loops are refused) or **R
 with arguments and a working folder, never through a shell). A failed task cancels the launch and **Stop** cancels
 the tasks. Untick **Activate tool window** to keep the Run window from coming forward. PyCharm's before-launch tasks
 are imported with its run configurations.
+
+Run Anything runs Python commands as ad-hoc configurations in the Run window (`Shift+Enter` debugs them) and any
+other command line in the project folder, without a shell. Recent commands are kept per project.
 
 ## Debug
 
