@@ -7,6 +7,7 @@
 
 #include "core/BeforeLaunch.h"
 #include "core/FileIndex.h"
+#include "core/FrameworkRun.h"
 #include "core/Interpreter.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
@@ -72,6 +73,9 @@ constexpr char kSelectedRunKey[] = "selectedRun";
 constexpr char kImportedKey[] = "runConfigsImported";
 // 選單最後一項「編輯設定」的資料值，不可能是設定名稱 / The data of the last "Edit" item; never a configuration name.
 const QString kEditItem = QStringLiteral("<edit configurations>");
+// 建議的框架設定：資料值是這個前綴加上 detectedRunConfigs_ 的索引 / A suggested framework configuration: this
+// prefix followed by its index in detectedRunConfigs_.
+const QString kSuggestedItem = QStringLiteral("<suggested configuration>");
 
 constexpr int kIconSize = 16;
 // 以 4 倍解析度畫，放大的介面與高 DPI 螢幕上仍然清楚 / Drawn at 4x, sharp on scaled UIs and high-DPI screens.
@@ -351,6 +355,10 @@ void MainWindow::addRunControls(QToolBar* toolbar) {
             editRunConfigs();
             return;
         }
+        if (value.startsWith(kSuggestedItem)) {
+            addSuggestedRunConfig(value.mid(kSuggestedItem.size()).toInt());
+            return;
+        }
         selectedRun_ = value;
         saveRunConfigs();
     });
@@ -367,7 +375,17 @@ void MainWindow::refreshRunSelector() {
         runSelector_->addItem(config.name, config.name);
     }
     runSelector_->insertSeparator(runSelector_->count());
-    runSelector_->addItem(tr("Edit Configurations…"), kEditItem);
+    // 還沒有任何設定時，像 PyCharm 先建議專案裡偵測到的框架 / With no configuration yet, suggest the detected
+    // frameworks first, as PyCharm does.
+    if (runConfigs_.isEmpty() && !projectRoot_.isEmpty()) {
+        for (qsizetype i = 0; i < detectedRunConfigs_.size(); ++i) {
+            runSelector_->addItem(tr("Add %1").arg(detectedRunConfigs_.at(i).name), kSuggestedItem + QString::number(i));
+        }
+    }
+    runSelector_->addItem(runConfigs_.isEmpty() ? tr("Add Configuration…") : tr("Edit Configurations…"), kEditItem);
+    if (manageTaskAction_ != nullptr) {
+        manageTaskAction_->setEnabled(djangoRunConfig().has_value());
+    }
     const int index = runSelector_->findData(selectedRun_);
     runSelector_->setCurrentIndex(index >= 0 ? index : 0);
 }
@@ -378,6 +396,9 @@ void MainWindow::loadRunConfigs() {
     runConfigs_ = runConfigsFromJson(
         QJsonDocument::fromJson(settings->value(group + QLatin1StringView(kRunConfigsKey)).toByteArray()).array());
     selectedRun_ = settings->value(group + QLatin1StringView(kSelectedRunKey)).toString();
+    // 上一個專案偵測到的框架不能留給這個專案 / The previous project's frameworks never carry over.
+    detectedRunConfigs_.clear();
+    detectRunFrameworks();
     refreshRunSelector();
     const auto imported = group + QLatin1StringView(kImportedKey);
     if (projectRoot_.isEmpty() || settings->value(imported).toBool() || !runConfigs_.isEmpty()) {
@@ -518,7 +539,9 @@ void MainWindow::debugConfig(const RunConfig& config) {
     if (!saveAll([this, config] { debugConfig(config); })) {
         return;
     }
-    prepareCommand(config, [this, config](const RunCommand& command) { debugPrepared(config, command); });
+    // 網頁伺服器除錯時不用重新載入器（見 configForDebugger）/ Web servers debug without their reloader (see
+    // configForDebugger).
+    prepareCommand(configForDebugger(config), [this, config](const RunCommand& command) { debugPrepared(config, command); });
 }
 
 void MainWindow::debugPrepared(const RunConfig& config, const RunCommand& command) {
@@ -532,7 +555,9 @@ void MainWindow::debugPrepared(const RunConfig& config, const RunCommand& comman
     } else if (config.kind != RunConfig::Kind::Script) {
         // 測試與工具沿用執行指令的模組及參數 / Debug tests and tools with the module and arguments used by Run.
         const QStringList arguments = command.arguments;
-        const qsizetype module = arguments.indexOf(QStringLiteral("-m"));
+        // Django 從 manage.py 開始，參數裡的 -m 不是模組 / Django starts at manage.py; a -m among its arguments is no module.
+        const bool django = config.kind == RunConfig::Kind::DjangoServer || config.kind == RunConfig::Kind::DjangoManage;
+        const qsizetype module = django ? -1 : arguments.indexOf(QStringLiteral("-m"));
         if (module >= 0 && module + 1 < arguments.size()) {
             launch.module = arguments[module + 1];
             launch.arguments = arguments.mid(module + 2);
@@ -551,6 +576,15 @@ void MainWindow::debugPrepared(const RunConfig& config, const RunCommand& comman
 
 void MainWindow::editRunConfigs() {
     RunConfigDialog dialog(runConfigs_, projectRoot_, selectedRun_, this);
+    dialog.setSuggestions(detectedRunConfigs_);
+    // 專案可能剛加了 manage.py 之類：對話框開著時重新偵測，結果直接給「+」選單。
+    // The project may have just gained a manage.py or the like: detect again while the dialog is open and hand the
+    // result straight to its "+" menu.
+    detectRunFrameworks([this, open = QPointer<RunConfigDialog>(&dialog)] {
+        if (open) {
+            open->setSuggestions(detectedRunConfigs_);
+        }
+    });
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }

@@ -9,7 +9,10 @@ class QCheckBox;
 class QComboBox;
 class QLineEdit;
 class QListWidget;
+class QFormLayout;
+class QMenu;
 class QPushButton;
+class QSpinBox;
 class QToolButton;
 
 namespace je {
@@ -27,6 +30,9 @@ public:
     QList<RunConfig> configs() const { return configs_; }
     /// 對話框關閉時選取的設定名稱 / The configuration selected when the dialog closed.
     QString selectedName() const;
+    /// 專案裡偵測到的框架設定，排在「+」選單最前面 / Framework configurations detected in the project, listed
+    /// first in the "+" menu.
+    void setSuggestions(const QList<RunConfig>& suggestions);
 
 private:
     QWidget* createForm();
@@ -34,7 +40,12 @@ private:
     void updateTargetHints();
     void showConfig(int row);
     void storeCurrent();
-    void addConfig();
+    void addConfig(const RunConfig& base = RunConfig());
+    // 網頁框架的欄位與「+」選單 / The web framework fields and the "+" menu.
+    QToolButton* createAddButton();
+    void createFrameworkFields(QFormLayout* layout);
+    void updateFrameworkHints(RunConfig::Kind kind);
+    void fillAddMenu(QMenu* menu);
     void copyConfig();
     void removeConfig();
     void importFromPyCharm();
@@ -74,6 +85,12 @@ private:
     QList<BeforeLaunchTask> currentTasks_;
     QListWidget* tasks_ = nullptr;
     QCheckBox* activateToolWindow_ = nullptr;
+    QLineEdit* host_ = nullptr;
+    QSpinBox* port_ = nullptr;
+    QLineEdit* settingsModule_ = nullptr;
+    QCheckBox* noReload_ = nullptr;
+    QCheckBox* frameworkDebug_ = nullptr;
+    QList<RunConfig> suggestions_;
 };
 
 }  // namespace je

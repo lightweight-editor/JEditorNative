@@ -251,6 +251,15 @@ private:
     void editRunConfigs();
     void runPopup();
     void showSettings(const QString& page = {});
+    // 網頁框架的執行設定：偵測、建議與 manage.py 工作（MainWindowRunFrameworks.cpp）
+    // Web framework run configurations: detection, suggestions and manage.py tasks (MainWindowRunFrameworks.cpp).
+    void addFrameworkActions(QMenu* tools);
+    void detectRunFrameworks(std::function<void()> done = {});
+    void addSuggestedRunConfig(int index);
+    void runManageTask();
+    std::optional<RunConfig> djangoRunConfig() const;
+    QList<RunConfig> detectedRunConfigs_;
+    QAction* manageTaskAction_ = nullptr;
     // Run Anything，連按兩下 Ctrl（MainWindowRunAnything.cpp）/ Run Anything, double Ctrl (MainWindowRunAnything.cpp).
     void addRunAnythingActions(QMenu* runMenu);
     void runAnything();

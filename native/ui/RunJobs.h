@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/FrameworkRun.h"
 #include "core/ProjectLayout.h"
 #include "core/RunConfig.h"
 
@@ -27,6 +28,8 @@ struct PreparedRun {
 
 QString resolveProjectPython(const QString& root, const QStringList& discovered);
 QObject* discoverRunConfigs(QObject* owner, FileIndex* index, const QString& root, std::function<void(RunImport)> ready);
+/// 在背景找專案裡的 Django、Flask 與 FastAPI 應用程式 / Look for the project's Django, Flask and FastAPI apps in the background.
+QObject* detectFrameworks(QObject* owner, FileIndex* index, const QString& root, std::function<void(FrameworkScan)> ready);
 void prepareRun(QObject* owner, FileIndex* index, RunPreparation request, std::function<void(PreparedRun)> ready);
 
 }  // namespace je

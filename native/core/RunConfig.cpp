@@ -1,5 +1,6 @@
 #include "core/RunConfig.h"
 
+#include "core/FrameworkRun.h"
 #include "core/ProjectLayout.h"
 
 #include <QCoreApplication>
@@ -111,6 +112,13 @@ QStringList commandArguments(const RunConfig& config, const QString& projectRoot
             arguments.append(config.target);
         }
         break;
+    case RunConfig::Kind::DjangoServer:
+    case RunConfig::Kind::DjangoManage:
+    case RunConfig::Kind::Flask:
+    case RunConfig::Kind::FastApi:
+        // 參數已經放在框架指令的正確位置 / The framework command already places the parameters.
+        arguments.append(frameworkArguments(config, projectRoot));
+        return arguments;
     }
     arguments.append(QProcess::splitCommand(config.parameters));
     return arguments;
@@ -140,6 +148,14 @@ QString runKindName(RunConfig::Kind kind) {
         return QStringLiteral("nose");
     case RunConfig::Kind::Shell:
         return QStringLiteral("shell");
+    case RunConfig::Kind::DjangoServer:
+        return QStringLiteral("django");
+    case RunConfig::Kind::DjangoManage:
+        return QStringLiteral("django-manage");
+    case RunConfig::Kind::Flask:
+        return QStringLiteral("flask");
+    case RunConfig::Kind::FastApi:
+        return QStringLiteral("fastapi");
     case RunConfig::Kind::Script:
         break;
     }
@@ -156,7 +172,8 @@ bool isTestKind(RunConfig::Kind kind) {
 RunConfig::Kind runKindFromName(const QString& name) {
     using Kind = RunConfig::Kind;
     for (const auto kind : {Kind::Module, Kind::Pytest, Kind::Unittest, Kind::Doctest, Kind::Tests,
-                            Kind::Tox, Kind::Sphinx, Kind::Trial, Kind::Nose, Kind::Shell}) {
+                            Kind::Tox, Kind::Sphinx, Kind::Trial, Kind::Nose, Kind::Shell, Kind::DjangoServer,
+                            Kind::DjangoManage, Kind::Flask, Kind::FastApi}) {
         if (runKindName(kind) == name) {
             return kind;
         }
@@ -235,6 +252,13 @@ RunCommand buildRunCommand(const RunConfig& config, const ProjectLayout& layout,
             return {};
         }
         applyPairs(command.environment, parseDotEnv(QString::fromUtf8(bytes)));
+    }
+    // 設定頁的 Django 設定模組在 .env 之後、設定自己的變數之前套用，明確寫的變數仍然優先。
+    // The Django settings module of the form applies after the .env file and before the configuration's own
+    // variables, which still win.
+    const bool django = config.kind == RunConfig::Kind::DjangoServer || config.kind == RunConfig::Kind::DjangoManage;
+    if (django && !config.settingsModule.trimmed().isEmpty()) {
+        command.environment.insert(QStringLiteral("DJANGO_SETTINGS_MODULE"), config.settingsModule.trimmed());
     }
     applyPairs(command.environment, parseEnvironmentList(config.environment));
     if (config.kind == RunConfig::Kind::Shell) {
@@ -322,6 +346,11 @@ QJsonArray runConfigsToJson(const QList<RunConfig>& configs) {
             {"outputDirectory", config.outputDirectory},
             {"beforeLaunch", tasksToJson(config.beforeLaunch)},
             {"activateToolWindow", config.activateToolWindow},
+            {"host", config.host},
+            {"port", config.port},
+            {"settingsModule", config.settingsModule},
+            {"noReload", config.noReload},
+            {"frameworkDebug", config.frameworkDebug},
         });
     }
     return array;
@@ -346,6 +375,12 @@ QList<RunConfig> runConfigsFromJson(const QJsonArray& array) {
         // Older files lack both fields: no tasks, and the Run window comes forward as before.
         config.beforeLaunch = tasksFromJson(object.value("beforeLaunch").toArray());
         config.activateToolWindow = object.value("activateToolWindow").toBool(true);
+        // 網頁框架的欄位；舊檔案沒有，讀成預設值 / The web framework fields; older files lack them and read as defaults.
+        config.host = object.value("host").toString();
+        config.port = object.value("port").toInt();
+        config.settingsModule = object.value("settingsModule").toString();
+        config.noReload = object.value("noReload").toBool();
+        config.frameworkDebug = object.value("frameworkDebug").toBool();
         if (!config.name.isEmpty()) {
             configs.append(config);
         }
@@ -443,6 +478,9 @@ std::optional<RunConfig> toRunConfig(const PyCharmConfiguration& source, const Q
     config.envFile = option("ENV_FILES").section(u';', 0, 0);
     config.beforeLaunch = source.beforeLaunch;
     config.activateToolWindow = source.activateToolWindow;
+    if (applyPyCharmFramework(source.type, option, source.environment, projectRoot, config)) {
+        return config;
+    }
     if (source.type == QStringLiteral("PythonConfigurationType")) {
         config.kind = option("MODULE_MODE") == QStringLiteral("true") ? RunConfig::Kind::Module : RunConfig::Kind::Script;
         config.target = option("SCRIPT_NAME");

@@ -39,7 +39,13 @@ struct BeforeLaunchTask {
 struct RunConfig {
     /// Tests 是 PyCharm 的「Python tests」：有 pytest 就用 pytest，否則用 unittest。
     /// Tests is PyCharm's "Python tests": pytest when it is installed, otherwise unittest.
-    enum class Kind { Script, Module, Pytest, Unittest, Doctest, Tests, Tox, Sphinx, Trial, Nose, Shell };
+    /// DjangoServer、DjangoManage、Flask 與 FastApi 是 PyCharm Professional 的網頁框架設定（見 core/FrameworkRun）。
+    /// DjangoServer, DjangoManage, Flask and FastApi are PyCharm Professional's web framework configurations
+    /// (see core/FrameworkRun).
+    enum class Kind {
+        Script, Module, Pytest, Unittest, Doctest, Tests, Tox, Sphinx, Trial, Nose, Shell,
+        DjangoServer, DjangoManage, Flask, FastApi
+    };
 
     QString name;
     Kind kind = Kind::Script;
@@ -62,6 +68,19 @@ struct RunConfig {
     /// PyCharm 的「Activate tool window」：啟動時把 Run 視窗帶到前面。
     /// PyCharm's "Activate tool window": bring the Run window forward on launch.
     bool activateToolWindow = true;
+    /// 網頁框架的位址；空白與 0 表示預設（127.0.0.1；Django 與 FastAPI 8000，Flask 5000）。
+    /// The web framework's address; empty and 0 mean the defaults (127.0.0.1; 8000 for Django and FastAPI,
+    /// 5000 for Flask).
+    QString host;
+    int port = 0;
+    /// Django 的 DJANGO_SETTINGS_MODULE，空白時讓 manage.py 自己決定 / Django's DJANGO_SETTINGS_MODULE; empty
+    /// leaves it to manage.py.
+    QString settingsModule;
+    /// 不自動重新載入：Django --noreload、Flask --no-reload、uvicorn 不加 --reload；除錯時一律打開。
+    /// No automatic reload: Django --noreload, Flask --no-reload, uvicorn without --reload; always on when debugging.
+    bool noReload = false;
+    /// Flask 的除錯模式（--debug）/ Flask's debug mode (--debug).
+    bool frameworkDebug = false;
 
     friend bool operator==(const RunConfig&, const RunConfig&) = default;
 };

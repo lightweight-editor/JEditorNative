@@ -51,6 +51,9 @@ add_library(jeditor_core STATIC
     core/EmmetCss.cpp
     core/TextIndent.cpp
     core/RunConfig.cpp
+    # Django、Flask 與 FastAPI 的執行設定與專案範本 / Django, Flask and FastAPI run configurations and templates
+    core/FrameworkRun.cpp
+    core/FrameworkTemplates.cpp
     core/RunAnything.cpp
     core/BeforeLaunch.cpp
     core/RemoteHost.cpp
@@ -329,6 +332,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowTabs.cpp
     ui/MainWindowProject.cpp
     ui/MainWindowRun.cpp
+    ui/MainWindowRunFrameworks.cpp
     # Run Anything（連按兩下 Ctrl）/ Run Anything (double Ctrl)
     ui/MainWindowRunAnything.cpp
     ui/RunAnythingPopup.cpp

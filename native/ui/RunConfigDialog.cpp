@@ -1,5 +1,6 @@
 #include "ui/RunConfigDialog.h"
 #include "core/BeforeLaunch.h"
+#include "core/FrameworkRun.h"
 #include "ui/RunJobs.h"
 #include "ui/UiMetrics.h"
 
@@ -19,10 +20,12 @@
 #include <QPushButton>
 #include <QSplitter>
 #include <QSet>
+#include <QSpinBox>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <utility>
 
 namespace je {
 
@@ -33,6 +36,7 @@ constexpr int kDialogWidth = 820;
 constexpr int kDialogHeight = 480;
 constexpr int kTaskRows = 5;
 constexpr int kCommandDialogWidth = 480;
+constexpr int kMaxPort = 65535;
 const QString kCycleArrow = QStringLiteral(" → ");
 
 }  // namespace
@@ -50,7 +54,7 @@ RunConfigDialog::RunConfigDialog(const QList<RunConfig>& configs, const QString&
         connect(button, &QToolButton::clicked, this, slot);
         buttons->addWidget(button);
     };
-    addButton(QStringLiteral("+"), tr("Add configuration"), &RunConfigDialog::addConfig);
+    buttons->addWidget(createAddButton());
     addButton(QStringLiteral("−"), tr("Remove configuration"), &RunConfigDialog::removeConfig);
     addButton(tr("Copy"), tr("Copy configuration"), &RunConfigDialog::copyConfig);
     addButton(tr("Import"), tr("Import run configurations from this project's PyCharm settings (.idea)"),
@@ -126,6 +130,7 @@ QWidget* RunConfigDialog::createForm() {
     layout->addRow(tr("Name:"), name_);
     layout->addRow(tr("Run:"), kind_);
     target_ = addPathField(form_, tr("Target:"), false, &targetBrowse_);
+    createFrameworkFields(layout);
     outputDirectory_ = new QLineEdit(form_);
     outputDirectory_->setPlaceholderText(QStringLiteral("docs/_build/html"));
     layout->addRow(tr("Output directory:"), outputDirectory_);
@@ -156,12 +161,16 @@ QWidget* RunConfigDialog::createForm() {
 void RunConfigDialog::updateTargetHints() {
     using Kind = RunConfig::Kind;
     const Kind kind = runKindFromName(kind_->currentData().toString());
-    targetBrowse_->setVisible(kind != Kind::Tox && kind != Kind::Module);
+    targetBrowse_->setVisible(kind != Kind::Tox && kind != Kind::Module && kind != Kind::FastApi);
     static_cast<QFormLayout*>(form_->layout())->setRowVisible(outputDirectory_, kind == Kind::Sphinx);
-    QString target;
-    QString options;
     interpreter_->setPlaceholderText(kind == Kind::Shell ? tr("Required: bash, pwsh or another shell executable")
                                                          : tr("Project interpreter"));
+    updateFrameworkHints(kind);
+    if (isFrameworkKind(kind)) {
+        return;
+    }
+    QString target;
+    QString options;
     if (kind == Kind::Shell) {
         target = QStringLiteral("scripts/build.sh");
     } else if (kind == Kind::Tox) {
@@ -212,6 +221,11 @@ void RunConfigDialog::showConfig(int row) {
     envFile_->setText(config.envFile);
     interpreter_->setText(config.interpreter);
     activateToolWindow_->setChecked(config.activateToolWindow);
+    host_->setText(config.host);
+    port_->setValue(config.port);
+    settingsModule_->setText(config.settingsModule);
+    noReload_->setChecked(config.noReload);
+    frameworkDebug_->setChecked(config.frameworkDebug);
     currentTasks_ = config.beforeLaunch;
     refreshTasks(0);
 }
@@ -233,6 +247,11 @@ void RunConfigDialog::storeCurrent() {
     config.envFile = envFile_->text().trimmed();
     config.interpreter = interpreter_->text().trimmed();
     config.activateToolWindow = activateToolWindow_->isChecked();
+    config.host = host_->text().trimmed();
+    config.port = port_->value();
+    config.settingsModule = settingsModule_->text().trimmed();
+    config.noReload = noReload_->isChecked();
+    config.frameworkDebug = frameworkDebug_->isChecked();
     config.beforeLaunch = currentTasks_;
     if (config.name != previousName) {
         renameReferences(previousName, config.name);
@@ -251,10 +270,10 @@ QString RunConfigDialog::uniqueName(const QString& base) const {
     }
 }
 
-void RunConfigDialog::addConfig() {
+void RunConfigDialog::addConfig(const RunConfig& base) {
     storeCurrent();
-    RunConfig config;
-    config.name = uniqueName(tr("Unnamed"));
+    RunConfig config = base;
+    config.name = uniqueName(base.name.isEmpty() ? tr("Unnamed") : base.name);
     configs_.append(config);
     refreshList(static_cast<int>(configs_.size()) - 1);
     name_->setFocus();
@@ -313,6 +332,96 @@ void RunConfigDialog::importFromPyCharm() {
         button->setEnabled(false);
         connect(job, &QObject::destroyed, button, [button] { button->setEnabled(true); });
     }
+}
+
+void RunConfigDialog::setSuggestions(const QList<RunConfig>& suggestions) {
+    suggestions_ = suggestions;
+}
+
+QToolButton* RunConfigDialog::createAddButton() {
+    // 像 PyCharm 的「+」：先列專案裡偵測到的框架，再列可新增的種類。
+    // Like PyCharm's "+": the frameworks detected in the project first, then the kinds that can be added.
+    auto* add = new QToolButton(this);
+    add->setText(QStringLiteral("+"));
+    add->setToolTip(tr("Add configuration"));
+    auto* menu = new QMenu(add);
+    connect(menu, &QMenu::aboutToShow, this, [this, menu] { fillAddMenu(menu); });
+    add->setMenu(menu);
+    add->setPopupMode(QToolButton::InstantPopup);
+    return add;
+}
+
+void RunConfigDialog::fillAddMenu(QMenu* menu) {
+    menu->clear();
+    if (!suggestions_.isEmpty()) {
+        menu->addSection(tr("Detected in this project"));
+        for (const RunConfig& suggestion : std::as_const(suggestions_)) {
+            menu->addAction(suggestion.name, this, [this, suggestion] { addConfig(suggestion); });
+        }
+        menu->addSeparator();
+    }
+    menu->addAction(tr("Python"), this, [this] { addConfig(); });
+    using Kind = RunConfig::Kind;
+    const std::pair<QString, Kind> kinds[] = {
+        {tr("Django Server"), Kind::DjangoServer},
+        {tr("Django manage.py Task"), Kind::DjangoManage},
+        {tr("Flask Server"), Kind::Flask},
+        {QStringLiteral("FastAPI"), Kind::FastApi},
+    };
+    for (const auto& entry : kinds) {
+        const Kind kind = entry.second;
+        menu->addAction(entry.first, this, [this, kind] { addConfig(frameworkTemplate(kind)); });
+    }
+}
+
+void RunConfigDialog::createFrameworkFields(QFormLayout* layout) {
+    kind_->addItem(tr("Django server"), runKindName(RunConfig::Kind::DjangoServer));
+    kind_->addItem(tr("Django manage.py task"), runKindName(RunConfig::Kind::DjangoManage));
+    kind_->addItem(tr("Flask server"), runKindName(RunConfig::Kind::Flask));
+    kind_->addItem(tr("FastAPI (uvicorn)"), runKindName(RunConfig::Kind::FastApi));
+    host_ = new QLineEdit(form_);
+    host_->setPlaceholderText(QStringLiteral("127.0.0.1"));
+    layout->addRow(tr("Host:"), host_);
+    port_ = new QSpinBox(form_);
+    port_->setRange(0, kMaxPort);
+    layout->addRow(tr("Port:"), port_);
+    settingsModule_ = new QLineEdit(form_);
+    settingsModule_->setPlaceholderText(QStringLiteral("mysite.settings"));
+    layout->addRow(tr("Settings module:"), settingsModule_);
+    noReload_ = new QCheckBox(tr("No reload"), form_);
+    noReload_->setToolTip(tr("Do not restart the server when files change. Debugging always turns reloading off."));
+    layout->addRow(QString(), noReload_);
+    frameworkDebug_ = new QCheckBox(tr("Debug mode (--debug)"), form_);
+    layout->addRow(QString(), frameworkDebug_);
+}
+
+void RunConfigDialog::updateFrameworkHints(RunConfig::Kind kind) {
+    using Kind = RunConfig::Kind;
+    auto* layout = static_cast<QFormLayout*>(form_->layout());
+    const bool server = isServerKind(kind);
+    layout->setRowVisible(host_, server);
+    layout->setRowVisible(port_, server);
+    layout->setRowVisible(settingsModule_, kind == Kind::DjangoServer || kind == Kind::DjangoManage);
+    layout->setRowVisible(noReload_, server);
+    layout->setRowVisible(frameworkDebug_, kind == Kind::Flask);
+    if (!isFrameworkKind(kind)) {
+        return;
+    }
+    RunConfig defaults;
+    defaults.kind = kind;
+    port_->setSpecialValueText(tr("Default (%1)").arg(frameworkPort(defaults)));
+    QString target = QStringLiteral("manage.py");
+    QString options;
+    if (kind == Kind::DjangoManage) {
+        options = tr("Task and arguments, e.g. migrate --plan");
+    } else if (kind == Kind::Flask) {
+        target = tr("App module or file, e.g. app or app.py (blank: Flask finds it)");
+    } else if (kind == Kind::FastApi) {
+        target = QStringLiteral("main:app");
+        options = QStringLiteral("--log-level debug");
+    }
+    target_->setPlaceholderText(target);
+    parameters_->setPlaceholderText(options);
 }
 
 QString RunConfigDialog::selectedName() const {
