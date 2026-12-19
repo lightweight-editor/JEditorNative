@@ -40,6 +40,13 @@ def test_the_environment_tool_folder_goes_first_on_path_once(tmp_path: Path) -> 
     assert jeditor_native.tool_dirs(str(tmp_path / "missing")) == []
 
 
+def test_only_windows_needs_a_dll_folder_for_qt(tmp_path: Path) -> None:
+    # Linux 靠模組的 RPATH 找 Qt / Linux finds Qt through the module's RPATH.
+    assert jeditor_native.qt_library_dirs(tmp_path, system="nt") == [tmp_path]
+    assert jeditor_native.qt_library_dirs(tmp_path, system="posix") == []
+    assert jeditor_native.qt_library_dirs(tmp_path / "missing", system="nt") == []
+
+
 @pytest.mark.skipif(not _CORE_BUILT, reason="the C++ module has not been built and installed")
 def test_the_native_module_loads_on_the_stable_abi() -> None:
     # 在子行程載入，避免 Qt 的 DLL 留在測試行程裡 / Loaded in a child process so Qt's DLLs stay out of this one.
@@ -47,7 +54,8 @@ def test_the_native_module_loads_on_the_stable_abi() -> None:
         "import os, sys\n"
         "sys.path.insert(0, sys.argv[1])\n"
         "import jeditor_native\n"
-        "os.add_dll_directory(str(jeditor_native._PACKAGE_DIR))\n"
+        "for folder in jeditor_native.qt_library_dirs():\n"
+        "    os.add_dll_directory(str(folder))\n"
         "from jeditor_native import _core\n"
         "print(_core.version())\n"
     )

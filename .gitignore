@@ -1,5 +1,6 @@
 # 建置輸出 / Build output
 /build/
+/build-linux/
 /dist/
 *.build/
 *.dist/
@@ -16,6 +17,11 @@ compilation-report.xml
 /src/jeditor_native/webview/
 /src/jeditor_native/media/
 /src/jeditor_native/qt_plugins/
+/src/jeditor_native/*.so
+/src/jeditor_native/lib/
+/src/jeditor_native/JEditorDocs
+/src/jeditor_native/JEditorMcp
+/src/jeditor_native/JEditorShare
 
 # Python
 __pycache__/

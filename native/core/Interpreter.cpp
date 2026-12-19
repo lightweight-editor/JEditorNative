@@ -41,6 +41,22 @@ QStringList virtualEnvBinDirs(const QString& projectRoot) {
     return dirs;
 }
 
+QString executableName(const QString& base) {
+#ifdef Q_OS_WIN
+    return base + QStringLiteral(".exe");
+#else
+    return base;
+#endif
+}
+
+QString venvPython(const QString& venvRoot) {
+#ifdef Q_OS_WIN
+    return QDir(venvRoot).filePath(QStringLiteral("Scripts/python.exe"));
+#else
+    return QDir(venvRoot).filePath(QStringLiteral("bin/python"));
+#endif
+}
+
 QString findPythonInterpreter(const QString& projectRoot, const FileExists& exists, const QStringList& pathCandidates) {
     for (const QString& binDir : virtualEnvBinDirs(projectRoot)) {
         const QString candidate = pythonIn(binDir);
@@ -84,10 +100,19 @@ QProcessEnvironment activatedEnvironment(const QProcessEnvironment& base, const 
 }
 
 QString findPythonInterpreter(const QString& projectRoot) {
+#ifdef Q_OS_WIN
     const QStringList pathCandidates = {
         QStandardPaths::findExecutable("python"),
         QStandardPaths::findExecutable("python3"),
     };
+#else
+    // 很多 Linux 發行版只有 python3；舊系統的 python 可能還是 Python 2
+    // Many Linux distributions ship only python3, and on older systems python may still be Python 2.
+    const QStringList pathCandidates = {
+        QStandardPaths::findExecutable("python3"),
+        QStandardPaths::findExecutable("python"),
+    };
+#endif
     return findPythonInterpreter(
         projectRoot, [](const QString& path) { return QFileInfo(path).isFile(); }, pathCandidates);
 }

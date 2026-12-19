@@ -1,5 +1,22 @@
 # 每個測試檔是一支 Qt Test 程式，以 CTest 執行；畫面相關的用 offscreen 平台
 # Each test file is one Qt Test program run by CTest; anything touching the GUI uses the offscreen platform.
+
+# 整合測試用專案 .venv 的 Python 與工具，沒有就跳過。放在最前面：下面第一次設定時就要用到。
+# Windows 的虛擬環境放在 Scripts，Linux 放在 bin。另一個工作目錄（例如 git worktree）沒有自己的 .venv 時，
+# 可指向別處。
+# Integration tests use the project .venv's Python and tools and skip without them. Defined first because the tests
+# below use them on the very first configure. A Windows virtual environment keeps them in Scripts, a Linux one in
+# bin. A checkout without its own .venv (a git worktree, say) can point elsewhere.
+if(WIN32)
+    set(_venv_scripts "${CMAKE_SOURCE_DIR}/.venv/Scripts")
+    set(_venv_python "${_venv_scripts}/python.exe")
+else()
+    set(_venv_scripts "${CMAKE_SOURCE_DIR}/.venv/bin")
+    set(_venv_python "${_venv_scripts}/python")
+endif()
+set(JEDITOR_TEST_VENV_SCRIPTS "${_venv_scripts}" CACHE PATH "Folder with the language server used by test_lsp_integration")
+set(JEDITOR_TEST_PYTHON "${_venv_python}" CACHE FILEPATH "Python (with debugpy, rope, coverage) used by the integration tests")
+
 function(jeditor_add_test name)
     add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE ${ARGN} Qt6::Test)
@@ -119,10 +136,10 @@ jeditor_add_test(test_changelists jeditor_ui)
 jeditor_add_test(test_git_extras jeditor_core)
 jeditor_add_test(test_pytest_results jeditor_core)
 jeditor_add_test(test_vt_screen jeditor_core)
-if(WIN32)
-    jeditor_add_test(test_pty_process jeditor_core)
-    jeditor_add_test(test_terminal_widget jeditor_ui)
-endif()
+# 每個平台都登記；只在 Windows 才有意義的案例（ConPTY 細節）在測試裡用 QSKIP 跳過
+# Registered on every platform; cases that only make sense on Windows (ConPTY details) QSKIP inside the tests.
+jeditor_add_test(test_pty_process jeditor_core)
+jeditor_add_test(test_terminal_widget jeditor_ui)
 jeditor_add_test(test_syntax jeditor_syntax)
 jeditor_add_test(test_python_intentions jeditor_syntax)
 jeditor_add_test(test_python_assist jeditor_ui)
@@ -159,9 +176,6 @@ jeditor_add_test(test_code_editor jeditor_ui)
 # 需要真正的語言伺服器；專案 .venv 裡有就用，否則跳過
 # Needs a real language server: the project's .venv is used when it has one; otherwise skipped.
 jeditor_add_test(test_lsp_integration jeditor_core)
-# 另一個工作目錄（例如 git worktree）沒有自己的 .venv 時，可指向別處的 Scripts
-# A checkout without its own .venv (a git worktree, say) can point at another Scripts folder.
-set(JEDITOR_TEST_VENV_SCRIPTS "${CMAKE_SOURCE_DIR}/.venv/Scripts" CACHE PATH "Scripts folder with the language server used by test_lsp_integration")
 get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
 get_filename_component(_qt_bin ${_qmake} DIRECTORY)
 jeditor_add_test(test_editor_formatting jeditor_ui)
@@ -173,9 +187,6 @@ jeditor_add_test(test_dap_client jeditor_core)
 jeditor_add_test(test_debug_panel jeditor_ui)
 jeditor_add_test(test_rpc_process jeditor_core)
 jeditor_add_test(test_breakpoints jeditor_core)
-# 需要裝了 debugpy 的 Python；預設用專案的 .venv，沒有就跳過
-# Needs a Python with debugpy: the project's .venv by default; skipped without one.
-set(JEDITOR_TEST_PYTHON "${CMAKE_SOURCE_DIR}/.venv/Scripts/python.exe" CACHE FILEPATH "Python used by the debugger integration test")
 set_tests_properties(test_remote_jobs PROPERTIES
     TIMEOUT 90
     ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/remote-config")

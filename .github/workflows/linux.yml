@@ -1,0 +1,143 @@
+# Linux 建置：x64 與 ARM64（Raspberry Pi 等），以 aqtinstall 安裝 Qt、CMake 建置、CTest、pytest、ruff、Nuitka 打包與
+# 啟動檢查（在 Xvfb 上用真正的 xcb 平台）。暫不從 Linux 發佈正式版。Actions 以 commit SHA 固定。
+# Linux build: x64 and ARM64 (Raspberry Pi and the like) with Qt through aqtinstall, CMake build, CTest, pytest, ruff,
+# Nuitka packaging and the start-up check (the real xcb platform on Xvfb). No release is published from Linux yet.
+# Actions are pinned by commit SHA.
+name: Linux
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.10.3"
+  QT_MODULES: qtwebengine qtwebchannel qtpositioning qtmultimedia qtimageformats
+
+jobs:
+  build:
+    name: build (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    continue-on-error: false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x64
+            runner: ubuntu-24.04
+            qt_host: linux
+            qt_arch: linux_gcc_64
+            qt_dir: gcc_64
+          - name: arm64
+            runner: ubuntu-24.04-arm
+            qt_host: linux_arm64
+            qt_arch: linux_gcc_arm64
+            qt_dir: gcc_arm64
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # 建置工具、Qt 的 xcb 平台外掛與 WebEngine／Multimedia 要的系統函式庫、OpenSSL、Python 標頭，
+      # 以及 Nuitka 要的 patchelf 與啟動檢查用的 Xvfb
+      # Build tools, the system libraries Qt's xcb platform plugin, WebEngine and Multimedia need, OpenSSL, the Python
+      # headers, plus patchelf for Nuitka and Xvfb for the start-up check.
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ninja-build cmake git patchelf xvfb xauth \
+            python3-dev python3-venv libssl-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1 libfreetype6 \
+            libdbus-1-3 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxcb-xfixes0 libx11-xcb1 \
+            libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libxshmfence1 libgbm1 libdrm2 \
+            libasound2t64 libpulse0
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+
+      # 用系統的 Python 3.12：標頭來自 python3-dev，Nuitka 也支援得最好
+      # The system Python 3.12: its headers come from python3-dev and Nuitka supports it best.
+      - name: Python environment
+        run: |
+          uv venv --python /usr/bin/python3 .venv
+          uv pip install --python .venv/bin/python -r requirements-dev.txt
+
+      - name: Cache Qt
+        id: qt-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/Qt
+          key: qt-${{ matrix.qt_arch }}-${{ env.QT_VERSION }}-${{ hashFiles('.github/workflows/linux.yml') }}
+
+      - name: Install Qt
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        run: >
+          uvx --from aqtinstall==3.3.0 aqt install-qt ${{ matrix.qt_host }} desktop "$QT_VERSION" ${{ matrix.qt_arch }}
+          -O "$RUNNER_TEMP/Qt" -m $QT_MODULES
+
+      # 預設組態從 JEDITOR_QT_DIR 讀 Qt 的位置 / The preset reads Qt's location from JEDITOR_QT_DIR.
+      - name: Configure
+        env:
+          JEDITOR_QT_DIR: ${{ runner.temp }}/Qt/${{ env.QT_VERSION }}/${{ matrix.qt_dir }}
+        run: cmake --preset linux
+
+      - name: Build
+        run: cmake --build --preset linux --parallel
+
+      - name: C++ tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --preset linux --timeout 600
+
+      - name: Install the module
+        run: cmake --install build-linux
+
+      # 文件伺服器的測試預設找 Windows 的建置路徑；指向 Ninja 建出的程式 / The document server test defaults to
+      # the Windows build path; point it at the Ninja build.
+      - name: Python tests
+        env:
+          JEDITOR_TEST_DOCS: build-linux/native/JEditorDocs
+        run: .venv/bin/python -m pytest
+
+      - name: Lint
+        run: .venv/bin/ruff check src exe tests native
+
+      - name: Translations complete
+        run: .venv/bin/python exe/i18n_strings.py --check
+
+      # 套件資料夾（python -m jeditor_native 可直接執行）；tar 保留執行權限與符號連結
+      # The package folder (runnable with python -m jeditor_native); tar keeps execute bits and symbolic links.
+      - name: Archive the package
+        run: tar -czf "JEditorNative-linux-${{ matrix.name }}-package.tar.gz" -C src jeditor_native
+
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: JEditorNative-linux-${{ matrix.name }}-package
+          path: JEditorNative-linux-${{ matrix.name }}-package.tar.gz
+          retention-days: 14
+
+      # 打包後在 Xvfb 上用真正的 xcb 平台啟動一次並確認正常結束
+      # The package is started once on the real xcb platform under Xvfb and must exit cleanly.
+      - name: Package with Nuitka
+        run: xvfb-run -a .venv/bin/python exe/build_nuitka.py --skip-native
+
+      - name: Archive the executable
+        run: tar -czf "JEditorNative-linux-${{ matrix.name }}.tar.gz" -C dist/launcher.dist .
+
+      - name: Upload the executable
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: JEditorNative-linux-${{ matrix.name }}
+          path: JEditorNative-linux-${{ matrix.name }}.tar.gz
+          retention-days: 14

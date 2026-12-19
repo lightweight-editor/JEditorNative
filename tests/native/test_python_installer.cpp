@@ -128,11 +128,16 @@ private slots:
         QCOMPARE(je::pythonMinorFromVersionText("Python 3.12.4\r\n"), 12);
         QCOMPARE(je::pythonMinorFromVersionText("nothing"), 0);
         QProcessEnvironment environment;
-        environment.insert("PATH", "C:/tools;C:/bin");
-        environment.insert("USERPROFILE", "C:/Users/me");
-        const QStringList uv = je::uvCandidates(environment, "C:/project");
-        QVERIFY(uv.contains("C:/Users/me/.local/bin/uv.exe") || uv.contains("C:/Users/me/.local/bin/uv"));
-        QVERIFY(uv.first().startsWith("C:/tools/"));
+#ifdef Q_OS_WIN
+        const QString root = QStringLiteral("C:");
+#else
+        const QString root;
+#endif
+        environment.insert("PATH", QStringList{root + "/tools", root + "/bin"}.join(QDir::listSeparator()));
+        environment.insert("USERPROFILE", root + "/Users/me");
+        const QStringList uv = je::uvCandidates(environment, root + "/project");
+        QVERIFY(uv.contains(root + "/Users/me/.local/bin/uv.exe") || uv.contains(root + "/Users/me/.local/bin/uv"));
+        QVERIFY(uv.first().startsWith(root + "/tools/"));
     }
 
     void realUvListsDownloadableVersions() {

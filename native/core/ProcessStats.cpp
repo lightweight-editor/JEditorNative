@@ -11,11 +11,66 @@
 #include <QHash>
 #include <QSet>
 #elif defined(Q_OS_LINUX)
+#include <QDir>
 #include <QFile>
+#include <QHash>
+#include <QSet>
+
+#include <optional>
+
 #include <unistd.h>
 #endif
 
 namespace je {
+
+#ifdef Q_OS_LINUX
+namespace {
+
+// /proc/<pid>/stat 在名稱後的欄位：第 4 欄父程序、第 22 欄啟動時間（從 ')' 後的第 3 欄起算）
+// Fields of /proc/<pid>/stat after the name: the parent is field 4 and the start time field 22, counted
+// here from field 3, the first one after ')'.
+constexpr qsizetype kParentField = 1;
+constexpr qsizetype kStartTimeField = 19;
+
+struct LinuxProcess {
+    qint64 parent = 0;
+    quint64 started = 0;
+};
+
+// statm 的第二欄是常駐頁數 / The second field of statm is the resident page count.
+qint64 residentBytes(const QString& pid) {
+    QFile statm(QStringLiteral("/proc/%1/statm").arg(pid));
+    if (!statm.open(QIODevice::ReadOnly)) {
+        return -1;
+    }
+    const QList<QByteArray> fields = statm.readAll().split(' ');
+    if (fields.size() < 2) {
+        return -1;
+    }
+    return fields[1].toLongLong() * static_cast<qint64>(sysconf(_SC_PAGESIZE));
+}
+
+// 名稱放在括號裡且可能含空白或括號，所以從最後一個 ')' 之後解析
+// The name sits in parentheses and may itself contain spaces or parentheses, so parse after the last ')'.
+std::optional<LinuxProcess> readStat(const QString& pid) {
+    QFile file(QStringLiteral("/proc/%1/stat").arg(pid));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return std::nullopt;
+    }
+    const QByteArray text = file.readAll();
+    const qsizetype close = text.lastIndexOf(')');
+    if (close < 0) {
+        return std::nullopt;
+    }
+    const QList<QByteArray> fields = text.mid(close + 1).simplified().split(' ');
+    if (fields.size() <= kStartTimeField) {
+        return std::nullopt;
+    }
+    return LinuxProcess{fields[kParentField].toLongLong(), fields[kStartTimeField].toULongLong()};
+}
+
+}  // namespace
+#endif
 
 qint64 currentMemoryUsage() {
 #ifdef Q_OS_WIN
@@ -25,16 +80,7 @@ qint64 currentMemoryUsage() {
     }
     return -1;
 #elif defined(Q_OS_LINUX)
-    // statm 的第二欄是常駐頁數 / The second field of statm is the resident page count.
-    QFile statm(QStringLiteral("/proc/self/statm"));
-    if (!statm.open(QIODevice::ReadOnly)) {
-        return -1;
-    }
-    const QList<QByteArray> fields = statm.readAll().split(' ');
-    if (fields.size() < 2) {
-        return -1;
-    }
-    return fields[1].toLongLong() * static_cast<qint64>(sysconf(_SC_PAGESIZE));
+    return residentBytes(QStringLiteral("self"));
 #else
     return -1;
 #endif
@@ -88,6 +134,36 @@ void sampleChildren(MemorySample& result, const QHash<DWORD, QList<DWORD>>& chil
 }
 
 }  // namespace
+#elif defined(Q_OS_LINUX)
+namespace {
+
+void sampleChildren(MemorySample& result, const QHash<qint64, QList<qint64>>& children,
+                    const QHash<qint64, quint64>& started, qint64 root) {
+    QList<qint64> pending{root};
+    QSet<qint64> seen{root};
+    while (!pending.isEmpty()) {
+        const qint64 parent = pending.takeLast();
+        const auto ids = children.value(parent);
+        for (const qint64 pid : ids) {
+            // 已回收的 pid 可能被重用：比父程序更早啟動的不算它的子程序
+            // A recycled pid may be reused: a process that started before its alleged parent is not its child.
+            if (seen.contains(pid) || started.value(pid) < started.value(parent)) {
+                continue;
+            }
+            seen.insert(pid);
+            pending.append(pid);
+            const qint64 bytes = residentBytes(QString::number(pid));
+            if (bytes < 0) {
+                result.incomplete = true;
+            } else {
+                result.childBytes += bytes;
+                ++result.children;
+            }
+        }
+    }
+}
+
+}  // namespace
 #endif
 
 MemorySample sampleMemory() {
@@ -111,6 +187,21 @@ MemorySample sampleMemory() {
     }
     CloseHandle(snapshot);
     sampleChildren(result, children, root);
+#elif defined(Q_OS_LINUX)
+    QHash<qint64, QList<qint64>> children;
+    QHash<qint64, quint64> started;
+    const QStringList entries = QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString& entry : entries) {
+        bool numeric = false;
+        const qint64 pid = entry.toLongLong(&numeric);
+        const std::optional<LinuxProcess> process = numeric ? readStat(entry) : std::nullopt;
+        if (process) {
+            children[process->parent].append(pid);
+            started.insert(pid, process->started);
+            result.includesChildren = true;
+        }
+    }
+    sampleChildren(result, children, started, static_cast<qint64>(getpid()));
 #endif
     return result;
 }

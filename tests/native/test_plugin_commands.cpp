@@ -113,6 +113,14 @@ private slots:
     }
 
     void batchFilesNeverGoThroughAShellWithUnsafeArguments() {
+#ifndef Q_OS_WIN
+        // 其他平台沒有 cmd.exe：.cmd 照一般程式直接啟動 / No cmd.exe elsewhere: a .cmd starts directly like any program.
+        const je::LaunchPlan direct = je::planLaunch("/opt/tools/build.cmd", {"a b", "x&y"}, [](const QString&) { return true; });
+        QCOMPARE(direct.program, QString("/opt/tools/build.cmd"));
+        QCOMPARE(direct.arguments, (QStringList{"a b", "x&y"}));
+        QVERIFY(direct.nativeArguments.isEmpty() && direct.error.isEmpty());
+        QSKIP("cmd.exe is Windows only");
+#endif
         const je::PathExists exists = existsIn({"C:/node/npm.cmd", "C:/node/node.exe", "C:/node/node_modules/npm/bin/npx-cli.js"});
         const je::LaunchPlan npx = je::planLaunch("C:/node/npx.cmd", {"prettier", "a&b.js"}, exists);
         QCOMPARE(npx.program, QString("C:/node/node.exe"));

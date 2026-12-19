@@ -32,7 +32,11 @@ constexpr int kMinorRole = Qt::UserRole + 2;
 QString locationNote(InstallStrategy strategy) {
     switch (strategy) {
     case InstallStrategy::Uv:
+#ifdef Q_OS_WIN
         return DownloadPythonDialog::tr("uv keeps the Python it installs in %APPDATA%\\uv\\python. No administrator rights are needed.");
+#else
+        return DownloadPythonDialog::tr("uv keeps the Python it installs in ~/.local/share/uv/python. No administrator rights are needed.");
+#endif
     case InstallStrategy::Winget:
         return DownloadPythonDialog::tr("The Windows Package Manager installs it for the current user under %LOCALAPPDATA%\\Programs\\Python.");
     case InstallStrategy::PythonOrg:
@@ -40,6 +44,17 @@ QString locationNote(InstallStrategy strategy) {
     }
     return DownloadPythonDialog::tr("The official python.org installer, checked against its pinned SHA-256, installs it for the current "
                                     "user under %LOCALAPPDATA%\\Programs\\Python without changing PATH.");
+}
+
+// 沒有可用的安裝方式時的說明；winget 與 python.org 安裝程式只在 Windows 上有
+// What to say when nothing can install Python; winget and the python.org installer exist only on Windows.
+QString noInstallerMessage() {
+#ifdef Q_OS_WIN
+    return DownloadPythonDialog::tr("No way to install this version was found: install uv or winget.");
+#else
+    return DownloadPythonDialog::tr("No way to install this version was found: install uv, or install Python with the "
+                                    "system package manager (for example sudo apt install python3 python3-venv).");
+#endif
 }
 
 // 主控台輸出裡的進度轉圈與 \r 重畫只留下有內容的行 / Keep only the lines with content from spinners and \r redraws.
@@ -85,7 +100,7 @@ DownloadPythonDialog::DownloadPythonDialog(QWidget* parent)
     connect(versions_, &QListWidget::currentRowChanged, this, &DownloadPythonDialog::updateStrategies);
     connect(strategy_, &QComboBox::currentIndexChanged, this, [this] {
         location_->setText(strategy_->count() > 0 ? locationNote(static_cast<InstallStrategy>(strategy_->currentData().toInt()))
-                                                  : tr("No way to install this version was found: install uv or winget."));
+                                                  : noInstallerMessage());
     });
     connect(install_, &QPushButton::clicked, this, &DownloadPythonDialog::install);
     connect(close_, &QPushButton::clicked, this, [this] {

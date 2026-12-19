@@ -6,10 +6,15 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
+# 靜態函式庫最後會連進 Python 模組（Linux 上是共享物件），所以一律編成位置無關的程式碼；Windows 上沒有作用
+# The static libraries end up inside the Python module (a shared object on Linux), so all code is position
+# independent; this has no effect on Windows.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(JEDITOR_BUILD_PYTHON_MODULE "Build the _core Python extension module" ON)
 option(JEDITOR_BUILD_APP "Build the standalone C++ executable (development and profiling)" ON)
 option(JEDITOR_BUILD_TESTS "Build the Qt Test suites" ON)
+option(JEDITOR_WARNINGS_AS_ERRORS "Treat compiler warnings as errors with GCC and Clang" OFF)
 
 # 只用 Qt 的基本模組：不載入 QtWebEngine、QML，記憶體才壓得下來
 # Only the base Qt modules: no QtWebEngine or QML, which is what keeps memory low.
@@ -25,13 +30,27 @@ find_package(Qt6 6.5 QUIET COMPONENTS WebEngineWidgets WebChannel)
 # (audio and video); without it the player is not built.
 find_package(Qt6 6.5 QUIET COMPONENTS MultimediaWidgets)
 
+# Windows 的共同編輯加密用 CNG；其他平台用 OpenSSL 的 libcrypto（AES-256-GCM 與 ECDH）。在最上層找，
+# 子目錄裡的測試連結 jeditor_core 時才看得到這個匯入目標
+# Shared editing's encryption uses CNG on Windows and OpenSSL's libcrypto (AES-256-GCM and ECDH) elsewhere. It is
+# found at the top level so the tests in other directories that link jeditor_core can see the imported target.
+if(NOT WIN32)
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+endif()
+
 include(cmake/Dependencies.cmake)
 
 if(MSVC)
     add_compile_options(/W4 /permissive- /utf-8 /Zc:__cplusplus)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 else()
-    add_compile_options(-Wall -Wextra)
+    # 和 MSVC 的 /W4 一樣不容許警告；-Wno-psabi 關掉 ARM 上 GCC 對舊版呼叫慣例的提示，那不是程式的問題
+    # The same no-warnings policy as /W4 under MSVC; -Wno-psabi silences GCC's notes on ARM about an old calling
+    # convention change, which say nothing about this code.
+    add_compile_options(-Wall -Wextra $<$<COMPILE_LANG_AND_ID:CXX,GNU>:-Wno-psabi>)
+    if(JEDITOR_WARNINGS_AS_ERRORS)
+        add_compile_options(-Werror)
+    endif()
 endif()
 
 add_subdirectory(native)

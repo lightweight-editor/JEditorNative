@@ -170,6 +170,10 @@ int runApplication(int& argc, char** argv) {
     QApplication::setApplicationName(QStringLiteral("JEditorNative"));
     QApplication::setOrganizationName(QStringLiteral("JEditorNative"));
     QApplication::setApplicationVersion(QStringLiteral(JEDITOR_VERSION));
+#ifdef Q_OS_LINUX
+    // Wayland 依桌面檔名把視窗對應到工作列圖示 / Wayland matches the window to its launcher icon by the desktop file name.
+    QApplication::setDesktopFileName(QStringLiteral("jeditor-native"));
+#endif
     initResources();
     QApplication::setWindowIcon(applicationIcon());
     std::unique_ptr<MainWindow> window;

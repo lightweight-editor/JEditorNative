@@ -143,9 +143,16 @@ std::optional<Substitution> substitute(const QString& text, const CommandContext
     return Substitution{result, hadVariable && allEmpty};
 }
 
+// 只有 Windows 會把 .cmd／.bat 交給 cmd.exe；其他平台照一般程式直接執行
+// Only Windows hands .cmd and .bat to cmd.exe; elsewhere they run directly like any other program.
 bool isBatchFile(const QString& path) {
+#ifdef Q_OS_WIN
     const QString suffix = QFileInfo(path).suffix().toLower();
     return suffix == QStringLiteral("cmd") || suffix == QStringLiteral("bat");
+#else
+    Q_UNUSED(path)
+    return false;
+#endif
 }
 
 }  // namespace

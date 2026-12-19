@@ -322,10 +322,18 @@ private slots:
 
         QTemporaryDir bin;
         QVERIFY(bin.isValid());
+#ifdef Q_OS_WIN
         QFile tool(bin.filePath("fakeai.cmd"));
         QVERIFY(tool.open(QIODevice::WriteOnly));
         tool.write("@echo off\r\n");
         tool.close();
+#else
+        QFile tool(bin.filePath("fakeai"));
+        QVERIFY(tool.open(QIODevice::WriteOnly));
+        tool.write("#!/bin/sh\n");
+        tool.close();
+        QVERIFY(tool.setPermissions(tool.permissions() | QFileDevice::ExeOwner));
+#endif
         QProcessEnvironment environment;
         environment.insert("PATH", QDir::toNativeSeparators(bin.path()));
         auto invocation = je::assistantInvocation("fakeai -p {prompt}", "plain question", environment, {});
@@ -334,7 +342,12 @@ private slots:
         QCOMPARE(invocation.arguments, QStringList({"-p", "plain question"}));
         // 批次檔經過 cmd.exe：問題裡有 & 就拒絕 / A batch file goes through cmd.exe, so a question with & is refused.
         invocation = je::assistantInvocation("fakeai -p {prompt}", "a & b", environment, {});
+#ifdef Q_OS_WIN
         QVERIFY(!invocation.problem.isEmpty());
+#else
+        // 沒有 cmd.exe，參數原樣交給程式 / No cmd.exe, so the argument reaches the program as is.
+        QVERIFY(invocation.problem.isEmpty());
+#endif
         invocation = je::assistantInvocation("fakeai exec -", "a & b", environment, {});
         QVERIFY(invocation.problem.isEmpty());
         QVERIFY(invocation.promptOnStdin);

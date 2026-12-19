@@ -11,6 +11,10 @@
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
+#else
+#include <QFile>
+
+#include <dlfcn.h>
 #endif
 
 namespace je {
@@ -32,6 +36,11 @@ QString moduleDirectory() {
         && GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size())) > 0) {
         return QFileInfo(QString::fromWCharArray(path.data())).absolutePath();
     }
+#else
+    Dl_info info{};
+    if (dladdr(reinterpret_cast<const void*>(&moduleDirectory), &info) != 0 && info.dli_fname != nullptr) {
+        return QFileInfo(QFile::decodeName(info.dli_fname)).absolutePath();
+    }
 #endif
     return QCoreApplication::applicationDirPath();
 }
@@ -45,8 +54,15 @@ McpBridge::~McpBridge() {
 }
 
 QString McpBridge::helperPath(const QString& program) {
+#ifdef Q_OS_WIN
+    const QString& name = program;
+#else
+    // 呼叫端用 Windows 的檔名；其他平台的執行檔沒有 .exe / Callers give the Windows name; elsewhere there is no .exe.
+    constexpr QLatin1StringView kWindowsSuffix(".exe");
+    const QString name = program.endsWith(kWindowsSuffix) ? program.chopped(kWindowsSuffix.size()) : program;
+#endif
     for (const QString& folder : {moduleDirectory(), QCoreApplication::applicationDirPath()}) {
-        const QString path = folder + u'/' + program;
+        const QString path = folder + u'/' + name;
         if (QFileInfo(path).isExecutable()) {
             return path;
         }

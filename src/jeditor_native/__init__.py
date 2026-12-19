@@ -15,7 +15,7 @@ import sys
 from collections.abc import MutableMapping, Sequence
 from pathlib import Path
 
-__all__ = ["main", "prepare_environment", "qt_plugin_dir", "tool_dirs"]
+__all__ = ["main", "prepare_environment", "qt_library_dirs", "qt_plugin_dir", "tool_dirs"]
 
 _PACKAGE_DIR = Path(__file__).resolve().parent
 
@@ -33,6 +33,26 @@ def qt_plugin_dir(package_dir: Path = _PACKAGE_DIR) -> Path:
     :return: 外掛資料夾 / the plugin folder
     """
     return package_dir / "qt_plugins"
+
+
+def qt_library_dirs(package_dir: Path = _PACKAGE_DIR, system: str = os.name) -> list[Path]:
+    """
+    載入 C++ 模組前要讓系統找得到 Qt 共享函式庫的資料夾
+    The folders where the system must find Qt's shared libraries before the C++ module loads.
+
+    Windows 的 DLL 放在模組旁邊，要用 os.add_dll_directory 告訴系統；Linux 上模組的 RPATH 已指向
+    套件裡的 lib/（或建置時的 Qt），不必、也不該改 LD_LIBRARY_PATH，所以回傳空清單。
+    On Windows the DLLs sit next to the module and the system has to be told with
+    os.add_dll_directory; on Linux the module's RPATH already points at the package's lib/ (or the
+    Qt it was built against), so LD_LIBRARY_PATH need not and should not change: the list is empty.
+
+    :param package_dir: 套件資料夾 / the package folder
+    :param system: ``os.name`` 的值 / the value of ``os.name``
+    :return: 要加入的資料夾 / the folders to add
+    """
+    if system == "nt" and package_dir.is_dir():
+        return [package_dir]
+    return []
 
 
 def tool_dirs(prefix: str = sys.prefix) -> list[str]:
@@ -83,10 +103,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     :return: 結束代碼 / the exit code
     :raises ImportError: C++ 模組沒有建置時 / when the C++ module has not been built
     """
-    if os.name == "nt" and _PACKAGE_DIR.is_dir():
-        # 開發時 Qt 的 DLL 放在模組旁邊；Nuitka 建出的版本則放在執行檔旁邊
-        # In development Qt's DLLs sit next to the module; in a Nuitka build, next to the executable.
-        _dll_directories.append(os.add_dll_directory(str(_PACKAGE_DIR)))
+    # 開發時 Qt 的 DLL 放在模組旁邊；Nuitka 建出的版本則放在執行檔旁邊
+    # In development Qt's DLLs sit next to the module; in a Nuitka build, next to the executable.
+    for folder in qt_library_dirs():
+        _dll_directories.append(os.add_dll_directory(str(folder)))
     prepare_environment(os.environ)
     from jeditor_native import _core  # noqa: PLC0415 - 環境備妥後才能載入 / loadable only once the environment is ready
 
