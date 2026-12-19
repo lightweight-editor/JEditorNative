@@ -46,10 +46,11 @@ constexpr int kRemovableRole = Qt::UserRole + 4;
 enum Page { kContainersPage, kImagesPage, kVolumesPage, kNetworksPage };
 enum Column { kName, kImage, kState, kStatus, kPorts };
 
-QString actionMessage(DockerAction action, bool ok, const QString& name, const QByteArray& output) {
+// 錯誤訊息用實際使用的引擎名稱，Podman 使用者才不會看到 Docker / Errors name the engine in use, so Podman users never read "Docker".
+QString actionMessage(DockerAction action, bool ok, const QString& name, const QByteArray& output, ContainerEngine engine) {
     if (!ok) {
-        return DockerPanel::tr("Docker could not change %1: %2")
-            .arg(name, QString::fromUtf8(output).simplified().left(kMaxErrorChars));
+        return DockerPanel::tr("%1 could not change %2: %3")
+            .arg(containerEngineDisplayName(engine), name, QString::fromUtf8(output).simplified().left(kMaxErrorChars));
     }
     switch (action) {
     case DockerAction::Start: return DockerPanel::tr("Started %1").arg(name);
@@ -383,16 +384,8 @@ void DockerPanel::withCommand(std::function<void()> next) {
         watcher->deleteLater();
         resolved(watcher->result(), std::move(next));
     });
-    const QStringList programs = containerEnginePrograms(storedEngine());
-    watcher->setFuture(QtConcurrent::run([project = project_, programs] {
-        const QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-        for (const QString& name : programs) {
-            const QString program = trustedClient(name, environment, project);
-            if (!program.isEmpty()) {
-                return program;
-            }
-        }
-        return QString();
+    watcher->setFuture(QtConcurrent::run([project = project_, choice = storedEngine()] {
+        return containerClient(choice, QProcessEnvironment::systemEnvironment(), project);
     }));
 }
 
@@ -492,7 +485,7 @@ void DockerPanel::act(DockerAction action) {
     summary_->setText(tr("Updating %1…").arg(name));
     runner_->run(command_, arguments, kMaxDockerLogBytes, kActionTimeoutMs, false,
                  [this, action, name](bool ok, const QByteArray& output) {
-        emit message(actionMessage(action, ok, name, output));
+        emit message(actionMessage(action, ok, name, output, engine_));
         refresh();
     });
 }
@@ -523,7 +516,9 @@ void DockerPanel::removeSelected() {
         }
         runner_->run(command_, arguments, kMaxDockerLogBytes, kActionTimeoutMs, false, [this, name](bool ok, const QByteArray& output) {
             emit message(ok ? tr("Removed %1").arg(name)
-                            : tr("Docker could not remove %1: %2").arg(name, QString::fromUtf8(output).simplified().left(kMaxErrorChars)));
+                            : tr("%1 could not remove %2: %3")
+                                  .arg(containerEngineDisplayName(engine_), name,
+                                       QString::fromUtf8(output).simplified().left(kMaxErrorChars)));
             refresh();
         });
     });

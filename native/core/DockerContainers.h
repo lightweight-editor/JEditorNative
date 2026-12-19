@@ -47,6 +47,8 @@ QStringList containerEnginePrograms(ContainerEngine choice);
 ContainerEngine containerEngineForProgram(const QString& program);
 /// 命令列程式名稱，自動視為 docker / The command-line program name; automatic counts as docker.
 QString containerEngineName(ContainerEngine engine);
+/// 訊息裡用的名稱（Docker 或 Podman），自動視為 Docker / The name used in messages, Docker or Podman; automatic counts as Docker.
+QString containerEngineDisplayName(ContainerEngine engine);
 
 struct DockerImage {
     /// 完整 ID，例如 "sha256:…" / The full ID, such as "sha256:…".

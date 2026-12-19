@@ -7,8 +7,10 @@
 #include "core/BackgroundTasks.h"
 #include "core/FileIndex.h"
 #include "core/LspTypes.h"
+#include "core/RemoteJobs.h"
 #include "core/RemoteMirror.h"
 #include "core/Settings.h"
+#include "core/WorkerPools.h"
 #include "ui/LspManager.h"
 #include "ui/TerminalPanel.h"
 
@@ -24,6 +26,7 @@
 #include <QMessageBox>
 #include <QSpinBox>
 #include <QStatusBar>
+#include <QThreadPool>
 #include <QtConcurrentRun>
 
 #include <atomic>
@@ -55,6 +58,21 @@ QString mirrorFor(const RemoteHost& host) {
     const QString id = QString::fromLatin1(QCryptographicHash::hash(key, QCryptographicHash::Sha256).toHex().left(kMirrorIdChars));
     const QString name = host.root.section(u'/', -1);
     return remoteFolder() + u'/' + id + u'/' + (name.isEmpty() ? QStringLiteral("project") : name);
+}
+
+constexpr char kServerLookupName[] = "remoteServerLookup";
+
+// 遠端語言伺服器指令的查詢結果 / The result of looking up the remote language-server command.
+struct ServerLookup {
+    QStringList command;
+    QString error;
+};
+
+// 查 ssh 只碰檔案系統，一條執行緒就夠；永不解構（見 core/WorkerPools）
+// Looking up ssh only touches the file system, so one thread is enough; never destroyed (see core/WorkerPools).
+QThreadPool* remoteLookupPool() {
+    static QThreadPool* const pool = createWorkerPool(1);
+    return pool;
 }
 
 // 單引號包住遠端路徑給遠端殼層 / Single-quote the remote path for the remote shell.
@@ -190,16 +208,36 @@ void MainWindow::reportMirrorOutcome(const MirrorOutcome& outcome) {
     }
 }
 
-// 遠端專案的 Python 分析在遠端進行，才看得到遠端安裝的套件 / A remote project's Python analysis runs on the remote, so it
-// sees the packages installed there.
+// 遠端專案的 Python 分析在遠端進行，才看得到遠端安裝的套件。找 ssh 要檢查 PATH 的每個目錄，所以在工作執行緒做；
+// 新的查詢取代舊的，專案換掉時結果作廢。
+// A remote project's Python analysis runs on the remote, so it sees the packages installed there. Finding ssh checks
+// every PATH entry, so it runs on a worker; a new lookup replaces the old one, and a result for another project is dropped.
 void MainWindow::useRemoteLanguageServer() {
-    QString error;
+    delete findChild<QFutureWatcherBase*>(QLatin1StringView(kServerLookupName), Qt::FindDirectChildrenOnly);
     const auto host = remoteProjectHost();
-    const QStringList command = host ? remoteLanguageServerCommand(*host, &error) : QStringList();
-    if (!error.isEmpty()) {
-        statusBar()->showMessage(error, kStatusMs);
+    if (!host) {
+        lsp_->setRemotePythonServer({});
+        return;
     }
-    lsp_->setRemotePythonServer(command);
+    auto* watcher = new QFutureWatcher<ServerLookup>(this);
+    watcher->setObjectName(QLatin1StringView(kServerLookupName));
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, root = projectRoot_] {
+        watcher->setObjectName(QString());
+        watcher->deleteLater();
+        if (root != projectRoot_) {
+            return;
+        }
+        const ServerLookup lookup = watcher->result();
+        if (!lookup.error.isEmpty()) {
+            statusBar()->showMessage(lookup.error, kStatusMs);
+        }
+        lsp_->setRemotePythonServer(lookup.command);
+    });
+    watcher->setFuture(QtConcurrent::run(remoteLookupPool(), [host = *host] {
+        ServerLookup lookup;
+        lookup.command = remoteLanguageServerCommand(host, &lookup.error);
+        return lookup;
+    }));
 }
 
 void MainWindow::openRemoteTerminal() {
@@ -208,18 +246,31 @@ void MainWindow::openRemoteTerminal() {
         statusBar()->showMessage(tr("Open a remote project first"), kStatusMs);
         return;
     }
-    const QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    const QString ssh = trustedClient(QStringLiteral("ssh"), environment, projectRoot_);
-    if (ssh.isEmpty()) {
-        statusBar()->showMessage(tr("Install the OpenSSH client on PATH outside the project"), kStatusMs);
-        return;
-    }
-    // 互動式的連線：第一次連線時可以在這裡確認主機金鑰，之後同步與上傳才能在背景進行
-    // An interactive connection: the host key can be confirmed here the first time, which background sync and upload need.
-    const QString remote = QStringLiteral("cd %1 && exec \"${SHELL:-/bin/sh}\" -l").arg(shellQuoted(host->root));
-    showBottomPanel(terminal_);
-    terminal_->openCommand({ssh, QStringLiteral("-t"), QStringLiteral("-p"), QString::number(host->port), QStringLiteral("--"), host->address, remote},
-                           projectRoot_, environment, tr("Remote: %1").arg(host->address));
+    // ssh 在工作執行緒找；視窗是情境物件，關掉後不會收到結果，換了專案的結果也不用
+    // ssh is found on a worker. The window is the context object, so a closed window never receives the result, and a
+    // result for a project no longer open is dropped.
+    auto* watcher = new QFutureWatcher<QString>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, host = *host, root = projectRoot_] {
+        watcher->deleteLater();
+        const QString ssh = watcher->result();
+        if (root != projectRoot_) {
+            return;
+        }
+        if (ssh.isEmpty()) {
+            statusBar()->showMessage(tr("Install the OpenSSH client on PATH outside the project"), kStatusMs);
+            return;
+        }
+        // 互動式的連線：第一次連線時可以在這裡確認主機金鑰，之後同步與上傳才能在背景進行
+        // An interactive connection: the host key can be confirmed here the first time, which background sync and upload need.
+        const QString remote = QStringLiteral("cd %1 && exec \"${SHELL:-/bin/sh}\" -l").arg(shellQuoted(host.root));
+        showBottomPanel(terminal_);
+        terminal_->openCommand({ssh, QStringLiteral("-t"), QStringLiteral("-p"), QString::number(host.port), QStringLiteral("--"),
+                                host.address, remote},
+                               projectRoot_, QProcessEnvironment::systemEnvironment(), tr("Remote: %1").arg(host.address));
+    });
+    watcher->setFuture(QtConcurrent::run(remoteLookupPool(), [root = projectRoot_] {
+        return trustedClient(QStringLiteral("ssh"), QProcessEnvironment::systemEnvironment(), root);
+    }));
 }
 
 }  // namespace je

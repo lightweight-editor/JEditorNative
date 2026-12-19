@@ -351,6 +351,10 @@ QString containerEngineName(ContainerEngine engine) {
     return engine == ContainerEngine::Podman ? QStringLiteral("podman") : QStringLiteral("docker");
 }
 
+QString containerEngineDisplayName(ContainerEngine engine) {
+    return engine == ContainerEngine::Podman ? QStringLiteral("Podman") : QStringLiteral("Docker");
+}
+
 QStringList dockerListArguments(ContainerEngine engine) {
     return QStringList{QStringLiteral("ps"), QStringLiteral("--all"), QStringLiteral("--no-trunc")} + listFormat(engine);
 }

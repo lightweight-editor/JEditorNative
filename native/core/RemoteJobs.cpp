@@ -1,6 +1,7 @@
 #include "core/RemoteJobs.h"
 
 #include "core/LspTypes.h"
+#include "core/Settings.h"
 #include "core/WorkerPools.h"
 
 #include <QCoreApplication>
@@ -84,10 +85,12 @@ QString badMapping() {
     return tr("Choose a regular file under the mapped project. Hidden files and links are excluded.");
 }
 
-QString clientError(const RemoteHost& host) {
+// 容器主機的錯誤寫出實際用的引擎（Docker 或 Podman）/ A container host's error names the engine actually used.
+QString clientError(const RemoteHost& host, const QString& program) {
     return host.kind == RemoteHost::Kind::Ssh
                ? tr("SSH failed. Check the saved host key, key authentication and Python path.")
-               : tr("Docker failed. Check the local container and Python path.");
+               : tr("%1 failed. Check the local container and Python path.")
+                     .arg(containerEngineDisplayName(containerEngineForProgram(program)));
 }
 
 QByteArray digest(const QByteArray& bytes) {
@@ -165,8 +168,12 @@ QString prepare(const RemoteRequest& request, LocalFile& local) {
 }
 
 QString findClient(const RemoteHost& host, const QProcessEnvironment& env) {
-    return trustedClient(host.kind == RemoteHost::Kind::Ssh ? QStringLiteral("ssh") : QStringLiteral("docker"), env,
-                         host.project);
+    if (host.kind == RemoteHost::Kind::Ssh) {
+        return trustedClient(QStringLiteral("ssh"), env, host.project);
+    }
+    // 和 Docker 分頁用同一個引擎設定 / The same engine setting as the Docker tab.
+    const ContainerEngine choice = containerEngineFromKey(openSettings()->value(QLatin1String(kContainerEngineKey)).toString());
+    return containerClient(choice, env, host.project);
 }
 
 QByteArray payload(const RemoteRequest& request, const QByteArray& upload) {
@@ -217,7 +224,7 @@ QString buildCommand(const RemoteRequest& request, const LocalFile& local, RunCo
     environment = QProcessEnvironment::systemEnvironment();
     command.program = findClient(host, environment);
     if (command.program.isEmpty() || script.isEmpty()) {
-        return tr("Install the OpenSSH or Docker client on PATH outside the project.");
+        return tr("Install the OpenSSH, Docker or Podman client on PATH outside the project.");
     }
     command.workingDirectory = QFileInfo(command.program).absolutePath();
     const QString encoded = QString::fromLatin1(payload(request, local.upload));
@@ -234,10 +241,14 @@ QString buildCommand(const RemoteRequest& request, const LocalFile& local, RunCo
                              "ServerAliveCountMax=3", "-p", QString::number(host.port), "--", host.address, host.python,
                              "-I", "-S", "-c", u'\'' + script + u'\'', encoded};
     } else {
-        for (const auto& key : {"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"}) {
+        // Docker 與 Podman 的遠端連線變數都清掉，只碰本機的容器 / Clear both engines' remote-connection variables so only
+        // local containers are reached.
+        for (const auto& key : {"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH",
+                                "CONTAINER_HOST", "CONTAINER_CONNECTION", "CONTAINER_SSHKEY"}) {
             environment.remove(key);
         }
-        command.arguments = {"--context", "default", "exec", "-i", host.address, host.python, "-I", "-S", "-c", script, encoded};
+        command.arguments = containerExecArguments(containerEngineForProgram(command.program), host.address)
+                            + QStringList{host.python, "-I", "-S", "-c", script, encoded};
     }
     return {};
 }
@@ -447,13 +458,14 @@ QString commitDownload(const RemoteRequest& request, const LocalFile& local, con
     return file.commit() ? QString() : tr("Cannot save the downloaded file.");
 }
 
-QString parseReply(const RemoteRequest& request, const LocalFile& local, const Reply& reply, Promise& promise, RemoteResult& result) {
+QString parseReply(const RemoteRequest& request, const LocalFile& local, const Reply& reply, Promise& promise, RemoteResult& result,
+                   const QString& program) {
     if (!reply.error.isEmpty()) {
         return reply.error;
     }
     const auto split = reply.bytes.indexOf('\n');
     if (split < 0 || split > kMaxHeaderBytes) {
-        return clientError(request.host);
+        return clientError(request.host, program);
     }
     const auto json = QJsonDocument::fromJson(reply.bytes.left(split)).object();
     if (json.value("jeditor").toInt() != 1) {
@@ -464,7 +476,7 @@ QString parseReply(const RemoteRequest& request, const LocalFile& local, const R
     }
     const bool carriesData = request.action == Action::Download || request.action == Action::Fetch;
     if (reply.code != 0 || (!carriesData && reply.bytes.size() != split + 1)) {
-        return clientError(request.host);
+        return clientError(request.host, program);
     }
     if (request.action == Action::List) {
         return listing(json, result);
@@ -516,7 +528,7 @@ RemoteResult execute(const RemoteRequest& request, Promise& promise) {
     const int timeout = request.action == Action::Install ? kInstallTimeoutMs : kClientTimeoutMs;
     const auto reply = exchange(command, local.upload, limit, timeout, promise);
     if (!promise.isCanceled()) {
-        result.error = parseReply(request, local, reply, promise, result);
+        result.error = parseReply(request, local, reply, promise, result, command.program);
     }
     return result;
 }
@@ -604,6 +616,23 @@ QString trustedClient(const QString& name, const QProcessEnvironment& environmen
         }
     }
     return {};
+}
+
+QString containerClient(ContainerEngine choice, const QProcessEnvironment& environment, const QString& project) {
+    for (const QString& name : containerEnginePrograms(choice)) {
+        const QString program = trustedClient(name, environment, project);
+        if (!program.isEmpty()) {
+            return program;
+        }
+    }
+    return {};
+}
+
+QStringList containerExecArguments(ContainerEngine engine, const QString& container) {
+    if (engine == ContainerEngine::Podman) {
+        return {QStringLiteral("exec"), QStringLiteral("-i"), container};
+    }
+    return {QStringLiteral("--context"), QStringLiteral("default"), QStringLiteral("exec"), QStringLiteral("-i"), container};
 }
 
 }  // namespace je
