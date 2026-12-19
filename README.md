@@ -54,7 +54,7 @@ Use `Alt+Enter` on a Python function to fill in missing annotations. Review the 
 On simple imports, adding an alias updates references highlighted by the language server in this file.
 Install tox, Sphinx, Twisted or Nose in the selected interpreter before running that configuration.
 
-Notebook editing works offline. Running cells uses `jupyter_client` and `ipykernel` in the selected Python environment. Opening a notebook never starts its code. The SQL tool uses Python's built-in SQLite support or `psycopg` 3 for PostgreSQL. Query tabs default to read-only and cap previews at 1,000 rows and 100 columns. These tools start their external processes on demand.
+Notebook editing works offline. Running cells uses `jupyter_client` and `ipykernel` in the selected Python environment. Opening a notebook never starts its code. The SQL tool uses Python's built-in SQLite support, `psycopg` 3 for PostgreSQL or `PyMySQL` for MySQL / MariaDB. Query tabs default to read-only and cap previews at 1,000 rows and 100 columns. These tools start their external processes on demand.
 
 Click the background task count in the status bar to follow or cancel an individual search, index,
 replacement, inspection, run, test or coverage job. `Ctrl+Shift+F5` rebuilds the file index and refreshes
@@ -83,7 +83,7 @@ Use `Alt+8` to manage concurrent runs and tests, `F10` to switch between C/C++ h
 | | Text tools: case, join, sort, dedupe, trim, naming styles, Base64/URL/HTML/JSON, number base, align, statistics | `Ctrl+Shift+U`, `Ctrl+Shift+J`, Edit › Text |
 | | Paste from history, indent to caret on paste, macros, bookmarks (numbered and mnemonic), Local History, scratch files | `Ctrl+Shift+V`, `F11`, `Shift+F11`, `Ctrl+F11`, `Ctrl+Shift+0-9`, `Ctrl+Alt+Shift+Insert` |
 | | Encodings (UTF-8/16, Big5, GB18030, Shift_JIS…), line separators, soft-wrap, auto-save on focus loss, reload on external change | File menu, status bar |
-| Code intelligence (LSP) | Completion, quick documentation, go to declaration, find usages, rename, reformat (server, ruff or built-in JSON) | `Ctrl+Space`, `Ctrl+Q`, `Ctrl+B`, `Alt+F7`, `Shift+F6`, `Ctrl+Alt+L` |
+| Code intelligence (LSP) | Completion, quick documentation, go to declaration, find usages, rename, reformat (server, ruff, black, autopep8, yapf, a plugin formatter or built-in JSON) | `Ctrl+Space`, `Ctrl+Q`, `Ctrl+B`, `Alt+F7`, `Shift+F6`, `Ctrl+Alt+L` |
 | | Quick fixes and Python intentions including signature annotations and import aliases, parameter info, usage highlighting, type info, quick definition, live diagnostics from the active server and optional Ruff, next/previous error | `Alt+Enter`, `Ctrl+P`, `Ctrl+Shift+F7`, `Ctrl+Shift+P`, `Ctrl+Shift+I`, `Alt+6`, `F2` / `Shift+F2` |
 | Refactoring | Rename, Change Signature, Move, Copy, Safe Delete, Extract Method, Introduce Variable / Constant / Field / Parameter, Inline (rope), move methods up/down in one file, turn a method into a function, convert a module to a single-file package and back, Optimize Imports, Generate (override / implement methods), Inspect Code | `Shift+F6`, `Ctrl+F6`, `F6`, `F5`, `Alt+Delete`, `Ctrl+Alt+M/V/C/F/P/N`, `Ctrl+Alt+O`, `Alt+Insert`, `Alt+Shift+I` |
 | Navigation | Search Everywhere, go to file / class / symbol / implementation / type / super method / test, file structure, recent files and locations, Switcher, find action, go to line, call hierarchy | Double `Shift`, `Ctrl+Shift+N`, `Ctrl+N`, `Ctrl+Alt+Shift+N`, `Ctrl+Alt+B`, `Ctrl+Shift+B`, `Ctrl+U`, `Ctrl+Shift+T`, `Ctrl+F12`, `Ctrl+E`, `Ctrl+Shift+E`, `Ctrl+Tab`, `Ctrl+Shift+A`, `Ctrl+G`, `Ctrl+Alt+H` |
@@ -92,28 +92,28 @@ Use `Alt+8` to manage concurrent runs and tests, `F10` to switch between C/C++ h
 | Run | Run configurations (script, module, pytest, unittest, doctest, tox, Sphinx, Twisted Trial, Nose, shell script with explicit interpreter; parameters, environment, `.env`), PyCharm's imported automatically; a tab per configuration with ANSI colours, progress bars and input; run markers in the gutter; Run with Coverage | `Shift+F10`, `Ctrl+Shift+F10`, `Alt+Shift+F10`, `Ctrl+F5`, `Ctrl+F2`, `Ctrl+Alt+F6` |
 | | Execute selection in the Python Console | `Alt+Shift+E` |
 | | Plots tool window for matplotlib figures | |
-| Debug | debugpy: breakpoints (conditions, hit counts, log messages, temporary), View Breakpoints, stepping incl. Smart Step Into, frames, variables, watches, evaluate, exception breakpoints, attach | `Shift+F9`, `Ctrl+F8`, `Ctrl+Shift+F8`, `F7`/`F8`/`Shift+F8`, `Shift+F7`, `F9`, `Alt+F9`, `Alt+F8`, `Ctrl+Alt+F8`, `Alt+F10`, `Ctrl+Alt+F5` |
+| Debug | debugpy: breakpoints (conditions, hit counts, log messages, temporary), View Breakpoints, stepping incl. Smart Step Into, frames, variables, watches, evaluate, exception breakpoints, attach; JavaScript with Node.js (Run › Node.js Interpreter… chooses which) | `Shift+F9`, `Ctrl+F8`, `Ctrl+Shift+F8`, `F7`/`F8`/`Shift+F8`, `Shift+F7`, `F9`, `Alt+F9`, `Alt+F8`, `Ctrl+Alt+F8`, `Alt+F10`, `Ctrl+Alt+F5` |
 | Tests | pytest tree with rerun failed, run selected, jump to failure | Run menu, project tree |
-| Terminal | ConPTY terminal (PowerShell), tabs, the project's venv activated, CJK input; Python Console | `Alt+F12`, `Ctrl+Shift+T` |
+| Terminal | ConPTY terminal (PowerShell, or Command Prompt, Git Bash, WSL… for the default or one tab), tabs, the project's venv activated, CJK input; Python Console | `Alt+F12`, `Ctrl+Shift+T` |
 | Python | Related Python symbols and method hierarchy | `Ctrl+Alt+Home`, `Ctrl+Shift+H` |
 | Project and Git | Additional project roots, source and test folders, exclusions, Git changelists and hunk staging | `Ctrl+Alt+Shift+S`, `Alt+Shift+M`, `Ctrl+Space` |
-| Git | Gutter change markers, Commit tool window, Git Log with graph, VCS popup, push, update, branches, rollback, blame, history, stash, cherry-pick, reset, clone, side-by-side diff | `Ctrl+K`, `Alt+9`, ``Alt+` ``, `Ctrl+Shift+K`, `Ctrl+T`, `` Ctrl+Shift+` ``, `Ctrl+Alt+A`, `Ctrl+Alt+Z` |
-| Project | Welcome screen, New Project (with `.venv` and `git init`), project tree with new/rename/delete (Recycle Bin), excluded folders, `.gitignore`, open in terminal or Explorer; per-project sessions; projects in this or a new window | `Alt+1`, `Alt+0`, `Alt+7`, `Alt+2`, `Ctrl+Shift+F12`, `F12`, `Shift+F12`, `Ctrl+Alt+]` / `[` |
-| Python | Interpreter per project, create `.venv`, install / upgrade / remove packages (pip or uv); when no Python is found, download one (uv, winget or the python.org installer checked against a pinned SHA-256, per user, no admin rights) | Settings › Python Interpreter |
+| Git | Gutter change markers, Commit tool window, Git Log with graph, VCS popup, push, update, branches, rollback, blame, history, stash, cherry-pick, reset, clone, side-by-side diff; pushing a new branch asks which remote | `Ctrl+K`, `Alt+9`, ``Alt+` ``, `Ctrl+Shift+K`, `Ctrl+T`, `` Ctrl+Shift+` ``, `Ctrl+Alt+A`, `Ctrl+Alt+Z` |
+| Project | Welcome screen, New Project (`.venv` made with venv, uv, virtualenv or conda, and `git init`), project tree with new/rename/delete (Recycle Bin), excluded folders, `.gitignore`, open in terminal or Explorer; per-project sessions; projects in this or a new window | `Alt+1`, `Alt+0`, `Alt+7`, `Alt+2`, `Ctrl+Shift+F12`, `F12`, `Shift+F12`, `Ctrl+Alt+]` / `[` |
+| Python | Interpreter per project, create `.venv`, install / upgrade / remove packages (pip or uv, automatic or chosen); when no Python is found, download one (uv, winget or the python.org installer checked against a pinned SHA-256, per user, no admin rights) | Settings › Python Interpreter |
 | Notebooks | Create or open nbformat 4 notebooks, edit code and Markdown, run one or all cells in a persistent Python kernel, inspect text, PNG and static HTML output such as DataFrames, answer `input()` prompts, use ipywidgets (sliders, dropdowns, buttons…) drawn as native controls | File › New Jupyter Notebook, `Ctrl+Enter`, `Shift+Enter` |
-| Database | SQLite or PostgreSQL, independent query tabs, schema and row previews, CSV export, entity-relationship diagram. Writes need explicit confirmation | Tools › Database, Settings › Database, `Ctrl+Enter` |
-| Services and Docker | Running configurations; Docker containers grouped by Compose project (start, stop, restart, logs), Compose Up / Down, images, volumes and networks | `Alt+8` |
-| Diagrams and views | UML class and module import diagrams, Endpoints (Flask, FastAPI, Django routes), Charts for CSV, JSONPath, cProfile profiler and benchmarks | `Ctrl+Alt+Shift+U`, View › Endpoints, Tools, Run › Profile |
+| Database | SQLite, PostgreSQL or MySQL / MariaDB, independent query tabs, schema and row previews, CSV export, entity-relationship diagram. Writes need explicit confirmation | Tools › Database, Settings › Database, `Ctrl+Enter` |
+| Services and Docker | Running configurations; Docker or Podman containers grouped by Compose project (start, stop, restart, logs), Compose Up / Down, images, volumes and networks | `Alt+8` |
+| Diagrams and views | UML class and module import diagrams, Endpoints (Flask, FastAPI, Django routes), Charts for CSV, JSONPath, profiler (cProfile, yappi or pyinstrument) and benchmarks | `Ctrl+Alt+Shift+U`, View › Endpoints, Tools, Run › Profile |
 | Tasks | Contexts of open files, Open Task from Jira, YouTrack, GitHub (`gh`) or GitLab (`glab`) with time tracking per task | `Alt+Shift+N`, `Alt+Shift+S` / `L` / `X` |
 | Remote | SSH and Docker interpreters, Remote Hosts (browse, transfer, run), Deployment with upload on save, Remote Development: open an SSH project as a synchronised local mirror with a remote terminal and the Python language server running on the host | Tools › Remote Hosts, Tools › Deployment, Tools › Remote Development |
 | Code With Me | Share the current tab on the LAN; guests join with an invitation and edit live. Encrypted with AES-256-GCM | Tools › Code With Me |
-| AI | AI Assistant chat with Claude about the current file, Agent mode where Claude reads, searches and edits project files with your approval of every change, Complete Line with AI, a local MCP server for AI clients such as Claude Code | Tools › AI Assistant, `Alt+Shift+\`, Tools › MCP Server |
+| AI | AI Assistant chat about the current file with the Claude API or a local CLI you are signed in to (`claude -p`, `codex exec`, `gemini -p`, `agy -p` or your own command), Agent mode where Claude reads, searches and edits project files with your approval of every change, Complete Line with AI, a local MCP server for AI clients such as Claude Code | Tools › AI Assistant, `Alt+Shift+\`, Tools › MCP Server |
 | Offline completion | Complete Line Locally learns from the project's own code (n-gram model, about 25 MB at most); Complete Line with Local Model uses your own Ollama, llama.cpp or LM Studio server on this computer | `Ctrl+Alt+\`, `Ctrl+Alt+Shift+\`, Tools › Configure Local Model |
 | Images and media | Images (PNG, JPEG, GIF, WebP, TIFF, SVG…) open in a viewer tab with zoom; audio and video (MP3, WAV, FLAC, MP4, MKV, WebM…) play in a separate player that starts only when needed | Open the file |
 | Learning | Five interactive lessons that advance when you perform each step | Help › Learn IDE Features |
 | Compare | File and folder comparisons in the background, stage text hunks in working diffs, preview and confirm individual or batch copies | File › Compare Files / Compare Folders |
 | Markdown | Live preview: editor only, split or preview only | buttons at the tab's top right |
-| Settings sync | Export and import settings as one JSON file, keep them in a Git repository (Settings Repository), or sync them automatically every ten minutes like JetBrains Settings Sync | File › Manage IDE Settings |
+| Settings sync | Export and import settings as one JSON file, keep them in a Git repository (Settings Repository), or sync them automatically every ten minutes like JetBrains Settings Sync; changes to programs the editor runs are confirmed first | File › Manage IDE Settings |
 | Performance scripts | Time scripted steps (open, type, run actions, wait for background work) in the real window and see each step's duration and memory | Help › Run Performance Script |
 | Appearance | UI themes (Feather default, Islands Dark, Dark, Darcula, High Contrast, Islands Light, Light, Paper, sync with OS), editor colour schemes (PyCharm's built-ins, Monokai, GitHub, Solarized; `.icls` import), Fusion or Windows 11 style, UI scale, fonts, zoom; every size follows the UI font | `Alt+Shift+.` / `Alt+Shift+,` (editor), `Alt+Shift+=` / `-` / `0` (IDE), ``Ctrl+` ``, `Ctrl+Alt+S` |
 | Languages | English, 繁體中文, 简体中文, 日本語 built in; plugins add more | Settings › General |
@@ -134,11 +134,13 @@ Files keep their encoding, BOM and line endings when saved, and are written atom
 - Optional: Qt WebEngine for the same Qt version (`aqt install-qt ... -m qtwebengine qtwebchannel qtpositioning`)
   builds `JEditorWidgets`, the window for notebook widgets with their own JavaScript such as bqplot; `qtmultimedia`
   builds `JEditorMedia`, the audio and video player; `qtimageformats` adds WebP, TIFF, TGA and ICNS images.
-- Optional programs on `PATH`: the OpenSSH client for remote work, `docker` for the Docker page, `gh` or `glab` for
-  Open Task, and `curl.exe` (part of Windows) with `ant auth login` or `ANTHROPIC_API_KEY` for the AI features.
+- Optional programs on `PATH`: the OpenSSH client for remote work, `docker` or `podman` for the Docker page, `gh` or `glab`
+  for Open Task, `node` for JavaScript debugging, and for the AI features either `curl.exe` (part of Windows) with
+  `ant auth login` or `ANTHROPIC_API_KEY`, or a signed-in `claude`, `codex`, `gemini` or `agy` CLI.
 - Optional, in the project's interpreter: `debugpy` for debugging, `rope` for refactorings, `coverage`
   for Run with Coverage (the editor offers to install these three), `pytest` for the Tests window,
-  `matplotlib` for the Plots window; `ruff` in the venv or on `PATH` for live PEP 8 and similar checks;
+  `matplotlib` for the Plots window, `PyMySQL` for MySQL, `yappi` or `pyinstrument` for those profilers,
+  `black`, `autopep8` or `yapf` when chosen as the formatter; `ruff` in the venv or on `PATH` for live PEP 8 and similar checks;
   `git` on `PATH` for Git.
 
 ## Build
@@ -195,9 +197,20 @@ User plugins (`plugins\`), colour schemes (`colors\`) and `snippets.json` live i
 | `lsp/<language id>` | Language-server command for a language, e.g. `lsp/python=pylsp`. Split by quoting rules, never through a shell. |
 | `keymap/<Action>` | Shortcuts for a menu action, e.g. `keymap/DeleteLine=Ctrl+Y`; empty unbinds it |
 | `run/interpreter` | Default Python when a project has none of its own |
-| `terminal/shell` | Terminal command, e.g. `cmd.exe` (default: `pwsh.exe -NoLogo`, else `powershell.exe -NoLogo`) |
+| `terminal/shell` | Default terminal command, chosen from the detected shells in Settings › Run and Terminal or typed, e.g. `cmd.exe` (default: `pwsh.exe -NoLogo`, else `powershell.exe -NoLogo`) |
+| `format/<language id>` | Formatter: empty (automatic), `server`, `ruff`, `black`, `autopep8`, `yapf` or `plugin:<id>` |
+| `python/packageManager` | `pip` or `uv`; empty chooses automatically |
+| `newProject/environmentTool` | `auto`, `venv`, `uv`, `virtualenv` or `conda`, for New Project and Create .venv |
+| `assistant/backend`, `assistant/command/<id>` | The AI Assistant's backend (`api`, `claude`, `codex`, `gemini`, `agy`, `custom`) and an edited command line per tool |
+| `docker/engine` | `auto`, `docker` or `podman` |
+| `profile/profiler` | The profiler for Run › Profile: cProfile, yappi (wall or CPU clock) or pyinstrument |
+| `debug/nodeExecutable` | The Node.js for JavaScript debugging; empty uses `node` from `PATH` outside the project |
+| `todo/words`, `todo/caseSensitive` | The words the TODO window looks for |
 | `ui/language` | `en`, `zh_TW`, `zh_CN`, `ja` or a plugin's locale; empty follows the system |
 | `appearance/*`, `editor/*` | Theme, colour scheme, style, UI scale, fonts, tab limit, auto-save |
+
+Imported or synchronised settings never change a program the editor runs (`lsp/*`, `linter/*`, `vcs/gitExecutable`,
+`terminal/shell`, `debug/nodeExecutable`) without asking first.
 
 | Environment variable | Meaning |
 | --- | --- |

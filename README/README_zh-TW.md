@@ -63,7 +63,7 @@ Windows 發行版現已內建 **ty**，並為 JSON、JSONC、Markdown 內建 **J
 | | 文字工具：大小寫、合併行、排序、移除重複行、移除行尾空白、命名風格、Base64／URL／HTML／JSON、進位制、依分隔符號對齊、統計資訊 | `Ctrl+Shift+U`、`Ctrl+Shift+J`、編輯 › 文字 |
 | | 從歷史記錄貼上、貼上時縮排至游標位置、巨集、書籤（編號與助憶鍵）、本機歷程記錄、草稿檔案 | `Ctrl+Shift+V`、`F11`、`Shift+F11`、`Ctrl+F11`、`Ctrl+Shift+0-9`、`Ctrl+Alt+Shift+Insert` |
 | | 編碼（UTF-8/16、Big5、GB18030、Shift_JIS…）、換行符號、自動換行、失去焦點時自動儲存、外部變更時重新載入 | 「檔案」選單、狀態列 |
-| 程式碼智慧（LSP） | 補全、快速文件、前往宣告、尋找使用處、重新命名、重新格式化程式碼（伺服器、ruff 或內建 JSON） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
+| 程式碼智慧（LSP） | 補全、快速文件、前往宣告、尋找使用處、重新命名、重新格式化程式碼（伺服器、ruff、black、autopep8、yapf、外掛格式化工具或內建 JSON） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
 | | 快速修正與 Python 意圖動作（含函式型別標註與匯入別名）、參數資訊、醒目提示使用處、型別資訊、快速定義、語言伺服器與選用的 Ruff 即時診斷、下一個／上一個錯誤 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
 | 重構 | 重新命名、變更簽章、移動、複製、安全刪除、擷取方法、引入變數／常數／欄位／參數、內嵌（rope）、同檔案內上移或下移方法、將方法轉成函式、模組與單檔套件互轉、最佳化匯入、產生（覆寫／實作方法）、檢查程式碼 | `Shift+F6`、`Ctrl+F6`、`F6`、`F5`、`Alt+Delete`、`Ctrl+Alt+M/V/C/F/P/N`、`Ctrl+Alt+O`、`Alt+Insert`、`Alt+Shift+I` |
 | 導覽 | 隨處搜尋、前往檔案／類別／符號／實作／型別宣告／父類別方法／測試、檔案結構、最近的檔案與位置、切換器、尋找動作、前往行、呼叫階層 | Double `Shift`、`Ctrl+Shift+N`、`Ctrl+N`、`Ctrl+Alt+Shift+N`、`Ctrl+Alt+B`、`Ctrl+Shift+B`、`Ctrl+U`、`Ctrl+Shift+T`、`Ctrl+F12`、`Ctrl+E`、`Ctrl+Shift+E`、`Ctrl+Tab`、`Ctrl+Shift+A`、`Ctrl+G`、`Ctrl+Alt+H` |
@@ -72,27 +72,27 @@ Windows 發行版現已內建 **ty**，並為 JSON、JSONC、Markdown 內建 **J
 | 執行 | 執行組態（指令碼、模組、pytest、unittest、doctest、tox、Sphinx、Twisted Trial、Nose、指定直譯器的 Shell 指令碼；參數、環境變數、`.env`），自動匯入 PyCharm 的組態；每個組態一個分頁，支援 ANSI 色彩、進度列與輸入；裝訂邊執行標記；以涵蓋範圍執行 | `Shift+F10`、`Ctrl+Shift+F10`、`Alt+Shift+F10`、`Ctrl+F5`、`Ctrl+F2`、`Ctrl+Alt+F6` |
 | | 在 Python 主控台中執行選取範圍 | `Alt+Shift+E` |
 | | 顯示 matplotlib 圖表的「圖表」工具視窗 | |
-| 偵錯 | debugpy：中斷點（條件、命中次數、記錄訊息、暫時中斷點）、檢視中斷點、逐步執行（含智慧逐步執行）、堆疊框架、變數、監看式、評估運算式、例外狀況中斷點、附加至 debugpy | `Shift+F9`、`Ctrl+F8`、`Ctrl+Shift+F8`、`F7`/`F8`/`Shift+F8`、`Shift+F7`、`F9`、`Alt+F9`、`Alt+F8`、`Ctrl+Alt+F8`、`Alt+F10`、`Ctrl+Alt+F5` |
+| 偵錯 | debugpy：中斷點（條件、命中次數、記錄訊息、暫時中斷點）、檢視中斷點、逐步執行（含智慧逐步執行）、堆疊框架、變數、監看式、評估運算式、例外狀況中斷點、附加至 debugpy；以 Node.js 偵錯 JavaScript（「執行 › Node.js 直譯器…」選擇使用哪一個） | `Shift+F9`、`Ctrl+F8`、`Ctrl+Shift+F8`、`F7`/`F8`/`Shift+F8`、`Shift+F7`、`F9`、`Alt+F9`、`Alt+F8`、`Ctrl+Alt+F8`、`Alt+F10`、`Ctrl+Alt+F5` |
 | 測試 | pytest 樹狀檢視：重新執行失敗的測試、執行選取項目、跳至失敗處 | 「執行」選單、專案樹 |
-| 終端機 | ConPTY 終端機（PowerShell）、分頁、自動啟用專案的 venv、中日韓文字輸入；Python 主控台 | `Alt+F12`、`Ctrl+Shift+T` |
+| 終端機 | ConPTY 終端機（PowerShell，或命令提示字元、Git Bash、WSL… 可設為預設或只開一個分頁）、分頁、自動啟用專案的 venv、中日韓文字輸入；Python 主控台 | `Alt+F12`、`Ctrl+Shift+T` |
 | Python | 相關 Python 符號與方法階層 | `Ctrl+Alt+Home`, `Ctrl+Shift+H` |
 | 專案與 Git | 額外的專案根目錄、來源與測試資料夾、排除規則、Git 變更清單和分段暫存 | `Ctrl+Alt+Shift+S`, `Alt+Shift+M`, `Ctrl+Space` |
-| Git | 裝訂邊變更標記、提交工具視窗、含線圖的 Git 記錄、VCS 操作快顯視窗、推送、更新專案、分支、還原、Git Blame 標註、歷史記錄、暫存、揀選、重設、從版本控制取得（clone）、並排差異 | `Ctrl+K`、`Alt+9`、``Alt+` ``、`Ctrl+Shift+K`、`Ctrl+T`、`` Ctrl+Shift+` ``、`Ctrl+Alt+A`、`Ctrl+Alt+Z` |
-| 專案 | 歡迎畫面、新增專案（含 `.venv` 與 `git init`）、專案樹：新增／重新命名／刪除（移至資源回收筒）、排除的目錄、`.gitignore`、在終端機或檔案總管中開啟；每個專案各自的工作階段；在此視窗或新視窗開啟專案 | `Alt+1`、`Alt+0`、`Alt+7`、`Alt+2`、`Ctrl+Shift+F12`、`F12`、`Shift+F12`、`Ctrl+Alt+]` / `[` |
-| Python | 每個專案各自的直譯器、建立 `.venv`、安裝／升級／解除安裝套件（pip 或 uv）；找不到 Python 時可選版本下載（uv、winget，或比對固定 SHA-256 的 python.org 安裝程式；只裝給目前使用者，不需系統管理員權限） | 設定 › Python 直譯器 |
+| Git | 裝訂邊變更標記、提交工具視窗、含線圖的 Git 記錄、VCS 操作快顯視窗、推送、更新專案、分支、還原、Git Blame 標註、歷史記錄、暫存、揀選、重設、從版本控制取得（clone）、並排差異；推送新分支時詢問要推到哪個遠端 | `Ctrl+K`、`Alt+9`、``Alt+` ``、`Ctrl+Shift+K`、`Ctrl+T`、`` Ctrl+Shift+` ``、`Ctrl+Alt+A`、`Ctrl+Alt+Z` |
+| 專案 | 歡迎畫面、新增專案（`.venv` 可用 venv、uv、virtualenv 或 conda 建立，並執行 `git init`）、專案樹：新增／重新命名／刪除（移至資源回收筒）、排除的目錄、`.gitignore`、在終端機或檔案總管中開啟；每個專案各自的工作階段；在此視窗或新視窗開啟專案 | `Alt+1`、`Alt+0`、`Alt+7`、`Alt+2`、`Ctrl+Shift+F12`、`F12`、`Shift+F12`、`Ctrl+Alt+]` / `[` |
+| Python | 每個專案各自的直譯器、建立 `.venv`、安裝／升級／解除安裝套件（pip 或 uv，自動或自選）；找不到 Python 時可選版本下載（uv、winget，或比對固定 SHA-256 的 python.org 安裝程式；只裝給目前使用者，不需系統管理員權限） | 設定 › Python 直譯器 |
 | Markdown | 即時預覽：僅編輯器、分割或僅預覽 | 分頁右上角的按鈕 |
 | Notebook | 建立或開啟 nbformat 4 筆記本、編輯程式碼與 Markdown 儲存格、在常駐的 Python 核心執行單一或全部儲存格；顯示文字、PNG 與 DataFrame 等靜態 HTML 輸出，儲存格的 `input()` 會跳出輸入框；ipywidgets（滑桿、下拉選單、按鈕…）以原生控制項顯示 | 檔案 › 新增 Jupyter 筆記本、`Ctrl+Enter`、`Shift+Enter` |
-| 資料庫 | SQLite 或 PostgreSQL、獨立的查詢分頁、結構與資料預覽、匯出 CSV、實體關聯圖；寫入前一律確認 | 工具 › 資料庫、`Ctrl+Enter` |
-| 服務與 Docker | 執行中的組態；Docker 容器依 Compose 專案分組（啟動、停止、重新啟動、記錄）、Compose Up／Down、映像、磁碟區與網路 | `Alt+8` |
-| 圖表與檢視 | UML 類別圖與模組匯入圖、Endpoints（Flask、FastAPI、Django 路由）、CSV 圖表、JSONPath、cProfile 效能分析與基準測試 | `Ctrl+Alt+Shift+U`、檢視 › 端點、工具、執行 › 分析效能 |
+| 資料庫 | SQLite、PostgreSQL 或 MySQL／MariaDB、獨立的查詢分頁、結構與資料預覽、匯出 CSV、實體關聯圖；寫入前一律確認 | 工具 › 資料庫、`Ctrl+Enter` |
+| 服務與 Docker | 執行中的組態；Docker 或 Podman 容器依 Compose 專案分組（啟動、停止、重新啟動、記錄）、Compose Up／Down、映像、磁碟區與網路 | `Alt+8` |
+| 圖表與檢視 | UML 類別圖與模組匯入圖、Endpoints（Flask、FastAPI、Django 路由）、CSV 圖表、JSONPath、效能分析（cProfile、yappi 或 pyinstrument）與基準測試 | `Ctrl+Alt+Shift+U`、檢視 › 端點、工具、執行 › 分析效能 |
 | 工作 | 開啟檔案的情境、從 Jira、YouTrack、GitHub（`gh`）或 GitLab（`glab`）開啟工作並依工作累計時間 | `Alt+Shift+N`、`Alt+Shift+S` / `L` / `X` |
 | 遠端 | SSH 與 Docker 直譯器、遠端主機（瀏覽、傳輸、執行）、儲存時自動上傳的部署、遠端開發：把 SSH 主機上的專案鏡像到本機開啟並同步，附遠端終端機，Python 語言伺服器在主機上執行 | 工具 › 遠端主機、工具 › 部署、工具 › 遠端開發 |
 | Code With Me | 在區網分享目前的分頁，對方用邀請碼加入即時共同編輯；以 AES-256-GCM 加密 | 工具 › Code With Me |
-| AI | 與 Claude 討論目前檔案的 AI 助理、代理模式（Claude 讀取、搜尋並修改專案檔案，每項修改都要你核准）、以 AI 補完這一行、給 Claude Code 等 AI 用戶端用的本機 MCP 伺服器 | 工具 › AI 助理、`Alt+Shift+\`、工具 › MCP 伺服器 |
+| AI | 用 Claude API 或你已登入的本機 CLI（`claude -p`、`codex exec`、`gemini -p`、`agy -p` 或自訂指令）討論目前檔案的 AI 助理、代理模式（Claude 讀取、搜尋並修改專案檔案，每項修改都要你核准）、以 AI 補完這一行、給 Claude Code 等 AI 用戶端用的本機 MCP 伺服器 | 工具 › AI 助理、`Alt+Shift+\`、工具 › MCP 伺服器 |
 | 離線補全 | 在本機補完這一行：從專案自己的程式碼學習（n-gram 模型，最多約 25 MB）；以本機模型補完這一行：使用你自己在這台電腦執行的 Ollama、llama.cpp 或 LM Studio | `Ctrl+Alt+\`、`Ctrl+Alt+Shift+\`、工具 › 設定本機模型 |
 | 圖片與影音 | 圖片（PNG、JPEG、GIF、WebP、TIFF、SVG…）在分頁中檢視並可縮放；音訊與影片（MP3、WAV、FLAC、MP4、MKV、WebM…）在需要時才啟動的獨立播放器中播放 | 開啟檔案 |
 | 學習 | 五堂互動課程，實際做出每一步才會前進 | 說明 › 學習 IDE 功能 |
-| 設定同步 | 把設定匯出／匯入成一個 JSON 檔、放在 Git 倉庫（設定倉庫），或像 JetBrains Settings Sync 一樣每十分鐘自動同步 | 檔案 › 管理 IDE 設定 |
+| 設定同步 | 把設定匯出／匯入成一個 JSON 檔、放在 Git 倉庫（設定倉庫），或像 JetBrains Settings Sync 一樣每十分鐘自動同步；會改變編輯器要執行的程式時先詢問 | 檔案 › 管理 IDE 設定 |
 | 效能腳本 | 在真正的視窗執行腳本步驟（開檔、打字、執行動作、等背景工作），列出每一步的時間與記憶體 | 說明 › 執行效能腳本 |
 | 外觀 | 介面主題（預設 Feather，另有 Islands Dark、Dark、Darcula、High Contrast、Islands Light、Light、Paper、與作業系統同步）、編輯器配色（PyCharm 內建配色、Monokai、GitHub、Solarized；可匯入 `.icls`）、Fusion 或 Windows 11 元件樣式、介面縮放、字型、放大縮小；所有尺寸都跟著介面字型 | `Alt+Shift+.` / `Alt+Shift+,`（編輯器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |
 | 語言 | 內建 English、繁體中文、简体中文、日本語；外掛可再增加 | 設定 › 一般 |
@@ -109,10 +109,12 @@ Windows 發行版現已內建 **ty**，並為 JSON、JSONC、Markdown 內建 **J
 - 其他語言請到「設定 → 外掛 → 市集」安裝整合外掛，並將對應的伺服器加入 `PATH`。
   [外掛目錄](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins/blob/main/README_zh-TW.md)列出各項依賴。
   「設定 → 語言」手動指定的伺服器命令優先。
-- 選用、放在 `PATH` 的程式：遠端工作用 OpenSSH 用戶端、Docker 頁面用 `docker`、開啟工作用 `gh` 或 `glab`，
-  AI 功能用 Windows 內建的 `curl.exe` 搭配 `ant auth login` 或 `ANTHROPIC_API_KEY`。
+- 選用、放在 `PATH` 的程式：遠端工作用 OpenSSH 用戶端、Docker 頁面用 `docker` 或 `podman`、開啟工作用 `gh` 或 `glab`、
+  JavaScript 偵錯用 `node`；AI 功能用 Windows 內建的 `curl.exe` 搭配 `ant auth login` 或 `ANTHROPIC_API_KEY`，
+  或已登入的 `claude`、`codex`、`gemini`、`agy` CLI。
 - 選用，裝在專案的直譯器裡：偵錯用 `debugpy`、重構用 `rope`、「以涵蓋範圍執行」用 `coverage`（這三個
-  編輯器會提議安裝）、「測試」視窗用 `pytest`、「圖表」視窗用 `matplotlib`；即時 PEP 8 之類的檢查需要 venv 裡
+  編輯器會提議安裝）、「測試」視窗用 `pytest`、「圖表」視窗用 `matplotlib`、MySQL 用 `PyMySQL`、
+  對應的分析工具用 `yappi` 或 `pyinstrument`、選為格式化工具時用 `black`、`autopep8` 或 `yapf`；即時 PEP 8 之類的檢查需要 venv 裡
   或 `PATH` 上有 `ruff`；Git 功能需要 `PATH` 上有 `git`。
 
 ## 建置
@@ -161,9 +163,20 @@ $env:PYTHONPATH = "src"
 | `lsp/<language id>` | 某語言的語言伺服器命令，例如 `lsp/python=pylsp`。依引號規則拆分，絕不透過 shell 執行。 |
 | `keymap/<Action>` | 某個選單動作的快速鍵，例如 `keymap/DeleteLine=Ctrl+Y`；留空表示取消綁定 |
 | `run/interpreter` | 專案沒有自己的直譯器時，預設使用的 Python |
-| `terminal/shell` | 終端機命令，例如 `cmd.exe`（預設：`pwsh.exe -NoLogo`，沒有 pwsh 時用 `powershell.exe -NoLogo`） |
+| `terminal/shell` | 預設的終端機命令；可在「設定 › 執行與終端機」從偵測到的 Shell 選擇或自行輸入，例如 `cmd.exe`（預設：`pwsh.exe -NoLogo`，沒有 pwsh 時用 `powershell.exe -NoLogo`） |
+| `format/<language id>` | 格式化工具：留空（自動）、`server`、`ruff`、`black`、`autopep8`、`yapf` 或 `plugin:<id>` |
+| `python/packageManager` | `pip` 或 `uv`；留空自動選擇 |
+| `newProject/environmentTool` | `auto`、`venv`、`uv`、`virtualenv` 或 `conda`，新增專案與「建立 .venv」共用 |
+| `assistant/backend`、`assistant/command/<id>` | AI 助理的後端（`api`、`claude`、`codex`、`gemini`、`agy`、`custom`）與各工具修改過的命令列 |
+| `docker/engine` | `auto`、`docker` 或 `podman` |
+| `profile/profiler` | 「執行 › 分析效能」用的分析工具：cProfile、yappi（實際時間或 CPU 時間）或 pyinstrument |
+| `debug/nodeExecutable` | JavaScript 偵錯用的 Node.js；留空則用專案以外 `PATH` 上的 `node` |
+| `todo/words`、`todo/caseSensitive` | TODO 視窗要找的字詞 |
 | `ui/language` | `en`、`zh_TW`、`zh_CN`、`ja` 或外掛提供的語系；留空則與系統相同 |
 | `appearance/*`、`editor/*` | 主題、配色、元件樣式、介面縮放、字型、分頁上限、自動儲存 |
+
+匯入或同步的設定若會改變編輯器要執行的程式（`lsp/*`、`linter/*`、`vcs/gitExecutable`、`terminal/shell`、
+`debug/nodeExecutable`），一律先詢問。
 
 | 環境變數 | 意義 |
 | --- | --- |

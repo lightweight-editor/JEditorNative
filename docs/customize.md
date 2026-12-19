@@ -14,13 +14,13 @@ Open **Settings** with `Ctrl+Alt+S` (**File › Settings…**). The search box a
 | Editor | Line numbers, whitespace, indent guides, right margin, soft-wrap and other display options |
 | Code Style and Templates | Indentation per language, live templates, file templates |
 | Keymap | Every shortcut |
-| Python Interpreter | The project's interpreter, `.venv`, packages, Python download |
+| Python Interpreter | The project's interpreter, `.venv`, packages (package manager: Automatic, pip or uv), Python download |
 | Python Integrated Tools | Test runner, docstring format and similar tools |
-| Languages | The language server command per language |
-| Run and Terminal | Terminal shell, Plots window |
+| Languages | The language server command and the formatter per language (Python: ruff, black, autopep8, yapf) |
+| Run and Terminal | Terminal shell (detected shells or any command line), Plots window |
 | Version Control | Git options |
 | Remote Interpreters | SSH and Docker profiles (see [Remote work](remote.md)) |
-| Database | Database connections |
+| Database | SQLite, PostgreSQL and MySQL / MariaDB connections |
 | Plugins | Installed plugins and the marketplace |
 
 **File › Project Structure…** (`Ctrl+Alt+Shift+S`) adds content roots and marks source, test and excluded folders.
@@ -80,7 +80,16 @@ Everything is stored in `%APPDATA%\JEditorNative\JEditorNative.ini`. A few keys 
 | `lsp/<language id>` | Language server command, for example `lsp/python=pylsp`. Split by quoting rules, never through a shell. |
 | `keymap/<Action>` | Shortcuts for an action; empty unbinds it |
 | `run/interpreter` | Default Python when a project has none |
-| `terminal/shell` | Terminal command, for example `cmd.exe` |
+| `terminal/shell` | Default terminal command, for example `cmd.exe` |
+| `format/<language id>` | Formatter: empty (automatic), `server`, `ruff`, `black`, `autopep8`, `yapf` or `plugin:<id>` |
+| `python/packageManager` | `pip` or `uv`; empty chooses automatically |
+| `newProject/environmentTool` | `auto`, `venv`, `uv`, `virtualenv` or `conda` |
+| `assistant/backend` | The AI Assistant's backend: `api`, `claude`, `codex`, `gemini`, `agy` or `custom` |
+| `assistant/command/<id>` | An edited command line for that AI tool |
+| `docker/engine` | `auto`, `docker` or `podman` |
+| `profile/profiler` | The profiler for Run › Profile |
+| `debug/nodeExecutable` | The Node.js for JavaScript debugging; empty uses `node` from `PATH` |
+| `todo/words`, `todo/caseSensitive` | The words the TODO window looks for |
 | `ui/language` | `en`, `zh_TW`, `zh_CN`, `ja` or a plugin's locale; empty follows the system |
 | `mcp/port` | The MCP server's port (default 64342) |
 

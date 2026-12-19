@@ -63,7 +63,7 @@ Windows 发行版现已内置 **ty**，并为 JSON、JSONC、Markdown 内置 **J
 | | 文本工具：大小写、合并行、排序、移除重复行、去除尾随空格、命名风格、Base64／URL／HTML／JSON、数字进制、按分隔符对齐、统计 | `Ctrl+Shift+U`、`Ctrl+Shift+J`、编辑 › 文本 |
 | | 从历史记录粘贴、粘贴时缩进到插入符位置、宏、书签（编号与助记符）、本地历史记录、草稿文件 | `Ctrl+Shift+V`、`F11`、`Shift+F11`、`Ctrl+F11`、`Ctrl+Shift+0-9`、`Ctrl+Alt+Shift+Insert` |
 | | 编码（UTF-8/16、Big5、GB18030、Shift_JIS…）、行分隔符、软换行、失去焦点时自动保存、外部更改时重新加载 | “文件”菜单、状态栏 |
-| 代码智能（LSP） | 补全、快速文档、转到声明、查找用法、重命名、重新格式化代码（服务器、ruff 或内置 JSON） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
+| 代码智能（LSP） | 补全、快速文档、转到声明、查找用法、重命名、重新格式化代码（服务器、ruff、black、autopep8、yapf、插件格式化工具或内置 JSON） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
 | | 快速修复与 Python 意图操作（含函数类型注解和导入别名）、参数信息、突出显示用法、类型信息、快速定义、语言服务器与可选的 Ruff 实时诊断、下一个／上一个错误 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
 | 重构 | 重命名、更改签名、移动、复制、安全删除、提取方法、引入变量／常量／字段／形参、内联（rope）、同文件内上移或下移方法、将方法转换为函数、模块与单文件包互转、优化导入、生成（重写／实现方法）、检查代码 | `Shift+F6`、`Ctrl+F6`、`F6`、`F5`、`Alt+Delete`、`Ctrl+Alt+M/V/C/F/P/N`、`Ctrl+Alt+O`、`Alt+Insert`、`Alt+Shift+I` |
 | 导航 | 随处搜索、转到文件／类／符号／实现／类型声明／超方法／测试、文件结构、最近的文件与位置、切换器、查找操作、转到行、调用层次结构 | Double `Shift`、`Ctrl+Shift+N`、`Ctrl+N`、`Ctrl+Alt+Shift+N`、`Ctrl+Alt+B`、`Ctrl+Shift+B`、`Ctrl+U`、`Ctrl+Shift+T`、`Ctrl+F12`、`Ctrl+E`、`Ctrl+Shift+E`、`Ctrl+Tab`、`Ctrl+Shift+A`、`Ctrl+G`、`Ctrl+Alt+H` |
@@ -72,27 +72,27 @@ Windows 发行版现已内置 **ty**，并为 JSON、JSONC、Markdown 内置 **J
 | 运行 | 运行配置（脚本、模块、pytest、unittest、doctest、tox、Sphinx、Twisted Trial、Nose、指定解释器的 Shell 脚本；参数、环境变量、`.env`），自动导入 PyCharm 的配置；每个配置一个标签页，支持 ANSI 颜色、进度条与输入；边栏中的运行标记；使用覆盖率运行 | `Shift+F10`、`Ctrl+Shift+F10`、`Alt+Shift+F10`、`Ctrl+F5`、`Ctrl+F2`、`Ctrl+Alt+F6` |
 | | 在 Python 控制台中执行所选内容 | `Alt+Shift+E` |
 | | 显示 matplotlib 图形的“绘图”工具窗口 | |
-| 调试 | debugpy：断点（条件、命中次数、日志消息、临时断点）、查看断点、单步执行（含智能步入）、栈帧、变量、监视、计算表达式、异常断点、附加到 debugpy | `Shift+F9`、`Ctrl+F8`、`Ctrl+Shift+F8`、`F7`/`F8`/`Shift+F8`、`Shift+F7`、`F9`、`Alt+F9`、`Alt+F8`、`Ctrl+Alt+F8`、`Alt+F10`、`Ctrl+Alt+F5` |
+| 调试 | debugpy：断点（条件、命中次数、日志消息、临时断点）、查看断点、单步执行（含智能步入）、栈帧、变量、监视、计算表达式、异常断点、附加到 debugpy；用 Node.js 调试 JavaScript（“运行 › Node.js 解释器…”选择使用哪一个） | `Shift+F9`、`Ctrl+F8`、`Ctrl+Shift+F8`、`F7`/`F8`/`Shift+F8`、`Shift+F7`、`F9`、`Alt+F9`、`Alt+F8`、`Ctrl+Alt+F8`、`Alt+F10`、`Ctrl+Alt+F5` |
 | 测试 | pytest 树：重新运行失败的测试、运行所选、跳转到失败处 | “运行”菜单、项目树 |
-| 终端 | ConPTY 终端（PowerShell）、标签页、自动激活项目的 venv、中日韩文字输入；Python 控制台 | `Alt+F12`、`Ctrl+Shift+T` |
+| 终端 | ConPTY 终端（PowerShell，或命令提示符、Git Bash、WSL… 可设为默认或只开一个标签页）、标签页、自动激活项目的 venv、中日韩文字输入；Python 控制台 | `Alt+F12`、`Ctrl+Shift+T` |
 | Python | 相关 Python 符号和方法层次结构 | `Ctrl+Alt+Home`, `Ctrl+Shift+H` |
 | 项目和 Git | 附加项目根目录、源代码和测试文件夹、排除规则、Git 更改列表和分块暂存 | `Ctrl+Alt+Shift+S`, `Alt+Shift+M`, `Ctrl+Space` |
-| Git | 边栏更改标记、提交工具窗口、带图形的 Git 日志、VCS 操作弹出窗口、推送、更新项目、分支、回滚、Git Blame 注解、历史记录、储藏、优选、重置、从版本控制获取（克隆）、并排差异 | `Ctrl+K`、`Alt+9`、``Alt+` ``、`Ctrl+Shift+K`、`Ctrl+T`、`` Ctrl+Shift+` ``、`Ctrl+Alt+A`、`Ctrl+Alt+Z` |
-| 项目 | 欢迎屏幕、新建项目（含 `.venv` 与 `git init`）、项目树：新建／重命名／删除（移到回收站）、已排除的目录、`.gitignore`、在终端或资源管理器中打开；每个项目独立的会话；在此窗口或新窗口中打开项目 | `Alt+1`、`Alt+0`、`Alt+7`、`Alt+2`、`Ctrl+Shift+F12`、`F12`、`Shift+F12`、`Ctrl+Alt+]` / `[` |
-| Python | 每个项目独立的解释器、创建 `.venv`、安装／升级／卸载软件包（pip 或 uv）；找不到 Python 时可选择版本下载（uv、winget，或校验固定 SHA-256 的 python.org 安装程序；仅为当前用户安装，无需管理员权限） | 设置 › Python 解释器 |
+| Git | 边栏更改标记、提交工具窗口、带图形的 Git 日志、VCS 操作弹出窗口、推送、更新项目、分支、回滚、Git Blame 注解、历史记录、储藏、优选、重置、从版本控制获取（克隆）、并排差异；推送新分支时询问推送到哪个远程 | `Ctrl+K`、`Alt+9`、``Alt+` ``、`Ctrl+Shift+K`、`Ctrl+T`、`` Ctrl+Shift+` ``、`Ctrl+Alt+A`、`Ctrl+Alt+Z` |
+| 项目 | 欢迎屏幕、新建项目（`.venv` 可用 venv、uv、virtualenv 或 conda 创建，并执行 `git init`）、项目树：新建／重命名／删除（移到回收站）、已排除的目录、`.gitignore`、在终端或资源管理器中打开；每个项目独立的会话；在此窗口或新窗口中打开项目 | `Alt+1`、`Alt+0`、`Alt+7`、`Alt+2`、`Ctrl+Shift+F12`、`F12`、`Shift+F12`、`Ctrl+Alt+]` / `[` |
+| Python | 每个项目独立的解释器、创建 `.venv`、安装／升级／卸载软件包（pip 或 uv，自动或自选）；找不到 Python 时可选择版本下载（uv、winget，或校验固定 SHA-256 的 python.org 安装程序；仅为当前用户安装，无需管理员权限） | 设置 › Python 解释器 |
 | Markdown | 实时预览：仅编辑器、拆分或仅预览 | 标签页右上角的按钮 |
 | Notebook | 新建或打开 nbformat 4 笔记本、编辑代码与 Markdown 单元格、在常驻的 Python 内核中运行单个或全部单元格；显示文本、PNG 与 DataFrame 等静态 HTML 输出，单元格中的 `input()` 会弹出输入框；ipywidgets（滑块、下拉菜单、按钮…）以原生控件显示 | 文件 › 新建 Jupyter 笔记本、`Ctrl+Enter`、`Shift+Enter` |
-| 数据库 | SQLite 或 PostgreSQL、独立的查询标签页、结构与数据预览、导出 CSV、实体关系图；写入前必须确认 | 工具 › 数据库、`Ctrl+Enter` |
-| 服务与 Docker | 运行中的配置；Docker 容器按 Compose 项目分组（启动、停止、重启、日志）、Compose Up／Down、镜像、卷与网络 | `Alt+8` |
-| 图表与视图 | UML 类图与模块导入图、Endpoints（Flask、FastAPI、Django 路由）、CSV 图表、JSONPath、cProfile 性能分析与基准测试 | `Ctrl+Alt+Shift+U`、视图 › 端点、工具、运行 › 分析性能 |
+| 数据库 | SQLite、PostgreSQL 或 MySQL／MariaDB、独立的查询标签页、结构与数据预览、导出 CSV、实体关系图；写入前必须确认 | 工具 › 数据库、`Ctrl+Enter` |
+| 服务与 Docker | 运行中的配置；Docker 或 Podman 容器按 Compose 项目分组（启动、停止、重启、日志）、Compose Up／Down、镜像、卷与网络 | `Alt+8` |
+| 图表与视图 | UML 类图与模块导入图、Endpoints（Flask、FastAPI、Django 路由）、CSV 图表、JSONPath、性能分析（cProfile、yappi 或 pyinstrument）与基准测试 | `Ctrl+Alt+Shift+U`、视图 › 端点、工具、运行 › 分析性能 |
 | 任务 | 打开文件的上下文、从 Jira、YouTrack、GitHub（`gh`）或 GitLab（`glab`）打开任务并按任务累计时间 | `Alt+Shift+N`、`Alt+Shift+S` / `L` / `X` |
 | 远程 | SSH 与 Docker 解释器、远程主机（浏览、传输、运行）、保存时自动上传的部署、远程开发：把 SSH 主机上的项目镜像到本地打开并同步，附远程终端，Python 语言服务器在主机上运行 | 工具 › 远程主机、工具 › 部署、工具 › 远程开发 |
 | Code With Me | 在局域网共享当前标签页，对方用邀请码加入实时协同编辑；以 AES-256-GCM 加密 | 工具 › Code With Me |
-| AI | 与 Claude 讨论当前文件的 AI 助手、代理模式（Claude 读取、搜索并修改项目文件，每项修改都需你批准）、用 AI 补全当前行、供 Claude Code 等 AI 客户端使用的本地 MCP 服务器 | 工具 › AI 助手、`Alt+Shift+\`、工具 › MCP 服务器 |
+| AI | 用 Claude API 或你已登录的本地 CLI（`claude -p`、`codex exec`、`gemini -p`、`agy -p` 或自定义命令）讨论当前文件的 AI 助手、代理模式（Claude 读取、搜索并修改项目文件，每项修改都需你批准）、用 AI 补全当前行、供 Claude Code 等 AI 客户端使用的本地 MCP 服务器 | 工具 › AI 助手、`Alt+Shift+\`、工具 › MCP 服务器 |
 | 离线补全 | 在本地补全当前行：从项目自身代码学习（n-gram 模型，最多约 25 MB）；用本地模型补全当前行：使用你在本机运行的 Ollama、llama.cpp 或 LM Studio | `Ctrl+Alt+\`、`Ctrl+Alt+Shift+\`、工具 › 设置本地模型 |
 | 图片与影音 | 图片（PNG、JPEG、GIF、WebP、TIFF、SVG…）在标签页中查看并可缩放；音频与视频（MP3、WAV、FLAC、MP4、MKV、WebM…）在需要时才启动的独立播放器中播放 | 打开文件 |
 | 学习 | 五节交互式课程，实际完成每一步才会继续 | 帮助 › 学习 IDE 功能 |
-| 设置同步 | 把设置导出／导入为一个 JSON 文件、放在 Git 仓库（设置仓库），或像 JetBrains Settings Sync 一样每十分钟自动同步 | 文件 › 管理 IDE 设置 |
+| 设置同步 | 把设置导出／导入为一个 JSON 文件、放在 Git 仓库（设置仓库），或像 JetBrains Settings Sync 一样每十分钟自动同步；会改变编辑器要运行的程序时先询问 | 文件 › 管理 IDE 设置 |
 | 性能脚本 | 在真实窗口中执行脚本步骤（打开文件、输入、执行操作、等待后台任务），列出每一步的耗时与内存 | 帮助 › 运行性能脚本 |
 | 外观 | 界面主题（默认 Feather、Islands Dark，另有 Dark、Darcula、High Contrast、Islands Light、Light、Paper、与操作系统同步）、编辑器配色方案（PyCharm 内置方案、Monokai、GitHub、Solarized；可导入 `.icls`）、Fusion 或 Windows 11 控件样式、UI 缩放、字体、放大缩小；所有尺寸都跟随 UI 字体 | `Alt+Shift+.` / `Alt+Shift+,`（编辑器）、`Alt+Shift+=` / `-` / `0`（IDE）、``Ctrl+` ``、`Ctrl+Alt+S` |
 | 语言 | 内置 English、繁體中文、简体中文、日本語；插件可添加更多 | 设置 › 常规 |
@@ -109,10 +109,12 @@ Windows 发行版现已内置 **ty**，并为 JSON、JSONC、Markdown 内置 **J
 - 其他语言请到“设置 → 插件 → 市场”安装集成插件，并将相应的服务器加入 `PATH`。
   [插件目录](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins)列出了依赖项。
   “设置 → 语言”中手动指定的服务器命令优先。
-- 可选、位于 `PATH` 的程序：远程工作用 OpenSSH 客户端、Docker 页面用 `docker`、打开任务用 `gh` 或 `glab`，
-  AI 功能用 Windows 自带的 `curl.exe` 配合 `ant auth login` 或 `ANTHROPIC_API_KEY`。
+- 可选、位于 `PATH` 的程序：远程工作用 OpenSSH 客户端、Docker 页面用 `docker` 或 `podman`、打开任务用 `gh` 或 `glab`、
+  JavaScript 调试用 `node`；AI 功能用 Windows 自带的 `curl.exe` 配合 `ant auth login` 或 `ANTHROPIC_API_KEY`，
+  或已登录的 `claude`、`codex`、`gemini`、`agy` CLI。
 - 可选，安装在项目的解释器中：调试用 `debugpy`、重构用 `rope`、“使用覆盖率运行”用 `coverage`（编辑器会
-  提示安装这三个）、“测试”窗口用 `pytest`、“绘图”窗口用 `matplotlib`；实时 PEP 8 等检查需要 venv 中或
+  提示安装这三个）、“测试”窗口用 `pytest`、“绘图”窗口用 `matplotlib`、MySQL 用 `PyMySQL`、
+  对应的分析工具用 `yappi` 或 `pyinstrument`、选为格式化工具时用 `black`、`autopep8` 或 `yapf`；实时 PEP 8 等检查需要 venv 中或
   `PATH` 上有 `ruff`；Git 功能需要 `PATH` 上有 `git`。
 
 ## 构建
@@ -161,9 +163,20 @@ $env:PYTHONPATH = "src"
 | `lsp/<language id>` | 某语言的语言服务器命令，例如 `lsp/python=pylsp`。按引号规则拆分，绝不通过 shell 运行。 |
 | `keymap/<Action>` | 某个菜单操作的快捷键，例如 `keymap/DeleteLine=Ctrl+Y`；留空表示取消绑定 |
 | `run/interpreter` | 项目没有自己的解释器时默认使用的 Python |
-| `terminal/shell` | 终端命令，例如 `cmd.exe`（默认：`pwsh.exe -NoLogo`，缺少 pwsh 时使用 `powershell.exe -NoLogo`） |
+| `terminal/shell` | 默认的终端命令；可在“设置 › 运行和终端”从检测到的 Shell 选择或自行输入，例如 `cmd.exe`（默认：`pwsh.exe -NoLogo`，缺少 pwsh 时使用 `powershell.exe -NoLogo`） |
+| `format/<language id>` | 格式化工具：留空（自动）、`server`、`ruff`、`black`、`autopep8`、`yapf` 或 `plugin:<id>` |
+| `python/packageManager` | `pip` 或 `uv`；留空自动选择 |
+| `newProject/environmentTool` | `auto`、`venv`、`uv`、`virtualenv` 或 `conda`，新建项目与“创建 .venv”共用 |
+| `assistant/backend`、`assistant/command/<id>` | AI 助手的后端（`api`、`claude`、`codex`、`gemini`、`agy`、`custom`）与各工具修改过的命令行 |
+| `docker/engine` | `auto`、`docker` 或 `podman` |
+| `profile/profiler` | “运行 › 分析性能”使用的分析工具：cProfile、yappi（实际时间或 CPU 时间）或 pyinstrument |
+| `debug/nodeExecutable` | JavaScript 调试用的 Node.js；留空则使用项目以外 `PATH` 上的 `node` |
+| `todo/words`、`todo/caseSensitive` | TODO 窗口要查找的词 |
 | `ui/language` | `en`、`zh_TW`、`zh_CN`、`ja` 或插件提供的语言区域；留空则与系统相同 |
 | `appearance/*`、`editor/*` | 主题、配色方案、控件样式、UI 缩放、字体、标签页上限、自动保存 |
+
+导入或同步的设置若会改变编辑器要运行的程序（`lsp/*`、`linter/*`、`vcs/gitExecutable`、`terminal/shell`、
+`debug/nodeExecutable`），一律先询问。
 
 | 环境变量 | 含义 |
 | --- | --- |

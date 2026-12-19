@@ -15,13 +15,13 @@ nav_order: 12
 | 編輯器 | 行號、空白字元、縮排輔助線、右邊界、自動換行等顯示選項 |
 | 程式碼樣式與範本 | 各語言的縮排、即時範本、檔案範本 |
 | 按鍵對應 | 所有快捷鍵 |
-| Python 直譯器 | 專案的直譯器、`.venv`、套件、下載 Python |
+| Python 直譯器 | 專案的直譯器、`.venv`、套件（套件管理器：自動、pip 或 uv）、下載 Python |
 | Python 整合式工具 | 測試執行器、docstring 格式等工具 |
-| 語言 | 各語言的語言伺服器命令 |
-| 執行與終端機 | 終端機 Shell、繪圖視窗 |
+| 語言 | 各語言的語言伺服器命令與格式化工具（Python：ruff、black、autopep8、yapf） |
+| 執行與終端機 | 終端機 Shell（偵測到的 Shell 或任何命令列）、繪圖視窗 |
 | 版本控制 | Git 選項 |
 | 遠端直譯器 | SSH 與 Docker 設定檔（請參考[遠端工作](remote.md)） |
-| 資料庫 | 資料庫連線 |
+| 資料庫 | SQLite、PostgreSQL 與 MySQL／MariaDB 連線 |
 | 外掛 | 已安裝的外掛與市集 |
 
 **檔案 › 專案結構…**（`Ctrl+Alt+Shift+S`）可以新增內容根目錄，並標記原始碼、測試與排除的資料夾。
@@ -74,7 +74,16 @@ TextMate 語法與套件也可以在同一個頁面匯入。想撰寫自己的�
 | `lsp/<language id>` | 語言伺服器命令，例如 `lsp/python=pylsp`。依引號規則拆分參數，絕不經過 Shell。 |
 | `keymap/<Action>` | 某個動作的快捷鍵；留空即解除綁定 |
 | `run/interpreter` | 專案沒有指定時使用的預設 Python |
-| `terminal/shell` | 終端機命令，例如 `cmd.exe` |
+| `terminal/shell` | 預設的終端機命令，例如 `cmd.exe` |
+| `format/<language id>` | 格式化工具：留空（自動）、`server`、`ruff`、`black`、`autopep8`、`yapf` 或 `plugin:<id>` |
+| `python/packageManager` | `pip` 或 `uv`；留空自動選擇 |
+| `newProject/environmentTool` | `auto`、`venv`、`uv`、`virtualenv` 或 `conda` |
+| `assistant/backend` | AI 助理的後端：`api`、`claude`、`codex`、`gemini`、`agy` 或 `custom` |
+| `assistant/command/<id>` | 該 AI 工具修改過的命令列 |
+| `docker/engine` | `auto`、`docker` 或 `podman` |
+| `profile/profiler` | 「執行 › 分析效能」用的分析工具 |
+| `debug/nodeExecutable` | JavaScript 偵錯用的 Node.js；留空則用 `PATH` 上的 `node` |
+| `todo/words`、`todo/caseSensitive` | TODO 視窗要找的字詞 |
 | `ui/language` | `en`、`zh_TW`、`zh_CN`、`ja` 或外掛提供的語系；留空則跟隨系統 |
 | `mcp/port` | MCP 伺服器的連接埠（預設 64342） |
 
