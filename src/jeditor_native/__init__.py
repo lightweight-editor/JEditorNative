@@ -108,6 +108,45 @@ def main(argv: Sequence[str] | None = None) -> int:
     for folder in qt_library_dirs():
         _dll_directories.append(os.add_dll_directory(str(folder)))
     prepare_environment(os.environ)
-    from jeditor_native import _core  # noqa: PLC0415 - 環境備妥後才能載入 / loadable only once the environment is ready
+    return load_core().run(list(sys.argv if argv is None else argv))
 
-    return _core.run(list(sys.argv if argv is None else argv))
+
+def core_candidates(folder: Path) -> list[Path]:
+    """
+    套件資料夾裡的 C++ 模組檔，依這個 Python 接受的副檔名順序
+    The C++ module files in the package folder, in the order this Python accepts extension suffixes.
+
+    :param folder: 套件資料夾 / the package folder
+    :return: 存在的模組檔 / the module files that exist
+    """
+    import importlib.machinery  # noqa: PLC0415 - 只有後備路徑用得到 / only the fallback needs it
+
+    return [folder / f"_core{suffix}" for suffix in importlib.machinery.EXTENSION_SUFFIXES
+            if (folder / f"_core{suffix}").is_file()]
+
+
+def load_core():
+    """
+    載入 C++ 模組。macOS 的 .app 裡 Nuitka 不處理這個模組（以免 Qt 載入兩份），編譯過的套件也不會自己去找它，
+    所以一般匯入失敗時直接從套件資料夾載入
+    Load the C++ module. In the macOS .app Nuitka leaves it alone (so Qt is not loaded twice) and the compiled package
+    does not look for it, so when the normal import fails it is loaded straight from the package folder.
+
+    :return: ``jeditor_native._core``
+    :raises ImportError: 找不到模組時 / when the module cannot be found
+    """
+    try:
+        from jeditor_native import _core  # noqa: PLC0415 - 環境備妥後才能載入 / loadable only once the environment is ready
+    except ImportError:
+        import importlib.util  # noqa: PLC0415 - 只有後備路徑用得到 / only the fallback needs it
+
+        for candidate in core_candidates(Path(__file__).resolve().parent):
+            spec = importlib.util.spec_from_file_location("jeditor_native._core", candidate)
+            if spec is None or spec.loader is None:
+                continue
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = module
+            spec.loader.exec_module(module)
+            return module
+        raise
+    return _core

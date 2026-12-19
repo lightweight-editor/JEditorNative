@@ -67,3 +67,13 @@ def test_the_native_module_loads_on_the_stable_abi() -> None:
                             timeout=60, check=False)
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip().count(".") == 2
+
+
+def test_core_candidates_follow_the_extension_suffixes(tmp_path: Path) -> None:
+    import importlib.machinery  # noqa: PLC0415
+
+    suffix = importlib.machinery.EXTENSION_SUFFIXES[0]
+    (tmp_path / f"_core{suffix}").write_bytes(b"")
+    (tmp_path / "_core.txt").write_bytes(b"")
+    assert jeditor_native.core_candidates(tmp_path) == [tmp_path / f"_core{suffix}"]
+    assert jeditor_native.core_candidates(tmp_path / "missing") == []
