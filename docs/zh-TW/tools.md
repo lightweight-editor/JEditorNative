@@ -11,11 +11,11 @@ nav_order: 9
 - **終端機**（`Alt+F12`）會在專案資料夾中開啟 PowerShell，並已啟用專案的 venv。用 `Ctrl+Shift+T` 開啟更多分頁。
   支援中文、日文與韓文輸入，輸出中的檔案路徑都是連結。**設定 › 執行與終端機** 可從這台電腦找到的 Shell（PowerShell 7、Windows PowerShell、命令提示字元、Git Bash、WSL）
   或任何命令列選擇預設 Shell；**+** 旁的 **▾** 可用其他 Shell 開一個分頁。
-- **檢視 › Python 主控台** 會啟動專案的互動式直譯器。在編輯器中選取程式碼後按 `Alt+Shift+E`，就會把它送到主控台執行。
+- **檢視 › 工具視窗 › Python 主控台** 會啟動專案的互動式直譯器。在編輯器中選取程式碼後按 `Alt+Shift+E`，就會把它送到主控台執行。
 
 ## Jupyter 筆記本
 
-**檔案 › 新增 Jupyter 筆記本…** 會建立筆記本；開啟 `.ipynb` 檔案會顯示它的儲存格。離線也能編輯。
+**檔案 › 新增 › 新增 Jupyter 筆記本…** 會建立筆記本；開啟 `.ipynb` 檔案會顯示它的儲存格。離線也能編輯。
 
 - 用 `Ctrl+Enter` 執行儲存格，或用 `Shift+Enter` 執行後移到下一格。儲存格在專案直譯器的常駐核心中執行，需要
   `jupyter_client` 與 `ipykernel`。

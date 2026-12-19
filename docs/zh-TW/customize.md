@@ -31,7 +31,7 @@ nav_order: 12
 - 介面主題：Feather（預設）、Islands Dark、Dark、Darcula、High Contrast、Islands Light、Light、Paper，或
   **與作業系統同步**。
 - 編輯器配色：PyCharm 的內建配色、Monokai、GitHub、Solarized 等；可以從 **設定 › 外觀** 匯入 IntelliJ 的 `.icls` 檔案。
-  ``Ctrl+` ``（**檢視 › 快速切換配置…**）會開啟快顯視窗，讓你切換主題或配色。檔案格式請參考[配色](../color-schemes.md)。
+  ``Ctrl+` ``（**檢視 › 外觀 › 快速切換配置…**）會開啟快顯視窗，讓你切換主題或配色。檔案格式請參考[配色](../color-schemes.md)。
 - 字型、介面縮放與縮放比例：所有尺寸都跟隨介面字型。用 `Alt+Shift+=` / `Alt+Shift+-` 縮放 IDE。
 
 ## 按鍵對應

@@ -317,6 +317,7 @@ void MainWindow::createMenus() {
     addToolActions();
     addPyCharmExtras();
     createPluginCommands();
+    organizeMenus();
     applyKeymap();
 }
 

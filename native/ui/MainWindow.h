@@ -114,6 +114,8 @@ protected:
 private:
     void createDocks();
     void createMenus();
+    /// 把長選單的相關項目收進子選單（MainWindowMenuLayout.cpp）/ Gathers related items of long menus into submenus.
+    void organizeMenus();
     void createFileMenu();
     void createEditMenu();
     void createNavigateMenu();

@@ -33,10 +33,10 @@ separate commits, like in PyCharm. Toggle Amend changes the last commit instead.
 ## See what changed
 
 - Coloured bars in the gutter mark added, changed and deleted lines; click one to see or roll back the hunk.
-- **Git › Show Diff** compares with the last commit side by side; **Compare with Branch…** and
+- **Git › Current File › Show Diff** compares with the last commit side by side; **Compare with Branch…** and
   **Compare with Revision…** compare with others.
-- **Git › Annotate with Git Blame** shows who last changed each line.
-- **Git › Show History for Current File** lists the file's commits.
+- **Git › Current File › Annotate with Git Blame** shows who last changed each line.
+- **Git › Current File › Show History for Current File** lists the file's commits.
 
 ## Log and branches
 

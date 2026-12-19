@@ -32,7 +32,7 @@ open it in the right-hand split.
 | Go to implementation(s) | `Ctrl+Alt+B` |
 | Go to type declaration | `Ctrl+Shift+B` |
 | Go to super method | `Ctrl+U` |
-| Go to test / tested code | **Navigate › Go to Test** |
+| Go to test / tested code | **Navigate › Go To › Go to Test** |
 | Related symbol | `Ctrl+Alt+Home` |
 | Find usages | `Alt+F7` (usages popup `Ctrl+Alt+F7`, in file `Ctrl+F7`) |
 | Highlight usages in file | `Ctrl+Shift+F7` |
@@ -50,10 +50,10 @@ imports. Previews include unsaved edits.
 
 - **Structure** (`Alt+7`) shows the current file's classes, functions and fields, follows the caret and updates
   in the background as you type.
-- **View › Endpoints** lists Flask and FastAPI routes and Django `path` entries; double-click opens the handler.
+- **View › Tool Windows › Endpoints** lists Flask and FastAPI routes and Django `path` entries; double-click opens the handler.
 - **Tools › Show Diagram** (`Ctrl+Alt+Shift+U`) draws a UML class diagram of the current file or folder, or a
   module import diagram. Zoom and Save as PNG are on its toolbar.
-- **View › TODO** collects `TODO` and `FIXME` comments in the project. **Patterns…** in its toolbar sets your own
+- **View › Tool Windows › TODO** collects `TODO` and `FIXME` comments in the project. **Patterns…** in its toolbar sets your own
   words (one per line, optionally case sensitive).
 
 ## Find and replace
@@ -73,5 +73,5 @@ applied. Watch or cancel any background job by clicking the task count in the st
 
 ## Compare
 
-**File › Compare Files…** and **Compare Folders…** run in the background. Folder comparisons can copy files in
+**File › Compare › Compare Files…** and **Compare Folders…** run in the background. Folder comparisons can copy files in
 either direction after you confirm; they never delete files.

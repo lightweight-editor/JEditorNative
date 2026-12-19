@@ -324,6 +324,8 @@ add_library(jeditor_ui STATIC
     ui/ShareSession.cpp
     ui/AssistantPanel.cpp
     ui/MicroPythonPanel.cpp
+    ui/MenuLayout.cpp
+    ui/MainWindowMenuLayout.cpp
     ui/AiCompletion.cpp
     ui/ToolExport.cpp
     ui/MainWindowToolTabs.cpp

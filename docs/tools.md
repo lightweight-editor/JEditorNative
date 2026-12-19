@@ -12,12 +12,12 @@ nav_order: 9
   links. **Settings › Run and Terminal** sets the default shell from the shells found on this computer (PowerShell 7,
   Windows PowerShell, Command Prompt, Git Bash, WSL) or any command line; the **▾** beside **+** opens one tab with
   another shell.
-- **View › Python Console** starts an interactive interpreter of the project. Select code in the editor and press
+- **View › Tool Windows › Python Console** starts an interactive interpreter of the project. Select code in the editor and press
   `Alt+Shift+E` to send it there.
 
 ## Jupyter notebooks
 
-**File › New Jupyter Notebook…** creates one; opening an `.ipynb` file shows its cells. Editing works offline.
+**File › New › New Jupyter Notebook…** creates one; opening an `.ipynb` file shows its cells. Editing works offline.
 
 - Run a cell with `Ctrl+Enter`, or run it and move on with `Shift+Enter`. Cells run in a persistent kernel of the
   project's interpreter, which needs `jupyter_client` and `ipykernel`.

@@ -73,7 +73,7 @@ PascalCase, kebab-case, UPPER_SNAKE_CASE), Base64, URL, HTML and JSON escaping, 
 
 ## Safety nets
 
-- **Local History** (**Git › Show Local History…** or the project tree's context menu) keeps earlier versions of
+- **Local History** (**Git › Current File › Show Local History…** or the project tree's context menu) keeps earlier versions of
   every saved file, independent of Git, and can diff or restore them.
 - **Scratch files** (`Ctrl+Alt+Shift+Insert`) are throw-away files in any language, kept outside your project.
   **Tools › Scratch Files…** lists them.

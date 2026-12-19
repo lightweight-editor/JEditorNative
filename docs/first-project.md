@@ -19,7 +19,7 @@ The welcome screen appears when no project is open.
 - **Get from VCS…** clones a Git repository and opens it.
 - **Customize** sets the colour theme, font size, interface language and keymap before you start.
 
-Later, use **File › Open Folder…**, **File › Recent Projects…** or **File › New Project…**. Opening a file
+Later, use **File › Open Folder…**, **File › Recent Projects…** or **File › New › New Project…**. Opening a file
 also opens its project: the nearest folder above it with `.git`, `pyproject.toml`, `setup.py`, `setup.cfg`,
 `.venv`, `.idea` or `requirements.txt`. With no argument the editor restores the last session, including open
 tabs, carets, scroll positions and folds.

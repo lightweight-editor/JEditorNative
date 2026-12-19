@@ -12,7 +12,7 @@ nav_order: 14
   project's venv, for example `pip install basedpyright`.
 - Other languages: install the language's server plugin from **Settings › Plugins › Marketplace** and put the
   program it names on `PATH`, or set the command in **Settings › Languages**.
-- A server that crashed is not restarted automatically; use **Run › Restart Language Servers**. **View › Log**
+- A server that crashed is not restarted automatically; use **Run › Restart Language Servers**. **View › Tool Windows › Log**
   shows the servers' messages.
 
 ## Debugging does not start
@@ -61,4 +61,4 @@ Close other large tabs and reopen the file to edit it if there is room. The open
 ## Reset everything
 
 Close the editor and rename `%APPDATA%\JEditorNative` to keep a backup. The next start uses default settings.
-To report a problem, open an issue on GitHub with the steps and, if relevant, the contents of **View › Log**.
+To report a problem, open an issue on GitHub with the steps and, if relevant, the contents of **View › Tool Windows › Log**.

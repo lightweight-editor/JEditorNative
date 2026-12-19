@@ -23,14 +23,14 @@ Open **Settings** with `Ctrl+Alt+S` (**File › Settings…**). The search box a
 | Database | SQLite, PostgreSQL and MySQL / MariaDB connections |
 | Plugins | Installed plugins and the marketplace |
 
-**File › Project Structure…** (`Ctrl+Alt+Shift+S`) adds content roots and marks source, test and excluded folders.
+**View › Tool Windows › Project Structure…** (`Ctrl+Alt+Shift+S`) adds content roots and marks source, test and excluded folders.
 
 ## Themes and colours
 
 - UI themes: Feather (default), Islands Dark, Dark, Darcula, High Contrast, Islands Light, Light, Paper, or
   **sync with the operating system**.
 - Editor colour schemes: PyCharm's built-ins, Monokai, GitHub, Solarized and more; import an IntelliJ `.icls` file
-  from **Settings › Appearance**. ``Ctrl+` `` (**View › Quick Switch Scheme…**) changes the theme or colour scheme from a popup.
+  from **Settings › Appearance**. ``Ctrl+` `` (**View › Appearance › Quick Switch Scheme…**) changes the theme or colour scheme from a popup.
   See [Colour schemes](color-schemes.md) for the file format.
 - Fonts, UI scale and zoom: every size follows the UI font. Zoom the IDE with `Alt+Shift+=` / `Alt+Shift+-`.
 

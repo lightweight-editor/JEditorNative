@@ -40,8 +40,8 @@ lists every running configuration so you can stop them one by one.
 
 - **Run with Coverage** (toolbar or Run menu) colours covered, partly covered and missed lines in the gutter.
   **Show Code Coverage Data** (`Ctrl+Alt+F6`) switches between the last four results.
-- **Run › Profile** runs the program under a profiler and shows functions and call edges; **Benchmark…** times 2–10
-  separate runs. **Run › Profile With** picks cProfile (built in), yappi (wall clock or CPU time, all threads) or
+- **Run › Coverage and Profiling › Profile** runs the program under a profiler and shows functions and call edges; **Benchmark…** times 2–10
+  separate runs. **Run › Coverage and Profiling › Profile With** picks cProfile (built in), yappi (wall clock or CPU time, all threads) or
   pyinstrument (sampling, so the Calls column is hidden). If the chosen profiler is missing, the editor offers to
   install it or to use cProfile for this run.
 - Plots from matplotlib appear in the **Plots** tool window.
@@ -62,7 +62,7 @@ Debugging uses **debugpy** in the project's interpreter; the editor offers to in
 | Resume | `F9` |
 | Evaluate expression / quick evaluate | `Alt+F8` / `Ctrl+Alt+F8` |
 | Show execution point | `Alt+F10` |
-| Attach to a process / to debugpy | `Ctrl+Alt+F5` / **Run › Attach to debugpy…** |
+| Attach to a process / to debugpy | `Ctrl+Alt+F5` / **Run › Attach › Attach to debugpy…** |
 
 Right-click a breakpoint to add a condition, a hit count or a log message. The **Debug** window (`Alt+5`) shows
 frames, variables (with Set Value), watches and an evaluation line. **Run › Stop on Raised Exceptions** and
@@ -70,14 +70,14 @@ frames, variables (with Set Value), watches and an evaluation line. **Run › St
 
 ## Test
 
-- Click the run marker next to a test, or use **Run › Run Tests in Current File** / **Run All Tests in Project**.
+- Click the run marker next to a test, or use **View › Tool Windows › Tests › Run Tests in Current File** / **Run All Tests in Project**.
 - The **Tests** window (`Alt+Shift+8`) shows a tree of passed, failed and skipped tests with durations. Filter
   it, run the selected tests or **Rerun Failed**, rerun the last tests with `Alt+Shift+R`, and double-click a
   failure to open it.
-- **Navigate › Go to Test** jumps between a module and its tests.
+- **Navigate › Go To › Go to Test** jumps between a module and its tests.
 
 ## JavaScript
 
-**Run › Debug JavaScript with Node.js** and **Connect to Chrome…** debug JavaScript through the Chrome DevTools
-protocol, with breakpoints and stepping like Python. **Run › Node.js Interpreter…** chooses the Node.js that runs it;
+**Run › JavaScript › Debug JavaScript with Node.js** and **Connect to Chrome…** debug JavaScript through the Chrome DevTools
+protocol, with breakpoints and stepping like Python. **Run › JavaScript › Node.js Interpreter…** chooses the Node.js that runs it;
 leave it empty to use `node` from `PATH`, skipping folders inside the project.

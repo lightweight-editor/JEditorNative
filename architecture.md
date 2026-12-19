@@ -210,6 +210,12 @@ opens the REPL in a Terminal tab. The editor builds on Linux x64 and ARM64 (`lin
 helpers lose `.exe` and are found beside the module with `dladdr`, and batch-file handling is Windows only.
 `.github/workflows/linux.yml` builds and tests both architectures.
 
+**Menu layout.** Feature areas add their own menu items; `MainWindow::organizeMenus()` then applies one table
+(`ui/MainWindowMenuLayout.cpp`, helper `ui/MenuLayout`) that gathers related items into PyCharm-style submenus
+(Go To, Usages, Debugging Actions, Tool Windows…), matching translated texts so every interface language works, and
+tidies separators. Items may be gathered from another top-level menu (comments and live templates into Code).
+`test_menu_layout` fails when any menu level has more than 20 items. Find Action and the keymap walk submenus.
+
 **Tool choices and responsiveness.** New Project and Create .venv share `newProject/environmentTool`
 (automatic, venv, uv, virtualenv, conda/mamba; programs found on a worker, conda's version from the base
 interpreter); `Interpreter` also treats an environment root holding `python.exe` as a conda env (PATH gains
