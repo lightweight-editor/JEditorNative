@@ -81,7 +81,7 @@ private:
     QPointer<CodeEditor> commandView_;
     QTimer delay_;
     QFutureWatcher<EditorAnalysis> worker_;
-    std::stop_source cancel_;
+    StopSource cancel_;
     Stamp requested_{};
     EditorAnalysis result_;
 };

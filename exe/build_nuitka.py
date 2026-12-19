@@ -49,7 +49,7 @@ APP_BUNDLE = OUTPUT_DIR / f"{APP_NAME}.app"
 BUNDLE_ID = "io.github.lightweight-editor.jeditor-native"
 # Qt 6.10 支援的最低版本，和 CMakePresets.json 的 CMAKE_OSX_DEPLOYMENT_TARGET 相同
 # The oldest version Qt 6.10 supports, the same as CMAKE_OSX_DEPLOYMENT_TARGET in CMakePresets.json.
-MACOS_MIN_VERSION = "13.0"
+MACOS_MIN_VERSION = "15.0"
 MACOS_ICON = REPO_ROOT / "build-macos" / "JEditorNative.icns"
 if IS_MACOS:
     DIST_DIR = APP_BUNDLE / "Contents" / "MacOS"

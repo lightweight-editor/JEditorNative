@@ -35,7 +35,7 @@
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_PREFIX_PATH": "$env{JEDITOR_QT_DIR}",
         "CMAKE_OSX_ARCHITECTURES": "arm64",
-        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "15.0",
         "Python_EXECUTABLE": "${sourceDir}/.venv/bin/python"
       }
     }

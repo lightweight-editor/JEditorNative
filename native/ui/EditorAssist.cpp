@@ -204,7 +204,7 @@ void EditorAssist::start() {
         input.rules = HighlightRules::forLanguage(input.language);
     }
     phase_ = Phase::Running;
-    cancel_ = std::stop_source();
+    cancel_ = StopSource();
     worker_.setFuture(QtConcurrent::run(analyzeEditor, std::move(input), cancel_.get_token()));
 }
 

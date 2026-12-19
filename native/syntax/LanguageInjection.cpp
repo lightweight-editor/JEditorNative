@@ -160,7 +160,7 @@ std::shared_ptr<const HighlightRules> EmbeddedLanguages::rules(const QString& la
     return compiled_.value(language);
 }
 
-QList<HighlightSpan> EmbeddedLanguages::highlight(const QString& language, const QString& text, int limit, std::stop_token stop) {
+QList<HighlightSpan> EmbeddedLanguages::highlight(const QString& language, const QString& text, int limit, StopToken stop) {
     if (limit <= 0 || text.isEmpty() || language.isEmpty() || text.size() > EmbeddedCode::kMaxChars || stop.stop_requested()) {
         return {};
     }

@@ -17,7 +17,7 @@ constexpr int kMinFence = 3;
 
 class Scanner {
 public:
-    Scanner(const AnalysisSnapshot& input, std::stop_token stop) : input_(input), stop_(stop), languages_(input.languages) {}
+    Scanner(const AnalysisSnapshot& input, StopToken stop) : input_(input), stop_(stop), languages_(input.languages) {}
 
     EditorAnalysis scan() {
         if (input_.text.size() > AnalysisSnapshot::kMaxChars || stop_.stop_requested()) {
@@ -156,14 +156,14 @@ private:
     }
 
     const AnalysisSnapshot& input_;
-    std::stop_token stop_;
+    StopToken stop_;
     EmbeddedLanguages languages_;
     EditorAnalysis result_;
 };
 
 }  // namespace
 
-EditorAnalysis analyzeEditor(const AnalysisSnapshot& input, std::stop_token stop) {
+EditorAnalysis analyzeEditor(const AnalysisSnapshot& input, StopToken stop) {
     return Scanner(input, stop).scan();
 }
 
