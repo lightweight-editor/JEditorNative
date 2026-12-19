@@ -38,6 +38,14 @@ separate commits, like in PyCharm. Toggle Amend changes the last commit instead.
 - **Git › Current File › Annotate with Git Blame** shows who last changed each line.
 - **Git › Current File › Show History for Current File** lists the file's commits.
 
+## GitHub pull requests
+
+**Git › GitHub › View Pull Requests** (or **View › Tool Windows › Pull Requests**) lists the repository's pull
+requests through your signed-in GitHub CLI (`gh auth login`); the editor never handles a token. Filter by state, by
+author or review request, or by title, branch or `#number`; read the description, checks and comments; double-click a
+changed file to see its diff; **Checkout** a pull request's branch; or **Git › GitHub › Create Pull Request…** from the
+current branch (pushing it first when needed, optionally as a draft).
+
 ## Shelf
 
 **Git › Uncommitted Changes › Shelve Changes…** (or **Shelve Changes…** on selected files in the Commit tool window)

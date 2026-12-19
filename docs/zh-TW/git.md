@@ -37,6 +37,13 @@ nav_order: 8
 - **Git › 目前檔案 › 以 Git Blame 標註** 顯示每一行最後由誰修改。
 - **Git › 目前檔案 › 顯示目前檔案的歷史記錄** 列出這個檔案的所有提交。
 
+## GitHub Pull Request
+
+**Git › GitHub › 檢視 Pull Request**（或 **檢視 › 工具視窗 › Pull Request**）透過你已登入的 GitHub CLI（`gh auth login`）
+列出倉庫的 Pull Request；編輯器不會經手權杖。可依狀態、作者或審查要求，或依標題、分支、`#編號` 篩選；閱讀說明、檢查與留言；
+雙擊變更的檔案查看差異；**簽出** Pull Request 的分支；或從目前的分支用 **Git › GitHub › 建立 Pull Request…** 建立（必要時先推送，
+可建立為草稿）。
+
 ## 擱置
 
 **Git › 未提交的變更 › 擱置變更…**（或在提交工具視窗選取檔案後的 **擱置變更…**）把變更存成具名擱置，放在倉庫之外，並還原那些檔案。

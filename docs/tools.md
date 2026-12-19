@@ -16,6 +16,10 @@ nav_order: 9
   `Alt+Shift+E` to send it there. **Show Variables** on its toolbar lists the console's variables beside it; expand
   dicts, lists and objects to see their contents (values are shown safely, without running properties). With **Use
   IPython if available** on, the console starts IPython when the project interpreter has it.
+- Right-click a DataFrame, Series, NumPy array or nested list in the console's variables or the debugger's
+  Variables and choose **View as DataFrame** / **View as Array** (double-click in the console). The Data View loads
+  rows as you scroll, shows dtypes and the shape, picks a slice for arrays above two dimensions, and has a float format
+  such as `%.3f` and a **Colored** heat map.
 - **View › Tool Windows › Python Packages** lists the project interpreter's packages, finds a package on PyPI by its
   exact name, shows its versions and links, checks installed packages for updates, and installs, upgrades or deletes
   with your pip / uv choice. **Tools › Show Python Bytecode** shows the `dis` output of the current Python editor.
