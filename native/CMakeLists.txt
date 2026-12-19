@@ -100,6 +100,7 @@ add_library(jeditor_core STATIC
     core/ReplaceInFiles.cpp
     core/JsonTranslator.cpp
     core/Packages.cpp
+    core/PythonPackages.cpp
     core/PythonInstaller.cpp
     core/TextTransforms.cpp
     core/JsonFormat.cpp
@@ -297,6 +298,11 @@ add_library(jeditor_ui STATIC
     ui/MainWindowRun.cpp
     ui/MainWindowPython.cpp
     ui/PythonDiscovery.cpp
+    # Python Packages 工具視窗與位元組碼 / The Python Packages tool window and bytecode
+    ui/MainWindowPackages.cpp
+    ui/PyPiClient.cpp
+    ui/PythonPackagesPanel.cpp
+    ui/BytecodeViewer.cpp
     ui/DownloadPythonDialog.cpp
     ui/MainWindowExtras.cpp
     ui/MainWindowPlugins.cpp

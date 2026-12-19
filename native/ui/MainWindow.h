@@ -362,6 +362,11 @@ private:
     void addCodeIntelligenceActions(QMenu* code);
     void addCaretActions(QMenu* edit);
     void addCodeToolWindowActions(QMenu* view);
+    // Python Packages 工具視窗與 Show Python Bytecode（MainWindowPackages.cpp）
+    // The Python Packages tool window and Show Python Bytecode (MainWindowPackages.cpp).
+    void addPythonPackageActions(QMenu* view, QMenu* tools);
+    void showPythonPackages();
+    void showPythonBytecode();
     void attachEditorIntelligence(CodeEditor* editor, EditorLsp* lsp);
     StructurePanel* structure_ = nullptr;
 
