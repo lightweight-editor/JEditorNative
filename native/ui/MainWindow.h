@@ -224,6 +224,7 @@ private:
     void reopenClosedTab();
     void compareWithClipboard(CodeEditor* editor);
     ClosedTabStack closedTabs_;
+
     // 執行設定（MainWindowRun.cpp）/ Run configurations (MainWindowRun.cpp).
     void addRunControls(QToolBar* toolbar);
     void createActivityBar(QAction* search);
@@ -540,6 +541,31 @@ public:
     void restoreSplitSession(const QSettings& settings, const QString& group);
     EditorDecorations* decorations_ = nullptr;
     EditorSplitGroups* split_ = nullptr;
+
+private:
+    // PyCharm 的 View › Appearance 模式：專注、簡報、禪與全螢幕；一次一種，不存進設定（MainWindowViewModes.cpp）
+    // PyCharm's View › Appearance modes: Distraction Free, Presentation, Zen and Full Screen; one at a time, never
+    // saved (MainWindowViewModes.cpp).
+    enum class ViewMode { Normal, DistractionFree, Presentation, Zen, FullScreen };
+    struct ViewModeSnapshot {
+        QByteArray layout;
+        QList<QPointer<QWidget>> hiddenBars;
+        Qt::WindowStates windowState;
+        int editorZoom = 0;
+        int columnLimit = 0;
+        bool centralFill = false;
+    };
+    void addViewModeActions(QMenu* view);
+    void toggleViewMode(ViewMode mode);
+    void enterViewMode(ViewMode mode);
+    void leaveViewMode();
+    void hideViewChrome();
+    void hideEditorChrome();
+    void centreEditorColumn();
+    void syncViewModeActions();
+    bool hidesChrome() const { return viewMode_ != ViewMode::Normal && viewMode_ != ViewMode::FullScreen; }
+    ViewMode viewMode_ = ViewMode::Normal;
+    ViewModeSnapshot viewModeSnapshot_;
 };
 
 }  // namespace je

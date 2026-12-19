@@ -125,6 +125,7 @@ add_library(jeditor_core STATIC
     core/AppearanceCatalog.cpp
     core/Comparison.cpp
     core/GitParse.cpp
+    # 合併衝突：三方合併與以一邊解決 / Merge conflicts: three-way merge and taking a side
     core/MergeConflicts.cpp
     core/GitRepository.cpp
     core/PtyProcess.cpp
@@ -228,6 +229,7 @@ add_library(jeditor_ui STATIC
     ui/ChangeTreeModel.cpp
     ui/CommitLists.cpp
     ui/CommitPanel.cpp
+    # 合併衝突的清單與三方合併視窗 / The conflict list and the three-way merge window
     ui/ConflictsDialog.cpp
     ui/MergeDialog.cpp
     ui/GitIntegration.cpp
@@ -345,6 +347,7 @@ add_library(jeditor_ui STATIC
     ui/EditorViewPage.cpp
     ui/InlayHintsController.cpp
     ui/MainWindowView.cpp
+    ui/MainWindowViewModes.cpp
     ui/RunGutter.cpp
     ui/StickyLines.cpp
     ui/LinterLsp.cpp

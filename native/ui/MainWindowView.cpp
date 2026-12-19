@@ -125,6 +125,7 @@ void MainWindow::addEditorViewActions(QMenu* view) {
     toggle(tr("Language Injection"), &EditorViewOptions::injections);
     toggle(tr("Code Vision: Python Usages"), &EditorViewOptions::codeVision);
     addEditorViewNavigation(view);
+    addViewModeActions(view);
 }
 
 void MainWindow::addEditorViewNavigation(QMenu* view) {

@@ -286,6 +286,7 @@ set_tests_properties(test_plugin_runner PROPERTIES
     TIMEOUT 120
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+
 # 執行前的工作：存檔格式、PyCharm 匯入、循環，以及用專案 .venv 的 Python 真的跑一串（沒有就略過）
 # Before-launch tasks: persistence, PyCharm import, cycles, and a real chain run with the project .venv's Python (skipped without it).
 jeditor_add_test(test_before_launch jeditor_core)
@@ -293,3 +294,6 @@ set_tests_properties(test_before_launch PROPERTIES
     TIMEOUT 120
     ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+
+# View › Appearance 的模式：專注、簡報、禪與全螢幕 / The View › Appearance modes: Distraction Free, Presentation, Zen and Full Screen.
+jeditor_add_test(test_view_modes jeditor_ui)
