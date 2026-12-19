@@ -79,7 +79,7 @@ Windows 可能會詢問是否允許 `JEditorShare.exe` 接受連線；請在私�
 **工具 › 以 AI 補完這一行**（`Alt+Shift+\`）會請 Claude 補完目前這一行。建議內容會插入並呈選取狀態：按 `End` 或方向鍵保留，
 按 `Ctrl+Z` 移除，或直接輸入來取代它。若在 Claude 回答期間你編輯了內容或移動了游標，建議就會被捨棄。
 
-這兩項功能都需要 `curl.exe`（Windows 內建）與 Anthropic 帳號：
+使用 Claude API 時，這兩項功能需要 `curl.exe`（Windows 內建）與 Anthropic 帳號（命令列工具則用它們自己的登入）：
 
 - 在終端機中執行 `ant auth login` 登入，或
 - 設定 `ANTHROPIC_API_KEY` 環境變數，

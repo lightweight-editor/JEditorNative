@@ -91,7 +91,8 @@ common. Nothing leaves your computer. It relearns after ten minutes, so new code
 Local Model…** (server kind, address and model name). Only addresses on this computer are accepted, so your code
 never leaves it.
 
-The AI Assistant and Complete Line with AI need `curl.exe` (built into Windows) and an Anthropic account:
+With the Claude API backend, the AI Assistant and Complete Line with AI need `curl.exe` (built into Windows) and an
+Anthropic account (the command-line tools use their own sign-in instead):
 
 - sign in with `ant auth login` in a terminal, or
 - set the `ANTHROPIC_API_KEY` environment variable,

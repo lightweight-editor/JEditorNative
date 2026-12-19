@@ -26,9 +26,9 @@ editor is written in C++ with Qt 6, and the language servers, debugger and kerne
 | Refactoring | Rename, Change Signature, Move, Safe Delete, Extract, Introduce, Inline, Pull Up / Push Down |
 | Run, debug, test | Run configurations (PyCharm's are imported), debugpy debugger, pytest tree, coverage, profiler |
 | Git | Commit window with changelists and hunk staging, log graph, branches, blame, stash, diff |
-| Tools | Terminal, Python Console, Jupyter notebooks, SQLite / PostgreSQL / MySQL consoles, Docker, diagrams, charts |
+| Tools | Terminal, Python Console, Jupyter notebooks, SQLite / PostgreSQL / MySQL consoles, Docker or Podman, diagrams, charts, profilers |
 | Remote | SSH and Docker interpreters, Deployment, Remote Development with a remote language server |
-| Collaboration and AI | Code With Me on the LAN, AI Assistant and line completion with Claude, a local MCP server |
+| Collaboration and AI | Code With Me on the LAN, AI Assistant and line completion with Claude or a local CLI (claude, codex, gemini, agy), a local MCP server |
 | Customisation | Themes, colour schemes, keymap, four built-in languages, 80+ plugins |
 
 ## Where to start
