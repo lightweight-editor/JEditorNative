@@ -77,6 +77,7 @@ add_library(jeditor_core STATIC
     core/DataView.cpp
     core/console.qrc
     core/ConsoleProcess.cpp
+    core/ProcessTree.cpp
     core/ProcessList.cpp
     core/TestRunnerScript.cpp
     core/Notebook.cpp

@@ -1,5 +1,7 @@
 #include "core/ConsoleProcess.h"
 
+#include "core/ProcessTree.h"
+
 #include <QApplicationStatic>
 #include <QCoreApplication>
 #include <QDir>
@@ -103,10 +105,12 @@ public:
             finish({code, status == QProcess::CrashExit, {}}, elapsed);
         });
         connect(process_, &QProcess::started, this, [this] {
+            tree_.attach(*process_);
             if (stopped_) {
-                process_->kill();
+                tree_.kill(*process_);
             }
         });
+        ProcessTree::prepare(*process_);
         clock_.start();
         process_->start();
     }
@@ -119,13 +123,15 @@ public:
 
     void stop() {
         stopped_ = true;
-        process_->kill();
+        if (process_->state() != QProcess::NotRunning) {
+            tree_.kill(*process_);
+        }
     }
 
     void shutdown() {
         process_->disconnect(this);
         if (process_->state() != QProcess::NotRunning) {
-            process_->kill();
+            tree_.kill(*process_);
             process_->waitForFinished(500);
         }
         deleteLater();
@@ -208,6 +214,7 @@ private:
     std::shared_ptr<ConsoleQueue> queue_;
     ConsoleDirectory directory_;
     QProcess* process_;
+    ProcessTree tree_;
     QElapsedTimer clock_;
     Stream stdout_;
     Stream stderr_;

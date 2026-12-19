@@ -51,6 +51,10 @@ jeditor_add_test(test_usage_search jeditor_ui)
 jeditor_add_test(test_navigation jeditor_core)
 jeditor_add_test(test_text_indent jeditor_core)
 jeditor_add_test(test_run_config jeditor_core)
+# 停止時連子程序一起結束，用真的直譯器 / Stop ends the child processes too, with a real interpreter.
+jeditor_add_test(test_process_tree jeditor_core)
+set_tests_properties(test_process_tree PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_run_anything jeditor_core)
 jeditor_add_test(test_remote_host jeditor_core)
 jeditor_add_test(test_remote_jobs jeditor_core)
