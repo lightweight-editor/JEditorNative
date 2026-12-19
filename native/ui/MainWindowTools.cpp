@@ -235,6 +235,7 @@ void MainWindow::addToolActions() {
     addShareActions(tools);
     addRemoteDevelopmentActions(tools);
     addPythonPackageActions(view, tools);
+    addHttpClientActions(tools);
     addAction(tools, tr("AI Assistant"), QKeySequence(), [this] { showAssistant(); });
     tools->addAction(findChild<QAction*>(QStringLiteral("microPythonAction"), Qt::FindDirectChildrenOnly));
     addAction(tools, tr("Complete Line Locally"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Backslash), [this] { completeLineLocally(); });

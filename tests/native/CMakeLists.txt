@@ -108,6 +108,9 @@ jeditor_add_test(test_large_file jeditor_core)
 jeditor_add_test(test_plugin_marketplace jeditor_core)
 jeditor_add_test(test_packages jeditor_core)
 jeditor_add_test(test_requirements jeditor_core)
+# .http 檔的解析、變數、環境檔、curl 參數與回應紀錄；不連網路 / .http parsing, variables, environments, curl arguments
+# and the history; no network.
+jeditor_add_test(test_http_requests jeditor_ui)
 # 需求檔的橫幅、診斷與 Sync Python Requirements，用真的直譯器 / The requirements banner, diagnostics and Sync Python
 # Requirements, against a real interpreter.
 jeditor_add_test(test_requirements_inspector jeditor_ui)

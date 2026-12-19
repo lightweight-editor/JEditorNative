@@ -111,6 +111,9 @@ add_library(jeditor_core STATIC
     # 套件需求檢查與 Sync Python Requirements / The requirements check and Sync Python Requirements
     core/Requirements.cpp
     core/RequirementsFiles.cpp
+    # HTTP Client：.http 檔、環境檔、curl 參數與回應紀錄 / The HTTP Client: .http files, environments, curl and history
+    core/HttpRequests.cpp
+    core/HttpResponses.cpp
     core/PythonInstaller.cpp
     core/TextTransforms.cpp
     core/JsonFormat.cpp
@@ -327,6 +330,10 @@ add_library(jeditor_ui STATIC
     ui/PythonPackagesPanel.cpp
     ui/RequirementsInspector.cpp
     ui/SyncRequirementsDialog.cpp
+    # HTTP Client 的執行標記、環境橫幅與工具視窗 / The HTTP Client's run markers, environment banner and tool window
+    ui/MainWindowHttpClient.cpp
+    ui/HttpClient.cpp
+    ui/HttpClientPanel.cpp
     ui/BytecodeViewer.cpp
     ui/DownloadPythonDialog.cpp
     ui/MainWindowExtras.cpp

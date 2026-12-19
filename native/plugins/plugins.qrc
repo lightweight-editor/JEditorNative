@@ -8,6 +8,7 @@
         <file>dockerfile/plugin.json</file>
         <file>gitignore/plugin.json</file>
         <file>go/plugin.json</file>
+        <file>http/plugin.json</file>
         <file>ini/plugin.json</file>
         <file>javascript/plugin.json</file>
         <file>json/plugin.json</file>

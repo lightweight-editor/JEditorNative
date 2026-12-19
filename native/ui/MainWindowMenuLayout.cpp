@@ -129,6 +129,8 @@ const QList<MenuGroup>& gitGroups() {
         {QT_TR_NOOP("&Tools"), QT_TR_NOOP("AI Completion"),
          {QT_TR_NOOP("Complete Line Locally"), QT_TR_NOOP("Complete Line with Local Model"),
           QT_TR_NOOP("Configure Local Model…"), QT_TR_NOOP("Complete Line with AI")}},
+        {QT_TR_NOOP("&Tools"), QT_TR_NOOP("HTTP Client"),
+         {QT_TR_NOOP("Create Request in HTTP Client"), QT_TR_NOOP("Show HTTP Requests History")}},
         {QT_TR_NOOP("&Tools"), QT_TR_NOOP("Python"),
          {QT_TR_NOOP("Execute Selection in Python Console"), QT_TR_NOOP("Show Python Bytecode"),
           QT_TR_NOOP("Sync Python Requirements…")}},

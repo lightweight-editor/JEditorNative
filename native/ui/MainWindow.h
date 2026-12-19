@@ -380,6 +380,9 @@ private:
     void addPythonPackageActions(QMenu* view, QMenu* tools);
     void showPythonPackages();
     void showPythonBytecode();
+    // HTTP Client：.http 檔的執行、環境橫幅與回應紀錄（MainWindowHttpClient.cpp）
+    // The HTTP Client: running .http files, the environment banner and the response history (MainWindowHttpClient.cpp).
+    void addHttpClientActions(QMenu* tools);
     void attachEditorIntelligence(CodeEditor* editor, EditorLsp* lsp);
     StructurePanel* structure_ = nullptr;
 
