@@ -5,7 +5,9 @@ nav_order: 12
 
 # Customize
 
-Open **Settings** with `Ctrl+Alt+S` (**File › Settings…**). The search box at the top finds any option.
+Open **Settings** with `Ctrl+Alt+S` (**File › Settings…**). Pages are grouped as in PyCharm (Appearance & Behavior,
+Editor, Project, Languages & Frameworks, Tools), and the search box at the top matches page names and the options
+inside each page, so typing an option shows the pages that have it.
 
 | Page | What you set |
 | --- | --- |

@@ -589,21 +589,27 @@ void MainWindow::showSettings(const QString& page) {
             }
         }
     }
-    dialog.addPage(new GeneralSettingsPage);
-    dialog.addPage(new AppearancePage);
-    dialog.addPage(new EditorViewPage(decorations_));
-    dialog.addPage(new EditorSettingsPage);
+    // 照 PyCharm 的分類排列，長清單分段才好找 / Grouped by PyCharm's categories so the long list is easy to scan.
+    const QString behaviour = tr("Appearance & Behavior");
+    dialog.addPage(new GeneralSettingsPage, behaviour);
+    dialog.addPage(new AppearancePage, behaviour);
+    dialog.addPage(new KeymapSettingsPage(actions));
+    const QString editor = tr("Editor");
+    dialog.addPage(new EditorViewPage(decorations_), editor);
+    dialog.addPage(new EditorSettingsPage, editor);
+    dialog.addPage(new VersionControlPage);
+    const QString project = tr("Project");
     auto* structure = new ProjectStructurePage(fileIndex_->layout());
     connect(structure, &ProjectStructurePage::layoutApplied, this, &MainWindow::setProjectLayout);
-    dialog.addPage(structure);
-    dialog.addPage(new InterpreterPage(projectRoot_, projectInterpreter()));
-    dialog.addPage(new RemoteInterpretersPage(projectRoot_));
-    dialog.addPage(new PythonToolsPage);
-    dialog.addPage(new LanguagesSettingsPage);
-    dialog.addPage(new RunSettingsPage);
-    dialog.addPage(new KeymapSettingsPage(actions));
-    dialog.addPage(new VersionControlPage);
-    dialog.addPage(new DatabaseSettingsPage);
+    dialog.addPage(structure, project);
+    dialog.addPage(new InterpreterPage(projectRoot_, projectInterpreter()), project);
+    dialog.addPage(new RemoteInterpretersPage(projectRoot_), project);
+    const QString languages = tr("Languages & Frameworks");
+    dialog.addPage(new LanguagesSettingsPage, languages);
+    dialog.addPage(new DatabaseSettingsPage, languages);
+    const QString tools = tr("Tools");
+    dialog.addPage(new PythonToolsPage, tools);
+    dialog.addPage(new RunSettingsPage, tools);
     dialog.addPage(new PluginsSettingsPage);
     if (!page.isEmpty()) {
         dialog.showPage(page);

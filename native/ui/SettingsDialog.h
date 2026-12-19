@@ -31,8 +31,14 @@ class SettingsDialog : public QDialog {
 public:
     explicit SettingsDialog(QWidget* parent = nullptr);
 
-    void addPage(SettingsPage* page);
+    /// category 非空白時，頁面放在該分類標題底下（照 PyCharm 的 Appearance & Behavior、Editor…）；空白則是獨立的頁面。
+    /// A non-empty category puts the page under that heading (as PyCharm's Appearance & Behavior, Editor…); an empty
+    /// one makes it a page of its own.
+    void addPage(SettingsPage* page, const QString& category = QString());
     void showPage(const QString& title);
+    /// 依頁名、分類與頁面裡的選項文字篩選左邊清單 / Filters the list by page title, category and the option texts
+    /// inside each page.
+    void filterPages(const QString& query);
 
 signals:
     /// 套用之後發出，讓視窗把新設定用上 / Emitted after Apply, so the window can put new settings to use.
@@ -41,10 +47,13 @@ signals:
 private:
     QWidget* createNavigation();
     void applyAll();
+    void showRow(int row);
+    static QString pageText(const QWidget* page);
 
     QListWidget* list_;
     QStackedWidget* stack_;
     QList<SettingsPage*> pages_;
+    QString lastCategory_;
 };
 
 /// 一般：介面語言、開專案的方式、分頁上限、貼上時縮排 / General: interface language, how projects open,
