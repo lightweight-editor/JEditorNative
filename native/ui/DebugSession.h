@@ -144,6 +144,9 @@ signals:
 
 private:
     void setState(State state);
+    bool startAdapter(const QStringList& command);
+    void prepareNodeAdapter();
+    void failStart(const QString& message);
     void sendLaunch();
     QString adapterError(const QString& message) const;
     QJsonObject launchArguments() const;
@@ -167,6 +170,9 @@ private:
     bool initialized_ = false;
     bool launchFailed_ = false;
     bool stopping_ = false;
+    /// 正在背景找 Node.js 並寫出轉接器檔案 / Node.js and the adapter file are being prepared on a worker.
+    bool preparing_ = false;
+    quint64 startGeneration_ = 0;
     QTimer* drainLimit_ = nullptr;
     QTimer* drainTimer_ = nullptr;
     QList<DebugThread> threads_;

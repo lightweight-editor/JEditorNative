@@ -320,14 +320,60 @@ void GitIntegration::push() {
         return;
     }
     const GitStatus& status = repository_->status();
-    // 還沒有上游分支時，推到 origin 的同名分支並設為上游，和 PyCharm 的推送對話框一樣
-    // Without an upstream, push to the same-named branch on origin and track it, as PyCharm's Push dialog does.
-    QStringList arguments{QStringLiteral("push")};
-    if (status.upstream.isEmpty() && !status.branch.isEmpty()) {
-        arguments.append({QStringLiteral("--set-upstream"), QStringLiteral("origin"), status.branch});
+    if (!status.upstream.isEmpty() || status.branch.isEmpty()) {
+        startPush({});
+        return;
     }
+    // 還沒有上游分支時，推到遠端的同名分支並設為上游，和 PyCharm 的推送對話框一樣；
+    // 遠端不只一個時讓使用者選（預設 origin）。遠端清單在讀取佇列裡非同步取得。
+    // Without an upstream, push to the same-named branch on a remote and track it, as PyCharm's Push
+    // dialog does; with several remotes the user picks one (origin by default). The list is read
+    // asynchronously on the read lane.
+    const QString branch = status.branch;
+    const auto expected = repository_->checkpoint();
+    repository_->run({QStringLiteral("remote")}, GitRepository::Lane::Read, this,
+                     [this, branch, expected](bool ok, const QByteArray& output, const QString& errorText) {
+                         if (!ok) {
+                             emit message(errorText.trimmed());
+                             return;
+                         }
+                         if (expected != repository_->checkpoint()) {
+                             return;
+                         }
+                         const QStringList remotes = parseGitRemotes(output);
+                         if (remotes.isEmpty()) {
+                             emit message(tr("Add a remote to the repository before pushing"));
+                         } else if (remotes.size() == 1) {
+                             startPush({QStringLiteral("--set-upstream"), remotes.first(), branch});
+                         } else {
+                             chooseRemoteAndPush(remotes, branch);
+                         }
+                     });
+}
+
+void GitIntegration::chooseRemoteAndPush(const QStringList& remotes, const QString& branch) {
+    // 用 open() 而不是 exec()：等待選擇時視窗或倉庫可能已經換掉
+    // open() rather than exec(): the window or the repository may change while the user decides.
+    auto* dialog = new QInputDialog(window_);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(tr("Push"));
+    dialog->setLabelText(tr("Push %1 to remote:").arg(branch));
+    dialog->setComboBoxItems(remotes);
+    dialog->setComboBoxEditable(false);
+    dialog->setTextValue(remotes.value(defaultPushRemote(remotes)));
+    const auto expected = repository_->checkpoint();
+    connect(repository_, &GitRepository::rootChanged, dialog, &QDialog::reject);
+    connect(dialog, &QInputDialog::textValueSelected, this, [this, branch, expected](const QString& remote) {
+        if (expected == repository_->checkpoint() && !remote.isEmpty()) {
+            startPush({QStringLiteral("--set-upstream"), remote, branch});
+        }
+    });
+    dialog->open();
+}
+
+void GitIntegration::startPush(const QStringList& upstream) {
     emit message(tr("Pushing…"));
-    repository_->runCommand(tr("Push"), arguments);
+    repository_->runCommand(tr("Push"), QStringList{QStringLiteral("push")} + upstream);
 }
 
 void GitIntegration::pull() {

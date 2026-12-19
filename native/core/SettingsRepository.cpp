@@ -92,7 +92,9 @@ SettingsRepositoryResult pullSettingsRepository(const QString& git, const QStrin
     return {Problem::None, {}, false, std::move(bundle)};
 }
 
-SettingsSyncAction decideSettingsSync(const QByteArray& local, const QByteArray& remote, const QByteArray& last) {
+SettingsSyncAction decideSettingsSync(const QByteArray& localHash, const QByteArray& remote, const QByteArray& last,
+                                      const QByteArray& kept) {
+    const QByteArray& local = !kept.isEmpty() && localHash == kept && !last.isEmpty() ? last : localHash;
     if (remote.isEmpty()) {
         return SettingsSyncAction::Push;
     }
@@ -114,7 +116,8 @@ QByteArray settingsHash(const QByteArray& encoded) {
 }
 
 SettingsSyncResult syncSettingsRepository(const QString& git, const QString& folder, const QByteArray& localEncoded,
-                                          const QByteArray& lastHash, const std::shared_ptr<std::atomic_bool>& cancelled) {
+                                          const QByteArray& lastHash, const std::shared_ptr<std::atomic_bool>& cancelled,
+                                          const QByteArray& keptHash) {
     SettingsSyncResult result;
     result.repository = pullSettingsRepository(git, folder, cancelled);
     using Problem = SettingsRepositoryResult::Problem;
@@ -123,7 +126,7 @@ SettingsSyncResult syncSettingsRepository(const QString& git, const QString& fol
     }
     const QByteArray local = settingsHash(localEncoded);
     const QByteArray remote = result.repository.bundle ? settingsHash(encodeSettings(*result.repository.bundle)) : QByteArray();
-    result.action = decideSettingsSync(local, remote, lastHash);
+    result.action = decideSettingsSync(local, remote, lastHash, keptHash);
     if (result.action == SettingsSyncAction::Push || result.action == SettingsSyncAction::KeepLocal) {
         const auto bundle = std::move(result.repository.bundle);
         result.repository = pushSettingsRepository(git, folder, localEncoded, cancelled);
@@ -131,7 +134,9 @@ SettingsSyncResult syncSettingsRepository(const QString& git, const QString& fol
         result.repository.bundle = bundle;
         return result;
     }
-    result.synced = result.action == SettingsSyncAction::None ? local : remote;
+    // None 時遠端等於（視為沒改過的）本機；兩種情況都記下遠端的雜湊 / With None the remote equals the local settings
+    // (or the kept ones, which count as unchanged); either way the remote's hash is the one to keep.
+    result.synced = remote;
     return result;
 }
 

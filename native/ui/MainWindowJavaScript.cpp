@@ -8,7 +8,9 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QFileDialog>
 #include <QFileInfo>
+#include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
@@ -45,6 +47,77 @@ QLineEdit* addPageInput(QDialog* dialog, const QString& hint) {
     layout->addWidget(buttons);
     dialog->resize(scaled(kDialogWidth), dialog->sizeHint().height());
     return endpoint;
+}
+
+void browseForNode(QLineEdit* path) {
+#ifdef Q_OS_WIN
+    const QString filter = MainWindow::tr("Node.js (node.exe);;Programs (*.exe)");
+#else
+    const QString filter;
+#endif
+    const QString current = path->text().trimmed();
+    const QString start = current.isEmpty() ? QString() : QFileInfo(current).absolutePath();
+    const QString chosen = QFileDialog::getOpenFileName(path->window(), MainWindow::tr("Choose Node.js"), start, filter);
+    if (!chosen.isEmpty()) {
+        path->setText(QDir::toNativeSeparators(chosen));
+    }
+}
+
+// 空白表示用 PATH 上的 node；否則必須是存在的執行檔才能按確定。
+// Empty means node on PATH; otherwise OK needs an existing executable.
+QLineEdit* addNodeInput(QDialog* dialog) {
+    auto* layout = new QVBoxLayout(dialog);
+    auto* hint = new QLabel(MainWindow::tr("The Node.js that runs JavaScript debugging. Leave it empty to use node "
+                                           "from PATH, skipping folders inside the project."), dialog);
+    hint->setWordWrap(true);
+    auto* path = new QLineEdit(nodeExecutableSetting(), dialog);
+    path->setPlaceholderText(MainWindow::tr("node on PATH"));
+    path->setClearButtonEnabled(true);
+    hint->setBuddy(path);
+    auto* browse = new QPushButton(MainWindow::tr("Browse…"), dialog);
+    auto* row = new QHBoxLayout;
+    row->addWidget(path, 1);
+    row->addWidget(browse);
+    auto* problem = new QLabel(MainWindow::tr("Choose an existing Node.js executable."), dialog);
+    problem->setWordWrap(true);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
+    auto* ok = buttons->button(QDialogButtonBox::Ok);
+    const auto validate = [ok, problem](const QString& text) {
+        const bool valid = text.trimmed().isEmpty() || isUsableNodeExecutable(text.trimmed());
+        ok->setEnabled(valid);
+        problem->setVisible(!valid);
+    };
+    QObject::connect(path, &QLineEdit::textChanged, dialog, validate);
+    QObject::connect(browse, &QPushButton::clicked, dialog, [path] { browseForNode(path); });
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    layout->addWidget(hint);
+    layout->addLayout(row);
+    layout->addWidget(problem);
+    layout->addWidget(buttons);
+    validate(path->text());
+    dialog->resize(scaled(kDialogWidth), dialog->sizeHint().height());
+    return path;
+}
+
+void showNodeDialog(QWidget* parent, QStatusBar* status) {
+    if (auto* open = parent->findChild<QDialog*>("nodeInterpreter"); open && open->isVisible()) {
+        open->activateWindow();
+        return;
+    }
+    auto* dialog = new QDialog(parent);
+    dialog->setObjectName("nodeInterpreter");
+    dialog->setWindowTitle(MainWindow::tr("Node.js Interpreter"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto* path = addNodeInput(dialog);
+    QObject::connect(dialog, &QDialog::accepted, status, [status, path] {
+        const QString chosen = path->text().trimmed();
+        setNodeExecutableSetting(chosen);
+        status->showMessage(chosen.isEmpty() ? MainWindow::tr("JavaScript debugging uses node from PATH.")
+                                             : MainWindow::tr("JavaScript debugging uses %1.").arg(chosen),
+                            kNoticeMs);
+    });
+    dialog->show();
 }
 
 }  // namespace
@@ -88,6 +161,7 @@ void MainWindow::addJavaScriptDebugActions(QMenu* runMenu) {
         });
         dialog->show();
     });
+    addAction(runMenu, tr("Node.js Interpreter…"), {}, [this] { showNodeDialog(this, statusBar()); });
 }
 
 }  // namespace je

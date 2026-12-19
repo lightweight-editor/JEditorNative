@@ -21,6 +21,11 @@ public:
     QList<SettingsCategory> chosen() const;
 
     static QString categoryTitle(SettingsCategory category);
+    /// 匯入或同步會新增或改變要執行的程式時請使用者確認（預設保留目前的值）；回傳要保留目前值的鍵，
+    /// 沒有變更或使用者同意時為空。
+    /// Ask the user before an import or sync adds or changes a program the editor runs (keeping the current
+    /// values is the default). Returns the keys to keep as they are: empty when nothing changes or the user approves.
+    static QStringList confirmPrograms(QWidget* parent, const QList<ExecutableSettingChange>& changes);
 
     /// 匯出所選類別到使用者挑選的檔案 / Export the chosen categories to a file the user picks.
     static void exportSettings(QWidget* parent);
@@ -30,8 +35,9 @@ public:
     static void chooseRepository(QWidget* parent);
     static void pushRepository(QWidget* parent);
     static void pullRepository(QWidget* parent, std::function<void()> applied);
-    /// 自動同步：不問問題，結果用 report 回報（狀態列）/ Automatic sync: asks nothing and reports through report
-    /// (the status bar).
+    /// 自動同步：結果用 report 回報（狀態列）；只有倉庫帶來新的程式設定時才詢問，而且等使用者回到這個程式才問。
+    /// Automatic sync: reports through report (the status bar). It asks only when the repository brings new program
+    /// settings, and only once the user is back in the application.
     static void syncAutomatically(QWidget* parent, std::function<void(const QString&)> report, std::function<void()> applied);
     static bool automaticSync();
     static QString repository();

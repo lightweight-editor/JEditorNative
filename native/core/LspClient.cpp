@@ -280,7 +280,10 @@ bool LspClient::supports(const QString& provider) const {
 LspClient::SyncKind LspClient::syncKind() const {
     const QJsonValue sync = capabilities_.value("textDocumentSync");
     const int kind = sync.isObject() ? sync.toObject().value("change").toInt() : sync.toInt();
-    return kind == 2 ? SyncKind::Incremental : (kind == 1 ? SyncKind::Full : SyncKind::None);
+    if (kind == static_cast<int>(SyncKind::Incremental)) {
+        return SyncKind::Incremental;
+    }
+    return kind == static_cast<int>(SyncKind::Full) ? SyncKind::Full : SyncKind::None;
 }
 
 QStringList LspClient::signatureTriggers() const {

@@ -102,6 +102,8 @@ private:
     void paintBackgrounds(QPainter& painter, const TermLine& line, qint64 absoluteLine, int y) const;
     void paintText(QPainter& painter, const TermLine& line, qint64 absoluteLine, int y) const;
     void paintCursor(QPainter& painter) const;
+    void paintPreedit(QPainter& painter) const;
+    void updateCursorRow();
     CellColors colorsFor(const TermCell& cell, bool selected) const;
     QColor color(TermColor color, bool foreground, bool bold) const;
     const QFont& fontFor(quint8 flags) const;
@@ -132,6 +134,9 @@ private:
     std::optional<PendingLaunch> pending_;
     QString workingDirectory_;
     QString fallbackTitle_;
+    /// 輸入法還在組字的文字：只畫在游標處，確定後才送給程式。
+    /// Text an input method is still composing: drawn at the cursor, sent to the program only once committed.
+    QString preedit_;
 
     TextPoint selectionAnchor_;
     TextPoint selectionCaret_;

@@ -6,6 +6,9 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <atomic>
+#include <memory>
+
 class QComboBox;
 class QLineEdit;
 class QListWidget;
@@ -29,6 +32,10 @@ class GitLogPanel : public QWidget {
 
 public:
     static constexpr int kPageSize = 500;
+    /// 選取停下多久之後才讀提交內容；用方向鍵快速移動時不會每一列都啟動 git。
+    /// How long the selection must rest before the commit details are read, so arrowing quickly through
+    /// the list does not start git for every row.
+    static constexpr int kDetailsDelayMs = 150;
 
     GitLogPanel(GitRepository* repository, GitExtras* extras, QWidget* parent = nullptr);
 
@@ -52,6 +59,7 @@ private:
     void loadPage();
     QStringList logArguments() const;
     void appendCommits(const QList<GitLogCommit>& commits);
+    void scheduleDetails();
     void showDetails(QTreeWidgetItem* item);
     void showContextMenu(const QPoint& position);
     void runOnCommit(const QString& title, const QStringList& arguments);
@@ -70,6 +78,11 @@ private:
     QPlainTextEdit* details_ = nullptr;
     QListWidget* files_ = nullptr;
     QTimer* filterTimer_ = nullptr;
+    QTimer* detailsTimer_ = nullptr;
+    // 最新一次讀取提交內容的編號，與工作執行緒共用：排隊中被取代的讀取不再執行 git
+    // The number of the latest details request, shared with the worker: a superseded request still in the
+    // queue skips its git calls.
+    std::shared_ptr<std::atomic_int> detailsRequest_ = std::make_shared<std::atomic_int>(0);
     QList<GitLogCommit> commits_;
     QList<GraphRow> rows_;
     QStringList lanes_;

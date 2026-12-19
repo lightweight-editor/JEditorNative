@@ -5,6 +5,7 @@
 #include "core/PluginFiles.h"
 #include "core/ProjectLifecycle.h"
 #include "core/Settings.h"
+#include "core/WorkerPools.h"
 
 #include <QCoreApplication>
 #include <QDeadlineTimer>
@@ -181,30 +182,55 @@ PluginResult prepare(const PluginCommand& command, const CommandContext& context
 
 }  // namespace
 
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* pluginCommandPool() {
-    struct CommandPool final : QThreadPool {
-        CommandPool() { setMaxThreadCount(2); }
-    };
-    static CommandPool pool;
-    return &pool;
+    static QThreadPool* const pool = createWorkerPool(2);
+    return pool;
 }
 
 PluginResult runRuffFormatter(const QString& root, const QString& file, const QString& text, const std::atomic_bool& cancel) {
+    return runPythonFormatter(QStringLiteral("ruff"), root, file, text, cancel);
+}
+
+const QStringList& pythonFormatterTools() {
+    static const QStringList tools{QStringLiteral("ruff"), QStringLiteral("black"), QStringLiteral("autopep8"),
+                                   QStringLiteral("yapf")};
+    return tools;
+}
+
+PluginResult runPythonFormatter(const QString& tool, const QString& root, const QString& file, const QString& text,
+                                const std::atomic_bool& cancel) {
+    const QString name = file.isEmpty() ? QStringLiteral("untitled.py") : file;
+    // 每個工具從標準輸入讀程式碼；檔名讓它找到專案的設定（pyproject.toml 等）
+    // Each tool reads the code on stdin; the file name lets it find the project's configuration (pyproject.toml…).
+    QStringList arguments;
+    if (tool == QLatin1String("ruff")) {
+        arguments = {QStringLiteral("format"), QStringLiteral("--stdin-filename"), name, QStringLiteral("-")};
+    } else if (tool == QLatin1String("black")) {
+        arguments = {QStringLiteral("--quiet"), QStringLiteral("--stdin-filename"), name, QStringLiteral("-")};
+    } else if (tool == QLatin1String("autopep8")) {
+        arguments = {QStringLiteral("-")};
+    } else if (tool == QLatin1String("yapf")) {
+        arguments = {};
+    }
     PluginCommand command;
-    command.title = QStringLiteral("ruff format");
+    command.title = tool == QLatin1String("ruff") ? QStringLiteral("ruff format") : tool;
     command.output = CommandOutput::ReplaceDocument;
+    if (!pythonFormatterTools().contains(tool)) {
+        return {Outcome::MissingProgram, command.title};
+    }
     if (text.size() > kMaxPluginEditUnits) {
         return {Outcome::TooLarge, command.title};
     }
-    const QString ruff = findProgram(QStringLiteral("ruff"), virtualEnvBinDirs(root));
+    const QString program = findProgram(tool, virtualEnvBinDirs(root));
     if (cancel.load()) {
         return {Outcome::Cancelled, command.title};
     }
-    if (ruff.isEmpty()) {
+    if (program.isEmpty()) {
         return {Outcome::MissingProgram, command.title};
     }
-    const RunCommand prepared{ruff, {"format", "--stdin-filename", file.isEmpty() ? QStringLiteral("untitled.py") : file, "-"},
-                              root, QProcessEnvironment::systemEnvironment(), {}};
+    const RunCommand prepared{program, arguments, root, QProcessEnvironment::systemEnvironment(), {}};
     return pipe(command, text, prepared, cancel, PipeMode::Ruff);
 }
 

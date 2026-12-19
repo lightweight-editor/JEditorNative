@@ -1,5 +1,7 @@
 #include "ui/HierarchyPanel.h"
 
+#include "ui/UiMetrics.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QHBoxLayout>
@@ -16,13 +18,17 @@ namespace {
 
 constexpr int kNodeRole = Qt::UserRole + 1;
 constexpr int kLoadedRole = Qt::UserRole + 2;
+// 以 16 像素行高設計的工具列邊距 / Toolbar margins designed at a 16-pixel line height.
+constexpr int kBarDesignMarginX = 4;
+constexpr int kBarDesignMarginY = 2;
 
 }  // namespace
 
 HierarchyPanel::HierarchyPanel(QWidget* parent)
     : QWidget(parent), title_(new QLabel(this)), direction_(new QToolButton(this)), tree_(new QTreeWidget(this)) {
     auto* bar = new QHBoxLayout;
-    bar->setContentsMargins(4, 2, 4, 2);
+    bar->setContentsMargins(scaled(kBarDesignMarginX), scaled(kBarDesignMarginY), scaled(kBarDesignMarginX),
+                            scaled(kBarDesignMarginY));
     bar->addWidget(title_, 1);
     bar->addWidget(direction_);
     direction_->setAutoRaise(true);

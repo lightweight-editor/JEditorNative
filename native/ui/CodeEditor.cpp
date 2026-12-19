@@ -63,6 +63,22 @@ constexpr std::uint8_t kAddedMark = 1;
 constexpr std::uint8_t kModifiedMark = 2;
 constexpr QStringView kOpening = u"([{";
 constexpr QStringView kClosing = u")]}";
+// 上面的像素值以 16 像素行高設計；行號區跟著編輯器字型（含縮放）放大，大字型時圓點與標記不會顯得過小。
+// The pixel values above are designed for a 16-pixel line; the gutter grows with the editor font, zoom
+// included, so dots and markers do not look tiny at large sizes.
+constexpr double kDesignLineHeight = 16.0;
+
+// 只放大不縮小：小字型時維持原本的行號區 / Only enlarge, so small fonts keep the original gutter.
+int gutterPixels(const QWidget* editor, int designPixels) {
+    return std::max(designPixels, qRound(designPixels * editor->fontMetrics().height() / kDesignLineHeight));
+}
+
+// 摺疊標記那一欄和行號區其他部分一樣跟著字型與縮放變寬，大字型時三角形才點得到
+// The fold-marker column widens with the font and zoom like the rest of the gutter, so the triangle stays
+// easy to hit at large sizes.
+int foldColumnWidth(const QWidget* editor) {
+    return gutterPixels(editor, FoldingController::kMarkerDesignWidth);
+}
 
 // 主視窗動作佔用的快捷鍵：文字元件不能先把它們吃掉（例如 Qt 內建 Ctrl+Y 是重做）
 // Shortcuts taken by the main window's actions; the text widget must not swallow them first (Qt
@@ -207,7 +223,7 @@ void CodeEditor::setRunColumnWidth(int width) {
 }
 
 int CodeEditor::runColumnLeft() const {
-    return lineNumberArea_->width() - kLineNumberPadding - FoldingController::kMarkerWidth - runColumnWidth_;
+    return lineNumberArea_->width() - gutterPixels(this, kLineNumberPadding) - foldColumnWidth(this) - runColumnWidth_;
 }
 
 void CodeEditor::setLineNumbersVisible(bool visible) {
@@ -539,10 +555,9 @@ bool CodeEditor::saveAs(const QString& path, QString* error) {
     const QByteArray& bytes = *encoded;
     // QSaveFile 先寫暫存檔再換上去，存到一半當掉也不會毀掉原檔
     // QSaveFile writes a temporary file and swaps it in, so a crash mid-save never ruins the original.
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+    if (const QString failure = writeFileReplacing(path, bytes); !failure.isEmpty()) {
         if (error != nullptr) {
-            *error = file.errorString();
+            *error = failure;
         }
         return false;
     }
@@ -714,6 +729,9 @@ void CodeEditor::applyTextEdits(QList<LspTextEdit> edits) {
     }
     // 從後往前套用，前面的位置才不會被後面的編輯推移
     // Apply from the end backwards so earlier positions are not shifted by later edits.
+    // 同一位置的插入要照陣列順序出現（LSP 規定），所以先反轉再穩定排序
+    // Inserts at one position must appear in array order (per LSP), so reverse before the stable sort.
+    std::reverse(edits.begin(), edits.end());
     std::stable_sort(edits.begin(), edits.end(), [](const LspTextEdit& left, const LspTextEdit& right) {
         if (left.range.start.line != right.range.start.line) {
             return left.range.start.line > right.range.start.line;
@@ -918,7 +936,7 @@ int CodeEditor::lineNumberAreaWidth() const {
     const int last = blockCount() + (isPaged() ? largeFile()->sourcePosition({}).line : 0);
     const int digits = std::max(kMinimumDigits, static_cast<int>(QString::number(last).size()));
     const int numbers = lineNumbersVisible_ ? fontMetrics().horizontalAdvance(u'9') * digits : 0;
-    return annotationWidth_ + kLineNumberPadding * 2 + numbers + runColumnWidth_ + FoldingController::kMarkerWidth;
+    return annotationWidth_ + gutterPixels(this, kLineNumberPadding) * 2 + numbers + runColumnWidth_ + foldColumnWidth(this);
 }
 
 void CodeEditor::setAnnotations(const QStringList& perLine) {
@@ -928,7 +946,7 @@ void CodeEditor::setAnnotations(const QStringList& perLine) {
     for (const QString& text : annotations_) {
         widest = std::max(widest, fontMetrics().horizontalAdvance(text));
     }
-    annotationWidth_ = annotations_.isEmpty() ? 0 : widest + kLineNumberPadding;
+    annotationWidth_ = annotations_.isEmpty() ? 0 : widest + gutterPixels(this, kLineNumberPadding);
     updateLineNumberAreaWidth();
     lineNumberArea_->update();
 }
@@ -942,8 +960,9 @@ void CodeEditor::paintBreakpoint(QPainter& painter, int line, int top) const {
     // dot, and all of them are hollow while breakpoints are muted.
     const Theme& theme = currentTheme();
     const BreakpointOptions options = breakpoints_->options(filePath_, line);
-    const QRectF box(annotationWidth_ + kBreakpointMargin, top + (fontMetrics().height() - kBreakpointDiameter) / 2.0,
-                     kBreakpointDiameter, kBreakpointDiameter);
+    const int diameter = gutterPixels(this, kBreakpointDiameter);
+    const QRectF box(annotationWidth_ + gutterPixels(this, kBreakpointMargin), top + (fontMetrics().height() - diameter) / 2.0,
+                     diameter, diameter);
     painter.setRenderHint(QPainter::Antialiasing);
     const bool hollow = breakpoints_->isMuted() || !options.enabled;
     painter.setPen(hollow ? QPen(theme.breakpoint) : Qt::NoPen);
@@ -1003,8 +1022,9 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
     int top = qRound(blockBoundingGeometry(block).translated(contentOffset()).top());
     int bottom = top + qRound(blockBoundingRect(block).height());
     // 行號右邊留一欄畫摺疊標記 / A column right of the numbers holds the fold markers.
-    const int width = lineNumberArea_->width() - kLineNumberPadding - FoldingController::kMarkerWidth;
+    const int width = lineNumberArea_->width() - gutterPixels(this, kLineNumberPadding) - foldColumnWidth(this);
     const int numbersRight = width - runColumnWidth_;
+    const int annotationLeft = gutterPixels(this, kBreakpointMargin);
     while (block.isValid() && top <= event->rect().bottom()) {
         if (block.isVisible() && bottom >= event->rect().top()) {
             if (block.layout()->lineCount() > 0) {
@@ -1012,7 +1032,7 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
             }
             if (block.blockNumber() < annotations_.size()) {
                 painter.setPen(theme.mutedForeground);
-                painter.drawText(kBreakpointMargin, top, annotationWidth_, fontMetrics().height(), Qt::AlignLeft,
+                painter.drawText(annotationLeft, top, annotationWidth_, fontMetrics().height(), Qt::AlignLeft,
                                  annotations_[block.blockNumber()]);
             }
             paintBreakpoint(painter, block.blockNumber(), top);
@@ -1026,7 +1046,7 @@ void CodeEditor::paintLineNumbers(QPaintEvent* event) {
                 extra(painter, block.blockNumber(), QRect(0, top, lineNumberArea_->width(), bottom - top));
             }
             folding_->paintMarker(painter, block.blockNumber(),
-                                  QRect(width, top, FoldingController::kMarkerWidth, fontMetrics().height()));
+                                  QRect(width, top, foldColumnWidth(this), fontMetrics().height()));
         }
         block = block.next();
         top = bottom;
@@ -1084,7 +1104,7 @@ void CodeEditor::lineNumberAreaPressed(QMouseEvent* event) {
     }
     // 點在摺疊標記那一欄就切換摺疊，其餘位置切換中斷點
     // A click in the fold-marker column toggles the fold; anywhere else toggles a breakpoint.
-    const int markerLeft = lineNumberArea_->width() - kLineNumberPadding - FoldingController::kMarkerWidth;
+    const int markerLeft = lineNumberArea_->width() - gutterPixels(this, kLineNumberPadding) - foldColumnWidth(this);
     const QPoint point = event->position().toPoint();
     // 點在註記欄（Git blame）顯示那個提交 / A click in the annotation column (Git blame) shows that commit.
     if (point.x() < annotationWidth_) {
@@ -1099,7 +1119,7 @@ void CodeEditor::lineNumberAreaPressed(QMouseEvent* event) {
             return;
         }
     }
-    if (point.x() >= markerLeft && point.x() < markerLeft + FoldingController::kMarkerWidth) {
+    if (point.x() >= markerLeft && point.x() < markerLeft + foldColumnWidth(this)) {
         const int line = lineAtGutterY(point.y());
         if (line >= 0 && folding_->isFoldStart(line)) {
             folding_->toggle(line);
@@ -1136,10 +1156,12 @@ void CodeEditor::setLineChanges(const QList<LineChange>& changes) {
 
 void CodeEditor::paintLineChange(QPainter& painter, int blockNumber, int top, int bottom) const {
     const Theme& theme = currentTheme();
-    const int x = lineNumberArea_->width() - kChangeBarWidth - kChangeBarMargin;
+    const int barWidth = gutterPixels(this, kChangeBarWidth);
+    const int markSize = gutterPixels(this, kDeletionMarkSize);
+    const int x = lineNumberArea_->width() - barWidth - gutterPixels(this, kChangeBarMargin);
     const std::size_t index = static_cast<std::size_t>(blockNumber);
     if (index < lineMarks_.size() && lineMarks_[index] != kNoMark) {
-        painter.fillRect(x, top, kChangeBarWidth, bottom - top,
+        painter.fillRect(x, top, barWidth, bottom - top,
                          lineMarks_[index] == kAddedMark ? theme.vcsAdded : theme.vcsModified);
     }
     // 刪除標記畫在下一行的上緣；刪的是結尾時畫在最後一行的下緣
@@ -1149,7 +1171,7 @@ void CodeEditor::paintLineChange(QPainter& painter, int blockNumber, int top, in
     for (const int line : deletionLines_) {
         if (line == blockNumber || (last && line > blockNumber)) {
             const int y = line == blockNumber ? top : bottom;
-            const QPoint triangle[] = {{x, y - kDeletionMarkSize}, {x + kDeletionMarkSize, y}, {x, y + kDeletionMarkSize}};
+            const QPoint triangle[] = {{x, y - markSize}, {x + markSize, y}, {x, y + markSize}};
             painter.setPen(Qt::NoPen);
             painter.setBrush(theme.vcsDeleted);
             painter.drawPolygon(triangle, static_cast<int>(std::size(triangle)));
@@ -1687,6 +1709,9 @@ void CodeEditor::paintFoldPlaceholders(QPainter& painter) {
     constexpr qreal kCornerRadius = 3.0;
     const QString text = QStringLiteral("…");
     const int height = viewport()->height();
+    const int gap = gutterPixels(this, kPlaceholderGap);
+    const int padding = gutterPixels(this, kPlaceholderPadding);
+    const qreal radius = kCornerRadius * padding / kPlaceholderPadding;
     painter.setFont(font());
     for (QTextBlock block = firstVisibleBlock(); block.isValid(); block = block.next()) {
         const QRectF bounds = blockBoundingGeometry(block).translated(contentOffset());
@@ -1697,13 +1722,12 @@ void CodeEditor::paintFoldPlaceholders(QPainter& painter) {
             continue;
         }
         // 「…」放在摺起那一行的文字後面，像 PyCharm / The "…" sits after the folded line's text, as in PyCharm.
-        const qreal x = bounds.left() + block.layout()->lineAt(0).naturalTextWidth() + kPlaceholderGap;
+        const qreal x = bounds.left() + block.layout()->lineAt(0).naturalTextWidth() + gap;
         const qreal y = bounds.top() + block.layout()->lineAt(0).position().y();
-        const QRectF box(x, y, fontMetrics().horizontalAdvance(text) + 2 * kPlaceholderPadding,
-                         fontMetrics().height());
+        const QRectF box(x, y, fontMetrics().horizontalAdvance(text) + 2 * padding, fontMetrics().height());
         painter.setPen(Qt::NoPen);
         painter.setBrush(darkTheme().matchingBracket);
-        painter.drawRoundedRect(box, kCornerRadius, kCornerRadius);
+        painter.drawRoundedRect(box, radius, radius);
         painter.setPen(darkTheme().mutedForeground);
         painter.drawText(box, Qt::AlignCenter, text);
     }

@@ -31,6 +31,23 @@ struct DockerContainer {
 
 enum class DockerAction { Start, Stop, Restart, Logs };
 
+/// 容器引擎：自動（有 docker 用 docker，否則 podman）、Docker 或 Podman。
+/// The container engine: automatic (docker when found, otherwise podman), Docker or Podman.
+enum class ContainerEngine { Automatic, Docker, Podman };
+/// 設定裡存的引擎選擇 / The engine choice in the settings.
+inline constexpr char kContainerEngineKey[] = "docker/engine";
+/// "auto"、"docker" 或 "podman" / "auto", "docker" or "podman".
+QString containerEngineKey(ContainerEngine engine);
+/// 不認得的值當成自動 / An unknown value means automatic.
+ContainerEngine containerEngineFromKey(const QString& key);
+/// 要在 PATH 找的程式，依序 / The programs to look for on PATH, in order.
+QStringList containerEnginePrograms(ContainerEngine choice);
+/// 找到的程式（解析後的實際路徑）是 podman 就用 Podman 的格式，否則用 Docker 的。
+/// Podman's formats when the program found (after resolving links) is podman, otherwise Docker's.
+ContainerEngine containerEngineForProgram(const QString& program);
+/// 命令列程式名稱，自動視為 docker / The command-line program name; automatic counts as docker.
+QString containerEngineName(ContainerEngine engine);
+
 struct DockerImage {
     /// 完整 ID，例如 "sha256:…" / The full ID, such as "sha256:…".
     QString id;
@@ -49,10 +66,12 @@ struct DockerResource {
     QString scope;
 };
 
-/// docker ps -a 每行一個 JSON 物件 / docker ps -a with one JSON object per line.
-QStringList dockerListArguments();
-/// 任何一行不是預期格式就整份拒絕，不顯示猜出來的內容。
-/// A single unexpected line rejects the whole output rather than showing a guess.
+/// docker ps -a 每行一個 JSON 物件；podman ps -a 輸出一個 JSON 陣列。
+/// docker ps -a prints one JSON object per line; podman ps -a prints one JSON array.
+QStringList dockerListArguments(ContainerEngine engine = ContainerEngine::Docker);
+/// 兩種輸出（每行一個物件或一個陣列）與兩種欄位名稱都接受；任何一筆不是預期格式就整份拒絕，不顯示猜出來的內容。
+/// Accepts both shapes (an object per line or one array) and both engines' field names. A single
+/// unexpected entry rejects the whole output rather than showing a guess.
 std::optional<QList<DockerContainer>> parseDockerContainers(const QByteArray& output);
 
 /// 容器 ID 只能是 12–64 個小寫十六進位字元，所以不會被當成選項。
@@ -75,22 +94,29 @@ QString findComposeFile(const QString& projectRoot);
 /// docker compose -f file up -d, or down. The file must be an absolute .yml or .yaml path.
 QStringList dockerComposeFileArguments(const QString& file, bool up);
 
-QStringList dockerImageListArguments();
+QStringList dockerImageListArguments(ContainerEngine engine = ContainerEngine::Docker);
+/// Podman 的映像一筆可有多個標籤，每個標籤一列，和 docker images 一樣；ID 一律補成 "sha256:…"。
+/// A Podman image may carry several tags; each becomes a row, as docker images does. IDs always
+/// become "sha256:…".
 std::optional<QList<DockerImage>> parseDockerImages(const QByteArray& output);
 /// 映像 ID 是 "sha256:" 加 64 個十六進位字元 / An image ID is "sha256:" followed by 64 hexadecimal characters.
 bool validDockerImageId(const QString& id);
-QStringList dockerRemoveImageArguments(const QString& id);
+/// Podman 收不加前綴的完整 ID / Podman gets the full ID without the prefix.
+QStringList dockerRemoveImageArguments(const QString& id, ContainerEngine engine = ContainerEngine::Docker);
 
-QStringList dockerVolumeListArguments();
+QStringList dockerVolumeListArguments(ContainerEngine engine = ContainerEngine::Docker);
 std::optional<QList<DockerResource>> parseDockerVolumes(const QByteArray& output);
 /// 磁碟區名稱以英數開頭，只含英數、底線、點與連字號 / A volume name starts alphanumeric and holds letters, digits, _ . and -.
 bool validDockerVolume(const QString& name);
 QStringList dockerRemoveVolumeArguments(const QString& name);
 
-QStringList dockerNetworkListArguments();
+QStringList dockerNetworkListArguments(ContainerEngine engine = ContainerEngine::Docker);
+/// 沒有 ID 的網路（舊版 Podman）照樣列出，ID 留空、不能移除。
+/// A network without an ID (older Podman) is still listed, with an empty ID, and cannot be removed.
 std::optional<QList<DockerResource>> parseDockerNetworks(const QByteArray& output);
-/// Docker 內建的 bridge、host 與 none 網路不能移除 / Docker's built-in bridge, host and none networks cannot be removed.
-bool builtInDockerNetwork(const QString& name);
+/// Docker 內建的 bridge、host 與 none 網路不能移除；Podman 另有預設的 podman 網路。
+/// Docker's built-in bridge, host and none networks cannot be removed; Podman adds its default podman network.
+bool builtInDockerNetwork(const QString& name, ContainerEngine engine = ContainerEngine::Docker);
 QStringList dockerRemoveNetworkArguments(const QString& id);
 
 }  // namespace je

@@ -18,6 +18,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QFutureWatcher>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -27,9 +28,11 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSaveFile>
+#include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QtConcurrentRun>
 
 namespace je {
 
@@ -37,12 +40,31 @@ namespace {
 
 constexpr int kDialogWidth = 640;
 constexpr int kProgressHeight = 120;
+// 上次選的環境工具 / The environment tool chosen last time.
+
+// 工具需要的程式路徑，當作選項的提示 / The program a tool runs, shown as the choice's tooltip.
+QString programOf(EnvironmentTool tool, const EnvironmentPrograms& programs) {
+    switch (tool) {
+    case EnvironmentTool::Uv:
+        return programs.uv;
+    case EnvironmentTool::Virtualenv:
+        return programs.virtualenv;
+    case EnvironmentTool::Conda:
+        return programs.conda;
+    case EnvironmentTool::Automatic:
+    case EnvironmentTool::Venv:
+        break;
+    }
+    return {};
+}
+
 }  // namespace
 
 NewProjectDialog::NewProjectDialog(QWidget* parent)
     : QDialog(parent),
       location_(new QLineEdit(this)),
       newEnvironment_(new QRadioButton(tr("New environment (.venv)"), this)),
+      environmentTool_(new QComboBox(this)),
       baseInterpreter_(new QComboBox(this)),
       existingInterpreter_(new QComboBox(this)),
       welcomeScript_(new QCheckBox(tr("Create a main.py welcome script"), this)),
@@ -84,6 +106,8 @@ NewProjectDialog::NewProjectDialog(QWidget* parent)
     layout->addWidget(progress_);
     layout->addWidget(buttons);
     findInterpreters();
+    fillEnvironmentTools();
+    discoverEnvironmentTools();
 }
 
 NewProjectDialog::~NewProjectDialog() {
@@ -94,10 +118,10 @@ QWidget* NewProjectDialog::createInterpreterBox() {
     auto* box = new QGroupBox(tr("Python interpreter (Pure Python project)"), this);
     auto* existing = new QRadioButton(tr("Existing interpreter"), box);
     newEnvironment_->setChecked(true);
-    const QString uv = PythonDiscovery::instance().tools().uv;
     auto* form = new QFormLayout(box);
     form->addRow(newEnvironment_);
-    form->addRow(uv.isEmpty() ? tr("Base interpreter (venv):") : tr("Base interpreter (uv venv):"), baseInterpreter_);
+    form->addRow(tr("Environment tool:"), environmentTool_);
+    form->addRow(tr("Base interpreter:"), baseInterpreter_);
     form->addRow(existing);
     form->addRow(tr("Interpreter:"), existingInterpreter_);
     // 沒有 Python 時直接在這裡下載 / Without any Python, download one right here.
@@ -114,8 +138,65 @@ QWidget* NewProjectDialog::createInterpreterBox() {
     connect(existing, &QRadioButton::toggled, this, [this](bool on) {
         existingInterpreter_->setEnabled(on);
         baseInterpreter_->setEnabled(!on);
+        environmentTool_->setEnabled(!on);
     });
     return box;
+}
+
+void NewProjectDialog::fillEnvironmentTools() {
+    for (const EnvironmentTool tool : environmentTools()) {
+        environmentTool_->addItem(environmentToolName(tool), environmentToolName(tool));
+    }
+    const QString saved = openSettings()->value(QLatin1StringView(kEnvironmentToolKey)).toString();
+    const int index = environmentTool_->findData(environmentToolName(environmentToolFromName(saved)));
+    environmentTool_->setCurrentIndex(qMax(0, index));
+    updateEnvironmentChoices();
+}
+
+// 找工具會碰 PATH 上每個資料夾（可能在網路磁碟上），所以放到工作執行緒
+// Looking for the tools touches every folder on PATH, possibly on a network drive, so it runs on a worker.
+void NewProjectDialog::discoverEnvironmentTools() {
+    auto* watcher = new QFutureWatcher<EnvironmentPrograms>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        programs_ = watcher->result();
+        programsFound_ = true;
+        updateEnvironmentChoices();
+    });
+    watcher->setFuture(QtConcurrent::run([environment = QProcessEnvironment::systemEnvironment()] {
+        return findEnvironmentPrograms(environment, QString(), [](const QString& path) { return QFileInfo(path).isFile(); });
+    }));
+}
+
+void NewProjectDialog::updateEnvironmentChoices() {
+    auto* model = qobject_cast<QStandardItemModel*>(environmentTool_->model());
+    for (int row = 0; row < environmentTool_->count(); ++row) {
+        const EnvironmentTool tool = environmentToolFromName(environmentTool_->itemData(row).toString());
+        const QString name = environmentToolName(tool);
+        const bool available = environmentToolAvailable(tool, programs_);
+        QString label = name;
+        if (tool == EnvironmentTool::Automatic) {
+            label = tr("Automatic (%1)").arg(!programsFound_ ? QStringLiteral("uv / venv")
+                                             : programs_.uv.isEmpty() ? QStringLiteral("venv") : QStringLiteral("uv"));
+        } else if (!available) {
+            label = programsFound_ ? tr("%1 (not found)").arg(name) : tr("%1 (searching…)").arg(name);
+        } else if (tool == EnvironmentTool::Virtualenv && programsFound_ && programs_.virtualenv.isEmpty()) {
+            label = QStringLiteral("virtualenv (python -m virtualenv)");
+        }
+        environmentTool_->setItemText(row, label);
+        environmentTool_->setItemData(row, QDir::toNativeSeparators(programOf(tool, programs_)), Qt::ToolTipRole);
+        if (model != nullptr && model->item(row) != nullptr) {
+            model->item(row)->setEnabled(available);
+        }
+    }
+    // 存的選擇找不到工具時退回自動 / Fall back to Automatic when the saved choice's tool is missing.
+    if (programsFound_ && !environmentToolAvailable(currentEnvironmentTool(), programs_)) {
+        environmentTool_->setCurrentIndex(0);
+    }
+}
+
+EnvironmentTool NewProjectDialog::currentEnvironmentTool() const {
+    return environmentToolFromName(environmentTool_->currentData().toString());
 }
 
 void NewProjectDialog::addInterpreter(const QString& python) {
@@ -170,10 +251,15 @@ void NewProjectDialog::fail(const QString& message) {
 
 void NewProjectDialog::runStep(const QStringList& command, const std::function<void()>& next, const QString& failure) {
     log(QStringLiteral("> ") + command.join(u' '));
+    stepOutput_.clear();
     process_ = new QProcess(this);
     process_->setWorkingDirectory(projectPath_);
     process_->setProcessChannelMode(QProcess::MergedChannels);
-    connect(process_, &QProcess::readyRead, this, [this] { log(QString::fromLocal8Bit(process_->readAll())); });
+    connect(process_, &QProcess::readyRead, this, [this] {
+        const QString text = QString::fromLocal8Bit(process_->readAll());
+        stepOutput_ += text;
+        log(text);
+    });
     connect(process_, &QProcess::finished, this, [this, next, failure](int exitCode, QProcess::ExitStatus status) {
         process_->deleteLater();
         process_ = nullptr;
@@ -207,6 +293,7 @@ void NewProjectDialog::create() {
     const std::unique_ptr<QSettings> settings = openSettings();
     settings->setValue(QLatin1StringView(settings_keys::kProjectsDirectory), QFileInfo(projectPath_).absolutePath());
     if (newEnvironment_->isChecked()) {
+        settings->setValue(QLatin1StringView(kEnvironmentToolKey), environmentToolName(currentEnvironmentTool()));
         createVirtualEnvironment();
     } else {
         const QString chosen = QDir::fromNativeSeparators(existingInterpreter_->currentText().trimmed());
@@ -219,13 +306,42 @@ void NewProjectDialog::create() {
 
 void NewProjectDialog::createVirtualEnvironment() {
     const QString base = QDir::fromNativeSeparators(baseInterpreter_->currentText().trimmed());
-    if (base.isEmpty()) {
+    const bool conda = currentEnvironmentTool() == EnvironmentTool::Conda;
+    if (base.isEmpty() && !conda) {
         fail(tr("No base interpreter found. Install Python or choose an existing interpreter."));
         return;
     }
+    if (!conda || base.isEmpty()) {
+        runEnvironmentCommand(base, QString());
+        return;
+    }
+    // conda 自己裝 Python：先問基礎直譯器的版本，讓環境用同一個次版本
+    // conda installs its own Python: ask the base interpreter for its version so the environment gets the
+    // same minor version.
+    runStep(
+        {base, QStringLiteral("--version")},
+        [this, base] { runEnvironmentCommand(base, pythonVersionForConda(stepOutput_)); },
+        tr("Creating the virtual environment failed."));
+}
+
+void NewProjectDialog::runEnvironmentCommand(const QString& base, const QString& pythonVersion) {
+    const EnvironmentTool tool = currentEnvironmentTool();
     const QString target = QDir(projectPath_).filePath(QStringLiteral(".venv"));
-    runStep(venvCommand(base, target, PythonDiscovery::instance().tools().uv), [this] { writeWelcomeScript(); },
-            tr("Creating the virtual environment failed."));
+    const QStringList command = environmentCommand({tool, base, target, pythonVersion}, programs_);
+    if (command.isEmpty()) {
+        fail(tr("%1 was not found.").arg(environmentToolName(tool)));
+        return;
+    }
+    runStep(command, [this, tool, target] {
+        // conda 的 python.exe 在環境根目錄：直接記成專案直譯器，不靠 Scripts 的搜尋
+        // conda's python.exe sits at the environment root: record it as the project interpreter instead of
+        // relying on the Scripts lookup.
+        if (tool == EnvironmentTool::Conda) {
+            openSettings()->setValue(projectKey(projectPath_, QLatin1StringView(settings_keys::kProjectInterpreter)),
+                                     environmentInterpreter(target, tool));
+        }
+        writeWelcomeScript();
+    }, tr("Creating the virtual environment failed."));
 }
 
 void NewProjectDialog::writeWelcomeScript() {

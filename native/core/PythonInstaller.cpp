@@ -10,6 +10,8 @@
 #include <QMap>
 #include <QRegularExpression>
 
+#include <algorithm>
+
 namespace je {
 
 namespace {
@@ -173,7 +175,13 @@ QString fileSha256(const QString& path) {
     }
     QCryptographicHash hash(QCryptographicHash::Sha256);
     while (!file.atEnd()) {
-        hash.addData(file.read(kHashChunk));
+        // 讀取失敗時位置不會前進，不中止就會無限迴圈。
+        // A failed read does not advance the position, so stop instead of looping forever.
+        const QByteArray chunk = file.read(kHashChunk);
+        if (chunk.isEmpty()) {
+            return {};
+        }
+        hash.addData(chunk);
     }
     return QString::fromLatin1(hash.result().toHex());
 }
@@ -228,9 +236,19 @@ QStringList uvCandidates(const QProcessEnvironment& environment, const QString& 
 }
 
 QStringList pythonOrgInstalls(const QString& programsPythonDir) {
+    // 依次版本數字由新到舊；單純的字母倒序會把 Python39 排在 Python314 前面。
+    // Newest minor first by number: plain reversed name order would put Python39 ahead of Python314.
+    static const QRegularExpression folderMinor(QStringLiteral(R"(^Python3(\d+))"), QRegularExpression::CaseInsensitiveOption);
+    const auto minorOf = [](const QString& folder) {
+        const QRegularExpressionMatch match = folderMinor.match(folder);
+        return match.hasMatch() ? match.captured(1).toInt() : 0;
+    };
     QStringList found;
     const QDir root(programsPythonDir);
-    for (const QString& folder : root.entryList({QStringLiteral("Python3*")}, QDir::Dirs, QDir::Name | QDir::Reversed)) {
+    QStringList folders = root.entryList({QStringLiteral("Python3*")}, QDir::Dirs, QDir::Name | QDir::Reversed);
+    std::stable_sort(folders.begin(), folders.end(),
+                     [&minorOf](const QString& left, const QString& right) { return minorOf(left) > minorOf(right); });
+    for (const QString& folder : std::as_const(folders)) {
         const QString python = root.filePath(folder + QStringLiteral("/python.exe"));
         if (QFileInfo(python).isFile()) {
             found.append(QDir::cleanPath(python));

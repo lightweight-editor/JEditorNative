@@ -11,6 +11,9 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QMenu>
+#include <QMessageBox>
+#include <QProcess>
 #include <QPointer>
 #include <QPushButton>
 #include <QScopeGuard>
@@ -49,6 +52,12 @@ bool write(const QString& path, const QByteArray& bytes) {
 QByteArray read(const QString& path) {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+bool hasModule(const QString& python, const QString& module) {
+    QProcess probe;
+    probe.start(python, {"-c", "import " + module});
+    return probe.waitForFinished(kTimeoutMs) && probe.exitStatus() == QProcess::NormalExit && probe.exitCode() == 0;
 }
 
 void selectConfig(const QString& root, const je::RunConfig& config) {
@@ -189,6 +198,53 @@ private slots:
         QCOMPARE(session->state(), je::ProfileSession::State::Finished);
         QCOMPARE(session->samples().size(), 2);
         QCOMPARE(read(marker), "xx");
+    }
+
+    void chooseProfilerAndOfferMissingPackage() {
+        if (!QFileInfo::exists(python_)) {
+            QSKIP("no test interpreter");
+        }
+        QTemporaryDir project;
+        const auto restore = restoreWorkingDirectory();
+        const auto reset = qScopeGuard([] { je::openSettings()->remove("profile/profiler"); });
+        const auto target = project.filePath("sampled.py");
+        QVERIFY(write(target, "def work(): return sum(range(1000))\nwork()\n"));
+        je::MainWindow window;
+        auto* menu = window.findChild<QMenu*>("profilerChoice");
+        auto* profile = action(window, "Profile");
+        QVERIFY(menu && profile);
+        const auto choices = menu->actions();
+        QCOMPARE(choices.size(), 4);
+        QVERIFY(choices.first()->isChecked());
+        auto* sampled = choices.last();
+        QCOMPARE(sampled->data().toString(), "pyinstrument");
+        sampled->trigger();
+        QVERIFY(sampled->isChecked() && !choices.first()->isChecked());
+        QCOMPARE(je::openSettings()->value("profile/profiler").toString(), "pyinstrument");
+        window.openProject(project.path());
+        QVERIFY(window.openFile(target));
+        profile->trigger();
+        // 測試直譯器沒有 pyinstrument 時，必須先詢問，改用 cProfile 後才執行。
+        // Without pyinstrument the window must ask first, and runs only after choosing cProfile.
+        const bool installed = hasModule(python_, "pyinstrument");
+        if (!installed) {
+            QTRY_VERIFY_WITH_TIMEOUT(window.findChild<QMessageBox*>("profilerInstall"), kTimeoutMs);
+            auto* box = window.findChild<QMessageBox*>("profilerInstall");
+            QAbstractButton* builtin = nullptr;
+            for (auto* button : box->buttons()) {
+                if (button->text() == "Use cProfile") {
+                    builtin = button;
+                }
+            }
+            QVERIFY(builtin);
+            QVERIFY(!window.findChild<je::ProfileSession*>());
+            builtin->click();
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(window.findChild<je::ProfileSession*>(), kTimeoutMs);
+        auto* session = window.findChild<je::ProfileSession*>();
+        QTRY_VERIFY_WITH_TIMEOUT(!session->active(), kTimeoutMs);
+        QVERIFY2(session->state() == je::ProfileSession::State::Finished, qPrintable(session->error()));
+        QCOMPARE(session->report().profiler, installed ? je::ProfilerKind::Pyinstrument : je::ProfilerKind::CProfile);
     }
 
     void chartSelectedDataAndReuseLiftedPanel() {

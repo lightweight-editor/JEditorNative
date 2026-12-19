@@ -201,10 +201,18 @@ QString htmlUnescape(const QString& text) {
         const QRegularExpressionMatch match = it.next();
         result += QStringView(text).mid(last, match.capturedStart() - last);
         const QString name = match.captured(1);
-        if (name.startsWith(QStringLiteral("#x"))) {
-            result += QChar::fromUcs4(name.mid(2).toUInt(nullptr, kHexBase));
-        } else if (name.startsWith(u'#')) {
-            result += QChar::fromUcs4(name.mid(1).toUInt());
+        if (name.startsWith(u'#')) {
+            // 超出 Unicode、代理碼或 0 的數字參照不是字元，保留原文，免得插入 NUL 或半個代理對
+            // A numeric reference beyond Unicode, to a surrogate or to 0 names no character: keep it as written
+            // rather than insert a NUL or half a surrogate pair.
+            bool ok = false;
+            const bool hex = name.startsWith(QStringLiteral("#x"));
+            const uint code = name.mid(hex ? 2 : 1).toUInt(&ok, hex ? kHexBase : kDecimalBase);
+            if (ok && code != 0 && code <= static_cast<uint>(QChar::LastValidCodePoint) && !QChar::isSurrogate(code)) {
+                result += QChar::fromUcs4(code);
+            } else {
+                result += match.capturedView();
+            }
         } else {
             static const QHash<QString, QString> named = {{"amp", "&"}, {"lt", "<"}, {"gt", ">"},
                                                           {"quot", "\""}, {"apos", "'"}, {"nbsp", QStringLiteral("\u00a0")}};
@@ -289,7 +297,9 @@ std::optional<QString> convertNumberBase(const QString& literal, int base) {
                            : base == kOctalBase                       ? QStringLiteral("0o")
                                                                       : QString();
     const QString sign = value < 0 ? QStringLiteral("-") : QString();
-    return sign + prefix + QString::number(value < 0 ? -value : value, base);
+    // 以無號數取絕對值：最小的 64 位元負數取負會溢位 / Negate as unsigned: negating the smallest qint64 overflows.
+    const auto magnitude = value < 0 ? 0ULL - static_cast<qulonglong>(value) : static_cast<qulonglong>(value);
+    return sign + prefix + QString::number(magnitude, base);
 }
 
 std::optional<NumberEdit> incrementNumberAt(const QString& line, int column, qint64 delta) {

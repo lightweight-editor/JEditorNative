@@ -24,6 +24,9 @@
 #include <QTextCursor>
 #include <QtConcurrentRun>
 
+#include <algorithm>
+#include <limits>
+
 namespace je {
 
 namespace {
@@ -93,7 +96,13 @@ void MainWindow::addMcpActions(QMenu* tools) {
             });
         }
         if (enabled) {
-            mcp_->start(static_cast<quint16>(openSettings()->value(kPortKey, kDefaultPort).toInt()));
+            // 設定檔裡的連接埠可能被改壞：超出 1–65535 時用預設值，不讓轉型繞回別的埠
+            // The port in the settings file may have been edited badly: outside 1–65535 the default is used,
+            // instead of letting the conversion wrap round to another port.
+            bool ok = false;
+            const int stored = openSettings()->value(kPortKey, kDefaultPort).toInt(&ok);
+            const bool valid = ok && stored > 0 && stored <= std::numeric_limits<quint16>::max();
+            mcp_->start(static_cast<quint16>(valid ? stored : kDefaultPort));
         } else {
             mcp_->stop();
         }

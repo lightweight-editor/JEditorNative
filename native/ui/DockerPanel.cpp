@@ -1,7 +1,11 @@
 #include "ui/DockerPanel.h"
 
+#include "core/ProcessCleanup.h"
 #include "core/RemoteJobs.h"
+#include "core/Settings.h"
+#include "ui/UiMetrics.h"
 
+#include <QComboBox>
 #include <QDir>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
@@ -20,6 +24,7 @@
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
+#include <algorithm>
 #include <memory>
 
 namespace je {
@@ -81,14 +86,16 @@ QList<ResourceRow> imageRows(const QList<DockerImage>& images) {
     return rows;
 }
 
-QList<ResourceRow> resourceRows(const QList<DockerResource>& resources, bool networks) {
+QList<ResourceRow> resourceRows(const QList<DockerResource>& resources, bool networks, ContainerEngine engine) {
     QList<ResourceRow> rows;
     for (const auto& resource : resources) {
         QStringList columns{resource.name, resource.driver, resource.scope};
         if (networks) {
             columns.append(resource.id.left(kShortIdChars));
         }
-        rows.append({columns, resource.id, resource.name, !networks || !builtInDockerNetwork(resource.name)});
+        // 沒有 ID 的網路無法安全地指名移除 / A network without an ID cannot be named safely for removal.
+        const bool removable = !networks || (!builtInDockerNetwork(resource.name, engine) && !resource.id.isEmpty());
+        rows.append({columns, resource.id, resource.name, removable});
     }
     return rows;
 }
@@ -104,6 +111,19 @@ void fill(QTreeWidget* view, const QList<ResourceRow>& rows) {
     view->setCurrentItem(view->topLevelItem(0));
 }
 
+ContainerEngine storedEngine() {
+    return containerEngineFromKey(openSettings()->value(QLatin1String(kContainerEngineKey)).toString());
+}
+
+QString notFoundMessage(ContainerEngine choice) {
+    switch (choice) {
+    case ContainerEngine::Automatic: break;
+    case ContainerEngine::Docker: return DockerPanel::tr("The docker command was not found on PATH.");
+    case ContainerEngine::Podman: return DockerPanel::tr("The podman command was not found on PATH.");
+    }
+    return DockerPanel::tr("Neither docker nor podman was found on PATH.");
+}
+
 QTreeWidget* tree(QWidget* parent, const QStringList& headers) {
     auto* view = new QTreeWidget(parent);
     view->setHeaderLabels(headers);
@@ -117,10 +137,9 @@ QTreeWidget* tree(QWidget* parent, const QStringList& headers) {
 DockerRunner::DockerRunner(QObject* parent) : QObject(parent) {}
 
 DockerRunner::~DockerRunner() {
-    if (process_) {
-        process_->disconnect(this);
-        process_->kill();
-    }
+    // 子程序若仍在執行，QProcess 的解構會在介面執行緒等它結束；改交給事件迴圈回收。
+    // A still-running child would make QProcess's destructor wait on the UI thread; let the event loop reap it.
+    retireProcess(process_, this);
 }
 
 void DockerRunner::run(const QStringList& command, const QStringList& arguments, qsizetype limit, int timeoutMs,
@@ -169,10 +188,10 @@ void DockerRunner::run(const QStringList& command, const QStringList& arguments,
 }
 
 DockerPanel::DockerPanel(const QString& project, QStringList command, QWidget* parent)
-    : QWidget(parent), project_(project), command_(std::move(command)), runner_(new DockerRunner(this)),
-      pages_(new QTabWidget(this)), summary_(new QLabel(this)) {
+    : QWidget(parent), project_(project), command_(std::move(command)), fixedCommand_(!command_.isEmpty()),
+      runner_(new DockerRunner(this)), pages_(new QTabWidget(this)), summary_(new QLabel(this)) {
     auto* bar = new QHBoxLayout;
-    bar->setContentsMargins(4, 2, 4, 2);
+    bar->setContentsMargins(toolBarMargins());
     auto* refreshButton = toolButton(this, bar, tr("Refresh"));
     start_ = toolButton(this, bar, tr("Start"));
     stop_ = toolButton(this, bar, tr("Stop"));
@@ -182,6 +201,8 @@ DockerPanel::DockerPanel(const QString& project, QStringList command, QWidget* p
     composeUp_ = toolButton(this, bar, tr("Compose Up"));
     composeDown_ = toolButton(this, bar, tr("Compose Down"));
     bar->addWidget(summary_, 1);
+    engineBox_ = createEngineBox();
+    bar->addWidget(engineBox_);
     pages_->addTab(createContainersPage(), tr("Containers"));
     pages_->addTab(createImagesPage(), tr("Images"));
     volumes_ = resourceTree(QStringLiteral("dockerVolumes"), {tr("Volume"), tr("Driver"), tr("Scope")});
@@ -217,6 +238,48 @@ QWidget* DockerPanel::createContainersPage() {
     splitter->addWidget(logs_);
     connect(list_, &QTreeWidget::currentItemChanged, this, &DockerPanel::updateButtons);
     return splitter;
+}
+
+// 選擇存在設定裡；替身指令時只決定參數與格式 / The choice is kept in the settings; with a stand-in it only picks arguments and formats.
+QComboBox* DockerPanel::createEngineBox() {
+    auto* box = new QComboBox(this);
+    box->setObjectName(QStringLiteral("dockerEngine"));
+    box->setToolTip(tr("Container engine"));
+    box->setAccessibleName(box->toolTip());
+    box->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    box->addItem(tr("Automatic"), containerEngineKey(ContainerEngine::Automatic));
+    box->addItem(QStringLiteral("Docker"), containerEngineKey(ContainerEngine::Docker));
+    box->addItem(QStringLiteral("Podman"), containerEngineKey(ContainerEngine::Podman));
+    const ContainerEngine choice = storedEngine();
+    box->setCurrentIndex(std::max(0, box->findData(containerEngineKey(choice))));
+    if (fixedCommand_) {
+        engine_ = choice == ContainerEngine::Automatic ? containerEngineForProgram(command_.first()) : choice;
+    }
+    connect(box, &QComboBox::currentIndexChanged, this, &DockerPanel::changeEngine);
+    return box;
+}
+
+// 換引擎就清掉舊清單並重新找程式；按鈕在忙時停用，所以不會和執行中的程序交錯。
+// Switching engines clears the old lists and finds the program again. The box is disabled while busy,
+// so a switch never overlaps a running process.
+void DockerPanel::changeEngine() {
+    const ContainerEngine choice = containerEngineFromKey(engineBox_->currentData().toString());
+    openSettings()->setValue(QLatin1String(kContainerEngineKey), containerEngineKey(choice));
+    if (fixedCommand_) {
+        engine_ = choice == ContainerEngine::Automatic ? containerEngineForProgram(command_.first()) : choice;
+    } else {
+        command_.clear();
+    }
+    for (QTreeWidget* view : {list_, images_, volumes_, networks_}) {
+        view->clear();
+    }
+    logs_->clear();
+    containerSummary_.clear();
+    summary_->clear();
+    updateButtons();
+    if (loaded_) {
+        refresh();
+    }
 }
 
 QWidget* DockerPanel::createImagesPage() {
@@ -289,19 +352,21 @@ void DockerPanel::runCompose(bool up) {
         return;
     }
     pages_->setCurrentIndex(0);
-    logs_->setPlainText(up ? tr("Running docker compose up…") : tr("Running docker compose down…"));
-    runner_->run(command_, arguments, kMaxDockerLogBytes, kComposeTimeoutMs, false, [this, up](bool ok, const QByteArray& output) {
+    const QString program = containerEngineName(engine_);
+    logs_->setPlainText(up ? tr("Running %1 compose up…").arg(program) : tr("Running %1 compose down…").arg(program));
+    runner_->run(command_, arguments, kMaxDockerLogBytes, kComposeTimeoutMs, false, [this, up, program](bool ok, const QByteArray& output) {
         logs_->setPlainText(QString::fromUtf8(output));
         if (ok) {
             emit message(up ? tr("The Compose stack is up") : tr("The Compose stack is down"));
         } else {
-            emit message(tr("docker compose failed. Its output is in the log pane."));
+            emit message(tr("%1 compose failed. Its output is in the log pane.").arg(program));
         }
         refresh();
     });
 }
 
-// docker 的路徑在工作執行緒找：PATH 的每個目錄都要檢查 / Find docker on a worker, since every PATH entry is checked.
+// docker 或 podman 的路徑在工作執行緒找：PATH 的每個目錄都要檢查。自動時先找 docker。
+// Find docker or podman on a worker, since every PATH entry is checked. Automatic tries docker first.
 void DockerPanel::withCommand(std::function<void()> next) {
     if (!command_.isEmpty()) {
         next();
@@ -312,23 +377,37 @@ void DockerPanel::withCommand(std::function<void()> next) {
     }
     resolving_ = true;
     updateButtons();
-    summary_->setText(tr("Looking for Docker…"));
+    summary_->setText(tr("Looking for a container engine…"));
     auto* watcher = new QFutureWatcher<QString>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, next = std::move(next)] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, next = std::move(next)]() mutable {
         watcher->deleteLater();
-        resolving_ = false;
-        const QString program = watcher->result();
-        if (program.isEmpty()) {
-            summary_->setText(tr("The docker command was not found on PATH."));
-            updateButtons();
-            return;
-        }
-        command_ = {program};
-        next();
+        resolved(watcher->result(), std::move(next));
     });
-    watcher->setFuture(QtConcurrent::run([project = project_] {
-        return trustedClient(QStringLiteral("docker"), QProcessEnvironment::systemEnvironment(), project);
+    const QStringList programs = containerEnginePrograms(storedEngine());
+    watcher->setFuture(QtConcurrent::run([project = project_, programs] {
+        const QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        for (const QString& name : programs) {
+            const QString program = trustedClient(name, environment, project);
+            if (!program.isEmpty()) {
+                return program;
+            }
+        }
+        return QString();
     }));
+}
+
+// 實際路徑決定格式：docker 若是指向 podman 的連結，就照 Podman 讀。
+// The resolved path decides the format: a docker link that points at podman is read as Podman.
+void DockerPanel::resolved(const QString& program, std::function<void()> next) {
+    resolving_ = false;
+    if (program.isEmpty()) {
+        summary_->setText(notFoundMessage(storedEngine()));
+        updateButtons();
+        return;
+    }
+    command_ = {program};
+    engine_ = containerEngineForProgram(program);
+    next();
 }
 
 // 先讀容器，再讀映像；同一時間只有一個 docker 程序 / Containers first, then images: one docker process at a time.
@@ -338,13 +417,15 @@ void DockerPanel::refresh() {
     }
     withCommand([this] {
         summary_->setText(tr("Loading containers…"));
-        runner_->run(command_, dockerListArguments(), kMaxDockerListBytes, kListTimeoutMs, true,
+        runner_->run(command_, dockerListArguments(engine_), kMaxDockerListBytes, kListTimeoutMs, true,
                      [this](bool ok, const QByteArray& output) {
             const auto containers = ok ? parseDockerContainers(output) : std::nullopt;
             if (!ok) {
-                summary_->setText(tr("Docker did not answer. Start Docker, then refresh."));
+                summary_->setText(engine_ == ContainerEngine::Podman
+                                      ? tr("Podman did not answer. Start the Podman machine, then refresh.")
+                                      : tr("Docker did not answer. Start Docker, then refresh."));
             } else if (!containers) {
-                summary_->setText(tr("docker ps returned output that could not be read."));
+                summary_->setText(tr("%1 ps returned output that could not be read.").arg(containerEngineName(engine_)));
             } else {
                 display(*containers);
                 loadImages();
@@ -355,7 +436,7 @@ void DockerPanel::refresh() {
 
 // 映像 → 磁碟區 → 網路，一個接一個 / Images, then volumes, then networks, one after another.
 void DockerPanel::loadImages() {
-    runner_->run(command_, dockerImageListArguments(), kMaxDockerListBytes, kListTimeoutMs, true,
+    runner_->run(command_, dockerImageListArguments(engine_), kMaxDockerListBytes, kListTimeoutMs, true,
                  [this](bool ok, const QByteArray& output) {
         const auto images = ok ? parseDockerImages(output) : std::nullopt;
         fill(images_, images ? imageRows(*images) : QList<ResourceRow>());
@@ -364,19 +445,19 @@ void DockerPanel::loadImages() {
 }
 
 void DockerPanel::loadVolumes() {
-    runner_->run(command_, dockerVolumeListArguments(), kMaxDockerListBytes, kListTimeoutMs, true,
+    runner_->run(command_, dockerVolumeListArguments(engine_), kMaxDockerListBytes, kListTimeoutMs, true,
                  [this](bool ok, const QByteArray& output) {
         const auto volumes = ok ? parseDockerVolumes(output) : std::nullopt;
-        fill(volumes_, volumes ? resourceRows(*volumes, false) : QList<ResourceRow>());
+        fill(volumes_, volumes ? resourceRows(*volumes, false, engine_) : QList<ResourceRow>());
         loadNetworks();
     });
 }
 
 void DockerPanel::loadNetworks() {
-    runner_->run(command_, dockerNetworkListArguments(), kMaxDockerListBytes, kListTimeoutMs, true,
+    runner_->run(command_, dockerNetworkListArguments(engine_), kMaxDockerListBytes, kListTimeoutMs, true,
                  [this](bool ok, const QByteArray& output) {
         const auto networks = ok ? parseDockerNetworks(output) : std::nullopt;
-        fill(networks_, networks ? resourceRows(*networks, true) : QList<ResourceRow>());
+        fill(networks_, networks ? resourceRows(*networks, true, engine_) : QList<ResourceRow>());
         summary_->setText(QStringList{containerSummary_, tr("%n image(s)", nullptr, images_->topLevelItemCount()),
                                       tr("%n volume(s)", nullptr, volumes_->topLevelItemCount()),
                                       tr("%n network(s)", nullptr, networks_->topLevelItemCount())}
@@ -425,7 +506,7 @@ void DockerPanel::removeSelected() {
         return;
     }
     const QString id = item->data(0, kIdRole).toString();
-    const QStringList arguments = page == kImagesPage    ? dockerRemoveImageArguments(id)
+    const QStringList arguments = page == kImagesPage    ? dockerRemoveImageArguments(id, engine_)
                                   : page == kVolumesPage ? dockerRemoveVolumeArguments(id)
                                                          : dockerRemoveNetworkArguments(id);
     if (arguments.isEmpty()) {
@@ -499,6 +580,7 @@ void DockerPanel::updateButtons() {
     remove_->setEnabled(idle && resource && resource->data(0, kRemovableRole).toBool());
     composeUp_->setEnabled(idle && !composeFile_.isEmpty());
     composeDown_->setEnabled(idle && !composeFile_.isEmpty());
+    engineBox_->setEnabled(idle);
 }
 
 }  // namespace je

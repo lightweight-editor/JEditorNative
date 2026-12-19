@@ -1,5 +1,6 @@
 #include "core/BreakpointStore.h"
 #include "core/DapClient.h"
+#include "core/JavaScriptDebug.h"
 #include "core/LspTypes.h"
 #include "ui/CodeEditor.h"
 #include "ui/DebugPanel.h"
@@ -10,6 +11,8 @@
 #include <QApplication>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
+#include <QFile>
 #include <QJsonDocument>
 #include <QLineEdit>
 #include <QProcess>
@@ -44,6 +47,30 @@ QAction* actionNamed(je::MainWindow& window, const QString& title) {
 bool saveScript(const QString& path, QByteArrayView source) {
     QSaveFile file(path);
     return file.open(QIODevice::WriteOnly) && file.write(source.data(), source.size()) == source.size() && file.commit();
+}
+
+// 假的 node：只用來測試路徑選擇，不會被執行 / A fake node, only for path selection; it never runs.
+QString fakeNode(const QString& directory) {
+#ifdef Q_OS_WIN
+    const auto path = QDir(directory).filePath("node.exe");
+#else
+    const auto path = QDir(directory).filePath("node");
+#endif
+    if (!QDir().mkpath(directory) || !saveScript(path, "")) {
+        return {};
+    }
+    QFile::setPermissions(path, QFile::permissions(path) | QFileDevice::ExeOwner | QFileDevice::ExeUser);
+    return path;
+}
+
+QByteArray embeddedAdapter() {
+    QFile file(QStringLiteral(":/debugger/JavaScriptAdapter.cjs"));
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+QByteArray fileBytes(const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
 
 const char kScript[] =
@@ -136,6 +163,104 @@ private slots:
             probe.start(node, {"-e", "process.exit(typeof WebSocket === 'function' ? 0 : 1)"});
             nodeAvailable_ = probe.waitForFinished(kTimeoutMs) && probe.exitCode() == 0;
         }
+    }
+
+    void adapterRunsFromAVerifiedPrivateFile() {
+        const auto path = je::javaScriptAdapterScriptPath();
+        QVERIFY(!path.isEmpty());
+        const auto source = embeddedAdapter();
+        QVERIFY(source.size() > 0);
+        QCOMPARE(fileBytes(path), source);
+        QVERIFY(QFileInfo(path).absolutePath().section(u'/', -1).startsWith("jeditor-js-"));
+        QVERIFY(saveScript(path, "process.exit(3);\n"));
+        QCOMPARE(je::javaScriptAdapterScriptPath(), path);
+        QCOMPARE(fileBytes(path), source);
+        QVERIFY(QFile::remove(path));
+        QCOMPARE(je::javaScriptAdapterScriptPath(), path);
+        QCOMPARE(fileBytes(path), source);
+        const auto node = QCoreApplication::applicationFilePath();
+        const auto prepared = je::prepareJavaScriptAdapter(node, project_.path(), {});
+        QCOMPARE(prepared.error, je::JavaScriptAdapterLaunch::Error::None);
+        QCOMPARE(prepared.command, QStringList({node, "--", QDir::toNativeSeparators(path)}));
+    }
+
+    void nodeLookupSkipsProjectFoldersAndRejectsBadChoices() {
+        QTemporaryDir outside;
+        const auto inProject = fakeNode(project_.filePath("node_modules/.bin"));
+        const auto onPath = fakeNode(outside.filePath("nodejs"));
+        QVERIFY(!inProject.isEmpty() && !onPath.isEmpty());
+        const QStringList entries{".", project_.path(), QFileInfo(inProject).absolutePath(),
+                                  QStringLiteral("\"%1\"").arg(QFileInfo(onPath).absolutePath())};
+        const auto path = entries.join(QDir::listSeparator());
+        QCOMPARE(je::pathKey(je::findNodeOnPath(path, project_.path())), je::pathKey(onPath));
+        QVERIFY(je::findNodeOnPath(QFileInfo(inProject).absolutePath(), project_.path()).isEmpty());
+        QCOMPARE(je::pathKey(je::findNodeOnPath(QFileInfo(inProject).absolutePath(), outside.path())),
+                 je::pathKey(inProject));
+        using Error = je::JavaScriptAdapterLaunch::Error;
+        QCOMPARE(je::prepareJavaScriptAdapter({}, project_.path(), {}).error, Error::NodeMissing);
+        QCOMPARE(je::prepareJavaScriptAdapter("node", project_.path(), path).error, Error::NodeInvalid);
+        QCOMPARE(je::prepareJavaScriptAdapter(outside.filePath("missing/node.exe"), {}, path).error, Error::NodeInvalid);
+        QCOMPARE(je::prepareJavaScriptAdapter(QFileInfo(onPath).absolutePath(), {}, path).error, Error::NodeInvalid);
+#ifdef Q_OS_WIN
+        const auto batch = outside.filePath("node.cmd");
+        QVERIFY(saveScript(batch, "@echo off\r\n"));
+        QVERIFY(!je::isUsableNodeExecutable(batch));
+#endif
+        QVERIFY(je::isUsableNodeExecutable(onPath));
+        QVERIFY(QDir(project_.filePath("node_modules")).removeRecursively());
+    }
+
+    void chosenNodeIsUsedAndAStartCanBeStoppedWhilePreparing() {
+        je::setNodeExecutableSetting("  ");
+        QVERIFY(je::nodeExecutableSetting().isEmpty());
+        QTemporaryDir outside;
+        const auto missing = QDir::toNativeSeparators(outside.filePath("missing/node.exe"));
+        je::setNodeExecutableSetting(QStringLiteral(" %1 ").arg(missing));
+        QCOMPARE(je::nodeExecutableSetting(), missing);
+        je::BreakpointStore breakpoints;
+        je::DebugSession session(&breakpoints);
+        QSignalSpy finished(&session, &je::DebugSession::finished);
+        QString output;
+        connect(&session, &je::DebugSession::output, this, [&](const QString& text) { output += text; });
+        QVERIFY(session.start(nodeLaunch(source_)));
+        QVERIFY(session.isActive());
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, kTimeoutMs);
+        QVERIFY(finished.first().first().toBool());
+        QVERIFY2(output.contains(missing), qPrintable(output));
+        QVERIFY(!session.isActive());
+        QVERIFY(session.start(nodeLaunch(source_)));
+        session.stop();
+        QCOMPARE(finished.size(), 2);
+        QVERIFY(!finished.last().first().toBool());
+        QVERIFY(!session.isActive());
+        QTest::qWait(200);
+        QCOMPARE(finished.size(), 2);
+        QVERIFY(!session.isActive());
+        je::setNodeExecutableSetting({});
+    }
+
+    void nodeInterpreterDialogAcceptsOnlyExecutables() {
+        QTemporaryDir outside;
+        const auto node = fakeNode(outside.filePath("bin"));
+        QVERIFY(!node.isEmpty());
+        je::MainWindow window;
+        auto* choose = actionNamed(window, "Node.js Interpreter…");
+        QVERIFY(choose);
+        choose->trigger();
+        auto* dialog = window.findChild<QDialog*>("nodeInterpreter");
+        QVERIFY(dialog);
+        auto* path = dialog->findChild<QLineEdit*>();
+        auto* ok = dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+        QVERIFY(path && ok && ok->isEnabled());
+        path->setText(outside.filePath("bin/missing.exe"));
+        QVERIFY(!ok->isEnabled());
+        path->setText(QFileInfo(node).absolutePath());
+        QVERIFY(!ok->isEnabled());
+        path->setText(QDir::toNativeSeparators(node));
+        QVERIFY(ok->isEnabled());
+        ok->click();
+        QCOMPARE(je::nodeExecutableSetting(), QDir::toNativeSeparators(node));
+        je::setNodeExecutableSetting({});
     }
 
     void debugCurrentFileRunsJavaScriptInNode() {

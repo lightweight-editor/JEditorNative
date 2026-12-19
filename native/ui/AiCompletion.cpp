@@ -1,10 +1,13 @@
 #include "ui/AiCompletion.h"
 
+#include "core/AnsiText.h"
+#include "core/AssistantBackends.h"
 #include "core/ClaudeChat.h"
 #include "core/RemoteJobs.h"
 #include "ui/AssistantPanel.h"
 #include "ui/CodeEditor.h"
 
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QProcess>
 #include <QRegularExpression>
@@ -20,6 +23,7 @@ namespace {
 constexpr qsizetype kBeforeChars = 8000;
 constexpr qsizetype kAfterChars = 2000;
 constexpr int kMaxCompletionTokens = 1024;
+constexpr qsizetype kMaxErrorChars = 400;
 
 const char* const kCompletionSystem =
     "You are the code completion engine of a Python IDE. You receive the code before and after the cursor. "
@@ -59,6 +63,11 @@ void AiCompletion::complete(CodeEditor* editor) {
     const qsizetype start = std::max<qsizetype>(0, position_ - kBeforeChars);
     const QString prompt = QStringLiteral("File: %1\n<code_before>%2</code_before>\n<code_after>%3</code_after>")
                                .arg(editor->filePath(), text.mid(start, position_ - start), text.mid(position_, kAfterChars));
+    if (const QString backend = savedAssistantBackend(); backend != QLatin1String(kAssistantApiBackend)) {
+        completeWithTool(backend, QString::fromLatin1(kCompletionSystem) + QStringLiteral("\n\n") + prompt,
+                         QFileInfo(editor->filePath()).absolutePath());
+        return;
+    }
     const QByteArray body = claudeRequestBody(QString::fromLatin1(kCompletionSystem),
                                               {{QStringLiteral("user"), QJsonArray{QJsonObject{{"type", "text"}, {"text", prompt}}}}},
                                               QStringLiteral("low"), kMaxCompletionTokens);
@@ -89,6 +98,60 @@ void AiCompletion::complete(CodeEditor* editor) {
         process->closeWriteChannel();
     });
     watcher->setFuture(QtConcurrent::run(&AssistantPanel::findCredential));
+}
+
+void AiCompletion::completeWithTool(const QString& backend, const QString& prompt, const QString& folder) {
+    const AssistantInvocation invocation =
+        assistantInvocation(assistantCommand(backend), prompt, QProcessEnvironment::systemEnvironment(), folder);
+    if (!invocation.problem.isEmpty()) {
+        emit message(invocation.problem);
+        return;
+    }
+    emit message(tr("Asking the AI assistant for a completion…"));
+    auto* process = new QProcess(this);
+    process_ = process;
+    if (QFileInfo(folder).isDir()) {
+        process->setWorkingDirectory(folder);
+    }
+    const auto done = [this, process] {
+        if (process_ != process) {
+            return;
+        }
+        process_ = nullptr;
+        process->deleteLater();
+        const bool failed = process->error() == QProcess::FailedToStart || process->exitStatus() != QProcess::NormalExit
+                            || process->exitCode() != 0;
+        if (failed) {
+            // 錯誤通常在最後幾行 / The error is usually in the last lines.
+            const QString error = QString::fromUtf8(process->readAllStandardError()).trimmed().right(kMaxErrorChars);
+            emit message(tr("The assistant command failed.") + u' ' + (error.isEmpty() ? process->errorString() : error));
+            return;
+        }
+        AnsiParser ansi;
+        insertAnswer(cliPlainText(ansi, QString::fromUtf8(process->readAllStandardOutput())));
+    };
+    connect(process, &QProcess::finished, this, done);
+    connect(process, &QProcess::errorOccurred, this, [done](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            done();
+        }
+    });
+    process->start(invocation.program, invocation.arguments);
+    if (invocation.promptOnStdin) {
+        process->write(prompt.toUtf8());
+    }
+    process->closeWriteChannel();
+}
+
+void AiCompletion::insertAnswer(const QString& text) {
+    const QString code = cleanCompletion(text);
+    if (code.isEmpty()) {
+        emit message(tr("The assistant suggested nothing here."));
+        return;
+    }
+    emit message(insertSelected(editor_, revision_, position_, code)
+                     ? tr("Completion inserted and selected. Type to replace it or undo to remove it.")
+                     : tr("The file changed while waiting, so the completion was discarded."));
 }
 
 void AiCompletion::finish(const QByteArray& output, const QString& error) {

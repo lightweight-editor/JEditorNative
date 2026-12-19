@@ -4,6 +4,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QLockFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QJsonArray>
@@ -157,15 +158,22 @@ inline int clientMain() {
     _setmode(_fileno(stdin), _O_BINARY);
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
-    QFile log(qEnvironmentVariable("JEDITOR_REMOTE_LOG"));
+    // 編輯器可能同時啟動兩個替身（例如遠端語言伺服器與儲存時上傳）；Windows 的附加寫入不是原子的，
+    // 兩個程序會寫到同一個位置，所以用鎖檔輪流寫。
+    // The editor may start two stand-ins at once (the remote language server and an upload on save); appending is
+    // not atomic on Windows, so two processes would write at the same offset. A lock file makes them take turns.
+    const QString logPath = qEnvironmentVariable("JEDITOR_REMOTE_LOG");
+    QLockFile lock(logPath + QStringLiteral(".lock"));
+    QFile log(logPath);
     QFile output;
-    if (!log.open(QIODevice::Append) || !output.open(stdout, QIODevice::WriteOnly)) {
+    if (!lock.lock() || !log.open(QIODevice::Append) || !output.open(stdout, QIODevice::WriteOnly)) {
         return 3;
     }
     const auto args = QCoreApplication::arguments();
     const auto request = QJsonDocument::fromJson(QByteArray::fromBase64(args.last().toLatin1())).object();
     log.write(request.value("action").toString().toUtf8() + '\n');
     log.close();
+    lock.unlock();
     const auto mode = qgetenv("JEDITOR_REMOTE_MODE");
     if (mode == "slow") {
         QThread::sleep(10);

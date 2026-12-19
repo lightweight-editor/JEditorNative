@@ -14,6 +14,8 @@ class CodeEditor;
 /// The counterpart of PyCharm's Full Line completion: triggered by hand, it sends the code around the caret to
 /// Claude at effort low and inserts only the completion, selected, so typing replaces it and one undo removes
 /// it. A result whose document or caret changed while waiting is discarded.
+/// AI 助理選了本機命令列工具（claude -p、codex exec…）時改用同一個工具 / When the AI Assistant uses a local
+/// command-line tool (claude -p, codex exec…), the same tool answers here.
 class AiCompletion final : public QObject {
     Q_OBJECT
 
@@ -34,6 +36,8 @@ signals:
 
 private:
     void finish(const QByteArray& output, const QString& error);
+    void completeWithTool(const QString& backend, const QString& prompt, const QString& folder);
+    void insertAnswer(const QString& text);
 
     QStringList command_;
     QPointer<QProcess> process_;

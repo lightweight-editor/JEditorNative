@@ -28,8 +28,10 @@ class FoldingController : public QObject {
     Q_OBJECT
 
 public:
-    /// 行號區裡摺疊標記那一欄的寬度 / The width of the fold-marker column in the gutter.
-    static constexpr int kMarkerWidth = 12;
+    /// 行號區裡摺疊標記那一欄以 16 像素行高設計的寬度；CodeEditor 依編輯器字型（含縮放）放大，不會更窄。
+    /// The fold-marker column's width designed for a 16-pixel line; CodeEditor enlarges it with the editor
+    /// font, zoom included, and never makes it narrower.
+    static constexpr int kMarkerDesignWidth = 12;
 
     /// 非同步提供區段；沒有可用的來源時回傳 false / Supplies regions asynchronously; false when unavailable.
     using RangeProvider = std::function<bool(std::function<void(const QList<FoldRange>&)>)>;

@@ -9,7 +9,9 @@ nav_order: 9
 
 - **Terminal** (`Alt+F12`) opens PowerShell in the project folder with the project's venv activated. Open more tabs
   with `Ctrl+Shift+T`. Chinese, Japanese and Korean input work, and file paths in output are
-  links. Choose another shell with the `terminal/shell` setting, for example `cmd.exe`.
+  links. **Settings › Run and Terminal** sets the default shell from the shells found on this computer (PowerShell 7,
+  Windows PowerShell, Command Prompt, Git Bash, WSL) or any command line; the **▾** beside **+** opens one tab with
+  another shell.
 - **View › Python Console** starts an interactive interpreter of the project. Select code in the editor and press
   `Alt+Shift+E` to send it there.
 
@@ -33,8 +35,9 @@ nav_order: 9
 
 ## Database
 
-**Tools › Database** opens SQLite and PostgreSQL consoles (PostgreSQL needs `psycopg` 3; set connections in
-**Settings › Database**).
+**Tools › Database** opens SQLite, PostgreSQL and MySQL / MariaDB consoles (PostgreSQL needs `psycopg` 3 and
+MySQL / MariaDB needs `PyMySQL` in the project interpreter; add connections with **Settings › Database › Add**).
+Passwords are asked for when connecting and never stored; remote MySQL hosts need a trusted TLS certificate.
 
 - Browse schemas and tables, preview rows, and run queries with `Ctrl+Enter` in independent query tabs.
 - Query tabs are read-only by default; writes need an explicit confirmation. Results are capped at 1,000 rows
@@ -43,7 +46,9 @@ nav_order: 9
 
 ## Services and Docker
 
-**Services** (`Alt+8`) lists running configurations and, when the `docker` CLI is available, a **Docker** page:
+**Services** (`Alt+8`) lists running configurations and, when the `docker` or `podman` CLI is available, a
+**Docker** page. Its toolbar chooses the engine: Automatic (docker when found, else podman), Docker or Podman;
+Compose with Podman needs Podman 4.7 or later and a compose provider. The page shows:
 
 - containers grouped by Compose project: start, stop, restart, or show the last 500 log lines of a container
   or a whole project;

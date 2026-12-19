@@ -29,7 +29,8 @@ public:
     void setProject(const ProjectLayout& project);
     /// 遠端專案的 Python 語言伺服器指令（經 SSH 在遠端執行）；空的就用本機的 / The Python server command for a remote
     /// project, run over SSH on the remote; empty means the local one.
-    void setRemotePythonServer(const QStringList& command);    QString projectRoot() const { return project_.root(); }
+    void setRemotePythonServer(const QStringList& command);
+    QString projectRoot() const { return project_.root(); }
 
     /// 某語言的伺服器；需要時啟動，沒有可用的伺服器時回傳空指標。
     /// The server for a language, started when needed; null when no server is available.

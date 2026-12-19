@@ -6,8 +6,10 @@
 #include "core/LspTypes.h"
 
 #include <QDir>
+#include <QFutureWatcher>
 #include <QJsonArray>
 #include <QTimer>
+#include <QtConcurrentRun>
 
 #include <algorithm>
 #include <utility>
@@ -55,6 +57,24 @@ QProcessEnvironment adapterEnvironment(const DebugLaunch& launch) {
     return environment;
 }
 
+QString nodeError(const JavaScriptAdapterLaunch& prepared) {
+    using Error = JavaScriptAdapterLaunch::Error;
+    switch (prepared.error) {
+    case Error::NodeMissing:
+        return DebugSession::tr("Node.js was not found on PATH outside the project. Install it or choose it in "
+                                "Run › Node.js Interpreter…");
+    case Error::NodeInvalid:
+        return DebugSession::tr("The chosen Node.js is not an executable file: %1. Choose another in "
+                                "Run › Node.js Interpreter…")
+            .arg(QDir::toNativeSeparators(prepared.node));
+    case Error::Script:
+        return DebugSession::tr("Could not write the JavaScript debug adapter to the temporary folder.");
+    case Error::None:
+        break;
+    }
+    return {};
+}
+
 }  // namespace
 
 DebugSession::DebugSession(BreakpointStore* breakpoints, QObject* parent)
@@ -93,7 +113,8 @@ QString DebugSession::adapterError(const QString& message) const {
         return message;
     }
     if (message == "runtime" || message == "debug adapter exited") {
-        return tr("Install Node.js with built-in WebSocket support and put node on PATH.");
+        return tr("This Node.js cannot run the debugger. Install Node.js with built-in WebSocket support or "
+                  "choose another in Run › Node.js Interpreter…");
     }
     if (message == "endpoint" || message == "connect") {
         return tr("Cannot connect to the local debugger. Check the WebSocket endpoint.");
@@ -142,9 +163,48 @@ bool DebugSession::start(const DebugLaunch& launch) {
         emit finished(true);
         return false;
     }
-    const auto command = isJavaScript() ? javaScriptAdapterCommand() : QStringList{launch.python, "-m", "debugpy.adapter"};
     setState(State::Starting);
-    if (!client_->start(command, launch.workingDirectory, adapterEnvironment(launch))) {
+    if (isJavaScript()) {
+        prepareNodeAdapter();
+        return true;
+    }
+    return startAdapter({launch.python, "-m", "debugpy.adapter"});
+}
+
+void DebugSession::prepareNodeAdapter() {
+    // 找 Node.js 與寫出轉接器檔案都要碰磁碟，放到工作執行緒；期間停止或重新開始會讓這次結果作廢。
+    // Resolving Node.js and writing the adapter file touch the disk, so a worker does it. A stop or a
+    // new start meanwhile makes this result stale.
+    preparing_ = true;
+    const quint64 generation = ++startGeneration_;
+    auto* watcher = new QFutureWatcher<JavaScriptAdapterLaunch>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, generation] {
+        watcher->deleteLater();
+        if (generation != startGeneration_ || !preparing_) {
+            return;
+        }
+        preparing_ = false;
+        const JavaScriptAdapterLaunch prepared = watcher->result();
+        if (prepared.command.isEmpty()) {
+            failStart(nodeError(prepared));
+        } else {
+            startAdapter(prepared.command);
+        }
+    });
+    const QString path = adapterEnvironment(launch_).value(QStringLiteral("PATH"));
+    watcher->setFuture(QtConcurrent::run(je::prepareJavaScriptAdapter, nodeExecutableSetting(),
+                                         launch_.workingDirectory, path));
+}
+
+void DebugSession::failStart(const QString& message) {
+    launch_.endpoint.clear();
+    emit output(message + u'\n', "stderr");
+    setState(State::Idle);
+    emit finished(true);
+}
+
+bool DebugSession::startAdapter(const QStringList& command) {
+    if (!client_->start(command, launch_.workingDirectory, adapterEnvironment(launch_))) {
         launch_.endpoint.clear();
         setState(State::Idle);
         emit finished(true);
@@ -580,6 +640,14 @@ void DebugSession::runToLine(const QString& path, int line) {
 }
 
 void DebugSession::stop() {
+    if (std::exchange(preparing_, false)) {
+        // 轉接器還沒啟動：作廢背景準備，直接結束 / The adapter has not started: drop the preparation and end.
+        ++startGeneration_;
+        launch_.endpoint.clear();
+        setState(State::Idle);
+        emit finished(false);
+        return;
+    }
     if (stopping_ || !isActive() || !client_->isRunning()) {
         return;
     }

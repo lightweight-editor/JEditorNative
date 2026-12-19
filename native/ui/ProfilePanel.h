@@ -16,7 +16,7 @@ public:
 
     QString capacityError() const;
     ProfileSession* run(const RunConfig& config, RunCommand command, const QString& root,
-                        ProfileSession::Mode mode, int iterations);
+                        ProfileSession::Mode mode, int iterations, ProfilerKind profiler = ProfilerKind::CProfile);
     void clear();
 
 signals:

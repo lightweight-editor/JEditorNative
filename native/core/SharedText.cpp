@@ -10,6 +10,15 @@ namespace je {
 namespace {
 
 constexpr qsizetype kMaxOpText = 1024 * 1024;
+// 對方送來的位置與長度要有上限，轉換與套用時相加才不會溢位（共同編輯的文件遠小於此）。
+// Cap a peer's positions and lengths so the sums in rebasing and applying cannot overflow int; shared documents
+// are far smaller than this.
+constexpr int kMaxOpOffset = 64 * 1024 * 1024;
+
+bool validOffset(const QJsonValue& value) {
+    const int offset = value.toInt(-1);
+    return value.isDouble() && offset >= 0 && offset <= kMaxOpOffset;
+}
 
 TextOp inserted(int position, const QString& text) {
     return {TextOp::Kind::Insert, position, text, 0};
@@ -69,7 +78,7 @@ bool applyTextOps(QString& text, const TextOps& ops) {
         }
         if (op.kind == TextOp::Kind::Insert) {
             result.insert(op.position, op.text);
-        } else if (op.length < 0 || op.position + op.length > result.size()) {
+        } else if (op.length < 0 || op.length > result.size() - op.position) {
             return false;
         } else {
             result.remove(op.position, op.length);
@@ -109,9 +118,9 @@ std::optional<TextOps> textOpsFromJson(const QJsonArray& array) {
     TextOps ops;
     for (const auto& value : array) {
         const QJsonObject object = value.toObject();
-        if (object.value("i").isDouble() && object.value("t").isString() && object.value("t").toString().size() <= kMaxOpText) {
+        if (validOffset(object.value("i")) && object.value("t").isString() && object.value("t").toString().size() <= kMaxOpText) {
             ops.append(inserted(object.value("i").toInt(), object.value("t").toString()));
-        } else if (object.value("d").isDouble() && object.value("n").isDouble() && object.value("n").toInt() >= 0) {
+        } else if (validOffset(object.value("d")) && validOffset(object.value("n"))) {
             ops.append(deleted(object.value("d").toInt(), object.value("n").toInt()));
         } else {
             return {};

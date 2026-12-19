@@ -36,9 +36,20 @@ void MainWindow::createTestsPanel() {
 }
 
 void MainWindow::runTests(const QString& path) {
+    // 照 Settings › Python Integrated Tools 的預設測試執行器：自動偵測（有 pytest 用 pytest，否則 unittest）、pytest 或
+    // unittest；原本固定用 pytest，沒裝 pytest 的專案就跑不了測試
+    // Follow the default test runner in Settings › Python Integrated Tools: autodetect (pytest when installed, else
+    // unittest), pytest or unittest. A fixed pytest left projects without pytest unable to run their tests.
+    const QString runner = openSettings()
+                               ->value(QLatin1StringView(settings_keys::kDefaultTestRunner),
+                                       QString::fromLatin1(settings_defaults::kTestRunner))
+                               .toString();
     RunConfig config;
-    config.name = tr("pytest in %1").arg(QFileInfo(path).fileName());
-    config.kind = RunConfig::Kind::Pytest;
+    config.kind = runner == runKindName(RunConfig::Kind::Pytest)     ? RunConfig::Kind::Pytest
+                  : runner == runKindName(RunConfig::Kind::Unittest) ? RunConfig::Kind::Unittest
+                                                                     : RunConfig::Kind::Tests;
+    config.name = config.kind == RunConfig::Kind::Pytest ? tr("pytest in %1").arg(QFileInfo(path).fileName())
+                                                         : tr("Tests in %1").arg(QFileInfo(path).fileName());
     config.target = path;
     runConfig(config);
 }

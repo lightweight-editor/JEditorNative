@@ -55,7 +55,7 @@ there.
 - **Open Remote Terminal** opens an interactive `ssh` session in the remote project folder. The first connection
   to a new host is the place to confirm its host key.
 - **Run** remote scripts from **Tools › Remote Hosts**; the mirror already has the host's profile.
-- **Code intelligence** runs on the host: the editor starts basedpyright, pyright or pylsp there (the project's
+- **Code intelligence** runs on the host: the editor starts basedpyright, pyright, pylsp or jedi-language-server there (the project's
   `.venv` first, then `PATH`) and translates file paths between the mirror and the remote folder. Install one of
   them on the host, for example `pip install basedpyright` in the project's venv.
 

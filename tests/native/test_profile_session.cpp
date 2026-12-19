@@ -55,6 +55,18 @@ private slots:
         QVERIFY(je::BackgroundTasks::instance().active().isEmpty());
     }
 
+    void profilerChoiceAppliesOnlyBeforeStart() {
+        QTemporaryDir dir;
+        Session session(Mode::Benchmark, 0);
+        QCOMPARE(session.profiler(), je::ProfilerKind::CProfile);
+        session.setProfiler(je::ProfilerKind::YappiWall);
+        QCOMPARE(session.profiler(), je::ProfilerKind::YappiWall);
+        session.start({}, {"python", {"-V"}}, dir.path());
+        QCOMPARE(session.state(), State::Failed);
+        session.setProfiler(je::ProfilerKind::Pyinstrument);
+        QCOMPARE(session.profiler(), je::ProfilerKind::YappiWall);
+    }
+
     void readOneProfileAndPassConsoleInput() {
         QTemporaryDir dir;
         write(dir, "print('ready')\nassert input() == 'yes'\ndef task(): pass\ntask()\n");

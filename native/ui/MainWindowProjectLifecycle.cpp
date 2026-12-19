@@ -21,7 +21,13 @@
 #include "ui/LspManager.h"
 #include "ui/NewProjectDialog.h"
 #include "ui/PythonDiscovery.h"
+#include "core/BreakpointStore.h"
+#include "ui/EditingTools.h"
+#include "ui/NavigationActions.h"
 #include "ui/RunPanel.h"
+#include "ui/TerminalPanel.h"
+#include "ui/TerminalWidget.h"
+#include "ui/TestsPanel.h"
 #include "ui/Theme.h"
 #include "ui/WelcomePage.h"
 
@@ -29,6 +35,7 @@
 #include <QDir>
 #include <QDockWidget>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QLayout>
 #include <QMenu>
 #include <QMessageBox>
@@ -40,6 +47,7 @@
 #include <QTabWidget>
 #include <QToolBar>
 #include <QVBoxLayout>
+#include <QtConcurrentRun>
 
 namespace je {
 
@@ -61,6 +69,23 @@ QColor coverageColour(CoverageMark mark) {
         break;
     }
     return {};
+}
+
+// 透過分頁的關閉要求逐一關掉終端機，面板的空白頁與焦點才會照它自己的規則更新
+// Close each terminal through its tab's close request, so the panel updates its empty page and focus by its
+// own rules.
+void closeTerminals(TerminalPanel* panel) {
+    for (TerminalWidget* terminal : panel->findChildren<TerminalWidget*>()) {
+        QWidget* parent = terminal->parentWidget();
+        while (parent != nullptr && qobject_cast<QTabWidget*>(parent) == nullptr) {
+            parent = parent->parentWidget();
+        }
+        auto* tabs = qobject_cast<QTabWidget*>(parent);
+        const int index = tabs != nullptr ? tabs->indexOf(terminal) : -1;
+        if (index >= 0) {
+            emit tabs->tabCloseRequested(index);
+        }
+    }
 }
 
 }  // namespace
@@ -214,21 +239,68 @@ bool MainWindow::shouldOpenLastProject(const QString& root) const {
     return shouldOpenAsProject(root, QCoreApplication::applicationDirPath());
 }
 
+bool MainWindow::confirmStopProjectProcesses() {
+    if (run_->runningTitles().isEmpty() && !tests_->isRunning() && !debugSession_->isActive()) {
+        return true;
+    }
+    // 像 PyCharm 關專案時問要不要結束還在跑的程式 / As PyCharm asks whether to end running programs on closing a project.
+    return QMessageBox::question(this, tr("Close Project"),
+                                 tr("Programs started from this project are still running. Stop them and continue?"))
+        == QMessageBox::Yes;
+}
+
+void MainWindow::leaveProject() {
+    flushContextTime();
+    activeContext_.clear();
+    saveProjectSession();
+    for (const QString& title : run_->runningTitles()) {
+        run_->stopTitled(title);
+    }
+    tests_->stop();
+    debugSession_->stop();
+    saveBreakpoints();
+    closeTabs(editors());
+    // 像 PyCharm 關掉專案視窗：終端機（含 Python Console）屬於專案，留著會停在舊資料夾與舊的虛擬環境
+    // As PyCharm closes the project's frame: terminals (the Python Console included) belong to the project and
+    // would otherwise stay in its folder with its virtual environment active.
+    closeTerminals(terminal_);
+    // 關分頁會記下離開的位置，所以清瀏覽紀錄要放在後面 / Closing tabs records the place left, so the history is cleared after.
+    history_ = NavigationHistory();
+    lastPlace_ = {};
+    lineModel_.reset();
+    lineModelRoot_.clear();
+}
+
 void MainWindow::closeProject() {
     if (projectRoot_.isEmpty()) {
         showWelcome();
         return;
     }
-    if (!confirmClose(editors(), [this] { closeProject(); })) {
+    if (!confirmClose(editors(), [this] { closeProject(); }) || !confirmStopProjectProcesses()) {
         return;
     }
-    saveProjectSession();
-    debugSession_->stop();
-    saveBreakpoints();
-    closeTabs(editors());
-    // 關掉專案就停掉它的語言伺服器，不留在背景吃記憶體 / Closing a project stops its language servers.
+    leaveProject();
+    // 關掉專案就停掉它的語言伺服器與 Git 狀態，不留在背景吃記憶體；書籤與助記符也換成「沒有專案」
+    // Closing a project stops its language servers and Git status instead of leaving them in the background;
+    // bookmarks and mnemonics switch to "no project" too.
     lsp_->setProjectRoot(QString());
+    git_->setProjectRoot(QString());
+    editing_->setProjectRoot(QString());
+    navigation_->setProjectRoot(QString());
     projectRoot_.clear();
+    breakpoints_->clear();
+    // 行程的目前目錄離開專案：Windows 不會鎖住資料夾，新終端機也不會開在舊專案裡
+    // The process leaves the project folder, so Windows does not keep it locked and new terminals do not
+    // open in the old project.
+    const QString home = QDir::homePath();
+    QDir::setCurrent(home);
+    terminal_->setContext(home, QProcessEnvironment::systemEnvironment());
+    projectDock_->setWindowTitle(tr("Project"));
+    // 關掉的專案的執行設定不能留著：Shift+F10 會在沒有專案時執行它們
+    // The closed project's run configurations must go, or Shift+F10 would run them with no project open.
+    runConfigs_.clear();
+    selectedRun_.clear();
+    refreshRunSelector();
     fileIndex_->rebuild({});
     showWelcome();
 }
@@ -331,9 +403,21 @@ void MainWindow::startCoverageRun(const RunConfig& config, const RunCommand& com
 }
 
 void MainWindow::installPythonPackage(const QString& python, const QString& package, const std::function<void()>& done) {
-    // uv 建的虛擬環境沒有 pip：這時改用 uv 安裝 / A venv made by uv has no pip: then uv installs it.
-    const QStringList command = packageCommand(python, {QStringLiteral("install"), package}, interpreterHasPip(python),
-                                               QStandardPaths::findExecutable(QStringLiteral("uv")));
+    // uv 建的虛擬環境沒有 pip：這時改用 uv 安裝；找 pip 與 uv 要讀磁碟與 PATH，放到工作執行緒
+    // A venv made by uv has no pip: then uv installs it. Looking for pip and uv reads the disk and PATH, so it
+    // runs on a worker thread.
+    auto* watcher = new QFutureWatcher<QStringList>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, package, done] {
+        watcher->deleteLater();
+        startPackageInstall(watcher->result(), package, done);
+    });
+    watcher->setFuture(QtConcurrent::run([python, package] {
+        return preferredPackageCommand(python, {QStringLiteral("install"), package}, interpreterHasPip(python),
+                                       QStandardPaths::findExecutable(QStringLiteral("uv")));
+    }));
+}
+
+void MainWindow::startPackageInstall(const QStringList& command, const QString& package, const std::function<void()>& done) {
     auto* process = new ConsoleProcess({command.first(), command.mid(1), {}, QProcessEnvironment::systemEnvironment()}, this);
     const auto task = BackgroundTasks::instance().start(process, tr("Install %1").arg(package), [process] { process->stop(); });
     connect(process, &ConsoleProcess::received, this, [this](const QList<ConsoleSpan>& spans, bool) {

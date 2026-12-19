@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -12,6 +13,23 @@ MAX_CHARS = 4096
 MAX_TOTAL = 512 * 1024
 TIMEOUT = 10
 MAX_SQLITE_RECORD = 16 * 1024 * 1024
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+
+# 設定裡的驅動程式名稱對應 SQL 方言 / Each settings driver name maps to an SQL dialect.
+DIALECTS = {"sqlite": "sqlite", "postgresql": "pg", "mysql": "mysql"}
+MISSING_DRIVER = {
+    "postgresql": "PostgreSQL requires psycopg 3 in the selected Python interpreter.",
+    "mysql": "MySQL and MariaDB require PyMySQL in the selected Python interpreter (pip install PyMySQL).",
+}
+
+# MySQL 的 DDL 會隱含提交，唯讀交易之外再限制開頭關鍵字；可執行註解（/*! 與 /*M!）不算註解。
+# MySQL DDL commits implicitly, so read-only runs also check the leading keyword. Executable comments
+# (/*! and /*M!) do not count as comments.
+MYSQL_READ = re.compile(
+    r"(?:\s+|--[^\n]*|#[^\n]*|/\*(?!!|M!).*?\*/|\()*(?:SELECT|WITH|SHOW|EXPLAIN|DESCRIBE|DESC|TABLE|VALUES)\b",
+    re.IGNORECASE | re.DOTALL,
+)
+MYSQL_FILE = re.compile(r"\bINTO\s+(?:OUTFILE|DUMPFILE)\b", re.IGNORECASE)
 
 
 def sqlite_connection(filename, operation):
@@ -38,17 +56,55 @@ def sqlite_connection(filename, operation):
     return db
 
 
-def postgres_connection(source, password, writable):
-    import psycopg  # noqa: PLC0415
-
+def server_fields(source):
     dbname, host = source["database"], source["host"]
     if "=" in dbname or "://" in dbname or not host or "," in host:
         raise ValueError("Use individual connection fields.")
-    local = host in {"127.0.0.1", "localhost", "::1"}
+    return dbname, host
+
+
+def postgres_connection(source, password, writable):
+    import psycopg  # noqa: PLC0415
+
+    dbname, host = server_fields(source)
+    local = host in LOOPBACK
     db = psycopg.connect(host=host, port=source["port"], user=source["user"], dbname=dbname,
                          password=password, connect_timeout=TIMEOUT, sslmode="prefer" if local else "verify-full")
     db.read_only = not writable
     return db
+
+
+def mysql_connection(source, password, writable):
+    import ssl  # noqa: PLC0415
+
+    import pymysql  # noqa: PLC0415
+
+    dbname, host = server_fields(source)
+    local = host in LOOPBACK
+    # 遠端主機與 PostgreSQL 的 verify-full 相同：驗證憑證與主機名稱。
+    # Remote hosts get the same checks as PostgreSQL's verify-full: certificate and host name.
+    tls = {} if local else {"ssl": ssl.create_default_context()}
+    db = pymysql.connect(host=host, port=source["port"], user=source["user"], database=dbname,
+                         password=password.encode(), connect_timeout=TIMEOUT, charset="utf8mb4",
+                         local_infile=False, defer_connect=True, **tls)
+    # 舊版 PyMySQL 在伺服器不支援 TLS 時會改用明文，密碼可能外洩。
+    # Older PyMySQL falls back to plain text when the server lacks TLS, which could expose the password.
+    if not local and not getattr(db, "_ssl_required", False):
+        raise ValueError("Update PyMySQL: this version cannot require TLS for remote hosts.")
+    db.connect()
+    if not writable:
+        with contextlib.closing(db.cursor()) as cursor:
+            cursor.execute("SET SESSION TRANSACTION READ ONLY")
+    return db
+
+
+def connect(dialect, source, request):
+    if dialect == "sqlite":
+        return sqlite_connection(source["database"], request["operation"])
+    password, writable = request.get("password", ""), request["operation"] == "commit"
+    if dialect == "pg":
+        return postgres_connection(source, password, writable)
+    return mysql_connection(source, password, writable)
 
 
 PG_SCHEMA = (
@@ -69,42 +125,97 @@ PG_SCHEMA = (
     "WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1, c.ordinal_position"
 )
 
+# MySQL 的結構描述就是連線的資料庫；其他資料庫的參照表格加上資料庫名稱。
+# A MySQL schema is the connected database. A referenced table elsewhere keeps its database prefix.
+MYSQL_SCHEMA = (
+    "SELECT c.table_name, c.column_name, c.column_type, c.column_key = 'PRI', "
+    "CASE WHEN k.referenced_table_schema = c.table_schema THEN k.referenced_table_name "
+    "ELSE CONCAT(k.referenced_table_schema, '.', k.referenced_table_name) END, k.referenced_column_name "
+    "FROM information_schema.columns c LEFT JOIN information_schema.key_column_usage k "
+    "ON k.table_schema = c.table_schema AND k.table_name = c.table_name AND k.column_name = c.column_name "
+    "AND k.referenced_table_name IS NOT NULL "
+    "WHERE c.table_schema = DATABASE() ORDER BY c.table_name, c.ordinal_position"
+)
 
-def identifier(value):
+CATALOG = {
+    "sqlite": "SELECT 'main', name, type FROM sqlite_master WHERE type IN ('table','view') "
+              "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name",
+    "pg": "SELECT table_schema, table_name, table_type FROM information_schema.tables "
+          "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1, 2",
+    "mysql": "SELECT table_schema, table_name, table_type FROM information_schema.tables "
+             "WHERE table_schema = DATABASE() ORDER BY 1, 2",
+}
+
+# 每列：表格、欄位、型別、是否主鍵、參照的表格與欄位
+# Per row: table, column, type, primary key, referenced table and column.
+SCHEMA = {
+    "sqlite": "SELECT m.name, p.name, p.type, p.pk, f.\"table\", f.\"to\" FROM sqlite_master m "
+              "JOIN pragma_table_info(m.name) p LEFT JOIN pragma_foreign_key_list(m.name) f ON f.\"from\" = p.name "
+              "WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY m.name, p.cid",
+    "pg": PG_SCHEMA,
+    "mysql": MYSQL_SCHEMA,
+}
+
+# MySQL 8 的 information_schema 欄名是大寫，別名讓表頭與 PostgreSQL 一致。
+# MySQL 8 reports information_schema column names in upper case. Aliases match the PostgreSQL headers.
+DESCRIBE = {
+    "pg": "SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns "
+          "WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position",
+    "mysql": "SELECT column_name AS column_name, column_type AS data_type, is_nullable AS is_nullable, "
+             "column_default AS column_default, column_key AS column_key FROM information_schema.columns "
+             "WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position",
+}
+
+
+def identifier(value, dialect):
     # 驅動程式不接受把表格名稱當值參數 / A table identifier cannot be bound as a parameter.
-    return '"' + value.replace('"', '""') + '"'
+    quote = "`" if dialect == "mysql" else '"'
+    return quote + value.replace(quote, quote * 2) + quote
 
 
-def statement(request, pg):
-    operation = request["operation"]
-    if operation in {"catalog", "create"}:
-        if pg:
-            return ("SELECT table_schema, table_name, table_type FROM information_schema.tables "
-                    "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1, 2", ())
-        return ("SELECT 'main', name, type FROM sqlite_master WHERE type IN ('table','view') "
-                "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name", ())
-    if operation == "schema":
-        # 每列：表格、欄位、型別、是否主鍵、參照的表格與欄位
-        # Per row: table, column, type, primary key, referenced table and column.
-        if pg:
-            return (PG_SCHEMA, ())
-        return ("SELECT m.name, p.name, p.type, p.pk, f.\"table\", f.\"to\" FROM sqlite_master m "
-                "JOIN pragma_table_info(m.name) p LEFT JOIN pragma_foreign_key_list(m.name) f ON f.\"from\" = p.name "
-                "WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY m.name, p.cid", ())
-    if operation == "describe":
-        if pg:
-            return ("SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns "
-                    "WHERE table_schema = %s AND table_name = %s ORDER BY ordinal_position",
-                    (request["schema"], request["table"]))
+def catalog_statement(_request, dialect):
+    return CATALOG[dialect], ()
+
+
+def schema_statement(_request, dialect):
+    return SCHEMA[dialect], ()
+
+
+def describe_statement(request, dialect):
+    if dialect == "sqlite":
         return ("SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info(?)", (request["table"],))
-    if operation == "browse":
-        schema = identifier(request["schema"] if pg else "main")
-        table = identifier(request["table"])
-        limit = "%s" if pg else "?"
-        return f"SELECT * FROM {schema}.{table} LIMIT {limit}", (MAX_ROWS + 1,)  # noqa: S608
-    if operation in {"query", "commit"}:
-        return request["sql"], ()
-    raise ValueError("Unknown database operation.")
+    return DESCRIBE[dialect], (request["schema"], request["table"])
+
+
+def browse_statement(request, dialect):
+    schema = identifier("main" if dialect == "sqlite" else request["schema"], dialect)
+    table = identifier(request["table"], dialect)
+    limit = "?" if dialect == "sqlite" else "%s"
+    return f"SELECT * FROM {schema}.{table} LIMIT {limit}", (MAX_ROWS + 1,)  # noqa: S608
+
+
+def raw_statement(request, _dialect):
+    return request["sql"], ()
+
+
+# 每種操作各自產生 SQL，分派表讓單一函式不必有一長串分支
+# Each operation builds its own SQL; the dispatch table keeps any one function from a long branch chain.
+STATEMENTS = {
+    "catalog": catalog_statement,
+    "create": catalog_statement,
+    "schema": schema_statement,
+    "describe": describe_statement,
+    "browse": browse_statement,
+    "query": raw_statement,
+    "commit": raw_statement,
+}
+
+
+def statement(request, dialect):
+    builder = STATEMENTS.get(request["operation"])
+    if builder is None:
+        raise ValueError("Unknown database operation.")
+    return builder(request, dialect)
 
 
 def cell(value):
@@ -145,10 +256,17 @@ def collect(cursor, rows):
     return result
 
 
-def execute(db, request, pg):
-    sql, args = statement(request, pg)
-    writable = request["operation"] == "commit"
-    if pg and not writable:
+def sqlite_execute(db, sql, args, writable):
+    with contextlib.closing(db.cursor()) as cursor:
+        cursor.execute(sql, args)
+        result = collect(cursor, cursor if cursor.description else ())
+    if writable:
+        db.commit()
+    return result
+
+
+def pg_execute(db, sql, args, writable):
+    if not writable:
         # SHOW 與 EXPLAIN 不支援 DECLARE CURSOR。查詢則以有名稱的遊標取得空表的欄名。
         # SHOW and EXPLAIN cannot use DECLARE CURSOR. A named cursor keeps column metadata even for zero rows.
         if sql.lstrip().upper().startswith(("SHOW ", "EXPLAIN ")):
@@ -159,28 +277,52 @@ def execute(db, request, pg):
             cursor.execute(sql, args or None)
             return collect(cursor, cursor)
     with contextlib.closing(db.cursor()) as cursor:
-        if pg:
-            cursor.execute(sql, args or None, prepare=True)
-        else:
-            cursor.execute(sql, args)
+        cursor.execute(sql, args or None, prepare=True)
         result = collect(cursor, cursor if cursor.description else ())
-    if writable:
-        db.commit()
+    db.commit()
     return result
+
+
+def check_mysql_read(sql):
+    if not MYSQL_READ.match(sql) or MYSQL_FILE.search(sql):
+        raise ValueError("Run read-only accepts SELECT, WITH, SHOW, EXPLAIN, DESCRIBE, TABLE and VALUES. "
+                         "Use Write for other statements.")
+
+
+def mysql_execute(db, sql, args, writable):
+    # 沒有參數時傳 None，PyMySQL 才不會把 SQL 中的 % 當成格式字元。
+    # Pass None without arguments so PyMySQL leaves any % in the SQL alone.
+    if writable:
+        with contextlib.closing(db.cursor()) as cursor:
+            cursor.execute(sql, args or None)
+            result = collect(cursor, cursor if cursor.description else ())
+        db.commit()
+        return result
+    check_mysql_read(sql)
+    import pymysql.cursors  # noqa: PLC0415
+
+    # 串流游標關閉時會讀完剩下的列，所以保持開啟，由關閉連線捨棄它們。
+    # Closing an unbuffered cursor drains every remaining row, so leave it open and drop them with the connection.
+    cursor = db.cursor(pymysql.cursors.SSCursor)
+    cursor.execute(sql, args or None)
+    return collect(cursor, cursor)
+
+
+EXECUTORS = {"sqlite": sqlite_execute, "pg": pg_execute, "mysql": mysql_execute}
+
+
+def execute(db, request, dialect):
+    sql, args = statement(request, dialect)
+    return EXECUTORS[dialect](db, sql, args, request["operation"] == "commit")
 
 
 def run(request):
     source = request["source"]
-    operation = request["operation"]
-    pg = source["driver"] == "postgresql"
-    if pg:
-        connection = postgres_connection(source, request.get("password", ""), operation == "commit")
-    elif source["driver"] == "sqlite":
-        connection = sqlite_connection(source["database"], operation)
-    else:
+    dialect = DIALECTS.get(source["driver"])
+    if dialect is None:
         raise ValueError("Unknown database driver.")
-    with contextlib.closing(connection) as db:
-        return execute(db, request, pg)
+    with contextlib.closing(connect(dialect, source, request)) as db:
+        return execute(db, request, dialect)
 
 
 def main():
@@ -188,7 +330,8 @@ def main():
     try:
         result = run(request)
     except ImportError:
-        result = {"error": "PostgreSQL requires psycopg 3 in the selected Python interpreter."}
+        driver = request.get("source", {}).get("driver")
+        result = {"error": MISSING_DRIVER.get(driver, "The selected Python interpreter lacks the database driver.")}
     except Exception as exc:
         message = str(exc).splitlines()[0] if str(exc) else type(exc).__name__
         password = request.get("password")

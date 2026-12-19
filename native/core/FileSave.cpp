@@ -46,16 +46,23 @@ QString saveCancelled() {
     return QCoreApplication::translate("CodeEditor", "Save cancelled.");
 }
 
-QString commitSnapshot(const FileSave& request, const QByteArray& bytes, const std::atomic_bool& cancel) {
+// Windows 上的短暫讀取鎖（防毒、索引、語言伺服器）可能擋下取代檔案；只有失敗時才等，總共約一秒。
+// A transient Windows sharing lock (antivirus, indexers, language servers) can block replacing the file; the
+// waits, about a second in all, happen only after a failure.
 #ifdef Q_OS_WIN
-    // Windows 上的短暫讀取鎖可能擋下重新命名。每次重試都先驗證原檔。
-    // A transient Windows sharing lock can block replacement. Revalidate the target on every attempt.
-    constexpr unsigned long delays[] = {0, 15, 40, 90, 160};
+constexpr unsigned long kReplaceDelays[] = {0, 15, 40, 90, 160, 300, 500};
 #else
-    constexpr unsigned long delays[] = {0};
+constexpr unsigned long kReplaceDelays[] = {0};
 #endif
+
+bool retryableReplace(QFileDevice::FileError error) {
+    return error == QFileDevice::RenameError || error == QFileDevice::PermissionsError || error == QFileDevice::OpenError;
+}
+
+QString commitSnapshot(const FileSave& request, const QByteArray& bytes, const std::atomic_bool& cancel) {
+    // 每次重試都先驗證原檔 / Revalidate the target on every attempt.
     QString failure;
-    for (const auto delay : delays) {
+    for (const auto delay : kReplaceDelays) {
         if (delay && !cancel) {
             QThread::msleep(delay);
         }
@@ -83,6 +90,24 @@ QString commitSnapshot(const FileSave& request, const QByteArray& bytes, const s
 }
 
 }  // namespace
+
+QString writeFileReplacing(const QString& path, const QByteArray& bytes) {
+    QString failure;
+    for (const auto delay : kReplaceDelays) {
+        if (delay) {
+            QThread::msleep(delay);
+        }
+        QSaveFile file(path);
+        if (file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit()) {
+            return {};
+        }
+        failure = file.errorString();
+        if (!retryableReplace(file.error())) {
+            break;
+        }
+    }
+    return failure;
+}
 
 SaveCleanup saveCleanup(const QString& languageId, const EditorConfigRules& rules) {
     const std::unique_ptr<QSettings> settings = openSettings();

@@ -58,6 +58,81 @@ private slots:
         QCOMPARE(je::venvCommand("py.exe", "C:/p/.venv", ""), (QStringList{"py.exe", "-m", "venv", "C:\\p\\.venv"}));
     }
 
+    void environmentToolsRoundTripThroughTheirNames() {
+        for (const je::EnvironmentTool tool : je::environmentTools()) {
+            QCOMPARE(je::environmentToolFromName(je::environmentToolName(tool)), tool);
+        }
+        QCOMPARE(je::environmentToolFromName("pipenv"), je::EnvironmentTool::Automatic);
+        QCOMPARE(je::environmentToolName(je::EnvironmentTool::Automatic), QString("auto"));
+    }
+
+    void eachEnvironmentToolBuildsItsOwnCommand() {
+        const je::EnvironmentPrograms all{"uv.exe", "virtualenv.exe", "conda.exe"};
+        const je::EnvironmentPrograms none;
+        je::EnvironmentRequest request{je::EnvironmentTool::Automatic, "py.exe", "C:/p/.venv", "3.12"};
+        QCOMPARE(je::environmentCommand(request, all).first(), QString("uv.exe"));
+        QCOMPARE(je::environmentCommand(request, none), (QStringList{"py.exe", "-m", "venv", "C:\\p\\.venv"}));
+        request.tool = je::EnvironmentTool::Venv;
+        QCOMPARE(je::environmentCommand(request, all), (QStringList{"py.exe", "-m", "venv", "C:\\p\\.venv"}));
+        request.tool = je::EnvironmentTool::Uv;
+        QCOMPARE(je::environmentCommand(request, all), (QStringList{"uv.exe", "venv", "C:\\p\\.venv", "--python", "py.exe"}));
+        QVERIFY(je::environmentCommand(request, none).isEmpty());
+        request.tool = je::EnvironmentTool::Virtualenv;
+        QCOMPARE(je::environmentCommand(request, all),
+                 (QStringList{"virtualenv.exe", "C:\\p\\.venv", "--python", "py.exe"}));
+        QCOMPARE(je::environmentCommand(request, none), (QStringList{"py.exe", "-m", "virtualenv", "C:\\p\\.venv"}));
+        request.tool = je::EnvironmentTool::Conda;
+        QCOMPARE(je::environmentCommand(request, all),
+                 (QStringList{"conda.exe", "create", "-y", "-p", "C:\\p\\.venv", "python=3.12"}));
+        QVERIFY(je::environmentCommand(request, none).isEmpty());
+        request.pythonVersion.clear();
+        request.baseInterpreter.clear();
+        QCOMPARE(je::environmentCommand(request, all).last(), QString("python"));
+        request.tool = je::EnvironmentTool::Venv;
+        QVERIFY(je::environmentCommand(request, all).isEmpty());
+        QVERIFY(je::environmentToolAvailable(je::EnvironmentTool::Virtualenv, none));
+        QVERIFY(!je::environmentToolAvailable(je::EnvironmentTool::Conda, none));
+        QVERIFY(je::environmentToolAvailable(je::EnvironmentTool::Uv, all));
+    }
+
+    void condaGetsTheMinorVersionAndItsRootInterpreter() {
+        QCOMPARE(je::pythonVersionForConda("Python 3.12.4\r\n"), QString("3.12"));
+        QCOMPARE(je::pythonVersionForConda("not python"), QString());
+#ifdef Q_OS_WIN
+        QCOMPARE(je::environmentInterpreter("C:/p/.venv", je::EnvironmentTool::Conda), QString("C:/p/.venv/python.exe"));
+        QCOMPARE(je::environmentInterpreter("C:/p/.venv", je::EnvironmentTool::Uv), QString("C:/p/.venv/Scripts/python.exe"));
+#else
+        QCOMPARE(je::environmentInterpreter("/p/.venv", je::EnvironmentTool::Conda), QString("/p/.venv/bin/python"));
+#endif
+    }
+
+    void environmentProgramsSkipTheProjectAndRelativePaths() {
+#ifdef Q_OS_WIN
+        QProcessEnvironment environment;
+        environment.insert("PATH", "C:/proj/tools;relative;C:/Tools;C:/mc/condabin");
+        environment.insert("USERPROFILE", "C:/Users/me");
+        QSet<QString> files = {"C:/proj/tools/uv.exe", "relative/uv.exe", "C:/Tools/uv.exe", "C:/Tools/virtualenv.exe",
+                               "C:/proj/tools/conda.exe", "C:/mc/Scripts/conda.exe", "C:/Users/me/miniforge3/Scripts/conda.exe"};
+        const auto exists = [&files](const QString& path) { return files.contains(path); };
+        je::EnvironmentPrograms found = je::findEnvironmentPrograms(environment, "C:/proj", exists);
+        QCOMPARE(found.uv, QString("C:/Tools/uv.exe"));
+        QCOMPARE(found.virtualenv, QString("C:/Tools/virtualenv.exe"));
+        QCOMPARE(found.conda, QString("C:/mc/Scripts/conda.exe"));
+        environment.insert("CONDA_EXE", "C:\\Anaconda\\Scripts\\conda.exe");
+        files.insert("C:/Anaconda/Scripts/conda.exe");
+        QCOMPARE(je::findEnvironmentPrograms(environment, "C:/proj", exists).conda, QString("C:/Anaconda/Scripts/conda.exe"));
+        environment.remove("CONDA_EXE");
+        files.remove("C:/mc/Scripts/conda.exe");
+        QCOMPARE(je::findEnvironmentPrograms(environment, "C:/proj", exists).conda,
+                 QString("C:/Users/me/miniforge3/Scripts/conda.exe"));
+        environment.insert("CONDA_EXE", "C:/proj/conda.exe");
+        files = {"C:/proj/conda.exe"};
+        QVERIFY(je::findEnvironmentPrograms(environment, "C:/proj", exists).conda.isEmpty());
+#else
+        QSKIP("Windows paths");
+#endif
+    }
+
     void fileTemplatesExpandKnownVariables() {
         const je::TemplateContext context{"tool", "Demo", "jeff", QDateTime(QDate(2026, 12, 17), QTime(9, 5))};
         QCOMPARE(je::expandFileTemplate("# ${NAME} in ${PROJECT_NAME}\n# ${USER} ${DATE} ${TIME} ${UNKNOWN}", context),

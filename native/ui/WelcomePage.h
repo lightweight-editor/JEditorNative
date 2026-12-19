@@ -2,6 +2,8 @@
 
 #include <QWidget>
 
+template <typename T>
+class QFutureWatcher;
 class QLabel;
 class QPushButton;
 class QLineEdit;
@@ -37,6 +39,11 @@ private:
     QWidget* createPreferences();
     QWidget* createPythonNotice();
     void applyFilter();
+    /// 在工作執行緒確認每個最近專案的資料夾還在，找不到的變灰；網路路徑再慢也不卡住介面。
+    /// Check on a worker that each recent project's folder still exists and grey out the missing ones; a
+    /// slow network path never freezes the interface.
+    void checkProjects(const QStringList& roots);
+    void markMissing(const QString& root);
     void showItemMenu(const QPoint& position);
     void togglePin(const QString& root);
     void removeFromList(const QString& root);
@@ -48,6 +55,7 @@ private:
     QLineEdit* filter_;
     QListWidget* projects_;
     QWidget* pythonNotice_ = nullptr;
+    QFutureWatcher<QString>* checks_ = nullptr;
 };
 
 }  // namespace je

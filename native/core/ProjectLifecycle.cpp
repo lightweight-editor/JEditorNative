@@ -1,6 +1,7 @@
 #include "core/ProjectLifecycle.h"
 
 #include "core/LspTypes.h"
+#include "core/PythonInstaller.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -59,6 +60,188 @@ QStringList venvCommand(const QString& baseInterpreter, const QString& target, c
         return {uv, QStringLiteral("venv"), native, QStringLiteral("--python"), baseInterpreter};
     }
     return {baseInterpreter, QStringLiteral("-m"), QStringLiteral("venv"), native};
+}
+
+namespace {
+
+using FileCheck = std::function<bool(const QString&)>;
+
+#ifdef Q_OS_WIN
+constexpr QLatin1StringView kProgramSuffix(".exe");
+constexpr QLatin1StringView kEnvironmentBin("Scripts");
+#else
+constexpr QLatin1StringView kProgramSuffix("");
+constexpr QLatin1StringView kEnvironmentBin("bin");
+#endif
+
+// conda 與 mamba 的常見安裝資料夾（使用者資料夾或 ProgramData 底下）
+// The usual conda and mamba installation folders, under the user's folder or ProgramData.
+const QStringList& condaDistributions() {
+    static const QStringList names = {"miniconda3", "anaconda3", "miniforge3", "mambaforge"};
+    return names;
+}
+
+QString programIn(const QString& directory, const QString& name) {
+    return QDir::cleanPath(QDir(QDir::fromNativeSeparators(directory)).filePath(name + kProgramSuffix));
+}
+
+bool insideProject(const QString& path, const QString& projectRoot) {
+    if (projectRoot.isEmpty()) {
+        return false;
+    }
+    const QString root = pathKey(projectRoot);
+    const QString key = pathKey(path);
+    return key == root || key.startsWith(root + u'/');
+}
+
+// 相對路徑（PATH 裡的 "."）會依工作目錄而變，一律不用 / Relative paths ("." on PATH) depend on the working
+// directory and are never used.
+QString firstUsable(const QStringList& candidates, const QString& projectRoot, const FileCheck& exists) {
+    for (const QString& candidate : candidates) {
+        if (!candidate.isEmpty() && !QDir::isRelativePath(candidate) && !insideProject(candidate, projectRoot)
+            && exists(candidate)) {
+            return candidate;
+        }
+    }
+    return {};
+}
+
+QStringList pathDirectories(const QProcessEnvironment& environment) {
+    return environment.value(QStringLiteral("PATH")).split(QDir::listSeparator(), Qt::SkipEmptyParts);
+}
+
+QStringList condaCandidates(const QProcessEnvironment& environment) {
+    QStringList candidates;
+    const QString condaExe = environment.value(QStringLiteral("CONDA_EXE"));
+    if (!condaExe.isEmpty()) {
+        candidates.append(QDir::cleanPath(QDir::fromNativeSeparators(condaExe)));
+    }
+    for (const QString& directory : pathDirectories(environment)) {
+        candidates.append(programIn(directory, QStringLiteral("conda")));
+        candidates.append(programIn(directory, QStringLiteral("mamba")));
+        // Windows 的 condabin 只有 conda.bat（要經過 cmd）：改用旁邊 Scripts 裡的 conda.exe
+        // On Windows condabin holds only conda.bat, which needs cmd: use conda.exe in the sibling Scripts.
+        const QString cleaned = QDir::cleanPath(QDir::fromNativeSeparators(directory));
+        if (QFileInfo(cleaned).fileName().compare(QStringLiteral("condabin"), Qt::CaseInsensitive) == 0) {
+            candidates.append(programIn(QFileInfo(cleaned).path() + u'/' + kEnvironmentBin, QStringLiteral("conda")));
+        }
+    }
+    const QStringList roots = {environment.value(QStringLiteral("USERPROFILE"), environment.value(QStringLiteral("HOME"))),
+                               environment.value(QStringLiteral("ProgramData"))};
+    for (const QString& root : roots) {
+        for (const QString& distribution : root.isEmpty() ? QStringList() : condaDistributions()) {
+            candidates.append(programIn(QDir(root).filePath(distribution + u'/' + kEnvironmentBin),
+                                        QStringLiteral("conda")));
+        }
+    }
+    return candidates;
+}
+
+}  // namespace
+
+const QList<EnvironmentTool>& environmentTools() {
+    static const QList<EnvironmentTool> tools = {EnvironmentTool::Automatic, EnvironmentTool::Venv, EnvironmentTool::Uv,
+                                                 EnvironmentTool::Virtualenv, EnvironmentTool::Conda};
+    return tools;
+}
+
+QString environmentToolName(EnvironmentTool tool) {
+    switch (tool) {
+    case EnvironmentTool::Venv:
+        return QStringLiteral("venv");
+    case EnvironmentTool::Uv:
+        return QStringLiteral("uv");
+    case EnvironmentTool::Virtualenv:
+        return QStringLiteral("virtualenv");
+    case EnvironmentTool::Conda:
+        return QStringLiteral("conda");
+    case EnvironmentTool::Automatic:
+        break;
+    }
+    return QStringLiteral("auto");
+}
+
+EnvironmentTool environmentToolFromName(const QString& name) {
+    for (const EnvironmentTool tool : environmentTools()) {
+        if (environmentToolName(tool) == name) {
+            return tool;
+        }
+    }
+    return EnvironmentTool::Automatic;
+}
+
+EnvironmentPrograms findEnvironmentPrograms(const QProcessEnvironment& environment, const QString& projectRoot,
+                                            const std::function<bool(const QString&)>& exists) {
+    EnvironmentPrograms programs;
+    programs.uv = firstUsable(uvCandidates(environment, QString()), projectRoot, exists);
+    QStringList virtualenv;
+    for (const QString& directory : pathDirectories(environment)) {
+        virtualenv.append(programIn(directory, QStringLiteral("virtualenv")));
+    }
+    programs.virtualenv = firstUsable(virtualenv, projectRoot, exists);
+    programs.conda = firstUsable(condaCandidates(environment), projectRoot, exists);
+    return programs;
+}
+
+bool environmentToolAvailable(EnvironmentTool tool, const EnvironmentPrograms& programs) {
+    switch (tool) {
+    case EnvironmentTool::Uv:
+        return !programs.uv.isEmpty();
+    case EnvironmentTool::Conda:
+        return !programs.conda.isEmpty();
+    case EnvironmentTool::Automatic:
+    case EnvironmentTool::Venv:
+    case EnvironmentTool::Virtualenv:
+        break;
+    }
+    return true;
+}
+
+QStringList environmentCommand(const EnvironmentRequest& request, const EnvironmentPrograms& programs) {
+    const QString native = QDir::toNativeSeparators(request.target);
+    const QString& base = request.baseInterpreter;
+    switch (request.tool) {
+    case EnvironmentTool::Automatic:
+        return base.isEmpty() ? QStringList() : venvCommand(base, request.target, programs.uv);
+    case EnvironmentTool::Venv:
+        return base.isEmpty() ? QStringList() : venvCommand(base, request.target, QString());
+    case EnvironmentTool::Uv:
+        return base.isEmpty() || programs.uv.isEmpty() ? QStringList() : venvCommand(base, request.target, programs.uv);
+    case EnvironmentTool::Virtualenv:
+        if (base.isEmpty()) {
+            return {};
+        }
+        if (!programs.virtualenv.isEmpty()) {
+            return {programs.virtualenv, native, QStringLiteral("--python"), base};
+        }
+        return {base, QStringLiteral("-m"), QStringLiteral("virtualenv"), native};
+    case EnvironmentTool::Conda:
+        break;
+    }
+    if (programs.conda.isEmpty()) {
+        return {};
+    }
+    const QString python = request.pythonVersion.isEmpty() ? QStringLiteral("python")
+                                                           : QStringLiteral("python=") + request.pythonVersion;
+    return {programs.conda, QStringLiteral("create"), QStringLiteral("-y"), QStringLiteral("-p"), native, python};
+}
+
+QString pythonVersionForConda(const QString& versionOutput) {
+    const int minor = pythonMinorFromVersionText(versionOutput);
+    return minor > 0 ? QStringLiteral("3.") + QString::number(minor) : QString();
+}
+
+QString environmentInterpreter(const QString& environmentDir, EnvironmentTool tool) {
+    const QDir root(environmentDir);
+#ifdef Q_OS_WIN
+    if (tool == EnvironmentTool::Conda) {
+        return QDir::cleanPath(root.filePath(QStringLiteral("python.exe")));
+    }
+    return QDir::cleanPath(root.filePath(QStringLiteral("Scripts/python.exe")));
+#else
+    (void)tool;
+    return QDir::cleanPath(root.filePath(QStringLiteral("bin/python")));
+#endif
 }
 
 QString expandFileTemplate(const QString& text, const TemplateContext& context) {

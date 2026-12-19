@@ -2,6 +2,7 @@
 
 #include "core/BackgroundTasks.h"
 #include "ui/ChartView.h"
+#include "ui/UiMetrics.h"
 
 #include <QAbstractTableModel>
 #include <QComboBox>
@@ -135,7 +136,9 @@ ChartPanel::ChartPanel(QWidget* parent)
     pages_->addWidget(table_);
     column->addWidget(pages_, 1);
     status_->setTextFormat(Qt::PlainText);
-    status_->setContentsMargins(8, 2, 8, 2);
+    constexpr int kStatusMarginX = 8;
+    constexpr int kStatusMarginY = 2;
+    status_->setContentsMargins(scaled(kStatusMarginX), scaled(kStatusMarginY), scaled(kStatusMarginX), scaled(kStatusMarginY));
     status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     column->addWidget(status_);
     connect(chart_, &ChartView::pointActivated, this, [this](int row) {
@@ -159,8 +162,8 @@ ChartPanel::~ChartPanel() {
 void ChartPanel::createTools() {
     auto* row = new QHBoxLayout;
     constexpr int kToolSpacing = 4;
-    row->setSpacing(kToolSpacing);
-    row->setContentsMargins(0, 0, kToolSpacing, 0);
+    row->setSpacing(scaled(kToolSpacing));
+    row->setContentsMargins(0, 0, scaled(kToolSpacing), 0);
     auto* actions = new QToolBar(this);
     actions->setToolButtonStyle(Qt::ToolButtonTextOnly);
     actions->addAction(tr("Open CSV or TSV…"), this, &ChartPanel::browse);

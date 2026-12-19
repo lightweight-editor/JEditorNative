@@ -53,8 +53,13 @@ QList<ProcessInfo> listProcesses(const QString& namePrefix) {
 #ifdef Q_OS_WIN
     const auto query = reinterpret_cast<QueryInformation>(
         reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess")));
+    // 先確認函式存在再拍快照，否則快照的控制代碼會外洩。
+    // Check the function before taking the snapshot so its handle is never leaked.
+    if (query == nullptr) {
+        return result;
+    }
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (snapshot == INVALID_HANDLE_VALUE || query == nullptr) {
+    if (snapshot == INVALID_HANDLE_VALUE) {
         return result;
     }
     PROCESSENTRY32W entry{};

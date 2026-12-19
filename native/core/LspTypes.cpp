@@ -103,8 +103,10 @@ QList<Diagnostic> parseDiagnostics(const QJsonArray& array) {
         const QJsonObject object = value.toObject();
         Diagnostic diagnostic;
         diagnostic.range = parseRange(object.value("range"));
-        const int severity = object.value("severity").toInt(1);
-        diagnostic.severity = static_cast<DiagnosticSeverity>(std::clamp(severity, 1, 4));
+        constexpr int kFirstSeverity = static_cast<int>(DiagnosticSeverity::Error);
+        constexpr int kLastSeverity = static_cast<int>(DiagnosticSeverity::Hint);
+        const int severity = object.value("severity").toInt(kFirstSeverity);
+        diagnostic.severity = static_cast<DiagnosticSeverity>(std::clamp(severity, kFirstSeverity, kLastSeverity));
         diagnostic.message = object.value("message").toString();
         diagnostic.source = object.value("source").toString();
         const QJsonValue code = object.value("code");
@@ -247,6 +249,10 @@ QString applyTextEdits(const QString& text, QList<LspTextEdit> edits) {
         return std::clamp<qsizetype>(start + position.character, start, end);
     };
     // 從後往前套用，前面的位置才不會被推移 / Applied back to front so earlier positions stay valid.
+    // 同一位置的插入要照陣列順序出現（LSP 規定），所以先反轉再穩定排序，後面的先套用。
+    // Inserts at one position must appear in array order (per LSP): reverse before the stable sort so
+    // the later one is applied first and ends up after the earlier one.
+    std::reverse(edits.begin(), edits.end());
     std::stable_sort(edits.begin(), edits.end(), [](const LspTextEdit& left, const LspTextEdit& right) {
         if (left.range.start.line != right.range.start.line) {
             return left.range.start.line > right.range.start.line;

@@ -17,6 +17,14 @@ bool isWordChar(QChar ch) {
     return ch.isLetterOrNumber() || ch == u'_';
 }
 
+// QString::lastIndexOf 的起點為 -1 時會從結尾往回找，所以位置 0 所在的行首要另外處理，
+// 否則游標在檔案開頭時會拿到最後一行，空的第一行還會讓區塊迴圈來回跳而卡住。
+// lastIndexOf with a start of -1 searches from the end, so position 0 is handled apart: otherwise a caret at the
+// top of the file gets the last line, and an empty first line made the block loop bounce back and forth forever.
+int lineStartAt(const QString& text, int position) {
+    return position <= 0 ? 0 : static_cast<int>(text.lastIndexOf(u'\n', position - 1)) + 1;
+}
+
 void add(QList<TextRange>& ranges, int start, int end, int selStart, int selEnd) {
     // 只收嚴格包住選取的範圍 / Only ranges strictly containing the selection count.
     if (start <= selStart && end >= selEnd && (start < selStart || end > selEnd)) {
@@ -37,11 +45,11 @@ void addWord(const QString& text, int start, int end, QList<TextRange>& ranges) 
 }
 
 void addQuotes(const QString& text, int start, int end, QList<TextRange>& ranges) {
-    const int lineStart = static_cast<int>(text.lastIndexOf(u'\n', start - 1)) + 1;
+    const int lineStart = lineStartAt(text, start);
     qsizetype lineEndAt = text.indexOf(u'\n', end);
     const int lineEnd = lineEndAt < 0 ? static_cast<int>(text.size()) : static_cast<int>(lineEndAt);
     for (const QChar quote : {QChar(u'"'), QChar(u'\'')}) {
-        const qsizetype open = text.lastIndexOf(quote, start - 1);
+        const qsizetype open = start > 0 ? text.lastIndexOf(quote, start - 1) : -1;
         const qsizetype close = text.indexOf(quote, end);
         if (open >= lineStart && close >= 0 && close < lineEnd) {
             add(ranges, static_cast<int>(open) + 1, static_cast<int>(close), start, end);
@@ -83,7 +91,7 @@ void addBrackets(const QString& text, int start, int end, QList<TextRange>& rang
 }
 
 void addLinesAndBlock(const QString& text, int start, int end, QList<TextRange>& ranges) {
-    const int lineStart = static_cast<int>(text.lastIndexOf(u'\n', start - 1)) + 1;
+    const int lineStart = lineStartAt(text, start);
     const qsizetype endAt = text.indexOf(u'\n', end);
     const int lineEnd = endAt < 0 ? static_cast<int>(text.size()) : static_cast<int>(endAt);
     const QString firstLine = text.mid(lineStart, text.indexOf(u'\n', lineStart) < 0 ? -1 : text.indexOf(u'\n', lineStart) - lineStart);
@@ -98,7 +106,7 @@ void addLinesAndBlock(const QString& text, int start, int end, QList<TextRange>&
     };
     int blockStart = lineStart;
     while (blockStart > 0) {
-        const int previous = static_cast<int>(text.lastIndexOf(u'\n', blockStart - 2)) + 1;
+        const int previous = lineStartAt(text, blockStart - 1);
         if (!deeper(previous, blockStart - 1) || indent == 0) {
             break;
         }

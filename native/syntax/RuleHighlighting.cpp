@@ -3,6 +3,7 @@
 #include "core/BackgroundTasks.h"
 #include "core/LanguageRegistry.h"
 #include "core/PluginFiles.h"
+#include "core/WorkerPools.h"
 #include "syntax/DocumentMirror.h"
 #include "syntax/PluginSyntax.h"
 #include "syntax/SyntaxTree.h"
@@ -63,15 +64,11 @@ struct Scan {
     std::shared_ptr<const TSTree> tree = {};
 };
 
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* syntaxWorkers() {
-    struct SyntaxPool final : QThreadPool {
-        SyntaxPool() {
-            setMaxThreadCount(2);
-            setThreadPriority(QThread::LowPriority);
-        }
-    };
-    static SyntaxPool pool;
-    return &pool;
+    static QThreadPool* const pool = createWorkerPool(2, QThread::LowPriority);
+    return pool;
 }
 
 void addPluginKey(QCryptographicHash& hash, const PluginSyntaxSource& plugin) {

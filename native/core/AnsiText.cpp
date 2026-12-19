@@ -2,6 +2,7 @@
 
 #include <QStringList>
 
+#include <algorithm>
 #include <array>
 
 namespace je {
@@ -20,6 +21,8 @@ constexpr int kGreyStep = 10;
 constexpr int kGreyBase = 8;
 constexpr int kCubeStep = 40;
 constexpr int kCubeBase = 55;
+constexpr int kPaletteSize = 256;
+constexpr int kMaxChannel = 255;
 
 // 16 個基本色，取自常見終端機的深色配色 / The 16 basic colours, from a common dark terminal palette.
 constexpr std::array<unsigned int, 16> kBasicPalette = {
@@ -47,11 +50,17 @@ int extendedColour(const QStringList& parts, qsizetype at, int* colour) {
     constexpr int kRgbParts = 3;
     const int mode = parts.value(at + 1).toInt();
     if (mode == kIndexedMode && at + 2 < parts.size()) {
-        *colour = parts[at + 2].toInt();
+        // 超出 0–255 的索引不可落入全彩旗標或調色盤之外，當成預設色。
+        // An index outside 0–255 must not alias the true-colour flag or overrun the palette: use the default.
+        const int index = parts[at + 2].toInt();
+        *colour = index >= 0 && index < kPaletteSize ? index : -1;
         return 2;
     }
     if (mode == kRgbMode && at + 1 + kRgbParts < parts.size()) {
-        *colour = AnsiStyle::kRgbFlag | (parts[at + 2].toInt() << 16) | (parts[at + 3].toInt() << 8) | parts[at + 4].toInt();
+        // 每個色版夾在 0–255，負數或過大的值才不會改寫其他色版。
+        // Clamp each channel to 0–255 so a negative or oversized value cannot spill into the others.
+        const auto channel = [&parts](qsizetype i) { return std::clamp(parts[i].toInt(), 0, kMaxChannel); };
+        *colour = AnsiStyle::kRgbFlag | (channel(at + 2) << 16) | (channel(at + 3) << 8) | channel(at + 4);
         return 1 + kRgbParts;
     }
     return 0;

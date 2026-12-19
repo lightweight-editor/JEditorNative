@@ -1,6 +1,8 @@
 #include "core/BackgroundTasks.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditingTools.h"
+#include "ui/FindBar.h"
+#include "ui/FoldingController.h"
 #include "ui/LocalHistoryDialog.h"
 #include "ui/MainWindow.h"
 
@@ -8,6 +10,8 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QFile>
+#include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QSpinBox>
 #include <QTabWidget>
@@ -691,6 +695,72 @@ private slots:
         QCOMPARE(editor.toPlainText(), QString("y = 1\nprint(y)"));
         editor.undo();
         QCOMPARE(editor.toPlainText(), QString("x = 1\nprint(x)"));
+    }
+
+    void findMatchesHonourScopeAndCancellation() {
+        const QRegularExpression pattern("a");
+        const auto all = je::FindBar::collectMatches("a a a", pattern, -1, -1);
+        QCOMPARE(all.total, 3);
+        QCOMPARE(all.spans.first(), std::pair(0, 1));
+        const auto scoped = je::FindBar::collectMatches("a a a", pattern, 1, 4);
+        QCOMPARE(scoped.total, 1);
+        QCOMPARE(scoped.spans.first(), std::pair(2, 3));
+        const std::atomic_bool cancelled(true);
+        QCOMPARE(je::FindBar::collectMatches("a a a", pattern, -1, -1, &cancelled).total, 0);
+        // 標示有上限，總數照算 / Highlights are capped; the total is still counted.
+        const auto many = je::FindBar::collectMatches(QString("a").repeated(je::FindBar::kMaxHighlights + 5), pattern, -1, -1);
+        QCOMPARE(many.total, je::FindBar::kMaxHighlights + 5);
+        QCOMPARE(many.spans.size(), qsizetype(je::FindBar::kMaxHighlights));
+    }
+
+    void findBarCountsSmallDocumentsAtOnceAndLargeOnesOnAWorker() {
+        je::CodeEditor editor;
+        editor.setPlainText("x = x\n");
+        je::FindBar bar;
+        bar.setEditor(&editor);
+        bar.showBar(false);
+        auto* find = bar.findChild<QLineEdit*>("findText");
+        auto* count = bar.findChild<QLabel*>("findCount");
+        QVERIFY(find && count);
+        find->setText("x");
+        QCOMPARE(count->text(), QString("2 match(es)"));
+        const QString line = "alpha beta\n";
+        const int lines = je::FindBar::kSyncSearchChars / static_cast<int>(line.size()) + 10;
+        editor.setPlainText(line.repeated(lines));
+        find->setText("beta");
+        QCOMPARE(count->text(), QString("…"));
+        // 換了條件，前一次的結果就作廢 / Changing the pattern voids the previous search.
+        find->setText("alpha");
+        QTRY_COMPARE(count->text(), QString("%1 match(es)").arg(lines));
+        QVERIFY(editor.extraSelections().size() > je::FindBar::kMaxHighlights);
+        QVERIFY(editor.extraSelections().size() < 2 * je::FindBar::kMaxHighlights);
+        QTextCursor start(editor.document());
+        start.insertText("alpha ");
+        QTRY_COMPARE(count->text(), QString("%1 match(es)").arg(lines + 1));
+    }
+
+    void foldColumnGrowsWithTheEditorFont() {
+        je::CodeEditor editor;
+        editor.setPlainText("if x:\n    a\n    b\nc\n");
+        QFont big = editor.font();
+        big.setPixelSize(40);
+        editor.setFont(big);
+        editor.resize(600, 400);
+        editor.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&editor));
+        editor.folding()->setRanges({{0, 2}});
+        QVERIFY(editor.folding()->isFoldStart(0));
+        // 摺疊欄與行號留白都以 12 像素設計，隨字型等比放大 / Both the fold column and the padding scale from 12 pixels.
+        constexpr int kDesign = 12;
+        constexpr double kDesignLine = 16.0;
+        const int column = std::max(kDesign, qRound(kDesign * editor.fontMetrics().height() / kDesignLine));
+        QVERIFY(column > kDesign + 2);
+        QWidget* gutter = editor.gutter();
+        // 點在舊的 12 像素欄位左邊，但仍在放大後的摺疊欄裡 / Left of the old 12-pixel column, inside the scaled one.
+        const int x = gutter->width() - 2 * column + 1;
+        const int y = editor.cursorRect(QTextCursor(editor.document())).center().y();
+        QTest::mouseClick(gutter, Qt::LeftButton, {}, QPoint(x, y));
+        QVERIFY(editor.folding()->isFolded(0));
     }
 };
 

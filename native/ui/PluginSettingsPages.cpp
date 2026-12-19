@@ -3,6 +3,7 @@
 #include "core/BackgroundTasks.h"
 #include "core/LanguageRegistry.h"
 #include "core/LanguageServers.h"
+#include "core/PluginExecution.h"
 #include "ui/LspManager.h"
 #include "core/PluginRegistry.h"
 #include "core/Settings.h"
@@ -45,15 +46,17 @@ constexpr int kIdRole = Qt::UserRole + 1;
 enum PluginColumn { kPluginName, kPluginVersion, kPluginSource, kPluginDescription, kPluginColumns };
 enum LanguageColumn { kLanguageName, kLanguageFiles, kLanguagePlugin, kLanguageServer, kLanguageFormatter, kLanguageColumns };
 
-// 一個語言可選的排版程式：自動、語言伺服器、ruff（Python）與提供這個語言的外掛排版程式
-// The formatters a language can choose: automatic, the language server, ruff (Python) and the plugin
-// formatters that handle the language.
+// 一個語言可選的排版程式：自動、語言伺服器、內建的 Python 排版程式與提供這個語言的外掛排版程式
+// The formatters a language can choose: automatic, the language server, the built-in Python formatters (ruff,
+// black, autopep8, yapf) and the plugin formatters that handle the language.
 QComboBox* formatterChoice(const QString& languageId, const QString& current) {
     auto* box = new QComboBox;
     box->addItem(PluginsSettingsPage::tr("Automatic"), QString());
     box->addItem(PluginsSettingsPage::tr("Language server"), QStringLiteral("server"));
     if (languageId == QStringLiteral("python")) {
-        box->addItem(QStringLiteral("ruff format"), QStringLiteral("ruff"));
+        for (const QString& tool : pythonFormatterTools()) {
+            box->addItem(tool == QLatin1String("ruff") ? QStringLiteral("ruff format") : tool, tool);
+        }
     }
     QStringList seen;
     for (const PluginFormatter& formatter : PluginRegistry::instance().formatters()) {
@@ -121,9 +124,12 @@ QWidget* PluginsSettingsPage::createInstalledTab() {
     buttons->addWidget(remove_);
     buttons->addStretch(1);
     auto* layout = new QVBoxLayout(page);
-    layout->addWidget(new QLabel(tr("Plugins add programming languages, commands, formatters, file templates, translations, "
-                                    "colour schemes and themes. Changes apply to tabs opened afterwards."),
-                                 page));
+    auto* intro = new QLabel(tr("Plugins add programming languages, commands, formatters, file templates, translations, "
+                                "colour schemes and themes. Changes apply to tabs opened afterwards."),
+                             page);
+    // 長說明要換行，否則它的寬度會撐大整個設定視窗 / The long text wraps, or it would widen the whole window.
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
     layout->addWidget(list_, 1);
     layout->addWidget(settingsBox_);
     layout->addLayout(buttons);

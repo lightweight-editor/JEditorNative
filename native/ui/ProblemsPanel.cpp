@@ -2,6 +2,7 @@
 
 #include "ui/LspManager.h"
 #include "ui/Theme.h"
+#include "ui/UiMetrics.h"
 
 #include <QDir>
 #include <QComboBox>
@@ -40,6 +41,8 @@ constexpr int kColumnRole = Qt::UserRole + 3;
 constexpr int kCellRole = Qt::UserRole + 4;
 constexpr int kBatchSize = 96;
 constexpr int kRefreshDelayMs = 100;
+constexpr int kBarMarginX = 4;
+constexpr int kBarMarginY = 2;
 constexpr int kScopeProject = 0;
 constexpr int kScopeFile = 1;
 constexpr int kScopeInspection = 2;
@@ -117,7 +120,7 @@ ProblemsPanel::ProblemsPanel(LspManager* manager, QWidget* parent)
     notes_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     setInspectionRunning(false);
     auto* bar = new QHBoxLayout;
-    bar->setContentsMargins(4, 2, 4, 2);
+    bar->setContentsMargins(scaled(kBarMarginX), scaled(kBarMarginY), scaled(kBarMarginX), scaled(kBarMarginY));
     bar->addWidget(scope_);
     bar->addWidget(inspect_);
     bar->addWidget(notes_, 1);

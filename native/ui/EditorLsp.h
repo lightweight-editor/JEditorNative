@@ -17,6 +17,7 @@ class QTimer;
 namespace je {
 
 class CodeEditor;
+class LinterLsp;
 class LspClient;
 class LspManager;
 class SignatureHelpPopup;
@@ -48,6 +49,9 @@ public:
     void format();
     /// 用 ruff format 排版（Python 的排版程式可選 ruff 時）/ Format with ruff format (when ruff is the chosen Python formatter).
     void formatWithRuff();
+    /// 用內建的 Python 排版程式之一（ruff、black、autopep8、yapf）/ Format with one of the built-in Python formatters
+    /// (ruff, black, autopep8, yapf).
+    void formatWithTool(const QString& tool);
     void requestSymbols(std::function<void(const QList<SymbolEntry>&)> handler);
     /// 伺服器已就緒且能列出符號 / Whether the server is ready and can list symbols.
     bool canListSymbols() const;
@@ -115,6 +119,8 @@ private:
     void onSaved(const QString& path);
     void onHover(int position, const QPoint& globalPos);
     bool ready() const;
+    /// 這份文件的檢查伺服器連結；分割檢視用主要編輯器的 / The document's linter link; a split view uses the primary's.
+    LinterLsp* linter() const;
     QJsonObject documentId() const;
     QJsonObject positionParams(int position) const;
 

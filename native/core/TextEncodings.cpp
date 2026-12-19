@@ -43,11 +43,14 @@ bool isEncodingAvailable(const QString& name) {
 
 std::optional<QString> decodeText(const QByteArray& bytes, const QString& name) {
     QByteArray body = bytes;
-    for (const QByteArray& bom : {kUtf8Bom, kUtf16LeBom, kUtf16BeBom}) {
-        if (body.startsWith(bom) && (bom == kUtf8Bom) == codecName(name).startsWith(QStringLiteral("UTF-8"))) {
-            body.remove(0, bom.size());
-            break;
-        }
+    // 只去掉這個編碼自己的 BOM：Big5、windows-1252 等檔案開頭的 FF FE 是真正的文字，不能被當成 UTF-16 BOM 丟掉
+    // Strip only this encoding's own BOM: a leading FF FE in Big5, windows-1252 and the like is real text, not a
+    // UTF-16 BOM.
+    const QString codec = codecName(name);
+    if (codec.startsWith(QStringLiteral("UTF-8")) && body.startsWith(kUtf8Bom)) {
+        body.remove(0, kUtf8Bom.size());
+    } else if (codec.startsWith(QStringLiteral("UTF-16")) && (body.startsWith(kUtf16LeBom) || body.startsWith(kUtf16BeBom))) {
+        body.remove(0, kUtf16LeBom.size());
     }
     QStringDecoder decoder = name == QStringLiteral("System") ? QStringDecoder(QStringDecoder::System)
                                                               : QStringDecoder(codecName(name).toLatin1().constData());

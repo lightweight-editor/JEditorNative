@@ -1,22 +1,31 @@
 #include "ui/MainWindow.h"
 
+#include "core/BackgroundTasks.h"
+#include "core/ConsoleProcess.h"
 #include "core/FileIndex.h"
+#include "core/Settings.h"
 #include "ui/ChartPanel.h"
 #include "ui/CodeEditor.h"
 #include "ui/ProfilePanel.h"
+#include "ui/UiMetrics.h"
 
+#include <QActionGroup>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
+#include <functional>
+#include <memory>
 #include <utility>
 
 namespace je {
@@ -26,6 +35,99 @@ namespace {
 constexpr int kStatusMs = 5000;
 constexpr int kDefaultRuns = 3;
 constexpr int kDialogWidth = 440;
+constexpr auto kProfilerSetting = "profile/profiler";
+
+ProfilerKind savedProfiler() {
+    return profilerFromId(openSettings()->value(QLatin1StringView(kProfilerSetting)).toString());
+}
+
+void addProfilerMenu(QMenu* runMenu) {
+    auto* menu = runMenu->addMenu(MainWindow::tr("Profile With"));
+    menu->setObjectName("profilerChoice");
+    auto* group = new QActionGroup(menu);
+    for (const auto kind : kProfilerKinds) {
+        auto* item = menu->addAction(profilerLabel(kind));
+        item->setCheckable(true);
+        item->setData(profilerId(kind));
+        group->addAction(item);
+    }
+    // 設定可能被匯入或其他視窗改變，每次開啟選單都重新讀取。
+    // Another window or a settings import may change the choice, so reread it whenever the menu opens.
+    const auto sync = [group] {
+        const auto current = profilerId(savedProfiler());
+        for (auto* item : group->actions()) {
+            item->setChecked(item->data().toString() == current);
+        }
+    };
+    sync();
+    QObject::connect(menu, &QMenu::aboutToShow, group, sync);
+    QObject::connect(group, &QActionGroup::triggered, group, [](QAction* item) {
+        openSettings()->setValue(QLatin1StringView(kProfilerSetting), item->data().toString());
+    });
+}
+
+using ProfileStart = std::function<void(ProfilerKind)>;
+using PackageInstall = std::function<void(std::function<void()>)>;
+
+void offerProfilerInstall(MainWindow* window, FileIndex* index, const QString& python, ProfilerKind kind,
+                          const ProfileStart& start, const PackageInstall& install) {
+    const auto package = profilerPackage(kind);
+    auto* box = new QMessageBox(QMessageBox::Question, MainWindow::tr("Profile"),
+                                MainWindow::tr("%1 is not installed for\n%2\n\n"
+                                               "Install it now, or profile with the built-in cProfile instead?")
+                                    .arg(package, QDir::toNativeSeparators(python)),
+                                QMessageBox::Cancel, window);
+    box->setObjectName("profilerInstall");
+    box->setTextFormat(Qt::PlainText);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    auto* accept = box->addButton(MainWindow::tr("Install %1").arg(package), QMessageBox::AcceptRole);
+    auto* builtin = box->addButton(MainWindow::tr("Use cProfile"), QMessageBox::NoRole);
+    box->setDefaultButton(accept);
+    QObject::connect(index, &FileIndex::projectChanged, box, &QMessageBox::reject);
+    QObject::connect(box, &QMessageBox::finished, window, [box, accept, builtin, kind, start, install] {
+        if (box->clickedButton() == accept) {
+            install([start, kind] { start(kind); });
+        } else if (box->clickedButton() == builtin) {
+            start(ProfilerKind::CProfile);
+        }
+    }, Qt::SingleShotConnection);
+    box->open();
+}
+
+/// 在背景確認專案直譯器能匯入所選的分析器；缺少時詢問是否安裝。
+/// Check in the background that the project interpreter can import the profiler, and offer to install it.
+void checkProfiler(MainWindow* window, FileIndex* index, const RunCommand& command, ProfilerKind kind,
+                   const ProfileStart& start, const PackageInstall& install) {
+    if (auto* pending = window->findChild<QMessageBox*>("profilerInstall")) {
+        pending->raise();
+        return;
+    }
+    const auto package = profilerPackage(kind);
+    auto probe = command;
+    // 移除 -c 加入的目前目錄，與分析腳本匯入分析器時看到的路徑一致。
+    // Drop the current directory that -c adds, matching the path the runner imports the profiler from.
+    probe.arguments = {QStringLiteral("-c"),
+                       QStringLiteral("import sys; sys.path[:] = [p for p in sys.path if p]; import %1").arg(package)};
+    auto* process = new ConsoleProcess(probe, window);
+    const auto task = BackgroundTasks::instance().start(process, MainWindow::tr("Check %1 package").arg(package),
+                                                        [process] { emit process->stop(); });
+    auto stale = std::make_shared<bool>(false);
+    QObject::connect(index, &FileIndex::projectChanged, process, [stale] { *stale = true; });
+    QObject::connect(process, &ConsoleProcess::finished, window,
+                     [=](int exitCode, bool crashed, const QString& error) {
+        BackgroundTasks::instance().finish(task);
+        process->deleteLater();
+        if (*stale || crashed || !error.isEmpty()) {
+            if (!error.isEmpty()) {
+                window->statusBar()->showMessage(error, kStatusMs);
+            }
+        } else if (exitCode == 0) {
+            start(kind);
+        } else {
+            offerProfilerInstall(window, index, command.program, kind, start, install);
+        }
+    });
+}
 
 ProfilePanel* profilePanel(MainWindow* window, QTabWidget* tools, FileIndex* index) {
     if (auto* existing = window->findChild<ProfilePanel*>()) {
@@ -50,7 +152,7 @@ void confirmBenchmark(MainWindow* parent, FileIndex* index, const RunConfig& con
     warning->setObjectName("benchmarkWarning");
     warning->setWordWrap(true);
     warning->setTextFormat(Qt::PlainText);
-    warning->setMinimumWidth(kDialogWidth);
+    warning->setMinimumWidth(scaled(kDialogWidth));
     layout->addWidget(warning);
     auto* counts = new QFormLayout;
     auto* runs = new QSpinBox(dialog);
@@ -156,6 +258,7 @@ void MainWindow::addPerformanceActions(QMenu* runMenu, QMenu* tools) {
     };
     runMenu->addSeparator();
     addAction(runMenu, tr("Profile"), {}, [start] { start(ProfileSession::Mode::Profile); });
+    addProfilerMenu(runMenu);
     addAction(runMenu, tr("Benchmark…"), {}, [start] { start(ProfileSession::Mode::Benchmark); });
     addAction(runMenu, tr("Show Profiler"), {}, [this] { showBottomPanel(profilePanel(this, bottomTabs_, fileIndex_)); });
 }
@@ -166,14 +269,31 @@ void MainWindow::measurePython(const RunConfig& config, int iterations) {
     if (!saveAll([this, config, iterations] { measurePython(config, iterations); })) {
         return;
     }
-    prepareCommand(config, [this, config, iterations](RunCommand command) {
-        auto* panel = profilePanel(this, bottomTabs_, fileIndex_);
+    prepareCommand(config, [this, config, iterations](const RunCommand& command) {
         const auto mode = iterations == 1 ? ProfileSession::Mode::Profile : ProfileSession::Mode::Benchmark;
-        const auto root = projectRoot_.isEmpty() ? command.workingDirectory : projectRoot_;
-        if (!panel->run(config, std::move(command), root, mode, iterations)) {
-            statusBar()->showMessage(panel->capacityError(), kStatusMs);
+        // 安裝分析器期間可能換了專案，那時不再啟動舊專案的量測。
+        // The project may change while a profiler installs. Never start the old project's measurement then.
+        const ProfileStart start = [this, config, command, iterations, mode, project = projectRoot_](ProfilerKind kind) {
+            if (projectRoot_ != project) {
+                return;
+            }
+            auto* panel = profilePanel(this, bottomTabs_, fileIndex_);
+            const auto root = projectRoot_.isEmpty() ? command.workingDirectory : projectRoot_;
+            if (!panel->run(config, command, root, mode, iterations, kind)) {
+                statusBar()->showMessage(panel->capacityError(), kStatusMs);
+            }
+            showBottomPanel(panel);
+        };
+        const auto profiler = savedProfiler();
+        const auto package = profilerPackage(profiler);
+        if (mode == ProfileSession::Mode::Benchmark || package.isEmpty()) {
+            start(profiler);
+            return;
         }
-        showBottomPanel(panel);
+        const PackageInstall install = [this, python = command.program, package](const std::function<void()>& done) {
+            installPythonPackage(python, package, done);
+        };
+        checkProfiler(this, fileIndex_, command, profiler, start, install);
     });
 }
 

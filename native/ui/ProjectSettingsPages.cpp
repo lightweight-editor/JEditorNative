@@ -135,7 +135,10 @@ QWidget* EditorSettingsPage::createIndentBox() {
         indents_->setCellWidget(row, kIndentColumn, size);
     }
     auto* layout = new QVBoxLayout(box);
-    layout->addWidget(new QLabel(tr("Spaces per indent level; new tabs use it (Python: 4, JSON and YAML: 2, as in PyCharm)."), box));
+    auto* help = new QLabel(tr("Spaces per indent level; new tabs use it (Python: 4, JSON and YAML: 2, as in PyCharm)."), box);
+    // 窄的設定視窗裡要換行，不撐寬頁面 / Wraps in a narrow settings window instead of widening the page.
+    help->setWordWrap(true);
+    layout->addWidget(help);
     layout->addWidget(indents_);
     return box;
 }

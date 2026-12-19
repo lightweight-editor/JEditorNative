@@ -2,6 +2,7 @@
 
 #include "core/Settings.h"
 #include "ui/SettingsPage.h"
+#include "ui/TerminalPanel.h"
 
 #include <QAction>
 
@@ -72,8 +73,11 @@ public:
     void apply() override;
 
 private:
+    void addDetectedShells(const QList<ShellChoice>& shells);
+
     QCheckBox* showPlots_;
-    QLineEdit* shell_;
+    /// 可編輯：列出偵測到的殼層，也能打任何指令 / Editable: lists the detected shells and takes any command.
+    QComboBox* shell_;
 };
 
 /// 鍵盤配置：列出所有選單動作，可改快捷鍵或還原預設；寫入 keymap/<動作名稱>。

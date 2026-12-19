@@ -24,6 +24,7 @@ namespace je {
 class PluginCommandManager;
 }
 class QDockWidget;
+class QFileInfo;
 class QJsonObject;
 class QComboBox;
 class QFileSystemWatcher;
@@ -141,6 +142,10 @@ private:
     QList<CodeEditor*> editors() const;
     void onCurrentTabChanged();
     void attachFileTools(CodeEditor* editor);
+    /// 圖片、媒體與筆記本不當文字開；處理了就回傳 true / Images, media and notebooks never open as text; true when handled.
+    bool openNonTextFile(const QFileInfo& info);
+    /// 新開的編輯器分頁的訊號接線 / The signal wiring of a newly opened editor tab.
+    void wireEditor(CodeEditor* editor);
     void updateTabTitle(CodeEditor* editor);
     void updateWindowTitle();
 
@@ -231,9 +236,16 @@ private:
     PluginCommandManager* pluginCommands_ = nullptr;
     // 找不到 Python 時：下載安裝或選直譯器（MainWindowPython.cpp）
     // When there is no Python: download one or choose an interpreter (MainWindowPython.cpp).
+    /// 不會等待：搜尋還沒結束時，結束（或逾時）後才問 / Never waits: while the search runs, it asks once it ends
+    /// or times out.
     void offerPythonSetup(const QString& title);
+    void askPythonSetup(const QString& title);
     void downloadPython();
     void createProjectVenv(const QString& baseInterpreter);
+    void runVenvCommand(const QStringList& command);
+    /// 正在等 Python 搜尋或正在問使用者：第二次要求不再疊上去 / Waiting for the Python search or asking the user:
+    /// a second request is not stacked on top.
+    bool pythonSetupPending_ = false;
 
     // PyCharm 預設鍵盤配置裡剩下的小動作（MainWindowExtras.cpp）
     // The last small actions of PyCharm's default keymap (MainWindowExtras.cpp).
@@ -258,6 +270,8 @@ private:
     QList<RunConfig> runConfigs_;
     QString selectedRun_;
     QFileSystemWatcher* fileWatcher_ = nullptr;
+    /// 正在問「磁碟上的版本要不要載入」的檔案 / Files whose "load the version on disk?" question is open.
+    QSet<QString> diskPrompts_;
     NavigationHistory history_;
     QPointer<CodeEditor> lastEditor_;
     NavigationPoint lastPlace_;
@@ -281,7 +295,8 @@ private:
     std::shared_ptr<const LineModel> lineModel_;
     QString lineModelRoot_;
     QElapsedTimer lineModelAge_;
-    bool lineModelTraining_ = false;    /// 本次啟動輸入的議題系統權杖，只在記憶體 / Issue tracker tokens entered this session, in memory only.
+    bool lineModelTraining_ = false;
+    /// 本次啟動輸入的議題系統權杖，只在記憶體 / Issue tracker tokens entered this session, in memory only.
     QHash<QString, QString> trackerTokens_;
     /// 目前的工作（情境）與它這段前景時間的計時 / The active task (context) and the clock of its current foreground time.
     QString activeContext_;
@@ -308,7 +323,6 @@ private:
     void debugCurrentFile();
     void startDebugging(const DebugLaunch& launch);
     void onDebugFinished(bool failedToStart);
-    void installDebugpy(const DebugLaunch& launch);
     void showExecutionLine(const QString& path, int line);
     void updateDebugState();
     void loadBreakpoints();
@@ -381,6 +395,7 @@ private:
     std::optional<IssueTracker> configuredTracker() const;
     void configureTracker();
     void queryTracker(const IssueTracker& tracker);
+    void runTrackerQuery(const IssueTracker& tracker, const QString& curl);
     void addDeploymentActions(QMenu* tools);
     void withDeploymentHost(std::function<void(const RemoteHost&)> next, bool choose = false);
     void planDeployment(const RemoteHost& host, const QStringList& files, bool onlyChanged, bool confirm);
@@ -403,7 +418,9 @@ private:
     void completeLineWithLocalModel();
     void configureLocalModel();
     void addSettingsSync(QMenu* manage, std::function<void()> reapply);
-    void showPerformanceReport(const QString& report);    void trainLineModel(std::function<void()> then);    bool approveAgentEdit(const QString& title, const QString& preview);
+    void showPerformanceReport(const QString& report);
+    void trainLineModel(std::function<void()> then);
+    bool approveAgentEdit(const QString& title, const QString& preview);
     void editForAgent(const QString& path, const QJsonObject& input, std::function<void(const QString&, bool)> done);
     void createForAgent(const QString& path, const QString& content, std::function<void(const QString&, bool)> done);
     void enableDeployment(const QString& root, const QString& hostName);
@@ -459,11 +476,19 @@ private:
     QByteArray layoutToSave() const;
     bool shouldOpenLastProject(const QString& root) const;
     void closeProject();
+    /// 還有執行中的程式時先問要不要停掉；false 表示使用者取消 / Ask before stopping programs that still run;
+    /// false when the user cancels.
+    bool confirmStopProjectProcesses();
+    /// 收掉目前專案的工作階段、程式、分頁、終端機與瀏覽紀錄（開別的專案與關閉專案共用）
+    /// Wind down the current project's session, programs, tabs, terminals and navigation history (shared by
+    /// opening another project and closing this one).
+    void leaveProject();
     void newProject();
     void attachCoverage(CodeEditor* editor);
     void runSelectedWithCoverage();
     void startCoverageRun(const RunConfig& config, const RunCommand& command);
     void installPythonPackage(const QString& python, const QString& package, const std::function<void()>& done);
+    void startPackageInstall(const QStringList& command, const QString& package, const std::function<void()>& done);
     WelcomePage* welcome_ = nullptr;
     CoveragePanel* coveragePanel_ = nullptr;
     QByteArray welcomeState_;

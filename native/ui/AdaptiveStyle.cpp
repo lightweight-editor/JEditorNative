@@ -22,6 +22,9 @@ constexpr double kIndicator = 0.85;
 constexpr double kScrollBar = 0.75;
 constexpr double kTabClose = 0.8;
 constexpr int kMinimumIcon = 16;
+constexpr double kControlHeight = 1.65;
+constexpr double kDocumentTabSpace = 0.8;
+constexpr double kDockTitleMargin = 0.35;
 
 // 由目前控制項的調色盤判斷，切換主題時無須重建樣式。
 // Use the widget palette so a live theme change needs no style replacement.
@@ -77,7 +80,7 @@ QSize AdaptiveStyle::sizeFromContents(ContentsType type, const QStyleOption* opt
     case CT_ComboBox:
     case CT_PushButton:
     case CT_ToolButton:
-        size.rheight() = std::max(size.height(), qRound(unit_ * 1.65));
+        size.rheight() = std::max(size.height(), qRound(unit_ * kControlHeight));
         break;
     case CT_TabBarTab:
         size += QSize(unit_ / 3, unit_ / 5);
@@ -181,11 +184,11 @@ int AdaptiveStyle::pixelMetric(PixelMetric metric, const QStyleOption* option, c
     switch (metric) {
     case PM_TabBarTabVSpace:
         if (const auto* bar = qobject_cast<const QTabBar*>(widget); bar && bar->documentMode()) {
-            return qRound(unit_ * 0.8);
+            return qRound(unit_ * kDocumentTabSpace);
         }
         break;
     case PM_DockWidgetTitleMargin:
-        return qRound(unit_ * 0.35);
+        return qRound(unit_ * kDockTitleMargin);
     case PM_SmallIconSize:
     case PM_ListViewIconSize:
     case PM_TabBarIconSize:

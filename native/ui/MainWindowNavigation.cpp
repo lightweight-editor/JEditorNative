@@ -220,7 +220,8 @@ void MainWindow::checkFilesChangedOnDisk() {
 }
 
 void MainWindow::onFileChangedOnDisk(const QString& path) {
-    CodeEditor* editor = editorForPath(path);
+    // 詢問的對話框會跑巢狀事件迴圈，期間分頁可能被關掉 / The question runs a nested event loop, during which the tab can close.
+    const QPointer<CodeEditor> editor = editorForPath(path);
     // 存檔時 QSaveFile 會換掉檔案，監看可能因此失效：每次都重新加回去
     // QSaveFile replaces the file on save, which can drop the watch: add it back every time.
     if (QFileInfo::exists(path) && !fileWatcher_->files().contains(path)) {
@@ -230,12 +231,20 @@ void MainWindow::onFileChangedOnDisk(const QString& path) {
         return;
     }
     if (editor->document()->isModified()) {
+        // 外部程式常連寫兩次：同一個檔案已經在問時不再疊一個對話框
+        // External tools often write twice: while this file is already being asked about, do not stack another dialog.
+        const QString key = pathKey(path);
+        if (diskPrompts_.contains(key)) {
+            return;
+        }
+        diskPrompts_.insert(key);
         const auto answer = QMessageBox::question(
             this, tr("File Changed on Disk"),
             tr("%1 was changed by another program and has unsaved changes here.\nLoad the version on disk?")
                 .arg(editor->displayName()),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-        if (answer != QMessageBox::Yes) {
+        diskPrompts_.remove(key);
+        if (answer != QMessageBox::Yes || editor == nullptr) {
             return;
         }
     }

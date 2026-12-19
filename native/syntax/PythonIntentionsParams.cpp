@@ -430,8 +430,12 @@ std::optional<QString> hoverVariableType(const QString& hover) {
 
 std::optional<int> annotatableVariableAt(const TSTree* tree, const QString& text, int position) {
     Q_UNUSED(text)
-    const TSNode node = tree == nullptr ? TSNode{} : py::nodeAt(tree, position);
-    const TSNode assignment = ts_node_parent(node);
+    // 空節點沒有所屬的樹，問它的父節點會讀到空指標 / A null node has no tree, so asking for its parent would crash.
+    if (tree == nullptr) {
+        return std::nullopt;
+    }
+    const TSNode node = py::nodeAt(tree, position);
+    const TSNode assignment = py::isNull(node) ? TSNode{} : ts_node_parent(node);
     if (!py::is(node, "identifier") || !py::is(assignment, "assignment") || !ts_node_eq(py::field(assignment, "left"), node)
         || !py::isNull(py::field(assignment, "type"))) {
         return std::nullopt;

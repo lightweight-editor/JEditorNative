@@ -93,6 +93,13 @@ constexpr int kBottomPanelHeight = 220;
 constexpr double kFirstRunScreenShare = 0.8;
 constexpr double kFirstRunProjectShare = 0.18;
 constexpr double kFirstRunBottomShare = 0.28;
+// 以 16 像素行高設計的尺寸，經 scaled() 跟著字型縮放 / Sizes designed at a 16-pixel line height, scaled with the font.
+constexpr int kBrandWidth = 58;
+constexpr int kHeadingPixels = 24;
+constexpr int kShortcutButtonWidth = 310;
+constexpr int kShortcutButtonHeight = 36;
+constexpr int kStatusBarHeight = 28;
+constexpr int kStatusLabelMargin = 5;
 
 // 快捷操作放在分頁上方，不佔一個檔案分頁，也不影響分割檢視。
 // The shortcuts overlay an empty tab group without adding a document or changing split views.
@@ -105,18 +112,18 @@ public:
         auto* layout = new QVBoxLayout(this);
         layout->addStretch();
         auto* brand = new QLabel(this);
-        brand->setPixmap(QPixmap(QStringLiteral(":/branding/feather.png")).scaledToWidth(scaled(58), Qt::SmoothTransformation));
+        brand->setPixmap(QPixmap(QStringLiteral(":/branding/feather.png")).scaledToWidth(scaled(kBrandWidth), Qt::SmoothTransformation));
         layout->addWidget(brand, 0, Qt::AlignHCenter);
         auto* heading = new QLabel(QStringLiteral("JEditor Native"), this);
         QFont font = heading->font();
         font.setWeight(QFont::DemiBold);
-        font.setPixelSize(scaled(24));
+        font.setPixelSize(scaled(kHeadingPixels));
         heading->setFont(font);
         layout->addWidget(heading, 0, Qt::AlignHCenter);
         layout->addSpacing(uiUnit());
         for (QAction* action : actions) {
             auto* button = new QPushButton(this);
-            button->setMinimumSize(scaled(310), scaled(36));
+            button->setMinimumSize(scaled(kShortcutButtonWidth), scaled(kShortcutButtonHeight));
             const auto refresh = [button, action] {
                 const QString keys = action->shortcut().toString(QKeySequence::NativeText);
                 button->setText(keys.isEmpty() ? action->text() : action->text() + QStringLiteral("    ") + keys);
@@ -571,7 +578,7 @@ void MainWindow::createHelpMenu() {
 }
 
 void MainWindow::createStatusBar() {
-    statusBar()->setMinimumHeight(scaled(28));
+    statusBar()->setMinimumHeight(scaled(kStatusBarHeight));
     positionLabel_ = new ElidingLabel(this);
     serverLabel_ = new ElidingLabel(this);
     problemsLabel_ = new ElidingLabel(this);
@@ -586,7 +593,7 @@ void MainWindow::createStatusBar() {
     editing_->addStatusWidgets(statusBar());
     statusBar()->addPermanentWidget(memoryLabel_);
     for (QLabel* label : {serverLabel_, problemsLabel_, positionLabel_, memoryLabel_}) {
-        label->setContentsMargins(scaled(5), 0, scaled(5), 0);
+        label->setContentsMargins(scaled(kStatusLabelMargin), 0, scaled(kStatusLabelMargin), 0);
     }
     connect(lsp_, &LspManager::statusChanged, serverLabel_, &QLabel::setText);
     connect(problems_, &ProblemsPanel::countsChanged, this, [this](int errors, int warnings) {
@@ -683,17 +690,11 @@ void MainWindow::startWith(const QString& target) {
 }
 
 void MainWindow::openProject(const QString& root) {
-    if (!confirmClose(editors(), [this, root] { openProject(root); })) {
+    if (!confirmClose(editors(), [this, root] { openProject(root); }) || !confirmStopProjectProcesses()) {
         return;
     }
     hideWelcome();
-    if (!projectRoot_.isEmpty()) {
-        saveProjectSession();
-    }
-    debugSession_->stop();
-    saveBreakpoints();
-    closeTabs(editors());
-    history_ = NavigationHistory();
+    leaveProject();
     projectRoot_ = QDir::cleanPath(root);
     loadBreakpoints();
     QDir::setCurrent(projectRoot_);
@@ -798,21 +799,7 @@ CodeEditor* MainWindow::openFile(const QString& path) {
     for (auto* job : std::as_const(workspaceJobs_)) {
         job->openingFile(info.absoluteFilePath());
     }
-    // 圖片在分頁裡看，音訊與影片交給播放器；都不當成文字開 / Images open in a viewer tab and audio and video in
-    // the player; neither is opened as text.
-    if (!openingAsText_ && ImageViewer::isImageFile(path)) {
-        openImage(info.absoluteFilePath());
-        recentFiles_ = pushRecent(recentFiles_, info.absoluteFilePath(), kRecentLimit);
-        return nullptr;
-    }
-    if (MediaPlayerClient::isMediaFile(path)) {
-        openMedia(info.absoluteFilePath());
-        recentFiles_ = pushRecent(recentFiles_, info.absoluteFilePath(), kRecentLimit);
-        return nullptr;
-    }
-    if (info.suffix().compare("ipynb", Qt::CaseInsensitive) == 0) {
-        NotebookWindow::open(info.absoluteFilePath(), projectInterpreter());
-        recentFiles_ = pushRecent(recentFiles_, info.absoluteFilePath(), kRecentLimit);
+    if (openNonTextFile(info)) {
         return nullptr;
     }
     if (info.size() > kMaxOpenFileSize) {
@@ -833,6 +820,44 @@ CodeEditor* MainWindow::openFile(const QString& path) {
         return nullptr;
     }
     applyEditorConfig(editor);
+    wireEditor(editor);
+    // Markdown 分頁多一個預覽窗格；其他語言的分頁就是編輯器本身，不多花記憶體
+    // A Markdown tab gets a preview pane; other tabs hold the editor itself and cost nothing extra.
+    QWidget* page = editor;
+    if (editor->languageId() == "markdown" && !editor->isLargeFile()) {
+        auto* pane = new MarkdownPane(editor, tabs_);
+        connect(pane, &MarkdownPane::fileLinkActivated, this, [this](const QString& target) { openFile(target); });
+        page = pane;
+    }
+    const int index = tabs_->addTab(page, editor->displayName());
+    tabs_->setTabToolTip(index, editor->filePath());
+    tabs_->setCurrentIndex(index);
+    editor->setFocus();
+    recentFiles_ = pushRecent(recentFiles_, editor->filePath(), kRecentLimit);
+    fileWatcher_->addPath(editor->filePath());
+    enforceTabLimit();
+    return editor;
+}
+
+bool MainWindow::openNonTextFile(const QFileInfo& info) {
+    // 圖片在分頁裡看，音訊與影片交給播放器，筆記本有自己的視窗；都不當成文字開
+    // Images open in a viewer tab, audio and video in the player and notebooks in their own window; none opens
+    // as text.
+    const QString path = info.absoluteFilePath();
+    if (!openingAsText_ && ImageViewer::isImageFile(path)) {
+        openImage(path);
+    } else if (MediaPlayerClient::isMediaFile(path)) {
+        openMedia(path);
+    } else if (info.suffix().compare("ipynb", Qt::CaseInsensitive) == 0) {
+        NotebookWindow::open(path, projectInterpreter());
+    } else {
+        return false;
+    }
+    recentFiles_ = pushRecent(recentFiles_, path, kRecentLimit);
+    return true;
+}
+
+void MainWindow::wireEditor(CodeEditor* editor) {
     connect(editor, &CodeEditor::fileLoaded, this, [this, editor] { updateTabTitle(editor); });
     connect(editor, &CodeEditor::fileError, this, [this](const QString& message) {
         statusBar()->showMessage(message, kStatusMessageMs);
@@ -865,22 +890,6 @@ CodeEditor* MainWindow::openFile(const QString& path) {
             lastPlace_ = {editor->filePath(), line, column};
         }
     });
-    // Markdown 分頁多一個預覽窗格；其他語言的分頁就是編輯器本身，不多花記憶體
-    // A Markdown tab gets a preview pane; other tabs hold the editor itself and cost nothing extra.
-    QWidget* page = editor;
-    if (editor->languageId() == "markdown" && !editor->isLargeFile()) {
-        auto* pane = new MarkdownPane(editor, tabs_);
-        connect(pane, &MarkdownPane::fileLinkActivated, this, [this](const QString& target) { openFile(target); });
-        page = pane;
-    }
-    const int index = tabs_->addTab(page, editor->displayName());
-    tabs_->setTabToolTip(index, editor->filePath());
-    tabs_->setCurrentIndex(index);
-    editor->setFocus();
-    recentFiles_ = pushRecent(recentFiles_, editor->filePath(), kRecentLimit);
-    fileWatcher_->addPath(editor->filePath());
-    enforceTabLimit();
-    return editor;
 }
 
 void MainWindow::openLocation(const QString& path, const LspPosition& position) {

@@ -78,8 +78,7 @@ void MainWindow::listScratchFiles() {
         watcher->deleteLater();
         if (!token->load()) {
             const auto result = watcher->future().takeResult();
-            if (result.truncated) {
-                auto* input = dialog->findChild<QLineEdit*>();
+            if (auto* input = result.truncated ? dialog->findChild<QLineEdit*>() : nullptr) {
                 input->setPlaceholderText(tr("Showing the %1 most recent scratch files.").arg(result.files.size()));
             }
             dialog->setSource(scratchItems(folder, result.files));

@@ -4,8 +4,10 @@
 #include "core/EditorConfig.h"
 #include "core/FileSave.h"
 #include "core/LanguageServers.h"
+#include "core/WorkerPools.h"
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
+#include "ui/UiMetrics.h"
 
 #include <QElapsedTimer>
 #include <QFileInfo>
@@ -35,19 +37,19 @@ struct ReadResult {
     EditorConfigRules rules;
 };
 
-class FileReaders : public QThreadPool {
-public:
-    FileReaders() { setMaxThreadCount(2); }
-};
-
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* fileReaders() {
-    static FileReaders pool;
-    return &pool;
+    static QThreadPool* const pool = createWorkerPool(2);
+    return pool;
 }
 
 constexpr int kSliceMs = 4;
 constexpr int kCharactersPerEdit = 8192;
 constexpr int kLinesPerEdit = 384;
+// 以 16 像素行高設計的面板邊距 / Panel margins designed at a 16-pixel line height.
+constexpr int kPanelDesignMarginX = 6;
+constexpr int kPanelDesignMarginY = 2;
 
 int sliceLength(QStringView text) {
     const int limit = static_cast<int>(std::min<qsizetype>(text.size(), kCharactersPerEdit));
@@ -66,7 +68,8 @@ LargeFileEditor::LargeFileEditor(CodeEditor* editor)
     : QObject(editor), editor_(editor), label_(new QLabel(editor)), page_(new QSpinBox(editor)), retry_(new QToolButton(editor)) {
     auto* panel = new QWidget(editor_);
     auto* layout = new QHBoxLayout(panel);
-    layout->setContentsMargins(6, 2, 6, 2);
+    layout->setContentsMargins(scaled(kPanelDesignMarginX), scaled(kPanelDesignMarginY), scaled(kPanelDesignMarginX),
+                               scaled(kPanelDesignMarginY));
     label_->setTextFormat(Qt::PlainText);
     layout->addWidget(label_, 1);
     layout->addWidget(page_);

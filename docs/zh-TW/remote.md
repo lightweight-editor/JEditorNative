@@ -51,7 +51,7 @@ nav_order: 10
   讓你比較後再決定。
 - **開啟遠端終端機** 會在遠端專案資料夾中開啟互動式 `ssh` 工作階段。第一次連線到新主機時，可以在這裡確認它的主機金鑰。
 - 從 **工具 › 遠端主機** **執行**遠端腳本；鏡像已經帶有該主機的設定檔。
-- **程式碼智慧**在主機上執行：編輯器會在那裡啟動 basedpyright、pyright 或 pylsp（優先使用專案的 `.venv`，其次是
+- **程式碼智慧**在主機上執行：編輯器會在那裡啟動 basedpyright、pyright、pylsp 或 jedi-language-server（優先使用專案的 `.venv`，其次是
   `PATH`），並在鏡像與遠端資料夾之間轉換檔案路徑。請在主機上安裝其中一個，例如在專案的 venv 中執行
   `pip install basedpyright`。
 

@@ -33,6 +33,9 @@ namespace {
 constexpr int kMaxGuests = 16;
 constexpr qsizetype kSecretBytes = 32;
 constexpr int kShutdownMs = 500;
+// 連上卻一直不送 hello 的連線會佔住名額，讓真正的參與者進不來；逾時就斷線
+// A connection that never sends its hello would hold a slot and lock real guests out, so it is dropped after this.
+constexpr int kHelloTimeoutMs = 15000;
 
 // 區網上可用的 IPv4 位址，讓編輯器組成邀請碼 / The LAN's IPv4 addresses, for the editor to build an invitation.
 QJsonArray lanAddresses() {
@@ -122,8 +125,13 @@ public:
             return;
         }
         const int target = command.value("to").toInt(command.value("kick").toInt());
-        for (const auto& link : std::as_const(links_)) {
-            if (!link->joined || (target != 0 && link->id != target)) {
+        // 沒有待送資料時 disconnectFromHost 會立刻發出 disconnected，處理函式會從 links_ 移除連線；
+        // 所以走訪複本，不直接走訪 links_。
+        // With nothing left to write, disconnectFromHost emits disconnected at once and its handler removes the
+        // link from links_, so iterate over a copy rather than links_ itself.
+        const auto links = links_.values();
+        for (const auto& link : links) {
+            if (!link->joined || (target != 0 && link->id != target) || !link->socket) {
                 continue;
             }
             if (command.contains("kick")) {
@@ -137,8 +145,12 @@ public:
     // 編輯器關閉輸入：先把還沒送出的資料寫完再斷線，然後結束
     // The editor closed our input: write what is still pending, disconnect, then exit.
     void shutdown() {
-        for (const auto& link : std::as_const(links_)) {
-            link->socket->disconnectFromHost();
+        // 走訪複本：斷線處理會同步移除 links_ 的項目 / Iterate over a copy: the disconnect handler removes entries at once.
+        const auto links = links_.values();
+        for (const auto& link : links) {
+            if (link->socket) {
+                link->socket->disconnectFromHost();
+            }
         }
         if (guest_ && guest_->socket) {
             guest_->socket->disconnect(this);
@@ -159,6 +171,12 @@ private:
             link->id = nextId_++;
             links_.insert(link->id, link);
             connect(socket, &QTcpSocket::readyRead, this, [this, link] { readHost(*link); });
+            QTimer::singleShot(kHelloTimeoutMs, socket, [link] {
+                if (!link->joined && link->socket) {
+                    // abort 不等待寫出：不讀資料的對方不能讓連線卡在關閉中 / abort skips the flush, so a peer that never reads cannot stall the close.
+                    link->socket->abort();
+                }
+            });
             connect(socket, &QTcpSocket::disconnected, this, [this, link] {
                 if (link->joined) {
                     toEditor({{"leave", link->id}});

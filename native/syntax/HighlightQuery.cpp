@@ -36,6 +36,10 @@ QStringView nodeText(TSNode node, const QString& text) {
     return QStringView(text).mid(start, end - start);
 }
 
+// 背景上色時查詢游標同時追蹤的比對上限，病態的文法不會吃光記憶體
+// The in-progress match limit for worker highlighting, so a pathological grammar cannot exhaust memory.
+constexpr std::uint32_t kWorkerMatchLimit = 512;
+
 struct OrderedSpan {
     HighlightSpan span;
     int nodeEnd = 0;
@@ -211,7 +215,7 @@ std::vector<HighlightSpan> HighlightQuery::spans(const TSTree* tree, const QStri
         return (*static_cast<decltype(shouldStop)*>(state->payload))();
     }};
     if (stopped) {
-        ts_query_cursor_set_match_limit(cursor, 512);
+        ts_query_cursor_set_match_limit(cursor, kWorkerMatchLimit);
         ts_query_cursor_exec_with_options(cursor, query_, ts_tree_root_node(tree), &options);
     } else {
         ts_query_cursor_exec(cursor, query_, ts_tree_root_node(tree));

@@ -4,6 +4,7 @@
 #include "core/FileIndex.h"
 #include "core/Interpreter.h"
 #include "core/Settings.h"
+#include "core/WorkerPools.h"
 
 #include <QFutureWatcher>
 #include <QThreadPool>
@@ -12,14 +13,11 @@
 namespace je {
 namespace {
 
-class PreparationPool final : public QThreadPool {
-public:
-    PreparationPool() { setMaxThreadCount(2); }
-};
-
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* preparationPool() {
-    static PreparationPool pool;
-    return &pool;
+    static QThreadPool* const pool = createWorkerPool(2);
+    return pool;
 }
 
 template<class Result, class Job>

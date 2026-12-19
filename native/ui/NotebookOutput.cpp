@@ -6,6 +6,7 @@
 #include "ui/Theme.h"
 
 #include <QBuffer>
+#include <QFontMetrics>
 #include <QFutureWatcher>
 #include <QImageReader>
 #include <QRegularExpression>
@@ -24,6 +25,12 @@ constexpr int kMaxPixels = 4 * 1024 * 1024;
 constexpr int kMaxImageWidth = 960;
 constexpr int kMaxImageHeight = 720;
 constexpr int kOutputMargin = 12;
+constexpr int kCellPaddingY = 2;
+constexpr int kCellPaddingX = 8;
+// 文件邊界與表格留白以 16 像素行高設計，和 UiMetrics 的 scaled() 同一個基準；這裡在背景執行緒，依傳入的字型換算。
+// The document margin and table padding are designed for a 16-pixel line height, the same basis as
+// UiMetrics' scaled(); this runs on a worker thread, so they are converted from the font passed in.
+constexpr double kDesignLineHeight = 16.0;
 // pandas 的 DataFrame 預設最多 60 列，HTML 約數十 KiB；上限留足但不讓巨大表格拖慢排版
 // A pandas DataFrame shows at most 60 rows by default, a few dozen KiB of HTML. The limits leave room
 // without letting a huge table slow the layout.
@@ -142,11 +149,16 @@ RenderedDocument renderNotebookOutput(const NotebookCell& cell, const QFont& fon
     auto document = std::make_unique<OutputDocument>();
     document->setLayoutEnabled(false);
     document->setUndoRedoEnabled(false);
-    document->setDocumentMargin(kOutputMargin);
+    // 留白依輸出字型的行高換算，換字型或縮放時跟著變 / Spacing follows the output font's line height.
+    const int lineHeight = QFontMetrics(font).height();
+    const auto fromDesign = [lineHeight](int designPixels) { return qRound(designPixels * lineHeight / kDesignLineHeight); };
+    document->setDocumentMargin(fromDesign(kOutputMargin));
     document->setDefaultFont(font);
     // DataFrame 等表格需要留白才讀得清楚；數字靠右，與 Jupyter 相同
     // Tables such as DataFrames need padding to read well, with numbers right-aligned as in Jupyter.
-    document->setDefaultStyleSheet(QStringLiteral("th, td { padding: 2px 8px; text-align: right; }"));
+    document->setDefaultStyleSheet(QStringLiteral("th, td { padding: %1px %2px; text-align: right; }")
+                                       .arg(fromDesign(kCellPaddingY))
+                                       .arg(fromDesign(kCellPaddingX)));
     if (cell.kind == NotebookCell::Kind::Markdown) {
         const QString suffix = cell.source.size() > kMaxVisibleText ? QStringLiteral("\n\n…") : QString();
         document->setMarkdown(cell.source.left(kMaxVisibleText) + suffix,

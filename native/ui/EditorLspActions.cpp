@@ -109,8 +109,8 @@ void EditorLsp::applyCodeAction(const CodeActionEntry& action) {
     // ruff 提出的修正交回 ruff 處理（解析與執行指令都要在同一個伺服器）
     // A fix ruff offered goes back to ruff, which must resolve it and run its command.
     if (action.fromLinter) {
-        if (auto* linter = editor_->findChild<LinterLsp*>(QString(), Qt::FindDirectChildrenOnly)) {
-            linter->applyCodeAction(action);
+        if (LinterLsp* link = linter()) {
+            link->applyCodeAction(action);
         }
         return;
     }

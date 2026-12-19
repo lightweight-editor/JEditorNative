@@ -68,7 +68,13 @@ private:
     void accept() {
         while (QTcpSocket* socket = server_.nextPendingConnection()) {
             connect(socket, &QTcpSocket::readyRead, this, [this, socket] { read(socket); });
-            connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            // 斷線時一併丟掉未完成的請求：新連線可能拿到同一個位址，會接著舊的半截請求讀下去
+            // Drop any unfinished request on disconnect: a new socket can reuse the address and would otherwise
+            // continue the old half-read request.
+            connect(socket, &QTcpSocket::disconnected, this, [this, socket] {
+                buffers_.remove(socket);
+                socket->deleteLater();
+            });
         }
     }
 

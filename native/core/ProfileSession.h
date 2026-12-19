@@ -29,11 +29,14 @@ public:
 
     ProfileSession(Mode mode, int iterations, QObject* parent = nullptr);
     ~ProfileSession() override;
+    /// 只在 start() 之前有效，基準測試不使用 / Takes effect only before start(). Benchmarks ignore it.
+    void setProfiler(ProfilerKind profiler);
     void start(const RunConfig& config, RunCommand command, const QString& projectRoot);
     void cancel();
     void sendInput(const QString& line);
 
     Mode mode() const { return mode_; }
+    ProfilerKind profiler() const { return profiler_; }
     int iterations() const { return iterations_; }
     State state() const { return state_; }
     bool active() const;
@@ -55,6 +58,7 @@ private:
     const Mode mode_;
     const int iterations_;
     State state_ = State::Idle;
+    ProfilerKind profiler_ = ProfilerKind::CProfile;
     BackgroundTasks::Id job_ = 0;
     std::shared_ptr<std::atomic_bool> cancel_ = std::make_shared<std::atomic_bool>(false);
     RunCommand command_;

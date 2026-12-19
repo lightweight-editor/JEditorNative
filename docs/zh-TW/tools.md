@@ -9,7 +9,8 @@ nav_order: 9
 ## 終端機與 Python 主控台
 
 - **終端機**（`Alt+F12`）會在專案資料夾中開啟 PowerShell，並已啟用專案的 venv。用 `Ctrl+Shift+T` 開啟更多分頁。
-  支援中文、日文與韓文輸入，輸出中的檔案路徑都是連結。可以用 `terminal/shell` 設定改用其他 Shell，例如 `cmd.exe`。
+  支援中文、日文與韓文輸入，輸出中的檔案路徑都是連結。**設定 › 執行與終端機** 可從這台電腦找到的 Shell（PowerShell 7、Windows PowerShell、命令提示字元、Git Bash、WSL）
+  或任何命令列選擇預設 Shell；**+** 旁的 **▾** 可用其他 Shell 開一個分頁。
 - **檢視 › Python 主控台** 會啟動專案的互動式直譯器。在編輯器中選取程式碼後按 `Alt+Shift+E`，就會把它送到主控台執行。
 
 ## Jupyter 筆記本
@@ -30,7 +31,8 @@ nav_order: 9
 
 ## 資料庫
 
-**工具 › 資料庫** 可開啟 SQLite 與 PostgreSQL 主控台（PostgreSQL 需要 `psycopg` 3；連線請在 **設定 › 資料庫** 中設定）。
+**工具 › 資料庫** 可開啟 SQLite、PostgreSQL 與 MySQL／MariaDB 主控台（PostgreSQL 需要 `psycopg` 3，MySQL／MariaDB 需要專案
+直譯器裡的 `PyMySQL`；用 **設定 › 資料庫 › 新增** 加入連線）。密碼在連線時詢問、不會儲存；遠端 MySQL 主機需要受信任的 TLS 憑證。
 
 - 瀏覽結構描述與表格、預覽資料列，並在各自獨立的查詢分頁中用 `Ctrl+Enter` 執行查詢。
 - 查詢分頁預設為唯讀，寫入需要明確確認。結果最多 1,000 列、100 欄，可以匯出為 CSV。
@@ -38,7 +40,8 @@ nav_order: 9
 
 ## 服務與 Docker
 
-**服務**（`Alt+8`）會列出正在執行的組態；當 `docker` CLI 可用時，還有一個 **Docker** 頁面：
+**服務**（`Alt+8`）會列出正在執行的組態；當 `docker` 或 `podman` CLI 可用時，還有一個 **Docker** 頁面。工具列可選容器引擎：
+自動（有 docker 用 docker，否則用 podman）、Docker 或 Podman；Podman 的 Compose 需要 Podman 4.7 以上與 compose provider。頁面內容：
 
 - 依 Compose 專案分組的容器：啟動、停止、重新啟動，或顯示單一容器或整個專案最後 500 行記錄；
 - 針對專案的 `compose.yaml` 或 `docker-compose.yml` 執行 **Compose 啟動**／**Compose 停止並移除**（停止前會先詢問）；

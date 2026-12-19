@@ -1,4 +1,5 @@
 #include "core/BackgroundTasks.h"
+#include "core/BreakpointStore.h"
 #include "core/FileIndex.h"
 #include "core/Settings.h"
 #include "core/LspClient.h"
@@ -10,8 +11,10 @@
 #include "ui/QuickOpenDialog.h"
 #include "ui/SearchPanel.h"
 #include "ui/SettingsDialog.h"
+#include "ui/TerminalPanel.h"
 #include "ui/TodoPanel.h"
 
+#include <QAction>
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDialogButtonBox>
@@ -194,6 +197,39 @@ private slots:
             QCOMPARE(saved.roleAt("test"), std::optional{apply ? je::FolderRole::Sources : je::FolderRole::Tests});
             QCOMPARE(index->files(je::ProjectScope::Tests).isEmpty(), apply);
         }
+    }
+
+    void closingTheProjectResetsItsState() {
+        je::MainWindow window;
+        window.openProject(project_.root());
+        QCOMPARE(QDir::cleanPath(QDir::currentPath()), QDir::cleanPath(project_.root()));
+        auto* index = window.findChild<je::FileIndex*>();
+        auto* breakpoints = window.findChild<je::BreakpointStore*>();
+        auto* terminals = window.findChild<je::TerminalPanel*>();
+        QVERIFY(index && breakpoints && terminals);
+        QTRY_VERIFY(index->isReady());
+        const QString file = files_.filePath("app/notes.txt");
+        QVERIFY(window.openFile(file));
+        breakpoints->toggle(file, 0);
+        terminals->newTerminal();
+        QVERIFY(terminals->currentTerminal());
+        QAction* close = nullptr;
+        for (auto* action : window.findChildren<QAction*>()) {
+            if (action->text() == "Close Project") {
+                close = action;
+            }
+        }
+        QVERIFY(close);
+        close->trigger();
+        // 目前目錄、終端機、中斷點與索引都不再指向關掉的專案 / The current directory, terminals, breakpoints and
+        // the index no longer point at the closed project.
+        QCOMPARE(QDir::cleanPath(QDir::currentPath()), QDir::cleanPath(QDir::homePath()));
+        QVERIFY(!terminals->currentTerminal());
+        QVERIFY(breakpoints->paths().isEmpty());
+        QVERIFY(index->root().isEmpty());
+        // 中斷點跟著專案存起來，重新開啟就回來 / The breakpoint was saved with the project and returns with it.
+        window.openProject(project_.root());
+        QCOMPARE(breakpoints->paths().size(), 1);
     }
 
     void rootPickerDistinguishesFoldersWithTheSameName() {

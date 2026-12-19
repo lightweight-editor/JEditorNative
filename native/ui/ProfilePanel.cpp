@@ -3,6 +3,7 @@
 #include "ui/ChartView.h"
 #include "ui/ConsoleOutput.h"
 #include "ui/ProfileResults.h"
+#include "ui/UiMetrics.h"
 
 #include <QFileInfo>
 #include <QHeaderView>
@@ -25,6 +26,9 @@ using State = ProfileSession::State;
 constexpr int kMaxActive = 2;
 constexpr int kMaxHistory = 6;
 constexpr int kOutputLines = 1024;
+constexpr int kLeadMargin = 6;
+constexpr int kTrailMargin = 4;
+constexpr int kRowMargin = 2;
 
 QString seconds(double value) {
     constexpr int kPrecision = 6;
@@ -38,8 +42,12 @@ QString summary(const ProfileSession& session) {
             .arg(seconds(stats.median), seconds(stats.mean), seconds(stats.minimum), seconds(stats.maximum));
     }
     const auto& report = session.report();
-    auto text = ProfilePanel::tr("%1 calls   %2 s   %3 functions")
-                    .arg(QString::number(report.calls), seconds(report.elapsedSeconds), QString::number(report.functions.size()));
+    // 取樣式分析器只有樣本數，不能稱為呼叫次數 / A sampling profiler reports samples, not calls.
+    const auto counts = report.counted ? ProfilePanel::tr("%1 calls   %2 s   %3 functions")
+                                       : ProfilePanel::tr("%1 samples   %2 s   %3 functions");
+    QString text = profilerLabel(report.profiler) + QStringLiteral("   \u2022   ")
+              + counts.arg(QString::number(report.calls), seconds(report.elapsedSeconds),
+                           QString::number(report.functions.size()));
     if (report.truncated) {
         text += ProfilePanel::tr("   •   Call graph truncated");
     }
@@ -84,7 +92,7 @@ public:
         column->setContentsMargins(0, 0, 0, 0);
         column->setSpacing(0);
         auto* tools = new QHBoxLayout;
-        tools->setContentsMargins(6, 2, 4, 2);
+        tools->setContentsMargins(scaled(kLeadMargin), scaled(kRowMargin), scaled(kTrailMargin), scaled(kRowMargin));
         status_->setTextFormat(Qt::PlainText);
         status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         stop_->setText(ProfilePanel::tr("Stop"));
@@ -122,7 +130,7 @@ private:
         case State::Preparing: status_->setText(ProfilePanel::tr("Preparing profiler…")); break;
         case State::Running:
             if (session_->mode() == Mode::Profile) {
-                status_->setText(ProfilePanel::tr("Profiling…"));
+                status_->setText(ProfilePanel::tr("Profiling with %1…").arg(profilerLabel(session_->profiler())));
             } else {
                 const auto completed = session_->samples().size();
                 status_->setText(ProfilePanel::tr("Benchmark run %1 of %2").arg(completed + 1).arg(session_->iterations()));
@@ -145,7 +153,7 @@ private:
                 body_->addWidget(benchmarkView(session_->samples(), body_));
                 auto* note = new QLabel(ProfilePanel::tr("Each sample includes interpreter startup through process exit."), this);
                 note->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-                note->setContentsMargins(6, 2, 6, 2);
+                note->setContentsMargins(scaled(kLeadMargin), scaled(kRowMargin), scaled(kLeadMargin), scaled(kRowMargin));
                 note->setToolTip(note->text());
                 layout()->addWidget(note);
             }
@@ -198,11 +206,13 @@ QString ProfilePanel::capacityError() const {
     return active >= kMaxActive ? tr("Two measurements are running. Stop one to start another.") : QString();
 }
 
-ProfileSession* ProfilePanel::run(const RunConfig& config, RunCommand command, const QString& root, Mode mode, int iterations) {
+ProfileSession* ProfilePanel::run(const RunConfig& config, RunCommand command, const QString& root, Mode mode, int iterations,
+                                  ProfilerKind profiler) {
     if (!capacityError().isEmpty()) {
         return nullptr;
     }
     auto* page = new ProfilePage(mode, iterations, this);
+    page->session()->setProfiler(profiler);
     const auto name = config.name.isEmpty() ? QFileInfo(config.target).fileName() : config.name;
     tabs_->addTab(page, (mode == Mode::Profile ? tr("Profile %1") : tr("Benchmark %1")).arg(name));
     tabs_->setCurrentWidget(page);

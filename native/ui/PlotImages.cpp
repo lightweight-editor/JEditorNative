@@ -1,4 +1,5 @@
 #include "ui/PlotImages.h"
+#include "core/WorkerPools.h"
 
 #include <QCoreApplication>
 #include <QDirIterator>
@@ -34,14 +35,17 @@ bool supportedSize(const QSize& size) {
 
 }  // namespace
 
+namespace {
+
+// 解碼原圖時的瞬間用量遠大於縮圖，同一時間只解碼一張。
+// Decode only one original at a time. Peak use is much higher than the thumbnail cache.
+}  // namespace
+
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* plotWorkers() {
-    // 解碼原圖時的瞬間用量遠大於縮圖，同一時間只解碼一張。
-    // Decode only one original at a time. Peak use is much higher than the thumbnail cache.
-    struct Pool final : QThreadPool {
-        Pool() { setMaxThreadCount(1); }
-    };
-    static Pool pool;
-    return &pool;
+    static QThreadPool* const pool = createWorkerPool(1);
+    return pool;
 }
 
 QImage readPlot(const QString& path, QSize target) {

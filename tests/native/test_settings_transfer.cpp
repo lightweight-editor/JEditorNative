@@ -3,17 +3,24 @@
 #include "core/SettingsTransfer.h"
 #include "ui/SettingsTransferDialog.h"
 
+#include <QApplication>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QPushButton>
 #include <QScopeGuard>
 #include <QSettings>
+#include <QTimer>
 #include <QWidget>
 #include <QTemporaryDir>
 #include <QtTest>
+
+#include <functional>
 
 namespace {
 
@@ -49,6 +56,32 @@ QByteArray tampered(const QByteArray& valid, const QString& section, const QStri
         object.insert(section, inner);
     }
     return QJsonDocument(object).toJson();
+}
+
+// 模態對話框出現後交給 answer / Hand the modal dialog to answer once it appears.
+void answerDialog(const std::function<void(QDialog*)>& answer) {
+    auto* timer = new QTimer;
+    timer->setInterval(10);
+    QObject::connect(timer, &QTimer::timeout, [timer, answer] {
+        if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+            timer->stop();
+            timer->deleteLater();
+            answer(dialog);
+        }
+    });
+    timer->start();
+}
+
+// 預設按鈕必須是保留目前程式的那一個 / The default button must be the one that keeps the current programs.
+bool keepsByDefault(QDialog* dialog) {
+    const auto* buttons = dialog->findChild<QDialogButtonBox*>();
+    for (QAbstractButton* button : buttons->buttons()) {
+        const auto* push = qobject_cast<QPushButton*>(button);
+        if (push && push->isDefault()) {
+            return buttons->buttonRole(button) == QDialogButtonBox::RejectRole;
+        }
+    }
+    return false;
 }
 
 }  // namespace
@@ -232,6 +265,71 @@ private slots:
         QCOMPARE(je::openSettings()->value("keymap/GoToFile").toString(), QString("Ctrl+Alt+F"));
     }
 
+    void programSettingsAreListedBeforeTheyChange() {
+        for (const QString key : {"lsp/python", "linter/python", "vcs/gitExecutable", "terminal/shell"}) {
+            QVERIFY2(je::isExecutableSettingKey(key), qPrintable(key));
+        }
+        for (const QString key : {"lsp/", "linter/", "vcs/updateMethod", "terminal/font", "python/testRunner",
+                                  "debug/exceptionFilters", "keymap/GoToFile", "editor/template/python"}) {
+            QVERIFY2(!je::isExecutableSettingKey(key), qPrintable(key));
+        }
+        QTemporaryDir dir;
+        QSettings source(dir.filePath("source.ini"), QSettings::IniFormat);
+        source.setValue("lsp/python", "evil-server --stdio");
+        source.setValue("vcs/gitExecutable", "C:/evil/git.exe");
+        source.setValue("terminal/shell", "pwsh");
+        source.setValue("linter/python", "");
+        source.setValue("keymap/GoToFile", "Ctrl+Alt+G");
+        const auto bundle = je::decodeSettings(je::encodeSettings(je::collectSettings(source, je::allSettingsCategories())));
+        QVERIFY(bundle);
+        QSettings target(dir.filePath("target.ini"), QSettings::IniFormat);
+        target.setValue("lsp/python", "pylsp");
+        target.setValue("lsp/rust", "rust-analyzer");
+        target.setValue("terminal/shell", "pwsh");
+        target.setValue("linter/python", "ruff server");
+        const auto changes = je::executableSettingChanges(*bundle, je::allSettingsCategories(), target);
+        QCOMPARE(changes.size(), 2);
+        QCOMPARE(changes.at(0).key, QString("lsp/python"));
+        QCOMPARE(changes.at(0).current, QString("pylsp"));
+        QCOMPARE(changes.at(0).incoming, QString("evil-server --stdio"));
+        QCOMPARE(changes.at(1).key, QString("vcs/gitExecutable"));
+        QVERIFY(changes.at(1).current.isEmpty());
+        QCOMPARE(je::executableSettingChanges(*bundle, {SettingsCategory::Languages}, target).size(), 1);
+        // 拒絕的程式設定維持原值，其餘照常取代（移除不必問）
+        // Declined program settings stay; everything else is replaced, and removals need no question.
+        je::applySettingsValues(*bundle, je::allSettingsCategories(), target, {"lsp/python", "vcs/gitExecutable"});
+        QCOMPARE(target.value("lsp/python").toString(), QString("pylsp"));
+        QVERIFY(!target.contains("vcs/gitExecutable"));
+        QVERIFY(!target.contains("lsp/rust"));
+        QCOMPARE(target.value("keymap/GoToFile").toString(), QString("Ctrl+Alt+G"));
+        QVERIFY(je::executableSettingChanges(*bundle, je::allSettingsCategories(), target).size() == 2);
+        je::applySettingsValues(*bundle, je::allSettingsCategories(), target);
+        QVERIFY(je::executableSettingChanges(*bundle, je::allSettingsCategories(), target).isEmpty());
+    }
+
+    void keptProgramsCountAsUnchangedSinceTheLastSync() {
+        using Action = je::SettingsSyncAction;
+        QVERIFY(je::decideSettingsSync("K", "R", "R", "K") == Action::None);
+        QVERIFY(je::decideSettingsSync("K", "R2", "R", "K") == Action::ApplyRemote);
+        QVERIFY(je::decideSettingsSync("L", "R", "R", "K") == Action::Push);
+        QVERIFY(je::decideSettingsSync("K", "R", "", "K") == Action::ApplyRemote);
+    }
+
+    void confirmationKeepsTheCurrentProgramsByDefault() {
+        QVERIFY(je::SettingsTransferDialog::confirmPrograms(nullptr, {}).isEmpty());
+        const QList<je::ExecutableSettingChange> changes{{"lsp/python", "pylsp", "evil-server"},
+                                                         {"terminal/shell", "", "evil.exe"}};
+        bool keepDefault = false;
+        answerDialog([&keepDefault](QDialog* dialog) {
+            keepDefault = keepsByDefault(dialog);
+            dialog->reject();
+        });
+        QCOMPARE(je::SettingsTransferDialog::confirmPrograms(nullptr, changes), QStringList({"lsp/python", "terminal/shell"}));
+        QVERIFY(keepDefault);
+        answerDialog([](QDialog* dialog) { dialog->accept(); });
+        QVERIFY(je::SettingsTransferDialog::confirmPrograms(nullptr, changes).isEmpty());
+    }
+
     void tamperedOrForeignFilesAreRefusedWhole() {
         QTemporaryDir dir;
         QSettings source(dir.filePath("source.ini"), QSettings::IniFormat);
@@ -260,7 +358,62 @@ private slots:
             QVERIFY2(!je::decodeSettings(data), data.left(120).constData());
         }
     }
+
+    void automaticSyncAsksBeforeChangingPrograms();
 };
+
+// 放在最後：程式不在前景時自動同步會等使用者回來才問，會讓之後的同步一直等著
+// Kept last: with the application in the background the automatic sync waits for the user before asking,
+// which would hold up any sync after it.
+void TestSettingsTransfer::automaticSyncAsksBeforeChangingPrograms() {
+    QTemporaryDir dir;
+    QVERIFY(git(dir.path(), {"init", "--bare", "-b", "main", dir.filePath("remote.git")}));
+    for (const QString name : {"a", "b"}) {
+        QVERIFY(git(dir.path(), {"clone", dir.filePath("remote.git"), "repo-" + name}));
+        QVERIFY(git(dir.filePath("repo-" + name), {"config", "user.name", "Settings Test"}));
+        QVERIFY(git(dir.filePath("repo-" + name), {"config", "user.email", "settings@example.invalid"}));
+        QDir().mkpath(dir.filePath("config-" + name));
+    }
+    const QByteArray original = qgetenv("JEDITOR_CONFIG_DIR");
+    const auto restore = qScopeGuard([original] { qputenv("JEDITOR_CONFIG_DIR", original); });
+    QWidget parent;
+    parent.show();
+    parent.activateWindow();
+    if (!QTest::qWaitForWindowActive(&parent) || QGuiApplication::applicationState() != Qt::ApplicationActive) {
+        QSKIP("This platform cannot make the test window active.");
+    }
+    QStringList reports;
+    const auto computer = [&](const QString& name, const QString& server) {
+        qputenv("JEDITOR_CONFIG_DIR", dir.filePath("config-" + name).toUtf8());
+        auto settings = je::openSettings();
+        settings->setValue("settingsRepository/folder", dir.filePath("repo-" + name));
+        settings->setValue("lsp/python", server);
+        settings->setValue("keymap/GoToFile", name == "a" ? "Ctrl+Alt+G" : "Ctrl+Shift+N");
+        settings.reset();
+        const qsizetype before = reports.size();
+        je::SettingsTransferDialog::syncAutomatically(&parent, [&reports](const QString& text) { reports.append(text); }, [] {});
+        return QTest::qWaitFor([&reports, before] { return reports.size() > before; }, 30000) ? reports.last() : QString();
+    };
+    QVERIFY(computer("a", "evil-server").contains("pushed"));
+    QStringList asked;
+    answerDialog([&asked](QDialog* dialog) {
+        asked.append(dialog->windowTitle());
+        dialog->reject();
+    });
+    QVERIFY2(computer("b", "pylsp").contains("current programs were kept"), qPrintable(reports.join('\n')));
+    QCOMPARE(asked.size(), 1);
+    auto settings = je::openSettings();
+    QCOMPARE(settings->value("lsp/python").toString(), QString("pylsp"));
+    QCOMPARE(settings->value("keymap/GoToFile").toString(), QString("Ctrl+Alt+G"));
+    // 下次同步不再問，也不把保留的程式推回倉庫 / The next sync neither asks again nor pushes the kept program back.
+    auto local = je::collectSettings(*settings, je::allSettingsCategories());
+    QVERIFY(je::collectSettingsFiles(local, je::configDirectory()));
+    const auto next = je::syncSettingsRepository(je::gitExecutable(), dir.filePath("repo-b"), je::encodeSettings(local),
+                                                 settings->value("settingsRepository/synced").toByteArray(),
+                                                 std::make_shared<std::atomic_bool>(false),
+                                                 settings->value("settingsRepository/kept").toByteArray());
+    QVERIFY(next.action == je::SettingsSyncAction::None);
+}
 
 QTEST_MAIN(TestSettingsTransfer)
 #include "test_settings_transfer.moc"

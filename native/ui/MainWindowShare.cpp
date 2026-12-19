@@ -110,13 +110,15 @@ void MainWindow::shareCurrentFile() {
         return;
     }
     watchShareSession(share_);
-    connect(share_, &ShareSession::ready, this, [this] {
-        QApplication::clipboard()->setText(share_->invitation());
+    // 用送出訊號的那個工作階段：share_ 在結束時會清空 / Use the session that signalled; share_ is cleared when it ends.
+    ShareSession* session = share_;
+    connect(session, &ShareSession::ready, this, [this, session] {
+        QApplication::clipboard()->setText(session->invitation());
         QMessageBox::information(
             this, tr("Code With Me"),
             tr("The invitation is on the clipboard:\n\n%1\n\nAnyone who has it can edit this file until you end the session, so send it "
                "only to people you trust, on a trusted network. Other addresses of this computer: %2")
-                .arg(share_->invitation(), share_->addresses().mid(1).join(QStringLiteral(", "))));
+                .arg(session->invitation(), session->addresses().mid(1).join(QStringLiteral(", "))));
     });
 }
 

@@ -27,6 +27,17 @@ bool interpreterHasPip(const QString& python);
 /// first element of the result is the program to run.
 QStringList packageCommand(const QString& python, const QStringList& arguments, bool hasPip, const QString& uv);
 
+/// 套件管理器的選擇：自動（上面的規則）、一律 pip、一律 uv（沒有 uv 時退回 pip）
+/// The package manager choice: automatic (the rule above), always pip, or always uv (pip when uv is missing).
+enum class PackageTool { Automatic, Pip, Uv };
+QStringList packageCommandFor(PackageTool tool, const QString& python, const QStringList& arguments, bool hasPip,
+                              const QString& uv);
+/// 設定 python/packageManager 的值 / The python/packageManager setting.
+PackageTool savedPackageTool();
+void savePackageTool(PackageTool tool);
+/// 依設定組出套件管理指令 / The package command for the saved choice.
+QStringList preferredPackageCommand(const QString& python, const QStringList& arguments, bool hasPip, const QString& uv);
+
 /// 解析 `py -0p` 的輸出，取出直譯器路徑 / Parse the output of `py -0p` into interpreter paths.
 QStringList parsePyLauncherList(const QString& output);
 

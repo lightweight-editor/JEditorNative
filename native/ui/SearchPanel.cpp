@@ -4,6 +4,7 @@
 #include "core/LspTypes.h"
 #include "ui/CodeEditor.h"
 #include "ui/LocationsPanel.h"
+#include "ui/UiMetrics.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -22,6 +23,7 @@ namespace {
 enum ScopeChoice { Project, Directory, OpenFiles, Sources, Tests };
 constexpr int kTaskQueryLength = 96;
 constexpr int kSkippedPreview = 20;
+constexpr int kPanelPadding = 4;
 
 }  // namespace
 
@@ -65,7 +67,8 @@ SearchPanel::SearchPanel(FileIndex* index, QWidget* parent)
     replace_->hide();
     replaceAll_->hide();
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(4, 4, 4, 0);
+    const int padding = scaled(kPanelPadding);
+    layout->setContentsMargins(padding, padding, padding, 0);
     layout->addLayout(bar);
     layout->addLayout(replaceBar);
     layout->addLayout(scopeBar);

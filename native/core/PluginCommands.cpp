@@ -400,6 +400,14 @@ LaunchPlan planLaunch(const QString& resolvedProgram, const QStringList& argumen
         }
     }
     static const QRegularExpression unsafe(QStringLiteral("[\"%!\\r\\n]"));
+    // 批次檔本身的路徑也在 cmd 的命令列裡，含 % 時同樣會被展開（/v:off 已讓 ! 成為字面字元）。
+    // The batch file's own path is part of cmd's command line too, and a % in it would be expanded
+    // (/v:off already keeps ! literal there).
+    static const QRegularExpression unsafeProgram(QStringLiteral("[\"%\\r\\n]"));
+    if (unsafeProgram.match(resolvedProgram).hasMatch()) {
+        return {{}, {}, {}, QStringLiteral("refusing to run %1 through cmd.exe: its path contains \" % or a line break")
+                                .arg(resolvedProgram)};
+    }
     QString line = u'"' + QDir::toNativeSeparators(resolvedProgram) + u'"';
     for (const QString& argument : arguments) {
         if (unsafe.match(argument).hasMatch()) {

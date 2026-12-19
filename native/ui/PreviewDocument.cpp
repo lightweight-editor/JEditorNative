@@ -1,4 +1,5 @@
 #include "ui/PreviewDocument.h"
+#include "core/WorkerPools.h"
 
 #include <QAbstractTextDocumentLayout>
 #include <QBuffer>
@@ -194,15 +195,11 @@ QString previewText(const QString& text) {
 
 }  // namespace
 
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* previewWorkers() {
-    struct Pool final : QThreadPool {
-        Pool() {
-            setMaxThreadCount(2);
-            setThreadPriority(QThread::LowPriority);
-        }
-    };
-    static Pool pool;
-    return &pool;
+    static QThreadPool* const pool = createWorkerPool(2, QThread::LowPriority);
+    return pool;
 }
 
 RenderedDocument publishPreview(std::unique_ptr<QTextDocument> document, int width, QThread* gui, PreviewMode mode) {

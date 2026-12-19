@@ -38,10 +38,9 @@ bool EditorLsp::requestReferences(int position, std::function<void(const QList<L
 }
 
 void EditorLsp::requestOrganizeImports(std::function<void(const QHash<QString, QList<LspTextEdit>>&)> handler) {
-    LinterLsp* linter = editor_->findChild<LinterLsp*>(QString(), Qt::FindDirectChildrenOnly);
-    const auto fromLinter = [linter = QPointer(linter), handler] {
-        if (linter != nullptr && linter->isReady()) {
-            linter->requestOrganizeImports(handler);
+    const auto fromLinter = [link = QPointer(linter()), handler] {
+        if (link != nullptr && link->isReady()) {
+            link->requestOrganizeImports(handler);
         } else {
             handler({});
         }
@@ -74,7 +73,8 @@ bool EditorLsp::requestRangeFormatting(const LspRange& range, std::function<void
     }
     const QJsonObject params{{"textDocument", documentId()},
                              {"range", toJson(range)},
-                             {"options", QJsonObject{{"tabSize", CodeEditor::kIndentWidth}, {"insertSpaces", true}}}};
+                             // 和整檔排版一樣用這個檔案的縮排（.editorconfig、Tab）/ The file's own indentation, as whole-file formatting uses.
+                             {"options", QJsonObject{{"tabSize", editor_->indentWidth()}, {"insertSpaces", !editor_->usesTabs()}}}};
     client_->request("textDocument/rangeFormatting", params, this,
                      [handler = std::move(handler)](const QJsonValue& result, const QJsonObject& error) {
                          handler(error.isEmpty() ? parseTextEdits(result) : QList<LspTextEdit>());

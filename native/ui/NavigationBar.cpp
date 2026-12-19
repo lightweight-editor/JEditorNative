@@ -26,6 +26,11 @@ namespace je {
 namespace {
 
 constexpr qsizetype kFolderLimit = 30000;
+constexpr int kStatusMessageMs = 5000;
+// 大綱縮排：每層兩格，最多十二層，免得深層巢狀把名稱推出畫面
+// Outline indent: two spaces a level, capped at twelve levels so deep nesting keeps names on screen.
+constexpr int kOutlineIndent = 2;
+constexpr int kOutlineMaxDepth = 12;
 
 struct BarItem {
     enum class Kind { Folder, File, Symbol };
@@ -90,7 +95,7 @@ QuickSource outlineItems(const BarSnapshot& snapshot, const std::atomic_bool& ca
             }
             const auto at = entry.position;
             BarItem item{BarItem::Kind::Symbol, {snapshot.currentFile, at.line, at.character}};
-            const QString name = QString(std::min(12, entry.depth) * 2, u' ') + entry.name;
+            const QString name = QString(std::min(kOutlineMaxDepth, entry.depth) * kOutlineIndent, u' ') + entry.name;
             items.append({name, QString::number(at.line + 1), QVariant::fromValue(item)});
         }
     }
@@ -223,7 +228,7 @@ void NavigationActions::showNavigationBar() {
         }
     }
     if (snapshot.layout.root().isEmpty()) {
-        window_->statusBar()->showMessage(tr("Open a project or file first."), 5000);
+        window_->statusBar()->showMessage(tr("Open a project or file first."), kStatusMessageMs);
         return;
     }
     auto* dialog = new NavigationBar(window_, std::move(snapshot));

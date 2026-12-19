@@ -341,6 +341,12 @@ void ShareSession::stop() {
     }
     QProcess* process = std::exchange(process_, nullptr);
     process->disconnect(this);
+    // 已結束或沒能啟動的程序不會再發出 finished，直接釋放，否則會一直留著
+    // A helper that already ended or never started emits no further finished; release it now or it leaks.
+    if (process->state() == QProcess::NotRunning) {
+        process->deleteLater();
+        return;
+    }
     process->closeWriteChannel();
     QTimer::singleShot(kStopTimeoutMs, process, &QProcess::kill);
     connect(process, &QProcess::finished, process, &QObject::deleteLater);

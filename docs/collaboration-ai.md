@@ -44,6 +44,28 @@ share it only with people you trust, on a trusted network.
 file you are editing with your question, and press `Ctrl+Enter` to send. **New Chat** starts over and **Stop**
 interrupts an answer.
 
+### Choose which AI answers
+
+The list at the bottom left of the panel picks the AI. The choice is remembered and also used by **Complete Line
+with AI**.
+
+| Choice | Runs | Notes |
+| --- | --- | --- |
+| Claude API (claude-opus-5-5) | `curl.exe` to Anthropic's API | The default. Needs an Anthropic account (see below). Supports Agent mode. |
+| Claude Code (claude -p) | `claude -p` | Uses your Claude Code sign-in. |
+| Codex CLI (codex exec) | `codex exec --skip-git-repo-check -` | Uses your Codex sign-in. Read-only by default. |
+| Gemini CLI (gemini -p) | `gemini -p "…"` | Uses your Gemini CLI sign-in. |
+| Antigravity CLI (agy -p) | `agy -p {prompt}` | Sign in once by running `agy` in a terminal. |
+| Custom command | any command line you enter | For any other tool that answers on standard output. |
+
+The command-line tools run in the project folder with their own account and permission settings; the editor
+never passes them a credential. The question, with the earlier questions and answers of the chat, goes in on
+standard input, or replaces `{prompt}` when an argument contains it. **Command…** edits the command line of the
+selected tool, for example to add a model option. Tools installed with npm (`codex.cmd`, `gemini.cmd`) run
+through `cmd.exe`, so they must read the question from standard input; the editor refuses to put a question
+into a batch file's arguments. Agent mode is available only with the Claude API; the command-line tools can
+edit files under their own permission settings instead.
+
 ### Agent mode
 
 Tick **Agent mode** and Claude can work on a task across your project: it reads, lists and searches files, and

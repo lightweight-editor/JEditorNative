@@ -1,4 +1,6 @@
 #include "core/AgentTools.h"
+#include "core/AnsiText.h"
+#include "core/AssistantBackends.h"
 #include "core/ClaudeChat.h"
 #include "core/LocalModel.h"
 #include "ui/AiCompletion.h"
@@ -303,6 +305,82 @@ private slots:
         QVERIFY(je::localCompletionCurlArguments(openai).contains("--noproxy"));
         openai.url = "http://10.0.0.1:8080";
         QVERIFY(!openai.problem().isEmpty());
+    }
+
+    void cliBackendsBuildSafeInvocations() {
+        const auto& backends = je::assistantBackends();
+        QStringList ids;
+        for (const auto& backend : backends) {
+            ids.append(backend.id);
+        }
+        QCOMPARE(ids, QStringList({"api", "claude", "codex", "gemini", "agy", "custom"}));
+        QCOMPARE(je::assistantBackend("nonsense").id, QString("api"));
+        QVERIFY(je::batchSafeArgument("-p"));
+        QVERIFY(!je::batchSafeArgument("a & del x"));
+        QVERIFY(!je::batchSafeArgument("100%"));
+        QVERIFY(!je::batchSafeArgument("line\nbreak"));
+
+        QTemporaryDir bin;
+        QVERIFY(bin.isValid());
+        QFile tool(bin.filePath("fakeai.cmd"));
+        QVERIFY(tool.open(QIODevice::WriteOnly));
+        tool.write("@echo off\r\n");
+        tool.close();
+        QProcessEnvironment environment;
+        environment.insert("PATH", QDir::toNativeSeparators(bin.path()));
+        auto invocation = je::assistantInvocation("fakeai -p {prompt}", "plain question", environment, {});
+        QVERIFY2(invocation.problem.isEmpty(), qPrintable(invocation.problem));
+        QVERIFY(!invocation.promptOnStdin);
+        QCOMPARE(invocation.arguments, QStringList({"-p", "plain question"}));
+        // 批次檔經過 cmd.exe：問題裡有 & 就拒絕 / A batch file goes through cmd.exe, so a question with & is refused.
+        invocation = je::assistantInvocation("fakeai -p {prompt}", "a & b", environment, {});
+        QVERIFY(!invocation.problem.isEmpty());
+        invocation = je::assistantInvocation("fakeai exec -", "a & b", environment, {});
+        QVERIFY(invocation.problem.isEmpty());
+        QVERIFY(invocation.promptOnStdin);
+        invocation = je::assistantInvocation("fakeai -p {prompt}", QString(je::kMaxArgumentPrompt + 1, u'x'), environment, {});
+        QVERIFY(!invocation.problem.isEmpty());
+        // 專案裡的同名程式不能被選中 / A same-named program inside the project is never chosen.
+        QVERIFY(je::findAssistantProgram("fakeai", environment, bin.path()).isEmpty());
+        QVERIFY(!je::assistantInvocation("missingtool -p", "q", environment, {}).problem.isEmpty());
+
+        const QString prompt = je::cliConversationPrompt({{"first?", "one"}}, "second?");
+        QVERIFY(prompt.contains("User: first?") && prompt.contains("Assistant: one") && prompt.endsWith("second?"));
+        QCOMPARE(je::cliConversationPrompt({}, "only"), QString("only"));
+        je::AnsiParser parser;
+        QCOMPARE(je::cliPlainText(parser, "\x1b[31mred\x1b[0m\r\n"), QString("red\n"));
+    }
+
+    void panelRunsTheChosenCommandLineTool() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !QFile::exists(python)) {
+            QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile script(dir.filePath("fake_cli.py"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        // 替身命令列工具：回報收到的對話輪數與工作目錄 / A stand-in CLI: reports the turns it received and its folder.
+        script.write("import os, sys\n"
+                     "text = sys.stdin.read()\n"
+                     "sys.stdout.write('\\x1b[32mturns=%d cwd=%s\\x1b[0m\\n' % (text.count('User: ') + 1, "
+                     "os.path.basename(os.getcwd())))\n");
+        script.close();
+        const QString root = dir.path();
+        je::saveAssistantCommand("custom", QStringLiteral("\"%1\" \"%2\"").arg(python, script.fileName()));
+        je::AssistantPanel panel([root] { return je::AssistantPanel::Context{{}, {}, {}, root}; });
+        panel.setBackend("custom");
+        QCOMPARE(panel.backend(), QString("custom"));
+        auto* transcript = panel.findChild<QTextBrowser*>();
+        const QString folder = QFileInfo(root).fileName();
+        panel.send("Hello?");
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("turns=1 cwd=" + folder), 15000);
+        QTRY_VERIFY(button(panel, "Send")->isEnabled());
+        panel.send("Again?");
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("turns=2 cwd=" + folder), 15000);
+        QVERIFY(!transcript->toPlainText().contains("\x1b"));
+        je::saveAssistantCommand("custom", {});
+        panel.setBackend("api");
     }
 
     void panelStreamsAnswersAndSendsHistoryBack() {

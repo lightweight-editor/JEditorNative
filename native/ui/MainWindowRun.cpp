@@ -53,6 +53,13 @@ namespace {
 
 constexpr int kStatusMessageMs = 5000;
 constexpr int kSelectorWidth = 150;
+constexpr int kProjectButtonWidth = 170;
+constexpr int kActivityIconSize = 21;
+constexpr int kActivityPadding = 4;
+constexpr int kActivitySpacing = 6;
+constexpr int kActivityButtonPadding = 6;
+constexpr int kActivityButtonRadius = 5;
+constexpr int kRunToolbarHeight = 38;
 constexpr char kRunConfigsKey[] = "runConfigs";
 constexpr char kSelectedRunKey[] = "selectedRun";
 constexpr char kImportedKey[] = "runConfigsImported";
@@ -180,12 +187,16 @@ void MainWindow::createActivityBar(QAction* search) {
     activity_ = new QToolBar(tr("Tools"), this);
     activity_->setObjectName("ActivityBar");
     activity_->setMovable(false);
-    activity_->setIconSize(QSize(scaled(21), scaled(21)));
-    activity_->setStyleSheet(QStringLiteral(
-        "QToolBar { padding: 4px; spacing: 6px; border: none; }"
-        "QToolButton { padding: 6px; border-radius: 5px; }"
-        "QToolButton:checked { background: palette(highlight); }"
-        "QToolButton:hover { background: palette(mid); }"));
+    activity_->setIconSize(QSize(scaled(kActivityIconSize), scaled(kActivityIconSize)));
+    // 間距跟著介面字型縮放，放大介面時按鈕不會擠在一起 / Spacing follows the UI font, so a zoomed UI keeps its room.
+    activity_->setStyleSheet(QStringLiteral("QToolBar { padding: %1px; spacing: %2px; border: none; }"
+                                            "QToolButton { padding: %3px; border-radius: %4px; }"
+                                            "QToolButton:checked { background: palette(highlight); }"
+                                            "QToolButton:hover { background: palette(mid); }")
+                                 .arg(scaled(kActivityPadding))
+                                 .arg(scaled(kActivitySpacing))
+                                 .arg(scaled(kActivityButtonPadding))
+                                 .arg(scaled(kActivityButtonRadius)));
     auto* project = projectDock_->toggleViewAction();
     project->setIcon(activityIcon(Symbol::Folder));
     search->setIcon(activityIcon(Symbol::Search));
@@ -216,7 +227,7 @@ void MainWindow::createRunToolbar(QAction* file, QAction* command) {
     auto* toolbar = new QToolBar(tr("Run"), this);
     toolbar->setObjectName("RunToolbar");
     toolbar->setMovable(false);
-    toolbar->setMinimumHeight(scaled(38));
+    toolbar->setMinimumHeight(scaled(kRunToolbarHeight));
     auto* project = new QToolButton(toolbar);
     project->setText(projectDock_->windowTitle());
     project->setIcon(QIcon(QStringLiteral(":/branding/feather.png")));
@@ -225,7 +236,7 @@ void MainWindow::createRunToolbar(QAction* file, QAction* command) {
     project->setToolTip(tr("Recent Projects…"));
     connect(project, &QToolButton::clicked, this, &MainWindow::recentProjectsPopup);
     connect(projectDock_, &QDockWidget::windowTitleChanged, project, [project](const QString& title) {
-        project->setText(project->fontMetrics().elidedText(title, Qt::ElideMiddle, scaled(170)));
+        project->setText(project->fontMetrics().elidedText(title, Qt::ElideMiddle, scaled(kProjectButtonWidth)));
     });
     toolbar->addWidget(project);
     toolbar->addSeparator();

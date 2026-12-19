@@ -63,7 +63,7 @@ jobs:
         run: .venv\Scripts\python.exe -m pytest
 
       - name: Lint
-        run: .venv\Scripts\ruff.exe check src exe tests
+        run: .venv\Scripts\ruff.exe check src exe tests native
 
       - name: Translations complete
         run: .venv\Scripts\python.exe exe\i18n_strings.py --check

@@ -3,6 +3,7 @@
 #include "core/BackgroundTasks.h"
 #include "ui/ConsoleOutput.h"
 #include "ui/DockerPanel.h"
+#include "ui/UiMetrics.h"
 
 #include "ui/Theme.h"
 #include "ui/TestsPanel.h"
@@ -46,7 +47,7 @@ RunConsole::RunConsole(QWidget* parent)
       rerunButton_(toolButton(this, tr("Rerun"), tr("Run again"))),
       stopButton_(toolButton(this, tr("Stop"), tr("Stop the program"))) {
     auto* bar = new QHBoxLayout;
-    bar->setContentsMargins(4, 2, 4, 2);
+    bar->setContentsMargins(toolBarMargins());
     QToolButton* clearButton = toolButton(this, tr("Clear"), tr("Clear the output"));
     bar->addWidget(rerunButton_);
     bar->addWidget(stopButton_);

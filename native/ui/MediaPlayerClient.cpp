@@ -24,10 +24,15 @@ MediaPlayerClient::~MediaPlayerClient() {
     }
     QProcess* process = std::exchange(process_, nullptr);
     process->disconnect(this);
+    process->setParent(nullptr);
+    if (process->state() == QProcess::NotRunning) {
+        // 已經結束（或沒啟動）的不會再發 finished / A process that is not running emits no finished.
+        process->deleteLater();
+        return;
+    }
     process->closeWriteChannel();
     QTimer::singleShot(kStopTimeoutMs, process, &QProcess::kill);
     connect(process, &QProcess::finished, process, &QObject::deleteLater);
-    process->setParent(nullptr);
 }
 
 QString MediaPlayerClient::helperPath() {
@@ -54,13 +59,25 @@ bool MediaPlayerClient::open(const QString& path) {
         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
         environment.remove(QStringLiteral("QT_QPA_PLATFORM"));
         process->setProcessEnvironment(environment);
-        connect(process, &QProcess::finished, this, [this, process] {
+        const auto discard = [this, process] {
             if (process_ == process) {
                 process_ = nullptr;
             }
             process->deleteLater();
+        };
+        connect(process, &QProcess::finished, this, discard);
+        // 啟動失敗不會有 finished：不丟掉它的話之後每次都寫進一個死掉的處理程序。
+        // A start failure emits no finished; without this every later file would go to a dead process.
+        connect(process, &QProcess::errorOccurred, this, [discard](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart) {
+                discard();
+            }
         });
         process->start();
+        if (!process_) {
+            // 呼叫端改用系統預設的程式 / The caller falls back to the system's default program.
+            return false;
+        }
     }
     process_->write(QJsonDocument(QJsonObject{{"open", QFileInfo(path).absoluteFilePath()}}).toJson(QJsonDocument::Compact) + '\n');
     return true;

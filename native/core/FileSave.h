@@ -27,5 +27,10 @@ struct FileSave {
 };
 
 LargeFileImage writeFileSnapshot(const FileSave& request, const std::atomic_bool& cancel);
+/// 經由 QSaveFile 寫入整個檔案；Windows 上目標被短暫鎖住時（防毒、索引、語言伺服器）會等一下再試。
+/// 成功時回傳空字串，否則回傳錯誤。
+/// Writes a whole file through QSaveFile, retrying briefly while Windows reports the target locked (antivirus,
+/// indexers, language servers). Returns an empty string on success, otherwise the error.
+QString writeFileReplacing(const QString& path, const QByteArray& bytes);
 
 }  // namespace je

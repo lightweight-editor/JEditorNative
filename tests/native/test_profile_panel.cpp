@@ -76,6 +76,36 @@ private slots:
         QCOMPARE(source.first().at(1).toInt(), 15);
     }
 
+    void sampledReportsHideCallCounts() {
+        auto report = example();
+        report.profiler = je::ProfilerKind::Pyinstrument;
+        report.counted = false;
+        for (auto& function : report.functions) {
+            function.timing.calls = 0;
+        }
+        for (auto& edge : report.edges) {
+            edge.timing.calls = 0;
+        }
+        je::ProfileResults view(report);
+        auto* table = view.findChild<QTableView*>("profileFunctions");
+        auto* links = view.findChild<QTableView*>("profileRelations");
+        QVERIFY(table && links);
+        const int calls = static_cast<int>(je::ProfileColumn::Calls);
+        QVERIFY(table->isColumnHidden(calls));
+        QVERIFY(links->isColumnHidden(calls));
+        QTRY_COMPARE(table->model()->rowCount(), 2);
+        const auto tip = table->model()->index(0, 0).data(Qt::ToolTipRole).toString();
+        QVERIFY(!tip.contains("per call"));
+        report.functions.clear();
+        report.edges.clear();
+        je::ProfileResults empty(report);
+        auto* message = empty.findChild<QLabel*>("profileEmpty");
+        QVERIFY(message);
+        QTRY_COMPARE(message->text(), "No samples recorded");
+        je::ProfileResults counted(example());
+        QVERIFY(!counted.findChild<QTableView*>("profileFunctions")->isColumnHidden(calls));
+    }
+
     void followAndReturnThroughTheCallGraph() {
         je::ProfileResults view(example());
         auto* table = view.findChild<QTableView*>("profileFunctions");

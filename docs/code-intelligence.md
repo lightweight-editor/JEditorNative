@@ -28,7 +28,8 @@ jedi-language-server from the project's venv or `PATH`. Other languages need a s
 | Context info | `Alt+Q` |
 
 Inlay hints, Code Vision usage counts and language injection (highlighting SQL, JSON or regular expressions inside
-Python strings) are optional, under **View**.
+Python strings) are optional, under **View**. Editing an injected fragment in its own window offers every language
+the editor can highlight, with SQL, JSON and regular expressions first.
 
 ## Quick fixes and intentions
 
@@ -57,7 +58,9 @@ See [Python inspections](pycharm-inspections.md) for how the checks map to PyCha
 
 ## Formatting and imports
 
-- **Code › Reformat Code** (`Ctrl+Alt+L`) uses the language server, Ruff or the built-in JSON formatter.
+- **Code › Reformat Code** (`Ctrl+Alt+L`) uses the language server, a Python formatter or the built-in JSON formatter.
+  For Python, **Settings › Languages › Formatter** chooses ruff, black, autopep8 or yapf (from the project's `.venv`
+  first, then `PATH`).
   **Reformat File…** (`Ctrl+Alt+Shift+L`) chooses options.
 - **Code › Optimize Imports** (`Ctrl+Alt+O`) sorts imports and removes unused ones.
 - **Code › Generate…** (`Alt+Insert`), **Override Methods…** (`Ctrl+O`) and **Implement Methods…** (`Ctrl+I`)

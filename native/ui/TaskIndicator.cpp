@@ -12,6 +12,16 @@
 
 namespace je {
 
+namespace {
+
+// 以 16 像素行高設計的寬度 / Widths designed for a 16-pixel line height.
+constexpr int kTitleWidth = 260;
+constexpr int kProgressWidth = 240;
+// 顯示已完成數量時標題要讓出位置 / The title leaves room when the done count is shown.
+constexpr int kCountedTitleWidth = 185;
+
+}  // namespace
+
 TaskIndicator::TaskIndicator(QWidget* parent) : QToolButton(parent), popup_(new QMenu(this)) {
     setAutoRaise(true);
     setToolTip(tr("Background Tasks"));
@@ -28,10 +38,10 @@ TaskIndicator::Row TaskIndicator::addRow(quint64 id, const QString& title) {
     auto* layout = new QGridLayout(row);
     auto* label = new QLabel(row);
     label->setTextFormat(Qt::PlainText);
-    label->setText(fontMetrics().elidedText(title, Qt::ElideMiddle, scaled(260)));
+    label->setText(fontMetrics().elidedText(title, Qt::ElideMiddle, scaled(kTitleWidth)));
     label->setToolTip(title.toHtmlEscaped());
     auto* progress = new QProgressBar(row);
-    progress->setMinimumWidth(scaled(240));
+    progress->setMinimumWidth(scaled(kProgressWidth));
     progress->setFormat(QStringLiteral("%v / %m"));
     progress->setAccessibleName(title);
     auto* cancel = new QToolButton(row);
@@ -57,7 +67,7 @@ void TaskIndicator::refresh() {
         }
         const auto& row = rows_[task.id];
         if (task.total == 0 && task.done > 0) {
-            row.label->setText(fontMetrics().elidedText(task.title, Qt::ElideMiddle, scaled(185))
+            row.label->setText(fontMetrics().elidedText(task.title, Qt::ElideMiddle, scaled(kCountedTitleWidth))
                                + QStringLiteral(" · ") + QString::number(task.done));
         }
         row.progress->setRange(0, task.total);

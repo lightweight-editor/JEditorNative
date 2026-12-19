@@ -10,7 +10,9 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QFormLayout>
+#include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QKeySequenceEdit>
@@ -25,6 +27,7 @@
 #include <QStackedWidget>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <QtConcurrentRun>
 
 namespace je {
 
@@ -216,17 +219,44 @@ void GeneralSettingsPage::apply() {
 RunSettingsPage::RunSettingsPage(QWidget* parent)
     : SettingsPage(parent),
       showPlots_(new QCheckBox(tr("Show matplotlib plots in the Plots tool window"), this)),
-      shell_(new QLineEdit(this)) {
+      shell_(new QComboBox(this)) {
     const std::unique_ptr<QSettings> settings = openSettings();
     showPlots_->setChecked(settings->value(QLatin1StringView(kShowPlotsKey), true).toBool());
-    shell_->setText(settings->value(settings_keys::kTerminalShell).toString());
-    shell_->setPlaceholderText(tr("pwsh.exe -NoLogo (or powershell.exe when pwsh is missing)"));
+    shell_->setEditable(true);
+    shell_->setInsertPolicy(QComboBox::NoInsert);
+    shell_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    shell_->setEditText(settings->value(settings_keys::kTerminalShell).toString());
+    shell_->lineEdit()->setPlaceholderText(tr("pwsh.exe -NoLogo (or powershell.exe when pwsh is missing)"));
+    // 偵測要讀磁碟，在工作執行緒做；目前目錄就是專案，裡面的同名程式不列出
+    // Detection reads the disk, so it runs on a worker; the current directory is the project, whose
+    // same-named programs are never listed.
+    auto* watcher = new QFutureWatcher<QList<ShellChoice>>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        addDetectedShells(watcher->result());
+    });
+    watcher->setFuture(QtConcurrent::run(&detectShells, QProcessEnvironment::systemEnvironment(), QDir::currentPath()));
     auto* layout = new QFormLayout(this);
     layout->addRow(QString(), showPlots_);
     layout->addRow(tr("Terminal shell:"), shell_);
     auto* note = new QLabel(tr("The shell starts from an argument list, never through another shell. New terminal tabs use it."), this);
     note->setWordWrap(true);
     layout->addRow(QString(), note);
+}
+
+void RunSettingsPage::addDetectedShells(const QList<ShellChoice>& shells) {
+    // 加入第一個項目時 QComboBox 會換掉編輯框的文字：先記下使用者的文字與游標再放回去
+    // Adding the first item replaces the edit text, so the user's text and caret are put back afterwards.
+    const QString text = shell_->currentText();
+    const int caret = shell_->lineEdit()->cursorPosition();
+    const QSignalBlocker blocker(shell_);
+    for (const ShellChoice& shell : shells) {
+        const QString line = shellCommandLine(shell.command);
+        shell_->addItem(line);
+        shell_->setItemData(shell_->count() - 1, shell.name, Qt::ToolTipRole);
+    }
+    shell_->setEditText(text);
+    shell_->lineEdit()->setCursorPosition(caret);
 }
 
 QString RunSettingsPage::title() const {
@@ -236,7 +266,7 @@ QString RunSettingsPage::title() const {
 void RunSettingsPage::apply() {
     const std::unique_ptr<QSettings> settings = openSettings();
     settings->setValue(QLatin1StringView(kShowPlotsKey), showPlots_->isChecked());
-    settings->setValue(settings_keys::kTerminalShell, shell_->text().trimmed());
+    settings->setValue(settings_keys::kTerminalShell, shell_->currentText().trimmed());
 }
 
 KeymapSettingsPage::KeymapSettingsPage(const QList<QAction*>& actions, QWidget* parent)

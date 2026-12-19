@@ -36,6 +36,7 @@ The editor works on its own. These programs unlock more features when they are p
 | A Python language server | Completion and diagnostics when you build from source | `basedpyright`, `pyright`, `pylsp` or `jedi-language-server` in the venv or on `PATH`. The packaged build includes **ty**. |
 | `jupyter_client`, `ipykernel` | Running notebook cells | `pip install ipykernel` in the interpreter |
 | `psycopg` 3 | PostgreSQL consoles | `pip install "psycopg[binary]"` |
+| `PyMySQL` | MySQL / MariaDB consoles | `pip install PyMySQL` |
 | OpenSSH client | Remote hosts, Deployment, Remote Development | Built into Windows (Settings › Optional features) |
 | Docker | The Docker page and Docker interpreters | Docker Desktop |
 | `gh` / `glab` | Open Task with GitHub or GitLab issues | GitHub CLI / GitLab CLI |

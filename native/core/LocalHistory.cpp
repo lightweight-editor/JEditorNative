@@ -112,10 +112,15 @@ bool LocalHistory::record(const QString& filePath, const QByteArray& content, co
     }
     const QString folder = folderFor(filePath);
     QDir().mkpath(folder);
-    QFile pathFile(QDir(folder).filePath(QLatin1StringView(kPathFile)));
-    if (!pathFile.exists() && pathFile.open(QIODevice::WriteOnly)) {
-        pathFile.write(QFileInfo(filePath).absoluteFilePath().toUtf8());
-        pathFile.close();
+    // 經由 QSaveFile 寫入，中途失敗也不會留下只寫一半的路徑檔。
+    // Written through QSaveFile so a failed write never leaves a truncated path file behind.
+    const QString pathFileName = QDir(folder).filePath(QLatin1StringView(kPathFile));
+    if (!QFileInfo::exists(pathFileName)) {
+        QSaveFile pathFile(pathFileName);
+        if (pathFile.open(QIODevice::WriteOnly)) {
+            pathFile.write(QFileInfo(filePath).absoluteFilePath().toUtf8());
+            pathFile.commit();
+        }
     }
     // 同一毫秒裡的第二個版本往後挪一毫秒，檔名才不會撞 / A second revision in the same millisecond moves on by one.
     qint64 stamp = time.toMSecsSinceEpoch();

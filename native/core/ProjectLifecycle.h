@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QDateTime>
+#include <QList>
+#include <QProcessEnvironment>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -27,6 +29,64 @@ QString welcomeScript();
 /// The command that creates a virtual environment: uv when available, otherwise the base
 /// interpreter's venv module; the first element is the program.
 QStringList venvCommand(const QString& baseInterpreter, const QString& target, const QString& uv);
+
+/// 建立專案環境的工具；Automatic 是原本的行為（有 uv 用 uv，否則 venv）。
+/// The tool that creates a project environment; Automatic is the original behaviour (uv when found,
+/// otherwise venv).
+enum class EnvironmentTool { Automatic, Venv, Uv, Virtualenv, Conda };
+
+/// 選單裡的順序 / The order offered in the choice.
+const QList<EnvironmentTool>& environmentTools();
+/// 設定裡存的名稱（"auto"、"venv"、"uv"、"virtualenv"、"conda"）；不認得的名稱當成 Automatic。
+/// The name kept in the settings; an unknown name reads as Automatic.
+QString environmentToolName(EnvironmentTool tool);
+EnvironmentTool environmentToolFromName(const QString& name);
+
+/// 找到的環境工具程式（空字串表示沒有）/ The environment programs that were found (empty when missing).
+struct EnvironmentPrograms {
+    QString uv;
+    QString virtualenv;
+    QString conda;
+};
+
+/// 找 uv、virtualenv 與 conda/mamba（CONDA_EXE、PATH、常見安裝位置）。只接受絕對路徑，並略過專案裡的
+/// 程式，免得開了別人的專案就執行它放的執行檔。會碰檔案系統：在工作執行緒上呼叫。
+/// Find uv, virtualenv and conda/mamba (CONDA_EXE, PATH, the usual install folders). Only absolute
+/// paths count and programs inside the project are skipped, so opening someone else's project never
+/// runs an executable it ships. Touches the file system: call it on a worker thread.
+EnvironmentPrograms findEnvironmentPrograms(const QProcessEnvironment& environment, const QString& projectRoot,
+                                            const std::function<bool(const QString&)>& exists);
+
+/// 這個工具現在能不能用（venv 與 Automatic 只需要基礎直譯器；virtualenv 沒有程式時改用模組）。
+/// Whether the tool can be used now (venv and Automatic need only the base interpreter; virtualenv
+/// falls back to the module when its program is missing).
+bool environmentToolAvailable(EnvironmentTool tool, const EnvironmentPrograms& programs);
+
+/// 建立環境的要求；pythonVersion 是 conda 用的 "3.12"，空字串時讓 conda 自己挑。
+/// A request to create an environment; pythonVersion is the "3.12" conda is given, empty to let conda
+/// choose.
+struct EnvironmentRequest {
+    EnvironmentTool tool = EnvironmentTool::Automatic;
+    QString baseInterpreter;
+    QString target;
+    QString pythonVersion;
+};
+
+/// 建立環境的指令，第一個元素是程式；需要的工具不在時回傳空清單。
+/// The command that creates the environment, program first; empty when the tool it needs is missing.
+QStringList environmentCommand(const EnvironmentRequest& request, const EnvironmentPrograms& programs);
+
+/// `python --version` 輸出的次版本 "3.12"；取不到時回傳空字串。
+/// The "3.12" version from `python --version` output; empty when there is none.
+QString pythonVersionForConda(const QString& versionOutput);
+
+/// 新專案與「建立 .venv」共用的環境工具設定 / The environment tool setting shared by New Project and Create .venv.
+inline constexpr char kEnvironmentToolKey[] = "newProject/environmentTool";
+
+/// 建好的環境裡的直譯器：conda 在 Windows 把 python.exe 放在環境根目錄，不在 Scripts。
+/// The interpreter inside a created environment: on Windows conda puts python.exe at the environment
+/// root, not in Scripts.
+QString environmentInterpreter(const QString& environmentDir, EnvironmentTool tool);
 
 /// 新建 Python 檔的範本變數 / The variables of the new Python file template.
 struct TemplateContext {

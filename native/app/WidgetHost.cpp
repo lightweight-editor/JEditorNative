@@ -5,15 +5,18 @@
 // the user opens such a widget. It talks to the editor in JSON lines on stdin and stdout.
 #include <QApplication>
 #include <QDesktopServices>
+#include <QFontMetrics>
 #include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QPointer>
+#include <QScreen>
 #include <QWebChannel>
 #include <QWebEnginePage>
 #include <QWebEngineSettings>
 #include <QWebEngineView>
 
+#include <algorithm>
 #include <cstdio>
 #include <iostream>
 #include <string>
@@ -25,9 +28,18 @@
 
 namespace {
 
+// 視窗尺寸以 16 像素行高設計，依介面字型換算，改字型或縮放時跟著變（同 ui/UiMetrics.h，輔助程式不連結 ui）
+// The window size is designed for a 16-pixel line height and converted with the UI font, so it follows the font
+// and scale (as ui/UiMetrics.h does; the helper does not link the ui library).
+constexpr int kDesignLineHeight = 16;
 constexpr int kWidth = 900;
 constexpr int kHeight = 600;
 constexpr qsizetype kMaxLog = 2000;
+
+int scaled(int designPixels) {
+    const int line = QFontMetrics(QApplication::font()).height();
+    return std::max(1, designPixels * line / kDesignLineHeight);
+}
 
 void toEditor(const QJsonObject& object) {
     const QByteArray line = QJsonDocument(object).toJson(QJsonDocument::Compact) + '\n';
@@ -108,7 +120,8 @@ private:
         page->setWebChannel(channel);
         view->setPage(page);
         view->setWindowTitle(request.value("title").toString(QStringLiteral("Widget")));
-        view->resize(kWidth, kHeight);
+        // 大字型或小螢幕時不超出可用的螢幕範圍 / With a large font or a small screen, stay within the available area.
+        view->resize(QSize(scaled(kWidth), scaled(kHeight)).boundedTo(view->screen()->availableSize()));
         connect(view, &QObject::destroyed, this, [key] { toEditor({{"closed", key}}); });
         views_.insert(key, view);
         view->setUrl(QUrl(QStringLiteral("qrc:/webview/widget.html")));

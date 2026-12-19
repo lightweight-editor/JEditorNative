@@ -44,6 +44,7 @@ private:
     void openDocument();
     void closeDocument();
     void onChanged(const DocumentChange& change);
+    void onSaved(const QString& path);
     void sendFullText();
     void resolveEdit(const CodeActionEntry& action, const std::function<void(const QHash<QString, QList<LspTextEdit>>&)>& handler);
     QJsonObject documentId() const;

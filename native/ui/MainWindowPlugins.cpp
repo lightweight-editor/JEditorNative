@@ -4,7 +4,9 @@
 #include "core/BackgroundTasks.h"
 #include "core/EditorConfig.h"
 #include "core/FileIndex.h"
+#include "core/PluginExecution.h"
 #include "core/Settings.h"
+#include "core/WorkerPools.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditorLsp.h"
 #include "ui/LspManager.h"
@@ -31,12 +33,11 @@ namespace {
 constexpr int kStatusMessageMs = 5000;
 constexpr int kReportDelayMs = 250;
 
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* configReaders() {
-    struct ConfigPool final : QThreadPool {
-        ConfigPool() { setMaxThreadCount(2); }
-    };
-    static ConfigPool pool;
-    return &pool;
+    static QThreadPool* const pool = createWorkerPool(2);
+    return pool;
 }
 
 class ConfigLoad final : public QFutureWatcher<EditorConfigRules> {
@@ -158,8 +159,8 @@ void MainWindow::reformatCode() {
         }
         return;
     }
-    if (lsp != nullptr && choice == QStringLiteral("ruff")) {
-        lsp->formatWithRuff();
+    if (lsp != nullptr && editor->languageId() == QLatin1String("python") && pythonFormatterTools().contains(choice)) {
+        lsp->formatWithTool(choice);
         return;
     }
     const auto fallback = [server = QPointer<EditorLsp>(lsp)] {

@@ -2,6 +2,7 @@
 
 #include "core/BackgroundTasks.h"
 #include "core/FileIndex.h"
+#include "ui/UiMetrics.h"
 #include "ui/UsagePanel.h"
 
 #include <QDir>
@@ -23,6 +24,9 @@ enum Column { kMethod, kPath, kHandler, kFramework, kLocation, kColumnCount };
 constexpr int kPathRole = Qt::UserRole + 1;
 constexpr int kLineRole = Qt::UserRole + 2;
 constexpr int kColumnRole = Qt::UserRole + 3;
+// 以 16 像素行高設計的工具列邊距 / Toolbar margins designed at a 16-pixel line height.
+constexpr int kBarDesignMarginX = 4;
+constexpr int kBarDesignMarginY = 2;
 
 QString frameworkName(HttpEndpoint::Framework framework) {
     switch (framework) {
@@ -55,7 +59,8 @@ EndpointsPanel::EndpointsPanel(FileIndex* index, std::function<QList<CodeEditor*
     : QWidget(parent), index_(index), editors_(std::move(editors)), filter_(new QLineEdit(this)),
       summary_(new QLabel(this)), list_(new QTreeWidget(this)) {
     auto* bar = new QHBoxLayout;
-    bar->setContentsMargins(4, 2, 4, 2);
+    bar->setContentsMargins(scaled(kBarDesignMarginX), scaled(kBarDesignMarginY), scaled(kBarDesignMarginX),
+                            scaled(kBarDesignMarginY));
     filter_->setPlaceholderText(tr("Filter by method, URL or handler"));
     filter_->setClearButtonEnabled(true);
     auto* refreshButton = new QToolButton(this);

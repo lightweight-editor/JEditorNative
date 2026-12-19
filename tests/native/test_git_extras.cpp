@@ -1,5 +1,6 @@
 #include "core/BreakpointStore.h"
 #include "core/GitParse.h"
+#include "ui/GitIntegration.h"
 
 #include <QtTest>
 
@@ -86,6 +87,14 @@ private slots:
         other.setMuted(true);
         QVERIFY(other.isMuted());
         QCOMPARE(muted.size(), 1);
+    }
+
+    void pushOffersEveryRemoteWithOriginFirstChoice() {
+        const QStringList remotes = je::parseGitRemotes("upstream\r\norigin\n\n-x\norigin\nfork\n");
+        QCOMPARE(remotes, (QStringList{"upstream", "origin", "fork"}));
+        QCOMPARE(je::defaultPushRemote(remotes), 1);
+        QCOMPARE(je::defaultPushRemote({"fork", "mirror"}), 0);
+        QVERIFY(je::parseGitRemotes("").isEmpty());
     }
 };
 

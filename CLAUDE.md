@@ -22,7 +22,7 @@ cmake --preset windows; cmake --build --preset release
 ctest --preset release                    # C++ (Qt Test); sets QT_QPA_PLATFORM=offscreen itself
 cmake --install build --config Release    # _core.pyd + Qt into src/jeditor_native
 .venv\Scripts\python.exe -m pytest        # launch layer
-.venv\Scripts\ruff.exe check src exe tests
+.venv\Scripts\ruff.exe check src exe tests native
 ```
 
 - Visual Studio's CMake is not on PATH by default:

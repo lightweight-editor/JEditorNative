@@ -36,6 +36,8 @@ constexpr int kPreviewDelayMs = 60;
 constexpr int kMaxThumbnail = 192;
 constexpr int kThumbnailSize = 96;
 constexpr int kThumbnailColumnWidth = 130;
+constexpr int kBarMarginX = 4;
+constexpr int kBarMarginY = 2;
 constexpr int kPathRole = Qt::UserRole + 1;
 
 // matplotlib 後端：show() 時把每張圖存成 PNG（先寫 .part 再改名，面板不會讀到寫一半的檔）
@@ -146,7 +148,7 @@ PlotsPanel::PlotsPanel(QWidget* parent)
     connect(scanDelay_, &QTimer::timeout, this, &PlotsPanel::scanForPlots);
     connect(previewDelay_, &QTimer::timeout, this, &PlotsPanel::loadPreview);
     auto* bar = new QHBoxLayout;
-    bar->setContentsMargins(4, 2, 4, 2);
+    bar->setContentsMargins(scaled(kBarMarginX), scaled(kBarMarginY), scaled(kBarMarginX), scaled(kBarMarginY));
     QToolButton* close = toolButton(this, tr("Close Plot"), tr("Close the selected plot"));
     QToolButton* closeAll = toolButton(this, tr("Close All"), tr("Close every plot"));
     QToolButton* save = toolButton(this, tr("Save…"), tr("Save the plot as an image"));

@@ -41,6 +41,13 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 - **#27** 第三輪功能：結構面板在大型檔案的捲動與跟隨游標、工作列與標題列的程式圖示（含 `python -m` 啟動）、
   Endpoints 雙擊跳轉、類別圖與模組匯入圖的版面與縮放及另存 PNG、匯出後在另一台電腦匯入設定、Services 的 Docker 分頁的版面與操作手感（真的 Docker 已用
   `JEDITOR_TEST_DOCKER=1` 自動驗證 Compose Up／停止／Down）、Tasks & Contexts 的快捷鍵與 Open Task（真的 Jira／YouTrack 伺服器、gh 已登入且有指派議題的倉庫）、Deployment 對真的 SSH 主機上傳與儲存時自動上傳（Docker 容器已自動驗證）、Notebook 的 DataFrame 表格與 `input()`／`getpass()` 對話框、Learn IDE Features 的課程進度、MCP 伺服器接上真的 AI 用戶端（例如 Claude Code）、AI Assistant 以真的帳號（ant auth login 或 API 金鑰）對話、資料庫的實體關聯圖、Settings Repository 對真的遠端推送與拉取（含認證管理員）、Code With Me 在兩台電腦之間共同編輯（Windows 防火牆的允許提示、對方的中文輸入法、大段貼上）、AI 助理代理模式以真的帳號完成一項多步驟修改、Notebook 互動元件的版面與拖動手感、開啟互動檢視裡的 bqplot 與 ipyleaflet（選取、縮放、回呼）、兩台電腦用自動同步設定透過真的遠端倉庫（含認證管理員）同步、以本機模型補完這一行接上真的 Ollama 或 llama.cpp server、影片播放視窗的畫面與操作手感（H.264 MP4 已自動驗證能解碼播放）、圖片檢視的縮放與動畫、Remote Development 對真的 SSH 主機開啟專案、同步、儲存上傳、遠端終端機與遠端語言伺服器（只用假的 ssh 與本機 Python 轉接測試過）。
+- **#28** 2026-12-19 全專案審查後：AI 助理以真的 `claude -p`、`codex exec`、`gemini -p`、`agy -p` 各問一次（含 npm 的
+  `.cmd` 版本與「指令…」修改）與以 AI 補完這一行；black／autopep8／yapf 排版；套件管理器選 pip、uv；終端機的
+  中文輸入法組字顯示與表情符號輸入；放大介面後各對話框、圖表、行號區標記與類別圖的大小；雙擊 Shift 不再被單擊觸發。
+- **#32** 2026-12-19 工具選項：匯入與同步設定時的「確認程式」對話框（含自動同步在背景時延後詢問）；Podman 的容器、
+  映像與 Compose；對真的 MySQL／MariaDB 連線（含遠端 TLS 與唯讀查詢）；yappi 與 pyinstrument 的分析結果；新專案用
+  virtualenv 與 conda 建環境後終端機與語言伺服器是否找到它；終端機 ▾ 選單的各 Shell；有多個遠端時的推送詢問；
+  TODO 樣式；Node.js 直譯器對話框；關閉專案時的停止詢問與終端機關閉；大檔案尋找與 Git Log 快速切換時的手感。
 
 ## 待辦
 
@@ -51,4 +58,6 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   自帶 JavaScript 的 Jupyter 元件已由獨立的 JEditorWidgets 完成；IPython 主控台與變數檢視器、系統匣仍待實作。
   CI（#5）的工作流程已加上 qtwebengine、qtwebchannel、qtpositioning 模組。
 - **#26** 每種語言只能掛一個第二語言伺服器：同時用 ESLint 與 Tailwind 的專案，HTML／CSS 只會有 Tailwind。
-- **#23** 編輯中的中文輸入法組字文字在終端機裡不會先畫出來（送出後才出現）；終端機的滑鼠回報與調整大小時的重新排行。
+- **#23** 終端機的滑鼠回報與調整大小時的重新排行。
+- **#33** 小項目：遠端主機的 Docker 種類仍只用 docker（`core/RemoteJobs`，可比照 Docker 分頁加 Podman）；`MainWindowRemoteDev` 在 UI
+  執行緒找 ssh；Docker 分頁部分錯誤訊息在 Podman 時仍寫「Docker」。

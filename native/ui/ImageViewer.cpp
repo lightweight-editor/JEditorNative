@@ -24,6 +24,8 @@ namespace {
 constexpr double kZoomStep = 1.25;
 constexpr double kMinZoom = 0.02;
 constexpr double kMaxZoom = 32.0;
+// 顯示用副本最多約 3200 萬像素（約 128 MB）/ The displayed copy holds at most about 32 M pixels (about 128 MB).
+constexpr double kMaxRenderPixels = 32.0 * 1024 * 1024;
 // 動畫只在檔案不大時播放：QMovie 在介面執行緒讀檔 / Animations play only for modest files: QMovie reads on the GUI thread.
 constexpr qint64 kMaxAnimationBytes = 20 * 1024 * 1024;
 
@@ -168,6 +170,10 @@ void ImageViewer::render() {
         const QSize area = scroll_->viewport()->size();
         zoom_ = std::min(1.0, std::min(area.width() / (image_.width() * natural), area.height() / (image_.height() * natural)));
     }
+    // 放大後的副本是整張點陣：4096 像素的圖放大幾次就要好幾 GB，所以限制它的像素數
+    // The zoomed copy is a full raster: a 4096-pixel image zoomed a few times needs gigabytes, so cap its pixel count.
+    const double pixels = image_.width() * natural * image_.height() * natural;
+    zoom_ = std::min(zoom_, std::max(kMinZoom, std::sqrt(kMaxRenderPixels / pixels)));
     const QSize size(std::max(1, static_cast<int>(std::lround(image_.width() * natural * zoom_))),
                      std::max(1, static_cast<int>(std::lround(image_.height() * natural * zoom_))));
     const auto mode = zoom_ < 1.0 ? Qt::SmoothTransformation : Qt::FastTransformation;

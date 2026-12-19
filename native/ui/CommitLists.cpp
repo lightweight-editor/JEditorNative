@@ -2,7 +2,9 @@
 
 #include "core/GitRepository.h"
 #include "core/Settings.h"
+#include "core/WorkerPools.h"
 #include "ui/ChangeTreeModel.h"
+#include "ui/UiMetrics.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -18,7 +20,6 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
-#include <QApplicationStatic>
 #include <QThreadPool>
 #include <QTimer>
 #include <QToolButton>
@@ -32,19 +33,23 @@ namespace je {
 
 namespace {
 
+// 變更清單名稱上限，與 ChangeLists 的規則一致 / The changelist name limit, matching ChangeLists' rule.
+constexpr int kMaxListName = 120;
+// 篩選欄停止輸入後多久重建樹 / How long after typing stops the filter rebuilds the tree.
+constexpr int kFilterDelayMs = 100;
+// 預覽只顯示區塊開頭，超長區塊不拖慢對話框 / The preview shows only a hunk's start, so huge hunks never slow the dialog.
+constexpr qsizetype kPreviewBytes = 32768;
+// 「移動行」對話框以 16 像素行高設計的大小 / The Move Lines dialog's size, designed for a 16-pixel line height.
+constexpr int kHunkDialogWidth = 620;
+constexpr int kHunkDialogHeight = 480;
+
 // 關閉專案後仍要寫完已接受的分類。序列化讀寫也避免快速切回專案時載入舊版本。
-// 隨 QApplication 一起銷毀，不是在行程結束時：那時工作執行緒已被系統終止，QThreadPool 的解構會永遠等下去。
 // Finish accepted edits after closing a project. Serial reads and writes avoid loading an older version on reopen.
-// It is destroyed with QApplication, not at process exit: by then Windows has ended the worker threads and the
-// QThreadPool destructor would wait for them forever.
-struct ListPool final : QThreadPool {
-    ListPool() { setMaxThreadCount(1); }
-};
-
-Q_APPLICATION_STATIC(ListPool, listPoolInstance)
-
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* listPool() {
-    return listPoolInstance();
+    static QThreadPool* const pool = createWorkerPool(1);
+    return pool;
 }
 
 QString draftKey(const QString& root, const QString& list) {
@@ -107,7 +112,7 @@ QComboBox* addDestination(QDialog& dialog, QVBoxLayout* layout, QListWidget* row
         for (int row = 0; !checked && row < rows->count(); ++row) {
             checked = rows->item(row)->checkState() == Qt::Checked;
         }
-        ok->setEnabled(checked && !name.isEmpty() && name.size() <= 120);
+        ok->setEnabled(checked && !name.isEmpty() && name.size() <= kMaxListName);
     };
     QObject::connect(target, &QComboBox::currentTextChanged, &dialog, validate);
     QObject::connect(rows, &QListWidget::itemChanged, &dialog, validate);
@@ -158,7 +163,7 @@ QWidget* CommitPanel::buildListBar() {
         ++revision_;
         rebuilding_ = true;
         updateControls();
-        timer->start(100);
+        timer->start(kFilterDelayMs);
     });
     connect(timer, &QTimer::timeout, this, &CommitPanel::rebuild);
 
@@ -463,7 +468,7 @@ void CommitPanel::showHunks(const GitPatch& patch, int firstLine, int lastLine) 
     QDialog dialog(this);
     dialog.setWindowTitle(tr("Move Lines to Another Changelist…"));
     dialog.setObjectName("moveChangedLines");
-    dialog.resize(620, 480);
+    dialog.resize(scaled(kHunkDialogWidth), scaled(kHunkDialogHeight));
     auto* layout = new QVBoxLayout(&dialog);
     auto* path = new QLabel(patch.path, &dialog);
     path->setTextFormat(Qt::PlainText);
@@ -484,7 +489,7 @@ void CommitPanel::showHunks(const GitPatch& patch, int firstLine, int lastLine) 
     preview->setLineWrapMode(QPlainTextEdit::NoWrap);
     connect(rows, &QListWidget::currentRowChanged, preview, [preview, &patch](int row) {
         if (row >= 0) {
-            preview->setPlainText(QString::fromUtf8(patch.hunks.at(row).body.left(32768)));
+            preview->setPlainText(QString::fromUtf8(patch.hunks.at(row).body.left(kPreviewBytes)));
         }
     });
     populateHunks(rows, patch, before, firstLine, lastLine);

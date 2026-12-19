@@ -12,6 +12,9 @@
 #include <QSaveFile>
 #include <QtConcurrent/QtConcurrentRun>
 
+#include <algorithm>
+#include <iterator>
+
 // 靜態函式庫裡的資源需要明確註冊 / Register the resource in the static library explicitly.
 static QString databaseScript() {
     Q_INIT_RESOURCE(database);
@@ -26,10 +29,12 @@ namespace {
 using Driver = DatabaseSource::Driver;
 using Operation = DatabaseRequest::Operation;
 
+constexpr Driver kDrivers[] = {Driver::SQLite, Driver::PostgreSQL, Driver::MySQL};
+
 QJsonObject sourceObject(const DatabaseSource& source) {
-    const bool local = source.driver == Driver::SQLite;
-    QJsonObject result{{"driver", local ? "sqlite" : "postgresql"}, {"name", source.name}, {"database", source.database}};
-    if (!local) {
+    QJsonObject result{
+        {"driver", databaseDriverKey(source.driver)}, {"name", source.name}, {"database", source.database}};
+    if (source.driver != Driver::SQLite) {
         result.insert("host", source.host);
         result.insert("port", source.port);
         result.insert("user", source.user);
@@ -105,6 +110,28 @@ QByteArray csvLine(const QStringList& cells) {
 
 }  // namespace
 
+QString databaseDriverKey(Driver driver) {
+    switch (driver) {
+    case Driver::SQLite: return QStringLiteral("sqlite");
+    case Driver::PostgreSQL: return QStringLiteral("postgresql");
+    case Driver::MySQL: return QStringLiteral("mysql");
+    }
+    return {};
+}
+
+QString databaseDriverTitle(Driver driver) {
+    switch (driver) {
+    case Driver::SQLite: return QStringLiteral("SQLite");
+    case Driver::PostgreSQL: return QStringLiteral("PostgreSQL");
+    case Driver::MySQL: return QStringLiteral("MySQL / MariaDB");
+    }
+    return {};
+}
+
+int databaseDefaultPort(Driver driver) {
+    return driver == Driver::MySQL ? DatabaseSource::kMySqlPort : DatabaseSource::kPostgresPort;
+}
+
 bool DatabaseSource::valid() const {
     if (name.trimmed().isEmpty() || database.trimmed().isEmpty()) {
         return false;
@@ -126,13 +153,17 @@ QList<DatabaseSource> databaseSources() {
         DatabaseSource source;
         source.name = item.value("name").toString();
         source.database = item.value("database").toString();
-        if (item.value("driver") == QStringLiteral("postgresql")) {
-            source.driver = Driver::PostgreSQL;
+        const QString key = item.value("driver").toString();
+        const auto* driver = std::find_if(std::cbegin(kDrivers), std::cend(kDrivers),
+                                          [&key](Driver candidate) { return databaseDriverKey(candidate) == key; });
+        if (driver == std::cend(kDrivers)) {
+            continue;
+        }
+        source.driver = *driver;
+        if (source.driver != Driver::SQLite) {
             source.host = item.value("host").toString();
             source.port = item.value("port").toInt();
             source.user = item.value("user").toString();
-        } else if (item.value("driver") != QStringLiteral("sqlite")) {
-            continue;
         }
         if (source.valid()) {
             sources.append(source);
@@ -185,7 +216,7 @@ void DatabaseRunner::start(const QString& python, const DatabaseSource& source, 
     }
     QJsonObject input{{"source", sourceObject(source)}, {"operation", operationName(request.operation)},
                       {"schema", request.schema}, {"table", request.table}, {"sql", request.sql}};
-    if (source.driver == Driver::PostgreSQL) {
+    if (source.driver != Driver::SQLite) {
         input.insert("password", password);
     }
     // 取消後子程序靠自身的訊號清理，不在關閉分頁時等待程序解構。

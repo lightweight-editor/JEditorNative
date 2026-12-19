@@ -1,6 +1,7 @@
 #include "ui/ProfileResults.h"
 
 #include "ui/ChartView.h"
+#include "ui/UiMetrics.h"
 
 #include <QAbstractTableModel>
 #include <QCheckBox>
@@ -33,6 +34,14 @@ constexpr int kHistoryLimit = 32;
 constexpr int kPrecision = 5;
 constexpr double kMilliseconds = 1000.0;
 constexpr double kMicroseconds = 1e6;
+// 以下像素以 16 像素行高設計，用 scaled() 換算 / The pixel sizes below are designed for a 16-pixel
+// line height and converted with scaled().
+constexpr int kRowPadding = 6;
+constexpr int kTableWidth = 560;
+constexpr int kDetailWidth = 420;
+constexpr int kBarMarginX = 4;
+constexpr int kBarMarginY = 2;
+constexpr int kBarSpacing = 6;
 
 QString milliseconds(double seconds) {
     return QString::number(seconds * kMilliseconds, 'g', kPrecision);
@@ -60,9 +69,9 @@ void setupTable(QTableView* view, QAbstractTableModel* model, const QString& nam
     view->setShowGrid(false);
     view->setAlternatingRowColors(true);
     view->verticalHeader()->hide();
-    view->verticalHeader()->setDefaultSectionSize(view->fontMetrics().height() + 6);
+    view->verticalHeader()->setDefaultSectionSize(view->fontMetrics().height() + scaled(kRowPadding));
     for (int i = 0; i < static_cast<int>(Column::Count); ++i) {
-        view->setColumnWidth(i, kWidths[i]);
+        view->setColumnWidth(i, scaled(kWidths[i]));
     }
     view->horizontalHeader()->setStretchLastSection(true);
     view->horizontalHeader()->setSortIndicator(static_cast<int>(Column::Self), Qt::DescendingOrder);
@@ -108,8 +117,13 @@ public:
             return QVariant::fromValue(Qt::AlignRight | Qt::AlignVCenter);
         }
         if (role == Qt::ToolTipRole) {
-            const auto micros = row.timing.selfSeconds * kMicroseconds / static_cast<double>(row.timing.calls);
-            auto text = node.name + u'\n' + ProfileResults::tr("%1 µs self time per call").arg(QString::number(micros, 'g', kPrecision));
+            auto text = node.name;
+            // 取樣式分析器沒有呼叫次數，不顯示每次呼叫的時間。
+            // A sampling profiler has no call counts, so there is no time per call.
+            if (row.timing.calls > 0) {
+                const auto micros = row.timing.selfSeconds * kMicroseconds / static_cast<double>(row.timing.calls);
+                text += u'\n' + ProfileResults::tr("%1 µs self time per call").arg(QString::number(micros, 'g', kPrecision));
+            }
             if (node.recursiveCalls > 0) {
                 text += u'\n' + ProfileResults::tr("%1 recursive calls in total").arg(node.recursiveCalls);
             }
@@ -192,9 +206,14 @@ ProfileResults::ProfileResults(const ProfileReport& report, QWidget* parent)
     setupTable(table_, functions_, "profileFunctions");
     setupTable(links_, related_, "profileRelations");
     links_->setColumnHidden(static_cast<int>(Column::Source), true);
+    // 取樣結果沒有次數，整欄隱藏比顯示一排 0 清楚。
+    // Sampled reports have no counts. Hiding the column is clearer than a column of zeros.
+    table_->setColumnHidden(static_cast<int>(Column::Calls), !report_.counted);
+    links_->setColumnHidden(static_cast<int>(Column::Calls), !report_.counted);
     links_->horizontalHeader()->setStretchLastSection(false);
     links_->horizontalHeader()->setSectionResizeMode(static_cast<int>(Column::Name), QHeaderView::Stretch);
     links_->setToolTip(tr("Activate a row to inspect that function."));
+    empty_->setObjectName("profileEmpty");
     empty_->setAlignment(Qt::AlignCenter);
     empty_->setTextFormat(Qt::PlainText);
     empty_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
@@ -205,7 +224,7 @@ ProfileResults::ProfileResults(const ProfileReport& report, QWidget* parent)
     auto* splitter = new QSplitter(this);
     splitter->addWidget(table_);
     splitter->addWidget(detail_);
-    splitter->setSizes({560, 420});
+    splitter->setSizes({scaled(kTableWidth), scaled(kDetailWidth)});
     layout->addWidget(splitter, 1);
     connectTables();
     refresh();
@@ -213,8 +232,8 @@ ProfileResults::ProfileResults(const ProfileReport& report, QWidget* parent)
 
 void ProfileResults::createTools() {
     auto* row = new QHBoxLayout;
-    row->setContentsMargins(4, 2, 4, 2);
-    row->setSpacing(6);
+    row->setContentsMargins(scaled(kBarMarginX), scaled(kBarMarginY), scaled(kBarMarginX), scaled(kBarMarginY));
+    row->setSpacing(scaled(kBarSpacing));
     filter_->setObjectName("profileFilter");
     filter_->setPlaceholderText(tr("Filter by function or file"));
     filter_->setClearButtonEnabled(true);
@@ -306,7 +325,8 @@ void ProfileResults::details() {
     related_->cancel();
     source_->setEnabled(focus_ >= 0 && !report_.functions[focus_].path.isEmpty());
     if (focus_ < 0) {
-        empty_->setText(tr("No matching functions"));
+        // 很短的取樣執行可能沒有任何樣本 / A very short sampled run may record no sample at all.
+        empty_->setText(report_.functions.isEmpty() ? tr("No samples recorded") : tr("No matching functions"));
         detail_->setCurrentWidget(empty_);
         return;
     }

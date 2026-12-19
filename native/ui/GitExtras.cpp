@@ -9,6 +9,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/DiffView.h"
 #include "ui/QuickOpenDialog.h"
+#include "ui/UiMetrics.h"
 
 #include <QAction>
 #include <QDateTime>
@@ -39,6 +40,9 @@ namespace {
 constexpr int kShortHashLength = 7;
 constexpr int kAuthorLength = 12;
 constexpr int kHistoryLimit = 500;
+// 以 16 像素行高設計的大小，經 scaled() 跟著字型縮放 / Designed at a 16-pixel line height, scaled with the font.
+constexpr int kAffectedDialogWidth = 620;
+constexpr int kAffectedDialogHeight = 480;
 
 void filterAffectedFiles(const std::shared_ptr<AffectedFiles>& files, const std::shared_ptr<QList<int>>& mapping,
                          QStringListModel* model, QLineEdit* search, const QString& text) {
@@ -326,7 +330,7 @@ void GitExtras::showAffectedFiles(const QString& hash) {
         dialog->setObjectName("gitAffectedFiles");
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->setWindowTitle(tr("All Affected Files — %1").arg(hash.left(kShortHashLength)));
-        dialog->resize(620, 480);
+        dialog->resize(scaled(kAffectedDialogWidth), scaled(kAffectedDialogHeight));
         auto* layout = new QVBoxLayout(dialog);
         auto* search = new QLineEdit(dialog);
         search->setPlaceholderText(tr("Filter affected files"));
@@ -557,9 +561,18 @@ void GitExtras::cloneRepository() {
     process->setProcessEnvironment(environment);
     process->setProcessChannelMode(QProcess::MergedChannels);
     connect(process, &QProcess::readyReadStandardOutput, this, [this, process] { emit log(QString::fromUtf8(process->readAllStandardOutput())); });
-    connect(process, &QProcess::finished, this, [this, process, target](int exitCode) {
+    // 找不到 git 時不會有 finished：不處理的話行程物件留著、使用者也看不到任何結果
+    // A missing git never emits finished: without this the process object lingers and the user sees nothing.
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            emit log(process->errorString());
+            process->deleteLater();
+            QMessageBox::warning(window_, tr("Get from Version Control"), tr("Cloning failed. See the Log panel for details."));
+        }
+    });
+    connect(process, &QProcess::finished, this, [this, process, target](int exitCode, QProcess::ExitStatus status) {
         process->deleteLater();
-        if (exitCode != 0) {
+        if (exitCode != 0 || status != QProcess::NormalExit) {
             QMessageBox::warning(window_, tr("Get from Version Control"), tr("Cloning failed. See the Log panel for details."));
             return;
         }

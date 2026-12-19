@@ -2,6 +2,7 @@
 
 #include "core/PluginMarketplace.h"
 #include "core/PluginRegistry.h"
+#include "core/WorkerPools.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -132,12 +133,11 @@ bool walkTree(const QString& source, const QString& target, const std::atomic_bo
 
 }  // namespace
 
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* pluginFilePool() {
-    struct PluginPool final : QThreadPool {
-        PluginPool() { setMaxThreadCount(1); }
-    };
-    static PluginPool pool;
-    return &pool;
+    static QThreadPool* const pool = createWorkerPool(1);
+    return pool;
 }
 
 bool validPluginId(const QString& id) {

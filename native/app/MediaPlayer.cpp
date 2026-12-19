@@ -6,12 +6,14 @@
 #include <QApplication>
 #include <QAudioOutput>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
 #include <QMediaMetaData>
 #include <QMediaPlayer>
+#include <QScreen>
 #include <QSlider>
 #include <QStyle>
 #include <QToolButton>
@@ -20,18 +22,29 @@
 #include <QVideoWidget>
 #include <QWidget>
 
+#include <algorithm>
 #include <iostream>
 #include <string>
 #include <thread>
 
 namespace {
 
+// 視窗尺寸以 16 像素行高設計，依介面字型換算，改字型或縮放時跟著變大變小（同 ui/UiMetrics.h，輔助程式不連結 ui）
+// Window sizes are designed for a 16-pixel line height and converted with the UI font, so they follow the font and
+// scale (as ui/UiMetrics.h does; the helper does not link the ui library).
+constexpr int kDesignLineHeight = 16;
 constexpr int kVideoWidth = 960;
 constexpr int kVideoHeight = 600;
 constexpr int kAudioWidth = 520;
+constexpr int kVolumeWidth = 100;
 constexpr int kVolumeSteps = 100;
 constexpr qint64 kMsPerSecond = 1000;
 constexpr qint64 kSecondsPerMinute = 60;
+
+int scaled(int designPixels) {
+    const int line = QFontMetrics(QApplication::font()).height();
+    return std::max(1, designPixels * line / kDesignLineHeight);
+}
 
 QString clock(qint64 ms) {
     const qint64 seconds = ms / kMsPerSecond;
@@ -55,10 +68,11 @@ public:
             auto* video = new QVideoWidget(this);
             player_.setVideoOutput(video);
             layout->addWidget(video, 1);
-            resize(kVideoWidth, kVideoHeight);
+            // 大字型或小螢幕時不超出可用的螢幕範圍 / With a large font or a small screen, stay within the available area.
+            resize(QSize(scaled(kVideoWidth), scaled(kVideoHeight)).boundedTo(screen()->availableSize()));
         } else {
             layout->addWidget(new QLabel(QFileInfo(path).fileName(), this));
-            resize(kAudioWidth, sizeHint().height());
+            resize(scaled(kAudioWidth), sizeHint().height());
         }
         layout->addLayout(controls());
         player_.setSource(QUrl::fromLocalFile(path));
@@ -81,7 +95,7 @@ private:
         auto* volume = new QSlider(Qt::Horizontal, this);
         volume->setRange(0, kVolumeSteps);
         volume->setValue(kVolumeSteps);
-        volume->setMaximumWidth(kVolumeSteps);
+        volume->setMaximumWidth(scaled(kVolumeWidth));
         row->addWidget(play);
         row->addWidget(position, 1);
         row->addWidget(time_);

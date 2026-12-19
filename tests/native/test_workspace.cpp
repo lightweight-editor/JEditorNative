@@ -137,6 +137,30 @@ private slots:
         QCOMPARE(opened.first().first().toString(), roots.last());
     }
 
+    void missingProjectsAreGreyedOutWithoutBlocking() {
+        const QString present = config_.filePath("present");
+        const QString gone = config_.filePath("gone");
+        QVERIFY(QDir().mkpath(present));
+        const QVariant previous = je::openSettings()->value(je::settings_keys::kRecentProjects);
+        const auto restore = qScopeGuard([previous] { je::openSettings()->setValue(je::settings_keys::kRecentProjects, previous); });
+        je::openSettings()->setValue(je::settings_keys::kRecentProjects, QStringList{gone, present});
+        je::WelcomePage page;
+        page.refresh();
+        auto* list = page.findChild<QListWidget*>();
+        QVERIFY(list);
+        // 先全部列出，再由工作執行緒把找不到的變灰 / Everything is listed first; a worker greys out the missing one.
+        QCOMPARE(list->count(), 2);
+        QTRY_VERIFY(!list->item(0)->flags().testFlag(Qt::ItemIsEnabled));
+        QVERIFY(list->item(1)->flags().testFlag(Qt::ItemIsEnabled));
+        QCOMPARE(list->currentItem(), list->item(1));
+        QSignalSpy opened(&page, &je::WelcomePage::openProjectRequested);
+        emit list->itemActivated(list->item(0));
+        auto* search = page.findChild<QLineEdit*>();
+        search->setText("gone");
+        QTest::keyClick(search, Qt::Key_Return);
+        QVERIFY(opened.isEmpty());
+    }
+
     void servicesShowAndLaunchTheSelectedConfiguration() {
         je::RunPanel run;
         je::TestsPanel tests;

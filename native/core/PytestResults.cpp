@@ -35,6 +35,10 @@ constexpr qint64 kReportBytes = 64 * 1024 * 1024;
 constexpr int kMaxCases = 100000;
 constexpr qsizetype kMaxDetails = 32768;
 constexpr qsizetype kMaxCharacters = 16 * 1024 * 1024;
+constexpr qint64 kMaxRootFileBytes = 128 * 1024;
+// 顯示的指令只列出前幾個重跑目標，完整清單放在目標檔裡。
+// The displayed command lists only the first rerun targets; the whole list lives in the targets file.
+constexpr qsizetype kDisplayedTargets = 10;
 
 QStringList selectionOptions(const QStringList& arguments, qsizetype from) {
     QStringList options;
@@ -108,7 +112,7 @@ public:
 
     ReportPaths(const QString& path, const QString& workingDirectory) : launch_(workingDirectory) {
         QFile file(path + QStringLiteral(".root"));
-        if (workingDirectory.isEmpty() || !file.open(QIODevice::ReadOnly) || file.size() > 128 * 1024) {
+        if (workingDirectory.isEmpty() || !file.open(QIODevice::ReadOnly) || file.size() > kMaxRootFileBytes) {
             return;
         }
         const QString root = QDir::fromNativeSeparators(QString::fromUtf8(file.readAll()));
@@ -301,9 +305,9 @@ TestInvocation prepareTestInvocation(const QStringList& arguments, const QString
     }
     result.display = result.arguments.join(u' ');
     if (!targets.isEmpty()) {
-        result.display += u' ' + targets.mid(0, 10).join(u' ');
-        if (targets.size() > 10) {
-            result.display += QStringLiteral(" … (+%1)").arg(targets.size() - 10);
+        result.display += u' ' + targets.mid(0, kDisplayedTargets).join(u' ');
+        if (targets.size() > kDisplayedTargets) {
+            result.display += QStringLiteral(" … (+%1)").arg(targets.size() - kDisplayedTargets);
         }
     }
     if (pytest) {

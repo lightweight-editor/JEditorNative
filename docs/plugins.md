@@ -304,8 +304,8 @@ Reformat Code (`Ctrl+Alt+L`) uses a plugin formatter for these languages when on
 document goes to stdin, stdout replaces it as one undo step, and a non-zero exit leaves the text
 unchanged and shows stderr in the Log panel. Settings › Languages has a Formatter column per
 language: Automatic (an applicable plugin formatter, else the language server), Language server,
-`ruff format` (Python) or a named plugin; it is stored as `format/<language id>` (empty, `server`,
-`ruff` or `plugin:<id>`).
+`ruff format`, black, autopep8 or yapf (Python) or a named plugin; it is stored as `format/<language id>`
+(empty, `server`, `ruff`, `black`, `autopep8`, `yapf` or `plugin:<id>`).
 
 Commands and formatters share two worker slots. Document and selection replacements accept
 up to 128 Ki UTF-16 units for the input and result. Excess output or an edit to the target

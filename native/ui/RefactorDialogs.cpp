@@ -69,6 +69,7 @@ RefactorPreviewDialog::RefactorPreviewDialog(const RefactorResult& result, const
     auto* layout = new QVBoxLayout(this);
     auto* summary = new QLabel(result_.description.isEmpty() ? tr("Refactoring") : result_.description, this);
     summary->setTextFormat(Qt::PlainText);
+    summary->setWordWrap(true);
     layout->addWidget(summary);
     layout->addWidget(new QLabel(tr("Double-click a change to see the difference."), this));
     layout->addWidget(list_, 1);
@@ -212,7 +213,9 @@ ChangeSignatureDialog::ChangeSignatureDialog(const QString& function, const QLis
     button(tr("Move Down"), [this] { moveRow(1); });
     buttons->addStretch(1);
     auto* layout = new QVBoxLayout(this);
-    layout->addWidget(new QLabel(tr("Existing parameters keep their names; the value at call sites applies to new ones."), this));
+    auto* hint = new QLabel(tr("Existing parameters keep their names; the value at call sites applies to new ones."), this);
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
     layout->addWidget(table_, 1);
     layout->addLayout(buttons);
     layout->addWidget(okCancel(this, tr("Refactor")));

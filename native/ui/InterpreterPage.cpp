@@ -27,6 +27,8 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace je {
 
 namespace {
@@ -94,6 +96,16 @@ QHBoxLayout* InterpreterPage::createPackageButtons() {
         actions->addWidget(button);
     }
     actions->addStretch(1);
+    // 套件管理器：自動、pip 或 uv；按「套用」才存，但這一頁的動作立刻照著選擇
+    // The package manager: automatic, pip or uv. It is saved on Apply, but this page's actions follow it at once.
+    packageTool_ = new QComboBox(this);
+    packageTool_->addItem(tr("Automatic"), static_cast<int>(PackageTool::Automatic));
+    packageTool_->addItem(QStringLiteral("pip"), static_cast<int>(PackageTool::Pip));
+    packageTool_->addItem(QStringLiteral("uv"), static_cast<int>(PackageTool::Uv));
+    packageTool_->setCurrentIndex(std::max(0, packageTool_->findData(static_cast<int>(savedPackageTool()))));
+    actions->addWidget(new QLabel(tr("Package manager:"), this));
+    actions->addWidget(packageTool_);
+    connect(packageTool_, &QComboBox::activated, this, &InterpreterPage::refreshPackages);
     connect(refresh, &QPushButton::clicked, this, &InterpreterPage::refreshPackages);
     connect(install, &QPushButton::clicked, this, [this] {
         const QString spec = QInputDialog::getText(this, tr("Install Package"), tr("Package (for example requests or numpy==2.1):")).trimmed();
@@ -196,18 +208,25 @@ void InterpreterPage::runCommand(const QStringList& command, const std::function
         setBusy(false);
         done(exitCode, output);
     });
-    connect(process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            log_->appendPlainText(tr("Could not start: %1").arg(process_->errorString()));
+    connect(process_, &QProcess::errorOccurred, this, [this, done](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart || process_ == nullptr) {
+            return;
         }
+        // 啟動失敗不會有 finished：要在這裡收尾，否則按鈕一直停用、之後的指令也都不會執行
+        // A failed start never emits finished: clean up here, or the buttons stay disabled and every later command is ignored.
+        log_->appendPlainText(tr("Could not start: %1").arg(process_->errorString()));
+        process_->deleteLater();
+        process_ = nullptr;
+        setBusy(false);
+        done(-1, {});
     });
     process_->start(command.first(), command.mid(1));
 }
 
 void InterpreterPage::runPackageCommand(const QStringList& arguments, bool refreshAfter) {
     const QString interpreter = python();
-    const QStringList command = packageCommand(interpreter, arguments, interpreterHasPip(interpreter),
-                                               PythonDiscovery::instance().tools().uv);
+    const QStringList command = packageCommandFor(packageTool(), interpreter, arguments, interpreterHasPip(interpreter),
+                                                  PythonDiscovery::instance().tools().uv);
     runCommand(command, [this, refreshAfter](int exitCode, const QByteArray& output) {
         log_->appendPlainText(QString::fromUtf8(output).trimmed());
         log_->appendPlainText(exitCode == 0 ? tr("Done.") : tr("Failed with exit code %1.").arg(exitCode));
@@ -223,8 +242,8 @@ void InterpreterPage::refreshPackages() {
         packages_->clear();
         return;
     }
-    const QStringList command = packageCommand(interpreter, {QStringLiteral("list"), QStringLiteral("--format=json")},
-                                               interpreterHasPip(interpreter), PythonDiscovery::instance().tools().uv);
+    const QStringList command = packageCommandFor(packageTool(), interpreter, {QStringLiteral("list"), QStringLiteral("--format=json")},
+                                                  interpreterHasPip(interpreter), PythonDiscovery::instance().tools().uv);
     runCommand(command, [this](int exitCode, const QByteArray& output) {
         packages_->clear();
         if (exitCode != 0) {
@@ -243,9 +262,10 @@ void InterpreterPage::createVirtualEnvironment() {
         QMessageBox::information(this, title(), tr("%1 already exists.").arg(QDir::toNativeSeparators(target)));
         return;
     }
-    // 有 uv 就用 uv（快，且不需要 pip），否則用目前選的 Python 的 venv 模組
-    // uv when available (fast, needs no pip), otherwise the venv module of the chosen Python.
-    const QString uv = PythonDiscovery::instance().tools().uv;
+    // 有 uv 就用 uv（快，且不需要 pip），否則用目前選的 Python 的 venv 模組；選了 pip 時一律用 venv 模組
+    // uv when available (fast, needs no pip), otherwise the venv module of the chosen Python; with pip chosen,
+    // always the venv module.
+    const QString uv = packageTool() == PackageTool::Pip ? QString() : PythonDiscovery::instance().tools().uv;
     const QStringList command = uv.isEmpty() ? QStringList{python(), QStringLiteral("-m"), QStringLiteral("venv"), target}
                                              : QStringList{uv, QStringLiteral("venv"), target, QStringLiteral("--python"), python()};
     runCommand(command, [this, target](int exitCode, const QByteArray& output) {
@@ -261,7 +281,14 @@ void InterpreterPage::createVirtualEnvironment() {
     });
 }
 
+PackageTool InterpreterPage::packageTool() const {
+    return packageTool_ ? static_cast<PackageTool>(packageTool_->currentData().toInt()) : savedPackageTool();
+}
+
 void InterpreterPage::apply() {
+    if (packageTool_) {
+        savePackageTool(packageTool());
+    }
     const std::unique_ptr<QSettings> settings = openSettings();
     const QString chosen = python();
     // 和自動找到的一樣時不寫，專案搬家或重建 .venv 後仍然自動

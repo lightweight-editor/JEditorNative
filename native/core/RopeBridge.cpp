@@ -1,6 +1,7 @@
 #include "core/RopeBridge.h"
 
 #include "core/BackgroundTasks.h"
+#include "core/WorkerPools.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -31,14 +32,11 @@ namespace {
 
 // 每次分析各有 Python 程序。限制並行數量，避免和全域執行緒池的索引互相等待。
 // Each analysis owns a Python process. Bound their number and keep indexing off the same queue.
-class AnalysisPool final : public QThreadPool {
-public:
-    AnalysisPool() { setMaxThreadCount(2); }
-};
-
+// 永不解構，QApplication 結束時清空並短暫等待（見 core/WorkerPools）
+// Never destroyed; drained briefly when QApplication ends (see core/WorkerPools).
 QThreadPool* analysisPool() {
-    static AnalysisPool pool;
-    return &pool;
+    static QThreadPool* const pool = createWorkerPool(2);
+    return pool;
 }
 
 constexpr qsizetype kMaxReply = 16 * 1024 * 1024;

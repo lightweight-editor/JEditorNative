@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QFontMetrics>
+#include <QMargins>
 #include <QtMath>
 
 namespace je {
@@ -20,6 +21,14 @@ inline int uiUnit() {
 inline int scaled(int designPixels) {
     constexpr double kDesignUnit = 16.0;
     return qRound(designPixels * uiUnit() / kDesignUnit);
+}
+
+/// 工具視窗上方按鈕列的內距，跟著字型縮放，各面板才一致。
+/// The padding of a tool window's button row; it follows the font so every panel matches.
+inline QMargins toolBarMargins() {
+    constexpr int kHorizontal = 4;
+    constexpr int kVertical = 2;
+    return {scaled(kHorizontal), scaled(kVertical), scaled(kHorizontal), scaled(kVertical)};
 }
 
 }  // namespace je
