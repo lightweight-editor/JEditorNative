@@ -200,3 +200,89 @@ def test_ipython_is_used_when_installed(tmp_path):
     assert process.returncode == 0
     assert snapshot["shell"] == "ipython"
     assert [row["name"] for row in snapshot["variables"]] == ["y"]
+
+
+def data(value, **request):
+    budget = MODULE["Budget"](MODULE["DATA_SECONDS"])
+    return MODULE["data_window"](value, request, MODULE["plain_guard"], budget)
+
+
+class Shouting:
+    def __str__(self):
+        return "!" * 500
+
+
+def test_a_list_of_lists_is_a_table_window():
+    rows = [[index, index / 2, "r%d" % index] for index in range(250)] + [7, [2**60, float("nan")]]
+    answer = data(rows, header=True, rows=[240, 20], columns=[0, 5])
+    assert answer["protocol"] == MODULE["DATA_PROTOCOL"] and answer["kind"] == "list"
+    assert answer["shape"] == [252, 3] and answer["rowStart"] == 240
+    assert [column["kind"] for column in answer["columns"]] == ["i", "f", "U"]
+    assert answer["columns"][0]["min"] == 0 and answer["columns"][0]["max"] == float(2**60)
+    assert answer["index"][:2] == ["240", "241"] and len(answer["data"]) == 12
+    assert answer["data"][-2] == [7]
+    assert answer["data"][-1] == [str(2**60), "nan"]
+    assert data([Shouting()], rows=[0, 1])["data"] == [["!" * (MODULE["MAX_CELL_CHARS"] - 3) + "..."]]
+
+
+def test_a_data_window_stays_within_its_limits():
+    rows = [["x" * 50] * 20 for _ in range(2000)]
+    answer = data(rows, rows=[0, 5000], maxChars=5000)
+    assert 1 <= len(answer["data"]) < 10
+    assert len(data(rows, rows=[0, 5000])["data"]) == MODULE["MAX_DATA_ROWS"]
+    assert "columns" not in answer
+    assert len(data(rows, maxChars=1)["data"]) >= 1
+    with pytest.raises(TypeError):
+        data(object())
+
+
+def test_the_debugger_entry_runs_without_staying_loaded():
+    namespace = {"__name__": "_jeditor_data_view"}
+    exec(compile(BRIDGE.read_bytes(), "<jeditor-data-view>", "exec"), namespace)  # noqa: S102
+    answer = json.loads(namespace["data_window_json"]([[1, 2], [3, 4]], '{"header": true}'))
+    assert answer["data"] == [[1, 2], [3, 4]]
+    assert json.loads(namespace["data_window_json"](42, "{}"))["error"].startswith("TypeError")
+    assert "_jeditor_data_view" not in sys.modules and "_jeditor_console" not in sys.modules
+
+
+def test_a_data_request_is_answered_through_the_channel(tmp_path):
+    bridge = MODULE["Bridge"](MODULE["Channel"](str(tmp_path)), lambda: {"grid": [[1, 2], [3, 4]], "n": 5},
+                              lambda name: False, "python")
+    for number, path in ((3, ["grid"]), (4, ["n"]), (5, ["grid", 1])):
+        request = {"id": number, "kind": "data", "path": path, "rows": [0, 10], "header": True}
+        (tmp_path / f"request-{number}.json").write_text(json.dumps(request), encoding="utf-8")
+    bridge.answer_pending()
+    grid = json.loads((tmp_path / "data-3.json").read_text(encoding="ascii"))
+    assert grid["id"] == 3 and grid["data"] == [[1, 2], [3, 4]] and len(grid["columns"]) == 2
+    assert json.loads((tmp_path / "data-4.json").read_text(encoding="ascii"))["error"].startswith("TypeError")
+    assert json.loads((tmp_path / "data-5.json").read_text(encoding="ascii"))["data"] == [[3], [4]]
+    assert not list(tmp_path.glob("children-*"))
+
+
+@pytest.mark.skipif(importlib.util.find_spec("numpy") is None, reason="numpy is not installed")
+def test_numpy_arrays_are_sliced_and_ranged():
+    import numpy  # noqa: PLC0415
+
+    cube = numpy.arange(24, dtype="float64").reshape(2, 3, 4)
+    cube[1, 0, 0] = numpy.inf
+    answer = data(cube, header=True, slice=[7])
+    assert answer["dims"] == [2, 3, 4] and answer["slice"] == [1] and answer["shape"] == [3, 4]
+    assert answer["data"][0] == ["inf", 13.0, 14.0, 15.0]
+    assert answer["columns"][0]["min"] == 16.0 and answer["columns"][0]["max"] == 20.0
+    vector = data(numpy.array([True, False]), header=True)
+    assert vector["shape"] == [2, 1] and vector["data"] == [["True"], ["False"]] and "min" not in vector["columns"][0]
+    assert data(numpy.zeros((0, 2, 3)), header=True)["shape"] == [0, 0]
+
+
+@pytest.mark.skipif(importlib.util.find_spec("pandas") is None, reason="pandas is not installed")
+def test_pandas_frames_and_series_show_dtypes_and_index():
+    import pandas  # noqa: PLC0415
+
+    frame = pandas.DataFrame({"a": [1.5, None, 3.0], "b": ["x", "y", "z"]}, index=["p", "q", "r"])
+    answer = data(frame, header=True, rows=[1, 5])
+    assert [(column["name"], column["dtype"], column["kind"]) for column in answer["columns"]] == [
+        ("a", "float64", "f"), ("b", "object", "O")]
+    assert answer["columns"][0]["min"] == 1.5 and answer["columns"][0]["max"] == 3.0
+    assert answer["index"] == ["q", "r"] and answer["data"] == [["nan", "y"], [3.0, "z"]]
+    series = data(frame["a"].rename(None), header=True)
+    assert series["kind"] == "Series" and series["columns"][0]["name"] == "0" and series["shape"] == [3, 1]

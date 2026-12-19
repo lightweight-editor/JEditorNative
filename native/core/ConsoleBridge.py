@@ -14,6 +14,11 @@ primary prompt is shown exactly when the previous statement has finished.
 - 編輯器寫 `request-<id>.json` = {"id": id, "path": [name, index, ...]}，橋接回 `children-<id>.json`；
   空路徑代表重新送一份摘要 / the editor writes requests, answered by `children-<id>.json`; an empty
   path asks for a fresh snapshot.
+- 資料檢視協定 1 / Data protocol 1: a request with `"kind": "data"` also carries `rows` and `columns`
+  ([start, count]), `slice` (the leading indexes of an array above two dimensions), `header` and
+  `maxChars`; it is answered by `data-<id>.json` with the shape, the column headers when asked and only
+  that window of rows, under value-length, size and time limits (see data_window). The debugger runs the
+  same code through `data_window_json` inside an evaluate request.
 檔案都先寫到暫存名稱再改名，讀的一方永遠看不到寫到一半的檔案。
 Every file is written under a temporary name and renamed, so a reader never sees half a file.
 """
@@ -30,6 +35,7 @@ try:
     sys.path[:] = [entry for entry in sys.path if entry and os.path.normcase(os.path.abspath(entry)) != _here]
     import atexit
     import json
+    import math
     import reprlib
     import threading
     import time
@@ -39,12 +45,15 @@ finally:
     sys.path[:] = _original_path
 
 PROTOCOL = 1
+DATA_PROTOCOL = 1
 CHANNEL_ENV = "JEDITOR_CONSOLE_CHANNEL"
 IPYTHON_ENV = "JEDITOR_CONSOLE_IPYTHON"
 ENABLED_FILE = "enabled"
 SNAPSHOT_PREFIX = "snapshot-"
 CHILDREN_PREFIX = "children-"
 REQUEST_PREFIX = "request-"
+DATA_PREFIX = "data-"
+DATA_KIND = "data"
 JSON_SUFFIX = ".json"
 MAX_VARIABLES = 300
 MAX_CHILDREN = 100
@@ -60,6 +69,22 @@ VALUE_SECONDS = 0.1
 SNAPSHOT_SECONDS = 1.0
 POLL_SECONDS = 0.2
 NEW_REPL_VERSION = (3, 13)
+# 資料檢視的上限：一次最多這麼多列與欄、每格的字數、整份回覆的字數與時間。
+# Data view limits: rows and columns per request, characters per cell, characters and time per answer.
+DATA_PAGE_ROWS = 100
+MAX_DATA_ROWS = 1000
+MAX_DATA_COLUMNS = 200
+MAX_CELL_CHARS = 100
+MIN_DATA_CHARS = 1000
+MAX_DATA_CHARS = 2000000
+MAX_DIMENSIONS = 32
+MAX_PROBE_ROWS = 1000
+MAX_STATS_ITEMS = 100000
+CELL_OVERHEAD = 3
+NUMBER_CHARS = 24
+DATA_SECONDS = 1.0
+EXACT_INTEGER = 2**53
+NUMERIC_KINDS = "iuf"
 SKIPPED = "..."
 TIMED_OUT = "<timed out>"
 BANNER = 'Type "help", "copyright", "credits" or "license" for more information.'
@@ -70,6 +95,7 @@ BANNER = 'Type "help", "copyright", "credits" or "license" for more information.
 _TYPE_NAME = type.__dict__["__name__"]
 _TYPE_MRO = type.__dict__["__mro__"]
 _TYPE_DICT = type.__dict__["__dict__"]
+_TYPE_MODULE = type.__dict__["__module__"]
 _DESCRIPTOR_TYPES = (types.GetSetDescriptorType, types.MemberDescriptorType)
 _CONTAINER_BASES = (dict, list, tuple, set, frozenset)
 _PLAIN_REPRS = frozenset({list, tuple, dict, set, frozenset, str, bytes, bytearray, int})
@@ -341,6 +367,383 @@ def children(namespace, path):
     return {"protocol": PROTOCOL, "path": path, "children": entries, "truncated": truncated}
 
 
+def class_from(module, name):
+    """已載入模組裡的類別；沒載入就是 None。橋接自己絕不匯入 pandas、numpy 或 polars。
+    A class from an already loaded module, None otherwise. The bridge never imports pandas, numpy or polars.
+    """
+    owner = sys.modules.get(module)
+    found = getattr(owner, name, None) if owner is not None else None
+    return found if isinstance(found, type) else None
+
+
+def instance_of(value, module, name):
+    klass = class_from(module, name)
+    return klass is not None and issubclass(type(value), klass)
+
+
+def dtype_kind(dtype):
+    kind = getattr(dtype, "kind", "O")
+    return kind if type(kind) is str and len(kind) == 1 else "O"
+
+
+def int_list(raw, most):
+    return [number for number in raw if type(number) is int and number >= 0][:most] if type(raw) is list else []
+
+
+def finite_range(values):
+    """數值欄最小與最大的有限值，給熱度圖用；沒有有限值時回傳 None。
+    The smallest and largest finite values of a numeric column, for the heat map; None when there are none.
+    """
+    numpy = sys.modules.get("numpy")
+    if numpy is None:
+        return None
+    flat = numpy.asarray(values, dtype="float64").ravel()
+    finite = flat[numpy.isfinite(flat)]
+    return [float(finite.min()), float(finite.max())] if finite.size else None
+
+
+class FrameTable:
+    """pandas DataFrame：只切出要的那一塊，不複製整個表 / Only the requested block is sliced, never the whole frame."""
+
+    kind = "DataFrame"
+
+    def __init__(self, frame):
+        self.frame = frame
+        self.rows, self.cols = len(frame.index), len(frame.columns)
+        self.dims, self.slice = [self.rows, self.cols], []
+
+    def columns(self, positions):
+        dtypes, names = self.frame.dtypes, self.frame.columns
+        return [(names[position], str(dtypes.iloc[position]), dtype_kind(dtypes.iloc[position])) for position in positions]
+
+    def stats(self, position):
+        return finite_range(self.frame.iloc[:, position].to_numpy(dtype="float64", na_value=math.nan))
+
+    def window(self, rows, columns):
+        part = self.frame.iloc[rows.start : rows.stop, columns.start : columns.stop]
+        if not len(columns):
+            return ((label, ()) for label in part.index)
+        labels = part.index
+        return ((labels[offset], cells) for offset, cells in enumerate(part.itertuples(index=False, name=None)))
+
+
+class SeriesTable:
+    """pandas Series：一欄，名稱是 Series 的名稱 / One column named after the series."""
+
+    kind = "Series"
+
+    def __init__(self, series):
+        self.series = series
+        self.rows, self.cols = len(series), 1
+        self.dims, self.slice = [self.rows], []
+
+    def columns(self, positions):
+        name, dtype = self.series.name, self.series.dtype
+        return [(0 if name is None else name, str(dtype), dtype_kind(dtype)) for _ in positions]
+
+    def stats(self, position):
+        return finite_range(self.series.to_numpy(dtype="float64", na_value=math.nan))
+
+    def window(self, rows, columns):
+        part = self.series.iloc[rows.start : rows.stop]
+        labels, width = part.index, len(columns)
+        return ((labels[offset], (item,)[:width]) for offset, item in enumerate(part))
+
+
+def numbered(rows, block):
+    # 不用 zip(strict=)：橋接也要在 3.10 以前的直譯器裡跑 / No zip(strict=): the bridge also runs on
+    # interpreters older than 3.10.
+    return ((rows.start + offset, cells) for offset, cells in enumerate(block))
+
+
+class ArrayTable:
+    """numpy 陣列：一維是一欄，超過二維時由 slice 選出前面各維的索引。
+    A numpy array: one dimension is one column; above two, `slice` picks the index of each leading dimension.
+    """
+
+    kind = "ndarray"
+
+    def __init__(self, array, leading):
+        dims = [int(size) for size in array.shape]
+        self.dims, self.slice, self.array = dims, [], None
+        if len(dims) > 2:
+            if len(dims) > MAX_DIMENSIONS or 0 in dims[:-2]:
+                self.rows = self.cols = 0
+                return
+            wanted = (leading + [0] * len(dims))[: len(dims) - 2]
+            self.slice = [min(wanted[axis], dims[axis] - 1) for axis in range(len(wanted))]
+            array = array[tuple(self.slice)]
+        elif len(dims) < 2:
+            array = array.reshape(-1, 1) if dims else array.reshape(1, 1)
+        self.array = array
+        self.rows, self.cols = (int(size) for size in array.shape)
+
+    def columns(self, positions):
+        if self.array is None:
+            return []
+        dtype = self.array.dtype
+        return [(position, str(dtype), dtype_kind(dtype)) for position in positions]
+
+    def stats(self, position):
+        return finite_range(self.array[:, position])
+
+    def window(self, rows, columns):
+        if self.array is None:
+            return iter(())
+        block = self.array[rows.start : rows.stop, columns.start : columns.stop]
+        # 日期的 tolist 會變成奈秒整數，先轉成文字 / tolist turns dates into nanosecond integers: text first.
+        if dtype_kind(block.dtype) in "Mm":
+            block = block.astype(str)
+        return numbered(rows, block.tolist())
+
+
+def polars_kind(dtype):
+    try:
+        if dtype.is_float():
+            return "f"
+        if dtype.is_integer():
+            return "i"
+    except Exception:
+        return "O"
+    return "O"
+
+
+class PolarsTable:
+    """polars DataFrame；索引就是列號 / A polars DataFrame, indexed by row number."""
+
+    kind = "polars"
+
+    def __init__(self, frame):
+        self.frame = frame
+        self.rows, self.cols = int(frame.height), int(frame.width)
+        self.dims, self.slice = [self.rows, self.cols], []
+
+    def columns(self, positions):
+        names, dtypes = self.frame.columns, self.frame.dtypes
+        return [(names[position], str(dtypes[position]), polars_kind(dtypes[position])) for position in positions]
+
+    def stats(self, position):
+        return finite_range(self.frame.to_series(position).to_numpy())
+
+    def window(self, rows, columns):
+        names = self.frame.columns[columns.start : columns.stop]
+        if not names:
+            return ((row, ()) for row in rows)
+        return numbered(rows, self.frame.slice(rows.start, len(rows)).select(names).rows())
+
+
+LIST_DTYPES = {"b": "bool", "i": "int", "f": "float", "U": "str"}
+
+
+def python_kind(value):
+    return {bool: "b", int: "i", float: "f", str: "U"}.get(type(value), "O")
+
+
+class ListTable:
+    """串列或元組：元素是串列或元組時是一列，否則是只有一格的列；只經過內建型別自己的方法。
+    A list or tuple: an element that is a list or tuple is a row, anything else a one-cell row; only the
+    built-in types' own methods are used.
+    """
+
+    kind = "list"
+
+    def __init__(self, items, base):
+        self.items, self.base = items, base
+        self.rows = base.__len__(items)
+        probe = range(min(self.rows, MAX_PROBE_ROWS))
+        self.cols = max((self.width(self.item(row)) for row in probe), default=0)
+        self.dims, self.slice = [self.rows, self.cols], []
+
+    def item(self, row):
+        return self.base.__getitem__(self.items, row)
+
+    @staticmethod
+    def width(item):
+        base = container_base(type(item))
+        return base.__len__(item) if base in (list, tuple) else 1
+
+    @staticmethod
+    def part(item, columns):
+        base = container_base(type(item))
+        if base in (list, tuple):
+            return base.__getitem__(item, slice(columns.start, columns.stop))
+        return (item,)[columns.start : columns.stop]
+
+    def columns(self, positions):
+        probe = [self.part(self.item(row), positions) for row in range(min(self.rows, MAX_PROBE_ROWS))]
+        result = []
+        for offset, position in enumerate(positions):
+            kinds = {python_kind(cells[offset]) for cells in probe if offset < len(cells) and cells[offset] is not None}
+            kind = next(iter(kinds)) if len(kinds) == 1 else "f" if kinds and kinds <= {"i", "f"} else "O"
+            result.append((position, LIST_DTYPES.get(kind, "object"), kind))
+        return result
+
+    def stats(self, position):
+        numbers = []
+        for row in range(min(self.rows, MAX_STATS_ITEMS)):
+            cells = self.part(self.item(row), range(position, position + 1))
+            if cells and type(cells[0]) in (int, float):
+                try:
+                    number = float(cells[0])
+                except OverflowError:
+                    continue
+                if math.isfinite(number):
+                    numbers.append(number)
+        return [min(numbers), max(numbers)] if numbers else None
+
+    def window(self, rows, columns):
+        return ((row, self.part(self.item(row), columns)) for row in rows)
+
+
+def table_of(value, leading):
+    if instance_of(value, "pandas", "DataFrame"):
+        return FrameTable(value)
+    if instance_of(value, "pandas", "Series"):
+        return SeriesTable(value)
+    if instance_of(value, "numpy", "ndarray"):
+        return ArrayTable(value, leading)
+    if instance_of(value, "polars", "DataFrame"):
+        return PolarsTable(value)
+    base = container_base(type(value))
+    if base in (list, tuple):
+        return ListTable(value, base)
+    raise TypeError("%s cannot be shown as a table" % type_name(value))
+
+
+def plain_text(item):
+    if container_base(type(item)) is not None or type(item) in _PLAIN_REPRS:
+        return safe_repr(item, MAX_CELL_CHARS)
+    text = type(item).__str__(item)
+    return clip(text, MAX_CELL_CHARS) if type(text) is str else "<%s object>" % type_name(item)
+
+
+def plain_guard(function):
+    """除錯器裡不能用 sys.settrace（除錯器自己在用），只攔例外 / In the debugger sys.settrace belongs to the
+    debugger, so only exceptions are caught.
+    """
+    try:
+        return function()
+    except Exception as error:
+        return "<%s>" % type_name(error)
+
+
+class CellWriter:
+    """一格的 JSON 值：有限的數字照原樣，其他都是截短的文字；使用者的 __str__ 經過 guard。
+    One cell as JSON: finite numbers as they are, anything else as clipped text; user __str__ goes through guard.
+    """
+
+    def __init__(self, guard, budget):
+        self.guard = guard
+        self.budget = budget
+        self.generic = class_from("numpy", "generic")
+
+    def value(self, item):
+        kind = type(item)
+        if self.generic is not None and issubclass(kind, self.generic):
+            if dtype_kind(item.dtype) not in "biuf":
+                return clip(str(item), MAX_CELL_CHARS)
+            item = item.item()
+            kind = type(item)
+        if kind is bool or item is None:
+            return str(item)
+        if kind is int:
+            return item if -EXACT_INTEGER <= item <= EXACT_INTEGER else safe_repr(item, MAX_CELL_CHARS)
+        if kind is float:
+            return item if math.isfinite(item) else repr(item)
+        if kind is str:
+            return clip(item, MAX_CELL_CHARS)
+        return self.guard(lambda: plain_text(item))
+
+    def text(self, item):
+        value = self.value(item)
+        return value if type(value) is str else str(value)
+
+
+def cell_size(value):
+    return (len(value) if type(value) is str else NUMBER_CHARS) + CELL_OVERHEAD
+
+
+def window_range(raw, total, limit, default):
+    values = int_list(raw, 2)
+    start = min(values[0], total) if values else 0
+    count = values[1] if len(values) == 2 else default
+    return range(start, start + max(0, min(count, limit, total - start)))
+
+
+def column_entries(table, columns, writer):
+    entries = []
+    for offset, (name, dtype, kind) in enumerate(table.columns(columns)):
+        position = columns[offset]
+        entry = {"name": clip(writer.text(name), MAX_NAME_CHARS), "dtype": clip(dtype, MAX_TYPE_CHARS), "kind": kind}
+        # 熱度圖的範圍看整欄；pandas 與 numpy 的程式碼有界，不必逐行追蹤 / The heat map's range covers the
+        # whole column; pandas and numpy code is bounded and needs no line tracing.
+        if kind in NUMERIC_KINDS and writer.budget.remaining() > 0:
+            try:
+                found = table.stats(position)
+            except Exception:
+                found = None
+            if found is not None:
+                entry["min"], entry["max"] = found
+        entries.append(entry)
+    return entries
+
+
+def data_rows(table, rows, columns, writer, chars):
+    """視窗裡的列，直到列數、字數或時間用完；至少一列，每次回覆才一定有進展。
+    The window's rows until the rows, characters or time run out; at least one row, so every answer makes progress.
+    """
+    labels, data, used = [], [], 0
+    for label, items in table.window(rows, columns):
+        cells = [writer.value(item) for item in items]
+        text = clip(writer.text(label), MAX_NAME_CHARS)
+        size = sum(cell_size(cell) for cell in cells) + cell_size(text)
+        if data and (used + size > chars or writer.budget.remaining() <= 0):
+            break
+        used += size
+        labels.append(text)
+        data.append(cells)
+    return labels, data
+
+
+def data_window(value, request, guard, budget):
+    """表格資料的一個視窗：形狀、要求時附上欄位標題，以及 rows × columns 那一塊。
+    One window of tabular data: the shape, the column headers when asked, and the rows × columns block.
+    """
+    table = table_of(value, int_list(request.get("slice"), MAX_DIMENSIONS))
+    rows = window_range(request.get("rows"), table.rows, MAX_DATA_ROWS, DATA_PAGE_ROWS)
+    columns = window_range(request.get("columns"), table.cols, MAX_DATA_COLUMNS, MAX_DATA_COLUMNS)
+    writer = CellWriter(guard, budget)
+    payload = {"protocol": DATA_PROTOCOL, "kind": table.kind, "type": type_name(value), "shape": [table.rows, table.cols],
+               "dims": table.dims, "slice": table.slice, "rowStart": rows.start, "columnStart": columns.start}
+    if request.get("header") is True:
+        payload["columns"] = column_entries(table, columns, writer)
+    raw_chars = request.get("maxChars")
+    chars = min(max(raw_chars, MIN_DATA_CHARS), MAX_DATA_CHARS) if type(raw_chars) is int else MAX_DATA_CHARS
+    chars -= len(compact_json(payload))
+    payload["index"], payload["data"] = data_rows(table, rows, columns, writer, chars)
+    return payload
+
+
+def data_error(error):
+    return {"protocol": DATA_PROTOCOL, "error": clip("%s: %s" % (type_name(error), error), MAX_VALUE_CHARS)}
+
+
+def compact_json(payload):
+    return json.dumps(payload, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+
+
+def data_window_json(value, request_text):
+    """除錯器的入口：在 evaluate 裡呼叫，回傳 JSON 文字。只靠時間預算，因為 sys.settrace 屬於除錯器。
+    The debugger's entry, called inside an evaluate request; it returns JSON text. Only the time budget
+    applies, because sys.settrace belongs to the debugger.
+    """
+    try:
+        request = json.loads(request_text) if type(request_text) is str else None
+        return compact_json(data_window(value, request if type(request) is dict else {}, plain_guard, Budget(DATA_SECONDS)))
+    except Exception as error:
+        return compact_json(data_error(error))
+
+
 def parse_request_name(name):
     if not (name.startswith(REQUEST_PREFIX) and name.endswith(JSON_SUFFIX)):
         return None
@@ -364,9 +767,12 @@ class Channel:
         return os.path.exists(self.path(ENABLED_FILE))
 
     def write(self, name, payload):
+        self.write_text(name, json.dumps(payload, ensure_ascii=True, separators=(",", ":")))
+
+    def write_text(self, name, text):
         temporary = self.path("." + name + ".tmp")
         with open(temporary, "w", encoding="ascii") as stream:
-            json.dump(payload, stream, ensure_ascii=True, separators=(",", ":"))
+            stream.write(text)
         os.replace(temporary, self.path(name))
 
     def remove(self, name):
@@ -395,9 +801,8 @@ class Channel:
                 data = json.loads(raw.decode("utf-8")) if len(raw) <= MAX_REQUEST_BYTES else None
             except ValueError:
                 data = None
-            request_path = data.get("path") if type(data) is dict else None
-            if type(request_path) is list:
-                result.append((number, request_path))
+            if type(data) is dict and type(data.get("path")) is list:
+                result.append((number, data))
         return result
 
 
@@ -444,7 +849,11 @@ class Bridge:
         except Exception:
             return
 
-    def answer(self, number, path):
+    def answer(self, number, request):
+        path = request["path"]
+        if request.get("kind") == DATA_KIND:
+            self.answer_data(number, request)
+            return
         if not path:
             self.publish()
             return
@@ -460,6 +869,26 @@ class Bridge:
         payload["id"] = number
         self.channel.write("%s%d%s" % (CHILDREN_PREFIX, number, JSON_SUFFIX), payload)
 
+    def answer_data(self, number, request):
+        """一個資料檢視視窗；使用者的 __str__ 與整份回覆都有時間上限 / One data view window; user __str__
+        and the whole answer are both time-limited.
+        """
+        with self.lock:
+            self.busy = True
+            try:
+                budget = Budget(DATA_SECONDS)
+                value = resolve(self.namespace(), request["path"])
+                payload = data_window(value, request, lambda function: guarded(function, budget, TIMED_OUT), budget)
+                payload["id"] = number
+                text = compact_json(payload)
+            except (Exception, Deadline) as error:
+                payload = data_error(error)
+                payload["id"] = number
+                text = compact_json(payload)
+            finally:
+                self.busy = False
+        self.channel.write_text("%s%d%s" % (DATA_PREFIX, number, JSON_SUFFIX), text)
+
     def serve(self):
         """背景執行緒：通道資料夾還在就定時看有沒有要求 / Background thread: poll for requests while the channel exists."""
         main = threading.main_thread().ident
@@ -474,8 +903,8 @@ class Bridge:
 
     def answer_pending(self):
         try:
-            for number, path in self.channel.requests():
-                self.answer(number, path)
+            for number, request in self.channel.requests():
+                self.answer(number, request)
         except Exception:
             # 通道被刪或寫不進去：下一輪再試，執行緒不能因此結束 / The channel vanished or refused a write: try
             # again next round; the thread must not end over it.

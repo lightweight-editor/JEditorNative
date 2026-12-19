@@ -1,11 +1,15 @@
 #pragma once
 
 #include "core/ConsoleVariables.h"
+#include "core/DataView.h"
 
+#include <QHash>
+#include <QPointer>
 #include <QProcessEnvironment>
 #include <QString>
 #include <QWidget>
 
+#include <functional>
 #include <memory>
 
 class QAction;
@@ -40,14 +44,32 @@ public:
     bool variablesShown() const;
     /// 通道資料夾；沒有通道時是空字串 / The channel folder, empty without a channel.
     QString channelFolder() const;
+    /// 在資料檢視裡開啟一個變數 / Open a variable in the Data View.
+    void openDataView(const ConsoleVariablePath& path, const QString& title);
+    /// 向橋接要一個資料視窗；回覆在 context 還在時交給 handler。
+    /// Ask the bridge for a data window; the answer goes to handler while context still exists.
+    void requestData(const ConsoleVariablePath& path, const DataRequest& request, QObject* context,
+                     std::function<void(const DataWindow&)> handler);
+
+signals:
+    /// 一個敘述跑完、新的摘要到了：開著的資料檢視重新載入 / A statement finished and a new snapshot arrived:
+    /// open Data View tabs reload.
+    void snapshotArrived();
 
 private:
+    struct PendingData {
+        QPointer<QObject> context;
+        std::function<void(const DataWindow&)> handler;
+    };
+
     QWidget* createToolBar();
     bool prepareChannel();
     void writeEnabledFlag(bool enabled);
     qint64 sendRequest(const ConsoleVariablePath& path);
     void readChannel();
     void applyUpdate(const ConsoleChannelUpdate& update);
+    void applyData(const QList<DataWindow>& answers);
+    void failPendingData(const QString& message);
 
     TerminalWidget* terminal_;
     ConsoleVariablesPanel* variables_;
@@ -57,6 +79,7 @@ private:
     std::unique_ptr<QTemporaryDir> channel_;
     qint64 lastSequence_ = 0;
     qint64 nextRequest_ = 1;
+    QHash<qint64, PendingData> dataPending_;
     bool reading_ = false;
     bool readAgain_ = false;
 };

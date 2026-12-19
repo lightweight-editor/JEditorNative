@@ -70,6 +70,7 @@ add_library(jeditor_core STATIC
     core/LocalHistory.cpp
     core/ConsoleInput.cpp
     core/ConsoleVariables.cpp
+    core/DataView.cpp
     core/console.qrc
     core/ConsoleProcess.cpp
     core/ProcessList.cpp
@@ -230,6 +231,7 @@ add_library(jeditor_ui STATIC
     ui/TerminalPanel.cpp
     ui/PythonConsolePage.cpp
     ui/ConsoleVariablesPanel.cpp
+    ui/DataViewPanel.cpp
     ui/LspManager.cpp
     ui/EditorGit.cpp
     ui/CompareDialog.cpp

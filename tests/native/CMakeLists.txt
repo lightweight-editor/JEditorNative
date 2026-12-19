@@ -237,6 +237,13 @@ set_tests_properties(test_console_variables PROPERTIES
     TIMEOUT 120
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+# 資料檢視：協定、格式、分頁載入的表格，以及主控台與除錯器運算式的資料視窗 / The Data View: protocol, formats,
+# the paged table, and data windows from the console and the debugger expression.
+jeditor_add_test(test_data_view jeditor_ui)
+set_tests_properties(test_data_view PROPERTIES
+    TIMEOUT 120
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_tools_integration jeditor_ui)
 set_tests_properties(test_tools_integration PROPERTIES
     TIMEOUT 180

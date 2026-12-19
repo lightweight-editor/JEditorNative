@@ -2,6 +2,7 @@
 
 #include "core/Settings.h"
 #include "ui/ConsoleVariablesPanel.h"
+#include "ui/DataViewPanel.h"
 #include "ui/TerminalWidget.h"
 #include "ui/UiMetrics.h"
 
@@ -38,6 +39,13 @@ bool writeFile(const QString& path, const QByteArray& data) {
     return file.open(QIODevice::WriteOnly) && file.write(data) == data.size() && file.commit();
 }
 
+/// 一輪讀到的東西：變數摘要與展開回覆，加上資料檢視的回覆 / One round of reading: snapshots and expansions,
+/// plus Data View answers.
+struct ChannelRead {
+    ConsoleChannelUpdate update;
+    QList<DataWindow> data;
+};
+
 }  // namespace
 
 PythonConsolePage::PythonConsolePage(QWidget* parent)
@@ -61,7 +69,11 @@ PythonConsolePage::PythonConsolePage(QWidget* parent)
     variables_->setRequester([this](const ConsoleVariablePath& path) { return sendRequest(path); });
     variables_->setVisible(showVariables_->isChecked());
     connect(watcher_, &QFileSystemWatcher::directoryChanged, this, &PythonConsolePage::readChannel);
-    connect(terminal_, &TerminalWidget::finished, this, [this] { variables_->clear(); });
+    connect(terminal_, &TerminalWidget::finished, this, [this] {
+        variables_->clear();
+        failPendingData(tr("The Python Console has ended"));
+    });
+    connect(variables_, &ConsoleVariablesPanel::viewDataRequested, this, &PythonConsolePage::openDataView);
 }
 
 PythonConsolePage::~PythonConsolePage() {
@@ -183,16 +195,22 @@ void PythonConsolePage::readChannel() {
         return;
     }
     reading_ = true;
-    auto* watcher = new QFutureWatcher<ConsoleChannelUpdate>(this);
+    auto* watcher = new QFutureWatcher<ChannelRead>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
         watcher->deleteLater();
         reading_ = false;
-        applyUpdate(watcher->result());
+        const ChannelRead read = watcher->result();
+        applyUpdate(read.update);
+        applyData(read.data);
         if (std::exchange(readAgain_, false)) {
             readChannel();
         }
     });
-    watcher->setFuture(QtConcurrent::run(&readConsoleChannel, channel_->path(), lastSequence_));
+    const QString folder = channel_->path();
+    const qint64 lastSequence = lastSequence_;
+    watcher->setFuture(QtConcurrent::run([folder, lastSequence] {
+        return ChannelRead{readConsoleChannel(folder, lastSequence), readDataAnswers(folder)};
+    }));
 }
 
 void PythonConsolePage::applyUpdate(const ConsoleChannelUpdate& update) {
@@ -204,6 +222,60 @@ void PythonConsolePage::applyUpdate(const ConsoleChannelUpdate& update) {
     }
     for (const ConsoleChildren& children : update.children) {
         variables_->showChildren(children);
+    }
+    if (update.snapshot) {
+        emit snapshotArrived();
+    }
+}
+
+void PythonConsolePage::openDataView(const ConsoleVariablePath& path, const QString& title) {
+    const QPointer<PythonConsolePage> page(this);
+    DataViewPage::Source source;
+    source.title = title;
+    source.owner = this;
+    source.columnLimit = data_view::kConsoleColumns;
+    source.fetch = [page, path](const DataRequest& request, QObject* context, DataViewPage::Handler handler) {
+        if (page == nullptr) {
+            handler(dataErrorWindow(tr("The Python Console has ended")));
+            return;
+        }
+        page->requestData(path, request, context, std::move(handler));
+    };
+    DataViewPage* view = DataViewPanel::forWindow(this)->open(source);
+    // 和 PyCharm 一樣，每個敘述跑完都更新 / As in PyCharm, the view updates after every statement.
+    view->addSourceConnection(connect(this, &PythonConsolePage::snapshotArrived, view, &DataViewPage::reload));
+}
+
+void PythonConsolePage::requestData(const ConsoleVariablePath& path, const DataRequest& request, QObject* context,
+                                    std::function<void(const DataWindow&)> handler) {
+    if (!channel_ || terminal_ == nullptr || !terminal_->isRunning()) {
+        handler(dataErrorWindow(tr("The Python Console is not running")));
+        return;
+    }
+    const qint64 id = nextRequest_++;
+    const QString file = QDir(channel_->path()).filePath(consoleRequestFileName(id));
+    if (!writeFile(file, consoleDataRequest(id, path, request))) {
+        handler(dataErrorWindow(tr("Could not ask the Python Console for the data")));
+        return;
+    }
+    dataPending_.insert(id, PendingData{QPointer<QObject>(context), std::move(handler)});
+}
+
+void PythonConsolePage::applyData(const QList<DataWindow>& answers) {
+    for (const DataWindow& window : answers) {
+        const PendingData pending = dataPending_.take(window.id);
+        if (pending.context != nullptr && pending.handler) {
+            pending.handler(window);
+        }
+    }
+}
+
+void PythonConsolePage::failPendingData(const QString& message) {
+    const QHash<qint64, PendingData> pending = std::exchange(dataPending_, {});
+    for (const PendingData& entry : pending) {
+        if (entry.context != nullptr && entry.handler) {
+            entry.handler(dataErrorWindow(message));
+        }
     }
 }
 

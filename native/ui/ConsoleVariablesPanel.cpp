@@ -1,8 +1,11 @@
 #include "ui/ConsoleVariablesPanel.h"
 
+#include "ui/DataViewPanel.h"
 #include "ui/UiMetrics.h"
 
 #include <QHeaderView>
+#include <QMenu>
+#include <QMouseEvent>
 #include <QScrollBar>
 #include <QTreeWidget>
 #include <QVBoxLayout>
@@ -16,6 +19,7 @@ constexpr int kNameRole = Qt::UserRole + 1;
 constexpr int kIndexRole = Qt::UserRole + 2;
 constexpr int kPlaceholderRole = Qt::UserRole + 3;
 constexpr int kRequestedRole = Qt::UserRole + 4;
+constexpr int kTypeRole = Qt::UserRole + 5;
 constexpr int kNameWidth = 120;
 constexpr int kTypeWidth = 90;
 // 名稱可以是任何字串（globals()["a/b"] = 1），所以用控制字元分隔路徑 / A name may be any string
@@ -42,6 +46,49 @@ ConsoleVariablesPanel::ConsoleVariablesPanel(QWidget* parent) : QWidget(parent),
     layout->addWidget(tree_);
     connect(tree_, &QTreeWidget::itemExpanded, this, &ConsoleVariablesPanel::onExpanded);
     connect(tree_, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem* item) { expanded_.remove(pathKey(pathOf(item))); });
+    tree_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tree_, &QWidget::customContextMenuRequested, this, &ConsoleVariablesPanel::showMenu);
+    tree_->viewport()->installEventFilter(this);
+}
+
+bool ConsoleVariablesPanel::eventFilter(QObject* watched, QEvent* event) {
+    // 雙擊表格型別打開資料檢視（PyCharm 的做法），而不是展開它的屬性 / Double-clicking a tabular value opens the
+    // Data View, as in PyCharm, instead of expanding its attributes.
+    if (watched == tree_->viewport() && event->type() == QEvent::MouseButtonDblClick) {
+        QTreeWidgetItem* item = tree_->itemAt(static_cast<QMouseEvent*>(event)->position().toPoint());
+        if (item != nullptr && !dataViewText(item).isEmpty()) {
+            emit viewDataRequested(pathOf(item), titleOf(item));
+            return true;
+        }
+    }
+    return QWidget::eventFilter(watched, event);
+}
+
+void ConsoleVariablesPanel::showMenu(const QPoint& position) {
+    QTreeWidgetItem* item = tree_->itemAt(position);
+    const QString text = item != nullptr ? dataViewText(item) : QString();
+    if (text.isEmpty()) {
+        return;
+    }
+    auto* menu = new QMenu(tree_);
+    connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
+    const ConsoleVariablePath path = pathOf(item);
+    const QString title = titleOf(item);
+    menu->addAction(text, this, [this, path, title] { emit viewDataRequested(path, title); });
+    menu->popup(tree_->viewport()->mapToGlobal(position));
+}
+
+QString ConsoleVariablesPanel::dataViewText(const QTreeWidgetItem* item) {
+    const QVariant type = item->data(kNameColumn, kTypeRole);
+    return type.isValid() ? DataViewPanel::actionText(type.toString(), item->text(kValueColumn)) : QString();
+}
+
+QString ConsoleVariablesPanel::titleOf(const QTreeWidgetItem* item) {
+    QStringList names;
+    for (const QTreeWidgetItem* current = item; current != nullptr; current = current->parent()) {
+        names.prepend(current->text(kNameColumn));
+    }
+    return names.join(QStringLiteral(" › "));
 }
 
 void ConsoleVariablesPanel::setRequester(Requester requester) {
@@ -106,6 +153,7 @@ QTreeWidgetItem* ConsoleVariablesPanel::addRow(QTreeWidgetItem* parent, const Co
     item->setText(kValueColumn, variable.value);
     item->setToolTip(kNameColumn, variable.name);
     item->setToolTip(kValueColumn, variable.value);
+    item->setData(kNameColumn, kTypeRole, variable.type);
     if (parent == nullptr) {
         item->setData(kNameColumn, kNameRole, variable.name);
     } else {

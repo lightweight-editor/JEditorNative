@@ -1,6 +1,8 @@
 #include "ui/DebugPanel.h"
 
+#include "core/DataView.h"
 #include "core/FileIndex.h"
+#include "ui/DataViewPanel.h"
 #include "ui/Theme.h"
 #include "ui/UiMetrics.h"
 
@@ -262,10 +264,44 @@ void DebugPanel::showVariableMenu(const QPoint& position) {
     auto* set = menu->addAction(tr("Set Value…") + QStringLiteral("\tF2"), this, [this, index] { setVariableValue(index); });
     set->setEnabled(!index.data(kReadOnlyRole).toBool());
     menu->addAction(tr("Add to Watches"), this, [this, index] { addWatch(index.data(kExpressionRole).toString()); });
+    const QString dataView = DataViewPanel::actionText(index.sibling(index.row(), kTypeColumn).data().toString(),
+                                                       index.sibling(index.row(), kValueColumn).data().toString());
+    if (!dataView.isEmpty() && session_->isPaused() && !session_->isJavaScript()) {
+        menu->addAction(dataView, this, [this, index] {
+            if (index.isValid()) {
+                openDataView(index.data(kExpressionRole).toString(), index.data().toString());
+            }
+        });
+    }
     auto* jump = menu->addAction(tr("Jump to Type Source") + QStringLiteral("\tShift+F4"), this,
                                  [this, index] { jumpToTypeSource(index); });
     jump->setEnabled(!index.sibling(index.row(), kTypeColumn).data().toString().isEmpty());
     menu->popup(variables_->viewport()->mapToGlobal(position));
+}
+
+void DebugPanel::openDataView(const QString& expression, const QString& title) {
+    const QPointer<DebugSession> session(session_);
+    DataViewPage::Source source;
+    source.title = title;
+    source.owner = this;
+    source.columnLimit = data_view::kDebuggerColumns;
+    source.maxChars = data_view::kDebuggerChars;
+    // 每頁都在目前的框架裡求值一次，什麼都不留在除錯對象裡 / Every page is one evaluation in the current frame,
+    // leaving nothing behind in the debuggee.
+    source.fetch = [session, expression](const DataRequest& request, QObject* context, DataViewPage::Handler handler) {
+        if (session == nullptr || !session->isPaused()) {
+            handler(dataErrorWindow(tr("The data can be viewed only while the debugger is paused")));
+            return;
+        }
+        session->evaluate(debuggerDataExpression(expression, request), context, [handler](bool ok, const QString& result) {
+            const std::optional<DataWindow> window = ok ? parseDebuggerDataResult(result) : std::nullopt;
+            handler(window ? *window : dataErrorWindow(ok ? tr("The debugger returned an unexpected result") : result));
+        });
+    };
+    DataViewPage* view = DataViewPanel::forWindow(this)->open(source);
+    // 每次停下來（逐步執行、換框架）都重新載入，和 PyCharm 一樣 / Reload at every stop (a step, another frame), as
+    // PyCharm does.
+    view->addSourceConnection(connect(session_, &DebugSession::scopesChanged, view, &DataViewPage::reload));
 }
 
 void DebugPanel::setVariableValue(const QPersistentModelIndex& index) {

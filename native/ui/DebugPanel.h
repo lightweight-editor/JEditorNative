@@ -61,6 +61,9 @@ private:
     void newWatch();
     void showWatchMenu(const QPoint& position);
     void showVariableMenu(const QPoint& position);
+    /// 在資料檢視裡開啟這個運算式的值（每頁一個 evaluate 請求）/ Open this expression's value in the Data View
+    /// (one evaluate request per page).
+    void openDataView(const QString& expression, const QString& title);
     void setVariableValue(const QPersistentModelIndex& index);
     void jumpToTypeSource(const QPersistentModelIndex& index);
     void showTypeMatches(const QList<ProjectSymbol>& matches);

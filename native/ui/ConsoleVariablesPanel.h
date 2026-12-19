@@ -36,7 +36,19 @@ public:
     void clear();
     QTreeWidget* tree() const { return tree_; }
 
+signals:
+    /// 使用者要用資料檢視看這個變數（右鍵選單或雙擊表格型別）/ The user asked to open this variable in the Data
+    /// View (from the context menu, or by double-clicking a tabular type).
+    void viewDataRequested(const je::ConsoleVariablePath& path, const QString& title);
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
+    void showMenu(const QPoint& position);
+    /// 能用資料檢視開啟時的動作文字，否則是空字串 / The Data View action text, empty when the row cannot open there.
+    static QString dataViewText(const QTreeWidgetItem* item);
+    static QString titleOf(const QTreeWidgetItem* item);
     QTreeWidgetItem* addRow(QTreeWidgetItem* parent, const ConsoleVariable& variable, int index);
     void addNote(QTreeWidgetItem* parent, const QString& text);
     void onExpanded(QTreeWidgetItem* item);
