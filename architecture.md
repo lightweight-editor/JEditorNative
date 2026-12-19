@@ -216,6 +216,17 @@ helpers lose `.exe` and are found beside the module with `dladdr`, and batch-fil
 tidies separators. Items may be gathered from another top-level menu (comments and live templates into Code).
 `test_menu_layout` fails when any menu level has more than 20 items. Find Action and the keymap walk submenus.
 
+**More PyCharm tools.** Pinned tabs and a bounded reopen stack (`core/ClosedTabs`) live in `MainWindowTabs.cpp`;
+focus modes (Distraction Free, Presentation, Zen, Full Screen) snapshot and restore the layout in
+`MainWindowViewModes.cpp` and are never saved. Merge conflicts use a pure three-way merge (`core/MergeConflicts`) behind
+`ConflictsDialog` and the three-pane `MergeDialog`, with git work on the write lane. Before-launch tasks
+(`core/BeforeLaunch`) chain other configurations and shell-free commands asynchronously before every launch path.
+Shelves (`core/GitShelf`) are named patches outside the repository, verified to reverse-apply before files are
+reverted; Recent Changes groups Local History events. The Python Console runs Python's own REPL through
+`ConsoleBridge.py`, which writes variable snapshots to files in a private temporary folder (never the terminal
+stream) with repr limits and a time budget. Python Packages queries PyPI's JSON API through curl (`core/PythonPackages`,
+`PyPiClient`, at most four lookups at a time) and installs through the user's pip / uv choice.
+
 **Tool choices and responsiveness.** New Project and Create .venv share `newProject/environmentTool`
 (automatic, venv, uv, virtualenv, conda/mamba; programs found on a worker, conda's version from the base
 interpreter); `Interpreter` also treats an environment root holding `python.exe` as a conda env (PATH gains

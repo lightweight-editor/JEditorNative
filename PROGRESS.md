@@ -54,7 +54,8 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   編輯器（終端機、語言伺服器、Code With Me 與 Windows 互通）。
 - **#35** 2026-12-19 介面與 PyCharm 功能：重整後的選單（子選單是否好找、各語言名稱）、釘選分頁與重新開啟關閉的分頁、與剪貼簿比較、
   無干擾／簡報／禪／全螢幕模式在真的螢幕與多螢幕上的效果、對真的合併衝突使用三欄合併視窗、執行前工作串接另一個組態與外部指令；
-  macOS 上補全彈窗的按鍵（offscreen 測不到）與清單按 Return 開啟。
+  macOS 上補全彈窗的按鍵（offscreen 測不到）與清單按 Return 開啟；Python 主控台變數窗格與 IPython、Python Packages
+  工具視窗連到真的 PyPI、擱置與取回、最近的變更。
 
 ## 待辦
 
@@ -63,7 +64,7 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 - **#12** macOS 的建置與 Linux 的封裝版本：Linux（x64、ARM64）已能從原始碼建置並在 CI 測試，但還沒有發佈封裝好的版本，
   也還沒有 `.desktop` 檔（程式的 desktop file name 是 `jeditor-native`）；macOS 尚未處理。
 - **#19** 擁有者已同意使用 QtNetwork 與 QtWebEngine（2026-12-18），WebEngine 已用 aqtinstall 裝進 D:\Qt\6.10.3。
-  自帶 JavaScript 的 Jupyter 元件已由獨立的 JEditorWidgets 完成；IPython 主控台與變數檢視器、系統匣仍待實作。
+  自帶 JavaScript 的 Jupyter 元件已由獨立的 JEditorWidgets 完成，IPython 主控台與變數檢視器也已完成；系統匣仍待實作。
   CI（#5）的工作流程已加上 qtwebengine、qtwebchannel、qtpositioning 模組。
 - **#26** 每種語言只能掛一個第二語言伺服器：同時用 ESLint 與 Tailwind 的專案，HTML／CSS 只會有 Tailwind。
 - **#23** 終端機的滑鼠回報與調整大小時的重新排行。
