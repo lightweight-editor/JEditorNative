@@ -89,6 +89,14 @@ PascalCase, kebab-case, UPPER_SNAKE_CASE), Base64, URL, HTML and JSON escaping, 
   play/pause, a position bar, time, volume and mute. The player is a separate program that starts with the first
   media file, so the editor itself never loads the media libraries.
 
+## Editor tabs
+
+- Right-click a tab and choose **Pin Tab**: pinned tabs stay at the left, come back with the project, and are left
+  open by the tab limit, **Close Other Tabs** and **Close All but Pinned**.
+- **View › Editor Tabs › Reopen Closed Tab** brings back the last closed file at its caret (up to 20 are remembered).
+- **Compare with Clipboard** (editor or tab right-click menu, or **View › Active Editor**) shows the clipboard
+  against the selection, or the whole file when nothing is selected.
+
 ## Bookmarks
 
 | Action | Keys |

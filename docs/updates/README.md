@@ -32,3 +32,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261219-01 | 2026-12-19 | 全專案審查：修正錯誤、介面隨字型縮放、可切換功能的多個選項 | #done #review #ai #ui #perf #python |
 | U-20261219-02 | 2026-12-19 | 匯入設定的程式確認、更多工具選項與審查遺留問題 | #done #security #docker #database #profiler #python #terminal #git #perf |
 | U-20261219-03 | 2026-12-19 | 嵌入式開發板：Raspberry Pi、MicroPython 與 Linux ARM64 建置 | #done #embedded #remote #linux #ci |
+| U-20261219-04 | 2026-12-19 | 選單分層、PyCharm 功能補齊與 macOS 測試 | #done #ui #pycharm #git #run #macos |

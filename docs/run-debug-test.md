@@ -46,6 +46,14 @@ lists every running configuration so you can stop them one by one.
   install it or to use cProfile for this run.
 - Plots from matplotlib appear in the **Plots** tool window.
 
+### Before launch
+
+In **Run › Edit Configurations…**, a configuration's **Before launch** list runs tasks first, in order: **Run
+Another Configuration** (which runs its own tasks too; loops are refused) or **Run External Command** (a program
+with arguments and a working folder, never through a shell). A failed task cancels the launch and **Stop** cancels
+the tasks. Untick **Activate tool window** to keep the Run window from coming forward. PyCharm's before-launch tasks
+are imported with its run configurations.
+
 ## Debug
 
 Debugging uses **debugpy** in the project's interpreter; the editor offers to install it.

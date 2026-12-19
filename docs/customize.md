@@ -34,6 +34,13 @@ Open **Settings** with `Ctrl+Alt+S` (**File › Settings…**). The search box a
   See [Colour schemes](color-schemes.md) for the file format.
 - Fonts, UI scale and zoom: every size follows the UI font. Zoom the IDE with `Alt+Shift+=` / `Alt+Shift+-`.
 
+## Focus modes
+
+**View › Appearance** has **Toggle Distraction Free Mode** (tool windows, toolbars, status bar, tabs and gutter
+hidden, the text centred at the right-margin width), **Toggle Zen Mode** (the same in full screen), **Toggle
+Presentation Mode** (Zen with a large font for showing code) and **Toggle Full Screen**. Choose the same item again
+to return to your exact previous layout; modes are not kept after a restart.
+
 ## Keymap
 
 **Settings › Keymap** lists every action. Select one, press the new shortcut and apply; **Remove Shortcut** unbinds

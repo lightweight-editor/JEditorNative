@@ -38,6 +38,17 @@ separate commits, like in PyCharm. Toggle Amend changes the last commit instead.
 - **Git › Current File › Annotate with Git Blame** shows who last changed each line.
 - **Git › Current File › Show History for Current File** lists the file's commits.
 
+## Merge conflicts
+
+When a merge, rebase, cherry-pick or stash pop stops on conflicts, the Commit tool window shows a **Merge
+Conflicts** group with **Resolve…** (also **Git › Resolve Conflicts…**).
+
+- The Conflicts dialog lists each file with what both sides did; **Accept Yours** or **Accept Theirs** settles
+  whole files (several at once).
+- **Merge…** opens three panes: yours, the editable result and theirs. Non-conflicting changes can be applied all
+  at once; each change has Accept Left, Accept Right, Accept Both and Ignore, and `F7` / `Shift+F7` move between
+  conflicts. **Apply** saves the result and marks the file resolved.
+
 ## Log and branches
 
 **Git Log** (`Alt+9`) draws the commit graph. Right-click a commit to check it out, start a new branch there,
