@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=JEditor Native
+GenericName=Python IDE
+Comment=A lightweight Python IDE
+Comment[zh_TW]=輕量的 Python 整合開發環境
+Comment[zh_CN]=轻量的 Python 集成开发环境
+Exec=JEditorNative %f
+Icon=jeditor-native
+Terminal=false
+StartupNotify=true
+StartupWMClass=JEditorNative
+Categories=Development;IDE;TextEditor;
+MimeType=text/x-python;text/x-python3;text/plain;
+Keywords=Python;Editor;IDE;

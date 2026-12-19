@@ -375,6 +375,33 @@ def copy_qt_libraries() -> None:
     link.symlink_to(Path("jeditor_native") / "lib", target_is_directory=True)
 
 
+# Linux 套件裡的桌面整合檔：(來源, dist 裡的檔名, 是否可執行) / The Linux package's desktop-integration files:
+# (source, name in dist, executable).
+LINUX_DESKTOP_FILES = (
+    (Path("exe") / "jeditor-native.desktop", "jeditor-native.desktop", False),
+    (Path("exe") / "JEditorNative.png", "jeditor-native.png", False),
+    (Path("exe") / "linux" / "install.sh", "install.sh", True),
+    (Path("exe") / "linux" / "uninstall.sh", "uninstall.sh", True),
+)
+
+
+def copy_linux_desktop_files() -> None:
+    """
+    Linux 套件放進桌面項目、圖示與 install.sh／uninstall.sh，讓使用者不用 root 就能裝進應用程式選單。
+    文字檔一律改成 LF：在 Windows 取出的檔案可能是 CRLF，sh 與桌面項目都不接受
+    Put the desktop entry, the icon and install.sh / uninstall.sh into the Linux package, so a user can add it to
+    the application menu without root. Text files are written with LF: a Windows checkout may have CRLF, which
+    neither sh nor a desktop entry accepts.
+    """
+    for source, name, executable in LINUX_DESKTOP_FILES:
+        data = (REPO_ROOT / source).read_bytes()
+        if source.suffix != ".png":
+            data = data.replace(b"\r\n", b"\n")
+        target = DIST_DIR / name
+        target.write_bytes(data)
+        target.chmod(0o755 if executable else 0o644)
+
+
 def copy_stable_abi_dll() -> None:
     """
     C++ 模組用穩定 ABI 建置，連結的是 python3.dll；Nuitka 只帶 python3XX.dll，少了它
@@ -505,12 +532,20 @@ def build(cmake: str, skip_native: bool) -> None:
             subprocess.run([cmake, *step], cwd=REPO_ROOT, check=True)
     environment = dict(os.environ)
     environment["PYTHONPATH"] = os.pathsep.join(filter(None, [str(REPO_ROOT / "src"), environment.get("PYTHONPATH")]))
+    if IS_MACOS:
+        make_macos_icon()
     subprocess.run(nuitka_command(sys.executable), cwd=REPO_ROOT, env=environment, check=True)
+    if IS_MACOS:
+        collect_app_bundle()
+        copy_core_module()
     copy_qt_plugins()
     if IS_WINDOWS:
         copy_stable_abi_dll()
+    elif IS_MACOS:
+        copy_qt_frameworks()
     else:
         copy_qt_libraries()
+        copy_linux_desktop_files()
     copy_python_server()
     for name in package_files():
         shutil.copy2(PACKAGE_DIR / name, DIST_DIR)

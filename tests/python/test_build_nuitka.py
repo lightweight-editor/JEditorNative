@@ -168,3 +168,86 @@ def test_a_package_without_bundled_qt_is_refused(tmp_path: Path, monkeypatch: py
     monkeypatch.setattr(build, "PACKAGE_DIR", tmp_path)
     with pytest.raises(FileNotFoundError, match="JEDITOR_BUNDLE_QT"):
         build.copy_qt_libraries()
+
+
+# Linux 的桌面整合：桌面項目、圖示、install.sh 與 uninstall.sh / Linux desktop integration: the desktop entry, the
+# icon, install.sh and uninstall.sh.
+
+def _linux_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    dist = tmp_path / "package"
+    dist.mkdir()
+    monkeypatch.setattr(build, "DIST_DIR", dist)
+    build.copy_linux_desktop_files()
+    return dist
+
+
+def test_linux_desktop_entry_matches_the_application() -> None:
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.optionxform = str  # type: ignore[assignment,method-assign]
+    parser.read(build.REPO_ROOT / "exe" / "jeditor-native.desktop", encoding="utf-8")
+    entry = parser["Desktop Entry"]
+    assert entry["Type"] == "Application" and entry["Name"] == "JEditor Native"
+    assert entry["Exec"].split()[-1] == "%f" and entry["Icon"] == "jeditor-native"
+    # X11 的 WM_CLASS 類別是應用程式名稱 / X11's WM_CLASS class is the application name.
+    assert entry["StartupWMClass"] == "JEditorNative"
+    assert set(entry["Categories"].rstrip(";").split(";")) >= {"Development", "IDE", "TextEditor"}
+    assert {"text/x-python", "text/plain"} <= set(entry["MimeType"].rstrip(";").split(";"))
+    assert entry["Terminal"] == "false"
+
+
+def test_linux_package_gets_the_desktop_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    dist = _linux_package(tmp_path, monkeypatch)
+    assert sorted(p.name for p in dist.iterdir()) == ["install.sh", "jeditor-native.desktop", "jeditor-native.png",
+                                                     "uninstall.sh"]
+    icon = (dist / "jeditor-native.png").read_bytes()
+    assert icon.startswith(b"\x89PNG\r\n\x1a\n")
+    assert struct.unpack(">II", icon[16:24]) == (256, 256)
+    for script in ("install.sh", "uninstall.sh"):
+        text = (dist / script).read_bytes()
+        assert b"\r" not in text
+        assert text.startswith(b"#!/bin/sh\n") and b"\nset -eu\n" in text
+        if os.name != "nt":
+            assert os.access(dist / script, os.X_OK)
+    assert b"\r" not in (dist / "jeditor-native.desktop").read_bytes()
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no POSIX shell")
+@pytest.mark.parametrize("script", ["install.sh", "uninstall.sh"])
+def test_linux_scripts_parse(script: str) -> None:
+    path = build.REPO_ROOT / "exe" / "linux" / script
+    subprocess.run([shutil.which("sh") or "sh", "-n", path.as_posix()], check=True)
+
+
+def _desktop_quote(path: str) -> str:
+    for old, new in (("\\", "\\\\\\\\"), ('"', '\\"'), ("`", "\\`"), ("$", "\\$"), ("%", "%%")):
+        path = path.replace(old, new)
+    return path
+
+
+@pytest.mark.skipif(os.name == "nt", reason="installs with POSIX symbolic links and execute bits")
+def test_linux_install_and_uninstall_for_the_current_user(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    dist = _linux_package(tmp_path, monkeypatch)
+    (dist / "JEditorNative").write_text("#!/bin/sh\n", encoding="utf-8")
+    (dist / "JEditorNative").chmod(0o755)
+    home = tmp_path / "my home $x"
+    home.mkdir()
+    environment = {**os.environ, "HOME": str(home)}
+    environment.pop("XDG_DATA_HOME", None)
+    target = home / ".local" / "opt" / "jeditor-native"
+    share = home / ".local" / "share"
+
+    subprocess.run(["sh", str(dist / "install.sh")], env=environment, check=True, capture_output=True)
+    # 從安裝好的資料夾再執行一次（更新）不能刪掉自己 / Running it again from the installed folder must not delete it.
+    subprocess.run(["sh", str(target / "install.sh")], env=environment, check=True, capture_output=True)
+    assert (target / "JEditorNative").is_file() and os.access(target / "JEditorNative", os.X_OK)
+    desktop = (share / "applications" / "jeditor-native.desktop").read_text(encoding="utf-8")
+    assert f'Exec="{_desktop_quote(str(target / "JEditorNative"))}" %f\n' in desktop
+    assert "Name=JEditor Native\n" in desktop
+    assert (share / "icons" / "hicolor" / "256x256" / "apps" / "jeditor-native.png").is_file()
+    link = home / ".local" / "bin" / "jeditor-native"
+    assert link.is_symlink() and link.resolve() == (target / "JEditorNative").resolve()
+
+    subprocess.run(["sh", str(target / "uninstall.sh")], env=environment, check=True, capture_output=True)
+    assert not target.exists() and not link.is_symlink()
+    assert not (share / "applications" / "jeditor-native.desktop").exists()
+    assert not (share / "icons" / "hicolor" / "256x256" / "apps" / "jeditor-native.png").exists()

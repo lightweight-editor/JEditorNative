@@ -80,10 +80,23 @@ jobs:
           path: dist/launcher.dist
           retention-days: 14
 
-  # 每次推送到 main 都發佈正式版：標籤是 v<版本>.<執行編號>，附上打包好的編輯器
-  # Every push to main publishes a release tagged v<version>.<run number> with the packaged editor attached.
+  # 推送到 main 時也建置 Linux（x64、ARM64）與 macOS，執行檔一起放進下面的正式版；它們上傳的成品屬於同一次執行，
+  # release 工作下載得到
+  # A push to main also builds Linux (x64, ARM64) and macOS for the release below; the artifacts they upload belong
+  # to this same run, so the release job can download them.
+  linux:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/linux.yml
+
+  macos:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/macos.yml
+
+  # 每次推送到 main 都發佈一個含所有平台的正式版：標籤沿用 v<版本>.<本工作流程的執行編號>，讓標籤持續遞增
+  # Every push to main publishes one release with every platform, tagged v<version>.<this workflow's run number> as
+  # before so tags keep increasing.
   release:
-    needs: build
+    needs: [build, linux, macos]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -92,18 +105,61 @@ jobs:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
-      - name: Download the package
+      - name: Download the Windows package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: JEditorNative-windows-x64
           path: JEditorNative
 
+      - name: Download the Linux x64 executable
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: JEditorNative-linux-x64
+          path: artifacts/linux-x64
+
+      - name: Download the Linux ARM64 executable
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: JEditorNative-linux-arm64
+          path: artifacts/linux-arm64
+
+      - name: Download the macOS application
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: JEditorNative-macos-arm64
+          path: artifacts/macos-arm64
+
+      # Linux 的封存檔重新包成一個 JEditorNative 資料夾，解開時不會散落在目前目錄；-p 與 tar 預設保留執行權限與符號連結
+      # The Linux archives are repacked under one JEditorNative folder so extracting them does not scatter files in
+      # the current directory; -p and tar's defaults keep execute bits and symbolic links.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -eu
           version=$(sed -n 's/^project(JEditorNative VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
           tag="v${version}.${GITHUB_RUN_NUMBER}"
-          archive="JEditorNative-${tag}-windows-x64.zip"
-          (cd JEditorNative && zip -qr "../${archive}" .)
-          gh release create "$tag" "$archive" --target "$GITHUB_SHA" --title "JEditor Native ${tag}" --generate-notes --latest
+          windows="JEditorNative-${tag}-windows-x64.zip"
+          (cd JEditorNative && zip -qr "../${windows}" .)
+          for arch in x64 arm64; do
+            stage="stage-${arch}"
+            mkdir -p "${stage}/JEditorNative"
+            tar -xzpf "artifacts/linux-${arch}/JEditorNative-linux-${arch}.tar.gz" -C "${stage}/JEditorNative"
+            tar -czf "JEditorNative-${tag}-linux-${arch}.tar.gz" -C "${stage}" JEditorNative
+          done
+          macos="JEditorNative-${tag}-macos-arm64.zip"
+          mv "artifacts/macos-arm64/JEditorNative-macos-arm64.zip" "${macos}"
+          cat > notes.md <<EOF
+          | File | Platform |
+          | --- | --- |
+          | \`${windows}\` | Windows 10/11 x64: extract and run \`JEditorNative.exe\` |
+          | \`JEditorNative-${tag}-linux-x64.tar.gz\` | Linux x64 |
+          | \`JEditorNative-${tag}-linux-arm64.tar.gz\` | Linux ARM64 (Raspberry Pi 4/5 with a 64-bit OS) |
+          | \`${macos}\` | macOS on Apple silicon |
+
+          Linux: \`tar -xzf <file>\`, then run \`JEditorNative/install.sh\` to add JEditor Native to the
+          application menu and \`~/.local/bin\` for the current user (no root needed); \`uninstall.sh\` removes it.
+          EOF
+          gh release create "$tag" "$windows" "JEditorNative-${tag}-linux-x64.tar.gz" \
+            "JEditorNative-${tag}-linux-arm64.tar.gz" "$macos" --target "$GITHUB_SHA" \
+            --title "JEditor Native ${tag}" --notes-file notes.md --generate-notes --latest

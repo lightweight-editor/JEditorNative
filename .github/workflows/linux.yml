@@ -1,15 +1,18 @@
 # Linux 建置：x64 與 ARM64（Raspberry Pi 等），以 aqtinstall 安裝 Qt、CMake 建置、CTest、pytest、ruff、Nuitka 打包與
-# 啟動檢查（在 Xvfb 上用真正的 xcb 平台）。暫不從 Linux 發佈正式版。Actions 以 commit SHA 固定。
+# 啟動檢查（在 Xvfb 上用真正的 xcb 平台）。推送到 main 時由 windows.yml 呼叫，執行檔併入同一個正式版；
+# 因此這裡自己的推送觸發只有 dev，main 不會建置兩次。Actions 以 commit SHA 固定。
 # Linux build: x64 and ARM64 (Raspberry Pi and the like) with Qt through aqtinstall, CMake build, CTest, pytest, ruff,
-# Nuitka packaging and the start-up check (the real xcb platform on Xvfb). No release is published from Linux yet.
-# Actions are pinned by commit SHA.
+# Nuitka packaging and the start-up check (the real xcb platform on Xvfb). On a push to main windows.yml calls this
+# workflow and puts the executables into the same release, so its own push trigger is dev only and main is not built
+# twice. Actions are pinned by commit SHA.
 name: Linux
 
 on:
   push:
-    branches: [main, dev]
+    branches: [dev]
   pull_request:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
