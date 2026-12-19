@@ -13,7 +13,12 @@ nav_order: 9
   Windows PowerShell, Command Prompt, Git Bash, WSL) or any command line; the **▾** beside **+** opens one tab with
   another shell.
 - **View › Tool Windows › Python Console** starts an interactive interpreter of the project. Select code in the editor and press
-  `Alt+Shift+E` to send it there.
+  `Alt+Shift+E` to send it there. **Show Variables** on its toolbar lists the console's variables beside it; expand
+  dicts, lists and objects to see their contents (values are shown safely, without running properties). With **Use
+  IPython if available** on, the console starts IPython when the project interpreter has it.
+- **View › Tool Windows › Python Packages** lists the project interpreter's packages, finds a package on PyPI by its
+  exact name, shows its versions and links, checks installed packages for updates, and installs, upgrades or deletes
+  with your pip / uv choice. **Tools › Show Python Bytecode** shows the `dis` output of the current Python editor.
 
 ## Jupyter notebooks
 

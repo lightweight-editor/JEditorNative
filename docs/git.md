@@ -38,6 +38,13 @@ separate commits, like in PyCharm. Toggle Amend changes the last commit instead.
 - **Git › Current File › Annotate with Git Blame** shows who last changed each line.
 - **Git › Current File › Show History for Current File** lists the file's commits.
 
+## Shelf
+
+**Git › Uncommitted Changes › Shelve Changes…** (or **Shelve Changes…** on selected files in the Commit tool window)
+saves the changes as a named shelf outside the repository and reverts those files. The **Shelf** tab of the Commit
+tool window unshelves (applied with a three-way merge when needed; the shelf is removed once applied cleanly, which
+**Options** can turn off), shows the diff, renames or deletes shelves. Unversioned files cannot be shelved.
+
 ## Merge conflicts
 
 When a merge, rebase, cherry-pick or stash pop stops on conflicts, the Commit tool window shows a **Merge
