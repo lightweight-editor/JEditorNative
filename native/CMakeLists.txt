@@ -28,6 +28,7 @@ add_library(jeditor_core STATIC
     core/ClaudeChat.cpp
     core/AssistantBackends.cpp
     core/WorkerPools.cpp
+    core/MicroPython.cpp
     core/SharedText.cpp
     core/AgentTools.cpp
     core/NotebookWidgets.cpp
@@ -322,6 +323,7 @@ add_library(jeditor_ui STATIC
     ui/WidgetHostClient.cpp
     ui/ShareSession.cpp
     ui/AssistantPanel.cpp
+    ui/MicroPythonPanel.cpp
     ui/AiCompletion.cpp
     ui/ToolExport.cpp
     ui/MainWindowToolTabs.cpp
