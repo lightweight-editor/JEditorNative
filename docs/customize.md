@@ -47,6 +47,11 @@ to return to your exact previous layout; modes are not kept after a restart.
 tray**) and system notifications: while the window is in the background you hear when a run or tests finish, a long
 task ends or the debugger pauses, and clicking the notification opens the related tool window.
 
+Inside the editor, events such as Git push, update and fetch, failures, language server crashes and package installs
+show a balloon at the bottom right and stay in **View › Tool Windows › Notifications**; the bell at the end of the
+status bar shows how many are unread. **Settings › Appearance & Behavior › Notifications** chooses **Balloon**, **No
+popup** or **Tool window only** for each group.
+
 ## Keymap
 
 **Settings › Keymap** lists every action. Select one, press the new shortcut and apply; **Remove Shortcut** unbinds

@@ -34,6 +34,13 @@ lists every running configuration so you can stop them one by one.
 | tox | Selected environments, for example `py311,py312` |
 | Sphinx docs | A documentation build into an output folder |
 | Shell script | A script run by an explicit shell such as `pwsh` or `bash` |
+| Django server / manage.py task | `manage.py runserver host:port` with a settings module, or any manage.py command |
+| Flask server / FastAPI | `python -m flask run` or `python -m uvicorn module:app`, with host and port |
+
+The editor detects Django, Flask and FastAPI in the project and offers them first under **+** (and in the Run
+selector when there is no configuration yet). Debugging a server turns its reloader off so breakpoints are hit.
+**Tools › Django › Run manage.py Task…** (`Ctrl+Alt+R`) runs a task such as `migrate` in the Run window. Server
+URLs in the Run window open in the browser, and **Stop** ends the server together with any reloader it started.
 
 **Import** reads the run configurations in the project's `.idea` folder, so PyCharm projects keep theirs.
 

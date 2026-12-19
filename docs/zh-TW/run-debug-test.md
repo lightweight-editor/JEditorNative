@@ -34,6 +34,12 @@ nav_order: 7
 | tox | 選定的環境，例如 `py311,py312` |
 | Sphinx 文件 | 將文件建置到輸出資料夾 |
 | Shell 指令碼 | 由明確指定的 Shell（例如 `pwsh` 或 `bash`）執行的指令碼 |
+| Django 伺服器／manage.py 任務 | 帶設定模組的 `manage.py runserver host:port`，或任何 manage.py 指令 |
+| Flask 伺服器／FastAPI | `python -m flask run` 或 `python -m uvicorn module:app`，可設定主機與連接埠 |
+
+編輯器會偵測專案中的 Django、Flask 與 FastAPI，並在 **+** 選單（還沒有任何組態時也在執行選單）優先列出。偵錯伺服器時會關閉重新載入器，
+讓中斷點能停下來。**工具 › Django › 執行 manage.py 任務…**（`Ctrl+Alt+R`）會在「執行」視窗執行 `migrate` 之類的任務。「執行」視窗中的
+伺服器網址可在瀏覽器開啟，**停止** 會連同伺服器啟動的重新載入器一起結束。
 
 **匯入** 會讀取專案 `.idea` 資料夾中的執行組態，因此 PyCharm 專案可以保留原有的組態。
 

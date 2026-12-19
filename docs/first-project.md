@@ -49,9 +49,10 @@ analysis. The terminal activates the project's venv automatically.
 | Activity bar (left) | Project, Find, Commit, Problems and Terminal buttons | |
 | Project tree | Files, new / rename / delete (to the Recycle Bin), open in terminal or Explorer | `Alt+1` |
 | Editor tabs | One tab per file; split with **View › Split Right / Split Down** | `Ctrl+Tab` switches |
+| Main toolbar (top left) | The project widget (recent projects, open, close) and the branch widget (incoming and outgoing commits, branch actions) | |
 | Run toolbar (top right) | Choose a run configuration, then Run, Debug, Run with Coverage, Stop | `Shift+F10`, `Shift+F9` |
 | Bottom tools | Run, Debug, Find, Problems, Terminal, Services and more | `Alt+4`, `Alt+5`, `Alt+3`, `Alt+6`, `Alt+F12`, `Alt+8` |
-| Status bar | Problems count, caret position, indentation, line separator, encoding, language, memory | Click an item to change it |
+| Status bar | Problems count, caret position, indentation, line separator, encoding, language, memory; the bell at the end shows unread notifications | Click an item to change it |
 
 Hide every tool window with `Ctrl+Shift+F12` for a distraction-free editor, and bring the layout back with
 `Shift+F12`. `F12` returns to the last tool window and `Esc` goes back to the editor.

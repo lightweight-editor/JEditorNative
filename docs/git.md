@@ -68,7 +68,9 @@ Conflicts** group with **Resolve…** (also **Git › Resolve Conflicts…**).
 
 **Git Log** (`Alt+9`) draws the commit graph. Right-click a commit to check it out, start a new branch there,
 cherry-pick or revert it, or reset the current branch to it (a hard reset asks first). **Branches…** switches to a
-local or remote branch, and **New Branch…** creates one.
+local or remote branch, and **New Branch…** creates one. The branch widget on the main toolbar shows the current
+branch with incoming and outgoing commit counts; click it to search branches and to check one out, branch from it,
+merge it, rebase onto it, compare it with the current branch or delete it.
 
 When a merge, rebase or cherry-pick stops on a conflict, the Commit window offers **Continue**, **Skip** and **Abort**.
 

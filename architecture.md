@@ -256,6 +256,14 @@ git's todo through a builtin-only sequence editor, so no editor ever opens. `syn
 indexes fixtures with Tree-sitter; `PytestFixtureAssist` answers definition, hover, completion and usages
 before or beside the language server.
 
+**Notifications, frameworks, toolbar widgets and process trees.** `NotificationCenter` (one per window,
+found with `NotificationCenter::of`) keeps the log from `core/Notifications`, shows balloons and feeds the
+Notifications tool window and the status bar bell; callers fall back to the status bar when no centre
+exists. `core/FrameworkRun` builds the Django, Flask and FastAPI commands and detects them on a worker.
+`MainToolbarWidgets` reuse `GitIntegration`'s operations and the status it already reads. `ConsoleProcess`
+puts each run in a `ProcessTree` (a Job Object on Windows, a new session elsewhere) so Stop ends the
+children a reloader started.
+
 **Tool choices and responsiveness.** New Project and Create .venv share `newProject/environmentTool`
 (automatic, venv, uv, virtualenv, conda/mamba; programs found on a worker, conda's version from the base
 interpreter); `Interpreter` also treats an environment root holding `python.exe` as a conda env (PATH gains
