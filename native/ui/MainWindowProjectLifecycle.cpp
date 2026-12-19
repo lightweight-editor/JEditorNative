@@ -81,7 +81,13 @@ void closeTerminals(TerminalPanel* panel) {
             parent = parent->parentWidget();
         }
         auto* tabs = qobject_cast<QTabWidget*>(parent);
-        const int index = tabs != nullptr ? tabs->indexOf(terminal) : -1;
+        // 終端機可能包在整頁裡（Python Console 與變數窗格），找含有它的那個分頁
+        // The terminal may sit inside a whole page (the Python Console with its variables pane): find the tab holding it.
+        int index = -1;
+        for (int at = 0; tabs != nullptr && at < tabs->count() && index < 0; ++at) {
+            QWidget* page = tabs->widget(at);
+            index = page == terminal || page->isAncestorOf(terminal) ? at : -1;
+        }
         if (index >= 0) {
             emit tabs->tabCloseRequested(index);
         }

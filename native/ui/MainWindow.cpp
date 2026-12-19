@@ -32,6 +32,7 @@
 #include "ui/ElidingLabel.h"
 #include "ui/PluginCommands.h"
 #include "ui/ProjectView.h"
+#include "ui/PythonConsolePage.h"
 #include "ui/RefactorIntegration.h"
 #include "ui/StructurePanel.h"
 #include "ui/QuickOpenDialog.h"
@@ -669,7 +670,12 @@ void MainWindow::openPythonConsole() {
     const auto isFile = [](const QString& path) { return QFileInfo(path).isFile(); };
     const QProcessEnvironment environment =
         activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_, isFile);
-    pythonConsole_ = terminal_->openCommand({interpreter, QStringLiteral("-i")}, directory, environment, tr("Python Console"));
+    // 主控台旁有變數窗格，整頁一起放進終端機面板 / The console has its variables pane beside it, so the whole
+    // page goes into the Terminal panel.
+    auto* page = new PythonConsolePage(terminal_);
+    terminal_->addCommandPage(page, page->terminal(), tr("Python Console"));
+    page->start(interpreter, directory, environment);
+    pythonConsole_ = page->terminal();
 }
 
 void MainWindow::appendLog(const QString& text) {

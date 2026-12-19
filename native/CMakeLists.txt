@@ -68,6 +68,8 @@ add_library(jeditor_core STATIC
     core/GitGraph.cpp
     core/LocalHistory.cpp
     core/ConsoleInput.cpp
+    core/ConsoleVariables.cpp
+    core/console.qrc
     core/ConsoleProcess.cpp
     core/ProcessList.cpp
     core/TestRunnerScript.cpp
@@ -224,6 +226,8 @@ add_library(jeditor_ui STATIC
     ui/UsagePanel.cpp
     ui/TerminalWidget.cpp
     ui/TerminalPanel.cpp
+    ui/PythonConsolePage.cpp
+    ui/ConsoleVariablesPanel.cpp
     ui/LspManager.cpp
     ui/EditorGit.cpp
     ui/CompareDialog.cpp

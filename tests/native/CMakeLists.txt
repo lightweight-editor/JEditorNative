@@ -221,6 +221,13 @@ set_tests_properties(test_micropython PROPERTIES
     TIMEOUT 90
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+# Python Console 的變數橋接：協定、上限與真正直譯器裡的摘要 / The Python Console variables bridge: protocol,
+# limits and snapshots from a real interpreter.
+jeditor_add_test(test_console_variables jeditor_ui)
+set_tests_properties(test_console_variables PROPERTIES
+    TIMEOUT 120
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_tools_integration jeditor_ui)
 set_tests_properties(test_tools_integration PROPERTIES
     TIMEOUT 180
