@@ -477,6 +477,10 @@ private:
     void contextHelp();
     void exportToTextFile();
     GitLogPanel* gitLog_ = nullptr;
+    // GitHub 的 Pull Requests 工具視窗，第一次使用才建立（MainWindowPullRequests.cpp）
+    // The GitHub Pull Requests tool window, created on first use (MainWindowPullRequests.cpp).
+    void addPullRequestActions(QMenu* gitMenu, QMenu* view);
+    void showPullRequests(bool create);
     std::unique_ptr<LocalHistory> localHistory_;
     QPointer<TerminalWidget> pythonConsole_;
     QPointer<QDockWidget> lastToolDock_;

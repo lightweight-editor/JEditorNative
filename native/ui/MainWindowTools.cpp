@@ -203,6 +203,7 @@ void MainWindow::addToolActions() {
             }
         });
     }
+    addPullRequestActions(gitMenu, view);
     if (view != nullptr) {
         addLayoutActions(view);
         // PyCharm：View › Recent Changes（Alt+Shift+C）/ PyCharm: View › Recent Changes (Alt+Shift+C).

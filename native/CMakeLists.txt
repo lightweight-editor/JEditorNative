@@ -57,6 +57,7 @@ add_library(jeditor_core STATIC
     core/Deployment.cpp
     core/Lessons.cpp
     core/IssueTasks.cpp
+    core/PullRequests.cpp
     core/remote.qrc
     core/ChangeLists.cpp
     core/GitCommit.cpp
@@ -324,6 +325,8 @@ add_library(jeditor_ui STATIC
     ui/MainWindowTools.cpp
     ui/MainWindowScratch.cpp
     ui/MainWindowContexts.cpp
+    ui/MainWindowPullRequests.cpp
+    ui/PullRequestsPanel.cpp
     ui/MainWindowDeployment.cpp
     ui/DeploymentQueue.cpp
     ui/LearnPanel.cpp
