@@ -87,16 +87,23 @@ private slots:
     }
 
     void variablesAreSubstitutedAfterSplitting() {
+        // 絕對路徑在 Windows 有磁碟機代號，在 Linux 只從 / 開始
+        // Absolute paths carry a drive letter on Windows and start at / elsewhere.
+#ifdef Q_OS_WIN
+        const QString drive = QStringLiteral("C:");
+#else
+        const QString drive;
+#endif
         je::CommandContext context;
-        context.file = "C:/My Project/a b.py";
-        context.projectRoot = "C:/My Project";
+        context.file = drive + "/My Project/a b.py";
+        context.projectRoot = drive + "/My Project";
         context.line = 3;
         context.settings.insert("host", "me@server");
         context.inputs.insert("Tag", "v1 beta");
         const QStringList result = je::substituteCommandArguments(
             {"run", "${file}", "--line=${line}", "${selection}", "--sel=${selection}", "${setting:host}", "${input:Tag}", "${unknown}"},
             context);
-        QCOMPARE(result, (QStringList{"run", QDir::toNativeSeparators("C:/My Project/a b.py"), "--line=3", "me@server", "v1 beta", "${unknown}"}));
+        QCOMPARE(result, (QStringList{"run", QDir::toNativeSeparators(drive + "/My Project/a b.py"), "--line=3", "me@server", "v1 beta", "${unknown}"}));
         QCOMPARE(je::substituteCommandText("${fileBase}.${relativeFile}", context), QString("a b.a b.py"));
         QCOMPARE(je::commandInputPrompts({"${input:Tag}", "x${input:Name}", "${input:Tag}"}, {{"E", "${input:Env}"}}),
                  (QStringList{"Tag", "Name", "Env"}));

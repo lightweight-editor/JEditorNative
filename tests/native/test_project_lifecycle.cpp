@@ -1,6 +1,7 @@
 #include "core/Coverage.h"
 #include "core/ProjectLifecycle.h"
 
+#include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QSet>
@@ -53,9 +54,11 @@ private slots:
     }
 
     void venvCreationPrefersUv() {
+        // 指令裡的路徑用執行平台的分隔符號 / Paths in the command use the host's separators.
+        const QString venv = QDir::toNativeSeparators("C:/p/.venv");
         QCOMPARE(je::venvCommand("py.exe", "C:/p/.venv", "uv.exe"),
-                 (QStringList{"uv.exe", "venv", "C:\\p\\.venv", "--python", "py.exe"}));
-        QCOMPARE(je::venvCommand("py.exe", "C:/p/.venv", ""), (QStringList{"py.exe", "-m", "venv", "C:\\p\\.venv"}));
+                 (QStringList{"uv.exe", "venv", venv, "--python", "py.exe"}));
+        QCOMPARE(je::venvCommand("py.exe", "C:/p/.venv", ""), (QStringList{"py.exe", "-m", "venv", venv}));
     }
 
     void environmentToolsRoundTripThroughTheirNames() {
@@ -67,23 +70,25 @@ private slots:
     }
 
     void eachEnvironmentToolBuildsItsOwnCommand() {
+        // 指令裡的路徑用執行平台的分隔符號 / Paths in the command use the host's separators.
+        const QString venv = QDir::toNativeSeparators("C:/p/.venv");
         const je::EnvironmentPrograms all{"uv.exe", "virtualenv.exe", "conda.exe"};
         const je::EnvironmentPrograms none;
         je::EnvironmentRequest request{je::EnvironmentTool::Automatic, "py.exe", "C:/p/.venv", "3.12"};
         QCOMPARE(je::environmentCommand(request, all).first(), QString("uv.exe"));
-        QCOMPARE(je::environmentCommand(request, none), (QStringList{"py.exe", "-m", "venv", "C:\\p\\.venv"}));
+        QCOMPARE(je::environmentCommand(request, none), (QStringList{"py.exe", "-m", "venv", venv}));
         request.tool = je::EnvironmentTool::Venv;
-        QCOMPARE(je::environmentCommand(request, all), (QStringList{"py.exe", "-m", "venv", "C:\\p\\.venv"}));
+        QCOMPARE(je::environmentCommand(request, all), (QStringList{"py.exe", "-m", "venv", venv}));
         request.tool = je::EnvironmentTool::Uv;
-        QCOMPARE(je::environmentCommand(request, all), (QStringList{"uv.exe", "venv", "C:\\p\\.venv", "--python", "py.exe"}));
+        QCOMPARE(je::environmentCommand(request, all), (QStringList{"uv.exe", "venv", venv, "--python", "py.exe"}));
         QVERIFY(je::environmentCommand(request, none).isEmpty());
         request.tool = je::EnvironmentTool::Virtualenv;
         QCOMPARE(je::environmentCommand(request, all),
-                 (QStringList{"virtualenv.exe", "C:\\p\\.venv", "--python", "py.exe"}));
-        QCOMPARE(je::environmentCommand(request, none), (QStringList{"py.exe", "-m", "virtualenv", "C:\\p\\.venv"}));
+                 (QStringList{"virtualenv.exe", venv, "--python", "py.exe"}));
+        QCOMPARE(je::environmentCommand(request, none), (QStringList{"py.exe", "-m", "virtualenv", venv}));
         request.tool = je::EnvironmentTool::Conda;
         QCOMPARE(je::environmentCommand(request, all),
-                 (QStringList{"conda.exe", "create", "-y", "-p", "C:\\p\\.venv", "python=3.12"}));
+                 (QStringList{"conda.exe", "create", "-y", "-p", venv, "python=3.12"}));
         QVERIFY(je::environmentCommand(request, none).isEmpty());
         request.pythonVersion.clear();
         request.baseInterpreter.clear();
@@ -232,7 +237,14 @@ private slots:
     }
 
     void theCoverageTreeSumsFolders() {
-        const QList<je::CoverageRow> rows = je::coverageTree(je::parseCoverageJson(kCoverageJson, "C:/p"), "C:/p");
+        // 絕對路徑在 Windows 有磁碟機代號，在 Linux 只從 / 開始
+        // Absolute paths carry a drive letter on Windows and start at / elsewhere.
+#ifdef Q_OS_WIN
+        const QString root = QStringLiteral("C:/p");
+#else
+        const QString root = QStringLiteral("/p");
+#endif
+        const QList<je::CoverageRow> rows = je::coverageTree(je::parseCoverageJson(kCoverageJson, root), root);
         QCOMPARE(rows.size(), 3);
         QCOMPARE(rows[0].path, QString("pkg"));
         QVERIFY(rows[0].directory);
@@ -250,7 +262,7 @@ private slots:
         command.arguments = {"-X", "utf8", "C:/p/main.py", "--flag"};
         const je::RunCommand covered = je::withCoverage(config, command, "C:/t/.coverage");
         QCOMPARE(covered.arguments, (QStringList{"-X", "utf8", "-m", "coverage", "run", "--branch",
-                                                 "--data-file=C:\\t\\.coverage", "C:/p/main.py", "--flag"}));
+                                                 "--data-file=" + QDir::toNativeSeparators("C:/t/.coverage"), "C:/p/main.py", "--flag"}));
         command.arguments = {"-m", "pytest", "-x"};
         config.interpreterOptions.clear();
         QCOMPARE(je::withCoverage(config, command, "d").arguments.mid(5), (QStringList{"-m", "pytest", "-x"}));

@@ -121,6 +121,10 @@ private slots:
         QCOMPARE(call.value("tool").toString(), QString("get_open_files"));
         helper.write(QJsonDocument(QJsonObject{{"call", call.value("call")}, {"result", je::mcpTextResult("* main.py")}})
                          .toJson(QJsonDocument::Compact) + '\n');
+        // 下面的 waitForReadyRead 只等 socket；Unix 的 QProcess 要事件迴圈或這裡才會把 stdin 寫出去
+        // The waitForReadyRead below waits on the socket only; on Unix QProcess flushes stdin from the event loop
+        // or from here. On Windows the write is already done, so the result does not matter.
+        helper.waitForBytesWritten(5000);
         QByteArray response;
         while (socket.state() == QAbstractSocket::ConnectedState && socket.waitForReadyRead(10000)) {
             response += socket.readAll();

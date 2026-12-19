@@ -72,12 +72,19 @@ private slots:
     }
 
     void theProjectRootIsTheNearestFolderWithAMarker() {
-        const QSet<QString> present = {"D:/work/app/.git", "D:/work/app/pkg/sub/setup.py"};
+        // 絕對路徑在 Windows 有磁碟機代號，在 Linux 只從 / 開始
+        // Absolute paths carry a drive letter on Windows and start at / elsewhere.
+#ifdef Q_OS_WIN
+        const QString drive = QStringLiteral("D:");
+#else
+        const QString drive;
+#endif
+        const QSet<QString> present = {drive + "/work/app/.git", drive + "/work/app/pkg/sub/setup.py"};
         const je::FileExists exists = [&present](const QString& path) { return present.contains(path); };
-        QCOMPARE(je::findProjectRoot("D:/work/app/pkg/mod", exists), QString("D:/work/app"));
-        QCOMPARE(je::findProjectRoot("D:/work/app/pkg/sub/deeper", exists), QString("D:/work/app/pkg/sub"));
+        QCOMPARE(je::findProjectRoot(drive + "/work/app/pkg/mod", exists), drive + "/work/app");
+        QCOMPARE(je::findProjectRoot(drive + "/work/app/pkg/sub/deeper", exists), drive + "/work/app/pkg/sub");
         // 沒有任何標記時用起點本身 / With no marker anywhere, the start folder itself.
-        QCOMPARE(je::findProjectRoot("D:/elsewhere/x", exists), QString("D:/elsewhere/x"));
+        QCOMPARE(je::findProjectRoot(drive + "/elsewhere/x", exists), drive + "/elsewhere/x");
     }
 
     void aServerOverrideIsSplitByQuotingRules() {

@@ -103,7 +103,9 @@ QStringList parsePyLauncherList(const QString& output) {
         // Each line looks like " -V:3.12 *        C:\Python312\python.exe": take the absolute path at the end.
         const qsizetype drive = line.indexOf(QStringLiteral(":\\"));
         if (drive >= 1) {
-            paths.append(QDir::cleanPath(line.mid(drive - 1).trimmed()));
+            // py 只在 Windows 上有，輸出一律是反斜線；明確換掉，不依執行平台的分隔符號
+            // py exists only on Windows and always prints backslashes: replace them explicitly, whatever the host.
+            paths.append(QDir::cleanPath(line.mid(drive - 1).trimmed().replace(u'\\', u'/')));
         }
     }
     return paths;

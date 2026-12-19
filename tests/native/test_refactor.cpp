@@ -70,26 +70,36 @@ private slots:
     }
 
     void ruffAndPyrightResultsMergeByFile() {
+        // Windows 的路徑不分大小寫、pyright 給反斜線，兩邊仍要併成同一個檔；Linux 上兩邊都給同一個 / 路徑
+        // On Windows paths ignore case and pyright prints backslashes, yet both still merge into one file; on Linux
+        // both tools print the same /-separated path.
+#ifdef Q_OS_WIN
+        const QString drive = QStringLiteral("C:");
+        const QByteArray pyrightFile = "c:\\\\p\\\\a.py";
+#else
+        const QString drive;
+        const QByteArray pyrightFile = "/p/a.py";
+#endif
         // moc 讀不懂多行的原始字串，所以用一般字串 / moc cannot read multi-line raw strings, so plain ones.
         const QByteArray ruff =
-            "[{\"code\": \"F401\", \"message\": \"`os` imported but unused\", \"filename\": \"C:/p/a.py\","
+            "[{\"code\": \"F401\", \"message\": \"`os` imported but unused\", \"filename\": \"" + drive.toUtf8() + "/p/a.py\","
             " \"location\": {\"row\": 1, \"column\": 8}, \"end_location\": {\"row\": 1, \"column\": 10}},"
-            " {\"code\": null, \"message\": \"SyntaxError\", \"filename\": \"C:/p/b.py\","
+            " {\"code\": null, \"message\": \"SyntaxError\", \"filename\": \"" + drive.toUtf8() + "/p/b.py\","
             " \"location\": {\"row\": 3, \"column\": 1}, \"end_location\": {\"row\": 3, \"column\": 2}}]";
         const QByteArray pyright =
-            "{\"generalDiagnostics\": [{\"file\": \"c:\\\\p\\\\a.py\", \"severity\": \"error\","
+            "{\"generalDiagnostics\": [{\"file\": \"" + pyrightFile + "\", \"severity\": \"error\","
             " \"message\": \"x is not defined\", \"rule\": \"reportUndefinedVariable\","
             " \"range\": {\"start\": {\"line\": 4, \"character\": 0}, \"end\": {\"line\": 4, \"character\": 1}}}]}";
         je::ProblemsByFile all = je::parseRuffJson(ruff);
-        QCOMPARE(all.value("C:/p/a.py").first().range.start, (je::LspPosition{0, 7}));
-        QCOMPARE(all.value("C:/p/b.py").first().severity, je::DiagnosticSeverity::Error);
+        QCOMPARE(all.value(drive + "/p/a.py").first().range.start, (je::LspPosition{0, 7}));
+        QCOMPARE(all.value(drive + "/p/b.py").first().severity, je::DiagnosticSeverity::Error);
         je::mergeProblems(all, je::parsePyrightJson(pyright));
         QCOMPARE(all.size(), 2);
-        QCOMPARE(all.value("C:/p/a.py").size(), 2);
-        QCOMPARE(all.value("C:/p/a.py").last().code, QString("reportUndefinedVariable"));
-        QCOMPARE(je::withoutExcluded(all, "C:/p", {}).size(), 2);
-        all.insert("C:/p/build/gen.py", {je::Diagnostic{}});
-        QCOMPARE(je::withoutExcluded(all, "C:/p", {"build"}).size(), 2);
+        QCOMPARE(all.value(drive + "/p/a.py").size(), 2);
+        QCOMPARE(all.value(drive + "/p/a.py").last().code, QString("reportUndefinedVariable"));
+        QCOMPARE(je::withoutExcluded(all, drive + "/p", {}).size(), 2);
+        all.insert(drive + "/p/build/gen.py", {je::Diagnostic{}});
+        QCOMPARE(je::withoutExcluded(all, drive + "/p", {"build"}).size(), 2);
     }
 
     void classesAndTheirMethodsAreRead() {

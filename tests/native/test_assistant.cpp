@@ -45,6 +45,9 @@ const char* const kFakeCurl =
     "send('message_delta', {'type': 'message_delta', 'delta': {'stop_reason': 'end_turn'}})\n"
     "send('message_stop', {'type': 'message_stop'})\n";
 
+// 輪詢不該出現的確認視窗的間隔 / How often to look for an approval dialog that should not appear.
+constexpr int kDialogPollMs = 50;
+
 QPushButton* button(QWidget& panel, const QString& text) {
     for (auto* candidate : panel.findChildren<QPushButton*>()) {
         if (candidate->text() == text) {
@@ -212,12 +215,24 @@ private slots:
             reply = text;
             failed = error;
         };
-        const auto answer = [](bool apply) {
-            QTimer::singleShot(0, [apply] {
-                auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
-                QVERIFY(dialog && dialog->objectName() == "agentEditApproval");
-                apply ? dialog->accept() : dialog->reject();
-            });
+        // 確認視窗一定會被關掉：答錯或不該出現時記下來讓測試失敗，而不是卡在 exec() 裡
+        // The approval dialog is always closed: a wrong or unexpected one is recorded so the test fails instead of
+        // hanging inside exec().
+        bool unexpectedDialog = false;
+        const auto closeModal = [&unexpectedDialog](bool apply, bool expected) {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog) {
+                return;
+            }
+            unexpectedDialog = unexpectedDialog || !expected || dialog->objectName() != "agentEditApproval";
+            if (apply && expected) {
+                dialog->accept();
+            } else {
+                dialog->reject();
+            }
+        };
+        const auto answer = [closeModal](bool apply) {
+            QTimer::singleShot(0, [closeModal, apply] { closeModal(apply, true); });
         };
         answer(false);
         window.runAgentTool("edit_file", {{"path", "main.py"}, {"old_text", "x = 1"}, {"new_text", "x = 2"}}, done);
@@ -229,16 +244,26 @@ private slots:
         // 讀取工具看得到還沒存檔的修改 / The read tool sees the unsaved change.
         window.runAgentTool("read_file", {{"path", "main.py"}}, done);
         QTRY_VERIFY(reply.contains("x = 2"));
-        for (const auto& path : {".git/hooks/pre-commit", "../outside.py", "C:/Windows/evil.py"}) {
+        // QDir::rootPath() 讓絕對路徑在各平台都成立（Windows 的 C:/、Linux 的 /）
+        // QDir::rootPath() keeps the absolute path absolute on every platform (C:/ on Windows, / on Linux).
+        const QString outside = QDir::rootPath() + "Windows/evil.py";
+        QTimer rejectUnexpected;
+        QObject::connect(&rejectUnexpected, &QTimer::timeout, &rejectUnexpected, [closeModal] { closeModal(false, false); });
+        rejectUnexpected.start(kDialogPollMs);
+        for (const QString& path : {QString(".git/hooks/pre-commit"), QString("../outside.py"), outside}) {
             window.runAgentTool("create_file", {{"path", path}, {"content", "boom"}}, done);
-            QVERIFY2(failed, path);
+            QVERIFY2(failed, qPrintable(path));
         }
+        rejectUnexpected.stop();
+        QVERIFY(!unexpectedDialog);
         answer(true);
         window.runAgentTool("create_file", {{"path", "pkg/new.py"}, {"content", "y = 3\n"}}, done);
         QTRY_VERIFY(QFile::exists(project.filePath("pkg/new.py")));
         QTRY_VERIFY(!failed && reply.startsWith("Created"));
+        rejectUnexpected.start(kDialogPollMs);
         window.runAgentTool("create_file", {{"path", "pkg/new.py"}, {"content", "again"}}, done);
         QVERIFY(failed);
+        QVERIFY(!unexpectedDialog);
     }
 
     void localCompletionLearnsFromTheProject() {
