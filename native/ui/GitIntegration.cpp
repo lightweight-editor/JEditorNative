@@ -10,6 +10,7 @@
 #include "ui/EditorGit.h"
 #include "ui/GitExtras.h"
 #include "ui/GitRebaseFlow.h"
+#include "ui/NotificationCenter.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/ShelfPanel.h"
 
@@ -92,7 +93,16 @@ GitIntegration::GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hoo
     connect(repository_, &GitRepository::statusChanged, this, &GitIntegration::updateBranchButton);
     connect(repository_, &GitRepository::log, this, &GitIntegration::log);
     connect(repository_, &GitRepository::commandFinished, this, [this](bool ok, const QString& title, const QString& output) {
-        emit message(ok ? tr("%1 finished").arg(title) : tr("%1 failed: %2").arg(title, output.section(u'\n', -1)));
+        // 失敗以及推送、更新、抓取的結果進通知，像 PyCharm；其餘照舊只在狀態列
+        // Failures and the results of push, update and fetch become notifications, as in PyCharm; the rest stay on
+        // the status bar.
+        const bool notable = !ok || QStringList{tr("Push"), tr("Update Project"), tr("Fetch")}.contains(title);
+        if (!notable || !NotificationCenter::post(this, {.group = QStringLiteral("Git"),
+                                                         .type = ok ? NotificationType::Information : NotificationType::Error,
+                                                         .title = ok ? tr("%1 finished").arg(title) : tr("%1 failed").arg(title),
+                                                         .content = ok ? QString() : output.trimmed()})) {
+            emit message(ok ? tr("%1 finished").arg(title) : tr("%1 failed: %2").arg(title, output.section(u'\n', -1)));
+        }
         reloadChangedEditors();
     });
     // 切回視窗時重新讀狀態：使用者可能在終端機裡用過 git

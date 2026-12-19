@@ -182,6 +182,7 @@ MainWindow::MainWindow(QWidget* parent)
         }
     });
 
+    createNotifications();
     createDocks();
     createEditorViewFeatures();
     createEditingTools();
@@ -571,6 +572,7 @@ void MainWindow::createViewMenu() {
     addAction(markdown, tr("Editor and Preview"), QKeySequence(), [setMarkdownLayout] { setMarkdownLayout(MarkdownPane::ViewLayout::Split); });
     addAction(markdown, tr("Preview Only"), QKeySequence(), [setMarkdownLayout] { setMarkdownLayout(MarkdownPane::ViewLayout::PreviewOnly); });
     addCodeToolWindowActions(view);
+    addNotificationActions(view);
     view->addSeparator();
     addEditorViewActions(view);
     addAppearanceMenu(view, this);
@@ -603,6 +605,7 @@ void MainWindow::createStatusBar() {
     statusBar()->addPermanentWidget(positionLabel_);
     editing_->addStatusWidgets(statusBar());
     statusBar()->addPermanentWidget(memoryLabel_);
+    addNotificationBell();
     for (QLabel* label : {serverLabel_, problemsLabel_, positionLabel_, memoryLabel_}) {
         label->setContentsMargins(scaled(kStatusLabelMargin), 0, scaled(kStatusLabelMargin), 0);
     }

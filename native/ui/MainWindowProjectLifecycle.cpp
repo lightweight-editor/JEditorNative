@@ -20,6 +20,7 @@
 #include "ui/GitIntegration.h"
 #include "ui/LspManager.h"
 #include "ui/NewProjectDialog.h"
+#include "ui/NotificationCenter.h"
 #include "ui/PythonDiscovery.h"
 #include "core/BreakpointStore.h"
 #include "ui/EditingTools.h"
@@ -442,12 +443,16 @@ void MainWindow::startPackageInstall(const QStringList& command, const QString& 
         if (!error.isEmpty()) {
             appendLog(error);
         }
-        if (crashed || exitCode != 0) {
-            statusBar()->showMessage(tr("Installing %1 failed. See the Log panel for details.").arg(package), kStatusMessageMs);
-            return;
+        const bool failed = crashed || exitCode != 0;
+        NotificationCenter::post(this, {.group = QStringLiteral("Python Packages"),
+                                        .type = failed ? NotificationType::Error : NotificationType::Information,
+                                        .title = failed ? tr("Installing %1 failed. See the Log panel for details.").arg(package)
+                                                        : tr("%1 installed").arg(package),
+                                        .actions = failed ? QList<NotificationAction>{{tr("Show Log"), [this] { showBottomPanel(log_); }}}
+                                                          : QList<NotificationAction>{}});
+        if (!failed) {
+            done();
         }
-        statusBar()->showMessage(tr("%1 installed").arg(package), kStatusMessageMs);
-        done();
     });
     appendLog(tr("Installing %1: %2").arg(package, command.join(u' ')));
 }

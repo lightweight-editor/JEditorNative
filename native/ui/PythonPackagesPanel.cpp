@@ -2,6 +2,7 @@
 
 #include "core/Packages.h"
 #include "core/ProcessCleanup.h"
+#include "ui/NotificationCenter.h"
 #include "ui/PyPiClient.h"
 #include "ui/PythonDiscovery.h"
 #include "ui/UiMetrics.h"
@@ -426,8 +427,16 @@ void PythonPackagesPanel::runPackageCommand(const QStringList& arguments) {
         log_->appendPlainText(tr("No Python interpreter is configured for this project."));
         return;
     }
-    runCommand(commandBuilder_(python, arguments), false, [this](int exitCode, const QByteArray&) {
+    runCommand(commandBuilder_(python, arguments), false, [this, arguments](int exitCode, const QByteArray&) {
         log_->appendPlainText(exitCode == 0 ? tr("Done.") : tr("Failed with exit code %1.").arg(exitCode));
+        // 面板可能被別的工具視窗蓋住，結果也發通知 / The panel may be covered by another tool window, so the result is
+        // also posted as a notification.
+        const QString package = arguments.isEmpty() ? QString() : arguments.constLast();
+        const QString done = arguments.value(0) == QStringLiteral("uninstall") ? tr("Package uninstalled") : tr("Package installed");
+        NotificationCenter::post(this, {.group = QStringLiteral("Python Packages"),
+                                        .type = exitCode == 0 ? NotificationType::Information : NotificationType::Error,
+                                        .title = exitCode == 0 ? done : tr("Package operation failed"),
+                                        .content = exitCode == 0 ? package : tr("%1: exit code %2").arg(package).arg(exitCode)});
         if (exitCode == 0) {
             refresh();
         }

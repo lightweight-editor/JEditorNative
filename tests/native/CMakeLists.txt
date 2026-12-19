@@ -345,3 +345,6 @@ set_tests_properties(test_before_launch PROPERTIES
 
 # View › Appearance 的模式：專注、簡報、禪與全螢幕 / The View › Appearance modes: Distraction Free, Presentation, Zen and Full Screen.
 jeditor_add_test(test_view_modes jeditor_ui)
+
+# Notifications：合併、群組的顯示方式、未讀數與泡泡的上限 / Notifications: coalescing, group displays, unread counts and the balloon limit.
+jeditor_add_test(test_notifications jeditor_ui)

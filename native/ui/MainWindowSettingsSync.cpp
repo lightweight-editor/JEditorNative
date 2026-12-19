@@ -4,6 +4,7 @@
 
 #include "ui/MainWindow.h"
 
+#include "ui/NotificationCenter.h"
 #include "ui/SettingsTransferDialog.h"
 
 #include <QAction>
@@ -29,8 +30,14 @@ void MainWindow::addSettingsSync(QMenu* manage, std::function<void()> reapply) {
     timer->setInterval(kSyncIntervalMs);
     const auto sync = [this, reapply] {
         if (SettingsTransferDialog::automaticSync()) {
-            SettingsTransferDialog::syncAutomatically(
-                this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMs); }, reapply);
+            // 自動同步的結果（包括兩邊都改過的衝突）進通知，可在設定裡改成不跳出
+            // Automatic sync results, conflicts included, become notifications; Settings can turn their popup off.
+            const auto report = [this](const QString& text) {
+                if (!NotificationCenter::post(this, {.group = QStringLiteral("Settings Sync"), .title = tr("Settings Sync"), .content = text})) {
+                    statusBar()->showMessage(text, kStatusMs);
+                }
+            };
+            SettingsTransferDialog::syncAutomatically(this, report, reapply);
         }
     };
     connect(timer, &QTimer::timeout, this, sync);

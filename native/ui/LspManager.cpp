@@ -6,10 +6,12 @@
 #include "core/PluginCommands.h"
 #include "core/PluginRegistry.h"
 #include "core/Settings.h"
+#include "ui/NotificationCenter.h"
 
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QMetaMethod>
+#include <QPointer>
 #include <QProcess>
 
 #include <algorithm>
@@ -227,6 +229,25 @@ void LspManager::onClientStopped(const QString& languageId, LspClient* client, c
             extrasUnavailable_[languageId].insert(extraId);
         }
         emit log(tr("%1 language server stopped unexpectedly").arg(languageId));
+        // 通知附上只重啟這一個伺服器的動作；編輯器收到 clientStarted / linterStarted 後自己接回去
+        // The notification offers restarting just this server; editors reattach on clientStarted / linterStarted.
+        const auto restart = [guard = QPointer(this), languageId, extraId] {
+            if (guard == nullptr) {
+                return;
+            }
+            if (extraId.isEmpty()) {
+                guard->unavailable_.remove(languageId);
+                guard->clientFor(languageId);
+            } else {
+                guard->extrasUnavailable_[languageId].remove(extraId);
+                guard->extrasResolved_.remove(languageId);
+                guard->ensureExtraServers(languageId);
+            }
+            emit guard->statusChanged(guard->statusText());
+        };
+        NotificationCenter::post(this, {.group = QStringLiteral("Language Servers"), .type = NotificationType::Error,
+                                        .title = tr("%1 language server stopped unexpectedly").arg(languageId),
+                                        .actions = {{tr("Restart"), restart}}});
     }
     emit statusChanged(statusText());
 }

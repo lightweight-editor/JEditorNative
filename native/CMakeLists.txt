@@ -19,6 +19,8 @@ add_library(jeditor_core STATIC
     core/BackgroundTasks.cpp
     # 系統通知的文字、節流與合併 / System notification text, rate limiting and coalescing
     core/SystemNotifications.cpp
+    # IDE 內的通知記錄、合併與各群組的顯示方式 / In-IDE notification log, coalescing and per-group display
+    core/Notifications.cpp
     core/FileIndex.cpp
     core/TextSearch.cpp
     core/UsageSearch.cpp
@@ -254,6 +256,9 @@ add_library(jeditor_ui STATIC
     ui/TaskIndicator.cpp
     # 系統匣圖示與系統通知 / The system tray icon and system notifications
     ui/TrayIcon.cpp
+    # 通知中心、泡泡、Notifications 工具視窗與設定頁 / Notification centre, balloons, tool window and settings page
+    ui/NotificationCenter.cpp
+    ui/NotificationsPanel.cpp
     ui/LocationsPanel.cpp
     ui/UsagePanel.cpp
     ui/PytestFixtureAssist.cpp
@@ -371,6 +376,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowScratch.cpp
     ui/MainWindowContexts.cpp
     ui/MainWindowPullRequests.cpp
+    ui/MainWindowNotifications.cpp
     ui/PullRequestsPanel.cpp
     ui/MainWindowDeployment.cpp
     ui/DeploymentQueue.cpp

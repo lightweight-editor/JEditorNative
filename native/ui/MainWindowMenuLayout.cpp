@@ -149,7 +149,7 @@ const QList<MenuGroup>& viewGroups() {
           QT_TR_NOOP("Usages"), QT_TR_NOOP("Log"), QT_TR_NOOP("Terminal"), QT_TR_NOOP("Python Console"),
           QT_TR_NOOP("Structure"), QT_TR_NOOP("TODO"), QT_TR_NOOP("Endpoints"), QT_TR_NOOP("Bookmarks"),
           QT_TR_NOOP("Hierarchy"), QT_TR_NOOP("Tests"), QT_TR_NOOP("Python Packages"),
-          QT_TR_NOOP("Pull Requests")}},
+          QT_TR_NOOP("Pull Requests"), QT_TR_NOOP("Notifications")}},
         {QT_TR_NOOP("&View"), QT_TR_NOOP("Window Layout"),
          {QT_TR_NOOP("Hide Tool Panel"), QT_TR_NOOP("Hide All Tool Windows"), QT_TR_NOOP("Jump to Last Tool Window"),
           QT_TR_NOOP("Maximize Tool Window"), QT_TR_NOOP("Open as Editor Tab"), QT_TR_NOOP("Restore Default Layout"),

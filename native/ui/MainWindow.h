@@ -501,6 +501,13 @@ private:
     // The GitHub Pull Requests tool window, created on first use (MainWindowPullRequests.cpp).
     void addPullRequestActions(QMenu* gitMenu, QMenu* view);
     void showPullRequests(bool create);
+    // PyCharm 的 Notifications：通知中心、泡泡、工具視窗與狀態列的鈴鐺；通知中心用 NotificationCenter::of(this) 找
+    // （MainWindowNotifications.cpp）/ PyCharm's Notifications: the centre, balloons, the tool window and the status
+    // bar bell; the centre is found with NotificationCenter::of(this) (MainWindowNotifications.cpp).
+    void createNotifications();
+    void addNotificationActions(QMenu* view);
+    void addNotificationBell();
+    void toggleNotifications();
     std::unique_ptr<LocalHistory> localHistory_;
     QPointer<TerminalWidget> pythonConsole_;
     QPointer<QDockWidget> lastToolDock_;

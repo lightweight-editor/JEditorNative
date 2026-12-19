@@ -26,6 +26,7 @@
 #include "ui/DatabaseSettingsPage.h"
 #include "ui/EditorViewPage.h"
 #include "ui/InterpreterPage.h"
+#include "ui/NotificationsPanel.h"
 #include "ui/RemoteHostsPanel.h"
 #include "ui/RemoteInterpretersPage.h"
 #include "ui/PluginSettingsPages.h"
@@ -630,6 +631,7 @@ void MainWindow::showSettings(const QString& page) {
     dialog.addPage(new GeneralSettingsPage, behaviour);
     dialog.addPage(new AppearancePage, behaviour);
     dialog.addPage(new SystemSettingsPage, behaviour);
+    dialog.addPage(new NotificationsSettingsPage, behaviour);
     dialog.addPage(new KeymapSettingsPage(actions));
     const QString editor = tr("Editor");
     dialog.addPage(new EditorViewPage(decorations_), editor);

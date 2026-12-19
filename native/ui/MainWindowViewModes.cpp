@@ -11,6 +11,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/EditorDecorations.h"
 #include "ui/EditorSplit.h"
+#include "ui/NotificationCenter.h"
 #include "ui/RunGutter.h"
 #include "ui/Theme.h"
 #include "ui/WelcomePage.h"
@@ -298,6 +299,11 @@ void MainWindow::syncViewModeActions() {
         if (mode.isValid()) {
             action->setChecked(mode.toInt() == static_cast<int>(viewMode_));
         }
+    }
+    // 簡報與禪模式不跳通知泡泡，通知照樣進工具視窗 / Presentation and Zen modes show no balloons; notifications
+    // still reach the tool window.
+    if (NotificationCenter* center = NotificationCenter::of(this)) {
+        center->setQuiet(viewMode_ == ViewMode::Presentation || viewMode_ == ViewMode::Zen);
     }
 }
 
