@@ -14,6 +14,7 @@ class QDockWidget;
 class QMainWindow;
 class QMenu;
 class QMenuBar;
+class QTabWidget;
 class QToolButton;
 class QWidget;
 
@@ -23,6 +24,7 @@ class CodeEditor;
 class CommitPanel;
 class GitExtras;
 class GitRepository;
+class ShelfPanel;
 
 /// `git remote` 的輸出：每行一個遠端名稱；略過空行與會被當成選項的名稱。
 /// The output of `git remote`: one remote name per line; blank lines and names that would read as an
@@ -84,6 +86,8 @@ signals:
 public:
     /// 顯示並聚焦 Commit 工具視窗 / Show and focus the Commit tool window.
     void showCommitPanel();
+    /// 顯示 Commit 工具視窗的 Shelf 分頁 / Show the Shelf tab of the Commit tool window.
+    void showShelf();
 
 private:
     void createDock(QDockWidget* tabifyWith);
@@ -112,6 +116,8 @@ private:
     Hooks hooks_;
     GitRepository* repository_;
     CommitPanel* commitPanel_ = nullptr;
+    ShelfPanel* shelfPanel_ = nullptr;
+    QTabWidget* commitTabs_ = nullptr;
     QDockWidget* commitDock_ = nullptr;
     QToolButton* branchButton_;
     QMenu* menu_ = nullptr;

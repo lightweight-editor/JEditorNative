@@ -99,9 +99,21 @@ void LocalHistoryDialog::appendRows() {
     if (revisions_.isEmpty()) {
         list_->addItem(tr("No local history yet: revisions are recorded when the file is saved or changed on disk."));
     } else {
-        list_->setCurrentRow(0);
+        const auto found = std::find_if(revisions_.cbegin(), revisions_.cend(),
+                                        [this](const HistoryRevision& revision) { return revision.time == initialRevision_; });
+        list_->setCurrentRow(found == revisions_.cend() ? 0 : static_cast<int>(found - revisions_.cbegin()));
     }
     setBusy(false);
+}
+
+void LocalHistoryDialog::selectRevision(const QDateTime& time) {
+    initialRevision_ = time;
+    // 清單已載入時立即選取 / Select right away when the list has already loaded.
+    for (int row = 0; list_->isEnabled() && row < revisions_.size(); ++row) {
+        if (revisions_.at(row).time == time) {
+            list_->setCurrentRow(row);
+        }
+    }
 }
 
 const HistoryRevision* LocalHistoryDialog::selected() const {

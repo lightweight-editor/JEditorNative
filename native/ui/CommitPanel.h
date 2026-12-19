@@ -37,6 +37,8 @@ public:
     void showMessageHistory();
     void stageFile(const QString& relativePath);
     void moveChangedLines(const QString& path, int firstLine = -1, int lastLine = -1);
+    /// 擱置選取的檔案（沒有選取時擱置勾選的檔案）/ Shelve the selected files, or the checked ones when none is selected.
+    void shelveSelection();
 
 signals:
     void openFileRequested(const QString& absolutePath);
@@ -45,6 +47,8 @@ signals:
     void message(const QString& text);
     /// 解決合併衝突：路徑為空時開啟衝突清單 / Resolve merge conflicts; an empty path opens the conflict list.
     void resolveRequested(const QString& relativePath);
+    /// 要擱置這些檔案；名稱是建議的擱置名稱 / Shelve these files; name is the suggested shelf name.
+    void shelveRequested(const QList<GitFileStatus>& files, const QString& name);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -81,6 +85,7 @@ private:
     void completed(const GitCommitRequest& request, const GitCommitResult& result, bool push);
     void rememberMessage(const QString& text);
     void rollback(const QList<GitFileStatus>& files);
+    void shelvePaths(const QStringList& paths);
     void addToVcs(const QList<GitFileStatus>& files);
     void addToGitignore(const QList<GitFileStatus>& files);
     void finishOperation(bool abort);

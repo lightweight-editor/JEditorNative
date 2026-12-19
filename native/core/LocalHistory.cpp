@@ -93,7 +93,87 @@ HistoryRevision parseName(const QFileInfo& file) {
     return revision;
 }
 
+// path.txt 只有一行絕對路徑 / path.txt holds a single absolute path.
+QString storedPath(const QString& folder) {
+    constexpr qint64 kMaxPathBytes = 64 * 1024;
+    QFile file(QDir(folder).filePath(QLatin1StringView(kPathFile)));
+    if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxPathBytes) {
+        return {};
+    }
+    return QString::fromUtf8(file.readAll()).trimmed();
+}
+
+bool underRoot(const QString& path, const QString& rootKey) {
+    const QString key = pathKey(path);
+    return rootKey.endsWith(u'/') ? key.startsWith(rootKey) : key.startsWith(rootKey + u'/');
+}
+
+// 一個檔案的版本由新到舊，每個版本都記下前一個版本，第一個版本（開檔時的內容）沒有標籤就略過。
+// A file's revisions newest first, each with the one before it; the first revision (the content when
+// opened) is skipped unless it has a label.
+void appendFileEvents(const QString& filePath, const QString& folder, QList<HistoryEvent>* events) {
+    QList<HistoryRevision> revisions;
+    for (const QFileInfo& file : QDir(folder).entryInfoList({QStringLiteral("*") + QLatin1StringView(kSuffix)}, QDir::Files)) {
+        revisions.append(parseName(file));
+    }
+    std::sort(revisions.begin(), revisions.end(), [](const HistoryRevision& a, const HistoryRevision& b) { return a.time > b.time; });
+    for (qsizetype i = 0; i < revisions.size(); ++i) {
+        const QString previous = i + 1 < revisions.size() ? revisions.at(i + 1).storePath : QString();
+        if (!previous.isEmpty() || !revisions.at(i).label.isEmpty()) {
+            events->append(HistoryEvent{filePath, revisions.at(i), previous});
+        }
+    }
+}
+
+HistoryChangeTexts changeTexts(const HistoryEvent& event) {
+    HistoryChangeTexts texts;
+    texts.filePath = event.filePath;
+    const auto after = readRevision(event.revision);
+    const auto afterText = after ? normalizedText(*after) : std::nullopt;
+    if (!afterText) {
+        return texts;
+    }
+    texts.after = *afterText;
+    if (!event.previousStorePath.isEmpty()) {
+        const auto before = readRevision({event.previousStorePath, {}, {}});
+        const auto beforeText = before ? normalizedText(*before) : std::nullopt;
+        if (!beforeText) {
+            return texts;
+        }
+        texts.before = *beforeText;
+        texts.hasBefore = true;
+    }
+    texts.valid = true;
+    return texts;
+}
+
 }  // namespace
+
+QList<HistoryChangeSet> groupHistoryEvents(QList<HistoryEvent> events, qint64 gapMs, int maxSets) {
+    std::stable_sort(events.begin(), events.end(), [](const HistoryEvent& a, const HistoryEvent& b) {
+        return a.revision.time > b.revision.time;
+    });
+    QList<HistoryChangeSet> sets;
+    for (HistoryEvent& event : events) {
+        bool join = !sets.isEmpty() && event.revision.label.isEmpty() && sets.constLast().label.isEmpty();
+        if (join) {
+            const auto& members = sets.constLast().events;
+            const QString key = pathKey(event.filePath);
+            join = event.revision.time.msecsTo(members.constLast().revision.time) <= gapMs &&
+                   std::none_of(members.cbegin(), members.cend(), [&key](const HistoryEvent& member) {
+                       return pathKey(member.filePath) == key;
+                   });
+        }
+        if (!join) {
+            if (sets.size() >= maxSets) {
+                break;
+            }
+            sets.append(HistoryChangeSet{event.revision.time, event.revision.label, {}});
+        }
+        sets.last().events.append(std::move(event));
+    }
+    return sets;
+}
 
 LocalHistory::LocalHistory(QString storeDirectory) : store_(std::move(storeDirectory)) {}
 
@@ -193,6 +273,43 @@ QFuture<bool> LocalHistory::labelAsync(const QString& path, const std::optional<
     return QtConcurrent::run(historyQueue(), [store = *this, path, current, label]() mutable {
         const auto bytes = current ? std::make_optional(current->toUtf8()) : readCurrent(path);
         return bytes && store.record(path, *bytes, label);
+    });
+}
+
+QList<HistoryEvent> LocalHistory::projectEvents(const QString& projectRoot, int limit) const {
+    QList<HistoryEvent> events;
+    if (projectRoot.isEmpty() || limit <= 0) {
+        return events;
+    }
+    const QString rootKey = pathKey(projectRoot);
+    for (const QFileInfo& folder : QDir(store_).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QString path = storedPath(folder.absoluteFilePath());
+        if (!path.isEmpty() && underRoot(path, rootKey)) {
+            appendFileEvents(path, folder.absoluteFilePath(), &events);
+        }
+    }
+    std::stable_sort(events.begin(), events.end(), [](const HistoryEvent& a, const HistoryEvent& b) {
+        return a.revision.time > b.revision.time;
+    });
+    if (events.size() > limit) {
+        events.resize(limit);
+    }
+    return events;
+}
+
+QFuture<QList<HistoryChangeSet>> LocalHistory::recentChangesAsync(const QString& projectRoot) const {
+    return QtConcurrent::run(historyQueue(), [store = *this, projectRoot] {
+        return groupHistoryEvents(store.projectEvents(projectRoot, kMaxRecentEvents), kChangeGapMs, kMaxChangeSets);
+    });
+}
+
+QFuture<QList<HistoryChangeTexts>> LocalHistory::changeTextsAsync(const QList<HistoryEvent>& events) const {
+    return QtConcurrent::run(historyQueue(), [events] {
+        QList<HistoryChangeTexts> result;
+        for (const HistoryEvent& event : events) {
+            result.append(changeTexts(event));
+        }
+        return result;
     });
 }
 

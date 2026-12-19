@@ -26,6 +26,7 @@
 #include "ui/UsagePanel.h"
 #include "ui/LocalHistoryDialog.h"
 #include "ui/QuickOpenDialog.h"
+#include "ui/RecentChangesDialog.h"
 #include "ui/RunPanel.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
@@ -51,6 +52,7 @@
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTextBlock>
+#include <QTimeZone>
 #include <QUrl>
 #include <QtConcurrent/QtConcurrentRun>
 
@@ -203,6 +205,8 @@ void MainWindow::addToolActions() {
     }
     if (view != nullptr) {
         addLayoutActions(view);
+        // PyCharm：View › Recent Changes（Alt+Shift+C）/ PyCharm: View › Recent Changes (Alt+Shift+C).
+        addAction(view, tr("Recent Changes"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_C), [this] { showRecentChanges(); });
     }
     QMenu* tools = new QMenu(tr("&Tools"), this);
     menuBar()->insertMenu(help != nullptr ? help->menuAction() : nullptr, tools);
@@ -527,6 +531,44 @@ void MainWindow::debugPopup() {
 }
 
 void MainWindow::showLocalHistory(const QString& path) {
+    showLocalHistoryAt(path, 0);
+}
+
+void MainWindow::showRecentChanges() {
+    if (localHistory_ == nullptr || projectRoot_.isEmpty()) {
+        statusBar()->showMessage(tr("Open a project to see its recent changes."), kStatusMessageMs);
+        return;
+    }
+    RecentChangesDialog::Hooks hooks;
+    hooks.showHistory = [this](const QString& path, const QDateTime& revision) {
+        showLocalHistoryAt(path, revision.toMSecsSinceEpoch());
+    };
+    // 和 Local History 的還原一樣經由編輯器，可以復原，存檔後才寫入磁碟。
+    // As Local History's revert does, go through the editor so it can be undone and reaches disk on save.
+    hooks.restore = [this](const QString& path, const QString& text) {
+        const QPointer<CodeEditor> editor = openFile(path);
+        if (!editor) {
+            return;
+        }
+        const auto restore = [this, editor, text] {
+            if (!editor || editor->isReadOnly() || editor->isSaving()) {
+                statusBar()->showMessage(tr("Local history needs a complete editable document."), kStatusMessageMs);
+                return;
+            }
+            editor->replaceDocumentText(text);
+        };
+        if (editor->isLoading()) {
+            connect(editor.data(), &CodeEditor::fileLoaded, this, restore, Qt::SingleShotConnection);
+        } else {
+            restore();
+        }
+    };
+    auto* dialog = new RecentChangesDialog(localHistory_.get(), projectRoot_, std::move(hooks), this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->open();
+}
+
+void MainWindow::showLocalHistoryAt(const QString& path, qint64 revisionMs) {
     if (path.isEmpty() || localHistory_ == nullptr) {
         return;
     }
@@ -557,6 +599,9 @@ void MainWindow::showLocalHistory(const QString& path) {
         }
     };
     auto* dialog = new LocalHistoryDialog(localHistory_.get(), path, current, revert, this);
+    if (revisionMs > 0) {
+        dialog->selectRevision(QDateTime::fromMSecsSinceEpoch(revisionMs, QTimeZone::UTC));
+    }
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->open();
 }

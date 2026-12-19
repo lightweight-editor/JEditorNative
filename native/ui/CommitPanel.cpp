@@ -223,6 +223,7 @@ QWidget* CommitPanel::buildCommitRow() {
     commitOptions_->setPopupMode(QToolButton::InstantPopup);
     auto* options = new QMenu(commitOptions_);
     options->addAction(tr("Commit and Push…"), this, [this] { commit(true); });
+    options->addAction(tr("Shelve Changes…"), this, &CommitPanel::shelveSelection);
     commitOptions_->setMenu(options);
     commitButton_->setObjectName("commitButton");
     commitButton_->setDefault(true);
@@ -319,6 +320,7 @@ void CommitPanel::showContextMenu(const QPoint& position) {
     }
     menu.addSeparator();
     menu.addAction(tr("Rollback…"), this, [this, selected] { rollback(selected); });
+    menu.addAction(tr("Shelve Changes…"), this, &CommitPanel::shelveSelection);
     menu.addAction(tr("Add to VCS"), this, [this, selected] { addToVcs(selected); });
     menu.addAction(tr("Add to .gitignore"), this, [this, selected] { addToGitignore(selected); });
     connect(repository_, &GitRepository::rootChanged, &menu, &QMenu::close);
@@ -504,6 +506,60 @@ void CommitPanel::rollback(const QList<GitFileStatus>& files) {
         }
         repository_->scheduleRefresh();
     });
+}
+
+void CommitPanel::shelveSelection() {
+    const auto chosen = tree_->selectionModel()->selectedRows().isEmpty() ? selections(true) : selections(false);
+    QStringList paths;
+    for (const auto& item : chosen) {
+        paths.append(item.path);
+    }
+    shelvePaths(paths);
+}
+
+// 以路徑記住選擇：存檔後樹會重建，選取可能不見了 / Remember the choice by path: saving rebuilds the tree.
+void CommitPanel::shelvePaths(const QStringList& paths) {
+    if (!canOperate()) {
+        emit message(tr("The changes are still loading. Try again in a moment."));
+        return;
+    }
+    QList<GitFileStatus> files;
+    int unversioned = 0;
+    for (const auto& file : repository_->status().files) {
+        if (!paths.contains(file.path)) {
+            continue;
+        }
+        if (file.conflicted) {
+            emit message(tr("Resolve the merge conflicts before shelving."));
+            return;
+        }
+        if (!lists_.file(file.path).hunks.isEmpty()) {
+            emit message(tr("This file spans changelists. Move all of its changes to one changelist before shelving."));
+            return;
+        }
+        if (file.untracked) {
+            ++unversioned;
+        } else {
+            files.append(file);
+        }
+    }
+    if (files.isEmpty()) {
+        emit message(unversioned > 0 ? tr("Unversioned files cannot be shelved. Add them to Git first.")
+                                     : tr("Select the changes to shelve"));
+        return;
+    }
+    if (!repository_->prepareWrite(this, saveAll_, [this, paths] {
+            if (rebuilding_) {
+                afterRebuild_ = [this, paths] { shelvePaths(paths); };
+            } else {
+                shelvePaths(paths);
+            }
+        })) {
+        return;
+    }
+    // PyCharm 以提交訊息或清單名稱當預設名稱 / PyCharm names a shelf after the commit message or the changelist.
+    const QString draft = message_->toPlainText().trimmed().section(u'\n', 0, 0);
+    emit shelveRequested(files, draft.isEmpty() ? visibleList() : draft);
 }
 
 void CommitPanel::addToVcs(const QList<GitFileStatus>& files) {

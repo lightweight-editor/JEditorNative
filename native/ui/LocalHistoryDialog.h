@@ -24,6 +24,10 @@ public:
     LocalHistoryDialog(LocalHistory* history, const QString& filePath, std::function<std::optional<QString>()> currentText,
                        std::function<void(const HistoryTexts&)> revert, QWidget* parent = nullptr);
 
+    /// 載入後選取這個時間的版本（Recent Changes 開啟某一筆時）/ Select the revision at this time once loaded,
+    /// as when Recent Changes opens an entry.
+    void selectRevision(const QDateTime& time);
+
 private:
     void populate();
     void appendRows();
@@ -43,6 +47,7 @@ private:
     QPushButton* revertButton_;
     QPushButton* label_;
     QList<HistoryRevision> revisions_;
+    QDateTime initialRevision_;
 };
 
 }  // namespace je

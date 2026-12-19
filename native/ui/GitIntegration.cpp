@@ -10,6 +10,7 @@
 #include "ui/EditorGit.h"
 #include "ui/GitExtras.h"
 #include "ui/QuickOpenDialog.h"
+#include "ui/ShelfPanel.h"
 
 #include <QAction>
 #include <QCursor>
@@ -27,6 +28,7 @@
 #include <QStringDecoder>
 #include <QScrollBar>
 #include <QShortcut>
+#include <QTabWidget>
 #include <QTextBlock>
 #include <QToolButton>
 
@@ -85,9 +87,16 @@ GitIntegration::GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hoo
 void GitIntegration::createDock(QDockWidget* tabifyWith) {
     commitPanel_ = new CommitPanel(repository_, window_);
     commitPanel_->setSaveAll(hooks_.saveAll);
+    shelfPanel_ = new ShelfPanel(repository_, window_);
+    shelfPanel_->setSaveAll(hooks_.saveAll);
     commitDock_ = new QDockWidget(tr("Commit"), window_);
     commitDock_->setObjectName("CommitDock");
-    commitDock_->setWidget(commitPanel_);
+    // 和 PyCharm 一樣，Commit 工具視窗有 Changes 與 Shelf 兩個分頁 / As in PyCharm, the Commit tool window has Changes and Shelf tabs.
+    commitTabs_ = new QTabWidget(commitDock_);
+    commitTabs_->setDocumentMode(true);
+    commitTabs_->addTab(commitPanel_, tr("Changes"));
+    commitTabs_->addTab(shelfPanel_, tr("Shelf"));
+    commitDock_->setWidget(commitTabs_);
     window_->addDockWidget(Qt::LeftDockWidgetArea, commitDock_);
     if (tabifyWith != nullptr) {
         window_->tabifyDockWidget(tabifyWith, commitDock_);
@@ -97,6 +106,9 @@ void GitIntegration::createDock(QDockWidget* tabifyWith) {
     connect(commitPanel_, &CommitPanel::diffRequested, this, &GitIntegration::showDiff);
     connect(commitPanel_, &CommitPanel::pushRequested, this, &GitIntegration::push);
     connect(commitPanel_, &CommitPanel::message, this, &GitIntegration::message);
+    connect(commitPanel_, &CommitPanel::shelveRequested, shelfPanel_, &ShelfPanel::shelve);
+    connect(shelfPanel_, &ShelfPanel::message, this, &GitIntegration::message);
+    connect(shelfPanel_, &ShelfPanel::shelved, this, &GitIntegration::showShelf);
     connect(commitPanel_, &CommitPanel::resolveRequested, this, [this](const QString& relative) {
         if (relative.isEmpty()) {
             resolveConflicts();
@@ -140,6 +152,12 @@ void GitIntegration::createMenu(QMenuBar* menuBar) {
     add(tr("Refresh Status"), {}, [this] { repository_->scheduleRefresh(); });
     menu->addSeparator();
     extras_->addActions(menu);
+    add(tr("Shelve Changes…"), {}, [this] {
+        if (requireRepository()) {
+            commitPanel_->shelveSelection();
+        }
+    });
+    add(tr("Show Shelf"), {}, [this] { showShelf(); });
     menu->addSeparator();
     QAction* toggle = commitDock_->toggleViewAction();
     toggle->setText(tr("Commit Tool Window"));
@@ -207,7 +225,18 @@ void GitIntegration::showCommitPanel() {
     }
     commitDock_->show();
     commitDock_->raise();
+    commitTabs_->setCurrentWidget(commitPanel_);
     commitPanel_->focusMessage();
+}
+
+void GitIntegration::showShelf() {
+    if (!requireRepository()) {
+        return;
+    }
+    commitDock_->show();
+    commitDock_->raise();
+    commitTabs_->setCurrentWidget(shelfPanel_);
+    shelfPanel_->refresh();
 }
 
 void GitIntegration::updateBranchButton() {

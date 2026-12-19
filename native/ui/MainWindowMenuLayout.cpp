@@ -125,7 +125,9 @@ const QList<MenuGroup>& gitGroups() {
         {QT_TR_NOOP("&Git"), QT_TR_NOOP("Changes"),
          {QT_TR_NOOP("Next Change"), QT_TR_NOOP("Previous Change"), QT_TR_NOOP("Rollback Lines at Caret"),
           QT_TR_NOOP("Move Lines to Another Changelist…")}},
-        {QT_TR_NOOP("&Git"), QT_TR_NOOP("Stash"), {QT_TR_NOOP("Stash Changes…"), QT_TR_NOOP("Unstash Changes…")}},
+        {QT_TR_NOOP("&Git"), QT_TR_NOOP("Uncommitted Changes"),
+         {QT_TR_NOOP("Shelve Changes…"), QT_TR_NOOP("Show Shelf"), QT_TR_NOOP("Stash Changes…"),
+          QT_TR_NOOP("Unstash Changes…")}},
     };
     return groups;
 }
@@ -136,7 +138,7 @@ const QList<MenuGroup>& viewGroups() {
          {QT_TR_NOOP("Project"), QT_TR_NOOP("Find"), QT_TR_NOOP("Run"), QT_TR_NOOP("Debug"), QT_TR_NOOP("Problems"),
           QT_TR_NOOP("Usages"), QT_TR_NOOP("Log"), QT_TR_NOOP("Terminal"), QT_TR_NOOP("Python Console"),
           QT_TR_NOOP("Structure"), QT_TR_NOOP("TODO"), QT_TR_NOOP("Endpoints"), QT_TR_NOOP("Bookmarks"),
-          QT_TR_NOOP("Hierarchy"), QT_TR_NOOP("Tests")}},
+          QT_TR_NOOP("Hierarchy"), QT_TR_NOOP("Tests"), QT_TR_NOOP("Python Packages")}},
         {QT_TR_NOOP("&View"), QT_TR_NOOP("Window Layout"),
          {QT_TR_NOOP("Hide Tool Panel"), QT_TR_NOOP("Hide All Tool Windows"), QT_TR_NOOP("Jump to Last Tool Window"),
           QT_TR_NOOP("Maximize Tool Window"), QT_TR_NOOP("Open as Editor Tab"), QT_TR_NOOP("Restore Default Layout"),

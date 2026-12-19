@@ -458,6 +458,10 @@ private:
     void stopBackgroundProcesses();
     void debugPopup();
     void showLocalHistory(const QString& path);
+    // Local History：開在某個版本（UTC 毫秒，0 為最新），以及整個專案的 Recent Changes
+    // Local History opened at a revision (UTC milliseconds, 0 for the newest) and the project's Recent Changes.
+    void showLocalHistoryAt(const QString& path, qint64 revisionMs);
+    void showRecentChanges();
     void newScratchFile();
     void listScratchFiles();
     void contextHelp();

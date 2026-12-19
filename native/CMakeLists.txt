@@ -61,6 +61,8 @@ add_library(jeditor_core STATIC
     core/ChangeLists.cpp
     core/GitCommit.cpp
     core/GitPatch.cpp
+    # Shelf：具名修補檔的存取與 git apply / The Shelf: named patches and git apply
+    core/GitShelf.cpp
     core/GitWorker.cpp
     core/GitHistory.cpp
     core/GitGraph.cpp
@@ -229,6 +231,7 @@ add_library(jeditor_ui STATIC
     ui/ChangeTreeModel.cpp
     ui/CommitLists.cpp
     ui/CommitPanel.cpp
+    ui/ShelfPanel.cpp
     # 合併衝突的清單與三方合併視窗 / The conflict list and the three-way merge window
     ui/ConflictsDialog.cpp
     ui/MergeDialog.cpp
@@ -307,6 +310,7 @@ add_library(jeditor_ui STATIC
     ui/GitLogPanel.cpp
     ui/BreakpointsListDialog.cpp
     ui/LocalHistoryDialog.cpp
+    ui/RecentChangesDialog.cpp
     ui/MainWindowTools.cpp
     ui/MainWindowScratch.cpp
     ui/MainWindowContexts.cpp
