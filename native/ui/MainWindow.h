@@ -249,6 +249,12 @@ private:
     void editRunConfigs();
     void runPopup();
     void showSettings(const QString& page = {});
+    // Run Anything，連按兩下 Ctrl（MainWindowRunAnything.cpp）/ Run Anything, double Ctrl (MainWindowRunAnything.cpp).
+    void addRunAnythingActions(QMenu* runMenu);
+    void runAnything();
+    QString runAnythingFolder() const;
+    void executeRunAnything(const QString& text, bool configuration, bool debug);
+    void launchExternalCommand(const QString& text);
 
     // 外掛指令、排版程式、範本與 EditorConfig（MainWindowPlugins.cpp）
     // Plugin commands, formatters, templates and EditorConfig (MainWindowPlugins.cpp).

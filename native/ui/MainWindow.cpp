@@ -500,6 +500,7 @@ void MainWindow::createRunMenu() {
     addAction(runMenu, tr("Run Current File"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F10), [this] { runCurrentFile(); });
     addAction(runMenu, tr("Debug Current File"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F9), [this] { debugCurrentFile(); });
     addAction(runMenu, tr("Run…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_F10), [this] { runPopup(); });
+    addRunAnythingActions(runMenu);
     addAction(runMenu, tr("Edit Configurations…"), QKeySequence(), [this] { editRunConfigs(); });
     addAction(runMenu, tr("Services"), QKeySequence(Qt::ALT | Qt::Key_8), [this] {
         auto* services = findChild<ServicesPanel*>();

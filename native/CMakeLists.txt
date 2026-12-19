@@ -49,6 +49,7 @@ add_library(jeditor_core STATIC
     core/EmmetCss.cpp
     core/TextIndent.cpp
     core/RunConfig.cpp
+    core/RunAnything.cpp
     core/BeforeLaunch.cpp
     core/RemoteHost.cpp
     core/RemoteJobs.cpp
@@ -303,6 +304,9 @@ add_library(jeditor_ui STATIC
     ui/MainWindowTabs.cpp
     ui/MainWindowProject.cpp
     ui/MainWindowRun.cpp
+    # Run Anything（連按兩下 Ctrl）/ Run Anything (double Ctrl)
+    ui/MainWindowRunAnything.cpp
+    ui/RunAnythingPopup.cpp
     ui/MainWindowPython.cpp
     ui/PythonDiscovery.cpp
     # Python Packages 工具視窗與位元組碼 / The Python Packages tool window and bytecode
