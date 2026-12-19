@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QListWidget>
+#include <QPointer>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -203,10 +204,14 @@ private slots:
         auto* popup = window.findChild<je::QuickOpenDialog*>();
         auto* list = popup->findChild<QListWidget*>();
         QTRY_COMPARE(list->count(), 1);
+        // 舊視窗刪除後，新視窗可能配置在同一個位址，所以等它真的消失，而不是比較指標
+        // A new popup may be allocated at the old one's address, so wait for the old one to go instead of comparing pointers.
+        const QPointer<je::QuickOpenDialog> closed = popup;
         QTest::keyClick(list, Qt::Key_Return);
         QTRY_COMPARE(openPaths(window), QStringList({"b.py", "c.py", "extra.py"}));
+        QTRY_VERIFY(closed.isNull());
         actionFor(window, QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_L))->trigger();
-        QTRY_VERIFY(window.findChildren<je::QuickOpenDialog*>().size() == 1 && window.findChild<je::QuickOpenDialog*>() != popup);
+        QTRY_COMPARE(window.findChildren<je::QuickOpenDialog*>().size(), 1);
         auto* again = window.findChild<je::QuickOpenDialog*>()->findChild<QListWidget*>();
         QTRY_COMPARE(again->count(), 1);
         QVERIFY(again->item(0)->text().startsWith(QString::fromUtf8("● review")));

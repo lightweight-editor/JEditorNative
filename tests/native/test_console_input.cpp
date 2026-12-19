@@ -3,6 +3,8 @@
 
 #include <QtTest>
 
+#include <algorithm>
+
 class TestConsoleInput : public QObject {
     Q_OBJECT
 
@@ -37,7 +39,11 @@ private slots:
         // 至少找得到測試自己（名稱以 test_ 開頭）/ At least this test itself is found (its name starts with test_).
         const QList<je::ProcessInfo> processes = je::listProcesses("test_console");
         QVERIFY(!processes.isEmpty());
-        QVERIFY(processes.first().commandLine.contains("test_console_input"));
+        // 並行執行時 test_console_variables 也符合前綴，所以不能假設第一筆就是自己
+        // Run in parallel, test_console_variables matches the prefix too, so the first entry need not be this test.
+        QVERIFY(std::any_of(processes.cbegin(), processes.cend(), [](const je::ProcessInfo& process) {
+            return process.commandLine.contains("test_console_input");
+        }));
 #endif
     }
 };
