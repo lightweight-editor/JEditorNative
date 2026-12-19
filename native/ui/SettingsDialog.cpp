@@ -1,6 +1,7 @@
 #include "ui/SettingsDialog.h"
 #include "ui/UiMetrics.h"
 
+#include "core/InlineDebugValues.h"
 #include "core/JsonTranslator.h"
 #include "core/PluginRegistry.h"
 #include "core/Settings.h"
@@ -308,9 +309,11 @@ void GeneralSettingsPage::apply() {
 RunSettingsPage::RunSettingsPage(QWidget* parent)
     : SettingsPage(parent),
       showPlots_(new QCheckBox(tr("Show matplotlib plots in the Plots tool window"), this)),
+      showValuesInline_(new QCheckBox(tr("Show debugger values inline"), this)),
       shell_(new QComboBox(this)) {
     const std::unique_ptr<QSettings> settings = openSettings();
     showPlots_->setChecked(settings->value(QLatin1StringView(kShowPlotsKey), true).toBool());
+    showValuesInline_->setChecked(settings->value(inline_debug::kShowValuesInlineKey, true).toBool());
     shell_->setEditable(true);
     shell_->setInsertPolicy(QComboBox::NoInsert);
     shell_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -331,6 +334,7 @@ RunSettingsPage::RunSettingsPage(QWidget* parent)
     watcher->setFuture(QtConcurrent::run(&detectShells, QProcessEnvironment::systemEnvironment(), QDir::currentPath()));
     auto* layout = new QFormLayout(this);
     layout->addRow(QString(), showPlots_);
+    layout->addRow(QString(), showValuesInline_);
     layout->addRow(tr("Terminal shell:"), shell_);
     auto* note = new QLabel(tr("The shell starts from an argument list, never through another shell. New terminal tabs use it."), this);
     note->setWordWrap(true);
@@ -359,6 +363,7 @@ QString RunSettingsPage::title() const {
 void RunSettingsPage::apply() {
     const std::unique_ptr<QSettings> settings = openSettings();
     settings->setValue(QLatin1StringView(kShowPlotsKey), showPlots_->isChecked());
+    settings->setValue(inline_debug::kShowValuesInlineKey, showValuesInline_->isChecked());
     settings->setValue(settings_keys::kTerminalShell, shell_->currentText().trimmed());
 }
 

@@ -100,6 +100,7 @@ add_library(jeditor_core STATIC
     core/EditorViewOptions.cpp
     core/ExternalDocs.cpp
     core/InlayHints.cpp
+    core/InlineDebugValues.cpp
     core/EditorNavigation.cpp
     core/RecentLocations.cpp
     core/LspNavigation.cpp
@@ -387,6 +388,7 @@ add_library(jeditor_ui STATIC
     ui/EditorSplit.cpp
     ui/EditorViewPage.cpp
     ui/InlayHintsController.cpp
+    ui/InlineDebugValuesController.cpp
     ui/MainWindowView.cpp
     ui/MainWindowViewModes.cpp
     ui/RunGutter.cpp

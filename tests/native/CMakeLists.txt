@@ -206,6 +206,7 @@ set_tests_properties(test_lsp_integration test_editor_formatting PROPERTIES
 
 jeditor_add_test(test_dap_client jeditor_core)
 jeditor_add_test(test_debug_panel jeditor_ui)
+jeditor_add_test(test_inline_debug_values jeditor_ui)
 jeditor_add_test(test_rpc_process jeditor_core)
 jeditor_add_test(test_breakpoints jeditor_core)
 set_tests_properties(test_remote_jobs PROPERTIES

@@ -21,6 +21,7 @@
 #include "ui/RunPanel.h"
 #include "ui/AppearancePage.h"
 #include "ui/DatabasePanel.h"
+#include "ui/DebugPanel.h"
 #include "ui/DatabaseSettingsPage.h"
 #include "ui/EditorViewPage.h"
 #include "ui/InterpreterPage.h"
@@ -635,6 +636,9 @@ void MainWindow::applySettings() {
         editor->setIndentOnPaste(indentOnPaste);
     }
     terminal_->setDefaultShell(QProcess::splitCommand(settings->value(settings_keys::kTerminalShell).toString()));
+    if (debugPanel_ != nullptr) {
+        debugPanel_->reloadSettings();
+    }
     enforceTabLimit();
 }
 

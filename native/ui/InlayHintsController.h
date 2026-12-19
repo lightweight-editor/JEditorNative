@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QPointer>
 
+class QFont;
 class QPainter;
 class QTimer;
 
@@ -29,6 +30,11 @@ public:
     void paint(QPainter& painter) const;
     /// 某一行目前顯示的提示文字（測試用）/ The hint text a line shows now, for tests.
     QString lineText(int line) const { return lineTexts_.value(line); }
+    /// 這一行的提示在文字後面佔了多寬（沒有提示時為 0），行內除錯值接在它後面畫。
+    /// How far this line's hint reaches past the text (0 without one); inline debugger values follow it.
+    int lineEndWidth(int line) const;
+    /// 行尾提示用的字型：比編輯器小一級的斜體 / The font of end-of-line hints: italic, one step smaller.
+    static QFont hintFont(const QFont& editorFont);
     void requestNow();
 
 private:

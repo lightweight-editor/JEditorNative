@@ -42,10 +42,19 @@ public:
     /// 切到主控台並放入一個運算式（Alt+F8）/ Switch to the console with an expression in the prompt (Alt+F8).
     void focusConsole(const QString& expression);
     void clearConsole();
+    /// 「行內顯示值」（設定選單與 Settings › Run and Terminal 共用一個設定）/ Show Values Inline (one setting
+    /// shared by the panel's settings menu and Settings › Run and Terminal).
+    bool showValuesInline() const;
+    /// 設定對話框改過之後重新讀取 / Read the setting again after the Settings dialog changed it.
+    void reloadSettings();
 
 signals:
     void locationActivated(const QString& path, int line, int column);
     void message(const QString& text);
+    /// 目前框架的區域變數（第一個範圍）載入完成，行內值就用這份，不另外求值。
+    /// The current frame's locals (the first scope) arrived; inline values use them, with no extra evaluation.
+    void localsLoaded(const QList<je::DebugVariable>& variables);
+    void showValuesInlineChanged(bool on);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -54,6 +63,7 @@ private:
     static constexpr int kReferenceRole = Qt::UserRole + 1;
     static constexpr int kTypeColumn = 2;
     QWidget* createDebuggerTab();
+    QWidget* createSettingsButton();
     QWidget* createConsoleTab();
     QWidget* createWatchesTab();
     void refreshWatch(QTreeWidgetItem* item);
@@ -92,6 +102,7 @@ private:
     QLineEdit* prompt_;
     QTreeWidget* watches_ = nullptr;
     QLineEdit* watchInput_ = nullptr;
+    QAction* showValuesInline_ = nullptr;
     // 每次換框架就換一代，舊的變數回應不會填進新的樹
     // A new generation per frame change, so a late answer never fills the new tree.
     quint64 generation_ = 0;
