@@ -98,6 +98,8 @@ private:
     // Resolve… shows only with merge conflicts, Continue/Abort only with an operation in progress.
     QPushButton* resolveButton_ = nullptr;
     QPushButton* continueButton_ = nullptr;
+    // 變基、cherry-pick、revert 可略過目前的提交 / A rebase, cherry-pick or revert can skip the current commit.
+    QPushButton* skipButton_ = nullptr;
     QPushButton* abortButton_ = nullptr;
     QComboBox* list_ = nullptr;
     QLineEdit* filter_ = nullptr;

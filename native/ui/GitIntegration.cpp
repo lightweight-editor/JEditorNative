@@ -9,6 +9,7 @@
 #include "ui/DiffView.h"
 #include "ui/EditorGit.h"
 #include "ui/GitExtras.h"
+#include "ui/GitRebaseFlow.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/ShelfPanel.h"
 
@@ -65,6 +66,25 @@ GitIntegration::GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hoo
     extras_ = new GitExtras(window, repository_, hooks_.currentEditor, hooks_.saveAll, hooks_.openProject);
     connect(extras_, &GitExtras::log, this, &GitIntegration::log);
     connect(extras_, &GitExtras::message, this, &GitIntegration::message);
+    rebase_ = new GitRebaseFlow(window, repository_, hooks_.saveAll);
+    connect(rebase_, &GitRebaseFlow::message, this, &GitIntegration::message);
+    // 變基停下時打開 Commit 工具視窗（Continue／Skip／Abort）；有衝突時等狀態更新後再開衝突清單
+    // When a rebase stops, show the Commit tool window (Continue/Skip/Abort); with conflicts, open the conflict list
+    // once the status has been re-read.
+    connect(rebase_, &GitRebaseFlow::stopped, this, [this](bool conflicts) {
+        showCommitPanel();
+        if (!conflicts) {
+            return;
+        }
+        auto connection = std::make_shared<QMetaObject::Connection>();
+        *connection = connect(repository_, &GitRepository::statusChanged, this, [this, connection] {
+            disconnect(*connection);
+            const QList<GitFileStatus>& files = repository_->status().files;
+            if (std::any_of(files.begin(), files.end(), [](const GitFileStatus& file) { return file.conflicted; })) {
+                ConflictsDialog::showFor(window_, repository_, hooks_.saveAll);
+            }
+        });
+    });
     branchButton_->setAutoRaise(true);
     branchButton_->setToolTip(tr("Git branches (Ctrl+Shift+`)"));
     branchButton_->hide();
@@ -149,6 +169,7 @@ void GitIntegration::createMenu(QMenuBar* menuBar) {
     add(tr("Branches…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_QuoteLeft), QKeySequence(Qt::CTRL | Qt::Key_AsciiTilde)},
         [this] { showBranches(); });
     add(tr("New Branch…"), {}, [this] { newBranch(); });
+    add(tr("Rebase…"), {}, [this] { rebase_->showRebaseDialog(); });
     add(tr("Refresh Status"), {}, [this] { repository_->scheduleRefresh(); });
     menu->addSeparator();
     extras_->addActions(menu);

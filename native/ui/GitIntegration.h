@@ -23,6 +23,7 @@ namespace je {
 class CodeEditor;
 class CommitPanel;
 class GitExtras;
+class GitRebaseFlow;
 class GitRepository;
 class ShelfPanel;
 
@@ -122,6 +123,8 @@ private:
     QToolButton* branchButton_;
     QMenu* menu_ = nullptr;
     GitExtras* extras_ = nullptr;
+    // 變基：Git › Rebase… 與 Git Log 的互動式變基 / Rebasing: Git › Rebase… and the Git Log's interactive rebase.
+    GitRebaseFlow* rebase_ = nullptr;
 };
 
 }  // namespace je

@@ -146,6 +146,8 @@ add_library(jeditor_core STATIC
     # 合併衝突：三方合併與以一邊解決 / Merge conflicts: three-way merge and taking a side
     core/MergeConflicts.cpp
     core/GitRepository.cpp
+    # 互動式變基：待辦清單與不開編輯器的執行 / Interactive rebase: the todo and running it without an editor
+    core/GitRebase.cpp
     core/PtyProcess.cpp
     core/TerminalKeys.cpp
     # 終端機的滑鼠回報與調整大小時的重新排行 / Terminal mouse reporting and reflow on resize
@@ -264,6 +266,9 @@ add_library(jeditor_ui STATIC
     ui/ConflictsDialog.cpp
     ui/MergeDialog.cpp
     ui/GitIntegration.cpp
+    # Git › Rebase… 與互動式變基視窗 / Git › Rebase… and the interactive rebase window
+    ui/GitRebaseFlow.cpp
+    ui/InteractiveRebaseDialog.cpp
     ui/MainWindow.cpp
     ui/MarkdownPane.cpp
     ui/PreviewDocument.cpp

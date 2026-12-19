@@ -199,14 +199,24 @@ QWidget* CommitPanel::buildOperationBar() {
     resolveButton_ = new QPushButton(tr("Resolve…"), operationBar_);
     resolveButton_->setObjectName("resolveConflicts");
     continueButton_ = new QPushButton(tr("Continue"), operationBar_);
+    skipButton_ = new QPushButton(tr("Skip"), operationBar_);
+    skipButton_->setObjectName("skipOperation");
     abortButton_ = new QPushButton(tr("Abort"), operationBar_);
     connect(resolveButton_, &QPushButton::clicked, this, [this] { emit resolveRequested({}); });
     connect(continueButton_, &QPushButton::clicked, this, [this] { finishOperation(false); });
+    connect(skipButton_, &QPushButton::clicked, this, [this] {
+        const QString command = operationCommand(repository_->operation());
+        if (!command.isEmpty() &&
+            QMessageBox::question(this, tr("Skip"), tr("Skip the current commit? Its changes are left out.")) == QMessageBox::Yes) {
+            repository_->runCommand(tr("Skip"), {command, QStringLiteral("--skip")});
+        }
+    });
     connect(abortButton_, &QPushButton::clicked, this, [this] { finishOperation(true); });
     auto* layout = new QHBoxLayout(operationBar_);
     layout->addWidget(operationLabel_, 1);
     layout->addWidget(resolveButton_);
     layout->addWidget(continueButton_);
+    layout->addWidget(skipButton_);
     layout->addWidget(abortButton_);
     operationBar_->hide();
     return operationBar_;
@@ -259,6 +269,8 @@ void CommitPanel::updateOperationBar() {
     operationBar_->setVisible(!command.isEmpty() || conflicts > 0);
     resolveButton_->setVisible(conflicts > 0);
     continueButton_->setVisible(!command.isEmpty());
+    // 合併沒有 --skip / A merge has no --skip.
+    skipButton_->setVisible(!command.isEmpty() && repository_->operation() != GitOperation::Merge);
     abortButton_->setVisible(!command.isEmpty());
     if (!command.isEmpty()) {
         operationLabel_->setText(tr("A %1 is in progress. Resolve the conflicts, add the files, then continue.").arg(command));
