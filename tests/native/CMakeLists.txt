@@ -106,6 +106,12 @@ jeditor_add_test(test_editor_config jeditor_core)
 jeditor_add_test(test_large_file jeditor_core)
 jeditor_add_test(test_plugin_marketplace jeditor_core)
 jeditor_add_test(test_packages jeditor_core)
+jeditor_add_test(test_requirements jeditor_core)
+# 需求檔的橫幅、診斷與 Sync Python Requirements，用真的直譯器 / The requirements banner, diagnostics and Sync Python
+# Requirements, against a real interpreter.
+jeditor_add_test(test_requirements_inspector jeditor_ui)
+set_tests_properties(test_requirements_inspector PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config")
 jeditor_add_test(test_python_installer jeditor_core)
 # 下載 Python 的對話框與直譯器搜尋；不安裝任何東西 / The Download Python dialog and interpreter discovery; nothing is installed.
 jeditor_add_test(test_download_python jeditor_ui)

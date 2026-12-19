@@ -105,6 +105,9 @@ add_library(jeditor_core STATIC
     core/JsonTranslator.cpp
     core/Packages.cpp
     core/PythonPackages.cpp
+    # 套件需求檢查與 Sync Python Requirements / The requirements check and Sync Python Requirements
+    core/Requirements.cpp
+    core/RequirementsFiles.cpp
     core/PythonInstaller.cpp
     core/TextTransforms.cpp
     core/JsonFormat.cpp
@@ -317,6 +320,8 @@ add_library(jeditor_ui STATIC
     ui/MainWindowPackages.cpp
     ui/PyPiClient.cpp
     ui/PythonPackagesPanel.cpp
+    ui/RequirementsInspector.cpp
+    ui/SyncRequirementsDialog.cpp
     ui/BytecodeViewer.cpp
     ui/DownloadPythonDialog.cpp
     ui/MainWindowExtras.cpp
