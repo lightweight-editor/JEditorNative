@@ -6,7 +6,8 @@ nav_order: 2
 
 # 安裝
 
-JEditor Native 可在 **Windows 10 或 11（x64）** 上執行，其他平台目前還沒有建置。
+JEditor Native 可在 **Windows 10 或 11（x64）** 上執行，並提供封裝好的版本。也能在 **Linux x64 與 ARM64**（包括 Raspberry Pi OS
+64 位元）上從原始碼建置，請見[嵌入式開發板](embedded.md#在-raspberry-pi-上執行編輯器)。
 
 ## 使用封裝好的版本
 

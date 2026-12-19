@@ -226,7 +226,11 @@ RunSettingsPage::RunSettingsPage(QWidget* parent)
     shell_->setInsertPolicy(QComboBox::NoInsert);
     shell_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     shell_->setEditText(settings->value(settings_keys::kTerminalShell).toString());
+#ifdef Q_OS_WIN
     shell_->lineEdit()->setPlaceholderText(tr("pwsh.exe -NoLogo (or powershell.exe when pwsh is missing)"));
+#else
+    shell_->lineEdit()->setPlaceholderText(tr("$SHELL (or /bin/bash when it is not set)"));
+#endif
     // 偵測要讀磁碟，在工作執行緒做；目前目錄就是專案，裡面的同名程式不列出
     // Detection reads the disk, so it runs on a worker; the current directory is the project, whose
     // same-named programs are never listed.

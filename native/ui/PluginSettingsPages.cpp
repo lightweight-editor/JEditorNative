@@ -1,6 +1,7 @@
 #include "ui/PluginSettingsPages.h"
 
 #include "core/BackgroundTasks.h"
+#include "core/Interpreter.h"
 #include "core/LanguageRegistry.h"
 #include "core/LanguageServers.h"
 #include "core/PluginExecution.h"
@@ -331,7 +332,7 @@ void LanguagesSettingsPage::populate() {
         server->setToolTip(tr("Default: %1").arg(defaults.isEmpty() ? tr("Plugins") : defaults));
         if (bundled) {
             table_->item(row, kLanguagePlugin)->setText(tr("Built-in") + QStringLiteral(" · ty"));
-        } else if (QFileInfo(candidates.value(0).value(0)).fileName() == QStringLiteral("JEditorDocs.exe")) {
+        } else if (QFileInfo(candidates.value(0).value(0)).fileName() == executableName(QStringLiteral("JEditorDocs"))) {
             table_->item(row, kLanguagePlugin)->setText(tr("Built-in") + QStringLiteral(" · JEditorDocs"));
         }
         table_->setItem(row, kLanguageServer, server);

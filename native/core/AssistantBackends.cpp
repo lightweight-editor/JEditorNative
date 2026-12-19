@@ -23,8 +23,24 @@ constexpr char kCommandPrefix[] = "assistant/command/";
 constexpr char kBatchSpecial[] = "&|<>^%\"!()";
 
 bool isBatch(const QString& program) {
+#ifdef Q_OS_WIN
     const QString suffix = QFileInfo(program).suffix().toLower();
     return suffix == QLatin1String("cmd") || suffix == QLatin1String("bat");
+#else
+    // 只有 Windows 會經 cmd.exe 執行批次檔 / Only Windows runs batch files through cmd.exe.
+    Q_UNUSED(program)
+    return false;
+#endif
+}
+
+// Windows 由副檔名決定能否執行；其他平台要有執行權限
+// Windows decides by the extension; elsewhere the execute permission is required.
+bool runnable(const QFileInfo& info) {
+#ifdef Q_OS_WIN
+    return info.isFile();
+#else
+    return info.isFile() && info.isExecutable();
+#endif
 }
 
 QStringList programNames(const QString& name) {
@@ -106,7 +122,7 @@ QString findAssistantProgram(const QString& name, const QProcessEnvironment& env
         }
         for (const QString& file : programNames(name)) {
             const QFileInfo info(QDir(directory).filePath(file));
-            const QString absolute = info.isFile() ? info.canonicalFilePath() : QString();
+            const QString absolute = runnable(info) ? info.canonicalFilePath() : QString();
             if (!absolute.isEmpty() && (project.isEmpty() || !pathKey(absolute).startsWith(inside))) {
                 return absolute;
             }

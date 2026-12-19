@@ -5,7 +5,8 @@ nav_order: 2
 
 # Install
 
-JEditor Native runs on **Windows 10 or 11, x64**. Other platforms are not built yet.
+JEditor Native runs on **Windows 10 or 11, x64**, where packaged builds are available. It also builds from source on
+**Linux x64 and ARM64**, including Raspberry Pi OS 64-bit; see [Embedded boards](embedded.md#run-the-editor-on-a-raspberry-pi).
 
 ## Use a packaged build
 

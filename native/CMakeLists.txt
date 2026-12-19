@@ -28,6 +28,7 @@ add_library(jeditor_core STATIC
     core/ClaudeChat.cpp
     core/AssistantBackends.cpp
     core/WorkerPools.cpp
+    core/MicroPython.cpp
     core/SharedText.cpp
     core/AgentTools.cpp
     core/NotebookWidgets.cpp
@@ -133,6 +134,9 @@ target_link_libraries(jeditor_core PUBLIC Qt6::Core Qt6::Concurrent)
 if(WIN32)
     # 共同編輯的 AES-GCM 用 Windows CNG / Shared editing's AES-GCM uses Windows CNG.
     target_link_libraries(jeditor_core PRIVATE bcrypt)
+else()
+    # 其他平台用 OpenSSL 的 libcrypto（最上層 find_package）/ Elsewhere OpenSSL's libcrypto (found at the top level).
+    target_link_libraries(jeditor_core PRIVATE OpenSSL::Crypto)
 endif()
 
 # 把 Tree-sitter 的高亮查詢嵌進程式，執行時不必找檔案
@@ -319,6 +323,7 @@ add_library(jeditor_ui STATIC
     ui/WidgetHostClient.cpp
     ui/ShareSession.cpp
     ui/AssistantPanel.cpp
+    ui/MicroPythonPanel.cpp
     ui/AiCompletion.cpp
     ui/ToolExport.cpp
     ui/MainWindowToolTabs.cpp
@@ -359,7 +364,37 @@ target_link_libraries(jeditor_ui PUBLIC jeditor_syntax Qt6::Widgets)
 if(WIN32)
     # SetCurrentProcessExplicitAppUserModelID：工作列圖示 / The taskbar identity.
     target_link_libraries(jeditor_ui PRIVATE shell32)
+else()
+    # 找模組所在資料夾用 dladdr；glibc 2.34 以前在 libdl / moduleDirectory uses dladdr, in libdl before glibc 2.34.
+    target_link_libraries(jeditor_ui PRIVATE ${CMAKE_DL_LIBS})
 endif()
+
+# Linux 上決定要不要把 Qt 帶進套件：系統的 Qt（/usr 底下，例如 Raspberry Pi OS 的套件）由系統負責，
+# 另外裝的 Qt（aqtinstall）要帶，套件才能搬到別台機器
+# Whether Qt is bundled into the package on Linux: a system Qt (under /usr, such as Raspberry Pi OS packages) is the
+# system's business; a separately installed Qt (aqtinstall) is bundled so the package can move to another machine.
+if(UNIX AND NOT APPLE)
+    get_target_property(_qt_core_location Qt6::Core LOCATION)
+    if(_qt_core_location MATCHES "^/usr/")
+        set(_bundle_qt_default OFF)
+    else()
+        set(_bundle_qt_default ON)
+    endif()
+    option(JEDITOR_BUNDLE_QT "Copy Qt's libraries and plugins into the installed package (Linux)" ${_bundle_qt_default})
+endif()
+
+# 在 Linux 上安裝後的程式先找套件的 lib/（帶進來的 Qt）；不帶 Qt 時記住建置時連結的 Qt 位置
+# Installed Linux binaries look in the package's lib/ (the bundled Qt) first; without bundling they remember where
+# the Qt they were linked against lives.
+function(jeditor_set_install_rpath)
+    if(UNIX AND NOT APPLE)
+        if(JEDITOR_BUNDLE_QT)
+            set_target_properties(${ARGN} PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
+        else()
+            set_target_properties(${ARGN} PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
+        endif()
+    endif()
+endfunction()
 
 add_executable(JEditorDocs app/DocumentServer.cpp)
 target_link_libraries(JEditorDocs PRIVATE jeditor_core)
@@ -389,7 +424,12 @@ install(TARGETS JEditorMcp RUNTIME DESTINATION jeditor_native)
 add_executable(JEditorShare app/ShareServer.cpp)
 target_link_libraries(JEditorShare PRIVATE jeditor_core Qt6::Network)
 install(TARGETS JEditorShare RUNTIME DESTINATION jeditor_native)
-install(FILES "$<TARGET_FILE:Qt6::Network>" DESTINATION jeditor_native)
+jeditor_set_install_rpath(JEditorDocs JEditorMcp JEditorShare)
+if(WIN32)
+    # Linux 上 QtNetwork 由 cmake/DeployQtLinux.cmake 跟著輔助程式的相依一起帶
+    # On Linux QtNetwork comes with the helpers' dependencies through cmake/DeployQtLinux.cmake.
+    install(FILES "$<TARGET_FILE:Qt6::Network>" DESTINATION jeditor_native)
+endif()
 
 # 自帶 JavaScript 的 Jupyter 元件：獨立程式，WebEngine 與它的檔案放在 webview 子資料夾，編輯器不載入
 # Jupyter widgets with their own JavaScript: a separate program; WebEngine and its files live in a webview subfolder
@@ -410,15 +450,22 @@ if(TARGET Qt6::WebEngineWidgets AND TARGET Qt6::WebChannel)
                            "${_webview_assets}/embed-amd.js")
     target_link_libraries(JEditorWidgets PRIVATE Qt6::WebEngineWidgets Qt6::WebChannel)
     install(TARGETS JEditorWidgets RUNTIME DESTINATION jeditor_native/webview)
-    get_target_property(_widgets_qmake Qt6::qmake IMPORTED_LOCATION)
-    get_filename_component(_widgets_qt_bin ${_widgets_qmake} DIRECTORY)
-    install(CODE "
-        execute_process(
-            COMMAND \"${_widgets_qt_bin}/windeployqt.exe\" --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime
-                    --no-quick-import --skip-plugin-types generic,iconengines,networkinformation,tls,qmltooling
-                    \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/webview/$<TARGET_FILE_NAME:JEditorWidgets>\"
-            COMMAND_ERROR_IS_FATAL ANY)
-    ")
+    if(WIN32)
+        get_target_property(_widgets_qmake Qt6::qmake IMPORTED_LOCATION)
+        get_filename_component(_widgets_qt_bin ${_widgets_qmake} DIRECTORY)
+        install(CODE "
+            execute_process(
+                COMMAND \"${_widgets_qt_bin}/windeployqt.exe\" --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime
+                        --no-quick-import --skip-plugin-types generic,iconengines,networkinformation,tls,qmltooling
+                        \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/webview/$<TARGET_FILE_NAME:JEditorWidgets>\"
+                COMMAND_ERROR_IS_FATAL ANY)
+        ")
+    else()
+        # Linux 上 WebEngine 的行程與資源不搬：這個輔助程式用建置時的 Qt（系統的 Qt 或 aqtinstall 的資料夾）
+        # On Linux WebEngine's process and resources are not moved: this helper uses the Qt it was built against (the
+        # system Qt or the aqtinstall folder).
+        set_target_properties(JEditorWidgets PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
+    endif()
 endif()
 
 # 音訊與影片播放器：獨立程式，Qt Multimedia 與 FFmpeg 放在 media 子資料夾，編輯器不載入
@@ -428,16 +475,22 @@ if(TARGET Qt6::MultimediaWidgets)
     add_executable(JEditorMedia WIN32 app/MediaPlayer.cpp)
     target_link_libraries(JEditorMedia PRIVATE Qt6::MultimediaWidgets)
     install(TARGETS JEditorMedia RUNTIME DESTINATION jeditor_native/media)
-    get_target_property(_media_qmake Qt6::qmake IMPORTED_LOCATION)
-    get_filename_component(_media_qt_bin ${_media_qmake} DIRECTORY)
-    install(CODE "
-        execute_process(
-            COMMAND \"${_media_qt_bin}/windeployqt.exe\" --no-translations --no-system-d3d-compiler --no-opengl-sw
-                    --no-compiler-runtime --no-quick-import
-                    --skip-plugin-types generic,iconengines,imageformats,networkinformation,tls
-                    \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/media/$<TARGET_FILE_NAME:JEditorMedia>\"
-            COMMAND_ERROR_IS_FATAL ANY)
-    ")
+    if(WIN32)
+        get_target_property(_media_qmake Qt6::qmake IMPORTED_LOCATION)
+        get_filename_component(_media_qt_bin ${_media_qmake} DIRECTORY)
+        install(CODE "
+            execute_process(
+                COMMAND \"${_media_qt_bin}/windeployqt.exe\" --no-translations --no-system-d3d-compiler --no-opengl-sw
+                        --no-compiler-runtime --no-quick-import
+                        --skip-plugin-types generic,iconengines,imageformats,networkinformation,tls
+                        \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/media/$<TARGET_FILE_NAME:JEditorMedia>\"
+                COMMAND_ERROR_IS_FATAL ANY)
+        ")
+    else()
+        # 和 JEditorWidgets 一樣用建置時的 Qt 與它的 FFmpeg / Like JEditorWidgets, it uses the Qt (and FFmpeg) it was
+        # built against.
+        set_target_properties(JEditorMedia PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
+    endif()
 endif()
 
 if(JEDITOR_BUILD_APP)
@@ -447,30 +500,52 @@ if(JEDITOR_BUILD_APP)
 endif()
 
 if(JEDITOR_BUILD_PYTHON_MODULE)
-    # 穩定 ABI（abi3）：同一個 _core.pyd 可在 Python 3.11 ～ 3.14 載入
-    # Stable ABI (abi3): one _core.pyd loads on Python 3.11 to 3.14.
+    # 穩定 ABI（abi3）：同一個 _core.pyd（Linux 上是 _core.abi3.so）可在 Python 3.11 ～ 3.14 載入。
+    # Development.SABIModule 要 CMake 3.26 以上。
+    # Stable ABI (abi3): one _core.pyd (_core.abi3.so on Linux) loads on Python 3.11 to 3.14.
+    # Development.SABIModule needs CMake 3.26 or later.
     find_package(Python 3.11 REQUIRED COMPONENTS Interpreter Development.SABIModule)
     Python_add_library(_core MODULE USE_SABI 3.11 WITH_SOABI python/module.cpp)
     target_link_libraries(_core PRIVATE jeditor_ui)
     add_dependencies(_core JEditorDocs JEditorMcp JEditorShare)
     install(TARGETS _core LIBRARY DESTINATION jeditor_native RUNTIME DESTINATION jeditor_native)
+    jeditor_set_install_rpath(_core)
     # 把 Qt 的 DLL 與平台外掛放到模組旁邊，讓套件自給自足。用不到的外掛（網路、TLS、SVG 圖示、PDF）不帶。圖片格式外掛
     # （JPEG、GIF、WebP、TIFF、SVG…，SVG 會帶上 Qt6Svg）要帶給圖片檢視，只在開到那種圖時才載入。
     # 樣式外掛要帶：Windows 11 樣式在裡面（約 0.2 MB）。
     # Put Qt's DLLs and platform plugins next to the module so the package is self-contained. Plugins the editor never
     # loads (network, TLS, SVG icons, PDF) are left out. The image format plugins (JPEG, GIF, WebP, TIFF, SVG…, SVG
     # bringing Qt6Svg) ship for the image viewer and load only when such an image is opened. The styles plugin ships: it holds the Windows 11 style (about 0.2 MB).
-    get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
-    get_filename_component(_qt_bin ${_qmake} DIRECTORY)
-    install(CODE "
-        file(REMOVE_RECURSE \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/qt_plugins\")
-        execute_process(
-            COMMAND \"${_qt_bin}/windeployqt.exe\" --no-translations --no-system-d3d-compiler
-                    --no-opengl-sw --no-compiler-runtime --no-quick-import
-                    --skip-plugin-types generic,iconengines,networkinformation,tls --exclude-plugins qpdf
-                    --plugindir \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/qt_plugins\"
-                    --dir \"\${CMAKE_INSTALL_PREFIX}/jeditor_native\"
-                    \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/$<TARGET_FILE_NAME:_core>\"
-            COMMAND_ERROR_IS_FATAL ANY)
-    ")
+    if(WIN32)
+        get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
+        get_filename_component(_qt_bin ${_qmake} DIRECTORY)
+        install(CODE "
+            file(REMOVE_RECURSE \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/qt_plugins\")
+            execute_process(
+                COMMAND \"${_qt_bin}/windeployqt.exe\" --no-translations --no-system-d3d-compiler
+                        --no-opengl-sw --no-compiler-runtime --no-quick-import
+                        --skip-plugin-types generic,iconengines,networkinformation,tls --exclude-plugins qpdf
+                        --plugindir \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/qt_plugins\"
+                        --dir \"\${CMAKE_INSTALL_PREFIX}/jeditor_native\"
+                        \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/$<TARGET_FILE_NAME:_core>\"
+                COMMAND_ERROR_IS_FATAL ANY)
+        ")
+    elseif(JEDITOR_BUNDLE_QT)
+        # Linux 上的對應做法：Qt 的函式庫放 lib/、外掛放 qt_plugins/，系統函式庫不帶
+        # The Linux counterpart: Qt's libraries go to lib/ and its plugins to qt_plugins/; system libraries stay out.
+        if(DEFINED QT6_INSTALL_PREFIX AND DEFINED QT6_INSTALL_PLUGINS)
+            set(_qt_plugin_dir "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}")
+        else()
+            get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
+            get_filename_component(_qt_plugin_dir "${_qmake}/../../plugins" ABSOLUTE)
+        endif()
+        install(CODE "
+            set(JE_PACKAGE_DIR \"\${CMAKE_INSTALL_PREFIX}/jeditor_native\")
+            set(JE_LIBRARIES \"$<TARGET_FILE:_core>\")
+            set(JE_EXECUTABLES \"$<TARGET_FILE:JEditorDocs>;$<TARGET_FILE:JEditorMcp>;$<TARGET_FILE:JEditorShare>\")
+            set(JE_QT_LIB_DIR \"$<TARGET_FILE_DIR:Qt6::Core>\")
+            set(JE_QT_PLUGIN_DIR \"${_qt_plugin_dir}\")
+            include(\"${PROJECT_SOURCE_DIR}/cmake/DeployQtLinux.cmake\")
+        ")
+    endif()
 endif()

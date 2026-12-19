@@ -1,16 +1,29 @@
+#include "core/BackgroundTasks.h"
 #include "core/BreakpointStore.h"
 #include "core/Interpreter.h"
 #include "core/JavaScriptDebug.h"
+#include "core/RemoteJobs.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/DebugPanel.h"
 #include "ui/MainWindow.h"
+#include "ui/UiMetrics.h"
 
 #include <QAction>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
+#include <QFormLayout>
+#include <QFutureWatcher>
+#include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
+#include <QProcess>
+#include <QPushButton>
+#include <QRegularExpression>
 #include <QStatusBar>
 
 namespace je {
@@ -18,6 +31,110 @@ namespace je {
 namespace {
 
 constexpr int kDebugMessageMs = 5000;
+constexpr int kRemoteDialogWidth = 480;
+
+// 本機的 debugpy.adapter 與遠端的轉接程式都會印出這句（後者沒有引號）/ Both the local debugpy.adapter and the remote
+// helper print this (the latter without quotes).
+bool debugpyMissing(const QString& errors) {
+    static const QRegularExpression missing(QStringLiteral("No module named '?debugpy"));
+    return missing.match(errors).hasMatch();
+}
+
+// 這個檔案在哪些遠端主機設定裡有對應的遠端路徑 / The remote host profiles that map this file.
+QList<RemoteHost> debugHostsFor(const QString& project, const QString& file) {
+    QList<RemoteHost> hosts;
+    for (const RemoteHost& host : project.isEmpty() ? QList<RemoteHost>() : remoteHosts(project)) {
+        if (!host.relativeFile(file).isEmpty()) {
+            hosts.append(host);
+        }
+    }
+    return hosts;
+}
+
+DebugLaunch remoteLaunch(const RemoteHost& host, const QString& file, const QStringList& arguments) {
+    DebugLaunch launch;
+    launch.remote = host;
+    launch.program = file;
+    launch.arguments = arguments;
+    launch.workingDirectory = host.project;
+    return launch;
+}
+
+// 選主機與參數並確認要在遠端執行（非模態）/ Choose the host and arguments and confirm the remote run (non-modal).
+void askRemoteDebug(QWidget* parent, const QList<RemoteHost>& hosts, const QString& file,
+                    const std::function<void(const DebugLaunch&)>& start) {
+    auto* dialog = new QDialog(parent);
+    dialog->setObjectName("remoteDebugConfirm");
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(MainWindow::tr("Debug on Remote Host"));
+    dialog->setMinimumWidth(scaled(kRemoteDialogWidth));
+    auto* form = new QFormLayout(dialog);
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    auto* profile = new QComboBox(dialog);
+    profile->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    for (const RemoteHost& host : hosts) {
+        profile->addItem(host.name + QStringLiteral("   ") + host.destination());
+    }
+    auto* remoteFile = new QLineEdit(dialog);
+    remoteFile->setReadOnly(true);
+    auto* arguments = new QLineEdit(dialog);
+    arguments->setObjectName("remoteDebugArguments");
+    auto* note = new QLabel(MainWindow::tr("Runs the remote copy under debugpy over this connection; upload changed files first "
+                                           "(Tools › Deployment). Stopping ends the remote program. Omit secrets from the arguments."),
+                            dialog);
+    note->setWordWrap(true);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText(MainWindow::tr("Debug"));
+    form->addRow(MainWindow::tr("Remote interpreter:"), profile);
+    form->addRow(MainWindow::tr("Remote file:"), remoteFile);
+    form->addRow(MainWindow::tr("Script arguments:"), arguments);
+    form->addRow(note);
+    form->addRow(buttons);
+    const auto update = [hosts, file, profile, remoteFile] {
+        const RemoteHost host = hosts.value(profile->currentIndex());
+        remoteFile->setText(host.root + u'/' + host.relativeFile(file));
+        remoteFile->setCursorPosition(0);
+    };
+    QObject::connect(profile, &QComboBox::currentIndexChanged, dialog, update);
+    update();
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, [dialog, hosts, file, profile, arguments, start] {
+        const DebugLaunch launch = remoteLaunch(hosts.value(profile->currentIndex()), file, QProcess::splitCommand(arguments->text()));
+        dialog->accept();
+        start(launch);
+    });
+    dialog->open();
+}
+
+// 遠端沒有 debugpy：問過使用者後在遠端用 pip 安裝，成功就重新開始除錯；系統管理的 Python 則說明 apt 的做法。
+// No debugpy on the host: after asking, install it there with pip and debug again on success; for a system-managed
+// Python, explain the apt route instead.
+void offerRemoteDebugpy(QWidget* parent, const RemoteHost& host, const std::function<void()>& retry) {
+    const auto answer = QMessageBox::question(
+        parent, MainWindow::tr("Debug"),
+        MainWindow::tr("Remote debugging needs the debugpy package for %1 on %2, which is not installed.\n\n"
+                       "Install it there now with pip?")
+            .arg(host.python, host.address));
+    if (answer != QMessageBox::Yes) {
+        return;
+    }
+    auto* watcher = new QFutureWatcher<RemoteResult>(parent);
+    BackgroundTasks::instance().watch(watcher, MainWindow::tr("Installing debugpy on %1…").arg(host.address),
+                                      [watcher] { watcher->cancel(); });
+    QObject::connect(watcher, &QFutureWatcherBase::finished, parent, [parent, watcher, retry] {
+        watcher->deleteLater();
+        if (watcher->isCanceled() || watcher->future().resultCount() == 0) {
+            return;
+        }
+        const QString error = watcher->result().error;
+        if (!error.isEmpty()) {
+            QMessageBox::warning(parent, MainWindow::tr("Debug"), error);
+            return;
+        }
+        retry();
+    });
+    watcher->setFuture(startRemoteRequest({host, RemoteRequest::Action::Install, {}}));
+}
 
 }  // namespace
 
@@ -48,6 +165,23 @@ void MainWindow::createDebugActions(QMenu* runMenu) {
     QAction* runToCursor = addAction(runMenu, tr("Run to Cursor"), QKeySequence(Qt::ALT | Qt::Key_F9), [this] {
         if (CodeEditor* editor = currentEditor()) {
             debugSession_->runToLine(editor->filePath(), editor->textCursor().blockNumber());
+        }
+    });
+    // 在遠端主機（例如 Raspberry Pi）上除錯目前的檔案 / Debug the current file on a remote host such as a Raspberry Pi.
+    QAction* remoteDebug = runMenu->addAction(tr("Debug on Remote Host…"));
+    connect(remoteDebug, &QAction::triggered, this, [this, remoteDebug] {
+        CodeEditor* editor = currentEditor();
+        const auto hosts = editor && editor->languageId() == "python" ? debugHostsFor(projectRoot_, editor->filePath()) : QList<RemoteHost>();
+        if (hosts.isEmpty()) {
+            statusBar()->showMessage(tr("Open a Python file of a project with a remote interpreter (Settings › Remote Interpreters)"), kDebugMessageMs);
+            return;
+        }
+        if (saveAll([this, remoteDebug, target = QPointer<CodeEditor>(editor)] {
+                if (target && currentEditor() == target) {
+                    remoteDebug->trigger();
+                }
+            })) {
+            askRemoteDebug(this, hosts, editor->filePath(), [this](const DebugLaunch& launch) { startDebugging(launch); });
         }
     });
     QAction* evaluate = addAction(runMenu, tr("Evaluate Expression…"), QKeySequence(Qt::ALT | Qt::Key_F8), [this] {
@@ -102,6 +236,12 @@ void MainWindow::debugCurrentFile() {
         })) {
         return;
     }
+    // 遠端開發的專案在遠端主機上除錯 / A remote development project is debugged on its remote host.
+    if (const std::optional<RemoteHost> host = node ? std::optional<RemoteHost>() : remoteProjectHost();
+        host && !host->relativeFile(editor->filePath()).isEmpty()) {
+        startDebugging(remoteLaunch(*host, editor->filePath(), {}));
+        return;
+    }
     DebugLaunch launch;
     if (node) {
         launch.adapter = DebugLaunch::Adapter::Node;
@@ -133,7 +273,8 @@ void MainWindow::startDebugging(const DebugLaunch& launch) {
     showBottomPanel(debugPanel_);
     const QString target = launch.adapter == DebugLaunch::Adapter::Chrome ? QStringLiteral("Chrome")
         : launch.module.isEmpty() ? QFileInfo(launch.program).fileName() : launch.module;
-    statusBar()->showMessage(tr("Debugging %1").arg(target), kDebugMessageMs);
+    statusBar()->showMessage(launch.remote ? tr("Debugging %1 on %2").arg(target, launch.remote->address) : tr("Debugging %1").arg(target),
+                             kDebugMessageMs);
     debugSession_->start(launch);
 }
 
@@ -149,8 +290,12 @@ void MainWindow::onDebugFinished(bool failedToStart) {
     }
     const QString errors = debugSession_->errorOutput();
     appendLog(errors);
-    if (!errors.contains(QStringLiteral("No module named debugpy"))) {
+    if (!debugpyMissing(errors)) {
         QMessageBox::warning(this, tr("Debug"), tr("The debugger could not start. See the Log panel for details."));
+        return;
+    }
+    if (lastDebugLaunch_.remote) {
+        offerRemoteDebugpy(this, *lastDebugLaunch_.remote, [this, launch = lastDebugLaunch_] { startDebugging(launch); });
         return;
     }
     const QString python = lastDebugLaunch_.python;

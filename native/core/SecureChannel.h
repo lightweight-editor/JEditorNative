@@ -6,8 +6,8 @@
 
 namespace je {
 
-/// AES-256-GCM（Windows CNG）。nonce 12 位元組；密文後接 16 位元組驗證標籤。驗證失敗時回傳空值。
-/// AES-256-GCM through Windows CNG. The nonce is 12 bytes; the ciphertext is followed by a 16-byte tag.
+/// AES-256-GCM（Windows 用 CNG，其他平台用 OpenSSL）。nonce 12 位元組；密文後接 16 位元組驗證標籤。驗證失敗時回傳空值。
+/// AES-256-GCM through Windows CNG, or OpenSSL elsewhere. The nonce is 12 bytes; the ciphertext is followed by a 16-byte tag.
 /// Returns nothing when authentication fails.
 std::optional<QByteArray> sealAesGcm(const QByteArray& key, const QByteArray& nonce, const QByteArray& plaintext);
 std::optional<QByteArray> openAesGcm(const QByteArray& key, const QByteArray& nonce, const QByteArray& sealed);

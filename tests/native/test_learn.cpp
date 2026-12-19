@@ -53,7 +53,11 @@ private slots:
         je::openSettings()->remove("learn/completed");
         QObject owner;
         QList<QAction*> actions;
-        for (const auto& step : je::builtInLessons().first().steps) {
+        // 課程清單要先存起來：first() 傳回參考，暫存的清單不會延長壽命，迴圈會讀到已釋放的記憶體
+        // Keep the lesson list: first() returns a reference, so a temporary list would not outlive the loop
+        // and the loop would read freed memory.
+        const QList<je::Lesson> lessons = je::builtInLessons();
+        for (const auto& step : lessons.first().steps) {
             actions.append(actionWith(&owner, QString::fromLatin1(step.shortcut)));
         }
         auto* unrelated = actionWith(&owner, "Ctrl+Alt+Shift+F11");
@@ -79,7 +83,7 @@ private slots:
         QTRY_COMPARE(practice.size(), 1);
         QFile file(practice.first().first().toString());
         QVERIFY(file.open(QIODevice::ReadOnly));
-        QCOMPARE(file.readAll(), QByteArray(je::builtInLessons().first().sample));
+        QCOMPARE(file.readAll(), QByteArray(lessons.first().sample));
     }
 };
 

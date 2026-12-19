@@ -46,7 +46,7 @@ private slots:
     }
 
     void countsDescendantsOnlyWhileTheyAreRunning() {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
         const auto before = je::sampleMemory();
         QVERIFY(before.editor > 0);
         QVERIFY(before.includesChildren);

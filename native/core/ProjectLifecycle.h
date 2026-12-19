@@ -25,6 +25,21 @@ QString suggestProjectName(const QString& parent, const std::function<bool(const
 /// PyCharm 新專案的 main.py 範例 / The main.py sample PyCharm puts in a new project.
 QString welcomeScript();
 
+/// 新專案的範本：純 Python，或用 gpiozero 控制 LED 與按鈕的 Raspberry Pi 專案。
+/// The template of a new project: pure Python, or a Raspberry Pi project that drives an LED and a button with gpiozero.
+enum class ProjectTemplate { PurePython, RaspberryPiGpio };
+
+/// 範本要寫的一個檔案（相對於專案資料夾）/ One file a template writes, relative to the project folder.
+struct ProjectFile {
+    QString path;
+    QString text;
+};
+
+/// 範本的檔案；純 Python 專案只在 welcome 為真時寫 main.py，Raspberry Pi 專案一律寫 main.py、requirements.txt 與 README.md。
+/// The files of a template. A pure Python project writes main.py only when welcome is true; a Raspberry Pi project
+/// always writes main.py, requirements.txt and README.md.
+QList<ProjectFile> projectTemplateFiles(ProjectTemplate kind, bool welcome);
+
 /// 建立虛擬環境的指令：有 uv 用 uv，否則用基礎直譯器的 venv 模組；第一個元素是程式。
 /// The command that creates a virtual environment: uv when available, otherwise the base
 /// interpreter's venv module; the first element is the program.

@@ -4,6 +4,7 @@
 #include "core/DapClient.h"
 #include "core/JavaScriptDebug.h"
 #include "core/LspTypes.h"
+#include "core/RemoteJobs.h"
 
 #include <QDir>
 #include <QFutureWatcher>
@@ -168,6 +169,10 @@ bool DebugSession::start(const DebugLaunch& launch) {
         prepareNodeAdapter();
         return true;
     }
+    if (launch_.remote) {
+        prepareRemoteAdapter();
+        return true;
+    }
     return startAdapter({launch.python, "-m", "debugpy.adapter"});
 }
 
@@ -194,6 +199,39 @@ void DebugSession::prepareNodeAdapter() {
     const QString path = adapterEnvironment(launch_).value(QStringLiteral("PATH"));
     watcher->setFuture(QtConcurrent::run(je::prepareJavaScriptAdapter, nodeExecutableSetting(),
                                          launch_.workingDirectory, path));
+}
+
+void DebugSession::prepareRemoteAdapter() {
+    // 遠端除錯：SSH（或 docker exec）執行的轉接程式在遠端啟動 debugpy，並把這條連線的 stdin/stdout 接到它的轉接器，
+    // 所以 DAP 直接走這個程序。找用戶端與讀取轉接程式在工作執行緒做；期間停止或重新開始會讓結果作廢。
+    // Remote debugging: the helper that SSH (or docker exec) runs starts debugpy on the host and joins this
+    // connection's stdin and stdout to its adapter, so DAP flows straight through this process. Finding the client
+    // and reading the helper happen on a worker; a stop or a new start meanwhile makes the result stale.
+    preparing_ = true;
+    const quint64 generation = ++startGeneration_;
+    const RemoteHost& host = *launch_.remote;
+    RemoteRequest request{host, RemoteRequest::Action::Debug, host.relativeFile(launch_.program), launch_.arguments};
+    auto* watcher = new QFutureWatcher<RemoteResult>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, generation] {
+        watcher->deleteLater();
+        if (generation != startGeneration_ || !preparing_) {
+            return;
+        }
+        preparing_ = false;
+        if (watcher->future().resultCount() == 0) {
+            failStart(tr("The remote debug session could not be prepared."));
+            return;
+        }
+        const RemoteResult result = watcher->result();
+        if (!result.error.isEmpty()) {
+            failStart(result.error);
+            return;
+        }
+        launch_.environment = result.command.environment;
+        launch_.workingDirectory = result.command.workingDirectory;
+        startAdapter(QStringList{result.command.program} + result.command.arguments);
+    });
+    watcher->setFuture(startRemoteRequest(std::move(request)));
 }
 
 void DebugSession::failStart(const QString& message) {
@@ -236,6 +274,9 @@ QJsonObject DebugSession::launchArguments() const {
     if (launch_.adapter == DebugLaunch::Adapter::Node) {
         return {{"cwd", launch_.workingDirectory}, {"program", launch_.program},
                 {"args", QJsonArray::fromStringList(launch_.arguments)}};
+    }
+    if (launch_.remote) {
+        return remoteDebugAttachArguments(*launch_.remote);
     }
     if (launch_.isAttach()) {
         const QString host = launch_.attachHost.isEmpty() ? QStringLiteral("127.0.0.1") : launch_.attachHost;
@@ -657,9 +698,10 @@ void DebugSession::stop() {
     drainTimer_->stop();
     // 依協定請轉接器結束程式；它沒反應就強制結束
     // Ask the adapter by the protocol to end the program; kill it if it does not respond.
-    // 附加上去的程式不是我們啟動的，停止除錯時讓它繼續跑
-    // An attached program was not started here, so it keeps running when debugging stops.
-    client_->request("disconnect", {{"terminateDebuggee", !launch_.isAttach()}}, this, {});
+    // 附加上去的程式不是我們啟動的，停止除錯時讓它繼續跑；遠端除錯的程式是我們啟動的，一起結束
+    // An attached program was not started here, so it keeps running when debugging stops; a remote debug
+    // session's program was, so it ends too.
+    client_->request("disconnect", {{"terminateDebuggee", !launch_.isAttach() || launch_.remote.has_value()}}, this, {});
     client_->kill(kStopTimeoutMs);
 }
 

@@ -12,6 +12,18 @@
         "CMAKE_PREFIX_PATH": "$env{JEDITOR_QT_DIR}",
         "Python_EXECUTABLE": "${sourceDir}/.venv/Scripts/python.exe"
       }
+    },
+    {
+      "name": "linux",
+      "displayName": "Linux (Ninja, Release; x64 and ARM64 such as Raspberry Pi)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-linux",
+      "installDir": "${sourceDir}/src",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_PREFIX_PATH": "$env{JEDITOR_QT_DIR}",
+        "Python_EXECUTABLE": "${sourceDir}/.venv/bin/python"
+      }
     }
   ],
   "buildPresets": [
@@ -19,6 +31,10 @@
       "name": "release",
       "configurePreset": "windows",
       "configuration": "Release"
+    },
+    {
+      "name": "linux",
+      "configurePreset": "linux"
     }
   ],
   "testPresets": [
@@ -27,6 +43,12 @@
       "configurePreset": "windows",
       "configuration": "Release",
       "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "linux",
+      "configurePreset": "linux",
+      "output": { "outputOnFailure": true },
+      "environment": { "QT_QPA_PLATFORM": "offscreen" }
     }
   ]
 }

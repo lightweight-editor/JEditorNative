@@ -1,5 +1,6 @@
 #include "core/LanguageServers.h"
 
+#include "core/Interpreter.h"
 #include "core/LanguageRegistry.h"
 #include "core/PluginCommands.h"
 #include "core/PluginRegistry.h"
@@ -43,7 +44,7 @@ QList<QStringList> primaryServerCandidates(const QString& languageId, const QStr
     }
     // 外掛可替換輕量的內建伺服器 / Installed plugins can replace the bundled document server.
     if (languageId == "json" || languageId == "jsonc" || languageId == "markdown") {
-        const QString helper = QCoreApplication::applicationDirPath() + QStringLiteral("/JEditorDocs.exe");
+        const QString helper = QCoreApplication::applicationDirPath() + u'/' + executableName(QStringLiteral("JEditorDocs"));
         if (QFileInfo(helper).isExecutable()) {
             candidates.append({helper, languageId});
         }

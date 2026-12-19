@@ -8,7 +8,7 @@ nav_order: 10
 Everything remote goes through the OpenSSH client (`ssh`) or the Docker CLI installed on your computer, found on
 `PATH` outside the project. Background connections never ask for passwords: set up key authentication and accept
 the host key once (for example with **Open Remote Terminal**, below, or `ssh user@host` in a terminal). The remote
-side needs POSIX Python 3.
+side needs POSIX Python 3. For a Raspberry Pi, see [Embedded boards](embedded.md).
 
 ## Remote interpreters and hosts
 

@@ -12,6 +12,13 @@ namespace je {
 /// The folders of a project's virtual environments that hold executables, whether or not they exist.
 QStringList virtualEnvBinDirs(const QString& projectRoot);
 
+/// 執行檔的檔名：Windows 加上 .exe，其他平台不變 / An executable's file name: .exe on Windows, unchanged elsewhere.
+QString executableName(const QString& base);
+
+/// 虛擬環境裡的 Python（Windows：Scripts/python.exe，其他平台：bin/python）。
+/// The Python inside a virtual environment (Scripts/python.exe on Windows, bin/python elsewhere).
+QString venvPython(const QString& venvRoot);
+
 /// 判斷檔案是否存在 / Tells whether a file exists.
 using FileExists = std::function<bool(const QString& path)>;
 

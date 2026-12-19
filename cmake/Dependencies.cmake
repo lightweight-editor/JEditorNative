@@ -26,8 +26,12 @@ target_include_directories(tree_sitter
     PUBLIC ${tree_sitter_SOURCE_DIR}/lib/include
     PRIVATE ${tree_sitter_SOURCE_DIR}/lib/src ${tree_sitter_SOURCE_DIR}/lib/src/wasm)
 set_target_properties(tree_sitter PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)
+# 第三方程式碼的警告不是我們能修的，關掉讓建置保持沒有警告
+# Warnings in third-party code are not ours to fix; they are silenced so the build stays warning-free.
 if(MSVC)
     target_compile_options(tree_sitter PRIVATE /W0)
+else()
+    target_compile_options(tree_sitter PRIVATE -w)
 endif()
 
 add_library(tree_sitter_python STATIC
@@ -37,6 +41,8 @@ target_include_directories(tree_sitter_python PRIVATE ${tree_sitter_python_SOURC
 set_target_properties(tree_sitter_python PROPERTIES C_STANDARD 11 POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
     target_compile_options(tree_sitter_python PRIVATE /W0)
+else()
+    target_compile_options(tree_sitter_python PRIVATE -w)
 endif()
 
 set(JEDITOR_PYTHON_HIGHLIGHTS ${tree_sitter_python_SOURCE_DIR}/queries/highlights.scm)

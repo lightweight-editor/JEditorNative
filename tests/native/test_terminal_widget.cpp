@@ -12,10 +12,14 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#ifdef Q_OS_WIN
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <cstdio>
+#endif
 
 namespace {
 
@@ -26,6 +30,7 @@ QStringList interactive() {
     return {QCoreApplication::applicationFilePath(), "--read"};
 }
 
+#ifdef Q_OS_WIN
 int readInput() {
     wchar_t input[128]{};
     DWORD read = 0;
@@ -35,6 +40,16 @@ int readInput() {
     const QString line = QString::fromWCharArray(input, static_cast<int>(read)).trimmed();
     return line == QStringLiteral("snow-雪") ? kInputConfirmed : 2;
 }
+#else
+int readInput() {
+    char input[128]{};
+    if (std::fgets(input, sizeof(input), stdin) == nullptr) {
+        return 1;
+    }
+    const QString line = QString::fromUtf8(input).trimmed();
+    return line == QStringLiteral("snow-雪") ? kInputConfirmed : 2;
+}
+#endif
 
 }  // namespace
 
@@ -111,6 +126,9 @@ private slots:
     }
 
     void gitBashIsFoundBesideGitAndInTheStandardFolders() {
+#ifndef Q_OS_WIN
+        QSKIP("Git for Windows only");
+#endif
         QProcessEnvironment none;
         QCOMPARE(je::gitBashCandidates("C:/Program Files/Git/cmd/git.exe", none),
                  QStringList{"C:/Program Files/Git/bin/bash.exe"});
@@ -126,11 +144,19 @@ private slots:
     void detectedShellsNeverComeFromTheProject() {
         QTemporaryDir project;
         QDir(project.path()).mkpath("bin");
+#ifdef Q_OS_WIN
         QFile fake(project.filePath("bin/cmd.exe"));
+#else
+        QFile fake(project.filePath("bin/bash"));
+#endif
         QVERIFY(fake.open(QIODevice::WriteOnly));
         fake.close();
+#ifndef Q_OS_WIN
+        QVERIFY(fake.setPermissions(fake.permissions() | QFileDevice::ExeOwner));
+#endif
         auto environment = QProcessEnvironment::systemEnvironment();
-        environment.insert("PATH", QDir::toNativeSeparators(project.filePath("bin")) + ";" + environment.value("PATH"));
+        environment.insert("PATH", QDir::toNativeSeparators(project.filePath("bin")) + QDir::listSeparator()
+                                       + environment.value("PATH"));
         const QString inside = QDir::toNativeSeparators(project.path()).toLower();
         for (const je::ShellChoice& shell : je::detectShells(environment, project.path())) {
             QVERIFY(!shell.command.isEmpty());

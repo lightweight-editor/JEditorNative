@@ -68,17 +68,24 @@ private slots:
     }
 
     void nearerFilesWinAndRootStopsTheSearch() {
+        // 絕對路徑在 Windows 有磁碟機代號，在 Linux 只從 / 開始
+        // Absolute paths carry a drive letter on Windows and start at / elsewhere.
+#ifdef Q_OS_WIN
+        const QString drive = QStringLiteral("C:");
+#else
+        const QString drive;
+#endif
         const QHash<QString, QString> files = {
-            {"C:/.editorconfig", "[*]\nindent_size = 8\n"},
-            {"C:/repo/.editorconfig", "root = true\n# comment\n[*]\nindent_style = space\nindent_size = 4\nend_of_line = lf\n"
-                                      "[*.{yml,yaml}]\nindent_size = 2\n[Makefile]\nindent_style = tab\n"},
-            {"C:/repo/sub/.editorconfig", "[*.py]\nindent_size = 2\nmax_line_length = 100\ncharset = utf-8-bom\n"
-                                          "trim_trailing_whitespace = TRUE\ninsert_final_newline = false\n"},
+            {drive + "/.editorconfig", "[*]\nindent_size = 8\n"},
+            {drive + "/repo/.editorconfig", "root = true\n# comment\n[*]\nindent_style = space\nindent_size = 4\nend_of_line = lf\n"
+                                            "[*.{yml,yaml}]\nindent_size = 2\n[Makefile]\nindent_style = tab\n"},
+            {drive + "/repo/sub/.editorconfig", "[*.py]\nindent_size = 2\nmax_line_length = 100\ncharset = utf-8-bom\n"
+                                                "trim_trailing_whitespace = TRUE\ninsert_final_newline = false\n"},
         };
         const je::ConfigReader read = [&files](const QString& path) -> std::optional<QString> {
             return files.contains(path) ? std::optional<QString>(files.value(path)) : std::nullopt;
         };
-        QHash<QString, QString> props = je::resolveEditorConfig("C:/repo/sub/a.py", read);
+        QHash<QString, QString> props = je::resolveEditorConfig(drive + "/repo/sub/a.py", read);
         QCOMPARE(props.value("indent_size"), QString("2"));
         QCOMPARE(props.value("end_of_line"), QString("lf"));
         const je::EditorConfigRules rules = je::editorConfigRules(props);
@@ -90,11 +97,11 @@ private slots:
         QCOMPARE(rules.trimTrailingWhitespace, std::optional<bool>(true));
         QCOMPARE(rules.insertFinalNewline, std::optional<bool>(false));
         QCOMPARE(rules.maxLineLength, 100);
-        QCOMPARE(je::resolveEditorConfig("C:/repo/ci.yaml", read).value("indent_size"), QString("2"));
-        QCOMPARE(je::editorConfigRules(je::resolveEditorConfig("C:/repo/Makefile", read)).useTabs, std::optional<bool>(true));
+        QCOMPARE(je::resolveEditorConfig(drive + "/repo/ci.yaml", read).value("indent_size"), QString("2"));
+        QCOMPARE(je::editorConfigRules(je::resolveEditorConfig(drive + "/repo/Makefile", read)).useTabs, std::optional<bool>(true));
         // root = true 擋住上層的 indent_size = 8 / root = true keeps out the parent's indent_size = 8.
-        QCOMPARE(je::resolveEditorConfig("C:/repo/x.txt", read).value("indent_size"), QString("4"));
-        QCOMPARE(je::resolveEditorConfig("C:/elsewhere/x.txt", read).value("indent_size"), QString("8"));
+        QCOMPARE(je::resolveEditorConfig(drive + "/repo/x.txt", read).value("indent_size"), QString("4"));
+        QCOMPARE(je::resolveEditorConfig(drive + "/elsewhere/x.txt", read).value("indent_size"), QString("8"));
         QVERIFY(je::editorConfigRules({}).isEmpty());
     }
 

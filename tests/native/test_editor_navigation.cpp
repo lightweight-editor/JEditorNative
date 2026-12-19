@@ -73,9 +73,16 @@ private slots:
         QCOMPARE(*je::adjacentLine({10, 2, 20}, 10, 1), 20);
         QCOMPARE(*je::adjacentLine({10, 2, 20}, 10, -1), 2);
         QVERIFY(!je::adjacentLine({10}, 10, 1).has_value());
-        const auto components = je::pathComponents("C:/p/src/app.py");
+        // 絕對路徑在 Windows 有磁碟機代號，在 Linux 只從 / 開始
+        // Absolute paths carry a drive letter on Windows and start at / elsewhere.
+#ifdef Q_OS_WIN
+        const QString drive = QStringLiteral("C:");
+#else
+        const QString drive;
+#endif
+        const auto components = je::pathComponents(drive + "/p/src/app.py");
         QCOMPARE(components.first().first, QString("app.py"));
-        QCOMPARE(components.at(1).second, QString("C:/p/src"));
+        QCOMPARE(components.at(1).second, drive + "/p/src");
         QVERIFY(components.size() >= 3);
     }
 

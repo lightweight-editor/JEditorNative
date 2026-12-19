@@ -7,9 +7,15 @@
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #include <bcrypt.h>
+#elif __has_include(<openssl/evp.h>)
+// 其他平台用 OpenSSL 的 libcrypto（同樣的 AES-256-GCM，與 Windows 端互通）
+// Elsewhere OpenSSL's libcrypto provides the same AES-256-GCM, interoperable with the Windows side.
+#include <openssl/evp.h>
+#define JE_SECURE_CHANNEL_OPENSSL 1
 #endif
 
 #include <array>
+#include <memory>
 
 namespace je {
 
@@ -65,12 +71,49 @@ std::optional<QByteArray> aesGcm(bool encrypt, const QByteArray& key, const QByt
     }
     return ok ? std::optional<QByteArray>(output) : std::nullopt;
 }
+#elif defined(JE_SECURE_CHANNEL_OPENSSL)
+// 一次加解密：失敗時回傳空值，包含驗證標籤不符 / One encryption or decryption; nothing on failure, including a tag mismatch.
+std::optional<QByteArray> aesGcm(bool encrypt, const QByteArray& key, const QByteArray& nonce, const QByteArray& input,
+                                 QByteArray tag) {
+    if (key.size() != kKeyBytes || nonce.size() != kNonceBytes || tag.size() != kTagBytes) {
+        return {};
+    }
+    const std::unique_ptr<EVP_CIPHER_CTX, decltype(&EVP_CIPHER_CTX_free)> context(EVP_CIPHER_CTX_new(), &EVP_CIPHER_CTX_free);
+    if (!context) {
+        return {};
+    }
+    auto* cipher = context.get();
+    const auto* keyBytes = reinterpret_cast<const unsigned char*>(key.constData());
+    const auto* nonceBytes = reinterpret_cast<const unsigned char*>(nonce.constData());
+    const auto* in = reinterpret_cast<const unsigned char*>(input.constData());
+    QByteArray output(input.size(), Qt::Uninitialized);
+    auto* out = reinterpret_cast<unsigned char*>(output.data());
+    const int size = static_cast<int>(input.size());
+    const int mode = encrypt ? 1 : 0;
+    int written = 0;
+    int finished = 0;
+    // 空的輸入不呼叫 Update：輸出指標為空時 OpenSSL 會把它當成附加資料
+    // Empty input skips Update: with a null output pointer OpenSSL would treat it as additional data.
+    bool ok = EVP_CipherInit_ex(cipher, EVP_aes_256_gcm(), nullptr, nullptr, nullptr, mode) == 1
+              && EVP_CIPHER_CTX_ctrl(cipher, EVP_CTRL_GCM_SET_IVLEN, static_cast<int>(kNonceBytes), nullptr) == 1
+              && EVP_CipherInit_ex(cipher, nullptr, nullptr, keyBytes, nonceBytes, mode) == 1
+              && (size == 0 || EVP_CipherUpdate(cipher, out, &written, in, size) == 1);
+    if (ok && !encrypt) {
+        ok = EVP_CIPHER_CTX_ctrl(cipher, EVP_CTRL_GCM_SET_TAG, static_cast<int>(kTagBytes), tag.data()) == 1;
+    }
+    ok = ok && EVP_CipherFinal_ex(cipher, out + written, &finished) == 1;
+    if (ok && encrypt) {
+        ok = EVP_CIPHER_CTX_ctrl(cipher, EVP_CTRL_GCM_GET_TAG, static_cast<int>(kTagBytes), tag.data()) == 1;
+        output += tag;
+    }
+    return ok ? std::optional<QByteArray>(output) : std::nullopt;
+}
 #endif
 
 }  // namespace
 
 std::optional<QByteArray> sealAesGcm(const QByteArray& key, const QByteArray& nonce, const QByteArray& plaintext) {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(JE_SECURE_CHANNEL_OPENSSL)
     return aesGcm(true, key, nonce, plaintext, QByteArray(kTagBytes, '\0'));
 #else
     Q_UNUSED(key) Q_UNUSED(nonce) Q_UNUSED(plaintext)
@@ -79,7 +122,7 @@ std::optional<QByteArray> sealAesGcm(const QByteArray& key, const QByteArray& no
 }
 
 std::optional<QByteArray> openAesGcm(const QByteArray& key, const QByteArray& nonce, const QByteArray& sealed) {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(JE_SECURE_CHANNEL_OPENSSL)
     if (sealed.size() < kTagBytes) {
         return {};
     }

@@ -1,4 +1,5 @@
 #include "core/BackgroundTasks.h"
+#include "core/BreakpointStore.h"
 #include "core/RemoteHost.h"
 #include "RemoteCliFixture.h"
 #include "ui/MainWindow.h"
@@ -8,12 +9,14 @@
 #include "ui/RemoteHostsPanel.h"
 #include "ui/SettingsDialog.h"
 #include "ui/RemoteInterpretersPage.h"
+#include "ui/DebugSession.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QFutureWatcher>
 #include <QLabel>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QLineEdit>
@@ -105,6 +108,65 @@ private slots:
         page.apply();
         QVERIFY(je::remoteHosts(project.path()).isEmpty());
         QVERIFY(clients.actions().isEmpty());
+    }
+
+    void raspberryPiProfileFollowsTheUserAndTestsTheConnection() {
+        QTemporaryDir project;
+        remote_fixture::Clients clients;
+        QVERIFY(clients.install());
+        je::RemoteInterpretersPage page(project.path());
+        auto* addPi = page.findChild<QPushButton*>("remoteAddPi");
+        QVERIFY(addPi && addPi->isEnabled());
+        addPi->click();
+        auto* editor = page.findChild<QDialog*>("remoteHostEditor");
+        QVERIFY(editor);
+        auto* address = editor->findChild<QLineEdit*>("remoteAddress");
+        auto* root = editor->findChild<QLineEdit*>("remoteRoot");
+        QCOMPARE(address->text(), QString("pi@raspberrypi.local"));
+        QCOMPARE(editor->findChild<QLineEdit*>("remotePython")->text(), QString("python3"));
+        const auto name = QFileInfo(project.path()).fileName();
+        QCOMPARE(root->text(), "/home/pi/" + name);
+        address->setText("maker@pi5.local");
+        QCOMPARE(root->text(), "/home/maker/" + name);
+        QVERIFY(clients.actions().isEmpty());
+        editor->findChild<QPushButton*>("remoteTest")->click();
+        auto* result = editor->findChild<QLabel*>("remoteTestResult");
+        QTRY_VERIFY(result->text().contains("Raspberry Pi 4 Model B"));
+        QVERIFY(result->text().contains("3.11.2"));
+        QCOMPARE(clients.actions(), QByteArray("probe\n"));
+        editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        page.apply();
+        const auto hosts = je::remoteHosts(project.path());
+        QCOMPARE(hosts.size(), 1);
+        QCOMPARE(hosts.first().name, QString("Raspberry Pi"));
+        QCOMPARE(hosts.first().address, QString("maker@pi5.local"));
+    }
+
+    void remoteDebuggingReportsAMissingDebugpyFromTheHost() {
+        remote_fixture::Clients clients;
+        QVERIFY(clients.install());
+        QTemporaryDir project;
+        QFile file(project.filePath("blink.py"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("print('blink')\n");
+        file.close();
+        je::RemoteHost host;
+        host.project = project.path();
+        host.name = "Raspberry Pi";
+        host.address = "pi@raspberrypi.local";
+        host.root = "/home/pi/blink";
+        je::BreakpointStore breakpoints;
+        je::DebugSession session(&breakpoints);
+        QSignalSpy finished(&session, &je::DebugSession::finished);
+        je::DebugLaunch launch;
+        launch.remote = host;
+        launch.program = file.fileName();
+        QVERIFY(session.start(launch));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, 10000);
+        QVERIFY(finished.first().first().toBool());
+        QVERIFY(session.errorOutput().contains("No module named debugpy"));
+        QCOMPARE(clients.actions(), QByteArray("debug\n"));
+        QVERIFY(!session.isActive());
     }
 
     void remoteHostsOpensOnDemandWithoutConnecting() {

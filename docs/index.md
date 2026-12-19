@@ -28,6 +28,7 @@ editor is written in C++ with Qt 6, and the language servers, debugger and kerne
 | Git | Commit window with changelists and hunk staging, log graph, branches, blame, stash, diff |
 | Tools | Terminal, Python Console, Jupyter notebooks, SQLite / PostgreSQL / MySQL consoles, Docker or Podman, diagrams, charts, profilers |
 | Remote | SSH and Docker interpreters, Deployment, Remote Development with a remote language server |
+| Embedded boards | Raspberry Pi over SSH with remote debugging, MicroPython boards (Pico, ESP32), the editor on Raspberry Pi OS |
 | Collaboration and AI | Code With Me on the LAN, AI Assistant and line completion with Claude or a local CLI (claude, codex, gemini, agy), a local MCP server |
 | Customisation | Themes, colour schemes, keymap, four built-in languages, 80+ plugins |
 

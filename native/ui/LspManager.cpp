@@ -45,7 +45,7 @@ QList<QStringList> defaultLinterCandidates(const QString& languageId, const QStr
 }  // namespace
 
 QString LspManager::bundledPythonServer() {
-    const QFileInfo server(QCoreApplication::applicationDirPath() + QStringLiteral("/servers/ty.exe"));
+    const QFileInfo server(QCoreApplication::applicationDirPath() + QStringLiteral("/servers/") + executableName(QStringLiteral("ty")));
     return server.isFile() && server.isExecutable() ? server.absoluteFilePath() : QString();
 }
 

@@ -14,6 +14,8 @@
 #include <QTemporaryDir>
 #include <QThread>
 
+#include <cstdio>
+
 #ifdef Q_OS_WIN
 #include <fcntl.h>
 #include <io.h>
@@ -103,10 +105,31 @@ inline QByteArray fetchReply(QJsonObject& response, const QByteArray& mode) {
     return data;
 }
 
+// 開發板測試與 debugpy 安裝的回覆；mode 為 managed 時模擬系統管理的 Python。
+// Replies for the board probe and the debugpy install; mode "managed" mimics a system-managed Python.
+inline void boardReply(const QString& action, QJsonObject& response, const QByteArray& mode) {
+    if (action == "probe") {
+        response.insert("version", "3.11.2");
+        response.insert("model", QStringLiteral("Raspberry Pi 4 Model B Rev 1.4\x07"));
+        response.insert("machine", "aarch64");
+        response.insert("debugpy", false);
+        response.insert("root", true);
+    } else if (mode == "managed") {
+        response.insert("error", "managed");
+    } else {
+        response.insert("installed", true);
+    }
+}
+
 inline int respond(const QJsonObject& request, QFile& output, const QByteArray& mode) {
     QJsonObject response{{"jeditor", 1}};
     const auto action = request.value("action").toString();
     QByteArray data;
+    if (action == "debug") {
+        // 遠端沒有 debugpy 時，轉接程式只在 stderr 說明並結束 / Without debugpy the helper only explains on stderr.
+        std::fputs("No module named debugpy for /usr/bin/python3\n", stderr);
+        return 3;
+    }
     if (action == "run") {
         output.write("remote script is running\n");
         output.write("  File \"/srv/project/../outside.py\", line 2\n");
@@ -131,6 +154,8 @@ inline int respond(const QJsonObject& request, QFile& output, const QByteArray& 
         response.insert("version", "3.12.0");
     } else if (action == "fetch") {
         data = fetchReply(response, mode);
+    } else if (action == "probe" || action == "install") {
+        boardReply(action, response, mode);
     } else if (action == "download" || action == "upload") {
         auto bytes = content();
         if (action == "upload") {

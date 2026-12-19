@@ -54,6 +54,97 @@ QString welcomeScript() {
         "    print_hi('PyCharm')\n");
 }
 
+namespace {
+
+QString gpioScript() {
+    return QStringLiteral(
+        "\"\"\"Blink an LED and light it while a button is held, with gpiozero on a Raspberry Pi.\n"
+        "\n"
+        "Wiring (BCM GPIO numbers, as printed on most pinout charts):\n"
+        "  * LED:    GPIO17 -> 330 ohm resistor -> LED long leg; LED short leg -> GND\n"
+        "  * Button: GPIO2 -> push button -> GND (gpiozero turns on the pull-up resistor)\n"
+        "\n"
+        "Run or debug it on the Pi: add the Pi in Settings > Remote Interpreters (Add Raspberry Pi...),\n"
+        "upload with Tools > Deployment, then use Run > Debug on Remote Host.\n"
+        "To try it on a PC without GPIO, set the environment variable GPIOZERO_PIN_FACTORY=mock.\n"
+        "\"\"\"\n"
+        "\n"
+        "import time\n"
+        "\n"
+        "from gpiozero import LED, Button\n"
+        "\n"
+        "LED_PIN = 17\n"
+        "BUTTON_PIN = 2\n"
+        "BLINK_SECONDS = 0.5\n"
+        "\n"
+        "\n"
+        "def main():\n"
+        "    led = LED(LED_PIN)\n"
+        "    button = Button(BUTTON_PIN)\n"
+        "\n"
+        "    def start_blinking():\n"
+        "        # blink() runs in a background thread, so this returns at once.\n"
+        "        led.blink(on_time=BLINK_SECONDS, off_time=BLINK_SECONDS)\n"
+        "\n"
+        "    # gpiozero calls these from its own thread whenever the button changes.\n"
+        "    button.when_pressed = led.on  # steady light while the button is held\n"
+        "    button.when_released = start_blinking\n"
+        "    start_blinking()\n"
+        "    print(f\"Blinking GPIO{LED_PIN}; hold the button on GPIO{BUTTON_PIN}. Press Ctrl+C to stop.\")\n"
+        "    try:\n"
+        "        while True:\n"
+        "            time.sleep(1)  # keep the program alive; set a breakpoint in the callbacks to debug them\n"
+        "    except KeyboardInterrupt:\n"
+        "        pass\n"
+        "    finally:\n"
+        "        led.close()\n"
+        "        button.close()\n"
+        "\n"
+        "\n"
+        "if __name__ == \"__main__\":\n"
+        "    main()\n");
+}
+
+QString gpioReadme() {
+    return QStringLiteral(
+        "# Raspberry Pi GPIO project\n"
+        "\n"
+        "`main.py` blinks an LED on GPIO17 and lights it while a button on GPIO2 is held, using\n"
+        "[gpiozero](https://gpiozero.readthedocs.io/).\n"
+        "\n"
+        "## Develop from your PC\n"
+        "\n"
+        "1. On the Pi, turn on SSH (Raspberry Pi Imager or `sudo raspi-config`) and add your public key to\n"
+        "   `~/.ssh/authorized_keys`. Connect once with `ssh pi@raspberrypi.local` to accept the host key.\n"
+        "2. In JEditor Native open Settings > Remote Interpreters, choose **Add Raspberry Pi...** and\n"
+        "   **Test Connection**. It shows the board model, the Python version and whether debugpy is installed.\n"
+        "3. Upload the project with Tools > Deployment (or turn on upload on save).\n"
+        "4. Use Run > Debug on Remote Host to run `main.py` on the Pi with breakpoints. If debugpy is missing\n"
+        "   the editor offers to install it; on Raspberry Pi OS you can also run `sudo apt install python3-debugpy`.\n"
+        "\n"
+        "Tools > Remote Development > Open Remote Project opens a folder that lives on the Pi instead.\n"
+        "\n"
+        "## Packages\n"
+        "\n"
+        "Raspberry Pi OS ships gpiozero and its pin library. In a virtual environment on the Pi, create it with\n"
+        "`python3 -m venv --system-site-packages .venv` so those stay visible, then `pip install -r requirements.txt`.\n"
+        "\n"
+        "## Without hardware\n"
+        "\n"
+        "Set `GPIOZERO_PIN_FACTORY=mock` to run the program on any computer with simulated pins.\n");
+}
+
+}  // namespace
+
+QList<ProjectFile> projectTemplateFiles(ProjectTemplate kind, bool welcome) {
+    if (kind == ProjectTemplate::RaspberryPiGpio) {
+        return {{QStringLiteral("main.py"), gpioScript()},
+                {QStringLiteral("requirements.txt"), QStringLiteral("gpiozero\n")},
+                {QStringLiteral("README.md"), gpioReadme()}};
+    }
+    return welcome ? QList<ProjectFile>{{QStringLiteral("main.py"), welcomeScript()}} : QList<ProjectFile>();
+}
+
 QStringList venvCommand(const QString& baseInterpreter, const QString& target, const QString& uv) {
     const QString native = QDir::toNativeSeparators(target);
     if (!uv.isEmpty()) {

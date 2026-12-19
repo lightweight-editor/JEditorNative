@@ -6,11 +6,15 @@ import json
 import os
 import secrets
 import re
+import select
 import shutil
+import signal
+import socket
 import stat
 import subprocess
 import sys
 import threading
+import time
 from contextlib import contextmanager
 from urllib.parse import quote, unquote, urlsplit
 
@@ -414,12 +418,227 @@ def language_server(request):
     return relay(command, PathMap(request["local"], root), sys.stdin.buffer, sys.stdout.buffer, root)
 
 
+# 開發板資訊（Raspberry Pi 等）：型號來自 device tree，另外回報 Python 版本、架構與 debugpy 是否可用。
+# Board information (Raspberry Pi and friends): the model comes from the device tree, plus the Python version, the
+# architecture and whether debugpy is available.
+MODEL_FILES = ("/proc/device-tree/model", "/sys/firmware/devicetree/base/model")
+MAX_MODEL = 256
+PROBE_TIMEOUT = 20
+INSTALL_TIMEOUT = 540
+MAX_DETAIL = 1500
+HAS_DEBUGPY = "import importlib.util, sys; sys.exit(importlib.util.find_spec('debugpy') is None)"
+
+
+def board_model(paths=MODEL_FILES):
+    for path in paths:
+        try:
+            with open(path, "rb") as stream:
+                raw = stream.read(MAX_MODEL).split(b"\0")[0]
+        except OSError:
+            continue
+        text = "".join(char for char in raw.decode("utf-8", "replace") if char.isprintable()).strip()
+        if text:
+            return text
+    return ""
+
+
+def has_debugpy():
+    # 這個轉接程式以 -I -S 執行，看不到使用者的套件：另開一個一般的直譯器來查。
+    # This helper runs with -I -S and cannot see the user's packages, so ask an ordinary interpreter.
+    try:
+        found = subprocess.run(  # noqa: S603
+            [sys.executable, "-c", HAS_DEBUGPY], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, timeout=PROBE_TIMEOUT, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return found.returncode == 0
+
+
+def probe(request):
+    root = request.get("root")
+    exists = isinstance(root, str) and root.startswith("/") and os.path.isdir(root)
+    machine = os.uname().machine if hasattr(os, "uname") else ""
+    return dict(model=board_model(), machine=machine, version=sys.version.split()[0], debugpy=has_debugpy(), root=exists)
+
+
+def install_command(executable, prefix, base_prefix):
+    # 虛擬環境不接受 --user；系統的 Python 裝到使用者目錄，不需要 sudo。
+    # A virtual environment refuses --user; the system Python installs into the user's folder without sudo.
+    command = [executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "debugpy"]
+    if prefix == base_prefix:
+        command.insert(4, "--user")
+    return command
+
+
+def install():
+    try:
+        done = subprocess.run(  # noqa: S603
+            install_command(sys.executable, sys.prefix, sys.base_prefix), stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=INSTALL_TIMEOUT, check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return dict(error="install", detail="pip timed out.")
+    except OSError:
+        return dict(error="pip")
+    if done.returncode == 0:
+        return dict(installed=True)
+    output = done.stdout.decode("utf-8", "replace")
+    if "externally-managed-environment" in output:
+        return dict(error="managed")
+    if "No module named pip" in output:
+        return dict(error="pip")
+    return dict(error="install", detail=output[-MAX_DETAIL:])
+
+
+# 遠端除錯：在 debugpy 底下啟動程式，再把本程序的 stdin/stdout 接到 debugpy 的轉接器，編輯器就直接透過這條
+# SSH 連線說 DAP，本機不需要 debugpy 也不用開連接埠。程式的輸出走 stderr（DAP 另外會轉送一份）。
+# Remote debugging: start the program under debugpy and join this process's stdin and stdout to debugpy's adapter, so
+# the editor speaks DAP straight over this SSH connection, with no local debugpy and no local port. The program's own
+# output goes to stderr (DAP forwards a copy).
+DEBUG_START_TIMEOUT = 60
+DEBUG_STOP_TIMEOUT = 3
+MAX_CHUNK = 65536
+DEBUG_SCRIPT = r"""
+import os, sys
+ready = int(sys.argv.pop(1))
+try:
+    import debugpy
+except ImportError:
+    sys.stderr.write("No module named debugpy for " + sys.executable + "\n")
+    raise SystemExit(3)
+port = debugpy.listen(("127.0.0.1", 0))[1]
+os.write(ready, b"%d\n" % port)
+os.close(ready)
+debugpy.wait_for_client()
+sys.argv.pop(0)
+if sys.path and sys.path[0] == "":
+    sys.path.pop(0)
+sys.path.insert(0, os.path.dirname(sys.argv[0]))
+import runpy
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+
+def debug_port(source, timeout=DEBUG_START_TIMEOUT):
+    data = b""
+    deadline = time.monotonic() + timeout
+    while b"\n" not in data and len(data) < 16:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([source], [], [], remaining)[0]:
+            return None
+        chunk = os.read(source, 16)
+        if not chunk:
+            return None
+        data += chunk
+    try:
+        port = int(data.split(b"\n")[0])
+    except ValueError:
+        return None
+    return port if 0 < port < 65536 else None
+
+
+def stop_group(child):
+    # debugpy 的轉接器是程式的子程序：整個程序群組一起結束，遠端不留下任何東西。
+    # debugpy's adapter is a child of the program: end the whole process group so nothing stays on the remote.
+    for number in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(child.pid, number)
+        except OSError:
+            break
+        try:
+            child.wait(timeout=DEBUG_STOP_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            continue
+    child.wait()
+
+
+def forward(connection, child):
+    def inbound():
+        try:
+            while chunk := os.read(0, MAX_CHUNK):
+                connection.sendall(chunk)
+        except OSError:
+            pass
+        # 編輯器那端關了（停止除錯或 SSH 斷線）：結束遠端程式 / The editor's side closed (stop or a dropped SSH link):
+        # end the remote program.
+        stop_group(child)
+        try:
+            connection.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    threading.Thread(target=inbound, daemon=True).start()
+    output = sys.stdout.buffer
+    try:
+        while chunk := connection.recv(MAX_CHUNK):
+            output.write(chunk)
+            output.flush()
+    except OSError:
+        pass
+
+
+def debug_target(request):
+    require_posix()
+    if not request["root"].startswith("/"):
+        raise Rejected("path")
+    root = parts(request["root"][1:])
+    target = parts(request["path"])
+    args = request.get("args", [])
+    if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
+        raise Rejected("invalid")
+    with directory(root + target[:-1]) as parent, open_file(parent, target[-1]):
+        pass
+    return request["root"] + "/" + request["path"], args
+
+
+def debug_session(request):
+    try:
+        script, args = debug_target(request)
+    except (Rejected, OSError, KeyError, TypeError, ValueError, AttributeError) as error:
+        reason = str(error) if isinstance(error, Rejected) else type(error).__name__
+        sys.stderr.write(f"JEditor: cannot debug the remote file ({reason}).\n")
+        return 2
+    ready, writer = os.pipe()
+    try:
+        child = subprocess.Popen(  # noqa: S603
+            [sys.executable, "-u", "-c", DEBUG_SCRIPT, str(writer), script, *args], cwd=request["root"],
+            stdin=subprocess.DEVNULL, stdout=sys.stderr.fileno(), stderr=sys.stderr.fileno(), pass_fds=(writer,),
+            start_new_session=True,
+        )
+    except OSError as error:
+        sys.stderr.write(f"JEditor: cannot start {sys.executable} ({error.strerror}).\n")
+        return 2
+    finally:
+        os.close(writer)
+    try:
+        port = debug_port(ready)
+        if port is not None:
+            with socket.create_connection(("127.0.0.1", port), timeout=DEBUG_START_TIMEOUT) as connection:
+                connection.settimeout(None)
+                forward(connection, child)
+    except OSError as error:
+        sys.stderr.write(f"JEditor: cannot reach debugpy ({error.strerror}).\n")
+    finally:
+        os.close(ready)
+        stop_group(child)
+    return child.returncode if child.returncode and child.returncode > 0 else 0
+
+
 def main():
     try:
         request = json.loads(base64.b64decode(sys.argv[1], validate=True))
-        if request.get("action") == "lsp" and request.get("root", "").startswith("/"):
+        action = request.get("action")
+        if action == "lsp" and request.get("root", "").startswith("/"):
             return language_server(request)
-        response, data = dispatch(request)
+        if action == "debug":
+            return debug_session(request)
+        if action == "probe":
+            response, data = probe(request), b""
+        elif action == "install":
+            response, data = install(), b""
+        else:
+            response, data = dispatch(request)
     except Rejected as error:
         response, data = {"error": str(error)}, b""
     except FileNotFoundError:

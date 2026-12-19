@@ -48,12 +48,17 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   映像與 Compose；對真的 MySQL／MariaDB 連線（含遠端 TLS 與唯讀查詢）；yappi 與 pyinstrument 的分析結果；新專案用
   virtualenv 與 conda 建環境後終端機與語言伺服器是否找到它；終端機 ▾ 選單的各 Shell；有多個遠端時的推送詢問；
   TODO 樣式；Node.js 直譯器對話框；關閉專案時的停止詢問與終端機關閉；大檔案尋找與 Git Log 快速切換時的手感。
+- **#34** 2026-12-19 嵌入式開發板：對真的 Raspberry Pi 做「新增 Raspberry Pi」與測試連線、在遠端主機上偵錯（中斷點、逐步、
+  停止後 Pi 上不留程序）、Bookworm 上 pip 與「受系統管理」的提示、GPIO 範本實際接線；真的 Pico／ESP32 的 MicroPython
+  工具視窗（列出序列埠、執行、停止、上傳檔案與專案、板上檔案、REPL）；在 Raspberry Pi OS 64 位元上從原始碼建置並執行
+  編輯器（終端機、語言伺服器、Code With Me 與 Windows 互通）。
 
 ## 待辦
 
 - **#4** 〔決定〕之後與 JEditor／PyBreeze 的關係：並存、取代，或讓 PyBreeze 改用這個。遠端倉庫已建立在
   `lightweight-editor/JEditorNative`（私有）。
-- **#12** Linux 與 macOS 的建置（程式碼大致可攜，但 CMakePresets、windeployqt、Nuitka 腳本與 ConPTY 終端機只寫了 Windows）。
+- **#12** macOS 的建置與 Linux 的封裝版本：Linux（x64、ARM64）已能從原始碼建置並在 CI 測試，但還沒有發佈封裝好的版本，
+  也還沒有 `.desktop` 檔（程式的 desktop file name 是 `jeditor-native`）；macOS 尚未處理。
 - **#19** 擁有者已同意使用 QtNetwork 與 QtWebEngine（2026-12-18），WebEngine 已用 aqtinstall 裝進 D:\Qt\6.10.3。
   自帶 JavaScript 的 Jupyter 元件已由獨立的 JEditorWidgets 完成；IPython 主控台與變數檢視器、系統匣仍待實作。
   CI（#5）的工作流程已加上 qtwebengine、qtwebchannel、qtpositioning 模組。

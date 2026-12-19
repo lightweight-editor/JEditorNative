@@ -32,12 +32,22 @@ def test_a_foreign_plugin_path_is_dropped_when_the_package_has_none(tmp_path: Pa
 def test_the_environment_tool_folder_goes_first_on_path_once(tmp_path: Path) -> None:
     scripts = tmp_path / ("Scripts" if os.name == "nt" else "bin")
     scripts.mkdir()
-    environ = {"PATH": os.pathsep.join(["C:/first", str(scripts), "C:/last"])}
+    # 用這個平台的絕對路徑：Linux 的 PATH 分隔符號是冒號，"C:/" 會被拆開
+    # Use this platform's absolute paths: on Linux the PATH separator is a colon, which splits "C:/".
+    first, last = ("C:/first", "C:/last") if os.name == "nt" else ("/opt/first", "/opt/last")
+    environ = {"PATH": os.pathsep.join([first, str(scripts), last])}
     jeditor_native.prepare_environment(environ, package_dir=tmp_path, prefix=str(tmp_path))
     jeditor_native.prepare_environment(environ, package_dir=tmp_path, prefix=str(tmp_path))
     entries = environ["PATH"].split(os.pathsep)
-    assert entries == [str(scripts), "C:/first", "C:/last"]
+    assert entries == [str(scripts), first, last]
     assert jeditor_native.tool_dirs(str(tmp_path / "missing")) == []
+
+
+def test_only_windows_needs_a_dll_folder_for_qt(tmp_path: Path) -> None:
+    # Linux 靠模組的 RPATH 找 Qt / Linux finds Qt through the module's RPATH.
+    assert jeditor_native.qt_library_dirs(tmp_path, system="nt") == [tmp_path]
+    assert jeditor_native.qt_library_dirs(tmp_path, system="posix") == []
+    assert jeditor_native.qt_library_dirs(tmp_path / "missing", system="nt") == []
 
 
 @pytest.mark.skipif(not _CORE_BUILT, reason="the C++ module has not been built and installed")
@@ -47,7 +57,8 @@ def test_the_native_module_loads_on_the_stable_abi() -> None:
         "import os, sys\n"
         "sys.path.insert(0, sys.argv[1])\n"
         "import jeditor_native\n"
-        "os.add_dll_directory(str(jeditor_native._PACKAGE_DIR))\n"
+        "for folder in jeditor_native.qt_library_dirs():\n"
+        "    os.add_dll_directory(str(folder))\n"
         "from jeditor_native import _core\n"
         "print(_core.version())\n"
     )

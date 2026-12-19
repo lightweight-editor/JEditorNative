@@ -63,6 +63,7 @@ QString programOf(EnvironmentTool tool, const EnvironmentPrograms& programs) {
 NewProjectDialog::NewProjectDialog(QWidget* parent)
     : QDialog(parent),
       location_(new QLineEdit(this)),
+      template_(new QComboBox(this)),
       newEnvironment_(new QRadioButton(tr("New environment (.venv)"), this)),
       environmentTool_(new QComboBox(this)),
       baseInterpreter_(new QComboBox(this)),
@@ -89,7 +90,19 @@ NewProjectDialog::NewProjectDialog(QWidget* parent)
     row->addWidget(location_, 1);
     row->addWidget(browse);
     auto* form = new QFormLayout;
+    form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     form->addRow(tr("Location:"), row);
+    // 專案類型：Raspberry Pi 範本一律寫出自己的範例檔，不需要 main.py 歡迎腳本的選項
+    // The project type: the Raspberry Pi template always writes its own sample files, so the welcome option goes.
+    template_->setObjectName("projectTemplate");
+    template_->addItem(tr("Pure Python"), static_cast<int>(ProjectTemplate::PurePython));
+    template_->addItem(tr("Raspberry Pi (GPIO)"), static_cast<int>(ProjectTemplate::RaspberryPiGpio));
+    template_->setItemData(1, tr("main.py with a gpiozero LED and button example, requirements.txt and a README"),
+                           Qt::ToolTipRole);
+    form->addRow(tr("Project type:"), template_);
+    connect(template_, &QComboBox::currentIndexChanged, this, [this] {
+        welcomeScript_->setVisible(currentTemplate() == ProjectTemplate::PurePython);
+    });
     welcomeScript_->setChecked(true);
     progress_->setReadOnly(true);
     progress_->setMaximumHeight(scaled(kProgressHeight));
@@ -193,6 +206,10 @@ void NewProjectDialog::updateEnvironmentChoices() {
     if (programsFound_ && !environmentToolAvailable(currentEnvironmentTool(), programs_)) {
         environmentTool_->setCurrentIndex(0);
     }
+}
+
+ProjectTemplate NewProjectDialog::currentTemplate() const {
+    return static_cast<ProjectTemplate>(template_->currentData().toInt());
 }
 
 EnvironmentTool NewProjectDialog::currentEnvironmentTool() const {
@@ -345,11 +362,11 @@ void NewProjectDialog::runEnvironmentCommand(const QString& base, const QString&
 }
 
 void NewProjectDialog::writeWelcomeScript() {
-    if (welcomeScript_->isChecked()) {
-        QSaveFile file(QDir(projectPath_).filePath(QStringLiteral("main.py")));
-        const QByteArray bytes = welcomeScript().toUtf8();
+    for (const ProjectFile& sample : projectTemplateFiles(currentTemplate(), welcomeScript_->isChecked())) {
+        QSaveFile file(QDir(projectPath_).filePath(sample.path));
+        const QByteArray bytes = sample.text.toUtf8();
         if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-            fail(tr("Could not write main.py: %1").arg(file.errorString()));
+            fail(tr("Could not write %1: %2").arg(sample.path, file.errorString()));
             return;
         }
     }

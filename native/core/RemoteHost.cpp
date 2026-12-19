@@ -21,6 +21,11 @@ constexpr int kMaxPathBytes = 1024;
 constexpr int kMaxNameBytes = 255;
 constexpr int kMaxDepth = 64;
 constexpr int kMaxSettingsBytes = 128 * 1024;
+// Raspberry Pi OS 用 mDNS 公告這個名稱；Imager 讓使用者改，但 pi 與 raspberrypi 仍是預設。
+// Raspberry Pi OS announces this name over mDNS; Imager lets users change it, but pi and raspberrypi stay the defaults.
+constexpr char kPiName[] = "Raspberry Pi";
+constexpr char kPiUser[] = "pi";
+constexpr char kPiAddress[] = "pi@raspberrypi.local";
 
 bool portableName(const QString& name) {
     // 避免 Windows 裝置名稱、替代資料流及確認視窗中看不出來的路徑。
@@ -153,6 +158,31 @@ QList<RemoteHost> remoteHosts(const QString& project) {
         }
     }
     return hosts;
+}
+
+QString defaultRemoteFolder(const QString& address, const QString& project) {
+    static const QRegularExpression userName(QStringLiteral(R"(\A[A-Za-z_][A-Za-z0-9_.-]*\z)"));
+    QString user = address.section(u'@', 0, 0);
+    if (!address.contains(u'@') || !userName.match(user).hasMatch()) {
+        user = QString::fromLatin1(kPiUser);
+    }
+    QString name = QFileInfo(project).fileName();
+    if (!remoteRelativePathAllowed(name)) {
+        name = QStringLiteral("project");
+    }
+    return (user == QStringLiteral("root") ? QStringLiteral("/root/") : QStringLiteral("/home/%1/").arg(user)) + name;
+}
+
+RemoteHost raspberryPiProfile(const QString& project, const QStringList& taken) {
+    RemoteHost host;
+    host.project = project;
+    host.name = QString::fromLatin1(kPiName);
+    for (int suffix = 2; taken.contains(host.name); ++suffix) {
+        host.name = QString::fromLatin1(kPiName) + u' ' + QString::number(suffix);
+    }
+    host.address = QString::fromLatin1(kPiAddress);
+    host.root = defaultRemoteFolder(host.address, project);
+    return host;
 }
 
 void saveRemoteHosts(const QString& project, const QList<RemoteHost>& hosts) {

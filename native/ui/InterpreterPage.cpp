@@ -43,8 +43,11 @@ InterpreterPage::InterpreterPage(const QString& projectRoot, const QString& curr
     interpreter_->setEditable(true);
     addCandidate(currentInterpreter);
     for (const QString& dir : virtualEnvBinDirs(projectRoot_)) {
-        addCandidate(QDir(dir).filePath(QStringLiteral("python.exe")));
+        addCandidate(QDir(dir).filePath(executableName(QStringLiteral("python"))));
     }
+#ifndef Q_OS_WIN
+    addCandidate(QStandardPaths::findExecutable(QStringLiteral("python3")));
+#endif
     addCandidate(QStandardPaths::findExecutable(QStringLiteral("python")));
     interpreter_->setCurrentText(QDir::toNativeSeparators(currentInterpreter));
     auto* browse = new QToolButton(this);
@@ -73,7 +76,12 @@ InterpreterPage::InterpreterPage(const QString& projectRoot, const QString& curr
     layout->addLayout(actions);
     layout->addWidget(log_);
     connect(browse, &QToolButton::clicked, this, [this] {
-        const QString path = QFileDialog::getOpenFileName(this, tr("Python Interpreter"), projectRoot_, tr("Python (python*.exe)"));
+#ifdef Q_OS_WIN
+        const QString filter = tr("Python (python*.exe)");
+#else
+        const QString filter = tr("Python (python*)");
+#endif
+        const QString path = QFileDialog::getOpenFileName(this, tr("Python Interpreter"), projectRoot_, filter);
         if (!path.isEmpty()) {
             addCandidate(path);
             interpreter_->setCurrentText(QDir::toNativeSeparators(path));
@@ -274,7 +282,7 @@ void InterpreterPage::createVirtualEnvironment() {
             log_->appendPlainText(tr("Creating the virtual environment failed."));
             return;
         }
-        const QString created = QDir(target).filePath(QStringLiteral("Scripts/python.exe"));
+        const QString created = venvPython(target);
         addCandidate(created);
         interpreter_->setCurrentText(QDir::toNativeSeparators(created));
         refreshPackages();

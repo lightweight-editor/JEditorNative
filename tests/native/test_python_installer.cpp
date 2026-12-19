@@ -65,7 +65,17 @@ private slots:
         const QList<je::InstalledPython> installed = je::parseUvInstalled(kUvInstalled);
         QCOMPARE(installed.size(), 1);
         QCOMPARE(installed[0].version, QString("3.14.4"));
+#ifdef Q_OS_WIN
         QCOMPARE(installed[0].path, QString("C:/Users/me/AppData/Roaming/uv/python/cpython-3.14.4/python.exe"));
+#else
+        // Linux 的反斜線是檔名字元，不是分隔符號；那裡的 uv 本來就給 / 分隔的路徑
+        // On Linux a backslash is a file name character, not a separator; uv there prints /-separated paths.
+        QCOMPARE(installed[0].path, QString(R"(C:\Users\me\AppData\Roaming\uv\python\cpython-3.14.4\python.exe)"));
+        const QList<je::InstalledPython> posix = je::parseUvInstalled(
+            R"([{"version": "3.13.1", "path": "/home/me/.local/share/uv/python/cpython-3.13.1/bin/python3.13", "implementation": "cpython"}])");
+        QCOMPARE(posix.size(), 1);
+        QCOMPARE(posix[0].path, QString("/home/me/.local/share/uv/python/cpython-3.13.1/bin/python3.13"));
+#endif
     }
 
     void strategiesFollowTheToolsThatExist() {
@@ -128,11 +138,16 @@ private slots:
         QCOMPARE(je::pythonMinorFromVersionText("Python 3.12.4\r\n"), 12);
         QCOMPARE(je::pythonMinorFromVersionText("nothing"), 0);
         QProcessEnvironment environment;
-        environment.insert("PATH", "C:/tools;C:/bin");
-        environment.insert("USERPROFILE", "C:/Users/me");
-        const QStringList uv = je::uvCandidates(environment, "C:/project");
-        QVERIFY(uv.contains("C:/Users/me/.local/bin/uv.exe") || uv.contains("C:/Users/me/.local/bin/uv"));
-        QVERIFY(uv.first().startsWith("C:/tools/"));
+#ifdef Q_OS_WIN
+        const QString root = QStringLiteral("C:");
+#else
+        const QString root;
+#endif
+        environment.insert("PATH", QStringList{root + "/tools", root + "/bin"}.join(QDir::listSeparator()));
+        environment.insert("USERPROFILE", root + "/Users/me");
+        const QStringList uv = je::uvCandidates(environment, root + "/project");
+        QVERIFY(uv.contains(root + "/Users/me/.local/bin/uv.exe") || uv.contains(root + "/Users/me/.local/bin/uv"));
+        QVERIFY(uv.first().startsWith(root + "/tools/"));
     }
 
     void realUvListsDownloadableVersions() {

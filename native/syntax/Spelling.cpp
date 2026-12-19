@@ -13,7 +13,8 @@ namespace {
 // Match known typos so names, libraries and other languages need no exhaustive allow-list.
 struct Correction {
     const char* typo;
-    QLatin1StringView suggestions;
+    // GCC 不接受以字串字面值複製初始化 QLatin1StringView / GCC rejects copy-initialising QLatin1StringView from a literal.
+    const char* suggestions;
 };
 
 constexpr Correction kCorrections[] = {
@@ -140,7 +141,7 @@ QStringList suggestions(QStringView word, const QSet<QString>& accepted) {
     if (!uppercase && !word.sliced(1).isLower()) {
         return {};
     }
-    QStringList choices = QString(found->suggestions).split(u'|');
+    QStringList choices = QString::fromLatin1(found->suggestions).split(u'|');
     for (auto& choice : choices) {
         if (uppercase) {
             choice = choice.toUpper();

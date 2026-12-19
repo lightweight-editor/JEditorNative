@@ -8,6 +8,9 @@
 #endif
 #include <windows.h>
 #include <tlhelp32.h>
+#elif defined(Q_OS_LINUX)
+#include <QDir>
+#include <QFile>
 #endif
 
 namespace je {
@@ -44,6 +47,31 @@ QString commandLineOf(DWORD pid, QueryInformation query) {
     CloseHandle(process);
     return result;
 }
+#elif defined(Q_OS_LINUX)
+QByteArray readProcFile(const QString& pid, const char* name) {
+    QFile file(QStringLiteral("/proc/%1/%2").arg(pid, QLatin1StringView(name)));
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+// cmdline 以 NUL 分隔參數；接回 QProcess::splitCommand 讀得懂的一行（三個引號是字面引號）
+// cmdline separates arguments with NUL; join them into a line QProcess::splitCommand reads back (three
+// quotes stand for a literal one).
+QString commandLineOf(const QString& pid) {
+    QByteArray raw = readProcFile(pid, "cmdline");
+    if (raw.endsWith('\0')) {
+        raw.chop(1);
+    }
+    QStringList parts;
+    for (const QByteArray& argument : raw.split('\0')) {
+        QString text = QString::fromLocal8Bit(argument);
+        if (text.isEmpty() || text.contains(u' ') || text.contains(u'\t') || text.contains(u'"')) {
+            text.replace(QStringLiteral("\""), QStringLiteral("\"\"\""));
+            text = u'"' + text + u'"';
+        }
+        parts.append(text);
+    }
+    return raw.isEmpty() ? QString() : parts.join(u' ');
+}
 #endif
 
 }  // namespace
@@ -71,6 +99,17 @@ QList<ProcessInfo> listProcesses(const QString& namePrefix) {
         }
     }
     CloseHandle(snapshot);
+#elif defined(Q_OS_LINUX)
+    // comm 是程式名稱（最多 15 個字元）/ comm is the program name, at most 15 characters.
+    const QStringList entries = QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString& entry : entries) {
+        bool numeric = false;
+        const qint64 pid = entry.toLongLong(&numeric);
+        const QString name = numeric ? QString::fromLocal8Bit(readProcFile(entry, "comm")).trimmed() : QString();
+        if (!name.isEmpty() && name.startsWith(namePrefix, Qt::CaseInsensitive)) {
+            result.append({pid, name, commandLineOf(entry)});
+        }
+    }
 #else
     Q_UNUSED(namePrefix)
 #endif

@@ -20,6 +20,7 @@
 #include "ui/JsonPathPanel.h"
 #include "ui/DiagramPanel.h"
 #include "ui/LearnPanel.h"
+#include "ui/MicroPythonPanel.h"
 #include "ui/AssistantPanel.h"
 #include "ui/AiCompletion.h"
 #include "ui/UsagePanel.h"
@@ -35,6 +36,7 @@
 #include "ui/DatabaseSettingsPage.h"
 
 #include <QAbstractItemView>
+#include <QAction>
 #include <QApplication>
 #include <QDesktopServices>
 #include <QDir>
@@ -147,6 +149,37 @@ void MainWindow::createTools() {
         }
     });
     defaultLayout_ = saveState();
+    // Tools › MicroPython：第一次使用才建立面板；動作建在這裡，Tools 選單再把它加進去
+    // Tools › MicroPython: the panel is created on first use; the action is built here and the Tools menu adds it.
+    auto* microPython = new QAction(tr("MicroPython"), this);
+    microPython->setObjectName(QStringLiteral("microPythonAction"));
+    connect(microPython, &QAction::triggered, this, [this] {
+        auto* panel = findChild<MicroPythonPanel*>();
+        if (!panel) {
+            panel = new MicroPythonPanel([this] { return projectInterpreter(); }, [this] {
+                CodeEditor* editor = currentEditor();
+                return editor ? MicroPythonPanel::Context{editor->filePath(), editor->toPlainText(), projectRoot_}
+                              : MicroPythonPanel::Context{{}, {}, projectRoot_};
+            }, {}, bottomTabs_);
+            bottomTabs_->addTab(panel, tr("MicroPython"));
+            connect(panel, &MicroPythonPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+            connect(panel, &MicroPythonPanel::pythonMissing, this, [this] { offerPythonSetup(tr("MicroPython")); });
+            connect(panel, &MicroPythonPanel::installRequested, this, [this, target = QPointer<MicroPythonPanel>(panel)](const QString& python) {
+                installPythonPackage(python, QStringLiteral("mpremote"), [target] {
+                    if (target) {
+                        target->refreshDevices();
+                    }
+                });
+            });
+            // REPL 在終端機分頁裡跑，直接用 mpremote 的互動介面 / The REPL runs in a Terminal tab, on mpremote's own console.
+            connect(panel, &MicroPythonPanel::replRequested, this, [this](const QStringList& command, const QString& title) {
+                showBottomPanel(terminal_);
+                terminal_->openCommand(command, projectRoot_.isEmpty() ? QDir::homePath() : projectRoot_,
+                                       QProcessEnvironment::systemEnvironment(), title);
+            });
+        }
+        showBottomPanel(panel);
+    });
 }
 
 void MainWindow::addToolActions() {
@@ -197,6 +230,7 @@ void MainWindow::addToolActions() {
     addShareActions(tools);
     addRemoteDevelopmentActions(tools);
     addAction(tools, tr("AI Assistant"), QKeySequence(), [this] { showAssistant(); });
+    tools->addAction(findChild<QAction*>(QStringLiteral("microPythonAction"), Qt::FindDirectChildrenOnly));
     addAction(tools, tr("Complete Line Locally"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Backslash), [this] { completeLineLocally(); });
     addAction(tools, tr("Complete Line with Local Model"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_Backslash),
               [this] { completeLineWithLocalModel(); });
