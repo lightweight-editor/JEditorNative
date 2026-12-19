@@ -248,7 +248,9 @@ private slots:
     }
 
     void importsPyCharmFrameworkConfigurations() {
-        const QString root = QStringLiteral("C:/work/site");
+        // 根目錄要是這個平台的絕對路徑：Linux 與 macOS 上 C:/ 開頭不算 / The root must be absolute on this platform:
+        // on Linux and macOS a path starting with C:/ is not.
+        const QString root = QDir::cleanPath(QDir::rootPath() + QStringLiteral("work/site"));
         const QList<je::RunConfig> configs = je::parsePyCharmRunConfigs(QString::fromUtf8(kFrameworkWorkspace), root);
         QCOMPARE(configs.size(), 6);
         const je::RunConfig* site = named(configs, QStringLiteral("site"));
