@@ -200,6 +200,8 @@ add_library(jeditor_syntax STATIC
     syntax/PythonEndpoints.cpp
     syntax/PythonDiagram.cpp
     syntax/SyntaxSelection.cpp
+    # 結構化搜尋與取代的比對器 / The structural search and replace matcher
+    syntax/StructuralSearch.cpp
 )
 target_include_directories(jeditor_syntax PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(jeditor_syntax PUBLIC jeditor_core Qt6::Gui tree_sitter PRIVATE tree_sitter_python)
@@ -229,6 +231,8 @@ add_library(jeditor_ui STATIC
     ui/ConsoleOutput.cpp
     ui/ReplaceJob.cpp
     ui/SearchPanel.cpp
+    ui/StructuralSearchDialog.cpp
+    ui/MainWindowStructuralSearch.cpp
     ui/TaskIndicator.cpp
     ui/LocationsPanel.cpp
     ui/UsagePanel.cpp

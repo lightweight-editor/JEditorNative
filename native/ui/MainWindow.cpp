@@ -414,6 +414,7 @@ void MainWindow::createEditMenu() {
         showBottomPanel(search_);
         search_->focusReplace(currentEditor() != nullptr ? currentEditor()->textCursor().selectedText() : QString());
     });
+    addStructuralSearchActions(edit);
     edit->addSeparator();
     addAction(edit, tr("Comment with Line Comment"), QKeySequence(Qt::CTRL | Qt::Key_Slash), onEditor(&CodeEditor::toggleComment));
     addAction(edit, tr("Duplicate Line or Selection"), QKeySequence(Qt::CTRL | Qt::Key_D), onEditor(&CodeEditor::duplicateLine));

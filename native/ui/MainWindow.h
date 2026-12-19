@@ -124,6 +124,8 @@ private:
     void organizeMenus();
     void createFileMenu();
     void createEditMenu();
+    // 結構化搜尋與取代（MainWindowStructuralSearch.cpp）/ Structural search and replace (MainWindowStructuralSearch.cpp).
+    void addStructuralSearchActions(QMenu* edit);
     void createNavigateMenu();
     void createCodeMenus();
     void createRunMenu();
