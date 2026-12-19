@@ -60,7 +60,9 @@ protected:
     QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     void focusInEvent(QFocusEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
@@ -115,6 +117,13 @@ private:
     void selectWordAt(const TextPoint& point);
     bool activateLocation(const TextPoint& point);
     QRect cursorRect() const;
+    /// 這次點擊或滾輪要不要交給程式 / Whether this click or wheel goes to the program.
+    bool programGetsMouse(Qt::KeyboardModifiers modifiers) const;
+    /// 把滑鼠事件回報給程式；不歸程式時回傳 false，由本地處理。
+    /// Report a mouse event to the program; false when it is not the program's, so it is handled locally.
+    bool reportMouse(MouseAction action, int button, QPointF position, Qt::KeyboardModifiers modifiers, bool force);
+    bool pressMouse(const QMouseEvent* event);
+    void updateMouseMode();
 
     std::shared_ptr<const VtScreen> screen_;
     PtyProcess* pty_;
@@ -141,6 +150,13 @@ private:
     TextPoint selectionAnchor_;
     TextPoint selectionCaret_;
     bool selecting_ = false;
+
+    // 滑鼠回報：按下時交給程式的按鈕，放開與拖曳也要交給它 / Buttons whose press went to the program,
+    // so their drag and release go there too.
+    MouseTracking mouseTracking_ = MouseTracking::Off;
+    Qt::MouseButtons programButtons_;
+    QPoint lastMouseCell_{-1, -1};
+    int wheelRemainder_ = 0;
 };
 
 }  // namespace je

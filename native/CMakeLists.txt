@@ -137,6 +137,9 @@ add_library(jeditor_core STATIC
     core/GitRepository.cpp
     core/PtyProcess.cpp
     core/TerminalKeys.cpp
+    # 終端機的滑鼠回報與調整大小時的重新排行 / Terminal mouse reporting and reflow on resize
+    core/TerminalMouse.cpp
+    core/TerminalReflow.cpp
     core/VtScreen.cpp
 )
 target_include_directories(jeditor_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

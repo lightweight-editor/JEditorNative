@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/TerminalMouse.h"
+
 #include <QString>
 #include <QStringView>
 #include <QtGlobal>
@@ -39,6 +41,10 @@ enum CellFlag : quint8 {
     // A wide (CJK) character takes two cells: the left is Wide, the right is WideTail and draws nothing.
     kCellWide = 1 << 4,
     kCellWideTail = 1 << 5,
+    // 寬字元放不下行尾而換行時留下的空格；重新排行時丟掉，複製時也不算
+    // The blank left at the end of a line when a wide character wrapped whole; reflow drops it and
+    // copying skips it.
+    kCellWrapPad = 1 << 6,
 };
 
 struct TermCell {
@@ -91,6 +97,14 @@ public:
     /// 程式要知道視窗焦點變化（ESC [ I / ESC [ O）/ The program wants focus changes reported.
     bool focusReporting() const { return focusReporting_; }
     bool alternateScreen() const { return active_ == kAlternate; }
+    /// 滑鼠回報的模式與編碼 / The mouse reporting mode and encoding.
+    MouseTracking mouseTracking() const { return mouseTracking_; }
+    MouseEncoding mouseEncoding() const { return mouseEncoding_; }
+    /// 替代畫面裡滾輪送方向鍵（DECSET 1007，預設開啟）/ The wheel sends arrows in the alternate screen (DECSET 1007, on by default).
+    bool alternateScroll() const { return alternateScroll_; }
+    /// 每次重新排行就加一，選取範圍藉此知道行號已經失效。
+    /// Grows with every reflow, so a selection knows its line numbers no longer hold.
+    quint64 layoutGeneration() const { return layoutGeneration_; }
     QString title() const { return title_; }
 
     /// 回捲行數與全部行數（回捲在前、畫面在後）/ Scrollback lines, and all lines (scrollback first, then screen).
@@ -146,6 +160,9 @@ private:
     void dispatchReportCsi(char32_t final);
     void setPrivateModes(bool enable);
     void setPrivateMode(int mode, bool enable);
+    bool setMouseMode(int mode, bool enable);
+    void resetMouseModes();
+    void softReset();
     void selectGraphicRendition();
     int extendedColor(std::size_t& index, TermColor* color) const;
     void pushParam();
@@ -173,8 +190,12 @@ private:
     void scrollUp(int top, int bottom, int count);
     void scrollDown(int top, int bottom, int count);
     void pushHistory(TermLine line);
+    void appendHistory(std::shared_ptr<const TermLine> line);
     void resizeLines(std::vector<TermLine>& lines, int columns) const;
     void resizeRows(int rows);
+    void reflowPrimary(int rows);
+    std::vector<std::shared_ptr<const TermLine>> takeReflowSource(int cursorRow);
+    int placeReflowed(std::vector<std::shared_ptr<const TermLine>> lines, int cursorLine, int rows);
 
     void markDirty(int row);
     void markAllDirty() { dirty_.full = true; }
@@ -202,6 +223,10 @@ private:
     bool bracketedPaste_ = false;
     bool applicationCursorKeys_ = false;
     bool focusReporting_ = false;
+    bool alternateScroll_ = true;
+    MouseTracking mouseTracking_ = MouseTracking::Off;
+    MouseEncoding mouseEncoding_ = MouseEncoding::Default;
+    quint64 layoutGeneration_ = 0;
 
     State state_ = State::Ground;
     char16_t pendingHigh_ = 0;
