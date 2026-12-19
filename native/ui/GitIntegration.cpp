@@ -74,17 +74,9 @@ GitIntegration::GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hoo
     // once the status has been re-read.
     connect(rebase_, &GitRebaseFlow::stopped, this, [this](bool conflicts) {
         showCommitPanel();
-        if (!conflicts) {
-            return;
+        if (conflicts) {
+            showConflictsAfterRefresh();
         }
-        auto connection = std::make_shared<QMetaObject::Connection>();
-        *connection = connect(repository_, &GitRepository::statusChanged, this, [this, connection] {
-            disconnect(*connection);
-            const QList<GitFileStatus>& files = repository_->status().files;
-            if (std::any_of(files.begin(), files.end(), [](const GitFileStatus& file) { return file.conflicted; })) {
-                ConflictsDialog::showFor(window_, repository_, hooks_.saveAll);
-            }
-        });
     });
     branchButton_->setAutoRaise(true);
     branchButton_->setToolTip(tr("Git branches (Ctrl+Shift+`)"));
@@ -110,6 +102,17 @@ GitIntegration::GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hoo
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
         if (state == Qt::ApplicationActive) {
             repository_->scheduleRefresh();
+        }
+    });
+}
+
+void GitIntegration::showConflictsAfterRefresh() {
+    auto connection = std::make_shared<QMetaObject::Connection>();
+    *connection = connect(repository_, &GitRepository::statusChanged, this, [this, connection] {
+        disconnect(*connection);
+        const QList<GitFileStatus>& files = repository_->status().files;
+        if (std::any_of(files.begin(), files.end(), [](const GitFileStatus& file) { return file.conflicted; })) {
+            ConflictsDialog::showFor(window_, repository_, hooks_.saveAll);
         }
     });
 }
@@ -371,16 +374,137 @@ void GitIntegration::renameBranch(const QString& branch) {
     }
 }
 
-void GitIntegration::newBranch() {
+void GitIntegration::newBranch(const QString& start) {
     if (!requireRepository()) {
+        return;
+    }
+    // 從別的分支開新分支會換掉工作目錄裡的檔案：先存檔 / Branching from elsewhere replaces files in the working tree: save first.
+    if (!start.isEmpty() && !repository_->prepareWrite(this, hooks_.saveAll, [this, start] { newBranch(start); })) {
         return;
     }
     bool accepted = false;
     const auto expected = repository_->checkpoint();
-    const QString name = QInputDialog::getText(window_, tr("New Branch"), tr("Branch name:"), QLineEdit::Normal,
+    const QString title = start.isEmpty() ? tr("New Branch") : tr("New Branch from %1").arg(start);
+    const QString name = QInputDialog::getText(window_, title, tr("Branch name:"), QLineEdit::Normal,
                                                QString(), &accepted).trimmed();
     if (accepted && !name.isEmpty() && expected == repository_->checkpoint()) {
-        repository_->runCommand(tr("New branch %1").arg(name), {QStringLiteral("switch"), QStringLiteral("-c"), name});
+        QStringList arguments{QStringLiteral("switch"), QStringLiteral("-c"), name};
+        if (!start.isEmpty()) {
+            arguments.append(start);
+        }
+        repository_->runCommand(tr("New branch %1").arg(name), arguments);
+    }
+}
+
+void GitIntegration::loadBranches(QObject* context, std::function<void(const QList<GitBranch>&)> done) {
+    if (!requireRepository()) {
+        return;
+    }
+    // 最近有提交的分支排在前面，像 PyCharm 分支彈出選單的最近分支
+    // Branches with the newest commits come first, like the recent branches of PyCharm's branch popup.
+    repository_->run({QStringLiteral("branch"), QStringLiteral("-a"), QStringLiteral("--sort=-committerdate"),
+                      QStringLiteral("--format=%(HEAD)%00%(refname)%00%(upstream:short)")},
+                     GitRepository::Lane::Read, context,
+                     [this, done = std::move(done)](bool ok, const QByteArray& output, const QString& errorText) {
+                         if (!ok) {
+                             emit message(errorText.trimmed());
+                             return;
+                         }
+                         done(parseGitBranches(output));
+                     });
+}
+
+void GitIntegration::mergeIntoCurrent(const QString& branch) {
+    if (!requireRepository() ||
+        !repository_->prepareWrite(this, hooks_.saveAll, [this, branch] { mergeIntoCurrent(branch); })) {
+        return;
+    }
+    // --no-edit：用 git 的預設合併訊息，不會等一個不存在的編輯器 / Use git's default merge message; no editor to wait for.
+    emit message(tr("Merging %1…").arg(branch));
+    repository_->runCommand(tr("Merge %1").arg(branch), {QStringLiteral("merge"), QStringLiteral("--no-edit"), branch}, {},
+                            [this](bool ok) {
+                                if (!ok) {
+                                    showConflictsAfterRefresh();
+                                }
+                            });
+}
+
+void GitIntegration::rebaseCurrentOnto(const QString& upstream) {
+    rebase_->showRebaseDialog(upstream);
+}
+
+void GitIntegration::compareWithCurrent(const QString& branch) {
+    if (!requireRepository()) {
+        return;
+    }
+    struct Comparison {
+        QString log;
+        QString diff;
+        QString error;
+    };
+    auto result = std::make_shared<Comparison>();
+    repository_->runTask(GitRepository::Lane::Read, this, [branch, result](const GitContext& ctx) {
+        const QStringList logArgs{"log", "--left-right", "--no-decorate", "--format=%m %h %s", QStringLiteral("HEAD...") + branch, "--"};
+        const auto commits = runGitWorker(ctx, logArgs, {}, kMaxGitPatchBytes);
+        if (!commits.ok) {
+            result->error = commits.error;
+            return;
+        }
+        result->log = QString::fromUtf8(commits.data).trimmed();
+        const QStringList diffArgs{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "-M", "HEAD", branch, "--"};
+        const auto changes = runGitWorker(ctx, diffArgs, {}, kMaxGitPatchBytes);
+        result->diff = changes.ok ? QString::fromUtf8(changes.data) : changes.error;
+    }, [this, branch, result] {
+        const QString current = repository_->status().branch.isEmpty() ? QStringLiteral("HEAD") : repository_->status().branch;
+        const QString title = tr("Compare %1 with %2").arg(branch, current);
+        if (!result->error.isEmpty()) {
+            showDiffWindow(window_, title, result->error);
+            return;
+        }
+        const QString commits = result->log.isEmpty() ? tr("No commits differ.") : result->log;
+        const QString files = result->diff.isEmpty() ? tr("No files differ.") : result->diff;
+        showDiffWindow(window_, title,
+                       tr("Commits only in %1 are marked >, commits only in %2 are marked <.").arg(branch, current) +
+                           QStringLiteral("\n\n") + commits + QStringLiteral("\n\n") + files);
+    });
+}
+
+void GitIntegration::deleteBranch(const QString& name, bool remote) {
+    if (!requireRepository()) {
+        return;
+    }
+    const auto expected = repository_->checkpoint();
+    const QString question = remote ? tr("Delete the remote branch %1? It is removed from the remote for everyone.").arg(name)
+                                    : tr("Delete the local branch %1?").arg(name);
+    if (QMessageBox::question(window_, tr("Delete Branch"), question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) !=
+            QMessageBox::Yes ||
+        expected != repository_->checkpoint()) {
+        return;
+    }
+    if (remote) {
+        // origin/feature → git push origin --delete feature
+        repository_->runCommand(tr("Delete %1").arg(name), {QStringLiteral("push"), name.section(u'/', 0, 0),
+                                                            QStringLiteral("--delete"), name.section(u'/', 1)});
+        return;
+    }
+    repository_->runCommand(tr("Delete %1").arg(name), {QStringLiteral("branch"), QStringLiteral("-d"), name}, {},
+                            [this, name](bool ok) {
+                                if (!ok) {
+                                    forceDeleteBranch(name);
+                                }
+                            });
+}
+
+void GitIntegration::forceDeleteBranch(const QString& name) {
+    // -d 拒絕刪掉還沒合併的分支；像 PyCharm 一樣再問一次，確定才用 -D
+    // -d refuses a branch that is not merged yet; ask once more, as PyCharm does, before using -D.
+    const auto expected = repository_->checkpoint();
+    if (QMessageBox::warning(window_, tr("Delete Branch"),
+                             tr("Git could not delete %1; it may not be fully merged. Delete it anyway? Its unmerged "
+                                "commits will be lost.").arg(name),
+                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes &&
+        expected == repository_->checkpoint()) {
+        repository_->runCommand(tr("Delete %1").arg(name), {QStringLiteral("branch"), QStringLiteral("-D"), name});
     }
 }
 

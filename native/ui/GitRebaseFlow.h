@@ -30,8 +30,10 @@ public:
 
     static GitRebaseFlow* find(GitRepository* repository);
 
-    /// Git › Rebase…：選上游與是否互動 / Git › Rebase…: choose the upstream and whether to go interactive.
-    void showRebaseDialog();
+    /// Git › Rebase…：選上游與是否互動；upstream 非空時預先填好（分支彈出選單的 Rebase Current onto）。
+    /// Git › Rebase…: choose the upstream and whether to go interactive; a non-empty upstream is filled in (the branch
+    /// popup's Rebase Current onto).
+    void showRebaseDialog(const QString& upstream = {});
     /// Git Log 選取的提交（清單順序，新的在前）。Pick 開啟互動式變基視窗；Squash 先排好再開；Drop 確認後直接執行。
     /// The commits selected in the Git Log, in list order (newest first). Pick opens the interactive rebase window;
     /// Squash presets it first; Drop runs at once after a confirmation.

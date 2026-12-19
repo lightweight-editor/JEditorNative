@@ -74,7 +74,7 @@ bool GitRebaseFlow::requireIdle() {
     return true;
 }
 
-void GitRebaseFlow::showRebaseDialog() {
+void GitRebaseFlow::showRebaseDialog(const QString& upstream) {
     if (!requireIdle()) {
         return;
     }
@@ -87,7 +87,7 @@ void GitRebaseFlow::showRebaseDialog() {
     auto* onto = new QComboBox(dialog);
     onto->setObjectName("rebaseOnto");
     onto->setEditable(true);
-    onto->setEditText(repository_->status().upstream);
+    onto->setEditText(upstream.isEmpty() ? repository_->status().upstream : upstream);
     auto* interactive = new QCheckBox(tr("Interactive"), dialog);
     interactive->setChecked(openSettings()->value(QLatin1StringView(kInteractiveKey), false).toBool());
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);

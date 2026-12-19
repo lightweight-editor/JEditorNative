@@ -149,6 +149,8 @@ add_library(jeditor_core STATIC
     core/AppearanceCatalog.cpp
     core/Comparison.cpp
     core/GitParse.cpp
+    # 主工具列專案與 VCS 小工具的純邏輯 / The pure logic of the main toolbar's project and VCS widgets
+    core/MainToolbarModel.cpp
     # 合併衝突：三方合併與以一邊解決 / Merge conflicts: three-way merge and taking a side
     core/MergeConflicts.cpp
     core/GitRepository.cpp
@@ -282,6 +284,8 @@ add_library(jeditor_ui STATIC
     # Git › Rebase… 與互動式變基視窗 / Git › Rebase… and the interactive rebase window
     ui/GitRebaseFlow.cpp
     ui/InteractiveRebaseDialog.cpp
+    # 主工具列的專案與 VCS 小工具、分支彈出選單 / The main toolbar's project and VCS widgets and the branch popup
+    ui/MainToolbarWidgets.cpp
     ui/MainWindow.cpp
     ui/MarkdownPane.cpp
     ui/PreviewDocument.cpp

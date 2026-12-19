@@ -11,7 +11,10 @@
 #include "core/Interpreter.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
+#include "ui/GitExtras.h"
+#include "ui/GitIntegration.h"
 #include "ui/GitLogPanel.h"
+#include "ui/MainToolbarWidgets.h"
 #include "ui/Theme.h"
 #include "ui/PlotsPanel.h"
 #include "ui/PythonDiscovery.h"
@@ -62,7 +65,6 @@ namespace {
 
 constexpr int kStatusMessageMs = 5000;
 constexpr int kSelectorWidth = 150;
-constexpr int kProjectButtonWidth = 170;
 constexpr int kActivityIconSize = 21;
 constexpr int kActivityPadding = 4;
 constexpr int kActivitySpacing = 6;
@@ -303,17 +305,21 @@ void MainWindow::createRunToolbar(QAction* file, QAction* command) {
     toolbar->setObjectName("RunToolbar");
     toolbar->setMovable(false);
     toolbar->setMinimumHeight(scaled(kRunToolbarHeight));
-    auto* project = new QToolButton(toolbar);
-    project->setText(projectDock_->windowTitle());
-    project->setIcon(QIcon(QStringLiteral(":/branding/feather.png")));
-    project->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    project->setAutoRaise(true);
-    project->setToolTip(tr("Recent Projects…"));
-    connect(project, &QToolButton::clicked, this, &MainWindow::recentProjectsPopup);
-    connect(projectDock_, &QDockWidget::windowTitleChanged, project, [project](const QString& title) {
-        project->setText(project->fontMetrics().elidedText(title, Qt::ElideMiddle, scaled(kProjectButtonWidth)));
-    });
+    // PyCharm New UI 主工具列左邊的專案與 VCS 小工具（MainToolbarWidgets）
+    // The project and VCS widgets on the left of PyCharm's New UI main toolbar (MainToolbarWidgets).
+    const auto clone = [this] { git_->extras()->cloneRepository(); };
+    auto* project = new ProjectWidget({[this] { return projectRoot_; }, [this] { newProject(); }, [this] { openFolderDialog(); },
+                                       clone, [this](const QString& root) { requestOpenProject(root); }, [this] { closeProject(); }},
+                                      toolbar);
+    auto* vcs = new VcsWidget(git_, {clone, [this] { showSettings(VersionControlPage::tr("Version Control")); }},
+                              activityIcon(Symbol::Branch), toolbar);
+    // 開關專案都會改 Project 視窗的標題；同名的專案靠 projectChanged / Opening and closing a project retitle the
+    // Project window; projectChanged covers two projects with the same name.
+    connect(projectDock_, &QDockWidget::windowTitleChanged, project, &ProjectWidget::refresh);
+    connect(projectDock_, &QDockWidget::windowTitleChanged, vcs, &VcsWidget::refresh);
+    connect(fileIndex_, &FileIndex::projectChanged, project, &ProjectWidget::refresh);
     toolbar->addWidget(project);
+    toolbar->addWidget(vcs);
     toolbar->addSeparator();
     file->setIcon(activityIcon(Symbol::Search));
     toolbar->addAction(file);
