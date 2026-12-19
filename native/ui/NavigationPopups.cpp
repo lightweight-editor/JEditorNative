@@ -4,6 +4,7 @@
 // path, Select In and Search Everywhere.
 
 #include "ui/NavigationActions.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/EditorNavigation.h"
 #include "core/FileIndex.h"
@@ -62,6 +63,7 @@ public:
         const int start = backward ? list_->count() - 1 : std::min(1, list_->count() - 1);
         list_->setCurrentRow(std::max(0, start));
         list_->installEventFilter(this);
+        activateOnReturn(list_);
         connect(list_, &QListWidget::itemActivated, this, [this] { choose(); });
     }
 

@@ -1,5 +1,7 @@
 #include "core/Profiler.h"
 
+#include "core/LspTypes.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -56,7 +58,10 @@ QString sourceFile(QString path, const QDir& working, const QString& runner) {
     if (path.startsWith(QStringLiteral("//")) || path.startsWith(u':') || path.contains(QStringLiteral("://"))) {
         return {};
     }
-    path = QDir::cleanPath(working.absoluteFilePath(path));
+    // 以模組執行時 Python 從 getcwd 取得解析過連結的路徑；macOS 上改回 /var 寫法，才與專案的檔案一致
+    // Run as a module, Python takes paths from getcwd with links resolved; on macOS fold them back to /var so they
+    // match the project's files.
+    path = withoutSystemAlias(QDir::cleanPath(working.absoluteFilePath(path)));
     const auto suffix = QFileInfo(path).suffix().toLower();
     if (path == runner || (suffix != "py" && suffix != "pyw" && suffix != "pyi")) {
         return {};
@@ -70,7 +75,7 @@ bool inProject(const QString& path, const QString& root) {
 #else
     constexpr auto policy = Qt::CaseSensitive;
 #endif
-    return !root.isEmpty() && path.startsWith(root, policy);
+    return !root.isEmpty() && path.startsWith(withoutSystemAlias(root), policy);
 }
 
 bool indexFunctions(const QJsonArray& rows, ProfileReport& report, const QDir& working, const QString& root,

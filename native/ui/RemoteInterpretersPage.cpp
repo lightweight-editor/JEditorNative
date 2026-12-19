@@ -1,4 +1,5 @@
 #include "ui/RemoteInterpretersPage.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/RemoteJobs.h"
 #include "ui/UiMetrics.h"
@@ -236,6 +237,7 @@ RemoteInterpretersPage::RemoteInterpretersPage(const QString& project, QWidget* 
     connect(add_, &QPushButton::clicked, this, [this] { edit(-1); });
     connect(addPi_, &QPushButton::clicked, this, [this] { edit(-1, true); });
     connect(edit_, &QPushButton::clicked, this, [this] { edit(profiles_->currentIndex().row()); });
+    activateOnReturn(profiles_);
     connect(profiles_, &QTreeWidget::itemActivated, this, [this] { edit(profiles_->currentIndex().row()); });
     connect(profiles_, &QTreeWidget::itemSelectionChanged, this, &RemoteInterpretersPage::updateButtons);
     connect(remove_, &QPushButton::clicked, this, [this] {

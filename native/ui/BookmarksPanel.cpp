@@ -1,4 +1,5 @@
 #include "ui/BookmarksPanel.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/BackgroundTasks.h"
 #include "core/NavigationPreview.h"
@@ -115,6 +116,7 @@ BookmarksPanel::BookmarksPanel(QWidget* parent)
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(tree_);
+    activateOnReturn(tree_);
     connect(tree_, &QTreeView::activated, this, [this](const QModelIndex& index) {
         const auto line = index.data(Qt::UserRole + 1);
         if (line.isValid()) {

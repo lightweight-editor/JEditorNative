@@ -1,5 +1,6 @@
 #include "core/Comparison.h"
 
+#include "core/LspTypes.h"
 #include "core/TextEncodings.h"
 
 #include <QCoreApplication>
@@ -46,7 +47,9 @@ bool safeParents(const QString& path) {
     QDir dir = QFileInfo(path).absoluteDir();
     while (!dir.isRoot()) {
         const QFileInfo info(dir.absolutePath());
-        if (isLink(info) || (info.exists() && !info.isDir())) {
+        // macOS 的 /var、/tmp 是系統連結，使用者無法替換，不算不安全的父目錄
+        // macOS's /var and /tmp are system links that users cannot swap, so they do not make a parent unsafe.
+        if ((isLink(info) && !isSystemLink(info.absoluteFilePath())) || (info.exists() && !info.isDir())) {
             return false;
         }
         // UNC 等路徑的頂端未必被 isRoot 認出，路徑不再變短時就停，免得無窮迴圈。

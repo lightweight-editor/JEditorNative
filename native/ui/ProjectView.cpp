@@ -1,4 +1,5 @@
 #include "ui/ProjectView.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/BackgroundTasks.h"
 #include "core/LspTypes.h"
@@ -104,6 +105,7 @@ ProjectView::ProjectView(QWidget* parent) : QTreeView(parent), roots_(new QCombo
     connect(roots_, &QComboBox::currentIndexChanged, this, &ProjectView::browseRoot);
     setHeaderHidden(true);
     setUniformRowHeights(true);
+    activateOnReturn(this);
     connect(this, &QTreeView::activated, this, [this](const QModelIndex& index) {
         const QString path = pathAt(index);
         if (!path.isEmpty() && QFileInfo(path).isFile()) {

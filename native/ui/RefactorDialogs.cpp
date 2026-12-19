@@ -1,4 +1,5 @@
 #include "ui/RefactorDialogs.h"
+#include "ui/ItemViewKeys.h"
 
 #include "ui/CodeEditor.h"
 #include "ui/DiffView.h"
@@ -74,6 +75,7 @@ RefactorPreviewDialog::RefactorPreviewDialog(const RefactorResult& result, const
     layout->addWidget(new QLabel(tr("Double-click a change to see the difference."), this));
     layout->addWidget(list_, 1);
     layout->addWidget(okCancel(this, tr("Do Refactor")));
+    activateOnReturn(list_);
     connect(list_, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) { showDiff(item->data(kOperationRole).toInt()); });
 }
 

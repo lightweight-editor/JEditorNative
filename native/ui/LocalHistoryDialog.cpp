@@ -1,4 +1,5 @@
 #include "ui/LocalHistoryDialog.h"
+#include "ui/ItemViewKeys.h"
 
 #include "ui/DiffView.h"
 #include "ui/UiMetrics.h"
@@ -58,6 +59,7 @@ LocalHistoryDialog::LocalHistoryDialog(LocalHistory* history, const QString& fil
     list_->setUniformItemSizes(true);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(diff_, &QPushButton::clicked, this, &LocalHistoryDialog::showDiff);
+    activateOnReturn(list_);
     connect(list_, &QListWidget::itemActivated, this, &LocalHistoryDialog::showDiff);
     connect(revertButton_, &QPushButton::clicked, this, &LocalHistoryDialog::revertSelected);
     connect(label_, &QPushButton::clicked, this, &LocalHistoryDialog::putLabel);

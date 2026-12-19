@@ -1,6 +1,7 @@
 #include "core/SettingsRepository.h"
 
 #include "core/GitWorker.h"
+#include "core/LspTypes.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -29,10 +30,11 @@ SettingsRepositoryResult failure(const GitOutput& output) {
 
 // 只接受工作樹的最上層，避免把設定寫進別的倉庫的子資料夾
 // Accept only the top of a work tree, so the settings never land in a subfolder of some other repository.
+// git 回報解析過連結的路徑，用 pathKey 比較，macOS 的 /var 與 /private/var 才算同一處
+// git resolves links, so compare keys: on macOS /var and /private/var are the same place.
 bool isRepositoryRoot(const GitContext& git, const QString& folder) {
     const GitOutput top = runGitWorker(git, {QStringLiteral("rev-parse"), QStringLiteral("--show-toplevel")});
-    return top.ok && QDir::cleanPath(QString::fromUtf8(top.data).trimmed()).compare(QDir::cleanPath(QDir(folder).absolutePath()),
-                                                                                  Qt::CaseInsensitive) == 0;
+    return top.ok && pathKey(QString::fromUtf8(top.data).trimmed()).compare(pathKey(folder), Qt::CaseInsensitive) == 0;
 }
 
 }  // namespace

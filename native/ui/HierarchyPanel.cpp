@@ -1,4 +1,5 @@
 #include "ui/HierarchyPanel.h"
+#include "ui/ItemViewKeys.h"
 
 #include "ui/UiMetrics.h"
 
@@ -40,6 +41,7 @@ HierarchyPanel::HierarchyPanel(QWidget* parent)
     layout->addLayout(bar);
     layout->addWidget(tree_, 1);
     connect(tree_, &QTreeWidget::itemExpanded, this, &HierarchyPanel::expandNode);
+    activateOnReturn(tree_);
     connect(tree_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
         const QVariantList node = item->data(0, kNodeRole).toList();
         emit locationActivated(node.value(1).toString(), node.value(2).toInt(), node.value(3).toInt());

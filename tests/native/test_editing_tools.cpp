@@ -3,6 +3,7 @@
 #include "core/Emmet.h"
 #include "core/LargeFile.h"
 #include "core/PluginFiles.h"
+#include "core/TextEncodings.h"
 #include "core/TextTransforms.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditingTools.h"
@@ -568,6 +569,11 @@ private slots:
     }
 
     void encodingReloadAndLineSeparatorsReachTheFile() {
+        // macOS 的 Qt 沒有 ICU，只認得 UTF 與 Latin-1；選單會停用 Big5，這裡也就略過
+        // Qt on macOS has no ICU and knows only UTF and Latin-1; the menu disables Big5, so skip here too.
+        if (!je::isEncodingAvailable("Big5")) {
+            QSKIP("Qt on this platform has no Big5 codec");
+        }
         QTemporaryDir dir;
         const QString path = writeFile(dir, "big5.txt", QByteArray("\xA4\xA4\xA4\xE5\r\n"));
         je::CodeEditor editor;

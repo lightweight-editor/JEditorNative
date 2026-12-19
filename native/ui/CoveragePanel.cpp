@@ -1,4 +1,5 @@
 #include "ui/CoveragePanel.h"
+#include "ui/ItemViewKeys.h"
 
 #include "ui/UiMetrics.h"
 
@@ -121,6 +122,7 @@ CoveragePanel::CoveragePanel(QWidget* parent)
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addLayout(bar);
     layout->addWidget(tree_, 1);
+    activateOnReturn(tree_);
     connect(tree_, &QTreeView::activated, this, [this](const QModelIndex& index) {
         const QString path = index.data(Qt::UserRole).toString();
         if (!path.isEmpty()) {

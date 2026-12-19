@@ -71,13 +71,18 @@ class Sources:
 
     def __init__(self, root):
         self.root = Path(root).resolve(strict=True)
+        # 專案資料夾本身可以在連結底下（macOS 的 /var 是 /private/var）；只有專案裡面的連結不行
+        # The project folder itself may sit below a link (macOS /var is /private/var); only links inside it are refused.
+        self.given = Path(os.path.abspath(root))
         self.versions = {}
         self.total = 0
 
     def path(self, path, *, allow_root=False):
         absolute = Path(os.path.abspath(path))
         resolved = absolute.resolve()
-        if not resolved.is_relative_to(self.root) or resolved != absolute or (not allow_root and resolved == self.root):
+        base = self.given if absolute.is_relative_to(self.given) else self.root
+        expected = self.root / absolute.relative_to(base) if absolute.is_relative_to(base) else absolute
+        if not resolved.is_relative_to(self.root) or resolved != expected or (not allow_root and resolved == self.root):
             raise ValueError(f"Choose a path inside the project without links: {absolute}")
         return resolved
 

@@ -1,4 +1,5 @@
 #include "ui/GitLogPanel.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/GitRepository.h"
 #include "core/GitHistory.h"
@@ -217,6 +218,7 @@ void GitLogPanel::buildUi() {
             loadPage();
         }
     });
+    activateOnReturn(files_);
     connect(files_, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
         const QString hash = hashAt(list_->currentItem());
         if (!hash.isEmpty()) {

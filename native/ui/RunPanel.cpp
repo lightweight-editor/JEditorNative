@@ -1,4 +1,5 @@
 #include "ui/RunPanel.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/BackgroundTasks.h"
 #include "ui/ConsoleOutput.h"
@@ -339,6 +340,7 @@ ServicesPanel::ServicesPanel(RunPanel* run, TestsPanel* tests, QWidget* parent)
         start->setEnabled(index >= 0 && index < configs_.size() && !active);
         stop->setEnabled(active);
     });
+    activateOnReturn(list_);
     connect(list_, &QTreeWidget::itemActivated, start, &QPushButton::click);
     connect(run_, &RunPanel::runningChanged, this, &ServicesPanel::refresh);
     connect(tests_, &TestsPanel::runningChanged, this, &ServicesPanel::refresh);

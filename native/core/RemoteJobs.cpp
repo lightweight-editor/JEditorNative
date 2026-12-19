@@ -597,7 +597,7 @@ QString trustedClient(const QString& name, const QProcessEnvironment& environmen
         }
         const QFileInfo info(QDir(directory).filePath(program));
         if (info.isFile() && info.isExecutable()) {
-            const auto absolute = info.canonicalFilePath();
+            const auto absolute = withoutSystemAlias(info.canonicalFilePath());
             if (!absolute.isEmpty() && !inside(absolute) && !inside(info.filePath())) {
                 return absolute;
             }

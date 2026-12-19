@@ -1,6 +1,8 @@
 #include "core/LspTypes.h"
 
 #include <QDir>
+#include <QFileInfo>
+#include <QStringList>
 #include <QUrl>
 
 #include <algorithm>
@@ -66,11 +68,51 @@ QString uriToPath(const QString& uri) {
     return QDir::cleanPath(QUrl(uri).toLocalFile());
 }
 
+#ifdef Q_OS_MACOS
+namespace {
+// macOS 的 /var、/tmp、/etc 是系統建立、指向 /private 的連結：解析連結後的路徑與使用者看到的路徑
+// 必須得到同一個鍵，暫存資料夾（QTemporaryDir、$TMPDIR）也都在 /var/folders 底下。
+// On macOS /var, /tmp and /etc are system links into /private. A resolved path and the path the user sees must
+// give the same key; temporary folders ($TMPDIR, QTemporaryDir) live under /var/folders as well.
+const QString& privateFolder() {
+    static const QString folder = QStringLiteral("/private");
+    return folder;
+}
+
+const QStringList& systemLinks() {
+    static const QStringList links = {QStringLiteral("/var"), QStringLiteral("/tmp"), QStringLiteral("/etc")};
+    return links;
+}
+}  // namespace
+#endif
+
+QString withoutSystemAlias(const QString& path) {
+#ifdef Q_OS_MACOS
+    for (const QString& link : systemLinks()) {
+        const QString target = privateFolder() + link;
+        if (path == target || path.startsWith(target + u'/')) {
+            return path.mid(privateFolder().size());
+        }
+    }
+#endif
+    return path;
+}
+
+bool isSystemLink(const QString& path) {
+#ifdef Q_OS_MACOS
+    const QString cleaned = QDir::cleanPath(path);
+    return systemLinks().contains(cleaned) && QFileInfo(cleaned).canonicalFilePath() == privateFolder() + cleaned;
+#else
+    Q_UNUSED(path)
+    return false;
+#endif
+}
+
 QString pathKey(const QString& path) {
     if (path.isEmpty()) {
         return {};
     }
-    const QString cleaned = QDir::cleanPath(QDir(path).absolutePath());
+    const QString cleaned = withoutSystemAlias(QDir::cleanPath(QDir(path).absolutePath()));
 #ifdef Q_OS_WIN
     return cleaned.toLower();
 #else

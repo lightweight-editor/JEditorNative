@@ -1,4 +1,5 @@
 #include "ui/CommitPanel.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/GitRepository.h"
 #include "core/Settings.h"
@@ -146,6 +147,7 @@ void CommitPanel::buildUi() {
     tree_->header()->setStretchLastSection(true);
     tree_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     tree_->header()->setResizeContentsPrecision(100);
+    activateOnReturn(tree_);
     connect(tree_, &QTreeView::activated, this, &CommitPanel::onActivated);
     connect(tree_, &QTreeView::customContextMenuRequested, this, &CommitPanel::showContextMenu);
     connect(model_, &ChangeTreeModel::dataChanged, this, [this] {

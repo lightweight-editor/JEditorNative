@@ -1,6 +1,7 @@
 #include "core/FileIndex.h"
 
 #include "core/BackgroundTasks.h"
+#include "core/LspTypes.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -50,8 +51,10 @@ QList<ProjectFolder> scanRoots(const ProjectLayout& layout, QSet<QString>& bound
         boundaries.insert(folder.path.toLower());
         if (folder.role != FolderRole::Excluded && layout.contains(folder.path)) {
             const QFileInfo entry(folder.path);
+            // 用 pathKey 比較，macOS 暫存資料夾 /var → /private/var 這類系統連結才不會被當成使用者連結
+            // Compare keys so a macOS system link such as /var → /private/var is not taken for a user's link.
             if (entry.isDir() && !entry.isSymLink() && !entry.isJunction()
-                && entry.canonicalFilePath().compare(folder.path, Qt::CaseInsensitive) == 0) {
+                && pathKey(entry.canonicalFilePath()).compare(pathKey(folder.path), Qt::CaseInsensitive) == 0) {
                 result.append(folder);
             }
         }
