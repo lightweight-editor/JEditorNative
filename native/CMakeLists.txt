@@ -47,6 +47,7 @@ add_library(jeditor_core STATIC
     core/EmmetCss.cpp
     core/TextIndent.cpp
     core/RunConfig.cpp
+    core/BeforeLaunch.cpp
     core/RemoteHost.cpp
     core/RemoteJobs.cpp
     core/RemoteMirror.cpp

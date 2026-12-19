@@ -2,6 +2,7 @@
 #include "ui/ItemViewKeys.h"
 
 #include "core/BackgroundTasks.h"
+#include "core/BeforeLaunch.h"
 #include "ui/ConsoleOutput.h"
 #include "ui/DockerPanel.h"
 #include "ui/UiMetrics.h"
@@ -89,7 +90,10 @@ void RunConsole::clear() {
 
 ConsoleProcess* RunConsole::run(const RunCommand& command, RunOptions options) {
     delete process_;
-    output_->clear();
+    process_ = nullptr;
+    if (!options.keepOutput) {
+        output_->clear();
+    }
     const auto text = options.displayCommand.isEmpty()
                           ? QStringLiteral("%1 %2").arg(QDir::toNativeSeparators(command.program), command.arguments.join(u' '))
                           : options.displayCommand;
@@ -257,6 +261,18 @@ void RunPanel::stopTitled(const QString& title) {
 void RunPanel::stop() {
     if (auto* console = qobject_cast<RunConsole*>(tabs_->currentWidget()); console != nullptr && console->isRunning()) {
         console->stop();
+        return;
+    }
+    // 前置工作在兩步之間（例如準備下一個設定）沒有程式可停，直接取消整串。
+    // Between two before-launch steps (preparing the next configuration, say) nothing runs, so cancel the chain.
+    bool cancelled = false;
+    for (auto* chain : findChildren<BeforeLaunchChain*>(Qt::FindDirectChildrenOnly)) {
+        if (chain->isActive()) {
+            chain->cancel();
+            cancelled = true;
+        }
+    }
+    if (cancelled) {
         return;
     }
     // 目前分頁沒在跑時，停掉任何一個還在跑的 / When the current tab is idle, stop any run still going.

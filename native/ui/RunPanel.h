@@ -22,6 +22,8 @@ struct RunOptions {
     ConsoleDirectory directory;
     QString displayCommand;
     std::function<void(const QString&, int, int)> openLocation;
+    /// 保留分頁原有的輸出（前置工作的輸出留在主程式上方）/ Keep the tab's output (before-launch output stays above the program's).
+    bool keepOutput = false;
 };
 
 /// 一次執行的主控台：輸出（ANSI 顏色、\r 進度列）、標準輸入、重新執行與停止。

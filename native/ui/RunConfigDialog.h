@@ -5,6 +5,7 @@
 #include <QDialog>
 #include <QList>
 
+class QCheckBox;
 class QComboBox;
 class QLineEdit;
 class QListWidget;
@@ -39,6 +40,19 @@ private:
     void importFromPyCharm();
     void refreshList(int selectRow);
     QString uniqueName(const QString& base) const;
+    // 執行前的工作（Before launch）/ The before-launch tasks.
+    void acceptIfValid();
+    QWidget* createBeforeLaunch();
+    void refreshTasks(int selectRow);
+    void addRunTask();
+    void addCommandTask();
+    void editTask();
+    void removeTask();
+    void moveTask(int offset);
+    bool chooseConfiguration(BeforeLaunchTask& task);
+    bool editCommand(BeforeLaunchTask& task);
+    QStringList cycleWith(const QList<BeforeLaunchTask>& tasks) const;
+    void renameReferences(const QString& from, const QString& to);
 
     QList<RunConfig> configs_;
     QString projectRoot_;
@@ -56,6 +70,10 @@ private:
     QLineEdit* envFile_ = nullptr;
     QLineEdit* interpreter_ = nullptr;
     QWidget* form_ = nullptr;
+    /// 表單上這個設定的前置工作，存回時寫入 configs_ / The form's tasks, written back to configs_ on store.
+    QList<BeforeLaunchTask> currentTasks_;
+    QListWidget* tasks_ = nullptr;
+    QCheckBox* activateToolWindow_ = nullptr;
 };
 
 }  // namespace je

@@ -13,6 +13,27 @@ namespace je {
 
 class ProjectLayout;
 
+/// 執行前要先做的一件事，對應 PyCharm 設定頁下方的「Before launch」清單。
+/// One task to finish before a launch, like the "Before launch" list of a PyCharm configuration.
+struct BeforeLaunchTask {
+    /// 先跑另一個執行設定，或一行外部指令（程式加參數，不經過 shell）。
+    /// Run another configuration, or an external command (a program and arguments, never a shell).
+    enum class Kind { RunConfiguration, ExternalCommand };
+
+    Kind kind = Kind::ExternalCommand;
+    /// 要先跑的執行設定名稱 / The name of the configuration to run first.
+    QString configuration;
+    /// 外部工具的名稱（從 PyCharm 匯入時保留）/ The external tool's name (kept from a PyCharm import).
+    QString name;
+    QString program;
+    /// 以 QProcess::splitCommand 拆開 / Split with QProcess::splitCommand.
+    QString arguments;
+    /// 空白表示專案根目錄 / Empty means the project root.
+    QString workingDirectory;
+
+    friend bool operator==(const BeforeLaunchTask&, const BeforeLaunchTask&) = default;
+};
+
 /// 一個執行設定，對應 PyCharm 的 Run Configuration（Python 腳本、模組或 pytest）。
 /// One run configuration, like PyCharm's: a Python script, a module or pytest.
 struct RunConfig {
@@ -36,6 +57,11 @@ struct RunConfig {
     QString interpreter;
     /// Sphinx 的輸出資料夾 / Sphinx build output directory.
     QString outputDirectory;
+    /// 依序在啟動前完成；任何一件失敗就不啟動 / Finished in order before the launch; any failure cancels it.
+    QList<BeforeLaunchTask> beforeLaunch;
+    /// PyCharm 的「Activate tool window」：啟動時把 Run 視窗帶到前面。
+    /// PyCharm's "Activate tool window": bring the Run window forward on launch.
+    bool activateToolWindow = true;
 
     friend bool operator==(const RunConfig&, const RunConfig&) = default;
 };

@@ -5,6 +5,7 @@
 #include "ui/MainWindow.h"
 #include "ui/UiMetrics.h"
 
+#include "core/BeforeLaunch.h"
 #include "core/FileIndex.h"
 #include "core/Interpreter.h"
 #include "core/Settings.h"
@@ -46,6 +47,10 @@
 #include <QStatusBar>
 #include <QToolBar>
 #include <QTabWidget>
+
+#include <algorithm>
+#include <memory>
+#include <utility>
 
 namespace je {
 
@@ -150,6 +155,69 @@ private:
 
 QIcon activityIcon(Symbol symbol) {
     return QIcon(new ActivityIcon(symbol));
+}
+
+struct BeforeLaunchHooks {
+    BeforeLaunchChain::Prepare prepare;
+    /// 前置工作都成功後啟動主程式 / Starts the launch itself once every task succeeded.
+    std::function<void()> launch;
+    std::function<void(const QString&)> fail;
+    /// 未設定時不把 Run 視窗帶到前面（Activate tool window 關閉）/ Unset when "Activate tool window" is off.
+    std::function<void()> showRun;
+};
+
+// 外部指令的輸出放在主設定的分頁 / External commands write to the launched configuration's tab.
+bool writesRunTab(const BeforeLaunchPlan& plan) {
+    return std::any_of(plan.steps.cbegin(), plan.steps.cend(),
+                       [](const LaunchStep& step) { return step.kind == LaunchStep::Kind::Command; });
+}
+
+// 前置工作的每一步都在 Run 視窗跑：另一個設定用它自己的分頁，外部指令接在主設定的分頁裡。
+// 這串工作掛在 Run 面板下，面板的 Stop 才能在兩步之間取消它。
+// Every before-launch step runs in the Run window: another configuration in its own tab, external
+// commands one after another in the launched configuration's tab. The chain is a child of the Run
+// panel, whose Stop cancels it between steps.
+void launchAfterTasks(RunPanel* run, FileIndex* index, const RunConfig& config, const QList<RunConfig>& configs,
+                      const QString& root, BeforeLaunchHooks hooks) {
+    BeforeLaunchPlan plan = planBeforeLaunch(config, configs);
+    if (!plan.error.isEmpty()) {
+        hooks.fail(plan.error);
+        return;
+    }
+    if (plan.steps.isEmpty()) {
+        hooks.launch();
+        return;
+    }
+    auto* chain = new BeforeLaunchChain(std::move(plan.steps), root, run);
+    chain->setPrepare(std::move(hooks.prepare));
+    const auto wrote = std::make_shared<bool>(false);
+    chain->setLaunch([run, title = config.name, wrote, show = hooks.showRun](const LaunchStep& step, const RunCommand& command) {
+        if (show) {
+            show();
+        }
+        if (step.kind == LaunchStep::Kind::Configuration) {
+            return run->run(step.config.name, command);
+        }
+        RunOptions options;
+        options.keepOutput = std::exchange(*wrote, true);
+        options.displayCommand = MainWindow::tr("Before launch: %1 %2")
+                                     .arg(QDir::toNativeSeparators(command.program), command.arguments.join(u' '));
+        return run->run(title, command, std::move(options));
+    });
+    QObject::connect(chain, &BeforeLaunchChain::finished, run,
+                     [chain, launch = std::move(hooks.launch), fail = std::move(hooks.fail)](bool succeeded, const QString& message) {
+        chain->deleteLater();
+        if (succeeded) {
+            launch();
+        } else {
+            fail(message);
+        }
+    });
+    // 換專案時不再跑舊專案的工作 / A project switch cancels the old project's tasks.
+    if (index) {
+        QObject::connect(index, &FileIndex::projectChanged, chain, &BeforeLaunchChain::cancel);
+    }
+    chain->start();
 }
 
 // 自己畫的小圖示：不用表情符號字型（會載入很大的備援字型），任何主題下都清楚
@@ -373,25 +441,46 @@ void MainWindow::debugSelected() {
 }
 
 void MainWindow::prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready) {
-    RunPreparation request;
-    request.config = config;
-    request.layout = projectRoot_.isEmpty() ? ProjectLayout(QFileInfo(config.target).absolutePath()) : fileIndex_->layout();
-    request.discovered = PythonDiscovery::instance().interpreters();
-    if (openSettings()->value(QLatin1StringView(kShowPlotsKey), true).toBool()) {
-        request.setupPlots = plots_->setup();
-    }
-    prepareRun(this, fileIndex_, std::move(request), [this, ready = std::move(ready)](PreparedRun result) {
-        if (result.needsPython) {
-            offerPythonSetup(tr("Run"));
-        } else if (!result.error.isEmpty()) {
-            statusBar()->showMessage(result.error, kStatusMessageMs);
-        } else if (result.command.program.isEmpty()) {
-            statusBar()->showMessage(tr("Choose a script file and a shell executable such as bash or pwsh."), kStatusMessageMs);
-        } else {
-            plots_->watch(result.plotFolder);
-            ready(std::move(result.command));
+    // 準備一個設定的指令；失敗時已在狀態列說明，以空指令回呼，前置工作才不會一直等。
+    // Prepare one configuration's command. A failure is reported on the status bar and answered with
+    // an empty command, so a before-launch chain never waits forever.
+    const BeforeLaunchChain::Prepare prepare = [this](const RunConfig& target, std::function<void(RunCommand)> done) {
+        RunPreparation request;
+        request.config = target;
+        request.layout = projectRoot_.isEmpty() ? ProjectLayout(QFileInfo(target.target).absolutePath()) : fileIndex_->layout();
+        request.discovered = PythonDiscovery::instance().interpreters();
+        if (openSettings()->value(QLatin1StringView(kShowPlotsKey), true).toBool()) {
+            request.setupPlots = plots_->setup();
         }
-    });
+        prepareRun(this, fileIndex_, std::move(request), [this, done = std::move(done)](PreparedRun result) {
+            if (result.needsPython) {
+                offerPythonSetup(tr("Run"));
+            } else if (!result.error.isEmpty()) {
+                statusBar()->showMessage(result.error, kStatusMessageMs);
+            } else if (result.command.program.isEmpty()) {
+                statusBar()->showMessage(tr("Choose a script file and a shell executable such as bash or pwsh."), kStatusMessageMs);
+            } else {
+                plots_->watch(result.plotFolder);
+                done(std::move(result.command));
+                return;
+            }
+            done({});
+        });
+    };
+    const auto launch = [prepare, config, ready = std::move(ready)] {
+        prepare(config, [ready](RunCommand command) {
+            if (!command.program.isEmpty()) {
+                ready(std::move(command));
+            }
+        });
+    };
+    const auto fail = [this](const QString& message) {
+        statusBar()->showMessage(message, kStatusMessageMs);
+        appendLog(message);
+    };
+    const std::function<void()> show = [this] { showBottomPanel(run_); };
+    launchAfterTasks(run_, fileIndex_, config, runConfigs_, projectRoot_,
+                     {prepare, launch, fail, config.activateToolWindow ? show : nullptr});
 }
 
 void MainWindow::runConfig(const RunConfig& config) {
@@ -404,8 +493,17 @@ void MainWindow::runConfig(const RunConfig& config) {
             runPytest(config.name, command);
             return;
         }
-        showBottomPanel(run_);
-        run_->run(config.name, command);
+        if (config.activateToolWindow) {
+            showBottomPanel(run_);
+        }
+        RunOptions options;
+        if (!config.beforeLaunch.isEmpty()) {
+            // 重新執行也要先跑前置工作；外部指令的輸出留在同一分頁的上方。
+            // A rerun runs the before-launch tasks again; external command output stays above in this tab.
+            options.rerun = [this, config] { runConfig(config); };
+            options.keepOutput = writesRunTab(planBeforeLaunch(config, runConfigs_));
+        }
+        run_->run(config.name, command, std::move(options));
     });
 }
 
