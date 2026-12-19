@@ -2,12 +2,14 @@
 // The main window's menu layout rules: no menu level may hold too many items, so long ones move into
 // submenus; the whole tree is also printed for review.
 
+#include "ui/CodeEditor.h"
 #include "ui/MainWindow.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QMenu>
 #include <QMenuBar>
+#include <QTemporaryDir>
 #include <QtTest>
 
 namespace {
@@ -62,6 +64,32 @@ private slots:
         }
         qInfo().noquote() << "\n" + tree.join(u'\n');
         QVERIFY2(tooLong.isEmpty(), qPrintable(tooLong.join(QStringLiteral("; "))));
+    }
+
+    void theEditorContextMenuOffersCodeActionsAndStaysShort() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile file(dir.filePath("main.py"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("def main():\n    return 1\n");
+        file.close();
+        je::MainWindow window;
+        window.openProject(dir.path());
+        je::CodeEditor* editor = window.openFile(file.fileName());
+        QVERIFY(editor);
+        std::unique_ptr<QMenu> menu(editor->createStandardContextMenu());
+        window.extendEditorContextMenu(menu.get(), editor);
+        QStringList titles;
+        for (const QAction* action : menu->actions()) {
+            if (!action->isSeparator() && action->isVisible()) {
+                titles.append(action->text().remove(u'&'));
+            }
+        }
+        qInfo().noquote() << "editor context menu:" << titles.join(QStringLiteral(" | "));
+        QVERIFY2(titles.size() <= kMaxItemsPerMenu, qPrintable(titles.join(u',')));
+        for (const char* expected : {"Refactor", "Go To", "Find Usages", "Run Current File", "Git"}) {
+            QVERIFY2(titles.contains(QString::fromLatin1(expected)), expected);
+        }
     }
 };
 

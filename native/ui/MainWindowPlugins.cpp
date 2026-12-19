@@ -120,6 +120,7 @@ void MainWindow::createPluginCommands() {
             editor->setTextCursor(cursor);
         }
     };
+    hooks.extendEditorMenu = [this](QMenu* menu, CodeEditor* editor) { extendEditorContextMenu(menu, editor); };
     pluginCommands_ = new PluginCommandManager(this, std::move(hooks));
     pluginCommands_->rebuild();
     connect(fileIndex_, &FileIndex::ready, pluginCommands_, &PluginCommandManager::refreshProjectMarkers);

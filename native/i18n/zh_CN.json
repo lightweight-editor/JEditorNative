@@ -559,6 +559,7 @@
   "Copied: %1": "已复制：%1",
   "Copy": "复制",
   "Copy %1 files from %2 to %3. Replace %4 existing files. No files will be deleted.": "将从 %2 复制 %1 个文件到 %3，替换 %4 个现有文件。不会删除文件。",
+  "Copy / Paste Special": "复制/选择性粘贴",
   "Copy Absolute Path": "复制绝对路径",
   "Copy Client Configuration": "复制客户端配置",
   "Copy configuration": "复制配置",

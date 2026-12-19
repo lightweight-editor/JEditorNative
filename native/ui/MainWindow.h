@@ -95,6 +95,11 @@ public:
     /// Open from the command line: a folder as the project, a file inside its folder; with no
     /// argument, restore the last session.
     void startWith(const QString& target);
+    /// 編輯器右鍵選單：照 PyCharm 加入程式碼動作、Go To、Refactor、執行與 Git，重用主選單的動作
+    /// （MainWindowContextMenu.cpp）。
+    /// The editor context menu: PyCharm's code actions, Go To, Refactor, Run and Git, reusing the main menu's
+    /// actions (MainWindowContextMenu.cpp).
+    void extendEditorContextMenu(QMenu* menu, CodeEditor* editor);
 
     void openProject(const QString& root);
     /// 依設定（或詢問）在這個視窗或新視窗開專案，像 PyCharm 開最近的專案。

@@ -559,6 +559,7 @@
   "Copied: %1": "コピーしました: %1",
   "Copy": "コピー",
   "Copy %1 files from %2 to %3. Replace %4 existing files. No files will be deleted.": "%2 から %3 に %1 個のファイルをコピーし、既存の %4 個を置き換えます。ファイルは削除しません。",
+  "Copy / Paste Special": "コピー/形式を選択して貼り付け",
   "Copy Absolute Path": "絶対パスのコピー",
   "Copy Client Configuration": "クライアント設定をコピー",
   "Copy configuration": "構成のコピー",

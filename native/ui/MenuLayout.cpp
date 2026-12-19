@@ -97,6 +97,30 @@ QString menuItemText(const QString& text) {
     return plain.trimmed();
 }
 
+namespace {
+
+QAction* findIn(const QList<QAction*>& actions, const QString& title) {
+    for (QAction* action : actions) {
+        if (!action->isSeparator() && menuItemText(action->text()) == title) {
+            return action;
+        }
+    }
+    for (QAction* action : actions) {
+        if (action->menu() != nullptr) {
+            if (QAction* found = findIn(action->menu()->actions(), title)) {
+                return found;
+            }
+        }
+    }
+    return nullptr;
+}
+
+}  // namespace
+
+QAction* findMenuAction(QMenuBar* bar, const char* source) {
+    return findIn(bar->actions(), menuItemText(translated(source)));
+}
+
 void tidySeparators(QMenu* menu) {
     bool previousWasSeparator = true;
     for (QAction* action : menu->actions()) {

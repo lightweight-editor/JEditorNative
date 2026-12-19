@@ -4,6 +4,7 @@
 #include <QString>
 #include <QStringList>
 
+class QAction;
 class QMenu;
 class QMenuBar;
 
@@ -27,6 +28,11 @@ void groupMenuItems(QMenuBar* bar, const QList<MenuGroup>& groups);
 
 /// 去掉開頭、結尾與連續的分隔線（遞迴到子選單）/ Removes leading, trailing and repeated separators, recursively.
 void tidySeparators(QMenu* menu);
+
+/// 在整個選單列（含子選單）找原文為 source 的動作，比對翻譯後的文字；找不到回傳 nullptr。
+/// Finds the action whose source text is source anywhere in the menu bar, submenus included, by its translated
+/// text; nullptr when there is none.
+QAction* findMenuAction(QMenuBar* bar, const char* source);
 
 /// 動作的顯示文字，去掉 & 與 Tab 之後的部分 / An action's display text without & and the part after a tab.
 QString menuItemText(const QString& text);
