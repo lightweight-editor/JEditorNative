@@ -227,6 +227,13 @@ reverted; Recent Changes groups Local History events. The Python Console runs Py
 stream) with repr limits and a time budget. Python Packages queries PyPI's JSON API through curl (`core/PythonPackages`,
 `PyPiClient`, at most four lookups at a time) and installs through the user's pip / uv choice.
 
+**Pull requests, Data View and context menus.** The Pull Requests window (`core/PullRequests`,
+`PullRequestsPanel`) drives the signed-in `gh` CLI asynchronously, renders PR text as Markdown without HTML or remote
+resources, and rebuilds before/after text from `gh pr diff` hunks for the side-by-side view. The Data View asks the
+console bridge for a versioned `data` window (rows and columns on demand, clipped and time-limited) or evaluates a
+self-contained expression in a paused debugpy frame. The editor context menu (`MainWindowContextMenu.cpp`) reuses the
+main menu's actions; Settings pages carry PyCharm categories and the search box also matches the texts inside pages.
+
 **Tool choices and responsiveness.** New Project and Create .venv share `newProject/environmentTool`
 (automatic, venv, uv, virtualenv, conda/mamba; programs found on a worker, conda's version from the base
 interpreter); `Interpreter` also treats an environment root holding `python.exe` as a conda env (PATH gains
