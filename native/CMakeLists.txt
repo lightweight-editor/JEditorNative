@@ -124,6 +124,7 @@ add_library(jeditor_core STATIC
     core/AppearanceCatalog.cpp
     core/Comparison.cpp
     core/GitParse.cpp
+    core/MergeConflicts.cpp
     core/GitRepository.cpp
     core/PtyProcess.cpp
     core/TerminalKeys.cpp
@@ -226,6 +227,8 @@ add_library(jeditor_ui STATIC
     ui/ChangeTreeModel.cpp
     ui/CommitLists.cpp
     ui/CommitPanel.cpp
+    ui/ConflictsDialog.cpp
+    ui/MergeDialog.cpp
     ui/GitIntegration.cpp
     ui/MainWindow.cpp
     ui/MarkdownPane.cpp

@@ -43,6 +43,8 @@ signals:
     void diffRequested(const QString& absolutePath);
     void pushRequested();
     void message(const QString& text);
+    /// 解決合併衝突：路徑為空時開啟衝突清單 / Resolve merge conflicts; an empty path opens the conflict list.
+    void resolveRequested(const QString& relativePath);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -87,6 +89,11 @@ private:
     std::function<bool(std::function<void()>)> saveAll_;
     QWidget* operationBar_ = nullptr;
     QLabel* operationLabel_ = nullptr;
+    // 合併衝突時才顯示 Resolve…，有進行中的操作才顯示 Continue／Abort
+    // Resolve… shows only with merge conflicts, Continue/Abort only with an operation in progress.
+    QPushButton* resolveButton_ = nullptr;
+    QPushButton* continueButton_ = nullptr;
+    QPushButton* abortButton_ = nullptr;
     QComboBox* list_ = nullptr;
     QLineEdit* filter_ = nullptr;
     QToolButton* listActions_ = nullptr;

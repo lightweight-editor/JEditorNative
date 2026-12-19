@@ -27,6 +27,8 @@
 #include <QTreeView>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace je {
 
 namespace {
@@ -194,14 +196,18 @@ QWidget* CommitPanel::buildOperationBar() {
     operationBar_ = new QWidget(this);
     operationLabel_ = new QLabel(operationBar_);
     operationLabel_->setWordWrap(true);
-    auto* continueButton = new QPushButton(tr("Continue"), operationBar_);
-    auto* abortButton = new QPushButton(tr("Abort"), operationBar_);
-    connect(continueButton, &QPushButton::clicked, this, [this] { finishOperation(false); });
-    connect(abortButton, &QPushButton::clicked, this, [this] { finishOperation(true); });
+    resolveButton_ = new QPushButton(tr("Resolve…"), operationBar_);
+    resolveButton_->setObjectName("resolveConflicts");
+    continueButton_ = new QPushButton(tr("Continue"), operationBar_);
+    abortButton_ = new QPushButton(tr("Abort"), operationBar_);
+    connect(resolveButton_, &QPushButton::clicked, this, [this] { emit resolveRequested({}); });
+    connect(continueButton_, &QPushButton::clicked, this, [this] { finishOperation(false); });
+    connect(abortButton_, &QPushButton::clicked, this, [this] { finishOperation(true); });
     auto* layout = new QHBoxLayout(operationBar_);
     layout->addWidget(operationLabel_, 1);
-    layout->addWidget(continueButton);
-    layout->addWidget(abortButton);
+    layout->addWidget(resolveButton_);
+    layout->addWidget(continueButton_);
+    layout->addWidget(abortButton_);
     operationBar_->hide();
     return operationBar_;
 }
@@ -244,15 +250,30 @@ void CommitPanel::focusMessage() {
 
 void CommitPanel::updateOperationBar() {
     const QString command = operationCommand(repository_->operation());
-    operationBar_->setVisible(!command.isEmpty());
+    // stash pop 的衝突沒有進行中的操作，仍要提供 Resolve… / A stash pop conflict has no operation in progress but still needs Resolve….
+    const auto& files = repository_->status().files;
+    const int conflicts = static_cast<int>(std::count_if(files.cbegin(), files.cend(), [](const GitFileStatus& file) {
+        return file.conflicted;
+    }));
+    operationBar_->setVisible(!command.isEmpty() || conflicts > 0);
+    resolveButton_->setVisible(conflicts > 0);
+    continueButton_->setVisible(!command.isEmpty());
+    abortButton_->setVisible(!command.isEmpty());
     if (!command.isEmpty()) {
         operationLabel_->setText(tr("A %1 is in progress. Resolve the conflicts, add the files, then continue.").arg(command));
+    } else if (conflicts > 0) {
+        operationLabel_->setText(tr("%n file(s) have merge conflicts.", nullptr, conflicts));
     }
 }
 
 void CommitPanel::onActivated(const QModelIndex& index) {
     const auto file = model_->file(index);
     if (file.path.isEmpty()) {
+        return;
+    }
+    if (file.conflicted) {
+        // 和 PyCharm 一樣，衝突檔案開啟合併而不是差異 / As in PyCharm, a conflicted file opens the merge, not the diff.
+        emit resolveRequested(file.path);
         return;
     }
     const auto path = repository_->absolutePath(file.path);
@@ -277,6 +298,12 @@ void CommitPanel::showContextMenu(const QPoint& position) {
         return;
     }
     QMenu menu(this);
+    const auto conflicted = std::find_if(selected.cbegin(), selected.cend(), [](const GitFileStatus& file) { return file.conflicted; });
+    if (conflicted != selected.cend()) {
+        const QString path = selected.size() == 1 ? conflicted->path : QString();
+        menu.addAction(tr("Resolve Conflicts…"), this, [this, path] { emit resolveRequested(path); });
+        menu.addSeparator();
+    }
     menu.addAction(tr("Show Diff"), this, [this] { onActivated(tree_->currentIndex()); });
     menu.addAction(tr("Jump to Source"), this, [this, selected] {
         emit openFileRequested(repository_->absolutePath(selected.first().path));

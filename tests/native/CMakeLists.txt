@@ -135,6 +135,7 @@ jeditor_add_test(test_change_lists jeditor_core)
 jeditor_add_test(test_git_commit jeditor_core)
 jeditor_add_test(test_changelists jeditor_ui)
 jeditor_add_test(test_git_extras jeditor_core)
+jeditor_add_test(test_merge_conflicts jeditor_ui)
 jeditor_add_test(test_pytest_results jeditor_core)
 jeditor_add_test(test_vt_screen jeditor_core)
 # 每個平台都登記；只在 Windows 才有意義的案例（ConPTY 細節）在測試裡用 QSKIP 跳過

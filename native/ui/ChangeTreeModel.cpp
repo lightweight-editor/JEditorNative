@@ -104,7 +104,7 @@ void ChangeTree::build(const ChangeFilter& filter) {
             !file.path.contains(filter.query, Qt::CaseInsensitive)) {
             continue;
         }
-        const QString kind = file.conflicted ? QCoreApplication::translate("CommitPanel", "Conflicts")
+        const QString kind = file.conflicted ? QCoreApplication::translate("CommitPanel", "Merge Conflicts")
             : file.untracked ? QCoreApplication::translate("CommitPanel", "Unversioned Files")
                              : QCoreApplication::translate("CommitPanel", "Changes");
         QStringList labels{kind};

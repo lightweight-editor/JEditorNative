@@ -5,6 +5,7 @@
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/CommitPanel.h"
+#include "ui/ConflictsDialog.h"
 #include "ui/DiffView.h"
 #include "ui/EditorGit.h"
 #include "ui/GitExtras.h"
@@ -96,6 +97,13 @@ void GitIntegration::createDock(QDockWidget* tabifyWith) {
     connect(commitPanel_, &CommitPanel::diffRequested, this, &GitIntegration::showDiff);
     connect(commitPanel_, &CommitPanel::pushRequested, this, &GitIntegration::push);
     connect(commitPanel_, &CommitPanel::message, this, &GitIntegration::message);
+    connect(commitPanel_, &CommitPanel::resolveRequested, this, [this](const QString& relative) {
+        if (relative.isEmpty()) {
+            resolveConflicts();
+        } else {
+            ConflictsDialog::resolveFile(window_, repository_, hooks_.saveAll, relative);
+        }
+    });
 }
 
 void GitIntegration::createMenu(QMenuBar* menuBar) {
@@ -112,6 +120,7 @@ void GitIntegration::createMenu(QMenuBar* menuBar) {
     add(tr("Push…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_K)}, [this] { push(); });
     add(tr("Update Project…"), {QKeySequence(Qt::CTRL | Qt::Key_T)}, [this] { pull(); });
     add(tr("Fetch"), {}, [this] { fetch(); });
+    add(tr("Resolve Conflicts…"), {}, [this] { resolveConflicts(); });
     menu->addSeparator();
     add(tr("Add File to VCS"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_A)}, [this] { addCurrentFile(); });
     add(tr("Rollback File…"), {}, [this] { rollbackCurrentFile(); });
@@ -458,6 +467,20 @@ void GitIntegration::rollbackCurrentFile() {
             reloadKeepingPosition(editor);
         }
     });
+}
+
+void GitIntegration::resolveConflicts() {
+    if (!requireRepository()) {
+        return;
+    }
+    const QList<GitFileStatus>& files = repository_->status().files;
+    if (std::none_of(files.begin(), files.end(), [](const GitFileStatus& file) { return file.conflicted; })) {
+        // 狀態可能是舊的（例如在終端機裡合併過），順便重新讀取 / The status may be stale (a merge in a terminal), so re-read it.
+        repository_->scheduleRefresh();
+        emit message(tr("There are no merge conflicts"));
+        return;
+    }
+    ConflictsDialog::showFor(window_, repository_, hooks_.saveAll);
 }
 
 void GitIntegration::showDiff(const QString& absolutePath) {

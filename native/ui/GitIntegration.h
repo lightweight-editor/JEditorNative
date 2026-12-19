@@ -100,6 +100,8 @@ private:
     void fetch();
     void addCurrentFile();
     void rollbackCurrentFile();
+    /// Git › Resolve Conflicts…：開啟衝突清單 / Open the list of conflicted files.
+    void resolveConflicts();
     void showDiff(const QString& absolutePath);
     void updateBranchButton();
     void reloadChangedEditors();
