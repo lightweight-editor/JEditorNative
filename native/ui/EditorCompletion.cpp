@@ -5,6 +5,8 @@
 #include "core/LspClient.h"
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
+#include "ui/LspManager.h"
+#include "ui/PytestFixtureAssist.h"
 #include "ui/UiMetrics.h"
 
 #include <QAbstractItemView>
@@ -169,6 +171,8 @@ private:
     void cancel();
     void typed(const QString& text);
     void ask(qsizetype index, LspClient* client, const QJsonObject& params, bool primary);
+    void askFixtures(const PytestSlot& slot);
+    QJsonObject completionParams(int position, const QString& trigger, bool primary) const;
     void answer(qsizetype index, const QJsonValue& result);
     void rankReply();
     void show(RankedCompletions results);
@@ -288,17 +292,23 @@ void EditorLsp::Completion::request(bool explicitRequest, const QString& trigger
     cancel();
     bool primary = link_->supports(QStringLiteral("completionProvider"));
     QList<QPointer<LspClient>> servers = link_->extraClients(QStringLiteral("completionProvider"));
-    if (!primary && servers.isEmpty()) {
+    const auto cursor = editor_->textCursor();
+    const int position = cursor.position();
+    // pytest：測試或 fixture 的參數列裡另外補 fixture 名稱，放在最前面
+    // pytest: inside a test or fixture's parameter list, fixture names come as an extra answer, ranked first.
+    std::optional<PytestSlot> fixtures;
+    if (trigger.isEmpty()) {
+        fixtures = pytestCompletionSlot(editor_, position);
+    }
+    if (!primary && servers.isEmpty() && !fixtures) {
         if (explicitRequest) {
             emit link_->message(EditorLsp::tr("No language server for completion"));
         }
         return;
     }
-    const auto cursor = editor_->textCursor();
     if (cursor.hasSelection() || editor_->isReadOnly() || !editor_->hasFocus()) {
         return;
     }
-    const int position = cursor.position();
     const int start = prefixStart(editor_->currentText(), position);
     if (start < 0 || (!explicitRequest && trigger.isEmpty() && start == position)) {
         return;
@@ -309,26 +319,46 @@ void EditorLsp::Completion::request(bool explicitRequest, const QString& trigger
         primary = primary && link_->client_->completionTriggers().contains(trigger);
         servers.removeIf([&trigger](const QPointer<LspClient>& server) { return !server->completionTriggers().contains(trigger); });
     }
+    const QJsonObject params = completionParams(position, trigger, primary);
+    if (primary) {
+        servers.prepend(link_->client_);
+    }
+    const qsizetype extra = fixtures ? 1 : 0;
+    if (servers.isEmpty() && extra == 0) {
+        return;
+    }
+    lookup_ = std::make_unique<Lookup>(primary ? link_->client_.data() : nullptr, editor_, start, position);
+    lookup_->replies.resize(servers.size() + extra);
+    lookup_->pending = servers.size() + extra;
+    if (fixtures) {
+        askFixtures(*fixtures);
+    }
+    for (qsizetype i = 0; i < servers.size() && lookup_; ++i) {
+        ask(i + extra, servers.at(i), params, primary && i == 0);
+    }
+}
+
+QJsonObject EditorLsp::Completion::completionParams(int position, const QString& trigger, bool primary) const {
     QJsonObject context{{"triggerKind", trigger.isEmpty() ? 1 : 2}};
     if (!trigger.isEmpty()) {
         context.insert("triggerCharacter", trigger);
     }
-    QJsonObject params{{"textDocument", QJsonObject{{"uri", pathToUri(editor_->filePath())}}},
-                       {"position", toJson(editor_->lspPosition(position))}};
-    if (primary) {
-        params = link_->positionParams(position);
-        servers.prepend(link_->client_);
-    }
+    QJsonObject params = primary ? link_->positionParams(position)
+                                 : QJsonObject{{"textDocument", QJsonObject{{"uri", pathToUri(editor_->filePath())}}},
+                                               {"position", toJson(editor_->lspPosition(position))}};
     params.insert("context", context);
-    if (servers.isEmpty()) {
-        return;
-    }
-    lookup_ = std::make_unique<Lookup>(primary ? link_->client_.data() : nullptr, editor_, start, position);
-    lookup_->replies.resize(servers.size());
-    lookup_->pending = servers.size();
-    for (qsizetype i = 0; i < servers.size() && lookup_; ++i) {
-        ask(i, servers.at(i), params, primary && i == 0);
-    }
+    return params;
+}
+
+// fixture 的答案佔第一格，沒有伺服器請求編號；查詢取消時 Lookup 消失，工作結果就不會送回
+// The fixtures' answer takes the first slot, with no server request id; a cancelled lookup takes the worker's result
+// with it.
+void EditorLsp::Completion::askFixtures(const PytestSlot& slot) {
+    Lookup* query = lookup_.get();
+    query->requests.append({nullptr, -1});
+    const qsizetype index = query->requests.size() - 1;
+    requestPytestCompletions(editor_, link_->manager_->projectRoot(), slot, query,
+                             [this, index](const QJsonArray& items) { answer(index, items); });
 }
 
 void EditorLsp::Completion::ask(qsizetype index, LspClient* client, const QJsonObject& params, bool primary) {

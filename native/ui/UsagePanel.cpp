@@ -5,6 +5,7 @@
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditorLsp.h"
+#include "ui/PytestFixtureAssist.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -13,6 +14,8 @@
 #include <QFormLayout>
 #include <QPointer>
 #include <QSettings>
+
+#include <memory>
 
 namespace je {
 
@@ -99,6 +102,10 @@ void UsagePanel::requestUsages(CodeEditor* editor, EditorLsp* lsp, bool declarat
         return guard && source && client && guard->generation_ == generation && source->textRevision() == revision
                && client->sessionGeneration() == session;
     };
+    if (const auto fixture = pytestFixtureAtCaret(source)) {
+        requestFixtureUsages(*fixture, source, client, declarations, title, scope, current);
+        return;
+    }
     client->findUsages(declarations, [this, source, title, scope, current](const QJsonValue& result) {
         if (!current()) {
             return;
@@ -108,6 +115,44 @@ void UsagePanel::requestUsages(CodeEditor* editor, EditorLsp* lsp, bool declarat
         request.scope = scope;
         request.currentPath = source->filePath();
         load(title, std::move(request), current);
+    });
+}
+
+// 兩邊各自完成：掃描先到就先顯示，伺服器的參照到了再合併；伺服器出錯時仍有掃描的結果
+// Each side finishes on its own: the scan shows as soon as it is done and the server's references merge in when they
+// arrive; a server error still leaves the scan's results.
+void UsagePanel::requestFixtureUsages(const PytestFixture& fixture, CodeEditor* editor, EditorLsp* lsp, bool declarations,
+                                      const QString& title, UsageRequest::Scope scope, const std::function<bool()>& current) {
+    struct Merge {
+        QList<LspLocation> parameters;
+        QJsonValue references;
+        bool scanned = false;
+    };
+    auto merge = std::make_shared<Merge>();
+    const auto show = [this, merge, title, scope, path = editor->filePath(), current] {
+        if (!current()) {
+            return;
+        }
+        UsageRequest request;
+        request.locations = merge->parameters;
+        request.response = merge->references;
+        request.scope = scope;
+        request.currentPath = path;
+        load(title, std::move(request), current);
+    };
+    if (lsp->supports(QStringLiteral("referencesProvider"))) {
+        lsp->findUsages(declarations, [merge, show](const QJsonValue& result) {
+            merge->references = result;
+            if (merge->scanned) {
+                show();
+            }
+        });
+    }
+    findPytestFixtureUsages(fixture, index_->root(), index_->files(), usageBuffers(editors_()), this,
+                            [merge, show](const QList<LspLocation>& found) {
+        merge->parameters = found;
+        merge->scanned = true;
+        show();
     });
 }
 

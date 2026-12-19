@@ -213,6 +213,9 @@ add_library(jeditor_syntax STATIC
     syntax/SyntaxSelection.cpp
     # 結構化搜尋與取代的比對器 / The structural search and replace matcher
     syntax/StructuralSearch.cpp
+    # pytest fixture 的索引與解析 / The pytest fixture index and resolution
+    syntax/PytestFixtures.cpp
+    syntax/PytestFixtureScope.cpp
 )
 target_include_directories(jeditor_syntax PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(jeditor_syntax PUBLIC jeditor_core Qt6::Gui tree_sitter PRIVATE tree_sitter_python)
@@ -249,6 +252,7 @@ add_library(jeditor_ui STATIC
     ui/TrayIcon.cpp
     ui/LocationsPanel.cpp
     ui/UsagePanel.cpp
+    ui/PytestFixtureAssist.cpp
     ui/TerminalWidget.cpp
     ui/TerminalPanel.cpp
     ui/PythonConsolePage.cpp

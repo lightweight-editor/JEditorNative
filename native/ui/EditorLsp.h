@@ -118,6 +118,10 @@ private:
     void onReset();
     void onSaved(const QString& path);
     void onHover(int position, const QPoint& globalPos);
+    // pytest fixture 參數之外，跳到定義與說明都問語言伺服器（PytestFixtureAssist）
+    // Apart from pytest fixture parameters, definitions and documentation come from the language server.
+    void definitionFromServer(int position);
+    void hoverFromServer(int position, const QPoint& globalPos, quint64 serial);
     bool ready() const;
     /// 這份文件的檢查伺服器連結；分割檢視用主要編輯器的 / The document's linter link; a split view uses the primary's.
     LinterLsp* linter() const;
