@@ -18,9 +18,9 @@ class QRadioButton;
 
 namespace je {
 
-/// PyCharm 的 New Project：位置、純 Python 專案、新的 .venv（venv、uv、virtualenv 或 conda）或現有直譯器、main.py 範例與 git init。
+/// PyCharm 的 New Project：位置、專案類型（純 Python 或 Raspberry Pi GPIO 範本）、新的 .venv（venv、uv、virtualenv 或 conda）或現有直譯器、main.py 範例與 git init。
 /// 建立的每一步都是非同步的處理程序，進度寫在對話框裡，不會卡住介面。
-/// PyCharm's New Project: location, a pure Python project, a new .venv (venv, uv, virtualenv or conda)
+/// PyCharm's New Project: location, the project type (pure Python or the Raspberry Pi GPIO template), a new .venv (venv, uv, virtualenv or conda)
 /// or an existing interpreter, the main.py sample and git init. Each step runs as an asynchronous process with its
 /// progress written into the dialog, so the interface never blocks.
 class NewProjectDialog : public QDialog {
@@ -43,6 +43,7 @@ private:
     void discoverEnvironmentTools();
     void updateEnvironmentChoices();
     EnvironmentTool currentEnvironmentTool() const;
+    ProjectTemplate currentTemplate() const;
     void createVirtualEnvironment();
     void runEnvironmentCommand(const QString& base, const QString& pythonVersion);
     void writeWelcomeScript();
@@ -53,6 +54,7 @@ private:
     void log(const QString& text);
 
     QLineEdit* location_;
+    QComboBox* template_;
     QRadioButton* newEnvironment_;
     QComboBox* environmentTool_;
     QComboBox* baseInterpreter_;

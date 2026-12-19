@@ -133,6 +133,25 @@ private slots:
 #endif
     }
 
+    void projectTemplatesWriteTheirSampleFiles() {
+        QVERIFY(je::projectTemplateFiles(je::ProjectTemplate::PurePython, false).isEmpty());
+        const auto pure = je::projectTemplateFiles(je::ProjectTemplate::PurePython, true);
+        QCOMPARE(pure.size(), 1);
+        QCOMPARE(pure.first().path, QString("main.py"));
+        QCOMPARE(pure.first().text, je::welcomeScript());
+        const auto pi = je::projectTemplateFiles(je::ProjectTemplate::RaspberryPiGpio, false);
+        QStringList paths;
+        for (const auto& file : pi) {
+            paths.append(file.path);
+            QVERIFY(file.text.endsWith(u'\n'));
+        }
+        QCOMPARE(paths, QStringList({"main.py", "requirements.txt", "README.md"}));
+        QVERIFY(pi.at(0).text.contains("from gpiozero import LED, Button"));
+        QVERIFY(pi.at(0).text.contains("if __name__ == \"__main__\":"));
+        QCOMPARE(pi.at(1).text, QString("gpiozero\n"));
+        QVERIFY(pi.at(2).text.contains("GPIOZERO_PIN_FACTORY=mock"));
+    }
+
     void fileTemplatesExpandKnownVariables() {
         const je::TemplateContext context{"tool", "Demo", "jeff", QDateTime(QDate(2026, 12, 17), QTime(9, 5))};
         QCOMPARE(je::expandFileTemplate("# ${NAME} in ${PROJECT_NAME}\n# ${USER} ${DATE} ${TIME} ${UNKNOWN}", context),

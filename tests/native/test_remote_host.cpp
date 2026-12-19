@@ -3,6 +3,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -115,6 +116,22 @@ private slots:
         QVERIFY(good.checkedFile("src").isEmpty());
         QVERIFY(good.checkedFile("../other.txt").isEmpty());
         QVERIFY(good.checkedFile(".env").isEmpty());
+    }
+
+    void raspberryPiDefaultsFollowTheUserAndAvoidTakenNames() {
+        const auto pi = je::raspberryPiProfile(project_.path(), {});
+        QVERIFY(pi.valid());
+        QCOMPARE(pi.kind, je::RemoteHost::Kind::Ssh);
+        QCOMPARE(pi.address, QString("pi@raspberrypi.local"));
+        QCOMPARE(pi.port, je::RemoteHost::kDefaultPort);
+        QCOMPARE(pi.python, QString("python3"));
+        const auto name = QFileInfo(project_.path()).fileName();
+        QCOMPARE(pi.root, "/home/pi/" + name);
+        const QStringList taken{"Raspberry Pi", "Raspberry Pi 2"};
+        QCOMPARE(je::raspberryPiProfile(project_.path(), taken).name, QString("Raspberry Pi 3"));
+        QCOMPARE(je::defaultRemoteFolder("maker@pi5.local", project_.path()), "/home/maker/" + name);
+        QCOMPARE(je::defaultRemoteFolder("root@pi5.local", project_.path()), "/root/" + name);
+        QCOMPARE(je::defaultRemoteFolder("-bad@pi5.local", "C:/work/.hidden"), QString("/home/pi/project"));
     }
 
 private:

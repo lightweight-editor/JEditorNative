@@ -178,6 +178,49 @@ private slots:
         QVERIFY(!error.isEmpty());
     }
 
+    void probeReportsTheBoardPythonAndDebugpy() {
+        const auto result = request(Action::Probe);
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+        QCOMPARE(result.boardModel, QString("Raspberry Pi 4 Model B Rev 1.4"));
+        QCOMPARE(result.machine, QString("aarch64"));
+        QCOMPARE(result.pythonVersion, QString("3.11.2"));
+        QVERIFY(!result.debugpy);
+        QVERIFY(result.rootExists);
+        const auto summary = je::probeSummary(result);
+        QVERIFY(summary.contains("Raspberry Pi 4 Model B Rev 1.4") && summary.contains("3.11.2"));
+        QVERIFY(summary.contains("debugpy"));
+        QVERIFY(!request(Action::Probe, "main.py").error.isEmpty());
+    }
+
+    void installExplainsTheAptRouteForSystemManagedPython() {
+        QVERIFY(request(Action::Install).error.isEmpty());
+        qputenv("JEDITOR_REMOTE_MODE", "managed");
+        const auto error = request(Action::Install).error;
+        QVERIFY2(error.contains("sudo apt install python3-debugpy"), qPrintable(error));
+    }
+
+    void debugOnlyPreparesTheCommandAndMapsTheProject() {
+        QVERIFY(writeFile(project_.filePath("blink.py"), "print('local')"));
+        const auto before = clients_.actions();
+        const QStringList arguments{"--pin", "17"};
+        const auto result = je::startRemoteRequest({host_, Action::Debug, "blink.py", arguments}).result();
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+        QCOMPARE(clients_.actions(), before);
+        QCOMPARE(result.command.program, clients_.command("ssh"));
+        QVERIFY(result.command.arguments.contains("BatchMode=yes"));
+        const auto json = QJsonDocument::fromJson(QByteArray::fromBase64(result.command.arguments.last().toLatin1())).object();
+        QCOMPARE(json.value("action").toString(), QString("debug"));
+        QCOMPARE(json.value("path").toString(), QString("blink.py"));
+        QCOMPARE(json.value("args").toArray(), QJsonArray::fromStringList(arguments));
+        QVERIFY(!request(Action::Debug, "../blink.py").error.isEmpty());
+        const auto attach = je::remoteDebugAttachArguments(host_);
+        QCOMPARE(attach.value("request").toString(), QString("attach"));
+        QVERIFY(!attach.contains("connect"));
+        const auto mapping = attach.value("pathMappings").toArray().first().toObject();
+        QCOMPARE(mapping.value("localRoot").toString(), QDir::toNativeSeparators(project_.path()));
+        QCOMPARE(mapping.value("remoteRoot").toString(), host_.root);
+    }
+
     void invalidPathsAndOversizedSourcesNeverStartAClient() {
         const auto before = clients_.actions();
         for (const auto& path : {"../run.py", "dir/../test", "file:stream", "src/.env", "/project/file.py"}) {

@@ -2,6 +2,7 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 namespace je {
 
@@ -34,5 +35,14 @@ struct RemoteHost {
 bool remoteRelativePathAllowed(const QString& path);
 QList<RemoteHost> remoteHosts(const QString& project);
 void saveRemoteHosts(const QString& project, const QList<RemoteHost>& hosts);
+
+/// 遠端專案資料夾的建議值：/home/<使用者>/<本機專案名稱>（root 是 /root/...）；名稱不能用時改用 project。
+/// The suggested remote project folder: /home/<user>/<local project name> (/root/... for root); an unusable name
+/// becomes "project".
+QString defaultRemoteFolder(const QString& address, const QString& project);
+
+/// Raspberry Pi 的預設 SSH 設定：pi@raspberrypi.local、連接埠 22、python3，名稱避開 taken 裡已用的。
+/// The default SSH profile of a Raspberry Pi: pi@raspberrypi.local, port 22, python3, named apart from taken.
+RemoteHost raspberryPiProfile(const QString& project, const QStringList& taken);
 
 }  // namespace je

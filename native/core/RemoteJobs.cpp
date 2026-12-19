@@ -53,6 +53,12 @@ constexpr int kMaxCommandBytes = 24 * 1024;
 constexpr int kMaxArguments = 64;
 constexpr int kMaxArgumentLength = 2048;
 constexpr int kMaxClientJobs = 2;
+// 在樹莓派上用 pip 安裝 debugpy 可能要編譯或慢慢下載，給足時間（遠端的 pip 自己在 9 分鐘時放棄）。
+// Installing debugpy with pip on a Raspberry Pi may build or download slowly, so allow plenty of time (the remote pip
+// gives up by itself after 9 minutes).
+constexpr int kInstallTimeoutMs = 10 * 60 * 1000;
+constexpr qsizetype kMaxModelChars = 200;
+constexpr qsizetype kMaxDetailChars = 4000;
 
 struct LocalFile {
     QString path;
@@ -119,7 +125,7 @@ QString prepare(const RemoteRequest& request, LocalFile& local) {
     if (request.action == Action::List) {
         return request.path.isEmpty() || remoteRelativePathAllowed(request.path) ? QString() : badMapping();
     }
-    if (request.action == Action::Tree) {
+    if (request.action == Action::Tree || request.action == Action::Probe || request.action == Action::Install) {
         return request.path.isEmpty() ? QString() : badMapping();
     }
     if (request.action == Action::Fetch) {
@@ -134,7 +140,7 @@ QString prepare(const RemoteRequest& request, LocalFile& local) {
     if (local.path.isEmpty()) {
         return badMapping();
     }
-    if (request.action == Action::Run) {
+    if (request.action == Action::Run || request.action == Action::Debug) {
         const auto suffix = QFileInfo(local.path).suffix().toLower();
         if ((suffix != "py" && suffix != "pyw") || !QFileInfo(local.path).isFile()) {
             return tr("Open a Python file in this project first.");
@@ -167,8 +173,15 @@ QByteArray payload(const RemoteRequest& request, const QByteArray& upload) {
     QJsonObject json{{"root", request.host.root}, {"path", request.path}};
     switch (request.action) {
     case Action::Run:
-        json.insert("action", "run");
+    case Action::Debug:
+        json.insert("action", request.action == Action::Run ? QStringLiteral("run") : QStringLiteral("debug"));
         json.insert("args", QJsonArray::fromStringList(request.arguments));
+        break;
+    case Action::Probe:
+        json.insert("action", "probe");
+        break;
+    case Action::Install:
+        json.insert("action", "install");
         break;
     case Action::List:
         json.insert("action", "list");
@@ -229,11 +242,11 @@ QString buildCommand(const RemoteRequest& request, const LocalFile& local, RunCo
     return {};
 }
 
-Reply exchange(const RunCommand& command, const QByteArray& input, qsizetype maxBytes, Promise& promise) {
+Reply exchange(const RunCommand& command, const QByteArray& input, qsizetype maxBytes, int timeoutMs, Promise& promise) {
     Reply reply;
     QEventLoop loop;
     QTimer timer;
-    QDeadlineTimer deadline(kClientTimeoutMs);
+    QDeadlineTimer deadline(timeoutMs);
     QProcess process;
     process.setWorkingDirectory(command.workingDirectory);
     process.setProcessEnvironment(command.environment);
@@ -287,15 +300,59 @@ QString errorFromBridge(const QString& code) {
     if (code == "missing" || code == "denied") {
         return tr("Check the remote directory, file and permissions.");
     }
+    if (code == "managed") {
+        return tr("This Python is managed by the system, so pip may not install into it. On Raspberry Pi OS run "
+                  "\"sudo apt install python3-debugpy\" on the host, then debug again.");
+    }
+    if (code == "pip") {
+        return tr("The remote Python has no pip. On Raspberry Pi OS run \"sudo apt install python3-debugpy\" on the host.");
+    }
+    if (code == "install") {
+        return tr("pip could not install debugpy on the remote host.");
+    }
     return badMapping();
 }
 
-QString listing(const QJsonObject& json, RemoteResult& result) {
+bool validVersion(const QString& python) {
     static const QRegularExpression version(QStringLiteral(R"(\A[0-9][0-9a-zA-Z.+-]{2,20}\z)"));
+    return version.match(python).hasMatch();
+}
+
+// 遠端送來的文字只留可列印字元並限制長度 / Keep only printable characters of remote text, within a limit.
+QString printable(const QString& text, qsizetype limit, bool keepLines = false) {
+    QString result;
+    for (const QChar character : QStringView(text).left(limit)) {
+        if (character.isPrint() || (keepLines && character == u'\n')) {
+            result.append(character);
+        }
+    }
+    return result.trimmed();
+}
+
+QString probeListing(const QJsonObject& json, RemoteResult& result) {
+    const auto python = json.value("version").toString();
+    if (!validVersion(python) || !json.value("debugpy").isBool() || !json.value("root").isBool()) {
+        return invalidReply();
+    }
+    result.pythonVersion = python;
+    result.boardModel = printable(json.value("model").toString(), kMaxModelChars);
+    result.machine = printable(json.value("machine").toString(), kMaxModelChars);
+    result.debugpy = json.value("debugpy").toBool();
+    result.rootExists = json.value("root").toBool();
+    return {};
+}
+
+QString bridgeError(const QJsonObject& json) {
+    auto message = errorFromBridge(json.value("error").toString());
+    const auto detail = printable(json.value("detail").toString(), kMaxDetailChars, true);
+    return detail.isEmpty() ? message : message + QStringLiteral("\n\n") + detail;
+}
+
+QString listing(const QJsonObject& json, RemoteResult& result) {
     const auto items = json.value("entries").toArray();
     const auto python = json.value("version").toString();
     if (!json.value("entries").isArray() || items.size() > RemoteRequest::kMaxEntries
-        || !json.value("truncated").isBool() || !version.match(python).hasMatch()) {
+        || !json.value("truncated").isBool() || !validVersion(python)) {
         return invalidReply();
     }
     QList<RemoteEntry> entries;
@@ -403,7 +460,7 @@ QString parseReply(const RemoteRequest& request, const LocalFile& local, const R
         return invalidReply();
     }
     if (json.contains("error")) {
-        return errorFromBridge(json.value("error").toString());
+        return bridgeError(json);
     }
     const bool carriesData = request.action == Action::Download || request.action == Action::Fetch;
     if (reply.code != 0 || (!carriesData && reply.bytes.size() != split + 1)) {
@@ -414,6 +471,12 @@ QString parseReply(const RemoteRequest& request, const LocalFile& local, const R
     }
     if (request.action == Action::Tree) {
         return treeListing(json, result);
+    }
+    if (request.action == Action::Probe) {
+        return probeListing(json, result);
+    }
+    if (request.action == Action::Install) {
+        return json.value("installed").toBool() ? QString() : invalidReply();
     }
     if (request.action == Action::Fetch) {
         return fetched(request, json, reply.bytes.mid(split + 1), result);
@@ -445,12 +508,13 @@ RemoteResult execute(const RemoteRequest& request, Promise& promise) {
     if (!result.error.isEmpty() || promise.isCanceled()) {
         return result;
     }
-    if (request.action == Action::Run) {
+    if (request.action == Action::Run || request.action == Action::Debug) {
         result.command = std::move(command);
         return result;
     }
     const qsizetype limit = request.action == Action::Fetch ? RemoteRequest::kMaxFetchBytes : RemoteRequest::kMaxBytes;
-    const auto reply = exchange(command, local.upload, limit, promise);
+    const int timeout = request.action == Action::Install ? kInstallTimeoutMs : kClientTimeoutMs;
+    const auto reply = exchange(command, local.upload, limit, timeout, promise);
     if (!promise.isCanceled()) {
         result.error = parseReply(request, local, reply, promise, result);
     }
@@ -483,6 +547,35 @@ QStringList remoteLanguageServerCommand(const RemoteHost& host, QString* error) 
     RunCommand command;
     *error = buildCommand({host, Action::Lsp, {}}, {}, command);
     return error->isEmpty() ? QStringList{command.program} + command.arguments : QStringList();
+}
+
+QString probeSummary(const RemoteResult& result) {
+    QStringList lines;
+    auto system = result.boardModel.isEmpty() ? tr("Connected. Python %1").arg(result.pythonVersion)
+                                              : tr("Connected to %1. Python %2").arg(result.boardModel, result.pythonVersion);
+    if (!result.machine.isEmpty()) {
+        system += QStringLiteral(" (%1)").arg(result.machine);
+    }
+    lines.append(system);
+    lines.append(result.debugpy ? tr("debugpy is installed, so remote debugging is ready.")
+                                : tr("debugpy is not installed. Debugging on this host offers to install it."));
+    if (!result.rootExists) {
+        lines.append(tr("The remote project folder does not exist yet. Create it on the host before uploading."));
+    }
+    return lines.join(u'\n');
+}
+
+QJsonObject remoteDebugAttachArguments(const RemoteHost& host) {
+    // 中斷點與堆疊用本機路徑，debugpy 依這個對應換成遠端路徑 / Breakpoints and frames use local paths; debugpy
+    // translates them with this mapping.
+    const QJsonObject mapping{{"localRoot", QDir::toNativeSeparators(host.project)}, {"remoteRoot", host.root}};
+    return {{"type", "python"},
+            {"request", "attach"},
+            {"name", "JEditor Native"},
+            {"pathMappings", QJsonArray{mapping}},
+            {"justMyCode", true},
+            {"redirectOutput", true},
+            {"showReturnValue", true}};
 }
 
 QString trustedClient(const QString& name, const QProcessEnvironment& environment, const QString& project) {

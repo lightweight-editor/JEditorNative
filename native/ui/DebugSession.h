@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/RemoteHost.h"
+
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
@@ -8,6 +10,7 @@
 #include <QStringList>
 
 #include <functional>
+#include <optional>
 
 class QTimer;
 
@@ -35,8 +38,13 @@ struct DebugLaunch {
     int attachPort = 0;
     Adapter adapter = Adapter::Python;
     QString endpoint;
+    /// 在這台 SSH 或 Docker 主機上執行 program 的遠端副本並除錯（本機不需要 debugpy）。
+    /// Run and debug the remote copy of program on this SSH or Docker host (no local debugpy needed).
+    std::optional<RemoteHost> remote;
     bool isJavaScript() const { return adapter != Adapter::Python; }
-    bool isAttach() const { return adapter == Adapter::Chrome || (adapter == Adapter::Python && attachPort > 0); }
+    bool isAttach() const {
+        return adapter == Adapter::Chrome || (adapter == Adapter::Python && (attachPort > 0 || remote.has_value()));
+    }
 };
 
 struct DebugThread {
@@ -146,6 +154,7 @@ private:
     void setState(State state);
     bool startAdapter(const QStringList& command);
     void prepareNodeAdapter();
+    void prepareRemoteAdapter();
     void failStart(const QString& message);
     void sendLaunch();
     QString adapterError(const QString& message) const;

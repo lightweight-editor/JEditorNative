@@ -4,14 +4,17 @@
 #include "core/RunConfig.h"
 
 #include <QFuture>
+#include <QJsonObject>
 
 namespace je {
 
 struct RemoteRequest {
-    /// Tree 列出整個專案的檔案；Fetch 一次讀回 paths 裡的多個檔案（給遠端開發的鏡像用）。
+    /// Tree 列出整個專案的檔案；Fetch 一次讀回 paths 裡的多個檔案（給遠端開發的鏡像用）。Probe 測試連線並回報開發板
+    /// 型號與 Python；Install 在遠端用 pip 安裝 debugpy；Debug 和 Run 一樣只準備指令，讓除錯工作階段經由它說 DAP。
     /// Tree lists every file of the project; Fetch reads back the files in paths at once (for the remote
-    /// development mirror).
-    enum class Action { List, Upload, Download, Run, Tree, Fetch, Lsp };
+    /// development mirror). Probe tests the connection and reports the board model and Python; Install runs pip on the
+    /// host to install debugpy; Debug, like Run, only prepares the command, through which the debug session speaks DAP.
+    enum class Action { List, Upload, Download, Run, Tree, Fetch, Lsp, Probe, Install, Debug };
     static constexpr int kMaxBytes = 4 * 1024 * 1024;
     static constexpr int kMaxEntries = 512;
     static constexpr int kMaxTreeFiles = 5000;
@@ -48,6 +51,14 @@ struct RemoteResult {
     bool truncated = false;
     qint64 transferred = 0;
     RunCommand command;
+    /// Probe：device tree 裡的型號（例如 Raspberry Pi 4 Model B Rev 1.4，沒有時為空）、處理器架構、debugpy 是否
+    /// 可用，以及遠端專案資料夾是否存在。
+    /// Probe: the device-tree model (Raspberry Pi 4 Model B Rev 1.4, say; empty without one), the processor
+    /// architecture, whether debugpy is available and whether the remote project folder exists.
+    QString boardModel;
+    QString machine;
+    bool debugpy = false;
+    bool rootExists = false;
 };
 
 /// 瀏覽與傳輸在工作執行緒完成。執行腳本只準備指令，讓 Run 管理輸入、輸出與取消。
@@ -59,6 +70,14 @@ QFuture<RemoteResult> startRemoteRequest(RemoteRequest request);
 /// The command that runs a language server on the SSH host. The remote relay finds basedpyright, pyright, pylsp or
 /// jedi-language-server, in that order, and maps paths between the local mirror and the remote folder.
 QStringList remoteLanguageServerCommand(const RemoteHost& host, QString* error);
+
+/// 連線測試結果的說明文字（給設定對話框顯示）/ A readable summary of a connection test, for the settings dialog.
+QString probeSummary(const RemoteResult& result);
+
+/// 遠端除錯的 attach 參數：直接連到遠端 debugpy 的轉接器，並把本機專案對應到遠端資料夾。
+/// The attach arguments of a remote debug session: talk to the remote debugpy adapter directly and map the local
+/// project to the remote folder.
+QJsonObject remoteDebugAttachArguments(const RemoteHost& host);
 
 /// 在 PATH 的絕對目錄中找 ssh 或 docker 這類用戶端，略過相對項目與專案內的檔案，避免專案裡的同名程式攔截。
 /// Find a client such as ssh or docker in absolute PATH directories, skipping relative entries and anything

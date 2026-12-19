@@ -141,6 +141,53 @@ def test_relay_forwards_framed_messages_through_the_server(tmp_path):
     assert bridge["read_message"](target) == {"id": 1, "result": {"uri": "file:///C:/mirror/a.py"}}
 
 
+def test_board_model_reads_the_first_device_tree_entry(tmp_path):
+    bridge = runpy.run_path(str(HELPER))
+    model = tmp_path / "model"
+    model.write_bytes(b"Raspberry Pi 4 Model B Rev 1.4\x00\x07")
+    assert bridge["board_model"]((str(tmp_path / "missing"), str(model))) == "Raspberry Pi 4 Model B Rev 1.4"
+    assert bridge["board_model"]((str(tmp_path / "missing"),)) == ""
+
+
+def test_probe_reports_python_debugpy_and_the_remote_folder(tmp_path):
+    result = invoke(tmp_path, "probe")
+    assert result.returncode == 0, result
+    response = json.loads(result.stdout)
+    assert response["version"] == sys.version.split()[0]
+    assert isinstance(response["debugpy"], bool)
+    assert isinstance(response["model"], str)
+    # Windows 的暫存路徑不是 POSIX 絕對路徑 / A Windows temporary path is not an absolute POSIX path.
+    assert response["root"] is (os.name == "posix")
+    assert json.loads(invoke(tmp_path / "missing", "probe").stdout)["root"] is False
+
+
+def test_install_uses_the_user_site_only_outside_virtual_environments():
+    bridge = runpy.run_path(str(HELPER))
+    system = bridge["install_command"]("/usr/bin/python3", "/usr", "/usr")
+    assert system[:5] == ["/usr/bin/python3", "-m", "pip", "install", "--user"]
+    assert system[-1] == "debugpy"
+    assert "--user" not in bridge["install_command"]("/srv/.venv/bin/python", "/srv/.venv", "/usr")
+
+
+def test_debug_wrapper_explains_a_missing_debugpy():
+    bridge = runpy.run_path(str(HELPER))
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", "-B", "-c", bridge["DEBUG_SCRIPT"], "99", "main.py"],
+        capture_output=True,
+        timeout=10,
+        check=False,
+    )
+    assert result.returncode == 3
+    assert b"No module named debugpy" in result.stderr
+
+
+def test_debug_rejects_unsafe_paths_on_stderr_and_keeps_stdout_for_dap():
+    result = invoke("/project", "debug", "../main.py")
+    assert result.returncode == 2
+    assert result.stdout == b""
+    assert b"cannot debug" in result.stderr
+
+
 def test_requires_posix_with_descriptor_relative_file_operations(tmp_path):
     if os.name != "posix":
         result = invoke("/project", "list")
@@ -171,6 +218,17 @@ if os.name == "posix":
         run = invoke(root, "run", path, b"input test\n", args=["argument with spaces"])
         assert run.returncode == 0
         assert run.stdout.decode().strip() == f"{root / path}|argument with spaces|input test"
+
+    def test_debug_port_reads_one_line_and_rejects_garbage():
+        bridge = runpy.run_path(str(HELPER))
+        for data, expected in ((b"5678\n", 5678), (b"x\n", None), (b"0\n", None), (b"", None)):
+            reader, writer = os.pipe()
+            os.write(writer, data)
+            os.close(writer)
+            try:
+                assert bridge["debug_port"](reader, timeout=5) == expected
+            finally:
+                os.close(reader)
 
     def test_symlinked_directories_and_files_never_cross_the_mapping(tmp_path):
         root = tmp_path / "workspace"
