@@ -567,6 +567,7 @@ void MainWindow::createViewMenu() {
     addAppearanceMenu(view, this);
     editing_->addViewMenuActions(view);
     navigation_->addViewMenuActions(view);
+    addEditorTabActions(view);
 }
 
 void MainWindow::createHelpMenu() {

@@ -94,6 +94,7 @@ add_custom_command(TARGET test_mcp POST_BUILD
     VERBATIM)
 jeditor_add_test(test_python_relations jeditor_syntax)
 jeditor_add_test(test_navigation_actions jeditor_ui)
+jeditor_add_test(test_editor_tabs jeditor_ui)
 jeditor_add_test(test_json_translator jeditor_core)
 jeditor_add_test(test_plugin_commands jeditor_core)
 jeditor_add_test(test_editor_config jeditor_core)

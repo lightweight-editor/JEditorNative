@@ -13,6 +13,7 @@
 #include "ui/ProjectView.h"
 #include "ui/SettingsDialog.h"
 
+#include <QAction>
 #include <QDir>
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -478,6 +479,13 @@ void PluginCommandManager::attachEditor(CodeEditor* editor) {
     editor->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(editor, &QWidget::customContextMenuRequested, this, [this, editor](const QPoint& position) {
         std::unique_ptr<QMenu> menu(editor->createStandardContextMenu());
+        // 主視窗標了 editorContextMenu 的動作（例如與剪貼簿比較）也放進右鍵選單
+        // Main-window actions marked editorContextMenu (Compare with Clipboard, for example) join the context menu.
+        for (QAction* extra : editor->window()->findChildren<QAction*>()) {
+            if (extra->property("editorContextMenu").toBool()) {
+                menu->addAction(extra);
+            }
+        }
         const auto context = contextFor(editor);
         bool separated = false;
         for (QAction* action : std::as_const(actions_)) {

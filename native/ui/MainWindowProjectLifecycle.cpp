@@ -266,6 +266,8 @@ void MainWindow::leaveProject() {
     closeTerminals(terminal_);
     // 關分頁會記下離開的位置，所以清瀏覽紀錄要放在後面 / Closing tabs records the place left, so the history is cleared after.
     history_ = NavigationHistory();
+    // 關掉的分頁屬於這個專案，下一個專案不能重開它們 / Closed tabs belong to this project; the next one cannot reopen them.
+    closedTabs_.clear();
     lastPlace_ = {};
     lineModel_.reset();
     lineModelRoot_.clear();

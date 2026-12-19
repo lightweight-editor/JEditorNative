@@ -142,9 +142,14 @@ const QList<MenuGroup>& viewGroups() {
           QT_TR_NOOP("Maximize Tool Window"), QT_TR_NOOP("Open as Editor Tab"), QT_TR_NOOP("Restore Default Layout"),
           QT_TR_NOOP("Next Project Window"), QT_TR_NOOP("Previous Project Window")}},
         {QT_TR_NOOP("&View"), QT_TR_NOOP("Appearance"),
-         {QT_TR_NOOP("Zoom IDE"), QT_TR_NOOP("Quick Switch Scheme…"), QT_TR_NOOP("Show Main Menu")}},
+         {QT_TR_NOOP("Toggle Presentation Mode"), QT_TR_NOOP("Toggle Distraction Free Mode"), QT_TR_NOOP("Toggle Zen Mode"),
+          QT_TR_NOOP("Toggle Full Screen"), QT_TR_NOOP("Zoom IDE"), QT_TR_NOOP("Quick Switch Scheme…"),
+          QT_TR_NOOP("Show Main Menu")}},
         {QT_TR_NOOP("&View"), QT_TR_NOOP("Markdown Preview"), {QT_TR_NOOP("Toggle Markdown Preview")}},
-        {QT_TR_NOOP("&View"), QT_TR_NOOP("Active Editor"), {QT_TR_NOOP("Close Active Tab")}},
+        {QT_TR_NOOP("&View"), QT_TR_NOOP("Active Editor"), {QT_TR_NOOP("Close Active Tab"), QT_TR_NOOP("Compare with Clipboard")}},
+        {QT_TR_NOOP("&View"), QT_TR_NOOP("Editor Tabs"),
+         {QT_TR_NOOP("Pin Active Tab"), QT_TR_NOOP("Close Other Tabs"), QT_TR_NOOP("Close All but Pinned"),
+          QT_TR_NOOP("Reopen Closed Tab")}},
         {QT_TR_NOOP("&View"), QT_TR_NOOP("Developer"), {QT_TR_NOOP("Dump Lookup Element Weights to Log")}},
     };
     return groups;

@@ -42,6 +42,7 @@ add_library(jeditor_core STATIC
     core/ProjectLayout.cpp
     core/ProjectFileChange.cpp
     core/NavigationHistory.cpp
+    core/ClosedTabs.cpp
     core/PathReference.cpp
     core/Emmet.cpp
     core/EmmetCss.cpp
@@ -282,6 +283,7 @@ add_library(jeditor_ui STATIC
     ui/DiagramPanel.cpp
     ui/DockerPanel.cpp
     ui/MainWindowNavigation.cpp
+    ui/MainWindowTabs.cpp
     ui/MainWindowProject.cpp
     ui/MainWindowRun.cpp
     ui/MainWindowPython.cpp

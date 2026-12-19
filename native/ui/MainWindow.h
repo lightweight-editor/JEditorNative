@@ -2,6 +2,7 @@
 
 #include "core/LspTypes.h"
 #include "core/NavigationHistory.h"
+#include "core/ClosedTabs.h"
 #include "core/Coverage.h"
 #include "core/RunConfig.h"
 #include "ui/DebugSession.h"
@@ -209,6 +210,20 @@ private:
     void enforceTabLimit();
     void runFile(const QString& path);
 
+    // 釘選分頁、重新開啟關閉的分頁與和剪貼簿比較（MainWindowTabs.cpp）
+    // Pinned tabs, reopening closed tabs and comparing with the clipboard (MainWindowTabs.cpp).
+    void addEditorTabActions(QMenu* view);
+    void addTabCloseActions(QMenu& menu, CodeEditor* editor);
+    void addTabPinActions(QMenu& menu, CodeEditor* editor);
+    static bool isPinned(const CodeEditor* editor);
+    static QList<CodeEditor*> unpinnedEditors(const QList<CodeEditor*>& list);
+    void setPinned(CodeEditor* editor, bool pinned);
+    void refreshPinIcons();
+    QStringList pinnedTabPaths() const;
+    void rememberClosedTab(CodeEditor* editor);
+    void reopenClosedTab();
+    void compareWithClipboard(CodeEditor* editor);
+    ClosedTabStack closedTabs_;
     // 執行設定（MainWindowRun.cpp）/ Run configurations (MainWindowRun.cpp).
     void addRunControls(QToolBar* toolbar);
     void createActivityBar(QAction* search);
