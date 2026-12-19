@@ -15,7 +15,7 @@ the editor process stays small. Nothing runs or allocates until the user reaches
 
 | Path | Responsibility |
 | --- | --- |
-| `native/core/` | QtCore only, no widgets, each with a Qt Test. **Protocols:** `LspClient`, `LspTypes`, `LspFeatures` (code actions, signature help, folding ranges), `JsonRpcFraming`, `DapClient`. **Project:** `ProjectRoot`, `FileIndex`, `TextSearch`, `TodoScan`, `Interpreter` (venv lookup and activation), `Packages` (pip / uv, `python/packageManager` choice: automatic, pip or uv), `RunConfig` (run configurations, `.env`, PyCharm import), `PytestResults` (JUnit XML), `BreakpointStore`. **Git:** `GitParse` (status, diff hunks, blame, log, stash, side-by-side alignment), `GitRepository` (asynchronous runner). **Terminal:** `PtyProcess` (ConPTY), `VtScreen` (VT/xterm emulator), `TerminalKeys`, `AnsiText` (SGR for run output). **Editing logic:** `NavigationHistory`, `PathReference` (Copy Reference), `TextIndent`, `TextTransforms`, `TextEncodings`, `JsonFormat`, `Snippets`, `SelectionRanges`, `FuzzyMatch`. **PyCharm parity:** `RopeBridge` (refactorings run by rope in the project's interpreter), `CodeInspection` (ruff and basedpyright reports), `Coverage`, `ProjectLifecycle` (new projects, templates), `LocalHistory`, `GitGraph` (log lanes), `ConsoleInput`, `ProcessList`, `TestRunnerScript` (embedded unittest/doctest runner), `EditorNavigation`, `RecentLocations`, `LspNavigation`, `ReplaceInFiles`, `EditorGuides`, `EditorViewOptions`, `InlayHints`, `ExternalDocs`. **Platform:** `PluginRegistry`, `LanguageRegistry`, `ColorScheme` (built-in, JSON and `.icls`), `JsonTranslator`, `Settings`, `SettingsTransfer` (export allowlist), `DockerContainers`, `WorkContexts`, `Deployment`, `Lessons`, `ProcessStats`, `PluginCommands` (format-2 commands, variables, program lookup without a shell), `PluginMarketplace` (index.json from a git repository), `EditorConfig`, `PythonInstaller` (uv / winget / python.org with pinned SHA-256) |
+| `native/core/` | QtCore only, no widgets, each with a Qt Test. **Protocols:** `LspClient`, `LspTypes`, `LspFeatures` (code actions, signature help, folding ranges), `JsonRpcFraming`, `DapClient`. **Project:** `ProjectRoot`, `FileIndex`, `TextSearch`, `TodoScan`, `Interpreter` (venv lookup and activation), `Packages` (pip / uv, `python/packageManager` choice: automatic, pip or uv), `RunConfig` (run configurations, `.env`, PyCharm import), `PytestResults` (JUnit XML), `BreakpointStore`. **Git:** `GitParse` (status, diff hunks, blame, log, stash, side-by-side alignment), `GitRepository` (asynchronous runner). **Terminal:** `PtyProcess` (ConPTY on Windows, a POSIX pseudo-terminal elsewhere), `VtScreen` (VT/xterm emulator), `TerminalKeys`, `AnsiText` (SGR for run output). **Editing logic:** `NavigationHistory`, `PathReference` (Copy Reference), `TextIndent`, `TextTransforms`, `TextEncodings`, `JsonFormat`, `Snippets`, `SelectionRanges`, `FuzzyMatch`. **PyCharm parity:** `RopeBridge` (refactorings run by rope in the project's interpreter), `CodeInspection` (ruff and basedpyright reports), `Coverage`, `ProjectLifecycle` (new projects, templates), `LocalHistory`, `GitGraph` (log lanes), `ConsoleInput`, `ProcessList`, `TestRunnerScript` (embedded unittest/doctest runner), `EditorNavigation`, `RecentLocations`, `LspNavigation`, `ReplaceInFiles`, `EditorGuides`, `EditorViewOptions`, `InlayHints`, `ExternalDocs`. **Platform:** `PluginRegistry`, `LanguageRegistry`, `ColorScheme` (built-in, JSON and `.icls`), `JsonTranslator`, `Settings`, `SettingsTransfer` (export allowlist), `DockerContainers`, `MicroPython` (mpremote arguments and parsers), `WorkerPools` (worker pools drained with QApplication), `WorkContexts`, `Deployment`, `Lessons`, `ProcessStats`, `PluginCommands` (format-2 commands, variables, program lookup without a shell), `PluginMarketplace` (index.json from a git repository), `EditorConfig`, `PythonInstaller` (uv / winget / python.org with pinned SHA-256) |
 | `native/syntax/` | Tree-sitter and highlighting. `DocumentMirror` turns `contentsChange` into real edits; `SyntaxTree` keeps an incremental tree (UTF-16 input); `HighlightQuery` + `TreeSitterHighlighter` colour Python; `RuleHighlighter` colours plugin languages from regex rules; `SyntaxOutline` (definitions, folds), `PythonEndpoints` (HTTP routes), `PythonDiagram` (class diagrams) and `SyntaxSelection` (Extend Selection) walk the tree; `PythonIntentions*` (39 of PyCharm's intentions, surround, unwrap, postfix templates), `PythonEditing`, `PythonClassInfo`, `PythonScopes` and `SyntaxNavigation` are the Python transformations and queries behind Alt+Enter, Generate, breadcrumbs, sticky lines and Move Statement |
 | `native/plugins/` | The built-in language definitions, embedded with `plugins.qrc` |
 | `native/i18n/` | Built-in interface translations (`zh_TW`, `zh_CN`, `ja`) as JSON tables, embedded with `i18n.qrc` |
@@ -195,6 +195,21 @@ questions and answers are prepended; output is decoded as UTF-8, stripped of ANS
 8 MiB. Agent mode stays API-only. Complete Line with AI uses the same backend. `assistant/` keys are not in
 the settings-transfer allowlist, so an imported or synced file cannot choose the program the editor runs.
 
+**Embedded boards and Linux.** Raspberry Pi work reuses the SSH remote layer: `raspberryPiProfile()` fills a
+profile (`pi@raspberrypi.local`, `python3`, `/home/<user>/<project>`); the bridge's `probe` action reports board
+model, architecture, Python and debugpy; `install` runs pip (`--user` outside a venv) and recognises externally
+managed Pythons. Remote debugging needs no tunnel or local port: the bridge's `debug` action starts the program under
+`debugpy.listen(("127.0.0.1", 0))` and relays its stdin/stdout to debugpy's adapter, so `DapClient` speaks DAP
+through one ssh (or `docker exec -i`) process with `pathMappings` to the remote folder; closing ssh kills the remote
+process group. MicroPython boards go through `<project python> -m mpremote` (no QtSerialPort): `core/MicroPython`
+builds validated argument lists and parses `connect list` (known VIDs first) and `fs ls`; `MicroPythonPanel` runs
+one bounded process at a time, uploads a project in batched `exec` + `fs cp` commands under 24,000 characters, and
+opens the REPL in a Terminal tab. The editor builds on Linux x64 and ARM64 (`linux` presets, GCC `-Wall -Wextra`,
+`_core.abi3.so`, aqt Qt bundled under `jeditor_native/lib` with `$ORIGIN` RPATH unless Qt is the system's):
+`SecureChannel` uses OpenSSL EVP for the same AES-256-GCM wire format, `ProcessStats`/`ProcessList` read `/proc`,
+helpers lose `.exe` and are found beside the module with `dladdr`, and batch-file handling is Windows only.
+`.github/workflows/linux.yml` builds and tests both architectures.
+
 **Tool choices and responsiveness.** New Project and Create .venv share `newProject/environmentTool`
 (automatic, venv, uv, virtualenv, conda/mamba; programs found on a worker, conda's version from the base
 interpreter); `Interpreter` also treats an environment root holding `python.exe` as a conda env (PATH gains
@@ -310,7 +325,9 @@ Python analysis and any requested Ruff or Pyright processes. It reads a ready fi
 the worker. Current-file checks use an editor snapshot when supported. Cancellation or an intervening
 edit invalidates the result. The Problems panel navigates file and notebook cell positions.
 
-**Terminal.** `TerminalPanel` starts shells lazily through `PtyProcess` (ConPTY, argument lists, the
+**Terminal.** `TerminalPanel` starts shells lazily through `PtyProcess` (ConPTY on Windows; on Linux
+`posix_openpt` + `fork`/`execve` from the argument list with one `poll()` loop, pidfd exit detection,
+`TIOCSWINSZ` resize and SIGHUP then SIGKILL on stop; `$SHELL` else `/bin/bash`; the
 project's venv activated). Each session coordinates resize and termination off the UI thread. A reader
 feeds `VtScreen` and publishes coalesced snapshots with shared immutable scrollback. A separate writer
 drains a bounded input queue so a child waiting on output cannot block typing or closing a tab. Retired

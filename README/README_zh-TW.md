@@ -87,6 +87,7 @@ Windows 發行版現已內建 **ty**，並為 JSON、JSONC、Markdown 內建 **J
 | 圖表與檢視 | UML 類別圖與模組匯入圖、Endpoints（Flask、FastAPI、Django 路由）、CSV 圖表、JSONPath、效能分析（cProfile、yappi 或 pyinstrument）與基準測試 | `Ctrl+Alt+Shift+U`、檢視 › 端點、工具、執行 › 分析效能 |
 | 工作 | 開啟檔案的情境、從 Jira、YouTrack、GitHub（`gh`）或 GitLab（`glab`）開啟工作並依工作累計時間 | `Alt+Shift+N`、`Alt+Shift+S` / `L` / `X` |
 | 遠端 | SSH 與 Docker 直譯器、遠端主機（瀏覽、傳輸、執行）、儲存時自動上傳的部署、遠端開發：把 SSH 主機上的專案鏡像到本機開啟並同步，附遠端終端機，Python 語言伺服器在主機上執行 | 工具 › 遠端主機、工具 › 部署、工具 › 遠端開發 |
+| 嵌入式開發板 | 透過 SSH 開發 Raspberry Pi（新增 Raspberry Pi 設定、測試連線、經 SSH 以 debugpy 在遠端主機上偵錯、GPIO 專案範本）；以 mpremote 操作 Raspberry Pi Pico、ESP32 等 MicroPython 開發板（執行、上傳、板上檔案、重設、REPL）；編輯器本身也能在 Raspberry Pi OS 的 Linux ARM64 上建置 | 設定 › 遠端直譯器、執行 › 在遠端主機上偵錯…、工具 › MicroPython |
 | Code With Me | 在區網分享目前的分頁，對方用邀請碼加入即時共同編輯；以 AES-256-GCM 加密 | 工具 › Code With Me |
 | AI | 用 Claude API 或你已登入的本機 CLI（`claude -p`、`codex exec`、`gemini -p`、`agy -p` 或自訂指令）討論目前檔案的 AI 助理、代理模式（Claude 讀取、搜尋並修改專案檔案，每項修改都要你核准）、以 AI 補完這一行、給 Claude Code 等 AI 用戶端用的本機 MCP 伺服器 | 工具 › AI 助理、`Alt+Shift+\`、工具 › MCP 伺服器 |
 | 離線補全 | 在本機補完這一行：從專案自己的程式碼學習（n-gram 模型，最多約 25 MB）；以本機模型補完這一行：使用你自己在這台電腦執行的 Ollama、llama.cpp 或 LM Studio | `Ctrl+Alt+\`、`Ctrl+Alt+Shift+\`、工具 › 設定本機模型 |
@@ -103,7 +104,8 @@ Windows 發行版現已內建 **ty**，並為 JSON、JSONC、Markdown 內建 **J
 
 ## 需求
 
-- Windows 10 或 11，x64（其他平台尚未建置或測試）
+- Windows 10 或 11，x64（提供封裝版本）。Linux x64 與 ARM64（包括 Raspberry Pi OS 64 位元）可從原始碼建置：
+  步驟見[嵌入式開發板](../docs/zh-TW/embedded.md)（`cmake --preset linux`）。
 - 建置：Visual Studio 2026（MSVC 14.50）與它自帶的 CMake、Qt 6.10 for MSVC 2022 x64、Python 3.11 ～ 3.14
 - 首次打包會下載指定版本的 ty 並核對 SHA-256。從原始碼執行可使用 basedpyright、pyright、pylsp 或 jedi-language-server。
 - 其他語言請到「設定 → 外掛 → 市集」安裝整合外掛，並將對應的伺服器加入 `PATH`。

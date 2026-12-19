@@ -106,6 +106,7 @@ Use `Alt+8` to manage concurrent runs and tests, `F10` to switch between C/C++ h
 | Diagrams and views | UML class and module import diagrams, Endpoints (Flask, FastAPI, Django routes), Charts for CSV, JSONPath, profiler (cProfile, yappi or pyinstrument) and benchmarks | `Ctrl+Alt+Shift+U`, View › Endpoints, Tools, Run › Profile |
 | Tasks | Contexts of open files, Open Task from Jira, YouTrack, GitHub (`gh`) or GitLab (`glab`) with time tracking per task | `Alt+Shift+N`, `Alt+Shift+S` / `L` / `X` |
 | Remote | SSH and Docker interpreters, Remote Hosts (browse, transfer, run), Deployment with upload on save, Remote Development: open an SSH project as a synchronised local mirror with a remote terminal and the Python language server running on the host | Tools › Remote Hosts, Tools › Deployment, Tools › Remote Development |
+| Embedded boards | Raspberry Pi over SSH (Add Raspberry Pi profile, Test Connection, Debug on Remote Host with debugpy over SSH, GPIO project template); MicroPython boards such as Raspberry Pi Pico and ESP32 through mpremote (run, upload, board files, reset, REPL); the editor itself builds on Linux ARM64 for Raspberry Pi OS | Settings › Remote Interpreters, Run › Debug on Remote Host…, Tools › MicroPython |
 | Code With Me | Share the current tab on the LAN; guests join with an invitation and edit live. Encrypted with AES-256-GCM | Tools › Code With Me |
 | AI | AI Assistant chat about the current file with the Claude API or a local CLI you are signed in to (`claude -p`, `codex exec`, `gemini -p`, `agy -p` or your own command), Agent mode where Claude reads, searches and edits project files with your approval of every change, Complete Line with AI, a local MCP server for AI clients such as Claude Code | Tools › AI Assistant, `Alt+Shift+\`, Tools › MCP Server |
 | Offline completion | Complete Line Locally learns from the project's own code (n-gram model, about 25 MB at most); Complete Line with Local Model uses your own Ollama, llama.cpp or LM Studio server on this computer | `Ctrl+Alt+\`, `Ctrl+Alt+Shift+\`, Tools › Configure Local Model |
@@ -124,7 +125,8 @@ Files keep their encoding, BOM and line endings when saved, and are written atom
 
 ## Requirements
 
-- Windows 10 or 11, x64 (other platforms are not built or tested yet)
+- Windows 10 or 11, x64 (packaged builds). Linux x64 and ARM64, including Raspberry Pi OS 64-bit, build from source:
+  see [Embedded boards](docs/embedded.md#run-the-editor-on-a-raspberry-pi) for the steps (`cmake --preset linux`).
 - To build: Visual Studio 2026 (MSVC 14.50) with its CMake, Qt 6.10 for MSVC 2022 x64, Python 3.11 – 3.14
 - The first Windows package build downloads the pinned ty wheel and verifies SHA-256.
   Source builds can use basedpyright, pyright, pylsp or jedi-language-server.

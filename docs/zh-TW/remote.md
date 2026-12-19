@@ -8,7 +8,7 @@ nav_order: 10
 
 所有遠端功能都透過電腦上安裝的 OpenSSH 用戶端（`ssh`）或 Docker CLI 進行，並從專案以外的 `PATH` 中尋找。背景連線
 絕不會詢問密碼：請先設定金鑰驗證，並接受一次主機金鑰（例如使用下方的 **開啟遠端終端機**，或在終端機中執行
-`ssh user@host`）。遠端需要 POSIX 的 Python 3。
+`ssh user@host`）。遠端需要 POSIX 的 Python 3。Raspberry Pi 請見[嵌入式開發板](embedded.md)。
 
 ## 遠端直譯器與主機
 

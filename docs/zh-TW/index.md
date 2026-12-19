@@ -28,6 +28,7 @@ JEditor Native 是 Windows 上的輕量 Python IDE。它沿用 PyCharm 的日常
 | Git | 支援變更清單與區塊暫存的提交視窗、記錄圖、分支、Blame、暫存（stash）、差異比較 |
 | 工具 | 終端機、Python 主控台、Jupyter 筆記本、SQLite／PostgreSQL／MySQL 主控台、Docker 或 Podman、類別圖、圖表、效能分析 |
 | 遠端 | SSH 與 Docker 直譯器、部署、搭配遠端語言伺服器的遠端開發 |
+| 嵌入式開發板 | 透過 SSH 開發 Raspberry Pi 並遠端偵錯、MicroPython 開發板（Pico、ESP32）、在 Raspberry Pi OS 上執行編輯器 |
 | 協作與 AI | 區域網路上的 Code With Me、使用 Claude 或本機 CLI（claude、codex、gemini、agy）的 AI 助理與整行補完、本機 MCP 伺服器 |
 | 自訂 | 主題、配色、按鍵對應、四種內建介面語言、80 多個外掛 |
 
