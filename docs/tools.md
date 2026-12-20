@@ -110,10 +110,10 @@ results list each step's time and the editor's memory afterwards, with a **Copy*
 
 Open a `.http` or `.rest` file (or **Tools › HTTP Client › Create Request in HTTP Client**) and press `Ctrl+Enter` or
 click the green arrow beside a request to send it with curl; **Run All Requests in File** sends them in order.
-Requests use PyCharm's format: `###` between requests, `# @name`, headers, a body or `< ./file`, and `{{variables}}`
+Requests use PyCharm's format: `###` between requests, `# @name`, headers, a body or `< ./file`, and {% raw %}`{{variables}}`{% endraw %}
 from the file, from `http-client.env.json` and from `http-client.private.env.json` (choose the environment in the
 banner). The **HTTP Client** tool window shows the status, time, headers and body and keeps the last 50 responses
-per project, with credential headers masked. Response handler scripts (`> {% %}`) are not run.
+per project, with credential headers masked. Response handler scripts ({% raw %}`> {% %}`{% endraw %}) are not run.
 
 ## Other tools
 

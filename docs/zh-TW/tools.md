@@ -97,9 +97,9 @@ nav_order: 9
 
 開啟 `.http` 或 `.rest` 檔（或用 **工具 › HTTP Client › 在 HTTP Client 建立請求**），按 `Ctrl+Enter` 或點請求旁的綠色箭頭，
 即以 curl 送出；**執行檔案中所有請求** 會依序送出。請求使用 PyCharm 的格式：請求之間用 `###`、`# @name`、標頭、本文或
-`< ./file`，以及來自檔案、`http-client.env.json` 與 `http-client.private.env.json` 的 `{{變數}}`（在橫幅選擇環境）。
+`< ./file`，以及來自檔案、`http-client.env.json` 與 `http-client.private.env.json` 的 {% raw %}`{{變數}}`{% endraw %}（在橫幅選擇環境）。
 **HTTP Client** 工具視窗顯示狀態、時間、標頭與本文，並保存每個專案最近 50 筆回應，含認證的標頭會遮蔽。不會執行回應處理腳本
-（`> {% %}`）。
+（{% raw %}`> {% %}`{% endraw %}）。
 
 ## 其他工具
 
