@@ -8,6 +8,7 @@ import os
 import shutil
 import struct
 import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import Mock
 from zipfile import ZipFile
@@ -89,7 +90,7 @@ def test_native_steps_and_helpers_follow_the_platform() -> None:
     assert build.native_steps(windows=False, macos=False) == [["--preset", "linux"], ["--build", "--preset", "linux"],
                                                               ["--install", "build-linux"]]
     assert build.package_files(windows=True) == ["JEditorDocs.exe", "JEditorMcp.exe", "JEditorShare.exe",
-                                                 "Qt6Network.dll"]
+                                                 "Qt6Network.dll", "Qt6Svg.dll"]
     assert build.package_files(windows=False) == ["JEditorDocs", "JEditorMcp", "JEditorShare"]
     assert build.isolated_path(windows=False).split(os.pathsep) == ["/usr/bin", "/bin"]
 
@@ -251,3 +252,91 @@ def test_linux_install_and_uninstall_for_the_current_user(tmp_path: Path, monkey
     assert not target.exists() and not link.is_symlink()
     assert not (share / "applications" / "jeditor-native.desktop").exists()
     assert not (share / "icons" / "hicolor" / "256x256" / "apps" / "jeditor-native.png").exists()
+
+
+def test_msvc_runtime_comes_from_the_default_redistributable_version(tmp_path: Path) -> None:
+    (tmp_path / "VC/Auxiliary/Build").mkdir(parents=True)
+    (tmp_path / "VC/Auxiliary/Build/Microsoft.VCRedistVersion.default.txt").write_text("14.50.35710\n")
+    (tmp_path / "VC/Redist/MSVC/14.40.1/x64/Microsoft.VC143.CRT").mkdir(parents=True)
+    crt = tmp_path / "VC/Redist/MSVC/14.50.35710/x64/Microsoft.VC145.CRT"
+    crt.mkdir(parents=True)
+    assert build.msvc_runtime_dir(tmp_path) == crt
+    (tmp_path / "VC/Auxiliary/Build/Microsoft.VCRedistVersion.default.txt").write_text("14.99.0")
+    with pytest.raises(FileNotFoundError):
+        build.msvc_runtime_dir(tmp_path)
+
+
+def test_msvc_runtime_goes_beside_every_program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "crt"
+    source.mkdir()
+    for name in build.MSVC_RUNTIME:
+        (source / name).write_bytes(b"new")
+    dist = tmp_path / "dist"
+    (dist / "media").mkdir(parents=True)
+    (dist / "vcruntime140.dll").write_bytes(b"old")
+    monkeypatch.setattr(build, "DIST_DIR", dist)
+    build.copy_msvc_runtime(source)
+    for name in build.MSVC_RUNTIME:
+        assert (dist / name).read_bytes() == b"new"
+        assert (dist / "media" / name).is_file()
+    assert not (dist / "webview").exists()
+
+
+def _pe_with_imports(direct: list[str], delayed: list[str]) -> bytes:
+    """一個只有匯入表的最小 PE32+ / A minimal PE32+ holding only import tables."""
+    pe, optional_size, section_rva, section_raw = 0x40, 240, 0x1000, 0x200
+    data = bytearray(section_raw + 0x400)
+    struct.pack_into("<I", data, 0x3C, pe)
+    data[pe:pe + 4] = b"PE\0\0"
+    struct.pack_into("<HH12xH", data, pe + 4, 0x8664, 1, optional_size)
+    struct.pack_into("<H", data, pe + 24, 0x20B)
+    struct.pack_into("<4I", data, pe + 24 + optional_size + 8, 0x400, section_rva, 0x400, section_raw)
+    cursor = 0x100
+    tables = []
+    for names, step, field in ((direct, 20, 12), (delayed, 32, 4)):
+        table = cursor
+        cursor += step * (len(names) + 1)
+        for index, name in enumerate(names):
+            struct.pack_into("<I", data, section_raw + table + index * step + field, section_rva + cursor)
+            data[section_raw + cursor:section_raw + cursor + len(name)] = name.encode()
+            cursor += len(name) + 1
+        tables.append(section_rva + table if names else 0)
+    struct.pack_into("<I", data, pe + 24 + 112 + 8, tables[0])
+    struct.pack_into("<I", data, pe + 24 + 112 + 13 * 8, tables[1])
+    return bytes(data)
+
+
+def test_pe_imports_reads_direct_and_delayed_imports() -> None:
+    data = _pe_with_imports(["KERNEL32.dll", "Qt6Core.dll"], ["Qt6Svg.dll"])
+    assert build.pe_imports(data) == ["KERNEL32.dll", "Qt6Core.dll", "Qt6Svg.dll"]
+    assert build.pe_imports(_pe_with_imports([], [])) == []
+
+
+def test_missing_dependencies_judge_each_program_by_its_own_folder(tmp_path: Path) -> None:
+    system = tmp_path / "System32"
+    system.mkdir()
+    for name in ("KERNEL32.dll", "VCRUNTIME140_1.dll"):
+        (system / name).write_bytes(b"")
+    root = tmp_path / "dist"
+    layout = {
+        "JEditorNative.exe": (["KERNEL32.dll", "api-ms-win-crt-runtime-l1-1-0.dll", "Qt6Core.dll"], []),
+        "Qt6Core.dll": (["VCRUNTIME140_1.dll"], []),
+        "jeditor_native/qt_plugins/imageformats/qsvg.dll": (["Qt6Core.dll"], ["Qt6Svg.dll"]),
+        "media/JEditorMedia.exe": (["Qt6Core.dll"], []),
+        "media/multimedia/ffmpeg.dll": (["JEditorMedia.exe"], []),
+    }
+    for relative, (direct, delayed) in layout.items():
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        (root / relative).write_bytes(_pe_with_imports(direct, delayed))
+    assert build.missing_dependencies(root, system) == [
+        "Qt6Core.dll: VCRUNTIME140_1.dll",
+        str(Path("jeditor_native/qt_plugins/imageformats/qsvg.dll")) + ": Qt6Svg.dll",
+        str(Path("media/JEditorMedia.exe")) + ": Qt6Core.dll",
+    ]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="reads a real Windows executable")
+def test_pe_imports_reads_a_real_python_executable() -> None:
+    executable = Path(sys.base_prefix) / "python.exe"
+    assert f"python{sys.version_info.major}{sys.version_info.minor}.dll" in [
+        name.lower() for name in build.pe_imports(executable.read_bytes())]

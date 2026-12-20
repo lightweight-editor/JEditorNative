@@ -544,10 +544,14 @@ if(TARGET Qt6::WebEngineWidgets AND TARGET Qt6::WebChannel)
     if(WIN32)
         get_target_property(_widgets_qmake Qt6::qmake IMPORTED_LOCATION)
         get_filename_component(_widgets_qt_bin ${_widgets_qmake} DIRECTORY)
+        # NMEA 定位外掛要 QtSerialPort，元件用不到序列埠的 GPS，不帶它就不用多帶一個 DLL
+        # The NMEA position plugin needs QtSerialPort; widgets never read a serial GPS, so it stays out with its DLL.
         install(CODE "
+            file(REMOVE \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/webview/position/qtposition_nmea.dll\")
             execute_process(
                 COMMAND \"${_widgets_qt_bin}/windeployqt.exe\" --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime
-                        --no-quick-import --skip-plugin-types generic,iconengines,networkinformation,tls,qmltooling
+                        --no-quick-import --exclude-plugins qtposition_nmea
+                        --skip-plugin-types generic,iconengines,networkinformation,tls,qmltooling
                         \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/webview/$<TARGET_FILE_NAME:JEditorWidgets>\"
                 COMMAND_ERROR_IS_FATAL ANY)
         ")

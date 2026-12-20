@@ -13,7 +13,8 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   專案工作階段還原（含游標、捲動、摺疊）、`Alt+Enter` 快速修正、`Ctrl+P` 參數資訊、摺疊標記點擊、`Alt+J` 與
   `Alt+Shift`＋點擊的多游標、`Ctrl+W` 擴大選取、`Tab` 展開即時範本、`F11` 書籤、巨集錄製（含中文輸入法）。
 - **#2** Nuitka 執行檔（`dist\launcher.dist\JEditorNative.exe`）要在沒有 Python、Visual Studio 與 Qt 的 Windows 上
-  確認能啟動。
+  確認能啟動。建置時已自動檢查每個 exe／dll／pyd 的匯入都在套件裡或是 Windows 內建（含 VC++ 執行階段），
+  剩下在真的乾淨 Windows 上開編輯器、媒體播放器與 Jupyter 互動檢視各一次。
 - **#3** 125%、150% 縮放與高解析度螢幕上的文字與中文字（已在 `QT_SCALE_FACTOR=1.5` 比對 GDI 與 DirectWrite 截圖，
   看不出差別；真正的高 DPI 螢幕還沒看過）；放大後的預設字型（介面 11 點、編輯器 13 點）與圖示大小是否合適；
   Windows 11 樣式的選單與彈出視窗。

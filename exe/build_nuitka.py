@@ -24,6 +24,7 @@ import os
 import platform
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -417,6 +418,181 @@ def copy_stable_abi_dll() -> None:
     shutil.copy2(source, DIST_DIR / source.name)
 
 
+# 編譯器執行階段：乾淨的 Windows 沒有，每個執行檔所在的資料夾都要帶一份（app-local 部署）
+# The compiler runtime: a clean Windows lacks it, so every folder holding an executable gets its own copy (app-local
+# deployment).
+MSVC_RUNTIME = ("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll")
+_MSVC_REDISTRIBUTABLE = re.compile(
+    r"^(vcruntime140(_1|_threads)?|msvcp140(_\d|_atomic_wait|_codecvt_ids)?|concrt140|vccorlib140|vcomp140)\.dll$", re.I)
+_VSWHERE = (Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+            / "Microsoft Visual Studio" / "Installer" / "vswhere.exe")
+
+
+def _visual_studio_root() -> Path:
+    """
+    最新的、含 C++ 工具組的 Visual Studio 安裝資料夾
+    The newest Visual Studio installation that has the C++ toolset.
+
+    :return: 安裝資料夾 / the installation folder
+    :raises subprocess.CalledProcessError: vswhere 失敗時 / when vswhere fails
+    """
+    output = subprocess.run([str(_VSWHERE), "-latest", "-products", "*", "-requires",
+                             "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"],
+                            capture_output=True, text=True, check=True).stdout
+    return Path(output.strip())
+
+
+def msvc_runtime_dir(vs_root: Path | None = None) -> Path:
+    """
+    Visual Studio 附的可轉散發執行階段資料夾，版本和建置用的工具組相同
+    Visual Studio's redistributable runtime folder, the same version as the toolset that built the code.
+
+    :param vs_root: Visual Studio 的安裝資料夾；None 時用 vswhere 找 / the installation folder; found with vswhere
+                    when None
+    :return: Microsoft.VC14x.CRT 資料夾 / the Microsoft.VC14x.CRT folder
+    :raises FileNotFoundError: 找不到時 / when there is none
+    """
+    root = vs_root or _visual_studio_root()
+    version = (root / "VC" / "Auxiliary" / "Build" / "Microsoft.VCRedistVersion.default.txt").read_text().strip()
+    folders = sorted((root / "VC" / "Redist" / "MSVC" / version / "x64").glob("Microsoft.VC*.CRT"))
+    if not folders:
+        raise FileNotFoundError(f"no Microsoft.VC*.CRT folder for {version} under {root}")
+    return folders[-1]
+
+
+def copy_msvc_runtime(source: Path) -> None:
+    """
+    把執行階段放進最上層與每個輔助程式資料夾；蓋掉 Nuitka 從 Python 帶來的舊版，讓整組版本一致
+    Put the runtime at the top and in each helper folder, replacing the older copies Nuitka took from Python so the
+    whole set has one version.
+
+    :param source: Microsoft.VC14x.CRT 資料夾 / the Microsoft.VC14x.CRT folder
+    """
+    for folder in (DIST_DIR, DIST_DIR / "media", DIST_DIR / "webview"):
+        if folder.is_dir():
+            for name in MSVC_RUNTIME:
+                shutil.copy2(source / name, folder / name)
+
+
+# PE 格式裡用到的位移 / Offsets used in the PE format.
+_PE_HEADER_POINTER = 0x3C
+_PE_SIGNATURE_SIZE = 4
+_COFF_HEADER_SIZE = 20
+_PE32_PLUS_MAGIC = 0x20B
+_DATA_DIRECTORIES_PE32 = 96
+_DATA_DIRECTORIES_PE32_PLUS = 112
+_DATA_DIRECTORY_SIZE = 8
+_IMPORT_DIRECTORY = 1
+_DELAY_IMPORT_DIRECTORY = 13
+_SECTION_HEADER_SIZE = 40
+_IMPORT_DESCRIPTOR_SIZE = 20
+_IMPORT_NAME_OFFSET = 12
+_DELAY_DESCRIPTOR_SIZE = 32
+_DELAY_NAME_OFFSET = 4
+
+
+def _pe_layout(data: bytes) -> tuple[int, list[tuple[int, int, int]]]:
+    """
+    找出資料目錄的位置與各區段的 (虛擬位址, 大小, 檔案位移)
+    Locate the data directories and each section's (virtual address, size, file offset).
+
+    :param data: PE 檔的內容 / the PE file's bytes
+    :return: (資料目錄的位移, 區段清單) / (the data directories' offset, the sections)
+    """
+    pe = struct.unpack_from("<I", data, _PE_HEADER_POINTER)[0]
+    section_count, optional_size = struct.unpack_from("<H12xH", data, pe + _PE_SIGNATURE_SIZE + 2)
+    optional = pe + _PE_SIGNATURE_SIZE + _COFF_HEADER_SIZE
+    magic = struct.unpack_from("<H", data, optional)[0]
+    directories = optional + (_DATA_DIRECTORIES_PE32_PLUS if magic == _PE32_PLUS_MAGIC else _DATA_DIRECTORIES_PE32)
+    sections = []
+    for index in range(section_count):
+        virtual_size, address, raw_size, raw_offset = struct.unpack_from(
+            "<4I", data, optional + optional_size + index * _SECTION_HEADER_SIZE + 8)
+        sections.append((address, max(virtual_size, raw_size), raw_offset))
+    return directories, sections
+
+
+def pe_imports(data: bytes) -> list[str]:
+    """
+    PE 檔直接匯入與延遲匯入的 DLL 名稱
+    The DLLs a PE file imports, directly or delay-loaded.
+
+    :param data: PE 檔的內容 / the PE file's bytes
+    :return: DLL 名稱 / the DLL names
+    """
+    directories, sections = _pe_layout(data)
+
+    def offset(rva: int) -> int:
+        return next((rva - address + raw for address, size, raw in sections if address <= rva < address + size), -1)
+
+    def name_at(rva: int) -> str:
+        start = offset(rva)
+        return data[start:data.index(b"\0", start)].decode("ascii")
+
+    names = []
+    for directory, step, name_offset in ((_IMPORT_DIRECTORY, _IMPORT_DESCRIPTOR_SIZE, _IMPORT_NAME_OFFSET),
+                                         (_DELAY_IMPORT_DIRECTORY, _DELAY_DESCRIPTOR_SIZE, _DELAY_NAME_OFFSET)):
+        table = struct.unpack_from("<I", data, directories + directory * _DATA_DIRECTORY_SIZE)[0]
+        position = offset(table) if table else -1
+        while position >= 0 and (name_rva := struct.unpack_from("<I", data, position + name_offset)[0]):
+            names.append(name_at(name_rva))
+            position += step
+    return names
+
+
+def _executable_folder(folder: Path, root: Path) -> Path:
+    """
+    載入這個資料夾裡的 DLL 的程式所在處：最近一個含有 .exe 的上層資料夾
+    Where the program that loads this folder's DLLs lives: the nearest folder upwards that holds an .exe.
+    """
+    while folder != root and not any(folder.glob("*.exe")):
+        folder = folder.parent
+    return folder
+
+
+def missing_dependencies(root: Path, system_dir: Path) -> list[str]:
+    """
+    乾淨的 Windows 上解析不到的匯入：不在自己或程式的資料夾、不是 API set，也不是系統內建的 DLL
+    Imports a clean Windows cannot resolve: not beside the file or its program, not an API set and not a DLL
+    Windows itself ships.
+
+    :param root: 套件資料夾 / the package folder
+    :param system_dir: System32
+    :return: 「檔案: DLL」的清單 / "file: DLL" entries
+    """
+    files = [path for path in root.rglob("*") if path.suffix.lower() in (".exe", ".dll", ".pyd")]
+    present = {}
+    for path in files:
+        present.setdefault(path.parent, set()).add(path.name.lower())
+    missing = []
+    for path in files:
+        program = _executable_folder(path.parent, root)
+        for name in pe_imports(path.read_bytes()):
+            lower = name.lower()
+            if (lower.startswith(("api-ms-win-", "ext-ms-")) or lower in present.get(path.parent, set())
+                    or lower in present.get(program, set())):
+                continue
+            if _MSVC_REDISTRIBUTABLE.match(lower) or not (system_dir / name).is_file():
+                missing.append(f"{path.relative_to(root)}: {name}")
+    return sorted(missing)
+
+
+def check_dependencies() -> None:
+    """
+    確認套件在沒有 Visual Studio、Python 與 Qt 的 Windows 上找得到每個 DLL；執行檔檢查看不出這點，因為
+    Windows 一定會到 System32 找，開發機上那裡有 VC++ 執行階段
+    Prove the package finds every DLL on a Windows without Visual Studio, Python or Qt. The executable check cannot
+    show this: Windows always searches System32, which holds the VC++ runtime on a development machine.
+
+    :raises RuntimeError: 有解析不到的匯入時 / when an import cannot be resolved
+    """
+    system_dir = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+    missing = missing_dependencies(DIST_DIR, system_dir)
+    if missing:
+        raise RuntimeError("DLLs missing on a clean Windows:\n  " + "\n  ".join(missing))
+    _logger.info("Every DLL resolves inside the package or Windows itself")
+
+
 def copy_python_server() -> None:
     """內建 ty 的獨立執行檔與授權，啟動時不連網 / Bundle standalone ty and its license for offline use."""
     if not TY_WHEEL:
@@ -507,15 +683,16 @@ def native_steps(windows: bool = IS_WINDOWS, macos: bool = IS_MACOS) -> list[lis
 
 def package_files(windows: bool = IS_WINDOWS) -> list[str]:
     """
-    要放到執行檔旁邊的輔助程式；Windows 另外帶 QtNetwork 的 DLL，Linux 的在 lib/ 裡
-    The helper programs placed beside the executable; Windows also takes QtNetwork's DLL, which on
-    Linux is inside lib/.
+    要放到執行檔旁邊的輔助程式；Windows 另外帶 Nuitka 看不到的 Qt DLL：輔助程式用的 QtNetwork 與 SVG
+    圖片外掛用的 QtSvg。Linux 的在 lib/ 裡
+    The helper programs placed beside the executable; Windows also takes the Qt DLLs Nuitka cannot see: QtNetwork
+    for the helpers and QtSvg for the SVG image plugin. On Linux they are inside lib/.
 
     :param windows: 為真時用 Windows 的檔名 / use the Windows file names when true
     :return: 套件資料夾裡的檔名 / the file names in the package folder
     """
     suffix = ".exe" if windows else ""
-    return [f"{helper}{suffix}" for helper in HELPERS] + (["Qt6Network.dll"] if windows else [])
+    return [f"{helper}{suffix}" for helper in HELPERS] + (["Qt6Network.dll", "Qt6Svg.dll"] if windows else [])
 
 
 def build(cmake: str, skip_native: bool) -> None:
@@ -556,6 +733,9 @@ def build(cmake: str, skip_native: bool) -> None:
         if source.is_dir():
             shutil.rmtree(DIST_DIR / folder, ignore_errors=True)
             shutil.copytree(source, DIST_DIR / folder, symlinks=True)
+    if IS_WINDOWS:
+        copy_msvc_runtime(msvc_runtime_dir())
+        check_dependencies()
     if IS_MACOS:
         sign_app_bundle()
     _logger.info("Built %s", APP_BUNDLE if IS_MACOS else DIST_DIR / f"{EXECUTABLE_NAME}{EXE_SUFFIX}")
