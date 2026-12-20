@@ -142,6 +142,9 @@ QList<ProjectFile> projectTemplateFiles(ProjectTemplate kind, bool welcome) {
                 {QStringLiteral("requirements.txt"), QStringLiteral("gpiozero\n")},
                 {QStringLiteral("README.md"), gpioReadme()}};
     }
+    if (kind != ProjectTemplate::PurePython) {
+        return frameworkTemplateFiles(kind);
+    }
     return welcome ? QList<ProjectFile>{{QStringLiteral("main.py"), welcomeScript()}} : QList<ProjectFile>();
 }
 

@@ -5,7 +5,9 @@ nav_order: 12
 
 # Customize
 
-Open **Settings** with `Ctrl+Alt+S` (**File › Settings…**). The search box at the top finds any option.
+Open **Settings** with `Ctrl+Alt+S` (**File › Settings…**). Pages are grouped as in PyCharm (Appearance & Behavior,
+Editor, Project, Languages & Frameworks, Tools), and the search box at the top matches page names and the options
+inside each page, so typing an option shows the pages that have it.
 
 | Page | What you set |
 | --- | --- |
@@ -23,16 +25,32 @@ Open **Settings** with `Ctrl+Alt+S` (**File › Settings…**). The search box a
 | Database | SQLite, PostgreSQL and MySQL / MariaDB connections |
 | Plugins | Installed plugins and the marketplace |
 
-**File › Project Structure…** (`Ctrl+Alt+Shift+S`) adds content roots and marks source, test and excluded folders.
+**View › Tool Windows › Project Structure…** (`Ctrl+Alt+Shift+S`) adds content roots and marks source, test and excluded folders.
 
 ## Themes and colours
 
 - UI themes: Feather (default), Islands Dark, Dark, Darcula, High Contrast, Islands Light, Light, Paper, or
   **sync with the operating system**.
 - Editor colour schemes: PyCharm's built-ins, Monokai, GitHub, Solarized and more; import an IntelliJ `.icls` file
-  from **Settings › Appearance**. ``Ctrl+` `` (**View › Quick Switch Scheme…**) changes the theme or colour scheme from a popup.
+  from **Settings › Appearance**. ``Ctrl+` `` (**View › Appearance › Quick Switch Scheme…**) changes the theme or colour scheme from a popup.
   See [Colour schemes](color-schemes.md) for the file format.
 - Fonts, UI scale and zoom: every size follows the UI font. Zoom the IDE with `Alt+Shift+=` / `Alt+Shift+-`.
+
+## Focus modes
+
+**View › Appearance** has **Toggle Distraction Free Mode** (tool windows, toolbars, status bar, tabs and gutter
+hidden, the text centred at the right-margin width), **Toggle Zen Mode** (the same in full screen), **Toggle
+Presentation Mode** (Zen with a large font for showing code) and **Toggle Full Screen**. Choose the same item again
+to return to your exact previous layout; modes are not kept after a restart.
+
+**Settings › Appearance & Behavior › System Settings** can show an icon in the system tray (with **Minimize to
+tray**) and system notifications: while the window is in the background you hear when a run or tests finish, a long
+task ends or the debugger pauses, and clicking the notification opens the related tool window.
+
+Inside the editor, events such as Git push, update and fetch, failures, language server crashes and package installs
+show a balloon at the bottom right and stay in **View › Tool Windows › Notifications**; the bell at the end of the
+status bar shows how many are unread. **Settings › Appearance & Behavior › Notifications** chooses **Balloon**, **No
+popup** or **Tool window only** for each group.
 
 ## Keymap
 

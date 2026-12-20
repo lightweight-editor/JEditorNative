@@ -185,7 +185,7 @@ void TerminalPanel::setContext(const QString& workingDirectory, const QProcessEn
 
 void TerminalPanel::openShell(const QString& workingDirectory, const QProcessEnvironment& environment) {
     auto* terminal = new TerminalWidget(tabs_);
-    addTerminal(terminal, nextShellTitle(tr("Local")), true);
+    addTerminal(terminal, terminal, nextShellTitle(tr("Local")), true);
     terminal->start(shell_, workingDirectory, environment);
 }
 
@@ -195,7 +195,7 @@ void TerminalPanel::newTerminalWith(const ShellChoice& shell) {
         return;
     }
     auto* terminal = new TerminalWidget(tabs_);
-    addTerminal(terminal, nextShellTitle(shell.name), true);
+    addTerminal(terminal, terminal, nextShellTitle(shell.name), true);
     terminal->start(shell.command, workingDirectory_, environment_);
 }
 
@@ -242,14 +242,18 @@ void TerminalPanel::detectShellsLater() {
 TerminalWidget* TerminalPanel::openCommand(const QStringList& command, const QString& workingDirectory,
                                            const QProcessEnvironment& environment, const QString& title) {
     auto* terminal = new TerminalWidget(tabs_);
-    addTerminal(terminal, title, false);
+    addTerminal(terminal, terminal, title, false);
     terminal->start(command, workingDirectory, environment);
     return terminal;
 }
 
+void TerminalPanel::addCommandPage(QWidget* page, TerminalWidget* terminal, const QString& title) {
+    addTerminal(page, terminal, title, false);
+}
+
 void TerminalPanel::showTerminal(TerminalWidget* terminal) {
-    if (tabs_->indexOf(terminal) >= 0) {
-        tabs_->setCurrentWidget(terminal);
+    if (const int index = pageIndex(terminal); index >= 0) {
+        tabs_->setCurrentIndex(index);
     }
 }
 
@@ -268,7 +272,23 @@ void TerminalPanel::focusTerminal() {
 }
 
 TerminalWidget* TerminalPanel::currentTerminal() const {
-    return qobject_cast<TerminalWidget*>(tabs_->currentWidget());
+    return terminalIn(tabs_->currentWidget());
+}
+
+TerminalWidget* TerminalPanel::terminalIn(QWidget* page) {
+    if (auto* terminal = qobject_cast<TerminalWidget*>(page)) {
+        return terminal;
+    }
+    return page != nullptr ? page->findChild<TerminalWidget*>() : nullptr;
+}
+
+int TerminalPanel::pageIndex(const TerminalWidget* terminal) const {
+    for (int index = 0; terminal != nullptr && index < tabs_->count(); ++index) {
+        if (terminalIn(tabs_->widget(index)) == terminal) {
+            return index;
+        }
+    }
+    return -1;
 }
 
 QString TerminalPanel::nextShellTitle(const QString& base) const {
@@ -288,20 +308,20 @@ QString TerminalPanel::nextShellTitle(const QString& base) const {
     }
 }
 
-void TerminalPanel::addTerminal(TerminalWidget* terminal, const QString& title, bool closeOnExit) {
+void TerminalPanel::addTerminal(QWidget* page, TerminalWidget* terminal, const QString& title, bool closeOnExit) {
     terminal->setProperty(kCloseOnExitProperty, closeOnExit);
-    const int index = tabs_->addTab(terminal, title);
+    const int index = tabs_->addTab(page, title);
     tabs_->setCurrentIndex(index);
     updateEmptyState();
     connect(terminal, &TerminalWidget::locationActivated, this, &TerminalPanel::locationActivated);
     connect(terminal, &TerminalWidget::titleChanged, this, [this, terminal](const QString& text) {
-        tabs_->setTabToolTip(tabs_->indexOf(terminal), text);
+        tabs_->setTabToolTip(pageIndex(terminal), text);
     });
     connect(terminal, &TerminalWidget::finished, this, [this, terminal](int exitCode) {
         // 殼層結束（例如打了 exit）就關掉分頁；指令分頁留著讓人看結果或錯誤
         // A shell that exits (say, after `exit`) closes its tab; a command tab stays so its result
         // or error can be read.
-        const int at = tabs_->indexOf(terminal);
+        const int at = pageIndex(terminal);
         if (at >= 0 && terminal->property(kCloseOnExitProperty).toBool() && exitCode == 0) {
             closeTerminal(at);
         }

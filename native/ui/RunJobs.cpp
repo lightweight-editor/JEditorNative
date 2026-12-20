@@ -86,6 +86,11 @@ QObject* discoverRunConfigs(QObject* owner, FileIndex* index, const QString& roo
              [root](const std::atomic_bool& cancel) { return importPyCharmRunConfigs(root, &cancel); }, std::move(ready));
 }
 
+QObject* detectFrameworks(QObject* owner, FileIndex* index, const QString& root, std::function<void(FrameworkScan)> ready) {
+    return startJob(owner, index, QObject::tr("Looking for Django, Flask and FastAPI…"),
+                    [root](const std::atomic_bool& cancel) { return detectWebFrameworks(root, &cancel); }, std::move(ready));
+}
+
 void prepareRun(QObject* owner, FileIndex* index, RunPreparation request, std::function<void(PreparedRun)> ready) {
     const auto title = QObject::tr("Preparing %1…").arg(request.config.name);
     startJob(owner, index, title,

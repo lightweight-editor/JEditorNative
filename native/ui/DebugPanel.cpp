@@ -1,6 +1,10 @@
 #include "ui/DebugPanel.h"
 
+#include "core/DataView.h"
 #include "core/FileIndex.h"
+#include "core/InlineDebugValues.h"
+#include "core/Settings.h"
+#include "ui/DataViewPanel.h"
 #include "ui/Theme.h"
 #include "ui/UiMetrics.h"
 
@@ -18,9 +22,11 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QTabWidget>
 #include <QToolBar>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 
@@ -74,6 +80,7 @@ DebugPanel::DebugPanel(DebugSession* session, QWidget* parent, FileIndex* files)
     auto* controls = new QHBoxLayout;
     controls->setContentsMargins(toolBarMargins());
     controls->addWidget(toolbar_, 1);
+    controls->addWidget(createSettingsButton());
     controls->addWidget(status_);
     tabs_->setDocumentMode(true);
     tabs_->addTab(createDebuggerTab(), tr("Debugger"));
@@ -170,6 +177,43 @@ QWidget* DebugPanel::createDebuggerTab() {
     return splitter;
 }
 
+// PyCharm 除錯工具視窗的設定選單 / The settings menu of PyCharm's Debug tool window.
+QWidget* DebugPanel::createSettingsButton() {
+    auto* button = new QToolButton(this);
+    button->setObjectName("debugSettings");
+    button->setText(tr("Settings"));
+    button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    button->setPopupMode(QToolButton::InstantPopup);
+    button->setAutoRaise(true);
+    auto* menu = new QMenu(button);
+    showValuesInline_ = menu->addAction(tr("Show Values Inline"));
+    showValuesInline_->setObjectName("showValuesInline");
+    showValuesInline_->setCheckable(true);
+    showValuesInline_->setChecked(openSettings()->value(inline_debug::kShowValuesInlineKey, true).toBool());
+    connect(showValuesInline_, &QAction::toggled, this, [this](bool on) {
+        openSettings()->setValue(inline_debug::kShowValuesInlineKey, on);
+        emit showValuesInlineChanged(on);
+    });
+    // 設定對話框也能改這個值，打開選單前先同步 / The Settings dialog can change it too, so sync before showing.
+    connect(menu, &QMenu::aboutToShow, this, &DebugPanel::reloadSettings);
+    button->setMenu(menu);
+    return button;
+}
+
+bool DebugPanel::showValuesInline() const {
+    return showValuesInline_->isChecked();
+}
+
+void DebugPanel::reloadSettings() {
+    // 只同步勾選狀態，不寫回設定 / Only sync the check mark; nothing is written back.
+    const bool on = openSettings()->value(inline_debug::kShowValuesInlineKey, true).toBool();
+    if (on != showValuesInline_->isChecked()) {
+        const QSignalBlocker blocker(showValuesInline_);
+        showValuesInline_->setChecked(on);
+        emit showValuesInlineChanged(on);
+    }
+}
+
 QWidget* DebugPanel::createConsoleTab() {
     auto* page = new QWidget(this);
     auto* layout = new QVBoxLayout(page);
@@ -262,10 +306,44 @@ void DebugPanel::showVariableMenu(const QPoint& position) {
     auto* set = menu->addAction(tr("Set Value…") + QStringLiteral("\tF2"), this, [this, index] { setVariableValue(index); });
     set->setEnabled(!index.data(kReadOnlyRole).toBool());
     menu->addAction(tr("Add to Watches"), this, [this, index] { addWatch(index.data(kExpressionRole).toString()); });
+    const QString dataView = DataViewPanel::actionText(index.sibling(index.row(), kTypeColumn).data().toString(),
+                                                       index.sibling(index.row(), kValueColumn).data().toString());
+    if (!dataView.isEmpty() && session_->isPaused() && !session_->isJavaScript()) {
+        menu->addAction(dataView, this, [this, index] {
+            if (index.isValid()) {
+                openDataView(index.data(kExpressionRole).toString(), index.data().toString());
+            }
+        });
+    }
     auto* jump = menu->addAction(tr("Jump to Type Source") + QStringLiteral("\tShift+F4"), this,
                                  [this, index] { jumpToTypeSource(index); });
     jump->setEnabled(!index.sibling(index.row(), kTypeColumn).data().toString().isEmpty());
     menu->popup(variables_->viewport()->mapToGlobal(position));
+}
+
+void DebugPanel::openDataView(const QString& expression, const QString& title) {
+    const QPointer<DebugSession> session(session_);
+    DataViewPage::Source source;
+    source.title = title;
+    source.owner = this;
+    source.columnLimit = data_view::kDebuggerColumns;
+    source.maxChars = data_view::kDebuggerChars;
+    // 每頁都在目前的框架裡求值一次，什麼都不留在除錯對象裡 / Every page is one evaluation in the current frame,
+    // leaving nothing behind in the debuggee.
+    source.fetch = [session, expression](const DataRequest& request, QObject* context, DataViewPage::Handler handler) {
+        if (session == nullptr || !session->isPaused()) {
+            handler(dataErrorWindow(tr("The data can be viewed only while the debugger is paused")));
+            return;
+        }
+        session->evaluate(debuggerDataExpression(expression, request), context, [handler](bool ok, const QString& result) {
+            const std::optional<DataWindow> window = ok ? parseDebuggerDataResult(result) : std::nullopt;
+            handler(window ? *window : dataErrorWindow(ok ? tr("The debugger returned an unexpected result") : result));
+        });
+    };
+    DataViewPage* view = DataViewPanel::forWindow(this)->open(source);
+    // 每次停下來（逐步執行、換框架）都重新載入，和 PyCharm 一樣 / Reload at every stop (a step, another frame), as
+    // PyCharm does.
+    view->addSourceConnection(connect(session_, &DebugSession::scopesChanged, view, &DataViewPage::reload));
 }
 
 void DebugPanel::setVariableValue(const QPersistentModelIndex& index) {
@@ -408,6 +486,10 @@ void DebugPanel::onItemExpanded(QTreeWidgetItem* item) {
     session_->fetchVariables(reference, this, [this, index](const QList<DebugVariable>& variables) {
         if (index.isValid()) {
             addVariables(variables_->itemFromIndex(index), variables);
+            // 樹清掉時索引就失效，所以這份一定屬於目前的框架 / The index dies with the tree, so these are the current frame's.
+            if (!index.parent().isValid() && index.row() == 0) {
+                emit localsLoaded(variables);
+            }
         }
     });
 }

@@ -25,6 +25,9 @@ struct CodeActionEntry {
     /// 來自檢查伺服器（ruff）而不是主要伺服器；套用時要送回同一個伺服器
     /// Offered by the linter (ruff) rather than the primary server; applying it goes back to the same server.
     bool fromLinter = false;
+    /// 提出它的附加伺服器（見 ExtraServerSpec::id）；主要伺服器的為空 / The additional server that offered it
+    /// (see ExtraServerSpec::id); empty for the primary server's.
+    QString serverId;
 };
 
 /// 解析 codeAction 結果（Command 或 CodeAction 的陣列）；停用的略過，偏好的排最前面。

@@ -1,12 +1,12 @@
 #pragma once
 
 #include "core/LanguageRegistry.h"
+#include "core/StopToken.h"
 #include "syntax/EmbeddedCode.h"
 #include "syntax/HighlightQuery.h"
 
 #include <memory>
 #include <optional>
-#include <stop_token>
 
 struct TSNode;
 
@@ -23,7 +23,7 @@ public:
     explicit EmbeddedLanguages(const QList<LanguageDefinition>& languages) : languages_(languages) {}
 
     QString fenceLanguage(QStringView info) const;
-    QList<HighlightSpan> highlight(const QString& language, const QString& text, int limit, std::stop_token stop = {});
+    QList<HighlightSpan> highlight(const QString& language, const QString& text, int limit, StopToken stop = {});
 
 private:
     std::shared_ptr<const HighlightRules> rules(const QString& language);

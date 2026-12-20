@@ -8,10 +8,11 @@ layer packaged with Nuitka.
     python exe/build_nuitka.py [--cmake <cmake>] [--skip-native]
 
 需要 Qt 的路徑在環境變數 JEDITOR_QT_DIR（CMakePresets.json 讀它）。Windows 用 windows 預設組態，
-Linux（x64 與 Raspberry Pi 等 ARM64）用 linux 預設組態，Linux 上的 Nuitka 還需要 patchelf。
+Linux（x64 與 Raspberry Pi 等 ARM64）用 linux 預設組態，Linux 上的 Nuitka 還需要 patchelf。macOS（Apple 晶片）
+用 macos 預設組態，產生 dist/JEditor Native.app。
 Qt's location must be in the JEDITOR_QT_DIR environment variable, which CMakePresets.json reads. Windows uses the
 windows preset and Linux (x64, and ARM64 such as a Raspberry Pi) the linux preset; Nuitka on Linux also needs
-patchelf.
+patchelf. macOS (Apple silicon) uses the macos preset and produces dist/JEditor Native.app.
 """
 from __future__ import annotations
 
@@ -36,9 +37,22 @@ OUTPUT_DIR = REPO_ROOT / "dist"
 DIST_DIR = OUTPUT_DIR / "launcher.dist"
 EXECUTABLE_NAME = "JEditorNative"
 IS_WINDOWS = sys.platform == "win32"
+IS_MACOS = sys.platform == "darwin"
 # 執行檔的副檔名：只有 Windows 有 / The executable suffix: Windows only.
 EXE_SUFFIX = ".exe" if IS_WINDOWS else ""
 HELPERS = ("JEditorDocs", "JEditorMcp", "JEditorShare")
+
+# macOS 上產生的是 .app；Nuitka 的 standalone 資料夾就是裡面的 Contents/MacOS
+# On macOS the result is an .app; Nuitka's standalone folder is its Contents/MacOS.
+APP_NAME = "JEditor Native"
+APP_BUNDLE = OUTPUT_DIR / f"{APP_NAME}.app"
+BUNDLE_ID = "io.github.lightweight-editor.jeditor-native"
+# Qt 6.10 支援的最低版本，和 CMakePresets.json 的 CMAKE_OSX_DEPLOYMENT_TARGET 相同
+# The oldest version Qt 6.10 supports, the same as CMAKE_OSX_DEPLOYMENT_TARGET in CMakePresets.json.
+MACOS_MIN_VERSION = "15.0"
+MACOS_ICON = REPO_ROOT / "build-macos" / "JEditorNative.icns"
+if IS_MACOS:
+    DIST_DIR = APP_BUNDLE / "Contents" / "MacOS"
 
 TY_VERSION = "1.5.0"
 _PYPI = "https://files.pythonhosted.org/packages"
@@ -57,6 +71,10 @@ _TY_WHEELS = {
         f"ty-{TY_VERSION}-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
         f"{_PYPI}/9f/00/71f2e242fb4194037a6f196e9289d9436fcf7b3161af9769eb1999db7e64",
         "6e73da1399c70f802c717f1bc2983e5dc86118f80dc63653788a450c166d45b7"),
+    ("darwin", "aarch64"): (
+        f"ty-{TY_VERSION}-py3-none-macosx_11_0_arm64.whl",
+        f"{_PYPI}/b2/19/b6681ee5642d6ac2b3b40cc7599c14cd518238b14b7d94d67d8e1ab1f3ff",
+        "ad9f3530a051f37eae87a95abb52fb41d0ebc664c8dfed5e2b151da626423168"),
 }
 _MACHINE_ALIASES = {"amd64": "x86_64", "x64": "x86_64", "arm64": "aarch64"}
 
@@ -115,14 +133,16 @@ def project_version() -> str:
     return match.group(1) if match else "0.0.0"
 
 
-def nuitka_command(python: str, windows: bool = IS_WINDOWS) -> list[str]:
+def nuitka_command(python: str, windows: bool = IS_WINDOWS, macos: bool = IS_MACOS) -> list[str]:
     """
-    Nuitka 的指令；C++ 模組與 Qt 的共享函式庫由 Nuitka 依相依關係帶進來
-    The Nuitka command; the C++ module and Qt's shared libraries come in through Nuitka's dependency scan.
+    Nuitka 的指令；C++ 模組與 Qt 的共享函式庫由 Nuitka 依相依關係帶進來（macOS 例外，見 _macos_options）
+    The Nuitka command; the C++ module and Qt's shared libraries come in through Nuitka's dependency scan (except on
+    macOS, see _macos_options).
 
     :param python: 執行 Nuitka 的直譯器 / the interpreter that runs Nuitka
     :param windows: 為真時加上 Windows 才有的圖示、版本資訊與無主控台模式 / add the Windows-only icon, version
                     information and console-less mode when true
+    :param macos: 為真時建出 .app / build an .app when true
     :return: 指令的參數清單 / the command as an argument list
     """
     return [
@@ -132,6 +152,7 @@ def nuitka_command(python: str, windows: bool = IS_WINDOWS) -> list[str]:
         f"--output-dir={OUTPUT_DIR}",
         f"--output-filename={EXECUTABLE_NAME}",
         *(_windows_options() if windows else []),
+        *(_macos_options() if macos else []),
         "--include-package=jeditor_native",
         # 啟動層只用標準函式庫；擋掉不必要的模組讓執行檔更小
         # The launch layer uses only the standard library; keep the rest out to stay small.
@@ -158,6 +179,161 @@ def _windows_options() -> list[str]:
         f"--file-version={project_version()}",
         "--windows-console-mode=disable",
     ]
+
+
+def _macos_options() -> list[str]:
+    """
+    只有 macOS 的 Nuitka 選項：.app 的名稱、識別碼、版本與圖示。C++ 模組不交給 Nuitka 處理：Nuitka 會把它依賴的
+    Qt framework 改寫到別的路徑，外掛卻從 @loader_path/../../lib 載入，同一個 Qt 會載入兩份；模組與 Qt 改在
+    Nuitka 之後照開發時的版面放進 .app（copy_core_module、copy_qt_frameworks）
+    The macOS-only Nuitka options: the .app's name, identifier, version and icon. The C++ module is kept away from
+    Nuitka: it would rewrite the module's Qt frameworks to other paths while the plugins load Qt from
+    @loader_path/../../lib, loading Qt twice; the module and Qt go into the .app after Nuitka in the development
+    layout instead (copy_core_module, copy_qt_frameworks).
+
+    :return: 選項清單 / the options
+    """
+    return [
+        "--macos-create-app-bundle",
+        f"--output-folder-name={APP_NAME}",
+        f"--macos-app-name={APP_NAME}",
+        f"--macos-signed-app-name={BUNDLE_ID}",
+        f"--macos-app-version={project_version()}",
+        f"--macos-app-macos-min-version={MACOS_MIN_VERSION}",
+        "--macos-app-mode=gui",
+        f"--macos-app-icon={MACOS_ICON}",
+        "--nofollow-import-to=jeditor_native._core",
+    ]
+
+
+def macos_iconset_entries(source_pixels: int = 256) -> list[tuple[str, int]]:
+    """
+    .iconset 裡的檔名與像素，只取不必放大原圖的尺寸
+    The file names and pixel sizes inside an .iconset, only those that do not enlarge the source image.
+
+    :param source_pixels: 原圖的邊長 / the source image's side
+    :return: (檔名, 邊長) 的清單 / (file name, side) pairs
+    """
+    entries = []
+    for points in (16, 32, 128, 256, 512):
+        for scale, suffix in ((1, ""), (2, "@2x")):
+            if points * scale <= source_pixels:
+                entries.append((f"icon_{points}x{points}{suffix}.png", points * scale))
+    return entries
+
+
+def make_macos_icon(target: Path = MACOS_ICON) -> Path:
+    """
+    用 macOS 內建的 sips 與 iconutil 從 PNG 做出 .icns（Nuitka 自己轉換要另外裝 imageio）
+    Make the .icns from the PNG with macOS's own sips and iconutil (Nuitka's own conversion needs imageio).
+
+    :param target: 輸出的 .icns / the .icns to write
+    :return: target
+    """
+    source = REPO_ROOT / "exe" / "JEditorNative.png"
+    with tempfile.TemporaryDirectory(prefix="jeditor-icon-") as folder:
+        iconset = Path(folder) / "JEditorNative.iconset"
+        iconset.mkdir()
+        for name, pixels in macos_iconset_entries():
+            subprocess.run(["/usr/bin/sips", "-z", str(pixels), str(pixels), str(source), "--out", str(iconset / name)],
+                           check=True, capture_output=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["/usr/bin/iconutil", "-c", "icns", str(iconset), "-o", str(target)], check=True)
+    return target
+
+
+def collect_app_bundle() -> None:
+    """
+    確認 Nuitka 建出的 .app 叫做 APP_BUNDLE；舊版 Nuitka 不認得 --output-folder-name 時改名
+    Make sure the .app Nuitka built is APP_BUNDLE, renaming it when an older Nuitka ignored --output-folder-name.
+
+    :raises FileNotFoundError: 沒有 .app 時 / when there is no .app
+    """
+    if APP_BUNDLE.is_dir():
+        return
+    bundles = sorted(OUTPUT_DIR.glob("*.app"), key=lambda bundle: bundle.stat().st_mtime)
+    if not bundles:
+        raise FileNotFoundError(f"Nuitka built no .app in {OUTPUT_DIR}")
+    bundles[-1].rename(APP_BUNDLE)
+
+
+def copy_core_module() -> None:
+    """
+    macOS 上 C++ 模組不經過 Nuitka（見 _macos_options），原樣放進 .app 的 jeditor_native 資料夾，由 Python 的
+    匯入機制載入；它的 rpath（@loader_path/lib）在安裝時已經設好
+    On macOS the C++ module bypasses Nuitka (see _macos_options) and goes unchanged into the .app's jeditor_native
+    folder, where Python's import system loads it; its rpath (@loader_path/lib) was set by the install.
+
+    :raises FileNotFoundError: 套件裡沒有模組時 / when the package has no module
+    """
+    modules = sorted(PACKAGE_DIR.glob("_core*.so"))
+    if not modules:
+        raise FileNotFoundError(f"No _core module in {PACKAGE_DIR}; run the native build first")
+    target = DIST_DIR / "jeditor_native"
+    target.mkdir(parents=True, exist_ok=True)
+    for module in modules:
+        shutil.copy2(module, target / module.name)
+
+
+def _replace_with_link(link: Path, target: Path) -> None:
+    """
+    把 link 換成指向 target 的相對符號連結 / Replace link with a relative symbolic link to target.
+
+    :param link: 連結的位置 / where the link goes
+    :param target: 連結指向的相對路徑 / the relative path it points to
+    """
+    if link.is_symlink() or link.is_file():
+        link.unlink()
+    elif link.is_dir():
+        shutil.rmtree(link)
+    link.symlink_to(target, target_is_directory=True)
+
+
+def copy_qt_frameworks() -> None:
+    """
+    macOS 上把套件 lib/ 裡的 Qt framework 放到 .app 標準的 Contents/Frameworks（codesign 只認得那裡的
+    framework），jeditor_native/lib 與最上層的 lib 是指向它的相對連結：模組的 @loader_path/lib、外掛的
+    @loader_path/../../lib 與輔助程式的 @loader_path/lib 都和開發時的版面一樣解析得到
+    On macOS, put the Qt frameworks of the package's lib/ into the .app's standard Contents/Frameworks (the only
+    place codesign accepts frameworks); jeditor_native/lib and the top-level lib are relative links to it, so the
+    module's @loader_path/lib, the plugins' @loader_path/../../lib and the helpers' @loader_path/lib resolve as in
+    the development layout.
+
+    :raises FileNotFoundError: 套件裡沒有 lib/ 時（以 Homebrew 的 Qt 建置）/ when the package has no lib/ (built on
+                               Homebrew's Qt)
+    """
+    source = PACKAGE_DIR / "lib"
+    if not source.is_dir():
+        raise FileNotFoundError(f"{source} is missing; configure with -DJEDITOR_BUNDLE_QT=ON and install again")
+    frameworks = DIST_DIR.parent / "Frameworks"
+    frameworks.mkdir(parents=True, exist_ok=True)
+    for item in source.iterdir():
+        target = frameworks / item.name
+        if target.is_symlink() or target.is_file():
+            target.unlink()
+        elif target.is_dir():
+            shutil.rmtree(target)
+        if item.is_dir() and not item.is_symlink():
+            shutil.copytree(item, target, symlinks=True)
+        else:
+            shutil.copy2(item, target, follow_symlinks=False)
+    (DIST_DIR / "jeditor_native").mkdir(parents=True, exist_ok=True)
+    _replace_with_link(DIST_DIR / "jeditor_native" / "lib", Path("..") / ".." / "Frameworks")
+    _replace_with_link(DIST_DIR / "lib", Path("jeditor_native") / "lib")
+
+
+def sign_app_bundle() -> None:
+    """
+    Nuitka 簽好章之後又放進了模組、Qt 與輔助程式，以 ad-hoc 簽章重新封存整個 .app。失敗只提醒：每個檔案本身都已簽章，
+    程式照樣能執行，只是 codesign --verify 會回報有改動
+    Nuitka signed the .app before the module, Qt and the helpers went in, so the whole .app is sealed again with an
+    ad-hoc signature. A failure is only reported: every file is signed on its own, so the program still runs, but
+    codesign --verify reports the changes.
+    """
+    result = subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(APP_BUNDLE)], capture_output=True,
+                            text=True, check=False)
+    if result.returncode != 0:
+        _logger.warning("Could not seal %s again: %s", APP_BUNDLE, result.stderr.strip())
 
 
 def copy_qt_plugins() -> None:
@@ -197,6 +373,33 @@ def copy_qt_libraries() -> None:
     elif link.is_dir():
         shutil.rmtree(link)
     link.symlink_to(Path("jeditor_native") / "lib", target_is_directory=True)
+
+
+# Linux 套件裡的桌面整合檔：(來源, dist 裡的檔名, 是否可執行) / The Linux package's desktop-integration files:
+# (source, name in dist, executable).
+LINUX_DESKTOP_FILES = (
+    (Path("exe") / "jeditor-native.desktop", "jeditor-native.desktop", False),
+    (Path("exe") / "JEditorNative.png", "jeditor-native.png", False),
+    (Path("exe") / "linux" / "install.sh", "install.sh", True),
+    (Path("exe") / "linux" / "uninstall.sh", "uninstall.sh", True),
+)
+
+
+def copy_linux_desktop_files() -> None:
+    """
+    Linux 套件放進桌面項目、圖示與 install.sh／uninstall.sh，讓使用者不用 root 就能裝進應用程式選單。
+    文字檔一律改成 LF：在 Windows 取出的檔案可能是 CRLF，sh 與桌面項目都不接受
+    Put the desktop entry, the icon and install.sh / uninstall.sh into the Linux package, so a user can add it to
+    the application menu without root. Text files are written with LF: a Windows checkout may have CRLF, which
+    neither sh nor a desktop entry accepts.
+    """
+    for source, name, executable in LINUX_DESKTOP_FILES:
+        data = (REPO_ROOT / source).read_bytes()
+        if source.suffix != ".png":
+            data = data.replace(b"\r\n", b"\n")
+        target = DIST_DIR / name
+        target.write_bytes(data)
+        target.chmod(0o755 if executable else 0o644)
 
 
 def copy_stable_abi_dll() -> None:
@@ -270,7 +473,7 @@ def check_executable(seconds: int = 15) -> None:
     environment.pop("QT_QPA_PLATFORM", None)
     environment["JEDITOR_EXIT_AFTER_MS"] = str(seconds * 1000)
     environment["PATH"] = isolated_path()
-    for name in ("PYTHONPATH", "LD_LIBRARY_PATH", "QT_PLUGIN_PATH"):
+    for name in ("PYTHONPATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "DYLD_FRAMEWORK_PATH", "QT_PLUGIN_PATH"):
         environment.pop(name, None)
     # 用暫存的設定資料夾：檢查時開專案會寫入最近專案等設定，不能動到使用者的設定檔
     # A temporary settings folder: opening the project writes recent projects and other settings,
@@ -284,17 +487,21 @@ def check_executable(seconds: int = 15) -> None:
     _logger.info("The executable started and exited cleanly")
 
 
-def native_steps(windows: bool = IS_WINDOWS) -> list[list[str]]:
+def native_steps(windows: bool = IS_WINDOWS, macos: bool = IS_MACOS) -> list[list[str]]:
     """
     建置並安裝 C++ 模組的 cmake 步驟（CMakePresets.json 的預設組態）
     The cmake steps that build and install the C++ module (the presets in CMakePresets.json).
 
-    :param windows: 為真時用 Windows 的預設組態，否則用 Linux 的 / the Windows presets when true, else the Linux ones
+    :param windows: 為真時用 Windows 的預設組態 / the Windows presets when true
+    :param macos: 為真時用 macOS 的預設組態；兩者皆假時用 Linux 的 / the macOS presets when true; the Linux ones when
+                  both are false
     :return: 每一步的 cmake 參數 / the cmake arguments of each step
     """
     if windows:
         return [["--preset", "windows"], ["--build", "--preset", "release"],
                 ["--install", "build", "--config", "Release"]]
+    if macos:
+        return [["--preset", "macos"], ["--build", "--preset", "macos"], ["--install", "build-macos"]]
     return [["--preset", "linux"], ["--build", "--preset", "linux"], ["--install", "build-linux"]]
 
 
@@ -325,12 +532,20 @@ def build(cmake: str, skip_native: bool) -> None:
             subprocess.run([cmake, *step], cwd=REPO_ROOT, check=True)
     environment = dict(os.environ)
     environment["PYTHONPATH"] = os.pathsep.join(filter(None, [str(REPO_ROOT / "src"), environment.get("PYTHONPATH")]))
+    if IS_MACOS:
+        make_macos_icon()
     subprocess.run(nuitka_command(sys.executable), cwd=REPO_ROOT, env=environment, check=True)
+    if IS_MACOS:
+        collect_app_bundle()
+        copy_core_module()
     copy_qt_plugins()
     if IS_WINDOWS:
         copy_stable_abi_dll()
+    elif IS_MACOS:
+        copy_qt_frameworks()
     else:
         copy_qt_libraries()
+        copy_linux_desktop_files()
     copy_python_server()
     for name in package_files():
         shutil.copy2(PACKAGE_DIR / name, DIST_DIR)
@@ -341,7 +556,9 @@ def build(cmake: str, skip_native: bool) -> None:
         if source.is_dir():
             shutil.rmtree(DIST_DIR / folder, ignore_errors=True)
             shutil.copytree(source, DIST_DIR / folder, symlinks=True)
-    _logger.info("Built %s", DIST_DIR / f"{EXECUTABLE_NAME}{EXE_SUFFIX}")
+    if IS_MACOS:
+        sign_app_bundle()
+    _logger.info("Built %s", APP_BUNDLE if IS_MACOS else DIST_DIR / f"{EXECUTABLE_NAME}{EXE_SUFFIX}")
     check_executable()
 
 

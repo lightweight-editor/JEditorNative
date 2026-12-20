@@ -279,25 +279,10 @@ void MainWindow::showTabMenu(const QPoint& position) {
     if (editor == nullptr) {
         return;
     }
-    const QList<CodeEditor*> all = editors();
-    QList<CodeEditor*> others = all;
-    others.removeAll(editor);
-    const QList<CodeEditor*> right = all.mid(index + 1);
-    QList<CodeEditor*> unmodified;
-    for (CodeEditor* candidate : all) {
-        if (!candidate->document()->isModified()) {
-            unmodified.append(candidate);
-        }
-    }
-    const auto closeAll = [this](const QList<CodeEditor*>& list) {
-        requestCloseTabs(list);
-    };
     QMenu menu(this);
-    menu.addAction(tr("Close"), this, [this, editor] { closeTab(tabs_->indexOf(MarkdownPane::pageFor(editor))); });
-    menu.addAction(tr("Close Other Tabs"), this, [closeAll, others] { closeAll(others); });
-    menu.addAction(tr("Close All Tabs"), this, [closeAll, all] { closeAll(all); });
-    menu.addAction(tr("Close Tabs to the Right"), this, [closeAll, right] { closeAll(right); });
-    menu.addAction(tr("Close Unmodified Tabs"), this, [closeAll, unmodified] { closeAll(unmodified); });
+    addTabCloseActions(menu, editor);
+    menu.addSeparator();
+    addTabPinActions(menu, editor);
     menu.addSeparator();
     menu.addAction(tr("Copy Path/Reference…"), this, [this, editor] { copyPathPopup(editor->filePath()); });
     menu.addAction(tr("Select in Project"), this, [this, editor] {
@@ -320,6 +305,8 @@ void MainWindow::closeTabs(const QList<CodeEditor*>& toClose) {
         if (!editor->filePath().isEmpty()) {
             fileWatcher_->removePath(editor->filePath());
         }
+        // 供 Reopen Closed Tab 重開，連游標一起 / Kept for Reopen Closed Tab, caret included.
+        rememberClosedTab(editor);
         tabActivation_.remove(editor);
         if (lastEditor_ == editor) {
             history_.record(lastPlace_);
@@ -333,6 +320,7 @@ void MainWindow::closeTabs(const QList<CodeEditor*>& toClose) {
 void MainWindow::enforceTabLimit() {
     // 像 PyCharm 預設最多 10 個分頁：超過時關掉最久沒用、沒有未存修改的那個
     // Like PyCharm's default of 10 tabs: past the limit, close the least recently used unmodified one.
+    // 釘選的分頁永遠不會被擠掉 / A pinned tab is never evicted.
     const int limit = openSettings()->value(QLatin1StringView(kTabLimitKey), kDefaultTabLimit).toInt();
     if (limit <= 0) {
         return;
@@ -340,7 +328,7 @@ void MainWindow::enforceTabLimit() {
     while (editors().size() > limit) {
         CodeEditor* oldest = nullptr;
         for (CodeEditor* editor : editors()) {
-            if (editor == currentEditor() || editor->isSaving() || editor->document()->isModified()) {
+            if (editor == currentEditor() || isPinned(editor) || editor->isSaving() || editor->document()->isModified()) {
                 continue;
             }
             if (oldest == nullptr || tabActivation_.value(editor) < tabActivation_.value(oldest)) {

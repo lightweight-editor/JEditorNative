@@ -7,6 +7,7 @@ namespace je {
 class CodeEditor;
 class EditorLsp;
 class FileIndex;
+struct PytestFixture;
 
 /// 只分享編輯器鏡像中的字串，不把元件傳往背景。
 /// Share text from document mirrors without passing widgets to workers.
@@ -27,6 +28,10 @@ signals:
 
 private:
     void requestUsages(CodeEditor* editor, EditorLsp* lsp, bool declarations, UsageRequest::Scope scope);
+    /// pytest fixture：語言伺服器的參照加上用到它的測試參數 / A pytest fixture: the server's references plus the test
+    /// parameters that use it.
+    void requestFixtureUsages(const PytestFixture& fixture, CodeEditor* editor, EditorLsp* lsp, bool declarations,
+                              const QString& title, UsageRequest::Scope scope, const std::function<bool()>& current);
     void load(const QString& title, UsageRequest request, std::function<bool()> current = {});
     bool configureSearch();
 

@@ -1,9 +1,11 @@
 #include "ui/GitLogPanel.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/GitRepository.h"
 #include "core/GitHistory.h"
 #include "core/GitCommit.h"
 #include "ui/GitExtras.h"
+#include "ui/GitRebaseFlow.h"
 #include "ui/Theme.h"
 #include "ui/UiMetrics.h"
 
@@ -31,6 +33,8 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace je {
 
@@ -65,6 +69,33 @@ QColor laneColour(int lane) {
     static const QColor colours[] = {QColor(0x54, 0x8a, 0xf7), QColor(0x5f, 0xb8, 0x65), QColor(0xe0, 0xa9, 0x56),
                                      QColor(0xc7, 0x7d, 0xbb), QColor(0x2a, 0xac, 0xb8), QColor(0xf7, 0x54, 0x64)};
     return colours[static_cast<std::size_t>(lane) % std::size(colours)];
+}
+
+// 選取的提交，依清單順序（新的在前）/ The selected commits in list order, newest first.
+QStringList selectedHashes(const QTreeWidget* list) {
+    QList<QPair<int, QString>> rows;
+    for (QTreeWidgetItem* item : list->selectedItems()) {
+        rows.append({list->indexOfTopLevelItem(item), item->data(kSubjectColumn, kHashRole).toString()});
+    }
+    std::sort(rows.begin(), rows.end());
+    QStringList hashes;
+    for (const auto& row : rows) {
+        hashes.append(row.second);
+    }
+    return hashes;
+}
+
+// PyCharm 的互動式變基捷徑：從某個提交開始，或把選取的提交 squash、drop
+// PyCharm's interactive rebase shortcuts: start from a commit, or squash or drop the selected commits.
+void addRebaseActions(QMenu& menu, GitRebaseFlow* rebase, const QString& hash, const QStringList& selection) {
+    menu.addSeparator();
+    menu.addAction(GitLogPanel::tr("Interactively Rebase from Here…"), rebase,
+                   [rebase, hash] { rebase->rebaseCommits({hash}, RebaseAction::Pick); });
+    const QStringList chosen = selection.contains(hash) ? selection : QStringList{hash};
+    auto* squash = menu.addAction(GitLogPanel::tr("Squash Commits…"), rebase,
+                                  [rebase, chosen] { rebase->rebaseCommits(chosen, RebaseAction::Squash); });
+    squash->setEnabled(chosen.size() > 1);
+    menu.addAction(GitLogPanel::tr("Drop Commits"), rebase, [rebase, chosen] { rebase->rebaseCommits(chosen, RebaseAction::Drop); });
 }
 
 /// 第一欄：先畫分支線與提交點，再畫標籤與提交訊息 / The first column: lanes and the node, then refs and the subject.
@@ -184,6 +215,9 @@ void GitLogPanel::buildUi() {
     list_->setHeaderLabels({tr("Subject"), tr("Author"), tr("Date"), tr("Hash")});
     list_->setRootIsDecorated(false);
     list_->setUniformRowHeights(true);
+    // 可多選，Squash Commits… 與 Drop Commits 才能作用在幾個提交上
+    // Several rows can be selected, so Squash Commits… and Drop Commits can act on several commits.
+    list_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     list_->setItemDelegate(new GraphDelegate(this, list_));
     list_->header()->setSectionResizeMode(kSubjectColumn, QHeaderView::Stretch);
     list_->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -217,6 +251,7 @@ void GitLogPanel::buildUi() {
             loadPage();
         }
     });
+    activateOnReturn(files_);
     connect(files_, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
         const QString hash = hashAt(list_->currentItem());
         if (!hash.isEmpty()) {
@@ -442,6 +477,13 @@ bool GitLogPanel::eventFilter(QObject* watched, QEvent* event) {
 
 void GitLogPanel::rewordCommit(const QString& hash) {
     const auto expected = repository_->checkpoint();
+    // 較早的提交以互動式變基改訊息 / An earlier commit is reworded through an interactive rebase.
+    if (hash != expected.head && expected.operation == GitOperation::None) {
+        if (auto* rebase = GitRebaseFlow::find(repository_)) {
+            rebase->rewordCommit(hash);
+            return;
+        }
+    }
     if (hash != expected.head || expected.operation != GitOperation::None) {
         emit message(tr("Only the current HEAD commit can be reworded here."));
         return;
@@ -479,8 +521,9 @@ void GitLogPanel::showContextMenu(const QPoint& position) {
     const QString shortHash = item->text(kHashColumn);
     QMenu menu(this);
     menu.addAction(tr("Show All Affected Files"), this, [this, hash] { extras_->showAffectedFiles(hash); });
+    auto* rebase = GitRebaseFlow::find(repository_);
     auto* reword = menu.addAction(tr("Reword Commit"), this, [this, hash] { rewordCommit(hash); });
-    reword->setEnabled(hash == repository_->status().headOid);
+    reword->setEnabled(hash == repository_->status().headOid || rebase != nullptr);
     menu.addAction(tr("Copy Revision Number"), this, [hash] { QGuiApplication::clipboard()->setText(hash); });
     menu.addSeparator();
     menu.addAction(tr("Checkout Revision '%1'").arg(shortHash), this, [this, hash] {
@@ -496,6 +539,9 @@ void GitLogPanel::showContextMenu(const QPoint& position) {
     // Keep is offered as in PyCharm's Reset dialog: uncommitted changes stay, and git refuses rather than overwrite them.
     for (const QString& mode : {QStringLiteral("soft"), QStringLiteral("mixed"), QStringLiteral("keep"), QStringLiteral("hard")}) {
         reset->addAction(mode, this, [this, hash, mode] { resetTo(hash, mode); });
+    }
+    if (rebase != nullptr) {
+        addRebaseActions(menu, rebase, hash, selectedHashes(list_));
     }
     connect(repository_, &GitRepository::rootChanged, &menu, &QMenu::close);
     menu.exec(list_->viewport()->mapToGlobal(position));

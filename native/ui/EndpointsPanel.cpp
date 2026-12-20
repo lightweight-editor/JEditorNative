@@ -1,4 +1,5 @@
 #include "ui/EndpointsPanel.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/BackgroundTasks.h"
 #include "core/FileIndex.h"
@@ -82,6 +83,7 @@ EndpointsPanel::EndpointsPanel(FileIndex* index, std::function<QList<CodeEditor*
     layout->addWidget(list_);
     connect(refreshButton, &QToolButton::clicked, this, &EndpointsPanel::refresh);
     connect(filter_, &QLineEdit::textChanged, this, &EndpointsPanel::applyFilter);
+    activateOnReturn(list_);
     connect(list_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
         emit locationActivated(item->data(kMethod, kPathRole).toString(), item->data(kMethod, kLineRole).toInt(),
                                item->data(kMethod, kColumnRole).toInt());

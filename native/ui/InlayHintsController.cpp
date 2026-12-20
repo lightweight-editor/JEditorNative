@@ -96,14 +96,28 @@ void InlayHintsController::onHints(const QList<InlayHint>& hints) {
     editor_->viewport()->update();
 }
 
+QFont InlayHintsController::hintFont(const QFont& editorFont) {
+    QFont font = editorFont;
+    font.setPointSize(std::max(1, font.pointSize() - kSmallerFont));
+    font.setItalic(true);
+    return font;
+}
+
+int InlayHintsController::lineEndWidth(int line) const {
+    const auto it = lineTexts_.constFind(line);
+    if (!enabled_ || it == lineTexts_.cend()) {
+        return 0;
+    }
+    const QFontMetrics metrics(hintFont(editor_->font()));
+    return scaled(kHintGap) + metrics.horizontalAdvance(it.value()) + 2 * scaled(kHintPadding);
+}
+
 void InlayHintsController::paint(QPainter& painter) const {
     if (!enabled_ || lineTexts_.isEmpty()) {
         return;
     }
     const Theme& theme = currentTheme();
-    QFont font = editor_->font();
-    font.setPointSize(std::max(1, font.pointSize() - kSmallerFont));
-    font.setItalic(true);
+    const QFont font = hintFont(editor_->font());
     painter.setFont(font);
     const QFontMetrics metrics(font);
     const int height = editor_->viewport()->height();

@@ -18,6 +18,8 @@
 #include <QTimer>
 #include <QtTest>
 
+#include <functional>
+
 namespace {
 
 constexpr int kTimeoutMs = 30000;
@@ -39,6 +41,15 @@ QAction* action(QMenu& menu, const QKeySequence& keys) {
         }
     }
     return nullptr;
+}
+
+// 和 MainWindow::editorForPath 一樣用 pathKey 比對：重構結果裡是解析連結後的路徑（macOS 的 /private/var/…）。
+// Match by pathKey as MainWindow::editorForPath does: refactoring results carry resolved paths (/private/var/… on
+// macOS).
+std::function<je::CodeEditor*(const QString&)> editorAt(je::CodeEditor* editor, const QString& path) {
+    return [editor, key = je::pathKey(path)](const QString& candidate) {
+        return je::pathKey(candidate) == key ? editor : nullptr;
+    };
 }
 
 }  // namespace
@@ -285,7 +296,7 @@ private slots:
         editor.goTo({0, 5});
         auto hooks = setup(root);
         hooks.currentEditor = [&] { return &editor; };
-        hooks.editorForPath = [&](const auto& path) { return path == source ? &editor : nullptr; };
+        hooks.editorForPath = editorAt(&editor, source);
         QWidget window;
         je::RefactorIntegration integration(&window, hooks);
         QMenu menu;
@@ -329,7 +340,7 @@ private slots:
         editor.setTextCursor(cursor);
         auto hooks = setup(root);
         hooks.currentEditor = [&] { return &editor; };
-        hooks.editorForPath = [&](const auto& path) { return path == source ? &editor : nullptr; };
+        hooks.editorForPath = editorAt(&editor, source);
         QWidget window;
         je::RefactorIntegration integration(&window, hooks);
         QMenu menu;
@@ -483,7 +494,7 @@ private slots:
         editor.goTo({2, 8});
         auto hooks = setup(root);
         hooks.currentEditor = [&] { return &editor; };
-        hooks.editorForPath = [&](const auto& path) { return path == source ? &editor : nullptr; };
+        hooks.editorForPath = editorAt(&editor, source);
         std::function<void()> resume;
         hooks.saveAll = [&](auto callback) {
             resume = std::move(callback);

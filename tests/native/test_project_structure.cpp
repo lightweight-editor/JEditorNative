@@ -202,7 +202,8 @@ private slots:
     void closingTheProjectResetsItsState() {
         je::MainWindow window;
         window.openProject(project_.root());
-        QCOMPARE(QDir::cleanPath(QDir::currentPath()), QDir::cleanPath(project_.root()));
+        // getcwd 傳回解析過連結的路徑（macOS 的 /var 是 /private/var）/ getcwd resolves links (macOS's /var is /private/var).
+        QCOMPARE(QFileInfo(QDir::currentPath()).canonicalFilePath(), QFileInfo(project_.root()).canonicalFilePath());
         auto* index = window.findChild<je::FileIndex*>();
         auto* breakpoints = window.findChild<je::BreakpointStore*>();
         auto* terminals = window.findChild<je::TerminalPanel*>();
@@ -223,7 +224,7 @@ private slots:
         close->trigger();
         // 目前目錄、終端機、中斷點與索引都不再指向關掉的專案 / The current directory, terminals, breakpoints and
         // the index no longer point at the closed project.
-        QCOMPARE(QDir::cleanPath(QDir::currentPath()), QDir::cleanPath(QDir::homePath()));
+        QCOMPARE(QFileInfo(QDir::currentPath()).canonicalFilePath(), QFileInfo(QDir::homePath()).canonicalFilePath());
         QVERIFY(!terminals->currentTerminal());
         QVERIFY(breakpoints->paths().isEmpty());
         QVERIFY(index->root().isEmpty());

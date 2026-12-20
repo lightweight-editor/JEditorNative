@@ -122,7 +122,7 @@ QString findAssistantProgram(const QString& name, const QProcessEnvironment& env
         }
         for (const QString& file : programNames(name)) {
             const QFileInfo info(QDir(directory).filePath(file));
-            const QString absolute = runnable(info) ? info.canonicalFilePath() : QString();
+            const QString absolute = runnable(info) ? withoutSystemAlias(info.canonicalFilePath()) : QString();
             if (!absolute.isEmpty() && (project.isEmpty() || !pathKey(absolute).startsWith(inside))) {
                 return absolute;
             }

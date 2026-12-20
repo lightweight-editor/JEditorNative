@@ -20,6 +20,7 @@
 #include "ui/GitIntegration.h"
 #include "ui/LspManager.h"
 #include "ui/NewProjectDialog.h"
+#include "ui/NotificationCenter.h"
 #include "ui/PythonDiscovery.h"
 #include "core/BreakpointStore.h"
 #include "ui/EditingTools.h"
@@ -81,7 +82,13 @@ void closeTerminals(TerminalPanel* panel) {
             parent = parent->parentWidget();
         }
         auto* tabs = qobject_cast<QTabWidget*>(parent);
-        const int index = tabs != nullptr ? tabs->indexOf(terminal) : -1;
+        // 終端機可能包在整頁裡（Python Console 與變數窗格），找含有它的那個分頁
+        // The terminal may sit inside a whole page (the Python Console with its variables pane): find the tab holding it.
+        int index = -1;
+        for (int at = 0; tabs != nullptr && at < tabs->count() && index < 0; ++at) {
+            QWidget* page = tabs->widget(at);
+            index = page == terminal || page->isAncestorOf(terminal) ? at : -1;
+        }
         if (index >= 0) {
             emit tabs->tabCloseRequested(index);
         }
@@ -266,6 +273,8 @@ void MainWindow::leaveProject() {
     closeTerminals(terminal_);
     // 關分頁會記下離開的位置，所以清瀏覽紀錄要放在後面 / Closing tabs records the place left, so the history is cleared after.
     history_ = NavigationHistory();
+    // 關掉的分頁屬於這個專案，下一個專案不能重開它們 / Closed tabs belong to this project; the next one cannot reopen them.
+    closedTabs_.clear();
     lastPlace_ = {};
     lineModel_.reset();
     lineModelRoot_.clear();
@@ -434,12 +443,16 @@ void MainWindow::startPackageInstall(const QStringList& command, const QString& 
         if (!error.isEmpty()) {
             appendLog(error);
         }
-        if (crashed || exitCode != 0) {
-            statusBar()->showMessage(tr("Installing %1 failed. See the Log panel for details.").arg(package), kStatusMessageMs);
-            return;
+        const bool failed = crashed || exitCode != 0;
+        NotificationCenter::post(this, {.group = QStringLiteral("Python Packages"),
+                                        .type = failed ? NotificationType::Error : NotificationType::Information,
+                                        .title = failed ? tr("Installing %1 failed. See the Log panel for details.").arg(package)
+                                                        : tr("%1 installed").arg(package),
+                                        .actions = failed ? QList<NotificationAction>{{tr("Show Log"), [this] { showBottomPanel(log_); }}}
+                                                          : QList<NotificationAction>{}});
+        if (!failed) {
+            done();
         }
-        statusBar()->showMessage(tr("%1 installed").arg(package), kStatusMessageMs);
-        done();
     });
     appendLog(tr("Installing %1: %2").arg(package, command.join(u' ')));
 }

@@ -1,5 +1,6 @@
 #include "core/RunConfig.h"
 
+#include "core/FrameworkRun.h"
 #include "core/ProjectLayout.h"
 
 #include <QCoreApplication>
@@ -111,6 +112,13 @@ QStringList commandArguments(const RunConfig& config, const QString& projectRoot
             arguments.append(config.target);
         }
         break;
+    case RunConfig::Kind::DjangoServer:
+    case RunConfig::Kind::DjangoManage:
+    case RunConfig::Kind::Flask:
+    case RunConfig::Kind::FastApi:
+        // 參數已經放在框架指令的正確位置 / The framework command already places the parameters.
+        arguments.append(frameworkArguments(config, projectRoot));
+        return arguments;
     }
     arguments.append(QProcess::splitCommand(config.parameters));
     return arguments;
@@ -140,6 +148,14 @@ QString runKindName(RunConfig::Kind kind) {
         return QStringLiteral("nose");
     case RunConfig::Kind::Shell:
         return QStringLiteral("shell");
+    case RunConfig::Kind::DjangoServer:
+        return QStringLiteral("django");
+    case RunConfig::Kind::DjangoManage:
+        return QStringLiteral("django-manage");
+    case RunConfig::Kind::Flask:
+        return QStringLiteral("flask");
+    case RunConfig::Kind::FastApi:
+        return QStringLiteral("fastapi");
     case RunConfig::Kind::Script:
         break;
     }
@@ -156,7 +172,8 @@ bool isTestKind(RunConfig::Kind kind) {
 RunConfig::Kind runKindFromName(const QString& name) {
     using Kind = RunConfig::Kind;
     for (const auto kind : {Kind::Module, Kind::Pytest, Kind::Unittest, Kind::Doctest, Kind::Tests,
-                            Kind::Tox, Kind::Sphinx, Kind::Trial, Kind::Nose, Kind::Shell}) {
+                            Kind::Tox, Kind::Sphinx, Kind::Trial, Kind::Nose, Kind::Shell, Kind::DjangoServer,
+                            Kind::DjangoManage, Kind::Flask, Kind::FastApi}) {
         if (runKindName(kind) == name) {
             return kind;
         }
@@ -236,6 +253,13 @@ RunCommand buildRunCommand(const RunConfig& config, const ProjectLayout& layout,
         }
         applyPairs(command.environment, parseDotEnv(QString::fromUtf8(bytes)));
     }
+    // 設定頁的 Django 設定模組在 .env 之後、設定自己的變數之前套用，明確寫的變數仍然優先。
+    // The Django settings module of the form applies after the .env file and before the configuration's own
+    // variables, which still win.
+    const bool django = config.kind == RunConfig::Kind::DjangoServer || config.kind == RunConfig::Kind::DjangoManage;
+    if (django && !config.settingsModule.trimmed().isEmpty()) {
+        command.environment.insert(QStringLiteral("DJANGO_SETTINGS_MODULE"), config.settingsModule.trimmed());
+    }
     applyPairs(command.environment, parseEnvironmentList(config.environment));
     if (config.kind == RunConfig::Kind::Shell) {
         return command;
@@ -258,6 +282,54 @@ RunCommand buildRunCommand(const RunConfig& config, const ProjectLayout& layout,
     return command;
 }
 
+namespace {
+
+constexpr char kTaskConfiguration[] = "configuration";
+constexpr char kTaskCommand[] = "command";
+
+QJsonArray tasksToJson(const QList<BeforeLaunchTask>& tasks) {
+    QJsonArray array;
+    for (const BeforeLaunchTask& task : tasks) {
+        if (task.kind == BeforeLaunchTask::Kind::RunConfiguration) {
+            array.append(QJsonObject{{"type", kTaskConfiguration}, {"configuration", task.configuration}});
+            continue;
+        }
+        array.append(QJsonObject{
+            {"type", kTaskCommand},
+            {"name", task.name},
+            {"program", task.program},
+            {"arguments", task.arguments},
+            {"workingDirectory", task.workingDirectory},
+        });
+    }
+    return array;
+}
+
+QList<BeforeLaunchTask> tasksFromJson(const QJsonArray& array) {
+    QList<BeforeLaunchTask> tasks;
+    for (const QJsonValue& value : array) {
+        const QJsonObject object = value.toObject();
+        BeforeLaunchTask task;
+        const QString type = object.value("type").toString();
+        if (type == QLatin1StringView(kTaskConfiguration)) {
+            task.kind = BeforeLaunchTask::Kind::RunConfiguration;
+            task.configuration = object.value("configuration").toString();
+            if (!task.configuration.isEmpty()) {
+                tasks.append(task);
+            }
+        } else if (type == QLatin1StringView(kTaskCommand)) {
+            task.name = object.value("name").toString();
+            task.program = object.value("program").toString();
+            task.arguments = object.value("arguments").toString();
+            task.workingDirectory = object.value("workingDirectory").toString();
+            tasks.append(task);
+        }
+    }
+    return tasks;
+}
+
+}  // namespace
+
 QJsonArray runConfigsToJson(const QList<RunConfig>& configs) {
     QJsonArray array;
     for (const RunConfig& config : configs) {
@@ -272,6 +344,13 @@ QJsonArray runConfigsToJson(const QList<RunConfig>& configs) {
             {"envFile", config.envFile},
             {"interpreter", config.interpreter},
             {"outputDirectory", config.outputDirectory},
+            {"beforeLaunch", tasksToJson(config.beforeLaunch)},
+            {"activateToolWindow", config.activateToolWindow},
+            {"host", config.host},
+            {"port", config.port},
+            {"settingsModule", config.settingsModule},
+            {"noReload", config.noReload},
+            {"frameworkDebug", config.frameworkDebug},
         });
     }
     return array;
@@ -292,6 +371,16 @@ QList<RunConfig> runConfigsFromJson(const QJsonArray& array) {
         config.envFile = object.value("envFile").toString();
         config.interpreter = object.value("interpreter").toString();
         config.outputDirectory = object.value("outputDirectory").toString();
+        // 舊檔案沒有這兩個欄位：沒有前置工作，照常帶出 Run 視窗。
+        // Older files lack both fields: no tasks, and the Run window comes forward as before.
+        config.beforeLaunch = tasksFromJson(object.value("beforeLaunch").toArray());
+        config.activateToolWindow = object.value("activateToolWindow").toBool(true);
+        // 網頁框架的欄位；舊檔案沒有，讀成預設值 / The web framework fields; older files lack them and read as defaults.
+        config.host = object.value("host").toString();
+        config.port = object.value("port").toInt();
+        config.settingsModule = object.value("settingsModule").toString();
+        config.noReload = object.value("noReload").toBool();
+        config.frameworkDebug = object.value("frameworkDebug").toBool();
         if (!config.name.isEmpty()) {
             configs.append(config);
         }
@@ -307,11 +396,59 @@ struct PyCharmConfiguration {
     QString type;
     QHash<QString, QString> options;
     QStringList environment;
+    QList<BeforeLaunchTask> beforeLaunch;
+    bool activateToolWindow = true;
 };
+
+constexpr char kToolActionPrefix[] = "Tool_";
+
+// PyCharm 的外部工具以 actionId「Tool_群組_名稱」引用，定義在 IDE 設定裡而不在專案中，
+// 所以只留下名稱，程式由使用者補上。
+// PyCharm refers to an external tool by actionId "Tool_<group>_<name>"; the tool itself lives in the
+// IDE settings, not the project, so only its name is kept and the user fills in the program.
+std::optional<BeforeLaunchTask> pyCharmTask(const QXmlStreamAttributes& attributes) {
+    if (attributes.value("enabled") == QStringLiteral("false")) {
+        return std::nullopt;
+    }
+    BeforeLaunchTask task;
+    const auto name = attributes.value("name");
+    if (name == QStringLiteral("RunConfigurationTask")) {
+        task.kind = BeforeLaunchTask::Kind::RunConfiguration;
+        task.configuration = attributes.value("run_configuration_name").toString();
+        return task.configuration.isEmpty() ? std::nullopt : std::optional<BeforeLaunchTask>(task);
+    }
+    if (name == QStringLiteral("ToolBeforeRunTask")) {
+        QString action = attributes.value("actionId").toString();
+        if (!action.startsWith(QLatin1StringView(kToolActionPrefix))) {
+            return std::nullopt;
+        }
+        action = action.mid(QLatin1StringView(kToolActionPrefix).size());
+        const qsizetype separator = action.indexOf(u'_');
+        task.name = separator >= 0 ? action.mid(separator + 1) : action;
+        return task.name.isEmpty() ? std::nullopt : std::optional<BeforeLaunchTask>(task);
+    }
+    return std::nullopt;
+}
+
+void readBeforeLaunch(QXmlStreamReader& reader, PyCharmConfiguration& configuration) {
+    while (reader.readNextStartElement()) {
+        if (reader.name() == QStringLiteral("option")) {
+            if (const auto task = pyCharmTask(reader.attributes())) {
+                configuration.beforeLaunch.append(*task);
+            }
+        }
+        reader.skipCurrentElement();
+    }
+}
 
 void readConfigurationBody(QXmlStreamReader& reader, PyCharmConfiguration& configuration) {
     while (reader.readNextStartElement()) {
         const QXmlStreamAttributes attributes = reader.attributes();
+        // <method v="2"> 是 Before launch 清單 / <method v="2"> holds the Before launch list.
+        if (reader.name() == QStringLiteral("method")) {
+            readBeforeLaunch(reader, configuration);
+            continue;
+        }
         if (reader.name() == QStringLiteral("option")) {
             configuration.options.insert(attributes.value("name").toString(), attributes.value("value").toString());
         } else if (reader.name() == QStringLiteral("env")) {
@@ -339,6 +476,11 @@ std::optional<RunConfig> toRunConfig(const PyCharmConfiguration& source, const Q
     config.environment = source.environment.join(u';');
     config.interpreter = option("SDK_HOME");
     config.envFile = option("ENV_FILES").section(u';', 0, 0);
+    config.beforeLaunch = source.beforeLaunch;
+    config.activateToolWindow = source.activateToolWindow;
+    if (applyPyCharmFramework(source.type, option, source.environment, projectRoot, config)) {
+        return config;
+    }
     if (source.type == QStringLiteral("PythonConfigurationType")) {
         config.kind = option("MODULE_MODE") == QStringLiteral("true") ? RunConfig::Kind::Module : RunConfig::Kind::Script;
         config.target = option("SCRIPT_NAME");
@@ -368,6 +510,7 @@ QList<RunConfig> parsePyCharmRunConfigs(const QString& xml, const QString& proje
         PyCharmConfiguration source;
         source.name = reader.attributes().value("name").toString();
         source.type = reader.attributes().value("type").toString();
+        source.activateToolWindow = reader.attributes().value("activateToolWindowBeforeRun") != QStringLiteral("false");
         // 範本（default="true"）不是真正的設定 / Templates (default="true") are not real configurations.
         const bool isTemplate = reader.attributes().value("default") == QStringLiteral("true");
         readConfigurationBody(reader, source);

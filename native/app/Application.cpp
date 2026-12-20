@@ -1,5 +1,6 @@
 #include "app/Application.h"
 
+#include "core/Interpreter.h"
 #include "core/JsonTranslator.h"
 #include "core/Settings.h"
 #include "ui/PluginJobs.h"
@@ -10,6 +11,7 @@
 #include <QAction>
 #include <QMenu>
 #include <QApplication>
+#include <QFile>
 #include <QIcon>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -65,6 +67,18 @@ QIcon applicationIcon() {
 void useOwnTaskbarIdentity() {
 #ifdef Q_OS_WIN
     SetCurrentProcessExplicitAppUserModelID(L"JEditorNative.Editor");
+#endif
+}
+
+// macOS 從 Finder 或 Dock 啟動時 PATH 只有系統資料夾，Homebrew 的 python3、git 與 AI 助理的命令列都會找不到；
+// 補上登入殼層會有的資料夾。從終端機啟動時這些資料夾已在 PATH 上，順序不變。
+// Started from the Finder or the Dock on macOS, PATH holds only the system folders, so Homebrew's python3, git and
+// the AI assistants' command lines would not be found; the folders a login shell has are added. Launched from a
+// terminal they are already on PATH and its order stays.
+void useLoginToolFolders() {
+#ifdef Q_OS_MACOS
+    const QString path = withSearchFolders(qEnvironmentVariable("PATH"), loginToolFolders());
+    qputenv("PATH", QFile::encodeName(path));
 #endif
 }
 
@@ -166,6 +180,7 @@ int runApplication(int& argc, char** argv) {
     }
 #endif
     useOwnTaskbarIdentity();
+    useLoginToolFolders();
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral("JEditorNative"));
     QApplication::setOrganizationName(QStringLiteral("JEditorNative"));

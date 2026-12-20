@@ -18,8 +18,10 @@
 #include <QRegularExpression>
 #include <QScrollBar>
 #include <QTimer>
+#include <QWheelEvent>
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace je {
 
@@ -39,6 +41,9 @@ constexpr int kGrayStep = 10;
 constexpr int kBasicColors = 8;
 constexpr int kFontBold = 1;
 constexpr int kFontItalic = 2;
+// 程式結束時關掉它開的滑鼠與焦點回報，之後的點擊回到本地選取
+// When the program ends, turn off the mouse and focus reporting it asked for, so clicks select locally again.
+constexpr auto kResetMouseModes = "\x1b[?9;1000;1002;1003;1004;1006;1015l\x1b[?1007h";
 
 // 與深色主題相配的 16 色（JetBrains 終端機的配色）/ 16 colours matching the dark theme (JetBrains' terminal palette).
 constexpr std::array<QRgb, 16> kAnsiPalette = {
@@ -131,7 +136,14 @@ QString TerminalWidget::title() const {
 
 void TerminalWidget::onScreenChanged(const std::shared_ptr<const VtScreen>& screen, DirtyRegion dirty) {
     const bool changed = screen_->title() != screen->title();
+    // 重新排行後行號都變了，選取範圍已經指不到原本的文字
+    // After a reflow every line number moved, so the selection no longer points at its text.
+    if (screen->layoutGeneration() != screen_->layoutGeneration()) {
+        selectionAnchor_ = selectionCaret_;
+        selecting_ = false;
+    }
     screen_ = screen;
+    updateMouseMode();
     repaintDirty(dirty);
     if (changed) {
         emit titleChanged(title());
@@ -140,7 +152,8 @@ void TerminalWidget::onScreenChanged(const std::shared_ptr<const VtScreen>& scre
 
 void TerminalWidget::onFinished(int exitCode) {
     // 結束後游標藏起來，免得看起來還能輸入 / Hide the cursor afterwards so it does not look like it takes input.
-    appendMessage(tr("\r\n[Process finished with exit code %1]\r\n").arg(exitCode) + QStringLiteral("\x1b[?25l"));
+    appendMessage(tr("\r\n[Process finished with exit code %1]\r\n").arg(exitCode) + QStringLiteral("\x1b[?25l")
+                  + QString::fromLatin1(kResetMouseModes));
     emit finished(exitCode);
 }
 
@@ -422,13 +435,65 @@ void TerminalWidget::clearSelection() {
     }
 }
 
+bool TerminalWidget::programGetsMouse(Qt::KeyboardModifiers modifiers) const {
+    // 往回捲著看歷史時滑鼠留在本地：畫面上的格子不是程式的畫面
+    // Scrolled back into the history the mouse stays local: the cells shown are not the program's screen.
+    return pty_->isRunning() && atBottom() && mouseGoesToProgram(screen_->mouseTracking(), modifiers);
+}
+
+bool TerminalWidget::reportMouse(MouseAction action, int button, QPointF position, Qt::KeyboardModifiers modifiers,
+                                 bool force) {
+    if (!pty_->isRunning() || (!force && !programGetsMouse(modifiers))) {
+        return false;
+    }
+    const QPoint cell(std::clamp(static_cast<int>(position.x()) / cellWidth_, 0, screen_->columns() - 1),
+                      std::clamp(static_cast<int>(position.y()) / cellHeight_, 0, screen_->rows() - 1));
+    // 同一格裡的移動不重複回報 / Motion within one cell is reported once.
+    if (action == MouseAction::Motion && cell == lastMouseCell_) {
+        return true;
+    }
+    lastMouseCell_ = cell;
+    const TerminalMouseEvent report{action, button, cell.x(), cell.y(), modifiers};
+    sendInput(encodeMouseEvent(report, screen_->mouseTracking(), screen_->mouseEncoding()));
+    return true;
+}
+
+bool TerminalWidget::pressMouse(const QMouseEvent* event) {
+    const int button = mouseButtonCode(event->button());
+    if (button < 0 || !reportMouse(MouseAction::Press, button, event->position(), event->modifiers(), false)) {
+        return false;
+    }
+    programButtons_ |= event->button();
+    return true;
+}
+
+void TerminalWidget::updateMouseMode() {
+    const MouseTracking tracking = screen_->mouseTracking();
+    if (tracking == mouseTracking_) {
+        return;
+    }
+    mouseTracking_ = tracking;
+    programButtons_ = {};
+    lastMouseCell_ = QPoint(-1, -1);
+    // 1003 要連沒按按鈕的移動都收到；程式要滑鼠時游標改成箭頭，提示點擊不再是選取
+    // 1003 needs motion without buttons too; with the program owning the mouse the pointer becomes an
+    // arrow, a hint that clicking no longer selects.
+    viewport()->setMouseTracking(tracking == MouseTracking::AnyMotion);
+    viewport()->setCursor(tracking == MouseTracking::Off ? Qt::IBeamCursor : Qt::ArrowCursor);
+}
+
 void TerminalWidget::mousePressEvent(QMouseEvent* event) {
     setFocus(Qt::MouseFocusReason);
-    if (event->button() != Qt::LeftButton) {
+    if (pressMouse(event) || event->button() != Qt::LeftButton) {
         return;
     }
     const TextPoint point = pointAt(event->position().toPoint(), true);
-    if ((event->modifiers() & Qt::ShiftModifier) == 0) {
+    // Shift 加點擊平常是延伸選取；程式要了滑鼠時 Shift 是改回本地選取，從這裡開始選
+    // Shift+click normally extends the selection; when the program owns the mouse Shift means local
+    // selection, which starts here.
+    const bool extend =
+        (event->modifiers() & Qt::ShiftModifier) != 0 && screen_->mouseTracking() == MouseTracking::Off;
+    if (!extend) {
         selectionAnchor_ = point;
     }
     selectionCaret_ = point;
@@ -437,14 +502,57 @@ void TerminalWidget::mousePressEvent(QMouseEvent* event) {
 }
 
 void TerminalWidget::mouseMoveEvent(QMouseEvent* event) {
+    const bool force = (event->buttons() & programButtons_) != 0;
+    // 本地選取的拖曳不交給程式 / A local selection drag stays local.
+    const bool localDrag = selecting_ && (event->buttons() & Qt::LeftButton) != 0 && !force;
+    if (!localDrag && reportMouse(MouseAction::Motion, heldMouseButton(event->buttons()), event->position(),
+                                  event->modifiers(), force)) {
+        return;
+    }
     if (selecting_ && (event->buttons() & Qt::LeftButton) != 0) {
         selectionCaret_ = pointAt(event->position().toPoint(), true);
         viewport()->update();
     }
 }
 
+void TerminalWidget::mouseReleaseEvent(QMouseEvent* event) {
+    // 只有按下時交給程式的按鈕，放開才回報 / Only a button whose press went to the program reports its release.
+    const bool program = (programButtons_ & event->button()) != 0;
+    programButtons_ &= ~Qt::MouseButtons(event->button());
+    const int button = mouseButtonCode(event->button());
+    if (!program || button < 0
+        || !reportMouse(MouseAction::Release, button, event->position(), event->modifiers(), true)) {
+        QAbstractScrollArea::mouseReleaseEvent(event);
+    }
+}
+
+void TerminalWidget::wheelEvent(QWheelEvent* event) {
+    const int delta = event->angleDelta().y();
+    const bool program = programGetsMouse(event->modifiers());
+    // 替代畫面（less、vim）沒有滑鼠模式時，滾輪換成方向鍵 / In the alternate screen (less, vim) without
+    // mouse mode, the wheel becomes arrow keys.
+    const bool arrows = !program && pty_->isRunning() && atBottom() && screen_->alternateScreen()
+                        && screen_->alternateScroll() && screen_->mouseTracking() == MouseTracking::Off;
+    if (delta == 0 || (!program && !arrows)) {
+        wheelRemainder_ = 0;
+        QAbstractScrollArea::wheelEvent(event);
+        return;
+    }
+    event->accept();
+    const int steps = takeWheelSteps(wheelRemainder_, delta);
+    if (arrows) {
+        sendInput(alternateScrollBytes(steps * QApplication::wheelScrollLines(), screen_->applicationCursorKeys()));
+        return;
+    }
+    const int button = steps > 0 ? kMouseWheelUp : kMouseWheelDown;
+    for (int step = 0; step < std::abs(steps); ++step) {
+        reportMouse(MouseAction::Press, button, event->position(), event->modifiers(), false);
+    }
+}
+
 void TerminalWidget::mouseDoubleClickEvent(QMouseEvent* event) {
-    if (event->button() != Qt::LeftButton) {
+    // 程式要滑鼠時，雙擊就是再按一次 / With the program owning the mouse, a double click is another press.
+    if (pressMouse(event) || event->button() != Qt::LeftButton) {
         return;
     }
     selecting_ = false;
@@ -504,6 +612,11 @@ bool TerminalWidget::activateLocation(const TextPoint& point) {
 }
 
 void TerminalWidget::contextMenuEvent(QContextMenuEvent* event) {
+    // 右鍵已經回報給程式（例如 htop、vim 的選單）就不再跳出本地選單
+    // A right click reported to the program (htop's or vim's menus, say) opens no local menu.
+    if (event->reason() == QContextMenuEvent::Mouse && programGetsMouse(event->modifiers())) {
+        return;
+    }
     QMenu menu(this);
     QAction* copy = menu.addAction(tr("Copy"), this, &TerminalWidget::copySelection);
     copy->setEnabled(hasSelection());
@@ -514,7 +627,7 @@ void TerminalWidget::contextMenuEvent(QContextMenuEvent* event) {
 void TerminalWidget::focusInEvent(QFocusEvent* event) {
     QAbstractScrollArea::focusInEvent(event);
     if (screen_->focusReporting()) {
-        sendInput("\x1b[I");
+        sendInput(focusReportBytes(true));
     }
     viewport()->update(cursorRect());
 }
@@ -523,7 +636,7 @@ void TerminalWidget::focusOutEvent(QFocusEvent* event) {
     QAbstractScrollArea::focusOutEvent(event);
     selecting_ = false;
     if (screen_->focusReporting()) {
-        sendInput("\x1b[O");
+        sendInput(focusReportBytes(false));
     }
     // 離開時輸入法會放棄組字，不留下畫著的殘字 / Leaving abandons the composition; do not keep drawing it.
     if (!preedit_.isEmpty()) {

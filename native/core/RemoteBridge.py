@@ -51,6 +51,18 @@ def parts(path, *, allow_empty=False):
     return names
 
 
+def resolved(root):
+    """
+    專案根目錄的上層可以是系統的連結（macOS 的 /var、/tmp 指向 /private，Fedora Atomic 的 /home 指向 /var/home）：
+    先解析上層，再把根目錄本身接回去。根目錄自己和裡面的每一層仍不能是連結。
+    The folders above the project root may be system links (/var and /tmp point into /private on macOS, /home into
+    /var/home on Fedora Atomic), so resolve the parent first and put the root's own name back. The root itself and
+    everything inside it still may not be a link.
+    """
+    parent = os.path.realpath("/" + "/".join(root[:-1]))
+    return [*parts(parent[1:], allow_empty=True), root[-1]]
+
+
 def require_posix():
     calls = {os.open, os.mkdir, os.stat, os.unlink, os.rename}
     if (
@@ -276,6 +288,7 @@ def dispatch(request):
     root = parts(request["root"][1:])
     target = parts(request["path"], allow_empty=action in ("list", "tree", "fetch"))
     require_posix()
+    root = resolved(root)
     if action == "tree":
         return tree(root + target), b""
     if action == "fetch":
@@ -582,7 +595,7 @@ def debug_target(request):
     require_posix()
     if not request["root"].startswith("/"):
         raise Rejected("path")
-    root = parts(request["root"][1:])
+    root = resolved(parts(request["root"][1:]))
     target = parts(request["path"])
     args = request.get("args", [])
     if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):

@@ -5,10 +5,14 @@
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/CommitPanel.h"
+#include "ui/ConflictsDialog.h"
 #include "ui/DiffView.h"
 #include "ui/EditorGit.h"
 #include "ui/GitExtras.h"
+#include "ui/GitRebaseFlow.h"
+#include "ui/NotificationCenter.h"
 #include "ui/QuickOpenDialog.h"
+#include "ui/ShelfPanel.h"
 
 #include <QAction>
 #include <QCursor>
@@ -26,6 +30,7 @@
 #include <QStringDecoder>
 #include <QScrollBar>
 #include <QShortcut>
+#include <QTabWidget>
 #include <QTextBlock>
 #include <QToolButton>
 
@@ -62,6 +67,17 @@ GitIntegration::GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hoo
     extras_ = new GitExtras(window, repository_, hooks_.currentEditor, hooks_.saveAll, hooks_.openProject);
     connect(extras_, &GitExtras::log, this, &GitIntegration::log);
     connect(extras_, &GitExtras::message, this, &GitIntegration::message);
+    rebase_ = new GitRebaseFlow(window, repository_, hooks_.saveAll);
+    connect(rebase_, &GitRebaseFlow::message, this, &GitIntegration::message);
+    // 變基停下時打開 Commit 工具視窗（Continue／Skip／Abort）；有衝突時等狀態更新後再開衝突清單
+    // When a rebase stops, show the Commit tool window (Continue/Skip/Abort); with conflicts, open the conflict list
+    // once the status has been re-read.
+    connect(rebase_, &GitRebaseFlow::stopped, this, [this](bool conflicts) {
+        showCommitPanel();
+        if (conflicts) {
+            showConflictsAfterRefresh();
+        }
+    });
     branchButton_->setAutoRaise(true);
     branchButton_->setToolTip(tr("Git branches (Ctrl+Shift+`)"));
     branchButton_->hide();
@@ -69,7 +85,16 @@ GitIntegration::GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hoo
     connect(repository_, &GitRepository::statusChanged, this, &GitIntegration::updateBranchButton);
     connect(repository_, &GitRepository::log, this, &GitIntegration::log);
     connect(repository_, &GitRepository::commandFinished, this, [this](bool ok, const QString& title, const QString& output) {
-        emit message(ok ? tr("%1 finished").arg(title) : tr("%1 failed: %2").arg(title, output.section(u'\n', -1)));
+        // 失敗以及推送、更新、抓取的結果進通知，像 PyCharm；其餘照舊只在狀態列
+        // Failures and the results of push, update and fetch become notifications, as in PyCharm; the rest stay on
+        // the status bar.
+        const bool notable = !ok || QStringList{tr("Push"), tr("Update Project"), tr("Fetch")}.contains(title);
+        if (!notable || !NotificationCenter::post(this, {.group = QStringLiteral("Git"),
+                                                         .type = ok ? NotificationType::Information : NotificationType::Error,
+                                                         .title = ok ? tr("%1 finished").arg(title) : tr("%1 failed").arg(title),
+                                                         .content = ok ? QString() : output.trimmed()})) {
+            emit message(ok ? tr("%1 finished").arg(title) : tr("%1 failed: %2").arg(title, output.section(u'\n', -1)));
+        }
         reloadChangedEditors();
     });
     // 切回視窗時重新讀狀態：使用者可能在終端機裡用過 git
@@ -81,12 +106,30 @@ GitIntegration::GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hoo
     });
 }
 
+void GitIntegration::showConflictsAfterRefresh() {
+    auto connection = std::make_shared<QMetaObject::Connection>();
+    *connection = connect(repository_, &GitRepository::statusChanged, this, [this, connection] {
+        disconnect(*connection);
+        const QList<GitFileStatus>& files = repository_->status().files;
+        if (std::any_of(files.begin(), files.end(), [](const GitFileStatus& file) { return file.conflicted; })) {
+            ConflictsDialog::showFor(window_, repository_, hooks_.saveAll);
+        }
+    });
+}
+
 void GitIntegration::createDock(QDockWidget* tabifyWith) {
     commitPanel_ = new CommitPanel(repository_, window_);
     commitPanel_->setSaveAll(hooks_.saveAll);
+    shelfPanel_ = new ShelfPanel(repository_, window_);
+    shelfPanel_->setSaveAll(hooks_.saveAll);
     commitDock_ = new QDockWidget(tr("Commit"), window_);
     commitDock_->setObjectName("CommitDock");
-    commitDock_->setWidget(commitPanel_);
+    // 和 PyCharm 一樣，Commit 工具視窗有 Changes 與 Shelf 兩個分頁 / As in PyCharm, the Commit tool window has Changes and Shelf tabs.
+    commitTabs_ = new QTabWidget(commitDock_);
+    commitTabs_->setDocumentMode(true);
+    commitTabs_->addTab(commitPanel_, tr("Changes"));
+    commitTabs_->addTab(shelfPanel_, tr("Shelf"));
+    commitDock_->setWidget(commitTabs_);
     window_->addDockWidget(Qt::LeftDockWidgetArea, commitDock_);
     if (tabifyWith != nullptr) {
         window_->tabifyDockWidget(tabifyWith, commitDock_);
@@ -96,6 +139,16 @@ void GitIntegration::createDock(QDockWidget* tabifyWith) {
     connect(commitPanel_, &CommitPanel::diffRequested, this, &GitIntegration::showDiff);
     connect(commitPanel_, &CommitPanel::pushRequested, this, &GitIntegration::push);
     connect(commitPanel_, &CommitPanel::message, this, &GitIntegration::message);
+    connect(commitPanel_, &CommitPanel::shelveRequested, shelfPanel_, &ShelfPanel::shelve);
+    connect(shelfPanel_, &ShelfPanel::message, this, &GitIntegration::message);
+    connect(shelfPanel_, &ShelfPanel::shelved, this, &GitIntegration::showShelf);
+    connect(commitPanel_, &CommitPanel::resolveRequested, this, [this](const QString& relative) {
+        if (relative.isEmpty()) {
+            resolveConflicts();
+        } else {
+            ConflictsDialog::resolveFile(window_, repository_, hooks_.saveAll, relative);
+        }
+    });
 }
 
 void GitIntegration::createMenu(QMenuBar* menuBar) {
@@ -112,6 +165,7 @@ void GitIntegration::createMenu(QMenuBar* menuBar) {
     add(tr("Push…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_K)}, [this] { push(); });
     add(tr("Update Project…"), {QKeySequence(Qt::CTRL | Qt::Key_T)}, [this] { pull(); });
     add(tr("Fetch"), {}, [this] { fetch(); });
+    add(tr("Resolve Conflicts…"), {}, [this] { resolveConflicts(); });
     menu->addSeparator();
     add(tr("Add File to VCS"), {QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_A)}, [this] { addCurrentFile(); });
     add(tr("Rollback File…"), {}, [this] { rollbackCurrentFile(); });
@@ -128,9 +182,16 @@ void GitIntegration::createMenu(QMenuBar* menuBar) {
     add(tr("Branches…"), {QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_QuoteLeft), QKeySequence(Qt::CTRL | Qt::Key_AsciiTilde)},
         [this] { showBranches(); });
     add(tr("New Branch…"), {}, [this] { newBranch(); });
+    add(tr("Rebase…"), {}, [this] { rebase_->showRebaseDialog(); });
     add(tr("Refresh Status"), {}, [this] { repository_->scheduleRefresh(); });
     menu->addSeparator();
     extras_->addActions(menu);
+    add(tr("Shelve Changes…"), {}, [this] {
+        if (requireRepository()) {
+            commitPanel_->shelveSelection();
+        }
+    });
+    add(tr("Show Shelf"), {}, [this] { showShelf(); });
     menu->addSeparator();
     QAction* toggle = commitDock_->toggleViewAction();
     toggle->setText(tr("Commit Tool Window"));
@@ -198,7 +259,18 @@ void GitIntegration::showCommitPanel() {
     }
     commitDock_->show();
     commitDock_->raise();
+    commitTabs_->setCurrentWidget(commitPanel_);
     commitPanel_->focusMessage();
+}
+
+void GitIntegration::showShelf() {
+    if (!requireRepository()) {
+        return;
+    }
+    commitDock_->show();
+    commitDock_->raise();
+    commitTabs_->setCurrentWidget(shelfPanel_);
+    shelfPanel_->refresh();
 }
 
 void GitIntegration::updateBranchButton() {
@@ -302,16 +374,137 @@ void GitIntegration::renameBranch(const QString& branch) {
     }
 }
 
-void GitIntegration::newBranch() {
+void GitIntegration::newBranch(const QString& start) {
     if (!requireRepository()) {
+        return;
+    }
+    // 從別的分支開新分支會換掉工作目錄裡的檔案：先存檔 / Branching from elsewhere replaces files in the working tree: save first.
+    if (!start.isEmpty() && !repository_->prepareWrite(this, hooks_.saveAll, [this, start] { newBranch(start); })) {
         return;
     }
     bool accepted = false;
     const auto expected = repository_->checkpoint();
-    const QString name = QInputDialog::getText(window_, tr("New Branch"), tr("Branch name:"), QLineEdit::Normal,
+    const QString title = start.isEmpty() ? tr("New Branch") : tr("New Branch from %1").arg(start);
+    const QString name = QInputDialog::getText(window_, title, tr("Branch name:"), QLineEdit::Normal,
                                                QString(), &accepted).trimmed();
     if (accepted && !name.isEmpty() && expected == repository_->checkpoint()) {
-        repository_->runCommand(tr("New branch %1").arg(name), {QStringLiteral("switch"), QStringLiteral("-c"), name});
+        QStringList arguments{QStringLiteral("switch"), QStringLiteral("-c"), name};
+        if (!start.isEmpty()) {
+            arguments.append(start);
+        }
+        repository_->runCommand(tr("New branch %1").arg(name), arguments);
+    }
+}
+
+void GitIntegration::loadBranches(QObject* context, std::function<void(const QList<GitBranch>&)> done) {
+    if (!requireRepository()) {
+        return;
+    }
+    // 最近有提交的分支排在前面，像 PyCharm 分支彈出選單的最近分支
+    // Branches with the newest commits come first, like the recent branches of PyCharm's branch popup.
+    repository_->run({QStringLiteral("branch"), QStringLiteral("-a"), QStringLiteral("--sort=-committerdate"),
+                      QStringLiteral("--format=%(HEAD)%00%(refname)%00%(upstream:short)")},
+                     GitRepository::Lane::Read, context,
+                     [this, done = std::move(done)](bool ok, const QByteArray& output, const QString& errorText) {
+                         if (!ok) {
+                             emit message(errorText.trimmed());
+                             return;
+                         }
+                         done(parseGitBranches(output));
+                     });
+}
+
+void GitIntegration::mergeIntoCurrent(const QString& branch) {
+    if (!requireRepository() ||
+        !repository_->prepareWrite(this, hooks_.saveAll, [this, branch] { mergeIntoCurrent(branch); })) {
+        return;
+    }
+    // --no-edit：用 git 的預設合併訊息，不會等一個不存在的編輯器 / Use git's default merge message; no editor to wait for.
+    emit message(tr("Merging %1…").arg(branch));
+    repository_->runCommand(tr("Merge %1").arg(branch), {QStringLiteral("merge"), QStringLiteral("--no-edit"), branch}, {},
+                            [this](bool ok) {
+                                if (!ok) {
+                                    showConflictsAfterRefresh();
+                                }
+                            });
+}
+
+void GitIntegration::rebaseCurrentOnto(const QString& upstream) {
+    rebase_->showRebaseDialog(upstream);
+}
+
+void GitIntegration::compareWithCurrent(const QString& branch) {
+    if (!requireRepository()) {
+        return;
+    }
+    struct Comparison {
+        QString log;
+        QString diff;
+        QString error;
+    };
+    auto result = std::make_shared<Comparison>();
+    repository_->runTask(GitRepository::Lane::Read, this, [branch, result](const GitContext& ctx) {
+        const QStringList logArgs{"log", "--left-right", "--no-decorate", "--format=%m %h %s", QStringLiteral("HEAD...") + branch, "--"};
+        const auto commits = runGitWorker(ctx, logArgs, {}, kMaxGitPatchBytes);
+        if (!commits.ok) {
+            result->error = commits.error;
+            return;
+        }
+        result->log = QString::fromUtf8(commits.data).trimmed();
+        const QStringList diffArgs{"-c", "core.quotepath=false", "diff", "--no-ext-diff", "--no-textconv", "-M", "HEAD", branch, "--"};
+        const auto changes = runGitWorker(ctx, diffArgs, {}, kMaxGitPatchBytes);
+        result->diff = changes.ok ? QString::fromUtf8(changes.data) : changes.error;
+    }, [this, branch, result] {
+        const QString current = repository_->status().branch.isEmpty() ? QStringLiteral("HEAD") : repository_->status().branch;
+        const QString title = tr("Compare %1 with %2").arg(branch, current);
+        if (!result->error.isEmpty()) {
+            showDiffWindow(window_, title, result->error);
+            return;
+        }
+        const QString commits = result->log.isEmpty() ? tr("No commits differ.") : result->log;
+        const QString files = result->diff.isEmpty() ? tr("No files differ.") : result->diff;
+        showDiffWindow(window_, title,
+                       tr("Commits only in %1 are marked >, commits only in %2 are marked <.").arg(branch, current) +
+                           QStringLiteral("\n\n") + commits + QStringLiteral("\n\n") + files);
+    });
+}
+
+void GitIntegration::deleteBranch(const QString& name, bool remote) {
+    if (!requireRepository()) {
+        return;
+    }
+    const auto expected = repository_->checkpoint();
+    const QString question = remote ? tr("Delete the remote branch %1? It is removed from the remote for everyone.").arg(name)
+                                    : tr("Delete the local branch %1?").arg(name);
+    if (QMessageBox::question(window_, tr("Delete Branch"), question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) !=
+            QMessageBox::Yes ||
+        expected != repository_->checkpoint()) {
+        return;
+    }
+    if (remote) {
+        // origin/feature → git push origin --delete feature
+        repository_->runCommand(tr("Delete %1").arg(name), {QStringLiteral("push"), name.section(u'/', 0, 0),
+                                                            QStringLiteral("--delete"), name.section(u'/', 1)});
+        return;
+    }
+    repository_->runCommand(tr("Delete %1").arg(name), {QStringLiteral("branch"), QStringLiteral("-d"), name}, {},
+                            [this, name](bool ok) {
+                                if (!ok) {
+                                    forceDeleteBranch(name);
+                                }
+                            });
+}
+
+void GitIntegration::forceDeleteBranch(const QString& name) {
+    // -d 拒絕刪掉還沒合併的分支；像 PyCharm 一樣再問一次，確定才用 -D
+    // -d refuses a branch that is not merged yet; ask once more, as PyCharm does, before using -D.
+    const auto expected = repository_->checkpoint();
+    if (QMessageBox::warning(window_, tr("Delete Branch"),
+                             tr("Git could not delete %1; it may not be fully merged. Delete it anyway? Its unmerged "
+                                "commits will be lost.").arg(name),
+                             QMessageBox::Yes | QMessageBox::No, QMessageBox::No) == QMessageBox::Yes &&
+        expected == repository_->checkpoint()) {
+        repository_->runCommand(tr("Delete %1").arg(name), {QStringLiteral("branch"), QStringLiteral("-D"), name});
     }
 }
 
@@ -458,6 +651,20 @@ void GitIntegration::rollbackCurrentFile() {
             reloadKeepingPosition(editor);
         }
     });
+}
+
+void GitIntegration::resolveConflicts() {
+    if (!requireRepository()) {
+        return;
+    }
+    const QList<GitFileStatus>& files = repository_->status().files;
+    if (std::none_of(files.begin(), files.end(), [](const GitFileStatus& file) { return file.conflicted; })) {
+        // 狀態可能是舊的（例如在終端機裡合併過），順便重新讀取 / The status may be stale (a merge in a terminal), so re-read it.
+        repository_->scheduleRefresh();
+        emit message(tr("There are no merge conflicts"));
+        return;
+    }
+    ConflictsDialog::showFor(window_, repository_, hooks_.saveAll);
 }
 
 void GitIntegration::showDiff(const QString& absolutePath) {

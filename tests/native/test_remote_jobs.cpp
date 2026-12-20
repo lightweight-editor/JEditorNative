@@ -1,4 +1,5 @@
 #include "core/RemoteJobs.h"
+#include "core/Settings.h"
 #include "RemoteCliFixture.h"
 
 #include <QProcess>
@@ -81,6 +82,31 @@ private slots:
         QVERIFY(!result.command.environment.contains("DOCKER_HOST"));
         QVERIFY(!result.command.environment.contains("DOCKER_CONTEXT"));
         QCOMPARE(request(Action::List).entries.size(), 2);
+    }
+
+    // 容器主機照 Docker 分頁的引擎設定：選 Podman 就用 podman exec，且不帶 Docker 才有的 --context
+    // A container host follows the Docker tab's engine setting: Podman means podman exec, without Docker's --context.
+    void containerHostUsesPodmanWhenChosen() {
+        QCOMPARE(je::containerExecArguments(je::ContainerEngine::Podman, "box"), QStringList({"exec", "-i", "box"}));
+        QCOMPARE(je::containerExecArguments(je::ContainerEngine::Docker, "box").mid(0, 2), QStringList({"--context", "default"}));
+        const QString podman = QFileInfo(clients_.command("docker")).dir().filePath(remote_fixture::cliName("podman"));
+        QVERIFY(QFileInfo::exists(podman) || QFile::copy(clients_.command("docker"), podman));
+        host_.kind = je::RemoteHost::Kind::Docker;
+        host_.address = "test-container";
+        QVERIFY(writeFile(project_.filePath("task.py"), "print('local')"));
+        qputenv("CONTAINER_HOST", "ssh://elsewhere");
+        je::openSettings()->setValue(QLatin1String(je::kContainerEngineKey), "podman");
+        const auto chosen = request(Action::Run, "task.py");
+        je::openSettings()->remove(QLatin1String(je::kContainerEngineKey));
+        const auto automatic = request(Action::Run, "task.py");
+        qunsetenv("CONTAINER_HOST");
+        QVERIFY2(chosen.error.isEmpty(), qPrintable(chosen.error));
+        QCOMPARE(QFileInfo(chosen.command.program).fileName(), QFileInfo(podman).fileName());
+        const QStringList prefix{"exec", "-i", host_.address, "python3", "-I", "-S", "-c"};
+        QCOMPARE(chosen.command.arguments.mid(0, prefix.size()), prefix);
+        QVERIFY(!chosen.command.environment.contains("CONTAINER_HOST"));
+        // 自動時先找 docker / Automatic tries docker first.
+        QCOMPARE(automatic.command.program, clients_.command("docker"));
     }
 
     void clientLookupSkipsTheProjectAndRelativePathEntries() {

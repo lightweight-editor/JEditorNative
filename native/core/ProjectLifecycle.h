@@ -27,7 +27,9 @@ QString welcomeScript();
 
 /// 新專案的範本：純 Python，或用 gpiozero 控制 LED 與按鈕的 Raspberry Pi 專案。
 /// The template of a new project: pure Python, or a Raspberry Pi project that drives an LED and a button with gpiozero.
-enum class ProjectTemplate { PurePython, RaspberryPiGpio };
+/// Django、Flask 與 FastAPI 是 PyCharm Professional 的網頁專案範本（見 core/FrameworkTemplates.cpp）。
+/// Django, Flask and FastAPI are PyCharm Professional's web project templates (see core/FrameworkTemplates.cpp).
+enum class ProjectTemplate { PurePython, RaspberryPiGpio, Django, Flask, FastApi };
 
 /// 範本要寫的一個檔案（相對於專案資料夾）/ One file a template writes, relative to the project folder.
 struct ProjectFile {
@@ -39,6 +41,12 @@ struct ProjectFile {
 /// The files of a template. A pure Python project writes main.py only when welcome is true; a Raspberry Pi project
 /// always writes main.py, requirements.txt and README.md.
 QList<ProjectFile> projectTemplateFiles(ProjectTemplate kind, bool welcome);
+
+/// 網頁框架範本的最小骨架、requirements.txt，以及 .run/ 裡對應的共用執行設定（開專案時自動匯入）；
+/// 其他範本回傳空清單。
+/// A web framework template's minimal skeleton, requirements.txt and the matching shared run configuration in
+/// .run/ (imported when the project opens); empty for the other templates.
+QList<ProjectFile> frameworkTemplateFiles(ProjectTemplate kind);
 
 /// 建立虛擬環境的指令：有 uv 用 uv，否則用基礎直譯器的 venv 模組；第一個元素是程式。
 /// The command that creates a virtual environment: uv when available, otherwise the base

@@ -8,8 +8,7 @@
       "id": "restructuredtext",
       "name": "reStructuredText",
       "extensions": [
-        "rst",
-        "rest"
+        "rst"
       ],
       "lineComment": "..",
       "highlight": {

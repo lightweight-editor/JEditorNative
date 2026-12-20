@@ -1,4 +1,5 @@
 #include "ui/RemoteHostsPanel.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/BackgroundTasks.h"
 #include "ui/UiMetrics.h"
@@ -124,6 +125,7 @@ RemoteHostsPanel::RemoteHostsPanel(Hooks hooks, QWidget* parent)
     status_->setWordWrap(true);
     status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     layout->addWidget(status_);
+    activateOnReturn(files_);
     connect(files_, &QTreeWidget::itemActivated, this, &RemoteHostsPanel::activateDirectory);
     connect(files_, &QTreeWidget::itemSelectionChanged, this, &RemoteHostsPanel::updateButtons);
     connect(profile_, &QComboBox::currentIndexChanged, this, &RemoteHostsPanel::resetDirectory);

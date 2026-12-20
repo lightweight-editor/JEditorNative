@@ -34,6 +34,8 @@ namespace {
 constexpr int kNewWindowOffset = 32;
 constexpr int kStatusMessageMs = 5000;
 constexpr char kEditorStatesKey[] = "editorStates";
+// 釘選的分頁跟著專案存，像 PyCharm / Pinned tabs are saved with the project, as in PyCharm.
+constexpr char kPinnedFilesKey[] = "pinnedFiles";
 
 QString settingsKey(const QString& root, const char* key) {
     return projectGroup(root) + u'/' + QLatin1StringView(key);
@@ -75,6 +77,7 @@ void MainWindow::saveProjectSession() {
         }
     }
     settings->setValue(settingsKey(projectRoot_, kEditorStatesKey), QJsonDocument(states).toJson(QJsonDocument::Compact));
+    settings->setValue(settingsKey(projectRoot_, kPinnedFilesKey), pinnedTabPaths());
     editing_->saveProjectState();
     saveSplitSession(*settings, projectGroup(projectRoot_));
 }
@@ -85,6 +88,7 @@ void MainWindow::restoreProjectSession() {
     const QString current = settings->value(settingsKey(projectRoot_, settings_keys::kProjectCurrentFile)).toString();
     const QJsonObject states =
         QJsonDocument::fromJson(settings->value(settingsKey(projectRoot_, kEditorStatesKey)).toByteArray()).object();
+    const QStringList pinned = settings->value(settingsKey(projectRoot_, kPinnedFilesKey)).toStringList();
     navigating_ = true;
     for (const QString& path : open) {
         if (!QFileInfo(path).isFile()) {
@@ -92,6 +96,11 @@ void MainWindow::restoreProjectSession() {
         }
         if (CodeEditor* editor = openFile(path)) {
             EditingTools::restoreEditorState(editor, states.value(path).toObject().toVariantMap());
+            // 一開就釘上，後面的檔案超過分頁上限時才不會擠掉它 / Pinned as soon as it opens, so later files past the
+            // tab limit cannot evict it.
+            if (pinned.contains(path)) {
+                setPinned(editor, true);
+            }
         }
     }
     if (CodeEditor* editor = current.isEmpty() ? nullptr : editorForPath(current)) {

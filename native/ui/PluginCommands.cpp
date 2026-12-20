@@ -13,6 +13,7 @@
 #include "ui/ProjectView.h"
 #include "ui/SettingsDialog.h"
 
+#include <QAction>
 #include <QDir>
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -478,19 +479,23 @@ void PluginCommandManager::attachEditor(CodeEditor* editor) {
     editor->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(editor, &QWidget::customContextMenuRequested, this, [this, editor](const QPoint& position) {
         std::unique_ptr<QMenu> menu(editor->createStandardContextMenu());
+        if (hooks_.extendEditorMenu) {
+            hooks_.extendEditorMenu(menu.get(), editor);
+        }
         const auto context = contextFor(editor);
-        bool separated = false;
+        QList<QAction*> applicable;
         for (QAction* action : std::as_const(actions_)) {
             const PluginCommand command = commands_.value(action);
-            if (command.menu.section(u'/', 0, 0) != QStringLiteral("Editor")
-                || !appliesHere(command.when, context)) {
-                continue;
+            if (command.menu.section(u'/', 0, 0) == QStringLiteral("Editor") && appliesHere(command.when, context)) {
+                applicable.append(action);
             }
-            if (!separated) {
-                menu->addSeparator();
-                separated = true;
-            }
-            menu->addAction(action);
+        }
+        // 外掛指令多的時候收進子選單，右鍵選單才不會太長 / Many plugin commands go into a submenu so the menu stays short.
+        constexpr qsizetype kMaxInlinePluginCommands = 3;
+        if (!applicable.isEmpty()) {
+            menu->addSeparator();
+            QMenu* target = applicable.size() > kMaxInlinePluginCommands ? menu->addMenu(tr("Plugins")) : menu.get();
+            target->addActions(applicable);
         }
         menu->exec(editor->viewport()->mapToGlobal(position));
     });

@@ -9,15 +9,25 @@ nav_order: 9
 
 - **Terminal** (`Alt+F12`) opens PowerShell in the project folder with the project's venv activated. Open more tabs
   with `Ctrl+Shift+T`. Chinese, Japanese and Korean input work, and file paths in output are
-  links. **Settings › Run and Terminal** sets the default shell from the shells found on this computer (PowerShell 7,
+  links. Programs that use the mouse (vim, htop, mc) get clicks and the wheel; hold `Shift` to select text yourself.
+  Resizing rewraps long lines, scrollback included. **Settings › Run and Terminal** sets the default shell from the shells found on this computer (PowerShell 7,
   Windows PowerShell, Command Prompt, Git Bash, WSL) or any command line; the **▾** beside **+** opens one tab with
   another shell.
-- **View › Python Console** starts an interactive interpreter of the project. Select code in the editor and press
-  `Alt+Shift+E` to send it there.
+- **View › Tool Windows › Python Console** starts an interactive interpreter of the project. Select code in the editor and press
+  `Alt+Shift+E` to send it there. **Show Variables** on its toolbar lists the console's variables beside it; expand
+  dicts, lists and objects to see their contents (values are shown safely, without running properties). With **Use
+  IPython if available** on, the console starts IPython when the project interpreter has it.
+- Right-click a DataFrame, Series, NumPy array or nested list in the console's variables or the debugger's
+  Variables and choose **View as DataFrame** / **View as Array** (double-click in the console). The Data View loads
+  rows as you scroll, shows dtypes and the shape, picks a slice for arrays above two dimensions, and has a float format
+  such as `%.3f` and a **Colored** heat map.
+- **View › Tool Windows › Python Packages** lists the project interpreter's packages, finds a package on PyPI by its
+  exact name, shows its versions and links, checks installed packages for updates, and installs, upgrades or deletes
+  with your pip / uv choice. **Tools › Show Python Bytecode** shows the `dis` output of the current Python editor.
 
 ## Jupyter notebooks
 
-**File › New Jupyter Notebook…** creates one; opening an `.ipynb` file shows its cells. Editing works offline.
+**File › New › New Jupyter Notebook…** creates one; opening an `.ipynb` file shows its cells. Editing works offline.
 
 - Run a cell with `Ctrl+Enter`, or run it and move on with `Shift+Enter`. Cells run in a persistent kernel of the
   project's interpreter, which needs `jupyter_client` and `ipykernel`.
@@ -95,6 +105,15 @@ plugin. A script is a text file with one step per line:
 `%openFile` (relative to the project, optional line), `%goto <line> <column>`, `%type` (real key presses, `\n` is
 Enter), `%action` (a menu command's text), `%wait <ms>` and `%waitForBackground [ms]` run in the real window. The
 results list each step's time and the editor's memory afterwards, with a **Copy** button.
+
+## HTTP Client
+
+Open a `.http` or `.rest` file (or **Tools › HTTP Client › Create Request in HTTP Client**) and press `Ctrl+Enter` or
+click the green arrow beside a request to send it with curl; **Run All Requests in File** sends them in order.
+Requests use PyCharm's format: `###` between requests, `# @name`, headers, a body or `< ./file`, and `{{variables}}`
+from the file, from `http-client.env.json` and from `http-client.private.env.json` (choose the environment in the
+banner). The **HTTP Client** tool window shows the status, time, headers and body and keeps the last 50 responses
+per project, with credential headers masked. Response handler scripts (`> {% %}`) are not run.
 
 ## Other tools
 

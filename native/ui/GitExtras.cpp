@@ -1,4 +1,5 @@
 #include "ui/GitExtras.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/Comparison.h"
 #include "core/GitParse.h"
@@ -347,6 +348,7 @@ void GitExtras::showAffectedFiles(const QString& hash) {
         connect(search, &QLineEdit::textChanged, dialog, [files, mapping, model, search](const QString& text) {
             filterAffectedFiles(files, mapping, model, search, text);
         });
+        activateOnReturn(list);
         connect(list, &QListView::activated, this, [this, hash, files, mapping](const QModelIndex& index) {
             const int row = mapping->isEmpty() ? index.row() : mapping->value(index.row(), -1);
             if (row >= 0 && row < files->paths.size()) {

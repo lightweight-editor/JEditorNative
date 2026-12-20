@@ -1,4 +1,5 @@
 #include "ui/BreakpointsListDialog.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/BreakpointStore.h"
 #include "ui/BreakpointDialog.h"
@@ -74,6 +75,7 @@ BreakpointsListDialog::BreakpointsListDialog(BreakpointStore* store, QWidget* pa
         }
         populate();
     });
+    activateOnReturn(tree_);
     connect(tree_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
         emit locationActivated(item->data(0, kPathRole).toString(), item->data(0, kLineRole).toInt());
     });

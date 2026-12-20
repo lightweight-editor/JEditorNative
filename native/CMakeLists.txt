@@ -12,10 +12,15 @@ add_library(jeditor_core STATIC
     core/javascript.qrc
     core/RpcProcess.cpp
     core/LanguageServers.cpp
+    core/ExtraLanguageServers.cpp
     core/LspClient.cpp
     core/LspTypes.cpp
     core/Interpreter.cpp
     core/BackgroundTasks.cpp
+    # 系統通知的文字、節流與合併 / System notification text, rate limiting and coalescing
+    core/SystemNotifications.cpp
+    # IDE 內的通知記錄、合併與各群組的顯示方式 / In-IDE notification log, coalescing and per-group display
+    core/Notifications.cpp
     core/FileIndex.cpp
     core/TextSearch.cpp
     core/UsageSearch.cpp
@@ -42,11 +47,17 @@ add_library(jeditor_core STATIC
     core/ProjectLayout.cpp
     core/ProjectFileChange.cpp
     core/NavigationHistory.cpp
+    core/ClosedTabs.cpp
     core/PathReference.cpp
     core/Emmet.cpp
     core/EmmetCss.cpp
     core/TextIndent.cpp
     core/RunConfig.cpp
+    # Django、Flask 與 FastAPI 的執行設定與專案範本 / Django, Flask and FastAPI run configurations and templates
+    core/FrameworkRun.cpp
+    core/FrameworkTemplates.cpp
+    core/RunAnything.cpp
+    core/BeforeLaunch.cpp
     core/RemoteHost.cpp
     core/RemoteJobs.cpp
     core/RemoteMirror.cpp
@@ -55,16 +66,23 @@ add_library(jeditor_core STATIC
     core/Deployment.cpp
     core/Lessons.cpp
     core/IssueTasks.cpp
+    core/PullRequests.cpp
     core/remote.qrc
     core/ChangeLists.cpp
     core/GitCommit.cpp
     core/GitPatch.cpp
+    # Shelf：具名修補檔的存取與 git apply / The Shelf: named patches and git apply
+    core/GitShelf.cpp
     core/GitWorker.cpp
     core/GitHistory.cpp
     core/GitGraph.cpp
     core/LocalHistory.cpp
     core/ConsoleInput.cpp
+    core/ConsoleVariables.cpp
+    core/DataView.cpp
+    core/console.qrc
     core/ConsoleProcess.cpp
+    core/ProcessTree.cpp
     core/ProcessList.cpp
     core/TestRunnerScript.cpp
     core/Notebook.cpp
@@ -88,12 +106,20 @@ add_library(jeditor_core STATIC
     core/EditorViewOptions.cpp
     core/ExternalDocs.cpp
     core/InlayHints.cpp
+    core/InlineDebugValues.cpp
     core/EditorNavigation.cpp
     core/RecentLocations.cpp
     core/LspNavigation.cpp
     core/ReplaceInFiles.cpp
     core/JsonTranslator.cpp
     core/Packages.cpp
+    core/PythonPackages.cpp
+    # 套件需求檢查與 Sync Python Requirements / The requirements check and Sync Python Requirements
+    core/Requirements.cpp
+    core/RequirementsFiles.cpp
+    # HTTP Client：.http 檔、環境檔、curl 參數與回應紀錄 / The HTTP Client: .http files, environments, curl and history
+    core/HttpRequests.cpp
+    core/HttpResponses.cpp
     core/PythonInstaller.cpp
     core/TextTransforms.cpp
     core/JsonFormat.cpp
@@ -123,9 +149,18 @@ add_library(jeditor_core STATIC
     core/AppearanceCatalog.cpp
     core/Comparison.cpp
     core/GitParse.cpp
+    # 主工具列專案與 VCS 小工具的純邏輯 / The pure logic of the main toolbar's project and VCS widgets
+    core/MainToolbarModel.cpp
+    # 合併衝突：三方合併與以一邊解決 / Merge conflicts: three-way merge and taking a side
+    core/MergeConflicts.cpp
     core/GitRepository.cpp
+    # 互動式變基：待辦清單與不開編輯器的執行 / Interactive rebase: the todo and running it without an editor
+    core/GitRebase.cpp
     core/PtyProcess.cpp
     core/TerminalKeys.cpp
+    # 終端機的滑鼠回報與調整大小時的重新排行 / Terminal mouse reporting and reflow on resize
+    core/TerminalMouse.cpp
+    core/TerminalReflow.cpp
     core/VtScreen.cpp
 )
 target_include_directories(jeditor_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -184,6 +219,11 @@ add_library(jeditor_syntax STATIC
     syntax/PythonEndpoints.cpp
     syntax/PythonDiagram.cpp
     syntax/SyntaxSelection.cpp
+    # 結構化搜尋與取代的比對器 / The structural search and replace matcher
+    syntax/StructuralSearch.cpp
+    # pytest fixture 的索引與解析 / The pytest fixture index and resolution
+    syntax/PytestFixtures.cpp
+    syntax/PytestFixtureScope.cpp
 )
 target_include_directories(jeditor_syntax PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(jeditor_syntax PUBLIC jeditor_core Qt6::Gui tree_sitter PRIVATE tree_sitter_python)
@@ -213,11 +253,22 @@ add_library(jeditor_ui STATIC
     ui/ConsoleOutput.cpp
     ui/ReplaceJob.cpp
     ui/SearchPanel.cpp
+    ui/StructuralSearchDialog.cpp
+    ui/MainWindowStructuralSearch.cpp
     ui/TaskIndicator.cpp
+    # 系統匣圖示與系統通知 / The system tray icon and system notifications
+    ui/TrayIcon.cpp
+    # 通知中心、泡泡、Notifications 工具視窗與設定頁 / Notification centre, balloons, tool window and settings page
+    ui/NotificationCenter.cpp
+    ui/NotificationsPanel.cpp
     ui/LocationsPanel.cpp
     ui/UsagePanel.cpp
+    ui/PytestFixtureAssist.cpp
     ui/TerminalWidget.cpp
     ui/TerminalPanel.cpp
+    ui/PythonConsolePage.cpp
+    ui/ConsoleVariablesPanel.cpp
+    ui/DataViewPanel.cpp
     ui/LspManager.cpp
     ui/EditorGit.cpp
     ui/CompareDialog.cpp
@@ -225,7 +276,16 @@ add_library(jeditor_ui STATIC
     ui/ChangeTreeModel.cpp
     ui/CommitLists.cpp
     ui/CommitPanel.cpp
+    ui/ShelfPanel.cpp
+    # 合併衝突的清單與三方合併視窗 / The conflict list and the three-way merge window
+    ui/ConflictsDialog.cpp
+    ui/MergeDialog.cpp
     ui/GitIntegration.cpp
+    # Git › Rebase… 與互動式變基視窗 / Git › Rebase… and the interactive rebase window
+    ui/GitRebaseFlow.cpp
+    ui/InteractiveRebaseDialog.cpp
+    # 主工具列的專案與 VCS 小工具、分支彈出選單 / The main toolbar's project and VCS widgets and the branch popup
+    ui/MainToolbarWidgets.cpp
     ui/MainWindow.cpp
     ui/MarkdownPane.cpp
     ui/PreviewDocument.cpp
@@ -278,10 +338,26 @@ add_library(jeditor_ui STATIC
     ui/DiagramPanel.cpp
     ui/DockerPanel.cpp
     ui/MainWindowNavigation.cpp
+    ui/MainWindowTabs.cpp
     ui/MainWindowProject.cpp
     ui/MainWindowRun.cpp
+    ui/MainWindowRunFrameworks.cpp
+    # Run Anything（連按兩下 Ctrl）/ Run Anything (double Ctrl)
+    ui/MainWindowRunAnything.cpp
+    ui/RunAnythingPopup.cpp
     ui/MainWindowPython.cpp
     ui/PythonDiscovery.cpp
+    # Python Packages 工具視窗與位元組碼 / The Python Packages tool window and bytecode
+    ui/MainWindowPackages.cpp
+    ui/PyPiClient.cpp
+    ui/PythonPackagesPanel.cpp
+    ui/RequirementsInspector.cpp
+    ui/SyncRequirementsDialog.cpp
+    # HTTP Client 的執行標記、環境橫幅與工具視窗 / The HTTP Client's run markers, environment banner and tool window
+    ui/MainWindowHttpClient.cpp
+    ui/HttpClient.cpp
+    ui/HttpClientPanel.cpp
+    ui/BytecodeViewer.cpp
     ui/DownloadPythonDialog.cpp
     ui/MainWindowExtras.cpp
     ui/MainWindowPlugins.cpp
@@ -299,9 +375,13 @@ add_library(jeditor_ui STATIC
     ui/GitLogPanel.cpp
     ui/BreakpointsListDialog.cpp
     ui/LocalHistoryDialog.cpp
+    ui/RecentChangesDialog.cpp
     ui/MainWindowTools.cpp
     ui/MainWindowScratch.cpp
     ui/MainWindowContexts.cpp
+    ui/MainWindowPullRequests.cpp
+    ui/MainWindowNotifications.cpp
+    ui/PullRequestsPanel.cpp
     ui/MainWindowDeployment.cpp
     ui/DeploymentQueue.cpp
     ui/LearnPanel.cpp
@@ -324,6 +404,9 @@ add_library(jeditor_ui STATIC
     ui/ShareSession.cpp
     ui/AssistantPanel.cpp
     ui/MicroPythonPanel.cpp
+    ui/MenuLayout.cpp
+    ui/MainWindowMenuLayout.cpp
+    ui/MainWindowContextMenu.cpp
     ui/AiCompletion.cpp
     ui/ToolExport.cpp
     ui/MainWindowToolTabs.cpp
@@ -336,7 +419,9 @@ add_library(jeditor_ui STATIC
     ui/EditorSplit.cpp
     ui/EditorViewPage.cpp
     ui/InlayHintsController.cpp
+    ui/InlineDebugValuesController.cpp
     ui/MainWindowView.cpp
+    ui/MainWindowViewModes.cpp
     ui/RunGutter.cpp
     ui/StickyLines.cpp
     ui/LinterLsp.cpp
@@ -369,26 +454,31 @@ else()
     target_link_libraries(jeditor_ui PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
-# Linux 上決定要不要把 Qt 帶進套件：系統的 Qt（/usr 底下，例如 Raspberry Pi OS 的套件）由系統負責，
-# 另外裝的 Qt（aqtinstall）要帶，套件才能搬到別台機器
-# Whether Qt is bundled into the package on Linux: a system Qt (under /usr, such as Raspberry Pi OS packages) is the
-# system's business; a separately installed Qt (aqtinstall) is bundled so the package can move to another machine.
-if(UNIX AND NOT APPLE)
+# Linux 與 macOS 上決定要不要把 Qt 帶進套件：系統的 Qt（/usr 底下，例如 Raspberry Pi OS 的套件；macOS 上 Homebrew
+# 的 Qt）由系統負責，另外裝的 Qt（aqtinstall）要帶，套件才能搬到別台機器
+# Whether Qt is bundled into the package on Linux and macOS: a system Qt (under /usr, such as Raspberry Pi OS
+# packages; Homebrew's Qt on macOS) is the system's business; a separately installed Qt (aqtinstall) is bundled so
+# the package can move to another machine.
+if(UNIX)
     get_target_property(_qt_core_location Qt6::Core LOCATION)
-    if(_qt_core_location MATCHES "^/usr/")
+    if(_qt_core_location MATCHES "^/usr/" OR (APPLE AND _qt_core_location MATCHES "^/opt/homebrew/"))
         set(_bundle_qt_default OFF)
     else()
         set(_bundle_qt_default ON)
     endif()
-    option(JEDITOR_BUNDLE_QT "Copy Qt's libraries and plugins into the installed package (Linux)" ${_bundle_qt_default})
+    option(JEDITOR_BUNDLE_QT "Copy Qt's libraries and plugins into the installed package (Linux, macOS)"
+           ${_bundle_qt_default})
 endif()
 
-# 在 Linux 上安裝後的程式先找套件的 lib/（帶進來的 Qt）；不帶 Qt 時記住建置時連結的 Qt 位置
-# Installed Linux binaries look in the package's lib/ (the bundled Qt) first; without bundling they remember where
-# the Qt they were linked against lives.
+# 安裝後的程式先找套件的 lib/（帶進來的 Qt）；不帶 Qt 時記住建置時連結的 Qt 位置。macOS 的 @loader_path 和 Linux 的
+# $ORIGIN 一樣是程式自己所在的資料夾
+# Installed binaries look in the package's lib/ (the bundled Qt) first; without bundling they remember where the Qt
+# they were linked against lives. On macOS @loader_path is, like $ORIGIN on Linux, the binary's own folder.
 function(jeditor_set_install_rpath)
-    if(UNIX AND NOT APPLE)
-        if(JEDITOR_BUNDLE_QT)
+    if(UNIX)
+        if(JEDITOR_BUNDLE_QT AND APPLE)
+            set_target_properties(${ARGN} PROPERTIES INSTALL_RPATH "@loader_path/lib")
+        elseif(JEDITOR_BUNDLE_QT)
             set_target_properties(${ARGN} PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
         else()
             set_target_properties(${ARGN} PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
@@ -531,21 +621,36 @@ if(JEDITOR_BUILD_PYTHON_MODULE)
                 COMMAND_ERROR_IS_FATAL ANY)
         ")
     elseif(JEDITOR_BUNDLE_QT)
-        # Linux 上的對應做法：Qt 的函式庫放 lib/、外掛放 qt_plugins/，系統函式庫不帶
-        # The Linux counterpart: Qt's libraries go to lib/ and its plugins to qt_plugins/; system libraries stay out.
+        # Linux 與 macOS 上的對應做法：Qt 的函式庫放 lib/、外掛放 qt_plugins/，系統函式庫不帶
+        # The Linux and macOS counterpart: Qt's libraries go to lib/ and its plugins to qt_plugins/; system libraries
+        # stay out.
         if(DEFINED QT6_INSTALL_PREFIX AND DEFINED QT6_INSTALL_PLUGINS)
             set(_qt_plugin_dir "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}")
         else()
             get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
             get_filename_component(_qt_plugin_dir "${_qmake}/../../plugins" ABSOLUTE)
         endif()
-        install(CODE "
-            set(JE_PACKAGE_DIR \"\${CMAKE_INSTALL_PREFIX}/jeditor_native\")
-            set(JE_LIBRARIES \"$<TARGET_FILE:_core>\")
-            set(JE_EXECUTABLES \"$<TARGET_FILE:JEditorDocs>;$<TARGET_FILE:JEditorMcp>;$<TARGET_FILE:JEditorShare>\")
-            set(JE_QT_LIB_DIR \"$<TARGET_FILE_DIR:Qt6::Core>\")
-            set(JE_QT_PLUGIN_DIR \"${_qt_plugin_dir}\")
-            include(\"${PROJECT_SOURCE_DIR}/cmake/DeployQtLinux.cmake\")
-        ")
+        if(APPLE)
+            # macOS：Qt 的 framework 放 lib/、外掛放 qt_plugins/；安裝時改過 rpath 的程式要重新簽章
+            # macOS: Qt's frameworks go to lib/ and its plugins to qt_plugins/; binaries whose rpath the install
+            # changed are signed again.
+            set(_installed "\${CMAKE_INSTALL_PREFIX}/jeditor_native")
+            install(CODE "
+                set(JE_PACKAGE_DIR \"${_installed}\")
+                set(JE_BINARIES \"${_installed}/$<TARGET_FILE_NAME:_core>;${_installed}/$<TARGET_FILE_NAME:JEditorDocs>;${_installed}/$<TARGET_FILE_NAME:JEditorMcp>;${_installed}/$<TARGET_FILE_NAME:JEditorShare>\")
+                set(JE_QT_CORE \"$<TARGET_FILE:Qt6::Core>\")
+                set(JE_QT_PLUGIN_DIR \"${_qt_plugin_dir}\")
+                include(\"${PROJECT_SOURCE_DIR}/cmake/DeployQtMacOS.cmake\")
+            ")
+        else()
+            install(CODE "
+                set(JE_PACKAGE_DIR \"\${CMAKE_INSTALL_PREFIX}/jeditor_native\")
+                set(JE_LIBRARIES \"$<TARGET_FILE:_core>\")
+                set(JE_EXECUTABLES \"$<TARGET_FILE:JEditorDocs>;$<TARGET_FILE:JEditorMcp>;$<TARGET_FILE:JEditorShare>\")
+                set(JE_QT_LIB_DIR \"$<TARGET_FILE_DIR:Qt6::Core>\")
+                set(JE_QT_PLUGIN_DIR \"${_qt_plugin_dir}\")
+                include(\"${PROJECT_SOURCE_DIR}/cmake/DeployQtLinux.cmake\")
+            ")
+        endif()
     endif()
 endif()

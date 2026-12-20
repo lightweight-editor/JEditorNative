@@ -1,8 +1,11 @@
 #include "core/Interpreter.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QStandardPaths>
+
+#include <utility>
 
 namespace je {
 
@@ -115,6 +118,45 @@ QString findPythonInterpreter(const QString& projectRoot) {
 #endif
     return findPythonInterpreter(
         projectRoot, [](const QString& path) { return QFileInfo(path).isFile(); }, pathCandidates);
+}
+
+QString withSearchFolders(const QString& path, const QStringList& folders) {
+    QStringList entries = path.split(QDir::listSeparator(), Qt::SkipEmptyParts);
+    QStringList missing;
+    for (const QString& folder : folders) {
+        if (!folder.isEmpty() && !entries.contains(folder) && !missing.contains(folder)) {
+            missing.append(folder);
+        }
+    }
+    entries = missing + entries;
+    return entries.join(QDir::listSeparator());
+}
+
+QStringList loginToolFolders() {
+    QStringList folders;
+#ifdef Q_OS_MACOS
+    // 順序和登入殼層相同：Homebrew（brew shellenv 放最前面）、path_helper 讀的 /etc/paths 與 /etc/paths.d，
+    // 再來是 Claude Code、uv、pipx 等安裝命令列工具的 ~/.local/bin
+    // The login shell's order: Homebrew (brew shellenv puts it first), then /etc/paths and /etc/paths.d as
+    // path_helper reads them, then ~/.local/bin where Claude Code, uv, pipx and others install their commands.
+    folders << QStringLiteral("/opt/homebrew/bin") << QStringLiteral("/opt/homebrew/sbin");
+    QStringList lists{QStringLiteral("/etc/paths")};
+    const QDir listFolder(QStringLiteral("/etc/paths.d"));
+    for (const QString& name : listFolder.entryList(QDir::Files, QDir::Name)) {
+        lists.append(listFolder.filePath(name));
+    }
+    for (const QString& list : std::as_const(lists)) {
+        QFile file(list);
+        if (file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            for (const QByteArray& line : file.readAll().split('\n')) {
+                folders.append(QFile::decodeName(line.trimmed()));
+            }
+        }
+    }
+    folders.append(QDir::home().filePath(QStringLiteral(".local/bin")));
+    folders.removeIf([](const QString& folder) { return !QDir::isAbsolutePath(folder) || !QFileInfo(folder).isDir(); });
+#endif
+    return folders;
 }
 
 }  // namespace je

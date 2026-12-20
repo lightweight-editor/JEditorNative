@@ -32,6 +32,7 @@
 #include "ui/ElidingLabel.h"
 #include "ui/PluginCommands.h"
 #include "ui/ProjectView.h"
+#include "ui/PythonConsolePage.h"
 #include "ui/RefactorIntegration.h"
 #include "ui/StructurePanel.h"
 #include "ui/QuickOpenDialog.h"
@@ -42,6 +43,7 @@
 #include "ui/SnippetController.h"
 #include "ui/TestsPanel.h"
 #include "ui/TaskIndicator.h"
+#include "ui/TrayIcon.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
 #include "ui/Theme.h"
@@ -180,6 +182,7 @@ MainWindow::MainWindow(QWidget* parent)
         }
     });
 
+    createNotifications();
     createDocks();
     createEditorViewFeatures();
     createEditingTools();
@@ -189,6 +192,11 @@ MainWindow::MainWindow(QWidget* parent)
     createStatusBar();
     connect(lsp_, &LspManager::log, this, &MainWindow::appendLog);
     watchClipboard();
+    // 系統匣圖示與系統通知（TrayIcon.cpp）/ The system tray icon and system notifications (TrayIcon.cpp).
+    TrayIcon::attach(this, {run_, tests_, debugSession_, debugPanel_,
+                            [this] { return QFileInfo(projectRoot_).fileName(); },
+                            [this](QWidget* panel) { showBottomPanel(panel); },
+                            [this](const QString& root) { requestOpenProject(root); }});
 }
 
 MainWindow::~MainWindow() {
@@ -317,6 +325,7 @@ void MainWindow::createMenus() {
     addToolActions();
     addPyCharmExtras();
     createPluginCommands();
+    organizeMenus();
     applyKeymap();
 }
 
@@ -412,6 +421,7 @@ void MainWindow::createEditMenu() {
         showBottomPanel(search_);
         search_->focusReplace(currentEditor() != nullptr ? currentEditor()->textCursor().selectedText() : QString());
     });
+    addStructuralSearchActions(edit);
     edit->addSeparator();
     addAction(edit, tr("Comment with Line Comment"), QKeySequence(Qt::CTRL | Qt::Key_Slash), onEditor(&CodeEditor::toggleComment));
     addAction(edit, tr("Duplicate Line or Selection"), QKeySequence(Qt::CTRL | Qt::Key_D), onEditor(&CodeEditor::duplicateLine));
@@ -498,6 +508,7 @@ void MainWindow::createRunMenu() {
     addAction(runMenu, tr("Run Current File"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F10), [this] { runCurrentFile(); });
     addAction(runMenu, tr("Debug Current File"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F9), [this] { debugCurrentFile(); });
     addAction(runMenu, tr("Run…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_F10), [this] { runPopup(); });
+    addRunAnythingActions(runMenu);
     addAction(runMenu, tr("Edit Configurations…"), QKeySequence(), [this] { editRunConfigs(); });
     addAction(runMenu, tr("Services"), QKeySequence(Qt::ALT | Qt::Key_8), [this] {
         auto* services = findChild<ServicesPanel*>();
@@ -561,11 +572,13 @@ void MainWindow::createViewMenu() {
     addAction(markdown, tr("Editor and Preview"), QKeySequence(), [setMarkdownLayout] { setMarkdownLayout(MarkdownPane::ViewLayout::Split); });
     addAction(markdown, tr("Preview Only"), QKeySequence(), [setMarkdownLayout] { setMarkdownLayout(MarkdownPane::ViewLayout::PreviewOnly); });
     addCodeToolWindowActions(view);
+    addNotificationActions(view);
     view->addSeparator();
     addEditorViewActions(view);
     addAppearanceMenu(view, this);
     editing_->addViewMenuActions(view);
     navigation_->addViewMenuActions(view);
+    addEditorTabActions(view);
 }
 
 void MainWindow::createHelpMenu() {
@@ -592,6 +605,7 @@ void MainWindow::createStatusBar() {
     statusBar()->addPermanentWidget(positionLabel_);
     editing_->addStatusWidgets(statusBar());
     statusBar()->addPermanentWidget(memoryLabel_);
+    addNotificationBell();
     for (QLabel* label : {serverLabel_, problemsLabel_, positionLabel_, memoryLabel_}) {
         label->setContentsMargins(scaled(kStatusLabelMargin), 0, scaled(kStatusLabelMargin), 0);
     }
@@ -667,7 +681,12 @@ void MainWindow::openPythonConsole() {
     const auto isFile = [](const QString& path) { return QFileInfo(path).isFile(); };
     const QProcessEnvironment environment =
         activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_, isFile);
-    pythonConsole_ = terminal_->openCommand({interpreter, QStringLiteral("-i")}, directory, environment, tr("Python Console"));
+    // 主控台旁有變數窗格，整頁一起放進終端機面板 / The console has its variables pane beside it, so the whole
+    // page goes into the Terminal panel.
+    auto* page = new PythonConsolePage(terminal_);
+    terminal_->addCommandPage(page, page->terminal(), tr("Python Console"));
+    page->start(interpreter, directory, environment);
+    pythonConsole_ = page->terminal();
 }
 
 void MainWindow::appendLog(const QString& text) {

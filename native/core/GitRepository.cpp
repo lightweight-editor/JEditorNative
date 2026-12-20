@@ -1,10 +1,12 @@
 #include "core/GitRepository.h"
 
+#include "core/LspTypes.h"
 #include "core/ProcessCleanup.h"
 
 #include "core/Settings.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QtConcurrentRun>
 #include <QProcess>
@@ -35,6 +37,33 @@ QProcessEnvironment gitEnvironment(GitRepository::Lane lane) {
         environment.insert(QStringLiteral("GIT_OPTIONAL_LOCKS"), QStringLiteral("0"));
     }
     return environment;
+}
+
+// git 回報的頂層已解析連結（macOS 的暫存資料夾 /var 會變成 /private/var）。改用專案路徑的寫法指出同一層，
+// 編輯器的檔案路徑才算得出相對路徑；兩者本來就一致時沿用 git 的結果。
+// git reports the top level with links resolved (macOS's /var becomes /private/var). Spell the same folder the way
+// the project path does so editor paths still relate to it; when the two already agree, keep git's answer.
+QString topLevelLikeProject(const QString& top, const QString& project) {
+    const QString cleaned = QDir::cleanPath(top);
+    const QString folder = QDir::cleanPath(QDir(project).absolutePath());
+#ifdef Q_OS_WIN
+    constexpr auto comparison = Qt::CaseInsensitive;
+#else
+    constexpr auto comparison = Qt::CaseSensitive;
+#endif
+    if (folder.compare(cleaned, comparison) == 0 || folder.startsWith(cleaned + u'/', comparison)) {
+        return cleaned;
+    }
+    const QString topKey = pathKey(cleaned);
+    const QString projectKey = pathKey(folder);
+    if (topKey.isEmpty() || (projectKey != topKey && !projectKey.startsWith(topKey + u'/'))) {
+        return cleaned;
+    }
+    QString result = folder;
+    for (auto depth = projectKey.mid(topKey.size()).count(u'/'); depth > 0; --depth) {
+        result = QFileInfo(result).path();
+    }
+    return result;
 }
 
 }  // namespace
@@ -73,12 +102,12 @@ void GitRepository::setProjectRoot(const QString& root) {
     Job job;
     job.arguments = {QStringLiteral("rev-parse"), QStringLiteral("--show-toplevel"), QStringLiteral("--absolute-git-dir")};
     job.workingDirectory = root;
-    job.handler = [this, generation](bool ok, const QByteArray& output, const QString&) {
+    job.handler = [this, generation, root](bool ok, const QByteArray& output, const QString&) {
         const QStringList lines = QString::fromUtf8(output).split(u'\n', Qt::SkipEmptyParts);
         if (!ok || generation != generation_ || lines.size() < 2) {
             return;
         }
-        root_ = QDir::cleanPath(lines[0].trimmed());
+        root_ = topLevelLikeProject(lines[0].trimmed(), root);
         gitDir_ = QDir::cleanPath(lines[1].trimmed());
         emit rootChanged();
         refreshNow();

@@ -1,15 +1,19 @@
 #include "ui/EditorLsp.h"
 
+#include "core/ExtraLanguageServers.h"
 #include "core/LspClient.h"
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
 #include "ui/LinterLsp.h"
 #include "ui/LspManager.h"
+#include "ui/PytestFixtureAssist.h"
 
 #include <QFutureWatcher>
 #include <QInputDialog>
 #include <QtConcurrentRun>
 #include <QToolTip>
+
+#include <memory>
 
 namespace je {
 
@@ -50,6 +54,7 @@ EditorLsp::EditorLsp(CodeEditor* editor, LspManager* manager, EditorLsp* owner)
         auto* linter = new LinterLsp(editor_, manager_);
         connect(editor_, &CodeEditor::largeFileModeEntered, linter, &QObject::deleteLater);
         connect(linter, &LinterLsp::workspaceEditRequested, this, &EditorLsp::workspaceEditRequested);
+        new PytestFixtureInspection(editor_, manager_, this);
     }
     editor_->setDiagnostics(manager_->diagnostics(editor_->filePath()));
     setupSignatureHelp();
@@ -210,20 +215,75 @@ void EditorLsp::onSaved(const QString& path) {
 }
 
 void EditorLsp::onHover(int position, const QPoint& globalPos) {
+    const quint64 serial = ++hoverSerial_;
+    // pytest fixture 參數顯示 fixture 的簽名、範圍與 docstring；語言伺服器只知道它是參數
+    // A pytest fixture parameter shows the fixture's signature, scope and docstring; the server only sees a parameter.
+    const bool fixture = requestPytestFixture(editor_, manager_->projectRoot(), position, this,
+                                              [this, position, globalPos, serial](const std::optional<PytestFixture>& found) {
+        if (serial != hoverSerial_) {
+            return;
+        }
+        if (found) {
+            QToolTip::showText(globalPos, describePytestFixture(*found, manager_->projectRoot()).left(kMaxTooltipLength), editor_);
+        } else {
+            hoverFromServer(position, globalPos, serial);
+        }
+    });
+    if (!fixture) {
+        hoverFromServer(position, globalPos, serial);
+    }
+}
+
+void EditorLsp::hoverFromServer(int position, const QPoint& globalPos, quint64 serial) {
     if (!ready() || !client_->supports("hoverProvider")) {
+        showExtraHover(position, globalPos, serial);
         return;
     }
     if (hoverRequest_ >= 0) {
         client_->cancelRequest(hoverRequest_);
     }
     hoverRequest_ = client_->request("textDocument/hover", positionParams(position), this,
-                                     [this, globalPos](const QJsonValue& result, const QJsonObject& error) {
+                                     [this, position, globalPos, serial](const QJsonValue& result, const QJsonObject& error) {
                                          hoverRequest_ = -1;
-                                         const QString text = parseHoverText(result);
-                                         if (error.isEmpty() && !text.isEmpty()) {
+                                         const QString text = error.isEmpty() ? parseHoverText(result) : QString();
+                                         if (!text.isEmpty()) {
                                              QToolTip::showText(globalPos, text.left(kMaxTooltipLength), editor_);
+                                         } else {
+                                             showExtraHover(position, globalPos, serial);
                                          }
                                      });
+}
+
+// 主要伺服器沒有內容時才問附加伺服器（例如 Tailwind 的 class 說明），全部回來後一起顯示
+// The additional servers (Tailwind's class docs, say) are asked only when the primary has nothing; their texts show
+// together once all have answered.
+void EditorLsp::showExtraHover(int position, const QPoint& globalPos, quint64 serial) {
+    const QList<QPointer<LspClient>> servers = extraClients(QStringLiteral("hoverProvider"));
+    if (servers.isEmpty()) {
+        return;
+    }
+    struct Gather {
+        QStringList texts;
+        qsizetype pending = 0;
+    };
+    auto gather = std::make_shared<Gather>();
+    gather->texts.resize(servers.size());
+    gather->pending = servers.size();
+    const QJsonObject params{{"textDocument", QJsonObject{{"uri", pathToUri(editor_->filePath())}}},
+                             {"position", toJson(editor_->lspPosition(position))}};
+    for (qsizetype i = 0; i < servers.size(); ++i) {
+        servers.at(i)->request("textDocument/hover", params, this,
+                               [this, gather, i, globalPos, serial](const QJsonValue& result, const QJsonObject& error) {
+                                   gather->texts[i] = error.isEmpty() ? parseHoverText(result) : QString();
+                                   if (--gather->pending > 0 || serial != hoverSerial_) {
+                                       return;
+                                   }
+                                   const QString text = mergeHoverText(QString(), gather->texts);
+                                   if (!text.isEmpty()) {
+                                       QToolTip::showText(globalPos, text.left(kMaxTooltipLength), editor_);
+                                   }
+                               });
+    }
 }
 
 void EditorLsp::showDocumentation() {
@@ -232,6 +292,23 @@ void EditorLsp::showDocumentation() {
 }
 
 void EditorLsp::goToDefinition(int position) {
+    // pytest fixture 參數跳到 fixture 的定義（類別、模組、最近的 conftest.py），其餘交給語言伺服器
+    // A pytest fixture parameter goes to the fixture (class, module, nearest conftest.py); the rest is the server's.
+    const int revision = editor_->textRevision();
+    const bool fixture = requestPytestFixture(editor_, manager_->projectRoot(), position, this,
+                                              [this, position, revision](const std::optional<PytestFixture>& found) {
+        if (found && !found->isBuiltin()) {
+            emit locationRequested(found->file, LspPosition{found->line, found->column});
+        } else if (editor_->textRevision() == revision) {
+            definitionFromServer(position);
+        }
+    });
+    if (!fixture) {
+        definitionFromServer(position);
+    }
+}
+
+void EditorLsp::definitionFromServer(int position) {
     if (!ready()) {
         emit message(tr("No language server for this file"));
         return;

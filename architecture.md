@@ -210,6 +210,60 @@ opens the REPL in a Terminal tab. The editor builds on Linux x64 and ARM64 (`lin
 helpers lose `.exe` and are found beside the module with `dladdr`, and batch-file handling is Windows only.
 `.github/workflows/linux.yml` builds and tests both architectures.
 
+**Menu layout.** Feature areas add their own menu items; `MainWindow::organizeMenus()` then applies one table
+(`ui/MainWindowMenuLayout.cpp`, helper `ui/MenuLayout`) that gathers related items into PyCharm-style submenus
+(Go To, Usages, Debugging Actions, Tool Windows…), matching translated texts so every interface language works, and
+tidies separators. Items may be gathered from another top-level menu (comments and live templates into Code).
+`test_menu_layout` fails when any menu level has more than 20 items. Find Action and the keymap walk submenus.
+
+**More PyCharm tools.** Pinned tabs and a bounded reopen stack (`core/ClosedTabs`) live in `MainWindowTabs.cpp`;
+focus modes (Distraction Free, Presentation, Zen, Full Screen) snapshot and restore the layout in
+`MainWindowViewModes.cpp` and are never saved. Merge conflicts use a pure three-way merge (`core/MergeConflicts`) behind
+`ConflictsDialog` and the three-pane `MergeDialog`, with git work on the write lane. Before-launch tasks
+(`core/BeforeLaunch`) chain other configurations and shell-free commands asynchronously before every launch path.
+Shelves (`core/GitShelf`) are named patches outside the repository, verified to reverse-apply before files are
+reverted; Recent Changes groups Local History events. The Python Console runs Python's own REPL through
+`ConsoleBridge.py`, which writes variable snapshots to files in a private temporary folder (never the terminal
+stream) with repr limits and a time budget. Python Packages queries PyPI's JSON API through curl (`core/PythonPackages`,
+`PyPiClient`, at most four lookups at a time) and installs through the user's pip / uv choice.
+
+**Pull requests, Data View and context menus.** The Pull Requests window (`core/PullRequests`,
+`PullRequestsPanel`) drives the signed-in `gh` CLI asynchronously, renders PR text as Markdown without HTML or remote
+resources, and rebuilds before/after text from `gh pr diff` hunks for the side-by-side view. The Data View asks the
+console bridge for a versioned `data` window (rows and columns on demand, clipped and time-limited) or evaluates a
+self-contained expression in a paused debugpy frame. The editor context menu (`MainWindowContextMenu.cpp`) reuses the
+main menu's actions; Settings pages carry PyCharm categories and the search box also matches the texts inside pages.
+
+**Extra language servers, Run Anything, structural search and requirements.** `LspManager` keeps one
+primary and a list of extra servers per language (`core/ExtraLanguageServers` resolves them and merges
+diagnostics per server, completions, code actions and hover); `LinterLsp` sends each fix back to the
+server that offered it. Run Anything (`core/RunAnything`, `RunAnythingPopup`) turns Python command lines
+into ad-hoc run configurations and runs anything else through `planLaunch` without a shell.
+`syntax/StructuralSearch` copies the Tree-sitter trees of a `$var$` template and of each file into plain
+trees so project scope runs on a worker, and replacements go through `ReplaceJob`. `core/Requirements`
+parses requirements files and pyproject dependencies with PEP 440/508 comparisons; `RequirementsInspector`
+reads the interpreter's packages with one asynchronous snippet and adds its warnings beside the language
+servers' diagnostics.
+
+**Tray, inline values, HTTP Client, rebase and fixtures.** `TrayIcon` owns one `QSystemTrayIcon` for
+the process and turns run, test, task and debugger events into rate-limited notifications
+(`core/SystemNotifications`). `InlineDebugValuesController` paints `name: value` after line ends from the
+Locals the Debug window already loaded (`core/InlineDebugValues` picks the names per line). The HTTP Client
+parses `.http` files in `core/HttpRequests` and runs curl with an argument list and the body on stdin, so
+the editor still links no network module; history lives under the config folder. Interactive rebase
+(`core/GitRebase`, `GitRebaseFlow`) writes its own todo and message files in the git directory and replaces
+git's todo through a builtin-only sequence editor, so no editor ever opens. `syntax/PytestFixtures`
+indexes fixtures with Tree-sitter; `PytestFixtureAssist` answers definition, hover, completion and usages
+before or beside the language server.
+
+**Notifications, frameworks, toolbar widgets and process trees.** `NotificationCenter` (one per window,
+found with `NotificationCenter::of`) keeps the log from `core/Notifications`, shows balloons and feeds the
+Notifications tool window and the status bar bell; callers fall back to the status bar when no centre
+exists. `core/FrameworkRun` builds the Django, Flask and FastAPI commands and detects them on a worker.
+`MainToolbarWidgets` reuse `GitIntegration`'s operations and the status it already reads. `ConsoleProcess`
+puts each run in a `ProcessTree` (a Job Object on Windows, a new session elsewhere) so Stop ends the
+children a reloader started.
+
 **Tool choices and responsiveness.** New Project and Create .venv share `newProject/environmentTool`
 (automatic, venv, uv, virtualenv, conda/mamba; programs found on a worker, conda's version from the base
 interpreter); `Interpreter` also treats an environment root holding `python.exe` as a conda env (PATH gains
@@ -329,7 +383,10 @@ edit invalidates the result. The Problems panel navigates file and notebook cell
 `posix_openpt` + `fork`/`execve` from the argument list with one `poll()` loop, pidfd exit detection,
 `TIOCSWINSZ` resize and SIGHUP then SIGKILL on stop; `$SHELL` else `/bin/bash`; the
 project's venv activated). Each session coordinates resize and termination off the UI thread. A reader
-feeds `VtScreen` and publishes coalesced snapshots with shared immutable scrollback. A separate writer
+feeds `VtScreen` and publishes coalesced snapshots with shared immutable scrollback. Rows remember
+whether they wrapped automatically (a wide character that did not fit leaves a `kCellWrapPad` cell), so a
+width change rewraps the normal screen and scrollback with `TerminalReflow`; mouse and focus reports
+are encoded by the pure functions in `TerminalMouse`. A separate writer
 drains a bounded input queue so a child waiting on output cannot block typing or closing a tab. Retired
 sessions have their own generation and are joined at application exit. The child receives its own
 pseudoconsole handles even when the launcher redirects its standard streams.

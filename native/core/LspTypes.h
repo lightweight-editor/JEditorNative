@@ -84,8 +84,19 @@ QString uriToPath(const QString& uri);
 
 /// 比較路徑用的鍵：絕對、整理過；Windows 上不分大小寫（伺服器回傳的磁碟代號常是小寫）。
 /// A key for comparing paths: absolute and cleaned; case-insensitive on Windows, where servers
-/// often send the drive letter in lower case.
+/// often send the drive letter in lower case. On macOS the system links /var, /tmp and /etc and
+/// their /private targets give the same key, so a resolved path matches the path the user opened.
 QString pathKey(const QString& path);
+
+/// macOS 上把 /private/var、/private/tmp、/private/etc 改回系統連結的形式；其他平台原樣傳回。
+/// On macOS, folds /private/var, /private/tmp and /private/etc back to their system links; elsewhere
+/// returns the path unchanged.
+QString withoutSystemAlias(const QString& path);
+
+/// macOS 上 /var、/tmp、/etc 這些系統連結本身傳回 true（其下的路徑不算）；其他平台一律 false。
+/// True for the macOS system links /var, /tmp and /etc themselves (not for paths below them);
+/// always false elsewhere.
+bool isSystemLink(const QString& path);
 
 QJsonObject toJson(const LspPosition& position);
 QJsonObject toJson(const LspRange& range);

@@ -1,11 +1,13 @@
 #include "ui/SettingsDialog.h"
 #include "ui/UiMetrics.h"
 
+#include "core/InlineDebugValues.h"
 #include "core/JsonTranslator.h"
 #include "core/PluginRegistry.h"
 #include "core/Settings.h"
 #include "ui/EditingTools.h"
 
+#include <QAbstractButton>
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
@@ -13,6 +15,7 @@
 #include <QDir>
 #include <QFormLayout>
 #include <QFutureWatcher>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QKeySequenceEdit>
@@ -25,6 +28,7 @@
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
+#include <QTabWidget>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
@@ -34,6 +38,13 @@ namespace je {
 namespace {
 
 constexpr int kListWidth = 200;
+// 清單項目的資料：頁面在 stack 裡的索引（分類標題是 -1）與頁名、分類
+// List item data: the page's stack index (-1 for a category heading), its title and its category.
+constexpr int kPageIndexRole = Qt::UserRole + 10;
+constexpr int kPageTitleRole = Qt::UserRole + 11;
+constexpr int kCategoryRole = Qt::UserRole + 12;
+// 分類底下的頁面縮排幾個空白 / How many spaces pages under a category are indented by.
+constexpr int kPageIndent = 4;
 constexpr double kScreenShare = 0.6;
 constexpr int kMaxTabLimit = 100;
 constexpr int kMaxIdleSeconds = 3600;
@@ -70,7 +81,10 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     title->setFont(heading);
     pages->addWidget(title);
     pages->addWidget(stack_, 1);
-    connect(list_, &QListWidget::currentTextChanged, title, &QLabel::setText);
+    connect(list_, &QListWidget::currentRowChanged, title, [this, title](int row) {
+        const QListWidgetItem* item = list_->item(row);
+        title->setText(item != nullptr ? item->data(kPageTitleRole).toString() : QString());
+    });
     splitter->addWidget(content);
     splitter->setStretchFactor(1, 1);
     splitter->setSizes({scaled(kListWidth), width() - scaled(kListWidth)});
@@ -81,7 +95,7 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, &SettingsDialog::applyAll);
-    connect(list_, &QListWidget::currentRowChanged, stack_, &QStackedWidget::setCurrentIndex);
+    connect(list_, &QListWidget::currentRowChanged, this, &SettingsDialog::showRow);
     auto* layout = new QVBoxLayout(this);
     layout->addWidget(splitter, 1);
     layout->addWidget(buttons);
@@ -108,36 +122,112 @@ QWidget* SettingsDialog::createNavigation() {
         select->setContext(Qt::WidgetShortcut);
         connect(select, &QShortcut::activated, this, [this] { list_->setFocus(); });
     }
-    connect(filter, &QLineEdit::textChanged, this, [this](const QString& query) {
-        const QString text = query.trimmed();
-        QListWidgetItem* first = nullptr;
-        for (int row = 0; row < list_->count(); ++row) {
-            QListWidgetItem* item = list_->item(row);
-            item->setHidden(!item->text().contains(text, Qt::CaseInsensitive));
-            if (!first && !item->isHidden()) {
-                first = item;
-            }
-        }
-        if (first && (!list_->currentItem() || list_->currentItem()->isHidden())) {
-            list_->setCurrentItem(first);
-        }
-    });
+    connect(filter, &QLineEdit::textChanged, this, &SettingsDialog::filterPages);
     return navigation;
 }
 
-void SettingsDialog::addPage(SettingsPage* page) {
+void SettingsDialog::showRow(int row) {
+    const QListWidgetItem* item = list_->item(row);
+    const int index = item != nullptr ? item->data(kPageIndexRole).toInt() : -1;
+    if (index >= 0) {
+        stack_->setCurrentIndex(index);
+    }
+}
+
+// 頁面裡看得到的選項文字：標籤、按鈕、群組、下拉選項與分頁標籤；搜尋時比對它們，像 PyCharm 搜尋設定內容
+// The option texts a page shows: labels, buttons, group boxes, combo items and tab titles; searching matches them,
+// as PyCharm's settings search does.
+QString SettingsDialog::pageText(const QWidget* page) {
+    QStringList parts;
+    for (const QLabel* label : page->findChildren<QLabel*>()) {
+        parts.append(label->text());
+    }
+    for (const QAbstractButton* button : page->findChildren<QAbstractButton*>()) {
+        parts.append(button->text());
+    }
+    for (const QGroupBox* box : page->findChildren<QGroupBox*>()) {
+        parts.append(box->title());
+    }
+    for (const QComboBox* combo : page->findChildren<QComboBox*>()) {
+        for (int i = 0; i < combo->count(); ++i) {
+            parts.append(combo->itemText(i));
+        }
+    }
+    for (const QTabWidget* tabs : page->findChildren<QTabWidget*>()) {
+        for (int i = 0; i < tabs->count(); ++i) {
+            parts.append(tabs->tabText(i));
+        }
+    }
+    return parts.join(u'\n').remove(u'&');
+}
+
+void SettingsDialog::filterPages(const QString& query) {
+    const QString text = query.trimmed();
+    QListWidgetItem* first = nullptr;
+    QListWidgetItem* heading = nullptr;
+    bool headingUsed = false;
+    const auto closeHeading = [&heading, &headingUsed] {
+        if (heading != nullptr) {
+            heading->setHidden(!headingUsed);
+        }
+    };
+    for (int row = 0; row < list_->count(); ++row) {
+        QListWidgetItem* item = list_->item(row);
+        const int index = item->data(kPageIndexRole).toInt();
+        if (index < 0) {
+            closeHeading();
+            heading = item;
+            headingUsed = false;
+            continue;
+        }
+        const bool matches = text.isEmpty() || item->data(kPageTitleRole).toString().contains(text, Qt::CaseInsensitive)
+                             || item->data(kCategoryRole).toString().contains(text, Qt::CaseInsensitive)
+                             || pageText(stack_->widget(index)).contains(text, Qt::CaseInsensitive);
+        item->setHidden(!matches);
+        if (item->data(kCategoryRole).toString().isEmpty()) {
+            closeHeading();
+            heading = nullptr;
+        } else if (matches) {
+            headingUsed = true;
+        }
+        if (first == nullptr && matches) {
+            first = item;
+        }
+    }
+    closeHeading();
+    if (first != nullptr && (list_->currentItem() == nullptr || list_->currentItem()->isHidden())) {
+        list_->setCurrentItem(first);
+    }
+}
+
+void SettingsDialog::addPage(SettingsPage* page, const QString& category) {
     page->setParent(stack_);
     pages_.append(page);
-    list_->addItem(page->title());
-    stack_->addWidget(page);
+    if (!category.isEmpty() && category != lastCategory_) {
+        // 分類標題不能選，只用來分組 / A category heading cannot be selected; it only groups the pages below.
+        auto* heading = new QListWidgetItem(category, list_);
+        heading->setFlags(Qt::NoItemFlags);
+        QFont bold = list_->font();
+        bold.setBold(true);
+        heading->setFont(bold);
+        heading->setData(kPageIndexRole, -1);
+        heading->setData(kPageTitleRole, category);
+    }
+    lastCategory_ = category;
+    const QString indent = category.isEmpty() ? QString() : QString(kPageIndent, u' ');
+    auto* item = new QListWidgetItem(indent + page->title(), list_);
+    item->setData(kPageIndexRole, stack_->addWidget(page));
+    item->setData(kPageTitleRole, page->title());
+    item->setData(kCategoryRole, category);
     if (list_->currentRow() < 0) {
-        list_->setCurrentRow(0);
+        list_->setCurrentItem(item);
     }
 }
 
 void SettingsDialog::showPage(const QString& title) {
     for (int row = 0; row < list_->count(); ++row) {
-        if (list_->item(row)->text() == title) {
+        const QListWidgetItem* item = list_->item(row);
+        if (item->data(kPageIndexRole).toInt() >= 0 && item->data(kPageTitleRole).toString() == title) {
             list_->setCurrentRow(row);
         }
     }
@@ -219,9 +309,11 @@ void GeneralSettingsPage::apply() {
 RunSettingsPage::RunSettingsPage(QWidget* parent)
     : SettingsPage(parent),
       showPlots_(new QCheckBox(tr("Show matplotlib plots in the Plots tool window"), this)),
+      showValuesInline_(new QCheckBox(tr("Show debugger values inline"), this)),
       shell_(new QComboBox(this)) {
     const std::unique_ptr<QSettings> settings = openSettings();
     showPlots_->setChecked(settings->value(QLatin1StringView(kShowPlotsKey), true).toBool());
+    showValuesInline_->setChecked(settings->value(inline_debug::kShowValuesInlineKey, true).toBool());
     shell_->setEditable(true);
     shell_->setInsertPolicy(QComboBox::NoInsert);
     shell_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -242,6 +334,7 @@ RunSettingsPage::RunSettingsPage(QWidget* parent)
     watcher->setFuture(QtConcurrent::run(&detectShells, QProcessEnvironment::systemEnvironment(), QDir::currentPath()));
     auto* layout = new QFormLayout(this);
     layout->addRow(QString(), showPlots_);
+    layout->addRow(QString(), showValuesInline_);
     layout->addRow(tr("Terminal shell:"), shell_);
     auto* note = new QLabel(tr("The shell starts from an argument list, never through another shell. New terminal tabs use it."), this);
     note->setWordWrap(true);
@@ -270,6 +363,7 @@ QString RunSettingsPage::title() const {
 void RunSettingsPage::apply() {
     const std::unique_ptr<QSettings> settings = openSettings();
     settings->setValue(QLatin1StringView(kShowPlotsKey), showPlots_->isChecked());
+    settings->setValue(inline_debug::kShowValuesInlineKey, showValuesInline_->isChecked());
     settings->setValue(settings_keys::kTerminalShell, shell_->currentText().trimmed());
 }
 

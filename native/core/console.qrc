@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/console">
+        <file>ConsoleBridge.py</file>
+    </qresource>
+</RCC>

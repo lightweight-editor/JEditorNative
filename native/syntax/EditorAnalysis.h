@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/LanguageRegistry.h"
+#include "core/StopToken.h"
 #include "syntax/EmbeddedCode.h"
 #include "syntax/HighlightQuery.h"
 
@@ -10,7 +11,6 @@
 #include <QStringList>
 
 #include <memory>
-#include <stop_token>
 
 struct TSTree;
 
@@ -58,6 +58,6 @@ struct EditorAnalysis {
     QList<HighlightSpan> tokens;
 };
 
-EditorAnalysis analyzeEditor(const AnalysisSnapshot& input, std::stop_token stop = {});
+EditorAnalysis analyzeEditor(const AnalysisSnapshot& input, StopToken stop = {});
 
 }  // namespace je

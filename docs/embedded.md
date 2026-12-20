@@ -22,7 +22,7 @@ computer; see [Remote work](remote.md) for the general features.
    whether the remote folder exists.
 4. Use **Tools › Deployment** (upload on save) or **Tools › Remote Development** (open the Pi's project as a local
    mirror with a remote terminal and the language server running on the Pi).
-5. **Run › Debug on Remote Host…** runs a file on the Pi under `debugpy` through the same SSH connection, with
+5. **Run › Attach › Debug on Remote Host…** runs a file on the Pi under `debugpy` through the same SSH connection, with
    breakpoints mapped to your local copy. In a Remote Development project, plain **Debug** goes to the Pi. When
    `debugpy` is missing, the editor offers to install it there (`pip install --user debugpy`); on Raspberry Pi OS
    Bookworm, whose system Python is externally managed, it tells you to run `sudo apt install python3-debugpy`.

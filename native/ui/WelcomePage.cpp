@@ -1,4 +1,5 @@
 #include "ui/WelcomePage.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/Settings.h"
 #include "ui/ProjectView.h"
@@ -115,6 +116,7 @@ WelcomePage::WelcomePage(QWidget* parent)
         }
     });
     connect(filter_, &QLineEdit::textChanged, this, &WelcomePage::applyFilter);
+    activateOnReturn(projects_);
     connect(projects_, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
         if (isOpenable(item)) {
             emit openProjectRequested(item->data(kPathRole).toString(), false);

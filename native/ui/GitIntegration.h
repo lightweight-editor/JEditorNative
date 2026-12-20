@@ -14,6 +14,7 @@ class QDockWidget;
 class QMainWindow;
 class QMenu;
 class QMenuBar;
+class QTabWidget;
 class QToolButton;
 class QWidget;
 
@@ -22,7 +23,9 @@ namespace je {
 class CodeEditor;
 class CommitPanel;
 class GitExtras;
+class GitRebaseFlow;
 class GitRepository;
+class ShelfPanel;
 
 /// `git remote` 的輸出：每行一個遠端名稱；略過空行與會被當成選項的名稱。
 /// The output of `git remote`: one remote name per line; blank lines and names that would read as an
@@ -84,22 +87,41 @@ signals:
 public:
     /// 顯示並聚焦 Commit 工具視窗 / Show and focus the Commit tool window.
     void showCommitPanel();
+    /// 顯示 Commit 工具視窗的 Shelf 分頁 / Show the Shelf tab of the Commit tool window.
+    void showShelf();
+
+    // 主工具列的 VCS 小工具與分支彈出選單用的操作（MainToolbarWidgets）
+    // The operations behind the main toolbar's VCS widget and its branch popup (MainToolbarWidgets).
+    void checkout(const QString& name, bool remote, const QList<GitBranch>& branches);
+    /// start 非空時從那個分支或版本開新分支 / With a start, the new branch begins at that branch or revision.
+    void newBranch(const QString& start = {});
+    void push();
+    void pull();
+    /// 讀本地與遠端分支，最近有提交的在前 / Read the local and remote branches, newest commits first.
+    void loadBranches(QObject* context, std::function<void(const QList<GitBranch>&)> done);
+    void mergeIntoCurrent(const QString& branch);
+    /// 打開 Git › Rebase… 並預先填好 upstream / Open Git › Rebase… with upstream filled in.
+    void rebaseCurrentOnto(const QString& upstream);
+    /// 分支和目前 HEAD 之間的提交與差異 / The commits and the diff between a branch and the current HEAD.
+    void compareWithCurrent(const QString& branch);
+    void deleteBranch(const QString& name, bool remote);
 
 private:
     void createDock(QDockWidget* tabifyWith);
     void showBranches();
     void showBranchList(const QList<GitBranch>& branches);
-    void checkout(const QString& name, bool remote, const QList<GitBranch>& branches);
     void moveSelectedLines();
     void renameBranch(const QString& branch);
-    void newBranch();
-    void push();
     void chooseRemoteAndPush(const QStringList& remotes, const QString& branch);
     void startPush(const QStringList& upstream);
-    void pull();
+    /// 下一次狀態更新後若有衝突就開衝突清單 / After the next status refresh, open the conflict list if there are conflicts.
+    void showConflictsAfterRefresh();
+    void forceDeleteBranch(const QString& name);
     void fetch();
     void addCurrentFile();
     void rollbackCurrentFile();
+    /// Git › Resolve Conflicts…：開啟衝突清單 / Open the list of conflicted files.
+    void resolveConflicts();
     void showDiff(const QString& absolutePath);
     void updateBranchButton();
     void reloadChangedEditors();
@@ -110,10 +132,14 @@ private:
     Hooks hooks_;
     GitRepository* repository_;
     CommitPanel* commitPanel_ = nullptr;
+    ShelfPanel* shelfPanel_ = nullptr;
+    QTabWidget* commitTabs_ = nullptr;
     QDockWidget* commitDock_ = nullptr;
     QToolButton* branchButton_;
     QMenu* menu_ = nullptr;
     GitExtras* extras_ = nullptr;
+    // 變基：Git › Rebase… 與 Git Log 的互動式變基 / Rebasing: Git › Rebase… and the Git Log's interactive rebase.
+    GitRebaseFlow* rebase_ = nullptr;
 };
 
 }  // namespace je

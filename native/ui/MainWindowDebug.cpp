@@ -6,6 +6,7 @@
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/DebugPanel.h"
+#include "ui/InlineDebugValuesController.h"
 #include "ui/MainWindow.h"
 #include "ui/UiMetrics.h"
 
@@ -148,6 +149,8 @@ void MainWindow::createDebugPanel() {
     connect(debugSession_, &DebugSession::locationReached, this, &MainWindow::showExecutionLine);
     connect(debugSession_, &DebugSession::finished, this, &MainWindow::onDebugFinished);
     connect(debugSession_, &DebugSession::stateChanged, this, &MainWindow::updateDebugState);
+    // 暫停時在行尾顯示區域變數的值 / Show the locals' values after the line ends while paused.
+    new InlineDebugValuesController(debugSession_, debugPanel_, [this] { return editors(); }, this);
 }
 
 void MainWindow::createDebugActions(QMenu* runMenu) {

@@ -171,7 +171,7 @@ private slots:
         input.language = "markdown";
         input.text = QString("teh ").repeated(2000);
         QCOMPARE(words(input).size(), je::EditorAnalysis::kMaxIssues);
-        std::stop_source cancel;
+        je::StopSource cancel;
         cancel.request_stop();
         QVERIFY(je::analyzeEditor(input, cancel.get_token()).issues.isEmpty());
         input.text = QString("teh ").repeated(je::AnalysisSnapshot::kMaxChars);

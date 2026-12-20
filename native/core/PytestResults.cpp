@@ -6,6 +6,7 @@
 #include <QRegularExpression>
 #include <QXmlStreamReader>
 
+#include "core/LspTypes.h"
 #include "core/TestRunnerScript.h"
 
 namespace je {
@@ -110,12 +111,15 @@ class ReportPaths {
 public:
     ReportPaths() = default;
 
-    ReportPaths(const QString& path, const QString& workingDirectory) : launch_(workingDirectory) {
+    // pytest 回報解析過連結的根目錄；macOS 上兩邊都改回 /var 寫法，同一個資料夾才不會變成 ../../private/var/…
+    // pytest reports its root with links resolved. On macOS fold both sides back to /var so the same folder does not
+    // turn into ../../private/var/….
+    ReportPaths(const QString& path, const QString& workingDirectory) : launch_(withoutSystemAlias(workingDirectory)) {
         QFile file(path + QStringLiteral(".root"));
         if (workingDirectory.isEmpty() || !file.open(QIODevice::ReadOnly) || file.size() > kMaxRootFileBytes) {
             return;
         }
-        const QString root = QDir::fromNativeSeparators(QString::fromUtf8(file.readAll()));
+        const QString root = withoutSystemAlias(QDir::fromNativeSeparators(QString::fromUtf8(file.readAll())));
         if (QDir::isAbsolutePath(root) && launch_.relativeFilePath(root) != QStringLiteral(".")) {
             root_ = QDir(root);
         }

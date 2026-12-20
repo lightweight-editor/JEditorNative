@@ -32,3 +32,9 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261219-01 | 2026-12-19 | 全專案審查：修正錯誤、介面隨字型縮放、可切換功能的多個選項 | #done #review #ai #ui #perf #python |
 | U-20261219-02 | 2026-12-19 | 匯入設定的程式確認、更多工具選項與審查遺留問題 | #done #security #docker #database #profiler #python #terminal #git #perf |
 | U-20261219-03 | 2026-12-19 | 嵌入式開發板：Raspberry Pi、MicroPython 與 Linux ARM64 建置 | #done #embedded #remote #linux #ci |
+| U-20261219-04 | 2026-12-19 | 選單分層、PyCharm 功能補齊與 macOS 測試 | #done #ui #pycharm #git #run #macos |
+| U-20261219-05 | 2026-12-19 | Python 主控台變數、Python Packages、擱置與最近的變更 | #done #pycharm #python #git |
+| U-20261219-06 | 2026-12-19 | Pull Request、Data View、右鍵選單與設定分組 | #done #pycharm #git #python #ui |
+| U-20261220-01 | 2026-12-20 | Run Anything、結構化搜尋、套件需求、終端機滑鼠與多個附加語言伺服器 | #done #pycharm #terminal #lsp |
+| U-20261220-02 | 2026-12-20 | 系統匣、行內除錯值、HTTP Client、互動式 rebase 與 pytest fixture | #done #pycharm #git #debug #ui |
+| U-20261220-03 | 2026-12-20 | 通知、網頁框架執行設定、主工具列小工具與停止整個程序樹 | #done #pycharm #run #git #ui |

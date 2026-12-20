@@ -1,4 +1,5 @@
 #include "ui/ProblemsPanel.h"
+#include "ui/ItemViewKeys.h"
 
 #include "ui/LspManager.h"
 #include "ui/Theme.h"
@@ -135,6 +136,7 @@ ProblemsPanel::ProblemsPanel(LspManager* manager, QWidget* parent)
     tree_->setHeaderLabels({tr("Problem"), tr("Source"), tr("Line")});
     tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree_->setUniformRowHeights(true);
+    activateOnReturn(tree_);
     connect(tree_, &QTreeWidget::itemActivated, this, &ProblemsPanel::onItemActivated);
     connect(manager_, &LspManager::diagnosticsChanged, this, [this] {
         if (scope_->currentData().toInt() != kScopeInspection) {

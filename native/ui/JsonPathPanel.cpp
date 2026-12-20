@@ -1,4 +1,5 @@
 #include "ui/JsonPathPanel.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/BackgroundTasks.h"
 #include "syntax/DocumentMirror.h"
@@ -215,6 +216,7 @@ void JsonPathPanel::connectActions() {
     connect(errorButton_, &QPushButton::clicked, this, &JsonPathPanel::showError);
     const auto reveal = [this](const QModelIndex& index) { jump(index.row()); };
     connect(table_, &QTableView::clicked, this, reveal);
+    activateOnReturn(table_);
     connect(table_, &QTableView::activated, this, reveal);
     connect(table_->selectionModel(), &QItemSelectionModel::currentRowChanged, this, &JsonPathPanel::updateActions);
     new QShortcut(QKeySequence(Qt::Key_Down), query_, [this] {

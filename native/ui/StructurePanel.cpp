@@ -1,4 +1,5 @@
 #include "ui/StructurePanel.h"
+#include "ui/ItemViewKeys.h"
 
 #include "syntax/DocumentMirror.h"
 #include "syntax/SyntaxTree.h"
@@ -184,6 +185,7 @@ StructurePanel::StructurePanel(QWidget* parent)
     connect(expandButton, &QToolButton::clicked, tree_, &QTreeView::expandAll);
     connect(collapseButton, &QToolButton::clicked, tree_, &QTreeView::collapseAll);
     connect(tree_, &QTreeView::clicked, this, &StructurePanel::activate);
+    activateOnReturn(tree_);
     connect(tree_, &QTreeView::activated, this, &StructurePanel::activate);
     connect(followButton_, &QToolButton::toggled, this, [this](bool enabled) {
         if (enabled && editor_) {

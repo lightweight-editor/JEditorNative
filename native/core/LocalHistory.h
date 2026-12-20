@@ -22,6 +22,36 @@ struct HistoryTexts {
     bool valid = false;
 };
 
+/// 最近變更的一筆：某檔案的一個版本與它前一個版本（沒有時為空）。
+/// One recent change: a revision of a file and the revision before it (empty when there is none).
+struct HistoryEvent {
+    QString filePath;
+    HistoryRevision revision;
+    QString previousStorePath;
+};
+
+/// PyCharm 的 Recent Changes 一列：幾乎同時存下的檔案（例如 Save All），或一個有標籤的版本。
+/// A row of PyCharm's Recent Changes: files saved at nearly the same moment (Save All, say) or one labeled revision.
+struct HistoryChangeSet {
+    QDateTime time;  ///< 最新一筆的時間 / The time of its newest event.
+    QString label;
+    QList<HistoryEvent> events;
+};
+
+/// 一筆變更前後的內容 / The content before and after one change.
+struct HistoryChangeTexts {
+    QString filePath;
+    QString before;
+    QString after;
+    bool hasBefore = false;
+    bool valid = false;
+};
+
+/// 依時間分組，新的在前：相隔不超過 gapMs 的事件歸成一組；有標籤的版本或同一檔案再出現時另起一組。
+/// Group events newest first: events at most gapMs apart share a set; a labeled revision, or the same
+/// file again, starts a new one. At most maxSets sets are returned.
+QList<HistoryChangeSet> groupHistoryEvents(QList<HistoryEvent> events, qint64 gapMs, int maxSets);
+
 /// PyCharm 的 Local History：每次存檔或檔案在外面被改時記下一份壓縮的內容，和版本控制無關。
 /// 每個檔案一個資料夾（路徑雜湊），每個版本一個檔，檔名帶時間與標籤，所以不需要索引檔。
 /// PyCharm's Local History: a compressed copy of a file each time it is saved or changed elsewhere,
@@ -58,6 +88,18 @@ public:
     QFuture<HistoryTexts> textsAsync(const HistoryRevision& revision, const QString& path,
                                       const std::optional<QString>& current) const;
     QFuture<bool> labelAsync(const QString& path, const std::optional<QString>& current, const QString& label) const;
+
+    /// 一起存的檔案通常相隔不到幾秒 / Files saved together are seldom more than a few seconds apart.
+    static constexpr qint64 kChangeGapMs = 3000;
+    static constexpr int kMaxRecentEvents = 2000;
+    static constexpr int kMaxChangeSets = 200;
+
+    /// 專案底下所有檔案的變更，新的在前，最多 limit 筆；檔案的第一個版本不算變更（除非有標籤）。
+    /// The changes of every file under the project, newest first, at most limit of them. A file's first
+    /// revision is not a change unless it carries a label.
+    QList<HistoryEvent> projectEvents(const QString& projectRoot, int limit) const;
+    QFuture<QList<HistoryChangeSet>> recentChangesAsync(const QString& projectRoot) const;
+    QFuture<QList<HistoryChangeTexts>> changeTextsAsync(const QList<HistoryEvent>& events) const;
 
     QString storeDirectory() const { return store_; }
 

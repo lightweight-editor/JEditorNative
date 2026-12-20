@@ -526,6 +526,30 @@ private slots:
         QCOMPARE(messages.at(0).at(0).toString(), QString("Removed docker.io/library/nginx:latest"));
     }
 
+    // 用 Podman 時錯誤訊息寫 Podman，不寫 Docker / With Podman in use, errors name Podman rather than Docker.
+    void podmanErrorsNameTheEngineInUse() {
+        QCOMPARE(je::containerEngineDisplayName(je::ContainerEngine::Podman), QString("Podman"));
+        QCOMPARE(je::containerEngineDisplayName(je::ContainerEngine::Docker), QString("Docker"));
+        QCOMPARE(je::containerEngineDisplayName(je::ContainerEngine::Automatic), QString("Docker"));
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !QFile::exists(python)) {
+            QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        je::DockerPanel panel({}, {python, "-c", kFakePodman});
+        QSignalSpy messages(&panel, &je::DockerPanel::message);
+        auto* engine = panel.findChild<QComboBox*>("dockerEngine");
+        engine->setCurrentIndex(engine->findText("Podman"));
+        panel.show();
+        auto* list = panel.findChild<QTreeWidget*>("dockerContainers");
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 1, 15000);
+        list->setCurrentItem(list->topLevelItem(0)->child(0));
+        QTRY_VERIFY_WITH_TIMEOUT(button(panel, "Restart")->isEnabled(), 15000);
+        button(panel, "Restart")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 15000);
+        const QString text = messages.at(0).at(0).toString();
+        QVERIFY2(text.startsWith("Podman could not change web"), qPrintable(text));
+    }
+
     void missingDockerIsReported() {
         je::DockerPanel panel({}, {QDir::temp().filePath("no-such-docker-program.exe")});
         panel.show();

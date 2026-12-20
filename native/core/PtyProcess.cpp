@@ -42,6 +42,9 @@
 #ifdef Q_OS_LINUX
 #include <sys/syscall.h>
 #endif
+#ifdef Q_OS_MACOS
+#include <sys/select.h>
+#endif
 #endif
 
 namespace je {
@@ -472,11 +475,16 @@ QString resolveProgram(const QString& program, const QProcessEnvironment& enviro
     return found.isEmpty() ? QStandardPaths::findExecutable(program) : found;
 }
 
-// 使用者的登入殼層；沒有時用 /bin/bash，再不行用 /bin/sh。
-// The user's login shell; otherwise /bin/bash, and /bin/sh as the last resort.
+// 使用者的登入殼層；沒有時用系統預設的殼層（macOS 是 zsh），再不行用 /bin/sh。
+// The user's login shell; otherwise the system's default shell (zsh on macOS), and /bin/sh as the last resort.
 QString defaultShell(const QProcessEnvironment& environment) {
     const QString shell = environment.value(QStringLiteral("SHELL"), qEnvironmentVariable("SHELL"));
-    for (const QString& candidate : {shell, QStringLiteral("/bin/bash")}) {
+#ifdef Q_OS_MACOS
+    const QStringList candidates{shell, QStringLiteral("/bin/zsh"), QStringLiteral("/bin/bash")};
+#else
+    const QStringList candidates{shell, QStringLiteral("/bin/bash")};
+#endif
+    for (const QString& candidate : candidates) {
         const QFileInfo info(candidate);
         if (info.isAbsolute() && info.isFile() && info.isExecutable()) {
             return candidate;
@@ -755,6 +763,56 @@ private:
     std::optional<int> status_;
 };
 
+#ifdef Q_OS_MACOS
+constexpr int kMillisecondsPerSecond = 1000;
+constexpr int kMicrosecondsPerMillisecond = 1000;
+
+// macOS 的 poll() 不支援終端機這類裝置（man 2 poll 的 BUGS），所以改用 select()；select() 只收得下
+// FD_SETSIZE 以下的描述元，超過時才退回 poll()。
+// macOS's poll() does not support devices such as terminals (BUGS in man 2 poll), so select() is used instead;
+// select() only takes descriptors below FD_SETSIZE, and poll() remains the fallback beyond that.
+int waitForEvents(pollfd* fds, int count, int timeoutMs) {
+    fd_set readable;
+    fd_set writable;
+    FD_ZERO(&readable);
+    FD_ZERO(&writable);
+    int highest = -1;
+    for (int i = 0; i < count; ++i) {
+        fds[i].revents = 0;
+        if (fds[i].fd >= FD_SETSIZE) {
+            return ::poll(fds, static_cast<nfds_t>(count), timeoutMs);
+        }
+        if (fds[i].fd < 0) {
+            continue;
+        }
+        if (fds[i].events & POLLIN) {
+            FD_SET(fds[i].fd, &readable);
+        }
+        if (fds[i].events & POLLOUT) {
+            FD_SET(fds[i].fd, &writable);
+        }
+        highest = std::max(highest, fds[i].fd);
+    }
+    timeval timeout{};
+    timeout.tv_sec = timeoutMs / kMillisecondsPerSecond;
+    timeout.tv_usec = static_cast<suseconds_t>((timeoutMs % kMillisecondsPerSecond) * kMicrosecondsPerMillisecond);
+    const int ready = ::select(highest + 1, &readable, &writable, nullptr, timeoutMs < 0 ? nullptr : &timeout);
+    for (int i = 0; ready > 0 && i < count; ++i) {
+        if (fds[i].fd >= 0 && FD_ISSET(fds[i].fd, &readable)) {
+            fds[i].revents |= POLLIN;
+        }
+        if (fds[i].fd >= 0 && FD_ISSET(fds[i].fd, &writable)) {
+            fds[i].revents |= POLLOUT;
+        }
+    }
+    return ready;
+}
+#else
+int waitForEvents(pollfd* fds, int count, int timeoutMs) {
+    return ::poll(fds, static_cast<nfds_t>(count), timeoutMs);
+}
+#endif
+
 int openPidFd(pid_t pid) {
 #if defined(Q_OS_LINUX) && defined(SYS_pidfd_open)
     return static_cast<int>(::syscall(SYS_pidfd_open, pid, 0));
@@ -937,7 +995,7 @@ private:
             fds[Wake] = {wakeRead_.value, POLLIN, 0};
             fds[Master] = {masterOpen ? terminal.master() : -1, masterEvents, 0};
             fds[Exit] = {exitFd.value, POLLIN, 0};
-            if (::poll(fds.data(), static_cast<nfds_t>(fds.size()), exitFd.value >= 0 ? -1 : kExitPollMs) < 0) {
+            if (waitForEvents(fds.data(), static_cast<int>(fds.size()), exitFd.value >= 0 ? -1 : kExitPollMs) < 0) {
                 if (errno == EINTR) {
                     continue;
                 }
@@ -1003,7 +1061,7 @@ private:
                 return;
             }
             pollfd readable{master, POLLIN, 0};
-            if (got == 0 && ::poll(&readable, 1, static_cast<int>(deadline.remainingTime())) == 0) {
+            if (got == 0 && waitForEvents(&readable, 1, static_cast<int>(deadline.remainingTime())) == 0) {
                 return;
             }
         }

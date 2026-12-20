@@ -54,15 +54,15 @@ void MainWindow::addCodeIntelligenceActions(QMenu* code) {
     // PyCharm 的鍵：Ctrl+= / Ctrl+- 與數字鍵盤的 + / -；加 Shift 是全部
     // PyCharm's keys: Ctrl+= / Ctrl+- and the keypad + / -; with Shift for everything.
     addAction(folding, tr("Expand"), QKeySequence(), onFolding(&FoldingController::unfoldAtCaret))
-        ->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Equal), QKeySequence(Qt::CTRL | Qt::KeypadModifier | Qt::Key_Plus)});
+        ->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Equal), QKeySequence(QKeyCombination(Qt::ControlModifier | Qt::KeypadModifier, Qt::Key_Plus))});
     addAction(folding, tr("Collapse"), QKeySequence(), onFolding(&FoldingController::foldAtCaret))
-        ->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Minus), QKeySequence(Qt::CTRL | Qt::KeypadModifier | Qt::Key_Minus)});
+        ->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Minus), QKeySequence(QKeyCombination(Qt::ControlModifier | Qt::KeypadModifier, Qt::Key_Minus))});
     addAction(folding, tr("Expand All"), QKeySequence(), onFolding(&FoldingController::unfoldAll))
         ->setShortcuts({QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Plus),
-                        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::KeypadModifier | Qt::Key_Plus)});
+                        QKeySequence(QKeyCombination(Qt::ControlModifier | Qt::ShiftModifier | Qt::KeypadModifier, Qt::Key_Plus))});
     addAction(folding, tr("Collapse All"), QKeySequence(), onFolding(&FoldingController::foldAll))
         ->setShortcuts({QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Minus),
-                        QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::KeypadModifier | Qt::Key_Minus)});
+                        QKeySequence(QKeyCombination(Qt::ControlModifier | Qt::ShiftModifier | Qt::KeypadModifier, Qt::Key_Minus))});
 }
 
 void MainWindow::addCaretActions(QMenu* edit) {

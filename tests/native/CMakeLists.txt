@@ -39,16 +39,24 @@ jeditor_add_test(test_json_path jeditor_core)
 jeditor_add_test(test_json_path_ui jeditor_ui)
 jeditor_add_test(test_lsp_types jeditor_core)
 jeditor_add_test(test_language_servers jeditor_core)
+jeditor_add_test(test_language_servers_multi jeditor_core)
 jeditor_add_test(test_text_search jeditor_core)
 jeditor_add_test(test_file_index jeditor_core)
 jeditor_add_test(test_project_layout jeditor_core)
 jeditor_add_test(test_project_files jeditor_core)
 jeditor_add_test(test_process_stats jeditor_core)
 jeditor_add_test(test_background_tasks jeditor_ui)
+jeditor_add_test(test_system_notifications jeditor_core)
 jeditor_add_test(test_usage_search jeditor_ui)
 jeditor_add_test(test_navigation jeditor_core)
 jeditor_add_test(test_text_indent jeditor_core)
 jeditor_add_test(test_run_config jeditor_core)
+jeditor_add_test(test_framework_run_configs jeditor_core)
+# 停止時連子程序一起結束，用真的直譯器 / Stop ends the child processes too, with a real interpreter.
+jeditor_add_test(test_process_tree jeditor_core)
+set_tests_properties(test_process_tree PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+jeditor_add_test(test_run_anything jeditor_core)
 jeditor_add_test(test_remote_host jeditor_core)
 jeditor_add_test(test_remote_jobs jeditor_core)
 jeditor_add_test(test_remote_mirror jeditor_core)
@@ -64,6 +72,9 @@ jeditor_add_test(test_editor_navigation jeditor_core)
 jeditor_add_test(test_lsp_navigation jeditor_core)
 jeditor_add_test(test_syntax_navigation jeditor_syntax)
 jeditor_add_test(test_endpoints jeditor_ui)
+jeditor_add_test(test_python_packages jeditor_ui)
+set_tests_properties(test_python_packages PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config")
 jeditor_add_test(test_settings_transfer jeditor_ui)
 jeditor_add_test(test_class_diagram jeditor_ui)
 jeditor_add_test(test_work_contexts jeditor_ui)
@@ -94,12 +105,22 @@ add_custom_command(TARGET test_mcp POST_BUILD
     VERBATIM)
 jeditor_add_test(test_python_relations jeditor_syntax)
 jeditor_add_test(test_navigation_actions jeditor_ui)
+jeditor_add_test(test_editor_tabs jeditor_ui)
 jeditor_add_test(test_json_translator jeditor_core)
 jeditor_add_test(test_plugin_commands jeditor_core)
 jeditor_add_test(test_editor_config jeditor_core)
 jeditor_add_test(test_large_file jeditor_core)
 jeditor_add_test(test_plugin_marketplace jeditor_core)
 jeditor_add_test(test_packages jeditor_core)
+jeditor_add_test(test_requirements jeditor_core)
+# .http 檔的解析、變數、環境檔、curl 參數與回應紀錄；不連網路 / .http parsing, variables, environments, curl arguments
+# and the history; no network.
+jeditor_add_test(test_http_requests jeditor_ui)
+# 需求檔的橫幅、診斷與 Sync Python Requirements，用真的直譯器 / The requirements banner, diagnostics and Sync Python
+# Requirements, against a real interpreter.
+jeditor_add_test(test_requirements_inspector jeditor_ui)
+set_tests_properties(test_requirements_inspector PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config")
 jeditor_add_test(test_python_installer jeditor_core)
 # 下載 Python 的對話框與直譯器搜尋；不安裝任何東西 / The Download Python dialog and interpreter discovery; nothing is installed.
 jeditor_add_test(test_download_python jeditor_ui)
@@ -113,6 +134,8 @@ jeditor_add_test(test_editor_intelligence jeditor_ui)
 jeditor_add_test(test_color_scheme jeditor_core)
 jeditor_add_test(test_theme jeditor_ui)
 jeditor_add_test(test_workspace jeditor_ui)
+jeditor_add_test(test_menu_layout jeditor_ui)
+jeditor_add_test(test_settings_dialog jeditor_ui)
 jeditor_add_test(test_run_jobs jeditor_ui)
 jeditor_add_test(test_plots jeditor_ui)
 set_tests_properties(test_plots PROPERTIES TIMEOUT 75)
@@ -130,18 +153,27 @@ jeditor_add_test(test_notebook jeditor_ui)
 set_tests_properties(test_notebook PROPERTIES TIMEOUT 120)
 jeditor_add_test(test_git_parse jeditor_core)
 jeditor_add_test(test_git_repository jeditor_core)
+jeditor_add_test(test_git_rebase jeditor_ui)
 jeditor_add_test(test_change_lists jeditor_core)
 jeditor_add_test(test_git_commit jeditor_core)
+jeditor_add_test(test_shelf jeditor_core)
+jeditor_add_test(test_recent_changes jeditor_core)
 jeditor_add_test(test_changelists jeditor_ui)
 jeditor_add_test(test_git_extras jeditor_core)
+jeditor_add_test(test_main_toolbar jeditor_core)
+jeditor_add_test(test_merge_conflicts jeditor_ui)
 jeditor_add_test(test_pytest_results jeditor_core)
 jeditor_add_test(test_vt_screen jeditor_core)
+jeditor_add_test(test_terminal_mouse jeditor_core)
+jeditor_add_test(test_terminal_reflow jeditor_core)
 # 每個平台都登記；只在 Windows 才有意義的案例（ConPTY 細節）在測試裡用 QSKIP 跳過
 # Registered on every platform; cases that only make sense on Windows (ConPTY details) QSKIP inside the tests.
 jeditor_add_test(test_pty_process jeditor_core)
 jeditor_add_test(test_terminal_widget jeditor_ui)
 jeditor_add_test(test_syntax jeditor_syntax)
 jeditor_add_test(test_python_intentions jeditor_syntax)
+jeditor_add_test(test_structural_search jeditor_syntax)
+jeditor_add_test(test_pytest_fixtures jeditor_ui)
 jeditor_add_test(test_python_assist jeditor_ui)
 jeditor_add_test(test_plugins jeditor_syntax)
 jeditor_add_test(test_textmate jeditor_syntax)
@@ -185,6 +217,7 @@ set_tests_properties(test_lsp_integration test_editor_formatting PROPERTIES
 
 jeditor_add_test(test_dap_client jeditor_core)
 jeditor_add_test(test_debug_panel jeditor_ui)
+jeditor_add_test(test_inline_debug_values jeditor_ui)
 jeditor_add_test(test_rpc_process jeditor_core)
 jeditor_add_test(test_breakpoints jeditor_core)
 set_tests_properties(test_remote_jobs PROPERTIES
@@ -211,9 +244,28 @@ set_tests_properties(test_docker PROPERTIES
     TIMEOUT 90
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+jeditor_add_test(test_pull_requests jeditor_ui)
+set_tests_properties(test_pull_requests PROPERTIES
+    TIMEOUT 120
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_micropython jeditor_ui)
 set_tests_properties(test_micropython PROPERTIES
     TIMEOUT 90
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+# Python Console 的變數橋接：協定、上限與真正直譯器裡的摘要 / The Python Console variables bridge: protocol,
+# limits and snapshots from a real interpreter.
+jeditor_add_test(test_console_variables jeditor_ui)
+set_tests_properties(test_console_variables PROPERTIES
+    TIMEOUT 120
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+# 資料檢視：協定、格式、分頁載入的表格，以及主控台與除錯器運算式的資料視窗 / The Data View: protocol, formats,
+# the paged table, and data windows from the console and the debugger expression.
+jeditor_add_test(test_data_view jeditor_ui)
+set_tests_properties(test_data_view PROPERTIES
+    TIMEOUT 120
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_tools_integration jeditor_ui)
@@ -283,3 +335,17 @@ set_tests_properties(test_plugin_runner PROPERTIES
     TIMEOUT 120
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+
+# 執行前的工作：存檔格式、PyCharm 匯入、循環，以及用專案 .venv 的 Python 真的跑一串（沒有就略過）
+# Before-launch tasks: persistence, PyCharm import, cycles, and a real chain run with the project .venv's Python (skipped without it).
+jeditor_add_test(test_before_launch jeditor_core)
+set_tests_properties(test_before_launch PROPERTIES
+    TIMEOUT 120
+    ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+
+# View › Appearance 的模式：專注、簡報、禪與全螢幕 / The View › Appearance modes: Distraction Free, Presentation, Zen and Full Screen.
+jeditor_add_test(test_view_modes jeditor_ui)
+
+# Notifications：合併、群組的顯示方式、未讀數與泡泡的上限 / Notifications: coalescing, group displays, unread counts and the balloon limit.
+jeditor_add_test(test_notifications jeditor_ui)

@@ -1,4 +1,5 @@
 #include "ui/RefactorIntegration.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/InspectionRules.h"
 #include "ui/CodeEditor.h"
@@ -61,6 +62,7 @@ public:
         connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
         connect(scope_, &QComboBox::currentIndexChanged, this, [this] { populate({}); });
         connect(filter_, &QLineEdit::textChanged, this, [this] { filter(); });
+        activateOnReturn(list_);
         connect(list_, &QListWidget::itemActivated, this, [this] {
             if (mode_ == PickerMode::Run) {
                 accept();

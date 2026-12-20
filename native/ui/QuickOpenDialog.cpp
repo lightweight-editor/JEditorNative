@@ -1,4 +1,5 @@
 #include "ui/QuickOpenDialog.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/FuzzyMatch.h"
 #include "ui/UiMetrics.h"
@@ -110,6 +111,7 @@ QuickOpenDialog::QuickOpenDialog(QWidget* parent, const QString& placeholder)
         invalidateResults();
         filterTimer_->start();
     });
+    activateOnReturn(list_);
     connect(list_, &QListWidget::itemActivated, this, &QuickOpenDialog::accept);
 }
 

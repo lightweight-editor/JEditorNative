@@ -49,9 +49,12 @@ fixes, Ruff fixes and the editor's Python intentions, for example:
 ## Inspections
 
 - Problems appear live as you type; **Problems** (`Alt+6`) lists them for the file and the project.
-- **Code › Inspect Code…** (`Alt+Shift+I`) checks the project or a folder in the background.
-- **Code › Run Inspection…** (`Ctrl+Alt+Shift+I`) runs a single named inspection.
-- **Code › Configure Current File Analysis…** (`Ctrl+Alt+Shift+H`) chooses the checks for the current file.
+- **Code › Analyze Code › Inspect Code…** (`Alt+Shift+I`) checks the project or a folder in the background.
+- **Code › Analyze Code › Run Inspection…** (`Ctrl+Alt+Shift+I`) runs a single named inspection.
+- **Code › Analyze Code › Configure Current File Analysis…** (`Ctrl+Alt+Shift+H`) chooses the checks for the current file.
+- Opening `requirements.txt` or `pyproject.toml` checks the listed packages against the project interpreter: a banner
+  offers **Install requirements** or **Ignore requirements**, and unsatisfied lines are underlined. **Tools › Python ›
+  Sync Python Requirements…** writes the packages your code imports into a requirements file.
 - **Code › Build Project** (`Ctrl+F9`) compiles every Python file to catch syntax errors without running anything.
 
 See [Python inspections](pycharm-inspections.md) for how the checks map to PyCharm's.
@@ -63,7 +66,7 @@ See [Python inspections](pycharm-inspections.md) for how the checks map to PyCha
   first, then `PATH`).
   **Reformat File…** (`Ctrl+Alt+Shift+L`) chooses options.
 - **Code › Optimize Imports** (`Ctrl+Alt+O`) sorts imports and removes unused ones.
-- **Code › Generate…** (`Alt+Insert`), **Override Methods…** (`Ctrl+O`) and **Implement Methods…** (`Ctrl+I`)
+- **Code › Generate › Generate…** (`Alt+Insert`), **Override Methods…** (`Ctrl+O`) and **Implement Methods…** (`Ctrl+I`)
   write method stubs.
 
 ## Refactoring

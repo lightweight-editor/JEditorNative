@@ -34,6 +34,8 @@
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
+#include <utility>
+
 namespace je {
 
 namespace {
@@ -99,6 +101,14 @@ NewProjectDialog::NewProjectDialog(QWidget* parent)
     template_->addItem(tr("Raspberry Pi (GPIO)"), static_cast<int>(ProjectTemplate::RaspberryPiGpio));
     template_->setItemData(1, tr("main.py with a gpiozero LED and button example, requirements.txt and a README"),
                            Qt::ToolTipRole);
+    // 網頁框架範本：最小骨架加上對應的執行設定 / Web framework templates: a minimal skeleton and its run configuration.
+    const QString webTip = tr("A minimal project with requirements.txt and a server run configuration");
+    for (const auto& [name, kind] : {std::pair{QStringLiteral("Django"), ProjectTemplate::Django},
+                                     std::pair{QStringLiteral("Flask"), ProjectTemplate::Flask},
+                                     std::pair{QStringLiteral("FastAPI"), ProjectTemplate::FastApi}}) {
+        template_->addItem(name, static_cast<int>(kind));
+        template_->setItemData(template_->count() - 1, webTip, Qt::ToolTipRole);
+    }
     form->addRow(tr("Project type:"), template_);
     connect(template_, &QComboBox::currentIndexChanged, this, [this] {
         welcomeScript_->setVisible(currentTemplate() == ProjectTemplate::PurePython);
@@ -363,6 +373,9 @@ void NewProjectDialog::runEnvironmentCommand(const QString& base, const QString&
 
 void NewProjectDialog::writeWelcomeScript() {
     for (const ProjectFile& sample : projectTemplateFiles(currentTemplate(), welcomeScript_->isChecked())) {
+        // 範本可能有子資料夾（config/、.run/），QSaveFile 不會自己建 / Templates may have subfolders, which
+        // QSaveFile does not create.
+        QDir(projectPath_).mkpath(QFileInfo(sample.path).path());
         QSaveFile file(QDir(projectPath_).filePath(sample.path));
         const QByteArray bytes = sample.text.toUtf8();
         if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {

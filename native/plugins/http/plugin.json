@@ -1,0 +1,99 @@
+{
+  "id": "http",
+  "name": "HTTP Client",
+  "version": "1.0.0",
+  "description": "HTTP request files (.http, .rest) for the HTTP Client.",
+  "languages": [
+    {
+      "id": "http",
+      "name": "HTTP Request",
+      "extensions": [
+        "http",
+        "rest"
+      ],
+      "lineComment": "#",
+      "highlight": {
+        "regions": [
+          {
+            "begin": "^\\s*>\\s*\\{%",
+            "end": "%\\}",
+            "style": "comment"
+          }
+        ],
+        "rules": [
+          {
+            "match": "^\\s*(###)(.*)$",
+            "captures": {
+              "1": "punctuation",
+              "2": "function"
+            }
+          },
+          {
+            "match": "^\\s*(#|//)\\s*(@[\\w-]+)(.*)$",
+            "captures": {
+              "1": "comment",
+              "2": "decorator",
+              "3": "function"
+            }
+          },
+          {
+            "match": "^\\s*(#|//).*$",
+            "style": "comment"
+          },
+          {
+            "match": "^\\s*>.*$",
+            "style": "comment"
+          },
+          {
+            "match": "^\\s*<>\\s.*$",
+            "style": "comment"
+          },
+          {
+            "match": "^\\s*(<)\\s+(\\S.*)$",
+            "captures": {
+              "1": "operator",
+              "2": "decorator"
+            }
+          },
+          {
+            "match": "^(@)([\\w.-]+)\\s*(=)",
+            "captures": {
+              "1": "decorator",
+              "2": "variable",
+              "3": "operator"
+            }
+          },
+          {
+            "match": "^(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS|TRACE|CONNECT)(?=\\s)",
+            "style": "keyword"
+          },
+          {
+            "match": "\\s(HTTP/[0-9.]+)\\s*$",
+            "captures": {
+              "1": "constant.builtin"
+            }
+          },
+          {
+            "match": "\\{\\{[^{}]*\\}\\}",
+            "style": "variable.builtin"
+          },
+          {
+            "match": "^([A-Za-z][\\w-]*)(:)(?!//)",
+            "captures": {
+              "1": "property",
+              "2": "punctuation"
+            }
+          },
+          {
+            "match": "\"(?:[^\"\\\\]|\\\\.)*\"",
+            "style": "string"
+          },
+          {
+            "match": "\\b(true|false|null)\\b",
+            "style": "constant.builtin"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -59,6 +59,10 @@ public:
     void openShell(const QString& workingDirectory, const QProcessEnvironment& environment);
     TerminalWidget* openCommand(const QStringList& command, const QString& workingDirectory, const QProcessEnvironment& environment,
                      const QString& title);
+    /// 把含有終端機的整頁（例如 Python Console 與它的變數窗格）加成指令分頁；terminal 必須在 page 裡。
+    /// Add a whole page holding a terminal (the Python Console with its variables pane, say) as a command
+    /// tab; terminal must live inside page.
+    void addCommandPage(QWidget* page, TerminalWidget* terminal, const QString& title);
     /// 在目前的資料夾開一個新殼層 / Open a new shell in the current context.
     void newTerminal();
     /// 只為這個分頁用指定的殼層，不改預設 / Use this shell for one new tab without changing the default.
@@ -76,7 +80,10 @@ protected:
     void showEvent(QShowEvent* event) override;
 
 private:
-    void addTerminal(TerminalWidget* terminal, const QString& title, bool closeOnExit);
+    void addTerminal(QWidget* page, TerminalWidget* terminal, const QString& title, bool closeOnExit);
+    /// 分頁裡的終端機：分頁本身，或分頁裡的那一個 / A tab's terminal: the tab itself or the one inside it.
+    static TerminalWidget* terminalIn(QWidget* page);
+    int pageIndex(const TerminalWidget* terminal) const;
     void closeTerminal(int index);
     void updateEmptyState();
     QString nextShellTitle(const QString& base) const;

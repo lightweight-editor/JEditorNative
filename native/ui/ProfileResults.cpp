@@ -1,4 +1,5 @@
 #include "ui/ProfileResults.h"
+#include "ui/ItemViewKeys.h"
 
 #include "ui/ChartView.h"
 #include "ui/UiMetrics.h"
@@ -285,10 +286,12 @@ void ProfileResults::connectTables() {
             details();
         }
     });
+    activateOnReturn(table_);
     connect(table_, &QTableView::activated, this, [this](const QModelIndex& row) {
         table_->setCurrentIndex(row.siblingAtColumn(0));
         openSource();
     });
+    activateOnReturn(links_);
     connect(links_, &QTableView::activated, this, [this](const QModelIndex& row) {
         drillInto(related_->functionAt(row.row()));
     });

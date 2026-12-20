@@ -1,4 +1,5 @@
 #include "ui/PreviewDocument.h"
+#include "core/LspTypes.h"
 #include "core/WorkerPools.h"
 
 #include <QAbstractTextDocumentLayout>
@@ -47,7 +48,7 @@ QString localImagePath(const QUrl& url, const QString& folder) {
     if (!info.isFile() || info.size() <= 0 || info.size() > kImageBytes) {
         return {};
     }
-    const auto path = info.canonicalFilePath();
+    const auto path = withoutSystemAlias(info.canonicalFilePath());
     const auto resolved = QDir(folder).relativeFilePath(path);
     return path.isEmpty() || resolved.startsWith("../") || QDir::isAbsolutePath(resolved) ? QString() : path;
 }
@@ -94,7 +95,9 @@ public:
         if (path.isEmpty()) {
             return;
         }
-        folder_ = QFileInfo(path).dir().canonicalPath();
+        // macOS 的系統連結改回 /var 寫法，資源網址才與編輯器開啟的路徑相同
+        // Fold macOS system links back to /var so resource URLs match the paths the editor opened.
+        folder_ = withoutSystemAlias(QFileInfo(path).dir().canonicalPath());
         if (!folder_.isEmpty()) {
             setBaseUrl(QUrl::fromLocalFile(folder_ + u'/'));
         }

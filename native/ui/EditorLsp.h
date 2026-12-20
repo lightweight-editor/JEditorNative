@@ -118,9 +118,21 @@ private:
     void onReset();
     void onSaved(const QString& path);
     void onHover(int position, const QPoint& globalPos);
+    // pytest fixture 參數之外，跳到定義與說明都問語言伺服器（PytestFixtureAssist）
+    // Apart from pytest fixture parameters, definitions and documentation come from the language server.
+    void definitionFromServer(int position);
+    void hoverFromServer(int position, const QPoint& globalPos, quint64 serial);
     bool ready() const;
     /// 這份文件的檢查伺服器連結；分割檢視用主要編輯器的 / The document's linter link; a split view uses the primary's.
     LinterLsp* linter() const;
+    /// 已開啟這份文件且提供某功能的附加伺服器 / The additional servers that have this document open and offer a feature.
+    QList<QPointer<LspClient>> extraClients(const QString& provider) const;
+    /// 整份排版用的伺服器：指定排版的附加伺服器優先，否則主要伺服器；都不行時為空指標。
+    /// The server that formats whole documents: the designated additional server first, else the primary; null when
+    /// neither can.
+    LspClient* formattingClient() const;
+    /// 主要伺服器沒有 hover 內容時改問附加伺服器 / Ask the additional servers when the primary has no hover text.
+    void showExtraHover(int position, const QPoint& globalPos, quint64 serial);
     QJsonObject documentId() const;
     QJsonObject positionParams(int position) const;
 
@@ -135,6 +147,8 @@ private:
     QPointer<Formatting> formatting_;
     Completion* completion_ = nullptr;
     int hoverRequest_ = -1;
+    /// 每次 hover 加一，舊的回覆不會蓋掉新的 / Bumped on every hover, so a late answer never replaces a newer one.
+    quint64 hoverSerial_ = 0;
     SignatureHelpPopup* signaturePopup_ = nullptr;
     QTimer* signatureTimer_ = nullptr;
     int signatureRequest_ = -1;

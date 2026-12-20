@@ -2,6 +2,7 @@
 
 #include "core/LspTypes.h"
 #include "core/NavigationHistory.h"
+#include "core/ClosedTabs.h"
 #include "core/Coverage.h"
 #include "core/RunConfig.h"
 #include "ui/DebugSession.h"
@@ -94,6 +95,11 @@ public:
     /// Open from the command line: a folder as the project, a file inside its folder; with no
     /// argument, restore the last session.
     void startWith(const QString& target);
+    /// 編輯器右鍵選單：照 PyCharm 加入程式碼動作、Go To、Refactor、執行與 Git，重用主選單的動作
+    /// （MainWindowContextMenu.cpp）。
+    /// The editor context menu: PyCharm's code actions, Go To, Refactor, Run and Git, reusing the main menu's
+    /// actions (MainWindowContextMenu.cpp).
+    void extendEditorContextMenu(QMenu* menu, CodeEditor* editor);
 
     void openProject(const QString& root);
     /// 依設定（或詢問）在這個視窗或新視窗開專案，像 PyCharm 開最近的專案。
@@ -114,8 +120,12 @@ protected:
 private:
     void createDocks();
     void createMenus();
+    /// 把長選單的相關項目收進子選單（MainWindowMenuLayout.cpp）/ Gathers related items of long menus into submenus.
+    void organizeMenus();
     void createFileMenu();
     void createEditMenu();
+    // 結構化搜尋與取代（MainWindowStructuralSearch.cpp）/ Structural search and replace (MainWindowStructuralSearch.cpp).
+    void addStructuralSearchActions(QMenu* edit);
     void createNavigateMenu();
     void createCodeMenus();
     void createRunMenu();
@@ -207,6 +217,21 @@ private:
     void enforceTabLimit();
     void runFile(const QString& path);
 
+    // 釘選分頁、重新開啟關閉的分頁與和剪貼簿比較（MainWindowTabs.cpp）
+    // Pinned tabs, reopening closed tabs and comparing with the clipboard (MainWindowTabs.cpp).
+    void addEditorTabActions(QMenu* view);
+    void addTabCloseActions(QMenu& menu, CodeEditor* editor);
+    void addTabPinActions(QMenu& menu, CodeEditor* editor);
+    static bool isPinned(const CodeEditor* editor);
+    static QList<CodeEditor*> unpinnedEditors(const QList<CodeEditor*>& list);
+    void setPinned(CodeEditor* editor, bool pinned);
+    void refreshPinIcons();
+    QStringList pinnedTabPaths() const;
+    void rememberClosedTab(CodeEditor* editor);
+    void reopenClosedTab();
+    void compareWithClipboard(CodeEditor* editor);
+    ClosedTabStack closedTabs_;
+
     // 執行設定（MainWindowRun.cpp）/ Run configurations (MainWindowRun.cpp).
     void addRunControls(QToolBar* toolbar);
     void createActivityBar(QAction* search);
@@ -226,6 +251,21 @@ private:
     void editRunConfigs();
     void runPopup();
     void showSettings(const QString& page = {});
+    // 網頁框架的執行設定：偵測、建議與 manage.py 工作（MainWindowRunFrameworks.cpp）
+    // Web framework run configurations: detection, suggestions and manage.py tasks (MainWindowRunFrameworks.cpp).
+    void addFrameworkActions(QMenu* tools);
+    void detectRunFrameworks(std::function<void()> done = {});
+    void addSuggestedRunConfig(int index);
+    void runManageTask();
+    std::optional<RunConfig> djangoRunConfig() const;
+    QList<RunConfig> detectedRunConfigs_;
+    QAction* manageTaskAction_ = nullptr;
+    // Run Anything，連按兩下 Ctrl（MainWindowRunAnything.cpp）/ Run Anything, double Ctrl (MainWindowRunAnything.cpp).
+    void addRunAnythingActions(QMenu* runMenu);
+    void runAnything();
+    QString runAnythingFolder() const;
+    void executeRunAnything(const QString& text, bool configuration, bool debug);
+    void launchExternalCommand(const QString& text);
 
     // 外掛指令、排版程式、範本與 EditorConfig（MainWindowPlugins.cpp）
     // Plugin commands, formatters, templates and EditorConfig (MainWindowPlugins.cpp).
@@ -344,6 +384,14 @@ private:
     void addCodeIntelligenceActions(QMenu* code);
     void addCaretActions(QMenu* edit);
     void addCodeToolWindowActions(QMenu* view);
+    // Python Packages 工具視窗與 Show Python Bytecode（MainWindowPackages.cpp）
+    // The Python Packages tool window and Show Python Bytecode (MainWindowPackages.cpp).
+    void addPythonPackageActions(QMenu* view, QMenu* tools);
+    void showPythonPackages();
+    void showPythonBytecode();
+    // HTTP Client：.http 檔的執行、環境橫幅與回應紀錄（MainWindowHttpClient.cpp）
+    // The HTTP Client: running .http files, the environment banner and the response history (MainWindowHttpClient.cpp).
+    void addHttpClientActions(QMenu* tools);
     void attachEditorIntelligence(CodeEditor* editor, EditorLsp* lsp);
     StructurePanel* structure_ = nullptr;
 
@@ -440,11 +488,26 @@ private:
     void stopBackgroundProcesses();
     void debugPopup();
     void showLocalHistory(const QString& path);
+    // Local History：開在某個版本（UTC 毫秒，0 為最新），以及整個專案的 Recent Changes
+    // Local History opened at a revision (UTC milliseconds, 0 for the newest) and the project's Recent Changes.
+    void showLocalHistoryAt(const QString& path, qint64 revisionMs);
+    void showRecentChanges();
     void newScratchFile();
     void listScratchFiles();
     void contextHelp();
     void exportToTextFile();
     GitLogPanel* gitLog_ = nullptr;
+    // GitHub 的 Pull Requests 工具視窗，第一次使用才建立（MainWindowPullRequests.cpp）
+    // The GitHub Pull Requests tool window, created on first use (MainWindowPullRequests.cpp).
+    void addPullRequestActions(QMenu* gitMenu, QMenu* view);
+    void showPullRequests(bool create);
+    // PyCharm 的 Notifications：通知中心、泡泡、工具視窗與狀態列的鈴鐺；通知中心用 NotificationCenter::of(this) 找
+    // （MainWindowNotifications.cpp）/ PyCharm's Notifications: the centre, balloons, the tool window and the status
+    // bar bell; the centre is found with NotificationCenter::of(this) (MainWindowNotifications.cpp).
+    void createNotifications();
+    void addNotificationActions(QMenu* view);
+    void addNotificationBell();
+    void toggleNotifications();
     std::unique_ptr<LocalHistory> localHistory_;
     QPointer<TerminalWidget> pythonConsole_;
     QPointer<QDockWidget> lastToolDock_;
@@ -523,6 +586,31 @@ public:
     void restoreSplitSession(const QSettings& settings, const QString& group);
     EditorDecorations* decorations_ = nullptr;
     EditorSplitGroups* split_ = nullptr;
+
+private:
+    // PyCharm 的 View › Appearance 模式：專注、簡報、禪與全螢幕；一次一種，不存進設定（MainWindowViewModes.cpp）
+    // PyCharm's View › Appearance modes: Distraction Free, Presentation, Zen and Full Screen; one at a time, never
+    // saved (MainWindowViewModes.cpp).
+    enum class ViewMode { Normal, DistractionFree, Presentation, Zen, FullScreen };
+    struct ViewModeSnapshot {
+        QByteArray layout;
+        QList<QPointer<QWidget>> hiddenBars;
+        Qt::WindowStates windowState;
+        int editorZoom = 0;
+        int columnLimit = 0;
+        bool centralFill = false;
+    };
+    void addViewModeActions(QMenu* view);
+    void toggleViewMode(ViewMode mode);
+    void enterViewMode(ViewMode mode);
+    void leaveViewMode();
+    void hideViewChrome();
+    void hideEditorChrome();
+    void centreEditorColumn();
+    void syncViewModeActions();
+    bool hidesChrome() const { return viewMode_ != ViewMode::Normal && viewMode_ != ViewMode::FullScreen; }
+    ViewMode viewMode_ = ViewMode::Normal;
+    ViewModeSnapshot viewModeSnapshot_;
 };
 
 }  // namespace je

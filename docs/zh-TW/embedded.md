@@ -20,7 +20,7 @@ Raspberry Pi Pico、ESP32 等 **MicroPython** 微控制器的程式，或直接*
 3. **測試連線** 顯示開發板型號、CPU 架構、Python 版本、是否已安裝 `debugpy`，以及遠端資料夾是否存在。
 4. 使用 **工具 › 部署**（儲存時自動上傳）或 **工具 › 遠端開發**（把 Pi 上的專案開成本機鏡像，附遠端終端機，語言伺服器在
    Pi 上執行）。
-5. **執行 › 在遠端主機上偵錯…** 透過同一條 SSH 連線在 Pi 上以 `debugpy` 執行檔案，中斷點對應到本機副本。在遠端開發
+5. **執行 › 附加 › 在遠端主機上偵錯…** 透過同一條 SSH 連線在 Pi 上以 `debugpy` 執行檔案，中斷點對應到本機副本。在遠端開發
    專案中，一般的 **偵錯** 也會在 Pi 上執行。缺少 `debugpy` 時會提議在 Pi 上安裝（`pip install --user debugpy`）；
    Raspberry Pi OS Bookworm 的系統 Python 受外部管理，這時會提示你執行 `sudo apt install python3-debugpy`。
    停止偵錯時，Pi 上的程式與偵錯器會一起結束。

@@ -1,4 +1,5 @@
 #include "ui/LocationsPanel.h"
+#include "ui/ItemViewKeys.h"
 
 #include "ui/UiMetrics.h"
 
@@ -39,6 +40,7 @@ LocationsPanel::LocationsPanel(QWidget* parent)
     tree_->setHeaderHidden(true);
     tree_->setUniformRowHeights(true);
     setFocusProxy(tree_);
+    activateOnReturn(tree_);
     connect(tree_, &QTreeWidget::itemActivated, this, &LocationsPanel::onItemActivated);
 }
 

@@ -52,17 +52,22 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   停止後 Pi 上不留程序）、Bookworm 上 pip 與「受系統管理」的提示、GPIO 範本實際接線；真的 Pico／ESP32 的 MicroPython
   工具視窗（列出序列埠、執行、停止、上傳檔案與專案、板上檔案、REPL）；在 Raspberry Pi OS 64 位元上從原始碼建置並執行
   編輯器（終端機、語言伺服器、Code With Me 與 Windows 互通）。
+- **#36** 2026-12-20 第四批：連按兩下 Ctrl 的 Run Anything（含輸入法與其他程式切換時不誤觸）、結構化搜尋與取代對真的專案、
+  `requirements.txt`／`pyproject.toml` 的橫幅與安裝、同步需求檔；終端機在 vim／htop／mc 的滑鼠、調整大小時
+  ConPTY 是否在回捲裡重複行；ESLint 與 Tailwind 同時啟用；遠端主機用 Podman。
+- **#37** 2026-12-20 第五批：系統匣圖示、最小化到系統匣與系統通知（圖示關閉時也能通知、點通知開啟工具視窗）；除錯時行尾的
+  變數值與變動顏色；`.http` 檔以 curl 對真的服務送出請求（含環境檔與 HTTPS）；互動式 rebase 對真的倉庫（衝突、edit、
+  Skip、autostash）；pytest fixture 的跳轉、補全、尋找使用處與弱警告；macOS／Linux 封裝版實際安裝與啟動。
+- **#38** 2026-12-20 第六批：通知泡泡的位置、堆疊與在多螢幕的效果、鈴鐺未讀數；主工具列的專案與分支小工具（分支彈出選單的
+  搜尋、合併、rebase、刪除遠端分支）；Django／Flask／FastAPI 的偵測、執行與偵錯，停止時 reloader 子程序是否一起結束、
+  連接埠是否釋放；`createsuperuser` 這類需要終端機的任務在執行視窗中的表現。
+- **#35** 2026-12-19 介面與 PyCharm 功能：重整後的選單（子選單是否好找、各語言名稱）、釘選分頁與重新開啟關閉的分頁、與剪貼簿比較、
+  無干擾／簡報／禪／全螢幕模式在真的螢幕與多螢幕上的效果、對真的合併衝突使用三欄合併視窗、執行前工作串接另一個組態與外部指令；
+  macOS 上補全彈窗的按鍵（offscreen 測不到）與清單按 Return 開啟；Python 主控台變數窗格與 IPython、Python Packages
+  工具視窗連到真的 PyPI、擱置與取回、最近的變更；Pull Request 視窗對真的 GitHub 倉庫、Data View 對真的 pandas／NumPy
+  資料與 debugpy、編輯器右鍵選單與分組後的設定對話框。
 
 ## 待辦
 
 - **#4** 〔決定〕之後與 JEditor／PyBreeze 的關係：並存、取代，或讓 PyBreeze 改用這個。遠端倉庫已建立在
   `lightweight-editor/JEditorNative`（私有）。
-- **#12** macOS 的建置與 Linux 的封裝版本：Linux（x64、ARM64）已能從原始碼建置並在 CI 測試，但還沒有發佈封裝好的版本，
-  也還沒有 `.desktop` 檔（程式的 desktop file name 是 `jeditor-native`）；macOS 尚未處理。
-- **#19** 擁有者已同意使用 QtNetwork 與 QtWebEngine（2026-12-18），WebEngine 已用 aqtinstall 裝進 D:\Qt\6.10.3。
-  自帶 JavaScript 的 Jupyter 元件已由獨立的 JEditorWidgets 完成；IPython 主控台與變數檢視器、系統匣仍待實作。
-  CI（#5）的工作流程已加上 qtwebengine、qtwebchannel、qtpositioning 模組。
-- **#26** 每種語言只能掛一個第二語言伺服器：同時用 ESLint 與 Tailwind 的專案，HTML／CSS 只會有 Tailwind。
-- **#23** 終端機的滑鼠回報與調整大小時的重新排行。
-- **#33** 小項目：遠端主機的 Docker 種類仍只用 docker（`core/RemoteJobs`，可比照 Docker 分頁加 Podman）；`MainWindowRemoteDev` 在 UI
-  執行緒找 ssh；Docker 分頁部分錯誤訊息在 Podman 時仍寫「Docker」。

@@ -1,10 +1,12 @@
 #include "ui/ProjectView.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/BackgroundTasks.h"
 #include "core/LspTypes.h"
 #include "core/ProjectFileChange.h"
 #include "core/ProjectLifecycle.h"
 #include "core/Settings.h"
+#include "core/WorkerPools.h"
 #include "ui/ProjectStructurePage.h"
 #include "ui/Theme.h"
 
@@ -67,10 +69,6 @@ using Outcome = ProjectFileResult::Outcome;
 
 // 同一檔案的樹狀操作依使用者提交順序執行，避免兩次新增互相覆蓋。
 // Serialize tree mutations so two queued creations cannot replace each other.
-class ProjectWriteQueue final : public QThreadPool {
-public:
-    ProjectWriteQueue() { setMaxThreadCount(1); }
-};
 
 bool isPythonFile(const QString& path) {
     const QString suffix = QFileInfo(path).suffix().toLower();
@@ -104,6 +102,7 @@ ProjectView::ProjectView(QWidget* parent) : QTreeView(parent), roots_(new QCombo
     connect(roots_, &QComboBox::currentIndexChanged, this, &ProjectView::browseRoot);
     setHeaderHidden(true);
     setUniformRowHeights(true);
+    activateOnReturn(this);
     connect(this, &QTreeView::activated, this, [this](const QModelIndex& index) {
         const QString path = pathAt(index);
         if (!path.isEmpty() && QFileInfo(path).isFile()) {
@@ -306,10 +305,12 @@ void ProjectView::addPathActions(QMenu* menu, const QString& path, bool direct) 
     if (info.isFile()) {
         menu->addAction(tr("Show Local History…"), this, [this, path] { emit localHistoryRequested(path); });
     }
-    menu->addAction(tr("Open in Terminal"), this, [this, path] { emit terminalRequested(directoryFor(path)); });
-    menu->addAction(tr("Reveal in Explorer"), this, [path] { revealInFileManager(path); });
+    // 照 PyCharm 把外部開啟的方式收進 Open In 子選單 / As in PyCharm, the ways to open elsewhere share an Open In submenu.
+    QMenu* openIn = menu->addMenu(tr("Open In"));
+    openIn->addAction(tr("Reveal in Explorer"), this, [path] { revealInFileManager(path); });
+    openIn->addAction(tr("Open in Terminal"), this, [this, path] { emit terminalRequested(directoryFor(path)); });
     if (isBrowserFile(path)) {
-        menu->addAction(tr("Open in Browser"), this, [path] { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
+        openIn->addAction(tr("Open in Browser"), this, [path] { QDesktopServices::openUrl(QUrl::fromLocalFile(path)); });
     }
     menu->addSeparator();
     if (!isRoot && direct && project_.inPrimaryRoot(path)) {
@@ -510,8 +511,8 @@ void ProjectView::addFolderActions(QMenu* menu, const QString& path) {
 }
 
 void ProjectView::submit(ProjectFileChange change) {
-    static ProjectWriteQueue queue;
-    QThreadPool* pool = &queue;
+    // 一次一個寫入，永不解構（見 core/WorkerPools）/ One write at a time, never destroyed (see core/WorkerPools).
+    static QThreadPool* const pool = createWorkerPool(1);
     auto* job = new QFutureWatcher<ProjectFileResult>(this);
     const auto cancel = std::make_shared<std::atomic_bool>(false);
     const auto stop = [cancel] { cancel->store(true); };

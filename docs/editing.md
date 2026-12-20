@@ -73,8 +73,9 @@ PascalCase, kebab-case, UPPER_SNAKE_CASE), Base64, URL, HTML and JSON escaping, 
 
 ## Safety nets
 
-- **Local History** (**Git › Show Local History…** or the project tree's context menu) keeps earlier versions of
-  every saved file, independent of Git, and can diff or restore them.
+- **Local History** (**Git › Current File › Show Local History…** or the project tree's context menu) keeps earlier versions of
+  every saved file, independent of Git, and can diff or restore them. **View › Recent Changes** (`Alt+Shift+C`) lists
+  the latest changes across the project, grouped by time, with a diff preview and Revert.
 - **Scratch files** (`Ctrl+Alt+Shift+Insert`) are throw-away files in any language, kept outside your project.
   **Tools › Scratch Files…** lists them.
 - **Macros**: **Edit › Start Macro Recording**, then **Play Back Last Macro**.
@@ -88,6 +89,14 @@ PascalCase, kebab-case, UPPER_SNAKE_CASE), Base64, URL, HTML and JSON escaping, 
 - **Audio and video** (MP3, WAV, FLAC, OGG, M4A, AAC, MP4, MOV, MKV, WebM, AVI…) open in a small player window with
   play/pause, a position bar, time, volume and mute. The player is a separate program that starts with the first
   media file, so the editor itself never loads the media libraries.
+
+## Editor tabs
+
+- Right-click a tab and choose **Pin Tab**: pinned tabs stay at the left, come back with the project, and are left
+  open by the tab limit, **Close Other Tabs** and **Close All but Pinned**.
+- **View › Editor Tabs › Reopen Closed Tab** brings back the last closed file at its caret (up to 20 are remembered).
+- **Compare with Clipboard** (editor or tab right-click menu, or **View › Active Editor**) shows the clipboard
+  against the selection, or the whole file when nothing is selected.
 
 ## Bookmarks
 

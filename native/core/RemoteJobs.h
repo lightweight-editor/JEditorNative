@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/DockerContainers.h"
 #include "core/RemoteHost.h"
 #include "core/RunConfig.h"
 
@@ -83,5 +84,15 @@ QJsonObject remoteDebugAttachArguments(const RemoteHost& host);
 /// Find a client such as ssh or docker in absolute PATH directories, skipping relative entries and anything
 /// inside the project so a same-named program there cannot intercept the call.
 QString trustedClient(const QString& name, const QProcessEnvironment& environment, const QString& project);
+
+/// 容器主機的用戶端：依 Docker 分頁的引擎設定（自動、docker 或 podman）在 PATH 找，自動時先找 docker。
+/// The client of a container host: found on PATH as the Docker tab's engine setting says (automatic, docker or
+/// podman); automatic tries docker first.
+QString containerClient(ContainerEngine choice, const QProcessEnvironment& environment, const QString& project);
+
+/// 在容器裡執行的開頭參數。Docker 固定用本機的 default context；Podman 沒有 context，清掉連線變數後就是本機。
+/// The leading arguments that run inside a container. Docker always uses the local default context; Podman has no
+/// context, and with its connection variables cleared it is the local engine.
+QStringList containerExecArguments(ContainerEngine engine, const QString& container);
 
 }  // namespace je

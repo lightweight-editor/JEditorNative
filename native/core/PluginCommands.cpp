@@ -224,7 +224,8 @@ QList<PluginLanguageServer> parsePluginLanguageServers(const QJsonArray& array, 
             warnings->append(QStringLiteral("language server: needs a language and a non-empty command array"));
             continue;
         }
-        servers.append({pluginId, language, stringList(object.value("command")), parseWhen(object.value("when"))});
+        servers.append({pluginId, language, stringList(object.value("command")), parseWhen(object.value("when")),
+                        object.value("formatting").toBool()});
     }
     return servers;
 }

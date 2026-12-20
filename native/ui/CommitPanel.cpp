@@ -1,4 +1,5 @@
 #include "ui/CommitPanel.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/GitRepository.h"
 #include "core/Settings.h"
@@ -25,6 +26,8 @@
 #include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 namespace je {
 
@@ -146,6 +149,7 @@ void CommitPanel::buildUi() {
     tree_->header()->setStretchLastSection(true);
     tree_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     tree_->header()->setResizeContentsPrecision(100);
+    activateOnReturn(tree_);
     connect(tree_, &QTreeView::activated, this, &CommitPanel::onActivated);
     connect(tree_, &QTreeView::customContextMenuRequested, this, &CommitPanel::showContextMenu);
     connect(model_, &ChangeTreeModel::dataChanged, this, [this] {
@@ -192,14 +196,28 @@ QWidget* CommitPanel::buildOperationBar() {
     operationBar_ = new QWidget(this);
     operationLabel_ = new QLabel(operationBar_);
     operationLabel_->setWordWrap(true);
-    auto* continueButton = new QPushButton(tr("Continue"), operationBar_);
-    auto* abortButton = new QPushButton(tr("Abort"), operationBar_);
-    connect(continueButton, &QPushButton::clicked, this, [this] { finishOperation(false); });
-    connect(abortButton, &QPushButton::clicked, this, [this] { finishOperation(true); });
+    resolveButton_ = new QPushButton(tr("Resolve…"), operationBar_);
+    resolveButton_->setObjectName("resolveConflicts");
+    continueButton_ = new QPushButton(tr("Continue"), operationBar_);
+    skipButton_ = new QPushButton(tr("Skip"), operationBar_);
+    skipButton_->setObjectName("skipOperation");
+    abortButton_ = new QPushButton(tr("Abort"), operationBar_);
+    connect(resolveButton_, &QPushButton::clicked, this, [this] { emit resolveRequested({}); });
+    connect(continueButton_, &QPushButton::clicked, this, [this] { finishOperation(false); });
+    connect(skipButton_, &QPushButton::clicked, this, [this] {
+        const QString command = operationCommand(repository_->operation());
+        if (!command.isEmpty() &&
+            QMessageBox::question(this, tr("Skip"), tr("Skip the current commit? Its changes are left out.")) == QMessageBox::Yes) {
+            repository_->runCommand(tr("Skip"), {command, QStringLiteral("--skip")});
+        }
+    });
+    connect(abortButton_, &QPushButton::clicked, this, [this] { finishOperation(true); });
     auto* layout = new QHBoxLayout(operationBar_);
     layout->addWidget(operationLabel_, 1);
-    layout->addWidget(continueButton);
-    layout->addWidget(abortButton);
+    layout->addWidget(resolveButton_);
+    layout->addWidget(continueButton_);
+    layout->addWidget(skipButton_);
+    layout->addWidget(abortButton_);
     operationBar_->hide();
     return operationBar_;
 }
@@ -215,6 +233,7 @@ QWidget* CommitPanel::buildCommitRow() {
     commitOptions_->setPopupMode(QToolButton::InstantPopup);
     auto* options = new QMenu(commitOptions_);
     options->addAction(tr("Commit and Push…"), this, [this] { commit(true); });
+    options->addAction(tr("Shelve Changes…"), this, &CommitPanel::shelveSelection);
     commitOptions_->setMenu(options);
     commitButton_->setObjectName("commitButton");
     commitButton_->setDefault(true);
@@ -242,15 +261,32 @@ void CommitPanel::focusMessage() {
 
 void CommitPanel::updateOperationBar() {
     const QString command = operationCommand(repository_->operation());
-    operationBar_->setVisible(!command.isEmpty());
+    // stash pop 的衝突沒有進行中的操作，仍要提供 Resolve… / A stash pop conflict has no operation in progress but still needs Resolve….
+    const auto& files = repository_->status().files;
+    const int conflicts = static_cast<int>(std::count_if(files.cbegin(), files.cend(), [](const GitFileStatus& file) {
+        return file.conflicted;
+    }));
+    operationBar_->setVisible(!command.isEmpty() || conflicts > 0);
+    resolveButton_->setVisible(conflicts > 0);
+    continueButton_->setVisible(!command.isEmpty());
+    // 合併沒有 --skip / A merge has no --skip.
+    skipButton_->setVisible(!command.isEmpty() && repository_->operation() != GitOperation::Merge);
+    abortButton_->setVisible(!command.isEmpty());
     if (!command.isEmpty()) {
         operationLabel_->setText(tr("A %1 is in progress. Resolve the conflicts, add the files, then continue.").arg(command));
+    } else if (conflicts > 0) {
+        operationLabel_->setText(tr("%n file(s) have merge conflicts.", nullptr, conflicts));
     }
 }
 
 void CommitPanel::onActivated(const QModelIndex& index) {
     const auto file = model_->file(index);
     if (file.path.isEmpty()) {
+        return;
+    }
+    if (file.conflicted) {
+        // 和 PyCharm 一樣，衝突檔案開啟合併而不是差異 / As in PyCharm, a conflicted file opens the merge, not the diff.
+        emit resolveRequested(file.path);
         return;
     }
     const auto path = repository_->absolutePath(file.path);
@@ -275,6 +311,12 @@ void CommitPanel::showContextMenu(const QPoint& position) {
         return;
     }
     QMenu menu(this);
+    const auto conflicted = std::find_if(selected.cbegin(), selected.cend(), [](const GitFileStatus& file) { return file.conflicted; });
+    if (conflicted != selected.cend()) {
+        const QString path = selected.size() == 1 ? conflicted->path : QString();
+        menu.addAction(tr("Resolve Conflicts…"), this, [this, path] { emit resolveRequested(path); });
+        menu.addSeparator();
+    }
     menu.addAction(tr("Show Diff"), this, [this] { onActivated(tree_->currentIndex()); });
     menu.addAction(tr("Jump to Source"), this, [this, selected] {
         emit openFileRequested(repository_->absolutePath(selected.first().path));
@@ -290,6 +332,7 @@ void CommitPanel::showContextMenu(const QPoint& position) {
     }
     menu.addSeparator();
     menu.addAction(tr("Rollback…"), this, [this, selected] { rollback(selected); });
+    menu.addAction(tr("Shelve Changes…"), this, &CommitPanel::shelveSelection);
     menu.addAction(tr("Add to VCS"), this, [this, selected] { addToVcs(selected); });
     menu.addAction(tr("Add to .gitignore"), this, [this, selected] { addToGitignore(selected); });
     connect(repository_, &GitRepository::rootChanged, &menu, &QMenu::close);
@@ -475,6 +518,60 @@ void CommitPanel::rollback(const QList<GitFileStatus>& files) {
         }
         repository_->scheduleRefresh();
     });
+}
+
+void CommitPanel::shelveSelection() {
+    const auto chosen = tree_->selectionModel()->selectedRows().isEmpty() ? selections(true) : selections(false);
+    QStringList paths;
+    for (const auto& item : chosen) {
+        paths.append(item.path);
+    }
+    shelvePaths(paths);
+}
+
+// 以路徑記住選擇：存檔後樹會重建，選取可能不見了 / Remember the choice by path: saving rebuilds the tree.
+void CommitPanel::shelvePaths(const QStringList& paths) {
+    if (!canOperate()) {
+        emit message(tr("The changes are still loading. Try again in a moment."));
+        return;
+    }
+    QList<GitFileStatus> files;
+    int unversioned = 0;
+    for (const auto& file : repository_->status().files) {
+        if (!paths.contains(file.path)) {
+            continue;
+        }
+        if (file.conflicted) {
+            emit message(tr("Resolve the merge conflicts before shelving."));
+            return;
+        }
+        if (!lists_.file(file.path).hunks.isEmpty()) {
+            emit message(tr("This file spans changelists. Move all of its changes to one changelist before shelving."));
+            return;
+        }
+        if (file.untracked) {
+            ++unversioned;
+        } else {
+            files.append(file);
+        }
+    }
+    if (files.isEmpty()) {
+        emit message(unversioned > 0 ? tr("Unversioned files cannot be shelved. Add them to Git first.")
+                                     : tr("Select the changes to shelve"));
+        return;
+    }
+    if (!repository_->prepareWrite(this, saveAll_, [this, paths] {
+            if (rebuilding_) {
+                afterRebuild_ = [this, paths] { shelvePaths(paths); };
+            } else {
+                shelvePaths(paths);
+            }
+        })) {
+        return;
+    }
+    // PyCharm 以提交訊息或清單名稱當預設名稱 / PyCharm names a shelf after the commit message or the changelist.
+    const QString draft = message_->toPlainText().trimmed().section(u'\n', 0, 0);
+    emit shelveRequested(files, draft.isEmpty() ? visibleList() : draft);
 }
 
 void CommitPanel::addToVcs(const QList<GitFileStatus>& files) {

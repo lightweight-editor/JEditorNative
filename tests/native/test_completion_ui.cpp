@@ -7,6 +7,7 @@
 #include "ui/MainWindow.h"
 
 #include <QAbstractItemView>
+#include <QApplication>
 #include <QCompleter>
 #include <QFile>
 #include <QScopeGuard>
@@ -108,6 +109,29 @@ struct PausedPool {
     QFuture<void> worker;
 };
 
+// macOS 的 offscreen 平台會啟用每個顯示的視窗，連補全彈窗也一樣；而 macOS 的 QApplication 在彈窗開著時不忽略啟用變更，
+// 於是彈窗成了作用中視窗，關閉時 Qt 清掉編輯器的焦點，補全也跟著取消。真的 Cocoa 不會啟用彈窗，所以把作用中視窗
+// 還給編輯器，按鍵才和真機一樣。其他平台不做任何事。
+// macOS's offscreen platform activates every window it shows, the completion popup included, and on macOS
+// QApplication does not ignore activation changes while a popup is open. The popup becomes the active window, so
+// hiding it clears the editor's focus and cancels the completion. Real Cocoa never activates a popup, so hand the
+// activation back to the editor and the keys behave as on a real Mac. Nothing happens on other platforms.
+bool keepEditorActive(QWidget* editor, const QWidget* popup) {
+#ifdef Q_OS_MACOS
+    constexpr int kPopupActivationMs = 1000;
+    // offscreen 一定會送出彈窗的啟用；先等它處理完，免得它在之後才蓋掉編輯器的啟用
+    // The offscreen platform always posts the popup's activation: let it land first so it cannot override ours later.
+    static_cast<void>(QTest::qWaitFor([popup] { return QGuiApplication::focusWindow() == popup->windowHandle(); },
+                                      kPopupActivationMs));
+    editor->activateWindow();
+    return QTest::qWaitFor([editor] { return QApplication::activeWindow() == editor->window(); });
+#else
+    Q_UNUSED(editor)
+    Q_UNUSED(popup)
+    return true;
+#endif
+}
+
 QString logLine(const je::MainWindow& window, const QString& term) {
     for (auto* output : window.findChildren<QPlainTextEdit*>()) {
         if (output->isReadOnly() && output->toPlainText().contains(term)) {
@@ -149,6 +173,7 @@ private slots:
         QTRY_VERIFY(link->supports("completionProvider"));
         QTest::keyClick(editor, Qt::Key_Space, Qt::ControlModifier);
         QTRY_VERIFY(chooser->popup()->isVisible());
+        QVERIFY(keepEditorActive(editor, chooser->popup()));
         QCOMPARE(chooser->completionCount(), 1);
         QVERIFY(chooser->currentCompletion().contains("true"));
         QTest::keyClick(editor, Qt::Key_W, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
@@ -185,6 +210,7 @@ private slots:
         QVERIFY(published.wait());
         qInfo() << "completion ready ns" << delivery.nsecsElapsed();
         QVERIFY(chooser->popup()->isVisible());
+        QVERIFY(keepEditorActive(&session.editor, chooser->popup()));
         QCOMPARE(chooser->model()->rowCount(), 300);
         QCOMPARE(chooser->currentCompletion(), QString("item1"));
         const QStringList weights = session.link->completionWeights().split(u'\n', Qt::SkipEmptyParts);
@@ -259,10 +285,12 @@ private slots:
         QTRY_VERIFY(session.ready());
         QTest::keyClick(&session.editor, Qt::Key_R);
         QTRY_VERIFY(session.chooser->popup()->isVisible());
+        QVERIFY(keepEditorActive(&session.editor, session.chooser->popup()));
         QCOMPARE(session.chooser->currentCompletion(), QString("true"));
         QTest::keyClick(session.chooser->popup(), Qt::Key_U);
         QCOMPARE(session.editor.toPlainText(), QString("tru"));
         QTRY_VERIFY(session.chooser->popup()->isVisible());
+        QVERIFY(keepEditorActive(&session.editor, session.chooser->popup()));
         QCOMPARE(session.chooser->completionCount(), 1);
         QTest::keyClick(session.chooser->popup(), Qt::Key_Tab);
         QTRY_COMPARE(session.editor.toPlainText(), QString("true"));
@@ -332,6 +360,7 @@ private slots:
         const QJsonObject item{{"label", "alias\nname"}, {"sortText", "a\r\nb"}, {"filterText", "xTR"}, {"textEdit", edit}};
         QVERIFY(session.submit({item}) >= 0);
         QTRY_VERIFY(session.chooser->popup()->isVisible());
+        QVERIFY(keepEditorActive(&session.editor, session.chooser->popup()));
         const auto log = session.link->completionWeights().trimmed();
         QVERIFY(log.contains("filterText=xTR matchAt=1"));
         QVERIFY(!log.contains("translated"));
@@ -353,6 +382,7 @@ private slots:
         const QJsonObject item{{"label", "true"}, {"textEdit", edit}, {"detail", "private detail"}};
         QVERIFY(session.submit({item}) >= 0);
         QTRY_VERIFY(session.chooser->popup()->isVisible());
+        QVERIFY(keepEditorActive(&session.editor, session.chooser->popup()));
         const QString log = session.link->completionWeights();
         QVERIFY(!log.contains("private detail") && !log.contains("wrong"));
         QTest::keyClick(session.chooser->popup(), Qt::Key_Return);

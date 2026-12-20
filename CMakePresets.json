@@ -24,6 +24,20 @@
         "CMAKE_PREFIX_PATH": "$env{JEDITOR_QT_DIR}",
         "Python_EXECUTABLE": "${sourceDir}/.venv/bin/python"
       }
+    },
+    {
+      "name": "macos",
+      "displayName": "macOS (Ninja, Release, Apple silicon)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build-macos",
+      "installDir": "${sourceDir}/src",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_PREFIX_PATH": "$env{JEDITOR_QT_DIR}",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "15.0",
+        "Python_EXECUTABLE": "${sourceDir}/.venv/bin/python"
+      }
     }
   ],
   "buildPresets": [
@@ -35,6 +49,10 @@
     {
       "name": "linux",
       "configurePreset": "linux"
+    },
+    {
+      "name": "macos",
+      "configurePreset": "macos"
     }
   ],
   "testPresets": [
@@ -47,6 +65,12 @@
     {
       "name": "linux",
       "configurePreset": "linux",
+      "output": { "outputOnFailure": true },
+      "environment": { "QT_QPA_PLATFORM": "offscreen" }
+    },
+    {
+      "name": "macos",
+      "configurePreset": "macos",
       "output": { "outputOnFailure": true },
       "environment": { "QT_QPA_PLATFORM": "offscreen" }
     }

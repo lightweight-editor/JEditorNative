@@ -43,6 +43,9 @@ public:
 signals:
     void locationActivated(const QString& path, int line, int column);
     void runningChanged(bool running);
+    /// 工作階段結束：通過與失敗（含錯誤）的數量，以及摘要（系統通知用）/ The session ended: the passed and
+    /// failed (errors included) counts and the summary (for system notifications).
+    void ended(int passed, int failed, const QString& summary);
 
 private:
     enum class Phase { Idle, Preparing, Executing, LoadingReport, Displaying };
@@ -112,6 +115,8 @@ public:
 signals:
     void locationActivated(const QString& path, int line, int column);
     void runningChanged(bool running);
+    /// 某個分頁的測試結束了（系統通知用）/ A tab's test session ended (for system notifications).
+    void sessionEnded(const QString& title, int passed, int failed, const QString& summary);
 
 private:
     TestConsole* addConsole(const QString& title);

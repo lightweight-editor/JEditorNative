@@ -1,0 +1,119 @@
+# macOS 建置：Apple 晶片（arm64），以 aqtinstall 安裝 Qt、CMake 建置、CTest、pytest、ruff、Nuitka 打包成 .app 與
+# 啟動檢查（GitHub 的 macOS 執行器有圖形工作階段，所以用真正的 Cocoa 平台）。windows.yml 在推送到 main 時以
+# workflow_call 呼叫它，把 JEditorNative-macos-arm64 成品放進正式版。Actions 以 commit SHA 固定。
+# WebEngine 與 Multimedia 不裝：JEditorWidgets 與 JEditorMedia 只會連到建置機器上的 Qt，放進 .app 也無法在別台機器
+# 執行，所以 macOS 版不帶這兩個輔助程式（CMake 找不到模組時自動略過）。
+# macOS build: Apple silicon (arm64) with Qt through aqtinstall, CMake build, CTest, pytest, ruff, Nuitka packaging
+# into an .app and the start-up check (GitHub's macOS runners have a GUI session, so the real Cocoa platform is
+# used). windows.yml calls it with workflow_call on pushes to main and puts the JEditorNative-macos-arm64 artifact
+# into the release. Actions are pinned by commit SHA.
+# WebEngine and Multimedia are not installed: JEditorWidgets and JEditorMedia would only link the build machine's Qt
+# and could not run elsewhere from inside the .app, so the macOS version ships without those two helpers (CMake skips
+# them when the modules are missing).
+name: macOS
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.10.3"
+  QT_MODULES: qtimageformats
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+
+jobs:
+  build:
+    name: build (arm64)
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # CMake 已預先安裝；OpenSSL 的 libcrypto 靜態連結，Python 3.12 給模組的標頭與 Nuitka 用
+      # CMake comes preinstalled; OpenSSL's libcrypto is linked statically and Python 3.12 provides the module's
+      # headers and runs Nuitka.
+      - name: Build tools
+        run: brew install ninja openssl@3 python@3.12
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+
+      - name: Python environment
+        run: |
+          uv venv --python "$(brew --prefix python@3.12)/bin/python3.12" .venv
+          uv pip install --python .venv/bin/python -r requirements-dev.txt
+
+      - name: Cache Qt
+        id: qt-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/Qt
+          key: qt-mac-clang_64-${{ env.QT_VERSION }}-${{ hashFiles('.github/workflows/macos.yml') }}
+
+      - name: Install Qt
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        run: >
+          uvx --from aqtinstall==3.3.0 aqt install-qt mac desktop "$QT_VERSION" clang_64
+          -O "$RUNNER_TEMP/Qt" -m $QT_MODULES
+
+      # 預設組態從 JEDITOR_QT_DIR 讀 Qt 的位置，OpenSSL 由 CMakeLists.txt 向 Homebrew 查
+      # The preset reads Qt's location from JEDITOR_QT_DIR; CMakeLists.txt asks Homebrew for OpenSSL.
+      - name: Configure
+        env:
+          JEDITOR_QT_DIR: ${{ runner.temp }}/Qt/${{ env.QT_VERSION }}/macos
+        run: cmake --preset macos
+
+      - name: Build
+        # -k 0：一次列出所有編譯錯誤 / -k 0 reports every compile error in one run.
+        run: cmake --build --preset macos --parallel -- -k 0
+
+      - name: C++ tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ctest --preset macos --timeout 600
+
+      - name: Install the module
+        run: cmake --install build-macos
+
+      # 文件伺服器的測試預設找 Windows 的建置路徑；指向 Ninja 建出的程式 / The document server test defaults to
+      # the Windows build path; point it at the Ninja build.
+      - name: Python tests
+        env:
+          JEDITOR_TEST_DOCS: build-macos/native/JEditorDocs
+        run: .venv/bin/python -m pytest
+
+      - name: Lint
+        run: .venv/bin/ruff check src exe tests native
+
+      - name: Translations complete
+        run: .venv/bin/python exe/i18n_strings.py --check
+
+      # 建出 dist/JEditor Native.app，並用真正的 Cocoa 平台啟動一次、確認正常結束
+      # Builds dist/JEditor Native.app and starts it once on the real Cocoa platform; it must exit cleanly.
+      - name: Package with Nuitka
+        run: .venv/bin/python exe/build_nuitka.py --skip-native
+
+      # ditto 保留符號連結、執行權限與簽章；--keepParent 讓解壓縮後得到 JEditor Native.app
+      # ditto keeps symbolic links, execute bits and signatures; --keepParent makes extraction yield JEditor Native.app.
+      - name: Archive the application
+        working-directory: dist
+        run: ditto -c -k --keepParent "JEditor Native.app" JEditorNative-macos-arm64.zip
+
+      - name: Upload the application
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: JEditorNative-macos-arm64
+          path: dist/JEditorNative-macos-arm64.zip
+          retention-days: 14

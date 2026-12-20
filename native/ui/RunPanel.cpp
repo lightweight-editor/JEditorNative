@@ -1,6 +1,9 @@
 #include "ui/RunPanel.h"
+#include "ui/ItemViewKeys.h"
 
 #include "core/BackgroundTasks.h"
+#include "core/BeforeLaunch.h"
+#include "core/FrameworkRun.h"
 #include "ui/ConsoleOutput.h"
 #include "ui/DockerPanel.h"
 #include "ui/UiMetrics.h"
@@ -12,6 +15,7 @@
 #include <QPushButton>
 #include <QTreeWidget>
 
+#include <QDesktopServices>
 #include <QDir>
 #include <QEvent>
 #include <QFileInfo>
@@ -23,12 +27,21 @@
 #include <QRegularExpression>
 #include <QTabWidget>
 #include <QTextBlock>
+#include <QTextCursor>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 
 namespace je {
 
 namespace {
+
+// 滑鼠下的網址（伺服器印出的 http://127.0.0.1:8000 之類）/ The URL under the mouse, such as the
+// http://127.0.0.1:8000 a server prints.
+QString urlUnder(const QPlainTextEdit* output, const QPoint& position) {
+    const QTextCursor cursor = output->cursorForPosition(position);
+    return consoleUrlAt(cursor.block().text(), cursor.positionInBlock());
+}
 
 QToolButton* toolButton(QWidget* parent, const QString& text, const QString& tip) {
     auto* button = new QToolButton(parent);
@@ -60,6 +73,8 @@ RunConsole::RunConsole(QWidget* parent)
     layout->addWidget(output_, 1);
     layout->addWidget(input_);
     output_->viewport()->installEventFilter(this);
+    // 網址在滑鼠經過時變成手形，按一下在瀏覽器開 / URLs show a hand cursor and open in the browser on a click.
+    output_->viewport()->setMouseTracking(true);
     input_->setFont(editorFont());
     input_->setPlaceholderText(tr("Input for the program (Enter sends a line)"));
     input_->setEnabled(false);
@@ -88,7 +103,10 @@ void RunConsole::clear() {
 
 ConsoleProcess* RunConsole::run(const RunCommand& command, RunOptions options) {
     delete process_;
-    output_->clear();
+    process_ = nullptr;
+    if (!options.keepOutput) {
+        output_->clear();
+    }
     const auto text = options.displayCommand.isEmpty()
                           ? QStringLiteral("%1 %2").arg(QDir::toNativeSeparators(command.program), command.arguments.join(u' '))
                           : options.displayCommand;
@@ -151,6 +169,7 @@ void RunConsole::onFinished(int exitCode, bool crashed, const QString& launchErr
     process_ = nullptr;
     stopButton_->setEnabled(false);
     input_->setEnabled(false);
+    emit ended(exitCode, crashed);
     emit runningChanged(false);
 }
 
@@ -187,6 +206,19 @@ bool RunConsole::eventFilter(QObject* watched, QEvent* event) {
             return true;
         }
     }
+    if (watched == output_->viewport() && event->type() == QEvent::MouseMove) {
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+        const bool link = mouse->buttons() == Qt::NoButton && !urlUnder(output_, mouse->position().toPoint()).isEmpty();
+        output_->viewport()->setCursor(link ? Qt::PointingHandCursor : Qt::IBeamCursor);
+    }
+    // 拖曳選字時不開網址 / A drag that selects text does not open the URL.
+    if (watched == output_->viewport() && event->type() == QEvent::MouseButtonRelease) {
+        const auto* mouse = static_cast<QMouseEvent*>(event);
+        const QString url = urlUnder(output_, mouse->position().toPoint());
+        if (mouse->button() == Qt::LeftButton && !url.isEmpty() && !output_->textCursor().hasSelection()) {
+            QDesktopServices::openUrl(QUrl(url));
+        }
+    }
     return QWidget::eventFilter(watched, event);
 }
 
@@ -215,6 +247,8 @@ RunConsole* RunPanel::consoleFor(const QString& title) {
             emit runFinished(title);
         }
     });
+    connect(console, &RunConsole::ended, this,
+            [this, title](int exitCode, bool crashed) { emit runEnded(title, exitCode, crashed); });
     return console;
 }
 
@@ -256,6 +290,18 @@ void RunPanel::stopTitled(const QString& title) {
 void RunPanel::stop() {
     if (auto* console = qobject_cast<RunConsole*>(tabs_->currentWidget()); console != nullptr && console->isRunning()) {
         console->stop();
+        return;
+    }
+    // 前置工作在兩步之間（例如準備下一個設定）沒有程式可停，直接取消整串。
+    // Between two before-launch steps (preparing the next configuration, say) nothing runs, so cancel the chain.
+    bool cancelled = false;
+    for (auto* chain : findChildren<BeforeLaunchChain*>(Qt::FindDirectChildrenOnly)) {
+        if (chain->isActive()) {
+            chain->cancel();
+            cancelled = true;
+        }
+    }
+    if (cancelled) {
         return;
     }
     // 目前分頁沒在跑時，停掉任何一個還在跑的 / When the current tab is idle, stop any run still going.
@@ -339,6 +385,7 @@ ServicesPanel::ServicesPanel(RunPanel* run, TestsPanel* tests, QWidget* parent)
         start->setEnabled(index >= 0 && index < configs_.size() && !active);
         stop->setEnabled(active);
     });
+    activateOnReturn(list_);
     connect(list_, &QTreeWidget::itemActivated, start, &QPushButton::click);
     connect(run_, &RunPanel::runningChanged, this, &ServicesPanel::refresh);
     connect(tests_, &TestsPanel::runningChanged, this, &ServicesPanel::refresh);

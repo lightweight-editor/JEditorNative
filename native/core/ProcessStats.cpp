@@ -19,9 +19,70 @@
 #include <optional>
 
 #include <unistd.h>
+#elif defined(Q_OS_MACOS)
+#include <QList>
+#include <QSet>
+
+#include <vector>
+
+#include <libproc.h>
+#include <unistd.h>
 #endif
 
 namespace je {
+
+#ifdef Q_OS_MACOS
+namespace {
+
+// 估計之後可能又多了子程序，多留這麼多個位置 / Room for this many more processes started after the estimate.
+constexpr size_t kExtraProcesses = 64;
+
+// libproc 的 proc_taskinfo：常駐記憶體，和 Linux 的 statm 同一種量法
+// libproc's proc_taskinfo: the resident size, measured the same way as statm on Linux.
+qint64 residentBytes(pid_t pid) {
+    proc_taskinfo info{};
+    const int size = proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, static_cast<int>(sizeof(info)));
+    return size == static_cast<int>(sizeof(info)) ? static_cast<qint64>(info.pti_resident_size) : -1;
+}
+
+// 核心依目前的父程序比對，結束的父程序的子程序會改掛到 launchd，所以不必防 pid 重用
+// The kernel matches the live parent, and orphans move to launchd, so a reused pid cannot mislead it.
+std::vector<pid_t> childrenOf(pid_t parent) {
+    const auto parentId = static_cast<uint32_t>(parent);
+    const int estimate = proc_listpids(PROC_PPID_ONLY, parentId, nullptr, 0);
+    if (estimate <= 0) {
+        return {};
+    }
+    std::vector<pid_t> pids(static_cast<size_t>(estimate) / sizeof(pid_t) + kExtraProcesses);
+    const int bytes = proc_listpids(PROC_PPID_ONLY, parentId, pids.data(), static_cast<int>(pids.size() * sizeof(pid_t)));
+    pids.resize(bytes > 0 ? static_cast<size_t>(bytes) / sizeof(pid_t) : 0);
+    return pids;
+}
+
+void sampleChildren(MemorySample& result, pid_t root) {
+    QList<pid_t> pending{root};
+    QSet<pid_t> seen{root};
+    while (!pending.isEmpty()) {
+        const pid_t parent = pending.takeLast();
+        for (const pid_t pid : childrenOf(parent)) {
+            if (pid <= 0 || seen.contains(pid)) {
+                continue;
+            }
+            seen.insert(pid);
+            pending.append(pid);
+            const qint64 bytes = residentBytes(pid);
+            if (bytes < 0) {
+                result.incomplete = true;
+            } else {
+                result.childBytes += bytes;
+                ++result.children;
+            }
+        }
+    }
+}
+
+}  // namespace
+#endif
 
 #ifdef Q_OS_LINUX
 namespace {
@@ -81,6 +142,8 @@ qint64 currentMemoryUsage() {
     return -1;
 #elif defined(Q_OS_LINUX)
     return residentBytes(QStringLiteral("self"));
+#elif defined(Q_OS_MACOS)
+    return residentBytes(getpid());
 #else
     return -1;
 #endif
@@ -202,6 +265,9 @@ MemorySample sampleMemory() {
         }
     }
     sampleChildren(result, children, started, static_cast<qint64>(getpid()));
+#elif defined(Q_OS_MACOS)
+    result.includesChildren = true;
+    sampleChildren(result, getpid());
 #endif
     return result;
 }

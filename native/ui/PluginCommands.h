@@ -58,6 +58,9 @@ public:
         std::function<void(const QString& text)> log;
         std::function<void(const QString& text)> status;
         std::function<void(const QString& path, int caret)> openFileAt;
+        /// 在編輯器右鍵選單加入主視窗的動作（PyCharm 的 Go To、Refactor…）/ Adds the main window's actions to the
+        /// editor's context menu (PyCharm's Go To, Refactor…).
+        std::function<void(QMenu* menu, CodeEditor* editor)> extendEditorMenu;
     };
 
     PluginCommandManager(QMainWindow* window, Hooks hooks);

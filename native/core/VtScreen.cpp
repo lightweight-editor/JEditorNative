@@ -1,5 +1,7 @@
 #include "core/VtScreen.h"
 
+#include "core/TerminalReflow.h"
+
 #include <algorithm>
 #include <iterator>
 #include <utility>
@@ -27,9 +29,16 @@ constexpr int kDecimalBase = 10;
 // 私有模式編號（xterm）/ Private mode numbers (xterm).
 constexpr int kModeCursorKeys = 1;
 constexpr int kModeAutowrap = 7;
+constexpr int kModeMouseX10 = 9;
 constexpr int kModeCursorVisible = 25;
 constexpr int kModeAltScreen = 47;
+constexpr int kModeMousePress = 1000;
+constexpr int kModeMouseButtonMotion = 1002;
+constexpr int kModeMouseAnyMotion = 1003;
 constexpr int kModeFocusReporting = 1004;
+constexpr int kModeMouseSgr = 1006;
+constexpr int kModeAlternateScroll = 1007;
+constexpr int kModeMouseUrxvt = 1015;
 constexpr int kModeAltScreenClear = 1047;
 constexpr int kModeAltScreenSave = 1049;
 constexpr int kModeBracketedPaste = 2004;
@@ -93,6 +102,10 @@ bool isBlank(const TermCell& cell) {
     return cell.ch == U' ' && cell.flags == 0 && cell.bg == TermColor{};
 }
 
+bool isBlankLine(const TermLine& line) {
+    return !line.wrapped && std::all_of(line.cells.begin(), line.cells.end(), isBlank);
+}
+
 QString cellText(char32_t ch) {
     return QString::fromUcs4(&ch, 1);
 }
@@ -151,7 +164,7 @@ QString VtScreen::text(int fromLine, int fromColumn, int toLine, int toColumn) c
         QString part;
         for (int column = std::max(0, start); column < end; ++column) {
             const TermCell& cell = current.cells[static_cast<std::size_t>(column)];
-            if ((cell.flags & kCellWideTail) == 0) {
+            if ((cell.flags & (kCellWideTail | kCellWrapPad)) == 0) {
                 part += cellText(cell.ch);
             }
         }
@@ -419,6 +432,10 @@ void VtScreen::dispatchCsi(char32_t final) {
         }
         return;
     }
+    if (privateMarker_ == 0 && intermediate_ == u'!' && final == u'p') {
+        softReset();
+        return;
+    }
     if (privateMarker_ != 0 || intermediate_ != 0) {
         return;
     }
@@ -546,6 +563,9 @@ void VtScreen::setPrivateModes(bool enable) {
 }
 
 void VtScreen::setPrivateMode(int mode, bool enable) {
+    if (setMouseMode(mode, enable)) {
+        return;
+    }
     switch (mode) {
     case kModeCursorKeys:
         applicationCursorKeys_ = enable;
@@ -573,6 +593,62 @@ void VtScreen::setPrivateMode(int mode, bool enable) {
     default:
         break;
     }
+}
+
+bool VtScreen::setMouseMode(int mode, bool enable) {
+    // xterm 的滑鼠模式互斥：開一個取代前一個，關掉任何一個就全關；編碼也一樣。
+    // 1005（UTF-8 座標）不支援，當成未知模式忽略，程式會退回預設編碼或 SGR。
+    // xterm's mouse modes are exclusive: setting one replaces the last and resetting any turns reporting
+    // off; encodings work the same way. 1005 (UTF-8 coordinates) is unsupported and ignored as unknown,
+    // so programs fall back to the default encoding or SGR.
+    const auto track = [this, enable](MouseTracking tracking) {
+        mouseTracking_ = enable ? tracking : MouseTracking::Off;
+    };
+    switch (mode) {
+    case kModeMouseX10:
+        track(MouseTracking::X10);
+        return true;
+    case kModeMousePress:
+        track(MouseTracking::Press);
+        return true;
+    case kModeMouseButtonMotion:
+        track(MouseTracking::ButtonMotion);
+        return true;
+    case kModeMouseAnyMotion:
+        track(MouseTracking::AnyMotion);
+        return true;
+    case kModeMouseSgr:
+        mouseEncoding_ = enable ? MouseEncoding::Sgr : MouseEncoding::Default;
+        return true;
+    case kModeMouseUrxvt:
+        mouseEncoding_ = enable ? MouseEncoding::Urxvt : MouseEncoding::Default;
+        return true;
+    case kModeAlternateScroll:
+        alternateScroll_ = enable;
+        return true;
+    default:
+        return false;
+    }
+}
+
+void VtScreen::resetMouseModes() {
+    mouseTracking_ = MouseTracking::Off;
+    mouseEncoding_ = MouseEncoding::Default;
+    alternateScroll_ = true;
+    focusReporting_ = false;
+}
+
+void VtScreen::softReset() {
+    // DECSTR：屬性、捲動區、游標鍵與滑鼠模式回到預設，畫面內容不動
+    // DECSTR: attributes, margins, cursor keys and mouse modes return to their defaults; the text stays.
+    attributes_ = TermCell{};
+    cursorVisible_ = true;
+    applicationCursorKeys_ = false;
+    scrollTop_ = 0;
+    scrollBottom_ = rows_ - 1;
+    buffer().saved = SavedCursor{};
+    resetMouseModes();
+    markDirty(cursorRow_);
 }
 
 void VtScreen::selectGraphicRendition() {
@@ -706,6 +782,7 @@ void VtScreen::print(char32_t ch) {
             return;
         }
         eraseCells(cursorRow_, cursorColumn_, columns_);
+        currentLine().cells[static_cast<std::size_t>(cursorColumn_)].flags |= kCellWrapPad;
         currentLine().wrapped = true;
         cursorColumn_ = 0;
         lineFeed();
@@ -791,7 +868,7 @@ void VtScreen::reset() {
     autowrap_ = true;
     bracketedPaste_ = false;
     applicationCursorKeys_ = false;
-    focusReporting_ = false;
+    resetMouseModes();
     markAllDirty();
 }
 
@@ -922,8 +999,15 @@ void VtScreen::pushHistory(TermLine line) {
         }
     }
     line.cells.shrink_to_fit();
-    historyCells_ += line.cells.size();
-    history_.push_back(std::make_shared<const TermLine>(std::move(line)));
+    appendHistory(std::make_shared<const TermLine>(std::move(line)));
+}
+
+void VtScreen::appendHistory(std::shared_ptr<const TermLine> line) {
+    if (scrollbackLimit_ == 0) {
+        return;
+    }
+    historyCells_ += line->cells.size();
+    history_.push_back(std::move(line));
     while (static_cast<int>(history_.size()) > scrollbackLimit_ || historyCells_ > kHistoryCells) {
         historyCells_ -= history_.front()->cells.size();
         history_.pop_front();
@@ -972,21 +1056,94 @@ void VtScreen::resizeRows(int rows) {
     buffers_[kAlternate].lines.resize(static_cast<std::size_t>(rows), blankLine());
 }
 
+std::vector<std::shared_ptr<const TermLine>> VtScreen::takeReflowSource(int cursorRow) {
+    auto& screen = buffers_[kPrimary].lines;
+    // 游標下方的空行不排，否則變窄時它們會把上面的內容推進回捲
+    // Blank rows below the cursor are left out, or narrowing would push the text above into the scrollback.
+    int keep = cursorRow + 1;
+    for (int row = static_cast<int>(screen.size()) - 1; row > cursorRow; --row) {
+        if (!isBlankLine(screen[static_cast<std::size_t>(row)])) {
+            keep = row + 1;
+            break;
+        }
+    }
+    std::vector<std::shared_ptr<const TermLine>> source;
+    source.reserve(history_.size() + static_cast<std::size_t>(keep));
+    source.assign(history_.begin(), history_.end());
+    for (int row = 0; row < keep; ++row) {
+        source.push_back(std::make_shared<const TermLine>(std::move(screen[static_cast<std::size_t>(row)])));
+    }
+    return source;
+}
+
+int VtScreen::placeReflowed(std::vector<std::shared_ptr<const TermLine>> lines, int cursorLine, int rows) {
+    // 畫面盡量貼齊最後一行，但一定要包含游標所在的行
+    // The screen ends at the last line when it can, but always holds the cursor's line.
+    const int count = static_cast<int>(lines.size());
+    const int start = std::clamp(count - rows, std::max(0, cursorLine - rows + 1), cursorLine);
+    history_.clear();
+    historyCells_ = 0;
+    for (int index = 0; index < start; ++index) {
+        appendHistory(std::move(lines[static_cast<std::size_t>(index)]));
+    }
+    auto& screen = buffers_[kPrimary].lines;
+    screen.clear();
+    for (int index = start; index < std::min(count, start + rows); ++index) {
+        TermLine copy = *lines[static_cast<std::size_t>(index)];
+        copy.cells.resize(static_cast<std::size_t>(columns_), TermCell{});
+        screen.push_back(std::move(copy));
+    }
+    TermLine blank;
+    blank.cells.assign(static_cast<std::size_t>(columns_), TermCell{});
+    screen.resize(static_cast<std::size_t>(rows), blank);
+    return cursorLine - start;
+}
+
+void VtScreen::reflowPrimary(int rows) {
+    // 主畫面與回捲依新寬度重新換行；替代畫面不排，程式收到大小變更會自己重畫。
+    // The primary screen and scrollback are re-wrapped to the new width; the alternate screen is not,
+    // since its program redraws on the size change.
+    Buffer& primary = buffers_[kPrimary];
+    const bool active = active_ == kPrimary;
+    const int row = std::clamp(active ? cursorRow_ : primary.saved.row, 0, rows_ - 1);
+    ReflowCursor cursor{historySize() + row, active ? cursorColumn_ : primary.saved.column,
+                        active ? wrapPending_ : primary.saved.wrapPending};
+    std::vector<std::shared_ptr<const TermLine>> lines = reflowTerminalLines(takeReflowSource(row), columns_, cursor);
+    const int newRow = placeReflowed(std::move(lines), cursor.line, rows);
+    if (active) {
+        cursorRow_ = newRow;
+        cursorColumn_ = cursor.column;
+        wrapPending_ = cursor.wrapPending;
+    } else {
+        primary.saved.row = newRow;
+        primary.saved.column = cursor.column;
+        primary.saved.wrapPending = cursor.wrapPending;
+    }
+    ++layoutGeneration_;
+}
+
 void VtScreen::resize(int columns, int rows) {
     columns = std::max(1, columns);
     rows = std::max(1, rows);
     if (columns == columns_ && rows == rows_) {
         return;
     }
-    columns_ = columns;
-    for (Buffer& each : buffers_) {
-        resizeLines(each.lines, columns_);
+    if (columns != columns_) {
+        columns_ = columns;
+        reflowPrimary(rows);
+        resizeLines(buffers_[kAlternate].lines, columns_);
+        buffers_[kAlternate].lines.resize(static_cast<std::size_t>(rows), blankLine());
+    } else {
+        resizeRows(rows);
     }
-    resizeRows(rows);
     rows_ = rows;
     scrollTop_ = 0;
     scrollBottom_ = rows_ - 1;
+    // 停在行尾等著換行的狀態要保留，否則下一個字會蓋掉最後一個字
+    // Keep a pending wrap at the end of a line, or the next character would overwrite the last one.
+    const bool pending = wrapPending_;
     moveCursor(cursorRow_, cursorColumn_);
+    wrapPending_ = pending && cursorColumn_ == columns_ - 1;
     markAllDirty();
 }
 

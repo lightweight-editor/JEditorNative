@@ -29,6 +29,25 @@ private slots:
         QCOMPARE(je::pathKey(je::uriToPath(uri)), je::pathKey(path));
     }
 
+    void macSystemLinksShareAKeyWithTheirTargets() {
+        // 只有 /var、/tmp、/etc 本身與其下的路徑會折回；名稱相近的資料夾不受影響
+        // Only /var, /tmp and /etc themselves and paths below them fold; look-alike folders are untouched.
+        QCOMPARE(je::withoutSystemAlias("/private/variable/x"), QString("/private/variable/x"));
+        QCOMPARE(je::withoutSystemAlias("/home/private/var/x"), QString("/home/private/var/x"));
+        QVERIFY(!je::isSystemLink("/var/folders"));
+        QVERIFY(!je::isSystemLink("/usr"));
+#ifdef Q_OS_MACOS
+        QCOMPARE(je::withoutSystemAlias("/private/var/folders/x"), QString("/var/folders/x"));
+        QCOMPARE(je::withoutSystemAlias("/private/tmp"), QString("/tmp"));
+        QCOMPARE(je::pathKey("/private/var/folders/x/../y"), je::pathKey("/var/folders/y"));
+        QVERIFY(je::isSystemLink("/var"));
+        QVERIFY(je::isSystemLink("/tmp/"));
+#else
+        QCOMPARE(je::withoutSystemAlias("/private/var/folders/x"), QString("/private/var/folders/x"));
+        QVERIFY(!je::isSystemLink("/var"));
+#endif
+    }
+
     void diagnosticsKeepTheirSeverityAndCode() {
         const QList<je::Diagnostic> parsed = je::parseDiagnostics(json(R"([
             {"range": {"start": {"line": 2, "character": 4}, "end": {"line": 2, "character": 9}},
