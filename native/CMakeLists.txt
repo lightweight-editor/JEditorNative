@@ -140,6 +140,7 @@ add_library(jeditor_core STATIC
     core/PluginMarketplace.cpp
     core/PluginFiles.cpp
     core/EditorConfig.cpp
+    core/EnvironmentOverrides.cpp
     core/LanguageRegistry.cpp
     plugins/plugins.qrc
     core/LspFeatures.cpp

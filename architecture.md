@@ -47,7 +47,10 @@ header (Qt's `slots` macro clashes with `Python.h`).
 ## 4. Main flows
 
 **Start-up.** `runApplication` applies the UI scale (`QT_SCALE_FACTOR`), selects the GDI font engine
-on Windows unless told otherwise, scans plugin manifests, registers plugin colour schemes, restores
+on Windows unless told otherwise, and once `QApplication` exists pins its library paths and restores those
+variables and the launcher's `QT_PLUGIN_PATH` (`EnvironmentOverrides`; the launcher records them in
+`JEDITOR_LAUNCHER_OVERRIDES` and `JEDITOR_ORIGINAL_<name>`), so run configurations, terminals, plugins and every
+other child process inherit the user's own environment, not the editor's Qt settings. It then scans plugin manifests, registers plugin colour schemes, restores
 theme/scheme/style/fonts (`ThemeManager`), installs the interface translation (built-in table, then
 plugin tables for the same locale), and `MainWindow::startWith` opens a folder, a file inside its
 project root, or the last session. Opening a project saves the previous project's session, resets
