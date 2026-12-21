@@ -351,7 +351,7 @@ private slots:
         for (const auto& backend : backends) {
             ids.append(backend.id);
         }
-        QCOMPARE(ids, QStringList({"api", "claude", "codex", "gemini", "agy", "custom"}));
+        QCOMPARE(ids, QStringList({"api", "openai", "claude", "codex", "gemini", "agy", "custom"}));
         QCOMPARE(je::assistantBackend("nonsense").id, QString("api"));
         QVERIFY(je::batchSafeArgument("-p"));
         QVERIFY(!je::batchSafeArgument("a & del x"));

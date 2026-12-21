@@ -245,6 +245,7 @@
   "Ask": "確認する",
   "Ask a question": "質問を入力",
   "Ask the AI assistant about your code. Ctrl+Enter sends.": "コードについて AI アシスタントに質問します。Ctrl+Enter で送信します。",
+  "Asking %1 for a completion…": "%1 に補完を依頼しています…",
   "Asking Claude for a completion…": "Claude に補完を依頼中…",
   "Asking the AI assistant for a completion…": "AI アシスタントに補完を問い合わせています…",
   "Asking the local model for a completion…": "ローカルモデルに補完を問い合わせています…",

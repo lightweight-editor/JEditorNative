@@ -245,6 +245,7 @@
   "Ask": "詢問",
   "Ask a question": "輸入問題",
   "Ask the AI assistant about your code. Ctrl+Enter sends.": "向 AI 助理詢問你的程式碼。按 Ctrl+Enter 送出。",
+  "Asking %1 for a completion…": "正在請 %1 補完…",
   "Asking Claude for a completion…": "正在向 Claude 要求補全…",
   "Asking the AI assistant for a completion…": "正在向 AI 助理要求補全…",
   "Asking the local model for a completion…": "正在請本機模型補全…",
