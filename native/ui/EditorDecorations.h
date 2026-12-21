@@ -36,6 +36,8 @@ public:
     StickyLines* stickyLines() const { return sticky_; }
     InlayHintsController* inlayHints() const { return inlay_; }
     RunGutter* runGutter() const { return runGutter_; }
+    /// 開著時是 Minimap，關著時為空 / The minimap while it is on, null otherwise.
+    QWidget* minimap() const { return minimap_; }
     const QList<int>& separatorLines() const;
 
 private:
@@ -49,6 +51,7 @@ private:
     StickyLines* sticky_;
     InlayHintsController* inlay_ = nullptr;
     RunGutter* runGutter_ = nullptr;
+    QPointer<QWidget> minimap_;
     EditorAssist* assist_;
 };
 

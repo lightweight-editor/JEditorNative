@@ -28,6 +28,8 @@ struct EditorViewOptions {
     bool spelling = true;
     bool injections = true;
     bool codeVision = false;
+    /// JEditor 的 Minimap，預設關閉 / JEditor's minimap, off by default.
+    bool minimap = false;
     QStringList acceptedWords;
 
     friend bool operator==(const EditorViewOptions&, const EditorViewOptions&) = default;

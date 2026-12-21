@@ -52,6 +52,7 @@ EditorViewPage::EditorViewPage(EditorDecorations* decorations, QWidget* parent)
     breadcrumbs_ = addCheck(layout, tr("Show breadcrumbs"), options.breadcrumbs);
     sticky_ = addCheck(layout, tr("Show sticky lines while scrolling"), options.stickyLines);
     layout->addRow(tr("Maximum sticky lines:"), stickyLimit_);
+    minimap_ = addCheck(layout, tr("Show minimap"), options.minimap);
     auto* code = new QFormLayout(insight);
     codeVision_ = addCheck(code, tr("Code Vision: Python Usages"), options.codeVision);
     inlay_ = addCheck(code, tr("Show inlay hints"), options.inlayHints);
@@ -87,6 +88,7 @@ void EditorViewPage::apply() {
     options.breadcrumbs = breadcrumbs_->isChecked();
     options.stickyLines = sticky_->isChecked();
     options.stickyLineLimit = stickyLimit_->value();
+    options.minimap = minimap_->isChecked();
     options.inlayHints = inlay_->isChecked();
     options.inlayTypes = inlayTypes_->isChecked();
     options.inlayParameters = inlayParameters_->isChecked();
