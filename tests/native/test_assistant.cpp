@@ -3,6 +3,7 @@
 #include "core/AssistantBackends.h"
 #include "core/ClaudeChat.h"
 #include "core/LocalModel.h"
+#include "core/OpenAiChat.h"
 #include "ui/AiCompletion.h"
 #include "ui/AssistantPanel.h"
 #include "ui/CodeEditor.h"
@@ -44,6 +45,18 @@ const char* const kFakeCurl =
     "    send('content_block_delta', {'type': 'content_block_delta', 'index': 1, 'delta': {'type': 'text_delta', 'text': part}})\n"
     "send('message_delta', {'type': 'message_delta', 'delta': {'stop_reason': 'end_turn'}})\n"
     "send('message_stop', {'type': 'message_stop'})\n";
+
+// 替身 OpenAI 相容伺服器：回報模型、使用者輪數與是否拿到金鑰，答案分在兩個 data 行
+// A stand-in OpenAI-compatible server: reports the model, the user turns and whether it got a key, in two data lines.
+const char* const kFakeOpenAi =
+    "import json, os, sys\n"
+    "body = json.loads(sys.stdin.read())\n"
+    "users = sum(1 for m in body['messages'] if m['role'] == 'user')\n"
+    "key = 'JE_OPENAI_CREDENTIAL' in os.environ or 'sk-test' in ' '.join(sys.argv)\n"
+    "text = 'model=%s users=%d key=%s stream=%s' % (body['model'], users, key, body['stream'])\n"
+    "for part in (text[:8], text[8:]):\n"
+    "    sys.stdout.write('data: %s\\n\\n' % json.dumps({'choices': [{'delta': {'content': part}}]}))\n"
+    "sys.stdout.write('data: [DONE]\\n\\n')\n";
 
 // 輪詢不該出現的確認視窗的間隔 / How often to look for an approval dialog that should not appear.
 constexpr int kDialogPollMs = 50;
@@ -438,6 +451,64 @@ private slots:
         panel.newChat();
         QVERIFY(transcript->toPlainText().isEmpty());
         qunsetenv("ANTHROPIC_API_KEY");
+    }
+
+    void openAiRequestsAndStreamsAreBuiltSafely() {
+        const QJsonObject body = QJsonDocument::fromJson(je::openAiRequestBody("m", "sys", {{"q1", "a1"}}, "q2")).object();
+        QCOMPARE(body.value("model").toString(), QString("m"));
+        QVERIFY(body.value("stream").toBool());
+        const QJsonArray messages = body.value("messages").toArray();
+        QCOMPARE(messages.size(), 4);
+        QCOMPARE(messages.at(0).toObject().value("role").toString(), QString("system"));
+        QCOMPARE(messages.at(3).toObject().value("content").toString(), QString("q2"));
+        QCOMPARE(je::openAiChatUrl("http://localhost:11434/v1/"), QString("http://localhost:11434/v1/chat/completions"));
+        QVERIFY(je::openAiChatUrl("ftp://example.com/v1").isEmpty());
+        QVERIFY(je::openAiChatUrl("https://user:secret@example.com/v1").isEmpty());
+        QVERIFY(je::openAiSendsKey("https://api.openai.com/v1/chat/completions"));
+        QVERIFY(!je::openAiSendsKey("http://localhost:11434/v1/chat/completions"));
+        // 金鑰只經環境變數，命令列只有變數名稱 / The key goes through the environment; the command line names the variable.
+        QVERIFY(je::openAiCurlArguments("https://x/v1/chat/completions", true).join(' ').contains("{{JE_OPENAI_CREDENTIAL}}"));
+        QVERIFY(!je::openAiCurlArguments("http://x/v1/chat/completions", false).join(' ').contains("Authorization"));
+
+        je::OpenAiStream stream;
+        stream.feed("data: {\"choices\":[{\"delta\":{\"content\":\"Hel");
+        QVERIFY(stream.takeText().isEmpty());
+        stream.feed("lo\"}}]}\r\n\r\ndata: {\"choices\":[]}\n\ndata: [DONE]\n\n");
+        stream.finish();
+        QCOMPARE(stream.takeText(), QString("Hello"));
+        QVERIFY(stream.complete() && stream.error().isEmpty());
+        je::OpenAiStream refused;
+        refused.feed("{\n  \"error\": {\"message\": \"Invalid API key\"}\n}\n");
+        refused.finish();
+        QCOMPARE(refused.error(), QString("Invalid API key"));
+        je::OpenAiStream cut;
+        cut.feed("data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n\n");
+        cut.finish();
+        QVERIFY(!cut.error().isEmpty());
+    }
+
+    void panelStreamsFromAnOpenAiCompatibleServer() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !QFile::exists(python)) {
+            QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        qputenv("OPENAI_API_KEY", "sk-test");
+        je::saveOpenAiEndpoint({"http://localhost:11434/v1", "test-model"});
+        je::AssistantPanel panel([] { return je::AssistantPanel::Context{}; }, {python, "-c", kFakeOpenAi});
+        panel.setBackend("openai");
+        auto* transcript = panel.findChild<QTextBrowser*>();
+        panel.send("Hi?");
+        // http 端點拿不到金鑰 / An http endpoint gets no key.
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("model=test-model users=1 key=False stream=True"), 15000);
+        QTRY_VERIFY(button(panel, "Send")->isEnabled());
+        panel.send("Again?");
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("users=2 key=False"), 15000);
+        je::saveOpenAiEndpoint({"https://api.example.com/v1", "test-model"});
+        QTRY_VERIFY(button(panel, "Send")->isEnabled());
+        panel.send("Third?");
+        QTRY_VERIFY_WITH_TIMEOUT(transcript->toPlainText().contains("users=3 key=True"), 15000);
+        qunsetenv("OPENAI_API_KEY");
+        panel.setBackend("api");
     }
 
     void completionIsInsertedSelectedOnlyWhenNothingMoved() {
