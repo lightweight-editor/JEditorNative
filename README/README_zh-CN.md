@@ -53,7 +53,7 @@ Windows 发行版现已内置 **ty**，并为 JSON、JSONC、Markdown 内置 **J
 | 类别 | 内容 | 快捷键 |
 | --- | --- | --- |
 | 编辑 | Python 使用 Tree-sitter 高亮，20 种插件语言使用正则表达式高亮；智能缩进、括号与引号配对、智能 Home 与退格 | |
-| | 拆分编辑器、面包屑、粘滞行、嵌入提示、右边距与视觉参考线、缩进参考线、空白 | 视图 › 编辑器标签页、设置 › 编辑器 |
+| | 拆分编辑器、面包屑、粘滞行、缩略图、嵌入提示、右边距与视觉参考线、缩进参考线、空白 | 视图 › 编辑器标签页、设置 › 编辑器 |
 | | 移动语句／元素、补全当前语句、包围／解包、后缀模板、循环展开单词、拆分行、自动缩进行、块注释、匹配的括号、列选择模式 | `Ctrl+Shift+Up/Down`、`Ctrl+Alt+Shift+Left/Right`、`Ctrl+Shift+Enter`、`Ctrl+Alt+T`、`Ctrl+Shift+Delete`、`Alt+/`、`Ctrl+Enter`、`Ctrl+Alt+I`、`Ctrl+Shift+/`、`Ctrl+Shift+M`、`Alt+Shift+Insert` |
 | | 使用行注释进行注释、复制行或所选内容、上移／下移行；开始新行（或在当前行之前） | `Ctrl+/`、`Ctrl+D`、`Alt+Shift+Up/Down`、`Shift+Enter`、`Ctrl+Alt+Enter` |
 | | 多光标 | `Alt+J`、`Alt+Shift+J`、`Ctrl+Alt+Shift+J`、`Alt+Shift`＋单击 |

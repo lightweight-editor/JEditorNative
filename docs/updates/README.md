@@ -38,3 +38,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261220-01 | 2026-12-20 | Run Anything、結構化搜尋、套件需求、終端機滑鼠與多個附加語言伺服器 | #done #pycharm #terminal #lsp |
 | U-20261220-02 | 2026-12-20 | 系統匣、行內除錯值、HTTP Client、互動式 rebase 與 pytest fixture | #done #pycharm #git #debug #ui |
 | U-20261220-03 | 2026-12-20 | 通知、網頁框架執行設定、主工具列小工具與停止整個程序樹 | #done #pycharm #run #git #ui |
+| U-20261221-03 | 2026-12-21 | JEditor 的縮圖（Minimap） | #done #jeditor #ui #perf |

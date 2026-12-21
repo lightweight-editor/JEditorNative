@@ -53,7 +53,7 @@ Windows 發行版現已內建 **ty**，並為 JSON、JSONC、Markdown 內建 **J
 | 類別 | 內容 | 快速鍵 |
 | --- | --- | --- |
 | 編輯 | Python 用 Tree-sitter 上色，20 種外掛語言用規則運算式上色；聰明的縮排、括號與引號配對、聰明的 Home 與退格 | |
-| | 分割編輯器、階層連結列、固定行、嵌入提示、右邊界與視覺輔助線、縮排輔助線、空白字元 | 檢視 › 編輯器分頁、設定 › 編輯器 |
+| | 分割編輯器、階層連結列、固定行、縮圖、嵌入提示、右邊界與視覺輔助線、縮排輔助線、空白字元 | 檢視 › 編輯器分頁、設定 › 編輯器 |
 | | 移動陳述式／元素、完成目前陳述式、環繞／解除包裝、後置範本、循環展開單字、分割行、自動縮排行、區塊註解、對應的括號、欄選取模式 | `Ctrl+Shift+Up/Down`、`Ctrl+Alt+Shift+Left/Right`、`Ctrl+Shift+Enter`、`Ctrl+Alt+T`、`Ctrl+Shift+Delete`、`Alt+/`、`Ctrl+Enter`、`Ctrl+Alt+I`、`Ctrl+Shift+/`、`Ctrl+Shift+M`、`Alt+Shift+Insert` |
 | | 以行註解加上註解、重複行或選取範圍、上移／下移行；開始新行（或在目前行之前） | `Ctrl+/`、`Ctrl+D`、`Alt+Shift+Up/Down`、`Shift+Enter`、`Ctrl+Alt+Enter` |
 | | 多重游標 | `Alt+J`、`Alt+Shift+J`、`Ctrl+Alt+Shift+J`、`Alt+Shift`＋點擊 |

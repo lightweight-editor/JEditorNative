@@ -73,7 +73,7 @@ Use `Alt+8` to manage concurrent runs and tests, `F10` to switch between C/C++ h
 | Area | What you get | Shortcut |
 | --- | --- | --- |
 | Editing | Tree-sitter highlighting for Python, regex highlighting for 20 plugin languages, smart indent, pairing, smart Home/Backspace | |
-| | Split editors, breadcrumbs, sticky lines, inlay hints, right margin and visual guides, indent guides, whitespace | View › Editor Tabs, Settings › Editor |
+| | Split editors, breadcrumbs, sticky lines, minimap, inlay hints, right margin and visual guides, indent guides, whitespace | View › Editor Tabs, Settings › Editor |
 | | Move statement / element, Complete Current Statement, Surround With / Unwrap, postfix templates, Cyclic Expand Word, Split Line, Auto-Indent, block comments, matching brace, column selection | `Ctrl+Shift+Up/Down`, `Ctrl+Alt+Shift+Left/Right`, `Ctrl+Shift+Enter`, `Ctrl+Alt+T`, `Ctrl+Shift+Delete`, `Alt+/`, `Ctrl+Enter`, `Ctrl+Alt+I`, `Ctrl+Shift+/`, `Ctrl+Shift+M`, `Alt+Shift+Insert` |
 | | Comment, duplicate, move lines; Start New Line (before) | `Ctrl+/`, `Ctrl+D`, `Alt+Shift+Up/Down`, `Shift+Enter`, `Ctrl+Alt+Enter` |
 | | Multiple carets | `Alt+J`, `Alt+Shift+J`, `Ctrl+Alt+Shift+J`, `Alt+Shift`+click |
