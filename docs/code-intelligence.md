@@ -65,6 +65,9 @@ See [Python inspections](pycharm-inspections.md) for how the checks map to PyCha
   For Python, **Settings › Languages › Formatter** chooses ruff, black, autopep8 or yapf (from the project's `.venv`
   first, then `PATH`).
   **Reformat File…** (`Ctrl+Alt+Shift+L`) chooses options.
+- **Reformat code when saving with Ctrl+S or Save All** (Settings › Editor › Code Style and Templates › On Save) runs that same formatter before
+  `Ctrl+S` and **Save All** write the file. Saving never waits more than 35 seconds for it, and a file is still saved
+  when the formatter fails. Plugin formatters are not run on save; automatic saves do not reformat.
 - **Code › Optimize Imports** (`Ctrl+Alt+O`) sorts imports and removes unused ones.
 - **Code › Generate › Generate…** (`Alt+Insert`), **Override Methods…** (`Ctrl+O`) and **Implement Methods…** (`Ctrl+I`)
   write method stubs.
