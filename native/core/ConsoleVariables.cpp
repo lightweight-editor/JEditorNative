@@ -163,6 +163,13 @@ QByteArray consoleChildrenRequest(qint64 id, const ConsoleVariablePath& path) {
     return QJsonDocument(QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("path"), steps}}).toJson(QJsonDocument::Compact);
 }
 
+QByteArray consoleSetRequest(qint64 id, const ConsoleVariablePath& path, const QString& value) {
+    QJsonObject request = QJsonDocument::fromJson(consoleChildrenRequest(id, path)).object();
+    request.insert(QStringLiteral("kind"), QStringLiteral("set"));
+    request.insert(QStringLiteral("value"), value.left(kMaxConsoleValueChars));
+    return QJsonDocument(request).toJson(QJsonDocument::Compact);
+}
+
 QString consoleRequestFileName(qint64 id) {
     return QLatin1StringView(kRequestPrefix) + QString::number(id) + QLatin1StringView(kJsonSuffix);
 }
