@@ -89,7 +89,7 @@ Windows 发行版现已内置 **ty**，并为 JSON、JSONC、Markdown 内置 **J
 | 远程 | SSH 与 Docker 解释器、远程主机（浏览、传输、运行）、保存时自动上传的部署、远程开发：把 SSH 主机上的项目镜像到本地打开并同步，附远程终端，Python 语言服务器在主机上运行 | 工具 › 远程主机、工具 › 部署、工具 › 远程开发 |
 | 嵌入式开发板 | 通过 SSH 开发 Raspberry Pi（添加 Raspberry Pi 配置、测试连接、经 SSH 用 debugpy 在远程主机上调试、GPIO 项目模板）；用 mpremote 操作 Raspberry Pi Pico、ESP32 等 MicroPython 开发板（运行、上传、板上文件、重置、REPL）；编辑器本身也能在 Raspberry Pi OS 的 Linux ARM64 上构建 | 设置 › 远程解释器、运行 › 在远程主机上调试…、工具 › MicroPython |
 | Code With Me | 在局域网共享当前标签页，对方用邀请码加入实时协同编辑；以 AES-256-GCM 加密 | 工具 › Code With Me |
-| AI | 用 Claude API 或你已登录的本地 CLI（`claude -p`、`codex exec`、`gemini -p`、`agy -p` 或自定义命令）讨论当前文件的 AI 助手、代理模式（Claude 读取、搜索并修改项目文件，每项修改都需你批准）、用 AI 补全当前行、供 Claude Code 等 AI 客户端使用的本地 MCP 服务器 | 工具 › AI 助手、`Alt+Shift+\`、工具 › MCP 服务器 |
+| AI | 用 Claude API、OpenAI 兼容服务器（OpenAI、Ollama、LM Studio…）或你已登录的本地 CLI（`claude -p`、`codex exec`、`gemini -p`、`agy -p` 或自定义命令）讨论当前文件的 AI 助手、代理模式（Claude 读取、搜索并修改项目文件，每项修改都需你批准）、用 AI 补全当前行、供 Claude Code 等 AI 客户端使用的本地 MCP 服务器 | 工具 › AI 助手、`Alt+Shift+\`、工具 › MCP 服务器 |
 | 离线补全 | 在本地补全当前行：从项目自身代码学习（n-gram 模型，最多约 25 MB）；用本地模型补全当前行：使用你在本机运行的 Ollama、llama.cpp 或 LM Studio | `Ctrl+Alt+\`、`Ctrl+Alt+Shift+\`、工具 › 设置本地模型 |
 | 图片与影音 | 图片（PNG、JPEG、GIF、WebP、TIFF、SVG…）在标签页中查看并可缩放；音频与视频（MP3、WAV、FLAC、MP4、MKV、WebM…）在需要时才启动的独立播放器中播放 | 打开文件 |
 | 学习 | 五节交互式课程，实际完成每一步才会继续 | 帮助 › 学习 IDE 功能 |
