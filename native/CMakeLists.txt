@@ -122,6 +122,7 @@ add_library(jeditor_core STATIC
     core/HttpResponses.cpp
     core/PythonInstaller.cpp
     core/TextTransforms.cpp
+    core/KeymapShortcuts.cpp
     core/JsonFormat.cpp
     core/JsonPath.cpp
     core/JsonPathQuery.cpp
