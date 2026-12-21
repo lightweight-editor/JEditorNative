@@ -92,6 +92,7 @@ public:
     static void start(EditorLsp* link, Provider provider, const QString& tool = QStringLiteral("ruff")) {
         auto* editor = link->editor_;
         if (editor->isReadOnly() || editor->isLoading() || editor->isSaving()) {
+            emit link->formattingFinished(false);
             return;
         }
         if (link->formatting_) {
@@ -138,6 +139,7 @@ private:
         cancelRequest();
         BackgroundTasks::instance().finish(task_);
         deleteLater();
+        emit link_->formattingFinished(changed_);
     }
 
     void requestEdits() {
@@ -178,7 +180,6 @@ private:
             if (cancel_->load()) {
                 return;
             }
-            stop();
             const Result result = watcher->future().takeResult();
             if (revision_ != editor_->textRevision() || editor_->filePath() != input_.file || editor_->isReadOnly()
                 || editor_->isSaving() || link_->manager_->projectRoot() != input_.root) {
@@ -186,8 +187,12 @@ private:
             } else if (!result.error.isEmpty()) {
                 emit link_->message(result.error);
             } else if (result.text) {
+                // 先記下再套用：套用時文件的變更訊號就會結束這個工作 / Noted before applying, because the document's
+                // change signal ends this job while the text is replaced.
+                changed_ = *result.text != editor_->currentText();
                 editor_->replaceDocumentText(*result.text);
             }
+            stop();
         });
         watcher->setFuture(QtConcurrent::run(pluginCommandPool(), [input = input_, cancel = cancel_] {
             return prepare(input, *cancel);
@@ -202,6 +207,7 @@ private:
     BackgroundTasks::Id task_ = 0;
     QPointer<LspClient> client_;
     int requestId_ = -1;
+    bool changed_ = false;
 };
 
 void EditorLsp::format() {
@@ -213,7 +219,13 @@ void EditorLsp::format() {
         Formatting::start(this, Provider::Json);
     } else {
         emit message(tr("No formatter for this file"));
+        emit formattingFinished(false);
     }
+}
+
+bool EditorLsp::canFormat() const {
+    const QString language = editor_->languageId();
+    return formattingClient() != nullptr || language == QLatin1String("python") || language.startsWith(QStringLiteral("json"));
 }
 
 void EditorLsp::formatWithRuff() {
