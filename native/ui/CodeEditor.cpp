@@ -240,6 +240,19 @@ void CodeEditor::setBottomPanel(QWidget* panel) {
     refreshViewportMargins();
 }
 
+void CodeEditor::setRightPanel(QWidget* panel) {
+    rightPanel_ = panel;
+    if (panel != nullptr) {
+        panel->setParent(this);
+        panel->show();
+    }
+    refreshViewportMargins();
+}
+
+int CodeEditor::rightPanelWidth() const {
+    return rightPanel_ != nullptr && !rightPanel_->isHidden() ? rightPanel_->sizeHint().width() : 0;
+}
+
 int CodeEditor::bottomPanelHeight() const {
     return bottomPanel_ != nullptr && !bottomPanel_->isHidden() ? bottomPanel_->sizeHint().height() : 0;
 }
@@ -254,6 +267,10 @@ void CodeEditor::refreshViewportMargins() {
         // Right under the text area and above the horizontal scroll bar, as wide as gutter plus text.
         const QRect text = viewport()->geometry();
         bottomPanel_->setGeometry(QRect(area.left(), text.bottom() + 1, text.right() + 1 - area.left(), bottom));
+    }
+    if (rightPanel_ != nullptr) {
+        const QRect text = viewport()->geometry();
+        rightPanel_->setGeometry(QRect(text.right() + 1, text.top(), rightPanelWidth(), text.height()));
     }
 }
 
@@ -796,6 +813,7 @@ void CodeEditor::setDiagnostics(const QList<Diagnostic>& diagnostics) {
         diagnosticSelections_.append(underline(document(), start, end, color));
     }
     refreshExtraSelections();
+    emit markersChanged();
 }
 
 void CodeEditor::setSearchMatches(const QList<QTextCursor>& matches) {
@@ -807,6 +825,16 @@ void CodeEditor::setSearchMatches(const QList<QTextCursor>& matches) {
         searchSelections_.append(selection);
     }
     refreshExtraSelections();
+    emit markersChanged();
+}
+
+QList<int> CodeEditor::searchMatchLines() const {
+    QList<int> lines;
+    lines.reserve(searchSelections_.size());
+    for (const QTextEdit::ExtraSelection& selection : searchSelections_) {
+        lines.append(selection.cursor.blockNumber());
+    }
+    return lines;
 }
 
 const Diagnostic* CodeEditor::diagnosticAt(int position) const {
@@ -993,7 +1021,7 @@ void CodeEditor::lineNumberAreaMenu(QContextMenuEvent* event) {
 }
 
 void CodeEditor::updateLineNumberAreaWidth() {
-    setViewportMargins(lineNumberAreaWidth(), 0, 0, bottomPanelHeight());
+    setViewportMargins(lineNumberAreaWidth(), 0, rightPanelWidth(), bottomPanelHeight());
 }
 
 void CodeEditor::updateLineNumberArea(const QRect& rect, int dy) {
@@ -1151,7 +1179,7 @@ void CodeEditor::setLineChanges(const QList<LineChange>& changes) {
             lineMarks_[static_cast<std::size_t>(line)] = mark;
         }
     }
-    lineNumberArea_->update();
+    lineNumberArea_->update();    emit markersChanged();
 }
 
 void CodeEditor::paintLineChange(QPainter& painter, int blockNumber, int top, int bottom) const {
