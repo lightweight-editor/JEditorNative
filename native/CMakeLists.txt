@@ -510,6 +510,21 @@ function(jeditor_set_install_rpath)
     endif()
 endfunction()
 
+# webview/ 與 media/ 裡的輔助程式往上一層找同一份 lib/，編輯器與輔助程式共用 Qt 的基本函式庫，不必各帶一份。
+# macOS 的套件不含這些輔助程式，自己建置時用建置時的 Qt
+# The helpers in webview/ and media/ look one folder up for the same lib/, so the editor and the helpers share Qt's
+# base libraries instead of shipping them twice. The macOS package has no such helpers; there they use the Qt they
+# were built against.
+function(jeditor_set_subfolder_rpath target)
+    if(UNIX)
+        if(JEDITOR_BUNDLE_QT AND NOT APPLE)
+            set_target_properties(${target} PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+        else()
+            set_target_properties(${target} PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
+        endif()
+    endif()
+endfunction()
+
 add_executable(JEditorDocs app/DocumentServer.cpp)
 target_link_libraries(JEditorDocs PRIVATE jeditor_core)
 if(WIN32)
@@ -564,6 +579,9 @@ if(TARGET Qt6::WebEngineWidgets AND TARGET Qt6::WebChannel)
                            "${_webview_assets}/embed-amd.js")
     target_link_libraries(JEditorWidgets PRIVATE Qt6::WebEngineWidgets Qt6::WebChannel)
     install(TARGETS JEditorWidgets RUNTIME DESTINATION jeditor_native/webview)
+    # Linux 上 WebEngine 的行程、資源與 qt.conf 由 cmake/DeployQtLinux.cmake 放進 webview/
+    # On Linux cmake/DeployQtLinux.cmake puts WebEngine's process, resources and qt.conf into webview/.
+    jeditor_set_subfolder_rpath(JEditorWidgets)
     if(WIN32)
         get_target_property(_widgets_qmake Qt6::qmake IMPORTED_LOCATION)
         get_filename_component(_widgets_qt_bin ${_widgets_qmake} DIRECTORY)
@@ -578,11 +596,6 @@ if(TARGET Qt6::WebEngineWidgets AND TARGET Qt6::WebChannel)
                         \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/webview/$<TARGET_FILE_NAME:JEditorWidgets>\"
                 COMMAND_ERROR_IS_FATAL ANY)
         ")
-    else()
-        # Linux 上 WebEngine 的行程與資源不搬：這個輔助程式用建置時的 Qt（系統的 Qt 或 aqtinstall 的資料夾）
-        # On Linux WebEngine's process and resources are not moved: this helper uses the Qt it was built against (the
-        # system Qt or the aqtinstall folder).
-        set_target_properties(JEditorWidgets PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
     endif()
 
     # 網頁瀏覽器：和 JEditorWidgets 放在同一個資料夾，共用上面部署的 WebEngine 檔案，所以不再跑一次 windeployqt。
@@ -593,9 +606,7 @@ if(TARGET Qt6::WebEngineWidgets AND TARGET Qt6::WebChannel)
     target_include_directories(JEditorBrowser PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(JEditorBrowser PRIVATE Qt6::WebEngineWidgets)
     install(TARGETS JEditorBrowser RUNTIME DESTINATION jeditor_native/webview)
-    if(NOT WIN32)
-        set_target_properties(JEditorBrowser PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
-    endif()
+    jeditor_set_subfolder_rpath(JEditorBrowser)
 endif()
 
 # 音訊與影片播放器：獨立程式，Qt Multimedia 與 FFmpeg 放在 media 子資料夾，編輯器不載入
@@ -605,6 +616,7 @@ if(TARGET Qt6::MultimediaWidgets)
     add_executable(JEditorMedia WIN32 app/MediaPlayer.cpp)
     target_link_libraries(JEditorMedia PRIVATE Qt6::MultimediaWidgets)
     install(TARGETS JEditorMedia RUNTIME DESTINATION jeditor_native/media)
+    jeditor_set_subfolder_rpath(JEditorMedia)
     if(WIN32)
         get_target_property(_media_qmake Qt6::qmake IMPORTED_LOCATION)
         get_filename_component(_media_qt_bin ${_media_qmake} DIRECTORY)
@@ -616,10 +628,6 @@ if(TARGET Qt6::MultimediaWidgets)
                         \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/media/$<TARGET_FILE_NAME:JEditorMedia>\"
                 COMMAND_ERROR_IS_FATAL ANY)
         ")
-    else()
-        # 和 JEditorWidgets 一樣用建置時的 Qt 與它的 FFmpeg / Like JEditorWidgets, it uses the Qt (and FFmpeg) it was
-        # built against.
-        set_target_properties(JEditorMedia PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
     endif()
 endif()
 
@@ -683,10 +691,18 @@ if(JEDITOR_BUILD_PYTHON_MODULE)
                 include(\"${PROJECT_SOURCE_DIR}/cmake/DeployQtMacOS.cmake\")
             ")
         else()
+            set(_linux_helpers "$<TARGET_FILE:JEditorDocs>;$<TARGET_FILE:JEditorMcp>;$<TARGET_FILE:JEditorShare>")
+            foreach(_helper IN ITEMS JEditorWidgets JEditorBrowser JEditorMedia)
+                if(TARGET ${_helper})
+                    list(APPEND _linux_helpers "$<TARGET_FILE:${_helper}>")
+                endif()
+            endforeach()
             install(CODE "
                 set(JE_PACKAGE_DIR \"\${CMAKE_INSTALL_PREFIX}/jeditor_native\")
                 set(JE_LIBRARIES \"$<TARGET_FILE:_core>\")
-                set(JE_EXECUTABLES \"$<TARGET_FILE:JEditorDocs>;$<TARGET_FILE:JEditorMcp>;$<TARGET_FILE:JEditorShare>\")
+                set(JE_EXECUTABLES \"${_linux_helpers}\")
+                set(JE_WITH_WEBENGINE \"$<TARGET_EXISTS:JEditorWidgets>\")
+                set(JE_WITH_MULTIMEDIA \"$<TARGET_EXISTS:JEditorMedia>\")
                 set(JE_QT_LIB_DIR \"$<TARGET_FILE_DIR:Qt6::Core>\")
                 set(JE_QT_PLUGIN_DIR \"${_qt_plugin_dir}\")
                 include(\"${PROJECT_SOURCE_DIR}/cmake/DeployQtLinux.cmake\")

@@ -6,7 +6,7 @@ nav_order: 17
 
 # 從原始碼建置
 
-下列情況需要自己建置：要參與開發、你的系統沒有封裝版，或想在 Linux 上使用筆記本元件、影音播放器和瀏覽器視窗。
+要參與開發，或你的系統沒有封裝版時，才需要自己建置。
 
 - [需要的東西](#需要的東西)
 - [Windows](#windows)、[Linux](#linux)、[Raspberry Pi OS Bookworm](#raspberry-pi-os-bookworm)、[macOS](#macos)
@@ -64,18 +64,23 @@ $env:PYTHONPATH = "src"
 
 ## Linux
 
-這些步驟適用於 Debian 13、Ubuntu 24.04 以上，x64 和 ARM64 都可以。
+這是自動建置在 Ubuntu 24.04 上執行的步驟，也適用於 Debian 13 和更新的版本。第二行 `apt` 是給網頁瀏覽器、筆記本的互動元件和影音播放器用的。
 
 ```bash
-sudo apt install build-essential ninja-build cmake git python3-dev python3-venv libssl-dev libgl1-mesa-dev \
-    libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
-    libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libfontconfig1 libdbus-1-3 patchelf
-sudo apt install qt6-base-dev qt6-base-dev-tools qt6-image-formats-plugins qt6-wayland
+sudo apt install build-essential ninja-build cmake git patchelf python3-dev python3-venv libssl-dev \
+    libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1 libfreetype6 libdbus-1-3 \
+    libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+    libxcb-xinerama0 libxcb-xkb1 libxcb-xfixes0 libx11-xcb1
+sudo apt install libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libxshmfence1 libgbm1 libdrm2 \
+    libasound2t64 libpulse0 libminizip1t64
 
 git clone https://github.com/lightweight-editor/JEditorNative.git
 cd JEditorNative
 python3 -m venv .venv
-.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/pip install -r requirements-dev.txt aqtinstall
+.venv/bin/aqt install-qt linux desktop 6.10.3 linux_gcc_64 -O ~/Qt \
+    -m qtwebengine qtwebchannel qtpositioning qtmultimedia qtimageformats
+export JEDITOR_QT_DIR=~/Qt/6.10.3/gcc_64
 
 cmake --preset linux
 cmake --build --preset linux               # 記憶體只有 4 GB 時加上 --parallel 2
@@ -84,18 +89,22 @@ cmake --install build-linux
 PYTHONPATH=src .venv/bin/python -m jeditor_native
 ```
 
+- **在 ARM64 上**，`aqt` 那一行改用 `linux_arm64` 和 `linux_gcc_arm64`，`JEDITOR_QT_DIR` 改用 `gcc_arm64`。
+- **想用發行版的 Qt** 時，用 `sudo apt install qt6-base-dev qt6-base-dev-tools qt6-image-formats-plugins qt6-wayland` 安裝，並略過
+  `aqt` 和 `JEDITOR_QT_DIR`。這樣建出的程式只能在有那個 Qt 的電腦上執行。
+
 ## Raspberry Pi OS Bookworm
 
-Bookworm 的 Qt 和 CMake 太舊。略過上面第二行 `apt`，建立 `.venv` 之後用 pip 安裝這兩樣：
+Bookworm 的 Qt 和 CMake 太舊，第二行 `apt` 裡有些套件的名稱也不同。略過那一行，並把 `aqt` 和 `JEDITOR_QT_DIR` 兩行換成：
 
 ```bash
 .venv/bin/pip install aqtinstall cmake
 .venv/bin/aqt install-qt linux_arm64 desktop 6.10.3 linux_gcc_arm64 -O ~/Qt -m qtimageformats
 export JEDITOR_QT_DIR=~/Qt/6.10.3/gcc_arm64
-source .venv/bin/activate                  # 讓新的 cmake 優先
+source .venv/bin/activate                  # 讓系統找到較新的 cmake
 ```
 
-然後從 `cmake --preset linux` 繼續。
+然後從 `cmake --preset linux` 繼續。這樣建置不含瀏覽器、互動元件和播放器這幾個程式。
 
 ## macOS
 
@@ -123,8 +132,8 @@ PYTHONPATH=src .venv/bin/python -m jeditor_native
 .venv\Scripts\python.exe exe\build_nuitka.py       # 加上 --skip-native 可沿用已安裝的 C++ 模組
 ```
 
-這個腳本建置 C++ 模組，用 Nuitka 打包啟動層，再把結果啟動一次；編輯器沒有正常結束就算失敗。結果在 Windows 上是 `dist\launcher.dist`，
-Linux 上是 `dist/launcher.dist`，macOS 上是 `dist/JEditor Native.app`。
+這個腳本建置 C++ 模組，用 Nuitka 打包啟動層，再把編輯器和每個輔助程式各啟動一次；有一個沒有正常結束就算失敗。
+在 Windows 和 Linux 上還會檢查需要的函式庫都在封裝裡。結果在 Windows 上是 `dist\launcher.dist`，Linux 上是 `dist/launcher.dist`，macOS 上是 `dist/JEditor Native.app`。
 
 GitHub Actions 會建置並測試每次推送到 `main` 和 `dev` 的內容，以及每個 Pull Request。推送到 `main` 還會發布一個
 [版本](https://github.com/lightweight-editor/JEditorNative/releases)，附上所有系統的封裝檔。

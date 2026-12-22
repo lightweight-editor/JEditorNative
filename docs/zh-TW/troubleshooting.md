@@ -37,6 +37,22 @@ nav_order: 16
 
 這個 App 沒有經過公證。到 **系統設定 › 隱私權與安全性** 選擇 **強制打開**。
 
+## Linux 上有視窗打不開
+
+網頁瀏覽器、筆記本元件的互動檢視和影音播放器都是獨立的程式。其中一個無法啟動時，編輯器會告訴你；除了互動檢視，也會改用系統的程式。
+常見的原因有兩個：
+
+- **系統擋下瀏覽器的沙箱。** Ubuntu 23.10 以後，以及其他用 AppArmor 限制非特權使用者命名空間的系統，會擋下沒有 AppArmor 設定檔的程式。
+  受影響的是網頁瀏覽器和互動檢視。編輯器不會關掉沙箱。系統管理員可以用 AppArmor 設定檔允許 `webview` 資料夾裡的程式，寫法見 Chromium 的
+  [說明](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md)（英文）。
+- **缺少系統函式庫。** 精簡安裝的系統會這樣。在終端機執行程式資料夾裡的 `webview/JEditorBrowser` 或 `media/JEditorMedia`，就能看到缺哪一個。
+  在 Ubuntu 24.04 和 Debian 13 上，這個指令會安裝常缺的：
+
+  ```bash
+  sudo apt install libnss3 libasound2t64 libpulse0 libgbm1 libxcomposite1 libxdamage1 libxrandr2 libxtst6 \
+      libxkbfile1 libxshmfence1
+  ```
+
 ## 遠端主機
 
 | 訊息或問題 | 處理方式 |

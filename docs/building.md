@@ -5,8 +5,7 @@ nav_order: 17
 
 # Build from source
 
-Build the editor to contribute, to run it on a system without a package, or to get the notebook widget, media and browser
-windows on Linux.
+Build the editor to contribute, or to run it on a system without a package.
 
 - [What you need](#what-you-need)
 - [Windows](#windows) · [Linux](#linux) · [Raspberry Pi OS Bookworm](#raspberry-pi-os-bookworm) · [macOS](#macos)
@@ -64,18 +63,24 @@ $env:PYTHONPATH = "src"
 
 ## Linux
 
-These steps are for Debian 13, Ubuntu 24.04 and later, on x64 and ARM64.
+These are the steps the automatic builds run on Ubuntu 24.04. They also suit Debian 13 and later. The second `apt` line is
+for the web browser, the interactive notebook widgets and the media player.
 
 ```bash
-sudo apt install build-essential ninja-build cmake git python3-dev python3-venv libssl-dev libgl1-mesa-dev \
-    libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
-    libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libfontconfig1 libdbus-1-3 patchelf
-sudo apt install qt6-base-dev qt6-base-dev-tools qt6-image-formats-plugins qt6-wayland
+sudo apt install build-essential ninja-build cmake git patchelf python3-dev python3-venv libssl-dev \
+    libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libxkbcommon-x11-0 libfontconfig1 libfreetype6 libdbus-1-3 \
+    libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
+    libxcb-xinerama0 libxcb-xkb1 libxcb-xfixes0 libx11-xcb1
+sudo apt install libnss3 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libxkbfile1 libxshmfence1 libgbm1 libdrm2 \
+    libasound2t64 libpulse0 libminizip1t64
 
 git clone https://github.com/lightweight-editor/JEditorNative.git
 cd JEditorNative
 python3 -m venv .venv
-.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/pip install -r requirements-dev.txt aqtinstall
+.venv/bin/aqt install-qt linux desktop 6.10.3 linux_gcc_64 -O ~/Qt \
+    -m qtwebengine qtwebchannel qtpositioning qtmultimedia qtimageformats
+export JEDITOR_QT_DIR=~/Qt/6.10.3/gcc_64
 
 cmake --preset linux
 cmake --build --preset linux               # add --parallel 2 on a computer with 4 GB of memory
@@ -84,10 +89,15 @@ cmake --install build-linux
 PYTHONPATH=src .venv/bin/python -m jeditor_native
 ```
 
+- **On ARM64**, use `linux_arm64` and `linux_gcc_arm64` in the `aqt` line, and `gcc_arm64` in `JEDITOR_QT_DIR`.
+- **To use your distribution's Qt**, install it with
+  `sudo apt install qt6-base-dev qt6-base-dev-tools qt6-image-formats-plugins qt6-wayland`, and leave out the `aqt` line and
+  `JEDITOR_QT_DIR`. The build then runs only on computers with that Qt.
+
 ## Raspberry Pi OS Bookworm
 
-Bookworm's Qt and CMake are too old. Leave out the second `apt` line above, and install both with pip after you have made
-the `.venv`:
+Bookworm's Qt and CMake are too old, and some packages in the second `apt` line have other names. Leave that line out, and
+replace the `aqt` and `JEDITOR_QT_DIR` lines with these:
 
 ```bash
 .venv/bin/pip install aqtinstall cmake
@@ -96,7 +106,7 @@ export JEDITOR_QT_DIR=~/Qt/6.10.3/gcc_arm64
 source .venv/bin/activate                  # so that the newer cmake is found
 ```
 
-Then continue with `cmake --preset linux`.
+Then continue with `cmake --preset linux`. This build leaves out the browser, widget and media programs.
 
 ## macOS
 
@@ -124,8 +134,9 @@ PYTHONPATH=src .venv/bin/python -m jeditor_native
 .venv\Scripts\python.exe exe\build_nuitka.py       # add --skip-native to reuse the installed C++ module
 ```
 
-The script builds the C++ module, packages the launch layer with Nuitka and starts the result once; it fails if the editor
-does not exit cleanly. The result is `dist\launcher.dist` on Windows, `dist/launcher.dist` on Linux and
+The script builds the C++ module, packages the launch layer with Nuitka and starts the editor and each helper program
+once; it fails if one does not exit cleanly. On Windows and Linux it also checks that the package contains every library
+it needs. The result is `dist\launcher.dist` on Windows, `dist/launcher.dist` on Linux and
 `dist/JEditor Native.app` on macOS.
 
 GitHub Actions builds and tests every push to `main` and `dev` and every pull request. A push to `main` also publishes a

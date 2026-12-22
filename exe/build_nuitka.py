@@ -355,10 +355,12 @@ def copy_qt_plugins() -> None:
 def copy_qt_libraries() -> None:
     """
     Linux 上把套件的 lib/（帶進來的 Qt）放到 dist 的 jeditor_native/lib：外掛的 RUNPATH 是 $ORIGIN/../../lib，
-    要和開發時的版面相同；dist 最上層的 lib 是指向它的相對連結，讓輔助程式的 $ORIGIN/lib 也找得到
+    要和開發時的版面相同；dist 最上層的 lib 與 qt_plugins 是指向它們的相對連結，讓輔助程式的 $ORIGIN/lib、
+    webview/ 與 media/ 的 $ORIGIN/../lib 和 qt.conf 的 ../qt_plugins 也找得到
     On Linux, copy the package's lib/ (the bundled Qt) to jeditor_native/lib in dist: the plugins' RUNPATH is
-    $ORIGIN/../../lib, so the layout must match development; a relative link named lib at the top of dist points to
-    it so the helpers' $ORIGIN/lib resolves as well.
+    $ORIGIN/../../lib, so the layout must match development. Relative links named lib and qt_plugins at the top of
+    dist point to them, so the helpers' $ORIGIN/lib resolves, as do $ORIGIN/../lib and qt.conf's ../qt_plugins in
+    webview/ and media/.
 
     :raises FileNotFoundError: 套件裡沒有 lib/ 時（以系統的 Qt 建置）/ when the package has no lib/ (built on a system Qt)
     """
@@ -368,12 +370,13 @@ def copy_qt_libraries() -> None:
     target = DIST_DIR / "jeditor_native" / "lib"
     shutil.rmtree(target, ignore_errors=True)
     shutil.copytree(source, target, symlinks=True)
-    link = DIST_DIR / "lib"
-    if link.is_symlink() or link.is_file():
-        link.unlink()
-    elif link.is_dir():
-        shutil.rmtree(link)
-    link.symlink_to(Path("jeditor_native") / "lib", target_is_directory=True)
+    for name in ("lib", "qt_plugins"):
+        link = DIST_DIR / name
+        if link.is_symlink() or link.is_file():
+            link.unlink()
+        elif link.is_dir():
+            shutil.rmtree(link)
+        link.symlink_to(Path("jeditor_native") / name, target_is_directory=True)
 
 
 # Linux 套件裡的桌面整合檔：(來源, dist 裡的檔名, 是否可執行) / The Linux package's desktop-integration files:
@@ -593,6 +596,91 @@ def check_dependencies() -> None:
     _logger.info("Every DLL resolves inside the package or Windows itself")
 
 
+# ELF 檔（64 位元小端序）的格式常數，只用來讀動態區段 / ELF format constants (64-bit little-endian), used only to
+# read the dynamic section.
+_ELF_MAGIC = b"\x7fELF\x02\x01"
+_ELF_HEADER_TABLE = 32
+_ELF_HEADER_COUNTS = 54
+_ELF_PROGRAM_HEADER = "<2I4Q"
+_ELF_LOAD = 1
+_ELF_DYNAMIC = 2
+_ELF_DYNAMIC_ENTRY_SIZE = 16
+_ELF_NEEDED = 1
+_ELF_STRING_TABLE = 5
+_ELF_RPATH = 15
+_ELF_RUNPATH = 29
+# 系統不會提供、或版本對不上的函式庫：Qt 與它帶的 FFmpeg、ICU / Libraries a system does not provide, or not in this
+# version: Qt and the FFmpeg and ICU it ships.
+_BUNDLED_LIBRARY = re.compile(r"lib(Qt6|av(codec|format|util)|sw(scale|resample)|icu)")
+
+
+def elf_dependencies(data: bytes) -> tuple[list[str], list[str]]:
+    """
+    ELF 檔需要的共享函式庫與它自己的搜尋路徑
+    The shared libraries an ELF file needs, and its own run path.
+
+    :param data: ELF 檔的內容 / the ELF file's bytes
+    :return: (函式庫名稱, 搜尋路徑)；靜態連結的檔案兩者皆空 / (library names, run path entries), both empty for a
+             statically linked file
+    """
+    table = struct.unpack_from("<Q", data, _ELF_HEADER_TABLE)[0]
+    entry_size, count = struct.unpack_from("<2H", data, _ELF_HEADER_COUNTS)
+    headers = [struct.unpack_from(_ELF_PROGRAM_HEADER, data, table + index * entry_size) for index in range(count)]
+    entries = [struct.unpack_from("<qQ", data, position)
+               for kind, _flags, offset, _address, _physical, size in headers if kind == _ELF_DYNAMIC
+               for position in range(offset, offset + size, _ELF_DYNAMIC_ENTRY_SIZE)]
+    strings = next((value for tag, value in entries if tag == _ELF_STRING_TABLE), None)
+    if strings is None:
+        return [], []
+    start = next(offset + strings - address for kind, _flags, offset, address, _physical, size in headers
+                 if kind == _ELF_LOAD and address <= strings < address + size)
+
+    def texts(*tags: int) -> list[str]:
+        return [data[start + value:data.index(b"\0", start + value)].decode() for tag, value in entries if tag in tags]
+
+    folders = [folder for path in texts(_ELF_RPATH, _ELF_RUNPATH) for folder in path.split(":") if folder]
+    return texts(_ELF_NEEDED), folders
+
+
+def missing_elf_dependencies(root: Path) -> list[str]:
+    """
+    套件在別台 Linux 上找不到的 Qt 函式庫，以及指向套件外面的搜尋路徑
+    Qt libraries the package cannot find on another Linux machine, and run paths that point outside the package.
+
+    :param root: 套件資料夾 / the package folder
+    :return: 「檔案: 函式庫或路徑」的清單 / "file: library or path" entries
+    """
+    missing = []
+    for path in root.rglob("*"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        with path.open("rb") as file:
+            if file.read(len(_ELF_MAGIC)) != _ELF_MAGIC:
+                continue
+            file.seek(0)
+            needed, folders = elf_dependencies(file.read())
+        name = path.relative_to(root).as_posix()
+        missing += [f"{name}: run path {folder}" for folder in folders if not folder.startswith("$ORIGIN")]
+        inside = [Path(folder.replace("$ORIGIN", str(path.parent))) for folder in folders if folder.startswith("$ORIGIN")]
+        missing += [f"{name}: {library}" for library in needed if _BUNDLED_LIBRARY.match(library)
+                    and not any((folder / library).is_file() for folder in inside)]
+    return sorted(missing)
+
+
+def check_elf_dependencies() -> None:
+    """
+    確認 Linux 套件自給自足；在建置的機器上執行看不出來，因為那裡的 Qt 就在原本的位置
+    Prove the Linux package is self-contained. Running it on the build machine cannot show this: Qt is still where it
+    was built against there.
+
+    :raises RuntimeError: 有找不到的函式庫，或指向套件外面的路徑時 / when a library is missing or a path leaves the package
+    """
+    missing = missing_elf_dependencies(DIST_DIR)
+    if missing:
+        raise RuntimeError("The Linux package is not self-contained:\n  " + "\n  ".join(missing))
+    _logger.info("Every Qt library resolves inside the package")
+
+
 def copy_python_server() -> None:
     """內建 ty 的獨立執行檔與授權，啟動時不連網 / Bundle standalone ty and its license for offline use."""
     if not TY_WHEEL:
@@ -634,6 +722,38 @@ def isolated_path(windows: bool = IS_WINDOWS) -> str:
     return os.pathsep.join(["/usr/bin", "/bin"])
 
 
+def clean_environment() -> dict[str, str]:
+    """
+    檢查套件用的環境：沒有建置機器上的 Qt、Python 與函式庫路徑
+    The environment for checking the package: none of the build machine's Qt, Python or library paths.
+
+    :return: 環境變數 / the environment variables
+    """
+    environment = dict(os.environ)
+    environment["PATH"] = isolated_path()
+    for name in ("QT_QPA_PLATFORM", "PYTHONPATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "DYLD_FRAMEWORK_PATH",
+                 "QT_PLUGIN_PATH"):
+        environment.pop(name, None)
+    return environment
+
+
+def check_helpers(timeout: int = 60) -> None:
+    """
+    啟動 webview/ 與 media/ 的每個輔助程式並立刻關掉輸入，它們就會自己結束：證明函式庫與平台外掛都載入得了
+    Start every helper in webview/ and media/ and close its input at once, which makes it quit: this proves its
+    libraries and platform plugin load.
+
+    :param timeout: 每個程式最多等幾秒 / how many seconds to wait for each program
+    :raises RuntimeError: 有輔助程式沒有正常結束時 / when a helper does not exit cleanly
+    """
+    for helper in sorted(DIST_DIR.glob(f"webview/JEditor*{EXE_SUFFIX}")) + sorted(DIST_DIR.glob(f"media/JEditor*{EXE_SUFFIX}")):
+        result = subprocess.run([str(helper)], env=clean_environment(), input="", capture_output=True, text=True,
+                                timeout=timeout, check=False)
+        if result.returncode != 0:
+            raise RuntimeError(f"{helper.name} exited with {result.returncode}: {result.stderr.strip()}")
+        _logger.info("%s started and exited cleanly", helper.name)
+
+
 def check_executable(seconds: int = 15) -> None:
     """
     啟動執行檔並等它自己結束，確認 C++ 模組真的載入得了。用真正的視窗平台：發佈版只帶 qwindows
@@ -645,12 +765,8 @@ def check_executable(seconds: int = 15) -> None:
     :param seconds: 編輯器開著的秒數 / how long the editor stays open
     :raises RuntimeError: 執行檔沒有正常結束時 / when the executable does not exit cleanly
     """
-    environment = dict(os.environ)
-    environment.pop("QT_QPA_PLATFORM", None)
+    environment = clean_environment()
     environment["JEDITOR_EXIT_AFTER_MS"] = str(seconds * 1000)
-    environment["PATH"] = isolated_path()
-    for name in ("PYTHONPATH", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH", "DYLD_FRAMEWORK_PATH", "QT_PLUGIN_PATH"):
-        environment.pop(name, None)
     # 用暫存的設定資料夾：檢查時開專案會寫入最近專案等設定，不能動到使用者的設定檔
     # A temporary settings folder: opening the project writes recent projects and other settings,
     # which must never touch the user's own settings file.
@@ -695,6 +811,20 @@ def package_files(windows: bool = IS_WINDOWS) -> list[str]:
     return [f"{helper}{suffix}" for helper in HELPERS] + (["Qt6Network.dll", "Qt6Svg.dll"] if windows else [])
 
 
+def copy_helper_folders() -> None:
+    """
+    複製輔助程式的資料夾：有 WebEngine 時才有 webview/（網頁瀏覽器、Jupyter 的 JavaScript 元件），有 Multimedia 時才有
+    media/（音訊與影片播放器）
+    Copy the helpers' folders: webview/ (the web browser and Jupyter's JavaScript widgets) exists only with WebEngine,
+    media/ (the audio and video player) only with Qt Multimedia.
+    """
+    for folder in ("webview", "media"):
+        source = PACKAGE_DIR / folder
+        if source.is_dir():
+            shutil.rmtree(DIST_DIR / folder, ignore_errors=True)
+            shutil.copytree(source, DIST_DIR / folder, symlinks=True)
+
+
 def build(cmake: str, skip_native: bool) -> None:
     """
     依序建置 C++ 模組與執行檔
@@ -726,20 +856,17 @@ def build(cmake: str, skip_native: bool) -> None:
     copy_python_server()
     for name in package_files():
         shutil.copy2(PACKAGE_DIR / name, DIST_DIR)
-    # 有 WebEngine 時才有 webview 資料夾（Jupyter 的 JavaScript 元件）/ The webview folder exists only with WebEngine.
-    # 有 Multimedia 時才有 media 資料夾（音訊與影片播放器）/ The media folder exists only with Qt Multimedia.
-    for folder in ("webview", "media"):
-        source = PACKAGE_DIR / folder
-        if source.is_dir():
-            shutil.rmtree(DIST_DIR / folder, ignore_errors=True)
-            shutil.copytree(source, DIST_DIR / folder, symlinks=True)
+    copy_helper_folders()
     if IS_WINDOWS:
         copy_msvc_runtime(msvc_runtime_dir())
         check_dependencies()
-    if IS_MACOS:
+    elif IS_MACOS:
         sign_app_bundle()
+    else:
+        check_elf_dependencies()
     _logger.info("Built %s", APP_BUNDLE if IS_MACOS else DIST_DIR / f"{EXECUTABLE_NAME}{EXE_SUFFIX}")
     check_executable()
+    check_helpers()
 
 
 def main() -> int:

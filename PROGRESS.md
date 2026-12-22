@@ -75,8 +75,10 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   切回來時重新載入；macOS 版改開系統瀏覽器。
 - **#44** 2026-12-22 介面重作：圖示列的點擊、右鍵換邊與拿掉、小圓點；`Alt` 與 ☰ 展開主選單及收回的時機；工具視窗的拖曳調整大小、
   浮動、放到最大與重啟後還原；尋找列在分割編輯器中的位置；Feather、Feather Light 與其他主題在真的螢幕及 125%／150% 縮放下的
-  對比與圖示清晰度；Windows 11 樣式下的外觀；從舊版設定升級後的第一次開啟。已知小瑕疵：資料庫視窗的「New Console」
-  按鈕比分頁列高，下方多出一小段線。
+  對比與圖示清晰度；Windows 11 樣式下的外觀；從舊版設定升級後的第一次開啟。
+- **#46** 2026-12-22 Linux 封裝版的瀏覽器、互動檢視與播放器：部署腳本與相依檢查用真正的 Linux 檔案在 Windows 上跑過，還沒在 Linux 上
+  執行。推送後看 CI 的打包步驟（會啟動每個輔助程式），再在 Debian 13 或 Raspberry Pi 上各開一次；在 Ubuntu 24.04 上確認
+  沙箱被擋時會改開系統的瀏覽器並顯示訊息。
 - **#35** 2026-12-19 介面與 PyCharm 功能：重整後的選單（子選單是否好找、各語言名稱）、釘選分頁與重新開啟關閉的分頁、與剪貼簿比較、
   無干擾／簡報／禪／全螢幕模式在真的螢幕與多螢幕上的效果、對真的合併衝突使用三欄合併視窗、執行前工作串接另一個組態與外部指令；
   macOS 上補全彈窗的按鍵（offscreen 測不到）與清單按 Return 開啟；Python 主控台變數窗格與 IPython、Python Packages
@@ -87,7 +89,3 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 
 - **#4** 〔決定〕之後與 JEditor／PyBreeze 的關係：並存、取代，或讓 PyBreeze 改用這個。遠端倉庫已建立在
   `lightweight-editor/JEditorNative`（公開）。
-- **#45** 2026-12-22 Linux 封裝版的 `webview/JEditorWidgets`、`media/JEditorMedia`（以及之後的 `JEditorBrowser`）在別的電腦上啟動不了：
-  RUNPATH 寫死成 CI 的 `/home/runner/work/_temp/Qt/…/gcc_64/lib`，套件裡也沒有 Qt WebEngine 與 Qt Multimedia 的函式庫。要不就像
-  `JEditorShare` 一樣用 `$ORIGIN` 並附上函式庫（WebEngine 約多 240 MB），要不就不打包這幾個程式，讓選單照 macOS 的方式處理。
-  修好後更新 `docs/install.md`、`docs/zh-TW/install.md` 的「各系統的差別」。

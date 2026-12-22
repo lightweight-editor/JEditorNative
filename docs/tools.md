@@ -54,7 +54,7 @@ needs `ipykernel` and `jupyter_client` in the project's interpreter. Opening a n
 - **Widgets** from `ipywidgets` (sliders, buttons, dropdowns and so on) work like in JupyterLab.
 - Widgets with their own JavaScript, such as bqplot charts and maps, have a button **Open Interactive View**, which opens
   them in a separate window connected to the kernel. The first time, it downloads the widget's code from the internet.
-  [Not every system has this window](install.md#what-differs-between-systems).
+  [Not every system has this window](install.md#what-differs-between-systems); **Open in Browser** works everywhere.
 
 ## Databases
 
@@ -130,7 +130,8 @@ editor adds up the time you spend on it.
 
 **View › Web Browser** opens a browser window with tabs, find in page and downloads. The address bar opens addresses and
 searches for anything else. It is a separate program that ends when you close its window. Tabs in the background are
-frozen after a few minutes and reload when you return to them. On systems without it, the menu opens your own browser.
+frozen after a few minutes and reload when you return to them. Where it is missing or cannot start, the menu
+opens your own browser.
 
 ## Performance scripts
 

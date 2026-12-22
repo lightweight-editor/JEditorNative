@@ -42,6 +42,26 @@ if there is room, it becomes editable. Files over 50 MiB do not open.
 
 The app is not notarised. Open **System Settings › Privacy & Security** and choose **Open Anyway**.
 
+## A window does not open on Linux
+
+The web browser, the interactive view of notebook widgets and the media player are separate programs. When one cannot
+start, the editor says so and, except for the interactive view, uses your system's program instead. There are two usual reasons:
+
+- **The system blocks the browser's sandbox.** Ubuntu 23.10 and later, and other systems that restrict unprivileged user
+  namespaces with AppArmor, do this to programs without an AppArmor profile. It affects the web browser and the
+  interactive view. The editor never turns the sandbox off. An administrator can allow the programs in the `webview`
+  folder with an AppArmor profile; Chromium's
+  [notes on this restriction](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md)
+  show one.
+- **A system library is missing.** This happens on minimal installations. Start `webview/JEditorBrowser` or
+  `media/JEditorMedia` from the program folder in a terminal to see which. On Ubuntu 24.04 and Debian 13, this installs
+  the usual ones:
+
+  ```bash
+  sudo apt install libnss3 libasound2t64 libpulse0 libgbm1 libxcomposite1 libxdamage1 libxrandr2 libxtst6 \
+      libxkbfile1 libxshmfence1
+  ```
+
 ## Remote hosts
 
 | Message or problem | What to do |

@@ -46,9 +46,12 @@ update. You can also skip it and start `JEditorNative/JEditorNative` where you e
 
 | Feature | Windows | Linux | macOS |
 | --- | --- | --- | --- |
-| Interactive view of JavaScript notebook widgets | Included | Only when built from source | Not included |
-| Audio and video player | Included | Only when built from source | Not included |
-| Web browser window | Included | Only when built from source | Opens your system browser |
+| Interactive view of JavaScript notebook widgets | Included | Included ¹ | Not included |
+| Audio and video player | Included | Included | Opens your system's player |
+| Web browser window | Included | Included ¹ | Opens your system's browser |
+
+¹ Some Linux systems do not let these windows start, Ubuntu 24.04 among them. The browser then opens your system's browser;
+for notebook widgets, choose **Open in Browser**. [Why, and what you can do](troubleshooting.md#a-window-does-not-open-on-linux).
 
 The rest of this guide applies to all three systems unless a page says otherwise.
 

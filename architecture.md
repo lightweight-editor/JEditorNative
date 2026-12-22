@@ -23,7 +23,7 @@ the editor process stays small. Nothing runs or allocates until the user reaches
 | `native/app/` | `runApplication()`: UI scale, theme, translations, the window; `main.cpp` is the standalone executable for development and measurement |
 | `native/python/module.cpp` | The `jeditor_native._core` extension module on the stable ABI (3.11+): `run(argv) -> int`, `version() -> str`. Releases the GIL for the event loop |
 | `src/jeditor_native/` | The Python launch layer: DLL folder, `QT_PLUGIN_PATH`, the environment's `Scripts` on `PATH`, then `_core.run`. `cmake --install` puts `_core.pyd`, Qt's DLLs and the `qwindows` and `qmodernwindowsstyle` plugins here |
-| `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, start-up check with a throw-away settings folder), `launcher.py`, `i18n_strings.py` (collects `tr()` strings into the tables) |
+| `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, dependency check, start-up check of the editor and its helpers with a throw-away settings folder), `launcher.py`, `i18n_strings.py` (collects `tr()` strings into the tables) |
 | `tests/native/`, `tests/python/` | Qt Test suites run by CTest (integration tests drive real basedpyright, debugpy, pytest and git); pytest for the launch layer |
 | `cmake/Dependencies.cmake` | Tree-sitter and tree-sitter-python sources, pinned by version and SHA-256 |
 
@@ -214,6 +214,19 @@ opens the REPL in a Terminal tab. The editor builds on Linux x64 and ARM64 (`lin
 `SecureChannel` uses OpenSSL EVP for the same AES-256-GCM wire format, `ProcessStats`/`ProcessList` read `/proc`,
 helpers lose `.exe` and are found beside the module with `dladdr`, and batch-file handling is Windows only.
 `.github/workflows/linux.yml` builds and tests both architectures.
+
+**Window helpers.** `JEditorBrowser` and `JEditorWidgets` (Qt WebEngine, in `webview/`) and `JEditorMedia` (Qt
+Multimedia and FFmpeg, in `media/`) are separate programs, so the editor process loads none of those modules.
+`HelperProcess` starts one on demand, writes JSON lines to its stdin and closes stdin to end it; its environment drops
+the editor's platform choice and any foreign `QT_PLUGIN_PATH`. A helper that ends abnormally within 30 seconds emits
+`failed`: `BrowserClient` and `MediaPlayerClient` then stop using it and `MainWindow` opens the page or file with the
+system's program. This covers a missing system library and systems that forbid WebEngine's sandbox (Ubuntu 23.10 and
+later); the sandbox is never turned off. Windows gives each folder its own Qt through `windeployqt`. On Linux
+`cmake/DeployQtLinux.cmake` puts their libraries into the shared `lib/` (`$ORIGIN/../lib`), WebEngine's process,
+resources and locales into `webview/`, and a `qt.conf` naming `../qt_plugins` into each folder; `dist` has relative links
+`lib` and `qt_plugins`, so both layouts resolve. macOS ships none of them. `exe/build_nuitka.py` fails when a Qt library
+does not resolve inside the Linux package (`missing_elf_dependencies`, the counterpart of the DLL check on Windows) or
+when a helper does not start and exit cleanly.
 
 **Menu layout.** Feature areas add their own menu items; `MainWindow::organizeMenus()` then applies one table
 (`ui/MainWindowMenuLayout.cpp`, helper `ui/MenuLayout`) that gathers related items into PyCharm-style submenus
