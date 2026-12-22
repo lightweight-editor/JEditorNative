@@ -47,6 +47,10 @@ void MainWindow::openImage(const QString& path) {
 void MainWindow::openMedia(const QString& path) {
     if (!media_) {
         media_ = new MediaPlayerClient(this);
+        connect(media_, &MediaPlayerClient::failed, this, [this](const QString& file) {
+            statusBar()->showMessage(tr("The built-in player could not start, so your system's player opens the file."), kStatusMs);
+            QDesktopServices::openUrl(QUrl::fromLocalFile(file));
+        });
     }
     if (media_->open(path)) {
         statusBar()->showMessage(tr("Playing %1").arg(QFileInfo(path).fileName()), kStatusMs);
@@ -59,6 +63,10 @@ void MainWindow::openMedia(const QString& path) {
 void MainWindow::openWebBrowser() {
     if (!browser_) {
         browser_ = new BrowserClient(this);
+        connect(browser_, &BrowserClient::failed, this, [this](const QUrl& url) {
+            statusBar()->showMessage(tr("The built-in browser could not start, so your system's browser opens the page."), kStatusMs);
+            QDesktopServices::openUrl(url.isEmpty() ? QUrl(QString::fromLatin1(kBrowserHomePage)) : url);
+        });
     }
     if (browser_->open()) {
         return;

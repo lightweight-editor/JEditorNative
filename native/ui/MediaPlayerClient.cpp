@@ -9,7 +9,12 @@
 namespace je {
 
 MediaPlayerClient::MediaPlayerClient(QObject* parent, QString program)
-    : QObject(parent), helper_(new HelperProcess(program.isEmpty() ? helperPath() : std::move(program), this)) {}
+    : QObject(parent), helper_(new HelperProcess(program.isEmpty() ? helperPath() : std::move(program), this)) {
+    connect(helper_, &HelperProcess::failed, this, [this] {
+        broken_ = true;
+        emit failed(last_);
+    });
+}
 
 QString MediaPlayerClient::helperPath() {
     return McpBridge::helperPath(QStringLiteral("media/JEditorMedia.exe"));
@@ -21,6 +26,10 @@ bool MediaPlayerClient::isMediaFile(const QString& path) {
 }
 
 bool MediaPlayerClient::open(const QString& path) {
+    if (broken_) {
+        return false;
+    }
+    last_ = path;
     // 播放器不在時呼叫端改用系統預設的程式 / Without the player the caller falls back to the system's default program.
     return helper_->send({QJsonObject{{"open", QFileInfo(path).absoluteFilePath()}}});
 }

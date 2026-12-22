@@ -7,7 +7,12 @@
 namespace je {
 
 BrowserClient::BrowserClient(QObject* parent, QString program)
-    : QObject(parent), helper_(new HelperProcess(program.isEmpty() ? helperPath() : std::move(program), this)) {}
+    : QObject(parent), helper_(new HelperProcess(program.isEmpty() ? helperPath() : std::move(program), this)) {
+    connect(helper_, &HelperProcess::failed, this, [this] {
+        broken_ = true;
+        emit failed(last_);
+    });
+}
 
 QString BrowserClient::helperPath() {
     // 和 JEditorWidgets 放在同一個資料夾，共用 WebEngine 的檔案 / Beside JEditorWidgets, sharing WebEngine's files.
@@ -15,6 +20,10 @@ QString BrowserClient::helperPath() {
 }
 
 bool BrowserClient::open(const QUrl& url) {
+    if (broken_) {
+        return false;
+    }
+    last_ = url;
     QList<QJsonObject> commands;
     if (!helper_->running()) {
         commands.append(QJsonObject{{"setup", setup()}});

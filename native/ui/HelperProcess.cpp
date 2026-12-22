@@ -9,6 +9,9 @@ namespace je {
 namespace {
 
 constexpr int kStopTimeoutMs = 3000;
+// 這段時間內異常結束算是啟動失敗；慢的機器載入 WebEngine 也要好幾秒
+// Ending abnormally within this time counts as failing to start; a slow machine needs seconds just to load WebEngine.
+constexpr qint64 kStartupMs = 30000;
 
 }  // namespace
 
@@ -45,6 +48,14 @@ bool HelperProcess::running() const {
     return process_ != nullptr;
 }
 
+QProcessEnvironment HelperProcess::environment() {
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    for (const char* name : {"QT_QPA_PLATFORM", "QT_QPA_PLATFORM_PLUGIN_PATH", "QT_PLUGIN_PATH"}) {
+        environment.remove(QString::fromLatin1(name));
+    }
+    return environment;
+}
+
 bool HelperProcess::start() {
     if (program_.isEmpty()) {
         return false;
@@ -54,26 +65,36 @@ bool HelperProcess::start() {
     process->setProgram(program_);
     process->setStandardOutputFile(QProcess::nullDevice());
     process->setStandardErrorFile(QProcess::nullDevice());
-    // 輔助程式開自己的視窗，要真正的平台外掛，不沿用編輯器或測試的設定
-    // The helper opens its own window and needs the real platform plugin, not the editor's or a test's setting.
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    environment.remove(QStringLiteral("QT_QPA_PLATFORM"));
-    process->setProcessEnvironment(environment);
+    process->setProcessEnvironment(environment());
     const auto discard = [this, process] {
         if (process_ == process) {
             process_ = nullptr;
         }
         process->deleteLater();
     };
-    connect(process, &QProcess::finished, this, discard);
-    // 啟動失敗不會有 finished：不丟掉它的話之後每個指令都寫進一個死掉的處理程序。
-    // A start failure emits no finished; without this every later command would go to a dead process.
-    connect(process, &QProcess::errorOccurred, this, [discard](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            discard();
+    connect(process, &QProcess::finished, this, [this, discard](int code, QProcess::ExitStatus status) {
+        discard();
+        if ((status == QProcess::CrashExit || code != 0) && sinceStart_.elapsed() < kStartupMs) {
+            emit failed();
         }
     });
+    // 啟動失敗不會有 finished：不丟掉它的話之後每個指令都寫進一個死掉的處理程序。
+    // A start failure emits no finished; without this every later command would go to a dead process.
+    // Windows 在 start() 裡就回報，由 send() 回傳假；Unix 要等事件迴圈（計時已開始），改發 failed()
+    // Windows reports it inside start(), so send() returns false; Unix reports it from the event loop, with the timer
+    // already running, as failed().
+    connect(process, &QProcess::errorOccurred, this, [this, discard](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart) {
+            return;
+        }
+        discard();
+        if (sinceStart_.isValid()) {
+            emit failed();
+        }
+    });
+    sinceStart_.invalidate();
     process->start();
+    sinceStart_.start();
     // 失敗時 errorOccurred 已在 start() 裡同步發出並清掉 process_ / On failure errorOccurred already fired inside
     // start() and cleared process_.
     return process_ != nullptr;

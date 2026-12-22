@@ -1,7 +1,10 @@
 #include "core/BrowserAddress.h"
 #include "ui/BrowserClient.h"
+#include "ui/HelperProcess.h"
 #include "ui/MediaPlayerClient.h"
 
+#include <QApplication>
+#include <QProcessEnvironment>
 #include <QtTest>
 
 namespace {
@@ -11,6 +14,10 @@ QString target(const QString& typed) {
 }
 
 }  // namespace
+
+// 測試程式自己當輔助程式：環境變數有值時以那個代碼立刻結束 / The test program doubles as the helper: with this
+// variable set it ends at once with that exit code.
+constexpr char kHelperExitCode[] = "JEDITOR_TEST_HELPER_EXIT";
 
 class TestBrowser : public QObject {
     Q_OBJECT
@@ -63,7 +70,58 @@ private slots:
         QVERIFY(!media.open(QStringLiteral("song.mp3")));
         QVERIFY(!media.running());
     }
+
+    // 輔助程式在這台電腦上起不來（缺函式庫、不允許沙箱）時要通知編輯器改用系統的程式，而且不再重試
+    // A helper that cannot run on this machine (a missing library, a forbidden sandbox) is reported so the editor uses
+    // the system's program instead, and it is not tried again.
+    void reportsAHelperThatFailsAtStartup() {
+        qputenv(kHelperExitCode, "3");
+        const QUrl url(QStringLiteral("https://example.com"));
+        je::BrowserClient browser(nullptr, QCoreApplication::applicationFilePath());
+        QSignalSpy browserFailed(&browser, &je::BrowserClient::failed);
+        QVERIFY(browser.open(url));
+        QTRY_COMPARE(browserFailed.size(), 1);
+        QCOMPARE(browserFailed.first().first().toUrl(), url);
+        QVERIFY(!browser.running());
+        QVERIFY(!browser.open(url));
+
+        je::MediaPlayerClient media(nullptr, QCoreApplication::applicationFilePath());
+        QSignalSpy mediaFailed(&media, &je::MediaPlayerClient::failed);
+        QVERIFY(media.open(QStringLiteral("song.mp3")));
+        QTRY_COMPARE(mediaFailed.size(), 1);
+        QCOMPARE(mediaFailed.first().first().toString(), QStringLiteral("song.mp3"));
+        QVERIFY(!media.open(QStringLiteral("song.mp3")));
+        qunsetenv(kHelperExitCode);
+    }
+
+    // 使用者關掉瀏覽器是正常結束，下次照樣能開 / Closing the browser is a normal end; it opens again next time.
+    void aClosedBrowserIsNotAFailure() {
+        qputenv(kHelperExitCode, "0");
+        je::BrowserClient browser(nullptr, QCoreApplication::applicationFilePath());
+        QSignalSpy failed(&browser, &je::BrowserClient::failed);
+        QVERIFY(browser.open());
+        QTRY_VERIFY(!browser.running());
+        QCOMPARE(failed.size(), 0);
+        QVERIFY(browser.open());
+        QTRY_VERIFY(!browser.running());
+        qunsetenv(kHelperExitCode);
+    }
+
+    void helpersDoNotInheritAnotherQtsPlugins() {
+        qputenv("QT_PLUGIN_PATH", "/usr/lib/qt6/plugins");
+        const QProcessEnvironment environment = je::HelperProcess::environment();
+        QVERIFY(!environment.contains(QStringLiteral("QT_PLUGIN_PATH")));
+        QVERIFY(!environment.contains(QStringLiteral("QT_QPA_PLATFORM")));
+        qunsetenv("QT_PLUGIN_PATH");
+    }
 };
 
-QTEST_MAIN(TestBrowser)
+int main(int argc, char** argv) {
+    if (qEnvironmentVariableIsSet(kHelperExitCode)) {
+        return qEnvironmentVariableIntValue(kHelperExitCode);
+    }
+    QApplication app(argc, argv);
+    TestBrowser test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "test_browser.moc"
