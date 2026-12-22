@@ -3,6 +3,7 @@
 #include "core/AnsiText.h"
 #include "core/AssistantBackends.h"
 #include "core/ClaudeChat.h"
+#include "core/OpenAiChat.h"
 
 #include <QPointer>
 #include <QStringDecoder>
@@ -73,6 +74,11 @@ signals:
 private:
     void start();
     void startCli(const QString& question, const QString& prompt);
+    void startOpenAi(const QString& question, const QString& prompt);
+    void readOpenAi();
+    void finishedOpenAi();
+    void editEndpoint();
+    bool usesOpenAi() const;
     void readCli();
     void finishedCli();
     void editCommand();
@@ -111,6 +117,7 @@ private:
     quint64 generation_ = 0;
     bool runningTools_ = false;
     ClaudeStream stream_;
+    OpenAiStream openAi_;
     QString markdown_;
     bool resolving_ = false;
     QString backendId_;

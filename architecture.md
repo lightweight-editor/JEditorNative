@@ -174,7 +174,9 @@ files and searches on workers. Copy Client Configuration puts the JSON and a `cl
 the clipboard.
 
 **AI Assistant.** Tools › AI Assistant streams `claude-opus-5-5` through the system `curl.exe`
-(`core/ClaudeChat`), so the editor still links no network module. The credential comes from
+(`core/ClaudeChat`), so the editor still links no network module. The OpenAI-compatible backend
+(`core/OpenAiChat`) streams `/chat/completions` the same way; `OPENAI_API_KEY` reaches curl through the child's
+environment and only for `https` endpoints, and the earlier exchanges are its conversation memory. The credential comes from
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ant auth print-credentials --access-token`, resolved on a
 worker, and reaches curl only through the child's environment (`--variable` and `--expand-header`).
 Requests use adaptive thinking, effort `high`, automatic prefix caching and server-side refusal fallbacks

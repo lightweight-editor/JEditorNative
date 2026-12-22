@@ -60,6 +60,7 @@ QStringList programNames(const QString& name) {
 const QList<AssistantBackend>& assistantBackends() {
     static const QList<AssistantBackend> backends{
         {QLatin1String(kAssistantApiBackend), QT_TR_NOOP("Claude API (claude-opus-5-5)"), {}},
+        {QStringLiteral("openai"), QT_TR_NOOP("OpenAI-compatible API"), {}},
         {QStringLiteral("claude"), QStringLiteral("Claude Code (claude -p)"), QStringLiteral("claude -p")},
         {QStringLiteral("codex"), QStringLiteral("Codex CLI (codex exec)"), QStringLiteral("codex exec --skip-git-repo-check -")},
         {QStringLiteral("gemini"), QStringLiteral("Gemini CLI (gemini -p)"),
