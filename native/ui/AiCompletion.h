@@ -37,6 +37,7 @@ signals:
 private:
     void finish(const QByteArray& output, const QString& error);
     void completeWithTool(const QString& backend, const QString& prompt, const QString& folder);
+    void completeWithOpenAi(const QString& prompt);
     void insertAnswer(const QString& text);
 
     QStringList command_;

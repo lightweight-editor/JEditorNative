@@ -1,117 +1,98 @@
 ---
 title: Customize
-nav_order: 12
+nav_order: 14
 ---
 
 # Customize
 
-Open **Settings** with `Ctrl+Alt+S` (**File › Settings…**). Pages are grouped as in PyCharm (Appearance & Behavior,
-Editor, Project, Languages & Frameworks, Tools), and the search box at the top matches page names and the options
-inside each page, so typing an option shows the pages that have it.
+`Ctrl+Alt+S` opens **Settings**. The search box finds pages and the options inside them, so type what you are looking for.
 
-| Page | What you set |
-| --- | --- |
-| General | Interface language, open projects in this or a new window, editor tab limit, auto-save when idle or when switching apps, indent pasted lines |
-| Appearance | UI theme, editor colour scheme, widget style (Fusion or Windows 11), UI scale, fonts |
-| Editor | Line numbers, whitespace, indent guides, right margin, soft-wrap and other display options |
-| Code Style and Templates | Indentation per language, live templates, file templates |
-| Keymap | Every shortcut |
-| Python Interpreter | The project's interpreter, `.venv`, packages (package manager: Automatic, pip or uv), Python download |
-| Python Integrated Tools | Test runner, docstring format and similar tools |
-| Languages | The language server command and the formatter per language (Python: ruff, black, autopep8, yapf) |
-| Run and Terminal | Terminal shell (detected shells or any command line), Plots window |
-| Version Control | Git options |
-| Remote Interpreters | SSH and Docker profiles (see [Remote work](remote.md)) |
-| Database | SQLite, PostgreSQL and MySQL / MariaDB connections |
-| Plugins | Installed plugins and the marketplace |
+![The editor in the Feather Light theme](assets/images/light-en.png)
 
-**View › Tool Windows › Project Structure…** (`Ctrl+Alt+Shift+S`) adds content roots and marks source, test and excluded folders.
+## Themes and fonts
 
-## Themes and colours
+**Settings › Appearance** has the theme, the colours of the editor, the fonts and the size of the interface.
 
-- UI themes: Feather (default), Islands Dark, Dark, Darcula, High Contrast, Islands Light, Light, Paper, or
-  **sync with the operating system**.
-- Editor colour schemes: PyCharm's built-ins, Monokai, GitHub, Solarized and more; import an IntelliJ `.icls` file
-  from **Settings › Appearance**. ``Ctrl+` `` (**View › Appearance › Quick Switch Scheme…**) changes the theme or colour scheme from a popup.
-  See [Colour schemes](color-schemes.md) for the file format.
-- Fonts, UI scale and zoom: every size follows the UI font. Zoom the IDE with `Alt+Shift+=` / `Alt+Shift+-`.
+- **Themes**: Feather (the default), Feather Light, Islands Dark, Dark, Darcula, High Contrast, Islands Light, Light and
+  Paper. **Sync with OS** follows the light or dark mode of your system.
+- **Editor colours** can differ from the theme: PyCharm's own schemes, Monokai, GitHub and Solarized are included, and
+  **Import…** adds a scheme exported from PyCharm (`.icls`). To write your own, see [Colour schemes](color-schemes.md).
+- ``Ctrl+` `` switches the theme or the scheme from a popup, with a preview.
+- `Alt+Shift+=` and `Alt+Shift+-` make the whole interface larger or smaller; `Alt+Shift+0` resets it. `Alt+Shift+.` and
+  `Alt+Shift+,` do the same for the code only.
+- **UI scale:** takes effect at the next start. The other settings apply at once.
 
-## Focus modes
+## Shortcuts
 
-**View › Appearance** has **Toggle Distraction Free Mode** (tool windows, toolbars, status bar, tabs and gutter
-hidden, the text centred at the right-margin width), **Toggle Zen Mode** (the same in full screen), **Toggle
-Presentation Mode** (Zen with a large font for showing code) and **Toggle Full Screen**. Choose the same item again
-to return to your exact previous layout; modes are not kept after a restart.
+**Settings › Keymap** lists every command. Select one, press the new shortcut and choose **Apply**.
 
-**Settings › Appearance & Behavior › System Settings** can show an icon in the system tray (with **Minimize to
-tray**) and system notifications: while the window is in the background you hear when a run or tests finish, a long
-task ends or the debugger pauses, and clicking the notification opens the related tool window.
+- If another command already has the shortcut, the editor asks. **Remove** takes it from the other command. **Leave** keeps
+  both, but then neither works while both commands are available.
+- **Remove Shortcut** leaves the command without one, and **Reset to Default** restores PyCharm's.
 
-Inside the editor, events such as Git push, update and fetch, failures, language server crashes and package installs
-show a balloon at the bottom right and stay in **View › Tool Windows › Notifications**; the bell at the end of the
-status bar shows how many are unread. **Settings › Appearance & Behavior › Notifications** chooses **Balloon**, **No
-popup** or **Tool window only** for each group.
+## Language
 
-## Keymap
-
-**Settings › Keymap** lists every action. Select one, press the new shortcut and apply; **Remove Shortcut** unbinds
-it and **Reset to Default** restores PyCharm's key. Shortcuts are stored as `keymap/<Action>` in the settings file.
-
-## Interface language
-
-English, 繁體中文, 简体中文 and 日本語 are built in; plugins add more, such as Korean. Change it in
-**Settings › General** or on the welcome screen; it takes effect at the next start.
+English, 繁體中文, 简体中文 and 日本語 are built in, and plugins add others. Change the language in **Settings › General**; it
+takes effect at the next start.
 
 ## Plugins
 
-**Settings › Plugins › Marketplace** installs plugins from the
-[JEditorNative_Plugins](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) catalogue: about 80 plugins
-for 31 programming languages, language server integrations (TypeScript, Rust, Go, C/C++ and more), frameworks
-(Django, Flask, FastAPI, React, Vue, Angular), formatters and linters (Prettier, ESLint, Stylelint), Docker, the HTTP
-client and colour schemes. Each plugin's page lists the program it needs, which you install separately.
+**Settings › Plugins** has two tabs: **Installed** and **Marketplace**. The
+[marketplace](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) has more than 80 plugins:
 
-TextMate grammars and bundles can be imported from the same page. To write your own plugin, see
-[Plugin format](plugins.md).
+- programming languages and their language servers, such as TypeScript, Rust, Go, C++ and Java;
+- frameworks, such as Django, Flask, FastAPI, React, Vue and Angular;
+- formatters, linters, version control systems and colour schemes.
 
-## Move settings between computers
+A plugin's page names the program it needs; install that yourself. The marketplace needs `git`.
 
-- **File › Manage IDE Settings › Export Settings…** writes appearance, editor, keymap, language server, tool and
-  plugin settings, live templates and colour schemes to one JSON file; **Import Settings…** reads it back. Window
-  layout, projects, interpreters, database connections and commit history are never included.
-- **Settings Repository…** keeps that file in a Git repository you cloned: **Push Settings to Repository** and
-  **Pull Settings from Repository** keep several computers in step. git handles sign-in.
-- **Sync Settings Automatically** does it for you, like JetBrains Settings Sync: shortly after start and every ten
-  minutes the editor pulls the repository, takes its settings when only the repository changed, pushes when only
-  this computer changed, and when both changed keeps this computer's settings, pushes them and tells you. A computer
-  that has never synced takes the repository's settings first. Results appear in the status bar.
-- When imported or synchronized settings would add or change a program the editor runs (language and lint
-  servers, git, the terminal shell, the Node.js for JavaScript debugging), you are asked first. **Keep Current
-  Programs** is the default and still applies every other setting. Automatic sync waits until you are back in the
-  editor before asking, and does not ask again for the same declined change.
+**TextMate** imports a TextMate grammar or bundle. To write a plugin, see [Plugin format](plugins.md).
 
-## The settings file
+## Notifications
 
-Everything is stored in `%APPDATA%\JEditorNative\JEditorNative.ini`. A few keys you might edit directly:
+A message appears at the bottom right when a push, an update, a package installation or a language server fails or
+finishes. **View › Tool Windows › Notifications** keeps them all.
 
-| Key | Meaning |
+- **Settings › Notifications** chooses, for each kind of message, **Balloon**, **Tool window only** or **No popup**.
+- **Settings › System Settings** turns on notifications from your system for when the editor is in the background, and an
+  icon in the system tray.
+
+## All settings pages
+
+| Page | What is there |
 | --- | --- |
-| `lsp/<language id>` | Language server command, for example `lsp/python=pylsp`. Split by quoting rules, never through a shell. |
-| `keymap/<Action>` | Shortcuts for an action; empty unbinds it |
-| `run/interpreter` | Default Python when a project has none |
-| `terminal/shell` | Default terminal command, for example `cmd.exe` |
-| `format/<language id>` | Formatter: empty (automatic), `server`, `ruff`, `black`, `autopep8`, `yapf` or `plugin:<id>` |
-| `python/packageManager` | `pip` or `uv`; empty chooses automatically |
-| `newProject/environmentTool` | `auto`, `venv`, `uv`, `virtualenv` or `conda` |
-| `assistant/backend` | The AI Assistant's backend: `api`, `claude`, `codex`, `gemini`, `agy` or `custom` |
-| `assistant/command/<id>` | An edited command line for that AI tool |
-| `docker/engine` | `auto`, `docker` or `podman` |
-| `profile/profiler` | The profiler for Run › Profile |
-| `debug/nodeExecutable` | The Node.js for JavaScript debugging; empty uses `node` from `PATH` |
-| `todo/words`, `todo/caseSensitive` | The words the TODO window looks for |
-| `ui/language` | `en`, `zh_TW`, `zh_CN`, `ja` or a plugin's locale; empty follows the system |
-| `mcp/port` | The MCP server's port (default 64342) |
+| **General** | Language, where projects open, number of tabs, automatic saving |
+| **Appearance** | Theme, colours, fonts, scale, main menu |
+| **System Settings** | Tray icon, system notifications |
+| **Notifications** | How each kind of message appears |
+| **Keymap** | Shortcuts |
+| **Editor** | What the editor shows, spelling, hints |
+| **Code Style and Templates** | Indentation, soft wraps, what happens on save, the template for new Python files |
+| **Version Control** | The Git program, how to update, the commit message margin |
+| **Project Structure** | Extra folders; source, test and excluded folders |
+| **Python Interpreter** | The interpreter and its packages |
+| **Remote Interpreters** | SSH hosts and containers |
+| **Languages** | The language server and formatter for each language |
+| **Database** | Connections |
+| **Python Integrated Tools** | Test runner, docstring format |
+| **Run and Terminal** | Terminal shell, plots, values while debugging |
+| **Plugins** | Installed plugins, marketplace |
 
-| Environment variable | Meaning |
-| --- | --- |
-| `JEDITOR_CONFIG_DIR` | Use another folder for settings, plugins and schemes (portable installs) |
-| `JEDITOR_FONT_ENGINE=directwrite` | Use DirectWrite instead of GDI, for colour emoji (GDI saves about 35 MB with CJK text) |
+## Take your settings with you
+
+**Once.** **File › Manage IDE Settings › Export Settings…** writes a JSON file, and
+**File › Manage IDE Settings › Import Settings…** reads it on the other computer.
+
+**Always.** Keep the settings in a Git repository:
+
+1. Create a private repository and clone it on each computer.
+2. Choose the clone in **File › Manage IDE Settings › Settings Repository…**.
+3. Turn on **File › Manage IDE Settings › Sync Settings Automatically**.
+
+The editor then syncs at start and every ten minutes. If both sides changed, this computer's settings win. You can also use
+**File › Manage IDE Settings › Push Settings to Repository** and
+**File › Manage IDE Settings › Pull Settings from Repository** by hand.
+
+The file holds appearance, keys, editor and tool settings, templates and colour schemes. Projects, interpreters, database
+connections and window positions stay on each computer. If new settings would change a program that the editor runs, such as
+the terminal shell or a language server, it asks you first.

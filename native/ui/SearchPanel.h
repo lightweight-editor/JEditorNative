@@ -8,7 +8,6 @@
 #include <functional>
 #include <optional>
 
-class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -54,9 +53,9 @@ private:
     FileIndex* index_;
     ProjectSearch* search_;
     QLineEdit* input_;
-    QCheckBox* caseSensitive_;
-    QCheckBox* wholeWord_;
-    QCheckBox* regex_;
+    QToolButton* caseSensitive_;
+    QToolButton* wholeWord_;
+    QToolButton* regex_;
     QLabel* status_;
     QLineEdit* replace_;
     QToolButton* replaceAll_;

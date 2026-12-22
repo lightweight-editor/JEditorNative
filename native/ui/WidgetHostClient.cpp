@@ -1,5 +1,6 @@
 #include "ui/WidgetHostClient.h"
 
+#include "ui/HelperProcess.h"
 #include "ui/McpBridge.h"
 
 #include <QJsonDocument>
@@ -36,18 +37,20 @@ bool WidgetHostClient::start() {
     auto* process = new QProcess(this);
     process_ = process;
     process->setProgram(helper);
-    // WebEngine 要用真正的平台外掛；編輯器自己的字型引擎或測試的 offscreen 設定不傳下去
-    // WebEngine needs the real platform plugin: the editor's font engine choice or a test's offscreen setting stays here.
-    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    environment.remove(QStringLiteral("QT_QPA_PLATFORM"));
-    process->setProcessEnvironment(environment);
+    process->setProcessEnvironment(HelperProcess::environment());
     process->setStandardErrorFile(QProcess::nullDevice());
     connect(process, &QProcess::readyReadStandardOutput, this, &WidgetHostClient::readOutput);
-    connect(process, &QProcess::finished, this, [this, process] {
+    connect(process, &QProcess::finished, this, [this, process](int code, QProcess::ExitStatus status) {
         if (process_ == process) {
             process_ = nullptr;
         }
         process->deleteLater();
+        // 缺系統函式庫、系統不允許沙箱時一啟動就結束；不說的話按了按鈕什麼都不會發生
+        // Without a system library, or where the system forbids the sandbox, it ends at once; unreported, the button
+        // would seem to do nothing.
+        if (status == QProcess::CrashExit || code != 0) {
+            emit message(tr("The interactive view closed unexpectedly. Choose Open in Browser to see the widget."));
+        }
     });
     // 沒能啟動時不會有 finished；不清掉的話之後每次顯示都寫進一個死掉的程序
     // A failed start emits no finished; without this, every later show would write into a dead process.

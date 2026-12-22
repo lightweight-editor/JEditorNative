@@ -23,6 +23,11 @@ _PACKAGE_DIR = Path(__file__).resolve().parent
 # The handles os.add_dll_directory returns must be kept; closing one undoes it.
 _dll_directories: list[object] = []
 
+# 和 native/core/EnvironmentOverrides.h 的約定：改過的變數名稱與原值放在這兩種變數裡
+# The contract with native/core/EnvironmentOverrides.h: the names of changed variables and their originals.
+_LAUNCHER_OVERRIDES = "JEDITOR_LAUNCHER_OVERRIDES"
+_ORIGINAL_PREFIX = "JEDITOR_ORIGINAL_"
+
 
 def qt_plugin_dir(package_dir: Path = _PACKAGE_DIR) -> Path:
     """
@@ -74,14 +79,22 @@ def prepare_environment(environ: MutableMapping[str, str], package_dir: Path = _
     設定 Qt 外掛路徑並把工具資料夾加到 PATH 前面
     Point Qt at its plugins and put the tool folders at the front of PATH.
 
-    QT_PLUGIN_PATH 一律覆寫：別的 Qt（例如 PySide6）的外掛版本不合會讓程式當掉。
+    QT_PLUGIN_PATH 一律覆寫：別的 Qt（例如 PySide6）的外掛版本不合會讓程式當掉。原值記在
+    JEDITOR_ORIGINAL_QT_PLUGIN_PATH，C++ 端在 Qt 讀過之後還原，執行的程式與終端機才拿到使用者自己的值。
     QT_PLUGIN_PATH is always overwritten: plugins of another Qt (PySide6, say) with a
-    different version would crash the editor.
+    different version would crash the editor. The original goes to JEDITOR_ORIGINAL_QT_PLUGIN_PATH and the C++ side
+    puts it back once Qt has read it, so programs run from the editor and its terminals get the user's own value.
 
     :param environ: 要修改的環境變數 / the environment to change
     :param package_dir: 套件資料夾 / the package folder
     :param prefix: Python 環境的根目錄 / the root of the Python environment
     """
+    # 已經記過時不再記：第二次呼叫看到的是編輯器自己的路徑 / Recorded once only: a second call would see the
+    # editor's own path.
+    if _LAUNCHER_OVERRIDES not in environ:
+        if "QT_PLUGIN_PATH" in environ:
+            environ[f"{_ORIGINAL_PREFIX}QT_PLUGIN_PATH"] = environ["QT_PLUGIN_PATH"]
+        environ[_LAUNCHER_OVERRIDES] = "QT_PLUGIN_PATH"
     plugins = qt_plugin_dir(package_dir)
     if plugins.is_dir():
         environ["QT_PLUGIN_PATH"] = str(plugins)

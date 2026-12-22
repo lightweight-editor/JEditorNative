@@ -27,6 +27,21 @@ struct Theme {
     QColor mutedForeground;
     QColor accent;
     QColor uiSelection;
+    // 由上面推出來的色調（core/UiTones）/ Tones derived from the above (core/UiTones)
+    QColor border;
+    QColor outline;
+    QColor hover;
+    QColor pressed;
+    QColor raised;
+    QColor control;
+    QColor controlHover;
+    QColor accentText;
+    QColor selectionText;
+    QColor link;
+    QColor success;
+    QColor warning;
+    QColor error;
+    QColor info;
     // 編輯器配色 / Editor colour scheme
     bool editorDark = true;
     QColor editorBackground;

@@ -3,6 +3,8 @@
 #include "core/BackgroundTasks.h"
 #include "core/ConsoleProcess.h"
 #include "ui/ConsoleOutput.h"
+#include "ui/EmptyHint.h"
+#include "ui/IconButton.h"
 #include "ui/UiMetrics.h"
 
 #include "ui/Theme.h"
@@ -76,12 +78,11 @@ QColor outcomeColour(TestCaseResult::Outcome outcome) {
     return theme.mutedForeground;
 }
 
-QToolButton* toolButton(QWidget* parent, const QString& text, const QString& tip) {
+QToolButton* toolButton(QWidget* parent, IconId id, const QString& text, const QString& tip, IconTone tone = IconTone::Normal) {
     auto* button = new QToolButton(parent);
     button->setText(text);
     button->setToolTip(tip);
-    button->setAutoRaise(true);
-    return button;
+    return showIconOnly(button, id, tone);
 }
 
 bool isProblem(TestCaseResult::Outcome outcome) {
@@ -92,10 +93,10 @@ bool isProblem(TestCaseResult::Outcome outcome) {
 
 TestConsole::TestConsole(QWidget* parent)
     : QWidget(parent),
-      runAllButton_(toolButton(this, tr("Run All"), tr("Run every test of the last run again"))),
-      rerunFailedButton_(toolButton(this, tr("Rerun Failed"), tr("Run only the tests that failed"))),
-      runSelectedButton_(toolButton(this, tr("Run Selected"), tr("Run the selected tests"))),
-      stopButton_(toolButton(this, tr("Stop"), tr("Stop the test run"))),
+      runAllButton_(toolButton(this, IconId::Rerun, tr("Run All"), tr("Run every test of the last run again"), IconTone::Success)),
+      rerunFailedButton_(toolButton(this, IconId::Refresh, tr("Rerun Failed"), tr("Run only the tests that failed"), IconTone::Error)),
+      runSelectedButton_(toolButton(this, IconId::Run, tr("Run Selected"), tr("Run the selected tests"), IconTone::Success)),
+      stopButton_(toolButton(this, IconId::Stop, tr("Stop"), tr("Stop the test run"), IconTone::Error)),
       filter_(new QLineEdit(this)),
       showPassed_(new QCheckBox(tr("Show passed"), this)),
       summary_(new QLabel(this)),
@@ -103,8 +104,8 @@ TestConsole::TestConsole(QWidget* parent)
       details_(new QPlainTextEdit(this)),
       output_(new ConsoleOutput(this)),
       stack_(new QStackedWidget(this)),
-      previous_(toolButton(this, QStringLiteral("‹"), tr("Previous page"))),
-      next_(toolButton(this, QStringLiteral("›"), tr("Next page"))),
+      previous_(toolButton(this, IconId::ArrowLeft, QStringLiteral("‹"), tr("Previous page"))),
+      next_(toolButton(this, IconId::ArrowRight, QStringLiteral("›"), tr("Next page"))),
       pageLabel_(new QLabel(this)),
       batch_(new QTimer(this)),
       filterTimer_(new QTimer(this)) {
@@ -127,6 +128,7 @@ TestConsole::TestConsole(QWidget* parent)
     layout->addWidget(createToolbar());
     layout->addWidget(splitter, 1);
     connect(tree_, &QTreeWidget::itemSelectionChanged, this, &TestConsole::showDetails);
+    EmptyHint::over(tree_, tr("Run tests to see the results here"));
     connect(tree_, &QTreeWidget::itemDoubleClicked, this, &TestConsole::activate);
     connect(&ThemeManager::instance(), &ThemeManager::editorFontChanged, this, [this] { details_->setFont(editorFont()); });
 }
@@ -144,6 +146,7 @@ QWidget* TestConsole::createToolbar() {
     auto* bar = new QWidget(this);
     auto* layout = new QHBoxLayout(bar);
     layout->setContentsMargins(toolBarMargins());
+    layout->setSpacing(toolBarSpacing());
     for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_, stopButton_}) {
         layout->addWidget(button);
         button->setEnabled(false);

@@ -3,6 +3,7 @@
 // filtering, incoming and outgoing counts.
 
 #include "core/MainToolbarModel.h"
+#include "core/UiTones.h"
 
 #include <QSet>
 #include <QtTest>

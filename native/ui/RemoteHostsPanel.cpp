@@ -109,6 +109,7 @@ RemoteHostsPanel::RemoteHostsPanel(Hooks hooks, QWidget* parent)
     setObjectName("remoteHosts");
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(toolBarMargins());
+    layout->setSpacing(toolBarSpacing());
     layout->setSpacing(scaled(4));
     addControls(layout);
     files_->setObjectName("remoteFiles");

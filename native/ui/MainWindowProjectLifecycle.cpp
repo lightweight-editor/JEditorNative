@@ -18,7 +18,9 @@
 #include "ui/FindBar.h"
 #include "ui/GitExtras.h"
 #include "ui/GitIntegration.h"
+#include "ui/Icons.h"
 #include "ui/LspManager.h"
+#include "ui/MainMenuBar.h"
 #include "ui/NewProjectDialog.h"
 #include "ui/NotificationCenter.h"
 #include "ui/PythonDiscovery.h"
@@ -31,6 +33,7 @@
 #include "ui/TestsPanel.h"
 #include "ui/Theme.h"
 #include "ui/WelcomePage.h"
+#include "ui/ToolWindows.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -123,7 +126,7 @@ void MainWindow::createProjectLifecycle() {
         welcome_->setPythonMissing(PythonDiscovery::instance().interpreters().isEmpty());
     });
     coveragePanel_ = new CoveragePanel(this);
-    bottomTabs_->addTab(coveragePanel_, tr("Coverage"));
+    toolWindows_->addPanel(QStringLiteral("coverage"), coveragePanel_, tr("Coverage"));
     connect(coveragePanel_, &CoveragePanel::fileActivated, this, [this](const QString& path) { openFile(path); });
     connect(coveragePanel_, &CoveragePanel::selectionChanged, this, [this] {
         coverageMarks_ = coveragePanel_->marks();
@@ -176,19 +179,7 @@ void MainWindow::addCoverageActions(QMenu* runMenu) {
 }
 
 void MainWindow::addCoverageToolbarAction(QToolBar* toolbar, QAction* before) {
-    // 執行圖示加一個盾形的覆蓋標記 / The run icon with a shield-like coverage mark.
-    constexpr int kIconSize = 64;
-    QPixmap pixmap(kIconSize, kIconSize);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(currentTheme().vcsAdded);
-    painter.drawPolygon(QPolygonF({QPointF(12, 10), QPointF(44, 32), QPointF(12, 54)}));
-    painter.setBrush(currentTheme().warningUnderline);
-    painter.drawEllipse(QRectF(38, 38, 22, 22));
-    painter.end();
-    auto* action = new QAction(QIcon(pixmap), tr("Run with Coverage"), toolbar);
+    auto* action = new QAction(icon(IconId::Coverage, IconTone::Success), tr("Run with Coverage"), toolbar);
     connect(action, &QAction::triggered, this, [this] { runSelectedWithCoverage(); });
     toolbar->insertAction(before, action);
 }
@@ -208,6 +199,7 @@ void MainWindow::showWelcome() {
     for (QToolBar* toolbar : findChildren<QToolBar*>(QString(), Qt::FindDirectChildrenOnly)) {
         toolbar->hide();
     }
+    static_cast<MainMenuBar*>(menuBar())->setHeaderless(true);
     tabs_->hide();
     findBar_->hide();
     // 分割編輯器把分頁放在自己的容器裡；容器不收起來會佔掉上半部
@@ -235,6 +227,7 @@ void MainWindow::hideWelcome() {
     for (QToolBar* toolbar : findChildren<QToolBar*>(QString(), Qt::FindDirectChildrenOnly)) {
         toolbar->show();
     }
+    static_cast<MainMenuBar*>(menuBar())->setHeaderless(false);
     welcomeState_.clear();
 }
 

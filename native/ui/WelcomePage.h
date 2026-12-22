@@ -36,6 +36,8 @@ signals:
 
 private:
     QWidget* createActions();
+    QWidget* createProjects();
+    void paintEvent(QPaintEvent* event) override;
     QWidget* createPreferences();
     QWidget* createPythonNotice();
     void applyFilter();
@@ -48,6 +50,7 @@ private:
     void togglePin(const QString& root);
     void removeFromList(const QString& root);
 
+    QWidget* panel_ = nullptr;
     QWidget* preferences_ = nullptr;
     QLabel* recentTitle_ = nullptr;
     QLabel* logo_ = nullptr;

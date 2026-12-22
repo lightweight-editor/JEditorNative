@@ -1,5 +1,6 @@
 #include "app/Application.h"
 
+#include "core/EnvironmentOverrides.h"
 #include "core/Interpreter.h"
 #include "core/JsonTranslator.h"
 #include "core/Settings.h"
@@ -7,6 +8,7 @@
 #include "ui/MainWindow.h"
 #include "ui/SettingsDialog.h"
 #include "ui/Theme.h"
+#include "ui/WindowChrome.h"
 
 #include <QAction>
 #include <QMenu>
@@ -129,14 +131,22 @@ namespace {
 // 介面縮放要在 QApplication 建立前設定；使用者自己設了 QT_SCALE_FACTOR 時尊重它，"auto" 交給 Qt 依螢幕 DPI 處理
 // The UI scale must be set before QApplication exists. A QT_SCALE_FACTOR the user set is respected,
 // and "auto" leaves it to Qt's per-monitor DPI handling.
-void applyUiScale() {
+void applyUiScale(EnvironmentOverrides& overrides) {
     if (qEnvironmentVariableIsSet("QT_SCALE_FACTOR")) {
         return;
     }
     const std::optional<double> scale = parseUiScale(openSettings()->value(settings_keys::kUiScale).toString());
     if (scale.has_value()) {
-        qputenv("QT_SCALE_FACTOR", QByteArray::number(*scale));
+        overrides.set("QT_SCALE_FACTOR", QByteArray::number(*scale));
     }
+}
+
+// QApplication 建好後 Qt 已讀過外掛路徑、平台與縮放：固定外掛路徑，再把環境還原給子程序
+// Once QApplication exists Qt has read the plugin path, platform and scale: pin the plugin paths, then give the
+// environment back to child processes.
+void releaseQtEnvironment(EnvironmentOverrides& overrides) {
+    QCoreApplication::setLibraryPaths(QCoreApplication::libraryPaths());
+    overrides.restore();
 }
 
 void showWindow(MainWindow& window) {
@@ -166,7 +176,9 @@ void showWindow(MainWindow& window) {
 }  // namespace
 
 int runApplication(int& argc, char** argv) {
-    applyUiScale();
+    EnvironmentOverrides overrides;
+    overrides.adoptLauncherOverrides();
+    applyUiScale(overrides);
 #ifdef Q_OS_WIN
     // Windows 上預設用 GDI 字型引擎：顯示中日韓文字時，DirectWrite 的字型備援多吃約 35 MB 私有記憶體、
     // 啟動的 CPU 也多一倍；畫面在一般縮放下看不出差別。要彩色表情符號等 DirectWrite 功能時設
@@ -176,12 +188,13 @@ int runApplication(int& argc, char** argv) {
     // difference at normal scaling. Set JEDITOR_FONT_ENGINE=directwrite for colour emoji and other
     // DirectWrite features; a QT_QPA_PLATFORM the user set is always respected.
     if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM") && qEnvironmentVariable("JEDITOR_FONT_ENGINE") != "directwrite") {
-        qputenv("QT_QPA_PLATFORM", "windows:fontengine=gdi");
+        overrides.set("QT_QPA_PLATFORM", "windows:fontengine=gdi");
     }
 #endif
     useOwnTaskbarIdentity();
     useLoginToolFolders();
     QApplication app(argc, argv);
+    releaseQtEnvironment(overrides);
     QApplication::setApplicationName(QStringLiteral("JEditorNative"));
     QApplication::setOrganizationName(QStringLiteral("JEditorNative"));
     QApplication::setApplicationVersion(QStringLiteral(JEDITOR_VERSION));
@@ -194,6 +207,7 @@ int runApplication(int& argc, char** argv) {
     std::unique_ptr<MainWindow> window;
     discoverPlugins(&app, [&app, &window](const PluginStartup& startup) {
         ThemeManager::instance().restoreFromSettings();
+        chrome::followTheme();
         installTranslator(app, startup);
         window = std::make_unique<MainWindow>();
         showWindow(*window);

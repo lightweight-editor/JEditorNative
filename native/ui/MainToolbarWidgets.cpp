@@ -35,6 +35,7 @@ namespace je {
 namespace {
 
 // 和 PyCharm 的專案小工具一樣最多列 10 個最近的專案 / At most 10 recent projects, as in PyCharm's project widget.
+constexpr int kBadgeGap = 5;
 constexpr qsizetype kRecentProjectLimit = 10;
 // 以 16 像素行高設計的寬高，實際大小跟著字型 / Widths and heights designed for a 16-pixel line; they follow the font.
 constexpr int kNameWidth = 180;
@@ -65,8 +66,8 @@ QString projectName(const QString& root) {
     return name.isEmpty() ? QDir::toNativeSeparators(root) : name;
 }
 
-// 圓角方塊加縮寫；顏色由名稱決定，所以同一個專案每次都一樣 / A rounded square with the initials; the colour comes
-// from the name, so a project always looks the same.
+}  // namespace
+
 QIcon projectBadge(const QString& name, int side, qreal ratio) {
     const QString initials = projectInitials(name);
     if (initials.isEmpty()) {
@@ -93,8 +94,6 @@ QIcon projectBadge(const QString& name, int side, qreal ratio) {
     painter.end();
     return QIcon(pixmap);
 }
-
-}  // namespace
 
 // ---- ProjectWidget ----
 
@@ -135,7 +134,17 @@ void ProjectWidget::refresh() {
         return;
     }
     const QString name = projectName(root);
-    setIcon(projectBadge(name, side, devicePixelRatioF()));
+    // 徽章填滿自己的方格，右邊留一點空白，名稱才不會貼著它 / The badge fills its square; blank space on its right keeps the name off it.
+    const int gap = side / kBadgeGap;
+    const qreal ratio = devicePixelRatioF();
+    QPixmap spaced(QSize(side + gap, side) * ratio);
+    spaced.setDevicePixelRatio(ratio);
+    spaced.fill(Qt::transparent);
+    QPainter painter(&spaced);
+    painter.drawPixmap(0, 0, projectBadge(name, side, ratio).pixmap(QSize(side, side), ratio));
+    painter.end();
+    setIconSize(QSize(side + gap, side));
+    setIcon(QIcon(spaced));
     setText(escapedMnemonic(fontMetrics().elidedText(name, Qt::ElideRight, scaled(kNameWidth))));
     setToolTip(QDir::toNativeSeparators(root));
     setAccessibleName(tr("Project: %1").arg(name));
@@ -225,6 +234,7 @@ BranchPopup::BranchPopup(GitIntegration* git, QList<GitBranch> branches, QWidget
     tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(toolBarMargins());
+    layout->setSpacing(toolBarSpacing());
     layout->addWidget(search_);
     layout->addWidget(tree_);
     actions_ = {{tr("Update Project…"), [git] { git->pull(); }},

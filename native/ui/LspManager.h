@@ -10,6 +10,8 @@
 #include <QSet>
 #include <QString>
 
+#include <functional>
+
 namespace je {
 
 class LspClient;
@@ -32,6 +34,13 @@ public:
     /// project, run over SSH on the remote; empty means the local one.
     void setRemotePythonServer(const QStringList& command);
     QString projectRoot() const { return project_.root(); }
+
+    /// 專案直譯器的來源；啟動 Python 伺服器時才問，所以重新啟動一定拿到目前的選擇。
+    /// Where the project's interpreter comes from. It is asked whenever a Python server starts, so a restart always
+    /// sees the current choice.
+    void setPythonInterpreterSource(std::function<QString()> source) { interpreterSource_ = std::move(source); }
+    /// 直譯器和 Python 伺服器啟動時不同就重新啟動它 / Restart the Python server when the interpreter differs from the one it started with.
+    void refreshPythonInterpreter();
 
     /// 某語言的伺服器；需要時啟動，沒有可用的伺服器時回傳空指標。
     /// The server for a language, started when needed; null when no server is available.
@@ -80,6 +89,8 @@ private:
     QList<ExtraServerSpec> resolveExtraSpecs(const QString& languageId) const;
     void startExtraServers(const QString& languageId);
     void restartExtraServers(const QStringList& folders);
+    void restartPrimary(const QString& languageId);
+    QString pythonInterpreter() const;
     /// extraId 空白是主要伺服器 / An empty extraId means the primary server.
     LspClient* startClient(const QString& languageId, const QStringList& command, const QString& extraId);
     void onClientStopped(const QString& languageId, LspClient* client, const QString& extraId, bool crashed);
@@ -87,6 +98,9 @@ private:
 
     ProjectLayout project_;
     QStringList remotePythonServer_;
+    std::function<QString()> interpreterSource_;
+    /// 目前的 Python 伺服器啟動時收到的直譯器 / The interpreter the running Python server was given.
+    QString startedInterpreter_;
     QHash<QString, LspClient*> clients_;
     QHash<QString, QString> unavailable_;
     /// 路徑鍵 → 伺服器鍵 → 診斷；主要伺服器的鍵是空字串，排在最前 / Path key → server key → diagnostics; the primary

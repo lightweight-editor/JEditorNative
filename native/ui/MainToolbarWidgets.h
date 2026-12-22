@@ -19,6 +19,11 @@ namespace je {
 
 class GitIntegration;
 
+/// 圓角方塊加專案名稱的縮寫；顏色由名稱決定，所以同一個專案每次都一樣。沒有可用的字元時是程式的圖示。
+/// A rounded square with the initials of a project name. The colour comes from the name, so a project always looks the
+/// same; a name without usable characters gets the program's icon.
+QIcon projectBadge(const QString& name, int side, qreal ratio);
+
 /// PyCharm New UI 主工具列左邊的專案小工具：彩色縮寫徽章加粗體專案名稱，按下去是專案選單
 /// （新專案、開啟、複製倉庫、最近的專案、關閉專案）。
 /// The project widget on the left of PyCharm's New UI main toolbar: a coloured initials badge and the

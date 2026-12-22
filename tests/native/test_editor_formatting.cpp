@@ -102,6 +102,26 @@ private slots:
         QCOMPARE(session.editor.currentText(), before);
     }
 
+    void formattingReportsItsEndForSaveActions() {
+        Session session;
+        QVERIFY(session.link);
+        QVERIFY(session.link->canFormat());
+        QSignalSpy finished(session.link, &je::EditorLsp::formattingFinished);
+        session.link->formatWithRuff();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, kTimeoutMs);
+        QCOMPARE(finished.first().first().toBool(), true);
+        QCOMPARE(session.editor.currentText(), QString("x = 1\n"));
+        // 已經排好時也會結束，只是沒有變更 / An already formatted file still ends, without a change.
+        session.link->formatWithRuff();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, kTimeoutMs);
+        QCOMPARE(finished.last().first().toBool(), false);
+        // 唯讀時立刻結束 / A read-only editor ends at once.
+        session.editor.setReadOnly(true);
+        session.link->formatWithRuff();
+        QCOMPARE(finished.size(), 3);
+        QCOMPARE(finished.last().first().toBool(), false);
+    }
+
     void splitViewEditCancelsServerRequest() {
         Session session;
         QTRY_VERIFY_WITH_TIMEOUT(session.ready(), kTimeoutMs);

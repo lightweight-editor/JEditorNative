@@ -4,8 +4,10 @@
 #include "core/Settings.h"
 
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QSet>
+#include <QTemporaryDir>
 
 #include <QtTest>
 
@@ -55,6 +57,39 @@ private slots:
         QVERIFY(found.startsWith(dirs.first()));
         const je::FileExists none = [](const QString&) { return false; };
         QCOMPARE(je::findPythonInterpreter(root, none, {QString(), "C:/Python/python.exe"}), QString("C:/Python/python.exe"));
+    }
+
+    void onlyARealEnvironmentCountsAsOne() {
+        QTemporaryDir files;
+        const auto create = [&files](const QString& name) {
+            const QString path = files.filePath(name);
+            QFile file(path);
+            return QDir().mkpath(QFileInfo(path).path()) && file.open(QIODevice::WriteOnly) ? path : QString();
+        };
+        const QString venv = create("venv/Scripts/python.exe");
+        const QString conda = create("conda/python.exe");
+        const QString installed = create("usr/bin/python3");
+        // Microsoft Store 的捷徑與 pyenv 的轉接程式：旁邊沒有環境 / The Store alias and a pyenv shim: no environment around them.
+        const QString alias = create("shims/python.exe");
+        QVERIFY(!je::isPythonEnvironment(venv));
+        create("venv/pyvenv.cfg");
+        QVERIFY(QDir().mkpath(files.filePath("conda/Lib/site-packages")));
+        QVERIFY(QDir().mkpath(files.filePath("usr/lib/python3.12")));
+        QVERIFY(je::isPythonEnvironment(venv));
+        QVERIFY(je::isPythonEnvironment(conda));
+        QVERIFY(je::isPythonEnvironment(installed));
+        QVERIFY(!je::isPythonEnvironment(alias));
+        QVERIFY(!je::isPythonEnvironment(files.filePath("venv/Scripts/missing.exe")));
+        QVERIFY(!je::isPythonEnvironment("python"));
+        QVERIFY(!je::isPythonEnvironment(QString()));
+    }
+
+    void theInterpreterIsSharedWithPythonServers() {
+        QVERIFY(je::pythonServerConfiguration(QString()).isEmpty());
+        const QJsonObject sections = je::pythonServerConfiguration("C:/env/python.exe");
+        QCOMPARE(sections["python"]["pythonPath"].toString(), QString("C:/env/python.exe"));
+        QCOMPARE(sections["ty"]["pythonExtension"]["activeEnvironment"]["executable"]["sysPrefix"].toString(),
+                 QString("C:/env/python.exe"));
     }
 
     void aTerminalEnvironmentActivatesTheProjectVirtualEnvironment() {

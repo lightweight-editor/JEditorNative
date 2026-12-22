@@ -8,6 +8,7 @@
 #include "ui/DiffView.h"
 #include "ui/EditingTools.h"
 #include "ui/EditorSplit.h"
+#include "ui/Icons.h"
 #include "ui/MarkdownPane.h"
 #include "ui/Theme.h"
 
@@ -17,10 +18,7 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QMenu>
-#include <QPainter>
-#include <QPixmap>
 #include <QStatusBar>
-#include <QStyle>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTextCursor>
@@ -37,43 +35,6 @@ constexpr char kPinnedProperty[] = "jeditorPinnedTab";
 // 編輯器右鍵選單收進這個屬性為 true 的視窗動作 / The editor's context menu picks up window actions with this
 // property set.
 constexpr char kEditorMenuProperty[] = "editorContextMenu";
-
-// 圖釘以 16×16 的設計格畫，再依圖示大小縮放 / The pin is drawn on a 16×16 design grid, then scaled to the icon.
-constexpr qreal kPinGrid = 16.0;
-constexpr qreal kPinTilt = 45.0;
-constexpr qreal kNeedleWidth = 1.5;
-constexpr QPointF kPinCentre{8.0, 8.0};
-constexpr QPointF kNeedleTop{8.0, 10.0};
-constexpr QPointF kNeedleTip{8.0, 15.0};
-constexpr QRectF kPinCap{4.0, 1.0, 8.0, 2.0};
-constexpr QRectF kPinBody{5.5, 3.0, 5.0, 5.0};
-constexpr QRectF kPinFlange{3.0, 8.0, 10.0, 2.0};
-
-// 用調色盤的文字色畫向量圖釘，深淺主題都看得清楚，也不依賴表情符號字型
-// A vector pin in the palette's text colour: legible in light and dark themes, with no emoji font needed.
-QIcon pinIcon(const QWidget* widget) {
-    const int side = widget->style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, widget);
-    const qreal ratio = widget->devicePixelRatioF();
-    QPixmap pixmap(QSize(side, side) * ratio);
-    pixmap.setDevicePixelRatio(ratio);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.scale(side / kPinGrid, side / kPinGrid);
-    painter.translate(kPinCentre);
-    painter.rotate(kPinTilt);
-    painter.translate(-kPinCentre);
-    const QColor color = widget->palette().color(QPalette::WindowText);
-    painter.setPen(QPen(color, kNeedleWidth, Qt::SolidLine, Qt::RoundCap));
-    painter.drawLine(kNeedleTop, kNeedleTip);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(color);
-    for (const QRectF& part : {kPinCap, kPinBody, kPinFlange}) {
-        painter.drawRect(part);
-    }
-    painter.end();
-    return QIcon(pixmap);
-}
 
 // 分割群組裡的檢視沒有自己的分頁，釘選跟著主要群組的編輯器
 // A view in the split group has no tab of its own; the pin belongs to the main group's editor.
@@ -118,10 +79,9 @@ void MainWindow::setPinned(CodeEditor* editor, bool pinned) {
 }
 
 void MainWindow::refreshPinIcons() {
-    const QIcon icon = pinIcon(tabs_->tabBar());
     for (int index = 0; index < tabs_->count(); ++index) {
         if (CodeEditor* editor = MarkdownPane::editorIn(tabs_->widget(index))) {
-            tabs_->setTabIcon(index, isPinned(editor) ? icon : QIcon());
+            tabs_->setTabIcon(index, isPinned(editor) ? icon(IconId::Pin, IconTone::Accent) : fileIcon(editor->displayName()));
         }
     }
 }

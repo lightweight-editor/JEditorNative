@@ -14,6 +14,7 @@
 #include "ui/ProjectView.h"
 #include "ui/SearchPanel.h"
 #include "ui/TerminalPanel.h"
+#include "ui/ToolWindows.h"
 
 #include <QDockWidget>
 #include <QFileInfo>
@@ -60,8 +61,8 @@ void MainWindow::createNavigationActions() {
         return actions;
     };
     hooks.showPanel = [this](QWidget* panel) {
-        if (bottomTabs_->indexOf(panel) < 0 && tabs_->indexOf(panel) < 0) {
-            bottomTabs_->addTab(panel, panel->windowTitle().isEmpty() ? tr("Hierarchy") : panel->windowTitle());
+        if (!toolWindows_->owns(panel)) {
+            toolWindows_->addPanel(QStringLiteral("hierarchy"), panel, tr("Hierarchy"));
         }
         showBottomPanel(panel);
     };

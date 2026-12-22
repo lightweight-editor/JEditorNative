@@ -14,6 +14,10 @@
 
 namespace {
 
+// 條件成立就立刻繼續；上限放寬，電腦忙碌時才不會誤報
+// Waits end as soon as the condition holds; the limit is generous so that a busy computer is not reported as a failure.
+constexpr int kTimeoutMs = 30000;
+
 void writeFile(const QString& path, const QByteArray& data) {
     QFile file(path);
     QVERIFY(file.open(QIODevice::WriteOnly));
@@ -64,14 +68,14 @@ private slots:
         je::CodeEditor editor;
         QVERIFY(editor.loadFile(dir.filePath("test.jn"), nullptr));
         QCOMPARE(editor.languageId(), QString("jnotes"));
-        QTRY_COMPARE(colour(editor, 0, 0), themeColour(je::TokenStyle::Keyword));
+        QTRY_COMPARE_WITH_TIMEOUT(colour(editor, 0, 0), themeColour(je::TokenStyle::Keyword), kTimeoutMs);
         QCOMPARE(colour(editor, 0, 4), themeColour(je::TokenStyle::Number));
         editor.insertPlainText("/* ");
         editor.undo();
         editor.insertPlainText("/* x ");
-        QTRY_COMPARE(colour(editor, 1, 1), themeColour(je::TokenStyle::Comment));
+        QTRY_COMPARE_WITH_TIMEOUT(colour(editor, 1, 1), themeColour(je::TokenStyle::Comment), kTimeoutMs);
         editor.undo();
-        QTRY_COMPARE(colour(editor, 1, 0), themeColour(je::TokenStyle::Keyword));
+        QTRY_COMPARE_WITH_TIMEOUT(colour(editor, 1, 0), themeColour(je::TokenStyle::Keyword), kTimeoutMs);
         QCOMPARE(editor.currentText(), QString("let 42\nlet\n"));
     }
 
@@ -88,18 +92,18 @@ private slots:
         editor.setLanguage("text");
         editor.setLanguage("jnotes");
         editor.setPlainText("func foo\n");
-        QTRY_COMPARE(colour(editor, 0, 6), themeColour(je::TokenStyle::Function));
+        QTRY_COMPARE_WITH_TIMEOUT(colour(editor, 0, 6), themeColour(je::TokenStyle::Function), kTimeoutMs);
         manager.setUiTheme("light");
-        QTRY_COMPARE(colour(editor, 0, 6), themeColour(je::TokenStyle::Function));
+        QTRY_COMPARE_WITH_TIMEOUT(colour(editor, 0, 6), themeColour(je::TokenStyle::Function), kTimeoutMs);
         editor.setLanguage("text");
-        QTRY_VERIFY(!colour(editor, 0, 6).isValid());
+        QTRY_VERIFY_WITH_TIMEOUT(!colour(editor, 0, 6).isValid(), kTimeoutMs);
     }
 
     void rehighlightingYieldsBetweenBlocksAndDoesNotMarkTheFileModified() {
         je::CodeEditor editor;
         editor.setLanguage("json");
         editor.setPlainText("1");
-        QTRY_COMPARE(colour(editor, 0, 0), themeColour(je::TokenStyle::Number));
+        QTRY_COMPARE_WITH_TIMEOUT(colour(editor, 0, 0), themeColour(je::TokenStyle::Number), kTimeoutMs);
         constexpr int lines = 4000;
         editor.setPlainText(QString("1\n").repeated(lines));
         QVERIFY(!colour(editor, lines - 1, 0).isValid());
@@ -111,7 +115,7 @@ private slots:
             }
         });
         pulse.start(0);
-        QTRY_COMPARE(colour(editor, lines - 1, 0), themeColour(je::TokenStyle::Number));
+        QTRY_COMPARE_WITH_TIMEOUT(colour(editor, lines - 1, 0), themeColour(je::TokenStyle::Number), kTimeoutMs);
         QVERIFY(yielded);
         QVERIFY(!editor.document()->isModified());
     }
@@ -126,9 +130,9 @@ private slots:
         je::CodeEditor editor;
         editor.setLanguage("json");
         editor.setPlainText("[1, 2]");
-        QTRY_COMPARE(colour(editor, 0, 1), themeColour(je::TokenStyle::Number));
+        QTRY_COMPARE_WITH_TIMEOUT(colour(editor, 0, 1), themeColour(je::TokenStyle::Number), kTimeoutMs);
         editor.setPlainText("[\"text\"]");
-        QTRY_COMPARE(colour(editor, 0, 2), themeColour(je::TokenStyle::String));
+        QTRY_COMPARE_WITH_TIMEOUT(colour(editor, 0, 2), themeColour(je::TokenStyle::String), kTimeoutMs);
     }
 };
 

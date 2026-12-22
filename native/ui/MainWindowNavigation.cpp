@@ -12,6 +12,7 @@
 #include "ui/ProjectView.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/SettingsDialog.h"
+#include "ui/ToolWindows.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -269,7 +270,7 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event) {
 void MainWindow::showTabMenu(const QPoint& position) {
     const int index = tabs_->tabBar()->tabAt(position);
     CodeEditor* editor = MarkdownPane::editorIn(tabs_->widget(index));
-    if (!editor && index >= 0 && toolOrder_.contains(tabs_->widget(index))) {
+    if (!editor && index >= 0 && toolWindows_->owns(tabs_->widget(index))) {
         QMenu menu(this);
         QPointer<QWidget> panel = tabs_->widget(index);
         menu.addAction(tr("Return to Tool Window"), this, [this, panel] { dockToolTab(panel, true); });

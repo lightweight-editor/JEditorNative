@@ -8,6 +8,7 @@ import os
 import shutil
 import struct
 import subprocess
+import sys
 from pathlib import Path
 from unittest.mock import Mock
 from zipfile import ZipFile
@@ -89,7 +90,7 @@ def test_native_steps_and_helpers_follow_the_platform() -> None:
     assert build.native_steps(windows=False, macos=False) == [["--preset", "linux"], ["--build", "--preset", "linux"],
                                                               ["--install", "build-linux"]]
     assert build.package_files(windows=True) == ["JEditorDocs.exe", "JEditorMcp.exe", "JEditorShare.exe",
-                                                 "Qt6Network.dll"]
+                                                 "Qt6Network.dll", "Qt6Svg.dll"]
     assert build.package_files(windows=False) == ["JEditorDocs", "JEditorMcp", "JEditorShare"]
     assert build.isolated_path(windows=False).split(os.pathsep) == ["/usr/bin", "/bin"]
 
@@ -153,15 +154,77 @@ def test_linux_libraries_keep_their_links_and_the_plugin_layout(tmp_path: Path, 
     (package / "lib").mkdir(parents=True)
     (package / "lib" / "libQt6Core.so.6.10.3").write_bytes(b"elf")
     (package / "lib" / "libQt6Core.so.6").symlink_to("libQt6Core.so.6.10.3")
+    (package / "qt_plugins" / "platforms").mkdir(parents=True)
+    (package / "webview").mkdir()
     monkeypatch.setattr(build, "PACKAGE_DIR", package)
     monkeypatch.setattr(build, "DIST_DIR", tmp_path / "dist")
     (tmp_path / "dist").mkdir()
+    build.copy_qt_plugins()
     build.copy_qt_libraries()
     build.copy_qt_libraries()
+    build.copy_helper_folders()
     copied = tmp_path / "dist" / "jeditor_native" / "lib"
     assert (copied / "libQt6Core.so.6").is_symlink()
     assert (tmp_path / "dist" / "lib").resolve() == copied.resolve()
     assert (tmp_path / "dist" / "lib" / "libQt6Core.so.6").read_bytes() == b"elf"
+    # webview/ 與 media/ 的 $ORIGIN/../lib 和 qt.conf 的 ../qt_plugins 在套件與 dist 都要找得到
+    # $ORIGIN/../lib and qt.conf's ../qt_plugins from webview/ and media/ resolve both in the package and in dist.
+    for root in (package, tmp_path / "dist"):
+        assert (root / "webview" / ".." / "lib" / "libQt6Core.so.6").is_file()
+        assert (root / "webview" / ".." / "qt_plugins" / "platforms").is_dir()
+
+
+def _elf(needed: list[str], run_path: str = "") -> bytes:
+    """做一個只有動態區段的 64 位元 ELF 檔 / A 64-bit ELF file with nothing but a dynamic section."""
+    strings = b"\0"
+    entries = []
+    for tag, text in [(1, name) for name in needed] + ([(29, run_path)] if run_path else []):
+        entries.append((tag, len(strings)))
+        strings += text.encode() + b"\0"
+    base, headers = 0x400000, 64 + 2 * 56
+    dynamic = headers + len(strings)
+    entries += [(5, base + headers), (0, 0)]
+    size = dynamic + len(entries) * 16
+    header = b"\x7fELF\x02\x01" + bytes(26) + struct.pack("<Q", 64) + bytes(14) + struct.pack("<2H", 56, 2) + bytes(6)
+    load = struct.pack("<2I6Q", 1, 5, 0, base, base, size, size, 0x1000)
+    section = struct.pack("<2I6Q", 2, 6, dynamic, base + dynamic, base + dynamic, len(entries) * 16, len(entries) * 16, 8)
+    return header + load + section + strings + b"".join(struct.pack("<qQ", *entry) for entry in entries)
+
+
+def test_elf_dependencies_are_read_from_the_dynamic_section() -> None:
+    assert build.elf_dependencies(_elf(["libQt6Core.so.6", "libc.so.6"], "$ORIGIN/lib:/opt/qt/lib")) == (
+        ["libQt6Core.so.6", "libc.so.6"], ["$ORIGIN/lib", "/opt/qt/lib"])
+
+
+def test_a_linux_helper_that_only_finds_the_build_machines_qt_is_reported(tmp_path: Path) -> None:
+    for folder in ("lib", "webview", "media"):
+        (tmp_path / folder).mkdir()
+    (tmp_path / "lib" / "libQt6Core.so.6").write_bytes(_elf(["libicuuc.so.73", "libc.so.6"], "$ORIGIN"))
+    (tmp_path / "lib" / "libicuuc.so.73").write_bytes(_elf(["libc.so.6"]))
+    (tmp_path / "webview" / "JEditorBrowser").write_bytes(_elf(["libQt6Core.so.6", "libX11.so.6"], "$ORIGIN/../lib"))
+    (tmp_path / "webview" / "qt.conf").write_text("[Paths]\n", encoding="utf-8")
+    assert build.missing_elf_dependencies(tmp_path) == []
+    (tmp_path / "media" / "JEditorMedia").write_bytes(_elf(["libQt6Core.so.6", "libavcodec.so.61"], "/home/ci/Qt/lib"))
+    assert build.missing_elf_dependencies(tmp_path) == [
+        "media/JEditorMedia: libQt6Core.so.6", "media/JEditorMedia: libavcodec.so.61",
+        "media/JEditorMedia: run path /home/ci/Qt/lib"]
+
+
+def test_every_window_helper_is_started_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(build, "DIST_DIR", tmp_path)
+    for name in ("webview/JEditorBrowser", "webview/JEditorWidgets", "webview/QtWebEngineProcess", "media/JEditorMedia"):
+        path = tmp_path / f"{name}{build.EXE_SUFFIX}"
+        path.parent.mkdir(exist_ok=True)
+        path.touch()
+    run = Mock(return_value=Mock(returncode=0))
+    monkeypatch.setattr(build.subprocess, "run", run)
+    monkeypatch.setenv("QT_PLUGIN_PATH", "/usr/lib/qt6/plugins")
+    build.check_helpers()
+    assert [Path(call.args[0][0]).stem for call in run.call_args_list] == ["JEditorBrowser", "JEditorWidgets", "JEditorMedia"]
+    assert all("QT_PLUGIN_PATH" not in call.kwargs["env"] for call in run.call_args_list)
+    run.return_value = Mock(returncode=127, stderr="cannot open shared object file")
+    with pytest.raises(RuntimeError, match=r"JEditorBrowser(\.exe)? exited with 127"):
+        build.check_helpers()
 
 
 def test_a_package_without_bundled_qt_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -251,3 +314,91 @@ def test_linux_install_and_uninstall_for_the_current_user(tmp_path: Path, monkey
     assert not target.exists() and not link.is_symlink()
     assert not (share / "applications" / "jeditor-native.desktop").exists()
     assert not (share / "icons" / "hicolor" / "256x256" / "apps" / "jeditor-native.png").exists()
+
+
+def test_msvc_runtime_comes_from_the_default_redistributable_version(tmp_path: Path) -> None:
+    (tmp_path / "VC/Auxiliary/Build").mkdir(parents=True)
+    (tmp_path / "VC/Auxiliary/Build/Microsoft.VCRedistVersion.default.txt").write_text("14.50.35710\n")
+    (tmp_path / "VC/Redist/MSVC/14.40.1/x64/Microsoft.VC143.CRT").mkdir(parents=True)
+    crt = tmp_path / "VC/Redist/MSVC/14.50.35710/x64/Microsoft.VC145.CRT"
+    crt.mkdir(parents=True)
+    assert build.msvc_runtime_dir(tmp_path) == crt
+    (tmp_path / "VC/Auxiliary/Build/Microsoft.VCRedistVersion.default.txt").write_text("14.99.0")
+    with pytest.raises(FileNotFoundError):
+        build.msvc_runtime_dir(tmp_path)
+
+
+def test_msvc_runtime_goes_beside_every_program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source = tmp_path / "crt"
+    source.mkdir()
+    for name in build.MSVC_RUNTIME:
+        (source / name).write_bytes(b"new")
+    dist = tmp_path / "dist"
+    (dist / "media").mkdir(parents=True)
+    (dist / "vcruntime140.dll").write_bytes(b"old")
+    monkeypatch.setattr(build, "DIST_DIR", dist)
+    build.copy_msvc_runtime(source)
+    for name in build.MSVC_RUNTIME:
+        assert (dist / name).read_bytes() == b"new"
+        assert (dist / "media" / name).is_file()
+    assert not (dist / "webview").exists()
+
+
+def _pe_with_imports(direct: list[str], delayed: list[str]) -> bytes:
+    """一個只有匯入表的最小 PE32+ / A minimal PE32+ holding only import tables."""
+    pe, optional_size, section_rva, section_raw = 0x40, 240, 0x1000, 0x200
+    data = bytearray(section_raw + 0x400)
+    struct.pack_into("<I", data, 0x3C, pe)
+    data[pe:pe + 4] = b"PE\0\0"
+    struct.pack_into("<HH12xH", data, pe + 4, 0x8664, 1, optional_size)
+    struct.pack_into("<H", data, pe + 24, 0x20B)
+    struct.pack_into("<4I", data, pe + 24 + optional_size + 8, 0x400, section_rva, 0x400, section_raw)
+    cursor = 0x100
+    tables = []
+    for names, step, field in ((direct, 20, 12), (delayed, 32, 4)):
+        table = cursor
+        cursor += step * (len(names) + 1)
+        for index, name in enumerate(names):
+            struct.pack_into("<I", data, section_raw + table + index * step + field, section_rva + cursor)
+            data[section_raw + cursor:section_raw + cursor + len(name)] = name.encode()
+            cursor += len(name) + 1
+        tables.append(section_rva + table if names else 0)
+    struct.pack_into("<I", data, pe + 24 + 112 + 8, tables[0])
+    struct.pack_into("<I", data, pe + 24 + 112 + 13 * 8, tables[1])
+    return bytes(data)
+
+
+def test_pe_imports_reads_direct_and_delayed_imports() -> None:
+    data = _pe_with_imports(["KERNEL32.dll", "Qt6Core.dll"], ["Qt6Svg.dll"])
+    assert build.pe_imports(data) == ["KERNEL32.dll", "Qt6Core.dll", "Qt6Svg.dll"]
+    assert build.pe_imports(_pe_with_imports([], [])) == []
+
+
+def test_missing_dependencies_judge_each_program_by_its_own_folder(tmp_path: Path) -> None:
+    system = tmp_path / "System32"
+    system.mkdir()
+    for name in ("KERNEL32.dll", "VCRUNTIME140_1.dll"):
+        (system / name).write_bytes(b"")
+    root = tmp_path / "dist"
+    layout = {
+        "JEditorNative.exe": (["KERNEL32.dll", "api-ms-win-crt-runtime-l1-1-0.dll", "Qt6Core.dll"], []),
+        "Qt6Core.dll": (["VCRUNTIME140_1.dll"], []),
+        "jeditor_native/qt_plugins/imageformats/qsvg.dll": (["Qt6Core.dll"], ["Qt6Svg.dll"]),
+        "media/JEditorMedia.exe": (["Qt6Core.dll"], []),
+        "media/multimedia/ffmpeg.dll": (["JEditorMedia.exe"], []),
+    }
+    for relative, (direct, delayed) in layout.items():
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        (root / relative).write_bytes(_pe_with_imports(direct, delayed))
+    assert build.missing_dependencies(root, system) == [
+        "Qt6Core.dll: VCRUNTIME140_1.dll",
+        str(Path("jeditor_native/qt_plugins/imageformats/qsvg.dll")) + ": Qt6Svg.dll",
+        str(Path("media/JEditorMedia.exe")) + ": Qt6Core.dll",
+    ]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="reads a real Windows executable")
+def test_pe_imports_reads_a_real_python_executable() -> None:
+    executable = Path(sys.base_prefix) / "python.exe"
+    assert f"python{sys.version_info.major}{sys.version_info.minor}.dll" in [
+        name.lower() for name in build.pe_imports(executable.read_bytes())]

@@ -76,6 +76,9 @@ public:
     /// 換掉 Select In（Alt+F1）原本直接選取的動作 / Replaces the old direct Select Opened File action.
     void selectIn();
 
+    /// Search Everywhere：標題列的搜尋鈕也用它 / Search Everywhere, which the header's search button uses too.
+    void searchEverywhere();
+
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -113,7 +116,6 @@ private:
     void showNavigationBar();
     void showFilePath();
     void switchHeaderSource();
-    void searchEverywhere();
     void fillSearchEverywhere(QuickOpenDialog* dialog);
 
     // 編輯器動作（NavigationEditing.cpp）/ Editor actions (NavigationEditing.cpp).

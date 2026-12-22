@@ -1,52 +1,37 @@
-# Python inspections in JEditor Native
+# Python inspections
 
-繁中摘要
+What the editor checks in Python code, how to run the checks, and which PyCharm inspection each one corresponds to.
 
-這份對照表以 PyCharm Community 的 114 項 Python 檢查為基準。JEditor 預設使用 ty 提供即時診斷。
-按 `Alt+Shift+I` 在背景檢查專案，按 `Ctrl+Alt+Shift+I` 依名稱或代碼挑一項規則，
-按 `Ctrl+Alt+Shift+H` 設定目前檔案。內建 25 項靜態規則，預設啟用其中 12 項。
-Python 2 相容性與容易受專案慣例影響的規則需手動啟用。Ruff、basedpyright 和 Pyright 是選用工具。
-下表說明各規則實際涵蓋的情境，包含需要其他工具及僅能辨識部分模式的項目。
+## Where problems come from
 
-## Run and review an inspection
-
-The bundled ty server supplies live Python diagnostics. The following **Code** menu actions
-run separate checks on demand. They leave ty and the project's tool configuration in place.
-
-| Action | Shortcut | What it checks |
+| Source | When | Needs |
 | --- | --- | --- |
-| Inspect Code | `Alt+Shift+I` | Saved project files. Uses each file's built-in profile and any available Ruff and basedpyright or Pyright tools. |
-| Run Inspection | `Ctrl+Alt+Shift+I` | Search by rule ID or title. Choose the current file or saved project. An explicit run can request a disabled rule. |
-| Configure Current File Analysis | `Ctrl+Alt+Shift+H` | Select built-in rules for this path in this project, restore defaults or clear all checkboxes. **Save and Inspect** saves these choices locally and checks the editor buffer. |
+| The language server | While you type | ty is included in the packages |
+| Built-in checks, `JE001` to `JE025` | When you run an inspection | A Python 3 interpreter. 12 of the 25 are on by default. |
+| Ruff | While you type, and when you run an inspection | `ruff` in the project's interpreter or on `PATH` |
+| basedpyright or Pyright | When you run an inspection | Either program, in the same places |
 
-Open **Problems › Inspection Results** to navigate to the reported line or notebook cell.
-**Stop** cancels active checks. An edit or closed tab cancels a running current-file check.
-Changing projects cancels the run and clears its results. Project results describe files on disk.
-Save modified notebook cells before running a project inspection.
+## Run an inspection
 
-- **Built-in checks** use the selected local Python interpreter. Python 3.11 or later supplies
-  the TOML parser needed for project dependencies. The editor sends its bundled script through
-  standard input with `-I -B -S`.
-  It parses files and reads local package metadata. It never runs the inspected source,
-  starts a kernel, installs packages or contacts a package index.
-- **Ruff** checks current editor text via standard input. Each named check requests one rule,
-  including preview mode for `FURB113`, `PLR6104` and `PLR6301`. Project-wide **Inspect Code**
-  respects the project's selection. Inspection disables automatic fixes even if `fix = true`.
-- **basedpyright / Pyright** read saved files and use the active project configuration.
-  Named runs show only matching reports. Rules disabled by configuration or absent from the
-  installed version can produce no results. Save a changed file before checking it with Pyright.
-- The picker lists 25 built-in IDs, 100 Ruff codes and 38 Pyright diagnostic names.
-  Install optional tools in the project environment or on `PATH`. These entries identify
-  external capabilities available on demand. The editor does not start extra servers at launch.
-  Language-server quick fixes remain available through `Alt+Enter` where the server supports them.
+| Command | Press | What it checks |
+| --- | --- | --- |
+| **Code › Analyze Code › Inspect Code…** | `Alt+Shift+I` | All saved files of the project, with every tool that is available |
+| **Code › Analyze Code › Run Inspection…** | `Ctrl+Alt+Shift+I` | One rule, found by code or title, in the current file or the project. It also runs rules that are off. |
+| **Code › Analyze Code › Configure Current File Analysis…** | `Ctrl+Alt+Shift+H` | Chooses the built-in rules for the current file. **Save and Inspect** keeps the choice and checks the file. |
+
+The results are in **Problems**: choose **Inspection Results** and double-click one to go to its line or notebook cell. **Stop**
+cancels a run. The commands never change your files or the project's configuration.
+
+- **Built-in checks** only parse files and read the metadata of installed packages. They never run your code, start a kernel
+  or contact a package index.
+- **Ruff** checks the text in the editor, saved or not. Checking the whole project uses the rules that the project selected.
+- **basedpyright and Pyright** read saved files and the project's configuration. A rule that the configuration turns off, or
+  that your version does not have, gives no results.
 
 ## Coverage map
 
-The reference set comes from the inspection registrations in `python/**/resources` and
-the display names in `PyPsiBundle.properties` at `JetBrains/intellij-community` commit `a07a8c3`.
-Rows group related inspections. The mappings identify useful counterparts and partial checks.
-Names, analysis depth and available fixes differ across tools. **Optional** marks a built-in
-rule that ships disabled. External rules also depend on the installed tool and configuration.
+The list follows PyCharm Community's source (commit `a07a8c3`), with related inspections in one row. The tools differ in how deep
+they look and in the fixes they offer. **Optional** marks a built-in check that is off by default.
 
 | PyCharm inspection | Group | Corresponding checks |
 | --- | --- | --- |
@@ -161,18 +146,3 @@ rule that ships disabled. External rules also depend on the installed tool and c
   budget. A run returns up to 3,000 diagnostics. The time limits are 30 seconds for a file
   and three minutes for a project. Problems shows warnings for skipped inputs, truncation
   and tool failures. Other tools can still return results when one fails.
-
-## Verification
-
-- [Analyzer tests](../tests/python/test_python_inspections.py) cover all built-in rule IDs,
-  positive and negative examples, isolated execution, dependency locations, notebook cells,
-  malformed input, per-file choices and truncation.
-- [Native tests](../tests/native/test_inspections.cpp) exercise the menu shortcuts, saved
-  project profiles, unsaved Unicode buffers, cancellation, superseded work, failed tools,
-  incremental Problems rendering and navigation after asynchronous notebook loading.
-  The integration case uses real Ruff and basedpyright executables beside the test interpreter
-  and skips when either executable is missing.
-- On Windows the focused Release run used MSVC, Qt's offscreen platform, a local Python
-  environment with Ruff and basedpyright, and a real Jupyter kernel for `test_notebook`.
-  All 32 analyzer tests passed on Python 3.12 and 3.14. The CTest run passed 13 cases in
-  `test_inspections`, 8 in `test_refactor` and 8 in `test_notebook` with zero skips.

@@ -57,6 +57,7 @@ class LocalHistory;
 class ProblemsPanel;
 class TerminalWidget;
 class EditingTools;
+class ToolWindows;
 struct WorkContext;
 struct IssueTask;
 struct IssueClient;
@@ -67,6 +68,7 @@ class DeploymentQueue;
 class McpBridge;
 class ShareSession;
 class MediaPlayerClient;
+class BrowserClient;
 class LineModel;
 class NavigationActions;
 class PlotsPanel;
@@ -137,6 +139,9 @@ private:
     std::function<void()> onEditor(void (CodeEditor::*method)());
     std::function<void()> onLsp(void (EditorLsp::*method)());
     void showBottomPanel(QWidget* panel);
+    /// 把停駐窗登記到圖示列，並疊到各自的位置 / Register the docks with the stripes and stack each in its place.
+    void registerToolDocks();
+    void hideToolPanel();
     QWidget* activeToolTab() const;
     void toggleToolTab();
     void liftToolTab(QWidget* panel);
@@ -234,9 +239,9 @@ private:
 
     // 執行設定（MainWindowRun.cpp）/ Run configurations (MainWindowRun.cpp).
     void addRunControls(QToolBar* toolbar);
-    void createActivityBar(QAction* search);
-    void finishActivityBar(QAction* problems, QAction* terminal);
-    void createRunToolbar(QAction* file, QAction* command);
+    void createRunToolbar();
+    void addHeaderButtons(QToolBar* toolbar);
+    void createPlots();
     void refreshRunSelector();
     void loadRunConfigs();
     void saveRunConfigs();
@@ -272,6 +277,14 @@ private:
     void createPluginCommands();
     void onPluginsChanged(bool languagesChanged);
     void reformatCode();
+    /// 明確存檔（Ctrl+S、Save All）：設定開啟時先用內建排版程式排版，結束（任何結果）或等太久後再存。
+    /// An explicit save (Ctrl+S, Save All): with the setting on, reformat with the built-in formatter first and
+    /// save once it ends, whatever the outcome, or after a time limit.
+    void saveWithActions(CodeEditor* editor);
+    void saveAllWithActions();
+    /// 開始存檔前的排版；外掛排版程式或沒有排版程式時不開始並回傳 false。
+    /// Start the formatting before a save; false, with nothing started, for plugin formatters or no formatter.
+    bool startFormattingForSave(CodeEditor* editor, EditorLsp* lsp);
     void applyEditorConfig(CodeEditor* editor);
     PluginCommandManager* pluginCommands_ = nullptr;
     // 找不到 Python 時：下載安裝或選直譯器（MainWindowPython.cpp）
@@ -280,6 +293,8 @@ private:
     /// or times out.
     void offerPythonSetup(const QString& title);
     void askPythonSetup(const QString& title);
+    /// 讓語言伺服器用專案的直譯器找套件 / Let the language server find packages in the project's interpreter.
+    void shareInterpreterWithServers();
     void downloadPython();
     void createProjectVenv(const QString& baseInterpreter);
     void runVenvCommand(const QStringList& command);
@@ -302,11 +317,10 @@ private:
     QTabWidget* tabs_ = nullptr;
     FindBar* findBar_ = nullptr;
     ProjectView* projectTree_ = nullptr;
-    QToolBar* activity_ = nullptr;
+    ToolWindows* toolWindows_ = nullptr;
     QAction* settingsAction_ = nullptr;
     QComboBox* runSelector_ = nullptr;
     PlotsPanel* plots_ = nullptr;
-    QDockWidget* plotsDock_ = nullptr;
     QList<RunConfig> runConfigs_;
     QString selectedRun_;
     QFileSystemWatcher* fileWatcher_ = nullptr;
@@ -322,13 +336,13 @@ private:
     QDockWidget* projectDock_ = nullptr;
     QDockWidget* bottomDock_ = nullptr;
     QTabWidget* bottomTabs_ = nullptr;
-    QList<QPointer<QWidget>> toolOrder_;
     LspManager* lsp_ = nullptr;
     FileIndex* fileIndex_ = nullptr;
     DeploymentQueue* deployment_ = nullptr;
     McpBridge* mcp_ = nullptr;
     QPointer<ShareSession> share_;
     MediaPlayerClient* media_ = nullptr;
+    BrowserClient* browser_ = nullptr;
     /// 「當文字編輯」時略過圖片檢視 / Skips the image viewer for Edit as Text.
     bool openingAsText_ = false;
     /// 本機整行補全的模型；第一次使用時才學 / The local line completion model, learned on first use.
@@ -419,6 +433,7 @@ private:
     // Console, layout, zoom, Local History and scratch files (MainWindowTools.cpp).
     void createTools();
     void addToolActions();
+    void addAssistantActions(QMenu* tools);
     void addRunToolActions(QMenu* runMenu);
     void addPerformanceActions(QMenu* runMenu, QMenu* tools);
     void measurePython(const RunConfig& config, int iterations);
@@ -463,6 +478,7 @@ private:
     void completeLineLocally();
     void openImage(const QString& path);
     void openMedia(const QString& path);
+    void openWebBrowser();
     void completeLineWithLocalModel();
     void configureLocalModel();
     void addSettingsSync(QMenu* manage, std::function<void()> reapply);

@@ -38,6 +38,9 @@ public:
     /// 回傳是否接受啟動請求，後續失敗由 stopped 回報。
     /// Returns whether launch was accepted. Later failures are reported through stopped.
     bool start(const QStringList& command, const QString& rootPath, const QStringList& workspaceFolders = {});
+    /// 伺服器用 workspace/configuration 詢問時的答案：區段名稱 → 內容；沒有列出的區段回 null。
+    /// The answers to workspace/configuration: section name → value; a section not listed gets null.
+    void setConfiguration(const QJsonObject& sections) { configuration_ = sections; }
     /// 若伺服器未訂閱資料夾變更，就需要以新清單重新初始化。
     /// A server that did not register for folder changes needs a fresh initialization.
     bool setWorkspaceFolders(const QStringList& folders);
@@ -95,6 +98,7 @@ private:
     QHash<int, ResponseHandler> pending_;
     QList<QJsonObject> queued_;
     QJsonObject capabilities_;
+    QJsonObject configuration_;
     QString rootPath_;
     QJsonArray workspaceFolders_;
     QSet<QString> folderSubscriptions_;

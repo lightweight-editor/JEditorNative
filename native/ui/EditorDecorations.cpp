@@ -6,6 +6,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/EditorAssist.h"
 #include "ui/InlayHintsController.h"
+#include "ui/Minimap.h"
 #include "ui/StickyLines.h"
 #include "ui/Theme.h"
 
@@ -61,6 +62,13 @@ void EditorDecor::apply(const EditorViewOptions& options) {
     }
     if (runGutter_ != nullptr) {
         runGutter_->setEnabled(options.runGutter);
+    }
+    // 關掉時整個刪除，不留任何東西 / Turned off, the minimap is deleted outright.
+    if (options.minimap && minimap_ == nullptr) {
+        minimap_ = new Minimap(editor_);
+    } else if (!options.minimap && minimap_ != nullptr) {
+        editor_->setRightPanel(nullptr);
+        delete minimap_;
     }
     editor_->viewport()->update();
 }

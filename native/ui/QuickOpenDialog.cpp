@@ -2,7 +2,9 @@
 #include "ui/ItemViewKeys.h"
 
 #include "core/FuzzyMatch.h"
+#include "ui/Theme.h"
 #include "ui/UiMetrics.h"
+#include "ui/WindowChrome.h"
 
 #include <QFutureWatcher>
 #include <QLabel>
@@ -16,6 +18,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QTabBar>
+#include <QTextLayout>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -26,53 +29,109 @@ namespace je {
 namespace {
 
 constexpr int kDataRole = Qt::UserRole + 1;
+constexpr int kDetailRole = Qt::UserRole + 2;
 constexpr int kInlineSearchLimit = 1024;
 constexpr int kFilterDelayMs = 30;
+// 彈窗的大小：視窗的一個比例，但有上限，大螢幕上不會變成一整片 / The popup takes a share of the window, capped so that it
+// does not become a wall on a large screen.
 constexpr double kWidthRatio = 0.55;
 constexpr double kHeightRatio = 0.6;
-constexpr int kTopOffset = 60;
-constexpr int kDetailRole = Qt::UserRole + 2;
+constexpr int kMaxWidth = 780;
+constexpr int kMaxHeight = 560;
+constexpr int kTopOffset = 56;
+constexpr int kRowHeight = 28;
+constexpr int kIconSize = 16;
+constexpr int kInputHeight = 40;
+constexpr int kEdge = 8;
+constexpr int kFooterMargin = 6;
 
 // 共用一個委派繪製所有列，避免每個搜尋結果都建立元件。
 // One delegate paints the whole list, avoiding widgets for individual search results.
 class ResultDelegate final : public QStyledItemDelegate {
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    ResultDelegate(const QLineEdit* input, QObject* parent) : QStyledItemDelegate(parent), input_(input) {}
 
-    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override {
-        return {0, option.fontMetrics.height() * 2};
+    QSize sizeHint(const QStyleOptionViewItem&, const QModelIndex&) const override {
+        return {0, scaled(kRowHeight)};
     }
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
         QStyleOptionViewItem row(option);
         initStyleOption(&row, index);
-        const bool selected = row.state.testFlag(QStyle::State_Selected);
-        const QString text = row.text;
-        row.text.clear();
         if (!row.widget) {
             QStyledItemDelegate::paint(painter, option, index);
             return;
         }
+        const QString text = row.text;
+        const QIcon icon = row.icon;
+        row.text.clear();
+        row.icon = {};
+        row.features &= ~QStyleOptionViewItem::HasDecoration;
         row.widget->style()->drawControl(QStyle::CE_ItemViewItem, &row, painter, row.widget);
-        const QString detail = index.data(kDetailRole).toString();
-        const int gap = row.fontMetrics.height();
-        const QRect area = row.rect.adjusted(gap / 2, 0, -gap / 2, 0);
-        const int width = detail.isEmpty() ? 0
-            : std::min(area.width() / 2, row.fontMetrics.horizontalAdvance(detail));
         painter->save();
         painter->setFont(row.font);
-        painter->setPen(row.palette.color(selected ? QPalette::HighlightedText : QPalette::Text));
-        const int available = detail.isEmpty() ? area.width() : area.width() - width - gap;
-        painter->drawText(area, Qt::AlignLeft | Qt::AlignVCenter,
-                          row.fontMetrics.elidedText(text, Qt::ElideMiddle, available));
-        if (!detail.isEmpty()) {
-            painter->setPen(row.palette.color(selected ? QPalette::HighlightedText : QPalette::PlaceholderText));
-            painter->drawText(area, Qt::AlignRight | Qt::AlignVCenter,
-                              row.fontMetrics.elidedText(detail, Qt::ElideMiddle, width));
+        QRect area = row.rect.adjusted(scaled(kEdge), 0, -scaled(kEdge), 0);
+        if (!icon.isNull()) {
+            const int side = scaled(kIconSize);
+            icon.paint(painter, QRect(area.left(), area.center().y() - side / 2, side, side));
+            area.setLeft(area.left() + side + scaled(kEdge));
         }
+        const bool selected = row.state.testFlag(QStyle::State_Selected);
+        const QColor ink = row.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        const int taken = paintDetail(painter, row, area, index.data(kDetailRole).toString(), ink, selected);
+        paintName(painter, row.fontMetrics.elidedText(text, Qt::ElideMiddle, area.width() - taken), area, ink, selected);
         painter->restore();
     }
+
+private:
+    /// 靠右的說明；回傳它連同間距佔的寬度 / The detail on the right; returns the width it takes with its gap.
+    static int paintDetail(QPainter* painter, const QStyleOptionViewItem& row, const QRect& area, const QString& detail,
+                           const QColor& ink, bool selected) {
+        if (detail.isEmpty()) {
+            return 0;
+        }
+        const int width = std::min(area.width() / 2, row.fontMetrics.horizontalAdvance(detail) + 1);
+        painter->setPen(selected ? ink : row.palette.color(QPalette::PlaceholderText));
+        painter->drawText(area, Qt::AlignRight | Qt::AlignVCenter, row.fontMetrics.elidedText(detail, Qt::ElideMiddle, width));
+        return width + row.fontMetrics.height();
+    }
+
+    /// 名稱，符合輸入的字元用粗體與強調色標出來 / The name, with the characters that match the input bold and accented.
+    void paintName(QPainter* painter, const QString& text, const QRect& area, const QColor& ink, bool selected) const {
+        QTextLayout layout(text, painter->font());
+        QTextOption wrap;
+        wrap.setWrapMode(QTextOption::NoWrap);
+        layout.setTextOption(wrap);
+        QList<QTextLayout::FormatRange> marks;
+        QTextCharFormat strong;
+        strong.setFontWeight(QFont::Bold);
+        if (!selected) {
+            strong.setForeground(currentTheme().link);
+        }
+        for (const int at : fuzzyPositions(input_->text(), text)) {
+            if (!marks.isEmpty() && marks.last().start + marks.last().length == at) {
+                ++marks.last().length;
+            } else {
+                marks.append({at, 1, strong});
+            }
+        }
+        layout.setFormats(marks);
+        layout.beginLayout();
+        QTextLine line = layout.createLine();
+        line.setLineWidth(area.width());
+        layout.endLayout();
+        painter->setPen(ink);
+        layout.draw(painter, QPointF(area.left(), area.top() + (area.height() - line.height()) / 2));
+    }
+
+    const QLineEdit* input_;
 };
+
+QLabel* hint(const QString& text, QWidget* parent) {
+    auto* label = new QLabel(text, parent);
+    label->setForegroundRole(QPalette::PlaceholderText);
+    return label;
+}
 
 }  // namespace
 
@@ -80,26 +139,8 @@ QuickOpenDialog::QuickOpenDialog(QWidget* parent, const QString& placeholder)
     : QDialog(parent, Qt::Popup), input_(new QLineEdit(this)), list_(new QListWidget(this)), filterTimer_(new QTimer(this)),
       count_(new QLabel(this)) {
     setAttribute(Qt::WA_DeleteOnClose);
-    auto* layout = new QVBoxLayout(this);
-    const int margin = scaled(10);
-    layout->setContentsMargins(margin, margin, margin, margin);
-    input_->setMinimumHeight(scaled(36));
-    input_->setClearButtonEnabled(true);
-    list_->setFrameShape(QFrame::NoFrame);
-    list_->setItemDelegate(new ResultDelegate(list_));
-    list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    layout->addWidget(input_);
-    layout->addWidget(list_);
-    auto* footer = new QHBoxLayout;
-    footer->addWidget(new QLabel(QStringLiteral("↑ ↓     Enter   ") + tr("Open") + QStringLiteral("     Esc   ") + tr("Close"), this));
-    splitHint_ = new QLabel(QStringLiteral("   Shift+Enter   ") + tr("Split Right"), this);
-    footer->addWidget(splitHint_);
-    footer->addStretch();
-    footer->addWidget(count_);
-    layout->addLayout(footer);
-    input_->setPlaceholderText(placeholder);
-    input_->installEventFilter(this);
-    list_->setUniformItemSizes(true);
+    chrome::roundPopup(this);
+    createLayout(placeholder);
     filterTimer_->setSingleShot(true);
     filterTimer_->setInterval(kFilterDelayMs);
     connect(filterTimer_, &QTimer::timeout, this, &QuickOpenDialog::applyFilter);
@@ -113,6 +154,57 @@ QuickOpenDialog::QuickOpenDialog(QWidget* parent, const QString& placeholder)
     });
     activateOnReturn(list_);
     connect(list_, &QListWidget::itemActivated, this, &QuickOpenDialog::accept);
+}
+
+void QuickOpenDialog::createLayout(const QString& placeholder) {
+    auto* layout = new QVBoxLayout(this);
+    const int edge = scaled(kEdge);
+    layout->setContentsMargins(1, 1, 1, 1);
+    layout->setSpacing(0);
+    // 輸入欄直接融入彈窗，下面一條細線和結果分開 / The input blends into the popup, with a thin line between it and the results.
+    input_->setFrame(false);
+    input_->setMinimumHeight(scaled(kInputHeight));
+    input_->setClearButtonEnabled(true);
+    input_->setPlaceholderText(placeholder);
+    input_->addAction(icon(IconId::Search, IconTone::Muted), QLineEdit::LeadingPosition);
+    input_->installEventFilter(this);
+    list_->setFrameShape(QFrame::NoFrame);
+    list_->setItemDelegate(new ResultDelegate(input_, list_));
+    list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    list_->setUniformItemSizes(true);
+    auto* field = new QHBoxLayout;
+    field->setContentsMargins(edge / 2, 0, edge / 2, 0);
+    field->addWidget(input_);
+    layout->addLayout(field);
+    layout->addSpacing(1);
+    layout->addWidget(list_, 1);
+    layout->addWidget(createFooter());
+}
+
+QWidget* QuickOpenDialog::createFooter() {
+    auto* footer = new QWidget(this);
+    auto* row = new QHBoxLayout(footer);
+    const int margin = scaled(kFooterMargin);
+    row->setContentsMargins(scaled(kEdge), margin, scaled(kEdge), margin);
+    row->setSpacing(2 * scaled(kEdge));
+    row->addWidget(hint(QStringLiteral("Enter  ") + tr("Open"), footer));
+    splitHint_ = hint(QStringLiteral("Shift+Enter  ") + tr("Split Right"), footer);
+    row->addWidget(splitHint_);
+    row->addWidget(hint(QStringLiteral("Esc  ") + tr("Close"), footer));
+    row->addStretch();
+    count_->setForegroundRole(QPalette::PlaceholderText);
+    row->addWidget(count_);
+    return footer;
+}
+
+void QuickOpenDialog::paintEvent(QPaintEvent*) {
+    QPainter painter(this);
+    const Theme& theme = currentTheme();
+    painter.fillRect(rect(), theme.windowBackground);
+    painter.fillRect(QRect(0, input_->y(), width(), input_->height()), theme.panelBackground);
+    painter.fillRect(QRect(0, list_->y() - 1, width(), 1), theme.border);
+    painter.setPen(theme.border);
+    painter.drawRect(rect().adjusted(0, 0, -1, -1));
 }
 
 QuickOpenDialog::~QuickOpenDialog() {
@@ -161,6 +253,7 @@ void QuickOpenDialog::setTabs(const QStringList& names) {
     if (tabs_ == nullptr) {
         tabs_ = new QTabBar(this);
         tabs_->setDrawBase(false);
+        tabs_->setExpanding(false);
         static_cast<QVBoxLayout*>(layout())->insertWidget(0, tabs_);
         connect(tabs_, &QTabBar::currentChanged, this, [this](int index) {
             alternate_ = false;
@@ -187,8 +280,8 @@ QString QuickOpenDialog::query() const {
 void QuickOpenDialog::popup() {
     if (QWidget* owner = parentWidget()) {
         const QRect area = owner->window()->geometry();
-        const int width = static_cast<int>(area.width() * kWidthRatio);
-        const int height = static_cast<int>(area.height() * kHeightRatio);
+        const int width = std::min(static_cast<int>(area.width() * kWidthRatio), scaled(kMaxWidth));
+        const int height = std::min(static_cast<int>(area.height() * kHeightRatio), scaled(kMaxHeight));
         setGeometry(area.x() + (area.width() - width) / 2, area.y() + scaled(kTopOffset), width, height);
     }
     splitHint_->setVisible(isSignalConnected(QMetaMethod::fromSignal(&QuickOpenDialog::chosenAlternate)));
@@ -251,6 +344,11 @@ void QuickOpenDialog::showResults(const QList<int>& indices) {
     for (const int index : std::as_const(ordered)) {
         const QuickItem item = currentSource().itemAt(index);
         auto* row = new QListWidgetItem(item.text, list_);
+        if (item.file) {
+            row->setIcon(fileIcon(item.text));
+        } else if (item.icon) {
+            row->setIcon(icon(*item.icon, IconTone::Muted));
+        }
         row->setData(kDetailRole, item.detail);
         row->setData(Qt::AccessibleDescriptionRole, item.detail);
         row->setData(kDataRole, item.data);

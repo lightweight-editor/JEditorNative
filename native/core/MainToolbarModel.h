@@ -34,9 +34,6 @@ struct BadgeColours {
 /// near-black, whichever contrasts more.
 BadgeColours projectBadgeColours(const QString& name, bool darkTheme);
 
-/// WCAG 對比度（1 到 21）/ The WCAG contrast ratio (1 to 21).
-double contrastRatio(quint32 first, quint32 second);
-
 /// 分支彈出選單的兩組清單 / The two lists of the branch popup.
 struct BranchGroups {
     QList<GitBranch> local;

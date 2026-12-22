@@ -29,6 +29,23 @@ def test_a_foreign_plugin_path_is_dropped_when_the_package_has_none(tmp_path: Pa
     assert "QT_PLUGIN_PATH" not in environ
 
 
+def test_the_users_plugin_path_is_recorded_for_child_processes(tmp_path: Path) -> None:
+    (tmp_path / "qt_plugins").mkdir()
+    environ = {"PATH": "", "QT_PLUGIN_PATH": "C:/PySide6/plugins"}
+    jeditor_native.prepare_environment(environ, package_dir=tmp_path, prefix=str(tmp_path / "no-env"))
+    jeditor_native.prepare_environment(environ, package_dir=tmp_path, prefix=str(tmp_path / "no-env"))
+    assert environ["JEDITOR_LAUNCHER_OVERRIDES"] == "QT_PLUGIN_PATH"
+    assert environ["JEDITOR_ORIGINAL_QT_PLUGIN_PATH"] == "C:/PySide6/plugins"
+
+
+def test_an_unset_plugin_path_is_recorded_as_unset(tmp_path: Path) -> None:
+    (tmp_path / "qt_plugins").mkdir()
+    environ = {"PATH": ""}
+    jeditor_native.prepare_environment(environ, package_dir=tmp_path, prefix=str(tmp_path / "no-env"))
+    assert environ["JEDITOR_LAUNCHER_OVERRIDES"] == "QT_PLUGIN_PATH"
+    assert "JEDITOR_ORIGINAL_QT_PLUGIN_PATH" not in environ
+
+
 def test_the_environment_tool_folder_goes_first_on_path_once(tmp_path: Path) -> None:
     scripts = tmp_path / ("Scripts" if os.name == "nt" else "bin")
     scripts.mkdir()

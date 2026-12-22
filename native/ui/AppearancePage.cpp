@@ -1,6 +1,7 @@
 #include "ui/AppearancePage.h"
 
 #include "core/Settings.h"
+#include "ui/MainMenuBar.h"
 #include "ui/Theme.h"
 
 #include <QCheckBox>
@@ -43,7 +44,8 @@ AppearancePage::AppearancePage(QWidget* parent)
       uiDefault_(new QCheckBox(tr("System default"), this)),
       editorFamily_(new QFontComboBox(this)),
       editorSize_(new QSpinBox(this)),
-      editorDefault_(new QCheckBox(tr("Default"), this)) {
+      editorDefault_(new QCheckBox(tr("Default"), this)),
+      menuRow_(new QCheckBox(tr("Show the main menu in a separate row"), this)) {
     fillChoices();
     buildLayout();
     loadFonts();
@@ -81,6 +83,8 @@ void AppearancePage::buildLayout() {
     form->addRow(tr("Theme:"), theme_);
     form->addRow(tr("Editor color scheme:"), schemeRow);
     form->addRow(tr("Widget style:"), style_);
+    menuRow_->setChecked(MainMenuBar::usesSeparateRow());
+    form->addRow(QString(), menuRow_);
     form->addRow(tr("UI font:"), createFontRow(uiFamily_, uiSize_, uiDefault_));
     form->addRow(tr("Editor font:"), createFontRow(editorFamily_, editorSize_, editorDefault_));
     form->addRow(tr("UI scale:"), scale_);
@@ -167,6 +171,9 @@ void AppearancePage::apply() {
     manager.setUiFont(uiDefault_->isChecked() ? QString() : uiFamily_->currentFont().family(), uiDefault_->isChecked() ? 0 : uiSize_->value());
     manager.setEditorFont(editorDefault_->isChecked() ? QString() : editorFamily_->currentFont().family(), editorSize_->value());
     openSettings()->setValue(settings_keys::kUiScale, scale_->currentData().toString());
+    if (menuRow_->isChecked() != MainMenuBar::usesSeparateRow()) {
+        MainMenuBar::setSeparateRow(menuRow_->isChecked());
+    }
 }
 
 }  // namespace je

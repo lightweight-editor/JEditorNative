@@ -2,6 +2,7 @@
 
 #include "core/LspTypes.h"
 #include "ui/CodeEditor.h"
+#include "ui/Icons.h"
 #include "ui/NotebookOutput.h"
 #include "ui/NotebookWidgetView.h"
 #include "ui/WidgetHostClient.h"
@@ -206,24 +207,24 @@ void NotebookWindow::createWorkspace() {
 void NotebookWindow::createCellActions(QToolBar* toolbar) {
     toolbar->addAction(tr("+ Code"), this, [this] { insertCell(NotebookCell::Kind::Code); });
     toolbar->addAction(tr("+ Markdown"), this, [this] { insertCell(NotebookCell::Kind::Markdown); });
-    up_ = toolbar->addAction(style()->standardIcon(QStyle::SP_ArrowUp), tr("Move cell up"), this, [this] { moveCell(-1); });
-    down_ = toolbar->addAction(style()->standardIcon(QStyle::SP_ArrowDown), tr("Move cell down"), this, [this] { moveCell(1); });
-    remove_ = toolbar->addAction(style()->standardIcon(QStyle::SP_TrashIcon), tr("Delete cell"), this, &NotebookWindow::deleteCell);
+    up_ = toolbar->addAction(icon(IconId::ArrowUp), tr("Move cell up"), this, [this] { moveCell(-1); });
+    down_ = toolbar->addAction(icon(IconId::ArrowDown), tr("Move cell down"), this, [this] { moveCell(1); });
+    remove_ = toolbar->addAction(icon(IconId::Trash), tr("Delete cell"), this, &NotebookWindow::deleteCell);
 }
 
 void NotebookWindow::createActions() {
     auto* bar = addToolBar(tr("Jupyter Notebook"));
     bar->setMovable(false);
     bar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    save_ = bar->addAction(style()->standardIcon(QStyle::SP_DialogSaveButton), tr("Save"), this, [this] { save(path_, false); });
+    save_ = bar->addAction(icon(IconId::Save), tr("Save"), this, [this] { save(path_, false); });
     save_->setShortcut(QKeySequence::Save);
     saveAs_ = bar->addAction(tr("Save As…"), this, &NotebookWindow::saveAs);
     saveAs_->setShortcut(QKeySequence::SaveAs);
     bar->addSeparator();
-    run_ = bar->addAction(style()->standardIcon(QStyle::SP_MediaPlay), tr("Run cell"), this, [this] { run(RunMode::Current); });
+    run_ = bar->addAction(icon(IconId::Run, IconTone::Success), tr("Run cell"), this, [this] { run(RunMode::Current); });
     run_->setToolTip(tr("Ctrl+Enter runs this cell. Shift+Enter runs and advances."));
     runAll_ = bar->addAction(tr("Run all"), this, [this] { run(RunMode::All); });
-    stop_ = bar->addAction(style()->standardIcon(QStyle::SP_MediaStop), tr("Stop kernel"), this, &NotebookWindow::stop);
+    stop_ = bar->addAction(icon(IconId::Stop, IconTone::Error), tr("Stop kernel"), this, &NotebookWindow::stop);
     clear_ = bar->addAction(tr("Clear outputs"), this, &NotebookWindow::clearOutputs);
     bar->addSeparator();
     python_ = bar->addAction(tr("Python Interpreter"), this, &NotebookWindow::choosePython);

@@ -6,6 +6,7 @@
 #include "ui/RemoteHostsPanel.h"
 #include "ui/RemoteInterpretersPage.h"
 #include "ui/RunPanel.h"
+#include "ui/ToolWindows.h"
 
 #include <QFileInfo>
 #include <QFutureWatcher>
@@ -57,7 +58,7 @@ void MainWindow::showRemoteHosts() {
         };
         hooks.isOpen = [this](const QString& path) { return editorForPath(path) != nullptr; };
         panel = new RemoteHostsPanel(std::move(hooks), bottomTabs_);
-        bottomTabs_->addTab(panel, tr("Remote Hosts"));
+        toolWindows_->addPanel(QStringLiteral("remoteHosts"), panel, tr("Remote Hosts"));
         connect(panel, &RemoteHostsPanel::configureRequested, this, [this] {
             showSettings(RemoteInterpretersPage::tr("Remote Interpreters"));
         });

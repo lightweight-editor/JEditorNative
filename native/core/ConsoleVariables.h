@@ -74,6 +74,14 @@ std::optional<ConsoleChildren> parseConsoleChildren(const QByteArray& json);
 /// 要求展開 path 的內容；path 的名稱空白時要求重送一份摘要。
 /// Ask for the children of path; an empty name asks for a fresh snapshot instead.
 QByteArray consoleChildrenRequest(qint64 id, const ConsoleVariablePath& path);
+/// 把 Python 字面值 value 指定給 path（頂層名稱或內建 list、dict 的一項）；橋接只用 ast.literal_eval 讀它。
+/// 成功時橋接送出新摘要，失敗時以帶 error 的展開回覆答覆。
+/// Assign the Python literal value to path (a top-level name or an item of a built-in list or dict); the bridge
+/// reads it with ast.literal_eval only. Success brings a fresh snapshot, failure an expansion answer with an error.
+QByteArray consoleSetRequest(qint64 id, const ConsoleVariablePath& path, const QString& value);
+/// 設值時可輸入的最長字面值，讓要求留在橋接的大小上限內 / The longest literal a set request may carry, keeping
+/// the request under the bridge's size limit.
+inline constexpr qsizetype kMaxConsoleValueChars = 1000;
 QString consoleRequestFileName(qint64 id);
 
 /// 讀通道資料夾：最新的摘要（序號大於 lastSequence 的）與所有展開回覆，讀過的檔案會刪掉。

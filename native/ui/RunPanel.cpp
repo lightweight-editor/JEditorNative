@@ -1,4 +1,6 @@
 #include "ui/RunPanel.h"
+#include "ui/EmptyHint.h"
+#include "ui/IconButton.h"
 #include "ui/ItemViewKeys.h"
 
 #include "core/BackgroundTasks.h"
@@ -43,12 +45,11 @@ QString urlUnder(const QPlainTextEdit* output, const QPoint& position) {
     return consoleUrlAt(cursor.block().text(), cursor.positionInBlock());
 }
 
-QToolButton* toolButton(QWidget* parent, const QString& text, const QString& tip) {
+QToolButton* toolButton(QWidget* parent, IconId id, const QString& text, const QString& tip, IconTone tone = IconTone::Normal) {
     auto* button = new QToolButton(parent);
     button->setText(text);
     button->setToolTip(tip);
-    button->setAutoRaise(true);
-    return button;
+    return showIconOnly(button, id, tone);
 }
 
 }  // namespace
@@ -57,11 +58,12 @@ RunConsole::RunConsole(QWidget* parent)
     : QWidget(parent),
       output_(new ConsoleOutput(this)),
       input_(new QLineEdit(this)),
-      rerunButton_(toolButton(this, tr("Rerun"), tr("Run again"))),
-      stopButton_(toolButton(this, tr("Stop"), tr("Stop the program"))) {
+      rerunButton_(toolButton(this, IconId::Rerun, tr("Rerun"), tr("Run again"), IconTone::Success)),
+      stopButton_(toolButton(this, IconId::Stop, tr("Stop"), tr("Stop the program"), IconTone::Error)) {
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(toolBarMargins());
-    QToolButton* clearButton = toolButton(this, tr("Clear"), tr("Clear the output"));
+    bar->setSpacing(toolBarSpacing());
+    QToolButton* clearButton = toolButton(this, IconId::Trash, tr("Clear"), tr("Clear the output"));
     bar->addWidget(rerunButton_);
     bar->addWidget(stopButton_);
     bar->addWidget(clearButton);
@@ -230,6 +232,7 @@ RunPanel::RunPanel(QWidget* parent) : QWidget(parent), tabs_(new QTabWidget(this
     tabs_->setTabsClosable(true);
     tabs_->setMovable(true);
     connect(tabs_, &QTabWidget::tabCloseRequested, this, &RunPanel::closeConsole);
+    EmptyHint::over(tabs_, tr("Run a file or a configuration to see its output here"));
 }
 
 RunConsole* RunPanel::consoleFor(const QString& title) {

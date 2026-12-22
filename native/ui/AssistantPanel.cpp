@@ -1,4 +1,6 @@
 #include "ui/AssistantPanel.h"
+#include "ui/AdaptiveStyle.h"
+#include "ui/IconButton.h"
 
 #include "core/AgentTools.h"
 #include "core/RemoteJobs.h"
@@ -25,6 +27,7 @@ namespace je {
 
 namespace {
 
+constexpr int kBackendCharacters = 14;
 constexpr int kRenderDelayMs = 100;
 constexpr int kTokenTimeoutMs = 15000;
 constexpr qsizetype kMaxFileChars = 100 * 1024;
@@ -53,46 +56,61 @@ QString fenced(const QString& text) {
 AssistantPanel::AssistantPanel(std::function<Context()> context, QStringList command, QWidget* parent)
     : QWidget(parent), context_(std::move(context)), command_(std::move(command)), transcript_(new QTextBrowser(this)),
       input_(new QPlainTextEdit(this)), includeFile_(new QCheckBox(tr("Include the current file"), this)),
-      agentMode_(new QCheckBox(tr("Agent mode (Claude can edit files after you approve)"), this)),
+      agentMode_(new QCheckBox(tr("Agent mode"), this)),
       backends_(new QComboBox(this)), commandButton_(new QToolButton(this)), send_(new QPushButton(tr("Send"), this)),
       stop_(new QPushButton(tr("Stop"), this)), status_(new QLabel(this)), renderTimer_(new QTimer(this)) {
     transcript_->setOpenExternalLinks(true);
     transcript_->setPlaceholderText(tr("Ask the AI assistant about your code. Ctrl+Enter sends."));
     input_->setPlaceholderText(tr("Ask a question"));
+    AdaptiveStyle::setFramed(input_);
+    agentMode_->setToolTip(tr("Claude can edit files after you approve"));
     input_->setMaximumHeight(input_->fontMetrics().lineSpacing() * 5);
     includeFile_->setChecked(true);
     for (const AssistantBackend& backend : assistantBackends()) {
         backends_->addItem(tr(backend.label.toUtf8().constData()), backend.id);
     }
     backends_->setToolTip(tr("Which AI answers: the Claude API or an AI command-line tool installed on this computer"));
-    backends_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    backends_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    backends_->setMinimumContentsLength(kBackendCharacters);
     commandButton_->setText(tr("Command…"));
     commandButton_->setToolTip(tr("Edit the command line used for this assistant"));
+    showIconOnly(commandButton_, IconId::Settings);
     status_->setMinimumWidth(0);
     status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    auto* newChat = new QPushButton(tr("New Chat"), this);
-    auto* bar = new QHBoxLayout;
-    bar->addWidget(backends_);
-    bar->addWidget(commandButton_);
-    bar->addWidget(includeFile_);
-    bar->addWidget(agentMode_);
+    auto* newChat = new QPushButton(icon(IconId::Plus), tr("New Chat"), this);
+    // 側邊的面板很窄，所以分成三列：上面選模型，輸入框，下面是選項與送出
+    // A side panel is narrow, hence three rows: the model on top, the input, then the options and Send.
+    auto* top = new QHBoxLayout;
+    top->setSpacing(toolBarSpacing());
+    top->addWidget(backends_, 1);
+    top->addWidget(commandButton_);
+    top->addWidget(newChat);
+    auto* choices = new QHBoxLayout;
+    choices->setSpacing(uiUnit() / 2);
+    choices->addWidget(includeFile_);
+    choices->addWidget(agentMode_);
+    choices->addStretch();
     agentMode_->setVisible(false);
-    bar->addWidget(status_, 1);
-    bar->addWidget(newChat);
-    bar->addWidget(stop_);
-    bar->addWidget(send_);
+    auto* bottom = new QHBoxLayout;
+    bottom->setSpacing(toolBarSpacing());
+    bottom->addWidget(status_, 1);
+    bottom->addWidget(stop_);
+    bottom->addWidget(send_);
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setContentsMargins(toolBarMargins());
+    layout->setSpacing(toolBarSpacing());
+    layout->addLayout(top);
     layout->addWidget(transcript_, 1);
     layout->addWidget(input_);
-    layout->addLayout(bar);
+    layout->addLayout(choices);
+    layout->addLayout(bottom);
     renderTimer_->setSingleShot(true);
     renderTimer_->setInterval(kRenderDelayMs);
     connect(renderTimer_, &QTimer::timeout, this, &AssistantPanel::render);
     connect(send_, &QPushButton::clicked, this, [this] { send(input_->toPlainText()); });
     connect(stop_, &QPushButton::clicked, this, &AssistantPanel::stop);
     connect(newChat, &QPushButton::clicked, this, &AssistantPanel::newChat);
-    connect(commandButton_, &QToolButton::clicked, this, &AssistantPanel::editCommand);
+    connect(commandButton_, &QToolButton::clicked, this, [this] { usesOpenAi() ? editEndpoint() : editCommand(); });
     connect(backends_, &QComboBox::activated, this, [this](int index) {
         const QString id = backends_->itemData(index).toString();
         saveAssistantBackend(id);
@@ -155,6 +173,9 @@ void AssistantPanel::setBackend(const QString& id) {
     // Agent tools are wired to the Claude API only; command-line tools change files under their own permissions.
     agentMode_->setVisible(tools_ && api);
     commandButton_->setVisible(!api);
+    commandButton_->setText(usesOpenAi() ? tr("Endpoint…") : tr("Command…"));
+    commandButton_->setToolTip(usesOpenAi() ? tr("Choose the server address and model for this assistant")
+                                            : tr("Edit the command line used for this assistant"));
     history_.clear();
     cliHistory_.clear();
     if (switching && !markdown_.isEmpty()) {
@@ -204,6 +225,10 @@ void AssistantPanel::send(const QString& question) {
     markdown_ += QStringLiteral("\n\n**%1** %2\n\n**%3:** ").arg(tr("You:"), question.trimmed(), speaker());
     input_->clear();
     render();
+    if (usesOpenAi()) {
+        startOpenAi(question.trimmed(), prompt);
+        return;
+    }
     if (backendId_ != QLatin1String(kAssistantApiBackend)) {
         startCli(question.trimmed(), prompt);
         return;
@@ -303,6 +328,117 @@ void AssistantPanel::startCli(const QString& question, const QString& prompt) {
     // 不讀標準輸入的工具也要看到結尾，免得等輸入而卡住 / Even a tool that ignores stdin must see its end, or it may wait.
     process->closeWriteChannel();
     status_->setText(tr("%1 is answering…").arg(speaker()));
+    updateButtons();
+}
+
+bool AssistantPanel::usesOpenAi() const {
+    return backendId_ == QLatin1String(kAssistantOpenAiBackend);
+}
+
+void AssistantPanel::editEndpoint() {
+    OpenAiEndpoint endpoint = savedOpenAiEndpoint();
+    bool ok = false;
+    const QString url = QInputDialog::getText(this, tr("OpenAI-Compatible API"),
+                                              tr("Server address, such as https://api.openai.com/v1 or http://localhost:11434/v1 "
+                                                 "for Ollama. OPENAI_API_KEY is sent to https addresses only."),
+                                              QLineEdit::Normal, endpoint.baseUrl, &ok);
+    if (!ok) {
+        return;
+    }
+    if (openAiChatUrl(url).isEmpty()) {
+        emit message(tr("The server address must start with http:// or https://"));
+        return;
+    }
+    const QString model = QInputDialog::getText(this, tr("OpenAI-Compatible API"), tr("Model name:"), QLineEdit::Normal,
+                                                endpoint.model, &ok);
+    if (ok && !model.trimmed().isEmpty()) {
+        saveOpenAiEndpoint({url, model});
+    }
+}
+
+// OpenAI 相容的服務：和 Claude 一樣經 curl 串流，對話記憶和命令列工具一樣是先前的問答
+// An OpenAI-compatible service: streamed through curl like Claude, with the earlier exchanges as its memory like the
+// command-line tools.
+void AssistantPanel::startOpenAi(const QString& question, const QString& prompt) {
+    const OpenAiEndpoint endpoint = savedOpenAiEndpoint();
+    const QString url = openAiChatUrl(endpoint.baseUrl);
+    const QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    QStringList program = command_;
+    if (program.isEmpty()) {
+        program = {trustedClient(QStringLiteral("curl"), environment, {})};
+    }
+    if (url.isEmpty() || endpoint.model.isEmpty()) {
+        abandon(tr("Choose the server address and model with Endpoint…"));
+        return;
+    }
+    if (program.first().isEmpty()) {
+        abandon(tr("curl.exe was not found on PATH."));
+        return;
+    }
+    const QString key = environment.value(QLatin1String(kOpenAiKeyEnvironment));
+    const bool withKey = !key.isEmpty() && openAiSendsKey(url);
+    QProcessEnvironment child = environment;
+    child.remove(QLatin1String(kOpenAiCredentialVariable));
+    if (withKey) {
+        child.insert(QLatin1String(kOpenAiCredentialVariable), key);
+    }
+    cliQuestion_ = question;
+    cliAnswer_.clear();
+    openAi_ = OpenAiStream();
+    auto* process = new QProcess(this);
+    process_ = process;
+    process->setProcessEnvironment(child);
+    connect(process, &QProcess::readyReadStandardOutput, this, &AssistantPanel::readOpenAi);
+    connect(process, &QProcess::finished, this, &AssistantPanel::finishedOpenAi);
+    connect(process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            finishedOpenAi();
+        }
+    });
+    process->start(program.first(), program.mid(1) + openAiCurlArguments(url, withKey));
+    process->write(openAiRequestBody(endpoint.model, QString::fromLatin1(kSystemPrompt), cliHistory_, prompt));
+    process->closeWriteChannel();
+    status_->setText(tr("%1 is answering…").arg(endpoint.model));
+    updateButtons();
+}
+
+void AssistantPanel::readOpenAi() {
+    if (!process_) {
+        return;
+    }
+    openAi_.feed(process_->readAllStandardOutput());
+    const QString text = openAi_.takeText();
+    cliAnswer_ += text;
+    markdown_ += text;
+    if (!renderTimer_->isActive()) {
+        renderTimer_->start();
+    }
+}
+
+void AssistantPanel::finishedOpenAi() {
+    if (!process_) {
+        return;
+    }
+    readOpenAi();
+    QProcess* process = std::exchange(process_, nullptr);
+    const QString curlError = QString::fromUtf8(process->readAllStandardError()).trimmed().left(kMaxErrorChars);
+    const QString startError = process->error() == QProcess::FailedToStart ? process->errorString() : QString();
+    process->deleteLater();
+    openAi_.finish();
+    const QString rest = openAi_.takeText();
+    cliAnswer_ += rest;
+    markdown_ += rest;
+    if (!openAi_.error().isEmpty() || !startError.isEmpty()) {
+        const QString detail = curlError.isEmpty() ? startError : curlError;
+        abandon(openAi_.error() + (detail.isEmpty() ? QString() : u' ' + detail));
+        return;
+    }
+    if (openAi_.finishReason() == QLatin1String("length")) {
+        markdown_ += QStringLiteral("\n\n> ") + tr("The answer reached its length limit and was cut off.");
+    }
+    cliHistory_.append({cliQuestion_, cliAnswer_.trimmed()});
+    status_->clear();
+    render();
     updateButtons();
 }
 

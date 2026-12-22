@@ -2,6 +2,8 @@
 
 #include "core/Settings.h"
 #include "ui/Theme.h"
+#include "ui/ToolDock.h"
+#include "ui/ToolWindows.h"
 #include "ui/UiMetrics.h"
 
 #include <QAction>
@@ -306,6 +308,7 @@ QWidget* DataViewPage::createBar() {
     auto* bar = new QWidget(this);
     auto* layout = new QHBoxLayout(bar);
     layout->setContentsMargins(toolBarMargins());
+    layout->setSpacing(toolBarSpacing());
     shape_ = new QLabel(bar);
     shape_->setObjectName(QStringLiteral("dataViewShape"));
     layout->addWidget(shape_);
@@ -603,11 +606,14 @@ DataViewPanel* DataViewPanel::forWindow(QWidget* anchor) {
     if (dock == nullptr) {
         // 第一次用時才建立，平常不花記憶體；位置照上次保存的版面 / Created on first use, so it costs nothing
         // otherwise; placed where the saved layout had it.
-        dock = new QDockWidget(tr("Data View"), mainWindow);
+        dock = new ToolDock(tr("Data View"), mainWindow);
         dock->setObjectName(QLatin1String(kDockName));
         dock->setWidget(new DataViewPanel(dock));
         if (!mainWindow->restoreDockWidget(dock)) {
             mainWindow->addDockWidget(Qt::RightDockWidgetArea, dock);
+        }
+        if (auto* tools = mainWindow->findChild<ToolWindows*>(QString(), Qt::FindDirectChildrenOnly)) {
+            tools->addDock(QStringLiteral("dataView"), dock);
         }
     }
     dock->show();

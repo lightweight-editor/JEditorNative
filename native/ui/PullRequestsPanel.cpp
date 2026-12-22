@@ -6,6 +6,7 @@
 #include "core/Settings.h"
 #include "ui/DiffView.h"
 #include "ui/GitIntegration.h"
+#include "ui/IconButton.h"
 #include "ui/ItemViewKeys.h"
 #include "ui/UiMetrics.h"
 
@@ -159,11 +160,11 @@ QTreeWidget* tree(QWidget* parent, const QStringList& headers, const char* name)
     return view;
 }
 
-QToolButton* toolButton(QWidget* parent, QHBoxLayout* bar, const QString& text) {
+QToolButton* toolButton(QWidget* parent, QHBoxLayout* bar, IconId id, const QString& text) {
     auto* button = new QToolButton(parent);
     button->setText(text);
     bar->addWidget(button);
-    return button;
+    return showIconOnly(button, id);
 }
 
 QString stateText(const PullRequest& request) {
@@ -272,7 +273,8 @@ QWidget* PullRequestsPanel::createToolBar() {
     auto* host = new QWidget(this);
     auto* bar = new QHBoxLayout(host);
     bar->setContentsMargins(toolBarMargins());
-    auto* refreshButton = toolButton(host, bar, tr("Refresh"));
+    bar->setSpacing(toolBarSpacing());
+    auto* refreshButton = toolButton(host, bar, IconId::Refresh, tr("Refresh"));
     state_ = new QComboBox(host);
     state_->addItems({tr("Open"), tr("Closed"), tr("Merged"), tr("All")});
     scope_ = new QComboBox(host);
@@ -288,9 +290,9 @@ QWidget* PullRequestsPanel::createToolBar() {
     bar->addWidget(state_);
     bar->addWidget(scope_);
     bar->addWidget(filter_, 1);
-    browse_ = toolButton(host, bar, tr("Open in Browser"));
-    checkout_ = toolButton(host, bar, tr("Checkout"));
-    create_ = toolButton(host, bar, tr("Create Pull Request…"));
+    browse_ = toolButton(host, bar, IconId::External, tr("Open in Browser"));
+    checkout_ = toolButton(host, bar, IconId::Branch, tr("Checkout"));
+    create_ = toolButton(host, bar, IconId::Plus, tr("Create Pull Request…"));
     connect(refreshButton, &QToolButton::clicked, this, &PullRequestsPanel::refresh);
     connect(browse_, &QToolButton::clicked, this, &PullRequestsPanel::openInBrowser);
     connect(checkout_, &QToolButton::clicked, this, [this] { checkout(selectedNumber()); });
@@ -311,6 +313,7 @@ QWidget* PullRequestsPanel::createDetails() {
     auto* host = new QWidget(this);
     auto* layout = new QVBoxLayout(host);
     layout->setContentsMargins(toolBarMargins());
+    layout->setSpacing(toolBarSpacing());
     title_ = new QLabel(host);
     title_->setObjectName(QStringLiteral("pullRequestHeading"));
     title_->setTextFormat(Qt::PlainText);

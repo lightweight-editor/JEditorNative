@@ -1,64 +1,97 @@
 ---
 title: Troubleshooting
-nav_order: 14
+nav_order: 16
 ---
 
 # Troubleshooting
 
-## No completion or diagnostics
+## I cannot find a menu or a panel
 
-- Look at the left end of the status bar: it names the running language server or says why none started.
-- Python: choose an interpreter in **Settings › Python Interpreter**. In a source build, install a server in the
-  project's venv, for example `pip install basedpyright`.
-- Other languages: install the language's server plugin from **Settings › Plugins › Marketplace** and put the
-  program it names on `PATH`, or set the command in **Settings › Languages**.
-- A server that crashed is not restarted automatically; use **Run › Restart Language Servers**. **View › Tool Windows › Log**
-  shows the servers' messages.
+- The main menu is behind **☰** at the top left, or press `Alt`. To keep it visible, turn on
+  **View › Appearance › Main Menu in a Separate Row**.
+- `Shift+F12` puts all panels back in their default places.
+- `Ctrl+Shift+A` finds any command by name.
 
-## Debugging does not start
+## No completion or errors
 
-The editor uses `debugpy` from the project's interpreter and offers to install it. If the project has no
-interpreter, choose one in **Settings › Python Interpreter** first.
+1. Read the left end of the status bar. It names the language server or says why there is none.
+2. For Python, choose an interpreter in **Settings › Python Interpreter**. If you built the editor from source, install a
+   server in the project's `.venv`: `pip install basedpyright`.
+3. For other languages, install the plugin from **Settings › Plugins** and the program it names.
+4. A server that crashed stays off. Choose **Run › Restart Language Servers**. **View › Tool Windows › Log** shows its
+   messages.
 
-## Text looks blurry or emoji are missing
+## The program does not run or debug
 
-The default GDI font engine saves memory with CJK text. For colour emoji or DirectWrite rendering, set the
-environment variable `JEDITOR_FONT_ENGINE=directwrite` and restart. Change the UI scale in
-**Settings › Appearance** if text is too small on a high-DPI screen.
+- "No interpreter": choose one in **Settings › Python Interpreter**.
+- Debugging needs `debugpy` in that interpreter. The editor offers to install it; if that fails, run
+  `pip install debugpy` in the terminal.
 
-## A large file opens read-only
+## Text is blurry, too small, or has no colour emoji
 
-Files of 128 KiB or more open in a plain-text mode, and very large or very long-line files open read-only in pages.
-Close other large tabs and reopen the file to edit it if there is room. The open-file limit is 50 MiB.
+- Change **UI scale:** in **Settings › Appearance** and restart.
+- On Windows, set the environment variable `JEDITOR_FONT_ENGINE=directwrite` and restart. This uses about 35 MB more
+  memory with Chinese, Japanese or Korean text.
 
-## Remote hosts, Deployment and Remote Development
+## A large file is read-only
 
-- **"SSH failed"**: background connections use `BatchMode`, so they never ask for a password. Set up key
-  authentication and accept the host key once, for example with **Tools › Remote Development › Open Remote
-  Terminal** or `ssh user@host` in a terminal.
-- **"Use POSIX Python 3"**: the remote command must be a Linux or macOS Python 3.
-- **"Install the OpenSSH client"**: add Windows' OpenSSH client (Settings › System › Optional features), and make
-  sure it is on `PATH` outside your project folder.
-- **No code intelligence in a remote project**: install basedpyright, pyright or python-lsp-server on the host,
-  in the project's `.venv` or on `PATH`.
-- **A file was not synchronized**: files you changed locally since the last sync are kept and listed. Compare them,
-  then delete or overwrite the local copy and synchronize again.
+Very large files, and files with extremely long lines, open read-only in pages. Close other large files and open it again;
+if there is room, it becomes editable. Files over 50 MiB do not open.
+
+## macOS does not open the app
+
+The app is not notarised. Open **System Settings › Privacy & Security** and choose **Open Anyway**.
+
+## A window does not open on Linux
+
+The web browser, the interactive view of notebook widgets and the media player are separate programs. When one cannot
+start, the editor says so and, except for the interactive view, uses your system's program instead. There are two usual reasons:
+
+- **The system blocks the browser's sandbox.** Ubuntu 23.10 and later, and other systems that restrict unprivileged user
+  namespaces with AppArmor, do this to programs without an AppArmor profile. It affects the web browser and the
+  interactive view. The editor never turns the sandbox off. An administrator can allow the programs in the `webview`
+  folder with an AppArmor profile; Chromium's
+  [notes on this restriction](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md)
+  show one.
+- **A system library is missing.** This happens on minimal installations. Start `webview/JEditorBrowser` or
+  `media/JEditorMedia` from the program folder in a terminal to see which. On Ubuntu 24.04 and Debian 13, this installs
+  the usual ones:
+
+  ```bash
+  sudo apt install libnss3 libasound2t64 libpulse0 libgbm1 libxcomposite1 libxdamage1 libxrandr2 libxtst6 \
+      libxkbfile1 libxshmfence1
+  ```
+
+## Remote hosts
+
+| Message or problem | What to do |
+| --- | --- |
+| "SSH failed" | Set up key authentication, then run `ssh user@host` once in a terminal to accept the host's key. Background connections never ask for a password. |
+| "Use POSIX Python 3" | Give the path of a Python 3 on the remote Linux or macOS computer |
+| "Install the OpenSSH client" | On Windows, add it in Settings › System › Optional features. It must be on `PATH`, outside the project. |
+| No completion in a remote project | Install basedpyright, pyright or python-lsp-server on the host |
+| A file was not synchronised | You changed it as well, so the editor kept yours. Compare the two, delete or overwrite your copy, and synchronise again. |
 
 ## Code With Me
 
-- **Guests cannot connect**: allow `JEditorShare.exe` in the Windows Firewall prompt (private networks), make sure
-  both computers are on the same network, and try another address from the host's invitation dialog by editing the
-  address part of `jeshare:<address>:<port>:<key>`.
-- **"The session key did not match"**: copy the whole invitation again; a new session has a new key.
-- **"Out of sync"**: the session closes rather than risk a wrong document. Start a new session.
+| Problem | What to do |
+| --- | --- |
+| Others cannot connect | Allow `JEditorShare.exe` in the Windows Firewall for private networks, and check that all computers are on the same network. The invitation dialog lists other addresses to try. |
+| "The session key did not match" | Copy the whole invitation again. Every session has a new key. |
+| "Out of sync" | Start a new session. The editor ends the old one rather than risk a damaged document. |
 
 ## AI Assistant
 
-- **"Sign in with ant auth login…"**: run `ant auth login` in a terminal, or set `ANTHROPIC_API_KEY`, then restart.
-- **"curl.exe was not found"**: `curl.exe` ships with Windows 10 and 11 in `C:\Windows\System32`; make sure that
-  folder is on `PATH`.
+| Message | What to do |
+| --- | --- |
+| "Sign in with ant auth login…" | Run `ant auth login` in a terminal, or set `ANTHROPIC_API_KEY`, then restart the editor |
+| "curl.exe was not found" | It is part of Windows, in `C:\Windows\System32`. Make sure that this folder is on `PATH`. |
 
-## Reset everything
+## Start again with default settings
 
-Close the editor and rename `%APPDATA%\JEditorNative` to keep a backup. The next start uses default settings.
-To report a problem, open an issue on GitHub with the steps and, if relevant, the contents of **View › Tool Windows › Log**.
+Close the editor and rename the [settings folder](settings-file.md#where-it-is). Your old settings stay in the renamed folder.
+
+## Report a problem
+
+[Open an issue](https://github.com/lightweight-editor/JEditorNative/issues) with the steps, your system, and what
+**View › Tool Windows › Log** shows. Remove anything private first.

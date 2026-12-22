@@ -17,6 +17,7 @@ add_library(jeditor_core STATIC
     core/LspTypes.cpp
     core/Interpreter.cpp
     core/BackgroundTasks.cpp
+    core/BrowserAddress.cpp
     # 系統通知的文字、節流與合併 / System notification text, rate limiting and coalescing
     core/SystemNotifications.cpp
     # IDE 內的通知記錄、合併與各群組的顯示方式 / In-IDE notification log, coalescing and per-group display
@@ -31,6 +32,7 @@ add_library(jeditor_core STATIC
     core/HttpMessage.cpp
     core/McpProtocol.cpp
     core/ClaudeChat.cpp
+    core/OpenAiChat.cpp
     core/AssistantBackends.cpp
     core/WorkerPools.cpp
     core/MicroPython.cpp
@@ -122,6 +124,8 @@ add_library(jeditor_core STATIC
     core/HttpResponses.cpp
     core/PythonInstaller.cpp
     core/TextTransforms.cpp
+    core/KeymapShortcuts.cpp
+    core/MinimapLayout.cpp
     core/JsonFormat.cpp
     core/JsonPath.cpp
     core/JsonPathQuery.cpp
@@ -140,6 +144,7 @@ add_library(jeditor_core STATIC
     core/PluginMarketplace.cpp
     core/PluginFiles.cpp
     core/EditorConfig.cpp
+    core/EnvironmentOverrides.cpp
     core/LanguageRegistry.cpp
     plugins/plugins.qrc
     core/LspFeatures.cpp
@@ -147,6 +152,9 @@ add_library(jeditor_core STATIC
     core/PytestResults.cpp
     core/ColorScheme.cpp
     core/AppearanceCatalog.cpp
+    core/FileKinds.cpp
+    core/ToolWindowLayout.cpp
+    core/UiTones.cpp
     core/Comparison.cpp
     core/GitParse.cpp
     # 主工具列專案與 VCS 小工具的純邏輯 / The pure logic of the main toolbar's project and VCS widgets
@@ -397,7 +405,9 @@ add_library(jeditor_ui STATIC
     ui/PerfRunner.cpp
     ui/LocalModelCompletion.cpp
     ui/ImageViewer.cpp
+    ui/HelperProcess.cpp
     ui/MediaPlayerClient.cpp
+    ui/BrowserClient.cpp
     ui/MainWindowMedia.cpp
     ui/NotebookWidgetView.cpp
     ui/WidgetHostClient.cpp
@@ -424,6 +434,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowViewModes.cpp
     ui/RunGutter.cpp
     ui/StickyLines.cpp
+    ui/Minimap.cpp
     ui/LinterLsp.cpp
     ui/EditorLspRefactor.cpp
     ui/RefactorDialogs.cpp
@@ -435,6 +446,18 @@ add_library(jeditor_ui STATIC
     ui/InspectionActions.cpp
     ui/MainWindowRefactor.cpp
     ui/AdaptiveStyle.cpp
+    ui/ActionRow.cpp
+    ui/EmptyEditor.cpp
+    ui/EmptyHint.cpp
+    ui/FlatPainter.cpp
+    ui/MainMenuBar.cpp
+    ui/TabPageRow.cpp
+    ui/ToolDock.cpp
+    ui/ToolWindows.cpp
+    ui/FlatControls.cpp
+    ui/IconPaths.cpp
+    ui/Icons.cpp
+    ui/WindowChrome.cpp
     ui/InterpreterPage.cpp
     i18n/i18n.qrc
     ui/ProjectView.cpp
@@ -448,7 +471,8 @@ add_library(jeditor_ui STATIC
 target_link_libraries(jeditor_ui PUBLIC jeditor_syntax Qt6::Widgets)
 if(WIN32)
     # SetCurrentProcessExplicitAppUserModelID：工作列圖示 / The taskbar identity.
-    target_link_libraries(jeditor_ui PRIVATE shell32)
+    # dwmapi：標題列顏色與選單圓角 / dwmapi: title bar colours and rounded menus.
+    target_link_libraries(jeditor_ui PRIVATE shell32 dwmapi)
 else()
     # 找模組所在資料夾用 dladdr；glibc 2.34 以前在 libdl / moduleDirectory uses dladdr, in libdl before glibc 2.34.
     target_link_libraries(jeditor_ui PRIVATE ${CMAKE_DL_LIBS})
@@ -482,6 +506,21 @@ function(jeditor_set_install_rpath)
             set_target_properties(${ARGN} PROPERTIES INSTALL_RPATH "$ORIGIN/lib")
         else()
             set_target_properties(${ARGN} PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
+        endif()
+    endif()
+endfunction()
+
+# webview/ 與 media/ 裡的輔助程式往上一層找同一份 lib/，編輯器與輔助程式共用 Qt 的基本函式庫，不必各帶一份。
+# macOS 的套件不含這些輔助程式，自己建置時用建置時的 Qt
+# The helpers in webview/ and media/ look one folder up for the same lib/, so the editor and the helpers share Qt's
+# base libraries instead of shipping them twice. The macOS package has no such helpers; there they use the Qt they
+# were built against.
+function(jeditor_set_subfolder_rpath target)
+    if(UNIX)
+        if(JEDITOR_BUNDLE_QT AND NOT APPLE)
+            set_target_properties(${target} PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+        else()
+            set_target_properties(${target} PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
         endif()
     endif()
 endfunction()
@@ -540,22 +579,34 @@ if(TARGET Qt6::WebEngineWidgets AND TARGET Qt6::WebChannel)
                            "${_webview_assets}/embed-amd.js")
     target_link_libraries(JEditorWidgets PRIVATE Qt6::WebEngineWidgets Qt6::WebChannel)
     install(TARGETS JEditorWidgets RUNTIME DESTINATION jeditor_native/webview)
+    # Linux 上 WebEngine 的行程、資源與 qt.conf 由 cmake/DeployQtLinux.cmake 放進 webview/
+    # On Linux cmake/DeployQtLinux.cmake puts WebEngine's process, resources and qt.conf into webview/.
+    jeditor_set_subfolder_rpath(JEditorWidgets)
     if(WIN32)
         get_target_property(_widgets_qmake Qt6::qmake IMPORTED_LOCATION)
         get_filename_component(_widgets_qt_bin ${_widgets_qmake} DIRECTORY)
+        # NMEA 定位外掛要 QtSerialPort，元件用不到序列埠的 GPS，不帶它就不用多帶一個 DLL
+        # The NMEA position plugin needs QtSerialPort; widgets never read a serial GPS, so it stays out with its DLL.
         install(CODE "
+            file(REMOVE \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/webview/position/qtposition_nmea.dll\")
             execute_process(
                 COMMAND \"${_widgets_qt_bin}/windeployqt.exe\" --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime
-                        --no-quick-import --skip-plugin-types generic,iconengines,networkinformation,tls,qmltooling
+                        --no-quick-import --exclude-plugins qtposition_nmea
+                        --skip-plugin-types generic,iconengines,networkinformation,tls,qmltooling
                         \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/webview/$<TARGET_FILE_NAME:JEditorWidgets>\"
                 COMMAND_ERROR_IS_FATAL ANY)
         ")
-    else()
-        # Linux 上 WebEngine 的行程與資源不搬：這個輔助程式用建置時的 Qt（系統的 Qt 或 aqtinstall 的資料夾）
-        # On Linux WebEngine's process and resources are not moved: this helper uses the Qt it was built against (the
-        # system Qt or the aqtinstall folder).
-        set_target_properties(JEditorWidgets PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
     endif()
+
+    # 網頁瀏覽器：和 JEditorWidgets 放在同一個資料夾，共用上面部署的 WebEngine 檔案，所以不再跑一次 windeployqt。
+    # 網址列的規則只有一個只用 QtCore 的檔案，直接編進來，不連結整個 core 函式庫。
+    # The web browser: beside JEditorWidgets, sharing the WebEngine files deployed above, so windeployqt does not run
+    # again. The address bar's rules are one QtCore-only file compiled in directly instead of linking the whole core.
+    add_executable(JEditorBrowser WIN32 app/BrowserHost.cpp core/BrowserAddress.cpp)
+    target_include_directories(JEditorBrowser PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(JEditorBrowser PRIVATE Qt6::WebEngineWidgets)
+    install(TARGETS JEditorBrowser RUNTIME DESTINATION jeditor_native/webview)
+    jeditor_set_subfolder_rpath(JEditorBrowser)
 endif()
 
 # 音訊與影片播放器：獨立程式，Qt Multimedia 與 FFmpeg 放在 media 子資料夾，編輯器不載入
@@ -565,6 +616,7 @@ if(TARGET Qt6::MultimediaWidgets)
     add_executable(JEditorMedia WIN32 app/MediaPlayer.cpp)
     target_link_libraries(JEditorMedia PRIVATE Qt6::MultimediaWidgets)
     install(TARGETS JEditorMedia RUNTIME DESTINATION jeditor_native/media)
+    jeditor_set_subfolder_rpath(JEditorMedia)
     if(WIN32)
         get_target_property(_media_qmake Qt6::qmake IMPORTED_LOCATION)
         get_filename_component(_media_qt_bin ${_media_qmake} DIRECTORY)
@@ -576,10 +628,6 @@ if(TARGET Qt6::MultimediaWidgets)
                         \"\${CMAKE_INSTALL_PREFIX}/jeditor_native/media/$<TARGET_FILE_NAME:JEditorMedia>\"
                 COMMAND_ERROR_IS_FATAL ANY)
         ")
-    else()
-        # 和 JEditorWidgets 一樣用建置時的 Qt 與它的 FFmpeg / Like JEditorWidgets, it uses the Qt (and FFmpeg) it was
-        # built against.
-        set_target_properties(JEditorMedia PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
     endif()
 endif()
 
@@ -643,10 +691,18 @@ if(JEDITOR_BUILD_PYTHON_MODULE)
                 include(\"${PROJECT_SOURCE_DIR}/cmake/DeployQtMacOS.cmake\")
             ")
         else()
+            set(_linux_helpers "$<TARGET_FILE:JEditorDocs>;$<TARGET_FILE:JEditorMcp>;$<TARGET_FILE:JEditorShare>")
+            foreach(_helper IN ITEMS JEditorWidgets JEditorBrowser JEditorMedia)
+                if(TARGET ${_helper})
+                    list(APPEND _linux_helpers "$<TARGET_FILE:${_helper}>")
+                endif()
+            endforeach()
             install(CODE "
                 set(JE_PACKAGE_DIR \"\${CMAKE_INSTALL_PREFIX}/jeditor_native\")
                 set(JE_LIBRARIES \"$<TARGET_FILE:_core>\")
-                set(JE_EXECUTABLES \"$<TARGET_FILE:JEditorDocs>;$<TARGET_FILE:JEditorMcp>;$<TARGET_FILE:JEditorShare>\")
+                set(JE_EXECUTABLES \"${_linux_helpers}\")
+                set(JE_WITH_WEBENGINE \"$<TARGET_EXISTS:JEditorWidgets>\")
+                set(JE_WITH_MULTIMEDIA \"$<TARGET_EXISTS:JEditorMedia>\")
                 set(JE_QT_LIB_DIR \"$<TARGET_FILE_DIR:Qt6::Core>\")
                 set(JE_QT_PLUGIN_DIR \"${_qt_plugin_dir}\")
                 include(\"${PROJECT_SOURCE_DIR}/cmake/DeployQtLinux.cmake\")

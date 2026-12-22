@@ -8,9 +8,9 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <utility>
 
-class QCheckBox;
 class QLabel;
 class QLineEdit;
 class QTimer;
@@ -19,8 +19,11 @@ class QToolButton;
 namespace je {
 
 class CodeEditor;
+class TabPageRow;
 
-/// 編輯器下方的尋找與取代列（Ctrl+F、Ctrl+R）/ The find and replace bar under the editor (Ctrl+F, Ctrl+R).
+/// 分頁列下方、編輯器上方的尋找與取代列（Ctrl+F、Ctrl+R）；跟著使用中的編輯器換到它那一組分頁
+/// The find and replace bar between the tab row and the editor (Ctrl+F, Ctrl+R). It follows the active editor into
+/// its tab group.
 class FindBar : public QWidget {
     Q_OBJECT
 
@@ -57,9 +60,16 @@ public:
 protected:
     void keyPressEvent(QKeyEvent* event) override;
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
 
 private:
     void createLayout();
+    void connectControls();
+    void setReplaceVisible(bool visible);
+    std::optional<QRegularExpression> pattern() const;
+    /// 目前選取的是第幾個符合處，不在符合處上是 0 / Which match the caret has selected, 1-based; 0 when it is on none.
+    int currentMatch() const;
+    void updateCount();
     /// 只在選取範圍內找（PyCharm 的 Search in Selection Only，Ctrl+Alt+E）/ Search inside the selection only.
     void setInSelection(bool on);
     bool inScope(qsizetype start, qsizetype end) const;
@@ -76,10 +86,13 @@ private:
     QPointer<CodeEditor> editor_;
     QLineEdit* find_;
     QLineEdit* replace_;
-    QCheckBox* caseSensitive_;
-    QCheckBox* wholeWord_;
-    QCheckBox* regex_;
-    QCheckBox* inSelection_;
+    QToolButton* caseSensitive_;
+    QToolButton* wholeWord_;
+    QToolButton* regex_;
+    QToolButton* inSelection_;
+    QToolButton* expand_;
+    Matches matches_;
+    TabPageRow* place_;
     // 選取範圍用 QTextCursor 記住，編輯之後位置會自己跟著移動 / Kept as a cursor, so edits move it along.
     QTextCursor scope_;
     int scopeStart_ = -1;

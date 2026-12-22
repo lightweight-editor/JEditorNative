@@ -110,9 +110,14 @@ QWidget* EditorSettingsPage::createSaveBox() {
     finalNewline_ = new QCheckBox(tr("Ensure every saved file ends with a line break"), box);
     finalNewline_->setChecked(
         settings->value(key(settings_keys::kEditorEnsureFinalNewline), settings_defaults::kEnsureFinalNewline).toBool());
+    reformatOnSave_ = new QCheckBox(tr("Reformat code when saving with Ctrl+S or Save All"), box);
+    reformatOnSave_->setToolTip(tr("Uses the formatter chosen for each language under Languages. Plugin formatters are not run on save."));
+    reformatOnSave_->setChecked(
+        settings->value(key(settings_keys::kEditorReformatOnSave), settings_defaults::kReformatOnSave).toBool());
     auto* form = new QFormLayout(box);
     form->addRow(tr("Strip trailing spaces on save:"), stripTrailing_);
     form->addRow(QString(), finalNewline_);
+    form->addRow(QString(), reformatOnSave_);
     return box;
 }
 
@@ -161,6 +166,7 @@ void EditorSettingsPage::apply() {
     settings->setValue(key(settings_keys::kEditorSoftWrapFiles), softWrapFiles_->text().trimmed());
     settings->setValue(key(settings_keys::kEditorStripTrailingSpaces), stripTrailing_->currentData());
     settings->setValue(key(settings_keys::kEditorEnsureFinalNewline), finalNewline_->isChecked());
+    settings->setValue(key(settings_keys::kEditorReformatOnSave), reformatOnSave_->isChecked());
     settings->setValue(key(settings_keys::kPythonFileTemplate), pythonTemplate_->toPlainText());
     for (int row = 0; row < indents_->rowCount(); ++row) {
         const QString language = indents_->item(row, kLanguageColumn)->data(kLanguageIdRole).toString();

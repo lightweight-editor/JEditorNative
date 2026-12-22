@@ -256,6 +256,45 @@ private slots:
         QCOMPARE(tree->topLevelItem(0)->child(0)->text(0), QString("KeyError: 'data'"));
     }
 
+    void setRequestsCarryALiteralAndOnlyFailuresAnswer() {
+        const QJsonObject request = QJsonDocument::fromJson(je::consoleSetRequest(4, {"items", {2}}, "[1, 2]")).object();
+        QCOMPARE(request.value("kind").toString(), QString("set"));
+        QCOMPARE(request.value("value").toString(), QString("[1, 2]"));
+        QCOMPARE(request.value("path").toArray(), (QJsonArray{"items", 2}));
+        QCOMPARE(QJsonDocument::fromJson(je::consoleSetRequest(5, {"x", {}}, QString(5000, u'1'))).object().value("value").toString().size(),
+                 je::kMaxConsoleValueChars);
+
+        je::ConsoleVariablesPanel panel;
+        QList<QPair<je::ConsoleVariablePath, QString>> sets;
+        panel.setRequester([](const je::ConsoleVariablePath&) { return qint64{1}; });
+        panel.setSetter([&sets](const je::ConsoleVariablePath& path, const QString& value) {
+            sets.append({path, value});
+            return static_cast<qint64>(100 + sets.size());
+        });
+        QSignalSpy rejected(&panel, &je::ConsoleVariablesPanel::valueRejected);
+        QTreeWidget* tree = panel.tree();
+        panel.showSnapshot(*je::parseConsoleSnapshot(snapshotJson(
+            {variable("items", "list", "[1, 2]", true), variable("obj", "Thing", "<Thing>", true)})));
+        tree->topLevelItem(0)->setExpanded(true);
+        tree->topLevelItem(1)->setExpanded(true);
+        panel.showChildren(*je::parseConsoleChildren(childrenJson(1, {"items"}, {variable("0", "int", "1"), variable("1", "int", "2")})));
+        QTreeWidgetItem* item = tree->topLevelItem(0)->child(1);
+        QVERIFY(je::ConsoleVariablesPanel::canSetValue(tree->topLevelItem(0)));
+        QVERIFY(je::ConsoleVariablesPanel::canSetValue(item));
+        // 自訂物件的屬性不能設 / Attributes of a custom object cannot be set.
+        QVERIFY(!je::ConsoleVariablesPanel::canSetValue(tree->topLevelItem(1)->child(0)));
+        QVERIFY(!panel.setValue(item, "  "));
+        QVERIFY(panel.setValue(item, " 'two' "));
+        QCOMPARE(sets.size(), 1);
+        QCOMPARE(sets.first().first, (je::ConsoleVariablePath{"items", {1}}));
+        QCOMPARE(sets.first().second, QString("'two'"));
+        // 失敗的回覆只報錯，不動樹 / A failure only reports; the tree stays as it was.
+        panel.showChildren(*je::parseConsoleChildren(childrenJson(101, {"items", 1}, {}, "ValueError: malformed node")));
+        QCOMPARE(rejected.size(), 1);
+        QCOMPARE(rejected.first().first().toString(), QString("ValueError: malformed node"));
+        QCOMPARE(tree->topLevelItem(0)->child(1)->text(2), QString("2"));
+    }
+
     void theBridgeReportsGlobalsAfterEachStatement() {
         const QString python = testPython();
         if (python.isEmpty()) {

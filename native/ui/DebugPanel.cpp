@@ -5,6 +5,7 @@
 #include "core/InlineDebugValues.h"
 #include "core/Settings.h"
 #include "ui/DataViewPanel.h"
+#include "ui/IconButton.h"
 #include "ui/Theme.h"
 #include "ui/UiMetrics.h"
 
@@ -37,6 +38,7 @@ namespace {
 constexpr int kLoadedRole = Qt::UserRole + 2;
 constexpr int kExpressionRole = Qt::UserRole + 3;
 constexpr int kReadOnlyRole = Qt::UserRole + 4;
+constexpr int kToolbarIcon = 16;
 constexpr int kNameColumn = 0;
 constexpr int kValueColumn = 1;
 constexpr int kFramesShare = 1;
@@ -75,10 +77,12 @@ DebugPanel::DebugPanel(DebugSession* session, QWidget* parent, FileIndex* files)
       prompt_(new QLineEdit(this)) {
     // 窄視窗讓後面的動作進入延伸選單，保留偵錯狀態與編輯區空間。
     // QToolBar moves excess actions into an overflow menu and leaves room for the status.
-    toolbar_->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    toolbar_->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    toolbar_->setIconSize(QSize(scaled(kToolbarIcon), scaled(kToolbarIcon)));
     toolbar_->setMovable(false);
     auto* controls = new QHBoxLayout;
     controls->setContentsMargins(toolBarMargins());
+    controls->setSpacing(toolBarSpacing());
     controls->addWidget(toolbar_, 1);
     controls->addWidget(createSettingsButton());
     controls->addWidget(status_);
@@ -182,9 +186,8 @@ QWidget* DebugPanel::createSettingsButton() {
     auto* button = new QToolButton(this);
     button->setObjectName("debugSettings");
     button->setText(tr("Settings"));
-    button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    showIconOnly(button, IconId::Settings);
     button->setPopupMode(QToolButton::InstantPopup);
-    button->setAutoRaise(true);
     auto* menu = new QMenu(button);
     showValuesInline_ = menu->addAction(tr("Show Values Inline"));
     showValuesInline_->setObjectName("showValuesInline");

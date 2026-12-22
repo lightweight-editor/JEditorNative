@@ -1,113 +1,125 @@
 ---
 title: Shortcut cheat sheet
-nav_order: 13
+nav_order: 15
 ---
 
 # Shortcut cheat sheet
 
-The default keymap is PyCharm's for Windows, except that `Ctrl+Y` redoes. Change any key in **Settings › Keymap**,
-and find any command by name with `Ctrl+Shift+A`.
+These are PyCharm's defaults for Windows, except that `Ctrl+Y` redoes. Change any of them in **Settings › Keymap**. On
+macOS, press `Cmd` for `Ctrl`.
 
-## General
+## The ten to learn first
 
 | Keys | Action |
 | --- | --- |
-| Double `Shift` | Search Everywhere |
-| `Ctrl+Shift+A` | Find Action |
-| `Ctrl+Alt+S` | Settings |
-| `Ctrl+Alt+Shift+S` | Project Structure |
-| `Alt+1` … `Alt+9`, `Alt+0` | Project, Bookmarks, Find, Run, Debug, Problems, Structure, Services, Git Log, Commit |
+| `Shift` twice | Search Everywhere |
+| `Ctrl+Shift+A` | Find a command by name |
+| `Alt+Enter` | Fix or improve what is at the caret |
+| `Ctrl+B` | Go to the declaration |
+| `Alt+F7` | Find usages |
+| `Shift+F6` | Rename |
+| `Ctrl+Alt+L` | Reformat |
+| `Ctrl+Shift+F10` | Run the current file |
+| `Ctrl+E` | Recent files |
+| `Ctrl+K` | Commit |
+
+## Window
+
+| Keys | Action |
+| --- | --- |
+| `Alt` | Main menu |
+| `Alt+1` | Project |
+| `Alt+2` | Bookmarks |
+| `Alt+3` | Find |
+| `Alt+4` / `Alt+5` | Run / Debug |
+| `Alt+6` | Problems |
+| `Alt+7` | Structure |
+| `Alt+8` | Services |
+| `Alt+9` / `Alt+0` | Git log / Commit |
 | `Alt+F12` | Terminal |
-| `Ctrl+Shift+F12` | Hide all tool windows |
-| `Shift+Esc` / `F12` | Hide the tool window / back to the last one |
-| `Ctrl+Tab` | Switcher |
-| `Ctrl+E` / `Ctrl+Shift+E` | Recent files / recent locations |
-| ``Ctrl+` `` | Quick switch scheme |
-| `Alt+Shift+=` / `Alt+Shift+-` / `Alt+Shift+0` | Zoom the IDE in / out / reset |
+| `Shift+Esc` / `F12` | Hide the tool window / return to the last one |
+| `Ctrl+Shift+F12` | Hide or show all tool windows |
+| `Ctrl+Tab` | Switch between tabs and tool windows |
+| `Ctrl+F4` | Close the tab |
+| `Ctrl+Alt+S` | Settings |
+| ``Ctrl+` `` | Switch theme or colours |
+| `Alt+Shift+=` / `Alt+Shift+-` / `Alt+Shift+0` | Larger / smaller / normal interface |
+| `Alt+Shift+.` / `Alt+Shift+,` | Larger / smaller code |
 
 ## Editing
 
 | Keys | Action |
 | --- | --- |
 | `Ctrl+Space` | Completion |
-| `Ctrl+P` / `Ctrl+Q` | Parameter info / quick documentation |
-| `Alt+Enter` | Quick fixes and intentions |
-| `Ctrl+/` / `Ctrl+Shift+/` | Line / block comment |
-| `Ctrl+D` | Duplicate line or selection |
-| `Alt+Shift+Up` / `Down` | Move line |
-| `Ctrl+Shift+Up` / `Down` | Move statement |
-| `Ctrl+Shift+Enter` | Complete current statement |
-| `Ctrl+W` / `Ctrl+Shift+W` | Extend / shrink selection |
-| `Alt+J` / `Alt+Shift+J` / `Ctrl+Alt+Shift+J` | Add next occurrence / remove it / select all occurrences |
-| `Ctrl+J` / `Ctrl+Alt+T` | Insert live template / surround with |
-| `Ctrl+Alt+L` / `Ctrl+Alt+O` | Reformat code / optimize imports |
+| `Ctrl+P` / `Ctrl+Q` | Parameters / documentation |
+| `Ctrl+/` / `Ctrl+Shift+/` | Comment lines / a block |
+| `Ctrl+D` | Duplicate |
+| `Alt+Shift+Up` / `Alt+Shift+Down` | Move the line |
+| `Ctrl+Shift+Up` / `Ctrl+Shift+Down` | Move the statement |
+| `Ctrl+Shift+Enter` | Finish the statement |
+| `Ctrl+W` / `Ctrl+Shift+W` | Select more / less |
+| `Alt+J` / `Ctrl+Alt+Shift+J` | Select the next / every occurrence |
+| `Ctrl+J` / `Ctrl+Alt+T` | Insert a template / surround |
+| `Ctrl+Alt+O` | Optimize imports |
 | `Ctrl+-` / `Ctrl+=` | Collapse / expand |
 | `Ctrl+Shift+V` | Paste from history |
-| `Ctrl+Shift+U` / `Ctrl+Shift+J` | Toggle case / join lines |
-| `F11` / `Shift+F11` | Toggle bookmark / show bookmarks |
-| `Alt+Shift+\` / `Ctrl+Alt+\` / `Ctrl+Alt+Shift+\` | Complete line with AI / locally / with a local model |
+| `Ctrl+Shift+U` / `Ctrl+Shift+J` | Change case / join lines |
+| `F11` / `Shift+F11` | Set a bookmark / list bookmarks |
+| `Alt+Shift+\` / `Ctrl+Alt+\` / `Ctrl+Alt+Shift+\` | Complete the line with AI / locally / with a local model |
 
-## Navigation
+## Navigation and search
 
 | Keys | Action |
 | --- | --- |
 | `Ctrl+Shift+N` / `Ctrl+N` / `Ctrl+Alt+Shift+N` | Go to file / class / symbol |
 | `Ctrl+G` | Go to line |
-| `Ctrl+B` / `Ctrl+Alt+B` / `Ctrl+U` | Declaration / implementation / super method |
-| `Alt+F7` / `Ctrl+Shift+F7` | Find usages / highlight usages in file |
-| `Ctrl+F12` | File structure |
-| `Ctrl+Alt+H` / `Ctrl+H` / `Ctrl+Shift+H` | Call / type / method hierarchy |
-| `Ctrl+Alt+Left` / `Right` | Back / forward |
-| `Ctrl+Shift+Backspace` | Last edit location |
+| `Ctrl+F12` | Structure of this file |
+| `Ctrl+Alt+B` / `Ctrl+U` | Implementation / overridden method |
+| `Ctrl+Alt+H` / `Ctrl+H` | Callers / class hierarchy |
+| `Ctrl+Alt+Left` / `Ctrl+Alt+Right` | Back / forward |
+| `Ctrl+Shift+Backspace` | Last edit |
 | `F2` / `Shift+F2` | Next / previous error |
-| `Alt+Up` / `Alt+Down` | Previous / next method |
+| `Alt+Down` / `Alt+Up` | Next / previous method |
 | `Ctrl+F` / `Ctrl+R` | Find / replace |
-| `Ctrl+Shift+F` / `Ctrl+Shift+R` | Find / replace in files |
+| `F3` / `Shift+F3` | Next / previous match |
+| `Ctrl+Shift+F` / `Ctrl+Shift+R` | Find / replace in all files |
 
 ## Refactoring
 
 | Keys | Action |
 | --- | --- |
-| `Shift+F6` | Rename |
 | `Ctrl+F6` | Change signature |
 | `F6` | Move |
 | `Alt+Delete` | Safe delete |
 | `Ctrl+Alt+M` | Extract method |
-| `Ctrl+Alt+V` / `C` / `F` / `P` | Introduce variable / constant / field / parameter |
+| `Ctrl+Alt+V` / `Ctrl+Alt+C` / `Ctrl+Alt+F` / `Ctrl+Alt+P` | Introduce variable / constant / field / parameter |
 | `Ctrl+Alt+N` | Inline |
 
 ## Run and debug
 
 | Keys | Action |
 | --- | --- |
-| `Ctrl+Shift+F10` / `Ctrl+Shift+F9` | Run / debug the current file |
 | `Shift+F10` / `Shift+F9` | Run / debug the selected configuration |
-| `Alt+Shift+F10` / `Alt+Shift+F9` | Choose a configuration to run / debug |
-| `Ctrl+F5` / `Ctrl+F2` | Rerun / stop |
-| `Ctrl+F8` | Toggle breakpoint |
+| `Ctrl+Shift+F10` / `Ctrl+Shift+F9` | Run / debug the current file |
+| `Alt+Shift+F10` / `Alt+Shift+F9` | Choose what to run / debug |
+| `Ctrl` twice | Run Anything |
+| `Ctrl+F5` / `Ctrl+F2` | Run again / stop |
+| `Ctrl+F8` | Breakpoint |
 | `F8` / `F7` / `Shift+F8` | Step over / into / out |
-| `Shift+F7` | Smart step into |
-| `Alt+F9` / `F9` | Run to cursor / resume |
-| `Alt+F8` | Evaluate expression |
-| `Alt+Shift+E` | Execute selection in the Python Console |
+| `F9` / `Alt+F9` | Continue / continue to the caret |
+| `Alt+F8` | Evaluate |
+| `Alt+Shift+R` | Run the last tests again |
+| `Alt+Shift+E` | Run the selection in the Python Console |
 
 ## Git
 
 | Keys | Action |
 | --- | --- |
 | `Ctrl+K` / `Ctrl+Shift+K` | Commit / push |
-| `Ctrl+T` | Update project |
+| `Ctrl+T` | Update the project |
 | ``Ctrl+Shift+` `` | Branches |
-| ``Alt+` `` | VCS operations popup |
-| `Ctrl+Alt+Z` | Roll back lines |
+| ``Alt+` `` | Menu of Git commands |
+| `Ctrl+Alt+Z` | Undo the change at the caret |
 
-## Tasks
-
-| Keys | Action |
-| --- | --- |
-| `Alt+Shift+N` | Open task |
-| `Alt+Shift+S` / `Alt+Shift+L` / `Alt+Shift+X` | Save / load / clear context |
-| `Ctrl+Alt+Shift+U` | Show diagram |
-
-The full list of PyCharm's 398 default shortcuts and what each does here is in the
-[PyCharm feature map](pycharm-feature-map.md#default-keymap-action-by-action).
+The [PyCharm feature map](pycharm-feature-map.md#default-keymap-action-by-action) goes through all 398 of PyCharm's default
+shortcuts.

@@ -14,7 +14,11 @@
 #include "ui/GitExtras.h"
 #include "ui/GitIntegration.h"
 #include "ui/GitLogPanel.h"
+#include "ui/LspManager.h"
+#include "ui/MainMenuBar.h"
 #include "ui/MainToolbarWidgets.h"
+#include "ui/NavigationActions.h"
+#include "ui/Icons.h"
 #include "ui/Theme.h"
 #include "ui/PlotsPanel.h"
 #include "ui/PythonDiscovery.h"
@@ -37,11 +41,11 @@
 #include "ui/ProjectStructurePage.h"
 #include "ui/SettingsDialog.h"
 #include "ui/TerminalPanel.h"
+#include "ui/ToolDock.h"
 #include "ui/TrayIcon.h"
 
 #include <QMenuBar>
 #include <QToolButton>
-#include <QIconEngine>
 
 #include <QComboBox>
 #include <QDir>
@@ -49,8 +53,6 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QMessageBox>
-#include <QPainter>
-#include <QPixmap>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QTabWidget>
@@ -64,12 +66,8 @@ namespace je {
 namespace {
 
 constexpr int kStatusMessageMs = 5000;
-constexpr int kSelectorWidth = 150;
-constexpr int kActivityIconSize = 21;
-constexpr int kActivityPadding = 4;
-constexpr int kActivitySpacing = 6;
-constexpr int kActivityButtonPadding = 6;
-constexpr int kActivityButtonRadius = 5;
+constexpr int kSelectorWidth = 240;
+constexpr int kHeaderIconSize = 18;
 constexpr int kRunToolbarHeight = 38;
 constexpr char kRunConfigsKey[] = "runConfigs";
 constexpr char kSelectedRunKey[] = "selectedRun";
@@ -79,92 +77,6 @@ const QString kEditItem = QStringLiteral("<edit configurations>");
 // 建議的框架設定：資料值是這個前綴加上 detectedRunConfigs_ 的索引 / A suggested framework configuration: this
 // prefix followed by its index in detectedRunConfigs_.
 const QString kSuggestedItem = QStringLiteral("<suggested configuration>");
-
-constexpr int kIconSize = 16;
-// 以 4 倍解析度畫，放大的介面與高 DPI 螢幕上仍然清楚 / Drawn at 4x, sharp on scaled UIs and high-DPI screens.
-constexpr int kIconResolution = 4;
-constexpr int kIconMargin = 3;
-const QColor kRunColour(0x5f, 0xb8, 0x65);
-const QColor kStopColour(0xdb, 0x5c, 0x5c);
-
-enum class ToolIcon { Run, Debug, Stop };
-enum class Symbol { Folder, Search, Problems, Terminal, Panel, Settings, Branch };
-
-class ActivityIcon final : public QIconEngine {
-public:
-    explicit ActivityIcon(Symbol symbol) : symbol_(symbol) {}
-    QIconEngine* clone() const override { return new ActivityIcon(symbol_); }
-
-    QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override {
-        QPixmap image(size);
-        image.fill(Qt::transparent);
-        QPainter painter(&image);
-        paint(&painter, image.rect(), mode, state);
-        painter.end();
-        return image;
-    }
-
-    void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State state) override {
-        const auto& theme = currentTheme();
-        const QColor ink = state == QIcon::On || mode == QIcon::Active ? theme.accent : theme.foreground;
-        painter->save();
-        painter->translate(rect.topLeft());
-        painter->scale(rect.width() / 24.0, rect.height() / 24.0);
-        painter->setRenderHint(QPainter::Antialiasing);
-        painter->setPen(QPen(ink, 1.7, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter->setBrush(Qt::NoBrush);
-        draw(*painter);
-        painter->restore();
-    }
-
-private:
-    void draw(QPainter& p) const {
-        switch (symbol_) {
-        case Symbol::Folder:
-            p.drawPolygon(QPolygon{{3, 5}, {10, 5}, {13, 8}, {21, 8}, {21, 19}, {3, 19}});
-            p.drawLine(3, 10, 21, 10);
-            break;
-        case Symbol::Search:
-            p.drawEllipse(QPoint(10, 10), 7, 7);
-            p.drawLine(15, 15, 21, 21);
-            break;
-        case Symbol::Problems:
-            p.drawEllipse(QPoint(12, 12), 9, 9);
-            p.drawLine(12, 7, 12, 13);
-            p.drawPoint(12, 17);
-            break;
-        case Symbol::Terminal:
-            p.drawPolyline(QPolygon{{4, 6}, {10, 12}, {4, 18}});
-            p.drawLine(12, 18, 20, 18);
-            break;
-        case Symbol::Panel:
-            p.drawRoundedRect(QRectF(3, 4, 18, 16), 2, 2);
-            p.drawLine(3, 14, 21, 14);
-            break;
-        case Symbol::Settings:
-            for (int y : {6, 12, 18}) {
-                const int x = y == 12 ? 15 : 9;
-                p.drawLine(3, y, x - 2, y);
-                p.drawEllipse(QPoint(x, y), 2, 2);
-                p.drawLine(x + 2, y, 21, y);
-            }
-            break;
-        case Symbol::Branch:
-            p.drawEllipse(QPoint(6, 5), 2, 2);
-            p.drawEllipse(QPoint(6, 19), 2, 2);
-            p.drawEllipse(QPoint(18, 7), 2, 2);
-            p.drawLine(6, 7, 6, 17);
-            p.drawPolyline(QPolygon{{6, 16}, {18, 12}, {18, 9}});
-            break;
-        }
-    }
-
-    Symbol symbol_;
-};
-
-QIcon activityIcon(Symbol symbol) {
-    return QIcon(new ActivityIcon(symbol));
-}
 
 struct BeforeLaunchHooks {
     BeforeLaunchChain::Prepare prepare;
@@ -229,90 +141,31 @@ void launchAfterTasks(RunPanel* run, FileIndex* index, const RunConfig& config, 
     chain->start();
 }
 
-// 自己畫的小圖示：不用表情符號字型（會載入很大的備援字型），任何主題下都清楚
-// Small hand-drawn icons: no emoji glyphs (they pull in a large fallback font), clear on any theme.
-QIcon toolIcon(ToolIcon kind) {
-    QPixmap pixmap(kIconSize * kIconResolution, kIconSize * kIconResolution);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    painter.scale(kIconResolution, kIconResolution);
-    painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(Qt::NoPen);
-    const QRectF box(kIconMargin, kIconMargin, kIconSize - 2 * kIconMargin, kIconSize - 2 * kIconMargin);
-    if (kind == ToolIcon::Run) {
-        painter.setBrush(kRunColour);
-        painter.drawPolygon(QPolygonF({box.topLeft(), QPointF(box.right(), box.center().y()), box.bottomLeft()}));
-    } else if (kind == ToolIcon::Stop) {
-        painter.setBrush(kStopColour);
-        painter.drawRoundedRect(box, 1, 1);
-    } else {
-        // 蟲：身體加三對腳 / A bug: a body with three pairs of legs.
-        painter.setPen(QPen(kRunColour, 1.2));
-        for (const double y : {box.top() + 3, box.center().y(), box.bottom() - 2}) {
-            painter.drawLine(QPointF(box.left() - 1, y), QPointF(box.right() + 1, y));
-        }
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(kRunColour);
-        painter.drawEllipse(box.adjusted(2, 1, -2, 0));
-    }
-    return QIcon(pixmap);
-}
-
 }  // namespace
 
-void MainWindow::createActivityBar(QAction* search) {
-    activity_ = new QToolBar(tr("Tools"), this);
-    activity_->setObjectName("ActivityBar");
-    activity_->setMovable(false);
-    activity_->setIconSize(QSize(scaled(kActivityIconSize), scaled(kActivityIconSize)));
-    // 間距跟著介面字型縮放，放大介面時按鈕不會擠在一起 / Spacing follows the UI font, so a zoomed UI keeps its room.
-    activity_->setStyleSheet(QStringLiteral("QToolBar { padding: %1px; spacing: %2px; border: none; }"
-                                            "QToolButton { padding: %3px; border-radius: %4px; }"
-                                            "QToolButton:checked { background: palette(highlight); }"
-                                            "QToolButton:hover { background: palette(mid); }")
-                                 .arg(scaled(kActivityPadding))
-                                 .arg(scaled(kActivitySpacing))
-                                 .arg(scaled(kActivityButtonPadding))
-                                 .arg(scaled(kActivityButtonRadius)));
-    auto* project = projectDock_->toggleViewAction();
-    project->setIcon(activityIcon(Symbol::Folder));
-    search->setIcon(activityIcon(Symbol::Search));
-    activity_->addAction(project);
-    activity_->addAction(search);
-    addToolBar(Qt::LeftToolBarArea, activity_);
-}
-
-void MainWindow::finishActivityBar(QAction* problems, QAction* terminal) {
-    activity_->addAction(activityIcon(Symbol::Branch), tr("Git Log"), this, [this] { showBottomPanel(gitLog_); });
-    problems->setIcon(activityIcon(Symbol::Problems));
-    terminal->setIcon(activityIcon(Symbol::Terminal));
-    activity_->addAction(problems);
-    activity_->addAction(terminal);
-    auto* spacer = new QWidget(activity_);
-    spacer->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
-    activity_->addWidget(spacer);
-    auto* panel = bottomDock_->toggleViewAction();
-    panel->setIcon(activityIcon(Symbol::Panel));
-    activity_->addAction(panel);
-    settingsAction_->setIcon(activityIcon(Symbol::Settings));
-    activity_->addAction(settingsAction_);
-}
-
-void MainWindow::createRunToolbar(QAction* file, QAction* command) {
-    // 像 PyCharm 右上角的執行設定選單與執行、除錯、停止鈕
-    // Like PyCharm's run configuration selector with Run, Debug and Stop at the top right.
+void MainWindow::createRunToolbar() {
+    // 像 PyCharm New UI 的標題列：左邊是主選單、專案與分支，右邊是執行設定、執行鈕、搜尋與設定
+    // Like PyCharm's New UI header: the main menu, project and branch on the left; the run configuration, the run
+    // buttons, search and settings on the right.
     auto* toolbar = new QToolBar(tr("Run"), this);
     toolbar->setObjectName("RunToolbar");
     toolbar->setMovable(false);
+    toolbar->setContextMenuPolicy(Qt::PreventContextMenu);
     toolbar->setMinimumHeight(scaled(kRunToolbarHeight));
-    // PyCharm New UI 主工具列左邊的專案與 VCS 小工具（MainToolbarWidgets）
-    // The project and VCS widgets on the left of PyCharm's New UI main toolbar (MainToolbarWidgets).
+    toolbar->setIconSize(QSize(scaled(kHeaderIconSize), scaled(kHeaderIconSize)));
+    if (auto* menu = qobject_cast<MainMenuBar*>(menuBar())) {
+        menu->setHeader(toolbar);
+        QAction* open = toolbar->addAction(icon(IconId::Menu), tr("Main Menu"), menu, &MainMenuBar::openFirstMenu);
+        open->setToolTip(tr("Main Menu") + QStringLiteral("  Alt+\\"));
+        open->setVisible(menu->isFolded());
+        connect(menu, &MainMenuBar::foldingChanged, open, &QAction::setVisible);
+    }
     const auto clone = [this] { git_->extras()->cloneRepository(); };
     auto* project = new ProjectWidget({[this] { return projectRoot_; }, [this] { newProject(); }, [this] { openFolderDialog(); },
                                        clone, [this](const QString& root) { requestOpenProject(root); }, [this] { closeProject(); }},
                                       toolbar);
     auto* vcs = new VcsWidget(git_, {clone, [this] { showSettings(VersionControlPage::tr("Version Control")); }},
-                              activityIcon(Symbol::Branch), toolbar);
+                              icon(IconId::Branch, IconTone::Muted), toolbar);
     // 開關專案都會改 Project 視窗的標題；同名的專案靠 projectChanged / Opening and closing a project retitle the
     // Project window; projectChanged covers two projects with the same name.
     connect(projectDock_, &QDockWidget::windowTitleChanged, project, &ProjectWidget::refresh);
@@ -320,38 +173,46 @@ void MainWindow::createRunToolbar(QAction* file, QAction* command) {
     connect(fileIndex_, &FileIndex::projectChanged, project, &ProjectWidget::refresh);
     toolbar->addWidget(project);
     toolbar->addWidget(vcs);
-    toolbar->addSeparator();
-    file->setIcon(activityIcon(Symbol::Search));
-    toolbar->addAction(file);
-    if (auto* button = qobject_cast<QToolButton*>(toolbar->widgetForAction(file))) {
-        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    }
-    toolbar->addAction(command);
     auto* spacer = new QWidget(toolbar);
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     toolbar->addWidget(spacer);
     addRunControls(toolbar);
+    addHeaderButtons(toolbar);
     addToolBar(Qt::TopToolBarArea, toolbar);
+}
+
+void MainWindow::addHeaderButtons(QToolBar* toolbar) {
+    toolbar->addSeparator();
+    QAction* search = toolbar->addAction(icon(IconId::Search), tr("Search Everywhere"), this, [this] { navigation_->searchEverywhere(); });
+    search->setToolTip(tr("Search Everywhere") + QStringLiteral("  ") + tr("Double Shift"));
+    settingsAction_->setIcon(icon(IconId::Settings));
+    toolbar->addAction(settingsAction_);
+}
+
+void MainWindow::createPlots() {
     plots_ = new PlotsPanel(this);
-    plotsDock_ = new QDockWidget(tr("Plots"), this);
-    plotsDock_->setObjectName("PlotsDock");
-    plotsDock_->setWidget(plots_);
-    addDockWidget(Qt::RightDockWidgetArea, plotsDock_);
-    plotsDock_->hide();
-    connect(plots_, &PlotsPanel::plotAdded, plotsDock_, &QDockWidget::show);
+    auto* dock = new ToolDock(tr("Plots"), this);
+    dock->setObjectName("PlotsDock");
+    dock->setWidget(plots_);
+    addDockWidget(Qt::RightDockWidgetArea, dock);
+    dock->hide();
+    connect(plots_, &PlotsPanel::plotAdded, dock, &QDockWidget::show);
     connect(plots_, &PlotsPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
 }
 
 void MainWindow::addRunControls(QToolBar* toolbar) {
     runSelector_ = new QComboBox(toolbar);
-    runSelector_->setMinimumContentsLength(scaled(kSelectorWidth) / fontMetrics().averageCharWidth());
-    runSelector_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    runSelector_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    runSelector_->setMaximumWidth(scaled(kSelectorWidth));
+    runSelector_->setFrame(false);
+    runSelector_->setToolTip(tr("Run Configuration"));
+    runSelector_->setAccessibleName(runSelector_->toolTip());
     toolbar->addWidget(runSelector_);
-    toolbar->addAction(toolIcon(ToolIcon::Run), tr("Run"), this, [this] { runSelected(); })->setToolTip(tr("Run (Shift+F10)"));
-    toolbar->addAction(toolIcon(ToolIcon::Debug), tr("Debug"), this, [this] { debugSelected(); })
+    toolbar->addAction(icon(IconId::Run, IconTone::Success), tr("Run"), this, [this] { runSelected(); })->setToolTip(tr("Run (Shift+F10)"));
+    toolbar->addAction(icon(IconId::Debug, IconTone::Success), tr("Debug"), this, [this] { debugSelected(); })
         ->setToolTip(tr("Debug (Shift+F9)"));
     addCoverageToolbarAction(toolbar, nullptr);
-    toolbar->addAction(toolIcon(ToolIcon::Stop), tr("Stop"), this, [this] {
+    toolbar->addAction(icon(IconId::Stop, IconTone::Error), tr("Stop"), this, [this] {
         run_->stop();
         debugSession_->stop();
     })->setToolTip(tr("Stop (Ctrl+F2)"));
@@ -682,6 +543,7 @@ void MainWindow::applySettings() {
         debugPanel_->reloadSettings();
     }
     enforceTabLimit();
+    lsp_->refreshPythonInterpreter();
 }
 
 QString MainWindow::projectInterpreter() const {

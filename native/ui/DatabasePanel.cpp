@@ -3,6 +3,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/DatabaseDiagram.h"
 #include "ui/DiagramPanel.h"
+#include "ui/IconButton.h"
 #include "ui/UiMetrics.h"
 
 #include <QAbstractTableModel>
@@ -100,7 +101,8 @@ DatabaseConsole::DatabaseConsole(std::function<QString()> interpreter, QWidget* 
       filtered_(new QSortFilterProxyModel(this)), objects_(new QTableView(this)), results_(new QTableView(this)),
       sql_(new CodeEditor(this)), status_(new QLabel(this)) {
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setContentsMargins(toolBarMargins());
+    layout->setSpacing(toolBarSpacing());
     addActions(layout);
     auto* splitter = new QSplitter(Qt::Horizontal, this);
     splitter->addWidget(catalogPane());
@@ -433,9 +435,13 @@ DatabasePanel::DatabasePanel(std::function<QString()> interpreter, QWidget* pare
     : QTabWidget(parent), interpreter_(std::move(interpreter)) {
     setTabsClosable(true);
     setDocumentMode(true);
-    auto* add = new QPushButton(tr("New Console"), this);
+    // 和終端機一樣的「＋」按鈕：有外框的文字按鈕會貼在分頁列的底線上
+    // The same "+" button as the terminal's: a framed text button would sit right on the tab bar's base line.
+    auto* add = new QToolButton(this);
+    add->setText(tr("New Console"));
+    showIconOnly(add, IconId::Plus);
     setCornerWidget(add);
-    connect(add, &QPushButton::clicked, this, &DatabasePanel::newConsole);
+    connect(add, &QToolButton::clicked, this, &DatabasePanel::newConsole);
     connect(this, &QTabWidget::tabCloseRequested, this, [this](int index) {
         auto* console = qobject_cast<DatabaseConsole*>(widget(index));
         if (!console) {

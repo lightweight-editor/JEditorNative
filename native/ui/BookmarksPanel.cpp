@@ -1,4 +1,5 @@
 #include "ui/BookmarksPanel.h"
+#include "ui/EmptyHint.h"
 #include "ui/ItemViewKeys.h"
 
 #include "core/BackgroundTasks.h"
@@ -110,6 +111,7 @@ private:
 BookmarksPanel::BookmarksPanel(QWidget* parent)
     : QWidget(parent), tree_(new QTreeView(this)), model_(new BookmarkModel(this)) {
     tree_->setModel(model_);
+    EmptyHint::over(tree_, tr("Bookmarked lines appear here"));
     tree_->setUniformRowHeights(true);
     tree_->header()->setStretchLastSection(false);
     tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);

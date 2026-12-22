@@ -12,6 +12,7 @@
 #include "ui/EditorSplit.h"
 #include "ui/HttpClient.h"
 #include "ui/HttpClientPanel.h"
+#include "ui/ToolWindows.h"
 
 #include <QDir>
 #include <QFutureWatcher>
@@ -81,7 +82,7 @@ void MainWindow::addHttpClientActions(QMenu* tools) {
         auto* panel = findChild<HttpClientPanel*>();
         if (panel == nullptr) {
             panel = new HttpClientPanel(bottomTabs_);
-            bottomTabs_->addTab(panel, tr("HTTP Client"));
+            toolWindows_->addPanel(QStringLiteral("http"), panel, tr("HTTP Client"));
         }
         showBottomPanel(panel);
         return panel;

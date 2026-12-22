@@ -1,16 +1,16 @@
 ---
 title: 參考資料
 parent: 繁體中文
-nav_order: 15
+nav_order: 18
 ---
 
 # 參考資料
 
-給從 PyCharm 轉過來的使用者與外掛作者的詳細參考資料。
-
-- [PyCharm 功能對照表](../pycharm-feature-map.md)：PyCharm 的每個工具視窗、設定頁面與預設快捷鍵，以及 JEditor Native
-  對應的功能。
-- [Python 檢查](../pycharm-inspections.md)：PyCharm 的 Python 檢查如何對應到編輯器的檢查、Ruff 與語言伺服器。
-- [外掛格式](../plugins.md)：如何撰寫語言、伺服器、工具或翻譯外掛。
-- [配色](../color-schemes.md)：配色檔案格式與 `.icls` 匯入。
-- [架構](https://github.com/lightweight-editor/JEditorNative/blob/main/architecture.md)：編輯器的建構方式，供貢獻者參考。
+| 頁面 | 內容 |
+| --- | --- |
+| [設定檔與環境變數](settings-file.md) | 設定放在哪裡、可能想直接編輯的設定鍵、環境變數 |
+| [PyCharm 功能對照表](../pycharm-feature-map.md)（英文） | PyCharm 的每個功能和預設快捷鍵在這裡對應到什麼 |
+| [Python 檢查](../pycharm-inspections.md)（英文） | 所有檢查，以及對應的 PyCharm 檢查 |
+| [外掛格式](../plugins.md)（英文） | 怎麼寫外掛 |
+| [配色格式](../color-schemes.md)（英文） | 怎麼寫配色 |
+| [架構](https://github.com/lightweight-editor/JEditorNative/blob/main/architecture.md) | 編輯器的組成，給參與開發的人 |

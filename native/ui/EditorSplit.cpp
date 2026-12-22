@@ -2,6 +2,7 @@
 
 #include "core/LspTypes.h"
 #include "ui/CodeEditor.h"
+#include "ui/Icons.h"
 
 #include <QApplication>
 #include <QSplitter>
@@ -68,7 +69,7 @@ CodeEditor* EditorSplitGroups::openView(CodeEditor* primary, Qt::Orientation ori
     setup_(view);
     // 新檢視從主要編輯器的游標位置開始 / A new view starts at the primary's caret.
     view->setTextCursor(primary->textCursor());
-    const int index = group_->addTab(view, primary->displayName());
+    const int index = group_->addTab(view, fileIcon(primary->displayName()), primary->displayName());
     group_->setTabToolTip(index, primary->filePath());
     connect(view->document(), &QTextDocument::modificationChanged, view, [this, view] { updateTitle(view); });
     connect(primary, &CodeEditor::pathChanged, view, [this, view] { updateTitle(view); });
@@ -85,6 +86,7 @@ void EditorSplitGroups::updateTitle(CodeEditor* view) {
     const int index = group_ != nullptr ? group_->indexOf(view) : -1;
     if (index >= 0) {
         group_->setTabText(index, view->displayName() + (view->document()->isModified() ? QStringLiteral(" *") : QString()));
+        group_->setTabIcon(index, fileIcon(view->displayName()));
         group_->setTabToolTip(index, view->filePath());
     }
 }

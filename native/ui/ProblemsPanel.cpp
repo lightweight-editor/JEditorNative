@@ -1,4 +1,6 @@
 #include "ui/ProblemsPanel.h"
+#include "ui/EmptyHint.h"
+#include "ui/IconButton.h"
 #include "ui/ItemViewKeys.h"
 
 #include "ui/LspManager.h"
@@ -115,13 +117,13 @@ ProblemsPanel::ProblemsPanel(LspManager* manager, QWidget* parent)
     scope_->addItem(tr("Current File"), kScopeFile);
     scope_->addItem(tr("Inspection Results"), kScopeInspection);
     inspect_ = new QToolButton(this);
-    inspect_->setAutoRaise(true);
     notes_ = new QLabel(this);
     notes_->setTextFormat(Qt::PlainText);
     notes_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     setInspectionRunning(false);
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(scaled(kBarMarginX), scaled(kBarMarginY), scaled(kBarMarginX), scaled(kBarMarginY));
+    bar->setSpacing(toolBarSpacing());
     bar->addWidget(scope_);
     bar->addWidget(inspect_);
     bar->addWidget(notes_, 1);
@@ -137,6 +139,7 @@ ProblemsPanel::ProblemsPanel(LspManager* manager, QWidget* parent)
     tree_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     tree_->setUniformRowHeights(true);
     activateOnReturn(tree_);
+    EmptyHint::over(tree_, tr("No problems found"));
     connect(tree_, &QTreeWidget::itemActivated, this, &ProblemsPanel::onItemActivated);
     connect(manager_, &LspManager::diagnosticsChanged, this, [this] {
         if (scope_->currentData().toInt() != kScopeInspection) {
@@ -174,12 +177,14 @@ void ProblemsPanel::setInspectionRunning(bool running) {
         scheduleRefresh();
         inspect_->setText(tr("Stop"));
         inspect_->setToolTip(tr("Cancel inspection"));
+        showIconOnly(inspect_, IconId::Stop, IconTone::Error);
         notes_->setText(tr("Inspecting…"));
         notes_->setToolTip({});
         connect(inspect_, &QToolButton::clicked, this, &ProblemsPanel::stopInspectionRequested);
     } else {
         inspect_->setText(tr("Inspect Code"));
         inspect_->setToolTip(tr("Run built-in inspections and available external tools (Alt+Shift+I)"));
+        showIconOnly(inspect_, IconId::Run, IconTone::Success);
         notes_->clear();
         connect(inspect_, &QToolButton::clicked, this, &ProblemsPanel::inspectRequested);
     }

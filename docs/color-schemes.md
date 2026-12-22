@@ -1,41 +1,35 @@
-# Color schemes and themes
+# Colour schemes and themes
 
-JEditor Native separates the **UI theme** (window, panels, lists) from the **editor color scheme**
-(editing area, gutter, syntax), as PyCharm does. Both are under *View › Appearance* and on the
-*Appearance* page of the Settings dialog, and both switch live.
+A **theme** colours the window, panels and lists. A **colour scheme** colours the editor: background, gutter and syntax. Choose
+both in **Settings › Appearance**, or from the popup of ``Ctrl+` ``. They change at once.
 
 ## Built in
 
-UI themes: Islands Dark (default, matches PyCharm 2025.3+), Dark, Darcula, High Contrast, Islands
-Light, Light, Paper (warm light), and *Sync with OS*, which follows Windows' light/dark setting.
-
-Editor schemes: Islands Dark, Dark, Darcula, High Contrast, Light, IntelliJ Light (values taken from
-PyCharm's own bundled schemes), plus Monokai, GitHub Dark, GitHub Light and Solarized Light. *Match
-Theme* uses the scheme that belongs to the UI theme.
-
-Widget styles: Fusion (flat, follows the theme), Windows 11 and Windows Classic.
+| | |
+| --- | --- |
+| Themes | Feather (the default), Feather Light, Islands Dark, Dark, Darcula, High Contrast, Islands Light, Light, Paper. **Sync with OS** follows the system's light or dark mode. |
+| Colour schemes | PyCharm's Islands Dark, Dark, Darcula, High Contrast, Light and IntelliJ Light; Monokai, GitHub Dark, GitHub Light and Solarized Light. **Match Theme** uses the scheme that belongs to the theme. |
+| Widget styles | Fusion, which follows the theme, and the styles of your system |
 
 ## Your own schemes
 
-Files in `<config dir>/colors/` are loaded at start-up; *Import Color Scheme…* copies a file there.
-The config dir is the folder of `JEditorNative.ini` (`%APPDATA%\JEditorNative` on Windows, or
-`JEDITOR_CONFIG_DIR` when set). Two formats are read:
+Put files into the `colors` folder of the [settings folder](settings-file.md#where-it-is), or choose **Import…** in
+**Settings › Appearance**, which copies a file there. Two formats work.
 
 ### IntelliJ / PyCharm `.icls`
 
-Export a scheme from PyCharm (*Settings › Editor › Color Scheme › ⚙ › Export › IntelliJ IDEA color
-scheme (.icls)*) and import it. Values the file does not define come from the built-in scheme named in
-its `parent_scheme` (Darcula, Default → IntelliJ Light, Islands Dark, …). These entries are read:
+Export a scheme in PyCharm (Settings › Editor › Color Scheme, the gear, Export, IntelliJ IDEA color scheme) and import the
+file. Values that it does not define come from the scheme named in its `parent_scheme`. These entries are used:
 
-| JEditor | IntelliJ |
+| Here | In the file |
 | --- | --- |
-| background / text | `TEXT` BACKGROUND / FOREGROUND |
-| current line, selection | `CARET_ROW_COLOR`, `SELECTION_BACKGROUND` |
-| line numbers | `LINE_NUMBERS_COLOR`, `LINE_NUMBER_ON_CARET_ROW_COLOR`, `GUTTER_BACKGROUND` |
-| brackets, search hits | `MATCHED_BRACE_ATTRIBUTES`, `SEARCH_RESULT_ATTRIBUTES` |
-| error / warning / weak warning | `ERRORS_ATTRIBUTES`, `WARNING_ATTRIBUTES`, `WEAK_WARNING_ATTRIBUTES` (EFFECT_COLOR) |
-| debugger, VCS, console | `EXECUTIONPOINT_ATTRIBUTES`, `ADDED/MODIFIED/DELETED_LINES_COLOR`, `CONSOLE_BACKGROUND_KEY` |
-| syntax | `PY.*` first, then `DEFAULT_*` (keyword, string, number, comment, function, class, decorator, builtin, self, …) |
+| Background and text | `TEXT` BACKGROUND and FOREGROUND |
+| Current line, selection | `CARET_ROW_COLOR`, `SELECTION_BACKGROUND` |
+| Line numbers | `LINE_NUMBERS_COLOR`, `LINE_NUMBER_ON_CARET_ROW_COLOR`, `GUTTER_BACKGROUND` |
+| Brackets, search matches | `MATCHED_BRACE_ATTRIBUTES`, `SEARCH_RESULT_ATTRIBUTES` |
+| Errors, warnings, weak warnings | `ERRORS_ATTRIBUTES`, `WARNING_ATTRIBUTES`, `WEAK_WARNING_ATTRIBUTES` (EFFECT_COLOR) |
+| Debugger, Git, console | `EXECUTIONPOINT_ATTRIBUTES`, `ADDED/MODIFIED/DELETED_LINES_COLOR`, `CONSOLE_BACKGROUND_KEY` |
+| Syntax | `PY.*` first, then `DEFAULT_*` |
 
 ### JSON
 
@@ -52,29 +46,25 @@ its `parent_scheme` (Darcula, Default → IntelliJ Light, Islands Dark, …). Th
 }
 ```
 
-`parent` is a built-in id or name; anything not listed comes from it. `dark` may be given; otherwise
-it is worked out from the background.
+`parent` is the id or name of a built-in scheme; anything you leave out comes from it. `dark` can be `true` or `false`;
+otherwise the background decides.
 
-Color names: `editorBackground`, `editorForeground`, `currentLine`, `selection`, `lineNumber`,
-`lineNumberCurrent`, `gutterBackground`, `matchingBracket`, `searchHit`, `errorUnderline`,
-`warningUnderline`, `infoUnderline`, `breakpoint`, `executionLine`, `vcsAdded`, `vcsModified`,
-`vcsDeleted`, `consoleBackground`.
+| Section | Names |
+| --- | --- |
+| `colors` | `editorBackground`, `editorForeground`, `currentLine`, `selection`, `lineNumber`, `lineNumberCurrent`, `gutterBackground`, `matchingBracket`, `searchHit`, `errorUnderline`, `warningUnderline`, `infoUnderline`, `breakpoint`, `executionLine`, `vcsAdded`, `vcsModified`, `vcsDeleted`, `consoleBackground` |
+| `tokens` | `keyword`, `string`, `escape`, `comment`, `number`, `function`, `function.builtin`, `decorator`, `constant`, `constant.builtin`, `type`, `property`, `operator`, `variable.builtin`, `variable`, `punctuation` |
 
-Token names: `keyword`, `string`, `escape`, `comment`, `number`, `function`, `function.builtin`,
-`decorator`, `constant`, `constant.builtin`, `type`, `property`, `operator`, `variable.builtin`,
-`variable`, `punctuation`. A token is a color string or an object with `foreground`, `background`,
-`bold` and `italic`.
+A token is a colour, or an object with `foreground`, `background`, `bold` and `italic`.
 
-## For plugins
+## Themes
 
-`ThemeManager::registerColorSchemeFile(path)` adds a `.icls` or `.json` file without copying it; the
-scheme's id is `file:<file name without extension>`.
+Your own themes for the window come from plugins; see
+[Colour schemes and themes](plugins.md#colour-schemes-and-themes) in the plugin format.
 
-## Scaling and fonts
+## Size
 
-- *UI scale* (Automatic, 100 %–200 %) is applied through `QT_SCALE_FACTOR` at the next start;
-  Automatic leaves it to Qt's per-monitor DPI handling. A `QT_SCALE_FACTOR` set in the environment
-  always wins.
-- UI font and editor font (family and size) apply at once.
-- `Ctrl`+mouse wheel, *Zoom In* (`Ctrl+Shift+.`), *Zoom Out* (`Ctrl+Shift+,`) and *Reset Zoom*
-  (`Ctrl+0`) change the font of every editor, the terminal and the debug console for this session.
+- **UI scale:** in **Settings › Appearance** (automatic, or 100 % to 200 %) applies at the next start. An environment variable
+  `QT_SCALE_FACTOR` takes precedence.
+- `Alt+Shift+=`, `Alt+Shift+-` and `Alt+Shift+0` change the size of the whole interface at once.
+- `Alt+Shift+.`, `Alt+Shift+,` and `Ctrl`+mouse wheel change the font size of the editors, the terminal and the debug
+  console until you close the editor.

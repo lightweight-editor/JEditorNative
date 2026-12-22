@@ -1,5 +1,6 @@
 #include "ui/PlotsPanel.h"
 #include "core/BackgroundTasks.h"
+#include "ui/IconButton.h"
 #include "ui/PlotImages.h"
 #include "ui/UiMetrics.h"
 
@@ -86,12 +87,11 @@ def show(*args, **kwargs):
 
 constexpr char kBackendModule[] = "jeditor_plots_backend";
 
-QToolButton* toolButton(QWidget* parent, const QString& text, const QString& tip) {
+QToolButton* toolButton(QWidget* parent, IconId id, const QString& text, const QString& tip) {
     auto* button = new QToolButton(parent);
     button->setText(text);
     button->setToolTip(tip);
-    button->setAutoRaise(true);
-    return button;
+    return showIconOnly(button, id);
 }
 
 }  // namespace
@@ -149,10 +149,10 @@ PlotsPanel::PlotsPanel(QWidget* parent)
     connect(previewDelay_, &QTimer::timeout, this, &PlotsPanel::loadPreview);
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(scaled(kBarMarginX), scaled(kBarMarginY), scaled(kBarMarginX), scaled(kBarMarginY));
-    QToolButton* close = toolButton(this, tr("Close Plot"), tr("Close the selected plot"));
-    QToolButton* closeAll = toolButton(this, tr("Close All"), tr("Close every plot"));
-    QToolButton* save = toolButton(this, tr("Save…"), tr("Save the plot as an image"));
-    QToolButton* copy = toolButton(this, tr("Copy"), tr("Copy the plot to the clipboard"));
+    QToolButton* close = toolButton(this, IconId::Close, tr("Close Plot"), tr("Close the selected plot"));
+    QToolButton* closeAll = toolButton(this, IconId::Trash, tr("Close All"), tr("Close every plot"));
+    QToolButton* save = toolButton(this, IconId::Save, tr("Save…"), tr("Save the plot as an image"));
+    QToolButton* copy = toolButton(this, IconId::Copy, tr("Copy"), tr("Copy the plot to the clipboard"));
     for (QToolButton* button : {close, closeAll, save, copy}) {
         bar->addWidget(button);
     }

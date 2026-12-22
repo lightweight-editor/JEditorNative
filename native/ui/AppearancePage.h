@@ -38,6 +38,7 @@ private:
     QFontComboBox* editorFamily_;
     QSpinBox* editorSize_;
     QCheckBox* editorDefault_;
+    QCheckBox* menuRow_;
 };
 
 }  // namespace je

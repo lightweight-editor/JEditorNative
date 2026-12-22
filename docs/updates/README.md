@@ -38,3 +38,17 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261220-01 | 2026-12-20 | Run Anything、結構化搜尋、套件需求、終端機滑鼠與多個附加語言伺服器 | #done #pycharm #terminal #lsp |
 | U-20261220-02 | 2026-12-20 | 系統匣、行內除錯值、HTTP Client、互動式 rebase 與 pytest fixture | #done #pycharm #git #debug #ui |
 | U-20261220-03 | 2026-12-20 | 通知、網頁框架執行設定、主工具列小工具與停止整個程序樹 | #done #pycharm #run #git #ui |
+| U-20261220-04 | 2026-12-20 | 執行的程式不再繼承編輯器自己的 Qt 環境變數 | #done #run #fix |
+| U-20261220-05 | 2026-12-20 | 執行檔帶齊 VC++ 執行階段並在建置時檢查 DLL | #done #nuitka #fix |
+| U-20261221-01 | 2026-12-21 | 補上 JEditor 的自然排序、存檔時格式化與快捷鍵衝突提示 | #done #jeditor #editing #ui |
+| U-20261221-02 | 2026-12-21 | Python 主控台變數窗格可以設定值 | #done #jeditor #console |
+| U-20261221-03 | 2026-12-21 | JEditor 的縮圖（Minimap） | #done #jeditor #ui #perf |
+| U-20261221-04 | 2026-12-21 | AI 助理的 OpenAI 相容 API | #done #jeditor #ai |
+| U-20261222-01 | 2026-12-22 | 獨立的網頁瀏覽器 JEditorBrowser | #done #ui #perf |
+| U-20261222-02 | 2026-12-22 | 介面重作：圖示列、標題列、平面外觀與新的主題色調 | #done #ui #ux #theme #i18n #perf |
+| U-20261222-03 | 2026-12-22 | 重寫 README 與使用指南 | #done #docs #i18n |
+| U-20261222-04 | 2026-12-22 | Linux 封裝版的瀏覽器與播放器、輔助程式的後備做法 | #done #linux #nuitka #ui #docs |
+| U-20261222-05 | 2026-12-22 | 狀態列訊息與分支名稱重疊、Linux 封裝版在 CI 上啟動 | #done #git #ui #linux |
+| U-20261222-06 | 2026-12-22 | 介紹影片、README 動態預覽與新的截圖 | #done #docs #i18n |
+| U-20261222-07 | 2026-12-22 | 語言伺服器使用專案選的直譯器 | #done #lsp #python #fix |
+| U-20261222-08 | 2026-12-22 | 決定與 JEditor、PyBreeze 並存；上傳社群預覽圖 | #done #decision #docs |

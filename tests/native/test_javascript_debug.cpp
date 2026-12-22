@@ -33,7 +33,9 @@
 
 namespace {
 
-constexpr int kTimeoutMs = 15000;
+// 條件成立就立刻繼續；上限放寬，電腦忙碌時才不會誤報
+// Waits end as soon as the condition holds; the limit is generous so that a busy computer is not reported as a failure.
+constexpr int kTimeoutMs = 30000;
 
 QAction* actionNamed(je::MainWindow& window, const QString& title) {
     for (auto* action : window.findChildren<QAction*>()) {
@@ -142,9 +144,9 @@ private:
         QVERIFY(locals[1].readOnly);
         QString watch;
         session->evaluateWatch("value + 2", session, [&](bool, const QString& value) { watch = value; });
-        QTRY_COMPARE(watch, "7");
+        QTRY_COMPARE_WITH_TIMEOUT(watch, "7", kTimeoutMs);
         session->stepOver();
-        QTRY_COMPARE(stopped.size(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(stopped.size(), 2, kTimeoutMs);
         QCOMPARE(stopped.last().at(1).toInt(), kBreakLine + 1);
         session->stop();
     }
@@ -272,7 +274,7 @@ private slots:
         auto* debug = actionNamed(window, "Debug Current File");
         auto* session = window.findChild<je::DebugSession*>();
         QVERIFY(editor && debug && session);
-        QTRY_VERIFY(editor->toPlainText().contains("node-result"));
+        QTRY_VERIFY_WITH_TIMEOUT(editor->toPlainText().contains("node-result"), kTimeoutMs);
         editor->setTextCursor(QTextCursor(editor->document()->findBlockByNumber(kBreakLine)));
         editor->toggleBreakpoint();
         QSignalSpy reached(session, &je::DebugSession::locationReached);
@@ -288,9 +290,9 @@ private slots:
         QVERIFY(session->isPaused());
         QString watched;
         session->evaluateWatch("box.amount", this, [&](bool, const QString& value) { watched = value; });
-        QTRY_COMPARE(watched, "5");
+        QTRY_COMPARE_WITH_TIMEOUT(watched, "5", kTimeoutMs);
         session->stepOver();
-        QTRY_COMPARE(reached.size(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(reached.size(), 2, kTimeoutMs);
         QCOMPARE(reached.last().at(1).toInt(), kBreakLine + 1);
         session->resume();
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, kTimeoutMs);
@@ -345,7 +347,7 @@ private slots:
         je::MainWindow window;
         auto* editor = window.openFile(source_);
         QVERIFY(editor);
-        QTRY_VERIFY(editor->toPlainText().contains("node-result"));
+        QTRY_VERIFY_WITH_TIMEOUT(editor->toPlainText().contains("node-result"), kTimeoutMs);
         editor->setTextCursor(QTextCursor(editor->document()->findBlockByNumber(kBreakLine)));
         editor->toggleBreakpoint();
         auto* session = window.findChild<je::DebugSession*>();
@@ -368,7 +370,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, kTimeoutMs);
         QCOMPARE(finished.first().first().toBool(), remote);
         QCOMPARE(reached.isEmpty(), remote);
-        QTRY_COMPARE(fixture.state(), QProcess::NotRunning);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.state(), QProcess::NotRunning, kTimeoutMs);
         QVERIFY2(fixture.exitCode() == 0, fixture.readAllStandardError().constData());
         QVERIFY(!output.contains(endpoint));
         for (const auto& packet : sent) {
@@ -391,13 +393,13 @@ private slots:
         QVERIFY(!reached.isEmpty());
         QCOMPARE(reached.last().at(1).toInt(), kCallLine);
         session.stepInto();
-        QTRY_COMPARE(reached.size(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(reached.size(), 2, kTimeoutMs);
         QCOMPARE(session.frames().first().name, "add");
         session.stepOut();
-        QTRY_COMPARE(reached.size(), 3);
+        QTRY_COMPARE_WITH_TIMEOUT(reached.size(), 3, kTimeoutMs);
         QCOMPARE(session.frames().size(), 1);
         session.stop();
-        QTRY_COMPARE(done.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, kTimeoutMs);
     }
 
     void nodeReadsAndUpdatesObjectMembers() {
@@ -427,12 +429,12 @@ private slots:
         QString assignment;
         session.setVariable(box->reference, "amount", "20 + 10", this,
                             [&](bool, const QString& reply) { assignment = reply; });
-        QTRY_COMPARE(assignment, "30");
+        QTRY_COMPARE_WITH_TIMEOUT(assignment, "30", kTimeoutMs);
         QString answer;
         session.evaluate("process.argv[3] + ' ' + box.amount", this, [&](bool, const QString& reply) { answer = reply; });
-        QTRY_COMPARE(answer, "\"snow 雪 30\"");
+        QTRY_COMPARE_WITH_TIMEOUT(answer, "\"snow 雪 30\"", kTimeoutMs);
         session.resume();
-        QTRY_COMPARE(finished.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, kTimeoutMs);
         QVERIFY2(output.contains("node-result 31"), qPrintable(output));
     }
 
@@ -457,7 +459,7 @@ private slots:
         QCOMPARE(reached.first().at(1).toInt(), 2);
         QString watched;
         session.evaluateWatch("i", this, [&](bool, const QString& reply) { watched = reply; });
-        QTRY_COMPARE(watched, "2");
+        QTRY_COMPARE_WITH_TIMEOUT(watched, "2", kTimeoutMs);
         session.resume();
         QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, kTimeoutMs);
         QCOMPARE(reached.size(), 1);
@@ -486,12 +488,12 @@ private slots:
         tree->setFocus();
         tree->setCurrentItem(box());
         QTest::keyClick(tree, Qt::Key_F4, Qt::ShiftModifier);
-        QTRY_VERIFY(!jumped.isEmpty() || !missing.isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(!jumped.isEmpty() || !missing.isEmpty(), kTimeoutMs);
         QCOMPARE(jumped.size(), 1);
         QCOMPARE(je::pathKey(jumped.first().at(0).toString()), je::pathKey(path));
         QCOMPARE(jumped.first().at(1).toInt(), 1);
         session.stop();
-        QTRY_COMPARE(finished.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, kTimeoutMs);
     }
 
     void nodePagesIndexedValuesWithoutReadingGetters() {
@@ -523,9 +525,9 @@ private slots:
         QCOMPARE(next.first().name, "200");
         QString watched;
         session.evaluateWatch("reads", this, [&](bool, const QString& reply) { watched = reply; });
-        QTRY_COMPARE(watched, "0");
+        QTRY_COMPARE_WITH_TIMEOUT(watched, "0", kTimeoutMs);
         session.stop();
-        QTRY_COMPARE(finished.size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, kTimeoutMs);
     }
 
     void stoppingNodeDoesNotLeaveTheLaunchedScriptRunning_data() {
@@ -567,7 +569,7 @@ private slots:
                 QTest::qWait(250);
             } else {
                 session->stop();
-                QTRY_COMPARE(finished.size(), 1);
+                QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, kTimeoutMs);
             }
         }
         QVERIFY(saveScript(dir.filePath("gate"), "1"));

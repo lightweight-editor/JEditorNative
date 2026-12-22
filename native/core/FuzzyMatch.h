@@ -25,6 +25,11 @@ FileQuery parseFileQuery(const QString& text);
 /// Matches at word starts and consecutive matches score higher; case is ignored.
 int fuzzyScore(QStringView pattern, QStringView candidate);
 
+/// 符合的字元在 candidate 裡的位置，由小到大，給介面標出來；連續出現的優先，不符合時是空的。
+/// Where the matched characters sit in candidate, ascending, for the interface to mark. A run of consecutive
+/// characters is preferred; empty when the pattern does not match.
+QList<int> fuzzyPositions(QStringView pattern, QStringView candidate);
+
 /// 依分數排序候選項（路徑的檔名部分優先），回傳索引，最多 limit 個。
 /// Rank candidates by score, preferring matches inside a path's file name; returns indices, at most limit.
 /// An empty pattern keeps the original order.

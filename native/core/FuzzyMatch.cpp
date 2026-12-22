@@ -13,6 +13,11 @@ constexpr int kBaseScore = 1;
 constexpr int kWordStartBonus = 8;
 constexpr int kConsecutiveBonus = 5;
 constexpr int kFileNameBonus = 1000;
+// 整段連續出現的字比散在各處的字首更像使用者要的；兩個字母相連常是巧合，所以從第三個起才加分
+// Letters found in one piece beat the same letters scattered over word starts. Two in a row are often chance, so the
+// bonus starts at the third.
+constexpr int kRunBonus = 7;
+constexpr int kChanceRun = 2;
 
 bool isSeparator(QChar ch) {
     return ch == u'/' || ch == u'\\' || ch == u'_' || ch == u'-' || ch == u'.' || ch == u' ';
@@ -27,6 +32,18 @@ bool isWordStart(QStringView text, qsizetype index) {
     // 分隔符號之後或駝峰的大寫字母都算字首
     // After a separator, or the capital of a camel hump, counts as a word start.
     return isSeparator(previous) || (previous.isLower() && current.isUpper());
+}
+
+// 要找的字整段出現的位置，優先選在字首的；沒有就是 -1 / Where the pattern occurs in one piece, preferring a word start; -1 when
+// it does not.
+qsizetype runStart(QStringView pattern, QStringView candidate) {
+    const qsizetype first = candidate.indexOf(pattern, 0, Qt::CaseInsensitive);
+    for (qsizetype at = first; at >= 0; at = candidate.indexOf(pattern, at + 1, Qt::CaseInsensitive)) {
+        if (isWordStart(candidate, at)) {
+            return at;
+        }
+    }
+    return first;
 }
 
 qsizetype fileNameStart(QStringView path) {
@@ -59,6 +76,12 @@ FileQuery parseFileQuery(const QString& text) {
 }
 
 int fuzzyScore(QStringView pattern, QStringView candidate) {
+    const QStringView word = pattern.trimmed();
+    if (const qsizetype run = word.isEmpty() ? -1 : runStart(word, candidate); run >= 0) {
+        const int letters = static_cast<int>(word.size());
+        return letters * kBaseScore + (letters - 1) * kConsecutiveBonus + std::max(0, letters - kChanceRun) * kRunBonus
+               + (isWordStart(candidate, run) ? kWordStartBonus : 0);
+    }
     int score = 0;
     qsizetype position = 0;
     qsizetype previousMatch = -2;
@@ -84,6 +107,35 @@ int fuzzyScore(QStringView pattern, QStringView candidate) {
         ++position;
     }
     return score;
+}
+
+QList<int> fuzzyPositions(QStringView pattern, QStringView candidate) {
+    const QStringView wanted = pattern.trimmed();
+    QList<int> positions;
+    if (wanted.isEmpty()) {
+        return positions;
+    }
+    if (const qsizetype run = runStart(wanted, candidate); run >= 0) {
+        for (qsizetype i = 0; i < wanted.size(); ++i) {
+            positions.append(static_cast<int>(run + i));
+        }
+        return positions;
+    }
+    qsizetype position = 0;
+    for (const QChar letter : wanted) {
+        if (letter == u' ') {
+            continue;
+        }
+        const QChar lowered = letter.toLower();
+        while (position < candidate.size() && candidate[position].toLower() != lowered) {
+            ++position;
+        }
+        if (position >= candidate.size()) {
+            return {};
+        }
+        positions.append(static_cast<int>(position++));
+    }
+    return positions;
 }
 
 QList<int> fuzzyRank(const QString& pattern, const QStringList& candidates, int limit) {

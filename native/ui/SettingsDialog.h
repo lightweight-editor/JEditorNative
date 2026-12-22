@@ -9,6 +9,8 @@
 #include <QDialog>
 #include <QList>
 
+#include <functional>
+
 class QAction;
 class QCheckBox;
 class QComboBox;
@@ -46,6 +48,7 @@ signals:
 
 private:
     QWidget* createNavigation();
+    QWidget* createContent();
     void applyAll();
     void showRow(int row);
     static QString pageText(const QWidget* page);
@@ -94,18 +97,34 @@ private:
 /// Keymap: every menu action, with its shortcut editable or reset; written to keymap/<action name>.
 class KeymapSettingsPage : public SettingsPage {
 public:
+    /// 新快捷鍵已經被別的動作用掉時的選擇（PyCharm 的 Remove／Leave／Cancel）。
+    /// The choice when a new shortcut is already used by other actions (PyCharm's Remove, Leave, Cancel).
+    enum class ConflictChoice { Remove, Leave, Cancel };
+    /// 詢問要怎麼處理衝突；參數是快捷鍵文字與用了它的動作名稱 / Asks how to settle a conflict, given the shortcut
+    /// text and the names of the actions that use it.
+    using ConflictPrompt = std::function<ConflictChoice(const QString&, const QStringList&)>;
+
     KeymapSettingsPage(const QList<QAction*>& actions, QWidget* parent = nullptr);
     QString title() const override;
     void apply() override;
+    /// 換掉衝突時的詢問（測試用；預設是對話框）/ Replace the conflict question (for tests; a dialog by default).
+    void setConflictPrompt(ConflictPrompt prompt) { conflictPrompt_ = std::move(prompt); }
+    /// 給目前選取的動作指定快捷鍵，與按下快捷鍵欄的效果相同 / Assign a shortcut to the selected action, as when it
+    /// is typed into the shortcut field.
+    void assignShortcut(const QKeySequence& shortcut) { setShortcut(shortcut, false); }
 
 private:
     void onSelected();
     void setShortcut(const QKeySequence& shortcut, bool reset);
+    /// 處理與其他動作的衝突；使用者取消時回傳 false / Settle conflicts with other actions; false when cancelled.
+    bool resolveConflicts(QTreeWidgetItem* item, const QString& shortcut);
+    ConflictChoice askConflict(const QString& shortcut, const QStringList& actions);
 
     QList<QAction*> actions_;
     QLineEdit* filter_;
     QTreeWidget* tree_;
     QKeySequenceEdit* editor_;
+    ConflictPrompt conflictPrompt_;
 };
 
 /// 設定值：介面語言（空白表示跟隨系統）/ The interface language setting (empty follows the system).

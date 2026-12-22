@@ -3,6 +3,7 @@
 #include "core/FileIndex.h"
 #include "core/Settings.h"
 #include "core/TodoScan.h"
+#include "ui/IconButton.h"
 #include "ui/LocationsPanel.h"
 #include "ui/UiMetrics.h"
 
@@ -50,11 +51,14 @@ TodoPanel::TodoPanel(FileIndex* index, QWidget* parent)
       summary_(new QLabel(this)), scope_(new QComboBox(this)) {
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(toolBarMargins());
+    bar->setSpacing(toolBarSpacing());
     auto* refreshButton = new QToolButton(this);
     refreshButton->setText(tr("Refresh"));
+    showIconOnly(refreshButton, IconId::Refresh);
     auto* patternsButton = new QToolButton(this);
     patternsButton->setText(tr("Patterns…"));
     patternsButton->setToolTip(tr("Choose the words the TODO tool window looks for"));
+    showIconOnly(patternsButton, IconId::Settings);
     scope_->addItems({tr("Project"), tr("Sources"), tr("Tests")});
     bar->addWidget(scope_);
     bar->addWidget(summary_, 1);

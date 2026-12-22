@@ -1,5 +1,6 @@
 #include "ui/InteractiveRebaseDialog.h"
 
+#include "ui/Icons.h"
 #include "ui/UiMetrics.h"
 
 #include <QComboBox>
@@ -13,7 +14,6 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSplitter>
-#include <QStyle>
 #include <QStyledItemDelegate>
 #include <QTimer>
 #include <QToolButton>
@@ -227,6 +227,7 @@ QWidget* InteractiveRebaseDialog::buildToolbar() {
     auto* bar = new QWidget(this);
     auto* layout = new QHBoxLayout(bar);
     layout->setContentsMargins(toolBarMargins());
+    layout->setSpacing(toolBarSpacing());
     for (const auto& binding : kActionKeys) {
         const RebaseAction action = binding.first;
         auto* button = new QToolButton(bar);
@@ -238,11 +239,11 @@ QWidget* InteractiveRebaseDialog::buildToolbar() {
         layout->addWidget(button);
     }
     layout->addSpacing(uiUnit());
-    const std::array moves{std::pair{-1, QStyle::SP_ArrowUp}, std::pair{1, QStyle::SP_ArrowDown}};
+    const std::array moves{std::pair{-1, IconId::ArrowUp}, std::pair{1, IconId::ArrowDown}};
     for (const auto& move : moves) {
         const int direction = move.first;
         auto* button = new QToolButton(bar);
-        button->setIcon(style()->standardIcon(move.second));
+        button->setIcon(icon(move.second));
         const QString text = direction < 0 ? tr("Move Up (Alt+Up)") : tr("Move Down (Alt+Down)");
         button->setToolTip(text);
         button->setAccessibleName(text);

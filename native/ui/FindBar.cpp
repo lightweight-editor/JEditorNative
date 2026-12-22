@@ -2,40 +2,38 @@
 
 #include "core/TextSearch.h"
 #include "ui/CodeEditor.h"
+#include "ui/Icons.h"
+#include "ui/TabPageRow.h"
+#include "ui/Theme.h"
 #include "ui/UiMetrics.h"
 
-#include <QCheckBox>
 #include <QFutureWatcher>
 #include <QGridLayout>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QPainter>
 #include <QShortcut>
+#include <QTabWidget>
 #include <QTimer>
 #include <QToolButton>
 #include <QtConcurrentRun>
+
+#include <algorithm>
 
 namespace je {
 
 namespace {
 
-std::optional<QRegularExpression> patternFrom(const QLineEdit* find, const QCheckBox* caseSensitive,
-                                              const QCheckBox* wholeWord, const QCheckBox* regex) {
-    SearchOptions options;
-    options.text = find->text();
-    options.caseSensitive = caseSensitive->isChecked();
-    options.wholeWord = wholeWord->isChecked();
-    options.regex = regex->isChecked();
-    return buildSearchPattern(options, nullptr);
-}
-
 constexpr int kHistoryLimit = 20;
 // 以 16 像素行高設計的尺寸，經 scaled() 跟著字型縮放 / Sizes designed at a 16-pixel line height, scaled with the font.
-constexpr int kButtonDesignSize = 28;
-constexpr int kFieldDesignHeight = 30;
-constexpr int kMarginDesignX = 10;
-constexpr int kMarginDesignY = 6;
+constexpr int kButtonDesignSize = 26;
+constexpr int kIconDesignSize = 16;
+constexpr int kFieldDesignWidth = 420;
+constexpr int kMarginDesignX = 6;
+constexpr int kMarginDesignY = 4;
+constexpr int kSpacingDesign = 4;
 
 // 尋找與取代的歷程，所有視窗共用 / The find and replace histories, shared by every window.
 QStringList& historyFor(bool replace) {
@@ -44,11 +42,28 @@ QStringList& historyFor(bool replace) {
     return replace ? replaceHistory : findHistory;
 }
 
-QToolButton* makeButton(const QString& text, QWidget* parent) {
+QToolButton* makeButton(IconId id, const QString& name, const QString& keys, QWidget* parent) {
+    auto* button = new QToolButton(parent);
+    button->setAutoRaise(true);
+    button->setIcon(icon(id));
+    button->setIconSize(QSize(scaled(kIconDesignSize), scaled(kIconDesignSize)));
+    button->setFixedSize(scaled(kButtonDesignSize), scaled(kButtonDesignSize));
+    button->setToolTip(keys.isEmpty() ? name : name + QStringLiteral("  ") + keys);
+    button->setAccessibleName(name);
+    button->setFocusPolicy(Qt::TabFocus);
+    return button;
+}
+
+QToolButton* makeToggle(IconId id, const QString& name, const QString& keys, QWidget* parent) {
+    QToolButton* button = makeButton(id, name, keys, parent);
+    button->setCheckable(true);
+    return button;
+}
+
+QToolButton* makeTextButton(const QString& text, QWidget* parent) {
     auto* button = new QToolButton(parent);
     button->setText(text);
-    button->setMinimumSize(scaled(kButtonDesignSize), scaled(kButtonDesignSize));
-    button->setAutoRaise(true);
+    button->setFocusPolicy(Qt::TabFocus);
     return button;
 }
 
@@ -58,13 +73,15 @@ FindBar::FindBar(QWidget* parent)
     : QWidget(parent),
       find_(new QLineEdit(this)),
       replace_(new QLineEdit(this)),
-      caseSensitive_(new QCheckBox(tr("Match case"), this)),
-      wholeWord_(new QCheckBox(tr("Words"), this)),
-      regex_(new QCheckBox(tr("Regex"), this)),
-      inSelection_(new QCheckBox(tr("In selection"), this)),
+      caseSensitive_(makeToggle(IconId::MatchCase, tr("Match case"), {}, this)),
+      wholeWord_(makeToggle(IconId::WholeWord, tr("Words"), {}, this)),
+      regex_(makeToggle(IconId::Regex, tr("Regex"), {}, this)),
+      inSelection_(makeToggle(IconId::InSelection, tr("In selection"), QStringLiteral("Ctrl+Alt+E"), this)),
+      expand_(makeButton(IconId::ChevronRight, tr("Replace"), QStringLiteral("Ctrl+R"), this)),
+      place_(new TabPageRow(this)),
       count_(new QLabel(this)),
-      replaceButton_(makeButton(tr("Replace"), this)),
-      replaceAllButton_(makeButton(tr("Replace all"), this)),
+      replaceButton_(makeTextButton(tr("Replace"), this)),
+      replaceAllButton_(makeTextButton(tr("Replace all"), this)),
       searchTimer_(new QTimer(this)) {
     find_->setObjectName(QStringLiteral("findText"));
     count_->setObjectName(QStringLiteral("findCount"));
@@ -75,25 +92,28 @@ FindBar::FindBar(QWidget* parent)
     replace_->setPlaceholderText(tr("Replace"));
     find_->setClearButtonEnabled(true);
     replace_->setClearButtonEnabled(true);
-    find_->setMinimumHeight(scaled(kFieldDesignHeight));
-    replace_->setMinimumHeight(scaled(kFieldDesignHeight));
-    createLayout();
-    connect(find_, &QLineEdit::textChanged, this, &FindBar::refreshMatches);
-    connect(find_, &QLineEdit::returnPressed, this, [this] { findNext(false); });
-    connect(replace_, &QLineEdit::returnPressed, this, &FindBar::replaceOne);
-    for (QCheckBox* box : {caseSensitive_, wholeWord_, regex_}) {
-        connect(box, &QCheckBox::toggled, this, &FindBar::refreshMatches);
-    }
-    connect(replaceButton_, &QToolButton::clicked, this, &FindBar::replaceOne);
-    connect(replaceAllButton_, &QToolButton::clicked, this, &FindBar::replaceAll);
-    connect(inSelection_, &QCheckBox::toggled, this, &FindBar::setInSelection);
-    auto* selectionShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_E), this);
-    selectionShortcut->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(selectionShortcut, &QShortcut::activated, inSelection_, &QCheckBox::toggle);
     find_->setToolTip(tr("Alt+Down shows recent searches"));
     find_->installEventFilter(this);
     replace_->installEventFilter(this);
+    createLayout();
+    connectControls();
     hide();
+}
+
+void FindBar::connectControls() {
+    connect(find_, &QLineEdit::textChanged, this, &FindBar::refreshMatches);
+    connect(find_, &QLineEdit::returnPressed, this, [this] { findNext(false); });
+    connect(replace_, &QLineEdit::returnPressed, this, &FindBar::replaceOne);
+    for (QToolButton* option : {caseSensitive_, wholeWord_, regex_}) {
+        connect(option, &QToolButton::toggled, this, &FindBar::refreshMatches);
+    }
+    connect(expand_, &QToolButton::clicked, this, [this] { setReplaceVisible(replace_->isHidden()); });
+    connect(replaceButton_, &QToolButton::clicked, this, &FindBar::replaceOne);
+    connect(replaceAllButton_, &QToolButton::clicked, this, &FindBar::replaceAll);
+    connect(inSelection_, &QToolButton::toggled, this, &FindBar::setInSelection);
+    auto* selectionShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_E), this);
+    selectionShortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    connect(selectionShortcut, &QShortcut::activated, inSelection_, &QToolButton::toggle);
 }
 
 FindBar::~FindBar() {
@@ -101,30 +121,64 @@ FindBar::~FindBar() {
 }
 
 void FindBar::createLayout() {
-    auto* previous = makeButton(QStringLiteral("↑"), this);
-    auto* next = makeButton(QStringLiteral("↓"), this);
-    auto* close = makeButton(QStringLiteral("×"), this);
-    previous->setToolTip(tr("Find Previous") + QStringLiteral("  Shift+Enter"));
-    next->setToolTip(tr("Find Next") + QStringLiteral("  Enter"));
-    close->setToolTip(tr("Close") + QStringLiteral("  Esc"));
-    auto* layout = new QGridLayout(this);
-    layout->setContentsMargins(scaled(kMarginDesignX), scaled(kMarginDesignY), scaled(kMarginDesignX), scaled(kMarginDesignY));
-    layout->addWidget(find_, 0, 0);
-    layout->addWidget(count_, 0, 1);
-    layout->addWidget(previous, 0, 2);
-    layout->addWidget(next, 0, 3);
-    layout->addWidget(caseSensitive_, 0, 4);
-    layout->addWidget(wholeWord_, 0, 5);
-    layout->addWidget(regex_, 0, 6);
-    layout->addWidget(inSelection_, 0, 7);
-    layout->addWidget(close, 0, 8);
-    layout->addWidget(replace_, 1, 0);
-    layout->addWidget(replaceButton_, 1, 1, 1, 3);
-    layout->addWidget(replaceAllButton_, 1, 4);
-    layout->setColumnStretch(0, 1);
+    auto* previous = makeButton(IconId::ArrowUp, tr("Find Previous"), QStringLiteral("Shift+Enter"), this);
+    auto* next = makeButton(IconId::ArrowDown, tr("Find Next"), QStringLiteral("Enter"), this);
+    auto* close = makeButton(IconId::Close, tr("Close"), QStringLiteral("Esc"), this);
+    auto* grid = new QGridLayout(this);
+    grid->setContentsMargins(scaled(kMarginDesignX), scaled(kMarginDesignY), scaled(kMarginDesignX), scaled(kMarginDesignY));
+    grid->setSpacing(scaled(kSpacingDesign));
+    // 欄位再寬也讀不到更多，留在左邊讓選項與計數靠近它 / A wider field shows nothing more, so it stays on the left with the
+    // options and the count close to it.
+    find_->setMaximumWidth(scaled(kFieldDesignWidth));
+    replace_->setMaximumWidth(scaled(kFieldDesignWidth));
+    auto* tools = new QHBoxLayout;
+    tools->setSpacing(0);
+    for (QWidget* widget : QList<QWidget*>{caseSensitive_, wholeWord_, regex_, inSelection_, previous, next}) {
+        tools->addWidget(widget);
+    }
+    tools->addSpacing(uiUnit() / 2);
+    tools->addWidget(count_);
+    tools->addStretch();
+    tools->addWidget(close);
+    auto* replacing = new QHBoxLayout;
+    replacing->setSpacing(scaled(kSpacingDesign));
+    replacing->addWidget(replaceButton_);
+    replacing->addWidget(replaceAllButton_);
+    replacing->addStretch();
+    grid->addWidget(expand_, 0, 0);
+    grid->addWidget(find_, 0, 1);
+    grid->addLayout(tools, 0, 2);
+    grid->addWidget(replace_, 1, 1);
+    grid->addLayout(replacing, 1, 2);
+    grid->setColumnStretch(1, 1);
+    grid->setColumnStretch(2, 1);
     connect(previous, &QToolButton::clicked, this, [this] { findNext(true); });
     connect(next, &QToolButton::clicked, this, [this] { findNext(false); });
     connect(close, &QToolButton::clicked, this, &FindBar::closeBar);
+}
+
+void FindBar::setReplaceVisible(bool visible) {
+    for (QWidget* widget : QList<QWidget*>{replace_, replaceButton_, replaceAllButton_}) {
+        widget->setVisible(visible);
+    }
+    expand_->setIcon(icon(visible ? IconId::ChevronDown : IconId::ChevronRight));
+}
+
+std::optional<QRegularExpression> FindBar::pattern() const {
+    SearchOptions options;
+    options.text = find_->text();
+    options.caseSensitive = caseSensitive_->isChecked();
+    options.wholeWord = wholeWord_->isChecked();
+    options.regex = regex_->isChecked();
+    return buildSearchPattern(options, nullptr);
+}
+
+void FindBar::paintEvent(QPaintEvent*) {
+    // 和分頁列同色，底下一條細線和編輯區分開 / The tab row's colour, with a thin line separating it from the editor.
+    QPainter painter(this);
+    const Theme& theme = currentTheme();
+    painter.fillRect(rect(), theme.panelBackground);
+    painter.fillRect(0, height() - 1, width(), 1, theme.border);
 }
 
 void FindBar::setEditor(CodeEditor* editor) {
@@ -134,16 +188,25 @@ void FindBar::setEditor(CodeEditor* editor) {
         editor_->disconnect(this);
     }
     editor_ = editor;
-    if (editor_ != nullptr && isVisible()) {
+    if (editor_ == nullptr) {
+        hide();
+        return;
+    }
+    for (QWidget* widget = editor_->parentWidget(); widget != nullptr; widget = widget->parentWidget()) {
+        if (auto* tabs = qobject_cast<QTabWidget*>(widget)) {
+            place_->moveTo(tabs);
+            break;
+        }
+    }
+    if (isVisible()) {
         connect(editor_, &QPlainTextEdit::textChanged, this, &FindBar::refreshMatches);
+        connect(editor_, &QPlainTextEdit::cursorPositionChanged, this, &FindBar::updateCount);
         refreshMatches();
     }
 }
 
 void FindBar::showBar(bool withReplace) {
-    replace_->setVisible(withReplace);
-    replaceButton_->setVisible(withReplace);
-    replaceAllButton_->setVisible(withReplace);
+    setReplaceVisible(withReplace);
     if (editor_ != nullptr) {
         const QString selected = editor_->textCursor().selectedText();
         if (!selected.isEmpty() && !selected.contains(QChar::ParagraphSeparator)) {
@@ -155,6 +218,7 @@ void FindBar::showBar(bool withReplace) {
         setInSelection(inSelection_->isChecked());
         editor_->disconnect(this);
         connect(editor_, &QPlainTextEdit::textChanged, this, &FindBar::refreshMatches);
+        connect(editor_, &QPlainTextEdit::cursorPositionChanged, this, &FindBar::updateCount);
     }
     show();
     find_->setFocus();
@@ -191,9 +255,10 @@ void FindBar::refreshMatches() {
         return;
     }
     syncScope();
-    const std::optional<QRegularExpression> pattern = patternFrom(find_, caseSensitive_, wholeWord_, regex_);
-    if (!pattern) {
+    const std::optional<QRegularExpression> expression = pattern();
+    if (!expression) {
         editor_->setSearchMatches({});
+        matches_ = {};
         count_->setText(find_->text().isEmpty() ? QString() : tr("invalid"));
         return;
     }
@@ -201,7 +266,7 @@ void FindBar::refreshMatches() {
     // A small document is searched at once for instant feedback; a large one waits for typing to pause and
     // goes to a worker, so keystrokes never stall.
     if (editor_->currentText().size() <= kSyncSearchChars) {
-        showMatches(collectMatches(editor_->currentText(), *pattern, scopeStart_, scopeEnd_));
+        showMatches(collectMatches(editor_->currentText(), *expression, scopeStart_, scopeEnd_));
         return;
     }
     count_->setText(QStringLiteral("…"));
@@ -214,8 +279,8 @@ void FindBar::searchInBackground() {
         return;
     }
     syncScope();
-    const std::optional<QRegularExpression> pattern = patternFrom(find_, caseSensitive_, wholeWord_, regex_);
-    if (!pattern) {
+    const std::optional<QRegularExpression> expression = pattern();
+    if (!expression) {
         return;
     }
     const auto token = std::make_shared<std::atomic_bool>(false);
@@ -232,8 +297,8 @@ void FindBar::searchInBackground() {
         showMatches(watcher->future().takeResult());
     });
     // 工作執行緒用自己的 QRegularExpression，不和 UI 執行緒共用 / The worker builds its own QRegularExpression.
-    watcher->setFuture(QtConcurrent::run([text = editor_->currentText(), source = pattern->pattern(),
-                                          options = pattern->patternOptions(), from = scopeStart_, to = scopeEnd_, token] {
+    watcher->setFuture(QtConcurrent::run([text = editor_->currentText(), source = expression->pattern(),
+                                          options = expression->patternOptions(), from = scopeStart_, to = scopeEnd_, token] {
         return collectMatches(text, QRegularExpression(source, options), from, to, token.get());
     }));
 }
@@ -248,7 +313,24 @@ void FindBar::showMatches(const Matches& matches) {
         cursors.append(cursor);
     }
     editor_->setSearchMatches(cursors);
-    count_->setText(tr("%n match(es)", nullptr, matches.total));
+    matches_ = matches;
+    updateCount();
+}
+
+int FindBar::currentMatch() const {
+    const QTextCursor cursor = editor_->textCursor();
+    const std::pair selected{cursor.selectionStart(), cursor.selectionEnd()};
+    const auto found = std::lower_bound(matches_.spans.cbegin(), matches_.spans.cend(), selected);
+    return found != matches_.spans.cend() && *found == selected ? static_cast<int>(found - matches_.spans.cbegin()) + 1 : 0;
+}
+
+void FindBar::updateCount() {
+    // 正在背景找時保留「…」，舊的數字已經不對 / While a background search runs the "…" stays, since the old numbers are wrong.
+    if (editor_ == nullptr || search_ != nullptr || searchTimer_->isActive() || find_->text().isEmpty() || !pattern()) {
+        return;
+    }
+    const int current = currentMatch();
+    count_->setText(current > 0 ? QStringLiteral("%1 / %2").arg(current).arg(matches_.total) : tr("%n match(es)", nullptr, matches_.total));
 }
 
 void FindBar::cancelSearch() {
@@ -263,8 +345,8 @@ void FindBar::findNext(bool backward) {
     if (editor_ == nullptr) {
         return;
     }
-    const std::optional<QRegularExpression> pattern = patternFrom(find_, caseSensitive_, wholeWord_, regex_);
-    if (!pattern) {
+    const std::optional<QRegularExpression> expression = pattern();
+    if (!expression) {
         return;
     }
     syncScope();
@@ -274,7 +356,7 @@ void FindBar::findNext(bool backward) {
     if (backward) {
         // 往回找：取游標之前最後一個符合處，沒有就從結尾繞回來
         // Backwards: the last match before the cursor, wrapping around from the end.
-        QRegularExpressionMatchIterator it = pattern->globalMatch(text);
+        QRegularExpressionMatchIterator it = expression->globalMatch(text);
         QRegularExpressionMatch last;
         while (it.hasNext()) {
             const QRegularExpressionMatch match = it.next();
@@ -290,9 +372,9 @@ void FindBar::findNext(bool backward) {
             found = last;
         }
     } else {
-        found = pattern->match(text, std::max(cursor.selectionEnd(), scopeStart_));
+        found = expression->match(text, std::max(cursor.selectionEnd(), scopeStart_));
         if (!found.hasMatch() || found.capturedLength() == 0 || !inScope(found.capturedStart(), found.capturedEnd())) {
-            found = pattern->match(text, std::max(0, scopeStart_));
+            found = expression->match(text, std::max(0, scopeStart_));
         }
         if (found.hasMatch() && !inScope(found.capturedStart(), found.capturedEnd())) {
             return;
@@ -316,16 +398,16 @@ void FindBar::replaceOne() {
     if (editor_ == nullptr || editor_->isReadOnly()) {
         return;
     }
-    const std::optional<QRegularExpression> pattern = patternFrom(find_, caseSensitive_, wholeWord_, regex_);
-    if (!pattern) {
+    const std::optional<QRegularExpression> expression = pattern();
+    if (!expression) {
         return;
     }
     QTextCursor cursor = editor_->textCursor();
     const QString selected = cursor.selectedText();
-    const QRegularExpressionMatch match = pattern->match(selected);
+    const QRegularExpressionMatch match = expression->match(selected);
     if (cursor.hasSelection() && match.hasMatch() && match.capturedLength() == selected.size()) {
         QString replacement = selected;
-        replacement.replace(*pattern, replace_->text());
+        replacement.replace(*expression, replace_->text());
         cursor.insertText(regex_->isChecked() ? replacement : replace_->text());
     }
     findNext(false);
@@ -335,8 +417,8 @@ void FindBar::replaceAll() {
     if (editor_ == nullptr || editor_->isReadOnly()) {
         return;
     }
-    const std::optional<QRegularExpression> pattern = patternFrom(find_, caseSensitive_, wholeWord_, regex_);
-    if (!pattern) {
+    const std::optional<QRegularExpression> expression = pattern();
+    if (!expression) {
         return;
     }
     remember(find_);
@@ -348,13 +430,13 @@ void FindBar::replaceAll() {
     const int to = scoped ? scopeEnd_ : static_cast<int>(editor_->currentText().size());
     QString text = editor_->currentText().mid(from, to - from);
     if (regex_->isChecked()) {
-        text.replace(*pattern, replace_->text());
+        text.replace(*expression, replace_->text());
     } else {
         // 不是正規表示式時，取代文字裡的 \1 之類要照字面放進去
         // Without regex, a \1 in the replacement must go in literally.
         QString result;
         qsizetype last = 0;
-        QRegularExpressionMatchIterator it = pattern->globalMatch(text);
+        QRegularExpressionMatchIterator it = expression->globalMatch(text);
         while (it.hasNext()) {
             const QRegularExpressionMatch match = it.next();
             result += QStringView(text).mid(last, match.capturedStart() - last);

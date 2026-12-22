@@ -19,11 +19,11 @@ the editor process stays small. Nothing runs or allocates until the user reaches
 | `native/syntax/` | Tree-sitter and highlighting. `DocumentMirror` turns `contentsChange` into real edits; `SyntaxTree` keeps an incremental tree (UTF-16 input); `HighlightQuery` + `TreeSitterHighlighter` colour Python; `RuleHighlighter` colours plugin languages from regex rules; `SyntaxOutline` (definitions, folds), `PythonEndpoints` (HTTP routes), `PythonDiagram` (class diagrams) and `SyntaxSelection` (Extend Selection) walk the tree; `PythonIntentions*` (39 of PyCharm's intentions, surround, unwrap, postfix templates), `PythonEditing`, `PythonClassInfo`, `PythonScopes` and `SyntaxNavigation` are the Python transformations and queries behind Alt+Enter, Generate, breadcrumbs, sticky lines and Move Statement |
 | `native/plugins/` | The built-in language definitions, embedded with `plugins.qrc` |
 | `native/i18n/` | Built-in interface translations (`zh_TW`, `zh_CN`, `ja`) as JSON tables, embedded with `i18n.qrc` |
-| `native/ui/` | Widgets. `CodeEditor` (editing, gutter: line numbers, folds, breakpoints, bookmarks, Git marks, blame) with helpers `FoldingController`, `MultiCursor`, `SnippetController`, `MacroRecorder`, `UsageHighlighter`, `TextActions`; `EditorLsp` (one editor ↔ its server) and `LspManager`; `MainWindow`, split by area into `MainWindow*.cpp` (Navigation, Navigate, Project, ProjectLifecycle, Run, Debug, Code, Edit, Tests, Tools, Refactor, Intentions, View, Extras); `LinterLsp` (ruff beside the primary server), `RefactorIntegration`, `NavigationActions`, `EditorSplit`, `Breadcrumbs`, `StickyLines`, `InlayHintsController`, `RunGutter`, `WelcomePage`, `NewProjectDialog`, `GitLogPanel`, `CoveragePanel`, `HierarchyPanel`, `BookmarksPanel`, `EndpointsPanel`, `DiagramPanel`, `DockerPanel`, `DeploymentQueue`, `LearnPanel`, `SettingsTransferDialog`; tool windows (`ProjectView`, `CommitPanel`, `StructurePanel`, `RunPanel`, `DebugPanel`, `TerminalPanel`, `TestsPanel`, `TodoPanel`, `PlotsPanel`, `ProblemsPanel`, `SearchPanel`, `LocationsPanel`); `MarkdownPane`; dialogs (`SettingsDialog` with `SettingsPage`s, `RunConfigDialog`, `BreakpointDialog`, `DiffView`, `QuickOpenDialog`); appearance (`Theme`/`ThemeManager`, `AdaptiveStyle`, `UiMetrics`, `AppearanceMenu`) |
+| `native/ui/` | Widgets. `CodeEditor` (editing, gutter: line numbers, folds, breakpoints, bookmarks, Git marks, blame) with helpers `FoldingController`, `MultiCursor`, `SnippetController`, `MacroRecorder`, `UsageHighlighter`, `TextActions`; `EditorLsp` (one editor ↔ its server) and `LspManager`; `MainWindow`, split by area into `MainWindow*.cpp` (Navigation, Navigate, Project, ProjectLifecycle, Run, Debug, Code, Edit, Tests, Tools, Refactor, Intentions, View, Extras); `LinterLsp` (ruff beside the primary server), `RefactorIntegration`, `NavigationActions`, `EditorSplit`, `Breadcrumbs`, `StickyLines`, `Minimap`, `InlayHintsController`, `RunGutter`, `WelcomePage`, `NewProjectDialog`, `GitLogPanel`, `CoveragePanel`, `HierarchyPanel`, `BookmarksPanel`, `EndpointsPanel`, `DiagramPanel`, `DockerPanel`, `DeploymentQueue`, `LearnPanel`, `SettingsTransferDialog`; tool windows (`ProjectView`, `CommitPanel`, `StructurePanel`, `RunPanel`, `DebugPanel`, `TerminalPanel`, `TestsPanel`, `TodoPanel`, `PlotsPanel`, `ProblemsPanel`, `SearchPanel`, `LocationsPanel`); `MarkdownPane`; dialogs (`SettingsDialog` with `SettingsPage`s, `RunConfigDialog`, `BreakpointDialog`, `DiffView`, `QuickOpenDialog`); main window frame (`ToolWindows`, `ToolDock`, `MainMenuBar`, `EmptyEditor`, `TabPageRow`); appearance (`Theme`/`ThemeManager`, `AdaptiveStyle`, `FlatPainter`, `Icons`, `WindowChrome`, `UiMetrics`, `AppearanceMenu`) |
 | `native/app/` | `runApplication()`: UI scale, theme, translations, the window; `main.cpp` is the standalone executable for development and measurement |
 | `native/python/module.cpp` | The `jeditor_native._core` extension module on the stable ABI (3.11+): `run(argv) -> int`, `version() -> str`. Releases the GIL for the event loop |
 | `src/jeditor_native/` | The Python launch layer: DLL folder, `QT_PLUGIN_PATH`, the environment's `Scripts` on `PATH`, then `_core.run`. `cmake --install` puts `_core.pyd`, Qt's DLLs and the `qwindows` and `qmodernwindowsstyle` plugins here |
-| `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, start-up check with a throw-away settings folder), `launcher.py`, `i18n_strings.py` (collects `tr()` strings into the tables) |
+| `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, dependency check, start-up check of the editor and its helpers with a throw-away settings folder), `launcher.py`, `i18n_strings.py` (collects `tr()` strings into the tables) |
 | `tests/native/`, `tests/python/` | Qt Test suites run by CTest (integration tests drive real basedpyright, debugpy, pytest and git); pytest for the launch layer |
 | `cmake/Dependencies.cmake` | Tree-sitter and tree-sitter-python sources, pinned by version and SHA-256 |
 
@@ -42,12 +42,15 @@ header (Qt's `slots` macro clashes with `Python.h`).
   `project-<hash>` group (`projectGroup` / `projectKey`). User plugins, colour schemes and
   `snippets.json` sit beside the settings file.
 - Environment: `JEDITOR_CONFIG_DIR`, `JEDITOR_FONT_ENGINE`, `JEDITOR_EXIT_AFTER_MS`,
-  `JEDITOR_SCREENSHOT` (see README).
+  `JEDITOR_SCREENSHOT`, `JEDITOR_DUMP_ACTIONS` (see `docs/settings-file.md`).
 
 ## 4. Main flows
 
 **Start-up.** `runApplication` applies the UI scale (`QT_SCALE_FACTOR`), selects the GDI font engine
-on Windows unless told otherwise, scans plugin manifests, registers plugin colour schemes, restores
+on Windows unless told otherwise, and once `QApplication` exists pins its library paths and restores those
+variables and the launcher's `QT_PLUGIN_PATH` (`EnvironmentOverrides`; the launcher records them in
+`JEDITOR_LAUNCHER_OVERRIDES` and `JEDITOR_ORIGINAL_<name>`), so run configurations, terminals, plugins and every
+other child process inherit the user's own environment, not the editor's Qt settings. It then scans plugin manifests, registers plugin colour schemes, restores
 theme/scheme/style/fonts (`ThemeManager`), installs the interface translation (built-in table, then
 plugin tables for the same locale), and `MainWindow::startWith` opens a folder, a file inside its
 project root, or the last session. Opening a project saves the previous project's session, resets
@@ -174,7 +177,9 @@ files and searches on workers. Copy Client Configuration puts the JSON and a `cl
 the clipboard.
 
 **AI Assistant.** Tools › AI Assistant streams `claude-opus-5-5` through the system `curl.exe`
-(`core/ClaudeChat`), so the editor still links no network module. The credential comes from
+(`core/ClaudeChat`), so the editor still links no network module. The OpenAI-compatible backend
+(`core/OpenAiChat`) streams `/chat/completions` the same way; `OPENAI_API_KEY` reaches curl through the child's
+environment and only for `https` endpoints, and the earlier exchanges are its conversation memory. The credential comes from
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ant auth print-credentials --access-token`, resolved on a
 worker, and reaches curl only through the child's environment (`--variable` and `--expand-header`).
 Requests use adaptive thinking, effort `high`, automatic prefix caching and server-side refusal fallbacks
@@ -210,6 +215,19 @@ opens the REPL in a Terminal tab. The editor builds on Linux x64 and ARM64 (`lin
 helpers lose `.exe` and are found beside the module with `dladdr`, and batch-file handling is Windows only.
 `.github/workflows/linux.yml` builds and tests both architectures.
 
+**Window helpers.** `JEditorBrowser` and `JEditorWidgets` (Qt WebEngine, in `webview/`) and `JEditorMedia` (Qt
+Multimedia and FFmpeg, in `media/`) are separate programs, so the editor process loads none of those modules.
+`HelperProcess` starts one on demand, writes JSON lines to its stdin and closes stdin to end it; its environment drops
+the editor's platform choice and any foreign `QT_PLUGIN_PATH`. A helper that ends abnormally within 30 seconds emits
+`failed`: `BrowserClient` and `MediaPlayerClient` then stop using it and `MainWindow` opens the page or file with the
+system's program. This covers a missing system library and systems that forbid WebEngine's sandbox (Ubuntu 23.10 and
+later); the sandbox is never turned off. Windows gives each folder its own Qt through `windeployqt`. On Linux
+`cmake/DeployQtLinux.cmake` puts their libraries into the shared `lib/` (`$ORIGIN/../lib`), WebEngine's process,
+resources and locales into `webview/`, and a `qt.conf` naming `../qt_plugins` into each folder; `dist` has relative links
+`lib` and `qt_plugins`, so both layouts resolve. macOS ships none of them. `exe/build_nuitka.py` fails when a Qt library
+does not resolve inside the Linux package (`missing_elf_dependencies`, the counterpart of the DLL check on Windows) or
+when a helper does not start and exit cleanly.
+
 **Menu layout.** Feature areas add their own menu items; `MainWindow::organizeMenus()` then applies one table
 (`ui/MainWindowMenuLayout.cpp`, helper `ui/MenuLayout`) that gathers related items into PyCharm-style submenus
 (Go To, Usages, Debugging Actions, Tool Windows…), matching translated texts so every interface language works, and
@@ -224,7 +242,8 @@ focus modes (Distraction Free, Presentation, Zen, Full Screen) snapshot and rest
 Shelves (`core/GitShelf`) are named patches outside the repository, verified to reverse-apply before files are
 reverted; Recent Changes groups Local History events. The Python Console runs Python's own REPL through
 `ConsoleBridge.py`, which writes variable snapshots to files in a private temporary folder (never the terminal
-stream) with repr limits and a time budget. Python Packages queries PyPI's JSON API through curl (`core/PythonPackages`,
+stream) with repr limits and a time budget. Set Value in its variables pane sends a `set` request whose value the bridge
+reads with `ast.literal_eval` and assigns only to a top-level name or an item of an exact `list` or `dict`. Python Packages queries PyPI's JSON API through curl (`core/PythonPackages`,
 `PyPiClient`, at most four lookups at a time) and installs through the user's pip / uv choice.
 
 **Pull requests, Data View and context menus.** The Pull Requests window (`core/PullRequests`,
@@ -353,6 +372,10 @@ operations and non-local URI edits are rejected. The server receives the outcome
 Workers validate UTF-16 ranges, preserve UTF-8 BOMs and original line endings and recheck hashes before
 committing. The GUI checks the editor identity, text revision and any specified LSP version before
 making an undoable change. Commits are atomic per file.
+Whole-document formatting (`EditorLsp::format` and `formatWithTool`) always ends with
+`formattingFinished(changed)`, also when nothing could start. Reformat on save uses it: `MainWindow::saveWithActions`
+starts the built-in formatter and a `FormatThenSave` waiter saves on that signal (queued) or after 35 seconds, so an
+explicit save is never lost. Plugin formatters do not report an end and are not run on save.
 
 **Run and debug.** A `RunConfig` (script, module or pytest; `.env`; parameters) becomes a
 `RunCommand` (`buildRunCommand`, adding content and source roots to `PYTHONPATH`, plus the Plots
@@ -391,9 +414,24 @@ drains a bounded input queue so a child waiting on output cannot block typing or
 sessions have their own generation and are joined at application exit. The child receives its own
 pseudoconsole handles even when the launcher redirects its standard streams.
 
-**Appearance.** Feather is the default theme for new profiles. The activity bar reuses menu and dock actions. `ThemeManager` owns the UI theme, the editor colour scheme, the widget style wrapped
-in `AdaptiveStyle` (icon, toolbar, tab, indicator and scroll bar sizes derived from the UI font) and
-the fonts; widgets read colours at paint time or refresh on `themeChanged` / `editorFontChanged`.
+**Appearance.** Feather is the default theme for new profiles. `ThemeManager` owns the UI theme, the editor colour
+scheme, the widget style wrapped in `AdaptiveStyle` (sizes derived from the UI font) and the fonts; widgets read
+colours at paint time or refresh on `themeChanged` / `editorFontChanged`. A theme gives six base colours;
+`core/UiTones` derives every other tone (borders, hover, controls, status colours) with a checked contrast, so plugin
+themes get the whole look. Over Fusion, `AdaptiveStyle` hands painting to `FlatPainter` / `FlatControls`; other base
+styles keep their own painting. `Icons` is the only source of interface icons: line paths in `IconPaths` on a 24×24
+grid, drawn at run time in a theme tone, so no image files ship. File icons come from `core/FileKinds`.
+
+**Main window layout.** One header row (the `RunToolbar` tool bar) holds ☰, the project and branch widgets, the run controls, search and
+settings. `MainMenuBar` folds to zero height, stays visible so its shortcuts and mnemonics work, and opens over the
+header; it takes its own row by setting and on the welcome screen. `ToolWindows` owns both icon stripes and the two
+shared areas (`ToolsDock` at the bottom, `SideToolsDock` on the right). A tool window is added with `addPanel(id, …)`
+or `addDock(id, …)` and tied to its menu action with `link(id, …)`, which also opens one that is created on first
+use. Ids, their fixed order, default side and pinning are in `core/ToolWindowLayout`; only differences from the
+defaults are saved, under `window/toolWindows`. A side shows one tool window at a time; after `restoreState`,
+`settleRestoredLayout` reduces docks that an older layout stacked as tabs to the one in front. A page lifted into an editor tab stays owned by its id and returns with
+`takeBack`. `ToolDock` and `IslandFrame` paint the rounded panels. `TabPageRow` puts the find bar between a tab row
+and its pages and follows the active split group.
 
 **Plugin discovery.** After QApplication starts, a worker builds the registries, translated labels and
 appearance catalogue before the first document opens. Marketplace refreshes validate a staged clone.
@@ -589,11 +627,16 @@ The PyCharm comparison these features follow is in `docs/pycharm-feature-map.md`
 - `LspManager` checks the explicit `lsp/<language id>` command first. Windows releases then use
   `servers/ty.exe server` for Python. For other languages and source builds, active
   `primaryLanguageServers` contributions precede the language definition's `servers` list.
+  A Python server learns the project's interpreter from the `workspace/configuration` answer
+  (`pythonServerConfiguration`) and is restarted by `refreshPythonInterpreter()` when it changes.
   `languageServers` adds a separate diagnostics provider. The packaged app leaves Ruff off until selected.
   The language server starts when its first matching document opens.
 - Colour schemes: `.icls` or JSON in the user `colors` folder (`docs/color-schemes.md`).
 - Shortcuts: `keymap/<Action>` settings, edited on the Keymap settings page.
 - Settings: implement a `SettingsPage` and add it in `MainWindow::showSettings`.
+- Tool windows: add the id, side and pinning to `core/ToolWindowLayout`, its icon in `ToolWindows`, then call
+  `addPanel` and `link`.
+- Icons: append to `IconId` and add the matching path in `IconPaths.cpp`; the two lists share one order.
 
 ## 6. Cross-project contracts
 
@@ -610,4 +653,4 @@ ships the server and license under `servers/`. The build cache lives in `build/s
   command lines; matplotlib's `module://` backend API for the Plots panel.
 - PyCharm's `.idea/workspace.xml` run-configuration format and IntelliJ `.icls` colour schemes (read only).
 
-JEditor (the PySide6 editor) and PyBreeze are untouched: they keep their own code and releases.
+JEditor (the PySide6 editor) and PyBreeze continue alongside this editor (decided 2026-12-22): they keep their own code and releases, and this project neither replaces them nor becomes a dependency of theirs.

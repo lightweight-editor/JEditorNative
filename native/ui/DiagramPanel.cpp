@@ -387,6 +387,7 @@ DiagramPanel::DiagramPanel(QWidget* parent)
       canvas_(new DiagramCanvas) {
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(toolBarMargins());
+    bar->setSpacing(toolBarSpacing());
     kind_->addItems({tr("Classes"), tr("Module imports")});
     scope_->addItems({tr("Current file"), tr("Current folder")});
     bar->addWidget(kind_);

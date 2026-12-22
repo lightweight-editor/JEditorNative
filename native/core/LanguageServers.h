@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QJsonObject>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -31,5 +32,11 @@ QStringList resolveServerCommand(const QList<QStringList>& candidates, const Pro
 /// 先找 extraDirs（例如專案的虛擬環境），再找 PATH。
 /// Looks in extraDirs first (a project's virtual environment, say), then on PATH.
 QString findProgram(const QString& program, const QStringList& extraDirs);
+
+/// 告訴 Python 語言伺服器專案用哪個直譯器：`ty` 區段給 ty，`python` 區段給 pyright 與 basedpyright。
+/// 使用者在專案設定檔裡指定的環境仍然優先。直譯器空白時回傳空物件。
+/// Tells a Python language server which interpreter the project uses: section `ty` for ty, `python` for pyright and
+/// basedpyright. An environment named in the project's own configuration still wins. Empty without an interpreter.
+QJsonObject pythonServerConfiguration(const QString& interpreter);
 
 }  // namespace je

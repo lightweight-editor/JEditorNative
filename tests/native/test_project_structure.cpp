@@ -461,6 +461,45 @@ private slots:
         QVERIFY(editor->document()->isModified());
     }
 
+    void aNewInterpreterRestartsThePythonServer() {
+        auto settings = je::openSettings();
+        settings->setValue("lsp/python", QStringLiteral("\"") + QString::fromUtf8(JEDITOR_TEST_DOCS) + u'"');
+        settings->sync();
+        const auto environment = [this](const QString& name) {
+            const QDir root(files_.filePath(name));
+            QFile config(root.filePath("pyvenv.cfg"));
+            QFile python(root.filePath("bin/python"));
+            return root.mkpath("bin") && config.open(QIODevice::WriteOnly) && python.open(QIODevice::WriteOnly) ? python.fileName()
+                                                                                                               : QString();
+        };
+        const auto told = [](je::LspClient* client) {
+            QSignalSpy sent(client, &je::LspClient::messageSent);
+            const QJsonArray items{QJsonObject{{"section", "python"}}, QJsonObject{{"section", "unknown"}}};
+            client->processMessage({{"jsonrpc", "2.0"}, {"id", 31}, {"method", "workspace/configuration"},
+                                    {"params", QJsonObject{{"items", items}}}});
+            return sent.last().first().toJsonObject().value("result").toArray();
+        };
+        QString chosen = environment("env-a");
+        je::LspManager manager;
+        manager.setPythonInterpreterSource([&chosen] { return chosen; });
+        manager.setProjectRoot(files_.path());
+        auto* first = manager.clientFor("python");
+        QVERIFY(first);
+        QCOMPARE(told(first), (QJsonArray{QJsonObject{{"pythonPath", chosen}}, QJsonValue::Null}));
+        manager.refreshPythonInterpreter();
+        QCOMPARE(manager.clientFor("python"), first);
+        chosen = environment("env-b");
+        QSignalSpy started(&manager, &je::LspManager::clientStarted);
+        manager.refreshPythonInterpreter();
+        QCOMPARE(started.size(), 1);
+        QCOMPARE(told(manager.clientFor("python")).first().toObject().value("pythonPath").toString(), chosen);
+        // 不是環境的路徑不傳，免得伺服器回報錯誤 / A path without an environment is not passed on, or the server would report an error.
+        chosen = files_.filePath("nowhere/python");
+        manager.refreshPythonInterpreter();
+        QCOMPARE(told(manager.clientFor("python")), (QJsonArray{QJsonValue::Null, QJsonValue::Null}));
+        settings->remove("lsp/python");
+    }
+
 private:
     QString original_ = QDir::currentPath();
     QTemporaryDir config_;

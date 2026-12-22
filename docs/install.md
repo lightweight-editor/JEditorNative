@@ -5,92 +5,82 @@ nav_order: 2
 
 # Install
 
-JEditor Native runs on **Windows 10 or 11, x64**, where packaged builds are available. It also builds from source on
-**Linux x64 and ARM64**, including Raspberry Pi OS 64-bit; see [Embedded boards](embedded.md#run-the-editor-on-a-raspberry-pi).
+Packaged builds need no Python, Qt or compiler. Download the file for your system from the
+[latest release](https://github.com/lightweight-editor/JEditorNative/releases/latest):
 
-## Use a packaged build
+| System | File |
+| --- | --- |
+| Windows 10 or 11, x64 | `JEditorNative-<version>-windows-x64.zip` |
+| Linux x64 | `JEditorNative-<version>-linux-x64.tar.gz` |
+| Linux ARM64, including Raspberry Pi 4 and 5 | `JEditorNative-<version>-linux-arm64.tar.gz` |
+| macOS 15 or later, Apple silicon | `JEditorNative-<version>-macos-arm64.zip` |
 
-Download `JEditorNative-<version>-windows-x64.zip` from the
-[latest release](https://github.com/lightweight-editor/JEditorNative/releases/latest) and unzip it.
+## Windows
 
-A packaged build is a folder named `launcher.dist` that holds `JEditorNative.exe`, the editor module, Qt's
-DLLs and the helper programs (`JEditorDocs.exe`, `JEditorMcp.exe`, `JEditorShare.exe`). It does not need Python,
-Visual Studio or Qt installed.
+1. Unzip the file into a folder of your choice, for example `C:\Tools\JEditorNative`.
+2. Run `JEditorNative.exe`. Pin it to the taskbar if you like.
 
-1. Copy the folder anywhere you like, for example `C:\Tools\JEditorNative`.
-2. Run `JEditorNative.exe`. Pin it to the taskbar if you want; it has its own taskbar icon.
-3. Optionally pass a folder or a file: `JEditorNative.exe D:\work\project` opens the folder as a project.
+To open a project directly, pass a folder or a file: `JEditorNative.exe D:\work\project`.
 
-To make a packaged build yourself, see [Build the executable](#build-the-executable) below.
+## Linux
 
-## What else to install
+The packages need glibc 2.38 or newer: Ubuntu 24.04, Debian 13, Fedora 39, Raspberry Pi OS based on Debian 13, or
+later. On older systems, [build from source](building.md#linux).
 
-The editor works on its own. These programs unlock more features when they are present:
+```bash
+tar -xzf JEditorNative-<version>-linux-x64.tar.gz
+JEditorNative/install.sh
+```
 
-| Program | Used for | How to get it |
+`install.sh` installs for the current user without root: the program goes to `~/.local/opt/jeditor-native`, a link
+named `jeditor-native` to `~/.local/bin`, and an entry to the application menu. Run the script of a newer download to
+update. You can also skip it and start `JEditorNative/JEditorNative` where you extracted it.
+
+## macOS
+
+1. Unzip the file and move **JEditor Native.app** to **Applications**.
+2. The app is not notarised by Apple, so macOS blocks the first start. Try to open it once, then go to
+   **System Settings › Privacy & Security** and choose **Open Anyway**.
+
+## What differs between systems
+
+| Feature | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| Interactive view of JavaScript notebook widgets | Included | Included ¹ | Not included |
+| Audio and video player | Included | Included | Opens your system's player |
+| Web browser window | Included | Included ¹ | Opens your system's browser |
+
+¹ Some Linux systems do not let these windows start, Ubuntu 24.04 among them. The browser then opens your system's browser;
+for notebook widgets, choose **Open in Browser**. [Why, and what you can do](troubleshooting.md#a-window-does-not-open-on-linux).
+
+The rest of this guide applies to all three systems unless a page says otherwise.
+
+## Optional programs
+
+The editor works on its own. These programs unlock more when they are present:
+
+| Program | Unlocks | Where to get it |
 | --- | --- | --- |
-| Python 3 | Running, debugging, the console, notebooks | Settings › Python Interpreter can download one (uv, winget or python.org, per user, no admin rights) |
-| `debugpy`, `rope`, `coverage` in the project's interpreter | Debugging, rope refactorings, Run with Coverage | The editor offers to install them the first time you need them |
-| `pytest` | The Tests window | `pip install pytest` in the project's interpreter |
-| `ruff` | Live PEP 8 and similar checks, formatting | In the project's venv or on `PATH` |
-| `git` | Everything under the Git menu | [git-scm.com](https://git-scm.com/) |
-| A Python language server | Completion and diagnostics when you build from source | `basedpyright`, `pyright`, `pylsp` or `jedi-language-server` in the venv or on `PATH`. The packaged build includes **ty**. |
-| `jupyter_client`, `ipykernel` | Running notebook cells | `pip install ipykernel` in the interpreter |
-| `psycopg` 3 | PostgreSQL consoles | `pip install "psycopg[binary]"` |
-| `PyMySQL` | MySQL / MariaDB consoles | `pip install PyMySQL` |
-| OpenSSH client | Remote hosts, Deployment, Remote Development | Built into Windows (Settings › Optional features) |
-| Docker | The Docker page and Docker interpreters | Docker Desktop |
-| `gh` / `glab` | Open Task with GitHub or GitLab issues | GitHub CLI / GitLab CLI |
+| Python 3 | Running, debugging, the console, notebooks | The editor can [download one](first-project.md#2-choose-the-python-interpreter) |
+| `git` | Everything in the **Git** menu | [git-scm.com](https://git-scm.com/) |
+| `debugpy`, `rope`, `coverage` | Debugging, most refactorings, coverage | The editor offers to install them when you first need them |
+| `pytest` | The **Tests** window | `pip install pytest` |
+| `ruff` | Live style checks, formatting | `pip install ruff`, or on `PATH` |
+| `ipykernel`, `jupyter_client` | Running notebook cells | `pip install ipykernel` |
+| `psycopg` 3, `PyMySQL` | PostgreSQL, MySQL and MariaDB | `pip install "psycopg[binary]"`, `pip install PyMySQL` |
+| `matplotlib` | The **Plots** window | `pip install matplotlib` |
+| OpenSSH client | Remote hosts and deployment | Part of Windows (Settings › System › Optional features), Linux and macOS |
+| `docker` or `podman` | Containers and Compose | Docker Desktop or Podman |
+| `gh`, `glab` | Pull requests, and tasks from GitHub or GitLab | GitHub CLI, GitLab CLI |
+| `node` | Debugging JavaScript | [nodejs.org](https://nodejs.org/) |
 
-Language servers for other languages come from plugins: **Settings › Plugins › Marketplace**. Each plugin page
-says which program it needs.
+Python packages go into the project's own interpreter. Everything else must be on `PATH`.
 
-## Build from source
+The packages include **ty** as the Python language server. Servers for other languages come from
+**Settings › Plugins**; each plugin's page names the program it needs.
 
-You need Visual Studio 2026 (MSVC 14.50) with its CMake, Qt 6.10 for MSVC 2022 x64, and Python 3.11–3.14.
+## Update and uninstall
 
-```powershell
-git clone https://github.com/lightweight-editor/JEditorNative.git
-cd JEditorNative
-uv venv --python 3.12 .venv
-uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
-$env:JEDITOR_QT_DIR = "D:\Qt\6.10.3\msvc2022_64"     # where Qt is installed
-cmake --preset windows
-cmake --build --preset release
-cmake --install build --config Release                # puts _core.pyd and Qt into src/jeditor_native
-```
-
-Visual Studio's CMake is not on `PATH` by default. It lives under
-`C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin`.
-
-Qt can be installed without an account:
-
-```powershell
-uvx --from aqtinstall aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 -O D:\Qt --archives qtbase qtsvg
-```
-
-Run the editor from the source tree:
-
-```powershell
-$env:PYTHONPATH = "src"
-.venv\Scripts\python.exe -m jeditor_native [folder or file]
-```
-
-### Build the executable
-
-```powershell
-.venv\Scripts\python.exe exe\build_nuitka.py            # add --skip-native to reuse the installed module
-```
-
-The result is `dist\launcher.dist\JEditorNative.exe`. The script starts it once and fails if it does not exit
-cleanly. Copy the whole `launcher.dist` folder to install it on another computer.
-
-## Where settings live
-
-Settings are in `%APPDATA%\JEditorNative\JEditorNative.ini`. User plugins (`plugins\`), colour schemes
-(`colors\`), scratch files, remote project mirrors and `snippets.json` live in the same folder. Set
-`JEDITOR_CONFIG_DIR` to use another folder, for example for a portable install on a USB drive.
-
-## Uninstall
-
-Delete the program folder and, to remove your settings too, `%APPDATA%\JEditorNative`.
+- **Update**: close the editor and replace the program folder, or run the new `install.sh`. Your settings are kept.
+- **Uninstall**: delete the program folder (on Linux, run `uninstall.sh`). To remove your settings as well, delete the
+  [settings folder](settings-file.md#where-it-is).

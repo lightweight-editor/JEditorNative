@@ -127,6 +127,7 @@ private:
     void reloadChangedEditors();
     QString currentFileInRepository();
     bool requireRepository();
+    void showBranchButton(bool shown);
 
     QMainWindow* window_;
     Hooks hooks_;

@@ -2,6 +2,7 @@
 
 #include "core/LspTypes.h"
 #include "core/RemoteJobs.h"
+#include "ui/IconButton.h"
 #include "ui/TerminalWidget.h"
 
 #include <QAction>
@@ -143,13 +144,12 @@ TerminalPanel::TerminalPanel(QWidget* parent)
     auto* plus = new QToolButton(corner);
     plus->setText(QStringLiteral("+"));
     plus->setToolTip(tr("New terminal tab (Ctrl+Shift+T)"));
-    plus->setAutoRaise(true);
+    showIconOnly(plus, IconId::Plus);
     // 和 PyCharm 一樣，+ 旁邊的箭頭選這一個分頁要用的殼層，預設不變
     // As in PyCharm, the arrow next to + picks the shell for one tab; the default stays.
     auto* shells = new QToolButton(corner);
     shells->setToolTip(tr("New terminal tab with another shell"));
-    shells->setAutoRaise(true);
-    shells->setArrowType(Qt::DownArrow);
+    showIconOnly(shells, IconId::ChevronDown);
     cornerLayout->addWidget(plus);
     cornerLayout->addWidget(shells);
     tabs_->setCornerWidget(corner, Qt::TopRightCorner);

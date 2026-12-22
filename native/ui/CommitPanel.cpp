@@ -1,4 +1,7 @@
 #include "ui/CommitPanel.h"
+#include "ui/AdaptiveStyle.h"
+#include "ui/EmptyHint.h"
+#include "ui/Icons.h"
 #include "ui/ItemViewKeys.h"
 
 #include "core/GitRepository.h"
@@ -22,7 +25,6 @@
 #include <QSaveFile>
 #include <QShortcut>
 #include <QSplitter>
-#include <QStyle>
 #include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
@@ -141,6 +143,7 @@ void CommitPanel::buildUi() {
     tree_->setObjectName("commitChanges");
     model_ = new ChangeTreeModel(tree_);
     tree_->setModel(model_);
+    EmptyHint::over(tree_, tr("No changes to commit"));
     tree_->setHeaderHidden(true);
     tree_->setUniformRowHeights(true);
     tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
@@ -159,6 +162,7 @@ void CommitPanel::buildUi() {
     message_ = new QPlainTextEdit(this);
     message_->setObjectName("commitMessage");
     message_->setPlaceholderText(tr("Commit Message"));
+    AdaptiveStyle::setFramed(message_);
     // PyCharm：Ctrl+M 列出之前的提交訊息 / PyCharm: Ctrl+M lists earlier commit messages.
     auto* historyShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_M), message_);
     historyShortcut->setContext(Qt::WidgetShortcut);
@@ -177,8 +181,8 @@ void CommitPanel::buildUi() {
     splitter->setStretchFactor(1, kMessageStretch);
 
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(0);
+    layout->setContentsMargins(toolBarMargins());
+    layout->setSpacing(toolBarSpacing());
     layout->addWidget(buildOperationBar());
     layout->addWidget(buildListBar());
     tree_->installEventFilter(this);
@@ -239,7 +243,8 @@ QWidget* CommitPanel::buildCommitRow() {
     commitButton_->setDefault(true);
     connect(commitButton_, &QPushButton::clicked, this, [this] { commit(false); });
     auto* refresh = new QToolButton(row);
-    refresh->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
+    refresh->setIcon(icon(IconId::Refresh));
+    refresh->setAutoRaise(true);
     refresh->setAccessibleName(tr("Refresh"));
     refresh->setToolTip(tr("Refresh"));
     connect(refresh, &QToolButton::clicked, repository_, &GitRepository::scheduleRefresh);

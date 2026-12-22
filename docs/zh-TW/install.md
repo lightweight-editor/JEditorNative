@@ -6,89 +6,79 @@ nav_order: 2
 
 # 安裝
 
-JEditor Native 可在 **Windows 10 或 11（x64）** 上執行，並提供封裝好的版本。也能在 **Linux x64 與 ARM64**（包括 Raspberry Pi OS
-64 位元）上從原始碼建置，請見[嵌入式開發板](embedded.md#在-raspberry-pi-上執行編輯器)。
+封裝好的版本不需要 Python、Qt 或編譯器。從[最新的發行版本](https://github.com/lightweight-editor/JEditorNative/releases/latest)
+下載符合你系統的檔案：
 
-## 使用封裝好的版本
+| 系統 | 檔案 |
+| --- | --- |
+| Windows 10 或 11，x64 | `JEditorNative-<版本>-windows-x64.zip` |
+| Linux x64 | `JEditorNative-<版本>-linux-x64.tar.gz` |
+| Linux ARM64，包括 Raspberry Pi 4 和 5 | `JEditorNative-<版本>-linux-arm64.tar.gz` |
+| macOS 15 以上，Apple 晶片 | `JEditorNative-<版本>-macos-arm64.zip` |
 
-從[最新的發行版本](https://github.com/lightweight-editor/JEditorNative/releases/latest)下載 `JEditorNative-<版本>-windows-x64.zip` 並解壓縮。
+## Windows
 
-封裝版是一個名為 `launcher.dist` 的資料夾，內含 `JEditorNative.exe`、編輯器模組、Qt 的 DLL 與輔助程式
-（`JEditorDocs.exe`、`JEditorMcp.exe`、`JEditorShare.exe`）。不需要安裝 Python、Visual Studio 或 Qt。
+1. 把檔案解壓縮到任何資料夾，例如 `C:\Tools\JEditorNative`。
+2. 執行 `JEditorNative.exe`。想要的話可以釘選到工作列。
 
-1. 把資料夾複製到任何位置，例如 `C:\Tools\JEditorNative`。
-2. 執行 `JEditorNative.exe`。想要的話可以釘選到工作列，它有自己的工作列圖示。
-3. 也可以傳入資料夾或檔案：`JEditorNative.exe D:\work\project` 會把該資料夾當成專案開啟。
+要直接開啟專案，把資料夾或檔案當成參數：`JEditorNative.exe D:\work\project`。
 
-想自己製作封裝版，請參考下方的[建置執行檔](#build-the-executable)。
+## Linux
 
-## 其他可安裝的程式
+封裝版需要 glibc 2.38 以上：Ubuntu 24.04、Debian 13、Fedora 39、以 Debian 13 為基礎的 Raspberry Pi OS，或更新的版本。較舊的系統請
+[從原始碼建置](building.md#linux)。
 
-編輯器本身就能獨立運作。以下程式存在時，可以解鎖更多功能：
+```bash
+tar -xzf JEditorNative-<版本>-linux-x64.tar.gz
+JEditorNative/install.sh
+```
+
+`install.sh` 只替目前的使用者安裝，不需要 root：程式放在 `~/.local/opt/jeditor-native`，在 `~/.local/bin` 建立名為 `jeditor-native`
+的連結，並加入應用程式選單。更新時，執行新版的同一個指令碼。也可以不安裝，直接在解壓縮的位置執行 `JEditorNative/JEditorNative`。
+
+## macOS
+
+1. 解壓縮，把 **JEditor Native.app** 移到 **應用程式**。
+2. 這個 App 沒有經過 Apple 公證，所以 macOS 會擋下第一次啟動。先試著打開一次，再到 **系統設定 › 隱私權與安全性** 選擇 **強制打開**。
+
+## 各系統的差別
+
+| 功能 | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| 自帶 JavaScript 的筆記本元件（互動檢視） | 內附 | 內附 ¹ | 沒有 |
+| 音訊與影片播放器 | 內附 | 內附 | 改開系統的播放器 |
+| 網頁瀏覽器視窗 | 內附 | 內附 ¹ | 改開系統的瀏覽器 |
+
+¹ 有些 Linux 系統不允許這兩個視窗啟動，Ubuntu 24.04 就是其中之一。這時瀏覽器會改開系統的瀏覽器；筆記本元件請選 **在瀏覽器中開啟**。
+[原因和處理方式](troubleshooting.md#linux-上有視窗打不開)。
+
+除非頁面另有說明，本指南的其他內容三種系統都適用。
+
+## 選用的程式
+
+編輯器單獨就能使用。裝了下列程式會多出一些功能：
 
 | 程式 | 用途 | 取得方式 |
 | --- | --- | --- |
-| Python 3 | 執行、偵錯、主控台、筆記本 | 設定 › Python 直譯器 可以幫你下載（uv、winget 或 python.org，安裝給目前使用者，不需系統管理員權限） |
-| 專案直譯器中的 `debugpy`、`rope`、`coverage` | 偵錯、rope 重構、以涵蓋範圍執行 | 第一次需要時，編輯器會主動提議安裝 |
-| `pytest` | 「測試」視窗 | 在專案的直譯器中執行 `pip install pytest` |
-| `ruff` | 即時 PEP 8 等檢查、格式化 | 放在專案的 venv 或 `PATH` 中 |
-| `git` | 「Git」選單的所有功能 | [git-scm.com](https://git-scm.com/) |
-| Python 語言伺服器 | 從原始碼建置時的補全與診斷 | venv 或 `PATH` 中的 `basedpyright`、`pyright`、`pylsp` 或 `jedi-language-server`。封裝版已內含 **ty**。 |
-| `jupyter_client`、`ipykernel` | 執行筆記本儲存格 | 在直譯器中執行 `pip install ipykernel` |
-| `psycopg` 3 | PostgreSQL 主控台 | `pip install "psycopg[binary]"` |
-| `PyMySQL` | MySQL／MariaDB 主控台 | `pip install PyMySQL` |
-| OpenSSH 用戶端 | 遠端主機、部署、遠端開發 | Windows 內建（設定 › 選用功能） |
-| Docker | Docker 頁面與 Docker 直譯器 | Docker Desktop |
-| `gh` / `glab` | 以 GitHub 或 GitLab 議題開啟工作 | GitHub CLI / GitLab CLI |
+| Python 3 | 執行、偵錯、主控台、筆記本 | 編輯器可以[幫你下載](first-project.md#2-選擇-python-直譯器) |
+| `git` | **Git** 選單的所有功能 | [git-scm.com](https://git-scm.com/) |
+| `debugpy`、`rope`、`coverage` | 偵錯、大部分的重構、涵蓋範圍 | 第一次用到時，編輯器會問你要不要安裝 |
+| `pytest` | **測試** 視窗 | `pip install pytest` |
+| `ruff` | 即時的風格檢查、格式化 | `pip install ruff`，或放在 `PATH` |
+| `ipykernel`、`jupyter_client` | 執行筆記本儲存格 | `pip install ipykernel` |
+| `psycopg` 3、`PyMySQL` | PostgreSQL、MySQL 與 MariaDB | `pip install "psycopg[binary]"`、`pip install PyMySQL` |
+| `matplotlib` | **繪圖** 視窗 | `pip install matplotlib` |
+| OpenSSH 用戶端 | 遠端主機與部署 | Windows（設定 › 系統 › 選用功能）、Linux 和 macOS 都有 |
+| `docker` 或 `podman` | 容器與 Compose | Docker Desktop 或 Podman |
+| `gh`、`glab` | Pull Request，以及 GitHub 或 GitLab 的議題 | GitHub CLI、GitLab CLI |
+| `node` | 偵錯 JavaScript | [nodejs.org](https://nodejs.org/) |
 
-其他語言的語言伺服器由外掛提供：**設定 › 外掛 › 市集**。每個外掛頁面都會說明需要哪個程式。
+Python 套件要裝在專案自己的直譯器裡，其他程式要在 `PATH` 上。
 
-## 從原始碼建置
+封裝版內附 Python 的語言伺服器 **ty**。其他語言的伺服器從 **設定 › 外掛** 安裝，外掛頁面會說明需要哪個程式。
 
-需要 Visual Studio 2026（MSVC 14.50）及其 CMake、Qt 6.10 for MSVC 2022 x64，以及 Python 3.11–3.14。
+## 更新與解除安裝
 
-```powershell
-git clone https://github.com/lightweight-editor/JEditorNative.git
-cd JEditorNative
-uv venv --python 3.12 .venv
-uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt
-$env:JEDITOR_QT_DIR = "D:\Qt\6.10.3\msvc2022_64"     # where Qt is installed
-cmake --preset windows
-cmake --build --preset release
-cmake --install build --config Release                # puts _core.pyd and Qt into src/jeditor_native
-```
-
-Visual Studio 的 CMake 預設不在 `PATH` 中，它位於
-`C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin`。
-
-不需要帳號也能安裝 Qt：
-
-```powershell
-uvx --from aqtinstall aqt install-qt windows desktop 6.10.3 win64_msvc2022_64 -O D:\Qt --archives qtbase qtsvg
-```
-
-從原始碼目錄執行編輯器：
-
-```powershell
-$env:PYTHONPATH = "src"
-.venv\Scripts\python.exe -m jeditor_native [folder or file]
-```
-
-### 建置執行檔 {#build-the-executable}
-
-```powershell
-.venv\Scripts\python.exe exe\build_nuitka.py            # add --skip-native to reuse the installed module
-```
-
-產出的檔案是 `dist\launcher.dist\JEditorNative.exe`。腳本會啟動它一次，若沒有正常結束就視為失敗。
-要安裝到其他電腦，請複製整個 `launcher.dist` 資料夾。
-
-## 設定存放位置
-
-設定存放在 `%APPDATA%\JEditorNative\JEditorNative.ini`。使用者外掛（`plugins\`）、配色（`colors\`）、
-草稿檔案、遠端專案鏡像與 `snippets.json` 也都在同一個資料夾。設定 `JEDITOR_CONFIG_DIR` 可以改用其他資料夾，
-例如在 USB 隨身碟上做可攜式安裝。
-
-## 解除安裝
-
-刪除程式資料夾即可；若也要移除設定，請一併刪除 `%APPDATA%\JEditorNative`。
+- **更新**：關閉編輯器，換掉程式資料夾，或執行新版的 `install.sh`。設定會保留。
+- **解除安裝**：刪除程式資料夾；在 Linux 上執行 `uninstall.sh`。要連設定一起移除，再刪除
+  [設定資料夾](settings-file.md#設定放在哪裡)。

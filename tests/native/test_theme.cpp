@@ -3,7 +3,10 @@
 
 #include <QFile>
 #include <QTemporaryDir>
+#include <QTabBar>
+#include <QTabWidget>
 #include <QTextBlock>
+#include <QToolButton>
 #include <QtTest>
 
 namespace {
@@ -64,6 +67,38 @@ private slots:
         QCOMPARE(je::currentTheme().windowBackground, QColor(0xf7, 0xf8, 0xfa));
         manager.setColorScheme(QString());
         manager.setUiTheme("islands-dark");
+    }
+
+    // 角落的按鈕比分頁列矮時，底線仍要是一條直線，不會有一段掉到內容上
+    // With a corner button shorter than the tab bar the base line stays one straight line; no piece drops into the page.
+    void tabBaseLineIsStraightUnderACornerButton() {
+        je::ThemeManager::instance().setUiTheme("light");
+        je::ThemeManager::instance().setWidgetStyle(QString());
+        const QRgb border = je::ThemeManager::instance().theme().border.rgb();
+        QTabWidget tabs;
+        tabs.setDocumentMode(true);
+        auto* page = new QWidget;
+        page->setAttribute(Qt::WA_NoSystemBackground);
+        tabs.addTab(page, QStringLiteral("Page"));
+        auto* corner = new QToolButton(&tabs);
+        corner->setAutoRaise(true);
+        constexpr int kShortButton = 12;
+        corner->setFixedSize(kShortButton, kShortButton);
+        tabs.setCornerWidget(corner);
+        tabs.resize(400, 200);
+        tabs.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&tabs));
+        QVERIFY(corner->y() > 0);
+        const QImage image = tabs.grab().toImage();
+        const qreal ratio = image.devicePixelRatio();
+        const int column = qRound(corner->geometry().center().x() * ratio);
+        QList<int> lines;
+        for (int y = qRound(corner->geometry().bottom() * ratio); y < image.height() / 2; ++y) {
+            if (image.pixel(column, y) == border) {
+                lines.append(qRound(y / ratio));
+            }
+        }
+        QCOMPARE(lines, QList<int>{tabs.tabBar()->geometry().bottom()});
     }
 
     void zoomChangesEveryEditorsFont() {

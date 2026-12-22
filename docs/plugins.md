@@ -1,24 +1,26 @@
-# Plugins
+# Plugin format
 
-## 摘要（繁體中文）
+A plugin is a folder with a `plugin.json`. It can add:
 
-外掛是一個資料夾，裡面有一個 `plugin.json`，可以為 JEditor Native 加上：
+- **languages**: file names, comments, indentation, a language server, and highlighting by regular expressions, a TextMate grammar
+  or a Tree-sitter grammar;
+- **interface languages, colour schemes, themes and live templates**;
+- **commands** that run external programs, **formatters**, **file templates** and **settings**.
 
-- **程式語言**：副檔名或檔名、註解符號、自動縮排規則、語言伺服器（LSP）指令，以及上色方式——正規表示式規則、TextMate 文法或 Tree-sitter 文法 DLL。
-- **介面語言**：JSON 翻譯表。
-- **配色與主題**：JSON 或 IntelliJ／PyCharm 的 `.icls` 檔。
-- **即時範本**（Live Templates）：輸入縮寫按 Tab 展開，支援 `$1`、`${2:預設}`、`$0` 欄位。
+The languages that come with the editor are plugins as well. Only `plugin.json` is read at start; everything else loads when it is
+first used, so many plugins do not slow the editor down.
 
-內建的語言（Python、Markdown、JSON、TOML、YAML、JavaScript／TypeScript、C／C++、Rust、Go 等）本身就是外掛，編進程式的資源裡，所以 Nuitka 打包時不必另外帶檔案。使用者自己的外掛放在設定檔旁邊的 `plugins` 資料夾（Windows 上是 `%APPDATA%\JEditorNative\plugins`；設了 `JEDITOR_CONFIG_DIR` 時是那個資料夾底下的 `plugins`）。與內建外掛同 `id` 的使用者外掛會取代內建的那個。
+To write one, start from [the complete example](#a-complete-example). To install one, use **Settings › Plugins**.
 
-啟動時只讀各外掛的 `plugin.json`；上色規則、文法 DLL 與翻譯都要等到真的用到才載入，所以裝很多外掛也不會變慢或多吃記憶體。外掛可以在「設定 → 外掛」裡停用、安裝或打開外掛資料夾。
+*繁體中文摘要：外掛是一個有 `plugin.json` 的資料夾，可以加入程式語言、介面語言、配色、主題、即時範本、指令、排版程式、檔案範本與
+設定。放進[設定資料夾](settings-file.md#where-it-is)的 `plugins`，或從「設定 › 外掛」安裝。*
 
 ## Location and loading
 
 | Kind | Where | Notes |
 | --- | --- | --- |
 | Built-in | `:/plugins/<id>/plugin.json` (Qt resources, from `native/plugins/`) | Compiled into the program; list new files in `native/plugins/plugins.qrc` |
-| User | `<config dir>/plugins/<folder>/plugin.json` | `<config dir>` is the folder holding `JEditorNative.ini` (`%APPDATA%\JEditorNative` on Windows, or `JEDITOR_CONFIG_DIR`) |
+| User | `<config dir>/plugins/<folder>/plugin.json` | `<config dir>` is the [settings folder](settings-file.md#where-it-is) |
 
 - A user plugin with the same `id` as a built-in one replaces it, so you can override a built-in language.
 - Disabled plugins are listed in the `plugins/disabled` setting; the Plugins page of the Settings dialog edits it.
@@ -61,7 +63,7 @@
 
 ### TextMate grammars
 
-In **Settings › Plugins › Installed › TextMate**, import a grammar file (`.tmLanguage.json`,
+In **Settings › Plugins**, on the **Installed** tab, choose **TextMate** to import a grammar file (`.tmLanguage.json`,
 `.tmLanguage` or XML `.plist`) or pick a bundle directory. The importer checks `Syntaxes`,
 `syntaxes` and `Contents/Resources/Syntaxes`. It takes up to 32 grammars, 1 MiB per file
 and 4 MiB in total. It installs the grammar files without bundle scripts. Reopen the file
@@ -138,7 +140,7 @@ A `Context|source` key applies only in that context, which is the C++ class name
 
 Use `colorSchemes` for editor colour schemes in JSON or IntelliJ/PyCharm `.icls` format. A `themes`
 entry points to a JSON file for window colours. The following theme inherits Feather and changes the
-accent and selection colours. Select it in Settings › Appearance.
+accent and selection colours. Select it in **Settings › Appearance**.
 
 ```json
 {
@@ -224,7 +226,7 @@ can use up to 64 Ki. Template files load on a worker when needed.
 }
 ```
 
-Put the folder in the plugins directory, or use *Settings → Plugins → Install Plugin from Folder…*, then open a `.kt` file.
+Put the folder into the `plugins` folder, or choose **Install Plugin from Folder…** in **Settings › Plugins**, and open a `.kt` file.
 
 ## Format version 2: commands, formatters, file templates, settings
 
@@ -302,7 +304,7 @@ with the project's virtual environment activated, plus `env`.
 
 Reformat Code (`Ctrl+Alt+L`) uses a plugin formatter for these languages when one applies: the
 document goes to stdin, stdout replaces it as one undo step, and a non-zero exit leaves the text
-unchanged and shows stderr in the Log panel. Settings › Languages has a Formatter column per
+unchanged and shows stderr in the Log panel. **Settings › Languages** has a Formatter column per
 language: Automatic (an applicable plugin formatter, else the language server), Language server,
 `ruff format`, black, autopep8 or yapf (Python) or a named plugin; it is stored as `format/<language id>`
 (empty, `server`, `ruff`, `black`, `autopep8`, `yapf` or `plugin:<id>`).
@@ -331,7 +333,7 @@ They appear under New in the project tree. `${NAME}`, `${DATE}`, `${YEAR}`, `${U
 ]
 ```
 
-Each plugin's settings are edited on Settings › Plugins (stored as `plugins/<id>/<key>`) and used in
+Each plugin's settings are edited in **Settings › Plugins** (stored as `plugins/<id>/<key>`) and used in
 commands as `${setting:<key>}`. Secrets do not belong here: commands that need credentials rely on
 the tool's own credential store (SSH agent, Git credential manager, Docker login).
 
@@ -376,7 +378,7 @@ server whose `when` holds and whose program is found, so ESLint and Tailwind can
 project: the built-in one first (ruff for Python, replaced by a custom linter setting), then the
 plugin entries in registry order. Add `"formatting": true` to the entry that should format whole
 documents; otherwise the primary server formats. `command` may use `${projectRoot}` and
-`${pluginDir}`. Changes apply after Run › Restart Language Servers.
+`${pluginDir}`. Changes apply after **Run › Restart Language Servers**.
 
 ### Overriding built-ins
 
@@ -393,7 +395,7 @@ effect when the file is next saved; opening a file never marks it modified.
 
 ## Plugin marketplace
 
-Settings › Plugins › Marketplace lists the plugins of a repository and installs, updates and removes
+The **Marketplace** tab of **Settings › Plugins** lists the plugins of a repository and installs, updates and removes
 them. The default repository is `https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins.git`
 (the `plugins/repository` setting changes it). The editor fetches it with `git` into
 `<config dir>/plugin-cache/` (shallow, asynchronous), so private repositories work through the user's
@@ -414,4 +416,4 @@ cancelled refresh leaves the existing cache available. Do not put credentials in
 Installation checks the plugin ID against the index and validates the folder before replacing the
 installed copy in `<config dir>/plugins/`. The editor queues changes and updates commands, templates,
 snippets, themes and colour schemes when a change succeeds. Language plugins can require restarting
-the language servers. After selecting a new interface language in Settings › General, restart the editor.
+the language servers. After selecting a new interface language in **Settings › General**, restart the editor.

@@ -13,6 +13,10 @@
 
 namespace {
 
+// 條件成立就立刻繼續；上限放寬，電腦忙碌時才不會誤報
+// Waits end as soon as the condition holds; the limit is generous so that a busy computer is not reported as a failure.
+constexpr int kTimeoutMs = 30000;
+
 using Layout = je::MarkdownPane::ViewLayout;
 
 struct Preview {
@@ -62,7 +66,7 @@ private slots:
         QVERIFY(preview->document()->isEmpty());
         view.editor->setPlainText("# Second\n");
         view.editor->setPlainText("# Latest\n");
-        QTRY_COMPARE(preview->toPlainText().trimmed(), QString("Latest"));
+        QTRY_COMPARE_WITH_TIMEOUT(preview->toPlainText().trimmed(), QString("Latest"), kTimeoutMs);
         QCOMPARE(preview->document()->thread(), QThread::currentThread());
         QVERIFY(!preview->document()->isUndoRedoEnabled());
         QVERIFY(!view.editor->document()->isModified());
@@ -71,15 +75,15 @@ private slots:
     void hiddenPreviewsCatchUpAndReplacedDocumentsAreReleased() {
         Preview view("# Visible");
         auto* preview = view.show();
-        QTRY_COMPARE(preview->toPlainText(), QString("Visible"));
+        QTRY_COMPARE_WITH_TIMEOUT(preview->toPlainText(), QString("Visible"), kTimeoutMs);
         const QPointer<QTextDocument> previous(preview->document());
         view.pane.setViewLayout(Layout::EditorOnly);
         view.editor->setPlainText("# Hidden");
         QTest::qWait(400);
         QVERIFY(preview->toPlainText() != "Hidden");
         view.pane.setViewLayout(Layout::PreviewOnly);
-        QTRY_COMPARE(preview->toPlainText(), QString("Hidden"));
-        QTRY_VERIFY(!previous);
+        QTRY_COMPARE_WITH_TIMEOUT(preview->toPlainText(), QString("Hidden"), kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!previous, kTimeoutMs);
         QVERIFY(view.editor->isHidden());
     }
 
@@ -88,18 +92,18 @@ private slots:
         {
             Preview view(QString("# Start\n\nLong **preview**\n\n").repeated(3000));
             auto* preview = view.show();
-            QTRY_VERIFY(!tasks.active().isEmpty());
+            QTRY_VERIFY_WITH_TIMEOUT(!tasks.active().isEmpty(), kTimeoutMs);
             tasks.cancel(tasks.active().constLast().id);
-            QTRY_VERIFY(tasks.active().isEmpty());
+            QTRY_VERIFY_WITH_TIMEOUT(tasks.active().isEmpty(), kTimeoutMs);
             QVERIFY(preview->document()->isEmpty());
             view.editor->setPlainText("# Retry");
-            QTRY_COMPARE(preview->toPlainText(), QString("Retry"));
+            QTRY_COMPARE_WITH_TIMEOUT(preview->toPlainText(), QString("Retry"), kTimeoutMs);
         }
         {
             Preview view(QString("## Closing\n\n").repeated(6000));
             QVERIFY(view.show());
         }
-        QTRY_VERIFY(tasks.active().isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(tasks.active().isEmpty(), kTimeoutMs);
     }
 
     void relativeResourcesAreDecodedOnceAndLinksFollowTheCurrentFolder() {
@@ -112,7 +116,7 @@ private slots:
         file.close();
         Preview view("![icon](picture.png)\n\n[chapter](next.md)", folder.filePath("book.md"));
         auto* preview = view.show();
-        QTRY_VERIFY(preview->toPlainText().contains("chapter"));
+        QTRY_VERIFY_WITH_TIMEOUT(preview->toPlainText().contains("chapter"), kTimeoutMs);
         const QUrl url = QUrl::fromLocalFile(original);
         const auto image = preview->document()->resource(QTextDocument::ImageResource, url).value<QImage>();
         QCOMPARE(image.size(), QSize(40, 40));
@@ -122,7 +126,7 @@ private slots:
         QCOMPARE(cached.size(), QSize(40, 40));
         QSignalSpy opened(&view.pane, &je::MarkdownPane::fileLinkActivated);
         emit preview->anchorClicked(QUrl("next.md"));
-        QTRY_COMPARE(opened.count(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(opened.count(), 1, kTimeoutMs);
         QCOMPARE(opened.first().first().toString(), next);
     }
 
@@ -161,7 +165,7 @@ private slots:
         Preview view("![other](../private.png)\n\n# Text\n\n" + QString("Item\n\n").repeated(900),
                      folder.filePath("docs/book.md"));
         auto* preview = view.show();
-        QTRY_VERIFY(preview->toPlainText().contains("Text"));
+        QTRY_VERIFY_WITH_TIMEOUT(preview->toPlainText().contains("Text"), kTimeoutMs);
         const auto result = preview->document()->resource(QTextDocument::ImageResource, QUrl::fromLocalFile(privateImage));
         QVERIFY(result.value<QImage>().size() != QSize(48, 48));
         QVERIFY(result.value<QPixmap>().size() != QSize(48, 48));

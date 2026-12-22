@@ -11,6 +11,7 @@
 #include "ui/MainWindow.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/TestsPanel.h"
+#include "ui/ToolWindows.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
@@ -117,7 +118,7 @@ void MainWindow::addExtraWindowActions() {
         addAppearanceMenu(&menu, this);
         menu.exec(QCursor::pos());
     });
-    addAction(view, tr("Tests"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_8), [this] { showBottomPanel(tests_); });
+    toolWindows_->link(QStringLiteral("tests"), addAction(view, tr("Tests"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_8), [this] { showBottomPanel(tests_); }));
     addAction(view, tr("Project Structure…"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_S),
               [this] { showSettings(ProjectStructurePage::tr("Project Structure")); });
     addAction(view, tr("Next Project Window"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_BracketRight),
@@ -129,7 +130,7 @@ void MainWindow::addExtraWindowActions() {
 void MainWindow::stepBottomResult(int direction) {
     QWidget* panel = activeToolTab();
     if (!panel) {
-        panel = bottomTabs_->currentWidget();
+        panel = toolWindows_->currentPanel();
     }
     auto* view = panel != nullptr ? panel->findChild<QAbstractItemView*>() : nullptr;
     if (view == nullptr) {

@@ -3,6 +3,7 @@
 #include "core/ProcessCleanup.h"
 #include "core/RemoteJobs.h"
 #include "core/Settings.h"
+#include "ui/IconButton.h"
 #include "ui/UiMetrics.h"
 
 #include <QComboBox>
@@ -61,11 +62,11 @@ QString actionMessage(DockerAction action, bool ok, const QString& name, const Q
     return {};
 }
 
-QToolButton* toolButton(QWidget* parent, QHBoxLayout* bar, const QString& text) {
+QToolButton* toolButton(QWidget* parent, QHBoxLayout* bar, IconId id, const QString& text, IconTone tone = IconTone::Normal) {
     auto* button = new QToolButton(parent);
     button->setText(text);
     bar->addWidget(button);
-    return button;
+    return showIconOnly(button, id, tone);
 }
 
 // 映像、磁碟區或網路的一列：欄位、移除用的 ID、對話框裡的名稱 / One image, volume or network row: columns, removal ID and display name.
@@ -193,14 +194,15 @@ DockerPanel::DockerPanel(const QString& project, QStringList command, QWidget* p
       runner_(new DockerRunner(this)), pages_(new QTabWidget(this)), summary_(new QLabel(this)) {
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(toolBarMargins());
-    auto* refreshButton = toolButton(this, bar, tr("Refresh"));
-    start_ = toolButton(this, bar, tr("Start"));
-    stop_ = toolButton(this, bar, tr("Stop"));
-    restart_ = toolButton(this, bar, tr("Restart"));
-    logsButton_ = toolButton(this, bar, tr("Logs"));
-    remove_ = toolButton(this, bar, tr("Remove"));
-    composeUp_ = toolButton(this, bar, tr("Compose Up"));
-    composeDown_ = toolButton(this, bar, tr("Compose Down"));
+    bar->setSpacing(toolBarSpacing());
+    auto* refreshButton = toolButton(this, bar, IconId::Refresh, tr("Refresh"));
+    start_ = toolButton(this, bar, IconId::Run, tr("Start"), IconTone::Success);
+    stop_ = toolButton(this, bar, IconId::Stop, tr("Stop"), IconTone::Error);
+    restart_ = toolButton(this, bar, IconId::Rerun, tr("Restart"));
+    logsButton_ = toolButton(this, bar, IconId::Log, tr("Logs"));
+    remove_ = toolButton(this, bar, IconId::Trash, tr("Remove"));
+    composeUp_ = toolButton(this, bar, IconId::ArrowUp, tr("Compose Up"));
+    composeDown_ = toolButton(this, bar, IconId::ArrowDown, tr("Compose Down"));
     bar->addWidget(summary_, 1);
     engineBox_ = createEngineBox();
     bar->addWidget(engineBox_);
