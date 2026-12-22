@@ -38,6 +38,7 @@ servers, debuggers and Jupyter kernels, and the helpers below.
 | `JEditorMcp` | Tools › MCP Server | QtNetwork |
 | `JEditorShare` | Tools › Code With Me | QtNetwork |
 | `JEditorWidgets` | Open Interactive View on a notebook widget | Qt WebEngine (about 240 MB on disk) |
+| `JEditorBrowser` | View › Web Browser | Qt WebEngine (shared with `JEditorWidgets`) |
 | `JEditorMedia` | Opening an audio or video file | Qt Multimedia and FFmpeg (about 48 MB) |
 
 Windows releases now include **ty** for Python. JSON, JSONC and Markdown use **JEditorDocs** for diagnostics, document symbols, folding and basic completions. Each server starts on demand. Installing the JSON or Markdown server plugin takes precedence when its executable is available.

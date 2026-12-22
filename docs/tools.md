@@ -118,6 +118,12 @@ per project, with credential headers masked. Response handler scripts ({% raw %}
 ## Other tools
 
 - **Plots** shows matplotlib figures from runs.
+- **View › Web Browser** opens a tabbed web browser in its own window: back, forward and reload, an address bar
+  that opens what looks like an address and searches for anything else, **+** or `Ctrl+T` for a new tab, `Ctrl+F` to
+  find in the page and downloads that ask where to save. The browser is a separate program that starts only when you
+  open it and ends when you close its window, so it uses no memory the rest of the time. Pages that open a new window
+  open a new tab instead, and tabs left in the background for a few minutes are frozen and then unloaded until you
+  return to them. Where the browser is not included (the macOS build), the menu item opens your system browser.
 - **Code › Build Project** (`Ctrl+F9`) checks every Python file for syntax errors.
 - **Tools › Remote Hosts**, **Deployment** and **Remote Development**: see [Remote work](remote.md).
 - **Code With Me**, **AI Assistant** and **MCP Server**: see [Collaboration and AI](collaboration-ai.md).
