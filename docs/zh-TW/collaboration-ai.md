@@ -48,6 +48,7 @@ Windows 可能會詢問是否允許 `JEditorShare.exe` 接受連線；請在私�
 | 選項 | 執行的程式 | 說明 |
 | --- | --- | --- |
 | Claude API（claude-opus-5-5） | `curl.exe` 呼叫 Anthropic API | 預設。需要 Anthropic 帳號（見下方）。支援代理模式。 |
+| OpenAI 相容 API | `curl.exe` 呼叫你選的伺服器 | 任何提供 `/chat/completions` 的服務：OpenAI、Ollama、llama.cpp server、LM Studio、vLLM。**端點…** 設定位址與模型。`OPENAI_API_KEY` 只會送到 `https` 位址。 |
 | Claude Code (claude -p) | `claude -p` | 用你在 Claude Code 的登入。 |
 | Codex CLI (codex exec) | `codex exec --skip-git-repo-check -` | 用你在 Codex 的登入。預設唯讀。 |
 | Gemini CLI (gemini -p) | `gemini -p "…"` | 用你在 Gemini CLI 的登入。 |

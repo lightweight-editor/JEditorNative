@@ -345,8 +345,8 @@ void MainWindow::createFileMenu() {
     addAction(file, tr("Recent Projects…"), QKeySequence(), [this] { recentProjectsPopup(); });
     addProjectLifecycleActions(file);
     file->addSeparator();
-    addAction(file, tr("Save"), QKeySequence::Save, [this] { saveEditor(currentEditor()); });
-    addAction(file, tr("Save All"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S), [this] { saveAll(); });
+    addAction(file, tr("Save"), QKeySequence::Save, [this] { saveWithActions(currentEditor()); });
+    addAction(file, tr("Save All"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S), [this] { saveAllWithActions(); });
     addAction(file, tr("Close Tab"), QKeySequence(Qt::CTRL | Qt::Key_F4), [this] {
         if (!split_->closeActiveView()) {
             closeTab(tabs_->currentIndex());
@@ -562,6 +562,7 @@ void MainWindow::createViewMenu() {
     addAction(view, tr("Hide All Tool Windows"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F12), [this] { toggleAllToolWindows(); });
     view->addSeparator();
     addAction(view, tr("Open in Browser"), QKeySequence(Qt::ALT | Qt::Key_F2), [this] { openInBrowser(); });
+    addAction(view, tr("Web Browser"), QKeySequence(), [this] { openWebBrowser(); });
     QMenu* markdown = view->addMenu(tr("Markdown Preview"));
     const auto setMarkdownLayout = [this](MarkdownPane::ViewLayout layout) {
         if (auto* pane = qobject_cast<MarkdownPane*>(tabs_->currentWidget())) {

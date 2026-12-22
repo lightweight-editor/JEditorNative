@@ -3,6 +3,7 @@
 #include "core/AnsiText.h"
 #include "core/AssistantBackends.h"
 #include "core/ClaudeChat.h"
+#include "core/OpenAiChat.h"
 #include "core/RemoteJobs.h"
 #include "ui/AssistantPanel.h"
 #include "ui/CodeEditor.h"
@@ -63,6 +64,10 @@ void AiCompletion::complete(CodeEditor* editor) {
     const qsizetype start = std::max<qsizetype>(0, position_ - kBeforeChars);
     const QString prompt = QStringLiteral("File: %1\n<code_before>%2</code_before>\n<code_after>%3</code_after>")
                                .arg(editor->filePath(), text.mid(start, position_ - start), text.mid(position_, kAfterChars));
+    if (savedAssistantBackend() == QLatin1String(kAssistantOpenAiBackend)) {
+        completeWithOpenAi(prompt);
+        return;
+    }
     if (const QString backend = savedAssistantBackend(); backend != QLatin1String(kAssistantApiBackend)) {
         completeWithTool(backend, QString::fromLatin1(kCompletionSystem) + QStringLiteral("\n\n") + prompt,
                          QFileInfo(editor->filePath()).absolutePath());
@@ -140,6 +145,57 @@ void AiCompletion::completeWithTool(const QString& backend, const QString& promp
     if (invocation.promptOnStdin) {
         process->write(prompt.toUtf8());
     }
+    process->closeWriteChannel();
+}
+
+// OpenAI 相容的服務：和助理用同一個端點與金鑰規則，整段回答收齊後才插入
+// An OpenAI-compatible service: the assistant's endpoint and key rule, inserting once the whole answer is in.
+void AiCompletion::completeWithOpenAi(const QString& prompt) {
+    const OpenAiEndpoint endpoint = savedOpenAiEndpoint();
+    const QString url = openAiChatUrl(endpoint.baseUrl);
+    const QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    const QStringList program =
+        command_.isEmpty() ? QStringList{trustedClient(QStringLiteral("curl"), environment, {})} : command_;
+    if (url.isEmpty() || endpoint.model.isEmpty() || program.first().isEmpty()) {
+        emit message(program.first().isEmpty() ? tr("curl.exe was not found on PATH.")
+                                               : tr("Choose the server address and model with Endpoint…"));
+        return;
+    }
+    const QString key = environment.value(QLatin1String(kOpenAiKeyEnvironment));
+    const bool withKey = !key.isEmpty() && openAiSendsKey(url);
+    QProcessEnvironment child = environment;
+    child.remove(QLatin1String(kOpenAiCredentialVariable));
+    if (withKey) {
+        child.insert(QLatin1String(kOpenAiCredentialVariable), key);
+    }
+    emit message(tr("Asking %1 for a completion…").arg(endpoint.model));
+    auto* process = new QProcess(this);
+    process_ = process;
+    process->setProcessEnvironment(child);
+    const auto done = [this, process] {
+        if (process_ != process) {
+            return;
+        }
+        process_ = nullptr;
+        process->deleteLater();
+        OpenAiStream stream;
+        stream.feed(process->readAllStandardOutput());
+        stream.finish();
+        const QString error = QString::fromUtf8(process->readAllStandardError()).trimmed().left(kMaxErrorChars);
+        if (!stream.error().isEmpty()) {
+            emit message(stream.error() + (error.isEmpty() ? QString() : u' ' + error));
+            return;
+        }
+        insertAnswer(stream.takeText());
+    };
+    connect(process, &QProcess::finished, this, done);
+    connect(process, &QProcess::errorOccurred, this, [done](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            done();
+        }
+    });
+    process->start(program.first(), program.mid(1) + openAiCurlArguments(url, withKey));
+    process->write(openAiRequestBody(endpoint.model, QString::fromLatin1(kCompletionSystem), {}, prompt));
     process->closeWriteChannel();
 }
 

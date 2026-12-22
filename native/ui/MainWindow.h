@@ -67,6 +67,7 @@ class DeploymentQueue;
 class McpBridge;
 class ShareSession;
 class MediaPlayerClient;
+class BrowserClient;
 class LineModel;
 class NavigationActions;
 class PlotsPanel;
@@ -272,6 +273,14 @@ private:
     void createPluginCommands();
     void onPluginsChanged(bool languagesChanged);
     void reformatCode();
+    /// 明確存檔（Ctrl+S、Save All）：設定開啟時先用內建排版程式排版，結束（任何結果）或等太久後再存。
+    /// An explicit save (Ctrl+S, Save All): with the setting on, reformat with the built-in formatter first and
+    /// save once it ends, whatever the outcome, or after a time limit.
+    void saveWithActions(CodeEditor* editor);
+    void saveAllWithActions();
+    /// 開始存檔前的排版；外掛排版程式或沒有排版程式時不開始並回傳 false。
+    /// Start the formatting before a save; false, with nothing started, for plugin formatters or no formatter.
+    bool startFormattingForSave(CodeEditor* editor, EditorLsp* lsp);
     void applyEditorConfig(CodeEditor* editor);
     PluginCommandManager* pluginCommands_ = nullptr;
     // 找不到 Python 時：下載安裝或選直譯器（MainWindowPython.cpp）
@@ -329,6 +338,7 @@ private:
     McpBridge* mcp_ = nullptr;
     QPointer<ShareSession> share_;
     MediaPlayerClient* media_ = nullptr;
+    BrowserClient* browser_ = nullptr;
     /// 「當文字編輯」時略過圖片檢視 / Skips the image viewer for Edit as Text.
     bool openingAsText_ = false;
     /// 本機整行補全的模型；第一次使用時才學 / The local line completion model, learned on first use.
@@ -463,6 +473,7 @@ private:
     void completeLineLocally();
     void openImage(const QString& path);
     void openMedia(const QString& path);
+    void openWebBrowser();
     void completeLineWithLocalModel();
     void configureLocalModel();
     void addSettingsSync(QMenu* manage, std::function<void()> reapply);

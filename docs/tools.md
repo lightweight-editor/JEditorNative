@@ -15,7 +15,9 @@ nav_order: 9
   another shell.
 - **View › Tool Windows › Python Console** starts an interactive interpreter of the project. Select code in the editor and press
   `Alt+Shift+E` to send it there. **Show Variables** on its toolbar lists the console's variables beside it; expand
-  dicts, lists and objects to see their contents (values are shown safely, without running properties). With **Use
+  dicts, lists and objects to see their contents (values are shown safely, without running properties). Right-click
+  a variable, or an item of a list or dict, and choose **Set Value…** to give it a Python literal such as `42`,
+  `'text'` or `[1, {'a': 2}]`; the console reads it with `ast.literal_eval`, so nothing runs. With **Use
   IPython if available** on, the console starts IPython when the project interpreter has it.
 - Right-click a DataFrame, Series, NumPy array or nested list in the console's variables or the debugger's
   Variables and choose **View as DataFrame** / **View as Array** (double-click in the console). The Data View loads
@@ -118,6 +120,12 @@ per project, with credential headers masked. Response handler scripts ({% raw %}
 ## Other tools
 
 - **Plots** shows matplotlib figures from runs.
+- **View › Web Browser** opens a tabbed web browser in its own window: back, forward and reload, an address bar
+  that opens what looks like an address and searches for anything else, **+** or `Ctrl+T` for a new tab, `Ctrl+F` to
+  find in the page and downloads that ask where to save. The browser is a separate program that starts only when you
+  open it and ends when you close its window, so it uses no memory the rest of the time. Pages that open a new window
+  open a new tab instead, and tabs left in the background for a few minutes are frozen and then unloaded until you
+  return to them. Where the browser is not included (the macOS build), the menu item opens your system browser.
 - **Code › Build Project** (`Ctrl+F9`) checks every Python file for syntax errors.
 - **Tools › Remote Hosts**, **Deployment** and **Remote Development**: see [Remote work](remote.md).
 - **Code With Me**, **AI Assistant** and **MCP Server**: see [Collaboration and AI](collaboration-ai.md).
