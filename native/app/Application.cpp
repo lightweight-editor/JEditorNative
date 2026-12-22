@@ -8,6 +8,7 @@
 #include "ui/MainWindow.h"
 #include "ui/SettingsDialog.h"
 #include "ui/Theme.h"
+#include "ui/WindowChrome.h"
 
 #include <QAction>
 #include <QMenu>
@@ -206,6 +207,7 @@ int runApplication(int& argc, char** argv) {
     std::unique_ptr<MainWindow> window;
     discoverPlugins(&app, [&app, &window](const PluginStartup& startup) {
         ThemeManager::instance().restoreFromSettings();
+        chrome::followTheme();
         installTranslator(app, startup);
         window = std::make_unique<MainWindow>();
         showWindow(*window);

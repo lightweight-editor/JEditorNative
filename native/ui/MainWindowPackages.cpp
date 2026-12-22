@@ -10,6 +10,7 @@
 #include "ui/EditorSplit.h"
 #include "ui/PythonPackagesPanel.h"
 #include "ui/RequirementsInspector.h"
+#include "ui/ToolWindows.h"
 
 #include <QMenu>
 #include <QPointer>
@@ -61,7 +62,7 @@ void MainWindow::showPythonPackages() {
     auto* panel = findChild<PythonPackagesPanel*>();
     if (panel == nullptr) {
         panel = new PythonPackagesPanel([this] { return projectInterpreter(); }, projectRoot_, {}, bottomTabs_);
-        bottomTabs_->addTab(panel, tr("Python Packages"));
+        toolWindows_->addPanel(QStringLiteral("packages"), panel, tr("Python Packages"));
     }
     showBottomPanel(panel);
 }

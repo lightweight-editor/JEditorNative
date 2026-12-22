@@ -100,7 +100,8 @@ DatabaseConsole::DatabaseConsole(std::function<QString()> interpreter, QWidget* 
       filtered_(new QSortFilterProxyModel(this)), objects_(new QTableView(this)), results_(new QTableView(this)),
       sql_(new CodeEditor(this)), status_(new QLabel(this)) {
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setContentsMargins(toolBarMargins());
+    layout->setSpacing(toolBarSpacing());
     addActions(layout);
     auto* splitter = new QSplitter(Qt::Horizontal, this);
     splitter->addWidget(catalogPane());

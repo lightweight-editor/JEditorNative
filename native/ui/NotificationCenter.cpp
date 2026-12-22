@@ -1,6 +1,7 @@
 #include "ui/NotificationCenter.h"
 
 #include "core/Settings.h"
+#include "ui/Icons.h"
 #include "ui/Theme.h"
 #include "ui/UiMetrics.h"
 
@@ -81,16 +82,16 @@ void discard(NotificationBalloon* balloon) {
 
 }  // namespace
 
-QIcon notificationIcon(NotificationType type, const QStyle* style) {
+QIcon notificationIcon(NotificationType type) {
     switch (type) {
     case NotificationType::Warning:
-        return style->standardIcon(QStyle::SP_MessageBoxWarning);
+        return icon(IconId::Warning, IconTone::Warning);
     case NotificationType::Error:
-        return style->standardIcon(QStyle::SP_MessageBoxCritical);
+        return icon(IconId::Error, IconTone::Error);
     case NotificationType::Information:
         break;
     }
-    return style->standardIcon(QStyle::SP_MessageBoxInformation);
+    return icon(IconId::Info, IconTone::Info);
 }
 
 NotificationBalloon::NotificationBalloon(const NotificationEntry& entry, QWidget* parent)
@@ -116,8 +117,7 @@ NotificationBalloon::NotificationBalloon(const NotificationEntry& entry, QWidget
     auto* close = new QToolButton(this);
     close->setAutoRaise(true);
     close->setFocusPolicy(Qt::NoFocus);
-    close->setIcon(style()->standardIcon(QStyle::SP_TitleBarCloseButton));
-    close->setIconSize(QSize(uiUnit() / 2, uiUnit() / 2));
+    close->setIcon(icon(IconId::Close, IconTone::Muted));
     close->setToolTip(tr("Close"));
     connect(close, &QToolButton::clicked, this, [this] { emit closeRequested(id_, true); });
     auto* layout = new QGridLayout(this);
@@ -139,7 +139,7 @@ void NotificationBalloon::setEntry(const NotificationEntry& entry) {
     id_ = entry.id;
     type_ = entry.type;
     sticky_ = entry.sticky;
-    icon_->setPixmap(notificationIcon(entry.type, style()).pixmap(uiUnit()));
+    icon_->setPixmap(notificationIcon(entry.type).pixmap(uiUnit()));
     title_->setText(titleWithCount(entry));
     content_->setText(shortened(entry.content));
     content_->setVisible(!entry.content.isEmpty());

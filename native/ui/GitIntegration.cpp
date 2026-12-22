@@ -13,6 +13,7 @@
 #include "ui/NotificationCenter.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/ShelfPanel.h"
+#include "ui/ToolDock.h"
 
 #include <QAction>
 #include <QCursor>
@@ -122,7 +123,7 @@ void GitIntegration::createDock(QDockWidget* tabifyWith) {
     commitPanel_->setSaveAll(hooks_.saveAll);
     shelfPanel_ = new ShelfPanel(repository_, window_);
     shelfPanel_->setSaveAll(hooks_.saveAll);
-    commitDock_ = new QDockWidget(tr("Commit"), window_);
+    commitDock_ = new ToolDock(tr("Commit"), window_);
     commitDock_->setObjectName("CommitDock");
     // 和 PyCharm 一樣，Commit 工具視窗有 Changes 與 Shelf 兩個分頁 / As in PyCharm, the Commit tool window has Changes and Shelf tabs.
     commitTabs_ = new QTabWidget(commitDock_);

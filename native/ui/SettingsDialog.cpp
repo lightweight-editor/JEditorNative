@@ -7,8 +7,10 @@
 #include "core/PluginRegistry.h"
 #include "core/Settings.h"
 #include "ui/EditingTools.h"
+#include "ui/Icons.h"
 
 #include <QAbstractButton>
+#include <QAbstractItemView>
 #include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
@@ -34,11 +36,20 @@
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
+#include <algorithm>
+
 namespace je {
 
 namespace {
 
-constexpr int kListWidth = 200;
+constexpr int kListWidth = 220;
+constexpr int kNavigationMinimum = 170;
+constexpr int kPagePadding = 22;
+constexpr int kNavigationPadding = 10;
+constexpr int kButtonsPadding = 12;
+constexpr double kHeadingScale = 1.3;
+// 讀一行設定不需要更寬；清單與表格的頁面不受限 / A line of settings needs no more width; pages with lists or tables are not limited.
+constexpr int kFormWidth = 720;
 // 清單項目的資料：頁面在 stack 裡的索引（分類標題是 -1）與頁名、分類
 // List item data: the page's stack index (-1 for a category heading), its title and its category.
 constexpr int kPageIndexRole = Qt::UserRole + 10;
@@ -52,6 +63,25 @@ constexpr int kMaxIdleSeconds = 3600;
 constexpr int kNameColumn = 0;
 constexpr int kShortcutColumn = 1;
 constexpr int kActionRole = Qt::UserRole + 1;
+
+// 表單頁：下拉選單與數字欄保持自己的寬度，只有文字欄會變寬；整頁不超過好讀的寬度
+// A form page: combo boxes and number fields keep their own width and only text fields grow, and the page stays within a
+// readable width.
+void tidyForm(QWidget* page) {
+    const auto forms = page->findChildren<QFormLayout*>();
+    for (QFormLayout* form : forms) {
+        form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
+        form->setVerticalSpacing(scaled(kNavigationPadding));
+        form->setHorizontalSpacing(scaled(kPagePadding) / 2);
+    }
+    // 下拉選單的清單也是子元件，但在自己的彈出視窗裡，不算 / A combo box's list is a child too, but lives in its own popup window.
+    const auto views = page->findChildren<QAbstractItemView*>();
+    const bool hasList = std::any_of(views.cbegin(), views.cend(), [page](const QAbstractItemView* view) { return page->isAncestorOf(view); });
+    if (qobject_cast<QFormLayout*>(page->layout()) != nullptr && !hasList) {
+        page->layout()->setContentsMargins(0, 0, 0, 0);
+        page->setMaximumWidth(scaled(kFormWidth));
+    }
+}
 
 QString shortcutText(const QList<QKeySequence>& shortcuts) {
     QStringList parts;
@@ -71,25 +101,15 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     }
     auto* splitter = new QSplitter(this);
     splitter->setChildrenCollapsible(false);
+    splitter->setHandleWidth(1);
     splitter->addWidget(createNavigation());
-    auto* content = new QWidget(this);
-    auto* pages = new QVBoxLayout(content);
-    auto* title = new QLabel(content);
-    title->setTextFormat(Qt::PlainText);
-    QFont heading = font();
-    heading.setPixelSize(scaled(18));
-    heading.setBold(true);
-    title->setFont(heading);
-    pages->addWidget(title);
-    pages->addWidget(stack_, 1);
-    connect(list_, &QListWidget::currentRowChanged, title, [this, title](int row) {
-        const QListWidgetItem* item = list_->item(row);
-        title->setText(item != nullptr ? item->data(kPageTitleRole).toString() : QString());
-    });
-    splitter->addWidget(content);
+    splitter->addWidget(createContent());
+    splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);
     splitter->setSizes({scaled(kListWidth), width() - scaled(kListWidth)});
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Apply, this);
+    const int padding = scaled(kButtonsPadding);
+    buttons->setContentsMargins(padding, padding, padding, padding);
     connect(buttons, &QDialogButtonBox::accepted, this, [this] {
         applyAll();
         accept();
@@ -98,19 +118,63 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     connect(buttons->button(QDialogButtonBox::Apply), &QPushButton::clicked, this, &SettingsDialog::applyAll);
     connect(list_, &QListWidget::currentRowChanged, this, &SettingsDialog::showRow);
     auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
     layout->addWidget(splitter, 1);
+    auto* line = new QFrame(this);
+    line->setFrameShape(QFrame::HLine);
+    layout->addWidget(line);
     layout->addWidget(buttons);
+}
+
+QWidget* SettingsDialog::createContent() {
+    auto* content = new QWidget(this);
+    auto* pages = new QVBoxLayout(content);
+    const int padding = scaled(kPagePadding);
+    pages->setContentsMargins(padding, padding, padding, padding / 2);
+    pages->setSpacing(padding / 2);
+    auto* title = new QLabel(content);
+    title->setTextFormat(Qt::PlainText);
+    QFont heading = font();
+    heading.setPixelSize(qRound(uiUnit() * kHeadingScale));
+    heading.setBold(true);
+    title->setFont(heading);
+    // 分類放在標題上方，搜尋跳到某一頁時看得出它在哪裡 / The category sits above the title, so a page reached by searching still
+    // shows where it belongs.
+    auto* category = new QLabel(content);
+    category->setTextFormat(Qt::PlainText);
+    category->setForegroundRole(QPalette::PlaceholderText);
+    auto* titles = new QVBoxLayout;
+    titles->setSpacing(0);
+    titles->addWidget(category);
+    titles->addWidget(title);
+    pages->addLayout(titles);
+    pages->addWidget(stack_, 1);
+    connect(list_, &QListWidget::currentRowChanged, title, [this, title, category](int row) {
+        const QListWidgetItem* item = list_->item(row);
+        title->setText(item != nullptr ? item->data(kPageTitleRole).toString() : QString());
+        category->setText(item != nullptr ? item->data(kCategoryRole).toString() : QString());
+        category->setVisible(!category->text().isEmpty());
+    });
+    return content;
 }
 
 QWidget* SettingsDialog::createNavigation() {
     auto* navigation = new QWidget(this);
+    // 和主視窗的面板同色，一眼就和右邊的內容分開 / In the colour of the main window's panels, so it stands apart from the content.
+    navigation->setAutoFillBackground(true);
+    navigation->setBackgroundRole(QPalette::Base);
+    navigation->setMinimumWidth(scaled(kNavigationMinimum));
     auto* layout = new QVBoxLayout(navigation);
+    const int padding = scaled(kNavigationPadding);
+    layout->setContentsMargins(padding, padding, padding, padding);
+    layout->setSpacing(padding);
     auto* filter = new QLineEdit(navigation);
     filter->setPlaceholderText(tr("Find") + QStringLiteral("   Ctrl+F"));
     filter->setClearButtonEnabled(true);
-    filter->setMinimumHeight(scaled(32));
+    filter->addAction(icon(IconId::Search, IconTone::Muted), QLineEdit::LeadingPosition);
     list_->setFrameShape(QFrame::NoFrame);
-    list_->setSpacing(scaled(3));
+    list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     layout->addWidget(filter);
     layout->addWidget(list_, 1);
     auto* shortcut = new QShortcut(QKeySequence::Find, navigation);
@@ -204,6 +268,7 @@ void SettingsDialog::filterPages(const QString& query) {
 void SettingsDialog::addPage(SettingsPage* page, const QString& category) {
     page->setParent(stack_);
     pages_.append(page);
+    tidyForm(page);
     if (!category.isEmpty() && category != lastCategory_) {
         // 分類標題不能選，只用來分組 / A category heading cannot be selected; it only groups the pages below.
         auto* heading = new QListWidgetItem(category, list_);

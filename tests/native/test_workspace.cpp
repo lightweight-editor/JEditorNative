@@ -22,6 +22,7 @@
 #include <QLineEdit>
 #include <QTabWidget>
 #include <QToolBar>
+#include <QToolButton>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -415,11 +416,14 @@ private slots:
         QVERIFY(panel && shortcuts);
         auto* rail = window.findChild<QToolBar*>("ActivityBar");
         QVERIFY(rail && rail->isVisible());
-        for (QAction* action : rail->actions()) {
-            if (!action->icon().isNull()) {
-                const QImage image = action->icon().pixmap(24).toImage();
+        const auto buttons = rail->findChildren<QToolButton*>();
+        QVERIFY(buttons.size() > 5);
+        for (const QToolButton* button : buttons) {
+            if (button->objectName().startsWith("tool.")) {
+                const QImage image = button->icon().pixmap(24).toImage();
                 QVERIFY(!image.isNull());
                 QCOMPARE(image.pixelColor(0, 0).alpha(), 0);
+                QTRY_VERIFY(!button->toolTip().isEmpty() && !button->accessibleName().isEmpty());
             }
         }
         QVERIFY(!panel->isVisible());

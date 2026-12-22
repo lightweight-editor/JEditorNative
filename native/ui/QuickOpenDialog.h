@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/Icons.h"
+
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -25,6 +27,8 @@ struct QuickItem {
     QString detail;
     QVariant data;
     bool file = false;
+    /// 名稱前面的圖示；檔案依檔名決定 / The icon before the name; files get theirs from the file name.
+    std::optional<IconId> icon;
 };
 
 /// keyAt 只捕捉不可變資料，可在工作執行緒呼叫。itemAt 在 GUI 執行緒只建立可見的結果。
@@ -76,12 +80,15 @@ signals:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
     QLineEdit* queryEditor() const { return input_; }
     QTabBar* tabBar() const { return tabs_; }
     /// 進入下層時保留清單，最後的選擇才關閉 / Descend into a group without closing the picker.
     virtual bool enterGroup(const QVariant&) { return false; }
 
 private:
+    void createLayout(const QString& placeholder);
+    QWidget* createFooter();
     const QuickSource& currentSource() const { return querySource_ ? *querySource_ : source_; }
     void invalidateResults();
     void applyFilter();

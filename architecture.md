@@ -19,7 +19,7 @@ the editor process stays small. Nothing runs or allocates until the user reaches
 | `native/syntax/` | Tree-sitter and highlighting. `DocumentMirror` turns `contentsChange` into real edits; `SyntaxTree` keeps an incremental tree (UTF-16 input); `HighlightQuery` + `TreeSitterHighlighter` colour Python; `RuleHighlighter` colours plugin languages from regex rules; `SyntaxOutline` (definitions, folds), `PythonEndpoints` (HTTP routes), `PythonDiagram` (class diagrams) and `SyntaxSelection` (Extend Selection) walk the tree; `PythonIntentions*` (39 of PyCharm's intentions, surround, unwrap, postfix templates), `PythonEditing`, `PythonClassInfo`, `PythonScopes` and `SyntaxNavigation` are the Python transformations and queries behind Alt+Enter, Generate, breadcrumbs, sticky lines and Move Statement |
 | `native/plugins/` | The built-in language definitions, embedded with `plugins.qrc` |
 | `native/i18n/` | Built-in interface translations (`zh_TW`, `zh_CN`, `ja`) as JSON tables, embedded with `i18n.qrc` |
-| `native/ui/` | Widgets. `CodeEditor` (editing, gutter: line numbers, folds, breakpoints, bookmarks, Git marks, blame) with helpers `FoldingController`, `MultiCursor`, `SnippetController`, `MacroRecorder`, `UsageHighlighter`, `TextActions`; `EditorLsp` (one editor ↔ its server) and `LspManager`; `MainWindow`, split by area into `MainWindow*.cpp` (Navigation, Navigate, Project, ProjectLifecycle, Run, Debug, Code, Edit, Tests, Tools, Refactor, Intentions, View, Extras); `LinterLsp` (ruff beside the primary server), `RefactorIntegration`, `NavigationActions`, `EditorSplit`, `Breadcrumbs`, `StickyLines`, `Minimap`, `InlayHintsController`, `RunGutter`, `WelcomePage`, `NewProjectDialog`, `GitLogPanel`, `CoveragePanel`, `HierarchyPanel`, `BookmarksPanel`, `EndpointsPanel`, `DiagramPanel`, `DockerPanel`, `DeploymentQueue`, `LearnPanel`, `SettingsTransferDialog`; tool windows (`ProjectView`, `CommitPanel`, `StructurePanel`, `RunPanel`, `DebugPanel`, `TerminalPanel`, `TestsPanel`, `TodoPanel`, `PlotsPanel`, `ProblemsPanel`, `SearchPanel`, `LocationsPanel`); `MarkdownPane`; dialogs (`SettingsDialog` with `SettingsPage`s, `RunConfigDialog`, `BreakpointDialog`, `DiffView`, `QuickOpenDialog`); appearance (`Theme`/`ThemeManager`, `AdaptiveStyle`, `UiMetrics`, `AppearanceMenu`) |
+| `native/ui/` | Widgets. `CodeEditor` (editing, gutter: line numbers, folds, breakpoints, bookmarks, Git marks, blame) with helpers `FoldingController`, `MultiCursor`, `SnippetController`, `MacroRecorder`, `UsageHighlighter`, `TextActions`; `EditorLsp` (one editor ↔ its server) and `LspManager`; `MainWindow`, split by area into `MainWindow*.cpp` (Navigation, Navigate, Project, ProjectLifecycle, Run, Debug, Code, Edit, Tests, Tools, Refactor, Intentions, View, Extras); `LinterLsp` (ruff beside the primary server), `RefactorIntegration`, `NavigationActions`, `EditorSplit`, `Breadcrumbs`, `StickyLines`, `Minimap`, `InlayHintsController`, `RunGutter`, `WelcomePage`, `NewProjectDialog`, `GitLogPanel`, `CoveragePanel`, `HierarchyPanel`, `BookmarksPanel`, `EndpointsPanel`, `DiagramPanel`, `DockerPanel`, `DeploymentQueue`, `LearnPanel`, `SettingsTransferDialog`; tool windows (`ProjectView`, `CommitPanel`, `StructurePanel`, `RunPanel`, `DebugPanel`, `TerminalPanel`, `TestsPanel`, `TodoPanel`, `PlotsPanel`, `ProblemsPanel`, `SearchPanel`, `LocationsPanel`); `MarkdownPane`; dialogs (`SettingsDialog` with `SettingsPage`s, `RunConfigDialog`, `BreakpointDialog`, `DiffView`, `QuickOpenDialog`); main window frame (`ToolWindows`, `ToolDock`, `MainMenuBar`, `EmptyEditor`, `TabPageRow`); appearance (`Theme`/`ThemeManager`, `AdaptiveStyle`, `FlatPainter`, `Icons`, `WindowChrome`, `UiMetrics`, `AppearanceMenu`) |
 | `native/app/` | `runApplication()`: UI scale, theme, translations, the window; `main.cpp` is the standalone executable for development and measurement |
 | `native/python/module.cpp` | The `jeditor_native._core` extension module on the stable ABI (3.11+): `run(argv) -> int`, `version() -> str`. Releases the GIL for the event loop |
 | `src/jeditor_native/` | The Python launch layer: DLL folder, `QT_PLUGIN_PATH`, the environment's `Scripts` on `PATH`, then `_core.run`. `cmake --install` puts `_core.pyd`, Qt's DLLs and the `qwindows` and `qmodernwindowsstyle` plugins here |
@@ -401,9 +401,23 @@ drains a bounded input queue so a child waiting on output cannot block typing or
 sessions have their own generation and are joined at application exit. The child receives its own
 pseudoconsole handles even when the launcher redirects its standard streams.
 
-**Appearance.** Feather is the default theme for new profiles. The activity bar reuses menu and dock actions. `ThemeManager` owns the UI theme, the editor colour scheme, the widget style wrapped
-in `AdaptiveStyle` (icon, toolbar, tab, indicator and scroll bar sizes derived from the UI font) and
-the fonts; widgets read colours at paint time or refresh on `themeChanged` / `editorFontChanged`.
+**Appearance.** Feather is the default theme for new profiles. `ThemeManager` owns the UI theme, the editor colour
+scheme, the widget style wrapped in `AdaptiveStyle` (sizes derived from the UI font) and the fonts; widgets read
+colours at paint time or refresh on `themeChanged` / `editorFontChanged`. A theme gives six base colours;
+`core/UiTones` derives every other tone (borders, hover, controls, status colours) with a checked contrast, so plugin
+themes get the whole look. Over Fusion, `AdaptiveStyle` hands painting to `FlatPainter` / `FlatControls`; other base
+styles keep their own painting. `Icons` is the only source of interface icons: line paths in `IconPaths` on a 24×24
+grid, drawn at run time in a theme tone, so no image files ship. File icons come from `core/FileKinds`.
+
+**Main window layout.** One header row (the `RunToolbar` tool bar) holds ☰, the project and branch widgets, the run controls, search and
+settings. `MainMenuBar` folds to zero height, stays visible so its shortcuts and mnemonics work, and opens over the
+header; it takes its own row by setting and on the welcome screen. `ToolWindows` owns both icon stripes and the two
+shared areas (`ToolsDock` at the bottom, `SideToolsDock` on the right). A tool window is added with `addPanel(id, …)`
+or `addDock(id, …)` and tied to its menu action with `link(id, …)`, which also opens one that is created on first
+use. Ids, their fixed order, default side and pinning are in `core/ToolWindowLayout`; only differences from the
+defaults are saved, under `window/toolWindows`. A page lifted into an editor tab stays owned by its id and returns with
+`takeBack`. `ToolDock` and `IslandFrame` paint the rounded panels. `TabPageRow` puts the find bar between a tab row
+and its pages and follows the active split group.
 
 **Plugin discovery.** After QApplication starts, a worker builds the registries, translated labels and
 appearance catalogue before the first document opens. Marketplace refreshes validate a staged clone.
@@ -604,6 +618,9 @@ The PyCharm comparison these features follow is in `docs/pycharm-feature-map.md`
 - Colour schemes: `.icls` or JSON in the user `colors` folder (`docs/color-schemes.md`).
 - Shortcuts: `keymap/<Action>` settings, edited on the Keymap settings page.
 - Settings: implement a `SettingsPage` and add it in `MainWindow::showSettings`.
+- Tool windows: add the id, side and pinning to `core/ToolWindowLayout`, its icon in `ToolWindows`, then call
+  `addPanel` and `link`.
+- Icons: append to `IconId` and add the matching path in `IconPaths.cpp`; the two lists share one order.
 
 ## 6. Cross-project contracts
 

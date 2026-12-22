@@ -445,7 +445,7 @@ private slots:
         auto* tree = panel.findChild<QTreeWidget*>();
         QTRY_COMPARE(tree->topLevelItemCount(), 1);
         editor.setPlainText("changed needle");
-        auto* button = panel.findChild<QToolButton*>();
+        auto* button = panel.findChild<QToolButton*>("replaceAllInFiles");
         QVERIFY(button);
         button->click();
         auto* question = panel.findChild<QMessageBox*>();

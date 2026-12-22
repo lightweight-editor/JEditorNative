@@ -48,6 +48,7 @@ signals:
 
 private:
     QWidget* createNavigation();
+    QWidget* createContent();
     void applyAll();
     void showRow(int row);
     static QString pageText(const QWidget* page);

@@ -3,6 +3,7 @@
 #include "core/BackgroundTasks.h"
 #include "core/PluginFiles.h"
 #include "core/Settings.h"
+#include "core/UiTones.h"
 
 #include <QApplication>
 #include <QFutureWatcher>
@@ -31,11 +32,6 @@ constexpr int kDefaultEditorPointSize = 13;
 constexpr int kDefaultUiPointSize = 11;
 constexpr int kMinimumPointSize = 6;
 constexpr int kMaximumPointSize = 72;
-// Feather 主題的按鈕與立體邊框色，由主題底色推不出來 / Feather's button and bevel colours, not derivable from its base colours.
-constexpr quint32 kFeatherButton = 0x223247;
-constexpr quint32 kFeatherMid = 0x35485f;
-constexpr quint32 kFeatherLight = 0x435a72;
-constexpr quint32 kFeatherDark = 0x0c131d;
 
 QColor rgb(quint32 value) {
     return QColor::fromRgb(static_cast<QRgb>(value));
@@ -54,6 +50,23 @@ QColor schemeColor(const ColorScheme& scheme, SchemeColor which) {
 // 兩色的中間色，用於交錯列底色 / The colour halfway between two, for alternating rows.
 QColor halfway(const QColor& first, const QColor& second) {
     return QColor((first.red() + second.red()) / 2, (first.green() + second.green()) / 2, (first.blue() + second.blue()) / 2);
+}
+
+void applyTones(Theme& theme, const UiTones& tones) {
+    theme.border = rgb(tones.border);
+    theme.outline = rgb(tones.outline);
+    theme.hover = rgb(tones.hover);
+    theme.pressed = rgb(tones.pressed);
+    theme.raised = rgb(tones.raised);
+    theme.control = rgb(tones.control);
+    theme.controlHover = rgb(tones.controlHover);
+    theme.accentText = rgb(tones.accentText);
+    theme.selectionText = rgb(tones.selectionText);
+    theme.link = rgb(tones.link);
+    theme.success = rgb(tones.success);
+    theme.warning = rgb(tones.warning);
+    theme.error = rgb(tones.error);
+    theme.info = rgb(tones.info);
 }
 
 QFont defaultEditorFont() {
@@ -183,6 +196,7 @@ void ThemeManager::rebuild() {
     theme.mutedForeground = rgb(ui.muted);
     theme.accent = rgb(ui.accent);
     theme.uiSelection = rgb(ui.selection);
+    applyTones(theme, uiTones(ui));
     theme.editorDark = scheme.dark;
     theme.editorBackground = schemeColor(scheme, SchemeColor::EditorBackground);
     theme.editorForeground = schemeColor(scheme, SchemeColor::EditorForeground);
@@ -419,25 +433,25 @@ void applyApplicationTheme(QApplication& app, const Theme& theme) {
     palette.setColor(QPalette::Base, theme.panelBackground);
     palette.setColor(QPalette::AlternateBase, alternate);
     palette.setColor(QPalette::Text, theme.foreground);
-    palette.setColor(QPalette::Button, theme.windowBackground);
+    palette.setColor(QPalette::Button, theme.control);
     palette.setColor(QPalette::ButtonText, theme.foreground);
     palette.setColor(QPalette::BrightText, theme.dark ? QColor(Qt::white) : QColor(Qt::black));
     palette.setColor(QPalette::Highlight, theme.uiSelection);
-    palette.setColor(QPalette::HighlightedText, theme.foreground);
-    palette.setColor(QPalette::ToolTipBase, theme.panelBackground);
+    palette.setColor(QPalette::HighlightedText, theme.selectionText);
+    // 立體邊框用的角色也換成平面的色調，底下的 Fusion 與 Windows 樣式才不會畫出突兀的線
+    // The bevel roles take flat tones too, so the underlying Fusion or Windows style draws no stray lines.
+    palette.setColor(QPalette::Mid, theme.border);
+    palette.setColor(QPalette::Midlight, theme.controlHover);
+    palette.setColor(QPalette::Light, theme.outline);
+    palette.setColor(QPalette::Dark, theme.border);
+    palette.setColor(QPalette::ToolTipBase, theme.raised);
     palette.setColor(QPalette::ToolTipText, theme.foreground);
     palette.setColor(QPalette::PlaceholderText, theme.mutedForeground);
-    palette.setColor(QPalette::Link, theme.accent);
+    palette.setColor(QPalette::Link, theme.link);
     palette.setColor(QPalette::Accent, theme.accent);
     palette.setColor(QPalette::Disabled, QPalette::Text, theme.mutedForeground);
     palette.setColor(QPalette::Disabled, QPalette::WindowText, theme.mutedForeground);
     palette.setColor(QPalette::Disabled, QPalette::ButtonText, theme.mutedForeground);
-    if (theme.accent == rgb(ThemeManager::kFeatherAccent)) {
-        palette.setColor(QPalette::Button, rgb(kFeatherButton));
-        palette.setColor(QPalette::Mid, rgb(kFeatherMid));
-        palette.setColor(QPalette::Light, rgb(kFeatherLight));
-        palette.setColor(QPalette::Dark, rgb(kFeatherDark));
-    }
     app.setPalette(palette);
 }
 

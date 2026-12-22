@@ -6,6 +6,7 @@
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/DebugPanel.h"
+#include "ui/Icons.h"
 #include "ui/InlineDebugValuesController.h"
 #include "ui/MainWindow.h"
 #include "ui/UiMetrics.h"
@@ -197,6 +198,13 @@ void MainWindow::createDebugActions(QMenu* runMenu) {
     stopDebugAction_->setToolTip(tr("Stop debugging (Ctrl+F2)"));
     connect(stopDebugAction_, &QAction::triggered, debugSession_, &DebugSession::stop);
     pausedActions_ = {resume, stepOver, stepInto, stepOut, runToCursor, evaluate};
+    resume->setIcon(icon(IconId::Resume, IconTone::Success));
+    pauseAction_->setIcon(icon(IconId::Pause));
+    stepOver->setIcon(icon(IconId::StepOver));
+    stepInto->setIcon(icon(IconId::StepInto));
+    stepOut->setIcon(icon(IconId::StepOut));
+    runToCursor->setIcon(icon(IconId::Locate));
+    stopDebugAction_->setIcon(icon(IconId::Stop, IconTone::Error));
     for (QAction* action : {resume, pauseAction_, stepOver, stepInto, stepOut, runToCursor, stopDebugAction_}) {
         if (!action->shortcut().isEmpty()) {
             action->setToolTip(QStringLiteral("%1 (%2)").arg(action->text(), action->shortcut().toString(QKeySequence::NativeText)));

@@ -4,6 +4,7 @@
 #include "core/Settings.h"
 #include "core/WorkerPools.h"
 #include "ui/ChangeTreeModel.h"
+#include "ui/IconButton.h"
 #include "ui/UiMetrics.h"
 
 #include <QCheckBox>
@@ -135,6 +136,7 @@ QWidget* CommitPanel::buildListBar() {
 
     listActions_ = new QToolButton(bar);
     listActions_->setText(tr("Lists"));
+    showIconOnly(listActions_, IconId::More);
     listActions_->setPopupMode(QToolButton::InstantPopup);
     auto* menu = new QMenu(listActions_);
     listActions_->setMenu(menu);
@@ -181,6 +183,7 @@ QWidget* CommitPanel::buildListBar() {
 void CommitPanel::buildOptions() {
     options_->setText(tr("Options"));
     options_->setToolTip(tr("Show Commit Options (Ctrl+O)"));
+    showIconOnly(options_, IconId::Settings);
     options_->setObjectName("commitOptions");
     options_->setPopupMode(QToolButton::InstantPopup);
     auto* menu = new QMenu(options_);

@@ -254,7 +254,7 @@ void NavigationActions::switchHeaderSource() {
 }
 
 void NavigationActions::searchEverywhere() {
-    auto* dialog = new QuickOpenDialog(window_, tr("Search everywhere (Tab switches between All, Classes, Files, Symbols, Actions)"));
+    auto* dialog = new QuickOpenDialog(window_, tr("Search files, symbols and actions"));
     dialog->setTabs({tr("All"), tr("Classes"), tr("Files"), tr("Symbols"), tr("Actions")});
     connect(dialog, &QuickOpenDialog::tabChanged, this, [this, dialog] { fillSearchEverywhere(dialog); });
     if (FileIndex* index = hooks_.fileIndex()) {
@@ -302,7 +302,7 @@ void NavigationActions::fillSearchEverywhere(QuickOpenDialog* dialog) {
         for (QAction* action : hooks_.menuActions()) {
             const QString shortcut = action->shortcut().toString(QKeySequence::NativeText);
             actions.append({action->text().section(u'\t', 0, 0).remove(u'&'), shortcut,
-                            QVariantList{kKindAction, QVariant::fromValue(QPointer<QAction>(action))}});
+                            QVariantList{kKindAction, QVariant::fromValue(QPointer<QAction>(action))}, false, IconId::ChevronRight});
         }
     }
     // 不複製整份索引，也不在背景存取 QAction。只為可見的檔案組出絕對路徑。
@@ -339,7 +339,8 @@ void NavigationActions::fillSearchEverywhere(QuickOpenDialog* dialog) {
             const auto& symbol = symbols.at(offset);
             const QString detail = (symbol.container.isEmpty() ? QString() : symbol.container + QStringLiteral("  "))
                                    + pathFromRoot(root, symbol.path);
-            return {symbol.name, detail, QVariantList{kKindSymbol, symbol.path, symbol.line, symbol.column}};
+            return {symbol.name, detail, QVariantList{kKindSymbol, symbol.path, symbol.line, symbol.column}, false,
+                    isClassLikeKind(symbol.kind) ? IconId::Structure : IconId::Braces};
         }
         return actions.at(offset - symbols.size());
     };

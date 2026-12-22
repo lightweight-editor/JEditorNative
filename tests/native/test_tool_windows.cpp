@@ -1,0 +1,268 @@
+#include "core/Settings.h"
+#include "ui/ActionRow.h"
+#include "ui/CodeEditor.h"
+#include "ui/EmptyHint.h"
+#include "ui/FindBar.h"
+#include "ui/MainMenuBar.h"
+#include "ui/MainWindow.h"
+#include "ui/TabPageRow.h"
+#include "ui/ToolDock.h"
+#include "ui/ToolWindows.h"
+
+#include <QDir>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QStackedWidget>
+#include <QStatusBar>
+#include <QTabWidget>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QToolBar>
+
+/// 圖示列、共用區、收合的主選單與編輯器上方的尋找列 / The stripes, the shared areas, the folding menu and the find bar
+/// above the editor.
+class TestToolWindows : public QObject {
+    Q_OBJECT
+
+private slots:
+    void initTestCase() {
+        QVERIFY(config_.isValid());
+        qputenv("JEDITOR_CONFIG_DIR", config_.path().toUtf8());
+    }
+
+    void init() { je::openSettings()->clear(); }
+
+    // 開啟專案會變更程序工作目錄；離開它，暫存專案才能刪除 / Opening a project changes the working directory; leaving it lets the
+    // temporary project be removed.
+    void cleanup() { QDir::setCurrent(QDir::rootPath()); }
+
+    void aButtonOpensAndClosesItsToolWindow() {
+        QMainWindow window;
+        je::ToolWindows tools(&window);
+        auto* log = new QLabel("log");
+        auto* run = new QLabel("run");
+        tools.addPanel("log", log, "Log");
+        tools.addPanel("run", run, "Run");
+        window.show();
+        auto* button = window.findChild<QToolButton*>("tool.run");
+        QVERIFY(button);
+        button->click();
+        QVERIFY(tools.isShowing(run));
+        QVERIFY(!tools.isShowing(log));
+        QTRY_VERIFY(button->isChecked());
+        QCOMPARE(tools.currentPanel(), run);
+        button->click();
+        QVERIFY(!tools.isShowing(run));
+        QTRY_VERIFY(!button->isChecked());
+    }
+
+    void onlyPinnedOrOpenToolWindowsHaveAButton() {
+        QMainWindow window;
+        je::ToolWindows tools(&window);
+        auto* log = new QLabel("log");
+        tools.addPanel("log", log, "Log");
+        tools.addPanel("run", new QLabel("run"), "Run");
+        window.show();
+        QTRY_VERIFY(window.findChild<QToolButton*>("tool.run")->isVisible());
+        QTRY_VERIFY(!window.findChild<QToolButton*>("tool.log")->isVisible());
+        tools.reveal(log);
+        QTRY_VERIFY(window.findChild<QToolButton*>("tool.log")->isVisible());
+        tools.conceal(log);
+        QTRY_VERIFY(!window.findChild<QToolButton*>("tool.log")->isVisible());
+    }
+
+    void theMenuActionOpensAToolWindowThatDoesNotExistYet() {
+        QMainWindow window;
+        je::ToolWindows tools(&window);
+        QPointer<QLabel> panel;
+        QAction open("Show &Notifications", &window);
+        open.setShortcut(QKeySequence("Ctrl+9"));
+        connect(&open, &QAction::triggered, &window, [&] {
+            if (panel == nullptr) {
+                panel = new QLabel("notifications");
+                tools.addPanel("notifications", panel, "Notifications");
+            }
+            tools.reveal(panel);
+        });
+        tools.link("notifications", &open);
+        window.show();
+        auto* button = window.findChild<QToolButton*>("tool.notifications");
+        QTRY_VERIFY(button->toolTip().startsWith("Show Notifications") && button->toolTip().contains("9"));
+        button->click();
+        QVERIFY(panel != nullptr && tools.isShowing(panel));
+        // 通知預設在右側 / Notifications start on the right.
+        QCOMPARE(tools.homeOf(panel), tools.tabs(je::ToolSide::Right));
+    }
+
+    void bothSidesCanBeOpenAndAPageCanLeaveAndReturn() {
+        QMainWindow window;
+        je::ToolWindows tools(&window);
+        auto* run = new QLabel("run");
+        auto* chat = new QLabel("chat");
+        tools.addPanel("run", run, "Run");
+        tools.addPanel("assistant", chat, "AI Assistant");
+        window.show();
+        QVERIFY(tools.reveal(run) && tools.reveal(chat));
+        QVERIFY(tools.isShowing(run) && tools.isShowing(chat));
+        QTabWidget editor;
+        editor.addTab(run, "Run");
+        QVERIFY(tools.owns(run));
+        QVERIFY(!tools.reveal(run));
+        // 空掉的共用區不留在畫面上 / The emptied area does not stay on screen.
+        QVERIFY(tools.dock(je::ToolSide::Bottom)->isHidden());
+        tools.takeBack(run);
+        QVERIFY(tools.reveal(run));
+    }
+
+    void aWidePageDoesNotStretchTheWindow() {
+        QMainWindow window;
+        window.setCentralWidget(new QWidget);
+        je::ToolWindows tools(&window);
+        auto* wide = new QLabel("wide");
+        wide->setMinimumWidth(3000);
+        tools.addPanel("assistant", wide, "AI Assistant");
+        window.resize(1000, 600);
+        window.show();
+        tools.reveal(wide);
+        QCoreApplication::processEvents();
+        QCOMPARE(window.width(), 1000);
+        QVERIFY(tools.dock(je::ToolSide::Right)->width() < 600);
+    }
+
+    void nothingFloatsOverTheWindowsCorner() {
+        je::MainWindow window;
+        window.startWith(QString());
+        window.show();
+        // 還沒加進任何版面的面板會浮在 (0, 0) / A panel that joined no layout yet would float at (0, 0).
+        for (const QWidget* child : window.findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
+            const bool placed = child == window.menuBar() || child == window.centralWidget() || child == window.statusBar()
+                                || qobject_cast<const QToolBar*>(child) != nullptr || qobject_cast<const QDockWidget*>(child) != nullptr;
+            const bool inside = window.rect().intersects(child->geometry());
+            QVERIFY2(placed || child->isHidden() || child->isWindow() || !inside, child->metaObject()->className());
+        }
+    }
+
+    void aLayoutSavedBeforeTheStripesStillShowsThem() {
+        {
+            // 舊版的工具列與停駐窗，名稱相同但沒有右側圖示列 / The older version's bars and docks: the same names, but no right-hand
+            // stripe.
+            QMainWindow old;
+            auto* run = new QToolBar(&old);
+            run->setObjectName("RunToolbar");
+            old.addToolBar(Qt::TopToolBarArea, run);
+            auto* activity = new QToolBar(&old);
+            activity->setObjectName("ActivityBar");
+            old.addToolBar(Qt::LeftToolBarArea, activity);
+            for (const char* name : {"ProjectDock", "ToolsDock"}) {
+                auto* dock = new QDockWidget(&old);
+                dock->setObjectName(name);
+                old.addDockWidget(name == QByteArray("ProjectDock") ? Qt::LeftDockWidgetArea : Qt::BottomDockWidgetArea, dock);
+            }
+            old.resize(1200, 800);
+            old.show();
+            je::openSettings()->setValue(je::settings_keys::kWindowState, old.saveState());
+        }
+        je::MainWindow window;
+        window.startWith(project_.path());
+        window.resize(1200, 800);
+        window.show();
+        auto* right = window.findChild<QToolBar*>("RightActivityBar");
+        QTRY_VERIFY(right->isVisible());
+        QCOMPARE(window.toolBarArea(right), Qt::RightToolBarArea);
+        QTRY_COMPARE(right->geometry().right(), window.width() - 1);
+        QVERIFY(window.findChild<QToolBar*>("RunToolbar")->isVisible());
+        QVERIFY(window.findChild<QToolBar*>("ActivityBar")->isVisible());
+    }
+
+    void theMainMenuFoldsIntoTheHeader() {
+        je::MainWindow window;
+        window.startWith(project_.path());
+        window.show();
+        auto* menu = qobject_cast<je::MainMenuBar*>(window.menuBar());
+        QVERIFY(menu && menu->isFolded());
+        QVERIFY(menu->isVisible());
+        QCOMPARE(menu->height(), 0);
+        menu->openFirstMenu();
+        QVERIFY(menu->height() > 0);
+        QTRY_VERIFY(QApplication::activePopupWidget());
+        QApplication::activePopupWidget()->close();
+        menu->clearFocus();
+        QTRY_COMPARE(menu->height(), 0);
+        je::MainMenuBar::setSeparateRow(true);
+        QVERIFY(!menu->isFolded());
+        QTRY_VERIFY(menu->height() > 0);
+        je::MainMenuBar::setSeparateRow(false);
+        QTRY_COMPARE(menu->height(), 0);
+    }
+
+    void theWelcomeScreenKeepsTheMenuInReach() {
+        je::MainWindow window;
+        window.startWith(QString());
+        window.show();
+        auto* menu = qobject_cast<je::MainMenuBar*>(window.menuBar());
+        QVERIFY(!window.findChild<QToolBar*>("RunToolbar")->isVisible());
+        QVERIFY(!menu->isFolded());
+        QTRY_VERIFY(menu->height() > 0);
+        window.openProject(project_.path());
+        QTRY_VERIFY(menu->isFolded());
+    }
+
+    void theFindBarSitsBetweenTheTabsAndThePage() {
+        QTabWidget tabs;
+        auto* editor = new je::CodeEditor(&tabs);
+        editor->setPlainText("one two one\n");
+        tabs.addTab(editor, "a");
+        je::FindBar bar(&tabs);
+        tabs.resize(700, 400);
+        tabs.show();
+        auto* pages = tabs.findChild<QStackedWidget*>();
+        const int before = pages->y();
+        bar.setEditor(editor);
+        bar.showBar(false);
+        QTRY_VERIFY(pages->y() > before);
+        QCOMPARE(bar.y(), before);
+        QCOMPARE(bar.geometry().bottom() + 1, pages->y());
+        tabs.resize(500, 300);
+        QTRY_COMPARE(bar.width(), pages->width());
+        QCOMPARE(bar.geometry().bottom() + 1, pages->y());
+        // 顯示目前是第幾個 / It tells which match is selected.
+        bar.findChild<QLineEdit*>("findText")->setText("one");
+        bar.findNext(false);
+        auto* count = bar.findChild<QLabel*>("findCount");
+        QTRY_VERIFY(count->text().endsWith("/ 2"));
+        bar.hide();
+        QTRY_COMPARE(pages->y(), before);
+    }
+
+    void anEmptyListExplainsItself() {
+        QListWidget list;
+        auto* hint = je::EmptyHint::over(&list, "Nothing yet");
+        list.resize(300, 200);
+        list.show();
+        QTRY_VERIFY(hint->isVisible());
+        QCOMPARE(hint->size(), list.viewport()->size());
+        list.addItem("one");
+        QVERIFY(!hint->isVisible());
+        // 清空後立刻填回不會閃出提示 / Clearing and refilling at once never flashes the hint.
+        list.clear();
+        QVERIFY(!hint->isVisible());
+        list.addItem("two");
+        QTest::qWait(250);
+        QVERIFY(!hint->isVisible());
+        QTabWidget tabs;
+        auto* tabHint = je::EmptyHint::over(&tabs, "No tabs");
+        tabs.show();
+        QTRY_VERIFY(tabHint->isVisible());
+        tabs.addTab(new QLabel("page"), "page");
+        QVERIFY(!tabHint->isVisible());
+    }
+
+private:
+    QTemporaryDir config_;
+    QTemporaryDir project_;
+};
+
+QTEST_MAIN(TestToolWindows)
+#include "test_tool_windows.moc"

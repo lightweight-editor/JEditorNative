@@ -11,8 +11,10 @@
 #include "ui/EditorLsp.h"
 #include "ui/FoldingController.h"
 #include "ui/HierarchyPanel.h"
+#include "ui/MainMenuBar.h"
 #include "ui/MarkdownPane.h"
 #include "ui/MultiCursor.h"
+#include "ui/ToolDock.h"
 #include "ui/UsagePanel.h"
 
 #include <QApplication>
@@ -55,10 +57,13 @@ NavigationActions::NavigationActions(QMainWindow* window, Hooks hooks)
     qApp->installEventFilter(this);
 
     hierarchy_ = new HierarchyPanel(window_);
+    // 第一次使用才加進工具視窗；在那之前藏起來，否則會跟著視窗顯示在左上角
+    // It joins the tool windows on first use. Hidden until then, or it would show in the window's corner.
+    hierarchy_->hide();
     connect(hierarchy_, &HierarchyPanel::locationActivated, this,
             [this](const QString& path, int line, int column) { hooks_.openLocation(path, {line, column}); });
     bookmarksPanel_ = new BookmarksPanel(window_);
-    bookmarksDock_ = new QDockWidget(tr("Bookmarks"), window_);
+    bookmarksDock_ = new ToolDock(tr("Bookmarks"), window_);
     bookmarksDock_->setObjectName("BookmarksDock");
     bookmarksDock_->setWidget(bookmarksPanel_);
     window_->addDockWidget(Qt::LeftDockWidgetArea, bookmarksDock_);
@@ -234,6 +239,10 @@ void NavigationActions::addViewMenuActions(QMenu* view) {
         // Qt 要為彈出選單選螢幕，等主視窗可見才開啟。
         // Qt needs the parent window's screen to position a popup.
         if (!bar->isVisible() || !window_->windowHandle()) {
+            return;
+        }
+        if (auto* menu = qobject_cast<MainMenuBar*>(bar)) {
+            menu->openFirstMenu();
             return;
         }
         bar->setFocus(Qt::ShortcutFocusReason);

@@ -7,6 +7,7 @@
 
 #include "ui/NotificationCenter.h"
 #include "ui/NotificationsPanel.h"
+#include "ui/ToolWindows.h"
 
 #include <QAction>
 #include <QDockWidget>
@@ -25,6 +26,7 @@ void MainWindow::createNotifications() {
 void MainWindow::addNotificationActions(QMenu* view) {
     QAction* action = addAction(view, tr("Notifications"), QKeySequence(), [this] { toggleNotifications(); });
     action->setObjectName(QStringLiteral("showNotifications"));
+    toolWindows_->link(QStringLiteral("notifications"), action);
 }
 
 void MainWindow::addNotificationBell() {
@@ -37,10 +39,10 @@ void MainWindow::toggleNotifications() {
     auto* panel = findChild<NotificationsPanel*>();
     if (panel == nullptr) {
         panel = new NotificationsPanel(NotificationCenter::of(this), bottomTabs_);
-        bottomTabs_->addTab(panel, tr("Notifications"));
+        toolWindows_->addPanel(QStringLiteral("notifications"), panel, tr("Notifications"));
     }
-    if (bottomDock_->isVisible() && bottomTabs_->currentWidget() == panel) {
-        bottomDock_->hide();
+    if (toolWindows_->isShowing(panel)) {
+        toolWindows_->conceal(panel);
         return;
     }
     showBottomPanel(panel);

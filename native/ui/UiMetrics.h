@@ -31,4 +31,12 @@ inline QMargins toolBarMargins() {
     return {scaled(kHorizontal), scaled(kVertical), scaled(kHorizontal), scaled(kVertical)};
 }
 
+/// 按鈕列裡元件之間的距離。面板的外層版面間距是 0，內層不自己設就會跟著變成 0，全部黏在一起。
+/// The gap between the items of a button row. A panel's outer layout has no spacing, and an inner one that sets none
+/// inherits that, leaving everything stuck together.
+inline int toolBarSpacing() {
+    constexpr int kSpacing = 4;
+    return scaled(kSpacing);
+}
+
 }  // namespace je

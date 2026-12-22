@@ -446,6 +446,18 @@ add_library(jeditor_ui STATIC
     ui/InspectionActions.cpp
     ui/MainWindowRefactor.cpp
     ui/AdaptiveStyle.cpp
+    ui/ActionRow.cpp
+    ui/EmptyEditor.cpp
+    ui/EmptyHint.cpp
+    ui/FlatPainter.cpp
+    ui/MainMenuBar.cpp
+    ui/TabPageRow.cpp
+    ui/ToolDock.cpp
+    ui/ToolWindows.cpp
+    ui/FlatControls.cpp
+    ui/IconPaths.cpp
+    ui/Icons.cpp
+    ui/WindowChrome.cpp
     ui/InterpreterPage.cpp
     i18n/i18n.qrc
     ui/ProjectView.cpp
@@ -459,7 +471,8 @@ add_library(jeditor_ui STATIC
 target_link_libraries(jeditor_ui PUBLIC jeditor_syntax Qt6::Widgets)
 if(WIN32)
     # SetCurrentProcessExplicitAppUserModelID：工作列圖示 / The taskbar identity.
-    target_link_libraries(jeditor_ui PRIVATE shell32)
+    # dwmapi：標題列顏色與選單圓角 / dwmapi: title bar colours and rounded menus.
+    target_link_libraries(jeditor_ui PRIVATE shell32 dwmapi)
 else()
     # 找模組所在資料夾用 dladdr；glibc 2.34 以前在 libdl / moduleDirectory uses dladdr, in libdl before glibc 2.34.
     target_link_libraries(jeditor_ui PRIVATE ${CMAKE_DL_LIBS})

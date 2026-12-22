@@ -1,6 +1,8 @@
 #include "ui/NotificationsPanel.h"
 
 #include "core/Notifications.h"
+#include "ui/IconButton.h"
+#include "ui/Icons.h"
 #include "ui/NotificationCenter.h"
 #include "ui/Theme.h"
 #include "ui/UiMetrics.h"
@@ -27,21 +29,10 @@ namespace {
 
 constexpr char kActionScheme[] = "notification-action";
 constexpr char kIconScheme[] = "notification-icon";
-/// 鈴鐺各部位在單位方格裡的位置 / The bell's parts inside a unit square.
-constexpr qreal kBellLeft = 0.28;
-constexpr qreal kBellRight = 0.72;
-constexpr qreal kBellRimLeft = 0.16;
-constexpr qreal kBellRimRight = 0.84;
-constexpr qreal kBellTop = 0.16;
-constexpr qreal kBellShoulder = 0.42;
-constexpr qreal kBellWaist = 0.62;
-constexpr qreal kBellRim = 0.74;
-constexpr qreal kClapperY = 0.84;
-constexpr qreal kClapperRadius = 0.08;
-constexpr qreal kStrokeWidth = 0.08;
-constexpr qreal kBadgeX = 0.8;
+// 未讀圓點的位置與半徑，相對於圖示邊長 / The place and radius of the unread dot, relative to the icon side.
+constexpr qreal kBadgeX = 0.78;
 constexpr qreal kBadgeY = 0.24;
-constexpr qreal kBadgeRadius = 0.17;
+constexpr qreal kBadgeRadius = 0.16;
 
 QUrl iconUrl(NotificationType type) {
     return QUrl(QStringLiteral("%1:%2").arg(QLatin1StringView(kIconScheme)).arg(static_cast<int>(type)));
@@ -51,37 +42,22 @@ QString paragraphs(const QString& text) {
     return text.toHtmlEscaped().replace(u'\n', QStringLiteral("<br>"));
 }
 
-QPainterPath bellPath(qreal size) {
-    QPainterPath path;
-    const qreal middle = 0.5;
-    path.moveTo(kBellRimLeft * size, kBellRim * size);
-    path.lineTo(kBellLeft * size, kBellWaist * size);
-    path.lineTo(kBellLeft * size, kBellShoulder * size);
-    path.cubicTo(kBellLeft * size, kBellTop * size, kBellRight * size, kBellTop * size, kBellRight * size, kBellShoulder * size);
-    path.lineTo(kBellRight * size, kBellWaist * size);
-    path.lineTo(kBellRimRight * size, kBellRim * size);
-    path.closeSubpath();
-    path.addEllipse(QPointF(middle * size, kClapperY * size), kClapperRadius * size, kClapperRadius * size);
-    return path;
-}
-
-/// 用調色盤的顏色畫鈴鐺，有未讀時加上強調色的圓點 / The bell in the palette's colours, with an accent dot when unread.
-QIcon bellIcon(const QPalette& palette, bool unread) {
+/// 有未讀時在鈴鐺上加一個強調色的圓點 / The bell, with an accent dot while something is unread.
+QIcon bellIcon(bool unread) {
+    if (!unread) {
+        return icon(IconId::Bell);
+    }
     const int size = uiUnit();
     const qreal ratio = qApp->devicePixelRatio();
     QPixmap pixmap(QSize(size, size) * ratio);
     pixmap.setDevicePixelRatio(ratio);
     pixmap.fill(Qt::transparent);
     QPainter painter(&pixmap);
+    paintIcon(&painter, IconId::Bell, QRectF(0, 0, size, size), toneColor(IconTone::Normal));
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.setPen(QPen(palette.color(QPalette::ButtonText), kStrokeWidth * size, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    painter.setBrush(Qt::NoBrush);
-    painter.drawPath(bellPath(size));
-    if (unread) {
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(palette.color(QPalette::Accent));
-        painter.drawEllipse(QPointF(kBadgeX * size, kBadgeY * size), kBadgeRadius * size, kBadgeRadius * size);
-    }
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(toneColor(IconTone::Accent));
+    painter.drawEllipse(QPointF(kBadgeX * size, kBadgeY * size), kBadgeRadius * size, kBadgeRadius * size);
     painter.end();
     return QIcon(pixmap);
 }
@@ -93,12 +69,13 @@ NotificationsPanel::NotificationsPanel(NotificationCenter* center, QWidget* pare
     setObjectName(QStringLiteral("NotificationsPanel"));
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(toolBarMargins());
+    bar->setSpacing(toolBarSpacing());
     auto* markRead = new QToolButton(this);
     markRead->setText(tr("Mark All as Read"));
-    markRead->setAutoRaise(true);
+    showIconOnly(markRead, IconId::Check);
     auto* clear = new QToolButton(this);
     clear->setText(tr("Clear All"));
-    clear->setAutoRaise(true);
+    showIconOnly(clear, IconId::Trash);
     bar->addWidget(markRead);
     bar->addWidget(clear);
     bar->addStretch(1);
@@ -170,7 +147,7 @@ void NotificationsPanel::render() {
     // so layout does not wait for them.
     QTextDocument* document = view_->document();
     for (const auto type : {NotificationType::Information, NotificationType::Warning, NotificationType::Error}) {
-        document->addResource(QTextDocument::ImageResource, iconUrl(type), notificationIcon(type, style()).pixmap(uiUnit()));
+        document->addResource(QTextDocument::ImageResource, iconUrl(type), notificationIcon(type).pixmap(uiUnit()));
     }
 }
 
@@ -233,7 +210,7 @@ NotificationBell::NotificationBell(NotificationCenter* center, QWidget* parent) 
 
 void NotificationBell::refresh() {
     const int unread = center_ != nullptr ? center_->unreadCount() : 0;
-    setIcon(bellIcon(palette(), unread > 0));
+    setIcon(bellIcon(unread > 0));
     setText(unread > 0 ? QString::number(unread) : QString());
     const QString tip = unread > 0 ? tr("Notifications: %1 unread").arg(unread) : tr("Notifications");
     setToolTip(tip);

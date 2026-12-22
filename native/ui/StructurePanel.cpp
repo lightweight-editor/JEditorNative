@@ -1,10 +1,12 @@
 #include "ui/StructurePanel.h"
+#include "ui/EmptyHint.h"
 #include "ui/ItemViewKeys.h"
 
 #include "syntax/DocumentMirror.h"
 #include "syntax/SyntaxTree.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditorLsp.h"
+#include "ui/Icons.h"
 #include "ui/UiMetrics.h"
 
 #include <QAbstractItemModel>
@@ -14,7 +16,6 @@
 #include <QIcon>
 #include <QPainter>
 #include <QPixmap>
-#include <QStyle>
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeView>
@@ -151,23 +152,25 @@ StructurePanel::StructurePanel(QWidget* parent)
     : QWidget(parent), tree_(new QTreeView(this)), model_(new StructureModel(this)), followButton_(new QToolButton(this)),
       timer_(new QTimer(this)) {
     tree_->setModel(model_);
+    EmptyHint::over(tree_, tr("The classes and functions of the open file appear here"));
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(toolBarMargins());
+    bar->setSpacing(toolBarSpacing());
     followButton_->setText(tr("Follow Caret"));
     followButton_->setCheckable(true);
     followButton_->setChecked(true);
     // 側欄共用各分頁的最小寬度，兩個樹狀操作只顯示圖示。
     // Every side tab shares this minimum width. Keep the two tree controls compact.
-    const auto treeButton = [this](QStyle::StandardPixmap icon, const QString& label) {
+    const auto treeButton = [this](IconId id, const QString& label) {
         auto* button = new QToolButton(this);
-        button->setIcon(style()->standardIcon(icon));
+        button->setIcon(icon(id));
         button->setAccessibleName(label);
         button->setToolTip(label);
         button->setAutoRaise(true);
         return button;
     };
-    auto* expandButton = treeButton(QStyle::SP_ArrowDown, tr("Expand All"));
-    auto* collapseButton = treeButton(QStyle::SP_ArrowUp, tr("Collapse All"));
+    auto* expandButton = treeButton(IconId::ExpandAll, tr("Expand All"));
+    auto* collapseButton = treeButton(IconId::CollapseAll, tr("Collapse All"));
     bar->addWidget(followButton_);
     bar->addStretch(1);
     bar->addWidget(expandButton);

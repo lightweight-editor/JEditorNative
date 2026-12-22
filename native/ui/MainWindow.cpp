@@ -18,12 +18,15 @@
 #include "ui/EditorLsp.h"
 #include "ui/EditorDecorations.h"
 #include "ui/EditorSplit.h"
+#include "ui/EmptyEditor.h"
 #include "ui/FindBar.h"
 #include "ui/GitIntegration.h"
+#include "ui/Icons.h"
 #include "ui/UsagePanel.h"
 #include "ui/ReplaceJob.h"
 #include "ui/LspManager.h"
 #include "ui/ImageViewer.h"
+#include "ui/MainMenuBar.h"
 #include "ui/MarkdownPane.h"
 #include "ui/MediaPlayerClient.h"
 #include "ui/NotebookWindow.h"
@@ -47,11 +50,12 @@
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
 #include "ui/Theme.h"
+#include "ui/ToolDock.h"
+#include "ui/ToolWindows.h"
 
 #include <QApplication>
 #include <QCloseEvent>
 #include <QDir>
-#include <QDockWidget>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -65,10 +69,10 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPointer>
-#include <QPushButton>
 #include <QProcess>
 #include <QSaveFile>
 #include <QScreen>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QStyle>
 #include <QTabWidget>
@@ -96,78 +100,29 @@ constexpr double kFirstRunScreenShare = 0.8;
 constexpr double kFirstRunProjectShare = 0.18;
 constexpr double kFirstRunBottomShare = 0.28;
 // 以 16 像素行高設計的尺寸，經 scaled() 跟著字型縮放 / Sizes designed at a 16-pixel line height, scaled with the font.
-constexpr int kBrandWidth = 58;
-constexpr int kHeadingPixels = 24;
-constexpr int kShortcutButtonWidth = 310;
-constexpr int kShortcutButtonHeight = 36;
 constexpr int kStatusBarHeight = 28;
 constexpr int kStatusLabelMargin = 5;
-
-// 快捷操作放在分頁上方，不佔一個檔案分頁，也不影響分割檢視。
-// The shortcuts overlay an empty tab group without adding a document or changing split views.
-class WorkspaceShortcuts final : public QWidget {
-public:
-    WorkspaceShortcuts(QTabWidget* tabs, const QList<QAction*>& actions) : QWidget(tabs) {
-        setObjectName("WorkspaceShortcuts");
-        setBackgroundRole(QPalette::Base);
-        setAutoFillBackground(true);
-        auto* layout = new QVBoxLayout(this);
-        layout->addStretch();
-        auto* brand = new QLabel(this);
-        brand->setPixmap(QPixmap(QStringLiteral(":/branding/feather.png")).scaledToWidth(scaled(kBrandWidth), Qt::SmoothTransformation));
-        layout->addWidget(brand, 0, Qt::AlignHCenter);
-        auto* heading = new QLabel(QStringLiteral("JEditor Native"), this);
-        QFont font = heading->font();
-        font.setWeight(QFont::DemiBold);
-        font.setPixelSize(scaled(kHeadingPixels));
-        heading->setFont(font);
-        layout->addWidget(heading, 0, Qt::AlignHCenter);
-        layout->addSpacing(uiUnit());
-        for (QAction* action : actions) {
-            auto* button = new QPushButton(this);
-            button->setMinimumSize(scaled(kShortcutButtonWidth), scaled(kShortcutButtonHeight));
-            const auto refresh = [button, action] {
-                const QString keys = action->shortcut().toString(QKeySequence::NativeText);
-                button->setText(keys.isEmpty() ? action->text() : action->text() + QStringLiteral("    ") + keys);
-                button->setEnabled(action->isEnabled());
-            };
-            refresh();
-            connect(action, &QAction::changed, button, refresh);
-            connect(button, &QPushButton::clicked, action, &QAction::trigger);
-            layout->addWidget(button, 0, Qt::AlignHCenter);
-        }
-        layout->addStretch();
-        tabs->installEventFilter(this);
-        connect(tabs, &QTabWidget::currentChanged, this, [this](int index) { setVisible(index < 0); });
-    }
-
-protected:
-    bool eventFilter(QObject* object, QEvent* event) override {
-        if (object == parentWidget() && event->type() == QEvent::Resize) {
-            setGeometry(parentWidget()->rect());
-        }
-        return false;
-    }
-};
 
 }  // namespace
 
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent), lsp_(new LspManager(this)), fileIndex_(new FileIndex(this)) {
     setObjectName("MainWindow");
-    auto* central = new QWidget(this);
+    // 第一次用到 menuBar() 之前就要換成自己的 / This must be in place before anything calls menuBar().
+    setMenuBar(new MainMenuBar(this));
+    auto* central = new IslandFrame(this);
     auto* layout = new QVBoxLayout(central);
-    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setContentsMargins(island::margins());
     layout->setSpacing(0);
     tabs_ = new QTabWidget(central);
     tabs_->setObjectName("EditorTabs");
     tabs_->setTabsClosable(true);
     tabs_->setMovable(true);
     tabs_->setDocumentMode(true);
-    findBar_ = new FindBar(central);
+    findBar_ = new FindBar(tabs_);
     layout->addWidget(tabs_, 1);
-    layout->addWidget(findBar_);
     setCentralWidget(central);
+    central->setPages(tabs_->findChild<QStackedWidget*>());
     connect(tabs_, &QTabWidget::tabCloseRequested, this, &MainWindow::closeTab);
     connect(tabs_, &QTabWidget::currentChanged, this, &MainWindow::onCurrentTabChanged);
     // 中鍵關分頁與分頁右鍵選單，像 PyCharm / Middle-click closes a tab and the tab bar has a menu, as in PyCharm.
@@ -188,6 +143,8 @@ MainWindow::MainWindow(QWidget* parent)
     createEditingTools();
     createNavigationActions();
     createProjectLifecycle();
+    createPlots();
+    registerToolDocks();
     createMenus();
     createStatusBar();
     connect(lsp_, &LspManager::log, this, &MainWindow::appendLog);
@@ -209,8 +166,9 @@ MainWindow::~MainWindow() {
 }
 
 void MainWindow::createDocks() {
+    toolWindows_ = new ToolWindows(this);
     projectTree_ = new ProjectView(this);
-    projectDock_ = new QDockWidget(tr("Project"), this);
+    projectDock_ = new ToolDock(tr("Project"), this);
     projectDock_->setObjectName("ProjectDock");
     projectDock_->setWidget(projectTree_->createPanel());
     addDockWidget(Qt::LeftDockWidgetArea, projectDock_);
@@ -250,25 +208,20 @@ void MainWindow::createDocks() {
     log_ = new QPlainTextEdit(this);
     log_->setReadOnly(true);
     log_->setMaximumBlockCount(kLogLineLimit);
-    bottomTabs_ = new QTabWidget(this);
-    bottomTabs_->setDocumentMode(true);
-    bottomTabs_->addTab(problems_, tr("Problems"));
-    bottomTabs_->addTab(run_, tr("Run"));
-    bottomTabs_->addTab(search_, tr("Find"));
-    bottomTabs_->addTab(usages_, tr("Usages"));
-    bottomTabs_->addTab(debugPanel_, tr("Debug"));
-    bottomTabs_->addTab(tests_, tr("Tests"));
+    bottomTabs_ = toolWindows_->tabs(ToolSide::Bottom);
+    bottomDock_ = toolWindows_->dock(ToolSide::Bottom);
+    toolWindows_->addPanel(QStringLiteral("problems"), problems_, tr("Problems"));
+    toolWindows_->addPanel(QStringLiteral("run"), run_, tr("Run"));
+    toolWindows_->addPanel(QStringLiteral("find"), search_, tr("Find"));
+    toolWindows_->addPanel(QStringLiteral("usages"), usages_, tr("Usages"));
+    toolWindows_->addPanel(QStringLiteral("debug"), debugPanel_, tr("Debug"));
+    toolWindows_->addPanel(QStringLiteral("tests"), tests_, tr("Tests"));
     terminal_ = new TerminalPanel(this);
     terminal_->setDefaultShell(QProcess::splitCommand(openSettings()->value(settings_keys::kTerminalShell).toString()));
-    bottomTabs_->addTab(terminal_, tr("Terminal"));
-    bottomTabs_->addTab(log_, tr("Log"));
-    bottomDock_ = new QDockWidget(tr("Tools"), this);
-    bottomDock_->setObjectName("ToolsDock");
-    bottomDock_->setWidget(bottomTabs_);
-    addDockWidget(Qt::BottomDockWidgetArea, bottomDock_);
+    toolWindows_->addPanel(QStringLiteral("terminal"), terminal_, tr("Terminal"));
+    toolWindows_->addPanel(QStringLiteral("log"), log_, tr("Log"));
     resizeDocks({projectDock_}, {scaled(kProjectTreeWidth)}, Qt::Horizontal);
     resizeDocks({bottomDock_}, {scaled(kBottomPanelHeight)}, Qt::Vertical);
-    bottomDock_->hide();
 
     const auto open = [this](const QString& path, int line, int column) { openLocation(path, {line, column}); };
     connect(problems_, &ProblemsPanel::locationActivated, this, open);
@@ -412,11 +365,10 @@ void MainWindow::createEditMenu() {
     addAction(edit, tr("Replace…"), QKeySequence(Qt::CTRL | Qt::Key_R), [this] { findBar_->showBar(true); });
     addAction(edit, tr("Find Next"), QKeySequence(Qt::Key_F3), [this] { findBar_->findNext(false); });
     addAction(edit, tr("Find Previous"), QKeySequence(Qt::SHIFT | Qt::Key_F3), [this] { findBar_->findNext(true); });
-    auto* search = addAction(edit, tr("Find in Files…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F), [this] {
+    addAction(edit, tr("Find in Files…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F), [this] {
         showBottomPanel(search_);
         search_->focusSearch(currentEditor() != nullptr ? currentEditor()->textCursor().selectedText() : QString());
     });
-    createActivityBar(search);
     addAction(edit, tr("Replace in Files…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_R), [this] {
         showBottomPanel(search_);
         search_->focusReplace(currentEditor() != nullptr ? currentEditor()->textCursor().selectedText() : QString());
@@ -453,8 +405,8 @@ void MainWindow::createNavigateMenu() {
     addAction(navigate, tr("File Structure…"), QKeySequence(Qt::CTRL | Qt::Key_F12), [this] { fileStructure(); });
     auto* recent = addAction(navigate, tr("Recent Files…"), QKeySequence(Qt::CTRL | Qt::Key_E), [this] { recentFiles(); });
     auto* command = addAction(navigate, tr("Find Action…"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_A), [this] { findAction(); });
-    createRunToolbar(file, command);
-    new WorkspaceShortcuts(tabs_, {file, recent, command});
+    createRunToolbar();
+    new EmptyEditor(tabs_, {{IconId::File, file}, {IconId::Clock, recent}, {IconId::ChevronRight, command}});
     navigate->addSeparator();
     addAction(navigate, tr("Back"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Left), [this] { navigateBack(); });
     addAction(navigate, tr("Forward"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Right), [this] { navigateForward(); });
@@ -510,11 +462,11 @@ void MainWindow::createRunMenu() {
     addAction(runMenu, tr("Run…"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_F10), [this] { runPopup(); });
     addRunAnythingActions(runMenu);
     addAction(runMenu, tr("Edit Configurations…"), QKeySequence(), [this] { editRunConfigs(); });
-    addAction(runMenu, tr("Services"), QKeySequence(Qt::ALT | Qt::Key_8), [this] {
+    QAction* showServices = addAction(runMenu, tr("Services"), QKeySequence(Qt::ALT | Qt::Key_8), [this] {
         auto* services = findChild<ServicesPanel*>();
         if (!services) {
             services = new ServicesPanel(run_, tests_, bottomTabs_);
-            bottomTabs_->addTab(services, tr("Services"));
+            toolWindows_->addPanel(QStringLiteral("services"), services, tr("Services"));
             connect(services, &ServicesPanel::runRequested, this, &MainWindow::runConfig);
             connect(services, &ServicesPanel::editRequested, this, &MainWindow::editRunConfigs);
             connect(services, &ServicesPanel::message, this,
@@ -525,6 +477,7 @@ void MainWindow::createRunMenu() {
         showBottomPanel(services);
         services->setFocus();
     });
+    toolWindows_->link(QStringLiteral("services"), showServices);
     addCoverageActions(runMenu);
     addAction(runMenu, tr("Stop"), QKeySequence(Qt::CTRL | Qt::Key_F2), [this] {
         run_->stop();
@@ -549,16 +502,17 @@ void MainWindow::createViewMenu() {
     QAction* projectToggle = projectDock_->toggleViewAction();
     projectToggle->setShortcut(QKeySequence(Qt::ALT | Qt::Key_1));
     view->addAction(projectToggle);
-    addAction(view, tr("Find"), QKeySequence(Qt::ALT | Qt::Key_3), [this] { showBottomPanel(search_); });
-    addAction(view, tr("Run"), QKeySequence(Qt::ALT | Qt::Key_4), [this] { showBottomPanel(run_); });
-    addAction(view, tr("Debug"), QKeySequence(Qt::ALT | Qt::Key_5), [this] { showBottomPanel(debugPanel_); });
-    auto* problems = addAction(view, tr("Problems"), QKeySequence(Qt::ALT | Qt::Key_6), [this] { showBottomPanel(problems_); });
-    addAction(view, tr("Usages"), QKeySequence(), [this] { showBottomPanel(usages_); });
-    addAction(view, tr("Log"), QKeySequence(), [this] { showBottomPanel(log_); });
-    auto* terminal = addAction(view, tr("Terminal"), QKeySequence(Qt::ALT | Qt::Key_F12), [this] { toggleTerminal(); });
-    finishActivityBar(problems, terminal);
+    toolWindows_->link(QStringLiteral("find"), addAction(view, tr("Find"), QKeySequence(Qt::ALT | Qt::Key_3), [this] { showBottomPanel(search_); }));
+    toolWindows_->link(QStringLiteral("run"), addAction(view, tr("Run"), QKeySequence(Qt::ALT | Qt::Key_4), [this] { showBottomPanel(run_); }));
+    toolWindows_->link(QStringLiteral("debug"), addAction(view, tr("Debug"), QKeySequence(Qt::ALT | Qt::Key_5), [this] { showBottomPanel(debugPanel_); }));
+    toolWindows_->link(QStringLiteral("problems"),
+                       addAction(view, tr("Problems"), QKeySequence(Qt::ALT | Qt::Key_6), [this] { showBottomPanel(problems_); }));
+    toolWindows_->link(QStringLiteral("usages"), addAction(view, tr("Usages"), QKeySequence(), [this] { showBottomPanel(usages_); }));
+    toolWindows_->link(QStringLiteral("log"), addAction(view, tr("Log"), QKeySequence(), [this] { showBottomPanel(log_); }));
+    toolWindows_->link(QStringLiteral("terminal"),
+                       addAction(view, tr("Terminal"), QKeySequence(Qt::ALT | Qt::Key_F12), [this] { toggleTerminal(); }));
     addAction(view, tr("Python Console"), QKeySequence(), [this] { openPythonConsole(); });
-    addAction(view, tr("Hide Tool Panel"), QKeySequence(Qt::SHIFT | Qt::Key_Escape), [this] { bottomDock_->hide(); });
+    addAction(view, tr("Hide Tool Panel"), QKeySequence(Qt::SHIFT | Qt::Key_Escape), [this] { hideToolPanel(); });
     addAction(view, tr("Hide All Tool Windows"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F12), [this] { toggleAllToolWindows(); });
     view->addSeparator();
     addAction(view, tr("Open in Browser"), QKeySequence(Qt::ALT | Qt::Key_F2), [this] { openInBrowser(); });
@@ -643,13 +597,11 @@ void MainWindow::updateMemoryLabel() {
 }
 
 void MainWindow::showBottomPanel(QWidget* panel) {
-    if (tabs_->indexOf(panel) >= 0) {
+    // 不在工具視窗的共用區，就是移到編輯器分頁了 / Not in a shared tool area means it is open as an editor tab.
+    if (!toolWindows_->reveal(panel)) {
         tabs_->setCurrentWidget(panel);
         panel->setFocus();
-        return;
     }
-    bottomDock_->show();
-    bottomTabs_->setCurrentWidget(panel);
 }
 
 void MainWindow::toggleTerminal() {
@@ -657,8 +609,8 @@ void MainWindow::toggleTerminal() {
     // Like PyCharm's Alt+F12: hide the terminal and return to the editor when it has focus,
     // otherwise show and focus it.
     const bool terminalFocused = terminal_->isAncestorOf(focusWidget());
-    if (bottomDock_->isVisible() && bottomTabs_->currentWidget() == terminal_ && terminalFocused) {
-        bottomDock_->hide();
+    if (toolWindows_->isShowing(terminal_) && terminalFocused) {
+        toolWindows_->conceal(terminal_);
         if (CodeEditor* editor = currentEditor()) {
             editor->setFocus();
         }
@@ -849,7 +801,7 @@ CodeEditor* MainWindow::openFile(const QString& path) {
         connect(pane, &MarkdownPane::fileLinkActivated, this, [this](const QString& target) { openFile(target); });
         page = pane;
     }
-    const int index = tabs_->addTab(page, editor->displayName());
+    const int index = tabs_->addTab(page, fileIcon(editor->displayName()), editor->displayName());
     tabs_->setTabToolTip(index, editor->filePath());
     tabs_->setCurrentIndex(index);
     editor->setFocus();
@@ -950,6 +902,9 @@ void MainWindow::updateTabTitle(CodeEditor* editor) {
     const QString marker = editor->isPaged() ? QStringLiteral(" · ") + tr("Read-only")
                           : editor->document()->isModified() ? QStringLiteral(" *") : QString();
     tabs_->setTabText(index, editor->displayName() + marker);
+    if (!isPinned(editor)) {
+        tabs_->setTabIcon(index, fileIcon(editor->displayName()));
+    }
     tabs_->setTabToolTip(index, editor->filePath());
     updateWindowTitle();
 }

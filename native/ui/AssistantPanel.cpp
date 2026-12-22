@@ -1,4 +1,6 @@
 #include "ui/AssistantPanel.h"
+#include "ui/AdaptiveStyle.h"
+#include "ui/IconButton.h"
 
 #include "core/AgentTools.h"
 #include "core/RemoteJobs.h"
@@ -25,6 +27,7 @@ namespace je {
 
 namespace {
 
+constexpr int kBackendCharacters = 14;
 constexpr int kRenderDelayMs = 100;
 constexpr int kTokenTimeoutMs = 15000;
 constexpr qsizetype kMaxFileChars = 100 * 1024;
@@ -53,39 +56,54 @@ QString fenced(const QString& text) {
 AssistantPanel::AssistantPanel(std::function<Context()> context, QStringList command, QWidget* parent)
     : QWidget(parent), context_(std::move(context)), command_(std::move(command)), transcript_(new QTextBrowser(this)),
       input_(new QPlainTextEdit(this)), includeFile_(new QCheckBox(tr("Include the current file"), this)),
-      agentMode_(new QCheckBox(tr("Agent mode (Claude can edit files after you approve)"), this)),
+      agentMode_(new QCheckBox(tr("Agent mode"), this)),
       backends_(new QComboBox(this)), commandButton_(new QToolButton(this)), send_(new QPushButton(tr("Send"), this)),
       stop_(new QPushButton(tr("Stop"), this)), status_(new QLabel(this)), renderTimer_(new QTimer(this)) {
     transcript_->setOpenExternalLinks(true);
     transcript_->setPlaceholderText(tr("Ask the AI assistant about your code. Ctrl+Enter sends."));
     input_->setPlaceholderText(tr("Ask a question"));
+    AdaptiveStyle::setFramed(input_);
+    agentMode_->setToolTip(tr("Claude can edit files after you approve"));
     input_->setMaximumHeight(input_->fontMetrics().lineSpacing() * 5);
     includeFile_->setChecked(true);
     for (const AssistantBackend& backend : assistantBackends()) {
         backends_->addItem(tr(backend.label.toUtf8().constData()), backend.id);
     }
     backends_->setToolTip(tr("Which AI answers: the Claude API or an AI command-line tool installed on this computer"));
-    backends_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    backends_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    backends_->setMinimumContentsLength(kBackendCharacters);
     commandButton_->setText(tr("Command…"));
     commandButton_->setToolTip(tr("Edit the command line used for this assistant"));
+    showIconOnly(commandButton_, IconId::Settings);
     status_->setMinimumWidth(0);
     status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    auto* newChat = new QPushButton(tr("New Chat"), this);
-    auto* bar = new QHBoxLayout;
-    bar->addWidget(backends_);
-    bar->addWidget(commandButton_);
-    bar->addWidget(includeFile_);
-    bar->addWidget(agentMode_);
+    auto* newChat = new QPushButton(icon(IconId::Plus), tr("New Chat"), this);
+    // 側邊的面板很窄，所以分成三列：上面選模型，輸入框，下面是選項與送出
+    // A side panel is narrow, hence three rows: the model on top, the input, then the options and Send.
+    auto* top = new QHBoxLayout;
+    top->setSpacing(toolBarSpacing());
+    top->addWidget(backends_, 1);
+    top->addWidget(commandButton_);
+    top->addWidget(newChat);
+    auto* choices = new QHBoxLayout;
+    choices->setSpacing(uiUnit() / 2);
+    choices->addWidget(includeFile_);
+    choices->addWidget(agentMode_);
+    choices->addStretch();
     agentMode_->setVisible(false);
-    bar->addWidget(status_, 1);
-    bar->addWidget(newChat);
-    bar->addWidget(stop_);
-    bar->addWidget(send_);
+    auto* bottom = new QHBoxLayout;
+    bottom->setSpacing(toolBarSpacing());
+    bottom->addWidget(status_, 1);
+    bottom->addWidget(stop_);
+    bottom->addWidget(send_);
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setContentsMargins(toolBarMargins());
+    layout->setSpacing(toolBarSpacing());
+    layout->addLayout(top);
     layout->addWidget(transcript_, 1);
     layout->addWidget(input_);
-    layout->addLayout(bar);
+    layout->addLayout(choices);
+    layout->addLayout(bottom);
     renderTimer_->setSingleShot(true);
     renderTimer_->setInterval(kRenderDelayMs);
     connect(renderTimer_, &QTimer::timeout, this, &AssistantPanel::render);

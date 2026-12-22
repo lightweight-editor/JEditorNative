@@ -2,6 +2,7 @@
 
 #include "core/ProcessCleanup.h"
 #include "core/Settings.h"
+#include "ui/Icons.h"
 #include "ui/UiMetrics.h"
 
 #include <QAction>
@@ -461,7 +462,7 @@ void MicroPythonPanel::fillDirectory(const QString& directory, const QList<Micro
         auto* item = new QTreeWidgetItem(parent, {entry.name, entry.directory ? QString() : locale.formattedDataSize(entry.size)});
         item->setData(kNameColumn, kPathRole, joinRemotePath(directory, entry.name));
         item->setData(kNameColumn, kDirectoryRole, entry.directory);
-        item->setIcon(kNameColumn, style()->standardIcon(entry.directory ? QStyle::SP_DirIcon : QStyle::SP_FileIcon));
+        item->setIcon(kNameColumn, entry.directory ? folderIcon() : fileIcon(entry.name));
         if (entry.directory) {
             // 資料夾展開時才向板子要內容 / A folder's contents are asked of the board only when it is expanded.
             item->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);

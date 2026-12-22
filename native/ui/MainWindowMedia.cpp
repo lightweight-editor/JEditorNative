@@ -8,6 +8,7 @@
 #include "core/BrowserAddress.h"
 #include "core/LspTypes.h"
 #include "ui/BrowserClient.h"
+#include "ui/Icons.h"
 #include "ui/ImageViewer.h"
 #include "ui/MediaPlayerClient.h"
 
@@ -38,7 +39,7 @@ void MainWindow::openImage(const QString& path) {
         openFile(file);
         openingAsText_ = false;
     });
-    const int index = tabs_->addTab(viewer, QFileInfo(path).fileName());
+    const int index = tabs_->addTab(viewer, fileIcon(QFileInfo(path).fileName()), QFileInfo(path).fileName());
     tabs_->setTabToolTip(index, path);
     tabs_->setCurrentIndex(index);
 }

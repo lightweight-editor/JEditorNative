@@ -15,7 +15,7 @@ class QTimer;
 namespace je {
 
 /// 通知種類的圖示 / The icon of a notification type.
-QIcon notificationIcon(NotificationType type, const QStyle* style);
+QIcon notificationIcon(NotificationType type);
 
 /// 主視窗右下角、狀態列上方的通知泡泡：不搶焦點，滑鼠停在上面時不會消失。
 /// A notification balloon at the bottom right of the main window, above the status bar: it never takes focus and

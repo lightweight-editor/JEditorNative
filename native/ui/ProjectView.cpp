@@ -1,4 +1,5 @@
 #include "ui/ProjectView.h"
+#include "ui/Icons.h"
 #include "ui/ItemViewKeys.h"
 
 #include "core/BackgroundTasks.h"
@@ -42,6 +43,10 @@ public:
     }
 
     QVariant data(const QModelIndex& index, int role) const override {
+        if (index.column() == 0 && role == Qt::DecorationRole) {
+            // 自己的圖示：不向系統要圖示，大資料夾捲動時也不會卡 / Own icons: the shell is never asked, so large folders scroll smoothly.
+            return isDir(index) ? folderIcon() : je::fileIcon(fileName(index));
+        }
         if (index.column() == 0 && !marks_.isEmpty() && (role == Qt::ForegroundRole || role == Qt::DisplayRole)) {
             const auto mark = marks_.constFind(pathKey(filePath(index)));
             if (mark != marks_.cend()) {
@@ -156,6 +161,7 @@ void ProjectView::setProject(const ProjectLayout& project) {
     if (!model_) {
         model_ = new ProjectModel(this);
         model_->setReadOnly(true);
+        model_->setOption(QFileSystemModel::DontUseCustomDirectoryIcons);
         setModel(model_);
         for (int column = 1; column < model_->columnCount(); ++column) {
             hideColumn(column);

@@ -57,8 +57,7 @@ void Breadcrumbs::paintEvent(QPaintEvent*) {
     const Theme& theme = currentTheme();
     QPainter painter(this);
     painter.fillRect(rect(), theme.gutterBackground);
-    painter.setPen(theme.mutedForeground);
-    painter.drawLine(rect().topLeft(), rect().topRight());
+    painter.fillRect(QRect(0, 0, width(), 1), theme.border);
     boxes_.clear();
     int x = fontScaled(fontMetrics(), kHorizontalPadding);
     const int gap = fontScaled(fontMetrics(), kSeparatorGap);

@@ -57,6 +57,7 @@ class LocalHistory;
 class ProblemsPanel;
 class TerminalWidget;
 class EditingTools;
+class ToolWindows;
 struct WorkContext;
 struct IssueTask;
 struct IssueClient;
@@ -138,6 +139,9 @@ private:
     std::function<void()> onEditor(void (CodeEditor::*method)());
     std::function<void()> onLsp(void (EditorLsp::*method)());
     void showBottomPanel(QWidget* panel);
+    /// 把停駐窗登記到圖示列，並疊到各自的位置 / Register the docks with the stripes and stack each in its place.
+    void registerToolDocks();
+    void hideToolPanel();
     QWidget* activeToolTab() const;
     void toggleToolTab();
     void liftToolTab(QWidget* panel);
@@ -235,9 +239,9 @@ private:
 
     // 執行設定（MainWindowRun.cpp）/ Run configurations (MainWindowRun.cpp).
     void addRunControls(QToolBar* toolbar);
-    void createActivityBar(QAction* search);
-    void finishActivityBar(QAction* problems, QAction* terminal);
-    void createRunToolbar(QAction* file, QAction* command);
+    void createRunToolbar();
+    void addHeaderButtons(QToolBar* toolbar);
+    void createPlots();
     void refreshRunSelector();
     void loadRunConfigs();
     void saveRunConfigs();
@@ -311,11 +315,10 @@ private:
     QTabWidget* tabs_ = nullptr;
     FindBar* findBar_ = nullptr;
     ProjectView* projectTree_ = nullptr;
-    QToolBar* activity_ = nullptr;
+    ToolWindows* toolWindows_ = nullptr;
     QAction* settingsAction_ = nullptr;
     QComboBox* runSelector_ = nullptr;
     PlotsPanel* plots_ = nullptr;
-    QDockWidget* plotsDock_ = nullptr;
     QList<RunConfig> runConfigs_;
     QString selectedRun_;
     QFileSystemWatcher* fileWatcher_ = nullptr;
@@ -331,7 +334,6 @@ private:
     QDockWidget* projectDock_ = nullptr;
     QDockWidget* bottomDock_ = nullptr;
     QTabWidget* bottomTabs_ = nullptr;
-    QList<QPointer<QWidget>> toolOrder_;
     LspManager* lsp_ = nullptr;
     FileIndex* fileIndex_ = nullptr;
     DeploymentQueue* deployment_ = nullptr;
@@ -429,6 +431,7 @@ private:
     // Console, layout, zoom, Local History and scratch files (MainWindowTools.cpp).
     void createTools();
     void addToolActions();
+    void addAssistantActions(QMenu* tools);
     void addRunToolActions(QMenu* runMenu);
     void addPerformanceActions(QMenu* runMenu, QMenu* tools);
     void measurePython(const RunConfig& config, int iterations);

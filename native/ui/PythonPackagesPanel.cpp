@@ -108,6 +108,7 @@ PythonPackagesPanel::~PythonPackagesPanel() {
 QLayout* PythonPackagesPanel::createToolBar() {
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(toolBarMargins());
+    bar->setSpacing(toolBarSpacing());
     search_->setObjectName(QStringLiteral("packageSearch"));
     search_->setPlaceholderText(tr("Search installed packages and PyPI"));
     search_->setClearButtonEnabled(true);

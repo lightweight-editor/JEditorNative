@@ -3,10 +3,10 @@
 #include "core/FileIndex.h"
 #include "core/LspTypes.h"
 #include "ui/CodeEditor.h"
+#include "ui/IconButton.h"
 #include "ui/LocationsPanel.h"
 #include "ui/UiMetrics.h"
 
-#include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QHBoxLayout>
@@ -24,6 +24,7 @@ enum ScopeChoice { Project, Directory, OpenFiles, Sources, Tests };
 constexpr int kTaskQueryLength = 96;
 constexpr int kSkippedPreview = 20;
 constexpr int kPanelPadding = 4;
+constexpr int kMaskWidth = 320;
 
 }  // namespace
 
@@ -32,9 +33,9 @@ SearchPanel::SearchPanel(FileIndex* index, QWidget* parent)
       index_(index),
       search_(new ProjectSearch(this)),
       input_(new QLineEdit(this)),
-      caseSensitive_(new QCheckBox(tr("Match case"), this)),
-      wholeWord_(new QCheckBox(tr("Words"), this)),
-      regex_(new QCheckBox(tr("Regex"), this)),
+      caseSensitive_(new QToolButton(this)),
+      wholeWord_(new QToolButton(this)),
+      regex_(new QToolButton(this)),
       status_(new QLabel(this)),
       replace_(new QLineEdit(this)),
       replaceAll_(new QToolButton(this)),
@@ -45,6 +46,13 @@ SearchPanel::SearchPanel(FileIndex* index, QWidget* parent)
     status_->setTextFormat(Qt::PlainText);
     input_->setPlaceholderText(tr("Find in files"));
     input_->setClearButtonEnabled(true);
+    // 和編輯器的尋找列用同一組圖示 / The same icons as the editor's find bar.
+    caseSensitive_->setText(tr("Match case"));
+    wholeWord_->setText(tr("Words"));
+    regex_->setText(tr("Regex"));
+    showIconOnly(caseSensitive_, IconId::MatchCase)->setCheckable(true);
+    showIconOnly(wholeWord_, IconId::WholeWord)->setCheckable(true);
+    showIconOnly(regex_, IconId::Regex)->setCheckable(true);
     auto* bar = new QHBoxLayout;
     bar->addWidget(input_, 1);
     bar->addWidget(caseSensitive_);
@@ -57,10 +65,16 @@ SearchPanel::SearchPanel(FileIndex* index, QWidget* parent)
     mask_->setPlaceholderText(tr("File mask, e.g. *.py, !test_*"));
     replace_->setPlaceholderText(tr("Replace with"));
     replaceAll_->setText(tr("Replace All"));
+    replaceAll_->setObjectName(QStringLiteral("replaceAllInFiles"));
     auto* scopeBar = new QHBoxLayout;
     scopeBar->addWidget(scope_);
     scopeBar->addWidget(directory_, 1);
     scopeBar->addWidget(mask_, 1);
+    mask_->setMaximumWidth(scaled(kMaskWidth));
+    scopeBar->addStretch();
+    for (QHBoxLayout* row : {bar, scopeBar}) {
+        row->setSpacing(toolBarSpacing());
+    }
     auto* replaceBar = new QHBoxLayout;
     replaceBar->addWidget(replace_, 1);
     replaceBar->addWidget(replaceAll_);
@@ -81,8 +95,8 @@ void SearchPanel::wireActions() {
         connect(field, &QLineEdit::textChanged, this, &SearchPanel::resetSearch);
         connect(field, &QLineEdit::returnPressed, this, &SearchPanel::startSearch);
     }
-    for (QCheckBox* option : {regex_, caseSensitive_, wholeWord_}) {
-        connect(option, &QCheckBox::toggled, this, &SearchPanel::resetSearch);
+    for (QToolButton* option : {regex_, caseSensitive_, wholeWord_}) {
+        connect(option, &QToolButton::toggled, this, &SearchPanel::resetSearch);
     }
     connect(scope_, &QComboBox::currentIndexChanged, this, &SearchPanel::resetSearch);
     connect(scope_, &QComboBox::currentIndexChanged, this, [this](int index) { directory_->setVisible(index == Directory); });

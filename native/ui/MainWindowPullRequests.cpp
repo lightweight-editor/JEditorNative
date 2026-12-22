@@ -6,6 +6,7 @@
 
 #include "ui/GitIntegration.h"
 #include "ui/PullRequestsPanel.h"
+#include "ui/ToolWindows.h"
 
 #include <QMenu>
 #include <QStatusBar>
@@ -22,7 +23,7 @@ constexpr int kStatusMessageMs = 5000;
 // PyCharm 在這裡沒有預設快捷鍵 / PyCharm has no default shortcuts here.
 void MainWindow::addPullRequestActions(QMenu* gitMenu, QMenu* view) {
     if (view != nullptr) {
-        addAction(view, tr("Pull Requests"), QKeySequence(), [this] { showPullRequests(false); });
+        toolWindows_->link(QStringLiteral("pullRequests"), addAction(view, tr("Pull Requests"), QKeySequence(), [this] { showPullRequests(false); }));
     }
     if (gitMenu != nullptr) {
         addAction(gitMenu, tr("View Pull Requests"), QKeySequence(), [this] { showPullRequests(false); });
@@ -35,7 +36,7 @@ void MainWindow::showPullRequests(bool create) {
     if (panel == nullptr) {
         panel = new PullRequestsPanel(git_->repository(), [this](std::function<void()> resume) { return saveAll(std::move(resume)); },
                                       {}, bottomTabs_);
-        bottomTabs_->addTab(panel, tr("Pull Requests"));
+        toolWindows_->addPanel(QStringLiteral("pullRequests"), panel, tr("Pull Requests"));
         connect(panel, &PullRequestsPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     }
     if (create) {

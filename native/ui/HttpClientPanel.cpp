@@ -42,6 +42,7 @@ HttpClientPanel::HttpClientPanel(QWidget* parent)
     setObjectName(QStringLiteral("httpClientPanel"));
     auto* toolbar = new QHBoxLayout;
     toolbar->setContentsMargins(toolBarMargins());
+    toolbar->setSpacing(toolBarSpacing());
     toolbar->addWidget(cancel_);
     toolbar->addWidget(open_);
     toolbar->addWidget(running_, 1);

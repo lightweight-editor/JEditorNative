@@ -3,6 +3,7 @@
 #include "core/GitRepository.h"
 #include "core/Settings.h"
 #include "ui/DiffView.h"
+#include "ui/IconButton.h"
 #include "ui/ItemViewKeys.h"
 #include "ui/UiMetrics.h"
 
@@ -30,6 +31,7 @@ constexpr int kShelfRole = Qt::UserRole;
 constexpr int kFileRole = Qt::UserRole + 1;
 constexpr int kNameColumn = 0;
 constexpr int kDateColumn = 1;
+constexpr int kToolIcon = 16;
 
 template <class T, class Callback>
 void watch(QObject* context, QFuture<T> future, Callback callback) {
@@ -73,15 +75,16 @@ QWidget* ShelfPanel::buildButtons() {
     // 工具列放不下時把按鈕收進溢出選單，不撐寬停駐的 Commit 視窗。
     // A tool bar folds buttons into its overflow menu instead of widening the docked Commit window.
     auto* bar = new QToolBar(this);
-    bar->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    bar->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    bar->setIconSize(QSize(scaled(kToolIcon), scaled(kToolIcon)));
     bar->setContentsMargins(toolBarMargins());
-    unshelve_ = bar->addAction(tr("Unshelve"), this, &ShelfPanel::unshelveSelected);
-    diff_ = bar->addAction(tr("Show Diff"), this, &ShelfPanel::showSelectedDiff);
-    rename_ = bar->addAction(tr("Rename…"), this, &ShelfPanel::renameSelected);
-    delete_ = bar->addAction(tr("Delete…"), this, &ShelfPanel::deleteSelected);
+    unshelve_ = bar->addAction(icon(IconId::Undo), tr("Unshelve"), this, &ShelfPanel::unshelveSelected);
+    diff_ = bar->addAction(icon(IconId::Split), tr("Show Diff"), this, &ShelfPanel::showSelectedDiff);
+    rename_ = bar->addAction(icon(IconId::Edit), tr("Rename…"), this, &ShelfPanel::renameSelected);
+    delete_ = bar->addAction(icon(IconId::Trash), tr("Delete…"), this, &ShelfPanel::deleteSelected);
     auto* options = new QToolButton(bar);
     options->setText(tr("Options"));
-    options->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    showIconOnly(options, IconId::Settings);
     options->setPopupMode(QToolButton::InstantPopup);
     auto* menu = new QMenu(options);
     removeApplied_ = menu->addAction(tr("Remove Successfully Applied Files from the Shelf"));

@@ -35,6 +35,7 @@
 #include "ui/ToolExport.h"
 #include "ui/UiMetrics.h"
 #include "ui/DatabaseSettingsPage.h"
+#include "ui/ToolWindows.h"
 
 #include <QAbstractItemView>
 #include <QAction>
@@ -135,7 +136,7 @@ private:
 
 void MainWindow::createTools() {
     gitLog_ = new GitLogPanel(git_->repository(), git_->extras(), this);
-    bottomTabs_->addTab(gitLog_, tr("Git"));
+    toolWindows_->addPanel(QStringLiteral("git"), gitLog_, tr("Git"));
     connect(gitLog_, &GitLogPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     localHistory_ = std::make_unique<LocalHistory>(QDir(configDirectory()).filePath(QStringLiteral("LocalHistory")));
     // 舊版本在背景清掉，不拖慢啟動 / Old revisions are pruned in the background, without slowing start-up.
@@ -155,6 +156,7 @@ void MainWindow::createTools() {
     // Tools › MicroPython: the panel is created on first use; the action is built here and the Tools menu adds it.
     auto* microPython = new QAction(tr("MicroPython"), this);
     microPython->setObjectName(QStringLiteral("microPythonAction"));
+    toolWindows_->link(QStringLiteral("microPython"), microPython);
     connect(microPython, &QAction::triggered, this, [this] {
         auto* panel = findChild<MicroPythonPanel*>();
         if (!panel) {
@@ -163,7 +165,7 @@ void MainWindow::createTools() {
                 return editor ? MicroPythonPanel::Context{editor->filePath(), editor->toPlainText(), projectRoot_}
                               : MicroPythonPanel::Context{{}, {}, projectRoot_};
             }, {}, bottomTabs_);
-            bottomTabs_->addTab(panel, tr("MicroPython"));
+            toolWindows_->addPanel(QStringLiteral("microPython"), panel, tr("MicroPython"));
             connect(panel, &MicroPythonPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
             connect(panel, &MicroPythonPanel::pythonMissing, this, [this] { offerPythonSetup(tr("MicroPython")); });
             connect(panel, &MicroPythonPanel::installRequested, this, [this, target = QPointer<MicroPythonPanel>(panel)](const QString& python) {
@@ -195,7 +197,7 @@ void MainWindow::addToolActions() {
     }
     if (gitMenu != nullptr) {
         gitMenu->addSeparator();
-        addAction(gitMenu, tr("Git Log"), QKeySequence(Qt::ALT | Qt::Key_9), [this] { showBottomPanel(gitLog_); });
+        toolWindows_->link(QStringLiteral("git"), addAction(gitMenu, tr("Git Log"), QKeySequence(Qt::ALT | Qt::Key_9), [this] { showBottomPanel(gitLog_); }));
         addAction(gitMenu, tr("VCS Operations Popup…"), QKeySequence(Qt::ALT | Qt::Key_QuoteLeft), [this] { git_->showOperationsPopup(); });
         addAction(gitMenu, tr("Show Local History…"), QKeySequence(), [this] {
             if (CodeEditor* editor = currentEditor()) {
@@ -215,20 +217,21 @@ void MainWindow::addToolActions() {
     addAction(tools, tr("Scratch Files…"), QKeySequence(), [this] { listScratchFiles(); });
     addAction(tools, tr("Execute Selection in Python Console"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_E), [this] { executeInPythonConsole(); });
     addPerformanceActions(runMenu, tools);
-    addAction(tools, tr("Remote Hosts"), QKeySequence(), [this] { showRemoteHosts(); });
+    toolWindows_->link(QStringLiteral("remoteHosts"), addAction(tools, tr("Remote Hosts"), QKeySequence(), [this] { showRemoteHosts(); }));
     auto* jsonPath = addAction(tools, tr("JSONPath"), {}, [this] {
         auto* panel = findChild<JsonPathPanel*>();
         if (!panel) {
             panel = new JsonPathPanel(bottomTabs_);
-            bottomTabs_->addTab(panel, tr("JSONPath"));
+            toolWindows_->addPanel(QStringLiteral("jsonPath"), panel, tr("JSONPath"));
             panel->followEditors(tabs_, split_, [this] { return currentEditor(); });
         }
         showBottomPanel(panel);
         panel->focusQuery();
     });
     jsonPath->setObjectName(QStringLiteral("jsonPathAction"));
+    toolWindows_->link(QStringLiteral("jsonPath"), jsonPath);
     // PyCharm 的 Show Diagram；第一次使用才建立面板 / PyCharm's Show Diagram. The panel is created on first use.
-    addAction(tools, tr("Show Diagram"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_U), [this] { showDiagram(); });
+    toolWindows_->link(QStringLiteral("diagram"), addAction(tools, tr("Show Diagram"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_U), [this] { showDiagram(); }), tr("Diagram"));
     addContextActions(tools);
     addDeploymentActions(tools);
     addMcpActions(tools);
@@ -237,7 +240,18 @@ void MainWindow::addToolActions() {
     addPythonPackageActions(view, tools);
     addHttpClientActions(tools);
     addFrameworkActions(tools);
-    addAction(tools, tr("AI Assistant"), QKeySequence(), [this] { showAssistant(); });
+    addAssistantActions(tools);
+    addAction(tools, tr("Export to Text File…"), QKeySequence(Qt::ALT | Qt::Key_O), [this] { exportToTextFile(); });
+    if (help != nullptr) {
+        addAction(help, tr("Context Help"), QKeySequence(Qt::Key_F1), [this] { contextHelp(); });
+        toolWindows_->link(QStringLiteral("learn"), addAction(help, tr("Learn IDE Features"), QKeySequence(), [this] { showLearn(); }), tr("Learn"));
+        addAction(help, tr("Run Performance Script…"), QKeySequence(), [this] { runPerformanceScript(); });
+    }
+}
+
+// AI 助理、整行補全與資料庫 / The AI assistant, whole-line completion and the database.
+void MainWindow::addAssistantActions(QMenu* tools) {
+    toolWindows_->link(QStringLiteral("assistant"), addAction(tools, tr("AI Assistant"), QKeySequence(), [this] { showAssistant(); }));
     tools->addAction(findChild<QAction*>(QStringLiteral("microPythonAction"), Qt::FindDirectChildrenOnly));
     addAction(tools, tr("Complete Line Locally"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Backslash), [this] { completeLineLocally(); });
     addAction(tools, tr("Complete Line with Local Model"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_Backslash),
@@ -251,22 +265,17 @@ void MainWindow::addToolActions() {
         }
         completion->complete(currentEditor());
     });
-    addAction(tools, tr("Database"), QKeySequence(), [this] {
+    QAction* database = addAction(tools, tr("Database"), QKeySequence(), [this] {
         auto* panel = findChild<DatabasePanel*>();
         if (!panel) {
             panel = new DatabasePanel([this] { return projectInterpreter(); }, bottomTabs_);
-            bottomTabs_->addTab(panel, tr("Database"));
+            toolWindows_->addPanel(QStringLiteral("database"), panel, tr("Database"));
             // 頁面以它自己的標題找，翻譯後才對得上 / The page is found by its own title, which stays right once translated.
             connect(panel, &DatabasePanel::configureRequested, this, [this] { showSettings(DatabaseSettingsPage::tr("Database")); });
         }
         showBottomPanel(panel);
     });
-    addAction(tools, tr("Export to Text File…"), QKeySequence(Qt::ALT | Qt::Key_O), [this] { exportToTextFile(); });
-    if (help != nullptr) {
-        addAction(help, tr("Context Help"), QKeySequence(Qt::Key_F1), [this] { contextHelp(); });
-        addAction(help, tr("Learn IDE Features"), QKeySequence(), [this] { showLearn(); });
-        addAction(help, tr("Run Performance Script…"), QKeySequence(), [this] { runPerformanceScript(); });
-    }
+    toolWindows_->link(QStringLiteral("database"), database);
 }
 
 void MainWindow::showAssistant() {
@@ -280,7 +289,7 @@ void MainWindow::showAssistant() {
             const QString selection = editor->textCursor().selectedText().replace(QChar::ParagraphSeparator, u'\n');
             return AssistantPanel::Context{editor->filePath(), editor->toPlainText(), selection, projectRoot_};
         }, {}, bottomTabs_);
-        bottomTabs_->addTab(panel, tr("AI Assistant"));
+        toolWindows_->addPanel(QStringLiteral("assistant"), panel, tr("AI Assistant"));
         panel->setToolRunner([this](const QString& name, const QJsonObject& input, std::function<void(const QString&, bool)> done) {
             runAgentTool(name, input, std::move(done));
         });
@@ -293,7 +302,7 @@ void MainWindow::showLearn() {
     auto* panel = findChild<LearnPanel*>();
     if (!panel) {
         panel = new LearnPanel(bottomTabs_);
-        bottomTabs_->addTab(panel, tr("Learn"));
+        toolWindows_->addPanel(QStringLiteral("learn"), panel, tr("Learn"));
         connect(panel, &LearnPanel::practiceReady, this, [this](const QString& path) { openFile(path); });
         connect(panel, &LearnPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     }
@@ -313,7 +322,7 @@ void MainWindow::showDiagram() {
     auto* panel = findChild<DiagramPanel*>();
     if (!panel) {
         panel = new DiagramPanel(bottomTabs_);
-        bottomTabs_->addTab(panel, tr("Diagram"));
+        toolWindows_->addPanel(QStringLiteral("diagram"), panel, tr("Diagram"));
         connect(panel, &DiagramPanel::classActivated, this,
                 [this](const QString& file, int line, int column) { openLocation(file, {line, column}); });
         connect(panel, &DiagramPanel::message, this, [this](const QString& text) {
@@ -375,7 +384,8 @@ void MainWindow::jumpToLastToolWindow() {
     QDockWidget* dock = lastToolDock_ != nullptr ? lastToolDock_.data() : bottomDock_;
     dock->show();
     dock->raise();
-    if (QWidget* target = dock == bottomDock_ ? bottomTabs_->currentWidget() : dock->widget()) {
+    const auto* pages = qobject_cast<QTabWidget*>(dock->widget());
+    if (QWidget* target = pages != nullptr ? pages->currentWidget() : dock->widget()) {
         target->setFocus();
     }
 }

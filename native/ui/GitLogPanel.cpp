@@ -1,4 +1,5 @@
 #include "ui/GitLogPanel.h"
+#include "ui/IconButton.h"
 #include "ui/ItemViewKeys.h"
 
 #include "core/GitRepository.h"
@@ -201,9 +202,11 @@ void GitLogPanel::buildUi() {
     path_->setPlaceholderText(tr("Paths"));
     auto* refresh = new QToolButton(this);
     refresh->setText(tr("Refresh"));
+    showIconOnly(refresh, IconId::Refresh);
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(scaled(kBarDesignMarginX), scaled(kBarDesignMarginY), scaled(kBarDesignMarginX),
                             scaled(kBarDesignMarginY));
+    bar->setSpacing(toolBarSpacing());
     bar->addWidget(text_, 2);
     bar->addWidget(branch_, 1);
     bar->addWidget(author_, 1);

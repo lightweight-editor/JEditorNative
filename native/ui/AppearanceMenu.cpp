@@ -1,5 +1,6 @@
 #include "ui/AppearanceMenu.h"
 
+#include "ui/MainMenuBar.h"
 #include "ui/Theme.h"
 
 #include <QActionGroup>
@@ -87,6 +88,10 @@ void addAppearanceMenu(QMenu* view, QWidget* parent) {
     QObject::connect(themes, &QMenu::aboutToShow, themes, [themes] { fillThemes(themes); });
     QObject::connect(schemes, &QMenu::aboutToShow, schemes, [schemes, parent] { fillSchemes(schemes, parent); });
     QObject::connect(styles, &QMenu::aboutToShow, styles, [styles] { fillStyles(styles); });
+    QAction* menuRow = appearance->addAction(QObject::tr("Main Menu in a Separate Row"));
+    menuRow->setCheckable(true);
+    QObject::connect(appearance, &QMenu::aboutToShow, menuRow, [menuRow] { menuRow->setChecked(MainMenuBar::usesSeparateRow()); });
+    QObject::connect(menuRow, &QAction::triggered, menuRow, [](bool on) { MainMenuBar::setSeparateRow(on); });
     appearance->addSeparator();
     // 照 PyCharm 的 Increase/Decrease Font Size in All Editors：Alt+Shift+. 放大、Alt+Shift+, 縮小。
     // Ctrl+Shift+. 是 Fold Code Block、Ctrl+0 是書籤 0，所以重設大小和 PyCharm 一樣沒有預設快捷鍵。

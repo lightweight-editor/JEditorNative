@@ -8,6 +8,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/ProfilePanel.h"
 #include "ui/UiMetrics.h"
+#include "ui/ToolWindows.h"
 
 #include <QActionGroup>
 #include <QDialog>
@@ -129,12 +130,12 @@ void checkProfiler(MainWindow* window, FileIndex* index, const RunCommand& comma
     });
 }
 
-ProfilePanel* profilePanel(MainWindow* window, QTabWidget* tools, FileIndex* index) {
+ProfilePanel* profilePanel(MainWindow* window, ToolWindows* tools, FileIndex* index) {
     if (auto* existing = window->findChild<ProfilePanel*>()) {
         return existing;
     }
-    auto* panel = new ProfilePanel(tools);
-    tools->addTab(panel, MainWindow::tr("Profiler"));
+    auto* panel = new ProfilePanel(window);
+    tools->addPanel(QStringLiteral("profiler"), panel, MainWindow::tr("Profiler"));
     QObject::connect(index, &FileIndex::projectChanged, panel, &ProfilePanel::clear);
     QObject::connect(panel, &ProfilePanel::sourceRequested, window, [window](const QString& path, int line) {
         window->openLocation(path, {line - 1, 0});
@@ -210,11 +211,11 @@ bool chartEditor(ChartPanel* panel, CodeEditor* editor, bool allowAnyFile) {
 }  // namespace
 
 void MainWindow::addPerformanceActions(QMenu* runMenu, QMenu* tools) {
-    addAction(tools, tr("Charts"), {}, [this] {
+    QAction* charts = addAction(tools, tr("Charts"), {}, [this] {
         auto* panel = findChild<ChartPanel*>();
         if (!panel) {
             panel = new ChartPanel(bottomTabs_);
-            bottomTabs_->addTab(panel, tr("Charts"));
+            toolWindows_->addPanel(QStringLiteral("charts"), panel, tr("Charts"));
             connect(fileIndex_, &FileIndex::projectChanged, panel, &ChartPanel::clear);
             connect(panel, &ChartPanel::editorRequested, this, [this, panel] {
                 auto* source = currentEditor();
@@ -233,6 +234,7 @@ void MainWindow::addPerformanceActions(QMenu* runMenu, QMenu* tools) {
         chartEditor(panel, currentEditor(), false);
         showBottomPanel(panel);
     });
+    toolWindows_->link(QStringLiteral("charts"), charts);
     if (!runMenu) {
         return;
     }
@@ -260,7 +262,9 @@ void MainWindow::addPerformanceActions(QMenu* runMenu, QMenu* tools) {
     addAction(runMenu, tr("Profile"), {}, [start] { start(ProfileSession::Mode::Profile); });
     addProfilerMenu(runMenu);
     addAction(runMenu, tr("Benchmark…"), {}, [start] { start(ProfileSession::Mode::Benchmark); });
-    addAction(runMenu, tr("Show Profiler"), {}, [this] { showBottomPanel(profilePanel(this, bottomTabs_, fileIndex_)); });
+    toolWindows_->link(QStringLiteral("profiler"),
+                       addAction(runMenu, tr("Show Profiler"), {}, [this] { showBottomPanel(profilePanel(this, toolWindows_, fileIndex_)); }),
+                       tr("Profiler"));
 }
 
 void MainWindow::measurePython(const RunConfig& config, int iterations) {
@@ -277,7 +281,7 @@ void MainWindow::measurePython(const RunConfig& config, int iterations) {
             if (projectRoot_ != project) {
                 return;
             }
-            auto* panel = profilePanel(this, bottomTabs_, fileIndex_);
+            auto* panel = profilePanel(this, toolWindows_, fileIndex_);
             const auto root = projectRoot_.isEmpty() ? command.workingDirectory : projectRoot_;
             if (!panel->run(config, command, root, mode, iterations, kind)) {
                 statusBar()->showMessage(panel->capacityError(), kStatusMs);

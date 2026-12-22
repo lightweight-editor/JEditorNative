@@ -1,6 +1,7 @@
 #include "core/ClosedTabs.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
+#include "ui/Icons.h"
 #include "ui/MainWindow.h"
 #include "ui/SettingsDialog.h"
 
@@ -18,6 +19,11 @@
 #include <QtTest>
 
 namespace {
+
+// 沒釘選的分頁顯示檔案種類的圖示 / An unpinned tab shows its file kind instead.
+bool isPinIcon(const QIcon& icon) {
+    return icon.name() == je::icon(je::IconId::Pin).name();
+}
 
 constexpr int kTimeoutMs = 10000;
 
@@ -108,8 +114,8 @@ private slots:
         pin->trigger();
         QVERIFY(pin->isChecked());
         QCOMPARE(tabNames(tabs), (QStringList{"c.txt", "a.txt", "b.txt"}));
-        QVERIFY(!tabs->tabIcon(0).isNull());
-        QVERIFY(tabs->tabIcon(1).isNull());
+        QVERIFY(isPinIcon(tabs->tabIcon(0)));
+        QVERIFY(!isPinIcon(tabs->tabIcon(1)));
         tabs->setCurrentIndex(2);
         QVERIFY(!pin->isChecked());
         closeOthers->trigger();
@@ -119,7 +125,7 @@ private slots:
         QVERIFY(pin->isChecked());
         pin->trigger();
         QVERIFY(!pin->isChecked());
-        QVERIFY(tabs->tabIcon(0).isNull());
+        QVERIFY(!isPinIcon(tabs->tabIcon(0)));
         closeUnpinned->trigger();
         QCOMPARE(tabs->count(), 0);
     }
@@ -196,8 +202,8 @@ private slots:
         window.openProject(project.path());
         QTRY_COMPARE_WITH_TIMEOUT(tabs->count(), 3, kTimeoutMs);
         QCOMPARE(tabNames(tabs), (QStringList{"c.txt", "a.txt", "b.txt"}));
-        QVERIFY(!tabs->tabIcon(0).isNull());
-        QVERIFY(tabs->tabIcon(1).isNull());
+        QVERIFY(isPinIcon(tabs->tabIcon(0)));
+        QVERIFY(!isPinIcon(tabs->tabIcon(1)));
     }
 
     void compareWithClipboardShowsTheClipboardBesideTheSelectionOrFile() {
