@@ -47,7 +47,7 @@ PyCharm's workflow should not need gigabytes of memory. The same Python file ope
 | | Private memory | Working set | CPU time to start |
 | --- | --- | --- | --- |
 | JEditor, the predecessor in Python (PySide6) | 297 MB | 419 MB | 6.2 s |
-| **JEditor Native** | **30 MB** | **72 MB** | **0.9 s** |
+| **JEditor Native** | **31 MB** | **72 MB** | **0.9 s** |
 
 *Windows 11, 1920×1080 at 100 %, a file with Chinese comments, started with `python -m jeditor_native`. JEditor Native was measured
 in December 2026, JEditor earlier on the same computer. JEditor also starts QtWebEngine, which takes another 223 MB.*

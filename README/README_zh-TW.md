@@ -44,7 +44,7 @@ PyCharm 的操作方式不該需要好幾 GB 的記憶體。兩個編輯器開�
 | | 私有記憶體 | 工作集 | 啟動用的 CPU 時間 |
 | --- | --- | --- | --- |
 | JEditor，以 Python 寫成的前一代（PySide6） | 297 MB | 419 MB | 6.2 秒 |
-| **JEditor Native** | **30 MB** | **72 MB** | **0.9 秒** |
+| **JEditor Native** | **31 MB** | **72 MB** | **0.9 秒** |
 
 *Windows 11，1920×1080、100% 縮放，檔案含中文註解，以 `python -m jeditor_native` 啟動。JEditor Native 於 2026 年 12 月測量，JEditor 是較早之前在
 同一台電腦上測量。JEditor 還會啟動 QtWebEngine，另佔 223 MB。*
