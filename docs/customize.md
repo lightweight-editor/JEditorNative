@@ -55,7 +55,9 @@ popup** or **Tool window only** for each group.
 ## Keymap
 
 **Settings › Keymap** lists every action. Select one, press the new shortcut and apply; **Remove Shortcut** unbinds
-it and **Reset to Default** restores PyCharm's key. Shortcuts are stored as `keymap/<Action>` in the settings file.
+it and **Reset to Default** restores PyCharm's key. When the new shortcut already belongs to other actions, the editor
+asks whether to **Remove** it from them, **Leave** both (Qt then runs neither while both are active) or **Cancel**.
+Shortcuts are stored as `keymap/<Action>` in the settings file.
 
 ## Interface language
 

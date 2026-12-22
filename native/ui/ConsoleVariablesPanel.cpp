@@ -4,6 +4,7 @@
 #include "ui/UiMetrics.h"
 
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QScrollBar>
@@ -67,15 +68,72 @@ bool ConsoleVariablesPanel::eventFilter(QObject* watched, QEvent* event) {
 void ConsoleVariablesPanel::showMenu(const QPoint& position) {
     QTreeWidgetItem* item = tree_->itemAt(position);
     const QString text = item != nullptr ? dataViewText(item) : QString();
-    if (text.isEmpty()) {
+    const bool settable = item != nullptr && setter_ && canSetValue(item);
+    if (text.isEmpty() && !settable) {
         return;
     }
     auto* menu = new QMenu(tree_);
     connect(menu, &QMenu::aboutToHide, menu, &QObject::deleteLater);
     const ConsoleVariablePath path = pathOf(item);
     const QString title = titleOf(item);
-    menu->addAction(text, this, [this, path, title] { emit viewDataRequested(path, title); });
+    if (!text.isEmpty()) {
+        menu->addAction(text, this, [this, path, title] { emit viewDataRequested(path, title); });
+    }
+    if (settable) {
+        menu->addAction(tr("Set Value…"), this, [this, path] { askValue(path); });
+    }
     menu->popup(tree_->viewport()->mapToGlobal(position));
+}
+
+void ConsoleVariablesPanel::askValue(const ConsoleVariablePath& path) {
+    // 選單或對話框開著時新的摘要會換掉所有列，所以每次都依路徑重新找
+    // A new snapshot replaces every row while the menu or dialog is open, so the row is found by its path each time.
+    const QTreeWidgetItem* item = findItem(path);
+    if (item == nullptr) {
+        return;
+    }
+    bool accepted = false;
+    const QString literal = QInputDialog::getText(this, tr("Set Value"), tr("New value of %1 (a Python literal):").arg(titleOf(item)),
+                                                  QLineEdit::Normal, item->text(kValueColumn), &accepted);
+    const QTreeWidgetItem* current = findItem(path);
+    if (!accepted || current == nullptr || literal.trimmed().isEmpty()) {
+        return;
+    }
+    if (literal.size() > kMaxConsoleValueChars) {
+        emit valueRejected(tr("The value can be at most %1 characters long").arg(kMaxConsoleValueChars));
+    } else if (!setValue(current, literal)) {
+        emit valueRejected(tr("The Python Console is not running"));
+    }
+}
+
+void ConsoleVariablesPanel::setSetter(Setter setter) {
+    setter_ = std::move(setter);
+}
+
+bool ConsoleVariablesPanel::canSetValue(const QTreeWidgetItem* item) {
+    if (item == nullptr || (item->flags() & Qt::ItemIsEnabled) == 0) {
+        return false;
+    }
+    const QTreeWidgetItem* parent = item->parent();
+    if (parent == nullptr) {
+        return true;
+    }
+    // 橋接只改內建的 list 與 dict；型別名稱一樣的自訂類別由橋接拒絕 / The bridge changes built-in lists and dicts
+    // only; a custom class with the same name is refused there.
+    const QString type = parent->data(kNameColumn, kTypeRole).toString();
+    return type == QLatin1String("list") || type == QLatin1String("dict");
+}
+
+bool ConsoleVariablesPanel::setValue(const QTreeWidgetItem* item, const QString& literal) {
+    if (!setter_ || !canSetValue(item) || literal.trimmed().isEmpty() || literal.size() > kMaxConsoleValueChars) {
+        return false;
+    }
+    const qint64 id = setter_(pathOf(item), literal.trimmed());
+    if (id < 0) {
+        return false;
+    }
+    pendingSets_.insert(id);
+    return true;
 }
 
 QString ConsoleVariablesPanel::dataViewText(const QTreeWidgetItem* item) {
@@ -115,6 +173,13 @@ void ConsoleVariablesPanel::showSnapshot(const ConsoleSnapshot& snapshot) {
 }
 
 void ConsoleVariablesPanel::showChildren(const ConsoleChildren& children) {
+    // 設值只在失敗時回覆；成功會送新摘要 / A set is answered only on failure; success sends a new snapshot.
+    if (pendingSets_.remove(children.id)) {
+        if (!children.error.isEmpty()) {
+            emit valueRejected(children.error);
+        }
+        return;
+    }
     const auto sent = pending_.constFind(children.id);
     if (sent == pending_.cend()) {
         return;

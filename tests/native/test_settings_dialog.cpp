@@ -1,12 +1,16 @@
 // 設定對話框的清單：分類標題、依頁內選項文字搜尋，以及切換頁面
 // The settings dialog's list: category headings, searching by the option texts inside pages, and switching pages.
 
+#include "core/KeymapShortcuts.h"
 #include "ui/SettingsDialog.h"
+
+#include <QAction>
 
 #include <QCheckBox>
 #include <QLabel>
 #include <QListWidget>
 #include <QStackedWidget>
+#include <QTreeWidget>
 #include <QVBoxLayout>
 #include <QtTest>
 
@@ -75,6 +79,49 @@ private slots:
         QCOMPARE(stack->currentWidget(), appearance);
         dialog.showPage("Appearance & Behavior");
         QCOMPARE(stack->currentWidget(), appearance);
+    }
+
+    void keymapRowsShareNoShortcutWithoutAsking() {
+        QCOMPARE(je::keymap::conflictingRows({"Ctrl+A", "Ctrl+B, Ctrl+A", "", "Ctrl+A"}, 0, "Ctrl+A"), QList<int>({1, 3}));
+        QVERIFY(je::keymap::conflictingRows({"Ctrl+A"}, 1, QString()).isEmpty());
+        QCOMPARE(je::keymap::withoutShortcut("Ctrl+B, Ctrl+A, F2", "Ctrl+A"), QString("Ctrl+B, F2"));
+
+        QAction first("First");
+        QAction second("Second");
+        QAction third("Third");
+        const QKeySequence key(Qt::CTRL | Qt::Key_K);
+        second.setShortcut(key);
+        third.setShortcut(key);
+        je::KeymapSettingsPage page({&first, &second, &third});
+        auto* tree = page.findChild<QTreeWidget*>();
+        QVERIFY(tree);
+        QStringList asked;
+        auto choice = je::KeymapSettingsPage::ConflictChoice::Cancel;
+        page.setConflictPrompt([&](const QString&, const QStringList& actions) {
+            asked = actions;
+            return choice;
+        });
+        tree->setCurrentItem(tree->topLevelItem(0));
+        const QString text = key.toString(QKeySequence::NativeText);
+
+        // 取消：什麼都不變 / Cancel: nothing changes.
+        page.assignShortcut(key);
+        QCOMPARE(asked, QStringList({"Second", "Third"}));
+        QCOMPARE(tree->topLevelItem(0)->text(1), QString());
+        QCOMPARE(tree->topLevelItem(1)->text(1), text);
+
+        // 移除：只有新指定的動作保留這組鍵 / Remove: only the newly assigned action keeps the keys.
+        choice = je::KeymapSettingsPage::ConflictChoice::Remove;
+        page.assignShortcut(key);
+        QCOMPARE(tree->topLevelItem(0)->text(1), text);
+        QCOMPARE(tree->topLevelItem(1)->text(1), QString());
+        QCOMPARE(tree->topLevelItem(2)->text(1), QString());
+
+        // 沒有衝突時不詢問 / No question without a conflict.
+        asked.clear();
+        tree->setCurrentItem(tree->topLevelItem(1));
+        page.assignShortcut(QKeySequence(Qt::CTRL | Qt::Key_J));
+        QVERIFY(asked.isEmpty());
     }
 };
 

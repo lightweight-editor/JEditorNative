@@ -57,7 +57,7 @@ Folds come from the syntax tree, the language server, indentation and `# region`
 
 ## Text tools
 
-**Edit › Text** changes the selection or the whole file: sort, reverse, remove duplicate or blank lines, trim
+**Edit › Text** changes the selection or the whole file: sort, sort naturally (`file2` before `file10`), reverse, remove duplicate or blank lines, trim
 trailing whitespace, convert indentation, align by a delimiter, change naming style (snake_case, camelCase,
 PascalCase, kebab-case, UPPER_SNAKE_CASE), Base64, URL, HTML and JSON escaping, number bases and statistics.
 

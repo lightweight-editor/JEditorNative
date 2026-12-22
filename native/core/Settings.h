@@ -61,6 +61,8 @@ inline constexpr char kEditorInlayHints[] = "editor/inlayHints";
 inline constexpr char kEditorSoftWrapFiles[] = "editor/softWrapFiles";
 inline constexpr char kEditorStripTrailingSpaces[] = "editor/stripTrailingSpaces";
 inline constexpr char kEditorEnsureFinalNewline[] = "editor/ensureFinalNewline";
+/// 明確存檔（Ctrl+S、Save All）前先排版 / Reformat before an explicit save (Ctrl+S, Save All).
+inline constexpr char kEditorReformatOnSave[] = "editor/reformatOnSave";
 inline constexpr char kEditorIndentPrefix[] = "editor/indent/";
 inline constexpr char kPythonFileTemplate[] = "editor/template/python";
 inline constexpr char kProjectsDirectory[] = "project/projectsDirectory";
@@ -88,6 +90,7 @@ inline constexpr bool kInlayHints = true;
 inline constexpr char kSoftWrapFiles[] = "*.md; *.txt; *.rst; *.adoc";
 inline constexpr char kStripTrailingSpaces[] = "modified";
 inline constexpr bool kEnsureFinalNewline = true;
+inline constexpr bool kReformatOnSave = false;
 inline constexpr int kIndentSize = 4;
 inline constexpr char kTestRunner[] = "autodetect";
 inline constexpr char kDocstringFormat[] = "rest";

@@ -224,7 +224,8 @@ focus modes (Distraction Free, Presentation, Zen, Full Screen) snapshot and rest
 Shelves (`core/GitShelf`) are named patches outside the repository, verified to reverse-apply before files are
 reverted; Recent Changes groups Local History events. The Python Console runs Python's own REPL through
 `ConsoleBridge.py`, which writes variable snapshots to files in a private temporary folder (never the terminal
-stream) with repr limits and a time budget. Python Packages queries PyPI's JSON API through curl (`core/PythonPackages`,
+stream) with repr limits and a time budget. Set Value in its variables pane sends a `set` request whose value the bridge
+reads with `ast.literal_eval` and assigns only to a top-level name or an item of an exact `list` or `dict`. Python Packages queries PyPI's JSON API through curl (`core/PythonPackages`,
 `PyPiClient`, at most four lookups at a time) and installs through the user's pip / uv choice.
 
 **Pull requests, Data View and context menus.** The Pull Requests window (`core/PullRequests`,
@@ -353,6 +354,10 @@ operations and non-local URI edits are rejected. The server receives the outcome
 Workers validate UTF-16 ranges, preserve UTF-8 BOMs and original line endings and recheck hashes before
 committing. The GUI checks the editor identity, text revision and any specified LSP version before
 making an undoable change. Commits are atomic per file.
+Whole-document formatting (`EditorLsp::format` and `formatWithTool`) always ends with
+`formattingFinished(changed)`, also when nothing could start. Reformat on save uses it: `MainWindow::saveWithActions`
+starts the built-in formatter and a `FormatThenSave` waiter saves on that signal (queued) or after 35 seconds, so an
+explicit save is never lost. Plugin formatters do not report an end and are not run on save.
 
 **Run and debug.** A `RunConfig` (script, module or pytest; `.env`; parameters) becomes a
 `RunCommand` (`buildRunCommand`, adding content and source roots to `PYTHONPATH`, plus the Plots
