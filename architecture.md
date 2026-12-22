@@ -354,6 +354,10 @@ operations and non-local URI edits are rejected. The server receives the outcome
 Workers validate UTF-16 ranges, preserve UTF-8 BOMs and original line endings and recheck hashes before
 committing. The GUI checks the editor identity, text revision and any specified LSP version before
 making an undoable change. Commits are atomic per file.
+Whole-document formatting (`EditorLsp::format` and `formatWithTool`) always ends with
+`formattingFinished(changed)`, also when nothing could start. Reformat on save uses it: `MainWindow::saveWithActions`
+starts the built-in formatter and a `FormatThenSave` waiter saves on that signal (queued) or after 35 seconds, so an
+explicit save is never lost. Plugin formatters do not report an end and are not run on save.
 
 **Run and debug.** A `RunConfig` (script, module or pytest; `.env`; parameters) becomes a
 `RunCommand` (`buildRunCommand`, adding content and source roots to `PYTHONPATH`, plus the Plots

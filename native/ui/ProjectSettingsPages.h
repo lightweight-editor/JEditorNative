@@ -44,6 +44,7 @@ private:
     QLineEdit* softWrapFiles_ = nullptr;
     QComboBox* stripTrailing_ = nullptr;
     QCheckBox* finalNewline_ = nullptr;
+    QCheckBox* reformatOnSave_ = nullptr;
     QTableWidget* indents_ = nullptr;
     QPlainTextEdit* pythonTemplate_ = nullptr;
 };
