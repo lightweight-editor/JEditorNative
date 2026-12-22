@@ -46,3 +46,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261221-04 | 2026-12-21 | AI 助理的 OpenAI 相容 API | #done #jeditor #ai |
 | U-20261222-01 | 2026-12-22 | 獨立的網頁瀏覽器 JEditorBrowser | #done #ui #perf |
 | U-20261222-02 | 2026-12-22 | 介面重作：圖示列、標題列、平面外觀與新的主題色調 | #done #ui #ux #theme #i18n #perf |
+| U-20261222-03 | 2026-12-22 | 重寫 README 與使用指南 | #done #docs #i18n |

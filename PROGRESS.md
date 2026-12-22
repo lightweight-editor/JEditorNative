@@ -86,4 +86,8 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 ## 待辦
 
 - **#4** 〔決定〕之後與 JEditor／PyBreeze 的關係：並存、取代，或讓 PyBreeze 改用這個。遠端倉庫已建立在
-  `lightweight-editor/JEditorNative`（私有）。
+  `lightweight-editor/JEditorNative`（公開）。
+- **#45** 2026-12-22 Linux 封裝版的 `webview/JEditorWidgets`、`media/JEditorMedia`（以及之後的 `JEditorBrowser`）在別的電腦上啟動不了：
+  RUNPATH 寫死成 CI 的 `/home/runner/work/_temp/Qt/…/gcc_64/lib`，套件裡也沒有 Qt WebEngine 與 Qt Multimedia 的函式庫。要不就像
+  `JEditorShare` 一樣用 `$ORIGIN` 並附上函式庫（WebEngine 約多 240 MB），要不就不打包這幾個程式，讓選單照 macOS 的方式處理。
+  修好後更新 `docs/install.md`、`docs/zh-TW/install.md` 的「各系統的差別」。
