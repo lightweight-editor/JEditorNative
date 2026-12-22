@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QFileSystemWatcher>
 #include <QFutureWatcher>
+#include <QMessageBox>
 #include <QSaveFile>
 #include <QSplitter>
 #include <QTemporaryDir>
@@ -67,6 +68,9 @@ PythonConsolePage::PythonConsolePage(QWidget* parent)
     layout->addWidget(splitter, 1);
     setFocusProxy(terminal_);
     variables_->setRequester([this](const ConsoleVariablePath& path) { return sendRequest(path); });
+    variables_->setSetter([this](const ConsoleVariablePath& path, const QString& value) { return sendSetRequest(path, value); });
+    connect(variables_, &ConsoleVariablesPanel::valueRejected, this,
+            [this](const QString& error) { QMessageBox::warning(this, tr("Set Value"), error); });
     variables_->setVisible(showVariables_->isChecked());
     connect(watcher_, &QFileSystemWatcher::directoryChanged, this, &PythonConsolePage::readChannel);
     connect(terminal_, &TerminalWidget::finished, this, [this] {
@@ -182,6 +186,15 @@ qint64 PythonConsolePage::sendRequest(const ConsoleVariablePath& path) {
     const qint64 id = nextRequest_++;
     const QString file = QDir(channel_->path()).filePath(consoleRequestFileName(id));
     return writeFile(file, consoleChildrenRequest(id, path)) ? id : -1;
+}
+
+qint64 PythonConsolePage::sendSetRequest(const ConsoleVariablePath& path, const QString& value) {
+    if (!channel_ || terminal_ == nullptr || !terminal_->isRunning()) {
+        return -1;
+    }
+    const qint64 id = nextRequest_++;
+    const QString file = QDir(channel_->path()).filePath(consoleRequestFileName(id));
+    return writeFile(file, consoleSetRequest(id, path, value)) ? id : -1;
 }
 
 void PythonConsolePage::readChannel() {

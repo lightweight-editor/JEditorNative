@@ -18,6 +18,7 @@ constexpr char kIndentGuides[] = "editor/indentGuides";
 constexpr char kMethodSeparators[] = "editor/methodSeparators";
 constexpr char kBreadcrumbs[] = "editor/breadcrumbs";
 constexpr char kStickyLines[] = "editor/stickyLines";
+constexpr char kMinimap[] = "editor/minimap";
 constexpr char kStickyLineLimit[] = "editor/stickyLineLimit";
 constexpr char kInlayHints[] = "editor/inlayHints";
 constexpr char kInlayTypes[] = "editor/inlayTypes";
@@ -55,6 +56,7 @@ EditorViewOptions loadEditorViewOptions(const QSettings& settings) {
     options.spelling = flag(settings, kSpelling, defaults.spelling);
     options.injections = flag(settings, kInjections, defaults.injections);
     options.codeVision = flag(settings, kCodeVision, defaults.codeVision);
+    options.minimap = flag(settings, kMinimap, defaults.minimap);
     options.acceptedWords = settings.value(QLatin1StringView(kAcceptedWords)).toStringList();
     return options;
 }
@@ -72,6 +74,7 @@ void saveEditorViewOptions(QSettings& settings, const EditorViewOptions& options
     settings.setValue(QLatin1StringView(kMethodSeparators), options.methodSeparators);
     settings.setValue(QLatin1StringView(kBreadcrumbs), options.breadcrumbs);
     settings.setValue(QLatin1StringView(kStickyLines), options.stickyLines);
+    settings.setValue(QLatin1StringView(kMinimap), options.minimap);
     settings.setValue(QLatin1StringView(kStickyLineLimit), options.stickyLineLimit);
     settings.setValue(QLatin1StringView(kInlayHints), options.inlayHints);
     settings.setValue(QLatin1StringView(kInlayTypes), options.inlayTypes);

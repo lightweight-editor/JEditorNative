@@ -52,6 +52,9 @@ public:
     /// 用內建的 Python 排版程式之一（ruff、black、autopep8、yapf）/ Format with one of the built-in Python formatters
     /// (ruff, black, autopep8, yapf).
     void formatWithTool(const QString& tool);
+    /// 這份文件有沒有內建的整份排版方式（伺服器、Python 的排版程式或 JSON）。
+    /// Whether the document has a built-in whole-document formatter (the server, a Python formatter or JSON).
+    bool canFormat() const;
     void requestSymbols(std::function<void(const QList<SymbolEntry>&)> handler);
     /// 伺服器已就緒且能列出符號 / Whether the server is ready and can list symbols.
     bool canListSymbols() const;
@@ -101,6 +104,10 @@ signals:
     void locationRequested(const QString& path, const je::LspPosition& position);
     void workspaceEditRequested(const QHash<QString, QList<je::LspTextEdit>>& edits);
     void message(const QString& text);
+    /// format、formatWithTool 每次呼叫都以這個訊號結束（成功、失敗、取消或沒有排版程式）；changed 表示套用了排版結果。
+    /// Every call of format or formatWithTool ends with this signal (success, failure, cancellation or no formatter);
+    /// changed tells whether a formatted text was applied.
+    void formattingFinished(bool changed);
 
 private:
     class Formatting;

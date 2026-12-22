@@ -53,17 +53,17 @@ Windows 發行版現已內建 **ty**，並為 JSON、JSONC、Markdown 內建 **J
 | 類別 | 內容 | 快速鍵 |
 | --- | --- | --- |
 | 編輯 | Python 用 Tree-sitter 上色，20 種外掛語言用規則運算式上色；聰明的縮排、括號與引號配對、聰明的 Home 與退格 | |
-| | 分割編輯器、階層連結列、固定行、嵌入提示、右邊界與視覺輔助線、縮排輔助線、空白字元 | 檢視 › 編輯器分頁、設定 › 編輯器 |
+| | 分割編輯器、階層連結列、固定行、縮圖、嵌入提示、右邊界與視覺輔助線、縮排輔助線、空白字元 | 檢視 › 編輯器分頁、設定 › 編輯器 |
 | | 移動陳述式／元素、完成目前陳述式、環繞／解除包裝、後置範本、循環展開單字、分割行、自動縮排行、區塊註解、對應的括號、欄選取模式 | `Ctrl+Shift+Up/Down`、`Ctrl+Alt+Shift+Left/Right`、`Ctrl+Shift+Enter`、`Ctrl+Alt+T`、`Ctrl+Shift+Delete`、`Alt+/`、`Ctrl+Enter`、`Ctrl+Alt+I`、`Ctrl+Shift+/`、`Ctrl+Shift+M`、`Alt+Shift+Insert` |
 | | 以行註解加上註解、重複行或選取範圍、上移／下移行；開始新行（或在目前行之前） | `Ctrl+/`、`Ctrl+D`、`Alt+Shift+Up/Down`、`Shift+Enter`、`Ctrl+Alt+Enter` |
 | | 多重游標 | `Alt+J`、`Alt+Shift+J`、`Ctrl+Alt+Shift+J`、`Alt+Shift`＋點擊 |
 | | 程式碼摺疊（Tree-sitter、LSP、縮排、`# region`） | `Ctrl+-` / `Ctrl+=`、`Ctrl+Shift+-` / `Ctrl+Shift+=`、`Ctrl+.`、`Ctrl+Alt+.` |
 | | 擴大／縮小選取範圍 | `Ctrl+W` / `Ctrl+Shift+W` |
 | | 含預留位置的即時範本 | `Tab`、`Ctrl+J` |
-| | 文字工具：大小寫、合併行、排序、移除重複行、移除行尾空白、命名風格、Base64／URL／HTML／JSON、進位制、依分隔符號對齊、統計資訊 | `Ctrl+Shift+U`、`Ctrl+Shift+J`、編輯 › 文字 |
+| | 文字工具：大小寫、合併行、排序（含自然排序）、移除重複行、移除行尾空白、命名風格、Base64／URL／HTML／JSON、進位制、依分隔符號對齊、統計資訊 | `Ctrl+Shift+U`、`Ctrl+Shift+J`、編輯 › 文字 |
 | | 從歷史記錄貼上、貼上時縮排至游標位置、巨集、書籤（編號與助憶鍵）、本機歷程記錄、草稿檔案 | `Ctrl+Shift+V`、`F11`、`Shift+F11`、`Ctrl+F11`、`Ctrl+Shift+0-9`、`Ctrl+Alt+Shift+Insert` |
 | | 編碼（UTF-8/16、Big5、GB18030、Shift_JIS…）、換行符號、自動換行、失去焦點時自動儲存、外部變更時重新載入 | 「檔案」選單、狀態列 |
-| 程式碼智慧（LSP） | 補全、快速文件、前往宣告、尋找使用處、重新命名、重新格式化程式碼（伺服器、ruff、black、autopep8、yapf、外掛格式化工具或內建 JSON） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
+| 程式碼智慧（LSP） | 補全、快速文件、前往宣告、尋找使用處、重新命名、重新格式化程式碼（伺服器、ruff、black、autopep8、yapf、外掛格式化工具或內建 JSON，可選擇存檔時執行） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
 | | 快速修正與 Python 意圖動作（含函式型別標註與匯入別名）、參數資訊、醒目提示使用處、型別資訊、快速定義、語言伺服器與選用的 Ruff 即時診斷、下一個／上一個錯誤 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
 | 重構 | 重新命名、變更簽章、移動、複製、安全刪除、擷取方法、引入變數／常數／欄位／參數、內嵌（rope）、同檔案內上移或下移方法、將方法轉成函式、模組與單檔套件互轉、最佳化匯入、產生（覆寫／實作方法）、檢查程式碼 | `Shift+F6`、`Ctrl+F6`、`F6`、`F5`、`Alt+Delete`、`Ctrl+Alt+M/V/C/F/P/N`、`Ctrl+Alt+O`、`Alt+Insert`、`Alt+Shift+I` |
 | 導覽 | 隨處搜尋、前往檔案／類別／符號／實作／型別宣告／父類別方法／測試、檔案結構、最近的檔案與位置、切換器、尋找動作、前往行、呼叫階層 | Double `Shift`、`Ctrl+Shift+N`、`Ctrl+N`、`Ctrl+Alt+Shift+N`、`Ctrl+Alt+B`、`Ctrl+Shift+B`、`Ctrl+U`、`Ctrl+Shift+T`、`Ctrl+F12`、`Ctrl+E`、`Ctrl+Shift+E`、`Ctrl+Tab`、`Ctrl+Shift+A`、`Ctrl+G`、`Ctrl+Alt+H` |

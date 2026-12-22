@@ -3,6 +3,7 @@
 
 #include "core/InlineDebugValues.h"
 #include "core/JsonTranslator.h"
+#include "core/KeymapShortcuts.h"
 #include "core/PluginRegistry.h"
 #include "core/Settings.h"
 #include "ui/EditingTools.h"
@@ -423,7 +424,51 @@ void KeymapSettingsPage::setShortcut(const QKeySequence& shortcut, bool reset) {
     const QList<QKeySequence> shortcuts =
         reset ? action->property(kDefaultShortcutsProperty).value<QList<QKeySequence>>()
               : (shortcut.isEmpty() ? QList<QKeySequence>() : QList<QKeySequence>{shortcut});
+    // 兩個動作用同一組鍵時 Qt 一個都不執行，所以先問要不要從其他動作拿掉
+    // Qt runs neither of two actions that share keys, so ask first whether to take them from the others.
+    if (!reset && !shortcut.isEmpty() && !resolveConflicts(item, shortcut.toString(QKeySequence::NativeText))) {
+        onSelected();
+        return;
+    }
     item->setText(kShortcutColumn, shortcutText(shortcuts));
+}
+
+bool KeymapSettingsPage::resolveConflicts(QTreeWidgetItem* item, const QString& shortcut) {
+    QStringList rows;
+    for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
+        rows.append(tree_->topLevelItem(i)->text(kShortcutColumn));
+    }
+    const QList<int> conflicts = keymap::conflictingRows(rows, tree_->indexOfTopLevelItem(item), shortcut);
+    if (conflicts.isEmpty()) {
+        return true;
+    }
+    QStringList names;
+    for (const int row : conflicts) {
+        names.append(tree_->topLevelItem(row)->text(kNameColumn));
+    }
+    const ConflictChoice choice = conflictPrompt_ ? conflictPrompt_(shortcut, names) : askConflict(shortcut, names);
+    if (choice == ConflictChoice::Remove) {
+        for (const int row : conflicts) {
+            QTreeWidgetItem* other = tree_->topLevelItem(row);
+            other->setText(kShortcutColumn, keymap::withoutShortcut(other->text(kShortcutColumn), shortcut));
+        }
+    }
+    return choice != ConflictChoice::Cancel;
+}
+
+KeymapSettingsPage::ConflictChoice KeymapSettingsPage::askConflict(const QString& shortcut, const QStringList& actions) {
+    QMessageBox box(QMessageBox::Warning, tr("Keymap"),
+                    tr("%1 is already assigned to: %2. Remove it from the other actions?").arg(shortcut, actions.join(tr(", "))),
+                    QMessageBox::NoButton, this);
+    QAbstractButton* remove = box.addButton(tr("Remove"), QMessageBox::AcceptRole);
+    QAbstractButton* leave = box.addButton(tr("Leave"), QMessageBox::DestructiveRole);
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(static_cast<QPushButton*>(remove));
+    box.exec();
+    if (box.clickedButton() == remove) {
+        return ConflictChoice::Remove;
+    }
+    return box.clickedButton() == leave ? ConflictChoice::Leave : ConflictChoice::Cancel;
 }
 
 void KeymapSettingsPage::apply() {

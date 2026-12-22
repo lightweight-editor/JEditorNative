@@ -66,6 +66,7 @@ private:
     bool prepareChannel();
     void writeEnabledFlag(bool enabled);
     qint64 sendRequest(const ConsoleVariablePath& path);
+    qint64 sendSetRequest(const ConsoleVariablePath& path, const QString& value);
     void readChannel();
     void applyUpdate(const ConsoleChannelUpdate& update);
     void applyData(const QList<DataWindow>& answers);
