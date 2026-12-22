@@ -39,12 +39,28 @@ private slots:
         QCOMPARE(je::fuzzyScore(u"xyz", u"MainWindow"), -1);
     }
 
+    void matchedCharactersCanBeMarked() {
+        QCOMPARE(je::fuzzyPositions(u"mw", u"MainWindow"), (QList<int>{0, 4}));
+        // 連續的一段優先於零散的字元 / A run wins over scattered letters.
+        QCOMPARE(je::fuzzyPositions(u"win", u"swift MainWindow"), (QList<int>{10, 11, 12}));
+        QCOMPARE(je::fuzzyPositions(u" ord ", u"Order"), (QList<int>{0, 1, 2}));
+        QVERIFY(je::fuzzyPositions(QStringView(), u"Order").isEmpty());
+        QVERIFY(je::fuzzyPositions(u"zz", u"Order").isEmpty());
+    }
+
     void caseIsIgnored() {
         QVERIFY(je::fuzzyScore(u"MAIN", u"main.py") >= 0);
     }
 
     void wordStartsScoreHigherThanLettersInTheMiddle() {
         QVERIFY(je::fuzzyScore(u"ce", u"CodeEditor") > je::fuzzyScore(u"ce", u"scenery"));
+    }
+
+    void aWholeWordBeatsScatteredLetters() {
+        const QStringList candidates{"Run Markers in Gutter", "Remain", "Show Main Menu", "main"};
+        QCOMPARE(je::fuzzyRank("main", candidates, 4), QList<int>({3, 2, 1, 0}));
+        // 標示的也是字首那一處 / The highlighted letters are the ones at the word start.
+        QCOMPARE(je::fuzzyPositions(u"main", u"remain main").first(), 7);
     }
 
     void aMatchInTheFileNameRanksAboveOneInTheFolders() {
