@@ -65,6 +65,9 @@ public:
     void setLineNumbersVisible(bool visible);
     /// 編輯器底下的一列（導覽列），佔用捲動區的下緣 / A bar under the text (breadcrumbs), taken from the viewport's bottom.
     void setBottomPanel(QWidget* panel);
+    /// 文字右邊、垂直捲軸左邊的一欄（Minimap）；nullptr 拿掉 / A column right of the text and left of the vertical
+    /// scroll bar (the minimap); nullptr removes it.
+    void setRightPanel(QWidget* panel);
     void refreshViewportMargins();
     // 視覺輔助在編輯器外面畫，需要這幾個幾何資訊 / The visual aids paint from outside and need this geometry.
     using QPlainTextEdit::blockBoundingGeometry;
@@ -141,6 +144,8 @@ public:
     void setDiagnostics(const QList<Diagnostic>& diagnostics);
     const QList<Diagnostic>& diagnostics() const { return diagnostics_; }
     void setSearchMatches(const QList<QTextCursor>& matches);
+    /// 目前搜尋結果所在的行（可能重複）/ The lines of the current search hits, repeats included.
+    QList<int> searchMatchLines() const;
     /// 行號區右緣的 Git 變更標記 / The Git change markers at the right edge of the line-number area.
     void setLineChanges(const QList<LineChange>& changes);
     const QList<LineChange>& lineChanges() const { return lineChanges_; }
@@ -220,6 +225,8 @@ signals:
     void annotationClicked(int line);
     /// 編碼或換行符號改了 / The encoding or line separator changed.
     void formatChanged();
+    /// 診斷、搜尋結果或 Git 變更標記換了 / The diagnostics, search hits or Git change markers changed.
+    void markersChanged();
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
@@ -238,6 +245,7 @@ private:
     void initialize();
     void syncViews();
     int bottomPanelHeight() const;
+    int rightPanelWidth() const;
     enum class DiskRead { Loaded, Background, Failed };
     DiskRead readDiskText(const QString& path, QString* text, QString* error);
     void adoptLargeFile();
@@ -278,6 +286,7 @@ private:
     GutterClickHandler runColumnClick_;
     bool lineNumbersVisible_ = true;
     QPointer<QWidget> bottomPanel_;
+    QPointer<QWidget> rightPanel_;
     SyntaxTree* syntaxTree_ = nullptr;
     QSyntaxHighlighter* highlighter_ = nullptr;
     QPointer<QCompleter> completer_;
