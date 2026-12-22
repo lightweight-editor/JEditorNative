@@ -428,7 +428,8 @@ header; it takes its own row by setting and on the welcome screen. `ToolWindows`
 shared areas (`ToolsDock` at the bottom, `SideToolsDock` on the right). A tool window is added with `addPanel(id, …)`
 or `addDock(id, …)` and tied to its menu action with `link(id, …)`, which also opens one that is created on first
 use. Ids, their fixed order, default side and pinning are in `core/ToolWindowLayout`; only differences from the
-defaults are saved, under `window/toolWindows`. A page lifted into an editor tab stays owned by its id and returns with
+defaults are saved, under `window/toolWindows`. A side shows one tool window at a time; after `restoreState`,
+`settleRestoredLayout` reduces docks that an older layout stacked as tabs to the one in front. A page lifted into an editor tab stays owned by its id and returns with
 `takeBack`. `ToolDock` and `IslandFrame` paint the rounded panels. `TabPageRow` puts the find bar between a tab row
 and its pages and follows the active split group.
 

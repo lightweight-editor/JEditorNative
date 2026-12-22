@@ -176,6 +176,37 @@ private slots:
         QVERIFY(window.findChild<QToolBar*>("ActivityBar")->isVisible());
     }
 
+    void aLayoutWithStackedDocksKeepsTheOneInFront() {
+        {
+            // 舊版把這三個停駐窗疊成分頁，關閉時「專案」在最上層 / The older version stacked these docks as tabs, with Project in
+            // front when it closed.
+            QMainWindow old;
+            QDockWidget* first = nullptr;
+            for (const char* name : {"ProjectDock", "CommitDock", "StructureDock"}) {
+                auto* dock = new QDockWidget(&old);
+                dock->setObjectName(name);
+                old.addDockWidget(Qt::LeftDockWidgetArea, dock);
+                if (first == nullptr) {
+                    first = dock;
+                } else {
+                    old.tabifyDockWidget(first, dock);
+                }
+            }
+            old.resize(1200, 800);
+            old.show();
+            first->raise();
+            QCoreApplication::processEvents();
+            je::openSettings()->setValue(je::settings_keys::kWindowState, old.saveState());
+        }
+        je::MainWindow window;
+        window.startWith(project_.path());
+        window.show();
+        QCoreApplication::processEvents();
+        QTRY_VERIFY(window.findChild<QDockWidget*>("ProjectDock")->isVisible());
+        QVERIFY(window.findChild<QDockWidget*>("CommitDock")->isHidden());
+        QVERIFY(window.findChild<QDockWidget*>("StructureDock")->isHidden());
+    }
+
     void theMainMenuFoldsIntoTheHeader() {
         je::MainWindow window;
         window.startWith(project_.path());

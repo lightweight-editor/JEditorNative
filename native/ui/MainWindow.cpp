@@ -1275,6 +1275,7 @@ void MainWindow::restoreLayout() {
         }
     }
     restoreState(settings->value(settings_keys::kWindowState).toByteArray());
+    toolWindows_->settleRestoredLayout();
     recentFiles_ = settings->value(settings_keys::kRecentFiles).toStringList();
 }
 

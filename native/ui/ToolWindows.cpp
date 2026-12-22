@@ -200,6 +200,38 @@ void ToolWindows::watch(QDockWidget* dock) {
     });
 }
 
+QDockWidget* ToolWindows::frontOf(const QList<QDockWidget*>& stacked) const {
+    // QMainWindow 沒有公開哪一個停駐窗在最上層；它的分頁列在 tabData 裡放停駐窗的位址，視窗還沒顯示時也讀得到
+    // QMainWindow does not expose which dock is in front; its tab bars keep the dock's address in tabData, which is
+    // readable before the window is shown.
+    for (const QTabBar* bar : window_->findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
+        const quintptr current = bar->tabData(bar->currentIndex()).value<quintptr>();
+        for (QDockWidget* dock : stacked) {
+            if (current == reinterpret_cast<quintptr>(dock)) {
+                return dock;
+            }
+        }
+    }
+    return stacked.constFirst();
+}
+
+void ToolWindows::settleRestoredLayout() {
+    for (QDockWidget* dock : window_->findChildren<QDockWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
+        if (dock->isHidden()) {
+            continue;
+        }
+        QList<QDockWidget*> stacked{dock};
+        for (QDockWidget* other : window_->tabifiedDockWidgets(dock)) {
+            if (!other->isHidden()) {
+                stacked.append(other);
+            }
+        }
+        if (stacked.size() > 1) {
+            keepOnlyVisible(frontOf(stacked));
+        }
+    }
+}
+
 void ToolWindows::keepOnlyVisible(QDockWidget* shown) {
     // 疊在一起的停駐窗只留剛打開的那個，不出現第二層分頁列；使用者拖成上下並排的不受影響
     // Of docks stacked in one place only the one just opened stays, so no second tab row appears; docks the user

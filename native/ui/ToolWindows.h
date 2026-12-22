@@ -48,6 +48,10 @@ class ToolWindows final : public QObject {
 public:
     explicit ToolWindows(QMainWindow* window);
 
+    /// 還原版面之後呼叫：舊版把停駐窗疊成分頁，每一疊只留原本在最上層的那個
+    /// Call after restoring a layout: older versions stacked docks as tabs, so each stack keeps only the one in front.
+    void settleRestoredLayout();
+
     QToolBar* leftStripe() const { return left_; }
     /// 下方或右側的共用區 / The shared area at the bottom or on the right.
     QTabWidget* tabs(ToolSide side) const;
@@ -104,6 +108,7 @@ private:
     void toggle(const QString& id);
     bool isOpen(const Tool& tool) const;
     void keepOnlyVisible(QDockWidget* shown);
+    QDockWidget* frontOf(const QList<QDockWidget*>& stacked) const;
     void watch(QDockWidget* dock);
     void updateHeading(ToolSide side);
     void refreshLater();
