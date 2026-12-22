@@ -397,6 +397,7 @@ add_library(jeditor_ui STATIC
     ui/PerfRunner.cpp
     ui/LocalModelCompletion.cpp
     ui/ImageViewer.cpp
+    ui/HelperProcess.cpp
     ui/MediaPlayerClient.cpp
     ui/MainWindowMedia.cpp
     ui/NotebookWidgetView.cpp
