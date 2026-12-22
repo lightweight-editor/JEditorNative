@@ -42,7 +42,7 @@ servers, debuggers and Jupyter kernels, and the helpers below.
 | `JEditorMedia` | Opening an audio or video file | Qt Multimedia and FFmpeg (about 48 MB) |
 
 Windows releases now include **ty** for Python. JSON, JSONC and Markdown use **JEditorDocs** for diagnostics, document symbols, folding and basic completions. Each server starts on demand. Installing the JSON or Markdown server plugin takes precedence when its executable is available.
-The **Feather** theme, activity bar and searchable settings are available in the editor.
+The **Feather** and **Feather Light** themes, tool window stripes on both sides, a header with the main menu behind ☰, and searchable settings are available in the editor.
 
 ## Features
 
@@ -117,7 +117,7 @@ Use `Alt+8` to manage concurrent runs and tests, `F10` to switch between C/C++ h
 | Markdown | Live preview: editor only, split or preview only | buttons at the tab's top right |
 | Settings sync | Export and import settings as one JSON file, keep them in a Git repository (Settings Repository), or sync them automatically every ten minutes like JetBrains Settings Sync; changes to programs the editor runs are confirmed first | File › Manage IDE Settings |
 | Performance scripts | Time scripted steps (open, type, run actions, wait for background work) in the real window and see each step's duration and memory | Help › Run Performance Script |
-| Appearance | UI themes (Feather default, Islands Dark, Dark, Darcula, High Contrast, Islands Light, Light, Paper, sync with OS), editor colour schemes (PyCharm's built-ins, Monokai, GitHub, Solarized; `.icls` import), Fusion or Windows 11 style, UI scale, fonts, zoom; every size follows the UI font | `Alt+Shift+.` / `Alt+Shift+,` (editor), `Alt+Shift+=` / `-` / `0` (IDE), ``Ctrl+` ``, `Ctrl+Alt+S` |
+| Appearance | UI themes (Feather default, Feather Light, Islands Dark, Dark, Darcula, High Contrast, Islands Light, Light, Paper, sync with OS), editor colour schemes (PyCharm's built-ins, Monokai, GitHub, Solarized; `.icls` import), Fusion or Windows 11 style, UI scale, fonts, zoom; every size follows the UI font | `Alt+Shift+.` / `Alt+Shift+,` (editor), `Alt+Shift+=` / `-` / `0` (IDE), ``Ctrl+` ``, `Ctrl+Alt+S` |
 | Languages | English, 繁體中文, 简体中文, 日本語 built in; plugins add more | Settings › General |
 | Plugins | The [marketplace](https://github.com/Jeffrey-Plugin-Repos/JEditorNative_Plugins) offers 82 plugins. These include 31 programming language plugins, 15 server integrations for 22 built-in language IDs, and 36 tools for frameworks, version control, formatting and other workflows. Install the listed server or tool separately. [Plugin format](docs/plugins.md) | Settings › Plugins |
 | EditorConfig | `.editorconfig` indentation, line separators, charset, trailing whitespace, final newline and line length | |

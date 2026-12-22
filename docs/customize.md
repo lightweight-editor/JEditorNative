@@ -29,8 +29,9 @@ inside each page, so typing an option shows the pages that have it.
 
 ## Themes and colours
 
-- UI themes: Feather (default), Islands Dark, Dark, Darcula, High Contrast, Islands Light, Light, Paper, or
-  **sync with the operating system**.
+- UI themes: Feather (default), Feather Light, Islands Dark, Dark, Darcula, High Contrast, Islands Light, Light, Paper,
+  or **sync with the operating system**. Icons, buttons and scroll bars take their colours from the theme.
+- **View › Appearance › Main Menu in a Separate Row** shows the main menu all the time instead of behind ☰.
 - Editor colour schemes: PyCharm's built-ins, Monokai, GitHub, Solarized and more; import an IntelliJ `.icls` file
   from **Settings › Appearance**. ``Ctrl+` `` (**View › Appearance › Quick Switch Scheme…**) changes the theme or colour scheme from a popup.
   See [Colour schemes](color-schemes.md) for the file format.

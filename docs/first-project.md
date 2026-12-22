@@ -46,12 +46,13 @@ analysis. The terminal activates the project's venv automatically.
 
 | Part | What it does | Keys |
 | --- | --- | --- |
-| Activity bar (left) | Project, Find, Commit, Problems and Terminal buttons | |
+| Main menu (☰, top left) | Opens the menu over the header; **View › Appearance › Main Menu in a Separate Row** keeps it visible | `Alt`, or `Alt` and a menu's underlined letter |
+| Tool window stripes (left and right) | One icon per tool window: a click opens or closes it, a right click moves it to the other side or takes it off the stripe; **⋯** lists the rest. A dot marks a running program or errors | |
 | Project tree | Files, new / rename / delete (to the Recycle Bin), open in terminal or Explorer | `Alt+1` |
 | Editor tabs | One tab per file; split with **View › Split Right / Split Down** | `Ctrl+Tab` switches |
-| Main toolbar (top left) | The project widget (recent projects, open, close) and the branch widget (incoming and outgoing commits, branch actions) | |
-| Run toolbar (top right) | Choose a run configuration, then Run, Debug, Run with Coverage, Stop | `Shift+F10`, `Shift+F9` |
-| Bottom tools | Run, Debug, Find, Problems, Terminal, Services and more | `Alt+4`, `Alt+5`, `Alt+3`, `Alt+6`, `Alt+F12`, `Alt+8` |
+| Header (left) | The project widget (recent projects, open, close) and the branch widget (incoming and outgoing commits, branch actions) | |
+| Header (right) | Choose a run configuration, then Run, Debug, Run with Coverage, Stop; Search Everywhere and Settings | `Shift+F10`, `Shift+F9`, `Shift` twice, `Ctrl+Alt+S` |
+| Bottom and side tools | Run, Debug, Find, Problems, Terminal, Services and more at the bottom; AI Assistant and Notifications on the right. **⋯** in a title row opens the tool as an editor tab, maximizes or moves it | `Shift+Esc` hides, `Alt+4`, `Alt+5`, `Alt+3`, `Alt+6`, `Alt+F12`, `Alt+8` |
 | Status bar | Problems count, caret position, indentation, line separator, encoding, language, memory; the bell at the end shows unread notifications | Click an item to change it |
 
 Hide every tool window with `Ctrl+Shift+F12` for a distraction-free editor, and bring the layout back with
