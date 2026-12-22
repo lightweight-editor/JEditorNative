@@ -31,6 +31,7 @@
 #include <QStringDecoder>
 #include <QScrollBar>
 #include <QShortcut>
+#include <QStatusBar>
 #include <QTabWidget>
 #include <QTextBlock>
 #include <QToolButton>
@@ -274,9 +275,21 @@ void GitIntegration::showShelf() {
     shelfPanel_->refresh();
 }
 
+void GitIntegration::showBranchButton(bool shown) {
+    // 狀態列有訊息時會先收起這個按鈕，訊息消失再放回來；這時直接顯示會和訊息疊在一起，所以只取消「明確隱藏」
+    // The status bar hides this button while it shows a message and brings it back afterwards. Showing it now would
+    // draw it over the message, so only the explicit hiding is lifted.
+    const auto* bar = qobject_cast<QStatusBar*>(branchButton_->parentWidget());
+    if (shown && bar != nullptr && !bar->currentMessage().isEmpty()) {
+        branchButton_->setAttribute(Qt::WA_WState_ExplicitShowHide, false);
+        return;
+    }
+    branchButton_->setVisible(shown);
+}
+
 void GitIntegration::updateBranchButton() {
     const GitStatus& status = repository_->status();
-    branchButton_->setVisible(repository_->isValid());
+    showBranchButton(repository_->isValid());
     QString text = status.branch.isEmpty() ? tr("detached %1").arg(status.headOid.left(kShortOidLength)) : status.branch;
     if (status.ahead > 0) {
         text += QStringLiteral(" ↑%1").arg(status.ahead);

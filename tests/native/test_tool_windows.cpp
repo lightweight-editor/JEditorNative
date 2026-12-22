@@ -1,8 +1,10 @@
+#include "core/GitRepository.h"
 #include "core/Settings.h"
 #include "ui/ActionRow.h"
 #include "ui/CodeEditor.h"
 #include "ui/EmptyHint.h"
 #include "ui/FindBar.h"
+#include "ui/GitIntegration.h"
 #include "ui/MainMenuBar.h"
 #include "ui/MainWindow.h"
 #include "ui/TabPageRow.h"
@@ -14,12 +16,15 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QProcess>
 #include <QStackedWidget>
+#include <QStandardPaths>
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QToolBar>
+#include <QToolButton>
 
 /// 圖示列、共用區、收合的主選單與編輯器上方的尋找列 / The stripes, the shared areas, the folding menu and the find bar
 /// above the editor.
@@ -205,6 +210,39 @@ private slots:
         QTRY_VERIFY(window.findChild<QDockWidget*>("ProjectDock")->isVisible());
         QVERIFY(window.findChild<QDockWidget*>("CommitDock")->isHidden());
         QVERIFY(window.findChild<QDockWidget*>("StructureDock")->isHidden());
+    }
+
+    void aStatusMessageIsNotDrawnOverTheBranch() {
+        if (QStandardPaths::findExecutable("git").isEmpty()) {
+            QSKIP("git is not on PATH");
+        }
+        QTemporaryDir repository;
+        const auto git = [&repository](const QStringList& arguments) {
+            QProcess process;
+            process.setWorkingDirectory(repository.path());
+            process.start("git", arguments);
+            return process.waitForFinished() && process.exitCode() == 0;
+        };
+        QVERIFY(git({"init", "-q", "-b", "first"}));
+        je::MainWindow window;
+        window.startWith(repository.path());
+        window.show();
+        auto* integration = window.findChild<je::GitIntegration*>();
+        QVERIFY(integration);
+        auto* branch = qobject_cast<QToolButton*>(integration->statusWidget());
+        QTRY_VERIFY(branch->text() == "first");
+        window.statusBar()->clearMessage();
+        QTRY_VERIFY(branch->isVisible());
+        window.statusBar()->showMessage("Committed");
+        QVERIFY(!branch->isVisible());
+        // 提交之後會重新讀取狀態 / A commit is followed by reading the status again.
+        QVERIFY(git({"symbolic-ref", "HEAD", "refs/heads/second"}));
+        integration->repository()->scheduleRefresh();
+        QTRY_VERIFY(branch->text() == "second");
+        QVERIFY(!branch->isVisible());
+        window.statusBar()->clearMessage();
+        QVERIFY(branch->isVisible());
+        QDir::setCurrent(QDir::rootPath());
     }
 
     void theMainMenuFoldsIntoTheHeader() {
