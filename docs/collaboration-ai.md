@@ -52,6 +52,7 @@ with AI**.
 | Choice | Runs | Notes |
 | --- | --- | --- |
 | Claude API (claude-opus-5-5) | `curl.exe` to Anthropic's API | The default. Needs an Anthropic account (see below). Supports Agent mode. |
+| OpenAI-compatible API | `curl.exe` to the server you choose | Any `/chat/completions` service: OpenAI, Ollama, llama.cpp server, LM Studio, vLLM. **Endpoint…** sets the address and model. `OPENAI_API_KEY` is sent to `https` addresses only. |
 | Claude Code (claude -p) | `claude -p` | Uses your Claude Code sign-in. |
 | Codex CLI (codex exec) | `codex exec --skip-git-repo-check -` | Uses your Codex sign-in. Read-only by default. |
 | Gemini CLI (gemini -p) | `gemini -p "…"` | Uses your Gemini CLI sign-in. |

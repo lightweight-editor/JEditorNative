@@ -286,3 +286,35 @@ def test_pandas_frames_and_series_show_dtypes_and_index():
     assert answer["index"] == ["q", "r"] and answer["data"] == [["nan", "y"], [3.0, "z"]]
     series = data(frame["a"].rename(None), header=True)
     assert series["kind"] == "Series" and series["columns"][0]["name"] == "0" and series["shape"] == [3, 1]
+
+
+def test_literals_are_assigned_without_running_code():
+    namespace = {"n": 1, "items": [1, 2, 3], "table": {"a": 1, "b": 2}, "custom": Hanging()}
+    MODULE["assign"](namespace, ["n"], "[1, {'x': (2, 3)}]")
+    assert namespace["n"] == [1, {"x": (2, 3)}]
+    MODULE["assign"](namespace, ["items", 1], "'two'")
+    assert namespace["items"] == [1, "two", 3]
+    MODULE["assign"](namespace, ["table", 1], "None")
+    assert namespace["table"] == {"a": 1, "b": None}
+    MODULE["assign"](namespace, ["fresh"], "-4.5")
+    assert namespace["fresh"] == -4.5
+    for path, source in ((["n"], "__import__('os').getcwd()"), (["n"], "len([])"), (["custom", 0], "1"),
+                         (["items", 99], "1"), ([], "1"), (["n"], 5)):
+        with pytest.raises((ValueError, TypeError, LookupError, IndexError, SyntaxError)):
+            MODULE["assign"](namespace, path, source)
+    assert namespace["n"] == [1, {"x": (2, 3)}]
+
+
+def test_a_set_request_publishes_or_answers_with_the_error(tmp_path):
+    namespace = {"x": 1}
+    bridge = MODULE["Bridge"](MODULE["Channel"](str(tmp_path)), lambda: namespace, lambda name: False, "python")
+    (tmp_path / "enabled").write_bytes(b"")
+    for number, value in ((1, "42"), (2, "open('f')")):
+        request = {"id": number, "kind": "set", "path": ["x"], "value": value}
+        (tmp_path / f"request-{number}.json").write_text(json.dumps(request), encoding="utf-8")
+    bridge.answer_pending()
+    assert namespace["x"] == 42
+    snapshot = json.loads((tmp_path / "snapshot-1.json").read_text(encoding="ascii"))
+    assert snapshot["variables"][0]["value"] == "42"
+    error = json.loads((tmp_path / "children-2.json").read_text(encoding="ascii"))
+    assert error["id"] == 2 and error["path"] == ["x"] and error["error"].startswith("ValueError")

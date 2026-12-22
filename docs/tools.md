@@ -15,7 +15,9 @@ nav_order: 9
   another shell.
 - **View › Tool Windows › Python Console** starts an interactive interpreter of the project. Select code in the editor and press
   `Alt+Shift+E` to send it there. **Show Variables** on its toolbar lists the console's variables beside it; expand
-  dicts, lists and objects to see their contents (values are shown safely, without running properties). With **Use
+  dicts, lists and objects to see their contents (values are shown safely, without running properties). Right-click
+  a variable, or an item of a list or dict, and choose **Set Value…** to give it a Python literal such as `42`,
+  `'text'` or `[1, {'a': 2}]`; the console reads it with `ast.literal_eval`, so nothing runs. With **Use
   IPython if available** on, the console starts IPython when the project interpreter has it.
 - Right-click a DataFrame, Series, NumPy array or nested list in the console's variables or the debugger's
   Variables and choose **View as DataFrame** / **View as Array** (double-click in the console). The Data View loads

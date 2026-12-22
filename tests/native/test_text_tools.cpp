@@ -29,6 +29,16 @@ private slots:
         QCOMPARE(text::toggleCase("ABC"), QString("abc"));
     }
 
+    void naturalSortComparesNumbersByValue() {
+        QCOMPARE(text::sortLinesNaturally("file10\nfile2\nFile1\n"), QString("File1\nfile2\nfile10\n"));
+        QCOMPARE(text::sortLinesNaturally("v1.10\nv1.9\nv1.2"), QString("v1.2\nv1.9\nv1.10"));
+        QVERIFY(text::naturalCompare("a2", "a10") < 0);
+        QVERIFY(text::naturalCompare("x007", "x7") > 0);
+        QCOMPARE(text::naturalCompare("same", "same"), 0);
+        // 超過 64 位元的數字照樣依數值比 / Numbers wider than 64 bits still compare by value.
+        QVERIFY(text::naturalCompare("n123456789012345678901234567890", "n99") > 0);
+    }
+
     void indentationConvertsBothWays() {
         QCOMPARE(text::indentationToSpaces("\tx\n\t  y", 4), QString("    x\n      y"));
         QCOMPARE(text::indentationToTabs("        x\n      y", 4), QString("\t\tx\n\t  y"));

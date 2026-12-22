@@ -57,7 +57,7 @@ Folds come from the syntax tree, the language server, indentation and `# region`
 
 ## Text tools
 
-**Edit › Text** changes the selection or the whole file: sort, reverse, remove duplicate or blank lines, trim
+**Edit › Text** changes the selection or the whole file: sort, sort naturally (`file2` before `file10`), reverse, remove duplicate or blank lines, trim
 trailing whitespace, convert indentation, align by a delimiter, change naming style (snake_case, camelCase,
 PascalCase, kebab-case, UPPER_SNAKE_CASE), Base64, URL, HTML and JSON escaping, number bases and statistics.
 
@@ -113,6 +113,8 @@ PascalCase, kebab-case, UPPER_SNAKE_CASE), Base64, URL, HTML and JSON escaping, 
 - **View › Split Right / Split Down** shows a file twice; `Shift+Enter` in Go to File opens a file on the right.
 - Breadcrumbs, sticky lines (the enclosing class and function stay at the top), inlay hints, indent guides,
   whitespace, method separators and soft-wrap are all under **View**.
+- **View › Minimap** (off by default) draws the whole file as thin bars beside the text, with the visible part, Git
+  changes, search hits and problems marked; click or drag on it to scroll there.
 - Zoom the editor with `Alt+Shift+.` / `Alt+Shift+,` and the whole IDE with `Alt+Shift+=` / `Alt+Shift+-`
   (`Alt+Shift+0` resets it).
 - **View › Check Spelling** marks common English misspellings, and `Ctrl+;` jumps to the next one.

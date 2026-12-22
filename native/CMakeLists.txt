@@ -32,6 +32,7 @@ add_library(jeditor_core STATIC
     core/HttpMessage.cpp
     core/McpProtocol.cpp
     core/ClaudeChat.cpp
+    core/OpenAiChat.cpp
     core/AssistantBackends.cpp
     core/WorkerPools.cpp
     core/MicroPython.cpp
@@ -123,6 +124,8 @@ add_library(jeditor_core STATIC
     core/HttpResponses.cpp
     core/PythonInstaller.cpp
     core/TextTransforms.cpp
+    core/KeymapShortcuts.cpp
+    core/MinimapLayout.cpp
     core/JsonFormat.cpp
     core/JsonPath.cpp
     core/JsonPathQuery.cpp
@@ -427,6 +430,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowViewModes.cpp
     ui/RunGutter.cpp
     ui/StickyLines.cpp
+    ui/Minimap.cpp
     ui/LinterLsp.cpp
     ui/EditorLspRefactor.cpp
     ui/RefactorDialogs.cpp

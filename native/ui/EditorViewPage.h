@@ -36,6 +36,7 @@ private:
     QCheckBox* separators_ = nullptr;
     QCheckBox* breadcrumbs_ = nullptr;
     QCheckBox* sticky_ = nullptr;
+    QCheckBox* minimap_ = nullptr;
     QCheckBox* inlay_ = nullptr;
     QCheckBox* inlayTypes_ = nullptr;
     QCheckBox* inlayParameters_ = nullptr;

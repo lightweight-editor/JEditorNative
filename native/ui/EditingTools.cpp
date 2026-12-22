@@ -254,6 +254,7 @@ void EditingTools::addTextMenu(QMenu* edit) {
     add(text, tr("Sort Lines"), {}, transform(Scope::SelectionOrDocument, [](const QString& value) {
         return std::optional<QString>(text::sortLines(value, false));
     }));
+    add(text, tr("Sort Lines Naturally"), {}, transform(Scope::SelectionOrDocument, plain(&text::sortLinesNaturally)));
     add(text, tr("Reverse Lines"), {}, transform(Scope::SelectionOrDocument, plain(&text::reverseLines)));
     add(text, tr("Remove Duplicate Lines"), {}, transform(Scope::SelectionOrDocument, plain(&text::removeDuplicateLines)));
     add(text, tr("Remove Blank Lines"), {}, transform(Scope::SelectionOrDocument, plain(&text::removeBlankLines)));

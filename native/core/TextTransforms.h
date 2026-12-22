@@ -17,6 +17,11 @@ QString toggleCase(const QString& text);
 /// 把多行接成一行，下一行開頭的空白縮成一個空格 / Join lines, each line's leading whitespace becoming one space.
 QString joinLines(const QString& text);
 QString sortLines(const QString& text, bool caseSensitive);
+/// 自然排序：行裡的數字依數值比較（file2 在 file10 之前），其餘不分大小寫。
+/// Natural sort: digit runs compare by value (file2 before file10), the rest case-insensitively.
+QString sortLinesNaturally(const QString& text);
+/// 自然排序的比較；left 排在 right 之前時回傳負數 / The natural-sort comparison: negative when left sorts first.
+int naturalCompare(const QString& left, const QString& right);
 QString reverseLines(const QString& text);
 QString removeDuplicateLines(const QString& text);
 QString removeBlankLines(const QString& text);

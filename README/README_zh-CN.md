@@ -53,17 +53,17 @@ Windows 发行版现已内置 **ty**，并为 JSON、JSONC、Markdown 内置 **J
 | 类别 | 内容 | 快捷键 |
 | --- | --- | --- |
 | 编辑 | Python 使用 Tree-sitter 高亮，20 种插件语言使用正则表达式高亮；智能缩进、括号与引号配对、智能 Home 与退格 | |
-| | 拆分编辑器、面包屑、粘滞行、嵌入提示、右边距与视觉参考线、缩进参考线、空白 | 视图 › 编辑器标签页、设置 › 编辑器 |
+| | 拆分编辑器、面包屑、粘滞行、缩略图、嵌入提示、右边距与视觉参考线、缩进参考线、空白 | 视图 › 编辑器标签页、设置 › 编辑器 |
 | | 移动语句／元素、补全当前语句、包围／解包、后缀模板、循环展开单词、拆分行、自动缩进行、块注释、匹配的括号、列选择模式 | `Ctrl+Shift+Up/Down`、`Ctrl+Alt+Shift+Left/Right`、`Ctrl+Shift+Enter`、`Ctrl+Alt+T`、`Ctrl+Shift+Delete`、`Alt+/`、`Ctrl+Enter`、`Ctrl+Alt+I`、`Ctrl+Shift+/`、`Ctrl+Shift+M`、`Alt+Shift+Insert` |
 | | 使用行注释进行注释、复制行或所选内容、上移／下移行；开始新行（或在当前行之前） | `Ctrl+/`、`Ctrl+D`、`Alt+Shift+Up/Down`、`Shift+Enter`、`Ctrl+Alt+Enter` |
 | | 多光标 | `Alt+J`、`Alt+Shift+J`、`Ctrl+Alt+Shift+J`、`Alt+Shift`＋单击 |
 | | 代码折叠（Tree-sitter、LSP、缩进、`# region`） | `Ctrl+-` / `Ctrl+=`、`Ctrl+Shift+-` / `Ctrl+Shift+=`、`Ctrl+.`、`Ctrl+Alt+.` |
 | | 扩展／缩小选择 | `Ctrl+W` / `Ctrl+Shift+W` |
 | | 带占位符的实时模板 | `Tab`、`Ctrl+J` |
-| | 文本工具：大小写、合并行、排序、移除重复行、去除尾随空格、命名风格、Base64／URL／HTML／JSON、数字进制、按分隔符对齐、统计 | `Ctrl+Shift+U`、`Ctrl+Shift+J`、编辑 › 文本 |
+| | 文本工具：大小写、合并行、排序（含自然排序）、移除重复行、去除尾随空格、命名风格、Base64／URL／HTML／JSON、数字进制、按分隔符对齐、统计 | `Ctrl+Shift+U`、`Ctrl+Shift+J`、编辑 › 文本 |
 | | 从历史记录粘贴、粘贴时缩进到插入符位置、宏、书签（编号与助记符）、本地历史记录、草稿文件 | `Ctrl+Shift+V`、`F11`、`Shift+F11`、`Ctrl+F11`、`Ctrl+Shift+0-9`、`Ctrl+Alt+Shift+Insert` |
 | | 编码（UTF-8/16、Big5、GB18030、Shift_JIS…）、行分隔符、软换行、失去焦点时自动保存、外部更改时重新加载 | “文件”菜单、状态栏 |
-| 代码智能（LSP） | 补全、快速文档、转到声明、查找用法、重命名、重新格式化代码（服务器、ruff、black、autopep8、yapf、插件格式化工具或内置 JSON） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
+| 代码智能（LSP） | 补全、快速文档、转到声明、查找用法、重命名、重新格式化代码（服务器、ruff、black、autopep8、yapf、插件格式化工具或内置 JSON，可选择保存时运行） | `Ctrl+Space`、`Ctrl+Q`、`Ctrl+B`、`Alt+F7`、`Shift+F6`、`Ctrl+Alt+L` |
 | | 快速修复与 Python 意图操作（含函数类型注解和导入别名）、参数信息、突出显示用法、类型信息、快速定义、语言服务器与可选的 Ruff 实时诊断、下一个／上一个错误 | `Alt+Enter`、`Ctrl+P`、`Ctrl+Shift+F7`、`Ctrl+Shift+P`、`Ctrl+Shift+I`、`Alt+6`、`F2` / `Shift+F2` |
 | 重构 | 重命名、更改签名、移动、复制、安全删除、提取方法、引入变量／常量／字段／形参、内联（rope）、同文件内上移或下移方法、将方法转换为函数、模块与单文件包互转、优化导入、生成（重写／实现方法）、检查代码 | `Shift+F6`、`Ctrl+F6`、`F6`、`F5`、`Alt+Delete`、`Ctrl+Alt+M/V/C/F/P/N`、`Ctrl+Alt+O`、`Alt+Insert`、`Alt+Shift+I` |
 | 导航 | 随处搜索、转到文件／类／符号／实现／类型声明／超方法／测试、文件结构、最近的文件与位置、切换器、查找操作、转到行、调用层次结构 | Double `Shift`、`Ctrl+Shift+N`、`Ctrl+N`、`Ctrl+Alt+Shift+N`、`Ctrl+Alt+B`、`Ctrl+Shift+B`、`Ctrl+U`、`Ctrl+Shift+T`、`Ctrl+F12`、`Ctrl+E`、`Ctrl+Shift+E`、`Ctrl+Tab`、`Ctrl+Shift+A`、`Ctrl+G`、`Ctrl+Alt+H` |
@@ -89,7 +89,7 @@ Windows 发行版现已内置 **ty**，并为 JSON、JSONC、Markdown 内置 **J
 | 远程 | SSH 与 Docker 解释器、远程主机（浏览、传输、运行）、保存时自动上传的部署、远程开发：把 SSH 主机上的项目镜像到本地打开并同步，附远程终端，Python 语言服务器在主机上运行 | 工具 › 远程主机、工具 › 部署、工具 › 远程开发 |
 | 嵌入式开发板 | 通过 SSH 开发 Raspberry Pi（添加 Raspberry Pi 配置、测试连接、经 SSH 用 debugpy 在远程主机上调试、GPIO 项目模板）；用 mpremote 操作 Raspberry Pi Pico、ESP32 等 MicroPython 开发板（运行、上传、板上文件、重置、REPL）；编辑器本身也能在 Raspberry Pi OS 的 Linux ARM64 上构建 | 设置 › 远程解释器、运行 › 在远程主机上调试…、工具 › MicroPython |
 | Code With Me | 在局域网共享当前标签页，对方用邀请码加入实时协同编辑；以 AES-256-GCM 加密 | 工具 › Code With Me |
-| AI | 用 Claude API 或你已登录的本地 CLI（`claude -p`、`codex exec`、`gemini -p`、`agy -p` 或自定义命令）讨论当前文件的 AI 助手、代理模式（Claude 读取、搜索并修改项目文件，每项修改都需你批准）、用 AI 补全当前行、供 Claude Code 等 AI 客户端使用的本地 MCP 服务器 | 工具 › AI 助手、`Alt+Shift+\`、工具 › MCP 服务器 |
+| AI | 用 Claude API、OpenAI 兼容服务器（OpenAI、Ollama、LM Studio…）或你已登录的本地 CLI（`claude -p`、`codex exec`、`gemini -p`、`agy -p` 或自定义命令）讨论当前文件的 AI 助手、代理模式（Claude 读取、搜索并修改项目文件，每项修改都需你批准）、用 AI 补全当前行、供 Claude Code 等 AI 客户端使用的本地 MCP 服务器 | 工具 › AI 助手、`Alt+Shift+\`、工具 › MCP 服务器 |
 | 离线补全 | 在本地补全当前行：从项目自身代码学习（n-gram 模型，最多约 25 MB）；用本地模型补全当前行：使用你在本机运行的 Ollama、llama.cpp 或 LM Studio | `Ctrl+Alt+\`、`Ctrl+Alt+Shift+\`、工具 › 设置本地模型 |
 | 图片与影音 | 图片（PNG、JPEG、GIF、WebP、TIFF、SVG…）在标签页中查看并可缩放；音频与视频（MP3、WAV、FLAC、MP4、MKV、WebM…）在需要时才启动的独立播放器中播放 | 打开文件 |
 | 学习 | 五节交互式课程，实际完成每一步才会继续 | 帮助 › 学习 IDE 功能 |

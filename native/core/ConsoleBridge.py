@@ -14,6 +14,10 @@ primary prompt is shown exactly when the previous statement has finished.
 - 編輯器寫 `request-<id>.json` = {"id": id, "path": [name, index, ...]}，橋接回 `children-<id>.json`；
   空路徑代表重新送一份摘要 / the editor writes requests, answered by `children-<id>.json`; an empty
   path asks for a fresh snapshot.
+- 設值協定 1 / Set protocol 1: a request with `"kind": "set"` also carries `value`, the source of a Python
+  literal. The bridge reads it with `ast.literal_eval`, so nothing is run, and assigns it to a top-level name
+  or to an item of a plain `list` or `dict`. Success publishes a fresh snapshot; a failure is answered by
+  `children-<id>.json` with the path and an `error`.
 - 資料檢視協定 1 / Data protocol 1: a request with `"kind": "data"` also carries `rows` and `columns`
   ([start, count]), `slice` (the leading indexes of an array above two dimensions), `header` and
   `maxChars`; it is answered by `data-<id>.json` with the shape, the column headers when asked and only
@@ -33,6 +37,7 @@ _original_path = sys.path[:]
 try:
     _here = os.path.normcase(os.getcwd())
     sys.path[:] = [entry for entry in sys.path if entry and os.path.normcase(os.path.abspath(entry)) != _here]
+    import ast
     import atexit
     import json
     import math
@@ -54,6 +59,7 @@ CHILDREN_PREFIX = "children-"
 REQUEST_PREFIX = "request-"
 DATA_PREFIX = "data-"
 DATA_KIND = "data"
+SET_KIND = "set"
 JSON_SUFFIX = ".json"
 MAX_VARIABLES = 300
 MAX_CHILDREN = 100
@@ -357,6 +363,29 @@ def resolve(namespace, path):
         pairs, _ = run_with_deadline(lambda current=value: child_pairs(current), VALUE_SECONDS)
         value = pairs[index][1]
     return value
+
+
+def assign(namespace, path, source):
+    """把字面值 source 指定給 path：頂層名稱，或內建 list、dict 裡的一項；不執行任何程式碼。
+    Assign the literal source to path: a top-level name, or one item of a built-in list or dict; no code runs.
+    """
+    if type(source) is not str:
+        raise TypeError("the value must be text")
+    value = ast.literal_eval(source)
+    if not path or type(path[0]) is not str or len(path) > MAX_PATH_DEPTH:
+        raise LookupError("bad path")
+    if len(path) == 1:
+        namespace[path[0]] = value
+        return
+    parent = resolve(namespace, path[:-1])
+    index = path[-1]
+    # 只接受確切的 list 與 dict：子類別的 __setitem__ 是使用者的程式碼 / Only exact lists and dicts: a subclass's
+    # __setitem__ is user code.
+    if type(parent) not in (list, dict) or type(index) is not int or not 0 <= index < MAX_CHILDREN:
+        raise TypeError("only names and items of a list or dict can be set")
+    pairs, _ = run_with_deadline(lambda: child_pairs(parent), VALUE_SECONDS)
+    label = pairs[index][0]
+    run_with_deadline(lambda: type(parent).__setitem__(parent, label, value), VALUE_SECONDS)
 
 
 def children(namespace, path):
@@ -854,6 +883,9 @@ class Bridge:
         if request.get("kind") == DATA_KIND:
             self.answer_data(number, request)
             return
+        if request.get("kind") == SET_KIND:
+            self.answer_set(number, request)
+            return
         if not path:
             self.publish()
             return
@@ -867,6 +899,24 @@ class Bridge:
             finally:
                 self.busy = False
         payload["id"] = number
+        self.channel.write("%s%d%s" % (CHILDREN_PREFIX, number, JSON_SUFFIX), payload)
+
+    def answer_set(self, number, request):
+        """設定一個值；成功送出新摘要，失敗回覆錯誤 / Set one value: a fresh snapshot on success, an error otherwise."""
+        path = request["path"]
+        with self.lock:
+            self.busy = True
+            try:
+                assign(self.namespace(), path, request.get("value"))
+                error = None
+            except (Exception, Deadline) as problem:
+                error = clip("%s: %s" % (type_name(problem), problem), MAX_VALUE_CHARS)
+            finally:
+                self.busy = False
+        if error is None:
+            self.publish()
+            return
+        payload = {"protocol": PROTOCOL, "path": path, "children": [], "truncated": False, "error": error, "id": number}
         self.channel.write("%s%d%s" % (CHILDREN_PREFIX, number, JSON_SUFFIX), payload)
 
     def answer_data(self, number, request):
