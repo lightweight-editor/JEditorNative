@@ -17,6 +17,7 @@ add_library(jeditor_core STATIC
     core/LspTypes.cpp
     core/Interpreter.cpp
     core/BackgroundTasks.cpp
+    core/BrowserAddress.cpp
     # 系統通知的文字、節流與合併 / System notification text, rate limiting and coalescing
     core/SystemNotifications.cpp
     # IDE 內的通知記錄、合併與各群組的顯示方式 / In-IDE notification log, coalescing and per-group display
@@ -399,6 +400,7 @@ add_library(jeditor_ui STATIC
     ui/ImageViewer.cpp
     ui/HelperProcess.cpp
     ui/MediaPlayerClient.cpp
+    ui/BrowserClient.cpp
     ui/MainWindowMedia.cpp
     ui/NotebookWidgetView.cpp
     ui/WidgetHostClient.cpp
@@ -556,6 +558,18 @@ if(TARGET Qt6::WebEngineWidgets AND TARGET Qt6::WebChannel)
         # On Linux WebEngine's process and resources are not moved: this helper uses the Qt it was built against (the
         # system Qt or the aqtinstall folder).
         set_target_properties(JEditorWidgets PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
+    endif()
+
+    # 網頁瀏覽器：和 JEditorWidgets 放在同一個資料夾，共用上面部署的 WebEngine 檔案，所以不再跑一次 windeployqt。
+    # 網址列的規則只有一個只用 QtCore 的檔案，直接編進來，不連結整個 core 函式庫。
+    # The web browser: beside JEditorWidgets, sharing the WebEngine files deployed above, so windeployqt does not run
+    # again. The address bar's rules are one QtCore-only file compiled in directly instead of linking the whole core.
+    add_executable(JEditorBrowser WIN32 app/BrowserHost.cpp core/BrowserAddress.cpp)
+    target_include_directories(JEditorBrowser PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(JEditorBrowser PRIVATE Qt6::WebEngineWidgets)
+    install(TARGETS JEditorBrowser RUNTIME DESTINATION jeditor_native/webview)
+    if(NOT WIN32)
+        set_target_properties(JEditorBrowser PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
     endif()
 endif()
 
