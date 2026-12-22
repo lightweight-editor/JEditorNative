@@ -68,7 +68,7 @@ private slots:
         };
         const QString venv = create("venv/Scripts/python.exe");
         const QString conda = create("conda/python.exe");
-        const QString unix = create("usr/bin/python3");
+        const QString installed = create("usr/bin/python3");
         // Microsoft Store 的捷徑與 pyenv 的轉接程式：旁邊沒有環境 / The Store alias and a pyenv shim: no environment around them.
         const QString alias = create("shims/python.exe");
         QVERIFY(!je::isPythonEnvironment(venv));
@@ -77,7 +77,7 @@ private slots:
         QVERIFY(QDir().mkpath(files.filePath("usr/lib/python3.12")));
         QVERIFY(je::isPythonEnvironment(venv));
         QVERIFY(je::isPythonEnvironment(conda));
-        QVERIFY(je::isPythonEnvironment(unix));
+        QVERIFY(je::isPythonEnvironment(installed));
         QVERIFY(!je::isPythonEnvironment(alias));
         QVERIFY(!je::isPythonEnvironment(files.filePath("venv/Scripts/missing.exe")));
         QVERIFY(!je::isPythonEnvironment("python"));
