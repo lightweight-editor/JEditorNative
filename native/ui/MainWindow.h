@@ -272,6 +272,14 @@ private:
     void createPluginCommands();
     void onPluginsChanged(bool languagesChanged);
     void reformatCode();
+    /// 明確存檔（Ctrl+S、Save All）：設定開啟時先用內建排版程式排版，結束（任何結果）或等太久後再存。
+    /// An explicit save (Ctrl+S, Save All): with the setting on, reformat with the built-in formatter first and
+    /// save once it ends, whatever the outcome, or after a time limit.
+    void saveWithActions(CodeEditor* editor);
+    void saveAllWithActions();
+    /// 開始存檔前的排版；外掛排版程式或沒有排版程式時不開始並回傳 false。
+    /// Start the formatting before a save; false, with nothing started, for plugin formatters or no formatter.
+    bool startFormattingForSave(CodeEditor* editor, EditorLsp* lsp);
     void applyEditorConfig(CodeEditor* editor);
     PluginCommandManager* pluginCommands_ = nullptr;
     // 找不到 Python 時：下載安裝或選直譯器（MainWindowPython.cpp）

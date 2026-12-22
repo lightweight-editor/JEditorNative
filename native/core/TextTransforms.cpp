@@ -64,6 +64,73 @@ QString sortLines(const QString& text, bool caseSensitive) {
     });
 }
 
+namespace {
+
+// 從 position 開始的一段連續數字或連續非數字 / The run of digits, or of non-digits, starting at position.
+qsizetype runEnd(const QString& text, qsizetype position) {
+    const bool digits = text.at(position).isDigit();
+    qsizetype end = position;
+    while (end < text.size() && text.at(end).isDigit() == digits) {
+        ++end;
+    }
+    return end;
+}
+
+// 兩段數字依數值比較：去掉前導零後先比長度再逐字比，任意長度都不會溢位；同值時前導零少的在前。
+// Compare two digit runs by value: without leading zeros, length first and then digit by digit, so any
+// length works without overflow; equal values put the run with fewer leading zeros first.
+int compareDigitRuns(QStringView left, QStringView right) {
+    const auto significant = [](QStringView run) {
+        qsizetype start = 0;
+        while (start + 1 < run.size() && run.at(start) == u'0') {
+            ++start;
+        }
+        return run.mid(start);
+    };
+    const QStringView a = significant(left);
+    const QStringView b = significant(right);
+    if (a.size() != b.size()) {
+        return a.size() < b.size() ? -1 : 1;
+    }
+    if (const int order = a.compare(b); order != 0) {
+        return order;
+    }
+    return left.size() == right.size() ? 0 : (left.size() < right.size() ? -1 : 1);
+}
+
+}  // namespace
+
+int naturalCompare(const QString& left, const QString& right) {
+    qsizetype i = 0;
+    qsizetype j = 0;
+    while (i < left.size() && j < right.size()) {
+        const qsizetype leftEnd = runEnd(left, i);
+        const qsizetype rightEnd = runEnd(right, j);
+        const QStringView a = QStringView(left).mid(i, leftEnd - i);
+        const QStringView b = QStringView(right).mid(j, rightEnd - j);
+        const bool bothDigits = a.front().isDigit() && b.front().isDigit();
+        const int order = bothDigits ? compareDigitRuns(a, b) : a.compare(b, Qt::CaseInsensitive);
+        if (order != 0) {
+            return order;
+        }
+        i = leftEnd;
+        j = rightEnd;
+    }
+    if (i < left.size() || j < right.size()) {
+        return i < left.size() ? 1 : -1;
+    }
+    // 只差大小寫時用原文排，結果才穩定 / Lines that differ only in case fall back to the exact text, for a stable order.
+    return left.compare(right);
+}
+
+QString sortLinesNaturally(const QString& text) {
+    return mapLines(text, [](QStringList lines) {
+        std::stable_sort(lines.begin(), lines.end(),
+                         [](const QString& left, const QString& right) { return naturalCompare(left, right) < 0; });
+        return lines;
+    });
+}
+
 QString reverseLines(const QString& text) {
     return mapLines(text, [](QStringList lines) {
         std::reverse(lines.begin(), lines.end());
