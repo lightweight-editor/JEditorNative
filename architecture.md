@@ -653,4 +653,4 @@ ships the server and license under `servers/`. The build cache lives in `build/s
   command lines; matplotlib's `module://` backend API for the Plots panel.
 - PyCharm's `.idea/workspace.xml` run-configuration format and IntelliJ `.icls` colour schemes (read only).
 
-JEditor (the PySide6 editor) and PyBreeze are untouched: they keep their own code and releases.
+JEditor (the PySide6 editor) and PyBreeze continue alongside this editor (decided 2026-12-22): they keep their own code and releases, and this project neither replaces them nor becomes a dependency of theirs.
