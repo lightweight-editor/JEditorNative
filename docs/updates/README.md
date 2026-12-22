@@ -39,3 +39,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261220-02 | 2026-12-20 | 系統匣、行內除錯值、HTTP Client、互動式 rebase 與 pytest fixture | #done #pycharm #git #debug #ui |
 | U-20261220-03 | 2026-12-20 | 通知、網頁框架執行設定、主工具列小工具與停止整個程序樹 | #done #pycharm #run #git #ui |
 | U-20261221-01 | 2026-12-21 | 補上 JEditor 的自然排序、存檔時格式化與快捷鍵衝突提示 | #done #jeditor #editing #ui |
+| U-20261221-02 | 2026-12-21 | Python 主控台變數窗格可以設定值 | #done #jeditor #console |
