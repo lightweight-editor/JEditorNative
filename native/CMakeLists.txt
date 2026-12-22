@@ -152,6 +152,9 @@ add_library(jeditor_core STATIC
     core/PytestResults.cpp
     core/ColorScheme.cpp
     core/AppearanceCatalog.cpp
+    core/FileKinds.cpp
+    core/ToolWindowLayout.cpp
+    core/UiTones.cpp
     core/Comparison.cpp
     core/GitParse.cpp
     # 主工具列專案與 VCS 小工具的純邏輯 / The pure logic of the main toolbar's project and VCS widgets

@@ -46,6 +46,7 @@ inline constexpr char kAppearanceTheme[] = "appearance/theme";
 inline constexpr char kAppearanceScheme[] = "appearance/colorScheme";
 inline constexpr char kAppearanceStyle[] = "appearance/style";
 inline constexpr char kUiScale[] = "appearance/uiScale";
+inline constexpr char kMenuBarRow[] = "appearance/menuBarRow";
 inline constexpr char kUiFontFamily[] = "appearance/uiFontFamily";
 inline constexpr char kUiFontSize[] = "appearance/uiFontSize";
 inline constexpr char kEditorFontFamily[] = "editor/fontFamily";

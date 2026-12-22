@@ -2,6 +2,7 @@
 
 #include "core/FuzzyMatch.h"
 #include "core/LspTypes.h"
+#include "core/UiTones.h"
 
 #include <QSet>
 
@@ -37,30 +38,9 @@ constexpr quint32 kDarkText = 0x1E1F22;
 constexpr int kRedShift = 16;
 constexpr int kGreenShift = 8;
 constexpr quint32 kChannelMask = 0xFF;
-constexpr double kChannelMax = 255.0;
-// sRGB 轉線性亮度與 WCAG 相對亮度的常數 / The constants of the sRGB-to-linear transfer and WCAG relative luminance.
-constexpr double kLinearThreshold = 0.04045;
-constexpr double kLinearSlope = 12.92;
-constexpr double kGammaOffset = 0.055;
-constexpr double kGammaScale = 1.055;
-constexpr double kGamma = 2.4;
-constexpr double kRedWeight = 0.2126;
-constexpr double kGreenWeight = 0.7152;
-constexpr double kBlueWeight = 0.0722;
-constexpr double kContrastOffset = 0.05;
 
 quint32 channel(quint32 rgb, int shift) {
     return (rgb >> shift) & kChannelMask;
-}
-
-double linearChannel(quint32 value) {
-    const double c = value / kChannelMax;
-    return c <= kLinearThreshold ? c / kLinearSlope : std::pow((c + kGammaOffset) / kGammaScale, kGamma);
-}
-
-double relativeLuminance(quint32 rgb) {
-    return kRedWeight * linearChannel(channel(rgb, kRedShift)) + kGreenWeight * linearChannel(channel(rgb, kGreenShift)) +
-           kBlueWeight * linearChannel(channel(rgb, 0));
 }
 
 quint32 dimmed(quint32 rgb) {
@@ -163,12 +143,6 @@ BadgeColours projectBadgeColours(const QString& name, bool darkTheme) {
                              ? kLightText
                              : kDarkText;
     return colours;
-}
-
-double contrastRatio(quint32 first, quint32 second) {
-    const double a = relativeLuminance(first);
-    const double b = relativeLuminance(second);
-    return (std::max(a, b) + kContrastOffset) / (std::min(a, b) + kContrastOffset);
 }
 
 bool matchesFilter(const QString& filter, const QString& text) {

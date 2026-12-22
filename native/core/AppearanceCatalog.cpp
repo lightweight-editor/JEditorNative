@@ -26,6 +26,7 @@ constexpr int kRgbDigits = 6;
 // the default editor scheme. Islands, Dark, Light, Darcula and High Contrast carry PyCharm's values.
 const QList<UiPalette> kUiThemes = {
     {"feather", "Feather", true, 0x17212f, 0x111a27, 0xe6edf5, 0x98abc1, kDefaultFeatherAccent, 0x214d55, "github-dark"},
+    {"feather-light", "Feather Light", false, 0xe4ebf1, 0xf8fafc, 0x17212f, 0x566679, 0x0f8f78, 0xc9ebe2, "github-light"},
     {"islands-dark", "Islands Dark", true, 0x26282c, 0x191a1c, 0xd1d3d9, 0x868a91, 0x3871e1, 0x2a4371, "islands-dark"},
     {"dark", "Dark", true, 0x2b2d30, 0x2b2d30, 0xdfe1e5, 0x868a91, 0x3574f0, 0x2e436e, "dark"},
     {"darcula", "Darcula", true, 0x3c3f41, 0x3c3f41, 0xbbbbbb, 0x808080, 0x4b6eaf, 0x4b6eaf, "darcula"},

@@ -34,6 +34,8 @@ function(jeditor_add_test name)
 endfunction()
 
 jeditor_add_test(test_fuzzy_match jeditor_core)
+jeditor_add_test(test_tool_window_layout jeditor_core)
+jeditor_add_test(test_ui_tones jeditor_core)
 jeditor_add_test(test_json_rpc_framing jeditor_core)
 jeditor_add_test(test_json_path jeditor_core)
 jeditor_add_test(test_json_path_ui jeditor_ui)
