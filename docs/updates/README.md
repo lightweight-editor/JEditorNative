@@ -52,3 +52,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261222-06 | 2026-12-22 | 介紹影片、README 動態預覽與新的截圖 | #done #docs #i18n |
 | U-20261222-07 | 2026-12-22 | 語言伺服器使用專案選的直譯器 | #done #lsp #python #fix |
 | U-20261222-08 | 2026-12-22 | 決定與 JEditor、PyBreeze 並存；上傳社群預覽圖 | #done #decision #docs |
+| U-20261222-09 | 2026-12-22 | 合併到 main 並發布 v0.1.0.73；指南網站與影片上線 | #done #release #docs |
