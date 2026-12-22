@@ -1,4 +1,5 @@
 #include "core/Database.h"
+#include "core/JsonTranslator.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/DatabaseDiagram.h"
@@ -35,6 +36,18 @@ private slots:
     void initTestCase() {
         QVERIFY(sandbox_.isValid());
         qputenv("JEDITOR_CONFIG_DIR", sandbox_.path().toUtf8());
+    }
+
+    // 「Diagram」在這裡是資料表的關聯圖，不是類別圖；譯文要登記在按鈕所屬的類別
+    // "Diagram" here means the tables' relations, not a class diagram; the translation is keyed by the button's class.
+    void diagramButtonHasItsOwnTranslation() {
+        Q_INIT_RESOURCE(i18n);
+        je::JsonTranslator translator;
+        QVERIFY(translator.loadFile(QStringLiteral(":/i18n/zh_TW.json")));
+        QVERIFY(QCoreApplication::installTranslator(&translator));
+        je::DatabasePanel panel([] { return QString(); });
+        QCOMPARE(panel.findChild<QPushButton*>("databaseDiagramButton")->text(), QString("實體關聯圖"));
+        QCoreApplication::removeTranslator(&translator);
     }
 
     void profilesPersistOnlyConnectionFields() {
@@ -100,8 +113,9 @@ private slots:
         file.close();
         je::saveDatabaseSources({local});
         je::DatabasePanel panel([python] { return python; });
-        auto* add = qobject_cast<QPushButton*>(panel.cornerWidget());
+        auto* add = qobject_cast<QAbstractButton*>(panel.cornerWidget());
         QVERIFY(add);
+        QCOMPARE(add->accessibleName(), QString("New Console"));
         add->click();
         QCOMPARE(panel.count(), 2);
         auto* a = qobject_cast<je::DatabaseConsole*>(panel.widget(0));

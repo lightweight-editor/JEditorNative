@@ -15,6 +15,7 @@
 #include <QPushButton>
 #include <QStyleOption>
 #include <QTabBar>
+#include <QTabWidget>
 #include <QTreeView>
 
 #include <algorithm>
@@ -241,6 +242,15 @@ bool drawArrow(QStyle::PrimitiveElement element, const QStyleOption& option, QPa
     }
 }
 
+// QTabWidget 替角落的按鈕畫底線時多加了一次按鈕的位移，按鈕比分頁列矮時線會畫得太低；改用分頁列自己的底邊
+// QTabWidget adds a corner button's own offset once too often when it draws the line under it, which lands too low when
+// the button is shorter than the tab bar; the tab bar's own bottom edge is used instead.
+int tabBarBaseLine(const QStyleOption& option, const QPainter* painter, const QWidget* widget) {
+    const bool underCorner = qobject_cast<const QTabBar*>(widget) != nullptr && painter->device() != widget &&
+                             qobject_cast<const QTabWidget*>(widget->parentWidget()) != nullptr;
+    return underCorner ? widget->geometry().bottom() : option.rect.bottom();
+}
+
 bool drawPanel(QStyle::PrimitiveElement element, const QStyleOption& option, QPainter* painter, const QWidget* widget) {
     const Theme& theme = currentTheme();
     const auto edge = [&option, painter](const QColor& color) {
@@ -274,7 +284,7 @@ bool drawPanel(QStyle::PrimitiveElement element, const QStyleOption& option, QPa
         painter->fillRect(QRect(option.rect.topLeft(), QSize(option.rect.width(), 1)), theme.border);
         return true;
     case QStyle::PE_FrameTabBarBase:
-        painter->fillRect(QRect(option.rect.left(), option.rect.bottom(), option.rect.width(), 1), theme.border);
+        painter->fillRect(QRect(option.rect.left(), tabBarBaseLine(option, painter, widget), option.rect.width(), 1), theme.border);
         return true;
     case QStyle::PE_PanelStatusBar:
         painter->fillRect(option.rect, theme.windowBackground);
