@@ -15,7 +15,12 @@ servers, debuggers and notebook kernels are separate programs that start only wh
 [Shortcuts](shortcuts.md){: .btn }
 [繁體中文](zh-TW/index.md){: .btn }
 
-![The editor with a Python project open](assets/images/editor-en.png)
+<video controls muted playsinline preload="metadata" width="100%" poster="assets/images/intro-en-poster.webp" aria-label="A tour of the editor">
+  <source src="assets/video/intro-en.mp4" type="video/mp4">
+</video>
+
+The tour takes 51 seconds and has no sound: completion, a quick fix, search, tests, debugging, a commit and the themes.
+You can also [open the video file](assets/video/intro-en.mp4).
 
 ## Start here
 

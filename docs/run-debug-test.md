@@ -51,6 +51,8 @@ A configuration remembers what to run and how. Create one with **Run › Edit Co
 
 ## Debug
 
+![The debugger paused at a breakpoint, with values in the code](assets/images/debug-en.png)
+
 Debugging uses `debugpy`, which the editor offers to install in the project's interpreter.
 
 | To | Press |
@@ -79,6 +81,8 @@ Debugging uses `debugpy`, which the editor offers to install in the project's in
 page, with the same keys. **Run › JavaScript › Node.js Interpreter…** chooses which Node.js to use.
 
 ## Test
+
+![The Tests window after a run](assets/images/tests-en.png)
 
 - Click the arrow beside a test, or use **Run › Tests › Run Tests in Current File** and
   **Run › Tests › Run All Tests in Project**.

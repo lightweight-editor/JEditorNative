@@ -8,7 +8,7 @@ nav_order: 9
 The Git features need `git` on `PATH`. Signing in to a server works as in a terminal, through Git and its credential
 manager; the editor never stores a password.
 
-![The Commit window](assets/images/commit-en.png)
+![The Commit window, with a changed file compared to its last commit](assets/images/commit-en.png)
 
 ## Commit and push
 

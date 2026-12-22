@@ -18,6 +18,8 @@ nav_order: 7
 
 ## 輸入時
 
+![補全清單](../assets/images/completion-zh-tw.png)
+
 | 想看 | 按鍵 |
 | --- | --- |
 | 建議 | 會自動出現，或按 `Ctrl+Space` |

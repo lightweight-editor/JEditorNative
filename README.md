@@ -7,7 +7,9 @@ windows and refactorings, and needs about a tenth of the memory of its Python-ba
 [Download](https://github.com/lightweight-editor/JEditorNative/releases/latest) ·
 [繁體中文](README/README_zh-TW.md) · [简体中文](README/README_zh-CN.md)
 
-![The editor with a Python project open](docs/assets/images/editor-en.png)
+[![The editor completing code, fixing a problem, searching, running tests and debugging](docs/assets/images/intro-en.webp)](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-en.mp4)
+
+*[Watch the whole video](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-en.mp4): 51 seconds, no sound.*
 
 ## Download
 
@@ -38,6 +40,12 @@ the optional programs and the differences between systems.
   local model.
 - **Make it yours**: nine themes, PyCharm colour schemes, any shortcut, four languages, more than 80 plugins.
 
+| Search everything | Debug, with values in the code |
+| --- | --- |
+| ![Search Everywhere with files, classes and commands](docs/assets/images/search-en.png) | ![The debugger paused at a breakpoint](docs/assets/images/debug-en.png) |
+| **Compare and commit** | **Nine themes** |
+| ![A file compared with its last commit](docs/assets/images/commit-en.png) | ![The editor in the Feather Light theme](docs/assets/images/light-en.png) |
+
 Coming from PyCharm? The [feature map](docs/pycharm-feature-map.md) says what is the same, what differs and what is missing.
 
 ## Why
@@ -50,7 +58,8 @@ PyCharm's workflow should not need gigabytes of memory. The same Python file ope
 | **JEditor Native** | **31 MB** | **72 MB** | **0.9 s** |
 
 *Windows 11, 1920×1080 at 100 %, a file with Chinese comments, started with `python -m jeditor_native`. JEditor Native was measured
-in December 2026, JEditor earlier on the same computer. JEditor also starts QtWebEngine, which takes another 223 MB.*
+in December 2026, JEditor earlier on the same computer. JEditor also starts QtWebEngine, which takes another 223 MB. The figures are for the
+editor alone. The language server beside it, ty, takes another 18 MB of private memory; the status bar shows everything together.*
 
 The editor is written in C++ with Qt 6 Widgets. Everything heavy is a separate program that starts when you use it and ends when
 you are done: language servers, debuggers, notebook kernels, and these helpers.

@@ -18,6 +18,8 @@ To use another server, enter its command in **Settings â€º Languages**. **Run â€
 
 ## While you type
 
+![The completion list](assets/images/completion-en.png)
+
 | To see | Press |
 | --- | --- |
 | Suggestions | They appear by themselves, or `Ctrl+Space` |

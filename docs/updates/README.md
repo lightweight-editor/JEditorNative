@@ -49,3 +49,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261222-03 | 2026-12-22 | 重寫 README 與使用指南 | #done #docs #i18n |
 | U-20261222-04 | 2026-12-22 | Linux 封裝版的瀏覽器與播放器、輔助程式的後備做法 | #done #linux #nuitka #ui #docs |
 | U-20261222-05 | 2026-12-22 | 狀態列訊息與分支名稱重疊、Linux 封裝版在 CI 上啟動 | #done #git #ui #linux |
+| U-20261222-06 | 2026-12-22 | 介紹影片、README 動態預覽與新的截圖 | #done #docs #i18n |

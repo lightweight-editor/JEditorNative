@@ -78,6 +78,8 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   對比與圖示清晰度；Windows 11 樣式下的外觀。
 - **#46** 2026-12-22 Linux 封裝版的瀏覽器、互動檢視與播放器：CI 已在 Linux x64 與 ARM64 上打包並啟動每個輔助程式，但沒有開網頁或播放檔案。
   在 Debian 13 或 Raspberry Pi 上各開一次；在 Ubuntu 24.04 上確認沙箱被擋時會改開系統的瀏覽器並顯示訊息。
+- **#48** 2026-12-22 社群預覽圖：在 GitHub 的 Settings › General › Social preview 上傳 `docs/assets/images/social-preview.png`（GitHub 沒有提供
+  API）。`main` 更新後，確認三份 README 的影片連結打得開、指南首頁的影片能播放。
 - **#35** 2026-12-19 介面與 PyCharm 功能：重整後的選單（子選單是否好找、各語言名稱）、釘選分頁與重新開啟關閉的分頁、與剪貼簿比較、
   無干擾／簡報／禪／全螢幕模式在真的螢幕與多螢幕上的效果、對真的合併衝突使用三欄合併視窗、執行前工作串接另一個組態與外部指令；
   macOS 上補全彈窗的按鍵（offscreen 測不到）與清單按 Return 開啟；Python 主控台變數窗格與 IPython、Python Packages
@@ -86,5 +88,7 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 
 ## 待辦
 
+- **#47** 封裝版內附的語言伺服器 ty 只會自己找專案的 `.venv` 或 `VIRTUAL_ENV`；編輯器沒有把設定裡選的直譯器告訴它（`LspClient` 對
+  `workspace/configuration` 一律回 null）。直譯器在別處時，已安裝的套件會被標成找不到。
 - **#4** 〔決定〕之後與 JEditor／PyBreeze 的關係：並存、取代，或讓 PyBreeze 改用這個。遠端倉庫已建立在
   `lightweight-editor/JEditorNative`（公開）。

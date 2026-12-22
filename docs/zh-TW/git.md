@@ -8,7 +8,7 @@ nav_order: 9
 
 Git 功能需要 `PATH` 上有 `git`。登入伺服器的方式和終端機一樣，由 Git 和它的認證管理員處理，編輯器絕不儲存密碼。
 
-![提交視窗](../assets/images/commit-zh-tw.png)
+![提交視窗，以及檔案和上次提交的比較](../assets/images/commit-zh-tw.png)
 
 ## 提交與推送
 

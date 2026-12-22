@@ -7,7 +7,9 @@
 [下载](https://github.com/lightweight-editor/JEditorNative/releases/latest) ·
 [English](../README.md) · [繁體中文](README_zh-TW.md)
 
-![打开 Python 项目的编辑器](../docs/assets/images/editor-en.png)
+[![编辑器补全代码、修复问题、搜索、运行测试与调试](../docs/assets/images/intro-zh-cn.webp)](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-zh-cn.mp4)
+
+*[观看完整视频](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-zh-cn.mp4)，51 秒，没有声音。*
 
 ## 下载
 
@@ -35,6 +37,12 @@ Linux 安装包需要 glibc 2.38 或更高版本，例如 Ubuntu 24.04 或 Debia
 - **协作**：在局域网内一起编辑文件；AI 助手和整行补全，也可以用本地模型运行。
 - **自定义**：九种主题、PyCharm 的配色、任何快捷键、四种语言、80 多个插件。
 
+| 随处搜索 | 调试，变量值显示在代码旁 |
+| --- | --- |
+| ![随处搜索列出文件、类与命令](../docs/assets/images/search-zh-cn.png) | ![调试器停在断点](../docs/assets/images/debug-zh-cn.png) |
+| **比较差异并提交** | **九种主题** |
+| ![文件与上次提交的内容比较](../docs/assets/images/commit-zh-cn.png) | ![使用 Feather Light 主题的编辑器](../docs/assets/images/light-zh-cn.png) |
+
 用过 PyCharm？[功能对照表](../docs/pycharm-feature-map.md)（英文）说明哪些相同、哪些不同、哪些没有。
 
 ## 为什么
@@ -47,7 +55,8 @@ PyCharm 的操作方式不应该需要好几 GB 的内存。两个编辑器打�
 | **JEditor Native** | **31 MB** | **72 MB** | **0.9 秒** |
 
 *Windows 11，1920×1080、100% 缩放，文件含中文注释，以 `python -m jeditor_native` 启动。JEditor Native 于 2026 年 12 月测量，JEditor 是更早之前在
-同一台电脑上测量。JEditor 还会启动 QtWebEngine，另占 223 MB。*
+同一台电脑上测量。JEditor 还会启动 QtWebEngine，另占 223 MB。表中只算编辑器本身；旁边的语言服务器 ty 另占 18 MB
+私有内存。状态栏显示的是全部加起来的用量。*
 
 编辑器用 C++ 和 Qt 6 Widgets 编写。较重的部分都是独立的程序，用到才启动，用完就结束：语言服务器、调试器、笔记本内核，以及这些辅助程序。
 

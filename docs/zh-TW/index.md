@@ -15,7 +15,11 @@ JEditor Native 是輕量的 Python IDE。操作方式和 PyCharm 一樣，預設
 [快捷鍵](shortcuts.md){: .btn }
 [English](../index.md){: .btn }
 
-![開啟 Python 專案的編輯器](../assets/images/editor-zh-tw.png)
+<video controls muted playsinline preload="metadata" width="100%" poster="../assets/images/intro-zh-tw-poster.webp" aria-label="編輯器導覽影片">
+  <source src="../assets/video/intro-zh-tw.mp4" type="video/mp4">
+</video>
+
+導覽影片長 51 秒，沒有聲音，依序示範補全、快速修正、搜尋、測試、偵錯、提交和主題。也可以[直接開啟影片檔](../assets/video/intro-zh-tw.mp4)。
 
 ## 從這裡開始
 
