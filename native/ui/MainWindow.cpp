@@ -562,6 +562,7 @@ void MainWindow::createViewMenu() {
     addAction(view, tr("Hide All Tool Windows"), QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F12), [this] { toggleAllToolWindows(); });
     view->addSeparator();
     addAction(view, tr("Open in Browser"), QKeySequence(Qt::ALT | Qt::Key_F2), [this] { openInBrowser(); });
+    addAction(view, tr("Web Browser"), QKeySequence(), [this] { openWebBrowser(); });
     QMenu* markdown = view->addMenu(tr("Markdown Preview"));
     const auto setMarkdownLayout = [this](MarkdownPane::ViewLayout layout) {
         if (auto* pane = qobject_cast<MarkdownPane*>(tabs_->currentWidget())) {

@@ -1,0 +1,34 @@
+#pragma once
+
+#include <QJsonObject>
+#include <QObject>
+#include <QUrl>
+
+namespace je {
+
+class HelperProcess;
+
+/// 啟動並對話 JEditorBrowser（有分頁的網頁瀏覽器）。編輯器自己不載入 Qt WebEngine，瀏覽器視窗關掉後輔助程式就結束，
+/// 所以它只在開著的時候佔記憶體。介面文字由編輯器翻譯後在啟動時送過去，輔助程式不需要翻譯表。
+/// Starts and talks to JEditorBrowser, the tabbed web browser. The editor itself never loads Qt WebEngine, and the
+/// helper ends when its window closes, so it uses memory only while it is open. The editor translates the interface
+/// text and sends it at start, so the helper needs no translation tables.
+class BrowserClient final : public QObject {
+    Q_OBJECT
+
+public:
+    explicit BrowserClient(QObject* parent = nullptr, QString program = {});
+
+    static QString helperPath();
+    /// 在新分頁開啟網址，空網址開首頁。瀏覽器不在時回傳假 / Opens the URL in a new tab; an empty URL opens the home
+    /// page. False when the browser is not installed.
+    bool open(const QUrl& url = {});
+    bool running() const;
+    /// 啟動時送出的設定：介面文字、首頁與搜尋網址 / The setup sent at start: interface text, home page and search URL.
+    static QJsonObject setup();
+
+private:
+    HelperProcess* helper_;
+};
+
+}  // namespace je

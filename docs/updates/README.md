@@ -42,3 +42,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261221-02 | 2026-12-21 | Python 主控台變數窗格可以設定值 | #done #jeditor #console |
 | U-20261221-03 | 2026-12-21 | JEditor 的縮圖（Minimap） | #done #jeditor #ui #perf |
 | U-20261221-04 | 2026-12-21 | AI 助理的 OpenAI 相容 API | #done #jeditor #ai |
+| U-20261222-01 | 2026-12-22 | 獨立的網頁瀏覽器 JEditorBrowser | #done #ui #perf |

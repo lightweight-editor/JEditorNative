@@ -1,10 +1,13 @@
-// MainWindow 的圖片與媒體：圖片在分頁裡看（工作執行緒解碼），音訊與影片交給獨立的 JEditorMedia 播放。
-// The image and media part of MainWindow: images open in a tab (decoded on a worker), and audio and video play in
-// the separate JEditorMedia program.
+// MainWindow 的圖片、媒體與網頁：圖片在分頁裡看（工作執行緒解碼），音訊與影片交給獨立的 JEditorMedia 播放，
+// 網頁在獨立的 JEditorBrowser 裡瀏覽。
+// The image, media and web part of MainWindow: images open in a tab (decoded on a worker), audio and video play in
+// the separate JEditorMedia program, and web pages are browsed in the separate JEditorBrowser.
 
 #include "ui/MainWindow.h"
 
+#include "core/BrowserAddress.h"
 #include "core/LspTypes.h"
+#include "ui/BrowserClient.h"
 #include "ui/ImageViewer.h"
 #include "ui/MediaPlayerClient.h"
 
@@ -50,6 +53,18 @@ void MainWindow::openMedia(const QString& path) {
     }
     // 沒有安裝播放器時交給系統預設的程式 / Without the player, hand the file to the system's default program.
     QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+}
+
+void MainWindow::openWebBrowser() {
+    if (!browser_) {
+        browser_ = new BrowserClient(this);
+    }
+    if (browser_->open()) {
+        return;
+    }
+    // 沒有安裝瀏覽器（例如 macOS 版沒有 WebEngine）時開系統瀏覽器的首頁
+    // Without the browser (the macOS build has no WebEngine, for one), the system browser opens the home page.
+    QDesktopServices::openUrl(QUrl(QString::fromLatin1(kBrowserHomePage)));
 }
 
 }  // namespace je
