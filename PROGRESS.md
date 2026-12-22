@@ -88,7 +88,5 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 
 ## 待辦
 
-- **#47** 封裝版內附的語言伺服器 ty 只會自己找專案的 `.venv` 或 `VIRTUAL_ENV`；編輯器沒有把設定裡選的直譯器告訴它（`LspClient` 對
-  `workspace/configuration` 一律回 null）。直譯器在別處時，已安裝的套件會被標成找不到。
 - **#4** 〔決定〕之後與 JEditor／PyBreeze 的關係：並存、取代，或讓 PyBreeze 改用這個。遠端倉庫已建立在
   `lightweight-editor/JEditorNative`（公開）。

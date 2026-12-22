@@ -16,6 +16,9 @@ nav_order: 7
 
 要改用別的伺服器，在 **設定 › 語言** 填入它的指令。**執行 › 重新啟動語言伺服器** 會全部重新啟動。
 
+ty、basedpyright 和 pyright 會到 **設定 › Python 直譯器** 選的直譯器裡找已安裝的套件；專案自己的設定檔指定了別的環境時，以設定檔為準。
+pylsp 和 jedi-language-server 使用它們自己執行時的環境。
+
 ## 輸入時
 
 ![補全清單](../assets/images/completion-zh-tw.png)

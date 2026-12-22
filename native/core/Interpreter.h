@@ -30,6 +30,12 @@ QString findPythonInterpreter(const QString& projectRoot, const FileExists& exis
 /// 用真實檔案系統與 PATH 的版本 / The same, against the real file system and PATH.
 QString findPythonInterpreter(const QString& projectRoot);
 
+/// 這個檔案旁邊是否真的有 Python 環境（虛擬環境或完整安裝）。Microsoft Store 的捷徑與 pyenv 的轉接程式都不是，
+/// 語言伺服器收到那種路徑會回報錯誤。
+/// Whether a Python environment (a virtual environment or a full installation) really surrounds this file. The Microsoft
+/// Store alias and pyenv's shims have none, and a language server given such a path reports an error.
+bool isPythonEnvironment(const QString& python);
+
 /// 啟用專案虛擬環境後的環境：設好 VIRTUAL_ENV，並把它的執行檔資料夾放到 PATH 最前面。
 /// 沒有虛擬環境時原樣回傳。
 /// The environment with the project's virtual environment activated: VIRTUAL_ENV set and its

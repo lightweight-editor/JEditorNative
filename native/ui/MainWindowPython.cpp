@@ -8,6 +8,7 @@
 #include "core/Settings.h"
 #include "ui/DownloadPythonDialog.h"
 #include "ui/InterpreterPage.h"
+#include "ui/LspManager.h"
 #include "ui/MainWindow.h"
 #include "ui/PythonDiscovery.h"
 
@@ -70,6 +71,12 @@ void MainWindow::offerPythonSetup(const QString& title) {
     QTimer::singleShot(kDiscoveryWaitMs, waiter, finish);
 }
 
+void MainWindow::shareInterpreterWithServers() {
+    lsp_->setPythonInterpreterSource([this] { return projectInterpreter(); });
+    // 找到新的 Python 或建好 .venv 之後，專案的直譯器可能不同 / A newly found Python or a new .venv may change the project's interpreter.
+    connect(&PythonDiscovery::instance(), &PythonDiscovery::updated, lsp_, &LspManager::refreshPythonInterpreter);
+}
+
 void MainWindow::askPythonSetup(const QString& title) {
     pythonSetupPending_ = true;
     const auto release = qScopeGuard([this] { pythonSetupPending_ = false; });
@@ -91,6 +98,7 @@ void MainWindow::askPythonSetup(const QString& title) {
         openSettings()->setValue(projectKey(projectRoot_, QLatin1StringView(settings_keys::kProjectInterpreter)), found.first());
         statusBar()->showMessage(tr("The project now uses %1; run it again").arg(QDir::toNativeSeparators(found.first())),
                                  kStatusMessageMs);
+        lsp_->refreshPythonInterpreter();
     } else if (box.clickedButton() == download) {
         downloadPython();
     } else if (box.clickedButton() == choose) {

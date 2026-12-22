@@ -16,6 +16,9 @@ when you open the first file of its language. The status bar names it.
 
 To use another server, enter its command in **Settings › Languages**. **Run › Restart Language Servers** restarts them all.
 
+ty, basedpyright and pyright look for installed packages in the interpreter chosen in **Settings › Python Interpreter**, unless
+the project's own configuration names another environment. pylsp and jedi-language-server use the environment they run in.
+
 ## While you type
 
 ![The completion list](assets/images/completion-en.png)

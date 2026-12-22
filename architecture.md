@@ -627,6 +627,8 @@ The PyCharm comparison these features follow is in `docs/pycharm-feature-map.md`
 - `LspManager` checks the explicit `lsp/<language id>` command first. Windows releases then use
   `servers/ty.exe server` for Python. For other languages and source builds, active
   `primaryLanguageServers` contributions precede the language definition's `servers` list.
+  A Python server learns the project's interpreter from the `workspace/configuration` answer
+  (`pythonServerConfiguration`) and is restarted by `refreshPythonInterpreter()` when it changes.
   `languageServers` adds a separate diagnostics provider. The packaged app leaves Ruff off until selected.
   The language server starts when its first matching document opens.
 - Colour schemes: `.icls` or JSON in the user `colors` folder (`docs/color-schemes.md`).

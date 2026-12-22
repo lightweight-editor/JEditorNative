@@ -70,14 +70,9 @@ void LspManager::setProject(const ProjectLayout& project) {
         const auto languages = clients_.keys();
         for (const auto& language : languages) {
             auto* client = clients_.value(language);
-            if (!client || client->setWorkspaceFolders(folders)) {
-                continue;
+            if (client && !client->setWorkspaceFolders(folders)) {
+                restartPrimary(language);
             }
-            clients_.remove(language);
-            client->disconnect(this);
-            client->stop();
-            client->deleteLater();
-            clientFor(language);
         }
         restartExtraServers(folders);
     }
@@ -89,6 +84,31 @@ void LspManager::setProject(const ProjectLayout& project) {
             diagnosticPaths_.remove(key);
             emit diagnosticsChanged(path);
         }
+    }
+}
+
+void LspManager::restartPrimary(const QString& languageId) {
+    if (LspClient* client = clients_.take(languageId)) {
+        client->disconnect(this);
+        client->stop();
+        client->deleteLater();
+        clientFor(languageId);
+    }
+}
+
+QString LspManager::pythonInterpreter() const {
+    // 遠端伺服器在另一台電腦上，本機的直譯器對它沒有意義 / A remote server runs elsewhere, where a local interpreter means nothing.
+    if (!interpreterSource_ || !remotePythonServer_.isEmpty()) {
+        return {};
+    }
+    const QString python = interpreterSource_();
+    return isPythonEnvironment(python) ? python : QString();
+}
+
+void LspManager::refreshPythonInterpreter() {
+    const QString python = QStringLiteral("python");
+    if (clients_.contains(python) && pythonInterpreter() != startedInterpreter_) {
+        restartPrimary(python);
     }
 }
 
@@ -196,6 +216,10 @@ LspClient* LspManager::startClient(const QString& languageId, const QStringList&
     connect(client, &LspClient::stopped, this, [this, languageId, client, extraId](bool crashed) {
         onClientStopped(languageId, client, extraId, crashed);
     });
+    if (languageId == QStringLiteral("python") && extraId.isEmpty()) {
+        startedInterpreter_ = pythonInterpreter();
+        client->setConfiguration(pythonServerConfiguration(startedInterpreter_));
+    }
     if (!client->start(command, project_.root(), project_.workspaceFolders())) {
         delete client;
         return nullptr;

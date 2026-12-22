@@ -82,4 +82,15 @@ QString findProgram(const QString& program, const QStringList& extraDirs) {
     return QStandardPaths::findExecutable(program);
 }
 
+QJsonObject pythonServerConfiguration(const QString& interpreter) {
+    if (interpreter.isEmpty()) {
+        return {};
+    }
+    // ty 的 sysPrefix 也接受直譯器的路徑，由它自己找出環境 / ty's sysPrefix also takes an interpreter and finds the environment itself.
+    const QJsonObject executable{{"sysPrefix", interpreter}};
+    const QJsonObject environment{{"executable", executable}};
+    const QJsonObject extension{{"activeEnvironment", environment}};
+    return {{"ty", QJsonObject{{"pythonExtension", extension}}}, {"python", QJsonObject{{"pythonPath", interpreter}}}};
+}
+
 }  // namespace je

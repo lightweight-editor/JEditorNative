@@ -14,6 +14,7 @@
 #include "ui/GitExtras.h"
 #include "ui/GitIntegration.h"
 #include "ui/GitLogPanel.h"
+#include "ui/LspManager.h"
 #include "ui/MainMenuBar.h"
 #include "ui/MainToolbarWidgets.h"
 #include "ui/NavigationActions.h"
@@ -542,6 +543,7 @@ void MainWindow::applySettings() {
         debugPanel_->reloadSettings();
     }
     enforceTabLimit();
+    lsp_->refreshPythonInterpreter();
 }
 
 QString MainWindow::projectInterpreter() const {

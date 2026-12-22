@@ -345,12 +345,12 @@ void LspClient::handleServerRequest(const QJsonObject& message) {
     const QString method = message.value("method").toString();
     QJsonObject reply{{"jsonrpc", "2.0"}, {"id", message.value("id")}};
     if (method == "workspace/configuration") {
-        // 沒有額外設定：每個項目都回 null，伺服器用它自己的預設值
-        // No settings of our own: null for every item, so the server uses its defaults.
+        // 沒有設定的區段回 null，伺服器用它自己的預設值 / A section without settings gets null, so the server uses its defaults.
         QJsonArray items;
-        const qsizetype count = message.value("params").toObject().value("items").toArray().size();
-        for (qsizetype i = 0; i < count; ++i) {
-            items.append(QJsonValue::Null);
+        const QJsonArray asked = message.value("params").toObject().value("items").toArray();
+        for (const QJsonValue& item : asked) {
+            const QJsonValue value = configuration_.value(item.toObject().value("section").toString());
+            items.append(value.isUndefined() ? QJsonValue(QJsonValue::Null) : value);
         }
         reply.insert("result", items);
     } else if (method == "workspace/applyEdit") {

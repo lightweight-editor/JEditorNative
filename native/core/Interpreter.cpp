@@ -60,6 +60,23 @@ QString venvPython(const QString& venvRoot) {
 #endif
 }
 
+bool isPythonEnvironment(const QString& python) {
+    const QFileInfo file(python);
+    const QString target = file.canonicalFilePath();
+    if (!file.isAbsolute() || !file.isFile() || target.isEmpty()) {
+        return false;
+    }
+    // 虛擬環境的 python 可能是連到別處的連結，所以先看連結所在的資料夾
+    // A virtual environment's python may link elsewhere, so the folder holding the link is checked first.
+    const QDir folder = file.absoluteDir();
+    if (folder.exists(QStringLiteral("pyvenv.cfg")) || folder.exists(QStringLiteral("../pyvenv.cfg"))) {
+        return true;
+    }
+    const QDir home = QFileInfo(target).absoluteDir();
+    return home.exists(QStringLiteral("Lib/site-packages"))
+           || !QDir(home.filePath(QStringLiteral("../lib"))).entryList({QStringLiteral("python3*")}, QDir::Dirs).isEmpty();
+}
+
 QString findPythonInterpreter(const QString& projectRoot, const FileExists& exists, const QStringList& pathCandidates) {
     for (const QString& binDir : virtualEnvBinDirs(projectRoot)) {
         const QString candidate = pythonIn(binDir);

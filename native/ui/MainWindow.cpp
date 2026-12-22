@@ -108,6 +108,7 @@ constexpr int kStatusLabelMargin = 5;
 MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent), lsp_(new LspManager(this)), fileIndex_(new FileIndex(this)) {
     setObjectName("MainWindow");
+    shareInterpreterWithServers();
     // 第一次用到 menuBar() 之前就要換成自己的 / This must be in place before anything calls menuBar().
     setMenuBar(new MainMenuBar(this));
     auto* central = new IslandFrame(this);

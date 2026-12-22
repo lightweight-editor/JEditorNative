@@ -293,6 +293,8 @@ private:
     /// or times out.
     void offerPythonSetup(const QString& title);
     void askPythonSetup(const QString& title);
+    /// 讓語言伺服器用專案的直譯器找套件 / Let the language server find packages in the project's interpreter.
+    void shareInterpreterWithServers();
     void downloadPython();
     void createProjectVenv(const QString& baseInterpreter);
     void runVenvCommand(const QStringList& command);
