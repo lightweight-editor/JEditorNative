@@ -1,66 +1,71 @@
 ---
 title: Remote work
-nav_order: 10
+nav_order: 11
 ---
 
 # Remote work
 
-Everything remote goes through the OpenSSH client (`ssh`) or the Docker CLI installed on your computer, found on
-`PATH` outside the project. Background connections never ask for passwords: set up key authentication and accept
-the host key once (for example with **Open Remote Terminal**, below, or `ssh user@host` in a terminal). The remote
-side needs POSIX Python 3. For a Raspberry Pi, see [Embedded boards](embedded.md).
+There are three ways to work with another computer or a container. Start with the first that is enough.
 
-## Remote interpreters and hosts
+| Way | Your files live | Good for |
+| --- | --- | --- |
+| [Remote Hosts](#remote-hosts) | In both places; you copy single files | A quick look, or running a script there |
+| [Deployment](#deployment) | On your computer, copied to the server when you save | Programs that must run on the server |
+| [Remote Development](#remote-development) | On the server, mirrored to your computer | Projects that belong to the server |
 
-**Settings › Remote Interpreters** stores up to 32 profiles per project. A profile is either
+## Before you start
 
-- **SSH**: `user@host`, port, the remote project folder and the remote Python command, or
-- **Docker**: a running container's name, the project folder inside it and its Python command.
+- Remote work uses the OpenSSH client (`ssh`) or the Docker command line on your computer.
+- Set up **key authentication**. Background connections never ask for a password.
+- Accept the host's key once: run `ssh user@host` in a terminal and answer *yes*.
+- The other side needs Python 3 on Linux or macOS.
 
-**Tools › Remote Hosts** then browses the remote folder, downloads or uploads single files and runs the remote copy
-of a script after you confirm. Tracebacks from the remote run link back to your local files.
+Then describe the host in **Settings › Remote Interpreters** with **Add…**. A project can have up to 32.
+
+- **SSH**: the user and host, the port, the project folder there and its Python command.
+- **Docker**: the name of a running container, the project folder in it and its Python command.
+
+**Test Connection** checks the settings.
+
+## Remote Hosts
+
+**Tools › Remote Hosts** shows the remote folder. You can download and upload files, and run the remote copy of a script.
+File paths in its tracebacks open your local files.
 
 ## Deployment
 
-**Tools › Deployment** keeps a remote copy of the project up to date:
+1. **Tools › Deployment › Choose Deployment Host…** picks one of the hosts you described.
+2. **Tools › Deployment › Upload Changed Files…** sends everything that changed since the last upload.
+   **Tools › Deployment › Upload Current File** sends one file.
+3. Turn on **Tools › Deployment › Automatic Upload on Save** to send each file when you save it.
 
-1. **Choose Deployment Host…** picks one of the project's remote profiles.
-2. **Upload Changed Files…** uploads files changed since their last upload (it remembers size and modification
-   time per host and asks before a batch), and **Upload Current File** sends just this one.
-3. Turn on **Automatic Upload on Save** to upload each file as you save it.
-
-Uploads are limited to 500 files per run and 4 MiB per file; hidden files and links are skipped. The remote project
-folder must exist; folders below it are created.
+The remote project folder must exist; folders inside it are created. One upload sends at most 500 files of up to 4 MiB
+each. Hidden files and links are skipped.
 
 ## Remote Development
 
-Remote Development lets you work on a project that lives on an SSH host as if it were local: the files are
-mirrored to your computer, and the Python language server runs on the host, so analysis sees the packages installed
-there.
+The editor keeps a mirror of the remote project on your computer, and the Python language server runs on the host. So
+completion and errors match the packages installed there.
 
-### Open a remote project
+### Open a project
 
-1. **Tools › Remote Development › Open Remote Project…**
-2. Enter the SSH destination (`user@host`), port, the remote folder (an absolute path such as
-   `/home/me/project`) and the remote Python command (`python3`).
-3. The editor downloads the project into a mirror under `%APPDATA%\JEditorNative\remote\` and opens it.
-   Hidden files and folders, links, `__pycache__`, `node_modules`, `venv` and `env` are not mirrored; files larger
-   than 4 MiB and anything beyond 5,000 files are skipped.
+1. Choose **Tools › Remote Development › Open Remote Project…**.
+2. Enter the host as `user@host`, the port, the full path of the remote folder and the Python command, usually `python3`.
+3. The editor downloads the project and opens the mirror.
+
+Hidden files, links, `__pycache__`, `node_modules`, `venv` and `env` are not mirrored, nor are files larger than 4 MiB or
+anything beyond 5,000 files.
 
 ### Work in it
 
-- **Saving uploads the file** to the host automatically (Deployment is turned on for the mirror).
-- **Synchronize from Remote** downloads what changed on the host since the last sync. A file you changed locally
-  is never overwritten or deleted; the editor lists such files instead, so you can compare and decide.
-- **Open Remote Terminal** opens an interactive `ssh` session in the remote project folder. The first connection
-  to a new host is the place to confirm its host key.
-- **Run** remote scripts from **Tools › Remote Hosts**; the mirror already has the host's profile.
-- **Code intelligence** runs on the host: the editor starts basedpyright, pyright, pylsp or jedi-language-server there (the project's
-  `.venv` first, then `PATH`) and translates file paths between the mirror and the remote folder. Install one of
-  them on the host, for example `pip install basedpyright` in the project's venv.
+- **Saving** uploads the file.
+- **Tools › Remote Development › Synchronize from Remote** downloads what changed on the host. Files that you also changed
+  are never overwritten; the editor lists them so that you can decide.
+- **Tools › Remote Development › Open Remote Terminal** opens a shell in the remote folder.
+- **Tools › Remote Hosts** runs scripts on the host, and **Debug** debugs them there.
+- For completion, install a language server on the host, for example `pip install basedpyright` in the project's `.venv`.
 
 ### Limits
 
-The mirror is a copy: programs started locally see the mirror, not the host. Debugging, coverage and the Tests
-window are local features. Docker profiles can be used for Remote Hosts and Deployment but not for Remote
-Development.
+Programs that you start with **Run** use the local mirror. Coverage and the **Tests** window are local too. Docker containers
+work with Remote Hosts and Deployment, but not with Remote Development.

@@ -1,89 +1,58 @@
 ---
 title: Embedded boards
-nav_order: 10
+nav_order: 12
 ---
 
 # Embedded boards
 
-JEditor Native works with small boards in three ways: develop on a **Raspberry Pi** (or any Linux board) over SSH,
-program **MicroPython** microcontrollers such as the Raspberry Pi Pico or ESP32 over USB, or run the editor
-**on a Raspberry Pi** itself.
+- [Program a Raspberry Pi from your computer](#raspberry-pi-over-ssh)
+- [Program a Pico, ESP32 or other MicroPython board](#micropython-boards)
+- [Run the editor on a Raspberry Pi](#run-the-editor-on-a-raspberry-pi)
 
 ## Raspberry Pi over SSH
 
-Write the code on your computer and run it on the Pi. Everything goes through the OpenSSH client (`ssh`) on your
-computer; see [Remote work](remote.md) for the general features.
+Write the code on your computer, and run and debug it on the Pi.
 
-1. On the Pi, enable SSH (`sudo raspi-config` › Interface Options) and make sure you can sign in with a key:
-   `ssh pi@raspberrypi.local` from a terminal on your computer.
-2. **Settings › Remote Interpreters › Add Raspberry Pi…** fills in a profile: `pi@raspberrypi.local`, port 22,
-   `python3`, and a remote folder `/home/<user>/<project>`. Change the user or host name if yours differ.
-3. **Test Connection** shows the board model, CPU architecture, Python version, whether `debugpy` is installed and
-   whether the remote folder exists.
-4. Use **Tools › Deployment** (upload on save) or **Tools › Remote Development** (open the Pi's project as a local
-   mirror with a remote terminal and the language server running on the Pi).
-5. **Run › Attach › Debug on Remote Host…** runs a file on the Pi under `debugpy` through the same SSH connection, with
-   breakpoints mapped to your local copy. In a Remote Development project, plain **Debug** goes to the Pi. When
-   `debugpy` is missing, the editor offers to install it there (`pip install --user debugpy`); on Raspberry Pi OS
-   Bookworm, whose system Python is externally managed, it tells you to run `sudo apt install python3-debugpy`.
-   Stopping ends the program and the debugger on the Pi.
+1. On the Pi, turn on SSH: `sudo raspi-config` › Interface Options. Make sure that `ssh pi@raspberrypi.local` signs in with
+   a key, without a password.
+2. In **Settings › Remote Interpreters**, choose **Add Raspberry Pi…**. The usual values are filled in; change the user and
+   host name if yours differ.
+3. **Test Connection** shows the model, the processor, the Python version and whether `debugpy` is installed.
+4. Choose how the files get there: [Deployment](remote.md#deployment) for a project on your computer, or
+   [Remote Development](remote.md#remote-development) for one on the Pi.
+5. **Run › Attach › Debug on Remote Host…** debugs a file on the Pi with your local breakpoints.
 
-**New Project › Project type › Raspberry Pi (GPIO)** starts a project with a `gpiozero` example (an LED that
-blinks while a button is held), `requirements.txt` and a README with the wiring.
+If `debugpy` is missing, the editor offers to install it. Where the system's Python is managed by the operating system, it
+tells you to run `sudo apt install python3-debugpy` instead.
 
-Debugging runs the copy that is already on the Pi, so save (and let upload on save finish) before you start it.
+The Pi runs the copy it already has, so save your changes first and wait for the upload.
+
+**A project to start from:** in **New Project…**, set **Project type:** to **Raspberry Pi (GPIO)**. You get a `gpiozero` example
+in which an LED blinks while a button is held, with the wiring in its README.
 
 ## MicroPython boards
 
-**Tools › MicroPython** opens a tool window for Raspberry Pi Pico, Pico W, Pico 2, ESP32 and other MicroPython
-boards connected over USB. It uses the official [mpremote](https://docs.micropython.org/en/latest/reference/mpremote.html)
-tool, run with the project's interpreter; when it is missing the editor offers to install it (`pip install mpremote`).
+Connect the board over USB and open **Tools › MicroPython**. It uses the official `mpremote` tool, which the editor offers
+to install.
 
-- Choose the serial port (likely MicroPython boards are listed first; press **Refresh** after plugging one in).
-- **Run** runs the current editor text on the board without saving it there; **Stop** interrupts it and soft-resets.
-- **Upload File** copies the current file to the board's root; **Upload Project** copies the project's `.py` files,
-  keeping folders (at most 200 files and 4 MiB, hidden folders, `__pycache__` and virtual environments skipped).
-- The board's files appear in a tree: expand folders, **Download…** a file or **Delete** it after confirming.
-- **Reset** restarts the board. **REPL** opens the board's interactive prompt in a Terminal tab; close it before
-  using the other buttons, because it holds the serial port.
+| Button | What it does |
+| --- | --- |
+| **Refresh** | Looks for boards again after you plug one in |
+| **Run** | Runs the current file on the board without saving it there |
+| **Stop** | Interrupts the program and restarts the interpreter |
+| **Upload File** | Copies the current file to the board |
+| **Upload Project** | Copies all `.py` files with their folders, up to 200 files and 4 MiB |
+| **Reset** | Restarts the board |
+| **REPL** | Opens the board's prompt in a terminal tab. Close it before you use the other buttons. |
 
-Name a file `main.py` and upload it to make it run whenever the board starts.
+**Board Files** shows what is on the board; you can download or delete files there. A file named `main.py` runs whenever the
+board starts.
 
 ## Run the editor on a Raspberry Pi
 
-JEditor Native builds on Linux x64 and ARM64, including **Raspberry Pi OS 64-bit** (a Pi 4 or 5 with 4 GB or more
-is recommended; 32-bit systems are not supported). There is no packaged Linux build yet; build it from source:
+A Raspberry Pi 4 or 5 with a 64-bit system and 4 GB of memory or more is recommended.
 
-```bash
-sudo apt install build-essential ninja-build cmake git python3-dev python3-venv libssl-dev libgl1-mesa-dev \
-    libxkbcommon-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
-    libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libfontconfig1 libdbus-1-3 patchelf
-git clone https://github.com/lightweight-editor/JEditorNative.git
-cd JEditorNative
-python3 -m venv .venv
-.venv/bin/pip install -r requirements-dev.txt
-```
+- **Raspberry Pi OS based on Debian 13 (Trixie)**: use the Linux ARM64 package; see [Install](install.md#linux).
+- **Older releases**: [build from source](building.md#raspberry-pi-os-bookworm).
 
-It needs Qt 6.5 or newer and CMake 3.26 or newer. Raspberry Pi OS based on Debian Trixie has both
-(`sudo apt install qt6-base-dev qt6-base-dev-tools qt6-image-formats-plugins qt6-wayland`). On Bookworm, whose Qt
-and CMake are older, install them with pip:
-
-```bash
-.venv/bin/pip install aqtinstall cmake
-.venv/bin/aqt install-qt linux_arm64 desktop 6.10.3 linux_gcc_arm64 -O ~/Qt -m qtimageformats
-export JEDITOR_QT_DIR=~/Qt/6.10.3/gcc_arm64
-```
-
-Then build, test and run (`--parallel 2` keeps a 4 GB Pi from running out of memory):
-
-```bash
-cmake --preset linux
-cmake --build --preset linux --parallel 2
-ctest --preset linux
-cmake --install build-linux
-PYTHONPATH=src .venv/bin/python -m jeditor_native
-```
-
-On Linux the terminal runs your `$SHELL` (or `/bin/bash`) in a real pseudo-terminal, Python is found as
-`.venv/bin/python` or `python3` on `PATH`, and settings live in `~/.config/JEditorNative/JEditorNative.ini`.
-**Download Python** uses uv; otherwise install Python with `sudo apt install python3 python3-venv`.
+32-bit systems are not supported.

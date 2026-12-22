@@ -1,98 +1,141 @@
 ---
 title: Tools
-nav_order: 9
+nav_order: 10
 ---
 
 # Tools
 
-## Terminal and Python Console
+- [Terminal](#terminal)
+- [Python Console](#python-console)
+- [Python packages](#python-packages)
+- [Jupyter notebooks](#jupyter-notebooks)
+- [Databases](#databases)
+- [HTTP requests](#http-requests)
+- [Docker and Podman](#docker-and-podman)
+- [Diagrams and charts](#diagrams-and-charts)
+- [Tasks and contexts](#tasks-and-contexts)
+- [Web browser](#web-browser)
+- [Performance scripts](#performance-scripts)
 
-- **Terminal** (`Alt+F12`) opens PowerShell in the project folder with the project's venv activated. Open more tabs
-  with `Ctrl+Shift+T`. Chinese, Japanese and Korean input work, and file paths in output are
-  links. Programs that use the mouse (vim, htop, mc) get clicks and the wheel; hold `Shift` to select text yourself.
-  Resizing rewraps long lines, scrollback included. **Settings › Run and Terminal** sets the default shell from the shells found on this computer (PowerShell 7,
-  Windows PowerShell, Command Prompt, Git Bash, WSL) or any command line; the **▾** beside **+** opens one tab with
-  another shell.
-- **View › Tool Windows › Python Console** starts an interactive interpreter of the project. Select code in the editor and press
-  `Alt+Shift+E` to send it there. **Show Variables** on its toolbar lists the console's variables beside it; expand
-  dicts, lists and objects to see their contents (values are shown safely, without running properties). Right-click
-  a variable, or an item of a list or dict, and choose **Set Value…** to give it a Python literal such as `42`,
-  `'text'` or `[1, {'a': 2}]`; the console reads it with `ast.literal_eval`, so nothing runs. With **Use
-  IPython if available** on, the console starts IPython when the project interpreter has it.
-- Right-click a DataFrame, Series, NumPy array or nested list in the console's variables or the debugger's
-  Variables and choose **View as DataFrame** / **View as Array** (double-click in the console). The Data View loads
-  rows as you scroll, shows dtypes and the shape, picks a slice for arrays above two dimensions, and has a float format
-  such as `%.3f` and a **Colored** heat map.
-- **View › Tool Windows › Python Packages** lists the project interpreter's packages, finds a package on PyPI by its
-  exact name, shows its versions and links, checks installed packages for updates, and installs, upgrades or deletes
-  with your pip / uv choice. **Tools › Show Python Bytecode** shows the `dis` output of the current Python editor.
+## Terminal
+
+`Alt+F12` opens a terminal in the project folder with the project's virtual environment active.
+
+- `Ctrl+Shift+T` or **+** opens another tab. The arrow beside **+** opens one with a different shell, such as Command
+  Prompt, Git Bash or WSL.
+- Choose the default shell in **Settings › Run and Terminal**.
+- File paths in the output are links. In programs that use the mouse, such as `vim` or `htop`, hold `Shift` to select text.
+
+## Python Console
+
+**View › Tool Windows › Python Console** starts an interactive interpreter of the project.
+
+- Select code in the editor and press `Alt+Shift+E` to run it there.
+- **Show Variables** lists the variables beside the console. Right-click one and choose **Set Value…** to change it to a
+  Python literal such as `42` or `['a', 'b']`.
+- Turn on **Use IPython if available** to get IPython when the interpreter has it.
+
+**Tables.** Right-click a DataFrame, Series, NumPy array or nested list, here or in the debugger, and choose
+**View as DataFrame** or **View as Array**. Rows load as you scroll. You can set a number format such as `%.3f`, and
+**Colored** turns the table into a heat map.
+
+## Python packages
+
+**View › Tool Windows › Python Packages** lists the packages of the project's interpreter. Type an exact name to find a
+package on PyPI, choose a version and install it, or use **Check for Updates**.
 
 ## Jupyter notebooks
 
-**File › New › New Jupyter Notebook…** creates one; opening an `.ipynb` file shows its cells. Editing works offline.
+Open an `.ipynb` file, or create one with **File › New › New Jupyter Notebook…**. You can edit without a kernel; running
+needs `ipykernel` and `jupyter_client` in the project's interpreter. Opening a notebook never runs its code.
 
-- Run a cell with `Ctrl+Enter`, or run it and move on with `Shift+Enter`. Cells run in a persistent kernel of the
-  project's interpreter, which needs `jupyter_client` and `ipykernel`.
-- Output shows text, PNG images and HTML such as pandas DataFrames as static tables (scripts and external
-  resources are never loaded). `input()` and `getpass()` open an input box.
-- **Interactive widgets** from ipywidgets appear as native controls above the output: sliders, progress bars, text
-  and number fields, checkboxes, toggle buttons, dropdowns and radio buttons, buttons, labels, HTML (as text),
-  HBox / VBox and Output. Moving a slider or clicking a button runs the kernel's observers and callbacks, as in
-  JupyterLab.
-- Widgets that need their own JavaScript, such as bqplot charts or ipyleaflet maps, show **Open Interactive View**:
-  a separate window draws the widget with a built-in browser engine and stays connected to the kernel, so selections,
-  zoom and callbacks behave as in JupyterLab. The widget's JavaScript is downloaded from the internet the first time.
-  **Open in Browser** instead saves a snapshot for your web browser; changes made there do not reach the kernel.
-- Opening a notebook never runs its code.
+- `Ctrl+Enter` runs a cell; `Shift+Enter` runs it and goes to the next.
+- Text, images and tables appear below the cell. Scripts in the output are not run.
+- **Widgets** from `ipywidgets` (sliders, buttons, dropdowns and so on) work like in JupyterLab.
+- Widgets with their own JavaScript, such as bqplot charts and maps, have a button **Open Interactive View**, which opens
+  them in a separate window connected to the kernel. The first time, it downloads the widget's code from the internet.
+  [Not every system has this window](install.md#what-differs-between-systems).
 
-## Database
+## Databases
 
-**Tools › Database** opens SQLite, PostgreSQL and MySQL / MariaDB consoles (PostgreSQL needs `psycopg` 3 and
-MySQL / MariaDB needs `PyMySQL` in the project interpreter; add connections with **Settings › Database › Add**).
-Passwords are asked for when connecting and never stored; remote MySQL hosts need a trusted TLS certificate.
+**Tools › Database** opens a console for SQLite, PostgreSQL, MySQL or MariaDB. Add connections in
+**Settings › Database**, or with **Data Sources…**.
 
-- Browse schemas and tables, preview rows, and run queries with `Ctrl+Enter` in independent query tabs.
-- Query tabs are read-only by default; writes need an explicit confirmation. Results are capped at 1,000 rows
-  and 100 columns and can be exported to CSV.
-- **Diagram** draws the tables, columns, primary keys and foreign keys as an entity-relationship diagram.
+- Browse the tables on the left. `Ctrl+Enter` runs the query. Each query tab is independent.
+- Queries are **read-only** unless you choose **Write…** and confirm.
+- Results show at most 1,000 rows and 100 columns; **Export CSV…** saves them.
+- **Diagram** draws the tables with their keys and relations.
 
-## Services and Docker
+Passwords are asked for when you connect and are never stored. PostgreSQL needs `psycopg` 3 and MySQL needs `PyMySQL` in
+the project's interpreter. A MySQL server on another computer needs a trusted TLS certificate.
 
-**Services** (`Alt+8`) lists running configurations and, when the `docker` or `podman` CLI is available, a
-**Docker** page. Its toolbar chooses the engine: Automatic (docker when found, else podman), Docker or Podman;
-Compose with Podman needs Podman 4.7 or later and a compose provider. The page shows:
+## HTTP requests
 
-- containers grouped by Compose project: start, stop, restart, or show the last 500 log lines of a container
-  or a whole project;
-- **Compose Up** / **Compose Down** for the project's `compose.yaml` or `docker-compose.yml` (down asks first);
-- **Images**, **Volumes** and **Networks** tabs that remove a resource after confirmation.
+Write requests in a `.http` or `.rest` file, in the same format as PyCharm, and press `Ctrl+Enter` or click the green arrow
+beside one. **Tools › HTTP Client › Create Request in HTTP Client** starts a new file.
+
+```http
+### List the orders
+GET https://api.example.com/orders?limit=10
+Accept: application/json
+
+### Create one
+POST https://api.example.com/orders
+Content-Type: application/json
+
+{"item": "tea", "count": 2}
+```
+
+- Variables in double braces come from the file, from `http-client.env.json`, or from `http-client.private.env.json` for
+  secrets. Choose the environment above the editor.
+- The **HTTP Client** window shows the status, time, headers and body, and keeps the last 50 responses of the project.
+  Headers with credentials are masked.
+- Response handler scripts are not run.
+
+## Docker and Podman
+
+Open **Services** (`Alt+8`) and choose the **Docker** page. The toolbar chooses the engine.
+
+- Containers are grouped by Compose project. Start, stop or restart them, or read the last 500 lines of their logs.
+- **Compose Up** and **Compose Down** use the project's `compose.yaml` or `docker-compose.yml`.
+- **Images**, **Volumes** and **Networks** list the rest and can remove an item after you confirm.
+
+Compose with Podman needs Podman 4.7 or later.
 
 ## Diagrams and charts
 
-- **Tools › Show Diagram** (`Ctrl+Alt+Shift+U`): UML class diagrams of a file or folder, and module import
-  diagrams. Double-click a box to open it; Save as PNG on the toolbar.
+- **Tools › Show Diagram** (`Ctrl+Alt+Shift+U`) draws the classes of a file or folder, or the imports between modules.
+  Double-click a box to open it, and use the toolbar to zoom or save a PNG.
 - **Tools › Charts** plots a CSV or TSV file.
-- **Tools › JSONPath** queries the current JSON buffer and highlights the matches.
+- **Tools › JSONPath** queries the open JSON file and highlights the matches.
+- **Tools › Python › Show Python Bytecode** shows the bytecode of the current file.
 
 ## Tasks and contexts
 
-A context is a named set of open files. **Tools › Tasks & Contexts**:
+A **context** is a named set of open files. Save one per piece of work and switch between them.
 
-| Action | Keys |
+| To | Press |
 | --- | --- |
 | Save the open files as a context | `Alt+Shift+S` |
 | Load a context | `Alt+Shift+L` |
-| Clear the context (close tabs without unsaved changes) | `Alt+Shift+X` |
-| Open a task from your issue tracker | `Alt+Shift+N` |
+| Close everything that has no unsaved changes | `Alt+Shift+X` |
+| Start work on an issue | `Alt+Shift+N` |
 
-**Open Task…** lists the open issues assigned to you, from Jira or YouTrack (**Configure Issue Tracker…**, token
-from `JIRA_API_TOKEN` / `YOUTRACK_TOKEN` or asked once per session) or through `gh` for GitHub and `glab` for
-GitLab. Each task keeps its own context, and the time the editor is in the foreground is added up per task.
+**Tools › Tasks & Contexts › Open Task…** lists the issues assigned to you. GitHub and GitLab use the `gh` and `glab`
+programs. For Jira and YouTrack, enter the server in **Tools › Tasks & Contexts › Configure Issue Tracker…**; the token
+comes from `JIRA_API_TOKEN` or `YOUTRACK_TOKEN`, or is asked for once per session. Each task has its own context, and the
+editor adds up the time you spend on it.
+
+## Web browser
+
+**View › Web Browser** opens a browser window with tabs, find in page and downloads. The address bar opens addresses and
+searches for anything else. It is a separate program that ends when you close its window. Tabs in the background are
+frozen after a few minutes and reload when you return to them. On systems without it, the menu opens your own browser.
 
 ## Performance scripts
 
-**Help › Run Performance Script…** measures how long IDE operations take, like JetBrains' Performance Testing
-plugin. A script is a text file with one step per line:
+**Help › Run Performance Script…** measures how long the editor takes to do something. A script is a text file with one
+step per line:
 
 ```text
 # open a big file and type in it
@@ -104,28 +147,13 @@ plugin. A script is a text file with one step per line:
 %wait 500
 ```
 
-`%openFile` (relative to the project, optional line), `%goto <line> <column>`, `%type` (real key presses, `\n` is
-Enter), `%action` (a menu command's text), `%wait <ms>` and `%waitForBackground [ms]` run in the real window. The
-results list each step's time and the editor's memory afterwards, with a **Copy** button.
+| Step | What it does |
+| --- | --- |
+| `%openFile <file> [line]` | Opens a file of the project |
+| `%goto <line> <column>` | Moves the caret |
+| `%type <text>` | Presses the keys; `\n` is `Enter` |
+| `%action <name>` | Runs a menu command by its text |
+| `%wait <ms>` | Waits |
+| `%waitForBackground [ms]` | Waits until background work is done |
 
-## HTTP Client
-
-Open a `.http` or `.rest` file (or **Tools › HTTP Client › Create Request in HTTP Client**) and press `Ctrl+Enter` or
-click the green arrow beside a request to send it with curl; **Run All Requests in File** sends them in order.
-Requests use PyCharm's format: `###` between requests, `# @name`, headers, a body or `< ./file`, and {% raw %}`{{variables}}`{% endraw %}
-from the file, from `http-client.env.json` and from `http-client.private.env.json` (choose the environment in the
-banner). The **HTTP Client** tool window shows the status, time, headers and body and keeps the last 50 responses
-per project, with credential headers masked. Response handler scripts ({% raw %}`> {% %}`{% endraw %}) are not run.
-
-## Other tools
-
-- **Plots** shows matplotlib figures from runs.
-- **View › Web Browser** opens a tabbed web browser in its own window: back, forward and reload, an address bar
-  that opens what looks like an address and searches for anything else, **+** or `Ctrl+T` for a new tab, `Ctrl+F` to
-  find in the page and downloads that ask where to save. The browser is a separate program that starts only when you
-  open it and ends when you close its window, so it uses no memory the rest of the time. Pages that open a new window
-  open a new tab instead, and tabs left in the background for a few minutes are frozen and then unloaded until you
-  return to them. Where the browser is not included (the macOS build), the menu item opens your system browser.
-- **Code › Build Project** (`Ctrl+F9`) checks every Python file for syntax errors.
-- **Tools › Remote Hosts**, **Deployment** and **Remote Development**: see [Remote work](remote.md).
-- **Code With Me**, **AI Assistant** and **MCP Server**: see [Collaboration and AI](collaboration-ai.md).
+The result lists the time of each step and the editor's memory after it.

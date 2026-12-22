@@ -7,49 +7,46 @@ permalink: /
 
 # JEditor Native
 
-JEditor Native is a lightweight Python IDE for Windows. It follows PyCharm's everyday workflow, including the
-same default shortcuts, tool windows and refactorings, while using a fraction of the memory and CPU. The
-editor is written in C++ with Qt 6, and the language servers, debugger and kernels start only when you need them.
+JEditor Native is a lightweight Python IDE. It works the way PyCharm does, with the same default shortcuts, tool
+windows and refactorings, and uses a small fraction of the memory. The editor is written in C++ with Qt 6; language
+servers, debuggers and notebook kernels are separate programs that start only when you need them.
 
-[繁體中文版說明](zh-TW/index.md){: .btn .btn-primary }
-[Install](install.md){: .btn }
+[Install](install.md){: .btn .btn-primary }
 [Shortcuts](shortcuts.md){: .btn }
+[繁體中文](zh-TW/index.md){: .btn }
 
 ![The editor with a Python project open](assets/images/editor-en.png)
 
-## What you get
+## Start here
 
-| Area | Highlights |
+1. [Install](install.md) the editor on Windows, Linux or macOS.
+2. [Open your first project](first-project.md), choose its Python, run it and debug it. This takes about ten minutes.
+3. Read [The window](interface.md) to see where everything is.
+4. Keep the [shortcut cheat sheet](shortcuts.md) nearby. If you come from PyCharm, your fingers already know it.
+
+Prefer to learn by doing? **Help › Learn IDE Features** opens five short lessons inside the editor.
+
+## Find a topic
+
+| I want to… | Page |
 | --- | --- |
-| Editing | Tree-sitter highlighting, multiple carets, live and postfix templates, folding, split editors, text tools, Local History |
-| Code intelligence | Completion, quick documentation, go to declaration, find usages, rename, quick fixes and Python intentions (`Alt+Enter`) |
-| Refactoring | Rename, Change Signature, Move, Safe Delete, Extract, Introduce, Inline, Pull Up / Push Down |
-| Run, debug, test | Run configurations (PyCharm's are imported), debugpy debugger, pytest tree, coverage, profiler |
-| Git | Commit window with changelists and hunk staging, log graph, branches, blame, stash, diff |
-| Tools | Terminal, Python Console, Jupyter notebooks, SQLite / PostgreSQL / MySQL consoles, Docker or Podman, diagrams, charts, profilers |
-| Remote | SSH and Docker interpreters, Deployment, Remote Development with a remote language server |
-| Embedded boards | Raspberry Pi over SSH with remote debugging, MicroPython boards (Pico, ESP32), the editor on Raspberry Pi OS |
-| Collaboration and AI | Code With Me on the LAN, AI Assistant and line completion with Claude or a local CLI (claude, codex, gemini, agy), a local MCP server |
-| Customisation | Themes, colour schemes, keymap, four built-in languages, 80+ plugins |
+| Type, select and reshape code faster | [Editing](editing.md) |
+| Jump to files, symbols and usages, and search the project | [Navigation and search](navigation.md) |
+| Complete, check, reformat and refactor code | [Code intelligence and refactoring](code-intelligence.md) |
+| Run, debug, test, profile | [Run, debug and test](run-debug-test.md) |
+| Commit, branch, resolve conflicts, review pull requests | [Git](git.md) |
+| Use the terminal, notebooks, databases, Docker or HTTP requests | [Tools](tools.md) |
+| Work on a server over SSH or in a container | [Remote work](remote.md) |
+| Program a Raspberry Pi, a Pico or an ESP32 | [Embedded boards](embedded.md) |
+| Edit together, or ask an AI assistant | [Collaboration and AI](collaboration-ai.md) |
+| Change themes, keys, language or plugins | [Customize](customize.md) |
+| Fix something that does not work | [Troubleshooting](troubleshooting.md) |
+| Build the editor or contribute | [Build from source](building.md) |
+| Look up a setting, a PyCharm action or the plugin format | [Reference](reference.md) |
 
-## Where to start
+## How to read this guide
 
-1. [Install](install.md) the editor or build it from source.
-2. [Open your first project](first-project.md) and choose its Python interpreter.
-3. Learn the [editing](editing.md) and [navigation](navigation.md) basics, or open
-   **Help › Learn IDE Features** for interactive lessons inside the editor.
-4. Keep the [shortcut cheat sheet](shortcuts.md) nearby. Coming from PyCharm, your muscle memory works:
-   the [PyCharm feature map](pycharm-feature-map.md) lists every default PyCharm action and what it does here.
-
-## Why it is small
-
-Measured on Windows 11 with the same Python file open, about 20 seconds after start:
-
-| | Private memory | Start-up CPU |
-| --- | --- | --- |
-| JEditor (PySide6) | 297 MB | 6.2 s |
-| JEditor Native | about 30 MB | 0.7 s |
-
-Language servers, debuggers, kernels and other helpers are separate processes that start on demand. Helpers that
-need the network, `JEditorMcp.exe` and `JEditorShare.exe`, start only when you turn the feature on, so the editor
-itself never loads a network library.
+- **File › Settings…** means: open the **File** menu, then choose **Settings…**. The main menu is behind **☰** at the
+  top left, or press `Alt`.
+- You never have to remember a menu path. Press `Ctrl+Shift+A`, type part of the command's name and press `Enter`.
+- Shortcuts are the Windows and Linux ones. On macOS, press `Cmd` where the guide says `Ctrl`.

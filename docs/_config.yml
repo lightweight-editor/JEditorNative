@@ -33,22 +33,22 @@ defaults:
     values:
       title: PyCharm feature map
       parent: Reference
-      nav_order: 1
+      nav_order: 2
   - scope:
       path: "pycharm-inspections.md"
     values:
       title: Python inspections
       parent: Reference
-      nav_order: 2
+      nav_order: 3
   - scope:
       path: "plugins.md"
     values:
       title: Plugin format
       parent: Reference
-      nav_order: 3
+      nav_order: 4
   - scope:
       path: "color-schemes.md"
     values:
       title: Colour schemes
       parent: Reference
-      nav_order: 4
+      nav_order: 5

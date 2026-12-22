@@ -5,66 +5,79 @@ nav_order: 3
 
 # Your first project
 
+From an empty window to a debugged program in about ten minutes.
+
 ![The welcome screen](assets/images/welcome-en.png)
 
-## Open or create a project
+## 1. Open or create a project
 
 The welcome screen appears when no project is open.
 
-- **Open Project** opens a folder. A project is just a folder; nothing is written into it.
-- **New Project…** creates a folder with an optional `.venv`, a `main.py` welcome script and `git init`.
-  **Environment tool** chooses how the `.venv` is made: Automatic (`uv venv` when uv is installed, otherwise
-  `python -m venv`), venv, uv, virtualenv or conda / mamba. Tools that are not installed are greyed out; the choice
-  is remembered and also used by **Create .venv**. A conda environment gets the base interpreter's Python version.
-- **Get from VCS…** clones a Git repository and opens it.
-- **Customize** sets the colour theme, font size, interface language and keymap before you start.
+| Choose | To |
+| --- | --- |
+| **Open Project** | Open a folder. A project is just a folder; the editor writes nothing into it. |
+| **New Project…** | Create a folder, optionally with a `.venv`, a `main.py` and a Git repository |
+| **Get from VCS…** | Clone a Git repository and open it |
 
-Later, use **File › Open Folder…**, **File › Recent Projects…** or **File › New › New Project…**. Opening a file
-also opens its project: the nearest folder above it with `.git`, `pyproject.toml`, `setup.py`, `setup.cfg`,
-`.venv`, `.idea` or `requirements.txt`. With no argument the editor restores the last session, including open
-tabs, carets, scroll positions and folds.
+Under **Customize** you can set the theme, language and keymap before you start.
 
-Each project can open in this window or a new one. Switch between project windows with `Ctrl+Alt+]` and
-`Ctrl+Alt+[`.
+In **New Project…**, **Environment tool:** decides what creates the `.venv`: venv, uv, virtualenv or conda. Automatic
+uses uv when it is installed and `python -m venv` otherwise.
 
-## Choose the Python interpreter
+Later, the same choices are in the **File** menu. Opening a single file opens its project too: the nearest folder above
+it that has `.git`, `pyproject.toml`, `setup.py`, `setup.cfg`, `.venv`, `.idea` or `requirements.txt`.
 
-Open **Settings › Python Interpreter** (`Ctrl+Alt+S`).
+## 2. Choose the Python interpreter
 
-- Pick the interpreter for this project. A `.venv` in the project is found automatically.
-- **Create .venv** makes a virtual environment for the project.
-- **Download Python…** installs Python for your user when none is found (uv, winget or the python.org installer
-  checked against a pinned SHA-256; no admin rights needed).
-- The package list installs, upgrades and removes packages with pip or uv. **Package manager** chooses Automatic
-  (pip when the environment has it, else uv), pip or uv; the choice also applies to packages the editor offers
-  to install, such as debugpy and rope.
+Open **Settings › Python Interpreter** (`Ctrl+Alt+S` opens Settings).
 
-The interpreter is used for running, debugging, tests, the Python Console, notebooks and the language server's
-analysis. The terminal activates the project's venv automatically.
+- A `.venv` inside the project is found automatically. Otherwise pick an interpreter from the list.
+- **Create .venv** makes a virtual environment for this project.
+- **Download Python…** installs Python for your user when the computer has none. No administrator rights are needed.
+- The list below shows the installed packages; **Install…**, **Upgrade** and **Uninstall** change them with pip or uv.
 
-## The window
+Running, debugging, tests, the console, notebooks and code analysis all use this interpreter, and new terminal tabs
+activate its virtual environment.
 
-| Part | What it does | Keys |
-| --- | --- | --- |
-| Main menu (☰, top left) | Opens the menu over the header; **View › Appearance › Main Menu in a Separate Row** keeps it visible | `Alt`, or `Alt` and a menu's underlined letter |
-| Tool window stripes (left and right) | One icon per tool window: a click opens or closes it, a right click moves it to the other side or takes it off the stripe; **⋯** lists the rest. A dot marks a running program or errors | |
-| Project tree | Files, new / rename / delete (to the Recycle Bin), open in terminal or Explorer | `Alt+1` |
-| Editor tabs | One tab per file; split with **View › Split Right / Split Down** | `Ctrl+Tab` switches |
-| Header (left) | The project widget (recent projects, open, close) and the branch widget (incoming and outgoing commits, branch actions) | |
-| Header (right) | Choose a run configuration, then Run, Debug, Run with Coverage, Stop; Search Everywhere and Settings | `Shift+F10`, `Shift+F9`, `Shift` twice, `Ctrl+Alt+S` |
-| Bottom and side tools | Run, Debug, Find, Problems, Terminal, Services and more at the bottom; AI Assistant and Notifications on the right. **⋯** in a title row opens the tool as an editor tab, maximizes or moves it | `Shift+Esc` hides, `Alt+4`, `Alt+5`, `Alt+3`, `Alt+6`, `Alt+F12`, `Alt+8` |
-| Status bar | Problems count, caret position, indentation, line separator, encoding, language, memory; the bell at the end shows unread notifications | Click an item to change it |
+## 3. Write something
 
-Hide every tool window with `Ctrl+Shift+F12` for a distraction-free editor, and bring the layout back with
-`Shift+F12`. `F12` returns to the last tool window and `Esc` goes back to the editor.
+Create a file with **File › New › New File…**, or right-click a folder in the project tree. Type this into `main.py`:
 
-## Learn interactively
+```python
+def average(numbers):
+    total = 0
+    for number in numbers:
+        total += number
+    return total / len(numbers)
 
-**Help › Learn IDE Features** opens five short lessons: navigation, editing, code assistance, refactoring, and
-run and debug. A step moves on only when you perform its action, by key, menu or Find Action, so the lessons
-work with your own keymap and in any interface language.
 
-## Find any command
+if __name__ == "__main__":
+    print(average([3, 4, 8]))
+```
 
-Press `Ctrl+Shift+A` (Find Action) and type part of a command's name, or double-tap `Shift` for Search
-Everywhere, which also finds files, classes and symbols. Every menu command in this guide can be reached this way.
+Suggestions appear as you type; `Enter` or `Tab` accepts one. `Ctrl+Q` shows the documentation of the name at the caret.
+Files save automatically when you switch to another program.
+
+## 4. Run it
+
+Click the green arrow beside `if __name__ == "__main__":`, or press `Ctrl+Shift+F10`. The output appears in the
+**Run** window at the bottom. `Shift+F10` runs the same thing again.
+
+## 5. Debug it
+
+1. Click in the gutter beside `total += number`. A red dot marks the breakpoint.
+2. Press `Ctrl+Shift+F9`. The editor offers to install `debugpy` the first time.
+3. The program pauses at the line. The values of the variables appear at the ends of the lines and in the **Debug**
+   window.
+4. `F8` runs one line, `F7` steps into a call and `F9` continues.
+
+## 6. Commit it
+
+If the project is a Git repository, press `Ctrl+K`, tick the files, write a message and choose **Commit**.
+
+## What next
+
+- [The window](interface.md) explains the icons on the sides, the header and the status bar.
+- **Help › Learn IDE Features** has five interactive lessons. A step moves on when you perform it, with whatever keys
+  you have set.
+- When you start the editor without a file or folder, it reopens the last project with its tabs, carets and folds.

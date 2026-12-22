@@ -1,91 +1,89 @@
 ---
 title: Code intelligence and refactoring
-nav_order: 6
+nav_order: 7
 ---
 
 # Code intelligence and refactoring
 
-Code intelligence comes from a language server that starts when you open the first file of a language. The
-status bar shows which server is running (for example `python: basedpyright-langserver + ruff`).
-**Run › Restart Language Servers** restarts them all.
+Completion, documentation, navigation and live errors come from a **language server**, a separate program that starts
+when you open the first file of its language. The status bar names it.
 
-For Python the packaged build uses **ty**; a source build uses basedpyright, pyright, pylsp or
-jedi-language-server from the project's venv or `PATH`. Other languages need a server plugin from
-**Settings › Plugins**. To force a command, set it in **Settings › Languages**.
-
-## Completion and information
-
-| Action | Keys |
+| Language | Server |
 | --- | --- |
-| Basic completion | `Ctrl+Space` (appears while typing) |
-| Type-matching completion | `Ctrl+Shift+Space` |
-| Parameter info | `Ctrl+P` |
-| Quick documentation | `Ctrl+Q` |
-| External documentation | `Shift+F1` |
-| Quick definition | `Ctrl+Shift+I` |
-| Type info | `Ctrl+Shift+P` |
-| Error description | `Ctrl+F1` |
-| Context info | `Alt+Q` |
+| Python | **ty**, included in the packages. A build from source uses basedpyright, pyright, pylsp or jedi-language-server from the project's `.venv` or `PATH`. |
+| JSON, Markdown | Included |
+| Others | Install the language's plugin from **Settings › Plugins** and the program it names |
 
-Inlay hints, Code Vision usage counts and language injection (highlighting SQL, JSON or regular expressions inside
-Python strings) are optional, under **View**. Editing an injected fragment in its own window offers every language
-the editor can highlight, with SQL, JSON and regular expressions first.
+To use another server, enter its command in **Settings › Languages**. **Run › Restart Language Servers** restarts them all.
 
-## Quick fixes and intentions
+## While you type
 
-Press `Alt+Enter` on a highlighted problem or anywhere in Python code. The menu combines the server's quick
-fixes, Ruff fixes and the editor's Python intentions, for example:
-
-- **Annotate function signature** (review the `object` placeholders it inserts), insert a docstring stub,
-  convert a type comment to an annotation;
-- add or remove an import alias, updating the references in this file; switch between `import x` and
-  `from x import ...`, or between absolute and relative imports;
-- convert quotes, `+` concatenation or `str.format()` to an f-string; convert a lambda to a function or a method
-  to a property;
-- invert an `if`, merge nested `if`s or split one, apply De Morgan's law, turn a conditional expression into an
-  `if` statement or a comprehension into a loop;
-- server and Ruff fixes such as importing a missing name or removing an unused import.
-
-## Inspections
-
-- Problems appear live as you type; **Problems** (`Alt+6`) lists them for the file and the project.
-- **Code › Analyze Code › Inspect Code…** (`Alt+Shift+I`) checks the project or a folder in the background.
-- **Code › Analyze Code › Run Inspection…** (`Ctrl+Alt+Shift+I`) runs a single named inspection.
-- **Code › Analyze Code › Configure Current File Analysis…** (`Ctrl+Alt+Shift+H`) chooses the checks for the current file.
-- Opening `requirements.txt` or `pyproject.toml` checks the listed packages against the project interpreter: a banner
-  offers **Install requirements** or **Ignore requirements**, and unsatisfied lines are underlined. **Tools › Python ›
-  Sync Python Requirements…** writes the packages your code imports into a requirements file.
-- **Code › Build Project** (`Ctrl+F9`) compiles every Python file to catch syntax errors without running anything.
-
-See [Python inspections](pycharm-inspections.md) for how the checks map to PyCharm's.
-
-## Formatting and imports
-
-- **Code › Reformat Code** (`Ctrl+Alt+L`) uses the language server, a Python formatter or the built-in JSON formatter.
-  For Python, **Settings › Languages › Formatter** chooses ruff, black, autopep8 or yapf (from the project's `.venv`
-  first, then `PATH`).
-  **Reformat File…** (`Ctrl+Alt+Shift+L`) chooses options.
-- **Reformat code when saving with Ctrl+S or Save All** (Settings › Editor › Code Style and Templates › On Save) runs that same formatter before
-  `Ctrl+S` and **Save All** write the file. Saving never waits more than 35 seconds for it, and a file is still saved
-  when the formatter fails. Plugin formatters are not run on save; automatic saves do not reformat.
-- **Code › Optimize Imports** (`Ctrl+Alt+O`) sorts imports and removes unused ones.
-- **Code › Generate › Generate…** (`Alt+Insert`), **Override Methods…** (`Ctrl+O`) and **Implement Methods…** (`Ctrl+I`)
-  write method stubs.
-
-## Refactoring
-
-| Refactoring | Keys |
+| To see | Press |
 | --- | --- |
-| Rename (across files) | `Shift+F6` |
-| Change Signature | `Ctrl+F6` |
-| Type Migration | `Ctrl+Shift+F6` |
-| Move | `F6` |
-| Safe Delete | `Alt+Delete` |
-| Extract Method | `Ctrl+Alt+M` |
-| Introduce Variable / Constant / Field / Parameter | `Ctrl+Alt+V` / `C` / `F` / `P` |
-| Inline | `Ctrl+Alt+N` |
-| Pull Members Up / Push Members Down / Make Function from Method | **Refactor** menu |
+| Suggestions | They appear by themselves, or `Ctrl+Space` |
+| Only suggestions of the expected type | `Ctrl+Shift+Space` |
+| The parameters of the call | `Ctrl+P` |
+| Documentation / online documentation | `Ctrl+Q` / `Shift+F1` |
+| The definition, without leaving the file | `Ctrl+Shift+I` |
+| The type of an expression | `Ctrl+Shift+P` |
+| What is wrong here | `Ctrl+F1` |
+| Which class and function you are in | `Alt+Q` |
 
-Rename uses the language server. Most other Python refactorings use **rope** in the project's interpreter; the
-editor offers to install it. Every refactoring shows a preview of the files it will change, and applying it checks
-again that those files have not changed in the meantime.
+**View › Editor Appearance** also offers **Code Vision: Python Usages**, a usage count above each definition, and
+**Language Injection**, which highlights SQL, JSON and regular expressions inside Python strings.
+
+## Fix and improve: Alt+Enter
+
+Press `Alt+Enter` on an underlined problem, or anywhere in Python code, to see what can be done there:
+
+- fixes from the language server and Ruff, such as importing a missing name;
+- add type annotations to a function (check the `object` placeholders it leaves), or a docstring;
+- add or remove an import alias, or switch between `import x` and `from x import …`;
+- turn quotes, `+` or `str.format()` into an f-string;
+- invert or merge `if` statements, or turn a comprehension into a loop;
+- turn a lambda into a function, or a method into a property.
+
+## Find problems
+
+- Problems are underlined as you type. **Problems** (`Alt+6`) lists them; `F2` jumps to the next one.
+- **Code › Analyze Code › Inspect Code…** (`Alt+Shift+I`) checks the whole project or a folder.
+- **Code › Analyze Code › Run Inspection…** (`Ctrl+Alt+Shift+I`) runs one check that you choose by name.
+- **Code › Analyze Code › Configure Current File Analysis…** (`Ctrl+Alt+Shift+H`) chooses the checks for this file.
+- **Code › Build Project** (`Ctrl+F9`) looks for syntax errors in every Python file without running anything.
+
+When you open `requirements.txt` or `pyproject.toml`, the editor compares it with the installed packages and offers to
+install what is missing. **Tools › Python › Sync Python Requirements…** does the reverse and writes the packages your
+code imports into a requirements file.
+
+[Python inspections](pycharm-inspections.md) lists all the checks.
+
+## Format
+
+- **Code › Reformat Code** (`Ctrl+Alt+L`) formats the file or the selection. Choose the formatter for each language in
+  **Settings › Languages**; for Python: the language server, ruff, black, autopep8 or yapf.
+- **Code › Optimize Imports** (`Ctrl+Alt+O`) sorts the imports and removes unused ones.
+- To format on every `Ctrl+S`, turn on **Reformat code when saving with Ctrl+S or Save All** in
+  **Settings › Code Style and Templates**. If the formatter fails, the file is saved unformatted.
+
+## Refactor
+
+Every refactoring shows the files it will change before it changes them.
+
+| To | Press |
+| --- | --- |
+| Rename everywhere | `Shift+F6` |
+| Change a function's parameters | `Ctrl+F6` |
+| Move to another file | `F6` |
+| Delete only if nothing uses it | `Alt+Delete` |
+| Turn the selection into a function | `Ctrl+Alt+M` |
+| Give an expression a name: variable, constant, field, parameter | `Ctrl+Alt+V`, `Ctrl+Alt+C`, `Ctrl+Alt+F`, `Ctrl+Alt+P` |
+| Put a name's value back in place | `Ctrl+Alt+N` |
+| Change a type annotation wherever it is used | `Ctrl+Shift+F6` |
+
+The **Refactor** menu also moves methods to a parent or child class and turns a method into a function. Rename uses the
+language server; most of the others use **rope**, which the editor offers to install.
+
+## Write code for me
+
+Inside a class, **Code › Generate › Override Methods…** (`Ctrl+O`) writes stubs for methods of its parent classes, and
+**Code › Generate › Implement Methods…** (`Ctrl+I`) for the abstract ones. `Alt+Insert` offers both at the caret.

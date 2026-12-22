@@ -42,7 +42,7 @@ header (Qt's `slots` macro clashes with `Python.h`).
   `project-<hash>` group (`projectGroup` / `projectKey`). User plugins, colour schemes and
   `snippets.json` sit beside the settings file.
 - Environment: `JEDITOR_CONFIG_DIR`, `JEDITOR_FONT_ENGINE`, `JEDITOR_EXIT_AFTER_MS`,
-  `JEDITOR_SCREENSHOT` (see README).
+  `JEDITOR_SCREENSHOT`, `JEDITOR_DUMP_ACTIONS` (see `docs/settings-file.md`).
 
 ## 4. Main flows
 

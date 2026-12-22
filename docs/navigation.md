@@ -1,82 +1,91 @@
 ---
 title: Navigation and search
-nav_order: 5
+nav_order: 6
 ---
 
 # Navigation and search
 
-## Jump anywhere
+![Search Everywhere](assets/images/search-en.png)
 
-| Action | Keys |
+## Go to a name
+
+Press `Shift` twice for **Search Everywhere**. It finds files, classes, symbols and commands at once, and marks the
+letters that matched. You can leave letters out: `gtf` finds *Go to File*.
+
+| To find | Press |
 | --- | --- |
-| Search Everywhere (files, classes, symbols, actions) | Double `Shift` |
-| Go to file | `Ctrl+Shift+N` |
-| Go to class | `Ctrl+N` |
-| Go to symbol | `Ctrl+Alt+Shift+N` |
-| Find action | `Ctrl+Shift+A` |
-| Go to line | `Ctrl+G` |
-| Recent files / recent locations | `Ctrl+E` / `Ctrl+Shift+E` |
-| Switcher between tabs and tool windows | `Ctrl+Tab` (hold `Ctrl`) |
-| File structure popup | `Ctrl+F12` |
-| Navigation bar | `Alt+Home` |
-| Select the current file in a tool window | `Alt+F1` |
+| Anything | `Shift` twice |
+| A file | `Ctrl+Shift+N` |
+| A class | `Ctrl+N` |
+| A function, method or variable | `Ctrl+Alt+Shift+N` |
+| A command | `Ctrl+Shift+A` |
+| A line | `Ctrl+G` |
+| Something in the current file | `Ctrl+F12` |
+| A recent file / a recent place | `Ctrl+E` / `Ctrl+Shift+E` |
 
-In Go to File you can add a position: type `src/main.py:12:3` and press `Enter` to jump there, or `Shift+Enter` to
-open it in the right-hand split.
+Add a position to a file name to land on it: `src/main.py:12:3`. `Enter` opens the result and `Shift+Enter` opens it in a
+split on the right.
 
 ## Follow the code
 
-| Action | Keys |
+| To go to | Press |
 | --- | --- |
-| Go to declaration | `Ctrl+B` or `Ctrl`+click |
-| Go to implementation(s) | `Ctrl+Alt+B` |
-| Go to type declaration | `Ctrl+Shift+B` |
-| Go to super method | `Ctrl+U` |
-| Go to test / tested code | **Navigate › Go To › Go to Test** |
-| Related symbol | `Ctrl+Alt+Home` |
-| Find usages | `Alt+F7` (usages popup `Ctrl+Alt+F7`, in file `Ctrl+F7`) |
-| Highlight usages in file | `Ctrl+Shift+F7` |
-| Call hierarchy / type hierarchy / method hierarchy | `Ctrl+Alt+H` / `Ctrl+H` / `Ctrl+Shift+H` |
-| Next / previous method | `Alt+Down` / `Alt+Up` |
-| Next / previous error | `F2` / `Shift+F2` |
-| Back / forward | `Ctrl+Alt+Left` / `Ctrl+Alt+Right` |
-| Last edit location | `Ctrl+Shift+Backspace` |
-| Switch C/C++ header and source | `F10` |
+| The declaration | `Ctrl+B`, or `Ctrl`+click |
+| The implementation / the type | `Ctrl+Alt+B` / `Ctrl+Shift+B` |
+| The method this one overrides | `Ctrl+U` |
+| The test, or the code it tests | **Navigate › Go To › Go to Test** |
+| The next / previous method | `Alt+Down` / `Alt+Up` |
+| The next / previous error | `F2` / `Shift+F2` |
+| Where you were / forward again | `Ctrl+Alt+Left` / `Ctrl+Alt+Right` |
+| The last place you edited | `Ctrl+Shift+Backspace` |
+| The C or C++ header, or its source | `F10` |
 
-The **Usages** window groups results by directory, file and usage type, and filters read access, write access and
-imports. Previews include unsaved edits.
+`Alt+F1` shows the current file in the project tree, the commit window or another tool.
 
-## Tool windows for structure
+## Find usages
 
-- **Structure** (`Alt+7`) shows the current file's classes, functions and fields, follows the caret and updates
-  in the background as you type.
-- **View › Tool Windows › Endpoints** lists Flask and FastAPI routes and Django `path` entries; double-click opens the handler.
-- **Tools › Show Diagram** (`Ctrl+Alt+Shift+U`) draws a UML class diagram of the current file or folder, or a
-  module import diagram. Zoom and Save as PNG are on its toolbar.
-- **View › Tool Windows › TODO** collects `TODO` and `FIXME` comments in the project. **Patterns…** in its toolbar sets your own
-  words (one per line, optionally case sensitive).
+| To | Press |
+| --- | --- |
+| List all usages | `Alt+F7` |
+| Show them in a popup | `Ctrl+Alt+F7` |
+| Highlight them in this file | `Ctrl+Shift+F7` |
+| See who calls a function | `Ctrl+Alt+H` |
+| See the class hierarchy / the method hierarchy | `Ctrl+H` / `Ctrl+Shift+H` |
+
+The **Usages** window groups the results by folder, file and kind, and can hide reads, writes or imports.
 
 ## Find and replace
 
-| Action | Keys |
+| To | Press |
 | --- | --- |
-| Find / replace in the file | `Ctrl+F` / `Ctrl+R` |
+| Find / replace in this file | `Ctrl+F` / `Ctrl+R` |
 | Next / previous match | `F3` / `Shift+F3` |
 | Next occurrence of the word at the caret | `Ctrl+F3` |
-| Find in files / replace in files | `Ctrl+Shift+F` / `Ctrl+Shift+R` |
-| Next / previous result in the Find window | `Ctrl+Alt+Down` / `Ctrl+Alt+Up` |
+| Find / replace in all files | `Ctrl+Shift+F` / `Ctrl+Shift+R` |
+| Next / previous result in the **Find** window | `Ctrl+Alt+Down` / `Ctrl+Alt+Up` |
 
-Find in Files runs on a worker thread. Choose a scope (Project, Directory, Open files, Sources or Tests), a file
-mask such as `*.py, !test_*`, and Match case, Words or Regex. Replace in Files lists the matches before **Replace
-All**; files that changed meanwhile or cannot be written are skipped, and cancelling keeps the changes already
-applied. Watch or cancel any background job by clicking the task count in the status bar.
+In the find bar, the icons choose **Match case**, **Words**, **Regex** and **In selection**. `Alt+Down` shows earlier
+searches.
 
-**Edit › Find › Search Structurally…** and **Replace Structurally…** find Python code by shape. Write a template such as
-`$x$ == None` or `print($args$)`; give each variable a regex, a count or make it the target; choose the current file,
-the selection or the project; then preview and apply the replacement (`$x$ is None`), one undo step per file. Save
-your own templates beside the built-in examples.
+For all files, also choose where to look (the project, a directory, the open files, only sources or only tests) and which
+files count, for example `*.py, !test_*`. Replacing shows every match first. Files that changed in the meantime are
+skipped, and cancelling keeps what was already replaced.
 
-## Compare
+### Search by structure
 
-**File › Compare › Compare Files…** and **Compare Folders…** run in the background. Folder comparisons can copy files in
-either direction after you confirm; they never delete files.
+**Edit › Find › Search Structurally…** finds Python code by its shape rather than its text. The template `$x$ == None`
+matches any comparison with `None`; **Edit › Find › Replace Structurally…** can turn each into `$x$ is None`. You can
+restrict a variable with a regular expression or a count, preview the result, and save your own templates.
+
+## See the shape of the code
+
+- **Structure** (`Alt+7`) lists the classes, functions and fields of the current file and follows the caret.
+- **View › Tool Windows › TODO** collects `TODO` and `FIXME` comments. **Patterns…** changes the words it looks for.
+- **View › Tool Windows › Endpoints** lists the routes of Flask, FastAPI and Django projects.
+- **Tools › Show Diagram** (`Ctrl+Alt+Shift+U`) draws the classes of a file or folder, or the imports between modules.
+
+## Compare files and folders
+
+**File › Compare › Compare Files…** and **File › Compare › Compare Folders…** show the differences side by side. A folder
+comparison can copy files in either direction after you confirm; it never deletes any.
+**View › Active Editor › Compare with Clipboard** compares the selection, or the whole file, with what you copied.
