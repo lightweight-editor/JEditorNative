@@ -7,7 +7,9 @@
 
 #include "ui/NotificationCenter.h"
 #include "ui/NotificationsPanel.h"
+#include "ui/RecoveryController.h"
 #include "ui/ToolWindows.h"
+#include "ui/UpdateChecker.h"
 
 #include <QAction>
 #include <QDockWidget>
@@ -20,6 +22,11 @@ namespace je {
 void MainWindow::createNotifications() {
     // 在其他元件之前建立，啟動途中的通知也收得到 / Created before the other parts, so start-up notifications arrive.
     new NotificationCenter(this);
+}
+
+void MainWindow::createRecovery() {
+    recovery_ = new RecoveryController(this, [this](const QString& path) { return openFile(path); });
+    updates_ = new UpdateChecker(QStringLiteral(JEDITOR_VERSION), this);
 }
 
 // PyCharm 的 Notifications 工具視窗預設沒有快捷鍵 / PyCharm's Notifications tool window has no default shortcut.

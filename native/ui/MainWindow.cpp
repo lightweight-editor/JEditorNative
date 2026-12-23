@@ -36,6 +36,7 @@
 #include "ui/PluginCommands.h"
 #include "ui/ProjectView.h"
 #include "ui/PythonConsolePage.h"
+#include "ui/RecoveryController.h"
 #include "ui/RefactorIntegration.h"
 #include "ui/StructurePanel.h"
 #include "ui/QuickOpenDialog.h"
@@ -52,9 +53,11 @@
 #include "ui/Theme.h"
 #include "ui/ToolDock.h"
 #include "ui/ToolWindows.h"
+#include "ui/UpdateChecker.h"
 
 #include <QApplication>
 #include <QCloseEvent>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -79,6 +82,7 @@
 #include <QTextBlock>
 #include <QTabBar>
 #include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -139,6 +143,7 @@ MainWindow::MainWindow(QWidget* parent)
     });
 
     createNotifications();
+    createRecovery();
     createDocks();
     createEditorViewFeatures();
     createEditingTools();
@@ -539,6 +544,15 @@ void MainWindow::createViewMenu() {
 
 void MainWindow::createHelpMenu() {
     QMenu* help = menuBar()->addMenu(tr("&Help"));
+    addAction(help, tr("Check for Updates…"), QKeySequence(), [this] { updates_->checkNow(); });
+    addAction(help, tr("Show Crash Reports"), QKeySequence(), [this] {
+        const QString folder = RecoveryController::reportFolder();
+        if (QFileInfo(folder).isDir()) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+        } else {
+            statusBar()->showMessage(tr("There are no crash reports"), kStatusMessageMs);
+        }
+    });
     addAction(help, tr("About JEditor Native"), QKeySequence(), [this] {
         QMessageBox::about(this, tr("About JEditor Native"),
                            tr("JEditor Native %1\nQt %2\n\nA lightweight Python IDE written in C++.")
@@ -649,6 +663,8 @@ void MainWindow::appendLog(const QString& text) {
 
 void MainWindow::startWith(const QString& target) {
     restoreLayout();
+    recovery_->offerRecovery();
+    updates_->scheduleAutomaticCheck();
     const QFileInfo info(target);
     if (!target.isEmpty() && info.isDir()) {
         openProject(info.absoluteFilePath());
@@ -725,6 +741,7 @@ void MainWindow::attachFileTools(CodeEditor* editor) {
     if (editor->isReadOnly()) {
         return;
     }
+    recovery_->attach(editor);
     pluginCommands_->attachEditor(editor);
     editor->setBreakpointStore(breakpoints_);
     if (pathKey(editor->filePath()) == pathKey(executionPath_)) {

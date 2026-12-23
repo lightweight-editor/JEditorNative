@@ -87,6 +87,17 @@ start, the editor says so and, except for the interactive view, uses your system
 | "Sign in with ant auth login…" | Run `ant auth login` in a terminal, or set `ANTHROPIC_API_KEY`, then restart the editor |
 | "curl.exe was not found" | It is part of Windows, in `C:\Windows\System32`. Make sure that this folder is on `PATH`. |
 
+## After a crash or a power failure
+
+A few seconds after you stop typing, the editor keeps a copy of unsaved text in the `recovery` folder of the
+[settings folder](settings-file.md#where-it-is). When it did not close normally, the next start offers to restore those
+files. Restored text opens in the editor; your file changes only when you save. Notebooks and files without a name are not
+copied.
+
+If the editor itself crashed, it also leaves a report in the `crashes` folder: **Help › Show Crash Reports**. Nothing is
+sent anywhere. A `.dmp` file can contain text that was open at that moment, so look at the `.txt` file first and share the
+`.dmp` only with someone you trust.
+
 ## Start again with default settings
 
 Close the editor and rename the [settings folder](settings-file.md#where-it-is). Your old settings stay in the renamed folder.

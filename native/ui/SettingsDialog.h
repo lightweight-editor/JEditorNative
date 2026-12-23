@@ -74,6 +74,7 @@ private:
     QCheckBox* indentOnPaste_;
     QCheckBox* autoSaveOnDeactivate_;
     QSpinBox* autoSaveIdle_;
+    QCheckBox* checkUpdates_;
     QString initialLanguage_;
 };
 

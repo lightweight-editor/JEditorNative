@@ -2,6 +2,14 @@ cmake_minimum_required(VERSION 3.24)
 
 project(JEditorNative VERSION 0.1.0 LANGUAGES C CXX)
 
+# 正式版的 CI 以 JEDITOR_BUILD_NUMBER 給建置編號，版本就和發行標籤一致（例如 0.1.0.73），也才會檢查更新
+# A release build in CI passes its number in JEDITOR_BUILD_NUMBER, so the version equals the release tag (0.1.0.73, say)
+# and the editor looks for updates.
+set(JEDITOR_FULL_VERSION "${PROJECT_VERSION}")
+if("$ENV{JEDITOR_BUILD_NUMBER}" MATCHES "^[0-9]+$")
+    string(APPEND JEDITOR_FULL_VERSION ".$ENV{JEDITOR_BUILD_NUMBER}")
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)

@@ -41,6 +41,10 @@ namespace je {
 
 class EditorDecorations;
 class EditorSplitGroups;
+class PerfRunner;
+struct PerfScript;
+class RecoveryController;
+class UpdateChecker;
 
 class BreakpointStore;
 class CodeEditor;
@@ -526,6 +530,8 @@ private:
     void toggleNotifications();
     std::unique_ptr<LocalHistory> localHistory_;
     QPointer<TerminalWidget> pythonConsole_;
+    /// 未存檔內容的備份與更新檢查（MainWindowNotifications.cpp）/ Backups of unsaved text and the update check.
+    void createRecovery();
     QPointer<QDockWidget> lastToolDock_;
     QByteArray defaultLayout_;
     QByteArray layoutBeforeMaximize_;
@@ -606,6 +612,8 @@ public:
 private:
     // PyCharm 的 View › Appearance 模式：專注、簡報、禪與全螢幕；一次一種，不存進設定（MainWindowViewModes.cpp）
     // PyCharm's View › Appearance modes: Distraction Free, Presentation, Zen and Full Screen; one at a time, never
+    RecoveryController* recovery_ = nullptr;
+    UpdateChecker* updates_ = nullptr;
     // saved (MainWindowViewModes.cpp).
     enum class ViewMode { Normal, DistractionFree, Presentation, Zen, FullScreen };
     struct ViewModeSnapshot {

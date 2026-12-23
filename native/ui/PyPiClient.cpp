@@ -35,19 +35,6 @@ SessionCache& sessionCache() {
     return cache;
 }
 
-QString findCurl(const QString& projectRoot) {
-    const QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-#ifdef Q_OS_WIN
-    // 優先用 Windows 自帶的 curl，不用 PATH 上可能被換掉的那一個 / Prefer Windows' own curl over one found on PATH.
-    const QString system = QDir(environment.value(QStringLiteral("SystemRoot"), QStringLiteral("C:/Windows")))
-                               .filePath(QStringLiteral("System32/curl.exe"));
-    if (QFileInfo(system).isFile()) {
-        return system;
-    }
-#endif
-    return trustedClient(QStringLiteral("curl"), environment, projectRoot);
-}
-
 }  // namespace
 
 PyPiClient::PyPiClient(const QString& projectRoot, QStringList curlCommand, QObject* parent)
@@ -113,7 +100,7 @@ void PyPiClient::resolveCurl() {
         }
         startNext();
     });
-    watcher->setFuture(QtConcurrent::run(&findCurl, projectRoot_));
+    watcher->setFuture(QtConcurrent::run(&findSystemCurl, projectRoot_));
 }
 
 void PyPiClient::startNext() {

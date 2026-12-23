@@ -590,6 +590,18 @@ QJsonObject remoteDebugAttachArguments(const RemoteHost& host) {
             {"showReturnValue", true}};
 }
 
+QString findSystemCurl(const QString& project) {
+    const QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+#ifdef Q_OS_WIN
+    const QString system = QDir(environment.value(QStringLiteral("SystemRoot"), QStringLiteral("C:/Windows")))
+                               .filePath(QStringLiteral("System32/curl.exe"));
+    if (QFileInfo(system).isFile()) {
+        return system;
+    }
+#endif
+    return trustedClient(QStringLiteral("curl"), environment, project);
+}
+
 QString trustedClient(const QString& name, const QProcessEnvironment& environment, const QString& project) {
     QString program = name;
 #ifdef Q_OS_WIN

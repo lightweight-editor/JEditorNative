@@ -35,6 +35,10 @@ add_library(jeditor_core STATIC
     core/OpenAiChat.cpp
     core/AssistantBackends.cpp
     core/WorkerPools.cpp
+    # 當機報告與未存檔內容的備份 / Crash reports and backups of unsaved text
+    core/CrashReport.cpp
+    core/CrashRecovery.cpp
+    core/UpdateCheck.cpp
     core/MicroPython.cpp
     core/SharedText.cpp
     core/AgentTools.cpp
@@ -172,7 +176,7 @@ add_library(jeditor_core STATIC
     core/VtScreen.cpp
 )
 target_include_directories(jeditor_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(jeditor_core PUBLIC JEDITOR_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(jeditor_core PUBLIC JEDITOR_VERSION="${JEDITOR_FULL_VERSION}")
 target_link_libraries(jeditor_core PUBLIC Qt6::Core Qt6::Concurrent)
 if(WIN32)
     # 共同編輯的 AES-GCM 用 Windows CNG / Shared editing's AES-GCM uses Windows CNG.
@@ -389,6 +393,8 @@ add_library(jeditor_ui STATIC
     ui/MainWindowContexts.cpp
     ui/MainWindowPullRequests.cpp
     ui/MainWindowNotifications.cpp
+    ui/RecoveryController.cpp
+    ui/UpdateChecker.cpp
     ui/PullRequestsPanel.cpp
     ui/MainWindowDeployment.cpp
     ui/DeploymentQueue.cpp

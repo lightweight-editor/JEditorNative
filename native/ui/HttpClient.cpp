@@ -56,19 +56,6 @@ QColor blend(const QColor& base, const QColor& tint, double amount) {
     return QColor(mix(base.red(), tint.red()), mix(base.green(), tint.green()), mix(base.blue(), tint.blue()));
 }
 
-QString findCurl(const QString& projectRoot) {
-    const QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-#ifdef Q_OS_WIN
-    // 優先用 Windows 自帶的 curl，不用 PATH 上可能被換掉的那一個 / Prefer Windows' own curl over one found on PATH.
-    const QString system = QDir(environment.value(QStringLiteral("SystemRoot"), QStringLiteral("C:/Windows")))
-                               .filePath(QStringLiteral("System32/curl.exe"));
-    if (QFileInfo(system).isFile()) {
-        return system;
-    }
-#endif
-    return trustedClient(QStringLiteral("curl"), environment, projectRoot);
-}
-
 struct PrepareInput {
     QString filePath;
     QString projectRoot;
@@ -86,7 +73,7 @@ struct PrepareOutput {
 PrepareOutput prepareRequests(const PrepareInput& input) {
     PrepareOutput output;
     if (input.findCurl) {
-        output.curl = findCurl(input.projectRoot);
+        output.curl = findSystemCurl(input.projectRoot);
     }
     const HttpFile file = parseHttpFile(input.text);
     const HttpEnvironments environments = loadHttpEnvironments(input.filePath, input.projectRoot);

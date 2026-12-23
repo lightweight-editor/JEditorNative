@@ -1,11 +1,13 @@
 #include "app/Application.h"
 
+#include "core/CrashReport.h"
 #include "core/EnvironmentOverrides.h"
 #include "core/Interpreter.h"
 #include "core/JsonTranslator.h"
 #include "core/Settings.h"
 #include "ui/PluginJobs.h"
 #include "ui/MainWindow.h"
+#include "ui/RecoveryController.h"
 #include "ui/SettingsDialog.h"
 #include "ui/Theme.h"
 #include "ui/WindowChrome.h"
@@ -208,6 +210,7 @@ int runApplication(int& argc, char** argv) {
     discoverPlugins(&app, [&app, &window](const PluginStartup& startup) {
         ThemeManager::instance().restoreFromSettings();
         chrome::followTheme();
+    installCrashReporter(RecoveryController::reportFolder(), QByteArrayLiteral(JEDITOR_VERSION));
         installTranslator(app, startup);
         window = std::make_unique<MainWindow>();
         showWindow(*window);

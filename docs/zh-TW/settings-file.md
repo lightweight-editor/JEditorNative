@@ -82,6 +82,7 @@ nav_order: 19
 | `vcs/updateMethod` | **Git › 更新專案…** 合併提交的方式：`ff-only`、`rebase` 或 `merge` | `ff-only` |
 | `vcs/commitMessageMargin` | 提交訊息的邊界線欄位 | `72` |
 | `todo/words`、`todo/caseSensitive` | **TODO** 視窗收集的字詞 | `TODO`、`FIXME` |
+| `updates/check` | 每天向 GitHub 查一次新版本 | `true` |
 | `mcp/port` | [MCP 伺服器](collaboration-ai.md#mcp-伺服器)的連接埠 | `64342` |
 | `plugins/repository` | 外掛市集的 Git 倉庫 | 官方的倉庫 |
 

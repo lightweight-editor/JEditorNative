@@ -85,6 +85,11 @@ QJsonObject remoteDebugAttachArguments(const RemoteHost& host);
 /// inside the project so a same-named program there cannot intercept the call.
 QString trustedClient(const QString& name, const QProcessEnvironment& environment, const QString& project);
 
+/// 系統的 curl：Windows 優先用自帶的，不用 PATH 上可能被換掉的那一個；其他系統同 trustedClient。會讀磁碟，在工作執行緒呼叫。
+/// The system's curl: on Windows its own copy rather than one found on PATH, elsewhere as trustedClient finds it. It
+/// reads the disk, so call it on a worker.
+QString findSystemCurl(const QString& project);
+
 /// 容器主機的用戶端：依 Docker 分頁的引擎設定（自動、docker 或 podman）在 PATH 找，自動時先找 docker。
 /// The client of a container host: found on PATH as the Docker tab's engine setting says (automatic, docker or
 /// podman); automatic tries docker first.

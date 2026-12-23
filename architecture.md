@@ -70,6 +70,20 @@ revisions. A worker can reject a stale document without reacting to syntax colou
 removes both. A server that gives the edits only through `completionItem/resolve` is asked after the choice; the reply is
 applied only while the text revision is unchanged. An item whose edits are invalid or overlap the name is not applied in part.
 
+**Crash recovery.** `RecoveryController` copies an editor's unsaved text four seconds after the last edit into
+`<config>/recovery/<session>/`, one JSON file per document, through a single-thread pool (`core/CrashRecovery`). The folder
+and its lock file appear with the first copy and go away when the window closes normally. At start-up, folders whose lock
+belongs to no running process are moved to `recovery/pending` and offered for restoring; restored text replaces the
+document as one undoable edit and stays unsaved. `core/CrashReport` writes a stack and, on Windows, a minidump to
+`<config>/crashes`. Its handlers allocate nothing, use fixed buffers filled at start-up and write from a separate thread, so
+they also work after a stack overflow. Qt ends a `qFatal` on Windows with `__fastfail`, which skips every handler, so that
+report is written from the message handler. Nothing is uploaded.
+
+**Update check.** A release build has a four-part version: CMake appends `JEDITOR_BUILD_NUMBER`, which only a release run
+sets. `UpdateChecker` then asks the GitHub releases API through the system `curl` once a day, 15 seconds after start, and
+posts a notification with the download page (`core/UpdateCheck` parses the answer and accepts only links to this
+repository). Builds without the number never look by themselves.
+
 **Structure outline.** `OutlineRequest` (`ui/EditorOutline`) keeps only the latest request per panel.
 It takes the server's symbols, or walks a copy of the syntax tree on a worker. That worker also
 builds the parent/child table and a line-sorted index. The result is published only if the editor,
