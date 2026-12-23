@@ -548,6 +548,22 @@ except ImportError:
     sys.stderr.write("No module named debugpy for " + sys.executable + "\n")
     raise SystemExit(3)
 debugpy.configure(subProcess=False)
+
+def untraced():
+    # A forked child inherits the breakpoints but no debugger that would resume it, so it must stop looking for them.
+    if hasattr(sys, "monitoring"):
+        if sys.monitoring.get_tool(sys.monitoring.DEBUGGER_ID):
+            sys.monitoring.set_events(sys.monitoring.DEBUGGER_ID, 0)
+            sys.monitoring.free_tool_id(sys.monitoring.DEBUGGER_ID)
+        return
+    import pydevd_tracing
+    pydevd_tracing.SetTrace(None)
+    frame = sys._getframe()
+    while frame:
+        frame.f_trace = None
+        frame = frame.f_back
+
+os.register_at_fork(after_in_child=untraced)
 port = debugpy.listen(("127.0.0.1", 0))[1]
 os.write(ready, b"%d\n" % port)
 os.close(ready)

@@ -189,6 +189,8 @@ private:
     DebugTarget* addTarget(qint64 process);
     void removeChild(DebugTarget* target);
     void attachChild(const QJsonObject& body);
+    /// 接上不偵錯的子程序再立刻放開，讓它自由執行 / Attach to a child that is not debugged and let go at once, so it runs freely.
+    void releaseChild(const QJsonObject& body);
     void switchTo(DebugTarget* target);
     void showNextStopped();
     void broadcast(const QString& command, const QJsonObject& arguments);

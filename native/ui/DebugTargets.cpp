@@ -64,7 +64,11 @@ DebugTarget* DebugSession::addTarget(qint64 process) {
 void DebugSession::attachChild(const QJsonObject& body) {
     const QJsonObject address = body.value("connect").toObject();
     const qint64 process = body.value("subProcessId").toInteger();
-    if (process <= 0 || !launch_.childProcesses) {
+    if (process <= 0) {
+        return;
+    }
+    if (!launch_.childProcesses) {
+        releaseChild(body);
         return;
     }
     DebugTarget* target = addTarget(process);
@@ -90,6 +94,34 @@ void DebugSession::attachChild(const QJsonObject& body) {
                                 target->initialized = true;
                                 target->client->request("attach", arguments, target, {});
                             });
+}
+
+void DebugSession::releaseChild(const QJsonObject& body) {
+    const QJsonObject address = body.value("connect").toObject();
+    auto* child = new DapClient(this);
+    connect(child, &DapClient::exited, child, &QObject::deleteLater);
+    connect(child, &DapClient::event, this, [this, child](const QString& name, const QJsonObject& details) {
+        if (name == "initialized") {
+            child->request("configurationDone", {}, child, {});
+        } else if (name == "debugpyAttach") {
+            releaseChild(details);
+        }
+    });
+    if (!child->start(debugBridgeCommand(launch_.python, address.value("host").toString(), address.value("port").toInt()),
+                      launch_.workingDirectory, adapterEnvironment(launch_))) {
+        child->deleteLater();
+        return;
+    }
+    child->request("initialize", initializeArguments(false), child, [child, body](bool success, const QJsonObject&, const QString&) {
+        if (!success) {
+            child->kill();
+            return;
+        }
+        child->request("attach", body, child, [child](bool, const QJsonObject&, const QString&) {
+            child->request("disconnect", {{"terminateDebuggee", false}}, child, {});
+            child->kill(kChildCloseMs);
+        });
+    });
 }
 
 void DebugSession::removeChild(DebugTarget* target) {

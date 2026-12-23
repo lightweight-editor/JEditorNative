@@ -561,8 +561,10 @@ first is the program. With `subProcess` on, debugpy holds every Python child unt
 `debugpyAttach`; `DebugTargets.cpp` answers with a new connection to the given port. The editor has no sockets, so
 `core/DebugBridge` runs a few lines of Python that join a process's pipes to the port. Attach to Process uses the same bridge.
 Breakpoints go to every process. One process is on screen at a time: another that stops waits in the thread list and is shown
-when the first continues, or when a step has not stopped after 700 ms. Remote sessions keep child processes off, because
-their single SSH connection carries one DAP stream.
+when the first continues, or when a step has not stopped after 700 ms. Turning **Debug Child Processes** off cannot simply
+turn `subProcess` off where fork exists: a forked child inherits the breakpoints but no debugger that would resume it, so the
+program hangs. There `releaseChild` attaches to each child and disconnects at once. Remote sessions keep child processes off,
+because their single SSH connection carries one DAP stream; `RemoteBridge.py` removes the tracing in each forked child instead.
 
 **JavaScript debugging.** A Node.js process (`debug/nodeExecutable`, else `node` from absolute PATH entries
 outside the project; Run › Node.js Interpreter…) runs a bundled adapter written to a private temporary folder

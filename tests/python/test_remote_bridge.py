@@ -9,6 +9,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -316,6 +317,58 @@ def test_debug_wrapper_explains_a_missing_debugpy():
     )
     assert result.returncode == 3
     assert b"No module named debugpy" in result.stderr
+
+
+def dap_message(stream):
+    size = 0
+    while line := stream.readline().strip():
+        size = int(line.split(b":")[1])
+    return json.loads(stream.read(size)) if size else None
+
+
+@pytest.mark.skipif(os.name != "posix", reason="fork needs POSIX")
+def test_debugging_lets_forked_children_run_past_breakpoints(tmp_path):
+    pytest.importorskip("debugpy")
+    program = tmp_path / "workers.py"
+    program.write_text(
+        "import multiprocessing\n\n\ndef work(queue):\n    queue.put(6)\n\n\nif __name__ == '__main__':\n"
+        "    context = multiprocessing.get_context('fork')\n    queue = context.Queue()\n"
+        "    child = context.Process(target=work, args=(queue,))\n    child.start()\n    print('got', queue.get())\n"
+        "    child.join()\n",
+        encoding="utf-8",
+    )
+    request = {"action": "debug", "root": str(tmp_path), "path": program.name}
+    payload = base64.b64encode(json.dumps(request).encode()).decode()
+    process = subprocess.Popen(
+        [sys.executable, "-I", "-S", str(HELPER), payload], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    )
+    # 卡住時由計時器結束，讀取才不會等到天荒地老 / A timer ends a hung program, so that the reads cannot wait for ever.
+    watchdog = threading.Timer(40, process.kill)
+    watchdog.start()
+
+    def send(number, command, **arguments):
+        body = json.dumps({"seq": number, "type": "request", "command": command, "arguments": arguments}).encode()
+        process.stdin.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+        process.stdin.flush()
+
+    try:
+        send(1, "initialize", adapterID="python")
+        send(2, "attach", redirectOutput=True)
+        text = ""
+        events = []
+        while (message := dap_message(process.stdout)) and message.get("event") != "terminated":
+            events.append(message.get("event"))
+            if events[-1] == "initialized":
+                send(3, "setBreakpoints", source={"path": str(program)}, breakpoints=[{"line": 5}])
+                send(4, "configurationDone")
+            elif events[-1] == "output":
+                text += message["body"]["output"]
+        assert "got 6" in text
+        assert "stopped" not in events
+    finally:
+        watchdog.cancel()
+        process.kill()
+        process.wait()
 
 
 def test_debug_rejects_unsafe_paths_on_stderr_and_keeps_stdout_for_dap():

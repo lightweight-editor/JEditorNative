@@ -22,6 +22,11 @@ namespace je {
 namespace {
 
 constexpr int kStopTimeoutMs = 3000;
+#ifdef Q_OS_WIN
+constexpr bool kSystemForks = false;
+#else
+constexpr bool kSystemForks = true;
+#endif
 // terminated 之後等輸出安靜下來才中斷連線：這麼久沒有新輸出就算收完，最多等到上限
 // After terminated, disconnect once the output goes quiet: this long without new output counts as
 // drained, up to the cap.
@@ -311,11 +316,12 @@ QJsonObject DebugSession::launchArguments() const {
                           {"console", "internalConsole"},
                           {"redirectOutput", true},
                           {"showReturnValue", true},
-                          // 開著的時候，每個 Python 子程序都停住等偵錯用戶端連上（attachChild），所以不接的時候一定要關掉，
-                          // 否則用 multiprocessing 的程式永遠跑不完
-                          // When on, every Python child process waits for a debug client (attachChild), so it must be
-                          // off when none attaches, or a program using multiprocessing never finishes.
-                          {"subProcess", launch_.childProcesses}};
+                          // 開著的時候，每個 Python 子程序都停住等偵錯用戶端連上（attachChild 或 releaseChild）。
+                          // 能 fork 的系統上不能關：fork 出來的子程序帶著中斷點，卻沒有偵錯器會讓它繼續，程式永遠跑不完
+                          // When on, every Python child process waits for a debug client (attachChild or releaseChild).
+                          // It cannot be off where fork exists: a forked child inherits the breakpoints but no debugger
+                          // that would resume it, so the program never finishes.
+                          {"subProcess", launch_.childProcesses || kSystemForks}};
     if (!launch_.module.isEmpty()) {
         arguments.insert("module", launch_.module);
     } else {
