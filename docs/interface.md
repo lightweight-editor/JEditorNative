@@ -17,8 +17,9 @@ nav_order: 4
 
 ## Main menu
 
-The menu is folded away behind **☰** and opens over the header when you click it or press `Alt`. `Alt` with an
-underlined letter opens that menu directly, and every menu shortcut works while the menu is folded.
+The menu is folded away behind **☰** and opens over the left of the header when you click it or press `Alt`. The run
+buttons stay in sight; in a narrow window, menus that do not fit are behind **»**. `Alt` with an underlined letter opens
+that menu directly, and every menu shortcut works while the menu is folded.
 
 To see it all the time, turn on **View › Appearance › Main Menu in a Separate Row**.
 

@@ -154,8 +154,8 @@ void MainWindow::createRunToolbar() {
     toolbar->setContextMenuPolicy(Qt::PreventContextMenu);
     toolbar->setMinimumHeight(scaled(kRunToolbarHeight));
     toolbar->setIconSize(QSize(scaled(kHeaderIconSize), scaled(kHeaderIconSize)));
-    if (auto* menu = qobject_cast<MainMenuBar*>(menuBar())) {
-        menu->setHeader(toolbar);
+    auto* menu = qobject_cast<MainMenuBar*>(menuBar());
+    if (menu != nullptr) {
         QAction* open = toolbar->addAction(icon(IconId::Menu), tr("Main Menu"), menu, &MainMenuBar::openFirstMenu);
         open->setToolTip(tr("Main Menu") + QStringLiteral("  Alt+\\"));
         open->setVisible(menu->isFolded());
@@ -178,6 +178,9 @@ void MainWindow::createRunToolbar() {
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     toolbar->addWidget(spacer);
     addRunControls(toolbar);
+    if (menu != nullptr) {
+        menu->setHeader(toolbar, runSelector_);
+    }
     addHeaderButtons(toolbar);
     addToolBar(Qt::TopToolBarArea, toolbar);
 }

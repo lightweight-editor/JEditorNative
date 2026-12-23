@@ -11,8 +11,10 @@
 #include "ui/ToolDock.h"
 #include "ui/ToolWindows.h"
 
+#include <QComboBox>
 #include <QDir>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -25,6 +27,40 @@
 #include <QTest>
 #include <QToolBar>
 #include <QToolButton>
+
+namespace {
+
+constexpr int kSettleMs = 300;
+constexpr int kFewLayouts = 3;
+
+/// 數一個元件收到幾次某種事件 / Counts how often a widget receives one kind of event.
+class EventCounter final : public QObject {
+public:
+    EventCounter(QObject* watched, QEvent::Type type) : type_(type) { watched->installEventFilter(this); }
+    int count = 0;
+
+protected:
+    bool eventFilter(QObject*, QEvent* event) override {
+        count += event->type() == type_ ? 1 : 0;
+        return false;
+    }
+
+private:
+    QEvent::Type type_;
+};
+
+void closeMenu(je::MainMenuBar* menu) {
+    while (QWidget* popup = QApplication::activePopupWidget()) {
+        popup->close();
+    }
+    menu->clearFocus();
+    // offscreen 平台關掉選單後不會自己還回作用中視窗 / The offscreen platform does not give the window its activation back.
+    menu->window()->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(menu->window()));
+    QTRY_COMPARE(menu->height(), 0);
+}
+
+}  // namespace
 
 /// 圖示列、共用區、收合的主選單與編輯器上方的尋找列 / The stripes, the shared areas, the folding menu and the find bar
 /// above the editor.
@@ -264,6 +300,109 @@ private slots:
         QTRY_VERIFY(menu->height() > 0);
         je::MainMenuBar::setSeparateRow(false);
         QTRY_COMPARE(menu->height(), 0);
+    }
+
+    void theOpenMainMenuLeavesTheRunControlsInSight() {
+        je::MainWindow window;
+        window.startWith(project_.path());
+        window.show();
+        auto* menu = qobject_cast<je::MainMenuBar*>(window.menuBar());
+        auto* header = window.findChild<QToolBar*>("RunToolbar");
+        QVERIFY(menu && header);
+        for (const int width : {1400, 900}) {
+            window.resize(width, 700);
+            QCoreApplication::processEvents();
+            menu->openFirstMenu();
+            QTRY_VERIFY(QApplication::activePopupWidget());
+            QCOMPARE(menu->height(), header->height());
+            const auto* selector = header->findChild<QComboBox*>();
+            QVERIFY(selector && selector->isVisible());
+            QCOMPARE(menu->geometry().right() + 1, selector->mapTo(&window, QPoint()).x());
+            for (const QAction* action : header->actions()) {
+                if (action->icon().isNull() || action->text() == "Main Menu") {
+                    continue;
+                }
+                const QWidget* button = header->widgetForAction(const_cast<QAction*>(action));
+                QVERIFY2(!menu->geometry().contains(button->mapTo(&window, button->rect().center())), qPrintable(action->text()));
+            }
+            closeMenu(menu);
+        }
+    }
+
+    void movingTheMouseKeepsTheOpenMenuOpen() {
+        je::MainWindow window;
+        window.startWith(project_.path());
+        window.show();
+        auto* menu = qobject_cast<je::MainMenuBar*>(window.menuBar());
+        menu->openFirstMenu();
+        QTRY_VERIFY(QApplication::activePopupWidget());
+        EventCounter closings(QApplication::activePopupWidget(), QEvent::Hide);
+        const QPoint title = menu->actionGeometry(menu->actions().constFirst()).center();
+        for (int step = 0; step < 10; ++step) {
+            const QPoint at = title + QPoint(step % 3, 0);
+            QMouseEvent move(QEvent::MouseMove, at, menu->mapToGlobal(at), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(menu, &move);
+            QTest::qWait(10);
+        }
+        QCOMPARE(closings.count, 0);
+        QCOMPARE(menu->activeAction(), menu->actions().constFirst());
+        closeMenu(menu);
+    }
+
+    void aMnemonicOpensItsMenuEveryTime() {
+        je::MainWindow window;
+        window.startWith(project_.path());
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto* menu = qobject_cast<je::MainMenuBar*>(window.menuBar());
+        QMenu* edit = menu->actions().at(1)->menu();
+        for (int time = 0; time < 2; ++time) {
+            QTest::keyClick(&window, Qt::Key_E, Qt::AltModifier);
+            QTRY_VERIFY(edit->isVisible());
+            closeMenu(menu);
+        }
+    }
+
+    // 窄視窗放不下的選單收進 »，仍然用鍵盤打得開 / Menus a narrow window has no room for go behind » and still open by key.
+    void menusWithoutRoomStillOpen() {
+        je::MainWindow window;
+        window.startWith(project_.path());
+        window.resize(700, 600);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        auto* menu = qobject_cast<je::MainMenuBar*>(window.menuBar());
+        QMenu* help = menu->actions().constLast()->menu();
+        QVERIFY(help);
+        menu->openFirstMenu();
+        QTRY_VERIFY(QApplication::activePopupWidget());
+        auto* more = menu->findChild<QToolButton*>("qt_menubar_ext_button");
+        QVERIFY(more && more->isVisible());
+        QVERIFY(more->geometry().right() <= menu->width());
+        QTest::keyClick(QApplication::activePopupWidget(), Qt::Key_Left);
+        QTRY_VERIFY(help->isVisible());
+        closeMenu(menu);
+        QTest::keyClick(&window, Qt::Key_H, Qt::AltModifier);
+        QTRY_VERIFY(help->isVisible());
+        closeMenu(menu);
+    }
+
+    void theOpenMainMenuComesToRest() {
+        je::MainWindow window;
+        window.startWith(project_.path());
+        window.show();
+        auto* menu = qobject_cast<je::MainMenuBar*>(window.menuBar());
+        menu->openFirstMenu();
+        QTRY_VERIFY(QApplication::activePopupWidget());
+        QTest::qWait(kSettleMs);
+        EventCounter layouts(&window, QEvent::LayoutRequest);
+        QTest::qWait(kSettleMs);
+        QVERIFY2(layouts.count <= kFewLayouts, qPrintable(QString::number(layouts.count)));
+        // 主視窗重新排版時選單列留在原位 / A relayout of the main window leaves the bar in place.
+        const QRect place = menu->geometry();
+        window.layout()->invalidate();
+        window.layout()->activate();
+        QCOMPARE(menu->geometry(), place);
+        closeMenu(menu);
     }
 
     void theWelcomeScreenKeepsTheMenuInReach() {

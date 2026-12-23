@@ -490,7 +490,9 @@ grid, drawn at run time in a theme tone, so no image files ship. File icons come
 
 **Main window layout.** One header row (the `RunToolbar` tool bar) holds ☰, the project and branch widgets, the run controls, search and
 settings. `MainMenuBar` folds to zero height, stays visible so its shortcuts and mnemonics work, and opens over the
-header; it takes its own row by setting and on the welcome screen. `ToolWindows` owns both icon stripes and the two
+left of the header, up to the run configuration, with menus that do not fit behind »; it takes its own row by setting and on
+the welcome screen. While open it hides its unchanged size from `QMenuBar`, which would otherwise ask for a new main window
+layout each time and never come to rest. `ToolWindows` owns both icon stripes and the two
 shared areas (`ToolsDock` at the bottom, `SideToolsDock` on the right). A tool window is added with `addPanel(id, …)`
 or `addDock(id, …)` and tied to its menu action with `link(id, …)`, which also opens one that is created on first
 use. Ids, their fixed order, default side and pinning are in `core/ToolWindowLayout`; only differences from the
