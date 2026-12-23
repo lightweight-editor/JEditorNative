@@ -49,6 +49,11 @@ private:
     QEvent::Type type_;
 };
 
+/// Qt 在 macOS 上停用 Alt 加字母的助記符 / Qt turns Alt mnemonics off on macOS.
+bool hasMnemonics() {
+    return !QKeySequence::mnemonic("&E").isEmpty();
+}
+
 void closeMenu(je::MainMenuBar* menu) {
     while (QWidget* popup = QApplication::activePopupWidget()) {
         popup->close();
@@ -350,6 +355,9 @@ private slots:
     }
 
     void aMnemonicOpensItsMenuEveryTime() {
+        if (!hasMnemonics()) {
+            QSKIP("This platform has no mnemonics");
+        }
         je::MainWindow window;
         window.startWith(project_.path());
         window.show();
@@ -381,9 +389,11 @@ private slots:
         QTest::keyClick(QApplication::activePopupWidget(), Qt::Key_Left);
         QTRY_VERIFY(help->isVisible());
         closeMenu(menu);
-        QTest::keyClick(&window, Qt::Key_H, Qt::AltModifier);
-        QTRY_VERIFY(help->isVisible());
-        closeMenu(menu);
+        if (hasMnemonics()) {
+            QTest::keyClick(&window, Qt::Key_H, Qt::AltModifier);
+            QTRY_VERIFY(help->isVisible());
+            closeMenu(menu);
+        }
     }
 
     void theOpenMainMenuComesToRest() {
