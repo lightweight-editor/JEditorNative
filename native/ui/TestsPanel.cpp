@@ -2,6 +2,7 @@
 
 #include "core/BackgroundTasks.h"
 #include "core/ConsoleProcess.h"
+#include "core/RemoteRun.h"
 #include "ui/ConsoleOutput.h"
 #include "ui/EmptyHint.h"
 #include "ui/IconButton.h"
@@ -91,7 +92,7 @@ bool isProblem(TestCaseResult::Outcome outcome) {
 
 }  // namespace
 
-TestConsole::TestConsole(QWidget* parent)
+TestConsole::TestConsole(QWidget* parent, BeforeRemoteRun beforeRemote)
     : QWidget(parent),
       runAllButton_(toolButton(this, IconId::Rerun, tr("Run All"), tr("Run every test of the last run again"), IconTone::Success)),
       rerunFailedButton_(toolButton(this, IconId::Refresh, tr("Rerun Failed"), tr("Run only the tests that failed"), IconTone::Error)),
@@ -108,7 +109,8 @@ TestConsole::TestConsole(QWidget* parent)
       next_(toolButton(this, IconId::ArrowRight, QStringLiteral("›"), tr("Next page"))),
       pageLabel_(new QLabel(this)),
       batch_(new QTimer(this)),
-      filterTimer_(new QTimer(this)) {
+      filterTimer_(new QTimer(this)),
+      beforeRemote_(std::move(beforeRemote)) {
     rerunFailedButton_->setObjectName(QStringLiteral("rerunFailed"));
     tree_->setUniformRowHeights(true);
     tree_->setHeaderLabels({tr("Test"), tr("Time")});
@@ -248,7 +250,9 @@ void TestConsole::start(QStringList targets) {
 void TestConsole::launch(const TestInvocation& invocation) {
     RunCommand command = command_;
     command.arguments = invocation.arguments;
-    output_->appendText(QStringLiteral("%1 %2\n").arg(QDir::toNativeSeparators(command.program), invocation.display));
+    const QString program = command.remote ? command.remote->destination() + QStringLiteral("   ") + command.program
+                                           : QDir::toNativeSeparators(command.program);
+    output_->appendText(QStringLiteral("%1 %2\n").arg(program, invocation.display));
     phase_ = Phase::Executing;
     process_ = new ConsoleProcess(command, this, directory_);
     connect(process_, &ConsoleProcess::received, output_, &ConsoleOutput::appendBatch);
@@ -271,20 +275,32 @@ void TestConsole::stop() {
     }
 }
 
+void TestConsole::startAgain(const QStringList& targets) {
+    if (!command_.remote || !beforeRemote_ || isRunning()) {
+        start(targets);
+        return;
+    }
+    beforeRemote_(*command_.remote, [self = QPointer<TestConsole>(this), targets](bool ready) {
+        if (self && ready) {
+            self->start(targets);
+        }
+    });
+}
+
 void TestConsole::rerun() {
-    start();
+    startAgain({});
 }
 
 void TestConsole::rerunFailed() {
     if (!failed_.isEmpty()) {
-        start(failed_);
+        startAgain(failed_);
     }
 }
 
 void TestConsole::runSelected() {
     const QStringList selected = selectedNodeIds();
     if (!selected.isEmpty()) {
-        start(selected);
+        startAgain(selected);
     }
 }
 
@@ -340,8 +356,12 @@ void TestConsole::onFinished(int exitCode, bool crashed, const QString& launchEr
             applyFilter();
         }
     });
-    watcher->setFuture(QtConcurrent::run([directory = directory_, cancel = cancel_, cwd = command_.workingDirectory] {
-        return readTestReport(directory->filePath(QLatin1StringView(kResultFile)), *cancel, cwd);
+    std::function<QString(const QString&)> toLocal;
+    if (command_.remote) {
+        toLocal = [command = command_](const QString& path) { return localOutputPath(command, path); };
+    }
+    watcher->setFuture(QtConcurrent::run([directory = directory_, cancel = cancel_, cwd = command_.workingDirectory, toLocal] {
+        return readTestReport(directory->filePath(QLatin1StringView(kResultFile)), *cancel, cwd, toLocal);
     }));
 }
 
@@ -467,7 +487,8 @@ void TestConsole::showDetails() {
 }
 
 QString TestConsole::absolutePath(const QString& path) const {
-    return QDir::cleanPath(QDir(command_.workingDirectory).absoluteFilePath(QDir::fromNativeSeparators(path)));
+    const QString local = localOutputPath(command_, QDir::fromNativeSeparators(path));
+    return QDir::cleanPath(QDir(command_.workingDirectory).absoluteFilePath(local));
 }
 
 void TestConsole::activate(QTreeWidgetItem* item) {
@@ -509,7 +530,13 @@ TestsPanel::TestsPanel(QWidget* parent) : QWidget(parent), tabs_(new QTabWidget(
 }
 
 TestConsole* TestsPanel::addConsole(const QString& title) {
-    auto* console = new TestConsole(tabs_);
+    auto* console = new TestConsole(tabs_, [this](const RemoteHost& host, std::function<void(bool)> done) {
+        if (beforeRemote_) {
+            beforeRemote_(host, std::move(done));
+        } else {
+            done(true);
+        }
+    });
     tabs_->addTab(console, title);
     connect(console, &TestConsole::locationActivated, this, &TestsPanel::locationActivated);
     connect(console, &TestConsole::runningChanged, this, [this] { emit runningChanged(isRunning()); });
@@ -517,6 +544,10 @@ TestConsole* TestsPanel::addConsole(const QString& title) {
         emit sessionEnded(console->windowTitle(), passed, failed, summary);
     });
     return console;
+}
+
+void TestsPanel::setBeforeRemoteRun(BeforeRemoteRun beforeRemote) {
+    beforeRemote_ = std::move(beforeRemote);
 }
 
 void TestsPanel::run(const QString& title, const RunCommand& command) {

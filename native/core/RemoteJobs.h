@@ -6,8 +6,26 @@
 
 #include <QFuture>
 #include <QJsonObject>
+#include <QMap>
 
 namespace je {
+
+/// 在遠端執行的一個設定，路徑都已換成遠端的 / One configuration to run on the host, with every path already remote.
+struct RemoteProgram {
+    /// 空白表示主機的 Python / Empty means the host's Python.
+    QString program;
+    QStringList arguments;
+    QString workingDirectory;
+    QMap<QString, QString> environment;
+    /// 遠端暫存資料夾的識別碼（32 個十六進位字元）；空白表示不需要 / The remote temporary folder's token, 32 hex
+    /// digits; empty when none is needed.
+    QString token;
+    /// 要帶到暫存資料夾的本機檔案 / Local files taken along to the temporary folder.
+    QStringList files;
+    /// 報告取回到這個本機資料夾 / The local folder that receives the reports.
+    QString directory;
+    int forwardedPort = 0;
+};
 
 struct RemoteRequest {
     /// Tree 列出整個專案的檔案；Fetch 一次讀回 paths 裡的多個檔案（給遠端開發的鏡像用）。Probe 測試連線並回報開發板
@@ -15,18 +33,25 @@ struct RemoteRequest {
     /// Tree lists every file of the project; Fetch reads back the files in paths at once (for the remote
     /// development mirror). Probe tests the connection and reports the board model and Python; Install runs pip on the
     /// host to install debugpy; Debug, like Run, only prepares the command, through which the debug session speaks DAP.
-    enum class Action { List, Upload, Download, Run, Tree, Fetch, Lsp, Probe, Install, Debug };
+    /// Exec 與 DebugExec 準備執行設定的指令（見 program）；Collect 取回那次執行留下的報告並刪掉遠端的暫存資料夾。
+    /// Exec and DebugExec prepare a run configuration's command (see program); Collect brings back the reports of that
+    /// run and removes its temporary folder on the host.
+    enum class Action { List, Upload, Download, Run, Tree, Fetch, Lsp, Probe, Install, Debug, Exec, DebugExec, Collect };
     static constexpr int kMaxBytes = 4 * 1024 * 1024;
     static constexpr int kMaxEntries = 512;
     static constexpr int kMaxTreeFiles = 5000;
     static constexpr int kMaxFetchFiles = 200;
     static constexpr int kMaxFetchBytes = 16 * 1024 * 1024;
+    static constexpr int kMaxReportBytes = 32 * 1024 * 1024;
 
     RemoteHost host;
     Action action = Action::List;
     QString path;
     QStringList arguments;
     QStringList paths;
+    RemoteProgram program;
+    /// Install 要安裝的套件：debugpy、pytest 或 coverage / The package Install installs: debugpy, pytest or coverage.
+    QString package = QStringLiteral("debugpy");
 };
 
 struct RemoteEntry {
@@ -59,6 +84,7 @@ struct RemoteResult {
     QString boardModel;
     QString machine;
     bool debugpy = false;
+    bool pytest = false;
     bool rootExists = false;
 };
 

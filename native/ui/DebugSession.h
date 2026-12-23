@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/RemoteHost.h"
+#include "core/RunConfig.h"
 
 #include <QJsonObject>
 #include <QList>
@@ -42,6 +43,10 @@ struct DebugLaunch {
     /// 在這台 SSH 或 Docker 主機上執行 program 的遠端副本並除錯（本機不需要 debugpy）。
     /// Run and debug the remote copy of program on this SSH or Docker host (no local debugpy needed).
     std::optional<RemoteHost> remote;
+    /// 遠端除錯一個執行設定時的完整指令（本機鏡像的路徑）；沒有時只除錯 program 這個檔案。
+    /// The whole command of a run configuration debugged remotely, with the local mirror's paths; without it only the
+    /// file program is debugged.
+    std::optional<RunCommand> remoteCommand;
     /// 只停在自己的程式碼 / Stop only in the user's own code.
     bool justMyCode = true;
     /// 連程式啟動的 Python 子程序一起偵錯（遠端主機上不支援）。
@@ -166,7 +171,7 @@ signals:
 
 private:
     void setState(State state);
-    bool startAdapter(const QStringList& command);
+    bool startAdapter(const QStringList& command, const QByteArray& input = {});
     void prepareNodeAdapter();
     void prepareRemoteAdapter();
     void failStart(const QString& message);

@@ -2,6 +2,7 @@
 
 #include "core/BackgroundTasks.h"
 #include "core/ConsoleProcess.h"
+#include "core/RemoteRun.h"
 #include "ui/RunPanel.h"
 
 #include <QFileInfo>
@@ -22,9 +23,10 @@ constexpr int kMaxReportError = 4096;
 /// Only the latest request per configuration can publish. Even reruns use separate directories.
 class CoverageRun final : public QObject {
 public:
-    CoverageRun(CoveragePanel* panel, RunPanel* runs, RunConfig config, RunCommand command, QString root)
+    CoverageRun(CoveragePanel* panel, RunPanel* runs, RunConfig config, RunCommand command, QString root,
+                std::function<void()> rerun)
         : QObject(panel), panel_(panel), runs_(runs), config_(std::move(config)), command_(std::move(command)),
-          root_(std::move(root)) {}
+          root_(std::move(root)), rerun_(std::move(rerun)) {}
 
     ~CoverageRun() override {
         cancel_->store(true);
@@ -69,7 +71,7 @@ private:
     }
 
     void launch() {
-        const auto rerun = [panel = QPointer<CoveragePanel>(panel_), runs = runs_, generation = panel_->generation_,
+        const std::function<void()> again = [panel = QPointer<CoveragePanel>(panel_), runs = runs_, generation = panel_->generation_,
                             config = config_, command = command_, root = root_] {
             if (panel && runs && panel->generation_ == generation) {
                 panel->run(runs, config, command, root);
@@ -77,7 +79,7 @@ private:
         };
         const auto data = directory_->filePath(QStringLiteral(".coverage"));
         program_ = runs_->run(config_.name + QStringLiteral(" (coverage)"), withCoverage(config_, command_, data),
-                              {{}, rerun, directory_});
+                              {{}, rerun_ ? rerun_ : again, directory_});
         if (!program_) {
             retire();
             return;
@@ -140,9 +142,13 @@ private:
             }
         });
         // 最後一個讀取者結束前不能清掉暫存檔 / Keep the files alive until the last reader returns.
+        std::function<QString(const QString&)> toLocal;
+        if (command_.remote) {
+            toLocal = [command = command_](const QString& path) { return localOutputPath(command, path); };
+        }
         watcher->setFuture(QtConcurrent::run([dir = directory_, json, working = command_.workingDirectory,
-                                               root = root_, cancel = cancel_] {
-            return readCoverageSnapshot(json, working, root, *cancel);
+                                               root = root_, cancel = cancel_, toLocal] {
+            return readCoverageSnapshot(json, working, root, *cancel, toLocal);
         }));
     }
 
@@ -151,6 +157,7 @@ private:
     RunConfig config_;
     RunCommand command_;
     QString root_;
+    std::function<void()> rerun_;
     QString error_;
     ConsoleDirectory directory_;
     QPointer<ConsoleProcess> program_;
@@ -161,13 +168,14 @@ CoveragePanel::~CoveragePanel() {
     qDeleteAll(jobs_);
 }
 
-void CoveragePanel::run(RunPanel* runs, const RunConfig& config, const RunCommand& command, const QString& projectRoot) {
+void CoveragePanel::run(RunPanel* runs, const RunConfig& config, const RunCommand& command, const QString& projectRoot,
+                        std::function<void()> rerun) {
     RunConfig selected = config;
     if (selected.name.isEmpty()) {
         selected.name = QFileInfo(config.target.isEmpty() ? command.program : config.target).fileName();
     }
     delete jobs_.take(selected.name);
-    auto* job = new CoverageRun(this, runs, selected, command, projectRoot);
+    auto* job = new CoverageRun(this, runs, selected, command, projectRoot, std::move(rerun));
     jobs_.insert(selected.name, job);
     job->begin();
 }

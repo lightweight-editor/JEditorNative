@@ -6,6 +6,7 @@
 #include <QStringList>
 
 #include <atomic>
+#include <functional>
 #include <optional>
 
 namespace je {
@@ -52,7 +53,9 @@ struct TestReport {
     QStringList failed;
 };
 
-TestReport readTestReport(const QString& path, const std::atomic_bool& cancel, const QString& workingDirectory = {});
+/// toLocal 把遠端執行的路徑換成本機的 / toLocal turns the paths of a remote run into local ones.
+TestReport readTestReport(const QString& path, const std::atomic_bool& cancel, const QString& workingDirectory = {},
+                          const std::function<QString(const QString&)>& toLocal = {});
 
 struct TestInvocation {
     QStringList arguments;

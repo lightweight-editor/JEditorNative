@@ -37,14 +37,6 @@ bool portableName(const QString& name) {
            && name.toUtf8().size() <= kMaxNameBytes && !unsafe.match(name).hasMatch() && !device.match(name).hasMatch();
 }
 
-bool validInterpreter(const QString& python) {
-    // 只有直譯器名稱會出現在 SSH 的遠端命令中。專案路徑一律編碼後傳遞。
-    // Only the interpreter name appears literally in the SSH command. Project paths travel encoded.
-    static const QRegularExpression executable(QStringLiteral(
-        R"(\A(?:(?:/[A-Za-z0-9_.+-]+)*/)?[A-Za-z0-9_][A-Za-z0-9_.+-]*\z)"));
-    return python.size() <= kMaxNameBytes && executable.match(python).hasMatch() && QDir::cleanPath(python) == python;
-}
-
 bool plainFile(const QFileInfo& info) {
     return !info.isSymLink() && !info.isJunction() && !info.isShortcut();
 }
@@ -58,6 +50,14 @@ bool acceptProfile(const QString& project, const RemoteHost& host, QSet<QString>
 }
 
 }  // namespace
+
+bool remoteProgramAllowed(const QString& program) {
+    // 只有直譯器名稱會出現在 SSH 的遠端命令中。專案路徑一律編碼後傳遞。
+    // Only the interpreter name appears literally in the SSH command. Project paths travel encoded.
+    static const QRegularExpression executable(QStringLiteral(
+        R"(\A(?:(?:/[A-Za-z0-9_.+-]+)*/)?[A-Za-z0-9_][A-Za-z0-9_.+-]*\z)"));
+    return program.size() <= kMaxNameBytes && executable.match(program).hasMatch() && QDir::cleanPath(program) == program;
+}
 
 bool remoteRelativePathAllowed(const QString& path) {
     if (path.isEmpty() || path.size() > kMaxPathBytes || path.toUtf8().size() > kMaxPathBytes || path.count(u'/') >= kMaxDepth) {
@@ -73,7 +73,7 @@ bool RemoteHost::valid() const {
     static const QRegularExpression container(QStringLiteral(R"(\A[A-Za-z0-9][A-Za-z0-9_.-]*\z)"));
     if (!portableName(name) || name.contains(u'/') || !QDir::isAbsolutePath(project) || QDir::cleanPath(project) != project
         || project.startsWith("//") || project.startsWith(u':') || project.endsWith(u'/') || !root.startsWith(u'/')
-        || !remoteRelativePathAllowed(root.mid(1)) || !validInterpreter(python) || address.size() > kMaxNameBytes) {
+        || !remoteRelativePathAllowed(root.mid(1)) || !remoteProgramAllowed(python) || address.size() > kMaxNameBytes) {
         return false;
     }
     if (kind == Kind::Docker) {

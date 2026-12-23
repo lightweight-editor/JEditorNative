@@ -271,14 +271,28 @@ exec(code)
 """
 
 
+# 專案資料夾有 .venv 時用它的 Python，和在本機開啟專案時一樣；使用者指定完整路徑時照用。
+# A .venv in the project folder provides the Python, as it does for a local project; a full path given by the user is
+# used as it is.
+def interpreter(request):
+    root = request.get("root")
+    if request.get("venv") and isinstance(root, str) and root.startswith("/"):
+        for name in (".venv", "venv"):
+            candidate = f"{root}/{name}/bin/python"
+            if os.access(candidate, os.X_OK):
+                return candidate
+    return sys.executable
+
+
 def run(root, stream, request):
     if regular(os.fstat(stream.fileno())).st_size > MAX_BYTES:
         raise Rejected("size")
     os.fchdir(root)
     os.set_inheritable(stream.fileno(), True)
     script = request["root"] + "/" + request["path"]
-    args = [sys.executable, "-u", "-c", RUN_SCRIPT, str(stream.fileno()), script, *request.get("args", [])]
-    os.execv(sys.executable, args)  # noqa: S606
+    python = interpreter(request)
+    args = [python, "-u", "-c", RUN_SCRIPT, str(stream.fileno()), script, *request.get("args", [])]
+    os.execv(python, args)  # noqa: S606
 
 
 def dispatch(request):
@@ -439,7 +453,9 @@ MAX_MODEL = 256
 PROBE_TIMEOUT = 20
 INSTALL_TIMEOUT = 540
 MAX_DETAIL = 1500
-HAS_DEBUGPY = "import importlib.util, sys; sys.exit(importlib.util.find_spec('debugpy') is None)"
+# 編輯器只需要知道這幾個套件在不在，也只安裝它們 / The packages the editor asks about, and the only ones it installs.
+PACKAGES = ("debugpy", "pytest", "coverage")
+INSPECT = "import importlib.util as u, json, sys; print(json.dumps([sys.version.split()[0], [bool(u.find_spec(n)) for n in sys.argv[1:]]]))"
 
 
 def board_model(paths=MODEL_FILES):
@@ -455,39 +471,47 @@ def board_model(paths=MODEL_FILES):
     return ""
 
 
-def has_debugpy():
+def inspect(python):
     # 這個轉接程式以 -I -S 執行，看不到使用者的套件：另開一個一般的直譯器來查。
     # This helper runs with -I -S and cannot see the user's packages, so ask an ordinary interpreter.
     try:
         found = subprocess.run(  # noqa: S603
-            [sys.executable, "-c", HAS_DEBUGPY], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, timeout=PROBE_TIMEOUT, check=False,
+            [python, "-c", INSPECT, *PACKAGES], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=PROBE_TIMEOUT, check=True,
         )
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return found.returncode == 0
+        version, present = json.loads(found.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return sys.version.split()[0], {}
+    return version, dict(zip(PACKAGES, present, strict=True))
 
 
 def probe(request):
     root = request.get("root")
     exists = isinstance(root, str) and root.startswith("/") and os.path.isdir(root)
     machine = os.uname().machine if hasattr(os, "uname") else ""
-    return dict(model=board_model(), machine=machine, version=sys.version.split()[0], debugpy=has_debugpy(), root=exists)
+    version, present = inspect(interpreter(request))
+    return dict(model=board_model(), machine=machine, version=version, root=exists,
+                **{name: present.get(name, False) for name in PACKAGES})
 
 
-def install_command(executable, prefix, base_prefix):
+def install_command(executable, virtual, package="debugpy"):
     # 虛擬環境不接受 --user；系統的 Python 裝到使用者目錄，不需要 sudo。
     # A virtual environment refuses --user; the system Python installs into the user's folder without sudo.
-    command = [executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", "debugpy"]
-    if prefix == base_prefix:
+    command = [executable, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", package]
+    if not virtual:
         command.insert(4, "--user")
     return command
 
 
-def install():
+def install(request):
+    package = request.get("package", "debugpy")
+    if package not in PACKAGES:
+        raise Rejected("invalid")
+    python = interpreter(request)
+    virtual = python != sys.executable or sys.prefix != sys.base_prefix
     try:
         done = subprocess.run(  # noqa: S603
-            install_command(sys.executable, sys.prefix, sys.base_prefix), stdin=subprocess.DEVNULL,
+            install_command(python, virtual, package), stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=INSTALL_TIMEOUT, check=False,
         )
     except subprocess.TimeoutExpired:
@@ -526,11 +550,15 @@ os.write(ready, b"%d\n" % port)
 os.close(ready)
 debugpy.wait_for_client()
 sys.argv.pop(0)
-if sys.path and sys.path[0] == "":
-    sys.path.pop(0)
-sys.path.insert(0, os.path.dirname(sys.argv[0]))
 import runpy
-runpy.run_path(sys.argv[0], run_name="__main__")
+if sys.argv[0] == "-m":
+    sys.argv.pop(0)
+    runpy.run_module(sys.argv[0], run_name="__main__", alter_sys=True)
+else:
+    if sys.path and sys.path[0] == "":
+        sys.path.pop(0)
+    sys.path.insert(0, os.path.dirname(sys.argv[0]))
+    runpy.run_path(sys.argv[0], run_name="__main__")
 """
 
 
@@ -592,7 +620,118 @@ def forward(connection, child):
         pass
 
 
+# 執行一個設定：要跑什麼從 stdin 讀進來，環境變數（可能有密碼）才不會出現在主機的程序清單。報告寫在一個只有
+# 自己能讀的暫存資料夾，結束後由 collect 取回並刪除。
+# Run a configuration. What to run arrives on stdin, so environment variables, which may hold passwords, never show in
+# the host's process list. Reports go to a temporary folder only the user can read, which collect returns and removes.
+SCRATCH = "/tmp/jeditor-"  # noqa: S108
+MAX_SPEC = 48 * 1024 * 1024
+MAX_COLLECT = 32 * 1024 * 1024
+
+
+def read_spec(request):
+    size = request["size"]
+    if not 0 <= size <= MAX_SPEC:
+        raise Rejected("size")
+    chunks = []
+    while size and (chunk := os.read(0, min(size, MAX_CHUNK))):
+        chunks.append(chunk)
+        size -= len(chunk)
+    if size:
+        raise Rejected("changed")
+    return json.loads(b"".join(chunks))
+
+
+def scratch(request):
+    token = request.get("token")
+    if token and not re.fullmatch("[0-9a-f]{32}", token):
+        raise Rejected("path")
+    return SCRATCH + token if token else None
+
+
+def unpack(folder, files):
+    if folder is None:
+        return
+    os.mkdir(folder, 0o700)
+    for name, data in files.items():
+        if os.path.basename(name) != name:
+            raise Rejected("path")
+        with open(os.path.join(folder, name), "xb") as stream:
+            stream.write(base64.b64decode(data))
+
+
+def discard(folder):
+    if folder is not None:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def feed(child, dropped):
+    try:
+        while chunk := os.read(0, MAX_CHUNK):
+            try:
+                child.stdin.write(chunk)
+                child.stdin.flush()
+            except (OSError, ValueError):
+                # 程式不再讀輸入，但仍要知道編輯器何時離線 / The program reads no more, but a lost editor must still show.
+                continue
+    except OSError:
+        pass
+    dropped.set()
+    stop_group(child)
+
+
+def execute(request):
+    folder = scratch(request)
+    try:
+        spec = read_spec(request)
+        unpack(folder, spec["files"])
+        child = subprocess.Popen(  # noqa: S603
+            [spec.get("program") or interpreter(request), *spec["args"]], cwd=spec["cwd"],
+            env={**os.environ, **spec["env"]}, stdin=subprocess.PIPE, start_new_session=True,
+        )
+    except (Rejected, OSError, KeyError, TypeError, ValueError, AttributeError) as error:
+        discard(folder)
+        sys.stderr.write(f"JEditor: cannot start the program on this host ({error}).\n")
+        return 2
+    dropped = threading.Event()
+    feeder = threading.Thread(target=feed, args=(child, dropped), daemon=True)
+    feeder.start()
+    code = child.wait()
+    if dropped.is_set():
+        feeder.join(2 * DEBUG_STOP_TIMEOUT)
+        discard(folder)
+    return code if code >= 0 else 128 - code
+
+
+def collect(request):
+    folder = scratch(request)
+    entries, chunks, total = [], [], 0
+    if folder is None or not os.path.isdir(folder):
+        # 程式沒有啟動時資料夾已經刪掉 / The folder is already gone when the program never started.
+        return dict(files=[]), b""
+    try:
+        with os.scandir(folder) as items:
+            for item in items:
+                size = item.stat(follow_symlinks=False).st_size
+                if not item.is_file(follow_symlinks=False) or item.name in request["skip"]:
+                    continue
+                total += size
+                if total > MAX_COLLECT:
+                    raise Rejected("size")
+                with open(item.path, "rb") as stream:
+                    data = stream.read(size)
+                entries.append(dict(path=item.name, **metadata(data)))
+                chunks.append(data)
+    finally:
+        discard(folder)
+    return dict(files=entries), b"".join(chunks)
+
+
 def debug_target(request):
+    if "size" in request:
+        spec = read_spec(request)
+        unpack(scratch(request), spec["files"])
+        return spec["args"], spec["cwd"], spec["env"]
     require_posix()
     if not request["root"].startswith("/"):
         raise Rejected("path")
@@ -603,12 +742,13 @@ def debug_target(request):
         raise Rejected("invalid")
     with directory(root + target[:-1]) as parent, open_file(parent, target[-1]):
         pass
-    return request["root"] + "/" + request["path"], args
+    return [request["root"] + "/" + request["path"], *args], request["root"], {}
 
 
 def debug_session(request):
     try:
-        script, args = debug_target(request)
+        args, cwd, env = debug_target(request)
+        python = interpreter(request)
     except (Rejected, OSError, KeyError, TypeError, ValueError, AttributeError) as error:
         reason = str(error) if isinstance(error, Rejected) else type(error).__name__
         sys.stderr.write(f"JEditor: cannot debug the remote file ({reason}).\n")
@@ -616,12 +756,13 @@ def debug_session(request):
     ready, writer = os.pipe()
     try:
         child = subprocess.Popen(  # noqa: S603
-            [sys.executable, "-u", "-c", DEBUG_SCRIPT, str(writer), script, *args], cwd=request["root"],
+            [python, "-u", "-c", DEBUG_SCRIPT, str(writer), *args], cwd=cwd, env={**os.environ, **env},
             stdin=subprocess.DEVNULL, stdout=sys.stderr.fileno(), stderr=sys.stderr.fileno(), pass_fds=(writer,),
             start_new_session=True,
         )
     except OSError as error:
-        sys.stderr.write(f"JEditor: cannot start {sys.executable} ({error.strerror}).\n")
+        sys.stderr.write(f"JEditor: cannot start {python} ({error.strerror}).\n")
+        discard(scratch(request))
         return 2
     finally:
         os.close(writer)
@@ -636,6 +777,7 @@ def debug_session(request):
     finally:
         os.close(ready)
         stop_group(child)
+        discard(scratch(request))
     return child.returncode if child.returncode and child.returncode > 0 else 0
 
 
@@ -647,10 +789,14 @@ def main():
             return language_server(request)
         if action == "debug":
             return debug_session(request)
+        if action == "exec":
+            return execute(request)
         if action == "probe":
             response, data = probe(request), b""
         elif action == "install":
-            response, data = install(), b""
+            response, data = install(request), b""
+        elif action == "collect":
+            response, data = collect(request)
         else:
             response, data = dispatch(request)
     except Rejected as error:

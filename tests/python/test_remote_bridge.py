@@ -8,6 +8,8 @@ import os
 import runpy
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -15,11 +17,11 @@ import pytest
 HELPER = Path(__file__).resolve().parents[2] / "native/core/RemoteBridge.py"
 
 
-def invoke(root, action, path="", data=b"", **extra):
+def invoke(root, action, path="", data=b"", helper=HELPER, **extra):
     request = {"action": action, "root": str(root), "path": path, **extra}
     payload = base64.b64encode(json.dumps(request).encode()).decode()
     return subprocess.run(
-        [sys.executable, "-I", "-B", "-S", str(HELPER), payload],
+        [sys.executable, "-I", "-B", "-S", str(helper), payload],
         input=data,
         capture_output=True,
         timeout=10,
@@ -154,7 +156,9 @@ def test_probe_reports_python_debugpy_and_the_remote_folder(tmp_path):
     assert result.returncode == 0, result
     response = json.loads(result.stdout)
     assert response["version"] == sys.version.split()[0]
-    assert isinstance(response["debugpy"], bool)
+    assert all(isinstance(response[name], bool) for name in ("debugpy", "pytest", "coverage"))
+    # 問的是同一個直譯器，所以 pytest 一定在 / The same interpreter answers, so pytest is there.
+    assert response["pytest"] is True
     assert isinstance(response["model"], str)
     # Windows 的暫存路徑不是 POSIX 絕對路徑 / A Windows temporary path is not an absolute POSIX path.
     assert response["root"] is (os.name == "posix")
@@ -163,10 +167,142 @@ def test_probe_reports_python_debugpy_and_the_remote_folder(tmp_path):
 
 def test_install_uses_the_user_site_only_outside_virtual_environments():
     bridge = runpy.run_path(str(HELPER))
-    system = bridge["install_command"]("/usr/bin/python3", "/usr", "/usr")
+    system = bridge["install_command"]("/usr/bin/python3", False)
     assert system[:5] == ["/usr/bin/python3", "-m", "pip", "install", "--user"]
     assert system[-1] == "debugpy"
-    assert "--user" not in bridge["install_command"]("/srv/.venv/bin/python", "/srv/.venv", "/usr")
+    project = bridge["install_command"]("/srv/.venv/bin/python", True, "coverage")
+    assert "--user" not in project
+    assert project[-1] == "coverage"
+
+
+def test_install_accepts_only_the_packages_the_editor_offers(tmp_path):
+    result = invoke(tmp_path, "install", package="left-pad")
+    assert result.returncode == 1
+    assert json.loads(result.stdout)["error"] == "invalid"
+
+
+def test_project_environment_provides_python_unless_a_path_was_given(tmp_path, monkeypatch):
+    bridge = runpy.run_path(str(HELPER))
+    interpreter = bridge["interpreter"]
+    present = {"/srv/app/venv/bin/python"}
+    monkeypatch.setattr(os, "access", lambda path, mode: path in present)
+    assert interpreter({"root": "/srv/app", "venv": True}) == "/srv/app/venv/bin/python"
+    present.add("/srv/app/.venv/bin/python")
+    assert interpreter({"root": "/srv/app", "venv": True}) == "/srv/app/.venv/bin/python"
+    assert interpreter({"root": "/srv/app"}) == sys.executable
+    assert interpreter({"root": "/srv/other", "venv": True}) == sys.executable
+
+
+TOKEN = "0123456789abcdef" * 2
+
+
+def execute(root, spec, *, extra=b"", helper=HELPER, **request):
+    """和編輯器一樣，執行期間 stdin 一直開著 / Like the editor, keep stdin open for the whole run."""
+    body = json.dumps({"files": {}, "env": {}, "cwd": str(root), **spec}).encode()
+    fields = {"action": "exec", "root": str(root), "path": "", "size": len(body), **request}
+    payload = base64.b64encode(json.dumps(fields).encode()).decode()
+    command = [sys.executable, "-I", "-B", "-S", str(helper), payload]
+    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=output, stderr=errors) as process:
+            process.stdin.write(body + extra)
+            process.stdin.flush()
+            try:
+                process.wait(timeout=10)
+            finally:
+                process.kill()
+        output.seek(0)
+        errors.seek(0)
+        return subprocess.CompletedProcess(command, process.returncode, output.read(), errors.read())
+
+
+@pytest.fixture
+def bridge_copy(tmp_path):
+    """暫存資料夾改到測試自己的目錄 / A copy whose temporary folder lies in the test's own directory."""
+    folder = tmp_path / "scratch"
+    folder.mkdir()
+    prefix = folder.as_posix() + "/jeditor-"
+    copy = tmp_path / "RemoteBridge.py"
+    source = HELPER.read_text(encoding="utf-8")
+    assert source.count('SCRATCH = "/tmp/jeditor-"') == 1
+    copy.write_text(source.replace('SCRATCH = "/tmp/jeditor-"', f"SCRATCH = {prefix!r}"), encoding="utf-8")
+    return copy, Path(prefix + TOKEN)
+
+
+def test_exec_passes_arguments_environment_folder_input_and_exit_code(tmp_path):
+    code = (
+        "import json, os, sys; print(json.dumps([sys.argv[1:], os.environ['JE_VALUE'], os.getcwd(), input()]));"
+        "print('problem', file=sys.stderr); sys.exit(7)"
+    )
+    spec = {"args": ["-c", code, "two words", "$(date)"], "env": {"JE_VALUE": "值"}}
+    result = execute(tmp_path, spec, extra=b"typed\n")
+    assert result.returncode == 7, result
+    assert json.loads(result.stdout) == [["two words", "$(date)"], "值", str(tmp_path), "typed"]
+    assert result.stderr.split() == [b"problem"]
+
+
+def test_exec_explains_a_program_that_cannot_start(tmp_path):
+    result = execute(tmp_path, {"args": [], "program": "/missing/shell"})
+    assert result.returncode == 2
+    assert b"cannot start the program" in result.stderr
+    assert execute(tmp_path / "missing", {"args": ["-c", ""]}).returncode == 2
+    assert invoke(tmp_path, "exec", data=b"{}", size=9).returncode == 2
+
+
+def test_reports_travel_through_a_private_folder_that_collect_removes(tmp_path, bridge_copy):
+    helper, folder = bridge_copy
+    code = f"import pathlib; p = pathlib.Path({str(folder)!r}); (p / 'results.xml').write_bytes(b'<r/>' + (p / 'targets').read_bytes())"
+    files = {"targets": base64.b64encode(b"a\x00b").decode()}
+    result = execute(tmp_path, {"args": ["-c", code], "files": files}, token=TOKEN, helper=helper)
+    assert result.returncode == 0, result
+    assert folder.is_dir()
+    if os.name == "posix":
+        assert folder.stat().st_mode & 0o777 == 0o700
+    reply = invoke(tmp_path, "collect", token=TOKEN, skip=["targets"], helper=helper)
+    header, _, data = reply.stdout.partition(b"\n")
+    assert json.loads(header)["files"] == [
+        {"path": "results.xml", "size": 7, "sha256": hashlib.sha256(b"<r/>a\x00b").hexdigest()}
+    ]
+    assert data == b"<r/>a\x00b"
+    assert not folder.exists()
+    again = invoke(tmp_path, "collect", token=TOKEN, skip=[], helper=helper)
+    assert json.loads(again.stdout) == {"files": [], "jeditor": 1}
+
+
+def test_run_folder_names_and_files_are_checked(tmp_path, bridge_copy):
+    helper, folder = bridge_copy
+    for token in ("../x", "abc", TOKEN + "/..", TOKEN.upper()):
+        reply = json.loads(invoke(tmp_path, "collect", token=token, skip=[], helper=helper).stdout)
+        assert reply["error"] == "path", token
+    outside = {"../outside": base64.b64encode(b"x").decode()}
+    result = execute(tmp_path, {"args": ["-c", ""], "files": outside}, token=TOKEN, helper=helper)
+    assert result.returncode == 2
+    assert not folder.exists()
+    assert not (folder.parent / "outside").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups need POSIX")
+def test_exec_stops_the_whole_program_when_the_editor_leaves(tmp_path):
+    marker = tmp_path / "child.pid"
+    code = (
+        "import subprocess, sys, pathlib, time;"
+        "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']);"
+        f"pathlib.Path({str(marker)!r}).write_text(str(p.pid)); time.sleep(60)"
+    )
+    body = json.dumps({"files": {}, "env": {}, "cwd": str(tmp_path), "args": ["-c", code]}).encode()
+    request = {"action": "exec", "root": str(tmp_path), "path": "", "size": len(body)}
+    payload = base64.b64encode(json.dumps(request).encode()).decode()
+    process = subprocess.Popen([sys.executable, "-I", "-S", str(HELPER), payload], stdin=subprocess.PIPE)
+    process.stdin.write(body)
+    process.stdin.flush()
+    deadline = time.monotonic() + 10
+    while not (marker.exists() and marker.read_text()) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    process.stdin.close()
+    assert process.wait(timeout=10) != 0
+    with pytest.raises(ProcessLookupError):
+        for _ in range(100):
+            os.kill(int(marker.read_text()), 0)
+            time.sleep(0.05)
 
 
 def test_debug_wrapper_explains_a_missing_debugpy():

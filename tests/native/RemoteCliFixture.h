@@ -15,6 +15,7 @@
 #include <QThread>
 
 #include <cstdio>
+#include <optional>
 
 #ifdef Q_OS_WIN
 #include <fcntl.h>
@@ -50,6 +51,26 @@ public:
         qputenv("PATH", (directory_.path() + QDir::listSeparator() + qt).toLocal8Bit());
         qputenv("JEDITOR_REMOTE_LOG", log().toUtf8());
         return true;
+    }
+
+    /// 上傳到「遠端」的檔案內容（mode 為 store 時）/ What was uploaded to the "remote", in mode "store".
+    QByteArray uploaded(const QString& path) const {
+        QFile file(log() + QStringLiteral(".files/") + QString(path).replace(u'/', u'_'));
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    }
+
+    /// 每次遠端執行收到的內容，依序排列 / What each remote run received, in order.
+    QList<QJsonObject> runs() const {
+        QList<QJsonObject> all;
+        QFile file(log() + QStringLiteral(".runs"));
+        if (file.open(QIODevice::ReadOnly)) {
+            for (const QByteArray& line : file.readAll().split('\n')) {
+                if (!line.isEmpty()) {
+                    all.append(QJsonDocument::fromJson(line).object());
+                }
+            }
+        }
+        return all;
     }
 
     QString command(const QString& name) const { return directory_.filePath(cliName(name)); }
@@ -113,6 +134,8 @@ inline void boardReply(const QString& action, QJsonObject& response, const QByte
         response.insert("model", QStringLiteral("Raspberry Pi 4 Model B Rev 1.4\x07"));
         response.insert("machine", "aarch64");
         response.insert("debugpy", false);
+        response.insert("pytest", mode != "nopytest");
+        response.insert("coverage", false);
         response.insert("root", true);
     } else if (mode == "managed") {
         response.insert("error", "managed");
@@ -121,14 +144,126 @@ inline void boardReply(const QString& action, QJsonObject& response, const QByte
     }
 }
 
+inline void append(const QString& path, const QByteArray& data) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    if (file.open(QIODevice::Append)) {
+        file.write(data);
+    }
+}
+
+// 讀完接在請求後面的執行內容 / Read the run's content that follows the request.
+inline std::optional<QJsonObject> readSpec(QFile& input, qint64 size) {
+    if (!input.open(stdin, QIODevice::ReadOnly | QIODevice::Unbuffered)) {
+        return std::nullopt;
+    }
+    QByteArray body;
+    while (body.size() < size) {
+        const auto chunk = input.read(size - body.size());
+        if (chunk.isEmpty()) {
+            return std::nullopt;
+        }
+        body += chunk;
+    }
+    return QJsonDocument::fromJson(body).object();
+}
+
+// 執行設定的替身：記下收到的內容，照參數寫出 pytest 或 coverage 會寫的報告，等 collect 來取。
+// The stand-in for a configuration run: record what arrived and write the reports pytest or coverage would, for collect.
+inline int execute(const QJsonObject& request, QFile& output, const QByteArray& mode) {
+    const QString log = qEnvironmentVariable("JEDITOR_REMOTE_LOG");
+    QFile input;
+    const auto received = readSpec(input, request.value("size").toInteger());
+    if (!received) {
+        return 6;
+    }
+    auto spec = *received;
+    const QString root = request.value("root").toString();
+    const QString reports = log + QStringLiteral(".reports/") + request.value("token").toString() + u'/';
+    const auto arguments = spec.value("args").toVariant().toStringList();
+    if (arguments.contains(QStringLiteral("import coverage"))) {
+        return mode == "nocoverage" ? 1 : 0;
+    }
+    spec.insert("venv", request.value("venv"));
+    append(log + QStringLiteral(".runs"), QJsonDocument(spec).toJson(QJsonDocument::Compact) + '\n');
+    if (arguments.join(u' ').contains(QStringLiteral("--junitxml="))) {
+        append(reports + QStringLiteral("results.xml"),
+               "<testsuites><testsuite><testcase classname=\"src.test_app\" name=\"test_ok\" file=\"src/test_app.py\" line=\"1\"/>"
+               "<testcase classname=\"src.test_app\" name=\"test_bad\" file=\"src/test_app.py\" line=\"3\"><failure message=\"no\">"
+               "src/test_app.py:4: AssertionError</failure></testcase></testsuite></testsuites>");
+        append(reports + QStringLiteral("results.xml.root"), root.toUtf8());
+    } else if (arguments.contains(QStringLiteral("run")) && arguments.contains(QStringLiteral("coverage"))) {
+        append(reports + QStringLiteral(".coverage"), "data");
+    } else if (arguments.contains(QStringLiteral("json")) && spec.value("files").toObject().contains(".coverage")) {
+        append(reports + QStringLiteral("coverage.json"),
+               "{\"files\":{\"src/app.py\":{\"executed_lines\":[1],\"missing_lines\":[2],\"summary\":{\"num_statements\":2,"
+               "\"covered_lines\":1}},\"" + root.toUtf8() + "/module.py\":{\"executed_lines\":[1],\"summary\":"
+               "{\"num_statements\":1,\"covered_lines\":1}}}}");
+    }
+    output.write("running remotely\n  File \"" + root.toUtf8() + "/src/app.py\", line 1\n");
+    output.flush();
+    if (mode == "wait") {
+        QThread::sleep(30);
+    }
+    if (mode == "echo") {
+        output.write("read " + input.readLine());
+    }
+    return mode == "exit7" ? 7 : 0;
+}
+
+inline QByteArray collectReply(const QJsonObject& request, QJsonObject& response, const QByteArray& mode) {
+    const QDir folder(qEnvironmentVariable("JEDITOR_REMOTE_LOG") + QStringLiteral(".reports/") + request.value("token").toString());
+    QJsonArray entries;
+    QByteArray data;
+    for (const QFileInfo& info : folder.entryInfoList(QDir::Files | QDir::Hidden)) {
+        QFile file(info.filePath());
+        if (!file.open(QIODevice::ReadOnly)) {
+            continue;
+        }
+        const auto bytes = file.readAll();
+        const auto hash = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex();
+        entries.append(QJsonObject{{"path", mode == "escape" ? "../" + info.fileName() : info.fileName()}, {"size", bytes.size()},
+                                   {"sha256", mode == "corrupt" ? QStringLiteral("bad") : QString::fromLatin1(hash)}});
+        data += bytes;
+    }
+    response.insert("files", entries);
+    return data;
+}
+
+// 上傳的回覆；store 模式接受任何內容並記下來 / The reply to an upload; mode "store" accepts and records any content.
+inline std::optional<QByteArray> uploadedBytes(const QJsonObject& request, const QByteArray& mode) {
+    QFile input;
+    if (!input.open(stdin, QIODevice::ReadOnly)) {
+        return std::nullopt;
+    }
+    const auto bytes = input.readAll();
+    if (mode != "store" && bytes != content()) {
+        return std::nullopt;
+    }
+    const QString path = qEnvironmentVariable("JEDITOR_REMOTE_LOG") + QStringLiteral(".files/")
+                         + request.value("path").toString().replace(u'/', u'_');
+    QFile::remove(path);
+    append(path, bytes);
+    return bytes;
+}
+
 inline int respond(const QJsonObject& request, QFile& output, const QByteArray& mode) {
     QJsonObject response{{"jeditor", 1}};
     const auto action = request.value("action").toString();
     QByteArray data;
     if (action == "debug") {
+        if (request.contains("size")) {
+            QFile input;
+            const auto spec = readSpec(input, request.value("size").toInteger());
+            append(qEnvironmentVariable("JEDITOR_REMOTE_LOG") + QStringLiteral(".runs"),
+                   QJsonDocument(spec.value_or(QJsonObject())).toJson(QJsonDocument::Compact) + '\n');
+        }
         // 遠端沒有 debugpy 時，轉接程式只在 stderr 說明並結束 / Without debugpy the helper only explains on stderr.
         std::fputs("No module named debugpy for /usr/bin/python3\n", stderr);
         return 3;
+    }
+    if (action == "exec") {
+        return execute(request, output, mode);
     }
     if (action == "run") {
         output.write("remote script is running\n");
@@ -154,15 +289,18 @@ inline int respond(const QJsonObject& request, QFile& output, const QByteArray& 
         response.insert("version", "3.12.0");
     } else if (action == "fetch") {
         data = fetchReply(response, mode);
+    } else if (action == "collect") {
+        data = collectReply(request, response, mode);
     } else if (action == "probe" || action == "install") {
         boardReply(action, response, mode);
     } else if (action == "download" || action == "upload") {
         auto bytes = content();
         if (action == "upload") {
-            QFile input;
-            if (!input.open(stdin, QIODevice::ReadOnly) || input.readAll() != bytes) {
+            const auto received = uploadedBytes(request, mode);
+            if (!received || mode == "refuse") {
                 return 6;
             }
+            bytes = *received;
         } else {
             data = bytes;
         }

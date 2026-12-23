@@ -44,8 +44,8 @@ each. Hidden files and links are skipped.
 
 ## Remote Development
 
-The editor keeps a mirror of the remote project on your computer, and the Python language server runs on the host. So
-completion and errors match the packages installed there.
+The editor keeps a mirror of the remote project on your computer. The Python language server, your programs and your tests
+run on the host, so everything uses the packages installed there.
 
 ### Open a project
 
@@ -62,10 +62,24 @@ anything beyond 5,000 files.
 - **Tools › Remote Development › Synchronize from Remote** downloads what changed on the host. Files that you also changed
   are never overwritten; the editor lists them so that you can decide.
 - **Tools › Remote Development › Open Remote Terminal** opens a shell in the remote folder.
-- **Tools › Remote Hosts** runs scripts on the host, and **Debug** debugs them there.
 - For completion, install a language server on the host, for example `pip install basedpyright` in the project's `.venv`.
+
+### Run, test and debug
+
+**Run**, **Debug**, **Run with Coverage** and the **Tests** window work as they do in a local project, but on the host:
+
+- Your unsaved files are saved, and files that the host does not have yet are uploaded first. If that fails, nothing
+  starts. When **Automatic Upload on Save** is off, the host runs the copies it already has.
+- If the project's Python command is a plain name such as `python3` and the remote folder has a `.venv` or `venv`, that
+  environment is used.
+- A Python path from your own computer in a run configuration is ignored. A path on the host, such as
+  `/opt/py312/bin/python`, is used.
+- When pytest, coverage or debugpy is missing, the editor offers to install it on the host.
+- Paths in the output, test results and coverage open your local files.
+- Django, Flask and FastAPI servers are reachable at the same port on your computer while they run (SSH hosts only).
 
 ### Limits
 
-Programs that you start with **Run** use the local mirror. Coverage and the **Tests** window are local too. Docker containers
-work with Remote Hosts and Deployment, but not with Remote Development.
+- **Profile** and the plot window run on your computer.
+- Deleting a file here does not delete it on the host.
+- Remote Development needs an SSH host. Docker containers work with Remote Hosts and Deployment.

@@ -9,6 +9,7 @@
 #include "ui/Icons.h"
 #include "ui/InlineDebugValuesController.h"
 #include "ui/MainWindow.h"
+#include "ui/RemoteInstall.h"
 #include "ui/UiMetrics.h"
 
 #include <QAction>
@@ -120,22 +121,7 @@ void offerRemoteDebugpy(QWidget* parent, const RemoteHost& host, const std::func
     if (answer != QMessageBox::Yes) {
         return;
     }
-    auto* watcher = new QFutureWatcher<RemoteResult>(parent);
-    BackgroundTasks::instance().watch(watcher, MainWindow::tr("Installing debugpy on %1…").arg(host.address),
-                                      [watcher] { watcher->cancel(); });
-    QObject::connect(watcher, &QFutureWatcherBase::finished, parent, [parent, watcher, retry] {
-        watcher->deleteLater();
-        if (watcher->isCanceled() || watcher->future().resultCount() == 0) {
-            return;
-        }
-        const QString error = watcher->result().error;
-        if (!error.isEmpty()) {
-            QMessageBox::warning(parent, MainWindow::tr("Debug"), error);
-            return;
-        }
-        retry();
-    });
-    watcher->setFuture(startRemoteRequest({host, RemoteRequest::Action::Install, {}}));
+    installRemotePackage(parent, MainWindow::tr("Debug"), host, QStringLiteral("debugpy"), retry);
 }
 
 }  // namespace
@@ -259,7 +245,7 @@ void MainWindow::debugCurrentFile() {
     // 遠端開發的專案在遠端主機上除錯 / A remote development project is debugged on its remote host.
     if (const std::optional<RemoteHost> host = node ? std::optional<RemoteHost>() : remoteProjectHost();
         host && !host->relativeFile(editor->filePath()).isEmpty()) {
-        startDebugging(remoteLaunch(*host, editor->filePath(), {}));
+        debugConfig(configForFile(editor->filePath()));
         return;
     }
     DebugLaunch launch;

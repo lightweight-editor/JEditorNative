@@ -197,6 +197,17 @@ between the mirror and the remote folder, leaving document text alone; `LspManag
 for remote projects. The embedded bridge is zlib-compressed to stay inside the Windows command-line
 limit. Open Remote Terminal runs an interactive `ssh -t`, which is also where a new host key is accepted.
 
+**Runs in a remote project.** A `RunCommand` may carry a `RemoteHost`; everything above it (configurations, Tests,
+coverage, debugging) builds the same command as for a local project. `MainWindow::prepareCommand` first uploads what the
+host lacks (`planRemoteRun`: files that differ from both the last synchronisation and the last upload), then
+`prepareRemote` builds the command with the host's Python and no variables of this computer. `core/RemoteRun` translates
+it: project paths become remote ones and the run's temporary folder becomes `/tmp/jeditor-<token>`. The bridge's `exec`
+action reads arguments, environment and files from stdin, never from the command line, starts the program in its own
+session and forwards the rest of stdin; end of file on stdin means the editor is gone, and it stops the whole process group.
+`ConsoleProcess` then fetches reports with `collect`, which also deletes the folder. `localOutputPath` maps paths in
+output, JUnit and coverage reports back. Debugging sends the same specification to `debug`; `clientOS` tells debugpy to
+compare Windows paths. Web servers get an `ssh -L` for their port on 127.0.0.1. Profiling and plots stay local.
+
 **MCP server.** Tools › MCP Server starts `JEditorMcp.exe`, a helper that links QtNetwork. It
 listens on 127.0.0.1, answers MCP Streamable HTTP (JSON responses, protocol 2024-11-05 to 2025-11-25),
 requires a bearer token made per session and kept in memory, rejects non-local Origins and accepts only
@@ -234,8 +245,8 @@ the settings-transfer allowlist, so an imported or synced file cannot choose the
 
 **Embedded boards and Linux.** Raspberry Pi work reuses the SSH remote layer: `raspberryPiProfile()` fills a
 profile (`pi@raspberrypi.local`, `python3`, `/home/<user>/<project>`); the bridge's `probe` action reports board
-model, architecture, Python and debugpy; `install` runs pip (`--user` outside a venv) and recognises externally
-managed Pythons. Remote debugging needs no tunnel or local port: the bridge's `debug` action starts the program under
+model, architecture, Python, debugpy, pytest and coverage; `install` runs pip for one of those three packages (`--user`
+outside a venv) and recognises externally managed Pythons. Remote debugging needs no tunnel or local port: the bridge's `debug` action starts the program under
 `debugpy.listen(("127.0.0.1", 0))` and relays its stdin/stdout to debugpy's adapter, so `DapClient` speaks DAP
 through one ssh (or `docker exec -i`) process with `pathMappings` to the remote folder; closing ssh kills the remote
 process group. MicroPython boards go through `<project python> -m mpremote` (no QtSerialPort): `core/MicroPython`
@@ -586,7 +597,7 @@ UTF-16 units enter the large document path and are applied in slices with one un
 Python helper in the remote directory. The helper takes a structured request on stdin and uses
 descriptor-relative file operations on POSIX. Jobs check both the selected root and the active
 buffer before copying. The UI requests confirmation before transfers and execution. Each job
-owns its CLI process. Cancelling a job stops that process, but the remote script may continue.
+owns its CLI process. Cancelling a script started from this window stops that process, but the remote script may continue.
 
 **Tool output.** Opening the scratch picker schedules a file scan. The picker retains the 10,000 most
 recent entries and formats only visible rows. A new scratch reserves its empty filename with exclusive

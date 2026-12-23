@@ -11,6 +11,7 @@
 #include "core/RemoteMirror.h"
 #include "core/Settings.h"
 #include "core/WorkerPools.h"
+#include "ui/DeploymentQueue.h"
 #include "ui/LspManager.h"
 #include "ui/TerminalPanel.h"
 
@@ -45,10 +46,6 @@ constexpr char kLastKey[] = "remoteDevelopment/last";
 
 QString remoteFolder() {
     return QDir::cleanPath(QDir(configDirectory()).filePath(QStringLiteral("remote")));
-}
-
-QString manifestFor(const QString& mirror) {
-    return QFileInfo(mirror).absolutePath() + QStringLiteral("/manifest.json");
 }
 
 // 每個主機與資料夾各有一個鏡像目錄，名稱取遠端資料夾的最後一段
@@ -171,9 +168,10 @@ void MainWindow::synchronizeMirror(const RemoteHost& host, std::function<void()>
     const auto cancel = std::make_shared<std::atomic_bool>(false);
     auto* watcher = new QFutureWatcher<MirrorOutcome>(this);
     BackgroundTasks::instance().watch(watcher, tr("Synchronizing %1…").arg(host.address), [cancel] { cancel->store(true); });
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel, then = std::move(then)] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel, host, then = std::move(then)] {
         watcher->deleteLater();
         const MirrorOutcome outcome = watcher->result();
+        DeploymentQueue::forget(host, outcome.downloaded);
         if (cancel->load()) {
             return;
         }
@@ -189,7 +187,7 @@ void MainWindow::synchronizeMirror(const RemoteHost& host, std::function<void()>
             then();
         }
     });
-    watcher->setFuture(QtConcurrent::run([host, cancel] { return syncRemoteMirror(host, manifestFor(host.project), *cancel); }));
+    watcher->setFuture(QtConcurrent::run([host, cancel] { return syncRemoteMirror(host, mirrorManifestPath(host.project), *cancel); }));
 }
 
 void MainWindow::reportMirrorOutcome(const MirrorOutcome& outcome) {

@@ -1,11 +1,13 @@
 #include "core/ConsoleProcess.h"
 
 #include "core/ProcessTree.h"
+#include "core/RemoteRun.h"
 
 #include <QApplicationStatic>
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFutureWatcher>
 #include <QMutex>
 #include <QProcess>
 #include <QStringDecoder>
@@ -16,6 +18,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <functional>
 #include <optional>
 #include <utility>
 
@@ -76,7 +79,56 @@ public:
     ConsoleWorker(std::shared_ptr<ConsoleQueue> queue, ConsoleDirectory directory)
         : queue_(std::move(queue)), directory_(std::move(directory)), process_(new QProcess(this)) {}
 
+    // 在遠端執行的先換成 SSH 或容器的指令：找用戶端與讀檔案在工作執行緒做，I/O 執行緒由所有主控台共用，不能等。
+    // A remote run first becomes an SSH or container command. Finding the client and reading files happen on a worker:
+    // all consoles share this I/O thread, so it must not wait.
     void launch(const RunCommand& command) {
+        if (!command.remote) {
+            start(command);
+            return;
+        }
+        remote_ = remoteRunRequest(command, directory_ ? directory_->path() : QString());
+        request(*remote_, [this](const RemoteResult& result) {
+            if (stopped_ || !result.error.isEmpty()) {
+                finish({-1, true, stopped_ ? QString() : result.error});
+            } else {
+                start(result.command);
+            }
+        });
+    }
+
+    void write(const QByteArray& bytes) {
+        if (process_->state() != QProcess::NotRunning) {
+            process_->write(bytes);
+        } else if (request_ && !clock_.isValid()) {
+            // 連線還在準備時先打的字 / Typed while the connection is still being prepared.
+            earlyInput_.append(bytes);
+        }
+    }
+
+    void stop() {
+        stopped_ = true;
+        if (process_->state() != QProcess::NotRunning) {
+            tree_.kill(*process_);
+        } else if (request_) {
+            request_->cancel();
+        }
+    }
+
+    void shutdown() {
+        process_->disconnect(this);
+        if (process_->state() != QProcess::NotRunning) {
+            tree_.kill(*process_);
+            process_->waitForFinished(500);
+        }
+        deleteLater();
+    }
+
+signals:
+    void ready();
+
+private:
+    void start(const RunCommand& command) {
         QProcessEnvironment environment = command.environment;
         environment.insert("PYTHONUNBUFFERED", "1");
         environment.insert("PYTHONIOENCODING", "utf-8");
@@ -102,7 +154,12 @@ public:
             const auto elapsed = clock_.nsecsElapsed();
             read(false);
             read(true);
-            finish({code, status == QProcess::CrashExit, {}}, elapsed);
+            const Exit exit{code, status == QProcess::CrashExit, {}};
+            if (exit.crashed || stopped_ || !remote_ || remote_->program.directory.isEmpty()) {
+                finish(exit, elapsed);
+            } else {
+                collect(exit, elapsed);
+            }
         });
         connect(process_, &QProcess::started, this, [this] {
             tree_.attach(*process_);
@@ -113,34 +170,34 @@ public:
         ProcessTree::prepare(*process_);
         clock_.start();
         process_->start();
-    }
-
-    void write(const QByteArray& bytes) {
-        if (process_->state() != QProcess::NotRunning) {
-            process_->write(bytes);
+        const QByteArray input = command.input + std::exchange(earlyInput_, {});
+        if (!input.isEmpty()) {
+            process_->write(input);
         }
     }
 
-    void stop() {
-        stopped_ = true;
-        if (process_->state() != QProcess::NotRunning) {
-            tree_.kill(*process_);
-        }
+    void request(RemoteRequest request, std::function<void(const RemoteResult&)> done) {
+        request_ = new QFutureWatcher<RemoteResult>(this);
+        connect(request_, &QFutureWatcherBase::finished, this, [this, done = std::move(done)] {
+            auto* watcher = std::exchange(request_, nullptr);
+            watcher->deleteLater();
+            done(watcher->future().resultCount() > 0 ? watcher->result() : RemoteResult{});
+        });
+        request_->setFuture(startRemoteRequest(std::move(request)));
     }
 
-    void shutdown() {
-        process_->disconnect(this);
-        if (process_->state() != QProcess::NotRunning) {
-            tree_.kill(*process_);
-            process_->waitForFinished(500);
-        }
-        deleteLater();
+    // 程式結束後把報告取回本機的暫存資料夾，讀報告的人不必知道是遠端跑的。
+    // After the program ends, bring its reports into the local temporary folder, so whoever reads them need not know
+    // that the run was remote.
+    void collect(const Exit& exit, qint64 elapsed) {
+        request(remoteCollectRequest(*remote_), [this, exit, elapsed](const RemoteResult& result) {
+            if (!result.error.isEmpty()) {
+                enqueue({result.error + u'\n', {}, true, false});
+            }
+            finish(exit, elapsed);
+        });
     }
 
-signals:
-    void ready();
-
-private:
     void finish(Exit exit, qint64 elapsed = -1) {
         QMutexLocker lock(&queue_->lock);
         queue_->elapsed = elapsed;
@@ -220,6 +277,9 @@ private:
     Stream stderr_;
     bool carriageReturn_ = false;
     bool stopped_ = false;
+    std::optional<RemoteRequest> remote_;
+    QFutureWatcher<RemoteResult>* request_ = nullptr;
+    QByteArray earlyInput_;
 };
 
 }  // namespace

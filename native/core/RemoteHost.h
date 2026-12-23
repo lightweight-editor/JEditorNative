@@ -33,6 +33,9 @@ struct RemoteHost {
 };
 
 bool remoteRelativePathAllowed(const QString& path);
+/// 遠端的程式：只接受簡單的指令名稱或 POSIX 絕對路徑 / A program on the host: a plain command name or an absolute
+/// POSIX path only.
+bool remoteProgramAllowed(const QString& program);
 QList<RemoteHost> remoteHosts(const QString& project);
 void saveRemoteHosts(const QString& project, const QList<RemoteHost>& hosts);
 

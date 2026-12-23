@@ -33,6 +33,18 @@ QHash<QString, QString> DeploymentQueue::record(const RemoteHost& host) {
     return readDeploymentRecord(openSettings()->value(recordKey(host)).toByteArray());
 }
 
+void DeploymentQueue::forget(const RemoteHost& host, const QStringList& files) {
+    auto settings = openSettings();
+    auto stored = readDeploymentRecord(settings->value(recordKey(host)).toByteArray());
+    const auto before = stored.size();
+    for (const QString& file : files) {
+        stored.remove(file);
+    }
+    if (stored.size() != before) {
+        settings->setValue(recordKey(host), writeDeploymentRecord(stored));
+    }
+}
+
 void DeploymentQueue::remember(const Item& item) {
     auto settings = openSettings();
     auto stored = readDeploymentRecord(settings->value(recordKey(item.host)).toByteArray());
@@ -42,9 +54,13 @@ void DeploymentQueue::remember(const Item& item) {
 
 void DeploymentQueue::upload(const RemoteHost& host, const DeploymentPlan& plan) {
     for (const QString& file : plan.files) {
-        queue_.append({host, file, plan.stamps.value(file)});
+        // 存檔與執行可能同時要求上傳同一份內容 / Saving and running may both ask for the same content.
+        const Item item{host, file, plan.stamps.value(file)};
+        if (uploading_ != item && !queue_.contains(item)) {
+            queue_.append(item);
+            ++total_;
+        }
     }
-    total_ += static_cast<int>(plan.files.size());
     if (!task_ && !queue_.isEmpty()) {
         done_ = 0;
         failed_ = 0;
@@ -60,6 +76,7 @@ void DeploymentQueue::cancel() {
     queue_.clear();
     if (current_) {
         std::exchange(current_, nullptr)->cancel();
+        uploading_.reset();
     }
     if (task_) {
         BackgroundTasks::instance().finish(std::exchange(task_, 0));
@@ -78,6 +95,7 @@ void DeploymentQueue::next() {
         return;
     }
     const Item item = queue_.takeFirst();
+    uploading_ = item;
     BackgroundTasks::instance().update(task_, done_, total_);
     auto* watcher = new QFutureWatcher<RemoteResult>(this);
     current_ = watcher;
@@ -87,6 +105,7 @@ void DeploymentQueue::next() {
             return;
         }
         current_ = nullptr;
+        uploading_.reset();
         ++done_;
         const RemoteResult result = watcher->isCanceled() ? RemoteResult{} : watcher->result();
         if (watcher->isCanceled() || !result.error.isEmpty()) {

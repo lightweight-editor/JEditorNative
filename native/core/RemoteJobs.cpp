@@ -58,6 +58,9 @@ constexpr int kMaxClientJobs = 2;
 // Installing debugpy with pip on a Raspberry Pi may build or download slowly, so allow plenty of time (the remote pip
 // gives up by itself after 9 minutes).
 constexpr int kInstallTimeoutMs = 10 * 60 * 1000;
+// 報告可能有數十 MB（coverage 的資料檔），慢速連線要給久一點 / Reports, coverage data above all, may take tens of MB
+// over a slow link.
+constexpr int kCollectTimeoutMs = 3 * 60 * 1000;
 constexpr qsizetype kMaxModelChars = 200;
 constexpr qsizetype kMaxDetailChars = 4000;
 
@@ -119,6 +122,41 @@ std::optional<QByteArray> localRevision(const QString& path) {
     return std::nullopt;
 }
 
+bool preparesProgram(Action action) {
+    return action == Action::Exec || action == Action::DebugExec;
+}
+
+// 執行設定的內容經由 stdin 送出：環境變數可能有密碼，不能出現在兩邊的命令列。
+// A configuration travels over stdin: its environment may hold passwords, which must not show in either command line.
+QString prepareProgram(const RemoteProgram& program, LocalFile& local) {
+    static const QRegularExpression token(QStringLiteral(R"(\A[0-9a-f]{32}\z)"));
+    if ((!program.program.isEmpty() && !remoteProgramAllowed(program.program))
+        || (program.token.isEmpty() ? !program.files.isEmpty() : !token.match(program.token).hasMatch())) {
+        return tr("Check the remote interpreter settings for this project.");
+    }
+    QJsonObject files;
+    qint64 total = 0;
+    for (const QString& path : program.files) {
+        QFile file(path);
+        total += file.size();
+        if (total > RemoteRequest::kMaxReportBytes || !file.open(QIODevice::ReadOnly)) {
+            return tr("The files this run needs could not be read or are too large to send.");
+        }
+        files.insert(QFileInfo(path).fileName(), QString::fromLatin1(file.readAll().toBase64()));
+    }
+    QJsonObject environment;
+    for (auto it = program.environment.cbegin(); it != program.environment.cend(); ++it) {
+        environment.insert(it.key(), it.value());
+    }
+    QJsonObject spec{{"args", QJsonArray::fromStringList(program.arguments)}, {"cwd", program.workingDirectory},
+                     {"env", environment}, {"files", files}};
+    if (!program.program.isEmpty()) {
+        spec.insert("program", program.program);
+    }
+    local.upload = QJsonDocument(spec).toJson(QJsonDocument::Compact);
+    return {};
+}
+
 QString prepare(const RemoteRequest& request, LocalFile& local) {
     const auto& host = request.host;
     const QFileInfo project(host.project);
@@ -128,8 +166,12 @@ QString prepare(const RemoteRequest& request, LocalFile& local) {
     if (request.action == Action::List) {
         return request.path.isEmpty() || remoteRelativePathAllowed(request.path) ? QString() : badMapping();
     }
-    if (request.action == Action::Tree || request.action == Action::Probe || request.action == Action::Install) {
+    if (request.action == Action::Tree || request.action == Action::Probe || request.action == Action::Install
+        || request.action == Action::Collect) {
         return request.path.isEmpty() ? QString() : badMapping();
+    }
+    if (preparesProgram(request.action)) {
+        return prepareProgram(request.program, local);
     }
     if (request.action == Action::Fetch) {
         if (!request.path.isEmpty() || request.paths.isEmpty() || request.paths.size() > RemoteRequest::kMaxFetchFiles
@@ -178,7 +220,24 @@ QString findClient(const RemoteHost& host, const QProcessEnvironment& env) {
 
 QByteArray payload(const RemoteRequest& request, const QByteArray& upload) {
     QJsonObject json{{"root", request.host.root}, {"path", request.path}};
+    // 只給名稱（例如 python3）時，遠端專案的 .venv 優先，和語言伺服器一樣；完整路徑照用。
+    // With a bare name such as python3 the remote project's .venv comes first, as for the language server; a full path
+    // is used as it is.
+    if (!request.host.python.contains(u'/')) {
+        json.insert("venv", true);
+    }
     switch (request.action) {
+    case Action::Exec:
+    case Action::DebugExec:
+        json.insert("action", request.action == Action::Exec ? QStringLiteral("exec") : QStringLiteral("debug"));
+        json.insert("size", upload.size());
+        json.insert("token", request.program.token);
+        break;
+    case Action::Collect:
+        json.insert("action", "collect");
+        json.insert("token", request.program.token);
+        json.insert("skip", QJsonArray::fromStringList(request.program.files));
+        break;
     case Action::Run:
     case Action::Debug:
         json.insert("action", request.action == Action::Run ? QStringLiteral("run") : QStringLiteral("debug"));
@@ -189,6 +248,7 @@ QByteArray payload(const RemoteRequest& request, const QByteArray& upload) {
         break;
     case Action::Install:
         json.insert("action", "install");
+        json.insert("package", request.package);
         break;
     case Action::List:
         json.insert("action", "list");
@@ -217,6 +277,16 @@ QByteArray payload(const RemoteRequest& request, const QByteArray& upload) {
     return QJsonDocument(json).toJson(QJsonDocument::Compact).toBase64();
 }
 
+// 固定的設定檔與轉送都關掉；只有執行網頁框架時，把遠端的一個埠接到本機的同一個埠，而且只聽本機。
+// Configuration files and forwardings are off. Only a web framework run forwards one remote port to the same local
+// one, listening on this computer alone.
+QStringList sshForwarding(int port) {
+    if (port <= 0) {
+        return {QStringLiteral("-o"), QStringLiteral("ClearAllForwardings=yes")};
+    }
+    return {QStringLiteral("-L"), QStringLiteral("127.0.0.1:%1:127.0.0.1:%1").arg(port)};
+}
+
 QString buildCommand(const RemoteRequest& request, const LocalFile& local, RunCommand& command) {
     static const QString script = remoteScript();
     const auto& host = request.host;
@@ -235,11 +305,13 @@ QString buildCommand(const RemoteRequest& request, const LocalFile& local, RunCo
         environment.insert("SSH_ASKPASS_REQUIRE", "never");
         // SSH 會把命令重新組成文字。固定程式用單引號，參數只含 Base64，檔案內容只走 stdin。
         // SSH rejoins the command as text. Quote the fixed code, encode parameters, and use stdin for file contents.
-        command.arguments = {"-T", "-F", "none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o",
-                             "UpdateHostKeys=no", "-o", "ClearAllForwardings=yes", "-o", "ForwardAgent=no", "-o",
-                             "PermitLocalCommand=no", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o",
-                             "ServerAliveCountMax=3", "-p", QString::number(host.port), "--", host.address, host.python,
-                             "-I", "-S", "-c", u'\'' + script + u'\'', encoded};
+        command.arguments = QStringList{"-T", "-F", "none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o",
+                                        "UpdateHostKeys=no"}
+                            + sshForwarding(request.program.forwardedPort)
+                            + QStringList{"-o", "ForwardAgent=no", "-o", "PermitLocalCommand=no", "-o", "ConnectTimeout=10",
+                                          "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-p",
+                                          QString::number(host.port), "--", host.address, host.python, "-I", "-S", "-c",
+                                          u'\'' + script + u'\'', encoded};
     } else {
         // Docker 與 Podman 的遠端連線變數都清掉，只碰本機的容器 / Clear both engines' remote-connection variables so only
         // local containers are reached.
@@ -298,7 +370,7 @@ Reply exchange(const RunCommand& command, const QByteArray& input, qsizetype max
     return reply;
 }
 
-QString errorFromBridge(const QString& code) {
+QString errorFromBridge(const QString& code, const QString& package = {}) {
     if (code == "platform") {
         return tr("Use POSIX Python 3 with dir_fd and O_NOFOLLOW.");
     }
@@ -312,14 +384,15 @@ QString errorFromBridge(const QString& code) {
         return tr("Check the remote directory, file and permissions.");
     }
     if (code == "managed") {
-        return tr("This Python is managed by the system, so pip may not install into it. On Raspberry Pi OS run "
-                  "\"sudo apt install python3-debugpy\" on the host, then debug again.");
+        return tr("This Python is managed by the system, so pip may not install into it. Create a .venv in the remote "
+                  "project folder, or on Raspberry Pi OS run \"sudo apt install python3-%1\" on the host, then try again.")
+            .arg(package);
     }
     if (code == "pip") {
-        return tr("The remote Python has no pip. On Raspberry Pi OS run \"sudo apt install python3-debugpy\" on the host.");
+        return tr("The remote Python has no pip. On Raspberry Pi OS run \"sudo apt install python3-%1\" on the host.").arg(package);
     }
     if (code == "install") {
-        return tr("pip could not install debugpy on the remote host.");
+        return tr("pip could not install %1 on the remote host.").arg(package);
     }
     return badMapping();
 }
@@ -349,12 +422,13 @@ QString probeListing(const QJsonObject& json, RemoteResult& result) {
     result.boardModel = printable(json.value("model").toString(), kMaxModelChars);
     result.machine = printable(json.value("machine").toString(), kMaxModelChars);
     result.debugpy = json.value("debugpy").toBool();
+    result.pytest = json.value("pytest").toBool();
     result.rootExists = json.value("root").toBool();
     return {};
 }
 
-QString bridgeError(const QJsonObject& json) {
-    auto message = errorFromBridge(json.value("error").toString());
+QString bridgeError(const QJsonObject& json, const QString& package) {
+    auto message = errorFromBridge(json.value("error").toString(), package);
     const auto detail = printable(json.value("detail").toString(), kMaxDetailChars, true);
     return detail.isEmpty() ? message : message + QStringLiteral("\n\n") + detail;
 }
@@ -438,6 +512,32 @@ QString fetched(const RemoteRequest& request, const QJsonObject& json, const QBy
     return offset == data.size() ? QString() : invalidReply();
 }
 
+// 把一次執行的報告寫進本機的暫存資料夾。名稱由遠端給，只接受不含路徑的簡單檔名。
+// Write a run's reports into the local temporary folder. The host names them, so only plain names without a path pass.
+QString collected(const RemoteRequest& request, const QJsonObject& json, const QByteArray& data) {
+    static const QRegularExpression plain(QStringLiteral(R"(\A[A-Za-z0-9._-]*[A-Za-z0-9_-]\z)"));
+    const QDir folder(request.program.directory);
+    qsizetype offset = 0;
+    for (const auto& value : json.value("files").toArray()) {
+        const auto obj = value.toObject();
+        const auto name = obj.value("path").toString();
+        const auto size = obj.value("size").toInteger(-1);
+        if (!plain.match(name).hasMatch() || size < 0 || offset + size > data.size()) {
+            return invalidReply();
+        }
+        const auto bytes = data.mid(offset, size);
+        offset += size;
+        if (obj.value("sha256").toString().toLatin1() != digest(bytes)) {
+            return tr("The transferred file failed its size or checksum check.");
+        }
+        QSaveFile file(folder.filePath(name));
+        if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+            return tr("Cannot save the downloaded file.");
+        }
+    }
+    return json.value("files").isArray() && offset == data.size() ? QString() : invalidReply();
+}
+
 QString commitDownload(const RemoteRequest& request, const LocalFile& local, const QByteArray& data, Promise& promise) {
     // 多個視窗可能同時下載到同一個檔案。最後一次比對到 commit 之間不能交錯。
     // Two windows may download the same path. Serialize the final revision check and commit.
@@ -472,9 +572,10 @@ QString parseReply(const RemoteRequest& request, const LocalFile& local, const R
         return invalidReply();
     }
     if (json.contains("error")) {
-        return bridgeError(json);
+        return bridgeError(json, request.package);
     }
-    const bool carriesData = request.action == Action::Download || request.action == Action::Fetch;
+    const bool carriesData = request.action == Action::Download || request.action == Action::Fetch
+                             || request.action == Action::Collect;
     if (reply.code != 0 || (!carriesData && reply.bytes.size() != split + 1)) {
         return clientError(request.host, program);
     }
@@ -493,6 +594,9 @@ QString parseReply(const RemoteRequest& request, const LocalFile& local, const R
     if (request.action == Action::Fetch) {
         return fetched(request, json, reply.bytes.mid(split + 1), result);
     }
+    if (request.action == Action::Collect) {
+        return collected(request, json, reply.bytes.mid(split + 1));
+    }
     const bool upload = request.action == Action::Upload;
     const auto bytes = upload ? local.upload : reply.bytes.mid(split + 1);
     if (bytes.size() > RemoteRequest::kMaxBytes || json.value("size").toInteger(-1) != bytes.size()
@@ -508,6 +612,16 @@ QString parseReply(const RemoteRequest& request, const LocalFile& local, const R
     return {};
 }
 
+qsizetype replyLimit(Action action) {
+    return action == Action::Collect ? RemoteRequest::kMaxReportBytes
+           : action == Action::Fetch ? RemoteRequest::kMaxFetchBytes
+                                     : RemoteRequest::kMaxBytes;
+}
+
+int replyTimeout(Action action) {
+    return action == Action::Install ? kInstallTimeoutMs : action == Action::Collect ? kCollectTimeoutMs : kClientTimeoutMs;
+}
+
 RemoteResult execute(const RemoteRequest& request, Promise& promise) {
     RemoteResult result;
     LocalFile local;
@@ -520,13 +634,12 @@ RemoteResult execute(const RemoteRequest& request, Promise& promise) {
     if (!result.error.isEmpty() || promise.isCanceled()) {
         return result;
     }
-    if (request.action == Action::Run || request.action == Action::Debug) {
+    if (request.action == Action::Run || request.action == Action::Debug || preparesProgram(request.action)) {
+        command.input = local.upload;
         result.command = std::move(command);
         return result;
     }
-    const qsizetype limit = request.action == Action::Fetch ? RemoteRequest::kMaxFetchBytes : RemoteRequest::kMaxBytes;
-    const int timeout = request.action == Action::Install ? kInstallTimeoutMs : kClientTimeoutMs;
-    const auto reply = exchange(command, local.upload, limit, timeout, promise);
+    const auto reply = exchange(command, local.upload, replyLimit(request.action), replyTimeout(request.action), promise);
     if (!promise.isCanceled()) {
         result.error = parseReply(request, local, reply, promise, result, command.program);
     }
@@ -585,6 +698,14 @@ QJsonObject remoteDebugAttachArguments(const RemoteHost& host) {
             {"request", "attach"},
             {"name", "JEditor Native"},
             {"pathMappings", QJsonArray{mapping}},
+            // 遠端是 Linux，不說這邊是 Windows，它就用「/」比對路徑，本機設的中斷點一個也對不上
+            // The host runs Linux: unless told this side is Windows it compares paths with "/", and no breakpoint
+            // set here ever matches.
+#ifdef Q_OS_WIN
+            {"clientOS", "windows"},
+#else
+            {"clientOS", "unix"},
+#endif
             {"justMyCode", true},
             {"redirectOutput", true},
             {"showReturnValue", true}};
@@ -648,11 +769,3 @@ QStringList containerExecArguments(ContainerEngine engine, const QString& contai
 }
 
 }  // namespace je
-            // 遠端是 Linux，不說這邊是 Windows，它就用「/」比對路徑，本機設的中斷點一個也對不上
-            // The host runs Linux: unless told this side is Windows it compares paths with "/", and no breakpoint
-            // set here ever matches.
-#ifdef Q_OS_WIN
-            {"clientOS", "windows"},
-#else
-            {"clientOS", "unix"},
-#endif

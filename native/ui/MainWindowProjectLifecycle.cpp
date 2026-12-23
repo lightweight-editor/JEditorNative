@@ -24,6 +24,7 @@
 #include "ui/NewProjectDialog.h"
 #include "ui/NotificationCenter.h"
 #include "ui/PythonDiscovery.h"
+#include "ui/RemoteInstall.h"
 #include "core/BreakpointStore.h"
 #include "ui/EditingTools.h"
 #include "ui/NavigationActions.h"
@@ -388,11 +389,17 @@ void MainWindow::checkCoverage(const RunConfig& config, const RunCommand& comman
         } else if (exitCode == 0) {
             start();
         } else {
+            const QString python = command.remote ? command.remote->python + QStringLiteral("  ") + command.remote->destination()
+                                                  : QDir::toNativeSeparators(command.program);
             const auto answer = QMessageBox::question(
                 this, tr("Run with Coverage"),
-                tr("Coverage needs the coverage package, which is not installed for\n%1\n\nInstall it now?")
-                    .arg(QDir::toNativeSeparators(command.program)));
-            if (answer == QMessageBox::Yes && coverageRequests_.value(config.name) == request) {
+                tr("Coverage needs the coverage package, which is not installed for\n%1\n\nInstall it now?").arg(python));
+            if (answer != QMessageBox::Yes || coverageRequests_.value(config.name) != request) {
+                return;
+            }
+            if (command.remote) {
+                installRemotePackage(this, tr("Run with Coverage"), *command.remote, QStringLiteral("coverage"), start);
+            } else {
                 installPythonPackage(command.program, QStringLiteral("coverage"), start);
             }
         }
@@ -401,7 +408,11 @@ void MainWindow::checkCoverage(const RunConfig& config, const RunCommand& comman
 
 void MainWindow::startCoverageRun(const RunConfig& config, const RunCommand& command) {
     showBottomPanel(run_);
-    coveragePanel_->run(run_, config, command, projectRoot_);
+    std::function<void()> rerun;
+    if (command.remote) {
+        rerun = [this, config] { runWithCoverage(config); };
+    }
+    coveragePanel_->run(run_, config, command, projectRoot_, std::move(rerun));
 }
 
 void MainWindow::installPythonPackage(const QString& python, const QString& package, const std::function<void()>& done) {

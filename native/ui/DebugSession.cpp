@@ -5,7 +5,7 @@
 #include "core/DebugBridge.h"
 #include "core/JavaScriptDebug.h"
 #include "core/LspTypes.h"
-#include "core/RemoteJobs.h"
+#include "core/RemoteRun.h"
 #include "ui/DebugTarget.h"
 
 #include <QDir>
@@ -222,7 +222,9 @@ void DebugSession::prepareRemoteAdapter() {
     preparing_ = true;
     const quint64 generation = ++startGeneration_;
     const RemoteHost& host = *launch_.remote;
-    RemoteRequest request{host, RemoteRequest::Action::Debug, host.relativeFile(launch_.program), launch_.arguments};
+    RemoteRequest request = launch_.remoteCommand
+        ? remoteRunRequest(*launch_.remoteCommand, {}, true)
+        : RemoteRequest{host, RemoteRequest::Action::Debug, host.relativeFile(launch_.program), launch_.arguments};
     auto* watcher = new QFutureWatcher<RemoteResult>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, generation] {
         watcher->deleteLater();
@@ -241,7 +243,7 @@ void DebugSession::prepareRemoteAdapter() {
         }
         launch_.environment = result.command.environment;
         launch_.workingDirectory = result.command.workingDirectory;
-        startAdapter(QStringList{result.command.program} + result.command.arguments);
+        startAdapter(QStringList{result.command.program} + result.command.arguments, result.command.input);
     });
     watcher->setFuture(startRemoteRequest(std::move(request)));
 }
@@ -253,9 +255,9 @@ void DebugSession::failStart(const QString& message) {
     emit finished(true);
 }
 
-bool DebugSession::startAdapter(const QStringList& command) {
+bool DebugSession::startAdapter(const QStringList& command, const QByteArray& input) {
     DebugTarget* program = targets_.first();
-    if (!program->client->start(command, launch_.workingDirectory, adapterEnvironment(launch_))) {
+    if (!program->client->start(command, launch_.workingDirectory, adapterEnvironment(launch_), input)) {
         launch_.endpoint.clear();
         setState(State::Idle);
         emit finished(true);

@@ -7,6 +7,8 @@
 #include <QFutureWatcher>
 #include <QObject>
 
+#include <optional>
+
 namespace je {
 
 /// Deployment：一次上傳一個檔案到遠端主機，成功的寫進該主機的上傳紀錄。可在背景工作清單取消。
@@ -25,6 +27,9 @@ public:
     void cancel();
 
     static QHash<QString, QString> record(const RemoteHost& host);
+    /// 同步時換成遠端版本的檔案，之前的上傳紀錄不再有意義 / Files a sync replaced with the remote version; their earlier
+    /// upload no longer says anything.
+    static void forget(const RemoteHost& host, const QStringList& files);
 
 signals:
     void finished(int uploaded, int failed, const QString& firstError);
@@ -34,12 +39,15 @@ private:
         RemoteHost host;
         QString file;
         QString stamp;
+
+        friend bool operator==(const Item&, const Item&) = default;
     };
 
     void next();
     void remember(const Item& item);
 
     QList<Item> queue_;
+    std::optional<Item> uploading_;
     QFutureWatcher<RemoteResult>* current_ = nullptr;
     BackgroundTasks::Id task_ = 0;
     int done_ = 0;

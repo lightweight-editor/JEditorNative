@@ -66,7 +66,7 @@ struct WorkContext;
 struct IssueTask;
 struct IssueClient;
 struct IssueTracker;
-struct RemoteHost;
+struct DeploymentPlan;
 struct MirrorOutcome;
 class DeploymentQueue;
 class McpBridge;
@@ -254,7 +254,11 @@ private:
     void loadRunConfigs();
     void saveRunConfigs();
     std::optional<RunConfig> selectedRunConfig() const;
-    void prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready);
+    /// 遠端專案的設定在它的主機上執行；效能分析只在這台電腦上跑 / A remote project's configurations run on its host;
+    /// profiling runs on this computer only.
+    enum class RunPlace { Project, ThisComputer };
+    void prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready, RunPlace place = RunPlace::Project);
+    void prepareTarget(const RunConfig& target, const std::optional<RemoteHost>& host, std::function<void(RunCommand)> done);
     void debugPrepared(const RunConfig& config, const RunCommand& command);
     void checkCoverage(const RunConfig& config, const RunCommand& command, quint64 request);
     void runSelected();
@@ -473,6 +477,9 @@ private:
     void deployChangedFiles();
     void deployCurrentFile();
     void uploadOnSave(const QString& path);
+    void uploadForRemoteRun(const RemoteHost& host, std::function<void(bool)> then);
+    void saveAndUpload(const RemoteHost& host, const std::function<void(bool)>& then);
+    void uploadThen(const RemoteHost& host, const DeploymentPlan& plan, const std::function<void(bool)>& then);
     void addMcpActions(QMenu* tools);
     void addShareActions(QMenu* tools);
     void addRemoteDevelopmentActions(QMenu* tools);
