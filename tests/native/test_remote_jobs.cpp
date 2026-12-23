@@ -243,6 +243,11 @@ private slots:
         QCOMPARE(attach.value("request").toString(), QString("attach"));
         QVERIFY(!attach.contains("connect"));
         const auto mapping = attach.value("pathMappings").toArray().first().toObject();
+#ifdef Q_OS_WIN
+        QCOMPARE(attach.value("clientOS").toString(), QString("windows"));
+#else
+        QCOMPARE(attach.value("clientOS").toString(), QString("unix"));
+#endif
         QCOMPARE(mapping.value("localRoot").toString(), QDir::toNativeSeparators(project_.path()));
         QCOMPARE(mapping.value("remoteRoot").toString(), host_.root);
     }

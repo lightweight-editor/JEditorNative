@@ -648,3 +648,11 @@ QStringList containerExecArguments(ContainerEngine engine, const QString& contai
 }
 
 }  // namespace je
+            // 遠端是 Linux，不說這邊是 Windows，它就用「/」比對路徑，本機設的中斷點一個也對不上
+            // The host runs Linux: unless told this side is Windows it compares paths with "/", and no breakpoint
+            // set here ever matches.
+#ifdef Q_OS_WIN
+            {"clientOS", "windows"},
+#else
+            {"clientOS", "unix"},
+#endif
