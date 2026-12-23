@@ -105,8 +105,11 @@ Caret following uses a binary search, as does the enclosing-scope chain for brea
 
 **Endpoints.** The panel is created on first use and scans only while visible, on refresh, after a
 save or when the index is rebuilt. A worker reads unsaved buffers before disk files. It passes each
-Python file containing a decorator or a mention of Django to `pythonEndpoints` (`syntax/PythonEndpoints`).
-That function walks one Tree-sitter tree and never imports the project. Only plain string literals
+Python file containing a decorator or the name of a framework to `readRoutes` (`syntax/PythonRouteFacts`),
+which walks one Tree-sitter tree and returns the file's routers, routes, mounts and imported names.
+`scanEndpoints` (`syntax/PythonEndpoints`) then resolves the imports among the project's files and joins
+the prefixes of `include()`, `include_router`, `register_blueprint` and `mount`. Mounts made by tests are
+ignored for routers outside the tests. The project is never imported. Only plain string literals
 count as paths, so f-strings, bytes and concatenations are skipped. Without a known `Flask`,
 `Blueprint`, `FastAPI` or `APIRouter` object, a decorator path must start with a slash.
 

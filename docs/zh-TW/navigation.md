@@ -77,7 +77,8 @@ nav_order: 6
 
 - **結構**（`Alt+7`）列出目前檔案的類別、函式和欄位，並跟著游標移動。
 - **檢視 › 工具視窗 › TODO** 收集 `TODO` 和 `FIXME` 註解。**樣式…** 可以改要找的字詞。
-- **檢視 › 工具視窗 › 端點** 列出 Flask、FastAPI 和 Django 專案的路由。
+- **檢視 › 工具視窗 › 端點** 列出 Flask、FastAPI 和 Django 專案的路由與完整網址，會跨檔案跟隨 `include()`、`include_router`、
+  `register_blueprint` 和 `mount`。`…` 表示執行時才知道的前綴。
 - **工具 › 顯示類別圖**（`Ctrl+Alt+Shift+U`）畫出檔案或資料夾裡的類別，或模組之間的匯入關係。
 
 ## 比較檔案與資料夾

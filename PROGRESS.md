@@ -108,10 +108,3 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 
 - **#65** 〔未確認〕記憶體門檻的 Linux 與 macOS 數字（260、320 MiB）是估計值；CI 第一次執行後依報告的數字收緊（`exe/check_memory.py` 的 `BUDGETS`）。
   Windows 開兩個檔案實測約 26 MiB，門檻是 45。
-
-第三階段：日常 Python 功能
-
-
-第四階段：遠端與框架
-
-- **#63** Endpoints 跟隨 Django `include()` 與掛載的 router。

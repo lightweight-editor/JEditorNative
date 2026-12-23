@@ -239,6 +239,7 @@ add_library(jeditor_syntax STATIC
     syntax/SyntaxNavigation.cpp
     syntax/PythonRelations.cpp
     syntax/PythonEndpoints.cpp
+    syntax/PythonRouteFacts.cpp
     syntax/PythonDiagram.cpp
     syntax/SyntaxSelection.cpp
     # 結構化搜尋與取代的比對器 / The structural search and replace matcher

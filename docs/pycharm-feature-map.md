@@ -44,7 +44,8 @@ that the editor writes itself with `JEDITOR_DUMP_ACTIONS`.
   program runs.
 - Finding the test of a function, and back, goes by the names of files and symbols.
 - The **Usages** window works out reads, writes and imports from the text around a usage, so treat them as hints.
-- **Endpoints** reads the source only. It does not follow Django's `include()` or routers that are mounted in another file.
+- **Endpoints** reads the source only. Routers that are created or mounted in a loop or returned by a function keep the URL
+  written in their own file, and extra `@action` methods of Django REST framework view sets are not listed.
 - Diagrams match base classes by name and cover up to 500 files and 300 classes.
 
 ### Sizes
