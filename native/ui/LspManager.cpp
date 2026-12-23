@@ -149,9 +149,10 @@ void LspManager::stopAll() {
     extras_.clear();
 }
 
-void LspManager::setRemotePythonServer(const QStringList& command) {
-    if (remotePythonServer_ != command) {
+void LspManager::setRemotePythonServer(const QStringList& command, const QProcessEnvironment& environment) {
+    if (remotePythonServer_ != command || remoteEnvironment_ != environment) {
         remotePythonServer_ = command;
+        remoteEnvironment_ = environment;
         restartAll();
     }
 }
@@ -231,7 +232,9 @@ LspClient* LspManager::startClient(const QString& languageId, const QStringList&
         startedInterpreter_ = pythonInterpreter();
         client->setConfiguration(pythonServerConfiguration(startedInterpreter_, checksWholeProject()));
     }
-    if (!client->start(command, project_.root(), project_.workspaceFolders())) {
+    const bool remote = !remotePythonServer_.isEmpty() && command == remotePythonServer_;
+    if (!client->start(command, project_.root(), project_.workspaceFolders(),
+                       remote ? remoteEnvironment_ : QProcessEnvironment(QProcessEnvironment::InheritFromParent))) {
         delete client;
         return nullptr;
     }

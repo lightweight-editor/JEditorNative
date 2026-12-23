@@ -14,6 +14,7 @@
 #include "ui/CompareDialog.h"
 #include "ui/NavigationActions.h"
 #include "ui/DebugPanel.h"
+#include "ui/DevContainerSession.h"
 #include "ui/EditingTools.h"
 #include "ui/EditorLsp.h"
 #include "ui/EditorDecorations.h"
@@ -203,6 +204,7 @@ void MainWindow::createDocks() {
 
     problems_ = new ProblemsPanel(lsp_, this);
     run_ = new RunPanel(this);
+    devContainer_ = new DevContainerSession(run_, this);
     search_ = new SearchPanel(fileIndex_, this);
     usages_ = new UsagePanel(fileIndex_, [this] { return editors(); }, this);
     connect(usages_, &UsagePanel::resultsReady, this, [this] { showBottomPanel(usages_); });
@@ -702,6 +704,7 @@ void MainWindow::openProject(const QString& root) {
     updateWindowTitle();
     loadRunConfigs();
     restoreProjectSession();
+    announceDevContainer();
 }
 
 QList<CodeEditor*> MainWindow::editors() const {
@@ -1343,6 +1346,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     flushContextTime();
     saveProjectSession();
     saveSession();
+    devContainer_->close();
     event->accept();
 }
 

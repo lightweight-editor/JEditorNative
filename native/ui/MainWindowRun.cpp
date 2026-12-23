@@ -30,6 +30,7 @@
 #include "ui/AppearancePage.h"
 #include "ui/DatabasePanel.h"
 #include "ui/DebugPanel.h"
+#include "ui/DevContainerSession.h"
 #include "ui/DatabaseSettingsPage.h"
 #include "ui/EditorViewPage.h"
 #include "ui/InterpreterPage.h"
@@ -355,6 +356,10 @@ void MainWindow::prepareTarget(const RunConfig& target, const std::optional<Remo
         } else {
             if (!result.command.remote) {
                 plots_->watch(result.plotFolder);
+            } else if (const int port = result.command.forwardedPort; port > 0 && result.command.remote->shared && !devContainer_->publishes(port)) {
+                appendLog(tr("The Dev Container does not publish port %1, so a browser on this computer cannot reach it. Add it to "
+                             "\"appPort\" in devcontainer.json (to \"ports\" in a Compose file) and rebuild.").arg(port));
+                statusBar()->showMessage(tr("Port %1 is not published by the Dev Container. See the Log window.").arg(port), kStatusMessageMs);
             }
             done(std::move(result.command));
             return;

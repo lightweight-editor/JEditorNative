@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QProcessEnvironment>
 #include <QSet>
 #include <QString>
 
@@ -30,9 +31,10 @@ public:
     /// 換專案：停掉所有伺服器並清掉診斷 / Switch project: stop every server and clear diagnostics.
     void setProjectRoot(const QString& root);
     void setProject(const ProjectLayout& project);
-    /// 遠端專案的 Python 語言伺服器指令（經 SSH 在遠端執行）；空的就用本機的 / The Python server command for a remote
-    /// project, run over SSH on the remote; empty means the local one.
-    void setRemotePythonServer(const QStringList& command);
+    /// 遠端專案或 Dev Container 的 Python 語言伺服器指令與它的環境；空的就用本機的 / The Python server command of a remote
+    /// project or Dev Container with its environment; empty means the local one.
+    void setRemotePythonServer(const QStringList& command,
+                               const QProcessEnvironment& environment = QProcessEnvironment(QProcessEnvironment::InheritFromParent));
     QString projectRoot() const { return project_.root(); }
 
     /// 專案直譯器的來源；啟動 Python 伺服器時才問，所以重新啟動一定拿到目前的選擇。
@@ -108,6 +110,7 @@ private:
 
     ProjectLayout project_;
     QStringList remotePythonServer_;
+    QProcessEnvironment remoteEnvironment_{QProcessEnvironment::InheritFromParent};
     std::function<QString()> interpreterSource_;
     /// 目前的 Python 伺服器啟動時收到的直譯器 / The interpreter the running Python server was given.
     QString startedInterpreter_;

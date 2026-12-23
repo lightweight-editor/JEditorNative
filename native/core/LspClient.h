@@ -8,6 +8,7 @@
 #include <QJsonValue>
 #include <QList>
 #include <QObject>
+#include <QProcessEnvironment>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -37,7 +38,8 @@ public:
 
     /// 回傳是否接受啟動請求，後續失敗由 stopped 回報。
     /// Returns whether launch was accepted. Later failures are reported through stopped.
-    bool start(const QStringList& command, const QString& rootPath, const QStringList& workspaceFolders = {});
+    bool start(const QStringList& command, const QString& rootPath, const QStringList& workspaceFolders = {},
+               const QProcessEnvironment& environment = QProcessEnvironment(QProcessEnvironment::InheritFromParent));
     /// 伺服器用 workspace/configuration 詢問時的答案：區段名稱 → 內容；沒有列出的區段回 null。
     /// The answers to workspace/configuration: section name → value; a section not listed gets null.
     void setConfiguration(const QJsonObject& sections) { configuration_ = sections; }

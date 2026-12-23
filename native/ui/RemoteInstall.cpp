@@ -12,7 +12,7 @@ namespace je {
 void installRemotePackage(QWidget* parent, const QString& title, const RemoteHost& host, const QString& package,
                           std::function<void()> done) {
     auto* watcher = new QFutureWatcher<RemoteResult>(parent);
-    const QString task = QCoreApplication::translate("RemoteInstall", "Installing %1 on %2…").arg(package, host.address);
+    const QString task = QCoreApplication::translate("RemoteInstall", "Installing %1 on %2…").arg(package, host.label());
     BackgroundTasks::instance().watch(watcher, task, [watcher] { watcher->cancel(); });
     QObject::connect(watcher, &QFutureWatcherBase::finished, parent, [parent, title, watcher, done = std::move(done)] {
         watcher->deleteLater();

@@ -154,6 +154,10 @@ void MainWindow::planDeployment(const RemoteHost& host, const QStringList& files
 // 遠端專案執行前，把改過的檔案都送到主機並等它們完成，跑的才會是眼前的程式。
 // Before a remote project runs, send every changed file to the host and wait, so that what runs is what is on screen.
 void MainWindow::uploadForRemoteRun(const RemoteHost& host, std::function<void(bool)> then) {
+    if (host.shared) {
+        then(true);
+        return;
+    }
     if (!openSettings()->value(deploymentKey(host.project, kAutomaticKey)).toBool()) {
         statusBar()->showMessage(tr("Automatic upload is off, so %1 runs the copies it already has").arg(host.address), kStatusMs);
         then(true);

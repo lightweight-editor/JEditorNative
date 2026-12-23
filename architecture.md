@@ -208,6 +208,17 @@ session and forwards the rest of stdin; end of file on stdin means the editor is
 output, JUnit and coverage reports back. Debugging sends the same specification to `debug`; `clientOS` tells debugpy to
 compare Windows paths. Web servers get an `ssh -L` for their port on 127.0.0.1. Profiling and plots stay local.
 
+**Dev Containers.** `core/DevContainer` reads `devcontainer.json` (JSON with comments, variables substituted) and builds the
+engine's argument lists. `ui/DevContainerSession` finds the file, shows `devContainerSummary` for confirmation, creates or
+starts the container with the steps' output in the Run window, checks that the container sees this very project (it reads
+`devcontainer.json` back), runs the lifecycle commands and probes Python. It then hands out a Docker `RemoteHost` with
+`shared` set, which `MainWindow::remoteProjectHost` returns, so runs, tests, coverage, debugging and the language server take
+the remote project's path without the upload. Two labels find the container again and tell whether its configuration changed;
+only containers with this project's label are ever removed. Compose gets an extra file with these settings from the
+configuration folder, and Features go through the official `devcontainer` command. Variable values reach the engine through its
+own environment (`passContainerVariables`), never on a command line, and `RunOptions::hidden` masks them in the output. The host
+is kept in memory only. `initializeCommand` is shown and not run.
+
 **MCP server.** Tools › MCP Server starts `JEditorMcp.exe`, a helper that links QtNetwork. It
 listens on 127.0.0.1, answers MCP Streamable HTTP (JSON responses, protocol 2024-11-05 to 2025-11-25),
 requires a bearer token made per session and kept in memory, rejects non-local Origins and accepts only

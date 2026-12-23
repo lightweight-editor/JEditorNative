@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -19,9 +20,19 @@ struct RemoteHost {
     QString project;
     QString root;
     QString python = QStringLiteral("python3");
+    /// 以下只有 Dev Container 用，不存進設定：容器裡的使用者、每個程式都要有的變數，以及專案資料夾本身就掛載在容器裡
+    /// （不必上傳）。
+    /// The rest is for Dev Containers only and never saved: the user inside the container, variables that every program
+    /// gets, and that the project folder itself is mounted there, so nothing is uploaded.
+    QString user{};
+    QMap<QString, QString> environment{};
+    bool shared = false;
 
     bool valid() const;
     QString destination() const;
+    /// 給使用者看的簡稱：位址，或「Dev Container」（容器 ID 對人沒有意義）/ A short name for people: the address, or
+    /// "Dev Container", since a container ID means nothing to them.
+    QString label() const;
     QString relativeFile(const QString& localFile) const;
     QString localPath(const QString& remotePath) const;
 

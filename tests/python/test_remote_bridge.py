@@ -176,6 +176,7 @@ def test_install_uses_the_user_site_only_outside_virtual_environments():
 
 
 def test_install_accepts_only_the_packages_the_editor_offers(tmp_path):
+    assert "basedpyright" in runpy.run_path(str(HELPER))["INSTALLABLE"]
     result = invoke(tmp_path, "install", package="left-pad")
     assert result.returncode == 1
     assert json.loads(result.stdout)["error"] == "invalid"

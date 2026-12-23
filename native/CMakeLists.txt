@@ -73,6 +73,7 @@ add_library(jeditor_core STATIC
     core/RemoteMirror.cpp
     # 遠端專案的執行、測試與覆蓋率 / Runs, tests and coverage of a remote project
     core/RemoteRun.cpp
+    core/DevContainer.cpp
     core/DockerContainers.cpp
     core/WorkContexts.cpp
     core/Deployment.cpp
@@ -418,6 +419,8 @@ add_library(jeditor_ui STATIC
     ui/MainWindowShare.cpp
     ui/MainWindowRemoteDev.cpp
     ui/RemoteInstall.cpp
+    ui/DevContainerSession.cpp
+    ui/MainWindowDevContainer.cpp
     ui/MainWindowAgent.cpp
     ui/MainWindowLocalCompletion.cpp
     ui/MainWindowSettingsSync.cpp

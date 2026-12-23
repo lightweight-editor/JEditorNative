@@ -70,7 +70,8 @@ LspClient::~LspClient() {
     process_->write({{"jsonrpc", "2.0"}, {"method", "exit"}});
 }
 
-bool LspClient::start(const QStringList& command, const QString& rootPath, const QStringList& workspaceFolders) {
+bool LspClient::start(const QStringList& command, const QString& rootPath, const QStringList& workspaceFolders,
+                      const QProcessEnvironment& environment) {
     if (command.isEmpty() || command.first().trimmed().isEmpty() || process_ != nullptr) {
         return false;
     }
@@ -79,7 +80,7 @@ bool LspClient::start(const QStringList& command, const QString& rootPath, const
     folderSubscriptions_.clear();
     serverName_ = QFileInfo(command.first()).completeBaseName();
     shutdown_ = Shutdown::None;
-    process_ = new RpcProcess({RpcProcess::Peer::LanguageServer, command, rootPath}, this);
+    process_ = new RpcProcess({RpcProcess::Peer::LanguageServer, command, rootPath, environment}, this);
     connect(process_, &RpcProcess::message, this, &LspClient::processMessage);
     connect(process_, &RpcProcess::logMessage, this, &LspClient::logMessage);
     connect(process_, &RpcProcess::exited, this, [this](int, bool crashed) { onExited(crashed); });

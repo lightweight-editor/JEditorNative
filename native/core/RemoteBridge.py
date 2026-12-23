@@ -416,8 +416,10 @@ def pump(source, target, convert):
 
 
 def find_server(root):
+    # pip --user 裝到 ~/.local/bin，但那裡不一定在 PATH 上 / pip --user installs into ~/.local/bin, which may not be on PATH.
+    folders = (root + "/.venv/bin", root + "/venv/bin", os.path.expanduser("~/.local/bin"), os.path.dirname(sys.executable or ""))
     for command in LANGUAGE_SERVERS:
-        for folder in (root + "/.venv/bin", root + "/venv/bin"):
+        for folder in folders:
             candidate = folder + "/" + command[0]
             if os.access(candidate, os.X_OK):
                 return [candidate, *command[1:]]
@@ -455,6 +457,7 @@ INSTALL_TIMEOUT = 540
 MAX_DETAIL = 1500
 # 編輯器只需要知道這幾個套件在不在，也只安裝它們 / The packages the editor asks about, and the only ones it installs.
 PACKAGES = ("debugpy", "pytest", "coverage")
+INSTALLABLE = (*PACKAGES, "basedpyright")
 INSPECT = "import importlib.util as u, json, sys; print(json.dumps([sys.version.split()[0], [bool(u.find_spec(n)) for n in sys.argv[1:]]]))"
 
 
@@ -490,7 +493,7 @@ def probe(request):
     exists = isinstance(root, str) and root.startswith("/") and os.path.isdir(root)
     machine = os.uname().machine if hasattr(os, "uname") else ""
     version, present = inspect(interpreter(request))
-    return dict(model=board_model(), machine=machine, version=version, root=exists,
+    return dict(model=board_model(), machine=machine, version=version, root=exists, server=exists and find_server(root) is not None,
                 **{name: present.get(name, False) for name in PACKAGES})
 
 
@@ -505,7 +508,7 @@ def install_command(executable, virtual, package="debugpy"):
 
 def install(request):
     package = request.get("package", "debugpy")
-    if package not in PACKAGES:
+    if package not in INSTALLABLE:
         raise Rejected("invalid")
     python = interpreter(request)
     virtual = python != sys.executable or sys.prefix != sys.base_prefix

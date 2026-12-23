@@ -2,6 +2,8 @@
 
 #include <QByteArray>
 #include <QList>
+#include <QMap>
+#include <QProcessEnvironment>
 #include <QString>
 #include <QStringList>
 
@@ -49,6 +51,23 @@ ContainerEngine containerEngineForProgram(const QString& program);
 QString containerEngineName(ContainerEngine engine);
 /// 訊息裡用的名稱（Docker 或 Podman），自動視為 Docker / The name used in messages, Docker or Podman; automatic counts as Docker.
 QString containerEngineDisplayName(ContainerEngine engine);
+
+/// 本機的環境，去掉 Docker 與 Podman 的遠端連線變數，所以只碰得到本機的容器。
+/// This computer's environment without Docker's and Podman's remote-connection variables, so that only local containers
+/// are reached.
+QProcessEnvironment localContainerEnvironment();
+/// 每個指令開頭的參數：Docker 固定用本機的 default context；Podman 沒有 context。
+/// What every command starts with: Docker always uses the local default context; Podman has no contexts.
+QStringList containerBaseArguments(ContainerEngine engine);
+/// Docker、Podman、Compose 或作業系統會從用戶端的環境讀的變數（PATH、HOME 等）/ A variable that Docker, Podman, Compose or
+/// the system reads from the client's environment, such as PATH and HOME.
+bool containerClientVariable(const QString& name);
+/// 把變數交給容器：值放進用戶端的 environment，參數只有「option 名稱」，所以密碼不會出現在命令列。用戶端自己要用的
+/// 名稱（PATH、HOME 等）只能寫成「名稱=值」。option 空白時只回傳名稱清單。
+/// Hand variables to a container: values go into the client's environment and the arguments hold "option NAME" only, so a
+/// password never shows in a command line. Names the client itself needs (PATH, HOME and so on) have to be written as
+/// NAME=value. An empty option returns the bare names.
+QStringList passContainerVariables(const QString& option, const QMap<QString, QString>& variables, QProcessEnvironment& environment);
 
 struct DockerImage {
     /// 完整 ID，例如 "sha256:…" / The full ID, such as "sha256:…".

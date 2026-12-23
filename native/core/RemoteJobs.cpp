@@ -313,13 +313,9 @@ QString buildCommand(const RemoteRequest& request, const LocalFile& local, RunCo
                                           QString::number(host.port), "--", host.address, host.python, "-I", "-S", "-c",
                                           u'\'' + script + u'\'', encoded};
     } else {
-        // Docker 與 Podman 的遠端連線變數都清掉，只碰本機的容器 / Clear both engines' remote-connection variables so only
-        // local containers are reached.
-        for (const auto& key : {"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH",
-                                "CONTAINER_HOST", "CONTAINER_CONNECTION", "CONTAINER_SSHKEY"}) {
-            environment.remove(key);
-        }
-        command.arguments = containerExecArguments(containerEngineForProgram(command.program), host.address)
+        environment = localContainerEnvironment();
+        const QStringList options = containerHostOptions(host, environment);
+        command.arguments = containerExecArguments(containerEngineForProgram(command.program), host.address, options)
                             + QStringList{host.python, "-I", "-S", "-c", script, encoded};
     }
     return {};
@@ -423,6 +419,7 @@ QString probeListing(const QJsonObject& json, RemoteResult& result) {
     result.machine = printable(json.value("machine").toString(), kMaxModelChars);
     result.debugpy = json.value("debugpy").toBool();
     result.pytest = json.value("pytest").toBool();
+    result.languageServer = json.value("server").toBool();
     result.rootExists = json.value("root").toBool();
     return {};
 }
@@ -664,13 +661,16 @@ QFuture<RemoteResult> startRemoteRequest(RemoteRequest request) {
     });
 }
 
-QStringList remoteLanguageServerCommand(const RemoteHost& host, QString* error) {
-    if (host.kind != RemoteHost::Kind::Ssh || !host.valid()) {
+QStringList remoteLanguageServerCommand(const RemoteHost& host, QString* error, QProcessEnvironment* environment) {
+    if (!host.valid()) {
         *error = tr("Check the remote interpreter settings for this project.");
         return {};
     }
     RunCommand command;
     *error = buildCommand({host, Action::Lsp, {}}, {}, command);
+    if (environment != nullptr) {
+        *environment = command.environment;
+    }
     return error->isEmpty() ? QStringList{command.program} + command.arguments : QStringList();
 }
 
@@ -761,11 +761,16 @@ QString containerClient(ContainerEngine choice, const QProcessEnvironment& envir
     return {};
 }
 
-QStringList containerExecArguments(ContainerEngine engine, const QString& container) {
-    if (engine == ContainerEngine::Podman) {
-        return {QStringLiteral("exec"), QStringLiteral("-i"), container};
+QStringList containerExecArguments(ContainerEngine engine, const QString& container, const QStringList& options) {
+    return containerBaseArguments(engine) + QStringList{QStringLiteral("exec"), QStringLiteral("-i")} + options + QStringList{container};
+}
+
+QStringList containerHostOptions(const RemoteHost& host, QProcessEnvironment& environment) {
+    QStringList options;
+    if (!host.user.isEmpty()) {
+        options << QStringLiteral("-u") << host.user;
     }
-    return {QStringLiteral("--context"), QStringLiteral("default"), QStringLiteral("exec"), QStringLiteral("-i"), container};
+    return options + passContainerVariables(QStringLiteral("-e"), host.environment, environment);
 }
 
 }  // namespace je

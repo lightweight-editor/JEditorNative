@@ -50,7 +50,8 @@ struct RemoteRequest {
     QStringList arguments;
     QStringList paths;
     RemoteProgram program;
-    /// Install 要安裝的套件：debugpy、pytest 或 coverage / The package Install installs: debugpy, pytest or coverage.
+    /// Install 要安裝的套件：debugpy、pytest、coverage 或 basedpyright / The package Install installs: debugpy, pytest,
+    /// coverage or basedpyright.
     QString package = QStringLiteral("debugpy");
 };
 
@@ -85,6 +86,8 @@ struct RemoteResult {
     QString machine;
     bool debugpy = false;
     bool pytest = false;
+    /// 找得到 Python 語言伺服器 / A Python language server was found.
+    bool languageServer = false;
     bool rootExists = false;
 };
 
@@ -96,7 +99,9 @@ QFuture<RemoteResult> startRemoteRequest(RemoteRequest request);
 /// 並在本機鏡像與遠端資料夾之間轉換路徑。
 /// The command that runs a language server on the SSH host. The remote relay finds basedpyright, pyright, pylsp or
 /// jedi-language-server, in that order, and maps paths between the local mirror and the remote folder.
-QStringList remoteLanguageServerCommand(const RemoteHost& host, QString* error);
+/// environment 帶著要傳進容器的變數值，啟動時要一起用 / environment carries the variable values handed to a container and has
+/// to be used when starting it.
+QStringList remoteLanguageServerCommand(const RemoteHost& host, QString* error, QProcessEnvironment* environment = nullptr);
 
 /// 連線測試結果的說明文字（給設定對話框顯示）/ A readable summary of a connection test, for the settings dialog.
 QString probeSummary(const RemoteResult& result);
@@ -121,9 +126,10 @@ QString findSystemCurl(const QString& project);
 /// podman); automatic tries docker first.
 QString containerClient(ContainerEngine choice, const QProcessEnvironment& environment, const QString& project);
 
-/// 在容器裡執行的開頭參數。Docker 固定用本機的 default context；Podman 沒有 context，清掉連線變數後就是本機。
-/// The leading arguments that run inside a container. Docker always uses the local default context; Podman has no
-/// context, and with its connection variables cleared it is the local engine.
-QStringList containerExecArguments(ContainerEngine engine, const QString& container);
+/// 在容器裡執行的開頭參數；options 是 exec 自己的選項（使用者、變數等）。
+/// The leading arguments that run inside a container; options are exec's own (user, variables and so on).
+QStringList containerExecArguments(ContainerEngine engine, const QString& container, const QStringList& options = {});
+/// 主機指定的使用者與變數；值放進 environment / The user and variables the host asks for; values go into environment.
+QStringList containerHostOptions(const RemoteHost& host, QProcessEnvironment& environment);
 
 }  // namespace je

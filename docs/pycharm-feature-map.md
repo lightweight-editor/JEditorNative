@@ -25,6 +25,7 @@ that the editor writes itself with `JEDITOR_DUMP_ACTIONS`.
 | Settings Sync uses a JetBrains account | **File › Manage IDE Settings › Settings Repository…** uses your own Git repository |
 | Full Line completion uses JetBrains' model | [Line completion](collaboration-ai.md#line-completion) uses an assistant, your own code, or a model you run |
 | Gateway shows a remote IDE | [Remote Development](remote.md#remote-development) mirrors the files and runs the language server on the host |
+| Dev Containers open a remote IDE | [Dev Containers](remote.md#dev-containers) keep the editor here and run Python in the container |
 | The remote interpreter runs everything | In a [remote project](remote.md#run-test-and-debug), runs, tests, coverage and debugging happen on the host; profiling is local |
 | Web frameworks, databases, the HTTP client, Docker and JavaScript debugging need the paid features | Built in, in a simpler form; see [Tools](tools.md) |
 

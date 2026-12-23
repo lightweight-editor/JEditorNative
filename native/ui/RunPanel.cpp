@@ -128,7 +128,18 @@ ConsoleProcess* RunConsole::run(const RunCommand& command, RunOptions options) {
     const auto task = BackgroundTasks::instance().start(process_, tr("Run %1").arg(title),
                                                         [process = process_] { process->stop(); });
     connect(process_, &ConsoleProcess::finished, this, [task] { BackgroundTasks::instance().finish(task); });
-    connect(process_, &ConsoleProcess::received, output_, &ConsoleOutput::appendBatch);
+    if (options.hidden.isEmpty()) {
+        connect(process_, &ConsoleProcess::received, output_, &ConsoleOutput::appendBatch);
+    } else {
+        connect(process_, &ConsoleProcess::received, output_, [this, hidden = options.hidden](QList<ConsoleSpan> spans, bool truncated) {
+            for (ConsoleSpan& span : spans) {
+                for (const QString& value : hidden) {
+                    span.text.replace(value, QStringLiteral("•••"));
+                }
+            }
+            output_->appendBatch(spans, truncated);
+        });
+    }
     connect(process_, &ConsoleProcess::finished, this, &RunConsole::onFinished);
     stopButton_->setEnabled(true);
     rerunButton_->setEnabled(true);

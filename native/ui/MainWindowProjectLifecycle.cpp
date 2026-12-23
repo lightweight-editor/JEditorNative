@@ -14,6 +14,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/CoveragePanel.h"
 #include "ui/DebugSession.h"
+#include "ui/DevContainerSession.h"
 #include "ui/EditorSplit.h"
 #include "ui/FindBar.h"
 #include "ui/GitExtras.h"
@@ -265,6 +266,7 @@ void MainWindow::leaveProject() {
     // As PyCharm closes the project's frame: terminals (the Python Console included) belong to the project and
     // would otherwise stay in its folder with its virtual environment active.
     closeTerminals(terminal_);
+    devContainer_->close();
     // 關分頁會記下離開的位置，所以清瀏覽紀錄要放在後面 / Closing tabs records the place left, so the history is cleared after.
     history_ = NavigationHistory();
     // 關掉的分頁屬於這個專案，下一個專案不能重開它們 / Closed tabs belong to this project; the next one cannot reopen them.

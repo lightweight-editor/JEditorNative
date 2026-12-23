@@ -237,6 +237,7 @@ void MainWindow::addToolActions() {
     addMcpActions(tools);
     addShareActions(tools);
     addRemoteDevelopmentActions(tools);
+    addDevContainerActions(tools);
     addPythonPackageActions(view, tools);
     addHttpClientActions(tools);
     addFrameworkActions(tools);

@@ -77,12 +77,20 @@ bool RemoteHost::valid() const {
         return false;
     }
     if (kind == Kind::Docker) {
-        return container.match(address).hasMatch();
+        static const QRegularExpression account(QStringLiteral(R"(\A(?:[A-Za-z0-9_][A-Za-z0-9_.-]*(?::[A-Za-z0-9_][A-Za-z0-9_.-]*)?)?\z)"));
+        return container.match(address).hasMatch() && account.match(user).hasMatch();
     }
     return kind == Kind::Ssh && port > 0 && port <= kMaxPort && ssh.match(address).hasMatch();
 }
 
+QString RemoteHost::label() const {
+    return shared ? name : address;
+}
+
 QString RemoteHost::destination() const {
+    if (shared) {
+        return name;
+    }
     return kind == Kind::Ssh ? QStringLiteral("SSH %1:%2").arg(address).arg(port)
                              : QStringLiteral("Docker %1").arg(address);
 }

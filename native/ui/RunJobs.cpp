@@ -69,10 +69,15 @@ PreparedRun prepareRemote(const RunPreparation& input, const std::atomic_bool& c
             return result;
         }
     }
-    result.command = buildRunCommand(config, input.layout, host.python, QProcessEnvironment(), &result.error);
-    result.command.remote = host;
     const bool server = config.kind == RunConfig::Kind::DjangoServer || config.kind == RunConfig::Kind::Flask
                         || config.kind == RunConfig::Kind::FastApi;
+    if (server && host.kind == RemoteHost::Kind::Docker && config.host.trimmed().isEmpty()) {
+        // 容器公開的埠接不到只聽容器內 127.0.0.1 的伺服器 / A published port does not reach a server that listens on the
+        // container's own 127.0.0.1.
+        config.host = QStringLiteral("0.0.0.0");
+    }
+    result.command = buildRunCommand(config, input.layout, host.python, QProcessEnvironment(), &result.error);
+    result.command.remote = host;
     result.command.forwardedPort = server ? frameworkPort(config) : 0;
     return result;
 }

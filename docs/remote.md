@@ -5,13 +5,14 @@ nav_order: 11
 
 # Remote work
 
-There are three ways to work with another computer or a container. Start with the first that is enough.
+There are four ways to work with another computer or a container. Start with the first that is enough.
 
 | Way | Your files live | Good for |
 | --- | --- | --- |
 | [Remote Hosts](#remote-hosts) | In both places; you copy single files | A quick look, or running a script there |
 | [Deployment](#deployment) | On your computer, copied to the server when you save | Programs that must run on the server |
 | [Remote Development](#remote-development) | On the server, mirrored to your computer | Projects that belong to the server |
+| [Dev Containers](#dev-containers) | On your computer, shared with a container | Projects with a `.devcontainer` folder |
 
 ## Before you start
 
@@ -82,4 +83,36 @@ anything beyond 5,000 files.
 
 - **Profile** and the plot window run on your computer.
 - Deleting a file here does not delete it on the host.
-- Remote Development needs an SSH host. Docker containers work with Remote Hosts and Deployment.
+- Remote Development needs an SSH host. For a container on this computer, use a [Dev Container](#dev-containers).
+
+## Dev Containers
+
+A project with a `.devcontainer/devcontainer.json` can run in the container that the file describes. Your files stay where
+they are, and the container sees the same folder. You need Docker or Podman.
+
+### Open the project in its container
+
+1. Open the project and choose **Tools › Dev Container › Open in Dev Container…**.
+2. Read what the container uses and runs, then choose **Create**. Only do this for a project that you trust.
+3. The **Run** window shows the progress. The first time can take several minutes.
+
+When the status bar shows **Dev Container**, everything under [Run, test and debug](#run-test-and-debug) happens in the
+container. Nothing is uploaded. If the container has no Python language server, the editor offers to install basedpyright
+there.
+
+- **Dev Container Terminal** opens a shell in the container.
+- **Return to This Computer** leaves the container. Leaving or closing the project stops it, unless `shutdownAction` is
+  `none`. Opening it again is quick.
+- **Rebuild Dev Container…** deletes the container and creates it again. The editor also offers this when the configuration
+  changed. Your project files stay, but anything stored only in the container is lost.
+
+### What is supported
+
+- An image, a Dockerfile or Compose files, with mounts, users, environment variables, `runArgs` and the lifecycle commands.
+- **Features** need the official command: `npm install -g @devcontainers/cli`.
+- Ports in `forwardPorts` and `appPort` are reachable on your computer only. With Compose, add them to `ports` in the Compose
+  file. With Features, use `appPort`. A server must listen on `0.0.0.0`; Django, Flask and FastAPI configurations do so by
+  themselves.
+- `initializeCommand` is meant for your computer, so the editor shows it but does not run it. With Features, the official
+  command does run it.
+- VS Code extensions and other settings in the file are ignored.

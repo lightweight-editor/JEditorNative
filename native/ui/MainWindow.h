@@ -69,6 +69,7 @@ struct IssueTracker;
 struct DeploymentPlan;
 struct MirrorOutcome;
 class DeploymentQueue;
+class DevContainerSession;
 class McpBridge;
 class ShareSession;
 class MediaPlayerClient;
@@ -351,6 +352,7 @@ private:
     LspManager* lsp_ = nullptr;
     FileIndex* fileIndex_ = nullptr;
     DeploymentQueue* deployment_ = nullptr;
+    DevContainerSession* devContainer_ = nullptr;
     McpBridge* mcp_ = nullptr;
     QPointer<ShareSession> share_;
     MediaPlayerClient* media_ = nullptr;
@@ -483,6 +485,13 @@ private:
     void addMcpActions(QMenu* tools);
     void addShareActions(QMenu* tools);
     void addRemoteDevelopmentActions(QMenu* tools);
+    // Dev Container（MainWindowDevContainer.cpp）/ Dev Containers.
+    void addDevContainerActions(QMenu* tools);
+    void onDevContainerChanged();
+    void offerContainerLanguageServer();
+    void openContainerTerminal();
+    /// 專案有 devcontainer.json 時在狀態列提示 / Hint in the status bar when the project has a devcontainer.json.
+    void announceDevContainer();
     std::optional<RemoteHost> askRemoteProject();
     void openRemoteProject();
     std::optional<RemoteHost> remoteProjectHost() const;

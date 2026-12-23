@@ -117,7 +117,7 @@ void offerRemoteDebugpy(QWidget* parent, const RemoteHost& host, const std::func
         parent, MainWindow::tr("Debug"),
         MainWindow::tr("Remote debugging needs the debugpy package for %1 on %2, which is not installed.\n\n"
                        "Install it there now with pip?")
-            .arg(host.python, host.address));
+            .arg(host.python, host.label()));
     if (answer != QMessageBox::Yes) {
         return;
     }
@@ -282,7 +282,7 @@ void MainWindow::startDebugging(DebugLaunch launch) {
     showBottomPanel(debugPanel_);
     const QString target = launch.adapter == DebugLaunch::Adapter::Chrome ? QStringLiteral("Chrome")
         : launch.module.isEmpty() ? QFileInfo(launch.program).fileName() : launch.module;
-    statusBar()->showMessage(launch.remote ? tr("Debugging %1 on %2").arg(target, launch.remote->address) : tr("Debugging %1").arg(target),
+    statusBar()->showMessage(launch.remote ? tr("Debugging %1 on %2").arg(target, launch.remote->label()) : tr("Debugging %1").arg(target),
                              kDebugMessageMs);
     debugSession_->start(launch);
 }
