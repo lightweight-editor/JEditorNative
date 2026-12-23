@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -83,7 +84,8 @@ def test_the_native_module_loads_on_the_stable_abi() -> None:
     result = subprocess.run([sys.executable, "-I", "-c", code, source_root], capture_output=True, text=True,
                             timeout=60, check=False)
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip().count(".") == 2
+    # 正式版的版本多一段建置編號 / A release's version has the build number as a fourth part.
+    assert re.fullmatch(r"\d+\.\d+\.\d+(\.\d+)?", result.stdout.strip())
 
 
 def test_core_candidates_follow_the_extension_suffixes(tmp_path: Path) -> None:
