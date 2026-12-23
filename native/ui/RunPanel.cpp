@@ -115,7 +115,7 @@ ConsoleProcess* RunConsole::run(const RunCommand& command, RunOptions options) {
                       : command.remote ? remoteDisplayText(command, options.directory ? options.directory->path() : QString())
                                        : QStringLiteral("%1 %2").arg(QDir::toNativeSeparators(command.program),
                                                                      command.arguments.join(u' '));
-    output_->appendText(text + u'\n');
+    output_->appendText(withoutValues(text, options.hidden) + u'\n');
     rerun_ = std::move(options.rerun);
     openLocation_ = std::move(options.openLocation);
     // 有專用的重跑程序時，不保留傳輸用的指令和參數。
@@ -133,9 +133,7 @@ ConsoleProcess* RunConsole::run(const RunCommand& command, RunOptions options) {
     } else {
         connect(process_, &ConsoleProcess::received, output_, [this, hidden = options.hidden](QList<ConsoleSpan> spans, bool truncated) {
             for (ConsoleSpan& span : spans) {
-                for (const QString& value : hidden) {
-                    span.text.replace(value, QStringLiteral("•••"));
-                }
+                span.text = withoutValues(std::move(span.text), hidden);
             }
             output_->appendBatch(spans, truncated);
         });

@@ -225,7 +225,7 @@ private slots:
     }
 
     void readsAnImageConfiguration() {
-        const auto config = parse(R"j({
+        auto config = parse(R"j({
             "name": "Demo", "image": "python:3.12", "remoteUser": "dev", "init": true, "privileged": true,
             "containerEnv": {"SECRET": "${localEnv:TOKEN}", "HOME": "/home/dev", "WHERE": "${containerWorkspaceFolder}/data"},
             "remoteEnv": {"PATH": "${containerEnv:PATH}:/extra", "NONE": "${containerEnv:NO:fallback}"},
@@ -256,7 +256,9 @@ private slots:
         QCOMPARE(arguments.count("-p"), 2);
         QVERIFY(all.contains("--init --privileged"));
         QVERIFY(all.contains("--memory 1g --entrypoint /bin/sh python:3.12 -c"));
+        config.runArgs << "-e" << "PASSWORD=sentinel-secret";
         const auto summary = je::devContainerSummary(config).join(u'\n');
+        QVERIFY(summary.contains("PASSWORD=•••") && !summary.contains("sentinel-secret"));
         for (const auto& part : {"python:3.12", "pip install x; a b; c d", "--privileged", "TOKEN", "echo host", "/a,b"}) {
             QVERIFY2(summary.contains(part), part);
         }
@@ -288,7 +290,7 @@ private slots:
                            "overrideCommand": true, "mounts": ["source=cache,target=/cache,type=volume"]})");
         QCOMPARE(config.error, QString());
         const auto up = je::devContainerComposeArguments(config, "/config/override.json", true);
-        QCOMPARE(up.mid(0, 3), QStringList({"compose", "-p", "app_devcontainer"}));
+        QCOMPARE(up.mid(0, 3), QStringList({"compose", "-p", "app_devcontainer_" + config.id.left(8)}));
         QCOMPARE(QDir::fromNativeSeparators(up.at(4)), QLatin1String(kProject) + QString("/compose.yml"));
         QCOMPARE(up.mid(up.indexOf("up")), QStringList({"up", "-d", "--build", "db", "app"}));
         const auto text = je::devContainerComposeOverride(config, environment);

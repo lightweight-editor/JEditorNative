@@ -26,6 +26,9 @@ struct ConsoleSpan {
     bool replaceLine;
 };
 
+/// 把 values 換成 •••，例如經由環境變數帶進去的密碼 / Replaces values with •••, such as a password handed over in a variable.
+QString withoutValues(QString text, const QStringList& values);
+
 struct ConsoleQueue;
 
 /// command.remote 有主機時在那台主機上執行，directory 裡的檔案跟著過去，報告跑完再取回 directory。

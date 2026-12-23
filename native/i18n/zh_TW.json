@@ -1038,6 +1038,7 @@
   "Failed with exit code %1.": "失敗，結束代碼 %1。",
   "Fast-forward only": "僅快轉",
   "FastAPI (uvicorn)": "FastAPI（uvicorn）",
+  "Features: %1": "Features：%1",
   "Fetch": "擷取",
   "Fetching %1 with git…": "正在以 git 擷取 %1…",
   "File": "檔案",

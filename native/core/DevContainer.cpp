@@ -1,5 +1,6 @@
 #include "core/DevContainer.h"
 
+#include "core/ConsoleProcess.h"
 #include "core/LspTypes.h"
 
 #include <QCoreApplication>
@@ -24,6 +25,7 @@ constexpr qsizetype kIdChars = 24;
 constexpr int kMaxPort = 65535;
 constexpr qsizetype kMaxNameChars = 40;
 constexpr qsizetype kMinHiddenChars = 6;
+constexpr qsizetype kProjectIdChars = 8;
 // 什麼都不做、但收到停止訊號就立刻結束的行程，並順便回收孤兒行程
 // Does nothing, ends at once when told to stop, and reaps orphans while waiting.
 constexpr char kKeepAlive[] = "trap 'exit 0' TERM; while sleep 1 & wait $!; do :; done";
@@ -241,7 +243,8 @@ void readContainer(const QJsonObject& json, DevContainerConfig& config) {
     // Compose 的服務預設照自己的指令跑 / A Compose service keeps its own command by default.
     config.overrideCommand = json.value("overrideCommand").toBool(config.composeFiles.isEmpty());
     config.stopOnExit = json.value("shutdownAction").toString() != QLatin1String("none");
-    config.features = !json.value("features").toObject().isEmpty();
+    config.featureNames = json.value("features").toObject().keys();
+    config.features = !config.featureNames.isEmpty();
     const QString python = json.value("customizations").toObject().value("vscode").toObject().value("settings").toObject()
                                .value("python.defaultInterpreterPath").toString();
     config.python = remoteProgramAllowed(python) ? python : QStringLiteral("python3");
@@ -520,7 +523,10 @@ QString devContainerComposeProject(const DevContainerConfig& config) {
     static const QRegularExpression other(QStringLiteral("[^a-z0-9_-]+"));
     static const QRegularExpression start(QStringLiteral("\\A[^a-z0-9]+"));
     const QString name = lastPart(config.project).toLower().remove(other).remove(start).left(kMaxNameChars);
-    return (name.isEmpty() ? QStringLiteral("project") : name) + QStringLiteral("_devcontainer");
+    // 加上識別碼：同名資料夾的兩個專案共用名稱時，Compose 會換掉另一個專案的容器
+    // The id is added because two projects in folders of the same name would share the name, and Compose would then replace
+    // the other project's containers.
+    return (name.isEmpty() ? QStringLiteral("project") : name) + QStringLiteral("_devcontainer_") + config.id.left(kProjectIdChars);
 }
 
 QStringList devContainerComposeArguments(const DevContainerConfig& config, const QString& overrideFile, bool build) {
@@ -607,6 +613,9 @@ QStringList devContainerSummary(const DevContainerConfig& config) {
     } else {
         lines.append(tr("Image: %1").arg(config.image));
     }
+    if (config.features) {
+        lines.append(tr("Features: %1").arg(config.featureNames.join(QStringLiteral(", "))));
+    }
     QStringList inside;
     for (const QStringList& command : config.createCommands + config.startCommands + config.attachCommands) {
         inside.append(commandText(command));
@@ -618,7 +627,7 @@ QStringList devContainerSummary(const DevContainerConfig& config) {
         !mounts.isEmpty()) {
         lines.append(tr("Also reaches: %1").arg(mounts.join(QStringLiteral("; "))));
     }
-    QStringList options = config.runArgs + config.capAdd + config.securityOpt;
+    QStringList options = config.buildOptions + config.runArgs + config.capAdd + config.securityOpt;
     if (config.privileged) {
         options.prepend(QStringLiteral("--privileged"));
     }
@@ -632,7 +641,8 @@ QStringList devContainerSummary(const DevContainerConfig& config) {
         lines.append(config.features ? tr("Runs on this computer, outside the container: %1").arg(config.hostCommand)
                                      : tr("Not run, because it is meant for this computer: %1").arg(config.hostCommand));
     }
-    return lines;
+    // 變數名稱已經列出來了，值不顯示 / The names of the variables are listed; their values are not shown.
+    return withoutValues(lines.join(u'\n'), config.hiddenValues).split(u'\n');
 }
 
 QStringList devContainerListArguments(const DevContainerConfig& config) {

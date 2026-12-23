@@ -218,9 +218,10 @@ starts the container with the steps' output in the Run window, checks that the c
 `shared` set, which `MainWindow::remoteProjectHost` returns, so runs, tests, coverage, debugging and the language server take
 the remote project's path without the upload. Two labels find the container again and tell whether its configuration changed;
 only containers with this project's label are ever removed. Compose gets an extra file with these settings from the
-configuration folder, and Features go through the official `devcontainer` command. Variable values reach the engine through its
-own environment (`passContainerVariables`), never on a command line, and `RunOptions::hidden` masks them in the output. The host
-is kept in memory only. `initializeCommand` is shown and not run.
+configuration folder and a project name that contains the project's id, and Features go through the official `devcontainer`
+command. The values of `containerEnv`, `remoteEnv` and build arguments reach the engine through its own environment
+(`passContainerVariables`), not a command line, and `RunOptions::hidden` masks them in the Run window. The host is kept in
+memory only. `initializeCommand` is shown and not run.
 
 **MCP server.** Tools › MCP Server starts `JEditorMcp.exe`, a helper that links QtNetwork. It
 listens on 127.0.0.1, answers MCP Streamable HTTP (JSON responses, protocol 2024-11-05 to 2025-11-25),

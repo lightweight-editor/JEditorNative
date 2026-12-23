@@ -297,6 +297,13 @@ QFuture<ConsoleDirectory> createConsoleDirectory(const QString& prefix) {
     });
 }
 
+QString withoutValues(QString text, const QStringList& values) {
+    for (const QString& value : values) {
+        text.replace(value, QStringLiteral("•••"));
+    }
+    return text;
+}
+
 ConsoleProcess::ConsoleProcess(const RunCommand& command, QObject* parent, ConsoleDirectory directory)
     : QObject(parent), queue_(std::make_shared<ConsoleQueue>()) {
     auto* worker = new ConsoleWorker(queue_, std::move(directory));

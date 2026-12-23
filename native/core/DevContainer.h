@@ -57,6 +57,7 @@ struct DevContainerConfig {
     bool stopOnExit = true;
     /// 用了 Features：要靠官方的 devcontainer 指令 / Uses Features, which need the official devcontainer command.
     bool features = false;
+    QStringList featureNames;
     QString python;
     QList<QStringList> createCommands;
     QList<QStringList> startCommands;

@@ -1038,6 +1038,7 @@
   "Failed with exit code %1.": "終了コード %1 で失敗しました。",
   "Fast-forward only": "早送りのみ (fast-forward)",
   "FastAPI (uvicorn)": "FastAPI（uvicorn）",
+  "Features: %1": "Features: %1",
   "Fetch": "フェッチ",
   "Fetching %1 with git…": "git で %1 を取得中…",
   "File": "ファイル",
