@@ -29,12 +29,20 @@ concurrency:
 env:
   QT_VERSION: "6.10.3"
   QT_MODULES: qtimageformats
+  # 正式版的建置編號，和發行標籤的最後一段相同；其他建置留空，就不會檢查更新
+  # The release's build number, the last part of its tag. Other builds leave it empty and never look for updates.
+  JEDITOR_BUILD_NUMBER: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_number || '' }}
   HOMEBREW_NO_AUTO_UPDATE: "1"
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
 
 jobs:
   build:
     name: build (arm64)
+    # dev 的推送已經建置過同一個 commit，從 dev 到 main 的 PR 不再建一次
+    # A push to dev already built this commit, so the pull request from dev to main does not build it again.
+    if: >-
+      github.event_name != 'pull_request' || github.head_ref != 'dev'
+      || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: macos-15
     timeout-minutes: 150
     steps:
@@ -104,6 +112,9 @@ jobs:
       # Builds dist/JEditor Native.app and starts it once on the real Cocoa platform; it must exit cleanly.
       - name: Package with Nuitka
         run: .venv/bin/python exe/build_nuitka.py --skip-native
+
+      - name: Memory budget
+        run: .venv/bin/python exe/check_memory.py
 
       # ditto 保留符號連結、執行權限與簽章；--keepParent 讓解壓縮後得到 JEditor Native.app
       # ditto keeps symbolic links, execute bits and signatures; --keepParent makes extraction yield JEditor Native.app.

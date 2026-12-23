@@ -117,6 +117,10 @@ public:
     void runAgentTool(const QString& name, const QJsonObject& input, std::function<void(const QString&, bool)> done);
     /// 說明 › 執行效能腳本 / Help › Run Performance Script.
     void runPerformanceScript();
+    /// 不問任何問題地執行腳本、把 JSON 報告寫到 report 後結束程式（CI 的記憶體檢查）。結束代碼：0 成功，1 腳本或報告有問題。
+    /// Run a script without asking anything, write a JSON report and exit (CI's memory check). The exit code is 0 on
+    /// success and 1 when the script or the report fails.
+    void runPerformanceScriptAndExit(const QString& script, const QString& report);
     void openLocation(const QString& path, const LspPosition& position);
 
 protected:
@@ -487,6 +491,7 @@ private:
     void configureLocalModel();
     void addSettingsSync(QMenu* manage, std::function<void()> reapply);
     void showPerformanceReport(const QString& report);
+    PerfRunner* startPerformanceScript(const PerfScript& script);
     void trainLineModel(std::function<void()> then);
     bool approveAgentEdit(const QString& title, const QString& preview);
     void editForAgent(const QString& path, const QJsonObject& input, std::function<void(const QString&, bool)> done);
@@ -525,13 +530,13 @@ private:
     // （MainWindowNotifications.cpp）/ PyCharm's Notifications: the centre, balloons, the tool window and the status
     // bar bell; the centre is found with NotificationCenter::of(this) (MainWindowNotifications.cpp).
     void createNotifications();
+    /// 未存檔內容的備份與更新檢查（MainWindowNotifications.cpp）/ Backups of unsaved text and the update check.
+    void createRecovery();
     void addNotificationActions(QMenu* view);
     void addNotificationBell();
     void toggleNotifications();
     std::unique_ptr<LocalHistory> localHistory_;
     QPointer<TerminalWidget> pythonConsole_;
-    /// 未存檔內容的備份與更新檢查（MainWindowNotifications.cpp）/ Backups of unsaved text and the update check.
-    void createRecovery();
     QPointer<QDockWidget> lastToolDock_;
     QByteArray defaultLayout_;
     QByteArray layoutBeforeMaximize_;
@@ -607,13 +612,13 @@ public:
     void saveSplitSession(QSettings& settings, const QString& group) const;
     void restoreSplitSession(const QSettings& settings, const QString& group);
     EditorDecorations* decorations_ = nullptr;
+    RecoveryController* recovery_ = nullptr;
+    UpdateChecker* updates_ = nullptr;
     EditorSplitGroups* split_ = nullptr;
 
 private:
     // PyCharm 的 View › Appearance 模式：專注、簡報、禪與全螢幕；一次一種，不存進設定（MainWindowViewModes.cpp）
     // PyCharm's View › Appearance modes: Distraction Free, Presentation, Zen and Full Screen; one at a time, never
-    RecoveryController* recovery_ = nullptr;
-    UpdateChecker* updates_ = nullptr;
     // saved (MainWindowViewModes.cpp).
     enum class ViewMode { Normal, DistractionFree, Presentation, Zen, FullScreen };
     struct ViewModeSnapshot {

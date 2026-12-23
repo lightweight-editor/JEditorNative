@@ -163,6 +163,12 @@ void showWindow(MainWindow& window) {
     // Unattended smoke runs: quit after a while, optionally saving a picture of the window first.
     // exit() rather than quit(): Qt 6's quit() closes the windows first, and closeEvent would write
     // the user's session.
+    const QString perfScript = qEnvironmentVariable("JEDITOR_PERF_SCRIPT");
+    const QString perfReport = qEnvironmentVariable("JEDITOR_PERF_REPORT");
+    if (!perfScript.isEmpty() && !perfReport.isEmpty()) {
+        window.runPerformanceScriptAndExit(perfScript, perfReport);
+        return;
+    }
     const int exitAfterMs = qEnvironmentVariableIntValue("JEDITOR_EXIT_AFTER_MS");
     if (exitAfterMs > 0) {
         QTimer::singleShot(exitAfterMs, &window, [&window] {
@@ -204,13 +210,13 @@ int runApplication(int& argc, char** argv) {
     // Wayland 依桌面檔名把視窗對應到工作列圖示 / Wayland matches the window to its launcher icon by the desktop file name.
     QApplication::setDesktopFileName(QStringLiteral("jeditor-native"));
 #endif
+    installCrashReporter(RecoveryController::reportFolder(), QByteArrayLiteral(JEDITOR_VERSION));
     initResources();
     QApplication::setWindowIcon(applicationIcon());
     std::unique_ptr<MainWindow> window;
     discoverPlugins(&app, [&app, &window](const PluginStartup& startup) {
         ThemeManager::instance().restoreFromSettings();
         chrome::followTheme();
-    installCrashReporter(RecoveryController::reportFolder(), QByteArrayLiteral(JEDITOR_VERSION));
         installTranslator(app, startup);
         window = std::make_unique<MainWindow>();
         showWindow(*window);

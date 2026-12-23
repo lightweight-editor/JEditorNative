@@ -149,6 +149,19 @@ qint64 currentMemoryUsage() {
 #endif
 }
 
+qint64 budgetedMemoryUsage() {
+#ifdef Q_OS_WIN
+    PROCESS_MEMORY_COUNTERS_EX counters{};
+    counters.cb = sizeof(counters);
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(counters)) != 0) {
+        return static_cast<qint64>(counters.PrivateUsage);
+    }
+    return -1;
+#else
+    return currentMemoryUsage();
+#endif
+}
+
 #ifdef Q_OS_WIN
 namespace {
 

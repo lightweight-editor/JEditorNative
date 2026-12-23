@@ -66,7 +66,9 @@ endif()
 include(cmake/Dependencies.cmake)
 
 if(MSVC)
-    add_compile_options(/W4 /permissive- /utf-8 /Zc:__cplusplus)
+    # /MP：同一個專案的檔案同時編譯；沒有它時 Visual Studio 一次只編一個 / /MP compiles a project's files in parallel;
+    # without it Visual Studio compiles them one at a time.
+    add_compile_options(/W4 /permissive- /utf-8 /Zc:__cplusplus /MP)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 else()
     # 和 MSVC 的 /W4 一樣不容許警告；-Wno-psabi 關掉 ARM 上 GCC 對舊版呼叫慣例的提示，那不是程式的問題

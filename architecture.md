@@ -23,7 +23,7 @@ the editor process stays small. Nothing runs or allocates until the user reaches
 | `native/app/` | `runApplication()`: UI scale, theme, translations, the window; `main.cpp` is the standalone executable for development and measurement |
 | `native/python/module.cpp` | The `jeditor_native._core` extension module on the stable ABI (3.11+): `run(argv) -> int`, `version() -> str`. Releases the GIL for the event loop |
 | `src/jeditor_native/` | The Python launch layer: DLL folder, `QT_PLUGIN_PATH`, the environment's `Scripts` on `PATH`, then `_core.run`. `cmake --install` puts `_core.pyd`, Qt's DLLs and the `qwindows` and `qmodernwindowsstyle` plugins here |
-| `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, dependency check, start-up check of the editor and its helpers with a throw-away settings folder), `launcher.py`, `i18n_strings.py` (collects `tr()` strings into the tables) |
+| `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, dependency check, start-up check of the editor and its helpers with a throw-away settings folder), `check_memory.py` (runs `memory_check.perf` in the packaged editor and fails above the platform's memory budget), `launcher.py`, `i18n_strings.py` (collects `tr()` strings into the tables) |
 | `tests/native/`, `tests/python/` | Qt Test suites run by CTest (integration tests drive real basedpyright, debugpy, pytest and git); pytest for the launch layer |
 | `cmake/Dependencies.cmake` | Tree-sitter and tree-sitter-python sources, pinned by version and SHA-256 |
 
@@ -42,7 +42,7 @@ header (Qt's `slots` macro clashes with `Python.h`).
   `project-<hash>` group (`projectGroup` / `projectKey`). User plugins, colour schemes and
   `snippets.json` sit beside the settings file.
 - Environment: `JEDITOR_CONFIG_DIR`, `JEDITOR_FONT_ENGINE`, `JEDITOR_EXIT_AFTER_MS`,
-  `JEDITOR_SCREENSHOT`, `JEDITOR_DUMP_ACTIONS` (see `docs/settings-file.md`).
+  `JEDITOR_SCREENSHOT`, `JEDITOR_DUMP_ACTIONS`, `JEDITOR_PERF_SCRIPT` with `JEDITOR_PERF_REPORT` (see `docs/settings-file.md`).
 
 ## 4. Main flows
 

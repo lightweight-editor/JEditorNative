@@ -105,3 +105,4 @@ For automated checks of the editor itself:
 | `JEDITOR_EXIT_AFTER_MS` | Exit after this many milliseconds, without saving the session |
 | `JEDITOR_SCREENSHOT` | Save a picture of the window to this file before that exit |
 | `JEDITOR_DUMP_ACTIONS` | Write all commands and their shortcuts to this file |
+| `JEDITOR_PERF_SCRIPT`, `JEDITOR_PERF_REPORT` | Run this [performance script](tools.md#performance-scripts), write a JSON report to the second file and exit |

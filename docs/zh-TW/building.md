@@ -135,7 +135,11 @@ PYTHONPATH=src .venv/bin/python -m jeditor_native
 這個腳本建置 C++ 模組，用 Nuitka 打包啟動層，再把編輯器和每個輔助程式各啟動一次；有一個沒有正常結束就算失敗。
 在 Windows 和 Linux 上還會檢查需要的函式庫都在封裝裡。結果在 Windows 上是 `dist\launcher.dist`，Linux 上是 `dist/launcher.dist`，macOS 上是 `dist/JEditor Native.app`。
 
-GitHub Actions 會建置並測試每次推送到 `main` 和 `dev` 的內容，以及每個 Pull Request。推送到 `main` 還會發布一個
+接著 `exe\check_memory.py` 會啟動封裝好的編輯器、執行 `exe\memory_check.perf`，任何一步的記憶體超過該系統的門檻就失敗。
+刻意要用更多記憶體時，在同一個 commit 裡調高門檻並說明原因。
+
+GitHub Actions 會建置並測試每次推送到 `main` 和 `dev` 的內容，以及每個 Pull Request；從 `dev` 到 `main` 的除外，因為那些 commit
+已經建置過。它也會檢查記憶體門檻。推送到 `main` 還會發布一個
 [版本](https://github.com/lightweight-editor/JEditorNative/releases)，附上所有系統的封裝檔。
 
 ## 參與開發

@@ -8,6 +8,11 @@ namespace je {
 /// The physical memory this process uses right now, in bytes; -1 when it cannot be read.
 qint64 currentMemoryUsage();
 
+/// 量記憶體門檻用的數字：Windows 是私有記憶體（不含共用的 DLL，也不受系統修剪工作集影響），其他系統同 currentMemoryUsage。
+/// The figure for memory budgets: private memory on Windows (no shared DLLs, unaffected when the system trims the working
+/// set), the same as currentMemoryUsage elsewhere.
+qint64 budgetedMemoryUsage();
+
 struct MemorySample {
     qint64 editor = -1;
     qint64 childBytes = 0;
