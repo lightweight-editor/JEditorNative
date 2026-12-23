@@ -381,10 +381,14 @@ RunSettingsPage::RunSettingsPage(QWidget* parent)
     : SettingsPage(parent),
       showPlots_(new QCheckBox(tr("Show matplotlib plots in the Plots tool window"), this)),
       showValuesInline_(new QCheckBox(tr("Show debugger values inline"), this)),
+      justMyCode_(new QCheckBox(tr("Debug only my own code, not libraries"), this)),
+      childProcesses_(new QCheckBox(tr("Also debug the child processes that a Python program starts"), this)),
       shell_(new QComboBox(this)) {
     const std::unique_ptr<QSettings> settings = openSettings();
     showPlots_->setChecked(settings->value(QLatin1StringView(kShowPlotsKey), true).toBool());
     showValuesInline_->setChecked(settings->value(inline_debug::kShowValuesInlineKey, true).toBool());
+    justMyCode_->setChecked(settings->value(settings_keys::kDebugJustMyCode, true).toBool());
+    childProcesses_->setChecked(settings->value(settings_keys::kDebugChildProcesses, true).toBool());
     shell_->setEditable(true);
     shell_->setInsertPolicy(QComboBox::NoInsert);
     shell_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -406,6 +410,8 @@ RunSettingsPage::RunSettingsPage(QWidget* parent)
     auto* layout = new QFormLayout(this);
     layout->addRow(QString(), showPlots_);
     layout->addRow(QString(), showValuesInline_);
+    layout->addRow(QString(), justMyCode_);
+    layout->addRow(QString(), childProcesses_);
     layout->addRow(tr("Terminal shell:"), shell_);
     auto* note = new QLabel(tr("The shell starts from an argument list, never through another shell. New terminal tabs use it."), this);
     note->setWordWrap(true);
@@ -435,6 +441,8 @@ void RunSettingsPage::apply() {
     const std::unique_ptr<QSettings> settings = openSettings();
     settings->setValue(QLatin1StringView(kShowPlotsKey), showPlots_->isChecked());
     settings->setValue(inline_debug::kShowValuesInlineKey, showValuesInline_->isChecked());
+    settings->setValue(settings_keys::kDebugJustMyCode, justMyCode_->isChecked());
+    settings->setValue(settings_keys::kDebugChildProcesses, childProcesses_->isChecked());
     settings->setValue(settings_keys::kTerminalShell, shell_->currentText().trimmed());
 }
 

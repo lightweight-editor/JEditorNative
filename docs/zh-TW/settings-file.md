@@ -36,6 +36,8 @@ nav_order: 19
 | `run/interpreter` | 專案沒有自己的 Python 時使用的 Python |
 | `terminal/shell` | 新終端機分頁的 Shell |
 | `vcs/gitExecutable` | Git 程式；空白表示使用 `PATH` |
+| `debug/justMyCode` | 只在自己的程式碼停下與逐步執行 | `true` |
+| `debug/childProcesses` | 也偵錯程式啟動的 Python 子程序 | `true` |
 | `debug/nodeExecutable` | 偵錯 JavaScript 用的 Node.js；空白表示使用 `PATH` |
 | `python/packageManager` | `pip` 或 `uv`；空白表示自動選擇 |
 | `newProject/environmentTool` | `auto`、`venv`、`uv`、`virtualenv` 或 `conda` |

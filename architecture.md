@@ -520,6 +520,14 @@ and 4,800 call edges). Benchmarking requires confirmation and launches 2 to 10 s
 timing each from startup to exit. The CSV/TSV reader accepts 2 MiB, 20,000 rows, 64 columns and
 120,000 cells. Sampling preserves extrema in at most 1,200 displayed points. Charts use QPainter.
 
+**Several debugged processes.** `DebugSession` keeps one `DebugTarget` (a `DapClient` and its stop state) per process. The
+first is the program. With `subProcess` on, debugpy holds every Python child until a client attaches and announces it with
+`debugpyAttach`; `DebugTargets.cpp` answers with a new connection to the given port. The editor has no sockets, so
+`core/DebugBridge` runs a few lines of Python that join a process's pipes to the port. Attach to Process uses the same bridge.
+Breakpoints go to every process. One process is on screen at a time: another that stops waits in the thread list and is shown
+when the first continues, or when a step has not stopped after 700 ms. Remote sessions keep child processes off, because
+their single SSH connection carries one DAP stream.
+
 **JavaScript debugging.** A Node.js process (`debug/nodeExecutable`, else `node` from absolute PATH entries
 outside the project; Run › Node.js Interpreter…) runs a bundled adapter written to a private temporary folder
 created by this process, named by content hash and verified on a worker before each start (the 25 KB script

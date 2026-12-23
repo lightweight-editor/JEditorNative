@@ -171,6 +171,15 @@ void MainWindow::createDebugActions(QMenu* runMenu) {
             debugSession_->runToLine(editor->filePath(), editor->textCursor().blockNumber());
         }
     });
+    QAction* jump = addAction(runMenu, tr("Jump to Cursor"), QKeySequence(), [this] {
+        if (CodeEditor* editor = currentEditor()) {
+            debugSession_->jumpToLine(editor->filePath(), editor->textCursor().blockNumber(), this, [this](bool ok, const QString& reason) {
+                if (!ok) {
+                    statusBar()->showMessage(tr("Cannot jump to this line: %1").arg(reason), kDebugMessageMs);
+                }
+            });
+        }
+    });
     // 在遠端主機（例如 Raspberry Pi）上除錯目前的檔案 / Debug the current file on a remote host such as a Raspberry Pi.
     QAction* remoteDebug = runMenu->addAction(tr("Debug on Remote Host…"));
     connect(remoteDebug, &QAction::triggered, this, [this, remoteDebug] {
@@ -197,7 +206,7 @@ void MainWindow::createDebugActions(QMenu* runMenu) {
     stopDebugAction_ = new QAction(tr("Stop"), this);
     stopDebugAction_->setToolTip(tr("Stop debugging (Ctrl+F2)"));
     connect(stopDebugAction_, &QAction::triggered, debugSession_, &DebugSession::stop);
-    pausedActions_ = {resume, stepOver, stepInto, stepOut, runToCursor, evaluate};
+    pausedActions_ = {resume, stepOver, stepInto, stepOut, runToCursor, jump, evaluate};
     resume->setIcon(icon(IconId::Resume, IconTone::Success));
     pauseAction_->setIcon(icon(IconId::Pause));
     stepOver->setIcon(icon(IconId::StepOver));
@@ -274,11 +283,14 @@ void MainWindow::debugCurrentFile() {
     startDebugging(launch);
 }
 
-void MainWindow::startDebugging(const DebugLaunch& launch) {
+void MainWindow::startDebugging(DebugLaunch launch) {
     if (debugSession_->isActive()) {
         QMessageBox::information(this, tr("Debug"), tr("A debug session is already running. Stop it first (Ctrl+F2)."));
         return;
     }
+    const std::unique_ptr<QSettings> settings = openSettings();
+    launch.justMyCode = settings->value(settings_keys::kDebugJustMyCode, true).toBool();
+    launch.childProcesses = settings->value(settings_keys::kDebugChildProcesses, true).toBool();
     lastDebugLaunch_ = launch.isJavaScript() ? DebugLaunch{} : launch;
     debugPanel_->clearConsole();
     showBottomPanel(debugPanel_);

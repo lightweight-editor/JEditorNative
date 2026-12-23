@@ -2,9 +2,11 @@
 
 #include "core/BreakpointStore.h"
 #include "core/DapClient.h"
+#include "core/DebugBridge.h"
 #include "core/JavaScriptDebug.h"
 #include "core/LspTypes.h"
 #include "core/RemoteJobs.h"
+#include "ui/DebugTarget.h"
 
 #include <QDir>
 #include <QFutureWatcher>
@@ -26,6 +28,10 @@ constexpr int kStopTimeoutMs = 3000;
 constexpr int kDrainQuietMs = 500;
 constexpr int kDrainLimitMs = 3000;
 constexpr int kMaxFrames = 200;
+// 逐步執行多半立刻停下；超過這段時間還在跑（例如在等停住的子程序），就改顯示另一個停住的程序
+// A step usually stops at once. One still running after this long, waiting for a paused child say, gives way to
+// another stopped process.
+constexpr int kNextStopMs = 700;
 
 DebugVariable variableFrom(const QJsonObject& object) {
     const auto hint = object.value("presentationHint").toObject();
@@ -42,6 +48,8 @@ DebugFrame frameFrom(const QJsonObject& object) {
             std::max(0, object.value("column").toInt() - 1)};
 }
 
+}  // namespace
+
 QProcessEnvironment adapterEnvironment(const DebugLaunch& launch) {
     auto environment = launch.environment.isEmpty() ? QProcessEnvironment::systemEnvironment() : launch.environment;
     if (launch.isJavaScript()) {
@@ -57,6 +65,8 @@ QProcessEnvironment adapterEnvironment(const DebugLaunch& launch) {
     }
     return environment;
 }
+
+namespace {
 
 QString nodeError(const JavaScriptAdapterLaunch& prepared) {
     using Error = JavaScriptAdapterLaunch::Error;
@@ -79,34 +89,30 @@ QString nodeError(const JavaScriptAdapterLaunch& prepared) {
 }  // namespace
 
 DebugSession::DebugSession(BreakpointStore* breakpoints, QObject* parent)
-    : QObject(parent), breakpoints_(breakpoints), client_(new DapClient(this)), drainLimit_(new QTimer(this)),
+    : QObject(parent), breakpoints_(breakpoints), nextStopTimer_(new QTimer(this)), drainLimit_(new QTimer(this)),
       drainTimer_(new QTimer(this)) {
+    current_ = addTarget(0);
+    nextStopTimer_->setSingleShot(true);
+    nextStopTimer_->setInterval(kNextStopMs);
+    connect(nextStopTimer_, &QTimer::timeout, this, &DebugSession::showNextStopped);
     drainLimit_->setSingleShot(true);
     connect(drainLimit_, &QTimer::timeout, this, &DebugSession::stop);
     drainTimer_->setSingleShot(true);
     drainTimer_->setInterval(kDrainQuietMs);
     connect(drainTimer_, &QTimer::timeout, this, &DebugSession::stop);
-    connect(client_, &DapClient::event, this, &DebugSession::onEvent);
-    connect(client_, &DapClient::exited, this, &DebugSession::onAdapterExited);
-    connect(client_, &DapClient::logMessage, this, [this](const QString& text) { emit output(text + u'\n', "console"); });
-    connect(breakpoints_, &BreakpointStore::changed, this, [this](const QString& path) {
-        if (initialized_) {
-            sendBreakpoints(path);
+    connect(breakpoints_, &BreakpointStore::changed, this, &DebugSession::sendBreakpoints);
+    connect(breakpoints_, &BreakpointStore::functionsChanged, this, [this] {
+        if (!isJavaScript()) {
+            broadcast("setFunctionBreakpoints", functionBreakpointArguments());
         }
     });
-    connect(breakpoints_, &BreakpointStore::mutedChanged, this, [this] {
-        if (initialized_) {
-            for (const QString& path : breakpoints_->paths()) {
-                sendBreakpoints(path);
-            }
-        }
-    });
+    connect(breakpoints_, &BreakpointStore::mutedChanged, this, &DebugSession::sendAllBreakpoints);
 }
 
 DebugSession::~DebugSession() = default;
 
 QString DebugSession::errorOutput() const {
-    return client_->errorOutput();
+    return targets_.first()->client->errorOutput();
 }
 
 QString DebugSession::adapterError(const QString& message) const {
@@ -150,11 +156,11 @@ bool DebugSession::start(const DebugLaunch& launch) {
         return false;
     }
     launch_ = launch;
-    initialized_ = false;
+    targets_.first()->reset();
     launchFailed_ = false;
+    programEnded_ = false;
     forceRun_ = false;
     currentThread_ = 0;
-    threads_.clear();
     frames_.clear();
     currentFrame_ = -1;
     temporaryPath_.clear();
@@ -172,6 +178,12 @@ bool DebugSession::start(const DebugLaunch& launch) {
     if (launch_.remote) {
         prepareRemoteAdapter();
         return true;
+    }
+    if (launch_.isAttach()) {
+        // 執行中的程式已經有自己的轉接器，直接連過去；另外啟動一個的話，它只會等別人連進來
+        // The running program already has an adapter, so connect to it. A new one would only wait for a connection.
+        const QString host = launch_.attachHost.isEmpty() ? QStringLiteral("127.0.0.1") : launch_.attachHost;
+        return startAdapter(debugBridgeCommand(launch_.python, host, launch_.attachPort));
     }
     return startAdapter({launch.python, "-m", "debugpy.adapter"});
 }
@@ -242,24 +254,22 @@ void DebugSession::failStart(const QString& message) {
 }
 
 bool DebugSession::startAdapter(const QStringList& command) {
-    if (!client_->start(command, launch_.workingDirectory, adapterEnvironment(launch_))) {
+    DebugTarget* program = targets_.first();
+    if (!program->client->start(command, launch_.workingDirectory, adapterEnvironment(launch_))) {
         launch_.endpoint.clear();
         setState(State::Idle);
         emit finished(true);
         return false;
     }
-    const QJsonObject arguments{{"clientID", "jeditor-native"},    {"clientName", "JEditor Native"},
-                                {"adapterID", isJavaScript() ? "javascript" : "python"}, {"pathFormat", "path"},
-                                {"linesStartAt1", true},           {"columnsStartAt1", true},
-                                {"supportsVariableType", true},    {"supportsRunInTerminalRequest", false}};
-    client_->request("initialize", arguments, this, [this](bool success, const QJsonObject&, const QString& message) {
+    const QJsonObject arguments = initializeArguments(isJavaScript());
+    program->client->request("initialize", arguments, this, [this, program](bool success, const QJsonObject&, const QString& message) {
         if (!success && !stopping_) {
             launchFailed_ = true;
             emit output(tr("The debug adapter refused to start: %1\n").arg(adapterError(message)), "stderr");
             stop();
             return;
         }
-        initialized_ = success;
+        program->initialized = success;
         if (!stopping_) {
             sendLaunch();
         }
@@ -276,7 +286,9 @@ QJsonObject DebugSession::launchArguments() const {
                 {"args", QJsonArray::fromStringList(launch_.arguments)}};
     }
     if (launch_.remote) {
-        return remoteDebugAttachArguments(*launch_.remote);
+        QJsonObject arguments = remoteDebugAttachArguments(*launch_.remote);
+        arguments.insert("justMyCode", launch_.justMyCode);
+        return arguments;
     }
     if (launch_.isAttach()) {
         const QString host = launch_.attachHost.isEmpty() ? QStringLiteral("127.0.0.1") : launch_.attachHost;
@@ -284,7 +296,7 @@ QJsonObject DebugSession::launchArguments() const {
                 {"request", "attach"},
                 {"name", "JEditor Native"},
                 {"connect", QJsonObject{{"host", host}, {"port", launch_.attachPort}}},
-                {"justMyCode", true},
+                {"justMyCode", launch_.justMyCode},
                 {"redirectOutput", true}};
     }
     QJsonObject arguments{{"type", "python"},
@@ -293,15 +305,15 @@ QJsonObject DebugSession::launchArguments() const {
                           {"python", QJsonArray{launch_.python}},
                           {"args", QJsonArray::fromStringList(launch_.arguments)},
                           {"cwd", launch_.workingDirectory},
-                          {"justMyCode", true},
+                          {"justMyCode", launch_.justMyCode},
                           {"console", "internalConsole"},
                           {"redirectOutput", true},
                           {"showReturnValue", true},
-                          // 預設值會讓每個 Python 子程序停住，等另一個偵錯用戶端連上才執行；這裡不接子程序，所以要關掉，
+                          // 開著的時候，每個 Python 子程序都停住等偵錯用戶端連上（attachChild），所以不接的時候一定要關掉，
                           // 否則用 multiprocessing 的程式永遠跑不完
-                          // By default every Python child process stops until a second debug client attaches. None
-                          // does here, so turn it off or a program using multiprocessing never finishes.
-                          {"subProcess", false}};
+                          // When on, every Python child process waits for a debug client (attachChild), so it must be
+                          // off when none attaches, or a program using multiprocessing never finishes.
+                          {"subProcess", launch_.childProcesses}};
     if (!launch_.module.isEmpty()) {
         arguments.insert("module", launch_.module);
     } else {
@@ -314,7 +326,7 @@ void DebugSession::sendLaunch() {
     // debugpy 要等 configurationDone 之後才回覆 launch，所以不能等它的回應再設中斷點
     // debugpy answers launch only after configurationDone, so breakpoints cannot wait for that answer.
     const QString command = launch_.isAttach() ? QStringLiteral("attach") : QStringLiteral("launch");
-    client_->request(command, launchArguments(), this, [this](bool success, const QJsonObject&, const QString& message) {
+    targets_.first()->client->request(command, launchArguments(), this, [this](bool success, const QJsonObject&, const QString& message) {
         if (!success && !stopping_) {
             launchFailed_ = true;
             emit output(tr("Could not launch: %1\n").arg(adapterError(message)), "stderr");
@@ -324,17 +336,18 @@ void DebugSession::sendLaunch() {
     launch_.endpoint.clear();
 }
 
-void DebugSession::onEvent(const QString& name, const QJsonObject& body) {
+void DebugSession::onEvent(DebugTarget* target, const QString& name, const QJsonObject& body) {
     if (stopping_ && name != "output" && name != "exited") {
         return;
     }
     if (name == "initialized") {
-        onInitializedEvent();
+        onInitializedEvent(target);
     } else if (name == "stopped") {
-        onStopped(body);
+        onStopped(target, body);
     } else if (name == "continued") {
-        clearFrames();
-        setState(State::Running);
+        onContinued(target);
+    } else if (name == "debugpyAttach") {
+        attachChild(body);
     } else if (name == "output") {
         const QString category = body.value("category").toString();
         if (category != "telemetry") {
@@ -346,60 +359,52 @@ void DebugSession::onEvent(const QString& name, const QJsonObject& body) {
     } else if (name == "exited") {
         emit output(tr("\nProcess finished with exit code %1\n").arg(body.value("exitCode").toInt()), "console");
     } else if (name == "terminated") {
-        // 程式最後的輸出可能在 terminated 之後才送到（走另一條管道）：等輸出安靜下來再中斷連線，
-        // 否則最後幾行會不見
-        // The program's last output can arrive after terminated, through another channel: wait for the
-        // output to go quiet before disconnecting, or the final lines would be lost.
-        if (!drainLimit_->isActive()) {
-            drainLimit_->start(kDrainLimitMs);
-            drainTimer_->start();
-        }
+        onTerminated(target);
     }
 }
 
-void DebugSession::onInitializedEvent() {
-    for (const QString& path : breakpoints_->paths()) {
-        sendBreakpoints(path);
+void DebugSession::onTerminated(DebugTarget* target) {
+    if (target == targets_.first()) {
+        programEnded_ = true;
+    } else {
+        removeChild(target);
     }
-    // 像 PyCharm：預設未處理的例外會停下來 / As in PyCharm, an uncaught exception stops execution by default.
-    client_->request("setExceptionBreakpoints", {{"filters", QJsonArray::fromStringList(exceptionFilters_)}}, this, {});
-    client_->request("configurationDone", {}, this, {});
-    setState(State::Running);
-}
-
-void DebugSession::sendBreakpoints(const QString& path) {
-    if (isJavaScript() != isJavaScriptFile(path)) {
+    // 程式結束後子程序可能還在跑，等它們也結束 / Child processes can outlive the program; wait for them too.
+    if (!programEnded_ || targets_.size() > 1 || drainLimit_->isActive()) {
         return;
     }
-    // 停用中斷點時送空清單，但跑到游標處的暫時中斷點照樣有效
-    // Muted breakpoints are sent as an empty list; the run-to-cursor breakpoint still applies.
-    QList<int> lines = breakpoints_->isMuted() || forceRun_ ? QList<int>() : breakpoints_->lines(path);
-    lines.removeIf([this, &path](int line) { return !breakpoints_->options(path, line).enabled; });
-    if (!temporaryPath_.isEmpty() && pathKey(temporaryPath_) == pathKey(path) && !lines.contains(temporaryLine_)) {
-        lines.append(temporaryLine_);
-    }
-    QJsonArray breakpoints;
-    for (const int line : lines) {
-        QJsonObject breakpoint{{"line", line + 1}};
-        const BreakpointOptions options = breakpoints_->options(path, line);
-        if (!options.condition.isEmpty()) {
-            breakpoint.insert("condition", options.condition);
-        }
-        if (!options.hitCondition.isEmpty()) {
-            breakpoint.insert("hitCondition", options.hitCondition);
-        }
-        if (!options.logMessage.isEmpty()) {
-            breakpoint.insert("logMessage", options.logMessage);
-        }
-        breakpoints.append(breakpoint);
-    }
-    const QJsonObject arguments{{"source", QJsonObject{{"path", QDir::toNativeSeparators(path)}}}, {"breakpoints", breakpoints}};
-    client_->request("setBreakpoints", arguments, this, {});
+    // 程式最後的輸出可能在 terminated 之後才送到（走另一條管道）：等輸出安靜下來再中斷連線，否則最後幾行會不見
+    // The program's last output can arrive after terminated, through another channel: wait for the output to go
+    // quiet before disconnecting, or the final lines would be lost.
+    drainLimit_->start(kDrainLimitMs);
+    drainTimer_->start();
 }
 
-void DebugSession::onStopped(const QJsonObject& body) {
+void DebugSession::onInitializedEvent(DebugTarget* target) {
+    DapClient* const adapter = target->client;
+    for (const QString& path : breakpoints_->paths()) {
+        if (isJavaScript() == isJavaScriptFile(path)) {
+            adapter->request("setBreakpoints", breakpointArguments(path), this, {});
+        }
+    }
+    if (!isJavaScript()) {
+        adapter->request("setFunctionBreakpoints", functionBreakpointArguments(), this, {});
+    }
+    // 像 PyCharm：預設未處理的例外會停下來 / As in PyCharm, an uncaught exception stops execution by default.
+    adapter->request("setExceptionBreakpoints", exceptionArguments(), this, {});
+    adapter->request("configurationDone", {}, this, {});
+    if (target == targets_.first()) {
+        setState(State::Running);
+    }
+}
+
+void DebugSession::onStopped(DebugTarget* target, const QJsonObject& body) {
+    const QString reason = body.value("reason").toString();
+    target->stopped = true;
+    target->atBreakpoint = reason == QStringLiteral("breakpoint");
+    target->byPause = reason == QStringLiteral("pause");
     if (body.contains("threadId")) {
-        currentThread_ = body.value("threadId").toInt();
+        target->thread = body.value("threadId").toInt();
     }
     if (!temporaryPath_.isEmpty()) {
         // 跑到游標處的暫時中斷點用一次就拿掉 / The run-to-cursor breakpoint is used once, then removed.
@@ -408,28 +413,26 @@ void DebugSession::onStopped(const QJsonObject& body) {
     }
     if (std::exchange(forceRun_, false)) {
         // 強制跑到游標處時暫停了其他中斷點，停下來後送回去 / Force Run to Cursor held the others back; restore them.
-        for (const QString& path : breakpoints_->paths()) {
-            sendBreakpoints(path);
-        }
+        sendAllBreakpoints();
     }
-    stoppedAtBreakpoint_ = body.value("reason").toString() == QStringLiteral("breakpoint");
-    setState(State::Paused);
-    requestThreads();
-    requestStackTrace();
+    if (target != current_ && (isPaused() || nextStopTimer_->isActive())) {
+        // 使用者正在看另一個程序：這一個留在執行緒清單裡等 / The user is looking at another process; this one waits
+        // in the thread list.
+        requestThreads(target);
+        return;
+    }
+    switchTo(target);
 }
 
-void DebugSession::requestThreads() {
-    client_->request("threads", {}, this, [this](bool success, const QJsonObject& body, const QString&) {
-        if (!success || !isPaused()) {
-            return;
-        }
-        threads_.clear();
-        for (const QJsonValue& value : body.value("threads").toArray()) {
-            const QJsonObject thread = value.toObject();
-            threads_.append({thread.value("id").toInt(), thread.value("name").toString()});
-        }
+void DebugSession::onContinued(DebugTarget* target) {
+    target->stopped = false;
+    if (target != current_) {
         emit threadsChanged();
-    });
+        return;
+    }
+    clearFrames();
+    setState(State::Running);
+    showNextStopped();
 }
 
 void DebugSession::clearFrames() {
@@ -445,7 +448,7 @@ void DebugSession::requestStackTrace() {
     clearFrames();
     const QJsonObject arguments{{"threadId", currentThread_}, {"startFrame", 0}, {"levels", kMaxFrames}};
     const auto revision = frameRevision_;
-    client_->request("stackTrace", arguments, this, [this, revision](bool success, const QJsonObject& body, const QString&) {
+    client()->request("stackTrace", arguments, this, [this, revision](bool success, const QJsonObject& body, const QString&) {
         if (revision != frameRevision_ || !isPaused()) {
             return;
         }
@@ -465,14 +468,6 @@ void DebugSession::requestStackTrace() {
         }
         emit scopesChanged({});
     });
-}
-
-void DebugSession::selectThread(int threadId) {
-    if (!isPaused() || threadId == currentThread_) {
-        return;
-    }
-    currentThread_ = threadId;
-    requestStackTrace();
 }
 
 void DebugSession::selectFrame(int index) {
@@ -509,14 +504,14 @@ void DebugSession::requestScopes() {
         }
         emit scopesChanged(scopes);
     };
-    client_->request("scopes", {{"frameId", frameId()}}, this, receive);
+    client()->request("scopes", {{"frameId", frameId()}}, this, receive);
 }
 
 void DebugSession::fetchVariables(int reference, QObject* context, VariablesHandler handler) {
     if (!isPaused() || reference <= 0) {
         return;
     }
-    client_->request("variables", {{"variablesReference", reference}}, context,
+    client()->request("variables", {{"variablesReference", reference}}, context,
                      [handler](bool success, const QJsonObject& body, const QString&) {
                          QList<DebugVariable> variables;
                          if (success) {
@@ -537,14 +532,14 @@ void DebugSession::requestJavaScriptType(int reference, QObject* context, std::f
         handler({});
         return;
     }
-    client_->request("jeditor/typeSource", {{"variablesReference", reference}}, context,
+    client()->request("jeditor/typeSource", {{"variablesReference", reference}}, context,
                      [handler](bool success, const QJsonObject& body, const QString&) {
                          handler(success ? frameFrom(body) : DebugFrame{});
                      });
 }
 
 void DebugSession::evaluate(const QString& expression, QObject* context, EvaluateHandler handler) {
-    if (!isActive() || !initialized_) {
+    if (!isActive() || !current_->initialized) {
         handler(false, tr("No debug session"));
         return;
     }
@@ -552,7 +547,7 @@ void DebugSession::evaluate(const QString& expression, QObject* context, Evaluat
     if (isPaused() && frameId() >= 0) {
         arguments.insert("frameId", frameId());
     }
-    client_->request("evaluate", arguments, context, [this, handler](bool success, const QJsonObject& body, const QString& message) {
+    client()->request("evaluate", arguments, context, [this, handler](bool success, const QJsonObject& body, const QString& message) {
         handler(success, success ? body.value("result").toString() : adapterError(message));
     });
 }
@@ -563,7 +558,7 @@ void DebugSession::evaluateWatch(const QString& expression, QObject* context, Ev
         return;
     }
     const QJsonObject arguments{{"expression", expression}, {"context", "watch"}, {"frameId", frameId()}};
-    client_->request("evaluate", arguments, context, [this, handler](bool success, const QJsonObject& body, const QString& message) {
+    client()->request("evaluate", arguments, context, [this, handler](bool success, const QJsonObject& body, const QString& message) {
         handler(success, success ? body.value("result").toString() : adapterError(message));
     });
 }
@@ -576,7 +571,7 @@ void DebugSession::setVariable(int parentReference, const QString& name, const Q
     }
     const QJsonObject arguments{{"variablesReference", parentReference}, {"name", name}, {"value", value}};
     const auto revision = frameRevision_;
-    client_->request("setVariable", arguments, context, [this, revision, handler](bool success, const QJsonObject& body, const QString& message) {
+    client()->request("setVariable", arguments, context, [this, revision, handler](bool success, const QJsonObject& body, const QString& message) {
         if (revision == frameRevision_ && isPaused()) {
             // 設值也可能改變型別、子項目與監看式，重新取得同一框架的範圍。
             // Assignment can change the type, children and watch results. Refresh the same frame.
@@ -590,9 +585,7 @@ void DebugSession::setVariable(int parentReference, const QString& name, const Q
 
 void DebugSession::setExceptionFilters(const QStringList& filters) {
     exceptionFilters_ = filters;
-    if (initialized_) {
-        client_->request("setExceptionBreakpoints", {{"filters", QJsonArray::fromStringList(filters)}}, this, {});
-    }
+    broadcast("setExceptionBreakpoints", exceptionArguments());
 }
 
 void DebugSession::sendStep(const QString& command) {
@@ -601,13 +594,28 @@ void DebugSession::sendStep(const QString& command) {
     }
     // debugpy 逐步執行後不一定送 continued，先自己切到執行中
     // debugpy does not always send continued after a step, so switch to running here.
+    current_->stopped = false;
     setState(State::Running);
     clearFrames();
-    client_->request(command, {{"threadId", currentThread_}}, this, {});
+    client()->request(command, {{"threadId", currentThread_}}, this, {});
+    nextStopTimer_->start();
 }
 
 void DebugSession::resume() {
+    if (!isPaused()) {
+        return;
+    }
+    // 「暫停」停住了每個程序，所以一起繼續；停在各自中斷點的程序則一次繼續一個
+    // Pause stopped every process, so they resume together. Processes at their own breakpoints resume one at a time.
+    for (DebugTarget* target : std::as_const(targets_)) {
+        if (current_->byPause && target != current_ && target->stopped && target->byPause) {
+            target->stopped = false;
+            target->client->request("continue", {{"threadId", target->thread}}, this, {});
+        }
+    }
     sendStep("continue");
+    nextStopTimer_->stop();
+    showNextStopped();
 }
 
 void DebugSession::stepOver() {
@@ -623,19 +631,23 @@ void DebugSession::stepOut() {
 }
 
 void DebugSession::pause() {
-    if (state_ == State::Running) {
-        client_->request("pause", {{"threadId", currentThread_}}, this, {});
+    if (state_ != State::Running) {
+        return;
+    }
+    for (DebugTarget* target : std::as_const(targets_)) {
+        if (target->initialized && !target->stopped) {
+            target->client->request("pause", {{"threadId", target->thread}}, this, {});
+        }
     }
 }
 
 void DebugSession::removeTemporaryBreakpointHit() {
-    if (!std::exchange(stoppedAtBreakpoint_, false) || frames_.isEmpty()) {
+    if (!std::exchange(current_->atBreakpoint, false) || frames_.isEmpty()) {
         return;
     }
     const DebugFrame& top = frames_.first();
     if (breakpoints_->contains(top.path, top.line) && breakpoints_->options(top.path, top.line).temporary) {
         breakpoints_->toggle(top.path, top.line);
-        sendBreakpoints(top.path);
     }
 }
 
@@ -644,7 +656,7 @@ void DebugSession::requestStepInTargets(QObject* context, StepTargetsHandler han
         handler({});
         return;
     }
-    client_->request("stepInTargets", {{"frameId", frameId()}}, context,
+    client()->request("stepInTargets", {{"frameId", frameId()}}, context,
                      [handler](bool success, const QJsonObject& body, const QString&) {
                          QList<StepTarget> targets;
                          for (const QJsonValue& value : success ? body.value("targets").toArray() : QJsonArray()) {
@@ -658,9 +670,11 @@ void DebugSession::stepIntoTarget(int targetId) {
     if (!isPaused()) {
         return;
     }
+    current_->stopped = false;
     setState(State::Running);
     clearFrames();
-    client_->request("stepIn", {{"threadId", currentThread_}, {"targetId", targetId}}, this, {});
+    client()->request("stepIn", {{"threadId", currentThread_}, {"targetId", targetId}}, this, {});
+    nextStopTimer_->start();
 }
 
 void DebugSession::forceRunToLine(const QString& path, int line) {
@@ -669,9 +683,7 @@ void DebugSession::forceRunToLine(const QString& path, int line) {
     }
     // 先把其他中斷點都撤掉，只留這一行 / Withdraw every other breakpoint, keeping only this line.
     forceRun_ = true;
-    for (const QString& other : breakpoints_->paths()) {
-        sendBreakpoints(other);
-    }
+    sendAllBreakpoints();
     runToLine(path, line);
 }
 
@@ -694,30 +706,40 @@ void DebugSession::stop() {
         emit finished(false);
         return;
     }
-    if (stopping_ || !isActive() || !client_->isRunning()) {
+    DapClient* const program = targets_.first()->client;
+    if (stopping_ || !isActive() || !program->isRunning()) {
         return;
     }
     stopping_ = true;
     clearFrames();
     drainLimit_->stop();
     drainTimer_->stop();
+    nextStopTimer_->stop();
     // 依協定請轉接器結束程式；它沒反應就強制結束
     // Ask the adapter by the protocol to end the program; kill it if it does not respond.
     // 附加上去的程式不是我們啟動的，停止除錯時讓它繼續跑；遠端除錯的程式是我們啟動的，一起結束
     // An attached program was not started here, so it keeps running when debugging stops; a remote debug
     // session's program was, so it ends too.
-    client_->request("disconnect", {{"terminateDebuggee", !launch_.isAttach() || launch_.remote.has_value()}}, this, {});
-    client_->kill(kStopTimeoutMs);
+    const QJsonObject arguments{{"terminateDebuggee", !launch_.isAttach() || launch_.remote.has_value()}};
+    for (qsizetype i = targets_.size() - 1; i >= 0; --i) {
+        targets_[i]->client->request("disconnect", arguments, this, {});
+        targets_[i]->client->kill(kStopTimeoutMs);
+    }
 }
 
 void DebugSession::onAdapterExited() {
-    const bool failedToStart = launchFailed_ || (!initialized_ && !stopping_);
+    const bool failedToStart = launchFailed_ || (!targets_.first()->initialized && !stopping_);
+    // 子程序的連線隨著 debugpy 的轉接器一起結束 / The children's connections end with debugpy's adapter.
+    while (targets_.size() > 1) {
+        targets_.takeLast()->deleteLater();
+    }
+    current_ = targets_.first();
+    current_->reset();
     stopping_ = false;
     drainLimit_->stop();
     drainTimer_->stop();
-    initialized_ = false;
+    nextStopTimer_->stop();
     launch_.endpoint.clear();
-    threads_.clear();
     emit threadsChanged();
     temporaryPath_.clear();
     setState(State::Idle);

@@ -293,6 +293,11 @@ set_tests_properties(test_debug_integration PROPERTIES
     TIMEOUT 180
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_debug_integration"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+jeditor_add_test(test_debug_processes jeditor_ui)
+set_tests_properties(test_debug_processes PROPERTIES
+    TIMEOUT 180
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_debug_processes"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_javascript_debug jeditor_ui)
 target_compile_definitions(test_javascript_debug PRIVATE JEDITOR_CHROME_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/chrome_fixture.py")
 set_tests_properties(test_javascript_debug PROPERTIES

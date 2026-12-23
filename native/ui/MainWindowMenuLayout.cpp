@@ -100,6 +100,7 @@ const QList<MenuGroup>& runGroups() {
          {QT_TR_NOOP("Resume Program"), QT_TR_NOOP("Pause Program"), QT_TR_NOOP("Step Over"), QT_TR_NOOP("Step Into"),
           QT_TR_NOOP("Smart Step Into"), QT_TR_NOOP("Force Step Into"), QT_TR_NOOP("Step Out"),
           QT_TR_NOOP("Force Step Over"), QT_TR_NOOP("Run to Cursor"), QT_TR_NOOP("Force Run to Cursor"),
+          QT_TR_NOOP("Jump to Cursor"),
           QT_TR_NOOP("Show Execution Point"), QT_TR_NOOP("Evaluate Expression…"), QT_TR_NOOP("Quick Evaluate Expression")}},
         {QT_TR_NOOP("R&un"), QT_TR_NOOP("Breakpoints"),
          {QT_TR_NOOP("Toggle Line Breakpoint"), QT_TR_NOOP("Toggle Temporary Line Breakpoint"),

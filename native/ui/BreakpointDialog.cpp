@@ -8,7 +8,7 @@
 
 namespace je {
 
-BreakpointDialog::BreakpointDialog(const QString& location, const BreakpointOptions& options, QWidget* parent)
+BreakpointDialog::BreakpointDialog(const QString& location, const BreakpointOptions& options, QWidget* parent, Kind kind)
     : QDialog(parent), original_(options), condition_(new QLineEdit(this)), hitCondition_(new QLineEdit(this)), logMessage_(new QLineEdit(this)) {
     setWindowTitle(tr("Breakpoint at %1").arg(location));
     condition_->setText(options.condition);
@@ -23,6 +23,8 @@ BreakpointDialog::BreakpointDialog(const QString& location, const BreakpointOpti
     form->addRow(tr("Log message:"), logMessage_);
     auto* note = new QLabel(tr("A breakpoint with a log message prints it and does not suspend the program."), this);
     note->setWordWrap(true);
+    form->setRowVisible(logMessage_, kind == Kind::Line);
+    note->setVisible(kind == Kind::Line);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
     connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);

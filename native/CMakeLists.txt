@@ -3,6 +3,7 @@
 add_library(jeditor_core STATIC
     core/BreakpointStore.cpp
     core/DapClient.cpp
+    core/DebugBridge.cpp
     core/Database.cpp
     core/database.qrc
     core/FuzzyMatch.cpp
@@ -258,6 +259,7 @@ add_library(jeditor_ui STATIC
     ui/DebugPanel.cpp
     ui/DebugTypeSource.cpp
     ui/DebugSession.cpp
+    ui/DebugTargets.cpp
     ui/EditorLsp.cpp
     ui/EditorCompletion.cpp
     ui/EditorFormatting.cpp

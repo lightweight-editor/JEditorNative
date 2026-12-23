@@ -383,7 +383,7 @@ private:
     void addJavaScriptDebugActions(QMenu* runMenu);
     QString projectInterpreter() const;
     void debugCurrentFile();
-    void startDebugging(const DebugLaunch& launch);
+    void startDebugging(DebugLaunch launch);
     void onDebugFinished(bool failedToStart);
     void showExecutionLine(const QString& path, int line);
     void updateDebugState();
