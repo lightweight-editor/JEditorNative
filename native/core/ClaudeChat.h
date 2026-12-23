@@ -11,7 +11,6 @@
 
 namespace je {
 
-inline constexpr char kClaudeModel[] = "claude-opus-5-5";
 inline constexpr int kClaudeMaxTokens = 64000;
 /// curl 子程序讀取憑證的環境變數名稱；憑證不進命令列 / The environment variable the curl child reads the credential from.
 inline constexpr char kClaudeCredentialVariable[] = "JE_CLAUDE_CREDENTIAL";
@@ -23,12 +22,28 @@ struct ChatTurn {
     QJsonArray content;
 };
 
-/// Messages API 串流請求：claude-opus-5-5、自適應思考（預設）、effort high、自動快取前綴、伺服器端拒答備援。
-/// A streaming Messages API request: claude-opus-5-5, adaptive thinking (the default), effort high, automatic
-/// prefix caching and server-side refusal fallbacks.
-/// tools 不是空的時加入工具定義（代理模式）/ A non-empty tools adds the tool definitions (agent mode).
-QByteArray claudeRequestBody(const QString& system, const QList<ChatTurn>& history, const QString& effort = QStringLiteral("high"),
-                             int maxTokens = kClaudeMaxTokens, const QJsonArray& tools = {});
+struct ClaudeRequest {
+    QString model;
+    QString system;
+    QString effort = QStringLiteral("high");
+    int maxTokens = kClaudeMaxTokens;
+    /// 不是空的時加入工具定義（代理模式）/ When not empty, adds the tool definitions (agent mode).
+    QJsonArray tools;
+};
+
+/// Messages API 串流請求：自適應思考（預設）、自動快取前綴，模型支援時加上伺服器端拒答備援。
+/// A streaming Messages API request: adaptive thinking (the default), automatic prefix caching and, where the model has
+/// them, server-side refusal fallbacks.
+QByteArray claudeRequestBody(const ClaudeRequest& request, const QList<ChatTurn>& history);
+
+/// 回答中途由備援模型接手時，接手前的思考與工具呼叫已經作廢，不能送回也不能執行。
+/// When a fallback model took over midway, the thinking and tool calls before that point are void: they must be neither
+/// sent back nor run.
+QJsonArray replayableContent(const QJsonArray& content);
+/// 思考區塊只在 system、工具與先前訊息都沒變時有效；這些一變就全部拿掉，否則整個請求會被拒。
+/// Thinking blocks are valid only while the system prompt, tools and earlier messages stay the same. Once those change,
+/// all of them go, or the request is refused.
+QList<ChatTurn> withoutThinking(const QList<ChatTurn>& history);
 /// bearer 為真時用 Authorization: Bearer（ant 登入或 ANTHROPIC_AUTH_TOKEN），否則用 x-api-key。
 /// With bearer set, send Authorization: Bearer (an ant sign-in or ANTHROPIC_AUTH_TOKEN); otherwise x-api-key.
 QStringList claudeCurlArguments(bool bearer);

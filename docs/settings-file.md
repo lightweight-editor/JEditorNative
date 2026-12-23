@@ -54,6 +54,7 @@ Node.js.
 | --- | --- |
 | `assistant/backend` | Who answers in the AI Assistant: `api`, `openai`, `claude`, `codex`, `gemini`, `agy` or `custom` |
 | `assistant/command/<backend>` | The command line of that program, if you changed it |
+| `assistant/claude/model` | The Claude model ID, if it is not the default `claude-opus-5-5` |
 | `assistant/openai/baseUrl`, `assistant/openai/model` | The address and model of an OpenAI-compatible server |
 | `completion/localUrl`, `completion/localModel` | The address and model for completion with a local model |
 

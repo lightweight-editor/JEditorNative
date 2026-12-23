@@ -3,6 +3,7 @@
 #include "ui/IconButton.h"
 
 #include "core/AgentTools.h"
+#include "core/ClaudeModels.h"
 #include "core/RemoteJobs.h"
 
 #include <QAction>
@@ -13,6 +14,7 @@
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
@@ -22,6 +24,8 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
+
+#include <utility>
 
 namespace je {
 
@@ -110,7 +114,15 @@ AssistantPanel::AssistantPanel(std::function<Context()> context, QStringList com
     connect(send_, &QPushButton::clicked, this, [this] { send(input_->toPlainText()); });
     connect(stop_, &QPushButton::clicked, this, &AssistantPanel::stop);
     connect(newChat, &QPushButton::clicked, this, &AssistantPanel::newChat);
-    connect(commandButton_, &QToolButton::clicked, this, [this] { usesOpenAi() ? editEndpoint() : editCommand(); });
+    connect(commandButton_, &QToolButton::clicked, this, [this] {
+        if (backendId_ == QLatin1String(kAssistantApiBackend)) {
+            chooseModel();
+        } else if (usesOpenAi()) {
+            editEndpoint();
+        } else {
+            editCommand();
+        }
+    });
     connect(backends_, &QComboBox::activated, this, [this](int index) {
         const QString id = backends_->itemData(index).toString();
         saveAssistantBackend(id);
@@ -121,6 +133,7 @@ AssistantPanel::AssistantPanel(std::function<Context()> context, QStringList com
     shortcut->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     connect(shortcut, &QAction::triggered, send_, &QPushButton::click);
     input_->addAction(shortcut);
+    showModel();
     setBackend(savedAssistantBackend());
 }
 
@@ -172,10 +185,10 @@ void AssistantPanel::setBackend(const QString& id) {
     // 代理模式的工具只接在 Claude API；命令列工具用自己的權限設定改檔案
     // Agent tools are wired to the Claude API only; command-line tools change files under their own permissions.
     agentMode_->setVisible(tools_ && api);
-    commandButton_->setVisible(!api);
-    commandButton_->setText(usesOpenAi() ? tr("Endpoint…") : tr("Command…"));
-    commandButton_->setToolTip(usesOpenAi() ? tr("Choose the server address and model for this assistant")
-                                            : tr("Edit the command line used for this assistant"));
+    commandButton_->setText(api ? tr("Model…") : usesOpenAi() ? tr("Endpoint…") : tr("Command…"));
+    commandButton_->setToolTip(api            ? tr("Choose the Claude model")
+                               : usesOpenAi() ? tr("Choose the server address and model for this assistant")
+                                              : tr("Edit the command line used for this assistant"));
     history_.clear();
     cliHistory_.clear();
     if (switching && !markdown_.isEmpty()) {
@@ -233,6 +246,13 @@ void AssistantPanel::send(const QString& question) {
         startCli(question.trimmed(), prompt);
         return;
     }
+    model_ = savedClaudeModel();
+    // 代理模式會換掉 system 與工具清單，之前的思考區塊就失效了
+    // Agent mode replaces the system prompt and tools, which voids the earlier thinking blocks.
+    if (const bool agent = tools_ && agentMode_->isChecked(); agent != std::exchange(agent_, agent)) {
+        history_ = withoutThinking(history_);
+        questionStart_ = history_.size();
+    }
     history_.append({QStringLiteral("user"), QJsonArray{QJsonObject{{"type", "text"}, {"text", prompt}}}});
     resolving_ = true;
     status_->setText(tr("Connecting…"));
@@ -277,9 +297,10 @@ void AssistantPanel::start() {
         }
     });
     process->start(program.first(), program.mid(1) + claudeCurlArguments(credential.bearer));
-    const bool agent = tools_ && agentMode_->isChecked();
-    const QString system = QString::fromLatin1(kSystemPrompt) + (agent ? QString::fromLatin1(kAgentPrompt) : QString());
-    process->write(claudeRequestBody(system, history_, QStringLiteral("high"), kClaudeMaxTokens, agent ? agentToolDefinitions() : QJsonArray()));
+    const QString system = QString::fromLatin1(kSystemPrompt) + (agent_ ? QString::fromLatin1(kAgentPrompt) : QString());
+    ClaudeRequest request{.model = model_, .system = system};
+    request.tools = agent_ ? agentToolDefinitions() : QJsonArray();
+    process->write(claudeRequestBody(request, history_));
     process->closeWriteChannel();
     status_->setText(tr("Claude is answering…"));
     updateButtons();
@@ -329,6 +350,44 @@ void AssistantPanel::startCli(const QString& question, const QString& prompt) {
     process->closeWriteChannel();
     status_->setText(tr("%1 is answering…").arg(speaker()));
     updateButtons();
+}
+
+// 清單外的模型可以自己輸入代號，新模型推出時不必等編輯器更新
+// A model outside the list can be entered by ID, so a new one needs no editor update.
+void AssistantPanel::chooseModel() {
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    const QString current = savedClaudeModel();
+    bool listed = false;
+    for (const ClaudeModel& model : claudeModels()) {
+        QAction* action = menu->addAction(QStringLiteral("%1\t%2").arg(model.name, model.id), this, [this, id = model.id] { setModel(id); });
+        action->setCheckable(true);
+        action->setChecked(model.id == current);
+        listed = listed || model.id == current;
+    }
+    menu->addSeparator();
+    QAction* other = menu->addAction(tr("Other Model…"), this, [this, current] {
+        bool ok = false;
+        const QString id = QInputDialog::getText(this, tr("Claude Model"), tr("Model ID:"), QLineEdit::Normal, current, &ok).trimmed();
+        if (ok && !validClaudeModel(id)) {
+            emit message(tr("That is not a model ID."));
+        } else if (ok) {
+            setModel(id);
+        }
+    });
+    other->setCheckable(true);
+    other->setChecked(!listed);
+    menu->popup(commandButton_->mapToGlobal(QPoint(0, commandButton_->height())));
+}
+
+void AssistantPanel::setModel(const QString& id) {
+    saveClaudeModel(id);
+    showModel();
+}
+
+void AssistantPanel::showModel() {
+    const int row = backends_->findData(QLatin1String(kAssistantApiBackend));
+    backends_->setItemText(row, QStringLiteral("%1 (%2)").arg(tr("Claude API"), savedClaudeModel()));
 }
 
 bool AssistantPanel::usesOpenAi() const {
@@ -515,10 +574,10 @@ void AssistantPanel::finished() {
         abandon(tr("Claude declined this request."));
         return;
     }
-    history_.append({QStringLiteral("assistant"), stream_.content()});
+    history_.append({QStringLiteral("assistant"), replayableContent(stream_.content())});
     // 只有正常要求用工具時才執行；被 max_tokens 截斷的工具呼叫不可信
     // Tools run only on a tool_use stop; a call cut off by max_tokens cannot be trusted.
-    if (stream_.stopReason() == QLatin1String("tool_use") && tools_ && agentMode_->isChecked()) {
+    if (stream_.stopReason() == QLatin1String("tool_use") && agent_) {
         runTools();
         return;
     }

@@ -2,6 +2,7 @@
 #include "core/AnsiText.h"
 #include "core/AssistantBackends.h"
 #include "core/ClaudeChat.h"
+#include "core/ClaudeModels.h"
 #include "core/LocalModel.h"
 #include "core/OpenAiChat.h"
 #include "ui/AiCompletion.h"
@@ -12,7 +13,9 @@
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDialog>
+#include <QMenu>
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -22,6 +25,7 @@
 #include <QSignalSpy>
 #include <QTextBrowser>
 #include <QTextCursor>
+#include <QToolButton>
 #include <QtTest>
 
 namespace {
@@ -78,7 +82,7 @@ class TestAssistant : public QObject {
 
 private slots:
     void requestUsesTheCurrentDefaultsAndKeepsTheCredentialOut() {
-        const QJsonObject body = QJsonDocument::fromJson(je::claudeRequestBody("system", {{"user", QJsonArray{QJsonObject{{"type", "text"}, {"text", "hi"}}}}})).object();
+        const QJsonObject body = QJsonDocument::fromJson(je::claudeRequestBody({.model = je::savedClaudeModel(), .system = "system"}, {{"user", QJsonArray{QJsonObject{{"type", "text"}, {"text", "hi"}}}}})).object();
         QCOMPARE(body.value("model").toString(), QString("claude-opus-5-5"));
         QVERIFY(body.value("stream").toBool());
         QCOMPARE(body.value("fallbacks").toString(), QString("default"));
@@ -89,6 +93,46 @@ private slots:
         QVERIFY(apiKey.contains("x-api-key: {{JE_CLAUDE_CREDENTIAL}}"));
         QVERIFY(apiKey.contains("anthropic-beta: server-side-fallback-2026-07-01"));
         QVERIFY(je::claudeCurlArguments(true).contains("Authorization: Bearer {{JE_CLAUDE_CREDENTIAL}}"));
+    }
+
+    void theModelIsChosenInSettings() {
+        const auto restore = qScopeGuard([] { je::saveClaudeModel(je::kDefaultClaudeModel); });
+        QCOMPARE(je::savedClaudeModel(), QString("claude-opus-5-5"));
+        je::saveClaudeModel("claude-haiku-5-5");
+        QCOMPARE(je::savedClaudeModel(), QString("claude-haiku-5-5"));
+        // 不合法的代號不存，回到預設 / An invalid ID is not kept; the default returns.
+        for (const auto* bad : {"", "two words", "UPPER", "a\"b", "-x", "a\nb"}) {
+            je::saveClaudeModel(bad);
+            QCOMPARE(je::savedClaudeModel(), QString("claude-opus-5-5"));
+        }
+        const auto sendsFallbacks = [](const QString& model) {
+            return QJsonDocument::fromJson(je::claudeRequestBody({.model = model}, {})).object().contains("fallbacks");
+        };
+        QVERIFY(sendsFallbacks("claude-opus-5-6"));
+        QVERIFY(!sendsFallbacks("claude-haiku-5-5"));
+        QVERIFY(!sendsFallbacks("claude-something-new"));
+    }
+
+    void onlyValidBlocksAreSentBack() {
+        const auto block = [](const char* type, const char* id) { return QJsonObject{{"type", type}, {"id", id}}; };
+        const auto ids = [](const QJsonArray& content) {
+            QStringList out;
+            for (const auto& value : content) {
+                out.append(value.toObject().value("id").toString());
+            }
+            return out.join(',');
+        };
+        const QJsonArray plain{block("thinking", "1"), block("text", "2"), block("tool_use", "3")};
+        QCOMPARE(ids(je::replayableContent(plain)), QString("1,2,3"));
+        // 備援模型接手前的思考與工具呼叫作廢，文字與接手點留著
+        // Thinking and tool calls from before the fallback are void; the text and the boundary stay.
+        const QJsonArray rescued{block("thinking", "1"), block("text", "2"), block("tool_use", "3"), block("fallback", "4"),
+                                 block("thinking", "5"), block("tool_use", "6")};
+        QCOMPARE(ids(je::replayableContent(rescued)), QString("2,4,5,6"));
+        const QList<je::ChatTurn> turns = je::withoutThinking(
+            {{"user", {block("text", "q")}}, {"assistant", plain}, {"assistant", {block("redacted_thinking", "r")}}});
+        QCOMPARE(turns.size(), 2);
+        QCOMPARE(ids(turns.at(1).content), QString("2,3"));
     }
 
     void streamRebuildsBlocksAcrossSplitChunks() {
@@ -153,9 +197,9 @@ private slots:
             QVERIFY(tool.toObject().value("eager_input_streaming").toBool());
         }
         QCOMPARE(names, (QStringList{"read_file", "list_files", "search_text", "edit_file", "create_file"}));
-        const QJsonObject body = QJsonDocument::fromJson(je::claudeRequestBody("s", {}, "high", 100, tools)).object();
+        const QJsonObject body = QJsonDocument::fromJson(je::claudeRequestBody({.model = "m", .system = "s", .maxTokens = 100, .tools = tools}, {})).object();
         QCOMPARE(body.value("tools").toArray().size(), 5);
-        QVERIFY(!QJsonDocument::fromJson(je::claudeRequestBody("s", {})).object().contains("tools"));
+        QVERIFY(!QJsonDocument::fromJson(je::claudeRequestBody({.model = "m", .system = "s"}, {})).object().contains("tools"));
         QVERIFY(je::validateAgentInput("edit_file", {{"path", "a.py"}, {"old_text", "x"}, {"new_text", "y"}}).isEmpty());
         QVERIFY(!je::validateAgentInput("edit_file", {{"path", "a.py"}, {"old_text", "x"}}).isEmpty());
         QVERIFY(!je::validateAgentInput("edit_file", {{"path", 3}, {"old_text", "x"}, {"new_text", "y"}}).isEmpty());
@@ -455,6 +499,57 @@ private slots:
         panel.newChat();
         QVERIFY(transcript->toPlainText().isEmpty());
         qunsetenv("ANTHROPIC_API_KEY");
+    }
+
+    void changingTheModelOrModeKeepsTheChatValid() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !QFile::exists(python)) {
+            QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        const auto restore = qScopeGuard([] {
+            je::saveClaudeModel(je::kDefaultClaudeModel);
+            qunsetenv("ANTHROPIC_API_KEY");
+        });
+        qputenv("ANTHROPIC_API_KEY", "test-key");
+        je::AssistantPanel panel([] { return je::AssistantPanel::Context{}; }, {python, "-c", kFakeCurl});
+        panel.setToolRunner([](const QString&, const QJsonObject&, const std::function<void(const QString&, bool)>& done) { done({}, false); });
+        auto* transcript = panel.findChild<QTextBrowser*>();
+        auto* backends = panel.findChild<QComboBox*>();
+        QCOMPARE(backends->currentText(), QString("Claude API (claude-opus-5-5)"));
+        const auto ask = [&](const QString& answer) {
+            panel.send("Hello");
+            return QTest::qWaitFor([&] { return transcript->toPlainText().contains(answer) && button(panel, "Send")->isEnabled(); }, 15000);
+        };
+        QVERIFY(ask("model=claude-opus-5-5 turns=1 credential=True signed=False"));
+        for (auto* tool : panel.findChildren<QToolButton*>()) {
+            if (tool->toolTip() == "Choose the Claude model") {
+                tool->click();
+            }
+        }
+        auto* menu = panel.findChild<QMenu*>();
+        QVERIFY(menu);
+        QCOMPARE(menu->actions().size(), je::claudeModels().size() + 2);
+        for (auto* action : menu->actions()) {
+            QCOMPARE(action->isChecked(), action->text().contains("claude-opus-5-5"));
+        }
+        for (auto* action : menu->actions()) {
+            if (action->text().contains("claude-sonnet-5-6")) {
+                action->trigger();
+                break;
+            }
+        }
+        menu->close();
+        QCOMPARE(backends->currentText(), QString("Claude API (claude-sonnet-5-6)"));
+        // 換模型保留對話與思考；換模式會改掉前綴，所以思考要拿掉
+        // A new model keeps the chat and its thinking; a new mode changes the prefix, so the thinking goes.
+        QVERIFY(ask("model=claude-sonnet-5-6 turns=3 credential=True signed=True"));
+        for (auto* box : panel.findChildren<QCheckBox*>()) {
+            if (box->text().startsWith("Agent mode")) {
+                box->setChecked(true);
+            }
+        }
+        QVERIFY(ask("model=claude-sonnet-5-6 turns=5 credential=True signed=False"));
+        QVERIFY(ask("model=claude-sonnet-5-6 turns=7 credential=True signed=True"));
     }
 
     void openAiRequestsAndStreamsAreBuiltSafely() {

@@ -51,6 +51,7 @@ nav_order: 19
 | --- | --- |
 | `assistant/backend` | AI 助理由誰回答：`api`、`openai`、`claude`、`codex`、`gemini`、`agy` 或 `custom` |
 | `assistant/command/<backend>` | 你修改過的程式命令列 |
+| `assistant/claude/model` | Claude 模型代號，不是預設的 `claude-opus-5-5` 時才有 |
 | `assistant/openai/baseUrl`、`assistant/openai/model` | OpenAI 相容伺服器的位址和模型 |
 | `completion/localUrl`、`completion/localModel` | 以本機模型補完時的位址和模型 |
 

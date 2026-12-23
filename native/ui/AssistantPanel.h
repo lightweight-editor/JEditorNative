@@ -23,10 +23,10 @@ class QToolButton;
 
 namespace je {
 
-/// AI Assistant 工具視窗。預設透過 curl.exe 以串流呼叫 Claude（claude-opus-5-5）：憑證依序取自 ANTHROPIC_API_KEY、
+/// AI Assistant 工具視窗。預設透過 curl.exe 以串流呼叫 Claude：憑證依序取自 ANTHROPIC_API_KEY、
 /// ANTHROPIC_AUTH_TOKEN 或 ant auth login，只經子程序的環境變數傳給 curl，不寫進設定或命令列。也可以改用本機的
 /// AI 命令列工具（claude -p、codex exec、gemini -p、agy -p 或自訂指令），在專案資料夾執行。
-/// The AI Assistant tool window. By default it streams Claude (claude-opus-5-5) through curl.exe: the credential
+/// The AI Assistant tool window. By default it streams Claude through curl.exe: the credential
 /// comes from ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN or an ant auth login, reaches curl only through the child's
 /// environment and is never written to settings or a command line. A local AI command-line tool (claude -p, codex
 /// exec, gemini -p, agy -p or a custom command) can be chosen instead; it runs in the project folder.
@@ -78,6 +78,9 @@ private:
     void readOpenAi();
     void finishedOpenAi();
     void editEndpoint();
+    void chooseModel();
+    void setModel(const QString& id);
+    void showModel();
     bool usesOpenAi() const;
     void readCli();
     void finishedCli();
@@ -106,6 +109,10 @@ private:
     QTimer* renderTimer_;
     QPointer<QProcess> process_;
     QList<ChatTurn> history_;
+    /// 每次提問時定下來，問答途中改選項才不會動到已送出的前綴
+    /// Fixed when a question is sent, so changing an option midway leaves the prefix already sent alone.
+    QString model_;
+    bool agent_ = false;
     ToolRunner tools_;
     Credential credential_;
     /// 這次提問開始前的歷史長度；失敗或停止時退回這裡，不留下沒有結果的工具呼叫

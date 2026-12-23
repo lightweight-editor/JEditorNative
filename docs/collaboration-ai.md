@@ -45,10 +45,14 @@ invitation can edit the file until you end the session, so send it only to peopl
 
 | Choice | What you need |
 | --- | --- |
-| Claude API | An Anthropic account. Run `ant auth login` in a terminal or set `ANTHROPIC_API_KEY`, then restart the editor. Requests are billed to that account. |
+| Claude API | An Anthropic account. Run `ant auth login` in a terminal or set `ANTHROPIC_API_KEY`, then restart the editor. **Model…** chooses the model. Requests are billed to that account. |
 | OpenAI-compatible API | A server such as OpenAI, Ollama, llama.cpp, LM Studio or vLLM. **Endpoint…** sets its address and model. `OPENAI_API_KEY` is sent only to `https` addresses. |
 | Claude Code, Codex CLI, Gemini CLI, Antigravity CLI | The program, installed and signed in |
 | Custom command | Any program that reads a question and prints an answer |
+
+**Model…** lists the current Claude models, and **Other Model…** takes any model ID. The choice also applies to **Complete Line
+with AI**. Claude Opus 5.6 and Claude Fable 5.2 need an account that keeps data for 30 days; if yours does not, use Claude Opus 5.5,
+the default.
 
 The editor never stores a key, and never passes one to the command-line programs; those use their own sign-in and their own
 permissions. **Command…** changes how a program is started. Programs run in the project folder and get the question on

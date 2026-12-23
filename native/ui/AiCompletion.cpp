@@ -3,6 +3,7 @@
 #include "core/AnsiText.h"
 #include "core/AssistantBackends.h"
 #include "core/ClaudeChat.h"
+#include "core/ClaudeModels.h"
 #include "core/OpenAiChat.h"
 #include "core/RemoteJobs.h"
 #include "ui/AssistantPanel.h"
@@ -73,9 +74,10 @@ void AiCompletion::complete(CodeEditor* editor) {
                          QFileInfo(editor->filePath()).absolutePath());
         return;
     }
-    const QByteArray body = claudeRequestBody(QString::fromLatin1(kCompletionSystem),
-                                              {{QStringLiteral("user"), QJsonArray{QJsonObject{{"type", "text"}, {"text", prompt}}}}},
-                                              QStringLiteral("low"), kMaxCompletionTokens);
+    const QByteArray body = claudeRequestBody(
+        {.model = savedClaudeModel(), .system = QString::fromLatin1(kCompletionSystem), .effort = QStringLiteral("low"),
+         .maxTokens = kMaxCompletionTokens, .tools = {}},
+        {{QStringLiteral("user"), QJsonArray{QJsonObject{{"type", "text"}, {"text", prompt}}}}});
     emit message(tr("Asking Claude for a completion…"));
     auto* watcher = new QFutureWatcher<AssistantPanel::Credential>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, body] {

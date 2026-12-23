@@ -206,17 +206,19 @@ result returns on stdin within 60 seconds. The editor resolves paths inside the 
 files and searches on workers. Copy Client Configuration puts the JSON and a `claude mcp add` command on
 the clipboard.
 
-**AI Assistant.** Tools › AI Assistant streams `claude-opus-5-5` through the system `curl.exe`
-(`core/ClaudeChat`), so the editor still links no network module. The OpenAI-compatible backend
+**AI Assistant.** Tools › AI Assistant streams a Claude model through the system `curl.exe`
+(`core/ClaudeChat`), so the editor still links no network module. The model (`core/ClaudeModels`, setting
+`assistant/claude/model`, default `claude-opus-5-5`) and agent mode are fixed when a question is sent. The OpenAI-compatible backend
 (`core/OpenAiChat`) streams `/chat/completions` the same way; `OPENAI_API_KEY` reaches curl through the child's
 environment and only for `https` endpoints, and the earlier exchanges are its conversation memory. The credential comes from
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ant auth print-credentials --access-token`, resolved on a
 worker, and reaches curl only through the child's environment (`--variable` and `--expand-header`).
-Requests use adaptive thinking, effort `high`, automatic prefix caching and server-side refusal fallbacks
-(`fallbacks: "default"`). The SSE parser rebuilds content blocks, thinking signatures included, and
-sends them back unchanged on the next turn. The current file goes into the user message, not the system
+Requests use adaptive thinking, effort `high`, automatic prefix caching and, for listed models that have them,
+server-side refusal fallbacks (`fallbacks: "default"`). The SSE parser rebuilds content blocks, thinking signatures included, and
+sends them back unchanged on the next turn. Two exceptions keep the request valid: thinking and tool calls from before
+a mid-answer fallback are dropped, and all thinking is dropped once agent mode changes the system prompt and tools. The current file goes into the user message, not the system
 prompt, so the cached prefix stays stable. Complete Line with AI sends 8,000 characters before and
-2,000 after the caret at effort `low`, inserts the answer selected, and discards it when the text
+2,000 after the caret at effort `low`, shows the answer in grey, and discards it when the text
 revision or the caret changed while waiting.
 
 **AI backends.** The panel's backend list (`core/AssistantBackends`, setting `assistant/backend`) is the

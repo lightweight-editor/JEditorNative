@@ -44,10 +44,13 @@ Windows 可能會問是否允許 `JEditorShare.exe` 接受連線，請在私人�
 
 | 選項 | 需要 |
 | --- | --- |
-| Claude API | Anthropic 帳號。在終端機執行 `ant auth login`，或設定 `ANTHROPIC_API_KEY`，再重新啟動編輯器。費用算在該帳號。 |
+| Claude API | Anthropic 帳號。在終端機執行 `ant auth login`，或設定 `ANTHROPIC_API_KEY`，再重新啟動編輯器。**模型…** 選擇模型。費用算在該帳號。 |
 | OpenAI 相容 API | OpenAI、Ollama、llama.cpp、LM Studio 或 vLLM 這類伺服器。**端點…** 設定位址和模型。`OPENAI_API_KEY` 只會送到 `https` 位址。 |
 | Claude Code、Codex CLI、Gemini CLI、Antigravity CLI | 該程式，已安裝並登入 |
 | 自訂指令 | 任何能讀取問題並印出回答的程式 |
+
+**模型…** 列出目前的 Claude 模型，**其他模型…** 可以輸入任何模型代號。這個選擇也用於 **以 AI 補完這一行**。Claude Opus 5.6 和
+Claude Fable 5.2 要求帳號保留資料 30 天；你的帳號如果不保留，請用預設的 Claude Opus 5.5。
 
 編輯器絕不儲存金鑰，也不會把金鑰傳給命令列程式；它們使用自己的登入和權限。**指令…** 可以修改程式的啟動方式。程式在專案資料夾裡執行，問題從標準輸入
 送入，或取代 `{prompt}`。
