@@ -62,7 +62,7 @@ jobs:
         run: cmake --build build --config Release --parallel
 
       - name: C++ tests
-        run: ctest --test-dir build -C Release --output-on-failure --timeout 600
+        run: ctest --test-dir build -C Release --output-on-failure --parallel 2 --timeout 600
 
       - name: Install the module
         run: cmake --install build --config Release
