@@ -123,6 +123,7 @@ private:
     /// Git › Resolve Conflicts…：開啟衝突清單 / Open the list of conflicted files.
     void resolveConflicts();
     void showDiff(const QString& absolutePath);
+    void showSubmoduleDiff(const QString& relative);
     void updateBranchButton();
     void reloadChangedEditors();
     QString currentFileInRepository();

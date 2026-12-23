@@ -585,7 +585,7 @@ void GitExtras::cloneRepository() {
         }
     });
     emit message(tr("Cloning %1…").arg(url));
-    process->start(gitExecutable(), {QStringLiteral("clone"), QStringLiteral("--"), url, target});
+    process->start(gitExecutable(), {QStringLiteral("clone"), QStringLiteral("--recurse-submodules"), QStringLiteral("--"), url, target});
 }
 
 }  // namespace je

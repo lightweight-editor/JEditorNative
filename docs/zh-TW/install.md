@@ -70,7 +70,7 @@ JEditorNative/install.sh
 | `matplotlib` | **繪圖** 視窗 | `pip install matplotlib` |
 | OpenSSH 用戶端 | 遠端主機與部署 | Windows（設定 › 系統 › 選用功能）、Linux 和 macOS 都有 |
 | `docker` 或 `podman` | 容器與 Compose | Docker Desktop 或 Podman |
-| `gh`、`glab` | Pull Request，以及 GitHub 或 GitLab 的議題 | GitHub CLI、GitLab CLI |
+| `gh`、`glab` | Pull Request、Merge Request，以及 GitHub 或 GitLab 的議題 | GitHub CLI、GitLab CLI |
 | `node` | 偵錯 JavaScript | [nodejs.org](https://nodejs.org/) |
 
 Python 套件要裝在專案自己的直譯器裡，其他程式要在 `PATH` 上。

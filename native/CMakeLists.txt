@@ -85,6 +85,7 @@ add_library(jeditor_core STATIC
     # Shelf：具名修補檔的存取與 git apply / The Shelf: named patches and git apply
     core/GitShelf.cpp
     core/GitWorker.cpp
+    core/GitWorktrees.cpp
     core/GitHistory.cpp
     core/GitGraph.cpp
     core/LocalHistory.cpp
@@ -302,6 +303,7 @@ add_library(jeditor_ui STATIC
     ui/GitIntegration.cpp
     # Git › Rebase… 與互動式變基視窗 / Git › Rebase… and the interactive rebase window
     ui/GitRebaseFlow.cpp
+    ui/GitWorktreeDialogs.cpp
     ui/InteractiveRebaseDialog.cpp
     # 主工具列的專案與 VCS 小工具、分支彈出選單 / The main toolbar's project and VCS widgets and the branch popup
     ui/MainToolbarWidgets.cpp
@@ -403,9 +405,9 @@ add_library(jeditor_ui STATIC
     ui/RecoveryController.cpp
     ui/SemanticColors.cpp
     ui/UpdateChecker.cpp
+    ui/PullRequestsForge.cpp
     ui/PullRequestsPanel.cpp
     ui/MainWindowDeployment.cpp
-    ui/PullRequestsForge.cpp
     ui/DeploymentQueue.cpp
     ui/LearnPanel.cpp
     ui/DatabaseDiagram.cpp

@@ -59,7 +59,10 @@ GitOutput runGitWorker(const GitContext& context, const QStringList& arguments, 
 }
 
 GitSnapshot readGitSnapshot(const GitContext& context) {
-    const auto result = runGitWorker(context, {"status", "--porcelain=v2", "--branch", "--untracked-files=all", "-z"});
+    // submodule 只看換了提交沒有：裡面沒提交的修改在這個倉庫裡不能提交
+    // A submodule counts only once its commit changed: edits inside it cannot be committed from this repository.
+    const auto result = runGitWorker(context, {"status", "--porcelain=v2", "--branch", "--untracked-files=all",
+                                               "--ignore-submodules=dirty", "-z"});
     if (!result.ok) {
         return {{}, GitOperation::None, result.error.isEmpty()
             ? QCoreApplication::translate("GitWorker", "Could not read Git status.") : result.error};

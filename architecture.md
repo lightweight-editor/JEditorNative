@@ -278,12 +278,20 @@ stream) with repr limits and a time budget. Set Value in its variables pane send
 reads with `ast.literal_eval` and assigns only to a top-level name or an item of an exact `list` or `dict`. Python Packages queries PyPI's JSON API through curl (`core/PythonPackages`,
 `PyPiClient`, at most four lookups at a time) and installs through the user's pip / uv choice.
 
-**Pull requests, Data View and context menus.** The Pull Requests window (`core/PullRequests`,
-`PullRequestsPanel`) drives the signed-in `gh` CLI asynchronously, renders PR text as Markdown without HTML or remote
-resources, and rebuilds before/after text from `gh pr diff` hunks for the side-by-side view. The Data View asks the
+**Pull requests, Data View and context menus.** The Pull Requests window (`PullRequestsPanel`) drives a signed-in CLI
+asynchronously: `gh` (`core/PullRequests`) or, for GitLab, `glab` (`core/MergeRequests`, mostly `glab api` so the JSON is
+GitLab's documented REST format). `PullRequestsForge.cpp` picks one from the remotes' host names and falls back to the other
+when the host says nothing. The panel renders PR text as Markdown without HTML or remote resources, and rebuilds before/after
+text from diff hunks for the side-by-side view. The Data View asks the
 console bridge for a versioned `data` window (rows and columns on demand, clipped and time-limited) or evaluates a
 self-contained expression in a paused debugpy frame. The editor context menu (`MainWindowContextMenu.cpp`) reuses the
 main menu's actions; Settings pages carry PyCharm categories and the search box also matches the texts inside pages.
+
+**Worktrees and submodules.** `core/GitWorktrees` builds the arguments and parses `git worktree list` and `git submodule
+status`; `GitWorktreeDialogs` runs them on the repository's lanes. The status is read with `--ignore-submodules=dirty`, so a
+submodule is a change only when its commit moved; rolling it back also runs `git submodule update` without `--force`. Submodules
+are never updated automatically after a pull. In a linked worktree `.git` is a file, so only `GitRepository::gitDir()` may be
+used to find Git's own files.
 
 **Extra language servers, Run Anything, structural search and requirements.** `LspManager` keeps one
 primary and a list of extra servers per language (`core/ExtraLanguageServers` resolves them and merges

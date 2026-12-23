@@ -69,9 +69,28 @@ Git 功能需要 `PATH` 上有 `git`。登入伺服器的方式和終端機一�
 
 Git 還沒追蹤的檔案無法擱置，要先加入 Git。
 
-## GitHub 的 Pull Request
+## 同時處理好幾個分支：工作樹
 
-這些功能使用 GitHub CLI。先在終端機執行一次 `gh auth login` 登入。
+工作樹是同一個倉庫的另一個資料夾，簽出另一個分支。要在別的分支修錯誤時，不必先收起手上的工作。
 
-- **Git › GitHub › 檢視 Pull Request** 列出 Pull Request。可以閱讀說明、檢查結果和留言，按兩下檔案看變更，按 **簽出** 試用那個分支。
-- **Git › GitHub › 建立 Pull Request…** 用目前的分支建立，必要時會先推送分支。
+1. 選 **Git › 工作樹…**，再按 **新增工作樹…**。
+2. 選既有的分支，或輸入新名稱並選擇從哪裡建立。資料夾預設在專案旁邊。
+3. 完成後，工作樹會當成獨立的專案開啟。
+
+**移除…** 會刪除資料夾、保留分支。資料夾裡有還沒提交的變更時會說明再問一次。
+
+## Submodule
+
+**Git › Submodule…** 列出每個 submodule，以及它是否在這個專案記錄的提交上。**更新** 簽出記錄的提交，還沒有的會先複製；
+會蓋掉裡面的修改時 Git 會拒絕。**開啟** 把 submodule 當成專案開啟，在那裡可以提交。
+
+- **Git › 從版本控制取得…** 會一起複製 submodule。更新專案時不會更新它們：記錄的提交有變時按 **全部更新**。
+- submodule 換到別的提交時才會出現在 **提交** 視窗。**顯示差異** 列出中間的提交。
+
+## GitHub 的 Pull Request 與 GitLab 的 Merge Request
+
+這些功能使用該服務的命令列工具。先在終端機登入一次：GitHub 用 `gh auth login`，GitLab 用 `glab auth login`。
+自己架設的 GitLab 要加上 `--hostname` 和伺服器位址。編輯器依專案的遠端選擇工具。
+
+- **Git › GitHub 與 GitLab › 檢視 Pull Request** 列出 Pull Request。可以閱讀說明、檢查結果和留言，按兩下檔案看變更，按 **簽出** 試用那個分支。
+- **Git › GitHub 與 GitLab › 建立 Pull Request…** 用目前的分支建立，必要時會先推送分支。

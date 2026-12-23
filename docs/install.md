@@ -71,7 +71,7 @@ The editor works on its own. These programs unlock more when they are present:
 | `matplotlib` | The **Plots** window | `pip install matplotlib` |
 | OpenSSH client | Remote hosts and deployment | Part of Windows (Settings › System › Optional features), Linux and macOS |
 | `docker` or `podman` | Containers and Compose | Docker Desktop or Podman |
-| `gh`, `glab` | Pull requests, and tasks from GitHub or GitLab | GitHub CLI, GitLab CLI |
+| `gh`, `glab` | Pull and merge requests, and tasks from GitHub or GitLab | GitHub CLI, GitLab CLI |
 | `node` | Debugging JavaScript | [nodejs.org](https://nodejs.org/) |
 
 Python packages go into the project's own interpreter. Everything else must be on `PATH`.

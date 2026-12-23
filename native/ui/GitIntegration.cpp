@@ -10,6 +10,7 @@
 #include "ui/EditorGit.h"
 #include "ui/GitExtras.h"
 #include "ui/GitRebaseFlow.h"
+#include "ui/GitWorktreeDialogs.h"
 #include "ui/NotificationCenter.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/ShelfPanel.h"
@@ -185,6 +186,16 @@ void GitIntegration::createMenu(QMenuBar* menuBar) {
         [this] { showBranches(); });
     add(tr("New Branch…"), {}, [this] { newBranch(); });
     add(tr("Rebase…"), {}, [this] { rebase_->showRebaseDialog(); });
+    add(tr("Worktrees…"), {}, [this] {
+        if (requireRepository()) {
+            showGitDialog<GitWorktreesDialog>(window_, repository_, hooks_.openProject);
+        }
+    });
+    add(tr("Submodules…"), {}, [this] {
+        if (requireRepository()) {
+            showGitDialog<GitSubmodulesDialog>(window_, repository_, hooks_.openProject);
+        }
+    });
     add(tr("Refresh Status"), {}, [this] { repository_->scheduleRefresh(); });
     menu->addSeparator();
     extras_->addActions(menu);
@@ -681,6 +692,16 @@ void GitIntegration::resolveConflicts() {
     ConflictsDialog::showFor(window_, repository_, hooks_.saveAll);
 }
 
+// submodule 沒有文字內容可並排，列出兩個提交之間的紀錄 / A submodule has no text to put side by side; list the commits between
+// the two versions.
+void GitIntegration::showSubmoduleDiff(const QString& relative) {
+    const QString base = repository_->status().headOid.isEmpty() ? QStringLiteral("--cached") : QStringLiteral("HEAD");
+    repository_->run({"--literal-pathspecs", "-c", "core.quotepath=false", "diff", "--submodule=log", "--ignore-submodules=dirty", base, "--", relative},
+                     GitRepository::Lane::Read, this, [this, relative](bool ok, const QByteArray& output, const QString& error) {
+        showDiffWindow(window_, tr("Diff: %1").arg(relative), ok ? QString::fromUtf8(output) : error);
+    });
+}
+
 void GitIntegration::showDiff(const QString& absolutePath) {
     const QString relative = repository_->relativePath(absolutePath);
     if (relative.isEmpty()) {
@@ -688,7 +709,14 @@ void GitIntegration::showDiff(const QString& absolutePath) {
     }
     QStringList pathspec{relative};
     for (const GitFileStatus& file : repository_->status().files) {
-        if (file.path == relative && !file.originalPath.isEmpty()) {
+        if (file.path != relative) {
+            continue;
+        }
+        if (file.submodule) {
+            showSubmoduleDiff(relative);
+            return;
+        }
+        if (!file.originalPath.isEmpty()) {
             pathspec.append(file.originalPath);
         }
     }
