@@ -8,6 +8,7 @@
 #include <QJsonValue>
 #include <QList>
 #include <QObject>
+#include <QProcessEnvironment>
 #include <QSet>
 #include <QString>
 #include <QStringList>
@@ -37,7 +38,8 @@ public:
 
     /// 回傳是否接受啟動請求，後續失敗由 stopped 回報。
     /// Returns whether launch was accepted. Later failures are reported through stopped.
-    bool start(const QStringList& command, const QString& rootPath, const QStringList& workspaceFolders = {});
+    bool start(const QStringList& command, const QString& rootPath, const QStringList& workspaceFolders = {},
+               const QProcessEnvironment& environment = QProcessEnvironment(QProcessEnvironment::InheritFromParent));
     /// 伺服器用 workspace/configuration 詢問時的答案：區段名稱 → 內容；沒有列出的區段回 null。
     /// The answers to workspace/configuration: section name → value; a section not listed gets null.
     void setConfiguration(const QJsonObject& sections) { configuration_ = sections; }
@@ -56,6 +58,8 @@ public:
     /// Send a request and return its id; handler is not called once context has been destroyed.
     int request(const QString& method, const QJsonValue& params, QObject* context, ResponseHandler handler);
     void notify(const QString& method, const QJsonValue& params);
+    /// 文件目前是否由編輯器開啟（didOpen 之後、didClose 之前）/ Whether an editor has the document open (between didOpen and didClose).
+    bool hasOpenDocument(const QString& path) const { return openDocuments_.contains(pathToUri(path)); }
     /// 取消請求；之後到達的回應會被忽略 / Cancel a request; a response arriving later is ignored.
     void cancelRequest(int id);
 
@@ -65,6 +69,8 @@ public:
     SyncKind syncKind() const;
     /// 補全的觸發字元 / The characters that trigger completion.
     QStringList completionTriggers() const;
+    /// 補全項目可以用 completionItem/resolve 補齊 / Completion items can be completed with completionItem/resolve.
+    bool resolvesCompletions() const;
     /// 簽名說明的觸發與重新觸發字元 / The characters that trigger or re-trigger signature help.
     QStringList signatureTriggers() const;
 
@@ -75,6 +81,9 @@ public:
 signals:
     void ready();
     void diagnosticsPublished(const QString& path, const QJsonArray& diagnostics);
+    void documentClosed(const QString& path);
+    /// 分段回傳的結果（$/progress）/ Part of a result (`$/progress`).
+    void partialResult(const QJsonValue& token, const QJsonValue& value);
     void logMessage(const QString& text);
     void stopped(bool crashed);
     /// 伺服器要求套用一組編輯（workspace/applyEdit），例如執行快速修正的指令之後。
@@ -102,6 +111,7 @@ private:
     QString rootPath_;
     QJsonArray workspaceFolders_;
     QSet<QString> folderSubscriptions_;
+    QSet<QString> openDocuments_;
     QString serverName_;
     int nextId_ = 1;
     bool ready_ = false;

@@ -81,7 +81,9 @@ restrict a variable with a regular expression or a count, preview the result, an
 
 - **Structure** (`Alt+7`) lists the classes, functions and fields of the current file and follows the caret.
 - **View › Tool Windows › TODO** collects `TODO` and `FIXME` comments. **Patterns…** changes the words it looks for.
-- **View › Tool Windows › Endpoints** lists the routes of Flask, FastAPI and Django projects.
+- **View › Tool Windows › Endpoints** lists the routes of Flask, FastAPI and Django projects with their full URL, following
+  `include()`, `include_router`, `register_blueprint` and `mount` across files. `…` marks a prefix that is only known when
+  the program runs.
 - **Tools › Show Diagram** (`Ctrl+Alt+Shift+U`) draws the classes of a file or folder, or the imports between modules.
 
 ## Compare files and folders

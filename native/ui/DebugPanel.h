@@ -12,6 +12,7 @@ class QAction;
 class QComboBox;
 class QFutureWatcherBase;
 class QInputDialog;
+class QMenu;
 class QToolBar;
 class QLabel;
 class QLineEdit;
@@ -61,9 +62,12 @@ protected:
 
 private:
     static constexpr int kReferenceRole = Qt::UserRole + 1;
+    static constexpr int kProcessRole = Qt::UserRole + 2;
     static constexpr int kTypeColumn = 2;
     QWidget* createDebuggerTab();
     QWidget* createSettingsButton();
+    /// 下次開始偵錯才生效的選項 / An option that applies when debugging starts next.
+    QAction* addLaunchOption(QMenu* menu, const QString& text, const char* key, const QString& tip);
     QWidget* createConsoleTab();
     QWidget* createWatchesTab();
     void refreshWatch(QTreeWidgetItem* item);
@@ -103,6 +107,8 @@ private:
     QTreeWidget* watches_ = nullptr;
     QLineEdit* watchInput_ = nullptr;
     QAction* showValuesInline_ = nullptr;
+    QAction* justMyCode_ = nullptr;
+    QAction* childProcesses_ = nullptr;
     // 每次換框架就換一代，舊的變數回應不會填進新的樹
     // A new generation per frame change, so a late answer never fills the new tree.
     quint64 generation_ = 0;

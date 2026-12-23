@@ -3,9 +3,11 @@
 #include "core/BackgroundTasks.h"
 #include "core/FileIndex.h"
 #include "core/Interpreter.h"
+#include "core/RemoteRun.h"
 #include "core/Settings.h"
 #include "core/WorkerPools.h"
 
+#include <QDir>
 #include <QFutureWatcher>
 #include <QThreadPool>
 #include <QtConcurrentRun>
@@ -44,7 +46,46 @@ QObject* startJob(QObject* owner, FileIndex* index, const QString& title, Job wo
     return watcher;
 }
 
+// 遠端專案：指令仍用鏡像的路徑組，直譯器、環境變數與「有沒有 pytest」則以主機為準。
+// A remote project: the command is still built with the mirror's paths, while the interpreter, the environment and
+// whether pytest exists are the host's.
+PreparedRun prepareRemote(const RunPreparation& input, const std::atomic_bool& cancel) {
+    PreparedRun result;
+    RunConfig config = input.config;
+    const RemoteHost& host = *input.remote;
+    config.target = QDir::fromNativeSeparators(config.target);
+    if (config.kind == RunConfig::Kind::Shell) {
+        if (!remoteProgramAllowed(config.interpreter)) {
+            result.error = QObject::tr("Choose a shell on the remote host for this configuration, such as bash or /bin/sh.");
+            return result;
+        }
+    } else if (!config.interpreter.startsWith(u'/') || !remoteProgramAllowed(config.interpreter)) {
+        // 本機的直譯器路徑在主機上沒有意義 / A local interpreter path means nothing on the host.
+        config.interpreter.clear();
+    }
+    if (config.kind == RunConfig::Kind::Tests) {
+        config.kind = remoteHasPytest(host, cancel, &result.error) ? RunConfig::Kind::Pytest : RunConfig::Kind::Unittest;
+        if (cancel || !result.error.isEmpty()) {
+            return result;
+        }
+    }
+    const bool server = config.kind == RunConfig::Kind::DjangoServer || config.kind == RunConfig::Kind::Flask
+                        || config.kind == RunConfig::Kind::FastApi;
+    if (server && host.kind == RemoteHost::Kind::Docker && config.host.trimmed().isEmpty()) {
+        // 容器公開的埠接不到只聽容器內 127.0.0.1 的伺服器 / A published port does not reach a server that listens on the
+        // container's own 127.0.0.1.
+        config.host = QStringLiteral("0.0.0.0");
+    }
+    result.command = buildRunCommand(config, input.layout, host.python, QProcessEnvironment(), &result.error);
+    result.command.remote = host;
+    result.command.forwardedPort = server ? frameworkPort(config) : 0;
+    return result;
+}
+
 PreparedRun prepare(const RunPreparation& input, const std::atomic_bool& cancel) {
+    if (input.remote) {
+        return prepareRemote(input, cancel);
+    }
     PreparedRun result;
     auto environment = QProcessEnvironment::systemEnvironment();
     QString interpreter = input.config.interpreter;

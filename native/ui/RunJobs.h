@@ -17,6 +17,8 @@ struct RunPreparation {
     ProjectLayout layout;
     QStringList discovered;
     std::function<QString(QProcessEnvironment&)> setupPlots;
+    /// 遠端專案的主機；有的話指令在那裡執行 / A remote project's host; when set the command runs there.
+    std::optional<RemoteHost> remote{};
 };
 
 struct PreparedRun {

@@ -33,7 +33,8 @@ the optional programs and the differences between systems.
 - **Refactor**: rename, change signature, extract, inline, move, safe delete and more, always with a preview.
 - **Run and debug**: run configurations, including PyCharm's; breakpoints, watches and values in the code; pytest and unittest;
   coverage and profiling. Django, Flask and FastAPI are recognised.
-- **Git**: commit parts of a file, changelists, history graph, interactive rebase, three-way merge, shelf, GitHub pull requests.
+- **Git**: commit parts of a file, changelists, history graph, interactive rebase, three-way merge, shelf, worktrees,
+  submodules, GitHub pull requests and GitLab merge requests.
 - **Tools**: terminal, Python console, Jupyter notebooks with widgets, databases, HTTP requests, Docker and Podman.
 - **Work elsewhere**: projects on SSH hosts and in containers, debugging on a Raspberry Pi, MicroPython boards.
 - **Collaborate**: edit a file together over the local network; an AI assistant and line completion that you can also run with a

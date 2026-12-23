@@ -21,6 +21,7 @@ constexpr char kStickyLines[] = "editor/stickyLines";
 constexpr char kMinimap[] = "editor/minimap";
 constexpr char kStickyLineLimit[] = "editor/stickyLineLimit";
 constexpr char kInlayHints[] = "editor/inlayHints";
+constexpr char kSemanticColors[] = "editor/semanticColors";
 constexpr char kInlayTypes[] = "editor/inlayTypes";
 constexpr char kInlayParameters[] = "editor/inlayParameters";
 constexpr char kRunGutter[] = "editor/runGutter";
@@ -56,6 +57,7 @@ EditorViewOptions loadEditorViewOptions(const QSettings& settings) {
     options.spelling = flag(settings, kSpelling, defaults.spelling);
     options.injections = flag(settings, kInjections, defaults.injections);
     options.codeVision = flag(settings, kCodeVision, defaults.codeVision);
+    options.semanticColors = flag(settings, kSemanticColors, defaults.semanticColors);
     options.minimap = flag(settings, kMinimap, defaults.minimap);
     options.acceptedWords = settings.value(QLatin1StringView(kAcceptedWords)).toStringList();
     return options;
@@ -83,6 +85,7 @@ void saveEditorViewOptions(QSettings& settings, const EditorViewOptions& options
     settings.setValue(QLatin1StringView(kSpelling), options.spelling);
     settings.setValue(QLatin1StringView(kInjections), options.injections);
     settings.setValue(QLatin1StringView(kCodeVision), options.codeVision);
+    settings.setValue(QLatin1StringView(kSemanticColors), options.semanticColors);
     settings.setValue(QLatin1StringView(kAcceptedWords), options.acceptedWords);
 }
 

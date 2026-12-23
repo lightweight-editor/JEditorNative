@@ -56,11 +56,13 @@ FileCoverage parseFile(const QString& path, const QJsonObject& object) {
 
 }  // namespace
 
-CoverageReport parseCoverageJson(const QByteArray& json, const QString& root) {
+CoverageReport parseCoverageJson(const QByteArray& json, const QString& root,
+                                 const std::function<QString(const QString&)>& toLocal) {
     CoverageReport report;
     const QJsonObject files = QJsonDocument::fromJson(json).object().value("files").toObject();
     for (auto it = files.begin(); it != files.end(); ++it) {
-        const QString path = QDir::isAbsolutePath(it.key()) ? it.key() : QDir(root).filePath(it.key());
+        const QString key = toLocal ? toLocal(it.key()) : it.key();
+        const QString path = QDir::isAbsolutePath(key) ? key : QDir(root).filePath(key);
         FileCoverage file = parseFile(QDir::cleanPath(QDir::fromNativeSeparators(path)), it.value().toObject());
         report.statements += file.statements;
         report.coveredStatements += file.coveredStatements;
@@ -193,7 +195,8 @@ void buildMarks(CoverageSnapshot& snapshot, const CoverageReport& report, const 
 }  // namespace
 
 CoverageSnapshot readCoverageSnapshot(const QString& filePath, const QString& workingDirectory,
-                                      const QString& projectRoot, const std::atomic_bool& cancel) {
+                                      const QString& projectRoot, const std::atomic_bool& cancel,
+                                      const std::function<QString(const QString&)>& toLocal) {
     CoverageSnapshot result;
     QFile file(filePath);
     if (cancel.load() || !file.open(QIODevice::ReadOnly)) {
@@ -204,7 +207,7 @@ CoverageSnapshot readCoverageSnapshot(const QString& filePath, const QString& wo
         result.state = CoverageSnapshot::State::TooLarge;
         return result;
     }
-    const auto report = parseCoverageJson(bytes, workingDirectory);
+    const auto report = parseCoverageJson(bytes, workingDirectory, toLocal);
     if (cancel.load() || report.isEmpty()) {
         return {};
     }

@@ -240,7 +240,7 @@ std::optional<QList<PullRequest>> parsePullRequests(const QByteArray& output) {
 bool pullRequestMatches(const PullRequest& request, const QString& filter) {
     const QStringList words = filter.split(u' ', Qt::SkipEmptyParts);
     return std::all_of(words.begin(), words.end(), [&request](const QString& word) {
-        if (word.startsWith(u'#')) {
+        if (word.startsWith(u'#') || word.startsWith(u'!')) {
             return QString::number(request.number).startsWith(word.mid(1));
         }
         for (const QString* field : {&request.title, &request.author, &request.headRef, &request.baseRef}) {

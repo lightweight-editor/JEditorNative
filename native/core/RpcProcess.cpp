@@ -95,6 +95,9 @@ public:
             }
         });
         process_.start();
+        if (!launch.input.isEmpty()) {
+            process_.write(launch.input);
+        }
     }
 
     void write(const QJsonObject& message) {

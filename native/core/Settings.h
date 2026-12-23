@@ -75,6 +75,9 @@ inline constexpr char kDocstringFormat[] = "python/docstringFormat";
 inline constexpr char kGitExecutable[] = "vcs/gitExecutable";
 /// JavaScript 除錯用的 Node.js；空白時找 PATH / The Node.js for JavaScript debugging; empty means PATH.
 inline constexpr char kNodeExecutable[] = "debug/nodeExecutable";
+/// 只停在自己的程式碼，不進入函式庫 / Stop only in the user's own code, never in libraries.
+inline constexpr char kDebugJustMyCode[] = "debug/justMyCode";
+inline constexpr char kDebugChildProcesses[] = "debug/childProcesses";
 inline constexpr char kGitUpdateMethod[] = "vcs/updateMethod";
 inline constexpr char kCommitMessageMargin[] = "vcs/commitMessageMargin";
 }  // namespace settings_keys

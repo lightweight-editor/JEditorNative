@@ -30,6 +30,7 @@
 #include "ui/AppearancePage.h"
 #include "ui/DatabasePanel.h"
 #include "ui/DebugPanel.h"
+#include "ui/DevContainerSession.h"
 #include "ui/DatabaseSettingsPage.h"
 #include "ui/EditorViewPage.h"
 #include "ui/InterpreterPage.h"
@@ -153,8 +154,8 @@ void MainWindow::createRunToolbar() {
     toolbar->setContextMenuPolicy(Qt::PreventContextMenu);
     toolbar->setMinimumHeight(scaled(kRunToolbarHeight));
     toolbar->setIconSize(QSize(scaled(kHeaderIconSize), scaled(kHeaderIconSize)));
-    if (auto* menu = qobject_cast<MainMenuBar*>(menuBar())) {
-        menu->setHeader(toolbar);
+    auto* menu = qobject_cast<MainMenuBar*>(menuBar());
+    if (menu != nullptr) {
         QAction* open = toolbar->addAction(icon(IconId::Menu), tr("Main Menu"), menu, &MainMenuBar::openFirstMenu);
         open->setToolTip(tr("Main Menu") + QStringLiteral("  Alt+\\"));
         open->setVisible(menu->isFolded());
@@ -177,6 +178,9 @@ void MainWindow::createRunToolbar() {
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     toolbar->addWidget(spacer);
     addRunControls(toolbar);
+    if (menu != nullptr) {
+        menu->setHeader(toolbar, runSelector_);
+    }
     addHeaderButtons(toolbar);
     addToolBar(Qt::TopToolBarArea, toolbar);
 }
@@ -331,31 +335,55 @@ void MainWindow::debugSelected() {
     }
 }
 
-void MainWindow::prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready) {
-    // 準備一個設定的指令；失敗時已在狀態列說明，以空指令回呼，前置工作才不會一直等。
-    // Prepare one configuration's command. A failure is reported on the status bar and answered with
-    // an empty command, so a before-launch chain never waits forever.
-    const BeforeLaunchChain::Prepare prepare = [this](const RunConfig& target, std::function<void(RunCommand)> done) {
-        RunPreparation request;
-        request.config = target;
-        request.layout = projectRoot_.isEmpty() ? ProjectLayout(QFileInfo(target.target).absolutePath()) : fileIndex_->layout();
+// 準備一個設定的指令；失敗時已在狀態列說明，以空指令回呼，前置工作才不會一直等。
+// Prepare one configuration's command. A failure is reported on the status bar and answered with an empty command, so a
+// before-launch chain never waits forever.
+void MainWindow::prepareTarget(const RunConfig& target, const std::optional<RemoteHost>& host, std::function<void(RunCommand)> done) {
+    RunPreparation request;
+    request.config = target;
+    request.layout = projectRoot_.isEmpty() ? ProjectLayout(QFileInfo(target.target).absolutePath()) : fileIndex_->layout();
+    request.remote = host;
+    if (!host) {
         request.discovered = PythonDiscovery::instance().interpreters();
         if (openSettings()->value(QLatin1StringView(kShowPlotsKey), true).toBool()) {
             request.setupPlots = plots_->setup();
         }
-        prepareRun(this, fileIndex_, std::move(request), [this, done = std::move(done)](PreparedRun result) {
-            if (result.needsPython) {
-                offerPythonSetup(tr("Run"));
-            } else if (!result.error.isEmpty()) {
-                statusBar()->showMessage(result.error, kStatusMessageMs);
-            } else if (result.command.program.isEmpty()) {
-                statusBar()->showMessage(tr("Choose a script file and a shell executable such as bash or pwsh."), kStatusMessageMs);
-            } else {
+    }
+    prepareRun(this, fileIndex_, std::move(request), [this, done = std::move(done)](PreparedRun result) {
+        if (result.needsPython) {
+            offerPythonSetup(tr("Run"));
+        } else if (!result.error.isEmpty()) {
+            statusBar()->showMessage(result.error, kStatusMessageMs);
+        } else if (result.command.program.isEmpty()) {
+            statusBar()->showMessage(tr("Choose a script file and a shell executable such as bash or pwsh."), kStatusMessageMs);
+        } else {
+            if (!result.command.remote) {
                 plots_->watch(result.plotFolder);
-                done(std::move(result.command));
-                return;
+            } else if (const int port = result.command.forwardedPort; port > 0 && result.command.remote->shared && !devContainer_->publishes(port)) {
+                appendLog(tr("The Dev Container does not publish port %1, so a browser on this computer cannot reach it. Add it to "
+                             "\"appPort\" in devcontainer.json (to \"ports\" in a Compose file) and rebuild.").arg(port));
+                statusBar()->showMessage(tr("Port %1 is not published by the Dev Container. See the Log window.").arg(port), kStatusMessageMs);
             }
-            done({});
+            done(std::move(result.command));
+            return;
+        }
+        done({});
+    });
+}
+
+void MainWindow::prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready, RunPlace place) {
+    const auto host = place == RunPlace::Project ? remoteProjectHost() : std::nullopt;
+    const BeforeLaunchChain::Prepare prepare = [this, host](const RunConfig& target, std::function<void(RunCommand)> done) {
+        if (!host) {
+            prepareTarget(target, {}, std::move(done));
+            return;
+        }
+        uploadForRemoteRun(*host, [this, host, target, done = std::move(done)](bool uploaded) {
+            if (uploaded) {
+                prepareTarget(target, host, done);
+            } else {
+                done({});
+            }
         });
     };
     const auto launch = [prepare, config, ready = std::move(ready)] {
@@ -388,9 +416,10 @@ void MainWindow::runConfig(const RunConfig& config) {
             showBottomPanel(run_);
         }
         RunOptions options;
-        if (!config.beforeLaunch.isEmpty()) {
-            // 重新執行也要先跑前置工作；外部指令的輸出留在同一分頁的上方。
-            // A rerun runs the before-launch tasks again; external command output stays above in this tab.
+        if (!config.beforeLaunch.isEmpty() || command.remote) {
+            // 重新執行也要先跑前置工作，遠端專案則要先上傳改過的檔案；外部指令的輸出留在同一分頁的上方。
+            // A rerun runs the before-launch tasks again, and a remote project uploads changed files first; external
+            // command output stays above in this tab.
             options.rerun = [this, config] { runConfig(config); };
             options.keepOutput = writesRunTab(planBeforeLaunch(config, runConfigs_));
         }
@@ -438,6 +467,13 @@ void MainWindow::debugPrepared(const RunConfig& config, const RunCommand& comman
         }
     } else {
         launch.program = QFileInfo(config.target).isAbsolute() ? config.target : QDir(projectRoot_).filePath(config.target);
+    }
+    if (command.remote) {
+        launch.remote = command.remote;
+        launch.remoteCommand = command;
+        launch.remoteCommand->arguments = (launch.module.isEmpty() ? QStringList{launch.program}
+                                                                   : QStringList{QStringLiteral("-m"), launch.module})
+                                          + launch.arguments;
     }
     startDebugging(launch);
 }

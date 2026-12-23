@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QProcessEnvironment>
 #include <QSet>
 #include <QString>
 
@@ -30,9 +31,10 @@ public:
     /// 換專案：停掉所有伺服器並清掉診斷 / Switch project: stop every server and clear diagnostics.
     void setProjectRoot(const QString& root);
     void setProject(const ProjectLayout& project);
-    /// 遠端專案的 Python 語言伺服器指令（經 SSH 在遠端執行）；空的就用本機的 / The Python server command for a remote
-    /// project, run over SSH on the remote; empty means the local one.
-    void setRemotePythonServer(const QStringList& command);
+    /// 遠端專案或 Dev Container 的 Python 語言伺服器指令與它的環境；空的就用本機的 / The Python server command of a remote
+    /// project or Dev Container with its environment; empty means the local one.
+    void setRemotePythonServer(const QStringList& command,
+                               const QProcessEnvironment& environment = QProcessEnvironment(QProcessEnvironment::InheritFromParent));
     QString projectRoot() const { return project_.root(); }
 
     /// 專案直譯器的來源；啟動 Python 伺服器時才問，所以重新啟動一定拿到目前的選擇。
@@ -69,6 +71,12 @@ public:
     /// 重新啟動所有伺服器（也會重試之前找不到或當掉的）/ Restart every server, retrying failed ones.
     void restartAll();
 
+    /// 是否檢查整個專案，包含沒有開啟的檔案；預設關閉，因為伺服器要把整個專案留在記憶體裡。
+    /// Whether the whole project is checked, unopened files included. Off by default: the server keeps the whole project in
+    /// memory for it.
+    static bool checksWholeProject();
+    void setChecksWholeProject(bool enabled);
+
     QList<Diagnostic> diagnostics(const QString& path) const;
     /// 所有有診斷的檔案（原始路徑）/ Every file that has diagnostics, by its original path.
     QStringList diagnosedPaths() const;
@@ -95,9 +103,14 @@ private:
     LspClient* startClient(const QString& languageId, const QStringList& command, const QString& extraId);
     void onClientStopped(const QString& languageId, LspClient* client, const QString& extraId, bool crashed);
     void storeDiagnostics(const QString& path, const QJsonArray& array, const QString& serverKey);
+    void watchWholeProject(LspClient* client, const QString& serverKey);
+    /// 伺服器停了，它對沒開啟的檔案的結果就不再更新 / A stopped server no longer updates its results for unopened files.
+    void clearProjectDiagnostics(const QString& serverKey);
+    bool isOpenInEditor(const QString& path) const;
 
     ProjectLayout project_;
     QStringList remotePythonServer_;
+    QProcessEnvironment remoteEnvironment_{QProcessEnvironment::InheritFromParent};
     std::function<QString()> interpreterSource_;
     /// 目前的 Python 伺服器啟動時收到的直譯器 / The interpreter the running Python server was given.
     QString startedInterpreter_;

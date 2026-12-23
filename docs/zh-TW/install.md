@@ -70,7 +70,7 @@ JEditorNative/install.sh
 | `matplotlib` | **繪圖** 視窗 | `pip install matplotlib` |
 | OpenSSH 用戶端 | 遠端主機與部署 | Windows（設定 › 系統 › 選用功能）、Linux 和 macOS 都有 |
 | `docker` 或 `podman` | 容器與 Compose | Docker Desktop 或 Podman |
-| `gh`、`glab` | Pull Request，以及 GitHub 或 GitLab 的議題 | GitHub CLI、GitLab CLI |
+| `gh`、`glab` | Pull Request、Merge Request，以及 GitHub 或 GitLab 的議題 | GitHub CLI、GitLab CLI |
 | `node` | 偵錯 JavaScript | [nodejs.org](https://nodejs.org/) |
 
 Python 套件要裝在專案自己的直譯器裡，其他程式要在 `PATH` 上。
@@ -79,6 +79,8 @@ Python 套件要裝在專案自己的直譯器裡，其他程式要在 `PATH` �
 
 ## 更新與解除安裝
 
+- **新版本**：編輯器每天向 GitHub 查一次最新版本的編號，有新版時顯示通知，不會自行下載或安裝。可以在 **設定 › 一般** 關閉，
+  或隨時用 **說明 › 檢查更新…** 檢查。
 - **更新**：關閉編輯器，換掉程式資料夾，或執行新版的 `install.sh`。設定會保留。
 - **解除安裝**：刪除程式資料夾；在 Linux 上執行 `uninstall.sh`。要連設定一起移除，再刪除
   [設定資料夾](settings-file.md#設定放在哪裡)。

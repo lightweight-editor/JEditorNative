@@ -4,6 +4,8 @@
 
 #include <QWidget>
 
+#include <functional>
+
 class QComboBox;
 class QLabel;
 class QTreeView;
@@ -23,7 +25,10 @@ public:
     explicit CoveragePanel(QWidget* parent = nullptr);
     ~CoveragePanel() override;
 
-    void run(RunPanel* runs, const RunConfig& config, const RunCommand& command, const QString& projectRoot);
+    /// rerun 取代預設的「同一指令再跑一次」（遠端專案要先上傳改過的檔案）。
+    /// rerun replaces the default of running the same command again; a remote project uploads changed files first.
+    void run(RunPanel* runs, const RunConfig& config, const RunCommand& command, const QString& projectRoot,
+             std::function<void()> rerun = {});
     const QHash<QString, QList<CoverageMark>>& marks() const;
     void clear();
 

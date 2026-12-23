@@ -3,7 +3,9 @@
 
 #include "ui/MainWindow.h"
 
+#include "core/BackgroundTasks.h"
 #include "core/FileIndex.h"
+#include "core/RemoteMirror.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/DeploymentQueue.h"
@@ -140,7 +142,77 @@ void MainWindow::planDeployment(const RemoteHost& host, const QStringList& files
         box->open();
     });
     const auto record = onlyChanged ? DeploymentQueue::record(host) : QHash<QString, QString>();
-    watcher->setFuture(QtConcurrent::run([host, files, record, cancel] { return je::planDeployment(host, files, record, *cancel); }));
+    // 遠端開發的鏡像：剛同步下來的檔案遠端已經有了 / A remote development mirror: the remote already has the files that
+    // were synchronised from it.
+    const auto remote = remoteProjectHost();
+    const QString manifest = onlyChanged && remote && *remote == host ? mirrorManifestPath(host.project) : QString();
+    watcher->setFuture(QtConcurrent::run([host, files, record, cancel, manifest] {
+        return je::planDeployment(host, files, record, *cancel, manifest.isEmpty() ? MirrorManifest() : loadMirrorManifest(manifest));
+    }));
+}
+
+// 遠端專案執行前，把改過的檔案都送到主機並等它們完成，跑的才會是眼前的程式。
+// Before a remote project runs, send every changed file to the host and wait, so that what runs is what is on screen.
+void MainWindow::uploadForRemoteRun(const RemoteHost& host, std::function<void(bool)> then) {
+    if (host.shared) {
+        then(true);
+        return;
+    }
+    if (!openSettings()->value(deploymentKey(host.project, kAutomaticKey)).toBool()) {
+        statusBar()->showMessage(tr("Automatic upload is off, so %1 runs the copies it already has").arg(host.address), kStatusMs);
+        then(true);
+        return;
+    }
+    QStringList known = fileIndex_->isReady() ? fileIndex_->files() : QStringList();
+    for (const CodeEditor* editor : editors()) {
+        if (const QString relative = host.relativeFile(editor->filePath()); !relative.isEmpty()) {
+            known.append(relative);
+        }
+    }
+    auto* watcher = new QFutureWatcher<DeploymentPlan>(this);
+    const auto cancel = std::make_shared<std::atomic_bool>(false);
+    BackgroundTasks::instance().watch(watcher, tr("Checking files to upload…"), [cancel] { cancel->store(true); });
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, host, cancel, then = std::move(then)] {
+        watcher->deleteLater();
+        const DeploymentPlan plan = watcher->result();
+        if (cancel->load() || host.project != projectRoot_) {
+            then(false);
+        } else if (plan.files.isEmpty()) {
+            then(true);
+        } else {
+            uploadThen(host, plan, then);
+        }
+    });
+    watcher->setFuture(QtConcurrent::run([host, known, record = DeploymentQueue::record(host), cancel] {
+        return planRemoteRun(host, known, record, *cancel);
+    }));
+}
+
+void MainWindow::saveAndUpload(const RemoteHost& host, const std::function<void(bool)>& then) {
+    if (saveAll([this, host, then] { saveAndUpload(host, then); })) {
+        uploadForRemoteRun(host, then);
+    }
+}
+
+void MainWindow::uploadThen(const RemoteHost& host, const DeploymentPlan& plan, const std::function<void(bool)>& then) {
+    connect(deployment_, &DeploymentQueue::finished, this,
+            [this, host, then, more = plan.limited](int, int failed, const QString& error) {
+        if (host.project != projectRoot_) {
+            then(false);
+        } else if (failed > 0 || !error.isEmpty()) {
+            // 等 finished 的另一個接收者先寫完狀態列，這裡的說明才留得住 / Queued, so this message outlives the one the
+            // other receiver of finished writes.
+            QMetaObject::invokeMethod(this, [this, error] {
+                statusBar()->showMessage(tr("Not started, because uploading to the remote host failed: %1").arg(error), kStatusMs);
+            }, Qt::QueuedConnection);
+            then(false);
+        } else if (more) {
+            uploadForRemoteRun(host, then);
+        } else {
+            then(true);
+        }
+    }, Qt::SingleShotConnection);
+    deployment_->upload(host, plan);
 }
 
 void MainWindow::deployChangedFiles() {

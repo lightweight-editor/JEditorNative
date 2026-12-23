@@ -8,6 +8,7 @@
 #include "core/FileIndex.h"
 #include "core/LineModel.h"
 #include "syntax/DocumentMirror.h"
+#include "ui/AiCompletion.h"
 #include "ui/CodeEditor.h"
 #include "ui/LocalModelCompletion.h"
 
@@ -59,12 +60,8 @@ void MainWindow::completeLineLocally() {
         statusBar()->showMessage(tr("No confident completion here"), kStatusMs);
         return;
     }
-    // 插入後選取：繼續打字就取代，Ctrl+Z 移除 / Inserted and selected: typing replaces it, Ctrl+Z removes it.
-    const int start = cursor.position();
-    cursor.insertText(suggestion);
-    cursor.setPosition(start);
-    cursor.setPosition(start + static_cast<int>(suggestion.size()), QTextCursor::KeepAnchor);
     editor->setTextCursor(cursor);
+    statusBar()->showMessage(AiCompletion::suggest(editor, editor->textRevision(), cursor.position(), suggestion), kStatusMs);
 }
 
 void MainWindow::trainLineModel(std::function<void()> then) {

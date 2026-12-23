@@ -24,6 +24,8 @@ public:
         QStringList command;
         QString directory;
         QProcessEnvironment environment{QProcessEnvironment::InheritFromParent};
+        /// 第一則訊息之前先寫進 stdin 的內容 / Written to stdin before the first message.
+        QByteArray input{};
     };
 
     explicit RpcProcess(Launch launch, QObject* parent);

@@ -82,15 +82,29 @@ QString findProgram(const QString& program, const QStringList& extraDirs) {
     return QStandardPaths::findExecutable(program);
 }
 
-QJsonObject pythonServerConfiguration(const QString& interpreter) {
-    if (interpreter.isEmpty()) {
-        return {};
+QJsonObject pythonServerConfiguration(const QString& interpreter, bool wholeProject) {
+    QJsonObject ty;
+    QJsonObject python;
+    QJsonObject sections;
+    if (!interpreter.isEmpty()) {
+        // ty 的 sysPrefix 也接受直譯器的路徑，由它自己找出環境 / ty's sysPrefix also takes an interpreter and finds the environment itself.
+        const QJsonObject executable{{"sysPrefix", interpreter}};
+        const QJsonObject environment{{"executable", executable}};
+        ty.insert("pythonExtension", QJsonObject{{"activeEnvironment", environment}});
+        python.insert("pythonPath", interpreter);
     }
-    // ty 的 sysPrefix 也接受直譯器的路徑，由它自己找出環境 / ty's sysPrefix also takes an interpreter and finds the environment itself.
-    const QJsonObject executable{{"sysPrefix", interpreter}};
-    const QJsonObject environment{{"executable", executable}};
-    const QJsonObject extension{{"activeEnvironment", environment}};
-    return {{"ty", QJsonObject{{"pythonExtension", extension}}}, {"python", QJsonObject{{"pythonPath", interpreter}}}};
+    if (wholeProject) {
+        // pyright 與 basedpyright 會用整段或帶點的名稱問 / pyright and basedpyright ask by whole or dotted section name.
+        const QJsonObject analysis{{"diagnosticMode", "workspace"}};
+        ty.insert("diagnosticMode", "workspace");
+        python.insert("analysis", analysis);
+        sections = {{"python.analysis", analysis}, {"basedpyright.analysis", analysis}, {"basedpyright", QJsonObject{{"analysis", analysis}}}};
+    }
+    if (!ty.isEmpty()) {
+        sections.insert("ty", ty);
+        sections.insert("python", python);
+    }
+    return sections;
 }
 
 }  // namespace je

@@ -34,7 +34,10 @@ public:
 
     /// 回傳是否接受啟動請求，後續失敗由 exited 回報。
     /// Returns whether launch was accepted. Later failures are reported through exited.
-    bool start(const QStringList& command, const QString& workingDirectory, const QProcessEnvironment& environment);
+    /// input 在第一則 DAP 訊息之前寫進 stdin（遠端除錯用）/ input is written to stdin before the first DAP message, for
+    /// remote debugging.
+    bool start(const QStringList& command, const QString& workingDirectory, const QProcessEnvironment& environment,
+               const QByteArray& input = {});
     /// 只終止本次啟動的轉接器，可先留時間給 disconnect。
     /// Kill this adapter only, optionally allowing time for disconnect first.
     void kill(int timeoutMs = 0);

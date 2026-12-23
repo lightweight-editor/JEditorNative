@@ -371,6 +371,75 @@ private slots:
         QCOMPARE(session.editor.toPlainText(), original);
     }
 
+    void choosingANameAddsItsImportInOneUndoStep() {
+        const QString original = "tr";
+        Session session(original.toUtf8());
+        QTRY_VERIFY(session.ready());
+        const auto top = je::toJson(je::LspRange{{0, 0}, {0, 0}});
+        const QJsonArray imports{QJsonObject{{"range", top}, {"newText", "import a\n"}},
+                                 QJsonObject{{"range", top}, {"newText", "import b\n"}}};
+        const QJsonObject item{{"label", "trust"}, {"labelDetails", QJsonObject{{"description", "vault"}}},
+                               {"additionalTextEdits", imports}};
+        QVERIFY(session.submit({item}) >= 0);
+        QTRY_VERIFY(session.chooser->popup()->isVisible());
+        QVERIFY(keepEditorActive(&session.editor, session.chooser->popup()));
+        const auto shown = session.chooser->popup()->model()->index(0, 0).data().toString();
+        QVERIFY2(shown.contains("trust vault"), qPrintable(shown));
+        QTest::keyClick(session.chooser->popup(), Qt::Key_Return);
+        QCOMPARE(session.editor.toPlainText(), QString("import a\nimport b\ntrust"));
+        QCOMPARE(session.editor.textCursor().position(), session.editor.toPlainText().size());
+        session.editor.undo();
+        QCOMPARE(session.editor.toPlainText(), original);
+    }
+
+    void anImportOverlappingTheNameChangesNothing() {
+        Session session("tr");
+        QTRY_VERIFY(session.ready());
+        const auto range = je::toJson(je::LspRange{{0, 1}, {0, 2}});
+        const QJsonObject item{{"label", "trust"},
+                               {"additionalTextEdits", QJsonArray{QJsonObject{{"range", range}, {"newText", "x"}}}}};
+        QVERIFY(session.submit({item}) >= 0);
+        QTRY_VERIFY(session.chooser->popup()->isVisible());
+        QVERIFY(keepEditorActive(&session.editor, session.chooser->popup()));
+        QTest::keyClick(session.chooser->popup(), Qt::Key_Return);
+        QCOMPARE(session.editor.toPlainText(), QString("tr"));
+    }
+
+    void anImportResolvedAfterTheChoiceJoinsTheSameUndoStep() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFile::exists(python)) {
+            QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        QTemporaryDir dir;
+        const auto top = je::toJson(je::LspRange{{0, 0}, {0, 0}});
+        const QJsonObject item{{"label", "trust"}, {"data", 1}};
+        QJsonObject resolved = item;
+        resolved.insert("additionalTextEdits", QJsonArray{QJsonObject{{"range", top}, {"newText", "import vault\n"}}});
+        const QJsonObject answers{
+            {"capabilities", QJsonObject{{"textDocumentSync", 1}, {"completionProvider", QJsonObject{{"resolveProvider", true}}}}},
+            {"textDocument/completion", QJsonArray{item}},
+            {"completionItem/resolve", resolved}};
+        QFile file(dir.filePath("answers.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(QJsonDocument(answers).toJson());
+        file.close();
+        auto settings = je::openSettings();
+        const QVariant previous = settings->value("lsp/json");
+        settings->setValue("lsp/json", QStringLiteral("\"%1\" \"%2\" \"%3\"").arg(python, QString::fromUtf8(JEDITOR_LSP_FIXTURE), file.fileName()));
+        settings->sync();
+        const auto restore = qScopeGuard([&] { settings->setValue("lsp/json", previous); });
+        Session session("tr");
+        QTRY_VERIFY_WITH_TIMEOUT(session.ready(), 30000);
+        session.link->requestCompletion(true);
+        QTRY_VERIFY(session.chooser->popup()->isVisible());
+        QVERIFY(keepEditorActive(&session.editor, session.chooser->popup()));
+        QTest::keyClick(session.chooser->popup(), Qt::Key_Return);
+        QTRY_COMPARE(session.editor.toPlainText(), QString("import vault\ntrust"));
+        QCOMPARE(session.editor.textCursor().position(), session.editor.toPlainText().size());
+        session.editor.undo();
+        QCOMPARE(session.editor.toPlainText(), QString("tr"));
+    }
+
     void editsOutsideTheCaretAndReadOnlyDocumentsAreProtected() {
         Session session("trailer");
         QTRY_VERIFY(session.ready());

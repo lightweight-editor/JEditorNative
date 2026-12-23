@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <functional>
+#include <optional>
 
 #include <QHash>
 #include <QJsonArray>
@@ -68,6 +69,15 @@ struct CompletionEntry {
     bool hasEdit = false;
     LspTextEdit edit;
     qsizetype sourceIndex = 0;
+    /// labelDetails：名稱來自哪個模組，例如 "(import collections)" / labelDetails: where the name comes from.
+    QString origin;
+    /// 游標以外的修改，自動匯入的 import 行就在這裡 / Edits away from the caret: the line that imports the name.
+    QList<LspTextEdit> additionalEdits;
+    /// 伺服器要等 completionItem/resolve 才給 additionalEdits 時的原始項目，否則為空
+    /// The original item when the server gives additionalEdits only through completionItem/resolve, else empty.
+    QJsonObject unresolved;
+    /// 回答的伺服器在這次查詢中的順序 / Which server of the lookup answered.
+    qsizetype server = 0;
 };
 
 struct SymbolEntry {
@@ -118,6 +128,10 @@ QString parseHoverText(const QJsonValue& result);
 QList<CompletionEntry> parseCompletions(const QJsonValue& result, QStringView prefix = {}, const std::atomic_bool* cancel = nullptr);
 
 QList<LspTextEdit> parseTextEdits(const QJsonValue& result);
+
+/// 補全項目的 additionalTextEdits；格式不對、太多或太長時沒有值，不能只套用一部分
+/// A completion item's additionalTextEdits, or nothing when malformed, too many or too long: never apply only some.
+std::optional<QList<LspTextEdit>> parseAdditionalEdits(const QJsonObject& item);
 
 /// 把一組編輯套用到一段文字（換行為 \n）；用於沒有開著的檔案。
 /// Apply a set of edits to a text with \n line breaks; used for files that are not open.

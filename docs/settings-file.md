@@ -38,6 +38,8 @@ Command lines are split into arguments by the usual quoting rules and never go t
 | `run/interpreter` | The Python for projects that have none of their own |
 | `terminal/shell` | The shell for new terminal tabs |
 | `vcs/gitExecutable` | The Git program; empty uses `PATH` |
+| `debug/justMyCode` | Stop and step only in your own code; `true` by default |
+| `debug/childProcesses` | Also debug the Python processes that a program starts; `true` by default |
 | `debug/nodeExecutable` | The Node.js for debugging JavaScript; empty uses `PATH` |
 | `python/packageManager` | `pip` or `uv`; empty chooses automatically |
 | `newProject/environmentTool` | `auto`, `venv`, `uv`, `virtualenv` or `conda` |
@@ -52,6 +54,7 @@ Node.js.
 | --- | --- |
 | `assistant/backend` | Who answers in the AI Assistant: `api`, `openai`, `claude`, `codex`, `gemini`, `agy` or `custom` |
 | `assistant/command/<backend>` | The command line of that program, if you changed it |
+| `assistant/claude/model` | The Claude model ID, if it is not the default `claude-opus-5-5` |
 | `assistant/openai/baseUrl`, `assistant/openai/model` | The address and model of an OpenAI-compatible server |
 | `completion/localUrl`, `completion/localModel` | The address and model for completion with a local model |
 
@@ -72,6 +75,8 @@ Keys and passwords are never stored in this file.
 | `editor/stickyLineLimit` | How many enclosing lines stay at the top | `5` |
 | `editor/softWrapFiles` | Files whose long lines wrap | `*.md; *.txt; *.rst; *.adoc` |
 | `editor/stripTrailingSpaces` | Which lines lose trailing spaces on save | `modified` |
+| `editor/semanticColors` | Colour names by what the language server knows about them | `true` |
+| `problems/wholeProject` | List problems in files that are not open. The Python language server then keeps the whole project in memory. | `false` |
 | `editor/reformatOnSave` | Format on `Ctrl+S` | `false` |
 | `editor/autoSaveOnDeactivate` | Save when you switch to another program | `true` |
 | `editor/autoSaveIdleSeconds` | Also save after this many idle seconds; `0` is off | `0` |
@@ -85,6 +90,7 @@ Keys and passwords are never stored in this file.
 | `vcs/updateMethod` | How **Git › Update Project…** joins the commits: `ff-only`, `rebase` or `merge` | `ff-only` |
 | `vcs/commitMessageMargin` | Column of the margin in commit messages | `72` |
 | `todo/words`, `todo/caseSensitive` | The words that the **TODO** window collects | `TODO`, `FIXME` |
+| `updates/check` | Ask GitHub for a new version once a day | `true` |
 | `mcp/port` | The port of the [MCP server](collaboration-ai.md#mcp-server) | `64342` |
 | `plugins/repository` | The Git repository of the plugin marketplace | The official one |
 
@@ -104,3 +110,4 @@ For automated checks of the editor itself:
 | `JEDITOR_EXIT_AFTER_MS` | Exit after this many milliseconds, without saving the session |
 | `JEDITOR_SCREENSHOT` | Save a picture of the window to this file before that exit |
 | `JEDITOR_DUMP_ACTIONS` | Write all commands and their shortcuts to this file |
+| `JEDITOR_PERF_SCRIPT`, `JEDITOR_PERF_REPORT` | Run this [performance script](tools.md#performance-scripts), write a JSON report to the second file and exit |

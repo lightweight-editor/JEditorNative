@@ -62,18 +62,24 @@ Debugging uses `debugpy`, which the editor offers to install in the project's in
 | Run one line / step into a call / step out | `F8` / `F7` / `Shift+F8` |
 | Choose which call on the line to step into | `Shift+F7` |
 | Continue / continue to the caret | `F9` / `Alt+F9` |
+| Move to the caret without running the lines between | **Run › Debugging Actions › Jump to Cursor** |
 | Evaluate an expression | `Alt+F8`, or `Ctrl+Alt+F8` for the selection |
 | Show where the program is paused | `Alt+F10` |
 | See all breakpoints | `Ctrl+Shift+F8` |
 
 - **Breakpoints** can have a condition, a hit count or a message to log instead of stopping. Right-click the red dot.
-  `Ctrl+Alt+Shift+F8` sets one that works only once.
+  `Ctrl+Alt+Shift+F8` sets one that works only once. **Add Function…** in the list of breakpoints stops whenever a
+  function with that name is called.
 - **Values** appear at the end of each line while the program is paused, and changed values are coloured. The **Debug**
   window (`Alt+5`) shows the call stack, the variables and your watches; you can change a value there.
 - **Exceptions**: **Run › Breakpoints › Exception Breakpoints** pauses where an exception is raised, or only when nothing
   catches it.
+- **Child processes**: breakpoints also work in the Python processes your program starts, such as `multiprocessing`
+  workers. When several are paused, choose one from the thread list; **Continue** resumes the one on screen.
+- **Library code** is skipped. To step into it, clear **Just My Code** in the **Debug** window's settings menu, where you
+  can also turn off **Debug Child Processes**. Both apply to the next debug session.
 - **Running programs**: **Run › Attach › Attach to Process…** (`Ctrl+Alt+F5`) debugs a Python program that is already
-  running. **Run › Attach › Debug on Remote Host…** debugs on [another computer](embedded.md#raspberry-pi-over-ssh).
+  running under `python -m debugpy --listen`. **Run › Attach › Debug on Remote Host…** debugs on [another computer](embedded.md#raspberry-pi-over-ssh).
 
 ### JavaScript
 

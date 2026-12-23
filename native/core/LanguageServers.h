@@ -37,6 +37,6 @@ QString findProgram(const QString& program, const QStringList& extraDirs);
 /// 使用者在專案設定檔裡指定的環境仍然優先。直譯器空白時回傳空物件。
 /// Tells a Python language server which interpreter the project uses: section `ty` for ty, `python` for pyright and
 /// basedpyright. An environment named in the project's own configuration still wins. Empty without an interpreter.
-QJsonObject pythonServerConfiguration(const QString& interpreter);
+QJsonObject pythonServerConfiguration(const QString& interpreter, bool wholeProject = false);
 
 }  // namespace je

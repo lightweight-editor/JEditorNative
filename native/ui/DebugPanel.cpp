@@ -146,7 +146,9 @@ QWidget* DebugPanel::createDebuggerTab() {
     stackLayout->addWidget(threads_);
     stackLayout->addWidget(frames_, 1);
     threads_->hide();
-    connect(threads_, &QComboBox::activated, this, [this](int index) { session_->selectThread(threads_->itemData(index).toInt()); });
+    connect(threads_, &QComboBox::activated, this, [this](int index) {
+        session_->selectThread(threads_->itemData(index).toInt(), threads_->itemData(index, kProcessRole).toLongLong());
+    });
     connect(frames_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) { session_->selectFrame(frames_->row(item)); });
     connect(frames_, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
         const QList<DebugFrame> frames = session_->frames();
@@ -197,10 +199,26 @@ QWidget* DebugPanel::createSettingsButton() {
         openSettings()->setValue(inline_debug::kShowValuesInlineKey, on);
         emit showValuesInlineChanged(on);
     });
+    menu->addSeparator();
+    justMyCode_ = addLaunchOption(menu, tr("Just My Code"), settings_keys::kDebugJustMyCode,
+                                  tr("Stop and step only in your own code, not in libraries. Applies to the next debug session."));
+    childProcesses_ = addLaunchOption(menu, tr("Debug Child Processes"), settings_keys::kDebugChildProcesses,
+                                      tr("Also debug the Python processes that the program starts. Applies to the next debug session."));
+    menu->setToolTipsVisible(true);
     // 設定對話框也能改這個值，打開選單前先同步 / The Settings dialog can change it too, so sync before showing.
     connect(menu, &QMenu::aboutToShow, this, &DebugPanel::reloadSettings);
     button->setMenu(menu);
     return button;
+}
+
+QAction* DebugPanel::addLaunchOption(QMenu* menu, const QString& text, const char* key, const QString& tip) {
+    QAction* option = menu->addAction(text);
+    option->setObjectName(QLatin1StringView(key));
+    option->setCheckable(true);
+    option->setChecked(openSettings()->value(key, true).toBool());
+    option->setToolTip(tip);
+    connect(option, &QAction::triggered, this, [key](bool on) { openSettings()->setValue(key, on); });
+    return option;
 }
 
 bool DebugPanel::showValuesInline() const {
@@ -209,7 +227,10 @@ bool DebugPanel::showValuesInline() const {
 
 void DebugPanel::reloadSettings() {
     // 只同步勾選狀態，不寫回設定 / Only sync the check mark; nothing is written back.
-    const bool on = openSettings()->value(inline_debug::kShowValuesInlineKey, true).toBool();
+    const std::unique_ptr<QSettings> settings = openSettings();
+    justMyCode_->setChecked(settings->value(settings_keys::kDebugJustMyCode, true).toBool());
+    childProcesses_->setChecked(settings->value(settings_keys::kDebugChildProcesses, true).toBool());
+    const bool on = settings->value(inline_debug::kShowValuesInlineKey, true).toBool();
     if (on != showValuesInline_->isChecked()) {
         const QSignalBlocker blocker(showValuesInline_);
         showValuesInline_->setChecked(on);
@@ -417,9 +438,11 @@ void DebugPanel::onStateChanged(DebugSession::State state) {
 void DebugPanel::onThreadsChanged() {
     threads_->clear();
     for (const DebugThread& thread : session_->threads()) {
+        const int row = threads_->count();
         threads_->addItem(thread.name, thread.id);
-        if (thread.id == session_->currentThread()) {
-            threads_->setCurrentIndex(threads_->count() - 1);
+        threads_->setItemData(row, thread.process, kProcessRole);
+        if (thread.id == session_->currentThread() && thread.process == session_->currentProcess()) {
+            threads_->setCurrentIndex(row);
         }
     }
     threads_->setVisible(threads_->count() > 1);

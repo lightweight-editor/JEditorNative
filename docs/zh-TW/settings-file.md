@@ -36,6 +36,8 @@ nav_order: 19
 | `run/interpreter` | 專案沒有自己的 Python 時使用的 Python |
 | `terminal/shell` | 新終端機分頁的 Shell |
 | `vcs/gitExecutable` | Git 程式；空白表示使用 `PATH` |
+| `debug/justMyCode` | 只在自己的程式碼停下與逐步執行，預設 `true` |
+| `debug/childProcesses` | 也偵錯程式啟動的 Python 子程序，預設 `true` |
 | `debug/nodeExecutable` | 偵錯 JavaScript 用的 Node.js；空白表示使用 `PATH` |
 | `python/packageManager` | `pip` 或 `uv`；空白表示自動選擇 |
 | `newProject/environmentTool` | `auto`、`venv`、`uv`、`virtualenv` 或 `conda` |
@@ -49,6 +51,7 @@ nav_order: 19
 | --- | --- |
 | `assistant/backend` | AI 助理由誰回答：`api`、`openai`、`claude`、`codex`、`gemini`、`agy` 或 `custom` |
 | `assistant/command/<backend>` | 你修改過的程式命令列 |
+| `assistant/claude/model` | Claude 模型代號，不是預設的 `claude-opus-5-5` 時才有 |
 | `assistant/openai/baseUrl`、`assistant/openai/model` | OpenAI 相容伺服器的位址和模型 |
 | `completion/localUrl`、`completion/localModel` | 以本機模型補完時的位址和模型 |
 
@@ -69,6 +72,8 @@ nav_order: 19
 | `editor/stickyLineLimit` | 固定在最上面的行數 | `5` |
 | `editor/softWrapFiles` | 長行要自動換行的檔案 | `*.md; *.txt; *.rst; *.adoc` |
 | `editor/stripTrailingSpaces` | 儲存時哪些行要移除行尾空白 | `modified` |
+| `editor/semanticColors` | 依語言伺服器的判斷為名稱上色 | `true` |
+| `problems/wholeProject` | 列出沒有開啟的檔案的問題。Python 語言伺服器會把整個專案留在記憶體裡。 | `false` |
 | `editor/reformatOnSave` | 按 `Ctrl+S` 時格式化 | `false` |
 | `editor/autoSaveOnDeactivate` | 切換到其他程式時儲存 | `true` |
 | `editor/autoSaveIdleSeconds` | 閒置幾秒後也儲存；`0` 關閉 | `0` |
@@ -82,6 +87,7 @@ nav_order: 19
 | `vcs/updateMethod` | **Git › 更新專案…** 合併提交的方式：`ff-only`、`rebase` 或 `merge` | `ff-only` |
 | `vcs/commitMessageMargin` | 提交訊息的邊界線欄位 | `72` |
 | `todo/words`、`todo/caseSensitive` | **TODO** 視窗收集的字詞 | `TODO`、`FIXME` |
+| `updates/check` | 每天向 GitHub 查一次新版本 | `true` |
 | `mcp/port` | [MCP 伺服器](collaboration-ai.md#mcp-伺服器)的連接埠 | `64342` |
 | `plugins/repository` | 外掛市集的 Git 倉庫 | 官方的倉庫 |
 
@@ -101,3 +107,4 @@ nav_order: 19
 | `JEDITOR_EXIT_AFTER_MS` | 過這麼多毫秒後結束，不儲存工作階段 |
 | `JEDITOR_SCREENSHOT` | 結束前把視窗畫面存到這個檔案 |
 | `JEDITOR_DUMP_ACTIONS` | 把所有指令和快捷鍵寫到這個檔案 |
+| `JEDITOR_PERF_SCRIPT`、`JEDITOR_PERF_REPORT` | 執行這個[效能腳本](tools.md#效能腳本)，把 JSON 報告寫到第二個檔案後結束 |

@@ -18,6 +18,7 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSaveFile>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
@@ -28,6 +29,11 @@ namespace {
 constexpr qint64 kMaxScriptBytes = 1024 * 1024;
 constexpr int kReportWidthChars = 100;
 constexpr int kReportHeightLines = 25;
+
+QString readScript(const QString& path) {
+    QFile file(path);
+    return file.size() <= kMaxScriptBytes && file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+}
 
 }  // namespace
 
@@ -46,18 +52,35 @@ void MainWindow::runPerformanceScript() {
                                  script.steps.isEmpty() && script.errors.isEmpty() ? tr("The script has no steps.") : script.errors.join(u'\n'));
             return;
         }
-        auto* runner = new PerfRunner(this, {[this](const QString& file) { return openFile(file); }, [this] { return currentEditor(); }, projectRoot_},
-                                      this);
-        connect(runner, &PerfRunner::finished, this, [this, runner](const QList<PerfResult>& results) {
-            runner->deleteLater();
+        connect(startPerformanceScript(script), &PerfRunner::finished, this, [this](const QList<PerfResult>& results) {
             showPerformanceReport(PerfRunner::report(results));
         });
-        runner->run(script);
     });
-    watcher->setFuture(QtConcurrent::run([path] {
-        QFile file(path);
-        return file.size() <= kMaxScriptBytes && file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
-    }));
+    watcher->setFuture(QtConcurrent::run(&readScript, path));
+}
+
+PerfRunner* MainWindow::startPerformanceScript(const PerfScript& script) {
+    auto* runner = new PerfRunner(this, {[this](const QString& file) { return openFile(file); }, [this] { return currentEditor(); }, projectRoot_},
+                                  this);
+    connect(runner, &PerfRunner::finished, runner, &QObject::deleteLater);
+    runner->run(script);
+    return runner;
+}
+
+void MainWindow::runPerformanceScriptAndExit(const QString& script, const QString& report) {
+    // 無人值守，直接讀檔即可 / Unattended, so reading the file right here is fine.
+    const PerfScript parsed = parsePerfScript(readScript(script));
+    if (!parsed.errors.isEmpty() || parsed.steps.isEmpty()) {
+        QCoreApplication::exit(1);
+        return;
+    }
+    connect(startPerformanceScript(parsed), &PerfRunner::finished, this, [report](const QList<PerfResult>& results) {
+        QSaveFile file(report);
+        const QByteArray json = PerfRunner::jsonReport(results);
+        const bool written = file.open(QIODevice::WriteOnly) && file.write(json) == json.size() && file.commit();
+        // exit() 而不是 quit()，理由同 JEDITOR_EXIT_AFTER_MS / exit() rather than quit(), as for JEDITOR_EXIT_AFTER_MS.
+        QCoreApplication::exit(written ? 0 : 1);
+    });
 }
 
 void MainWindow::showPerformanceReport(const QString& report) {

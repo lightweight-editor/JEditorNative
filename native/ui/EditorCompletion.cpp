@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <utility>
 
 namespace je {
@@ -97,6 +98,9 @@ RankedCompletions rank(std::weak_ptr<RankingWork> pending, const QString& prefix
     QList<QList<CompletionEntry>> perServer;
     for (const QJsonValue& reply : replies) {
         perServer.append(parseCompletions(reply, prefix, &work->cancelled));
+        for (CompletionEntry& entry : perServer.last()) {
+            entry.server = perServer.size() - 1;
+        }
         if (work->cancelled.load(std::memory_order_relaxed)) {
             return {};
         }
@@ -155,6 +159,13 @@ struct Lookup final : QObject {
 
 class EditorLsp::Completion final : public QAbstractListModel {
 public:
+    /// 文件中的一段與取代它的文字 / A part of the document and the text that replaces it.
+    struct Span {
+        int start = 0;
+        int end = 0;
+        QString text;
+    };
+
     explicit Completion(EditorLsp* link);
     int rowCount(const QModelIndex& parent = {}) const override {
         return parent.isValid() ? 0 : static_cast<int>(results_.rows.size());
@@ -177,6 +188,9 @@ private:
     void rankReply();
     void show(RankedCompletions results);
     void insert(const QModelIndex& index);
+    std::optional<Span> spanOf(const LspTextEdit& edit) const;
+    std::optional<QList<Span>> spansFor(const CompletionEntry& entry) const;
+    void resolveImport(LspClient* server, const CompletionEntry& entry, const LspPosition& before);
 
     EditorLsp* link_;
     CodeEditor* editor_;
@@ -219,6 +233,9 @@ QVariant EditorLsp::Completion::data(const QModelIndex& index, int role) const {
     switch (role) {
     case Qt::DisplayRole: {
         QString display = completionKindMarker(entry.kind) + QStringLiteral("  ") + entry.label;
+        if (!entry.origin.isEmpty()) {
+            display += u' ' + entry.origin.left(kDetailLength);
+        }
         if (!entry.detail.isEmpty()) {
             display += QStringLiteral("   ") + entry.detail.left(kDetailLength);
         }
@@ -452,26 +469,93 @@ void EditorLsp::Completion::insert(const QModelIndex& index) {
     // insertText 會同步清空模型，所以這裡保留值的副本。
     // insertText synchronously clears the model, so keep a value copy.
     const auto entry = results_.rows.at(row);
-    int start = lookup_->start;
-    int end = lookup_->position;
-    if (entry.hasEdit) {
-        const auto& range = entry.edit.range;
-        start = editor_->positionAt(range.start);
-        end = editor_->positionAt(range.end);
-        if (start > lookup_->position || end < lookup_->position || editor_->lspPosition(start) != range.start
-            || editor_->lspPosition(end) != range.end) {
-            cancel();
-            return;
+    const auto spans = spansFor(entry);
+    if (!spans) {
+        cancel();
+        return;
+    }
+    const QPointer<LspClient> server = lookup_->requests.value(entry.server).first;
+    const LspPosition before = editor_->lspPosition(spans->first().start);
+    // 由後往前套用，前面的位置才不會移動；第一段是名稱本身，游標停在它後面。一次復原就全部還原。
+    // Apply back to front so earlier positions stay valid. The first span is the name itself and the caret ends
+    // behind it. One undo reverts everything.
+    QList<const Span*> order;
+    for (qsizetype i = 1; i < spans->size(); ++i) {
+        order.prepend(&spans->at(i));
+    }
+    // 名稱與 import 起點相同時先換名稱，import 才會插在它前面 / With one start, the name goes first so the import lands before it.
+    order.prepend(&spans->first());
+    std::stable_sort(order.begin(), order.end(), [](const Span* left, const Span* right) { return left->start > right->start; });
+    QTextCursor cursor = editor_->textCursor();
+    QTextCursor caret = cursor;
+    cursor.beginEditBlock();
+    for (const Span* span : std::as_const(order)) {
+        cursor.setPosition(span->start);
+        cursor.setPosition(span->end, QTextCursor::KeepAnchor);
+        cursor.insertText(span->text);
+        if (span == &spans->first()) {
+            caret = cursor;
         }
     }
-    QTextCursor cursor = editor_->textCursor();
-    cursor.setPosition(start);
-    cursor.setPosition(end, QTextCursor::KeepAnchor);
-    cursor.beginEditBlock();
-    cursor.insertText(entry.hasEdit ? entry.edit.newText : entry.insertText);
     cursor.endEditBlock();
-    editor_->setTextCursor(cursor);
+    editor_->setTextCursor(caret);
     cancel();
+    if (server && !entry.unresolved.isEmpty() && server->resolvesCompletions()) {
+        resolveImport(server, entry, before);
+    }
+}
+
+std::optional<EditorLsp::Completion::Span> EditorLsp::Completion::spanOf(const LspTextEdit& edit) const {
+    const Span span{editor_->positionAt(edit.range.start), editor_->positionAt(edit.range.end), edit.newText};
+    const bool exact = editor_->lspPosition(span.start) == edit.range.start && editor_->lspPosition(span.end) == edit.range.end;
+    return exact && span.start <= span.end ? std::optional(span) : std::nullopt;
+}
+
+// 名稱在第一段，其餘是 import 等其他位置的修改；有任何一段對不上或重疊就整個不做。
+// The name comes first, then edits elsewhere such as the import. If any does not fit or overlaps, none is applied.
+std::optional<QList<EditorLsp::Completion::Span>> EditorLsp::Completion::spansFor(const CompletionEntry& entry) const {
+    Span name{lookup_->start, lookup_->position, entry.insertText};
+    if (entry.hasEdit) {
+        const auto edited = spanOf(entry.edit);
+        if (!edited || edited->start > lookup_->position || edited->end < lookup_->position) {
+            return std::nullopt;
+        }
+        name = *edited;
+    }
+    QList<Span> spans{name};
+    for (const LspTextEdit& edit : entry.additionalEdits) {
+        const auto span = spanOf(edit);
+        if (!span || std::any_of(spans.cbegin(), spans.cend(), [&span](const Span& other) {
+                return span->start < other.end && other.start < span->end;
+            })) {
+            return std::nullopt;
+        }
+        spans.append(*span);
+    }
+    return spans;
+}
+
+// 有些伺服器（例如 TypeScript）選了項目才算出 import。只套用在名稱之前、且之後沒有再編輯過的結果，位置才不會錯。
+// Some servers, TypeScript's for one, work out the import only for the chosen item. Apply it only when it lies
+// before the name and nothing was edited since, so its positions still hold.
+void EditorLsp::Completion::resolveImport(LspClient* server, const CompletionEntry& entry, const LspPosition& before) {
+    const int revision = editor_->textRevision();
+    server->request("completionItem/resolve", entry.unresolved, this,
+                    [this, revision, before](const QJsonValue& result, const QJsonObject& error) {
+        const auto edits = parseAdditionalEdits(result.toObject());
+        if (!error.isEmpty() || !edits || edits->isEmpty() || editor_->textRevision() != revision || editor_->isReadOnly()) {
+            return;
+        }
+        const bool earlier = std::all_of(edits->cbegin(), edits->cend(), [this, &before](const LspTextEdit& edit) {
+            const auto& end = edit.range.end;
+            return spanOf(edit) && (end.line < before.line || (end.line == before.line && end.character <= before.character));
+        });
+        if (earlier) {
+            QTextCursor(editor_->document()).joinPreviousEditBlock();
+            editor_->applyTextEdits(*edits);
+            QTextCursor(editor_->document()).endEditBlock();
+        }
+    });
 }
 
 void EditorLsp::setupCompletion() {

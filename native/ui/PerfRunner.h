@@ -18,6 +18,8 @@ struct PerfResult {
     QString step;
     qint64 milliseconds = 0;
     qint64 memoryBytes = -1;
+    /// budgetedMemoryUsage 的值 / The value of budgetedMemoryUsage.
+    qint64 budgetedBytes = -1;
     QString problem;
 };
 
@@ -36,6 +38,8 @@ public:
     PerfRunner(QMainWindow* window, Hooks hooks, QObject* parent = nullptr);
     void run(const PerfScript& script);
     static QString report(const QList<PerfResult>& results);
+    /// 給 CI 讀的報告 / The report for CI to read.
+    static QByteArray jsonReport(const QList<PerfResult>& results);
 
 signals:
     void finished(const QList<je::PerfResult>& results);

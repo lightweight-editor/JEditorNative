@@ -28,6 +28,8 @@ struct EditorViewOptions {
     bool spelling = true;
     bool injections = true;
     bool codeVision = false;
+    /// 用語言伺服器的結果上色參數、類別與常數 / Colour parameters, classes and constants by what the language server knows.
+    bool semanticColors = true;
     /// JEditor 的 Minimap，預設關閉 / JEditor's minimap, off by default.
     bool minimap = false;
     QStringList acceptedWords;

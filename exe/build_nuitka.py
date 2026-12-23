@@ -127,11 +127,16 @@ def project_version() -> str:
     從 CMakeLists.txt 的 project() 讀版本，讓執行檔與發行版本一致
     Read the version from project() in CMakeLists.txt, so the executable matches the release.
 
-    :return: 例如 "0.1.0" / for example "0.1.0"
+    正式版的 CI 以 JEDITOR_BUILD_NUMBER 給建置編號，和 CMakeLists.txt 一樣接在後面
+    A release build in CI passes its number in JEDITOR_BUILD_NUMBER, appended as CMakeLists.txt does.
+
+    :return: 例如 "0.1.0" 或 "0.1.0.73" / for example "0.1.0" or "0.1.0.73"
     """
     text = (REPO_ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
     match = re.search(r"project\(JEditorNative VERSION ([0-9.]+)", text)
-    return match.group(1) if match else "0.0.0"
+    version = match.group(1) if match else "0.0.0"
+    build = os.environ.get("JEDITOR_BUILD_NUMBER", "")
+    return f"{version}.{build}" if build.isdigit() else version
 
 
 def nuitka_command(python: str, windows: bool = IS_WINDOWS, macos: bool = IS_MACOS) -> list[str]:

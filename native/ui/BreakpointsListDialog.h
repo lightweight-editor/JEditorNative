@@ -24,6 +24,7 @@ private:
     void populate();
     void editCurrent();
     void removeCurrent();
+    void addFunction();
 
     BreakpointStore* store_;
     QTreeWidget* tree_;

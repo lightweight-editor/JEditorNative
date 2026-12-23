@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/RemoteHost.h"
+
 #include <QHash>
 #include <QJsonArray>
 #include <QList>
@@ -8,6 +10,7 @@
 #include <QStringList>
 
 #include <atomic>
+#include <optional>
 
 namespace je {
 
@@ -93,6 +96,16 @@ struct RunCommand {
     QProcessEnvironment environment;
     /// 非空時改用這條原生命令列（外掛經 cmd.exe 執行批次檔時）/ When set, this native command line is used (a plugin's batch file through cmd.exe).
     QString nativeArguments;
+    /// 在這台主機上執行：路徑仍是本機鏡像的路徑，environment 只含執行設定指定的變數；ConsoleProcess 啟動時才換成遠端的
+    /// 指令（見 core/RemoteRun）。
+    /// Run on this host: paths stay those of the local mirror and environment holds only what the configuration sets.
+    /// ConsoleProcess turns it into the remote command when it starts (see core/RemoteRun).
+    std::optional<RemoteHost> remote;
+    /// 經由 SSH 把遠端的這個埠接到本機同一個埠（網頁框架用）；0 表示不接。
+    /// Forward this remote port to the same local one over SSH, for web frameworks; 0 forwards nothing.
+    int forwardedPort = 0;
+    /// 啟動後先寫進 stdin 的內容 / Written to stdin first, right after the start.
+    QByteArray input;
 };
 
 QString runKindName(RunConfig::Kind kind);

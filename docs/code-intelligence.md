@@ -34,6 +34,12 @@ the project's own configuration names another environment. pylsp and jedi-langua
 | What is wrong here | `Ctrl+F1` |
 | Which class and function you are in | `Alt+Q` |
 
+Names are coloured by what the language server knows about them: a parameter, a class, a constant. Turn this off in
+**Settings › Editor**.
+
+A Python suggestion that is not imported yet shows its module beside the name. Choosing it also adds the import; one
+`Ctrl+Z` removes both.
+
 **View › Editor Appearance** also offers **Code Vision: Python Usages**, a usage count above each definition, and
 **Language Injection**, which highlights SQL, JSON and regular expressions inside Python strings.
 

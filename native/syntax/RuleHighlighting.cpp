@@ -207,7 +207,7 @@ struct RuleHighlighter::State {
 
 RuleHighlighter::RuleHighlighter(QTextDocument* document, DocumentMirror* mirror, const LanguageDefinition& language,
                                  const TokenFormats& formats, SyntaxTree* pluginTree)
-    : QSyntaxHighlighter(document), state_(std::make_unique<State>(mirror, language, pluginTree)), formats_(formats) {
+    : SemanticHighlighter(document, formats), state_(std::make_unique<State>(mirror, language, pluginTree)) {
     connect(mirror, &DocumentMirror::changed, this, &RuleHighlighter::edited);
     connect(mirror, &DocumentMirror::reset, this, &RuleHighlighter::edited);
     connect(&state_->debounce, &QTimer::timeout, this, &RuleHighlighter::scan);
@@ -270,8 +270,7 @@ void RuleHighlighter::scan() {
     }));
 }
 
-void RuleHighlighter::setFormats(const TokenFormats& formats) {
-    formats_ = formats;
+void RuleHighlighter::repaintAll() {
     state_->nextBlock = 0;
     state_->paint.start(0);
 }
@@ -300,17 +299,8 @@ void RuleHighlighter::highlightBlock(const QString& text) {
     if (state_->revision != state_->mirror->revision() || offset < 0 || offset + text.size() > styles.size()) {
         return;
     }
-    for (int start = 0; start < text.size();) {
-        const auto style = styles.at(offset + start);
-        int end = start + 1;
-        while (end < text.size() && styles.at(offset + end) == style) {
-            ++end;
-        }
-        if (style != TokenStyle::None) {
-            setFormat(start, end - start, formats_[static_cast<std::size_t>(style)]);
-        }
-        start = end;
-    }
+    LineStyles line(styles.begin() + offset, styles.begin() + offset + text.size());
+    applyStyles(line);
 }
 
 }  // namespace je

@@ -7,6 +7,9 @@
 #include <QAction>
 #include <QCoreApplication>
 #include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QKeyEvent>
 #include <QMainWindow>
 #include <QTextBlock>
@@ -71,7 +74,7 @@ void PerfRunner::next() {
 // 每一步量牆鐘時間與完成時的記憶體，再排下一步（讓事件迴圈先處理完）
 // Each step records wall time and the memory when it finished, then queues the next one so the event loop catches up.
 void PerfRunner::complete(const QString& problem) {
-    results_.append({describePerfStep(steps_.at(index_)), timer_.elapsed(), currentMemoryUsage(), problem});
+    results_.append({describePerfStep(steps_.at(index_)), timer_.elapsed(), currentMemoryUsage(), budgetedMemoryUsage(), problem});
     ++index_;
     QTimer::singleShot(0, this, &PerfRunner::next);
 }
@@ -137,6 +140,17 @@ bool PerfRunner::trigger(const QString& name) {
         }
     }
     return false;
+}
+
+QByteArray PerfRunner::jsonReport(const QList<PerfResult>& results) {
+    QJsonArray steps;
+    for (const PerfResult& result : results) {
+        steps.append(QJsonObject{{"step", result.step},
+                                 {"milliseconds", result.milliseconds},
+                                 {"memory", result.budgetedBytes},
+                                 {"problem", result.problem}});
+    }
+    return QJsonDocument(QJsonObject{{"steps", steps}}).toJson();
 }
 
 QString PerfRunner::report(const QList<PerfResult>& results) {

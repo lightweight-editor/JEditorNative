@@ -11,6 +11,8 @@
 #include "core/RemoteMirror.h"
 #include "core/Settings.h"
 #include "core/WorkerPools.h"
+#include "ui/DeploymentQueue.h"
+#include "ui/DevContainerSession.h"
 #include "ui/LspManager.h"
 #include "ui/TerminalPanel.h"
 
@@ -47,10 +49,6 @@ QString remoteFolder() {
     return QDir::cleanPath(QDir(configDirectory()).filePath(QStringLiteral("remote")));
 }
 
-QString manifestFor(const QString& mirror) {
-    return QFileInfo(mirror).absolutePath() + QStringLiteral("/manifest.json");
-}
-
 // 每個主機與資料夾各有一個鏡像目錄，名稱取遠端資料夾的最後一段
 // Each host and folder has its own mirror, named after the remote folder's last part.
 QString mirrorFor(const RemoteHost& host) {
@@ -65,6 +63,7 @@ constexpr char kServerLookupName[] = "remoteServerLookup";
 // 遠端語言伺服器指令的查詢結果 / The result of looking up the remote language-server command.
 struct ServerLookup {
     QStringList command;
+    QProcessEnvironment environment;
     QString error;
 };
 
@@ -88,7 +87,7 @@ void MainWindow::addRemoteDevelopmentActions(QMenu* tools) {
     QMenu* menu = tools->addMenu(tr("Remote Development"));
     addAction(menu, tr("Open Remote Project…"), QKeySequence(), [this] { openRemoteProject(); });
     addAction(menu, tr("Synchronize from Remote"), QKeySequence(), [this] {
-        if (const auto host = remoteProjectHost()) {
+        if (const auto host = remoteProjectHost(); host && !host->shared) {
             synchronizeMirror(*host, {});
         } else {
             statusBar()->showMessage(tr("Open a remote project first"), kStatusMs);
@@ -156,6 +155,9 @@ void MainWindow::openRemoteProject() {
 }
 
 std::optional<RemoteHost> MainWindow::remoteProjectHost() const {
+    if (const auto& container = devContainer_->host(); container && container->project == projectRoot_) {
+        return container;
+    }
     if (projectRoot_.isEmpty() || !pathKey(projectRoot_).startsWith(pathKey(remoteFolder()) + u'/')) {
         return {};
     }
@@ -171,9 +173,10 @@ void MainWindow::synchronizeMirror(const RemoteHost& host, std::function<void()>
     const auto cancel = std::make_shared<std::atomic_bool>(false);
     auto* watcher = new QFutureWatcher<MirrorOutcome>(this);
     BackgroundTasks::instance().watch(watcher, tr("Synchronizing %1…").arg(host.address), [cancel] { cancel->store(true); });
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel, then = std::move(then)] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel, host, then = std::move(then)] {
         watcher->deleteLater();
         const MirrorOutcome outcome = watcher->result();
+        DeploymentQueue::forget(host, outcome.downloaded);
         if (cancel->load()) {
             return;
         }
@@ -189,7 +192,7 @@ void MainWindow::synchronizeMirror(const RemoteHost& host, std::function<void()>
             then();
         }
     });
-    watcher->setFuture(QtConcurrent::run([host, cancel] { return syncRemoteMirror(host, manifestFor(host.project), *cancel); }));
+    watcher->setFuture(QtConcurrent::run([host, cancel] { return syncRemoteMirror(host, mirrorManifestPath(host.project), *cancel); }));
 }
 
 void MainWindow::reportMirrorOutcome(const MirrorOutcome& outcome) {
@@ -215,7 +218,8 @@ void MainWindow::reportMirrorOutcome(const MirrorOutcome& outcome) {
 void MainWindow::useRemoteLanguageServer() {
     delete findChild<QFutureWatcherBase*>(QLatin1StringView(kServerLookupName), Qt::FindDirectChildrenOnly);
     const auto host = remoteProjectHost();
-    if (!host) {
+    // 容器裡沒有語言伺服器時沿用這台電腦的 / Without a language server in the container, this computer's keeps working.
+    if (!host || (host->shared && !devContainer_->hasLanguageServer())) {
         lsp_->setRemotePythonServer({});
         return;
     }
@@ -231,17 +235,21 @@ void MainWindow::useRemoteLanguageServer() {
         if (!lookup.error.isEmpty()) {
             statusBar()->showMessage(lookup.error, kStatusMs);
         }
-        lsp_->setRemotePythonServer(lookup.command);
+        lsp_->setRemotePythonServer(lookup.command, lookup.environment);
     });
     watcher->setFuture(QtConcurrent::run(remoteLookupPool(), [host = *host] {
         ServerLookup lookup;
-        lookup.command = remoteLanguageServerCommand(host, &lookup.error);
+        lookup.command = remoteLanguageServerCommand(host, &lookup.error, &lookup.environment);
         return lookup;
     }));
 }
 
 void MainWindow::openRemoteTerminal() {
     const auto host = remoteProjectHost();
+    if (host && host->shared) {
+        openContainerTerminal();
+        return;
+    }
     if (!host) {
         statusBar()->showMessage(tr("Open a remote project first"), kStatusMs);
         return;

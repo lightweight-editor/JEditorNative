@@ -3,16 +3,17 @@
 #include "core/AnsiText.h"
 #include "core/AssistantBackends.h"
 #include "core/ClaudeChat.h"
+#include "core/ClaudeModels.h"
 #include "core/OpenAiChat.h"
 #include "core/RemoteJobs.h"
 #include "ui/AssistantPanel.h"
 #include "ui/CodeEditor.h"
+#include "ui/InlineSuggestion.h"
 
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QProcess>
 #include <QRegularExpression>
-#include <QTextCursor>
 #include <QtConcurrentRun>
 
 #include <algorithm>
@@ -73,9 +74,10 @@ void AiCompletion::complete(CodeEditor* editor) {
                          QFileInfo(editor->filePath()).absolutePath());
         return;
     }
-    const QByteArray body = claudeRequestBody(QString::fromLatin1(kCompletionSystem),
-                                              {{QStringLiteral("user"), QJsonArray{QJsonObject{{"type", "text"}, {"text", prompt}}}}},
-                                              QStringLiteral("low"), kMaxCompletionTokens);
+    const QByteArray body = claudeRequestBody(
+        {.model = savedClaudeModel(), .system = QString::fromLatin1(kCompletionSystem), .effort = QStringLiteral("low"),
+         .maxTokens = kMaxCompletionTokens, .tools = {}},
+        {{QStringLiteral("user"), QJsonArray{QJsonObject{{"type", "text"}, {"text", prompt}}}}});
     emit message(tr("Asking Claude for a completion…"));
     auto* watcher = new QFutureWatcher<AssistantPanel::Credential>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, body] {
@@ -133,7 +135,7 @@ void AiCompletion::completeWithTool(const QString& backend, const QString& promp
             return;
         }
         AnsiParser ansi;
-        insertAnswer(cliPlainText(ansi, QString::fromUtf8(process->readAllStandardOutput())));
+        showAnswer(cliPlainText(ansi, QString::fromUtf8(process->readAllStandardOutput())));
     };
     connect(process, &QProcess::finished, this, done);
     connect(process, &QProcess::errorOccurred, this, [done](QProcess::ProcessError error) {
@@ -148,8 +150,8 @@ void AiCompletion::completeWithTool(const QString& backend, const QString& promp
     process->closeWriteChannel();
 }
 
-// OpenAI 相容的服務：和助理用同一個端點與金鑰規則，整段回答收齊後才插入
-// An OpenAI-compatible service: the assistant's endpoint and key rule, inserting once the whole answer is in.
+// OpenAI 相容的服務：和助理用同一個端點與金鑰規則，整段回答收齊後才顯示
+// An OpenAI-compatible service: the assistant's endpoint and key rule, showing the answer once all of it is in.
 void AiCompletion::completeWithOpenAi(const QString& prompt) {
     const OpenAiEndpoint endpoint = savedOpenAiEndpoint();
     const QString url = openAiChatUrl(endpoint.baseUrl);
@@ -186,7 +188,7 @@ void AiCompletion::completeWithOpenAi(const QString& prompt) {
             emit message(stream.error() + (error.isEmpty() ? QString() : u' ' + error));
             return;
         }
-        insertAnswer(stream.takeText());
+        showAnswer(stream.takeText());
     };
     connect(process, &QProcess::finished, this, done);
     connect(process, &QProcess::errorOccurred, this, [done](QProcess::ProcessError error) {
@@ -199,15 +201,13 @@ void AiCompletion::completeWithOpenAi(const QString& prompt) {
     process->closeWriteChannel();
 }
 
-void AiCompletion::insertAnswer(const QString& text) {
+void AiCompletion::showAnswer(const QString& text) {
     const QString code = cleanCompletion(text);
     if (code.isEmpty()) {
         emit message(tr("The assistant suggested nothing here."));
         return;
     }
-    emit message(insertSelected(editor_, revision_, position_, code)
-                     ? tr("Completion inserted and selected. Type to replace it or undo to remove it.")
-                     : tr("The file changed while waiting, so the completion was discarded."));
+    emit message(suggest(editor_, revision_, position_, code));
 }
 
 void AiCompletion::finish(const QByteArray& output, const QString& error) {
@@ -223,22 +223,13 @@ void AiCompletion::finish(const QByteArray& output, const QString& error) {
         emit message(stream.error().isEmpty() ? tr("Claude suggested nothing here.") : stream.error() + u' ' + error);
         return;
     }
-    emit message(insertSelected(editor_, revision_, position_, code)
-                     ? tr("Completion inserted and selected. Type to replace it or undo to remove it.")
-                     : tr("The file changed while waiting, so the completion was discarded."));
+    emit message(suggest(editor_, revision_, position_, code));
 }
 
-// 等待期間有編輯或移動游標就不插入，避免放錯位置 / Skip it if the text or caret moved while waiting.
-bool AiCompletion::insertSelected(CodeEditor* editor, int revision, int position, const QString& code) {
-    if (!editor || editor->textRevision() != revision || editor->textCursor().position() != position) {
-        return false;
-    }
-    QTextCursor cursor = editor->textCursor();
-    cursor.insertText(code);
-    cursor.setPosition(position);
-    cursor.setPosition(position + static_cast<int>(code.size()), QTextCursor::KeepAnchor);
-    editor->setTextCursor(cursor);
-    return true;
+QString AiCompletion::suggest(CodeEditor* editor, int revision, int position, const QString& code) {
+    return InlineSuggestion::offer(editor, revision, position, code)
+               ? tr("Tab accepts the suggestion, Ctrl+Right accepts one word and Esc dismisses it.")
+               : tr("The file changed while waiting, so the completion was discarded.");
 }
 
 }  // namespace je

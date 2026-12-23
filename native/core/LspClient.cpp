@@ -70,7 +70,8 @@ LspClient::~LspClient() {
     process_->write({{"jsonrpc", "2.0"}, {"method", "exit"}});
 }
 
-bool LspClient::start(const QStringList& command, const QString& rootPath, const QStringList& workspaceFolders) {
+bool LspClient::start(const QStringList& command, const QString& rootPath, const QStringList& workspaceFolders,
+                      const QProcessEnvironment& environment) {
     if (command.isEmpty() || command.first().trimmed().isEmpty() || process_ != nullptr) {
         return false;
     }
@@ -79,7 +80,7 @@ bool LspClient::start(const QStringList& command, const QString& rootPath, const
     folderSubscriptions_.clear();
     serverName_ = QFileInfo(command.first()).completeBaseName();
     shutdown_ = Shutdown::None;
-    process_ = new RpcProcess({RpcProcess::Peer::LanguageServer, command, rootPath}, this);
+    process_ = new RpcProcess({RpcProcess::Peer::LanguageServer, command, rootPath, environment}, this);
     connect(process_, &RpcProcess::message, this, &LspClient::processMessage);
     connect(process_, &RpcProcess::logMessage, this, &LspClient::logMessage);
     connect(process_, &RpcProcess::exited, this, [this](int, bool crashed) { onExited(crashed); });
@@ -135,11 +136,29 @@ bool LspClient::isRunning() const {
     return process_ != nullptr && process_->isRunning();
 }
 
+namespace {
+
+QJsonObject semanticTokenCapabilities() {
+    return {{"requests", QJsonObject{{"range", true}, {"full", true}}},
+            {"tokenTypes", QJsonArray{"namespace", "type", "class", "enum", "interface", "struct", "typeParameter", "parameter",
+                                      "variable", "property", "enumMember", "function", "method", "decorator"}},
+            {"tokenModifiers", QJsonArray{"declaration", "definition", "readonly", "static", "defaultLibrary"}},
+            {"formats", QJsonArray{"relative"}},
+            {"overlappingTokenSupport", false},
+            {"multilineTokenSupport", false},
+            // 只用來補上語法猜不準的名稱 / Only used to correct names that syntax has to guess.
+            {"augmentsSyntaxTokens", true}};
+}
+
+}  // namespace
+
 QJsonObject LspClient::initializeParams() const {
     const QJsonObject textDocument{
         {"synchronization", QJsonObject{{"didSave", true}, {"dynamicRegistration", false}}},
         {"completion",
          QJsonObject{{"completionItem", QJsonObject{{"snippetSupport", false},
+                                                    {"labelDetailsSupport", true},
+                                                    {"resolveSupport", QJsonObject{{"properties", QJsonArray{"additionalTextEdits"}}}},
                                                     {"documentationFormat", QJsonArray{"plaintext", "markdown"}}}},
                      {"contextSupport", true}}},
         {"hover", QJsonObject{{"contentFormat", QJsonArray{"plaintext", "markdown"}}}},
@@ -164,6 +183,7 @@ QJsonObject LspClient::initializeParams() const {
                      {"contextSupport", true}}},
         {"foldingRange", QJsonObject{{"lineFoldingOnly", true}}},
         {"publishDiagnostics", QJsonObject{{"relatedInformation", false}}},
+        {"semanticTokens", semanticTokenCapabilities()},
     };
     const QJsonObject workspace{
         {"workspaceFolders", true},
@@ -259,6 +279,12 @@ int LspClient::request(const QString& method, const QJsonValue& params, QObject*
 
 void LspClient::notify(const QString& method, const QJsonValue& params) {
     send({{"jsonrpc", "2.0"}, {"method", method}, {"params", params}});
+    const QString uri = params.toObject().value("textDocument").toObject().value("uri").toString();
+    if (method == "textDocument/didOpen") {
+        openDocuments_.insert(uri);
+    } else if (method == "textDocument/didClose" && openDocuments_.remove(uri)) {
+        emit documentClosed(uriToPath(uri));
+    }
 }
 
 void LspClient::cancelRequest(int id) {
@@ -296,6 +322,10 @@ QStringList LspClient::signatureTriggers() const {
     }
     triggers.removeDuplicates();
     return triggers;
+}
+
+bool LspClient::resolvesCompletions() const {
+    return capabilities_.value("completionProvider").toObject().value("resolveProvider").toBool();
 }
 
 QStringList LspClient::completionTriggers() const {
@@ -402,6 +432,8 @@ void LspClient::handleNotification(const QJsonObject& message) {
     const QJsonObject params = message.value("params").toObject();
     if (method == "textDocument/publishDiagnostics") {
         emit diagnosticsPublished(uriToPath(params.value("uri").toString()), params.value("diagnostics").toArray());
+    } else if (method == "$/progress") {
+        emit partialResult(params.value("token"), params.value("value"));
     } else if (method == "window/logMessage" || method == "window/showMessage") {
         emit logMessage(params.value("message").toString());
     }

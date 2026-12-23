@@ -20,6 +20,9 @@ namespace je {
 struct MirrorRecord {
     QString remoteStamp;
     QByteArray hash;
+    /// 寫進鏡像當下的本機「大小:修改時間」；相同時不必重算雜湊 / The local "size:mtime" right after writing the mirror;
+    /// while it matches, the hash need not be computed again.
+    QString localStamp{};
 
     friend bool operator==(const MirrorRecord&, const MirrorRecord&) = default;
 };
@@ -29,6 +32,13 @@ using MirrorManifest = QHash<QString, MirrorRecord>;
 QByteArray writeMirrorManifest(const MirrorManifest& manifest);
 MirrorManifest readMirrorManifest(const QByteArray& json);
 QString mirrorStamp(const RemoteEntry& entry);
+/// 鏡像的紀錄檔，放在鏡像資料夾旁邊 / The mirror's manifest, kept next to the mirror folder.
+QString mirrorManifestPath(const QString& mirror);
+/// 讀磁碟，請在工作執行緒呼叫 / Reads the disk, so call it on a worker.
+MirrorManifest loadMirrorManifest(const QString& path);
+/// 本機檔案和上次同步時一樣（遠端已經有這份內容）/ Whether the local file is as it was at the last sync, so the remote
+/// already has this content.
+bool mirrorFileUnchanged(const MirrorRecord& record, const QString& path, const QString& stamp);
 
 struct MirrorPlan {
     QStringList downloads;
@@ -52,6 +62,8 @@ struct MirrorOutcome {
     bool truncated = false;
     /// 本機有修改、所以保留本機版本的檔案 / Files kept as they are because they changed locally.
     QStringList conflicts;
+    /// 換成遠端版本的檔案 / Files replaced by the remote version.
+    QStringList downloaded;
 };
 
 /// 只在工作執行緒呼叫：把一個遠端檔案寫進鏡像 / Worker only: write one remote file into the mirror.

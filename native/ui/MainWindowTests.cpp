@@ -31,6 +31,7 @@ constexpr char kUncaughtFilter[] = "uncaught";
 
 void MainWindow::createTestsPanel() {
     tests_ = new TestsPanel(this);
+    tests_->setBeforeRemoteRun([this](const RemoteHost& host, const std::function<void(bool)>& done) { saveAndUpload(host, done); });
     connect(tests_, &TestsPanel::locationActivated, this,
             [this](const QString& path, int line, int column) { openLocation(path, {line, column}); });
 }

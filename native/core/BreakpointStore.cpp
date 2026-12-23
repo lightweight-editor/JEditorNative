@@ -10,6 +10,7 @@ namespace {
 
 constexpr QChar kFieldSeparator = u'\t';
 constexpr QChar kLineSeparator = u',';
+constexpr QLatin1StringView kFunctionEntry{"()"};
 
 QList<int> sortedUnique(QList<int> lines) {
     std::sort(lines.begin(), lines.end());
@@ -169,6 +170,20 @@ void BreakpointStore::setOptions(const QString& path, int line, const Breakpoint
     emit changed(path);
 }
 
+void BreakpointStore::setFunction(const QString& name, const BreakpointOptions& options) {
+    if (name.isEmpty() || (functions_.contains(name) && functions_.value(name) == options)) {
+        return;
+    }
+    functions_.insert(name, options);
+    emit functionsChanged();
+}
+
+void BreakpointStore::removeFunction(const QString& name) {
+    if (functions_.remove(name) > 0) {
+        emit functionsChanged();
+    }
+}
+
 void BreakpointStore::setMuted(bool muted) {
     if (muted_ == muted) {
         return;
@@ -191,6 +206,10 @@ void BreakpointStore::clear() {
     options_.clear();
     for (const QString& path : cleared) {
         emit changed(path);
+    }
+    if (!functions_.isEmpty()) {
+        functions_.clear();
+        emit functionsChanged();
     }
 }
 
@@ -216,6 +235,13 @@ QStringList BreakpointStore::save() const {
                                .join(kFieldSeparator));
         }
     }
+    // 函式中斷點存成 "()<Tab>名稱<Tab>條件<Tab>命中<Tab>旗標"，舊版同樣會略過
+    // Function breakpoints are saved as "()<Tab>name<Tab>condition<Tab>hit<Tab>flags"; older versions skip them too.
+    for (auto it = functions_.cbegin(); it != functions_.cend(); ++it) {
+        entries.append(QStringList{QString(kFunctionEntry), it.key(), clean(it->condition), clean(it->hitCondition),
+                                   it->enabled ? QString() : QStringLiteral("d")}
+                           .join(kFieldSeparator));
+    }
     return entries;
 }
 
@@ -232,6 +258,10 @@ void BreakpointStore::load(const QStringList& entries) {
             BreakpointOptions options{fields[2], fields[3], fields[4]};
             options.enabled = !fields.value(kOptionFields).contains(u'd');
             setOptions(fields[1], fields[0].mid(1).toInt(), options);
+        } else if (fields.first() == kFunctionEntry && fields.size() == kOptionFields) {
+            BreakpointOptions options{fields[2], fields[3], {}};
+            options.enabled = !fields.last().contains(u'd');
+            setFunction(fields[1], options);
         }
     }
 }

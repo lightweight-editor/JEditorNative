@@ -15,7 +15,9 @@ class BreakpointDialog : public QDialog {
     Q_OBJECT
 
 public:
-    BreakpointDialog(const QString& location, const BreakpointOptions& options, QWidget* parent = nullptr);
+    /// 函式中斷點沒有記錄訊息 / A function breakpoint has no log message.
+    enum class Kind { Line, Function };
+    BreakpointDialog(const QString& location, const BreakpointOptions& options, QWidget* parent = nullptr, Kind kind = Kind::Line);
     BreakpointOptions options() const;
 
 private:

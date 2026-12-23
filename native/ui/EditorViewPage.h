@@ -44,6 +44,7 @@ private:
     QCheckBox* spelling_ = nullptr;
     QCheckBox* injections_ = nullptr;
     QCheckBox* codeVision_ = nullptr;
+    QCheckBox* semanticColors_;
     QLineEdit* acceptedWords_ = nullptr;
 };
 

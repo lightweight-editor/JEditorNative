@@ -14,7 +14,7 @@ DapClient::DapClient(QObject* parent) : QObject(parent) {}
 DapClient::~DapClient() = default;
 
 bool DapClient::start(const QStringList& command, const QString& workingDirectory,
-                      const QProcessEnvironment& environment) {
+                      const QProcessEnvironment& environment, const QByteArray& input) {
     if (command.isEmpty() || command.first().trimmed().isEmpty() || process_ != nullptr) {
         return false;
     }
@@ -26,7 +26,7 @@ bool DapClient::start(const QStringList& command, const QString& workingDirector
         return false;
     }
     framer_ = MessageFramer();
-    process_ = new RpcProcess({RpcProcess::Peer::DebugAdapter, command, workingDirectory, environment}, this);
+    process_ = new RpcProcess({RpcProcess::Peer::DebugAdapter, command, workingDirectory, environment, input}, this);
     connect(process_, &RpcProcess::message, this, &DapClient::handleMessage);
     connect(process_, &RpcProcess::logMessage, this, &DapClient::logMessage);
     connect(process_, &RpcProcess::exited, this, [this](int exitCode, bool, const QString& errors) {

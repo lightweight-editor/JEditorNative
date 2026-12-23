@@ -114,14 +114,20 @@ public:
     // pytest 回報解析過連結的根目錄；macOS 上兩邊都改回 /var 寫法，同一個資料夾才不會變成 ../../private/var/…
     // pytest reports its root with links resolved. On macOS fold both sides back to /var so the same folder does not
     // turn into ../../private/var/….
-    ReportPaths(const QString& path, const QString& workingDirectory) : launch_(withoutSystemAlias(workingDirectory)) {
+    ReportPaths(const QString& path, const QString& workingDirectory, const std::function<QString(const QString&)>& toLocal)
+        : launch_(withoutSystemAlias(workingDirectory)) {
         QFile file(path + QStringLiteral(".root"));
         if (workingDirectory.isEmpty() || !file.open(QIODevice::ReadOnly) || file.size() > kMaxRootFileBytes) {
             return;
         }
-        const QString root = withoutSystemAlias(QDir::fromNativeSeparators(QString::fromUtf8(file.readAll())));
+        const QString reported = QString::fromUtf8(file.readAll());
+        const QString root = withoutSystemAlias(QDir::fromNativeSeparators(toLocal ? toLocal(reported) : reported));
         if (QDir::isAbsolutePath(root) && launch_.relativeFilePath(root) != QStringLiteral(".")) {
             root_ = QDir(root);
+            if (toLocal) {
+                // 遠端的根目錄可能在專案上面，所以每個檔案各自換算 / The remote root may lie above the project, so map each file.
+                local_ = [reported, toLocal](const QString& file) { return toLocal(reported + u'/' + file); };
+            }
         }
     }
 
@@ -131,7 +137,7 @@ public:
         }
         if (previous_ != file) {
             previous_ = file;
-            mapped_ = launch_.relativeFilePath(root_->absoluteFilePath(file));
+            mapped_ = launch_.relativeFilePath(local_ ? local_(file) : root_->absoluteFilePath(file));
         }
         return mapped_;
     }
@@ -139,6 +145,7 @@ public:
 private:
     QDir launch_;
     std::optional<QDir> root_;
+    std::function<QString(const QString&)> local_;
     QString previous_;
     QString mapped_;
 };
@@ -179,7 +186,8 @@ QList<TestCaseResult> parseJUnitXml(const QByteArray& xml) {
     return reader.hasError() ? QList<TestCaseResult>{} : results;
 }
 
-TestReport readTestReport(const QString& path, const std::atomic_bool& cancel, const QString& workingDirectory) {
+TestReport readTestReport(const QString& path, const std::atomic_bool& cancel, const QString& workingDirectory,
+                          const std::function<QString(const QString&)>& toLocal) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         return {};
@@ -189,7 +197,7 @@ TestReport readTestReport(const QString& path, const std::atomic_bool& cancel, c
         return {State::TooLarge, {}, {}, {}};
     }
     TestReport report;
-    ReportPaths paths(path, workingDirectory);
+    ReportPaths paths(path, workingDirectory, toLocal);
     QSet<QString> failed;
     QXmlStreamReader reader(&file);
     qsizetype characters = 0;

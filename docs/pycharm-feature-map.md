@@ -25,7 +25,8 @@ that the editor writes itself with `JEDITOR_DUMP_ACTIONS`.
 | Settings Sync uses a JetBrains account | **File › Manage IDE Settings › Settings Repository…** uses your own Git repository |
 | Full Line completion uses JetBrains' model | [Line completion](collaboration-ai.md#line-completion) uses an assistant, your own code, or a model you run |
 | Gateway shows a remote IDE | [Remote Development](remote.md#remote-development) mirrors the files and runs the language server on the host |
-| The remote interpreter runs everything | Runs and debugging work remotely; coverage and the **Tests** window are local |
+| Dev Containers open a remote IDE | [Dev Containers](remote.md#dev-containers) keep the editor here and run Python in the container |
+| The remote interpreter runs everything | In a [remote project](remote.md#run-test-and-debug), runs, tests, coverage and debugging happen on the host; profiling is local |
 | Web frameworks, databases, the HTTP client, Docker and JavaScript debugging need the paid features | Built in, in a simpler form; see [Tools](tools.md) |
 
 ## Limits worth knowing
@@ -43,7 +44,8 @@ that the editor writes itself with `JEDITOR_DUMP_ACTIONS`.
   program runs.
 - Finding the test of a function, and back, goes by the names of files and symbols.
 - The **Usages** window works out reads, writes and imports from the text around a usage, so treat them as hints.
-- **Endpoints** reads the source only. It does not follow Django's `include()` or routers that are mounted in another file.
+- **Endpoints** reads the source only. Routers that are created or mounted in a loop or returned by a function keep the URL
+  written in their own file, and extra `@action` methods of Django REST framework view sets are not listed.
 - Diagrams match base classes by name and cover up to 500 files and 300 classes.
 
 ### Sizes

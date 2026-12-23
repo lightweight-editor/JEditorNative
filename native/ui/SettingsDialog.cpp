@@ -8,6 +8,7 @@
 #include "core/Settings.h"
 #include "ui/EditingTools.h"
 #include "ui/Icons.h"
+#include "ui/UpdateChecker.h"
 
 #include <QAbstractButton>
 #include <QAbstractItemView>
@@ -313,7 +314,8 @@ GeneralSettingsPage::GeneralSettingsPage(QWidget* parent)
       tabLimit_(new QSpinBox(this)),
       indentOnPaste_(new QCheckBox(tr("Indent pasted lines to the caret"), this)),
       autoSaveOnDeactivate_(new QCheckBox(tr("Save files when switching to a different application"), this)),
-      autoSaveIdle_(new QSpinBox(this)) {
+      autoSaveIdle_(new QSpinBox(this)),
+      checkUpdates_(new QCheckBox(tr("Check GitHub for a new version once a day"), this)) {
     const std::unique_ptr<QSettings> settings = openSettings();
     language_->addItem(tr("Same as the system"), QString());
     for (const InterfaceLanguage& language : builtInLanguages()) {
@@ -351,6 +353,8 @@ GeneralSettingsPage::GeneralSettingsPage(QWidget* parent)
     autoSaveIdle_->setValue(settings->value(QLatin1StringView(EditingTools::kAutoSaveIdleSecondsKey), 0).toInt());
     layout->addRow(QString(), autoSaveOnDeactivate_);
     layout->addRow(tr("Save files when idle for:"), autoSaveIdle_);
+    checkUpdates_->setChecked(settings->value(QLatin1StringView(UpdateChecker::kEnabledKey), true).toBool());
+    layout->addRow(QString(), checkUpdates_);
 }
 
 QString GeneralSettingsPage::title() const {
@@ -366,6 +370,7 @@ void GeneralSettingsPage::apply() {
     settings->setValue(QLatin1StringView(kIndentOnPasteKey), indentOnPaste_->isChecked());
     settings->setValue(QLatin1StringView(EditingTools::kAutoSaveOnDeactivateKey), autoSaveOnDeactivate_->isChecked());
     settings->setValue(QLatin1StringView(EditingTools::kAutoSaveIdleSecondsKey), autoSaveIdle_->value());
+    settings->setValue(QLatin1StringView(UpdateChecker::kEnabledKey), checkUpdates_->isChecked());
     if (language != initialLanguage_) {
         initialLanguage_ = language;
         QMessageBox::information(this, title(), tr("The interface language changes the next time JEditor Native starts."));
@@ -376,10 +381,14 @@ RunSettingsPage::RunSettingsPage(QWidget* parent)
     : SettingsPage(parent),
       showPlots_(new QCheckBox(tr("Show matplotlib plots in the Plots tool window"), this)),
       showValuesInline_(new QCheckBox(tr("Show debugger values inline"), this)),
+      justMyCode_(new QCheckBox(tr("Debug only my own code, not libraries"), this)),
+      childProcesses_(new QCheckBox(tr("Also debug the child processes that a Python program starts"), this)),
       shell_(new QComboBox(this)) {
     const std::unique_ptr<QSettings> settings = openSettings();
     showPlots_->setChecked(settings->value(QLatin1StringView(kShowPlotsKey), true).toBool());
     showValuesInline_->setChecked(settings->value(inline_debug::kShowValuesInlineKey, true).toBool());
+    justMyCode_->setChecked(settings->value(settings_keys::kDebugJustMyCode, true).toBool());
+    childProcesses_->setChecked(settings->value(settings_keys::kDebugChildProcesses, true).toBool());
     shell_->setEditable(true);
     shell_->setInsertPolicy(QComboBox::NoInsert);
     shell_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -401,6 +410,8 @@ RunSettingsPage::RunSettingsPage(QWidget* parent)
     auto* layout = new QFormLayout(this);
     layout->addRow(QString(), showPlots_);
     layout->addRow(QString(), showValuesInline_);
+    layout->addRow(QString(), justMyCode_);
+    layout->addRow(QString(), childProcesses_);
     layout->addRow(tr("Terminal shell:"), shell_);
     auto* note = new QLabel(tr("The shell starts from an argument list, never through another shell. New terminal tabs use it."), this);
     note->setWordWrap(true);
@@ -430,6 +441,8 @@ void RunSettingsPage::apply() {
     const std::unique_ptr<QSettings> settings = openSettings();
     settings->setValue(QLatin1StringView(kShowPlotsKey), showPlots_->isChecked());
     settings->setValue(inline_debug::kShowValuesInlineKey, showValuesInline_->isChecked());
+    settings->setValue(settings_keys::kDebugJustMyCode, justMyCode_->isChecked());
+    settings->setValue(settings_keys::kDebugChildProcesses, childProcesses_->isChecked());
     settings->setValue(settings_keys::kTerminalShell, shell_->currentText().trimmed());
 }
 

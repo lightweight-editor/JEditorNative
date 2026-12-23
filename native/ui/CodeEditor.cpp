@@ -674,6 +674,7 @@ void CodeEditor::setupSyntax() {
     if (grammar != nullptr && query != nullptr) {
         syntaxTree_ = new SyntaxTree(mirror_, grammar, this);
         highlighter_ = new TreeSitterHighlighter(document(), syntaxTree_, query, currentTheme().tokens);
+        connect(mirror_, &DocumentMirror::changed, highlighter_, &SemanticHighlighter::textChanged);
         folding_->scheduleUpdate();
         syncViews();
         return;
@@ -689,6 +690,7 @@ void CodeEditor::setupSyntax() {
     }
     if (language && (syntaxTree_ || !language->highlight.isEmpty() || !language->textMate.file.isEmpty())) {
         highlighter_ = new RuleHighlighter(document(), mirror_, *language, currentTheme().tokens, syntaxTree_);
+        connect(mirror_, &DocumentMirror::changed, highlighter_, &SemanticHighlighter::textChanged);
     }
     folding_->scheduleUpdate();
     syncViews();
@@ -856,11 +858,8 @@ void CodeEditor::applyTheme() {
     editorPalette.setColor(QPalette::Highlight, theme.selection);
     editorPalette.setColor(QPalette::HighlightedText, theme.editorForeground);
     setPalette(editorPalette);
-    // 兩種上色器沒有共同的虛擬介面，分別處理 / The two highlighters share no virtual interface; handle each.
-    if (auto* treeSitter = dynamic_cast<TreeSitterHighlighter*>(highlighter_)) {
-        treeSitter->setFormats(theme.tokens);
-    } else if (auto* rules = dynamic_cast<RuleHighlighter*>(highlighter_)) {
-        rules->setFormats(theme.tokens);
+    if (highlighter_ != nullptr) {
+        highlighter_->setFormats(theme.tokens);
     }
     // 已算好的標示帶著舊顏色，重算一次 / Marks already computed carry the old colours; compute them again.
     for (QTextEdit::ExtraSelection& selection : searchSelections_) {

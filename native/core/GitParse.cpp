@@ -17,6 +17,8 @@ constexpr int kOrdinaryFields = 8;
 constexpr int kRenameFields = 9;
 constexpr int kUnmergedFields = 10;
 constexpr int kStatusLetters = 2;
+// 「1 XY S..U」：第三個欄位以 S 開頭的是 submodule / "1 XY S..U": a third field starting with S is a submodule.
+constexpr int kSubmoduleField = 5;
 
 // 跳過 fields 個欄位，回傳其後的路徑（路徑本身可以含空白）
 // Skip fields fields and return the path after them (the path itself may contain spaces).
@@ -52,6 +54,7 @@ GitFileStatus trackedEntry(const QByteArray& record, int fields) {
     const QByteArray letters = record.mid(2, kStatusLetters);
     entry.index = letters.size() > 0 ? letters[0] : '.';
     entry.worktree = letters.size() > 1 ? letters[1] : '.';
+    entry.submodule = record.mid(kSubmoduleField, 1) == "S";
     entry.path = pathAfterFields(record, fields);
     return entry;
 }

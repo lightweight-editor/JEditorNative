@@ -200,6 +200,15 @@ private slots:
         QCOMPARE(payload.value("local").toString(), host_.project);
         host_.kind = je::RemoteHost::Kind::Docker;
         host_.address = "container";
+        host_.user = "dev";
+        host_.environment.insert("TOKEN", "sentinel-secret");
+        QProcessEnvironment environment;
+        const auto inside = je::remoteLanguageServerCommand(host_, &error, &environment);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(inside.join(u' ').contains("exec -i -u dev -e TOKEN container python3"));
+        QVERIFY(!inside.join(u' ').contains("sentinel-secret"));
+        QCOMPARE(environment.value("TOKEN"), QString("sentinel-secret"));
+        host_.user = "-v /:/host";
         QVERIFY(je::remoteLanguageServerCommand(host_, &error).isEmpty());
         QVERIFY(!error.isEmpty());
     }
@@ -243,6 +252,11 @@ private slots:
         QCOMPARE(attach.value("request").toString(), QString("attach"));
         QVERIFY(!attach.contains("connect"));
         const auto mapping = attach.value("pathMappings").toArray().first().toObject();
+#ifdef Q_OS_WIN
+        QCOMPARE(attach.value("clientOS").toString(), QString("windows"));
+#else
+        QCOMPARE(attach.value("clientOS").toString(), QString("unix"));
+#endif
         QCOMPARE(mapping.value("localRoot").toString(), QDir::toNativeSeparators(project_.path()));
         QCOMPARE(mapping.value("remoteRoot").toString(), host_.root);
     }

@@ -26,8 +26,14 @@ struct ConsoleSpan {
     bool replaceLine;
 };
 
+/// 把 values 換成 •••，例如經由環境變數帶進去的密碼 / Replaces values with •••, such as a password handed over in a variable.
+QString withoutValues(QString text, const QStringList& values);
+
 struct ConsoleQueue;
 
+/// command.remote 有主機時在那台主機上執行，directory 裡的檔案跟著過去，報告跑完再取回 directory。
+/// With a host in command.remote the program runs there: the files of directory travel along and the reports come back
+/// into directory afterwards.
 /// 每個物件負責一次執行。子程序共用 I/O 執行緒，各有獨立且有上限的輸出佇列。
 /// One execution per object. Processes share an I/O thread and keep independent bounded output queues.
 class ConsoleProcess final : public QObject {

@@ -23,7 +23,7 @@ the editor process stays small. Nothing runs or allocates until the user reaches
 | `native/app/` | `runApplication()`: UI scale, theme, translations, the window; `main.cpp` is the standalone executable for development and measurement |
 | `native/python/module.cpp` | The `jeditor_native._core` extension module on the stable ABI (3.11+): `run(argv) -> int`, `version() -> str`. Releases the GIL for the event loop |
 | `src/jeditor_native/` | The Python launch layer: DLL folder, `QT_PLUGIN_PATH`, the environment's `Scripts` on `PATH`, then `_core.run`. `cmake --install` puts `_core.pyd`, Qt's DLLs and the `qwindows` and `qmodernwindowsstyle` plugins here |
-| `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, dependency check, start-up check of the editor and its helpers with a throw-away settings folder), `launcher.py`, `i18n_strings.py` (collects `tr()` strings into the tables) |
+| `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, dependency check, start-up check of the editor and its helpers with a throw-away settings folder), `check_memory.py` (runs `memory_check.perf` in the packaged editor and fails above the platform's memory budget), `launcher.py`, `i18n_strings.py` (collects `tr()` strings into the tables) |
 | `tests/native/`, `tests/python/` | Qt Test suites run by CTest (integration tests drive real basedpyright, debugpy, pytest and git); pytest for the launch layer |
 | `cmake/Dependencies.cmake` | Tree-sitter and tree-sitter-python sources, pinned by version and SHA-256 |
 
@@ -42,7 +42,7 @@ header (Qt's `slots` macro clashes with `Python.h`).
   `project-<hash>` group (`projectGroup` / `projectKey`). User plugins, colour schemes and
   `snippets.json` sit beside the settings file.
 - Environment: `JEDITOR_CONFIG_DIR`, `JEDITOR_FONT_ENGINE`, `JEDITOR_EXIT_AFTER_MS`,
-  `JEDITOR_SCREENSHOT`, `JEDITOR_DUMP_ACTIONS` (see `docs/settings-file.md`).
+  `JEDITOR_SCREENSHOT`, `JEDITOR_DUMP_ACTIONS`, `JEDITOR_PERF_SCRIPT` with `JEDITOR_PERF_REPORT` (see `docs/settings-file.md`).
 
 ## 4. Main flows
 
@@ -65,6 +65,36 @@ Structure and usage highlights recompute on debounce timers; Git marks diff the 
 the HEAD version in memory. The mirror maintains a text revision distinct from Qt formatting
 revisions. A worker can reject a stale document without reacting to syntax colouring.
 
+**Completion imports.** `parseCompletions` keeps an item's `additionalTextEdits` and where the name comes from
+(`labelDetails`). `EditorCompletion` applies the name and its import as one edit block, back to front, so one undo
+removes both. A server that gives the edits only through `completionItem/resolve` is asked after the choice; the reply is
+applied only while the text revision is unchanged. An item whose edits are invalid or overlap the name is not applied in part.
+
+**Crash recovery.** `RecoveryController` copies an editor's unsaved text four seconds after the last edit into
+`<config>/recovery/<session>/`, one JSON file per document, through a single-thread pool (`core/CrashRecovery`). The folder
+and its lock file appear with the first copy and go away when the window closes normally. At start-up, folders whose lock
+belongs to no running process are moved to `recovery/pending` and offered for restoring; restored text replaces the
+document as one undoable edit and stays unsaved. `core/CrashReport` writes a stack and, on Windows, a minidump to
+`<config>/crashes`. Its handlers allocate nothing, use fixed buffers filled at start-up and write from a separate thread, so
+they also work after a stack overflow. Qt ends a `qFatal` on Windows with `__fastfail`, which skips every handler, so that
+report is written from the message handler. Nothing is uploaded.
+
+**Update check.** A release build has a four-part version: CMake appends `JEDITOR_BUILD_NUMBER`, which only a release run
+sets. `UpdateChecker` then asks the GitHub releases API through the system `curl` once a day, 15 seconds after start, and
+posts a notification with the download page (`core/UpdateCheck` parses the answer and accepts only links to this
+repository). Builds without the number never look by themselves.
+
+**Semantic colours.** `SemanticHighlighter` is the base of both highlighters. A line is first styled from syntax, then
+`SemanticTokenMap` replaces the names that syntax has to guess (a parameter, a class, a constant). `SemanticColors` asks for
+`textDocument/semanticTokens` 300 ms after typing pauses, for the visible lines only above 5,000 lines, and drops an answer for
+an older text revision. The map moves with every `DocumentMirror::changed`, before Qt colours the edited lines, so names keep
+their colour until the next answer. Only lines whose tokens differ are coloured again, in batches.
+
+**Whole-project problems.** Check Whole Project in the Problems window (`problems/wholeProject`, off by default) sets the Python
+server's `diagnosticMode` to `workspace`. basedpyright then publishes every file. For a server with `workspaceDiagnostics`,
+such as ty, `core/WorkspaceDiagnostics` keeps one `workspace/diagnostic` request open and takes partial results as they come;
+the server answers only after a change. These results are stored apart from the published ones and ignored while a file is open.
+
 **Structure outline.** `OutlineRequest` (`ui/EditorOutline`) keeps only the latest request per panel.
 It takes the server's symbols, or walks a copy of the syntax tree on a worker. That worker also
 builds the parent/child table and a line-sorted index. The result is published only if the editor,
@@ -75,8 +105,11 @@ Caret following uses a binary search, as does the enclosing-scope chain for brea
 
 **Endpoints.** The panel is created on first use and scans only while visible, on refresh, after a
 save or when the index is rebuilt. A worker reads unsaved buffers before disk files. It passes each
-Python file containing a decorator or a mention of Django to `pythonEndpoints` (`syntax/PythonEndpoints`).
-That function walks one Tree-sitter tree and never imports the project. Only plain string literals
+Python file containing a decorator or the name of a framework to `readRoutes` (`syntax/PythonRouteFacts`),
+which walks one Tree-sitter tree and returns the file's routers, routes, mounts and imported names.
+`scanEndpoints` (`syntax/PythonEndpoints`) then resolves the imports among the project's files and joins
+the prefixes of `include()`, `include_router`, `register_blueprint` and `mount`. Mounts made by tests are
+ignored for routers outside the tests. The project is never imported. Only plain string literals
 count as paths, so f-strings, bytes and concatenations are skipped. Without a known `Flask`,
 `Blueprint`, `FastAPI` or `APIRouter` object, a decorator path must start with a slash.
 
@@ -167,6 +200,29 @@ between the mirror and the remote folder, leaving document text alone; `LspManag
 for remote projects. The embedded bridge is zlib-compressed to stay inside the Windows command-line
 limit. Open Remote Terminal runs an interactive `ssh -t`, which is also where a new host key is accepted.
 
+**Runs in a remote project.** A `RunCommand` may carry a `RemoteHost`; everything above it (configurations, Tests,
+coverage, debugging) builds the same command as for a local project. `MainWindow::prepareCommand` first uploads what the
+host lacks (`planRemoteRun`: files that differ from both the last synchronisation and the last upload), then
+`prepareRemote` builds the command with the host's Python and no variables of this computer. `core/RemoteRun` translates
+it: project paths become remote ones and the run's temporary folder becomes `/tmp/jeditor-<token>`. The bridge's `exec`
+action reads arguments, environment and files from stdin, never from the command line, starts the program in its own
+session and forwards the rest of stdin; end of file on stdin means the editor is gone, and it stops the whole process group.
+`ConsoleProcess` then fetches reports with `collect`, which also deletes the folder. `localOutputPath` maps paths in
+output, JUnit and coverage reports back. Debugging sends the same specification to `debug`; `clientOS` tells debugpy to
+compare Windows paths. Web servers get an `ssh -L` for their port on 127.0.0.1. Profiling and plots stay local.
+
+**Dev Containers.** `core/DevContainer` reads `devcontainer.json` (JSON with comments, variables substituted) and builds the
+engine's argument lists. `ui/DevContainerSession` finds the file, shows `devContainerSummary` for confirmation, creates or
+starts the container with the steps' output in the Run window, checks that the container sees this very project (it reads
+`devcontainer.json` back), runs the lifecycle commands and probes Python. It then hands out a Docker `RemoteHost` with
+`shared` set, which `MainWindow::remoteProjectHost` returns, so runs, tests, coverage, debugging and the language server take
+the remote project's path without the upload. Two labels find the container again and tell whether its configuration changed;
+only containers with this project's label are ever removed. Compose gets an extra file with these settings from the
+configuration folder and a project name that contains the project's id, and Features go through the official `devcontainer`
+command. The values of `containerEnv`, `remoteEnv` and build arguments reach the engine through its own environment
+(`passContainerVariables`), not a command line, and `RunOptions::hidden` masks them in the Run window. The host is kept in
+memory only. `initializeCommand` is shown and not run.
+
 **MCP server.** Tools › MCP Server starts `JEditorMcp.exe`, a helper that links QtNetwork. It
 listens on 127.0.0.1, answers MCP Streamable HTTP (JSON responses, protocol 2024-11-05 to 2025-11-25),
 requires a bearer token made per session and kept in memory, rejects non-local Origins and accepts only
@@ -176,17 +232,19 @@ result returns on stdin within 60 seconds. The editor resolves paths inside the 
 files and searches on workers. Copy Client Configuration puts the JSON and a `claude mcp add` command on
 the clipboard.
 
-**AI Assistant.** Tools › AI Assistant streams `claude-opus-5-5` through the system `curl.exe`
-(`core/ClaudeChat`), so the editor still links no network module. The OpenAI-compatible backend
+**AI Assistant.** Tools › AI Assistant streams a Claude model through the system `curl.exe`
+(`core/ClaudeChat`), so the editor still links no network module. The model (`core/ClaudeModels`, setting
+`assistant/claude/model`, default `claude-opus-5-5`) and agent mode are fixed when a question is sent. The OpenAI-compatible backend
 (`core/OpenAiChat`) streams `/chat/completions` the same way; `OPENAI_API_KEY` reaches curl through the child's
 environment and only for `https` endpoints, and the earlier exchanges are its conversation memory. The credential comes from
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ant auth print-credentials --access-token`, resolved on a
 worker, and reaches curl only through the child's environment (`--variable` and `--expand-header`).
-Requests use adaptive thinking, effort `high`, automatic prefix caching and server-side refusal fallbacks
-(`fallbacks: "default"`). The SSE parser rebuilds content blocks, thinking signatures included, and
-sends them back unchanged on the next turn. The current file goes into the user message, not the system
+Requests use adaptive thinking, effort `high`, automatic prefix caching and, for listed models that have them,
+server-side refusal fallbacks (`fallbacks: "default"`). The SSE parser rebuilds content blocks, thinking signatures included, and
+sends them back unchanged on the next turn. Two exceptions keep the request valid: thinking and tool calls from before
+a mid-answer fallback are dropped, and all thinking is dropped once agent mode changes the system prompt and tools. The current file goes into the user message, not the system
 prompt, so the cached prefix stays stable. Complete Line with AI sends 8,000 characters before and
-2,000 after the caret at effort `low`, inserts the answer selected, and discards it when the text
+2,000 after the caret at effort `low`, shows the answer in grey, and discards it when the text
 revision or the caret changed while waiting.
 
 **AI backends.** The panel's backend list (`core/AssistantBackends`, setting `assistant/backend`) is the
@@ -202,8 +260,8 @@ the settings-transfer allowlist, so an imported or synced file cannot choose the
 
 **Embedded boards and Linux.** Raspberry Pi work reuses the SSH remote layer: `raspberryPiProfile()` fills a
 profile (`pi@raspberrypi.local`, `python3`, `/home/<user>/<project>`); the bridge's `probe` action reports board
-model, architecture, Python and debugpy; `install` runs pip (`--user` outside a venv) and recognises externally
-managed Pythons. Remote debugging needs no tunnel or local port: the bridge's `debug` action starts the program under
+model, architecture, Python, debugpy, pytest and coverage; `install` runs pip for one of those three packages (`--user`
+outside a venv) and recognises externally managed Pythons. Remote debugging needs no tunnel or local port: the bridge's `debug` action starts the program under
 `debugpy.listen(("127.0.0.1", 0))` and relays its stdin/stdout to debugpy's adapter, so `DapClient` speaks DAP
 through one ssh (or `docker exec -i`) process with `pathMappings` to the remote folder; closing ssh kills the remote
 process group. MicroPython boards go through `<project python> -m mpremote` (no QtSerialPort): `core/MicroPython`
@@ -246,12 +304,20 @@ stream) with repr limits and a time budget. Set Value in its variables pane send
 reads with `ast.literal_eval` and assigns only to a top-level name or an item of an exact `list` or `dict`. Python Packages queries PyPI's JSON API through curl (`core/PythonPackages`,
 `PyPiClient`, at most four lookups at a time) and installs through the user's pip / uv choice.
 
-**Pull requests, Data View and context menus.** The Pull Requests window (`core/PullRequests`,
-`PullRequestsPanel`) drives the signed-in `gh` CLI asynchronously, renders PR text as Markdown without HTML or remote
-resources, and rebuilds before/after text from `gh pr diff` hunks for the side-by-side view. The Data View asks the
+**Pull requests, Data View and context menus.** The Pull Requests window (`PullRequestsPanel`) drives a signed-in CLI
+asynchronously: `gh` (`core/PullRequests`) or, for GitLab, `glab` (`core/MergeRequests`, mostly `glab api` so the JSON is
+GitLab's documented REST format). `PullRequestsForge.cpp` picks one from the remotes' host names and falls back to the other
+when the host says nothing. The panel renders PR text as Markdown without HTML or remote resources, and rebuilds before/after
+text from diff hunks for the side-by-side view. The Data View asks the
 console bridge for a versioned `data` window (rows and columns on demand, clipped and time-limited) or evaluates a
 self-contained expression in a paused debugpy frame. The editor context menu (`MainWindowContextMenu.cpp`) reuses the
 main menu's actions; Settings pages carry PyCharm categories and the search box also matches the texts inside pages.
+
+**Worktrees and submodules.** `core/GitWorktrees` builds the arguments and parses `git worktree list` and `git submodule
+status`; `GitWorktreeDialogs` runs them on the repository's lanes. The status is read with `--ignore-submodules=dirty`, so a
+submodule is a change only when its commit moved; rolling it back also runs `git submodule update` without `--force`. Submodules
+are never updated automatically after a pull. In a linked worktree `.git` is a file, so only `GitRepository::gitDir()` may be
+used to find Git's own files.
 
 **Extra language servers, Run Anything, structural search and requirements.** `LspManager` keeps one
 primary and a list of extra servers per language (`core/ExtraLanguageServers` resolves them and merges
@@ -424,7 +490,9 @@ grid, drawn at run time in a theme tone, so no image files ship. File icons come
 
 **Main window layout.** One header row (the `RunToolbar` tool bar) holds ☰, the project and branch widgets, the run controls, search and
 settings. `MainMenuBar` folds to zero height, stays visible so its shortcuts and mnemonics work, and opens over the
-header; it takes its own row by setting and on the welcome screen. `ToolWindows` owns both icon stripes and the two
+left of the header, up to the run configuration, with menus that do not fit behind »; it takes its own row by setting and on
+the welcome screen. While open it hides its unchanged size from `QMenuBar`, which would otherwise ask for a new main window
+layout each time and never come to rest. `ToolWindows` owns both icon stripes and the two
 shared areas (`ToolsDock` at the bottom, `SideToolsDock` on the right). A tool window is added with `addPanel(id, …)`
 or `addDock(id, …)` and tied to its menu action with `link(id, …)`, which also opens one that is created on first
 use. Ids, their fixed order, default side and pinning are in `core/ToolWindowLayout`; only differences from the
@@ -490,6 +558,16 @@ and 4,800 call edges). Benchmarking requires confirmation and launches 2 to 10 s
 timing each from startup to exit. The CSV/TSV reader accepts 2 MiB, 20,000 rows, 64 columns and
 120,000 cells. Sampling preserves extrema in at most 1,200 displayed points. Charts use QPainter.
 
+**Several debugged processes.** `DebugSession` keeps one `DebugTarget` (a `DapClient` and its stop state) per process. The
+first is the program. With `subProcess` on, debugpy holds every Python child until a client attaches and announces it with
+`debugpyAttach`; `DebugTargets.cpp` answers with a new connection to the given port. The editor has no sockets, so
+`core/DebugBridge` runs a few lines of Python that join a process's pipes to the port. Attach to Process uses the same bridge.
+Breakpoints go to every process. One process is on screen at a time: another that stops waits in the thread list and is shown
+when the first continues, or when a step has not stopped after 700 ms. Turning **Debug Child Processes** off cannot simply
+turn `subProcess` off where fork exists: a forked child inherits the breakpoints but no debugger that would resume it, so the
+program hangs. There `releaseChild` attaches to each child and disconnects at once. Remote sessions keep child processes off,
+because their single SSH connection carries one DAP stream; `RemoteBridge.py` removes the tracing in each forked child instead.
+
 **JavaScript debugging.** A Node.js process (`debug/nodeExecutable`, else `node` from absolute PATH entries
 outside the project; Run › Node.js Interpreter…) runs a bundled adapter written to a private temporary folder
 created by this process, named by content hash and verified on a worker before each start (the 25 KB script
@@ -538,7 +616,7 @@ UTF-16 units enter the large document path and are applied in slices with one un
 Python helper in the remote directory. The helper takes a structured request on stdin and uses
 descriptor-relative file operations on POSIX. Jobs check both the selected root and the active
 buffer before copying. The UI requests confirmation before transfers and execution. Each job
-owns its CLI process. Cancelling a job stops that process, but the remote script may continue.
+owns its CLI process. Cancelling a script started from this window stops that process, but the remote script may continue.
 
 **Tool output.** Opening the scratch picker schedules a file scan. The picker retains the 10,000 most
 recent entries and formats only visible rows. A new scratch reserves its empty filename with exclusive

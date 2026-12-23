@@ -19,6 +19,7 @@ struct GitFileStatus {
     char worktree = '.';
     bool untracked = false;
     bool conflicted = false;
+    bool submodule = false;
 
     bool isStaged() const { return !untracked && !conflicted && index != '.'; }
     /// 只存在於索引、不在 HEAD 裡的新檔 / A new file that is in the index but not in HEAD.

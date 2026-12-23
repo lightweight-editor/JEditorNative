@@ -14,6 +14,7 @@
 #include "ui/CompareDialog.h"
 #include "ui/NavigationActions.h"
 #include "ui/DebugPanel.h"
+#include "ui/DevContainerSession.h"
 #include "ui/EditingTools.h"
 #include "ui/EditorLsp.h"
 #include "ui/EditorDecorations.h"
@@ -36,6 +37,7 @@
 #include "ui/PluginCommands.h"
 #include "ui/ProjectView.h"
 #include "ui/PythonConsolePage.h"
+#include "ui/RecoveryController.h"
 #include "ui/RefactorIntegration.h"
 #include "ui/StructurePanel.h"
 #include "ui/QuickOpenDialog.h"
@@ -52,9 +54,11 @@
 #include "ui/Theme.h"
 #include "ui/ToolDock.h"
 #include "ui/ToolWindows.h"
+#include "ui/UpdateChecker.h"
 
 #include <QApplication>
 #include <QCloseEvent>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -79,6 +83,7 @@
 #include <QTextBlock>
 #include <QTabBar>
 #include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -139,6 +144,7 @@ MainWindow::MainWindow(QWidget* parent)
     });
 
     createNotifications();
+    createRecovery();
     createDocks();
     createEditorViewFeatures();
     createEditingTools();
@@ -198,6 +204,7 @@ void MainWindow::createDocks() {
 
     problems_ = new ProblemsPanel(lsp_, this);
     run_ = new RunPanel(this);
+    devContainer_ = new DevContainerSession(run_, this);
     search_ = new SearchPanel(fileIndex_, this);
     usages_ = new UsagePanel(fileIndex_, [this] { return editors(); }, this);
     connect(usages_, &UsagePanel::resultsReady, this, [this] { showBottomPanel(usages_); });
@@ -539,6 +546,15 @@ void MainWindow::createViewMenu() {
 
 void MainWindow::createHelpMenu() {
     QMenu* help = menuBar()->addMenu(tr("&Help"));
+    addAction(help, tr("Check for Updates…"), QKeySequence(), [this] { updates_->checkNow(); });
+    addAction(help, tr("Show Crash Reports"), QKeySequence(), [this] {
+        const QString folder = RecoveryController::reportFolder();
+        if (QFileInfo(folder).isDir()) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(folder));
+        } else {
+            statusBar()->showMessage(tr("There are no crash reports"), kStatusMessageMs);
+        }
+    });
     addAction(help, tr("About JEditor Native"), QKeySequence(), [this] {
         QMessageBox::about(this, tr("About JEditor Native"),
                            tr("JEditor Native %1\nQt %2\n\nA lightweight Python IDE written in C++.")
@@ -649,6 +665,8 @@ void MainWindow::appendLog(const QString& text) {
 
 void MainWindow::startWith(const QString& target) {
     restoreLayout();
+    recovery_->offerRecovery();
+    updates_->scheduleAutomaticCheck();
     const QFileInfo info(target);
     if (!target.isEmpty() && info.isDir()) {
         openProject(info.absoluteFilePath());
@@ -686,6 +704,7 @@ void MainWindow::openProject(const QString& root) {
     updateWindowTitle();
     loadRunConfigs();
     restoreProjectSession();
+    announceDevContainer();
 }
 
 QList<CodeEditor*> MainWindow::editors() const {
@@ -725,6 +744,7 @@ void MainWindow::attachFileTools(CodeEditor* editor) {
     if (editor->isReadOnly()) {
         return;
     }
+    recovery_->attach(editor);
     pluginCommands_->attachEditor(editor);
     editor->setBreakpointStore(breakpoints_);
     if (pathKey(editor->filePath()) == pathKey(executionPath_)) {
@@ -1326,6 +1346,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     flushContextTime();
     saveProjectSession();
     saveSession();
+    devContainer_->close();
     event->accept();
 }
 

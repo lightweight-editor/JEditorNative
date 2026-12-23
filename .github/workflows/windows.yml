@@ -19,9 +19,17 @@ concurrency:
 env:
   QT_VERSION: "6.10.3"
   QT_ARCH: win64_msvc2022_64
+  # 正式版的建置編號，和發行標籤的最後一段相同；其他建置留空，就不會檢查更新
+  # The release's build number, the last part of its tag. Other builds leave it empty and never look for updates.
+  JEDITOR_BUILD_NUMBER: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_number || '' }}
 
 jobs:
   build:
+    # dev 的推送已經建置過同一個 commit，從 dev 到 main 的 PR 不再建一次
+    # A push to dev already built this commit, so the pull request from dev to main does not build it again.
+    if: >-
+      github.event_name != 'pull_request' || github.head_ref != 'dev'
+      || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-2025
     timeout-minutes: 150
     steps:
@@ -54,7 +62,7 @@ jobs:
         run: cmake --build build --config Release --parallel
 
       - name: C++ tests
-        run: ctest --test-dir build -C Release --output-on-failure --timeout 600
+        run: ctest --test-dir build -C Release --output-on-failure --parallel 2 --timeout 600
 
       - name: Install the module
         run: cmake --install build --config Release
@@ -72,6 +80,9 @@ jobs:
       # The package is started once on the real Windows platform and must exit cleanly.
       - name: Package with Nuitka
         run: .venv\Scripts\python.exe exe\build_nuitka.py --skip-native
+
+      - name: Memory budget
+        run: .venv\Scripts\python.exe exe\check_memory.py
 
       - name: Upload the package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -163,3 +174,13 @@ jobs:
           gh release create "$tag" "$windows" "JEditorNative-${tag}-linux-x64.tar.gz" \
             "JEditorNative-${tag}-linux-arm64.tar.gz" "$macos" --target "$GITHUB_SHA" \
             --title "JEditor Native ${tag}" --notes-file notes.md --generate-notes --latest
+          python3 exe/winget_manifest.py --version "${tag#v}" --archive "$windows" --output winget
+
+      # 只留在這次執行的成品裡；要不要送到 winget 由人決定
+      # Kept with this run only. Submitting them to winget is a person's decision.
+      - name: Upload the winget manifests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: winget-manifests
+          path: winget
+          retention-days: 90

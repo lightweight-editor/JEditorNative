@@ -103,6 +103,21 @@ QString rollbackFiles(const GitContext& ctx, const QList<GitFileStatus>& files, 
             return result.error;
         }
     }
+    // restore 只改索引，submodule 的資料夾要另外簽出記錄的提交；裡面有會被蓋掉的修改時 git 會拒絕
+    // restore only changes the index, so a submodule's folder is checked out to the recorded commit separately; git
+    // refuses when that would overwrite changes inside it.
+    QStringList submodules;
+    for (const auto& file : restore) {
+        if (file.submodule) {
+            submodules.append(file.path);
+        }
+    }
+    if (!submodules.isEmpty()) {
+        const auto result = runGitWorker(ctx, QStringList{"submodule", "update", "--"} + submodules);
+        if (!result.ok) {
+            return result.error;
+        }
+    }
     for (const auto& path : trash) {
         if (ctx.cancelled->load() || !QFile::moveToTrash(QDir(ctx.root).filePath(path))) {
             return QCoreApplication::translate("CommitPanel", "Could not move to the recycle bin:\n%1").arg(path);

@@ -482,4 +482,42 @@ QStringList dockerRemoveNetworkArguments(const QString& id) {
     return validDockerId(id) ? QStringList{QStringLiteral("network"), QStringLiteral("rm"), id} : QStringList();
 }
 
+QProcessEnvironment localContainerEnvironment() {
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    for (const char* key : {"DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "CONTAINER_HOST",
+                            "CONTAINER_CONNECTION", "CONTAINER_SSHKEY"}) {
+        environment.remove(QLatin1String(key));
+    }
+    return environment;
+}
+
+QStringList containerBaseArguments(ContainerEngine engine) {
+    return engine == ContainerEngine::Podman ? QStringList() : QStringList{QStringLiteral("--context"), QStringLiteral("default")};
+}
+
+bool containerClientVariable(const QString& name) {
+    static const QRegularExpression reserved(
+        QStringLiteral(R"(\A(?:PATH|PATHEXT|HOME|HOMEDRIVE|HOMEPATH|USERPROFILE|APPDATA|LOCALAPPDATA|PROGRAMDATA|PROGRAMFILES.*|SYSTEMROOT)"
+                       R"(|WINDIR|COMSPEC|TE?MP|TMPDIR|SHELL|LD_.*|DYLD_.*|XDG_.*|DBUS_.*|SSH_AUTH_SOCK|(?:HTTPS?|FTP|ALL|NO)_PROXY)"
+                       R"(|DOCKER_.*|COMPOSE_.*|BUILDKIT_.*|BUILDX_.*|CONTAINERS?_.*|PODMAN_.*|REGISTRY_.*)\z)"),
+        QRegularExpression::CaseInsensitiveOption);
+    return reserved.match(name).hasMatch();
+}
+
+QStringList passContainerVariables(const QString& option, const QMap<QString, QString>& variables, QProcessEnvironment& environment) {
+    QStringList arguments;
+    for (auto it = variables.begin(); it != variables.end(); ++it) {
+        if (!option.isEmpty()) {
+            arguments.append(option);
+        }
+        if (containerClientVariable(it.key())) {
+            arguments.append(it.key() + u'=' + it.value());
+        } else {
+            arguments.append(it.key());
+            environment.insert(it.key(), it.value());
+        }
+    }
+    return arguments;
+}
+
 }  // namespace je

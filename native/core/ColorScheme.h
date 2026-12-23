@@ -40,7 +40,7 @@ enum class SchemeColor : int {
 /// 語法類別的數量，順序與 syntax 層的 TokenStyle 相同（由那一層 static_assert 檢查）。
 /// The number of syntax categories, in the same order as the syntax layer's TokenStyle (checked
 /// there with a static_assert).
-inline constexpr int kSchemeTokenCount = 17;
+inline constexpr int kSchemeTokenCount = 18;
 
 /// 一個語法類別的樣式；顏色為 0xRRGGBB / The style of one syntax category; colours are 0xRRGGBB.
 struct SchemeToken {

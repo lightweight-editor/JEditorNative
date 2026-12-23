@@ -1,0 +1,10 @@
+# 記憶體門檻檢查的步驟（exe/check_memory.py）/ The steps of the memory check (exe/check_memory.py)
+%wait 5000
+%openFile main.py
+%wait 3000
+%goto 4 1
+%type value = 1\n
+%waitForBackground 20000
+%openFile README.md
+%waitForBackground 20000
+%wait 3000

@@ -41,6 +41,10 @@ namespace je {
 
 class EditorDecorations;
 class EditorSplitGroups;
+class PerfRunner;
+struct PerfScript;
+class RecoveryController;
+class UpdateChecker;
 
 class BreakpointStore;
 class CodeEditor;
@@ -62,9 +66,10 @@ struct WorkContext;
 struct IssueTask;
 struct IssueClient;
 struct IssueTracker;
-struct RemoteHost;
+struct DeploymentPlan;
 struct MirrorOutcome;
 class DeploymentQueue;
+class DevContainerSession;
 class McpBridge;
 class ShareSession;
 class MediaPlayerClient;
@@ -113,6 +118,10 @@ public:
     void runAgentTool(const QString& name, const QJsonObject& input, std::function<void(const QString&, bool)> done);
     /// 說明 › 執行效能腳本 / Help › Run Performance Script.
     void runPerformanceScript();
+    /// 不問任何問題地執行腳本、把 JSON 報告寫到 report 後結束程式（CI 的記憶體檢查）。結束代碼：0 成功，1 腳本或報告有問題。
+    /// Run a script without asking anything, write a JSON report and exit (CI's memory check). The exit code is 0 on
+    /// success and 1 when the script or the report fails.
+    void runPerformanceScriptAndExit(const QString& script, const QString& report);
     void openLocation(const QString& path, const LspPosition& position);
 
 protected:
@@ -246,7 +255,11 @@ private:
     void loadRunConfigs();
     void saveRunConfigs();
     std::optional<RunConfig> selectedRunConfig() const;
-    void prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready);
+    /// 遠端專案的設定在它的主機上執行；效能分析只在這台電腦上跑 / A remote project's configurations run on its host;
+    /// profiling runs on this computer only.
+    enum class RunPlace { Project, ThisComputer };
+    void prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready, RunPlace place = RunPlace::Project);
+    void prepareTarget(const RunConfig& target, const std::optional<RemoteHost>& host, std::function<void(RunCommand)> done);
     void debugPrepared(const RunConfig& config, const RunCommand& command);
     void checkCoverage(const RunConfig& config, const RunCommand& command, quint64 request);
     void runSelected();
@@ -339,6 +352,7 @@ private:
     LspManager* lsp_ = nullptr;
     FileIndex* fileIndex_ = nullptr;
     DeploymentQueue* deployment_ = nullptr;
+    DevContainerSession* devContainer_ = nullptr;
     McpBridge* mcp_ = nullptr;
     QPointer<ShareSession> share_;
     MediaPlayerClient* media_ = nullptr;
@@ -375,7 +389,7 @@ private:
     void addJavaScriptDebugActions(QMenu* runMenu);
     QString projectInterpreter() const;
     void debugCurrentFile();
-    void startDebugging(const DebugLaunch& launch);
+    void startDebugging(DebugLaunch launch);
     void onDebugFinished(bool failedToStart);
     void showExecutionLine(const QString& path, int line);
     void updateDebugState();
@@ -465,9 +479,19 @@ private:
     void deployChangedFiles();
     void deployCurrentFile();
     void uploadOnSave(const QString& path);
+    void uploadForRemoteRun(const RemoteHost& host, std::function<void(bool)> then);
+    void saveAndUpload(const RemoteHost& host, const std::function<void(bool)>& then);
+    void uploadThen(const RemoteHost& host, const DeploymentPlan& plan, const std::function<void(bool)>& then);
     void addMcpActions(QMenu* tools);
     void addShareActions(QMenu* tools);
     void addRemoteDevelopmentActions(QMenu* tools);
+    // Dev Container（MainWindowDevContainer.cpp）/ Dev Containers.
+    void addDevContainerActions(QMenu* tools);
+    void onDevContainerChanged();
+    void offerContainerLanguageServer();
+    void openContainerTerminal();
+    /// 專案有 devcontainer.json 時在狀態列提示 / Hint in the status bar when the project has a devcontainer.json.
+    void announceDevContainer();
     std::optional<RemoteHost> askRemoteProject();
     void openRemoteProject();
     std::optional<RemoteHost> remoteProjectHost() const;
@@ -483,6 +507,7 @@ private:
     void configureLocalModel();
     void addSettingsSync(QMenu* manage, std::function<void()> reapply);
     void showPerformanceReport(const QString& report);
+    PerfRunner* startPerformanceScript(const PerfScript& script);
     void trainLineModel(std::function<void()> then);
     bool approveAgentEdit(const QString& title, const QString& preview);
     void editForAgent(const QString& path, const QJsonObject& input, std::function<void(const QString&, bool)> done);
@@ -521,6 +546,8 @@ private:
     // （MainWindowNotifications.cpp）/ PyCharm's Notifications: the centre, balloons, the tool window and the status
     // bar bell; the centre is found with NotificationCenter::of(this) (MainWindowNotifications.cpp).
     void createNotifications();
+    /// 未存檔內容的備份與更新檢查（MainWindowNotifications.cpp）/ Backups of unsaved text and the update check.
+    void createRecovery();
     void addNotificationActions(QMenu* view);
     void addNotificationBell();
     void toggleNotifications();
@@ -601,6 +628,8 @@ public:
     void saveSplitSession(QSettings& settings, const QString& group) const;
     void restoreSplitSession(const QSettings& settings, const QString& group);
     EditorDecorations* decorations_ = nullptr;
+    RecoveryController* recovery_ = nullptr;
+    UpdateChecker* updates_ = nullptr;
     EditorSplitGroups* split_ = nullptr;
 
 private:

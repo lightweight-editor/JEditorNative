@@ -74,6 +74,7 @@ private:
     QCheckBox* indentOnPaste_;
     QCheckBox* autoSaveOnDeactivate_;
     QSpinBox* autoSaveIdle_;
+    QCheckBox* checkUpdates_;
     QString initialLanguage_;
 };
 
@@ -89,6 +90,8 @@ private:
 
     QCheckBox* showPlots_;
     QCheckBox* showValuesInline_;
+    QCheckBox* justMyCode_;
+    QCheckBox* childProcesses_;
     /// 可編輯：列出偵測到的殼層，也能打任何指令 / Editable: lists the detected shells and takes any command.
     QComboBox* shell_;
 };

@@ -23,17 +23,21 @@ function(jeditor_add_test name)
     add_test(NAME ${name} COMMAND ${name})
     get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
     get_filename_component(_qt_bin ${_qmake} DIRECTORY)
-    # 測試一律用建置資料夾裡的設定檔，絕不寫入使用者的設定 / Tests always use a settings file in the build
-    # folder and never write the user's own.
+    # 測試一律用建置資料夾裡的設定檔，絕不寫入使用者的設定；每個測試各有一份，平行執行時才不會互相改到
+    # Tests always use a settings file in the build folder and never write the user's own. Each test has its own, so
+    # tests running in parallel do not change each other's.
     # PATH 用前置的方式修改：直接寫進 ENVIRONMENT 時，PATH 裡的分號會把清單切斷，測試就找不到 git 等程式
     # PATH is prepended to: written into ENVIRONMENT, the semicolons inside PATH split the list and
     # the tests could no longer find programs such as git.
     set_tests_properties(${name} PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/${name}"
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 endfunction()
 
 jeditor_add_test(test_fuzzy_match jeditor_core)
+jeditor_add_test(test_crash_recovery jeditor_ui)
+jeditor_add_test(test_update_check jeditor_ui)
+set_property(TEST test_update_check APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_tool_window_layout jeditor_core)
 jeditor_add_test(test_ui_tones jeditor_core)
 jeditor_add_test(test_json_rpc_framing jeditor_core)
@@ -62,6 +66,10 @@ jeditor_add_test(test_run_anything jeditor_core)
 jeditor_add_test(test_remote_host jeditor_core)
 jeditor_add_test(test_remote_jobs jeditor_core)
 jeditor_add_test(test_remote_mirror jeditor_core)
+jeditor_add_test(test_remote_run jeditor_ui)
+set_tests_properties(test_remote_run PROPERTIES TIMEOUT 300)
+jeditor_add_test(test_dev_container jeditor_ui)
+set_tests_properties(test_dev_container PROPERTIES TIMEOUT 300)
 jeditor_add_test(test_git_graph jeditor_core)
 jeditor_add_test(test_console_input jeditor_core)
 jeditor_add_test(test_ansi_text jeditor_core)
@@ -77,13 +85,13 @@ jeditor_add_test(test_syntax_navigation jeditor_syntax)
 jeditor_add_test(test_endpoints jeditor_ui)
 jeditor_add_test(test_python_packages jeditor_ui)
 set_tests_properties(test_python_packages PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config")
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_python_packages")
 jeditor_add_test(test_settings_transfer jeditor_ui)
 jeditor_add_test(test_class_diagram jeditor_ui)
 jeditor_add_test(test_work_contexts jeditor_ui)
 target_compile_definitions(test_work_contexts PRIVATE JEDITOR_TRACKER_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tracker_fixture.py")
 set_tests_properties(test_work_contexts PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config")
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_work_contexts")
 jeditor_add_test(test_deployment jeditor_ui)
 jeditor_add_test(test_learn jeditor_ui)
 jeditor_add_test(test_assistant jeditor_ui)
@@ -99,7 +107,7 @@ add_custom_command(TARGET test_share_session POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:JEditorShare>" "$<TARGET_FILE_DIR:test_share_session>"
     VERBATIM)
 set_tests_properties(test_assistant PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config")
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_assistant")
 jeditor_add_test(test_mcp jeditor_ui Qt6::Network)
 target_compile_definitions(test_mcp PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
 add_dependencies(test_mcp JEditorMcp)
@@ -124,7 +132,7 @@ jeditor_add_test(test_http_requests jeditor_ui)
 # Requirements, against a real interpreter.
 jeditor_add_test(test_requirements_inspector jeditor_ui)
 set_tests_properties(test_requirements_inspector PROPERTIES
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config")
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_requirements_inspector")
 jeditor_add_test(test_python_installer jeditor_core)
 # 下載 Python 的對話框與直譯器搜尋；不安裝任何東西 / The Download Python dialog and interpreter discovery; nothing is installed.
 jeditor_add_test(test_download_python jeditor_ui)
@@ -132,7 +140,12 @@ jeditor_add_test(test_text_tools jeditor_core)
 jeditor_add_test(test_editing_tools jeditor_ui)
 jeditor_add_test(test_completion_ui jeditor_ui)
 add_dependencies(test_completion_ui JEditorDocs)
-target_compile_definitions(test_completion_ui PRIVATE JEDITOR_TEST_DOCS="$<TARGET_FILE:JEditorDocs>")
+target_compile_definitions(test_completion_ui PRIVATE JEDITOR_TEST_DOCS="$<TARGET_FILE:JEditorDocs>"
+    JEDITOR_LSP_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/lsp_fixture.py")
+set_property(TEST test_completion_ui APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+jeditor_add_test(test_semantic_colors jeditor_ui)
+target_compile_definitions(test_semantic_colors PRIVATE JEDITOR_LSP_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/lsp_fixture.py")
+set_property(TEST test_semantic_colors APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_lsp_features jeditor_core)
 jeditor_add_test(test_editor_intelligence jeditor_ui)
 jeditor_add_test(test_color_scheme jeditor_core)
@@ -217,7 +230,7 @@ jeditor_add_test(test_lsp_integration jeditor_core)
 get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
 get_filename_component(_qt_bin ${_qmake} DIRECTORY)
 jeditor_add_test(test_editor_formatting jeditor_ui)
-set_tests_properties(test_lsp_integration test_editor_formatting PROPERTIES
+set_tests_properties(test_lsp_integration test_editor_formatting test_semantic_colors PROPERTIES
     TIMEOUT 180
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JEDITOR_TEST_VENV_SCRIPTS};PATH=path_list_prepend:${_qt_bin}")
 
@@ -248,41 +261,48 @@ set_tests_properties(test_database PROPERTIES
 jeditor_add_test(test_docker jeditor_ui)
 set_tests_properties(test_docker PROPERTIES
     TIMEOUT 90
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_docker"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+jeditor_add_test(test_git_worktrees jeditor_ui)
 jeditor_add_test(test_pull_requests jeditor_ui)
 set_tests_properties(test_pull_requests PROPERTIES
     TIMEOUT 120
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_pull_requests"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_micropython jeditor_ui)
 set_tests_properties(test_micropython PROPERTIES
     TIMEOUT 90
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_micropython"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 # Python Console 的變數橋接：協定、上限與真正直譯器裡的摘要 / The Python Console variables bridge: protocol,
 # limits and snapshots from a real interpreter.
 jeditor_add_test(test_console_variables jeditor_ui)
 set_tests_properties(test_console_variables PROPERTIES
     TIMEOUT 120
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_console_variables"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 # 資料檢視：協定、格式、分頁載入的表格，以及主控台與除錯器運算式的資料視窗 / The Data View: protocol, formats,
 # the paged table, and data windows from the console and the debugger expression.
 jeditor_add_test(test_data_view jeditor_ui)
 set_tests_properties(test_data_view PROPERTIES
     TIMEOUT 120
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_data_view"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_tools_integration jeditor_ui)
 set_tests_properties(test_tools_integration PROPERTIES
     TIMEOUT 180
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_tools_integration"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_debug_integration jeditor_ui)
 set_tests_properties(test_debug_integration PROPERTIES
     TIMEOUT 180
-    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_debug_integration"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+jeditor_add_test(test_inline_suggestion jeditor_ui)
+jeditor_add_test(test_debug_processes jeditor_ui)
+set_tests_properties(test_debug_processes PROPERTIES
+    TIMEOUT 180
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_debug_processes"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_javascript_debug jeditor_ui)
 target_compile_definitions(test_javascript_debug PRIVATE JEDITOR_CHROME_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/chrome_fixture.py")
@@ -324,7 +344,7 @@ jeditor_add_test(test_project_lifecycle jeditor_core)
 jeditor_add_test(test_coverage_integration jeditor_core)
 set_tests_properties(test_coverage_integration PROPERTIES
     TIMEOUT 300
-    ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_coverage_integration"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 # 分割檢視、視覺輔助與嵌入提示；嵌入提示要真正的 basedpyright（專案 .venv），沒有就跳過
 # Split views, visual aids and inlay hints; the inlay hints need the real basedpyright (the project's .venv), skipped without it.
@@ -347,7 +367,7 @@ set_tests_properties(test_plugin_runner PROPERTIES
 jeditor_add_test(test_before_launch jeditor_core)
 set_tests_properties(test_before_launch PROPERTIES
     TIMEOUT 120
-    ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config"
+    ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_before_launch"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 
 # View › Appearance 的模式：專注、簡報、禪與全螢幕 / The View › Appearance modes: Distraction Free, Presentation, Zen and Full Screen.

@@ -7,6 +7,7 @@
 #include <QWidget>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 
 class QCheckBox;
@@ -26,13 +27,17 @@ namespace je {
 class ConsoleOutput;
 class ConsoleProcess;
 
+/// 遠端專案的測試在執行前要先上傳改過的檔案；done(false) 表示沒有成功，不要執行。
+/// Before the tests of a remote project run, changed files are uploaded; done(false) means that failed and nothing runs.
+using BeforeRemoteRun = std::function<void(const RemoteHost& host, std::function<void(bool)> done)>;
+
 /// 每個執行設定有獨立的程序、測試報告與檢視。
 /// Each configuration has its own process, report and view.
 class TestConsole final : public QWidget {
     Q_OBJECT
 
 public:
-    explicit TestConsole(QWidget* parent);
+    TestConsole(QWidget* parent, BeforeRemoteRun beforeRemote);
     ~TestConsole() override;
 
     void run(const RunCommand& command);
@@ -52,6 +57,7 @@ private:
 
     QWidget* createToolbar();
     void start(QStringList targets = {});
+    void startAgain(const QStringList& targets);
     void launch(const TestInvocation& invocation);
     void rerunFailed();
     void runSelected();
@@ -86,6 +92,7 @@ private:
     ConsoleProcess* process_ = nullptr;
     std::shared_ptr<QTemporaryDir> directory_;
     RunCommand command_;
+    BeforeRemoteRun beforeRemote_;
     QList<TestCaseResult> results_;
     TestRunSummary totals_;
     QStringList failed_;
@@ -105,6 +112,7 @@ class TestsPanel final : public QWidget {
 
 public:
     explicit TestsPanel(QWidget* parent = nullptr);
+    void setBeforeRemoteRun(BeforeRemoteRun beforeRemote);
     void run(const QString& title, const RunCommand& command);
     bool isRunning() const;
     QStringList runningTitles() const;
@@ -121,6 +129,7 @@ signals:
 private:
     TestConsole* addConsole(const QString& title);
     QTabWidget* tabs_;
+    BeforeRemoteRun beforeRemote_;
 };
 
 }  // namespace je

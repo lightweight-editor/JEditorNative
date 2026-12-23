@@ -6,6 +6,7 @@
 #include "core/BackgroundTasks.h"
 #include "core/BeforeLaunch.h"
 #include "core/FrameworkRun.h"
+#include "core/RemoteRun.h"
 #include "ui/ConsoleOutput.h"
 #include "ui/DockerPanel.h"
 #include "ui/UiMetrics.h"
@@ -28,6 +29,7 @@
 #include <QPlainTextEdit>
 #include <QRegularExpression>
 #include <QTabWidget>
+#include <QTemporaryDir>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QToolButton>
@@ -109,22 +111,33 @@ ConsoleProcess* RunConsole::run(const RunCommand& command, RunOptions options) {
     if (!options.keepOutput) {
         output_->clear();
     }
-    const auto text = options.displayCommand.isEmpty()
-                          ? QStringLiteral("%1 %2").arg(QDir::toNativeSeparators(command.program), command.arguments.join(u' '))
-                          : options.displayCommand;
-    output_->appendText(text + u'\n');
+    const auto text = !options.displayCommand.isEmpty() ? options.displayCommand
+                      : command.remote ? remoteDisplayText(command, options.directory ? options.directory->path() : QString())
+                                       : QStringLiteral("%1 %2").arg(QDir::toNativeSeparators(command.program),
+                                                                     command.arguments.join(u' '));
+    output_->appendText(withoutValues(text, options.hidden) + u'\n');
     rerun_ = std::move(options.rerun);
     openLocation_ = std::move(options.openLocation);
     // 有專用的重跑程序時，不保留傳輸用的指令和參數。
     // A custom rerun owns its launch. Do not retain the transport command or its arguments.
     command_ = rerun_ ? RunCommand{} : command;
     command_.workingDirectory = command.workingDirectory;
+    command_.remote = command.remote;
     process_ = new ConsoleProcess(command, this, std::move(options.directory));
     const auto title = options.title.isEmpty() ? QFileInfo(command.program).fileName() : options.title;
     const auto task = BackgroundTasks::instance().start(process_, tr("Run %1").arg(title),
                                                         [process = process_] { process->stop(); });
     connect(process_, &ConsoleProcess::finished, this, [task] { BackgroundTasks::instance().finish(task); });
-    connect(process_, &ConsoleProcess::received, output_, &ConsoleOutput::appendBatch);
+    if (options.hidden.isEmpty()) {
+        connect(process_, &ConsoleProcess::received, output_, &ConsoleOutput::appendBatch);
+    } else {
+        connect(process_, &ConsoleProcess::received, output_, [this, hidden = options.hidden](QList<ConsoleSpan> spans, bool truncated) {
+            for (ConsoleSpan& span : spans) {
+                span.text = withoutValues(std::move(span.text), hidden);
+            }
+            output_->appendBatch(spans, truncated);
+        });
+    }
     connect(process_, &ConsoleProcess::finished, this, &RunConsole::onFinished);
     stopButton_->setEnabled(true);
     rerunButton_->setEnabled(true);
@@ -187,7 +200,7 @@ bool RunConsole::jumpToLocation(const QString& line) {
     if (!match.hasMatch()) {
         return false;
     }
-    QString path = match.captured(1);
+    QString path = localOutputPath(command_, match.captured(1));
     const int row = match.captured(2).toInt() - 1;
     const int column = match.lastCapturedIndex() >= 3 ? std::max(0, match.captured(3).toInt() - 1) : 0;
     if (openLocation_) {

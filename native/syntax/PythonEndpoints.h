@@ -31,13 +31,15 @@ struct EndpointScan {
     bool limited = false;
 };
 
-/// 只讀原始碼，不匯入專案。前綴只取同一檔案裡 Blueprint／APIRouter 的字串參數，Django 的 include() 不展開。
-/// Source only, never importing the project. Prefixes come only from string arguments of a Blueprint or
-/// APIRouter in the same file, and Django include() is not followed.
+/// 只讀原始碼，不匯入專案。這個版本只看一個檔案，掛載到別的檔案的前綴由 scanEndpoints 處理。
+/// Source only, never importing the project. This one sees a single file; scanEndpoints adds the prefixes of mounts elsewhere.
 QList<HttpEndpoint> pythonEndpoints(const QString& text, const QString& file);
 
-/// 在工作執行緒掃描專案；files 相對於 root，已開啟的檔案用 buffers 裡未存檔的內容。
-/// Scan a project on a worker. files are relative to root, and open files use the unsaved text in buffers.
+/// 在工作執行緒掃描專案；files 相對於 root，已開啟的檔案用 buffers 裡未存檔的內容。跟隨 Django 的 include()、
+/// include_router、register_blueprint 與 mount；讀不出來的前綴顯示成 …，掛載多次的路由每個網址各一項。
+/// Scan a project on a worker. files are relative to root, and open files use the unsaved text in buffers. It follows Django's
+/// include(), include_router, register_blueprint and mount. A prefix that cannot be read shows as …, and a route that is mounted
+/// several times has one entry for each URL.
 EndpointScan scanEndpoints(const QString& root, const QStringList& files, const QHash<QString, QString>& buffers,
                            const std::atomic_bool& cancel);
 

@@ -2,6 +2,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QMap>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -81,6 +82,13 @@ public:
     /// 設定選項；空的選項表示一般中斷點 / Set the options; empty options mean a plain breakpoint.
     void setOptions(const QString& path, int line, const BreakpointOptions& options);
 
+    /// 函式中斷點：進入叫這個名字的函式時停下來，不必知道它在哪個檔案。以函式名稱為鍵，記錄訊息不適用。
+    /// Function breakpoints stop on entry to any function with this name, wherever it is defined. Keyed by the
+    /// function's name; the log message does not apply.
+    QMap<QString, BreakpointOptions> functions() const { return functions_; }
+    void setFunction(const QString& name, const BreakpointOptions& options = {});
+    void removeFunction(const QString& name);
+
     /// 暫時停用所有中斷點（PyCharm 的 Mute Breakpoints）/ Disable every breakpoint for now (PyCharm's Mute Breakpoints).
     bool isMuted() const { return muted_; }
     void setMuted(bool muted);
@@ -90,12 +98,14 @@ public:
 
 signals:
     void changed(const QString& path);
+    void functionsChanged();
     void mutedChanged(bool muted);
 
 private:
     QHash<QString, QList<int>> lines_;
     QHash<QString, QString> originalPaths_;
     QHash<QString, QHash<int, BreakpointOptions>> options_;
+    QMap<QString, BreakpointOptions> functions_;
     bool muted_ = false;
 };
 

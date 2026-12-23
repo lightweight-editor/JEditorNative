@@ -9,6 +9,7 @@
 #include "ui/Icons.h"
 #include "ui/InlineDebugValuesController.h"
 #include "ui/MainWindow.h"
+#include "ui/RemoteInstall.h"
 #include "ui/UiMetrics.h"
 
 #include <QAction>
@@ -116,26 +117,11 @@ void offerRemoteDebugpy(QWidget* parent, const RemoteHost& host, const std::func
         parent, MainWindow::tr("Debug"),
         MainWindow::tr("Remote debugging needs the debugpy package for %1 on %2, which is not installed.\n\n"
                        "Install it there now with pip?")
-            .arg(host.python, host.address));
+            .arg(host.python, host.label()));
     if (answer != QMessageBox::Yes) {
         return;
     }
-    auto* watcher = new QFutureWatcher<RemoteResult>(parent);
-    BackgroundTasks::instance().watch(watcher, MainWindow::tr("Installing debugpy on %1…").arg(host.address),
-                                      [watcher] { watcher->cancel(); });
-    QObject::connect(watcher, &QFutureWatcherBase::finished, parent, [parent, watcher, retry] {
-        watcher->deleteLater();
-        if (watcher->isCanceled() || watcher->future().resultCount() == 0) {
-            return;
-        }
-        const QString error = watcher->result().error;
-        if (!error.isEmpty()) {
-            QMessageBox::warning(parent, MainWindow::tr("Debug"), error);
-            return;
-        }
-        retry();
-    });
-    watcher->setFuture(startRemoteRequest({host, RemoteRequest::Action::Install, {}}));
+    installRemotePackage(parent, MainWindow::tr("Debug"), host, QStringLiteral("debugpy"), retry);
 }
 
 }  // namespace
@@ -171,6 +157,15 @@ void MainWindow::createDebugActions(QMenu* runMenu) {
             debugSession_->runToLine(editor->filePath(), editor->textCursor().blockNumber());
         }
     });
+    QAction* jump = addAction(runMenu, tr("Jump to Cursor"), QKeySequence(), [this] {
+        if (CodeEditor* editor = currentEditor()) {
+            debugSession_->jumpToLine(editor->filePath(), editor->textCursor().blockNumber(), this, [this](bool ok, const QString& reason) {
+                if (!ok) {
+                    statusBar()->showMessage(tr("Cannot jump to this line: %1").arg(reason), kDebugMessageMs);
+                }
+            });
+        }
+    });
     // 在遠端主機（例如 Raspberry Pi）上除錯目前的檔案 / Debug the current file on a remote host such as a Raspberry Pi.
     QAction* remoteDebug = runMenu->addAction(tr("Debug on Remote Host…"));
     connect(remoteDebug, &QAction::triggered, this, [this, remoteDebug] {
@@ -197,7 +192,7 @@ void MainWindow::createDebugActions(QMenu* runMenu) {
     stopDebugAction_ = new QAction(tr("Stop"), this);
     stopDebugAction_->setToolTip(tr("Stop debugging (Ctrl+F2)"));
     connect(stopDebugAction_, &QAction::triggered, debugSession_, &DebugSession::stop);
-    pausedActions_ = {resume, stepOver, stepInto, stepOut, runToCursor, evaluate};
+    pausedActions_ = {resume, stepOver, stepInto, stepOut, runToCursor, jump, evaluate};
     resume->setIcon(icon(IconId::Resume, IconTone::Success));
     pauseAction_->setIcon(icon(IconId::Pause));
     stepOver->setIcon(icon(IconId::StepOver));
@@ -250,7 +245,7 @@ void MainWindow::debugCurrentFile() {
     // 遠端開發的專案在遠端主機上除錯 / A remote development project is debugged on its remote host.
     if (const std::optional<RemoteHost> host = node ? std::optional<RemoteHost>() : remoteProjectHost();
         host && !host->relativeFile(editor->filePath()).isEmpty()) {
-        startDebugging(remoteLaunch(*host, editor->filePath(), {}));
+        debugConfig(configForFile(editor->filePath()));
         return;
     }
     DebugLaunch launch;
@@ -274,17 +269,20 @@ void MainWindow::debugCurrentFile() {
     startDebugging(launch);
 }
 
-void MainWindow::startDebugging(const DebugLaunch& launch) {
+void MainWindow::startDebugging(DebugLaunch launch) {
     if (debugSession_->isActive()) {
         QMessageBox::information(this, tr("Debug"), tr("A debug session is already running. Stop it first (Ctrl+F2)."));
         return;
     }
+    const std::unique_ptr<QSettings> settings = openSettings();
+    launch.justMyCode = settings->value(settings_keys::kDebugJustMyCode, true).toBool();
+    launch.childProcesses = settings->value(settings_keys::kDebugChildProcesses, true).toBool();
     lastDebugLaunch_ = launch.isJavaScript() ? DebugLaunch{} : launch;
     debugPanel_->clearConsole();
     showBottomPanel(debugPanel_);
     const QString target = launch.adapter == DebugLaunch::Adapter::Chrome ? QStringLiteral("Chrome")
         : launch.module.isEmpty() ? QFileInfo(launch.program).fileName() : launch.module;
-    statusBar()->showMessage(launch.remote ? tr("Debugging %1 on %2").arg(target, launch.remote->address) : tr("Debugging %1").arg(target),
+    statusBar()->showMessage(launch.remote ? tr("Debugging %1 on %2").arg(target, launch.remote->label()) : tr("Debugging %1").arg(target),
                              kDebugMessageMs);
     debugSession_->start(launch);
 }

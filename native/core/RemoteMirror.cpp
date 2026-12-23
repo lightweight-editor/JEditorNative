@@ -1,5 +1,7 @@
 #include "core/RemoteMirror.h"
 
+#include "core/Deployment.h"
+
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
@@ -33,6 +35,11 @@ std::optional<QByteArray> localHash(const QString& path) {
     return hashOf(file.readAll());
 }
 
+QString localStamp(const QString& path) {
+    const QFileInfo info(path);
+    return deploymentStamp(info.size(), info.lastModified().toMSecsSinceEpoch());
+}
+
 // 鏡像裡不能有連結：寫入前逐層確認 / The mirror must hold no links: check each level before writing.
 bool plainPath(const QString& root, const QString& path) {
     QString current = root;
@@ -59,7 +66,11 @@ bool writeFile(const QString& path, const QByteArray& data) {
 QByteArray writeMirrorManifest(const MirrorManifest& manifest) {
     QJsonObject files;
     for (auto it = manifest.cbegin(); it != manifest.cend(); ++it) {
-        files.insert(it.key(), QJsonObject{{"remote", it->remoteStamp}, {"hash", QString::fromLatin1(it->hash)}});
+        QJsonObject record{{"remote", it->remoteStamp}, {"hash", QString::fromLatin1(it->hash)}};
+        if (!it->localStamp.isEmpty()) {
+            record.insert("local", it->localStamp);
+        }
+        files.insert(it.key(), record);
     }
     return QJsonDocument(QJsonObject{{"version", 1}, {"files", files}}).toJson(QJsonDocument::Compact);
 }
@@ -73,10 +84,24 @@ MirrorManifest readMirrorManifest(const QByteArray& json) {
     for (auto it = files.constBegin(); it != files.constEnd(); ++it) {
         if (remoteRelativePathAllowed(it.key())) {
             const QJsonObject record = it.value().toObject();
-            manifest.insert(it.key(), {record.value("remote").toString(), record.value("hash").toString().toLatin1()});
+            manifest.insert(it.key(), {record.value("remote").toString(), record.value("hash").toString().toLatin1(),
+                                       record.value("local").toString()});
         }
     }
     return manifest;
+}
+
+QString mirrorManifestPath(const QString& mirror) {
+    return QFileInfo(mirror).absolutePath() + QStringLiteral("/manifest.json");
+}
+
+MirrorManifest loadMirrorManifest(const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? readMirrorManifest(file.read(kMaxManifestBytes + 1)) : MirrorManifest();
+}
+
+bool mirrorFileUnchanged(const MirrorRecord& record, const QString& path, const QString& stamp) {
+    return record.localStamp == stamp || localHash(path) == record.hash;
 }
 
 QString mirrorStamp(const RemoteEntry& entry) {
@@ -131,7 +156,7 @@ void applyMirrorFile(const QString& root, const QString& path, const QByteArray&
     if (QFileInfo::exists(local)) {
         const auto current = localHash(local);
         if (current == incoming) {
-            manifest.insert(path, {stamp, incoming});
+            manifest.insert(path, {stamp, incoming, localStamp(local)});
             ++outcome.unchanged;
             return;
         }
@@ -145,7 +170,8 @@ void applyMirrorFile(const QString& root, const QString& path, const QByteArray&
         ++outcome.failed;
         return;
     }
-    manifest.insert(path, {stamp, incoming});
+    manifest.insert(path, {stamp, incoming, localStamp(local)});
+    outcome.downloaded.append(path);
     ++outcome.written;
 }
 
@@ -210,9 +236,7 @@ MirrorOutcome syncRemoteMirror(const RemoteHost& host, const QString& manifestPa
         outcome.error = tree.error;
         return outcome;
     }
-    QFile stored(manifestPath);
-    MirrorManifest manifest = stored.open(QIODevice::ReadOnly) ? readMirrorManifest(stored.read(kMaxManifestBytes + 1)) : MirrorManifest();
-    stored.close();
+    MirrorManifest manifest = loadMirrorManifest(manifestPath);
     const MirrorPlan plan = planMirror(tree.files, tree.truncated, manifest);
     MirrorJob job{host, cancel, progress, {}, {}};
     for (const RemoteEntry& entry : tree.files) {

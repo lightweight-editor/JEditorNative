@@ -9,6 +9,7 @@
 #include <QString>
 
 #include <atomic>
+#include <functional>
 
 namespace je {
 
@@ -41,7 +42,9 @@ enum class CoverageMark : unsigned char { None, Covered, Missing, Partial };
 
 /// 解析 `coverage json` 的輸出；相對路徑以 root 補成絕對路徑。
 /// Parse the output of `coverage json`; relative paths are made absolute against root.
-CoverageReport parseCoverageJson(const QByteArray& json, const QString& root);
+/// toLocal 把遠端執行的絕對路徑換成本機的 / toLocal turns the absolute paths of a remote run into local ones.
+CoverageReport parseCoverageJson(const QByteArray& json, const QString& root,
+                                 const std::function<QString(const QString&)>& toLocal = {});
 
 /// 某檔案每一行的標記（索引 0 是第 1 行）/ The mark of every line of a file (index 0 is line 1).
 QList<CoverageMark> coverageMarks(const FileCoverage& file, int lineCount);
@@ -83,7 +86,8 @@ struct CoverageSnapshot {
 };
 
 CoverageSnapshot readCoverageSnapshot(const QString& filePath, const QString& workingDirectory,
-                                      const QString& projectRoot, const std::atomic_bool& cancel);
+                                      const QString& projectRoot, const std::atomic_bool& cancel,
+                                      const std::function<QString(const QString&)>& toLocal = {});
 
 /// 把一般的執行指令改成在 coverage.py 底下執行（保留直譯器選項，加上分支覆蓋與資料檔）。
 /// Turn a run command into one that runs under coverage.py, keeping the interpreter options and

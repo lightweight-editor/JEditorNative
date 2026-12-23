@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/RemoteHost.h"
+#include "core/RunConfig.h"
 
 #include <QJsonObject>
 #include <QList>
@@ -18,6 +19,7 @@ namespace je {
 
 class BreakpointStore;
 class DapClient;
+struct DebugTarget;
 
 /// 要除錯的程式：腳本或模組（二選一）、參數、工作目錄與環境變數。
 /// What to debug: a script or a module (one of them), arguments, working directory and environment.
@@ -41,6 +43,15 @@ struct DebugLaunch {
     /// 在這台 SSH 或 Docker 主機上執行 program 的遠端副本並除錯（本機不需要 debugpy）。
     /// Run and debug the remote copy of program on this SSH or Docker host (no local debugpy needed).
     std::optional<RemoteHost> remote;
+    /// 遠端除錯一個執行設定時的完整指令（本機鏡像的路徑）；沒有時只除錯 program 這個檔案。
+    /// The whole command of a run configuration debugged remotely, with the local mirror's paths; without it only the
+    /// file program is debugged.
+    std::optional<RunCommand> remoteCommand;
+    /// 只停在自己的程式碼 / Stop only in the user's own code.
+    bool justMyCode = true;
+    /// 連程式啟動的 Python 子程序一起偵錯（遠端主機上不支援）。
+    /// Also debug the Python processes the program starts (not on a remote host).
+    bool childProcesses = true;
     bool isJavaScript() const { return adapter != Adapter::Python; }
     bool isAttach() const {
         return adapter == Adapter::Chrome || (adapter == Adapter::Python && (attachPort > 0 || remote.has_value()));
@@ -50,6 +61,8 @@ struct DebugLaunch {
 struct DebugThread {
     int id = 0;
     QString name;
+    /// 子程序的識別碼；程式本身是 0 / The child process's ID; 0 is the program itself.
+    qint64 process = 0;
 };
 
 /// 一層呼叫堆疊；行與欄從 0 起算 / One stack frame; line and column are 0-based.
@@ -104,6 +117,10 @@ public:
     void runToLine(const QString& path, int line);
     /// 忽略途中的中斷點跑到這一行（PyCharm 的 Force Run to Cursor）/ Run to this line ignoring breakpoints on the way.
     void forceRunToLine(const QString& path, int line);
+    /// 不執行中間的程式碼，直接把執行位置移到同一個函式的另一行（只有 Python）；不行時 handler 收到原因。
+    /// Move the execution point to another line of the same function without running the code between (Python
+    /// only). The handler receives the reason when that is not possible.
+    void jumpToLine(const QString& path, int line, QObject* context, EvaluateHandler handler);
 
     /// 目前這一行可以逐步進入的呼叫（Smart Step Into）/ The calls on the current line one can step into.
     struct StepTarget {
@@ -114,11 +131,13 @@ public:
     void requestStepInTargets(QObject* context, StepTargetsHandler handler);
     void stepIntoTarget(int targetId);
 
-    QList<DebugThread> threads() const { return threads_; }
+    /// 停下來的程序的執行緒 / The threads of every stopped process.
+    QList<DebugThread> threads() const;
     int currentThread() const { return currentThread_; }
+    qint64 currentProcess() const;
     QList<DebugFrame> frames() const { return frames_; }
     int currentFrame() const { return currentFrame_; }
-    void selectThread(int threadId);
+    void selectThread(int threadId, qint64 process = 0);
     void selectFrame(int index);
 
     void fetchVariables(int reference, QObject* context, VariablesHandler handler);
@@ -152,19 +171,35 @@ signals:
 
 private:
     void setState(State state);
-    bool startAdapter(const QStringList& command);
+    bool startAdapter(const QStringList& command, const QByteArray& input = {});
     void prepareNodeAdapter();
     void prepareRemoteAdapter();
     void failStart(const QString& message);
     void sendLaunch();
     QString adapterError(const QString& message) const;
     QJsonObject launchArguments() const;
-    void onEvent(const QString& name, const QJsonObject& body);
-    void onInitializedEvent();
-    void onStopped(const QJsonObject& body);
+    void onEvent(DebugTarget* target, const QString& name, const QJsonObject& body);
+    void onInitializedEvent(DebugTarget* target);
+    void onStopped(DebugTarget* target, const QJsonObject& body);
+    void onContinued(DebugTarget* target);
+    void onTerminated(DebugTarget* target);
     void onAdapterExited();
+    // 多個程序（DebugTargets.cpp）/ Several processes (DebugTargets.cpp)
+    DapClient* client() const;
+    DebugTarget* addTarget(qint64 process);
+    void removeChild(DebugTarget* target);
+    void attachChild(const QJsonObject& body);
+    /// 接上不偵錯的子程序再立刻放開，讓它自由執行 / Attach to a child that is not debugged and let go at once, so it runs freely.
+    void releaseChild(const QJsonObject& body);
+    void switchTo(DebugTarget* target);
+    void showNextStopped();
+    void broadcast(const QString& command, const QJsonObject& arguments);
+    QJsonObject breakpointArguments(const QString& path) const;
+    QJsonObject functionBreakpointArguments() const;
+    QJsonObject exceptionArguments() const;
     void sendBreakpoints(const QString& path);
-    void requestThreads();
+    void sendAllBreakpoints();
+    void requestThreads(DebugTarget* target);
     void requestStackTrace();
     void clearFrames();
     void requestScopes();
@@ -173,10 +208,16 @@ private:
     int frameId() const;
 
     BreakpointStore* breakpoints_;
-    DapClient* client_;
+    /// 第一個是程式本身，其餘是它的子程序 / The first is the program itself; the rest are its child processes.
+    QList<DebugTarget*> targets_;
+    /// 畫面上顯示、逐步執行所作用的程序 / The process on screen, which stepping applies to.
+    DebugTarget* current_ = nullptr;
+    /// 逐步執行遲遲沒停時，改顯示另一個已經停下來的程序。
+    /// Shows another stopped process when a step does not stop soon.
+    QTimer* nextStopTimer_ = nullptr;
+    bool programEnded_ = false;
     DebugLaunch launch_;
     State state_ = State::Idle;
-    bool initialized_ = false;
     bool launchFailed_ = false;
     bool stopping_ = false;
     /// 正在背景找 Node.js 並寫出轉接器檔案 / Node.js and the adapter file are being prepared on a worker.
@@ -184,7 +225,6 @@ private:
     quint64 startGeneration_ = 0;
     QTimer* drainLimit_ = nullptr;
     QTimer* drainTimer_ = nullptr;
-    QList<DebugThread> threads_;
     QList<DebugFrame> frames_;
     int currentThread_ = 0;
     int currentFrame_ = -1;
@@ -192,7 +232,6 @@ private:
     QString temporaryPath_;
     int temporaryLine_ = -1;
     bool forceRun_ = false;
-    bool stoppedAtBreakpoint_ = false;
     QStringList exceptionFilters_{QStringLiteral("uncaught")};
 };
 

@@ -3,6 +3,7 @@
 add_library(jeditor_core STATIC
     core/BreakpointStore.cpp
     core/DapClient.cpp
+    core/DebugBridge.cpp
     core/Database.cpp
     core/database.qrc
     core/FuzzyMatch.cpp
@@ -32,9 +33,16 @@ add_library(jeditor_core STATIC
     core/HttpMessage.cpp
     core/McpProtocol.cpp
     core/ClaudeChat.cpp
+    core/ClaudeModels.cpp
     core/OpenAiChat.cpp
     core/AssistantBackends.cpp
     core/WorkerPools.cpp
+    # 當機報告與未存檔內容的備份 / Crash reports and backups of unsaved text
+    core/CrashReport.cpp
+    core/SemanticTokens.cpp
+    core/WorkspaceDiagnostics.cpp
+    core/CrashRecovery.cpp
+    core/UpdateCheck.cpp
     core/MicroPython.cpp
     core/SharedText.cpp
     core/AgentTools.cpp
@@ -63,11 +71,15 @@ add_library(jeditor_core STATIC
     core/RemoteHost.cpp
     core/RemoteJobs.cpp
     core/RemoteMirror.cpp
+    # 遠端專案的執行、測試與覆蓋率 / Runs, tests and coverage of a remote project
+    core/RemoteRun.cpp
+    core/DevContainer.cpp
     core/DockerContainers.cpp
     core/WorkContexts.cpp
     core/Deployment.cpp
     core/Lessons.cpp
     core/IssueTasks.cpp
+    core/MergeRequests.cpp
     core/PullRequests.cpp
     core/remote.qrc
     core/ChangeLists.cpp
@@ -76,6 +88,7 @@ add_library(jeditor_core STATIC
     # Shelf：具名修補檔的存取與 git apply / The Shelf: named patches and git apply
     core/GitShelf.cpp
     core/GitWorker.cpp
+    core/GitWorktrees.cpp
     core/GitHistory.cpp
     core/GitGraph.cpp
     core/LocalHistory.cpp
@@ -172,7 +185,7 @@ add_library(jeditor_core STATIC
     core/VtScreen.cpp
 )
 target_include_directories(jeditor_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_definitions(jeditor_core PUBLIC JEDITOR_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(jeditor_core PUBLIC JEDITOR_VERSION="${JEDITOR_FULL_VERSION}")
 target_link_libraries(jeditor_core PUBLIC Qt6::Core Qt6::Concurrent)
 if(WIN32)
     # 共同編輯的 AES-GCM 用 Windows CNG / Shared editing's AES-GCM uses Windows CNG.
@@ -204,6 +217,7 @@ add_library(jeditor_syntax STATIC
     syntax/SyntaxTree.cpp
     syntax/PluginSyntax.cpp
     syntax/HighlightQuery.cpp
+    syntax/SemanticHighlighter.cpp
     syntax/TreeSitterHighlighter.cpp
     syntax/RuleHighlighter.cpp
     syntax/RuleHighlighting.cpp
@@ -225,6 +239,7 @@ add_library(jeditor_syntax STATIC
     syntax/SyntaxNavigation.cpp
     syntax/PythonRelations.cpp
     syntax/PythonEndpoints.cpp
+    syntax/PythonRouteFacts.cpp
     syntax/PythonDiagram.cpp
     syntax/SyntaxSelection.cpp
     # 結構化搜尋與取代的比對器 / The structural search and replace matcher
@@ -251,6 +266,7 @@ add_library(jeditor_ui STATIC
     ui/DebugPanel.cpp
     ui/DebugTypeSource.cpp
     ui/DebugSession.cpp
+    ui/DebugTargets.cpp
     ui/EditorLsp.cpp
     ui/EditorCompletion.cpp
     ui/EditorFormatting.cpp
@@ -291,6 +307,7 @@ add_library(jeditor_ui STATIC
     ui/GitIntegration.cpp
     # Git › Rebase… 與互動式變基視窗 / Git › Rebase… and the interactive rebase window
     ui/GitRebaseFlow.cpp
+    ui/GitWorktreeDialogs.cpp
     ui/InteractiveRebaseDialog.cpp
     # 主工具列的專案與 VCS 小工具、分支彈出選單 / The main toolbar's project and VCS widgets and the branch popup
     ui/MainToolbarWidgets.cpp
@@ -389,6 +406,10 @@ add_library(jeditor_ui STATIC
     ui/MainWindowContexts.cpp
     ui/MainWindowPullRequests.cpp
     ui/MainWindowNotifications.cpp
+    ui/RecoveryController.cpp
+    ui/SemanticColors.cpp
+    ui/UpdateChecker.cpp
+    ui/PullRequestsForge.cpp
     ui/PullRequestsPanel.cpp
     ui/MainWindowDeployment.cpp
     ui/DeploymentQueue.cpp
@@ -398,6 +419,9 @@ add_library(jeditor_ui STATIC
     ui/MainWindowMcp.cpp
     ui/MainWindowShare.cpp
     ui/MainWindowRemoteDev.cpp
+    ui/RemoteInstall.cpp
+    ui/DevContainerSession.cpp
+    ui/MainWindowDevContainer.cpp
     ui/MainWindowAgent.cpp
     ui/MainWindowLocalCompletion.cpp
     ui/MainWindowSettingsSync.cpp
@@ -430,6 +454,7 @@ add_library(jeditor_ui STATIC
     ui/EditorViewPage.cpp
     ui/InlayHintsController.cpp
     ui/InlineDebugValuesController.cpp
+    ui/InlineSuggestion.cpp
     ui/MainWindowView.cpp
     ui/MainWindowViewModes.cpp
     ui/RunGutter.cpp

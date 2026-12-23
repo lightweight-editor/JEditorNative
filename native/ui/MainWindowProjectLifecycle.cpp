@@ -14,6 +14,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/CoveragePanel.h"
 #include "ui/DebugSession.h"
+#include "ui/DevContainerSession.h"
 #include "ui/EditorSplit.h"
 #include "ui/FindBar.h"
 #include "ui/GitExtras.h"
@@ -24,6 +25,7 @@
 #include "ui/NewProjectDialog.h"
 #include "ui/NotificationCenter.h"
 #include "ui/PythonDiscovery.h"
+#include "ui/RemoteInstall.h"
 #include "core/BreakpointStore.h"
 #include "ui/EditingTools.h"
 #include "ui/NavigationActions.h"
@@ -264,6 +266,7 @@ void MainWindow::leaveProject() {
     // As PyCharm closes the project's frame: terminals (the Python Console included) belong to the project and
     // would otherwise stay in its folder with its virtual environment active.
     closeTerminals(terminal_);
+    devContainer_->close();
     // 關分頁會記下離開的位置，所以清瀏覽紀錄要放在後面 / Closing tabs records the place left, so the history is cleared after.
     history_ = NavigationHistory();
     // 關掉的分頁屬於這個專案，下一個專案不能重開它們 / Closed tabs belong to this project; the next one cannot reopen them.
@@ -388,11 +391,17 @@ void MainWindow::checkCoverage(const RunConfig& config, const RunCommand& comman
         } else if (exitCode == 0) {
             start();
         } else {
+            const QString python = command.remote ? command.remote->python + QStringLiteral("  ") + command.remote->destination()
+                                                  : QDir::toNativeSeparators(command.program);
             const auto answer = QMessageBox::question(
                 this, tr("Run with Coverage"),
-                tr("Coverage needs the coverage package, which is not installed for\n%1\n\nInstall it now?")
-                    .arg(QDir::toNativeSeparators(command.program)));
-            if (answer == QMessageBox::Yes && coverageRequests_.value(config.name) == request) {
+                tr("Coverage needs the coverage package, which is not installed for\n%1\n\nInstall it now?").arg(python));
+            if (answer != QMessageBox::Yes || coverageRequests_.value(config.name) != request) {
+                return;
+            }
+            if (command.remote) {
+                installRemotePackage(this, tr("Run with Coverage"), *command.remote, QStringLiteral("coverage"), start);
+            } else {
                 installPythonPackage(command.program, QStringLiteral("coverage"), start);
             }
         }
@@ -401,7 +410,11 @@ void MainWindow::checkCoverage(const RunConfig& config, const RunCommand& comman
 
 void MainWindow::startCoverageRun(const RunConfig& config, const RunCommand& command) {
     showBottomPanel(run_);
-    coveragePanel_->run(run_, config, command, projectRoot_);
+    std::function<void()> rerun;
+    if (command.remote) {
+        rerun = [this, config] { runWithCoverage(config); };
+    }
+    coveragePanel_->run(run_, config, command, projectRoot_, std::move(rerun));
 }
 
 void MainWindow::installPythonPackage(const QString& python, const QString& package, const std::function<void()>& done) {

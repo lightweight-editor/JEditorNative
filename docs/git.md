@@ -74,10 +74,32 @@ When a merge, rebase, cherry-pick or unstash stops on conflicts, the **Commit** 
 
 Files that Git does not know yet cannot be shelved; add them first.
 
-## GitHub pull requests
+## Several branches at once: worktrees
 
-These use the GitHub CLI. Sign in once with `gh auth login` in a terminal.
+A worktree is another folder of the same repository with another branch checked out, so you can fix a bug on one branch
+without putting away your work on the other.
 
-- **Git › GitHub › View Pull Requests** lists them. Read the description, checks and comments, double-click a file to see
-  its changes, and choose **Checkout** to try the branch.
-- **Git › GitHub › Create Pull Request…** creates one from the current branch and pushes the branch first when needed.
+1. Choose **Git › Worktrees…**, then **New Worktree…**.
+2. Pick an existing branch, or type a new name and choose what to create it from. The folder is suggested next to the project.
+3. The worktree opens as a project of its own when it is ready.
+
+**Remove…** deletes the folder and keeps the branch. It asks again when the folder has changes that are not committed.
+
+## Submodules
+
+**Git › Submodules…** lists the submodules and whether each is on the commit recorded in this project. **Update** checks out the
+recorded commit and clones what is missing; Git refuses when that would overwrite changes inside. **Open** opens the submodule
+as a project, where you can commit to it.
+
+- **Git › Get from Version Control…** clones submodules too. Updating a project does not update them: use **Update All** when the
+  recorded commits changed.
+- A submodule appears in the **Commit** window only when it moved to another commit. **Show Diff** lists the commits in between.
+
+## GitHub pull requests and GitLab merge requests
+
+These use the command-line tool of the service. Sign in once in a terminal: `gh auth login` for GitHub, `glab auth login` for
+GitLab. For your own GitLab server, add `--hostname` and its address. The editor chooses the tool from the project's remote.
+
+- **Git › GitHub and GitLab › View Pull Requests** lists them. Read the description, checks and comments, double-click a file to
+  see its changes, and choose **Checkout** to try the branch.
+- **Git › GitHub and GitLab › Create Pull Request…** creates one from the current branch and pushes the branch first when needed.

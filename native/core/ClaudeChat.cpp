@@ -1,5 +1,7 @@
 #include "core/ClaudeChat.h"
 
+#include "core/ClaudeModels.h"
+
 #include <QJsonDocument>
 
 namespace je {
@@ -14,28 +16,74 @@ QJsonObject parse(const QByteArray& json) {
     return QJsonDocument::fromJson(json).object();
 }
 
+QString blockType(const QJsonValue& block) {
+    return block.toObject().value("type").toString();
+}
+
+bool isThinking(const QString& type) {
+    return type == QLatin1String("thinking") || type == QLatin1String("redacted_thinking");
+}
+
 }  // namespace
 
-QByteArray claudeRequestBody(const QString& system, const QList<ChatTurn>& history, const QString& effort, int maxTokens,
-                             const QJsonArray& tools) {
+QByteArray claudeRequestBody(const ClaudeRequest& request, const QList<ChatTurn>& history) {
     QJsonArray messages;
     for (const ChatTurn& turn : history) {
         messages.append(QJsonObject{{"role", turn.role}, {"content", turn.content}});
     }
-    // 拒答時由伺服器依類別改用適合的模型重跑，免得自己維護模型清單
-    // On a refusal the server reruns on a model chosen by category, so no model list is maintained here.
-    QJsonObject body{{"model", QLatin1String(kClaudeModel)},
-                           {"max_tokens", maxTokens},
-                           {"stream", true},
-                           {"system", system},
-                           {"cache_control", QJsonObject{{"type", "ephemeral"}}},
-                           {"output_config", QJsonObject{{"effort", effort}}},
-                           {"fallbacks", "default"},
-                           {"messages", messages}};
-    if (!tools.isEmpty()) {
-        body.insert("tools", tools);
+    QJsonObject body{{"model", request.model},
+                     {"max_tokens", request.maxTokens},
+                     {"stream", true},
+                     {"system", request.system},
+                     {"cache_control", QJsonObject{{"type", "ephemeral"}}},
+                     {"output_config", QJsonObject{{"effort", request.effort}}},
+                     {"messages", messages}};
+    if (claudeModelHasFallbacks(request.model)) {
+        // 拒答時由伺服器依類別改用適合的模型重跑，免得自己決定備援順序
+        // On a refusal the server reruns on a model chosen by category, so no fallback order is kept here.
+        body.insert("fallbacks", "default");
+    }
+    if (!request.tools.isEmpty()) {
+        body.insert("tools", request.tools);
     }
     return QJsonDocument(body).toJson(QJsonDocument::Compact);
+}
+
+QJsonArray replayableContent(const QJsonArray& content) {
+    qsizetype boundary = -1;
+    for (qsizetype i = 0; i < content.size(); ++i) {
+        if (blockType(content.at(i)) == QLatin1String("fallback")) {
+            boundary = i;
+        }
+    }
+    QJsonArray kept;
+    for (qsizetype i = 0; i < content.size(); ++i) {
+        const QString type = blockType(content.at(i));
+        // fallback 區塊要留在原位，伺服器靠它的位置檢查前後的思考 / The fallback block stays in place: the server uses its
+        // position to check the thinking around it.
+        if (i > boundary || type == QLatin1String("text") || type == QLatin1String("fallback")) {
+            kept.append(content.at(i));
+        }
+    }
+    return kept;
+}
+
+QList<ChatTurn> withoutThinking(const QList<ChatTurn>& history) {
+    QList<ChatTurn> turns;
+    for (const ChatTurn& turn : history) {
+        QJsonArray kept;
+        for (const QJsonValue& block : turn.content) {
+            if (!isThinking(blockType(block))) {
+                kept.append(block);
+            }
+        }
+        // 只有思考的回答拿掉後會變成空訊息，API 不收 / An answer of thinking alone would become an empty message, which
+        // the API refuses.
+        if (!kept.isEmpty()) {
+            turns.append({turn.role, kept});
+        }
+    }
+    return turns;
 }
 
 QStringList claudeCurlArguments(bool bearer) {

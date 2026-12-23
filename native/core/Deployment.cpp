@@ -33,7 +33,8 @@ QByteArray writeDeploymentRecord(const QHash<QString, QString>& record) {
 }
 
 DeploymentPlan planDeployment(const RemoteHost& host, const QStringList& relativeFiles,
-                              const QHash<QString, QString>& record, const std::atomic_bool& cancel) {
+                              const QHash<QString, QString>& record, const std::atomic_bool& cancel,
+                              const MirrorManifest& synced) {
     DeploymentPlan plan;
     const QDir project(host.project);
     for (const QString& file : relativeFiles) {
@@ -49,7 +50,13 @@ DeploymentPlan planDeployment(const RemoteHost& host, const QStringList& relativ
             continue;
         }
         const QString stamp = deploymentStamp(info.size(), info.lastModified().toMSecsSinceEpoch());
-        if (record.value(relative) == stamp) {
+        // 上傳過的檔案以上傳紀錄為準：之後改回同步時的內容，遠端仍是上傳的那一份。
+        // An uploaded file goes by the upload record: when it is changed back to its synchronised content, the remote
+        // still holds the uploaded one.
+        const auto uploaded = record.constFind(relative);
+        const auto mirrored = uploaded == record.cend() ? synced.constFind(relative) : synced.cend();
+        if (uploaded != record.cend() ? *uploaded == stamp
+                                      : mirrored != synced.cend() && mirrorFileUnchanged(*mirrored, info.filePath(), stamp)) {
             continue;
         }
         if (plan.files.size() >= kMaxDeploymentFiles) {
@@ -60,6 +67,15 @@ DeploymentPlan planDeployment(const RemoteHost& host, const QStringList& relativ
         plan.stamps.insert(relative, stamp);
     }
     return plan;
+}
+
+DeploymentPlan planRemoteRun(const RemoteHost& host, const QStringList& known, const QHash<QString, QString>& record,
+                             const std::atomic_bool& cancel) {
+    const MirrorManifest synced = loadMirrorManifest(mirrorManifestPath(host.project));
+    QSet<QString> files(known.cbegin(), known.cend());
+    files.unite(QSet<QString>(record.keyBegin(), record.keyEnd()));
+    files.unite(QSet<QString>(synced.keyBegin(), synced.keyEnd()));
+    return planDeployment(host, QStringList(files.cbegin(), files.cend()), record, cancel, synced);
 }
 
 }  // namespace je

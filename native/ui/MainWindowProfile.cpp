@@ -298,7 +298,7 @@ void MainWindow::measurePython(const RunConfig& config, int iterations) {
             installPythonPackage(python, package, done);
         };
         checkProfiler(this, fileIndex_, command, profiler, start, install);
-    });
+    }, RunPlace::ThisComputer);
 }
 
 }  // namespace je

@@ -55,6 +55,7 @@ EditorViewPage::EditorViewPage(EditorDecorations* decorations, QWidget* parent)
     minimap_ = addCheck(layout, tr("Show minimap"), options.minimap);
     auto* code = new QFormLayout(insight);
     codeVision_ = addCheck(code, tr("Code Vision: Python Usages"), options.codeVision);
+    semanticColors_ = addCheck(code, tr("Colour names by what they are (language server)"), options.semanticColors);
     inlay_ = addCheck(code, tr("Show inlay hints"), options.inlayHints);
     inlayTypes_ = addCheck(code, tr("Inlay hints: types"), options.inlayTypes);
     inlayParameters_ = addCheck(code, tr("Inlay hints: parameter names"), options.inlayParameters);
@@ -89,6 +90,7 @@ void EditorViewPage::apply() {
     options.stickyLines = sticky_->isChecked();
     options.stickyLineLimit = stickyLimit_->value();
     options.minimap = minimap_->isChecked();
+    options.semanticColors = semanticColors_->isChecked();
     options.inlayHints = inlay_->isChecked();
     options.inlayTypes = inlayTypes_->isChecked();
     options.inlayParameters = inlayParameters_->isChecked();

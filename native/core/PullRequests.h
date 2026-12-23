@@ -106,7 +106,8 @@ QStringList ghAuthStatusArguments();
 QStringList pullRequestListArguments(PullRequestState state, PullRequestScope scope);
 /// 輸出不是預期的 JSON 陣列就整份拒絕 / Anything but the expected JSON array is rejected as a whole.
 std::optional<QList<PullRequest>> parsePullRequests(const QByteArray& output);
-/// 篩選框：比對編號、標題、作者與分支，不分大小寫 / The filter box: number, title, author and branches, ignoring case.
+/// 篩選框：比對編號（#12 或 !12）、標題、作者與分支，不分大小寫
+/// The filter box: number (#12 or !12), title, author and branches, ignoring case.
 bool pullRequestMatches(const PullRequest& request, const QString& filter);
 
 QStringList pullRequestViewArguments(int number);

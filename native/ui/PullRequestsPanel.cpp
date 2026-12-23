@@ -2,7 +2,6 @@
 
 #include "core/GitWorker.h"
 #include "core/ProcessCleanup.h"
-#include "core/RemoteJobs.h"
 #include "core/Settings.h"
 #include "ui/DiffView.h"
 #include "ui/GitIntegration.h"
@@ -16,7 +15,6 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
-#include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -34,7 +32,6 @@
 #include <QTreeWidget>
 #include <QUrl>
 #include <QVBoxLayout>
-#include <QtConcurrentRun>
 
 #include <algorithm>
 #include <memory>
@@ -63,12 +60,15 @@ constexpr char kScopeKey[] = "pullRequests/scope";
 enum Tab { kDescriptionTab, kCommentsTab, kChecksTab, kFilesTab };
 enum Column { kTitleColumn, kAuthorColumn, kBranchColumn, kStateColumn, kReviewColumn, kUpdatedColumn };
 
-// 送給 gh 的環境：不詢問、不檢查更新、不上色，git 缺帳密時直接失敗 / The environment for gh: no prompts, no update
-// check, no colour, and git fails instead of asking for credentials.
-QProcessEnvironment ghEnvironment(QProcessEnvironment environment) {
+// 送給 gh 與 glab 的環境：不詢問、不檢查更新、不上色，git 缺帳密時直接失敗
+// The environment for gh and glab: no prompts, no update check, no colour, and git fails instead of asking for credentials.
+QProcessEnvironment clientEnvironment(QProcessEnvironment environment) {
     environment.insert(QStringLiteral("GH_PROMPT_DISABLED"), QStringLiteral("1"));
     environment.insert(QStringLiteral("GH_NO_UPDATE_NOTIFIER"), QStringLiteral("1"));
     environment.insert(QStringLiteral("GH_SPINNER_DISABLED"), QStringLiteral("1"));
+    environment.insert(QStringLiteral("NO_PROMPT"), QStringLiteral("true"));
+    environment.insert(QStringLiteral("GLAB_NO_PROMPT"), QStringLiteral("true"));
+    environment.insert(QStringLiteral("GLAB_CHECK_UPDATE"), QStringLiteral("false"));
     environment.insert(QStringLiteral("NO_COLOR"), QStringLiteral("1"));
     environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
     return environment;
@@ -116,7 +116,7 @@ void showMarkdown(QTextBrowser* view, const QString& markdown) {
     view->document()->setMarkdown(markdown, QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub) | QTextDocument::MarkdownNoHTML);
 }
 
-/// 一次 gh 執行收到的輸出 / What one gh run printed.
+/// 一次執行收到的輸出 / What one run printed.
 struct Capture {
     QByteArray output;
     QByteArray errors;
@@ -207,9 +207,9 @@ QString checksText(const QList<PullRequestCheck>& checks) {
         .arg(counts.passed).arg(counts.failed).arg(counts.pending).arg(counts.skipped);
 }
 
-QTreeWidgetItem* requestItem(QTreeWidget* list, const PullRequest& request) {
+QTreeWidgetItem* requestItem(QTreeWidget* list, const PullRequest& request, const QString& number) {
     const QString updated = request.updated.isValid() ? QLocale().toString(request.updated.toLocalTime(), QLocale::ShortFormat) : QString();
-    auto* item = new QTreeWidgetItem(list, {QStringLiteral("#%1 %2").arg(request.number).arg(request.title), request.author,
+    auto* item = new QTreeWidgetItem(list, {number + u' ' + request.title, request.author,
                                             request.headRef + QStringLiteral(" → ") + request.baseRef, stateText(request),
                                             reviewText(request.reviewDecision), updated});
     item->setData(kTitleColumn, kNumberRole, request.number);
@@ -264,8 +264,8 @@ PullRequestsPanel::PullRequestsPanel(GitRepository* repository, GitRepository::S
 }
 
 PullRequestsPanel::~PullRequestsPanel() {
-    // 還在跑的 gh 交給事件迴圈回收，介面執行緒不等它 / Running gh processes are reaped by the event loop; the UI
-    // thread never waits for them.
+    // 還在跑的程序交給事件迴圈回收，介面執行緒不等它 / Running processes are reaped by the event loop; the UI thread
+    // never waits for them.
     cancelAll();
 }
 
@@ -367,7 +367,7 @@ void PullRequestsPanel::run(Slot slot, const QStringList& arguments, qsizetype l
     process->setProgram(program_.first());
     process->setArguments(program_.mid(1) + arguments);
     process->setWorkingDirectory(root_);
-    process->setProcessEnvironment(ghEnvironment(QProcessEnvironment::systemEnvironment()));
+    process->setProcessEnvironment(clientEnvironment(QProcessEnvironment::systemEnvironment()));
     const auto captured = capture(process, this, limit, timeoutMs);
     const auto finish = [this, process, index, captured, done = std::move(done)](bool ok, const QString& reason) {
         process->disconnect(this);
@@ -393,43 +393,6 @@ void PullRequestsPanel::run(Slot slot, const QStringList& arguments, qsizetype l
     process->closeWriteChannel();
 }
 
-// gh 在工作執行緒上找：逐一檢查 PATH 的資料夾，略過專案內的同名程式 / gh is found on a worker thread: every PATH
-// folder is checked and a same-named program inside the project is skipped.
-void PullRequestsPanel::withProgram(std::function<void()> next) {
-    if (!program_.isEmpty()) {
-        next();
-        return;
-    }
-    pending_ = std::move(next);
-    if (resolving_) {
-        return;
-    }
-    resolving_ = true;
-    auto* watcher = new QFutureWatcher<QString>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, root = root_] {
-        watcher->deleteLater();
-        resolving_ = false;
-        if (root != root_) {
-            if (!root_.isEmpty() && pending_) {
-                withProgram(std::exchange(pending_, {}));
-            }
-            return;
-        }
-        if (watcher->result().isEmpty()) {
-            pending_ = {};
-            showStatus(tr("The GitHub CLI (gh) was not found on PATH. Install it and run gh auth login."));
-            return;
-        }
-        program_ = {watcher->result()};
-        if (auto next = std::exchange(pending_, {})) {
-            next();
-        }
-    });
-    watcher->setFuture(QtConcurrent::run([root = root_] {
-        return trustedClient(QStringLiteral("gh"), QProcessEnvironment::systemEnvironment(), root);
-    }));
-}
-
 void PullRequestsPanel::cancelAll() {
     for (auto& process : running_) {
         retireProcess(process, this);
@@ -445,6 +408,9 @@ void PullRequestsPanel::projectChanged() {
     root_ = repository_->root();
     signedIn_ = false;
     pending_ = {};
+    resolving_ = false;
+    ready_ = false;
+    others_.clear();
     if (!fixedCommand_) {
         program_.clear();
     }
@@ -467,7 +433,7 @@ void PullRequestsPanel::showStatus(const QString& text) {
 void PullRequestsPanel::refresh() {
     stale_ = false;
     if (!repository_->isValid() || root_.isEmpty()) {
-        showStatus(tr("Open a project in a Git repository with a GitHub remote to see its pull requests."));
+        showStatus(tr("Open a project in a Git repository with a GitHub or GitLab remote to see its pull requests."));
         return;
     }
     withProgram([this] {
@@ -479,45 +445,20 @@ void PullRequestsPanel::refresh() {
     });
 }
 
-void PullRequestsPanel::checkSignIn() {
-    showStatus(tr("Checking the GitHub CLI sign-in…"));
-    run(Slot::List, ghAuthStatusArguments(), kMaxPullRequestOutput, kListTimeoutMs, [this](bool ok, const QByteArray&, const QString&) {
-        if (!ok) {
-            showStatus(tr("The GitHub CLI is not signed in. Run gh auth login in a terminal, then refresh."));
-            return;
-        }
-        signedIn_ = true;
-        loadList();
-    });
-}
-
-void PullRequestsPanel::showFailure(const QString& error) {
-    switch (classifyGhFailure(error)) {
-    case GhFailure::NotSignedIn:
-        signedIn_ = false;
-        showStatus(tr("The GitHub CLI is not signed in. Run gh auth login in a terminal, then refresh."));
-        return;
-    case GhFailure::NoGitHubRemote:
-        showStatus(tr("This repository has no GitHub remote."));
-        return;
-    case GhFailure::Other: break;
-    }
-    showStatus(tr("Pull requests could not be listed: %1").arg(shortError(error)));
-}
-
 void PullRequestsPanel::loadList() {
-    showStatus(tr("Loading pull requests…"));
+    showStatus(pick(tr("Loading pull requests…"), tr("Loading merge requests…")));
     const auto state = static_cast<PullRequestState>(state_->currentIndex());
     const auto scope = static_cast<PullRequestScope>(scope_->currentIndex());
-    run(Slot::List, pullRequestListArguments(state, scope), kMaxPullRequestOutput, kListTimeoutMs,
+    run(Slot::List, forge_ == Forge::GitLab ? mergeRequestListArguments(state, scope) : pullRequestListArguments(state, scope),
+        kMaxPullRequestOutput, kListTimeoutMs,
         [this](bool ok, const QByteArray& output, const QString& error) {
         if (!ok) {
             showFailure(error);
             return;
         }
-        const auto requests = parsePullRequests(output);
+        const auto requests = forge_ == Forge::GitLab ? parseMergeRequests(output) : parsePullRequests(output);
         if (!requests) {
-            showStatus(tr("The GitHub CLI returned an unexpected answer."));
+            showStatus(pick(tr("The GitHub CLI returned an unexpected answer."), tr("The GitLab CLI returned an unexpected answer.")));
             return;
         }
         showList(*requests);
@@ -534,14 +475,16 @@ void PullRequestsPanel::showList(const QList<PullRequest>& requests) {
     list_->clear();
     QTreeWidgetItem* current = nullptr;
     for (const PullRequest& request : requests) {
-        QTreeWidgetItem* item = requestItem(list_, request);
+        QTreeWidgetItem* item = requestItem(list_, request, numberText(request.number));
         if (request.number == selected) {
             current = item;
         }
     }
     list_->setCurrentItem(current != nullptr ? current : list_->topLevelItem(0));
     applyFilter();
-    showStatus(requests.isEmpty() ? tr("No pull requests match.") : tr("%n pull request(s)", nullptr, static_cast<int>(requests.size())));
+    const int count = static_cast<int>(requests.size());
+    showStatus(count == 0 ? pick(tr("No pull requests match."), tr("No merge requests match."))
+                          : pick(tr("%n pull request(s)", nullptr, count), tr("%n merge request(s)", nullptr, count)));
     updateButtons();
     selectTimer_->start();
 }
@@ -574,6 +517,11 @@ void PullRequestsPanel::selectionChanged() {
     if (number == shown_.summary.number) {
         return;
     }
+    loadFiles(number);
+    if (forge_ == Forge::GitLab) {
+        loadMergeRequest(number);
+        return;
+    }
     run(Slot::Details, pullRequestViewArguments(number), kMaxPullRequestOutput, kListTimeoutMs,
         [this, number](bool ok, const QByteArray& output, const QString& error) {
         const auto details = ok ? parsePullRequestDetails(output) : std::nullopt;
@@ -581,18 +529,60 @@ void PullRequestsPanel::selectionChanged() {
             return;
         }
         if (!details) {
-            meta_->setText(tr("The details could not be loaded: %1").arg(shortError(error)));
+            showDetailsFailure(error);
             return;
         }
         showDetails(*details);
     });
-    loadFiles(number);
+}
+
+void PullRequestsPanel::showDetailsFailure(const QString& error) {
+    meta_->setText(tr("The details could not be loaded: %1").arg(shortError(error)));
+}
+
+// 留言與管線各要另一次請求，先顯示已經有的，其他的到了再補 / Comments and the pipeline each take another request: what is
+// here is shown first and the rest is added as it arrives.
+void PullRequestsPanel::loadMergeRequest(int number) {
+    run(Slot::Details, mergeRequestViewArguments(number), kMaxPullRequestOutput, kListTimeoutMs,
+        [this, number](bool ok, const QByteArray& output, const QString& error) {
+        const auto result = ok ? parseMergeRequestDetails(output) : std::nullopt;
+        if (number != selectedNumber()) {
+            return;
+        }
+        if (!result) {
+            showDetailsFailure(error);
+            return;
+        }
+        showDetails(result->details);
+        loadMergeRequestParts(number, result->pipeline);
+    });
+}
+
+void PullRequestsPanel::loadMergeRequestParts(int number, const PipelineRef& pipeline) {
+    run(Slot::Comments, mergeRequestNotesArguments(number), kMaxPullRequestOutput, kListTimeoutMs,
+        [this, number](bool ok, const QByteArray& output, const QString&) {
+        if (ok && number == shown_.summary.number) {
+            shown_.comments = parseMergeRequestNotes(output);
+            showComments(shown_.comments);
+        }
+    });
+    if (pipeline.id <= 0) {
+        return;
+    }
+    run(Slot::Checks, pipelineJobsArguments(pipeline), kMaxPullRequestOutput, kListTimeoutMs,
+        [this, number](bool ok, const QByteArray& output, const QString&) {
+        if (ok && number == shown_.summary.number) {
+            shown_.checks = parsePipelineJobs(output);
+            showChecks(shown_.checks);
+            showMeta();
+        }
+    });
 }
 
 void PullRequestsPanel::clearDetails() {
     shown_ = {};
     title_->clear();
-    meta_->setText(tr("Select a pull request to see its details."));
+    meta_->setText(pick(tr("Select a pull request to see its details."), tr("Select a merge request to see its details.")));
     showMarkdown(description_, {});
     showMarkdown(comments_, {});
     checks_->clear();
@@ -604,19 +594,25 @@ void PullRequestsPanel::clearDetails() {
 
 void PullRequestsPanel::showDetails(const PullRequestDetails& details) {
     shown_ = details;
-    const PullRequest& summary = details.summary;
-    title_->setText(QStringLiteral("#%1 %2").arg(summary.number).arg(summary.title));
-    QStringList facts{tr("%1 wants to merge %2 into %3").arg(summary.author, summary.headRef, summary.baseRef), stateText(summary)};
-    if (const QString review = reviewText(summary.reviewDecision); !review.isEmpty()) {
-        facts.append(review);
-    }
-    facts.append(QStringLiteral("+%1 −%2").arg(details.additions).arg(details.deletions));
-    facts.append(checksText(details.checks));
-    meta_->setText(facts.join(QStringLiteral(" · ")));
+    title_->setText(numberText(details.summary.number) + u' ' + details.summary.title);
+    showMeta();
     const QString body = details.body.trimmed();
     showMarkdown(description_, body.isEmpty() ? QStringLiteral("*%1*").arg(tr("No description provided.")) : body);
     showChecks(details.checks);
     showComments(details.comments);
+}
+
+void PullRequestsPanel::showMeta() {
+    const PullRequest& summary = shown_.summary;
+    QStringList facts{tr("%1 wants to merge %2 into %3").arg(summary.author, summary.headRef, summary.baseRef), stateText(summary)};
+    if (const QString review = reviewText(summary.reviewDecision); !review.isEmpty()) {
+        facts.append(review);
+    }
+    if (shown_.additions >= 0) {
+        facts.append(QStringLiteral("+%1 −%2").arg(shown_.additions).arg(shown_.deletions));
+    }
+    facts.append(checksText(shown_.checks));
+    meta_->setText(facts.join(QStringLiteral(" · ")));
 }
 
 void PullRequestsPanel::showChecks(const QList<PullRequestCheck>& checks) {
@@ -653,6 +649,10 @@ void PullRequestsPanel::showComments(const QList<PullRequestComment>& comments) 
 // 舊版 gh 沒有 --name-only：改從整份差異取出檔名 / Older gh has no --name-only; the names then come from the whole diff.
 void PullRequestsPanel::loadFiles(int number) {
     files_->clear();
+    if (forge_ == Forge::GitLab) {
+        loadFilesFromDiff(number);
+        return;
+    }
     run(Slot::Files, pullRequestFilesArguments(number), kMaxPullRequestOutput, kListTimeoutMs,
         [this, number](bool ok, const QByteArray& output, const QString&) {
         if (number != selectedNumber()) {
@@ -662,15 +662,19 @@ void PullRequestsPanel::loadFiles(int number) {
             showFiles(parseChangedFiles(output));
             return;
         }
-        fetchDiff(number, [this, number](const QString& diff) {
-            if (number == selectedNumber()) {
-                QStringList paths;
-                for (const FileDiff& file : splitUnifiedDiff(diff)) {
-                    paths.append(file.path);
-                }
-                showFiles(paths);
+        loadFilesFromDiff(number);
+    });
+}
+
+void PullRequestsPanel::loadFilesFromDiff(int number) {
+    fetchDiff(number, [this, number](const QString& diff) {
+        if (number == selectedNumber()) {
+            QStringList paths;
+            for (const FileDiff& file : splitUnifiedDiff(diff)) {
+                paths.append(file.path);
             }
-        });
+            showFiles(paths);
+        }
     });
 }
 
@@ -688,10 +692,11 @@ void PullRequestsPanel::fetchDiff(int number, std::function<void(const QString&)
         next(diffText_);
         return;
     }
-    run(Slot::Diff, pullRequestDiffArguments(number), kMaxPullRequestDiff, kDiffTimeoutMs,
+    run(Slot::Diff, forge_ == Forge::GitLab ? mergeRequestDiffArguments(number) : pullRequestDiffArguments(number), kMaxPullRequestDiff,
+        kDiffTimeoutMs,
         [this, number, next = std::move(next)](bool ok, const QByteArray& output, const QString& error) {
         if (!ok) {
-            emit message(tr("The diff of #%1 could not be loaded: %2").arg(number).arg(shortError(error)));
+            emit message(tr("The diff of %1 could not be loaded: %2").arg(numberText(number)).arg(shortError(error)));
             return;
         }
         diffNumber_ = number;
@@ -710,7 +715,7 @@ void PullRequestsPanel::showFileDiff(const QString& path, const QString& diff) {
         emit message(tr("The diff has no changes for %1").arg(path));
         return;
     }
-    const QString title = QStringLiteral("#%1 %2").arg(shown_.summary.number).arg(path);
+    const QString title = numberText(shown_.summary.number) + u' ' + path;
     const DiffSides sides = diffSides(found->text);
     if (!sides.hasHunks) {
         showDiffWindow(window(), title, found->text);
@@ -744,30 +749,31 @@ void PullRequestsPanel::checkout(int number) {
 }
 
 void PullRequestsPanel::startCheckout(int number) {
-    const QStringList arguments = program_.mid(1) + pullRequestCheckoutArguments(number);
-    emit repository_->log(QStringLiteral("$ gh %1").arg(pullRequestCheckoutArguments(number).join(u' ')));
-    emit message(tr("Checking out pull request #%1…").arg(number));
+    const QStringList command = forge_ == Forge::GitLab ? mergeRequestCheckoutArguments(number) : pullRequestCheckoutArguments(number);
+    const QStringList arguments = program_.mid(1) + command;
+    emit repository_->log(QStringLiteral("$ %1 %2").arg(pick(QStringLiteral("gh"), QStringLiteral("glab")), command.join(u' ')));
+    emit message(tr("Checking out %1…").arg(numberText(number)));
     auto result = std::make_shared<GitOutput>();
     repository_->runTask(GitRepository::Lane::Write, this, [program = program_.first(), arguments, result](const GitContext& context) {
-        GitContext gh = context;
-        gh.executable = program;
-        gh.environment = ghEnvironment(context.environment);
-        *result = runGitWorker(gh, arguments);
+        GitContext client = context;
+        client.executable = program;
+        client.environment = clientEnvironment(context.environment);
+        *result = runGitWorker(client, arguments);
     }, [this, number, result] {
         const QString text = (QString::fromUtf8(result->data) + result->error).trimmed();
         if (!text.isEmpty()) {
             emit repository_->log(text);
         }
         repository_->scheduleRefresh();
-        emit message(result->ok ? tr("Checked out pull request #%1").arg(number)
-                                : tr("Checkout of #%1 failed: %2").arg(number).arg(shortError(result->error)));
+        emit message(result->ok ? tr("Checked out %1").arg(numberText(number))
+                                : tr("Checkout of %1 failed: %2").arg(numberText(number), shortError(result->error)));
     });
 }
 
 void PullRequestsPanel::createPullRequest() {
     const QString branch = repository_->status().branch;
     if (!repository_->isValid() || branch.isEmpty()) {
-        emit message(tr("Check out a local branch of a Git project to create a pull request."));
+        emit message(tr("Check out a local branch of a Git project to create a pull or merge request."));
         return;
     }
     if (running_[static_cast<std::size_t>(Slot::Action)]) {
@@ -784,7 +790,7 @@ void PullRequestsPanel::createPullRequest() {
         context->subject = QString::fromUtf8(runGitWorker(git, {QStringLiteral("log"), QStringLiteral("-1"), QStringLiteral("--format=%s")}).data).trimmed();
     }, [this, context] {
         if (context->remotes.isEmpty()) {
-            emit message(tr("Add a GitHub remote before creating a pull request."));
+            emit message(tr("Add a GitHub or GitLab remote before creating a pull or merge request."));
             return;
         }
         withProgram([this, context] { askPullRequest(*context); });
@@ -794,7 +800,7 @@ void PullRequestsPanel::createPullRequest() {
 void PullRequestsPanel::askPullRequest(const CreateContext& context) {
     QDialog dialog(this);
     dialog.setObjectName(QStringLiteral("createPullRequestDialog"));
-    dialog.setWindowTitle(tr("Create Pull Request"));
+    dialog.setWindowTitle(pick(tr("Create Pull Request"), tr("Create Merge Request")));
     dialog.setMinimumWidth(scaled(kDialogDesignWidth));
     auto* form = new QFormLayout(&dialog);
     auto* base = new QComboBox(&dialog);
@@ -849,24 +855,28 @@ void PullRequestsPanel::submitPullRequest(const PullRequestDraft& draft, const Q
             if (ok) {
                 guard->submitPullRequest(draft, body, {});
             } else {
-                emit guard->message(tr("The push failed, so no pull request was created."));
+                emit guard->message(guard->pick(tr("The push failed, so no pull request was created."),
+                                                    tr("The push failed, so no merge request was created.")));
             }
         });
         return;
     }
-    const QStringList arguments = pullRequestCreateArguments(draft);
-    if (arguments.isEmpty()) {
+    const bool gitlab = forge_ == Forge::GitLab;
+    const QStringList arguments = gitlab ? mergeRequestCreateArguments() : pullRequestCreateArguments(draft);
+    const QByteArray input = gitlab ? mergeRequestCreateBody(draft, body) : body.toUtf8();
+    if (arguments.isEmpty() || (gitlab && input.isEmpty())) {
         return;
     }
-    emit message(tr("Creating pull request…"));
+    emit message(pick(tr("Creating pull request…"), tr("Creating merge request…")));
     run(Slot::Action, arguments, kMaxPullRequestOutput, kCreateTimeoutMs, [this](bool ok, const QByteArray& output, const QString& error) {
         if (!ok) {
-            emit message(tr("The pull request could not be created: %1").arg(shortError(error)));
+            emit message(pick(tr("The pull request could not be created: %1"), tr("The merge request could not be created: %1")).arg(shortError(error)));
             return;
         }
-        emit message(tr("Created pull request %1").arg(shortError(QString::fromUtf8(output))));
+        const QString url = forge_ == Forge::GitLab ? createdMergeRequestUrl(output) : shortError(QString::fromUtf8(output));
+        emit message(pick(tr("Created pull request %1"), tr("Created merge request %1")).arg(url));
         refresh();
-    }, body.toUtf8());
+    }, input);
 }
 
 }  // namespace je
