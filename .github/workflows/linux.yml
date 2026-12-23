@@ -109,7 +109,7 @@ jobs:
       - name: C++ tests
         env:
           QT_QPA_PLATFORM: offscreen
-        run: ctest --preset linux --timeout 600
+        run: ctest --preset linux --parallel 2 --timeout 600
 
       - name: Install the module
         run: cmake --install build-linux
