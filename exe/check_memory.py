@@ -32,7 +32,7 @@ SAMPLE_FUNCTIONS = 120
 # 各平台的上限（MiB）。Windows 量私有記憶體，Linux 與 macOS 量實體記憶體（含共用的 Qt 函式庫），所以數字不能互比。
 # The limits per platform in MiB. Windows measures private memory; Linux and macOS measure resident memory, shared Qt
 # libraries included, so the numbers do not compare with each other.
-BUDGETS = {"win32": 45, "linux": 260, "darwin": 320}
+BUDGETS = {"win32": 45, "linux": 125, "darwin": 205}
 
 _logger = logging.getLogger("check_memory")
 
