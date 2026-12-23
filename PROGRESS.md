@@ -108,4 +108,4 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   套件識別碼（目前用 `JE-Chen.JEditorNative`，送出後不能改）、實際安裝一次，再由擁有者送到 microsoft/winget-pkgs。
 
 - **#65** 〔未確認〕記憶體門檻的 Linux 與 macOS 數字（260、320 MiB）是估計值；CI 第一次執行後依報告的數字收緊（`exe/check_memory.py` 的 `BUDGETS`）。
-  Windows 開兩個檔案實測約 26 MiB，門檻是 45。
+  Windows 開兩個檔案實測：封裝版約 33 MiB，開發用執行檔約 25 MiB，門檻是 45。
