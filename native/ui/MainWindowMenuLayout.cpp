@@ -135,7 +135,7 @@ const QList<MenuGroup>& gitGroups() {
         {QT_TR_NOOP("&Tools"), QT_TR_NOOP("Python"),
          {QT_TR_NOOP("Execute Selection in Python Console"), QT_TR_NOOP("Show Python Bytecode"),
           QT_TR_NOOP("Sync Python Requirements…")}},
-        {QT_TR_NOOP("&Git"), QT_TR_NOOP("GitHub"), {QT_TR_NOOP("View Pull Requests"), QT_TR_NOOP("Create Pull Request…")}},
+        {QT_TR_NOOP("&Git"), QT_TR_NOOP("GitHub and GitLab"), {QT_TR_NOOP("View Pull Requests"), QT_TR_NOOP("Create Pull Request…")}},
         {QT_TR_NOOP("&Git"), QT_TR_NOOP("Uncommitted Changes"),
          {QT_TR_NOOP("Shelve Changes…"), QT_TR_NOOP("Show Shelf"), QT_TR_NOOP("Stash Changes…"),
           QT_TR_NOOP("Unstash Changes…")}},

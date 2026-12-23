@@ -1,4 +1,5 @@
 #include "core/GitRepository.h"
+#include "core/MergeRequests.h"
 #include "core/PullRequests.h"
 #include "core/Settings.h"
 #include "ui/PullRequestsPanel.h"
@@ -9,6 +10,8 @@
 #include <QDialog>
 #include <QDir>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -164,6 +167,52 @@ else:
     sys.exit(1)
 )py";
 
+// 替身 glab：REST 的 JSON 照 GitLab 文件的欄位；標準輸入（建立）寫進記錄檔。
+// A stand-in glab: REST answers with the fields GitLab documents; standard input (create) goes to a log file.
+const char* const kFakeGlab = R"py(
+import json, os, subprocess, sys
+args = sys.argv[1:]
+
+def mr(iid, title, author, source, draft=False, status='mergeable'):
+    return {'id': 100 + iid, 'iid': iid, 'title': title, 'author': {'username': author, 'name': 'x'}, 'source_branch': source,
+            'target_branch': 'main', 'draft': draft, 'detailed_merge_status': status, 'updated_at': '2026-12-01T10:00:00.000Z',
+            'web_url': 'https://gitlab.example.com/o/r/-/merge_requests/%d' % iid, 'state': 'opened'}
+
+if args[0] == 'api':
+    end = args[1]
+    base = 'projects/:fullpath/merge_requests'
+    if '--method' in args:
+        with open(os.environ['JE_FAKE_GH_LOG'], 'w', encoding='utf-8') as log:
+            log.write(sys.stdin.read())
+        print(json.dumps(mr(9, 'New', 'me', 'x')))
+    elif end.startswith(base + '?'):
+        items = [mr(7, 'Add parser', 'me', 'parser', status='not_approved'), mr(8, 'Draft: Fix docs', 'octo', 'docs', True)]
+        print(json.dumps(items[:1] if 'created_by_me' in end else items))
+    elif end == base + '/7':
+        details = mr(7, 'Add parser', 'me', 'parser', status='not_approved')
+        details.update({'description': 'Adds a **parser**.', 'head_pipeline': {'id': 55, 'project_id': 3, 'status': 'failed'}})
+        print(json.dumps(details))
+    elif end.startswith(base + '/7/notes?'):
+        print(json.dumps([
+            {'body': 'approved this merge request', 'author': {'username': 'hubot'}, 'created_at': '2026-12-03T10:00:00.000Z', 'system': True},
+            {'body': 'added 1 commit', 'author': {'username': 'me'}, 'created_at': '2026-12-02T11:00:00.000Z', 'system': True},
+            {'body': 'Looks good', 'author': {'username': 'octo'}, 'created_at': '2026-12-02T10:00:00.000Z', 'system': False}]))
+    elif end.startswith('projects/3/pipelines/55/jobs?'):
+        print(json.dumps([{'name': 'lint', 'stage': 'test', 'status': 'failed', 'web_url': 'https://gitlab.example.com/j/2'},
+                          {'name': 'build', 'stage': 'build', 'status': 'success', 'web_url': 'javascript:alert(1)'}]))
+    else:
+        sys.stderr.write('glab: 404 Not Found (HTTP 404)\n')
+        sys.exit(1)
+elif args[:2] == ['mr', 'diff'] and '--raw' in args:
+    sys.stdout.write('\n'.join(['diff --git a/src/app.py b/src/app.py', '--- a/src/app.py', '+++ b/src/app.py', '@@ -1,3 +1,3 @@',
+                                ' def value():', '-    return 1', '+    return 2', ' ', '']))
+elif args[:2] == ['mr', 'checkout']:
+    subprocess.run(['git', 'checkout', '-q', '-b', 'mr-' + args[2]], check=True)
+else:
+    sys.stderr.write('unknown command\n')
+    sys.exit(1)
+)py";
+
 bool runGit(const QString& directory, const QStringList& arguments) {
     QProcess process;
     process.setWorkingDirectory(directory);
@@ -255,6 +304,7 @@ private slots:
         QVERIFY(je::pullRequestMatches(request, "octo main"));
         QVERIFY(je::pullRequestMatches(request, "#1"));
         QVERIFY(je::pullRequestMatches(request, "#12"));
+        QVERIFY(je::pullRequestMatches(request, "!12"));
         QVERIFY(je::pullRequestMatches(request, "12"));
         QVERIFY(!je::pullRequestMatches(request, "#13"));
         QVERIFY(!je::pullRequestMatches(request, "parser lexer"));
@@ -358,6 +408,103 @@ private slots:
         QVERIFY(je::classifyGhFailure("error connecting to api.github.com") == je::GhFailure::Other);
     }
 
+    void theForgeComesFromTheRemoteHosts() {
+        const auto forge = [](const char* remotes) { return je::forgeOfRemotes(remotes); };
+        QVERIFY(forge("origin\tgit@github.com:o/r.git (fetch)\norigin\tgit@github.com:o/r.git (push)\n") == je::Forge::GitHub);
+        QVERIFY(forge("origin\thttps://gitlab.com/o/r.git (fetch)\n") == je::Forge::GitLab);
+        QVERIFY(forge("origin\tssh://git@gitlab.example.com:2222/o/r.git (fetch)\n") == je::Forge::GitLab);
+        // origin 優先；路徑裡的字不算主機 / origin comes first, and a word in the path is not the host.
+        QVERIFY(forge("backup\thttps://github.com/o/r (fetch)\norigin\tgit@gitlab.com:o/r.git (fetch)\n") == je::Forge::GitLab);
+        QVERIFY(forge("origin\tC:/work/r (fetch)\nupstream\thttps://github.com/o/r (fetch)\n") == je::Forge::GitHub);
+        QVERIFY(!forge("origin\thttps://git.example.com/mirror/github (fetch)\n"));
+        QVERIFY(!forge(""));
+    }
+
+    void mergeRequestsUseTheRestFields() {
+        const QStringList mine = je::mergeRequestListArguments(je::PullRequestState::Open, je::PullRequestScope::Mine);
+        QCOMPARE(mine, QStringList({"api", "projects/:fullpath/merge_requests?state=opened&scope=created_by_me&order_by=updated_at&sort=desc&per_page=100"}));
+        QVERIFY(je::mergeRequestListArguments(je::PullRequestState::All, je::PullRequestScope::ReviewRequested).at(1).contains("state=all&scope=reviews_for_me"));
+        QCOMPARE(je::pipelineJobsArguments({5, 0}).at(1), QString("projects/:fullpath/pipelines/5/jobs?per_page=100"));
+        const QByteArray merged = "[{\"iid\": 3, \"title\": \"T\", \"web_url\": \"http://gitlab.local/3\", \"state\": \"merged\", "
+                                  "\"detailed_merge_status\": \"not_approved\"}]";
+        const auto list = je::parseMergeRequests(merged);
+        QVERIFY(list);
+        QCOMPARE(list->first().state, QString("MERGED"));
+        QVERIFY(list->first().reviewDecision.isEmpty());
+        const QByteArray object = "{\"message\": \"404 Project Not Found\"}";
+        const QByteArray badLink = "[{\"iid\": 3, \"web_url\": \"file:///x\"}]";
+        QVERIFY(!je::parseMergeRequests(object));
+        QVERIFY(!je::parseMergeRequests(badLink));
+        QVERIFY(!je::parseMergeRequestDetails(object));
+        QVERIFY(je::parsePipelineJobs(object).isEmpty());
+        QVERIFY(je::parseMergeRequestNotes("not json").isEmpty());
+    }
+
+    void mergeRequestBodiesAndFailures() {
+        const QJsonObject body = QJsonDocument::fromJson(je::mergeRequestCreateBody({"main", "feature/x", " Fix\nit ", true}, "a \"b\"")).object();
+        QCOMPARE(body.value("title").toString(), QString("Draft: Fix it"));
+        QCOMPARE(body.value("source_branch").toString(), QString("feature/x"));
+        QCOMPARE(body.value("target_branch").toString(), QString("main"));
+        QCOMPARE(body.value("description").toString(), QString("a \"b\""));
+        QVERIFY(je::mergeRequestCreateBody({"-main", "x", "Title", false}, {}).isEmpty());
+        QVERIFY(je::mergeRequestCreateBody({"main", "x", " ", false}, {}).isEmpty());
+        QVERIFY(je::classifyGlabFailure("none of the git remotes configured for this repository point to a known GitLab host. "
+                                        "Please use `glab auth login` to authenticate")
+                == je::GhFailure::NoGitHubRemote);
+        QVERIFY(je::classifyGlabFailure("glab: 401 Unauthorized (HTTP 401)") == je::GhFailure::NotSignedIn);
+        QVERIFY(je::classifyGlabFailure("glab: 500 (HTTP 500)") == je::GhFailure::Other);
+    }
+
+    void gitLabMergeRequestsUseTheSamePanel() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !QFile::exists(python) || QStandardPaths::findExecutable("git").isEmpty()) {
+            QSKIP("needs git and a test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        QTemporaryDir project;
+        QTemporaryDir remote;
+        QTemporaryDir tools;
+        const QString root = project.path();
+        QVERIFY(runGit(root, {"init", "-q", "-b", "feature"}));
+        QVERIFY(runGit(root, {"-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q",
+                              "--allow-empty", "-m", "first"}));
+        QVERIFY(runGit(remote.path(), {"init", "-q", "--bare"}));
+        QVERIFY(runGit(root, {"remote", "add", "origin", "git@gitlab.example.com:o/r.git"}));
+        QVERIFY(runGit(root, {"remote", "set-url", "--push", "origin", remote.path()}));
+        const QString script = tools.filePath("glab_fake.py");
+        writeFile(script, kFakeGlab);
+        const QString log = tools.filePath("create.json");
+        qputenv("JE_FAKE_GH_LOG", QFile::encodeName(log));
+        je::GitRepository repository;
+        repository.setProjectRoot(root);
+        QTRY_VERIFY_WITH_TIMEOUT(repository.isValid() && repository.status().branch == "feature", kTimeoutMs);
+        je::PullRequestsPanel panel(&repository, {}, {python, script});
+        QSignalSpy messages(&panel, &je::PullRequestsPanel::message);
+        panel.show();
+        auto* list = panel.findChild<QTreeWidget*>("pullRequestList");
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, kTimeoutMs);
+        QCOMPARE(list->headerItem()->text(0), QString("Merge Request"));
+        QCOMPARE(list->topLevelItem(0)->text(0), QString("!7 Add parser"));
+        QCOMPARE(list->topLevelItem(0)->text(4), QString("Review required"));
+        QCOMPARE(list->topLevelItem(1)->text(3), QString("Draft"));
+        QTRY_COMPARE_WITH_TIMEOUT(panel.findChild<QLabel*>("pullRequestHeading")->text(), QString("!7 Add parser"), kTimeoutMs);
+        auto* meta = panel.findChild<QLabel*>("pullRequestMeta");
+        QTRY_VERIFY_WITH_TIMEOUT(meta->text().contains("Checks: 1 passed, 1 failed, 0 pending, 0 skipped"), kTimeoutMs);
+        QVERIFY2(!meta->text().contains(QString::fromUtf8("−")), qPrintable(meta->text()));
+        auto* checks = panel.findChild<QTreeWidget*>("pullRequestChecks");
+        QCOMPARE(checks->topLevelItem(0)->text(0), QString("build / build"));
+        QVERIFY(checks->topLevelItem(0)->toolTip(0).isEmpty());
+        auto* comments = panel.findChild<QTextBrowser*>("pullRequestComments");
+        QTRY_VERIFY_WITH_TIMEOUT(comments->toPlainText().contains("Looks good"), kTimeoutMs);
+        QVERIFY(comments->toPlainText().contains(QString::fromUtf8("hubot · approved")) && !comments->toPlainText().contains("added 1 commit"));
+        auto* files = panel.findChild<QTreeWidget*>("pullRequestFiles");
+        QTRY_COMPARE_WITH_TIMEOUT(files->topLevelItemCount(), 1, kTimeoutMs);
+        checkFileDiff(panel, files);
+        QTRY_VERIFY(button(panel, "Checkout")->isEnabled());
+        button(panel, "Checkout")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(repository.status().branch, QString("mr-7"), kTimeoutMs);
+        createMergeRequest(panel, messages, log);
+    }
+
     // 只在測試自己建立的暫存倉庫裡動作；替身 gh 由 JEDITOR_TEST_PYTHON 執行
     // Only ever touches temporary repositories the test creates; the stand-in gh runs on JEDITOR_TEST_PYTHON.
     void panelListsShowsDetailsChecksOutAndCreates() {
@@ -450,6 +597,31 @@ private slots:
     }
 
 private:
+    void createMergeRequest(je::PullRequestsPanel& panel, QSignalSpy& messages, const QString& log) {
+        auto* timer = new QTimer(&panel);
+        connect(timer, &QTimer::timeout, &panel, [timer] {
+            auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!dialog || dialog->objectName() != "createPullRequestDialog") {
+                return;
+            }
+            timer->stop();
+            QCOMPARE(dialog->windowTitle(), QString("Create Merge Request"));
+            dialog->findChild<QComboBox*>("createBase")->setCurrentText("main");
+            dialog->findChild<QPlainTextEdit*>("createBody")->setPlainText("Line one\nLine two");
+            dialog->accept();
+        });
+        timer->start(20);
+        QTRY_VERIFY(button(panel, "Create Merge Request…")->isEnabled());
+        button(panel, "Create Merge Request…")->click();
+        const QString created = "Created merge request https://gitlab.example.com/o/r/-/merge_requests/9";
+        QTRY_VERIFY_WITH_TIMEOUT(!messages.isEmpty() && messages.last().at(0).toString() == created, kTimeoutMs);
+        QFile file(log);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QJsonObject sent = QJsonDocument::fromJson(file.readAll()).object();
+        QCOMPARE(sent.value("source_branch").toString(), QString("mr-7"));
+        QCOMPARE(sent.value("description").toString(), QString("Line one\nLine two"));
+    }
+
     // 雙擊檔案：並排顯示由差異區塊拼出的前後版本 / Double-clicking a file shows the before and after rebuilt from its hunks.
     void checkFileDiff(je::PullRequestsPanel& panel, QTreeWidget* files) {
         emit files->itemActivated(files->topLevelItem(0), 0);
@@ -468,7 +640,7 @@ private:
         QTRY_VERIFY(button(panel, "Checkout")->isEnabled());
         button(panel, "Checkout")->click();
         QTRY_COMPARE_WITH_TIMEOUT(repository.status().branch, QString("pr-7"), kTimeoutMs);
-        QTRY_VERIFY(!messages.isEmpty() && messages.last().at(0).toString() == "Checked out pull request #7");
+        QTRY_VERIFY(!messages.isEmpty() && messages.last().at(0).toString() == "Checked out #7");
 
         // 新分支沒有上游：先推送到 origin，再以標準輸入傳本文建立 / The new branch has no upstream: it is pushed to
         // origin first, then created with the body on standard input.

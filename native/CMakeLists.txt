@@ -76,6 +76,7 @@ add_library(jeditor_core STATIC
     core/Deployment.cpp
     core/Lessons.cpp
     core/IssueTasks.cpp
+    core/MergeRequests.cpp
     core/PullRequests.cpp
     core/remote.qrc
     core/ChangeLists.cpp
@@ -404,6 +405,7 @@ add_library(jeditor_ui STATIC
     ui/UpdateChecker.cpp
     ui/PullRequestsPanel.cpp
     ui/MainWindowDeployment.cpp
+    ui/PullRequestsForge.cpp
     ui/DeploymentQueue.cpp
     ui/LearnPanel.cpp
     ui/DatabaseDiagram.cpp
