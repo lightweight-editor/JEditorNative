@@ -188,6 +188,7 @@ namespace {
 constexpr qsizetype kMaxCompletions = 300;
 constexpr qsizetype kMaxCompletionField = 1024;
 constexpr qsizetype kMaxCompletionText = 16 * 1024;
+constexpr qsizetype kMaxAdditionalEdits = 64;
 
 bool validEditRange(const QJsonValue& value) {
     const auto range = value.toObject();
@@ -200,6 +201,15 @@ bool validEditRange(const QJsonValue& value) {
     return true;
 }
 
+// 名稱的來源：detail 緊接在名稱後面（ty 的 " (import x)"），description 是模組名稱（pyright）
+// Where a name comes from: detail follows the name (ty's " (import x)"), description is the module (pyright).
+QString completionOrigin(const QJsonObject& item) {
+    const auto details = item.value("labelDetails").toObject();
+    const QStringList parts{details.value("detail").toString().left(kMaxCompletionField).trimmed(),
+                            details.value("description").toString().left(kMaxCompletionField).trimmed()};
+    return parts.join(u' ').trimmed();
+}
+
 bool completionBefore(const CompletionEntry& left, const CompletionEntry& right) {
     return left.sortText == right.sortText ? left.sourceIndex < right.sourceIndex : left.sortText < right.sortText;
 }
@@ -209,6 +219,11 @@ bool readInsertion(const QJsonObject& item, CompletionEntry& entry) {
     if (entry.insertText.size() > kMaxCompletionText) {
         return false;
     }
+    auto additional = parseAdditionalEdits(item);
+    if (!additional) {
+        return false;
+    }
+    entry.additionalEdits = std::move(*additional);
     if (!item.contains("textEdit")) {
         return true;
     }
@@ -224,6 +239,24 @@ bool readInsertion(const QJsonObject& item, CompletionEntry& entry) {
 }
 
 }  // namespace
+
+std::optional<QList<LspTextEdit>> parseAdditionalEdits(const QJsonObject& item) {
+    const QJsonArray values = item.value("additionalTextEdits").toArray();
+    if (values.size() > kMaxAdditionalEdits) {
+        return std::nullopt;
+    }
+    QList<LspTextEdit> edits;
+    qsizetype length = 0;
+    for (const QJsonValue& value : values) {
+        const auto edit = value.toObject();
+        length += edit.value("newText").toString().size();
+        if (!edit.value("newText").isString() || !validEditRange(edit.value("range")) || length > kMaxCompletionText) {
+            return std::nullopt;
+        }
+        edits.append(parseTextEdit(edit));
+    }
+    return edits;
+}
 
 QList<CompletionEntry> parseCompletions(const QJsonValue& result, QStringView prefix, const std::atomic_bool* cancel) {
     const QJsonArray items = result.isArray() ? result.toArray() : result.toObject().value("items").toArray();
@@ -251,6 +284,10 @@ QList<CompletionEntry> parseCompletions(const QJsonValue& result, QStringView pr
         }
         entry.detail = item.value("detail").toString().left(kMaxCompletionField);
         entry.kind = item.value("kind").toInt();
+        entry.origin = completionOrigin(item);
+        if (entry.additionalEdits.isEmpty() && item.contains("data")) {
+            entry.unresolved = item;
+        }
         if (full) {
             std::pop_heap(entries.begin(), entries.end(), completionBefore);
             entries.removeLast();

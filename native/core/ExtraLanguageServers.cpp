@@ -114,10 +114,11 @@ QList<Diagnostic> mergeServerDiagnostics(const QHash<QString, QList<Diagnostic>>
 
 QList<CompletionEntry> mergeCompletions(const QList<QList<CompletionEntry>>& perServer) {
     QList<CompletionEntry> merged;
+    // 同名的類別可以從不同模組匯入，所以來源也算在內 / One name can be imported from several modules, so its origin counts.
     QSet<std::pair<QString, int>> seen;
     for (const QList<CompletionEntry>& entries : perServer) {
         for (const CompletionEntry& entry : entries) {
-            const std::pair<QString, int> key{entry.label, entry.kind};
+            const std::pair<QString, int> key{entry.label + u'\n' + entry.origin, entry.kind};
             if (!seen.contains(key)) {
                 seen.insert(key);
                 merged.append(entry);

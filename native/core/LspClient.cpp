@@ -140,6 +140,8 @@ QJsonObject LspClient::initializeParams() const {
         {"synchronization", QJsonObject{{"didSave", true}, {"dynamicRegistration", false}}},
         {"completion",
          QJsonObject{{"completionItem", QJsonObject{{"snippetSupport", false},
+                                                    {"labelDetailsSupport", true},
+                                                    {"resolveSupport", QJsonObject{{"properties", QJsonArray{"additionalTextEdits"}}}},
                                                     {"documentationFormat", QJsonArray{"plaintext", "markdown"}}}},
                      {"contextSupport", true}}},
         {"hover", QJsonObject{{"contentFormat", QJsonArray{"plaintext", "markdown"}}}},
@@ -296,6 +298,10 @@ QStringList LspClient::signatureTriggers() const {
     }
     triggers.removeDuplicates();
     return triggers;
+}
+
+bool LspClient::resolvesCompletions() const {
+    return capabilities_.value("completionProvider").toObject().value("resolveProvider").toBool();
 }
 
 QStringList LspClient::completionTriggers() const {

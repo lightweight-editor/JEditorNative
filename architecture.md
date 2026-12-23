@@ -65,6 +65,11 @@ Structure and usage highlights recompute on debounce timers; Git marks diff the 
 the HEAD version in memory. The mirror maintains a text revision distinct from Qt formatting
 revisions. A worker can reject a stale document without reacting to syntax colouring.
 
+**Completion imports.** `parseCompletions` keeps an item's `additionalTextEdits` and where the name comes from
+(`labelDetails`). `EditorCompletion` applies the name and its import as one edit block, back to front, so one undo
+removes both. A server that gives the edits only through `completionItem/resolve` is asked after the choice; the reply is
+applied only while the text revision is unchanged. An item whose edits are invalid or overlap the name is not applied in part.
+
 **Structure outline.** `OutlineRequest` (`ui/EditorOutline`) keeps only the latest request per panel.
 It takes the server's symbols, or walks a copy of the syntax tree on a worker. That worker also
 builds the parent/child table and a line-sorted index. The result is published only if the editor,

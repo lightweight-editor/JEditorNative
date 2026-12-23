@@ -1,3 +1,4 @@
+#include "core/ExtraLanguageServers.h"
 #include "core/LspTypes.h"
 
 #include <QDir>
@@ -122,6 +123,30 @@ private slots:
         QCOMPARE(entries.first().sourceIndex, 500);
         const std::atomic_bool cancel(true);
         QVERIFY(je::parseCompletions(items, u"CHme", &cancel).isEmpty());
+    }
+
+    void completionKeepsTheImportAndWhereTheNameComesFrom() {
+        const QJsonArray items = json(R"j([
+            {"label": "OrderedDict", "sortText": "0", "labelDetails": {"detail": " (import collections)"},
+             "additionalTextEdits": [{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}},
+                                      "newText": "from collections import OrderedDict\n"}]},
+            {"label": "OrderedDict", "sortText": "1", "labelDetails": {"description": "typing"}, "data": {"id": 7}},
+            {"label": "broken", "additionalTextEdits": [{"newText": "import x"}]}
+        ])j").toArray();
+        const auto entries = je::parseCompletions(items);
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries[0].origin, QString("(import collections)"));
+        QCOMPARE(entries[0].additionalEdits.size(), 1);
+        QCOMPARE(entries[0].additionalEdits.first().newText, QString("from collections import OrderedDict\n"));
+        QVERIFY(entries[0].unresolved.isEmpty());
+        QCOMPARE(entries[1].origin, QString("typing"));
+        QCOMPARE(entries[1].unresolved, items.at(1).toObject());
+        QCOMPARE(je::mergeCompletions({entries, entries}).size(), 2);
+        QJsonArray many;
+        for (int i = 0; i < 65; ++i) {
+            many.append(items.at(0).toObject().value("additionalTextEdits").toArray().first());
+        }
+        QVERIFY(!je::parseAdditionalEdits(QJsonObject{{"additionalTextEdits", many}}));
     }
 
     void completionRejectsInvalidOrOversizedEdits() {

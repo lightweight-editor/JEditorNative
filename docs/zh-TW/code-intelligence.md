@@ -34,6 +34,8 @@ pylsp 和 jedi-language-server 使用它們自己執行時的環境。
 | 這裡有什麼錯誤 | `Ctrl+F1` |
 | 目前在哪個類別和函式裡 | `Alt+Q` |
 
+還沒匯入的 Python 建議會在名稱旁邊顯示它的模組。選它時會一併加上 import；按一次 `Ctrl+Z` 兩者一起還原。
+
 **檢視 › 編輯器外觀** 另有兩個選項：**Code Vision：Python 使用次數** 在每個定義上方顯示使用次數；**語言注入** 為 Python 字串裡的 SQL、JSON
 和規則運算式上色。
 

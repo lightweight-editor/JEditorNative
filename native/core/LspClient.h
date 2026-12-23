@@ -65,6 +65,8 @@ public:
     SyncKind syncKind() const;
     /// 補全的觸發字元 / The characters that trigger completion.
     QStringList completionTriggers() const;
+    /// 補全項目可以用 completionItem/resolve 補齊 / Completion items can be completed with completionItem/resolve.
+    bool resolvesCompletions() const;
     /// 簽名說明的觸發與重新觸發字元 / The characters that trigger or re-trigger signature help.
     QStringList signatureTriggers() const;
 

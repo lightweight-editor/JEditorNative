@@ -90,7 +90,6 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 
 第一階段：先修的錯誤
 
-- **#49** 補全：選了自動匯入的項目卻不會加上 import。`parseCompletions` 沒有讀 `additionalTextEdits`（ty 1.5.0 實測有回傳）。
 - **#50** 偵錯 `multiprocessing` 程式會卡住：編輯器忽略 `debugpyAttach`，子程序一直等不到用戶端。先讓子程序照常執行，偵錯子程序見 #57。
 
 第二階段：發布品質
