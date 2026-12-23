@@ -1,6 +1,6 @@
 #pragma once
 
-#include "syntax/TreeSitterHighlighter.h"
+#include "syntax/SemanticHighlighter.h"
 
 #include <QJsonObject>
 #include <QList>
@@ -76,7 +76,7 @@ private:
 
 /// 工作執行緒產生文件的顏色索引，主執行緒按小批次套用最新版本。
 /// A worker computes styles for a snapshot. The GUI applies the latest revision in small batches.
-class RuleHighlighter : public QSyntaxHighlighter {
+class RuleHighlighter : public SemanticHighlighter {
     Q_OBJECT
 
 public:
@@ -84,10 +84,9 @@ public:
                     const TokenFormats& formats, SyntaxTree* pluginTree = nullptr);
     ~RuleHighlighter() override;
 
-    void setFormats(const TokenFormats& formats);
-
 protected:
     void highlightBlock(const QString& text) override;
+    void repaintAll() override;
 
 private:
     void edited();
@@ -96,7 +95,6 @@ private:
 
     struct State;
     std::unique_ptr<State> state_;
-    TokenFormats formats_;
 };
 
 }  // namespace je

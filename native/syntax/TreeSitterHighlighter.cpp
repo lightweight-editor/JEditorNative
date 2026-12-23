@@ -12,21 +12,18 @@ namespace je {
 
 TreeSitterHighlighter::TreeSitterHighlighter(QTextDocument* document, const SyntaxTree* tree,
                                              const HighlightQuery* query, const TokenFormats& formats)
-    : QSyntaxHighlighter(document), tree_(tree), query_(query), formats_(formats) {
+    : SemanticHighlighter(document, formats), tree_(tree), query_(query) {
     connect(tree_, &SyntaxTree::rangeInvalidated, this, &TreeSitterHighlighter::onRangeInvalidated);
-}
-
-void TreeSitterHighlighter::setFormats(const TokenFormats& formats) {
-    formats_ = formats;
-    rehighlight();
 }
 
 void TreeSitterHighlighter::highlightBlock(const QString& text) {
     const int start = currentBlock().position();
     const int end = start + static_cast<int>(text.size());
+    LineStyles styles(static_cast<std::size_t>(text.size()), TokenStyle::None);
     for (const HighlightSpan& span : query_->spans(tree_->tree(), tree_->text(), start, end)) {
-        setFormat(span.start - start, span.end - span.start, formats_[static_cast<std::size_t>(span.style)]);
+        std::fill(styles.begin() + (span.start - start), styles.begin() + (span.end - start), span.style);
     }
+    applyStyles(styles);
 }
 
 void TreeSitterHighlighter::onRangeInvalidated(int start, int end) {

@@ -69,6 +69,8 @@ nav_order: 19
 | `editor/stickyLineLimit` | 固定在最上面的行數 | `5` |
 | `editor/softWrapFiles` | 長行要自動換行的檔案 | `*.md; *.txt; *.rst; *.adoc` |
 | `editor/stripTrailingSpaces` | 儲存時哪些行要移除行尾空白 | `modified` |
+| `editor/semanticColors` | 依語言伺服器的判斷為名稱上色 | `true` |
+| `problems/wholeProject` | 列出沒有開啟的檔案的問題。Python 語言伺服器會把整個專案留在記憶體裡。 | `false` |
 | `editor/reformatOnSave` | 按 `Ctrl+S` 時格式化 | `false` |
 | `editor/autoSaveOnDeactivate` | 切換到其他程式時儲存 | `true` |
 | `editor/autoSaveIdleSeconds` | 閒置幾秒後也儲存；`0` 關閉 | `0` |

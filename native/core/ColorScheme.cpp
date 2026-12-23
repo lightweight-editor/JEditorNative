@@ -39,7 +39,7 @@ struct SchemeLiteral {
 // 顏色順序：背景、前景、目前行、選取、行號、目前行號、行號區背景、配對括號、搜尋結果、錯誤、警告、提示、
 // 中斷點、執行行、新增、修改、刪除、主控台背景。語法順序同 TokenStyle：None、Keyword、String、Escape、
 // Comment、Number、Function、FunctionBuiltin、Decorator、Constant、ConstantBuiltin、Type、Property、
-// Operator、VariableBuiltin、Variable、Punctuation。
+// Operator、VariableBuiltin、Variable、Punctuation、Parameter（省略時用前景色）。
 // PyCharm 的六組數值取自它內建的配色檔（解析 parent_scheme 之後）。
 // Colour order: background, foreground, current line, selection, line number, current line number,
 // gutter, matching bracket, search hit, error, warning, info, breakpoint, execution line, added,
@@ -87,19 +87,19 @@ const SchemeLiteral kBuiltins[] = {
       "66d9ef", "f92672", "3e4a6b", "a6e22e", "66d9ef", "75715e", "272822"},
      {{{nullptr, 0}, {"f92672", 0}, {"e6db74", 0}, {"ae81ff", 0}, {"75715e", 0}, {"ae81ff", 0}, {"a6e22e", 0},
        {"66d9ef", 0}, {"a6e22e", 0}, {"ae81ff", 0}, {"ae81ff", 0}, {"66d9ef", 2}, {"f8f8f2", 0}, {"f92672", 0},
-       {"fd971f", 2}, {nullptr, 0}, {"f8f8f2", 0}}}},
+       {"fd971f", 2}, {nullptr, 0}, {"f8f8f2", 0}, {"fd971f", 2}}}},
     {"github-dark", "GitHub Dark", true,
      {"0d1117", "e6edf3", "161b22", "264f78", "6e7681", "e6edf3", "0d1117", "2d333b", "4d4a1f", "ff7b72", "d29922",
       "58a6ff", "f85149", "1f3a5f", "3fb950", "58a6ff", "f85149", "0d1117"},
      {{{nullptr, 0}, {"ff7b72", 0}, {"a5d6ff", 0}, {"79c0ff", 0}, {"8b949e", 0}, {"79c0ff", 0}, {"d2a8ff", 0},
        {"79c0ff", 0}, {"d2a8ff", 0}, {"79c0ff", 0}, {"79c0ff", 0}, {"ffa657", 0}, {"79c0ff", 0}, {"ff7b72", 0},
-       {"ffa657", 0}, {nullptr, 0}, {nullptr, 0}}}},
+       {"ffa657", 0}, {nullptr, 0}, {nullptr, 0}, {"ffa657", 0}}}},
     {"github-light", "GitHub Light", false,
      {"ffffff", "1f2328", "f6f8fa", "cce2ff", "8c959f", "1f2328", "ffffff", "d8dee4", "fff8c5", "cf222e", "9a6700",
       "0969da", "cf222e", "ddf4ff", "4ac26b", "54aeff", "d1242f", "ffffff"},
      {{{nullptr, 0}, {"cf222e", 0}, {"0a3069", 0}, {"0550ae", 0}, {"6e7781", 0}, {"0550ae", 0}, {"8250df", 0},
        {"0550ae", 0}, {"8250df", 0}, {"0550ae", 0}, {"0550ae", 0}, {"953800", 0}, {"0550ae", 0}, {"cf222e", 0},
-       {"953800", 0}, {nullptr, 0}, {nullptr, 0}}}},
+       {"953800", 0}, {nullptr, 0}, {nullptr, 0}, {"953800", 0}}}},
     {"solarized-light", "Solarized Light", false,
      {"fdf6e3", "586e75", "eee8d5", "e4ddc8", "93a1a1", "586e75", "fdf6e3", "d9d2c2", "f2e3a0", "dc322f", "b58900",
       "268bd2", "dc322f", "dbe7c9", "859900", "268bd2", "dc322f", "fdf6e3"},
@@ -145,7 +145,7 @@ const QStringList& schemeTokenNames() {
     static const QStringList names = {
         "none",     "keyword",          "string", "escape",   "comment",          "number",   "function",
         "function.builtin", "decorator", "constant", "constant.builtin", "type", "property", "operator",
-        "variable.builtin", "variable", "punctuation",
+        "variable.builtin", "variable", "punctuation", "parameter",
     };
     return names;
 }
@@ -345,6 +345,7 @@ const std::array<QStringList, kTokenCount>& tokenSources() {
         {"PY.SELF_PARAMETER", "DEFAULT_PARAMETER"},
         {"DEFAULT_IDENTIFIER"},
         {"PY.COMMA", "DEFAULT_COMMA"},
+        {"PY.PARAMETER", "DEFAULT_PARAMETER"},
     };
     return sources;
 }

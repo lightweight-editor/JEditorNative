@@ -117,6 +117,14 @@ ProblemsPanel::ProblemsPanel(LspManager* manager, QWidget* parent)
     scope_->addItem(tr("Current File"), kScopeFile);
     scope_->addItem(tr("Inspection Results"), kScopeInspection);
     inspect_ = new QToolButton(this);
+    wholeProject_ = new QToolButton(this);
+    wholeProject_->setObjectName(QStringLiteral("checkWholeProject"));
+    wholeProject_->setCheckable(true);
+    wholeProject_->setChecked(LspManager::checksWholeProject());
+    wholeProject_->setText(tr("Check Whole Project"));
+    wholeProject_->setToolTip(tr("Also show problems in files that are not open. The Python language server then keeps the whole project in memory."));
+    showIconOnly(wholeProject_, IconId::Folder);
+    connect(wholeProject_, &QToolButton::toggled, manager_, &LspManager::setChecksWholeProject);
     notes_ = new QLabel(this);
     notes_->setTextFormat(Qt::PlainText);
     notes_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -126,6 +134,7 @@ ProblemsPanel::ProblemsPanel(LspManager* manager, QWidget* parent)
     bar->setSpacing(toolBarSpacing());
     bar->addWidget(scope_);
     bar->addWidget(inspect_);
+    bar->addWidget(wholeProject_);
     bar->addWidget(notes_, 1);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);

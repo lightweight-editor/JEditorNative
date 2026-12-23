@@ -37,6 +37,7 @@ enum class TokenStyle : std::uint8_t {
     VariableBuiltin,
     Variable,
     Punctuation,
+    Parameter,
     Count,
 };
 

@@ -37,6 +37,8 @@ add_library(jeditor_core STATIC
     core/WorkerPools.cpp
     # 當機報告與未存檔內容的備份 / Crash reports and backups of unsaved text
     core/CrashReport.cpp
+    core/SemanticTokens.cpp
+    core/WorkspaceDiagnostics.cpp
     core/CrashRecovery.cpp
     core/UpdateCheck.cpp
     core/MicroPython.cpp
@@ -208,6 +210,7 @@ add_library(jeditor_syntax STATIC
     syntax/SyntaxTree.cpp
     syntax/PluginSyntax.cpp
     syntax/HighlightQuery.cpp
+    syntax/SemanticHighlighter.cpp
     syntax/TreeSitterHighlighter.cpp
     syntax/RuleHighlighter.cpp
     syntax/RuleHighlighting.cpp
@@ -394,6 +397,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowPullRequests.cpp
     ui/MainWindowNotifications.cpp
     ui/RecoveryController.cpp
+    ui/SemanticColors.cpp
     ui/UpdateChecker.cpp
     ui/PullRequestsPanel.cpp
     ui/MainWindowDeployment.cpp

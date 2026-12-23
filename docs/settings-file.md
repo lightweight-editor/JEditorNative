@@ -72,6 +72,8 @@ Keys and passwords are never stored in this file.
 | `editor/stickyLineLimit` | How many enclosing lines stay at the top | `5` |
 | `editor/softWrapFiles` | Files whose long lines wrap | `*.md; *.txt; *.rst; *.adoc` |
 | `editor/stripTrailingSpaces` | Which lines lose trailing spaces on save | `modified` |
+| `editor/semanticColors` | Colour names by what the language server knows about them | `true` |
+| `problems/wholeProject` | List problems in files that are not open. The Python language server then keeps the whole project in memory. | `false` |
 | `editor/reformatOnSave` | Format on `Ctrl+S` | `false` |
 | `editor/autoSaveOnDeactivate` | Save when you switch to another program | `true` |
 | `editor/autoSaveIdleSeconds` | Also save after this many idle seconds; `0` is off | `0` |

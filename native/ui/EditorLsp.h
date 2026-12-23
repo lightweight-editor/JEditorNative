@@ -98,6 +98,8 @@ public:
     QJsonObject textDocumentId() const { return documentId(); }
     /// 伺服器是否已就緒且提供某功能 / Whether the server is ready and offers a feature.
     bool supports(const QString& provider) const;
+    /// 就緒的伺服器宣告的能力；還沒就緒時為空 / What the server declared once ready; empty before that.
+    QJsonObject serverCapabilities() const;
 
 signals:
     void sessionChanged();

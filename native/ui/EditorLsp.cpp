@@ -76,6 +76,10 @@ bool EditorLsp::supports(const QString& provider) const {
     return ready() && (provider.isEmpty() || client_->supports(provider));
 }
 
+QJsonObject EditorLsp::serverCapabilities() const {
+    return ready() ? client_->capabilities() : QJsonObject();
+}
+
 bool EditorLsp::sendRequest(const QString& method, const QJsonValue& params, const QString& provider,
                             std::function<void(const QJsonValue&)> handler) {
     if (!supports(provider)) {

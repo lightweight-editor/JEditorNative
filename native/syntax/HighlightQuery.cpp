@@ -49,7 +49,7 @@ struct OrderedSpan {
 }  // namespace
 
 TokenStyle styleForCapture(QStringView captureName) {
-    static const std::array<std::pair<QStringView, TokenStyle>, 22> table = {{
+    static const std::array<std::pair<QStringView, TokenStyle>, 23> table = {{
         {u"keyword", TokenStyle::Keyword},
         {u"string.escape", TokenStyle::Escape},
         {u"escape", TokenStyle::Escape},
@@ -70,6 +70,7 @@ TokenStyle styleForCapture(QStringView captureName) {
         {u"property", TokenStyle::Property},
         {u"operator", TokenStyle::Operator},
         {u"variable.builtin", TokenStyle::VariableBuiltin},
+        {u"variable.parameter", TokenStyle::Parameter},
         {u"variable", TokenStyle::Variable},
         {u"punctuation", TokenStyle::Punctuation},
     }};

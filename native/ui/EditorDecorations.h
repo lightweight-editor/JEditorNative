@@ -18,6 +18,7 @@ class CodeEditor;
 class EditorAssist;
 class EditorLsp;
 class InlayHintsController;
+class SemanticColors;
 class StickyLines;
 
 /// 一個編輯器的視覺輔助：右邊界與參考線、縮排參考線、方法分隔線、空白字元、行號、導覽列、固定行、
@@ -50,6 +51,7 @@ private:
     Breadcrumbs* breadcrumbs_;
     StickyLines* sticky_;
     InlayHintsController* inlay_ = nullptr;
+    SemanticColors* semantic_ = nullptr;
     RunGutter* runGutter_ = nullptr;
     QPointer<QWidget> minimap_;
     EditorAssist* assist_;

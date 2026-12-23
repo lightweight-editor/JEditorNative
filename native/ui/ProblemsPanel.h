@@ -51,6 +51,7 @@ private:
     QTreeWidget* tree_;
     QComboBox* scope_;
     QToolButton* inspect_;
+    QToolButton* wholeProject_;
     QLabel* notes_;
     quint64 generation_ = 0;
     QString currentFile_;

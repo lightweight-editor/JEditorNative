@@ -69,6 +69,12 @@ public:
     /// 重新啟動所有伺服器（也會重試之前找不到或當掉的）/ Restart every server, retrying failed ones.
     void restartAll();
 
+    /// 是否檢查整個專案，包含沒有開啟的檔案；預設關閉，因為伺服器要把整個專案留在記憶體裡。
+    /// Whether the whole project is checked, unopened files included. Off by default: the server keeps the whole project in
+    /// memory for it.
+    static bool checksWholeProject();
+    void setChecksWholeProject(bool enabled);
+
     QList<Diagnostic> diagnostics(const QString& path) const;
     /// 所有有診斷的檔案（原始路徑）/ Every file that has diagnostics, by its original path.
     QStringList diagnosedPaths() const;
@@ -95,6 +101,10 @@ private:
     LspClient* startClient(const QString& languageId, const QStringList& command, const QString& extraId);
     void onClientStopped(const QString& languageId, LspClient* client, const QString& extraId, bool crashed);
     void storeDiagnostics(const QString& path, const QJsonArray& array, const QString& serverKey);
+    void watchWholeProject(LspClient* client, const QString& serverKey);
+    /// 伺服器停了，它對沒開啟的檔案的結果就不再更新 / A stopped server no longer updates its results for unopened files.
+    void clearProjectDiagnostics(const QString& serverKey);
+    bool isOpenInEditor(const QString& path) const;
 
     ProjectLayout project_;
     QStringList remotePythonServer_;

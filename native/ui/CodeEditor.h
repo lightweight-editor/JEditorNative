@@ -17,7 +17,6 @@
 #include <vector>
 
 class QCompleter;
-class QSyntaxHighlighter;
 class QPainter;
 
 namespace je {
@@ -27,6 +26,7 @@ class DocumentMirror;
 class FoldingController;
 class LargeFileEditor;
 class MultiCursor;
+class SemanticHighlighter;
 class SyntaxTree;
 
 /// 程式碼編輯器：行號、縮排、括號配對、註解切換、診斷底線，以及 Tree-sitter 上色。
@@ -135,6 +135,9 @@ public:
     DocumentMirror* mirror() const { return mirror_; }
     /// 語法樹；這個語言沒有文法時為空 / The syntax tree, or null when the language has no grammar.
     SyntaxTree* syntaxTree() const { return syntaxTree_; }
+    /// 上色器；分割檢視、大檔案與沒有上色規則的語言為空 / The highlighter; null in a split view, a large file or a language
+    /// without highlighting.
+    SemanticHighlighter* highlighter() const { return highlighter_; }
     FoldingController* folding() const { return folding_; }
     MultiCursor* multiCursor() const { return multiCursor_; }
     /// 文件目前的文字（換行為 \n，不經 toPlainText 的轉換）/ The current text, unconverted.
@@ -288,7 +291,7 @@ private:
     QPointer<QWidget> bottomPanel_;
     QPointer<QWidget> rightPanel_;
     SyntaxTree* syntaxTree_ = nullptr;
-    QSyntaxHighlighter* highlighter_ = nullptr;
+    SemanticHighlighter* highlighter_ = nullptr;
     QPointer<QCompleter> completer_;
     QString filePath_;
     QString languageId_;

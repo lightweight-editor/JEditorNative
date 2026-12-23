@@ -7,6 +7,7 @@
 #include "ui/EditorAssist.h"
 #include "ui/InlayHintsController.h"
 #include "ui/Minimap.h"
+#include "ui/SemanticColors.h"
 #include "ui/StickyLines.h"
 #include "ui/Theme.h"
 
@@ -34,6 +35,10 @@ EditorDecor::EditorDecor(CodeEditor* editor, EditorLsp* lsp, const RunGutter::Ho
     if (lsp != nullptr) {
         inlay_ = new InlayHintsController(editor_, lsp);
         editor_->addViewportPainter([this](QPainter& painter, const QRect&) { inlay_->paint(painter); }, false);
+        // 分割檢視共用主要編輯器的上色 / A split view shares the primary editor's colouring.
+        if (!editor_->isSecondaryView()) {
+            semantic_ = new SemanticColors(editor_, lsp);
+        }
     }
     if (editor_->languageId() == "python") {
         runGutter_ = new RunGutter(editor_, hooks);
@@ -59,6 +64,9 @@ void EditorDecor::apply(const EditorViewOptions& options) {
     sticky_->setLimit(options.stickyLines ? options.stickyLineLimit : 0);
     if (inlay_ != nullptr) {
         inlay_->setOptions(options.inlayHints, options.inlayTypes, options.inlayParameters);
+    }
+    if (semantic_ != nullptr) {
+        semantic_->setEnabled(options.semanticColors);
     }
     if (runGutter_ != nullptr) {
         runGutter_->setEnabled(options.runGutter);

@@ -56,6 +56,8 @@ public:
     /// Send a request and return its id; handler is not called once context has been destroyed.
     int request(const QString& method, const QJsonValue& params, QObject* context, ResponseHandler handler);
     void notify(const QString& method, const QJsonValue& params);
+    /// 文件目前是否由編輯器開啟（didOpen 之後、didClose 之前）/ Whether an editor has the document open (between didOpen and didClose).
+    bool hasOpenDocument(const QString& path) const { return openDocuments_.contains(pathToUri(path)); }
     /// 取消請求；之後到達的回應會被忽略 / Cancel a request; a response arriving later is ignored.
     void cancelRequest(int id);
 
@@ -77,6 +79,9 @@ public:
 signals:
     void ready();
     void diagnosticsPublished(const QString& path, const QJsonArray& diagnostics);
+    void documentClosed(const QString& path);
+    /// 分段回傳的結果（$/progress）/ Part of a result (`$/progress`).
+    void partialResult(const QJsonValue& token, const QJsonValue& value);
     void logMessage(const QString& text);
     void stopped(bool crashed);
     /// 伺服器要求套用一組編輯（workspace/applyEdit），例如執行快速修正的指令之後。
@@ -104,6 +109,7 @@ private:
     QString rootPath_;
     QJsonArray workspaceFolders_;
     QSet<QString> folderSubscriptions_;
+    QSet<QString> openDocuments_;
     QString serverName_;
     int nextId_ = 1;
     bool ready_ = false;

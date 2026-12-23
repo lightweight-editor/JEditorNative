@@ -3,6 +3,7 @@
 #include "core/Interpreter.h"
 #include "core/LanguageServers.h"
 #include "core/LspClient.h"
+#include "core/WorkspaceDiagnostics.h"
 #include "core/PluginCommands.h"
 #include "core/PluginRegistry.h"
 #include "core/Settings.h"
@@ -26,6 +27,11 @@ namespace {
 QString extraKey(const QString& languageId, const QString& extraId) {
     return extraId.isEmpty() ? QString() : languageId + u'\n' + extraId;
 }
+
+constexpr char kWholeProjectKey[] = "problems/wholeProject";
+// 整個專案的結果另外存放：檔案開著時以伺服器推送的為準，關掉後才用這一份
+// Whole-project results are kept apart: while a file is open the pushed ones count, and these take over once it closes.
+constexpr char kProjectSuffix[] = "\n*";
 
 }  // namespace
 
@@ -89,6 +95,7 @@ void LspManager::setProject(const ProjectLayout& project) {
 
 void LspManager::restartPrimary(const QString& languageId) {
     if (LspClient* client = clients_.take(languageId)) {
+        clearProjectDiagnostics(QString());
         client->disconnect(this);
         client->stop();
         client->deleteLater();
@@ -207,7 +214,11 @@ LspClient* LspManager::startClient(const QString& languageId, const QStringList&
             reply(false);
         }
     });
-    connect(client, &LspClient::ready, this, [this] { emit statusChanged(statusText()); });
+    connect(client, &LspClient::ready, this, [this, client, serverKey = extraKey(languageId, extraId)] {
+        watchWholeProject(client, serverKey);
+        emit statusChanged(statusText());
+    });
+    connect(client, &LspClient::documentClosed, this, &LspManager::diagnosticsChanged);
     // 每個伺服器的診斷只被它自己的 publishDiagnostics 換掉 / Each server's diagnostics are replaced only by its own publishDiagnostics.
     connect(client, &LspClient::diagnosticsPublished, this,
             [this, serverKey = extraKey(languageId, extraId)](const QString& path, const QJsonArray& array) {
@@ -218,7 +229,7 @@ LspClient* LspManager::startClient(const QString& languageId, const QStringList&
     });
     if (languageId == QStringLiteral("python") && extraId.isEmpty()) {
         startedInterpreter_ = pythonInterpreter();
-        client->setConfiguration(pythonServerConfiguration(startedInterpreter_));
+        client->setConfiguration(pythonServerConfiguration(startedInterpreter_, checksWholeProject()));
     }
     if (!client->start(command, project_.root(), project_.workspaceFolders())) {
         delete client;
@@ -244,6 +255,7 @@ void LspManager::onClientStopped(const QString& languageId, LspClient* client, c
         extrasResolved_.remove(languageId);
     }
     client->deleteLater();
+    clearProjectDiagnostics(extraKey(languageId, extraId));
     if (crashed) {
         // 當掉的伺服器不自動重啟，免得一直循環；用「重新啟動語言伺服器」重試
         // A crashed server is not restarted automatically, to avoid a loop; Restart Language Servers retries.
@@ -374,7 +386,53 @@ void LspManager::restartExtraServers(const QStringList& folders) {
 }
 
 QList<Diagnostic> LspManager::diagnostics(const QString& path) const {
-    return mergeServerDiagnostics(diagnostics_.value(pathKey(path)));
+    QHash<QString, QList<Diagnostic>> byServer = diagnostics_.value(pathKey(path));
+    if (isOpenInEditor(path)) {
+        byServer.removeIf([](const auto& entry) { return entry.key().endsWith(QLatin1StringView(kProjectSuffix)); });
+    }
+    return mergeServerDiagnostics(byServer);
+}
+
+bool LspManager::isOpenInEditor(const QString& path) const {
+    return std::any_of(clients_.cbegin(), clients_.cend(), [&path](const LspClient* client) { return client->hasOpenDocument(path); });
+}
+
+bool LspManager::checksWholeProject() {
+    return openSettings()->value(QLatin1StringView(kWholeProjectKey), false).toBool();
+}
+
+void LspManager::setChecksWholeProject(bool enabled) {
+    if (enabled == checksWholeProject()) {
+        return;
+    }
+    openSettings()->setValue(QLatin1StringView(kWholeProjectKey), enabled);
+    restartAll();
+    if (enabled) {
+        // 還沒開過 Python 檔也要開始檢查 / Start checking even before a Python file was opened.
+        clientFor(QStringLiteral("python"));
+    }
+}
+
+void LspManager::watchWholeProject(LspClient* client, const QString& serverKey) {
+    if (!checksWholeProject() || !WorkspaceDiagnostics::supportedBy(*client)) {
+        return;
+    }
+    auto* watch = new WorkspaceDiagnostics(client, client);
+    connect(watch, &WorkspaceDiagnostics::reported, this, [this, key = serverKey + QLatin1StringView(kProjectSuffix)](const QString& path, const QJsonArray& items) {
+        storeDiagnostics(path, items, key);
+    });
+    watch->start();
+}
+
+void LspManager::clearProjectDiagnostics(const QString& serverKey) {
+    const QString key = serverKey + QLatin1StringView(kProjectSuffix);
+    const QStringList paths = diagnosticPaths_.values();
+    for (const QString& path : paths) {
+        const auto found = diagnostics_.constFind(pathKey(path));
+        if (found != diagnostics_.cend() && found->contains(key)) {
+            storeDiagnostics(path, {}, key);
+        }
+    }
 }
 
 QStringList LspManager::diagnosedPaths() const {

@@ -84,6 +84,17 @@ sets. `UpdateChecker` then asks the GitHub releases API through the system `curl
 posts a notification with the download page (`core/UpdateCheck` parses the answer and accepts only links to this
 repository). Builds without the number never look by themselves.
 
+**Semantic colours.** `SemanticHighlighter` is the base of both highlighters. A line is first styled from syntax, then
+`SemanticTokenMap` replaces the names that syntax has to guess (a parameter, a class, a constant). `SemanticColors` asks for
+`textDocument/semanticTokens` 300 ms after typing pauses, for the visible lines only above 5,000 lines, and drops an answer for
+an older text revision. The map moves with every `DocumentMirror::changed`, before Qt colours the edited lines, so names keep
+their colour until the next answer. Only lines whose tokens differ are coloured again, in batches.
+
+**Whole-project problems.** Check Whole Project in the Problems window (`problems/wholeProject`, off by default) sets the Python
+server's `diagnosticMode` to `workspace`. basedpyright then publishes every file. For a server with `workspaceDiagnostics`,
+such as ty, `core/WorkspaceDiagnostics` keeps one `workspace/diagnostic` request open and takes partial results as they come;
+the server answers only after a change. These results are stored apart from the published ones and ignored while a file is open.
+
 **Structure outline.** `OutlineRequest` (`ui/EditorOutline`) keeps only the latest request per panel.
 It takes the server's symbols, or walks a copy of the syntax tree on a worker. That worker also
 builds the parent/child table and a line-sorted index. The result is published only if the editor,

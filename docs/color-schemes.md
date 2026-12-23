@@ -52,7 +52,7 @@ otherwise the background decides.
 | Section | Names |
 | --- | --- |
 | `colors` | `editorBackground`, `editorForeground`, `currentLine`, `selection`, `lineNumber`, `lineNumberCurrent`, `gutterBackground`, `matchingBracket`, `searchHit`, `errorUnderline`, `warningUnderline`, `infoUnderline`, `breakpoint`, `executionLine`, `vcsAdded`, `vcsModified`, `vcsDeleted`, `consoleBackground` |
-| `tokens` | `keyword`, `string`, `escape`, `comment`, `number`, `function`, `function.builtin`, `decorator`, `constant`, `constant.builtin`, `type`, `property`, `operator`, `variable.builtin`, `variable`, `punctuation` |
+| `tokens` | `keyword`, `string`, `escape`, `comment`, `number`, `function`, `function.builtin`, `decorator`, `constant`, `constant.builtin`, `type`, `property`, `operator`, `variable.builtin`, `variable`, `punctuation`, `parameter` |
 
 A token is a colour, or an object with `foreground`, `background`, `bold` and `italic`.
 
