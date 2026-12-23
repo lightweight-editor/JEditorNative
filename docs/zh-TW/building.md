@@ -142,6 +142,17 @@ GitHub Actions 會建置並測試每次推送到 `main` 和 `dev` 的內容，�
 已經建置過。它也會檢查記憶體門檻。推送到 `main` 還會發布一個
 [版本](https://github.com/lightweight-editor/JEditorNative/releases)，附上所有系統的封裝檔。
 
+### 準備 winget 資訊清單
+
+發布的那次執行會留下 `winget-manifests` 成品，裡面是 winget 需要的三個檔案。要自己產生時，先下載該版本的 Windows 封裝檔，再執行：
+
+```powershell
+.venv\Scripts\python.exe exe\winget_manifest.py --version 0.1.0.53 --archive JEditorNative-v0.1.0.53-windows-x64.zip --output winget
+winget validate --manifest winget
+```
+
+這不會送出任何東西。要讓某個版本出現在 winget，請帶著這些檔案到 [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) 開 Pull Request。
+
 ## 參與開發
 
 | 資料夾 | 內容 |

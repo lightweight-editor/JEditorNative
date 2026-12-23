@@ -174,3 +174,13 @@ jobs:
           gh release create "$tag" "$windows" "JEditorNative-${tag}-linux-x64.tar.gz" \
             "JEditorNative-${tag}-linux-arm64.tar.gz" "$macos" --target "$GITHUB_SHA" \
             --title "JEditor Native ${tag}" --notes-file notes.md --generate-notes --latest
+          python3 exe/winget_manifest.py --version "${tag#v}" --archive "$windows" --output winget
+
+      # 只留在這次執行的成品裡；要不要送到 winget 由人決定
+      # Kept with this run only. Submitting them to winget is a person's decision.
+      - name: Upload the winget manifests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: winget-manifests
+          path: winget
+          retention-days: 90

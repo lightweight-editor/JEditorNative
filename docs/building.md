@@ -146,6 +146,19 @@ GitHub Actions builds and tests every push to `main` and `dev` and every pull re
 whose commits were already built. It checks the memory budget too. A push to `main` also publishes a
 [release](https://github.com/lightweight-editor/JEditorNative/releases) with the packages for all systems.
 
+### Prepare the winget manifests
+
+The release run leaves a `winget-manifests` artifact with the three files that winget needs. To make them yourself, download
+the Windows package of the release and run:
+
+```powershell
+.venv\Scripts\python.exe exe\winget_manifest.py --version 0.1.0.53 --archive JEditorNative-v0.1.0.53-windows-x64.zip --output winget
+winget validate --manifest winget
+```
+
+Nothing is submitted. To offer the version in winget, open a pull request with the files at
+[microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs).
+
 ## Contribute
 
 | Folder | Contents |
