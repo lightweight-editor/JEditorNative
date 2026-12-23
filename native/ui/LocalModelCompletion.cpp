@@ -81,9 +81,7 @@ void LocalModelCompletion::complete(CodeEditor* editor, const LocalModelConfig& 
             emit message(error.isEmpty() ? tr("The local model suggested nothing here.") : error);
             return;
         }
-        emit message(AiCompletion::insertSelected(editor, revision, position, code)
-                         ? tr("Completion inserted and selected. Type to replace it or undo to remove it.")
-                         : tr("The file changed while waiting, so the completion was discarded."));
+        emit message(AiCompletion::suggest(editor, revision, position, code));
     });
     emit message(tr("Asking the local model for a completion…"));
     process->start(program.first(), program.mid(1) + localCompletionCurlArguments(config));

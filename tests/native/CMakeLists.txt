@@ -293,6 +293,7 @@ set_tests_properties(test_debug_integration PROPERTIES
     TIMEOUT 180
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_debug_integration"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+jeditor_add_test(test_inline_suggestion jeditor_ui)
 jeditor_add_test(test_debug_processes jeditor_ui)
 set_tests_properties(test_debug_processes PROPERTIES
     TIMEOUT 180

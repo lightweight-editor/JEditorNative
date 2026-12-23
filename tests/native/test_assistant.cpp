@@ -7,6 +7,7 @@
 #include "ui/AiCompletion.h"
 #include "ui/AssistantPanel.h"
 #include "ui/CodeEditor.h"
+#include "ui/InlineSuggestion.h"
 #include "ui/MainWindow.h"
 
 #include <QApplication>
@@ -307,8 +308,11 @@ private slots:
         }
         QVERIFY(complete);
         // 第一次先學（檔案索引好之後），學完自動補 / The first use learns (once the file index is ready), then completes.
-        QTRY_VERIFY_WITH_TIMEOUT((complete->trigger(), editor->toPlainText().endsWith("getLogger(__name__)")), 15000);
-        QCOMPARE(editor->textCursor().selectedText(), QString("getLogger(__name__)"));
+        auto* suggestion = je::InlineSuggestion::of(editor);
+        QTRY_VERIFY_WITH_TIMEOUT((complete->trigger(), suggestion->text() == "getLogger(__name__)"), 15000);
+        QVERIFY(editor->toPlainText().endsWith("logging."));
+        suggestion->accept();
+        QVERIFY(editor->toPlainText().endsWith("logging.getLogger(__name__)"));
     }
 
     void localModelRequestsStayOnThisComputer() {
@@ -511,7 +515,7 @@ private slots:
         panel.setBackend("api");
     }
 
-    void completionIsInsertedSelectedOnlyWhenNothingMoved() {
+    void completionIsSuggestedOnlyWhenNothingMoved() {
         QCOMPARE(je::AiCompletion::cleanCompletion("```python\nreturn x\n```"), QString("return x"));
         QCOMPARE(je::AiCompletion::cleanCompletion("x + 1\n"), QString("x + 1"));
         const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
@@ -536,8 +540,11 @@ private slots:
         je::AiCompletion completion({python, "-c", fake});
         QSignalSpy messages(&completion, &je::AiCompletion::message);
         completion.complete(&editor);
-        QTRY_VERIFY_WITH_TIMEOUT(editor.toPlainText().endsWith("return sum(values)"), 15000);
-        QCOMPARE(editor.textCursor().selectedText(), QString("sum(values)"));
+        auto* suggestion = je::InlineSuggestion::of(&editor);
+        QTRY_COMPARE_WITH_TIMEOUT(suggestion->text(), QString("sum(values)"), 15000);
+        QVERIFY(editor.toPlainText().endsWith("return "));
+        QTest::keyClick(&editor, Qt::Key_Tab);
+        QVERIFY(editor.toPlainText().endsWith("return sum(values)"));
         completion.complete(&editor);
         editor.insertPlainText("x");
         QTRY_VERIFY_WITH_TIMEOUT(messages.last().first().toString().contains("discarded"), 15000);

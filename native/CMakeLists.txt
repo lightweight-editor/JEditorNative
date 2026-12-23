@@ -442,6 +442,7 @@ add_library(jeditor_ui STATIC
     ui/EditorViewPage.cpp
     ui/InlayHintsController.cpp
     ui/InlineDebugValuesController.cpp
+    ui/InlineSuggestion.cpp
     ui/MainWindowView.cpp
     ui/MainWindowViewModes.cpp
     ui/RunGutter.cpp

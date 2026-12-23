@@ -66,8 +66,8 @@ proposes changes.
 
 ## Line completion
 
-Three commands finish the current line. The suggestion is inserted and selected: press `End` to keep it, `Ctrl+Z` to remove
-it, or type over it.
+Three commands finish the current line. The suggestion appears in grey at the caret. Press `Tab` to accept it,
+`Ctrl+Right` to accept one word or `Esc` to dismiss it. If you type the same text, the rest stays.
 
 | Command | Keys | Uses |
 | --- | --- | --- |
