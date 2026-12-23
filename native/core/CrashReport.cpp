@@ -322,7 +322,8 @@ void registerHandlers(const QString& folder) {
     struct sigaction action {};
     action.sa_handler = &onSignal;
     action.sa_flags = SA_ONSTACK | static_cast<int>(SA_RESETHAND);
-    ::sigemptyset(&action.sa_mask);
+    // macOS 的 sigemptyset 是巨集，前面不能加 :: / On macOS sigemptyset is a macro, so it takes no :: in front.
+    sigemptyset(&action.sa_mask);
     for (const int signal : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT}) {
         ::sigaction(signal, &action, nullptr);
     }
