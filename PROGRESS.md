@@ -86,4 +86,31 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 
 ## 待辦
 
-目前沒有。
+依序進行；每項完成就刪掉並記到 `docs/updates/`。
+
+第一階段：先修的錯誤
+
+- **#49** 補全：選了自動匯入的項目卻不會加上 import。`parseCompletions` 沒有讀 `additionalTextEdits`（ty 1.5.0 實測有回傳）。
+- **#50** 偵錯 `multiprocessing` 程式會卡住：編輯器忽略 `debugpyAttach`，子程序一直等不到用戶端。先讓子程序照常執行，偵錯子程序見 #57。
+
+第二階段：發布品質
+
+- **#51** 當機後的復原：本機的當機紀錄與未存檔內容備份，下次啟動時詢問是否還原；不上傳任何東西。
+- **#52** 新版本通知：檢查 GitHub 的最新版本並通知，附下載連結，不自動安裝。
+- **#53** 〔決定〕Windows 簽章與 macOS 公證要付費申請。winget 資訊清單可以先做。
+- **#54** CI 執行效能腳本，記憶體超過門檻就失敗。
+- **#55** 縮短 CI：`dev` 有開著的 PR 時同一次推送建置兩遍；Windows 一次 42 到 54 分鐘。
+
+第三階段：日常 Python 功能
+
+- **#56** 語意上色（semantic tokens）與整個專案的即時問題清單（pull diagnostics）。
+- **#57** 偵錯器：子程序偵錯、可關閉的 Just My Code、函式中斷點、跳到游標行執行。
+- **#58** 灰字行內補全：建議以灰字顯示，`Tab` 接受。
+- **#59** Git worktree、submodule 與 GitLab Merge Request。
+- **#60** AI 助理的 Claude 模型可以選。
+
+第四階段：遠端與框架
+
+- **#61** 遠端專案的執行、測試與覆蓋率在遠端主機上跑。
+- **#62** Dev Container。
+- **#63** Endpoints 跟隨 Django `include()` 與掛載的 router。
