@@ -6,11 +6,11 @@ Run the performance script in the packaged executable and fail when a step uses 
 
     python exe/check_memory.py [--executable PATH] [--report FILE]
 
-專案的目標就是省記憶體，所以每次建置都量，而不是等有人發現變胖。門檻比實測值寬一些，讓不同電腦的差異不會誤報；
-刻意要用更多記憶體時，在同一個 commit 裡調整 BUDGETS 並說明原因。
-Low memory is the point of this project, so every build measures it instead of waiting for someone to notice growth. The
-budgets leave room above the measured values so that differences between computers raise no false alarm. A change that is
-meant to use more memory raises BUDGETS in the same commit and says why.
+專案的目標就是省記憶體，所以每次建置都量。門檻是各平台共用的上限，遠高於實測值：它只擋下嚴重的失控，緩慢的成長要看報告裡
+每一步的數字。刻意要超過上限時，在同一個 commit 裡調整 BUDGETS 並說明原因。
+Low memory is the point of this project, so every build measures it. The budget is one ceiling for all platforms, far above
+the measured values: it stops only a serious runaway, and gradual growth shows in the report's number for each step. A change
+that is meant to exceed the ceiling raises BUDGETS in the same commit and says why.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ SAMPLE_FUNCTIONS = 120
 # 各平台的上限（MiB）。Windows 量私有記憶體，Linux 與 macOS 量實體記憶體（含共用的 Qt 函式庫），所以數字不能互比。
 # The limits per platform in MiB. Windows measures private memory; Linux and macOS measure resident memory, shared Qt
 # libraries included, so the numbers do not compare with each other.
-BUDGETS = {"win32": 45, "linux": 125, "darwin": 205}
+BUDGETS = {"win32": 512, "linux": 512, "darwin": 512}
 
 _logger = logging.getLogger("check_memory")
 

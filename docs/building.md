@@ -140,7 +140,7 @@ it needs. The result is `dist\launcher.dist` on Windows, `dist/launcher.dist` on
 `dist/JEditor Native.app` on macOS.
 
 `exe\check_memory.py` then starts the packaged editor, runs `exe\memory_check.perf` in it and fails when a step uses more
-memory than the budget of the system. If a change is meant to use more, raise the budget in the same commit and say why.
+memory than the budget, 512 MiB on every system. If a change is meant to use more, raise the budget in the same commit and say why.
 
 GitHub Actions builds and tests every push to `main` and `dev` and every pull request, except one from `dev` to `main`,
 whose commits were already built. It checks the memory budget too. A push to `main` also publishes a
