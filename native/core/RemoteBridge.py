@@ -520,6 +520,7 @@ try:
 except ImportError:
     sys.stderr.write("No module named debugpy for " + sys.executable + "\n")
     raise SystemExit(3)
+debugpy.configure(subProcess=False)
 port = debugpy.listen(("127.0.0.1", 0))[1]
 os.write(ready, b"%d\n" % port)
 os.close(ready)

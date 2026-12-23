@@ -296,7 +296,12 @@ QJsonObject DebugSession::launchArguments() const {
                           {"justMyCode", true},
                           {"console", "internalConsole"},
                           {"redirectOutput", true},
-                          {"showReturnValue", true}};
+                          {"showReturnValue", true},
+                          // 預設值會讓每個 Python 子程序停住，等另一個偵錯用戶端連上才執行；這裡不接子程序，所以要關掉，
+                          // 否則用 multiprocessing 的程式永遠跑不完
+                          // By default every Python child process stops until a second debug client attaches. None
+                          // does here, so turn it off or a program using multiprocessing never finishes.
+                          {"subProcess", false}};
     if (!launch_.module.isEmpty()) {
         arguments.insert("module", launch_.module);
     } else {

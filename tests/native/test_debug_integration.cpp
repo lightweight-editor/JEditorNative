@@ -109,6 +109,25 @@ private slots:
         QVERIFY2(output.contains("import worked"), qPrintable(output));
     }
 
+    void childProcessesRunToTheEnd() {
+        QFile app(dir_.filePath("workers.py"));
+        QVERIFY(app.open(QIODevice::WriteOnly));
+        app.write("import multiprocessing\n\n\ndef work(queue):\n    queue.put('from the child')\n\n\n"
+                  "if __name__ == '__main__':\n"
+                  "    queue = multiprocessing.Queue()\n"
+                  "    child = multiprocessing.Process(target=work, args=(queue,))\n"
+                  "    child.start()\n    print('received', queue.get())\n    child.join()\n");
+        app.close();
+        je::BreakpointStore breakpoints;
+        je::DebugSession session(&breakpoints);
+        QSignalSpy finished(&session, &je::DebugSession::finished);
+        QString output;
+        connect(&session, &je::DebugSession::output, this, [&output](const QString& text, const QString&) { output += text; });
+        QVERIFY(session.start({python_, app.fileName(), {}, {}, dir_.path(), {}}));
+        QVERIFY2(waitUntil([&] { return !finished.isEmpty(); }), qPrintable(output + session.errorOutput()));
+        QVERIFY2(output.contains("received from the child"), qPrintable(output));
+    }
+
     void breakpointStepAndEvaluate() {
         je::BreakpointStore breakpoints;
         breakpoints.toggle(script_, kBreakpointLine);
