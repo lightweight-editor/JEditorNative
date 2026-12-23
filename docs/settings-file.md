@@ -38,8 +38,8 @@ Command lines are split into arguments by the usual quoting rules and never go t
 | `run/interpreter` | The Python for projects that have none of their own |
 | `terminal/shell` | The shell for new terminal tabs |
 | `vcs/gitExecutable` | The Git program; empty uses `PATH` |
-| `debug/justMyCode` | Stop and step only in your own code | `true` |
-| `debug/childProcesses` | Also debug the Python processes that a program starts | `true` |
+| `debug/justMyCode` | Stop and step only in your own code; `true` by default |
+| `debug/childProcesses` | Also debug the Python processes that a program starts; `true` by default |
 | `debug/nodeExecutable` | The Node.js for debugging JavaScript; empty uses `PATH` |
 | `python/packageManager` | `pip` or `uv`; empty chooses automatically |
 | `newProject/environmentTool` | `auto`, `venv`, `uv`, `virtualenv` or `conda` |
