@@ -30,6 +30,10 @@
 
 namespace {
 
+// 測試的等待迴圈每輪會睡一下，再加上 AddressSanitizer，幾萬行要上色半分鐘 / The tests' waiting loop sleeps between turns, and with
+// AddressSanitizer on top, tens of thousands of lines take half a minute to colour.
+constexpr int kColouringTimeoutMs = 90000;
+
 QString writeFile(const QTemporaryDir& dir, const QString& name, const QByteArray& bytes) {
     const QString path = dir.filePath(name);
     QFile file(path);
@@ -248,7 +252,7 @@ private slots:
         const auto coloured = [&editor](int line) {
             return !editor.document()->findBlockByNumber(line).layout()->formats().isEmpty();
         };
-        QVERIFY(QTest::qWaitFor([&coloured] { return coloured(0) && coloured(20997); }, 20000));
+        QVERIFY(QTest::qWaitFor([&coloured] { return coloured(0) && coloured(20997); }, kColouringTimeoutMs));
         editor.goTo({20997, 0});
         editor.textCursor().insertText("import os\n");
         QTRY_VERIFY(coloured(20997) && coloured(20998));
@@ -273,7 +277,7 @@ private slots:
             return count;
         };
         const auto done = [&] { return !editor.syntaxTree()->isParsing() && !highlighter->isColouring() && uncoloured() == 0; };
-        QTRY_VERIFY_WITH_TIMEOUT(done(), 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(done(), kColouringTimeoutMs);
         // 上色一批通知一次，不是一行一次 / One notification per batch of colours, not one per line.
         QVERIFY2(changes.size() < document->blockCount() / 10, qPrintable(QString::number(changes.size())));
         // 結尾先放好另一半，開頭的三引號才會讓整份都變成字串 / With its other half already at the end, the triple quote at the top
@@ -281,7 +285,7 @@ private slots:
         QTextCursor cursor(document);
         cursor.movePosition(QTextCursor::End);
         cursor.insertText("\"\"\"\n");
-        QTRY_VERIFY_WITH_TIMEOUT(done(), 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(done(), kColouringTimeoutMs);
         cursor.setPosition(0);
         cursor.insertText("\"\"\"\n");
         for (const QDeadlineTimer limit(20000); !highlighter->isColouring() && !limit.hasExpired();) {
@@ -290,7 +294,7 @@ private slots:
         QVERIFY(highlighter->isColouring());
         cursor.setPosition(document->findBlockByNumber(kFunctions).position());
         cursor.insertText("\"\"\"\nimport os\n");
-        QTRY_VERIFY_WITH_TIMEOUT(done(), 20000);
+        QTRY_VERIFY_WITH_TIMEOUT(done(), kColouringTimeoutMs);
     }
 
     void anOutsideChangeReachesTheSyntaxTreeAsOneEdit() {

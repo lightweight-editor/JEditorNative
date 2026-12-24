@@ -78,6 +78,9 @@ void TreeSitterHighlighter::textChanged(const DocumentChange& change) {
 }
 
 void TreeSitterHighlighter::highlightBlock(const QString& text) {
+    if (tree_->isParsing() && tree_->tree() == nullptr) {
+        return;  // 第一次剖析完會通知整份重新上色 / The end of the first parse asks for the whole document again.
+    }
     if (turnIsOver()) {
         wait(currentBlock().blockNumber());
         return;
