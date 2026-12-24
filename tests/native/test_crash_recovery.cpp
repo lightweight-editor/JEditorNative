@@ -59,6 +59,16 @@ int crash(const char* kind, const char* folder) {
     if (std::strcmp(kind, "abort") == 0) {
         std::abort();
     }
+#ifdef Q_OS_WIN
+    if (std::strcmp(kind, "heap") == 0) {
+        // 釋放兩次，系統的堆積檢查會以 0xc0000374 結束程式 / Freed twice: the system's heap check ends the program with 0xc0000374.
+        HANDLE heap = GetProcessHeap();
+        void* block = HeapAlloc(heap, 0, 64);
+        HeapFree(heap, 0, block);
+        HeapFree(heap, 0, block);
+        return 0;
+    }
+#endif
     volatile int* nowhere = nullptr;
     *nowhere = 1;
     return 0;
@@ -132,6 +142,9 @@ private slots:
         QTest::newRow("access violation") << "memory";
         QTest::newRow("abort") << "abort";
         QTest::newRow("qFatal") << "fatal";
+#ifdef Q_OS_WIN
+        QTest::newRow("heap corruption") << "heap";
+#endif
     }
 
     void crashesLeaveAReport() {
@@ -148,6 +161,7 @@ private slots:
         QVERIFY2(text.contains("Stack:"), text.constData());
         QVERIFY2(text.contains("test_crash_recovery"), text.constData());
         QCOMPARE(text.contains("the reason in words"), kind == "fatal");
+        QCOMPARE(text.contains("0xC0000374"), kind == "heap");
 #ifdef Q_OS_WIN
         const QFileInfo dump(reports.first().chopped(3) + "dmp");
         QVERIFY(dump.isFile() && dump.size() > 0);

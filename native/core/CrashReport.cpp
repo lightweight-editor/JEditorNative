@@ -76,6 +76,7 @@ void rememberFatalMessage(QtMsgType type, const QMessageLogContext& context, con
 constexpr size_t kPathChars = 1024;
 constexpr DWORD kWriterTimeoutMs = 15000;
 constexpr ULONG kStackGuaranteeBytes = 64 * 1024;
+constexpr DWORD kHeapCorruption = 0xC0000374;  // STATUS_HEAP_CORRUPTION
 
 std::array<wchar_t, kPathChars> crashFolder{};
 LPTOP_LEVEL_EXCEPTION_FILTER previousFilter = nullptr;
@@ -205,6 +206,18 @@ LONG WINAPI onUnhandledException(EXCEPTION_POINTERS* exception) {
     return previousFilter != nullptr ? previousFilter(exception) : EXCEPTION_CONTINUE_SEARCH;
 }
 
+// 堆積損毀由系統直接交給 Windows 錯誤報告，不經過未處理例外的過濾器，只有向量式處理函式看得到。它不能復原，所以在這裡
+// 就寫報告；其他例外照常往下傳，可能有人會處理
+// Windows hands heap corruption straight to its error reporting and skips the unhandled exception filter; only a vectored
+// handler sees it. It cannot be recovered from, so the report is written right here. Every other exception passes on, as
+// something further down may handle it.
+LONG CALLBACK onHeapCorruption(EXCEPTION_POINTERS* exception) {
+    if (exception->ExceptionRecord->ExceptionCode == kHeapCorruption) {
+        report(exception);
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
 // abort() 不經過未處理例外的過濾器 / abort() bypasses the unhandled exception filter.
 void onAbort(int) {
     report(nullptr);
@@ -218,6 +231,7 @@ void registerHandlers(const QString& folder) {
     ULONG guarantee = kStackGuaranteeBytes;
     SetThreadStackGuarantee(&guarantee);
     previousFilter = SetUnhandledExceptionFilter(&onUnhandledException);
+    AddVectoredExceptionHandler(1, &onHeapCorruption);
     std::signal(SIGABRT, &onAbort);
 }
 
