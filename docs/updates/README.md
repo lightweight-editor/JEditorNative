@@ -65,3 +65,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261224-10 | 2026-12-24 | 部署到沒有 Python 的主機：SFTP、FTP 與 FTPS | #remote #deployment |
 | U-20261225-01 | 2026-12-25 | CI 用 AddressSanitizer 跑全部 C++ 測試 | #ci #tests #stability |
 | U-20261225-02 | 2026-12-25 | 發布 v0.1.0.91 | #done #release |
+| U-20261225-03 | 2026-12-25 | 送出 winget 上架申請 | #release #winget |

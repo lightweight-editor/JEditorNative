@@ -103,5 +103,5 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 第三階段：發布品質
 
 - **#53** winget 上架。套件識別碼是 `JE-Chen.JEditorNative`，不付費申請 Windows 簽章與 macOS 公證（擁有者決定，2026-12-24）。
-  v0.1.0.85 的資訊清單已在 GitHub 的 Windows 機器上實際安裝、啟動、移除（`.github/workflows/winget.yml`）。剩下：由擁有者
-  確認後，把 v0.1.0.91 的 `winget-manifests`（已通過 `winget validate`）送到 microsoft/winget-pkgs。
+  v0.1.0.91 已送出（microsoft/winget-pkgs#516501，2026-12-25）。剩下：擁有者本人同意貢獻者授權條款（CLA），並依自動檢查與審核的
+  意見修正，直到合併。
