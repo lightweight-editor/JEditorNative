@@ -1,0 +1,66 @@
+# 用最新的正式版產生 winget 資訊清單，真的安裝、啟動、再移除一次。只在產生資訊清單的程式改變時執行；不會送出任何東西。
+# Make the winget manifests for the latest release, then really install, start and remove it. Runs only when the code that
+# makes the manifests changes, and submits nothing.
+name: winget
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - exe/winget_manifest.py
+      - .github/workflows/winget.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: winget-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Make the manifests of the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          $tag = gh release view --json tagName --jq .tagName
+          gh release download $tag --pattern '*-windows-x64.zip'
+          $archive = (Get-Item '*-windows-x64.zip').Name
+          python exe/winget_manifest.py --version $tag.TrimStart('v') --archive $archive --output winget
+          "TAG=$tag" >> $env:GITHUB_ENV
+
+      - name: Validate and install
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          winget --version
+          winget validate --manifest winget --disable-interactivity
+          winget settings --enable LocalManifestFiles
+          winget install --manifest winget --accept-package-agreements --accept-source-agreements --disable-interactivity
+
+      # 和使用者一樣從 PATH 找指令；PATH 是安裝時才加的，要重新讀 / Find the command on PATH as a user would. The installation
+      # has just added it, so PATH is read again.
+      - name: Start it by its command and remove it
+        env:
+          JEDITOR_EXIT_AFTER_MS: '3000'
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          $winget = (Get-Command winget).Source
+          $env:PATH = 'Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('PATH', $_) } | Join-String -Separator ';'
+          $command = (Get-Command JEditorNative).Source
+          "installed as $command"
+          $process = Start-Process $command -PassThru
+          if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'JEditorNative did not exit' }
+          if ($process.ExitCode -ne 0) { throw "JEditorNative exited with $($process.ExitCode)" }
+          & $winget uninstall --manifest winget --disable-interactivity
+          if (Test-Path $command) { throw "still there after removal: $command" }

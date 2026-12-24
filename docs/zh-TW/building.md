@@ -151,7 +151,9 @@ GitHub Actions 會建置並測試每次推送到 `main` 和 `dev` 的內容，�
 winget validate --manifest winget
 ```
 
-這不會送出任何東西。要讓某個版本出現在 winget，請帶著這些檔案到 [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) 開 Pull Request。
+產生資訊清單的程式改變時，`winget` 工作流程會用最新正式版的資訊清單實際安裝、啟動，再移除一次。這不會送出任何東西。要讓某個版本出現在
+winget，請帶著這些檔案到 [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) 開 Pull Request。套件識別碼是
+`JE-Chen.JEditorNative`，請不要更改，已安裝的使用者靠它取得更新。
 
 ## 參與開發
 

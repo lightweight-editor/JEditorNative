@@ -156,8 +156,10 @@ the Windows package of the release and run:
 winget validate --manifest winget
 ```
 
-Nothing is submitted. To offer the version in winget, open a pull request with the files at
-[microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs).
+When the code that makes them changes, the `winget` workflow installs the latest release from its manifests, starts it and
+removes it again. Nothing is submitted. To offer a version in winget, open a pull request with the files at
+[microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs). The package identifier is `JE-Chen.JEditorNative`; keep it,
+because installed copies find their updates by it.
 
 ## Contribute
 
