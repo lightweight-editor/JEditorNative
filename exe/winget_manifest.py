@@ -25,7 +25,7 @@ from zipfile import ZipFile
 IDENTIFIER = "JE-Chen.JEditorNative"
 REPOSITORY = "https://github.com/lightweight-editor/JEditorNative"
 EXECUTABLE = "JEditorNative.exe"
-MANIFEST_VERSION = "1.10.0"
+MANIFEST_VERSION = "1.28.0"
 LOCALE = "en-US"
 CHUNK_BYTES = 1024 * 1024
 
