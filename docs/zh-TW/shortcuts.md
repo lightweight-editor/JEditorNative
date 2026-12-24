@@ -121,4 +121,4 @@ nav_order: 15
 | ``Alt+` `` | Git 指令選單 |
 | `Ctrl+Alt+Z` | 還原游標處的變更 |
 
-[PyCharm 功能對照表](../pycharm-feature-map.md#default-keymap-action-by-action)（英文）逐一列出 PyCharm 的 398 個預設快捷鍵。
+[PyCharm 功能對照表](pycharm-feature-map.md#預設快捷鍵逐項對照)逐一列出 PyCharm 的 398 個預設快捷鍵。

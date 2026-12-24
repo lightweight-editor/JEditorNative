@@ -63,7 +63,7 @@ pylsp 和 jedi-language-server 使用它們自己執行時的環境。
 開啟 `requirements.txt` 或 `pyproject.toml` 時，編輯器會和已安裝的套件比對，並詢問是否安裝缺少的。
 **工具 › Python › 同步 Python 需求…** 則相反，把程式碼匯入的套件寫進需求檔。
 
-所有檢查列在 [Python 檢查](../pycharm-inspections.md)（英文）。
+所有檢查列在 [Python 檢查](pycharm-inspections.md)。
 
 ## 格式化
 

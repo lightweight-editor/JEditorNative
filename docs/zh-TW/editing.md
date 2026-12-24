@@ -40,7 +40,7 @@ nav_order: 5
 ## 範本
 
 **即時範本。** 輸入縮寫後按 `Tab`，或按 `Ctrl+J` 從清單選。用 `Tab` 在各欄位之間移動。要加入自己的範本，寫在
-[設定資料夾](settings-file.md#設定放在哪裡)的 `snippets.json`，格式見[外掛格式](../plugins.md#live-templates)（英文）。
+[設定資料夾](settings-file.md#設定放在哪裡)的 `snippets.json`，格式見[外掛格式](plugins.md#即時範本)。
 
 **環繞與解除。** **程式碼 › 環繞…**（`Ctrl+Alt+T`）把選取的內容放進 `if`、`try`、`for` 等結構；
 **程式碼 › 解除包裝/移除…**（`Ctrl+Shift+Delete`）則把它拿出來。

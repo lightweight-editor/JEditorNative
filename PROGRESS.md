@@ -117,7 +117,6 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   略過並說明。取到的值只放在記憶體，不寫進檔案。
 - **#80** 部署到沒有 Python 的主機：SFTP 用系統的 `sftp`，FTP／FTPS 用 `curl`，都以參數清單啟動。密碼每次詢問，不儲存。現在的上傳
   靠遠端的 Python，那條路徑保留。
-- **#81** 繁中指南補上只有英文的四頁：`plugins.md`、`color-schemes.md`、`pycharm-feature-map.md`、`pycharm-inspections.md`。
 
 第三階段：發布品質
 

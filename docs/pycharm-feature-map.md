@@ -109,13 +109,13 @@ work there, although no menu shows them.
 | Call Hierarchy (`CallHierarchy`) | Ctrl+Alt+H | ✓ Ctrl+Alt+H: Call Hierarchy |
 | Change Signature… (`ChangeSignature`) | Ctrl+F6 | ✓ Ctrl+F6: Change Signature… |
 | Type Migration… (`ChangeTypeSignature`) | Ctrl+Shift+F6 | ✓ Migrate explicit Python type annotations with a preview. |
-| Directory (`ChangesView.GroupBy.Directory`) | Ctrl+Alt+P | ✓ Ctrl+Alt+P: Introduce Parameter… |
-| Module (`ChangesView.GroupBy.Module`) | Ctrl+Alt+M | ✓ Ctrl+Alt+M: Extract Method… |
+| Directory (`ChangesView.GroupBy.Directory`) | Ctrl+Alt+P | ✓ Ctrl+Alt+P in the Commit window groups the files by directory. |
+| Module (`ChangesView.GroupBy.Module`) | Ctrl+Alt+M | ✓ Ctrl+Alt+M in the Commit window groups the files by module. |
 | Move to Another Changelist… (`ChangesView.Move`) | Alt+Shift+M | ✓ Alt+Shift+M in Commit moves the selected changes. |
 | Edit Changelist… (`ChangesView.Rename`) | F2 / Shift+F6 | ✓ F2 or Shift+F6 in Commit renames a changelist. |
-| Rollback… (`ChangesView.Revert`) | Ctrl+Alt+Z | ✓ Ctrl+Alt+Z: Rollback File… |
+| Rollback… (`ChangesView.Revert`) | Ctrl+Alt+Z | ✓ Ctrl+Alt+Z in the Commit window rolls back the selected files. |
 | Set Active Changelist (`ChangesView.SetDefault`) | Ctrl+Space | ✓ Ctrl+Space in Commit makes the selected changelist active. |
-| Show Commit Options (`ChangesView.ShowCommitOptions`) | Ctrl+O | ✓ Ctrl+O: Override Methods… |
+| Show Commit Options (`ChangesView.ShowCommitOptions`) | Ctrl+O | ✓ Ctrl+O in the Commit window shows the commit options. |
 | Debug… (`ChooseDebugConfiguration`) | Alt+Shift+F9 | ✓ Alt+Shift+F9: Debug… |
 | Run… (`ChooseRunConfiguration`) | Alt+Shift+F10 | ✓ Alt+Shift+F10: Run… |
 | Second Basic Completion (`ClassNameCompletion`) | Ctrl+Alt+Space | ✓ Ctrl+Alt+Space: Second Basic Completion |
@@ -467,7 +467,7 @@ work there, although no menu shows them.
 | Include (`UsageView.Include`) | Ins | ✓ Reinclude an excluded result in the Usages tree |
 | Move Lines to Another Changelist… (`Vcs.MoveChangedLinesToChangelist`) | Alt+Shift+M | ✓ Alt+Shift+M moves the hunk at the caret or hunks covered by the selection. |
 | VCS Operations Popup… (`Vcs.QuickListPopupAction`) | Alt+\` | ✓ Alt+\`: VCS Operations Popup… |
-| Rollback Lines (`Vcs.RollbackChangedLines`) | Ctrl+Alt+Z | ✓ Ctrl+Alt+Z: Rollback File… |
+| Rollback Lines (`Vcs.RollbackChangedLines`) | Ctrl+Alt+Z | ✓ Ctrl+Alt+Z: Rollback Lines at Caret |
 | Commit Message History (`Vcs.ShowMessageHistory`) | Ctrl+M | ✓ handled inside the editor, list or popup |
 | Amend Commit (`Vcs.ToggleAmendCommitMode`) | Alt+M | ✓ handled inside the editor, list or popup |
 | Show All Affected Files (`VcsHistory.ShowAllAffected`) | Alt+Shift+A | ✓ Alt+Shift+A in Git Log shows the files affected by the selected revision. |
@@ -476,8 +476,8 @@ work there, although no menu shows them.
 | View Breakpoints… (`ViewBreakpoints`) | Ctrl+Shift+F8 | ✓ Ctrl+Shift+F8: View Breakpoints… |
 | Show Source (`ViewSource`) | Ctrl+Return | ✓ handled inside the editor, list or popup |
 | XDebugger.AttachToProcess (`XDebugger.AttachToProcess`) | Ctrl+Alt+F5 | ✓ Ctrl+Alt+F5: Attach to Process… |
-| XDebugger.JumpToTypeSource (`XDebugger.JumpToTypeSource`) | Shift+F4 | ✓ Shift+F4: Open in New Window |
+| XDebugger.JumpToTypeSource (`XDebugger.JumpToTypeSource`) | Shift+F4 | ✓ Shift+F4 in the Debug window jumps to the type's source. |
 | XDebugger.NewWatch (`XDebugger.NewWatch`) | Ins | ✓ handled inside the editor, list or popup |
-| XDebugger.SetValue (`XDebugger.SetValue`) | F2 | ✓ F2: Next Highlighted Error |
+| XDebugger.SetValue (`XDebugger.SetValue`) | F2 | ✓ F2 in the Debug window sets the value of a variable. |
 | Zoom In IDE (`ZoomInIdeAction`) | Alt+Shift+= | ✓ Alt+Shift+=: Zoom In IDE |
 | Zoom Out IDE (`ZoomOutIdeAction`) | Alt+Shift+- | ✓ Alt+Shift+-: Zoom Out IDE |

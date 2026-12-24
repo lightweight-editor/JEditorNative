@@ -43,7 +43,7 @@ Linux 封裝版需要 glibc 2.38 以上，例如 Ubuntu 24.04 或 Debian 13。�
 | **比較差異並提交** | **九種主題** |
 | ![檔案和上次提交的內容比較](../docs/assets/images/commit-zh-tw.png) | ![使用 Feather Light 主題的編輯器](../docs/assets/images/light-zh-tw.png) |
 
-用過 PyCharm？[功能對照表](../docs/pycharm-feature-map.md)（英文）說明哪些相同、哪些不同、哪些沒有。
+用過 PyCharm？[功能對照表](../docs/zh-TW/pycharm-feature-map.md)說明哪些相同、哪些不同、哪些沒有。
 
 ## 為什麼
 
@@ -77,7 +77,7 @@ PyCharm 的操作方式不該需要好幾 GB 的記憶體。兩個編輯器開�
 | 寫程式 | [編輯](../docs/zh-TW/editing.md) · [導覽與搜尋](../docs/zh-TW/navigation.md) · [程式碼智慧](../docs/zh-TW/code-intelligence.md) |
 | 執行與分享 | [執行、偵錯與測試](../docs/zh-TW/run-debug-test.md) · [Git](../docs/zh-TW/git.md) |
 | 更多功能 | [工具](../docs/zh-TW/tools.md) · [遠端工作](../docs/zh-TW/remote.md) · [嵌入式開發板](../docs/zh-TW/embedded.md) · [協作與 AI](../docs/zh-TW/collaboration-ai.md) |
-| 查資料 | [自訂](../docs/zh-TW/customize.md) · [設定檔](../docs/zh-TW/settings-file.md) · [外掛格式](../docs/plugins.md)（英文） · [疑難排解](../docs/zh-TW/troubleshooting.md) |
+| 查資料 | [自訂](../docs/zh-TW/customize.md) · [設定檔](../docs/zh-TW/settings-file.md) · [外掛格式](../docs/zh-TW/plugins.md) · [疑難排解](../docs/zh-TW/troubleshooting.md) |
 
 ## 從原始碼建置
 
