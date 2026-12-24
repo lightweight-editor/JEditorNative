@@ -2951,6 +2951,7 @@
   "These files changed both here and on the remote, so the local version was kept:\n%1": "这些文件在本地与远程都有修改，因此保留本地版本：\n%1",
   "These settings change programs that JEditor Native runs. Apply them only if you trust where the settings came from. Keeping the current programs still applies every other setting.": "这些设置会改变 JEditor Native 要运行的程序。只有在你信任设置的来源时才应用。保留当前程序时，其他设置仍会应用。",
   "This comparison is too large to preview.": "此差异过大，无法预览。",
+  "This computer does not trust the FTPS server's certificate, so the password was not sent.": "这台电脑不信任 FTPS 服务器的证书，因此没有发送密码。",
   "This configuration uses Dev Container Features, which need the official devcontainer command. Install it with \"npm install -g @devcontainers/cli\", then try again.": "这个配置用了 Dev Container Features，需要官方的 devcontainer 命令。请用“npm install -g @devcontainers/cli”安装，再试一次。",
   "This definition is too large to delete in one edit.": "此定义太大，无法一次删除。",
   "This desktop has no system tray.": "这个桌面没有系统托盘。",

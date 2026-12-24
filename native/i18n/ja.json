@@ -2951,6 +2951,7 @@
   "These files changed both here and on the remote, so the local version was kept:\n%1": "これらのファイルはローカルとリモートの両方で変更されたため、ローカル版を残しました:\n%1",
   "These settings change programs that JEditor Native runs. Apply them only if you trust where the settings came from. Keeping the current programs still applies every other setting.": "これらの設定は JEditor Native が実行するプログラムを変更します。設定の出所を信頼できる場合にのみ適用してください。現在のプログラムを維持しても、他の設定は適用されます。",
   "This comparison is too large to preview.": "差分が大きすぎるためプレビューできません。",
+  "This computer does not trust the FTPS server's certificate, so the password was not sent.": "このコンピューターは FTPS サーバーの証明書を信頼していないため、パスワードは送信していません。",
   "This configuration uses Dev Container Features, which need the official devcontainer command. Install it with \"npm install -g @devcontainers/cli\", then try again.": "この構成は Dev Container Features を使うため、公式の devcontainer コマンドが必要です。「npm install -g @devcontainers/cli」でインストールしてから、もう一度試してください。",
   "This definition is too large to delete in one edit.": "この定義は一度に削除するには大きすぎます。",
   "This desktop has no system tray.": "このデスクトップにはシステムトレイがありません。",

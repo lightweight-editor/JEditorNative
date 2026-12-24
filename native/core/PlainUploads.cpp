@@ -29,6 +29,8 @@ constexpr int kCurlNoSuchHost = 6;
 constexpr int kCurlNoConnection = 7;
 constexpr int kCurlAccessDenied = 9;
 constexpr int kCurlQuoteFailed = 21;
+constexpr int kCurlTlsFailed = 35;
+constexpr int kCurlUntrusted = 60;
 constexpr int kCurlNoEncryption = 64;
 constexpr int kCurlLoginDenied = 67;
 
@@ -36,38 +38,37 @@ QString tr(const char* text) {
     return QCoreApplication::translate("PlainUploads", text);
 }
 
-// 遠端可以決定這段文字，所以只留最後一行的可列印字元 / The host controls this text, so keep one line of printable characters.
-QString lastLine(const QByteArray& errors) {
-    QString line;
-    for (const QChar c : QString::fromUtf8(errors).trimmed().section(u'\n', -1)) {
-        if (c.isPrint() && line.size() < kMaxDetailChars) {
-            line.append(c);
+// 遠端可以決定這段文字，所以只留一行可列印字元。sftp 把原因寫在最後一行，curl 寫在第一行，後面是一般說明。
+// The host controls this text, so keep one line of printable characters. sftp gives the reason in its last line and curl
+// in its first, before general advice.
+QString withDetail(const QString& message, const QByteArray& errors, int lineNumber) {
+    QString detail;
+    for (const QChar c : QString::fromUtf8(errors).trimmed().section(u'\n', lineNumber, lineNumber)) {
+        if (c.isPrint() && detail.size() < kMaxDetailChars) {
+            detail.append(c);
         }
     }
-    return line.trimmed();
-}
-
-QString withDetail(const QString& message, const QByteArray& errors) {
-    const QString detail = lastLine(errors);
-    return detail.isEmpty() ? message : message + u' ' + detail;
+    return detail.trimmed().isEmpty() ? message : message + u' ' + detail.trimmed();
 }
 
 PlainUploadResult sftpFailure(const ClientReply& reply) {
     const bool connection = reply.code == kSshFailed;
     return {withDetail(connection ? tr("SFTP could not connect. Check the saved host key and key authentication.")
                                   : tr("The SFTP server refused the upload."),
-                       reply.errors),
+                       reply.errors, -1),
             connection};
 }
 
 PlainUploadResult ftpFailure(const ClientReply& reply) {
     switch (reply.code) {
     case kCurlLoginDenied: return {tr("The FTP server refused the user name or password."), true};
+    case kCurlUntrusted: return {tr("This computer does not trust the FTPS server's certificate, so the password was not sent."), true};
     case kCurlNoEncryption: return {tr("This server offers no FTPS, so the password was not sent."), true};
     case kCurlQuoteFailed: return {tr("Check the remote project folder and its permissions."), true};
     case kCurlAccessDenied: return {tr("Check the remote project folder and its permissions."), false};
     default:
-        return {withDetail(tr("The FTP upload failed."), reply.errors), reply.code == kCurlNoSuchHost || reply.code == kCurlNoConnection};
+        return {withDetail(tr("The FTP upload failed."), reply.errors, 0),
+                reply.code == kCurlNoSuchHost || reply.code == kCurlNoConnection || reply.code == kCurlTlsFailed};
     }
 }
 

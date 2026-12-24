@@ -46,7 +46,7 @@ uploads:
 | Type | Sign-in | Encrypted |
 | --- | --- | --- |
 | SFTP | An SSH key, and a host key you have accepted before | Yes |
-| FTPS | A password, asked for every upload and never saved | Yes |
+| FTPS | A password, asked for every upload and never saved | Yes; your computer has to trust the server's certificate |
 | FTP | A password, asked for every upload and never saved | No, neither the password nor the files |
 
 Because the password is asked every time, FTP and FTPS hosts have no automatic upload on save.
