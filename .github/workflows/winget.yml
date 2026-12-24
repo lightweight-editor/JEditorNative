@@ -48,9 +48,13 @@ jobs:
           winget settings --enable LocalManifestFiles
           winget install --manifest winget --accept-package-agreements --accept-source-agreements --disable-interactivity
 
-      # 和使用者一樣從 PATH 找指令；PATH 是安裝時才加的，要重新讀 / Find the command on PATH as a user would. The installation
-      # has just added it, so PATH is read again.
+      # 和使用者一樣從 PATH 找指令；PATH 是安裝時才加的，要重新讀。不用 Start-Process：它走檔案總管的開啟方式，下載來又沒有
+      # 簽章的程式會跳出警告等人按，在終端機輸入指令則不會。
+      # Find the command on PATH as a user would; the installation has just added it, so PATH is read again. Start-Process
+      # opens it the way Explorer does, where a downloaded program without a signature shows a warning and waits for an
+      # answer. Typing the command in a terminal does not.
       - name: Start it by its command and remove it
+        timeout-minutes: 5
         env:
           JEDITOR_EXIT_AFTER_MS: '3000'
         run: |
@@ -59,8 +63,12 @@ jobs:
           $env:PATH = 'Machine', 'User' | ForEach-Object { [Environment]::GetEnvironmentVariable('PATH', $_) } | Join-String -Separator ';'
           $command = (Get-Command JEditorNative).Source
           "installed as $command"
-          $process = Start-Process $command -PassThru
+          Get-Item $command -Stream * | Select-Object Stream, Length | Format-Table
+          $start = [Diagnostics.ProcessStartInfo]::new($command)
+          $start.UseShellExecute = $false
+          $process = [Diagnostics.Process]::Start($start)
           if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'JEditorNative did not exit' }
           if ($process.ExitCode -ne 0) { throw "JEditorNative exited with $($process.ExitCode)" }
+          "started and exited cleanly"
           & $winget uninstall --manifest winget --disable-interactivity
           if (Test-Path $command) { throw "still there after removal: $command" }
