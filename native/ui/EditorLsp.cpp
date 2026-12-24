@@ -37,7 +37,7 @@ EditorLsp::EditorLsp(CodeEditor* editor, LspManager* manager, EditorLsp* owner)
     }
     connect(editor_, &CodeEditor::hoverRequested, this, &EditorLsp::onHover);
     connect(editor_, &CodeEditor::definitionRequested, this, &EditorLsp::goToDefinition);
-    connect(manager_, &LspManager::diagnosticsChanged, this, [this](const QString& path) {
+    diagnosticsLink_ = connect(manager_, &LspManager::diagnosticsChanged, this, [this](const QString& path) {
         if (pathKey(path) == pathKey(editor_->filePath())) {
             editor_->setDiagnostics(manager_->diagnostics(path));
         }
@@ -61,6 +61,12 @@ EditorLsp::EditorLsp(CodeEditor* editor, LspManager* manager, EditorLsp* owner)
 }
 
 EditorLsp::~EditorLsp() {
+    // 分頁關閉時，這裡由編輯器的解構執行，編輯器的成員已經不在了。didClose 會讓管理員發出 diagnosticsChanged，所以要先
+    // 斷線，免得回頭去改拆到一半的編輯器。管理員可能更早被刪掉，因此用連線代號而不是 manager_ 來斷。
+    // When a tab closes, this runs inside the editor's own destruction, after its members are gone. didClose makes the
+    // manager emit diagnosticsChanged, so that link is cut first or it would write to a half-destroyed editor. The
+    // manager may already be gone too, hence the connection handle rather than manager_.
+    disconnect(diagnosticsLink_);
     const QSignalBlocker blocker(this);
     closeDocument();
 }

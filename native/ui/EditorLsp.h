@@ -147,6 +147,7 @@ private:
 
     CodeEditor* editor_;
     LspManager* manager_;
+    QMetaObject::Connection diagnosticsLink_;
     QPointer<LspClient> client_;
     QPointer<EditorLsp> owner_;
     QString openedPath_;
