@@ -168,7 +168,10 @@ the child environment (`--expand-user` or `--expand-header`).
 (`core/Deployment`) compares size and modification time with the per-host record on a worker. It skips
 paths the remote side refuses, links and files over 4 MiB. `DeploymentQueue` uploads one file at a time,
 can be cancelled from the task list and records only successful uploads. A batch upload asks for
-confirmation. Upload on save starts only after the user enables it and a host is chosen.
+confirmation. Upload on save starts only after the user enables it and a host is chosen. Hosts of kind SFTP, FTP
+and FTPS need no Python (`RemoteHost::uploadOnly()`): `deploymentHosts()` lists them, `remoteHosts()` leaves them out,
+and `core/PlainUploads` sends the file with `sftp` in batch mode or with curl. FTPS never falls back to plain FTP. The
+FTP password is asked for each upload (`askUploadPassword`), reaches curl on standard input, and is never stored.
 
 **Learn IDE Features.** `core/Lessons` defines lessons whose steps name the default shortcut of an
 action, so a custom keymap or another UI language does not break them. `LearnPanel` watches the window's

@@ -77,7 +77,6 @@ ESLint、Prettier、Tailwind CSS、Mermaid、Swagger、Mercurial、Subversion �
 ## 沒有的功能
 
 - 需要 JetBrains 伺服器或檔案的功能：JetBrains 帳號、JetBrains 自己的補全模型和 Gateway 用戶端。
-- 透過 FTP 部署，或透過 SFTP 部署到沒有 Python 的伺服器。
 - HTTP 用戶端回應處理裡的 JavaScript；只支援把值留給後面的請求。
 
 ## 預設快捷鍵逐項對照

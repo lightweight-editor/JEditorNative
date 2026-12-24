@@ -12,6 +12,7 @@
 #include <QSet>
 
 #include <algorithm>
+#include <iterator>
 
 namespace je {
 
@@ -39,6 +40,21 @@ bool portableName(const QString& name) {
 
 bool plainFile(const QFileInfo& info) {
     return !info.isSymLink() && !info.isJunction() && !info.isShortcut();
+}
+
+struct KindName {
+    RemoteHost::Kind kind;
+    const char* key;
+    const char* label;
+};
+
+constexpr KindName kKindNames[] = {
+    {RemoteHost::Kind::Ssh, "ssh", "SSH"},    {RemoteHost::Kind::Docker, "docker", "Docker"}, {RemoteHost::Kind::Sftp, "sftp", "SFTP"},
+    {RemoteHost::Kind::Ftp, "ftp", "FTP"},    {RemoteHost::Kind::Ftps, "ftps", "FTPS"},
+};
+
+const KindName& nameOf(RemoteHost::Kind kind) {
+    return *std::find_if(std::begin(kKindNames), std::end(kKindNames), [kind](const KindName& name) { return name.kind == kind; });
 }
 
 bool acceptProfile(const QString& project, const RemoteHost& host, QSet<QString>& used) {
@@ -80,7 +96,7 @@ bool RemoteHost::valid() const {
         static const QRegularExpression account(QStringLiteral(R"(\A(?:[A-Za-z0-9_][A-Za-z0-9_.-]*(?::[A-Za-z0-9_][A-Za-z0-9_.-]*)?)?\z)"));
         return container.match(address).hasMatch() && account.match(user).hasMatch();
     }
-    return kind == Kind::Ssh && port > 0 && port <= kMaxPort && ssh.match(address).hasMatch();
+    return port > 0 && port <= kMaxPort && ssh.match(address).hasMatch();
 }
 
 QString RemoteHost::label() const {
@@ -91,8 +107,8 @@ QString RemoteHost::destination() const {
     if (shared) {
         return name;
     }
-    return kind == Kind::Ssh ? QStringLiteral("SSH %1:%2").arg(address).arg(port)
-                             : QStringLiteral("Docker %1").arg(address);
+    const QString label = QString::fromLatin1(nameOf(kind).label) + u' ' + address;
+    return kind == Kind::Docker ? label : label + u':' + QString::number(port);
 }
 
 QString RemoteHost::relativeFile(const QString& localFile) const {
@@ -136,6 +152,12 @@ QString RemoteHost::checkedFile(const QString& relativePath) const {
 }
 
 QList<RemoteHost> remoteHosts(const QString& project) {
+    QList<RemoteHost> hosts = deploymentHosts(project);
+    hosts.removeIf([](const RemoteHost& host) { return host.uploadOnly(); });
+    return hosts;
+}
+
+QList<RemoteHost> deploymentHosts(const QString& project) {
     if (project.isEmpty()) {
         return {};
     }
@@ -147,18 +169,22 @@ QList<RemoteHost> remoteHosts(const QString& project) {
     QList<RemoteHost> hosts;
     for (const auto& value : QJsonDocument::fromJson(bytes).array()) {
         const auto item = value.toObject();
-        const auto kind = item.value("kind").toString();
-        if (kind != "ssh" && kind != "docker") {
+        const auto key = item.value("kind").toString();
+        const auto* kind = std::find_if(std::begin(kKindNames), std::end(kKindNames),
+                                        [&key](const KindName& name) { return key == QLatin1StringView(name.key); });
+        if (kind == std::end(kKindNames)) {
             continue;
         }
         RemoteHost host;
-        host.kind = kind == "ssh" ? RemoteHost::Kind::Ssh : RemoteHost::Kind::Docker;
+        host.kind = kind->kind;
         host.name = item.value("name").toString();
         host.address = item.value("address").toString();
-        if (host.kind == RemoteHost::Kind::Ssh) {
+        if (host.kind != RemoteHost::Kind::Docker) {
             host.port = item.value("port").toInt();
         }
-        host.python = item.value("python").toString();
+        if (!host.uploadOnly()) {
+            host.python = item.value("python").toString();
+        }
         host.root = item.value("root").toString();
         host.project = project;
         if (acceptProfile(project, host, names)) {
@@ -203,10 +229,11 @@ void saveRemoteHosts(const QString& project, const QList<RemoteHost>& hosts) {
         if (!acceptProfile(project, host, names)) {
             continue;
         }
-        const bool ssh = host.kind == RemoteHost::Kind::Ssh;
-        QJsonObject item{{"kind", ssh ? "ssh" : "docker"}, {"name", host.name}, {"address", host.address},
-                         {"python", host.python}, {"root", host.root}};
-        if (ssh) {
+        QJsonObject item{{"kind", nameOf(host.kind).key}, {"name", host.name}, {"address", host.address}, {"root", host.root}};
+        if (!host.uploadOnly()) {
+            item.insert("python", host.python);
+        }
+        if (host.kind != RemoteHost::Kind::Docker) {
             item.insert("port", host.port);
         }
         array.append(item);

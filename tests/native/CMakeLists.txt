@@ -100,6 +100,8 @@ target_compile_definitions(test_work_contexts PRIVATE JEDITOR_TRACKER_FIXTURE="$
 set_tests_properties(test_work_contexts PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_work_contexts")
 jeditor_add_test(test_deployment jeditor_ui)
+set_property(TEST test_deployment APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+target_compile_definitions(test_deployment PRIVATE JEDITOR_FTP_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/ftp_fixture.py")
 jeditor_add_test(test_learn jeditor_ui)
 jeditor_add_test(test_assistant jeditor_ui)
 jeditor_add_test(test_shared_text jeditor_core)

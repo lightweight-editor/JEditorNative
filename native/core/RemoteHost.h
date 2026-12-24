@@ -8,9 +8,13 @@
 namespace je {
 
 struct RemoteHost {
-    enum class Kind { Ssh, Docker };
+    /// Ssh 與 Docker 在主機上執行 Python；其餘只收檔案（見 core/PlainUploads），所以只能用來部署。
+    /// Ssh and Docker run Python on the host. The others only take files (see core/PlainUploads), so they serve
+    /// deployment alone.
+    enum class Kind { Ssh, Docker, Sftp, Ftp, Ftps };
     static constexpr int kMaxProfiles = 32;
     static constexpr int kDefaultPort = 22;
+    static constexpr int kDefaultFtpPort = 21;
     static constexpr int kMaxPort = 65535;
 
     Kind kind = Kind::Ssh;
@@ -29,6 +33,9 @@ struct RemoteHost {
     bool shared = false;
 
     bool valid() const;
+    bool uploadOnly() const { return kind != Kind::Ssh && kind != Kind::Docker; }
+    /// 每次上傳都要問密碼 / The password is asked for every upload.
+    bool needsPassword() const { return kind == Kind::Ftp || kind == Kind::Ftps; }
     QString destination() const;
     /// 給使用者看的簡稱：位址，或「Dev Container」（容器 ID 對人沒有意義）/ A short name for people: the address, or
     /// "Dev Container", since a container ID means nothing to them.
@@ -47,7 +54,11 @@ bool remoteRelativePathAllowed(const QString& path);
 /// 遠端的程式：只接受簡單的指令名稱或 POSIX 絕對路徑 / A program on the host: a plain command name or an absolute
 /// POSIX path only.
 bool remoteProgramAllowed(const QString& program);
+/// 能執行 Python 的主機 / The hosts that can run Python.
 QList<RemoteHost> remoteHosts(const QString& project);
+/// 全部主機，包含只收檔案的；存檔時要用這份，才不會漏掉。
+/// Every host, those that only take files included. Save from this list, or they would be lost.
+QList<RemoteHost> deploymentHosts(const QString& project);
 void saveRemoteHosts(const QString& project, const QList<RemoteHost>& hosts);
 
 /// 遠端專案資料夾的建議值：/home/<使用者>/<本機專案名稱>（root 是 /root/...）；名稱不能用時改用 project。

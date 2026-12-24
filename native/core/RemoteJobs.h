@@ -53,6 +53,8 @@ struct RemoteRequest {
     /// Install 要安裝的套件：debugpy、pytest、coverage 或 basedpyright / The package Install installs: debugpy, pytest,
     /// coverage or basedpyright.
     QString package = QStringLiteral("debugpy");
+    /// 只收檔案的主機要的密碼，只留在記憶體 / The password of a host that only takes files, kept in memory alone.
+    QString password{};
 };
 
 struct RemoteEntry {
@@ -89,6 +91,9 @@ struct RemoteResult {
     /// 找得到 Python 語言伺服器 / A Python language server was found.
     bool languageServer = false;
     bool rootExists = false;
+    /// Upload：這台主機的其他檔案也會失敗，例如登入被拒 / Upload: the host's other files would fail too, for example after a
+    /// refused login.
+    bool hostFailed = false;
 };
 
 /// 瀏覽與傳輸在工作執行緒完成。執行腳本只準備指令，讓 Run 管理輸入、輸出與取消。
@@ -115,6 +120,10 @@ QJsonObject remoteDebugAttachArguments(const RemoteHost& host);
 /// Find a client such as ssh or docker in absolute PATH directories, skipping relative entries and anything
 /// inside the project so a same-named program there cannot intercept the call.
 QString trustedClient(const QString& name, const QProcessEnvironment& environment, const QString& project);
+
+/// ssh 與 sftp 共用的選項：不讀設定檔、不詢問、只接受已知的主機金鑰。
+/// The options shared by ssh and sftp: no configuration files, no questions, known host keys only.
+QStringList strictSshOptions();
 
 /// 系統的 curl：Windows 優先用自帶的，不用 PATH 上可能被換掉的那一個；其他系統同 trustedClient。會讀磁碟，在工作執行緒呼叫。
 /// The system's curl: on Windows its own copy rather than one found on PATH, elsewhere as trustedClient finds it. It

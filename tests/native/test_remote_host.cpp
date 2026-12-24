@@ -43,6 +43,26 @@ private slots:
         QVERIFY(je::remoteHosts(project_.path()).isEmpty());
     }
 
+    void uploadOnlyHostsStayOutOfTheInterpreters() {
+        QList<je::RemoteHost> hosts{host()};
+        for (const auto kind : {je::RemoteHost::Kind::Sftp, je::RemoteHost::Kind::Ftp, je::RemoteHost::Kind::Ftps}) {
+            auto upload = host();
+            upload.kind = kind;
+            upload.python = je::RemoteHost{}.python;
+            upload.name = QStringLiteral("Upload %1").arg(static_cast<int>(kind));
+            QVERIFY(upload.valid() && upload.uploadOnly());
+            QCOMPARE(upload.needsPassword(), kind != je::RemoteHost::Kind::Sftp);
+            hosts.append(upload);
+        }
+        je::saveRemoteHosts(project_.path(), hosts);
+        QCOMPARE(je::deploymentHosts(project_.path()), hosts);
+        QCOMPARE(je::remoteHosts(project_.path()), QList<je::RemoteHost>{hosts.first()});
+        QVERIFY(hosts.at(1).destination().startsWith("SFTP ") && hosts.at(3).destination().startsWith("FTPS "));
+        hosts[1].address = "-oProxyCommand=cmd";
+        QVERIFY(!hosts.at(1).valid());
+        je::saveRemoteHosts(project_.path(), {});
+    }
+
     void refusesCommandsInsteadOfHostnamesOrInterpreters() {
         auto profile = host();
         for (const auto& address : {"-oProxyCommand=cmd", "user@", "a@host name", "user:pass@host", "ssh://host",

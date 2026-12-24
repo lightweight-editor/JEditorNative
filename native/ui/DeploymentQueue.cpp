@@ -52,10 +52,10 @@ void DeploymentQueue::remember(const Item& item) {
     settings->setValue(recordKey(item.host), writeDeploymentRecord(stored));
 }
 
-void DeploymentQueue::upload(const RemoteHost& host, const DeploymentPlan& plan) {
+void DeploymentQueue::upload(const RemoteHost& host, const DeploymentPlan& plan, const QString& password) {
     for (const QString& file : plan.files) {
         // 存檔與執行可能同時要求上傳同一份內容 / Saving and running may both ask for the same content.
-        const Item item{host, file, plan.stamps.value(file)};
+        const Item item{host, file, plan.stamps.value(file), password};
         if (uploading_ != item && !queue_.contains(item)) {
             queue_.append(item);
             ++total_;
@@ -83,6 +83,14 @@ void DeploymentQueue::cancel() {
         emit finished(done_ - failed_, failed_, tr("Canceled. If a transfer had started, check the remote copy."));
     }
     total_ = 0;
+}
+
+// 密碼錯時每個檔案都再登入一次，伺服器可能會鎖住帳號 / Signing in again with a wrong password for every file may make the server
+// lock the account.
+void DeploymentQueue::dropRest(const Item& failed) {
+    const auto dropped = queue_.removeIf([&failed](const Item& item) { return item.host == failed.host && item.password == failed.password; });
+    done_ += static_cast<int>(dropped);
+    failed_ += static_cast<int>(dropped);
 }
 
 void DeploymentQueue::next() {
@@ -113,12 +121,17 @@ void DeploymentQueue::next() {
             if (firstError_.isEmpty()) {
                 firstError_ = item.file + QStringLiteral(": ") + (result.error.isEmpty() ? tr("canceled") : result.error);
             }
+            if (result.hostFailed) {
+                dropRest(item);
+            }
         } else {
             remember(item);
         }
         next();
     });
-    watcher->setFuture(startRemoteRequest({item.host, RemoteRequest::Action::Upload, item.file, {}}));
+    RemoteRequest request{item.host, RemoteRequest::Action::Upload, item.file, {}};
+    request.password = item.password;
+    watcher->setFuture(startRemoteRequest(std::move(request)));
 }
 
 }  // namespace je
