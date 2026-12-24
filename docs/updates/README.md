@@ -55,3 +55,12 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261222-09 | 2026-12-22 | 合併到 main 並發布 v0.1.0.73；指南網站與影片上線 | #done #release #docs |
 | U-20261224-01 | 2026-12-24 | 關閉分頁時編輯器不再當機 | #done #fix #lsp #tests |
 | U-20261224-02 | 2026-12-24 | 輸入中文後游標不再消失 | #done #fix #ui #tests |
+| U-20261224-03 | 2026-12-24 | 發布 v0.1.0.85；排定後續擴充 | #done #release |
+| U-20261224-04 | 2026-12-24 | 當機報告抓得到堆積損毀 | #done #fix #tests |
+| U-20261224-05 | 2026-12-24 | 測試語言伺服器還在送診斷時關閉編輯器 | #done #tests #lsp |
+| U-20261224-06 | 2026-12-24 | 繁中指南補齊最後四頁 | #docs #i18n |
+| U-20261224-07 | 2026-12-24 | 所有輸入框在輸入中文後都保留游標 | #editor #i18n |
+| U-20261224-08 | 2026-12-24 | 1 MiB 以內的檔案都有語言功能 | #editor #performance #large-files |
+| U-20261224-09 | 2026-12-24 | HTTP Client 的回應處理可以把值留給後面的請求 | #tools #http |
+| U-20261224-10 | 2026-12-24 | 部署到沒有 Python 的主機：SFTP、FTP 與 FTPS | #remote #deployment |
+| U-20261225-01 | 2026-12-25 | CI 用 AddressSanitizer 跑全部 C++ 測試 | #ci #tests #stability |

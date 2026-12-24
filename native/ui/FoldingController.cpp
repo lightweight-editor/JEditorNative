@@ -30,7 +30,14 @@ constexpr qreal kHalf = 0.5;
 FoldingController::FoldingController(CodeEditor* editor) : QObject(editor), editor_(editor), timer_(new QTimer(this)) {
     timer_->setSingleShot(true);
     timer_->setInterval(kUpdateDelayMs);
-    connect(timer_, &QTimer::timeout, this, &FoldingController::updateNow);
+    connect(timer_, &QTimer::timeout, this, [this] {
+        const SyntaxTree* tree = editor_->syntaxTree();
+        if (tree != nullptr && tree->isParsing()) {
+            timer_->start();  // 等剖析做完，不在這裡一次做完 / Wait for the parser rather than finishing its work here.
+        } else {
+            updateNow();
+        }
+    });
     connect(editor_->mirror(), &DocumentMirror::changed, this, &FoldingController::onChanged);
     connect(editor_->mirror(), &DocumentMirror::reset, this, [this] {
         folded_.clear();
@@ -49,8 +56,8 @@ void FoldingController::updateNow() {
     if (editor_->isLargeFile()) {
         return;
     }
-    const SyntaxTree* tree = editor_->syntaxTree();
-    if (tree != nullptr && tree->tree() != nullptr) {
+    SyntaxTree* tree = editor_->syntaxTree();
+    if (tree != nullptr && tree->completeTree() != nullptr) {
         setRanges(syntaxFoldRanges(tree->tree()));
         return;
     }

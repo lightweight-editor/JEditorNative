@@ -17,6 +17,13 @@ endif()
 set(JEDITOR_TEST_VENV_SCRIPTS "${_venv_scripts}" CACHE PATH "Folder with the language server used by test_lsp_integration")
 set(JEDITOR_TEST_PYTHON "${_venv_python}" CACHE FILEPATH "Python (with debugpy, rope, coverage) used by the integration tests")
 
+# AddressSanitizer 的執行階段和編譯器放在一起，不在 PATH 上；複製到測試旁邊才啟動得了
+# AddressSanitizer's runtime sits beside the compiler and is not on PATH, so it is copied next to the tests.
+if(JEDITOR_SANITIZE AND MSVC)
+    get_filename_component(_compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    file(COPY "${_compiler_dir}/clang_rt.asan_dynamic-x86_64.dll" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/Release")
+endif()
+
 function(jeditor_add_test name)
     add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE ${ARGN} Qt6::Test)
@@ -93,6 +100,8 @@ target_compile_definitions(test_work_contexts PRIVATE JEDITOR_TRACKER_FIXTURE="$
 set_tests_properties(test_work_contexts PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_work_contexts")
 jeditor_add_test(test_deployment jeditor_ui)
+set_property(TEST test_deployment APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+target_compile_definitions(test_deployment PRIVATE JEDITOR_FTP_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/ftp_fixture.py")
 jeditor_add_test(test_learn jeditor_ui)
 jeditor_add_test(test_assistant jeditor_ui)
 jeditor_add_test(test_shared_text jeditor_core)
@@ -146,6 +155,11 @@ set_property(TEST test_completion_ui APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_P
 jeditor_add_test(test_semantic_colors jeditor_ui)
 target_compile_definitions(test_semantic_colors PRIVATE JEDITOR_LSP_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/lsp_fixture.py")
 set_property(TEST test_semantic_colors APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+jeditor_add_test(test_input_method_caret jeditor_ui)
+jeditor_add_test(test_closing_editors jeditor_ui)
+target_compile_definitions(test_closing_editors PRIVATE JEDITOR_LSP_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/lsp_fixture.py")
+set_property(TEST test_closing_editors APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+set_tests_properties(test_closing_editors PROPERTIES TIMEOUT 180)
 jeditor_add_test(test_lsp_features jeditor_core)
 jeditor_add_test(test_editor_intelligence jeditor_ui)
 jeditor_add_test(test_color_scheme jeditor_core)

@@ -114,7 +114,7 @@ void NavigationActions::stepMethod(int direction) {
         }
     };
     if (editor->syntaxTree() != nullptr) {
-        jump(syntaxSymbols(editor->syntaxTree()->tree(), editor->currentText()));
+        jump(syntaxSymbols(editor->syntaxTree()->completeTree(), editor->currentText()));
     } else if (EditorLsp* lsp = currentLsp(); lsp != nullptr && lsp->canListSymbols()) {
         lsp->requestSymbols(jump);
     }
@@ -243,7 +243,7 @@ void NavigationActions::moveStatement(int direction) {
         return;
     }
     const int line = editor->textCursor().blockNumber();
-    const auto swap = editor->syntaxTree() != nullptr ? statementSwap(editor->syntaxTree()->tree(), line, direction) : std::nullopt;
+    const auto swap = editor->syntaxTree() != nullptr ? statementSwap(editor->syntaxTree()->completeTree(), line, direction) : std::nullopt;
     if (!swap) {
         // 沒有語法樹時和 Move Line 一樣 / Without a syntax tree it behaves like Move Line.
         editor->moveLines(direction);
@@ -273,7 +273,7 @@ void NavigationActions::moveElement(int direction) {
     if (editor == nullptr || editor->syntaxTree() == nullptr) {
         return;
     }
-    const auto swap = elementSwap(editor->syntaxTree()->tree(), editor->textCursor().position(), direction);
+    const auto swap = elementSwap(editor->syntaxTree()->completeTree(), editor->textCursor().position(), direction);
     if (!swap) {
         return;
     }

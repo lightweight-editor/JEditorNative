@@ -65,12 +65,12 @@ they look and in the fixes they offer. **Optional** marks a built-in check that 
 | Dictionary initialization can be a literal | Code style issues | Ruff `C408`, `PIE800` |
 | Dictionary contains duplicate keys | General | Ruff `F601`. basedpyright |
 | Unhashable values in dict keys and set elements | General | basedpyright `reportUnhashable` |
-| Invalid usages of classes with '__slots__' | Class structure | basedpyright `reportAttributeAccessIssue` |
+| Invalid usages of classes with `__slots__` | Class structure | basedpyright `reportAttributeAccessIssue` |
 | Wrong order of 'except' clauses | Exceptions | basedpyright `reportUnusedExcept` |
 | Final classes, methods and variables | Type hinting | basedpyright `reportGeneralTypeIssues` |
 | Inheritance from disjoint bases | Type hinting | basedpyright `reportGeneralTypeIssues` |
 | Invalid usage of ClassVar | Type hinting | basedpyright `reportGeneralTypeIssues` |
-| Improper position of from __future__ import | General | Ruff `F404` |
+| Improper position of `from __future__ import` | General | Ruff `F404` |
 | Problematic / redundant / introspected lazy import | General | `JE008` flags nested, star and future lazy imports. `JE009` finds repeated bindings. Optional `JE010` checks literal lookups in `globals()`, `locals()` and `vars()` |
 | Global variable not defined at module level | General | Optional `JE025` checks `global` declarations against local module bindings, including later definitions |
 | Inconsistent indentation | General | Ruff `E101`, `W191`. syntax error |

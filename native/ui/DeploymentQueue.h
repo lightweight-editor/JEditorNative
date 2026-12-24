@@ -23,7 +23,8 @@ public:
 
     bool busy() const { return current_ != nullptr; }
     /// 上傳中再呼叫會排到後面 / Called while busy, the files are queued behind the current ones.
-    void upload(const RemoteHost& host, const DeploymentPlan& plan);
+    /// 密碼只留到這批上傳完 / The password is kept only until these uploads are done.
+    void upload(const RemoteHost& host, const DeploymentPlan& plan, const QString& password = {});
     void cancel();
 
     static QHash<QString, QString> record(const RemoteHost& host);
@@ -39,11 +40,13 @@ private:
         RemoteHost host;
         QString file;
         QString stamp;
+        QString password;
 
         friend bool operator==(const Item&, const Item&) = default;
     };
 
     void next();
+    void dropRest(const Item& failed);
     void remember(const Item& item);
 
     QList<Item> queue_;

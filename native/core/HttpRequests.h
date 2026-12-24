@@ -44,8 +44,10 @@ struct HttpRequestBlock {
     /// 本文的每一行，含 "< ./檔案" 引入行 / The body lines, "< ./file" includes among them.
     QStringList bodyLines;
     bool noRedirect = false;
-    /// 有 "> {% … %}" 或 "> 檔案.js" 回應處理器（不支援，會略過）/ Has a response handler, which is skipped.
-    bool hasResponseHandler = false;
+    /// "> {% … %}" 的內容，見 core/HttpHandlers / The contents of "> {% … %}", see core/HttpHandlers.
+    QString responseHandler;
+    /// 有 "> 檔案.js" 或 ">> 檔案"（不支援，會略過）/ Has "> file.js" or ">> file", which are skipped.
+    bool hasFileHandler = false;
     int firstLine = 0;
     int requestLine = -1;
     int lastLine = 0;
@@ -100,6 +102,7 @@ struct PreparedHttpRequest {
     QByteArray body;
     bool hasBody = false;
     bool followRedirects = true;
+    QString responseHandler;
     QStringList unresolved;
     QStringList warnings;
     /// 不能送出的原因（例如引入的檔案在專案外）/ Why it cannot be sent, such as an include outside the project.

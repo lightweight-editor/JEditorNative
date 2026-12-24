@@ -4,6 +4,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QTimer>
 
 #include <memory>
 
@@ -28,6 +29,12 @@ const TSLanguage* loadGrammarLibrary(const QString& libraryPath, const QString& 
 /// Maintains a Tree-sitter syntax tree incrementally, following a DocumentMirror.
 ///
 /// Text is handed to Tree-sitter as UTF-16, so byte offsets are twice the QString positions.
+///
+/// 長文件一次只剖析幾毫秒，其餘在事件迴圈裡接著做：沒關好的三引號會讓後面整份重新剖析，1 MB 要一秒，每按一鍵就停一次。
+/// 還沒做完時 tree() 是跟著編輯移動過的舊樹；需要準確結果的指令用 completeTree()。
+/// A long document is parsed a few milliseconds at a time, continuing from the event loop. An open triple quote makes
+/// everything after it parse again, which takes a second for 1 MB and would stop every key press. Until that is done
+/// tree() is the previous tree, moved along with the edits; a command that needs the exact result uses completeTree().
 class SyntaxTree : public QObject {
     Q_OBJECT
 
@@ -43,6 +50,9 @@ public:
     SyntaxTree& operator=(const SyntaxTree&) = delete;
 
     const TSTree* tree() const;
+    /// 做完剩下的剖析再傳回 / Finish any remaining parsing first.
+    const TSTree* completeTree();
+    bool isParsing() const { return parsing_; }
     void publish(std::shared_ptr<const TSTree> snapshot, int revision);
     const QString& text() const { return mirror_->text(); }
 
@@ -53,11 +63,22 @@ signals:
 private:
     void onChanged(const DocumentChange& change);
     void reparseAll();
-    TSTree* parse(const TSTree* oldTree) const;
+    void startParse();
+    void continueParse(bool toTheEnd);
+    void finishParse(TSTree* next);
 
     DocumentMirror* mirror_;
     TSParser* parser_;
     TSTree* tree_ = nullptr;
+    /// 剖析中的文字；剖析器分段讀它，所以做完前不能變 / The text being parsed. The parser reads it piece by piece, so it
+    /// must not change until the end.
+    QString source_;
+    bool parsing_ = false;
+    bool sliced_ = false;
+    /// 這次剖析涵蓋的編輯範圍，等著上色 / The span edited since the last finished parse, waiting for its colours.
+    int editedStart_ = -1;
+    int editedEnd_ = -1;
+    QTimer next_;
     std::shared_ptr<const TSTree> snapshot_;
     int snapshotRevision_ = -1;
 };

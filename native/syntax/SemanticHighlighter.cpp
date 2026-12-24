@@ -104,6 +104,7 @@ void SemanticHighlighter::repaintBatch() {
     const qsizetype count = std::min<qsizetype>(kLinesPerBatch, pending_.size());
     const QList<int> lines = pending_.first(count);
     pending_.remove(0, count);
+    const ColouringBatch batch(document());
     for (const int line : lines) {
         if (const QTextBlock block = document()->findBlockByNumber(line); block.isValid()) {
             rehighlightBlock(block);

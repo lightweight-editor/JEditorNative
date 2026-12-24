@@ -73,6 +73,11 @@ void MainWindow::createEditorViewFeatures() {
 
 void MainWindow::setupSplitView(CodeEditor* view) {
     CodeEditor* primary = view->primaryEditor();
+    if (primary->isLoading()) {
+        // 載入完才知道有沒有語言功能 / Whether it has language features is known only after loading.
+        connect(primary, &CodeEditor::fileLoaded, view, [this, view] { setupSplitView(view); }, Qt::SingleShotConnection);
+        return;
+    }
     if (primary->isLargeFile()) {
         view->setBreakpointStore(breakpoints_);
         return;

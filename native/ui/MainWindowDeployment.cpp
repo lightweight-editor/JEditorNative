@@ -1,5 +1,5 @@
-// MainWindow 的 Deployment：把專案檔案上傳到 Remote Interpreters 設定的 SSH 或 Docker 主機。
-// The Deployment part of MainWindow: upload project files to an SSH or Docker host from Remote Interpreters.
+// MainWindow 的 Deployment：把專案檔案上傳到 Remote Interpreters 設定的主機。
+// The Deployment part of MainWindow: upload project files to a host from Remote Interpreters.
 
 #include "ui/MainWindow.h"
 
@@ -10,6 +10,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/DeploymentQueue.h"
 #include "ui/QuickOpenDialog.h"
+#include "ui/UploadPassword.h"
 
 #include <QFutureWatcher>
 #include <QMenu>
@@ -36,7 +37,7 @@ QString deploymentKey(const QString& root, const char* name) {
 
 std::optional<RemoteHost> storedHost(const QString& root) {
     const QString name = openSettings()->value(deploymentKey(root, kHostKey)).toString();
-    for (const RemoteHost& host : remoteHosts(root)) {
+    for (const RemoteHost& host : deploymentHosts(root)) {
         if (host.name == name && host.valid()) {
             return host;
         }
@@ -60,7 +61,9 @@ void MainWindow::addDeploymentActions(QMenu* tools) {
     });
     connect(menu, &QMenu::aboutToShow, this, [this, automatic] {
         const QSignalBlocker blocker(automatic);
-        automatic->setEnabled(!projectRoot_.isEmpty());
+        // 每次都要問密碼的主機不能自動上傳 / A host that asks for its password every time cannot upload by itself.
+        const auto host = projectRoot_.isEmpty() ? std::nullopt : storedHost(projectRoot_);
+        automatic->setEnabled(!projectRoot_.isEmpty() && !(host && host->needsPassword()));
         automatic->setChecked(!projectRoot_.isEmpty() && openSettings()->value(deploymentKey(projectRoot_, kAutomaticKey)).toBool());
     });
     addAction(menu, tr("Choose Deployment Host…"), QKeySequence(), [this] { withDeploymentHost({}, true); });
@@ -74,9 +77,9 @@ void MainWindow::addDeploymentActions(QMenu* tools) {
 // 記住的主機優先；只有一台時直接使用；否則讓使用者選並記住
 // The remembered host first; a single host is used directly; otherwise the user picks one, which is remembered.
 void MainWindow::withDeploymentHost(std::function<void(const RemoteHost&)> next, bool choose) {
-    const QList<RemoteHost> hosts = projectRoot_.isEmpty() ? QList<RemoteHost>() : remoteHosts(projectRoot_);
+    const QList<RemoteHost> hosts = projectRoot_.isEmpty() ? QList<RemoteHost>() : deploymentHosts(projectRoot_);
     if (hosts.isEmpty()) {
-        statusBar()->showMessage(tr("Add an SSH or Docker host in Settings › Remote Interpreters first"), kStatusMs);
+        statusBar()->showMessage(tr("Add a host in Settings › Remote Interpreters first"), kStatusMs);
         return;
     }
     const auto remembered = choose ? std::nullopt : storedHost(projectRoot_);
@@ -124,7 +127,7 @@ void MainWindow::planDeployment(const RemoteHost& host, const QStringList& files
             return;
         }
         if (!confirm) {
-            deployment_->upload(host, plan);
+            startUpload(host, plan);
             return;
         }
         const QString limit = plan.limited ? u' ' + tr("The first %1 are uploaded now.").arg(kMaxDeploymentFiles) : QString();
@@ -136,7 +139,7 @@ void MainWindow::planDeployment(const RemoteHost& host, const QStringList& files
         box->setAttribute(Qt::WA_DeleteOnClose);
         connect(box, &QMessageBox::finished, this, [this, host, plan](int result) {
             if (result == QMessageBox::Yes && host.project == projectRoot_) {
-                deployment_->upload(host, plan);
+                startUpload(host, plan);
             }
         });
         box->open();
@@ -149,6 +152,18 @@ void MainWindow::planDeployment(const RemoteHost& host, const QStringList& files
     watcher->setFuture(QtConcurrent::run([host, files, record, cancel, manifest] {
         return je::planDeployment(host, files, record, *cancel, manifest.isEmpty() ? MirrorManifest() : loadMirrorManifest(manifest));
     }));
+}
+
+void MainWindow::startUpload(const RemoteHost& host, const DeploymentPlan& plan) {
+    if (!host.needsPassword()) {
+        deployment_->upload(host, plan);
+        return;
+    }
+    askUploadPassword(this, host, [this, host, plan](const QString& password) {
+        if (host.project == projectRoot_) {
+            deployment_->upload(host, plan, password);
+        }
+    });
 }
 
 // 遠端專案執行前，把改過的檔案都送到主機並等它們完成，跑的才會是眼前的程式。
@@ -252,7 +267,9 @@ void MainWindow::uploadOnSave(const QString& path) {
     }
     const auto host = storedHost(projectRoot_);
     const QString relative = host ? host->relativeFile(path) : QString();
-    if (!relative.isEmpty()) {
+    if (!relative.isEmpty() && host->needsPassword()) {
+        statusBar()->showMessage(tr("Not uploaded: %1 asks for its password every time. Use Upload Changed Files.").arg(host->name), kStatusMs);
+    } else if (!relative.isEmpty()) {
         planDeployment(*host, {relative}, true, false);
     }
 }

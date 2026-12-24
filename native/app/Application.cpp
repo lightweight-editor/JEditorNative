@@ -5,6 +5,7 @@
 #include "core/Interpreter.h"
 #include "core/JsonTranslator.h"
 #include "core/Settings.h"
+#include "ui/InputMethodCaret.h"
 #include "ui/PluginJobs.h"
 #include "ui/MainWindow.h"
 #include "ui/RecoveryController.h"
@@ -212,6 +213,7 @@ int runApplication(int& argc, char** argv) {
 #endif
     installCrashReporter(RecoveryController::reportFolder(), QByteArrayLiteral(JEDITOR_VERSION));
     initResources();
+    new InputMethodCaret(app);
     QApplication::setWindowIcon(applicationIcon());
     std::unique_ptr<MainWindow> window;
     discoverPlugins(&app, [&app, &window](const PluginStartup& startup) {

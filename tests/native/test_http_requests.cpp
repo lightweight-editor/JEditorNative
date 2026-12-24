@@ -1,13 +1,16 @@
+#include "core/HttpHandlers.h"
 #include "core/HttpRequests.h"
 #include "core/LanguageServers.h"
 #include "ui/CodeEditor.h"
 #include "ui/HttpClient.h"
 #include "ui/HttpClientPanel.h"
 
+#include <QApplication>
 #include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -18,6 +21,31 @@
 namespace {
 
 constexpr int kExchangeTimeoutMs = 30000;
+constexpr char kFakeCurlLog[] = "JEDITOR_TEST_FAKE_CURL";
+
+/// 測試程式自己充當 curl：記下參數，傳回固定的回應，不碰網路。
+/// The test program stands in for curl: it logs its arguments and answers with a fixed response, off the network.
+int runAsCurl(const QStringList& arguments) {
+    QFile log(qEnvironmentVariable(kFakeCurlLog));
+    if (!log.open(QIODevice::WriteOnly | QIODevice::Append)) {
+        return 1;
+    }
+    log.write(arguments.join(u'\t').toUtf8() + '\n');
+    QFile out;
+    const QByteArray body = R"({"access": {"token": "s3cret-value"}, "items": [{"id": 41}]})";
+    const bool written = out.open(stdout, QIODevice::WriteOnly)
+                         && out.write("HTTP/1.1 200 OK\nContent-Type: application/json\nX-Next: 7\n\n" + body) > 0;
+    return written ? 0 : 1;
+}
+
+je::HttpResponseData sampleResponse() {
+    je::HttpResponseData response;
+    response.status = 201;
+    response.headers = {{"Content-Type", "application/json"}, {"X-Token", "from-header"}};
+    response.body = R"({"id": 9007199254740993, "ratio": 1.5, "ok": true, "none": null, "text": "a b",
+                       "user": {"first-name": "Ann"}, "items": [{"id": "x1"}, {"id": "x2"}]})";
+    return response;
+}
 
 bool writeFile(const QString& path, const QByteArray& bytes) {
     QDir().mkpath(QFileInfo(path).absolutePath());
@@ -89,7 +117,8 @@ private slots:
         QCOMPARE(create.name, QString("Create"));
         QCOMPARE(create.httpVersion, QString("HTTP/1.1"));
         QVERIFY(create.noRedirect);
-        QVERIFY(create.hasResponseHandler);
+        QCOMPARE(create.responseHandler.trimmed(), QString("client.global.set(\"id\", response.body.id);"));
+        QVERIFY(!create.hasFileHandler && list.responseHandler.isEmpty());
         QCOMPARE(create.bodyLines, QStringList{"{\"name\": \"{{name}}\"}"});
         const je::HttpRequestBlock& plain = file.requests.at(2);
         QCOMPARE(plain.method, QString("GET"));
@@ -183,8 +212,15 @@ private slots:
         QCOMPARE(prepared.url, QString("http://example.com/a"));
         const je::HttpRequestBlock handler = je::parseHttpFile(kSample).requests.at(1);
         prepared = je::prepareHttpRequest(handler, {}, "C:/p/a.http", "C:/p");
-        QCOMPARE(prepared.warnings.size(), 2);
+        QCOMPARE(prepared.warnings.size(), 1);
         QCOMPARE(prepared.unresolved, (QStringList{"token", "name"}));
+        QVERIFY(prepared.responseHandler.contains("client.global.set"));
+        // 處理腳本放在檔案裡的寫法不支援，要說明 / Handlers kept in files are not supported, which has to be said.
+        for (const char* line : {"> handler.js", ">> answer.json"}) {
+            const je::HttpRequestBlock other = je::parseHttpFile(QStringLiteral("GET http://x/\n\n") + line + u'\n').requests.first();
+            QVERIFY(other.hasFileHandler && other.responseHandler.isEmpty() && other.bodyLines.isEmpty());
+            QCOMPARE(je::prepareHttpRequest(other, {}, "C:/p/a.http", "C:/p").warnings.size(), 1);
+        }
     }
 
     void multipartBodiesUseCrlf() {
@@ -299,6 +335,122 @@ private slots:
         QVERIFY(text.contains("HTTP/1.1 200 OK\nSet-Cookie: ****\n\n{}"));
     }
 
+    void handlersTakeValuesFromTheResponse_data() {
+        QTest::addColumn<QString>("value");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("string") << "'it\\'s \\n'" << "it's \n";
+        QTest::newRow("number") << "-12.5" << "-12.5";
+        QTest::newRow("status") << "response.status" << "201";
+        QTest::newRow("big integer") << "response.body.id" << "9007199254740993";
+        QTest::newRow("fraction") << "response.body.ratio" << "1.5";
+        QTest::newRow("boolean") << "response.body.ok" << "true";
+        QTest::newRow("quoted key") << "response.body.user[\"first-name\"]" << "Ann";
+        QTest::newRow("array item") << "response.body.items[1].id" << "x2";
+        QTest::newRow("object") << "response.body.user" << R"({"first-name":"Ann"})";
+        QTest::newRow("header, any case") << "response.headers.valueOf('x-token')" << "from-header";
+        QTest::newRow("joined") << "\"Bearer \" + response.body.items[0].id + '/' + response.status" << "Bearer x1/201";
+    }
+
+    void handlersTakeValuesFromTheResponse() {
+        QFETCH(QString, value);
+        QFETCH(QString, expected);
+        const auto result = je::runHttpHandler("client.global.set(\"v\", " + value + ")", sampleResponse());
+        QCOMPARE(result.changes, (QList<je::HttpHandlerChange>{{je::HttpHandlerChange::Kind::Set, "v", expected}}));
+    }
+
+    void handlersRunCompletelyOrNotAtAll_data() {
+        QTest::addColumn<QString>("script");
+        QTest::newRow("condition") << "client.global.set('a', 1);\nif (response.status === 200) {\n  client.global.set('b', 2);\n}";
+        QTest::newRow("variable") << "const t = response.body.text;\nclient.global.set('a', t);";
+        QTest::newRow("method call") << "client.global.set('a', response.body.text.trim());";
+        QTest::newRow("adding numbers") << "client.global.set('a', response.status + 1);";
+        QTest::newRow("set inside a test") << "client.test('x', function() { client.global.set('a', 1); });";
+        QTest::newRow("template") << "client.global.set('a', `${response.status}`);";
+        QTest::newRow("optional chaining") << "client.global.set('a', response.body?.text);";
+        QTest::newRow("escape") << "client.global.set('a', '\\x41');";
+        QTest::newRow("exponent") << "client.global.set('a', 1e3);";
+        QTest::newRow("open string") << "client.global.set('a', 'b);";
+        QTest::newRow("open call") << "client.log('a'";
+        QTest::newRow("open comment") << "client.global.set('a', /* 1);";
+        QTest::newRow("no separator") << "client.global.set('a', 1) client.global.set('b', 1)";
+        QTest::newRow("comma") << "client.global.set('a', 1), other()";
+    }
+
+    void handlersRunCompletelyOrNotAtAll() {
+        QFETCH(QString, script);
+        const auto result = je::runHttpHandler(script, sampleResponse());
+        QVERIFY(result.changes.isEmpty());
+        QCOMPARE(result.notes.size(), 1);
+        QVERIFY2(result.notes.first().contains("not supported: "), qPrintable(result.notes.first()));
+    }
+
+    void handlerNotesNameVariablesAndNeverValues() {
+        const auto result = je::runHttpHandler("// keep the token\n"
+                                               "client.test(\"works (really)\", () => { client.assert(response.status === 201, \")\"); });\n"
+                                               "client.global.set(\"token\", response.headers.valueOf(\"X-Token\"))\n"
+                                               "client.global.set(\"none\", response.body.none)\n"
+                                               "client.global.set(\"far\", response.body.items[9].id)\n"
+                                               "client.global.clear(\"old\");",
+                                               sampleResponse());
+        QCOMPARE(result.changes.size(), 2);
+        QCOMPARE(result.changes.last(), (je::HttpHandlerChange{je::HttpHandlerChange::Kind::Clear, "old", {}}));
+        const QString notes = result.notes.join(u'\n');
+        QVERIFY(notes.contains("token") && notes.contains("none, far") && notes.contains("client.test"));
+        QVERIFY(!notes.contains("from-header"));
+        QHash<QString, QString> values{{"old", "1"}, {"kept", "2"}};
+        je::applyHttpHandlerChanges(result.changes, &values);
+        QCOMPARE(values, (QHash<QString, QString>{{"kept", "2"}, {"token", "from-header"}}));
+        je::applyHttpHandlerChanges(je::runHttpHandler("client.global.clearAll();", sampleResponse()).changes, &values);
+        QVERIFY(values.isEmpty());
+    }
+
+    void laterRequestsUseWhatAHandlerSet() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const QString path = QDir(root.path()).filePath("login.http");
+        QVERIFY(writeFile(path, "@token = from-file\n"
+                                "### Log in\nPOST http://test.invalid/login\n\nuser=a\n\n"
+                                "> {% client.global.set(\"token\", response.body.access.token);\n"
+                                "client.global.set(\"next\", response.headers.valueOf(\"X-Next\")); %}\n\n"
+                                "### Use it\nGET http://test.invalid/items/{{next}}\nAuthorization: Bearer {{token}}\n"));
+        const QString log = QDir(root.path()).filePath("curl.log");
+        qputenv(kFakeCurlLog, log.toUtf8());
+        const auto restore = qScopeGuard([] { qunsetenv(kFakeCurlLog); });
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        QWidget host;
+        je::HttpClientPanel panel(&host);
+        QString project = root.path();
+        je::HttpClient::Hooks hooks;
+        hooks.projectRoot = [&project] { return project; };
+        hooks.currentEditor = [&editor] { return &editor; };
+        hooks.showPanel = [&panel] { return &panel; };
+        je::HttpClient client(hooks, &host);
+        client.setCurlProgram(QCoreApplication::applicationFilePath());
+        QSignalSpy finished(&client, &je::HttpClient::exchangeFinished);
+        client.runAll(&editor);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 2, kExchangeTimeoutMs);
+        QFile file(log);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QList<QByteArray> calls = file.readAll().trimmed().split('\n');
+        QCOMPARE(calls.size(), 2);
+        QVERIFY2(calls.last().contains("http://test.invalid/items/7"), calls.last().constData());
+        QVERIFY2(calls.last().contains("Authorization: Bearer s3cret-value"), calls.last().constData());
+        QCOMPARE(client.handlerVariables().size(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(panel.entries().size(), 2, kExchangeTimeoutMs);
+        for (const je::HttpHistoryEntry& entry : panel.entries()) {
+            QVERIFY(!entry.notes.join(u'\n').contains("s3cret-value"));
+        }
+        // 換專案後不留下前一個專案的憑證 / Another project never sees the credentials of the previous one.
+        QTemporaryDir other;
+        project = other.path();
+        client.runAt(&editor, 10);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 3, kExchangeTimeoutMs);
+        QVERIFY(client.handlerVariables().isEmpty());
+        file.seek(0);
+        QVERIFY(file.readAll().trimmed().split('\n').last().contains("Bearer from-file"));
+    }
+
     void damagedIndexCannotPointOutside() {
         QTemporaryDir root;
         QVERIFY(root.isValid());
@@ -390,5 +542,13 @@ private slots:
     }
 };
 
-QTEST_MAIN(TestHttpRequests)
+int main(int argc, char** argv) {
+    if (qEnvironmentVariableIsSet(kFakeCurlLog)) {
+        const QCoreApplication app(argc, argv);
+        return runAsCurl(QCoreApplication::arguments().mid(1));
+    }
+    QApplication app(argc, argv);
+    TestHttpRequests test;
+    return QTest::qExec(&test, argc, argv);
+}
 #include "test_http_requests.moc"

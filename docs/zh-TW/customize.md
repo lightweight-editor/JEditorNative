@@ -17,7 +17,7 @@ nav_order: 14
 - **主題**：Feather（預設）、Feather Light、Islands Dark、Dark、Darcula、High Contrast、Islands Light、Light 和 Paper。**與作業系統同步** 會跟隨
   系統的淺色或深色模式。
 - **編輯器配色** 可以和主題不同：內建 PyCharm 的配色、Monokai、GitHub 和 Solarized，**匯入…** 可以加入從 PyCharm 匯出的配色（`.icls`）。
-  要自己寫配色，見[配色格式](../color-schemes.md)（英文）。
+  要自己寫配色，見[配色格式](color-schemes.md)。
 - ``Ctrl+` `` 用快顯視窗切換主題或配色，並可預覽。
 - `Alt+Shift+=` 和 `Alt+Shift+-` 放大和縮小整個介面，`Alt+Shift+0` 還原。`Alt+Shift+.` 和 `Alt+Shift+,` 只縮放程式碼。
 - **介面縮放：** 在下次啟動時生效，其他設定立刻生效。
@@ -43,7 +43,7 @@ nav_order: 14
 
 外掛頁面會寫出它需要的程式，要自己安裝。使用市集需要 `git`。
 
-**TextMate** 可以匯入 TextMate 語法或套件。要自己寫外掛，見[外掛格式](../plugins.md)（英文）。
+**TextMate** 可以匯入 TextMate 語法或套件。要自己寫外掛，見[外掛格式](plugins.md)。
 
 ## 通知
 

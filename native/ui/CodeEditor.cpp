@@ -26,7 +26,6 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QHelpEvent>
-#include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -296,7 +295,7 @@ LargeFileEditor* CodeEditor::largeFile() const {
 }
 
 bool CodeEditor::isLargeFile() const {
-    return largeFile() != nullptr;
+    return largeFile() != nullptr && largeFile()->plainText();
 }
 
 bool CodeEditor::isLoading() const {
@@ -346,6 +345,12 @@ void CodeEditor::adoptLargeFile() {
     }
     largeFile_ = new LargeFileEditor(this);
     largeFile_->adopt({diskSize_, diskModified_, diskDigest_});
+    if (largeFile_->plainText()) {
+        leaveLanguageFeatures();
+    }
+}
+
+void CodeEditor::leaveLanguageFeatures() {
     setupSyntax();
     for (auto* view : secondaryViews()) {
         emit view->largeFileModeEntered();
@@ -666,7 +671,7 @@ void CodeEditor::setupSyntax() {
     highlighter_ = nullptr;
     delete syntaxTree_;
     syntaxTree_ = nullptr;
-    if (largeFile_) {
+    if (isLargeFile()) {
         syncViews();
         return;
     }
@@ -744,7 +749,7 @@ QString CodeEditor::wordAt(const QTextCursor& cursor) const {
 }
 
 void CodeEditor::applyTextEdits(QList<LspTextEdit> edits) {
-    if (isLargeFile() && isReadOnly()) {
+    if (largeFile() != nullptr && isReadOnly()) {
         return;
     }
     // 從後往前套用，前面的位置才不會被後面的編輯推移
@@ -785,7 +790,7 @@ void CodeEditor::replaceDocumentText(const QString& text) {
 }
 
 void CodeEditor::replaceAllText(const QString& text) {
-    if ((isLargeFile() && isReadOnly()) || text == mirror_->text()) {
+    if ((largeFile() != nullptr && isReadOnly()) || text == mirror_->text()) {
         return;
     }
     const int line = textCursor().blockNumber();
@@ -1696,27 +1701,6 @@ void CodeEditor::keyPressEvent(QKeyEvent* event) {
     } else if (!text.isEmpty() && text[0].isPrint()) {
         emit typed(text);
     }
-}
-
-void CodeEditor::inputMethodEvent(QInputMethodEvent* event) {
-    // Qt 會一直記著輸入法給的游標屬性。送出文字的事件若還帶著組字時的位置，或要求隱藏游標，游標就從此不畫，移動、打字、點擊
-    // 都不會回來。沒有組字文字時這個屬性沒有意義，所以拿掉；組字時一律顯示游標，才看得出打到哪裡。
-    // Qt keeps the caret attribute of an input method. When the event that commits the text still carries the composition's
-    // position, or asks to hide the caret, the caret is never painted again, whatever is moved, typed or clicked. Without
-    // composed text the attribute means nothing, so it is dropped; while composing, the caret always shows where one is.
-    const bool composing = !event->preeditString().isEmpty();
-    QList<QInputMethodEvent::Attribute> attributes;
-    for (const QInputMethodEvent::Attribute& attribute : event->attributes()) {
-        if (attribute.type != QInputMethodEvent::Cursor) {
-            attributes.append(attribute);
-        } else if (composing) {
-            attributes.append({QInputMethodEvent::Cursor, attribute.start, std::max(1, attribute.length), attribute.value});
-        }
-    }
-    QInputMethodEvent shown(event->preeditString(), attributes);
-    shown.setCommitString(event->commitString(), event->replacementStart(), event->replacementLength());
-    QPlainTextEdit::inputMethodEvent(&shown);
-    event->setAccepted(shown.isAccepted());
 }
 
 void CodeEditor::mousePressEvent(QMouseEvent* event) {

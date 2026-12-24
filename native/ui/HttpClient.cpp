@@ -1,5 +1,6 @@
 #include "ui/HttpClient.h"
 
+#include "core/HttpHandlers.h"
 #include "core/ProcessCleanup.h"
 #include "core/RemoteJobs.h"
 #include "core/Settings.h"
@@ -66,7 +67,8 @@ struct PrepareInput {
 };
 
 struct PrepareOutput {
-    QList<PreparedHttpRequest> requests;
+    QList<HttpRequestBlock> requests;
+    QHash<QString, QString> variables;
     QString curl;
 };
 
@@ -77,10 +79,10 @@ PrepareOutput prepareRequests(const PrepareInput& input) {
     }
     const HttpFile file = parseHttpFile(input.text);
     const HttpEnvironments environments = loadHttpEnvironments(input.filePath, input.projectRoot);
-    const QHash<QString, QString> variables = httpVariablesFor(environments, input.environment, file.variables);
+    output.variables = httpVariablesFor(environments, input.environment, file.variables);
     for (const int index : input.indexes) {
         if (index >= 0 && index < file.requests.size()) {
-            output.requests.append(prepareHttpRequest(file.requests.at(index), variables, input.filePath, input.projectRoot));
+            output.requests.append(file.requests.at(index));
         }
     }
     return output;
@@ -103,6 +105,7 @@ struct ExchangeView {
     HttpHistoryEntry entry;
     QString text;
     QImage image;
+    QList<HttpHandlerChange> changes;
 };
 
 QString bodyText(HttpBodyKind kind, const QByteArray& body, qint64 size) {
@@ -158,7 +161,7 @@ HttpHistoryEntry baseEntry(const ExchangeInput& input) {
 }
 
 ExchangeView completeExchangeWork(const ExchangeInput& input) {
-    ExchangeView view{baseEntry(input), {}, {}};
+    ExchangeView view{baseEntry(input), {}, {}, {}};
     QByteArray stored;
     HttpBodyKind kind = HttpBodyKind::Text;
     const std::optional<HttpResponseData> response =
@@ -175,6 +178,11 @@ ExchangeView completeExchangeWork(const ExchangeInput& input) {
         if (kind == HttpBodyKind::Image && response->body.size() <= kMaxPreviewBytes) {
             view.image = QImage::fromData(response->body);
         }
+        if (!input.request.responseHandler.isEmpty() && view.entry.error.isEmpty()) {
+            const HttpHandlerResult handled = runHttpHandler(input.request.responseHandler, *response);
+            view.changes = handled.changes;
+            view.entry.notes += handled.notes;
+        }
     } else if (view.entry.error.isEmpty()) {
         view.entry.error = HttpClient::tr("curl returned no HTTP response.");
     }
@@ -186,7 +194,7 @@ ExchangeView completeExchangeWork(const ExchangeInput& input) {
 }
 
 ExchangeView loadEntryWork(const QString& directory, const HttpHistoryEntry& entry) {
-    ExchangeView view{entry, {}, {}};
+    ExchangeView view{entry, {}, {}, {}};
     QByteArray body;
     HttpBodyKind kind = HttpBodyKind::Text;
     if (!entry.bodyFile.isEmpty()) {
@@ -470,9 +478,13 @@ void HttpClient::startRun(CodeEditor* editor, const QList<int>& indexes) {
     input.indexes = indexes;
     input.environment = environment_;
     input.findCurl = !curlResolved_;
+    if (input.projectRoot != handlerProject_) {
+        handlerVariables_.clear();
+        handlerProject_ = input.projectRoot;
+    }
     const int generation = runGeneration_;
     auto* watcher = new QFutureWatcher<PrepareOutput>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, generation] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, generation, filePath = input.filePath, root = input.projectRoot] {
         watcher->deleteLater();
         if (generation != runGeneration_) {
             return;  // 準備期間按了取消 / Cancelled while preparing.
@@ -482,14 +494,16 @@ void HttpClient::startRun(CodeEditor* editor, const QList<int>& indexes) {
             curl_ = output.curl;
             curlResolved_ = true;
         }
-        queue_ += output.requests;
+        for (const HttpRequestBlock& block : output.requests) {
+            queue_.append({block, output.variables, filePath, root});
+        }
         startNext();
     });
     watcher->setFuture(QtConcurrent::run([input = std::move(input)] { return prepareRequests(input); }));
 }
 
 void HttpClient::startNext() {
-    if (process_ != nullptr || completing_) {
+    if (process_ != nullptr || completing_ || preparing_) {
         return;
     }
     if (queue_.isEmpty()) {
@@ -498,12 +512,34 @@ void HttpClient::startNext() {
         }
         return;
     }
-    PreparedHttpRequest request = queue_.takeFirst();
+    Queued next = queue_.takeFirst();
+    if (next.projectRoot == handlerProject_) {
+        next.variables.insert(handlerVariables_);
+    }
+    preparing_ = true;
+    const int generation = runGeneration_;
+    auto* watcher = new QFutureWatcher<PreparedHttpRequest>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, generation, root = next.projectRoot] {
+        watcher->deleteLater();
+        preparing_ = false;
+        if (generation == runGeneration_) {
+            send(watcher->result(), root);
+        } else {
+            startNext();  // 取消之後又開始的執行在等 / A run started after the cancellation is waiting.
+        }
+    });
+    watcher->setFuture(QtConcurrent::run([next = std::move(next)] {
+        return prepareHttpRequest(next.block, next.variables, next.filePath, next.projectRoot);
+    }));
+}
+
+void HttpClient::send(PreparedHttpRequest request, const QString& projectRoot) {
     if (request.error.isEmpty() && curl_.isEmpty()) {
         request.error = tr("curl was not found, so the request cannot be sent.");
     }
     running_ = Running{};
     running_.request = request;
+    running_.projectRoot = projectRoot;
     running_.time = QDateTime::currentDateTime();
     running_.elapsed.start();
     if (!request.error.isEmpty()) {
@@ -583,10 +619,13 @@ void HttpClient::completeExchange(int exitCode, bool crashed) {
     input.truncated = running_.truncated;
     input.directory = historyDirectory();
     auto* watcher = new QFutureWatcher<ExchangeView>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, project = running_.projectRoot] {
         watcher->deleteLater();
         completing_ = false;
         const ExchangeView view = watcher->result();
+        if (project == handlerProject_) {
+            applyHttpHandlerChanges(view.changes, &handlerVariables_);
+        }
         showExchange(view.entry, view.text, view.image);
         emit exchangeFinished();
         startNext();
@@ -685,7 +724,7 @@ QString HttpClient::historyDirectory() const {
 }
 
 bool HttpClient::isRunning() const {
-    return process_ != nullptr || completing_ || !queue_.isEmpty();
+    return process_ != nullptr || completing_ || preparing_ || !queue_.isEmpty();
 }
 
 }  // namespace je

@@ -90,7 +90,34 @@ Content-Type: application/json
   secrets. Choose the environment above the editor.
 - The **HTTP Client** window shows the status, time, headers and body, and keeps the last 50 responses of the project.
   Headers with credentials are masked.
-- Response handler scripts are not run.
+
+<!-- {% raw %} -->
+
+### Use a value from a response
+
+A response handler can keep a value for the requests after it, such as the token of a sign-in:
+
+```http
+### Sign in
+POST https://api.example.com/login
+Content-Type: application/json
+
+{"user": "me", "password": "{{password}}"}
+
+> {%
+    client.global.set("token", response.body.token);
+%}
+
+### List the orders
+GET https://api.example.com/orders
+Authorization: Bearer {{token}}
+```
+
+- Values can come from `response.body`, `response.status` and `response.headers.valueOf("Name")`.
+- They stay in memory until you close the project and are never written to a file.
+- Other scripts do not run. When a line is not one of these forms, nothing in that handler runs and the response says so.
+
+<!-- {% endraw %} -->
 
 ## Docker and Podman
 

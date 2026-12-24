@@ -18,9 +18,9 @@ nav_order: 19
 | 名稱 | 內容 |
 | --- | --- |
 | `JEditorNative.ini` | 所有設定，以及每個專案的狀態 |
-| `snippets.json` | [你自己的即時範本](../plugins.md#live-templates) |
-| `plugins` | [你自己的外掛](../plugins.md) |
-| `colors` | [你自己的配色](../color-schemes.md) |
+| `snippets.json` | [你自己的即時範本](plugins.md#即時範本) |
+| `plugins` | [你自己的外掛](plugins.md) |
+| `colors` | [你自己的配色](color-schemes.md) |
 
 編輯檔案前先關閉編輯器。`editor/fontSize` 這樣的鍵，就是 `[editor]` 區段裡的 `fontSize=` 那一行。
 

@@ -233,7 +233,6 @@ signals:
 
 protected:
     void keyPressEvent(QKeyEvent* event) override;
-    void inputMethodEvent(QInputMethodEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
@@ -253,6 +252,7 @@ private:
     enum class DiskRead { Loaded, Background, Failed };
     DiskRead readDiskText(const QString& path, QString* text, QString* error);
     void adoptLargeFile();
+    void leaveLanguageFeatures();
     QString decode(QByteArray bytes);
     void rememberDiskState();
     void cleanUpBeforeSave();

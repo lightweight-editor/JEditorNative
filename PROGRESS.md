@@ -100,11 +100,8 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 
 依序進行；每項完成就刪掉並記到 `docs/updates/`。
 
-第一階段：先修的錯誤
+第三階段：發布品質
 
-
-第二階段：發布品質
-
-- **#53** 〔決定〕Windows 簽章與 macOS 公證要付費申請。winget 資訊清單已由發布流程產生（`exe/winget_manifest.py`），還要決定
-  套件識別碼（目前用 `JE-Chen.JEditorNative`，送出後不能改）、實際安裝一次，再由擁有者送到 microsoft/winget-pkgs。
-
+- **#53** winget 上架。資訊清單由發布流程產生（`exe/winget_manifest.py`），v0.1.0.85 的已通過 `winget validate`，校驗碼與下載檔
+  相符。擁有者已決定（2026-12-24）：套件識別碼用 `JE-Chen.JEditorNative`，不付費申請 Windows 簽章與 macOS 公證。還要在下一版發布後
+  用資訊清單實際安裝一次，再送到 microsoft/winget-pkgs。

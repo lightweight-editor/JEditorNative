@@ -69,6 +69,8 @@ add_library(jeditor_core STATIC
     core/RunAnything.cpp
     core/BeforeLaunch.cpp
     core/RemoteHost.cpp
+    core/ClientProcess.cpp
+    core/PlainUploads.cpp
     core/RemoteJobs.cpp
     core/RemoteMirror.cpp
     # 遠端專案的執行、測試與覆蓋率 / Runs, tests and coverage of a remote project
@@ -133,6 +135,7 @@ add_library(jeditor_core STATIC
     core/Requirements.cpp
     core/RequirementsFiles.cpp
     # HTTP Client：.http 檔、環境檔、curl 參數與回應紀錄 / The HTTP Client: .http files, environments, curl and history
+    core/HttpHandlers.cpp
     core/HttpRequests.cpp
     core/HttpResponses.cpp
     core/PythonInstaller.cpp
@@ -413,6 +416,7 @@ add_library(jeditor_ui STATIC
     ui/PullRequestsPanel.cpp
     ui/MainWindowDeployment.cpp
     ui/DeploymentQueue.cpp
+    ui/UploadPassword.cpp
     ui/LearnPanel.cpp
     ui/DatabaseDiagram.cpp
     ui/McpBridge.cpp
@@ -455,6 +459,7 @@ add_library(jeditor_ui STATIC
     ui/InlayHintsController.cpp
     ui/InlineDebugValuesController.cpp
     ui/InlineSuggestion.cpp
+    ui/InputMethodCaret.cpp
     ui/MainWindowView.cpp
     ui/MainWindowViewModes.cpp
     ui/RunGutter.cpp

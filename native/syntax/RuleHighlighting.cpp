@@ -283,6 +283,7 @@ void RuleHighlighter::paintBatch() {
     clock.start();
     int remaining = kPaintBlocks;
     auto block = document()->findBlockByNumber(state_->nextBlock);
+    const ColouringBatch batch(document());
     while (block.isValid() && remaining-- > 0 && clock.elapsed() < kPaintMs) {
         rehighlightBlock(block);
         block = block.next();

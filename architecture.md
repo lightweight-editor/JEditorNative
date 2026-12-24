@@ -20,7 +20,7 @@ the editor process stays small. Nothing runs or allocates until the user reaches
 | `native/plugins/` | The built-in language definitions, embedded with `plugins.qrc` |
 | `native/i18n/` | Built-in interface translations (`zh_TW`, `zh_CN`, `ja`) as JSON tables, embedded with `i18n.qrc` |
 | `native/ui/` | Widgets. `CodeEditor` (editing, gutter: line numbers, folds, breakpoints, bookmarks, Git marks, blame) with helpers `FoldingController`, `MultiCursor`, `SnippetController`, `MacroRecorder`, `UsageHighlighter`, `TextActions`; `EditorLsp` (one editor ↔ its server) and `LspManager`; `MainWindow`, split by area into `MainWindow*.cpp` (Navigation, Navigate, Project, ProjectLifecycle, Run, Debug, Code, Edit, Tests, Tools, Refactor, Intentions, View, Extras); `LinterLsp` (ruff beside the primary server), `RefactorIntegration`, `NavigationActions`, `EditorSplit`, `Breadcrumbs`, `StickyLines`, `Minimap`, `InlayHintsController`, `RunGutter`, `WelcomePage`, `NewProjectDialog`, `GitLogPanel`, `CoveragePanel`, `HierarchyPanel`, `BookmarksPanel`, `EndpointsPanel`, `DiagramPanel`, `DockerPanel`, `DeploymentQueue`, `LearnPanel`, `SettingsTransferDialog`; tool windows (`ProjectView`, `CommitPanel`, `StructurePanel`, `RunPanel`, `DebugPanel`, `TerminalPanel`, `TestsPanel`, `TodoPanel`, `PlotsPanel`, `ProblemsPanel`, `SearchPanel`, `LocationsPanel`); `MarkdownPane`; dialogs (`SettingsDialog` with `SettingsPage`s, `RunConfigDialog`, `BreakpointDialog`, `DiffView`, `QuickOpenDialog`); main window frame (`ToolWindows`, `ToolDock`, `MainMenuBar`, `EmptyEditor`, `TabPageRow`); appearance (`Theme`/`ThemeManager`, `AdaptiveStyle`, `FlatPainter`, `Icons`, `WindowChrome`, `UiMetrics`, `AppearanceMenu`) |
-| `native/app/` | `runApplication()`: UI scale, theme, translations, the window; `main.cpp` is the standalone executable for development and measurement |
+| `native/app/` | `runApplication()`: UI scale, theme, translations, the window and the application-wide `InputMethodCaret` (keeps the caret visible in every text field after an input method commits); `main.cpp` is the standalone executable for development and measurement |
 | `native/python/module.cpp` | The `jeditor_native._core` extension module on the stable ABI (3.11+): `run(argv) -> int`, `version() -> str`. Releases the GIL for the event loop |
 | `src/jeditor_native/` | The Python launch layer: DLL folder, `QT_PLUGIN_PATH`, the environment's `Scripts` on `PATH`, then `_core.run`. `cmake --install` puts `_core.pyd`, Qt's DLLs and the `qwindows` and `qmodernwindowsstyle` plugins here |
 | `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, dependency check, start-up check of the editor and its helpers with a throw-away settings folder), `check_memory.py` (runs `memory_check.perf` in the packaged editor and fails above the platform's memory budget), `launcher.py`, `i18n_strings.py` (collects `tr()` strings into the tables) |
@@ -168,7 +168,10 @@ the child environment (`--expand-user` or `--expand-header`).
 (`core/Deployment`) compares size and modification time with the per-host record on a worker. It skips
 paths the remote side refuses, links and files over 4 MiB. `DeploymentQueue` uploads one file at a time,
 can be cancelled from the task list and records only successful uploads. A batch upload asks for
-confirmation. Upload on save starts only after the user enables it and a host is chosen.
+confirmation. Upload on save starts only after the user enables it and a host is chosen. Hosts of kind SFTP, FTP
+and FTPS need no Python (`RemoteHost::uploadOnly()`): `deploymentHosts()` lists them, `remoteHosts()` leaves them out,
+and `core/PlainUploads` sends the file with `sftp` in batch mode or with curl. FTPS never falls back to plain FTP. The
+FTP password is asked for each upload (`askUploadPassword`), reaches curl on standard input, and is never stored.
 
 **Learn IDE Features.** `core/Lessons` defines lessons whose steps name the default shortcut of an
 action, so a custom keymap or another UI language does not break them. `LearnPanel` watches the window's
@@ -271,7 +274,8 @@ opens the REPL in a Terminal tab. The editor builds on Linux x64 and ARM64 (`lin
 `_core.abi3.so`, aqt Qt bundled under `jeditor_native/lib` with `$ORIGIN` RPATH unless Qt is the system's):
 `SecureChannel` uses OpenSSL EVP for the same AES-256-GCM wire format, `ProcessStats`/`ProcessList` read `/proc`,
 helpers lose `.exe` and are found beside the module with `dladdr`, and batch-file handling is Windows only.
-`.github/workflows/linux.yml` builds and tests both architectures.
+`.github/workflows/linux.yml` builds and tests both architectures. `sanitizer.yml` runs the C++ tests with
+AddressSanitizer (`JEDITOR_SANITIZE`) for pushes to `dev`, apart from the release workflows so it never delays them.
 
 **Window helpers.** `JEditorBrowser` and `JEditorWidgets` (Qt WebEngine, in `webview/`) and `JEditorMedia` (Qt
 Multimedia and FFmpeg, in `media/`) are separate programs, so the editor process loads none of those modules.
@@ -335,7 +339,10 @@ the process and turns run, test, task and debugger events into rate-limited noti
 (`core/SystemNotifications`). `InlineDebugValuesController` paints `name: value` after line ends from the
 Locals the Debug window already loaded (`core/InlineDebugValues` picks the names per line). The HTTP Client
 parses `.http` files in `core/HttpRequests` and runs curl with an argument list and the body on stdin, so
-the editor still links no network module; history lives under the config folder. Interactive rebase
+the editor still links no network module; history lives under the config folder. Requests are filled in one at a
+time just before they are sent, because `core/HttpHandlers` may have kept values from the response before. It reads
+a fixed set of statements, runs nothing of a script it does not fully understand, and its values stay in the
+panel's memory: notes and history name variables only. Interactive rebase
 (`core/GitRebase`, `GitRebaseFlow`) writes its own todo and message files in the git directory and replaces
 git's todo through a builtin-only sequence editor, so no editor ever opens. `syntax/PytestFixtures`
 indexes fixtures with Tree-sitter; `PytestFixtureAssist` answers definition, hover, completion and usages
@@ -644,7 +651,11 @@ encoding change or line separator selection.
 keeps the source location. Save All resumes dependent actions only after successful saves in the same
 workspace. Growing files switch to the same reader on reload. Editor buffers reaching 131,072
 UTF-16 units switch on save. The transition closes document language services and Git markers
-in all splits before applying large edits. A cancelled read restores the previous state. A Windows
+in all splits before applying large edits, and they come back once the text is complete if it has at most
+`kLanguageFeatureChars` (1 MiB) and is not paged. For documents above 128 Ki characters `SyntaxTree` parses in
+8 ms slices between events: `tree()` may meanwhile be the previous tree moved along with the edits, `isParsing()`
+says so, and code that acts on exact positions calls `completeTree()`, which finishes first. Above 1,000 lines
+`TreeSitterHighlighter` colours in slices too. A cancelled read restores the previous state. A Windows
 sharing conflict at commit retries on a worker and rechecks the disk version before every attempt.
 A separate serial queue stores, prunes and reads local history in save order. A large restore
 computes one Unicode-safe replacement range on a worker and joins the GUI slices into one undo

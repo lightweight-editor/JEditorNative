@@ -560,7 +560,7 @@ private slots:
         connect(&editor, &je::CodeEditor::largeFileModeEntered, lsp, &QObject::deleteLater);
         je::UsageHighlighter highlighter(&editor, lsp);
         editor.replaceAllText(QStringLiteral("total = 1\ntotal += 2\nprint(total)\n")
-                              + QStringLiteral("001,002\n").repeated(je::kBackgroundFileBytes / 8));
+                              + (QString(63, u'0') + u'\n').repeated(je::kLanguageFeatureChars / 64));
         placeCursor(editor, 2);
         QVERIFY(editor.save(nullptr));
         QTRY_VERIFY(retired.isNull());

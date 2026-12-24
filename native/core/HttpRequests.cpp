@@ -23,7 +23,7 @@ constexpr qint64 kMaxEnvironmentBytes = qint64{1} * 1024 * 1024;
 constexpr int kRandomIntBound = 1001;
 constexpr char kSharedEnvironment[] = "$shared";
 
-QString translate(const char* text) {
+QString tr(const char* text) {
     return QCoreApplication::translate("HttpRequests", text);
 }
 
@@ -42,8 +42,8 @@ QString commentText(const QString& trimmed) {
     return trimmed.mid(trimmed.startsWith(u'#') ? 1 : 2).trimmed();
 }
 
-// "> {% … %}"、"> 檔案.js" 與 ">> 檔案" 都是 PyCharm 的回應處理，這裡不支援
-// "> {% … %}", "> file.js" and ">> file" are PyCharm's response handling, which is not supported here.
+// "> {% … %}"、"> 檔案.js" 與 ">> 檔案" 都是 PyCharm 的回應處理；這裡只支援第一種
+// "> {% … %}", "> file.js" and ">> file" are PyCharm's response handling; only the first is supported here.
 bool isHandlerLine(const QString& trimmed) {
     return trimmed.startsWith(u'>');
 }
@@ -87,9 +87,7 @@ public:
         case Stage::Headers: headerLine(line); return;
         case Stage::Body: bodyLine(line); return;
         case Stage::Handler:
-            if (line.contains(QLatin1String("%}"))) {
-                stage_ = Stage::Body;
-            }
+            handlerLine(line);
             return;
         }
     }
@@ -186,11 +184,20 @@ private:
     }
 
     void startHandler(const QString& trimmed) {
-        block_.hasResponseHandler = true;
         const qsizetype open = trimmed.indexOf(QLatin1String("{%"));
-        if (open >= 0 && trimmed.indexOf(QLatin1String("%}"), open) < 0) {
-            stage_ = Stage::Handler;
-        } else if (stage_ == Stage::Headers || stage_ == Stage::Url) {
+        if (open < 0) {
+            block_.hasFileHandler = true;
+            stage_ = Stage::Body;
+            return;
+        }
+        stage_ = Stage::Handler;
+        handlerLine(trimmed.mid(open + 2));
+    }
+
+    void handlerLine(const QString& line) {
+        const qsizetype close = line.indexOf(QLatin1String("%}"));
+        block_.responseHandler += (close < 0 ? line : line.left(close)) + u'\n';
+        if (close >= 0) {
             stage_ = Stage::Body;
         }
     }
@@ -235,7 +242,7 @@ void mergeEnvironmentJson(const QByteArray& json, const QString& fileName, HttpE
     if (error.error != QJsonParseError::NoError || !document.isObject()) {
         out.errors.append(QStringLiteral("%1: %2").arg(fileName, error.error != QJsonParseError::NoError
                                                                      ? error.errorString()
-                                                                     : translate("expected an object of environments")));
+                                                                     : tr("expected an object of environments")));
         return;
     }
     const QJsonObject environments = document.object();
@@ -260,7 +267,7 @@ QByteArray readSmallFile(const QString& path, qint64 limit, QString* error) {
     }
     if (file.size() > limit || !file.open(QIODevice::ReadOnly)) {
         *error = QStringLiteral("%1: %2").arg(QFileInfo(path).fileName(),
-                                              file.size() > limit ? translate("file is too large") : file.errorString());
+                                              file.size() > limit ? tr("file is too large") : file.errorString());
         return {};
     }
     return file.readAll();
@@ -274,13 +281,13 @@ std::optional<QByteArray> readInclude(const QString& reference, const QString& f
     const QString project = projectRoot.isEmpty() ? QString() : QFileInfo(projectRoot).canonicalFilePath();
     const QString folder = QFileInfo(base).canonicalFilePath();
     if (canonical.isEmpty() || !target.isFile()) {
-        *error = translate("The body file %1 was not found.").arg(reference);
+        *error = tr("The body file %1 was not found.").arg(reference);
         return std::nullopt;
     }
     // 只讀專案或請求檔資料夾裡的檔案，請求檔不能把任意檔案送出去
     // Only files inside the project or the request file's folder; a request file cannot send arbitrary files away.
     if (!isInside(canonical, project) && !isInside(canonical, folder)) {
-        *error = translate("The body file %1 is outside the project.").arg(reference);
+        *error = tr("The body file %1 is outside the project.").arg(reference);
         return std::nullopt;
     }
     QString readError;
@@ -304,7 +311,7 @@ void prepareUrl(const HttpRequestBlock& block, const QHash<QString, QString>& va
     static const QRegularExpression whitespace(QStringLiteral(R"(\s)"));
     const QString scheme = QUrl(out.url).scheme().toLower();
     if (out.url.contains(whitespace) || (scheme != QLatin1String("http") && scheme != QLatin1String("https"))) {
-        out.error = translate("Only http and https URLs without spaces can be sent: %1").arg(out.url);
+        out.error = tr("Only http and https URLs without spaces can be sent: %1").arg(out.url);
     }
 }
 
@@ -329,7 +336,7 @@ void prepareBody(const HttpRequestBlock& block, const QHash<QString, QString>& v
             return;
         }
         if (out.body.size() > kHttpMaxBodyBytes) {
-            out.error = translate("The request body is larger than 10 MB.");
+            out.error = tr("The request body is larger than 10 MB.");
             return;
         }
     }
@@ -494,18 +501,19 @@ PreparedHttpRequest prepareHttpRequest(const HttpRequestBlock& block, const QHas
                                   substituteHttpVariables(header.value, variables, &out.unresolved)};
         // 變數值裡的換行會變成另一個標頭，不送 / A line break inside a value would forge another header.
         if (hasLineBreak(line.name) || hasLineBreak(line.value)) {
-            out.error = translate("The header %1 contains a line break.").arg(header.name);
+            out.error = tr("The header %1 contains a line break.").arg(header.name);
         }
         out.headers.append(line);
     }
-    if (block.hasResponseHandler) {
-        out.warnings.append(translate("Response handler scripts are not supported and were skipped."));
+    out.responseHandler = block.responseHandler;
+    if (block.hasFileHandler) {
+        out.warnings.append(tr("\"> file\" and \">> file\" response handlers are not supported and were skipped."));
     }
     if (out.error.isEmpty()) {
         prepareBody(block, variables, filePath, projectRoot, out);
     }
     if (!out.unresolved.isEmpty()) {
-        out.warnings.append(translate("Unresolved variables: %1").arg(out.unresolved.join(QStringLiteral(", "))));
+        out.warnings.append(tr("Unresolved variables: %1").arg(out.unresolved.join(QStringLiteral(", "))));
     }
     return out;
 }

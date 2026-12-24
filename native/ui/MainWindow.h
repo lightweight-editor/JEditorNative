@@ -479,6 +479,7 @@ private:
     void deployChangedFiles();
     void deployCurrentFile();
     void uploadOnSave(const QString& path);
+    void startUpload(const RemoteHost& host, const DeploymentPlan& plan);
     void uploadForRemoteRun(const RemoteHost& host, std::function<void(bool)> then);
     void saveAndUpload(const RemoteHost& host, const std::function<void(bool)>& then);
     void uploadThen(const RemoteHost& host, const DeploymentPlan& plan, const std::function<void(bool)>& then);

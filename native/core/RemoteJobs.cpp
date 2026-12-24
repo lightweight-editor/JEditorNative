@@ -1,6 +1,8 @@
 #include "core/RemoteJobs.h"
 
+#include "core/ClientProcess.h"
 #include "core/LspTypes.h"
+#include "core/PlainUploads.h"
 #include "core/Settings.h"
 #include "core/WorkerPools.h"
 
@@ -48,7 +50,6 @@ namespace {
 using Action = RemoteRequest::Action;
 using Promise = QPromise<RemoteResult>;
 constexpr int kClientTimeoutMs = 30000;
-constexpr int kCancelIntervalMs = 40;
 constexpr int kMaxHeaderBytes = 1024 * 1024;
 constexpr int kMaxCommandBytes = 24 * 1024;
 constexpr int kMaxArguments = 64;
@@ -305,12 +306,8 @@ QString buildCommand(const RemoteRequest& request, const LocalFile& local, RunCo
         environment.insert("SSH_ASKPASS_REQUIRE", "never");
         // SSH 會把命令重新組成文字。固定程式用單引號，參數只含 Base64，檔案內容只走 stdin。
         // SSH rejoins the command as text. Quote the fixed code, encode parameters, and use stdin for file contents.
-        command.arguments = QStringList{"-T", "-F", "none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o",
-                                        "UpdateHostKeys=no"}
-                            + sshForwarding(request.program.forwardedPort)
-                            + QStringList{"-o", "ForwardAgent=no", "-o", "PermitLocalCommand=no", "-o", "ConnectTimeout=10",
-                                          "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "-p",
-                                          QString::number(host.port), "--", host.address, host.python, "-I", "-S", "-c",
+        command.arguments = QStringList{"-T"} + strictSshOptions() + sshForwarding(request.program.forwardedPort)
+                            + QStringList{"-p", QString::number(host.port), "--", host.address, host.python, "-I", "-S", "-c",
                                           u'\'' + script + u'\'', encoded};
     } else {
         environment = localContainerEnvironment();
@@ -322,46 +319,12 @@ QString buildCommand(const RemoteRequest& request, const LocalFile& local, RunCo
 }
 
 Reply exchange(const RunCommand& command, const QByteArray& input, qsizetype maxBytes, int timeoutMs, Promise& promise) {
-    Reply reply;
-    QEventLoop loop;
-    QTimer timer;
-    QDeadlineTimer deadline(timeoutMs);
-    QProcess process;
-    process.setWorkingDirectory(command.workingDirectory);
-    process.setProcessEnvironment(command.environment);
-    process.setStandardErrorFile(QProcess::nullDevice());
-    const auto collect = [&] {
-        const auto bytes = process.readAllStandardOutput();
-        if (reply.bytes.size() + bytes.size() > maxBytes + kMaxHeaderBytes) {
-            reply.error = invalidReply();
-            process.kill();
-        } else {
-            reply.bytes.append(bytes);
-        }
-    };
-    QObject::connect(&process, &QProcess::readyReadStandardOutput, &loop, collect);
-    QObject::connect(&process, &QProcess::finished, &loop, &QEventLoop::quit);
-    QObject::connect(&process, &QProcess::errorOccurred, &loop, [&](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            loop.quit();
-        }
-    });
-    QObject::connect(&timer, &QTimer::timeout, &loop, [&] {
-        if (promise.isCanceled() || deadline.hasExpired()) {
-            reply.error = tr("Remote request timed out or was canceled.");
-            process.kill();
-        }
-    });
-    timer.start(kCancelIntervalMs);
-    process.start(command.program, command.arguments);
-    if (process.state() != QProcess::NotRunning) {
-        process.write(input);
-        process.closeWriteChannel();
-        loop.exec();
-    }
-    collect();
-    if (process.error() != QProcess::FailedToStart && process.exitStatus() == QProcess::NormalExit) {
-        reply.code = process.exitCode();
+    ClientReply client = runClient(command, input, {maxBytes + kMaxHeaderBytes, timeoutMs}, [&promise] { return promise.isCanceled(); });
+    Reply reply{std::move(client.output), {}, client.code};
+    if (client.end == ClientReply::End::TooLarge) {
+        reply.error = invalidReply();
+    } else if (client.end == ClientReply::End::Stopped) {
+        reply.error = tr("Remote request timed out or was canceled.");
     }
     return reply;
 }
@@ -619,11 +582,32 @@ int replyTimeout(Action action) {
     return action == Action::Install ? kInstallTimeoutMs : action == Action::Collect ? kCollectTimeoutMs : kClientTimeoutMs;
 }
 
+// 主機上沒有我們的 Python 轉接程式，只能檢查連線與上傳 / There is no Python relay on the host, so checking the connection and
+// uploading are all it can do.
+void uploadPlain(const RemoteRequest& request, const LocalFile& local, Promise& promise, RemoteResult& result) {
+    if (request.action != Action::Upload && request.action != Action::Probe) {
+        result.error = tr("This host only takes uploads.");
+        return;
+    }
+    const PlainUpload upload{request.host, request.path, local.upload, request.password};
+    const PlainUploadResult reply = runPlainUpload(upload, [&promise] { return promise.isCanceled(); });
+    result.error = reply.error;
+    result.hostFailed = reply.hostFailed;
+    if (result.error.isEmpty()) {
+        result.transferred = local.upload.size();
+        result.rootExists = true;
+    }
+}
+
 RemoteResult execute(const RemoteRequest& request, Promise& promise) {
     RemoteResult result;
     LocalFile local;
     result.error = prepare(request, local);
     if (!result.error.isEmpty() || promise.isCanceled()) {
+        return result;
+    }
+    if (request.host.uploadOnly()) {
+        uploadPlain(request, local, promise, result);
         return result;
     }
     RunCommand command;
@@ -659,6 +643,11 @@ QFuture<RemoteResult> startRemoteRequest(RemoteRequest request) {
             promise.addResult(execute(request, promise));
         }
     });
+}
+
+QStringList strictSshOptions() {
+    return {"-F", "none", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "UpdateHostKeys=no", "-o", "ForwardAgent=no",
+            "-o", "PermitLocalCommand=no", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3"};
 }
 
 QStringList remoteLanguageServerCommand(const RemoteHost& host, QString* error, QProcessEnvironment* environment) {

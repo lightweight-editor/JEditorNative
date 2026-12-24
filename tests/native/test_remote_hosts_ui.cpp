@@ -19,7 +19,9 @@
 #include <QSignalSpy>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QInputDialog>
 #include <QLineEdit>
+#include <QSpinBox>
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QTimer>
@@ -108,6 +110,42 @@ private slots:
         page.apply();
         QVERIFY(je::remoteHosts(project.path()).isEmpty());
         QVERIFY(clients.actions().isEmpty());
+    }
+
+    void uploadOnlyHostsNeedNoPythonAndAskForTheirPassword() {
+        QTemporaryDir project;
+        je::RemoteInterpretersPage page(project.path());
+        page.findChild<QPushButton*>("remoteAdd")->click();
+        auto* editor = page.findChild<QDialog*>("remoteHostEditor");
+        QVERIFY(editor);
+        auto* kind = editor->findChild<QComboBox*>("remoteKind");
+        auto* port = editor->findChild<QSpinBox*>("remotePort");
+        editor->findChild<QLineEdit*>("remoteName")->setText("Web space");
+        editor->findChild<QLineEdit*>("remoteAddress")->setText("me@web.example");
+        editor->findChild<QLineEdit*>("remoteRoot")->setText("/htdocs");
+        kind->setCurrentIndex(kind->findData(static_cast<int>(je::RemoteHost::Kind::Ftps)));
+        QCOMPARE(port->value(), je::RemoteHost::kDefaultFtpPort);
+        QVERIFY(editor->findChild<QLineEdit*>("remotePython")->isHidden());
+        kind->setCurrentIndex(kind->findData(static_cast<int>(je::RemoteHost::Kind::Sftp)));
+        QCOMPARE(port->value(), je::RemoteHost::kDefaultPort);
+        port->setValue(2222);
+        kind->setCurrentIndex(kind->findData(static_cast<int>(je::RemoteHost::Kind::Ftp)));
+        QCOMPARE(port->value(), 2222);
+        editor->findChild<QPushButton*>("remoteTest")->click();
+        auto* question = editor->findChild<QInputDialog*>("uploadPassword");
+        QVERIFY(question);
+        QCOMPARE(question->textEchoMode(), QLineEdit::Password);
+        QVERIFY(question->labelText().contains("me@web.example") && question->labelText().contains("unencrypted"));
+        question->reject();
+        QVERIFY(editor->findChild<QLabel*>("remoteTestResult")->text().isEmpty());
+        editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        page.apply();
+        QVERIFY(je::remoteHosts(project.path()).isEmpty());
+        const auto hosts = je::deploymentHosts(project.path());
+        QCOMPARE(hosts.size(), 1);
+        QCOMPARE(hosts.first().destination(), QString("FTP me@web.example:2222"));
+        je::RemoteInterpretersPage again(project.path());
+        QCOMPARE(again.findChild<QTreeWidget*>()->topLevelItemCount(), 1);
     }
 
     void raspberryPiProfileFollowsTheUserAndTestsTheConnection() {

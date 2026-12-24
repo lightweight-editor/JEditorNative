@@ -156,8 +156,10 @@ the Windows package of the release and run:
 winget validate --manifest winget
 ```
 
-Nothing is submitted. To offer the version in winget, open a pull request with the files at
-[microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs).
+When the code that makes them changes, the `winget` workflow installs the latest release from its manifests, starts it and
+removes it again. Nothing is submitted. To offer a version in winget, open a pull request with the files at
+[microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs). The package identifier is `JE-Chen.JEditorNative`; keep it,
+because installed copies find their updates by it.
 
 ## Contribute
 
@@ -177,6 +179,8 @@ Nothing is submitted. To offer the version in winget, open a pull request with t
 - Read [architecture.md](https://github.com/lightweight-editor/JEditorNative/blob/main/architecture.md) first. It
   describes the layers, the main flows and where to add things.
 - Base your work on `dev`. The build must stay free of warnings, and `ruff check src exe tests native` must pass.
+- To look for memory errors, run the tests with AddressSanitizer: `cmake --preset windows-asan`, `cmake --build --preset asan`
+  and `ctest --preset asan`. On Linux all three presets are called `linux-asan`. GitHub does this for every push to `dev`.
 - Put logic into `native/core` with a test, and measure memory and CPU before and after a change that could affect them.
 - Set `JEDITOR_CONFIG_DIR` to an empty folder while you test, so that your own settings stay as they are.
 

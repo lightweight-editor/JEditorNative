@@ -60,7 +60,7 @@ void replaceSelection(CodeEditor* editor, QTextCursor cursor, const QString& tex
 QList<TextRange> candidateRanges(CodeEditor* editor, int start, int end) {
     QList<TextRange> ranges = enclosingRanges(editor->currentText(), start, end);
     if (editor->syntaxTree() != nullptr) {
-        ranges.append(syntaxRanges(editor->syntaxTree()->tree(), start, end));
+        ranges.append(syntaxRanges(editor->syntaxTree()->completeTree(), start, end));
     }
     ranges.removeIf([start, end](const TextRange& range) {
         return range.start > start || range.end < end || (range.start == start && range.end == end);

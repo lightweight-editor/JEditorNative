@@ -36,7 +36,7 @@ constexpr int kJsonIndent = 2;
 constexpr char kIndexFile[] = "http-requests-log.json";
 constexpr char kMask[] = "****";
 
-QString translate(const char* text) {
+QString tr(const char* text) {
     return QCoreApplication::translate("HttpRequests", text);
 }
 
@@ -435,7 +435,7 @@ QString appendHttpHistory(const QString& directory, HttpHistoryEntry* entry, con
     entry->responseHeaders = maskedHttpHeaders(entry->responseHeaders);
     const QDir dir(directory);
     if (!QDir().mkpath(directory)) {
-        return translate("Cannot create the folder %1.").arg(QDir::toNativeSeparators(directory));
+        return tr("Cannot create the folder %1.").arg(QDir::toNativeSeparators(directory));
     }
     if (!body.isEmpty()) {
         const QString name = uniqueBodyName(dir, *entry, isPlainFileName(extension) ? extension : QString());

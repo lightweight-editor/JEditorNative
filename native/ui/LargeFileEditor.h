@@ -16,8 +16,11 @@ namespace je {
 
 class CodeEditor;
 
-/// 所有分割檢視共用主要編輯器的讀寫作業。工作執行緒只接收快照，Qt 文件永遠留在 GUI 執行緒。
+/// 所有分割檢視共用主要編輯器的讀寫作業。工作執行緒只接收快照，Qt 文件永遠留在 GUI 執行緒。載入後不超過
+/// kLanguageFeatureChars 的文件仍有語法與語言伺服器，更大或分頁顯示的才只當純文字。
 /// Split views share the primary's operation. Workers only receive snapshots. The Qt document stays on the GUI thread.
+/// Once loaded, a document of up to kLanguageFeatureChars still has syntax and a language server; only a larger or a paged
+/// one is plain text.
 class LargeFileEditor final : public QObject {
 public:
     explicit LargeFileEditor(CodeEditor* editor);
@@ -27,6 +30,8 @@ public:
     bool saving() const;
     bool editable() const;
     bool paged() const { return state_ == State::Paged; }
+    /// 太大、分頁顯示或還沒載入完，所以沒有語言功能 / Too large, paged or still loading, hence without language features.
+    bool plainText() const { return plainText_; }
     LspPosition sourcePosition(LspPosition local) const;
     bool reload(const QString& encoding, QString* error);
     bool deferNavigation(CodeEditor* view, LspPosition& position);
@@ -42,7 +47,10 @@ private:
     void startRead(Request request, const QString& encoding, int page, const QString& history = {});
     void applyImage(Request request, LargeFileImage image);
     void insertSlice();
+    void replaceAtOnce();
     void finishRead();
+    void enterPlainText();
+    void showError(const QString& error);
     void updatePanel();
     void captureCarets();
     void restoreCarets();
@@ -71,6 +79,7 @@ private:
     bool selectEncoding_ = false;
     bool keepUndo_ = false;
     bool firstEdit_ = true;
+    bool plainText_ = true;
     QLabel* label_;
     QSpinBox* page_;
     QToolButton* retry_;

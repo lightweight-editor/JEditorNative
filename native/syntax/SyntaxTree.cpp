@@ -3,13 +3,16 @@
 #include "syntax/HighlightQuery.h"
 
 #include <QByteArray>
+#include <QDeadlineTimer>
 #include <QLibrary>
 #include <QLoggingCategory>
 
 #include <tree_sitter/api.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <memory>
+#include <utility>
 
 #include "PythonHighlightsQuery.inc"
 
@@ -27,6 +30,21 @@ TSPoint toPoint(TextPoint point) {
 
 std::uint32_t toByte(qsizetype position) {
     return static_cast<std::uint32_t>(position) * 2;
+}
+
+// 這個長度以內一次剖析完，開檔第一眼就有顏色 / Up to this length a document is parsed at once, so it opens with its colours.
+constexpr qsizetype kParseAtOnceChars = 128 * 1024;
+constexpr int kSliceMs = 8;
+
+const char* readText(void* payload, std::uint32_t byte, TSPoint, std::uint32_t* bytesRead) {
+    const auto* text = static_cast<const QString*>(payload);
+    const std::uint32_t size = toByte(text->size());
+    *bytesRead = byte < size ? size - byte : 0;
+    return byte < size ? reinterpret_cast<const char*>(text->utf16()) + byte : "";
+}
+
+bool isSliceOver(TSParseState* state) {
+    return static_cast<const QDeadlineTimer*>(state->payload)->hasExpired();
 }
 
 }  // namespace
@@ -96,7 +114,10 @@ SyntaxTree::SyntaxTree(DocumentMirror* mirror, const TSLanguage* language, QObje
     ts_parser_set_language(parser_, language);
     connect(mirror_, &DocumentMirror::changed, this, &SyntaxTree::onChanged);
     connect(mirror_, &DocumentMirror::reset, this, &SyntaxTree::reparseAll);
-    tree_ = parse(nullptr);
+    next_.setSingleShot(true);
+    next_.setInterval(0);
+    connect(&next_, &QTimer::timeout, this, [this] { continueParse(false); });
+    startParse();
 }
 
 SyntaxTree::~SyntaxTree() {
@@ -115,6 +136,11 @@ const TSTree* SyntaxTree::tree() const {
     return snapshotRevision_ == mirror_->revision() ? snapshot_.get() : nullptr;
 }
 
+const TSTree* SyntaxTree::completeTree() {
+    continueParse(true);
+    return tree();
+}
+
 void SyntaxTree::publish(std::shared_ptr<const TSTree> snapshot, int revision) {
     if (!parser_ && revision == mirror_->revision()) {
         snapshot_ = std::move(snapshot);
@@ -123,52 +149,85 @@ void SyntaxTree::publish(std::shared_ptr<const TSTree> snapshot, int revision) {
     }
 }
 
-TSTree* SyntaxTree::parse(const TSTree* oldTree) const {
-    const QString& text = mirror_->text();
-    if (text.size() > kMaxParsedLength) {
-        return nullptr;
-    }
-    return ts_parser_parse_string_encoding(parser_, oldTree, reinterpret_cast<const char*>(text.utf16()),
-                                           toByte(text.size()), TSInputEncodingUTF16LE);
-}
-
 void SyntaxTree::reparseAll() {
     if (tree_ != nullptr) {
-        ts_tree_delete(tree_);
+        ts_tree_delete(std::exchange(tree_, nullptr));
     }
-    tree_ = parse(nullptr);
-    emit rangeInvalidated(0, static_cast<int>(mirror_->text().size()));
+    startParse();
 }
 
-void SyntaxTree::onChanged(const DocumentChange& change) {
-    if (tree_ == nullptr) {
-        reparseAll();
+void SyntaxTree::startParse() {
+    ts_parser_reset(parser_);
+    source_ = mirror_->text();
+    parsing_ = true;
+    sliced_ = false;
+    if (source_.size() > kMaxParsedLength) {
+        finishParse(nullptr);
         return;
     }
-    const TSInputEdit edit{
-        toByte(change.position),
-        toByte(change.position + change.removedText.size()),
-        toByte(change.position + change.insertedText.size()),
-        toPoint(change.start),
-        toPoint(change.oldEnd),
-        toPoint(change.newEnd),
-    };
-    ts_tree_edit(tree_, &edit);
-    TSTree* newTree = parse(tree_);
-    if (newTree == nullptr) {
-        reparseAll();
+    continueParse(source_.size() <= kParseAtOnceChars);
+}
+
+void SyntaxTree::continueParse(bool toTheEnd) {
+    if (!parsing_) {
+        return;
+    }
+    QDeadlineTimer deadline = toTheEnd ? QDeadlineTimer(QDeadlineTimer::Forever) : QDeadlineTimer(kSliceMs);
+    const TSInput input{&source_, readText, TSInputEncodingUTF16LE, nullptr};
+    // 被時間打斷時傳回空指標，剖析器記得做到哪裡 / Null when time ran out; the parser remembers how far it got.
+    TSTree* next = ts_parser_parse_with_options(parser_, tree_, input, TSParseOptions{&deadline, isSliceOver});
+    if (next == nullptr && deadline.hasExpired()) {
+        sliced_ = true;
+        next_.start();
+        return;
+    }
+    finishParse(next);
+}
+
+void SyntaxTree::finishParse(TSTree* next) {
+    next_.stop();
+    parsing_ = false;
+    source_.clear();
+    TSTree* old = std::exchange(tree_, next);
+    const int editedStart = std::exchange(editedStart_, -1);
+    const int editedEnd = std::exchange(editedEnd_, -1);
+    if (old == nullptr || next == nullptr) {
+        ts_tree_delete(old);
+        emit rangeInvalidated(0, static_cast<int>(mirror_->text().size()));
         return;
     }
     // 只有結構真的變了的範圍要重新上色，例如輸入三個引號之後的整段
     // Only ranges whose structure changed need recolouring, such as everything after a typed triple quote.
     std::uint32_t count = 0;
-    TSRange* ranges = ts_tree_get_changed_ranges(tree_, newTree, &count);
-    ts_tree_delete(tree_);
-    tree_ = newTree;
+    TSRange* ranges = ts_tree_get_changed_ranges(old, next, &count);
+    ts_tree_delete(old);
     for (std::uint32_t i = 0; i < count; ++i) {
         emit rangeInvalidated(static_cast<int>(ranges[i].start_byte / 2), static_cast<int>(ranges[i].end_byte / 2));
     }
     free(ranges);
+    if (sliced_ && editedStart >= 0) {
+        // Qt 上色這幾行時用的還是舊樹 / Qt coloured these lines with the previous tree.
+        emit rangeInvalidated(editedStart, editedEnd);
+    }
+}
+
+void SyntaxTree::onChanged(const DocumentChange& change) {
+    if (tree_ != nullptr) {
+        const TSInputEdit edit{
+            toByte(change.position),
+            toByte(change.position + change.removedText.size()),
+            toByte(change.position + change.insertedText.size()),
+            toPoint(change.start),
+            toPoint(change.oldEnd),
+            toPoint(change.newEnd),
+        };
+        ts_tree_edit(tree_, &edit);
+        const int removedEnd = change.position + static_cast<int>(change.removedText.size());
+        const int insertedEnd = change.position + static_cast<int>(change.insertedText.size());
+        editedEnd_ = editedEnd_ >= removedEnd ? editedEnd_ + insertedEnd - removedEnd : insertedEnd;
+        editedStart_ = editedStart_ < 0 ? change.position : std::min(editedStart_, change.position);
+    }
+    startParse();
 }
 
 }  // namespace je
