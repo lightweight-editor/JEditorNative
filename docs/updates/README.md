@@ -55,3 +55,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261222-09 | 2026-12-22 | 合併到 main 並發布 v0.1.0.73；指南網站與影片上線 | #done #release #docs |
 | U-20261224-01 | 2026-12-24 | 關閉分頁時編輯器不再當機 | #done #fix #lsp #tests |
 | U-20261224-02 | 2026-12-24 | 輸入中文後游標不再消失 | #done #fix #ui #tests |
+| U-20261224-03 | 2026-12-24 | 發布 v0.1.0.85；排定後續擴充 | #done #release |

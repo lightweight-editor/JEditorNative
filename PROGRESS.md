@@ -100,11 +100,30 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 
 依序進行；每項完成就刪掉並記到 `docs/updates/`。
 
-第一階段：先修的錯誤
+第一階段：穩定性
 
+- **#74** CI 加一個 AddressSanitizer 工作（Linux x64，`JEDITOR_SANITIZE` 選項，`offscreen` 跑全部 C++ 測試）。完成條件：把 `ea8345c`
+  的修正暫時拿掉時這個工作要失敗，放回去要通過；不拖慢原本三個平台的工作。
+- **#75** 補「語言伺服器開著時」的測試：關分頁、關分割檢視、關專案、結束程式，各在診斷還在送的時候做一次。
+- **#76** 〔未確認〕當機報告抓不到堆積損毀（`0xc0000374`）：2026-12-24 的當機沒有留下報告，推測這種例外不經過
+  `SetUnhandledExceptionFilter`。先用子行程故意弄壞堆積來重現，再試 `AddVectoredExceptionHandler`。完成條件：子行程留下報告，正常例外
+  不會多寫一份。
+- **#77** 游標消失的修正（U-20261224-02）擴及其他可輸入的文字框：提交訊息、AI 助理、合併結果、結構搜尋、重訂基底的訊息等。抽成共用的
+  做法，不要每個元件各寫一份。先等 #73 用真的輸入法確認修正有效。
 
-第二階段：發布品質
+第二階段：功能擴充
+
+- **#78** 128 KiB 以上的檔案也能有語言功能。現在 `kBackgroundFileBytes` 同時決定「背景載入」與「關掉語言伺服器、補全、摺疊、大綱、
+  Git 標記」；本專案 `.venv` 的 2134 個 Python 檔有 23 個超過。做法：把兩個門檻分開，沒有分頁顯示的檔案先開到 1 MiB，再依量測調整。
+  完成條件：1 MiB 的檔案打字不卡，並記錄開檔與打字前後的記憶體與 CPU；分頁顯示的檔案維持唯讀。
+- **#79** HTTP Client 的回應處理：從回應取值存成變數，給後面的請求用（例如登入後的 token）。先支援 `client.global.set` 搭配
+  `response.body`／`response.headers` 的取值寫法，不執行任意 JavaScript，也就不必載入 Qt Qml（`Qt6Qml.dll` 5.1 MB）。看不懂的腳本照舊
+  略過並說明。取到的值只放在記憶體，不寫進檔案。
+- **#80** 部署到沒有 Python 的主機：SFTP 用系統的 `sftp`，FTP／FTPS 用 `curl`，都以參數清單啟動。密碼每次詢問，不儲存。現在的上傳
+  靠遠端的 Python，那條路徑保留。
+- **#81** 繁中指南補上只有英文的四頁：`plugins.md`、`color-schemes.md`、`pycharm-feature-map.md`、`pycharm-inspections.md`。
+
+第三階段：發布品質
 
 - **#53** 〔決定〕Windows 簽章與 macOS 公證要付費申請。winget 資訊清單已由發布流程產生（`exe/winget_manifest.py`），還要決定
   套件識別碼（目前用 `JE-Chen.JEditorNative`，送出後不能改）、實際安裝一次，再由擁有者送到 microsoft/winget-pkgs。
-
