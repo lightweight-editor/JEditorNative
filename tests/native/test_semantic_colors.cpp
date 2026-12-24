@@ -18,6 +18,8 @@
 #include <QTextLayout>
 #include <QtTest>
 
+#include <memory>
+
 namespace {
 
 constexpr int kServerTimeoutMs = 30000;
@@ -169,6 +171,32 @@ private slots:
         QCOMPARE(manager.diagnostics(path).size(), 1);
         manager.setChecksWholeProject(false);
         QVERIFY(manager.diagnostics(path).isEmpty());
+    }
+
+    // 關掉分頁時，語言伺服器的連線在編輯器解構到一半才結束，不能再回頭改那個編輯器
+    // Closing a tab ends the language server link halfway through the editor's destruction, so the link must not reach
+    // back into that editor.
+    void closingAnEditorDoesNotReachBackIntoIt() {
+        Project project({});
+        if (!project.usable) {
+            QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        je::LspManager manager;
+        manager.setProjectRoot(project.dir.path());
+        auto editor = std::make_unique<je::CodeEditor>();
+        QVERIFY(editor->loadFile(project.write("main.py", "value = 1\n"), nullptr));
+        const auto* link = new je::EditorLsp(editor.get(), &manager);
+        QTRY_VERIFY_WITH_TIMEOUT(link->sessionGeneration() > 0, kServerTimeoutMs);
+        // 留一份路徑，解構後的字串內容才還在，錯誤每次都會重現 / A copy keeps the path's text alive after the editor's own
+        // string is gone, so the mistake shows every time.
+        const QString path = editor->filePath();
+        QSignalSpy reported(&manager, &je::LspManager::diagnosticsChanged);
+        int touched = 0;
+        connect(editor.get(), &je::CodeEditor::markersChanged, &manager, [&touched] { ++touched; });
+        editor.reset();
+        QVERIFY(!reported.isEmpty());
+        QCOMPARE(reported.first().first().toString(), path);
+        QCOMPARE(touched, 0);
     }
 
     void aRealServerAnswers_data() {
