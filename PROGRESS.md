@@ -107,9 +107,6 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 
 第二階段：功能擴充
 
-- **#79** HTTP Client 的回應處理：從回應取值存成變數，給後面的請求用（例如登入後的 token）。先支援 `client.global.set` 搭配
-  `response.body`／`response.headers` 的取值寫法，不執行任意 JavaScript，也就不必載入 Qt Qml（`Qt6Qml.dll` 5.1 MB）。看不懂的腳本照舊
-  略過並說明。取到的值只放在記憶體，不寫進檔案。
 - **#80** 部署到沒有 Python 的主機：SFTP 用系統的 `sftp`，FTP／FTPS 用 `curl`，都以參數清單啟動。密碼每次詢問，不儲存。現在的上傳
   靠遠端的 Python，那條路徑保留。
 

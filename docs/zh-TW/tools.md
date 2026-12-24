@@ -82,7 +82,34 @@ Content-Type: application/json
 
 - 雙大括號裡的變數來自檔案本身、`http-client.env.json`，機密則放在 `http-client.private.env.json`。在編輯器上方選擇環境。
 - **HTTP Client** 視窗顯示狀態、時間、標頭和本文，並保留專案最近 50 筆回應。含有認證的標頭會遮蔽。
-- 不會執行回應處理腳本。
+
+<!-- {% raw %} -->
+
+### 使用回應裡的值
+
+回應處理可以把值留給後面的請求用，例如登入後拿到的 token：
+
+```http
+### 登入
+POST https://api.example.com/login
+Content-Type: application/json
+
+{"user": "me", "password": "{{password}}"}
+
+> {%
+    client.global.set("token", response.body.token);
+%}
+
+### 列出訂單
+GET https://api.example.com/orders
+Authorization: Bearer {{token}}
+```
+
+- 值可以來自 `response.body`、`response.status` 和 `response.headers.valueOf("名稱")`。
+- 值只留在記憶體，關閉專案就清除，不會寫進檔案。
+- 其他腳本不會執行。只要有一行不是這些寫法，那段處理就完全不執行，並在回應裡說明。
+
+<!-- {% endraw %} -->
 
 ## Docker 與 Podman
 

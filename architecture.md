@@ -335,7 +335,10 @@ the process and turns run, test, task and debugger events into rate-limited noti
 (`core/SystemNotifications`). `InlineDebugValuesController` paints `name: value` after line ends from the
 Locals the Debug window already loaded (`core/InlineDebugValues` picks the names per line). The HTTP Client
 parses `.http` files in `core/HttpRequests` and runs curl with an argument list and the body on stdin, so
-the editor still links no network module; history lives under the config folder. Interactive rebase
+the editor still links no network module; history lives under the config folder. Requests are filled in one at a
+time just before they are sent, because `core/HttpHandlers` may have kept values from the response before. It reads
+a fixed set of statements, runs nothing of a script it does not fully understand, and its values stay in the
+panel's memory: notes and history name variables only. Interactive rebase
 (`core/GitRebase`, `GitRebaseFlow`) writes its own todo and message files in the git directory and replaces
 git's todo through a builtin-only sequence editor, so no editor ever opens. `syntax/PytestFixtures`
 indexes fixtures with Tree-sitter; `PytestFixtureAssist` answers definition, hover, completion and usages

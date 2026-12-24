@@ -75,7 +75,7 @@ Groovy, Vue, Angular, React, ESLint, Prettier, Tailwind CSS, Mermaid, Swagger, M
 
 - Anything that needs JetBrains' servers or files: the JetBrains account, JetBrains' own completion model and the Gateway client.
 - Deployment over FTP, or over SFTP to a server without Python.
-- Response handler scripts in the HTTP client.
+- JavaScript in the HTTP client's response handlers, beyond keeping values for later requests.
 
 ## Default keymap, action by action
 

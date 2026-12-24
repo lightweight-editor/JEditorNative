@@ -61,3 +61,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261224-06 | 2026-12-24 | 繁中指南補齊最後四頁 | #docs #i18n |
 | U-20261224-07 | 2026-12-24 | 所有輸入框在輸入中文後都保留游標 | #editor #i18n |
 | U-20261224-08 | 2026-12-24 | 1 MiB 以內的檔案都有語言功能 | #editor #performance #large-files |
+| U-20261224-09 | 2026-12-24 | HTTP Client 的回應處理可以把值留給後面的請求 | #tools #http |

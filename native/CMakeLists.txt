@@ -133,6 +133,7 @@ add_library(jeditor_core STATIC
     core/Requirements.cpp
     core/RequirementsFiles.cpp
     # HTTP Client：.http 檔、環境檔、curl 參數與回應紀錄 / The HTTP Client: .http files, environments, curl and history
+    core/HttpHandlers.cpp
     core/HttpRequests.cpp
     core/HttpResponses.cpp
     core/PythonInstaller.cpp

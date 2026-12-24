@@ -6,6 +6,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QList>
 #include <QObject>
 #include <QPointer>
@@ -35,6 +36,12 @@ class HttpClientPanel;
 /// argument list (the body through standard input, never on the command line); responses appear in the HTTP Client
 /// tool window and join the project's last 50 in a history kept in the editor's own settings folder, not the project.
 /// Parsing, file reads and history writes run on worker threads.
+///
+/// 請求排隊等著，輪到時才代換變數，所以前一個回應的處理腳本設定的變數（見 core/HttpHandlers）後面的請求用得到。這些變數
+/// 蓋過同名的環境變數，只留在記憶體裡，換專案就清掉。
+/// Queued requests get their variables only when their turn comes, so what the handler of an earlier response set (see
+/// core/HttpHandlers) is there for the later ones. These variables override environment variables of the same name, stay
+/// in memory only and are cleared when the project changes.
 class HttpClient : public QObject {
     Q_OBJECT
 
@@ -66,6 +73,8 @@ public:
     QString environment() const { return environment_; }
     void setEnvironment(const QString& name);
     bool isRunning() const;
+    /// 回應處理腳本設定的變數 / The variables set by response handlers.
+    const QHash<QString, QString>& handlerVariables() const { return handlerVariables_; }
 
 signals:
     /// 一個請求結束並顯示後發出（測試用）/ Emitted once a request has finished and been shown (for tests).
@@ -74,6 +83,14 @@ signals:
     void environmentsLoaded();
 
 private:
+    /// 排隊中的請求，還沒代換變數 / A queued request whose variables are not substituted yet.
+    struct Queued {
+        HttpRequestBlock block;
+        QHash<QString, QString> variables;
+        QString filePath;
+        QString projectRoot;
+    };
+
     struct Running {
         PreparedHttpRequest request;
         QStringList arguments;
@@ -82,6 +99,7 @@ private:
         QDateTime time;
         QElapsedTimer elapsed;
         bool truncated = false;
+        QString projectRoot;
     };
 
     void createBanner(QWidget* parent);
@@ -90,6 +108,7 @@ private:
     void environmentChosen(int index);
     void startRun(CodeEditor* editor, const QList<int>& indexes);
     void startNext();
+    void send(PreparedHttpRequest request, const QString& projectRoot);
     void startProcess(const PreparedHttpRequest& request);
     void readOutput();
     void processFinished(int exitCode, bool crashed);
@@ -109,7 +128,11 @@ private:
     QString environment_;
     QString curl_;
     bool curlResolved_ = false;
-    QList<PreparedHttpRequest> queue_;
+    QList<Queued> queue_;
+    QHash<QString, QString> handlerVariables_;
+    /// handlerVariables_ 屬於這個專案 / The project handlerVariables_ belong to.
+    QString handlerProject_;
+    bool preparing_ = false;
     QPointer<QProcess> process_;
     Running running_;
     bool completing_ = false;
