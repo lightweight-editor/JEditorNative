@@ -100,11 +100,6 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 
 依序進行；每項完成就刪掉並記到 `docs/updates/`。
 
-第一階段：穩定性
-
-- **#74** CI 加一個 AddressSanitizer 工作（Linux x64，`JEDITOR_SANITIZE` 選項，`offscreen` 跑全部 C++ 測試）。完成條件：把 `ea8345c`
-  的修正暫時拿掉時這個工作要失敗，放回去要通過；不拖慢原本三個平台的工作。
-
 第三階段：發布品質
 
 - **#53** winget 上架。資訊清單由發布流程產生（`exe/winget_manifest.py`），v0.1.0.85 的已通過 `winget validate`，校驗碼與下載檔

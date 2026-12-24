@@ -172,6 +172,8 @@ winget，請帶著這些檔案到 [microsoft/winget-pkgs](https://github.com/mic
 
 - 先讀 [architecture.md](https://github.com/lightweight-editor/JEditorNative/blob/main/architecture.md)，裡面說明各層、主要流程，以及新功能該放在哪裡。
 - 以 `dev` 分支為基礎。建置不能有警告，`ruff check src exe tests native` 必須通過。
+- 要找記憶體錯誤時，用 AddressSanitizer 跑測試：`cmake --preset windows-asan`、`cmake --build --preset asan`、`ctest --preset asan`；
+  Linux 上三個預設組態都叫 `linux-asan`。每次推送到 `dev`，GitHub 也會跑一次。
 - 邏輯放進 `native/core` 並附上測試。可能影響記憶體或 CPU 的修改，前後都要測量。
 - 測試時把 `JEDITOR_CONFIG_DIR` 設成一個空資料夾，才不會動到你自己的設定。
 

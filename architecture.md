@@ -274,7 +274,8 @@ opens the REPL in a Terminal tab. The editor builds on Linux x64 and ARM64 (`lin
 `_core.abi3.so`, aqt Qt bundled under `jeditor_native/lib` with `$ORIGIN` RPATH unless Qt is the system's):
 `SecureChannel` uses OpenSSL EVP for the same AES-256-GCM wire format, `ProcessStats`/`ProcessList` read `/proc`,
 helpers lose `.exe` and are found beside the module with `dladdr`, and batch-file handling is Windows only.
-`.github/workflows/linux.yml` builds and tests both architectures.
+`.github/workflows/linux.yml` builds and tests both architectures. `sanitizer.yml` runs the C++ tests with
+AddressSanitizer (`JEDITOR_SANITIZE`) for pushes to `dev`, apart from the release workflows so it never delays them.
 
 **Window helpers.** `JEditorBrowser` and `JEditorWidgets` (Qt WebEngine, in `webview/`) and `JEditorMedia` (Qt
 Multimedia and FFmpeg, in `media/`) are separate programs, so the editor process loads none of those modules.
