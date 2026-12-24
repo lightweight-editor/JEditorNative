@@ -1,0 +1,78 @@
+# 記憶體錯誤檢查：在 Linux x64 上以 AddressSanitizer 建置並跑全部 C++ 測試。寫到已釋放的記憶體這類錯誤平常時有時無，在這裡
+# 走到就一定失敗。獨立的工作流程，不拖慢各平台的建置與發布。Actions 以 commit SHA 固定。
+# Memory error check: every C++ test on Linux x64, built with AddressSanitizer. Mistakes such as writing to freed memory
+# usually show only now and then; here they fail whenever a test reaches them. It is a workflow of its own, so the
+# platform builds and releases do not wait for it. Actions are pinned by commit SHA.
+name: Memory check
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sanitizer-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.10.3"
+
+jobs:
+  asan:
+    name: AddressSanitizer (x64)
+    # dev 的推送已經檢查過同一個 commit，從 dev 到 main 的 PR 不再跑一次
+    # A push to dev already checked this commit, so the pull request from dev to main does not run it again.
+    if: >-
+      github.event_name != 'pull_request' || github.head_ref != 'dev'
+      || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: System packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential ninja-build cmake git python3-dev python3-venv libssl-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libfontconfig1 libfreetype6 libdbus-1-3
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
+
+      - name: Python environment
+        run: |
+          uv venv --python /usr/bin/python3 .venv
+          uv pip install --python .venv/bin/python -r requirements-dev.txt
+
+      # 不裝 WebEngine 與 Multimedia：那兩個輔助程式沒有 C++ 測試 / Without WebEngine and Multimedia: their helpers have
+      # no C++ tests.
+      - name: Cache Qt
+        id: qt-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ runner.temp }}/Qt
+          key: qt-asan-${{ env.QT_VERSION }}-${{ hashFiles('.github/workflows/sanitizer.yml') }}
+
+      - name: Install Qt
+        if: steps.qt-cache.outputs.cache-hit != 'true'
+        run: >
+          uvx --from aqtinstall==3.3.0 aqt install-qt linux desktop "$QT_VERSION" linux_gcc_64
+          -O "$RUNNER_TEMP/Qt" -m qtimageformats
+
+      - name: Configure
+        env:
+          JEDITOR_QT_DIR: ${{ runner.temp }}/Qt/${{ env.QT_VERSION }}/gcc_64
+        run: cmake --preset linux-asan
+
+      - name: Build
+        run: cmake --build --preset linux-asan --parallel -- -k 0
+
+      # 檢查讓程式慢兩三倍，逾時放寬 / The checks make programs two or three times slower, so the timeout is longer.
+      - name: C++ tests
+        run: ctest --preset linux-asan --parallel 4 --timeout 900

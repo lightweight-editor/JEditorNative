@@ -14,6 +14,17 @@
       }
     },
     {
+      "name": "windows-asan",
+      "displayName": "Windows with AddressSanitizer (tests only)",
+      "inherits": "windows",
+      "binaryDir": "${sourceDir}/build-asan",
+      "cacheVariables": {
+        "JEDITOR_SANITIZE": "ON",
+        "JEDITOR_BUILD_PYTHON_MODULE": "OFF",
+        "JEDITOR_BUILD_APP": "OFF"
+      }
+    },
+    {
       "name": "linux",
       "displayName": "Linux (Ninja, Release; x64 and ARM64 such as Raspberry Pi)",
       "generator": "Ninja",
@@ -23,6 +34,17 @@
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_PREFIX_PATH": "$env{JEDITOR_QT_DIR}",
         "Python_EXECUTABLE": "${sourceDir}/.venv/bin/python"
+      }
+    },
+    {
+      "name": "linux-asan",
+      "displayName": "Linux with AddressSanitizer (tests only)",
+      "inherits": "linux",
+      "binaryDir": "${sourceDir}/build-asan",
+      "cacheVariables": {
+        "JEDITOR_SANITIZE": "ON",
+        "JEDITOR_BUILD_PYTHON_MODULE": "OFF",
+        "JEDITOR_BUILD_APP": "OFF"
       }
     },
     {
@@ -47,8 +69,17 @@
       "configuration": "Release"
     },
     {
+      "name": "asan",
+      "configurePreset": "windows-asan",
+      "configuration": "Release"
+    },
+    {
       "name": "linux",
       "configurePreset": "linux"
+    },
+    {
+      "name": "linux-asan",
+      "configurePreset": "linux-asan"
     },
     {
       "name": "macos",
@@ -63,10 +94,22 @@
       "output": { "outputOnFailure": true }
     },
     {
+      "name": "asan",
+      "configurePreset": "windows-asan",
+      "configuration": "Release",
+      "output": { "outputOnFailure": true }
+    },
+    {
       "name": "linux",
       "configurePreset": "linux",
       "output": { "outputOnFailure": true },
       "environment": { "QT_QPA_PLATFORM": "offscreen" }
+    },
+    {
+      "name": "linux-asan",
+      "configurePreset": "linux-asan",
+      "output": { "outputOnFailure": true },
+      "environment": { "QT_QPA_PLATFORM": "offscreen", "ASAN_OPTIONS": "detect_leaks=0" }
     },
     {
       "name": "macos",

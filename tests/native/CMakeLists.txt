@@ -17,6 +17,13 @@ endif()
 set(JEDITOR_TEST_VENV_SCRIPTS "${_venv_scripts}" CACHE PATH "Folder with the language server used by test_lsp_integration")
 set(JEDITOR_TEST_PYTHON "${_venv_python}" CACHE FILEPATH "Python (with debugpy, rope, coverage) used by the integration tests")
 
+# AddressSanitizer 的執行階段和編譯器放在一起，不在 PATH 上；複製到測試旁邊才啟動得了
+# AddressSanitizer's runtime sits beside the compiler and is not on PATH, so it is copied next to the tests.
+if(JEDITOR_SANITIZE AND MSVC)
+    get_filename_component(_compiler_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
+    file(COPY "${_compiler_dir}/clang_rt.asan_dynamic-x86_64.dll" DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/Release")
+endif()
+
 function(jeditor_add_test name)
     add_executable(${name} ${name}.cpp)
     target_link_libraries(${name} PRIVATE ${ARGN} Qt6::Test)

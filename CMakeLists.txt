@@ -23,6 +23,7 @@ option(JEDITOR_BUILD_PYTHON_MODULE "Build the _core Python extension module" ON)
 option(JEDITOR_BUILD_APP "Build the standalone C++ executable (development and profiling)" ON)
 option(JEDITOR_BUILD_TESTS "Build the Qt Test suites" ON)
 option(JEDITOR_WARNINGS_AS_ERRORS "Treat compiler warnings as errors with GCC and Clang" OFF)
+option(JEDITOR_SANITIZE "Build with AddressSanitizer to find memory errors; for testing, never for a release" OFF)
 
 # 只用 Qt 的基本模組：不載入 QtWebEngine、QML，記憶體才壓得下來
 # Only the base Qt modules: no QtWebEngine or QML, which is what keeps memory low.
@@ -61,6 +62,22 @@ if(APPLE)
 endif()
 if(NOT WIN32)
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+endif()
+
+# 記憶體錯誤檢查：放在第三方程式碼之前，讓 Tree-sitter 等也一起檢查。最佳化降到 -O1，回報的呼叫堆疊才看得懂
+# Memory error checking. It comes before the third-party code so Tree-sitter and the rest are checked too. -O1 keeps the
+# reported call stacks readable.
+if(JEDITOR_SANITIZE)
+    if(MSVC)
+        # Qt 的靜態進入點沒有容器標註，混用會連結失敗 / Qt's static entry point has no container annotations, and mixing the
+        # two does not link.
+        add_compile_options(/fsanitize=address /Zi)
+        add_compile_definitions(_DISABLE_STRING_ANNOTATION _DISABLE_VECTOR_ANNOTATION)
+        add_link_options(/DEBUG /INCREMENTAL:NO)
+    else()
+        add_compile_options(-fsanitize=address -fno-omit-frame-pointer -g1 -O1)
+        add_link_options(-fsanitize=address)
+    endif()
 endif()
 
 include(cmake/Dependencies.cmake)
