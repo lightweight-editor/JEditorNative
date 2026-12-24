@@ -70,5 +70,5 @@ jobs:
           if (-not $process.WaitForExit(60000)) { $process.Kill(); throw 'JEditorNative did not exit' }
           if ($process.ExitCode -ne 0) { throw "JEditorNative exited with $($process.ExitCode)" }
           "started and exited cleanly"
-          & $winget uninstall --manifest winget --disable-interactivity
+          & $winget uninstall --manifest winget --accept-source-agreements --disable-interactivity
           if (Test-Path $command) { throw "still there after removal: $command" }
