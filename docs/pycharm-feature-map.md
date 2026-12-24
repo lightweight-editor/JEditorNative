@@ -52,7 +52,8 @@ that the editor writes itself with `JEDITOR_DUMP_ACTIONS`.
 
 | What | Limit |
 | --- | --- |
-| A file with syntax analysis, spelling and injected languages | 128 KiB |
+| A file with completion, errors, navigation, folding and colours | 1 MiB |
+| A file with spelling and injected languages | 128 KiB |
 | A file that opens | 50 MiB |
 | Usages in one search | 20,000 |
 | Selecting single changes in a commit | 2 MiB and 2,000 changes per file |

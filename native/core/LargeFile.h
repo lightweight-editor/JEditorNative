@@ -9,7 +9,11 @@
 
 namespace je {
 
+/// 從這個大小起，讀寫都在工作執行緒 / From this size on, reading and writing happen on a worker.
 inline constexpr qint64 kBackgroundFileBytes = 128 * 1024;
+/// 到這個長度為止都有上色、語言伺服器、摺疊、大綱與 Git 標記 / Up to this length a document has colours, a language server,
+/// folding, an outline and Git markers.
+inline constexpr qsizetype kLanguageFeatureChars = 1024 * 1024;
 inline constexpr qint64 kLargeDocumentBudget = 64 * 1024 * 1024;
 
 struct FileRevision {

@@ -1,6 +1,11 @@
 #include "core/BackgroundTasks.h"
+#include "core/LargeFile.h"
+#include "syntax/DocumentMirror.h"
+#include "syntax/SyntaxTree.h"
+#include "syntax/TreeSitterHighlighter.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditingTools.h"
+#include "ui/EditorLsp.h"
 #include "ui/FindBar.h"
 #include "ui/FoldingController.h"
 #include "ui/LocalHistoryDialog.h"
@@ -17,7 +22,9 @@
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTemporaryDir>
+#include <QDeadlineTimer>
 #include <QTextBlock>
+#include <QTextLayout>
 #include <QToolButton>
 #include <QtTest>
 
@@ -108,7 +115,7 @@ private slots:
         QCOMPARE(primary.currentText().toUtf8(), bytes);
         QCOMPARE(primary.textCursor().blockNumber(), 1);
         QCOMPARE(split->textCursor().positionInBlock(), 1);
-        QVERIFY(!primary.syntaxTree());
+        QVERIFY(primary.syntaxTree() && !primary.isLargeFile());
         QVERIFY(!primary.document()->isModified());
         split->undo();
         QCOMPARE(primary.currentText(), QString("x = 1\ny = 2\n"));
@@ -216,7 +223,119 @@ private slots:
         QCOMPARE(primary.textCursor().blockNumber(), 1201);
         QCOMPARE(split->textCursor().blockNumber(), 21888);
         QCOMPARE(split->currentText().toUtf8(), readFile(second));
-        QVERIFY(!primary.syntaxTree());
+        QVERIFY(primary.syntaxTree() && split->syntaxTree() == primary.syntaxTree());
+    }
+
+    // 背景載入和語言功能是兩回事：1 MiB 以內載入完就有語法樹與顏色，畫面也不多一條提示
+    // Loading in the background and language features are separate: up to 1 MiB a file has its syntax tree and colours once
+    // loaded, and no extra strip.
+    void aFileLoadedInTheBackgroundHasLanguageFeatures() {
+        QTemporaryDir dir;
+        const QByteArray function = "def main(value: int):\n    return value + 2\n\n";
+        const QString path = writeFile(dir, "module.py", function.repeated(7000));
+        je::CodeEditor editor;
+        editor.resize(600, 400);
+        editor.show();
+        QVERIFY(editor.loadFile(path, nullptr));
+        QVERIFY(editor.isLargeFile());
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
+        QVERIFY(!editor.isLargeFile());
+        QVERIFY(editor.syntaxTree());
+        QTRY_VERIFY_WITH_TIMEOUT(editor.syntaxTree()->tree() && !editor.syntaxTree()->isParsing(), 20000);
+        QVERIFY(!editor.findChild<QToolButton*>("largeFileRetry")->isVisible());
+        QVERIFY(!editor.findChild<QToolButton*>("largeFileRetry")->parentWidget()->isVisible());
+        // 顏色分批上，最後一行也會有 / Colours come in batches and reach the last lines too.
+        const auto coloured = [&editor](int line) {
+            return !editor.document()->findBlockByNumber(line).layout()->formats().isEmpty();
+        };
+        QVERIFY(QTest::qWaitFor([&coloured] { return coloured(0) && coloured(20997); }, 20000));
+        editor.goTo({20997, 0});
+        editor.textCursor().insertText("import os\n");
+        QTRY_VERIFY(coloured(20997) && coloured(20998));
+    }
+
+    // 上色排隊時插入的行不會讓其他行漏掉顏色 / Lines inserted while colouring is under way leave no line without colours.
+    void editingWhileALongDocumentIsColouredLeavesNoGap() {
+        constexpr int kFunctions = 4500;
+        je::CodeEditor editor;
+        editor.setLanguage("python");
+        QTextDocument* document = editor.document();
+        const QSignalSpy changes(document, &QTextDocument::contentsChanged);
+        editor.setPlainText(QString("def size(value):\n    return len(value)\n").repeated(kFunctions));
+        auto* highlighter = document->findChild<je::TreeSitterHighlighter*>();
+        QVERIFY(highlighter);
+        // 沒有另一半的三引號本來就沒有顏色 / A triple quote without its other half has no colour to begin with.
+        const auto uncoloured = [document] {
+            int count = 0;
+            for (QTextBlock block = document->begin(); block.isValid(); block = block.next()) {
+                count += block.length() > 1 && block.text() != "\"\"\"" && block.layout()->formats().isEmpty();
+            }
+            return count;
+        };
+        const auto done = [&] { return !editor.syntaxTree()->isParsing() && !highlighter->isColouring() && uncoloured() == 0; };
+        QTRY_VERIFY_WITH_TIMEOUT(done(), 20000);
+        // 上色一批通知一次，不是一行一次 / One notification per batch of colours, not one per line.
+        QVERIFY2(changes.size() < document->blockCount() / 10, qPrintable(QString::number(changes.size())));
+        // 結尾先放好另一半，開頭的三引號才會讓整份都變成字串 / With its other half already at the end, the triple quote at the top
+        // turns everything into a string.
+        QTextCursor cursor(document);
+        cursor.movePosition(QTextCursor::End);
+        cursor.insertText("\"\"\"\n");
+        QTRY_VERIFY_WITH_TIMEOUT(done(), 20000);
+        cursor.setPosition(0);
+        cursor.insertText("\"\"\"\n");
+        for (const QDeadlineTimer limit(20000); !highlighter->isColouring() && !limit.hasExpired();) {
+            QCoreApplication::processEvents();
+        }
+        QVERIFY(highlighter->isColouring());
+        cursor.setPosition(document->findBlockByNumber(kFunctions).position());
+        cursor.insertText("\"\"\"\nimport os\n");
+        QTRY_VERIFY_WITH_TIMEOUT(done(), 20000);
+    }
+
+    void anOutsideChangeReachesTheSyntaxTreeAsOneEdit() {
+        QTemporaryDir dir;
+        const QByteArray lines = QByteArray("value = 1\n").repeated(20000);
+        const QString path = writeFile(dir, "module.py", lines);
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(path, nullptr));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
+        QList<je::DocumentChange> changes;
+        connect(editor.mirror(), &je::DocumentMirror::changed, &editor, [&changes](const je::DocumentChange& change) { changes.append(change); });
+        writeFile(dir, "module.py", lines.first(100) + "class Added:\n    pass\n" + lines.mid(100));
+        QVERIFY(editor.reloadFromDisk(nullptr));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isLoading(), 10000);
+        QCOMPARE(changes.size(), 1);
+        QCOMPARE(changes.first().start.row, 10);
+        QCOMPARE(changes.first().newEnd.row - changes.first().oldEnd.row, 2);
+        QCOMPARE(editor.currentText().toUtf8(), readFile(path));
+        QVERIFY(!editor.isLargeFile() && !editor.document()->isModified());
+        editor.undo();
+        QCOMPARE(editor.currentText().toUtf8(), lines);
+    }
+
+    void languageFeaturesEndOnlyAboveTheLimit() {
+        QTemporaryDir dir;
+        const QByteArray row = QByteArray(63, '1') + '\n';
+        const QString path = writeFile(dir, "values.py", row);
+        je::CodeEditor editor;
+        QSignalSpy plain(&editor, &je::CodeEditor::largeFileModeEntered);
+        QVERIFY(editor.loadFile(path, nullptr));
+        editor.moveCursor(QTextCursor::End);
+        editor.insertPlainText(QString::fromLatin1(row).repeated(je::kBackgroundFileBytes / row.size()));
+        QVERIFY(editor.save(nullptr));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isSaving(), 10000);
+        QVERIFY(plain.isEmpty() && !editor.isLargeFile() && editor.syntaxTree());
+        editor.insertPlainText(QString::fromLatin1(row).repeated(je::kLanguageFeatureChars / row.size()));
+        QVERIFY(editor.save(nullptr));
+        QTRY_VERIFY_WITH_TIMEOUT(!editor.isSaving(), 10000);
+        QCOMPARE(plain.size(), 1);
+        QVERIFY(editor.isLargeFile() && !editor.syntaxTree());
+        // 太大的檔案一開始就是純文字 / A file above the limit is plain text from the start.
+        je::CodeEditor second;
+        QVERIFY(second.loadFile(path, nullptr));
+        QTRY_VERIFY_WITH_TIMEOUT(!second.isLoading(), 10000);
+        QVERIFY(second.isLargeFile() && !second.syntaxTree() && !second.isReadOnly());
     }
 
     void largeFileSessionRestoresAfterTheDocumentIsComplete() {
@@ -289,7 +408,9 @@ private slots:
         QVERIFY(editor && editor->isLoading());
         QTRY_VERIFY_WITH_TIMEOUT(!editor->isLoading(), 10000);
         QVERIFY(!editor->isReadOnly());
-        QVERIFY(!editor->syntaxTree());
+        QVERIFY(editor->syntaxTree());
+        // 在背景載入的檔案和小檔案一樣接上語言伺服器 / A file loaded in the background gets a language server like a small one.
+        QVERIFY(editor->findChild<je::EditorLsp*>(QString(), Qt::FindDirectChildrenOnly));
         editor->insertPlainText("first\n");
         QSignalSpy done(editor, &je::CodeEditor::saveFinished);
         QSignalSpy errors(editor, &je::CodeEditor::fileError);

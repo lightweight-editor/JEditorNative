@@ -222,7 +222,7 @@ void NavigationActions::showNavigationBar() {
         if (!snapshot.layout.contains(snapshot.currentFile)) {
             snapshot.layout = ProjectLayout(QFileInfo(snapshot.currentFile).absolutePath());
         }
-        if (const auto* syntax = editor->syntaxTree(); syntax && syntax->tree()) {
+        if (auto* syntax = editor->syntaxTree(); syntax && syntax->completeTree()) {
             snapshot.text = editor->currentText();
             snapshot.tree.reset(ts_tree_copy(syntax->tree()), ts_tree_delete);
         }

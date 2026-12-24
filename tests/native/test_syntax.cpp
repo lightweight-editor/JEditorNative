@@ -128,6 +128,47 @@ private slots:
         free(reparsed);
     }
 
+    // 長文件分段剖析：打字立刻返回，期間再打字會重新開始，最後的結果和一次剖析完全相同
+    // A long document is parsed in slices. Typing returns at once, more typing starts over, and the result equals a
+    // parse in one go.
+    void aLongDocumentIsParsedInSlices() {
+        QTextDocument document;
+        document.setPlainText(QString("def size(value):\n    return [value, len(value)]\n\n").repeated(20000));
+        je::DocumentMirror mirror(&document);
+        je::SyntaxTree tree(&mirror, je::grammarFor("python"));
+        QVERIFY(tree.isParsing() && tree.tree() == nullptr);
+        QSignalSpy invalidated(&tree, &je::SyntaxTree::rangeInvalidated);
+        QTRY_VERIFY_WITH_TIMEOUT(!tree.isParsing(), 30000);
+        QCOMPARE(invalidated.size(), 1);
+        QCOMPARE(invalidated.first().at(1).toInt(), static_cast<int>(mirror.text().size()));
+        QTextCursor cursor(&document);
+        // 沒關好的三引號讓後面整份重新剖析 / An open triple quote makes everything after it parse again.
+        cursor.insertText("\"\"\"\n");
+        QVERIFY(tree.isParsing());
+        QVERIFY(tree.tree() != nullptr);  // 舊的樹還能用 / The previous tree remains usable.
+        QCoreApplication::processEvents();
+        cursor.insertText("name\n");
+        cursor.insertText("\"\"\"\n");
+        cursor.setPosition(0);
+        cursor.insertText("import os\n");
+        QTRY_VERIFY_WITH_TIMEOUT(!tree.isParsing(), 30000);
+        const auto shape = [](const TSTree* parsed) {
+            char* text = ts_node_string(ts_tree_root_node(parsed));
+            const QByteArray copy(text);
+            free(text);
+            return copy;
+        };
+        je::SyntaxTree fresh(&mirror, je::grammarFor("python"));
+        QVERIFY(fresh.isParsing());
+        QCOMPARE(shape(tree.tree()), shape(fresh.completeTree()));
+        QVERIFY(!fresh.isParsing());
+        // 換掉整份文件時，進行中的剖析直接作廢 / Replacing the document drops a parse in progress.
+        cursor.insertText("x = 1\n");
+        document.setPlainText("y = 2\n");
+        QVERIFY(!tree.isParsing());
+        QCOMPARE(styleOf(tree, "2"), je::TokenStyle::Number);
+    }
+
     void nonAsciiTextKeepsPositionsInUtf16Units() {
         QTextDocument document;
         document.setPlainText("名稱 = \"值\"\nprint(名稱)\n");

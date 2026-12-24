@@ -252,6 +252,7 @@ private:
     enum class DiskRead { Loaded, Background, Failed };
     DiskRead readDiskText(const QString& path, QString* text, QString* error);
     void adoptLargeFile();
+    void leaveLanguageFeatures();
     QString decode(QByteArray bytes);
     void rememberDiskState();
     void cleanUpBeforeSave();

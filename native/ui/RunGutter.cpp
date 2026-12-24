@@ -47,7 +47,14 @@ RunGutter::RunGutter(CodeEditor* editor, Hooks hooks)
     : QObject(editor), editor_(editor), hooks_(std::move(hooks)), timer_(new QTimer(this)) {
     timer_->setSingleShot(true);
     timer_->setInterval(kRefreshDelayMs);
-    connect(timer_, &QTimer::timeout, this, &RunGutter::refreshNow);
+    connect(timer_, &QTimer::timeout, this, [this] {
+        const SyntaxTree* tree = editor_->syntaxTree();
+        if (tree != nullptr && tree->isParsing()) {
+            timer_->start();  // 舊的標記先留著，剖析做完再換 / Keep the old markers until the parser is done.
+        } else {
+            refreshNow();
+        }
+    });
     connect(editor_->document(), &QTextDocument::contentsChanged, timer_, qOverload<>(&QTimer::start));
     editor_->addGutterPainter([this](QPainter& painter, int line, const QRect& row) {
         const auto it = byLine_.constFind(line);

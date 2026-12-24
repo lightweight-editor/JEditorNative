@@ -295,7 +295,7 @@ LargeFileEditor* CodeEditor::largeFile() const {
 }
 
 bool CodeEditor::isLargeFile() const {
-    return largeFile() != nullptr;
+    return largeFile() != nullptr && largeFile()->plainText();
 }
 
 bool CodeEditor::isLoading() const {
@@ -345,6 +345,12 @@ void CodeEditor::adoptLargeFile() {
     }
     largeFile_ = new LargeFileEditor(this);
     largeFile_->adopt({diskSize_, diskModified_, diskDigest_});
+    if (largeFile_->plainText()) {
+        leaveLanguageFeatures();
+    }
+}
+
+void CodeEditor::leaveLanguageFeatures() {
     setupSyntax();
     for (auto* view : secondaryViews()) {
         emit view->largeFileModeEntered();
@@ -665,7 +671,7 @@ void CodeEditor::setupSyntax() {
     highlighter_ = nullptr;
     delete syntaxTree_;
     syntaxTree_ = nullptr;
-    if (largeFile_) {
+    if (isLargeFile()) {
         syncViews();
         return;
     }
@@ -743,7 +749,7 @@ QString CodeEditor::wordAt(const QTextCursor& cursor) const {
 }
 
 void CodeEditor::applyTextEdits(QList<LspTextEdit> edits) {
-    if (isLargeFile() && isReadOnly()) {
+    if (largeFile() != nullptr && isReadOnly()) {
         return;
     }
     // 從後往前套用，前面的位置才不會被後面的編輯推移
@@ -784,7 +790,7 @@ void CodeEditor::replaceDocumentText(const QString& text) {
 }
 
 void CodeEditor::replaceAllText(const QString& text) {
-    if ((isLargeFile() && isReadOnly()) || text == mirror_->text()) {
+    if ((largeFile() != nullptr && isReadOnly()) || text == mirror_->text()) {
         return;
     }
     const int line = textCursor().blockNumber();

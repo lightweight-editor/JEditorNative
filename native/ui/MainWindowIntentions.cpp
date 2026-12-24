@@ -38,7 +38,7 @@ constexpr char kDocstringFormatKey[] = "python/docstringFormat";
 constexpr qsizetype kDigitMnemonics = 9;
 
 const TSTree* pythonTree(CodeEditor* editor) {
-    return editor->languageId() == "python" && editor->syntaxTree() != nullptr ? editor->syntaxTree()->tree() : nullptr;
+    return editor->languageId() == "python" && editor->syntaxTree() != nullptr ? editor->syntaxTree()->completeTree() : nullptr;
 }
 
 void applyOffer(CodeEditor* editor, const IntentionOffer& offer) {

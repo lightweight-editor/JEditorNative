@@ -117,6 +117,7 @@ void LargeFileEditor::adopt(FileRevision previous) {
     allocated += reserved_;
     image_.revision = std::move(previous);
     state_ = State::Ready;
+    plainText_ = editor_->currentText().size() > kLanguageFeatureChars;
     updatePanel();
 }
 
@@ -198,8 +199,7 @@ void LargeFileEditor::finishSave(const QString& source, const QString& destinati
     updatePanel();
     if (editor_->filePath() != source || !image.error.isEmpty()) {
         const auto error = image.error.isEmpty() ? tr("The file was renamed while saving.") : image.error;
-        label_->setText(error);
-        label_->setToolTip(error);
+        showError(error);
         emit editor_->fileError(error);
         emit editor_->saveFinished(false);
         return;
@@ -210,6 +210,9 @@ void LargeFileEditor::finishSave(const QString& source, const QString& destinati
         editor_->filePath_ = destination;
         editor_->languageId_ = languageIdForPath(destination);
         editor_->setupSyntax();
+    }
+    if (!plainText_ && editor_->currentText().size() > kLanguageFeatureChars) {
+        enterPlainText();
     }
     allocated += image.editCost - reserved_;
     reserved_ = image.editCost;
@@ -326,7 +329,33 @@ void LargeFileEditor::applyImage(Request request, LargeFileImage image) {
         remove_ = 0;
     }
     revision_ = editor_->textRevision();
-    insertSlice();
+    if (keepUndo_ && !plainText_) {
+        replaceAtOnce();
+    } else {
+        insertSlice();
+    }
+}
+
+// 有語言功能的文件照一般編輯換掉變動的那一段：語法樹、語言伺服器、書籤與中斷點都要知道這次變更，分段會讓它們看到半套內容
+// A document with language features gets the changed range as one ordinary edit: the syntax tree, language server, bookmarks
+// and breakpoints must all hear about it, and slices would show them half of the new content.
+void LargeFileEditor::replaceAtOnce() {
+    if (image_.text.size() > kLanguageFeatureChars) {
+        enterPlainText();
+        insertSlice();
+        return;
+    }
+    QTextCursor cursor(editor_->document());
+    cursor.setPosition(static_cast<int>(offset_));
+    cursor.setPosition(static_cast<int>(offset_) + remove_, QTextCursor::KeepAnchor);
+    cursor.insertText(image_.text.mid(offset_, end_ - offset_));
+    revision_ = editor_->textRevision();
+    finishRead();
+}
+
+void LargeFileEditor::enterPlainText() {
+    plainText_ = true;
+    editor_->leaveLanguageFeatures();
 }
 
 void LargeFileEditor::insertSlice() {
@@ -404,6 +433,10 @@ void LargeFileEditor::finishRead() {
     editor_->setUndoRedoEnabled(editable());
     editor_->document()->setModified(false);
     setReadOnly(!editable());
+    if (request_ == Request::Open) {
+        plainText_ = !editable() || editor_->currentText().size() > kLanguageFeatureChars;
+        editor_->setupSyntax();
+    }
     editor_->syncViews();
     updatePanel();
     restoreCarets();
@@ -425,15 +458,24 @@ void LargeFileEditor::fail(const QString& error) {
     state_ = state_ == State::Reading ? readFallback_ : State::Failed;
     setReadOnly(!editable());
     updatePanel();
-    label_->setText(error);
-    label_->setToolTip(error);
+    showError(error);
     emit editor_->fileError(error);
     if (failedSave) {
         emit editor_->saveFinished(false);
     }
 }
 
+void LargeFileEditor::showError(const QString& error) {
+    label_->setText(error);
+    label_->setToolTip(error);
+    label_->parentWidget()->show();
+    editor_->refreshViewportMargins();
+}
+
 void LargeFileEditor::updatePanel() {
+    // 有語言功能的文件和一般檔案看起來一樣，存檔與重新載入時也不讓版面跳動 / A document with language features looks like any
+    // other file, and saving or reloading does not make the layout jump.
+    label_->parentWidget()->setVisible(plainText_ || state_ == State::Failed);
     page_->setVisible(state_ == State::Paged);
     retry_->setVisible(state_ == State::Failed || (paged() && image_.limitedByBudget));
     retry_->setText(paged() ? tr("Try editing") : tr("Reload"));

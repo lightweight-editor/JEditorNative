@@ -503,7 +503,7 @@ void NavigationActions::showContextInfo() {
     const int line = editor->textCursor().blockNumber();
     QStringList headers;
     QList<int> depths;
-    for (const SymbolEntry& symbol : syntaxSymbols(editor->syntaxTree()->tree(), editor->currentText())) {
+    for (const SymbolEntry& symbol : syntaxSymbols(editor->syntaxTree()->completeTree(), editor->currentText())) {
         if (symbol.position.line > line) {
             break;
         }

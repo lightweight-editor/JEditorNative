@@ -644,7 +644,11 @@ encoding change or line separator selection.
 keeps the source location. Save All resumes dependent actions only after successful saves in the same
 workspace. Growing files switch to the same reader on reload. Editor buffers reaching 131,072
 UTF-16 units switch on save. The transition closes document language services and Git markers
-in all splits before applying large edits. A cancelled read restores the previous state. A Windows
+in all splits before applying large edits, and they come back once the text is complete if it has at most
+`kLanguageFeatureChars` (1 MiB) and is not paged. For documents above 128 Ki characters `SyntaxTree` parses in
+8 ms slices between events: `tree()` may meanwhile be the previous tree moved along with the edits, `isParsing()`
+says so, and code that acts on exact positions calls `completeTree()`, which finishes first. Above 1,000 lines
+`TreeSitterHighlighter` colours in slices too. A cancelled read restores the previous state. A Windows
 sharing conflict at commit retries on a worker and rechecks the disk version before every attempt.
 A separate serial queue stores, prunes and reads local history in save order. A large restore
 computes one Unicode-safe replacement range on a worker and joins the GUI slices into one undo

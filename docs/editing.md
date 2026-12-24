@@ -124,7 +124,8 @@ Markdown files have a live preview: `Ctrl+Alt+Q` switches between text, both and
 - Files save when you switch to another program. A file changed by another program reloads; if you have unsaved
   changes, the editor asks first.
 - `.editorconfig` files are honoured.
-- Files of 128 KiB or more load in the background without syntax analysis. Very large files, and files with extremely
+- Files of 128 KiB or more load in the background. Up to 1 MiB they have the same language features as smaller files, except
+  spelling and languages inside strings. Above that they open as plain text. Very large files, and files with extremely
   long lines, open read-only in pages. The limit is 50 MiB.
 
 ## Images, audio and video
