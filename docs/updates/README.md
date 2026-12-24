@@ -57,3 +57,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261224-02 | 2026-12-24 | 輸入中文後游標不再消失 | #done #fix #ui #tests |
 | U-20261224-03 | 2026-12-24 | 發布 v0.1.0.85；排定後續擴充 | #done #release |
 | U-20261224-04 | 2026-12-24 | 當機報告抓得到堆積損毀 | #done #fix #tests |
+| U-20261224-05 | 2026-12-24 | 測試語言伺服器還在送診斷時關閉編輯器 | #done #tests #lsp |
