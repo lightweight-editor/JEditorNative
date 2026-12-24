@@ -455,6 +455,7 @@ add_library(jeditor_ui STATIC
     ui/InlayHintsController.cpp
     ui/InlineDebugValuesController.cpp
     ui/InlineSuggestion.cpp
+    ui/InputMethodCaret.cpp
     ui/MainWindowView.cpp
     ui/MainWindowViewModes.cpp
     ui/RunGutter.cpp

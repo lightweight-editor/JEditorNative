@@ -10,7 +10,6 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QFile>
-#include <QInputMethodEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -42,22 +41,6 @@ void placeCursor(je::CodeEditor& editor, int position) {
     QTextCursor cursor = editor.textCursor();
     cursor.setPosition(position);
     editor.setTextCursor(cursor);
-}
-
-// 游標在行尾時，右邊只有底色，所以游標那一欄的顏色不同就是有畫出來
-// With the caret at the end of a line only the background is to its right, so a different colour in the caret's own
-// column means that the caret is painted.
-bool isCaretPainted(je::CodeEditor& editor) {
-    constexpr int kClear = 3;
-    const QImage image = editor.viewport()->grab().toImage();
-    const QPoint caret(editor.cursorRect().left(), editor.cursorRect().center().y());
-    return image.pixelColor(caret) != image.pixelColor(caret + QPoint(kClear, 0));
-}
-
-void sendInputMethod(je::CodeEditor& editor, const QString& composing, const QString& committed, int cursor, int length) {
-    QInputMethodEvent event(composing, {{QInputMethodEvent::Cursor, cursor, length, QVariant()}});
-    event.setCommitString(committed);
-    QCoreApplication::sendEvent(&editor, &event);
 }
 
 }  // namespace
@@ -779,41 +762,6 @@ private slots:
         const int y = editor.cursorRect(QTextCursor(editor.document())).center().y();
         QTest::mouseClick(gutter, Qt::LeftButton, {}, QPoint(x, y));
         QVERIFY(editor.folding()->isFolded(0));
-    }
-
-    // 送出中文的事件可能還帶著組字時的游標位置，或要求隱藏游標；以前游標會從此消失，移動、打字、點擊都不會回來
-    // The event that commits Chinese text may still carry the composition's caret position, or ask to hide the caret. The
-    // caret then used to vanish for good: moving, typing and clicking did not bring it back.
-    void theCaretStaysVisibleWithAnInputMethod_data() {
-        QTest::addColumn<int>("cursor");
-        QTest::addColumn<int>("length");
-        QTest::newRow("composition ends at the start") << 0 << 1;
-        QTest::newRow("composition leaves its caret position") << 1 << 1;
-        QTest::newRow("composition leaves the caret hidden") << 0 << 0;
-    }
-
-    void theCaretStaysVisibleWithAnInputMethod() {
-        QFETCH(int, cursor);
-        QFETCH(int, length);
-        // 不閃爍，畫面才固定 / No blinking, so that every picture shows the same state.
-        const auto restore = qScopeGuard([time = QApplication::cursorFlashTime()] { QApplication::setCursorFlashTime(time); });
-        QApplication::setCursorFlashTime(0);
-        je::CodeEditor editor;
-        editor.setPlainText("x = 1\n");
-        editor.resize(600, 200);
-        editor.show();
-        editor.activateWindow();
-        editor.setFocus();
-        QVERIFY(QTest::qWaitForWindowActive(&editor));
-        placeCursor(editor, 5);
-        QVERIFY(isCaretPainted(editor));
-        sendInputMethod(editor, QStringLiteral("中"), {}, 1, length);
-        QVERIFY(isCaretPainted(editor));
-        sendInputMethod(editor, {}, QStringLiteral("中"), cursor, length);
-        QCOMPARE(editor.toPlainText(), QStringLiteral("x = 1中\n"));
-        QVERIFY(isCaretPainted(editor));
-        QTest::keyClick(&editor, Qt::Key_A);
-        QVERIFY(isCaretPainted(editor));
     }
 };
 

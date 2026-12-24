@@ -153,6 +153,7 @@ set_property(TEST test_completion_ui APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_P
 jeditor_add_test(test_semantic_colors jeditor_ui)
 target_compile_definitions(test_semantic_colors PRIVATE JEDITOR_LSP_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/lsp_fixture.py")
 set_property(TEST test_semantic_colors APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+jeditor_add_test(test_input_method_caret jeditor_ui)
 jeditor_add_test(test_closing_editors jeditor_ui)
 target_compile_definitions(test_closing_editors PRIVATE JEDITOR_LSP_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/lsp_fixture.py")
 set_property(TEST test_closing_editors APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
