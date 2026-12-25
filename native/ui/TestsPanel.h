@@ -3,6 +3,7 @@
 #include "core/PytestResults.h"
 #include "core/RunConfig.h"
 
+#include <QDateTime>
 #include <QHash>
 #include <QMap>
 #include <QWidget>
@@ -45,6 +46,9 @@ struct TestSession {
     QList<TestCaseResult> cases;
     /// 沒有結果可列時，輸出的最後幾行 / The last lines of the output when there are no results to list.
     QString output;
+    QDateTime began;
+    /// 跑到最後並有結果 / It ran to its end and has results.
+    bool complete = false;
 };
 
 /// 每個執行設定有獨立的程序、測試報告與檢視。
@@ -117,6 +121,7 @@ private:
     int session_ = 0;
     /// 使用者或 AI 用戶端按了停止；程序可能以一般的結束碼結束 / Stop was asked for; the process may still end with an ordinary exit code.
     bool stopped_ = false;
+    QDateTime began_;
     ConsoleProcess* process_ = nullptr;
     std::shared_ptr<QTemporaryDir> directory_;
     RunCommand command_;

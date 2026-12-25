@@ -83,6 +83,17 @@ without putting away your work on the other.
 2. Pick an existing branch, or type a new name and choose what to create it from. The folder is suggested next to the project.
 3. The worktree opens as a project of its own when it is ready.
 
+The list is also the overview when several agents work side by side. While it is open, it keeps up with each worktree:
+
+| Column | What it shows |
+| --- | --- |
+| Unseen changes | How many changes are left in its [review](review.md). Commits on the branch count too |
+| Last change | When a file was last changed or committed |
+| Tests | The result of the last test run in the editor, and whether something changed after it |
+
+**Review**, `Enter` or a double-click opens the review of that worktree, in its own window or in the one that has it open already.
+Tests that an agent runs in a terminal are not listed. Those it runs through the [MCP server](collaboration-ai.md#mcp-server) are.
+
 **Remove…** deletes the folder and keeps the branch. It asks again when the folder has changes that are not committed.
 
 ## Submodules

@@ -28,6 +28,7 @@ add_library(jeditor_core STATIC
     core/LaunchRequest.cpp
     core/Review.cpp
     core/ReviewHints.cpp
+    core/WorktreeOverview.cpp
     core/ReviewComments.cpp
     core/TextSearch.cpp
     core/UsageSearch.cpp

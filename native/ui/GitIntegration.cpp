@@ -188,7 +188,8 @@ void GitIntegration::createMenu(QMenuBar* menuBar) {
     add(tr("Rebase…"), {}, [this] { rebase_->showRebaseDialog(); });
     add(tr("Worktrees…"), {}, [this] {
         if (requireRepository()) {
-            showGitDialog<GitWorktreesDialog>(window_, repository_, hooks_.openProject);
+            showGitDialog<GitWorktreesDialog>(window_, repository_, GitWorktreesDialog::Hooks{hooks_.openProject, hooks_.reviewProject,
+                                                                                               QDir(configDirectory()).filePath(QStringLiteral("checkpoints"))});
         }
     });
     add(tr("Submodules…"), {}, [this] {

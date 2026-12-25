@@ -371,7 +371,11 @@ the same, and the file must not have changed since `CoverageSnapshot::measured`.
 earlier version is not analysed, because servers cannot resolve the relative imports of a file that is not on disk.
 
 **Worktrees and submodules.** `core/GitWorktrees` builds the arguments and parses `git worktree list` and `git submodule
-status`; `GitWorktreeDialogs` runs them on the repository's lanes. The status is read with `--ignore-submodules=dirty`, so a
+status`; `GitWorktreeDialogs` runs them on the repository's lanes. The worktree list doubles as the overview: while it is open,
+`core/WorktreeOverview` reads one worktree after another on a worker of its own, through the same `readReview` as the review window,
+at least ten seconds apart and for no more than a twentieth of the time. `MainWindow::recordTests` writes the last complete test run
+to `tests.json` in the project's checkpoint folder, which is how other windows and processes see it. Reviewing another worktree
+uses the window that has it open, in this process or, through `ProjectInstance::handOver`, in another one. The status is read with `--ignore-submodules=dirty`, so a
 submodule is a change only when its commit moved; rolling it back also runs `git submodule update` without `--force`. Submodules
 are never updated automatically after a pull. In a linked worktree `.git` is a file, so only `GitRepository::gitDir()` may be
 used to find Git's own files.

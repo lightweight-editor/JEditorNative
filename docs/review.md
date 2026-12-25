@@ -73,7 +73,8 @@ A comment that an agent has dealt with is ticked and shows its note. Click it to
 The box at the top left sets where the comparison starts:
 
 - **Since my last review**, the default. It includes changes that were committed since then. Before your first review it starts
-  from the last commit.
+  from the last commit. In a [worktree](git.md#several-branches-at-once-worktrees) it starts from where the branch left main, so what
+  an agent has committed there is included.
 - **Since the last commit**.
 - **Since this branch left main**, to review a whole branch.
 - Any earlier checkpoint.

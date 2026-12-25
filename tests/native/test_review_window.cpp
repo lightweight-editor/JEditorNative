@@ -9,10 +9,14 @@
 #include "GitFixture.h"
 
 #include <QAction>
+#include <QApplication>
+#include <QDialog>
 #include <QElapsedTimer>
 #include <QLabel>
 #include <QListWidget>
 #include <QSettings>
+#include <QStatusBar>
+#include <QTreeWidget>
 
 namespace {
 
@@ -110,6 +114,55 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(note->text().contains(QStringLiteral("since coverage was measured")), kAnswerTimeoutMs);
         QTRY_VERIFY_WITH_TIMEOUT(problems(QStringLiteral("Line 7")) > 0, kAnswerTimeoutMs);
         QCOMPARE(hintsOf(panel).filter(QStringLiteral("Did not run")).size(), 0);
+    }
+
+    /// 從總覽開另一個工作樹的審查：第一次開新視窗，之後回到同一個視窗
+    /// Reviewing another worktree from the overview opens a window the first time and returns to it after that.
+    void anotherWorktreeIsReviewedInItsOwnWindow() {
+        TestRepo repo;
+        repo.init();
+        QTemporaryDir parent;
+        const QString linked = QDir::cleanPath(QDir(parent.path()).filePath("agent"));
+        repo.git({"worktree", "add", "-b", "topic", linked});
+        QFile file(linked + "/agent.py");
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("x = 1\n");
+        file.close();
+        je::MainWindow window;
+        window.setAttribute(Qt::WA_DeleteOnClose, false);
+        window.show();
+        window.startWith(QDir::cleanPath(repo.dir.path()));
+        const auto windows = [] {
+            QList<je::MainWindow*> found;
+            for (QWidget* widget : QApplication::topLevelWidgets()) {
+                if (auto* each = qobject_cast<je::MainWindow*>(widget)) {
+                    found.append(each);
+                }
+            }
+            return found;
+        };
+        const auto review = [&window, &linked] {
+            window.findChild<QDialog*>(QStringLiteral("worktreesDialog"));
+            QTRY_VERIFY(actionNamed(window, QStringLiteral("Worktrees…")) != nullptr);
+            actionNamed(window, QStringLiteral("Worktrees…"))->trigger();
+            QTRY_VERIFY(window.findChild<QDialog*>(QStringLiteral("worktreesDialog")) != nullptr);
+            auto* list = window.findChild<QDialog*>(QStringLiteral("worktreesDialog"))->findChild<QTreeWidget*>();
+            QTRY_COMPARE_WITH_TIMEOUT(list->findItems(QStringLiteral("topic"), Qt::MatchExactly, 1).size(), 1, kAnswerTimeoutMs);
+            emit list->itemActivated((list->setCurrentItem(list->findItems(QStringLiteral("topic"), Qt::MatchExactly, 1).first()), list->currentItem()), 0);
+        };
+        QTRY_VERIFY(window.findChild<QStatusBar*>() != nullptr);
+        QTest::qWait(500);
+        review();
+        QTRY_COMPARE_WITH_TIMEOUT(windows().size(), 2, kAnswerTimeoutMs);
+        je::MainWindow* other = windows().at(windows().at(0) == &window ? 1 : 0);
+        QTRY_VERIFY_WITH_TIMEOUT(other->findChild<je::ReviewPanel*>() != nullptr && other->findChild<je::ReviewPanel*>()->review().files.size() == 1, kAnswerTimeoutMs);
+        QCOMPARE(other->findChild<je::ReviewPanel*>()->review().files.first().change.path, QString("agent.py"));
+        QVERIFY(window.findChild<je::ReviewPanel*>() == nullptr);
+        review();
+        QTest::qWait(500);
+        QCOMPARE(windows().size(), 2);
+        other->close();
+        QTRY_COMPARE(windows().size(), 1);
     }
 };
 

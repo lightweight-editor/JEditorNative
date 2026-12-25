@@ -19,6 +19,8 @@ struct GitWorktree {
     QString lockReason;
     /// 資料夾已經不在，只剩紀錄 / The folder is gone and only the record is left.
     bool missing = false;
+
+    bool operator==(const GitWorktree&) const = default;
 };
 
 QStringList worktreeListArguments();

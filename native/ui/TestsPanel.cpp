@@ -206,7 +206,7 @@ void TestConsole::run(const RunCommand& command, int session) {
 }
 
 TestSession TestConsole::session() const {
-    TestSession session{session_, windowTitle(), isRunning() ? TestSession::State::Running : TestSession::State::Finished, summary_->text(), results_, {}};
+    TestSession session{session_, windowTitle(), isRunning() ? TestSession::State::Running : TestSession::State::Finished, summary_->text(), results_, {}, began_, !stopped_ && !isRunning() && !results_.isEmpty()};
     if (results_.isEmpty()) {
         QStringList lines;
         for (QTextBlock block = output_->document()->lastBlock(); block.isValid() && lines.size() < kOutputTailLines; block = block.previous()) {
@@ -223,6 +223,7 @@ void TestConsole::start(QStringList targets, int session) {
     }
     session_ = session > 0 ? session : nextSession();
     stopped_ = false;
+    began_ = QDateTime::currentDateTimeUtc();
     if (cancelFilter_) {
         cancelFilter_->store(true);
     }
@@ -615,7 +616,7 @@ void TestsPanel::setBeforeRemoteRun(BeforeRemoteRun beforeRemote) {
 
 int TestsPanel::announce(const QString& title) {
     const int id = nextSession();
-    announced_.insert(id, {id, title, TestSession::State::Preparing, {}, {}, {}});
+    announced_.insert(id, {id, title, TestSession::State::Preparing, {}, {}, {}, {}, false});
     while (announced_.size() > kMaxAnnounced) {
         announced_.erase(announced_.begin());
     }

@@ -900,7 +900,9 @@ void ReviewPanel::fillBases() {
         }
     };
     const auto last = std::find_if(review_.points.cbegin(), review_.points.cend(), [](const Checkpoint& point) { return point.kind == Checkpoint::Kind::Reviewed; });
-    add(last != review_.points.cend() ? tr("Since my last review (%1)").arg(timeText(last->time)) : tr("Since my last review (none yet)"), ReviewBase::LastReviewed);
+    const bool wholeBranch = request_.base == ReviewBase::LastReviewed && review_.fork;
+    add(last != review_.points.cend() ? tr("Since my last review (%1)").arg(timeText(last->time))
+        : wholeBranch ? tr("Since this branch left %1 (no review yet)").arg(review_.fork->branch) : tr("Since my last review (none yet)"), ReviewBase::LastReviewed);
     add(tr("Since the last commit"), ReviewBase::LastCommit);
     if (fork_) {
         add(tr("Since this branch left %1").arg(fork_->branch), ReviewBase::ForkPoint);

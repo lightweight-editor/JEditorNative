@@ -278,6 +278,10 @@ QThreadPool* checkpointPool() {
 
 }  // namespace
 
+bool CheckpointStore::isLinkedWorktree() const {
+    return !isPrivate && QFileInfo::exists(git.gitDir + QStringLiteral("/commondir"));
+}
+
 CheckpointStore openCheckpointStore(const GitContext& git, const QString& parentFolder, QString* error) {
     CheckpointStore store;
     store.git = git;
@@ -492,6 +496,12 @@ QString headTree(const CheckpointStore& store) {
     return QString::fromLatin1(runGitWorker(store.git, {"mktree"}).data.trimmed());
 }
 
+GitContext checkpointContext(const QString& folder) {
+    GitContext git{gitExecutable(), folder, {}, QProcessEnvironment::systemEnvironment(), std::make_shared<std::atomic_bool>(false)};
+    git.environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+    return git;
+}
+
 std::optional<ForkPoint> forkPoint(const CheckpointStore& store) {
     if (store.isPrivate) {
         return std::nullopt;
@@ -559,8 +569,7 @@ void CheckpointQueue::setProject(const QString& folder) {
     timer_->stop();
     sinceAutomatic_.invalidate();
     pruned_ = false;
-    git_ = GitContext{gitExecutable(), folder, {}, QProcessEnvironment::systemEnvironment(), std::make_shared<std::atomic_bool>(false)};
-    git_.environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+    git_ = checkpointContext(folder);
     store_ = std::make_shared<std::optional<CheckpointStore>>();
 }
 

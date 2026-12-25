@@ -125,6 +125,10 @@ public:
     /// 依設定（或詢問）在這個視窗或新視窗開專案，像 PyCharm 開最近的專案。
     /// Open a project in this window or a new one, by the setting or by asking, as PyCharm does.
     void requestOpenProject(const QString& root);
+    /// 在同一個行程的新視窗開啟 / Opens it in a new window of the same process.
+    MainWindow* openProjectWindow(const QString& root);
+    /// 開啟這個資料夾的審查；已經開著它的視窗優先 / Opens the review of this folder, in the window that has it open if there is one.
+    void reviewProject(const QString& folder);
     CodeEditor* openFile(const QString& path);
     /// AI 代理的工具：讀取直接回答，edit_file 與 create_file 先請使用者核准 / Run an AI agent tool: reads answer at
     /// once, edit_file and create_file ask the user to approve first.
@@ -474,6 +478,8 @@ private:
     void runTests(const QString& path);
     /// 從測試視窗偵錯一個測試，停在它失敗的那一行 / Debug one test from the Tests window and stop where it fails.
     void debugTest(const RunCommand& command);
+    /// 記下測試結果，工作樹總覽與別的視窗才看得到 / Records the result for the worktree overview and other windows.
+    void recordTests(int session);
     /// target 是檔案、資料夾或節點 id / target is a file, a folder or a node id.
     static RunConfig testConfig(const QString& target);
     void runPytest(const QString& title, const RunCommand& command);

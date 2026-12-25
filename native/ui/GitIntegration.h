@@ -67,6 +67,8 @@ public:
         std::function<bool(std::function<void()>)> saveAll;
         /// 開專案（複製遠端倉庫之後）/ Open a project, after cloning.
         std::function<void(const QString& path)> openProject;
+        /// 開啟另一個資料夾的審查視窗 / Open the review window of another folder.
+        std::function<void(const QString& path)> reviewProject;
     };
 
     GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hooks hooks);

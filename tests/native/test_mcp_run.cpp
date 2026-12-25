@@ -1,6 +1,7 @@
 // AI 用戶端執行專案的程式碼：真的跑 pytest 與 debugpy，並和使用者看到同一個測試視窗。
 // AI clients running the project's code: real pytest and debugpy, in the same windows the user sees.
 #include "core/Settings.h"
+#include "core/WorktreeOverview.h"
 #include "ui/CodeEditor.h"
 #include "ui/DebugSession.h"
 #include "ui/MainWindow.h"
@@ -10,6 +11,7 @@
 #include "McpClient.h"
 
 #include <QApplication>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QPushButton>
 #include <QSettings>
@@ -60,6 +62,7 @@ private slots:
         const QString root = QDir::cleanPath(dir.path());
         writeFile(root + "/pytest.ini", "[pytest]\n");
         writeFile(root + "/tests/test_sample.py", kTests);
+        const QDateTime began = QDateTime::currentDateTimeUtc();
         je::MainWindow window;
         window.startWith(root);
         Client client(root);
@@ -83,6 +86,24 @@ private slots:
                      && failed.contains("assert 1 == 2"), qPrintable(failed));
         // 使用者看到的是同一次測試 / The user sees the same run.
         QCOMPARE(window.findChild<je::TestsPanel*>()->session(0)->cases.size(), 1);
+        // 結果也記在檢查點旁邊，工作樹總覽從那裡讀 / The result is kept beside the checkpoints too, where the worktree overview reads it.
+        // 只讀檔案：同時由兩邊建立這個專案的檢查點倉庫會互相搶鎖 / Only read the file: creating the project's checkpoint repository from
+        // here as well would compete for its lock.
+        const auto recorded = [&began]() -> std::optional<je::TestRecord> {
+            QDirIterator files(QDir(je::configDirectory()).filePath("checkpoints"), {"tests.json"}, QDir::Files, QDirIterator::Subdirectories);
+            while (files.hasNext()) {
+                je::CheckpointStore store;
+                store.folder = files.nextFileInfo().absolutePath();
+                const auto record = je::readTestRecord(store);
+                if (record && record->began >= began) {
+                    return record;
+                }
+            }
+            return std::nullopt;
+        };
+        QTRY_VERIFY(recorded().has_value());
+        QCOMPARE(recorded()->failed, 1);
+        QCOMPARE(recorded()->passed, 0);
 
         client.call("run_tests", {{"target", "tests/test_sample.py::test_slow"}});
         const auto slow = window.findChild<je::TestsPanel*>()->session(0);
@@ -91,6 +112,7 @@ private slots:
         client.call("stop_tests", {{"run_id", slow->id}});
         const QString stopped = client.call("get_test_results", {{"run_id", slow->id}, {"wait_seconds", 15}});
         QVERIFY2(stopped.contains("finished. Stopped"), qPrintable(stopped));
+        QCOMPARE(recorded()->failed, 1);
         // 沒有結果時附上輸出 / The output comes along when there are no results.
         client.call("run_tests", {{"target", "tests/test_sample.py::test_missing"}});
         const QString missing = client.call("get_test_results", {{"wait_seconds", 15}});

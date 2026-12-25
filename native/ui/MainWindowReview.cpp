@@ -6,9 +6,12 @@
 #include "core/FileIndex.h"
 #include "core/GitRepository.h"
 #include "core/LanguageServers.h"
+#include "core/LaunchRequest.h"
 #include "core/McpProtocol.h"
 #include "core/Review.h"
 #include "core/ReviewComments.h"
+#include "core/Settings.h"
+#include "core/WorktreeOverview.h"
 #include "ui/CodeEditor.h"
 #include "ui/CodeQueries.h"
 #include "ui/CoveragePanel.h"
@@ -17,12 +20,15 @@
 #include "ui/ReviewPanel.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
+#include "ui/TestsPanel.h"
 #include "ui/ToolWindows.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -30,6 +36,7 @@
 #include <QStatusBar>
 #include <QTabWidget>
 #include <QTextDocument>
+#include <QtConcurrentRun>
 
 namespace je {
 
@@ -140,6 +147,44 @@ void MainWindow::resolveReviewComment(const QJsonObject& arguments, std::functio
         }
         comments_->setHandled(id, true, note);
         reply(mcpTextResult(QStringLiteral("Reported to the user. Open comments left: %1").arg(comments_->openCount())));
+    });
+}
+
+void MainWindow::reviewProject(const QString& folder) {
+    const LaunchRequest request{QDir::cleanPath(folder), 0, true};
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        if (auto* window = qobject_cast<MainWindow*>(widget); window != nullptr && pathKey(window->projectRoot_) == pathKey(request.path)) {
+            window->answer(request);
+            return;
+        }
+    }
+    // 可能開在另一個行程；等它回應時不能卡住畫面 / It may be open in another process, and waiting for that must not block the window.
+    auto* watcher = new QFutureWatcher<bool>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, folder = request.path] {
+        watcher->deleteLater();
+        if (!watcher->result()) {
+            openProjectWindow(folder)->showReview();
+        }
+    });
+    watcher->setFuture(QtConcurrent::run([request, instances = QDir(configDirectory()).filePath(QStringLiteral("instances"))] {
+        return ProjectInstance::handOver(instances, request);
+    }));
+}
+
+void MainWindow::recordTests(int session) {
+    const std::optional<TestSession> run = tests_->session(session);
+    if (!run || !run->complete) {
+        return;
+    }
+    TestRecord record{run->title, 0, 0, run->began};
+    for (const TestCaseResult& test : run->cases) {
+        record.passed += test.outcome == TestCaseResult::Outcome::Passed ? 1 : 0;
+        record.failed += test.outcome == TestCaseResult::Outcome::Failed || test.outcome == TestCaseResult::Outcome::Error ? 1 : 0;
+    }
+    checkpoints_->run(nullptr, [record](const CheckpointStore& store, const QString&) {
+        if (store.isValid()) {
+            saveTestRecord(store, record);
+        }
     });
 }
 

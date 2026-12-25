@@ -115,6 +115,11 @@ void chooseBase(const CheckpointStore& store, Review& review, const QString& las
             if (last != review.points.cend()) {
                 review.reviewed = *last;
                 review.from = last->tree;
+            } else if (store.isLinkedWorktree()) {
+                // 另一個工作樹通常是整個分支都還沒看，只比上次提交會漏掉已提交的 / In another worktree the whole branch is usually
+                // new to the reader; starting from the last commit would leave out what is committed already.
+                review.fork = forkPoint(store);
+                review.from = review.fork ? review.fork->tree : QString();
             }
             break;
         case ReviewBase::LastCommit:

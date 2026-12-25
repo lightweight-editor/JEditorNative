@@ -245,7 +245,8 @@ void MainWindow::createDocks() {
                               {[this] { return currentEditor(); }, [this] { return editors(); },
                                [this](const QString& path) { openFile(path); },
                                [this](std::function<void()> resume) { return saveAll(std::move(resume)); },
-                               [this](const QString& path) { requestOpenProject(path); }});
+                               [this](const QString& path) { requestOpenProject(path); },
+                               [this](const QString& path) { reviewProject(path); }});
     connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
     connect(git_, &GitIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     connect(terminal_, &TerminalPanel::locationActivated, this, open);

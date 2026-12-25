@@ -51,6 +51,8 @@ struct CheckpointStore {
     bool isPrivate = false;
 
     bool isValid() const { return !folder.isEmpty(); }
+    /// 用 git worktree 建立的另一個資料夾 / Another folder made with git worktree.
+    bool isLinkedWorktree() const;
 };
 
 /// 兩棵樹之間的一個檔案 / One file between two trees.
@@ -80,6 +82,9 @@ struct ForkPoint {
     QString tree;
     QString branch;
 };
+
+/// 一個資料夾的 git 呼叫方式，可以取消 / How to call git for a folder; can be cancelled.
+GitContext checkpointContext(const QString& folder);
 
 // 以下都會執行 git 並等它結束，只能在工作執行緒呼叫 / All of these run git and wait for it: workers only.
 
