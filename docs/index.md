@@ -1,15 +1,16 @@
 ---
 title: Home
 nav_order: 1
-description: "JEditor Native: a lightweight Python IDE with PyCharm's everyday workflow"
+description: "JEditor Native: a lightweight workbench to review, debug and take over the Python code that AI writes"
 permalink: /
 ---
 
 # JEditor Native
 
-JEditor Native is a lightweight Python IDE. It works the way PyCharm does, with the same default shortcuts, tool
-windows and refactorings, and uses a small fraction of the memory. The editor is written in C++ with Qt 6; language
-servers, debuggers and notebook kernels are separate programs that start only when you need them.
+JEditor Native is a lightweight workbench for the Python code that AI writes: review it, debug it and take over. When you
+want to work by hand, it is a Python IDE with PyCharm's default shortcuts, tool windows and refactorings. The editor is
+written in C++ with Qt 6 and uses little memory; language servers, debuggers and notebook kernels are separate programs
+that start only when you need them.
 
 [Install](install.md){: .btn .btn-primary }
 [Shortcuts](shortcuts.md){: .btn }

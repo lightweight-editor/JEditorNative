@@ -1,7 +1,10 @@
 # JEditor Native
 
-A lightweight Python IDE for Windows, Linux and macOS. It works the way PyCharm does, with the same default shortcuts, tool
-windows and refactorings, and needs about a tenth of the memory of its Python-based predecessor.
+A lightweight workbench for the Python code that AI writes: review it, debug it and take over. For Windows, Linux and macOS.
+
+It needs about a tenth of the memory of its Python-based predecessor, so it can stay open beside your AI program or be opened
+only for a look. When you want to work by hand, it is a Python IDE with PyCharm's default shortcuts, tool windows and
+refactorings.
 
 **[User guide](https://lightweight-editor.github.io/JEditorNative/)** ·
 [Download](https://github.com/lightweight-editor/JEditorNative/releases/latest) ·
@@ -28,17 +31,18 @@ the optional programs and the differences between systems.
 
 ## What it does
 
+- **Review with Git**: compare with the last commit side by side, commit or undo parts of a file, changelists, history graph,
+  interactive rebase, three-way merge, shelf, worktrees, submodules, GitHub pull requests and GitLab merge requests.
+- **Run and debug**: run configurations, including PyCharm's; breakpoints, watches and values in the code; pytest and unittest;
+  coverage and profiling. Django, Flask and FastAPI are recognised.
+- **Work beside AI programs**: an MCP server lets them read the open project; an assistant and line completion use
+  Claude, Codex, Gemini or a model on your computer, and you approve each change that agent mode makes.
 - **Edit**: completion, multiple carets, live and postfix templates, folding, split views, a minimap, bookmarks, local history.
 - **Understand code**: go to declaration, find usages, call and class hierarchies, diagrams, structural search, live problems.
 - **Refactor**: rename, change signature, extract, inline, move, safe delete and more, always with a preview.
-- **Run and debug**: run configurations, including PyCharm's; breakpoints, watches and values in the code; pytest and unittest;
-  coverage and profiling. Django, Flask and FastAPI are recognised.
-- **Git**: commit parts of a file, changelists, history graph, interactive rebase, three-way merge, shelf, worktrees,
-  submodules, GitHub pull requests and GitLab merge requests.
 - **Tools**: terminal, Python console, Jupyter notebooks with widgets, databases, HTTP requests, Docker and Podman.
 - **Work elsewhere**: projects on SSH hosts and in containers, debugging on a Raspberry Pi, MicroPython boards.
-- **Collaborate**: edit a file together over the local network; an AI assistant and line completion that you can also run with a
-  local model.
+- **Collaborate**: edit a file together over the local network.
 - **Make it yours**: nine themes, PyCharm colour schemes, any shortcut, four languages, more than 80 plugins.
 
 | Search everything | Debug, with values in the code |
@@ -51,7 +55,8 @@ Coming from PyCharm? The [feature map](docs/pycharm-feature-map.md) says what is
 
 ## Why
 
-PyCharm's workflow should not need gigabytes of memory. The same Python file open in both editors, 20 seconds after start:
+When AI writes most of the code, you open an editor to look at it, not to type all day, and that should cost very little. The
+same Python file open in both editors, 20 seconds after start:
 
 | | Private memory | Working set | CPU time to start |
 | --- | --- | --- | --- |

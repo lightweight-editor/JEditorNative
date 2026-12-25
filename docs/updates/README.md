@@ -67,3 +67,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261225-02 | 2026-12-25 | 發布 v0.1.0.91 | #done #release |
 | U-20261225-03 | 2026-12-25 | 送出 winget 上架申請 | #release #winget |
 | U-20261225-04 | 2026-12-25 | JavaScript 除錯不再把 Node 的連線位址印到輸出面板 | #debugger #javascript #fix |
+| U-20261225-05 | 2026-12-25 | 定位改為 AI 寫程式時的審查、偵錯與接手工作台 | #done #direction #docs |

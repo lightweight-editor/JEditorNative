@@ -3,13 +3,13 @@ title: 繁體中文
 nav_order: 19
 has_children: true
 permalink: /zh-TW/
-description: "JEditor Native：沿用 PyCharm 日常操作的輕量 Python IDE"
+description: "JEditor Native：AI 寫 Python 時，用來審查、偵錯和接手的輕量工作台"
 ---
 
 # JEditor Native
 
-JEditor Native 是輕量的 Python IDE。操作方式和 PyCharm 一樣，預設快捷鍵、工具視窗和重構功能都相同，記憶體用量卻只有一小部分。
-編輯器以 C++ 和 Qt 6 寫成；語言伺服器、偵錯器和筆記本核心都是獨立的程式，需要時才啟動。
+JEditor Native 是 AI 寫 Python 時，人用來審查、偵錯和接手的輕量工作台。想自己動手時，它就是一套 Python IDE，預設快捷鍵、工具視窗和重構
+功能都和 PyCharm 相同。編輯器以 C++ 和 Qt 6 寫成，占用的記憶體很少；語言伺服器、偵錯器和筆記本核心都是獨立的程式，需要時才啟動。
 
 [安裝](install.md){: .btn .btn-primary }
 [快捷鍵](shortcuts.md){: .btn }

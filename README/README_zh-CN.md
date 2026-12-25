@@ -1,7 +1,9 @@
 # JEditor Native
 
-适用于 Windows、Linux 和 macOS 的轻量 Python IDE。操作方式和 PyCharm 一样，默认快捷键、工具窗口和重构功能都相同，内存用量约为用 Python
-编写的前一代的十分之一。
+AI 写 Python 时，人用来审查、调试和接手的轻量工作台，适用于 Windows、Linux 和 macOS。
+
+内存用量约为用 Python 编写的前一代的十分之一，可以一直开在 AI 程序旁边，也可以只在要看的时候打开。想自己动手时，它就是一套 Python
+IDE，默认快捷键、工具窗口和重构功能都和 PyCharm 相同。
 
 **[使用指南（英文）](https://lightweight-editor.github.io/JEditorNative/)** ·
 [下载](https://github.com/lightweight-editor/JEditorNative/releases/latest) ·
@@ -26,15 +28,18 @@ Linux 安装包需要 glibc 2.38 或更高版本，例如 Ubuntu 24.04 或 Debia
 
 ## 能做什么
 
+- **用 Git 审查**：与上次提交并排比较、只提交或还原文件的一部分、变更列表、历史图、交互式 rebase、三方合并、搁置、工作树、GitHub 的
+  Pull Request 与 GitLab 的 Merge Request。
+- **运行与调试**：运行配置（可导入 PyCharm 的）、断点、监视、在代码中显示变量值、pytest 与 unittest、覆盖率与性能分析。能识别
+  Django、Flask 和 FastAPI 项目。
+- **与 AI 程序并用**：MCP 服务器让它们读取打开的项目；AI 助手和整行补全可用 Claude、Codex、Gemini 或本地模型，代理
+  模式的每个修改都要你同意。
 - **编辑**：补全、多光标、实时模板与后缀模板、折叠、拆分视图、缩略图、书签、本地历史记录。
 - **看懂代码**：转到声明、查找用法、调用与类层次结构、类图、结构化搜索、实时错误提示。
 - **重构**：重命名、更改签名、提取、内联、移动、安全删除等，动手前都有预览。
-- **运行与调试**：运行配置（可导入 PyCharm 的）、断点、监视、在代码中显示变量值、pytest 与 unittest、覆盖率与性能分析。能识别
-  Django、Flask 和 FastAPI 项目。
-- **Git**：只提交文件的一部分、变更列表、历史图、交互式 rebase、三方合并、搁置、GitHub 的 Pull Request。
 - **工具**：终端、Python 控制台、支持交互组件的 Jupyter 笔记本、数据库、HTTP 请求、Docker 与 Podman。
 - **在别处工作**：SSH 主机和容器里的项目、在 Raspberry Pi 上调试、MicroPython 开发板。
-- **协作**：在局域网内一起编辑文件；AI 助手和整行补全，也可以用本地模型运行。
+- **协作**：在局域网内一起编辑文件。
 - **自定义**：九种主题、PyCharm 的配色、任何快捷键、四种语言、80 多个插件。
 
 | 随处搜索 | 调试，变量值显示在代码旁 |
@@ -47,7 +52,7 @@ Linux 安装包需要 glibc 2.38 或更高版本，例如 Ubuntu 24.04 或 Debia
 
 ## 为什么
 
-PyCharm 的操作方式不应该需要好几 GB 的内存。两个编辑器打开同一个 Python 文件，启动 20 秒后：
+代码大多由 AI 编写时，打开编辑器是为了看，不是为了整天打字，所以应该几乎没有负担。两个编辑器打开同一个 Python 文件，启动 20 秒后：
 
 | | 私有内存 | 工作集 | 启动用的 CPU 时间 |
 | --- | --- | --- | --- |

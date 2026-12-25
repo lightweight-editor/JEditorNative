@@ -2,7 +2,7 @@
 # The user guide site for GitHub Pages (Jekyll). In the repository's Settings › Pages choose
 # "Deploy from a branch" and the /docs folder.
 title: JEditor Native
-description: A lightweight Python IDE in C++ with PyCharm's everyday workflow
+description: A lightweight workbench to review, debug and take over the Python code that AI writes
 remote_theme: just-the-docs/just-the-docs@v0.12.0
 plugins:
   - jekyll-remote-theme
