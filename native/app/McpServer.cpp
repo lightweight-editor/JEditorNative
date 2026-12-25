@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <iostream>
 #include <string>
@@ -345,6 +346,20 @@ int runClientSide(const QStringList& arguments) {
     return QCoreApplication::exec();
 }
 
+int runEditorSide() {
+    EditorSide editor;
+    readInput(editor);
+    return QCoreApplication::exec();
+}
+
+/// 直接結束行程。讀 stdin 的執行緒還握著它的鎖在等下一行，而 Linux 的 exit() 會等那個鎖，永遠結束不了
+/// Ends the process at once. The thread that reads stdin still holds its lock while it waits for the next line, and exit() on Linux waits
+/// for that lock, so it would never end.
+[[noreturn]] int finish(int code) {
+    std::fflush(stdout);
+    std::_Exit(code);
+}
+
 /// 代理的 hook：把標準輸入的事件記下來。不輸出任何東西，也一律成功，才不會影響代理
 /// An agent's hook: record the event on standard input. It prints nothing and always succeeds, so it cannot affect the agent.
 int runAgentEvent(const QString& agent) {
@@ -365,12 +380,10 @@ int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
     const QStringList arguments = QCoreApplication::arguments();
     if (arguments.contains(QStringLiteral("--stdio"))) {
-        return runClientSide(arguments);
+        return finish(runClientSide(arguments));
     }
     if (const qsizetype at = arguments.indexOf(QStringLiteral("--agent-event")); at > 0) {
         return runAgentEvent(arguments.value(at + 1));
     }
-    EditorSide editor;
-    readInput(editor);
-    return QCoreApplication::exec();
+    return finish(runEditorSide());
 }
