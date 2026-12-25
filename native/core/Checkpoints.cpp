@@ -310,10 +310,23 @@ QStringList isolation(const CheckpointStore& store, const QString& work) {
             "-c", "core.hooksPath=" + store.folder + "/no-hooks", "-c", "lfs.storage=" + work + "/lfs"};
 }
 
+/// 複製索引，連修改時間一起。檔案和索引在同一刻寫入時，Git 才知道要比對內容；很多 Linux 上的 Git 只看到秒，
+/// 副本的時間若是現在，同一秒內大小沒變的修改就會漏掉。
+/// Copies the index together with its time. That time tells Git to compare the content of files written at the same moment as the index.
+/// Git on many Linux systems sees whole seconds only, so with a copy dated now, a change within that second that keeps the size is missed.
+bool copyIndex(const QString& from, const QString& to) {
+    const QDateTime written = QFileInfo(from).lastModified();
+    if (!QFile::copy(from, to)) {
+        return false;
+    }
+    QFile copy(to);
+    return copy.open(QIODevice::ReadWrite) && copy.setFileTime(written, QFileDevice::FileModificationTime);
+}
+
 QString snapshotTree(const CheckpointStore& store, QString* error) {
     const QTemporaryDir work(store.folder + QStringLiteral("/work-XXXXXX"));
     const QString index = work.filePath(QStringLiteral("index"));
-    if (!work.isValid() || (QFileInfo::exists(store.index) && !QFile::copy(store.index, index))) {
+    if (!work.isValid() || (QFileInfo::exists(store.index) && !copyIndex(store.index, index))) {
         setError(error, tr("The Git index could not be copied."));
         return {};
     }

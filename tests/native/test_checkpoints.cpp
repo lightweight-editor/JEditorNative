@@ -8,7 +8,9 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
+#include <QFuture>
 #include <QSignalSpy>
+#include <QtConcurrentRun>
 
 #include <algorithm>
 
@@ -290,6 +292,46 @@ private slots:
         QCOMPARE(content(store, changeOf(changes, "a.py")->newBlob), std::optional<QByteArray>("a = 2\r\n"));
         QVERIFY(!QFileInfo::exists(project.filePath(".git")));
         QVERIFY(!je::forkPoint(store).has_value());
+    }
+
+    /// 檔案、索引和修改都在同一刻：只有內容看得出不同 / The file, the index and the change share one moment, so only the content tells.
+    void aChangeInTheSameMomentIsNotMissed() {
+        TestRepo repo;
+        repo.init();
+        const QDateTime moment = QDateTime::fromSecsSinceEpoch(QDateTime::currentSecsSinceEpoch() - 5);
+        const auto stamp = [&](const QString& path) {
+            QFile file(repo.dir.filePath(path));
+            return file.open(QIODevice::ReadWrite) && file.setFileTime(moment, QFileDevice::FileModificationTime);
+        };
+        repo.write("same.py", "a = 1\n");
+        QVERIFY(stamp("same.py"));
+        repo.git({"add", "-A"});
+        repo.git({"commit", "-m", "same"});
+        QVERIFY(stamp(".git/index"));
+        repo.write("same.py", "a = 2\n");
+        QVERIFY(stamp("same.py"));
+        const je::CheckpointStore store = open(repo);
+        const auto changes = je::compareTrees(store, je::headTree(store), snapshot(store), nullptr);
+        QCOMPARE(changes.size(), 1);
+        QCOMPARE(changes.first().path, QString("same.py"));
+    }
+
+    void oneContextWorksOnSeveralThreads() {
+        TestRepo repo;
+        repo.init();
+        constexpr int kRounds = 10;
+        constexpr int kThreads = 4;
+        for (int round = 0; round < kRounds; ++round) {
+            je::GitContext context = repo.context();
+            context.environment.insert("JEDITOR_TEST_VALUE", QString::number(round));
+            QList<QFuture<bool>> runs;
+            for (int i = 0; i < kThreads; ++i) {
+                runs.append(QtConcurrent::run([&context] { return je::runGitWorker(context, {"rev-parse", "HEAD"}).ok; }));
+            }
+            for (QFuture<bool>& run : runs) {
+                QVERIFY(run.result());
+            }
+        }
     }
 
     void pointsAreListedAndCleaned() {
