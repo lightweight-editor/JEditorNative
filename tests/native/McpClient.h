@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QAction>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -8,6 +9,8 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QtTest>
+
+namespace mcp_fixture {
 
 inline QJsonObject request(const char* method, int id = 1, const QJsonObject& params = {}) {
     return {{"jsonrpc", "2.0"}, {"id", id}, {"method", QLatin1String(method)}, {"params", params}};
@@ -65,3 +68,16 @@ private:
     QProcess process_;
     int id_ = 0;
 };
+
+/// 選一個存取權限，像使用者在選單裡選的一樣 / Choose an access level, as the user does in the menu.
+inline void allow(const QObject& window, const QString& level) {
+    for (auto* action : window.findChildren<QAction*>()) {
+        if (action->text() == level) {
+            action->trigger();
+            return;
+        }
+    }
+    QFAIL("no such access level");
+}
+
+}  // namespace mcp_fixture

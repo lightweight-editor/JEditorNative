@@ -106,6 +106,8 @@ struct RunCommand {
     int forwardedPort = 0;
     /// 啟動後先寫進 stdin 的內容 / Written to stdin first, right after the start.
     QByteArray input;
+    /// 準備不出指令（program 是空的）時的原因 / Why there is no command, when program is empty.
+    QString error;
 };
 
 QString runKindName(RunConfig::Kind kind);

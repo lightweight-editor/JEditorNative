@@ -117,6 +117,15 @@ Other programs get the same answers that you see in the editor, including for te
 Each file is checked again for each question. When a language server is still working, the answer says that it is incomplete.
 After a rename, files that have unsaved work of yours are changed in the editor only.
 
+### Tests
+
+With **Read, Run Tests and Debug**, other programs can start tests: a file, a folder, one test or one of your saved test
+configurations. They run with the project's interpreter, remote host or container. You see the same run in the **Tests** window,
+and the status bar says when one starts. Your unsaved changes are not saved for you: the tests use the files on disk, and the
+other program is told which files differ.
+
+Reading results needs only **Read the Project**, so a program can also look at the tests you ran yourself.
+
 ### Connect over HTTP
 
 For programs that can only use HTTP, turn on **Tools › MCP Server › Serve over HTTP**, then choose **Copy HTTP Client

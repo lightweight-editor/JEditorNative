@@ -281,8 +281,11 @@ private:
     /// 遠端專案的設定在它的主機上執行；效能分析只在這台電腦上跑 / A remote project's configurations run on its host;
     /// profiling runs on this computer only.
     enum class RunPlace { Project, ThisComputer };
-    void prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready, RunPlace place = RunPlace::Project);
-    void prepareTarget(const RunConfig& target, const std::optional<RemoteHost>& host, std::function<void(RunCommand)> done);
+    /// 有 failed 時（AI 用戶端開始的）把原因交給它，也不跳出對話框 / With failed, for what an AI client starts, it receives the
+    /// reason and no dialog opens.
+    void prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready, RunPlace place = RunPlace::Project,
+                        const std::function<void(const QString&)>& failed = {});
+    void prepareTarget(const RunConfig& target, const std::optional<RemoteHost>& host, bool mayAsk, std::function<void(RunCommand)> done);
     void debugPrepared(const RunConfig& config, const RunCommand& command);
     void checkCoverage(const RunConfig& config, const RunCommand& command, quint64 request);
     void runSelected();
@@ -458,6 +461,8 @@ private:
     // The test runner, the gutter menu and the debugger extras (MainWindowTests.cpp).
     void createTestsPanel();
     void runTests(const QString& path);
+    /// target 是檔案、資料夾或節點 id / target is a file, a folder or a node id.
+    static RunConfig testConfig(const QString& target);
     void runPytest(const QString& title, const RunCommand& command);
     void addTestActions(QMenu* runMenu);
     void addDebugExtras(QMenu* runMenu);
@@ -564,6 +569,11 @@ private:
     CodeQueries* codeQueries();
     /// 不是程式碼工具時回傳 false / False when it is not one of the code tools.
     bool answerMcpCode(const QString& name, const QJsonObject& arguments, const McpReply& reply);
+    bool answerMcpTests(const QString& name, const QJsonObject& arguments, const McpReply& reply);
+    void startMcpTests(const QJsonObject& arguments, const McpReply& reply);
+    /// 編輯器裡還沒存檔的檔案；AI 用戶端開始的執行不替使用者存檔，只提醒 / Files not saved in the editor. A run an AI client starts
+    /// does not save them for the user; it only says so.
+    QString unsavedNote() const;
     void answerProblems(const QStringList& paths, const QString& note, const McpReply& reply);
     void answerChangedProblems(bool sinceReview, const McpReply& reply);
     void answerPlaces(const QString& path, const QJsonObject& arguments, bool references, const McpReply& reply);

@@ -249,6 +249,10 @@ and a free port when the chosen one is taken.
 tab that opens the same file meanwhile takes over). It pulls diagnostics where the server supports that, and otherwise sends the
 text again and waits for the result of that version. A timeout or a stopped server is reported as an incomplete answer.
 
+`MainWindowMcpTests` runs tests through `prepareCommand` like the user's own runs, but never saves files, opens a dialog or brings
+a window forward. `TestsPanel::announce` numbers a run before its command is ready, because an upload can take longer than one
+call may; `run` or `abandon` settles that number, and `get_test_results` may wait up to 45 seconds for it.
+
 Every tool has a `McpAccess` level (read, run, change). The user chooses the level per project (`project-<hash>/mcpAccess`, read
 by default, never exported). The helper lists only allowed tools, but `MainWindow::mcpBridge` makes the decision for each call.
 The editor resolves paths inside the project only and reads files and searches on workers.

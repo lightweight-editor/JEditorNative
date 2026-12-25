@@ -51,6 +51,7 @@ const QList<Tool>& tools() {
     static const QJsonObject limit{{"type", "integer"}, {"minimum", 1}, {"maximum", kMaxListLimit}};
     static const QJsonObject text{{"type", "string"}};
     static const QJsonObject line{{"type", "integer"}, {"minimum", 1}};
+    static const QJsonObject id{{"type", "integer"}, {"minimum", 1}};
     static const QList<Tool> all{
         {McpAccess::Read, "get_open_files", "List the files open in the editor, marking the current one.", schema({})},
         {McpAccess::Read, "get_current_editor", "Return the current file, caret line and column (1-based) and the selected text.", schema({})},
@@ -72,6 +73,18 @@ const QList<Tool>& tools() {
          schema({{"path", path}, {"line", line}, {"symbol", text}, {"new_name", text}}, {"path", "line", "symbol", "new_name"})},
         {McpAccess::Change, "rename_symbol", "Rename a symbol everywhere in the project.",
          schema({{"path", path}, {"line", line}, {"symbol", text}, {"new_name", text}}, {"path", "line", "symbol", "new_name"}), false},
+        {McpAccess::Run, "run_tests",
+         "Start tests with the project's interpreter, remote host or container, and return a run id at once. Read the results with get_test_results. "
+         "The user sees the same run in the Tests window.",
+         schema({{"target", QJsonObject{{"type", "string"}, {"description", "A test file, a folder or a pytest node id such as tests/test_a.py::test_b. "
+                                                                           "Leave it out for the whole project."}}},
+                 {"configuration", QJsonObject{{"type", "string"}, {"description", "The name of one of the user's saved test configurations, instead of a target."}}}}),
+         false},
+        {McpAccess::Read, "get_test_results", "Return the state of a test run and the details of its failures. Without a run id this is the latest run, which may be the user's.",
+         schema({{"run_id", id},
+                 {"wait_seconds", QJsonObject{{"type", "integer"}, {"minimum", 0}, {"maximum", kMaxMcpWaitSeconds}, {"description", "Wait this long for the run to end."}}},
+                 {"limit", limit}})},
+        {McpAccess::Run, "stop_tests", "Stop a test run.", schema({{"run_id", id}}, {"run_id"}), false},
         {McpAccess::Read, "get_review_comments",
          "Return the comments the user wrote while reviewing changes, with their current path and 1-based line. Handle each one, then report it with "
          "resolve_review_comment.",

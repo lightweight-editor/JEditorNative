@@ -17,6 +17,7 @@
 #include <QSet>
 #include <QStackedWidget>
 #include <QTabWidget>
+#include <QTextBlock>
 #include <QTimer>
 #include <QtConcurrentRun>
 #include <QHBoxLayout>
@@ -31,6 +32,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <iterator>
 
 namespace je {
 
@@ -50,6 +52,13 @@ constexpr int kPageSize = 4096;
 constexpr int kBatchSize = 128;
 constexpr int kFilterDelayMs = 120;
 constexpr char kResultFile[] = "results.xml";
+constexpr int kOutputTailLines = 60;
+constexpr int kMaxAnnounced = 20;
+
+int nextSession() {
+    static int last = 0;
+    return ++last;
+}
 
 QString outcomeMark(TestCaseResult::Outcome outcome) {
     switch (outcome) {
@@ -183,17 +192,31 @@ bool TestConsole::isRunning() const {
     return phase_ != Phase::Idle;
 }
 
-void TestConsole::run(const RunCommand& command) {
+void TestConsole::run(const RunCommand& command, int session) {
     if (!isRunning()) {
         command_ = command;
-        start();
+        start({}, session);
     }
 }
 
-void TestConsole::start(QStringList targets) {
+TestSession TestConsole::session() const {
+    TestSession session{session_, windowTitle(), isRunning() ? TestSession::State::Running : TestSession::State::Finished, summary_->text(), results_, {}};
+    if (results_.isEmpty()) {
+        QStringList lines;
+        for (QTextBlock block = output_->document()->lastBlock(); block.isValid() && lines.size() < kOutputTailLines; block = block.previous()) {
+            lines.prepend(block.text());
+        }
+        session.output = lines.join(u'\n').trimmed();
+    }
+    return session;
+}
+
+void TestConsole::start(QStringList targets, int session) {
     if (isRunning() || command_.program.isEmpty()) {
         return;
     }
+    session_ = session > 0 ? session : nextSession();
+    stopped_ = false;
     if (cancelFilter_) {
         cancelFilter_->store(true);
     }
@@ -261,6 +284,7 @@ void TestConsole::launch(const TestInvocation& invocation) {
 
 void TestConsole::stop() {
     if (process_) {
+        stopped_ = true;
         process_->stop();
     } else if (isRunning()) {
         if (cancel_) {
@@ -344,7 +368,7 @@ void TestConsole::onFinished(int exitCode, bool crashed, const QString& launchEr
         } else if (report.state == TestReport::State::Invalid) {
             finish(tr("Incomplete or invalid test report"));
         } else if (report.cases.isEmpty()) {
-            finish(tr("No test results (exit code %1)").arg(exitCode));
+            finish(stopped_ ? tr("Stopped") : tr("No test results (exit code %1)").arg(exitCode));
         } else {
             phase_ = Phase::Displaying;
             results_ = report.cases;
@@ -542,6 +566,7 @@ TestConsole* TestsPanel::addConsole(const QString& title) {
     connect(console, &TestConsole::runningChanged, this, [this] { emit runningChanged(isRunning()); });
     connect(console, &TestConsole::ended, this, [this, console](int passed, int failed, const QString& summary) {
         emit sessionEnded(console->windowTitle(), passed, failed, summary);
+        emit sessionSettled(console->session().id);
     });
     return console;
 }
@@ -550,7 +575,40 @@ void TestsPanel::setBeforeRemoteRun(BeforeRemoteRun beforeRemote) {
     beforeRemote_ = std::move(beforeRemote);
 }
 
-void TestsPanel::run(const QString& title, const RunCommand& command) {
+int TestsPanel::announce(const QString& title) {
+    const int id = nextSession();
+    announced_.insert(id, {id, title, TestSession::State::Preparing, {}, {}, {}});
+    while (announced_.size() > kMaxAnnounced) {
+        announced_.erase(announced_.begin());
+    }
+    return id;
+}
+
+void TestsPanel::abandon(int session, const QString& reason) {
+    const auto it = announced_.find(session);
+    if (it != announced_.end() && it->state == TestSession::State::Preparing) {
+        it->state = TestSession::State::Finished;
+        it->summary = reason;
+        emit sessionSettled(session);
+    }
+}
+
+std::optional<TestSession> TestsPanel::session(int id) const {
+    std::optional<TestSession> found;
+    if (!announced_.isEmpty()) {
+        const auto it = id > 0 ? announced_.constFind(id) : std::prev(announced_.cend());
+        found = it != announced_.cend() ? std::optional(*it) : std::nullopt;
+    }
+    for (int i = 0; i < tabs_->count(); ++i) {
+        const TestSession session = static_cast<TestConsole*>(tabs_->widget(i))->session();
+        if (session.id > 0 && (session.id == id || (id == 0 && (!found || session.id > found->id)))) {
+            found = session;
+        }
+    }
+    return found;
+}
+
+void TestsPanel::run(const QString& title, const RunCommand& command, int session) {
     const QString name = title.isEmpty() ? command.program : title;
     TestConsole* console = nullptr;
     for (int i = 0; i < tabs_->count(); ++i) {
@@ -565,7 +623,12 @@ void TestsPanel::run(const QString& title, const RunCommand& command) {
     }
     tabs_->setCurrentWidget(console);
     console->setWindowTitle(name);
-    console->run(command);
+    if (session > 0 && console->isRunning()) {
+        abandon(session, tr("The same tests are already running"));
+        return;
+    }
+    announced_.remove(session);
+    console->run(command, session);
 }
 
 QStringList TestsPanel::runningTitles() const {

@@ -274,6 +274,31 @@ std::optional<std::pair<QString, int>> failureLocation(const QString& details) {
     return last;
 }
 
+QString failuresText(const QList<TestCaseResult>& results, int limit) {
+    // 追蹤訊息的結尾才有斷言與出錯的那一行 / The assertion and the failing line are at the end of a traceback.
+    constexpr qsizetype kMaxDetailChars = 3000;
+    QStringList parts;
+    int failed = 0;
+    for (const TestCaseResult& result : results) {
+        if (result.outcome != TestCaseResult::Outcome::Failed && result.outcome != TestCaseResult::Outcome::Error) {
+            continue;
+        }
+        if (++failed > limit) {
+            continue;
+        }
+        QString text = (result.outcome == TestCaseResult::Outcome::Failed ? QStringLiteral("FAILED ") : QStringLiteral("ERROR ")) + result.nodeId;
+        if (const auto place = failureLocation(result.details)) {
+            text += QStringLiteral("\nat %1:%2").arg(QDir::fromNativeSeparators(place->first)).arg(place->second + 1);
+        }
+        const QString details = (result.details.isEmpty() ? result.message : result.details).trimmed();
+        parts.append(text + u'\n' + (details.size() > kMaxDetailChars ? QStringLiteral("…") + details.right(kMaxDetailChars) : details));
+    }
+    if (failed > limit) {
+        parts.append(QStringLiteral("… and %1 more failed tests").arg(failed - limit));
+    }
+    return parts.join(QStringLiteral("\n\n"));
+}
+
 QStringList junitArguments(const QString& path) {
     return {QStringLiteral("--junitxml=") + path, QStringLiteral("-o"), QStringLiteral("junit_family=xunit1")};
 }

@@ -431,6 +431,7 @@ add_library(jeditor_ui STATIC
     ui/McpBridge.cpp
     ui/CodeQueries.cpp
     ui/MainWindowMcpCode.cpp
+    ui/MainWindowMcpTests.cpp
     ui/MainWindowMcp.cpp
     ui/MainWindowShare.cpp
     ui/MainWindowRemoteDev.cpp

@@ -76,3 +76,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261225-11 | 2026-12-25 | MCP 三級權限：讀取、執行、修改 | #done #mcp #security |
 | U-20261225-12 | 2026-12-25 | 審查意見：寫在行上，交回給代理 | #done #review #mcp #ai |
 | U-20261225-13 | 2026-12-25 | MCP 程式碼查詢：問題、使用處、定義、結構與重新命名 | #done #mcp #lsp #ai |
+| U-20261225-14 | 2026-12-25 | MCP 測試工具：開始、等待、讀取結果 | #done #mcp #tests #ai |

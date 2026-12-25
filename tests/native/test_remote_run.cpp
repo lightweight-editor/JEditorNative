@@ -8,6 +8,7 @@
 #include "core/PytestResults.h"
 #include "core/RemoteRun.h"
 #include "core/Settings.h"
+#include "McpClient.h"
 #include "RemoteCliFixture.h"
 #include "ui/CodeEditor.h"
 #include "ui/ConsoleOutput.h"
@@ -303,6 +304,33 @@ private slots:
         QCOMPARE(coverage->marks().size(), 2);
         QVERIFY(coverage->marks().contains(je::pathKey(host.project + "/src/app.py")));
         QVERIFY(coverage->marks().contains(je::pathKey(host.project + "/module.py")));
+    }
+
+    void clientsRunTestsOnTheHost() {
+        remote_fixture::Clients clients;
+        QVERIFY(clients.install());
+        qputenv("JEDITOR_REMOTE_MODE", "store");
+        const auto host = openMirror("mcp");
+        je::MainWindow window;
+        window.startWith(host.project);
+        QTRY_VERIFY(actionNamed(window, "Run (Shift+F10)"));
+        mcp_fixture::allow(window, "Read, Run Tests and Debug");
+        QVERIFY(writeFile(host.project + "/src/app.py", "print('changed by an agent')\n"));
+        mcp_fixture::Client client(host.project);
+        const QString started = client.call("run_tests", {{"configuration", "Checks"}});
+        QVERIFY2(!client.failed && started.startsWith("Started run "), qPrintable(started));
+        const QString result = client.call("get_test_results", {{"wait_seconds", 15}});
+        QVERIFY2(result.contains("1 passed, 1 failed") && result.contains("FAILED src/test_app.py::test_bad"), qPrintable(result));
+        // 改過的檔案先送到主機才執行 / The changed file reaches the host before the run.
+        QCOMPARE(clients.uploaded("src/app.py"), QByteArray("print('changed by an agent')\n"));
+        QCOMPARE(clients.runs().size(), 1);
+
+        qputenv("JEDITOR_REMOTE_MODE", "refuse");
+        QVERIFY(writeFile(host.project + "/src/app.py", "print('again')\n"));
+        client.call("run_tests", {{"configuration", "Checks"}});
+        const QString refused = client.call("get_test_results", {{"wait_seconds", 15}});
+        QVERIFY2(refused.contains("could not be uploaded"), qPrintable(refused));
+        QCOMPARE(clients.runs().size(), 1);
     }
 
     void failedUploadsKeepTheProgramFromRunning() {

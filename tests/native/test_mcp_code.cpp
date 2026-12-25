@@ -10,25 +10,18 @@
 #include "GitFixture.h"
 #include "McpClient.h"
 
-#include <QAction>
 #include <QSettings>
 #include <QTemporaryDir>
+
+using mcp_fixture::allow;
+using mcp_fixture::Client;
+using mcp_fixture::writeFile;
 
 namespace {
 
 QString read(const QString& path) {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).remove(u'\r') : QString();
-}
-
-void allow(const je::MainWindow& window, const QString& level) {
-    for (auto* action : window.findChildren<QAction*>()) {
-        if (action->text() == level) {
-            action->trigger();
-            return;
-        }
-    }
-    QFAIL("no such access level");
 }
 
 void addServers() {

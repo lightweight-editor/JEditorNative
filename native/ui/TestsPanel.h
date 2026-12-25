@@ -4,11 +4,13 @@
 #include "core/RunConfig.h"
 
 #include <QHash>
+#include <QMap>
 #include <QWidget>
 
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 
 class QCheckBox;
 class QLabel;
@@ -31,6 +33,20 @@ class ConsoleProcess;
 /// Before the tests of a remote project run, changed files are uploaded; done(false) means that failed and nothing runs.
 using BeforeRemoteRun = std::function<void(const RemoteHost& host, std::function<void(bool)> done)>;
 
+/// 一次測試，給 AI 用戶端用編號查詢；使用者自己開始的也有編號。
+/// One test run, which AI clients ask about by its number; runs the user starts have one too.
+struct TestSession {
+    enum class State { Preparing, Running, Finished };
+
+    int id = 0;
+    QString title;
+    State state = State::Preparing;
+    QString summary;
+    QList<TestCaseResult> cases;
+    /// 沒有結果可列時，輸出的最後幾行 / The last lines of the output when there are no results to list.
+    QString output;
+};
+
 /// 每個執行設定有獨立的程序、測試報告與檢視。
 /// Each configuration has its own process, report and view.
 class TestConsole final : public QWidget {
@@ -40,7 +56,9 @@ public:
     TestConsole(QWidget* parent, BeforeRemoteRun beforeRemote);
     ~TestConsole() override;
 
-    void run(const RunCommand& command);
+    /// session 是先前預告的編號；0 表示這時才編 / session is the number announced before; 0 numbers the run now.
+    void run(const RunCommand& command, int session = 0);
+    TestSession session() const;
     void stop();
     bool isRunning() const;
     void rerun();
@@ -56,7 +74,7 @@ private:
     enum class Phase { Idle, Preparing, Executing, LoadingReport, Displaying };
 
     QWidget* createToolbar();
-    void start(QStringList targets = {});
+    void start(QStringList targets = {}, int session = 0);
     void startAgain(const QStringList& targets);
     void launch(const TestInvocation& invocation);
     void rerunFailed();
@@ -89,6 +107,9 @@ private:
     QTimer* filterTimer_;
     Phase phase_ = Phase::Idle;
     quint64 task_ = 0;
+    int session_ = 0;
+    /// 使用者或 AI 用戶端按了停止；程序可能以一般的結束碼結束 / Stop was asked for; the process may still end with an ordinary exit code.
+    bool stopped_ = false;
     ConsoleProcess* process_ = nullptr;
     std::shared_ptr<QTemporaryDir> directory_;
     RunCommand command_;
@@ -113,7 +134,16 @@ class TestsPanel final : public QWidget {
 public:
     explicit TestsPanel(QWidget* parent = nullptr);
     void setBeforeRemoteRun(BeforeRemoteRun beforeRemote);
-    void run(const QString& title, const RunCommand& command);
+    void run(const QString& title, const RunCommand& command, int session = 0);
+    /// 指令還在準備（例如上傳到遠端）時先給編號，之後以同一個編號 run 或 abandon。
+    /// Number a run whose command is still being prepared, an upload to a remote host for example. run or abandon follows with the
+    /// same number.
+    int announce(const QString& title);
+    /// 還沒開始就結束，reason 會成為摘要 / End it before it started; reason becomes the summary.
+    void abandon(int session, const QString& reason);
+    /// 0 是最近一次；分頁關掉或同一個分頁又跑過之後就查不到了。
+    /// 0 is the latest. A run is gone once its tab was closed or used for another run.
+    std::optional<TestSession> session(int id) const;
     bool isRunning() const;
     QStringList runningTitles() const;
     void stopTitled(const QString& title);
@@ -125,11 +155,15 @@ signals:
     void runningChanged(bool running);
     /// 某個分頁的測試結束了（系統通知用）/ A tab's test session ended (for system notifications).
     void sessionEnded(const QString& title, int passed, int failed, const QString& summary);
+    /// 這個編號的測試結束了，包括沒能開始的 / The run with this number is over, including one that could not start.
+    void sessionSettled(int session);
 
 private:
     TestConsole* addConsole(const QString& title);
     QTabWidget* tabs_;
     BeforeRemoteRun beforeRemote_;
+    /// 還沒開始或沒能開始的 / Runs that have not started, or could not.
+    QMap<int, TestSession> announced_;
 };
 
 }  // namespace je

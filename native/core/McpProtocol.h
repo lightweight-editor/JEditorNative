@@ -18,6 +18,9 @@ enum class McpAccess {
     Change,  ///< 加上修改檔案 / Also change files.
 };
 
+/// 查詢可以等多久；一次呼叫的上限是 60 秒 / How long a query may wait; one call may take 60 seconds.
+inline constexpr int kMaxMcpWaitSeconds = 45;
+
 QString mcpAccessName(McpAccess access);
 /// 認不得的名稱當作唯讀 / An unknown name counts as read-only.
 McpAccess mcpAccessFromName(const QString& name);

@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <memory>
 
+using namespace mcp_fixture;
+
 namespace {
 
 const QByteArray kToken(64, 'a');
