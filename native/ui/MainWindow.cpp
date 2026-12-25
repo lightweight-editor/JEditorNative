@@ -254,6 +254,7 @@ void MainWindow::createDocks() {
                                [this](const QString& path) { reviewProject(path); }, [this] { return agents_; },
                                [this](const QString& folder, const AgentRequest& request) { projectWindow(folder)->startAgent(request); }});
     connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
+    connect(git_, &GitIntegration::sendRequested, this, &MainWindow::sendToAgent);
     connect(git_, &GitIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     connect(terminal_, &TerminalPanel::locationActivated, this, open);
     createCodeIntelligence();

@@ -1,7 +1,10 @@
 #pragma once
 
 #include "core/CodeInspection.h"
+#include "core/GitCommit.h"
+#include "core/GitParse.h"
 
+#include <QList>
 #include <QString>
 
 namespace je {
@@ -10,5 +13,22 @@ namespace je {
 /// The problems for an agent, one per line: "src/a.py:12:4 error: message [source rule]", sorted by file and line. Beyond limit only
 /// their number is given.
 QString problemsText(const ProblemsByFile& problems, const QString& root, int limit);
+
+/// 被擋下的提交：訊息、要提交的檔案與輸出的結尾 / A commit that was refused: its message, the files in it and the end of the output.
+QString failedCommitText(const GitCommitRequest& request, const QString& output);
+
+/// 衝突的兩邊各是什麼 / What the two sides of the conflicts are.
+struct ConflictOrigin {
+    GitOperation operation = GitOperation::None;
+    /// 例如「main (1a2b3c4 Fix the total)」/ Such as "main (1a2b3c4 Fix the total)".
+    QString yours;
+    QString theirs;
+
+    bool operator==(const ConflictOrigin&) const = default;
+};
+/// 會執行 git 並等它，只能在工作執行緒呼叫 / Runs git and waits for it: workers only.
+ConflictOrigin readConflictOrigin(const GitContext& context);
+/// 還沒解決的檔案與兩邊的來源；沒有衝突時是空的 / The unresolved files and where both sides come from, or nothing without conflicts.
+QString conflictsText(const QList<GitFileStatus>& files, const ConflictOrigin& origin);
 
 }  // namespace je

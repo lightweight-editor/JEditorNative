@@ -28,6 +28,8 @@ struct GitCommitResult {
     bool committed = false;
     QString output;
     QList<GitPatch> remaining;
+    /// git 或倉庫的 hook 拒絕了這次提交，不是準備時出錯 / git or a hook of the repository refused the commit, rather than its preparation failing.
+    bool rejected = false;
 };
 
 /// 由 GitRepository 的背景佇列呼叫。先使用獨立索引，再只套用使用者指定的變更。

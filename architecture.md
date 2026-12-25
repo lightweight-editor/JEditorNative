@@ -275,7 +275,8 @@ read from the repository, so opening somebody else's project runs nothing. `core
 passes the prompt as one argument. Batch files are never run, because `cmd.exe` would interpret the prompt; for npm's, the JavaScript
 they name runs through node. The only thing added to the user's command is `--settings` with the status hooks for Claude Code.
 
-**Handing work to agents.** Tests, problems, the stopped debugger and review comments all end in `MainWindow::sendToAgent`. It pastes into the
+**Handing work to agents.** Tests, problems, the stopped debugger, review comments, refused commits and conflicts all end in
+`MainWindow::sendToAgent`; `core/AgentHandoff` writes the texts of the last two and of the problems. It pastes into the
 terminal of an agent of this window with bracketed paste and never presses Enter. Without such a terminal, or while the agent's own hooks
 say that it waits for approval, it copies instead, because pasted text could be taken for the answer. The only text that is submitted is the
 line the user types for that agent in `ui/AgentPanel` (`TerminalWidget::submitText`), under the same rule.

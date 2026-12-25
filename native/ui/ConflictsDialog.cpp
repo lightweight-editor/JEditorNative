@@ -1,5 +1,6 @@
 #include "ui/ConflictsDialog.h"
 
+#include "core/AgentHandoff.h"
 #include "core/GitRepository.h"
 #include "ui/MergeDialog.h"
 #include "ui/UiMetrics.h"
@@ -72,7 +73,8 @@ ConflictsDialog::ConflictsDialog(QWidget* parent, GitRepository* repository, Con
       files_(new QTreeWidget(this)),
       yours_(new QPushButton(tr("Accept Yours"), this)),
       theirs_(new QPushButton(tr("Accept Theirs"), this)),
-      merge_(new QPushButton(tr("Merge…"), this)) {
+      merge_(new QPushButton(tr("Merge…"), this)),
+      send_(new QPushButton(tr("Send to Agent"), this)) {
     setAttribute(Qt::WA_DeleteOnClose);
     setObjectName("conflictsDialog");
     setWindowTitle(tr("Conflicts"));
@@ -89,8 +91,10 @@ ConflictsDialog::ConflictsDialog(QWidget* parent, GitRepository* repository, Con
     yours_->setObjectName("acceptYours");
     theirs_->setObjectName("acceptTheirs");
     merge_->setObjectName("mergeConflict");
+    send_->setObjectName("sendConflicts");
+    send_->setToolTip(tr("Puts these files and where both sides come from into an agent's input"));
     auto* buttons = new QVBoxLayout;
-    for (QPushButton* button : {yours_, theirs_, merge_}) {
+    for (QPushButton* button : {yours_, theirs_, merge_, send_}) {
         button->setAutoDefault(false);
         buttons->addWidget(button);
     }
@@ -106,6 +110,7 @@ ConflictsDialog::ConflictsDialog(QWidget* parent, GitRepository* repository, Con
     connect(yours_, &QPushButton::clicked, this, [this] { acceptSide(ConflictSide::Yours); });
     connect(theirs_, &QPushButton::clicked, this, [this] { acceptSide(ConflictSide::Theirs); });
     connect(merge_, &QPushButton::clicked, this, &ConflictsDialog::mergeCurrent);
+    connect(send_, &QPushButton::clicked, this, &ConflictsDialog::sendToAgent);
     connect(files_, &QTreeWidget::itemDoubleClicked, this, &ConflictsDialog::mergeCurrent);
     connect(files_, &QTreeWidget::itemSelectionChanged, this, &ConflictsDialog::updateButtons);
     connect(repository_, &GitRepository::statusChanged, this, &ConflictsDialog::refresh);
@@ -125,15 +130,15 @@ ConflictsDialog* ConflictsDialog::showFor(QWidget* window, GitRepository* reposi
     return dialog;
 }
 
-void ConflictsDialog::resolveFile(QWidget* window, GitRepository* repository, const ConflictSaveAll& saveAll,
-                                  const QString& relativePath) {
+ConflictsDialog* ConflictsDialog::resolveFile(QWidget* window, GitRepository* repository, const ConflictSaveAll& saveAll,
+                                              const QString& relativePath) {
     for (const GitFileStatus& file : repository->status().files) {
         if (file.conflicted && file.path == relativePath && canMergeConflict(conflictSides(file.index, file.worktree))) {
             MergeDialog::showFor(window, repository, relativePath, saveAll);
-            return;
+            return nullptr;
         }
     }
-    showFor(window, repository, saveAll);
+    return showFor(window, repository, saveAll);
 }
 
 void ConflictsDialog::refresh() {
@@ -180,6 +185,7 @@ void ConflictsDialog::updateButtons() {
     const bool ready = !busy_ && !items.isEmpty();
     yours_->setEnabled(ready);
     theirs_->setEnabled(ready);
+    send_->setEnabled(!busy_ && files_->topLevelItemCount() > 0);
     merge_->setEnabled(ready && items.size() == 1 && items.first()->data(0, kMergeableRole).toBool());
 }
 
@@ -191,6 +197,21 @@ void ConflictsDialog::acceptSide(ConflictSide side) {
     // 要等存檔時稍後才會開始，這段期間不鎖住按鈕 / When saving defers the work, the buttons stay enabled meanwhile.
     busy_ = resolveConflictFiles(repository_, this, saveAll_, paths, side);
     updateButtons();
+}
+
+void ConflictsDialog::sendToAgent() {
+    send_->setEnabled(false);
+    auto origin = std::make_shared<ConflictOrigin>();
+    repository_->runTask(GitRepository::Lane::Read, this, [origin](const GitContext& context) { *origin = readConflictOrigin(context); }, [this, origin] {
+        const QString text = conflictsText(repository_->status().files, *origin);
+        if (text.isEmpty()) {
+            updateButtons();
+            return;
+        }
+        // 終端機在這個視窗後面，留著會擋住 / The terminal is behind this window, which would be in the way.
+        close();
+        emit sendRequested(text);
+    });
 }
 
 void ConflictsDialog::mergeCurrent() {

@@ -2154,6 +2154,7 @@
   "Put the caret on the name of a function, class or variable": "関数、クラス、または変数の名前にキャレットを置いてください",
   "Put the failed tests in an agent's terminal": "失敗したテストをエージェントの端末に入力",
   "Put the problems shown here in an agent's terminal": "ここに表示中の問題をエージェントの端末に入力",
+  "Puts these files and where both sides come from into an agent's input": "これらのファイルと両側の由来をエージェントの入力欄に入れます",
   "pwsh.exe -NoLogo (or powershell.exe when pwsh is missing)": "pwsh.exe -NoLogo (pwsh がない場合は powershell.exe)",
   "pyinstrument (sampling)": "pyinstrument（サンプリング）",
   "PyPI could not be reached": "PyPI に接続できませんでした",

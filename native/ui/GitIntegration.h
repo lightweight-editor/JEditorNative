@@ -24,6 +24,7 @@ namespace je {
 class AgentMonitor;
 class CodeEditor;
 class CommitPanel;
+class ConflictsDialog;
 class GitExtras;
 class GitRebaseFlow;
 class GitRepository;
@@ -92,6 +93,8 @@ public:
 signals:
     void log(const QString& text);
     void message(const QString& text);
+    /// 把文字交給代理 / Hand this text to an agent.
+    void sendRequested(const QString& text);
 
 public:
     /// 顯示並聚焦 Commit 工具視窗 / Show and focus the Commit tool window.
@@ -136,6 +139,9 @@ private:
     void showSubmoduleDiff(const QString& relative);
     void updateBranchButton();
     void reloadChangedEditors();
+    void showConflicts();
+    void offerConflicts(ConflictsDialog* dialog);
+    void showRejected(const QString& output, const QString& forAgent);
     QString currentFileInRepository();
     bool requireRepository();
     void showBranchButton(bool shown);

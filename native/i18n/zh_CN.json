@@ -2154,6 +2154,7 @@
   "Put the caret on the name of a function, class or variable": "请将插入符放在函数、类或变量的名称上",
   "Put the failed tests in an agent's terminal": "把失败的测试放进代理的终端",
   "Put the problems shown here in an agent's terminal": "把这里显示的问题放进代理的终端",
+  "Puts these files and where both sides come from into an agent's input": "把这些文件和两边的来源放进代理的输入框",
   "pwsh.exe -NoLogo (or powershell.exe when pwsh is missing)": "pwsh.exe -NoLogo（缺少 pwsh 时使用 powershell.exe）",
   "pyinstrument (sampling)": "pyinstrument（采样）",
   "PyPI could not be reached": "无法连接到 PyPI",

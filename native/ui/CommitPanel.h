@@ -45,6 +45,9 @@ signals:
     void diffRequested(const QString& absolutePath);
     void pushRequested();
     void message(const QString& text);
+    /// 提交被擋下，例如倉庫的 hook 不通過；forAgent 是可以交給代理的說明
+    /// The commit was refused, by a hook of the repository for example. forAgent is a description that an agent can work with.
+    void rejected(const QString& output, const QString& forAgent);
     /// 解決合併衝突：路徑為空時開啟衝突清單 / Resolve merge conflicts; an empty path opens the conflict list.
     void resolveRequested(const QString& relativePath);
     /// 要擱置這些檔案；名稱是建議的擱置名稱 / Shelve these files; name is the suggested shelf name.

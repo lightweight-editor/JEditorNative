@@ -63,6 +63,9 @@ When a merge, rebase, cherry-pick or unstash stops on conflicts, the **Commit** 
 3. **Apply** saves the result. When every file is done, choose **Continue** in the **Commit** window. **Abort** goes back
    to where you started.
 
+To let an agent resolve them, choose **Send to Agent**. The files and where both sides come from go into its input, and
+nothing is sent until you press `Enter`. When a hook refuses a commit, the notification has **Send to Agent** too.
+
 ## Put work aside
 
 | | Stash | Shelf |

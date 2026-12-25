@@ -263,6 +263,8 @@ press `Enter`. With several agents, you choose which one gets it.
 | **Problems** window | The problems shown, up to 100. Right-click to send one file or one problem |
 | **Debug** window, while the program is stopped | Why and where it stopped, the call stack and the variables |
 | [Review](review.md) (`T`) | Your open comments |
+| The notification of a refused commit | The commit message, the files in it and what Git or the hook printed |
+| The [list of conflicts](git.md#resolve-conflicts) | The files left to resolve, and which branch or commit each side is |
 
 The text is copied instead when no agent can take it, or when the agent is waiting for your approval, so that it never passes for the
 answer. Look through the variables before you press `Enter`: they may hold data that the agent's provider should not see.

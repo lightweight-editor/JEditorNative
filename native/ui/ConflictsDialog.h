@@ -34,11 +34,17 @@ public:
     /// 開啟對話框，已開啟時帶到前面 / Open the dialog, or bring the open one forward.
     static ConflictsDialog* showFor(QWidget* window, GitRepository* repository, const ConflictSaveAll& saveAll);
     /// 開啟一個檔案的三方合併；只能選一邊的檔案改開清單 / Open one file's merge; a file that can only take a side opens the list.
-    static void resolveFile(QWidget* window, GitRepository* repository, const ConflictSaveAll& saveAll,
+    /// @return 改開清單時的對話框 / The dialog when the list was opened instead.
+    static ConflictsDialog* resolveFile(QWidget* window, GitRepository* repository, const ConflictSaveAll& saveAll,
                             const QString& relativePath);
+
+signals:
+    /// 把還沒解決的衝突交給代理 / Hand the unresolved conflicts to an agent.
+    void sendRequested(const QString& text);
 
 private:
     void refresh();
+    void sendToAgent();
     void acceptSide(ConflictSide side);
     void mergeCurrent();
     void updateButtons();
@@ -50,6 +56,7 @@ private:
     QPushButton* yours_;
     QPushButton* theirs_;
     QPushButton* merge_;
+    QPushButton* send_;
     bool busy_ = false;
     bool sawConflicts_ = false;
 };

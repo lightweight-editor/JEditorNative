@@ -241,6 +241,8 @@ private:
         }
         QByteArray output;
         if (!execute(private_, args, request_.message.toUtf8(), &output)) {
+            // 切換專案而取消的沒有輸出 / One that was cancelled by switching projects has no output.
+            result_.rejected = !result_.output.isEmpty();
             return false;
         }
         result_.committed = true;

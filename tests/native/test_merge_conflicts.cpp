@@ -1,5 +1,6 @@
 #include "GitFixture.h"
 
+#include "core/AgentHandoff.h"
 #include "core/GitRepository.h"
 #include "core/MergeConflicts.h"
 #include "ui/ConflictsDialog.h"
@@ -171,6 +172,66 @@ private slots:
         QVERIFY(!stages.has(je::ConflictStages::kYours));
         QCOMPARE(stages.mode[je::ConflictStages::kTheirs], QByteArray("120000"));
         QVERIFY(je::parseUnmergedStages({}).isEmpty());
+    }
+
+    /// 交給代理的說明寫得出是哪個操作、哪些檔案，以及兩邊各是什麼 / The text for an agent tells the operation, the files and what each side is.
+    void theAgentLearnsWhereBothSidesComeFrom() {
+        if (QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
+            QSKIP("git is not on PATH");
+        }
+        TestRepo repo;
+        makeConflicts(repo);
+        const auto subject = [&repo](const char* commit) { return QString::fromUtf8(repo.git({"log", "-1", "--format=%h %s", commit})).trimmed(); };
+        const QString ours = subject("main");
+        const QString theirs = subject("feature");
+        je::ConflictOrigin origin = je::readConflictOrigin(repo.context());
+        QCOMPARE(origin, (je::ConflictOrigin{je::GitOperation::Merge, "main (" + ours + ")", "feature (" + theirs + ")"}));
+        const QString text = je::conflictsText(je::readGitSnapshot(repo.context()).status.files, origin);
+        QVERIFY2(text.startsWith("Merging feature (" + theirs + ") into main (" + ours + ") stopped at conflicts in these files:\n- a.txt: changed on both sides\n"), qPrintable(text));
+        QVERIFY2(text.contains("- gone.txt: deleted in ours, changed in theirs\n"), qPrintable(text));
+        QVERIFY(je::conflictsText({}, origin).isEmpty());
+
+        repo.git({"merge", "--abort"});
+        repo.git({"checkout", "-q", "feature"});
+        // 變基時兩邊和直覺相反：ours 是新的底 / In a rebase the sides are the other way round: ours is the new base.
+        QCOMPARE(gitExitCode(repo.dir.path(), {"rebase", "main"}), 1);
+        origin = je::readConflictOrigin(repo.context());
+        QCOMPARE(origin, (je::ConflictOrigin{je::GitOperation::Rebase, ours, "feature (" + theirs + ")"}));
+        repo.git({"rebase", "--abort"});
+        repo.git({"checkout", "-q", "main"});
+        QCOMPARE(gitExitCode(repo.dir.path(), {"cherry-pick", "feature"}), 1);
+        origin = je::readConflictOrigin(repo.context());
+        QCOMPARE(origin, (je::ConflictOrigin{je::GitOperation::CherryPick, "main (" + ours + ")", theirs}));
+        repo.git({"cherry-pick", "--abort"});
+        // 取回暫存的修改時沒有進行中的操作 / Bringing back a stash leaves no operation in progress.
+        repo.write("a.txt", "1\nstashed\n3\n");
+        repo.git({"stash"});
+        repo.write("a.txt", "1\nlater\n3\n");
+        repo.git({"commit", "-q", "-am", "later"});
+        QCOMPARE(gitExitCode(repo.dir.path(), {"stash", "pop"}), 1);
+        origin = je::readConflictOrigin(repo.context());
+        QVERIFY(origin.operation == je::GitOperation::None && origin.theirs.isEmpty());
+        QVERIFY(je::conflictsText(je::readGitSnapshot(repo.context()).status.files, origin).contains("Theirs (before >>>>>>>) is the saved changes."));
+    }
+
+    void conflictsAreHandedToAnAgent() {
+        if (QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
+            QSKIP("git is not on PATH");
+        }
+        TestRepo repo;
+        makeConflicts(repo);
+        je::GitRepository repository;
+        repository.setProjectRoot(repo.dir.path());
+        QTRY_COMPARE_WITH_TIMEOUT(conflictedFiles(repository), 3, kGitTimeoutMs);
+        QPointer<je::ConflictsDialog> dialog = new je::ConflictsDialog(nullptr, &repository, {});
+        QSignalSpy sent(dialog, &je::ConflictsDialog::sendRequested);
+        dialog->show();
+        dialog->findChild<QPushButton*>("sendConflicts")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(sent.size(), 1, kGitTimeoutMs);
+        QCOMPARE(sent.first().first().toString().count("\n- "), 3);
+        QTRY_VERIFY(dialog.isNull());
+        // 只是說明，什麼都沒改 / It only describes; nothing changed.
+        QCOMPARE(conflictedFiles(repository), 3);
     }
 
     // 只在測試自己建立的暫存倉庫裡動作 / Only ever touches a temporary repository the test creates.
