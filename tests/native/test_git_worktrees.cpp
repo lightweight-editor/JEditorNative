@@ -146,13 +146,16 @@ private slots:
         }
         const QStringList rules{".env", ".env*\n!.env.local", "config/secrets.json", "/config/", "config/", "build", "sub/build/", "logs/*\n!logs/keep/", "logs/**", "**/secrets.json", "docs/**/c.md",
                                 "**/deep/*", "a\\ b.txt  ", "x[[]1].txt", "x[0-9].txt", "x[!a].txt", "*.csv", "data/*.csv", "\\!bang\n\\#hash\n#hash", "/*", "*", "sub/**/.env.*", "d?cs/*.md", "", "/", "docs/a\r\nlogs/\r\n"};
+        // 建立倉庫時，Git 依檔案系統設定大小寫要不要緊 / When it creates a repository, Git sets by the file system whether case matters.
+        const bool ignoresCase = repo.git({"config", "--type=bool", "core.ignorecase"}).trimmed() == "true";
+        const Qt::CaseSensitivity letters = ignoresCase ? Qt::CaseInsensitive : Qt::CaseSensitive;
         for (const QString& rule : rules) {
             QFile file(repo.dir.filePath(".git/rules"));
             QVERIFY(file.open(QIODevice::WriteOnly));
             file.write(rule.toUtf8() + '\n');
             file.close();
             QStringList expected = QString::fromUtf8(repo.git({"ls-files", "--others", "--ignored", "--exclude-from=.git/rules", "-z"})).split(QChar(u'\0'), Qt::SkipEmptyParts);
-            const je::IgnorePatterns patterns(rule);
+            const je::IgnorePatterns patterns(rule, letters);
             QStringList actual;
             for (const QString& path : std::as_const(made)) {
                 if (patterns.matches(path, false)) {
@@ -163,7 +166,7 @@ private slots:
             actual.sort();
             QVERIFY2(actual == expected, qPrintable(rule + " | git: " + expected.join(", ") + " | here: " + actual.join(", ")));
         }
-        const auto into = [](const char* rule, const char* folder) { return !je::IgnorePatterns(rule).reachingInto(folder).isEmpty(); };
+        const auto into = [](const char* rule, const char* folder) { return !je::IgnorePatterns(rule, Qt::CaseSensitive).reachingInto(folder).isEmpty(); };
         QVERIFY(into("vendor/**/config.json", "vendor") && into("**/.claude/skills/*.md", "tools/.claude") && into("a/b/c", "a/b") && into("a/**", "a/b/c"));
         QVERIFY(!into(".env", "node_modules") && !into("**/config.json", "node_modules") && !into("a/b", "a/b/c") && !into("a/c/d", "a/b") && !into("!a/b/c", "a/b"));
     }

@@ -14,7 +14,8 @@ namespace je {
 class IgnorePatterns {
 public:
     IgnorePatterns() = default;
-    explicit IgnorePatterns(const QString& text);
+    /// 大小寫要不要緊由倉庫的 core.ignorecase 決定，不是由作業系統 / Whether case matters is up to the repository's core.ignorecase, not the system.
+    explicit IgnorePatterns(const QString& text, Qt::CaseSensitivity letters);
 
     bool isEmpty() const { return rules_.isEmpty(); }
     /// 路徑相對於規則所在的資料夾，以 / 分隔；上層資料夾符合也算

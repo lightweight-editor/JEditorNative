@@ -1,7 +1,5 @@
 #include "core/WorktreeFiles.h"
 
-#include "core/ProjectLayout.h"
-
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -40,8 +38,8 @@ QString segmentExpression(const QString& segment) {
     return expression;
 }
 
-QRegularExpression whole(const QString& expression) {
-    return QRegularExpression(u'^' + expression + u'$', kPathCase == Qt::CaseInsensitive ? QRegularExpression::CaseInsensitiveOption : QRegularExpression::NoPatternOption);
+QRegularExpression whole(const QString& expression, Qt::CaseSensitivity letters) {
+    return QRegularExpression(u'^' + expression + u'$', letters == Qt::CaseInsensitive ? QRegularExpression::CaseInsensitiveOption : QRegularExpression::NoPatternOption);
 }
 
 QString withoutTrailingSpaces(QString line) {
@@ -100,7 +98,7 @@ void addFolder(const GitContext& context, const QString& folder, const IgnorePat
 
 }  // namespace
 
-IgnorePatterns::IgnorePatterns(const QString& text) {
+IgnorePatterns::IgnorePatterns(const QString& text, Qt::CaseSensitivity letters) {
     for (QString line : text.split(u'\n')) {
         line = withoutTrailingSpaces(line.endsWith(u'\r') ? line.chopped(1) : line);
         Rule rule;
@@ -129,10 +127,10 @@ IgnorePatterns::IgnorePatterns(const QString& text) {
                 expression += segmentExpression(name) + (last ? QString() : QStringLiteral("/"));
             }
             if (anchored) {
-                rule.segments.append(whole(segmentExpression(name)));
+                rule.segments.append(whole(segmentExpression(name), letters));
             }
         }
-        rule.expression = whole(expression);
+        rule.expression = whole(expression, letters);
         rules_.append(rule);
     }
 }
@@ -194,7 +192,8 @@ WorktreeFiles filesForNewWorktree(const GitContext& context) {
     if (!include.open(QIODevice::ReadOnly)) {
         return files;
     }
-    const IgnorePatterns patterns(QString::fromUtf8(include.read(kMaxIncludeBytes)));
+    const bool ignoresCase = runGitWorker(context, {"config", "--type=bool", "core.ignorecase"}).data.trimmed() == "true";
+    const IgnorePatterns patterns(QString::fromUtf8(include.read(kMaxIncludeBytes)), ignoresCase ? Qt::CaseInsensitive : Qt::CaseSensitive);
     if (patterns.isEmpty()) {
         return files;
     }
