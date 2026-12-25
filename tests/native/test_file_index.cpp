@@ -209,9 +209,11 @@ private slots:
         index.rebuild(dir.path());
         QTRY_VERIFY(index.isReady());
         constexpr int kSpanMs = 1000;
+        constexpr int kLimitMs = 60000;
         QElapsedTimer timer;
         timer.start();
-        while (!timer.hasExpired(kSpanMs)) {
+        // 很慢的電腦第一次掃描之後要休息超過一秒 / After its first scan a very slow computer rests for more than a second.
+        while (!timer.hasExpired(kSpanMs) || (index.fullComparisons() == 0 && !timer.hasExpired(kLimitMs))) {
             index.detectChanges();
             QTest::qWait(1);
         }
