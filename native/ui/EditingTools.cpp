@@ -40,7 +40,6 @@ namespace {
 constexpr char kBookmarksKey[] = "bookmarks";
 constexpr int kBookmarkBarWidth = 3;
 constexpr int kMillisecondsPerSecond = 1000;
-constexpr int kPreviewLength = 80;
 
 using text_actions::Scope;
 

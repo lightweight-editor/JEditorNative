@@ -19,7 +19,8 @@ namespace je {
 
 namespace {
 
-constexpr qsizetype kMaxBatchBytes = 64 * 1024;
+// 只有 Windows 有 .cmd 檔 / Only Windows has .cmd files.
+[[maybe_unused]] constexpr qsizetype kMaxBatchBytes = 64 * 1024;
 
 QString baseName(const QString& command) {
     return QFileInfo(QDir::fromNativeSeparators(QProcess::splitCommand(command).value(0))).completeBaseName().toLower();

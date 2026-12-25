@@ -141,7 +141,7 @@ private slots:
             }
             return found;
         };
-        const auto review = [&window, &linked] {
+        const auto review = [&window] {
             window.findChild<QDialog*>(QStringLiteral("worktreesDialog"));
             QTRY_VERIFY(actionNamed(window, QStringLiteral("Worktrees…")) != nullptr);
             actionNamed(window, QStringLiteral("Worktrees…"))->trigger();

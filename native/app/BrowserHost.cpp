@@ -96,7 +96,7 @@ QToolButton* button(const QString& text, QWidget* parent) {
 }
 
 /// 把點選的元素寫給編輯器，並讓它的視窗可以到前面 / Writes the picked element to the editor and lets its window come forward.
-void sendElement(const Setup& setup, const QJsonObject& element) {
+void sendElement([[maybe_unused]] const Setup& setup, const QJsonObject& element) {
 #ifdef _WIN32
     AllowSetForegroundWindow(static_cast<DWORD>(setup.editor));
 #endif
