@@ -399,6 +399,10 @@ resources and locales into `webview/`, and a `qt.conf` naming `../qt_plugins` in
 does not resolve inside the Linux package (`missing_elf_dependencies`, the counterpart of the DLL check on Windows) or
 when a helper does not start and exit cleanly.
 
+`HelperProcess` also reads JSON lines from a helper's stdout. The browser uses it for one thing: `ElementPicker` runs `webview/picker.js` in
+an isolated JavaScript world, takes a trusted click and sends `{"element": …}`. `core/PageElement` treats all but the comment as the page's
+text (limits, `textFromOthers`, a warning for the agent), and `sendToAgent` puts it into an agent's input without sending it.
+
 **Menu layout.** Feature areas add their own menu items; `MainWindow::organizeMenus()` then applies one table
 (`ui/MainWindowMenuLayout.cpp`, helper `ui/MenuLayout`) that gathers related items into PyCharm-style submenus
 (Go To, Usages, Debugging Actions, Tool Windows…), matching translated texts so every interface language works, and

@@ -106,6 +106,7 @@ add_library(jeditor_core STATIC
     core/Lessons.cpp
     core/IssueTasks.cpp
     core/MergeRequests.cpp
+    core/PageElement.cpp
     core/PullRequests.cpp
     core/PullRequestFeedback.cpp
     core/remote.qrc
@@ -685,7 +686,8 @@ if(TARGET Qt6::WebEngineWidgets AND TARGET Qt6::WebChannel)
     # 網址列的規則只有一個只用 QtCore 的檔案，直接編進來，不連結整個 core 函式庫。
     # The web browser: beside JEditorWidgets, sharing the WebEngine files deployed above, so windeployqt does not run
     # again. The address bar's rules are one QtCore-only file compiled in directly instead of linking the whole core.
-    add_executable(JEditorBrowser WIN32 app/BrowserHost.cpp core/BrowserAddress.cpp)
+    add_executable(JEditorBrowser WIN32 app/BrowserHost.cpp app/ElementPicker.cpp core/BrowserAddress.cpp)
+    qt_add_resources(JEditorBrowser browser PREFIX "/browser" BASE app/webview FILES app/webview/picker.js)
     target_include_directories(JEditorBrowser PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(JEditorBrowser PRIVATE Qt6::WebEngineWidgets)
     install(TARGETS JEditorBrowser RUNTIME DESTINATION jeditor_native/webview)

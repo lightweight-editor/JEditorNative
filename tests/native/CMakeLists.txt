@@ -113,6 +113,16 @@ jeditor_add_test(test_line_model jeditor_core)
 jeditor_add_test(test_perf_script jeditor_ui)
 jeditor_add_test(test_image_viewer jeditor_ui)
 jeditor_add_test(test_browser jeditor_ui)
+# 真的網頁上的挑選工具。只在 Windows 跑：Linux 的 CI 主機不允許 WebEngine 的沙箱
+# The picker on a real page. On Windows only, because Linux CI hosts forbid WebEngine's sandbox.
+if(WIN32 AND TARGET Qt6::WebEngineWidgets AND NOT JEDITOR_SANITIZE)
+    jeditor_add_test(test_element_picker Qt6::WebEngineWidgets)
+    target_sources(test_element_picker PRIVATE "${CMAKE_SOURCE_DIR}/native/app/ElementPicker.cpp")
+    target_include_directories(test_element_picker PRIVATE "${CMAKE_SOURCE_DIR}/native")
+    qt_add_resources(test_element_picker browser PREFIX "/browser" BASE "${CMAKE_SOURCE_DIR}/native/app/webview"
+                     FILES "${CMAKE_SOURCE_DIR}/native/app/webview/picker.js")
+    set_tests_properties(test_element_picker PROPERTIES TIMEOUT 300)
+endif()
 jeditor_add_test(test_share_session jeditor_ui)
 add_dependencies(test_share_session JEditorShare)
 add_custom_command(TARGET test_share_session POST_BUILD

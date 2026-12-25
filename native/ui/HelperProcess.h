@@ -39,9 +39,12 @@ signals:
     /// The helper ended abnormally right after starting (a missing system library, a sandbox the system forbids…), so
     /// the commands had no effect and the caller should fall back. Not emitted when send() itself returned false.
     void failed();
+    /// 輔助程式在標準輸出寫了一行 JSON / The helper wrote a line of JSON to its standard output.
+    void received(const QJsonObject& message);
 
 private:
     bool start();
+    void read();
 
     QString program_;
     QPointer<QProcess> process_;

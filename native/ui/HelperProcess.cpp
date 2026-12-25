@@ -9,6 +9,7 @@ namespace je {
 namespace {
 
 constexpr int kStopTimeoutMs = 3000;
+constexpr qint64 kMaxLine = 1024 * 1024;
 // 這段時間內異常結束算是啟動失敗；慢的機器載入 WebEngine 也要好幾秒
 // Ending abnormally within this time counts as failing to start; a slow machine needs seconds just to load WebEngine.
 constexpr qint64 kStartupMs = 30000;
@@ -56,6 +57,19 @@ QProcessEnvironment HelperProcess::environment() {
     return environment;
 }
 
+void HelperProcess::read() {
+    while (process_ && process_->canReadLine()) {
+        const QJsonDocument line = QJsonDocument::fromJson(process_->readLine());
+        if (line.isObject()) {
+            emit received(line.object());
+        }
+    }
+    // 一直沒有換行就不是給我們的 / Without a line break for this long it is not meant for us.
+    if (process_ && process_->bytesAvailable() > kMaxLine) {
+        process_->readAll();
+    }
+}
+
 bool HelperProcess::start() {
     if (program_.isEmpty()) {
         return false;
@@ -63,7 +77,7 @@ bool HelperProcess::start() {
     auto* process = new QProcess(this);
     process_ = process;
     process->setProgram(program_);
-    process->setStandardOutputFile(QProcess::nullDevice());
+    connect(process, &QProcess::readyReadStandardOutput, this, &HelperProcess::read);
     process->setStandardErrorFile(QProcess::nullDevice());
     process->setProcessEnvironment(environment());
     const auto discard = [this, process] {
