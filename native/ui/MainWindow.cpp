@@ -187,6 +187,7 @@ void MainWindow::createDocks() {
     projectDock_->setWidget(projectTree_->createPanel());
     addDockWidget(Qt::LeftDockWidgetArea, projectDock_);
     connect(projectTree_, &ProjectView::fileActivated, this, [this](const QString& path) { openFile(path); });
+    connect(projectTree_, &ProjectView::fileCreated, this, [this](const QString& path, const QByteArray& content) { recordOwnChanges(path, {SavedText{{}, content}}); });
     connect(projectTree_, &ProjectView::runRequested, this, &MainWindow::runFile);
     connect(projectTree_, &ProjectView::testsRequested, this, &MainWindow::runTests);
     connect(projectTree_, &ProjectView::copyPathRequested, this, &MainWindow::copyPathPopup);
@@ -214,6 +215,7 @@ void MainWindow::createDocks() {
     run_ = new RunPanel(this);
     devContainer_ = new DevContainerSession(run_, this);
     search_ = new SearchPanel(fileIndex_, this);
+    connect(search_, &SearchPanel::written, this, &MainWindow::recordOwnChanges);
     usages_ = new UsagePanel(fileIndex_, [this] { return editors(); }, this);
     connect(usages_, &UsagePanel::resultsReady, this, [this] { showBottomPanel(usages_); });
     connect(usages_, &UsagePanel::message, this, [this](const QString& text) {
@@ -907,6 +909,7 @@ bool MainWindow::openNonTextFile(const QFileInfo& info) {
 }
 
 void MainWindow::wireEditor(CodeEditor* editor) {
+    connect(editor, &CodeEditor::ownChangesSaved, this, &MainWindow::recordOwnChanges);
     connect(editor, &CodeEditor::fileLoaded, this, [this, editor] { updateTabTitle(editor); });
     connect(editor, &CodeEditor::fileError, this, [this](const QString& message) {
         statusBar()->showMessage(message, kStatusMessageMs);
@@ -1314,6 +1317,10 @@ void MainWindow::applyWorkspaceEdit(const WorkspaceEdits& edits) {
 }
 
 void MainWindow::applyServerWorkspaceEdit(const WorkspaceEdits& edits, WorkspaceEditReply reply) {
+    connect(startWorkspaceEdit(edits, std::move(reply)), &ReplaceJob::written, this, &MainWindow::recordOwnChanges);
+}
+
+ReplaceJob* MainWindow::startWorkspaceEdit(const WorkspaceEdits& edits, WorkspaceEditReply reply) {
     auto* job = new ReplaceJob(this);
     workspaceJobs_.insert(job);
     connect(fileIndex_, &FileIndex::projectChanged, job, &ReplaceJob::cancel);
@@ -1334,6 +1341,7 @@ void MainWindow::applyServerWorkspaceEdit(const WorkspaceEdits& edits, Workspace
         }
     });
     job->startWorkspace(edits, editors(), [this](const QString& path) { return editorForPath(path); });
+    return job;
 }
 
 void MainWindow::restoreLayout() {

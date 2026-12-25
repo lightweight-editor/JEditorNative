@@ -5,6 +5,7 @@
 #include "core/LspTypes.h"
 #include "core/BackgroundTasks.h"
 #include "core/PullRequests.h"
+#include "core/Settings.h"
 #include "core/WorkerPools.h"
 #include "core/WorktreeFiles.h"
 #include "ui/AgentLaunchForm.h"
@@ -30,6 +31,7 @@
 #include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSettings>
 #include <QThreadPool>
 #include <QTimer>
 #include <QTreeWidget>
@@ -386,7 +388,8 @@ void GitWorktreesDialog::readNext(QStringList waiting, qint64 startedAt) {
     });
     GitContext git = checkpointContext(path);
     git.cancelled = cancelled_;
-    watcher->setFuture(QtConcurrent::run(overviewPool(), &readWorktreeState, git, hooks_.checkpointsFolder));
+    watcher->setFuture(QtConcurrent::run(overviewPool(), &readWorktreeState, git, hooks_.checkpointsFolder,
+                                         openSettings()->value(QLatin1StringView(settings_keys::kReviewCountOwn), true).toBool()));
 }
 
 void GitWorktreesDialog::showAgents() {

@@ -38,6 +38,8 @@ struct LargeFileImage {
     ReplacementRange change;
     QString text;
     QByteArray diskBytes;
+    /// 存檔前的內容，知道時才有 / What the save replaced, when that is known.
+    std::optional<QByteArray> replaced;
     QString encoding;
     QString separator;
     FileRevision revision;

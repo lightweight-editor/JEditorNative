@@ -5,6 +5,7 @@
 #include "core/ClosedTabs.h"
 #include "core/Coverage.h"
 #include "core/GitWorktrees.h"
+#include "core/OwnEdits.h"
 #include "core/RunConfig.h"
 #include "ui/DebugSession.h"
 #include "ui/QuickOpenDialog.h"
@@ -243,6 +244,9 @@ private:
     void showUsages(const QString& title, const QList<LspLocation>& locations);
     void applyWorkspaceEdit(const WorkspaceEdits& edits);
     void applyServerWorkspaceEdit(const WorkspaceEdits& edits, WorkspaceEditReply reply);
+    ReplaceJob* startWorkspaceEdit(const WorkspaceEdits& edits, WorkspaceEditReply reply);
+    /// 使用者自己改的，審查時不必再看 / The user's own changes, which a review need not show again.
+    void recordOwnChanges(const QString& path, const QList<SavedText>& saves);
     void appendLog(const QString& text);
     void updateMemoryLabel();
 

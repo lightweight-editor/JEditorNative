@@ -268,6 +268,9 @@ private slots:
             w.look();
         };
         status("idle");
+        // 清單可能先選到開發者自己的代理 / The list may have selected an agent of the developer's own.
+        QTRY_VERIFY_WITH_TIMEOUT(w.row(w.root) != nullptr, kTimeoutMs);
+        w.find<QListWidget>("agentList")->setCurrentItem(w.row(w.root));
         auto* message = w.find<QLineEdit>("agentMessage");
         QTRY_VERIFY_WITH_TIMEOUT(message->isEnabled(), kTimeoutMs);
         QCOMPARE(message->placeholderText(), QString("Tell Claude Code what to do"));

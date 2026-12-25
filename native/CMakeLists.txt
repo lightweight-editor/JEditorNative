@@ -26,6 +26,7 @@ add_library(jeditor_core STATIC
     core/Checkpoints.cpp
     core/FileIndex.cpp
     core/LaunchRequest.cpp
+    core/OwnEdits.cpp
     core/Review.cpp
     core/ReviewHints.cpp
     core/AgentSessions.cpp

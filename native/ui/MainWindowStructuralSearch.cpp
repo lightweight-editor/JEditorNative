@@ -14,6 +14,7 @@ void MainWindow::addStructuralSearchActions(QMenu* edit) {
         hooks.currentEditor = [this] { return currentEditor(); };
         hooks.editors = [this] { return editors(); };
         hooks.editorForPath = [this](const QString& path) { return editorForPath(path); };
+        hooks.written = [this](const QString& path, const QList<SavedText>& saves) { recordOwnChanges(path, saves); };
         hooks.openLocation = [this](const QString& path, int line, int column) { openLocation(path, {line, column}); };
         StructuralSearchDialog::showFor(this, fileIndex_, hooks, replace);
     };

@@ -100,3 +100,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261226-05 | 2026-12-26 | 把檔案拖進終端機就貼上路徑 | #done #ai #terminal |
 | U-20261226-06 | 2026-12-26 | 新工作樹帶齊被忽略的檔案 | #done #ai #git |
 | U-20261226-07 | 2026-12-26 | 發行 v0.1.0.107：代理視窗 | #done #release #ci |
+| U-20261226-08 | 2026-12-26 | 自己改的不用再審查 | #done #review #ai |

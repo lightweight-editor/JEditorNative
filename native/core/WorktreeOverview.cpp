@@ -86,7 +86,7 @@ std::optional<ProgressNote> readProgressNote(const CheckpointStore& store) {
     return ProgressNote{json.value("text").toString(), json.value("ready").toBool(), QDateTime::fromMSecsSinceEpoch(at, QTimeZone::UTC)};
 }
 
-WorktreeState readWorktreeState(const GitContext& git, const QString& checkpointsFolder) {
+WorktreeState readWorktreeState(const GitContext& git, const QString& checkpointsFolder, bool countOwn) {
     WorktreeState state;
     const CheckpointStore store = openCheckpointStore(git, checkpointsFolder, &state.error);
     if (!store.isValid()) {
@@ -101,7 +101,7 @@ WorktreeState readWorktreeState(const GitContext& git, const QString& checkpoint
     }
     for (const ReviewFile& file : review.files) {
         state.changes += static_cast<int>(file.hunks.size());
-        state.unseen += static_cast<int>(std::count_if(file.hunks.cbegin(), file.hunks.cend(), [&review](const ReviewHunk& hunk) { return !review.seen.contains(hunk.id); }));
+        state.unseen += static_cast<int>(std::count_if(file.hunks.cbegin(), file.hunks.cend(), [&review, countOwn](const ReviewHunk& hunk) { return !review.isSeen(hunk.id, countOwn); }));
     }
     // 看過但還沒提交的修改也是變動 / Changes that were seen but not committed yet are changes too.
     QString ignored;

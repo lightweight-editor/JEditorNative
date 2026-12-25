@@ -8,6 +8,7 @@
 #include "core/LanguageServers.h"
 #include "core/LaunchRequest.h"
 #include "core/McpProtocol.h"
+#include "core/OwnEdits.h"
 #include "core/Review.h"
 #include "core/ReviewComments.h"
 #include "core/Settings.h"
@@ -53,6 +54,11 @@ void MainWindow::addReviewActions(QMenu* git) {
     git->removeAction(action);
     git->insertAction(first, action);
     toolWindows_->link(QStringLiteral("review"), action, tr("Review"));
+}
+
+void MainWindow::recordOwnChanges(const QString& path, const QList<SavedText>& saves) {
+    // 存檔後馬上關掉視窗也不能漏記 / Closing the window right after saving must not lose it.
+    checkpoints_->keep([path, saves](const CheckpointStore& store, const QString&) { recordSaves(store, path, saves); });
 }
 
 QString MainWindow::reviewedPath(const QString& path) const {

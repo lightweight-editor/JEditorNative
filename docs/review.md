@@ -33,8 +33,24 @@ The changed files are on the left and the selected one is on the right, next to 
 | `Shift+F` | Mark everything as reviewed |
 
 - When the last change is seen, the review is complete, and the next one starts from there.
-- A change that you have seen counts as unseen again if somebody edits the same place later.
+- A change that you have seen counts as unseen again if somebody else edits the same place later.
+- [Your own changes](#your-own-changes) count as seen.
 - The list follows changes on disk while you read. The file in front of you does not move: press `G` when the editor says it changed.
+
+## Your own changes
+
+What you type and save in the editor needs no review, so it counts as seen, and the text above the list says how many changes that
+covers. The same goes for:
+
+- replacing in files, renaming and other refactorings that you start,
+- a change that you had marked as seen and then edited yourself.
+
+A change needs a look again as soon as an agent or another program edits the same lines or the ones next to them. If you edit lines
+that an agent wrote before you marked them as seen, they stay on the list. Changes that an agent makes through the editor, with the
+[MCP server](collaboration-ai.md#mcp-server) or the assistant, are the agent's. Files that you rename or delete, and changes made by commands in
+a terminal, are listed as before.
+
+Turn off the eye button in the toolbar to go through your own changes as well.
 
 ## Look at the hints
 

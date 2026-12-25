@@ -283,14 +283,26 @@ void MainWindow::applyMcpRename(const WorkspaceEdits& edits, const McpReply& rep
     // 沒有未儲存內容的分頁改完就存檔，代理在磁碟上才看得到；使用者還沒存的內容不替他存
     // Tabs without unsaved work are saved afterwards, so that the agent sees the change on disk. Unsaved work of the user is left unsaved.
     QList<QPointer<CodeEditor>> clean;
+    QList<QPointer<CodeEditor>> open;
     QStringList unsaved;
     for (auto file = edits.cbegin(); file != edits.cend(); ++file) {
         if (CodeEditor* editor = editorForPath(file.key())) {
+            open.append(editor);
             editor->document()->isModified() ? unsaved.append(shownPath(projectRoot_, file.key())) : clean.append(editor);
         }
     }
-    checkpoints_->take(Checkpoint::Kind::Automatic, {}, this, [this, edits, clean, unsaved, reply](const std::optional<Checkpoint>&, const QString&) {
-        applyServerWorkspaceEdit(edits, [this, clean, unsaved, count = edits.size(), reply](bool complete) {
+    checkpoints_->take(Checkpoint::Kind::Automatic, {}, this, [this, edits, clean, open, unsaved, reply](const std::optional<Checkpoint>&, const QString&) {
+        for (const QPointer<CodeEditor>& editor : open) {
+            if (editor) {
+                editor->beginOthersChange();
+            }
+        }
+        startWorkspaceEdit(edits, [this, clean, open, unsaved, count = edits.size(), reply](bool complete) {
+            for (const QPointer<CodeEditor>& editor : open) {
+                if (editor) {
+                    editor->endOthersChange();
+                }
+            }
             QList<CodeEditor*> targets;
             for (const QPointer<CodeEditor>& editor : clean) {
                 if (editor) {

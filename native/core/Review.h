@@ -61,6 +61,8 @@ struct Review {
     QString to;
     QList<ReviewFile> files;
     QSet<QByteArray> seen;
+    /// 使用者自己改的，或看過之後自己又改過的 / Those the user made, or changed further after having seen them.
+    QSet<QByteArray> own;
     // 可以選的比較基準 / The bases that can be chosen.
     QList<Checkpoint> points;
     /// 只在比較基準是它時才有；選單上的另外用 forkPoint 查 / Only set when it is the base; the menu's own comes from forkPoint.
@@ -71,6 +73,8 @@ struct Review {
     /// 第一個還沒看完的檔案的文字，畫面不必再等一次 git / The texts of the first unfinished file, sparing the window another wait for git.
     QString firstPath;
     ReviewTexts firstTexts;
+
+    bool isSeen(const QByteArray& id, bool countOwn) const { return seen.contains(id) || (countOwn && own.contains(id)); }
 };
 
 /// 顯示與比較用的文字：換行統一成 \n，會讓一行變兩行的字元換成看得見的符號
@@ -90,6 +94,10 @@ std::optional<QByteArray> withoutHunk(const QByteArray& disk, const QString& pat
 Review readReview(const CheckpointStore& store, const ReviewRequest& request);
 ReviewTexts readReviewTexts(const CheckpointStore& store, const TreeChange& change);
 bool saveSeen(const CheckpointStore& store, const QSet<QByteArray>& seen);
+/// 記下這個檔案看過的內容，使用者之後在同一處再改，也不必重看一次。texts 無效時自己讀
+/// Remember what was seen of this file, so that the user's own edits to it later need no second look. Reads the texts itself when they are
+/// not valid.
+void recordSeenTexts(const CheckpointStore& store, const TreeChange& change, ReviewTexts texts, const QSet<QByteArray>& seen);
 /// 這棵樹都看完了：記下檢查點，之後從它開始比 / All of this tree is reviewed: record it and compare from it next time.
 std::optional<Checkpoint> finishReview(const CheckpointStore& store, const QString& tree);
 

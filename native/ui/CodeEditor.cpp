@@ -335,6 +335,7 @@ CodeEditor::DiskRead CodeEditor::readDiskText(const QString& path, QString* text
     }
     *text = decode(bytes);
     diskDigest_ = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+    forgetOthersChanges();
     emit diskSnapshot(QFileInfo(path).absoluteFilePath(), bytes);
     return DiskRead::Loaded;
 }
@@ -576,6 +577,8 @@ bool CodeEditor::saveAs(const QString& path, QString* error) {
         return false;
     }
     const QByteArray& bytes = *encoded;
+    const bool renamed = QFileInfo(path).absoluteFilePath() != filePath_;
+    const std::optional<QByteArray> replaced = replacedContent(path, renamed ? QByteArray() : diskDigest_);
     // QSaveFile 先寫暫存檔再換上去，存到一半當掉也不會毀掉原檔
     // QSaveFile writes a temporary file and swaps it in, so a crash mid-save never ruins the original.
     if (const QString failure = writeFileReplacing(path, bytes); !failure.isEmpty()) {
@@ -584,7 +587,6 @@ bool CodeEditor::saveAs(const QString& path, QString* error) {
         }
         return false;
     }
-    const bool renamed = QFileInfo(path).absoluteFilePath() != filePath_;
     filePath_ = QFileInfo(path).absoluteFilePath();
     if (renamed) {
         languageId_ = languageIdForPath(filePath_);
@@ -595,8 +597,62 @@ bool CodeEditor::saveAs(const QString& path, QString* error) {
     diskDigest_ = QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
     syncViews();
     emit diskSnapshot(filePath_, bytes);
+    reportOwnChanges(replaced, bytes);
     emit saved(filePath_);
     return true;
+}
+
+void CodeEditor::beginOthersChange() {
+    if (primary_ != nullptr) {
+        primary_->beginOthersChange();
+    } else if (!othersFrom_) {
+        othersFrom_ = mirror_->text();
+    }
+}
+
+void CodeEditor::endOthersChange() {
+    if (primary_ != nullptr) {
+        primary_->endOthersChange();
+        return;
+    }
+    if (!othersFrom_) {
+        return;
+    }
+    const QString before = *std::exchange(othersFrom_, std::nullopt);
+    const QString after = mirror_->text();
+    if (!othersChanges_.isEmpty() && othersChanges_.last().after == before) {
+        othersChanges_.last().after = after;
+    } else if (before != after) {
+        othersChanges_.append({before, after});
+    }
+}
+
+void CodeEditor::forgetOthersChanges() {
+    othersChanges_.clear();
+    othersFrom_.reset();
+}
+
+void CodeEditor::reportOwnChanges(const std::optional<QByteArray>& before, const QByteArray& after) {
+    // 代理還沒改完就存檔：到這裡為止算它的，存完再接著算 / Saved before the agent was done: what is there so far is the agent's, and the
+    // rest is counted from here.
+    const bool unfinished = othersFrom_.has_value();
+    endOthersChange();
+    QList<SavedText> saves;
+    if (before) {
+        QByteArray from = *before;
+        for (const OthersChange& change : std::as_const(othersChanges_)) {
+            saves.append({from, change.before.toUtf8()});
+            from = change.after.toUtf8();
+        }
+        saves.append({from, after});
+    }
+    forgetOthersChanges();
+    if (unfinished) {
+        beginOthersChange();
+    }
+    if (!saves.isEmpty()) {
+        emit ownChangesSaved(filePath_, saves);
+    }
 }
 
 void CodeEditor::setFilePath(const QString& path) {

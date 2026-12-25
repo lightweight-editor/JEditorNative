@@ -119,7 +119,9 @@ void MainWindow::editForAgent(const QString& path, const QJsonObject& input, std
     QTextCursor cursor(editor->document());
     cursor.setPosition(static_cast<int>(at));
     cursor.setPosition(static_cast<int>(at + oldText.size()), QTextCursor::KeepAnchor);
+    editor->beginOthersChange();
     cursor.insertText(newText);
+    editor->endOthersChange();
     editor->setTextCursor(cursor);
     done(QStringLiteral("Edited %1. The change is in the editor, not saved yet.").arg(path), false);
 }

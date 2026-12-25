@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/OwnEdits.h"
 #include "core/ReplaceInFiles.h"
 
 #include <QObject>
@@ -40,6 +41,8 @@ public:
     void checkOpenFiles();
 
 signals:
+    /// 寫進沒有開啟的檔案；開著的只改編輯器，由使用者存檔 / Written to a file that is not open. Open ones only change in the editor and are saved by the user.
+    void written(const QString& path, const QList<je::SavedText>& saves);
     void finished(int replaced, const QStringList& skipped, bool cancelled);
 
 private:

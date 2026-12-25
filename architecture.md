@@ -433,6 +433,12 @@ first difference in CI.
 **Reviewing.** `core/Review` compares two trees, gives each change an id made from its path and content, and reverts one change by
 finding that id again in the file on disk, so a file that moved on is never written in the wrong place. The seen ids are in the
 checkpoint folder; finishing a review records the tree on screen, not the one on disk, as the next starting point.
+`core/OwnEdits` leaves out what the user did. The contents before and after each save, each mark as seen and each revert are kept per
+file in `own/` of the checkpoint folder. A review merges them into the version it compares with, and only what still differs needs a look.
+The editor reports a save (`CodeEditor::ownChangesSaved`) only while the file on disk is still the one it knew, `ReplaceJob::written`
+reports files that are not open, and whatever changes a buffer for an agent goes between `beginOthersChange` and `endOthersChange`.
+Every doubt shows a change once too often instead of hiding it. The records are written through `CheckpointQueue::keep`, which finishes
+even when the window closes.
 `ui/ReviewPanel` shows it with `DiffView` in the editor area and applies a newer review at once unless the file being read
 changed. `core/ReviewComments` keeps the user's comments in the same folder; each one stores the line's content, to find its place
 again, and the tree it was written on, so a handled comment opens the comparison with that tree. MCP clients read and answer them.

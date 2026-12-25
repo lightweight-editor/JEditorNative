@@ -91,6 +91,18 @@ QString commitSnapshot(const FileSave& request, const QByteArray& bytes, const s
 
 }  // namespace
 
+std::optional<QByteArray> replacedContent(const QString& path, const QByteArray& digest) {
+    QFile file(path);
+    if (!file.exists()) {
+        return QByteArray("");
+    }
+    if (digest.isEmpty() || file.size() > kMaxOwnBytes || !file.open(QIODevice::ReadOnly)) {
+        return std::nullopt;
+    }
+    const QByteArray bytes = file.readAll();
+    return QCryptographicHash::hash(bytes, QCryptographicHash::Sha256) == digest ? std::optional(bytes) : std::nullopt;
+}
+
 QString writeFileReplacing(const QString& path, const QByteArray& bytes) {
     QString failure;
     for (const auto delay : kReplaceDelays) {
@@ -154,6 +166,7 @@ LargeFileImage writeFileSnapshot(const FileSave& request, const std::atomic_bool
     result.editCost = documentCost(result.text.size(), result.text.count(u'\n') + 1, bytes->size());
     result.lineHashes = lineHashes(result.text);
     const auto digest = QCryptographicHash::hash(*bytes, QCryptographicHash::Sha256);
+    result.replaced = replacedContent(request.path, request.expected.digest);
     result.error = commitSnapshot(request, *bytes, cancel);
     if (!result.error.isEmpty()) {
         return result;

@@ -1,6 +1,7 @@
 #include "core/Review.h"
 
 #include "core/Comparison.h"
+#include "core/OwnEdits.h"
 #include "core/TextEncodings.h"
 
 #include <QCoreApplication>
@@ -131,6 +132,17 @@ void chooseBase(const CheckpointStore& store, Review& review, const QString& las
     }
 }
 
+void findOwn(const CheckpointStore& store, const ReviewFile& file, const ReviewTexts& texts, QSet<QByteArray>& own) {
+    const QList<OwnEdit> earlier = file.change.oldPath != file.change.path ? readOwnEdits(store, file.change.oldPath) : QList<OwnEdit>();
+    const QList<OwnEdit> edits = earlier + readOwnEdits(store, file.change.path);
+    if (edits.isEmpty()) {
+        return;
+    }
+    for (const int index : ownChanges(texts.before, texts.after, ranges(file), edits)) {
+        own.insert(file.hunks.at(index).id);
+    }
+}
+
 void addHunks(const CheckpointStore& store, Review& review) {
     QList<QByteArray> blobs;
     for (const ReviewFile& file : std::as_const(review.files)) {
@@ -160,8 +172,10 @@ void addHunks(const CheckpointStore& store, Review& review) {
         if (file.hunks.isEmpty()) {
             file.whole = true;
             file.hunks = {wholeFile(change)};
+        } else {
+            findOwn(store, file, texts, review.own);
         }
-        const bool unseen = std::any_of(file.hunks.cbegin(), file.hunks.cend(), [&review](const ReviewHunk& hunk) { return !review.seen.contains(hunk.id); });
+        const bool unseen = std::any_of(file.hunks.cbegin(), file.hunks.cend(), [&review](const ReviewHunk& hunk) { return !review.isSeen(hunk.id, true); });
         if (review.firstPath.isEmpty() && unseen) {
             review.firstPath = change.path;
             review.firstTexts = texts;
@@ -227,6 +241,10 @@ RevertResult revertPart(const CheckpointStore& store, const TreeChange& change, 
         return {{}, tr("%1 could not be written.").arg(change.path)};
     }
     return {{{change.path, disk, *reverted}}, {}};
+}
+
+OwnEdit asOwnEdit(const RevertedFile& file) {
+    return {reviewText(file.before.value_or(QByteArray())), reviewText(file.after.value_or(QByteArray())), OwnEdit::Kind::Reverted};
 }
 
 }  // namespace
@@ -344,10 +362,24 @@ bool saveSeen(const CheckpointStore& store, const QSet<QByteArray>& seen) {
     return file.open(QIODevice::WriteOnly) && file.write(lines) == lines.size() && file.commit();
 }
 
+void recordSeenTexts(const CheckpointStore& store, const TreeChange& change, ReviewTexts texts, const QSet<QByteArray>& seen) {
+    if (!texts.valid) {
+        texts = readReviewTexts(store, change);
+    }
+    QList<DiffHunk> known;
+    for (const ReviewHunk& hunk : texts.valid ? reviewHunks(change.path, texts.before, texts.after) : QList<ReviewHunk>()) {
+        if (seen.contains(hunk.id)) {
+            known.append(hunk.range);
+        }
+    }
+    recordOwnEdit(store, change.path, {withoutChanges(texts.before, texts.after, known), texts.after, OwnEdit::Kind::Seen});
+}
+
 std::optional<Checkpoint> finishReview(const CheckpointStore& store, const QString& tree) {
     const std::optional<Checkpoint> point = recordCheckpoint(store, tree, Checkpoint::Kind::Reviewed);
     if (point) {
         saveSeen(store, {});
+        clearOwnEdits(store);
     }
     return point;
 }
@@ -359,7 +391,11 @@ RevertResult revertReviewed(const CheckpointStore& store, const ReviewFile& file
         return {{}, error.isEmpty() ? tr("The checkpoint before the revert could not be saved.") : error};
     }
     const bool wholeFile = file.whole || file.change.kind == TreeChange::Kind::Added || file.change.kind == TreeChange::Kind::Deleted;
-    return wholeFile ? revertWhole(store, file.change) : revertPart(store, file.change, id);
+    const RevertResult result = wholeFile ? revertWhole(store, file.change) : revertPart(store, file.change, id);
+    for (const RevertedFile& reverted : result.files) {
+        recordOwnEdit(store, reverted.path, asOwnEdit(reverted));
+    }
+    return result;
 }
 
 QString undoRevert(const CheckpointStore& store, const QList<RevertedFile>& files) {
@@ -373,6 +409,7 @@ QString undoRevert(const CheckpointStore& store, const QList<RevertedFile>& file
         if (!putFile(store, file.path, file.before)) {
             return tr("%1 could not be written.").arg(file.path);
         }
+        dropRevert(store, file.path, asOwnEdit(file));
     }
     return {};
 }

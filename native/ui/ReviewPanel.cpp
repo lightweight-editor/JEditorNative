@@ -1,6 +1,7 @@
 #include "ui/ReviewPanel.h"
 
 #include "core/ReviewComments.h"
+#include "core/Settings.h"
 #include "ui/DiffView.h"
 #include "ui/Icons.h"
 #include "ui/ReviewCommentBar.h"
@@ -18,6 +19,7 @@
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QShortcut>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QTimer>
@@ -57,7 +59,8 @@ public:
         endResetModel();
     }
 
-    void seenChanged() {
+    void seenChanged(bool countOwn) {
+        countOwn_ = countOwn;
         if (rowCount({}) > 0) {
             emit dataChanged(index(0), index(rowCount({}) - 1));
         }
@@ -72,7 +75,7 @@ public:
             return {};
         }
         const ReviewFile& file = review_->files.at(index.row());
-        const bool seen = std::all_of(file.hunks.cbegin(), file.hunks.cend(), [this](const ReviewHunk& hunk) { return review_->seen.contains(hunk.id); });
+        const bool seen = std::all_of(file.hunks.cbegin(), file.hunks.cend(), [this](const ReviewHunk& hunk) { return review_->isSeen(hunk.id, countOwn_); });
         const Theme& theme = currentTheme();
         switch (role) {
             case Qt::DisplayRole:
@@ -111,12 +114,14 @@ private:
     }
 
     const Review* review_ = nullptr;
+    bool countOwn_ = true;
 };
 
 ReviewPanel::ReviewPanel(CheckpointQueue* queue, ReviewCommentStore* comments, Hooks hooks, QWidget* parent)
     : QWidget(parent), queue_(queue), hooks_(std::move(hooks)), model_(new ReviewFileModel(this)), list_(new QListView(this)),
       bases_(new QComboBox(this)), status_(new QLabel(this)), notice_(new QLabel(this)), area_(new QWidget(this)), reloadTimer_(new QTimer(this)),
-      comments_(comments), commentBar_(new ReviewCommentBar(comments, this)), hintList_(new ReviewHintList(this)) {
+      comments_(comments), commentBar_(new ReviewCommentBar(comments, this)), hintList_(new ReviewHintList(this)),
+      countOwn_(openSettings()->value(QLatin1StringView(settings_keys::kReviewCountOwn), true).toBool()) {
     setWindowTitle(tr("Review"));
     auto* layout = new QVBoxLayout(this);
     createToolbar(layout);
@@ -219,7 +224,29 @@ void ReviewPanel::createToolbar(QVBoxLayout* layout) {
     top->addWidget(addButton(IconId::Rerun, tr("Undo Revert"), {QKeySequence(Qt::Key_U)}, [this] { undoLastRevert(); }));
     top->addWidget(addButton(IconId::Success, tr("Everything Reviewed"), {QKeySequence(Qt::SHIFT | Qt::Key_F)}, [this] { finish(); }));
     top->addWidget(addButton(IconId::Refresh, tr("Refresh"), {QKeySequence(Qt::Key_G)}, [this] { refresh(); }));
+    top->addWidget(createOwnButton());
     layout->addLayout(top);
+}
+
+QToolButton* ReviewPanel::createOwnButton() {
+    auto* button = new QToolButton(this);
+    button->setObjectName(QStringLiteral("countOwn"));
+    button->setIcon(icon(IconId::Eye));
+    button->setCheckable(true);
+    button->setChecked(countOwn_);
+    button->setText(tr("Count My Own Changes as Seen"));
+    button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    button->setAccessibleName(button->text());
+    button->setToolTip(button->text());
+    button->setFocusPolicy(Qt::TabFocus);
+    connect(button, &QToolButton::toggled, this, &ReviewPanel::countOwn);
+    return button;
+}
+
+void ReviewPanel::countOwn(bool count) {
+    countOwn_ = count;
+    openSettings()->setValue(QLatin1StringView(settings_keys::kReviewCountOwn), count);
+    updateSeenMarks();
 }
 
 void ReviewPanel::reset() {
@@ -234,6 +261,7 @@ void ReviewPanel::reset() {
     file_ = hunk_ = -1;
     reloadTimer_->stop();
     model_->reset(&review_);
+    model_->seenChanged(countOwn_);
     notice_->hide();
     setView(nullptr);
     updateHints();
@@ -528,7 +556,7 @@ void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
 }
 
 bool ReviewPanel::isSeen(Place place) const {
-    return review_.seen.contains(review_.files.at(place.file).hunks.at(place.hunk).id);
+    return review_.isSeen(review_.files.at(place.file).hunks.at(place.hunk).id, countOwn_);
 }
 
 std::optional<ReviewPanel::Place> ReviewPanel::nextUnseen(Place from) const {
@@ -548,7 +576,7 @@ std::optional<ReviewPanel::Place> ReviewPanel::nextUnseen(Place from) const {
 int ReviewPanel::unseenCount() const {
     int count = 0;
     for (const ReviewFile& file : review_.files) {
-        count += static_cast<int>(std::count_if(file.hunks.cbegin(), file.hunks.cend(), [this](const ReviewHunk& hunk) { return !review_.seen.contains(hunk.id); }));
+        count += static_cast<int>(std::count_if(file.hunks.cbegin(), file.hunks.cend(), [this](const ReviewHunk& hunk) { return !review_.isSeen(hunk.id, countOwn_); }));
     }
     return count;
 }
@@ -585,7 +613,11 @@ void ReviewPanel::markSeen(bool wholeFile) {
     for (int i = wholeFile ? 0 : hunk_; i < (wholeFile ? hunks.size() : hunk_ + 1); ++i) {
         review_.seen.insert(hunks.at(i).id);
     }
-    queue_->run(this, [seen = review_.seen](const CheckpointStore& store, const QString&) { saveSeen(store, seen); });
+    const TreeChange change = review_.files.at(file_).change;
+    queue_->run(this, [seen = review_.seen, change, texts = shownTexts_](const CheckpointStore& store, const QString&) {
+        saveSeen(store, seen);
+        recordSeenTexts(store, change, texts, seen);
+    });
     updateSeenMarks();
     const std::optional<Place> next = nextUnseen({file_, hunk_});
     if (!next) {
@@ -637,12 +669,12 @@ void ReviewPanel::recordFinished() {
 }
 
 void ReviewPanel::updateSeenMarks() {
-    model_->seenChanged();
+    model_->seenChanged(countOwn_);
     if (diff_ != nullptr && file_ >= 0) {
         QSet<int> seen;
         const QList<ReviewHunk>& hunks = review_.files.at(file_).hunks;
         for (int i = 0; i < hunks.size(); ++i) {
-            if (review_.seen.contains(hunks.at(i).id)) {
+            if (review_.isSeen(hunks.at(i).id, countOwn_)) {
                 seen.insert(i);
             }
         }
@@ -915,8 +947,10 @@ void ReviewPanel::fillBases() {
 
 void ReviewPanel::updateStatus() {
     int total = 0;
+    int own = 0;
     for (const ReviewFile& file : std::as_const(review_.files)) {
         total += static_cast<int>(file.hunks.size());
+        own += static_cast<int>(std::count_if(file.hunks.cbegin(), file.hunks.cend(), [this](const ReviewHunk& hunk) { return countOwn_ && review_.own.contains(hunk.id) && !review_.seen.contains(hunk.id); }));
     }
     const int unseen = unseenCount();
     if (!queue_->hasProject()) {
@@ -926,8 +960,10 @@ void ReviewPanel::updateStatus() {
     } else if (total == 0) {
         status_->setText(tr("Nothing has changed."));
     } else {
-        status_->setText(unseen == 0 ? tr("Everything is seen: %1 changes in %2 files").arg(total).arg(review_.files.size())
-                                     : tr("%1 of %2 changes left, %3 files").arg(unseen).arg(total).arg(review_.files.size()));
+        const QString text = unseen == 0 ? tr("Everything is seen: %1 changes in %2 files").arg(total).arg(review_.files.size())
+                                         : tr("%1 of %2 changes left, %3 files").arg(unseen).arg(total).arg(review_.files.size());
+        // 說清楚哪些是自動算看過的 / Say how many were counted as seen without a look.
+        status_->setText(own == 0 ? text : text + u'\n' + tr("Your own, counted as seen: %1").arg(own));
     }
     emit unseenChanged(unseen);
 }

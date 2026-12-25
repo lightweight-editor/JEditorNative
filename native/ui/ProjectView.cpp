@@ -563,6 +563,7 @@ void ProjectView::onChanged(const ProjectFileChange& change, const ProjectFileRe
     switch (change.kind) {
     case Change::NewFile:
         emit reindexRequested();
+        emit fileCreated(result.destination, change.content);
         emit fileActivated(result.destination);
         break;
     case Change::NewDirectory:
