@@ -23,6 +23,7 @@ add_library(jeditor_core STATIC
     core/SystemNotifications.cpp
     # IDE 內的通知記錄、合併與各群組的顯示方式 / In-IDE notification log, coalescing and per-group display
     core/Notifications.cpp
+    core/Checkpoints.cpp
     core/FileIndex.cpp
     core/TextSearch.cpp
     core/UsageSearch.cpp

@@ -1,0 +1,595 @@
+#include "core/Checkpoints.h"
+
+#include "core/LspTypes.h"
+#include "core/Settings.h"
+#include "core/WorkerPools.h"
+
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
+#include <QFutureWatcher>
+#include <QSaveFile>
+#include <QSet>
+#include <QTemporaryDir>
+#include <QThreadPool>
+#include <QTimeZone>
+#include <QTimer>
+#include <QtConcurrentRun>
+
+#include <algorithm>
+#include <utility>
+
+namespace je {
+
+namespace {
+
+constexpr int kHashLength = 16;
+constexpr qint64 kMaxNewFileBytes = 4LL * 1024 * 1024;
+constexpr int kMaxNewFiles = 20000;
+constexpr int kMaxCheckpoints = 200;
+constexpr int kMaxListBytes = 64 * 1024 * 1024;
+/// 剛寫好、樹還沒記下的物件不能清掉 / Objects just written, whose tree is not recorded yet, must survive cleaning.
+constexpr qint64 kFreshSeconds = 3600;
+constexpr qint64 kMaxNewBytes = 256LL * 1024 * 1024;
+constexpr qint64 kMaxBatchBytes = 32LL * 1024 * 1024;
+constexpr int kMaxOutputBytes = 64 * 1024 * 1024;
+// 自動檢查點：最後一次修改後等一下；連續修改時至少隔一分鐘，而且花費的時間不超過二十分之一
+// Automatic checkpoints wait a moment after the last change. During a long run they are at least a minute apart and take
+// no more than a twentieth of the time.
+constexpr int kSettleMs = 5000;
+constexpr qint64 kMinimumGapMs = 60000;
+constexpr qint64 kCostShare = 20;
+
+QString tr(const char* text) {
+    return QCoreApplication::translate("Checkpoints", text);
+}
+
+void setError(QString* error, const QString& text) {
+    if (error != nullptr) {
+        *error = text;
+    }
+}
+
+/// GIT_ALTERNATE_OBJECT_DIRECTORIES 的一項；路徑含分隔字元時要加引號 / One entry of that list, quoted when it holds the separator.
+QString alternateEntry(const QString& path) {
+    if (!path.contains(QDir::listSeparator()) && !path.startsWith(u'"')) {
+        return path;
+    }
+    QString escaped = path;
+    escaped.replace(u'\\', QStringLiteral("\\\\")).replace(u'"', QStringLiteral("\\\""));
+    return u'"' + escaped + u'"';
+}
+
+QString resolved(const QString& root, const QByteArray& path) {
+    return QDir::cleanPath(QDir(root).absoluteFilePath(QString::fromUtf8(path).trimmed()));
+}
+
+bool preparePrivateRepository(CheckpointStore& store, QString* error) {
+    const QString gitDir = store.folder + QStringLiteral("/repository");
+    store.isPrivate = true;
+    store.git.gitDir = gitDir;
+    store.git.environment.insert(QStringLiteral("GIT_DIR"), gitDir);
+    store.git.environment.insert(QStringLiteral("GIT_WORK_TREE"), store.git.root);
+    store.index = gitDir + QStringLiteral("/index");
+    if (!QFileInfo::exists(gitDir + QStringLiteral("/HEAD"))) {
+        for (const QStringList& arguments : {QStringList{"init", "--quiet"}, QStringList{"config", "core.autocrlf", "false"},
+                                             QStringList{"config", "core.longpaths", "true"}}) {
+            const GitOutput result = runGitWorker(store.git, arguments);
+            if (!result.ok) {
+                setError(error, result.error);
+                return false;
+            }
+        }
+    }
+    // 沒有 .gitignore 可看，略過和檔案索引相同的資料夾 / With no .gitignore to go by, skip the folders the file index skips.
+    QSaveFile exclude(gitDir + QStringLiteral("/info/exclude"));
+    QDir().mkpath(QFileInfo(exclude.fileName()).path());
+    static constexpr char kIgnored[] = ".git/\n.hg/\n.svn/\n.venv/\nvenv/\nenv/\nnode_modules/\n__pycache__/\n.mypy_cache/\n"
+                                       ".pytest_cache/\n.ruff_cache/\n.tox/\n.nox/\n.idea/\n.vs/\n.vscode/\nbuild/\ndist/\n.eggs/\n.cache/\n*.egg-info/\n";
+    if (exclude.open(QIODevice::WriteOnly)) {
+        exclude.write(kIgnored);
+        exclude.commit();
+    }
+    return true;
+}
+
+/// 專案在 Git 倉庫裡就用它，否則回傳 false / Use the Git repository the project is in; false when there is none.
+bool useExistingRepository(CheckpointStore& store) {
+    const GitOutput found = runGitWorker(store.git, {"rev-parse", "--show-cdup", "--absolute-git-dir", "--git-path", "objects", "--git-path", "index"});
+    const QList<QByteArray> lines = found.data.split('\n');
+    if (!found.ok || lines.size() < 4) {
+        return false;
+    }
+    const QString folder = store.git.root;
+    // 從專案路徑往上走，路徑的寫法才和編輯器裡的一致 / Walk up from the project's own path so its spelling stays the editor's.
+    store.git.root = resolved(folder, lines[0].trimmed().isEmpty() ? QByteArray(".") : lines[0]);
+    store.git.gitDir = resolved(folder, lines[1]);
+    store.index = resolved(folder, lines[3]);
+    store.git.environment.insert(QStringLiteral("GIT_ALTERNATE_OBJECT_DIRECTORIES"), alternateEntry(resolved(folder, lines[2])));
+    return true;
+}
+
+/// 沒被忽略、又不太大的新檔案，以 NUL 分隔 / New files that are neither ignored nor too large, separated by NUL.
+QByteArray newFiles(const GitContext& git, QString* error) {
+    const GitOutput listed = runGitWorker(git, {"ls-files", "--others", "--exclude-standard", "-z"}, {}, kMaxListBytes);
+    if (!listed.ok) {
+        setError(error, listed.error);
+        return {};
+    }
+    QByteArray result;
+    int count = 0;
+    qint64 bytes = 0;
+    const QDir root(git.root);
+    for (const QByteArray& name : listed.data.split('\0')) {
+        // 結尾是斜線的是裡面另一個倉庫 / A trailing slash means another repository inside this one.
+        if (name.isEmpty() || name.endsWith('/') || count >= kMaxNewFiles) {
+            continue;
+        }
+        const qint64 size = QFileInfo(root.filePath(QString::fromUtf8(name))).size();
+        if (size > kMaxNewFileBytes || bytes + size > kMaxNewBytes) {
+            continue;
+        }
+        bytes += size;
+        result += name + '\0';
+        ++count;
+    }
+    return result;
+}
+
+QString pointsFolder(const CheckpointStore& store) {
+    return store.folder + QStringLiteral("/points");
+}
+
+char kindLetter(Checkpoint::Kind kind) {
+    return kind == Checkpoint::Kind::Reviewed ? 'r' : kind == Checkpoint::Kind::BeforeRevert ? 'b' : 'a';
+}
+
+// 檔名：<UTC 毫秒>-<種類>-<樹>[-<標籤 base64url>]，檔案是空的，所以不需要索引檔
+// File name: <UTC milliseconds>-<kind>-<tree>[-<label base64url>]. The files are empty, so no index file is needed.
+constexpr auto kLabelEncoding = QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals;
+
+std::optional<Checkpoint> parsePoint(const QString& name) {
+    const qsizetype kindAt = name.indexOf(u'-') + 1;
+    const qsizetype treeAt = name.indexOf(u'-', kindAt) + 1;
+    if (kindAt <= 1 || treeAt != kindAt + 2) {
+        return std::nullopt;
+    }
+    const qsizetype labelAt = name.indexOf(u'-', treeAt) + 1;
+    Checkpoint point;
+    point.time = QDateTime::fromMSecsSinceEpoch(name.left(kindAt - 1).toLongLong(), QTimeZone::UTC);
+    const QChar letter = name[kindAt];
+    point.kind = letter == u'r' ? Checkpoint::Kind::Reviewed : letter == u'b' ? Checkpoint::Kind::BeforeRevert : Checkpoint::Kind::Automatic;
+    point.tree = labelAt > 0 ? name.mid(treeAt, labelAt - 1 - treeAt) : name.mid(treeAt);
+    if (labelAt > 0) {
+        point.label = QString::fromUtf8(QByteArray::fromBase64(name.mid(labelAt).toLatin1(), kLabelEncoding));
+    }
+    return point.tree.isEmpty() ? std::nullopt : std::optional(point);
+}
+
+QString pointName(const Checkpoint& point) {
+    QString name = QStringLiteral("%1-%2-%3").arg(point.time.toMSecsSinceEpoch()).arg(QLatin1Char(kindLetter(point.kind))).arg(point.tree);
+    if (!point.label.isEmpty()) {
+        name += u'-' + QString::fromLatin1(point.label.toUtf8().toBase64(kLabelEncoding));
+    }
+    return name;
+}
+
+QString objectsFolder(const CheckpointStore& store) {
+    return store.isPrivate ? store.git.gitDir + QStringLiteral("/objects") : store.folder + QStringLiteral("/objects");
+}
+
+/// 檢查點用到的所有物件；讀不到的樹（使用者的倉庫已清掉它的內容）不算 / Every object the checkpoints use. A tree that can
+/// no longer be read, because the user's repository dropped its contents, does not count.
+QSet<QByteArray> usedObjects(const CheckpointStore& store, const QList<Checkpoint>& points) {
+    QSet<QByteArray> used;
+    for (const Checkpoint& point : points) {
+        const QByteArray tree = point.tree.toLatin1();
+        if (used.contains(tree)) {
+            continue;
+        }
+        used.insert(tree);
+        const GitOutput listed = runGitWorker(store.git, {"ls-tree", "-r", "-t", "-z", "--full-tree", point.tree}, {}, kMaxListBytes);
+        for (const QByteArray& entry : listed.data.split('\0')) {
+            const QList<QByteArray> fields = entry.left(entry.indexOf('\t')).split(' ');
+            if (fields.size() == 3) {
+                used.insert(fields[2]);
+            }
+        }
+    }
+    return used;
+}
+
+void sweepObjects(const CheckpointStore& store, const QSet<QByteArray>& used, const QDateTime& now) {
+    constexpr int kFanOut = 2;
+    QDirIterator files(objectsFolder(store), QDir::Files, QDirIterator::Subdirectories);
+    while (files.hasNext()) {
+        const QFileInfo file = files.nextFileInfo();
+        const QString folder = file.dir().dirName();
+        if (folder.size() == kFanOut && !used.contains((folder + file.fileName()).toLatin1())
+            && file.lastModified(QTimeZone::UTC).secsTo(now) > kFreshSeconds) {
+            // git 把物件設成唯讀，Windows 上要先解除 / git makes objects read-only, which Windows refuses to delete.
+            QFile object(file.absoluteFilePath());
+            object.setPermissions(QFile::ReadOwner | QFile::WriteOwner);
+            object.remove();
+        }
+    }
+}
+
+qint64 folderBytes(const QString& folder) {
+    qint64 total = 0;
+    QDirIterator files(folder, QDir::Files, QDirIterator::Subdirectories);
+    while (files.hasNext()) {
+        total += files.nextFileInfo().size();
+    }
+    return total;
+}
+
+TreeChange parseRaw(const QList<QByteArray>& records, qsizetype& at) {
+    const QList<QByteArray> fields = records[at].mid(1).split(' ');
+    TreeChange change;
+    if (fields.size() < 5) {
+        ++at;
+        return change;
+    }
+    const char status = fields[4].isEmpty() ? 'M' : fields[4][0];
+    const bool twoPaths = status == 'R' || status == 'C';
+    change.kind = status == 'A' ? TreeChange::Kind::Added : status == 'D' ? TreeChange::Kind::Deleted
+                  : status == 'R' ? TreeChange::Kind::Renamed : TreeChange::Kind::Modified;
+    change.oldMode = fields[0];
+    change.newMode = fields[1];
+    change.oldBlob = change.kind == TreeChange::Kind::Added ? QByteArray() : fields[2];
+    change.newBlob = change.kind == TreeChange::Kind::Deleted ? QByteArray() : fields[3];
+    change.oldPath = QString::fromUtf8(records.value(at + 1));
+    change.path = twoPaths ? QString::fromUtf8(records.value(at + 2)) : change.oldPath;
+    at += twoPaths ? 3 : 2;
+    return change;
+}
+
+/// `git diff-tree --raw --numstat -z`：先是所有 raw，再是所有 numstat，順序相同
+/// First every raw record, then every numstat record, in the same order.
+QList<TreeChange> parseTreeChanges(const QByteArray& output) {
+    const QList<QByteArray> records = output.split('\0');
+    QList<TreeChange> changes;
+    qsizetype at = 0;
+    while (at < records.size() && records[at].startsWith(':')) {
+        changes.append(parseRaw(records, at));
+    }
+    for (qsizetype i = 0; at < records.size() && i < changes.size(); ++i) {
+        const QList<QByteArray> fields = records[at].split('\t');
+        if (fields.size() < 3) {
+            break;
+        }
+        changes[i].binary = fields[0] == "-";
+        changes[i].added = fields[0].toInt();
+        changes[i].removed = fields[1].toInt();
+        at += fields[2].isEmpty() ? 3 : 1;
+    }
+    changes.removeIf([](const TreeChange& change) { return change.path.isEmpty(); });
+    return changes;
+}
+
+QThreadPool* checkpointPool() {
+    static QThreadPool* pool = createWorkerPool(1, QThread::LowPriority);
+    return pool;
+}
+
+}  // namespace
+
+CheckpointStore openCheckpointStore(const GitContext& git, const QString& parentFolder, QString* error) {
+    CheckpointStore store;
+    store.git = git;
+    // 沒有這個設定的 git 命令不會在取消時停下；自己的索引不需要和別人搶鎖
+    // Without this the worker does not stop git on cancellation; our own index competes for no lock.
+    store.git.environment.insert(QStringLiteral("GIT_OPTIONAL_LOCKS"), QStringLiteral("0"));
+    store.git.environment.insert(QStringLiteral("GIT_LITERAL_PATHSPECS"), QStringLiteral("1"));
+    const bool existing = useExistingRepository(store);
+    const QByteArray digest = QCryptographicHash::hash(pathKey(store.git.root).toUtf8(), QCryptographicHash::Sha256);
+    store.folder = QDir(parentFolder).filePath(QString::fromLatin1(digest.toHex().left(kHashLength)));
+    if (!QDir().mkpath(pointsFolder(store)) || (existing && !QDir().mkpath(objectsFolder(store)))) {
+        setError(error, tr("The checkpoint folder could not be created."));
+        return {};
+    }
+    if (existing) {
+        store.git.environment.insert(QStringLiteral("GIT_OBJECT_DIRECTORY"), objectsFolder(store));
+        return store;
+    }
+    return preparePrivateRepository(store, error) ? store : CheckpointStore();
+}
+
+/// 只在這裡用的 Git 設定：不執行使用者的 hook，不在倉庫裡寫共用索引、LFS 物件或監看程式的資料
+/// Git settings used only here: run no hooks, and write no shared index, LFS object or monitor data into the repository.
+QStringList isolation(const CheckpointStore& store, const QString& work) {
+    return {"-c", "core.safecrlf=false", "-c", "advice.addEmbeddedRepo=false", "-c", "core.splitIndex=false", "-c", "core.fsmonitor=false",
+            "-c", "core.hooksPath=" + store.folder + "/no-hooks", "-c", "lfs.storage=" + work + "/lfs"};
+}
+
+QString snapshotTree(const CheckpointStore& store, QString* error) {
+    const QTemporaryDir work(store.folder + QStringLiteral("/work-XXXXXX"));
+    const QString index = work.filePath(QStringLiteral("index"));
+    if (!work.isValid() || (QFileInfo::exists(store.index) && !QFile::copy(store.index, index))) {
+        setError(error, tr("The Git index could not be copied."));
+        return {};
+    }
+    GitContext git = store.git;
+    git.environment.insert(QStringLiteral("GIT_INDEX_FILE"), index);
+    const QStringList quiet = isolation(store, work.path());
+    const auto run = [&git, &quiet, error](const QStringList& arguments) {
+        GitOutput result = runGitWorker(git, quiet + arguments);
+        if (!result.ok) {
+            setError(error, result.error);
+        }
+        return result;
+    };
+    if (!run({"add", "--update"}).ok) {
+        return {};
+    }
+    QString listError;
+    const QByteArray added = newFiles(git, &listError);
+    if (!listError.isEmpty()) {
+        setError(error, listError);
+        return {};
+    }
+    // 讀不到的檔案（被別的程式鎖住）略過，其餘照記 / A file that cannot be read, locked by another program say, is skipped.
+    if (!added.isEmpty()) {
+        runGitWorker(git, quiet + QStringList{"add", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"}, added);
+    }
+    const GitOutput tree = run({"write-tree"});
+    if (tree.ok && store.isPrivate) {
+        // 下次只需要重算有變動的檔案 / Next time only changed files are read again.
+        QFile::remove(store.index);
+        QFile::rename(index, store.index);
+    }
+    return tree.ok ? QString::fromLatin1(tree.data.trimmed()) : QString();
+}
+
+QList<Checkpoint> checkpoints(const CheckpointStore& store) {
+    QList<Checkpoint> points;
+    for (const QString& name : QDir(pointsFolder(store)).entryList(QDir::Files)) {
+        if (const auto point = parsePoint(name)) {
+            points.append(*point);
+        }
+    }
+    std::sort(points.begin(), points.end(), [](const Checkpoint& a, const Checkpoint& b) { return a.time > b.time; });
+    return points;
+}
+
+std::optional<Checkpoint> recordCheckpoint(const CheckpointStore& store, const QString& tree, Checkpoint::Kind kind,
+                                           const QString& label, const QDateTime& time) {
+    const QList<Checkpoint> existing = checkpoints(store);
+    if (tree.isEmpty()) {
+        return std::nullopt;
+    }
+    if (kind == Checkpoint::Kind::Automatic && !existing.isEmpty() && existing.first().tree == tree) {
+        return existing.first();
+    }
+    // 同一毫秒的第二個往後挪，順序才明確 / A second one in the same millisecond moves on, so the order is clear.
+    qint64 stamp = time.toMSecsSinceEpoch();
+    if (!existing.isEmpty()) {
+        stamp = std::max(stamp, existing.first().time.toMSecsSinceEpoch() + 1);
+    }
+    const Checkpoint point{tree, QDateTime::fromMSecsSinceEpoch(stamp, QTimeZone::UTC), kind, label.simplified().left(80)};
+    QFile file(QDir(pointsFolder(store)).filePath(pointName(point)));
+    return file.open(QIODevice::WriteOnly) ? std::optional(point) : std::nullopt;
+}
+
+void pruneCheckpoints(const CheckpointStore& store, int maxDays, qint64 maxBytes, const QDateTime& now) {
+    QList<Checkpoint> points = checkpoints(store);
+    const auto reviewed = std::find_if(points.cbegin(), points.cend(), [](const Checkpoint& point) { return point.kind == Checkpoint::Kind::Reviewed; });
+    const std::optional<Checkpoint> keep = reviewed == points.cend() ? std::nullopt : std::optional(*reviewed);
+    const auto drop = [&store, &points, &keep](const auto& condition) {
+        qsizetype index = 0;
+        points.removeIf([&](const Checkpoint& point) {
+            return point != keep && condition(point, index++) && QFile::remove(QDir(pointsFolder(store)).filePath(pointName(point)));
+        });
+    };
+    drop([&](const Checkpoint& point, qsizetype index) { return point.time.daysTo(now) > maxDays || index >= kMaxCheckpoints; });
+    sweepObjects(store, usedObjects(store, points), now);
+    // 還是太大就反覆丟掉較舊的一半 / Still too large: drop the older half, again and again.
+    while (points.size() > 1 && folderBytes(objectsFolder(store)) > maxBytes && !(store.git.cancelled && store.git.cancelled->load())) {
+        const qsizetype half = points.size() / 2;
+        const qsizetype before = points.size();
+        drop([half](const Checkpoint&, qsizetype index) { return index >= half; });
+        sweepObjects(store, usedObjects(store, points), now.addSecs(kFreshSeconds + 1));
+        if (points.size() == before) {
+            break;
+        }
+    }
+}
+
+QList<TreeChange> compareTrees(const CheckpointStore& store, const QString& from, const QString& to, QString* error) {
+    if (from == to) {
+        return {};
+    }
+    const GitOutput result = runGitWorker(store.git, {"diff-tree", "-r", "-z", "-M", "--raw", "--numstat", "--no-ext-diff", from, to}, {}, kMaxListBytes);
+    if (!result.ok) {
+        setError(error, result.error);
+        return {};
+    }
+    return parseTreeChanges(result.data);
+}
+
+QHash<QByteArray, QByteArray> readBlobs(const CheckpointStore& store, const QList<QByteArray>& blobs, qint64 maxBlobBytes) {
+    QHash<QByteArray, QByteArray> contents;
+    const QSet<QByteArray> unique(blobs.cbegin(), blobs.cend());
+    QByteArray names;
+    for (const QByteArray& blob : unique) {
+        names += blob.isEmpty() ? QByteArray() : blob + '\n';
+    }
+    if (names.isEmpty()) {
+        return contents;
+    }
+    // 先問大小，再分批讀，一次讀太多會佔記憶體 / Ask for the sizes first and read in batches, which bounds the memory.
+    const GitOutput sizes = runGitWorker(store.git, {"cat-file", "--batch-check=%(objectname) %(objectsize)"}, names, kMaxListBytes);
+    QByteArray batch;
+    qint64 batchBytes = 0;
+    const auto readBatch = [&store, &contents, &batch, &batchBytes] {
+        const QByteArray output = batch.isEmpty() ? QByteArray() : runGitWorker(store.git, {"cat-file", "--batch"}, batch, kMaxOutputBytes).data;
+        for (qsizetype at = 0; at < output.size();) {
+            const qsizetype line = output.indexOf('\n', at);
+            const QList<QByteArray> fields = output.mid(at, line - at).split(' ');
+            if (line < 0 || fields.size() != 3) {
+                break;
+            }
+            const qsizetype size = fields[2].toLongLong();
+            contents.insert(fields[0], output.mid(line + 1, size));
+            at = line + size + 2;
+        }
+        batch.clear();
+        batchBytes = 0;
+    };
+    for (const QByteArray& line : sizes.data.split('\n')) {
+        const qsizetype space = line.indexOf(' ');
+        bool known = false;
+        const qint64 size = line.mid(space + 1).toLongLong(&known);
+        if (space < 0 || !known || size > maxBlobBytes) {
+            continue;
+        }
+        if (batchBytes + size > kMaxBatchBytes) {
+            readBatch();
+        }
+        batch += line.left(space) + '\n';
+        batchBytes += size;
+    }
+    readBatch();
+    return contents;
+}
+
+std::optional<QByteArray> readWorkingContent(const CheckpointStore& store, const QByteArray& blob, const QString& path) {
+    const GitOutput result = runGitWorker(store.git, {"cat-file", "--filters", "--path=" + path, QString::fromLatin1(blob)}, {}, kMaxOutputBytes);
+    return result.ok ? std::optional(result.data) : std::nullopt;
+}
+
+QByteArray hashWorkingFile(const CheckpointStore& store, const QString& path) {
+    const QTemporaryDir work(store.folder + QStringLiteral("/work-XXXXXX"));
+    const GitOutput result = runGitWorker(store.git, isolation(store, work.path()) + QStringList{"hash-object", "--", path});
+    return result.ok ? result.data.trimmed() : QByteArray();
+}
+
+QString headTree(const CheckpointStore& store) {
+    const GitOutput head = runGitWorker(store.git, {"rev-parse", "--verify", "--quiet", "HEAD^{tree}"});
+    if (head.ok) {
+        return QString::fromLatin1(head.data.trimmed());
+    }
+    return QString::fromLatin1(runGitWorker(store.git, {"mktree"}).data.trimmed());
+}
+
+std::optional<ForkPoint> forkPoint(const CheckpointStore& store) {
+    if (store.isPrivate) {
+        return std::nullopt;
+    }
+    const auto line = [&store](const QStringList& arguments) {
+        const GitOutput result = runGitWorker(store.git, arguments);
+        return result.ok ? QString::fromUtf8(result.data).trimmed() : QString();
+    };
+    const QString current = line({"symbolic-ref", "--quiet", "--short", "HEAD"});
+    QStringList candidates{line({"rev-parse", "--abbrev-ref", "--verify", "--quiet", "origin/HEAD"})};
+    candidates += {"main", "master", "origin/main", "origin/master"};
+    for (const QString& branch : std::as_const(candidates)) {
+        if (branch.isEmpty() || branch == current || branch.section(u'/', 1) == current) {
+            continue;
+        }
+        const QString base = line({"merge-base", "HEAD", branch});
+        if (!base.isEmpty()) {
+            return ForkPoint{line({"rev-parse", "--verify", "--quiet", base + QStringLiteral("^{tree}")}), branch};
+        }
+    }
+    return std::nullopt;
+}
+
+CheckpointQueue::CheckpointQueue(QString parentFolder, QObject* parent)
+    : QObject(parent), parentFolder_(std::move(parentFolder)), timer_(new QTimer(this)) {
+    timer_->setSingleShot(true);
+    connect(timer_, &QTimer::timeout, this, [this] {
+        QElapsedTimer cost;
+        cost.start();
+        sinceAutomatic_.start();
+        take(Checkpoint::Kind::Automatic, {}, this, [this, cost](const auto&, const QString&) { lastCostMs_ = cost.elapsed(); });
+        // 每次開專案清一次就夠 / Once per opened project is enough.
+        if (!std::exchange(pruned_, true)) {
+            run(nullptr, [](const CheckpointStore& store, const QString&) {
+                if (store.isValid()) {
+                    pruneCheckpoints(store, kDefaultDays, kDefaultMaxBytes);
+                }
+            });
+        }
+    });
+}
+
+CheckpointQueue::~CheckpointQueue() {
+    if (git_.cancelled) {
+        git_.cancelled->store(true);
+    }
+}
+
+void CheckpointQueue::setProject(const QString& folder) {
+    if (git_.cancelled) {
+        git_.cancelled->store(true);
+    }
+    timer_->stop();
+    sinceAutomatic_.invalidate();
+    pruned_ = false;
+    git_ = GitContext{gitExecutable(), folder, {}, QProcessEnvironment::systemEnvironment(), std::make_shared<std::atomic_bool>(false)};
+    git_.environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+    store_ = std::make_shared<std::optional<CheckpointStore>>();
+}
+
+void CheckpointQueue::scheduleAutomatic() {
+    // 計時器在跑時不重設，否則連續修改會一直延後 / A running timer is left alone, or constant changes would postpone it for ever.
+    if (!hasProject() || timer_->isActive()) {
+        return;
+    }
+    const qint64 gap = std::max(kMinimumGapMs, lastCostMs_ * kCostShare);
+    const qint64 left = sinceAutomatic_.isValid() ? gap - sinceAutomatic_.elapsed() : 0;
+    timer_->start(static_cast<int>(std::max<qint64>(kSettleMs, left)));
+}
+
+void CheckpointQueue::run(QObject* context, Task task, std::function<void()> done) {
+    if (!hasProject()) {
+        return;
+    }
+    auto* watcher = new QFutureWatcher<void>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this,
+            [this, watcher, project = store_, guard = QPointer<QObject>(context), hasContext = context != nullptr, done = std::move(done)] {
+        watcher->deleteLater();
+        if (done && project == store_ && (!hasContext || guard)) {
+            done();
+        }
+    });
+    watcher->setFuture(QtConcurrent::run(checkpointPool(), [git = git_, parent = parentFolder_, store = store_, task = std::move(task)] {
+        if (git.cancelled->load()) {
+            return;
+        }
+        QString error;
+        if (!*store || !(*store)->isValid()) {
+            *store = openCheckpointStore(git, parent, &error);
+        }
+        task(**store, error);
+    }));
+}
+
+void CheckpointQueue::take(Checkpoint::Kind kind, const QString& label, QObject* context,
+                           std::function<void(std::optional<Checkpoint>, const QString&)> done) {
+    struct Result {
+        std::optional<Checkpoint> point;
+        QString error;
+    };
+    auto result = std::make_shared<Result>();
+    run(context, [result, kind, label](const CheckpointStore& store, const QString& error) {
+        result->error = error;
+        if (store.isValid()) {
+            result->point = recordCheckpoint(store, snapshotTree(store, &result->error), kind, label);
+        }
+    }, [this, result, done = std::move(done)] {
+        if (result->point) {
+            emit recorded(*result->point);
+        }
+        if (done) {
+            done(result->point, result->error);
+        }
+    });
+}
+
+}  // namespace je
