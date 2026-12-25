@@ -1,6 +1,6 @@
 ---
 title: Collaboration and AI
-nav_order: 13
+nav_order: 14
 ---
 
 # Collaboration and AI
@@ -84,10 +84,108 @@ your code never leaves it.
 
 ## MCP server
 
-The MCP server lets AI programs such as Claude Code read the open project.
+The MCP server lets AI programs such as Claude Code and Codex use the project that is open in the editor.
 
-1. Choose **Tools › MCP Server › Run MCP Server**.
-2. Choose **Tools › MCP Server › Copy Client Configuration** and paste the result into the other program.
+1. Choose **Tools › MCP Server › Copy Client Configuration**.
+2. Paste the command into a terminal, or the JSON into the other program's settings.
 
-The other program can list, read and search the project's files, see which files are open, and open one in the editor. It
-cannot change anything. The server only accepts connections from this computer, and its access token changes at every start.
+You need to do this only once. The other program finds the window that has its folder open, also after you restart the editor,
+and every Git worktree reaches its own window. If the project is not open, the program is told to ask you. Add
+`--start-editor` after `--stdio` to have the editor start in the system tray instead.
+
+### Choose what it may do
+
+The choice belongs to one project, and you can change it at any time under **Tools › MCP Server** or in the status bar.
+
+| Choice | The other program can |
+| --- | --- |
+| **No Access** | Do nothing |
+| **Read the Project** (default) | List, read and search files, see what is open, open a file in the editor, read and answer your [review comments](review.md#hand-your-comments-back), and write a line about its progress |
+| **Read, Run Tests and Debug** | Also run your project's code |
+| **Read, Run and Change Files** | Also change files |
+
+Tools that you have not allowed are not offered to the other program. Exported settings never include this choice.
+
+### Progress notes
+
+A connected agent can write one line about what it is doing, and say when its changes are ready for review. You see it in the
+**Progress** column of **Git › Worktrees…**. When an agent whose state the editor cannot see says that it is ready, you get a notification
+with **Review Changes**. The note stays on this computer and is not written to your repository.
+
+The agent is asked to do this when it connects. If it forgets, add a line to its instructions, for example in `CLAUDE.md` or `AGENTS.md`:
+"When you finish, call report_progress with ready_for_review."
+
+### Answers from the language servers
+
+Other programs get the same answers that you see in the editor, including for text you have not saved:
+
+- The problems in one file, or in every file changed since the last commit or your last review
+- The uses and the definition of a symbol, and the outline of a file
+- What renaming a symbol would change. Doing it needs **Read, Run and Change Files**
+
+Each file is checked again for each question. When a language server is still working, the answer says that it is incomplete.
+After a rename, files that have unsaved work of yours are changed in the editor only.
+
+### Tests
+
+With **Read, Run Tests and Debug**, other programs can start tests: a file, a folder, one test or one of your saved test
+configurations. They run with the project's interpreter, remote host or container. You see the same run in the **Tests** window,
+and the status bar says when one starts. Your unsaved changes are not saved for you: the tests use the files on disk, and the
+other program is told which files differ.
+
+Reading results needs only **Read the Project**, so a program can also look at the tests you ran yourself.
+
+### Debug together
+
+With **Read, Run Tests and Debug**, another program can also debug a Python file, a test or one of your run configurations. It
+sets breakpoints, starts the session, steps, reads the call stack and variables, and evaluates expressions. It uses the same
+session as your **Debug** window, on this computer, on a remote host or in a container.
+
+While it debugs, the status bar shows **AI is debugging: Take Over**, and the line it stopped at is marked in files you have open.
+It opens no files and takes no focus.
+
+- **Take Over** gives you control and opens the place where the program stopped. Pressing Resume or a step key does the same.
+  The other program can still look, but it cannot continue, step, evaluate or change breakpoints.
+- **Hand Back**, above the Debug window, gives control back, and the other program goes on from there.
+- When you start a session yourself, you control it. Use **Hand to AI Client** to hand it over.
+
+What it evaluates appears in the Debug console. If the program disconnects or loses the permission, control returns to you.
+
+### See what each agent is doing
+
+When an agent works in the project, the status bar says whether it is working, needs you or is done. A click takes you to its
+terminal, or to the [review](review.md) once it is done. The terminal's tab and **Git › Worktrees…** show the same.
+
+You get a notification when an agent has waited for you for five seconds, and when one finishes something that took more than ten.
+When the editor is in the background, it is a system notification. Change this in **Settings › System Settings**.
+
+In the editor's own terminal this works by itself with agents that show their state in the terminal's title or send notifications.
+Claude Code that you [start from the worktree list](git.md#start-an-agent-in-a-worktree) reports exactly. For exact results everywhere
+else, let the agent report its state:
+
+1. Choose **Tools › MCP Server › Copy Status Hooks**, then **Claude Code** or **Codex**.
+2. Add the copied text to `~/.claude/settings.json` or `~/.codex/hooks.json`. If the file has a `hooks` section already, add the
+   entries to it. Codex asks you to trust new hooks: run `/hooks` in Codex.
+
+The hooks only write a small file in the editor's settings folder on this computer. It holds the agent's name, its folder, its state
+and what it is waiting for, and never your prompts or the agent's answers.
+
+### Hand work to an agent
+
+**Send to Agent** puts text in the input of an agent that runs in this window's terminals. You can add to it, and nothing is sent until you
+press `Enter`. With several agents, you choose which one gets it.
+
+| From | What it sends |
+| --- | --- |
+| **Tests** window | The failed tests with the end of their traceback. Right-click to send only the selected ones |
+| **Problems** window | The problems shown, up to 100. Right-click to send one file or one problem |
+| **Debug** window, while the program is stopped | Why and where it stopped, the call stack and the variables |
+| [Review](review.md) (`T`) | Your open comments |
+
+The text is copied instead when no agent can take it, or when the agent is waiting for your approval, so that it never passes for the
+answer. Look through the variables before you press `Enter`: they may hold data that the agent's provider should not see.
+
+### Connect over HTTP
+
+For programs that can only use HTTP, turn on **Tools › MCP Server › Serve over HTTP**, then choose **Copy HTTP Client
+Configuration**. The server accepts connections from this computer only, and its access token changes at every start.

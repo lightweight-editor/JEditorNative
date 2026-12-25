@@ -1,6 +1,6 @@
 ---
 title: Git
-nav_order: 9
+nav_order: 10
 ---
 
 # Git
@@ -82,6 +82,35 @@ without putting away your work on the other.
 1. Choose **Git › Worktrees…**, then **New Worktree…**.
 2. Pick an existing branch, or type a new name and choose what to create it from. The folder is suggested next to the project.
 3. The worktree opens as a project of its own when it is ready.
+
+The list is also the overview when several agents work side by side. While it is open, it keeps up with each worktree:
+
+| Column | What it shows |
+| --- | --- |
+| Agent | Whether the [agent](collaboration-ai.md#see-what-each-agent-is-doing) there is working, needs you or is done |
+| Progress | The line that a connected agent [wrote about its work](collaboration-ai.md#progress-notes) |
+| Unseen changes | How many changes are left in its [review](review.md). Commits on the branch count too |
+| Last change | When a file was last changed or committed |
+| Tests | The result of the last test run in the editor, and whether something changed after it |
+
+**Review**, `Enter` or a double-click opens the review of that worktree, in its own window or in the one that has it open already.
+Tests that an agent runs in a terminal are not listed. Those it runs through the [MCP server](collaboration-ai.md#mcp-server) are.
+
+### Start an agent in a worktree
+
+When you create a worktree, you can put an agent to work in it right away:
+
+1. In **Run first**, enter what a fresh copy of the project needs, for example `uv sync`, one command per line. It is remembered for
+   this repository, on this computer only.
+2. Choose the **Agent**: Claude Code, Codex, Gemini CLI or another command. You can add options to the **Command**, such as
+   `claude --model opus`.
+3. Describe the **Task**. You can leave it empty and type it in the terminal later.
+
+The worktree opens in its own window. The commands run in its terminal one after another, then the agent starts. If one fails, the agent
+waits until you choose **Continue Anyway**. For a worktree that exists, select it and press **Start Agent…**.
+
+The agent asks for permission as you have set it up; the editor adds nothing that skips its questions. Claude Code started this way
+[reports its state](collaboration-ai.md#see-what-each-agent-is-doing) without any setup.
 
 **Remove…** deletes the folder and keeps the branch. It asks again when the folder has changes that are not committed.
 

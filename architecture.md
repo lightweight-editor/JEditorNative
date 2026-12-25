@@ -5,8 +5,9 @@
 
 ## 1. Purpose
 
-A lightweight Python IDE in C++ (Qt 6 Widgets) with PyCharm's everyday workflow and the features of
-the original JEditor, at a small fraction of their memory and CPU. The editor is a CPython extension
+A lightweight workbench in C++ (Qt 6 Widgets) for reviewing, debugging and taking over Python code that AI
+agents write. It is built on a Python IDE with PyCharm's everyday workflow and the features of the original
+JEditor, at a small fraction of their memory and CPU. The editor is a CPython extension
 module; a thin Python layer starts it, and Nuitka builds the executable from that layer. Code
 intelligence comes from external language servers over LSP and debugging from debugpy over DAP, so
 the editor process stays small. Nothing runs or allocates until the user reaches for it.
@@ -15,7 +16,7 @@ the editor process stays small. Nothing runs or allocates until the user reaches
 
 | Path | Responsibility |
 | --- | --- |
-| `native/core/` | QtCore only, no widgets, each with a Qt Test. **Protocols:** `LspClient`, `LspTypes`, `LspFeatures` (code actions, signature help, folding ranges), `JsonRpcFraming`, `DapClient`. **Project:** `ProjectRoot`, `FileIndex`, `TextSearch`, `TodoScan`, `Interpreter` (venv lookup and activation), `Packages` (pip / uv, `python/packageManager` choice: automatic, pip or uv), `RunConfig` (run configurations, `.env`, PyCharm import), `PytestResults` (JUnit XML), `BreakpointStore`. **Git:** `GitParse` (status, diff hunks, blame, log, stash, side-by-side alignment), `GitRepository` (asynchronous runner). **Terminal:** `PtyProcess` (ConPTY on Windows, a POSIX pseudo-terminal elsewhere), `VtScreen` (VT/xterm emulator), `TerminalKeys`, `AnsiText` (SGR for run output). **Editing logic:** `NavigationHistory`, `PathReference` (Copy Reference), `TextIndent`, `TextTransforms`, `TextEncodings`, `JsonFormat`, `Snippets`, `SelectionRanges`, `FuzzyMatch`. **PyCharm parity:** `RopeBridge` (refactorings run by rope in the project's interpreter), `CodeInspection` (ruff and basedpyright reports), `Coverage`, `ProjectLifecycle` (new projects, templates), `LocalHistory`, `GitGraph` (log lanes), `ConsoleInput`, `ProcessList`, `TestRunnerScript` (embedded unittest/doctest runner), `EditorNavigation`, `RecentLocations`, `LspNavigation`, `ReplaceInFiles`, `EditorGuides`, `EditorViewOptions`, `InlayHints`, `ExternalDocs`. **Platform:** `PluginRegistry`, `LanguageRegistry`, `ColorScheme` (built-in, JSON and `.icls`), `JsonTranslator`, `Settings`, `SettingsTransfer` (export allowlist), `DockerContainers`, `MicroPython` (mpremote arguments and parsers), `WorkerPools` (worker pools drained with QApplication), `WorkContexts`, `Deployment`, `Lessons`, `ProcessStats`, `PluginCommands` (format-2 commands, variables, program lookup without a shell), `PluginMarketplace` (index.json from a git repository), `EditorConfig`, `PythonInstaller` (uv / winget / python.org with pinned SHA-256) |
+| `native/core/` | QtCore only, no widgets, each with a Qt Test. **Protocols:** `LspClient`, `LspTypes`, `LspFeatures` (code actions, signature help, folding ranges), `JsonRpcFraming`, `DapClient`. **Project:** `ProjectRoot`, `FileIndex`, `ProjectWatcher`, `Checkpoints`, `Review`, `ReviewComments`, `LaunchRequest`, `TextSearch`, `TodoScan`, `Interpreter` (venv lookup and activation), `Packages` (pip / uv, `python/packageManager` choice: automatic, pip or uv), `RunConfig` (run configurations, `.env`, PyCharm import), `PytestResults` (JUnit XML), `BreakpointStore`. **Git:** `GitParse` (status, diff hunks, blame, log, stash, side-by-side alignment), `GitRepository` (asynchronous runner). **Terminal:** `PtyProcess` (ConPTY on Windows, a POSIX pseudo-terminal elsewhere), `VtScreen` (VT/xterm emulator), `TerminalKeys`, `AnsiText` (SGR for run output). **Editing logic:** `NavigationHistory`, `PathReference` (Copy Reference), `TextIndent`, `TextTransforms`, `TextEncodings`, `JsonFormat`, `Snippets`, `SelectionRanges`, `FuzzyMatch`. **PyCharm parity:** `RopeBridge` (refactorings run by rope in the project's interpreter), `CodeInspection` (ruff and basedpyright reports), `Coverage`, `ProjectLifecycle` (new projects, templates), `LocalHistory`, `GitGraph` (log lanes), `ConsoleInput`, `ProcessList`, `TestRunnerScript` (embedded unittest/doctest runner), `EditorNavigation`, `RecentLocations`, `LspNavigation`, `ReplaceInFiles`, `EditorGuides`, `EditorViewOptions`, `InlayHints`, `ExternalDocs`. **Platform:** `PluginRegistry`, `LanguageRegistry`, `ColorScheme` (built-in, JSON and `.icls`), `JsonTranslator`, `Settings`, `SettingsTransfer` (export allowlist), `DockerContainers`, `MicroPython` (mpremote arguments and parsers), `WorkerPools` (worker pools drained with QApplication), `WorkContexts`, `Deployment`, `Lessons`, `ProcessStats`, `PluginCommands` (format-2 commands, variables, program lookup without a shell), `PluginMarketplace` (index.json from a git repository), `EditorConfig`, `PythonInstaller` (uv / winget / python.org with pinned SHA-256) |
 | `native/syntax/` | Tree-sitter and highlighting. `DocumentMirror` turns `contentsChange` into real edits; `SyntaxTree` keeps an incremental tree (UTF-16 input); `HighlightQuery` + `TreeSitterHighlighter` colour Python; `RuleHighlighter` colours plugin languages from regex rules; `SyntaxOutline` (definitions, folds), `PythonEndpoints` (HTTP routes), `PythonDiagram` (class diagrams) and `SyntaxSelection` (Extend Selection) walk the tree; `PythonIntentions*` (39 of PyCharm's intentions, surround, unwrap, postfix templates), `PythonEditing`, `PythonClassInfo`, `PythonScopes` and `SyntaxNavigation` are the Python transformations and queries behind Alt+Enter, Generate, breadcrumbs, sticky lines and Move Statement |
 | `native/plugins/` | The built-in language definitions, embedded with `plugins.qrc` |
 | `native/i18n/` | Built-in interface translations (`zh_TW`, `zh_CN`, `ja`) as JSON tables, embedded with `i18n.qrc` |
@@ -34,8 +35,8 @@ header (Qt's `slots` macro clashes with `Python.h`).
 
 ## 3. Entry points and public interfaces
 
-- `python -m jeditor_native [folder or file]` → `jeditor_native.main()` → `_core.run(sys.argv)`.
-- `JEditorNative.exe [folder or file]` (Nuitka, the only release package) runs the same `main()`.
+- `python -m jeditor_native [--review] [folder | file[:line]]` → `jeditor_native.main()` → `_core.run(sys.argv)`.
+- `JEditorNative.exe` with the same arguments (Nuitka, the only release package) runs the same `main()`.
 - `build/native/Release/JEditorNative.exe` calls `runApplication()` directly, without Python.
 - Settings: `%APPDATA%\JEditorNative\JEditorNative.ini`, or `$JEDITOR_CONFIG_DIR\JEditorNative.ini`.
   Keys are in `core/Settings.h` and next to the pages that edit them; per-project values live in a
@@ -89,6 +90,13 @@ repository). Builds without the number never look by themselves.
 `textDocument/semanticTokens` 300 ms after typing pauses, for the visible lines only above 5,000 lines, and drops an answer for
 an older text revision. The map moves with every `DocumentMirror::changed`, before Qt colours the edited lines, so names keep
 their colour until the next answer. Only lines whose tokens differ are coloured again, in batches.
+
+**Changes made elsewhere.** `ProjectWatcher` says only that something moved in the project folder: one change notification
+handle for the whole tree on Windows, inotify on Linux, nothing on macOS. After half a second of quiet, or three seconds of
+activity, and whenever the window becomes active, `FileIndex::detectChanges` scans again on a worker and compares eight bytes
+per file (time and size). The list stays usable meanwhile. A difference updates it and emits `externalChanges`; `LspManager`
+passes that on as `workspace/didChangeWatchedFiles` to the servers that registered for it, without which they keep using the old
+content of files that are not open. A caller that needs fresh answers passes `detectChanges` a callback.
 
 **Whole-project problems.** Check Whole Project in the Problems window (`problems/wholeProject`, off by default) sets the Python
 server's `diagnosticMode` to `workspace`. basedpyright then publishes every file. For a server with `workspaceDiagnostics`,
@@ -226,14 +234,50 @@ command. The values of `containerEnv`, `remoteEnv` and build arguments reach the
 (`passContainerVariables`), not a command line, and `RunOptions::hidden` masks them in the Run window. The host is kept in
 memory only. `initializeCommand` is shown and not run.
 
-**MCP server.** Tools › MCP Server starts `JEditorMcp.exe`, a helper that links QtNetwork. It
-listens on 127.0.0.1, answers MCP Streamable HTTP (JSON responses, protocol 2024-11-05 to 2025-11-25),
-requires a bearer token made per session and kept in memory, rejects non-local Origins and accepts only
-Content-Length bodies up to 1 MiB (`core/HttpMessage`, `core/McpProtocol`). `initialize`, `ping` and
-`tools/list` are answered in the helper. A tool call goes to the editor as a JSON line on stdout and the
-result returns on stdin within 60 seconds. The editor resolves paths inside the project only and reads
-files and searches on workers. Copy Client Configuration puts the JSON and a `claude mcp add` command on
-the clipboard.
+**MCP server.** `JEditorMcp`, a helper that links QtNetwork, has two ends (`app/McpServer`, `app/McpRelay`). An AI client starts
+`JEditorMcp --stdio [--project FOLDER] [--start-editor]`. That end listens on a randomly named pipe for the current user only
+(a Unix socket elsewhere), finds the window of its folder through `<config>/instances/` and passes the pipe's name in the
+request. The window's `McpBridge` starts the second end, which connects to the pipe and ends by itself once no client is left.
+A path in another worktree below an open project never reaches that project's window. `initialize`, `ping` and `tools/list` are
+answered in the helper (`core/McpProtocol`); a tool call goes to the editor as a JSON line on stdout and the result returns on
+stdin within 60 seconds. HTTP is optional: 127.0.0.1 only, MCP Streamable HTTP with JSON responses (protocol 2024-11-05 to
+2025-11-25), a bearer token made per session and kept in memory, no non-local Origins, bodies up to 1 MiB (`core/HttpMessage`),
+and a free port when the chosen one is taken.
+
+`ui/CodeQueries` answers the code tools. Servers report no problems at all for a file that was never opened, so it first runs
+`FileIndex::detectChanges`, then opens a file without a tab for the length of the question (`LspClient::lend` and `giveBack`; a
+tab that opens the same file meanwhile takes over). It pulls diagnostics where the server supports that, and otherwise sends the
+text again and waits for the result of that version. A timeout or a stopped server is reported as an incomplete answer.
+
+`MainWindowMcpTests` runs tests through `prepareCommand` like the user's own runs, but never saves files, opens a dialog or brings
+a window forward. `TestsPanel::announce` numbers a run before its command is ready, because an upload can take longer than one
+call may; `run` or `abandon` settles that number, and `get_test_results` may wait up to 45 seconds for it.
+
+`ui/SharedDebug` decides who controls the one `DebugSession`: the client that announced it with `begin`, until the user takes over.
+Every command a client sends asks `refusal()` first, while `describe()` always works. Anything the user does by hand goes through
+`MainWindow::debugByHand()`, which takes control back. A client reads other frames with `inspectFrame`, so the frame the user
+selected never moves.
+
+**Agent state.** The files in `<config>/agents/`, one per agent, are the only source: every window and process reads the same ones.
+Two writers exist. The agent's own hooks run `JEditorMcp --agent-event NAME`, which reads the event from stdin, prints nothing and
+always succeeds, so that it can never stop the agent. `core/TerminalAgent` guesses from the title, OSC 9/777, the bell and Enter for
+agents without hooks; a file written by hooks wins for the same terminal, which both know through `JEDITOR_TERMINAL`. The files hold no
+prompts or answers. `ui/AgentMonitor` follows the folder with the window's shared `QFileSystemWatcher`, reads on a worker and says when
+an agent waits or is done; the status bar, tabs, tray and worktree list only show it. The editor never edits an agent's settings.
+
+**Starting agents.** `GitWorktreesDialog` hands an `AgentRequest` (setup, command, prompt) to the worktree's window, which runs the setup
+commands one after another in its terminal and then the agent. The setup is kept in the user's settings per main worktree and is never
+read from the repository, so opening somebody else's project runs nothing. `core/AgentLaunch` finds the program outside the project and
+passes the prompt as one argument. Batch files are never run, because `cmd.exe` would interpret the prompt; for npm's, the JavaScript
+they name runs through node. The only thing added to the user's command is `--settings` with the status hooks for Claude Code.
+
+**Handing work to agents.** Tests, problems, the stopped debugger and review comments all end in `MainWindow::sendToAgent`. It pastes into the
+terminal of an agent of this window with bracketed paste and never presses Enter. Without such a terminal, or while the agent's own hooks
+say that it waits for approval, it copies instead, because pasted text could be taken for the answer.
+
+Every tool has a `McpAccess` level (read, run, change). The user chooses the level per project (`project-<hash>/mcpAccess`, read
+by default, never exported). The helper lists only allowed tools, but `MainWindow::mcpBridge` makes the decision for each call.
+The editor resolves paths inside the project only and reads files and searches on workers.
 
 **AI Assistant.** Tools › AI Assistant streams a Claude model through the system `curl.exe`
 (`core/ClaudeChat`), so the editor still links no network module. The model (`core/ClaudeModels`, setting
@@ -317,8 +361,39 @@ console bridge for a versioned `data` window (rows and columns on demand, clippe
 self-contained expression in a paused debugpy frame. The editor context menu (`MainWindowContextMenu.cpp`) reuses the
 main menu's actions; Settings pages carry PyCharm categories and the search box also matches the texts inside pages.
 
+**Checkpoints.** `core/Checkpoints` keeps the whole project at one moment as a Git tree. It copies the repository's index into
+`<config>/checkpoints/<hash of the root>/`, runs `git add` and `git write-tree` on the copy, writes new objects there
+(`GIT_OBJECT_DIRECTORY`) and reads the existing ones through `GIT_ALTERNATE_OBJECT_DIRECTORIES`. Hooks, the split index, the file
+monitor and LFS storage are redirected, so nothing in the user's repository changes; `test_checkpoints` compares every byte. A
+project without Git gets a private repository in the same folder. A checkpoint is an empty file whose name holds the time, kind,
+tree and label. `CheckpointQueue` runs all of it on one low-priority worker: a while after opening a project and after external
+changes, at most once a minute and for no more than a twentieth of the time.
+
+**One window per project.** Every window with a project holds a `QLockFile` in `<config>/instances/<hash of the root>/`
+(`core/LaunchRequest`). A new process looks for the window whose project contains the requested path, writes the request there as a
+JSON file and exits once the window has removed it; without an answer in two seconds it opens a window itself. Unattended runs
+(`JEDITOR_PERF_SCRIPT`, `JEDITOR_EXIT_AFTER_MS`) never hand over. `exe/check_review.py` measures the time from launch to the
+first difference in CI.
+
+**Reviewing.** `core/Review` compares two trees, gives each change an id made from its path and content, and reverts one change by
+finding that id again in the file on disk, so a file that moved on is never written in the wrong place. The seen ids are in the
+checkpoint folder; finishing a review records the tree on screen, not the one on disk, as the next starting point.
+`ui/ReviewPanel` shows it with `DiffView` in the editor area and applies a newer review at once unless the file being read
+changed. `core/ReviewComments` keeps the user's comments in the same folder; each one stores the line's content, to find its place
+again, and the tree it was written on, so a handled comment opens the comparison with that tree. MCP clients read and answer them.
+`core/ReviewHints` holds the rules for what deserves a second look; every hint has a reason and none has a score. Those that need
+only the paths and the texts are worked out with the review, off the UI thread. Problems (`CodeQueries`) and lines that did not run
+(`CoveragePanel::marks`) are looked up for the file on screen, and only used while they fit the text shown: the checked text must be
+the same, and the file must not have changed since `CoverageSnapshot::measured`. A problem counts when the change wrote its line; the
+earlier version is not analysed, because servers cannot resolve the relative imports of a file that is not on disk.
+
 **Worktrees and submodules.** `core/GitWorktrees` builds the arguments and parses `git worktree list` and `git submodule
-status`; `GitWorktreeDialogs` runs them on the repository's lanes. The status is read with `--ignore-submodules=dirty`, so a
+status`; `GitWorktreeDialogs` runs them on the repository's lanes. The worktree list doubles as the overview: while it is open,
+`core/WorktreeOverview` reads one worktree after another on a worker of its own, through the same `readReview` as the review window,
+at least ten seconds apart and for no more than a twentieth of the time. `MainWindow::recordTests` writes the last complete test run
+to `tests.json` in the project's checkpoint folder, which is how other windows and processes see it. An agent's `report_progress` note is
+kept the same way in `progress.json`. Reviewing another worktree
+uses the window that has it open, in this process or, through `ProjectInstance::handOver`, in another one. The status is read with `--ignore-submodules=dirty`, so a
 submodule is a change only when its commit moved; rolling it back also runs `git submodule update` without `--force`. Submodules
 are never updated automatically after a pull. In a linked worktree `.git` is a file, so only `GitRepository::gitDir()` may be
 used to find Git's own files.
@@ -335,7 +410,7 @@ reads the interpreter's packages with one asynchronous snippet and adds its warn
 servers' diagnostics.
 
 **Tray, inline values, HTTP Client, rebase and fixtures.** `TrayIcon` owns one `QSystemTrayIcon` for
-the process and turns run, test, task and debugger events into rate-limited notifications
+the process and turns run, test, task, debugger and agent events into rate-limited notifications
 (`core/SystemNotifications`). `InlineDebugValuesController` paints `name: value` after line ends from the
 Locals the Debug window already loaded (`core/InlineDebugValues` picks the names per line). The HTTP Client
 parses `.http` files in `core/HttpRequests` and runs curl with an argument list and the body on stdin, so

@@ -34,9 +34,29 @@ void MainWindow::createTestsPanel() {
     tests_->setBeforeRemoteRun([this](const RemoteHost& host, const std::function<void(bool)>& done) { saveAndUpload(host, done); });
     connect(tests_, &TestsPanel::locationActivated, this,
             [this](const QString& path, int line, int column) { openLocation(path, {line, column}); });
+    connect(tests_, &TestsPanel::debugRequested, this, &MainWindow::debugTest);
+    connect(tests_, &TestsPanel::sendRequested, this, &MainWindow::sendToAgent);
+    connect(tests_, &TestsPanel::sessionSettled, this, &MainWindow::recordTests);
 }
 
-void MainWindow::runTests(const QString& path) {
+void MainWindow::debugTest(const RunCommand& command) {
+    const auto start = [this, command](bool ready) {
+        if (ready) {
+            RunConfig config;
+            config.kind = RunConfig::Kind::Pytest;
+            DebugLaunch launch = debugLaunch(config, command);
+            launch.exceptionFilters = failureFilters();
+            startDebugging(launch);
+        }
+    };
+    if (command.remote) {
+        saveAndUpload(*command.remote, start);
+    } else if (saveAll([start] { start(true); })) {
+        start(true);
+    }
+}
+
+RunConfig MainWindow::testConfig(const QString& target) {
     // 照 Settings › Python Integrated Tools 的預設測試執行器：自動偵測（有 pytest 用 pytest，否則 unittest）、pytest 或
     // unittest；原本固定用 pytest，沒裝 pytest 的專案就跑不了測試
     // Follow the default test runner in Settings › Python Integrated Tools: autodetect (pytest when installed, else
@@ -49,10 +69,14 @@ void MainWindow::runTests(const QString& path) {
     config.kind = runner == runKindName(RunConfig::Kind::Pytest)     ? RunConfig::Kind::Pytest
                   : runner == runKindName(RunConfig::Kind::Unittest) ? RunConfig::Kind::Unittest
                                                                      : RunConfig::Kind::Tests;
-    config.name = config.kind == RunConfig::Kind::Pytest ? tr("pytest in %1").arg(QFileInfo(path).fileName())
-                                                         : tr("Tests in %1").arg(QFileInfo(path).fileName());
-    config.target = path;
-    runConfig(config);
+    config.name = config.kind == RunConfig::Kind::Pytest ? tr("pytest in %1").arg(QFileInfo(target).fileName())
+                                                         : tr("Tests in %1").arg(QFileInfo(target).fileName());
+    config.target = target;
+    return config;
+}
+
+void MainWindow::runTests(const QString& path) {
+    runConfig(testConfig(path));
 }
 
 void MainWindow::runPytest(const QString& title, const RunCommand& command) {

@@ -282,8 +282,11 @@ void VtScreen::control(char32_t ch) {
     case kSubstitute:
         state_ = State::Ground;
         break;
+    case kBell:
+        askAttention({});
+        break;
     default:
-        break;  // 響鈴、移位字元等一律忽略 / Bell, shift in/out and the rest are ignored.
+        break;  // 移位字元等一律忽略 / Shift in/out and the rest are ignored.
     }
 }
 
@@ -413,8 +416,22 @@ void VtScreen::finishOsc() {
             title_ = title;
             titleChanged_ = true;
         }
+    } else if (command == u"9" && separator > 0) {
+        // 「9;數字;…」是進度與目前資料夾，不是通知 / "9;number;…" is progress or the current folder, not a notification.
+        const QString text = oscBuffer_.mid(separator + 1);
+        const QString first = text.section(u';', 0, 0);
+        if (!text.isEmpty() && (first == text || !std::all_of(first.cbegin(), first.cend(), [](QChar ch) { return ch.isDigit(); }))) {
+            askAttention(text);
+        }
+    } else if (command == u"777" && oscBuffer_.startsWith(u"777;notify;")) {
+        askAttention(oscBuffer_.section(u';', 2).replace(u';', QStringLiteral(": ")));
     }
     oscBuffer_.clear();
+}
+
+void VtScreen::askAttention(const QString& text) {
+    ++attentionCount_;
+    attentionText_ = text;
 }
 
 // ---- CSI 指令 / CSI commands ----

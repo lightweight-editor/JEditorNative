@@ -20,7 +20,17 @@ Packaged builds need no Python, Qt or compiler. Download the file for your syste
 1. Unzip the file into a folder of your choice, for example `C:\Tools\JEditorNative`.
 2. Run `JEditorNative.exe`. Pin it to the taskbar if you like.
 
-To open a project directly, pass a folder or a file: `JEditorNative.exe D:\work\project`.
+## Open something from a terminal
+
+| Command | What it opens |
+| --- | --- |
+| `JEditorNative.exe D:\work\project` | A project |
+| `JEditorNative.exe main.py:42` | A file at a line |
+| `JEditorNative.exe --review` | [The changes](review.md) in the project you are in |
+| `JEditorNative.exe --review D:\work\project` | The changes in that project |
+
+If the project is already open, its window comes to the front instead of a second one opening. The same works on Linux and macOS
+with the command of that system.
 
 ## Linux
 

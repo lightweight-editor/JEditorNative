@@ -2,6 +2,7 @@
 
 #include "core/BackgroundTasks.h"
 #include "core/Settings.h"
+#include "ui/AgentMonitor.h"
 #include "ui/DebugSession.h"
 #include "ui/RunPanel.h"
 #include "ui/TestsPanel.h"
@@ -89,6 +90,21 @@ void TrayIcon::attach(QMainWindow* window, TrayWindowHooks hooks) {
     }
 }
 
+bool TrayIcon::startHidden(QMainWindow* window) {
+    TrayIcon* tray = instance(true);
+    if (tray == nullptr) {
+        return false;
+    }
+    const auto found = std::find_if(tray->windows_.begin(), tray->windows_.end(), [window](const Entry& item) { return item.window == window; });
+    if (found == tray->windows_.end() || !tray->ensureIcon()) {
+        return false;
+    }
+    // 即使設定沒開圖示也要留著，否則這個視窗叫不出來 / The icon stays even when the setting is off, or the window could never appear.
+    tray->showIcon_ = true;
+    found->hidden = true;
+    return true;
+}
+
 void TrayIcon::applySettings() {
     TrayIcon* tray = instance(false);
     if (tray == nullptr) {
@@ -174,6 +190,12 @@ void TrayIcon::listen(int id, const TrayWindowHooks& hooks) {
             post({.kind = Kind::DebuggerPaused, .name = QFileInfo(path).fileName(), .line = line, .origin = id});
         }, queued);
         connect(hooks.debug, &DebugSession::stateChanged, this, &TrayIcon::scheduleToolTip);
+    }
+    if (hooks.agents != nullptr) {
+        connect(hooks.agents, &AgentMonitor::attention, this, [this, id, project = hooks.projectName](const AgentSession& agent) {
+            const Kind kind = agent.phase == AgentSession::Phase::Done ? Kind::AgentDone : Kind::AgentWaiting;
+            post({.kind = kind, .name = agentText(agent), .detail = agent.message.isEmpty() && project ? project() : agent.message, .origin = id});
+        }, queued);
     }
 }
 
@@ -368,6 +390,12 @@ void TrayIcon::onMessageClicked() {
         break;
     case SystemEvent::Kind::DebuggerPaused:
         panel = target->hooks.debugPanel;
+        break;
+    case SystemEvent::Kind::AgentWaiting:
+    case SystemEvent::Kind::AgentDone:
+        if (target->hooks.showAgents) {
+            target->hooks.showAgents();
+        }
         break;
     case SystemEvent::Kind::TaskFinished:
     case SystemEvent::Kind::TaskCancelled:

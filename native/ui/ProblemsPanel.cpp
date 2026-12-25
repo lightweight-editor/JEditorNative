@@ -1,4 +1,6 @@
 #include "ui/ProblemsPanel.h"
+
+#include "core/AgentHandoff.h"
 #include "ui/EmptyHint.h"
 #include "ui/IconButton.h"
 #include "ui/ItemViewKeys.h"
@@ -12,6 +14,7 @@
 #include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QtConcurrentRun>
 #include <QHeaderView>
 #include <QToolButton>
@@ -49,6 +52,7 @@ constexpr int kBarMarginY = 2;
 constexpr int kScopeProject = 0;
 constexpr int kScopeFile = 1;
 constexpr int kScopeInspection = 2;
+constexpr int kMaxSentProblems = 100;
 
 QString severityName(DiagnosticSeverity severity) {
     switch (severity) {
@@ -125,6 +129,12 @@ ProblemsPanel::ProblemsPanel(LspManager* manager, QWidget* parent)
     wholeProject_->setToolTip(tr("Also show problems in files that are not open. The Python language server then keeps the whole project in memory."));
     showIconOnly(wholeProject_, IconId::Folder);
     connect(wholeProject_, &QToolButton::toggled, manager_, &LspManager::setChecksWholeProject);
+    send_ = new QToolButton(this);
+    send_->setObjectName(QStringLiteral("sendProblems"));
+    send_->setText(tr("Send to Agent"));
+    send_->setToolTip(tr("Put the problems shown here in an agent's terminal"));
+    showIconOnly(send_, IconId::Terminal);
+    connect(send_, &QToolButton::clicked, this, [this] { send(problemsInScope()); });
     notes_ = new QLabel(this);
     notes_->setTextFormat(Qt::PlainText);
     notes_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
@@ -135,6 +145,7 @@ ProblemsPanel::ProblemsPanel(LspManager* manager, QWidget* parent)
     bar->addWidget(scope_);
     bar->addWidget(inspect_);
     bar->addWidget(wholeProject_);
+    bar->addWidget(send_);
     bar->addWidget(notes_, 1);
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -150,6 +161,8 @@ ProblemsPanel::ProblemsPanel(LspManager* manager, QWidget* parent)
     activateOnReturn(tree_);
     EmptyHint::over(tree_, tr("No problems found"));
     connect(tree_, &QTreeWidget::itemActivated, this, &ProblemsPanel::onItemActivated);
+    tree_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tree_, &QTreeWidget::customContextMenuRequested, this, &ProblemsPanel::showMenu);
     connect(manager_, &LspManager::diagnosticsChanged, this, [this] {
         if (scope_->currentData().toInt() != kScopeInspection) {
             scheduleRefresh();
@@ -275,6 +288,32 @@ void ProblemsPanel::displayBatch(const std::shared_ptr<ProblemList>& view, quint
     if (view->group < view->groups.size()) {
         QTimer::singleShot(1, this, [this, view, generation] { displayBatch(view, generation); });
     }
+}
+
+void ProblemsPanel::send(const ProblemsByFile& problems) {
+    if (const QString text = problemsText(problems, manager_->projectRoot(), kMaxSentProblems); !text.isEmpty()) {
+        emit sendRequested(QStringLiteral("Please look at these problems:\n\n") + text + u'\n');
+    }
+}
+
+void ProblemsPanel::showMenu(const QPoint& position) {
+    const QTreeWidgetItem* item = tree_->itemAt(position);
+    if (item == nullptr) {
+        return;
+    }
+    const QTreeWidgetItem* file = item->parent() == nullptr ? item : item->parent();
+    const QString path = file->childCount() > 0 ? file->child(0)->data(0, kPathRole).toString() : QString();
+    QList<Diagnostic> chosen = problemsInScope().value(path);
+    if (item != file) {
+        chosen.removeIf([item](const Diagnostic& each) {
+            return each.range.start.line != item->data(0, kLineRole).toInt() || each.range.start.character != item->data(0, kColumnRole).toInt()
+                   || each.message != item->toolTip(0);
+        });
+    }
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addAction(icon(IconId::Terminal), tr("Send to Agent"), this, [this, path, chosen] { send({{path, chosen}}); });
+    menu->popup(tree_->viewport()->mapToGlobal(position));
 }
 
 void ProblemsPanel::onItemActivated(QTreeWidgetItem* item) {

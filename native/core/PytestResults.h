@@ -67,11 +67,20 @@ struct TestInvocation {
 /// Worker only. A per-run file carries rerun targets beyond the command line length limit.
 TestInvocation prepareTestInvocation(const QStringList& arguments, const QStringList& targets, const QString& report);
 
+/// 只跑一個測試的參數，保留原本指令的選項；偵錯用，所以不寫報告。target 是 `檔案::類別::函式`。
+/// The arguments that run one test and keep the options of the original command. For debugging, so no report is written.
+/// target is file::Class::function.
+QStringList singleTestArguments(const QStringList& arguments, const QString& target);
+
 TestRunSummary summarize(const QList<TestCaseResult>& results);
 
 /// 失敗訊息裡最後一個 "path:line:" 位置（行從 0 起算），用來跳到出錯的那一行。
 /// The last "path:line:" location in a failure's text (0-based line), used to jump to the failing line.
 std::optional<std::pair<QString, int>> failureLocation(const QString& details);
+
+/// 失敗與錯誤的測試寫成文字，給 AI 用戶端：節點 id、出錯的位置與追蹤訊息的結尾，最多 limit 個。
+/// The failed tests as text for AI clients: node id, failing place and the end of the traceback, for at most limit tests.
+QString failuresText(const QList<TestCaseResult>& results, int limit);
 
 /// pytest 需要的額外參數：寫 JUnit XML 到 path，並用帶有行號的 xunit1 格式。
 /// The extra pytest arguments: write JUnit XML to path, in the xunit1 flavour that has line numbers.

@@ -49,6 +49,8 @@ struct DebugLaunch {
     std::optional<RunCommand> remoteCommand;
     /// 只停在自己的程式碼 / Stop only in the user's own code.
     bool justMyCode = true;
+    /// 只用在這一次的例外篩選；沒有時照使用者的設定 / Exception filters for this session only; the user's own apply without them.
+    std::optional<QStringList> exceptionFilters;
     /// 連程式啟動的 Python 子程序一起偵錯（遠端主機上不支援）。
     /// Also debug the Python processes the program starts (not on a remote host).
     bool childProcesses = true;
@@ -83,6 +85,13 @@ struct DebugVariable {
     QString evaluateName;
     bool readOnly = false;
 };
+
+/// 停在沒被使用者的程式碼接住的例外：測試框架會接住失敗的測試，單靠 uncaught 停不下來。只在「只停在自己的程式碼」時有效。
+/// Stop where an exception leaves the user's code: a test framework catches a failing test, so uncaught alone never stops.
+/// Works only when stopping in the user's own code.
+inline QStringList failureFilters() {
+    return {QStringLiteral("userUnhandled"), QStringLiteral("uncaught")};
+}
 
 /// 只有使用者開始除錯時才啟動對應的 DAP 轉接器。
 /// Start the selected DAP adapter only when the user requests a debug session.
@@ -142,7 +151,13 @@ public:
 
     void fetchVariables(int reference, QObject* context, VariablesHandler handler);
     void requestJavaScriptType(int reference, QObject* context, std::function<void(const DebugFrame&)> handler);
-    void evaluate(const QString& expression, QObject* context, EvaluateHandler handler);
+    /// frame 是 -1 時用目前選的一層 / A frame of -1 is the selected one.
+    void evaluate(const QString& expression, QObject* context, EvaluateHandler handler, int frame = -1);
+    /// 讀某一層的區域變數，不改變使用者選的那一層；沒有停下來時收到空的清單。
+    /// Read a frame's locals without changing the frame the user selected. The list is empty when the program is not stopped.
+    void inspectFrame(int index, QObject* context, VariablesHandler handler);
+    /// 停下來的原因，例如 breakpoint，或例外的種類與訊息 / Why it stopped: breakpoint, say, or an exception's type and message.
+    QString stopReason() const;
     /// 監看運算式：和 evaluate 一樣，但用 watch 情境，不會在主控台留下輸出。
     /// A watch expression: like evaluate, in the watch context, which leaves nothing in the console.
     void evaluateWatch(const QString& expression, QObject* context, EvaluateHandler handler);

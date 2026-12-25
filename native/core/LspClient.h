@@ -46,6 +46,10 @@ public:
     /// 若伺服器未訂閱資料夾變更，就需要以新清單重新初始化。
     /// A server that did not register for folder changes needs a fresh initialization.
     bool setWorkspaceFolders(const QStringList& folders);
+    /// 檔案在磁碟上變了（FileEvent 陣列）。只送給登記過的伺服器；沒有這個通知，伺服器對沒開啟的檔案會一直用舊內容。
+    /// Files changed on disk (an array of FileEvent). Sent only to servers that registered; without it a server keeps
+    /// using the old content of files that are not open.
+    void reportFileChanges(const QJsonArray& events);
 
     /// 依協定關閉伺服器，逾時就強制結束 / Shut the server down by the protocol, killing it on timeout.
     void stop();
@@ -60,6 +64,16 @@ public:
     void notify(const QString& method, const QJsonValue& params);
     /// 文件目前是否由編輯器開啟（didOpen 之後、didClose 之前）/ Whether an editor has the document open (between didOpen and didClose).
     bool hasOpenDocument(const QString& path) const { return openDocuments_.contains(pathToUri(path)); }
+
+    /// 替沒有分頁的檔案暫時開啟文件，伺服器才會真的分析它。回傳文件的版本；分頁已經開著時什麼都不做並回傳 0。
+    /// 分頁在這段時間開啟同一個檔案時，暫時的文件會先關掉，所以伺服器不會看到重複的開啟。
+    /// Open a document for a while for a file without a tab, so that the server really analyses it. Returns the document's
+    /// version, or 0, doing nothing, when a tab has it open. When a tab opens the same file meanwhile, the temporary document is
+    /// closed first, so the server never sees it opened twice.
+    int lend(const QString& path, const QString& languageId, const QString& text);
+    /// 每次 lend 之後都要呼叫一次 / Call once after every lend.
+    void giveBack(const QString& path);
+    bool isLent(const QString& path) const { return lent_.contains(pathToUri(path)); }
     /// 取消請求；之後到達的回應會被忽略 / Cancel a request; a response arriving later is ignored.
     void cancelRequest(int id);
 
@@ -80,7 +94,8 @@ public:
 
 signals:
     void ready();
-    void diagnosticsPublished(const QString& path, const QJsonArray& diagnostics);
+    /// version 是結果對應的文件版本，伺服器沒說就是 -1 / version is the document version of the result; -1 when not stated.
+    void diagnosticsPublished(const QString& path, const QJsonArray& diagnostics, int version);
     void documentClosed(const QString& path);
     /// 分段回傳的結果（$/progress）/ Part of a result (`$/progress`).
     void partialResult(const QJsonValue& token, const QJsonValue& value);
@@ -99,7 +114,7 @@ private:
     void handleMessage(const QJsonObject& message);
     void handleServerRequest(const QJsonObject& message);
     void handleNotification(const QJsonObject& message);
-    void updateFolderRegistrations(const QJsonObject& params, bool add);
+    void updateRegistrations(const QJsonObject& params, bool add);
     void onInitialized(const QJsonValue& result);
     QJsonObject initializeParams() const;
 
@@ -111,7 +126,13 @@ private:
     QString rootPath_;
     QJsonArray workspaceFolders_;
     QSet<QString> folderSubscriptions_;
+    QSet<QString> fileSubscriptions_;
     QSet<QString> openDocuments_;
+    struct Lent {
+        int users = 0;
+        int version = 1;
+    };
+    QHash<QString, Lent> lent_;
     QString serverName_;
     int nextId_ = 1;
     bool ready_ = false;

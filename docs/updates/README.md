@@ -64,3 +64,27 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261224-09 | 2026-12-24 | HTTP Client 的回應處理可以把值留給後面的請求 | #tools #http |
 | U-20261224-10 | 2026-12-24 | 部署到沒有 Python 的主機：SFTP、FTP 與 FTPS | #remote #deployment |
 | U-20261225-01 | 2026-12-25 | CI 用 AddressSanitizer 跑全部 C++ 測試 | #ci #tests #stability |
+| U-20261225-02 | 2026-12-25 | 發布 v0.1.0.91 | #done #release |
+| U-20261225-03 | 2026-12-25 | 送出 winget 上架申請 | #release #winget |
+| U-20261225-04 | 2026-12-25 | JavaScript 除錯不再把 Node 的連線位址印到輸出面板 | #debugger #javascript #fix |
+| U-20261225-05 | 2026-12-25 | 定位改為 AI 寫程式時的審查、偵錯與接手工作台 | #done #direction #docs |
+| U-20261225-06 | 2026-12-25 | 外部程式改檔後，語言伺服器與檔案清單會跟上 | #done #lsp #fix #review |
+| U-20261225-07 | 2026-12-25 | 檢查點：整個專案在某一刻的內容 | #done #review #git |
+| U-20261225-08 | 2026-12-25 | 審查視窗 | #done #review #ui |
+| U-20261225-09 | 2026-12-25 | 從命令列直接審查，並重用已開著的視窗 | #done #review #startup |
+| U-20261225-10 | 2026-12-25 | MCP 只要設定一次，每個 worktree 連到自己的視窗 | #done #mcp #ai |
+| U-20261225-11 | 2026-12-25 | MCP 三級權限：讀取、執行、修改 | #done #mcp #security |
+| U-20261225-12 | 2026-12-25 | 審查意見：寫在行上，交回給代理 | #done #review #mcp #ai |
+| U-20261225-13 | 2026-12-25 | MCP 程式碼查詢：問題、使用處、定義、結構與重新命名 | #done #mcp #lsp #ai |
+| U-20261225-14 | 2026-12-25 | MCP 測試工具：開始、等待、讀取結果 | #done #mcp #tests #ai |
+| U-20261225-15 | 2026-12-25 | 共用偵錯：代理偵錯、人接手、交還 | #done #mcp #debug #ai |
+| U-20261225-16 | 2026-12-25 | 從失敗接手：在測試視窗偵錯失敗的測試 | #done #debug #tests |
+| U-20261225-17 | 2026-12-25 | 審查提示：標出值得多看一眼的修改，每則寫出原因 | #done #review #tests |
+| U-20261225-18 | 2026-12-25 | worktree 總覽：每個工作樹還有幾處沒看、最後變動時間與測試結果 | #done #review #git #perf |
+| U-20261225-19 | 2026-12-25 | 代理狀態：工作中、在等你、做完了 | #done #ai #terminal #git #ui |
+| U-20261225-20 | 2026-12-25 | 從 worktree 總覽啟動代理 | #done #ai #git #terminal #security |
+| U-20261225-21 | 2026-12-25 | 把測試、問題與偵錯狀態交給代理 | #done #ai #tests #debug #review |
+| U-20261225-22 | 2026-12-25 | 代理的進度說明 | #done #ai #mcp #git |
+| U-20261225-23 | 2026-12-25 | 和 PyCharm、VS Code 比較 | #done #docs #performance |
+| U-20261225-24 | 2026-12-25 | 對外說明改成審查工作台：指南頁、導覽影片、截圖與簡介 | #done #docs #i18n |
+| U-20261225-25 | 2026-12-25 | 修正 Linux 與 macOS 的當機、漏記的修改與不會結束的輔助程式 | #done #bug #review #mcp #terminal |

@@ -1,8 +1,9 @@
 #include "core/GitWorker.h"
 
 #include <QCoreApplication>
-#include <QProcess>
 #include <QElapsedTimer>
+#include <QProcess>
+#include <QProcessEnvironment>
 
 namespace je {
 
@@ -22,7 +23,12 @@ GitOutput runGitWorker(const GitContext& context, const QStringList& arguments, 
     }
     QProcess process;
     process.setWorkingDirectory(context.root);
-    process.setProcessEnvironment(context.environment);
+    // 在 Linux 與 macOS 上，啟動程式會改寫這份環境裡的快取而不上鎖；同一個 context 會同時用在幾條執行緒上，所以每次用自己的一份
+    // On Linux and macOS, starting a program writes to a cache inside the environment without a lock. One context is used by several
+    // threads at once, so every start gets a copy of its own.
+    QProcessEnvironment environment;
+    environment.insert(context.environment);
+    process.setProcessEnvironment(environment);
     process.start(context.executable, arguments);
     if (!input.isEmpty()) {
         process.write(input);

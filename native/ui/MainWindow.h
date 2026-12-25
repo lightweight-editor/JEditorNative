@@ -21,6 +21,8 @@
 #include <optional>
 
 class QAction;
+class QActionGroup;
+class QToolButton;
 namespace je {
 class PluginCommandManager;
 }
@@ -43,10 +45,17 @@ class EditorDecorations;
 class EditorSplitGroups;
 class PerfRunner;
 struct PerfScript;
+struct LaunchRequest;
+class ProjectInstance;
+class AgentMonitor;
+struct AgentSession;
+struct AgentRequest;
 class RecoveryController;
 class UpdateChecker;
 
 class BreakpointStore;
+class CheckpointQueue;
+class ReviewCommentStore;
 class CodeEditor;
 class DebugPanel;
 class EditorLsp;
@@ -71,6 +80,9 @@ struct MirrorOutcome;
 class DeploymentQueue;
 class DevContainerSession;
 class McpBridge;
+class CodeQueries;
+class SharedDebug;
+enum class McpAccess;
 class ShareSession;
 class MediaPlayerClient;
 class BrowserClient;
@@ -85,6 +97,7 @@ class TestsPanel;
 class CoveragePanel;
 class WelcomePage;
 class TodoPanel;
+class ReviewPanel;
 class RunPanel;
 class SearchPanel;
 class TerminalPanel;
@@ -102,6 +115,9 @@ public:
     /// Open from the command line: a folder as the project, a file inside its folder; with no
     /// argument, restore the last session.
     void startWith(const QString& target);
+    void start(const LaunchRequest& request);
+    /// 另一次啟動交過來的要求：把視窗帶到前面，再照著做 / A request handed over by another launch: come to the front and do it.
+    void answer(const LaunchRequest& request);
     /// 編輯器右鍵選單：照 PyCharm 加入程式碼動作、Go To、Refactor、執行與 Git，重用主選單的動作
     /// （MainWindowContextMenu.cpp）。
     /// The editor context menu: PyCharm's code actions, Go To, Refactor, Run and Git, reusing the main menu's
@@ -112,6 +128,14 @@ public:
     /// 依設定（或詢問）在這個視窗或新視窗開專案，像 PyCharm 開最近的專案。
     /// Open a project in this window or a new one, by the setting or by asking, as PyCharm does.
     void requestOpenProject(const QString& root);
+    /// 在同一個行程的新視窗開啟 / Opens it in a new window of the same process.
+    MainWindow* openProjectWindow(const QString& root);
+    /// 這個行程裡開著這個資料夾的視窗 / The window of this process that has the folder open.
+    static MainWindow* findProjectWindow(const QString& root);
+    /// 帶到前面，沒有就開一個 / Brings it forward, or opens one.
+    MainWindow* projectWindow(const QString& root);
+    /// 開啟這個資料夾的審查；已經開著它的視窗優先 / Opens the review of this folder, in the window that has it open if there is one.
+    void reviewProject(const QString& folder);
     CodeEditor* openFile(const QString& path);
     /// AI 代理的工具：讀取直接回答，edit_file 與 create_file 先請使用者核准 / Run an AI agent tool: reads answer at
     /// once, edit_file and create_file ask the user to approve first.
@@ -123,6 +147,8 @@ public:
     /// success and 1 when the script or the report fails.
     void runPerformanceScriptAndExit(const QString& script, const QString& report);
     void openLocation(const QString& path, const LspPosition& position);
+    /// 打開審查視窗 / Open the review window.
+    void showReview();
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -130,6 +156,18 @@ protected:
 
 private:
     void createDocks();
+    // 終端機或 AI 代理改檔後的反應（MainWindowExternalChanges.cpp）
+    // Following files that a terminal or an AI agent changes (MainWindowExternalChanges.cpp).
+    void createExternalChanges();
+    // 審查視窗（MainWindowReview.cpp）/ The review window (MainWindowReview.cpp).
+    void addReviewActions(QMenu* git);
+    ReviewPanel* reviewPanel();
+    void showRequested(const LaunchRequest& request);
+    /// 檔案在哪個倉庫路徑對應的磁碟位置 / Where a path of the repository is on disk.
+    QString reviewedPath(const QString& path) const;
+    /// 審查提示的來源：語言伺服器與覆蓋率 / Where the review hints come from: the language servers and coverage.
+    void findReviewProblems(const QString& path, const QString& text, const std::function<void(const QList<Diagnostic>&, bool)>& ready);
+    QList<CoverageMark> reviewCoverage(const QString& path, bool* outdated) const;
     void createMenus();
     /// 把長選單的相關項目收進子選單（MainWindowMenuLayout.cpp）/ Gathers related items of long menus into submenus.
     void organizeMenus();
@@ -258,9 +296,12 @@ private:
     /// 遠端專案的設定在它的主機上執行；效能分析只在這台電腦上跑 / A remote project's configurations run on its host;
     /// profiling runs on this computer only.
     enum class RunPlace { Project, ThisComputer };
-    void prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready, RunPlace place = RunPlace::Project);
-    void prepareTarget(const RunConfig& target, const std::optional<RemoteHost>& host, std::function<void(RunCommand)> done);
-    void debugPrepared(const RunConfig& config, const RunCommand& command);
+    /// 有 failed 時（AI 用戶端開始的）把原因交給它，也不跳出對話框 / With failed, for what an AI client starts, it receives the
+    /// reason and no dialog opens.
+    void prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready, RunPlace place = RunPlace::Project,
+                        const std::function<void(const QString&)>& failed = {});
+    void prepareTarget(const RunConfig& target, const std::optional<RemoteHost>& host, bool mayAsk, std::function<void(RunCommand)> done);
+    DebugLaunch debugLaunch(const RunConfig& config, const RunCommand& command) const;
     void checkCoverage(const RunConfig& config, const RunCommand& command, quint64 request);
     void runSelected();
     void debugSelected();
@@ -351,9 +392,21 @@ private:
     QTabWidget* bottomTabs_ = nullptr;
     LspManager* lsp_ = nullptr;
     FileIndex* fileIndex_ = nullptr;
+    CheckpointQueue* checkpoints_ = nullptr;
+    ReviewCommentStore* comments_ = nullptr;
+    ReviewPanel* review_ = nullptr;
+    ProjectInstance* instance_ = nullptr;
     DeploymentQueue* deployment_ = nullptr;
     DevContainerSession* devContainer_ = nullptr;
     McpBridge* mcp_ = nullptr;
+    CodeQueries* queries_ = nullptr;
+    QAction* mcpHttpAction_ = nullptr;
+    QActionGroup* mcpAccessActions_ = nullptr;
+    QToolButton* mcpStatus_ = nullptr;
+    AgentMonitor* agents_ = nullptr;
+    QToolButton* agentStatus_ = nullptr;
+    /// 做完而且看過的代理，狀態列不再顯示 / Agents that are done and were looked at, which the status bar leaves out.
+    QSet<QString> seenAgents_;
     QPointer<ShareSession> share_;
     MediaPlayerClient* media_ = nullptr;
     BrowserClient* browser_ = nullptr;
@@ -389,7 +442,11 @@ private:
     void addJavaScriptDebugActions(QMenu* runMenu);
     QString projectInterpreter() const;
     void debugCurrentFile();
-    void startDebugging(DebugLaunch launch);
+    /// byClient：AI 用戶端開始的，不把偵錯視窗帶到前面 / byClient: started by an AI client, so the Debug window stays where it is.
+    void startDebugging(DebugLaunch launch, bool byClient = false);
+    /// 使用者親手操作時，先從 AI 用戶端拿回控制權 / The session for something the user does by hand, taken back from an AI client first.
+    DebugSession* debugByHand();
+    void updateDebugControl();
     void onDebugFinished(bool failedToStart);
     void showExecutionLine(const QString& path, int line);
     void updateDebugState();
@@ -397,6 +454,9 @@ private:
     void saveBreakpoints();
     BreakpointStore* breakpoints_ = nullptr;
     DebugSession* debugSession_ = nullptr;
+    SharedDebug* sharedDebug_ = nullptr;
+    QToolButton* takeOverButton_ = nullptr;
+    bool clientDebugs_ = false;
     DebugPanel* debugPanel_ = nullptr;
     DebugLaunch lastDebugLaunch_;
     QList<QAction*> pausedActions_;
@@ -427,6 +487,36 @@ private:
     // The test runner, the gutter menu and the debugger extras (MainWindowTests.cpp).
     void createTestsPanel();
     void runTests(const QString& path);
+    /// 從測試視窗偵錯一個測試，停在它失敗的那一行 / Debug one test from the Tests window and stop where it fails.
+    void debugTest(const RunCommand& command);
+    /// 記下測試結果，工作樹總覽與別的視窗才看得到 / Records the result for the worktree overview and other windows.
+    void recordTests(int session);
+
+    // AI 代理的狀態（MainWindowAgents.cpp）/ The AI agents' state (MainWindowAgents.cpp).
+    void createAgentMonitor();
+    void updateAgentStatus();
+    void showAgents();
+    /// 做完的看修改，其餘到它的終端機 / The changes of one that is done, otherwise its terminal.
+    void showAgent(const AgentSession& agent);
+    void markAgentsSeen();
+    void announceAgent(const AgentSession& agent);
+    /// 視窗關閉時，它的終端機與裡面的代理也結束 / The window's terminals end with it, and so do the agents in them.
+    void forgetOwnAgents();
+    void addAgentHookActions(QMenu* menu);
+    /// 先跑準備指令，再啟動代理 / Runs the setup, then starts the agent.
+    void startAgent(const AgentRequest& request);
+    void runAgentSetup(const AgentRequest& request, qsizetype step);
+    void launchAgent(const AgentRequest& request);
+    void updateTerminalContext();
+    /// 放進代理的輸入欄，由使用者按 Enter；有好幾個代理時先問要給誰
+    /// Puts text in an agent's input for the user to submit, and asks which agent when there are several.
+    void sendToAgent(const QString& text);
+    void offerToAgent(const QString& text, TerminalWidget* terminal, const AgentSession* agent);
+    void sendDebugStateToAgent();
+    /// 代理用 MCP 寫下的一行進度 / The line about its progress that an agent wrote through MCP.
+    void recordAgentProgress(const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
+    /// target 是檔案、資料夾或節點 id / target is a file, a folder or a node id.
+    static RunConfig testConfig(const QString& target);
     void runPytest(const QString& title, const RunCommand& command);
     void addTestActions(QMenu* runMenu);
     void addDebugExtras(QMenu* runMenu);
@@ -484,6 +574,12 @@ private:
     void saveAndUpload(const RemoteHost& host, const std::function<void(bool)>& then);
     void uploadThen(const RemoteHost& host, const DeploymentPlan& plan, const std::function<void(bool)>& then);
     void addMcpActions(QMenu* tools);
+    void addMcpAccessActions(QMenu* menu);
+    McpBridge* mcpBridge();
+    McpAccess mcpAccess() const;
+    void setMcpAccess(McpAccess access);
+    void updateMcpStatus();
+    void serveMcpOverHttp(bool enabled);
     void addShareActions(QMenu* tools);
     void addRemoteDevelopmentActions(QMenu* tools);
     // Dev Container（MainWindowDevContainer.cpp）/ Dev Containers.
@@ -521,6 +617,29 @@ private:
     void watchShareSession(ShareSession* session);
     QString mcpProjectPath(const QString& input) const;
     void answerMcpTool(const QString& name, const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
+    void answerReviewComments(std::function<void(const QJsonObject&)> reply);
+    void resolveReviewComment(const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
+    using McpReply = std::function<void(const QJsonObject&)>;
+    CodeQueries* codeQueries();
+    /// 不是程式碼工具時回傳 false / False when it is not one of the code tools.
+    bool answerMcpCode(const QString& name, const QJsonObject& arguments, const McpReply& reply);
+    bool answerMcpDebug(const QString& name, const QJsonObject& arguments, const McpReply& reply);
+    void startMcpDebugging(const QJsonObject& arguments, const McpReply& reply);
+    void controlMcpDebugging(const QJsonObject& arguments, const McpReply& reply);
+    void evaluateForMcp(const QJsonObject& arguments, const McpReply& reply);
+    void changeMcpBreakpoint(const QJsonObject& arguments, bool remove, const McpReply& reply);
+    void replyDebugState(int frame, const McpReply& reply);
+    bool answerMcpTests(const QString& name, const QJsonObject& arguments, const McpReply& reply);
+    void startMcpTests(const QJsonObject& arguments, const McpReply& reply);
+    /// 編輯器裡還沒存檔的檔案；AI 用戶端開始的執行不替使用者存檔，只提醒 / Files not saved in the editor. A run an AI client starts
+    /// does not save them for the user; it only says so.
+    QString unsavedNote() const;
+    void answerProblems(const QStringList& paths, const QString& note, const McpReply& reply);
+    void answerChangedProblems(bool sinceReview, const McpReply& reply);
+    void answerPlaces(const QString& path, const QJsonObject& arguments, bool references, const McpReply& reply);
+    void answerSymbols(const QString& path, const McpReply& reply);
+    void answerRename(const QString& path, const QJsonObject& arguments, bool apply, const McpReply& reply);
+    void applyMcpRename(const WorkspaceEdits& edits, const McpReply& reply);
     void answerMcpQuery(const QString& name, const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
     void toggleTemporaryBreakpoint();
     void smartStepInto();

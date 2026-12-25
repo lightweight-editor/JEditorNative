@@ -176,9 +176,10 @@ QByteArray terminalPasteBytes(const QString& text, bool bracketed) {
     normalised.replace(u'\n', u'\r');
     QByteArray bytes = normalised.toUtf8();
     if (bracketed) {
-        // 貼上的內容裡若有結束標記就拿掉，免得提早結束貼上模式
-        // A stray end marker inside the text is removed so it cannot end paste mode early.
+        // 拿掉所有的 ESC，內容才拼不出結束標記、提早結束貼上模式
+        // Every ESC is removed, so the text cannot form an end marker and leave paste mode early.
         bytes.replace("\x1b[201~", "");
+        bytes.replace('\x1b', "");
         bytes = "\x1b[200~" + bytes + "\x1b[201~";
     }
     return bytes;

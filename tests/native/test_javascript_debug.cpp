@@ -466,6 +466,27 @@ private slots:
         QVERIFY2(output.contains("summary 6"), qPrintable(output));
     }
 
+    // Node 只偶爾在結束時多印一次連線位址，所以由程式自己印出同樣的幾行 / Node prints the address again only now and then
+    // as it ends, so the program prints the same lines itself.
+    void nodeDebuggerMessagesStayOutOfTheOutput() {
+        if (!nodeAvailable_) {
+            QSKIP("No Node.js WebSocket");
+        }
+        const auto path = project_.filePath("messages.cjs");
+        QVERIFY(saveScript(path, "console.error('Debugger ending on ws://127.0.0.1:9229/0f2c936f-b1cd-4ac9-aab3-f63b0f33d55e');\n"
+                                 "console.error('For help, see: https://nodejs.org/en/docs/inspector');\n"
+                                 "console.error('own error, see ws://example.invalid');\n"));
+        je::BreakpointStore breakpoints;
+        je::DebugSession session(&breakpoints);
+        QSignalSpy finished(&session, &je::DebugSession::finished);
+        QString output;
+        connect(&session, &je::DebugSession::output, this, [&](const QString& text) { output += text; });
+        QVERIFY(session.start(nodeLaunch(path)));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.size(), 1, kTimeoutMs);
+        QVERIFY2(output.contains("own error, see ws://example.invalid"), qPrintable(output));
+        QVERIFY2(!output.contains("127.0.0.1") && !output.contains("For help, see"), qPrintable(output));
+    }
+
     void jumpToJavaScriptClassOpensItsConstructor() {
         if (!nodeAvailable_) {
             QSKIP("No Node.js WebSocket");

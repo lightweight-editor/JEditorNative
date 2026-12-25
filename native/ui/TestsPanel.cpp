@@ -17,12 +17,14 @@
 #include <QSet>
 #include <QStackedWidget>
 #include <QTabWidget>
+#include <QTextBlock>
 #include <QTimer>
 #include <QtConcurrentRun>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QSplitter>
 #include <QTemporaryDir>
@@ -31,6 +33,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <iterator>
 
 namespace je {
 
@@ -50,6 +53,15 @@ constexpr int kPageSize = 4096;
 constexpr int kBatchSize = 128;
 constexpr int kFilterDelayMs = 120;
 constexpr char kResultFile[] = "results.xml";
+constexpr int kOutputTailLines = 60;
+constexpr int kMaxAnnounced = 20;
+// 一次交給代理的上限，再多代理也是一個一個修 / The most that goes to an agent at once, as it fixes them one by one anyway.
+constexpr int kMaxSentFailures = 20;
+
+int nextSession() {
+    static int last = 0;
+    return ++last;
+}
 
 QString outcomeMark(TestCaseResult::Outcome outcome) {
     switch (outcome) {
@@ -97,6 +109,8 @@ TestConsole::TestConsole(QWidget* parent, BeforeRemoteRun beforeRemote)
       runAllButton_(toolButton(this, IconId::Rerun, tr("Run All"), tr("Run every test of the last run again"), IconTone::Success)),
       rerunFailedButton_(toolButton(this, IconId::Refresh, tr("Rerun Failed"), tr("Run only the tests that failed"), IconTone::Error)),
       runSelectedButton_(toolButton(this, IconId::Run, tr("Run Selected"), tr("Run the selected tests"), IconTone::Success)),
+      debugButton_(toolButton(this, IconId::Debug, tr("Debug Test"), tr("Debug the selected test and stop where it fails"), IconTone::Success)),
+      sendButton_(toolButton(this, IconId::Terminal, tr("Send to Agent"), tr("Put the failed tests in an agent's terminal"))),
       stopButton_(toolButton(this, IconId::Stop, tr("Stop"), tr("Stop the test run"), IconTone::Error)),
       filter_(new QLineEdit(this)),
       showPassed_(new QCheckBox(tr("Show passed"), this)),
@@ -112,6 +126,8 @@ TestConsole::TestConsole(QWidget* parent, BeforeRemoteRun beforeRemote)
       filterTimer_(new QTimer(this)),
       beforeRemote_(std::move(beforeRemote)) {
     rerunFailedButton_->setObjectName(QStringLiteral("rerunFailed"));
+    debugButton_->setObjectName(QStringLiteral("debugTest"));
+    sendButton_->setObjectName(QStringLiteral("sendFailures"));
     tree_->setUniformRowHeights(true);
     tree_->setHeaderLabels({tr("Test"), tr("Time")});
     tree_->header()->resizeSection(kNameColumn, scaled(kNameColumnWidth));
@@ -130,6 +146,8 @@ TestConsole::TestConsole(QWidget* parent, BeforeRemoteRun beforeRemote)
     layout->addWidget(createToolbar());
     layout->addWidget(splitter, 1);
     connect(tree_, &QTreeWidget::itemSelectionChanged, this, &TestConsole::showDetails);
+    tree_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tree_, &QTreeWidget::customContextMenuRequested, this, &TestConsole::showMenu);
     EmptyHint::over(tree_, tr("Run tests to see the results here"));
     connect(tree_, &QTreeWidget::itemDoubleClicked, this, &TestConsole::activate);
     connect(&ThemeManager::instance(), &ThemeManager::editorFontChanged, this, [this] { details_->setFont(editorFont()); });
@@ -149,7 +167,7 @@ QWidget* TestConsole::createToolbar() {
     auto* layout = new QHBoxLayout(bar);
     layout->setContentsMargins(toolBarMargins());
     layout->setSpacing(toolBarSpacing());
-    for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_, stopButton_}) {
+    for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_, debugButton_, sendButton_, stopButton_}) {
         layout->addWidget(button);
         button->setEnabled(false);
     }
@@ -172,6 +190,8 @@ QWidget* TestConsole::createToolbar() {
     connect(runAllButton_, &QToolButton::clicked, this, &TestConsole::rerun);
     connect(rerunFailedButton_, &QToolButton::clicked, this, &TestConsole::rerunFailed);
     connect(runSelectedButton_, &QToolButton::clicked, this, &TestConsole::runSelected);
+    connect(debugButton_, &QToolButton::clicked, this, &TestConsole::debugSelected);
+    connect(sendButton_, &QToolButton::clicked, this, [this] { sendFailures(false); });
     connect(stopButton_, &QToolButton::clicked, this, &TestConsole::stop);
     connect(filter_, &QLineEdit::textChanged, filterTimer_, qOverload<>(&QTimer::start));
     connect(filterTimer_, &QTimer::timeout, this, &TestConsole::applyFilter);
@@ -183,17 +203,32 @@ bool TestConsole::isRunning() const {
     return phase_ != Phase::Idle;
 }
 
-void TestConsole::run(const RunCommand& command) {
+void TestConsole::run(const RunCommand& command, int session) {
     if (!isRunning()) {
         command_ = command;
-        start();
+        start({}, session);
     }
 }
 
-void TestConsole::start(QStringList targets) {
+TestSession TestConsole::session() const {
+    TestSession session{session_, windowTitle(), isRunning() ? TestSession::State::Running : TestSession::State::Finished, summary_->text(), results_, {}, began_, !stopped_ && !isRunning() && !results_.isEmpty()};
+    if (results_.isEmpty()) {
+        QStringList lines;
+        for (QTextBlock block = output_->document()->lastBlock(); block.isValid() && lines.size() < kOutputTailLines; block = block.previous()) {
+            lines.prepend(block.text());
+        }
+        session.output = lines.join(u'\n').trimmed();
+    }
+    return session;
+}
+
+void TestConsole::start(QStringList targets, int session) {
     if (isRunning() || command_.program.isEmpty()) {
         return;
     }
+    session_ = session > 0 ? session : nextSession();
+    stopped_ = false;
+    began_ = QDateTime::currentDateTimeUtc();
     if (cancelFilter_) {
         cancelFilter_->store(true);
     }
@@ -240,7 +275,7 @@ void TestConsole::start(QStringList targets) {
     details_->clear();
     stack_->setCurrentWidget(output_);
     summary_->setText(tr("Running…"));
-    for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_}) {
+    for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_, sendButton_}) {
         button->setEnabled(false);
     }
     stopButton_->setEnabled(true);
@@ -261,6 +296,7 @@ void TestConsole::launch(const TestInvocation& invocation) {
 
 void TestConsole::stop() {
     if (process_) {
+        stopped_ = true;
         process_->stop();
     } else if (isRunning()) {
         if (cancel_) {
@@ -304,6 +340,54 @@ void TestConsole::runSelected() {
     }
 }
 
+const TestCaseResult* TestConsole::selectedTest() const {
+    const QList<QTreeWidgetItem*> selected = tree_->selectedItems();
+    const QVariant index = selected.size() == 1 ? selected.first()->data(kTimeColumn, kResultRole) : QVariant();
+    return index.isValid() ? &results_.at(index.toInt()) : nullptr;
+}
+
+void TestConsole::debugSelected() {
+    const TestCaseResult* test = selectedTest();
+    if (test == nullptr) {
+        return;
+    }
+    // 節點 id 相對於啟動資料夾；用絕對路徑，不受執行器的根目錄影響 / The node id is relative to the launch folder. An absolute path does not
+    // depend on the runner's root.
+    RunCommand command = command_;
+    command.arguments = singleTestArguments(command.arguments, absolutePath(test->file) + test->nodeId.mid(test->nodeId.indexOf(QStringLiteral("::"))));
+    emit debugRequested(command);
+}
+
+void TestConsole::sendFailures(bool selectedOnly) {
+    const QStringList ids = selectedOnly ? selectedNodeIds() : QStringList();
+    QList<TestCaseResult> chosen;
+    for (const TestCaseResult& result : results_) {
+        // 選了檔案或類別時含底下的全部 / A selected file or class stands for everything under it.
+        const bool selected = std::any_of(ids.cbegin(), ids.cend(), [&result](const QString& id) {
+            return result.nodeId == id || result.nodeId.startsWith(id + QStringLiteral("::")) || result.nodeId.startsWith(id + u'[');
+        });
+        if (!selectedOnly || selected) {
+            chosen.append(result);
+        }
+    }
+    if (const QString text = failuresText(chosen, kMaxSentFailures); !text.isEmpty()) {
+        emit sendRequested(QStringLiteral("These tests fail:\n\n") + text + u'\n');
+    }
+}
+
+void TestConsole::showMenu(const QPoint& position) {
+    if (tree_->selectedItems().isEmpty()) {
+        return;
+    }
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addAction(icon(IconId::Run, IconTone::Success), tr("Run Selected"), this, &TestConsole::runSelected)->setEnabled(!isRunning());
+    menu->addAction(icon(IconId::Debug, IconTone::Success), tr("Debug This Test"), this, &TestConsole::debugSelected)->setEnabled(selectedTest() != nullptr);
+    menu->addAction(icon(IconId::Terminal), tr("Send to Agent"), this, [this] { sendFailures(true); })->setEnabled(!failed_.isEmpty());
+    menu->addAction(tr("Go to Source"), this, [this] { activate(tree_->selectedItems().value(0)); });
+    menu->popup(tree_->viewport()->mapToGlobal(position));
+}
+
 QStringList TestConsole::selectedNodeIds() const {
     // 選了檔案或類別時跑它底下的全部 / Selecting a file or class runs everything under it.
     QStringList ids;
@@ -344,7 +428,7 @@ void TestConsole::onFinished(int exitCode, bool crashed, const QString& launchEr
         } else if (report.state == TestReport::State::Invalid) {
             finish(tr("Incomplete or invalid test report"));
         } else if (report.cases.isEmpty()) {
-            finish(tr("No test results (exit code %1)").arg(exitCode));
+            finish(stopped_ ? tr("Stopped") : tr("No test results (exit code %1)").arg(exitCode));
         } else {
             phase_ = Phase::Displaying;
             results_ = report.cases;
@@ -373,6 +457,7 @@ void TestConsole::finish(const QString& text) {
     summary_->setText(text);
     runAllButton_->setEnabled(true);
     rerunFailedButton_->setEnabled(!failed_.isEmpty());
+    sendButton_->setEnabled(!failed_.isEmpty());
     runSelectedButton_->setEnabled(!results_.isEmpty());
     stopButton_->setEnabled(false);
     emit ended(totals_.passed, totals_.failed + totals_.errors, text);
@@ -468,6 +553,7 @@ void TestConsole::populateBatch() {
 }
 
 void TestConsole::showDetails() {
+    debugButton_->setEnabled(selectedTest() != nullptr);
     const QList<QTreeWidgetItem*> selected = tree_->selectedItems();
     const QVariant index = selected.isEmpty() ? QVariant() : selected.first()->data(kTimeColumn, kResultRole);
     if (!index.isValid()) {
@@ -539,9 +625,12 @@ TestConsole* TestsPanel::addConsole(const QString& title) {
     });
     tabs_->addTab(console, title);
     connect(console, &TestConsole::locationActivated, this, &TestsPanel::locationActivated);
+    connect(console, &TestConsole::debugRequested, this, &TestsPanel::debugRequested);
+    connect(console, &TestConsole::sendRequested, this, &TestsPanel::sendRequested);
     connect(console, &TestConsole::runningChanged, this, [this] { emit runningChanged(isRunning()); });
     connect(console, &TestConsole::ended, this, [this, console](int passed, int failed, const QString& summary) {
         emit sessionEnded(console->windowTitle(), passed, failed, summary);
+        emit sessionSettled(console->session().id);
     });
     return console;
 }
@@ -550,7 +639,40 @@ void TestsPanel::setBeforeRemoteRun(BeforeRemoteRun beforeRemote) {
     beforeRemote_ = std::move(beforeRemote);
 }
 
-void TestsPanel::run(const QString& title, const RunCommand& command) {
+int TestsPanel::announce(const QString& title) {
+    const int id = nextSession();
+    announced_.insert(id, {id, title, TestSession::State::Preparing, {}, {}, {}, {}, false});
+    while (announced_.size() > kMaxAnnounced) {
+        announced_.erase(announced_.begin());
+    }
+    return id;
+}
+
+void TestsPanel::abandon(int session, const QString& reason) {
+    const auto it = announced_.find(session);
+    if (it != announced_.end() && it->state == TestSession::State::Preparing) {
+        it->state = TestSession::State::Finished;
+        it->summary = reason;
+        emit sessionSettled(session);
+    }
+}
+
+std::optional<TestSession> TestsPanel::session(int id) const {
+    std::optional<TestSession> found;
+    if (!announced_.isEmpty()) {
+        const auto it = id > 0 ? announced_.constFind(id) : std::prev(announced_.cend());
+        found = it != announced_.cend() ? std::optional(*it) : std::nullopt;
+    }
+    for (int i = 0; i < tabs_->count(); ++i) {
+        const TestSession session = static_cast<TestConsole*>(tabs_->widget(i))->session();
+        if (session.id > 0 && (session.id == id || (id == 0 && (!found || session.id > found->id)))) {
+            found = session;
+        }
+    }
+    return found;
+}
+
+void TestsPanel::run(const QString& title, const RunCommand& command, int session) {
     const QString name = title.isEmpty() ? command.program : title;
     TestConsole* console = nullptr;
     for (int i = 0; i < tabs_->count(); ++i) {
@@ -565,7 +687,12 @@ void TestsPanel::run(const QString& title, const RunCommand& command) {
     }
     tabs_->setCurrentWidget(console);
     console->setWindowTitle(name);
-    console->run(command);
+    if (session > 0 && console->isRunning()) {
+        abandon(session, tr("The same tests are already running"));
+        return;
+    }
+    announced_.remove(session);
+    console->run(command, session);
 }
 
 QStringList TestsPanel::runningTitles() const {

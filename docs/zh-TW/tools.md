@@ -1,7 +1,7 @@
 ---
 title: 工具
 parent: 繁體中文
-nav_order: 10
+nav_order: 11
 ---
 
 # 工具
@@ -170,5 +170,6 @@ Authorization: Bearer {{token}}
 | `%action <名稱>` | 用選單文字執行指令 |
 | `%wait <毫秒>` | 等待 |
 | `%waitForBackground [毫秒]` | 等到背景工作完成 |
+| `%waitForReview [毫秒]` | 等到[審查](review.md)視窗顯示第一個差異 |
 
 結果會列出每一步的時間，以及之後的編輯器記憶體。

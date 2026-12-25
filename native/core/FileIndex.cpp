@@ -6,10 +6,13 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QFileInfo>
+#include <QHash>
 #include <QSet>
 #include <QThreadPool>
+#include <QTimeZone>
 #include <QtConcurrent/QtConcurrentRun>
 
+#include <algorithm>
 #include <utility>
 
 namespace je {
@@ -29,6 +32,25 @@ constexpr qsizetype kProgressInterval = 64;
 
 bool isCancelled(const std::atomic_bool* cancel) {
     return cancel && cancel->load();
+}
+
+quint64 stampOf(const QFileInfo& file) {
+    return qHashMulti(0, file.lastModified(QTimeZone::UTC).toMSecsSinceEpoch(), file.size());
+}
+
+// 清單要排序，標記得跟著一起換位置 / The list gets sorted, and the stamps have to move along.
+void sortWithStamps(ProjectFiles& files) {
+    QList<std::pair<QString, quint64>> entries;
+    entries.reserve(files.all.size());
+    for (qsizetype i = 0; i < files.all.size(); ++i) {
+        entries.append({std::move(files.all[i]), files.stamps[i]});
+    }
+    std::sort(entries.begin(), entries.end(),
+              [](const auto& left, const auto& right) { return left.first.compare(right.first, Qt::CaseInsensitive) < 0; });
+    for (qsizetype i = 0; i < entries.size(); ++i) {
+        files.all[i] = std::move(entries[i].first);
+        files.stamps[i] = entries[i].second;
+    }
 }
 
 void appendFile(ProjectFiles& files, const QString& path, FolderRole role) {
@@ -95,6 +117,7 @@ ProjectFiles scanFiles(const ProjectLayout& layout, int limit, const std::atomic
                 continue;
             }
             appendFile(result, rootDir.relativeFilePath(path), folder.role);
+            result.stamps.append(stampOf(entry));
             if (progress && result.all.size() % kProgressInterval == 0) {
                 progress->setProgressValue(static_cast<int>(result.all.size()));
             }
@@ -103,7 +126,8 @@ ProjectFiles scanFiles(const ProjectLayout& layout, int limit, const std::atomic
     if (progress) {
         progress->setProgressValue(static_cast<int>(result.all.size()));
     }
-    for (auto* list : {&result.all, &result.sources, &result.tests}) {
+    sortWithStamps(result);
+    for (auto* list : {&result.sources, &result.tests}) {
         if (isCancelled(cancel)) {
             return {};
         }
@@ -113,6 +137,31 @@ ProjectFiles scanFiles(const ProjectLayout& layout, int limit, const std::atomic
 }
 
 }  // namespace
+
+ProjectChanges compareProjectFiles(const ProjectFiles& before, const ProjectFiles& after) {
+    ProjectChanges changes;
+    QHash<QStringView, quint64> known;
+    known.reserve(before.all.size());
+    for (qsizetype i = 0; i < before.all.size(); ++i) {
+        known.insert(before.all[i], before.stamps.value(i));
+    }
+    for (qsizetype i = 0; i < after.all.size(); ++i) {
+        const auto found = known.constFind(after.all[i]);
+        if (found == known.cend()) {
+            changes.created.append(after.all[i]);
+            continue;
+        }
+        if (*found != after.stamps.value(i)) {
+            changes.changed.append(after.all[i]);
+        }
+        known.erase(found);
+    }
+    for (auto left = known.keyBegin(); left != known.keyEnd(); ++left) {
+        changes.deleted.append(left->toString());
+    }
+    changes.deleted.sort(Qt::CaseInsensitive);
+    return changes;
+}
 
 QStringList scanProjectFiles(const QString& root, int limit, const std::atomic_bool* cancel, const QStringList& excluded) {
     return scanProjectFiles(ProjectLayout(root, excluded), limit, cancel);
@@ -147,6 +196,64 @@ void FileIndex::cancelRunning() {
         watcher_->deleteLater();
         watcher_ = nullptr;
     }
+    if (detector_ != nullptr) {
+        detector_->disconnect(this);
+        detector_->deleteLater();
+        detector_ = nullptr;
+        // 沒比完的改等下一次 / Those waiting for it wait for the next one instead.
+        queued_ = std::exchange(waiting_, {}) + queued_;
+    }
+}
+
+void FileIndex::release(QList<Waiter> waiters) {
+    for (const Waiter& waiter : std::as_const(waiters)) {
+        if (waiter.done && (!waiter.hasContext || waiter.context)) {
+            waiter.done();
+        }
+    }
+}
+
+void FileIndex::detectChanges(QObject* context, std::function<void()> done) {
+    queued_.append({context, context != nullptr, std::move(done)});
+    if (layout_.root().isEmpty()) {
+        release(std::exchange(queued_, {}));
+    } else if (ready_ && detector_ == nullptr) {
+        startDetection();
+    }
+}
+
+void FileIndex::startDetection() {
+    waiting_ = std::exchange(queued_, {});
+    cancel_ = std::make_shared<std::atomic_bool>(false);
+    detector_ = new QFutureWatcher<Detection>(this);
+    connect(detector_, &QFutureWatcherBase::finished, this, &FileIndex::finishDetection);
+    detector_->setFuture(QtConcurrent::run([layout = layout_, before = files_, cancel = cancel_] {
+        Detection result{scanFiles(layout, kFileLimit, cancel.get(), nullptr), {}};
+        if (!cancel->load()) {
+            result.changes = compareProjectFiles(before, result.files);
+        }
+        return result;
+    }));
+}
+
+void FileIndex::finishDetection() {
+    auto* finished = std::exchange(detector_, nullptr);
+    finished->deleteLater();
+    Detection result = finished->future().takeResult();
+    const auto waiting = std::exchange(waiting_, {});
+    const QPointer<FileIndex> self(this);
+    if (!result.changes.isEmpty()) {
+        QThreadPool::globalInstance()->start([old = std::exchange(files_, std::move(result.files))]() mutable { old = {}; });
+        const bool moved = !result.changes.created.isEmpty() || !result.changes.deleted.isEmpty();
+        emit externalChanges(result.changes);
+        if (self && moved && ready_) {
+            emit ready();
+        }
+    }
+    release(waiting);
+    if (self && !queued_.isEmpty() && ready_ && detector_ == nullptr) {
+        startDetection();
+    }
 }
 
 void FileIndex::rebuild(const QString& root, const QStringList& excluded) {
@@ -172,7 +279,11 @@ void FileIndex::setLayout(const ProjectLayout& layout) {
     if (changedProject) {
         emit projectChanged();
     }
-    if (layout_.root().isEmpty() || generation != generation_) {
+    if (layout_.root().isEmpty()) {
+        release(std::exchange(queued_, {}));
+        return;
+    }
+    if (generation != generation_) {
         return;
     }
     cancel_ = std::make_shared<std::atomic_bool>(false);
@@ -192,6 +303,9 @@ void FileIndex::setLayout(const ProjectLayout& layout) {
         job->deleteLater();
         watcher_ = nullptr;
         emit ready();
+        if (!queued_.isEmpty() && ready_ && detector_ == nullptr) {
+            startDetection();
+        }
     });
     watcher_->setFuture(QtConcurrent::run([layout = layout_, cancel = cancel_](QPromise<ProjectFiles>& promise) {
         promise.setProgressRange(0, kFileLimit);

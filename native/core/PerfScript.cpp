@@ -23,7 +23,7 @@ std::optional<int> number(const QString& text, int low, int high) {
 QString parseLine(const QString& command, const QString& argument, PerfStep& step) {
     using Kind = PerfStep::Kind;
     static const QHash<QString, Kind> kinds{{"openFile", Kind::OpenFile}, {"goto", Kind::Goto}, {"type", Kind::Type}, {"action", Kind::Action},
-                                            {"wait", Kind::Wait}, {"waitForBackground", Kind::WaitForBackground}};
+                                            {"wait", Kind::Wait}, {"waitForBackground", Kind::WaitForBackground}, {"waitForReview", Kind::WaitForReview}};
     const auto kind = kinds.constFind(command);
     if (kind == kinds.cend()) {
         return QStringLiteral("unknown command %%1").arg(command);
@@ -51,10 +51,11 @@ QString parseLine(const QString& command, const QString& argument, PerfStep& ste
         step.text = step.kind == Kind::Type ? QString(argument).replace(QStringLiteral("\\n"), QStringLiteral("\n")) : argument;
         return argument.isEmpty() ? QStringLiteral("%%1 needs text").arg(command) : QString();
     case Kind::Wait:
-    case Kind::WaitForBackground: {
+    case Kind::WaitForBackground:
+    case Kind::WaitForReview: {
         const auto ms = number(words.value(0, QString::number(kDefaultBackgroundMs)), 0, kMaxWaitMs);
         step.first = ms.value_or(0);
-        return ms && (step.kind == Kind::WaitForBackground || !words.isEmpty()) ? QString()
+        return ms && (step.kind != Kind::Wait || !words.isEmpty()) ? QString()
                                                                                : QStringLiteral("%%1 needs milliseconds up to 600000").arg(command);
     }
     }
@@ -97,6 +98,7 @@ QString describePerfStep(const PerfStep& step) {
     case Kind::Action: return QStringLiteral("%action %1").arg(step.text);
     case Kind::Wait: return QStringLiteral("%wait %1").arg(step.first);
     case Kind::WaitForBackground: return QStringLiteral("%waitForBackground %1").arg(step.first);
+    case Kind::WaitForReview: return QStringLiteral("%waitForReview %1").arg(step.first);
     }
     return {};
 }

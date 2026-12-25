@@ -4,6 +4,7 @@
 #include "core/EnvironmentOverrides.h"
 #include "core/Interpreter.h"
 #include "core/JsonTranslator.h"
+#include "core/LaunchRequest.h"
 #include "core/Settings.h"
 #include "ui/InputMethodCaret.h"
 #include "ui/PluginJobs.h"
@@ -11,11 +12,13 @@
 #include "ui/RecoveryController.h"
 #include "ui/SettingsDialog.h"
 #include "ui/Theme.h"
+#include "ui/TrayIcon.h"
 #include "ui/WindowChrome.h"
 
 #include <QAction>
 #include <QMenu>
 #include <QApplication>
+#include <QDir>
 #include <QFile>
 #include <QIcon>
 #include <QJsonArray>
@@ -152,10 +155,23 @@ void releaseQtEnvironment(EnvironmentOverrides& overrides) {
     overrides.restore();
 }
 
-void showWindow(MainWindow& window) {
-    const QStringList arguments = QApplication::arguments();
-    window.startWith(arguments.size() > 1 ? arguments.at(1) : QString());
-    window.show();
+/// 專案已經開在別的視窗時交給它；無人值守的執行一律自己開 / Hand over to the window that has the project open already. An
+/// unattended run always opens its own.
+bool isTakenByOpenWindow(const LaunchRequest& request) {
+    if (qEnvironmentVariableIsSet("JEDITOR_PERF_SCRIPT") || qEnvironmentVariableIntValue("JEDITOR_EXIT_AFTER_MS") > 0) {
+        return false;
+    }
+    return ProjectInstance::handOver(QDir(configDirectory()).filePath(QStringLiteral("instances")), request);
+}
+
+void showWindow(MainWindow& window, const LaunchRequest& request) {
+    window.start(request);
+    // 沒有系統匣時縮到最小，使用者仍看得到有一個視窗 / Without a tray it starts minimized, so the user can still see that it is there.
+    if (!request.background) {
+        window.show();
+    } else if (!TrayIcon::startHidden(&window)) {
+        window.showMinimized();
+    }
     if (const QString dumpPath = qEnvironmentVariable("JEDITOR_DUMP_ACTIONS"); !dumpPath.isEmpty()) {
         dumpActions(window, dumpPath);
     }
@@ -211,17 +227,21 @@ int runApplication(int& argc, char** argv) {
     // Wayland 依桌面檔名把視窗對應到工作列圖示 / Wayland matches the window to its launcher icon by the desktop file name.
     QApplication::setDesktopFileName(QStringLiteral("jeditor-native"));
 #endif
+    const LaunchRequest request = parseLaunchArguments(QApplication::arguments().mid(1), QDir::currentPath());
+    if (isTakenByOpenWindow(request)) {
+        return 0;
+    }
     installCrashReporter(RecoveryController::reportFolder(), QByteArrayLiteral(JEDITOR_VERSION));
     initResources();
     new InputMethodCaret(app);
     QApplication::setWindowIcon(applicationIcon());
     std::unique_ptr<MainWindow> window;
-    discoverPlugins(&app, [&app, &window](const PluginStartup& startup) {
+    discoverPlugins(&app, [&app, &window, &request](const PluginStartup& startup) {
         ThemeManager::instance().restoreFromSettings();
         chrome::followTheme();
         installTranslator(app, startup);
         window = std::make_unique<MainWindow>();
-        showWindow(*window);
+        showWindow(*window, request);
     });
     ThemeManager::instance();
     return QApplication::exec();

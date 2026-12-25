@@ -338,7 +338,7 @@ void MainWindow::debugSelected() {
 // 準備一個設定的指令；失敗時已在狀態列說明，以空指令回呼，前置工作才不會一直等。
 // Prepare one configuration's command. A failure is reported on the status bar and answered with an empty command, so a
 // before-launch chain never waits forever.
-void MainWindow::prepareTarget(const RunConfig& target, const std::optional<RemoteHost>& host, std::function<void(RunCommand)> done) {
+void MainWindow::prepareTarget(const RunConfig& target, const std::optional<RemoteHost>& host, bool mayAsk, std::function<void(RunCommand)> done) {
     RunPreparation request;
     request.config = target;
     request.layout = projectRoot_.isEmpty() ? ProjectLayout(QFileInfo(target.target).absolutePath()) : fileIndex_->layout();
@@ -349,13 +349,19 @@ void MainWindow::prepareTarget(const RunConfig& target, const std::optional<Remo
             request.setupPlots = plots_->setup();
         }
     }
-    prepareRun(this, fileIndex_, std::move(request), [this, done = std::move(done)](PreparedRun result) {
+    prepareRun(this, fileIndex_, std::move(request), [this, mayAsk, done = std::move(done)](PreparedRun result) {
+        RunCommand failed;
         if (result.needsPython) {
-            offerPythonSetup(tr("Run"));
+            failed.error = tr("The project has no Python interpreter");
+            if (mayAsk) {
+                offerPythonSetup(tr("Run"));
+            }
         } else if (!result.error.isEmpty()) {
+            failed.error = result.error;
             statusBar()->showMessage(result.error, kStatusMessageMs);
         } else if (result.command.program.isEmpty()) {
-            statusBar()->showMessage(tr("Choose a script file and a shell executable such as bash or pwsh."), kStatusMessageMs);
+            failed.error = tr("Choose a script file and a shell executable such as bash or pwsh.");
+            statusBar()->showMessage(failed.error, kStatusMessageMs);
         } else {
             if (!result.command.remote) {
                 plots_->watch(result.plotFolder);
@@ -367,35 +373,43 @@ void MainWindow::prepareTarget(const RunConfig& target, const std::optional<Remo
             done(std::move(result.command));
             return;
         }
-        done({});
+        done(std::move(failed));
     });
 }
 
-void MainWindow::prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready, RunPlace place) {
+void MainWindow::prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready, RunPlace place,
+                                const std::function<void(const QString&)>& failed) {
     const auto host = place == RunPlace::Project ? remoteProjectHost() : std::nullopt;
-    const BeforeLaunchChain::Prepare prepare = [this, host](const RunConfig& target, std::function<void(RunCommand)> done) {
+    const BeforeLaunchChain::Prepare prepare = [this, host, mayAsk = !failed](const RunConfig& target, std::function<void(RunCommand)> done) {
         if (!host) {
-            prepareTarget(target, {}, std::move(done));
+            prepareTarget(target, {}, mayAsk, std::move(done));
             return;
         }
-        uploadForRemoteRun(*host, [this, host, target, done = std::move(done)](bool uploaded) {
+        uploadForRemoteRun(*host, [this, host, target, mayAsk, done = std::move(done)](bool uploaded) {
             if (uploaded) {
-                prepareTarget(target, host, done);
+                prepareTarget(target, host, mayAsk, done);
             } else {
-                done({});
+                RunCommand none;
+                none.error = tr("The changed files could not be uploaded to the remote host");
+                done(std::move(none));
             }
         });
     };
-    const auto launch = [prepare, config, ready = std::move(ready)] {
-        prepare(config, [ready](RunCommand command) {
+    const auto launch = [prepare, config, failed, ready = std::move(ready)] {
+        prepare(config, [failed, ready](RunCommand command) {
             if (!command.program.isEmpty()) {
                 ready(std::move(command));
+            } else if (failed) {
+                failed(command.error);
             }
         });
     };
-    const auto fail = [this](const QString& message) {
+    const auto fail = [this, failed](const QString& message) {
         statusBar()->showMessage(message, kStatusMessageMs);
         appendLog(message);
+        if (failed) {
+            failed(message);
+        }
     };
     const std::function<void()> show = [this] { showBottomPanel(run_); };
     launchAfterTasks(run_, fileIndex_, config, runConfigs_, projectRoot_,
@@ -438,10 +452,10 @@ void MainWindow::debugConfig(const RunConfig& config) {
     }
     // 網頁伺服器除錯時不用重新載入器（見 configForDebugger）/ Web servers debug without their reloader (see
     // configForDebugger).
-    prepareCommand(configForDebugger(config), [this, config](const RunCommand& command) { debugPrepared(config, command); });
+    prepareCommand(configForDebugger(config), [this, config](const RunCommand& command) { startDebugging(debugLaunch(config, command)); });
 }
 
-void MainWindow::debugPrepared(const RunConfig& config, const RunCommand& command) {
+DebugLaunch MainWindow::debugLaunch(const RunConfig& config, const RunCommand& command) const {
     DebugLaunch launch;
     launch.python = command.program;
     launch.workingDirectory = command.workingDirectory;
@@ -475,7 +489,7 @@ void MainWindow::debugPrepared(const RunConfig& config, const RunCommand& comman
                                                                    : QStringList{QStringLiteral("-m"), launch.module})
                                           + launch.arguments;
     }
-    startDebugging(launch);
+    return launch;
 }
 
 void MainWindow::editRunConfigs() {

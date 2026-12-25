@@ -1,7 +1,7 @@
 ---
 title: 快捷鍵速查表
 parent: 繁體中文
-nav_order: 15
+nav_order: 16
 ---
 
 # 快捷鍵速查表
@@ -115,6 +115,7 @@ nav_order: 15
 
 | 按鍵 | 動作 |
 | --- | --- |
+| `Ctrl+Alt+Shift+K` | [審查修改](review.md) |
 | `Ctrl+K` / `Ctrl+Shift+K` | 提交／推送 |
 | `Ctrl+T` | 更新專案 |
 | ``Ctrl+Shift+` `` | 分支 |

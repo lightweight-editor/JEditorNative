@@ -1,15 +1,17 @@
 # JEditor Native
 
-适用于 Windows、Linux 和 macOS 的轻量 Python IDE。操作方式和 PyCharm 一样，默认快捷键、工具窗口和重构功能都相同，内存用量约为用 Python
-编写的前一代的十分之一。
+AI 写 Python 时，人用来审查、调试和接手的轻量工作台，适用于 Windows、Linux 和 macOS。
+
+启动后约一秒就能看到第一个修改，连同语言服务器约用 75 MB 私有内存，可以一直开在 AI 程序旁边，也可以只在要看的时候打开。想自己动手时，它就是一套 Python
+IDE，默认快捷键、工具窗口和重构功能都和 PyCharm 相同。
 
 **[使用指南（英文）](https://lightweight-editor.github.io/JEditorNative/)** ·
 [下载](https://github.com/lightweight-editor/JEditorNative/releases/latest) ·
 [English](../README.md) · [繁體中文](README_zh-TW.md)
 
-[![编辑器补全代码、修复问题、搜索、运行测试与调试](../docs/assets/images/intro-zh-cn.webp)](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-zh-cn.mp4)
+[![代理列表、有提示与意见的审查、在调试器里看失败的测试，最后提交](../docs/assets/images/intro-zh-cn.webp)](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-zh-cn.mp4)
 
-*[观看完整视频](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-zh-cn.mp4)，51 秒，没有声音。*
+*[观看完整视频](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-zh-cn.mp4)，57 秒，没有声音。*
 
 ## 下载
 
@@ -26,20 +28,27 @@ Linux 安装包需要 glibc 2.38 或更高版本，例如 Ubuntu 24.04 或 Debia
 
 ## 能做什么
 
+- **[审查 AI 的修改](../docs/review-ai-changes.md)**（英文）：按几个键就能看完上次审查之后的所有修改，已经提交的、从没打开过的文件也包括在内。
+  跳过的测试、新增的依赖、没有测试运行过的新代码都会有提示。
+- **同时与多个代理合作**：在独立的工作树中启动 Claude Code、Codex 或其他代理，看得到谁在工作、谁在等你、谁做完了，并把审查意见、失败的测试、
+  问题或调试器的状态交给它。
+- **让代理使用编辑器**：通过 MCP 获得语言服务器的答案、运行测试、共用你的调试会话。每个项目能做到什么程度由你决定。
+- **用 Git 提交**：并排比较、只提交或还原文件的一部分、变更列表、历史图、交互式 rebase、三方合并、搁置、子模块、GitHub 的 Pull Request 与
+  GitLab 的 Merge Request。
+- **运行与调试**：运行配置（可导入 PyCharm 的）、断点、监视、在代码中显示变量值、pytest 与 unittest、覆盖率与性能分析。能识别
+  Django、Flask 和 FastAPI 项目。
+- **询问 AI 助手**：对话和整行补全可用 Claude、Codex、Gemini 或本地模型，代理模式的每个修改都要你同意。
 - **编辑**：补全、多光标、实时模板与后缀模板、折叠、拆分视图、缩略图、书签、本地历史记录。
 - **看懂代码**：转到声明、查找用法、调用与类层次结构、类图、结构化搜索、实时错误提示。
 - **重构**：重命名、更改签名、提取、内联、移动、安全删除等，动手前都有预览。
-- **运行与调试**：运行配置（可导入 PyCharm 的）、断点、监视、在代码中显示变量值、pytest 与 unittest、覆盖率与性能分析。能识别
-  Django、Flask 和 FastAPI 项目。
-- **Git**：只提交文件的一部分、变更列表、历史图、交互式 rebase、三方合并、搁置、GitHub 的 Pull Request。
 - **工具**：终端、Python 控制台、支持交互组件的 Jupyter 笔记本、数据库、HTTP 请求、Docker 与 Podman。
 - **在别处工作**：SSH 主机和容器里的项目、在 Raspberry Pi 上调试、MicroPython 开发板。
-- **协作**：在局域网内一起编辑文件；AI 助手和整行补全，也可以用本地模型运行。
+- **协作**：在局域网内一起编辑文件。
 - **自定义**：九种主题、PyCharm 的配色、任何快捷键、四种语言、80 多个插件。
 
-| 随处搜索 | 调试，变量值显示在代码旁 |
+| 审查 AI 的修改 | 调试，变量值显示在代码旁 |
 | --- | --- |
-| ![随处搜索列出文件、类与命令](../docs/assets/images/search-zh-cn.png) | ![调试器停在断点](../docs/assets/images/debug-zh-cn.png) |
+| ![审查窗口提示有一个测试被跳过](../docs/assets/images/review-zh-cn.png) | ![调试器停在断点](../docs/assets/images/debug-zh-cn.png) |
 | **比较差异并提交** | **九种主题** |
 | ![文件与上次提交的内容比较](../docs/assets/images/commit-zh-cn.png) | ![使用 Feather Light 主题的编辑器](../docs/assets/images/light-zh-cn.png) |
 
@@ -47,16 +56,18 @@ Linux 安装包需要 glibc 2.38 或更高版本，例如 Ubuntu 24.04 或 Debia
 
 ## 为什么
 
-PyCharm 的操作方式不应该需要好几 GB 的内存。两个编辑器打开同一个 Python 文件，启动 20 秒后：
+代码大多由 AI 编写时，打开编辑器是为了看，不是为了整天打字，所以应该几乎没有负担。下表是从启动程序到看见第一个差异的时间，以及私有内存；
+内存包含编辑器启动的所有程序，例如语言服务器：
 
-| | 私有内存 | 工作集 | 启动用的 CPU 时间 |
+| | 看到第一个差异 | 一个工作树 | 三个工作树 |
 | --- | --- | --- | --- |
-| JEditor，用 Python 编写的前一代（PySide6） | 297 MB | 419 MB | 6.2 秒 |
-| **JEditor Native** | **31 MB** | **72 MB** | **0.9 秒** |
+| **JEditor Native** | **1.1 秒** | **72 MiB** | **211 MiB** |
+| VS Code，安装后的默认状态 | 2.7 秒 | 1,054 MiB | 1,997 MiB |
+| VS Code，加上 Python 扩展 | 2.8 秒 | 1,616 MiB | 3,536 MiB |
+| PyCharm，没有订阅 Pro | 3.9 秒 | 2,077 MiB | 2,005 MiB |
 
-*Windows 11，1920×1080、100% 缩放，文件含中文注释，以 `python -m jeditor_native` 启动。JEditor Native 于 2026 年 12 月测量，JEditor 是更早之前在
-同一台电脑上测量。JEditor 还会启动 QtWebEngine，另占 223 MB。表中只算编辑器本身；旁边的语言服务器 ty 另占 18 MB
-私有内存。状态栏显示的是全部加起来的用量。*
+*Windows 11，2026 年 12 月，最多启动五次的中位数。其他编辑器用这些内存多做了一些事：PyCharm 会为整个项目建立索引，VS Code 的扩展多很多。
+测量方法、脚本，以及 JEditor Native 比较差的地方，见[比较](../docs/comparison.md)（英文）。*
 
 编辑器用 C++ 和 Qt 6 Widgets 编写。较重的部分都是独立的程序，用到才启动，用完就结束：语言服务器、调试器、笔记本内核，以及这些辅助程序。
 

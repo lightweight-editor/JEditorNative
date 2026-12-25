@@ -5,6 +5,7 @@
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #else
+#include <cerrno>
 #include <csignal>
 #include <sys/types.h>
 #endif
@@ -18,6 +19,23 @@ constexpr UINT kKilledExitCode = 1;
 #endif
 
 }  // namespace
+
+bool processRuns(qint64 pid) {
+    if (pid <= 0) {
+        return false;
+    }
+#ifdef Q_OS_WIN
+    HANDLE handle = OpenProcess(SYNCHRONIZE, FALSE, static_cast<DWORD>(pid));
+    if (handle == nullptr) {
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    }
+    const bool running = WaitForSingleObject(handle, 0) == WAIT_TIMEOUT;
+    CloseHandle(handle);
+    return running;
+#else
+    return ::kill(static_cast<pid_t>(pid), 0) == 0 || errno == EPERM;
+#endif
+}
 
 ProcessTree::~ProcessTree() {
 #ifdef Q_OS_WIN

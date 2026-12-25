@@ -137,6 +137,10 @@ const QHash<QString, QList<CoverageMark>>& CoveragePanel::marks() const {
     return model_->report().marks;
 }
 
+QDateTime CoveragePanel::measured() const {
+    return model_->report().measured;
+}
+
 void CoveragePanel::clear() {
     cancelRuns();
     reports_.clear();

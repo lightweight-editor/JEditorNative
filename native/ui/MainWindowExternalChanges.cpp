@@ -1,0 +1,75 @@
+// MainWindow 對外部修改的反應：終端機、git 或 AI 代理改了檔案，語言伺服器與檔案清單都要跟上。
+// How MainWindow reacts to changes made elsewhere: when a terminal, git or an AI agent changes files, the language
+// servers and the file list have to follow.
+#include "ui/AgentMonitor.h"
+#include "ui/MainWindow.h"
+
+#include "core/Checkpoints.h"
+#include "core/FileIndex.h"
+#include "core/GitRepository.h"
+#include "core/LaunchRequest.h"
+#include "core/ProjectWatcher.h"
+#include "core/ReviewComments.h"
+#include "core/Settings.h"
+#include "ui/GitIntegration.h"
+#include "ui/LspManager.h"
+#include "ui/McpBridge.h"
+#include "ui/ReviewPanel.h"
+
+#include <QDir>
+#include <QGuiApplication>
+#include <QStatusBar>
+
+namespace je {
+
+namespace {
+
+constexpr int kMessageMs = 8000;
+
+}  // namespace
+
+void MainWindow::createExternalChanges() {
+    auto* watcher = new ProjectWatcher(this);
+    checkpoints_ = new CheckpointQueue(QDir(configDirectory()).filePath(QStringLiteral("checkpoints")), this);
+    comments_ = new ReviewCommentStore(checkpoints_, this);
+    connect(comments_, &ReviewCommentStore::handled, this, [this](const ReviewComment& comment) {
+        statusBar()->showMessage(tr("The comment on %1, line %2 was dealt with: %3").arg(comment.path).arg(comment.line).arg(comment.note), kMessageMs);
+    });
+    instance_ = new ProjectInstance(QDir(configDirectory()).filePath(QStringLiteral("instances")), fileWatcher_, this);
+    connect(instance_, &ProjectInstance::requested, this, &MainWindow::answer);
+    createAgentMonitor();
+    const auto follow = [this, watcher] {
+        watcher->setRoot(projectRoot_);
+        instance_->claim(projectRoot_);
+        agents_->setProject(projectRoot_);
+        updateMcpStatus();
+        if (checkpoints_->project() != projectRoot_) {
+            if (mcp_ != nullptr) {
+                mcp_->dropClients();
+            }
+            checkpoints_->setProject(projectRoot_);
+            checkpoints_->scheduleAutomatic();
+            comments_->reset();
+            if (review_ != nullptr) {
+                review_->reset();
+            }
+        }
+    };
+    connect(fileIndex_, &FileIndex::projectChanged, watcher, follow);
+    connect(watcher, &ProjectWatcher::activity, this, [this] { fileIndex_->detectChanges(); });
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive && !projectRoot_.isEmpty()) {
+            fileIndex_->detectChanges();
+        }
+    });
+    connect(fileIndex_, &FileIndex::externalChanges, this, [this](const ProjectChanges& changes) {
+        lsp_->reportFileChanges(changes);
+        git_->repository()->scheduleRefresh();
+        checkpoints_->scheduleAutomatic();
+        if (review_ != nullptr) {
+            review_->filesChanged();
+        }
+    });
+}
+
+}  // namespace je

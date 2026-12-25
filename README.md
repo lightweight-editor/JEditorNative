@@ -1,15 +1,18 @@
 # JEditor Native
 
-A lightweight Python IDE for Windows, Linux and macOS. It works the way PyCharm does, with the same default shortcuts, tool
-windows and refactorings, and needs about a tenth of the memory of its Python-based predecessor.
+A lightweight workbench for the Python code that AI writes: review it, debug it and take over. For Windows, Linux and macOS.
+
+It shows the first change about a second after you start it and needs about 75 MB of private memory with its language
+server, so it can stay open beside your AI program or be opened only for a look. When you want to work by hand, it is a Python IDE
+with PyCharm's default shortcuts, tool windows and refactorings.
 
 **[User guide](https://lightweight-editor.github.io/JEditorNative/)** ·
 [Download](https://github.com/lightweight-editor/JEditorNative/releases/latest) ·
 [繁體中文](README/README_zh-TW.md) · [简体中文](README/README_zh-CN.md)
 
-[![The editor completing code, fixing a problem, searching, running tests and debugging](docs/assets/images/intro-en.webp)](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-en.mp4)
+[![The list of agents, a review with hints and a comment, a failed test in the debugger, and the commit](docs/assets/images/intro-en.webp)](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-en.mp4)
 
-*[Watch the whole video](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-en.mp4): 51 seconds, no sound.*
+*[Watch the whole video](https://lightweight-editor.github.io/JEditorNative/assets/video/intro-en.mp4): 57 seconds, no sound.*
 
 ## Download
 
@@ -28,22 +31,29 @@ the optional programs and the differences between systems.
 
 ## What it does
 
+- **[Review what AI changed](docs/review-ai-changes.md)**: read everything that changed since your last review with a few keys, also when it was
+  committed or you never opened the file. Hints mark skipped tests, new dependencies and new lines that no test ran.
+- **Work with several agents**: start Claude Code, Codex or another agent in a worktree of its own, see which one is working, waiting for
+  you or done, and send it your review comments, failed tests, problems or the state of the debugger.
+- **Let agents use the editor**: over MCP they get answers from the language servers, run tests and share your debugging session. You choose
+  for each project what they may do.
+- **Commit with Git**: compare side by side, commit or undo parts of a file, changelists, history graph, interactive rebase, three-way merge,
+  shelf, submodules, GitHub pull requests and GitLab merge requests.
+- **Run and debug**: run configurations, including PyCharm's; breakpoints, watches and values in the code; pytest and unittest;
+  coverage and profiling. Django, Flask and FastAPI are recognised.
+- **Ask an assistant**: chat and line completion use Claude, Codex, Gemini or a model on your computer, and you approve each change that
+  agent mode makes.
 - **Edit**: completion, multiple carets, live and postfix templates, folding, split views, a minimap, bookmarks, local history.
 - **Understand code**: go to declaration, find usages, call and class hierarchies, diagrams, structural search, live problems.
 - **Refactor**: rename, change signature, extract, inline, move, safe delete and more, always with a preview.
-- **Run and debug**: run configurations, including PyCharm's; breakpoints, watches and values in the code; pytest and unittest;
-  coverage and profiling. Django, Flask and FastAPI are recognised.
-- **Git**: commit parts of a file, changelists, history graph, interactive rebase, three-way merge, shelf, worktrees,
-  submodules, GitHub pull requests and GitLab merge requests.
 - **Tools**: terminal, Python console, Jupyter notebooks with widgets, databases, HTTP requests, Docker and Podman.
 - **Work elsewhere**: projects on SSH hosts and in containers, debugging on a Raspberry Pi, MicroPython boards.
-- **Collaborate**: edit a file together over the local network; an AI assistant and line completion that you can also run with a
-  local model.
+- **Collaborate**: edit a file together over the local network.
 - **Make it yours**: nine themes, PyCharm colour schemes, any shortcut, four languages, more than 80 plugins.
 
-| Search everything | Debug, with values in the code |
+| Review what AI changed | Debug, with values in the code |
 | --- | --- |
-| ![Search Everywhere with files, classes and commands](docs/assets/images/search-en.png) | ![The debugger paused at a breakpoint](docs/assets/images/debug-en.png) |
+| ![The Review window with a hint about a skipped test](docs/assets/images/review-en.png) | ![The debugger paused at a breakpoint](docs/assets/images/debug-en.png) |
 | **Compare and commit** | **Nine themes** |
 | ![A file compared with its last commit](docs/assets/images/commit-en.png) | ![The editor in the Feather Light theme](docs/assets/images/light-en.png) |
 
@@ -51,16 +61,18 @@ Coming from PyCharm? The [feature map](docs/pycharm-feature-map.md) says what is
 
 ## Why
 
-PyCharm's workflow should not need gigabytes of memory. The same Python file open in both editors, 20 seconds after start:
+When AI writes most of the code, you open an editor to look at it, not to type all day, and that should cost very little. From starting the
+program to the first difference on screen, and the private memory with everything the editor started, such as language servers:
 
-| | Private memory | Working set | CPU time to start |
+| | First difference | One worktree | Three worktrees |
 | --- | --- | --- | --- |
-| JEditor, the predecessor in Python (PySide6) | 297 MB | 419 MB | 6.2 s |
-| **JEditor Native** | **31 MB** | **72 MB** | **0.9 s** |
+| **JEditor Native** | **1.1 s** | **72 MiB** | **211 MiB** |
+| VS Code, as installed | 2.7 s | 1,054 MiB | 1,997 MiB |
+| VS Code with the Python extension | 2.8 s | 1,616 MiB | 3,536 MiB |
+| PyCharm, without a Pro subscription | 3.9 s | 2,077 MiB | 2,005 MiB |
 
-*Windows 11, 1920×1080 at 100 %, a file with Chinese comments, started with `python -m jeditor_native`. JEditor Native was measured
-in December 2026, JEditor earlier on the same computer. JEditor also starts QtWebEngine, which takes another 223 MB. The figures are for the
-editor alone. The language server beside it, ty, takes another 18 MB of private memory; the status bar shows everything together.*
+*Windows 11, December 2026, median of up to five launches. The others do more with that memory: PyCharm indexes the whole project, and VS Code has
+far more extensions. The [comparison](docs/comparison.md) has the method, the script and where JEditor Native does worse.*
 
 The editor is written in C++ with Qt 6 Widgets. Everything heavy is a separate program that starts when you use it and ends when
 you are done: language servers, debuggers, notebook kernels, and these helpers.

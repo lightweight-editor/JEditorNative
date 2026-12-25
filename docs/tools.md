@@ -1,6 +1,6 @@
 ---
 title: Tools
-nav_order: 10
+nav_order: 11
 ---
 
 # Tools
@@ -183,5 +183,6 @@ step per line:
 | `%action <name>` | Runs a menu command by its text |
 | `%wait <ms>` | Waits |
 | `%waitForBackground [ms]` | Waits until background work is done |
+| `%waitForReview [ms]` | Waits until the [Review](review.md) window shows its first difference |
 
 The result lists the time of each step and the editor's memory after it.

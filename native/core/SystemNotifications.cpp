@@ -63,6 +63,12 @@ SystemNotification describeEvent(const SystemEvent& event) {
         note.title = text("Debugger paused");
         note.message = event.line >= 0 ? QStringLiteral("%1:%2").arg(event.name).arg(event.line + 1) : event.name;
         break;
+    case SystemEvent::Kind::AgentWaiting:
+    case SystemEvent::Kind::AgentDone:
+        // 介面層已經寫好整句話 / The UI layer has written the sentence already.
+        note.title = event.name;
+        note.message = event.detail;
+        break;
     }
     note.kind = event.kind;
     note.origin = event.origin;

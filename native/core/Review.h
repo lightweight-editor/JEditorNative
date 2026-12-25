@@ -1,0 +1,114 @@
+#pragma once
+
+#include "core/Checkpoints.h"
+#include "core/GitParse.h"
+#include "core/ReviewHints.h"
+
+#include <QByteArray>
+#include <QList>
+#include <QSet>
+#include <QString>
+
+#include <optional>
+
+namespace je {
+
+/// 審查：兩棵樹之間的所有修改，以及使用者看過哪些。看過的狀態記的是修改內容的雜湊，所以同一處再被改，就又是沒看過。
+/// A review: every change between two trees, and which ones the user has seen. What was seen is remembered by a hash of the
+/// change itself, so a place that is changed again counts as unseen again.
+struct ReviewHunk {
+    /// 整個檔案算一處時（二進位檔、只改名、太大）是空的範圍 / An empty range when the whole file is one change, as for a
+    /// binary file, a plain rename or a file too large to compare.
+    DiffHunk range;
+    QByteArray id;
+
+    bool operator==(const ReviewHunk&) const = default;
+};
+
+struct ReviewFile {
+    TreeChange change;
+    QList<ReviewHunk> hunks;  ///< 至少一處 / At least one.
+    bool whole = false;
+    /// 從路徑與文字就看得出來的 / Those that show from the path and the texts alone.
+    QList<ReviewHint> hints;
+
+    bool operator==(const ReviewFile&) const = default;
+};
+
+enum class ReviewBase {
+    LastReviewed,  ///< 上次看完之後；從來沒看完過就用上次提交 / Since the last review; the last commit when there was none.
+    LastCommit,
+    ForkPoint,
+    Point,
+};
+
+struct ReviewRequest {
+    ReviewBase base = ReviewBase::LastReviewed;
+    QString tree;  ///< Point 用 / For Point.
+
+    bool operator==(const ReviewRequest&) const = default;
+};
+
+struct ReviewTexts {
+    QString before;
+    QString after;
+    bool valid = false;
+};
+
+struct Review {
+    ReviewRequest request;
+    QString from;
+    QString to;
+    QList<ReviewFile> files;
+    QSet<QByteArray> seen;
+    // 可以選的比較基準 / The bases that can be chosen.
+    QList<Checkpoint> points;
+    /// 只在比較基準是它時才有；選單上的另外用 forkPoint 查 / Only set when it is the base; the menu's own comes from forkPoint.
+    std::optional<ForkPoint> fork;
+    /// 實際用的「上次看完」；沒有值表示改用上次提交 / The last review that was used; without one, the last commit was.
+    std::optional<Checkpoint> reviewed;
+    QString error;
+    /// 第一個還沒看完的檔案的文字，畫面不必再等一次 git / The texts of the first unfinished file, sparing the window another wait for git.
+    QString firstPath;
+    ReviewTexts firstTexts;
+};
+
+/// 顯示與比較用的文字：換行統一成 \n，會讓一行變兩行的字元換成看得見的符號
+/// Text for showing and comparing: \n line endings, and characters that would split a line replaced by visible signs.
+QString reviewText(const QByteArray& bytes);
+/// 依內容給每一處修改識別碼；內容相同的以出現順序區分 / Identify each change by its content; equal ones by their order.
+QList<ReviewHunk> reviewHunks(const QString& path, const QString& before, const QString& after);
+/// 改過的範圍；整個檔案算一處時是空的 / The changed ranges; none when the whole file is one change.
+QList<DiffHunk> ranges(const ReviewFile& file);
+/// 從磁碟上的內容拿掉一處修改，保留編碼與換行。檔案在審查之後又改過也找得到它；找不到就回傳空值。
+/// Take one change out of the content on disk, keeping its encoding and line endings. It is found even if the file changed
+/// again after the review was made; nothing is returned when it is no longer there.
+std::optional<QByteArray> withoutHunk(const QByteArray& disk, const QString& path, const QString& before, const QByteArray& id);
+
+// 以下在工作執行緒執行 / The following run on a worker.
+
+Review readReview(const CheckpointStore& store, const ReviewRequest& request);
+ReviewTexts readReviewTexts(const CheckpointStore& store, const TreeChange& change);
+bool saveSeen(const CheckpointStore& store, const QSet<QByteArray>& seen);
+/// 這棵樹都看完了：記下檢查點，之後從它開始比 / All of this tree is reviewed: record it and compare from it next time.
+std::optional<Checkpoint> finishReview(const CheckpointStore& store, const QString& tree);
+
+/// 還原前的內容，復原時用 / What a file held before a revert, for undoing it.
+struct RevertedFile {
+    QString path;
+    std::optional<QByteArray> before;
+    std::optional<QByteArray> after;
+};
+
+struct RevertResult {
+    QList<RevertedFile> files;
+    QString error;
+};
+
+/// 還原一處修改。先記檢查點，磁碟上的內容和審查時對不上就不動任何檔案。
+/// Revert one change. A checkpoint is taken first, and nothing is touched when the disk does not match what was reviewed.
+RevertResult revertReviewed(const CheckpointStore& store, const ReviewFile& file, const QByteArray& id);
+/// 復原上一次還原；檔案之後又改過就不動 / Undo a revert, unless the files changed since.
+QString undoRevert(const CheckpointStore& store, const QList<RevertedFile>& files);
+
+}  // namespace je

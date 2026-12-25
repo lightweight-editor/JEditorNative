@@ -106,6 +106,10 @@ public:
     /// Grows with every reflow, so a selection knows its line numbers no longer hold.
     quint64 layoutGeneration() const { return layoutGeneration_; }
     QString title() const { return title_; }
+    /// 程式想引起注意的次數（響鈴，或 OSC 9、777 的桌面通知）與最後一次的文字；響鈴沒有文字
+    /// How often the program asked for attention, by a bell or a desktop notification (OSC 9, 777), and the last text. A bell has none.
+    int attentionCount() const { return attentionCount_; }
+    QString attentionText() const { return attentionText_; }
 
     /// 回捲行數與全部行數（回捲在前、畫面在後）/ Scrollback lines, and all lines (scrollback first, then screen).
     int historySize() const { return static_cast<int>(history_.size()); }
@@ -153,6 +157,7 @@ private:
     void csi(char32_t ch);
     void osc(char32_t ch);
     void finishOsc();
+    void askAttention(const QString& text);
 
     void dispatchCsi(char32_t final);
     bool dispatchCursorCsi(char32_t final);
@@ -238,6 +243,8 @@ private:
 
     QString title_;
     bool titleChanged_ = false;
+    int attentionCount_ = 0;
+    QString attentionText_;
     QString replies_;
     DirtyRegion dirty_;
 };

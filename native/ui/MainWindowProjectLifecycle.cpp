@@ -169,9 +169,9 @@ void MainWindow::addCoverageActions(QMenu* runMenu) {
     // debugpy 的 stepIn／next 沒有逐次忽略 justMyCode 的選項：Force 版本做一般的逐步執行
     // debugpy's stepIn and next have no per-request justMyCode override: the Force variants step normally.
     QAction* forceInto = addAction(runMenu, tr("Force Step Into"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_F7),
-                                   [this] { debugSession_->stepInto(); });
+                                   [this] { debugByHand()->stepInto(); });
     QAction* forceOver = addAction(runMenu, tr("Force Step Over"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_F8),
-                                   [this] { debugSession_->stepOver(); });
+                                   [this] { debugByHand()->stepOver(); });
     const auto update = [this, forceInto, forceOver] {
         forceInto->setEnabled(debugSession_->isPaused());
         forceOver->setEnabled(debugSession_->isPaused());

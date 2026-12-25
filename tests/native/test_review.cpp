@@ -1,0 +1,504 @@
+// 審查：修改的識別、還原到正確的位置，以及 200 個檔案只用鍵盤看完。
+// Reviewing: identifying changes, reverting in the right place, and getting through 200 files with the keyboard alone.
+#include "core/Checkpoints.h"
+#include "core/Review.h"
+#include "core/ReviewComments.h"
+#include "ui/DiffView.h"
+#include "ui/ReviewPanel.h"
+
+#include "GitFixture.h"
+
+#include <QComboBox>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QLabel>
+#include <QListView>
+#include <QListWidget>
+#include <QPlainTextEdit>
+#include <QSignalSpy>
+#include <QTimer>
+
+namespace {
+
+QByteArray read(const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+QByteArray numbered(int count, const QByteArray& prefix = "line ") {
+    QByteArray text;
+    for (int i = 0; i < count; ++i) {
+        text += prefix + QByteArray::number(i) + '\n';
+    }
+    return text;
+}
+
+const je::ReviewFile* fileOf(const je::Review& review, const QString& path) {
+    for (const je::ReviewFile& file : review.files) {
+        if (file.change.path == path) {
+            return &file;
+        }
+    }
+    return nullptr;
+}
+
+struct PanelFixture {
+    je::CheckpointQueue queue;
+    je::ReviewCommentStore comments;
+    QStringList sent;
+    QStringList opened;
+    QStringList messages;
+    QSet<QString> unsaved;
+    QList<je::Diagnostic> problems;
+    QHash<QString, QList<je::CoverageMark>> marks;
+    bool checked = true;
+    je::ReviewPanel panel;
+
+    PanelFixture(const QString& store, const QString& project)
+        : queue(store), comments(&queue), panel(&queue, &comments, {[this](const QString& path, int line) { opened.append(QStringLiteral("%1:%2").arg(path).arg(line)); },
+                                       [this](const QString& path) { return unsaved.contains(path); },
+                                       [this](const QString& text) { sent.append(text); },
+                                       [this](const QString&, const QString&, const je::ReviewPanel::ProblemsReady& ready) { ready(problems, checked); },
+                                       [this](const QString& path, bool*) { return marks.value(path); }}, nullptr) {
+        QObject::connect(&panel, &je::ReviewPanel::message, &panel, [this](const QString& text) { messages.append(text); });
+        queue.setProject(project);
+        panel.resize(1200, 700);
+        panel.show();
+        panel.setFocus();
+    }
+
+    /// 背景的 git 還在專案資料夾裡時刪不掉它 / The project folder cannot be removed while a background git is in it.
+    ~PanelFixture() {
+        panel.hide();
+        bool idle = false;
+        queue.run(nullptr, [](const je::CheckpointStore&, const QString&) {}, [&idle] { idle = true; });
+        (void)QTest::qWaitFor([&idle] { return idle; }, 5000);
+    }
+
+    /// 送給有焦點的元件，和使用者按鍵一樣 / Sent to the focused widget, as a real key press is.
+    void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        QWidget* focus = panel.focusWidget() != nullptr ? panel.focusWidget() : &panel;
+        QTest::keyClick(focus, key, modifiers);
+    }
+};
+
+}  // namespace
+
+class TestReview : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir store_;
+
+    je::CheckpointStore open(const TestRepo& repo) { return je::openCheckpointStore(repo.context(), store_.path(), nullptr); }
+
+private slots:
+    void changesAreIdentifiedByContent() {
+        const auto before = je::reviewHunks("a.py", "a\nb\nc\nd\n", "a\nB\nc\nd\n");
+        QCOMPARE(before.size(), 1);
+        // 前面多了一行，同一處修改的識別碼不變 / The same change keeps its id when lines are added above it.
+        const auto moved = je::reviewHunks("a.py", "a\nb\nc\nd\n", "new\na\nB\nc\nd\n");
+        QCOMPARE(moved.size(), 2);
+        QCOMPARE(moved[1].id, before[0].id);
+        QVERIFY(je::reviewHunks("a.py", "a\nb\nc\nd\n", "a\nBB\nc\nd\n")[0].id != before[0].id);
+        QVERIFY(je::reviewHunks("b.py", "a\nb\nc\nd\n", "a\nB\nc\nd\n")[0].id != before[0].id);
+        // 相同的修改出現兩次，看過一次不算看過兩次 / Two equal changes are two things to look at.
+        const auto twice = je::reviewHunks("a.py", "x\nk\nx\n", "y\nk\ny\n");
+        QCOMPARE(twice.size(), 2);
+        QVERIFY(twice[0].id != twice[1].id);
+    }
+
+    void oneChangeIsTakenOutAndNothingElse_data() {
+        QTest::addColumn<QByteArray>("before");
+        QTest::addColumn<QByteArray>("disk");
+        QTest::addColumn<QByteArray>("expected");
+        QTest::newRow("unix") << QByteArray("a\nb\nc\n") << QByteArray("a\nB\nc\nd\n") << QByteArray("a\nb\nc\nd\n");
+        QTest::newRow("windows") << QByteArray("a\nb\nc\n") << QByteArray("a\r\nB\r\nc\r\nd\r\n") << QByteArray("a\r\nb\r\nc\r\nd\r\n");
+        QTest::newRow("bom") << QByteArray("a\nb\nc\n") << QByteArray("\xEF\xBB\xBF" "a\r\nB\r\nc\r\nd\r\n") << QByteArray("\xEF\xBB\xBF" "a\r\nb\r\nc\r\nd\r\n");
+        QTest::newRow("deleted lines come back") << QByteArray("a\nb\nc") << QByteArray("a\r\nc") << QByteArray("a\r\nb\r\nc");
+        QTest::newRow("end without newline") << QByteArray("a\nk") << QByteArray("a\r\nk\r\nx") << QByteArray("a\r\nk");
+        QTest::newRow("added at the end") << QByteArray("a\nk\nz") << QByteArray("a\r\nk") << QByteArray("a\r\nk\r\nz");
+        QTest::newRow("mixed endings stay") << QByteArray("a\nb\nc\nd\n") << QByteArray("a\r\nB\r\nc\nd\r\n") << QByteArray("a\r\nb\r\nc\nd\r\n");
+    }
+
+    void oneChangeIsTakenOutAndNothingElse() {
+        QFETCH(QByteArray, before);
+        QFETCH(QByteArray, disk);
+        const auto hunks = je::reviewHunks("f", je::reviewText(before), je::reviewText(disk));
+        QVERIFY(!hunks.isEmpty());
+        QTEST(je::withoutHunk(disk, "f", je::reviewText(before), hunks.first().id).value_or("nothing"), "expected");
+    }
+
+    void aRevertFindsTheChangeAgainOrDoesNothing() {
+        const QString before = QString::fromUtf8(numbered(40));
+        QByteArray shown = numbered(40);
+        shown.replace("line 20\n", "changed\n");
+        const QByteArray id = je::reviewHunks("f", before, QString::fromUtf8(shown)).first().id;
+        // 代理又在前面加了兩行 / Meanwhile two lines were added above.
+        const QByteArray expected = "new 1\nnew 2\n" + numbered(40);
+        QCOMPARE(je::withoutHunk("new 1\nnew 2\n" + shown, "f", before, id), std::optional(expected));
+        // 同一處又被改了 / The same place was changed again.
+        QByteArray other = shown;
+        other.replace("changed\n", "changed again\n");
+        QVERIFY(!je::withoutHunk(other, "f", before, id).has_value());
+        QVERIFY(!je::withoutHunk(numbered(40), "f", before, id).has_value());
+    }
+
+    void theReviewStartsFromTheLastOne() {
+        TestRepo repo;
+        repo.init();
+        const je::CheckpointStore store = open(repo);
+        je::Review review = je::readReview(store, {});
+        QCOMPARE(review.files.size(), 2);
+        QVERIFY(!review.reviewed);
+        QCOMPARE(fileOf(review, "example.txt")->hunks.size(), 2);
+        QVERIFY(je::saveSeen(store, {review.files[0].hunks[0].id}));
+        QCOMPARE(je::readReview(store, {}).seen.size(), 1);
+        QVERIFY(je::finishReview(store, review.to));
+        review = je::readReview(store, {});
+        QVERIFY(review.reviewed);
+        QVERIFY(review.files.isEmpty() && review.seen.isEmpty());
+        // 之後的修改，即使已經提交，也會出現 / Later changes show up even when they were committed.
+        repo.write("later.py", "x = 1\n");
+        repo.git({"add", "-A"});
+        repo.git({"commit", "-m", "by an agent"});
+        review = je::readReview(store, {});
+        QCOMPARE(review.files.size(), 1);
+        QCOMPARE(review.files[0].change.path, QString("later.py"));
+        QVERIFY(je::readReview(store, {je::ReviewBase::LastCommit, {}}).files.isEmpty());
+        QCOMPARE(je::readReview(store, {je::ReviewBase::Point, je::headTree(store)}).files.size(), 0);
+    }
+
+    void wholeFilesAreRevertedAndUndone() {
+        TestRepo repo;
+        repo.init();
+        repo.write("gone.txt", "gone\n");
+        repo.write("image.bin", QByteArray("\0\1\2", 3));
+        repo.write("old name.txt", numbered(30));
+        repo.git({"add", "-A"});
+        repo.git({"commit", "-m", "more"});
+        QVERIFY(QFile::remove(repo.dir.filePath("gone.txt")));
+        repo.write("image.bin", QByteArray("\0\3\4\5", 4));
+        repo.write("added.txt", "added\n");
+        QVERIFY(QFile::rename(repo.dir.filePath("old name.txt"), repo.dir.filePath("new name.txt")));
+        const je::CheckpointStore store = open(repo);
+        const je::Review review = je::readReview(store, {});
+        QCOMPARE(review.files.size(), 4);
+        for (const je::ReviewFile& file : review.files) {
+            const QByteArray before = read(repo.dir.filePath(file.change.path));
+            const je::RevertResult result = je::revertReviewed(store, file, file.hunks.first().id);
+            QVERIFY2(result.error.isEmpty(), qPrintable(file.change.path + result.error));
+            QVERIFY(fileOf(je::readReview(store, {}), file.change.path) == nullptr);
+            QCOMPARE(je::undoRevert(store, result.files), QString());
+            QCOMPARE(read(repo.dir.filePath(file.change.path)), before);
+            QVERIFY(fileOf(je::readReview(store, {}), file.change.path) != nullptr);
+        }
+        // 審查之後又改過的檔案不動 / A file that changed after the review is left alone.
+        repo.write("added.txt", "added, then changed\n");
+        QVERIFY(!je::revertReviewed(store, *fileOf(review, "added.txt"), {}).error.isEmpty());
+        QCOMPARE(read(repo.dir.filePath("added.txt")), QByteArray("added, then changed\n"));
+    }
+
+    void filesOutsideTheProjectAreNeverWritten() {
+        TestRepo repo;
+        repo.init();
+        QVERIFY(QDir().mkpath(repo.dir.filePath("inner")));
+        repo.write("inner/a.txt", "a\n");
+        repo.git({"add", "-A"});
+        repo.git({"commit", "-m", "inner"});
+        QTemporaryDir outside;
+        QVERIFY(QFile::remove(repo.dir.filePath("inner/a.txt")));
+        const je::CheckpointStore store = open(repo);
+        const je::Review review = je::readReview(store, {});
+        QVERIFY(QDir().rmdir(repo.dir.filePath("inner")));
+#ifdef Q_OS_WIN
+        QProcess link;
+        link.start("cmd", {"/c", "mklink", "/J", QDir::toNativeSeparators(repo.dir.filePath("inner")), QDir::toNativeSeparators(outside.path())});
+        QVERIFY(link.waitForFinished() && link.exitCode() == 0);
+#else
+        QVERIFY(QFile::link(outside.path(), repo.dir.filePath("inner")));
+#endif
+        QVERIFY(!je::revertReviewed(store, *fileOf(review, "inner/a.txt"), {}).error.isEmpty());
+        QVERIFY(QDir(outside.path()).isEmpty());
+        QDir().rmdir(repo.dir.filePath("inner"));
+    }
+
+    void twoHundredFilesWithTheKeyboardAlone() {
+        TestRepo repo;
+        repo.init();
+        repo.git({"commit", "-am", "clean"});
+        constexpr int kFiles = 200;
+        const auto name = [](int i) { return QStringLiteral("file%1.txt").arg(i, 3, 10, QLatin1Char('0')); };
+        for (int i = 0; i < kFiles; ++i) {
+            repo.write(name(i), i % 10 == 3 ? QByteArray("\0\1", 2) + QByteArray::number(i) : numbered(60, QByteArray::number(i) + " "));
+        }
+        repo.git({"add", "-A"});
+        repo.git({"commit", "-m", "files"});
+        for (int i = 0; i < kFiles; ++i) {
+            const QString path = repo.dir.filePath(name(i));
+            if (i % 10 == 0) {
+                QVERIFY(QFile::remove(path));
+            } else if (i % 10 == 1) {
+                QVERIFY(QFile::rename(path, repo.dir.filePath("moved-" + name(i))));
+            } else if (i % 10 == 2) {
+                repo.write("added-" + name(i), "a new file\n");
+            } else if (i % 10 == 3) {
+                repo.write(name(i), QByteArray("\0\2", 2) + QByteArray::number(i));
+            } else {
+                QByteArray text = numbered(60, QByteArray::number(i) + " ");
+                text.replace(QByteArray::number(i) + " 10\n", "first\n").replace(QByteArray::number(i) + " 50\n", "second\n");
+                repo.write(name(i), text);
+            }
+        }
+        // 介面執行緒最長停多久 / The longest the UI thread was held.
+        qint64 longest = 0;
+        QElapsedTimer beat;
+        beat.start();
+        QTimer pulse;
+        connect(&pulse, &QTimer::timeout, this, [&] { longest = std::max(longest, beat.restart()); });
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QElapsedTimer clock;
+        clock.start();
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        beat.restart();
+        pulse.start(1);
+        QTRY_VERIFY_WITH_TIMEOUT(!shown.isEmpty(), 20000);
+        qInfo("first difference after %lld ms", clock.elapsed());
+        QCOMPARE(fixture.panel.review().files.size(), kFiles);
+        const int total = fixture.panel.unseenCount();
+        QCOMPARE(total, 80 + 120 * 2);
+        for (int i = 0; i < total; ++i) {
+            QCOMPARE(fixture.panel.unseenCount(), total - i);
+            fixture.press(Qt::Key_M);
+            QTest::qWait(1);
+        }
+        pulse.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.review().files.isEmpty() && !fixture.panel.isLoading(), 20000);
+        qInfo("%d changes in %lld ms, longest pause %lld ms", total, clock.elapsed(), longest);
+        QVERIFY(longest < 150);
+        QVERIFY(je::readReview(open(repo), {}).reviewed.has_value());
+    }
+
+    /// 按得比畫面快：上一個檔案晚到的結果不能移動新檔案裡的位置
+    /// Keys faster than the screen: a late result of the last file must not move the place in the new one.
+    void keysMayBeFasterThanTheScreen() {
+        TestRepo repo;
+        repo.init();
+        repo.git({"commit", "-am", "clean"});
+        constexpr int kFiles = 30;
+        const auto name = [](int i) { return QStringLiteral("file%1.txt").arg(i, 3, 10, QLatin1Char('0')); };
+        const auto lines = [](int i) { return numbered(400, QByteArray::number(i) + " "); };
+        for (int i = 0; i < kFiles; ++i) {
+            repo.write(name(i), lines(i));
+        }
+        repo.git({"add", "-A"});
+        repo.git({"commit", "-m", "files"});
+        // 一處、三處輪流：從只有一處的檔案走到有三處的，再走回來 / One change and three in turn, to walk from the shorter to the longer and back.
+        for (int i = 0; i < kFiles; ++i) {
+            QByteArray text = lines(i);
+            for (const char* line : {" 10\n", " 200\n", " 390\n"}) {
+                if (i % 2 == 1 || QByteArray(line) == " 10\n") {
+                    text.replace(QByteArray::number(i) + line, "changed here\n");
+                }
+            }
+            repo.write(name(i), text);
+        }
+        for (const int pace : {0, 1, 3}) {
+            QTemporaryDir store;
+            PanelFixture fixture(store.path(), repo.dir.path());
+            QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+            QTRY_VERIFY_WITH_TIMEOUT(!shown.isEmpty(), 20000);
+            const int total = fixture.panel.unseenCount();
+            QCOMPARE(total, kFiles / 2 * 4);
+            for (int i = 0; i < total; ++i) {
+                QCOMPARE(fixture.panel.unseenCount(), total - i);
+                fixture.press(Qt::Key_M);
+                for (int round = 0; round < pace; ++round) {
+                    QTest::qSleep(1);
+                    QCoreApplication::processEvents();
+                }
+            }
+            QCOMPARE(fixture.panel.unseenCount(), 0);
+        }
+    }
+
+    void keysMoveRevertUndoAndOpen() {
+        TestRepo repo;
+        repo.init();
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        QTRY_VERIFY(!shown.isEmpty());
+        const QByteArray changed = read(repo.dir.filePath("example.txt"));
+        QCOMPARE(fixture.panel.currentFile(), 0);
+        QCOMPARE(fixture.panel.currentHunk(), 0);
+        fixture.press(Qt::Key_N);
+        QCOMPARE(fixture.panel.currentHunk(), 1);
+        fixture.press(Qt::Key_Return);
+        QCOMPARE(fixture.opened, QStringList{"example.txt:10"});
+        fixture.unsaved.insert("example.txt");
+        fixture.press(Qt::Key_R);
+        QCOMPARE(fixture.messages.size(), 1);
+        QCOMPARE(read(repo.dir.filePath("example.txt")), changed);
+        fixture.unsaved.clear();
+        fixture.press(Qt::Key_R);
+        QTRY_COMPARE(fixture.messages.size(), 2);
+        QCOMPARE(read(repo.dir.filePath("example.txt")), QByteArray("ONE\nextra\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n"));
+        QTRY_COMPARE(fixture.panel.review().files.at(0).hunks.size(), 1);
+        fixture.press(Qt::Key_U);
+        QTRY_COMPARE(read(repo.dir.filePath("example.txt")), changed);
+        QTRY_COMPARE(fixture.panel.review().files.at(0).hunks.size(), 2);
+        fixture.press(Qt::Key_J);
+        QCOMPARE(fixture.panel.currentFile(), 1);
+        fixture.press(Qt::Key_K);
+        QCOMPARE(fixture.panel.currentFile(), 0);
+    }
+
+    void hintsLeadToTheirPlace() {
+        TestRepo repo;
+        repo.init();
+        repo.write("example.txt", "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n");
+        repo.write("other.txt", "other\n");
+        QVERIFY(QDir(repo.dir.path()).mkdir("tests"));
+        repo.write("requirements.txt", "a\n");
+        repo.write("tests/test_a.py", "x = 1\n\n\ndef test_one():\n    pass\n\n\ndef test_two():\n    pass\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "tests"});
+        repo.write("requirements.txt", "a\nb\n");
+        repo.write("tests/test_a.py", "x = 2\ny = missing\n\n\ndef test_two():\n    pass\n");
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        fixture.problems.append(je::Diagnostic{{{1, 4}, {1, 11}}, je::DiagnosticSeverity::Error, QStringLiteral("Undefined name `missing`"), {}, {}, -1});
+        fixture.marks.insert("tests/test_a.py", {je::CoverageMark::Covered, je::CoverageMark::Missing});
+        const auto* hints = fixture.panel.findChild<QListWidget*>("reviewHints");
+        QTRY_COMPARE(fixture.panel.review().files.size(), 2);
+        QTRY_VERIFY(hints->count() > 0);
+        QCOMPARE(hints->count(), 1);
+        QCOMPARE(hints->item(0)->text(), QString("Line 2: Changes which packages are installed."));
+        QVERIFY(qobject_cast<QListView*>(fixture.panel.focusProxy())->model()->index(0, 0).data(Qt::ToolTipRole).toString().contains("packages"));
+        fixture.press(Qt::Key_H);
+        QCOMPARE(hints->currentRow(), 0);
+        // 這個檔案沒有更多提示，到下一個有提示的檔案的第一則 / No more hints here, so on to the first one of the next file that has any.
+        fixture.press(Qt::Key_H);
+        QTRY_COMPARE(fixture.panel.currentFile(), 1);
+        QTRY_COMPARE(hints->count(), 3);
+        QCOMPARE(hints->findItems("Line 2: ", Qt::MatchStartsWith).size(), 3);
+        QCOMPARE(hints->findItems("The test test_one was removed", Qt::MatchContains).size(), 1);
+        auto* diff = static_cast<je::DiffView*>(fixture.panel.findChild<QWidget*>("reviewDiff"));
+        fixture.press(Qt::Key_H);
+        QTRY_COMPARE(diff->rightLineAtCursor(), 1);
+        while (hints->currentRow() < 2) {
+            fixture.press(Qt::Key_H);
+        }
+        QVERIFY(hints->hasFocus() || diff->rightEditor()->hasFocus() || !fixture.panel.isActiveWindow());
+    }
+
+    void aFileThatWasNotCheckedSaysSo() {
+        TestRepo repo;
+        repo.init();
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        fixture.checked = false;
+        const auto* note = fixture.panel.findChild<QLabel*>("reviewHintNote");
+        QTRY_VERIFY(note->text().contains("could not be checked"));
+        QVERIFY(note->isVisible() && !fixture.panel.findChild<QListWidget*>("reviewHints")->isVisible());
+        fixture.press(Qt::Key_H);
+        QVERIFY(fixture.messages.last().contains("There are no hints"));
+    }
+
+    void commentsFindTheirLineAgain() {
+        je::ReviewComment comment;
+        comment.path = "a.py";
+        comment.line = 2;
+        comment.code = "x = 1";
+        QCOMPARE(je::locateComment(comment, {"a", "x = 1", "b"}), std::optional(2));
+        QCOMPARE(je::locateComment(comment, {"x = 1", "new", "new", "x = 1", "b"}), std::optional(1));
+        QVERIFY(!je::locateComment(comment, {"a", "x = 2"}).has_value());
+        comment.deletedLine = true;
+        QCOMPARE(je::locateComment(comment, {"a"}), std::optional(1));
+        comment.id = 4;
+        comment.text = "why\nthis";
+        QCOMPARE(je::readReviewComments(je::serializeReviewComments({comment})), QList{comment});
+        QVERIFY(je::reviewCommentsText({comment}).contains("#4 a.py:2\n- x = 1\nwhy\nthis\n"));
+        QVERIFY(je::readReviewComments("[{\"id\":0}, 5]").isEmpty());
+    }
+
+    void commentsAreWrittenSentAndFollowed() {
+        TestRepo repo;
+        repo.init();
+        {
+            PanelFixture fixture(store_.path(), repo.dir.path());
+            QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+            QTRY_VERIFY(!shown.isEmpty());
+            fixture.press(Qt::Key_N);
+            fixture.press(Qt::Key_C);
+            auto* edit = fixture.panel.findChild<QPlainTextEdit*>("reviewCommentEdit");
+            QVERIFY(edit->hasFocus());
+            // 單鍵操作在寫意見時只是文字 / While writing, the single keys are just text.
+            QTest::keyClicks(edit, "Remove this jump");
+            QCOMPARE(edit->toPlainText(), QString("Remove this jump"));
+            QCOMPARE(fixture.panel.currentHunk(), 1);
+            QTest::keyClick(edit, Qt::Key_Return, Qt::ControlModifier);
+            QTRY_COMPARE(fixture.comments.openCount(), 1);
+            const je::ReviewComment written = fixture.comments.comments().first();
+            QCOMPARE(written.path, QString("example.txt"));
+            QCOMPARE(written.line, 11);
+            QCOMPARE(written.code, QString("TEN"));
+            fixture.press(Qt::Key_T);
+            QCOMPARE(fixture.sent.size(), 1);
+            QVERIFY(fixture.sent.first().contains("#1 example.txt:11\n> TEN\nRemove this jump"));
+        }
+        // 重新開啟後意見還在；處理過的意見顯示寫了之後的修改 / Comments survive a restart, and a handled one shows what changed since.
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        QTRY_COMPARE(fixture.comments.openCount(), 1);
+        QTRY_VERIFY(!shown.isEmpty());
+        repo.write("example.txt", "ONE\nextra\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten steps\n");
+        fixture.comments.setHandled(1, true, "Removed it");
+        QCOMPARE(fixture.comments.openCount(), 0);
+        fixture.panel.showComment(1);
+        QTRY_COMPARE(fixture.panel.review().request.base, je::ReviewBase::Point);
+        QCOMPARE(fixture.panel.review().files.size(), 1);
+        QCOMPARE(fixture.panel.review().files.first().hunks.size(), 1);
+        QCOMPARE(fixture.panel.review().files.first().hunks.first().range.currentStart, 10);
+        fixture.panel.finish();
+        QTRY_VERIFY(fixture.comments.comments().isEmpty());
+    }
+
+    void theFileBeingReadStaysUntilAsked() {
+        TestRepo repo;
+        repo.init();
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_COMPARE(fixture.panel.review().files.size(), 2);
+        QTRY_VERIFY(fixture.panel.findChild<QWidget*>("reviewDiff") != nullptr);
+        QPointer<QWidget> view = fixture.panel.findChild<QWidget*>("reviewDiff");
+        fixture.press(Qt::Key_M);
+        QCOMPARE(fixture.panel.unseenCount(), 2);
+        // 別的檔案變了：清單更新，畫面不動 / Another file changed: the list follows and the view stays.
+        repo.write("another.py", "x = 1\n");
+        fixture.panel.filesChanged();
+        QTRY_COMPARE(fixture.panel.review().files.size(), 3);
+        QCOMPARE(fixture.panel.unseenCount(), 3);
+        QVERIFY(!view.isNull() && view->isVisible());
+        const int file = fixture.panel.currentFile();
+        QCOMPARE(fixture.panel.review().files.at(file).change.path, QString("example.txt"));
+        // 正在看的檔案變了：先提示，按 G 才換；沒變的那一處仍然是看過的
+        // The file being read changed: only a notice until G is pressed, and the untouched change stays seen.
+        repo.write("example.txt", "ONE\nextra\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN AGAIN\n");
+        fixture.panel.filesChanged();
+        const auto notice = [&fixture] {
+            for (const QLabel* label : fixture.panel.findChildren<QLabel*>()) {
+                if (label->isVisible() && label->text().contains("Press G")) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(notice(), 10000);
+        QVERIFY(!view.isNull() && view->isVisible());
+        fixture.press(Qt::Key_G);
+        QTRY_VERIFY(view.isNull());
+        QVERIFY(!notice());
+        QCOMPARE(fixture.panel.unseenCount(), 3);
+    }
+};
+
+QTEST_MAIN(TestReview)
+#include "test_review.moc"

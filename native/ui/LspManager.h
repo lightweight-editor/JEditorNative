@@ -16,6 +16,7 @@
 namespace je {
 
 class LspClient;
+struct ProjectChanges;
 
 /// 專案層級的語言伺服器管理：每種語言一個主要伺服器加上任意多個附加伺服器，用到時才啟動，並保存各檔案的診斷。
 /// Project-wide language-server management: one primary server per language plus any number of additional
@@ -76,6 +77,9 @@ public:
     /// memory for it.
     static bool checksWholeProject();
     void setChecksWholeProject(bool enabled);
+
+    /// 專案檔案在磁碟上變了，告訴每個伺服器 / Project files changed on disk: tell every server.
+    void reportFileChanges(const ProjectChanges& changes);
 
     QList<Diagnostic> diagnostics(const QString& path) const;
     /// 所有有診斷的檔案（原始路徑）/ Every file that has diagnostics, by its original path.

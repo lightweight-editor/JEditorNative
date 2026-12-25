@@ -12,11 +12,11 @@
 
 namespace je {
 
-/// 視窗不在前景時值得用系統通知告訴使用者的事：執行或測試結束、長時間的背景工作結束、除錯器停下。
+/// 視窗不在前景時值得用系統通知告訴使用者的事：執行或測試結束、長時間的背景工作結束、除錯器停下，以及 AI 代理在等你或做完了。
 /// What is worth a system notification while the window is not in front: a run or test session ending, a long
-/// background task ending, the debugger pausing.
+/// background task ending, the debugger pausing, and an AI agent that needs you or is done.
 struct SystemEvent {
-    enum class Kind { RunFinished, TestsFinished, TaskFinished, TaskCancelled, DebuggerPaused };
+    enum class Kind { RunFinished, TestsFinished, TaskFinished, TaskCancelled, DebuggerPaused, AgentWaiting, AgentDone };
     Kind kind = Kind::RunFinished;
     /// 執行設定、測試工作階段、背景工作的名稱，或除錯器停下的檔名 / The run configuration, test session or task
     /// name, or the file the debugger stopped in.

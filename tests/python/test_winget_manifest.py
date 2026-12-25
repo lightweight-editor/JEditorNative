@@ -16,6 +16,8 @@ winget_manifest = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(winget_manifest)
 
 VERSION = "0.1.0.53"
+# winget 比資訊清單的格式舊時只會警告 / An older winget only warns about a newer manifest format
+VALIDATED_WITH_WARNINGS = 0x8A150028
 
 
 def package(folder: Path, member: str = "JEditorNative.exe", name: str = winget_manifest.archive_name(VERSION)) -> Path:
@@ -54,4 +56,4 @@ def test_winget_accepts_the_manifests(tmp_path):
     winget_manifest.write_manifests(VERSION, package(tmp_path), tmp_path / "winget")
     result = subprocess.run(["winget", "validate", "--manifest", str(tmp_path / "winget"), "--disable-interactivity"],
                             capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False)
-    assert result.returncode == 0, result.stdout
+    assert result.returncode in (0, VALIDATED_WITH_WARNINGS), result.stdout

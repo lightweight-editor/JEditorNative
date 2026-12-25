@@ -1,5 +1,8 @@
 #include "core/LspFeatures.h"
 
+#include "core/FileIndex.h"
+
+#include <QDir>
 #include <QJsonArray>
 #include <QRegularExpression>
 #include <QStringList>
@@ -192,6 +195,22 @@ QJsonObject toJson(const Diagnostic& diagnostic) {
         object.insert("code", diagnostic.code);
     }
     return object;
+}
+
+QJsonArray fileEvents(const QString& root, const ProjectChanges& changes) {
+    // LSP 的 FileChangeType / LSP's FileChangeType.
+    enum { Created = 1, Changed = 2, Deleted = 3 };
+    QJsonArray events;
+    const QDir folder(root);
+    const auto append = [&events, &folder](const QStringList& files, int type) {
+        for (const QString& file : files) {
+            events.append(QJsonObject{{"uri", pathToUri(QDir::cleanPath(folder.absoluteFilePath(file)))}, {"type", type}});
+        }
+    };
+    append(changes.created, Created);
+    append(changes.changed, Changed);
+    append(changes.deleted, Deleted);
+    return events;
 }
 
 }  // namespace je

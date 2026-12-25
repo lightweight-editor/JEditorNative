@@ -29,6 +29,7 @@ struct DebugTarget final : QObject {
     bool stopped = false;
     bool atBreakpoint = false;
     bool byPause = false;
+    QString stopReason;
 };
 
 QProcessEnvironment adapterEnvironment(const DebugLaunch& launch);

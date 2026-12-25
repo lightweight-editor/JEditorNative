@@ -3,6 +3,25 @@
 只放還沒做的事，一律以繁體中文記錄。做完就在同一個 commit 裡刪掉這條，並在 `docs/updates/` 新增一筆 `#done` 紀錄。
 編號 `#n` 不重用。標記：〔決定〕需擁有者拍板、〔阻塞〕在等別的事、〔未確認〕觀察到但還沒證實。
 
+## 方向
+
+2026-12-25 擁有者決定：定位從「輕量版 PyCharm」改成「**AI 寫程式時，人用來審查、偵錯和接手的輕量工作台**」。
+
+- **暫停補 PyCharm 的對等功能。** 現有功能保留並修正錯誤，不再新增。新功能要能讓審查、偵錯或接手更快，否則不做。
+  `docs/pycharm-feature-map.md` 只在現有行為改變時更新。
+- **不擴充內建 AI 助理。** 寫程式交給使用者選的代理（Claude Code、Codex 等），這裡負責看、查錯與接手。
+- **先做審查，再做 MCP 工具。** [PyCharm 的 MCP 伺服器](https://www.jetbrains.com/help/pycharm/mcp-server.html)已有檔案問題、重新命名與
+  執行組態，說明裡也提到啟動偵錯的工具；用 debugpy 的開源 MCP 伺服器也有好幾個。所以這些工具是必備，不是優勢。優勢要來自
+  「外部代理改完後，人能很快看完並交回意見」、「人和代理共用同一個偵錯工作階段」，以及同時開好幾個 worktree 仍然省記憶體。
+- **接下來的重點是和代理協作**（2026-12-25 擁有者決定），參考 [Orca](https://github.com/stablyai/orca)（MIT，Electron 桌面程式，同時啟動與調度很多個代理）。
+  - 採用：知道每個代理在工作、等人還是做完（[Agents & sessions](https://orca.dev/docs/model/agents-sessions)）、做完時通知、
+    把意見一次送給選定的代理（[Annotate AI Diff](https://orca.dev/docs/review/annotate-ai-diff)）、新 worktree 的準備指令、
+    代理自己寫一行進度（[Worktree checkpoints](https://orca.dev/docs/cli/worktree-checkpoints)）。
+  - 不採用：排程機器人、手機 App、雲端主機、聊天介面、多代理調度、帳號切換、代理瀏覽器。這些會讓編輯器變重，或是代理自己就有。
+  - 不同的做法：Orca 啟動代理時預設加上略過權限確認的參數，這裡一律沿用代理自己的權限設定。Orca 的說明沒有提到和代理共用偵錯工作階段，
+    這裡要把失敗的測試與停下來的偵錯狀態也能一鍵交給代理。
+- **實體驗收的順序**：先做和新定位有關的 #2、#14、#15、#16、#64、#67，以及 #27 裡的 MCP。其餘保留，不擋發布。
+
 ## 實體驗收
 
 自動化測試涵蓋了邏輯、編輯行為，以及對真正 basedpyright、debugpy、pytest、git 的整合；截圖確認了版面、主題與
@@ -96,12 +115,20 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   工具視窗連到真的 PyPI、擱置與取回、最近的變更；Pull Request 視窗對真的 GitHub 倉庫、Data View 對真的 pandas／NumPy
   資料與 debugpy、編輯器右鍵選單與分組後的設定對話框。
 
+- **#86** 第一階段的試用：用真的代理工作一週，每次審查記下用了哪個工具、為什麼。如果有一半以上改用 `git diff` 或其他編輯器，先改善
+  審查，再發布第二階段。
+- **#102** 用真的 Claude Code 與 Codex 帳號確認代理狀態：在編輯器的終端機與外面的終端機各跑一次，看狀態列、分頁與通知是否跟得上
+  「工作中、在等你、做完」，包括等待核准與中途按 `Esc`。Codex 要先在 `/hooks` 信任複製的 hook。自動測試用的是照官方文件寫的事件內容。
+  也從「Git › 工作樹…」各啟動一次，確認它收到要做的事、會照原本的設定詢問權限。
+
 ## 待辦
 
-依序進行；每項完成就刪掉並記到 `docs/updates/`。
+依序進行；每項完成就刪掉並記到 `docs/updates/`。每一項都要有 Qt Test、四種語言的介面文字、英文與繁中的使用指南，並量測前後的記憶體與 CPU。
 
-第三階段：發布品質
+發布
 
-- **#53** winget 上架。資訊清單由發布流程產生（`exe/winget_manifest.py`），v0.1.0.85 的已通過 `winget validate`，校驗碼與下載檔
-  相符。擁有者已決定（2026-12-24）：套件識別碼用 `JE-Chen.JEditorNative`，不付費申請 Windows 簽章與 macOS 公證。還要在下一版發布後
-  用資訊清單實際安裝一次，再送到 microsoft/winget-pkgs。
+- **#103** 發布這一版：推送 `dev`、CI 通過後合併到 `main` 並發行。同時把 GitHub 倉庫描述改成
+  "A lightweight workbench to review, debug and take over the Python code that AI writes, for Windows, Linux and macOS"。要擁有者同意才能動手。
+- **#53** winget 上架。套件識別碼是 `JE-Chen.JEditorNative`，不付費申請 Windows 簽章與 macOS 公證（擁有者決定，2026-12-24）。
+  v0.1.0.91 已送出（microsoft/winget-pkgs#516501，2026-12-25）。自動檢查全部通過，貢獻者授權條款（CLA）已同意。
+  剩下：等套件庫的審核人員核准，並依意見修正，直到合併。

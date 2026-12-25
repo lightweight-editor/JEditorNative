@@ -1,7 +1,7 @@
 ---
 title: 從原始碼建置
 parent: 繁體中文
-nav_order: 17
+nav_order: 18
 ---
 
 # 從原始碼建置

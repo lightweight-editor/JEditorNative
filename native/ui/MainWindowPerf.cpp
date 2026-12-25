@@ -7,6 +7,7 @@
 #include "core/PerfScript.h"
 #include "ui/CodeEditor.h"
 #include "ui/PerfRunner.h"
+#include "ui/ReviewPanel.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -60,7 +61,8 @@ void MainWindow::runPerformanceScript() {
 }
 
 PerfRunner* MainWindow::startPerformanceScript(const PerfScript& script) {
-    auto* runner = new PerfRunner(this, {[this](const QString& file) { return openFile(file); }, [this] { return currentEditor(); }, projectRoot_},
+    auto* runner = new PerfRunner(this, {[this](const QString& file) { return openFile(file); }, [this] { return currentEditor(); }, projectRoot_,
+                                          [this] { return review_ != nullptr && review_->hasShownDifference(); }},
                                   this);
     connect(runner, &PerfRunner::finished, runner, &QObject::deleteLater);
     runner->run(script);

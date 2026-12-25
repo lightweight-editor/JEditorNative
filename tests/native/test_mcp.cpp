@@ -1,7 +1,13 @@
 #include "core/HttpMessage.h"
 #include "core/McpProtocol.h"
+#include "core/ReviewComments.h"
+#include "core/Settings.h"
+#include "core/WorktreeOverview.h"
 #include "ui/CodeEditor.h"
 #include "ui/MainWindow.h"
+#include "ui/NotificationCenter.h"
+
+#include "McpClient.h"
 
 #include <QAction>
 #include <QClipboard>
@@ -11,23 +17,28 @@
 #include <QStatusBar>
 #include <QTemporaryDir>
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
+#include <QTcpServer>
 #include <QTcpSocket>
+#include <QToolButton>
 #include <QtTest>
+
+#include <algorithm>
+#include <memory>
+
+using namespace mcp_fixture;
 
 namespace {
 
 const QByteArray kToken(64, 'a');
+constexpr je::McpAccess kRead = je::McpAccess::Read;
 
 QByteArray post(const QJsonObject& body, const QByteArray& token = kToken, const QByteArray& extra = {}) {
     const QByteArray json = QJsonDocument(body).toJson(QJsonDocument::Compact);
     return "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer " + token + "\r\nContent-Type: application/json\r\n"
            + extra + "Content-Length: " + QByteArray::number(json.size()) + "\r\n\r\n" + json;
-}
-
-QJsonObject request(const char* method, int id = 1, const QJsonObject& params = {}) {
-    return {{"jsonrpc", "2.0"}, {"id", id}, {"method", QLatin1String(method)}, {"params", params}};
 }
 
 // 送一個 HTTP 請求並讀到連線關閉 / Send one HTTP request and read until the connection closes.
@@ -47,6 +58,15 @@ QByteArray exchange(quint16 port, const QByteArray& raw) {
 
 QJsonObject jsonBody(const QByteArray& response) {
     return QJsonDocument::fromJson(response.mid(response.indexOf("\r\n\r\n") + 4)).object();
+}
+
+QAction* actionNamed(const je::MainWindow& window, const QString& text) {
+    for (auto* action : window.findChildren<QAction*>()) {
+        if (action->text() == text) {
+            return action;
+        }
+    }
+    return nullptr;
 }
 
 }  // namespace
@@ -71,22 +91,22 @@ private slots:
     }
 
     void protocolAnswersLocallyAndForwardsToolCalls() {
-        const auto initialize = je::handleMcpMessage(request("initialize", 1, {{"protocolVersion", "2025-03-26"}}));
+        const auto initialize = je::handleMcpMessage(request("initialize", 1, {{"protocolVersion", "2025-03-26"}}), kRead);
         QCOMPARE(initialize.kind, je::McpDecision::Kind::Reply);
         QCOMPARE(initialize.reply.value("result").toObject().value("protocolVersion").toString(), QString("2025-03-26"));
-        const auto future = je::handleMcpMessage(request("initialize", 1, {{"protocolVersion", "2099-01-01"}}));
+        const auto future = je::handleMcpMessage(request("initialize", 1, {{"protocolVersion", "2099-01-01"}}), kRead);
         QCOMPARE(future.reply.value("result").toObject().value("protocolVersion").toString(), QString("2025-11-25"));
-        QCOMPARE(je::handleMcpMessage(QJsonObject{{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}}).kind,
+        QCOMPARE(je::handleMcpMessage(QJsonObject{{"jsonrpc", "2.0"}, {"method", "notifications/initialized"}}, kRead).kind,
                  je::McpDecision::Kind::Accepted);
-        QCOMPARE(je::handleMcpMessage(request("tools/list")).reply.value("result").toObject().value("tools").toArray().size(),
-                 je::mcpTools().size());
-        const auto call = je::handleMcpMessage(request("tools/call", 7, {{"name", "read_file"}, {"arguments", QJsonObject{{"path", "a.py"}}}}));
+        QCOMPARE(je::handleMcpMessage(request("tools/list"), kRead).reply.value("result").toObject().value("tools").toArray().size(),
+                 je::mcpTools(kRead).size());
+        const auto call = je::handleMcpMessage(request("tools/call", 7, {{"name", "read_file"}, {"arguments", QJsonObject{{"path", "a.py"}}}}), kRead);
         QCOMPARE(call.kind, je::McpDecision::Kind::Forward);
         QCOMPARE(call.id.toInt(), 7);
         QCOMPARE(call.arguments.value("path").toString(), QString("a.py"));
-        QCOMPARE(je::handleMcpMessage(request("tools/call", 8, {{"name", "rm_rf"}})).reply.value("error").toObject().value("code").toInt(), -32602);
-        QCOMPARE(je::handleMcpMessage(request("resources/list")).reply.value("error").toObject().value("code").toInt(), -32601);
-        QCOMPARE(je::handleMcpMessage(QJsonValue(5)).reply.value("error").toObject().value("code").toInt(), -32600);
+        QCOMPARE(je::handleMcpMessage(request("tools/call", 8, {{"name", "rm_rf"}}), kRead).reply.value("error").toObject().value("code").toInt(), -32602);
+        QCOMPARE(je::handleMcpMessage(request("resources/list"), kRead).reply.value("error").toObject().value("code").toInt(), -32601);
+        QCOMPARE(je::handleMcpMessage(QJsonValue(5), kRead).reply.value("error").toObject().value("code").toInt(), -32600);
         QVERIFY(je::allowedMcpOrigin({}));
         QVERIFY(je::allowedMcpOrigin("http://localhost:6274"));
         QVERIFY(je::allowedMcpOrigin("http://127.0.0.1"));
@@ -98,7 +118,7 @@ private slots:
         QProcess helper;
         helper.start(QStringLiteral(JEDITOR_MCP_HELPER));
         QVERIFY(helper.waitForStarted());
-        helper.write("{\"port\":0,\"token\":\"" + kToken + "\"}\n");
+        helper.write("{\"access\":\"read\"}\n{\"port\":0,\"token\":\"" + kToken + "\"}\n");
         QTRY_VERIFY(helper.canReadLine());
         const quint16 port = static_cast<quint16>(QJsonDocument::fromJson(helper.readLine()).object().value("listening").toInt());
         QVERIFY(port > 0);
@@ -146,12 +166,8 @@ private slots:
         auto* editor = window.openFile(QDir::cleanPath(dir.filePath("main.py")));
         QVERIFY(editor);
         editor->insertPlainText("# unsaved\n");
-        QAction* run = nullptr;
-        QAction* copy = nullptr;
-        for (auto* action : window.findChildren<QAction*>()) {
-            run = action->text() == "Run MCP Server" ? action : run;
-            copy = action->text() == "Copy Client Configuration" ? action : copy;
-        }
+        QAction* run = actionNamed(window, "Serve over HTTP");
+        QAction* copy = actionNamed(window, "Copy HTTP Client Configuration");
         QVERIFY(run && copy);
         run->setChecked(true);
         QTRY_VERIFY_WITH_TIMEOUT(window.statusBar()->currentMessage().contains("MCP server running"), 10000);
@@ -181,6 +197,145 @@ private slots:
         QVERIFY(call("read_file", {{"path", "../outside.txt"}}).contains("outside the project"));
         run->setChecked(false);
         QVERIFY(!run->isChecked());
+    }
+
+    void everyClientFindsTheWindowOfItsOwnWorktree() {
+        QTemporaryDir dir;
+        const QString main = QDir::cleanPath(dir.filePath("main"));
+        // 另一個 worktree 就放在主專案底下，代理工具常這樣做 / The other worktree lies below the main project, as agent tools often do.
+        const QString other = main + "/.trees/other";
+        writeFile(main + "/.git/HEAD", "ref: refs/heads/main\n");
+        writeFile(main + "/main.py", "in main\n");
+        writeFile(other + "/.git", "gitdir: " + (main + "/.git/worktrees/other").toUtf8() + "\n");
+        writeFile(other + "/main.py", "in other\n");
+        writeFile(other + "/pkg/deep.py", "");
+        auto first = std::make_unique<je::MainWindow>();
+        first->startWith(main);
+        Client inMain(main);
+        Client inOther(other + "/pkg");
+        QCOMPARE(inMain.ask("initialize", {{"protocolVersion", "2025-11-25"}}).value("result").toObject().value("capabilities").toObject()
+                     .value("tools").toObject().value("listChanged").toBool(), true);
+        QCOMPARE(inMain.call("read_file", {{"path", "main.py"}}), QString("in main\n"));
+        // 只開著主專案時，不能替另一個 worktree 回答 / With only the main project open, it must not answer for the other worktree.
+        QVERIFY(inOther.call("read_file", {{"path", "main.py"}}).contains("is not open in JEditor Native"));
+        QVERIFY(inOther.failed);
+
+        je::MainWindow second;
+        second.startWith(other);
+        QCOMPARE(inOther.call("read_file", {{"path", "main.py"}}), QString("in other\n"));
+        QCOMPARE(inMain.call("read_file", {{"path", "main.py"}}), QString("in main\n"));
+
+        // 編輯器重啟後，同一個用戶端不必重新設定 / After the editor restarts, the same client needs no new setup.
+        first.reset();
+        QTRY_VERIFY(inMain.call("read_file", {{"path", "main.py"}}).contains("is not open"));
+        first = std::make_unique<je::MainWindow>();
+        first->startWith(main);
+        QCOMPARE(inMain.call("read_file", {{"path", "main.py"}}), QString("in main\n"));
+    }
+
+    void theUserDecidesWhatClientsMayDo() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("main.py"), "x = 1\n");
+        je::MainWindow window;
+        window.startWith(QDir::cleanPath(dir.path()));
+        Client client(dir.path());
+        const auto tools = [&client] { return client.ask("tools/list").value("result").toObject().value("tools").toArray().size(); };
+        QCOMPARE(tools(), je::mcpTools(kRead).size());
+        const auto* status = window.findChild<QToolButton*>("McpStatus");
+        QVERIFY(status);
+        QTRY_VERIFY(status->isVisibleTo(&window));
+        QCOMPARE(status->text(), QString("AI: read"));
+
+        actionNamed(window, "No Access")->trigger();
+        QCOMPARE(status->text(), QString("AI: no access"));
+        QVERIFY(client.call("read_file", {{"path", "main.py"}}).contains("turned off access"));
+        QVERIFY(client.failed);
+        QCOMPARE(tools(), 0);
+        QVERIFY(client.notifications.contains("notifications/tools/list_changed"));
+
+        actionNamed(window, "Read, Run and Change Files")->trigger();
+        QTRY_COMPARE(tools(), je::mcpTools(je::McpAccess::Change).size());
+        QCOMPARE(client.call("read_file", {{"path", "main.py"}}), QString("x = 1\n"));
+        // 權限只屬於這個專案 / The level belongs to this project only.
+        QTemporaryDir unrelated;
+        je::MainWindow second;
+        second.startWith(QDir::cleanPath(unrelated.path()));
+        QVERIFY(actionNamed(second, "Read the Project")->isChecked());
+    }
+
+    void reviewCommentsAreReadAndAnswered() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("main.py"), "added later\nx = 1\n");
+        je::MainWindow window;
+        window.startWith(QDir::cleanPath(dir.path()));
+        Client client(dir.path());
+        QVERIFY(client.call("get_review_comments").contains("no open review comments"));
+        je::ReviewComment comment;
+        comment.path = "main.py";
+        comment.line = 1;
+        comment.code = "x = 1";
+        comment.text = "Use a better name";
+        auto* store = window.findChild<je::ReviewCommentStore*>();
+        store->add(comment);
+        const QJsonObject read = QJsonDocument::fromJson(client.call("get_review_comments").toUtf8()).array().first().toObject();
+        QCOMPARE(read.value("comment").toString(), QString("Use a better name"));
+        QCOMPARE(read.value("line").toInt(), 2);
+        QVERIFY(client.call("resolve_review_comment", {{"id", 99}, {"note", "x"}}).contains("no review comment"));
+        QVERIFY(client.call("resolve_review_comment", {{"id", read.value("id")}, {"note", "Renamed it"}}).contains("left: 0"));
+        QCOMPARE(store->comments().first().note, QString("Renamed it"));
+        QVERIFY(window.statusBar()->currentMessage().contains("Renamed it"));
+    }
+
+    void theProgressNoteIsKeptForTheOverview() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("main.py"), "x = 1\n");
+        je::MainWindow window;
+        window.startWith(QDir::cleanPath(dir.path()));
+        Client client(dir.path());
+        QVERIFY(client.call("report_progress", {{"note", "  "}}).contains("empty"));
+        QCOMPARE(client.call("report_progress", {{"note", "Added rounding,\nnow testing"}}), QString("The user can see it."));
+        QVERIFY(window.statusBar()->currentMessage().contains("Added rounding, now testing"));
+        const je::CheckpointStore store = je::openCheckpointStore(je::checkpointContext(dir.path()), QDir(je::configDirectory()).filePath("checkpoints"), nullptr);
+        QVERIFY(store.isValid());
+        const std::optional<je::ProgressNote> note = je::readProgressNote(store);
+        QVERIFY(note && note->text == "Added rounding, now testing" && !note->ready);
+        QCOMPARE(client.call("report_progress", {{"note", "Rounding works"}, {"ready_for_review", true}}), QString("The user can see it."));
+        QVERIFY(je::readProgressNote(store)->ready);
+        // 沒有代理回報狀態時才通知，免得同一件事說兩次 / Announced only when no agent reports its state, so nothing is said twice.
+        const auto& entries = je::NotificationCenter::of(&window)->log().entries();
+        QVERIFY(std::any_of(entries.cbegin(), entries.cend(), [](const je::NotificationEntry& entry) { return entry.title == "Ready for review" && entry.content == "Rounding works"; }));
+    }
+
+    void theHelperEndsWithItsLastClient() {
+        QTemporaryDir dir;
+        je::MainWindow window;
+        window.startWith(QDir::cleanPath(dir.path()));
+        const auto helpers = [&window] {
+            const auto processes = window.findChildren<QProcess*>();
+            return std::count_if(processes.begin(), processes.end(), [](const QProcess* process) { return process->program().contains("JEditorMcp"); });
+        };
+        QCOMPARE(helpers(), 0);
+        {
+            Client client(dir.path());
+            QVERIFY(client.call("get_open_files").contains("No files are open"));
+            QCOMPARE(helpers(), 1);
+        }
+        QTRY_COMPARE(helpers(), 0);
+    }
+
+    void aTakenPortIsReplaced() {
+        QTcpServer taken;
+        QVERIFY(taken.listen(QHostAddress::LocalHost, 0));
+        QProcess helper;
+        helper.start(QStringLiteral(JEDITOR_MCP_HELPER));
+        QVERIFY(helper.waitForStarted());
+        helper.write("{\"port\":" + QByteArray::number(taken.serverPort()) + ",\"token\":\"" + kToken + "\"}\n");
+        QTRY_VERIFY(helper.canReadLine());
+        const int port = QJsonDocument::fromJson(helper.readLine()).object().value("listening").toInt();
+        QVERIFY(port > 0);
+        QVERIFY(port != taken.serverPort());
+        helper.write("{\"port\":-1}\n");
+        QVERIFY(helper.waitForFinished(5000));
     }
 };
 

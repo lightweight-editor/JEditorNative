@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/AgentLaunch.h"
 #include "core/GitParse.h"
 
 #include <QByteArray>
@@ -20,6 +21,7 @@ class QWidget;
 
 namespace je {
 
+class AgentMonitor;
 class CodeEditor;
 class CommitPanel;
 class GitExtras;
@@ -67,11 +69,18 @@ public:
         std::function<bool(std::function<void()>)> saveAll;
         /// 開專案（複製遠端倉庫之後）/ Open a project, after cloning.
         std::function<void(const QString& path)> openProject;
+        /// 開啟另一個資料夾的審查視窗 / Open the review window of another folder.
+        std::function<void(const QString& path)> reviewProject;
+        /// 代理的狀態，工作樹總覽要用 / The agents' state, for the worktree overview.
+        std::function<AgentMonitor*()> agents;
+        /// 在這個資料夾的視窗啟動代理 / Starts an agent in the window of this folder.
+        std::function<void(const QString& folder, const AgentRequest& request)> launchAgent;
     };
 
     GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hooks hooks);
 
     void createMenu(QMenuBar* menuBar);
+    QMenu* menu() const { return menu_; }
     QWidget* statusWidget() const;
     void setProjectRoot(const QString& root);
     void attachEditor(CodeEditor* editor);

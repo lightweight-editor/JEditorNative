@@ -1,0 +1,298 @@
+// MainWindow 的 AI 代理狀態：狀態列的按鈕、終端機分頁的標記、通知，以及給編輯器外的代理用的 hook。
+// The AI agents part of MainWindow: the button in the status bar, the marks on terminal tabs, notifications, and the hooks for
+// agents outside the editor.
+
+#include "ui/MainWindow.h"
+
+#include "core/AgentLaunch.h"
+#include "core/Checkpoints.h"
+#include "core/McpProtocol.h"
+#include "core/Settings.h"
+#include "core/WorktreeOverview.h"
+#include "ui/AgentMonitor.h"
+#include "ui/McpBridge.h"
+#include "ui/NotificationCenter.h"
+#include "ui/SharedDebug.h"
+#include "ui/TerminalPanel.h"
+#include "ui/TerminalWidget.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QCursor>
+#include <QDir>
+#include <QJsonDocument>
+#include <QFutureWatcher>
+#include <QMenu>
+#include <QProcess>
+#include <QStatusBar>
+#include <QTextDocument>
+#include <QToolButton>
+#include <QtConcurrentRun>
+
+namespace je {
+
+namespace {
+
+constexpr int kStatusMs = 8000;
+constexpr char kNotificationGroup[] = "Agents";
+
+QString seenKey(const AgentSession& agent) {
+    return agent.id + u'@' + QString::number(agent.since.toMSecsSinceEpoch());
+}
+
+}  // namespace
+
+void MainWindow::createAgentMonitor() {
+    agents_ = new AgentMonitor(QDir(configDirectory()).filePath(QStringLiteral("agents")), fileWatcher_, this);
+    agentStatus_ = new QToolButton(this);
+    agentStatus_->setObjectName(QStringLiteral("AgentStatus"));
+    agentStatus_->setAutoRaise(true);
+    agentStatus_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    agentStatus_->hide();
+    connect(agentStatus_, &QToolButton::clicked, this, &MainWindow::showAgents);
+    connect(terminal_, &TerminalPanel::agentChanged, agents_, &AgentMonitor::report);
+    connect(terminal_, &TerminalPanel::agentGone, agents_, &AgentMonitor::forget);
+    connect(agents_, &AgentMonitor::changed, this, [this] {
+        terminal_->showAgents(agents_->everywhere());
+        updateAgentStatus();
+    });
+    connect(agents_, &AgentMonitor::attention, this, &MainWindow::announceAgent);
+}
+
+void MainWindow::updateAgentStatus() {
+    QList<AgentSession> shown = agents_->agents();
+    shown.removeIf([this](const AgentSession& agent) { return seenAgents_.contains(seenKey(agent)); });
+    agentStatus_->setVisible(!shown.isEmpty());
+    if (shown.isEmpty()) {
+        return;
+    }
+    const AgentSession& first = shown.constFirst();
+    QString text = agentText(first);
+    if (shown.size() > 1) {
+        text = tr("%1, and %2 more").arg(text).arg(shown.size() - 1);
+    }
+    agentStatus_->setIcon(agentIcon(first.phase));
+    agentStatus_->setText(text);
+    agentStatus_->setAccessibleName(text);
+    agentStatus_->setToolTip(Qt::convertFromPlainText(first.message.isEmpty() ? tr("Click to go to it") : first.message));
+}
+
+void MainWindow::showAgents() {
+    const QList<AgentSession> agents = agents_->agents();
+    if (agents.size() == 1) {
+        showAgent(agents.constFirst());
+        return;
+    }
+    QMenu menu(this);
+    for (const AgentSession& agent : agents) {
+        const QString text = tr("%1 (%2)").arg(agentText(agent), timeAgo(agent.since));
+        menu.addAction(agentIcon(agent.phase), QString(text).replace(u'&', QStringLiteral("&&")), this, [this, agent] { showAgent(agent); });
+    }
+    menu.exec(agentStatus_->mapToGlobal(QPoint(0, -menu.sizeHint().height())));
+}
+
+void MainWindow::showAgent(const AgentSession& agent) {
+    if (agent.phase == AgentSession::Phase::Done) {
+        showReview();
+        return;
+    }
+    if (TerminalWidget* terminal = terminal_->terminalNamed(agent.terminal)) {
+        showBottomPanel(terminal_);
+        terminal_->showTerminal(terminal);
+        terminal->setFocus();
+        return;
+    }
+    const QString where = agent.terminal.isEmpty() ? tr("%1 runs in a terminal outside the editor") : tr("%1 runs in the terminal of another editor window");
+    statusBar()->showMessage(where.arg(agent.agent), kStatusMs);
+}
+
+void MainWindow::markAgentsSeen() {
+    // 只記現在做完的；其他的已經不在了 / Only those done now are kept, as the others are gone.
+    seenAgents_.clear();
+    for (const AgentSession& agent : agents_->agents()) {
+        if (agent.phase == AgentSession::Phase::Done) {
+            seenAgents_.insert(seenKey(agent));
+        }
+    }
+    updateAgentStatus();
+}
+
+void MainWindow::announceAgent(const AgentSession& agent) {
+    const TerminalWidget* terminal = terminal_->terminalNamed(agent.terminal);
+    // 人就在那個終端機前面 / The person is in front of that terminal already.
+    if (terminal != nullptr && terminal->hasFocus() && isActiveWindow()) {
+        return;
+    }
+    const bool done = agent.phase == AgentSession::Phase::Done;
+    QList<NotificationAction> actions;
+    if (terminal != nullptr) {
+        actions.append({tr("Show Terminal"), [this, name = agent.terminal] {
+                            if (TerminalWidget* found = terminal_->terminalNamed(name)) {
+                                showBottomPanel(terminal_);
+                                terminal_->showTerminal(found);
+                                found->setFocus();
+                            }
+                        }});
+    }
+    if (done) {
+        actions.prepend({tr("Review Changes"), [this, agent] { showAgent(agent); }});
+    }
+    NotificationCenter::post(this, {.group = QLatin1StringView(kNotificationGroup), .title = agentText(agent), .content = agent.message, .actions = actions, .sticky = !done});
+}
+
+void MainWindow::forgetOwnAgents() {
+    for (const QString& terminal : terminal_->openTerminals()) {
+        agents_->forget(terminal);
+    }
+}
+
+void MainWindow::addAgentHookActions(QMenu* menu) {
+    QMenu* hooks = menu->addMenu(tr("Copy Status Hooks"));
+    const auto copy = [this](const QJsonObject& json, const QString& file) {
+        QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Indented)));
+        statusBar()->showMessage(tr("Copied. Add it to %1 once, and the editor shows what the agent is doing in every terminal.").arg(file), kStatusMs);
+    };
+    addAction(hooks, QStringLiteral("Claude Code"), QKeySequence(), [copy] { copy(claudeStatusHooks(McpBridge::helperPath()), QStringLiteral("~/.claude/settings.json")); });
+    addAction(hooks, QStringLiteral("Codex"), QKeySequence(), [copy] { copy(codexStatusHooks(McpBridge::helperPath()), QStringLiteral("~/.codex/hooks.json")); });
+}
+
+void MainWindow::sendToAgent(const QString& text) {
+    QList<AgentSession> here;
+    for (const AgentSession& agent : agents_->everywhere()) {
+        if (terminal_->terminalNamed(agent.terminal) != nullptr) {
+            here.append(agent);
+        }
+    }
+    if (here.isEmpty()) {
+        // 也許是認不出來的代理，交給目前的終端機 / It may be an agent that is not recognized, so use the current terminal.
+        offerToAgent(text, terminal_->currentTerminal(), nullptr);
+        return;
+    }
+    if (here.size() == 1) {
+        offerToAgent(text, terminal_->terminalNamed(here.constFirst().terminal), &here.constFirst());
+        return;
+    }
+    auto* menu = new QMenu(this);
+    menu->setObjectName(QStringLiteral("agentTargets"));
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addSection(tr("Send to"));
+    for (const AgentSession& agent : std::as_const(here)) {
+        menu->addAction(agentIcon(agent.phase), agentText(agent).replace(u'&', QStringLiteral("&&")), this,
+                        [this, text, agent] { offerToAgent(text, terminal_->terminalNamed(agent.terminal), &agent); });
+    }
+    menu->setActiveAction(menu->actions().value(1));
+    menu->popup(QCursor::pos());
+}
+
+void MainWindow::offerToAgent(const QString& text, TerminalWidget* terminal, const AgentSession* agent) {
+    // 正在等核准時，貼上的內容可能被當成回答；只有代理自己回報的才確定是在等核准
+    // While it waits for approval, pasted text could be taken for the answer. Only an agent's own report makes that certain.
+    const bool asking = agent != nullptr && agent->phase == AgentSession::Phase::Waiting && agent->reportsItself();
+    if (!asking && terminal != nullptr && terminal->offerText(text)) {
+        showBottomPanel(terminal_);
+        terminal_->showTerminal(terminal);
+        terminal->setFocus();
+        statusBar()->showMessage(tr("The text is in the terminal. Add to it if you like, then press Enter to send it."), kStatusMs);
+        return;
+    }
+    QApplication::clipboard()->setText(text);
+    statusBar()->showMessage(asking ? tr("%1 is waiting for an answer, so the text was copied instead. Paste it once you have answered.").arg(agent->agent)
+                                    : tr("No agent is ready for pasted text in this window's terminals, so the text was copied instead."), kStatusMs);
+}
+
+void MainWindow::sendDebugStateToAgent() {
+    sharedDebug_->describeStop(projectRoot_, this, [this](const QString& text) { sendToAgent(text); });
+}
+
+void MainWindow::recordAgentProgress(const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply) {
+    const ProgressNote note{arguments.value("note").toString().simplified(), arguments.value("ready_for_review").toBool(), QDateTime::currentDateTimeUtc()};
+    if (projectRoot_.isEmpty() || note.text.isEmpty()) {
+        reply(mcpTextResult(projectRoot_.isEmpty() ? QStringLiteral("No project is open.") : QStringLiteral("The note is empty."), true));
+        return;
+    }
+    auto saved = std::make_shared<bool>(false);
+    checkpoints_->run(this, [saved, note](const CheckpointStore& store, const QString&) { *saved = store.isValid() && saveProgressNote(store, note); },
+                      [this, saved, note, reply = std::move(reply)] {
+        if (!*saved) {
+            reply(mcpTextResult(QStringLiteral("The note could not be saved."), true));
+            return;
+        }
+        reply(mcpTextResult(QStringLiteral("The user can see it.")));
+        // 會自己回報狀態的代理，做完時已經有通知 / An agent that reports its state is announced when it is done anyway.
+        if (note.ready && agents_->agents().isEmpty()) {
+            NotificationCenter::post(this, {.group = QLatin1StringView(kNotificationGroup), .title = tr("Ready for review"), .content = note.text,
+                                            .actions = {{tr("Review Changes"), [this] { showReview(); }}}});
+        } else {
+            statusBar()->showMessage(tr("Agent: %1").arg(note.text), kStatusMs);
+        }
+    });
+}
+
+void MainWindow::startAgent(const AgentRequest& request) {
+    showBottomPanel(terminal_);
+    runAgentSetup(request, 0);
+}
+
+void MainWindow::runAgentSetup(const AgentRequest& request, qsizetype step) {
+    if (step >= request.setup.size()) {
+        // 準備指令可能剛建立了虛擬環境 / The setup may have just created the virtual environment.
+        updateTerminalContext();
+        if (!request.command.isEmpty()) {
+            launchAgent(request);
+        }
+        return;
+    }
+    const QString line = request.setup.at(step);
+    TerminalWidget* terminal = terminal_->openCommand(QProcess::splitCommand(line), projectRoot_, terminal_->environment(), line);
+    connect(terminal, &TerminalWidget::finished, this, [this, request, step, line, root = projectRoot_](int exitCode) {
+        if (root != projectRoot_) {
+            return;
+        }
+        if (exitCode == 0) {
+            runAgentSetup(request, step + 1);
+            return;
+        }
+        NotificationCenter::post(this, {.group = QLatin1StringView(kNotificationGroup),
+                                        .type = NotificationType::Error,
+                                        .title = tr("%1 failed").arg(line),
+                                        .content = request.command.isEmpty() ? QString() : tr("The agent was not started."),
+                                        .actions = {{tr("Continue Anyway"), [this, request, step, root] {
+                                                         if (root == projectRoot_) {
+                                                             runAgentSetup(request, step + 1);
+                                                         }
+                                                     }}},
+                                        .sticky = true});
+    });
+}
+
+void MainWindow::launchAgent(const AgentRequest& request) {
+    struct Found {
+        QStringList program;
+        QString hooks;
+    };
+    auto* watcher = new QFutureWatcher<Found>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, request, root = projectRoot_] {
+        watcher->deleteLater();
+        if (root != projectRoot_) {
+            return;
+        }
+        const Found found = watcher->result();
+        const QString name = agentName(request.command);
+        if (found.program.isEmpty()) {
+            NotificationCenter::post(this, {.group = QLatin1StringView(kNotificationGroup),
+                                            .type = NotificationType::Error,
+                                            .title = tr("%1 was not found").arg(name),
+                                            .content = tr("Install it, or enter the full path of its program. Batch files cannot be used."),
+                                            .sticky = true});
+            return;
+        }
+        terminal_->openCommand(found.program + agentArguments(request.command, request.prompt, found.hooks), projectRoot_, terminal_->environment(), name);
+        showBottomPanel(terminal_);
+    });
+    watcher->setFuture(QtConcurrent::run([program = QProcess::splitCommand(request.command).value(0), environment = terminal_->environment(), root = projectRoot_,
+                                          folder = QDir(configDirectory()).filePath(QStringLiteral("agent-hooks")), helper = McpBridge::helperPath()] {
+        return Found{findAgentProgram(program, environment, root), helper.isEmpty() ? QString() : writeClaudeHooks(folder, helper)};
+    }));
+}
+
+}  // namespace je

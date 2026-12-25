@@ -1,7 +1,9 @@
 #include "ui/McpBridge.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
 #include <QRandomGenerator>
@@ -70,32 +72,78 @@ QString McpBridge::helperPath(const QString& program) {
     return {};
 }
 
-void McpBridge::start(quint16 port) {
-    stop();
+bool McpBridge::ensureHelper() {
+    if (process_) {
+        return true;
+    }
     buffer_.clear();
     const QString helper = helperPath();
     if (helper.isEmpty()) {
         emit failed(tr("JEditorMcp.exe was not found next to the editor."));
-        return;
+        return false;
     }
-    std::array<quint32, kTokenWords> words{};
-    QRandomGenerator::system()->fillRange(words.data(), words.size());
-    token_ = QByteArray(reinterpret_cast<const char*>(words.data()), static_cast<qsizetype>(sizeof(words))).toHex();
     auto* process = new QProcess(this);
     process_ = process;
     process->setProgram(helper);
     process->setStandardErrorFile(QProcess::nullDevice());
     connect(process, &QProcess::readyReadStandardOutput, this, &McpBridge::readOutput);
     connect(process, &QProcess::finished, this, [this, process] {
+        // 最後一個用戶端離開後它自己結束 / It ends by itself once the last client has left.
         if (process_ == process) {
             process_ = nullptr;
             port_ = 0;
+            clients_ = 0;
             emit stateChanged();
         }
         process->deleteLater();
     });
     process->start();
-    process->write(QJsonDocument(QJsonObject{{"port", port}, {"token", QString::fromLatin1(token_)}}).toJson(QJsonDocument::Compact) + '\n');
+    sendState();
+    return true;
+}
+
+void McpBridge::send(const QJsonObject& message) {
+    if (process_) {
+        process_->write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
+    }
+}
+
+void McpBridge::sendState() {
+    send({{"access", mcpAccessName(access_)}});
+}
+
+void McpBridge::setAccess(McpAccess access) {
+    if (access_ != access) {
+        access_ = access;
+        sendState();
+    }
+}
+
+void McpBridge::dropClients() {
+    send({{"leave", true}});
+}
+
+void McpBridge::join(const QString& pipe) {
+    if (ensureHelper()) {
+        send({{"join", pipe}});
+    }
+}
+
+void McpBridge::startHttp(quint16 port) {
+    if (!ensureHelper()) {
+        return;
+    }
+    std::array<quint32, kTokenWords> words{};
+    QRandomGenerator::system()->fillRange(words.data(), words.size());
+    token_ = QByteArray(reinterpret_cast<const char*>(words.data()), static_cast<qsizetype>(sizeof(words))).toHex();
+    send({{"port", port}, {"token", QString::fromLatin1(token_)}});
+}
+
+void McpBridge::stopHttp() {
+    token_.clear();
+    port_ = 0;
+    send({{"port", -1}});
+    emit stateChanged();
 }
 
 void McpBridge::stop() {
@@ -119,6 +167,7 @@ void McpBridge::stop() {
     // start fail at once after an overflow.
     buffer_.clear();
     port_ = 0;
+    clients_ = 0;
     emit stateChanged();
 }
 
@@ -141,9 +190,13 @@ void McpBridge::handle(const QJsonObject& message) {
     if (message.contains("listening")) {
         port_ = static_cast<quint16>(message.value("listening").toInt());
         emit stateChanged();
+    } else if (message.contains("clients")) {
+        clients_ = message.value("clients").toInt();
+        emit stateChanged();
     } else if (message.contains("error")) {
-        emit failed(tr("The MCP server could not listen on the chosen port. Another program may be using it."));
-        stop();
+        emit failed(tr("The MCP server could not listen on any port."));
+        port_ = 0;
+        emit stateChanged();
     } else if (message.contains("call")) {
         const qint64 call = message.value("call").toInteger();
         tool_(message.value("tool").toString(), message.value("arguments").toObject(),
@@ -155,8 +208,16 @@ void McpBridge::handle(const QJsonObject& message) {
     }
 }
 
-QString McpBridge::clientConfiguration() const {
-    if (!running()) {
+QString McpBridge::clientConfiguration() {
+    const QString helper = QDir::toNativeSeparators(helperPath());
+    const QJsonObject server{{"command", helper}, {"args", QJsonArray{"--stdio"}}};
+    const QJsonObject config{{"mcpServers", QJsonObject{{"jeditor-native", server}}}};
+    return QString::fromUtf8(QJsonDocument(config).toJson(QJsonDocument::Indented))
+           + QStringLiteral("\nclaude mcp add --scope user jeditor-native -- \"%1\" --stdio\n").arg(helper);
+}
+
+QString McpBridge::httpConfiguration() const {
+    if (!servesHttp()) {
         return {};
     }
     const QString url = QStringLiteral("http://127.0.0.1:%1/mcp").arg(port_);

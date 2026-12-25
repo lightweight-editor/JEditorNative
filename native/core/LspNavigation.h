@@ -43,4 +43,8 @@ QList<HierarchyItem> parseHierarchyItems(const QJsonValue& result);
 /// 解析 incomingCalls（取 from）或 outgoingCalls（取 to）/ Parse incomingCalls (from) or outgoingCalls (to).
 QList<HierarchyItem> parseHierarchyCalls(const QJsonValue& result, bool incoming);
 
+/// 名稱在這一行的第幾欄；`a.b` 指的是 b。整個字相符才算，找不到就是 -1。
+/// The column of a name on this line; `a.b` means b. Only whole words count, and -1 means not found.
+int symbolColumn(QStringView line, QStringView symbol);
+
 }  // namespace je

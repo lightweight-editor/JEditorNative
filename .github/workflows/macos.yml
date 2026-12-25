@@ -116,6 +116,9 @@ jobs:
       - name: Memory budget
         run: .venv/bin/python exe/check_memory.py
 
+      - name: Check how soon a review opens
+        run: .venv/bin/python exe/check_review.py
+
       # ditto 保留符號連結、執行權限與簽章；--keepParent 讓解壓縮後得到 JEditor Native.app
       # ditto keeps symbolic links, execute bits and signatures; --keepParent makes extraction yield JEditor Native.app.
       - name: Archive the application

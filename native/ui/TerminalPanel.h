@@ -1,5 +1,8 @@
 #pragma once
 
+#include "core/AgentSessions.h"
+
+#include <QHash>
 #include <QList>
 #include <QProcessEnvironment>
 #include <QString>
@@ -72,9 +75,19 @@ public:
     /// 把焦點放到目前的終端機，沒有就開一個 / Focus the current terminal, opening one if there is none.
     void focusTerminal();
     TerminalWidget* currentTerminal() const;
+    const QProcessEnvironment& environment() const { return environment_; }
+    TerminalWidget* terminalNamed(const QString& name) const;
+    /// 還在執行的終端機的代號 / The names of the terminals that still run.
+    QStringList openTerminals() const;
+    /// 在分頁上標出代理的狀態 / Mark the agents' state on the tabs.
+    void showAgents(const QList<AgentSession>& agents);
 
 signals:
     void locationActivated(const QString& path, int line, int column);
+    /// 從終端機看出代理的狀態變了 / The terminal shows that its agent's state changed.
+    void agentChanged(const je::AgentSession& agent);
+    /// 終端機裡已經沒有代理 / The terminal has no agent any more.
+    void agentGone(const QString& terminal);
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -84,6 +97,8 @@ private:
     /// 分頁裡的終端機：分頁本身，或分頁裡的那一個 / A tab's terminal: the tab itself or the one inside it.
     static TerminalWidget* terminalIn(QWidget* page);
     int pageIndex(const TerminalWidget* terminal) const;
+    void followAgent(TerminalWidget* terminal);
+    void reportAgent(TerminalWidget* terminal);
     void closeTerminal(int index);
     void updateEmptyState();
     QString nextShellTitle(const QString& base) const;
@@ -101,6 +116,7 @@ private:
     QString workingDirectory_;
     QProcessEnvironment environment_;
     bool shownOnce_ = false;
+    QHash<TerminalWidget*, TerminalAgent> agents_;
 };
 
 }  // namespace je

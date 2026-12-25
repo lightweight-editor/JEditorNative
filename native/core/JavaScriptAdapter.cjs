@@ -30,6 +30,13 @@ let configured = false;
 let earlyPause;
 let entry = false;
 
+// Node 自己的除錯訊息，其中的位址能連上偵錯器；結束時偶爾會再印一次 / Node's own debugger messages. Their address gives
+// access to the inspector, and Node sometimes prints it once more as it ends.
+const nodeMessages = new RegExp('^(?:' + [
+    'Debugger (?:listening|ending) on ws://127\\.0\\.0\\.1:\\S+', 'For help, see: https://nodejs\\.org/\\S+',
+    'Debugger attached\\.', 'Waiting for the debugger to disconnect\\.\\.\\.'
+].join('|') + ')(?:\\r?\\n|$)', 'gm');
+
 class DebugError extends Error {}
 
 function send(packet) {
@@ -225,8 +232,7 @@ function launchNode(args) {
             if (text.includes('Waiting for the debugger to disconnect...')) {
                 socket?.close();
             }
-            const clean = text.replace(/^(Debugger attached\.|Waiting for the debugger to disconnect\.\.\.)\r?\n?/gm, '');
-            output(clean, 'stderr', child.stderr);
+            output(text.replace(nodeMessages, ''), 'stderr', child.stderr);
         });
     });
 }

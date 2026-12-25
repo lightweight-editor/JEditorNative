@@ -40,6 +40,9 @@ public:
     QString completionWeights() const;
     void showDocumentation();
     void goToDefinition(int position);
+    /// 把整份內容再送一次，回傳新的版本；這個伺服器沒有開著它就回傳 0 / Send the whole content again and return its new version; 0
+    /// when this server does not have it open.
+    int resendText(const LspClient* client);
     int documentVersion() const { return owner_ ? owner_->documentVersion() : version_; }
     quint64 sessionGeneration() const { return owner_ ? owner_->sessionGeneration() : generation_; }
     int requestUsageCount(int position, QObject* context, std::function<void(std::optional<int>)> handler);

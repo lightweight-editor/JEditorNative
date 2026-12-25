@@ -5,6 +5,7 @@
 #include "core/FileIndex.h"
 #include "core/FuzzyMatch.h"
 #include "core/GitRepository.h"
+#include "core/LaunchRequest.h"
 #include "core/LocalHistory.h"
 #include "core/Interpreter.h"
 #include "core/ProcessStats.h"
@@ -26,6 +27,7 @@
 #include "ui/UsagePanel.h"
 #include "ui/ReplaceJob.h"
 #include "ui/LspManager.h"
+#include "ui/McpBridge.h"
 #include "ui/ImageViewer.h"
 #include "ui/MainMenuBar.h"
 #include "ui/MarkdownPane.h"
@@ -146,6 +148,7 @@ MainWindow::MainWindow(QWidget* parent)
     createNotifications();
     createRecovery();
     createDocks();
+    createExternalChanges();
     createEditorViewFeatures();
     createEditingTools();
     createNavigationActions();
@@ -160,10 +163,12 @@ MainWindow::MainWindow(QWidget* parent)
     TrayIcon::attach(this, {run_, tests_, debugSession_, debugPanel_,
                             [this] { return QFileInfo(projectRoot_).fileName(); },
                             [this](QWidget* panel) { showBottomPanel(panel); },
-                            [this](const QString& root) { requestOpenProject(root); }});
+                            [this](const QString& root) { requestOpenProject(root); },
+                            agents_, [this] { showAgents(); }});
 }
 
 MainWindow::~MainWindow() {
+    forgetOwnAgents();
     // 子物件在這之後才被刪除；先切斷它們到主視窗的連線，免得最後送出的訊號碰到拆了一半的視窗
     // The children are deleted after this body. Cut their connections to the window first, so a last signal never
     // reaches a half-destroyed window.
@@ -203,6 +208,7 @@ void MainWindow::createDocks() {
             [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
 
     problems_ = new ProblemsPanel(lsp_, this);
+    connect(problems_, &ProblemsPanel::sendRequested, this, &MainWindow::sendToAgent);
     run_ = new RunPanel(this);
     devContainer_ = new DevContainerSession(run_, this);
     search_ = new SearchPanel(fileIndex_, this);
@@ -242,7 +248,9 @@ void MainWindow::createDocks() {
                               {[this] { return currentEditor(); }, [this] { return editors(); },
                                [this](const QString& path) { openFile(path); },
                                [this](std::function<void()> resume) { return saveAll(std::move(resume)); },
-                               [this](const QString& path) { requestOpenProject(path); }});
+                               [this](const QString& path) { requestOpenProject(path); },
+                               [this](const QString& path) { reviewProject(path); }, [this] { return agents_; },
+                               [this](const QString& folder, const AgentRequest& request) { projectWindow(folder)->startAgent(request); }});
     connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
     connect(git_, &GitIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     connect(terminal_, &TerminalPanel::locationActivated, this, open);
@@ -281,6 +289,7 @@ void MainWindow::createMenus() {
     createCodeMenus();
     createRunMenu();
     git_->createMenu(menuBar());
+    addReviewActions(git_->menu());
     createViewMenu();
     createHelpMenu();
     addToolActions();
@@ -573,6 +582,11 @@ void MainWindow::createStatusBar() {
     auto* tasks = new TaskIndicator(this);
     statusBar()->addPermanentWidget(tasks);
     tasks->setVisible(!BackgroundTasks::instance().active().isEmpty());
+    statusBar()->addPermanentWidget(takeOverButton_);
+    takeOverButton_->hide();
+    statusBar()->addPermanentWidget(agentStatus_);
+    statusBar()->addPermanentWidget(mcpStatus_);
+    updateMcpStatus();
     statusBar()->addPermanentWidget(problemsLabel_);
     statusBar()->addPermanentWidget(positionLabel_);
     editing_->addStatusWidgets(statusBar());
@@ -664,20 +678,50 @@ void MainWindow::appendLog(const QString& text) {
 }
 
 void MainWindow::startWith(const QString& target) {
+    start({target.isEmpty() ? QString() : QFileInfo(target).absoluteFilePath(), 0, false});
+}
+
+void MainWindow::start(const LaunchRequest& request) {
     restoreLayout();
-    recovery_->offerRecovery();
+    // 在背景啟動時不問問題；備份會留到下次正常啟動 / A start in the background asks nothing. Backups stay for the next normal start.
+    if (!request.background) {
+        recovery_->offerRecovery();
+    }
     updates_->scheduleAutomaticCheck();
-    const QFileInfo info(target);
-    if (!target.isEmpty() && info.isDir()) {
-        openProject(info.absoluteFilePath());
+    const QFileInfo info(request.path);
+    if (request.path.isEmpty() || !info.exists()) {
+        restoreSession();
         return;
     }
-    if (!target.isEmpty() && info.isFile()) {
-        openProject(findProjectRoot(info.absolutePath()));
-        openFile(info.absoluteFilePath());
+    openProject(info.isDir() ? request.path : findProjectRoot(info.absolutePath()));
+    showRequested(request);
+}
+
+void MainWindow::showRequested(const LaunchRequest& request) {
+    if (QFileInfo(request.path).isFile()) {
+        openFile(request.path);
+        if (request.line > 0) {
+            openLocation(request.path, {request.line - 1, 0});
+        }
+    }
+    if (request.review) {
+        showReview();
+    }
+}
+
+void MainWindow::answer(const LaunchRequest& request) {
+    if (!request.mcpPipe.isEmpty()) {
+        mcpBridge()->join(request.mcpPipe);
         return;
     }
-    restoreSession();
+    if (request.background) {
+        return;
+    }
+    setWindowState(windowState() & ~Qt::WindowMinimized);
+    show();
+    raise();
+    activateWindow();
+    showRequested(request);
 }
 
 void MainWindow::openProject(const QString& root) {
@@ -695,9 +739,7 @@ void MainWindow::openProject(const QString& root) {
     editing_->setProjectRoot(projectRoot_);
     navigation_->setProjectRoot(projectRoot_);
     // 終端機在專案資料夾開，並啟用專案的虛擬環境 / Terminals open in the project with its venv activated.
-    terminal_->setContext(projectRoot_,
-                          activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_,
-                                               [](const QString& path) { return QFileInfo(path).isFile(); }));
+    updateTerminalContext();
     projectDock_->setWindowTitle(QFileInfo(projectRoot_).fileName());
     settings->setValue(settings_keys::kRecentProjects,
                        pushRecent(settings->value(settings_keys::kRecentProjects).toStringList(), projectRoot_, kRecentLimit));
@@ -705,6 +747,12 @@ void MainWindow::openProject(const QString& root) {
     loadRunConfigs();
     restoreProjectSession();
     announceDevContainer();
+}
+
+void MainWindow::updateTerminalContext() {
+    terminal_->setContext(projectRoot_,
+                          activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_,
+                                               [](const QString& path) { return QFileInfo(path).isFile(); }));
 }
 
 QList<CodeEditor*> MainWindow::editors() const {

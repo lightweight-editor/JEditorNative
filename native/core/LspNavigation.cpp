@@ -66,4 +66,20 @@ QList<HierarchyItem> parseHierarchyCalls(const QJsonValue& result, bool incoming
     return items;
 }
 
+int symbolColumn(QStringView line, QStringView symbol) {
+    const auto isWord = [](QChar c) { return c.isLetterOrNumber() || c == u'_'; };
+    if (symbol.isEmpty()) {
+        return -1;
+    }
+    for (qsizetype at = line.indexOf(symbol); at >= 0; at = line.indexOf(symbol, at + 1)) {
+        const qsizetype end = at + symbol.size();
+        const bool startsWord = at == 0 || !isWord(line.at(at - 1)) || !isWord(symbol.front());
+        const bool endsWord = end == line.size() || !isWord(line.at(end)) || !isWord(symbol.back());
+        if (startsWord && endsWord) {
+            return static_cast<int>(at + symbol.lastIndexOf(u'.') + 1);
+        }
+    }
+    return -1;
+}
+
 }  // namespace je

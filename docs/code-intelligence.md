@@ -62,6 +62,9 @@ Press `Alt+Enter` on an underlined problem, or anywhere in Python code, to see w
 - **Code › Analyze Code › Configure Current File Analysis…** (`Ctrl+Alt+Shift+H`) chooses the checks for this file.
 - **Code › Build Project** (`Ctrl+F9`) looks for syntax errors in every Python file without running anything.
 
+Problems stay correct when another program changes a file, such as a terminal, Git or an AI agent: the editor notices, also for
+files that are not open, and tells the language server.
+
 When you open `requirements.txt` or `pyproject.toml`, the editor compares it with the installed packages and offers to
 install what is missing. **Tools › Python › Sync Python Requirements…** does the reverse and writes the packages your
 code imports into a requirements file.

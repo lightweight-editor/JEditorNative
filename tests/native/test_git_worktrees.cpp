@@ -3,7 +3,10 @@
 #include "core/GitParse.h"
 #include "core/GitRepository.h"
 #include "core/GitWorktrees.h"
+#include "core/Review.h"
+#include "core/WorktreeOverview.h"
 #include "ui/CommitPanel.h"
+#include "ui/AgentMonitor.h"
 #include "ui/GitWorktreeDialogs.h"
 
 #include <QApplication>
@@ -11,11 +14,13 @@
 #include <QComboBox>
 #include <QDir>
 #include <QDialogButtonBox>
+#include <QFileSystemWatcher>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTextDocumentFragment>
 #include <QTimer>
 #include <QTreeView>
 #include <QTreeWidget>
@@ -84,6 +89,8 @@ struct WithSubmodule {
 class TestGitWorktrees : public QObject {
     Q_OBJECT
 
+    QTemporaryDir checkpoints_;
+
 private slots:
     void worktreesAreParsed() {
         const auto list = je::parseWorktrees("worktree C:/work/my repo\nHEAD aaaa\nbranch refs/heads/feature/x\n\n"
@@ -137,7 +144,7 @@ private slots:
         repository.setProjectRoot(repo.dir.path());
         QTRY_VERIFY_WITH_TIMEOUT(repository.hasStatus(), kTimeoutMs);
         QStringList opened;
-        auto* dialog = new je::GitWorktreesDialog(nullptr, &repository, [&opened](const QString& path) { opened.append(path); });
+        auto* dialog = new je::GitWorktreesDialog(nullptr, &repository, {[&opened](const QString& path) { opened.append(path); }, {}, checkpoints_.path()});
         const QPointer<QDialog> guard(dialog);
         dialog->show();
         auto* list = dialog->findChild<QTreeWidget*>();
@@ -185,6 +192,87 @@ private slots:
         // 換專案時對話框自己關掉 / The dialog closes itself when the project changes.
         repository.setProjectRoot({});
         QTRY_VERIFY(!guard);
+    }
+
+    /// 代理在另一個工作樹裡工作：已提交的也算沒看過，看完之後只剩新的
+    /// An agent works in another worktree: what it committed counts as unseen too, and after a review only new work is left.
+    void theOverviewKnowsWhatIsLeftToReview() {
+        TestRepo repo;
+        repo.init();
+        repo.git({"checkout", "--", "."});
+        QTemporaryDir parent;
+        const QString linked = QDir(parent.path()).filePath("agent");
+        repo.git({"worktree", "add", "-b", "topic", linked});
+        const auto write = [&linked](const char* name, const QByteArray& text) {
+            QFile file(QDir(linked).filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(text);
+        };
+        const auto read = [this](const QString& folder) { return je::readWorktreeState(je::checkpointContext(folder), checkpoints_.path()); };
+        QCOMPARE(read(linked).changes, 0);
+        QCOMPARE(read(linked).tests, std::nullopt);
+        write("one.py", "a = 1\n");
+        repo.git({"-C", linked, "add", "."});
+        repo.git({"-C", linked, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "agent"});
+        write("two.py", "b = 2\n");
+        je::WorktreeState state = read(linked);
+        QVERIFY2(state.error.isEmpty(), qPrintable(state.error));
+        QCOMPARE(state.unseen, 2);
+        QVERIFY(state.changed.isValid() && state.changed.secsTo(QDateTime::currentDateTimeUtc()) < 60);
+        QCOMPARE(read(repo.dir.path()).changes, 0);
+
+        const je::CheckpointStore store = je::openCheckpointStore(je::checkpointContext(linked), checkpoints_.path(), nullptr);
+        const je::Review review = je::readReview(store, {});
+        QCOMPARE(review.fork->branch, QString("main"));
+        QVERIFY(je::finishReview(store, review.to));
+        QCOMPARE(read(linked).unseen, 0);
+        // 看完之後，還沒提交的檔案仍然算最後的變動 / After the review a file that is not committed still counts as the last change.
+        QCOMPARE(read(linked).changed, state.changed);
+        QVERIFY(je::saveTestRecord(store, {"pytest", 3, 1, state.changed.addSecs(5)}));
+        state = read(linked);
+        QVERIFY(state.tests && state.tests->failed == 1 && state.tests->passed == 3 && !state.testsAreOld());
+        QVERIFY(je::saveTestRecord(store, {"pytest", 4, 0, state.changed.addSecs(-5)}));
+        QVERIFY(read(linked).testsAreOld());
+        QCOMPARE(read(linked).progress, std::nullopt);
+        QVERIFY(je::saveProgressNote(store, {"Added two\n  modules", true, QDateTime::currentDateTimeUtc()}));
+        // 都看過了，不用再請人審查 / Everything was seen, so nobody is asked to review.
+        QVERIFY(!read(linked).waitsForReview());
+        write("two.py", "b = 3\n");
+        QCOMPARE(read(linked).unseen, 1);
+        QVERIFY(read(linked).waitsForReview());
+
+        je::GitRepository repository;
+        repository.setProjectRoot(repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(repository.hasStatus(), kTimeoutMs);
+        QStringList reviewed;
+        QFileSystemWatcher watcher;
+        je::AgentMonitor agents(checkpoints_.filePath("agents"), &watcher);
+        je::GitWorktreesDialog dialog(nullptr, &repository, {{}, [&reviewed](const QString& path) { reviewed.append(path); }, checkpoints_.path(), &agents});
+        dialog.setAttribute(Qt::WA_DeleteOnClose, false);
+        dialog.show();
+        auto* list = dialog.findChild<QTreeWidget*>();
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, kTimeoutMs);
+        QTreeWidgetItem* row = rowOf(list, "topic", 1);
+        QVERIFY(row != nullptr);
+        QTRY_COMPARE_WITH_TIMEOUT(row->text(4), QString("1"), kTimeoutMs);
+        QCOMPARE(row->text(5), QString("just now"));
+        // 欄寬有限，文字可能省略，完整的在提示裡 / The column is narrow and may elide the text, but the tooltip has all of it.
+        QVERIFY(row->text(3).startsWith("Ready: "));
+        QCOMPARE(QTextDocumentFragment::fromHtml(row->toolTip(3)).toPlainText(), QString("Ready: Added two modules (just now)"));
+        QCOMPARE(rowOf(list, "main", 1)->text(3), QString());
+        QCOMPARE(row->text(6), QString("4 passed, before the last change"));
+        QTRY_COMPARE_WITH_TIMEOUT(rowOf(list, "main", 1)->text(4), QString("0"), kTimeoutMs);
+        QCOMPARE(rowOf(list, "main", 1)->text(6), QString("Not run"));
+        // 代理的狀態一變就更新，不等下一輪 / An agent's state shows at once, not with the next round.
+        QCOMPARE(row->text(2), QString());
+        const QByteArray event = QStringLiteral(R"({"session_id":"a","cwd":"%1","hook_event_name":"PermissionRequest","tool_name":"Bash"})").arg(QDir(linked).absolutePath()).toUtf8();
+        QVERIFY(je::recordAgentEvent(agents.folder(), event, "Claude Code", {}));
+        QTRY_COMPARE(row->text(2), QString("Claude Code needs you"));
+        QCOMPARE(rowOf(list, "main", 1)->text(2), QString());
+        list->setCurrentItem(row);
+        button(&dialog, "Review")->click();
+        QCOMPARE(reviewed.size(), 1);
+        QCOMPARE(QDir(reviewed.first()), QDir(linked));
     }
 
     void submodulesShowTheirStateAndUpdate() {

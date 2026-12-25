@@ -18,6 +18,7 @@ namespace je {
 namespace {
 
 constexpr auto kFoldersChanged = "workspace/didChangeWorkspaceFolders";
+constexpr auto kFilesChanged = "workspace/didChangeWatchedFiles";
 constexpr int kShutdownTimeoutMs = 2000;
 constexpr int kMethodNotFound = -32601;
 constexpr int kRequestCancelled = -32800;
@@ -104,6 +105,7 @@ void LspClient::onExited(bool crashed) {
     ready_ = false;
     capabilities_ = {};
     queued_.clear();
+    lent_.clear();
     const QPointer<LspClient> guard(this);
     const auto handlers = std::exchange(pending_, {});
     for (const ResponseHandler& handler : handlers) {
@@ -191,6 +193,7 @@ QJsonObject LspClient::initializeParams() const {
         {"applyEdit", true},
         {"workspaceEdit", QJsonObject{{"documentChanges", true}}},
         {"executeCommand", QJsonObject{}},
+        {"didChangeWatchedFiles", QJsonObject{{"dynamicRegistration", true}, {"relativePatternSupport", false}}},
     };
     const QString rootUri = pathToUri(rootPath_);
     return {
@@ -241,7 +244,13 @@ bool LspClient::setWorkspaceFolders(const QStringList& folders) {
     return true;
 }
 
-void LspClient::updateFolderRegistrations(const QJsonObject& params, bool add) {
+void LspClient::reportFileChanges(const QJsonArray& events) {
+    if (ready_ && shutdown_ == Shutdown::None && !events.isEmpty() && !fileSubscriptions_.isEmpty()) {
+        notify(QLatin1StringView(kFilesChanged), QJsonObject{{"changes", events}});
+    }
+}
+
+void LspClient::updateRegistrations(const QJsonObject& params, bool add) {
     // LSP 3.17 的取消註冊欄位拼成 unregisterations，也接受修正後的拼法。
     // LSP 3.17 spells the field unregisterations. Accept the corrected spelling too.
     const auto unregister = params.contains("unregisterations") ? "unregisterations" : "unregistrations";
@@ -249,12 +258,17 @@ void LspClient::updateFolderRegistrations(const QJsonObject& params, bool add) {
     for (const auto& value : registrations) {
         const auto entry = value.toObject();
         const auto id = entry.value("id").toString();
-        if (!id.isEmpty() && entry.value("method").toString() == QLatin1StringView(kFoldersChanged)) {
-            if (add) {
-                folderSubscriptions_.insert(id);
-            } else {
-                folderSubscriptions_.remove(id);
-            }
+        const auto method = entry.value("method").toString();
+        auto* subscriptions = method == QLatin1StringView(kFoldersChanged) ? &folderSubscriptions_
+                              : method == QLatin1StringView(kFilesChanged) ? &fileSubscriptions_
+                                                                           : nullptr;
+        if (id.isEmpty() || subscriptions == nullptr) {
+            continue;
+        }
+        if (add) {
+            subscriptions->insert(id);
+        } else {
+            subscriptions->remove(id);
         }
     }
 }
@@ -277,9 +291,39 @@ int LspClient::request(const QString& method, const QJsonValue& params, QObject*
     return id;
 }
 
+int LspClient::lend(const QString& path, const QString& languageId, const QString& text) {
+    const QString uri = pathToUri(path);
+    if (const auto lent = lent_.find(uri); lent != lent_.end()) {
+        // 另一個查詢也在用；內容可能又變了 / Another query uses it too; the content may have changed again.
+        ++lent->users;
+        send({{"jsonrpc", "2.0"}, {"method", "textDocument/didChange"},
+              {"params", QJsonObject{{"textDocument", QJsonObject{{"uri", uri}, {"version", ++lent->version}}},
+                                     {"contentChanges", QJsonArray{QJsonObject{{"text", text}}}}}}});
+        return lent->version;
+    }
+    if (openDocuments_.contains(uri)) {
+        return 0;
+    }
+    notify("textDocument/didOpen", QJsonObject{{"textDocument", QJsonObject{{"uri", uri}, {"languageId", languageId}, {"version", 1}, {"text", text}}}});
+    lent_.insert(uri, {1, 1});
+    return 1;
+}
+
+void LspClient::giveBack(const QString& path) {
+    const QString uri = pathToUri(path);
+    const auto lent = lent_.find(uri);
+    if (lent != lent_.end() && --lent->users == 0) {
+        lent_.erase(lent);
+        notify("textDocument/didClose", QJsonObject{{"textDocument", QJsonObject{{"uri", uri}}}});
+    }
+}
+
 void LspClient::notify(const QString& method, const QJsonValue& params) {
-    send({{"jsonrpc", "2.0"}, {"method", method}, {"params", params}});
     const QString uri = params.toObject().value("textDocument").toObject().value("uri").toString();
+    if (method == "textDocument/didOpen" && lent_.remove(uri)) {
+        send({{"jsonrpc", "2.0"}, {"method", "textDocument/didClose"}, {"params", QJsonObject{{"textDocument", QJsonObject{{"uri", uri}}}}}});
+    }
+    send({{"jsonrpc", "2.0"}, {"method", method}, {"params", params}});
     if (method == "textDocument/didOpen") {
         openDocuments_.insert(uri);
     } else if (method == "textDocument/didClose" && openDocuments_.remove(uri)) {
@@ -417,7 +461,7 @@ void LspClient::handleServerRequest(const QJsonObject& message) {
     } else if (method == "workspace/workspaceFolders") {
         reply.insert("result", workspaceFolders_);
     } else if (method == "client/registerCapability" || method == "client/unregisterCapability") {
-        updateFolderRegistrations(message.value("params").toObject(), method == "client/registerCapability");
+        updateRegistrations(message.value("params").toObject(), method == "client/registerCapability");
         reply.insert("result", QJsonValue::Null);
     } else if (method == "window/workDoneProgress/create" || method == "window/showMessageRequest") {
         reply.insert("result", QJsonValue::Null);
@@ -431,7 +475,7 @@ void LspClient::handleNotification(const QJsonObject& message) {
     const QString method = message.value("method").toString();
     const QJsonObject params = message.value("params").toObject();
     if (method == "textDocument/publishDiagnostics") {
-        emit diagnosticsPublished(uriToPath(params.value("uri").toString()), params.value("diagnostics").toArray());
+        emit diagnosticsPublished(uriToPath(params.value("uri").toString()), params.value("diagnostics").toArray(), params.value("version").toInt(-1));
     } else if (method == "$/progress") {
         emit partialResult(params.value("token"), params.value("value"));
     } else if (method == "window/logMessage" || method == "window/showMessage") {

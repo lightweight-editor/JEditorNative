@@ -40,11 +40,19 @@ jobs:
           python exe/winget_manifest.py --version $tag.TrimStart('v') --archive $archive --output winget
           "TAG=$tag" >> $env:GITHUB_ENV
 
+      # 執行機器上的 winget 可能比資訊清單的格式舊，不認得新格式的檔頭網址而發出警告；警告不算失敗，其他結果都算。
+      # The runner's winget can be older than the manifest format and warn that it does not know the header's address. A
+      # warning is not a failure; anything else is.
       - name: Validate and install
+        env:
+          VALIDATED_WITH_WARNINGS: '-1978335192'
         run: |
           $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
           winget --version
+          $PSNativeCommandUseErrorActionPreference = $false
           winget validate --manifest winget --disable-interactivity
+          if ($LASTEXITCODE -notin 0, [int]$env:VALIDATED_WITH_WARNINGS) { throw "winget validate returned $LASTEXITCODE" }
+          $PSNativeCommandUseErrorActionPreference = $true
           winget settings --enable LocalManifestFiles
           winget install --manifest winget --accept-package-agreements --accept-source-agreements --disable-interactivity
 

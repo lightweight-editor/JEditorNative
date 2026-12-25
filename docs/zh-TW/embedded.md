@@ -1,7 +1,7 @@
 ---
 title: 嵌入式開發板
 parent: 繁體中文
-nav_order: 12
+nav_order: 13
 ---
 
 # 嵌入式開發板

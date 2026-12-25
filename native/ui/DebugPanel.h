@@ -43,6 +43,10 @@ public:
     /// 切到主控台並放入一個運算式（Alt+F8）/ Switch to the console with an expression in the prompt (Alt+F8).
     void focusConsole(const QString& expression);
     void clearConsole();
+    /// 在主控台顯示別人求值的結果 / Show in the console what someone else evaluated.
+    void showEvaluation(const QString& prompt, bool ok, const QString& result);
+    /// 放在工具列下面的說明列 / A bar below the toolbar.
+    void addBar(QWidget* bar);
     /// 「行內顯示值」（設定選單與 Settings › Run and Terminal 共用一個設定）/ Show Values Inline (one setting
     /// shared by the panel's settings menu and Settings › Run and Terminal).
     bool showValuesInline() const;

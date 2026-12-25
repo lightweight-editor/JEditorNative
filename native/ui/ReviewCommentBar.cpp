@@ -1,0 +1,200 @@
+#include "ui/ReviewCommentBar.h"
+
+#include "ui/Icons.h"
+#include "ui/Theme.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QLabel>
+#include <QListWidget>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QShortcut>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <tuple>
+#include <utility>
+
+namespace je {
+
+namespace {
+
+constexpr int kEditLines = 4;
+constexpr int kListLines = 5;
+
+void setLines(QWidget* widget, int lines) {
+    widget->setMaximumHeight(widget->fontMetrics().lineSpacing() * lines + widget->fontMetrics().height());
+}
+
+}  // namespace
+
+ReviewCommentBar::ReviewCommentBar(ReviewCommentStore* store, QWidget* parent)
+    : QWidget(parent), store_(store), composer_(new QWidget(this)), place_(new QLabel(composer_)), edit_(new QPlainTextEdit(composer_)),
+      listArea_(new QWidget(this)), list_(new QListWidget(listArea_)), reopen_(new QPushButton(tr("Not Done"), listArea_)) {
+    auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(composer_);
+    layout->addWidget(listArea_);
+
+    auto* composing = new QVBoxLayout(composer_);
+    composing->setContentsMargins(0, 0, 0, 0);
+    place_->setTextFormat(Qt::PlainText);
+    composing->addWidget(place_);
+    edit_->setObjectName(QStringLiteral("reviewCommentEdit"));
+    edit_->setAccessibleName(tr("Comment"));
+    edit_->setTabChangesFocus(true);
+    setLines(edit_, kEditLines);
+    edit_->installEventFilter(this);
+    composing->addWidget(edit_);
+    auto* buttons = new QHBoxLayout;
+    auto* add = new QPushButton(tr("Add Comment"), composer_);
+    add->setToolTip(QKeySequence(Qt::CTRL | Qt::Key_Return).toString(QKeySequence::NativeText));
+    connect(add, &QPushButton::clicked, this, &ReviewCommentBar::save);
+    auto* cancel = new QPushButton(tr("Cancel"), composer_);
+    connect(cancel, &QPushButton::clicked, this, &ReviewCommentBar::endComposing);
+    buttons->addStretch(1);
+    buttons->addWidget(add);
+    buttons->addWidget(cancel);
+    composing->addLayout(buttons);
+    composer_->hide();
+
+    auto* listing = new QHBoxLayout(listArea_);
+    listing->setContentsMargins(0, 0, 0, 0);
+    list_->setObjectName(QStringLiteral("reviewComments"));
+    list_->setAccessibleName(tr("Review comments"));
+    list_->setTextElideMode(Qt::ElideRight);
+    setLines(list_, kListLines);
+    listing->addWidget(list_, 1);
+    auto* side = new QVBoxLayout;
+    auto* send = new QPushButton(icon(IconId::Terminal), tr("Send to Terminal"), listArea_);
+    connect(send, &QPushButton::clicked, this, &ReviewCommentBar::sendOpen);
+    auto* copy = new QPushButton(icon(IconId::Copy), tr("Copy Comments"), listArea_);
+    connect(copy, &QPushButton::clicked, this, &ReviewCommentBar::copyOpen);
+    connect(reopen_, &QPushButton::clicked, this, [this] { store_->setHandled(currentId(), false); });
+    for (QPushButton* button : {send, copy, reopen_}) {
+        side->addWidget(button);
+    }
+    side->addStretch(1);
+    listing->addLayout(side);
+    connect(list_, &QListWidget::itemActivated, this, [this] { emit activated(currentId()); });
+    connect(list_, &QListWidget::itemClicked, this, [this] { emit activated(currentId()); });
+    connect(list_, &QListWidget::currentRowChanged, this, [this] {
+        const ReviewComment* comment = store_->find(currentId());
+        reopen_->setEnabled(comment != nullptr && comment->handled);
+    });
+    auto* erase = new QShortcut(QKeySequence(Qt::Key_Delete), list_);
+    erase->setContext(Qt::WidgetShortcut);
+    connect(erase, &QShortcut::activated, this, [this] { store_->remove(currentId()); });
+    connect(store_, &ReviewCommentStore::changed, this, &ReviewCommentBar::refill);
+    refill();
+}
+
+bool ReviewCommentBar::isComposing() const {
+    return composer_->isVisibleTo(this);
+}
+
+bool ReviewCommentBar::listHasFocus() const {
+    return list_->hasFocus();
+}
+
+int ReviewCommentBar::currentId() const {
+    const QListWidgetItem* item = list_->currentItem();
+    return item != nullptr ? item->data(Qt::UserRole).toInt() : 0;
+}
+
+void ReviewCommentBar::compose(const ReviewComment& draft) {
+    // 寫到一半時換了位置，留住已經寫的字 / Moving elsewhere while writing keeps what was typed.
+    draft_ = draft;
+    place_->setText(tr("Comment on %1, line %2").arg(draft.path).arg(draft.line));
+    composer_->show();
+    edit_->setFocus();
+}
+
+void ReviewCommentBar::endComposing() {
+    edit_->clear();
+    composer_->hide();
+    emit composingEnded();
+}
+
+void ReviewCommentBar::save() {
+    draft_.text = edit_->toPlainText().trimmed();
+    if (!draft_.text.isEmpty()) {
+        draft_.written = QDateTime::currentDateTimeUtc();
+        store_->add(draft_);
+    }
+    endComposing();
+}
+
+bool ReviewCommentBar::eventFilter(QObject* watched, QEvent* event) {
+    if (watched != edit_ || (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress)) {
+        return QWidget::eventFilter(watched, event);
+    }
+    const auto* key = static_cast<QKeyEvent*>(event);
+    const bool enter = key->key() == Qt::Key_Return || key->key() == Qt::Key_Enter;
+    const bool saves = enter && key->modifiers().testFlag(Qt::ControlModifier);
+    if (!saves && key->key() != Qt::Key_Escape) {
+        return QWidget::eventFilter(watched, event);
+    }
+    // 先攔下主視窗同樣的快捷鍵 / Take the key before the main window's shortcuts do.
+    event->accept();
+    if (event->type() == QEvent::KeyPress) {
+        saves ? save() : endComposing();
+    }
+    return true;
+}
+
+void ReviewCommentBar::refill() {
+    const int current = currentId();
+    list_->clear();
+    QList<ReviewComment> comments = store_->comments();
+    std::stable_sort(comments.begin(), comments.end(), [](const ReviewComment& a, const ReviewComment& b) {
+        return std::tie(a.handled, a.path, a.line) < std::tie(b.handled, b.path, b.line);
+    });
+    for (const ReviewComment& comment : std::as_const(comments)) {
+        const QString text = comment.text.simplified();
+        auto* item = new QListWidgetItem(QStringLiteral("%1 %2:%3  %4").arg(comment.handled ? QChar(0x2713) : QChar(0x2003)).arg(comment.path).arg(comment.line)
+                                             .arg(comment.handled && !comment.note.isEmpty() ? text + QStringLiteral("  →  ") + comment.note.simplified() : text), list_);
+        item->setData(Qt::UserRole, comment.id);
+        item->setToolTip(Qt::convertFromPlainText(comment.handled ? comment.text + QStringLiteral("\n\n→ ") + comment.note : comment.text));
+        if (comment.handled) {
+            item->setForeground(currentTheme().mutedForeground);
+        }
+        if (comment.id == current) {
+            list_->setCurrentItem(item);
+        }
+    }
+    reopen_->setEnabled(false);
+    listArea_->setVisible(list_->count() > 0);
+}
+
+QString ReviewCommentBar::openText() const {
+    QList<ReviewComment> open;
+    for (const ReviewComment& comment : store_->comments()) {
+        if (!comment.handled) {
+            open.append(comment);
+        }
+    }
+    return open.isEmpty() ? QString() : reviewCommentsText(open);
+}
+
+void ReviewCommentBar::copyOpen() {
+    const QString text = openText();
+    if (!text.isEmpty()) {
+        QApplication::clipboard()->setText(text);
+    }
+    emit message(text.isEmpty() ? tr("There are no open comments.") : tr("%n comment(s) copied.", nullptr, store_->openCount()));
+}
+
+void ReviewCommentBar::sendOpen() {
+    const QString text = openText();
+    if (text.isEmpty()) {
+        emit message(tr("There are no open comments."));
+    } else {
+        emit sendRequested(text);
+    }
+}
+
+}  // namespace je

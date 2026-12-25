@@ -30,6 +30,8 @@ public:
     void run(RunPanel* runs, const RunConfig& config, const RunCommand& command, const QString& projectRoot,
              std::function<void()> rerun = {});
     const QHash<QString, QList<CoverageMark>>& marks() const;
+    /// 目前這份報表開始執行的時間 / When the run behind the selected report began.
+    QDateTime measured() const;
     void clear();
 
 signals:

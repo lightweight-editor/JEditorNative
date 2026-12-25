@@ -1,8 +1,10 @@
 #include "ui/LspManager.h"
 
+#include "core/FileIndex.h"
 #include "core/Interpreter.h"
 #include "core/LanguageServers.h"
 #include "core/LspClient.h"
+#include "core/LspFeatures.h"
 #include "core/WorkspaceDiagnostics.h"
 #include "core/PluginCommands.h"
 #include "core/PluginRegistry.h"
@@ -222,8 +224,11 @@ LspClient* LspManager::startClient(const QString& languageId, const QStringList&
     connect(client, &LspClient::documentClosed, this, &LspManager::diagnosticsChanged);
     // 每個伺服器的診斷只被它自己的 publishDiagnostics 換掉 / Each server's diagnostics are replaced only by its own publishDiagnostics.
     connect(client, &LspClient::diagnosticsPublished, this,
-            [this, serverKey = extraKey(languageId, extraId)](const QString& path, const QJsonArray& array) {
-                storeDiagnostics(path, array, serverKey);
+            [this, client, serverKey = extraKey(languageId, extraId)](const QString& path, const QJsonArray& array) {
+                // 替查詢暫時開啟的檔案，不讓問題視窗跟著閃 / Files opened for a query must not make the Problems window flicker.
+                if (!client->isLent(path)) {
+                    storeDiagnostics(path, array, serverKey);
+                }
             });
     connect(client, &LspClient::stopped, this, [this, languageId, client, extraId](bool crashed) {
         onClientStopped(languageId, client, extraId, crashed);
@@ -413,6 +418,18 @@ void LspManager::setChecksWholeProject(bool enabled) {
     if (enabled) {
         // 還沒開過 Python 檔也要開始檢查 / Start checking even before a Python file was opened.
         clientFor(QStringLiteral("python"));
+    }
+}
+
+void LspManager::reportFileChanges(const ProjectChanges& changes) {
+    const QJsonArray events = fileEvents(project_.root(), changes);
+    for (LspClient* client : std::as_const(clients_)) {
+        client->reportFileChanges(events);
+    }
+    for (const QList<ExtraServer>& servers : std::as_const(extras_)) {
+        for (const ExtraServer& server : servers) {
+            server.client->reportFileChanges(events);
+        }
     }
 }
 

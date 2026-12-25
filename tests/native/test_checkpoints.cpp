@@ -1,0 +1,388 @@
+// 檢查點：記下與比較整個專案，並證明使用者的倉庫一個位元組都沒有改變。
+// Checkpoints: recording and comparing the whole project, and proof that not a byte of the user's repository changes.
+#include "core/Checkpoints.h"
+
+#include "GitFixture.h"
+
+#include <QCryptographicHash>
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFuture>
+#include <QSignalSpy>
+#include <QtConcurrentRun>
+
+#include <algorithm>
+
+namespace {
+
+bool put(const QString& path, const QByteArray& text) {
+    QFile file(path);
+    return QDir().mkpath(QFileInfo(path).path()) && file.open(QIODevice::WriteOnly) && file.write(text) == text.size();
+}
+
+/// .git 裡每個檔案的路徑與內容，物件以外還有時間：git 用到既有物件時會更新它的時間，免得被當成沒人用而清掉
+/// Path and content of every file in .git, and its time except for objects: git touches an existing object that it uses,
+/// so that it is not cleaned up as unused.
+QByteArray fingerprint(const QString& folder) {
+    QStringList files;
+    QDirIterator entries(folder, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+    while (entries.hasNext()) {
+        files.append(entries.next());
+    }
+    files.sort();
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    for (const QString& name : std::as_const(files)) {
+        QFile file(name);
+        if (!file.open(QIODevice::ReadOnly)) {
+            return {};
+        }
+        hash.addData(name.toUtf8());
+        if (!name.contains("/objects/")) {
+            hash.addData(QByteArray::number(QFileInfo(name).lastModified().toMSecsSinceEpoch()));
+        }
+        hash.addData(file.readAll());
+    }
+    return hash.result();
+}
+
+std::optional<QByteArray> content(const je::CheckpointStore& store, const QByteArray& blob) {
+    const auto contents = je::readBlobs(store, {blob}, 1024 * 1024);
+    return contents.contains(blob) ? std::optional(contents.value(blob)) : std::nullopt;
+}
+
+const je::TreeChange* changeOf(const QList<je::TreeChange>& changes, const QString& path) {
+    const auto found = std::find_if(changes.cbegin(), changes.cend(), [&path](const je::TreeChange& change) { return change.path == path; });
+    return found == changes.cend() ? nullptr : &*found;
+}
+
+}  // namespace
+
+class TestCheckpoints : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir store_;
+
+    je::CheckpointStore open(const TestRepo& repo) {
+        QString error;
+        const je::CheckpointStore store = je::openCheckpointStore(repo.context(), store_.path(), &error);
+        if (!store.isValid()) {
+            qWarning("%s", qPrintable(error));
+        }
+        return store;
+    }
+
+    QString snapshot(const je::CheckpointStore& store) {
+        QString error;
+        const QString tree = je::snapshotTree(store, &error);
+        if (tree.isEmpty()) {
+            qWarning("%s", qPrintable(error));
+        }
+        return tree;
+    }
+
+private slots:
+    void theUsersRepositoryNeverChanges() {
+        TestRepo repo;
+        repo.init();
+        repo.git({"add", "other.txt"});
+        repo.write(".gitignore", "secret.txt\n");
+        repo.write("secret.txt", "password\n");
+        repo.write("brand new.py", "x = 1\n");
+        const QByteArray before = fingerprint(repo.dir.filePath(".git"));
+        const je::CheckpointStore store = open(repo);
+        const QString first = snapshot(store);
+        QVERIFY(!first.isEmpty());
+        QVERIFY(je::recordCheckpoint(store, first, je::Checkpoint::Kind::Automatic));
+        repo.write("brand new.py", "x = 2\ny = 3\n");
+        QVERIFY(QFile::remove(repo.dir.filePath("other.txt")));
+        const QString second = snapshot(store);
+        const QList<je::TreeChange> changes = je::compareTrees(store, first, second, nullptr);
+        QCOMPARE(changes.size(), 2);
+        const auto* edited = changeOf(changes, "brand new.py");
+        QVERIFY(edited != nullptr);
+        QCOMPARE(edited->kind, je::TreeChange::Kind::Modified);
+        QCOMPARE(edited->added, 2);
+        QCOMPARE(edited->removed, 1);
+        QCOMPARE(content(store, edited->oldBlob), std::optional<QByteArray>("x = 1\n"));
+        QCOMPARE(content(store, edited->newBlob), std::optional<QByteArray>("x = 2\ny = 3\n"));
+        const auto* removed = changeOf(changes, "other.txt");
+        QVERIFY(removed != nullptr);
+        QCOMPARE(removed->kind, je::TreeChange::Kind::Deleted);
+        je::pruneCheckpoints(store, 5, 1024 * 1024);
+        QCOMPARE(fingerprint(repo.dir.filePath(".git")), before);
+        // 忽略的檔案不會被記下 / Ignored files are not recorded.
+        QVERIFY(changeOf(je::compareTrees(store, je::headTree(store), second, nullptr), "secret.txt") == nullptr);
+    }
+
+    void headAndForkPointAreAvailableAsBases() {
+        TestRepo repo;
+        repo.init();
+        repo.git({"commit", "-am", "second"});
+        repo.git({"checkout", "-b", "feature"});
+        repo.write("feature.py", "a = 1\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "feature"});
+        repo.write("feature.py", "a = 2\n");
+        const je::CheckpointStore store = open(repo);
+        const QString now = snapshot(store);
+        const auto fromHead = je::compareTrees(store, je::headTree(store), now, nullptr);
+        QCOMPARE(fromHead.size(), 1);
+        QCOMPARE(fromHead.first().kind, je::TreeChange::Kind::Modified);
+        const auto fork = je::forkPoint(store);
+        QVERIFY(fork.has_value());
+        QCOMPARE(fork->branch, QString("main"));
+        const auto fromFork = je::compareTrees(store, fork->tree, now, nullptr);
+        QCOMPARE(fromFork.size(), 1);
+        QCOMPARE(fromFork.first().kind, je::TreeChange::Kind::Added);
+        repo.git({"stash"});
+        repo.git({"checkout", "main"});
+        QVERIFY(!je::forkPoint(store).has_value());
+    }
+
+    void renamesBinariesLineEndingsAndConflicts() {
+        TestRepo repo;
+        repo.init();
+        repo.git({"config", "core.autocrlf", "true"});
+        repo.git({"checkout", "--", "."});
+        const je::CheckpointStore store = open(repo);
+        const QString clean = snapshot(store);
+        // 換行轉換不算修改 / Line-ending conversion is no change.
+        QCOMPARE(clean, je::headTree(store));
+        QVERIFY(QFile::rename(repo.dir.filePath("example.txt"), repo.dir.filePath("moved.txt")));
+        repo.write("image.bin", QByteArray("\0\1\2\3", 4));
+        auto changes = je::compareTrees(store, clean, snapshot(store), nullptr);
+        QCOMPARE(changes.size(), 2);
+        QCOMPARE(changeOf(changes, "moved.txt")->kind, je::TreeChange::Kind::Renamed);
+        QCOMPARE(changeOf(changes, "moved.txt")->oldPath, QString("example.txt"));
+        QVERIFY(changeOf(changes, "image.bin")->binary);
+
+        repo.git({"add", "-A"});
+        repo.git({"commit", "-m", "moved"});
+        repo.git({"checkout", "-b", "side"});
+        repo.write("moved.txt", "side\n");
+        repo.git({"commit", "-am", "side"});
+        repo.git({"checkout", "main"});
+        repo.write("moved.txt", "main\n");
+        repo.git({"commit", "-am", "main"});
+        QProcess merge;
+        merge.setWorkingDirectory(repo.dir.path());
+        merge.start("git", {"merge", "side"});
+        QVERIFY(merge.waitForFinished());
+        QVERIFY(merge.exitCode() != 0);
+        const QByteArray before = fingerprint(repo.dir.filePath(".git"));
+        changes = je::compareTrees(store, je::headTree(store), snapshot(store), nullptr);
+        QCOMPARE(changes.size(), 1);
+        QVERIFY(content(store, changes.first().newBlob)->contains("<<<<<<<"));
+        QCOMPARE(fingerprint(repo.dir.filePath(".git")), before);
+    }
+
+    void submodulesFiltersAndHugeFiles() {
+        TestRepo inner;
+        inner.init();
+        TestRepo repo;
+        repo.init();
+        repo.git({"-c", "protocol.file.allow=always", "submodule", "add", inner.dir.path(), "lib"});
+        repo.write(".gitattributes", "*.dat filter=upper\n");
+        repo.git({"config", "filter.upper.clean", "tr a-z A-Z"});
+        repo.git({"config", "filter.upper.required", "false"});
+        repo.write("a.dat", "abc\n");
+        repo.git({"add", "-A"});
+        repo.git({"commit", "-m", "submodule"});
+        const je::CheckpointStore store = open(repo);
+        const QString clean = snapshot(store);
+        QCOMPARE(clean, je::headTree(store));
+        // 子模組裡沒提交的修改不算；沒加入的內嵌倉庫與很大的新檔案略過
+        // Uncommitted edits inside a submodule do not count; embedded repositories and huge new files are skipped.
+        QVERIFY(put(repo.dir.filePath("lib/other.txt"), "edited inside\n"));
+        TestRepo nested;
+        QVERIFY(QDir().mkpath(repo.dir.filePath("nested")));
+        QProcess init;
+        init.setWorkingDirectory(repo.dir.filePath("nested"));
+        init.start("git", {"init"});
+        QVERIFY(init.waitForFinished());
+        QVERIFY(put(repo.dir.filePath("nested/x.py"), "x = 1\n"));
+        QVERIFY(put(repo.dir.filePath("huge.log"), QByteArray(5 * 1024 * 1024, 'x')));
+        QCOMPARE(snapshot(store), clean);
+        repo.git({"-C", "lib", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-am", "inside"});
+        const auto changes = je::compareTrees(store, clean, snapshot(store), nullptr);
+        QCOMPARE(changes.size(), 1);
+        QVERIFY(changes.first().isSubmodule());
+    }
+
+    void largeFileStorageStaysOutOfTheRepository() {
+        TestRepo repo;
+        repo.init();
+        QProcess lfs;
+        lfs.setWorkingDirectory(repo.dir.path());
+        lfs.start("git", {"lfs", "install", "--local"});
+        if (!lfs.waitForFinished() || lfs.exitCode() != 0) {
+            QSKIP("git-lfs is not installed");
+        }
+        repo.write(".gitattributes", "*.bin filter=lfs diff=lfs merge=lfs -text\n");
+        repo.write("model.bin", "first\n");
+        repo.git({"add", "-A"});
+        repo.git({"commit", "-m", "lfs"});
+        repo.write("model.bin", "second version\n");
+        repo.write("new.bin", "third\n");
+        const QByteArray before = fingerprint(repo.dir.filePath(".git"));
+        const je::CheckpointStore store = open(repo);
+        const auto changes = je::compareTrees(store, je::headTree(store), snapshot(store), nullptr);
+        QCOMPARE(changes.size(), 2);
+        QVERIFY(content(store, changeOf(changes, "model.bin")->newBlob)->startsWith("version https://git-lfs"));
+        QCOMPARE(je::hashWorkingFile(store, "model.bin"), changeOf(changes, "model.bin")->newBlob);
+        QCOMPARE(fingerprint(repo.dir.filePath(".git")), before);
+    }
+
+    void hooksDoNotRunAndSubfoldersUseTheWholeRepository() {
+        TestRepo repo;
+        repo.init();
+        QVERIFY(put(repo.dir.filePath(".git/hooks/post-index-change"), "#!/bin/sh\necho ran > hook-ran.txt\n"));
+        QFile(repo.dir.filePath(".git/hooks/post-index-change")).setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        QVERIFY(put(repo.dir.filePath("inner/a.py"), "a = 1\n"));
+        je::GitContext context = repo.context();
+        context.root = repo.dir.filePath("inner");
+        const je::CheckpointStore store = je::openCheckpointStore(context, store_.path(), nullptr);
+        QCOMPARE(store.git.root, repo.dir.path());
+        QCOMPARE(je::compareTrees(store, je::headTree(store), snapshot(store), nullptr).size(), 3);
+        QVERIFY(!QFileInfo::exists(repo.dir.filePath("hook-ran.txt")));
+        // 寫回工作目錄的內容會套用換行設定 / Content for the working folder follows the line-ending settings.
+        repo.git({"config", "core.autocrlf", "true"});
+        const QByteArray blob = je::hashWorkingFile(store, "inner/a.py");
+        snapshot(store);
+        QCOMPARE(je::readWorkingContent(store, blob, "inner/a.py"), std::optional<QByteArray>("a = 1\r\n"));
+    }
+
+    void worktreesAndUnbornBranches() {
+        TestRepo repo;
+        repo.init();
+        const QString linked = repo.dir.path() + "-linked";
+        repo.git({"worktree", "add", "-b", "other", linked});
+        je::GitContext context = repo.context();
+        context.root = linked;
+        context.gitDir.clear();
+        const je::CheckpointStore store = je::openCheckpointStore(context, store_.path(), nullptr);
+        QVERIFY(store.isValid());
+        QVERIFY(put(linked + "/only-here.py", "x = 1\n"));
+        const auto changes = je::compareTrees(store, je::headTree(store), snapshot(store), nullptr);
+        QCOMPARE(changes.size(), 1);
+        QCOMPARE(changes.first().path, QString("only-here.py"));
+        repo.git({"worktree", "remove", "--force", linked});
+
+        TestRepo fresh;
+        fresh.git({"init", "-b", "main"});
+        fresh.write("first.py", "x = 1\n");
+        const je::CheckpointStore unborn = open(fresh);
+        const auto added = je::compareTrees(unborn, je::headTree(unborn), snapshot(unborn), nullptr);
+        QCOMPARE(added.size(), 1);
+        QCOMPARE(added.first().kind, je::TreeChange::Kind::Added);
+    }
+
+    void aProjectWithoutGitWorksToo() {
+        QTemporaryDir project;
+        QVERIFY(put(project.filePath("a.py"), "a = 1\r\n") && put(project.filePath(".venv/lib.py"), "skip\n"));
+        je::GitContext context{"git", project.path(), {}, QProcessEnvironment::systemEnvironment(), std::make_shared<std::atomic_bool>(false)};
+        const je::CheckpointStore store = je::openCheckpointStore(context, store_.path(), nullptr);
+        QVERIFY(store.isValid());
+        const QString first = snapshot(store);
+        QCOMPARE(je::compareTrees(store, je::headTree(store), first, nullptr).size(), 1);
+        QVERIFY(put(project.filePath("a.py"), "a = 2\r\n") && put(project.filePath("b.py"), "b = 1\n"));
+        const auto changes = je::compareTrees(store, first, snapshot(store), nullptr);
+        QCOMPARE(changes.size(), 2);
+        QCOMPARE(content(store, changeOf(changes, "a.py")->newBlob), std::optional<QByteArray>("a = 2\r\n"));
+        QVERIFY(!QFileInfo::exists(project.filePath(".git")));
+        QVERIFY(!je::forkPoint(store).has_value());
+    }
+
+    /// 檔案、索引和修改都在同一刻：只有內容看得出不同 / The file, the index and the change share one moment, so only the content tells.
+    void aChangeInTheSameMomentIsNotMissed() {
+        TestRepo repo;
+        repo.init();
+        const QDateTime moment = QDateTime::fromSecsSinceEpoch(QDateTime::currentSecsSinceEpoch() - 5);
+        const auto stamp = [&](const QString& path) {
+            QFile file(repo.dir.filePath(path));
+            return file.open(QIODevice::ReadWrite) && file.setFileTime(moment, QFileDevice::FileModificationTime);
+        };
+        repo.write("same.py", "a = 1\n");
+        QVERIFY(stamp("same.py"));
+        repo.git({"add", "-A"});
+        repo.git({"commit", "-m", "same"});
+        QVERIFY(stamp(".git/index"));
+        repo.write("same.py", "a = 2\n");
+        QVERIFY(stamp("same.py"));
+        const je::CheckpointStore store = open(repo);
+        const auto changes = je::compareTrees(store, je::headTree(store), snapshot(store), nullptr);
+        QCOMPARE(changes.size(), 1);
+        QCOMPARE(changes.first().path, QString("same.py"));
+    }
+
+    void oneContextWorksOnSeveralThreads() {
+        TestRepo repo;
+        repo.init();
+        constexpr int kRounds = 10;
+        constexpr int kThreads = 4;
+        for (int round = 0; round < kRounds; ++round) {
+            je::GitContext context = repo.context();
+            context.environment.insert("JEDITOR_TEST_VALUE", QString::number(round));
+            QList<QFuture<bool>> runs;
+            for (int i = 0; i < kThreads; ++i) {
+                runs.append(QtConcurrent::run([&context] { return je::runGitWorker(context, {"rev-parse", "HEAD"}).ok; }));
+            }
+            for (QFuture<bool>& run : runs) {
+                QVERIFY(run.result());
+            }
+        }
+    }
+
+    void pointsAreListedAndCleaned() {
+        TestRepo repo;
+        repo.init();
+        const je::CheckpointStore store = open(repo);
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        const QString first = snapshot(store);
+        const auto reviewed = je::recordCheckpoint(store, first, je::Checkpoint::Kind::Reviewed, "看完了 all of it", now.addDays(-30));
+        QVERIFY(reviewed.has_value());
+        repo.write("example.txt", "old\n");
+        const QString second = snapshot(store);
+        QVERIFY(je::recordCheckpoint(store, second, je::Checkpoint::Kind::Automatic, {}, now.addDays(-10)));
+        repo.write("example.txt", "new\n");
+        const QString third = snapshot(store);
+        QVERIFY(je::recordCheckpoint(store, third, je::Checkpoint::Kind::Automatic, {}, now));
+        // 內容沒變時不重複記 / Nothing changed: nothing is recorded again.
+        QCOMPARE(je::recordCheckpoint(store, third, je::Checkpoint::Kind::Automatic)->time.toMSecsSinceEpoch(), now.toMSecsSinceEpoch());
+        QCOMPARE(je::checkpoints(store).size(), 3);
+        QCOMPARE(je::checkpoints(store).last(), *reviewed);
+        // 物件很新時不清；過一陣子後，過期檢查點的內容才消失 / Fresh objects stay; later the expired checkpoint's contents go.
+        je::pruneCheckpoints(store, 5, 1024 * 1024, now.addSecs(7200));
+        const QList<je::Checkpoint> left = je::checkpoints(store);
+        QCOMPARE(left.size(), 2);
+        QCOMPARE(left.last(), *reviewed);
+        QVERIFY(!je::compareTrees(store, first, third, nullptr).isEmpty());
+        QString error;
+        QVERIFY(je::compareTrees(store, second, third, &error).isEmpty());
+        QVERIFY(!error.isEmpty());
+        // 超過大小上限時丟掉較舊的，但看完的還在 / Above the size limit the older ones go, but the reviewed one stays.
+        je::pruneCheckpoints(store, 5, 1, now.addSecs(7200));
+        QVERIFY(je::checkpoints(store).contains(*reviewed));
+    }
+
+    void theQueueWorksInOrderAndForgetsTheOldProject() {
+        TestRepo repo;
+        repo.init();
+        je::CheckpointQueue queue(store_.path());
+        queue.setProject(repo.dir.path());
+        QSignalSpy recorded(&queue, &je::CheckpointQueue::recorded);
+        QStringList order;
+        queue.take(je::Checkpoint::Kind::Automatic, {}, this, [&order](const auto& point, const QString&) { order.append(point ? "first" : "failed"); });
+        queue.run(this, [](const je::CheckpointStore&, const QString&) {}, [&order] { order.append("second"); });
+        QTRY_COMPARE(order, (QStringList{"first", "second"}));
+        QCOMPARE(recorded.size(), 1);
+        queue.take(je::Checkpoint::Kind::Automatic, {}, this, [&order](const auto&, const QString&) { order.append("stale"); });
+        queue.setProject({});
+        QTest::qWait(500);
+        QCOMPARE(order.size(), 2);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestCheckpoints)
+#include "test_checkpoints.moc"

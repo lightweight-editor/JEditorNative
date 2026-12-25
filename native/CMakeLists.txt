@@ -23,7 +23,16 @@ add_library(jeditor_core STATIC
     core/SystemNotifications.cpp
     # IDE 內的通知記錄、合併與各群組的顯示方式 / In-IDE notification log, coalescing and per-group display
     core/Notifications.cpp
+    core/Checkpoints.cpp
     core/FileIndex.cpp
+    core/LaunchRequest.cpp
+    core/Review.cpp
+    core/ReviewHints.cpp
+    core/AgentSessions.cpp
+    core/AgentLaunch.cpp
+    core/AgentHandoff.cpp
+    core/WorktreeOverview.cpp
+    core/ReviewComments.cpp
     core/TextSearch.cpp
     core/UsageSearch.cpp
     core/NavigationPreview.cpp
@@ -54,6 +63,7 @@ add_library(jeditor_core STATIC
     core/ProcessStats.cpp
     core/ScratchFiles.cpp
     core/ProjectRoot.cpp
+    core/ProjectWatcher.cpp
     core/ProjectLayout.cpp
     core/ProjectFileChange.cpp
     core/NavigationHistory.cpp
@@ -300,6 +310,13 @@ add_library(jeditor_ui STATIC
     ui/EditorGit.cpp
     ui/CompareDialog.cpp
     ui/DiffView.cpp
+    ui/ReviewPanel.cpp
+    ui/ReviewCommentBar.cpp
+    ui/ReviewHintList.cpp
+    ui/MainWindowReview.cpp
+    ui/MainWindowAgents.cpp
+    ui/AgentMonitor.cpp
+    ui/AgentLaunchForm.cpp
     ui/ChangeTreeModel.cpp
     ui/CommitLists.cpp
     ui/CommitPanel.cpp
@@ -322,6 +339,7 @@ add_library(jeditor_ui STATIC
     ui/PluginSettingsPages.cpp
     ui/MainWindowCode.cpp
     ui/MainWindowEdit.cpp
+    ui/MainWindowExternalChanges.cpp
     ui/MainWindowNavigate.cpp
     ui/MainWindowProjectLifecycle.cpp
     ui/branding.qrc
@@ -420,6 +438,11 @@ add_library(jeditor_ui STATIC
     ui/LearnPanel.cpp
     ui/DatabaseDiagram.cpp
     ui/McpBridge.cpp
+    ui/CodeQueries.cpp
+    ui/MainWindowMcpCode.cpp
+    ui/MainWindowMcpTests.cpp
+    ui/MainWindowMcpDebug.cpp
+    ui/SharedDebug.cpp
     ui/MainWindowMcp.cpp
     ui/MainWindowShare.cpp
     ui/MainWindowRemoteDev.cpp
@@ -568,7 +591,7 @@ install(TARGETS JEditorDocs RUNTIME DESTINATION jeditor_native)
 
 # 本機 MCP 伺服器：唯一連結 QtNetwork 的程式，只在使用者開啟時啟動
 # The local MCP server: the only program linking QtNetwork, started only when the user turns it on.
-add_executable(JEditorMcp app/McpServer.cpp)
+add_executable(JEditorMcp app/McpServer.cpp app/McpRelay.cpp)
 target_link_libraries(JEditorMcp PRIVATE jeditor_core Qt6::Network)
 if(WIN32)
     add_custom_command(TARGET JEditorMcp POST_BUILD
