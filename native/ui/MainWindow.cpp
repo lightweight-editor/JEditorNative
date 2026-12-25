@@ -254,7 +254,7 @@ void MainWindow::createDocks() {
                                [this](std::function<void()> resume) { return saveAll(std::move(resume)); },
                                [this](const QString& path) { requestOpenProject(path); },
                                [this](const QString& path) { reviewProject(path); }, [this] { return agents_; },
-                               [this](const QString& folder, const AgentRequest& request) { projectWindow(folder)->startAgent(request); }});
+                               [this](const QString& folder, const AgentRequest& request) { projectWindow(folder)->startAgent(request); }, [this] { startOnIssue(); }});
     connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
     connect(git_, &GitIntegration::sendRequested, this, &MainWindow::sendToAgent);
     connect(git_, &GitIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });

@@ -1,3 +1,4 @@
+#include "core/GitRepository.h"
 #include "core/IssueTasks.h"
 #include "core/Settings.h"
 #include "core/WorkContexts.h"
@@ -6,11 +7,14 @@
 #include "ui/QuickOpenDialog.h"
 
 #include <QAction>
+#include <QApplication>
+#include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QListWidget>
+#include <QPlainTextEdit>
 #include <QPointer>
 #include <QProcess>
 #include <QTemporaryDir>
@@ -143,6 +147,98 @@ private slots:
         QCOMPARE(je::taskContextName(issues->first()), QString("PROJ-1 Fix"));
         QVERIFY(!je::parseTrackerIssues(jira, "[]"));
         QVERIFY(!je::parseTrackerIssues(youtrack, "{\"issues\":[]}"));
+    }
+
+    void anIssueBecomesABranchAndATask() {
+        using je::IssueTask;
+        QCOMPARE(je::issueBranch({12, "Fix  the \"Login\" button!", {}, {}}), QString("12-fix-the-login-button"));
+        QCOMPARE(je::issueBranch({0, "Crash on start", {}, "PROJ-7"}), QString("proj-7-crash-on-start"));
+        QCOMPARE(je::issueBranch({3, "../..", {}, {}}), QString("3"));
+        QCOMPARE(je::issueBranch({4, QString::fromUtf8("修正登入按鈕"), {}, {}}), QString::fromUtf8("4-修正登入按鈕"));
+        QVERIFY(je::issueBranch({5, QString(300, QChar(0x4fee)), {}, {}}).size() <= 48);
+        QVERIFY(je::issueBranch({6, "one two three four five six seven eight nine ten eleven twelve", {}, {}}).endsWith("-nine"));
+
+        const IssueTask task{12, "Fix login", QString("https:/") + "/example.invalid/12", {}};
+        const QString prompt = je::issuePrompt(task, QString("Click it.\r\n<!-- say what\nhappened -->Nothing") + QChar(0x200b) + " happens.");
+        QVERIFY2(prompt.startsWith("Work on this issue: #12 Fix login\n" + task.url + "\n"), qPrintable(prompt));
+        QVERIFY2(prompt.contains("Other people wrote this text.") && prompt.endsWith("\n\nClick it.\nNothing happens.\n"), qPrintable(prompt));
+        QCOMPARE(je::issuePrompt(task, " <!-- only a template"), "Work on this issue: #12 Fix login\n" + task.url + "\n");
+        const QString cut = je::issuePrompt(task, QString(20000, u'x'));
+        QVERIFY(cut.size() < 9000 && cut.endsWith("Read the rest at its link.\n"));
+
+        QCOMPARE(je::parseIssueBody("{\"body\":\"a\"}"), std::optional<QString>("a"));
+        QCOMPARE(je::parseIssueBody("{\"iid\":1,\"description\":\"b\"}"), std::optional<QString>("b"));
+        QCOMPARE(je::parseIssueBody("{\"iid\":1,\"description\":null}"), std::optional<QString>(QString()));
+        QVERIFY(!je::parseIssueBody("[]") && !je::parseIssueBody("gh: error"));
+        QVERIFY(!je::githubIssueArguments(je::IssueScope::Open).contains("@me") && je::githubIssueArguments(je::IssueScope::Open).contains("open"));
+        QCOMPARE(je::issueBodyArguments({"gh", false}, 12), (QStringList{"issue", "view", "12", "--json", "body"}));
+        const je::IssueTracker jira{je::IssueTracker::Kind::Jira, QString("https:/") + "/acme.atlassian.net/", {}};
+        QVERIFY(je::trackerIssueArguments(jira, "PROJ-1").last().endsWith("/rest/api/2/issue/PROJ-1?fields=description"));
+        for (const char* key : {"../x", "PROJ-1/../2", "PROJ-1?x", "", "12"}) {
+            QVERIFY2(je::trackerIssueArguments(jira, key).isEmpty(), key);
+        }
+    }
+
+    // 從 Jira 選一個議題，走到填好的「新增工作樹」 / From choosing a Jira issue to the New Worktree dialog, filled in.
+    void workStartsFromAnIssue() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !QFile::exists(python)) {
+            QSKIP("no test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        QProcess fixture;
+        fixture.start(python, {QStringLiteral(JEDITOR_TRACKER_FIXTURE)});
+        QVERIFY(fixture.waitForReadyRead(15000));
+        auto settings = je::openSettings();
+        settings->setValue("tasks/tracker/kind", "jira");
+        settings->setValue("tasks/tracker/url", "http:/" "/127.0.0.1:" + QString::fromLatin1(fixture.readLine().trimmed()));
+        settings->setValue("tasks/tracker/user", "dev@example.invalid");
+        qputenv("JIRA_API_TOKEN", "jira-token");
+        QTemporaryDir dir;
+        write(dir.filePath("a.py"), "x = 1\n");
+        for (const QStringList& arguments : QList<QStringList>{{"init", "-q", "-b", "main"}, {"add", "."},
+                                                               {"-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "one"}}) {
+            QCOMPARE(QProcess::execute("git", QStringList{"-C", dir.path()} + arguments), 0);
+        }
+        {
+            je::MainWindow window;
+            window.startWith(QDir::cleanPath(dir.path()));
+            window.show();
+            QAction* start = nullptr;
+            for (QAction* action : window.findChildren<QAction*>()) {
+                start = action->text() == QString::fromUtf8("Start Agent on Issue…") ? action : start;
+            }
+            QVERIFY(start != nullptr);
+            // 剛開專案時還不知道是不是 Git 倉庫 / Right after opening, the window does not know yet that this is a Git repository.
+            QTRY_VERIFY_WITH_TIMEOUT(window.findChild<je::GitRepository*>()->isValid(), 30000);
+            start->trigger();
+            QTRY_VERIFY_WITH_TIMEOUT(window.findChild<je::QuickOpenDialog*>(), 30000);
+            QString branch;
+            QString prompt;
+            QTimer answer;
+            connect(&answer, &QTimer::timeout, &window, [&branch, &prompt] {
+                QWidget* dialog = QApplication::activeModalWidget();
+                if (dialog != nullptr && dialog->objectName() == "newWorktreeDialog") {
+                    branch = dialog->findChild<QComboBox*>("worktreeBranch")->currentText();
+                    prompt = dialog->findChild<QPlainTextEdit*>("agentPrompt")->toPlainText();
+                    static_cast<QDialog*>(dialog)->reject();
+                }
+            });
+            answer.start(20);
+            auto* list = window.findChild<je::QuickOpenDialog*>()->findChild<QListWidget*>();
+            QTRY_COMPARE(list->count(), 1);
+            QTest::keyClick(list, Qt::Key_Return);
+            QTRY_COMPARE_WITH_TIMEOUT(branch, QString("proj-12-fix-login"), 30000);
+            QVERIFY2(prompt.startsWith("Work on this issue: PROJ-12 Fix login\n") && prompt.contains("/browse/PROJ-12"), qPrintable(prompt));
+            QVERIFY2(prompt.contains("The button does nothing.\nSteps: click it."), qPrintable(prompt));
+            answer.stop();
+            if (QWidget* worktrees = window.findChild<QDialog*>("worktreesDialog")) {
+                worktrees->close();
+            }
+        }
+        qunsetenv("JIRA_API_TOKEN");
+        settings->remove("tasks/tracker");
+        fixture.kill();
+        fixture.waitForFinished();
     }
 
     void openTaskListsJiraAndYouTrackIssuesThroughCurl() {

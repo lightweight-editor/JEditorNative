@@ -283,6 +283,10 @@ public:
     QStringList files() const { return files_->files(); }
     bool openAfterwards() const { return open_->isChecked(); }
     AgentRequest agent() const { return agent_->value(); }
+    void fillIn(const WorktreeStart& start) {
+        branch_->setCurrentText(start.branch);
+        agent_->setPrompt(start.prompt);
+    }
 
 private:
     void browse() {
@@ -320,11 +324,11 @@ private:
 GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repository, Hooks hooks)
     : QDialog(parent), repository_(repository), hooks_(std::move(hooks)), cancelled_(std::make_shared<std::atomic_bool>(false)), timer_(new QTimer(this)),
       list_(createList(this, {tr("Folder"), tr("Branch"), tr("Agent"), tr("Progress"), tr("Unseen changes"), tr("Last change"), tr("Tests"), tr("Pull request"), tr("Status")})),
-      review_(new QPushButton(tr("Review"), this)), start_(new QPushButton(tr("Start Agent…"), this)), add_(new QPushButton(tr("New Worktree…"), this)), openButton_(new QPushButton(tr("Open"), this)),
+      review_(new QPushButton(tr("Review"), this)), start_(new QPushButton(tr("Start Agent…"), this)), add_(new QPushButton(tr("New Worktree…"), this)), fromIssue_(new QPushButton(tr("From Issue…"), this)), openButton_(new QPushButton(tr("Open"), this)),
       remove_(new QPushButton(tr("Remove…"), this)), cleanUp_(new QPushButton(tr("Clean Up…"), this)) {
     setObjectName(QStringLiteral("worktreesDialog"));
     setWindowTitle(tr("Worktrees"));
-    layOut(this, list_, {review_, start_, openButton_, add_, remove_, cleanUp_});
+    layOut(this, list_, {review_, start_, openButton_, add_, fromIssue_, remove_, cleanUp_});
     resize(scaled(kOverviewWidth), scaled(kWindowHeight));
     // 看得出是哪一家、也裝了它的用戶端才有 / Only with a known service whose client is installed.
     list_->hideColumn(RequestColumn);
@@ -336,9 +340,12 @@ GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repositor
         list_->hideColumn(AgentColumn);
     }
     connect(review_, &QPushButton::clicked, this, &GitWorktreesDialog::reviewCurrent);
-    connect(start_, &QPushButton::clicked, this, &GitWorktreesDialog::startAgent);
+    connect(start_, &QPushButton::clicked, this, [this] { startAgent(); });
     start_->setVisible(hooks_.launch != nullptr);
-    connect(add_, &QPushButton::clicked, this, &GitWorktreesDialog::addWorktree);
+    connect(add_, &QPushButton::clicked, this, [this] { addWorktree(); });
+    connect(fromIssue_, &QPushButton::clicked, this, [this] { hooks_.chooseIssue(); });
+    fromIssue_->setVisible(hooks_.chooseIssue != nullptr);
+    fromIssue_->setToolTip(tr("Create a worktree for an open issue and start an agent on it"));
     connect(openButton_, &QPushButton::clicked, this, &GitWorktreesDialog::openCurrent);
     connect(remove_, &QPushButton::clicked, this, &GitWorktreesDialog::removeCurrent);
     connect(cleanUp_, &QPushButton::clicked, this, &GitWorktreesDialog::cleanUp);
@@ -363,6 +370,9 @@ void GitWorktreesDialog::refresh() {
         fill(ok ? parseWorktrees(output) : QList<GitWorktree>());
         readStates();
         readRequests();
+        if (waiting_ && !worktrees_.isEmpty()) {
+            newWorktree(*std::exchange(waiting_, {}));
+        }
     });
 }
 
@@ -561,6 +571,7 @@ void GitWorktreesDialog::updateButtons() {
     const GitWorktree* worktree = current();
     const bool here = worktree && pathKey(worktree->path) == pathKey(repository_->root());
     add_->setEnabled(!worktrees_.isEmpty());
+    fromIssue_->setEnabled(!worktrees_.isEmpty());
     cleanUp_->setEnabled(worktrees_.size() > 1);
     review_->setEnabled(worktree && !worktree->missing && !worktree->bare);
     start_->setEnabled(worktree && !worktree->missing && !worktree->bare);
@@ -583,20 +594,34 @@ void GitWorktreesDialog::openCurrent() {
     }
 }
 
-void GitWorktreesDialog::startAgent() {
+void GitWorktreesDialog::startAgent(const QString& prompt) {
     if (!start_->isEnabled()) {
         return;
     }
     const QString path = current()->path;
-    StartAgentDialog dialog(path, worktrees_.first().path, {}, this);
+    StartAgentDialog dialog(path, worktrees_.first().path, prompt, this);
     if (dialog.exec() == QDialog::Accepted) {
         hooks_.launch(path, dialog.value());
     }
 }
 
-void GitWorktreesDialog::addWorktree() {
+void GitWorktreesDialog::newWorktree(const WorktreeStart& start) {
+    if (worktrees_.isEmpty()) {
+        waiting_ = start;
+        return;
+    }
+    const auto found = std::find_if(worktrees_.cbegin(), worktrees_.cend(), [&start](const GitWorktree& worktree) { return worktree.branch == start.branch; });
+    if (found == worktrees_.cend()) {
+        addWorktree(start);
+        return;
+    }
+    list_->setCurrentItem(list_->topLevelItem(static_cast<int>(found - worktrees_.cbegin())));
+    startAgent(start.prompt);
+}
+
+void GitWorktreesDialog::addWorktree(const WorktreeStart& start) {
     repository_->run({QStringLiteral("branch"), QStringLiteral("-a"), QStringLiteral("--format=%(HEAD)%00%(refname)%00%(upstream:short)")},
-                     GitRepository::Lane::Read, this, [this](bool ok, const QByteArray& output, const QString&) {
+                     GitRepository::Lane::Read, this, [this, start](bool ok, const QByteArray& output, const QString&) {
         QStringList used;
         for (const GitWorktree& worktree : std::as_const(worktrees_)) {
             used.append(worktree.branch);
@@ -609,15 +634,18 @@ void GitWorktreesDialog::addWorktree() {
                 available.append(branch.name);
             }
         }
-        askNewWorktree(available, starts);
+        askNewWorktree(available, starts, start);
     });
 }
 
-void GitWorktreesDialog::askNewWorktree(const QStringList& branches, const QStringList& starts) {
+void GitWorktreesDialog::askNewWorktree(const QStringList& branches, const QStringList& starts, const WorktreeStart& start) {
     if (worktrees_.isEmpty()) {
         return;
     }
     NewWorktreeDialog dialog(this, worktrees_.first().path, branches, starts, repository_->status().branch);
+    if (!start.branch.isEmpty()) {
+        dialog.fillIn(start);
+    }
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }

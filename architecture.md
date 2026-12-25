@@ -164,6 +164,10 @@ to 64 lower-case hexadecimal characters, so an ID can never pass as an option. C
 Compose file on a worker and pass it to `docker compose -f` as an absolute path; up may run for 10
 minutes and its output replaces the log pane.
 
+**Issues.** `ui/IssueBrowser` lists and reads issues through `gh`, `glab` or, for Jira and YouTrack, `curl`; `core/IssueTasks` builds the
+arguments and parses the answers. Opening a task switches the context. Starting on an issue passes a `WorktreeStart` (branch, prompt) to
+`GitWorktreesDialog::newWorktree`, where the user sees the text before an agent gets it; it goes through `textFromOthers` first.
+
 **Contexts.** Tools › Tasks & Contexts stores up to 50 named contexts per project in its settings group
 (`core/WorkContexts`). Each holds up to 200 open files with caret, scroll and fold state and the current
 file. Loading or clearing a context closes only tabs outside it that have no unsaved changes, so a

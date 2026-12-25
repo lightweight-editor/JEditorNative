@@ -105,3 +105,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261226-10 | 2026-12-26 | 失敗檢查的紀錄與 PR 的逐行意見可以交給代理 | #done #git #review #ai |
 | U-20261226-11 | 2026-12-26 | 做完的代理可以休息，釋放記憶體 | #done #ai #memory |
 | U-20261226-12 | 2026-12-26 | 工作樹收尾 | git agents ui |
+| U-20261226-13 | 2026-12-26 | 從議題開工 | git agents tasks |

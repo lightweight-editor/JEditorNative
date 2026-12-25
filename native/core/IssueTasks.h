@@ -46,15 +46,30 @@ struct IssueClient {
     bool gitlab = false;
 };
 
-/// gh issue list 的參數：目前倉庫、指派給自己、開啟中的議題，輸出 JSON。
-/// The gh issue list arguments: open issues of the current repository assigned to the user, as JSON.
-QStringList githubIssueArguments();
+/// 指派給自己的，或所有開啟中的 / Those assigned to the user, or every open one.
+enum class IssueScope { Mine, Open };
+
+/// gh issue list 的參數：目前倉庫開啟中的議題，輸出 JSON / The gh issue list arguments: open issues of the current repository, as JSON.
+QStringList githubIssueArguments(IssueScope scope = IssueScope::Mine);
 /// 輸出不是預期的 JSON 陣列就整份拒絕 / Anything but the expected JSON array is rejected as a whole.
 std::optional<QList<IssueTask>> parseGitHubIssues(const QByteArray& output);
 /// glab issue list：GitLab 的對應，欄位是 iid、title、web_url。
 /// glab issue list, the GitLab counterpart, with the fields iid, title and web_url.
-QStringList gitlabIssueArguments();
+QStringList gitlabIssueArguments(IssueScope scope = IssueScope::Mine);
 std::optional<QList<IssueTask>> parseGitLabIssues(const QByteArray& output);
+
+/// 讀一個議題的內文；gh 與 glab 都輸出一個物件 / Read the text of one issue. gh and glab both print one object.
+QStringList issueBodyArguments(const IssueClient& client, int number);
+std::optional<QString> parseIssueBody(const QByteArray& output);
+/// 代號不像議題時是空的 / Empty for a key that does not look like an issue's.
+QStringList trackerIssueArguments(const IssueTracker& tracker, const QString& key);
+std::optional<QString> parseTrackerBody(const IssueTracker& tracker, const QByteArray& output);
+
+/// 為議題開的分支，例如 "12-fix-login" / The branch for an issue, such as "12-fix-login".
+QString issueBranch(const IssueTask& task);
+/// 交給代理的說明：標題、連結與內文。內文是別人寫的，使用者送出前會先看到
+/// What an agent is told: the title, the link and the text. Others wrote the text, and the user sees it before it is sent.
+QString issuePrompt(const IssueTask& task, const QString& body);
 
 /// 工作對應的情境名稱，例如 "#12 Fix login" / The context name of a task, such as "#12 Fix login".
 QString taskContextName(const IssueTask& task);

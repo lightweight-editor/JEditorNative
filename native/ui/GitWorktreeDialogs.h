@@ -29,6 +29,12 @@ class GitRepository;
 /// 開啟一個資料夾當專案，由主視窗問要用哪個視窗 / Open a folder as a project; the main window asks which window to use.
 using OpenFolder = std::function<void(const QString& path)>;
 
+/// 從議題開工時先填好的 / Filled in beforehand when work starts from an issue.
+struct WorktreeStart {
+    QString branch;
+    QString prompt;
+};
+
 /// Git › Worktrees…：列出工作樹，可以審查、新增、開啟與移除。每個工作樹是同一個倉庫的另一個資料夾，簽出另一個分支。
 /// 開著時定期更新每個工作樹還有幾處沒看、最後變動時間與測試結果；關掉就不再讀。
 /// Git › Worktrees…: lists the worktrees to review, add, open and remove. Each is another folder of the same repository with
@@ -49,10 +55,16 @@ public:
         std::function<void(const QString& folder, const AgentRequest& request)> launch;
         /// 不找安裝的 gh 或 glab，測試用 / Instead of the installed gh or glab, for tests.
         std::optional<RequestClient> client = {};
+        /// 選一個議題，再以 newWorktree 開工 / Choose an issue, which then starts through newWorktree.
+        std::function<void()> chooseIssue = {};
     };
 
     GitWorktreesDialog(QWidget* parent, GitRepository* repository, Hooks hooks);
     ~GitWorktreesDialog() override;
+
+    /// 新增工作樹，先填好分支與要做的事；那個分支已經有工作樹時，在那裡啟動代理
+    /// Adds a worktree with the branch and the task filled in. When a worktree has that branch already, the agent starts there.
+    void newWorktree(const WorktreeStart& start);
 
 private:
     void refresh();
@@ -69,10 +81,10 @@ private:
     void reviewCurrent();
     void updateButtons();
     const GitWorktree* current() const;
-    void addWorktree();
-    void askNewWorktree(const QStringList& branches, const QStringList& starts);
+    void addWorktree(const WorktreeStart& start = {});
+    void askNewWorktree(const QStringList& branches, const QStringList& starts, const WorktreeStart& start);
     void openCurrent();
-    void startAgent();
+    void startAgent(const QString& prompt = {});
     void removeCurrent();
     void confirmRemoval(const GitWorktree& worktree, bool changed);
 
@@ -93,6 +105,9 @@ private:
     QPushButton* review_;
     QPushButton* start_;
     QPushButton* add_;
+    QPushButton* fromIssue_;
+    /// 等工作樹的清單讀到才能開始 / Waits until the worktrees are known.
+    std::optional<WorktreeStart> waiting_;
     QPushButton* openButton_;
     QPushButton* remove_;
     QPushButton* cleanUp_;

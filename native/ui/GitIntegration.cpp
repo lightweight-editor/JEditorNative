@@ -422,9 +422,19 @@ void GitIntegration::renameBranch(const QString& branch) {
 
 void GitIntegration::showWorktrees() {
     if (requireRepository()) {
-        showGitDialog<GitWorktreesDialog>(window_, repository_, GitWorktreesDialog::Hooks{hooks_.openProject, hooks_.reviewProject,
-                                                                                           QDir(configDirectory()).filePath(QStringLiteral("checkpoints")),
-                                                                                           hooks_.agents ? hooks_.agents() : nullptr, hooks_.launchAgent});
+        openWorktrees();
+    }
+}
+
+GitWorktreesDialog* GitIntegration::openWorktrees() {
+    return showGitDialog<GitWorktreesDialog>(window_, repository_, GitWorktreesDialog::Hooks{hooks_.openProject, hooks_.reviewProject,
+                                                                                             QDir(configDirectory()).filePath(QStringLiteral("checkpoints")),
+                                                                                             hooks_.agents ? hooks_.agents() : nullptr, hooks_.launchAgent, {}, hooks_.chooseIssue});
+}
+
+void GitIntegration::newWorktree(const WorktreeStart& start) {
+    if (requireRepository()) {
+        openWorktrees()->newWorktree(start);
     }
 }
 

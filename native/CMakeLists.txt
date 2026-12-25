@@ -353,6 +353,7 @@ add_library(jeditor_ui STATIC
     # Git › Rebase… 與互動式變基視窗 / Git › Rebase… and the interactive rebase window
     ui/GitRebaseFlow.cpp
     ui/GitWorktreeDialogs.cpp
+    ui/IssueBrowser.cpp
     ui/WorktreeCleanupDialog.cpp
     ui/InteractiveRebaseDialog.cpp
     # 主工具列的專案與 VCS 小工具、分支彈出選單 / The main toolbar's project and VCS widgets and the branch popup

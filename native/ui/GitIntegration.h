@@ -28,6 +28,8 @@ class ConflictsDialog;
 class GitExtras;
 class GitRebaseFlow;
 class GitRepository;
+class GitWorktreesDialog;
+struct WorktreeStart;
 class ShelfPanel;
 
 /// `git remote` 的輸出：每行一個遠端名稱；略過空行與會被當成選項的名稱。
@@ -76,6 +78,8 @@ public:
         std::function<AgentMonitor*()> agents;
         /// 在這個資料夾的視窗啟動代理 / Starts an agent in the window of this folder.
         std::function<void(const QString& folder, const AgentRequest& request)> launchAgent;
+        /// 選一個議題，再以 newWorktree 開工 / Choose an issue, which then starts through newWorktree.
+        std::function<void()> chooseIssue = {};
     };
 
     GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hooks hooks);
@@ -118,8 +122,13 @@ public:
     void compareWithCurrent(const QString& branch);
     void deleteBranch(const QString& name, bool remote);
     void showWorktrees();
+    /// 開啟工作樹清單並接著新增一個 / Opens the list of worktrees and goes on to add one.
+    void newWorktree(const WorktreeStart& start);
+    /// 不在 Git 倉庫裡時說明並回傳 false / Says so and returns false outside a Git repository.
+    bool requireRepository();
 
 private:
+    GitWorktreesDialog* openWorktrees();
     void createDock(QDockWidget* tabifyWith);
     void showBranches();
     void showBranchList(const QList<GitBranch>& branches);
@@ -143,7 +152,6 @@ private:
     void offerConflicts(ConflictsDialog* dialog);
     void showRejected(const QString& output, const QString& forAgent);
     QString currentFileInRepository();
-    bool requireRepository();
     void showBranchButton(bool shown);
 
     QMainWindow* window_;

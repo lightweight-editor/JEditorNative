@@ -10,6 +10,12 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/rest/api/3/search/jql"):
             ok = auth == "Basic " + base64.b64encode(b"dev@example.invalid:jira-token").decode()
             body = {"issues": [{"key": "PROJ-12", "fields": {"summary": "Fix login"}}]}
+        elif self.path == "/rest/api/2/issue/PROJ-12?fields=description":
+            ok = auth == "Basic " + base64.b64encode(b"dev@example.invalid:jira-token").decode()
+            body = {"key": "PROJ-12", "fields": {"description": "The button does nothing.\r\n<!-- template -->Steps: click it."}}
+        elif self.path == "/api/issues/YT-3?fields=description":
+            ok = auth == "Bearer yt-token"
+            body = {"description": "It crashes."}
         elif self.path.startswith("/api/issues"):
             ok = auth == "Bearer yt-token"
             body = [{"idReadable": "YT-3", "summary": "Crash on start"}]
@@ -28,5 +34,4 @@ class Handler(BaseHTTPRequestHandler):
 
 server = HTTPServer(("127.0.0.1", 0), Handler)
 print(server.server_address[1], flush=True)
-server.handle_request()
-server.handle_request()
+server.serve_forever()

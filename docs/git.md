@@ -133,6 +133,17 @@ waits until you choose **Continue Anyway**. For a worktree that exists, select i
 The agent asks for permission as you have set it up; the editor adds nothing that skips its questions. Claude Code started this way
 [reports its state](collaboration-ai.md#see-what-each-agent-is-doing) without any setup.
 
+### Start from an issue
+
+**From Issue…** in the worktree list, or **Tools › Tasks & Contexts › Start Agent on Issue…**, lists the open issues of the repository. Choose
+one, and **New Worktree** opens with the branch, such as `12-fix-login`, and the agent's task filled in: the title, the link and the text of
+the issue. Read it and change what you like; nothing is sent before you press **OK**. When a worktree has that branch already, the agent
+starts there.
+
+Issues come from GitHub through `gh`, from GitLab through `glab`, or from the Jira or YouTrack server that you
+[set up](tools.md#tasks-and-contexts). For Jira and YouTrack these are the ones assigned to you. The list holds up to 100 issues. Hidden
+comments in the text, mostly parts of a template, are left out, and so is what goes beyond 8,000 characters.
+
 ### Clean up finished worktrees
 
 **Clean Up…** in the worktree list finds the worktrees that are done, and removes the ticked ones at once. A worktree is done when
