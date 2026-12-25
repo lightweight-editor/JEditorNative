@@ -5,7 +5,10 @@
 #include "ui/MainWindow.h"
 
 #include "core/AgentLaunch.h"
+#include "core/Checkpoints.h"
+#include "core/McpProtocol.h"
 #include "core/Settings.h"
+#include "core/WorktreeOverview.h"
 #include "ui/AgentMonitor.h"
 #include "ui/McpBridge.h"
 #include "ui/NotificationCenter.h"
@@ -199,6 +202,30 @@ void MainWindow::offerToAgent(const QString& text, TerminalWidget* terminal, con
 
 void MainWindow::sendDebugStateToAgent() {
     sharedDebug_->describeStop(projectRoot_, this, [this](const QString& text) { sendToAgent(text); });
+}
+
+void MainWindow::recordAgentProgress(const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply) {
+    const ProgressNote note{arguments.value("note").toString().simplified(), arguments.value("ready_for_review").toBool(), QDateTime::currentDateTimeUtc()};
+    if (projectRoot_.isEmpty() || note.text.isEmpty()) {
+        reply(mcpTextResult(projectRoot_.isEmpty() ? QStringLiteral("No project is open.") : QStringLiteral("The note is empty."), true));
+        return;
+    }
+    auto saved = std::make_shared<bool>(false);
+    checkpoints_->run(this, [saved, note](const CheckpointStore& store, const QString&) { *saved = store.isValid() && saveProgressNote(store, note); },
+                      [this, saved, note, reply = std::move(reply)] {
+        if (!*saved) {
+            reply(mcpTextResult(QStringLiteral("The note could not be saved."), true));
+            return;
+        }
+        reply(mcpTextResult(QStringLiteral("The user can see it.")));
+        // 會自己回報狀態的代理，做完時已經有通知 / An agent that reports its state is announced when it is done anyway.
+        if (note.ready && agents_->agents().isEmpty()) {
+            NotificationCenter::post(this, {.group = QLatin1StringView(kNotificationGroup), .title = tr("Ready for review"), .content = note.text,
+                                            .actions = {{tr("Review Changes"), [this] { showReview(); }}}});
+        } else {
+            statusBar()->showMessage(tr("Agent: %1").arg(note.text), kStatusMs);
+        }
+    });
 }
 
 void MainWindow::startAgent(const AgentRequest& request) {

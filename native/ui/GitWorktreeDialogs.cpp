@@ -41,12 +41,13 @@ namespace je {
 namespace {
 
 constexpr int kWindowWidth = 760;
-constexpr int kOverviewWidth = 1040;
+constexpr int kOverviewWidth = 1200;
+constexpr int kProgressWidth = 240;
 constexpr int kWindowHeight = 320;
 constexpr int kAskWidth = 520;
 constexpr int kShortCommit = 8;
 constexpr int kPathRole = Qt::UserRole;
-enum WorktreeColumn { FolderColumn, BranchColumn, AgentColumn, ReviewColumn, ChangedColumn, TestsColumn, StatusColumn };
+enum WorktreeColumn { FolderColumn, BranchColumn, AgentColumn, ProgressColumn, ReviewColumn, ChangedColumn, TestsColumn, StatusColumn };
 // 看著清單時也不能一直佔用 CPU：至少隔十秒，而且讀取的時間不超過二十分之一
 // Watching the list must not keep the CPU busy: at least ten seconds apart, and reading takes no more than a twentieth of the time.
 constexpr qint64 kMinimumGapMs = 10000;
@@ -218,7 +219,7 @@ private:
 
 GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repository, Hooks hooks)
     : QDialog(parent), repository_(repository), hooks_(std::move(hooks)), cancelled_(std::make_shared<std::atomic_bool>(false)), timer_(new QTimer(this)),
-      list_(createList(this, {tr("Folder"), tr("Branch"), tr("Agent"), tr("Unseen changes"), tr("Last change"), tr("Tests"), tr("Status")})),
+      list_(createList(this, {tr("Folder"), tr("Branch"), tr("Agent"), tr("Progress"), tr("Unseen changes"), tr("Last change"), tr("Tests"), tr("Status")})),
       review_(new QPushButton(tr("Review"), this)), start_(new QPushButton(tr("Start Agent…"), this)), add_(new QPushButton(tr("New Worktree…"), this)), openButton_(new QPushButton(tr("Open"), this)),
       remove_(new QPushButton(tr("Remove…"), this)) {
     setObjectName(QStringLiteral("worktreesDialog"));
@@ -325,6 +326,18 @@ void GitWorktreesDialog::showAgents() {
     }
 }
 
+void GitWorktreesDialog::showProgress(QTreeWidgetItem* item, const WorktreeState& state) const {
+    if (!state.progress) {
+        item->setText(ProgressColumn, {});
+        item->setToolTip(ProgressColumn, {});
+        return;
+    }
+    const QString text = state.waitsForReview() ? tr("Ready: %1").arg(state.progress->text) : state.progress->text;
+    // 清單從左邊省略，是為了資料夾；這一欄要留開頭 / The list elides on the left for the sake of the folders, while this column keeps its beginning.
+    item->setText(ProgressColumn, list_->fontMetrics().elidedText(text, Qt::ElideRight, scaled(kProgressWidth)));
+    item->setToolTip(ProgressColumn, Qt::convertFromPlainText(tr("%1 (%2)").arg(text, timeAgo(state.progress->at))));
+}
+
 void GitWorktreesDialog::showState(QTreeWidgetItem* item, const GitWorktree& worktree) const {
     const auto found = states_.constFind(pathKey(worktree.path));
     if (found == states_.cend()) {
@@ -338,6 +351,7 @@ void GitWorktreesDialog::showState(QTreeWidgetItem* item, const GitWorktree& wor
     item->setForeground(ReviewColumn, failed || found->unseen == 0 ? theme.mutedForeground : theme.foreground);
     item->setText(ChangedColumn, found->changed.isValid() ? timeAgo(found->changed) : QString());
     item->setToolTip(ChangedColumn, found->changed.isValid() ? QLocale().toString(found->changed.toLocalTime(), QLocale::ShortFormat) : QString());
+    showProgress(item, *found);
     item->setText(TestsColumn, testsText(*found));
     item->setToolTip(TestsColumn, found->tests ? Qt::convertFromPlainText(found->tests->title) : QString());
     item->setForeground(TestsColumn, !found->tests || found->testsAreOld() ? theme.mutedForeground : found->tests->failed > 0 ? theme.error : theme.foreground);

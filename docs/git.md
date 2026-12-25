@@ -88,6 +88,7 @@ The list is also the overview when several agents work side by side. While it is
 | Column | What it shows |
 | --- | --- |
 | Agent | Whether the [agent](collaboration-ai.md#see-what-each-agent-is-doing) there is working, needs you or is done |
+| Progress | The line that a connected agent [wrote about its work](collaboration-ai.md#progress-notes) |
 | Unseen changes | How many changes are left in its [review](review.md). Commits on the branch count too |
 | Last change | When a file was last changed or committed |
 | Tests | The result of the last test run in the editor, and whether something changed after it |

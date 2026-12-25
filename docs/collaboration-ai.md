@@ -100,11 +100,20 @@ The choice belongs to one project, and you can change it at any time under **Too
 | Choice | The other program can |
 | --- | --- |
 | **No Access** | Do nothing |
-| **Read the Project** (default) | List, read and search files, see what is open, open a file in the editor, and read and answer your [review comments](review.md#hand-your-comments-back) |
+| **Read the Project** (default) | List, read and search files, see what is open, open a file in the editor, read and answer your [review comments](review.md#hand-your-comments-back), and write a line about its progress |
 | **Read, Run Tests and Debug** | Also run your project's code |
 | **Read, Run and Change Files** | Also change files |
 
 Tools that you have not allowed are not offered to the other program. Exported settings never include this choice.
+
+### Progress notes
+
+A connected agent can write one line about what it is doing, and say when its changes are ready for review. You see it in the
+**Progress** column of **Git › Worktrees…**. When an agent whose state the editor cannot see says that it is ready, you get a notification
+with **Review Changes**. The note stays on this computer and is not written to your repository.
+
+The agent is asked to do this when it connects. If it forgets, add a line to its instructions, for example in `CLAUDE.md` or `AGENTS.md`:
+"When you finish, call report_progress with ready_for_review."
 
 ### Answers from the language servers
 

@@ -1,8 +1,11 @@
 #include "core/HttpMessage.h"
 #include "core/McpProtocol.h"
 #include "core/ReviewComments.h"
+#include "core/Settings.h"
+#include "core/WorktreeOverview.h"
 #include "ui/CodeEditor.h"
 #include "ui/MainWindow.h"
+#include "ui/NotificationCenter.h"
 
 #include "McpClient.h"
 
@@ -281,6 +284,26 @@ private slots:
         QVERIFY(client.call("resolve_review_comment", {{"id", read.value("id")}, {"note", "Renamed it"}}).contains("left: 0"));
         QCOMPARE(store->comments().first().note, QString("Renamed it"));
         QVERIFY(window.statusBar()->currentMessage().contains("Renamed it"));
+    }
+
+    void theProgressNoteIsKeptForTheOverview() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("main.py"), "x = 1\n");
+        je::MainWindow window;
+        window.startWith(QDir::cleanPath(dir.path()));
+        Client client(dir.path());
+        QVERIFY(client.call("report_progress", {{"note", "  "}}).contains("empty"));
+        QCOMPARE(client.call("report_progress", {{"note", "Added rounding,\nnow testing"}}), QString("The user can see it."));
+        QVERIFY(window.statusBar()->currentMessage().contains("Added rounding, now testing"));
+        const je::CheckpointStore store = je::openCheckpointStore(je::checkpointContext(dir.path()), QDir(je::configDirectory()).filePath("checkpoints"), nullptr);
+        QVERIFY(store.isValid());
+        const std::optional<je::ProgressNote> note = je::readProgressNote(store);
+        QVERIFY(note && note->text == "Added rounding, now testing" && !note->ready);
+        QCOMPARE(client.call("report_progress", {{"note", "Rounding works"}, {"ready_for_review", true}}), QString("The user can see it."));
+        QVERIFY(je::readProgressNote(store)->ready);
+        // 沒有代理回報狀態時才通知，免得同一件事說兩次 / Announced only when no agent reports its state, so nothing is said twice.
+        const auto& entries = je::NotificationCenter::of(&window)->log().entries();
+        QVERIFY(std::any_of(entries.cbegin(), entries.cend(), [](const je::NotificationEntry& entry) { return entry.title == "Ready for review" && entry.content == "Rounding works"; }));
     }
 
     void theHelperEndsWithItsLastClient() {

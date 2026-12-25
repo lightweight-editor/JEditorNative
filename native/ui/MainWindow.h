@@ -513,6 +513,8 @@ private:
     void sendToAgent(const QString& text);
     void offerToAgent(const QString& text, TerminalWidget* terminal, const AgentSession* agent);
     void sendDebugStateToAgent();
+    /// 代理用 MCP 寫下的一行進度 / The line about its progress that an agent wrote through MCP.
+    void recordAgentProgress(const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
     /// target 是檔案、資料夾或節點 id / target is a file, a folder or a node id.
     static RunConfig testConfig(const QString& target);
     void runPytest(const QString& title, const RunCommand& command);

@@ -17,7 +17,20 @@ namespace je {
 namespace {
 
 constexpr char kRecordFile[] = "/tests.json";
+constexpr char kProgressFile[] = "/progress.json";
+constexpr qsizetype kMaxNoteChars = 200;
 constexpr qint64 kMaxRecordBytes = 64 * 1024;
+
+bool writeJson(const QString& path, const QJsonObject& object) {
+    QSaveFile file(path);
+    const QByteArray json = QJsonDocument(object).toJson(QJsonDocument::Compact);
+    return file.open(QIODevice::WriteOnly) && file.write(json) == json.size() && file.commit();
+}
+
+QJsonObject readJson(const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) && file.size() <= kMaxRecordBytes ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+}
 
 QDateTime lastCommitTime(const CheckpointStore& store) {
     const GitOutput shown = runGitWorker(store.git, {QStringLiteral("log"), QStringLiteral("-1"), QStringLiteral("--format=%ct")});
@@ -42,23 +55,35 @@ QDateTime newestFile(const CheckpointStore& store, const QList<TreeChange>& chan
 }  // namespace
 
 bool saveTestRecord(const CheckpointStore& store, const TestRecord& record) {
-    QSaveFile file(store.folder + QLatin1StringView(kRecordFile));
-    const QByteArray json = QJsonDocument(QJsonObject{{"title", record.title}, {"passed", record.passed}, {"failed", record.failed},
-                                                      {"began", record.began.toMSecsSinceEpoch()}}).toJson(QJsonDocument::Compact);
-    return file.open(QIODevice::WriteOnly) && file.write(json) == json.size() && file.commit();
+    return writeJson(store.folder + QLatin1StringView(kRecordFile),
+                     {{"title", record.title}, {"passed", record.passed}, {"failed", record.failed}, {"began", record.began.toMSecsSinceEpoch()}});
 }
 
 std::optional<TestRecord> readTestRecord(const CheckpointStore& store) {
-    QFile file(store.folder + QLatin1StringView(kRecordFile));
-    if (!file.open(QIODevice::ReadOnly) || file.size() > kMaxRecordBytes) {
-        return std::nullopt;
-    }
-    const QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+    const QJsonObject json = readJson(store.folder + QLatin1StringView(kRecordFile));
     const qint64 began = json.value("began").toInteger();
     if (began <= 0) {
         return std::nullopt;
     }
     return TestRecord{json.value("title").toString(), json.value("passed").toInt(), json.value("failed").toInt(), QDateTime::fromMSecsSinceEpoch(began, QTimeZone::UTC)};
+}
+
+bool saveProgressNote(const CheckpointStore& store, const ProgressNote& note) {
+    const QString path = store.folder + QLatin1StringView(kProgressFile);
+    const QString text = note.text.simplified().left(kMaxNoteChars);
+    if (text.isEmpty()) {
+        return !QFile::exists(path) || QFile::remove(path);
+    }
+    return writeJson(path, {{"text", text}, {"ready", note.ready}, {"at", note.at.toMSecsSinceEpoch()}});
+}
+
+std::optional<ProgressNote> readProgressNote(const CheckpointStore& store) {
+    const QJsonObject json = readJson(store.folder + QLatin1StringView(kProgressFile));
+    const qint64 at = json.value("at").toInteger();
+    if (at <= 0 || json.value("text").toString().isEmpty()) {
+        return std::nullopt;
+    }
+    return ProgressNote{json.value("text").toString(), json.value("ready").toBool(), QDateTime::fromMSecsSinceEpoch(at, QTimeZone::UTC)};
 }
 
 WorktreeState readWorktreeState(const GitContext& git, const QString& checkpointsFolder) {
@@ -70,6 +95,7 @@ WorktreeState readWorktreeState(const GitContext& git, const QString& checkpoint
     const Review review = readReview(store, {});
     state.error = review.error;
     state.tests = readTestRecord(store);
+    state.progress = readProgressNote(store);
     if (review.to.isEmpty()) {
         return state;
     }

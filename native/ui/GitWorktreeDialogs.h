@@ -54,6 +54,7 @@ private:
     void refresh();
     void fill(const QList<GitWorktree>& worktrees);
     void showState(QTreeWidgetItem* item, const GitWorktree& worktree) const;
+    void showProgress(QTreeWidgetItem* item, const WorktreeState& state) const;
     void showAgents();
     void readStates();
     void readNext(QStringList waiting, qint64 startedAt);

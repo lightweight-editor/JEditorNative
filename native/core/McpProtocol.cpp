@@ -43,7 +43,7 @@ QJsonObject initializeResult(const QJsonObject& params, bool notifies) {
             {"capabilities", QJsonObject{{"tools", QJsonObject{{"listChanged", notifies}}}}},
             {"serverInfo", QJsonObject{{"name", "jeditor-native"}, {"version", "1"}}},
             {"instructions", "The project as the user sees it in JEditor Native: unsaved text, language server results, tests and the debugger. The user "
-                             "chooses which tools are available."}};
+                             "chooses which tools are available. When you finish a piece of work, say so with report_progress."}};
 }
 
 const QList<Tool>& tools() {
@@ -119,6 +119,12 @@ const QList<Tool>& tools() {
         {McpAccess::Read, "resolve_review_comment", "Tell the user that a review comment has been dealt with, and how.",
          schema({{"id", QJsonObject{{"type", "integer"}}}, {"note", QJsonObject{{"type", "string"}, {"description", "One or two sentences on what was done."}}}},
                 {"id", "note"}),
+         false},
+        {McpAccess::Read, "report_progress",
+         "Tell the user in one short line what you are doing or have finished. Set ready_for_review when your changes are complete. The user sees it in "
+         "the list of worktrees. Nothing is written to the repository.",
+         schema({{"note", QJsonObject{{"type", "string"}, {"description", "One line, at most 200 characters."}}}, {"ready_for_review", QJsonObject{{"type", "boolean"}}}},
+                {"note"}),
          false},
     };
     return all;

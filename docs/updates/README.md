@@ -84,3 +84,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261225-19 | 2026-12-25 | 代理狀態：工作中、在等你、做完了 | #done #ai #terminal #git #ui |
 | U-20261225-20 | 2026-12-25 | 從 worktree 總覽啟動代理 | #done #ai #git #terminal #security |
 | U-20261225-21 | 2026-12-25 | 把測試、問題與偵錯狀態交給代理 | #done #ai #tests #debug #review |
+| U-20261225-22 | 2026-12-25 | 代理的進度說明 | #done #ai #mcp #git |

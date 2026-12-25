@@ -20,6 +20,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTextDocumentFragment>
 #include <QTimer>
 #include <QTreeView>
 #include <QTreeWidget>
@@ -232,8 +233,13 @@ private slots:
         QVERIFY(state.tests && state.tests->failed == 1 && state.tests->passed == 3 && !state.testsAreOld());
         QVERIFY(je::saveTestRecord(store, {"pytest", 4, 0, state.changed.addSecs(-5)}));
         QVERIFY(read(linked).testsAreOld());
+        QCOMPARE(read(linked).progress, std::nullopt);
+        QVERIFY(je::saveProgressNote(store, {"Added two\n  modules", true, QDateTime::currentDateTimeUtc()}));
+        // 都看過了，不用再請人審查 / Everything was seen, so nobody is asked to review.
+        QVERIFY(!read(linked).waitsForReview());
         write("two.py", "b = 3\n");
         QCOMPARE(read(linked).unseen, 1);
+        QVERIFY(read(linked).waitsForReview());
 
         je::GitRepository repository;
         repository.setProjectRoot(repo.dir.path());
@@ -248,11 +254,15 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, kTimeoutMs);
         QTreeWidgetItem* row = rowOf(list, "topic", 1);
         QVERIFY(row != nullptr);
-        QTRY_COMPARE_WITH_TIMEOUT(row->text(3), QString("1"), kTimeoutMs);
-        QCOMPARE(row->text(4), QString("just now"));
-        QCOMPARE(row->text(5), QString("4 passed, before the last change"));
-        QTRY_COMPARE_WITH_TIMEOUT(rowOf(list, "main", 1)->text(3), QString("0"), kTimeoutMs);
-        QCOMPARE(rowOf(list, "main", 1)->text(5), QString("Not run"));
+        QTRY_COMPARE_WITH_TIMEOUT(row->text(4), QString("1"), kTimeoutMs);
+        QCOMPARE(row->text(5), QString("just now"));
+        // 欄寬有限，文字可能省略，完整的在提示裡 / The column is narrow and may elide the text, but the tooltip has all of it.
+        QVERIFY(row->text(3).startsWith("Ready: "));
+        QCOMPARE(QTextDocumentFragment::fromHtml(row->toolTip(3)).toPlainText(), QString("Ready: Added two modules (just now)"));
+        QCOMPARE(rowOf(list, "main", 1)->text(3), QString());
+        QCOMPARE(row->text(6), QString("4 passed, before the last change"));
+        QTRY_COMPARE_WITH_TIMEOUT(rowOf(list, "main", 1)->text(4), QString("0"), kTimeoutMs);
+        QCOMPARE(rowOf(list, "main", 1)->text(6), QString("Not run"));
         // 代理的狀態一變就更新，不等下一輪 / An agent's state shows at once, not with the next round.
         QCOMPARE(row->text(2), QString());
         const QByteArray event = QStringLiteral(R"({"session_id":"a","cwd":"%1","hook_event_name":"PermissionRequest","tool_name":"Bash"})").arg(QDir(linked).absolutePath()).toUtf8();
