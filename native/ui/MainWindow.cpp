@@ -163,7 +163,8 @@ MainWindow::MainWindow(QWidget* parent)
     TrayIcon::attach(this, {run_, tests_, debugSession_, debugPanel_,
                             [this] { return QFileInfo(projectRoot_).fileName(); },
                             [this](QWidget* panel) { showBottomPanel(panel); },
-                            [this](const QString& root) { requestOpenProject(root); }});
+                            [this](const QString& root) { requestOpenProject(root); },
+                            agents_, [this] { showAgents(); }});
 }
 
 MainWindow::~MainWindow() {
@@ -246,7 +247,7 @@ void MainWindow::createDocks() {
                                [this](const QString& path) { openFile(path); },
                                [this](std::function<void()> resume) { return saveAll(std::move(resume)); },
                                [this](const QString& path) { requestOpenProject(path); },
-                               [this](const QString& path) { reviewProject(path); }});
+                               [this](const QString& path) { reviewProject(path); }, [this] { return agents_; }});
     connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
     connect(git_, &GitIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     connect(terminal_, &TerminalPanel::locationActivated, this, open);
@@ -580,6 +581,7 @@ void MainWindow::createStatusBar() {
     tasks->setVisible(!BackgroundTasks::instance().active().isEmpty());
     statusBar()->addPermanentWidget(takeOverButton_);
     takeOverButton_->hide();
+    statusBar()->addPermanentWidget(agentStatus_);
     statusBar()->addPermanentWidget(mcpStatus_);
     updateMcpStatus();
     statusBar()->addPermanentWidget(problemsLabel_);

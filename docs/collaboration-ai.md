@@ -142,6 +142,24 @@ It opens no files and takes no focus.
 
 What it evaluates appears in the Debug console. If the program disconnects or loses the permission, control returns to you.
 
+### See what each agent is doing
+
+When an agent works in the project, the status bar says whether it is working, needs you or is done. A click takes you to its
+terminal, or to the [review](review.md) once it is done. The terminal's tab and **Git › Worktrees…** show the same.
+
+You get a notification when an agent has waited for you for five seconds, and when one finishes something that took more than ten.
+When the editor is in the background, it is a system notification. Change this in **Settings › System Settings**.
+
+In the editor's own terminal this works by itself with agents that show their state in the terminal's title or send notifications.
+For exact results, and for agents in other terminals, let the agent report its state:
+
+1. Choose **Tools › MCP Server › Copy Status Hooks**, then **Claude Code** or **Codex**.
+2. Add the copied text to `~/.claude/settings.json` or `~/.codex/hooks.json`. If the file has a `hooks` section already, add the
+   entries to it. Codex asks you to trust new hooks: run `/hooks` in Codex.
+
+The hooks only write a small file in the editor's settings folder on this computer. It holds the agent's name, its folder, its state
+and what it is waiting for, and never your prompts or the agent's answers.
+
 ### Connect over HTTP
 
 For programs that can only use HTTP, turn on **Tools › MCP Server › Serve over HTTP**, then choose **Copy HTTP Client

@@ -47,6 +47,8 @@ class PerfRunner;
 struct PerfScript;
 struct LaunchRequest;
 class ProjectInstance;
+class AgentMonitor;
+struct AgentSession;
 class RecoveryController;
 class UpdateChecker;
 
@@ -396,6 +398,10 @@ private:
     QAction* mcpHttpAction_ = nullptr;
     QActionGroup* mcpAccessActions_ = nullptr;
     QToolButton* mcpStatus_ = nullptr;
+    AgentMonitor* agents_ = nullptr;
+    QToolButton* agentStatus_ = nullptr;
+    /// 做完而且看過的代理，狀態列不再顯示 / Agents that are done and were looked at, which the status bar leaves out.
+    QSet<QString> seenAgents_;
     QPointer<ShareSession> share_;
     MediaPlayerClient* media_ = nullptr;
     BrowserClient* browser_ = nullptr;
@@ -480,6 +486,16 @@ private:
     void debugTest(const RunCommand& command);
     /// 記下測試結果，工作樹總覽與別的視窗才看得到 / Records the result for the worktree overview and other windows.
     void recordTests(int session);
+
+    // AI 代理的狀態（MainWindowAgents.cpp）/ The AI agents' state (MainWindowAgents.cpp).
+    void createAgentMonitor();
+    void updateAgentStatus();
+    void showAgents();
+    /// 做完的看修改，其餘到它的終端機 / The changes of one that is done, otherwise its terminal.
+    void showAgent(const AgentSession& agent);
+    void markAgentsSeen();
+    void announceAgent(const AgentSession& agent);
+    void addAgentHookActions(QMenu* menu);
     /// target 是檔案、資料夾或節點 id / target is a file, a folder or a node id.
     static RunConfig testConfig(const QString& target);
     void runPytest(const QString& title, const RunCommand& command);

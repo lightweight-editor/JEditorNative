@@ -20,6 +20,7 @@ class QTreeWidgetItem;
 
 namespace je {
 
+class AgentMonitor;
 class GitRepository;
 
 /// 開啟一個資料夾當專案，由主視窗問要用哪個視窗 / Open a folder as a project; the main window asks which window to use.
@@ -39,6 +40,8 @@ public:
         /// 直接開啟這個資料夾的審查視窗 / Go straight to the review window of this folder.
         OpenFolder review;
         QString checkpointsFolder;
+        /// 沒有時不顯示代理 / Agents are left out without it.
+        AgentMonitor* agents = nullptr;
     };
 
     GitWorktreesDialog(QWidget* parent, GitRepository* repository, Hooks hooks);
@@ -48,6 +51,7 @@ private:
     void refresh();
     void fill(const QList<GitWorktree>& worktrees);
     void showState(QTreeWidgetItem* item, const GitWorktree& worktree) const;
+    void showAgents();
     void readStates();
     void readNext(QStringList waiting, qint64 startedAt);
     void reviewCurrent();

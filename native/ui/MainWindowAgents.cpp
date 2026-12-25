@@ -1,0 +1,144 @@
+// MainWindow 的 AI 代理狀態：狀態列的按鈕、終端機分頁的標記、通知，以及給編輯器外的代理用的 hook。
+// The AI agents part of MainWindow: the button in the status bar, the marks on terminal tabs, notifications, and the hooks for
+// agents outside the editor.
+
+#include "ui/MainWindow.h"
+
+#include "core/Settings.h"
+#include "ui/AgentMonitor.h"
+#include "ui/McpBridge.h"
+#include "ui/NotificationCenter.h"
+#include "ui/TerminalPanel.h"
+#include "ui/TerminalWidget.h"
+
+#include <QApplication>
+#include <QClipboard>
+#include <QDir>
+#include <QJsonDocument>
+#include <QMenu>
+#include <QStatusBar>
+#include <QTextDocument>
+#include <QToolButton>
+
+namespace je {
+
+namespace {
+
+constexpr int kStatusMs = 8000;
+constexpr char kNotificationGroup[] = "Agents";
+
+QString seenKey(const AgentSession& agent) {
+    return agent.id + u'@' + QString::number(agent.since.toMSecsSinceEpoch());
+}
+
+}  // namespace
+
+void MainWindow::createAgentMonitor() {
+    agents_ = new AgentMonitor(QDir(configDirectory()).filePath(QStringLiteral("agents")), fileWatcher_, this);
+    agentStatus_ = new QToolButton(this);
+    agentStatus_->setObjectName(QStringLiteral("AgentStatus"));
+    agentStatus_->setAutoRaise(true);
+    agentStatus_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    agentStatus_->hide();
+    connect(agentStatus_, &QToolButton::clicked, this, &MainWindow::showAgents);
+    connect(terminal_, &TerminalPanel::agentChanged, agents_, &AgentMonitor::report);
+    connect(terminal_, &TerminalPanel::agentGone, agents_, &AgentMonitor::forget);
+    connect(agents_, &AgentMonitor::changed, this, [this] {
+        terminal_->showAgents(agents_->everywhere());
+        updateAgentStatus();
+    });
+    connect(agents_, &AgentMonitor::attention, this, &MainWindow::announceAgent);
+}
+
+void MainWindow::updateAgentStatus() {
+    QList<AgentSession> shown = agents_->agents();
+    shown.removeIf([this](const AgentSession& agent) { return seenAgents_.contains(seenKey(agent)); });
+    agentStatus_->setVisible(!shown.isEmpty());
+    if (shown.isEmpty()) {
+        return;
+    }
+    const AgentSession& first = shown.constFirst();
+    QString text = agentText(first);
+    if (shown.size() > 1) {
+        text = tr("%1, and %2 more").arg(text).arg(shown.size() - 1);
+    }
+    agentStatus_->setIcon(agentIcon(first.phase));
+    agentStatus_->setText(text);
+    agentStatus_->setAccessibleName(text);
+    agentStatus_->setToolTip(Qt::convertFromPlainText(first.message.isEmpty() ? tr("Click to go to it") : first.message));
+}
+
+void MainWindow::showAgents() {
+    const QList<AgentSession> agents = agents_->agents();
+    if (agents.size() == 1) {
+        showAgent(agents.constFirst());
+        return;
+    }
+    QMenu menu(this);
+    for (const AgentSession& agent : agents) {
+        const QString text = tr("%1 (%2)").arg(agentText(agent), timeAgo(agent.since));
+        menu.addAction(agentIcon(agent.phase), QString(text).replace(u'&', QStringLiteral("&&")), this, [this, agent] { showAgent(agent); });
+    }
+    menu.exec(agentStatus_->mapToGlobal(QPoint(0, -menu.sizeHint().height())));
+}
+
+void MainWindow::showAgent(const AgentSession& agent) {
+    if (agent.phase == AgentSession::Phase::Done) {
+        showReview();
+        return;
+    }
+    if (TerminalWidget* terminal = terminal_->terminalNamed(agent.terminal)) {
+        showBottomPanel(terminal_);
+        terminal_->showTerminal(terminal);
+        terminal->setFocus();
+        return;
+    }
+    const QString where = agent.terminal.isEmpty() ? tr("%1 runs in a terminal outside the editor") : tr("%1 runs in the terminal of another editor window");
+    statusBar()->showMessage(where.arg(agent.agent), kStatusMs);
+}
+
+void MainWindow::markAgentsSeen() {
+    // 只記現在做完的；其他的已經不在了 / Only those done now are kept, as the others are gone.
+    seenAgents_.clear();
+    for (const AgentSession& agent : agents_->agents()) {
+        if (agent.phase == AgentSession::Phase::Done) {
+            seenAgents_.insert(seenKey(agent));
+        }
+    }
+    updateAgentStatus();
+}
+
+void MainWindow::announceAgent(const AgentSession& agent) {
+    const TerminalWidget* terminal = terminal_->terminalNamed(agent.terminal);
+    // 人就在那個終端機前面 / The person is in front of that terminal already.
+    if (terminal != nullptr && terminal->hasFocus() && isActiveWindow()) {
+        return;
+    }
+    const bool done = agent.phase == AgentSession::Phase::Done;
+    QList<NotificationAction> actions;
+    if (terminal != nullptr) {
+        actions.append({tr("Show Terminal"), [this, name = agent.terminal] {
+                            if (TerminalWidget* found = terminal_->terminalNamed(name)) {
+                                showBottomPanel(terminal_);
+                                terminal_->showTerminal(found);
+                                found->setFocus();
+                            }
+                        }});
+    }
+    if (done) {
+        actions.prepend({tr("Review Changes"), [this, agent] { showAgent(agent); }});
+    }
+    NotificationCenter::post(this, {.group = QLatin1StringView(kNotificationGroup), .title = agentText(agent), .content = agent.message, .actions = actions, .sticky = !done});
+}
+
+void MainWindow::addAgentHookActions(QMenu* menu) {
+    QMenu* hooks = menu->addMenu(tr("Copy Status Hooks"));
+    const auto copy = [this](const QJsonObject& json, const QString& file) {
+        QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(json).toJson(QJsonDocument::Indented)));
+        statusBar()->showMessage(tr("Copied. Add it to %1 once, and the editor shows what the agent is doing in every terminal.").arg(file), kStatusMs);
+    };
+    addAction(hooks, QStringLiteral("Claude Code"), QKeySequence(), [copy] { copy(claudeStatusHooks(McpBridge::helperPath()), QStringLiteral("~/.claude/settings.json")); });
+    addAction(hooks, QStringLiteral("Codex"), QKeySequence(), [copy] { copy(codexStatusHooks(McpBridge::helperPath()), QStringLiteral("~/.codex/hooks.json")); });
+}
+
+}  // namespace je

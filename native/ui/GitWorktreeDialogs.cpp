@@ -5,6 +5,7 @@
 #include "core/LspTypes.h"
 #include "core/PullRequests.h"
 #include "core/WorkerPools.h"
+#include "ui/AgentMonitor.h"
 #include "ui/ItemViewKeys.h"
 #include "ui/Theme.h"
 #include "ui/UiMetrics.h"
@@ -44,30 +45,15 @@ constexpr int kWindowHeight = 320;
 constexpr int kAskWidth = 520;
 constexpr int kShortCommit = 8;
 constexpr int kPathRole = Qt::UserRole;
-enum WorktreeColumn { FolderColumn, BranchColumn, ReviewColumn, ChangedColumn, TestsColumn, StatusColumn };
+enum WorktreeColumn { FolderColumn, BranchColumn, AgentColumn, ReviewColumn, ChangedColumn, TestsColumn, StatusColumn };
 // 看著清單時也不能一直佔用 CPU：至少隔十秒，而且讀取的時間不超過二十分之一
 // Watching the list must not keep the CPU busy: at least ten seconds apart, and reading takes no more than a twentieth of the time.
 constexpr qint64 kMinimumGapMs = 10000;
 constexpr qint64 kCostShare = 20;
-constexpr int kSecondsPerMinute = 60;
-constexpr int kMinutesPerHour = 60;
-constexpr int kHoursPerDay = 24;
 
 QThreadPool* overviewPool() {
     static QThreadPool* pool = createWorkerPool(1, QThread::LowPriority);
     return pool;
-}
-
-QString agoText(const QDateTime& time) {
-    const qint64 minutes = std::max<qint64>(time.secsTo(QDateTime::currentDateTimeUtc()), 0) / kSecondsPerMinute;
-    if (minutes == 0) {
-        return GitWorktreesDialog::tr("just now");
-    }
-    if (minutes < kMinutesPerHour) {
-        return GitWorktreesDialog::tr("%1 min ago").arg(minutes);
-    }
-    const qint64 hours = minutes / kMinutesPerHour;
-    return hours < kHoursPerDay ? GitWorktreesDialog::tr("%1 h ago").arg(hours) : QLocale().toString(time.toLocalTime().date(), QLocale::ShortFormat);
 }
 
 QString testsText(const WorktreeState& state) {
@@ -220,7 +206,7 @@ private:
 
 GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repository, Hooks hooks)
     : QDialog(parent), repository_(repository), hooks_(std::move(hooks)), cancelled_(std::make_shared<std::atomic_bool>(false)), timer_(new QTimer(this)),
-      list_(createList(this, {tr("Folder"), tr("Branch"), tr("Unseen changes"), tr("Last change"), tr("Tests"), tr("Status")})),
+      list_(createList(this, {tr("Folder"), tr("Branch"), tr("Agent"), tr("Unseen changes"), tr("Last change"), tr("Tests"), tr("Status")})),
       review_(new QPushButton(tr("Review"), this)), add_(new QPushButton(tr("New Worktree…"), this)), openButton_(new QPushButton(tr("Open"), this)),
       remove_(new QPushButton(tr("Remove…"), this)) {
     setObjectName(QStringLiteral("worktreesDialog"));
@@ -229,6 +215,11 @@ GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repositor
     resize(scaled(kOverviewWidth), scaled(kWindowHeight));
     timer_->setSingleShot(true);
     connect(timer_, &QTimer::timeout, this, &GitWorktreesDialog::refresh);
+    if (hooks_.agents != nullptr) {
+        connect(hooks_.agents, &AgentMonitor::changed, this, &GitWorktreesDialog::showAgents);
+    } else {
+        list_->hideColumn(AgentColumn);
+    }
     connect(review_, &QPushButton::clicked, this, &GitWorktreesDialog::reviewCurrent);
     connect(add_, &QPushButton::clicked, this, &GitWorktreesDialog::addWorktree);
     connect(openButton_, &QPushButton::clicked, this, &GitWorktreesDialog::openCurrent);
@@ -292,6 +283,34 @@ void GitWorktreesDialog::readNext(QStringList waiting, qint64 startedAt) {
     watcher->setFuture(QtConcurrent::run(overviewPool(), &readWorktreeState, git, hooks_.checkpointsFolder));
 }
 
+void GitWorktreesDialog::showAgents() {
+    const Theme& theme = currentTheme();
+    for (int row = 0; row < list_->topLevelItemCount(); ++row) {
+        list_->topLevelItem(row)->setText(AgentColumn, {});
+        list_->topLevelItem(row)->setIcon(AgentColumn, {});
+    }
+    for (const AgentSession& agent : hooks_.agents->everywhere()) {
+        // 工作樹可能放在另一個裡面，選最靠近的 / Worktrees may be nested, so take the innermost one.
+        int best = -1;
+        for (int row = 0; row < worktrees_.size(); ++row) {
+            const QString root = pathKey(worktrees_.at(row).path);
+            const QString folder = pathKey(agent.folder);
+            if ((folder == root || folder.startsWith(root + u'/')) && (best < 0 || root.size() > pathKey(worktrees_.at(best).path).size())) {
+                best = row;
+            }
+        }
+        QTreeWidgetItem* item = list_->topLevelItem(best);
+        // 同一個工作樹裡有好幾個時，等你的優先 / With several in one worktree, one that needs you comes first.
+        if (item == nullptr || (!item->text(AgentColumn).isEmpty() && agent.phase != AgentSession::Phase::Waiting)) {
+            continue;
+        }
+        item->setText(AgentColumn, agentText(agent));
+        item->setIcon(AgentColumn, agentIcon(agent.phase));
+        item->setToolTip(AgentColumn, Qt::convertFromPlainText(agent.message));
+        item->setForeground(AgentColumn, agent.phase == AgentSession::Phase::Waiting ? theme.warning : theme.foreground);
+    }
+}
+
 void GitWorktreesDialog::showState(QTreeWidgetItem* item, const GitWorktree& worktree) const {
     const auto found = states_.constFind(pathKey(worktree.path));
     if (found == states_.cend()) {
@@ -303,7 +322,7 @@ void GitWorktreesDialog::showState(QTreeWidgetItem* item, const GitWorktree& wor
     item->setText(ReviewColumn, failed ? tr("Could not be read") : QLocale().toString(found->unseen));
     item->setToolTip(ReviewColumn, Qt::convertFromPlainText(found->error));
     item->setForeground(ReviewColumn, failed || found->unseen == 0 ? theme.mutedForeground : theme.foreground);
-    item->setText(ChangedColumn, found->changed.isValid() ? agoText(found->changed) : QString());
+    item->setText(ChangedColumn, found->changed.isValid() ? timeAgo(found->changed) : QString());
     item->setToolTip(ChangedColumn, found->changed.isValid() ? QLocale().toString(found->changed.toLocalTime(), QLocale::ShortFormat) : QString());
     item->setText(TestsColumn, testsText(*found));
     item->setToolTip(TestsColumn, found->tests ? Qt::convertFromPlainText(found->tests->title) : QString());
@@ -333,6 +352,9 @@ void GitWorktreesDialog::fill(const QList<GitWorktree>& worktrees) {
             bold.setBold(true);
             item->setFont(0, bold);
         }
+    }
+    if (hooks_.agents != nullptr) {
+        showAgents();
     }
     if (list_->currentItem() == nullptr) {
         list_->setCurrentItem(list_->topLevelItem(0));

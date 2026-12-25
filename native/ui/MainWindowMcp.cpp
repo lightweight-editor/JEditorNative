@@ -83,6 +83,7 @@ void MainWindow::addMcpActions(QMenu* tools) {
         QApplication::clipboard()->setText(McpBridge::clientConfiguration());
         statusBar()->showMessage(tr("MCP client configuration copied. It needs to be added only once."), kStatusMs);
     });
+    addAgentHookActions(menu);
     menu->addSeparator();
     mcpHttpAction_ = addAction(menu, tr("Serve over HTTP"), QKeySequence(), [] {});
     mcpHttpAction_->setCheckable(true);

@@ -81,3 +81,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261225-16 | 2026-12-25 | 從失敗接手：在測試視窗偵錯失敗的測試 | #done #debug #tests |
 | U-20261225-17 | 2026-12-25 | 審查提示：標出值得多看一眼的修改，每則寫出原因 | #done #review #tests |
 | U-20261225-18 | 2026-12-25 | worktree 總覽：每個工作樹還有幾處沒看、最後變動時間與測試結果 | #done #review #git #perf |
+| U-20261225-19 | 2026-12-25 | 代理狀態：工作中、在等你、做完了 | #done #ai #terminal #git #ui |

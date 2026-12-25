@@ -6,14 +6,17 @@
 // client ends and, when the user turns it on, from HTTP (127.0.0.1 only, with a token made at each start). Started by an AI
 // client with --stdio, see McpRelay.
 #include "app/McpRelay.h"
+#include "core/AgentSessions.h"
 #include "core/HttpMessage.h"
 #include "core/LaunchRequest.h"
 #include "core/McpProtocol.h"
 #include "core/ProjectRoot.h"
+#include "core/Settings.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QHash>
 #include <QJsonDocument>
@@ -342,6 +345,16 @@ int runClientSide(const QStringList& arguments) {
     return QCoreApplication::exec();
 }
 
+/// 代理的 hook：把標準輸入的事件記下來。不輸出任何東西，也一律成功，才不會影響代理
+/// An agent's hook: record the event on standard input. It prints nothing and always succeeds, so it cannot affect the agent.
+int runAgentEvent(const QString& agent) {
+    QFile input;
+    if (input.open(stdin, QIODevice::ReadOnly)) {
+        je::recordAgentEvent(QDir(je::configDirectory()).filePath(QStringLiteral("agents")), input.readAll(), agent, qEnvironmentVariable(je::kAgentTerminalVariable));
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -353,6 +366,9 @@ int main(int argc, char** argv) {
     const QStringList arguments = QCoreApplication::arguments();
     if (arguments.contains(QStringLiteral("--stdio"))) {
         return runClientSide(arguments);
+    }
+    if (const qsizetype at = arguments.indexOf(QStringLiteral("--agent-event")); at > 0) {
+        return runAgentEvent(arguments.value(at + 1));
     }
     EditorSide editor;
     readInput(editor);

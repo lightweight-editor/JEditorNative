@@ -45,12 +45,19 @@ public:
     /// breaks would run as commands.
     bool offerText(const QString& text);
     QString title() const;
+    /// 這個終端機的代號；裡面的程式從環境變數讀得到 / This terminal's name, which programs inside find in their environment.
+    QString name() const { return name_; }
+    QString workingDirectory() const { return workingDirectory_; }
 
     void copySelection();
     void paste();
 
 signals:
     void titleChanged(const QString& title);
+    /// 程式響鈴或送出桌面通知 / The program rang the bell or sent a desktop notification.
+    void attentionWanted(const QString& text);
+    /// 使用者按了 Enter / The user pressed Enter.
+    void submitted();
     void finished(int exitCode);
     void locationActivated(const QString& path, int line, int column);
 
@@ -147,6 +154,7 @@ private:
     std::optional<PendingLaunch> pending_;
     QString workingDirectory_;
     QString fallbackTitle_;
+    QString name_;
     /// 輸入法還在組字的文字：只畫在游標處，確定後才送給程式。
     /// Text an input method is still composing: drawn at the cursor, sent to the program only once committed.
     QString preedit_;

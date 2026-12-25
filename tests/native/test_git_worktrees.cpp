@@ -6,6 +6,7 @@
 #include "core/Review.h"
 #include "core/WorktreeOverview.h"
 #include "ui/CommitPanel.h"
+#include "ui/AgentMonitor.h"
 #include "ui/GitWorktreeDialogs.h"
 
 #include <QApplication>
@@ -13,6 +14,7 @@
 #include <QComboBox>
 #include <QDir>
 #include <QDialogButtonBox>
+#include <QFileSystemWatcher>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
@@ -237,18 +239,26 @@ private slots:
         repository.setProjectRoot(repo.dir.path());
         QTRY_VERIFY_WITH_TIMEOUT(repository.hasStatus(), kTimeoutMs);
         QStringList reviewed;
-        je::GitWorktreesDialog dialog(nullptr, &repository, {{}, [&reviewed](const QString& path) { reviewed.append(path); }, checkpoints_.path()});
+        QFileSystemWatcher watcher;
+        je::AgentMonitor agents(checkpoints_.filePath("agents"), &watcher);
+        je::GitWorktreesDialog dialog(nullptr, &repository, {{}, [&reviewed](const QString& path) { reviewed.append(path); }, checkpoints_.path(), &agents});
         dialog.setAttribute(Qt::WA_DeleteOnClose, false);
         dialog.show();
         auto* list = dialog.findChild<QTreeWidget*>();
         QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, kTimeoutMs);
         QTreeWidgetItem* row = rowOf(list, "topic", 1);
         QVERIFY(row != nullptr);
-        QTRY_COMPARE_WITH_TIMEOUT(row->text(2), QString("1"), kTimeoutMs);
-        QCOMPARE(row->text(3), QString("just now"));
-        QCOMPARE(row->text(4), QString("4 passed, before the last change"));
-        QTRY_COMPARE_WITH_TIMEOUT(rowOf(list, "main", 1)->text(2), QString("0"), kTimeoutMs);
-        QCOMPARE(rowOf(list, "main", 1)->text(4), QString("Not run"));
+        QTRY_COMPARE_WITH_TIMEOUT(row->text(3), QString("1"), kTimeoutMs);
+        QCOMPARE(row->text(4), QString("just now"));
+        QCOMPARE(row->text(5), QString("4 passed, before the last change"));
+        QTRY_COMPARE_WITH_TIMEOUT(rowOf(list, "main", 1)->text(3), QString("0"), kTimeoutMs);
+        QCOMPARE(rowOf(list, "main", 1)->text(5), QString("Not run"));
+        // 代理的狀態一變就更新，不等下一輪 / An agent's state shows at once, not with the next round.
+        QCOMPARE(row->text(2), QString());
+        const QByteArray event = QStringLiteral(R"({"session_id":"a","cwd":"%1","hook_event_name":"PermissionRequest","tool_name":"Bash"})").arg(QDir(linked).absolutePath()).toUtf8();
+        QVERIFY(je::recordAgentEvent(agents.folder(), event, "Claude Code", {}));
+        QTRY_COMPARE(row->text(2), QString("Claude Code needs you"));
+        QCOMPARE(rowOf(list, "main", 1)->text(2), QString());
         list->setCurrentItem(row);
         button(&dialog, "Review")->click();
         QCOMPARE(reviewed.size(), 1);

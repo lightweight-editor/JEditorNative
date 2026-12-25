@@ -2,6 +2,7 @@
 
 #include "core/LspTypes.h"
 #include "core/RemoteJobs.h"
+#include "ui/AgentMonitor.h"
 #include "ui/IconButton.h"
 #include "ui/TerminalWidget.h"
 
@@ -317,6 +318,7 @@ void TerminalPanel::addTerminal(QWidget* page, TerminalWidget* terminal, const Q
     connect(terminal, &TerminalWidget::titleChanged, this, [this, terminal](const QString& text) {
         tabs_->setTabToolTip(pageIndex(terminal), text);
     });
+    followAgent(terminal);
     connect(terminal, &TerminalWidget::finished, this, [this, terminal](int exitCode) {
         // 殼層結束（例如打了 exit）就關掉分頁；指令分頁留著讓人看結果或錯誤
         // A shell that exits (say, after `exit`) closes its tab; a command tab stays so its result
@@ -327,6 +329,60 @@ void TerminalPanel::addTerminal(QWidget* page, TerminalWidget* terminal, const Q
         }
     });
     terminal->setFocus();
+}
+
+void TerminalPanel::followAgent(TerminalWidget* terminal) {
+    connect(terminal, &TerminalWidget::titleChanged, this, [this, terminal](const QString& title) {
+        if (agents_[terminal].titleChanged(title)) {
+            reportAgent(terminal);
+        }
+    });
+    connect(terminal, &TerminalWidget::attentionWanted, this, [this, terminal](const QString& text) {
+        if (agents_[terminal].attention(text)) {
+            reportAgent(terminal);
+        }
+    });
+    connect(terminal, &TerminalWidget::submitted, this, [this, terminal] {
+        if (agents_[terminal].submitted()) {
+            reportAgent(terminal);
+        }
+    });
+    const auto gone = [this, terminal, name = terminal->name()] {
+        if (agents_.remove(terminal)) {
+            emit agentGone(name);
+        }
+    };
+    agents_.insert(terminal, {});
+    connect(terminal, &TerminalWidget::finished, this, gone);
+    connect(terminal, &QObject::destroyed, this, gone);
+}
+
+void TerminalPanel::reportAgent(TerminalWidget* terminal) {
+    const TerminalAgent& agent = agents_[terminal];
+    if (!agent.phase()) {
+        emit agentGone(terminal->name());
+        return;
+    }
+    const QString title = titleWithoutStatus(terminal->title());
+    emit agentChanged({{}, title.isEmpty() ? tabs_->tabText(pageIndex(terminal)) : title, terminal->workingDirectory(), terminal->name(), *agent.phase(), agent.message(),
+                       QDateTime::currentDateTimeUtc()});
+}
+
+TerminalWidget* TerminalPanel::terminalNamed(const QString& name) const {
+    for (int index = 0; index < tabs_->count(); ++index) {
+        if (TerminalWidget* terminal = terminalIn(tabs_->widget(index)); terminal != nullptr && terminal->name() == name) {
+            return terminal;
+        }
+    }
+    return nullptr;
+}
+
+void TerminalPanel::showAgents(const QList<AgentSession>& agents) {
+    for (int index = 0; index < tabs_->count(); ++index) {
+        const TerminalWidget* terminal = terminalIn(tabs_->widget(index));
+        const auto agent = std::find_if(agents.cbegin(), agents.cend(), [terminal](const AgentSession& each) { return terminal != nullptr && each.terminal == terminal->name(); });
+        tabs_->setTabIcon(index, agent == agents.cend() ? QIcon() : agentIcon(agent->phase));
+    }
 }
 
 void TerminalPanel::closeTerminal(int index) {

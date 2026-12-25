@@ -1,5 +1,6 @@
 #include "ui/TerminalWidget.h"
 
+#include "core/AgentSessions.h"
 #include "core/PtyProcess.h"
 #include "core/TerminalKeys.h"
 #include "ui/Theme.h"
@@ -7,6 +8,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QContextMenuEvent>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QFontMetrics>
@@ -71,6 +73,8 @@ TerminalWidget::TerminalWidget(QWidget* parent)
     : QAbstractScrollArea(parent),
       screen_(std::make_shared<VtScreen>(kInitialColumns, kInitialRows)),
       pty_(new PtyProcess(this)) {
+    static int count = 0;
+    name_ = QStringLiteral("%1-%2").arg(QCoreApplication::applicationPid()).arg(++count);
     setFrameShape(QFrame::NoFrame);
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_InputMethodEnabled);
@@ -97,6 +101,7 @@ void TerminalWidget::start(const std::optional<QStringList>& command, const QStr
         return;
     }
     pending_ = PendingLaunch{command, environment, {}};
+    pending_->environment.insert(QLatin1StringView(kAgentTerminalVariable), name_);
     workingDirectory_ = workingDirectory;
     fallbackTitle_ = command ? QFileInfo(command->value(0)).completeBaseName() : tr("Local");
     QTimer::singleShot(0, this, &TerminalWidget::startPending);
@@ -145,6 +150,7 @@ QString TerminalWidget::title() const {
 
 void TerminalWidget::onScreenChanged(const std::shared_ptr<const VtScreen>& screen, DirtyRegion dirty) {
     const bool changed = screen_->title() != screen->title();
+    const bool attention = screen->attentionCount() > screen_->attentionCount();
     // 重新排行後行號都變了，選取範圍已經指不到原本的文字
     // After a reflow every line number moved, so the selection no longer points at its text.
     if (screen->layoutGeneration() != screen_->layoutGeneration()) {
@@ -156,6 +162,9 @@ void TerminalWidget::onScreenChanged(const std::shared_ptr<const VtScreen>& scre
     repaintDirty(dirty);
     if (changed) {
         emit titleChanged(title());
+    }
+    if (attention) {
+        emit attentionWanted(screen_->attentionText());
     }
 }
 
@@ -360,6 +369,9 @@ void TerminalWidget::keyPressEvent(QKeyEvent* event) {
     clearSelection();
     scrollToBottom();
     sendInput(bytes);
+    if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) {
+        emit submitted();
+    }
 }
 
 void TerminalWidget::inputMethodEvent(QInputMethodEvent* event) {

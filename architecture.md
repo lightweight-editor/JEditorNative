@@ -258,6 +258,13 @@ Every command a client sends asks `refusal()` first, while `describe()` always w
 `MainWindow::debugByHand()`, which takes control back. A client reads other frames with `inspectFrame`, so the frame the user
 selected never moves.
 
+**Agent state.** The files in `<config>/agents/`, one per agent, are the only source: every window and process reads the same ones.
+Two writers exist. The agent's own hooks run `JEditorMcp --agent-event NAME`, which reads the event from stdin, prints nothing and
+always succeeds, so that it can never stop the agent. `core/TerminalAgent` guesses from the title, OSC 9/777, the bell and Enter for
+agents without hooks; a file written by hooks wins for the same terminal, which both know through `JEDITOR_TERMINAL`. The files hold no
+prompts or answers. `ui/AgentMonitor` follows the folder with the window's shared `QFileSystemWatcher`, reads on a worker and says when
+an agent waits or is done; the status bar, tabs, tray and worktree list only show it. The editor never edits an agent's settings.
+
 Every tool has a `McpAccess` level (read, run, change). The user chooses the level per project (`project-<hash>/mcpAccess`, read
 by default, never exported). The helper lists only allowed tools, but `MainWindow::mcpBridge` makes the decision for each call.
 The editor resolves paths inside the project only and reads files and searches on workers.
@@ -392,7 +399,7 @@ reads the interpreter's packages with one asynchronous snippet and adds its warn
 servers' diagnostics.
 
 **Tray, inline values, HTTP Client, rebase and fixtures.** `TrayIcon` owns one `QSystemTrayIcon` for
-the process and turns run, test, task and debugger events into rate-limited notifications
+the process and turns run, test, task, debugger and agent events into rate-limited notifications
 (`core/SystemNotifications`). `InlineDebugValuesController` paints `name: value` after line ends from the
 Locals the Debug window already loaded (`core/InlineDebugValues` picks the names per line). The HTTP Client
 parses `.http` files in `core/HttpRequests` and runs curl with an argument list and the body on stdin, so

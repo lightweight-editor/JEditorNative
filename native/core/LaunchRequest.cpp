@@ -82,7 +82,7 @@ std::optional<Owner> findOwner(const QString& parentFolder, const QString& path)
     for (const QFileInfo& entry : QDir(parentFolder).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         const QString folder = entry.absoluteFilePath();
         const QString root = QString::fromUtf8(readSmallFile(folder + QLatin1StringView(kProjectName)));
-        if (!isWithin(path, root) || (best && root.size() <= best->root.size()) || isInOtherWorktree(path, root)) {
+        if ((best && root.size() <= best->root.size()) || !belongsToProject(path, root)) {
             continue;
         }
         QLockFile lock(folder + QLatin1StringView(kLockName));
@@ -102,6 +102,10 @@ std::optional<Owner> findOwner(const QString& parentFolder, const QString& path)
 }
 
 }  // namespace
+
+bool belongsToProject(const QString& path, const QString& root) {
+    return isWithin(path, root) && !isInOtherWorktree(path, root);
+}
 
 LaunchRequest parseLaunchArguments(const QStringList& arguments, const QString& currentFolder) {
     LaunchRequest request;

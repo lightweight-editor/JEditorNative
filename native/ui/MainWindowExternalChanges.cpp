@@ -1,6 +1,7 @@
 // MainWindow 對外部修改的反應：終端機、git 或 AI 代理改了檔案，語言伺服器與檔案清單都要跟上。
 // How MainWindow reacts to changes made elsewhere: when a terminal, git or an AI agent changes files, the language
 // servers and the file list have to follow.
+#include "ui/AgentMonitor.h"
 #include "ui/MainWindow.h"
 
 #include "core/Checkpoints.h"
@@ -36,9 +37,11 @@ void MainWindow::createExternalChanges() {
     });
     instance_ = new ProjectInstance(QDir(configDirectory()).filePath(QStringLiteral("instances")), fileWatcher_, this);
     connect(instance_, &ProjectInstance::requested, this, &MainWindow::answer);
+    createAgentMonitor();
     const auto follow = [this, watcher] {
         watcher->setRoot(projectRoot_);
         instance_->claim(projectRoot_);
+        agents_->setProject(projectRoot_);
         updateMcpStatus();
         if (checkpoints_->project() != projectRoot_) {
             if (mcp_ != nullptr) {

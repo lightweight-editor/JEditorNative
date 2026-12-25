@@ -19,6 +19,7 @@ class QWidget;
 
 namespace je {
 
+class AgentMonitor;
 class DebugSession;
 class RunPanel;
 class TestsPanel;
@@ -33,6 +34,8 @@ struct TrayWindowHooks {
     std::function<QString()> projectName;
     std::function<void(QWidget*)> showToolWindow;
     std::function<void(const QString&)> openProject;
+    AgentMonitor* agents = nullptr;
+    std::function<void()> showAgents;
 };
 
 /// 系統匣圖示與系統通知，像 PyCharm：整個程式一個，每個主視窗登記一次。視窗不在前景時，執行或測試結束、

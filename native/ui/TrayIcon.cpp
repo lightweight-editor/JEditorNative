@@ -2,6 +2,7 @@
 
 #include "core/BackgroundTasks.h"
 #include "core/Settings.h"
+#include "ui/AgentMonitor.h"
 #include "ui/DebugSession.h"
 #include "ui/RunPanel.h"
 #include "ui/TestsPanel.h"
@@ -189,6 +190,12 @@ void TrayIcon::listen(int id, const TrayWindowHooks& hooks) {
             post({.kind = Kind::DebuggerPaused, .name = QFileInfo(path).fileName(), .line = line, .origin = id});
         }, queued);
         connect(hooks.debug, &DebugSession::stateChanged, this, &TrayIcon::scheduleToolTip);
+    }
+    if (hooks.agents != nullptr) {
+        connect(hooks.agents, &AgentMonitor::attention, this, [this, id, project = hooks.projectName](const AgentSession& agent) {
+            const Kind kind = agent.phase == AgentSession::Phase::Done ? Kind::AgentDone : Kind::AgentWaiting;
+            post({.kind = kind, .name = agentText(agent), .detail = agent.message.isEmpty() && project ? project() : agent.message, .origin = id});
+        }, queued);
     }
 }
 
@@ -383,6 +390,12 @@ void TrayIcon::onMessageClicked() {
         break;
     case SystemEvent::Kind::DebuggerPaused:
         panel = target->hooks.debugPanel;
+        break;
+    case SystemEvent::Kind::AgentWaiting:
+    case SystemEvent::Kind::AgentDone:
+        if (target->hooks.showAgents) {
+            target->hooks.showAgents();
+        }
         break;
     case SystemEvent::Kind::TaskFinished:
     case SystemEvent::Kind::TaskCancelled:

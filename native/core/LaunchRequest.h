@@ -41,6 +41,10 @@ QByteArray serializeLaunchRequest(const LaunchRequest& request);
 /// 內容不完整或路徑不是絕對路徑時回傳空值 / Nothing when it is incomplete or its path is not absolute.
 std::optional<LaunchRequest> readLaunchRequest(const QByteArray& json);
 
+/// path 在這個專案裡，而且不在它底下的另一個工作樹裡（那是另一份程式碼）。會讀磁碟。
+/// path is in this project and not in another worktree below it, which would be a different copy of the code. Reads the disk.
+bool belongsToProject(const QString& path, const QString& root);
+
 /// 登記「這個專案開在這個視窗」，並接收之後從命令列來的要求。用設定資料夾裡的檔案傳遞，編輯器不必載入 QtNetwork。
 /// Registers that a project is open in this window and receives later requests from the command line. They travel as files in
 /// the settings folder, so the editor needs no QtNetwork.
