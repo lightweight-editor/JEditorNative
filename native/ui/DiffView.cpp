@@ -21,6 +21,8 @@
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrentRun>
 
+#include <memory>
+
 namespace je {
 namespace {
 
@@ -28,6 +30,7 @@ constexpr int kWindowWidth = 900;
 constexpr int kWindowHeight = 600;
 constexpr int kRefreshMs = 180;
 constexpr int kHighlightAlpha = 70;
+constexpr int kSeenAlpha = 22;
 constexpr int kMaxHighlightedLines = 4096;
 constexpr int kMaxText = 1024 * 1024;
 constexpr int kMaxLines = 30000;
@@ -97,7 +100,8 @@ QString plainText(const QPlainTextEdit* view) {
     return view->document()->toRawText().replace(QChar::ParagraphSeparator, u'\n');
 }
 
-TextComparison alignRevisions(TextComparison comparison) {
+/// 兩邊對齊並加上行號 / Aligns both sides and adds line numbers.
+TextComparison alignRevisions(TextComparison comparison, QList<int>* rightLines) {
     const auto rows = alignSideBySide(comparison.left, comparison.right, comparison.hunks);
     const int digits = static_cast<int>(QString::number(rows.size()).size());
     const auto prefix = [digits](int line) {
@@ -114,19 +118,22 @@ TextComparison alignRevisions(TextComparison comparison) {
     for (const auto& row : rows) {
         comparison.left.append(prefix(row.leftLine) + row.left);
         comparison.right.append(prefix(row.rightLine) + row.right);
+        rightLines->append(row.rightLine);
     }
     return comparison;
 }
 
-void highlight(QPlainTextEdit* view, const QList<DiffHunk>& hunks, bool left, bool aligned) {
+void highlight(QPlainTextEdit* view, const QList<DiffHunk>& hunks, bool left, bool aligned, const QSet<int>& seen) {
     const Theme& theme = currentTheme();
     QList<QTextEdit::ExtraSelection> selections;
+    int index = -1;
     for (const auto& hunk : hunks) {
+        const int alpha = seen.contains(++index) ? kSeenAlpha : kHighlightAlpha;
         const int start = left ? hunk.baseStart : hunk.currentStart;
         const int count = aligned ? std::max(hunk.baseCount, hunk.currentCount) : (left ? hunk.baseCount : hunk.currentCount);
         for (int i = 0; i < count && selections.size() < kMaxHighlightedLines; ++i) {
             QColor color = i >= hunk.baseCount ? theme.vcsAdded : i >= hunk.currentCount ? theme.vcsDeleted : theme.vcsModified;
-            color.setAlpha(kHighlightAlpha);
+            color.setAlpha(alpha);
             QTextEdit::ExtraSelection selection;
             selection.cursor = QTextCursor(view->document()->findBlockByNumber(start + i));
             selection.format.setBackground(color);
@@ -266,7 +273,8 @@ void DiffView::startComparison(const QString& initialLeft, const QString& initia
     running_ = true;
     updateActions();
     auto* watcher = new QFutureWatcher<TextComparison>(this);
-    connect(watcher, &QFutureWatcher<TextComparison>::finished, this, [this, watcher, revision] {
+    auto rightLines = std::make_shared<QList<int>>();
+    connect(watcher, &QFutureWatcher<TextComparison>::finished, this, [this, watcher, revision, rightLines] {
         watcher->deleteLater();
         if (revision != right_->document()->revision()) {
             running_ = false;
@@ -275,15 +283,16 @@ void DiffView::startComparison(const QString& initialLeft, const QString& initia
         }
         const bool first = comparison_.left.isEmpty();
         comparison_ = watcher->result();
+        rightLines_ = *rightLines;
         showChanges(first);
     });
     // 唯讀版本只需排版一次，等背景對齊完成再顯示。
     // Avoid laying out each revision twice by rendering it only after alignment.
     const bool first = comparison_.left.isEmpty() && mode_ == Mode::Revisions;
     watcher->setFuture(QtConcurrent::run([left = first ? initialLeft : plainText(left_),
-                                          right = first ? initialRight : draftText(), mode = mode_] {
+                                          right = first ? initialRight : draftText(), mode = mode_, rightLines] {
         auto diff = compareText(left, right);
-        return mode == Mode::Draft ? diff : alignRevisions(std::move(diff));
+        return mode == Mode::Draft ? diff : alignRevisions(std::move(diff), rightLines.get());
     }));
 }
 
@@ -293,14 +302,36 @@ void DiffView::showChanges(bool first) {
         left_->setPlainText(comparison_.left.join(u'\n'));
         right_->setPlainText(comparison_.right.join(u'\n'));
     }
-    highlight(left_, comparison_.hunks, true, aligned);
-    highlight(right_, comparison_.hunks, false, aligned);
+    paintHunks();
     running_ = false;
     if (first && !comparison_.hunks.isEmpty()) {
-        selectHunk(0);
+        selectHunk(firstHunk_);
     } else {
         trackCursor(right_);
     }
+}
+
+void DiffView::paintHunks() {
+    const bool aligned = mode_ == Mode::Revisions;
+    highlight(left_, comparison_.hunks, true, aligned, seen_);
+    highlight(right_, comparison_.hunks, false, aligned, seen_);
+}
+
+void DiffView::useExternalNavigation(int firstHunk) {
+    firstHunk_ = firstHunk;
+    previous_->hide();
+    next_->hide();
+}
+
+void DiffView::setSeen(const QSet<int>& seen) {
+    if (seen_ != seen) {
+        seen_ = seen;
+        paintHunks();
+    }
+}
+
+int DiffView::rightLineAtCursor() const {
+    return rightLines_.value(right_->textCursor().blockNumber(), -1);
 }
 
 void DiffView::selectHunk(int index) {
@@ -347,6 +378,9 @@ void DiffView::updateActions() {
     status_->setText(!ready ? tr("Comparing…") : count == 0 ? tr("No changes")
                      : comparison_.coarse ? tr("Large change grouped into one block")
                      : current_ < 0 ? tr("%1 differences").arg(count) : tr("Difference %1 of %2").arg(current_ + 1).arg(count));
+    if (ready && onCurrentChanged) {
+        onCurrentChanged();
+    }
 }
 
 void DiffView::acceptLeft() {

@@ -72,6 +72,7 @@ public:
     GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hooks hooks);
 
     void createMenu(QMenuBar* menuBar);
+    QMenu* menu() const { return menu_; }
     QWidget* statusWidget() const;
     void setProjectRoot(const QString& root);
     void attachEditor(CodeEditor* editor);

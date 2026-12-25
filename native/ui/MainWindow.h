@@ -47,6 +47,7 @@ class RecoveryController;
 class UpdateChecker;
 
 class BreakpointStore;
+class CheckpointQueue;
 class CodeEditor;
 class DebugPanel;
 class EditorLsp;
@@ -85,6 +86,7 @@ class TestsPanel;
 class CoveragePanel;
 class WelcomePage;
 class TodoPanel;
+class ReviewPanel;
 class RunPanel;
 class SearchPanel;
 class TerminalPanel;
@@ -123,6 +125,8 @@ public:
     /// success and 1 when the script or the report fails.
     void runPerformanceScriptAndExit(const QString& script, const QString& report);
     void openLocation(const QString& path, const LspPosition& position);
+    /// 打開審查視窗 / Open the review window.
+    void showReview();
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -133,6 +137,11 @@ private:
     // 終端機或 AI 代理改檔後的反應（MainWindowExternalChanges.cpp）
     // Following files that a terminal or an AI agent changes (MainWindowExternalChanges.cpp).
     void createExternalChanges();
+    // 審查視窗（MainWindowReview.cpp）/ The review window (MainWindowReview.cpp).
+    void addReviewActions(QMenu* git);
+    ReviewPanel* reviewPanel();
+    /// 檔案在哪個倉庫路徑對應的磁碟位置 / Where a path of the repository is on disk.
+    QString reviewedPath(const QString& path) const;
     void createMenus();
     /// 把長選單的相關項目收進子選單（MainWindowMenuLayout.cpp）/ Gathers related items of long menus into submenus.
     void organizeMenus();
@@ -354,6 +363,8 @@ private:
     QTabWidget* bottomTabs_ = nullptr;
     LspManager* lsp_ = nullptr;
     FileIndex* fileIndex_ = nullptr;
+    CheckpointQueue* checkpoints_ = nullptr;
+    ReviewPanel* review_ = nullptr;
     DeploymentQueue* deployment_ = nullptr;
     DevContainerSession* devContainer_ = nullptr;
     McpBridge* mcp_ = nullptr;

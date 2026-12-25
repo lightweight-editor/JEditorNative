@@ -1,6 +1,6 @@
 ---
 title: Shortcut cheat sheet
-nav_order: 15
+nav_order: 16
 ---
 
 # Shortcut cheat sheet
@@ -115,6 +115,7 @@ macOS, press `Cmd` for `Ctrl`.
 
 | Keys | Action |
 | --- | --- |
+| `Ctrl+Alt+Shift+K` | [Review changes](review.md) |
 | `Ctrl+K` / `Ctrl+Shift+K` | Commit / push |
 | `Ctrl+T` | Update the project |
 | ``Ctrl+Shift+` `` | Branches |

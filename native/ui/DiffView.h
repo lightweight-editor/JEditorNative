@@ -2,7 +2,11 @@
 
 #include "core/Comparison.h"
 
+#include <QList>
+#include <QSet>
 #include <QWidget>
+
+#include <functional>
 
 class QLabel;
 class QPlainTextEdit;
@@ -23,10 +27,21 @@ public:
     QString draftText() const;
     QPlainTextEdit* rightEditor() const { return right_; }
 
+    // 審查視窗用：由它決定看哪一處、哪些已看過，工具列上的按鈕收起來
+    // For the review window, which decides what is shown and what was seen; the buttons of the toolbar are hidden.
+    void useExternalNavigation(int firstHunk);
+    void selectHunk(int index);
+    void setSeen(const QSet<int>& seen);
+    int currentHunk() const { return current_; }
+    /// 目前這一列在右邊檔案裡是第幾行（從 0 開始），沒有就是 -1 / The current row's line in the right file, from 0; -1 for none.
+    int rightLineAtCursor() const;
+    /// 比較完成、游標移動之後 / After the comparison is ready and after the cursor moves.
+    std::function<void()> onCurrentChanged;
+
 private:
     void startComparison(const QString& initialLeft = {}, const QString& initialRight = {});
     void showChanges(bool first);
-    void selectHunk(int index);
+    void paintHunks();
     void trackCursor(const QPlainTextEdit* view);
     void acceptLeft();
     void updateActions();
@@ -41,6 +56,10 @@ private:
     QTimer* timer_;
     Mode mode_;
     TextComparison comparison_;
+    /// 對齊後每一列在右邊檔案的行號 / The right file's line of each aligned row.
+    QList<int> rightLines_;
+    QSet<int> seen_;
+    int firstHunk_ = 0;
     int current_ = -1;
     bool running_ = false;
 };

@@ -69,3 +69,5 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261225-04 | 2026-12-25 | JavaScript 除錯不再把 Node 的連線位址印到輸出面板 | #debugger #javascript #fix |
 | U-20261225-05 | 2026-12-25 | 定位改為 AI 寫程式時的審查、偵錯與接手工作台 | #done #direction #docs |
 | U-20261225-06 | 2026-12-25 | 外部程式改檔後，語言伺服器與檔案清單會跟上 | #done #lsp #fix #review |
+| U-20261225-07 | 2026-12-25 | 檢查點：整個專案在某一刻的內容 | #done #review #git |
+| U-20261225-08 | 2026-12-25 | 審查視窗 | #done #review #ui |

@@ -45,6 +45,7 @@ const QList<ToolWindowLayout::Place>& ToolWindowLayout::defaults() {
         {QStringLiteral("database"), ToolSide::Bottom, false},
         {QStringLiteral("packages"), ToolSide::Bottom, false},
         {QStringLiteral("log"), ToolSide::Bottom, false},
+        {QStringLiteral("review"), ToolSide::Bottom, true},
         {QStringLiteral("run"), ToolSide::Bottom, true},
         {QStringLiteral("debug"), ToolSide::Bottom, true},
         {QStringLiteral("tests"), ToolSide::Bottom, true},

@@ -38,6 +38,7 @@ JEditor Native 是 AI 寫 Python 時，人用來審查、偵錯和接手的輕�
 | 跳到檔案、符號和使用處，搜尋整個專案 | [導覽與搜尋](navigation.md) |
 | 補全、檢查、格式化和重構程式碼 | [程式碼智慧與重構](code-intelligence.md) |
 | 執行、偵錯、測試、分析效能 | [執行、偵錯與測試](run-debug-test.md) |
+| 查看 AI 代理或同事改了什麼，決定保留或還原 | [審查修改](review.md) |
 | 提交、開分支、解決衝突、審查 Pull Request | [Git](git.md) |
 | 使用終端機、筆記本、資料庫、Docker 或 HTTP 請求 | [工具](tools.md) |
 | 透過 SSH 或在容器裡工作 | [遠端工作](remote.md) |

@@ -1,0 +1,661 @@
+#include "ui/ReviewPanel.h"
+
+#include "ui/DiffView.h"
+#include "ui/Theme.h"
+#include "ui/UiMetrics.h"
+
+#include <QAbstractListModel>
+#include <QComboBox>
+#include <QFileInfo>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QListView>
+#include <QLocale>
+#include <QPlainTextEdit>
+#include <QShortcut>
+#include <QSignalBlocker>
+#include <QSplitter>
+#include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
+
+#include <algorithm>
+
+namespace je {
+
+namespace {
+
+constexpr int kReloadMs = 3000;
+constexpr int kListWidth = 280;
+constexpr int kDiffWidth = 900;
+constexpr int kMaxUndo = 20;
+constexpr int kMaxListedPoints = 50;
+constexpr int kPointRole = Qt::UserRole + 1;
+
+QString timeText(const QDateTime& time) {
+    return QLocale().toString(time.toLocalTime(), QLocale::ShortFormat);
+}
+
+}  // namespace
+
+/// 改過的檔案；看完的變淡並打勾 / The changed files; finished ones are faded and ticked.
+class ReviewFileModel final : public QAbstractListModel {
+public:
+    using QAbstractListModel::QAbstractListModel;
+
+    void reset(const Review* review) {
+        beginResetModel();
+        review_ = review;
+        endResetModel();
+    }
+
+    void seenChanged() {
+        if (rowCount({}) > 0) {
+            emit dataChanged(index(0), index(rowCount({}) - 1));
+        }
+    }
+
+    int rowCount(const QModelIndex& parent) const override {
+        return parent.isValid() || review_ == nullptr ? 0 : static_cast<int>(review_->files.size());
+    }
+
+    QVariant data(const QModelIndex& index, int role) const override {
+        if (!index.isValid() || review_ == nullptr || index.row() >= review_->files.size()) {
+            return {};
+        }
+        const ReviewFile& file = review_->files.at(index.row());
+        const bool seen = std::all_of(file.hunks.cbegin(), file.hunks.cend(), [this](const ReviewHunk& hunk) { return review_->seen.contains(hunk.id); });
+        const Theme& theme = currentTheme();
+        switch (role) {
+            case Qt::DisplayRole:
+                return describe(file, seen);
+            case Qt::ToolTipRole:
+                return file.change.path == file.change.oldPath ? file.change.path : file.change.oldPath + QStringLiteral(" → ") + file.change.path;
+            case Qt::ForegroundRole:
+                return seen ? theme.mutedForeground : file.change.kind == TreeChange::Kind::Added ? theme.vcsAdded
+                       : file.change.kind == TreeChange::Kind::Deleted ? theme.vcsDeleted : theme.vcsModified;
+            default:
+                return {};
+        }
+    }
+
+private:
+    static QString describe(const ReviewFile& file, bool seen) {
+        const TreeChange& change = file.change;
+        const QChar kind = change.kind == TreeChange::Kind::Added ? u'A' : change.kind == TreeChange::Kind::Deleted ? u'D'
+                           : change.kind == TreeChange::Kind::Renamed ? u'R' : u'M';
+        const QFileInfo info(change.path);
+        QString text = QStringLiteral("%1 %2  %3").arg(seen ? QChar(0x2713) : QChar(0x2003)).arg(kind).arg(info.fileName());
+        if (change.added > 0 || change.removed > 0) {
+            text += QStringLiteral("  +%1 −%2").arg(change.added).arg(change.removed);
+        }
+        return info.path() == QStringLiteral(".") ? text : text + QStringLiteral("  ") + info.path();
+    }
+
+    const Review* review_ = nullptr;
+};
+
+ReviewPanel::ReviewPanel(CheckpointQueue* queue, Hooks hooks, QWidget* parent)
+    : QWidget(parent), queue_(queue), hooks_(std::move(hooks)), model_(new ReviewFileModel(this)), list_(new QListView(this)),
+      bases_(new QComboBox(this)), status_(new QLabel(this)), notice_(new QLabel(this)), area_(new QWidget(this)), reloadTimer_(new QTimer(this)) {
+    setWindowTitle(tr("Review"));
+    auto* layout = new QVBoxLayout(this);
+    createToolbar(layout);
+    notice_->hide();
+    notice_->setWordWrap(true);
+    layout->addWidget(notice_);
+    list_->setModel(model_);
+    list_->setUniformItemSizes(true);
+    list_->setTextElideMode(Qt::ElideMiddle);
+    list_->setAccessibleName(tr("Changed files"));
+    auto* areaLayout = new QVBoxLayout(area_);
+    areaLayout->setContentsMargins(0, 0, 0, 0);
+    auto* splitter = new QSplitter(this);
+    splitter->addWidget(list_);
+    splitter->addWidget(area_);
+    splitter->setSizes({scaled(kListWidth), scaled(kDiffWidth)});
+    splitter->setStretchFactor(1, 1);
+    layout->addWidget(splitter, 1);
+    setFocusProxy(list_);
+    connect(list_->selectionModel(), &QItemSelectionModel::currentChanged, this, [this](const QModelIndex& index) {
+        if (index.isValid() && index.row() != file_) {
+            const std::optional<Place> unseen = nextUnseen({index.row(), -1});
+            goTo(unseen && unseen->file == index.row() ? *unseen : Place{index.row(), 0});
+        }
+    });
+    connect(list_, &QListView::activated, this, [this] { openCurrent(); });
+    connect(bases_, &QComboBox::activated, this, &ReviewPanel::chooseBase);
+    reloadTimer_->setSingleShot(true);
+    reloadTimer_->setInterval(kReloadMs);
+    connect(reloadTimer_, &QTimer::timeout, this, &ReviewPanel::load);
+    fillBases();
+    updateStatus();
+}
+
+QToolButton* ReviewPanel::addButton(const QString& text, const QList<QKeySequence>& keys, std::function<void()> action) {
+    auto* button = new QToolButton(this);
+    button->setText(text);
+    button->setToolTip(text + QStringLiteral("  ") + keys.first().toString(QKeySequence::NativeText));
+    button->setFocusPolicy(Qt::TabFocus);
+    connect(button, &QToolButton::clicked, this, action);
+    for (const QKeySequence& key : keys) {
+        auto* shortcut = new QShortcut(key, this);
+        shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(shortcut, &QShortcut::activated, this, action);
+    }
+    buttons_.append(button);
+    return button;
+}
+
+void ReviewPanel::createToolbar(QVBoxLayout* layout) {
+    auto* top = new QHBoxLayout;
+    bases_->setAccessibleName(tr("Compare with"));
+    bases_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    bases_->setFocusPolicy(Qt::TabFocus);
+    top->addWidget(bases_);
+    status_->setTextInteractionFlags(Qt::NoTextInteraction);
+    top->addWidget(status_, 1);
+    top->addWidget(addButton(tr("Mark Seen"), {QKeySequence(Qt::Key_M), QKeySequence(Qt::Key_Space)}, [this] { markSeen(false); }));
+    top->addWidget(addButton(tr("Mark File Seen"), {QKeySequence(Qt::SHIFT | Qt::Key_M)}, [this] { markSeen(true); }));
+    top->addWidget(addButton(tr("Previous Change"), {QKeySequence(Qt::Key_P)}, [this] { step(-1); }));
+    top->addWidget(addButton(tr("Next Change"), {QKeySequence(Qt::Key_N)}, [this] { step(1); }));
+    top->addWidget(addButton(tr("Previous File"), {QKeySequence(Qt::Key_K)}, [this] { stepFile(-1); }));
+    top->addWidget(addButton(tr("Next File"), {QKeySequence(Qt::Key_J)}, [this] { stepFile(1); }));
+    top->addWidget(addButton(tr("Revert This Change"), {QKeySequence(Qt::Key_R)}, [this] { revertCurrent(); }));
+    top->addWidget(addButton(tr("Undo Revert"), {QKeySequence(Qt::Key_U)}, [this] { undoLastRevert(); }));
+    top->addWidget(addButton(tr("Open in Editor"), {QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)}, [this] { openCurrent(); }));
+    top->addWidget(addButton(tr("Everything Reviewed"), {QKeySequence(Qt::SHIFT | Qt::Key_F)}, [this] { finish(); }));
+    top->addWidget(addButton(tr("Refresh"), {QKeySequence(Qt::Key_G)}, [this] { refresh(); }));
+    layout->addLayout(top);
+}
+
+void ReviewPanel::reset() {
+    ++generation_;
+    review_ = {};
+    newer_.reset();
+    reverted_.clear();
+    request_ = {};
+    loading_ = loadAgain_ = reverting_ = false;
+    forced_ = true;
+    file_ = hunk_ = -1;
+    reloadTimer_->stop();
+    model_->reset(&review_);
+    notice_->hide();
+    setView(nullptr);
+    fillBases();
+    updateStatus();
+    if (isVisible()) {
+        load();
+    }
+}
+
+void ReviewPanel::refresh() {
+    if (newer_) {
+        const Review next = *std::exchange(newer_, std::nullopt);
+        apply(next, false);
+        return;
+    }
+    forced_ = true;
+    load();
+}
+
+void ReviewPanel::filesChanged() {
+    // 看不見時等打開再讀；計時器在跑時不重設，連續修改也會更新
+    // While hidden, wait until it is opened. A running timer is left alone so constant changes still get through.
+    if (isVisible() && !reloadTimer_->isActive()) {
+        reloadTimer_->start();
+    }
+}
+
+void ReviewPanel::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    load();
+}
+
+void ReviewPanel::load() {
+    if (!queue_->hasProject()) {
+        updateStatus();
+        return;
+    }
+    if (loading_) {
+        loadAgain_ = true;
+        return;
+    }
+    loading_ = true;
+    updateStatus();
+    auto result = std::make_shared<Review>();
+    queue_->run(this, [result, request = request_](const CheckpointStore& store, const QString& error) {
+        if (store.isValid()) {
+            *result = readReview(store, request);
+        } else {
+            result->error = error;
+        }
+    }, [this, result, generation = generation_] {
+        if (generation != generation_) {
+            return;
+        }
+        loading_ = false;
+        accept(std::move(*result));
+        if (std::exchange(loadAgain_, false)) {
+            load();
+        }
+    });
+}
+
+void ReviewPanel::accept(Review review) {
+    if (!review.error.isEmpty()) {
+        notice_->setText(review.error);
+        notice_->show();
+        updateStatus();
+        return;
+    }
+    const bool forced = std::exchange(forced_, false) || review.request != review_.request || file_ < 0;
+    if (!forced && review.from == review_.from && review.to == review_.to) {
+        newer_.reset();
+        notice_->hide();
+        updateStatus();
+        return;
+    }
+    // 標記可能在讀取時才按下，以畫面上的為準 / Marks made while this was being read are kept.
+    if (review.from == review_.from) {
+        review.seen += review_.seen;
+    }
+    const auto same = [this, &review] {
+        const auto found = std::find_if(review.files.cbegin(), review.files.cend(), [this](const ReviewFile& file) { return file.change.path == review_.files.at(file_).change.path; });
+        return found != review.files.cend() && found->change == review_.files.at(file_).change;
+    };
+    const bool keepView = !forced && same();
+    if (!forced && !keepView) {
+        newer_ = std::move(review);
+        notice_->setText(tr("The file you are reading has changed. Press G to see the new version."));
+        notice_->show();
+        updateStatus();
+        return;
+    }
+    newer_.reset();
+    apply(std::move(review), keepView);
+}
+
+void ReviewPanel::apply(Review review, bool keepView) {
+    const QString path = file_ >= 0 ? review_.files.at(file_).change.path : QString();
+    const QByteArray id = file_ >= 0 && hunk_ >= 0 ? review_.files.at(file_).hunks.value(hunk_).id : QByteArray();
+    const int oldFile = file_;
+    const int oldHunk = hunk_;
+    review.seen += review_.from == review.from ? review_.seen : QSet<QByteArray>();
+    review_ = std::move(review);
+    model_->reset(&review_);
+    notice_->hide();
+    fillBases();
+    file_ = path.isEmpty() ? -1 : fileIndex(path);
+    if (keepView && file_ >= 0) {
+        const QSignalBlocker quiet(list_->selectionModel());
+        list_->setCurrentIndex(model_->index(file_));
+        updateSeenMarks();
+        updateStatus();
+        return;
+    }
+    Place target{file_, -1};
+    if (file_ >= 0) {
+        const auto& hunks = review_.files.at(file_).hunks;
+        const auto found = std::find_if(hunks.cbegin(), hunks.cend(), [&id](const ReviewHunk& hunk) { return hunk.id == id; });
+        // 那一處不見了就停在原來的位置附近 / When that change is gone, stay close to where it was.
+        target.hunk = found != hunks.cend() ? static_cast<int>(found - hunks.cbegin()) : std::min<int>(std::max(oldHunk, 0), static_cast<int>(hunks.size()) - 1);
+    } else if (!review_.files.isEmpty()) {
+        const Place before{std::clamp<int>(oldFile, 0, static_cast<int>(review_.files.size()) - 1), -1};
+        target = nextUnseen(before).value_or(Place{before.file, 0});
+    }
+    file_ = hunk_ = -1;
+    goTo(target);
+}
+
+int ReviewPanel::fileIndex(const QString& path) const {
+    const auto found = std::find_if(review_.files.cbegin(), review_.files.cend(), [&path](const ReviewFile& file) { return file.change.path == path; });
+    return found == review_.files.cend() ? -1 : static_cast<int>(found - review_.files.cbegin());
+}
+
+void ReviewPanel::setView(QWidget* view) {
+    // 換掉有焦點的檢視時把焦點接過去，否則單鍵快捷鍵會失效
+    // Hand the focus on when the focused view is replaced, or the single-key shortcuts would stop working.
+    const bool focused = isAncestorOf(focusWidget()) && !list_->hasFocus() && isVisible();
+    if (view_ != nullptr) {
+        view_->hide();
+        view_->deleteLater();
+    }
+    view_ = view;
+    diff_ = nullptr;
+    if (view != nullptr) {
+        area_->layout()->addWidget(view);
+    }
+    if (focused) {
+        list_->setFocus();
+    }
+}
+
+void ReviewPanel::goTo(Place place) {
+    if (place.file < 0 || place.file >= review_.files.size()) {
+        file_ = hunk_ = -1;
+        setView(nullptr);
+        updateStatus();
+        emit differenceShown();
+        return;
+    }
+    const ReviewFile& file = review_.files.at(place.file);
+    const bool sameFile = place.file == file_ && view_ != nullptr;
+    file_ = place.file;
+    hunk_ = std::clamp<int>(place.hunk, 0, static_cast<int>(file.hunks.size()) - 1);
+    {
+        const QSignalBlocker quiet(list_->selectionModel());
+        list_->setCurrentIndex(model_->index(file_));
+        list_->viewport()->update();
+    }
+    updateStatus();
+    if (sameFile) {
+        if (diff_ != nullptr) {
+            diff_->selectHunk(hunk_);
+        }
+        return;
+    }
+    const quint64 request = ++shown_;
+    if (file.whole) {
+        showTexts(file, {});
+        return;
+    }
+    auto texts = std::make_shared<ReviewTexts>();
+    queue_->run(this, [texts, change = file.change](const CheckpointStore& store, const QString&) { *texts = readReviewTexts(store, change); },
+                [this, texts, request, path = file.change.path] {
+        if (request == shown_ && file_ >= 0 && review_.files.at(file_).change.path == path) {
+            showTexts(review_.files.at(file_), *texts);
+        }
+    });
+}
+
+QString ReviewPanel::describeWhole(const ReviewFile& file) const {
+    const TreeChange& change = file.change;
+    if (change.isSubmodule()) {
+        return tr("The submodule %1 points to another commit.").arg(change.path);
+    }
+    if (change.kind == TreeChange::Kind::Renamed && change.oldBlob == change.newBlob) {
+        return tr("%1 was renamed to %2 without other changes.").arg(change.oldPath, change.path);
+    }
+    if (change.binary) {
+        return tr("%1 is a binary file.").arg(change.path);
+    }
+    if (change.oldMode != change.newMode && change.oldBlob == change.newBlob) {
+        return tr("The permissions of %1 changed.").arg(change.path);
+    }
+    return change.added + change.removed > 0 ? tr("%1 is too large to compare here.").arg(change.path)
+                                             : tr("%1 has no visible text changes. Its encoding or line endings may differ.").arg(change.path);
+}
+
+void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
+    const bool focused = isAncestorOf(focusWidget()) && !list_->hasFocus();
+    if (!texts.valid) {
+        auto* label = new QLabel(describeWhole(file), area_);
+        label->setAlignment(Qt::AlignCenter);
+        label->setWordWrap(true);
+        label->setTextFormat(Qt::PlainText);
+        setView(label);
+        emit differenceShown();
+        return;
+    }
+    auto* diff = new DiffView(area_, file.change.oldPath + QStringLiteral("  ·  ") + bases_->currentText(), texts.before, file.change.path, texts.after, DiffView::Mode::Revisions);
+    diff->setObjectName(QStringLiteral("reviewDiff"));
+    diff->useExternalNavigation(hunk_);
+    setView(diff);
+    diff_ = diff;
+    updateSeenMarks();
+    diff->onCurrentChanged = [this, diff, first = true]() mutable {
+        if (diff != diff_) {
+            return;
+        }
+        if (diff->currentHunk() >= 0 && diff->currentHunk() != hunk_) {
+            hunk_ = diff->currentHunk();
+            updateStatus();
+        }
+        if (std::exchange(first, false)) {
+            emit differenceShown();
+        }
+    };
+    if (focused || focusWidget() == nullptr) {
+        diff->rightEditor()->setFocus();
+    }
+}
+
+bool ReviewPanel::isSeen(Place place) const {
+    return review_.seen.contains(review_.files.at(place.file).hunks.at(place.hunk).id);
+}
+
+std::optional<ReviewPanel::Place> ReviewPanel::nextUnseen(Place from) const {
+    // 從下一處找到最後，再從頭找到這裡 / Search from the next change to the end, then from the start up to here.
+    const int count = static_cast<int>(review_.files.size());
+    for (int step = 0; step <= count && count > 0; ++step) {
+        const int file = (std::max(from.file, 0) + step) % count;
+        for (int hunk = step == 0 ? from.hunk + 1 : 0; hunk < review_.files.at(file).hunks.size(); ++hunk) {
+            if (!isSeen({file, hunk})) {
+                return Place{file, hunk};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+int ReviewPanel::unseenCount() const {
+    int count = 0;
+    for (const ReviewFile& file : review_.files) {
+        count += static_cast<int>(std::count_if(file.hunks.cbegin(), file.hunks.cend(), [this](const ReviewHunk& hunk) { return !review_.seen.contains(hunk.id); }));
+    }
+    return count;
+}
+
+void ReviewPanel::step(int direction) {
+    if (file_ < 0) {
+        return;
+    }
+    const int count = static_cast<int>(review_.files.size());
+    const int hunk = hunk_ + direction;
+    if (hunk >= 0 && hunk < review_.files.at(file_).hunks.size()) {
+        goTo({file_, hunk});
+        return;
+    }
+    const int file = (file_ + direction + count) % count;
+    goTo({file, direction > 0 ? 0 : static_cast<int>(review_.files.at(file).hunks.size()) - 1});
+}
+
+void ReviewPanel::stepFile(int direction) {
+    if (newer_) {
+        refresh();
+    }
+    if (file_ >= 0) {
+        const int count = static_cast<int>(review_.files.size());
+        goTo({(file_ + direction + count) % count, 0});
+    }
+}
+
+void ReviewPanel::markSeen(bool wholeFile) {
+    if (file_ < 0) {
+        return;
+    }
+    const QList<ReviewHunk>& hunks = review_.files.at(file_).hunks;
+    for (int i = wholeFile ? 0 : hunk_; i < (wholeFile ? hunks.size() : hunk_ + 1); ++i) {
+        review_.seen.insert(hunks.at(i).id);
+    }
+    queue_->run(this, [seen = review_.seen](const CheckpointStore& store, const QString&) { saveSeen(store, seen); });
+    updateSeenMarks();
+    const std::optional<Place> next = nextUnseen({file_, hunk_});
+    if (!next) {
+        // 有更新的內容還沒看，就先看它 / Newer content that was not seen yet comes first.
+        if (newer_) {
+            refresh();
+        } else if (review_.request.base == ReviewBase::LastReviewed) {
+            recordFinished();
+        }
+        updateStatus();
+        return;
+    }
+    if (newer_ && next->file != file_) {
+        const QString path = review_.files.at(next->file).change.path;
+        const Review newest = *std::exchange(newer_, std::nullopt);
+        apply(newest, false);
+        const int file = fileIndex(path);
+        goTo(nextUnseen({std::max(file, 0), -1}).value_or(Place{std::max(file, 0), 0}));
+        return;
+    }
+    goTo(*next);
+}
+
+void ReviewPanel::finish() {
+    if (review_.to.isEmpty()) {
+        return;
+    }
+    for (const ReviewFile& file : std::as_const(review_.files)) {
+        for (const ReviewHunk& hunk : file.hunks) {
+            review_.seen.insert(hunk.id);
+        }
+    }
+    updateSeenMarks();
+    recordFinished();
+}
+
+void ReviewPanel::recordFinished() {
+    // 記下的是畫面上這份內容，不是磁碟現在的內容：審查時又改的部分下次還會出現
+    // What is recorded is the content on screen, not what is on disk now, so later changes show up next time.
+    auto point = std::make_shared<std::optional<Checkpoint>>();
+    queue_->run(this, [point, tree = review_.to](const CheckpointStore& store, const QString&) { *point = finishReview(store, tree); }, [this, point] {
+        emit message(*point ? tr("Everything is reviewed. The next review starts from here.") : tr("The review could not be saved."));
+        forced_ = true;
+        load();
+    });
+}
+
+void ReviewPanel::updateSeenMarks() {
+    model_->seenChanged();
+    if (diff_ != nullptr && file_ >= 0) {
+        QSet<int> seen;
+        const QList<ReviewHunk>& hunks = review_.files.at(file_).hunks;
+        for (int i = 0; i < hunks.size(); ++i) {
+            if (review_.seen.contains(hunks.at(i).id)) {
+                seen.insert(i);
+            }
+        }
+        diff_->setSeen(seen);
+    }
+    updateStatus();
+}
+
+void ReviewPanel::revertCurrent() {
+    if (file_ < 0 || reverting_) {
+        return;
+    }
+    const ReviewFile file = review_.files.at(file_);
+    if (hooks_.hasUnsavedChanges(file.change.path)) {
+        emit message(tr("%1 has unsaved changes. Save it first.").arg(file.change.path));
+        return;
+    }
+    reverting_ = true;
+    auto result = std::make_shared<RevertResult>();
+    queue_->run(this, [result, file, id = file.hunks.at(hunk_).id](const CheckpointStore& store, const QString&) { *result = revertReviewed(store, file, id); },
+                [this, result, path = file.change.path] {
+        reverting_ = false;
+        // 中途失敗時已寫入的部分也要能復原 / A revert that failed half-way can still be undone.
+        if (!result->files.isEmpty()) {
+            reverted_.append(result->files);
+            reverted_ = reverted_.mid(std::max<qsizetype>(0, reverted_.size() - kMaxUndo));
+        }
+        emit message(result->error.isEmpty() ? tr("Reverted a change in %1. Press U to undo.").arg(path) : result->error);
+        newer_.reset();
+        forced_ = true;
+        load();
+    });
+}
+
+void ReviewPanel::undoLastRevert() {
+    if (reverted_.isEmpty() || reverting_) {
+        return;
+    }
+    const QList<RevertedFile> files = reverted_.last();
+    for (const RevertedFile& file : files) {
+        if (hooks_.hasUnsavedChanges(file.path)) {
+            emit message(tr("%1 has unsaved changes. Save it first.").arg(file.path));
+            return;
+        }
+    }
+    reverting_ = true;
+    auto error = std::make_shared<QString>();
+    queue_->run(this, [error, files](const CheckpointStore& store, const QString&) { *error = undoRevert(store, files); }, [this, error] {
+        reverting_ = false;
+        if (error->isEmpty()) {
+            reverted_.removeLast();
+        }
+        emit message(error->isEmpty() ? tr("The change is back.") : *error);
+        newer_.reset();
+        forced_ = true;
+        load();
+    });
+}
+
+void ReviewPanel::openCurrent() {
+    if (file_ < 0) {
+        return;
+    }
+    const ReviewFile& file = review_.files.at(file_);
+    if (file.change.kind == TreeChange::Kind::Deleted || file.change.isSubmodule()) {
+        emit message(tr("%1 cannot be opened because it was deleted or is a submodule.").arg(file.change.path));
+        return;
+    }
+    const int atCursor = diff_ != nullptr ? diff_->rightLineAtCursor() : -1;
+    hooks_.openFile(file.change.path, atCursor >= 0 ? atCursor : file.hunks.value(hunk_).range.currentStart);
+}
+
+void ReviewPanel::chooseBase(int index) {
+    const ReviewRequest chosen{static_cast<ReviewBase>(bases_->itemData(index).toInt()), bases_->itemData(index, kPointRole).toString()};
+    if (chosen != request_) {
+        request_ = chosen;
+        forced_ = true;
+        newer_.reset();
+        load();
+    }
+}
+
+void ReviewPanel::fillBases() {
+    const QSignalBlocker quiet(bases_);
+    bases_->clear();
+    const auto add = [this](const QString& text, ReviewBase base, const QString& tree = {}) {
+        bases_->addItem(text, static_cast<int>(base));
+        bases_->setItemData(bases_->count() - 1, tree, kPointRole);
+        if (request_ == ReviewRequest{base, tree}) {
+            bases_->setCurrentIndex(bases_->count() - 1);
+        }
+    };
+    const auto last = std::find_if(review_.points.cbegin(), review_.points.cend(), [](const Checkpoint& point) { return point.kind == Checkpoint::Kind::Reviewed; });
+    add(last != review_.points.cend() ? tr("Since my last review (%1)").arg(timeText(last->time)) : tr("Since my last review (none yet)"), ReviewBase::LastReviewed);
+    add(tr("Since the last commit"), ReviewBase::LastCommit);
+    if (review_.fork) {
+        add(tr("Since this branch left %1").arg(review_.fork->branch), ReviewBase::ForkPoint);
+    }
+    for (const Checkpoint& point : review_.points.mid(0, kMaxListedPoints)) {
+        const QString what = point.kind == Checkpoint::Kind::Reviewed ? tr("reviewed") : point.kind == Checkpoint::Kind::BeforeRevert ? tr("before reverting %1").arg(point.label)
+                                                                                                                                      : tr("automatic checkpoint");
+        add(tr("Since %1, %2").arg(timeText(point.time), what), ReviewBase::Point, point.tree);
+    }
+}
+
+void ReviewPanel::updateStatus() {
+    int total = 0;
+    for (const ReviewFile& file : std::as_const(review_.files)) {
+        total += static_cast<int>(file.hunks.size());
+    }
+    const int unseen = unseenCount();
+    if (!queue_->hasProject()) {
+        status_->setText(tr("Open a project to review its changes."));
+    } else if (review_.to.isEmpty()) {
+        status_->setText(loading_ ? tr("Reading the changes…") : QString());
+    } else if (total == 0) {
+        status_->setText(tr("Nothing has changed."));
+    } else {
+        status_->setText(unseen == 0 ? tr("Everything is seen: %1 changes in %2 files").arg(total).arg(review_.files.size())
+                                     : tr("%1 of %2 changes left, %3 files").arg(unseen).arg(total).arg(review_.files.size()));
+    }
+    emit unseenChanged(unseen);
+}
+
+}  // namespace je

@@ -40,6 +40,7 @@ Prefer to learn by doing? **Help › Learn IDE Features** opens five short lesso
 | Jump to files, symbols and usages, and search the project | [Navigation and search](navigation.md) |
 | Complete, check, reformat and refactor code | [Code intelligence and refactoring](code-intelligence.md) |
 | Run, debug, test, profile | [Run, debug and test](run-debug-test.md) |
+| See what an AI agent or a teammate changed, and accept or revert it | [Review changes](review.md) |
 | Commit, branch, resolve conflicts, review pull requests | [Git](git.md) |
 | Use the terminal, notebooks, databases, Docker or HTTP requests | [Tools](tools.md) |
 | Work on a server over SSH or in a container | [Remote work](remote.md) |

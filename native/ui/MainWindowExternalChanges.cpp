@@ -3,19 +3,33 @@
 // servers and the file list have to follow.
 #include "ui/MainWindow.h"
 
+#include "core/Checkpoints.h"
 #include "core/FileIndex.h"
 #include "core/GitRepository.h"
 #include "core/ProjectWatcher.h"
+#include "core/Settings.h"
 #include "ui/GitIntegration.h"
 #include "ui/LspManager.h"
+#include "ui/ReviewPanel.h"
 
+#include <QDir>
 #include <QGuiApplication>
 
 namespace je {
 
 void MainWindow::createExternalChanges() {
     auto* watcher = new ProjectWatcher(this);
-    const auto follow = [this, watcher] { watcher->setRoot(projectRoot_); };
+    checkpoints_ = new CheckpointQueue(QDir(configDirectory()).filePath(QStringLiteral("checkpoints")), this);
+    const auto follow = [this, watcher] {
+        watcher->setRoot(projectRoot_);
+        if (checkpoints_->project() != projectRoot_) {
+            checkpoints_->setProject(projectRoot_);
+            checkpoints_->scheduleAutomatic();
+            if (review_ != nullptr) {
+                review_->reset();
+            }
+        }
+    };
     connect(fileIndex_, &FileIndex::projectChanged, watcher, follow);
     connect(watcher, &ProjectWatcher::activity, this, [this] { fileIndex_->detectChanges(); });
     connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
@@ -26,6 +40,10 @@ void MainWindow::createExternalChanges() {
     connect(fileIndex_, &FileIndex::externalChanges, this, [this](const ProjectChanges& changes) {
         lsp_->reportFileChanges(changes);
         git_->repository()->scheduleRefresh();
+        checkpoints_->scheduleAutomatic();
+        if (review_ != nullptr) {
+            review_->filesChanged();
+        }
     });
 }
 

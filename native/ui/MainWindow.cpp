@@ -282,6 +282,7 @@ void MainWindow::createMenus() {
     createCodeMenus();
     createRunMenu();
     git_->createMenu(menuBar());
+    addReviewActions(git_->menu());
     createViewMenu();
     createHelpMenu();
     addToolActions();
