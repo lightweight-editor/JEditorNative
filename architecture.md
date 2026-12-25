@@ -265,6 +265,12 @@ agents without hooks; a file written by hooks wins for the same terminal, which 
 prompts or answers. `ui/AgentMonitor` follows the folder with the window's shared `QFileSystemWatcher`, reads on a worker and says when
 an agent waits or is done; the status bar, tabs, tray and worktree list only show it. The editor never edits an agent's settings.
 
+**Starting agents.** `GitWorktreesDialog` hands an `AgentRequest` (setup, command, prompt) to the worktree's window, which runs the setup
+commands one after another in its terminal and then the agent. The setup is kept in the user's settings per main worktree and is never
+read from the repository, so opening somebody else's project runs nothing. `core/AgentLaunch` finds the program outside the project and
+passes the prompt as one argument. Batch files are never run, because `cmd.exe` would interpret the prompt; for npm's, the JavaScript
+they name runs through node. The only thing added to the user's command is `--settings` with the status hooks for Claude Code.
+
 Every tool has a `McpAccess` level (read, run, change). The user chooses the level per project (`project-<hash>/mcpAccess`, read
 by default, never exported). The helper lists only allowed tools, but `MainWindow::mcpBridge` makes the decision for each call.
 The editor resolves paths inside the project only and reads files and searches on workers.

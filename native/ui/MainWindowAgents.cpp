@@ -4,6 +4,7 @@
 
 #include "ui/MainWindow.h"
 
+#include "core/AgentLaunch.h"
 #include "core/Settings.h"
 #include "ui/AgentMonitor.h"
 #include "ui/McpBridge.h"
@@ -15,10 +16,13 @@
 #include <QClipboard>
 #include <QDir>
 #include <QJsonDocument>
+#include <QFutureWatcher>
 #include <QMenu>
+#include <QProcess>
 #include <QStatusBar>
 #include <QTextDocument>
 #include <QToolButton>
+#include <QtConcurrentRun>
 
 namespace je {
 
@@ -145,6 +149,73 @@ void MainWindow::addAgentHookActions(QMenu* menu) {
     };
     addAction(hooks, QStringLiteral("Claude Code"), QKeySequence(), [copy] { copy(claudeStatusHooks(McpBridge::helperPath()), QStringLiteral("~/.claude/settings.json")); });
     addAction(hooks, QStringLiteral("Codex"), QKeySequence(), [copy] { copy(codexStatusHooks(McpBridge::helperPath()), QStringLiteral("~/.codex/hooks.json")); });
+}
+
+void MainWindow::startAgent(const AgentRequest& request) {
+    showBottomPanel(terminal_);
+    runAgentSetup(request, 0);
+}
+
+void MainWindow::runAgentSetup(const AgentRequest& request, qsizetype step) {
+    if (step >= request.setup.size()) {
+        // 準備指令可能剛建立了虛擬環境 / The setup may have just created the virtual environment.
+        updateTerminalContext();
+        if (!request.command.isEmpty()) {
+            launchAgent(request);
+        }
+        return;
+    }
+    const QString line = request.setup.at(step);
+    TerminalWidget* terminal = terminal_->openCommand(QProcess::splitCommand(line), projectRoot_, terminal_->environment(), line);
+    connect(terminal, &TerminalWidget::finished, this, [this, request, step, line, root = projectRoot_](int exitCode) {
+        if (root != projectRoot_) {
+            return;
+        }
+        if (exitCode == 0) {
+            runAgentSetup(request, step + 1);
+            return;
+        }
+        NotificationCenter::post(this, {.group = QLatin1StringView(kNotificationGroup),
+                                        .type = NotificationType::Error,
+                                        .title = tr("%1 failed").arg(line),
+                                        .content = request.command.isEmpty() ? QString() : tr("The agent was not started."),
+                                        .actions = {{tr("Continue Anyway"), [this, request, step, root] {
+                                                         if (root == projectRoot_) {
+                                                             runAgentSetup(request, step + 1);
+                                                         }
+                                                     }}},
+                                        .sticky = true});
+    });
+}
+
+void MainWindow::launchAgent(const AgentRequest& request) {
+    struct Found {
+        QStringList program;
+        QString hooks;
+    };
+    auto* watcher = new QFutureWatcher<Found>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, request, root = projectRoot_] {
+        watcher->deleteLater();
+        if (root != projectRoot_) {
+            return;
+        }
+        const Found found = watcher->result();
+        const QString name = agentName(request.command);
+        if (found.program.isEmpty()) {
+            NotificationCenter::post(this, {.group = QLatin1StringView(kNotificationGroup),
+                                            .type = NotificationType::Error,
+                                            .title = tr("%1 was not found").arg(name),
+                                            .content = tr("Install it, or enter the full path of its program. Batch files cannot be used."),
+                                            .sticky = true});
+            return;
+        }
+        terminal_->openCommand(found.program + agentArguments(request.command, request.prompt, found.hooks), projectRoot_, terminal_->environment(), name);
+        showBottomPanel(terminal_);
+    });
+    watcher->setFuture(QtConcurrent::run([program = QProcess::splitCommand(request.command).value(0), environment = terminal_->environment(), root = projectRoot_,
+                                          folder = QDir(configDirectory()).filePath(QStringLiteral("agent-hooks")), helper = McpBridge::helperPath()] {
+        return Found{findAgentProgram(program, environment, root), helper.isEmpty() ? QString() : writeClaudeHooks(folder, helper)};
+    }));
 }
 
 }  // namespace je

@@ -49,6 +49,7 @@ struct LaunchRequest;
 class ProjectInstance;
 class AgentMonitor;
 struct AgentSession;
+struct AgentRequest;
 class RecoveryController;
 class UpdateChecker;
 
@@ -129,6 +130,10 @@ public:
     void requestOpenProject(const QString& root);
     /// 在同一個行程的新視窗開啟 / Opens it in a new window of the same process.
     MainWindow* openProjectWindow(const QString& root);
+    /// 這個行程裡開著這個資料夾的視窗 / The window of this process that has the folder open.
+    static MainWindow* findProjectWindow(const QString& root);
+    /// 帶到前面，沒有就開一個 / Brings it forward, or opens one.
+    MainWindow* projectWindow(const QString& root);
     /// 開啟這個資料夾的審查；已經開著它的視窗優先 / Opens the review of this folder, in the window that has it open if there is one.
     void reviewProject(const QString& folder);
     CodeEditor* openFile(const QString& path);
@@ -498,6 +503,11 @@ private:
     /// 視窗關閉時，它的終端機與裡面的代理也結束 / The window's terminals end with it, and so do the agents in them.
     void forgetOwnAgents();
     void addAgentHookActions(QMenu* menu);
+    /// 先跑準備指令，再啟動代理 / Runs the setup, then starts the agent.
+    void startAgent(const AgentRequest& request);
+    void runAgentSetup(const AgentRequest& request, qsizetype step);
+    void launchAgent(const AgentRequest& request);
+    void updateTerminalContext();
     /// target 是檔案、資料夾或節點 id / target is a file, a folder or a node id.
     static RunConfig testConfig(const QString& target);
     void runPytest(const QString& title, const RunCommand& command);

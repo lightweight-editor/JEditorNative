@@ -190,7 +190,7 @@ void GitIntegration::createMenu(QMenuBar* menuBar) {
         if (requireRepository()) {
             showGitDialog<GitWorktreesDialog>(window_, repository_, GitWorktreesDialog::Hooks{hooks_.openProject, hooks_.reviewProject,
                                                                                                QDir(configDirectory()).filePath(QStringLiteral("checkpoints")),
-                                                                                               hooks_.agents ? hooks_.agents() : nullptr});
+                                                                                               hooks_.agents ? hooks_.agents() : nullptr, hooks_.launchAgent});
         }
     });
     add(tr("Submodules…"), {}, [this] {

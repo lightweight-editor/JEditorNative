@@ -248,7 +248,8 @@ void MainWindow::createDocks() {
                                [this](const QString& path) { openFile(path); },
                                [this](std::function<void()> resume) { return saveAll(std::move(resume)); },
                                [this](const QString& path) { requestOpenProject(path); },
-                               [this](const QString& path) { reviewProject(path); }, [this] { return agents_; }});
+                               [this](const QString& path) { reviewProject(path); }, [this] { return agents_; },
+                               [this](const QString& folder, const AgentRequest& request) { projectWindow(folder)->startAgent(request); }});
     connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
     connect(git_, &GitIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     connect(terminal_, &TerminalPanel::locationActivated, this, open);
@@ -737,9 +738,7 @@ void MainWindow::openProject(const QString& root) {
     editing_->setProjectRoot(projectRoot_);
     navigation_->setProjectRoot(projectRoot_);
     // 終端機在專案資料夾開，並啟用專案的虛擬環境 / Terminals open in the project with its venv activated.
-    terminal_->setContext(projectRoot_,
-                          activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_,
-                                               [](const QString& path) { return QFileInfo(path).isFile(); }));
+    updateTerminalContext();
     projectDock_->setWindowTitle(QFileInfo(projectRoot_).fileName());
     settings->setValue(settings_keys::kRecentProjects,
                        pushRecent(settings->value(settings_keys::kRecentProjects).toStringList(), projectRoot_, kRecentLimit));
@@ -747,6 +746,12 @@ void MainWindow::openProject(const QString& root) {
     loadRunConfigs();
     restoreProjectSession();
     announceDevContainer();
+}
+
+void MainWindow::updateTerminalContext() {
+    terminal_->setContext(projectRoot_,
+                          activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_,
+                                               [](const QString& path) { return QFileInfo(path).isFile(); }));
 }
 
 QList<CodeEditor*> MainWindow::editors() const {

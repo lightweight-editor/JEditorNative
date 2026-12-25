@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/AgentLaunch.h"
 #include "core/GitParse.h"
 
 #include <QByteArray>
@@ -72,6 +73,8 @@ public:
         std::function<void(const QString& path)> reviewProject;
         /// 代理的狀態，工作樹總覽要用 / The agents' state, for the worktree overview.
         std::function<AgentMonitor*()> agents;
+        /// 在這個資料夾的視窗啟動代理 / Starts an agent in the window of this folder.
+        std::function<void(const QString& folder, const AgentRequest& request)> launchAgent;
     };
 
     GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hooks hooks);

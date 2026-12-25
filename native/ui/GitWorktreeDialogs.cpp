@@ -5,6 +5,7 @@
 #include "core/LspTypes.h"
 #include "core/PullRequests.h"
 #include "core/WorkerPools.h"
+#include "ui/AgentLaunchForm.h"
 #include "ui/AgentMonitor.h"
 #include "ui/ItemViewKeys.h"
 #include "ui/Theme.h"
@@ -128,6 +129,7 @@ public:
     NewWorktreeDialog(QWidget* parent, QString mainPath, QStringList branches, const QStringList& starts, const QString& current)
         : QDialog(parent), mainPath_(std::move(mainPath)), branches_(std::move(branches)), branch_(new QComboBox(this)),
           start_(new QComboBox(this)), path_(new QLineEdit(this)), open_(new QCheckBox(GitWorktreesDialog::tr("Open it when it is ready"), this)),
+          agent_(new AgentLaunchForm(AgentLaunchForm::Purpose::NewWorktree, mainPath_, this)),
           buttons_(new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this)) {
         setObjectName(QStringLiteral("newWorktreeDialog"));
         setWindowTitle(GitWorktreesDialog::tr("New Worktree"));
@@ -153,6 +155,7 @@ public:
         form->addRow(GitWorktreesDialog::tr("Create it from:"), start_);
         form->addRow(GitWorktreesDialog::tr("Folder:"), folder);
         form->addRow(open_);
+        form->addRow(agent_);
         form->addRow(buttons_);
         connect(branch_, &QComboBox::currentTextChanged, this, [this] {
             if (!edited_) {
@@ -163,7 +166,13 @@ public:
         connect(path_, &QLineEdit::textEdited, this, [this] { edited_ = true; });
         connect(path_, &QLineEdit::textChanged, this, [this] { validate(); });
         connect(browse, &QPushButton::clicked, this, [this] { this->browse(); });
-        connect(buttons_, &QDialogButtonBox::accepted, this, &QDialog::accept);
+        connect(open_, &QCheckBox::toggled, agent_, &QWidget::setEnabled);
+        connect(open_, &QCheckBox::toggled, this, [this] { validate(); });
+        connect(agent_, &AgentLaunchForm::changed, this, [this] { validate(); });
+        connect(buttons_, &QDialogButtonBox::accepted, this, [this] {
+            agent_->remember();
+            accept();
+        });
         connect(buttons_, &QDialogButtonBox::rejected, this, &QDialog::reject);
         validate();
     }
@@ -173,6 +182,7 @@ public:
         return {QDir::fromNativeSeparators(path_->text().trimmed()), branch, branches_.contains(branch) ? QString() : start_->currentText()};
     }
     bool openAfterwards() const { return open_->isChecked(); }
+    AgentRequest agent() const { return agent_->value(); }
 
 private:
     void browse() {
@@ -189,7 +199,8 @@ private:
         start_->setEnabled(!branches_.contains(entered.branch));
         const QFileInfo target(entered.path);
         const bool free = !target.exists() || (target.isDir() && QDir(entered.path).isEmpty(QDir::AllEntries | QDir::Hidden | QDir::NoDotAndDotDot));
-        buttons_->button(QDialogButtonBox::Ok)->setEnabled(target.isAbsolute() && free && !addWorktreeArguments(entered).isEmpty());
+        buttons_->button(QDialogButtonBox::Ok)->setEnabled(target.isAbsolute() && free && !addWorktreeArguments(entered).isEmpty()
+                                                               && (!open_->isChecked() || agent_->isValid()));
     }
 
     QString mainPath_;
@@ -198,6 +209,7 @@ private:
     QComboBox* start_;
     QLineEdit* path_;
     QCheckBox* open_;
+    AgentLaunchForm* agent_;
     QDialogButtonBox* buttons_;
     bool edited_ = false;
 };
@@ -207,11 +219,11 @@ private:
 GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repository, Hooks hooks)
     : QDialog(parent), repository_(repository), hooks_(std::move(hooks)), cancelled_(std::make_shared<std::atomic_bool>(false)), timer_(new QTimer(this)),
       list_(createList(this, {tr("Folder"), tr("Branch"), tr("Agent"), tr("Unseen changes"), tr("Last change"), tr("Tests"), tr("Status")})),
-      review_(new QPushButton(tr("Review"), this)), add_(new QPushButton(tr("New Worktree…"), this)), openButton_(new QPushButton(tr("Open"), this)),
+      review_(new QPushButton(tr("Review"), this)), start_(new QPushButton(tr("Start Agent…"), this)), add_(new QPushButton(tr("New Worktree…"), this)), openButton_(new QPushButton(tr("Open"), this)),
       remove_(new QPushButton(tr("Remove…"), this)) {
     setObjectName(QStringLiteral("worktreesDialog"));
     setWindowTitle(tr("Worktrees"));
-    layOut(this, list_, {review_, openButton_, add_, remove_});
+    layOut(this, list_, {review_, start_, openButton_, add_, remove_});
     resize(scaled(kOverviewWidth), scaled(kWindowHeight));
     timer_->setSingleShot(true);
     connect(timer_, &QTimer::timeout, this, &GitWorktreesDialog::refresh);
@@ -221,6 +233,8 @@ GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repositor
         list_->hideColumn(AgentColumn);
     }
     connect(review_, &QPushButton::clicked, this, &GitWorktreesDialog::reviewCurrent);
+    connect(start_, &QPushButton::clicked, this, &GitWorktreesDialog::startAgent);
+    start_->setVisible(hooks_.launch != nullptr);
     connect(add_, &QPushButton::clicked, this, &GitWorktreesDialog::addWorktree);
     connect(openButton_, &QPushButton::clicked, this, &GitWorktreesDialog::openCurrent);
     connect(remove_, &QPushButton::clicked, this, &GitWorktreesDialog::removeCurrent);
@@ -373,6 +387,7 @@ void GitWorktreesDialog::updateButtons() {
     const bool here = worktree && pathKey(worktree->path) == pathKey(repository_->root());
     add_->setEnabled(!worktrees_.isEmpty());
     review_->setEnabled(worktree && !worktree->missing && !worktree->bare);
+    start_->setEnabled(worktree && !worktree->missing && !worktree->bare);
     openButton_->setEnabled(worktree && !here && !worktree->missing && !worktree->bare);
     remove_->setEnabled(worktree && !here && !worktree->main && !worktree->locked);
 }
@@ -389,6 +404,17 @@ void GitWorktreesDialog::openCurrent() {
         // 開到同一個視窗會關掉這個對話框，先複製路徑 / Opening in this window closes the dialog, so the path is copied first.
         const QString path = current()->path;
         hooks_.open(path);
+    }
+}
+
+void GitWorktreesDialog::startAgent() {
+    if (!start_->isEnabled()) {
+        return;
+    }
+    const QString path = current()->path;
+    StartAgentDialog dialog(path, worktrees_.first().path, this);
+    if (dialog.exec() == QDialog::Accepted) {
+        hooks_.launch(path, dialog.value());
     }
 }
 
@@ -421,12 +447,14 @@ void GitWorktreesDialog::askNewWorktree(const QStringList& branches, const QStri
     }
     const NewWorktree worktree = dialog.value();
     repository_->runCommand(tr("New Worktree"), addWorktreeArguments(worktree), {},
-                            [guard = QPointer(this), path = worktree.path, open = dialog.openAfterwards()](bool ok) {
+                            [guard = QPointer(this), path = worktree.path, open = dialog.openAfterwards(), request = dialog.agent()](bool ok) {
         if (!guard) {
             return;
         }
         guard->refresh();
-        if (ok && open && guard->hooks_.open) {
+        if (ok && open && !request.isEmpty() && guard->hooks_.launch) {
+            guard->hooks_.launch(path, request);
+        } else if (ok && open && guard->hooks_.open) {
             guard->hooks_.open(path);
         }
     });

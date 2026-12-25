@@ -5,6 +5,7 @@
 #include "core/AgentSessions.h"
 #include "core/Settings.h"
 #include "ui/AgentMonitor.h"
+#include "ui/GitWorktreeDialogs.h"
 #include "ui/MainWindow.h"
 #include "ui/NotificationCenter.h"
 #include "ui/ReviewPanel.h"
@@ -13,7 +14,15 @@
 
 #include "GitFixture.h"
 
+#include <QAction>
+#include <QApplication>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPushButton>
 #include <QTabWidget>
+#include <QTimer>
 #include <QToolButton>
 #include <QtTest>
 
@@ -145,6 +154,92 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(agents->agents().isEmpty(), kTimeoutMs);
         QTRY_VERIFY(!status->isVisible());
         QVERIFY(tabs->tabIcon(0).isNull());
+    }
+
+    /// 從總覽新增工作樹：先跑準備指令，再在它自己的視窗啟動代理
+    /// A new worktree from the overview: the setup runs first, then the agent starts in the worktree's own window.
+    void aNewWorktreeStartsItsAgent() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        TestRepo repo;
+        repo.init();
+        repo.write("setup.py", "open('ready.txt', 'w').write('yes')\n");
+        repo.write("agent.py", "import json, os, sys\n"
+                               "json.dump([sys.argv[1:], os.path.exists('ready.txt'), os.getcwd(), os.environ['JEDITOR_TERMINAL']], open('started.json', 'w'))\n"
+                               "input()\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "scripts"});
+        QTemporaryDir other;
+        const QString folder = QDir::cleanPath(other.filePath("linked"));
+        je::MainWindow window;
+        window.setAttribute(Qt::WA_DeleteOnClose, false);
+        window.show();
+        window.startWith(QDir::cleanPath(repo.dir.path()));
+        QAction* open = nullptr;
+        for (QAction* action : window.findChildren<QAction*>()) {
+            open = action->text().remove(u'&') == "Worktrees…" ? action : open;
+        }
+        QVERIFY(open != nullptr);
+        // 倉庫找到之前按了沒有作用 / It does nothing until the repository has been found.
+        je::GitWorktreesDialog* overview = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((open->trigger(), overview = window.findChild<je::GitWorktreesDialog*>()) != nullptr, kTimeoutMs);
+        QPushButton* add = nullptr;
+        for (QPushButton* button : overview->findChildren<QPushButton*>()) {
+            add = button->text() == "New Worktree…" ? button : add;
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(add->isEnabled(), kTimeoutMs);
+        const QString prompt = "Fix \"the total\" & %PATH%\n--then test";
+        bool filled = false;
+        QTimer fill;
+        connect(&fill, &QTimer::timeout, this, [&] {
+            auto* dialog = overview->findChild<QDialog*>("newWorktreeDialog");
+            if (dialog == nullptr || filled) {
+                return;
+            }
+            filled = true;
+            dialog->findChild<QComboBox*>("worktreeBranch")->setCurrentText("feature");
+            dialog->findChild<QLineEdit*>("worktreePath")->setText(folder);
+            dialog->findChild<QPlainTextEdit*>("worktreeSetup")->setPlainText(QStringLiteral("\"%1\" setup.py").arg(python));
+            auto* agent = dialog->findChild<QComboBox*>("agentChoice");
+            agent->setCurrentIndex(agent->findData("other"));
+            dialog->findChild<QLineEdit*>("agentCommand")->setText(QStringLiteral("\"%1\" agent.py").arg(QDir::cleanPath(python)));
+            dialog->findChild<QPlainTextEdit*>("agentPrompt")->setPlainText(prompt);
+            dialog->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        fill.start(50);
+        add->click();
+        QTRY_VERIFY_WITH_TIMEOUT(filled, kTimeoutMs);
+        fill.stop();
+        QFile started(folder + "/started.json");
+        QTRY_VERIFY_WITH_TIMEOUT(started.exists() && started.size() > 0, kTimeoutMs);
+        QTest::qWait(100);
+        QVERIFY(started.open(QIODevice::ReadOnly));
+        const QJsonArray values = QJsonDocument::fromJson(started.readAll()).array();
+        QCOMPARE(values.at(0).toArray(), QJsonArray({"--", prompt}));
+        QCOMPARE(values.at(1).toBool(), true);
+        QCOMPARE(QFileInfo(values.at(2).toString()).canonicalFilePath(), QFileInfo(folder).canonicalFilePath());
+        QVERIFY(!values.at(3).toString().isEmpty());
+        je::MainWindow* second = nullptr;
+        for (QWidget* widget : QApplication::topLevelWidgets()) {
+            auto* candidate = qobject_cast<je::MainWindow*>(widget);
+            second = candidate != nullptr && candidate != &window ? candidate : second;
+        }
+        QVERIFY(second != nullptr);
+        QVERIFY(second->findChild<je::TerminalPanel*>()->terminalNamed(values.at(3).toString()) != nullptr);
+        // 準備指令下次會先填好，只存在這台電腦 / The setup is filled in the next time, and is kept on this computer only.
+        QVERIFY(!je::openSettings()->value(je::projectKey(QDir::cleanPath(repo.dir.path()), "worktreeSetup")).toString().isEmpty());
+        // 視窗關閉時終端機還在執行：代理跟著結束 / The window closes while its terminal still runs, and the agent ends with it.
+        const QString agentsFolder = window.findChild<je::AgentMonitor*>()->folder();
+        const auto known = [&agentsFolder, terminal = values.at(3).toString()] {
+            const QList<je::AgentSession> all = je::readAgentSessions(agentsFolder);
+            return std::any_of(all.cbegin(), all.cend(), [&terminal](const je::AgentSession& each) { return each.terminal == terminal; });
+        };
+        QVERIFY(je::saveTerminalAgent(agentsFolder, {{}, "Agent", folder, values.at(3).toString(), Phase::Working, {}, QDateTime::currentDateTimeUtc()}));
+        QVERIFY(known());
+        delete second;
+        QTRY_VERIFY(!known());
     }
 };
 

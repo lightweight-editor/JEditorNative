@@ -151,7 +151,8 @@ You get a notification when an agent has waited for you for five seconds, and wh
 When the editor is in the background, it is a system notification. Change this in **Settings › System Settings**.
 
 In the editor's own terminal this works by itself with agents that show their state in the terminal's title or send notifications.
-For exact results, and for agents in other terminals, let the agent report its state:
+Claude Code that you [start from the worktree list](git.md#start-an-agent-in-a-worktree) reports exactly. For exact results everywhere
+else, let the agent report its state:
 
 1. Choose **Tools › MCP Server › Copy Status Hooks**, then **Claude Code** or **Codex**.
 2. Add the copied text to `~/.claude/settings.json` or `~/.codex/hooks.json`. If the file has a `hooks` section already, add the

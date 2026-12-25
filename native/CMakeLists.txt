@@ -29,6 +29,7 @@ add_library(jeditor_core STATIC
     core/Review.cpp
     core/ReviewHints.cpp
     core/AgentSessions.cpp
+    core/AgentLaunch.cpp
     core/WorktreeOverview.cpp
     core/ReviewComments.cpp
     core/TextSearch.cpp
@@ -314,6 +315,7 @@ add_library(jeditor_ui STATIC
     ui/MainWindowReview.cpp
     ui/MainWindowAgents.cpp
     ui/AgentMonitor.cpp
+    ui/AgentLaunchForm.cpp
     ui/ChangeTreeModel.cpp
     ui/CommitLists.cpp
     ui/CommitPanel.cpp

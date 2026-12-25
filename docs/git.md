@@ -95,6 +95,22 @@ The list is also the overview when several agents work side by side. While it is
 **Review**, `Enter` or a double-click opens the review of that worktree, in its own window or in the one that has it open already.
 Tests that an agent runs in a terminal are not listed. Those it runs through the [MCP server](collaboration-ai.md#mcp-server) are.
 
+### Start an agent in a worktree
+
+When you create a worktree, you can put an agent to work in it right away:
+
+1. In **Run first**, enter what a fresh copy of the project needs, for example `uv sync`, one command per line. It is remembered for
+   this repository, on this computer only.
+2. Choose the **Agent**: Claude Code, Codex, Gemini CLI or another command. You can add options to the **Command**, such as
+   `claude --model opus`.
+3. Describe the **Task**. You can leave it empty and type it in the terminal later.
+
+The worktree opens in its own window. The commands run in its terminal one after another, then the agent starts. If one fails, the agent
+waits until you choose **Continue Anyway**. For a worktree that exists, select it and press **Start Agent…**.
+
+The agent asks for permission as you have set it up; the editor adds nothing that skips its questions. Claude Code started this way
+[reports its state](collaboration-ai.md#see-what-each-agent-is-doing) without any setup.
+
 **Remove…** deletes the folder and keeps the branch. It asks again when the folder has changes that are not committed.
 
 ## Submodules

@@ -173,6 +173,27 @@ void MainWindow::requestOpenProject(const QString& root) {
     openProjectWindow(root);
 }
 
+MainWindow* MainWindow::findProjectWindow(const QString& root) {
+    for (QWidget* widget : QApplication::topLevelWidgets()) {
+        if (auto* window = qobject_cast<MainWindow*>(widget); window != nullptr && pathKey(window->projectRoot_) == pathKey(root)) {
+            return window;
+        }
+    }
+    return nullptr;
+}
+
+MainWindow* MainWindow::projectWindow(const QString& root) {
+    MainWindow* window = findProjectWindow(root);
+    if (window == nullptr) {
+        return openProjectWindow(root);
+    }
+    window->setWindowState(window->windowState() & ~Qt::WindowMinimized);
+    window->show();
+    window->raise();
+    window->activateWindow();
+    return window;
+}
+
 MainWindow* MainWindow::openProjectWindow(const QString& root) {
     // 同一個行程開新視窗：Qt 與共用的資料只載入一次，比另開一個程式省記憶體
     // A new window in the same process: Qt and shared data load once, cheaper than a second program.

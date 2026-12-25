@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/AgentLaunch.h"
 #include "core/GitWorktrees.h"
 #include "core/WorktreeOverview.h"
 
@@ -42,6 +43,8 @@ public:
         QString checkpointsFolder;
         /// 沒有時不顯示代理 / Agents are left out without it.
         AgentMonitor* agents = nullptr;
+        /// 在這個資料夾自己的視窗執行準備指令並啟動代理 / Run the setup and start the agent in this folder's own window.
+        std::function<void(const QString& folder, const AgentRequest& request)> launch;
     };
 
     GitWorktreesDialog(QWidget* parent, GitRepository* repository, Hooks hooks);
@@ -60,6 +63,7 @@ private:
     void addWorktree();
     void askNewWorktree(const QStringList& branches, const QStringList& starts);
     void openCurrent();
+    void startAgent();
     void removeCurrent();
     void confirmRemoval(const GitWorktree& worktree, bool changed);
 
@@ -73,6 +77,7 @@ private:
     bool reading_ = false;
     QTreeWidget* list_;
     QPushButton* review_;
+    QPushButton* start_;
     QPushButton* add_;
     QPushButton* openButton_;
     QPushButton* remove_;

@@ -152,11 +152,9 @@ void MainWindow::resolveReviewComment(const QJsonObject& arguments, std::functio
 
 void MainWindow::reviewProject(const QString& folder) {
     const LaunchRequest request{QDir::cleanPath(folder), 0, true};
-    for (QWidget* widget : QApplication::topLevelWidgets()) {
-        if (auto* window = qobject_cast<MainWindow*>(widget); window != nullptr && pathKey(window->projectRoot_) == pathKey(request.path)) {
-            window->answer(request);
-            return;
-        }
+    if (MainWindow* window = findProjectWindow(request.path)) {
+        window->answer(request);
+        return;
     }
     // 可能開在另一個行程；等它回應時不能卡住畫面 / It may be open in another process, and waiting for that must not block the window.
     auto* watcher = new QFutureWatcher<bool>(this);

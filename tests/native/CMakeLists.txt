@@ -413,6 +413,7 @@ jeditor_add_test(test_view_modes jeditor_ui)
 
 # Notifications：合併、群組的顯示方式、未讀數與泡泡的上限 / Notifications: coalescing, group displays, unread counts and the balloon limit.
 jeditor_add_test(test_notifications jeditor_ui)
+jeditor_add_test(test_agent_launch jeditor_core)
 jeditor_add_test(test_agents jeditor_ui)
 target_compile_definitions(test_agents PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
 add_dependencies(test_agents JEditorMcp)
