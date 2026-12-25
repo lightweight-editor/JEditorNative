@@ -40,6 +40,7 @@ AgentWatch::AgentWatch(AgentMonitor* monitor, Terminals terminals, QWidget* wind
 
 void AgentWatch::setProject(const QString& root) {
     project_ = root;
+    resting_.clear();
     if (watched_) {
         scan();
     }
@@ -73,6 +74,7 @@ void AgentWatch::scan() {
         scanning_ = false;
         looked_ = true;
         agents_ = watcher->result();
+        dropWoken();
         emit scanned();
         if (std::exchange(again_, false)) {
             scan();
@@ -95,6 +97,43 @@ QList<ListedAgent> AgentWatch::agentsHere() const {
     QList<ListedAgent> here = agents_;
     here.removeIf([this](const ListedAgent& agent) { return agent.conversation.isEmpty() || !isHere(agent.session); });
     return here;
+}
+
+namespace {
+
+bool isSame(const PastConversation& a, const PastConversation& b) {
+    return a.agent == b.agent && a.conversation == b.conversation;
+}
+
+}  // namespace
+
+void AgentWatch::setResting(const QList<PastConversation>& conversations) {
+    resting_ = conversations;
+    emit restingChanged();
+}
+
+void AgentWatch::addResting(const PastConversation& conversation, qint64 process) {
+    resting_.removeIf([&conversation](const PastConversation& each) { return isSame(each, conversation); });
+    resting_.prepend(conversation);
+    restedProcesses_.insert(conversation.conversation, process);
+    emit restingChanged();
+}
+
+void AgentWatch::dropWoken() {
+    const auto isAwake = [this](const PastConversation& each) {
+        return std::any_of(agents_.cbegin(), agents_.cend(), [&](const ListedAgent& agent) {
+            return agent.session.agent == each.agent && agent.conversation == each.conversation && agent.pid != restedProcesses_.value(each.conversation);
+        });
+    };
+    if (resting_.removeIf(isAwake) > 0) {
+        emit restingChanged();
+    }
+}
+
+void AgentWatch::removeResting(const PastConversation& conversation) {
+    if (resting_.removeIf([&conversation](const PastConversation& each) { return isSame(each, conversation); }) > 0) {
+        emit restingChanged();
+    }
 }
 
 }  // namespace je

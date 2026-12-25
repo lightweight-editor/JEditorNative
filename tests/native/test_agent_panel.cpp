@@ -4,6 +4,7 @@
 #include "core/AgentSessions.h"
 #include "core/AgentLimitWatch.h"
 #include "core/AgentUsage.h"
+#include "core/ProcessList.h"
 #include "core/Settings.h"
 #include "ui/AgentLimitsView.h"
 #include "ui/AgentMonitor.h"
@@ -235,8 +236,10 @@ private slots:
         QVERIFY(w.panel != nullptr && w.panel->isVisible());
         auto* list = w.find<QListWidget>("agentList");
         QTRY_VERIFY_WITH_TIMEOUT(w.text(other.path()).startsWith("Claude Code is working"), kTimeoutMs);
-        QTRY_VERIFY_WITH_TIMEOUT(w.text(other.path()).endsWith(" · $20.00 · Fix the total"), kTimeoutMs);
-        QVERIFY(w.find<QLabel>("agentTotal")->text().endsWith("together 1.0 M tokens, about $20.00"));
+        static const QRegularExpression costMemoryTitle(QStringLiteral(" · \\$20\\.00 · [\\d.,]+ [MG]iB · Fix the total$"));
+        QTRY_VERIFY_WITH_TIMEOUT(costMemoryTitle.match(w.text(other.path())).hasMatch(), kTimeoutMs);
+        static const QRegularExpression together(QStringLiteral("together 1\\.0 M tokens, about \\$20\\.00, [\\d.,]+ [MG]iB of memory$"));
+        QVERIFY(together.match(w.find<QLabel>("agentTotal")->text()).hasMatch());
         list->setCurrentItem(w.row(other.path()));
         // 本機今天的總數包含沒有在執行的 / Today's total of this computer includes what no longer runs.
         QTRY_COMPARE_WITH_TIMEOUT(w.find<QLabel>("usageTotal")->text(), QString("1.5 M tokens, about $30.00"), kTimeoutMs);
@@ -322,6 +325,104 @@ private slots:
         QVERIFY(QFile::remove(config + "/sessions/1.json"));
         w.look();
         QTRY_VERIFY_WITH_TIMEOUT(go->isEnabled(), kTimeoutMs);
+    }
+
+    void aFinishedAgentRestsAndGoesOn() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        const FakeProgram claude("claude");
+        const QString config = qEnvironmentVariable("CLAUDE_CONFIG_DIR");
+        Window w;
+        // 終端機裡的殼層啟動了代理，也可能另外啟動了伺服器 / A shell in the terminal starts the agent, and maybe a server besides.
+        write(w.root + "/shell.py", "import subprocess, sys\n"
+                                    "others = [subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)', name]) for name in sys.argv[1:]]\n"
+                                    "subprocess.run([sys.executable, '-c', \"import os, time; open('pid', 'w').write(str(os.getpid())); time.sleep(600)\"])\n");
+        write(config + "/projects/p/s1.jsonl",
+              QStringLiteral(R"j({"type":"user","cwd":"%1","entrypoint":"cli","message":{"role":"user","content":"Fix it"}})j").arg(w.root).toUtf8() + '\n');
+        auto* terminals = w.window.findChild<je::TerminalPanel*>();
+        for (QWidget* parent = terminals; parent != nullptr; parent = parent->parentWidget()) {
+            parent->show();
+        }
+        const auto status = [&](const QString& state) {
+            write(config + "/sessions/1.json", claudeSession(read(w.root + "/pid").toLongLong(), "s1", w.root, state));
+            w.look();
+        };
+        // 面板第一次顯示時自己開了一個殼層，所以用名稱認 / The panel opened a shell of its own when it was first shown, so the name tells them apart.
+        QString terminal;
+        const auto start = [&](const QStringList& others) {
+            QFile::remove(w.root + "/pid");
+            terminal = terminals->openCommand(QStringList{python, w.root + "/shell.py"} + others, w.root, QProcessEnvironment::systemEnvironment(), "Agent")->name();
+            QTRY_VERIFY_WITH_TIMEOUT(!read(w.root + "/pid").isEmpty(), kTimeoutMs);
+        };
+        const QString key = je::projectGroup(w.root) + "/restingAgents";
+        auto* rest = w.find<QToolButton>("agentRest");
+        start({"the-server"});
+        status("busy");
+        QTRY_VERIFY_WITH_TIMEOUT(w.row(w.root) != nullptr, kTimeoutMs);
+        w.find<QListWidget>("agentList")->setCurrentItem(w.row(w.root));
+        QVERIFY(w.text(w.root).contains(" MiB"));
+        QVERIFY(!rest->isEnabled());
+        QVERIFY(rest->toolTip().endsWith("It is not done yet."));
+        status("idle");
+        QTRY_VERIFY_WITH_TIMEOUT(rest->isEnabled(), kTimeoutMs);
+        rest->click();
+        // 伺服器會跟著結束，所以不動它 / The server would end with it, so it is left alone.
+        const auto warning = [&w] {
+            const auto& entries = je::NotificationCenter::of(&w.window)->log().entries();
+            return std::any_of(entries.cbegin(), entries.cend(), [](const auto& entry) { return entry.title.startsWith("Claude Code cannot rest") && entry.content.endsWith("the-server"); });
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(warning(), kTimeoutMs);
+        QVERIFY(terminals->terminalNamed(terminal) != nullptr);
+        terminals->closeTerminalNamed(terminal);
+        QTRY_VERIFY_WITH_TIMEOUT(!je::processUse(read(w.root + "/pid").toLongLong()).started.isValid(), kTimeoutMs);
+        w.look();
+        QTRY_VERIFY_WITH_TIMEOUT(w.row(w.root) == nullptr, kTimeoutMs);
+        start({});
+        const qint64 agent = read(w.root + "/pid").toLongLong();
+        status("idle");
+        QTRY_VERIFY_WITH_TIMEOUT(w.row(w.root) != nullptr, kTimeoutMs);
+        w.find<QListWidget>("agentList")->setCurrentItem(w.row(w.root));
+        QTRY_VERIFY_WITH_TIMEOUT(rest->isEnabled(), kTimeoutMs);
+        rest->click();
+        QTRY_VERIFY_WITH_TIMEOUT(w.text(w.root).startsWith("Claude Code is resting\n"), kTimeoutMs);
+        QVERIFY(w.text(w.root).endsWith("Fix it"));
+        QCOMPARE(w.find<QListWidget>("agentList")->findItems(QFileInfo(w.root).fileName(), Qt::MatchContains).size(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!je::processUse(agent).started.isValid(), kTimeoutMs);
+        QVERIFY(terminals->terminalNamed(terminal) == nullptr);
+        QVERIFY(!rest->isEnabled());
+        QCOMPARE(QJsonDocument::fromJson(je::openSettings()->value(key).toByteArray()).toJson(QJsonDocument::Compact), QByteArray(R"([{"agent":"Claude Code","conversation":"s1"}])"));
+        auto* go = w.find<QToolButton>("agentShow");
+        QCOMPARE(go->toolTip(), QString("Continue Here"));
+        go->click();
+        QTRY_VERIFY_WITH_TIMEOUT(read(w.root + "/agent-started.txt").startsWith("--resume\ns1\n"), kTimeoutMs);
+        // 又執行起來就不再是休息中 / Once it runs again it no longer rests.
+        QVERIFY(terminals->currentTerminal()->processId() > 0);
+        write(config + "/sessions/1.json", claudeSession(terminals->currentTerminal()->processId(), "s1", w.root, "idle"));
+        w.look();
+        QTRY_VERIFY_WITH_TIMEOUT(w.text(w.root).startsWith("Claude Code is done"), kTimeoutMs);
+        QVERIFY(!je::openSettings()->contains(key));
+    }
+
+    void restingAgentsAreRemembered() {
+        const QString config = qEnvironmentVariable("CLAUDE_CONFIG_DIR");
+        Window w;
+        write(config + "/projects/p/s1.jsonl",
+              QStringLiteral(R"j({"type":"user","cwd":"%1","entrypoint":"cli","message":{"role":"user","content":"Fix it"}})j").arg(w.root).toUtf8() + '\n');
+        const QString key = je::projectGroup(w.root) + "/restingAgents";
+        je::openSettings()->setValue(key, R"([{"agent":"Claude Code","conversation":"s1"},{"agent":"Claude Code","conversation":"deleted"}])");
+        QTemporaryDir other;
+        w.window.startWith(other.path());
+        QVERIFY(w.row(w.root) == nullptr);
+        w.window.startWith(w.root);
+        QTRY_VERIFY_WITH_TIMEOUT(w.text(w.root).startsWith("Claude Code is resting\n"), kTimeoutMs);
+        w.find<QListWidget>("agentList")->setCurrentItem(w.row(w.root));
+        auto* forget = w.find<QAction>("agentForget");
+        QVERIFY(forget->isEnabled());
+        forget->trigger();
+        QVERIFY(w.row(w.root) == nullptr);
+        QVERIFY(!je::openSettings()->contains(key));
     }
 
     void interruptedAgentsAreOfferedAgain() {

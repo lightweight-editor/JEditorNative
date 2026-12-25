@@ -319,6 +319,12 @@ the answer in `<config>/antigravity-limits.json` for the other windows. Each win
 files that did not change. `ui/AgentLimitsView` (Agents window) and `AgentLimitStrip` (status bar) only show it. To add an agent: a function that
 returns `AgentLimit`s, called in `AgentLimitReader::read`.
 
+**Resting agents.** `core/AgentLoad` adds up the private memory of an agent and everything it started, at every scan. "Let It Rest"
+(`MainWindow::restAgent`) asks a worker first for the programs that would end with the terminal (`programsBesideAgent`: whatever began more than
+5 s after the agent, and everything else in that terminal) and for the conversation. It closes the terminal only when there are no such programs
+and the conversation can be continued. `AgentWatch` holds the resting ones; only the agent's name and the conversation's id are in the settings
+(`restingAgents`), and a resting conversation that runs again leaves the list by itself.
+
 **Finding running agents.** `core/RunningAgents` looks on a worker when `ui/AgentWatch` asks. Claude Code registers
 each session in `<CLAUDE_CONFIG_DIR>/sessions/<pid>.json` (state, folder, name); its helpers have the same program name, so the process list
 would not do. Others are recognized in the process list by program or, under node and Python, by script. Listing processes costs about 20 ms, so

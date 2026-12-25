@@ -176,7 +176,8 @@ The **Agents** window on the right is open when you first open a project. The **
 which you prefer. A dot on the icon says that an agent of this project needs you, is working or is done.
 
 **Running** lists every agent that runs on this computer, in the editor or in any other terminal, with this project's first. There is
-nothing to set up. Each line has the project, the state and what the conversation has cost so far, and the line above adds them up.
+nothing to set up. Each line has the project, the state, what the conversation has cost so far and how much memory the agent uses, and the line
+above adds them up.
 Once an agent has stopped, its line also shows what it said last. Its tick turns grey when you have looked at it.
 
 | Agent | State | Cost |
@@ -199,6 +200,7 @@ What an agent shows depends on what it records on this computer. The last group 
 | Stop what it is doing | **Interrupt**, the same as `Esc` in its terminal |
 | Answer it, or read along | **Go to Its Terminal**, or double-click the agent |
 | Look at its changes | **Review Changes** |
+| Free the memory of one that is done | **Let It Rest** ([more](#let-a-finished-agent-rest)) |
 
 Only agents in this window's terminals can be controlled; the others can be watched and reviewed. While an agent waits for your approval, answer
 it in its terminal: text from here could pass for the answer.
@@ -235,6 +237,17 @@ it there first.
 - **Works with** Claude Code, Codex, Gemini CLI, Antigravity CLI, Copilot CLI, OpenCode, Kilo CLI, Qwen Code, Kimi CLI, Pi, Droid, Goose and Crush.
 - **When you close a project while agents still run**, the editor offers to continue their conversations the next time you open it.
 - One-off runs such as `claude -p` or `codex exec`, and conversations of sub-agents, are left out.
+
+#### Let a finished agent rest
+
+An agent keeps hundreds of megabytes while it waits for its next task. When one is done, select it and press **Let It Rest**. The editor ends it,
+closes its terminal and keeps it in the list. To go on, press `Enter` on it: the agent starts again with the same conversation. Resting agents
+stay in the list when you close the project. `Delete` takes one off the list, and its conversation remains on the **Conversations** page.
+
+- **What you typed but did not send**, and the terminal's earlier output, are lost.
+- **An agent cannot rest while programs that it started still run**, such as a development server, or while something else runs in its terminal,
+  because they would end with it. The editor names them. Helpers that began together with the agent, such as MCP servers, do not count.
+- **Works with** agents in this window's terminals whose state is known and whose conversations can be continued.
 
 #### See what is left of your plans
 

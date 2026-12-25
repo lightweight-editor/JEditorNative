@@ -151,11 +151,14 @@ void join(ListedAgent& row, const RunningAgent& agent) {
     row.conversation = agent.conversation;
     row.title = agent.title;
     row.answer = agent.answer;
+    row.pid = agent.pid;
+    row.memory = agent.memory;
 }
 
 ListedAgent rowFor(const RunningAgent& agent) {
     const QString id = agent.conversation.isEmpty() ? QStringLiteral("process:%1").arg(agent.pid) : agent.conversation;
-    return {{id, agent.agent, agent.folder, {}, agent.phase.value_or(Phase::Working), agent.message, agent.since}, agent.phase.has_value(), agent.conversation, agent.title, agent.answer};
+    return {{id, agent.agent, agent.folder, {}, agent.phase.value_or(Phase::Working), agent.message, agent.since}, agent.phase.has_value(), agent.conversation, agent.title, agent.answer,
+            agent.pid, agent.memory};
 }
 
 bool runsAgent(const AgentProcess& agent, const QString& program, const QString& script) {
@@ -213,6 +216,7 @@ void AgentScanner::listProcesses() {
     for (const ProcessInfo& process : processes) {
         parents_.insert(process.pid, process.parent);
     }
+    children_ = childrenOf(processes);
     others_ = otherAgents(processes);
     listed_.start();
 }
@@ -229,6 +233,9 @@ AgentScan AgentScanner::scan() {
     QList<RunningAgent> others = others_;
     matchLogs(others);
     scan.agents.append(others);
+    for (RunningAgent& agent : scan.agents) {
+        agent.memory = memoryWith(agent.pid, children_);
+    }
     return scan;
 }
 

@@ -40,6 +40,7 @@ class QPlainTextEdit;
 class QTabWidget;
 class QToolBar;
 
+class QJsonArray;
 class QSettings;
 
 namespace je {
@@ -54,6 +55,7 @@ class AgentLimitStrip;
 class AgentLimitWatch;
 class AgentMonitor;
 class AgentWatch;
+struct ListedAgent;
 struct PastConversation;
 class AgentPanel;
 struct AgentSession;
@@ -558,6 +560,12 @@ private:
     /// 關閉專案時還在執行的代理，下次打開時問要不要接回 / The agents that still run when the project closes, offered again when it opens.
     void saveInterruptedAgents(QSettings& settings) const;
     void offerInterruptedAgents();
+    /// 結束做完的代理，記得它的對話；它啟動的程式還在執行就不結束 / Ends an agent that is done and remembers its conversation, unless programs that it
+    /// started still run.
+    void restAgent(const ListedAgent& agent);
+    void saveRestingAgents() const;
+    /// 找到這些對話，再在這裡交給 found / Finds these conversations and passes them to found, here.
+    void findConversations(const QJsonArray& wanted, std::function<void(const QList<PastConversation>&)> found);
     void updateTerminalContext();
     /// 啟用這個資料夾自己的虛擬環境 / With the folder's own virtual environment activated.
     static QProcessEnvironment environmentFor(const QString& folder);

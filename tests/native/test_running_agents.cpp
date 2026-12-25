@@ -307,6 +307,49 @@ private slots:
         }
     }
 
+    void programsThatWouldEndWithAnAgentAreFound() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        const qint64 self = QCoreApplication::applicationPid();
+        QVERIFY(je::processUse(self).memory > 0);
+        QVERIFY(!je::processUse(0x7ffffff0).started.isValid());
+        const QTemporaryDir dir;
+        // 一開始就帶起一個輔助程式，過了一陣子才啟動伺服器；它結束時兩個都會跟著結束
+        // It brings up a helper at once and starts a server only after a while. Both end when it does.
+        write(dir.filePath("agent.py"), "import os, subprocess, sys, time\n"
+                                        "def start(name):\n"
+                                        "    return subprocess.Popen([sys.executable, '-c', 'import sys; sys.stdin.read()', name], stdin=subprocess.PIPE)\n"
+                                        "helper = start('the-helper')\n"
+                                        "time.sleep(7)\n"
+                                        "server = start('the-server')\n"
+                                        "open('pid', 'w').write(str(os.getpid()))\n"
+                                        "sys.stdin.read()\n");
+        QProcess agent;
+        agent.setWorkingDirectory(dir.path());
+        agent.start(python, {dir.filePath("agent.py")});
+        QProcess other;
+        other.start(python, {"-c", "import sys; sys.stdin.read()", "the-other"});
+        QVERIFY(agent.waitForStarted(kProcessMs) && other.waitForStarted(kProcessMs));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(dir.filePath("pid")).size() > 0, kProcessMs);
+        QFile file(dir.filePath("pid"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const qint64 pid = file.readAll().toLongLong();
+        QTRY_COMPARE_WITH_TIMEOUT(je::programsBesideAgent(pid, pid).size(), 1, kProcessMs);
+        QVERIFY(je::programsBesideAgent(pid, pid).first().endsWith("the-server"));
+        // 同一個終端機裡別的程式也會跟著結束 / Another program in the same terminal would end as well.
+        const QStringList both = je::programsBesideAgent(pid, self);
+        QCOMPARE(both.size(), 2);
+        QVERIFY(both.last().endsWith("the-other"));
+        const je::ProcessChildren children = je::childrenOf(je::allProcesses());
+        QVERIFY(je::memoryWith(pid, children) > je::processUse(pid).memory);
+        for (QProcess* process : {&agent, &other}) {
+            process->closeWriteChannel();
+            QVERIFY(process->waitForFinished(kProcessMs));
+        }
+    }
+
     void oneRowForEachAgent() {
         const QDateTime then = QDateTime::currentDateTimeUtc().addSecs(-100);
         const je::AgentSession hooked{"s1", "Claude Code", "C:/work/shop", "", Phase::Waiting, "Bash", then};

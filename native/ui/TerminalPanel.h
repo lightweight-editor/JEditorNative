@@ -77,6 +77,8 @@ public:
     TerminalWidget* currentTerminal() const;
     const QProcessEnvironment& environment() const { return environment_; }
     TerminalWidget* terminalNamed(const QString& name) const;
+    /// 關掉分頁，裡面的程式也會結束 / Closes the tab, which ends the program in it.
+    void closeTerminalNamed(const QString& name);
     /// 還在執行的終端機的代號 / The names of the terminals that still run.
     QStringList openTerminals() const;
     /// 每個終端機裡的程式編號與終端機的名稱 / The number of the program in each terminal, and the terminal's name.

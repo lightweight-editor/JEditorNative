@@ -127,6 +127,7 @@ add_library(jeditor_core STATIC
     core/ConsoleProcess.cpp
     core/ProcessTree.cpp
     core/ProcessList.cpp
+    core/AgentLoad.cpp
     core/TestRunnerScript.cpp
     core/Notebook.cpp
     core/NotebookKernel.cpp

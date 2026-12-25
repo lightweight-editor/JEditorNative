@@ -402,6 +402,12 @@ TerminalWidget* TerminalPanel::terminalNamed(const QString& name) const {
     return nullptr;
 }
 
+void TerminalPanel::closeTerminalNamed(const QString& name) {
+    if (const TerminalWidget* terminal = terminalNamed(name)) {
+        closeTerminal(pageIndex(terminal));
+    }
+}
+
 void TerminalPanel::showAgents(const QList<AgentSession>& agents) {
     for (int index = 0; index < tabs_->count(); ++index) {
         const TerminalWidget* terminal = terminalIn(tabs_->widget(index));

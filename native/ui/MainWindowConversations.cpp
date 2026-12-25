@@ -5,6 +5,7 @@
 
 #include "core/AgentConversations.h"
 #include "core/AgentLaunch.h"
+#include "core/AgentLoad.h"
 #include "core/Settings.h"
 #include "core/WorkerPools.h"
 #include "ui/AgentWatch.h"
@@ -22,6 +23,7 @@
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <utility>
 
 namespace je {
 
@@ -30,9 +32,38 @@ namespace {
 constexpr int kStatusMs = 8000;
 constexpr char kNotificationGroup[] = "Agents";
 constexpr char kInterruptedKey[] = "interruptedAgents";
+constexpr char kRestingKey[] = "restingAgents";
 
-QString interruptedKey(const QString& root) {
-    return projectGroup(root) + u'/' + QLatin1StringView(kInterruptedKey);
+QString agentsKey(const QString& root, const char* key) {
+    return projectGroup(root) + u'/' + QLatin1StringView(key);
+}
+
+QString idOf(const QString& agent, const QString& conversation) {
+    return agent + u'/' + conversation;
+}
+
+void saveAgents(QSettings& settings, const QString& key, const QJsonArray& agents) {
+    if (agents.isEmpty()) {
+        settings.remove(key);
+    } else {
+        settings.setValue(key, QJsonDocument(agents).toJson(QJsonDocument::Compact));
+    }
+}
+
+QJsonArray savedAgents(const QSettings& settings, const QString& key) {
+    return QJsonDocument::fromJson(settings.value(key).toByteArray()).array();
+}
+
+QThreadPool* conversationPool() {
+    static QThreadPool* pool = createWorkerPool(1);
+    return pool;
+}
+
+QList<PastConversation> resumable(const QSet<QString>& wanted) {
+    const std::atomic_bool cancelled = false;
+    QList<PastConversation> all = ConversationReader(UsageFolders::ofThisComputer()).read({}, cancelled);
+    all.removeIf([&wanted](const PastConversation& each) { return !wanted.contains(idOf(each.agent, each.conversation)) || resumeCommand(each.agent, each.resumeId).isEmpty(); });
+    return all;
 }
 
 }  // namespace
@@ -44,37 +75,53 @@ void MainWindow::saveInterruptedAgents(QSettings& settings) const {
         // 標題可能透露內容，所以不寫下來，下次再查 / The title may tell what it is about, so it is not written down but looked up next time.
         interrupted.append(QJsonObject{{"agent", agent.session.agent}, {"conversation", agent.conversation}});
     }
-    if (interrupted.isEmpty()) {
-        settings.remove(interruptedKey(projectRoot_));
-    } else {
-        settings.setValue(interruptedKey(projectRoot_), QJsonDocument(interrupted).toJson(QJsonDocument::Compact));
+    saveAgents(settings, agentsKey(projectRoot_, kInterruptedKey), interrupted);
+}
+
+void MainWindow::findConversations(const QJsonArray& wanted, std::function<void(const QList<PastConversation>&)> found) {
+    QSet<QString> ids;
+    for (const QJsonValue& each : wanted) {
+        ids.insert(idOf(each["agent"].toString(), each["conversation"].toString()));
     }
+    if (ids.isEmpty()) {
+        found({});
+        return;
+    }
+    auto* watcher = new QFutureWatcher<QList<PastConversation>>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, found = std::move(found), root = projectRoot_] {
+        watcher->deleteLater();
+        if (root == projectRoot_) {
+            found(watcher->result());
+        }
+    });
+    watcher->setFuture(QtConcurrent::run(conversationPool(), [ids] { return resumable(ids); }));
 }
 
 void MainWindow::offerInterruptedAgents() {
     const std::unique_ptr<QSettings> settings = openSettings();
-    const QJsonArray interrupted = QJsonDocument::fromJson(settings->value(interruptedKey(projectRoot_)).toByteArray()).array();
-    if (interrupted.isEmpty()) {
-        return;
-    }
+    findConversations(savedAgents(*settings, agentsKey(projectRoot_, kRestingKey)), [this](const QList<PastConversation>& found) {
+        QList<PastConversation> resting = found;
+        // 找的時候又休息了的也留著 / Those that went to rest while this was looking stay as well.
+        for (const PastConversation& each : agentWatch_->resting()) {
+            resting.prepend(each);
+        }
+        if (!resting.isEmpty()) {
+            agentWatch_->setResting(resting);
+        }
+    });
+    const QString key = agentsKey(projectRoot_, kInterruptedKey);
+    const QJsonArray interrupted = savedAgents(*settings, key);
     // 只問一次；之後在「對話」清單裡仍然找得到 / Asked only once. They can still be found in the list of conversations.
-    settings->remove(interruptedKey(projectRoot_));
-    QSet<QString> wanted;
-    for (const QJsonValue& each : interrupted) {
-        wanted.insert(each["agent"].toString() + u'/' + each["conversation"].toString());
-    }
-    auto* watcher = new QFutureWatcher<QList<PastConversation>>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, root = projectRoot_] {
-        watcher->deleteLater();
-        const QList<PastConversation> found = watcher->result();
-        if (root != projectRoot_ || found.isEmpty()) {
+    settings->remove(key);
+    findConversations(interrupted, [this](const QList<PastConversation>& found) {
+        if (found.isEmpty()) {
             return;
         }
         QStringList names;
         for (const PastConversation& each : found) {
             names.append(each.title.isEmpty() ? each.agent : tr("%1: %2").arg(each.agent, each.title));
         }
-        const auto resumeAll = [this, found, root] {
+        const auto resumeAll = [this, found, root = projectRoot_] {
             for (const PastConversation& each : root == projectRoot_ ? found : QList<PastConversation>()) {
                 resumeConversation(each);
             }
@@ -85,23 +132,66 @@ void MainWindow::offerInterruptedAgents() {
                                         .actions = {{tr("Continue Their Conversations"), resumeAll}},
                                         .sticky = true});
     });
-    static QThreadPool* pool = createWorkerPool(1);
-    watcher->setFuture(QtConcurrent::run(pool, [wanted] {
-        const std::atomic_bool cancelled = false;
-        QList<PastConversation> all = ConversationReader(UsageFolders::ofThisComputer()).read({}, cancelled);
-        all.removeIf([&wanted](const PastConversation& each) {
-            return !wanted.contains(each.agent + u'/' + each.conversation) || resumeCommand(each.agent, each.resumeId).isEmpty();
-        });
-        return all;
+}
+
+void MainWindow::saveRestingAgents() const {
+    QJsonArray resting;
+    for (const PastConversation& each : agentWatch_->resting()) {
+        resting.append(QJsonObject{{"agent", each.agent}, {"conversation", each.conversation}});
+    }
+    saveAgents(*openSettings(), agentsKey(projectRoot_, kRestingKey), resting);
+}
+
+void MainWindow::restAgent(const ListedAgent& agent) {
+    struct Found {
+        QStringList programs;
+        QList<PastConversation> conversations;
+    };
+    const QString& name = agent.session.agent;
+    const qint64 terminal = terminal_->processes().key(agent.session.terminal, 0);
+    auto* watcher = new QFutureWatcher<Found>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, agent, name, root = projectRoot_] {
+        watcher->deleteLater();
+        const Found found = watcher->result();
+        // 查的時候可能又交代了事情 / It may have been told to do something in the meantime.
+        const QList<ListedAgent>& all = agentWatch_->agents();
+        const auto now = std::find_if(all.cbegin(), all.cend(), [&agent](const ListedAgent& each) { return each.pid == agent.pid; });
+        if (root != projectRoot_ || now == all.cend() || !agentWatch_->isHere(now->session)) {
+            return;
+        }
+        if (now->session.phase != AgentSession::Phase::Done) {
+            statusBar()->showMessage(tr("%1 is working again, so it was left running").arg(name), kStatusMs);
+            return;
+        }
+        if (!found.programs.isEmpty()) {
+            NotificationCenter::post(this, {.group = QLatin1StringView(kNotificationGroup),
+                                            .type = NotificationType::Warning,
+                                            .title = tr("%1 cannot rest, because these programs would end with it").arg(name),
+                                            .content = found.programs.join(u'\n')});
+            return;
+        }
+        if (found.conversations.isEmpty()) {
+            statusBar()->showMessage(tr("The conversation with %1 has no record to continue from, so it was left running").arg(name), kStatusMs);
+            return;
+        }
+        terminal_->closeTerminalNamed(agent.session.terminal);
+        agentWatch_->addResting(found.conversations.constFirst(), agent.pid);
+        agentWatch_->scan();
+        statusBar()->showMessage(tr("%1 is resting. Select it in the list of agents to continue.").arg(name), kStatusMs);
+    });
+    watcher->setFuture(QtConcurrent::run(conversationPool(), [pid = agent.pid, terminal, id = idOf(name, agent.conversation)] {
+        return Found{programsBesideAgent(pid, terminal), resumable({id})};
     }));
 }
 
 void MainWindow::resumeConversation(const PastConversation& conversation) {
     const QList<ListedAgent>& running = agentWatch_->agents();
-    const bool isRunning = std::any_of(running.cbegin(), running.cend(), [&conversation](const ListedAgent& agent) {
-        return agent.session.agent == conversation.agent && agent.conversation == conversation.conversation;
-    });
-    if (isRunning) {
+    const auto isThis = [&conversation](const QString& agent, const QString& id) { return agent == conversation.agent && id == conversation.conversation; };
+    // 剛結束的可能還沒掃描到；真的又在執行的不會留在休息中 / One that just ended may not have been noticed yet, and one that really runs again does not stay
+    // among those that rest.
+    const QList<PastConversation>& resting = agentWatch_->resting();
+    const bool rests = std::any_of(resting.cbegin(), resting.cend(), [&isThis](const PastConversation& each) { return isThis(each.agent, each.conversation); });
+    if (!rests && std::any_of(running.cbegin(), running.cend(), [&isThis](const ListedAgent& agent) { return isThis(agent.session.agent, agent.conversation); })) {
         statusBar()->showMessage(tr("This conversation with %1 is running already").arg(conversation.agent), kStatusMs);
         return;
     }

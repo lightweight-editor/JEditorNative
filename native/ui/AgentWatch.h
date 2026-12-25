@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/AgentConversations.h"
 #include "core/RunningAgents.h"
 
 #include <QHash>
@@ -45,11 +46,21 @@ public:
     /// 這個視窗裡還在執行、認得出對話的 / Those that still run in this window and whose conversation is known.
     QList<ListedAgent> agentsHere() const;
 
+    /// 這個專案裡休息中的：結束了，等著接回；又執行起來的會自己離開 / Those of this project that rest: they ended and wait to go on. One that runs again
+    /// leaves by itself.
+    const QList<PastConversation>& resting() const { return resting_; }
+    void setResting(const QList<PastConversation>& conversations);
+    /// process 是剛結束的那個，還沒掃描到它結束時不算又在執行 / process is the one that just ended, which does not count as running again before a scan notices.
+    void addResting(const PastConversation& conversation, qint64 process);
+    void removeResting(const PastConversation& conversation);
+
 signals:
     void scanned();
+    void restingChanged();
 
 private:
     bool hasAgentHere() const;
+    void dropWoken();
 
     AgentMonitor* monitor_;
     Terminals terminals_;
@@ -58,6 +69,8 @@ private:
     std::shared_ptr<AgentScanner> scanner_;
     QTimer* timer_;
     QList<ListedAgent> agents_;
+    QList<PastConversation> resting_;
+    QHash<QString, qint64> restedProcesses_;
     bool watched_ = false;
     bool scanning_ = false;
     bool again_ = false;

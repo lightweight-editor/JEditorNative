@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/AgentLoad.h"
 #include "core/AgentSessions.h"
 #include "core/AgentUsage.h"
 #include "core/ProcessList.h"
@@ -33,6 +34,8 @@ struct RunningAgent {
     QList<qint64> lineage;
     /// 停下來之前最後說的話的開頭 / The start of the last thing it said before it stopped.
     QString answer = {};
+    /// 它和它啟動的程式一共用掉的位元組；不知道是 0 / The bytes that it and the programs it started use together; 0 when unknown.
+    qint64 memory = 0;
 };
 
 /// 這個代理有沒有把用量記在這台電腦上 / Whether this agent records on this computer what it used.
@@ -96,6 +99,7 @@ private:
     QDateTime listedAt_;
     /// 每個程序的上層 / The parent of each process.
     QHash<qint64, qint64> parents_;
+    ProcessChildren children_;
     QList<RunningAgent> others_;
     /// 讀命令列比列出程序慢，而它不會變 / Reading a command line is slower than listing the processes, and it does not change.
     QHash<qint64, Seen> seen_;
@@ -117,6 +121,8 @@ struct ListedAgent {
     QString conversation;
     QString title;
     QString answer = {};
+    qint64 pid = 0;
+    qint64 memory = 0;
 
     bool operator==(const ListedAgent&) const = default;
 };

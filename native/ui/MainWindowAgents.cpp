@@ -61,6 +61,7 @@ constexpr char kEscape[] = "\x1b";
 void MainWindow::createAgentMonitor() {
     agents_ = new AgentMonitor(QDir(configDirectory()).filePath(QStringLiteral("agents")), fileWatcher_, this);
     agentWatch_ = new AgentWatch(agents_, [this] { return terminal_->processes(); }, this);
+    connect(agentWatch_, &AgentWatch::restingChanged, this, &MainWindow::saveRestingAgents);
     agentStatus_ = new QToolButton(this);
     agentStatus_->setObjectName(QStringLiteral("AgentStatus"));
     agentStatus_->setAutoRaise(true);
@@ -311,6 +312,7 @@ void MainWindow::connectAgentPanel(AgentPanel* panel) {
     connect(panel, &AgentPanel::claudeLimitsRequested, this, &MainWindow::copyClaudeStatusLine);
     connect(panel, &AgentPanel::showRequested, this, [this](const AgentSession& agent) { showAgentTerminal(agent.terminal); });
     connect(panel, &AgentPanel::reviewRequested, this, &MainWindow::reviewAgent);
+    connect(panel, &AgentPanel::restRequested, this, &MainWindow::restAgent);
     // Claude Code、Codex 與 Gemini CLI 都用 Esc 停下手上的事 / Claude Code, Codex and Gemini CLI all stop what they are doing on Esc.
     connect(panel, &AgentPanel::interruptRequested, this, [this](const AgentSession& agent) {
         if (TerminalWidget* terminal = terminal_->terminalNamed(agent.terminal)) {
