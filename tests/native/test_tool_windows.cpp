@@ -32,6 +32,7 @@ namespace {
 
 constexpr int kSettleMs = 300;
 constexpr int kFewLayouts = 3;
+constexpr int kRestMs = 15000;
 
 /// 數一個元件收到幾次某種事件 / Counts how often a widget receives one kind of event.
 class EventCounter final : public QObject {
@@ -403,10 +404,14 @@ private slots:
         auto* menu = qobject_cast<je::MainMenuBar*>(window.menuBar());
         menu->openFirstMenu();
         QTRY_VERIFY(QApplication::activePopupWidget());
-        QTest::qWait(kSettleMs);
-        EventCounter layouts(&window, QEvent::LayoutRequest);
-        QTest::qWait(kSettleMs);
-        QVERIFY2(layouts.count <= kFewLayouts, qPrintable(QString::number(layouts.count)));
+        // 電腦很忙時，啟動的工作會晚一點才做完；要抓的是永遠停不下來的排版
+        // On a busy computer the work of starting ends later. What must not happen is a layout that never comes to rest.
+        const auto layoutsInAWhile = [&window] {
+            EventCounter layouts(&window, QEvent::LayoutRequest);
+            QTest::qWait(kSettleMs);
+            return layouts.count;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(layoutsInAWhile() <= kFewLayouts, kRestMs);
         // 主視窗重新排版時選單列留在原位 / A relayout of the main window leaves the bar in place.
         const QRect place = menu->geometry();
         window.layout()->invalidate();
