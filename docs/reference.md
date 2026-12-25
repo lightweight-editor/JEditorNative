@@ -12,6 +12,7 @@ Pages for looking things up.
 | --- | --- |
 | [Settings file and environment](settings-file.md) | Where settings are, every key you may want to edit, environment variables |
 | [PyCharm feature map](pycharm-feature-map.md) | What each PyCharm feature and default shortcut does here |
+| [Comparison with VS Code and PyCharm](comparison.md) | Time and memory to look at a change, how they were measured, and where the others do better |
 | [Python inspections](pycharm-inspections.md) | The checks, and which PyCharm inspections they correspond to |
 | [Plugin format](plugins.md) | How to write a plugin |
 | [Colour schemes](color-schemes.md) | How to write a colour scheme |
