@@ -147,6 +147,9 @@ jobs:
       - name: Memory budget
         run: xvfb-run -a .venv/bin/python exe/check_memory.py
 
+      - name: Check how soon a review opens
+        run: xvfb-run -a .venv/bin/python exe/check_review.py
+
       - name: Archive the executable
         run: tar -czf "JEditorNative-linux-${{ matrix.name }}.tar.gz" -C dist/launcher.dist .
 

@@ -21,7 +21,16 @@ nav_order: 2
 1. 把檔案解壓縮到任何資料夾，例如 `C:\Tools\JEditorNative`。
 2. 執行 `JEditorNative.exe`。想要的話可以釘選到工作列。
 
-要直接開啟專案，把資料夾或檔案當成參數：`JEditorNative.exe D:\work\project`。
+## 從終端機開啟
+
+| 指令 | 開啟什麼 |
+| --- | --- |
+| `JEditorNative.exe D:\work\project` | 一個專案 |
+| `JEditorNative.exe main.py:42` | 檔案的某一行 |
+| `JEditorNative.exe --review` | 目前所在專案的[修改](review.md) |
+| `JEditorNative.exe --review D:\work\project` | 指定專案的修改 |
+
+專案已經開著時，會把那個視窗帶到前面，不會再開一個。Linux 和 macOS 用該系統的執行指令，參數相同。
 
 ## Linux
 

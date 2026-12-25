@@ -1,6 +1,7 @@
 #include "ui/ReviewPanel.h"
 
 #include "ui/DiffView.h"
+#include "ui/Icons.h"
 #include "ui/Theme.h"
 #include "ui/UiMetrics.h"
 
@@ -132,9 +133,12 @@ ReviewPanel::ReviewPanel(CheckpointQueue* queue, Hooks hooks, QWidget* parent)
     updateStatus();
 }
 
-QToolButton* ReviewPanel::addButton(const QString& text, const QList<QKeySequence>& keys, std::function<void()> action) {
+QToolButton* ReviewPanel::addButton(IconId picture, const QString& text, const QList<QKeySequence>& keys, std::function<void()> action) {
     auto* button = new QToolButton(this);
     button->setText(text);
+    button->setIcon(icon(picture));
+    button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    button->setAccessibleName(text);
     button->setToolTip(text + QStringLiteral("  ") + keys.first().toString(QKeySequence::NativeText));
     button->setFocusPolicy(Qt::TabFocus);
     connect(button, &QToolButton::clicked, this, action);
@@ -143,7 +147,6 @@ QToolButton* ReviewPanel::addButton(const QString& text, const QList<QKeySequenc
         shortcut->setContext(Qt::WidgetWithChildrenShortcut);
         connect(shortcut, &QShortcut::activated, this, action);
     }
-    buttons_.append(button);
     return button;
 }
 
@@ -153,19 +156,24 @@ void ReviewPanel::createToolbar(QVBoxLayout* layout) {
     bases_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     bases_->setFocusPolicy(Qt::TabFocus);
     top->addWidget(bases_);
-    status_->setTextInteractionFlags(Qt::NoTextInteraction);
     top->addWidget(status_, 1);
-    top->addWidget(addButton(tr("Mark Seen"), {QKeySequence(Qt::Key_M), QKeySequence(Qt::Key_Space)}, [this] { markSeen(false); }));
-    top->addWidget(addButton(tr("Mark File Seen"), {QKeySequence(Qt::SHIFT | Qt::Key_M)}, [this] { markSeen(true); }));
-    top->addWidget(addButton(tr("Previous Change"), {QKeySequence(Qt::Key_P)}, [this] { step(-1); }));
-    top->addWidget(addButton(tr("Next Change"), {QKeySequence(Qt::Key_N)}, [this] { step(1); }));
-    top->addWidget(addButton(tr("Previous File"), {QKeySequence(Qt::Key_K)}, [this] { stepFile(-1); }));
-    top->addWidget(addButton(tr("Next File"), {QKeySequence(Qt::Key_J)}, [this] { stepFile(1); }));
-    top->addWidget(addButton(tr("Revert This Change"), {QKeySequence(Qt::Key_R)}, [this] { revertCurrent(); }));
-    top->addWidget(addButton(tr("Undo Revert"), {QKeySequence(Qt::Key_U)}, [this] { undoLastRevert(); }));
-    top->addWidget(addButton(tr("Open in Editor"), {QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)}, [this] { openCurrent(); }));
-    top->addWidget(addButton(tr("Everything Reviewed"), {QKeySequence(Qt::SHIFT | Qt::Key_F)}, [this] { finish(); }));
-    top->addWidget(addButton(tr("Refresh"), {QKeySequence(Qt::Key_G)}, [this] { refresh(); }));
+    status_->setMinimumWidth(0);
+    status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    // 最常用的三個顯示文字，其餘只有圖示，窄視窗才放得下 / The three used most show text and the rest are icons, to fit a narrow window.
+    for (QToolButton* button : {addButton(IconId::Check, tr("Mark Seen"), {QKeySequence(Qt::Key_M), QKeySequence(Qt::Key_Space)}, [this] { markSeen(false); }),
+                                addButton(IconId::Undo, tr("Revert This Change"), {QKeySequence(Qt::Key_R)}, [this] { revertCurrent(); }),
+                                addButton(IconId::Edit, tr("Open in Editor"), {QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)}, [this] { openCurrent(); })}) {
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        top->addWidget(button);
+    }
+    top->addWidget(addButton(IconId::ArrowUp, tr("Previous Change"), {QKeySequence(Qt::Key_P)}, [this] { step(-1); }));
+    top->addWidget(addButton(IconId::ArrowDown, tr("Next Change"), {QKeySequence(Qt::Key_N)}, [this] { step(1); }));
+    top->addWidget(addButton(IconId::ArrowLeft, tr("Previous File"), {QKeySequence(Qt::Key_K)}, [this] { stepFile(-1); }));
+    top->addWidget(addButton(IconId::ArrowRight, tr("Next File"), {QKeySequence(Qt::Key_J)}, [this] { stepFile(1); }));
+    top->addWidget(addButton(IconId::File, tr("Mark File Seen"), {QKeySequence(Qt::SHIFT | Qt::Key_M)}, [this] { markSeen(true); }));
+    top->addWidget(addButton(IconId::Rerun, tr("Undo Revert"), {QKeySequence(Qt::Key_U)}, [this] { undoLastRevert(); }));
+    top->addWidget(addButton(IconId::Success, tr("Everything Reviewed"), {QKeySequence(Qt::SHIFT | Qt::Key_F)}, [this] { finish(); }));
+    top->addWidget(addButton(IconId::Refresh, tr("Refresh"), {QKeySequence(Qt::Key_G)}, [this] { refresh(); }));
     layout->addLayout(top);
 }
 
@@ -174,6 +182,7 @@ void ReviewPanel::reset() {
     review_ = {};
     newer_.reset();
     reverted_.clear();
+    fork_.reset();
     request_ = {};
     loading_ = loadAgain_ = reverting_ = false;
     forced_ = true;
@@ -209,7 +218,9 @@ void ReviewPanel::filesChanged() {
 
 void ReviewPanel::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
-    load();
+    if (!loading_) {
+        load();
+    }
 }
 
 void ReviewPanel::load() {
@@ -236,8 +247,20 @@ void ReviewPanel::load() {
         }
         loading_ = false;
         accept(std::move(*result));
+        findFork();
         if (std::exchange(loadAgain_, false)) {
             load();
+        }
+    });
+}
+
+void ReviewPanel::findFork() {
+    // 只給選單用，所以等差異畫好再查 / Only the menu needs it, so it waits until the differences are shown.
+    auto fork = std::make_shared<std::optional<ForkPoint>>();
+    queue_->run(this, [fork](const CheckpointStore& store, const QString&) { *fork = store.isValid() ? forkPoint(store) : std::nullopt; }, [this, fork] {
+        if (fork->has_value() != fork_.has_value() || (*fork && ((*fork)->branch != fork_->branch || (*fork)->tree != fork_->tree))) {
+            fork_ = *fork;
+            fillBases();
         }
     });
 }
@@ -356,8 +379,8 @@ void ReviewPanel::goTo(Place place) {
         return;
     }
     const quint64 request = ++shown_;
-    if (file.whole) {
-        showTexts(file, {});
+    if (file.whole || review_.firstPath == file.change.path) {
+        showTexts(file, file.whole ? ReviewTexts{} : review_.firstTexts);
         return;
     }
     auto texts = std::make_shared<ReviewTexts>();
@@ -413,6 +436,7 @@ void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
             updateStatus();
         }
         if (std::exchange(first, false)) {
+            hasShownDifference_ = true;
             emit differenceShown();
         }
     };
@@ -629,8 +653,8 @@ void ReviewPanel::fillBases() {
     const auto last = std::find_if(review_.points.cbegin(), review_.points.cend(), [](const Checkpoint& point) { return point.kind == Checkpoint::Kind::Reviewed; });
     add(last != review_.points.cend() ? tr("Since my last review (%1)").arg(timeText(last->time)) : tr("Since my last review (none yet)"), ReviewBase::LastReviewed);
     add(tr("Since the last commit"), ReviewBase::LastCommit);
-    if (review_.fork) {
-        add(tr("Since this branch left %1").arg(review_.fork->branch), ReviewBase::ForkPoint);
+    if (fork_) {
+        add(tr("Since this branch left %1").arg(fork_->branch), ReviewBase::ForkPoint);
     }
     for (const Checkpoint& point : review_.points.mid(0, kMaxListedPoints)) {
         const QString what = point.kind == Checkpoint::Kind::Reviewed ? tr("reviewed") : point.kind == Checkpoint::Kind::BeforeRevert ? tr("before reverting %1").arg(point.label)

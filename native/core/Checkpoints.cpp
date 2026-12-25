@@ -313,36 +313,39 @@ QString snapshotTree(const CheckpointStore& store, QString* error) {
         setError(error, tr("The Git index could not be copied."));
         return {};
     }
+    // 找新檔案時讀原本的索引，才能和更新同時進行：在 Windows 上啟動一次 git 就要幾十毫秒
+    // Looking for new files reads the original index, so it can run beside the update: starting git costs tens of
+    // milliseconds on Windows.
+    QString listError;
+    QFuture<QByteArray> added = QtConcurrent::run([&store, &listError] {
+        GitContext original = store.git;
+        original.environment.insert(QStringLiteral("GIT_INDEX_FILE"), store.index);
+        return newFiles(original, &listError);
+    });
     GitContext git = store.git;
     git.environment.insert(QStringLiteral("GIT_INDEX_FILE"), index);
     const QStringList quiet = isolation(store, work.path());
-    const auto run = [&git, &quiet, error](const QStringList& arguments) {
-        GitOutput result = runGitWorker(git, quiet + arguments);
-        if (!result.ok) {
-            setError(error, result.error);
-        }
-        return result;
-    };
-    if (!run({"add", "--update"}).ok) {
-        return {};
-    }
-    QString listError;
-    const QByteArray added = newFiles(git, &listError);
-    if (!listError.isEmpty()) {
-        setError(error, listError);
+    const GitOutput updated = runGitWorker(git, quiet + QStringList{"add", "--update"});
+    const QByteArray names = added.result();
+    if (!updated.ok || !listError.isEmpty()) {
+        setError(error, updated.ok ? listError : updated.error);
         return {};
     }
     // 讀不到的檔案（被別的程式鎖住）略過，其餘照記 / A file that cannot be read, locked by another program say, is skipped.
-    if (!added.isEmpty()) {
-        runGitWorker(git, quiet + QStringList{"add", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"}, added);
+    if (!names.isEmpty()) {
+        runGitWorker(git, quiet + QStringList{"add", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"}, names);
     }
-    const GitOutput tree = run({"write-tree"});
-    if (tree.ok && store.isPrivate) {
+    const GitOutput tree = runGitWorker(git, quiet + QStringList{"write-tree"});
+    if (!tree.ok) {
+        setError(error, tree.error);
+        return {};
+    }
+    if (store.isPrivate) {
         // 下次只需要重算有變動的檔案 / Next time only changed files are read again.
         QFile::remove(store.index);
         QFile::rename(index, store.index);
     }
-    return tree.ok ? QString::fromLatin1(tree.data.trimmed()) : QString();
+    return QString::fromLatin1(tree.data.trimmed());
 }
 
 QList<Checkpoint> checkpoints(const CheckpointStore& store) {
@@ -421,12 +424,7 @@ QHash<QByteArray, QByteArray> readBlobs(const CheckpointStore& store, const QLis
     if (names.isEmpty()) {
         return contents;
     }
-    // 先問大小，再分批讀，一次讀太多會佔記憶體 / Ask for the sizes first and read in batches, which bounds the memory.
-    const GitOutput sizes = runGitWorker(store.git, {"cat-file", "--batch-check=%(objectname) %(objectsize)"}, names, kMaxListBytes);
-    QByteArray batch;
-    qint64 batchBytes = 0;
-    const auto readBatch = [&store, &contents, &batch, &batchBytes] {
-        const QByteArray output = batch.isEmpty() ? QByteArray() : runGitWorker(store.git, {"cat-file", "--batch"}, batch, kMaxOutputBytes).data;
+    const auto keep = [&contents, maxBlobBytes](const QByteArray& output) {
         for (qsizetype at = 0; at < output.size();) {
             const qsizetype line = output.indexOf('\n', at);
             const QList<QByteArray> fields = output.mid(at, line - at).split(' ');
@@ -434,8 +432,26 @@ QHash<QByteArray, QByteArray> readBlobs(const CheckpointStore& store, const QLis
                 break;
             }
             const qsizetype size = fields[2].toLongLong();
-            contents.insert(fields[0], output.mid(line + 1, size));
+            if (size <= maxBlobBytes) {
+                contents.insert(fields[0], output.mid(line + 1, size));
+            }
             at = line + size + 2;
+        }
+    };
+    // 通常全部加起來也不大，一次讀完最快；太大才先問大小，再分批讀，免得一次佔太多記憶體
+    // Together they are usually small, and reading them in one go is fastest. Only when they are not, ask for the sizes first and
+    // read in batches, which bounds the memory.
+    const GitOutput all = runGitWorker(store.git, {"cat-file", "--batch"}, names, static_cast<int>(kMaxBatchBytes));
+    if (all.ok) {
+        keep(all.data);
+        return contents;
+    }
+    const GitOutput sizes = runGitWorker(store.git, {"cat-file", "--batch-check=%(objectname) %(objectsize)"}, names, kMaxListBytes);
+    QByteArray batch;
+    qint64 batchBytes = 0;
+    const auto readBatch = [&store, &keep, &batch, &batchBytes] {
+        if (!batch.isEmpty()) {
+            keep(runGitWorker(store.git, {"cat-file", "--batch"}, batch, kMaxOutputBytes).data);
         }
         batch.clear();
         batchBytes = 0;
@@ -480,20 +496,32 @@ std::optional<ForkPoint> forkPoint(const CheckpointStore& store) {
     if (store.isPrivate) {
         return std::nullopt;
     }
-    const auto line = [&store](const QStringList& arguments) {
-        const GitOutput result = runGitWorker(store.git, arguments);
-        return result.ok ? QString::fromUtf8(result.data).trimmed() : QString();
-    };
-    const QString current = line({"symbolic-ref", "--quiet", "--short", "HEAD"});
-    QStringList candidates{line({"rev-parse", "--abbrev-ref", "--verify", "--quiet", "origin/HEAD"})};
-    candidates += {"main", "master", "origin/main", "origin/master"};
-    for (const QString& branch : std::as_const(candidates)) {
-        if (branch.isEmpty() || branch == current || branch.section(u'/', 1) == current) {
+    // 一次問完所有候選分支，存在的才算分岔點 / Ask about every candidate at once and look for a fork only from those that exist.
+    const GitOutput refs = runGitWorker(store.git, {"for-each-ref", "--format=%(refname:short)%09%(HEAD)%09%(symref:short)", "refs/heads",
+                                                    "refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master"});
+    QStringList names;
+    QString current;
+    QString preferred;
+    for (const QString& line : QString::fromUtf8(refs.data).split(u'\n', Qt::SkipEmptyParts)) {
+        const QStringList fields = line.split(u'\t');
+        if (fields.value(1) == QStringLiteral("*")) {
+            current = fields[0];
+        }
+        if (fields.value(2).isEmpty()) {
+            names.append(fields[0]);
+        } else {
+            preferred = fields[2];
+        }
+    }
+    for (const QString& branch : {preferred, QStringLiteral("main"), QStringLiteral("master"), QStringLiteral("origin/main"), QStringLiteral("origin/master")}) {
+        if (branch.isEmpty() || branch == current || branch.section(u'/', 1) == current || (branch != preferred && !names.contains(branch))) {
             continue;
         }
-        const QString base = line({"merge-base", "HEAD", branch});
-        if (!base.isEmpty()) {
-            return ForkPoint{line({"rev-parse", "--verify", "--quiet", base + QStringLiteral("^{tree}")}), branch};
+        const GitOutput base = runGitWorker(store.git, {"merge-base", "HEAD", branch});
+        if (base.ok) {
+            const QString commit = QString::fromLatin1(base.data.trimmed());
+            const GitOutput tree = runGitWorker(store.git, {"rev-parse", "--verify", "--quiet", commit + QStringLiteral("^{tree}")});
+            return ForkPoint{QString::fromLatin1(tree.data.trimmed()), branch};
         }
     }
     return std::nullopt;

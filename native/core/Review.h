@@ -46,6 +46,12 @@ struct ReviewRequest {
     bool operator==(const ReviewRequest&) const = default;
 };
 
+struct ReviewTexts {
+    QString before;
+    QString after;
+    bool valid = false;
+};
+
 struct Review {
     ReviewRequest request;
     QString from;
@@ -54,16 +60,14 @@ struct Review {
     QSet<QByteArray> seen;
     // 可以選的比較基準 / The bases that can be chosen.
     QList<Checkpoint> points;
+    /// 只在比較基準是它時才有；選單上的另外用 forkPoint 查 / Only set when it is the base; the menu's own comes from forkPoint.
     std::optional<ForkPoint> fork;
     /// 實際用的「上次看完」；沒有值表示改用上次提交 / The last review that was used; without one, the last commit was.
     std::optional<Checkpoint> reviewed;
     QString error;
-};
-
-struct ReviewTexts {
-    QString before;
-    QString after;
-    bool valid = false;
+    /// 第一個還沒看完的檔案的文字，畫面不必再等一次 git / The texts of the first unfinished file, sparing the window another wait for git.
+    QString firstPath;
+    ReviewTexts firstTexts;
 };
 
 /// 顯示與比較用的文字：換行統一成 \n，會讓一行變兩行的字元換成看得見的符號

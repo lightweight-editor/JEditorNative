@@ -8,6 +8,9 @@ nav_order: 9
 When a coding agent, a script or a teammate changes your project, the **Review** window shows every change in one place and
 remembers which ones you have seen. Open it with **Git › Review Changes** or `Ctrl+Alt+Shift+K`.
 
+From a terminal, `JEditorNative --review` opens the changes of the project you are in. See
+[Open something from a terminal](install.md#open-something-from-a-terminal).
+
 ## Work through the changes
 
 The changed files are on the left and the selected one is on the right, next to its earlier version. Everything has a key:

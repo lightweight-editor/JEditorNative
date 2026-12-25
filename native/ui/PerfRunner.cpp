@@ -6,6 +6,7 @@
 
 #include <QAction>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -68,13 +69,16 @@ void PerfRunner::next() {
     case Kind::WaitForBackground:
         waitForBackground(step.first);
         return;
+    case PerfStep::Kind::WaitForReview:
+        waitForReview(step.first);
+        return;
     }
 }
 
 // 每一步量牆鐘時間與完成時的記憶體，再排下一步（讓事件迴圈先處理完）
 // Each step records wall time and the memory when it finished, then queues the next one so the event loop catches up.
 void PerfRunner::complete(const QString& problem) {
-    results_.append({describePerfStep(steps_.at(index_)), timer_.elapsed(), currentMemoryUsage(), budgetedMemoryUsage(), problem});
+    results_.append({describePerfStep(steps_.at(index_)), timer_.elapsed(), currentMemoryUsage(), budgetedMemoryUsage(), problem, QDateTime::currentMSecsSinceEpoch()});
     ++index_;
     QTimer::singleShot(0, this, &PerfRunner::next);
 }
@@ -130,6 +134,16 @@ void PerfRunner::waitForBackground(qint64 timeout) {
     }
 }
 
+void PerfRunner::waitForReview(qint64 timeout) {
+    if (hooks_.reviewShown && hooks_.reviewShown()) {
+        complete();
+    } else if (timer_.elapsed() > timeout) {
+        complete(tr("The review window showed no difference"));
+    } else {
+        QTimer::singleShot(kKeyDelayMs, this, [this, timeout] { waitForReview(timeout); });
+    }
+}
+
 bool PerfRunner::trigger(const QString& name) {
     for (QAction* action : window_->findChildren<QAction*>()) {
         if (action->objectName() == name || action->text().remove(u'&').remove(QStringLiteral("…")) == QString(name).remove(QStringLiteral("…"))) {
@@ -148,6 +162,7 @@ QByteArray PerfRunner::jsonReport(const QList<PerfResult>& results) {
         steps.append(QJsonObject{{"step", result.step},
                                  {"milliseconds", result.milliseconds},
                                  {"memory", result.budgetedBytes},
+                                 {"finishedAt", result.finishedAt},
                                  {"problem", result.problem}});
     }
     return QJsonDocument(QJsonObject{{"steps", steps}}).toJson();

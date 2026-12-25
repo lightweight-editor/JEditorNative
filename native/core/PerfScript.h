@@ -16,9 +16,10 @@ namespace je {
 ///   %action <name>               觸發動作（選單文字或動作名稱）/ trigger an action (menu text or action name)
 ///   %wait <ms>                   等待 / wait
 ///   %waitForBackground [ms]      等背景工作做完 / wait until background jobs finish
+///   %waitForReview [ms]          等審查視窗畫出第一個差異 / wait until the review window shows its first difference
 ///   # 註解 / comment
 struct PerfStep {
-    enum class Kind { OpenFile, Goto, Type, Action, Wait, WaitForBackground };
+    enum class Kind { OpenFile, Goto, Type, Action, Wait, WaitForBackground, WaitForReview };
     Kind kind = Kind::Wait;
     QString text;
     int first = 0;

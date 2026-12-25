@@ -43,6 +43,8 @@ class EditorDecorations;
 class EditorSplitGroups;
 class PerfRunner;
 struct PerfScript;
+struct LaunchRequest;
+class ProjectInstance;
 class RecoveryController;
 class UpdateChecker;
 
@@ -104,6 +106,9 @@ public:
     /// Open from the command line: a folder as the project, a file inside its folder; with no
     /// argument, restore the last session.
     void startWith(const QString& target);
+    void start(const LaunchRequest& request);
+    /// 另一次啟動交過來的要求：把視窗帶到前面，再照著做 / A request handed over by another launch: come to the front and do it.
+    void answer(const LaunchRequest& request);
     /// 編輯器右鍵選單：照 PyCharm 加入程式碼動作、Go To、Refactor、執行與 Git，重用主選單的動作
     /// （MainWindowContextMenu.cpp）。
     /// The editor context menu: PyCharm's code actions, Go To, Refactor, Run and Git, reusing the main menu's
@@ -140,6 +145,7 @@ private:
     // 審查視窗（MainWindowReview.cpp）/ The review window (MainWindowReview.cpp).
     void addReviewActions(QMenu* git);
     ReviewPanel* reviewPanel();
+    void showRequested(const LaunchRequest& request);
     /// 檔案在哪個倉庫路徑對應的磁碟位置 / Where a path of the repository is on disk.
     QString reviewedPath(const QString& path) const;
     void createMenus();
@@ -365,6 +371,7 @@ private:
     FileIndex* fileIndex_ = nullptr;
     CheckpointQueue* checkpoints_ = nullptr;
     ReviewPanel* review_ = nullptr;
+    ProjectInstance* instance_ = nullptr;
     DeploymentQueue* deployment_ = nullptr;
     DevContainerSession* devContainer_ = nullptr;
     McpBridge* mcp_ = nullptr;

@@ -71,3 +71,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261225-06 | 2026-12-25 | 外部程式改檔後，語言伺服器與檔案清單會跟上 | #done #lsp #fix #review |
 | U-20261225-07 | 2026-12-25 | 檢查點：整個專案在某一刻的內容 | #done #review #git |
 | U-20261225-08 | 2026-12-25 | 審查視窗 | #done #review #ui |
+| U-20261225-09 | 2026-12-25 | 從命令列直接審查，並重用已開著的視窗 | #done #review #startup |

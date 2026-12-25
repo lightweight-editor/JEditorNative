@@ -25,6 +25,7 @@ add_library(jeditor_core STATIC
     core/Notifications.cpp
     core/Checkpoints.cpp
     core/FileIndex.cpp
+    core/LaunchRequest.cpp
     core/Review.cpp
     core/TextSearch.cpp
     core/UsageSearch.cpp

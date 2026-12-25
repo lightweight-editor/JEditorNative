@@ -6,6 +6,7 @@
 #include "core/Checkpoints.h"
 #include "core/FileIndex.h"
 #include "core/GitRepository.h"
+#include "core/LaunchRequest.h"
 #include "core/ProjectWatcher.h"
 #include "core/Settings.h"
 #include "ui/GitIntegration.h"
@@ -20,8 +21,11 @@ namespace je {
 void MainWindow::createExternalChanges() {
     auto* watcher = new ProjectWatcher(this);
     checkpoints_ = new CheckpointQueue(QDir(configDirectory()).filePath(QStringLiteral("checkpoints")), this);
+    instance_ = new ProjectInstance(QDir(configDirectory()).filePath(QStringLiteral("instances")), fileWatcher_, this);
+    connect(instance_, &ProjectInstance::requested, this, &MainWindow::answer);
     const auto follow = [this, watcher] {
         watcher->setRoot(projectRoot_);
+        instance_->claim(projectRoot_);
         if (checkpoints_->project() != projectRoot_) {
             checkpoints_->setProject(projectRoot_);
             checkpoints_->scheduleAutomatic();

@@ -2952,6 +2952,7 @@
   "The response was not saved: %1": "回應未儲存：%1",
   "The result still contains conflict markers. Save it and mark the file as resolved?": "結果仍含有衝突標記。要儲存並將檔案標為已解決嗎？",
   "The review could not be saved.": "無法儲存這次審查。",
+  "The review window showed no difference": "審查視窗沒有顯示任何差異",
   "The script has no steps.": "腳本裡沒有任何步驟。",
   "The selected plot is no longer available.": "無法再讀取選取的圖表。",
   "The selected text cannot be converted": "無法轉換選取的文字",

@@ -1,0 +1,71 @@
+#pragma once
+
+#include <QByteArray>
+#include <QFileSystemWatcher>
+#include <QObject>
+#include <QPointer>
+#include <QString>
+#include <QStringList>
+
+#include <memory>
+#include <optional>
+
+class QLockFile;
+
+namespace je {
+
+/// 命令列要求的事：開什麼、停在哪一行、要不要直接開審查視窗。
+/// What the command line asks for: what to open, at which line, and whether to go straight to the review window.
+struct LaunchRequest {
+    /// 絕對路徑；空的表示還原上次的工作階段 / Absolute; empty restores the last session.
+    QString path;
+    int line = 0;  ///< 從 1 開始，0 表示沒指定 / From 1; 0 when not given.
+    bool review = false;
+
+    bool operator==(const LaunchRequest&) const = default;
+};
+
+/// `[--review] [資料夾 | 檔案[:行[:欄]]]`，arguments 不含程式名稱 / arguments excludes the program name.
+LaunchRequest parseLaunchArguments(const QStringList& arguments, const QString& currentFolder);
+
+QByteArray serializeLaunchRequest(const LaunchRequest& request);
+/// 內容不完整或路徑不是絕對路徑時回傳空值 / Nothing when it is incomplete or its path is not absolute.
+std::optional<LaunchRequest> readLaunchRequest(const QByteArray& json);
+
+/// 登記「這個專案開在這個視窗」，並接收之後從命令列來的要求。用設定資料夾裡的檔案傳遞，編輯器不必載入 QtNetwork。
+/// Registers that a project is open in this window and receives later requests from the command line. They travel as files in
+/// the settings folder, so the editor needs no QtNetwork.
+class ProjectInstance final : public QObject {
+    Q_OBJECT
+
+public:
+    static constexpr int kHandOverMs = 2000;
+
+    ProjectInstance(QString parentFolder, QFileSystemWatcher* watcher, QObject* parent = nullptr);
+    ~ProjectInstance() override;
+
+    /// 空的表示專案關掉了；已有別的視窗登記同一個專案時不搶 / Empty when the project was closed. A project that another window
+    /// registered already is left to it.
+    void claim(const QString& projectRoot);
+    bool isClaimed() const { return lock_ != nullptr; }
+
+    /// 交給已經開著這個專案的視窗；它接手了才回傳 true / Give the request to the window that has the project open; true once it
+    /// has taken it.
+    static bool handOver(const QString& parentFolder, const LaunchRequest& request, int timeoutMs = kHandOverMs);
+
+signals:
+    void requested(const je::LaunchRequest& request);
+
+private:
+    void release();
+    void readRequests();
+
+    QString parentFolder_;
+    /// 視窗關閉時可能比這個物件先消失 / May be gone before this object when the window closes.
+    QPointer<QFileSystemWatcher> watcher_;
+    QString folder_;
+    QString root_;
+    std::unique_ptr<QLockFile> lock_;
+};
+
+}  // namespace je

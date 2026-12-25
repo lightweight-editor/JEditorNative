@@ -21,6 +21,9 @@ struct PerfResult {
     /// budgetedMemoryUsage 的值 / The value of budgetedMemoryUsage.
     qint64 budgetedBytes = -1;
     QString problem;
+    /// 完成的時刻（epoch 毫秒），和行程啟動的時刻相減就是使用者等了多久
+    /// When it finished, in epoch milliseconds; less the start of the process, it is how long the user waited.
+    qint64 finishedAt = 0;
 };
 
 /// 在真正的視窗裡一步一步執行效能腳本：開檔、移動游標、打字（送出真的按鍵事件）、觸發動作、等背景工作。
@@ -34,6 +37,7 @@ public:
         std::function<CodeEditor*(const QString& path)> openFile;
         std::function<CodeEditor*()> currentEditor;
         QString projectRoot;
+        std::function<bool()> reviewShown;
     };
     PerfRunner(QMainWindow* window, Hooks hooks, QObject* parent = nullptr);
     void run(const PerfScript& script);
@@ -50,6 +54,7 @@ private:
     void openFile(const PerfStep& step);
     void typeText(const QString& text, qsizetype index);
     void waitForBackground(qint64 deadline);
+    void waitForReview(qint64 timeout);
     bool trigger(const QString& name);
 
     QPointer<QMainWindow> window_;

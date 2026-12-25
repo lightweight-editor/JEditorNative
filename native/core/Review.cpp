@@ -10,6 +10,7 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QSaveFile>
+#include <QtConcurrentRun>
 
 #include <algorithm>
 
@@ -101,7 +102,7 @@ QSet<QByteArray> readSeen(const CheckpointStore& store) {
 }
 
 /// 找出要比較的起點，寫進 review.from / Find where to compare from and put it in review.from.
-void chooseBase(const CheckpointStore& store, Review& review) {
+void chooseBase(const CheckpointStore& store, Review& review, const QString& lastCommit) {
     const auto last = std::find_if(review.points.cbegin(), review.points.cend(), [](const Checkpoint& point) { return point.kind == Checkpoint::Kind::Reviewed; });
     switch (review.request.base) {
         case ReviewBase::Point:
@@ -121,7 +122,7 @@ void chooseBase(const CheckpointStore& store, Review& review) {
     }
     if (review.from.isEmpty()) {
         // 沒有 Git 就沒有提交，從最早的檢查點開始 / Without Git there is no commit, so start from the oldest checkpoint.
-        review.from = !store.isPrivate ? headTree(store) : review.points.isEmpty() ? review.to : review.points.last().tree;
+        review.from = !store.isPrivate ? lastCommit : review.points.isEmpty() ? review.to : review.points.last().tree;
     }
 }
 
@@ -140,12 +141,19 @@ void addHunks(const CheckpointStore& store, Review& review) {
         const QByteArray before = contents.value(change.oldBlob);
         const QByteArray after = contents.value(change.newBlob);
         left -= before.size() + after.size();
+        ReviewTexts texts;
         if (isText(change) && known && left > 0) {
-            file.hunks = reviewHunks(change.path, reviewText(before), reviewText(after));
+            texts = {reviewText(before), reviewText(after), true};
+            file.hunks = reviewHunks(change.path, texts.before, texts.after);
         }
         if (file.hunks.isEmpty()) {
             file.whole = true;
             file.hunks = {wholeFile(change)};
+        }
+        const bool unseen = std::any_of(file.hunks.cbegin(), file.hunks.cend(), [&review](const ReviewHunk& hunk) { return !review.seen.contains(hunk.id); });
+        if (review.firstPath.isEmpty() && unseen) {
+            review.firstPath = change.path;
+            review.firstTexts = texts;
         }
     }
 }
@@ -267,25 +275,30 @@ Review readReview(const CheckpointStore& store, const ReviewRequest& request) {
     Review review;
     review.request = request;
     review.points = checkpoints(store);
+    review.seen = readSeen(store);
+    // 先同時問好上次提交，不等快照 / Ask for the last commit meanwhile instead of after the snapshot.
+    QFuture<QString> head = QtConcurrent::run([&store] { return store.isPrivate ? QString() : headTree(store); });
     review.to = snapshotTree(store, &review.error);
+    const QString lastCommit = head.result();
     if (review.to.isEmpty()) {
         return review;
     }
-    review.fork = forkPoint(store);
-    chooseBase(store, review);
+    if (request.base == ReviewBase::ForkPoint) {
+        review.fork = forkPoint(store);
+    }
+    chooseBase(store, review, lastCommit);
     QList<TreeChange> changes = compareTrees(store, review.from, review.to, &review.error);
     if (!review.error.isEmpty() && review.reviewed) {
         // 使用者的倉庫清掉了舊內容，上次看完的樹讀不回來 / The user's repository dropped old contents, so that tree is gone.
         review.reviewed.reset();
         review.error.clear();
-        review.from = headTree(store);
+        review.from = lastCommit;
         changes = compareTrees(store, review.from, review.to, &review.error);
     }
     for (const TreeChange& change : std::as_const(changes)) {
         review.files.append({change, {}, false});
     }
     addHunks(store, review);
-    review.seen = readSeen(store);
     return review;
 }
 

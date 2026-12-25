@@ -19,6 +19,7 @@ namespace je {
 
 class CheckpointQueue;
 class DiffView;
+enum class IconId;
 class ReviewFileModel;
 
 /// 審查視窗：左邊是改過的檔案，右邊是並排差異，全部能只用鍵盤操作。
@@ -44,6 +45,7 @@ public:
     void filesChanged();
     const Review& review() const { return review_; }
     bool isLoading() const { return loading_; }
+    bool hasShownDifference() const { return hasShownDifference_; }
     int unseenCount() const;
     /// 目前看的檔案與第幾處；沒有就是 -1 / The file and the change being read; -1 for none.
     int currentFile() const { return file_; }
@@ -75,9 +77,10 @@ private:
     };
 
     void createToolbar(QVBoxLayout* layout);
-    QToolButton* addButton(const QString& text, const QList<QKeySequence>& keys, std::function<void()> action);
+    QToolButton* addButton(IconId picture, const QString& text, const QList<QKeySequence>& keys, std::function<void()> action);
     void chooseBase(int index);
     void fillBases();
+    void findFork();
     void load();
     void accept(Review review);
     void apply(Review review, bool keepView);
@@ -103,12 +106,12 @@ private:
     QWidget* view_ = nullptr;
     DiffView* diff_ = nullptr;
     QTimer* reloadTimer_;
-    QList<QToolButton*> buttons_;
 
     ReviewRequest request_;
     Review review_;
     /// 正在看的檔案已經又變了，等使用者按重新整理 / A newer review, kept back because the file being read changed.
     std::optional<Review> newer_;
+    std::optional<ForkPoint> fork_;
     QList<QList<RevertedFile>> reverted_;
     int file_ = -1;
     int hunk_ = -1;
@@ -118,6 +121,7 @@ private:
     bool loadAgain_ = false;
     bool forced_ = true;
     bool reverting_ = false;
+    bool hasShownDifference_ = false;
 };
 
 }  // namespace je

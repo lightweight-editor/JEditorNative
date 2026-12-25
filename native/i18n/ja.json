@@ -2952,6 +2952,7 @@
   "The response was not saved: %1": "レスポンスは保存されませんでした：%1",
   "The result still contains conflict markers. Save it and mark the file as resolved?": "結果にまだ競合マーカーがあります。保存してファイルを解決済みにしますか？",
   "The review could not be saved.": "レビューを保存できませんでした。",
+  "The review window showed no difference": "レビューウィンドウに差分が表示されませんでした",
   "The script has no steps.": "スクリプトにステップがありません。",
   "The selected plot is no longer available.": "選択したプロットは利用できません。",
   "The selected text cannot be converted": "選択したテキストは変換できません",

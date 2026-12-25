@@ -5,6 +5,7 @@
 #include "core/FileIndex.h"
 #include "core/FuzzyMatch.h"
 #include "core/GitRepository.h"
+#include "core/LaunchRequest.h"
 #include "core/LocalHistory.h"
 #include "core/Interpreter.h"
 #include "core/ProcessStats.h"
@@ -666,20 +667,40 @@ void MainWindow::appendLog(const QString& text) {
 }
 
 void MainWindow::startWith(const QString& target) {
+    start({target.isEmpty() ? QString() : QFileInfo(target).absoluteFilePath(), 0, false});
+}
+
+void MainWindow::start(const LaunchRequest& request) {
     restoreLayout();
     recovery_->offerRecovery();
     updates_->scheduleAutomaticCheck();
-    const QFileInfo info(target);
-    if (!target.isEmpty() && info.isDir()) {
-        openProject(info.absoluteFilePath());
+    const QFileInfo info(request.path);
+    if (request.path.isEmpty() || !info.exists()) {
+        restoreSession();
         return;
     }
-    if (!target.isEmpty() && info.isFile()) {
-        openProject(findProjectRoot(info.absolutePath()));
-        openFile(info.absoluteFilePath());
-        return;
+    openProject(info.isDir() ? request.path : findProjectRoot(info.absolutePath()));
+    showRequested(request);
+}
+
+void MainWindow::showRequested(const LaunchRequest& request) {
+    if (QFileInfo(request.path).isFile()) {
+        openFile(request.path);
+        if (request.line > 0) {
+            openLocation(request.path, {request.line - 1, 0});
+        }
     }
-    restoreSession();
+    if (request.review) {
+        showReview();
+    }
+}
+
+void MainWindow::answer(const LaunchRequest& request) {
+    setWindowState(windowState() & ~Qt::WindowMinimized);
+    show();
+    raise();
+    activateWindow();
+    showRequested(request);
 }
 
 void MainWindow::openProject(const QString& root) {
