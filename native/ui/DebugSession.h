@@ -86,6 +86,13 @@ struct DebugVariable {
     bool readOnly = false;
 };
 
+/// 停在沒被使用者的程式碼接住的例外：測試框架會接住失敗的測試，單靠 uncaught 停不下來。只在「只停在自己的程式碼」時有效。
+/// Stop where an exception leaves the user's code: a test framework catches a failing test, so uncaught alone never stops.
+/// Works only when stopping in the user's own code.
+inline QStringList failureFilters() {
+    return {QStringLiteral("userUnhandled"), QStringLiteral("uncaught")};
+}
+
 /// 只有使用者開始除錯時才啟動對應的 DAP 轉接器。
 /// Start the selected DAP adapter only when the user requests a debug session.
 class DebugSession : public QObject {

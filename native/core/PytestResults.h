@@ -67,6 +67,11 @@ struct TestInvocation {
 /// Worker only. A per-run file carries rerun targets beyond the command line length limit.
 TestInvocation prepareTestInvocation(const QStringList& arguments, const QStringList& targets, const QString& report);
 
+/// 只跑一個測試的參數，保留原本指令的選項；偵錯用，所以不寫報告。target 是 `檔案::類別::函式`。
+/// The arguments that run one test and keep the options of the original command. For debugging, so no report is written.
+/// target is file::Class::function.
+QStringList singleTestArguments(const QStringList& arguments, const QString& target);
+
 TestRunSummary summarize(const QList<TestCaseResult>& results);
 
 /// 失敗訊息裡最後一個 "path:line:" 位置（行從 0 起算），用來跳到出錯的那一行。

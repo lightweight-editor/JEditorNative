@@ -94,6 +94,8 @@ page, with the same keys. **Run › JavaScript › Node.js Interpreter…** choo
   **Run › Tests › Run All Tests in Project**.
 - The **Tests** window (`Alt+Shift+8`) shows the results as a tree with times. **Rerun Failed** runs only the failures;
   double-click a failure to open it.
+- To take over a failed test, select it and press **Debug Test**, or right-click it. The program stops at the line that failed,
+  with its variables, without a breakpoint. This works on a remote host and in a container too.
 - `Alt+Shift+R` runs the last tests again.
 
 For pytest fixtures, `Ctrl+B` on a parameter opens the fixture, `Ctrl+Q` shows its scope and documentation, and completion

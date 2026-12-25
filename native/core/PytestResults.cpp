@@ -315,6 +315,14 @@ QStringList pytestPrefix(const QStringList& arguments) {
     return at >= 0 ? arguments.mid(0, at + 1) : QStringList{QStringLiteral("-m"), QStringLiteral("pytest")};
 }
 
+QStringList singleTestArguments(const QStringList& arguments, const QString& target) {
+    QStringList result = pytestPrefix(arguments);
+    if (result.last() == QStringLiteral("pytest")) {
+        result += selectionOptions(arguments, result.size());
+    }
+    return result + QStringList{target};
+}
+
 TestInvocation prepareTestInvocation(const QStringList& arguments, const QStringList& targets, const QString& report) {
     TestInvocation result;
     const auto base = targets.isEmpty() ? arguments : pytestPrefix(arguments);

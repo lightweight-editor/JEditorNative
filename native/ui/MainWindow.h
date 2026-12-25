@@ -469,6 +469,8 @@ private:
     // The test runner, the gutter menu and the debugger extras (MainWindowTests.cpp).
     void createTestsPanel();
     void runTests(const QString& path);
+    /// 從測試視窗偵錯一個測試，停在它失敗的那一行 / Debug one test from the Tests window and stop where it fails.
+    void debugTest(const RunCommand& command);
     /// target 是檔案、資料夾或節點 id / target is a file, a folder or a node id.
     static RunConfig testConfig(const QString& target);
     void runPytest(const QString& title, const RunCommand& command);

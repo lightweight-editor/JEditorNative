@@ -108,8 +108,8 @@ void MainWindow::startMcpDebugging(const QJsonObject& arguments, const McpReply&
         config.parameters = arguments.value("parameters").toString();
     }
     // 測試框架會接住例外，所以也停在離開使用者程式碼的例外 / A test framework catches exceptions, so also stop where one leaves the user's code.
-    const QStringList filters = arguments.value("stop_on").toString() == QLatin1String("raised") ? QStringList{QStringLiteral("raised"), QStringLiteral("uncaught")}
-                                                                                                 : QStringList{QStringLiteral("userUnhandled"), QStringLiteral("uncaught")};
+    const QStringList filters =
+        arguments.value("stop_on").toString() == QLatin1String("raised") ? QStringList{QStringLiteral("raised"), QStringLiteral("uncaught")} : failureFilters();
     sharedDebug_->begin();
     statusBar()->showMessage(tr("An AI client started debugging: %1").arg(config.name), kStatusMs);
     prepareCommand(configForDebugger(config), [this, config, filters](const RunCommand& command) {

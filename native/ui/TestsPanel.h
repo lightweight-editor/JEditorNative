@@ -65,6 +65,8 @@ public:
 
 signals:
     void locationActivated(const QString& path, int line, int column);
+    /// 偵錯這個測試；command 已經只跑它 / Debug this test; command already runs only it.
+    void debugRequested(const je::RunCommand& command);
     void runningChanged(bool running);
     /// 工作階段結束：通過與失敗（含錯誤）的數量，以及摘要（系統通知用）/ The session ended: the passed and
     /// failed (errors included) counts and the summary (for system notifications).
@@ -79,6 +81,10 @@ private:
     void launch(const TestInvocation& invocation);
     void rerunFailed();
     void runSelected();
+    /// 選了一個測試時的結果；選了檔案、類別或好幾個就沒有 / The one selected test; nothing for a file, a class or several.
+    const TestCaseResult* selectedTest() const;
+    void debugSelected();
+    void showMenu(const QPoint& position);
     void onFinished(int exitCode, bool crashed, const QString& launchError);
     void finish(const QString& text);
     void applyFilter();
@@ -92,6 +98,7 @@ private:
     QToolButton* runAllButton_;
     QToolButton* rerunFailedButton_;
     QToolButton* runSelectedButton_;
+    QToolButton* debugButton_;
     QToolButton* stopButton_;
     QLineEdit* filter_;
     QCheckBox* showPassed_;
@@ -152,6 +159,7 @@ public:
 
 signals:
     void locationActivated(const QString& path, int line, int column);
+    void debugRequested(const je::RunCommand& command);
     void runningChanged(bool running);
     /// 某個分頁的測試結束了（系統通知用）/ A tab's test session ended (for system notifications).
     void sessionEnded(const QString& title, int passed, int failed, const QString& summary);

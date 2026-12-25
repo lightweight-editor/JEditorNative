@@ -304,7 +304,7 @@ void MainWindow::startDebugging(DebugLaunch launch, bool byClient) {
         return;
     }
     const std::unique_ptr<QSettings> settings = openSettings();
-    launch.justMyCode = settings->value(settings_keys::kDebugJustMyCode, true).toBool();
+    launch.justMyCode = launch.exceptionFilters.has_value() || settings->value(settings_keys::kDebugJustMyCode, true).toBool();
     launch.childProcesses = settings->value(settings_keys::kDebugChildProcesses, true).toBool();
     lastDebugLaunch_ = launch.isJavaScript() ? DebugLaunch{} : launch;
     debugPanel_->clearConsole();

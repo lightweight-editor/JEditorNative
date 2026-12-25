@@ -24,6 +24,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QSplitter>
 #include <QTemporaryDir>
@@ -106,6 +107,7 @@ TestConsole::TestConsole(QWidget* parent, BeforeRemoteRun beforeRemote)
       runAllButton_(toolButton(this, IconId::Rerun, tr("Run All"), tr("Run every test of the last run again"), IconTone::Success)),
       rerunFailedButton_(toolButton(this, IconId::Refresh, tr("Rerun Failed"), tr("Run only the tests that failed"), IconTone::Error)),
       runSelectedButton_(toolButton(this, IconId::Run, tr("Run Selected"), tr("Run the selected tests"), IconTone::Success)),
+      debugButton_(toolButton(this, IconId::Debug, tr("Debug Test"), tr("Debug the selected test and stop where it fails"), IconTone::Success)),
       stopButton_(toolButton(this, IconId::Stop, tr("Stop"), tr("Stop the test run"), IconTone::Error)),
       filter_(new QLineEdit(this)),
       showPassed_(new QCheckBox(tr("Show passed"), this)),
@@ -121,6 +123,7 @@ TestConsole::TestConsole(QWidget* parent, BeforeRemoteRun beforeRemote)
       filterTimer_(new QTimer(this)),
       beforeRemote_(std::move(beforeRemote)) {
     rerunFailedButton_->setObjectName(QStringLiteral("rerunFailed"));
+    debugButton_->setObjectName(QStringLiteral("debugTest"));
     tree_->setUniformRowHeights(true);
     tree_->setHeaderLabels({tr("Test"), tr("Time")});
     tree_->header()->resizeSection(kNameColumn, scaled(kNameColumnWidth));
@@ -139,6 +142,8 @@ TestConsole::TestConsole(QWidget* parent, BeforeRemoteRun beforeRemote)
     layout->addWidget(createToolbar());
     layout->addWidget(splitter, 1);
     connect(tree_, &QTreeWidget::itemSelectionChanged, this, &TestConsole::showDetails);
+    tree_->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tree_, &QTreeWidget::customContextMenuRequested, this, &TestConsole::showMenu);
     EmptyHint::over(tree_, tr("Run tests to see the results here"));
     connect(tree_, &QTreeWidget::itemDoubleClicked, this, &TestConsole::activate);
     connect(&ThemeManager::instance(), &ThemeManager::editorFontChanged, this, [this] { details_->setFont(editorFont()); });
@@ -158,7 +163,7 @@ QWidget* TestConsole::createToolbar() {
     auto* layout = new QHBoxLayout(bar);
     layout->setContentsMargins(toolBarMargins());
     layout->setSpacing(toolBarSpacing());
-    for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_, stopButton_}) {
+    for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_, debugButton_, stopButton_}) {
         layout->addWidget(button);
         button->setEnabled(false);
     }
@@ -181,6 +186,7 @@ QWidget* TestConsole::createToolbar() {
     connect(runAllButton_, &QToolButton::clicked, this, &TestConsole::rerun);
     connect(rerunFailedButton_, &QToolButton::clicked, this, &TestConsole::rerunFailed);
     connect(runSelectedButton_, &QToolButton::clicked, this, &TestConsole::runSelected);
+    connect(debugButton_, &QToolButton::clicked, this, &TestConsole::debugSelected);
     connect(stopButton_, &QToolButton::clicked, this, &TestConsole::stop);
     connect(filter_, &QLineEdit::textChanged, filterTimer_, qOverload<>(&QTimer::start));
     connect(filterTimer_, &QTimer::timeout, this, &TestConsole::applyFilter);
@@ -326,6 +332,36 @@ void TestConsole::runSelected() {
     if (!selected.isEmpty()) {
         startAgain(selected);
     }
+}
+
+const TestCaseResult* TestConsole::selectedTest() const {
+    const QList<QTreeWidgetItem*> selected = tree_->selectedItems();
+    const QVariant index = selected.size() == 1 ? selected.first()->data(kTimeColumn, kResultRole) : QVariant();
+    return index.isValid() ? &results_.at(index.toInt()) : nullptr;
+}
+
+void TestConsole::debugSelected() {
+    const TestCaseResult* test = selectedTest();
+    if (test == nullptr) {
+        return;
+    }
+    // 節點 id 相對於啟動資料夾；用絕對路徑，不受執行器的根目錄影響 / The node id is relative to the launch folder. An absolute path does not
+    // depend on the runner's root.
+    RunCommand command = command_;
+    command.arguments = singleTestArguments(command.arguments, absolutePath(test->file) + test->nodeId.mid(test->nodeId.indexOf(QStringLiteral("::"))));
+    emit debugRequested(command);
+}
+
+void TestConsole::showMenu(const QPoint& position) {
+    if (tree_->selectedItems().isEmpty()) {
+        return;
+    }
+    auto* menu = new QMenu(this);
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addAction(icon(IconId::Run, IconTone::Success), tr("Run Selected"), this, &TestConsole::runSelected)->setEnabled(!isRunning());
+    menu->addAction(icon(IconId::Debug, IconTone::Success), tr("Debug This Test"), this, &TestConsole::debugSelected)->setEnabled(selectedTest() != nullptr);
+    menu->addAction(tr("Go to Source"), this, [this] { activate(tree_->selectedItems().value(0)); });
+    menu->popup(tree_->viewport()->mapToGlobal(position));
 }
 
 QStringList TestConsole::selectedNodeIds() const {
@@ -492,6 +528,7 @@ void TestConsole::populateBatch() {
 }
 
 void TestConsole::showDetails() {
+    debugButton_->setEnabled(selectedTest() != nullptr);
     const QList<QTreeWidgetItem*> selected = tree_->selectedItems();
     const QVariant index = selected.isEmpty() ? QVariant() : selected.first()->data(kTimeColumn, kResultRole);
     if (!index.isValid()) {
@@ -563,6 +600,7 @@ TestConsole* TestsPanel::addConsole(const QString& title) {
     });
     tabs_->addTab(console, title);
     connect(console, &TestConsole::locationActivated, this, &TestsPanel::locationActivated);
+    connect(console, &TestConsole::debugRequested, this, &TestsPanel::debugRequested);
     connect(console, &TestConsole::runningChanged, this, [this] { emit runningChanged(isRunning()); });
     connect(console, &TestConsole::ended, this, [this, console](int passed, int failed, const QString& summary) {
         emit sessionEnded(console->windowTitle(), passed, failed, summary);

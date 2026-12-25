@@ -67,6 +67,14 @@ private slots:
         QVERIFY(!collision.error.isEmpty());
     }
 
+    void oneTestKeepsTheOptionsOfTheRun() {
+        const QString target = "D:/work/tests/test_a.py::TestX::test_y[1]";
+        QCOMPARE(je::singleTestArguments({"-X", "utf8", "-m", "pytest", "tests", "-x", "--rootdir=..", "--", "more"}, target),
+                 QStringList({"-X", "utf8", "-m", "pytest", "--rootdir=..", target}));
+        QCOMPARE(je::singleTestArguments({"C:/tmp/jeditor_test_runner.py", "--mode=unittest", "tests"}, target),
+                 QStringList({"C:/tmp/jeditor_test_runner.py", "--mode=unittest", target}));
+    }
+
     void failuresAreWrittenOutWithTheirPlace() {
         auto results = je::parseJUnitXml(kXml);
         const QString text = je::failuresText(results, 5);

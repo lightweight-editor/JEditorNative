@@ -34,6 +34,24 @@ void MainWindow::createTestsPanel() {
     tests_->setBeforeRemoteRun([this](const RemoteHost& host, const std::function<void(bool)>& done) { saveAndUpload(host, done); });
     connect(tests_, &TestsPanel::locationActivated, this,
             [this](const QString& path, int line, int column) { openLocation(path, {line, column}); });
+    connect(tests_, &TestsPanel::debugRequested, this, &MainWindow::debugTest);
+}
+
+void MainWindow::debugTest(const RunCommand& command) {
+    const auto start = [this, command](bool ready) {
+        if (ready) {
+            RunConfig config;
+            config.kind = RunConfig::Kind::Pytest;
+            DebugLaunch launch = debugLaunch(config, command);
+            launch.exceptionFilters = failureFilters();
+            startDebugging(launch);
+        }
+    };
+    if (command.remote) {
+        saveAndUpload(*command.remote, start);
+    } else if (saveAll([start] { start(true); })) {
+        start(true);
+    }
 }
 
 RunConfig MainWindow::testConfig(const QString& target) {
