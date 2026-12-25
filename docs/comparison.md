@@ -33,6 +33,7 @@ five could not be read, so it is the median of four. Memory was measured once fo
   for. It finds more problems and has deeper support for frameworks. The [feature map](pycharm-feature-map.md) lists what is missing here.
 - **It has far fewer extensions.** VS Code has an extension for almost every language and service. JEditor Native is made for Python and has
   a small set of plugins.
+- **The Agents window was not part of it.** It has been open by default since then and adds 2 to 5 MiB.
 - **It was measured by its own developers**, for the task that it is made for. Run the script yourself if a number matters to you.
 
 ## What was measured

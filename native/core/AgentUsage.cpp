@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLocale>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 
@@ -23,7 +24,7 @@ namespace je {
 
 namespace {
 
-constexpr int kLedgerVersion = 1;
+constexpr int kLedgerVersion = 2;
 constexpr qsizetype kChunkBytes = 1024 * 1024;
 // 帶著用量的行不會這麼長；這樣的行夾帶的是圖片或整個檔案 / No line with usage is this long. These carry images or whole files.
 constexpr qsizetype kMaxLineBytes = 16 * 1024 * 1024;
@@ -123,7 +124,34 @@ void keepNewest(QList<AgentLimit>& limits, const AgentLimit& limit) {
     }
 }
 
+/// Claude Code 的紀錄是 專案/對話.jsonl，子代理的在 專案/對話/ 底下
+/// Claude Code's logs are project/conversation.jsonl, with those of sub-agents below project/conversation/.
+QString claudeConversation(const QString& key) {
+    const QString name = key.section(u'/', 1, 1);
+    return name.endsWith(u".jsonl") ? name.chopped(6) : name;
+}
+
+/// 這些對話從什麼時候開始寫紀錄；Codex 的子代理各有自己的檔案，都在這之後 / When these conversations began. Codex's sub-agents have files of
+/// their own, all written after that.
+qint64 codexStart(const QList<UsageSource>& sources, const QSet<QString>& conversations, qint64 from) {
+    // rollout-2026-12-20T17-40-22-<代號>.jsonl / rollout-2026-12-20T17-40-22-<id>.jsonl
+    static const QRegularExpression pattern(QStringLiteral(R"(^rollout-(\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d)-(.+)\.jsonl$)"));
+    for (const UsageSource& source : sources) {
+        if (source.agent != QLatin1StringView(kCodex)) {
+            continue;
+        }
+        if (const QRegularExpressionMatch match = pattern.match(source.key); match.hasMatch() && conversations.contains(match.captured(2))) {
+            from = std::min(from, QDateTime::fromString(match.captured(1), QStringLiteral("yyyy-MM-ddTHH-mm-ss")).toMSecsSinceEpoch());
+        }
+    }
+    return from;
+}
+
 void addSources(QList<UsageSource>& sources, const char* agent, const QString& folder, bool keyIsFileName) {
+    // 空的路徑會變成目前的資料夾 / An empty path would mean the current folder.
+    if (folder.isEmpty()) {
+        return;
+    }
     const QDir root(folder);
     QDirIterator files(folder, {QStringLiteral("*.jsonl")}, QDir::Files, QDirIterator::Subdirectories);
     while (files.hasNext()) {
@@ -172,6 +200,9 @@ QList<UsageSource> findUsageSources(const UsageFolders& folders) {
 void UsageLog::read(const UsageSource& source, const std::atomic_bool& cancelled, const std::function<void(qint64)>& progress) {
     if (source.size < offset_) {
         *this = UsageLog(agent_);
+    }
+    if (agent_ == QLatin1StringView(kClaudeCode)) {
+        conversation_ = claudeConversation(source.key);
     }
     // 代理可能正在寫，也可能剛好刪掉它 / The agent may be writing to it, or may have just deleted it.
     QFile file(source.path);
@@ -234,6 +265,10 @@ void UsageLog::addCodex(QByteArrayView line) {
         addCodexCount(payload, timeOf(json));
         return;
     }
+    // 子代理的紀錄接著抄了上層的開頭，只有第一個是它自己的 / A sub-agent's log goes on with its parent's beginning, so only the first is its own.
+    if (conversation_.isEmpty()) {
+        conversation_ = payload.value("session_id").toString(payload.value("id").toString());
+    }
     if (folder_.isEmpty() && payload.contains("cwd")) {
         folder_ = QDir::cleanPath(payload.value("cwd").toString());
     }
@@ -276,7 +311,7 @@ QList<UsageRow> UsageLog::rows() const {
     QList<UsageRow> rows;
     for (auto it = rows_.cbegin(); it != rows_.cend(); ++it) {
         if (it.value().tokens() > 0) {
-            rows.append({QDate::fromJulianDay(it.key().first), agent_, it.key().second, folder_, it.value()});
+            rows.append({QDate::fromJulianDay(it.key().first), agent_, it.key().second, folder_, it.value(), conversation_});
         }
     }
     return rows;
@@ -295,7 +330,7 @@ QJsonObject UsageLog::save() const {
     for (const AgentLimit& limit : limits_) {
         limits.append(toJson(limit));
     }
-    return {{"agent", agent_}, {"folder", folder_}, {"model", model_}, {"size", size_}, {"modified", modified_}, {"offset", offset_},
+    return {{"agent", agent_}, {"folder", folder_}, {"model", model_}, {"conversation", conversation_}, {"size", size_}, {"modified", modified_}, {"offset", offset_},
             {"total", lastTotal_}, {"recent", recent}, {"rows", rows}, {"limits", limits}};
 }
 
@@ -303,6 +338,7 @@ UsageLog UsageLog::load(const QJsonObject& json) {
     UsageLog log(json.value("agent").toString());
     log.folder_ = json.value("folder").toString();
     log.model_ = json.value("model").toString();
+    log.conversation_ = json.value("conversation").toString();
     log.size_ = json.value("size").toInteger(-1);
     log.modified_ = json.value("modified").toInteger();
     log.offset_ = json.value("offset").toInteger();
@@ -349,11 +385,15 @@ bool UsageLedger::save(const QString& path) const {
     return file.open(QIODevice::WriteOnly) && file.write(content) == content.size() && file.commit();
 }
 
-bool UsageLedger::update(QList<UsageSource> sources, const QDateTime& since, const std::atomic_bool& cancelled, const std::function<void(const UsageReport&)>& report) {
+bool UsageLedger::update(QList<UsageSource> sources, const QDateTime& since, const QSet<QString>& conversations, const std::atomic_bool& cancelled,
+                         const std::function<void(const UsageReport&)>& report) {
     const qint64 from = since.isValid() ? since.toMSecsSinceEpoch() : 0;
-    sources.removeIf([this, from](const UsageSource& source) {
+    const qint64 codexFrom = codexStart(sources, conversations, from);
+    sources.removeIf([&](const UsageSource& source) {
         const auto known = logs_.constFind(logKey(source));
-        return source.modified < from || (known != logs_.cend() && known->isUpToDate(source));
+        const bool isCodex = source.agent == QLatin1StringView(kCodex);
+        const bool isOld = source.modified < (isCodex ? codexFrom : from) && (isCodex || !conversations.contains(claudeConversation(source.key)));
+        return isOld || (known != logs_.cend() && known->isUpToDate(source));
     });
     std::sort(sources.begin(), sources.end(), [](const UsageSource& a, const UsageSource& b) { return a.modified > b.modified; });
     qint64 all = 0;
@@ -410,6 +450,14 @@ QList<UsageLine> summarizeUsage(const QList<UsageRow>& rows, const UsageFilter& 
         return group == UsageGroup::Day ? a.name > b.name : a.total.tokens() > b.total.tokens();
     });
     return lines;
+}
+
+QHash<QString, UsageTotal> conversationTotals(const QList<UsageRow>& rows) {
+    QHash<QString, UsageTotal> totals;
+    for (const UsageRow& row : rows) {
+        totals[row.conversation] += row.total;
+    }
+    return totals;
 }
 
 QString shortCount(qint64 count) {

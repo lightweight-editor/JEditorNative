@@ -284,6 +284,15 @@ counts once. `core/ModelPrices` holds the list prices and their date: an unknown
 Codex's log and from Claude Code's status line, which runs `JEditorMcp --claude-limits` (`<config>/claude-limits.json`). The editor never
 reads an agent's login and asks no server.
 
+**Finding running agents.** `core/RunningAgents` looks on a worker, every 5 s and only while the Agents window can be seen. Claude Code registers
+each session in `<CLAUDE_CONFIG_DIR>/sessions/<pid>.json` (state, folder, name); its helpers have the same program name, so the process list
+would not do. Others are recognized in the process list by program or, under node and Python, by script. Listing processes costs about 20 ms, so
+it happens every 15 s, and only known ones are checked in between. A Codex process belongs to the log of its folder that was written last.
+`listAgents` joins the result with the reported states, one row for each agent: hooks win, then what was found, then what the terminal showed.
+An agent is in one of this window's terminals when that terminal's process is among its ancestors, so it can be controlled without any
+setup. `UsageRow::conversation` links a row to its cost; sub-agents count for the conversation that started them. The window opens with the first
+project unless `window/agentsOpen` says that it was closed.
+
 Every tool has a `McpAccess` level (read, run, change). The user chooses the level per project (`project-<hash>/mcpAccess`, read
 by default, never exported). The helper lists only allowed tools, but `MainWindow::mcpBridge` makes the decision for each call.
 The editor resolves paths inside the project only and reads files and searches on workers.

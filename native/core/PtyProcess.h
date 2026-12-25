@@ -43,6 +43,8 @@ public:
     void resize(int columns, int rows);
     void terminate();
     bool isRunning() const;
+    /// 終端機裡第一個程式的編號，沒有在執行時是 0 / The number of the program started in the terminal, or 0 while none runs.
+    qint64 processId() const;
 
 signals:
     void screenChanged(const std::shared_ptr<const VtScreen>& screen, DirtyRegion dirty);

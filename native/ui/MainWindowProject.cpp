@@ -197,6 +197,7 @@ MainWindow* MainWindow::projectWindow(const QString& root) {
 MainWindow* MainWindow::openProjectWindow(const QString& root) {
     // 同一個行程開新視窗：Qt 與共用的資料只載入一次，比另開一個程式省記憶體
     // A new window in the same process: Qt and shared data load once, cheaper than a second program.
+    rememberAgentPanel();
     auto* window = new MainWindow;
     window->setAttribute(Qt::WA_DeleteOnClose);
     window->restoreState(saveState());

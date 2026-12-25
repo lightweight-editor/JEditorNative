@@ -152,6 +152,10 @@ bool TerminalWidget::submitText(const QString& text) {
     return true;
 }
 
+qint64 TerminalWidget::processId() const {
+    return pty_->processId();
+}
+
 bool TerminalWidget::isRunning() const {
     return pending_.has_value() || pty_->isRunning();
 }

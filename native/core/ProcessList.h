@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QDateTime>
 #include <QList>
 #include <QString>
 
@@ -12,7 +13,21 @@ struct ProcessInfo {
     qint64 pid = 0;
     QString name;
     QString commandLine;
+    qint64 parent = 0;
 };
+
+/// 所有程序的編號、名稱與上層；不含命令列，所以很快 / Every process with its number, name and parent. Without command lines, so it is quick.
+QList<ProcessInfo> allProcesses();
+/// 讀不到時（例如別的使用者的程序）是空的 / Empty when it cannot be read, such as for another user's process.
+QString processCommandLine(qint64 pid);
+
+struct ProcessOrigin {
+    QDateTime started;
+    /// 目前的工作資料夾 / Its current working folder.
+    QString folder;
+};
+/// 讀不到的部分是空的，已經結束的全部是空的 / What cannot be read stays empty, and so does everything about a process that has ended.
+ProcessOrigin processOrigin(qint64 pid);
 
 /// 列出名稱符合 namePrefix（不分大小寫）的程序與它們的命令列；在背景執行緒呼叫，可能要幾十毫秒。
 /// List the processes whose name starts with namePrefix (case-insensitive), with their command

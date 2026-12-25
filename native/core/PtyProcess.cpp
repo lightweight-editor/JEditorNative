@@ -298,6 +298,7 @@ public:
 
     int exitCode() const { return exitCode_; }
     QString launchError() const { return error_; }
+    qint64 processId() const { return processId_.load(); }
 
 signals:
     void frameReady(const std::shared_ptr<const VtScreen>& screen, DirtyRegion dirty);
@@ -312,12 +313,14 @@ protected:
         if (!startConsole(console, size)) {
             return;
         }
+        processId_.store(GetProcessId(console.process()));
         screen_ = std::make_unique<VtScreen>(size.X, size.Y);
         // ConPTY 兩端都可能阻塞。寫入期間仍要能讀取輸出、處理調整大小與關閉。
         // Either ConPTY pipe can block. Input must not prevent output, resize or shutdown.
         std::thread reader([this, &console] { read(console.output()); });
         std::thread writer([this, &console] { input_.pump(console.input()); });
         waitForChanges(console);
+        processId_.store(0);
         input_.stop();
         CancelSynchronousIo(writer.native_handle());
         // 關閉時仍可能送出最後的輸出，讀取端要等到 EOF 才能結束。
@@ -428,6 +431,8 @@ private:
     COORD size_;
     std::mutex sizeMutex_;
     std::atomic_bool stopping_ = false;
+    /// 執行期間才有；結束後編號可能給別的程式用 / Set only while it runs, since the number may go to another program afterwards.
+    std::atomic<qint64> processId_ = 0;
     Handle stop_{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     Handle resized_{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
     Handle frame_{CreateEventW(nullptr, FALSE, FALSE, nullptr)};
@@ -920,6 +925,7 @@ public:
 
     int exitCode() const { return exitCode_; }
     QString launchError() const { return error_; }
+    qint64 processId() const { return processId_.load(); }
 
 signals:
     void frameReady(const std::shared_ptr<const VtScreen>& screen, DirtyRegion dirty);
@@ -934,8 +940,10 @@ protected:
         if (!startTerminal(terminal, size)) {
             return;
         }
+        processId_.store(terminal.pid());
         screen_ = std::make_unique<VtScreen>(size.columns, size.rows);
         const bool exited = waitForChanges(terminal);
+        processId_.store(0);
         input_.stop();
         if (exited && !stopping_.load()) {
             drainAfterExit(terminal.master());
@@ -1109,6 +1117,8 @@ private:
     GridSize size_;
     std::mutex sizeMutex_;
     std::atomic_bool stopping_ = false;
+    /// 執行期間才有；結束後編號可能給別的程式用 / Set only while it runs, since the number may go to another program afterwards.
+    std::atomic<qint64> processId_ = 0;
     std::atomic_bool resized_ = false;
     std::atomic_bool frameRequested_ = false;
     Fd wakeRead_;
@@ -1198,6 +1208,10 @@ bool PtyProcess::start(const std::optional<QStringList>& command, const QString&
 
 bool PtyProcess::isRunning() const {
     return !session_.isNull();
+}
+
+qint64 PtyProcess::processId() const {
+    return session_ ? session_->processId() : 0;
 }
 
 bool PtyProcess::write(const QByteArray& bytes) {

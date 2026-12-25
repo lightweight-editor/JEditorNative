@@ -79,6 +79,8 @@ public:
     TerminalWidget* terminalNamed(const QString& name) const;
     /// 還在執行的終端機的代號 / The names of the terminals that still run.
     QStringList openTerminals() const;
+    /// 每個終端機裡的程式編號與終端機的名稱 / The number of the program in each terminal, and the terminal's name.
+    QHash<qint64, QString> processes() const;
     /// 在分頁上標出代理的狀態 / Mark the agents' state on the tabs.
     void showAgents(const QList<AgentSession>& agents);
 

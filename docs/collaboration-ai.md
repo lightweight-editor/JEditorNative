@@ -172,10 +172,15 @@ and what it is waiting for, and never your prompts or the agent's answers.
 
 ### Control agents and see what they use
 
-Click the **robot icon** on the right, or choose **Tools › Agents**. A dot on the icon says that an agent needs you, is working or is
-done.
+The **Agents** window on the right is open when you first open a project. The **robot icon** closes and opens it, and the editor remembers
+which you prefer. A dot on the icon says that an agent of this project needs you, is working or is done.
 
-The upper half lists the agents of every project, this one first:
+The upper half lists every agent that runs on this computer, in the editor or in any other terminal, with this project's first. There is
+nothing to set up. Each line has the project, the state and what the conversation has cost so far, and the line above adds them up.
+
+- **Claude Code and Codex** show their state and cost.
+- **Gemini CLI, Copilot CLI, Cursor CLI, OpenCode, Qwen Code and Aider** are listed as running, without a state or a cost.
+- A new agent appears within 15 seconds. Agents in a container, in WSL or on another computer are not found.
 
 | To | Do this |
 | --- | --- |
@@ -186,7 +191,7 @@ The upper half lists the agents of every project, this one first:
 | Answer it, or read along | **Go to Its Terminal**, or double-click the agent |
 | Look at its changes | **Review Changes** |
 
-Only agents in this window's terminals can be controlled; of the others you see the state. While an agent waits for your approval, answer
+Only agents in this window's terminals can be controlled; the others can be watched and reviewed. While an agent waits for your approval, answer
 it in its terminal: text from here could pass for the answer.
 
 The lower half shows the tokens and the estimated cost of **Claude Code** and **Codex**, today or for a longer time, by model, project or
@@ -198,8 +203,8 @@ include what you did outside the editor. The first look at a long time can take 
 - **How much of your plan is used** shows by itself for Codex. For Claude Code, click **Show Claude Code's limits…** and add the copied
   setting to its `settings.json`. A status line of your own keeps working. The bar turns yellow from 80 %.
 
-Nothing is sent anywhere, and the editor does not use your login. It keeps the numbers, model names, days and folders in its settings folder,
-never your prompts or the answers.
+Nothing is sent anywhere, and the editor does not use your login. It keeps the numbers, model names, days, folders and the conversations' ids in
+its settings folder, never your prompts or the answers. The name that Claude Code gave a conversation is shown but not kept.
 
 ### Hand work to an agent
 

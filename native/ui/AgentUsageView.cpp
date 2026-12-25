@@ -44,24 +44,6 @@ QThreadPool* usagePool() {
     return pool;
 }
 
-QString costText(const UsageTotal& total) {
-    if (total.cost <= 0) {
-        return total.unpriced > 0 ? AgentUsageView::tr("unknown") : QStringLiteral("$0");
-    }
-    const QString cost = total.cost < kSmallestCost ? QStringLiteral("<$0.01") : u'$' + QLocale().toString(total.cost, 'f', 2);
-    return total.unpriced > 0 ? cost + u'+' : cost;
-}
-
-QString details(const UsageTotal& total) {
-    const QLocale locale;
-    QString text = AgentUsageView::tr("Input %1\nWritten to the cache %2\nRead from the cache %3\nOutput %4")
-                       .arg(locale.toString(total.input), locale.toString(total.cacheWrite), locale.toString(total.cacheRead), locale.toString(total.output));
-    if (total.unpriced > 0) {
-        text += u'\n' + AgentUsageView::tr("The cost leaves out %1 tokens of models whose price is not known.").arg(locale.toString(total.unpriced));
-    }
-    return text;
-}
-
 QString lineName(const UsageLine& line, UsageGroup group) {
     if (line.name.isEmpty()) {
         return AgentUsageView::tr("unknown");
@@ -107,6 +89,24 @@ QWidget* limitRow(const AgentLimit& limit, QWidget* parent) {
 }
 
 }  // namespace
+
+QString costText(const UsageTotal& total) {
+    if (total.cost <= 0) {
+        return total.unpriced > 0 ? AgentUsageView::tr("unknown") : QStringLiteral("$0");
+    }
+    const QString cost = total.cost < kSmallestCost ? QStringLiteral("<$0.01") : u'$' + QLocale().toString(total.cost, 'f', 2);
+    return total.unpriced > 0 ? cost + u'+' : cost;
+}
+
+QString usageDetails(const UsageTotal& total) {
+    const QLocale locale;
+    QString text = AgentUsageView::tr("Input %1\nWritten to the cache %2\nRead from the cache %3\nOutput %4")
+                       .arg(locale.toString(total.input), locale.toString(total.cacheWrite), locale.toString(total.cacheRead), locale.toString(total.output));
+    if (total.unpriced > 0) {
+        text += u'\n' + AgentUsageView::tr("The cost leaves out %1 tokens of models whose price is not known.").arg(locale.toString(total.unpriced));
+    }
+    return text;
+}
 
 AgentUsageView::AgentUsageView(QString configFolder, QWidget* parent)
     : QWidget(parent), configFolder_(std::move(configFolder)), folders_(UsageFolders::of(QProcessEnvironment::systemEnvironment(), QDir::homePath())),
@@ -225,12 +225,21 @@ void AgentUsageView::hideEvent(QHideEvent* event) {
     }
     books_.reset();
     report_ = {};
+    totals_.clear();
     showUsage();
 }
 
 QDate AgentUsageView::from() const {
     const int days = range_->currentData().toInt();
     return days > 0 ? QDate::currentDate().addDays(1 - days) : QDate();
+}
+
+void AgentUsageView::setConversations(const QSet<QString>& conversations) {
+    const bool isNew = !conversations_.contains(conversations);
+    conversations_ = conversations;
+    if (isNew) {
+        refresh();
+    }
 }
 
 void AgentUsageView::refresh() {
@@ -261,7 +270,7 @@ void AgentUsageView::refresh() {
     });
     const QDate first = from();
     watcher->setFuture(QtConcurrent::run(usagePool(), [books = books_, cancelled = cancelled_, folders = folders_, config = QDir(configFolder_),
-                                                       since = first.isValid() ? first.startOfDay() : QDateTime()](QPromise<UsageReport>& promise) {
+                                                       since = first.isValid() ? first.startOfDay() : QDateTime(), conversations = conversations_](QPromise<UsageReport>& promise) {
         const QString file = config.filePath(QLatin1StringView(kLedgerFile));
         const auto send = [&promise, &config](UsageReport report) {
             report.limits.append(readClaudeLimits(config.filePath(QLatin1StringView(kClaudeLimitsFile))));
@@ -270,7 +279,7 @@ void AgentUsageView::refresh() {
         if (!std::exchange(books->loaded, true)) {
             books->ledger = UsageLedger::load(file);
         }
-        if (books->ledger.update(findUsageSources(folders), since, *cancelled, send)) {
+        if (books->ledger.update(findUsageSources(folders), since, conversations, *cancelled, send)) {
             books->ledger.save(file);
         }
         UsageReport report = books->ledger.report();
@@ -281,10 +290,12 @@ void AgentUsageView::refresh() {
 
 void AgentUsageView::take(const UsageReport& report) {
     report_ = report;
+    totals_ = conversationTotals(report.rows);
     progress_->setText(tr("Reading the agents' logs… %1%").arg(report.percent));
     progress_->setVisible(!report.finished);
     showUsage();
     showLimits();
+    emit updated();
 }
 
 void AgentUsageView::showUsage() {
@@ -298,12 +309,12 @@ void AgentUsageView::showUsage() {
         item->setTextAlignment(Cost, Qt::AlignRight | Qt::AlignVCenter);
         const QString title = line.agent.isEmpty() ? QDir::toNativeSeparators(line.name) : line.agent + QStringLiteral(" · ") + line.name;
         for (int column = 0; column < ColumnCount; ++column) {
-            item->setToolTip(column, title + u'\n' + details(line.total));
+            item->setToolTip(column, title + u'\n' + usageDetails(line.total));
         }
         all += line.total;
     }
     total_->setText(all.tokens() == 0 ? tr("No use of Claude Code or Codex was found.") : tr("%1 tokens, about %2").arg(shortCount(all.tokens()), costText(all)));
-    total_->setToolTip(all.tokens() == 0 ? QString() : details(all));
+    total_->setToolTip(all.tokens() == 0 ? QString() : usageDetails(all));
 }
 
 void AgentUsageView::showLimits() {

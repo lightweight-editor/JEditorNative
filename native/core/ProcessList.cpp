@@ -1,6 +1,8 @@
 #include "core/ProcessList.h"
 
+#include <QDir>
 #include <QProcess>
+#include <QTimeZone>
 
 #ifdef Q_OS_WIN
 #ifndef NOMINMAX
@@ -9,8 +11,8 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #elif defined(Q_OS_LINUX)
-#include <QDir>
 #include <QFile>
+#include <unistd.h>
 #elif defined(Q_OS_MACOS)
 #include <array>
 #include <cstring>
@@ -41,6 +43,13 @@ struct UnicodeString {
     PWSTR buffer;
 };
 
+// 先確認函式存在，不連結未公開的匯入程式庫 / Looked up at run time instead of linking an undocumented import library.
+QueryInformation queryInformation() {
+    static const auto query = reinterpret_cast<QueryInformation>(
+        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess")));
+    return query;
+}
+
 QString commandLineOf(DWORD pid, QueryInformation query) {
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     if (process == nullptr) {
@@ -55,6 +64,45 @@ QString commandLineOf(DWORD pid, QueryInformation query) {
     }
     CloseHandle(process);
     return result;
+}
+
+// 工作資料夾只存在程序自己的記憶體裡：PEB → 啟動參數 → CurrentDirectory。這些位置在 64 位元的 Windows 上一直沒有變過，psutil 也這樣讀
+// The working folder exists only in the process's own memory: PEB, then its parameters, then CurrentDirectory. These offsets have
+// never changed on 64-bit Windows, and psutil reads them as well.
+constexpr ULONG kProcessBasicInformation = 0;
+constexpr std::size_t kPebParameters = 0x20;
+constexpr std::size_t kParametersFolder = 0x38;
+constexpr USHORT kMaxFolderBytes = 32 * 1024;
+
+struct BasicInformation {
+    PVOID exitStatus;
+    char* peb;
+    PVOID others[4];
+};
+
+QString folderOf(HANDLE process) {
+    BasicInformation basic{};
+    ULONG returned = 0;
+    char* parameters = nullptr;
+    UnicodeString folder{};
+    const auto read = [process](const char* from, void* to, SIZE_T bytes) {
+        SIZE_T done = 0;
+        return ReadProcessMemory(process, from, to, bytes, &done) != 0 && done == bytes;
+    };
+    if (queryInformation() == nullptr || queryInformation()(process, kProcessBasicInformation, &basic, sizeof(basic), &returned) != 0 || basic.peb == nullptr
+        || !read(basic.peb + kPebParameters, &parameters, sizeof(parameters)) || parameters == nullptr
+        || !read(parameters + kParametersFolder, &folder, sizeof(folder)) || folder.length == 0 || folder.length > kMaxFolderBytes) {
+        return {};
+    }
+    QString path(folder.length / static_cast<int>(sizeof(wchar_t)), Qt::Uninitialized);
+    return read(reinterpret_cast<const char*>(folder.buffer), path.data(), folder.length) ? QDir::cleanPath(QDir::fromNativeSeparators(path)) : QString();
+}
+
+QDateTime fromFileTime(const FILETIME& time) {
+    // FILETIME 從 1601 年起算，單位是 100 奈秒 / FILETIME counts units of 100 ns from the year 1601.
+    constexpr qint64 kUnitsPerMs = 10000;
+    constexpr qint64 kMsTo1970 = 11644473600000;
+    return QDateTime::fromMSecsSinceEpoch(static_cast<qint64>(static_cast<quint64>(time.dwHighDateTime) << 32 | time.dwLowDateTime) / kUnitsPerMs - kMsTo1970, QTimeZone::UTC);
 }
 #else
 // 把參數接回 QProcess::splitCommand 讀得懂的一行（三個引號是字面引號）
@@ -77,6 +125,27 @@ QString commandLineOf(DWORD pid, QueryInformation query) {
 QByteArray readProcFile(const QString& pid, const char* name) {
     QFile file(QStringLiteral("/proc/%1/%2").arg(pid, QLatin1StringView(name)));
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+// stat 的第二欄是括號裡的名稱，可能含有空白，所以從最後一個右括號之後數起；第 4 欄是上層，第 22 欄是啟動時間
+// The second field of stat is the name in parentheses, which may hold spaces, so counting starts after the last one. Field 4 is the
+// parent and field 22 the start time.
+constexpr qsizetype kStatParent = 1;
+constexpr qsizetype kStatStarted = 19;
+
+qint64 statField(const QString& pid, qsizetype index) {
+    const QByteArray stat = readProcFile(pid, "stat");
+    return stat.mid(stat.lastIndexOf(')') + 2).split(' ').value(index).toLongLong();
+}
+
+qint64 bootSeconds() {
+    static const qint64 seconds = [] {
+        QFile file(QStringLiteral("/proc/stat"));
+        const QByteArray stat = file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        const qsizetype at = stat.indexOf("btime ");
+        return at < 0 ? 0 : stat.mid(at + 6, stat.indexOf('\n', at) - at - 6).toLongLong();
+    }();
+    return seconds;
 }
 
 // cmdline 以 NUL 分隔參數 / cmdline separates arguments with NUL.
@@ -148,16 +217,9 @@ QString commandLineOf(pid_t pid) {
 
 }  // namespace
 
-QList<ProcessInfo> listProcesses(const QString& namePrefix) {
+QList<ProcessInfo> allProcesses() {
     QList<ProcessInfo> result;
 #ifdef Q_OS_WIN
-    const auto query = reinterpret_cast<QueryInformation>(
-        reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess")));
-    // 先確認函式存在再拍快照，否則快照的控制代碼會外洩。
-    // Check the function before taking the snapshot so its handle is never leaked.
-    if (query == nullptr) {
-        return result;
-    }
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snapshot == INVALID_HANDLE_VALUE) {
         return result;
@@ -165,10 +227,7 @@ QList<ProcessInfo> listProcesses(const QString& namePrefix) {
     PROCESSENTRY32W entry{};
     entry.dwSize = sizeof(entry);
     for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
-        const QString name = QString::fromWCharArray(entry.szExeFile);
-        if (name.startsWith(namePrefix, Qt::CaseInsensitive)) {
-            result.append({static_cast<qint64>(entry.th32ProcessID), name, commandLineOf(entry.th32ProcessID, query)});
-        }
+        result.append({static_cast<qint64>(entry.th32ProcessID), QString::fromWCharArray(entry.szExeFile), {}, static_cast<qint64>(entry.th32ParentProcessID)});
     }
     CloseHandle(snapshot);
 #elif defined(Q_OS_LINUX)
@@ -178,20 +237,81 @@ QList<ProcessInfo> listProcesses(const QString& namePrefix) {
         bool numeric = false;
         const qint64 pid = entry.toLongLong(&numeric);
         const QString name = numeric ? QString::fromLocal8Bit(readProcFile(entry, "comm")).trimmed() : QString();
-        if (!name.isEmpty() && name.startsWith(namePrefix, Qt::CaseInsensitive)) {
-            result.append({pid, name, commandLineOf(entry)});
+        if (!name.isEmpty()) {
+            result.append({pid, name, {}, statField(entry, kStatParent)});
         }
     }
 #elif defined(Q_OS_MACOS)
     for (const pid_t pid : allProcessIds()) {
         const QString name = pid > 0 ? processName(pid) : QString();
-        if (!name.isEmpty() && name.startsWith(namePrefix, Qt::CaseInsensitive)) {
-            result.append({static_cast<qint64>(pid), name, commandLineOf(pid)});
+        if (!name.isEmpty()) {
+            proc_bsdinfo info{};
+            const bool known = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) == static_cast<int>(sizeof(info));
+            result.append({static_cast<qint64>(pid), name, {}, known ? static_cast<qint64>(info.pbi_ppid) : 0});
         }
     }
-#else
-    Q_UNUSED(namePrefix)
 #endif
+    return result;
+}
+
+QString processCommandLine(qint64 pid) {
+#ifdef Q_OS_WIN
+    return queryInformation() != nullptr ? commandLineOf(static_cast<DWORD>(pid), queryInformation()) : QString();
+#elif defined(Q_OS_LINUX)
+    return commandLineOf(QString::number(pid));
+#elif defined(Q_OS_MACOS)
+    return commandLineOf(static_cast<pid_t>(pid));
+#else
+    Q_UNUSED(pid)
+    return {};
+#endif
+}
+
+ProcessOrigin processOrigin(qint64 pid) {
+    ProcessOrigin origin;
+#ifdef Q_OS_WIN
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, static_cast<DWORD>(pid));
+    if (process == nullptr) {
+        return origin;
+    }
+    FILETIME created{};
+    FILETIME ended{};
+    FILETIME kernel{};
+    FILETIME user{};
+    // 只要還有人握著它，結束的程序仍然打得開 / An ended process can still be opened while somebody holds it.
+    DWORD code = 0;
+    if (GetExitCodeProcess(process, &code) != 0 && code == STILL_ACTIVE && GetProcessTimes(process, &created, &ended, &kernel, &user) != 0) {
+        origin.started = fromFileTime(created);
+        origin.folder = folderOf(process);
+    }
+    CloseHandle(process);
+#elif defined(Q_OS_LINUX)
+    const QString id = QString::number(pid);
+    if (const qint64 ticks = statField(id, kStatStarted); ticks > 0 && bootSeconds() > 0) {
+        origin.started = QDateTime::fromSecsSinceEpoch(bootSeconds() + ticks / sysconf(_SC_CLK_TCK), QTimeZone::UTC);
+    }
+    origin.folder = QFile::symLinkTarget(QStringLiteral("/proc/%1/cwd").arg(id));
+#elif defined(Q_OS_MACOS)
+    proc_bsdinfo info{};
+    if (proc_pidinfo(static_cast<int>(pid), PROC_PIDTBSDINFO, 0, &info, sizeof(info)) == static_cast<int>(sizeof(info))) {
+        origin.started = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(info.pbi_start_tvsec), QTimeZone::UTC);
+    }
+    proc_vnodepathinfo paths{};
+    if (proc_pidinfo(static_cast<int>(pid), PROC_PIDVNODEPATHINFO, 0, &paths, sizeof(paths)) == static_cast<int>(sizeof(paths))) {
+        origin.folder = QString::fromLocal8Bit(paths.pvi_cdir.vip_path);
+    }
+#else
+    Q_UNUSED(pid)
+#endif
+    return origin;
+}
+
+QList<ProcessInfo> listProcesses(const QString& namePrefix) {
+    QList<ProcessInfo> result = allProcesses();
+    result.removeIf([&namePrefix](const ProcessInfo& process) { return !process.name.startsWith(namePrefix, Qt::CaseInsensitive); });
+    for (ProcessInfo& process : result) {
+        process.commandLine = processCommandLine(process.pid);
+    }
     return result;
 }
 

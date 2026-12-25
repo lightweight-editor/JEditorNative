@@ -37,8 +37,7 @@ function(jeditor_add_test name)
     # PATH is prepended to: written into ENVIRONMENT, the semicolons inside PATH split the list and
     # the tests could no longer find programs such as git.
     set_tests_properties(${name} PROPERTIES
-        # 代理的紀錄可能有好幾 GB，也是開發者自己的 / The agents' logs can be gigabytes, and they are the developer's own.
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/${name};CLAUDE_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/${name}/claude;CODEX_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-config/${name}/codex"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/${name}"
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 endfunction()
 
@@ -423,5 +422,17 @@ jeditor_add_test(test_agents jeditor_ui)
 target_compile_definitions(test_agents PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
 add_dependencies(test_agents JEditorMcp)
 set_property(TEST test_agents APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+jeditor_add_test(test_running_agents jeditor_core)
+set_property(TEST test_running_agents APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_agent_panel jeditor_ui)
 set_property(TEST test_agent_panel APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+
+# 代理的紀錄可能有好幾 GB，也是開發者自己的，而主視窗一打開就會讀。上面有些測試會整個換掉環境，所以最後才加
+# The agents' logs can be gigabytes and are the developer's own, and the main window reads them as soon as it opens. Some tests above
+# replace their environment as a whole, so this comes last.
+get_property(_all_tests DIRECTORY PROPERTY TESTS)
+foreach(_test IN LISTS _all_tests)
+    set_property(TEST ${_test} APPEND PROPERTY ENVIRONMENT_MODIFICATION
+        "CLAUDE_CONFIG_DIR=set:${CMAKE_CURRENT_BINARY_DIR}/test-config/${_test}/claude"
+        "CODEX_HOME=set:${CMAKE_CURRENT_BINARY_DIR}/test-config/${_test}/codex")
+endforeach()

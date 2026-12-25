@@ -15,6 +15,8 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -64,6 +66,12 @@ QByteArray claudeReply(const QString& id, const QString& folder, const QString& 
                .arg(folder, id, model).arg(output).arg(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)).toUtf8() + '\n';
 }
 
+/// Claude Code 登記自己的工作階段 / Claude Code registering a session of its own.
+QByteArray claudeSession(qint64 process, const QString& id, const QString& folder, const QString& status) {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    return QJsonDocument(QJsonObject{{"pid", process}, {"sessionId", id}, {"cwd", folder}, {"startedAt", now}, {"statusUpdatedAt", now}, {"status", status}, {"name", "Fix the total"}}).toJson();
+}
+
 QAction* menuAction(const QWidget& window, const QString& text) {
     for (QAction* action : window.findChildren<QAction*>()) {
         if (action->text().remove(u'&') == text) {
@@ -86,12 +94,24 @@ struct Window {
         window.show();
         window.startWith(root);
         agents = window.findChild<je::AgentMonitor*>();
-        QAction* open = menuAction(window, "Agents");
-        if (open != nullptr) {
-            open->trigger();
-        }
+        // 預設就是開著的 / It is open by default.
         panel = window.findChild<je::AgentPanel*>();
     }
+    ~Window() {
+        // 真的關閉才會記住版面 / Only a real close remembers the layout.
+        window.close();
+    }
+    /// 這個資料夾的代理；電腦上可能還有別的，例如開發者自己的 / The agent of this folder. The computer may run others, such as the developer's own.
+    QListWidgetItem* row(const QString& folder) const {
+        const auto found = find<QListWidget>("agentList")->findItems(QFileInfo(folder).fileName(), Qt::MatchContains);
+        return found.isEmpty() ? nullptr : found.first();
+    }
+    QString text(const QString& folder) const {
+        const QListWidgetItem* item = row(folder);
+        return item != nullptr ? item->text() : QString();
+    }
+    /// 不等下一次掃描 / Without waiting for the next scan.
+    void look() const { emit agents->changed(); }
     template <typename T>
     T* find(const char* name) const { return panel->findChild<T*>(QLatin1StringView(name)); }
 };
@@ -121,7 +141,7 @@ private slots:
         QVERIFY(w.panel != nullptr && w.panel->isVisible());
         auto* list = w.find<QListWidget>("agentList");
         auto* message = w.find<QLineEdit>("agentMessage");
-        QVERIFY(!list->isVisible());
+        QVERIFY(w.row(w.root) == nullptr);
         QVERIFY(!message->isEnabled());
         write(w.root + "/agent.py", kAgentScript);
         auto* terminals = w.window.findChild<je::TerminalPanel*>();
@@ -131,9 +151,9 @@ private slots:
         }
         je::TerminalWidget* terminal = terminals->openCommand({python, w.root + "/agent.py"}, w.root, QProcessEnvironment::systemEnvironment(), "Agent");
         QVERIFY(terminal != nullptr);
-        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 1, kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(w.text(w.root).startsWith("Fix the total is working"), kTimeoutMs);
         QVERIFY(list->isVisible());
-        QVERIFY(list->item(0)->text().startsWith("Fix the total is working"));
+        list->setCurrentItem(w.row(w.root));
         QTRY_VERIFY(message->isEnabled());
         // 貼上的範圍之後才有 Enter / The Enter comes after the end of the paste.
         message->setText("  now run the tests ");
@@ -165,15 +185,89 @@ private slots:
             QVERIFY(je::recordAgentEvent(w.agents->folder(), works, "Claude Code", {}));
         }
         auto* list = w.find<QListWidget>("agentList");
-        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 2, kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(w.row(w.root) != nullptr && w.row(other.path()) != nullptr, kTimeoutMs);
         // 這個專案的在前 / This project's come first.
-        QVERIFY(list->item(0)->text().contains(QFileInfo(w.root).fileName()));
-        QVERIFY(list->item(1)->text().contains(QFileInfo(other.path()).fileName()));
+        QCOMPARE(list->row(w.row(w.root)), 0);
+        list->setCurrentRow(0);
         QVERIFY(w.find<QToolButton>("agentReview")->isEnabled());
         for (const char* name : {"agentShow", "agentInterrupt", "agentSend"}) {
             QVERIFY(!w.find<QToolButton>(name)->isEnabled());
         }
         QVERIFY(!w.find<QLineEdit>("agentMessage")->isEnabled());
+    }
+
+    void runningAgentsAreFoundWithTheirCost() {
+        const QString config = qEnvironmentVariable("CLAUDE_CONFIG_DIR");
+        QTemporaryDir other;
+        write(config + "/projects/p/s1.jsonl", claudeReply("a", other.path(), "claude-opus-5-6", 1'000'000));
+        write(config + "/projects/p/s2.jsonl", claudeReply("b", other.path(), "claude-opus-5-6", 500'000));
+        const QString session = config + "/sessions/1.json";
+        write(session, claudeSession(QCoreApplication::applicationPid(), "s1", other.path(), "busy"));
+        Window w;
+        QVERIFY(w.panel != nullptr && w.panel->isVisible());
+        auto* list = w.find<QListWidget>("agentList");
+        QTRY_VERIFY_WITH_TIMEOUT(w.text(other.path()).startsWith("Claude Code is working"), kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(w.text(other.path()).endsWith(" · $20.00 · Fix the total"), kTimeoutMs);
+        QVERIFY(w.find<QLabel>("agentTotal")->text().endsWith("together 1.0 M tokens, about $20.00"));
+        list->setCurrentItem(w.row(other.path()));
+        // 本機今天的總數包含沒有在執行的 / Today's total of this computer includes what no longer runs.
+        QTRY_COMPARE_WITH_TIMEOUT(w.find<QLabel>("usageTotal")->text(), QString("1.5 M tokens, about $30.00"), kTimeoutMs);
+        QVERIFY(w.find<QToolButton>("agentReview")->isEnabled());
+        QVERIFY(!w.find<QToolButton>("agentInterrupt")->isEnabled());
+        QVERIFY(QFile::remove(session));
+        w.look();
+        QTRY_VERIFY_WITH_TIMEOUT(w.row(other.path()) == nullptr, kTimeoutMs);
+        QVERIFY(!w.find<QLabel>("agentTotal")->text().contains("together"));
+    }
+
+    void anAgentInAnOwnTerminalNeedsNoSetup() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        Window w;
+        // 沒有標題也沒有通知，只寫下自己的編號 / Neither a title nor a notification, only its own number.
+        write(w.root + "/quiet.py", "import os, time\nopen('pid', 'w').write(str(os.getpid()))\ntime.sleep(600)\n");
+        auto* terminals = w.window.findChild<je::TerminalPanel*>();
+        for (QWidget* parent = terminals; parent != nullptr; parent = parent->parentWidget()) {
+            parent->show();
+        }
+        je::TerminalWidget* terminal = terminals->openCommand({python, w.root + "/quiet.py"}, w.root, QProcessEnvironment::systemEnvironment(), "Agent");
+        QTRY_VERIFY_WITH_TIMEOUT(!read(w.root + "/pid").isEmpty(), kTimeoutMs);
+        QVERIFY(terminal->processId() > 0);
+        const auto status = [&w](const QString& state) {
+            write(qEnvironmentVariable("CLAUDE_CONFIG_DIR") + "/sessions/1.json", claudeSession(read(w.root + "/pid").toLongLong(), "s1", w.root, state));
+            w.look();
+        };
+        status("idle");
+        auto* message = w.find<QLineEdit>("agentMessage");
+        QTRY_VERIFY_WITH_TIMEOUT(message->isEnabled(), kTimeoutMs);
+        QCOMPARE(message->placeholderText(), QString("Tell Claude Code what to do"));
+        // 它登記自己在等核准 / It registers that it waits for approval.
+        status("waiting");
+        QTRY_VERIFY_WITH_TIMEOUT(!message->isEnabled(), kTimeoutMs);
+        QCOMPARE(message->placeholderText(), QString("Answer it in its terminal first"));
+    }
+
+    void itStaysClosedOnceClosed() {
+        {
+            Window w;
+            QVERIFY(w.panel != nullptr && w.panel->isVisible());
+            QAction* open = menuAction(w.window, "Agents");
+            QVERIFY(open != nullptr);
+            auto* button = w.window.findChild<QToolButton*>("tool.agents");
+            QVERIFY(button != nullptr);
+            button->click();
+            QVERIFY(!w.panel->isVisible());
+        }
+        {
+            Window w;
+            QVERIFY(w.panel == nullptr);
+            menuAction(w.window, "Agents")->trigger();
+            QVERIFY(w.window.findChild<je::AgentPanel*>()->isVisible());
+        }
+        Window w;
+        QVERIFY(w.panel != nullptr && w.panel->isVisible());
     }
 
     void usageIsAddedUpAndPriced() {

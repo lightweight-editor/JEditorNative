@@ -1,20 +1,27 @@
 #include "ui/AgentPanel.h"
 
+#include "core/WorkerPools.h"
 #include "ui/AgentMonitor.h"
 #include "ui/AgentUsageView.h"
 #include "ui/IconButton.h"
 #include "ui/UiMetrics.h"
 
+#include <QDir>
 #include <QFileInfo>
+#include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QProcessEnvironment>
 #include <QSplitter>
+#include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QtConcurrentRun>
 
 #include <algorithm>
+#include <utility>
 
 namespace je {
 
@@ -25,11 +32,22 @@ constexpr int kUsageShare = 3;
 constexpr int kAgentsHeight = 280;
 constexpr int kIdRole = Qt::UserRole;
 
+QThreadPool* scanPool() {
+    static QThreadPool* pool = createWorkerPool(1);
+    return pool;
+}
+
+bool isWorking(const ListedAgent& agent) {
+    return agent.knowsPhase && agent.session.phase == AgentSession::Phase::Working;
+}
+
 }  // namespace
 
-AgentPanel::AgentPanel(AgentMonitor* monitor, IsHere isHere, const QString& configFolder, QWidget* parent)
-    : QWidget(parent), monitor_(monitor), isHere_(std::move(isHere)), list_(new QListWidget(this)),
-      empty_(new QLabel(tr("No agent is running. Start one here, or run it in the terminal."), this)), message_(new QLineEdit(this)),
+AgentPanel::AgentPanel(AgentMonitor* monitor, Terminals terminals, const QString& configFolder, QWidget* parent)
+    : QWidget(parent), monitor_(monitor), terminals_(std::move(terminals)),
+      scanner_(std::make_shared<AgentScanner>(UsageFolders::of(QProcessEnvironment::systemEnvironment(), QDir::homePath()))), timer_(new QTimer(this)),
+      total_(new QLabel(this)), list_(new QListWidget(this)),
+      empty_(new QLabel(tr("No agent is running on this computer. Start one here, or run it in any terminal."), this)), message_(new QLineEdit(this)),
       send_(new QToolButton(this)), usage_(new AgentUsageView(configFolder, this)) {
     auto* lower = new QWidget(this);
     auto* usage = new QVBoxLayout(lower);
@@ -48,10 +66,71 @@ AgentPanel::AgentPanel(AgentMonitor* monitor, IsHere isHere, const QString& conf
     layout->addWidget(parts);
     connectAgents();
     connect(usage_, &AgentUsageView::claudeLimitsRequested, this, &AgentPanel::claudeLimitsRequested);
-    connect(monitor_, &AgentMonitor::changed, this, &AgentPanel::showAgents);
-    // 一輪結束時用量才寫進紀錄 / The usage is in the log once a turn has ended.
-    connect(monitor_, &AgentMonitor::attention, usage_, &AgentUsageView::refresh);
+    connect(usage_, &AgentUsageView::updated, this, &AgentPanel::showAgents);
+    connect(monitor_, &AgentMonitor::changed, this, &AgentPanel::scan);
+    timer_->setInterval(kScanMs);
+    connect(timer_, &QTimer::timeout, this, [this] {
+        if (!window()->isMinimized()) {
+            scan();
+        }
+    });
     showAgents();
+}
+
+void AgentPanel::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    timer_->start();
+    scan();
+}
+
+void AgentPanel::hideEvent(QHideEvent* event) {
+    QWidget::hideEvent(event);
+    timer_->stop();
+    again_ = false;
+}
+
+void AgentPanel::scan() {
+    if (!isVisible()) {
+        return;
+    }
+    if (scanning_) {
+        again_ = true;
+        return;
+    }
+    scanning_ = true;
+    auto* watcher = new QFutureWatcher<QList<ListedAgent>>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        scanning_ = false;
+        take(watcher->result());
+        if (std::exchange(again_, false)) {
+            scan();
+        }
+    });
+    watcher->setFuture(QtConcurrent::run(scanPool(), [scanner = scanner_, known = monitor_->everywhere(), terminals = terminals_(), root = project_] {
+        return listAgents(known, scanner->scan(), terminals, root);
+    }));
+}
+
+void AgentPanel::take(const QList<ListedAgent>& agents) {
+    scanned_ = true;
+    const QList<ListedAgent> before = std::exchange(agents_, agents);
+    QSet<QString> conversations;
+    bool finished = false;
+    for (const ListedAgent& agent : agents) {
+        if (!agent.conversation.isEmpty()) {
+            conversations.insert(agent.conversation);
+        }
+        finished = finished || (!isWorking(agent) && std::any_of(before.cbegin(), before.cend(), [&agent](const ListedAgent& each) {
+            return each.session.id == agent.session.id && isWorking(each);
+        }));
+    }
+    showAgents();
+    usage_->setConversations(conversations);
+    // 一輪結束時用量才寫進紀錄 / The usage is in the log once a turn has ended.
+    if (finished) {
+        usage_->refresh();
+    }
 }
 
 QWidget* AgentPanel::createAgents() {
@@ -70,6 +149,9 @@ QWidget* AgentPanel::createAgents() {
     list_->setObjectName(QStringLiteral("agentList"));
     list_->setTextElideMode(Qt::ElideRight);
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    total_->setObjectName(QStringLiteral("agentTotal"));
+    total_->setWordWrap(true);
+    total_->setContentsMargins(toolBarMargins());
     empty_->setWordWrap(true);
     empty_->setAlignment(Qt::AlignTop);
     empty_->setContentsMargins(toolBarMargins());
@@ -86,6 +168,7 @@ QWidget* AgentPanel::createAgents() {
     upper->setContentsMargins(0, 0, 0, 0);
     upper->setSpacing(0);
     upper->addLayout(bar);
+    upper->addWidget(total_);
     upper->addWidget(empty_, 1);
     upper->addWidget(list_, 1);
     upper->addLayout(line);
@@ -121,43 +204,85 @@ QToolButton* AgentPanel::addButton(const QString& text, IconId icon, const char*
 }
 
 void AgentPanel::setProject(const QString& root) {
+    project_ = root;
     usage_->setProject(root);
+    scan();
 }
 
 const AgentSession* AgentPanel::current() const {
     const int row = list_->currentRow();
-    return row >= 0 && row < agents_.size() ? &agents_.at(row) : nullptr;
+    return row >= 0 && row < agents_.size() ? &agents_.at(row).session : nullptr;
 }
 
 void AgentPanel::showAgents() {
-    const AgentSession* before = current();
-    const QString selected = before != nullptr ? before->id : QString();
-    agents_ = monitor_->agents();
-    for (const AgentSession& agent : monitor_->everywhere()) {
-        if (std::none_of(agents_.cbegin(), agents_.cend(), [&agent](const AgentSession& each) { return each.id == agent.id; })) {
-            agents_.append(agent);
+    const QListWidgetItem* before = list_->currentItem();
+    const QString selected = before != nullptr ? before->data(kIdRole).toString() : QString();
+    const QSignalBlocker quiet(list_);
+    while (list_->count() > agents_.size()) {
+        delete list_->takeItem(list_->count() - 1);
+    }
+    int current = 0;
+    for (int row = 0; row < agents_.size(); ++row) {
+        if (row == list_->count()) {
+            list_->addItem(new QListWidgetItem);
+        }
+        showRow(row, agents_.at(row));
+        current = agents_.at(row).session.id == selected ? row : current;
+    }
+    list_->setCurrentRow(agents_.isEmpty() ? -1 : current);
+    list_->setVisible(!agents_.isEmpty());
+    // 還沒找過就不說沒有 / It does not say that there is none before it has looked.
+    empty_->setVisible(agents_.isEmpty());
+    empty_->setEnabled(scanned_);
+    showTotal();
+    updateButtons();
+}
+
+void AgentPanel::showRow(int row, const ListedAgent& agent) {
+    const AgentSession& session = agent.session;
+    const UsageTotal used = usage_->conversation(agent.conversation);
+    const QString folder = QFileInfo(session.folder).fileName();
+    QStringList parts{tr("%1, %2").arg(folder.isEmpty() ? tr("unknown") : folder, timeAgo(session.since))};
+    QStringList tip{QDir::toNativeSeparators(session.folder)};
+    if (used.tokens() > 0) {
+        parts.append(costText(used));
+    }
+    if (const QString about = session.message.isEmpty() ? agent.title : session.message; !about.isEmpty()) {
+        parts.append(about);
+        tip.append(about);
+    }
+    if (used.tokens() > 0) {
+        tip.append(tr("This conversation so far: %1 tokens, about %2").arg(shortCount(used.tokens()), costText(used)));
+        tip.append(usageDetails(used));
+    }
+    QListWidgetItem* item = list_->item(row);
+    item->setIcon(agent.knowsPhase ? agentIcon(session.phase) : icon(IconId::Agent, IconTone::Accent));
+    item->setText((agent.knowsPhase ? agentText(session) : tr("%1 is running").arg(session.agent)) + u'\n' + parts.join(QStringLiteral(" · ")));
+    item->setData(kIdRole, session.id);
+    item->setToolTip(Qt::convertFromPlainText(tip.join(u'\n')));
+}
+
+void AgentPanel::showTotal() {
+    UsageTotal all;
+    QSet<QString> counted;
+    for (const ListedAgent& agent : std::as_const(agents_)) {
+        // 同一段對話可能開了兩次 / The same conversation may be open twice.
+        if (!agent.conversation.isEmpty() && !counted.contains(agent.conversation)) {
+            counted.insert(agent.conversation);
+            all += usage_->conversation(agent.conversation);
         }
     }
-    const QSignalBlocker quiet(list_);
-    list_->clear();
-    int row = 0;
-    for (const AgentSession& agent : std::as_const(agents_)) {
-        const QString where = tr("%1, %2").arg(QFileInfo(agent.folder).fileName(), timeAgo(agent.since));
-        auto* item = new QListWidgetItem(agentIcon(agent.phase), agentText(agent) + u'\n' + (agent.message.isEmpty() ? where : where + QStringLiteral(" · ") + agent.message), list_);
-        item->setData(kIdRole, agent.id);
-        item->setToolTip(Qt::convertFromPlainText(agent.folder + u'\n' + agent.message));
-        row = agent.id == selected ? list_->count() - 1 : row;
-    }
-    list_->setCurrentRow(agents_.isEmpty() ? -1 : row);
-    list_->setVisible(!agents_.isEmpty());
-    empty_->setVisible(agents_.isEmpty());
-    updateButtons();
+    total_->setVisible(!agents_.isEmpty());
+    total_->setText(all.tokens() == 0 ? tr("Agents: %1").arg(agents_.size())
+                                      : tr("Agents: %1, together %2 tokens, about %3").arg(agents_.size()).arg(shortCount(all.tokens()), costText(all)));
+    total_->setToolTip(all.tokens() == 0 ? QString() : tr("Their whole conversations, also from earlier days.") + u'\n' + usageDetails(all));
 }
 
 void AgentPanel::updateButtons() {
     using Phase = AgentSession::Phase;
     const AgentSession* agent = current();
-    const bool here = agent != nullptr && isHere_(*agent);
+    const QList<QString> terminals = terminals_().values();
+    const bool here = agent != nullptr && terminals.contains(agent->terminal);
     // 正在等核准時，送出的文字會被當成回答 / While it waits for approval, whatever is sent would be taken for the answer.
     const bool asking = here && agent->phase == Phase::Waiting && agent->reportsItself();
     show_->setEnabled(here);

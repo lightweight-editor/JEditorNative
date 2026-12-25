@@ -746,6 +746,7 @@ void MainWindow::openProject(const QString& root) {
     updateWindowTitle();
     loadRunConfigs();
     restoreProjectSession();
+    openAgentPanelAtStart();
     announceDevContainer();
 }
 
@@ -1374,6 +1375,7 @@ void MainWindow::saveSession() {
     const std::unique_ptr<QSettings> settings = openSettings();
     settings->setValue(settings_keys::kWindowGeometry, saveGeometry());
     settings->setValue(settings_keys::kWindowState, layoutToSave());
+    rememberAgentPanel();
     settings->setValue(settings_keys::kLastProject, projectRoot_);
     settings->setValue(settings_keys::kRecentFiles, recentFiles_);
     saveBreakpoints();

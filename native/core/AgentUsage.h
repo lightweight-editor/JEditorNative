@@ -8,6 +8,7 @@
 #include <QList>
 #include <QMap>
 #include <QProcessEnvironment>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -43,6 +44,8 @@ struct UsageRow {
     QString model;
     QString folder;
     UsageTotal total;
+    /// 屬於哪一段對話，子代理算在上層的對話裡 / The conversation it belongs to. Sub-agents count for the one that started them.
+    QString conversation;
 };
 
 /// 訂閱方案的一個額度 / One limit of a subscription.
@@ -108,6 +111,7 @@ private:
     QString agent_;
     QString folder_;
     QString model_;
+    QString conversation_;
     qint64 size_ = -1;
     qint64 modified_ = 0;
     qint64 offset_ = 0;
@@ -136,10 +140,12 @@ public:
     static UsageLedger load(const QString& path);
     bool save(const QString& path) const;
 
-    /// 讀 since 之後動過的紀錄檔，新的先讀；report 隨時回報目前的結果。會讀磁碟，只能在工作執行緒呼叫。
-    /// Reads the logs touched after since, the newest first, and reports what it has so far. Reads the disk, so call it on a worker only.
+    /// 讀 since 之後動過的紀錄檔，以及 conversations 這些對話的全部紀錄，新的先讀；report 隨時回報目前的結果。會讀磁碟，只能在工作執行緒呼叫。
+    /// Reads the logs touched after since and every log of these conversations, the newest first, and reports what it has so far. Reads the
+    /// disk, so call it on a worker only.
     /// @return 有沒有讀到新的東西 / Whether anything new was read.
-    bool update(QList<UsageSource> sources, const QDateTime& since, const std::atomic_bool& cancelled, const std::function<void(const UsageReport&)>& report);
+    bool update(QList<UsageSource> sources, const QDateTime& since, const QSet<QString>& conversations, const std::atomic_bool& cancelled,
+                const std::function<void(const UsageReport&)>& report);
     UsageReport report() const;
 
 private:
@@ -161,6 +167,9 @@ struct UsageLine {
 };
 /// 依模型與專案時用量多的在前，依日期時新的在前 / By model and project the largest comes first, by day the newest.
 QList<UsageLine> summarizeUsage(const QList<UsageRow>& rows, const UsageFilter& filter, UsageGroup group);
+
+/// 每一段對話到目前為止的總數 / What each conversation adds up to so far.
+QHash<QString, UsageTotal> conversationTotals(const QList<UsageRow>& rows);
 
 /// 「12.3 M」這樣的短寫法 / A short form such as "12.3 M".
 QString shortCount(qint64 count);

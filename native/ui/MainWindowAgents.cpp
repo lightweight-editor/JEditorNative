@@ -7,6 +7,7 @@
 #include "core/AgentLaunch.h"
 #include "core/AgentUsage.h"
 #include "core/Checkpoints.h"
+#include "core/LaunchRequest.h"
 #include "core/McpProtocol.h"
 #include "core/ProjectRoot.h"
 #include "core/Settings.h"
@@ -20,6 +21,7 @@
 #include "ui/SharedDebug.h"
 #include "ui/TerminalPanel.h"
 #include "ui/ToolWindows.h"
+#include "ui/WelcomePage.h"
 #include "ui/TerminalWidget.h"
 
 #include <QApplication>
@@ -245,12 +247,28 @@ void MainWindow::recordAgentProgress(const QJsonObject& arguments, std::function
 void MainWindow::showAgentPanel() {
     auto* panel = findChild<AgentPanel*>();
     if (panel == nullptr) {
-        panel = new AgentPanel(agents_, [this](const AgentSession& agent) { return terminal_->terminalNamed(agent.terminal) != nullptr; }, configDirectory(), bottomTabs_);
+        panel = new AgentPanel(agents_, [this] { return terminal_->processes(); }, configDirectory(), bottomTabs_);
         toolWindows_->addPanel(QLatin1StringView(kAgentsTool), panel, tr("Agents"));
         panel->setProject(projectRoot_);
         connectAgentPanel(panel);
     }
     showBottomPanel(panel);
+}
+
+void MainWindow::openAgentPanelAtStart() {
+    if (!std::exchange(agentPanelOffered_, true) && openSettings()->value(settings_keys::kAgentsOpen, true).toBool()) {
+        showAgentPanel();
+    }
+}
+
+void MainWindow::rememberAgentPanel() const {
+    // 歡迎畫面、專注模式與放到最大時收起的，不是使用者關的 / What the welcome screen, a focus mode or a maximized tool hides was not closed by the user.
+    if (!agentPanelOffered_ || projectRoot_.isEmpty() || hidesChrome() || !layoutBeforeMaximize_.isEmpty() || (welcome_ != nullptr && welcome_->isVisible())) {
+        return;
+    }
+    const auto* panel = findChild<AgentPanel*>();
+    const bool isTab = panel != nullptr && toolWindows_->homeOf(panel) == nullptr;
+    openSettings()->setValue(settings_keys::kAgentsOpen, isTab || (panel != nullptr && toolWindows_->isShowing(panel)));
 }
 
 void MainWindow::connectAgentPanel(AgentPanel* panel) {
@@ -259,9 +277,7 @@ void MainWindow::connectAgentPanel(AgentPanel* panel) {
     connect(panel, &AgentPanel::claudeLimitsRequested, this, &MainWindow::copyClaudeStatusLine);
     connect(panel, &AgentPanel::showRequested, this, [this](const AgentSession& agent) { showAgentTerminal(agent.terminal); });
     connect(panel, &AgentPanel::reviewRequested, this, [this](const AgentSession& agent) {
-        const QList<AgentSession>& here = agents_->agents();
-        const bool isOurs = std::any_of(here.cbegin(), here.cend(), [&agent](const AgentSession& each) { return each.id == agent.id; });
-        isOurs ? showReview() : reviewProject(findProjectRoot(agent.folder));
+        belongsToProject(agent.folder, projectRoot_) ? showReview() : reviewProject(findProjectRoot(agent.folder));
     });
     // Claude Code、Codex 與 Gemini CLI 都用 Esc 停下手上的事 / Claude Code, Codex and Gemini CLI all stop what they are doing on Esc.
     connect(panel, &AgentPanel::interruptRequested, this, [this](const AgentSession& agent) {

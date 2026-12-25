@@ -32,6 +32,7 @@ add_library(jeditor_core STATIC
     core/AgentLaunch.cpp
     core/AgentUsage.cpp
     core/ModelPrices.cpp
+    core/RunningAgents.cpp
     core/AgentHandoff.cpp
     core/WorktreeOverview.cpp
     core/ReviewComments.cpp

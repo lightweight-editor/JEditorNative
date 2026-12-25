@@ -58,8 +58,8 @@ struct Home {
     je::UsageFolders folders = je::UsageFolders::of(QProcessEnvironment(), dir.path());
     QString claude(const QString& name) const { return dir.filePath(".claude/projects/C--work-shop/" + name); }
     QString codex(const QString& name) const { return dir.filePath(".codex/sessions/2026/12/21/" + name); }
-    bool update(je::UsageLedger& ledger, const QDateTime& since = {}) const {
-        return ledger.update(je::findUsageSources(folders), since, kGoOn, [](const je::UsageReport&) {});
+    bool update(je::UsageLedger& ledger, const QDateTime& since = {}, const QSet<QString>& conversations = {}) const {
+        return ledger.update(je::findUsageSources(folders), since, conversations, kGoOn, [](const je::UsageReport&) {});
     }
 };
 
@@ -247,6 +247,36 @@ private slots:
         QCOMPARE(combined.value("command").toString(), QString("\"C:/Program Files/JEditor/JEditorMcp.exe\" --claude-limits --pass-on | ~/.claude/statusline.sh"));
         QCOMPARE(combined.value("padding").toInt(), 2);
         QCOMPARE(je::claudeStatusLine(helper, combined), combined);
+    }
+
+    void conversationsAreAddedUpFromTheirBeginning() {
+        Home home;
+        const auto meta = [](const QString& id, const QString& conversation) {
+            return line({{"type", "session_meta"}, {"payload", QJsonObject{{"id", id}, {"session_id", conversation}, {"cwd", "C:/work/shop"}}}});
+        };
+        write(home.claude("s1.jsonl"), claudeReply("a", 100));
+        write(home.claude("s1/subagents/agent-1.jsonl"), claudeReply("b", 20));
+        write(home.claude("s2.jsonl"), claudeReply("c", 3));
+        // 子代理的紀錄接著抄了上層的開頭 / A sub-agent's log goes on with its parent's beginning.
+        write(home.codex("rollout-2026-12-21T09-00-00-c1.jsonl"), meta("c1", "c1") + codexContext("gpt-5.6-sol") + codexCount(500, 400, 0, 100));
+        write(home.codex("rollout-2026-12-21T09-30-00-c2.jsonl"), meta("c2", "c1") + meta("c1", "c1") + codexContext("gpt-5.6-sol") + codexCount(50, 40, 0, 10));
+        write(home.codex("rollout-2025-01-01T09-30-00-c0.jsonl"), meta("c0", "c0") + codexContext("gpt-5.6-sol") + codexCount(9, 8, 0, 1));
+        QFile old(home.codex("rollout-2025-01-01T09-30-00-c0.jsonl"));
+        QVERIFY(old.open(QIODevice::ReadWrite));
+        QVERIFY(old.setFileTime(QDateTime(QDate(2025, 1, 1), QTime(10, 0)), QFileDevice::FileModificationTime));
+        old.close();
+        je::UsageLedger ledger;
+        const QDateTime tomorrow = QDateTime::currentDateTimeUtc().addDays(1);
+        QVERIFY(!home.update(ledger, tomorrow));
+        QVERIFY(home.update(ledger, tomorrow, {"s1", "c1"}));
+        const QHash<QString, je::UsageTotal> totals = je::conversationTotals(ledger.report().rows);
+        QCOMPARE(totals.size(), 2);
+        QCOMPARE(totals.value("s1").output, 120);
+        QCOMPARE(totals.value("c1").output, 110);
+        // 存檔之後仍然知道 / Still known after saving.
+        const QString file = home.dir.filePath("ledger.json");
+        QVERIFY(ledger.save(file));
+        QCOMPARE(je::conversationTotals(je::UsageLedger::load(file).report().rows).value("c1").output, 110);
     }
 };
 

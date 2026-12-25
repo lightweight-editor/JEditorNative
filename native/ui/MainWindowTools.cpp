@@ -375,6 +375,9 @@ void MainWindow::addLayoutActions(QMenu* view) {
         layoutBeforeMaximize_.clear();
         restoreToolTabs();
         restoreState(defaultLayout_);
+        if (!projectRoot_.isEmpty()) {
+            showAgentPanel();
+        }
     });
     QMenu* zoom = view->addMenu(tr("Zoom IDE"));
     addAction(zoom, tr("Zoom In IDE"), QKeySequence(Qt::ALT | Qt::SHIFT | Qt::Key_Equal), [] { ThemeManager::instance().zoomUi(1); });

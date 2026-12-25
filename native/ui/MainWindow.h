@@ -508,6 +508,9 @@ private:
     void addAgentHookActions(QMenu* menu);
     /// 代理工具視窗：操控代理與看用量 / The Agents tool window, to control agents and see what they used.
     void showAgentPanel();
+    /// 第一次開專案時打開代理視窗，除非上次離開時是關著的 / Opens the Agents window with the first project, unless it was closed when the editor ended.
+    void openAgentPanelAtStart();
+    void rememberAgentPanel() const;
     void connectAgentPanel(AgentPanel* panel);
     void startAgentHere();
     /// 把 Claude Code 的狀態列設定複製起來，額度才會送到編輯器 / Copy the status line for Claude Code that sends its limits to the editor.
@@ -784,6 +787,7 @@ private:
     void syncViewModeActions();
     bool hidesChrome() const { return viewMode_ != ViewMode::Normal && viewMode_ != ViewMode::FullScreen; }
     ViewMode viewMode_ = ViewMode::Normal;
+    bool agentPanelOffered_ = false;
     ViewModeSnapshot viewModeSnapshot_;
 };
 
