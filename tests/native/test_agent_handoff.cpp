@@ -18,15 +18,20 @@ private slots:
             diagnostic.code = code;
             return diagnostic;
         };
+#ifdef Q_OS_WIN
+        const QString root = "C:/p";
+#else
+        const QString root = "/p";
+#endif
         je::ProblemsByFile problems;
-        problems.insert("C:/p/src/b.py", {problem(0, je::DiagnosticSeverity::Hint, "Unused")});
-        problems.insert("C:/p/src/a.py", {problem(9, je::DiagnosticSeverity::Warning, "Two\n  lines"), problem(2, je::DiagnosticSeverity::Error, "No such name", "unresolved-reference")});
+        problems.insert(root + "/src/b.py", {problem(0, je::DiagnosticSeverity::Hint, "Unused")});
+        problems.insert(root + "/src/a.py", {problem(9, je::DiagnosticSeverity::Warning, "Two\n  lines"), problem(2, je::DiagnosticSeverity::Error, "No such name", "unresolved-reference")});
         const QString all = "src/a.py:3:5 error: No such name [ty unresolved-reference]\n"
                             "src/a.py:10:5 warning: Two lines [ty]\n"
                             "src/b.py:1:5 hint: Unused [ty]";
-        QCOMPARE(je::problemsText(problems, "C:/p", 10), all);
-        QCOMPARE(je::problemsText(problems, "C:/p", 1), QString("src/a.py:3:5 error: No such name [ty unresolved-reference]\n… and 2 more"));
-        QCOMPARE(je::problemsText({}, "C:/p", 10), QString());
+        QCOMPARE(je::problemsText(problems, root, 10), all);
+        QCOMPARE(je::problemsText(problems, root, 1), QString("src/a.py:3:5 error: No such name [ty unresolved-reference]\n… and 2 more"));
+        QCOMPARE(je::problemsText({}, root, 10), QString());
     }
 };
 

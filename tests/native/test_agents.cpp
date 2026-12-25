@@ -64,7 +64,9 @@ private slots:
         window.show();
         window.startWith(root);
         auto* agents = window.findChild<je::AgentMonitor*>();
-        agents->setDelays(200, 0);
+        // macOS 要一秒左右才通知資料夾有變動 / macOS takes about a second to report a change in a folder.
+        constexpr int kPatienceMs = 3000;
+        agents->setDelays(kPatienceMs, 0);
         auto* status = window.findChild<QToolButton*>("AgentStatus");
         QVERIFY(!status->isVisible());
         const auto send = [&](const char* name) { return je::recordAgentEvent(agents->folder(), hookEvent(name, root), "Claude Code", {}); };
@@ -78,10 +80,10 @@ private slots:
         QTRY_COMPARE(status->text(), QString("Claude Code needs you"));
         QVERIFY(send("PostToolUse"));
         QTRY_COMPARE(status->text(), QString("Claude Code is working"));
-        QTest::qWait(400);
+        QTest::qWait(kPatienceMs + 200);
         QVERIFY(!announced(window, "Claude Code needs you"));
         QVERIFY(send("PermissionRequest"));
-        QTRY_VERIFY(announced(window, "Claude Code needs you"));
+        QTRY_VERIFY_WITH_TIMEOUT(announced(window, "Claude Code needs you"), kTimeoutMs);
         QVERIFY(send("Stop"));
         QTRY_COMPARE(status->text(), QString("Claude Code is done"));
         QTRY_VERIFY(announced(window, "Claude Code is done"));

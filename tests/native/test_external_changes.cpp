@@ -18,6 +18,7 @@
 #include <QtTest>
 
 #include <algorithm>
+#include <filesystem>
 
 namespace {
 
@@ -73,7 +74,10 @@ private slots:
         index.detectChanges(this, [&answers] { ++answers; });
         QTRY_COMPARE(answers, 1);
         index.detectChanges(this, [&answers] { ++answers; });
-        QVERIFY(write(dir.filePath("a.py"), "a = 12345\n"));
+        // 一次換掉整個檔案：寫到一半被比對到，就會算成兩次修改 / Replaced in one step: compared half written, it would count as two changes.
+        QTemporaryDir aside;
+        QVERIFY(write(aside.filePath("a.py"), "a = 12345\n"));
+        std::filesystem::rename(aside.filePath("a.py").toStdWString(), dir.filePath("a.py").toStdWString());
         QSignalSpy changes(&index, &je::FileIndex::externalChanges);
         index.detectChanges(this, [&answers] { ++answers; });
         QTRY_COMPARE(answers, 3);
