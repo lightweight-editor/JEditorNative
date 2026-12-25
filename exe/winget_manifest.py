@@ -103,9 +103,9 @@ def manifests(version: str, sha256: str) -> dict[str, dict[str, object]]:
             "PackageUrl": REPOSITORY,
             "License": "MIT",
             "LicenseUrl": f"{REPOSITORY}/blob/main/LICENSE",
-            "ShortDescription": "A lightweight Python IDE written in C++ and Qt",
+            "ShortDescription": "A lightweight workbench to review, debug and take over the Python code that AI writes",
             "Moniker": "jeditor-native",
-            "Tags": ["editor", "ide", "python"],
+            "Tags": ["code-review", "debugger", "editor", "ide", "python"],
             "ReleaseNotesUrl": f"{REPOSITORY}/releases/tag/v{version}",
         } | closing("defaultLocale"),
     }
