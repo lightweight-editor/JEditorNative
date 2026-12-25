@@ -171,9 +171,11 @@ TerminalPanel::TerminalPanel(QWidget* parent)
 }
 
 TerminalPanel::~TerminalPanel() {
-    // 終端機在這個物件的成員之後才刪除，不能再通知它 / The terminals are deleted after this object's members, so they must not report any more.
-    for (auto it = agents_.cbegin(); it != agents_.cend(); ++it) {
-        it.key()->disconnect(this);
+    // 終端機在這個物件的成員之後才刪除，不能再通知它；程式已經結束的不在 agents_ 裡，但分頁還在
+    // The terminals are deleted after this object's members, so they must not report any more. One whose program has ended is no longer
+    // in agents_, yet its tab is still there.
+    for (TerminalWidget* terminal : findChildren<TerminalWidget*>()) {
+        terminal->disconnect(this);
     }
 }
 
