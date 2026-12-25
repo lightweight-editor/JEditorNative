@@ -42,6 +42,10 @@ public:
         }
     }
 
+    /// 檔案可以拖到終端機、編輯區或其他程式，但只能複製，免得被搬走
+    /// Files can be dragged to a terminal, the editors or other programs, but only as a copy, so that none is moved away.
+    Qt::DropActions supportedDragActions() const override { return Qt::CopyAction; }
+
     QVariant data(const QModelIndex& index, int role) const override {
         if (index.column() == 0 && role == Qt::DecorationRole) {
             // 自己的圖示：不向系統要圖示，大資料夾捲動時也不會卡 / Own icons: the shell is never asked, so large folders scroll smoothly.
@@ -107,6 +111,7 @@ ProjectView::ProjectView(QWidget* parent) : QTreeView(parent), roots_(new QCombo
     connect(roots_, &QComboBox::currentIndexChanged, this, &ProjectView::browseRoot);
     setHeaderHidden(true);
     setUniformRowHeights(true);
+    setDragDropMode(QAbstractItemView::DragOnly);
     activateOnReturn(this);
     connect(this, &QTreeView::activated, this, [this](const QModelIndex& index) {
         const QString path = pathAt(index);

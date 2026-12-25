@@ -1,11 +1,14 @@
 #include "core/PtyProcess.h"
+#include "core/TerminalKeys.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
 
 #include <QApplication>
 #include <QDir>
 #include <QFile>
+#include <QDropEvent>
 #include <QLabel>
+#include <QMimeData>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QTabWidget>
@@ -31,23 +34,23 @@ QStringList interactive() {
 }
 
 #ifdef Q_OS_WIN
-int readInput() {
-    wchar_t input[128]{};
+int readInput(const QString& expected) {
+    wchar_t input[512]{};
     DWORD read = 0;
     if (!ReadConsoleW(GetStdHandle(STD_INPUT_HANDLE), input, static_cast<DWORD>(std::size(input)), &read, nullptr)) {
         return 1;
     }
     const QString line = QString::fromWCharArray(input, static_cast<int>(read)).trimmed();
-    return line == QStringLiteral("snow-雪") ? kInputConfirmed : 2;
+    return line == expected ? kInputConfirmed : 2;
 }
 #else
-int readInput() {
-    char input[128]{};
+int readInput(const QString& expected) {
+    char input[512]{};
     if (std::fgets(input, sizeof(input), stdin) == nullptr) {
         return 1;
     }
     const QString line = QString::fromUtf8(input).trimmed();
-    return line == QStringLiteral("snow-雪") ? kInputConfirmed : 2;
+    return line == expected ? kInputConfirmed : 2;
 }
 #endif
 
@@ -102,6 +105,42 @@ private slots:
         first->sendText(QStringLiteral("snow-雪\r"));
         QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, kTimeoutMs);
         QCOMPARE(done.first().first().toInt(), kInputConfirmed);
+    }
+
+    /// 拖進來的檔案變成路徑，檔案留在原處；網址不收 / Dropped files turn into their path and stay where they are; web addresses are not taken.
+    void droppedFilesArriveAsPaths() {
+        QTemporaryDir project;
+        const QString path = project.filePath(QString::fromUtf8("畫面 1.png"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        je::TerminalWidget terminal;
+        terminal.resize(900, 300);
+        QSignalSpy done(&terminal, &je::TerminalWidget::finished);
+        terminal.start(interactive() + QStringList{je::droppedPathText(path, QCoreApplication::applicationFilePath())}, project.path(), QProcessEnvironment::systemEnvironment());
+        terminal.show();
+        auto* pty = terminal.findChild<je::PtyProcess*>();
+        QTRY_VERIFY_WITH_TIMEOUT(pty->isRunning(), kTimeoutMs);
+
+        const auto drop = [&terminal](const QUrl& url) {
+            QMimeData data;
+            data.setUrls({url});
+            QDragEnterEvent enter(QPoint(5, 5), Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+            QCoreApplication::sendEvent(terminal.viewport(), &enter);
+            QDropEvent event(QPointF(5, 5), Qt::CopyAction | Qt::MoveAction, &data, Qt::LeftButton, Qt::NoModifier);
+            event.setDropAction(Qt::MoveAction);
+            event.ignore();
+            QCoreApplication::sendEvent(terminal.viewport(), &event);
+            return enter.isAccepted() && event.isAccepted() && event.dropAction() == Qt::CopyAction;
+        };
+        QVERIFY(!drop(QUrl("https://example.invalid/a.png")));
+        QVERIFY(drop(QUrl::fromLocalFile(path)));
+        terminal.sendText(QStringLiteral("\r"));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, kTimeoutMs);
+        QCOMPARE(done.first().first().toInt(), kInputConfirmed);
+        QVERIFY(QFile::exists(path));
+        // 程式結束後不收 / Not taken once the program has ended.
+        QVERIFY(!drop(QUrl::fromLocalFile(path)));
     }
 
     void oversizePasteIsRejectedWithoutSubmittingAPrefix() {
@@ -167,7 +206,9 @@ private slots:
 
 int main(int argc, char** argv) {
     if (argc > 1 && QByteArray(argv[1]) == "--read") {
-        return readInput();
+        // 經由 Qt 讀參數，Windows 上才不會丟失中文 / Read the argument through Qt, which keeps Chinese text on Windows.
+        const QCoreApplication app(argc, argv);
+        return readInput(app.arguments().value(2, QStringLiteral("snow-雪")));
     }
     QApplication app(argc, argv);
     TestTerminalWidget test;

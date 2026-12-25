@@ -25,6 +25,8 @@ nav_order: 11
   Prompt, Git Bash or WSL.
 - Choose the default shell in **Settings › Run and Terminal**.
 - File paths in the output are links. In programs that use the mouse, such as `vim` or `htop`, hold `Shift` to select text.
+- Drag files or pictures from the project tree or Explorer into the terminal to paste their paths, for example to show a
+  picture to an agent. The file itself stays where it is.
 
 ## Python Console
 
