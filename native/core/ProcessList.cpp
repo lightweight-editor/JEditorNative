@@ -81,6 +81,9 @@ struct BasicInformation {
 };
 
 QString folderOf(HANDLE process) {
+    if (process == nullptr) {
+        return {};
+    }
     BasicInformation basic{};
     ULONG returned = 0;
     char* parameters = nullptr;
@@ -270,7 +273,10 @@ QString processCommandLine(qint64 pid) {
 ProcessOrigin processOrigin(qint64 pid) {
     ProcessOrigin origin;
 #ifdef Q_OS_WIN
-    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, static_cast<DWORD>(pid));
+    // 以系統管理員執行的程序不讓一般權限的程式讀記憶體，所以兩種權限分開要；啟動時間仍然查得到
+    // A process that runs as administrator lets no ordinary program read its memory, so the two rights are asked for separately. When it
+    // started can still be told.
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
     if (process == nullptr) {
         return origin;
     }
@@ -282,7 +288,11 @@ ProcessOrigin processOrigin(qint64 pid) {
     DWORD code = 0;
     if (GetExitCodeProcess(process, &code) != 0 && code == STILL_ACTIVE && GetProcessTimes(process, &created, &ended, &kernel, &user) != 0) {
         origin.started = fromFileTime(created);
-        origin.folder = folderOf(process);
+        HANDLE readable = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, static_cast<DWORD>(pid));
+        origin.folder = folderOf(readable);
+        if (readable != nullptr) {
+            CloseHandle(readable);
+        }
     }
     CloseHandle(process);
 #elif defined(Q_OS_LINUX)
@@ -292,9 +302,13 @@ ProcessOrigin processOrigin(qint64 pid) {
     }
     origin.folder = QFile::symLinkTarget(QStringLiteral("/proc/%1/cwd").arg(id));
 #elif defined(Q_OS_MACOS)
-    proc_bsdinfo info{};
-    if (proc_pidinfo(static_cast<int>(pid), PROC_PIDTBSDINFO, 0, &info, sizeof(info)) == static_cast<int>(sizeof(info))) {
-        origin.started = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(info.pbi_start_tvsec), QTimeZone::UTC);
+    // proc_pidinfo 不回答別的使用者（例如 sudo）的程序，sysctl 會 / proc_pidinfo does not answer for another user's process, such as one
+    // started with sudo, while sysctl does.
+    std::array<int, 4> query{CTL_KERN, KERN_PROC, KERN_PROC_PID, static_cast<int>(pid)};
+    kinfo_proc info{};
+    size_t size = sizeof(info);
+    if (sysctl(query.data(), static_cast<u_int>(query.size()), &info, &size, nullptr, 0) == 0 && size == sizeof(info) && info.kp_proc.p_stat != SZOMB) {
+        origin.started = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(info.kp_proc.p_starttime.tv_sec), QTimeZone::UTC);
     }
     proc_vnodepathinfo paths{};
     if (proc_pidinfo(static_cast<int>(pid), PROC_PIDVNODEPATHINFO, 0, &paths, sizeof(paths)) == static_cast<int>(sizeof(paths))) {

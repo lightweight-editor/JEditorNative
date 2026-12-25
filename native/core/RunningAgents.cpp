@@ -334,19 +334,33 @@ void AgentScanner::matchLogsOf(const QString& name, QList<RunningAgent>& agents)
     }
     candidates.removeIf([](const Candidate& each) { return each.head.isChild || each.head.conversation.isEmpty(); });
     std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.head.modified > b.head.modified; });
-    QSet<QString> taken;
+    QList<RunningAgent*> ours;
     for (RunningAgent& agent : agents) {
-        if (agent.agent != name || agent.folder.isEmpty() || !agent.since.isValid()) {
-            continue;
+        if (agent.agent == name && agent.since.isValid()) {
+            ours.append(&agent);
         }
+    }
+    // 以系統管理員執行的看不到資料夾，只有一個時拿別人挑剩的；不只一個就分不出來，不猜
+    // The folder of one that runs as administrator cannot be seen. A single one gets what the others leave; several cannot be told apart, so
+    // there is no guessing.
+    const auto isHidden = [](const RunningAgent* agent) { return agent->folder.isEmpty(); };
+    if (std::count_if(ours.cbegin(), ours.cend(), isHidden) > 1) {
+        ours.removeIf(isHidden);
+    }
+    std::stable_partition(ours.begin(), ours.end(), [&isHidden](const RunningAgent* agent) { return !isHidden(agent); });
+    QSet<QString> taken;
+    for (RunningAgent* const each : std::as_const(ours)) {
+        RunningAgent& agent = *each;
         // 同一個資料夾裡、它啟動之後寫過、還沒有主人的對話，取最近的 / The latest conversation of this folder that was written after it started and
         // belongs to nobody yet.
-        const auto found = std::find_if(candidates.cbegin(), candidates.cend(), [&](const Candidate& each) {
-            return each.head.modified >= agent.since.toMSecsSinceEpoch() && !taken.contains(each.head.conversation) && pathKey(each.head.folder) == pathKey(agent.folder);
+        const auto found = std::find_if(candidates.cbegin(), candidates.cend(), [&](const Candidate& candidate) {
+            return candidate.head.modified >= agent.since.toMSecsSinceEpoch() && !taken.contains(candidate.head.conversation)
+                   && (agent.folder.isEmpty() || pathKey(candidate.head.folder) == pathKey(agent.folder));
         });
         if (found == candidates.cend()) {
             continue;
         }
+        agent.folder = agent.folder.isEmpty() ? found->head.folder : agent.folder;
         const LogPhase phase = phaseIn(logs_[found->source.path], found->source, found->head.conversation);
         taken.insert(found->head.conversation);
         agent.conversation = found->head.conversation;

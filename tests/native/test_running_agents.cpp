@@ -15,6 +15,12 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+
+#include <sddl.h>
+#endif
+
 using Phase = je::AgentSession::Phase;
 
 namespace {
@@ -52,6 +58,32 @@ struct Home {
               line({{"pid", pid}, {"sessionId", id}, {"cwd", "C:/work/shop"}, {"startedAt", startedAt}, {"statusUpdatedAt", startedAt}, {"status", status}, {"name", "Fix the total"}}));
     }
 };
+
+/// 讓一個程序像以系統管理員執行的那樣，不給別人讀它的記憶體；其他系統上什麼都不做
+/// Makes a process refuse to have its memory read, like one that runs as administrator. Does nothing on other systems.
+bool hideMemory(qint64 pid) {
+#ifdef Q_OS_WIN
+    // 系統管理員的偵錯權限會略過這個限制，所以測試程式自己先放掉 / An administrator's debug privilege ignores the limit, so the test gives it up.
+    HANDLE token = nullptr;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &token) != 0) {
+        AdjustTokenPrivileges(token, TRUE, nullptr, 0, nullptr, nullptr);
+        CloseHandle(token);
+    }
+    HANDLE process = OpenProcess(WRITE_DAC, FALSE, static_cast<DWORD>(pid));
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    // 每個人只能查詢、等待與結束它（0x101001）/ Everyone may only query, wait for and end it (0x101001).
+    const bool made = ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;0x101001;;;WD)", SDDL_REVISION_1, &descriptor, nullptr) != 0;
+    const bool set = made && process != nullptr && SetKernelObjectSecurity(process, DACL_SECURITY_INFORMATION, descriptor) != 0;
+    LocalFree(descriptor);
+    if (process != nullptr) {
+        CloseHandle(process);
+    }
+    return set;
+#else
+    Q_UNUSED(pid)
+    return false;
+#endif
+}
 
 je::RunningAgent claude(const QString& id, std::optional<Phase> phase, const QDateTime& since, const QList<qint64>& above = {}) {
     return {.pid = 10, .agent = "Claude Code", .folder = "C:/work/shop", .conversation = id, .title = "Title", .phase = phase, .since = since, .lineage = QList<qint64>{10} + above};
@@ -112,6 +144,10 @@ private slots:
         QVERIFY(std::abs(origin.started.secsTo(QDateTime::currentDateTimeUtc())) < 600);
         QCOMPARE(QFileInfo(origin.folder).canonicalFilePath(), QFileInfo(QDir::currentPath()).canonicalFilePath());
         QVERIFY(!je::processOrigin(0x7ffffff0).started.isValid());
+#ifdef Q_OS_UNIX
+        // 別的使用者的程序也要知道還在不在 / Whether another user's process still runs has to be known as well.
+        QVERIFY(je::processOrigin(1).started.isValid());
+#endif
     }
 
     void claudeSessionsAreFound() {
@@ -139,6 +175,42 @@ private slots:
         // 沒見過的狀態不猜 / A state it does not know is not guessed.
         home.claude("1.json", self, "s1", "dreaming", startedAt);
         QVERIFY(!scanner.scan().agents.first().phase);
+    }
+
+    // 一般權限的編輯器也要看得到以系統管理員執行的代理 / An editor with ordinary rights has to see agents that run as administrator.
+    void agentsWithMoreRightsAreFound() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        Home home;
+        const QString shop = home.path + "/shop";
+        // 用真正的直譯器，uv 的啟動器還會再開一個 / The real interpreter, since uv's launcher starts another one.
+        write(shop + "/codex.py", "import os, sys\nprint(os.getpid(), flush=True)\nsys.stdin.read()\n");
+        QProcess program;
+        program.setWorkingDirectory(shop);
+        program.start(python, {shop + "/codex.py"});
+        QVERIFY(program.waitForReadyRead(kProcessMs));
+        const qint64 real = program.readLine().trimmed().toLongLong();
+        const bool isHidden = hideMemory(program.processId()) && (real == program.processId() || hideMemory(real));
+#ifdef Q_OS_WIN
+        QVERIFY(isHidden);
+#endif
+        QCOMPARE(je::processOrigin(real).folder.isEmpty(), isHidden);
+        QVERIFY(je::processOrigin(real).started.isValid());
+        home.claude("1.json", real, "s1", "busy", QDateTime::currentMSecsSinceEpoch());
+        write(home.path + "/.codex/sessions/2026/12/25/own.jsonl",
+              line({{"type", "session_meta"}, {"payload", QJsonObject{{"id", "c1"}, {"cwd", shop}}}}) + codexEvent("task_started"));
+        QList<je::RunningAgent> agents = je::AgentScanner(home.folders).scan().agents;
+        const auto find = [&agents](const QString& conversation) {
+            return std::any_of(agents.cbegin(), agents.cend(), [&](const je::RunningAgent& each) { return each.conversation == conversation && !each.folder.isEmpty() && each.phase == Phase::Working; });
+        };
+        QVERIFY(find("s1"));
+        // 這台電腦上可能還有真的 Codex 看不到資料夾，那就不猜 / A real Codex here may hide its folder as well, and then there is no guessing.
+        const auto hidden = std::count_if(agents.cbegin(), agents.cend(), [](const je::RunningAgent& each) { return each.agent == u"Codex" && each.folder.isEmpty(); });
+        QVERIFY(find("c1") || hidden > 1);
+        program.kill();
+        QVERIFY(program.waitForFinished(kProcessMs));
     }
 
     void codexIsMatchedWithItsLog() {
