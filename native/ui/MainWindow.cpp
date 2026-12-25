@@ -750,13 +750,16 @@ void MainWindow::openProject(const QString& root) {
     loadRunConfigs();
     restoreProjectSession();
     openAgentPanelAtStart();
+    offerInterruptedAgents();
     announceDevContainer();
 }
 
 void MainWindow::updateTerminalContext() {
-    terminal_->setContext(projectRoot_,
-                          activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_,
-                                               [](const QString& path) { return QFileInfo(path).isFile(); }));
+    terminal_->setContext(projectRoot_, environmentFor(projectRoot_));
+}
+
+QProcessEnvironment MainWindow::environmentFor(const QString& folder) {
+    return activatedEnvironment(QProcessEnvironment::systemEnvironment(), folder, [](const QString& path) { return QFileInfo(path).isFile(); });
 }
 
 QList<CodeEditor*> MainWindow::editors() const {

@@ -79,6 +79,7 @@ void MainWindow::saveProjectSession() {
     settings->setValue(settingsKey(projectRoot_, kEditorStatesKey), QJsonDocument(states).toJson(QJsonDocument::Compact));
     settings->setValue(settingsKey(projectRoot_, kPinnedFilesKey), pinnedTabPaths());
     editing_->saveProjectState();
+    saveInterruptedAgents(*settings);
     saveSplitSession(*settings, projectGroup(projectRoot_));
 }
 

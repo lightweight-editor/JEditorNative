@@ -417,6 +417,7 @@ jeditor_add_test(test_agent_usage jeditor_core)
 target_compile_definitions(test_agent_usage PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
 add_dependencies(test_agent_usage JEditorMcp)
 jeditor_add_test(test_agent_logs jeditor_core)
+jeditor_add_test(test_agent_conversations jeditor_core)
 jeditor_add_test(test_agent_handoff jeditor_core)
 jeditor_add_test(test_agent_launch jeditor_core)
 jeditor_add_test(test_agents jeditor_ui)
@@ -428,6 +429,10 @@ set_property(TEST test_running_agents APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_
 jeditor_add_test(test_agent_limits jeditor_core)
 set_property(TEST test_agent_limits APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_agent_panel jeditor_ui)
+add_executable(fake_agent fake_agent.cpp)
+target_compile_features(fake_agent PRIVATE cxx_std_20)
+target_compile_definitions(test_agent_panel PRIVATE JEDITOR_FAKE_AGENT="$<TARGET_FILE:fake_agent>")
+add_dependencies(test_agent_panel fake_agent)
 set_property(TEST test_agent_panel APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 
 # 代理的紀錄可能有好幾 GB，也是開發者自己的，而主視窗一打開就會讀。上面有些測試會整個換掉環境，所以最後才加

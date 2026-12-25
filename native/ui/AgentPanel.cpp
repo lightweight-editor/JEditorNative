@@ -1,26 +1,24 @@
 #include "ui/AgentPanel.h"
 
 #include "core/AgentLimitWatch.h"
-#include "core/WorkerPools.h"
+#include "ui/AgentConversationsView.h"
 #include "ui/AgentLimitsView.h"
 #include "ui/AgentMonitor.h"
 #include "ui/AgentUsageView.h"
+#include "ui/AgentWatch.h"
 #include "ui/IconButton.h"
 #include "ui/UiMetrics.h"
 
 #include <QDir>
 #include <QFileInfo>
-#include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QProcessEnvironment>
 #include <QSplitter>
-#include <QTimer>
+#include <QTabWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
-#include <QtConcurrentRun>
 
 #include <algorithm>
 #include <utility>
@@ -34,30 +32,29 @@ constexpr int kUsageShare = 1;
 constexpr int kAgentsHeight = 280;
 constexpr int kIdRole = Qt::UserRole;
 
-QThreadPool* scanPool() {
-    static QThreadPool* pool = createWorkerPool(1);
-    return pool;
-}
-
 bool isWorking(const ListedAgent& agent) {
     return agent.knowsPhase && agent.session.phase == AgentSession::Phase::Working;
 }
 
 }  // namespace
 
-AgentPanel::AgentPanel(AgentMonitor* monitor, AgentLimitWatch* limits, Terminals terminals, const QString& configFolder, QWidget* parent)
-    : QWidget(parent), monitor_(monitor), limits_(limits), terminals_(std::move(terminals)),
-      scanner_(std::make_shared<AgentScanner>(UsageFolders::ofThisComputer())), timer_(new QTimer(this)),
+AgentPanel::AgentPanel(AgentWatch* watch, AgentLimitWatch* limits, const QString& configFolder, QWidget* parent)
+    : QWidget(parent), watch_(watch), limits_(limits), pages_(new QTabWidget(this)),
       total_(new QLabel(this)), list_(new QListWidget(this)),
       empty_(new QLabel(tr("No agent is running on this computer. Start one here, or run it in any terminal."), this)), message_(new QLineEdit(this)),
-      send_(new QToolButton(this)), usage_(new AgentUsageView(configFolder, this)) {
+      send_(new QToolButton(this)), usage_(new AgentUsageView(configFolder, this)),
+      conversations_(new AgentConversationsView(watch, usage_, this)) {
     auto* lower = new QWidget(this);
     auto* usage = new QVBoxLayout(lower);
     usage->setContentsMargins(toolBarMargins());
     usage->addWidget(usage_);
     auto* parts = new QSplitter(Qt::Vertical, this);
     parts->setChildrenCollapsible(false);
-    parts->addWidget(createAgents());
+    pages_->setObjectName(QStringLiteral("agentPages"));
+    pages_->setDocumentMode(true);
+    pages_->addTab(createAgents(), tr("Running"));
+    pages_->addTab(conversations_, tr("Conversations"));
+    parts->addWidget(pages_);
     parts->addWidget(lower);
     parts->setStretchFactor(0, kAgentsShare);
     parts->setStretchFactor(1, kUsageShare);
@@ -71,58 +68,31 @@ AgentPanel::AgentPanel(AgentMonitor* monitor, AgentLimitWatch* limits, Terminals
     connectAgents();
     connect(left, &AgentLimitsView::claudeLimitsRequested, this, &AgentPanel::claudeLimitsRequested);
     connect(usage_, &AgentUsageView::updated, this, &AgentPanel::showAgents);
-    connect(monitor_, &AgentMonitor::changed, this, &AgentPanel::scan);
-    timer_->setInterval(kScanMs);
-    connect(timer_, &QTimer::timeout, this, [this] {
-        if (!window()->isMinimized()) {
-            scan();
-        }
-    });
+    connect(watch_, &AgentWatch::scanned, this, &AgentPanel::take);
+    connect(conversations_, &AgentConversationsView::resumeRequested, this, &AgentPanel::resumeRequested);
+    connect(conversations_, &AgentConversationsView::showRequested, this, &AgentPanel::showRequested);
     showAgents();
 }
 
 void AgentPanel::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
-    timer_->start();
-    scan();
+    watch_->setWatched(true);
     limits_->refresh();
 }
 
 void AgentPanel::hideEvent(QHideEvent* event) {
     QWidget::hideEvent(event);
-    timer_->stop();
-    again_ = false;
+    watch_->setWatched(false);
 }
 
-void AgentPanel::scan() {
+void AgentPanel::take() {
     if (!isVisible()) {
         return;
     }
-    if (scanning_) {
-        again_ = true;
-        return;
-    }
-    scanning_ = true;
-    auto* watcher = new QFutureWatcher<QList<ListedAgent>>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
-        watcher->deleteLater();
-        scanning_ = false;
-        take(watcher->result());
-        if (std::exchange(again_, false)) {
-            scan();
-        }
-    });
-    watcher->setFuture(QtConcurrent::run(scanPool(), [scanner = scanner_, known = monitor_->everywhere(), terminals = terminals_(), root = project_] {
-        return listAgents(known, scanner->scan(), terminals, root);
-    }));
-}
-
-void AgentPanel::take(const QList<ListedAgent>& agents) {
-    scanned_ = true;
-    const QList<ListedAgent> before = std::exchange(agents_, agents);
+    const QList<ListedAgent> before = std::exchange(agents_, watch_->agents());
     QSet<QString> conversations;
     bool finished = false;
-    for (const ListedAgent& agent : agents) {
+    for (const ListedAgent& agent : std::as_const(agents_)) {
         if (!agent.conversation.isEmpty()) {
             conversations.insert(agent.conversation);
         }
@@ -209,9 +179,8 @@ QToolButton* AgentPanel::addButton(const QString& text, IconId icon, const char*
 }
 
 void AgentPanel::setProject(const QString& root) {
-    project_ = root;
     usage_->setProject(root);
-    scan();
+    conversations_->setProject(root);
 }
 
 const AgentSession* AgentPanel::current() const {
@@ -238,7 +207,7 @@ void AgentPanel::showAgents() {
     list_->setVisible(!agents_.isEmpty());
     // 還沒找過就不說沒有 / It does not say that there is none before it has looked.
     empty_->setVisible(agents_.isEmpty());
-    empty_->setEnabled(scanned_);
+    empty_->setEnabled(watch_->hasLooked());
     showTotal();
     updateButtons();
 }
@@ -288,8 +257,7 @@ void AgentPanel::showTotal() {
 void AgentPanel::updateButtons() {
     using Phase = AgentSession::Phase;
     const AgentSession* agent = current();
-    const QList<QString> terminals = terminals_().values();
-    const bool here = agent != nullptr && terminals.contains(agent->terminal);
+    const bool here = agent != nullptr && watch_->isHere(*agent);
     // 正在等核准時，送出的文字會被當成回答 / While it waits for approval, whatever is sent would be taken for the answer.
     const bool asking = here && agent->phase == Phase::Waiting && agent->reportsItself();
     show_->setEnabled(here);

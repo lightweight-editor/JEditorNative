@@ -3,6 +3,7 @@
 // servers and the file list have to follow.
 #include "ui/AgentMonitor.h"
 #include "ui/AgentPanel.h"
+#include "ui/AgentWatch.h"
 #include "ui/MainWindow.h"
 
 #include "core/Checkpoints.h"
@@ -43,6 +44,7 @@ void MainWindow::createExternalChanges() {
         watcher->setLayout(fileIndex_->layout());
         instance_->claim(projectRoot_);
         agents_->setProject(projectRoot_);
+        agentWatch_->setProject(projectRoot_);
         if (auto* panel = findChild<AgentPanel*>()) {
             panel->setProject(projectRoot_);
         }

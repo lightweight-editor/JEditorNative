@@ -295,6 +295,12 @@ counts once. A cost that the agent recorded comes first; otherwise `core/ModelPr
 model gets no price instead of a guess. `JEDITOR_AGENT_HOME` replaces the home folder, so tests and measurements never read the user's records. The editor
 never reads an agent's login.
 
+**Past conversations.** `core/AgentConversations` lists them from the same logs that the usage comes from (`ConversationReader`, on a worker, with a
+cache by file) and knows each agent's command to go on with one (`resumeCommand`, which refuses an id that is not a plain word). Titles are shown
+but never stored. `ui/AgentWatch` owns the scan for running agents: every 5 s while the Agents window is visible, otherwise only when an agent in
+this window's terminals did something. `MainWindow::saveInterruptedAgents` therefore knows without scanning which conversations to offer again; it
+stores the agent and the id only.
+
 **What is left of the plans.** `core/AgentLimits` reads the limits from files: the end of Codex's newest logs, the `cachedUsageUtilization` part of
 Claude Code's `.claude.json`, and what Claude Code's status line reported through `JEditorMcp --claude-limits` (`<config>/claude-limits.json`). For
 each agent, pool and window the newest report counts, until its reset. Antigravity keeps nothing, so `core/AgentLimitWatch` runs its own
@@ -303,7 +309,7 @@ the answer in `<config>/antigravity-limits.json` for the other windows. Each win
 files that did not change. `ui/AgentLimitsView` (Agents window) and `AgentLimitStrip` (status bar) only show it. To add an agent: a function that
 returns `AgentLimit`s, called in `AgentLimitReader::read`.
 
-**Finding running agents.** `core/RunningAgents` looks on a worker, every 5 s and only while the Agents window can be seen. Claude Code registers
+**Finding running agents.** `core/RunningAgents` looks on a worker when `ui/AgentWatch` asks. Claude Code registers
 each session in `<CLAUDE_CONFIG_DIR>/sessions/<pid>.json` (state, folder, name); its helpers have the same program name, so the process list
 would not do. Others are recognized in the process list by program or, under node and Python, by script. Listing processes costs about 20 ms, so
 it happens every 15 s, and only known ones are checked in between. A process belongs to the conversation of its folder that was written last, and

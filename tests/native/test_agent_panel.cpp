@@ -9,7 +9,9 @@
 #include "ui/AgentMonitor.h"
 #include "ui/AgentPanel.h"
 #include "ui/AgentUsageView.h"
+#include "ui/AgentWatch.h"
 #include "ui/MainWindow.h"
+#include "ui/NotificationCenter.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
 
@@ -22,6 +24,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QTabWidget>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -71,6 +74,30 @@ QByteArray claudeReply(const QString& id, const QString& folder, const QString& 
 QByteArray claudeSession(qint64 process, const QString& id, const QString& folder, const QString& status) {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     return QJsonDocument(QJsonObject{{"pid", process}, {"sessionId", id}, {"cwd", folder}, {"startedAt", now}, {"statusUpdatedAt", now}, {"status", status}, {"name", "Fix the total"}}).toJson();
+}
+
+/// 把假代理放進 PATH / Puts a stand-in for an agent into PATH.
+struct FakeProgram {
+    QTemporaryDir dir;
+    QByteArray before = qgetenv("PATH");
+
+    explicit FakeProgram(const QString& name) {
+#ifdef Q_OS_WIN
+        const QString program = dir.filePath(name + ".exe");
+#else
+        const QString program = dir.filePath(name);
+#endif
+        QVERIFY(QFile::copy(QStringLiteral(JEDITOR_FAKE_AGENT), program));
+        qputenv("PATH", (QDir::toNativeSeparators(dir.path()) + QDir::listSeparator()).toLocal8Bit() + before);
+    }
+    ~FakeProgram() { qputenv("PATH", before); }
+};
+
+/// Codex 的一段對話 / A conversation of Codex.
+void codexConversation(const QString& id, const QString& folder, const QString& prompt) {
+    write(qEnvironmentVariable("CODEX_HOME") + "/sessions/2026/12/26/rollout-" + id + ".jsonl",
+          QStringLiteral(R"j({"type":"session_meta","payload":{"id":"%1","cwd":"%2","source":"cli"}})j").arg(id, folder).toUtf8() + '\n'
+              + QStringLiteral(R"j({"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"%1"}]}})j").arg(prompt).toUtf8() + '\n');
 }
 
 QAction* menuAction(const QWidget& window, const QString& text) {
@@ -248,6 +275,102 @@ private slots:
         status("waiting");
         QTRY_VERIFY_WITH_TIMEOUT(!message->isEnabled(), kTimeoutMs);
         QCOMPARE(message->placeholderText(), QString("Answer it in its terminal first"));
+    }
+
+    void anEarlierConversationGoesOn() {
+        const FakeProgram codex("codex");
+        QTemporaryDir elsewhere;
+        Window w;
+        const QString folder = w.root + "/api";
+        QVERIFY(QDir().mkpath(folder));
+        codexConversation("one-1", folder, "Sort the list");
+        codexConversation("two-2", elsewhere.path(), "Draw a chart");
+        w.find<QTabWidget>("agentPages")->setCurrentIndex(1);
+        auto* list = w.find<QListWidget>("conversationList");
+        auto* go = w.find<QToolButton>("conversationGo");
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 1, kTimeoutMs);
+        QVERIFY(list->item(0)->text().startsWith("Sort the list\nCodex · api · "));
+        w.find<QComboBox>("conversationScope")->setCurrentIndex(1);
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 2, kTimeoutMs);
+        w.find<QLineEdit>("conversationFilter")->setText("codex LIST");
+        QCOMPARE(list->count(), 1);
+        QCOMPARE(go->text(), QString("Continue Here"));
+        go->click();
+        // 在對話原本的資料夾，用代理自己的指令 / In the conversation's own folder, with the agent's own command.
+        QTRY_COMPARE_WITH_TIMEOUT(read(folder + "/agent-started.txt"), QByteArray("resume\none-1\n"), kTimeoutMs);
+        w.find<QLineEdit>("conversationFilter")->setText("nothing like this");
+        QCOMPARE(list->count(), 0);
+        QVERIFY(!go->isEnabled());
+    }
+
+    void aRunningConversationIsNotStartedTwice() {
+        const QString config = qEnvironmentVariable("CLAUDE_CONFIG_DIR");
+        Window w;
+        write(config + "/projects/p/s1.jsonl",
+              QStringLiteral(R"j({"type":"user","cwd":"%1","entrypoint":"cli","message":{"role":"user","content":"Fix it"}})j").arg(w.root).toUtf8() + '\n');
+        write(config + "/sessions/1.json", claudeSession(QCoreApplication::applicationPid(), "s1", w.root, "idle"));
+        w.look();
+        w.find<QTabWidget>("agentPages")->setCurrentIndex(1);
+        auto* list = w.find<QListWidget>("conversationList");
+        auto* go = w.find<QToolButton>("conversationGo");
+        QTRY_VERIFY_WITH_TIMEOUT(list->count() == 1 && list->item(0)->text().endsWith("running"), kTimeoutMs);
+        QVERIFY(!go->isEnabled());
+        QVERIFY(go->toolTip().startsWith("It still runs in another terminal"));
+        QVERIFY(QFile::remove(config + "/sessions/1.json"));
+        w.look();
+        QTRY_VERIFY_WITH_TIMEOUT(go->isEnabled(), kTimeoutMs);
+    }
+
+    void interruptedAgentsAreOfferedAgain() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        const FakeProgram claude("claude");
+        const QString config = qEnvironmentVariable("CLAUDE_CONFIG_DIR");
+        QTemporaryDir dir;
+        const QString root = QDir::cleanPath(QFileInfo(dir.path()).canonicalFilePath());
+        write(root + "/quiet.py", "import os, time\nopen('pid', 'w').write(str(os.getpid()))\ntime.sleep(600)\n");
+        write(config + "/projects/p/s1.jsonl",
+              QStringLiteral(R"j({"type":"user","cwd":"%1","entrypoint":"cli","message":{"role":"user","content":"Fix it"}})j").arg(root).toUtf8() + '\n');
+        {
+            je::MainWindow window;
+            window.setAttribute(Qt::WA_DeleteOnClose, false);
+            window.show();
+            window.startWith(root);
+            auto* terminals = window.findChild<je::TerminalPanel*>();
+            for (QWidget* parent = terminals; parent != nullptr; parent = parent->parentWidget()) {
+                parent->show();
+            }
+            terminals->openCommand({python, root + "/quiet.py"}, root, QProcessEnvironment::systemEnvironment(), "Agent");
+            QTRY_VERIFY_WITH_TIMEOUT(!read(root + "/pid").isEmpty(), kTimeoutMs);
+            write(config + "/sessions/1.json", claudeSession(read(root + "/pid").toLongLong(), "s1", root, "busy"));
+            auto* watch = window.findChild<je::AgentWatch*>();
+            watch->scan();
+            QTRY_COMPARE_WITH_TIMEOUT(watch->agentsHere().size(), 1, kTimeoutMs);
+            QVERIFY(window.close());
+        }
+        QVERIFY(QFile::remove(config + "/sessions/1.json"));
+        // 標題沒有寫進設定 / The title is not in the settings.
+        const QByteArray saved = je::openSettings()->value(je::projectGroup(root) + "/interruptedAgents").toByteArray();
+        QCOMPARE(QJsonDocument::fromJson(saved).toJson(QJsonDocument::Compact), QByteArray(R"([{"agent":"Claude Code","conversation":"s1"}])"));
+        je::MainWindow window;
+        window.setAttribute(Qt::WA_DeleteOnClose, false);
+        window.show();
+        window.startWith(root);
+        std::function<void()> resume;
+        const auto found = [&window, &resume] {
+            for (const auto& entry : je::NotificationCenter::of(&window)->log().entries()) {
+                for (const je::NotificationAction& action : entry.actions) {
+                    resume = action.label == "Continue Their Conversations" ? action.run : resume;
+                }
+            }
+            return static_cast<bool>(resume);
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(found(), kTimeoutMs);
+        QVERIFY(!je::openSettings()->contains(je::projectGroup(root) + "/interruptedAgents"));
+        resume();
+        QTRY_VERIFY_WITH_TIMEOUT(read(root + "/agent-started.txt").startsWith("--resume\ns1\n"), kTimeoutMs);
     }
 
     void itStaysClosedOnceClosed() {

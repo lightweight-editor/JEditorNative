@@ -33,6 +33,7 @@ add_library(jeditor_core STATIC
     # 各家代理的紀錄放在哪裡、怎麼讀 / Where each agent keeps its records and how they are read
     core/AgentLimitWatch.cpp
     core/AgentLimits.cpp
+    core/AgentConversations.cpp
     core/AgentLogs.cpp
     core/AgentStores.cpp
     core/SqliteReader.cpp
@@ -326,11 +327,14 @@ add_library(jeditor_ui STATIC
     ui/ReviewHintList.cpp
     ui/MainWindowReview.cpp
     ui/MainWindowAgents.cpp
+    ui/MainWindowConversations.cpp
     ui/AgentMonitor.cpp
+    ui/AgentConversationsView.cpp
     ui/AgentLaunchForm.cpp
     ui/AgentPanel.cpp
     ui/AgentLimitsView.cpp
     ui/AgentUsageView.cpp
+    ui/AgentWatch.cpp
     ui/ChangeTreeModel.cpp
     ui/CommitLists.cpp
     ui/CommitPanel.cpp

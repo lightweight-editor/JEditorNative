@@ -50,6 +50,8 @@ class ProjectInstance;
 class AgentLimitStrip;
 class AgentLimitWatch;
 class AgentMonitor;
+class AgentWatch;
+struct PastConversation;
 class AgentPanel;
 struct AgentSession;
 struct CrowdedFolder;
@@ -414,6 +416,7 @@ private:
     QActionGroup* mcpAccessActions_ = nullptr;
     QToolButton* mcpStatus_ = nullptr;
     AgentMonitor* agents_ = nullptr;
+    AgentWatch* agentWatch_ = nullptr;
     AgentLimitWatch* agentLimits_ = nullptr;
     AgentLimitStrip* agentLimitStrip_ = nullptr;
     QToolButton* agentStatus_ = nullptr;
@@ -530,7 +533,14 @@ private:
     void startAgent(const AgentRequest& request);
     void runAgentSetup(const AgentRequest& request, qsizetype step);
     void launchAgent(const AgentRequest& request);
+    /// 在這個視窗的終端機接續以前的對話 / Goes on with an earlier conversation in this window's terminals.
+    void resumeConversation(const PastConversation& conversation);
+    /// 關閉專案時還在執行的代理，下次打開時問要不要接回 / The agents that still run when the project closes, offered again when it opens.
+    void saveInterruptedAgents(QSettings& settings) const;
+    void offerInterruptedAgents();
     void updateTerminalContext();
+    /// 啟用這個資料夾自己的虛擬環境 / With the folder's own virtual environment activated.
+    static QProcessEnvironment environmentFor(const QString& folder);
     /// 放進代理的輸入欄，由使用者按 Enter；有好幾個代理時先問要給誰
     /// Puts text in an agent's input for the user to submit, and asks which agent when there are several.
     void sendToAgent(const QString& text);

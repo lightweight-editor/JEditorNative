@@ -175,7 +175,7 @@ and what it is waiting for, and never your prompts or the agent's answers.
 The **Agents** window on the right is open when you first open a project. The **robot icon** closes and opens it, and the editor remembers
 which you prefer. A dot on the icon says that an agent of this project needs you, is working or is done.
 
-The upper half lists every agent that runs on this computer, in the editor or in any other terminal, with this project's first. There is
+**Running** lists every agent that runs on this computer, in the editor or in any other terminal, with this project's first. There is
 nothing to set up. Each line has the project, the state and what the conversation has cost so far, and the line above adds them up.
 
 | Agent | State | Cost |
@@ -212,6 +212,19 @@ computer, so they include what you did outside the editor. The first look at a l
 - **Crush** records a cost but no usable token count, so its tokens show as `–`.
 - **On Linux**, OpenCode, Kilo CLI, Antigravity CLI, Goose and Crush need the system's SQLite library (`libsqlite3.so.0`), which most
   distributions install already.
+
+#### Go on with an earlier conversation
+
+Open the **Conversations** page of the **Agents** window. It lists earlier conversations with agents on this computer, the newest first, by the
+title that the agent gave them or the first thing you said. Search by title, folder or agent, or switch to **All projects**.
+
+Select one and press **Continue Here** or `Enter`. The agent starts in a terminal of this window, in the conversation's own folder, and nothing is
+sent until you type. If the conversation still runs in this window, the button goes to its terminal instead. If it runs in another terminal, end
+it there first.
+
+- **Works with** Claude Code, Codex, Gemini CLI, Antigravity CLI, Copilot CLI, OpenCode, Kilo CLI, Qwen Code, Kimi CLI, Pi, Droid, Goose and Crush.
+- **When you close a project while agents still run**, the editor offers to continue their conversations the next time you open it.
+- One-off runs such as `claude -p` or `codex exec`, and conversations of sub-agents, are left out.
 
 #### See what is left of your plans
 

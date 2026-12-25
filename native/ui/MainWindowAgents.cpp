@@ -16,6 +16,7 @@
 #include "ui/AgentLimitsView.h"
 #include "ui/AgentMonitor.h"
 #include "ui/AgentPanel.h"
+#include "ui/AgentWatch.h"
 #include "ui/GitIntegration.h"
 #include "ui/McpBridge.h"
 #include "ui/NotificationCenter.h"
@@ -60,6 +61,7 @@ QString seenKey(const AgentSession& agent) {
 
 void MainWindow::createAgentMonitor() {
     agents_ = new AgentMonitor(QDir(configDirectory()).filePath(QStringLiteral("agents")), fileWatcher_, this);
+    agentWatch_ = new AgentWatch(agents_, [this] { return terminal_->processes(); }, this);
     agentStatus_ = new QToolButton(this);
     agentStatus_->setObjectName(QStringLiteral("AgentStatus"));
     agentStatus_->setAutoRaise(true);
@@ -257,7 +259,7 @@ void MainWindow::recordAgentProgress(const QJsonObject& arguments, std::function
 void MainWindow::showAgentPanel() {
     auto* panel = findChild<AgentPanel*>();
     if (panel == nullptr) {
-        panel = new AgentPanel(agents_, agentLimits_, [this] { return terminal_->processes(); }, configDirectory(), bottomTabs_);
+        panel = new AgentPanel(agentWatch_, agentLimits_, configDirectory(), bottomTabs_);
         toolWindows_->addPanel(QLatin1StringView(kAgentsTool), panel, tr("Agents"));
         panel->setProject(projectRoot_);
         connectAgentPanel(panel);
@@ -284,6 +286,7 @@ void MainWindow::rememberAgentPanel() const {
 void MainWindow::connectAgentPanel(AgentPanel* panel) {
     connect(panel, &AgentPanel::startRequested, this, &MainWindow::startAgentHere);
     connect(panel, &AgentPanel::worktreesRequested, git_, &GitIntegration::showWorktrees);
+    connect(panel, &AgentPanel::resumeRequested, this, &MainWindow::resumeConversation);
     connect(panel, &AgentPanel::claudeLimitsRequested, this, &MainWindow::copyClaudeStatusLine);
     connect(panel, &AgentPanel::showRequested, this, [this](const AgentSession& agent) { showAgentTerminal(agent.terminal); });
     connect(panel, &AgentPanel::reviewRequested, this, [this](const AgentSession& agent) {
@@ -380,7 +383,8 @@ void MainWindow::launchAgent(const AgentRequest& request) {
             return;
         }
         const Found found = watcher->result();
-        const QString name = agentName(request.command);
+        const QString name = request.name.isEmpty() ? agentName(request.command) : request.name;
+        const bool isElsewhere = !request.folder.isEmpty() && !belongsToProject(request.folder, projectRoot_);
         if (found.program.isEmpty()) {
             NotificationCenter::post(this, {.group = QLatin1StringView(kNotificationGroup),
                                             .type = NotificationType::Error,
@@ -389,7 +393,8 @@ void MainWindow::launchAgent(const AgentRequest& request) {
                                             .sticky = true});
             return;
         }
-        terminal_->openCommand(found.program + agentArguments(request.command, request.prompt, found.hooks), projectRoot_, terminal_->environment(), name);
+        terminal_->openCommand(found.program + agentArguments(request.command, request.prompt, found.hooks), request.folder.isEmpty() ? projectRoot_ : request.folder,
+                               isElsewhere ? environmentFor(request.folder) : terminal_->environment(), name);
         showBottomPanel(terminal_);
     });
     watcher->setFuture(QtConcurrent::run([program = QProcess::splitCommand(request.command).value(0), environment = terminal_->environment(), root = projectRoot_,
