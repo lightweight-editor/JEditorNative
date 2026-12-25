@@ -128,8 +128,6 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 
 發布
 
-- **#103** 發布這一版：推送 `dev`、CI 通過後合併到 `main` 並發行。同時把 GitHub 倉庫描述改成
-  "A lightweight workbench to review, debug and take over the Python code that AI writes, for Windows, Linux and macOS"。要擁有者同意才能動手。
 - **#53** winget 上架。套件識別碼是 `JE-Chen.JEditorNative`，不付費申請 Windows 簽章與 macOS 公證（擁有者決定，2026-12-24）。
   v0.1.0.91 已送出（microsoft/winget-pkgs#516501，2026-12-25）。自動檢查全部通過，貢獻者授權條款（CLA）已同意。
   剩下：等套件庫的審核人員核准，並依意見修正，直到合併。

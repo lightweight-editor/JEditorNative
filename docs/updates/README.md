@@ -90,3 +90,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261225-25 | 2026-12-25 | 修正 Linux 與 macOS 的當機、漏記的修改與不會結束的輔助程式 | #done #bug #review #mcp #terminal |
 | U-20261225-26 | 2026-12-25 | 代理工具視窗：操控代理、token、花費與額度 | #done #ai #terminal #performance |
 | U-20261225-27 | 2026-12-25 | 代理視窗預設打開，直接找出執行中的代理與花費 | #done #ai #performance |
+| U-20261225-28 | 2026-12-25 | 發行 v0.1.0.100：審查與代理協作，並更新倉庫描述 | #done #release #ci |
