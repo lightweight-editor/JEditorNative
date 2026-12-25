@@ -4,8 +4,10 @@
 #include "core/NavigationHistory.h"
 #include "core/ClosedTabs.h"
 #include "core/Coverage.h"
+#include "core/GitWorktrees.h"
 #include "core/RunConfig.h"
 #include "ui/DebugSession.h"
+#include "ui/QuickOpenDialog.h"
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -420,8 +422,10 @@ private:
     AgentLimitWatch* agentLimits_ = nullptr;
     AgentLimitStrip* agentLimitStrip_ = nullptr;
     QToolButton* agentStatus_ = nullptr;
-    /// 做完而且看過的代理，狀態列不再顯示 / Agents that are done and were looked at, which the status bar leaves out.
-    QSet<QString> seenAgents_;
+    /// 上次走到的代理（turn()）/ The agent that was gone to last, as its turn().
+    QString lastAgent_;
+    /// 上次列出的工作樹 / The worktrees as listed last.
+    QList<GitWorktree> worktrees_;
     QPointer<ShareSession> share_;
     MediaPlayerClient* media_ = nullptr;
     BrowserClient* browser_ = nullptr;
@@ -516,6 +520,17 @@ private:
     /// 把這個代理的終端機帶到前面；不在這個視窗時回傳 false / Bring its terminal forward; false when it is not in this window.
     bool showAgentTerminal(const QString& name);
     void markAgentsSeen();
+    /// 在它的專案裡審查它改了什麼 / Reviews what it changed, in its own project.
+    void reviewAgent(const AgentSession& agent);
+    // 依序走過需要人的代理（MainWindowAgentQueue.cpp）/ Going through the agents that need somebody (MainWindowAgentQueue.cpp).
+    void goToNextAgent();
+    void goToAgent(const AgentSession& agent);
+    /// 這個行程裡哪個視窗有這個終端機，就到那裡 / Goes to whichever window of this process has the terminal.
+    static bool arriveAtAgent(const QString& terminal);
+    void bringToFront();
+    /// 「隨處搜尋」裡的代理與工作樹；data 是選了要做的事 / The agents and worktrees in Search Everywhere. Their data is what choosing them does.
+    QList<QuickItem> placesToGo();
+    void findPlacesToGo(QObject* context, const std::function<void()>& found);
     void announceAgent(const AgentSession& agent);
     /// 視窗關閉時，它的終端機與裡面的代理也結束 / The window's terminals end with it, and so do the agents in them.
     void forgetOwnAgents();

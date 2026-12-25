@@ -221,9 +221,15 @@ void AgentPanel::showRow(int row, const ListedAgent& agent) {
     if (!used.isEmpty()) {
         parts.append(costText(used));
     }
-    if (const QString about = session.message.isEmpty() ? agent.title : session.message; !about.isEmpty()) {
+    // 停下來之後，它說了什麼比標題有用 / Once it stopped, what it said is worth more than the title.
+    const QString about = !session.message.isEmpty() ? session.message : !agent.answer.isEmpty() ? agent.answer : agent.title;
+    if (!about.isEmpty()) {
         parts.append(about);
-        tip.append(about);
+    }
+    for (const QString& line : {agent.title, session.message, agent.answer}) {
+        if (!line.isEmpty()) {
+            tip.append(line);
+        }
     }
     if (!used.isEmpty()) {
         tip.append(tr("This conversation so far: %1 tokens, about %2").arg(shortCount(used.tokens()), costText(used)));
@@ -232,7 +238,8 @@ void AgentPanel::showRow(int row, const ListedAgent& agent) {
         tip.append(tr("%1 keeps no record on this computer of what it uses.").arg(session.agent));
     }
     QListWidgetItem* item = list_->item(row);
-    item->setIcon(agent.knowsPhase ? agentIcon(session.phase) : icon(IconId::Agent, IconTone::Accent));
+    // 看過的不再像新的那樣顯眼 / One that was looked at no longer stands out like a new one.
+    item->setIcon(!agent.knowsPhase ? icon(IconId::Agent, IconTone::Accent) : watch_->isSeen(session) ? icon(IconId::Success, IconTone::Muted) : agentIcon(session.phase));
     item->setText((agent.knowsPhase ? agentText(session) : tr("%1 is running").arg(session.agent)) + u'\n' + parts.join(QStringLiteral(" · ")));
     item->setData(kIdRole, session.id);
     item->setToolTip(Qt::convertFromPlainText(tip.join(u'\n')));

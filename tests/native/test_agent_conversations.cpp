@@ -3,6 +3,8 @@
 
 #include "core/AgentConversations.h"
 
+#include "SqliteFixture.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -10,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include <QUrl>
 #include <QtTest>
 
 using namespace je;
@@ -122,6 +125,62 @@ private slots:
                        + line({{"type", "user.message"}, {"data", QJsonObject{{"content", "Draw it"}}}}), 2);
         QCOMPARE(home.read(), QStringList({"Gemini CLI|abcdef12-3456|C:/work/shop|Explain this", "Gemini CLI|99999999-3456|C:/work/shop|Older one",
                                            "Qwen Code|s-q|C:/work/shop|Name it", "Copilot CLI|c-1|C:/work/shop|Draw it"}));
+    }
+
+    void antigravityListsItsOwn() {
+        Home home;
+        const QString store = home.dir.filePath(".gemini/antigravity-cli/");
+        const auto add = [](const char* id, const char* title, const char* preview, const char* folder, const char* minute, const char* parent = "") {
+            return QStringLiteral("INSERT INTO conversation_summaries VALUES('%1','%2','%3','[\"%4\"]','2026-12-26T10:%5:00.000Z','%6','');")
+                .arg(QLatin1StringView(id), QLatin1StringView(title), QLatin1StringView(preview), QLatin1StringView(folder), QLatin1StringView(minute), QLatin1StringView(parent)).toUtf8();
+        };
+        const QString root = QDir::cleanPath(home.dir.filePath("shop"));
+        const QByteArray folder = QUrl::fromLocalFile(root).toString().toUtf8();
+        {
+            Writer writer(store + "conversation_summaries.db");
+            QVERIFY(writer.run("CREATE TABLE conversation_summaries(conversation_id TEXT, title TEXT, preview TEXT, workspace_uris BLOB, last_modified_time TEXT,"
+                               "parent_conversation_id TEXT, spawner_conversation_id TEXT);"));
+            QVERIFY(writer.run(add("named", "Fix the total", "Why is", folder.constData(), "03") + add("opened", "", "Sort the list", folder.constData(), "02")
+                               + add("empty", "", "", folder.constData(), "01") + add("helper", "Look around", "", folder.constData(), "04", "named")));
+        }
+        for (const char* id : {"named", "opened", "empty", "helper"}) {
+            home.write(QStringLiteral(".gemini/antigravity-cli/conversations/%1.db").arg(QLatin1StringView(id)), "not read", 1);
+        }
+        QCOMPARE(home.read(), QStringList({"Antigravity CLI|named|" + root + "|Fix the total", "Antigravity CLI|opened|" + root + "|Sort the list"}));
+    }
+
+    void theLastAnswer_data() {
+        QTest::addColumn<QString>("agent");
+        QTest::addColumn<QByteArray>("content");
+        QTest::addColumn<QString>("answer");
+        const auto claude = [](const QJsonArray& parts, const QJsonObject& more = {}) {
+            QJsonObject json{{"type", "assistant"}, {"message", QJsonObject{{"role", "assistant"}, {"content", parts}}}};
+            for (auto it = more.begin(); it != more.end(); ++it) {
+                json.insert(it.key(), it.value());
+            }
+            return line(json);
+        };
+        const auto text = [](const char* said) { return QJsonObject{{"type", "text"}, {"text", said}}; };
+        const QByteArray asked = claudeUser("Fix it", "C:/work/shop");
+        const QByteArray tool = claude({QJsonObject{{"type", "tool_use"}, {"name", "Edit"}}});
+        const QByteArray result = claudeUser(QJsonArray{QJsonObject{{"type", "tool_result"}, {"content", "ok"}}}, "C:/work/shop");
+        QTest::newRow("Claude Code") << kClaudeCode << asked + tool + result + claude({text("**Fixed** the `total`.\n\nIt is 3 now.")}) + line({{"type", "system"}}) << "Fixed the total. It is 3 now.";
+        QTest::newRow("before the last tool") << kClaudeCode << asked + claude({text("Looking.")}) + tool + result << "Looking.";
+        QTest::newRow("sub-agent") << kClaudeCode << asked + claude({text("Done.")}) + claude({text("Inside")}, {{"isSidechain", true}}) << "Done.";
+        QTest::newRow("asked again") << kClaudeCode << asked + claude({text("Done.")}) + claudeUser("And now?", "C:/work/shop") << "";
+        QTest::newRow("Codex") << kCodex << codexUser("Fix it") + line({{"type", "event_msg"}, {"payload", QJsonObject{{"type", "agent_message"}, {"message", "Sorted."}}}}) + line({{"type", "event_msg"}, {"payload", QJsonObject{{"type", "task_complete"}}}}) << "Sorted.";
+        QTest::newRow("Gemini CLI") << kGemini << line({{"type", "gemini"}, {"content", "Explained."}}) << "Explained.";
+        QTest::newRow("Copilot CLI") << kCopilot << line({{"type", "assistant.message"}, {"data", QJsonObject{{"content", "Drawn."}}}}) + line({{"type", "assistant.turn_end"}}) << "Drawn.";
+        QTest::newRow("Qwen Code") << kQwen << line({{"type", "assistant"}, {"message", QJsonObject{{"parts", QJsonArray{QJsonObject{{"text", "Named."}}, QJsonObject{{"text", "Hm"}, {"thought", true}}}}}}}) << "Named.";
+        QTest::newRow("Pi") << kPi << line({{"type", "message"}, {"message", QJsonObject{{"role", "assistant"}, {"content", QJsonArray{text("Added.")}}}}}) << "Added.";
+        QTest::newRow("unknown format") << kKimi << line({{"type", "assistant"}}) << "";
+    }
+    void theLastAnswer() {
+        QFETCH(QString, agent);
+        QFETCH(QByteArray, content);
+        Home home;
+        home.write("log.jsonl", content, 1);
+        QTEST(lastAnswer({.agent = agent, .key = {}, .path = home.dir.filePath("log.jsonl"), .conversation = {}, .folder = {}}), "answer");
     }
 
     void onlyThisProject() {

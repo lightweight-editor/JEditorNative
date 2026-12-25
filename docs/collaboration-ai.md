@@ -177,6 +177,7 @@ which you prefer. A dot on the icon says that an agent of this project needs you
 
 **Running** lists every agent that runs on this computer, in the editor or in any other terminal, with this project's first. There is
 nothing to set up. Each line has the project, the state and what the conversation has cost so far, and the line above adds them up.
+Once an agent has stopped, its line also shows what it said last. Its tick turns grey when you have looked at it.
 
 | Agent | State | Cost |
 | --- | --- | --- |
@@ -212,6 +213,15 @@ computer, so they include what you did outside the editor. The first look at a l
 - **Crush** records a cost but no usable token count, so its tokens show as `–`.
 - **On Linux**, OpenCode, Kilo CLI, Antigravity CLI, Goose and Crush need the system's SQLite library (`libsqlite3.so.0`), which most
   distributions install already.
+
+#### Go to the next agent that needs you
+
+Press `Ctrl+Alt+Shift+A`, or choose **Tools › Next Agent That Needs You**. It goes through the agents in the terminals of all editor windows: first
+those that wait for you, the longest waiting first, then those that are done and that you have not looked at. An agent that waits opens in its
+terminal, and one that is done in the [review](review.md) of its project. The shortcut works in the terminal too, so you can answer one agent and press
+it again for the next.
+
+To go to a certain agent, press `Shift` twice and choose the **Agents** tab. It lists all running agents and the other worktrees of the project.
 
 #### Go on with an earlier conversation
 

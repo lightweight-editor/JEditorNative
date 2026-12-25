@@ -1,5 +1,6 @@
 #include "core/RunningAgents.h"
 
+#include "core/AgentConversations.h"
 #include "core/LaunchRequest.h"
 #include "core/LspTypes.h"
 
@@ -9,6 +10,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSet>
 #include <QTimeZone>
 
@@ -148,11 +150,12 @@ void join(ListedAgent& row, const RunningAgent& agent) {
     }
     row.conversation = agent.conversation;
     row.title = agent.title;
+    row.answer = agent.answer;
 }
 
 ListedAgent rowFor(const RunningAgent& agent) {
     const QString id = agent.conversation.isEmpty() ? QStringLiteral("process:%1").arg(agent.pid) : agent.conversation;
-    return {{id, agent.agent, agent.folder, {}, agent.phase.value_or(Phase::Working), agent.message, agent.since}, agent.phase.has_value(), agent.conversation, agent.title};
+    return {{id, agent.agent, agent.folder, {}, agent.phase.value_or(Phase::Working), agent.message, agent.since}, agent.phase.has_value(), agent.conversation, agent.title, agent.answer};
 }
 
 bool runsAgent(const AgentProcess& agent, const QString& program, const QString& script) {
@@ -289,6 +292,9 @@ QList<RunningAgent> AgentScanner::claudeSessions() {
         agents.append({pid, QLatin1StringView(kClaudeCode), QDir::cleanPath(json.value("cwd").toString()), json.value("sessionId").toString(),
                        json.value("name").toString().simplified(), claudePhase(json.value("status").toString()), json.value("waitingFor").toString().simplified(),
                        QDateTime::fromMSecsSinceEpoch(changed, QTimeZone::UTC), lineageOf(pid, parents_)});
+        if (agents.constLast().phase.value_or(Phase::Working) != Phase::Working) {
+            readAnswer(agents.last(), claudeLog(agents.constLast()));
+        }
     }
     return agents;
 }
@@ -304,6 +310,35 @@ AgentScanner::Log& AgentScanner::logOf(const UsageSource& source) {
     }
     log.modified = source.modified;
     return log;
+}
+
+UsageSource AgentScanner::claudeLog(const RunningAgent& agent) {
+    static const QRegularExpression special(QStringLiteral("[^A-Za-z0-9]"));
+    const QDir projects(folders_.claude);
+    const QString name = agent.conversation + QStringLiteral(".jsonl");
+    QString& path = claudeLogs_[agent.conversation];
+    if (path.isEmpty()) {
+        // 資料夾的名稱由專案的路徑來；太長的會改寫，才需要一個一個看
+        // The folder is named after the project's path. Long ones are written differently, and only then every folder is looked at.
+        const QString likely = projects.filePath(QString(agent.folder).replace(special, QStringLiteral("-")) + u'/' + name);
+        const bool isThere = QFileInfo::exists(likely);
+        const QStringList folders = isThere ? QStringList() : projects.entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        const auto found = std::find_if(folders.cbegin(), folders.cend(), [&](const QString& folder) { return projects.exists(folder + u'/' + name); });
+        // 還沒有寫的，下次再找 / One that has not been written yet is looked for again.
+        path = isThere ? likely : found == folders.cend() ? QString() : projects.filePath(*found + u'/' + name);
+    }
+    return {.agent = agent.agent, .key = {}, .path = path, .modified = QFileInfo(path).lastModified().toMSecsSinceEpoch(), .conversation = agent.conversation, .folder = {}};
+}
+
+void AgentScanner::readAnswer(RunningAgent& agent, const UsageSource& source) {
+    if (!agent.phase || *agent.phase == Phase::Working || source.path.isEmpty()) {
+        return;
+    }
+    Answer& answer = answers_[agent.conversation];
+    if (answer.modified != source.modified) {
+        answer = {source.modified, lastAnswer(source)};
+    }
+    agent.answer = answer.text;
 }
 
 LogPhase AgentScanner::phaseIn(Log& log, const UsageSource& source, const QString& conversation) {
@@ -366,6 +401,7 @@ void AgentScanner::matchLogsOf(const QString& name, QList<RunningAgent>& agents)
         agent.conversation = found->head.conversation;
         agent.title = found->head.title;
         agent.phase = phase.phase;
+        readAnswer(agent, found->source);
         agent.since = phase.since.isValid() ? phase.since : phase.phase ? QDateTime::fromMSecsSinceEpoch(found->head.modified, QTimeZone::UTC) : agent.since;
     }
 }

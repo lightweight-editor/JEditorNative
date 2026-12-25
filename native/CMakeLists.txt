@@ -327,6 +327,7 @@ add_library(jeditor_ui STATIC
     ui/ReviewHintList.cpp
     ui/MainWindowReview.cpp
     ui/MainWindowAgents.cpp
+    ui/MainWindowAgentQueue.cpp
     ui/MainWindowConversations.cpp
     ui/AgentMonitor.cpp
     ui/AgentConversationsView.cpp

@@ -32,6 +32,8 @@ constexpr qint64 kForgetAfterSeconds = 12 * 60 * 60;
 constexpr char16_t kFirstBraille = 0x2800;
 constexpr char16_t kLastBraille = 0x28FF;
 constexpr char kTerminalPrefix[] = "terminal:";
+constexpr char kSeenName[] = "/seen";
+constexpr qsizetype kMaxSeen = 200;
 constexpr std::array<const char*, 3> kPhases{"working", "waiting", "done"};
 
 QString fileOf(const QString& folder, const QString& id) {
@@ -170,6 +172,12 @@ bool AgentSession::reportsItself() const {
     return !id.startsWith(QLatin1StringView(kTerminalPrefix));
 }
 
+QString AgentSession::turn() const {
+    // 同一個代理由終端機與它的紀錄看出來時代號不同，終端機的名稱才一樣
+    // The id differs between what the terminal and the agent's log tell about one agent, while the name of the terminal is the same.
+    return (terminal.isEmpty() ? id : terminal) + u'@' + QString::number(since.toMSecsSinceEpoch());
+}
+
 QString agentTerminalName(int number) {
     return QStringLiteral("%1-%2").arg(QCoreApplication::applicationPid()).arg(number);
 }
@@ -203,6 +211,44 @@ QList<AgentSession> agentsInProject(const QList<AgentSession>& sessions, const Q
         return std::pair(rank(a.phase), b.since) < std::pair(rank(b.phase), a.since);
     });
     return found;
+}
+
+QList<AgentSession> agentsThatNeedYou(QList<AgentSession> sessions, const QStringList& seen) {
+    using Phase = AgentSession::Phase;
+    sessions.removeIf([&seen](const AgentSession& each) { return each.phase == Phase::Working || (each.phase == Phase::Done && seen.contains(each.turn())); });
+    std::stable_sort(sessions.begin(), sessions.end(), [](const AgentSession& a, const AgentSession& b) {
+        return std::pair(a.phase == Phase::Done, a.since) < std::pair(b.phase == Phase::Done, b.since);
+    });
+    return sessions;
+}
+
+std::optional<AgentSession> nextAgent(const QList<AgentSession>& queue, const QString& last) {
+    if (queue.isEmpty()) {
+        return std::nullopt;
+    }
+    const auto found = std::find_if(queue.cbegin(), queue.cend(), [&last](const AgentSession& each) { return each.turn() == last; });
+    return found == queue.cend() || std::next(found) == queue.cend() ? queue.constFirst() : *std::next(found);
+}
+
+QStringList readSeenTurns(const QString& folder) {
+    QFile file(folder + QLatin1StringView(kSeenName));
+    return file.open(QIODevice::ReadOnly) && file.size() <= kMaxFileBytes ? QString::fromUtf8(file.readAll()).split(u'\n', Qt::SkipEmptyParts) : QStringList();
+}
+
+bool addSeenTurns(const QString& folder, const QStringList& turns) {
+    const QString path = folder + QLatin1StringView(kSeenName);
+    QLockFile lock(path + QStringLiteral(".lock"));
+    if (!QDir().mkpath(folder) || !lock.tryLock(kLockMs)) {
+        return false;
+    }
+    QStringList seen = readSeenTurns(folder);
+    for (const QString& turn : turns) {
+        seen.removeAll(turn);
+        seen.append(turn);
+    }
+    const QByteArray content = seen.last(std::min(seen.size(), kMaxSeen)).join(u'\n').toUtf8();
+    QSaveFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(content) == content.size() && file.commit();
 }
 
 bool titleShowsWork(QStringView title) {

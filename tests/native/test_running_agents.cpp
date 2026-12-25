@@ -172,6 +172,18 @@ private slots:
         QVERIFY(agent.phase == Phase::Working);
         QVERIFY(agent.lineage.size() > 1);
         QCOMPARE(agent.lineage.first(), self);
+        QVERIFY(agent.answer.isEmpty());
+        // 停下來之後，它最後說的話在對話的紀錄裡；資料夾的名稱不照規則時也找得到
+        // Once it stopped, what it said last is in the conversation's log, which is found even when its folder has an unusual name.
+        const auto said = [](const char* text) {
+            return line({{"type", "assistant"}, {"message", QJsonObject{{"role", "assistant"}, {"content", QJsonArray{QJsonObject{{"type", "text"}, {"text", text}}}}}}});
+        };
+        write(home.path + "/.claude/projects/unusual/s1.jsonl", said("It is **3** now."));
+        home.claude("1.json", self, "s1", "idle", startedAt);
+        QCOMPARE(scanner.scan().agents.first().answer, QString("It is 3 now."));
+        QCOMPARE(je::listAgents({}, scanner.scan(), {}, {}).first().answer, QString("It is 3 now."));
+        home.claude("1.json", self, "s1", "busy", startedAt);
+        QVERIFY(scanner.scan().agents.first().answer.isEmpty());
         // 沒見過的狀態不猜 / A state it does not know is not guessed.
         home.claude("1.json", self, "s1", "dreaming", startedAt);
         QVERIFY(!scanner.scan().agents.first().phase);

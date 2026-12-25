@@ -188,10 +188,7 @@ MainWindow* MainWindow::projectWindow(const QString& root) {
     if (window == nullptr) {
         return openProjectWindow(root);
     }
-    window->setWindowState(window->windowState() & ~Qt::WindowMinimized);
-    window->show();
-    window->raise();
-    window->activateWindow();
+    window->bringToFront();
     return window;
 }
 

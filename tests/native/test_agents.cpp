@@ -8,6 +8,7 @@
 #include "ui/GitWorktreeDialogs.h"
 #include "ui/MainWindow.h"
 #include "ui/NotificationCenter.h"
+#include "ui/QuickOpenDialog.h"
 #include "ui/ReviewPanel.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
@@ -20,10 +21,13 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QKeyEvent>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QStatusBar>
 #include <QTabWidget>
 #include <QTimer>
 #include <QToolButton>
@@ -240,6 +244,102 @@ private slots:
         QCOMPARE(QApplication::clipboard()->text(), text);
         QTest::qWait(300);
         QVERIFY(!QFileInfo::exists(root + "/One.txt"));
+    }
+
+    /// 一個快捷鍵走過兩個視窗裡需要人的代理，看過的不再算；搜尋視窗也找得到代理與工作樹
+    /// One shortcut goes through the agents that need somebody in two windows, leaving out what was seen. The search window finds agents and
+    /// worktrees as well.
+    void theNextAgentIsInAnotherWindow() {
+        TestRepo first;
+        first.init();
+        TestRepo second;
+        second.init();
+        QTemporaryDir other;
+        const QString linked = QDir::cleanPath(QFileInfo(other.path()).canonicalFilePath() + "/linked");
+        first.git({"worktree", "add", "-b", "feature-x", linked});
+        je::MainWindow one;
+        je::MainWindow two;
+        const auto prepare = [](je::MainWindow& window, const TestRepo& repo) {
+            const QString root = QDir::cleanPath(QFileInfo(repo.dir.path()).canonicalFilePath());
+            window.setAttribute(Qt::WA_DeleteOnClose, false);
+            window.resize(1200, 800);
+            window.show();
+            window.startWith(root);
+            auto* panel = window.findChild<je::TerminalPanel*>();
+            for (QWidget* parent = panel; parent != nullptr; parent = parent->parentWidget()) {
+                parent->show();
+            }
+            return std::pair(panel->openCommand({QStringLiteral(JEDITOR_FAKE_AGENT)}, root, QProcessEnvironment::systemEnvironment(), "Agent"), root);
+        };
+        const auto [terminalOne, rootOne] = prepare(one, first);
+        const auto [terminalTwo, rootTwo] = prepare(two, second);
+        QVERIFY(terminalOne != nullptr && terminalTwo != nullptr);
+        auto* agents = one.findChild<je::AgentMonitor*>();
+        QTRY_VERIFY(QDir(agents->folder()).exists());
+        const auto say = [&](const char* id, const char* event, const QString& root, const QString& terminal) {
+            const QString json = QStringLiteral(R"({"session_id":"%1","cwd":"%2","hook_event_name":"%3","tool_name":"Bash"})").arg(QLatin1StringView(id), root, QLatin1StringView(event));
+            return je::recordAgentEvent(agents->folder(), json.toUtf8(), "Codex", terminal);
+        };
+        const auto next = [](const je::MainWindow& window) {
+            for (QAction* action : window.findChildren<QAction*>()) {
+                if (action->shortcut() == QKeySequence("Ctrl+Alt+Shift+A")) {
+                    action->trigger();
+                }
+            }
+        };
+        const auto isReviewing = [](const je::MainWindow& window) {
+            auto* review = window.findChild<je::ReviewPanel*>();
+            return review != nullptr && review->isVisible();
+        };
+        QVERIFY(say("a", "PermissionRequest", rootOne, terminalOne->name()));
+        QTest::qWait(20);
+        QVERIFY(say("b", "PermissionRequest", rootTwo, terminalTwo->name()));
+        QTRY_COMPARE_WITH_TIMEOUT(agents->needYou().size(), 2, kTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT(two.findChild<je::AgentMonitor*>()->needYou().size(), 2, kTimeoutMs);
+        next(one);
+        QTRY_COMPARE(QApplication::focusWidget(), terminalOne);
+        next(one);
+        QTRY_COMPARE(QApplication::focusWidget(), terminalTwo);
+        next(two);
+        QTRY_COMPARE(QApplication::focusWidget(), terminalOne);
+        // 終端機不能把這個快捷鍵吃掉 / The terminal must not swallow this shortcut.
+        QKeyEvent key(QEvent::ShortcutOverride, Qt::Key_A, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
+        key.ignore();
+        QApplication::sendEvent(terminalOne, &key);
+        QVERIFY(!key.isAccepted());
+
+        // 做完的帶到它的審查，看過之後所有視窗都不再算 / One that is done leads to its review, and once seen counts nowhere any more.
+        QVERIFY(say("a", "UserPromptSubmit", rootOne, terminalOne->name()) && say("b", "Stop", rootTwo, terminalTwo->name()));
+        QTRY_VERIFY_WITH_TIMEOUT(agents->needYou().size() == 1 && agents->needYou().first().phase == Phase::Done, kTimeoutMs);
+        QVERIFY(!isReviewing(two));
+        next(one);
+        QTRY_VERIFY(isReviewing(two));
+        QVERIFY(!isReviewing(one));
+        QTRY_VERIFY_WITH_TIMEOUT(agents->needYou().isEmpty(), kTimeoutMs);
+        QCOMPARE(QApplication::activeWindow(), &two);
+        next(one);
+        QCOMPARE(one.statusBar()->currentMessage(), QString("No agent in the editor's terminals needs you"));
+
+        const auto places = [&](const QString& query) {
+            auto* dialog = one.findChild<je::QuickOpenDialog*>();
+            dialog->findChild<QLineEdit*>()->setText(query);
+            QTest::qWait(300);
+            QStringList found;
+            auto* list = dialog->findChild<QListWidget*>();
+            for (int row = 0; row < list->count(); ++row) {
+                found.append(list->item(row)->text());
+            }
+            return found.join(u'\n');
+        };
+        one.activateWindow();
+        for (QAction* action : one.findChildren<QAction*>()) {
+            if (action->text().startsWith("Search Everywhere\t")) {
+                action->trigger();
+            }
+        }
+        QTRY_VERIFY(one.findChild<je::QuickOpenDialog*>() != nullptr);
+        QTRY_VERIFY_WITH_TIMEOUT(places("feature-x").contains("feature-x"), kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(places("Codex").contains(QFileInfo(rootTwo).fileName()), kTimeoutMs);
     }
 
     /// 從總覽新增工作樹：先跑準備指令，再在它自己的視窗啟動代理

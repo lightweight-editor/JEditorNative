@@ -720,10 +720,10 @@ void MainWindow::answer(const LaunchRequest& request) {
     if (request.background) {
         return;
     }
-    setWindowState(windowState() & ~Qt::WindowMinimized);
-    show();
-    raise();
-    activateWindow();
+    if (!request.terminal.isEmpty() && arriveAtAgent(request.terminal)) {
+        return;
+    }
+    bringToFront();
     showRequested(request);
 }
 

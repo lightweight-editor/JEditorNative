@@ -40,6 +40,8 @@ public:
     bool hasLooked() const { return looked_; }
     /// 在這個視窗的終端機裡，所以可以操控 / It is in one of this window's terminals and can be controlled.
     bool isHere(const AgentSession& agent) const;
+    /// 做完之後看過了 / It was looked at after it was done.
+    bool isSeen(const AgentSession& agent) const;
     /// 這個視窗裡還在執行、認得出對話的 / Those that still run in this window and whose conversation is known.
     QList<ListedAgent> agentsHere() const;
 

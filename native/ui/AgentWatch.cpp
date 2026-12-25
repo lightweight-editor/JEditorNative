@@ -87,6 +87,10 @@ bool AgentWatch::isHere(const AgentSession& agent) const {
     return !agent.terminal.isEmpty() && terminals_().values().contains(agent.terminal);
 }
 
+bool AgentWatch::isSeen(const AgentSession& agent) const {
+    return monitor_->isSeen(agent);
+}
+
 QList<ListedAgent> AgentWatch::agentsHere() const {
     QList<ListedAgent> here = agents_;
     here.removeIf([this](const ListedAgent& agent) { return agent.conversation.isEmpty() || !isHere(agent.session); });

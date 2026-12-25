@@ -30,6 +30,11 @@ struct PastConversation {
 /// The command that goes on with this conversation, or nothing when the agent cannot do that or the id is not one.
 QString resumeCommand(const QString& agent, const QString& id);
 
+/// 代理最後說的話的開頭；還看不出來的格式是空的。只顯示，不保存。會讀磁碟，只能在工作執行緒呼叫。
+/// The start of the last thing the agent said, or nothing for formats that are not read for it. Shown only, never stored. Reads the disk:
+/// workers only.
+QString lastAnswer(const UsageSource& source);
+
 /// 列出以前的對話。會讀磁碟，只能在工作執行緒呼叫；看過的檔案沒有變就不再讀。
 /// Lists earlier conversations. Reads the disk, so call it on a worker only. A file that has not changed is not read again.
 class ConversationReader {

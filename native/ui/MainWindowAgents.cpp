@@ -53,10 +53,6 @@ constexpr char kNotificationGroup[] = "Agents";
 constexpr char kAgentsTool[] = "agents";
 constexpr char kEscape[] = "\x1b";
 
-QString seenKey(const AgentSession& agent) {
-    return agent.id + u'@' + QString::number(agent.since.toMSecsSinceEpoch());
-}
-
 }  // namespace
 
 void MainWindow::createAgentMonitor() {
@@ -85,7 +81,7 @@ void MainWindow::createAgentMonitor() {
 
 void MainWindow::updateAgentStatus() {
     QList<AgentSession> shown = agents_->agents();
-    shown.removeIf([this](const AgentSession& agent) { return seenAgents_.contains(seenKey(agent)); });
+    shown.removeIf([this](const AgentSession& agent) { return agents_->isSeen(agent); });
     agentStatus_->setVisible(!shown.isEmpty());
     // 清單的第一個最需要處理 / The first in the list needs something most.
     toolWindows_->setBadge(QLatin1StringView(kAgentsTool), shown.isEmpty() ? std::nullopt : std::optional(agentTone(shown.constFirst().phase)));
@@ -137,18 +133,19 @@ bool MainWindow::showAgentTerminal(const QString& name) {
     showBottomPanel(terminal_);
     terminal_->showTerminal(terminal);
     terminal->setFocus();
+    QList<AgentSession> inside = agents_->everywhere();
+    inside.removeIf([&name](const AgentSession& agent) { return agent.terminal != name; });
+    agents_->markSeen(inside);
     return true;
 }
 
 void MainWindow::markAgentsSeen() {
-    // 只記現在做完的；其他的已經不在了 / Only those done now are kept, as the others are gone.
-    seenAgents_.clear();
-    for (const AgentSession& agent : agents_->agents()) {
-        if (agent.phase == AgentSession::Phase::Done) {
-            seenAgents_.insert(seenKey(agent));
-        }
-    }
-    updateAgentStatus();
+    agents_->markSeen(agents_->agents());
+}
+
+void MainWindow::reviewAgent(const AgentSession& agent) {
+    agents_->markSeen({agent});
+    belongsToProject(agent.folder, projectRoot_) ? showReview() : reviewProject(findProjectRoot(agent.folder));
 }
 
 void MainWindow::announceAgent(const AgentSession& agent) {
@@ -289,9 +286,7 @@ void MainWindow::connectAgentPanel(AgentPanel* panel) {
     connect(panel, &AgentPanel::resumeRequested, this, &MainWindow::resumeConversation);
     connect(panel, &AgentPanel::claudeLimitsRequested, this, &MainWindow::copyClaudeStatusLine);
     connect(panel, &AgentPanel::showRequested, this, [this](const AgentSession& agent) { showAgentTerminal(agent.terminal); });
-    connect(panel, &AgentPanel::reviewRequested, this, [this](const AgentSession& agent) {
-        belongsToProject(agent.folder, projectRoot_) ? showReview() : reviewProject(findProjectRoot(agent.folder));
-    });
+    connect(panel, &AgentPanel::reviewRequested, this, &MainWindow::reviewAgent);
     // Claude Code、Codex 與 Gemini CLI 都用 Esc 停下手上的事 / Claude Code, Codex and Gemini CLI all stop what they are doing on Esc.
     connect(panel, &AgentPanel::interruptRequested, this, [this](const AgentSession& agent) {
         if (TerminalWidget* terminal = terminal_->terminalNamed(agent.terminal)) {

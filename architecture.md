@@ -301,6 +301,12 @@ but never stored. `ui/AgentWatch` owns the scan for running agents: every 5 s wh
 this window's terminals did something. `MainWindow::saveInterruptedAgents` therefore knows without scanning which conversations to offer again; it
 stores the agent and the id only.
 
+**Going to the next agent.** `MainWindow::goToNextAgent` (`ui/MainWindowAgentQueue.cpp`) takes the agents in the terminals of every editor window from the
+shared state files, waiting ones first (`agentsThatNeedYou`). `arriveAtAgent` finds the window in this process, and `ProjectInstance` hands
+`LaunchRequest::terminal` to another process. Turns that were seen are in `<config>/agents/seen`, shared by all windows, as `terminal@time` only.
+The same file supplies the agents and worktrees of Search Everywhere. `lastAnswer` reads what an agent said last from the end of its log, only
+after it has stopped, and it is never stored.
+
 **What is left of the plans.** `core/AgentLimits` reads the limits from files: the end of Codex's newest logs, the `cachedUsageUtilization` part of
 Claude Code's `.claude.json`, and what Claude Code's status line reported through `JEditorMcp --claude-limits` (`<config>/claude-limits.json`). For
 each agent, pool and window the newest report counts, until its reset. Antigravity keeps nothing, so `core/AgentLimitWatch` runs its own

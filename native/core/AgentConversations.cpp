@@ -114,6 +114,47 @@ QString promptIn(LogFormat format, const QByteArray& line) {
     return isTyped(text) ? titleFrom(text) : QString();
 }
 
+/// 內容分好幾塊時取最後一塊文字；想法不算 / The last text of a content made of parts, leaving thoughts out.
+QString lastTextOf(const QJsonValue& content) {
+    if (content.isString()) {
+        return content.toString();
+    }
+    const QJsonArray parts = content.toArray();
+    for (qsizetype i = parts.size(); i-- > 0;) {
+        const QJsonObject each = parts.at(i).toObject();
+        if (const QString text = each.value("text").toString().trimmed(); !text.isEmpty() && !each.value("thought").toBool()) {
+            return text;
+        }
+    }
+    return {};
+}
+
+/// 這一行是代理說的話時，說了什麼 / What the agent said, if this line is something it said.
+QString answerIn(LogFormat format, const QJsonObject& json) {
+    const QString type = json.value("type").toString();
+    const QJsonObject message = json.value("message").toObject();
+    switch (format) {
+        case LogFormat::Claude:
+            return type == u"assistant" && !json.value("isSidechain").toBool() ? lastTextOf(message.value("content")) : QString();
+        case LogFormat::Codex: {
+            const QJsonObject payload = json.value("payload").toObject();
+            return payload.value("type").toString() == u"agent_message" ? payload.value("message").toString()
+                   : payload.value("role").toString() == u"assistant"   ? lastTextOf(payload.value("content"))
+                                                                        : QString();
+        }
+        case LogFormat::Gemini:
+            return type == u"gemini" ? lastTextOf(json.value("content")) : QString();
+        case LogFormat::Copilot:
+            return type == u"assistant.message" ? json.value("data").toObject().value("content").toString() : QString();
+        case LogFormat::Qwen:
+            return type == u"assistant" ? lastTextOf(message.value("parts")) : QString();
+        case LogFormat::Pi:
+            return message.value("role").toString() == u"assistant" ? lastTextOf(message.value("content")) : QString();
+        default:
+            return {};
+    }
+}
+
 /// 從檔案開頭往下看，直到 take 說夠了 / Looks at the lines from the start until take has seen enough.
 template <typename Take>
 void eachLine(const QString& path, const Take& take) {
@@ -304,6 +345,29 @@ QString resumeCommand(const QString& agent, const QString& id) {
     static const QRegularExpression valid(QStringLiteral("^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$"));
     const auto found = std::find_if(kResumes.cbegin(), kResumes.cend(), [&agent](const Resume& each) { return agent == QLatin1StringView(each.agent); });
     return found == kResumes.cend() || !valid.match(id).hasMatch() ? QString() : QString::fromLatin1(found->command).arg(id);
+}
+
+QString lastAnswer(const UsageSource& source) {
+    const LogFormat format = logFormat(source.agent);
+    QFile file(source.path);
+    if (source.isReadWhole() || !file.open(QIODevice::ReadOnly) || !file.seek(std::max<qint64>(file.size() - kTailBytes, 0))) {
+        return {};
+    }
+    const QByteArray tail = file.readAll();
+    for (qsizetype end = tail.size(); end > 0;) {
+        const qsizetype start = tail.lastIndexOf('\n', end - 1) + 1;
+        const QByteArray line = tail.sliced(start, end - start);
+        if (const QString answer = answerIn(format, parse(line)); !answer.isEmpty()) {
+            // 只看開頭，標記只會占位置 / Only the start is shown, where marks just take up room.
+            return titleFrom(QString(answer.left(kMaxTitle * 4)).remove(QStringLiteral("**")).remove(u'`'));
+        }
+        // 使用者後來又說了話，之前的回答就不是對這件事的 / The user said something since, so an earlier answer is not about that.
+        if (!promptIn(format, line).isEmpty()) {
+            return {};
+        }
+        end = start - 1;
+    }
+    return {};
 }
 
 QList<PastConversation> ConversationReader::read(const QString& root, const std::atomic_bool& cancelled) {

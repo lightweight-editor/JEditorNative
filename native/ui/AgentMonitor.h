@@ -44,6 +44,12 @@ public:
     /// 所有專案的 / Those of every project.
     const QList<AgentSession>& everywhere() const { return everywhere_; }
     QString folder() const { return folder_; }
+    /// 編輯器的終端機裡需要你的，所有視窗與行程的都算 / Those that need you in the editor's terminals, of every window and process.
+    QList<AgentSession> needYou() const;
+    /// 做完之後看過了 / It was looked at after it was done.
+    bool isSeen(const AgentSession& agent) const;
+    /// 只記做完的；還在等你的，看過了也還是在等 / Only those that are done count, as one that waits still does after a look.
+    void markSeen(const QList<AgentSession>& agents);
 
     /// 終端機看出來的狀態，寫下來給別的視窗看 / What a terminal can tell, written down for the other windows.
     void report(const AgentSession& agent);
@@ -60,6 +66,7 @@ private:
     struct Reading {
         QList<AgentSession> everywhere;
         QList<AgentSession> agents;
+        QStringList seen;
     };
 
     void read();
@@ -72,6 +79,7 @@ private:
     QString root_;
     QList<AgentSession> agents_;
     QList<AgentSession> everywhere_;
+    QStringList seen_;
     /// 每個代理這一輪從什麼時候開始 / When each agent's current turn began.
     QHash<QString, QDateTime> turns_;
     int patienceMs_ = kPatienceMs;

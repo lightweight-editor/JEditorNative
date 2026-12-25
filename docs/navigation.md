@@ -9,8 +9,8 @@ nav_order: 6
 
 ## Go to a name
 
-Press `Shift` twice for **Search Everywhere**. It finds files, classes, symbols and commands at once, and marks the
-letters that matched. You can leave letters out: `gtf` finds *Go to File*.
+Press `Shift` twice for **Search Everywhere**. It finds files, classes, symbols, commands, running agents and
+worktrees at once, and marks the letters that matched. You can leave letters out: `gtf` finds *Go to File*.
 
 | To find | Press |
 | --- | --- |

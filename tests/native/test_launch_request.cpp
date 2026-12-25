@@ -48,6 +48,8 @@ private slots:
         je::LaunchRequest pipe{path("project")};
         pipe.mcpPipe = je::newMcpPipeName();
         QCOMPARE(je::readLaunchRequest(je::serializeLaunchRequest(pipe)), std::optional(pipe));
+        const je::LaunchRequest agent{.path = path("project"), .terminal = "12-3"};
+        QCOMPARE(je::readLaunchRequest(je::serializeLaunchRequest(agent)), std::optional(agent));
         // 別的管道名稱一律不接 / Any other pipe name is refused.
         pipe.mcpPipe = QStringLiteral("someone-elses-pipe");
         QVERIFY(!je::readLaunchRequest(je::serializeLaunchRequest(pipe)).has_value());

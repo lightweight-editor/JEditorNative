@@ -326,7 +326,7 @@ bool TerminalWidget::keepsIdeShortcut(const QKeyEvent* event) const {
         QKeyCombination(Qt::CTRL | Qt::SHIFT, Qt::Key_T), QKeyCombination(Qt::SHIFT, Qt::Key_F10),
         QKeyCombination(Qt::CTRL | Qt::SHIFT, Qt::Key_F10),
         QKeyCombination(Qt::CTRL, Qt::Key_F2),           QKeyCombination(Qt::SHIFT, Qt::Key_F9),
-        QKeyCombination(Qt::CTRL | Qt::SHIFT, Qt::Key_F12),
+        QKeyCombination(Qt::CTRL | Qt::SHIFT, Qt::Key_F12), QKeyCombination(Qt::CTRL | Qt::ALT | Qt::SHIFT, Qt::Key_A),
     };
     const Qt::KeyboardModifiers modifiers = event->modifiers() & ~Qt::KeypadModifier;
     const QKeyCombination combination(modifiers, static_cast<Qt::Key>(event->key()));

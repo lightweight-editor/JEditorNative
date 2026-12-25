@@ -81,6 +81,8 @@ void MainWindow::createNavigationActions() {
     hooks.closeEditor = [this](CodeEditor* editor) { closeTab(tabs_->indexOf(MarkdownPane::pageFor(editor))); };
     hooks.recordPlace = [this] { recordCurrentPlace(); };
     hooks.bookmarks = [this] { return editing_->bookmarks(); };
+    hooks.places = [this] { return placesToGo(); };
+    hooks.findPlaces = [this](QObject* context, const std::function<void()>& found) { findPlacesToGo(context, found); };
     navigation_ = new NavigationActions(this, std::move(hooks));
     // Replace in Files 透過開著的編輯器改檔，保留它們的復原紀錄 / Replace in Files edits open files through their editors.
     search_->setEditorLookup([this](const QString& path) { return editorForPath(path); });

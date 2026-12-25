@@ -31,6 +31,8 @@ struct RunningAgent {
     /// 它自己與上層的程序，由近到遠。直接在終端機裡啟動時，終端機的程序就是它自己
     /// Its own process and those above it, the nearest first. Started directly in a terminal, it is the terminal's process itself.
     QList<qint64> lineage;
+    /// 停下來之前最後說的話的開頭 / The start of the last thing it said before it stopped.
+    QString answer = {};
 };
 
 /// 這個代理有沒有把用量記在這台電腦上 / Whether this agent records on this computer what it used.
@@ -85,6 +87,9 @@ private:
     void matchLogsOf(const QString& name, QList<RunningAgent>& agents);
     Log& logOf(const UsageSource& source);
     static LogPhase phaseIn(Log& log, const UsageSource& source, const QString& conversation);
+    /// 停下來時最後說了什麼；工作中的還會變，不讀 / What it said last once it stopped. While it works that still changes, so it is not read.
+    void readAnswer(RunningAgent& agent, const UsageSource& source);
+    UsageSource claudeLog(const RunningAgent& agent);
 
     UsageFolders folders_;
     QElapsedTimer listed_;
@@ -95,6 +100,13 @@ private:
     /// 讀命令列比列出程序慢，而它不會變 / Reading a command line is slower than listing the processes, and it does not change.
     QHash<qint64, Seen> seen_;
     QHash<QString, Log> logs_;
+    struct Answer {
+        qint64 modified = -1;
+        QString text;
+    };
+    QHash<QString, Answer> answers_;
+    /// Claude Code 的對話寫在哪個檔案 / Which file a conversation of Claude Code is written to.
+    QHash<QString, QString> claudeLogs_;
 };
 
 /// 清單裡的一列 / One row of the list.
@@ -104,6 +116,7 @@ struct ListedAgent {
     bool knowsPhase = true;
     QString conversation;
     QString title;
+    QString answer = {};
 
     bool operator==(const ListedAgent&) const = default;
 };
