@@ -2,6 +2,7 @@
 
 #include "core/Checkpoints.h"
 #include "core/GitParse.h"
+#include "core/ReviewHints.h"
 
 #include <QByteArray>
 #include <QList>
@@ -28,6 +29,8 @@ struct ReviewFile {
     TreeChange change;
     QList<ReviewHunk> hunks;  ///< 至少一處 / At least one.
     bool whole = false;
+    /// 從路徑與文字就看得出來的 / Those that show from the path and the texts alone.
+    QList<ReviewHint> hints;
 
     bool operator==(const ReviewFile&) const = default;
 };
@@ -75,6 +78,8 @@ struct Review {
 QString reviewText(const QByteArray& bytes);
 /// 依內容給每一處修改識別碼；內容相同的以出現順序區分 / Identify each change by its content; equal ones by their order.
 QList<ReviewHunk> reviewHunks(const QString& path, const QString& before, const QString& after);
+/// 改過的範圍；整個檔案算一處時是空的 / The changed ranges; none when the whole file is one change.
+QList<DiffHunk> ranges(const ReviewFile& file);
 /// 從磁碟上的內容拿掉一處修改，保留編碼與換行。檔案在審查之後又改過也找得到它；找不到就回傳空值。
 /// Take one change out of the content on disk, keeping its encoding and line endings. It is found even if the file changed
 /// again after the review was made; nothing is returned when it is no longer there.

@@ -43,6 +43,8 @@ public:
         QList<Diagnostic> items;
         /// 結果不完整的原因；空的表示完整 / Why the result is incomplete; empty when it is complete.
         QString unfinished;
+        /// 檢查的是這份內容 / The content that was checked.
+        QString text;
     };
     void problems(const QStringList& paths, std::function<void(const QList<Problems>&)> ready);
 

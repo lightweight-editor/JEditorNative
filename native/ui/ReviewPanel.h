@@ -24,6 +24,7 @@ class ReviewCommentBar;
 class ReviewCommentStore;
 struct ReviewComment;
 class ReviewFileModel;
+class ReviewHintList;
 
 /// 審查視窗：左邊是改過的檔案，右邊是並排差異，全部能只用鍵盤操作。
 /// 清單隨著檔案變動更新，但正在看的那個檔案不會自己跳掉。
@@ -33,6 +34,7 @@ class ReviewPanel final : public QWidget {
     Q_OBJECT
 
 public:
+    using ProblemsReady = std::function<void(const QList<Diagnostic>& problems, bool complete)>;
     struct Hooks {
         /// 相對於倉庫根目錄的路徑，行號從 0 開始 / The path is relative to the repository root and lines count from 0.
         std::function<void(const QString& path, int line)> openFile;
@@ -40,6 +42,13 @@ public:
         /// 把文字放進終端機，不替使用者送出；放不進去時回傳 false / Put text in the terminal without submitting it; false when it
         /// cannot take it.
         std::function<bool(const QString& text)> sendToTerminal;
+        /// 檔案現在的問題；text 是畫面上的內容，磁碟或編輯器裡的不一樣時算沒有檢查。可以是空的
+        /// The file's problems now. text is the content on screen; when the disk or the editor has something else, it counts as not
+        /// checked. May be empty.
+        std::function<void(const QString& path, const QString& text, const ProblemsReady& ready)> problems;
+        /// 量過之後檔案又改了，標記就對不上，改設 outdated。可以是空的 / When the file changed after the measurement the marks no
+        /// longer fit, and outdated is set instead. May be empty.
+        std::function<QList<CoverageMark>(const QString& path, bool* outdated)> coverage;
     };
 
     ReviewPanel(CheckpointQueue* queue, ReviewCommentStore* comments, Hooks hooks, QWidget* parent);
@@ -49,6 +58,8 @@ public:
     void refresh();
     /// 磁碟上的檔案有變動 / Files on disk changed.
     void filesChanged();
+    /// 換了一份覆蓋率報表 / Another coverage report is selected.
+    void coverageChanged();
     const Review& review() const { return review_; }
     bool isLoading() const { return loading_; }
     bool hasShownDifference() const { return hasShownDifference_; }
@@ -67,6 +78,7 @@ public:
     void finish();
     void comment();
     void showComment(int id);
+    void nextHint();
 
 signals:
     void message(const QString& text);
@@ -86,6 +98,7 @@ private:
 
     void createToolbar(QVBoxLayout* layout);
     QToolButton* addButton(IconId picture, const QString& text, const QList<QKeySequence>& keys, std::function<void()> action);
+    void addKeys(const QList<QKeySequence>& keys, const std::function<void()>& action);
     void chooseBase(int index);
     void fillBases();
     void findFork();
@@ -101,6 +114,9 @@ private:
     void updateStatus();
     void updateSeenMarks();
     void updateCommentMarks();
+    void askForProblems();
+    void updateHints();
+    void showHint(const ReviewHint& hint);
     /// 意見在畫面上這份內容的第幾行，從 0 開始 / The comment's line in the content on screen, from 0.
     int lineOf(const ReviewComment& comment) const;
     void createComments(QVBoxLayout* layout);
@@ -121,6 +137,7 @@ private:
     QTimer* reloadTimer_;
     ReviewCommentStore* comments_;
     ReviewCommentBar* commentBar_;
+    ReviewHintList* hintList_;
 
     ReviewRequest request_;
     Review review_;
@@ -140,6 +157,12 @@ private:
     /// 讀好審查或畫好差異之後，要移到的意見 / The comment to move to once the review is read or its difference is drawn.
     int wantedComment_ = 0;
     QStringList shownLines_;
+    ReviewTexts shownTexts_;
+    /// 目前這個檔案在新寫的行裡的問題 / The current file's problems on the lines that were written.
+    QList<ReviewHint> problems_;
+    bool problemsMissing_ = false;
+    /// 換到有提示的檔案之後，直接移到第一則 / Go to the first hint once the file that has it is shown.
+    bool wantsHint_ = false;
 };
 
 }  // namespace je

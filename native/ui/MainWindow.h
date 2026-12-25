@@ -154,6 +154,9 @@ private:
     void showRequested(const LaunchRequest& request);
     /// 檔案在哪個倉庫路徑對應的磁碟位置 / Where a path of the repository is on disk.
     QString reviewedPath(const QString& path) const;
+    /// 審查提示的來源：語言伺服器與覆蓋率 / Where the review hints come from: the language servers and coverage.
+    void findReviewProblems(const QString& path, const QString& text, const std::function<void(const QList<Diagnostic>&, bool)>& ready);
+    QList<CoverageMark> reviewCoverage(const QString& path, bool* outdated) const;
     void createMenus();
     /// 把長選單的相關項目收進子選單（MainWindowMenuLayout.cpp）/ Gathers related items of long menus into submenus.
     void organizeMenus();

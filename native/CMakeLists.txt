@@ -27,6 +27,7 @@ add_library(jeditor_core STATIC
     core/FileIndex.cpp
     core/LaunchRequest.cpp
     core/Review.cpp
+    core/ReviewHints.cpp
     core/ReviewComments.cpp
     core/TextSearch.cpp
     core/UsageSearch.cpp
@@ -307,6 +308,7 @@ add_library(jeditor_ui STATIC
     ui/DiffView.cpp
     ui/ReviewPanel.cpp
     ui/ReviewCommentBar.cpp
+    ui/ReviewHintList.cpp
     ui/MainWindowReview.cpp
     ui/ChangeTreeModel.cpp
     ui/CommitLists.cpp

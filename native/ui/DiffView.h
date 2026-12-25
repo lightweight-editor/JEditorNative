@@ -9,6 +9,7 @@
 #include <functional>
 #include <optional>
 
+class QColor;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
@@ -45,6 +46,8 @@ public:
     std::optional<Line> lineAtCursor() const;
     /// 標出有意見的行（右邊檔案的行號，從 0 開始）/ Mark the lines that have comments, by their number in the right file from 0.
     void setCommented(const QSet<int>& rightLines);
+    /// 標出有審查提示的行 / Mark the lines that have a review hint.
+    void setHinted(const QSet<int>& rightLines);
     /// 移到右邊檔案的這一行 / Move to this line of the right file.
     void showRightLine(int line);
     /// 比較完成、游標移動之後 / After the comparison is ready and after the cursor moves.
@@ -54,6 +57,7 @@ private:
     void startComparison(const QString& initialLeft = {}, const QString& initialRight = {});
     void showChanges(bool first);
     void paintHunks();
+    void paintLines(const QSet<int>& rightLines, QColor color);
     void trackCursor(const QPlainTextEdit* view);
     void acceptLeft();
     void updateActions();
@@ -72,6 +76,7 @@ private:
     QList<int> rightLines_;
     QSet<int> seen_;
     QSet<int> commented_;
+    QSet<int> hinted_;
     int firstHunk_ = 0;
     int current_ = -1;
     bool running_ = false;

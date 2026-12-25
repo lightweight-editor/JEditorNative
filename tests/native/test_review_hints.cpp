@@ -1,0 +1,190 @@
+// 審查提示的規則：該提醒的提醒，只是移動或改名路徑的不誤報。
+// The rules behind the review hints: flag what deserves a look, and stay quiet about what only moved.
+#include "core/Checkpoints.h"
+#include "core/Review.h"
+#include "core/ReviewHints.h"
+
+#include "GitFixture.h"
+
+#include <QDir>
+
+using Kind = je::ReviewHint::Kind;
+
+namespace {
+
+QList<je::DiffHunk> changesOf(const QString& before, const QString& after) {
+    je::ReviewFile file;
+    file.hunks = je::reviewHunks(QStringLiteral("f"), before, after);
+    return je::ranges(file);
+}
+
+QList<je::ReviewHint> textHints(const QString& path, const QString& before, const QString& after) {
+    return je::textHints(path, before, after, changesOf(before, after));
+}
+
+je::Diagnostic problem(int line, const QString& message, je::DiagnosticSeverity severity = je::DiagnosticSeverity::Error) {
+    je::Diagnostic result;
+    result.range.start.line = result.range.end.line = line;
+    result.severity = severity;
+    result.message = message;
+    return result;
+}
+
+}  // namespace
+
+class TestReviewHints : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir store_;
+
+private slots:
+    void settingsThatRunOrInstallThings_data() {
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<QString>("before");
+        QTest::addColumn<QString>("after");
+        QTest::addColumn<QList<int>>("kinds");
+        QTest::addColumn<int>("line");
+        const auto row = [](const char* name, const char* path, const char* before, const char* after, const QList<Kind>& kinds, int line = 0) {
+            QList<int> numbers;
+            for (const Kind kind : kinds) {
+                numbers.append(static_cast<int>(kind));
+            }
+            QTest::newRow(name) << QString::fromLatin1(path) << QString::fromLatin1(before) << QString::fromLatin1(after) << numbers << line;
+        };
+        row("workflow", ".github/workflows/ci.yml", "a\nb\n", "a\nc\n", {Kind::Automation}, 1);
+        row("gitlab", ".gitlab-ci.yml", "a\n", "b\n", {Kind::Automation});
+        row("pre-commit", ".pre-commit-config.yaml", "a\n", "b\n", {Kind::Automation});
+        row("an ordinary yaml file", "docs/ci.yml", "a\n", "b\n", {});
+        row("requirements", "requirements-dev.txt", "a\n", "a\nb\n", {Kind::Dependencies}, 1);
+        row("requirements folder", "requirements/base.txt", "a\n", "b\n", {Kind::Dependencies});
+        row("lock file", "uv.lock", "a\n", "b\n", {Kind::Dependencies});
+        row("a text file", "notes/requirement.md", "a\n", "b\n", {});
+        const char* project = "[project]\nname = 'x'\nversion = '1'\ndependencies = [\n    'a',\n]\n\n[tool.ruff]\nline-length = 100\n";
+        row("pyproject version", "pyproject.toml", project, "[project]\nname = 'x'\nversion = '2'\ndependencies = [\n    'a',\n]\n\n[tool.ruff]\nline-length = 100\n", {});
+        row("pyproject linter", "pyproject.toml", project, "[project]\nname = 'x'\nversion = '1'\ndependencies = [\n    'a',\n]\n\n[tool.ruff]\nline-length = 120\n", {});
+        row("pyproject added", "pyproject.toml", project, "[project]\nname = 'x'\nversion = '1'\ndependencies = [\n    'a',\n    'b',\n]\n\n[tool.ruff]\nline-length = 100\n", {Kind::Dependencies}, 5);
+        row("pyproject removed", "pyproject.toml", project, "[project]\nname = 'x'\nversion = '1'\ndependencies = [\n]\n\n[tool.ruff]\nline-length = 100\n", {Kind::Dependencies}, 4);
+        row("poetry group", "pyproject.toml", "[tool.poetry.group.dev.dependencies]\na = '1'\n", "[tool.poetry.group.dev.dependencies]\na = '2'\n", {Kind::Dependencies}, 1);
+        row("setup.cfg", "setup.cfg", "[options]\ninstall_requires =\n    a\n", "[options]\ninstall_requires =\n    a\n    b\n", {Kind::Dependencies}, 3);
+        row("package.json", "web/package.json", "{\n  \"scripts\": {\n    \"a\": \"1\"\n  },\n  \"devDependencies\": {\n    \"b\": \"1\"\n  }\n}\n",
+            "{\n  \"scripts\": {\n    \"a\": \"1\"\n  },\n  \"devDependencies\": {\n    \"b\": \"2\"\n  }\n}\n", {Kind::Dependencies}, 5);
+        row("package.json scripts", "web/package.json", "{\n  \"scripts\": {\n    \"a\": \"1\"\n  },\n  \"devDependencies\": {\n    \"b\": \"1\"\n  }\n}\n",
+            "{\n  \"scripts\": {\n    \"a\": \"2\"\n  },\n  \"devDependencies\": {\n    \"b\": \"1\"\n  }\n}\n", {});
+    }
+
+    void settingsThatRunOrInstallThings() {
+        QFETCH(QString, path);
+        QFETCH(QString, before);
+        QFETCH(QString, after);
+        QFETCH(int, line);
+        const QList<je::ReviewHint> hints = textHints(path, before, after);
+        QList<int> kinds;
+        for (const je::ReviewHint& hint : hints) {
+            kinds.append(static_cast<int>(hint.kind));
+            QCOMPARE(hint.line, line);
+            QVERIFY(!hint.text.isEmpty());
+        }
+        QTEST(kinds, "kinds");
+    }
+
+    void testsThatAreNewlySkipped_data() {
+        QTest::addColumn<QString>("line");
+        QTest::addColumn<bool>("skips");
+        QTest::newRow("mark") << "@pytest.mark.skip(reason='slow')" << true;
+        QTest::newRow("skipif") << "    @pytest.mark.skipif(True, reason='x')" << true;
+        QTest::newRow("xfail") << "@pytest.mark.xfail" << true;
+        QTest::newRow("call") << "    pytest.skip('later')" << true;
+        QTest::newRow("unittest") << "@unittest.skipUnless(x, 'y')" << true;
+        QTest::newRow("skipTest") << "        self.skipTest('x')" << true;
+        QTest::newRow("module mark") << "pytestmark = pytest.mark.skip" << true;
+        QTest::newRow("ordinary code") << "skipped = line.skip(3)" << false;
+        QTest::newRow("a word") << "text = 'skip this'" << false;
+    }
+
+    void testsThatAreNewlySkipped() {
+        QFETCH(QString, line);
+        QFETCH(bool, skips);
+        const QString before = QStringLiteral("import pytest\n\ndef test_a():\n    pass\n");
+        const QString after = QStringLiteral("import pytest\n\n") + line + QStringLiteral("\ndef test_a():\n    pass\n");
+        const QList<je::ReviewHint> hints = textHints(QStringLiteral("tests/test_a.py"), before, after);
+        QCOMPARE(hints.size(), skips ? 1 : 0);
+        if (skips) {
+            QCOMPARE(hints.first().kind, Kind::SkippedTest);
+            QCOMPARE(hints.first().line, 2);
+            // 只改縮排的不算新的 / One that was only indented is not new.
+            QVERIFY(textHints(QStringLiteral("tests/test_a.py"), after, before + QStringLiteral("if x:\n    ") + line.trimmed() + u'\n').size() <= 1);
+            QCOMPARE(textHints(QStringLiteral("tests/test_a.py"), after, QString(after).replace(line, QStringLiteral("  ") + line.trimmed())).size(), 0);
+        }
+    }
+
+    void testsThatAreGone() {
+        const QString before = QStringLiteral("class TestA:\n    def test_one(self):\n        pass\n\n    def test_two(self):\n        pass\n\n\nclass TestB:\n    def test_one(self):\n        pass\n\n\ndef test_three():\n    pass\n");
+        const auto lost = [&before](const QString& after) {
+            QStringList names;
+            for (const auto& test : je::testChanges(QStringLiteral("tests/a.py"), QStringLiteral("tests/a.py"), before, after, changesOf(before, after)).lost) {
+                names.append(test.name + u'@' + QString::number(test.line));
+            }
+            return names;
+        };
+        QCOMPARE(lost(before), QStringList());
+        QCOMPARE(lost(QString(before).replace(QStringLiteral("    def test_two(self):\n        pass\n\n\n"), QStringLiteral("\n"))), QStringList{"TestA::test_two@4"});
+        QCOMPARE(lost(QString(before).replace(QStringLiteral("def test_three"), QStringLiteral("# def test_three"))), QStringList{"test_three@13"});
+        // 同名的還在另一個類別，不見的是這一個 / The same name lives on in another class; this one is gone.
+        QCOMPARE(lost(QString(before).replace(QStringLiteral("class TestB:\n    def test_one(self):\n        pass\n\n\n"), QString())), QStringList{"TestB::test_one@8"});
+        // 類別改名、測試換位置都不算 / A renamed class or a test in another place is not a loss.
+        QCOMPARE(lost(QString(before).replace(QStringLiteral("TestA"), QStringLiteral("TestAll"))), QStringList());
+        QCOMPARE(lost(QStringLiteral("def test_three():\n    pass\n\n\n") + QString(before).remove(QStringLiteral("\n\ndef test_three():\n    pass\n"))), QStringList());
+        QCOMPARE(lost(QString(before).replace(QStringLiteral("def test_three"), QStringLiteral("async def test_three"))), QStringList());
+    }
+
+    void onlyProblemsInNewCode() {
+        const QString before = QStringLiteral("a = 1\nold(x)\nb = 2\n");
+        const QString after = QStringLiteral("a = 1\nif a:\n    old(x)\n    new(y)\nb = 2\n");
+        const QList<je::DiffHunk> changes = changesOf(before, after);
+        const QList<je::ReviewHint> hints = je::problemHints({problem(0, "outside"), problem(2, "moved"), problem(3, "Name `y`\n\nhelp: more"), problem(3, "style", je::DiagnosticSeverity::Hint)}, before, after, changes);
+        QCOMPARE(hints.size(), 1);
+        QCOMPARE(hints.first().line, 3);
+        QVERIFY(hints.first().text.endsWith(QStringLiteral("Name `y`")));
+    }
+
+    void changedLinesThatDidNotRun() {
+        using Mark = je::CoverageMark;
+        const QList<Mark> marks{Mark::Missing, Mark::Covered, Mark::Missing, Mark::None, Mark::Missing, Mark::Covered, Mark::Missing, Mark::Missing};
+        const QList<je::ReviewHint> hints = je::coverageHints(marks, {{1, 0, 1, 5}});
+        QCOMPARE(hints.size(), 1);
+        QCOMPARE(hints.first().line, 2);
+        QVERIFY(hints.first().text.contains(QStringLiteral("3")) && hints.first().text.contains(QStringLiteral("5")));
+        QCOMPARE(je::coverageHints(marks, {{0, 0, 0, 1}, {5, 1, 5, 1}, {6, 0, 6, 1}}).size(), 2);
+        QCOMPARE(je::coverageHints({}, {{0, 0, 0, 3}}).size(), 0);
+    }
+
+    /// 測試搬到另一個檔案不算不見，刪掉整個檔案才算 / A test moved to another file is not gone; a deleted file loses its tests.
+    void aWholeReviewKnowsMovedTestsFromRemovedOnes() {
+        TestRepo repo;
+        repo.init();
+        QVERIFY(QDir(repo.dir.path()).mkdir("tests"));
+        repo.write("tests/test_a.py", "def test_moved():\n    assert 1\n\n\ndef test_stays():\n    assert 2\n");
+        repo.write("tests/test_b.py", "def test_deleted():\n    assert 3\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "tests"});
+        const je::CheckpointStore store = je::openCheckpointStore(repo.context(), store_.path(), nullptr);
+        QVERIFY(store.isValid());
+        repo.write("tests/test_a.py", "def test_stays():\n    assert 2\n");
+        repo.write("tests/test_c.py", "def test_moved():\n    assert 1\n\n\ndef test_extra():\n    assert 4\n");
+        QVERIFY(QFile::remove(repo.dir.filePath("tests/test_b.py")));
+        const je::Review review = je::readReview(store, {});
+        QVERIFY2(review.error.isEmpty(), qPrintable(review.error));
+        QHash<QString, QList<je::ReviewHint>> hints;
+        for (const je::ReviewFile& file : review.files) {
+            hints.insert(file.change.path, file.hints);
+        }
+        QCOMPARE(hints.size(), 3);
+        QCOMPARE(hints.value("tests/test_a.py").size(), 0);
+        QCOMPARE(hints.value("tests/test_c.py").size(), 0);
+        QCOMPARE(hints.value("tests/test_b.py").size(), 1);
+        QVERIFY(hints.value("tests/test_b.py").first().text.contains(QStringLiteral("test_deleted")));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestReviewHints)
+#include "test_review_hints.moc"

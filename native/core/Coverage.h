@@ -3,6 +3,7 @@
 #include "core/RunConfig.h"
 
 #include <QByteArray>
+#include <QDateTime>
 #include <QHash>
 #include <QList>
 #include <QSet>
@@ -83,6 +84,8 @@ struct CoverageSnapshot {
     QList<CoverageNode> nodes;
     QHash<QString, QList<CoverageMark>> marks;
     bool limited = false;
+    /// 開始執行的時間；之後改過的檔案，行號已經對不上 / When the run began. The line numbers no longer fit a file changed since.
+    QDateTime measured;
 };
 
 CoverageSnapshot readCoverageSnapshot(const QString& filePath, const QString& workingDirectory,

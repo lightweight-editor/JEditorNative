@@ -162,7 +162,7 @@ void CodeQueries::problems(const QStringList& paths, std::function<void(const QL
             missing.removeAll(file.path);
         }
         for (const QString& path : std::as_const(missing)) {
-            batch->done.append({path, {}, QStringLiteral("not checked in time")});
+            batch->done.append({path, {}, QStringLiteral("not checked in time"), {}});
         }
         batch->waiting.clear();
         std::exchange(batch->ready, nullptr)(batch->done);
@@ -202,15 +202,15 @@ void CodeQueries::check(const QString& path, std::function<void(const Problems&)
         clients.append(extra.client);
     }
     if (clients.isEmpty()) {
-        ready({path, {}, QStringLiteral("no language server is available for it")});
+        ready({path, {}, QStringLiteral("no language server is available for it"), {}});
         return;
     }
     readText(path, [this, path, language, clients, ready = std::move(ready)](const QString& text, const QString& error) {
         if (!error.isEmpty()) {
-            ready({path, {}, error});
+            ready({path, {}, error, {}});
             return;
         }
-        auto result = std::make_shared<Problems>(Problems{path, {}, {}});
+        auto result = std::make_shared<Problems>(Problems{path, {}, {}, text});
         auto left = std::make_shared<qsizetype>(clients.size());
         for (const QPointer<LspClient>& client : clients) {
             const auto collect = [result, left, client, path, ready](const QList<Diagnostic>& items, const QString& unfinished) {

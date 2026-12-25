@@ -3,12 +3,17 @@
 #include "ui/MainWindow.h"
 
 #include "core/Checkpoints.h"
+#include "core/FileIndex.h"
 #include "core/GitRepository.h"
+#include "core/LanguageServers.h"
 #include "core/McpProtocol.h"
 #include "core/Review.h"
 #include "core/ReviewComments.h"
 #include "ui/CodeEditor.h"
+#include "ui/CodeQueries.h"
+#include "ui/CoveragePanel.h"
 #include "ui/GitIntegration.h"
+#include "ui/LspManager.h"
 #include "ui/ReviewPanel.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
@@ -17,6 +22,7 @@
 #include <QAction>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -47,6 +53,29 @@ QString MainWindow::reviewedPath(const QString& path) const {
     return repository->isValid() ? repository->absolutePath(path) : QDir::cleanPath(QDir(projectRoot_).filePath(path));
 }
 
+void MainWindow::findReviewProblems(const QString& path, const QString& text, const std::function<void(const QList<Diagnostic>&, bool)>& ready) {
+    const QString file = reviewedPath(path);
+    // 沒有伺服器的檔案不必說「沒檢查」/ A file without a server needs no "not checked".
+    if (lsp_->clientFor(languageIdForPath(file)) == nullptr) {
+        return;
+    }
+    codeQueries()->problems({file}, [text, ready](const QList<CodeQueries::Problems>& checked) {
+        const CodeQueries::Problems result = checked.value(0);
+        const bool same = reviewText(result.text.toUtf8()) == text;
+        ready(same ? result.items : QList<Diagnostic>(), same && result.unfinished.isEmpty());
+    });
+}
+
+QList<CoverageMark> MainWindow::reviewCoverage(const QString& path, bool* outdated) const {
+    const QString file = reviewedPath(path);
+    const auto marks = coverageMarks_.constFind(pathKey(file));
+    if (marks == coverageMarks_.cend()) {
+        return {};
+    }
+    *outdated = QFileInfo(file).lastModified() > coveragePanel_->measured();
+    return *outdated ? QList<CoverageMark>() : *marks;
+}
+
 ReviewPanel* MainWindow::reviewPanel() {
     if (review_ != nullptr) {
         return review_;
@@ -61,7 +90,10 @@ ReviewPanel* MainWindow::reviewPanel() {
         TerminalWidget* terminal = terminal_->currentTerminal();
         return terminal != nullptr && terminal->offerText(text);
     };
+    hooks.problems = [this](const QString& path, const QString& text, const ReviewPanel::ProblemsReady& ready) { findReviewProblems(path, text, ready); };
+    hooks.coverage = [this](const QString& path, bool* outdated) { return reviewCoverage(path, outdated); };
     review_ = new ReviewPanel(checkpoints_, comments_, std::move(hooks), bottomTabs_);
+    connect(coveragePanel_, &CoveragePanel::selectionChanged, review_, &ReviewPanel::coverageChanged);
     toolWindows_->addPanel(QStringLiteral("review"), review_, tr("Review"));
     connect(review_, &ReviewPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kMessageMs); });
     return review_;

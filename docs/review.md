@@ -24,6 +24,7 @@ The changed files are on the left and the selected one is on the right, next to 
 | `R` | Revert this change |
 | `U` | Undo the last revert |
 | `Enter` | Open the file in the editor at this line |
+| `H` | Go to the next hint |
 | `C` | Write a comment on this line |
 | `T` | Put the open comments in the terminal |
 | `Shift+C` | Copy the open comments |
@@ -33,6 +34,25 @@ The changed files are on the left and the selected one is on the right, next to 
 - When the last change is seen, the review is complete, and the next one starts from there.
 - A change that you have seen counts as unseen again if somebody edits the same place later.
 - The list follows changes on disk while you read. The file in front of you does not move: press `G` when the editor says it changed.
+
+## Look at the hints
+
+A file with ⚠ in the list has something that deserves a second look. Select it to see each reason above the differences, press `H` to
+go from one to the next, or click a reason to go to its line.
+
+| The hint says | Because the change |
+| --- | --- |
+| A test was removed or renamed | no longer has a Python test with that name in any changed file. A test that moved to another file is not reported |
+| Skips a test | adds `skip`, `skipif`, `xfail` or a similar mark |
+| Changes which packages are installed | touches the dependencies in `pyproject.toml`, `setup.cfg` or `package.json`, a requirements file or a lock file |
+| Changes what CI runs, or what runs on every commit | touches GitHub Actions, GitLab CI, a similar service, pre-commit or Husky |
+| Problem in new code | has an error or a warning from the language server or the linter on a line that it wrote |
+| Did not run when coverage was last measured | wrote lines that did not run in the last **Run with Coverage** |
+
+- The list marks files for the first four. Problems and lines that did not run are looked up when you select a file, so they appear a
+  moment later. This starts the language server if it is not running.
+- If the file changed after coverage was measured, the window says so instead of marking the wrong lines. Measure again to see them.
+- There is no score, and a file without hints can still be wrong.
 
 ## Hand your comments back
 

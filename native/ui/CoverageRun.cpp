@@ -78,6 +78,7 @@ private:
             }
         };
         const auto data = directory_->filePath(QStringLiteral(".coverage"));
+        began_ = QDateTime::currentDateTimeUtc();
         program_ = runs_->run(config_.name + QStringLiteral(" (coverage)"), withCoverage(config_, command_, data),
                               {{}, rerun_ ? rerun_ : again, directory_});
         if (!program_) {
@@ -138,6 +139,7 @@ private:
                 fail({});
             } else {
                 retire();
+                snapshot.measured = began_;
                 panel_->publish(config_.name, std::move(snapshot));
             }
         });
@@ -159,6 +161,7 @@ private:
     QString root_;
     std::function<void()> rerun_;
     QString error_;
+    QDateTime began_;
     ConsoleDirectory directory_;
     QPointer<ConsoleProcess> program_;
     std::shared_ptr<std::atomic_bool> cancel_ = std::make_shared<std::atomic_bool>(false);

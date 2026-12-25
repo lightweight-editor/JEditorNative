@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QLabel>
 #include <QListView>
+#include <QListWidget>
 #include <QPlainTextEdit>
 #include <QSignalSpy>
 #include <QTimer>
@@ -50,6 +51,9 @@ struct PanelFixture {
     QStringList opened;
     QStringList messages;
     QSet<QString> unsaved;
+    QList<je::Diagnostic> problems;
+    QHash<QString, QList<je::CoverageMark>> marks;
+    bool checked = true;
     je::ReviewPanel panel;
 
     PanelFixture(const QString& store, const QString& project)
@@ -60,7 +64,9 @@ struct PanelFixture {
                                                sent.append(text);
                                            }
                                            return terminalReady;
-                                       }}, nullptr) {
+                                       },
+                                       [this](const QString&, const QString&, const je::ReviewPanel::ProblemsReady& ready) { ready(problems, checked); },
+                                       [this](const QString& path, bool*) { return marks.value(path); }}, nullptr) {
         QObject::connect(&panel, &je::ReviewPanel::message, &panel, [this](const QString& text) { messages.append(text); });
         queue.setProject(project);
         panel.resize(1200, 700);
@@ -308,6 +314,56 @@ private slots:
         QCOMPARE(fixture.panel.currentFile(), 1);
         fixture.press(Qt::Key_K);
         QCOMPARE(fixture.panel.currentFile(), 0);
+    }
+
+    void hintsLeadToTheirPlace() {
+        TestRepo repo;
+        repo.init();
+        repo.write("example.txt", "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n");
+        repo.write("other.txt", "other\n");
+        QVERIFY(QDir(repo.dir.path()).mkdir("tests"));
+        repo.write("requirements.txt", "a\n");
+        repo.write("tests/test_a.py", "x = 1\n\n\ndef test_one():\n    pass\n\n\ndef test_two():\n    pass\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "tests"});
+        repo.write("requirements.txt", "a\nb\n");
+        repo.write("tests/test_a.py", "x = 2\ny = missing\n\n\ndef test_two():\n    pass\n");
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        fixture.problems.append(je::Diagnostic{{{1, 4}, {1, 11}}, je::DiagnosticSeverity::Error, QStringLiteral("Undefined name `missing`"), {}, {}, -1});
+        fixture.marks.insert("tests/test_a.py", {je::CoverageMark::Covered, je::CoverageMark::Missing});
+        const auto* hints = fixture.panel.findChild<QListWidget*>("reviewHints");
+        QTRY_COMPARE(fixture.panel.review().files.size(), 2);
+        QTRY_VERIFY(hints->count() > 0);
+        QCOMPARE(hints->count(), 1);
+        QCOMPARE(hints->item(0)->text(), QString("Line 2: Changes which packages are installed."));
+        QVERIFY(qobject_cast<QListView*>(fixture.panel.focusProxy())->model()->index(0, 0).data(Qt::ToolTipRole).toString().contains("packages"));
+        fixture.press(Qt::Key_H);
+        QCOMPARE(hints->currentRow(), 0);
+        // 這個檔案沒有更多提示，到下一個有提示的檔案的第一則 / No more hints here, so on to the first one of the next file that has any.
+        fixture.press(Qt::Key_H);
+        QTRY_COMPARE(fixture.panel.currentFile(), 1);
+        QTRY_COMPARE(hints->count(), 3);
+        QCOMPARE(hints->findItems("Line 2: ", Qt::MatchStartsWith).size(), 3);
+        QCOMPARE(hints->findItems("The test test_one was removed", Qt::MatchContains).size(), 1);
+        auto* diff = static_cast<je::DiffView*>(fixture.panel.findChild<QWidget*>("reviewDiff"));
+        fixture.press(Qt::Key_H);
+        QTRY_COMPARE(diff->rightLineAtCursor(), 1);
+        while (hints->currentRow() < 2) {
+            fixture.press(Qt::Key_H);
+        }
+        QVERIFY(hints->hasFocus() || diff->rightEditor()->hasFocus() || !fixture.panel.isActiveWindow());
+    }
+
+    void aFileThatWasNotCheckedSaysSo() {
+        TestRepo repo;
+        repo.init();
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        fixture.checked = false;
+        const auto* note = fixture.panel.findChild<QLabel*>("reviewHintNote");
+        QTRY_VERIFY(note->text().contains("could not be checked"));
+        QVERIFY(note->isVisible() && !fixture.panel.findChild<QListWidget*>("reviewHints")->isVisible());
+        fixture.press(Qt::Key_H);
+        QVERIFY(fixture.messages.last().contains("There are no hints"));
     }
 
     void commentsFindTheirLineAgain() {

@@ -364,6 +364,11 @@ checkpoint folder; finishing a review records the tree on screen, not the one on
 `ui/ReviewPanel` shows it with `DiffView` in the editor area and applies a newer review at once unless the file being read
 changed. `core/ReviewComments` keeps the user's comments in the same folder; each one stores the line's content, to find its place
 again, and the tree it was written on, so a handled comment opens the comparison with that tree. MCP clients read and answer them.
+`core/ReviewHints` holds the rules for what deserves a second look; every hint has a reason and none has a score. Those that need
+only the paths and the texts are worked out with the review, off the UI thread. Problems (`CodeQueries`) and lines that did not run
+(`CoveragePanel::marks`) are looked up for the file on screen, and only used while they fit the text shown: the checked text must be
+the same, and the file must not have changed since `CoverageSnapshot::measured`. A problem counts when the change wrote its line; the
+earlier version is not analysed, because servers cannot resolve the relative imports of a file that is not on disk.
 
 **Worktrees and submodules.** `core/GitWorktrees` builds the arguments and parses `git worktree list` and `git submodule
 status`; `GitWorktreeDialogs` runs them on the repository's lanes. The status is read with `--ignore-submodules=dirty`, so a

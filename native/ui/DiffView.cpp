@@ -316,14 +316,19 @@ void DiffView::paintHunks() {
     const bool aligned = mode_ == Mode::Revisions;
     highlight(left_, comparison_.hunks, true, aligned, seen_);
     highlight(right_, comparison_.hunks, false, aligned, seen_);
-    if (commented_.isEmpty()) {
+    paintLines(hinted_, currentTheme().warningUnderline);
+    // 自己寫的意見蓋過提示 / A comment the reader wrote covers a hint.
+    paintLines(commented_, currentTheme().accent);
+}
+
+void DiffView::paintLines(const QSet<int>& rightLines, QColor color) {
+    if (rightLines.isEmpty()) {
         return;
     }
     QList<QTextEdit::ExtraSelection> selections = right_->extraSelections();
-    QColor color = currentTheme().accent;
     color.setAlpha(kCommentAlpha);
     for (int row = 0; row < rightLines_.size(); ++row) {
-        if (rightLines_.at(row) >= 0 && commented_.contains(rightLines_.at(row))) {
+        if (rightLines_.at(row) >= 0 && rightLines.contains(rightLines_.at(row))) {
             QTextEdit::ExtraSelection selection;
             selection.cursor = QTextCursor(right_->document()->findBlockByNumber(row));
             selection.format.setBackground(color);
@@ -374,6 +379,13 @@ std::optional<DiffView::Line> DiffView::lineAtCursor() const {
 void DiffView::setCommented(const QSet<int>& rightLines) {
     if (commented_ != rightLines) {
         commented_ = rightLines;
+        paintHunks();
+    }
+}
+
+void DiffView::setHinted(const QSet<int>& rightLines) {
+    if (hinted_ != rightLines) {
+        hinted_ = rightLines;
         paintHunks();
     }
 }

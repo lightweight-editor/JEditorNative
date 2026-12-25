@@ -4,6 +4,7 @@
 #include "ui/DiffView.h"
 #include "ui/Icons.h"
 #include "ui/ReviewCommentBar.h"
+#include "ui/ReviewHintList.h"
 #include "ui/Theme.h"
 #include "ui/UiMetrics.h"
 
@@ -15,6 +16,7 @@
 #include <QListView>
 #include <QLocale>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSplitter>
@@ -33,7 +35,10 @@ constexpr int kListWidth = 280;
 constexpr int kDiffWidth = 900;
 constexpr int kMaxUndo = 20;
 constexpr int kMaxListedPoints = 50;
+// 快速翻過檔案時不必逐一檢查 / Files that are only passed by need no check.
+constexpr int kProblemDelayMs = 400;
 constexpr int kPointRole = Qt::UserRole + 1;
+constexpr int kMaxTipLines = 12;
 
 QString timeText(const QDateTime& time) {
     return QLocale().toString(time.toLocalTime(), QLocale::ShortFormat);
@@ -73,7 +78,9 @@ public:
             case Qt::DisplayRole:
                 return describe(file, seen);
             case Qt::ToolTipRole:
-                return file.change.path == file.change.oldPath ? file.change.path : file.change.oldPath + QStringLiteral(" → ") + file.change.path;
+                return tip(file);
+            case Qt::AccessibleDescriptionRole:
+                return file.hints.isEmpty() ? QVariant() : tip(file);
             case Qt::ForegroundRole:
                 return seen ? theme.mutedForeground : file.change.kind == TreeChange::Kind::Added ? theme.vcsAdded
                        : file.change.kind == TreeChange::Kind::Deleted ? theme.vcsDeleted : theme.vcsModified;
@@ -83,12 +90,20 @@ public:
     }
 
 private:
+    static QString tip(const ReviewFile& file) {
+        QStringList lines{file.change.path == file.change.oldPath ? file.change.path : file.change.oldPath + QStringLiteral(" → ") + file.change.path};
+        for (const ReviewHint& hint : file.hints) {
+            lines.append(QChar(0x26A0) + QStringLiteral(" ") + hint.text);
+        }
+        return Qt::convertFromPlainText(lines.mid(0, kMaxTipLines).join(u'\n'));
+    }
+
     static QString describe(const ReviewFile& file, bool seen) {
         const TreeChange& change = file.change;
         const QChar kind = change.kind == TreeChange::Kind::Added ? u'A' : change.kind == TreeChange::Kind::Deleted ? u'D'
                            : change.kind == TreeChange::Kind::Renamed ? u'R' : u'M';
         const QFileInfo info(change.path);
-        QString text = QStringLiteral("%1 %2  %3").arg(seen ? QChar(0x2713) : QChar(0x2003)).arg(kind).arg(info.fileName());
+        QString text = QStringLiteral("%1 %2  %3").arg(seen ? QChar(0x2713) : QChar(0x2003)).arg(kind).arg(file.hints.isEmpty() ? info.fileName() : QChar(0x26A0) + QStringLiteral(" ") + info.fileName());
         if (change.added > 0 || change.removed > 0) {
             text += QStringLiteral("  +%1 −%2").arg(change.added).arg(change.removed);
         }
@@ -101,7 +116,7 @@ private:
 ReviewPanel::ReviewPanel(CheckpointQueue* queue, ReviewCommentStore* comments, Hooks hooks, QWidget* parent)
     : QWidget(parent), queue_(queue), hooks_(std::move(hooks)), model_(new ReviewFileModel(this)), list_(new QListView(this)),
       bases_(new QComboBox(this)), status_(new QLabel(this)), notice_(new QLabel(this)), area_(new QWidget(this)), reloadTimer_(new QTimer(this)),
-      comments_(comments), commentBar_(new ReviewCommentBar(comments, this)) {
+      comments_(comments), commentBar_(new ReviewCommentBar(comments, this)), hintList_(new ReviewHintList(this)) {
     setWindowTitle(tr("Review"));
     auto* layout = new QVBoxLayout(this);
     createToolbar(layout);
@@ -114,8 +129,17 @@ ReviewPanel::ReviewPanel(CheckpointQueue* queue, ReviewCommentStore* comments, H
     list_->setAccessibleName(tr("Changed files"));
     auto* areaLayout = new QVBoxLayout(area_);
     areaLayout->setContentsMargins(0, 0, 0, 0);
+    areaLayout->addWidget(hintList_);
+    connect(hintList_, &ReviewHintList::activated, this, &ReviewPanel::showHint);
     auto* splitter = new QSplitter(this);
-    splitter->addWidget(list_);
+    // 剩下幾處放在清單上面，工具列再窄也看得到 / What is left goes above the list, where a narrow toolbar cannot squeeze it out.
+    auto* side = new QWidget(this);
+    auto* sideLayout = new QVBoxLayout(side);
+    sideLayout->setContentsMargins(0, 0, 0, 0);
+    status_->setWordWrap(true);
+    sideLayout->addWidget(status_);
+    sideLayout->addWidget(list_, 1);
+    splitter->addWidget(side);
     splitter->addWidget(area_);
     splitter->setSizes({scaled(kListWidth), scaled(kDiffWidth)});
     splitter->setStretchFactor(1, 1);
@@ -156,12 +180,16 @@ QToolButton* ReviewPanel::addButton(IconId picture, const QString& text, const Q
     button->setToolTip(text + QStringLiteral("  ") + keys.first().toString(QKeySequence::NativeText));
     button->setFocusPolicy(Qt::TabFocus);
     connect(button, &QToolButton::clicked, this, action);
+    addKeys(keys, action);
+    return button;
+}
+
+void ReviewPanel::addKeys(const QList<QKeySequence>& keys, const std::function<void()>& action) {
     for (const QKeySequence& key : keys) {
         auto* shortcut = new QShortcut(key, this);
         shortcut->setContext(Qt::WidgetWithChildrenShortcut);
         connect(shortcut, &QShortcut::activated, this, action);
     }
-    return button;
 }
 
 void ReviewPanel::createToolbar(QVBoxLayout* layout) {
@@ -170,9 +198,7 @@ void ReviewPanel::createToolbar(QVBoxLayout* layout) {
     bases_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
     bases_->setFocusPolicy(Qt::TabFocus);
     top->addWidget(bases_);
-    top->addWidget(status_, 1);
-    status_->setMinimumWidth(0);
-    status_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    top->addStretch(1);
     // 最常用的三個顯示文字，其餘只有圖示，窄視窗才放得下 / The three used most show text and the rest are icons, to fit a narrow window.
     for (QToolButton* button : {addButton(IconId::Check, tr("Mark Seen"), {QKeySequence(Qt::Key_M), QKeySequence(Qt::Key_Space)}, [this] { markSeen(false); }),
                                 addButton(IconId::Undo, tr("Revert This Change"), {QKeySequence(Qt::Key_R)}, [this] { revertCurrent(); }),
@@ -181,8 +207,10 @@ void ReviewPanel::createToolbar(QVBoxLayout* layout) {
         top->addWidget(button);
     }
     top->addWidget(addButton(IconId::Todo, tr("Comment on This Line"), {QKeySequence(Qt::Key_C)}, [this] { comment(); }));
-    top->addWidget(addButton(IconId::Copy, tr("Copy Comments"), {QKeySequence(Qt::SHIFT | Qt::Key_C)}, [this] { commentBar_->copyOpen(); }));
-    top->addWidget(addButton(IconId::Terminal, tr("Send Comments to Terminal"), {QKeySequence(Qt::Key_T)}, [this] { commentBar_->sendOpen(); }));
+    // 這兩個的按鈕在意見清單旁邊 / The buttons for these two are beside the list of comments.
+    addKeys({QKeySequence(Qt::SHIFT | Qt::Key_C)}, [this] { commentBar_->copyOpen(); });
+    addKeys({QKeySequence(Qt::Key_T)}, [this] { commentBar_->sendOpen(); });
+    top->addWidget(addButton(IconId::Warning, tr("Next Hint"), {QKeySequence(Qt::Key_H)}, [this] { nextHint(); }));
     top->addWidget(addButton(IconId::ArrowUp, tr("Previous Change"), {QKeySequence(Qt::Key_P)}, [this] { step(-1); }));
     top->addWidget(addButton(IconId::ArrowDown, tr("Next Change"), {QKeySequence(Qt::Key_N)}, [this] { step(1); }));
     top->addWidget(addButton(IconId::ArrowLeft, tr("Previous File"), {QKeySequence(Qt::Key_K)}, [this] { stepFile(-1); }));
@@ -208,6 +236,7 @@ void ReviewPanel::reset() {
     model_->reset(&review_);
     notice_->hide();
     setView(nullptr);
+    updateHints();
     fillBases();
     updateStatus();
     if (isVisible()) {
@@ -335,6 +364,9 @@ void ReviewPanel::apply(Review review, bool keepView) {
         list_->setCurrentIndex(model_->index(file_));
         updateSeenMarks();
         updateStatus();
+        updateHints();
+        // 這個檔案沒變，但別的檔案變了也會影響它的問題 / This file is the same, but changes in others affect its problems.
+        askForProblems();
         return;
     }
     Place target{file_, -1};
@@ -375,7 +407,7 @@ void ReviewPanel::setView(QWidget* view) {
     view_ = view;
     diff_ = nullptr;
     if (view != nullptr) {
-        area_->layout()->addWidget(view);
+        static_cast<QVBoxLayout*>(area_->layout())->addWidget(view, 1);
     }
     if (focused) {
         list_->setFocus();
@@ -386,6 +418,7 @@ void ReviewPanel::goTo(Place place) {
     if (place.file < 0 || place.file >= review_.files.size()) {
         file_ = hunk_ = -1;
         setView(nullptr);
+        updateHints();
         updateStatus();
         emit differenceShown();
         return;
@@ -407,6 +440,10 @@ void ReviewPanel::goTo(Place place) {
         return;
     }
     const quint64 request = ++shown_;
+    shownTexts_ = {};
+    problems_.clear();
+    problemsMissing_ = false;
+    updateHints();
     if (file.whole || review_.firstPath == file.change.path) {
         showTexts(file, file.whole ? ReviewTexts{} : review_.firstTexts);
         return;
@@ -441,8 +478,12 @@ QString ReviewPanel::describeWhole(const ReviewFile& file) const {
 void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
     const bool focused = isAncestorOf(focusWidget()) && !list_->hasFocus();
     shownLines_ = texts.after.split(u'\n');
+    shownTexts_ = texts;
+    updateHints();
+    askForProblems();
     if (!texts.valid) {
         wantedComment_ = 0;
+        wantsHint_ = false;
         auto* label = new QLabel(describeWhole(file), area_);
         label->setAlignment(Qt::AlignCenter);
         label->setWordWrap(true);
@@ -458,6 +499,7 @@ void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
     diff_ = diff;
     updateSeenMarks();
     updateCommentMarks();
+    updateHints();
     diff->onCurrentChanged = [this, diff, first = true]() mutable {
         if (diff != diff_) {
             return;
@@ -470,6 +512,8 @@ void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
             hasShownDifference_ = true;
             if (const ReviewComment* wanted = comments_->find(std::exchange(wantedComment_, 0))) {
                 diff->showRightLine(lineOf(*wanted));
+            } else if (std::exchange(wantsHint_, false)) {
+                hintList_->activate(0);
             }
             emit differenceShown();
         }
@@ -663,6 +707,97 @@ void ReviewPanel::showComment(int id) {
     }
 }
 
+void ReviewPanel::askForProblems() {
+    if (!hooks_.problems || !shownTexts_.valid || file_ < 0 || review_.files.at(file_).change.kind == TreeChange::Kind::Deleted) {
+        return;
+    }
+    QTimer::singleShot(kProblemDelayMs, this, [this, request = shown_] {
+        if (request != shown_ || file_ < 0) {
+            return;
+        }
+        hooks_.problems(review_.files.at(file_).change.path, shownTexts_.after, [panel = QPointer<ReviewPanel>(this), request](const QList<Diagnostic>& found, bool complete) {
+            if (!panel || request != panel->shown_ || panel->file_ < 0) {
+                return;
+            }
+            panel->problems_ = problemHints(found, panel->shownTexts_.before, panel->shownTexts_.after, ranges(panel->review_.files.at(panel->file_)));
+            panel->problemsMissing_ = !complete;
+            panel->updateHints();
+        });
+    });
+}
+
+void ReviewPanel::coverageChanged() {
+    updateHints();
+}
+
+void ReviewPanel::updateHints() {
+    if (file_ < 0 || file_ >= review_.files.size()) {
+        hintList_->setHints({}, {});
+        return;
+    }
+    const ReviewFile& file = review_.files.at(file_);
+    QList<ReviewHint> hints = file.hints + problems_;
+    QStringList notes;
+    if (hooks_.coverage && shownTexts_.valid) {
+        bool outdated = false;
+        const QList<CoverageMark> marks = hooks_.coverage(file.change.path, &outdated);
+        if (outdated) {
+            notes.append(tr("This file has changed since coverage was measured. Measure it again to see which lines did not run."));
+        } else {
+            hints += coverageHints(marks, ranges(file));
+        }
+    }
+    if (problemsMissing_) {
+        notes.append(tr("This file could not be checked for problems."));
+    }
+    std::stable_sort(hints.begin(), hints.end(), [](const ReviewHint& a, const ReviewHint& b) { return a.line < b.line; });
+    hintList_->setHints(hints, notes.join(u'\n'));
+    if (diff_ != nullptr) {
+        QSet<int> lines;
+        for (const ReviewHint& hint : std::as_const(hints)) {
+            lines.insert(hint.line);
+        }
+        diff_->setHinted(lines);
+    }
+}
+
+void ReviewPanel::showHint(const ReviewHint& hint) {
+    if (diff_ == nullptr || file_ < 0) {
+        return;
+    }
+    // 內容被刪掉的地方，右邊沒有那一行，移到那一處修改 / Where content was deleted the right side has no such line, so go to the change.
+    const QList<DiffHunk> changes = ranges(review_.files.at(file_));
+    const auto deleted = std::find_if(changes.cbegin(), changes.cend(), [&hint](const DiffHunk& change) { return change.currentCount == 0 && change.currentStart == hint.line; });
+    if (hint.line < 0 || deleted != changes.cend()) {
+        diff_->selectHunk(hint.line < 0 ? 0 : static_cast<int>(deleted - changes.cbegin()));
+    } else {
+        diff_->showRightLine(hint.line);
+    }
+    diff_->rightEditor()->setFocus();
+}
+
+void ReviewPanel::nextHint() {
+    const int next = hintList_->current() + 1;
+    if (diff_ != nullptr && next < hintList_->count()) {
+        hintList_->activate(next);
+        return;
+    }
+    const int count = static_cast<int>(review_.files.size());
+    for (int step = 1; step <= count; ++step) {
+        const int file = (std::max(file_, 0) + step) % count;
+        if (file != file_ && !review_.files.at(file).hints.isEmpty()) {
+            wantsHint_ = true;
+            goTo({file, 0});
+            return;
+        }
+    }
+    if (hintList_->count() > 0) {
+        hintList_->activate(0);
+    } else {
+        emit message(tr("There are no hints. That does not mean there are no problems."));
+    }
+}
+
 void ReviewPanel::sendComments(const QString& text) {
     if (hooks_.sendToTerminal(text)) {
         emit message(tr("The comments are in the terminal. Press Enter there to send them."));
@@ -726,6 +861,10 @@ void ReviewPanel::undoLastRevert() {
 void ReviewPanel::openCurrent() {
     if (commentBar_->listHasFocus()) {
         showComment(commentBar_->currentId());
+        return;
+    }
+    if (hintList_->listHasFocus()) {
+        hintList_->activate(hintList_->current());
         return;
     }
     if (file_ < 0) {

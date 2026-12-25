@@ -135,6 +135,8 @@ void addHunks(const CheckpointStore& store, Review& review) {
     }
     const QHash<QByteArray, QByteArray> contents = readBlobs(store, blobs, kMaxTextBytes);
     qint64 left = kMaxAllTextBytes;
+    QStringList gained;
+    QHash<QString, QList<TestChanges::Lost>> lost;
     for (ReviewFile& file : review.files) {
         const TreeChange& change = file.change;
         const bool known = (change.oldBlob.isEmpty() || contents.contains(change.oldBlob)) && (change.newBlob.isEmpty() || contents.contains(change.newBlob));
@@ -146,6 +148,10 @@ void addHunks(const CheckpointStore& store, Review& review) {
             texts = {reviewText(before), reviewText(after), true};
             file.hunks = reviewHunks(change.path, texts.before, texts.after);
         }
+        file.hints = textHints(change.path, texts.before, texts.after, ranges(file));
+        const TestChanges tests = testChanges(change.oldPath, change.path, texts.before, texts.after, ranges(file));
+        gained += tests.gained;
+        lost.insert(change.path, tests.lost);
         if (file.hunks.isEmpty()) {
             file.whole = true;
             file.hunks = {wholeFile(change)};
@@ -155,6 +161,9 @@ void addHunks(const CheckpointStore& store, Review& review) {
             review.firstPath = change.path;
             review.firstTexts = texts;
         }
+    }
+    for (ReviewFile& file : review.files) {
+        file.hints += lostTestHints(lost.value(file.change.path), gained);
     }
 }
 
@@ -223,6 +232,16 @@ QString reviewText(const QByteArray& bytes) {
     QString text = decodeText(bytes, detectEncoding(bytes)).value_or(QString::fromUtf8(bytes));
     text.replace(QStringLiteral("\r\n"), QStringLiteral("\n")).replace(u'\r', kReturnSign).replace(QChar::ParagraphSeparator, kNewlineSign);
     return text;
+}
+
+QList<DiffHunk> ranges(const ReviewFile& file) {
+    QList<DiffHunk> result;
+    for (const ReviewHunk& hunk : file.hunks) {
+        if (!file.whole) {
+            result.append(hunk.range);
+        }
+    }
+    return result;
 }
 
 QList<ReviewHunk> reviewHunks(const QString& path, const QString& before, const QString& after) {
@@ -296,7 +315,7 @@ Review readReview(const CheckpointStore& store, const ReviewRequest& request) {
         changes = compareTrees(store, review.from, review.to, &review.error);
     }
     for (const TreeChange& change : std::as_const(changes)) {
-        review.files.append({change, {}, false});
+        review.files.append({change, {}, false, {}});
     }
     addHunks(store, review);
     return review;
