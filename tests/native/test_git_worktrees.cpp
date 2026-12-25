@@ -30,6 +30,9 @@
 namespace {
 
 constexpr int kTimeoutMs = 20000;
+// 總覽讀完後休息所花時間的二十倍，忙碌的電腦上一次要一秒以上
+// After reading, the overview rests for twenty times as long, and one reading takes over a second on a busy computer.
+constexpr int kRestMs = 90000;
 
 QPushButton* button(const QWidget* window, const QString& text) {
     for (QPushButton* candidate : window->findChildren<QPushButton*>()) {
@@ -363,7 +366,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, kTimeoutMs);
         QTreeWidgetItem* row = rowOf(list, "topic", 1);
         QVERIFY(row != nullptr);
-        QTRY_COMPARE_WITH_TIMEOUT(row->text(4), QString("1"), kTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT(row->text(4), QString("1"), kRestMs);
         QCOMPARE(row->text(5), QString("just now"));
         // 欄寬有限，文字可能省略，完整的在提示裡 / The column is narrow and may elide the text, but the tooltip has all of it.
         QVERIFY(row->text(3).startsWith("Ready: "));
