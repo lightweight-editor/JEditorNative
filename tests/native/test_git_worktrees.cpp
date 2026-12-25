@@ -147,7 +147,7 @@ private slots:
         const QStringList rules{".env", ".env*\n!.env.local", "config/secrets.json", "/config/", "config/", "build", "sub/build/", "logs/*\n!logs/keep/", "logs/**", "**/secrets.json", "docs/**/c.md",
                                 "**/deep/*", "a\\ b.txt  ", "x[[]1].txt", "x[0-9].txt", "x[!a].txt", "*.csv", "data/*.csv", "\\!bang\n\\#hash\n#hash", "/*", "*", "sub/**/.env.*", "d?cs/*.md", "", "/", "docs/a\r\nlogs/\r\n"};
         // 建立倉庫時，Git 依檔案系統設定大小寫要不要緊 / When it creates a repository, Git sets by the file system whether case matters.
-        const bool ignoresCase = repo.git({"config", "--type=bool", "core.ignorecase"}).trimmed() == "true";
+        const bool ignoresCase = repo.git({"config", "--type=bool", "--default=false", "--get", "core.ignorecase"}).trimmed() == "true";
         const Qt::CaseSensitivity letters = ignoresCase ? Qt::CaseInsensitive : Qt::CaseSensitive;
         for (const QString& rule : rules) {
             QFile file(repo.dir.filePath(".git/rules"));
