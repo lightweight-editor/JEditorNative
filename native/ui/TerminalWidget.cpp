@@ -29,6 +29,7 @@ namespace je {
 namespace {
 
 constexpr int kInputWarningMs = 3500;
+constexpr int kSubmitDelayMs = 150;
 constexpr int kInitialColumns = 80;
 constexpr int kInitialRows = 24;
 constexpr char32_t kRunLimit = 0x250;  // 拉丁字母以內的字元等寬，可以整段畫 / Latin text is monospaced and drawn as runs.
@@ -136,6 +137,18 @@ bool TerminalWidget::offerText(const QString& text) {
     }
     scrollToBottom();
     sendInput(terminalPasteBytes(text, true));
+    return true;
+}
+
+bool TerminalWidget::submitText(const QString& text) {
+    if (!offerText(text)) {
+        return false;
+    }
+    // 緊接著貼上的 Enter 會被有些代理當成貼上內容的換行 / Some agents take an Enter right behind a paste as one more pasted line break.
+    QTimer::singleShot(kSubmitDelayMs, this, [this] {
+        sendInput(QByteArrayLiteral("\r"));
+        emit submitted();
+    });
     return true;
 }
 

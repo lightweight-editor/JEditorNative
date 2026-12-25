@@ -273,7 +273,16 @@ they name runs through node. The only thing added to the user's command is `--se
 
 **Handing work to agents.** Tests, problems, the stopped debugger and review comments all end in `MainWindow::sendToAgent`. It pastes into the
 terminal of an agent of this window with bracketed paste and never presses Enter. Without such a terminal, or while the agent's own hooks
-say that it waits for approval, it copies instead, because pasted text could be taken for the answer.
+say that it waits for approval, it copies instead, because pasted text could be taken for the answer. The only text that is submitted is the
+line the user types for that agent in `ui/AgentPanel` (`TerminalWidget::submitText`), under the same rule.
+
+**What agents used.** `core/AgentUsage` reads the logs that Claude Code (`CLAUDE_CONFIG_DIR`) and Codex (`CODEX_HOME`) keep, on one
+low-priority thread and only while the Agents window can be seen. `UsageLog` goes on at the byte where it stopped; `UsageLedger` keeps the sums
+in `<config>/agent-usage.json`, so numbers outlive logs that the agents delete. It holds numbers, model names, days and folders, never text.
+Claude Code writes a reply as several lines with the usage of the whole reply, so the last one counts; Codex repeats its running total, which
+counts once. `core/ModelPrices` holds the list prices and their date: an unknown model gets no price instead of a guess. Plan limits come from
+Codex's log and from Claude Code's status line, which runs `JEditorMcp --claude-limits` (`<config>/claude-limits.json`). The editor never
+reads an agent's login and asks no server.
 
 Every tool has a `McpAccess` level (read, run, change). The user chooses the level per project (`project-<hash>/mcpAccess`, read
 by default, never exported). The helper lists only allowed tools, but `MainWindow::mcpBridge` makes the decision for each call.

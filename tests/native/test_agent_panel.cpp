@@ -1,0 +1,231 @@
+// 代理工具視窗：清單、送出與中斷、別的視窗的代理，以及用量與額度的畫面。
+// The Agents tool window: the list, sending and interrupting, agents of other windows, and what the usage and the limits look like.
+
+#include "core/AgentSessions.h"
+#include "core/AgentUsage.h"
+#include "core/Settings.h"
+#include "ui/AgentMonitor.h"
+#include "ui/AgentPanel.h"
+#include "ui/AgentUsageView.h"
+#include "ui/MainWindow.h"
+#include "ui/TerminalPanel.h"
+#include "ui/TerminalWidget.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QComboBox>
+#include <QDir>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QProgressBar>
+#include <QTemporaryDir>
+#include <QToolButton>
+#include <QTreeWidget>
+#include <QtTest>
+
+using Phase = je::AgentSession::Phase;
+
+namespace {
+
+constexpr int kTimeoutMs = 20000;
+
+/// 把收到的位元組逐次寫進檔案的假代理 / A stand-in for an agent that writes every byte it gets to a file.
+constexpr char kAgentScript[] = "import os, sys\n"
+                                "sys.stdout.reconfigure(encoding='utf-8')\n"
+                                "if os.name == 'nt':\n"
+                                "    import ctypes\n"
+                                "    kernel = ctypes.windll.kernel32\n"
+                                "    kernel.SetConsoleMode(ctypes.c_void_p(kernel.GetStdHandle(-10)), 0x0200)\n"
+                                "else:\n"
+                                "    import tty\n"
+                                "    tty.setraw(0)\n"
+                                "sys.stdout.write('\\x1b[?2004h\\x1b]0;\\u2810 Fix the total\\x07')\n"
+                                "sys.stdout.flush()\n"
+                                "while True:\n"
+                                "    data = os.read(0, 4096)\n"
+                                "    with open('got.bin', 'ab') as got:\n"
+                                "        got.write(data)\n";
+
+void write(const QString& path, const QByteArray& content) {
+    QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(content), content.size());
+}
+
+QByteArray read(const QString& path) {
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+QByteArray claudeReply(const QString& id, const QString& folder, const QString& model, int output) {
+    return QStringLiteral(R"j({"cwd":"%1","message":{"id":"%2","model":"%3","usage":{"input_tokens":0,"output_tokens":%4}},"requestId":"%2","type":"assistant","timestamp":"%5"})j")
+               .arg(folder, id, model).arg(output).arg(QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs)).toUtf8() + '\n';
+}
+
+QAction* menuAction(const QWidget& window, const QString& text) {
+    for (QAction* action : window.findChildren<QAction*>()) {
+        if (action->text().remove(u'&') == text) {
+            return action;
+        }
+    }
+    return nullptr;
+}
+
+struct Window {
+    QTemporaryDir dir;
+    QString root = QDir::cleanPath(QFileInfo(dir.path()).canonicalFilePath());
+    je::MainWindow window;
+    je::AgentMonitor* agents = nullptr;
+    je::AgentPanel* panel = nullptr;
+
+    Window() {
+        window.setAttribute(Qt::WA_DeleteOnClose, false);
+        window.resize(1200, 900);
+        window.show();
+        window.startWith(root);
+        agents = window.findChild<je::AgentMonitor*>();
+        QAction* open = menuAction(window, "Agents");
+        if (open != nullptr) {
+            open->trigger();
+        }
+        panel = window.findChild<je::AgentPanel*>();
+    }
+    template <typename T>
+    T* find(const char* name) const { return panel->findChild<T*>(QLatin1StringView(name)); }
+};
+
+}  // namespace
+
+class TestAgentPanel : public QObject {
+    Q_OBJECT
+
+private slots:
+    void init() {
+        je::openSettings()->clear();
+        for (const QString& folder : {QDir(je::configDirectory()).filePath("agents"), qEnvironmentVariable("CLAUDE_CONFIG_DIR"), qEnvironmentVariable("CODEX_HOME")}) {
+            QVERIFY(folder.contains("test_agent_panel"));
+            QDir(folder).removeRecursively();
+        }
+        QFile::remove(QDir(je::configDirectory()).filePath("agent-usage.json"));
+        QFile::remove(QDir(je::configDirectory()).filePath(je::kClaudeLimitsFile));
+    }
+
+    void anAgentIsToldWhatToDo() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        Window w;
+        QVERIFY(w.panel != nullptr && w.panel->isVisible());
+        auto* list = w.find<QListWidget>("agentList");
+        auto* message = w.find<QLineEdit>("agentMessage");
+        QVERIFY(!list->isVisible());
+        QVERIFY(!message->isEnabled());
+        write(w.root + "/agent.py", kAgentScript);
+        auto* terminals = w.window.findChild<je::TerminalPanel*>();
+        // 看得見時才會啟動程式 / The program starts once its terminal can be seen.
+        for (QWidget* parent = terminals; parent != nullptr; parent = parent->parentWidget()) {
+            parent->show();
+        }
+        je::TerminalWidget* terminal = terminals->openCommand({python, w.root + "/agent.py"}, w.root, QProcessEnvironment::systemEnvironment(), "Agent");
+        QVERIFY(terminal != nullptr);
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 1, kTimeoutMs);
+        QVERIFY(list->isVisible());
+        QVERIFY(list->item(0)->text().startsWith("Fix the total is working"));
+        QTRY_VERIFY(message->isEnabled());
+        // 貼上的範圍之後才有 Enter / The Enter comes after the end of the paste.
+        message->setText("  now run the tests ");
+        QTest::keyClick(message, Qt::Key_Return);
+        QVERIFY(message->text().isEmpty());
+        const QString got = w.root + "/got.bin";
+        QTRY_COMPARE_WITH_TIMEOUT(read(got), QByteArray("\x1b[200~now run the tests\x1b[201~\r"), kTimeoutMs);
+        QVERIFY(QFile::remove(got));
+        w.find<QToolButton>("agentInterrupt")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(read(got), QByteArray("\x1b"), kTimeoutMs);
+        w.find<QToolButton>("agentShow")->click();
+        QCOMPARE(terminals->currentTerminal(), terminal);
+        QVERIFY(terminals->isVisible());
+        // 等核准時送出的文字會被當成回答 / Text sent while it waits for approval would pass for the answer.
+        const QByteArray asks = QStringLiteral(R"({"session_id":"s1","cwd":"%1","hook_event_name":"PermissionRequest","tool_name":"Bash"})").arg(w.root).toUtf8();
+        QVERIFY(je::recordAgentEvent(w.agents->folder(), asks, "Codex", terminal->name()));
+        QTRY_VERIFY(!w.agents->agents().isEmpty() && w.agents->agents().first().reportsItself());
+        QTRY_VERIFY(!message->isEnabled());
+        QCOMPARE(message->placeholderText(), QString("Answer it in its terminal first"));
+    }
+
+    void agentsElsewhereAreShownButNotControlled() {
+        Window w;
+        QTRY_VERIFY(QDir(w.agents->folder()).exists());
+        QTest::qWait(300);
+        QTemporaryDir other;
+        for (const QString& folder : {other.path(), w.root}) {
+            const QByteArray works = QStringLiteral(R"({"session_id":"%2","cwd":"%1","hook_event_name":"UserPromptSubmit"})").arg(folder, QFileInfo(folder).fileName()).toUtf8();
+            QVERIFY(je::recordAgentEvent(w.agents->folder(), works, "Claude Code", {}));
+        }
+        auto* list = w.find<QListWidget>("agentList");
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 2, kTimeoutMs);
+        // 這個專案的在前 / This project's come first.
+        QVERIFY(list->item(0)->text().contains(QFileInfo(w.root).fileName()));
+        QVERIFY(list->item(1)->text().contains(QFileInfo(other.path()).fileName()));
+        QVERIFY(w.find<QToolButton>("agentReview")->isEnabled());
+        for (const char* name : {"agentShow", "agentInterrupt", "agentSend"}) {
+            QVERIFY(!w.find<QToolButton>(name)->isEnabled());
+        }
+        QVERIFY(!w.find<QLineEdit>("agentMessage")->isEnabled());
+    }
+
+    void usageIsAddedUpAndPriced() {
+        const QString log = qEnvironmentVariable("CLAUDE_CONFIG_DIR") + "/projects/p/s1.jsonl";
+        Window w;
+        auto* list = w.find<QTreeWidget>("usageList");
+        auto* total = w.find<QLabel>("usageTotal");
+        QTRY_COMPARE(total->text(), QString("No use of Claude Code or Codex was found."));
+        QTemporaryDir other;
+        const QString second = QFileInfo(log).path() + "/s2.jsonl";
+        write(log, claudeReply("a", w.root, "claude-opus-5-6", 1'000'000));
+        write(second, claudeReply("b", other.path(), "claude-haiku-5-5", 2'000'000));
+        auto* usage = w.panel->findChild<je::AgentUsageView*>();
+        usage->refresh();
+        QTRY_COMPARE_WITH_TIMEOUT(total->text(), QString("3.0 M tokens, about $21.00"), kTimeoutMs);
+        QCOMPARE(list->topLevelItemCount(), 2);
+        QCOMPARE(list->topLevelItem(0)->text(0), QString("claude-haiku-5-5"));
+        QCOMPARE(list->topLevelItem(1)->text(2), QString("$20.00"));
+        w.find<QComboBox>("usageScope")->setCurrentIndex(1);
+        QCOMPARE(total->text(), QString("1.0 M tokens, about $20.00"));
+        auto* group = w.find<QComboBox>("usageGroup");
+        group->setCurrentIndex(1);
+        QCOMPARE(list->topLevelItem(0)->text(0), QFileInfo(w.root).fileName());
+        // 沒有價格的模型不猜 / A model without a price is not guessed.
+        w.find<QComboBox>("usageScope")->setCurrentIndex(1);
+        write(log, claudeReply("a", w.root, "claude-next", 500));
+        usage->refresh();
+        QTRY_COMPARE_WITH_TIMEOUT(total->text(), QString("500 tokens, about unknown"), kTimeoutMs);
+        // 看不到就放掉，再打開時從存檔接著 / Hidden, it lets go of the data; shown again, it goes on from the saved file.
+        usage->hide();
+        QCOMPARE(list->topLevelItemCount(), 0);
+        QVERIFY(QFile::remove(log));
+        usage->show();
+        QTRY_COMPARE_WITH_TIMEOUT(total->text(), QString("500 tokens, about unknown"), kTimeoutMs);
+    }
+
+    void limitsAreShownUntilTheyReset() {
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        const QByteArray status = QStringLiteral(R"({"rate_limits":{"five_hour":{"used_percentage":91.2,"resets_at":%1},"seven_day":{"used_percentage":40,"resets_at":%2}}})")
+                                      .arg(now.addSecs(3600).toSecsSinceEpoch()).arg(now.addSecs(-60).toSecsSinceEpoch()).toUtf8();
+        write(qEnvironmentVariable("CLAUDE_CONFIG_DIR") + "/projects/p/s1.jsonl", claudeReply("a", "C:/x", "claude-opus-5-6", 5));
+        Window w;
+        auto* ask = w.find<QToolButton>("claudeLimits");
+        QTRY_VERIFY_WITH_TIMEOUT(ask->isVisible(), kTimeoutMs);
+        QVERIFY(je::recordClaudeLimits(QDir(je::configDirectory()).filePath(je::kClaudeLimitsFile), status));
+        w.panel->findChild<je::AgentUsageView*>()->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!ask->isVisible(), kTimeoutMs);
+        const QList<QProgressBar*> bars = w.find<QWidget>("usageLimits")->findChildren<QProgressBar*>();
+        QCOMPARE(bars.size(), 1);
+        QCOMPARE(bars.first()->value(), 91);
+    }
+};
+
+QTEST_MAIN(TestAgentPanel)
+#include "test_agent_panel.moc"

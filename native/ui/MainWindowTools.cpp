@@ -252,6 +252,7 @@ void MainWindow::addToolActions() {
 
 // AI 助理、整行補全與資料庫 / The AI assistant, whole-line completion and the database.
 void MainWindow::addAssistantActions(QMenu* tools) {
+    toolWindows_->link(QStringLiteral("agents"), addAction(tools, tr("Agents"), QKeySequence(), [this] { showAgentPanel(); }));
     toolWindows_->link(QStringLiteral("assistant"), addAction(tools, tr("AI Assistant"), QKeySequence(), [this] { showAssistant(); }));
     tools->addAction(findChild<QAction*>(QStringLiteral("microPythonAction"), Qt::FindDirectChildrenOnly));
     addAction(tools, tr("Complete Line Locally"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_Backslash), [this] { completeLineLocally(); });

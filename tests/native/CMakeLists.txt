@@ -37,7 +37,8 @@ function(jeditor_add_test name)
     # PATH is prepended to: written into ENVIRONMENT, the semicolons inside PATH split the list and
     # the tests could no longer find programs such as git.
     set_tests_properties(${name} PROPERTIES
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/${name}"
+        # 代理的紀錄可能有好幾 GB，也是開發者自己的 / The agents' logs can be gigabytes, and they are the developer's own.
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/${name};CLAUDE_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/${name}/claude;CODEX_HOME=${CMAKE_CURRENT_BINARY_DIR}/test-config/${name}/codex"
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 endfunction()
 
@@ -413,9 +414,14 @@ jeditor_add_test(test_view_modes jeditor_ui)
 
 # Notifications：合併、群組的顯示方式、未讀數與泡泡的上限 / Notifications: coalescing, group displays, unread counts and the balloon limit.
 jeditor_add_test(test_notifications jeditor_ui)
+jeditor_add_test(test_agent_usage jeditor_core)
+target_compile_definitions(test_agent_usage PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
+add_dependencies(test_agent_usage JEditorMcp)
 jeditor_add_test(test_agent_handoff jeditor_core)
 jeditor_add_test(test_agent_launch jeditor_core)
 jeditor_add_test(test_agents jeditor_ui)
 target_compile_definitions(test_agents PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
 add_dependencies(test_agents JEditorMcp)
 set_property(TEST test_agents APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+jeditor_add_test(test_agent_panel jeditor_ui)
+set_property(TEST test_agent_panel APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")

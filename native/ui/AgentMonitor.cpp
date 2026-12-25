@@ -38,12 +38,12 @@ const AgentSession* find(const QList<AgentSession>& agents, const QString& id) {
 }  // namespace
 
 QIcon agentIcon(AgentSession::Phase phase) {
-    switch (phase) {
-    case AgentSession::Phase::Waiting: return icon(IconId::Bell, IconTone::Warning);
-    case AgentSession::Phase::Done: return icon(IconId::Success, IconTone::Success);
-    case AgentSession::Phase::Working: break;
-    }
-    return icon(IconId::Clock, IconTone::Accent);
+    const IconId id = phase == AgentSession::Phase::Waiting ? IconId::Bell : phase == AgentSession::Phase::Done ? IconId::Success : IconId::Clock;
+    return icon(id, agentTone(phase));
+}
+
+IconTone agentTone(AgentSession::Phase phase) {
+    return phase == AgentSession::Phase::Waiting ? IconTone::Warning : phase == AgentSession::Phase::Done ? IconTone::Success : IconTone::Accent;
 }
 
 QString agentText(const AgentSession& agent) {

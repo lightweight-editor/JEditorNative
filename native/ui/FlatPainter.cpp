@@ -428,7 +428,10 @@ void drawProgress(const QStyleOptionProgressBar& option, QPainter* painter, int 
     // 進度很小時圓角矩形會變形，用裁切保持形狀 / At small values the rounded shape would distort, so it is clipped instead.
     painter->save();
     painter->setClipRect(bar);
-    roundedRect(painter, option.rect, option.textVisible ? theme.uiSelection : theme.accent, Qt::transparent, radiusFor(unit));
+    // 自己設了顏色的進度列用它的，例如快用完的額度 / A bar that was given its own colour keeps it, such as a limit that is almost used up.
+    const auto* widget = qobject_cast<const QWidget*>(option.styleObject);
+    const bool own = widget != nullptr && widget->testAttribute(Qt::WA_SetPalette);
+    roundedRect(painter, option.rect, own ? option.palette.color(QPalette::Highlight) : option.textVisible ? theme.uiSelection : theme.accent, Qt::transparent, radiusFor(unit));
     painter->restore();
 }
 

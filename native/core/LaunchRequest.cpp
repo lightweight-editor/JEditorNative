@@ -48,12 +48,6 @@ bool writeFile(const QString& path, const QByteArray& content) {
     return file.open(QIODevice::WriteOnly) && file.write(content) == content.size() && file.commit();
 }
 
-bool isWithin(const QString& path, const QString& root) {
-    const QString key = pathKey(path);
-    const QString rootKey = pathKey(root);
-    return !rootKey.isEmpty() && (key == rootKey || key.startsWith(rootKey.endsWith(u'/') ? rootKey : rootKey + u'/'));
-}
-
 /// path 在 root 底下的另一個 worktree 裡：那是另一份程式碼，不能交給開著 root 的視窗
 /// path is in another worktree below root. That is a different copy of the code, so the window with root open must not take it.
 bool isInOtherWorktree(const QString& path, const QString& root) {
@@ -102,6 +96,12 @@ std::optional<Owner> findOwner(const QString& parentFolder, const QString& path)
 }
 
 }  // namespace
+
+bool isWithin(const QString& path, const QString& root) {
+    const QString key = pathKey(path);
+    const QString rootKey = pathKey(root);
+    return !rootKey.isEmpty() && (key == rootKey || key.startsWith(rootKey.endsWith(u'/') ? rootKey : rootKey + u'/'));
+}
 
 bool belongsToProject(const QString& path, const QString& root) {
     return isWithin(path, root) && !isInOtherWorktree(path, root);

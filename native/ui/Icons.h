@@ -17,7 +17,7 @@ enum class IconId {
     // 工具視窗 / Tool windows
     Folder, Commit, Structure, Bookmark, Problems, Run, Find, Usages, Debug, Tests, Terminal, Log, Todo, Coverage,
     Branch, Services, Endpoints, Http, Bell, Package, Chart, Profiler, PullRequest, Remote, Chip, Braces, Database,
-    Sparkle, Learn, Diagram, Hierarchy, Plot, Table, Panel,
+    Sparkle, Learn, Diagram, Hierarchy, Plot, Table, Panel, Agent,
     // 動作 / Actions
     Stop, Rerun, Refresh, Trash, Edit, Copy, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Check, Pin, Eye, Filter,
     MatchCase, WholeWord, Regex, InSelection, Replace, Locate, CollapseAll, File, NewFile, Open, Clone, Download,

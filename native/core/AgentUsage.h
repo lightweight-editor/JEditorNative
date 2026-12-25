@@ -1,0 +1,177 @@
+#pragma once
+
+#include <QByteArrayView>
+#include <QDate>
+#include <QDateTime>
+#include <QHash>
+#include <QJsonObject>
+#include <QList>
+#include <QMap>
+#include <QProcessEnvironment>
+#include <QString>
+#include <QStringList>
+
+#include <atomic>
+#include <functional>
+#include <utility>
+
+namespace je {
+
+inline constexpr char kClaudeCode[] = "Claude Code";
+inline constexpr char kCodex[] = "Codex";
+
+/// 加總後的用量 / Usage added up.
+struct UsageTotal {
+    qint64 input = 0;
+    qint64 cacheWrite = 0;
+    qint64 cacheRead = 0;
+    qint64 output = 0;
+    /// 依 API 定價估的美元，不含不認得的模型 / Estimated US dollars at API prices, without models of unknown price.
+    double cost = 0;
+    /// 其中沒有價格的 token / The tokens among them that have no price.
+    qint64 unpriced = 0;
+
+    qint64 tokens() const { return input + cacheWrite + cacheRead + output; }
+    UsageTotal& operator+=(const UsageTotal& other);
+    UsageTotal& operator-=(const UsageTotal& other);
+};
+
+/// 某一天在某個資料夾用某個模型的量 / What one model used in one folder on one day.
+struct UsageRow {
+    QDate day;
+    QString agent;
+    QString model;
+    QString folder;
+    UsageTotal total;
+};
+
+/// 訂閱方案的一個額度 / One limit of a subscription.
+struct AgentLimit {
+    QString agent;
+    int windowMinutes = 0;
+    double usedPercent = 0;
+    QDateTime resetsAt;
+    /// 代理什麼時候回報的 / When the agent reported it.
+    QDateTime seen;
+};
+
+/// 代理自己留在這台電腦上的一個紀錄檔 / One log that an agent keeps on this computer.
+struct UsageSource {
+    QString agent;
+    /// 搬動後仍然認得出來 / Still recognized after it was moved.
+    QString key;
+    QString path;
+    qint64 size = 0;
+    qint64 modified = 0;
+};
+
+/// 紀錄檔在哪裡 / Where the logs are.
+struct UsageFolders {
+    QString claude;
+    QStringList codex;
+
+    /// 照代理自己的規則：CLAUDE_CONFIG_DIR 與 CODEX_HOME，沒有設定就在家目錄
+    /// By the agents' own rules: CLAUDE_CONFIG_DIR and CODEX_HOME, or the home folder without them.
+    static UsageFolders of(const QProcessEnvironment& environment, const QString& home);
+};
+QList<UsageSource> findUsageSources(const UsageFolders& folders);
+
+/// 一個紀錄檔讀到哪裡、加總到多少。只留數字、模型名稱、日期與資料夾，不留對話內容。
+/// How far a log was read and what it adds up to. It keeps numbers, model names, days and the folder, never the conversation.
+class UsageLog {
+public:
+    explicit UsageLog(QString agent = {}) : agent_(std::move(agent)) {}
+
+    /// 從上次停下的地方接著讀；檔案變短表示重寫過，從頭讀 / Goes on where it stopped. A file that shrank was rewritten and is read again.
+    void read(const UsageSource& source, const std::atomic_bool& cancelled, const std::function<void(qint64)>& progress);
+    bool isUpToDate(const UsageSource& source) const { return size_ == source.size && modified_ == source.modified; }
+
+    void addLine(QByteArrayView line);
+    QList<UsageRow> rows() const;
+    const QList<AgentLimit>& limits() const { return limits_; }
+
+    QJsonObject save() const;
+    static UsageLog load(const QJsonObject& json);
+
+private:
+    using RowKey = std::pair<qint64, QString>;
+    struct Counted {
+        QString id;
+        RowKey row;
+        UsageTotal total;
+    };
+
+    void addClaude(QByteArrayView line);
+    void addCodex(QByteArrayView line);
+    void addCodexCount(const QJsonObject& payload, const QDateTime& time);
+
+    QString agent_;
+    QString folder_;
+    QString model_;
+    qint64 size_ = -1;
+    qint64 modified_ = 0;
+    qint64 offset_ = 0;
+    /// Codex 到目前為止的總數；同一個總數可能再寫一次 / Codex's running total, which it may write again unchanged.
+    qint64 lastTotal_ = 0;
+    /// Claude Code 一則回覆寫成好幾行，每行都帶著整則的用量
+    /// Claude Code writes one reply as several lines, each with the usage of the whole reply.
+    QList<Counted> recent_;
+    QMap<RowKey, UsageTotal> rows_;
+    QList<AgentLimit> limits_;
+};
+
+struct UsageReport {
+    QList<UsageRow> rows;
+    QList<AgentLimit> limits;
+    /// 讀完了多少 / How much has been read.
+    int percent = 100;
+    bool finished = false;
+};
+
+/// 所有紀錄檔的總帳，存在設定資料夾，下次只讀新的部分。紀錄檔被代理清掉之後，數字仍然留著。
+/// The accounts of every log, kept in the settings folder so that only new parts are read next time. The numbers stay after an agent has
+/// deleted its logs.
+class UsageLedger {
+public:
+    static UsageLedger load(const QString& path);
+    bool save(const QString& path) const;
+
+    /// 讀 since 之後動過的紀錄檔，新的先讀；report 隨時回報目前的結果。會讀磁碟，只能在工作執行緒呼叫。
+    /// Reads the logs touched after since, the newest first, and reports what it has so far. Reads the disk, so call it on a worker only.
+    /// @return 有沒有讀到新的東西 / Whether anything new was read.
+    bool update(QList<UsageSource> sources, const QDateTime& since, const std::atomic_bool& cancelled, const std::function<void(const UsageReport&)>& report);
+    UsageReport report() const;
+
+private:
+    QHash<QString, UsageLog> logs_;
+};
+
+enum class UsageGroup { Model, Project, Day };
+struct UsageFilter {
+    /// 無效的日期表示不限 / An invalid day means no limit.
+    QDate from;
+    /// 空的表示所有專案；底下的資料夾也算 / Empty for every project. Folders below it count as well.
+    QString folder;
+};
+struct UsageLine {
+    QString agent;
+    /// 模型、資料夾，或 ISO 日期 / The model, the folder or the ISO day.
+    QString name;
+    UsageTotal total;
+};
+/// 依模型與專案時用量多的在前，依日期時新的在前 / By model and project the largest comes first, by day the newest.
+QList<UsageLine> summarizeUsage(const QList<UsageRow>& rows, const UsageFilter& filter, UsageGroup group);
+
+/// 「12.3 M」這樣的短寫法 / A short form such as "12.3 M".
+QString shortCount(qint64 count);
+
+/// Claude Code 交給狀態列指令的 JSON 裡有訂閱額度；記下來，沒有變就不寫。
+/// Claude Code hands the subscription's limits to its status line command. This keeps them and writes nothing when they are the same.
+inline constexpr char kClaudeLimitsFile[] = "claude-limits.json";
+bool recordClaudeLimits(const QString& file, const QByteArray& statusLine);
+QList<AgentLimit> readClaudeLimits(const QString& file);
+/// 貼進 Claude Code 設定檔的 statusLine；原本的指令接在後面，照樣收到同一份資料。
+/// The statusLine for Claude Code's settings. The command that was there follows and still receives the same data.
+QJsonObject claudeStatusLine(const QString& helper, const QJsonObject& current);
+
+}  // namespace je

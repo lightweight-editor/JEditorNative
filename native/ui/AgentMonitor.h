@@ -13,9 +13,12 @@ class QFileSystemWatcher;
 
 namespace je {
 
+enum class IconTone;
+
 /// 代理狀態的圖示：等你是鈴鐺，做完是打勾，工作中是時鐘 / An agent's icon: a bell when it needs you, a tick when it is done, a clock while
 /// it works.
 QIcon agentIcon(AgentSession::Phase phase);
+IconTone agentTone(AgentSession::Phase phase);
 /// 「Claude Code 在等你」這樣的一句話 / A sentence such as "Claude Code needs you".
 QString agentText(const AgentSession& agent);
 /// 「3 分鐘前」；超過一天顯示日期 / "3 min ago", or the date after a day.

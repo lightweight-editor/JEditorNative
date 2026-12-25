@@ -7,6 +7,7 @@
 // client with --stdio, see McpRelay.
 #include "app/McpRelay.h"
 #include "core/AgentSessions.h"
+#include "core/AgentUsage.h"
 #include "core/HttpMessage.h"
 #include "core/LaunchRequest.h"
 #include "core/McpProtocol.h"
@@ -370,6 +371,22 @@ int runAgentEvent(const QString& agent) {
     return 0;
 }
 
+/// Claude Code 的狀態列：記下訂閱額度。後面還有別的指令時，把收到的資料原樣交下去
+/// Claude Code's status line: keep the subscription's limits. When another command follows, hand on what came in unchanged.
+int runClaudeLimits(bool passOn) {
+    QFile input;
+    if (!input.open(stdin, QIODevice::ReadOnly)) {
+        return 0;
+    }
+    const QByteArray json = input.readAll();
+    if (passOn) {
+        std::fwrite(json.constData(), 1, static_cast<std::size_t>(json.size()), stdout);
+        std::fflush(stdout);
+    }
+    je::recordClaudeLimits(QDir(je::configDirectory()).filePath(QLatin1StringView(je::kClaudeLimitsFile)), json);
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -384,6 +401,9 @@ int main(int argc, char** argv) {
     }
     if (const qsizetype at = arguments.indexOf(QStringLiteral("--agent-event")); at > 0) {
         return runAgentEvent(arguments.value(at + 1));
+    }
+    if (arguments.contains(QStringLiteral("--claude-limits"))) {
+        return runClaudeLimits(arguments.contains(QStringLiteral("--pass-on")));
     }
     return finish(runEditorSide());
 }

@@ -48,6 +48,7 @@ struct PerfScript;
 struct LaunchRequest;
 class ProjectInstance;
 class AgentMonitor;
+class AgentPanel;
 struct AgentSession;
 struct AgentRequest;
 class RecoveryController;
@@ -498,11 +499,19 @@ private:
     void showAgents();
     /// 做完的看修改，其餘到它的終端機 / The changes of one that is done, otherwise its terminal.
     void showAgent(const AgentSession& agent);
+    /// 把這個代理的終端機帶到前面；不在這個視窗時回傳 false / Bring its terminal forward; false when it is not in this window.
+    bool showAgentTerminal(const QString& name);
     void markAgentsSeen();
     void announceAgent(const AgentSession& agent);
     /// 視窗關閉時，它的終端機與裡面的代理也結束 / The window's terminals end with it, and so do the agents in them.
     void forgetOwnAgents();
     void addAgentHookActions(QMenu* menu);
+    /// 代理工具視窗：操控代理與看用量 / The Agents tool window, to control agents and see what they used.
+    void showAgentPanel();
+    void connectAgentPanel(AgentPanel* panel);
+    void startAgentHere();
+    /// 把 Claude Code 的狀態列設定複製起來，額度才會送到編輯器 / Copy the status line for Claude Code that sends its limits to the editor.
+    void copyClaudeStatusLine();
     /// 先跑準備指令，再啟動代理 / Runs the setup, then starts the agent.
     void startAgent(const AgentRequest& request);
     void runAgentSetup(const AgentRequest& request, qsizetype step);

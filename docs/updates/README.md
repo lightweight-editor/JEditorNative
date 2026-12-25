@@ -88,3 +88,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261225-23 | 2026-12-25 | 和 PyCharm、VS Code 比較 | #done #docs #performance |
 | U-20261225-24 | 2026-12-25 | 對外說明改成審查工作台：指南頁、導覽影片、截圖與簡介 | #done #docs #i18n |
 | U-20261225-25 | 2026-12-25 | 修正 Linux 與 macOS 的當機、漏記的修改與不會結束的輔助程式 | #done #bug #review #mcp #terminal |
+| U-20261225-26 | 2026-12-25 | 代理工具視窗：操控代理、token、花費與額度 | #done #ai #terminal #performance |

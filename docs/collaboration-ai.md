@@ -170,6 +170,37 @@ else, let the agent report its state:
 The hooks only write a small file in the editor's settings folder on this computer. It holds the agent's name, its folder, its state
 and what it is waiting for, and never your prompts or the agent's answers.
 
+### Control agents and see what they use
+
+Click the **robot icon** on the right, or choose **Tools › Agents**. A dot on the icon says that an agent needs you, is working or is
+done.
+
+The upper half lists the agents of every project, this one first:
+
+| To | Do this |
+| --- | --- |
+| Start an agent in this project | **+**, then choose the agent and what it should do |
+| Start one on a branch of its own | **Worktrees…** ([more](git.md#start-an-agent-in-a-worktree)) |
+| Tell an agent something | Type below the list and press `Enter`. It is sent at once |
+| Stop what it is doing | **Interrupt**, the same as `Esc` in its terminal |
+| Answer it, or read along | **Go to Its Terminal**, or double-click the agent |
+| Look at its changes | **Review Changes** |
+
+Only agents in this window's terminals can be controlled; of the others you see the state. While an agent waits for your approval, answer
+it in its terminal: text from here could pass for the answer.
+
+The lower half shows the tokens and the estimated cost of **Claude Code** and **Codex**, today or for a longer time, by model, project or
+day. Hold the pointer over a line to see input, output and cache. The numbers come from the logs that both keep on this computer, so they
+include what you did outside the editor. The first look at a long time can take a minute, and the numbers grow while it reads.
+
+- **The cost is an estimate** at the public API prices of the date shown there. With a subscription you do not pay this amount. A model
+  whose price the editor does not know counts its tokens only, and the cost then ends in `+`.
+- **How much of your plan is used** shows by itself for Codex. For Claude Code, click **Show Claude Code's limits…** and add the copied
+  setting to its `settings.json`. A status line of your own keeps working. The bar turns yellow from 80 %.
+
+Nothing is sent anywhere, and the editor does not use your login. It keeps the numbers, model names, days and folders in its settings folder,
+never your prompts or the answers.
+
 ### Hand work to an agent
 
 **Send to Agent** puts text in the input of an agent that runs in this window's terminals. You can add to it, and nothing is sent until you

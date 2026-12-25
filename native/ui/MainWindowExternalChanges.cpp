@@ -2,6 +2,7 @@
 // How MainWindow reacts to changes made elsewhere: when a terminal, git or an AI agent changes files, the language
 // servers and the file list have to follow.
 #include "ui/AgentMonitor.h"
+#include "ui/AgentPanel.h"
 #include "ui/MainWindow.h"
 
 #include "core/Checkpoints.h"
@@ -42,6 +43,9 @@ void MainWindow::createExternalChanges() {
         watcher->setRoot(projectRoot_);
         instance_->claim(projectRoot_);
         agents_->setProject(projectRoot_);
+        if (auto* panel = findChild<AgentPanel*>()) {
+            panel->setProject(projectRoot_);
+        }
         updateMcpStatus();
         if (checkpoints_->project() != projectRoot_) {
             if (mcp_ != nullptr) {

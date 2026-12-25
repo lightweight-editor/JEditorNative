@@ -44,6 +44,9 @@ public:
     /// Paste text without submitting it. When the program has no paste mode, nothing happens and it returns false, since line
     /// breaks would run as commands.
     bool offerText(const QString& text);
+    /// 貼上文字並送出，用在編輯器自己的輸入框；不能貼上時回傳 false
+    /// Paste text and submit it, for the editor's own input line. Returns false when it cannot paste.
+    bool submitText(const QString& text);
     QString title() const;
     /// 這個終端機的代號；裡面的程式從環境變數讀得到 / This terminal's name, which programs inside find in their environment.
     QString name() const { return name_; }

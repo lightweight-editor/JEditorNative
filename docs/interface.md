@@ -49,7 +49,8 @@ A tool window is a panel such as the project tree, the terminal or the test resu
 | Debug | `Alt+5` | Terminal | `Alt+F12` |
 | Problems | `Alt+6` | Tests | `Alt+Shift+8` |
 
-The others are in **View › Tool Windows** and in the **Tools** menu.
+The others are in **View › Tool Windows** and in the **Tools** menu. The robot icon on the right opens
+[Agents](collaboration-ai.md#control-agents-and-see-what-they-use).
 
 | To | Press |
 | --- | --- |
