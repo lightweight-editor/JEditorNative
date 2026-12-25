@@ -45,7 +45,7 @@ bool isWorking(const ListedAgent& agent) {
 
 AgentPanel::AgentPanel(AgentMonitor* monitor, Terminals terminals, const QString& configFolder, QWidget* parent)
     : QWidget(parent), monitor_(monitor), terminals_(std::move(terminals)),
-      scanner_(std::make_shared<AgentScanner>(UsageFolders::of(QProcessEnvironment::systemEnvironment(), QDir::homePath()))), timer_(new QTimer(this)),
+      scanner_(std::make_shared<AgentScanner>(UsageFolders::ofThisComputer())), timer_(new QTimer(this)),
       total_(new QLabel(this)), list_(new QListWidget(this)),
       empty_(new QLabel(tr("No agent is running on this computer. Start one here, or run it in any terminal."), this)), message_(new QLineEdit(this)),
       send_(new QToolButton(this)), usage_(new AgentUsageView(configFolder, this)) {
@@ -244,16 +244,18 @@ void AgentPanel::showRow(int row, const ListedAgent& agent) {
     const QString folder = QFileInfo(session.folder).fileName();
     QStringList parts{tr("%1, %2").arg(folder.isEmpty() ? tr("unknown") : folder, timeAgo(session.since))};
     QStringList tip{QDir::toNativeSeparators(session.folder)};
-    if (used.tokens() > 0) {
+    if (!used.isEmpty()) {
         parts.append(costText(used));
     }
     if (const QString about = session.message.isEmpty() ? agent.title : session.message; !about.isEmpty()) {
         parts.append(about);
         tip.append(about);
     }
-    if (used.tokens() > 0) {
+    if (!used.isEmpty()) {
         tip.append(tr("This conversation so far: %1 tokens, about %2").arg(shortCount(used.tokens()), costText(used)));
         tip.append(usageDetails(used));
+    } else if (!recordsItsUse(session.agent)) {
+        tip.append(tr("%1 keeps no record on this computer of what it uses.").arg(session.agent));
     }
     QListWidgetItem* item = list_->item(row);
     item->setIcon(agent.knowsPhase ? agentIcon(session.phase) : icon(IconId::Agent, IconTone::Accent));
@@ -273,9 +275,9 @@ void AgentPanel::showTotal() {
         }
     }
     total_->setVisible(!agents_.isEmpty());
-    total_->setText(all.tokens() == 0 ? tr("Agents: %1").arg(agents_.size())
+    total_->setText(all.isEmpty() ? tr("Agents: %1").arg(agents_.size())
                                       : tr("Agents: %1, together %2 tokens, about %3").arg(agents_.size()).arg(shortCount(all.tokens()), costText(all)));
-    total_->setToolTip(all.tokens() == 0 ? QString() : tr("Their whole conversations, also from earlier days.") + u'\n' + usageDetails(all));
+    total_->setToolTip(all.isEmpty() ? QString() : tr("Their whole conversations, also from earlier days.") + u'\n' + usageDetails(all));
 }
 
 void AgentPanel::updateButtons() {

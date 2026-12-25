@@ -275,7 +275,7 @@ private slots:
         Window w;
         auto* list = w.find<QTreeWidget>("usageList");
         auto* total = w.find<QLabel>("usageTotal");
-        QTRY_COMPARE(total->text(), QString("No use of Claude Code or Codex was found."));
+        QTRY_COMPARE(total->text(), QString("No use of an agent was found on this computer."));
         QTemporaryDir other;
         const QString second = QFileInfo(log).path() + "/s2.jsonl";
         write(log, claudeReply("a", w.root, "claude-opus-5-6", 1'000'000));
@@ -289,7 +289,9 @@ private slots:
         w.find<QComboBox>("usageScope")->setCurrentIndex(1);
         QCOMPARE(total->text(), QString("1.0 M tokens, about $20.00"));
         auto* group = w.find<QComboBox>("usageGroup");
-        group->setCurrentIndex(1);
+        group->setCurrentText("By agent");
+        QCOMPARE(list->topLevelItem(0)->text(0), QString("Claude Code"));
+        group->setCurrentText("By project");
         QCOMPARE(list->topLevelItem(0)->text(0), QFileInfo(w.root).fileName());
         // 沒有價格的模型不猜 / A model without a price is not guessed.
         w.find<QComboBox>("usageScope")->setCurrentIndex(1);

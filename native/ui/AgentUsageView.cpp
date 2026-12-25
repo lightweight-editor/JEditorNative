@@ -46,7 +46,8 @@ QThreadPool* usagePool() {
 
 QString lineName(const UsageLine& line, UsageGroup group) {
     if (line.name.isEmpty()) {
-        return AgentUsageView::tr("unknown");
+        // 沒有寫模型的，至少知道是哪個代理 / Without a model, at least the agent is known.
+        return line.agent.isEmpty() ? AgentUsageView::tr("unknown") : line.agent;
     }
     if (group == UsageGroup::Day) {
         return QLocale().toString(QDate::fromString(line.name, Qt::ISODate), QLocale::ShortFormat);
@@ -109,7 +110,7 @@ QString usageDetails(const UsageTotal& total) {
 }
 
 AgentUsageView::AgentUsageView(QString configFolder, QWidget* parent)
-    : QWidget(parent), configFolder_(std::move(configFolder)), folders_(UsageFolders::of(QProcessEnvironment::systemEnvironment(), QDir::homePath())),
+    : QWidget(parent), configFolder_(std::move(configFolder)), folders_(UsageFolders::ofThisComputer()),
       timer_(new QTimer(this)), range_(new QComboBox(this)), scope_(new QComboBox(this)), group_(new QComboBox(this)), total_(new QLabel(this)),
       progress_(new QLabel(this)), list_(new QTreeWidget(this)), limits_(new QWidget(this)), limitRows_(new QVBoxLayout(limits_)), claudeLimits_(new QToolButton(this)) {
     setObjectName(QStringLiteral("agentUsage"));
@@ -157,6 +158,7 @@ QLayout* AgentUsageView::createFilters() {
     scope_->addItems({tr("All projects"), tr("This project")});
     group_->setObjectName(QStringLiteral("usageGroup"));
     group_->addItem(tr("By model"), static_cast<int>(UsageGroup::Model));
+    group_->addItem(tr("By agent"), static_cast<int>(UsageGroup::Agent));
     group_->addItem(tr("By project"), static_cast<int>(UsageGroup::Project));
     group_->addItem(tr("By day"), static_cast<int>(UsageGroup::Day));
     auto* again = new QToolButton(this);
@@ -304,7 +306,7 @@ void AgentUsageView::showUsage() {
     UsageTotal all;
     list_->clear();
     for (const UsageLine& line : summarizeUsage(report_.rows, {from(), here ? project_ : QString()}, group)) {
-        auto* item = new QTreeWidgetItem(list_, {lineName(line, group), shortCount(line.total.tokens()), costText(line.total)});
+        auto* item = new QTreeWidgetItem(list_, {lineName(line, group), line.total.tokens() == 0 ? QStringLiteral("–") : shortCount(line.total.tokens()), costText(line.total)});
         item->setTextAlignment(Tokens, Qt::AlignRight | Qt::AlignVCenter);
         item->setTextAlignment(Cost, Qt::AlignRight | Qt::AlignVCenter);
         const QString title = line.agent.isEmpty() ? QDir::toNativeSeparators(line.name) : line.agent + QStringLiteral(" · ") + line.name;
@@ -313,8 +315,8 @@ void AgentUsageView::showUsage() {
         }
         all += line.total;
     }
-    total_->setText(all.tokens() == 0 ? tr("No use of Claude Code or Codex was found.") : tr("%1 tokens, about %2").arg(shortCount(all.tokens()), costText(all)));
-    total_->setToolTip(all.tokens() == 0 ? QString() : usageDetails(all));
+    total_->setText(all.isEmpty() ? tr("No use of an agent was found on this computer.") : tr("%1 tokens, about %2").arg(shortCount(all.tokens()), costText(all)));
+    total_->setToolTip(all.isEmpty() ? QString() : usageDetails(all));
 }
 
 void AgentUsageView::showLimits() {

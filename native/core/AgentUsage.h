@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/AgentLogs.h"
+
 #include <QByteArrayView>
 #include <QDate>
 #include <QDateTime>
@@ -7,19 +9,15 @@
 #include <QJsonObject>
 #include <QList>
 #include <QMap>
-#include <QProcessEnvironment>
 #include <QSet>
 #include <QString>
-#include <QStringList>
 
 #include <atomic>
 #include <functional>
+#include <tuple>
 #include <utility>
 
 namespace je {
-
-inline constexpr char kClaudeCode[] = "Claude Code";
-inline constexpr char kCodex[] = "Codex";
 
 /// 加總後的用量 / Usage added up.
 struct UsageTotal {
@@ -33,6 +31,8 @@ struct UsageTotal {
     qint64 unpriced = 0;
 
     qint64 tokens() const { return input + cacheWrite + cacheRead + output; }
+    /// 有的代理只記花費 / Some agents record only the cost.
+    bool isEmpty() const { return tokens() == 0 && cost <= 0; }
     UsageTotal& operator+=(const UsageTotal& other);
     UsageTotal& operator-=(const UsageTotal& other);
 };
@@ -58,27 +58,6 @@ struct AgentLimit {
     QDateTime seen;
 };
 
-/// 代理自己留在這台電腦上的一個紀錄檔 / One log that an agent keeps on this computer.
-struct UsageSource {
-    QString agent;
-    /// 搬動後仍然認得出來 / Still recognized after it was moved.
-    QString key;
-    QString path;
-    qint64 size = 0;
-    qint64 modified = 0;
-};
-
-/// 紀錄檔在哪裡 / Where the logs are.
-struct UsageFolders {
-    QString claude;
-    QStringList codex;
-
-    /// 照代理自己的規則：CLAUDE_CONFIG_DIR 與 CODEX_HOME，沒有設定就在家目錄
-    /// By the agents' own rules: CLAUDE_CONFIG_DIR and CODEX_HOME, or the home folder without them.
-    static UsageFolders of(const QProcessEnvironment& environment, const QString& home);
-};
-QList<UsageSource> findUsageSources(const UsageFolders& folders);
-
 /// 一個紀錄檔讀到哪裡、加總到多少。只留數字、模型名稱、日期與資料夾，不留對話內容。
 /// How far a log was read and what it adds up to. It keeps numbers, model names, days and the folder, never the conversation.
 class UsageLog {
@@ -86,7 +65,8 @@ public:
     explicit UsageLog(QString agent = {}) : agent_(std::move(agent)) {}
 
     /// 從上次停下的地方接著讀；檔案變短表示重寫過，從頭讀 / Goes on where it stopped. A file that shrank was rewritten and is read again.
-    void read(const UsageSource& source, const std::atomic_bool& cancelled, const std::function<void(qint64)>& progress);
+    /// @return 讀不到時是 false，舊的數字留著 / False when it cannot be read, in which case the old numbers stay.
+    bool read(const UsageSource& source, const std::atomic_bool& cancelled, const std::function<void(qint64)>& progress);
     bool isUpToDate(const UsageSource& source) const { return size_ == source.size && modified_ == source.modified; }
 
     void addLine(QByteArrayView line);
@@ -97,28 +77,37 @@ public:
     static UsageLog load(const QJsonObject& json);
 
 private:
-    using RowKey = std::pair<qint64, QString>;
+    /// 日期、模型、資料夾、對話。後兩個只有一個檔案裝了很多段對話時才填 / The day, model, folder and conversation. The last two are filled in
+    /// only where one file holds many conversations.
+    using RowKey = std::tuple<qint64, QString, QString, QString>;
     struct Counted {
         QString id;
         RowKey row;
         UsageTotal total;
     };
 
+    bool readWhole(const UsageSource& source);
+    /// 同一個 id 再出現時取代先前的 / A use with the same id replaces the earlier one.
+    void put(const QString& id, const RowKey& key, const UsageTotal& total);
+    void add(const LoggedUse& use);
+    UsageTotal countedFor(const QString& conversation) const;
+
     void addClaude(QByteArrayView line);
     void addCodex(QByteArrayView line);
     void addCodexCount(const QJsonObject& payload, const QDateTime& time);
 
     QString agent_;
-    QString folder_;
-    QString model_;
+    LogContext context_;
     QString conversation_;
     qint64 size_ = -1;
     qint64 modified_ = 0;
     qint64 offset_ = 0;
+    /// 整個重看的，上次是哪一天看的 / The day it was last looked at, for those that are read whole.
+    qint64 readDay_ = 0;
     /// Codex 到目前為止的總數；同一個總數可能再寫一次 / Codex's running total, which it may write again unchanged.
     qint64 lastTotal_ = 0;
-    /// Claude Code 一則回覆寫成好幾行，每行都帶著整則的用量
-    /// Claude Code writes one reply as several lines, each with the usage of the whole reply.
+    /// 一則回覆可能寫成好幾行，每行都帶著整則的用量
+    /// One reply may be written as several lines, each with the usage of the whole reply.
     QList<Counted> recent_;
     QMap<RowKey, UsageTotal> rows_;
     QList<AgentLimit> limits_;
@@ -152,7 +141,7 @@ private:
     QHash<QString, UsageLog> logs_;
 };
 
-enum class UsageGroup { Model, Project, Day };
+enum class UsageGroup { Model, Project, Day, Agent };
 struct UsageFilter {
     /// 無效的日期表示不限 / An invalid day means no limit.
     QDate from;
@@ -161,7 +150,7 @@ struct UsageFilter {
 };
 struct UsageLine {
     QString agent;
-    /// 模型、資料夾，或 ISO 日期 / The model, the folder or the ISO day.
+    /// 模型、資料夾、ISO 日期或代理 / The model, the folder, the ISO day or the agent.
     QString name;
     UsageTotal total;
 };

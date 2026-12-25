@@ -72,7 +72,20 @@ private slots:
         QTest::newRow("npm elsewhere") << "node" << "node --no-warnings /usr/local/bin/gemini" << "Gemini CLI";
         QTest::newRow("renamed main thread") << "MainThread" << "node /usr/lib/node_modules/@github/copilot/index.js" << "Copilot CLI";
         QTest::newRow("Python") << "python3" << "/usr/bin/python3 /home/me/.local/bin/aider --yes" << "Aider";
+        QTest::newRow("Antigravity") << "agy.exe" << R"("C:\Users\me\AppData\Local\agy\bin\agy.exe" --continue)" << "Antigravity CLI";
+        QTest::newRow("Kimi") << "node" << "node /usr/lib/node_modules/@moonshot-ai/kimi-code/dist/index.js" << "Kimi CLI";
+        QTest::newRow("Pi") << "node" << "node /usr/local/bin/pi" << "Pi";
+        QTest::newRow("Goose") << "goose" << "goose session" << "Goose";
+        QTest::newRow("Amp") << "node.exe" << R"(node "C:\npm\node_modules\@sourcegraph\amp\dist\main.js")" << "Amp";
+        QTest::newRow("prompt with a common word") << "crush" << "crush run explain the server" << "Crush";
+        // 名稱是常見的字，腳本不算 / The name is a common word, so a script does not count.
+        QTest::newRow("script called pi") << "python3" << "python3 pi.py" << "";
+        QTest::newRow("script of an agent") << "python3" << "python3 /home/me/.gemini/antigravity-cli/brain/x/check.py" << "";
         // 給別的程式用的，與桌面程式 / Those that serve another program, and desktop programs.
+        QTest::newRow("background server") << "agy.exe" << "agy.exe server --port 0" << "";
+        QTest::newRow("OpenCode server") << "opencode" << "opencode --print-logs serve" << "";
+        QTest::newRow("editor's agent") << "node" << "node /usr/local/bin/gemini --experimental-acp" << "";
+        QTest::newRow("desktop program") << "Goose.exe" << R"("C:\Users\me\AppData\Local\Goose\Goose.exe" --type=renderer)" << "";
         QTest::newRow("app server") << "codex.exe" << R"("C:\tools\codex.exe" app-server --listen stdio)" << "";
         QTest::newRow("Store app") << "Copilot.exe" << R"("C:\Program Files\WindowsApps\Microsoft.Copilot_1\Copilot.exe")" << "";
         QTest::newRow("Python on a Mac") << "Python" << "/opt/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python /opt/bin/aider" << "Aider";
@@ -166,6 +179,50 @@ private slots:
         QVERIFY(find().agent.isEmpty());
     }
 
+    /// 其他代理也對得上自己的紀錄 / Other agents are matched with their records as well.
+    void otherAgentsAreMatchedWithTheirLogs() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        Home home;
+        const QString shop = home.path + "/shop";
+        QProcess program;
+        for (const char* name : {"qwen.py", "kimi.py"}) {
+            write(shop + u'/' + name, "import sys\nprint('ready', flush=True)\nsys.stdin.read()\n");
+        }
+        program.setWorkingDirectory(shop);
+        program.start(python, {shop + "/qwen.py"});
+        QProcess second;
+        second.setWorkingDirectory(shop);
+        second.start(python, {shop + "/kimi.py"});
+        QVERIFY(program.waitForReadyRead(kProcessMs) && second.waitForReadyRead(kProcessMs));
+        const auto record = [&shop](const char* type) { return line({{"uuid", type}, {"timestamp", now()}, {"type", type}, {"cwd", shop}}); };
+        write(home.path + "/.qwen/projects/x/chats/q-1.jsonl", record("user"));
+        write(home.path + "/.kimi-code/workspaces.json", line({{"workspaces", QJsonObject{{"w1", QJsonObject{{"root", shop}}}}}}));
+        write(home.path + "/.kimi-code/sessions/w1/k-1/agents/main/wire.jsonl", "{}\n");
+        je::AgentScanner scanner(home.folders);
+        const auto find = [&](const QString& agent) {
+            for (const je::RunningAgent& each : scanner.scan().agents) {
+                if (each.agent == agent && QFileInfo(each.folder).canonicalFilePath() == shop) {
+                    return each;
+                }
+            }
+            return je::RunningAgent();
+        };
+        QCOMPARE(find("Qwen Code").conversation, QString("q-1"));
+        QVERIFY(find("Qwen Code").phase == Phase::Working);
+        write(home.path + "/.qwen/projects/x/chats/q-1.jsonl", record("assistant"), QIODevice::Append);
+        QVERIFY(find("Qwen Code").phase == Phase::Done);
+        // Kimi 不留下狀態，但知道是哪一段對話，所以仍有花費 / Kimi leaves no state, but its conversation is known, and with it the cost.
+        QCOMPARE(find("Kimi CLI").conversation, QString("k-1"));
+        QVERIFY(!find("Kimi CLI").phase);
+        for (QProcess* each : {&program, &second}) {
+            each->closeWriteChannel();
+            QVERIFY(each->waitForFinished(kProcessMs));
+        }
+    }
+
     void oneRowForEachAgent() {
         const QDateTime then = QDateTime::currentDateTimeUtc().addSecs(-100);
         const je::AgentSession hooked{"s1", "Claude Code", "C:/work/shop", "", Phase::Waiting, "Bash", then};
@@ -192,6 +249,16 @@ private slots:
         QCOMPARE(rows.first().session.terminal, QString("7-1"));
         QVERIFY(!rows.first().knowsPhase);
         QVERIFY(rows.first().session.reportsItself());
+        // 紀錄只知道 Codex 還沒做完，終端機知道它在等你；Claude Code 自己的登記分得出來
+        // The log only knows that Codex is not done, while the terminal knows that it waits. What Claude Code registers tells them apart.
+        je::AgentSession asking = guessed;
+        asking.phase = Phase::Waiting;
+        je::RunningAgent codexRun = claude("c1", Phase::Working, then.addSecs(5), {50});
+        codexRun.agent = "Codex";
+        QVERIFY(je::listAgents({asking}, {{codexRun}, false}, {{50, "7-1"}}, {}).first().session.phase == Phase::Waiting);
+        codexRun.phase = Phase::Done;
+        QVERIFY(je::listAgents({asking}, {{codexRun}, false}, {{50, "7-1"}}, {}).first().session.phase == Phase::Done);
+        QVERIFY(je::listAgents({asking}, {{claude("s4", Phase::Working, then.addSecs(5), {50})}, false}, {{50, "7-1"}}, {}).first().session.phase == Phase::Working);
         // 直接在終端機裡啟動的 / One that was started directly in the terminal.
         QCOMPARE(je::listAgents({}, scan, {{10, "7-1"}}, {}).first().session.terminal, QString("7-1"));
     }

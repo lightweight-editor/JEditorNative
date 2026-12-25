@@ -4,7 +4,6 @@
 #include "core/LaunchRequest.h"
 
 #include <QDir>
-#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -14,6 +13,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
+#include <QTimeZone>
 
 #include <algorithm>
 #include <array>
@@ -44,8 +44,9 @@ qint64 count(const QJsonObject& usage, const char* name) {
     return std::max<qint64>(usage.value(QLatin1StringView(name)).toInteger(), 0);
 }
 
-UsageTotal totalOf(const QString& model, const RequestTokens& tokens) {
-    const std::optional<double> cost = costOf(model, tokens);
+/// 代理自己記下的花費優先，沒有才照定價估 / What the agent recorded itself comes first, and the list price is used without it.
+UsageTotal totalOf(const QString& model, const RequestTokens& tokens, const std::optional<double>& recorded = {}) {
+    const std::optional<double> cost = recorded ? recorded : costOf(model, tokens);
     return {tokens.input, tokens.cacheWrite + tokens.longCacheWrite, tokens.cacheRead, tokens.output, cost.value_or(0), cost ? 0 : tokens.total()};
 }
 
@@ -124,13 +125,6 @@ void keepNewest(QList<AgentLimit>& limits, const AgentLimit& limit) {
     }
 }
 
-/// Claude Code 的紀錄是 專案/對話.jsonl，子代理的在 專案/對話/ 底下
-/// Claude Code's logs are project/conversation.jsonl, with those of sub-agents below project/conversation/.
-QString claudeConversation(const QString& key) {
-    const QString name = key.section(u'/', 1, 1);
-    return name.endsWith(u".jsonl") ? name.chopped(6) : name;
-}
-
 /// 這些對話從什麼時候開始寫紀錄；Codex 的子代理各有自己的檔案，都在這之後 / When these conversations began. Codex's sub-agents have files of
 /// their own, all written after that.
 qint64 codexStart(const QList<UsageSource>& sources, const QSet<QString>& conversations, qint64 from) {
@@ -145,20 +139,6 @@ qint64 codexStart(const QList<UsageSource>& sources, const QSet<QString>& conver
         }
     }
     return from;
-}
-
-void addSources(QList<UsageSource>& sources, const char* agent, const QString& folder, bool keyIsFileName) {
-    // 空的路徑會變成目前的資料夾 / An empty path would mean the current folder.
-    if (folder.isEmpty()) {
-        return;
-    }
-    const QDir root(folder);
-    QDirIterator files(folder, {QStringLiteral("*.jsonl")}, QDir::Files, QDirIterator::Subdirectories);
-    while (files.hasNext()) {
-        const QFileInfo file = files.nextFileInfo();
-        sources.append({QLatin1StringView(agent), keyIsFileName ? file.fileName() : root.relativeFilePath(file.filePath()), file.filePath(), file.size(),
-                        file.lastModified(QTimeZone::UTC).toMSecsSinceEpoch()});
-    }
 }
 
 QString logKey(const UsageSource& source) {
@@ -181,33 +161,20 @@ UsageTotal& UsageTotal::operator-=(const UsageTotal& other) {
     return *this += UsageTotal{-other.input, -other.cacheWrite, -other.cacheRead, -other.output, -other.cost, -other.unpriced};
 }
 
-UsageFolders UsageFolders::of(const QProcessEnvironment& environment, const QString& home) {
-    const QString claude = environment.value(QStringLiteral("CLAUDE_CONFIG_DIR"), QDir(home).filePath(QStringLiteral(".claude")));
-    const QString codex = environment.value(QStringLiteral("CODEX_HOME"), QDir(home).filePath(QStringLiteral(".codex")));
-    return {QDir(claude).filePath(QStringLiteral("projects")), {QDir(codex).filePath(QStringLiteral("sessions")), QDir(codex).filePath(QStringLiteral("archived_sessions"))}};
-}
-
-QList<UsageSource> findUsageSources(const UsageFolders& folders) {
-    QList<UsageSource> sources;
-    addSources(sources, kClaudeCode, folders.claude, false);
-    // 封存時整個檔案搬到另一個資料夾，檔名不變 / Archiving moves the file to another folder under the same name.
-    for (const QString& folder : folders.codex) {
-        addSources(sources, kCodex, folder, true);
-    }
-    return sources;
-}
-
-void UsageLog::read(const UsageSource& source, const std::atomic_bool& cancelled, const std::function<void(qint64)>& progress) {
+bool UsageLog::read(const UsageSource& source, const std::atomic_bool& cancelled, const std::function<void(qint64)>& progress) {
     if (source.size < offset_) {
         *this = UsageLog(agent_);
     }
-    if (agent_ == QLatin1StringView(kClaudeCode)) {
-        conversation_ = claudeConversation(source.key);
+    conversation_ = source.conversation.isEmpty() ? conversation_ : source.conversation;
+    context_.folder = context_.folder.isEmpty() ? source.folder : context_.folder;
+    if (source.isReadWhole()) {
+        progress(source.size);
+        return readWhole(source);
     }
     // 代理可能正在寫，也可能剛好刪掉它 / The agent may be writing to it, or may have just deleted it.
     QFile file(source.path);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Unbuffered) || !file.seek(offset_)) {
-        return;
+        return false;
     }
     progress(offset_);
     offset_ = forEachLine(file, offset_, cancelled, progress, [this](QByteArrayView line) { addLine(line); });
@@ -215,10 +182,81 @@ void UsageLog::read(const UsageSource& source, const std::atomic_bool& cancelled
         size_ = source.size;
         modified_ = source.modified;
     }
+    return true;
+}
+
+bool UsageLog::readWhole(const UsageSource& source) {
+    // 昨天以前的不會再變，刪掉的對話也就留著數字 / What is older than yesterday no longer changes, so deleted conversations keep their numbers.
+    const qint64 fromDay = readDay_ == 0 ? 0 : readDay_ - 1;
+    const QDate today = QDate::currentDate();
+    QList<LoggedUse> uses;
+    if (!usedInWhole(source, fromDay == 0 ? QDateTime() : QDate::fromJulianDay(fromDay).startOfDay(), uses)) {
+        return false;
+    }
+    // 累計的總數要和已經算過的比，所以不能先清掉 / Running totals are compared with what was counted already, which must stay for that.
+    if (std::none_of(uses.cbegin(), uses.cend(), [](const LoggedUse& use) { return use.isRunningTotal; })) {
+        rows_.removeIf([fromDay](const std::pair<const RowKey&, UsageTotal&>& row) { return std::get<0>(row.first) >= fromDay; });
+    }
+    for (const LoggedUse& use : std::as_const(uses)) {
+        add(use);
+    }
+    readDay_ = today.toJulianDay();
+    size_ = source.size;
+    modified_ = source.modified;
+    return true;
+}
+
+UsageTotal UsageLog::countedFor(const QString& conversation) const {
+    UsageTotal total;
+    for (auto it = rows_.cbegin(); it != rows_.cend(); ++it) {
+        if (std::get<3>(it.key()) == conversation) {
+            total += it.value();
+        }
+    }
+    return total;
+}
+
+void UsageLog::add(const LoggedUse& use) {
+    RequestTokens tokens = use.tokens;
+    std::optional<double> cost = use.cost;
+    if (use.isRunningTotal) {
+        const UsageTotal before = countedFor(use.conversation);
+        tokens.input = std::max<qint64>(tokens.input - before.input, 0);
+        tokens.cacheWrite = std::max<qint64>(tokens.cacheWrite - before.cacheWrite, 0);
+        tokens.cacheRead = std::max<qint64>(tokens.cacheRead - before.cacheRead, 0);
+        tokens.output = std::max<qint64>(tokens.output - before.output, 0);
+        cost = cost ? std::optional(std::max(*cost - before.cost, 0.0)) : cost;
+        if (tokens.total() == 0 && cost.value_or(0) <= 0) {
+            return;
+        }
+    }
+    put(use.id, {use.time.toLocalTime().date().toJulianDay(), use.model, use.folder, use.conversation}, totalOf(use.model, tokens, cost));
+}
+
+void UsageLog::put(const QString& id, const RowKey& key, const UsageTotal& total) {
+    if (!id.isEmpty()) {
+        const auto before = std::find_if(recent_.cbegin(), recent_.cend(), [&id](const Counted& each) { return each.id == id; });
+        if (before != recent_.cend()) {
+            rows_[before->row] -= before->total;
+            recent_.erase(before);
+        }
+        recent_.append({id, key, total});
+        if (recent_.size() > kRecentMessages) {
+            recent_.removeFirst();
+        }
+    }
+    rows_[key] += total;
 }
 
 void UsageLog::addLine(QByteArrayView line) {
-    agent_ == QLatin1StringView(kCodex) ? addCodex(line) : addClaude(line);
+    const LogFormat format = logFormat(agent_);
+    if (format == LogFormat::Claude) {
+        addClaude(line);
+    } else if (format == LogFormat::Codex) {
+        addCodex(line);
+    } else if (const std::optional<LoggedUse> use = usedInLine(format, line, context_)) {
+        add(*use);
+    }
 }
 
 void UsageLog::addClaude(QByteArrayView line) {
@@ -236,21 +274,11 @@ void UsageLog::addClaude(QByteArrayView line) {
     if (json.value("type").toString() != u"assistant" || !message.contains("usage") || model.isEmpty() || model.startsWith(u'<') || !time.isValid()) {
         return;
     }
-    if (folder_.isEmpty()) {
-        folder_ = QDir::cleanPath(json.value("cwd").toString());
+    if (context_.folder.isEmpty()) {
+        context_.folder = QDir::cleanPath(json.value("cwd").toString());
     }
     const QString id = message.value("id").toString() + u'|' + json.value("requestId").toString();
-    const auto before = std::find_if(recent_.cbegin(), recent_.cend(), [&id](const Counted& each) { return each.id == id; });
-    if (before != recent_.cend()) {
-        rows_[before->row] -= before->total;
-        recent_.erase(before);
-    }
-    const Counted counted{id, {time.toLocalTime().date().toJulianDay(), model}, totalOf(model, claudeTokens(message.value("usage").toObject()))};
-    rows_[counted.row] += counted.total;
-    recent_.append(counted);
-    if (recent_.size() > kRecentMessages) {
-        recent_.removeFirst();
-    }
+    put(id, {time.toLocalTime().date().toJulianDay(), model, {}, {}}, totalOf(model, claudeTokens(message.value("usage").toObject())));
 }
 
 void UsageLog::addCodex(QByteArrayView line) {
@@ -269,10 +297,10 @@ void UsageLog::addCodex(QByteArrayView line) {
     if (conversation_.isEmpty()) {
         conversation_ = payload.value("session_id").toString(payload.value("id").toString());
     }
-    if (folder_.isEmpty() && payload.contains("cwd")) {
-        folder_ = QDir::cleanPath(payload.value("cwd").toString());
+    if (context_.folder.isEmpty() && payload.contains("cwd")) {
+        context_.folder = QDir::cleanPath(payload.value("cwd").toString());
     }
-    model_ = payload.value("model").toString(model_);
+    context_.model = payload.value("model").toString(context_.model);
 }
 
 void UsageLog::addCodexCount(const QJsonObject& payload, const QDateTime& time) {
@@ -304,14 +332,15 @@ void UsageLog::addCodexCount(const QJsonObject& payload, const QDateTime& time) 
     // Codex's input_tokens include the cached ones, and its output_tokens include the reasoning.
     tokens.input = std::max<qint64>(count(usage, "input_tokens") - tokens.cacheRead - tokens.cacheWrite, 0);
     tokens.output = count(usage, "output_tokens");
-    rows_[{time.toLocalTime().date().toJulianDay(), model_}] += totalOf(model_, tokens);
+    put({}, {time.toLocalTime().date().toJulianDay(), context_.model, {}, {}}, totalOf(context_.model, tokens));
 }
 
 QList<UsageRow> UsageLog::rows() const {
     QList<UsageRow> rows;
     for (auto it = rows_.cbegin(); it != rows_.cend(); ++it) {
-        if (it.value().tokens() > 0) {
-            rows.append({QDate::fromJulianDay(it.key().first), agent_, it.key().second, folder_, it.value(), conversation_});
+        const auto& [day, model, folder, conversation] = it.key();
+        if (!it.value().isEmpty()) {
+            rows.append({QDate::fromJulianDay(day), agent_, model, folder.isEmpty() ? context_.folder : folder, it.value(), conversation.isEmpty() ? conversation_ : conversation});
         }
     }
     return rows;
@@ -320,24 +349,34 @@ QList<UsageRow> UsageLog::rows() const {
 QJsonObject UsageLog::save() const {
     QJsonArray rows;
     for (auto it = rows_.cbegin(); it != rows_.cend(); ++it) {
-        rows.append(QJsonArray{it.key().first, it.key().second, toJson(it.value())});
+        const auto& [day, model, folder, conversation] = it.key();
+        QJsonArray row{day, model, toJson(it.value())};
+        if (!folder.isEmpty() || !conversation.isEmpty()) {
+            row.append(folder);
+            row.append(conversation);
+        }
+        rows.append(row);
     }
     QJsonArray recent;
     for (const Counted& each : recent_) {
-        recent.append(QJsonArray{each.id, each.row.first, each.row.second, toJson(each.total)});
+        recent.append(QJsonArray{each.id, std::get<0>(each.row), std::get<1>(each.row), toJson(each.total)});
     }
     QJsonArray limits;
     for (const AgentLimit& limit : limits_) {
         limits.append(toJson(limit));
     }
-    return {{"agent", agent_}, {"folder", folder_}, {"model", model_}, {"conversation", conversation_}, {"size", size_}, {"modified", modified_}, {"offset", offset_},
-            {"total", lastTotal_}, {"recent", recent}, {"rows", rows}, {"limits", limits}};
+    return {{"agent", agent_}, {"folder", context_.folder}, {"model", context_.model}, {"begins", context_.begins.isValid() ? context_.begins.toMSecsSinceEpoch() : 0}, {"conversation", conversation_},
+            {"size", size_}, {"modified", modified_}, {"offset", offset_}, {"day", readDay_}, {"total", lastTotal_}, {"recent", recent}, {"rows", rows}, {"limits", limits}};
 }
 
 UsageLog UsageLog::load(const QJsonObject& json) {
     UsageLog log(json.value("agent").toString());
-    log.folder_ = json.value("folder").toString();
-    log.model_ = json.value("model").toString();
+    log.context_.folder = json.value("folder").toString();
+    log.context_.model = json.value("model").toString();
+    if (const qint64 begins = json.value("begins").toInteger(); begins > 0) {
+        log.context_.begins = QDateTime::fromMSecsSinceEpoch(begins, QTimeZone::UTC);
+    }
+    log.readDay_ = json.value("day").toInteger();
     log.conversation_ = json.value("conversation").toString();
     log.size_ = json.value("size").toInteger(-1);
     log.modified_ = json.value("modified").toInteger();
@@ -345,11 +384,11 @@ UsageLog UsageLog::load(const QJsonObject& json) {
     log.lastTotal_ = json.value("total").toInteger();
     for (const QJsonValue& value : json.value("recent").toArray()) {
         const QJsonArray each = value.toArray();
-        log.recent_.append({each.at(0).toString(), {each.at(1).toInteger(), each.at(2).toString()}, totalFrom(each.at(3).toArray())});
+        log.recent_.append({each.at(0).toString(), {each.at(1).toInteger(), each.at(2).toString(), {}, {}}, totalFrom(each.at(3).toArray())});
     }
     for (const QJsonValue& value : json.value("rows").toArray()) {
         const QJsonArray row = value.toArray();
-        log.rows_.insert({row.at(0).toInteger(), row.at(1).toString()}, totalFrom(row.at(2).toArray()));
+        log.rows_.insert({row.at(0).toInteger(), row.at(1).toString(), row.at(3).toString(), row.at(4).toString()}, totalFrom(row.at(2).toArray()));
     }
     for (const QJsonValue& value : json.value("limits").toArray()) {
         log.limits_.append(limitFrom(value.toObject()));
@@ -392,7 +431,7 @@ bool UsageLedger::update(QList<UsageSource> sources, const QDateTime& since, con
     sources.removeIf([&](const UsageSource& source) {
         const auto known = logs_.constFind(logKey(source));
         const bool isCodex = source.agent == QLatin1StringView(kCodex);
-        const bool isOld = source.modified < (isCodex ? codexFrom : from) && (isCodex || !conversations.contains(claudeConversation(source.key)));
+        const bool isOld = source.modified < (isCodex ? codexFrom : from) && (source.conversation.isEmpty() || !conversations.contains(source.conversation));
         return isOld || (known != logs_.cend() && known->isUpToDate(source));
     });
     std::sort(sources.begin(), sources.end(), [](const UsageSource& a, const UsageSource& b) { return a.modified > b.modified; });
@@ -401,6 +440,7 @@ bool UsageLedger::update(QList<UsageSource> sources, const QDateTime& since, con
         all += source.size;
     }
     qint64 done = 0;
+    bool hasRead = false;
     QElapsedTimer sinceReport;
     sinceReport.start();
     for (const UsageSource& source : std::as_const(sources)) {
@@ -408,7 +448,7 @@ bool UsageLedger::update(QList<UsageSource> sources, const QDateTime& since, con
         if (!logs_.contains(key)) {
             logs_.insert(key, UsageLog(source.agent));
         }
-        logs_[key].read(source, cancelled, [&done](qint64 bytes) { done += bytes; });
+        hasRead = logs_[key].read(source, cancelled, [&done](qint64 bytes) { done += bytes; }) || hasRead;
         if (cancelled) {
             return true;
         }
@@ -419,7 +459,7 @@ bool UsageLedger::update(QList<UsageSource> sources, const QDateTime& since, con
             report(partial);
         }
     }
-    return !sources.isEmpty();
+    return hasRead;
 }
 
 UsageReport UsageLedger::report() const {
@@ -439,7 +479,7 @@ QList<UsageLine> summarizeUsage(const QList<UsageRow>& rows, const UsageFilter& 
         if ((filter.from.isValid() && row.day < filter.from) || (!filter.folder.isEmpty() && !isWithin(row.folder, filter.folder))) {
             continue;
         }
-        const QString name = group == UsageGroup::Model ? row.model : group == UsageGroup::Project ? row.folder : row.day.toString(Qt::ISODate);
+        const QString name = group == UsageGroup::Model ? row.model : group == UsageGroup::Project ? row.folder : group == UsageGroup::Agent ? row.agent : row.day.toString(Qt::ISODate);
         totals[{group == UsageGroup::Model ? row.agent : QString(), name}] += row.total;
     }
     QList<UsageLine> lines;
@@ -447,7 +487,7 @@ QList<UsageLine> summarizeUsage(const QList<UsageRow>& rows, const UsageFilter& 
         lines.append({it.key().first, it.key().second, it.value()});
     }
     std::stable_sort(lines.begin(), lines.end(), [group](const UsageLine& a, const UsageLine& b) {
-        return group == UsageGroup::Day ? a.name > b.name : a.total.tokens() > b.total.tokens();
+        return group == UsageGroup::Day ? a.name > b.name : std::pair(a.total.tokens(), a.total.cost) > std::pair(b.total.tokens(), b.total.cost);
     });
     return lines;
 }

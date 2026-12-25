@@ -30,6 +30,10 @@ add_library(jeditor_core STATIC
     core/ReviewHints.cpp
     core/AgentSessions.cpp
     core/AgentLaunch.cpp
+    # 各家代理的紀錄放在哪裡、怎麼讀 / Where each agent keeps its records and how they are read
+    core/AgentLogs.cpp
+    core/AgentStores.cpp
+    core/SqliteReader.cpp
     core/AgentUsage.cpp
     core/ModelPrices.cpp
     core/RunningAgents.cpp

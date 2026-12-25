@@ -416,6 +416,7 @@ jeditor_add_test(test_notifications jeditor_ui)
 jeditor_add_test(test_agent_usage jeditor_core)
 target_compile_definitions(test_agent_usage PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
 add_dependencies(test_agent_usage JEditorMcp)
+jeditor_add_test(test_agent_logs jeditor_core)
 jeditor_add_test(test_agent_handoff jeditor_core)
 jeditor_add_test(test_agent_launch jeditor_core)
 jeditor_add_test(test_agents jeditor_ui)
@@ -433,6 +434,7 @@ set_property(TEST test_agent_panel APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYT
 get_property(_all_tests DIRECTORY PROPERTY TESTS)
 foreach(_test IN LISTS _all_tests)
     set_property(TEST ${_test} APPEND PROPERTY ENVIRONMENT_MODIFICATION
+        "JEDITOR_AGENT_HOME=set:${CMAKE_CURRENT_BINARY_DIR}/test-config/${_test}/home"
         "CLAUDE_CONFIG_DIR=set:${CMAKE_CURRENT_BINARY_DIR}/test-config/${_test}/claude"
         "CODEX_HOME=set:${CMAKE_CURRENT_BINARY_DIR}/test-config/${_test}/codex")
 endforeach()

@@ -178,8 +178,16 @@ which you prefer. A dot on the icon says that an agent of this project needs you
 The upper half lists every agent that runs on this computer, in the editor or in any other terminal, with this project's first. There is
 nothing to set up. Each line has the project, the state and what the conversation has cost so far, and the line above adds them up.
 
-- **Claude Code and Codex** show their state and cost.
-- **Gemini CLI, Copilot CLI, Cursor CLI, OpenCode, Qwen Code and Aider** are listed as running, without a state or a cost.
+| Agent | State | Cost |
+| --- | --- | --- |
+| Claude Code, Codex, Gemini CLI, Antigravity CLI, Copilot CLI, OpenCode, Kilo CLI, Qwen Code, Pi | Yes | Yes |
+| Kimi CLI, Droid, Goose, Crush | Only that it runs | Yes |
+| Cursor CLI, Amp, Aider, Cline CLI, Kiro CLI, Auggie, Grok Build, Mistral Vibe, Junie | Only that it runs | No |
+
+What an agent shows depends on what it records on this computer. The last group records no usage here that the editor can rely on.
+
+- **Waiting for you** is certain for Claude Code, Antigravity CLI and agents with [status hooks](#see-what-each-agent-is-doing). Others can show
+  as working while they wait, unless they ring the bell or send a notification in one of the editor's terminals.
 - A new agent appears within 15 seconds. Agents in a container, in WSL or on another computer are not found.
 
 | To | Do this |
@@ -194,17 +202,21 @@ nothing to set up. Each line has the project, the state and what the conversatio
 Only agents in this window's terminals can be controlled; the others can be watched and reviewed. While an agent waits for your approval, answer
 it in its terminal: text from here could pass for the answer.
 
-The lower half shows the tokens and the estimated cost of **Claude Code** and **Codex**, today or for a longer time, by model, project or
-day. Hold the pointer over a line to see input, output and cache. The numbers come from the logs that both keep on this computer, so they
-include what you did outside the editor. The first look at a long time can take a minute, and the numbers grow while it reads.
+The lower half shows the tokens and the estimated cost of every agent with **Yes** under **Cost**, today or for a longer time, by model, agent,
+project or day. Hold the pointer over a line to see input, output and cache. The numbers come from the records that the agents keep on this
+computer, so they include what you did outside the editor. The first look at a long time can take a minute, and the numbers grow while it reads.
 
-- **The cost is an estimate** at the public API prices of the date shown there. With a subscription you do not pay this amount. A model
-  whose price the editor does not know counts its tokens only, and the cost then ends in `+`.
-- **How much of your plan is used** shows by itself for Codex. For Claude Code, click **Show Claude Code's limits…** and add the copied
+- **The cost is an estimate** at the public API prices of the date shown there. With a subscription you do not pay this amount. When an agent
+  recorded a cost of its own, that one is used. A model whose price the editor does not know counts its tokens only, and the cost then ends
+  in `+`.
+- **Crush** records a cost but no usable token count, so its tokens show as `–`.
+- **On Linux**, OpenCode, Kilo CLI, Antigravity CLI, Goose and Crush need the system's SQLite library (`libsqlite3.so.0`), which most
+  distributions install already.
+- **How much of your plan is used** is known for Codex and Claude Code only. For Codex it shows by itself. For Claude Code, click **Show Claude Code's limits…** and add the copied
   setting to its `settings.json`. A status line of your own keeps working. The bar turns yellow from 80 %.
 
-Nothing is sent anywhere, and the editor does not use your login. It keeps the numbers, model names, days, folders and the conversations' ids in
-its settings folder, never your prompts or the answers. The name that Claude Code gave a conversation is shown but not kept.
+Nothing is sent anywhere, the editor does not use your login, and it only reads the agents' files. It keeps the numbers, model names, days, folders and the conversations' ids in
+its settings folder, never your prompts or the answers. The name that an agent gave a conversation is shown but not kept.
 
 ### Hand work to an agent
 

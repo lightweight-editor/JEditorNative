@@ -98,6 +98,13 @@ private slots:
         fast.fast = true;
         QVERIFY(near(*je::costOf("claude-opus-5-5", fast), 40));
         QVERIFY(near(*je::costOf("claude-opus-5-5", {.searches = 3}), 0.03));
+        // 其他廠商的，以及轉售商與代理自己的寫法 / Other vendors, and the spellings of resellers and agents.
+        QVERIFY(near(*je::costOf("gemini-3.8-flash", million(&je::RequestTokens::output)), 7.5));
+        QVERIFY(near(*je::costOf("gemini-3.1-pro-preview", {.input = 200'001}), 0.800004));
+        for (const char* name : {"claude-sonnet-4.5", "anthropic/claude-sonnet-4.5", "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "claude-sonnet-4-5@20250929"}) {
+            QVERIFY2(je::costOf(name, million(&je::RequestTokens::output)) == 15.0, name);
+        }
+        QVERIFY(near(*je::costOf("MiniMaxAI/MiniMax-M4", million(&je::RequestTokens::input)), 0.8));
         // 名稱相近的不算 / A similar name is not the same model.
         QVERIFY(!je::costOf("gpt-5.4-micro", fast));
         QVERIFY(!je::costOf("claude-opus-9", fast));
@@ -203,6 +210,7 @@ private slots:
         };
         QCOMPARE(names(je::summarizeUsage(rows, {}, je::UsageGroup::Model)), QString("b=5 a=4"));
         QCOMPARE(names(je::summarizeUsage(rows, {{2026, 12, 2}, {}}, je::UsageGroup::Day)), QString("2026-12-03=3 2026-12-02=5"));
+        QCOMPARE(names(je::summarizeUsage(rows, {}, je::UsageGroup::Agent)), QString("Claude Code=9"));
         QCOMPARE(names(je::summarizeUsage(rows, {{}, "C:/work/shop"}, je::UsageGroup::Project)), QString("C:/work/shop/api=5 C:/work/shop=1"));
     }
 

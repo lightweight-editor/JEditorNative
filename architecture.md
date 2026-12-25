@@ -276,18 +276,28 @@ terminal of an agent of this window with bracketed paste and never presses Enter
 say that it waits for approval, it copies instead, because pasted text could be taken for the answer. The only text that is submitted is the
 line the user types for that agent in `ui/AgentPanel` (`TerminalWidget::submitText`), under the same rule.
 
-**What agents used.** `core/AgentUsage` reads the logs that Claude Code (`CLAUDE_CONFIG_DIR`) and Codex (`CODEX_HOME`) keep, on one
-low-priority thread and only while the Agents window can be seen. `UsageLog` goes on at the byte where it stopped; `UsageLedger` keeps the sums
-in `<config>/agent-usage.json`, so numbers outlive logs that the agents delete. It holds numbers, model names, days and folders, never text.
+**What agents used.** `core/AgentUsage` adds up the records that 13 agents keep on this computer, on one low-priority thread and only while the
+Agents window can be seen. `core/AgentLogs` knows where each agent keeps them (`UsageFolders`, by the agents' own variables) and reads one line;
+`core/AgentStores` reads those that use a database: Antigravity (protobuf in SQLite, one file for each conversation), OpenCode, Kilo, Goose and
+Crush. To add an agent: a row in `kFormats`, a `LogPlace` and a reader, plus a row in `kAgents` for its process.
+`UsageLog` goes on at the byte where it stopped; databases and rewritten files are read again from the day before the last look, and running
+totals add only the difference. `UsageLedger` keeps the sums in `<config>/agent-usage.json`, so numbers outlive logs that the agents delete. It
+holds numbers, model names, days and folders, never text.
+`core/SqliteReader` uses the operating system's SQLite (`winsqlite3`, `libsqlite3`), loaded on first use, so nothing is shipped or linked. It opens
+read-only, and without any lock unless the database is in WAL mode, where readers never hold up the writer: an agent must never fail to write
+because the editor looks. Without the library those agents have no cost.
 Claude Code writes a reply as several lines with the usage of the whole reply, so the last one counts; Codex repeats its running total, which
-counts once. `core/ModelPrices` holds the list prices and their date: an unknown model gets no price instead of a guess. Plan limits come from
+counts once. A cost that the agent recorded comes first; otherwise `core/ModelPrices` has the list prices and their date, where an unknown
+model gets no price instead of a guess. `JEDITOR_AGENT_HOME` replaces the home folder, so tests and measurements never read the user's records. Plan limits come from
 Codex's log and from Claude Code's status line, which runs `JEditorMcp --claude-limits` (`<config>/claude-limits.json`). The editor never
 reads an agent's login and asks no server.
 
 **Finding running agents.** `core/RunningAgents` looks on a worker, every 5 s and only while the Agents window can be seen. Claude Code registers
 each session in `<CLAUDE_CONFIG_DIR>/sessions/<pid>.json` (state, folder, name); its helpers have the same program name, so the process list
 would not do. Others are recognized in the process list by program or, under node and Python, by script. Listing processes costs about 20 ms, so
-it happens every 15 s, and only known ones are checked in between. A Codex process belongs to the log of its folder that was written last.
+it happens every 15 s, and only known ones are checked in between. A process belongs to the conversation of its folder that was written last, and
+not before the process started (`AgentScanner::matchLogsOf`); the end of that record tells the state. Most records cannot tell waiting from
+working, so a terminal's sign that an agent waits is kept.
 `listAgents` joins the result with the reported states, one row for each agent: hooks win, then what was found, then what the terminal showed.
 An agent is in one of this window's terminals when that terminal's process is itself or one above it, so it can be controlled without any
 setup. `UsageRow::conversation` links a row to its cost; sub-agents count for the conversation that started them. The window opens with the first

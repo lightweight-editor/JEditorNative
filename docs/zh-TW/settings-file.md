@@ -105,6 +105,7 @@ nav_order: 19
 | 變數 | 意義 |
 | --- | --- |
 | `JEDITOR_EXIT_AFTER_MS` | 過這麼多毫秒後結束，不儲存工作階段 |
+| `JEDITOR_AGENT_HOME` | 到這個資料夾找代理的紀錄，而不是你的家目錄 |
 | `JEDITOR_SCREENSHOT` | 結束前把視窗畫面存到這個檔案 |
 | `JEDITOR_DUMP_ACTIONS` | 把所有指令和快捷鍵寫到這個檔案 |
 | `JEDITOR_PERF_SCRIPT`、`JEDITOR_PERF_REPORT` | 執行這個[效能腳本](tools.md#效能腳本)，把 JSON 報告寫到第二個檔案後結束 |

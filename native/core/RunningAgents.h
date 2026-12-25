@@ -24,7 +24,7 @@ struct RunningAgent {
     /// 對話的代號，和用量的 UsageRow::conversation 相同 / The conversation's id, the same as UsageRow::conversation.
     QString conversation;
     QString title;
-    /// 只有 Claude Code 與 Codex 會留下狀態 / Only Claude Code and Codex leave their state behind.
+    /// 有的代理不會留下狀態 / Some agents leave no trace of their state.
     std::optional<AgentSession::Phase> phase;
     QString message;
     QDateTime since;
@@ -32,6 +32,9 @@ struct RunningAgent {
     /// Its own process and those above it, the nearest first. Started directly in a terminal, it is the terminal's process itself.
     QList<qint64> lineage;
 };
+
+/// 這個代理有沒有把用量記在這台電腦上 / Whether this agent records on this computer what it used.
+bool recordsItsUse(const QString& agent);
 
 /// 從程式名稱與命令列認出代理；桌面程式與只在背景服務別的程式的不算
 /// Recognizes an agent by its program and command line. Desktop programs, and those that only serve another program, do not count.
@@ -44,9 +47,9 @@ struct AgentScan {
     bool knowsEveryClaude = false;
 };
 
-/// 掃描執行中的代理：Claude Code 看它自己登記的工作階段，其他的看程序清單，Codex 再對上它的紀錄檔。會讀磁碟，只能在工作執行緒呼叫。
-/// Scans for running agents: Claude Code through the sessions it registers, the others through the process list, and Codex is then matched
-/// with its log. Reads the disk, so call it on a worker only.
+/// 掃描執行中的代理：Claude Code 看它自己登記的工作階段，其他的看程序清單，再對上它們的紀錄。會讀磁碟，只能在工作執行緒呼叫。
+/// Scans for running agents: Claude Code through the sessions it registers, the others through the process list, which are then matched with
+/// their logs. Reads the disk, so call it on a worker only.
 class AgentScanner {
 public:
     /// 列出所有程序要約 20 毫秒的 CPU，所以隔這麼久才列一次；中間只確認已知的還在不在
@@ -57,13 +60,16 @@ public:
     AgentScan scan();
 
 private:
-    struct CodexLog {
-        QString conversation;
-        QString folder;
-        bool isChild = false;
+    /// 一個紀錄檔裡的對話；檔案變了才重看 / The conversations in one log, looked at again only when the file changed.
+    struct Log {
         qint64 modified = -1;
-        AgentSession::Phase phase = AgentSession::Phase::Done;
-        QDateTime since;
+        QList<LogHead> heads;
+        /// 狀態是檔案寫到什麼時候時看的 / What the state was, and as of which moment of the file.
+        struct State {
+            qint64 readAt = 0;
+            LogPhase phase;
+        };
+        QHash<QString, State> states;
     };
 
     struct Seen {
@@ -75,8 +81,10 @@ private:
     void listProcesses();
     QList<RunningAgent> claudeSessions();
     QList<RunningAgent> otherAgents(const QList<ProcessInfo>& processes);
-    void matchCodex(QList<RunningAgent>& agents);
-    CodexLog& codexLog(const UsageSource& source);
+    void matchLogs(QList<RunningAgent>& agents);
+    void matchLogsOf(const QString& name, QList<RunningAgent>& agents);
+    Log& logOf(const UsageSource& source);
+    static LogPhase phaseIn(Log& log, const UsageSource& source, const QString& conversation);
 
     UsageFolders folders_;
     QElapsedTimer listed_;
@@ -86,8 +94,7 @@ private:
     QList<RunningAgent> others_;
     /// 讀命令列比列出程序慢，而它不會變 / Reading a command line is slower than listing the processes, and it does not change.
     QHash<qint64, Seen> seen_;
-    /// 每個紀錄檔的開頭只讀一次 / The beginning of each log is read only once.
-    QHash<QString, CodexLog> codexLogs_;
+    QHash<QString, Log> logs_;
 };
 
 /// 清單裡的一列 / One row of the list.

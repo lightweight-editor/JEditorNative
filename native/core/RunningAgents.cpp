@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <tuple>
 #include <utility>
 
@@ -24,40 +25,60 @@ namespace {
 using Phase = AgentSession::Phase;
 
 constexpr qint64 kMaxSessionBytes = 64 * 1024;
-// 第一行帶著代理的整份指示 / The first line carries the agent's complete instructions.
-constexpr qint64 kMaxFirstLine = 1024 * 1024;
-constexpr qint64 kTailBytes = 256 * 1024;
-constexpr qsizetype kHeadBytes = 300;
 constexpr int kMaxAncestors = 32;
 // 登記的時間與系統記的啟動時間有落差 / The registered time and the system's start time differ a little.
 constexpr qint64 kStartSlackMs = 10000;
+// 剛寫完的紀錄還看不出這一輪結束了沒有，要再看一次 / Right after writing, a log does not tell yet whether the turn is over, so it is looked at again.
+constexpr qint64 kSettledMs = 12000;
 
 struct AgentProcess {
     const char* agent;
     const char* command;
-    /// 由 node 或 Python 執行時，命令列裡會有這一段 / Part of the command line when node or Python runs it.
+    /// 由 node 或 Python 執行時，腳本的路徑裡會有這一段；空的表示只看名稱 / Part of the script's path when node or Python runs it. Empty when only the
+    /// name tells.
     const char* package;
+    /// 名稱是常見的字，所以叫這個名字的 .py 或 .js 不算 / The name is a common word, so a .py or .js of that name does not count.
+    bool isCommonWord = false;
 };
 // Claude Code 不在這裡：它的子程序也叫 claude，要看它自己登記的工作階段
 // Claude Code is missing on purpose: its helpers are called claude as well, so its own list of sessions is used.
 constexpr std::array kAgents{
-    AgentProcess{"Codex", "codex", "@openai/codex"},
-    AgentProcess{"Gemini CLI", "gemini", "@google/gemini-cli"},
-    AgentProcess{"Copilot CLI", "copilot", "@github/copilot"},
+    AgentProcess{kCodex, "codex", "@openai/codex"},
+    AgentProcess{kGemini, "gemini", "@google/gemini-cli"},
+    AgentProcess{kAntigravity, "agy", ""},
+    AgentProcess{kCopilot, "copilot", "@github/copilot"},
     AgentProcess{"Cursor CLI", "cursor-agent", "/cursor-agent/"},
-    AgentProcess{"OpenCode", "opencode", "/opencode-ai/"},
-    AgentProcess{"Qwen Code", "qwen", "@qwen-code/qwen-code"},
+    AgentProcess{kOpenCode, "opencode", "/opencode-ai/"},
+    AgentProcess{kKilo, "kilo", "@kilocode/cli", true},
+    AgentProcess{kQwen, "qwen", "@qwen-code/qwen-code"},
+    AgentProcess{kKimi, "kimi", "@moonshot-ai/kimi-code"},
+    AgentProcess{kPi, "pi", "/pi-coding-agent/", true},
+    AgentProcess{kDroid, "droid", "@factory/cli", true},
+    AgentProcess{kGoose, "goose", "", true},
+    AgentProcess{kCrush, "crush", "@charmland/crush", true},
+    AgentProcess{"Amp", "amp", "@ampcode/cli", true},
+    AgentProcess{"Amp", "amp", "@sourcegraph/amp", true},
     AgentProcess{"Aider", "aider", "/aider/"},
+    AgentProcess{"Cline CLI", "cline", "/node_modules/cline/"},
+    AgentProcess{"Kiro CLI", "kiro-cli", ""},
+    AgentProcess{"Kiro CLI", "kiro-cli-chat", ""},
+    AgentProcess{"Auggie", "auggie", "@augmentcode/auggie"},
+    AgentProcess{"Grok Build", "grok", "@xai-official/grok", true},
+    AgentProcess{"Mistral Vibe", "vibe", "", true},
+    AgentProcess{"Junie", "junie", "@jetbrains/junie"},
 };
 // Linux 上的 node 把主執行緒改名為 MainThread / On Linux node names its main thread MainThread.
 constexpr std::array kInterpreters{"node", "bun", "deno", "python", "mainthread"};
 // 這些子命令是給別的程式用的，沒有人在和它對話 / These subcommands serve another program, and nobody talks to them.
-constexpr std::array kServing{"app-server", "exec-server", "mcp-server", "sandbox"};
+constexpr std::array kServing{"app-server", "exec-server", "mcp-server", "sandbox", "--acp", "--experimental-acp"};
+// 這些字太常見，只有緊接在程式後面才算 / These words are too common to count anywhere but right after the program.
+constexpr std::array kServingFirst{"server", "serve", "mcp", "acp", "mic-serve"};
 
+/// 去掉資料夾與副檔名，大小寫照舊 / Without the folder and the ending, in its own case.
 QString programName(const QString& path) {
-    const QString name = path.section(u'/', -1).toLower();
+    const QString name = path.section(u'/', -1);
     for (const char* ending : {".exe", ".js", ".mjs", ".cjs", ".py"}) {
-        if (name.endsWith(QLatin1StringView(ending))) {
+        if (name.endsWith(QLatin1StringView(ending), Qt::CaseInsensitive)) {
             return name.chopped(static_cast<qsizetype>(qstrlen(ending)));
         }
     }
@@ -65,7 +86,7 @@ QString programName(const QString& path) {
 }
 
 bool isInterpreter(const QString& name) {
-    return std::any_of(kInterpreters.cbegin(), kInterpreters.cend(), [&name](const char* each) { return name.startsWith(QLatin1StringView(each)); });
+    return std::any_of(kInterpreters.cbegin(), kInterpreters.cend(), [&name](const char* each) { return name.startsWith(QLatin1StringView(each), Qt::CaseInsensitive); });
 }
 
 QList<qint64> lineageOf(qint64 pid, const QHash<qint64, qint64>& parents) {
@@ -93,28 +114,6 @@ std::optional<Phase> claudePhase(const QString& status) {
     return status == u"idle" ? std::optional(Phase::Done) : status == u"waiting" ? std::optional(Phase::Waiting) : std::nullopt;
 }
 
-/// 紀錄的結尾看得出這一輪結束了沒有；找不到就是很長的一輪還沒結束
-/// The end of the log tells whether the turn is over. Without a sign, a long turn is still going on.
-std::pair<Phase, QDateTime> codexPhase(const QString& path) {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly) || !file.seek(std::max<qint64>(file.size() - kTailBytes, 0))) {
-        return {Phase::Done, {}};
-    }
-    const QByteArray tail = file.readAll();
-    for (qsizetype end = tail.size(); end > 0;) {
-        const qsizetype start = tail.lastIndexOf('\n', end - 1) + 1;
-        const QByteArrayView line = QByteArrayView(tail).sliced(start, end - start);
-        const QByteArrayView head = line.first(std::min(line.size(), kHeadBytes));
-        const bool started = head.contains("\"task_started\"");
-        if (head.contains("\"event_msg\"") && (started || head.contains("\"task_complete\"") || head.contains("\"turn_aborted\""))) {
-            const QString time = QJsonDocument::fromJson(line.toByteArray()).object().value("timestamp").toString();
-            return {started ? Phase::Working : Phase::Done, QDateTime::fromString(time, Qt::ISODateWithMs)};
-        }
-        end = start - 1;
-    }
-    return {file.size() > kTailBytes ? Phase::Working : Phase::Done, {}};
-}
-
 bool isInTerminalOf(const RunningAgent& agent, const AgentSession& session, const QHash<qint64, QString>& terminals) {
     for (const qint64 process : agent.lineage) {
         if (const auto terminal = terminals.constFind(process); terminal != terminals.cend()) {
@@ -125,12 +124,19 @@ bool isInTerminalOf(const RunningAgent& agent, const AgentSession& session, cons
     return agent.lineage.contains(session.terminal.section(u'-', 0, 0).toLongLong()) && pathKey(agent.folder) == pathKey(session.folder);
 }
 
+bool tellsWaiting(const QString& agent) {
+    return agent == QLatin1StringView(kClaudeCode) || agent == QLatin1StringView(kAntigravity);
+}
+
 void join(ListedAgent& row, const RunningAgent& agent) {
     AgentSession& session = row.session;
     // 代理自己的 hook 最準；它漏掉結尾時，以後來的紀錄為準
     // An agent's own hooks are the most exact. When they missed the end, what was written later counts.
     const bool isNewer = agent.phase && *agent.phase != Phase::Working && agent.since > session.since;
-    if (agent.phase && (!session.reportsItself() || isNewer) && *agent.phase != session.phase) {
+    // 大部分的紀錄看不出它在等核准，只看得出還沒結束；終端機看得出來 / Most logs do not tell that an agent waits for approval, only that it is not done.
+    // Its terminal does.
+    const bool isVague = agent.phase == Phase::Working && session.phase == Phase::Waiting && !tellsWaiting(agent.agent);
+    if (agent.phase && !isVague && (!session.reportsItself() || isNewer) && *agent.phase != session.phase) {
         session.phase = *agent.phase;
         session.since = agent.since;
         session.message = agent.message;
@@ -149,7 +155,29 @@ ListedAgent rowFor(const RunningAgent& agent) {
     return {{id, agent.agent, agent.folder, {}, agent.phase.value_or(Phase::Working), agent.message, agent.since}, agent.phase.has_value(), agent.conversation, agent.title};
 }
 
+bool runsAgent(const AgentProcess& agent, const QString& program, const QString& script) {
+    const QLatin1StringView command(agent.command);
+    if (script.isEmpty()) {
+        // 桌面版的名稱大寫開頭，命令列版的都是小寫 / Desktop programs begin with a capital, while the commands are all lower case.
+        return program == command;
+    }
+    const QLatin1StringView package(agent.package);
+    const QString file = script.section(u'/', -1);
+    return (agent.isCommonWord ? file : programName(file)) == command || (!package.isEmpty() && script.contains(package));
+}
+
+/// 只在背景服務別的程式，沒有人在和它對話 / Only serves another program, and nobody talks to it.
+bool isServing(const QStringList& arguments, qsizetype program) {
+    const auto first = std::find_if(arguments.cbegin() + std::min(program + 1, arguments.size()), arguments.cend(), [](const QString& each) { return !each.startsWith(u'-'); });
+    return std::any_of(kServing.cbegin(), kServing.cend(), [&arguments](const char* each) { return arguments.contains(QLatin1StringView(each)); })
+           || (first != arguments.cend() && std::any_of(kServingFirst.cbegin(), kServingFirst.cend(), [&first](const char* each) { return *first == QLatin1StringView(each); }));
+}
+
 }  // namespace
+
+bool recordsItsUse(const QString& agent) {
+    return logFormat(agent) != LogFormat::None;
+}
 
 QString agentOfProcess(const QString& name, const QString& commandLine) {
     QStringList arguments = QProcess::splitCommand(commandLine);
@@ -164,13 +192,14 @@ QString agentOfProcess(const QString& name, const QString& commandLine) {
         return {};
     }
     const auto script = runsScript ? std::find_if(arguments.cbegin() + std::min<qsizetype>(arguments.size(), 1), arguments.cend(),
-                                                              [](const QString& each) { return !each.startsWith(u'-'); })
-                                               : arguments.cend();
-    const auto found = std::find_if(kAgents.cbegin(), kAgents.cend(), [&](const AgentProcess& agent) {
-        const QLatin1StringView command(agent.command);
-        return program == command || (script != arguments.cend() && (programName(*script) == command || script->contains(QLatin1StringView(agent.package))));
-    });
-    const bool serves = std::any_of(kServing.cbegin(), kServing.cend(), [&arguments](const char* each) { return arguments.contains(QLatin1StringView(each)); });
+                                                  [](const QString& each) { return !each.startsWith(u'-'); })
+                                   : arguments.cend();
+    if (runsScript && script == arguments.cend()) {
+        return {};
+    }
+    const QString scriptPath = runsScript ? *script : QString();
+    const auto found = std::find_if(kAgents.cbegin(), kAgents.cend(), [&](const AgentProcess& agent) { return runsAgent(agent, program, scriptPath); });
+    const bool serves = isServing(arguments, runsScript ? std::distance(arguments.cbegin(), script) : 0);
     return found == kAgents.cend() || serves ? QString() : QString::fromLatin1(found->agent);
 }
 
@@ -195,7 +224,7 @@ AgentScan AgentScanner::scan() {
     // 結束的不等下一次列出 / Those that ended do not wait for the next listing.
     others_.removeIf([](const RunningAgent& agent) { return !processOrigin(agent.pid).started.isValid(); });
     QList<RunningAgent> others = others_;
-    matchCodex(others);
+    matchLogs(others);
     scan.agents.append(others);
     return scan;
 }
@@ -264,52 +293,78 @@ QList<RunningAgent> AgentScanner::claudeSessions() {
     return agents;
 }
 
-AgentScanner::CodexLog& AgentScanner::codexLog(const UsageSource& source) {
-    const auto known = codexLogs_.find(source.path);
-    if (known != codexLogs_.end()) {
-        return *known;
+AgentScanner::Log& AgentScanner::logOf(const UsageSource& source) {
+    Log& log = logs_[source.path];
+    // 一行一行寫的，開頭寫好就不會變 / Once written, the beginning of a log that grows line by line stays the same.
+    const bool mayChange = source.isReadWhole() || log.heads.isEmpty() || log.heads.first().folder.isEmpty();
+    if (log.modified < 0 || (log.modified != source.modified && mayChange)) {
+        log.heads = readHeads(source);
+    } else if (log.modified != source.modified && log.heads.size() == 1) {
+        log.heads.first().modified = source.modified;
     }
-    CodexLog log;
-    QFile file(source.path);
-    if (file.open(QIODevice::ReadOnly)) {
-        const QJsonObject start = QJsonDocument::fromJson(file.readLine(kMaxFirstLine)).object().value("payload").toObject();
-        log.conversation = start.value("id").toString();
-        log.folder = pathKey(start.value("cwd").toString());
-        log.isChild = !start.value("parent_thread_id").toString().isEmpty();
-    }
-    return *codexLogs_.insert(source.path, log);
+    log.modified = source.modified;
+    return log;
 }
 
-void AgentScanner::matchCodex(QList<RunningAgent>& agents) {
-    if (std::none_of(agents.cbegin(), agents.cend(), [](const RunningAgent& agent) { return agent.agent == QLatin1StringView(kCodex); })) {
-        return;
+LogPhase AgentScanner::phaseIn(Log& log, const UsageSource& source, const QString& conversation) {
+    Log::State& state = log.states[conversation];
+    if (state.readAt < source.modified + kSettledMs) {
+        state = {QDateTime::currentMSecsSinceEpoch(), phaseOf(source, conversation)};
     }
-    QList<UsageSource> logs = findUsageSources({{}, folders_.codex});
-    std::sort(logs.begin(), logs.end(), [](const UsageSource& a, const UsageSource& b) { return a.modified > b.modified; });
+    return state.phase;
+}
+
+void AgentScanner::matchLogsOf(const QString& name, QList<RunningAgent>& agents) {
+    qint64 earliest = std::numeric_limits<qint64>::max();
+    for (const RunningAgent& agent : std::as_const(agents)) {
+        earliest = agent.agent == name && agent.since.isValid() ? std::min(earliest, agent.since.toMSecsSinceEpoch()) : earliest;
+    }
+    struct Candidate {
+        LogHead head;
+        UsageSource source;
+    };
+    QList<Candidate> candidates;
+    const QList<UsageSource> sources = findUsageSources(folders_, name);
+    for (const UsageSource& source : sources) {
+        if (source.modified >= earliest) {
+            for (const LogHead& head : std::as_const(logOf(source).heads)) {
+                candidates.append({head, source});
+            }
+        }
+    }
+    candidates.removeIf([](const Candidate& each) { return each.head.isChild || each.head.conversation.isEmpty(); });
+    std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.head.modified > b.head.modified; });
     QSet<QString> taken;
     for (RunningAgent& agent : agents) {
-        if (agent.agent != QLatin1StringView(kCodex) || agent.folder.isEmpty() || !agent.since.isValid()) {
+        if (agent.agent != name || agent.folder.isEmpty() || !agent.since.isValid()) {
             continue;
         }
-        // 同一個資料夾裡最近寫過、還沒有主人的紀錄 / The log of this folder that was written last and belongs to nobody yet.
-        for (const UsageSource& source : std::as_const(logs)) {
-            if (source.modified < agent.since.toMSecsSinceEpoch()) {
-                break;
-            }
-            CodexLog& log = codexLog(source);
-            if (log.isChild || log.conversation.isEmpty() || log.folder != pathKey(agent.folder) || taken.contains(source.path)) {
-                continue;
-            }
-            if (log.modified != source.modified) {
-                std::tie(log.phase, log.since) = codexPhase(source.path);
-                log.modified = source.modified;
-            }
-            taken.insert(source.path);
-            agent.conversation = log.conversation;
-            agent.phase = log.phase;
-            agent.since = log.since.isValid() ? log.since : QDateTime::fromMSecsSinceEpoch(source.modified, QTimeZone::UTC);
-            break;
+        // 同一個資料夾裡、它啟動之後寫過、還沒有主人的對話，取最近的 / The latest conversation of this folder that was written after it started and
+        // belongs to nobody yet.
+        const auto found = std::find_if(candidates.cbegin(), candidates.cend(), [&](const Candidate& each) {
+            return each.head.modified >= agent.since.toMSecsSinceEpoch() && !taken.contains(each.head.conversation) && pathKey(each.head.folder) == pathKey(agent.folder);
+        });
+        if (found == candidates.cend()) {
+            continue;
         }
+        const LogPhase phase = phaseIn(logs_[found->source.path], found->source, found->head.conversation);
+        taken.insert(found->head.conversation);
+        agent.conversation = found->head.conversation;
+        agent.title = found->head.title;
+        agent.phase = phase.phase;
+        agent.since = phase.since.isValid() ? phase.since : phase.phase ? QDateTime::fromMSecsSinceEpoch(found->head.modified, QTimeZone::UTC) : agent.since;
+    }
+}
+
+void AgentScanner::matchLogs(QList<RunningAgent>& agents) {
+    QSet<QString> names;
+    for (const RunningAgent& agent : std::as_const(agents)) {
+        if (recordsItsUse(agent.agent)) {
+            names.insert(agent.agent);
+        }
+    }
+    for (const QString& name : std::as_const(names)) {
+        matchLogsOf(name, agents);
     }
 }
 
