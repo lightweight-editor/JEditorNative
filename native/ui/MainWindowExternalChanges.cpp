@@ -8,6 +8,7 @@
 #include "core/GitRepository.h"
 #include "core/LaunchRequest.h"
 #include "core/ProjectWatcher.h"
+#include "core/ReviewComments.h"
 #include "core/Settings.h"
 #include "ui/GitIntegration.h"
 #include "ui/LspManager.h"
@@ -16,12 +17,23 @@
 
 #include <QDir>
 #include <QGuiApplication>
+#include <QStatusBar>
 
 namespace je {
+
+namespace {
+
+constexpr int kMessageMs = 8000;
+
+}  // namespace
 
 void MainWindow::createExternalChanges() {
     auto* watcher = new ProjectWatcher(this);
     checkpoints_ = new CheckpointQueue(QDir(configDirectory()).filePath(QStringLiteral("checkpoints")), this);
+    comments_ = new ReviewCommentStore(checkpoints_, this);
+    connect(comments_, &ReviewCommentStore::handled, this, [this](const ReviewComment& comment) {
+        statusBar()->showMessage(tr("The comment on %1, line %2 was dealt with: %3").arg(comment.path).arg(comment.line).arg(comment.note), kMessageMs);
+    });
     instance_ = new ProjectInstance(QDir(configDirectory()).filePath(QStringLiteral("instances")), fileWatcher_, this);
     connect(instance_, &ProjectInstance::requested, this, &MainWindow::answer);
     const auto follow = [this, watcher] {
@@ -34,6 +46,7 @@ void MainWindow::createExternalChanges() {
             }
             checkpoints_->setProject(projectRoot_);
             checkpoints_->scheduleAutomatic();
+            comments_->reset();
             if (review_ != nullptr) {
                 review_->reset();
             }

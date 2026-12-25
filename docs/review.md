@@ -24,12 +24,29 @@ The changed files are on the left and the selected one is on the right, next to 
 | `R` | Revert this change |
 | `U` | Undo the last revert |
 | `Enter` | Open the file in the editor at this line |
+| `C` | Write a comment on this line |
+| `T` | Put the open comments in the terminal |
+| `Shift+C` | Copy the open comments |
 | `G` | Refresh |
 | `Shift+F` | Mark everything as reviewed |
 
 - When the last change is seen, the review is complete, and the next one starts from there.
 - A change that you have seen counts as unseen again if somebody edits the same place later.
 - The list follows changes on disk while you read. The file in front of you does not move: press `G` when the editor says it changed.
+
+## Hand your comments back
+
+Press `C` on a line, write what should be different and press `Ctrl+Enter`. The comments are listed below the changes, and nothing
+is written to your repository. Give them to the agent in one of these ways:
+
+- `T` puts them in the current terminal, for example at the prompt of the agent that runs there. You press `Enter` yourself. If the
+  program there does not accept pasted text, they are copied instead.
+- `Shift+C` copies them.
+- An agent connected through the [MCP server](collaboration-ai.md#mcp-server) can read them itself and report each one when it is
+  done.
+
+A comment that an agent has dealt with is ticked and shows its note. Click it to see what changed since you wrote it, and choose
+**Not Done** to open it again. `Delete` removes a comment. Finishing the review removes the ones that were dealt with.
 
 ## Choose what to compare with
 

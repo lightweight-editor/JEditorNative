@@ -59,6 +59,14 @@ const QList<Tool>& tools() {
         {McpAccess::Read, "search_text", "Search project files for literal text and return path:line: text matches.",
          schema({{"query", text}, {"limit", limit}}, {"query"})},
         {McpAccess::Read, "open_file", "Open a project file in the editor, optionally at a 1-based line.", schema({{"path", path}, {"line", line}}, {"path"}), false},
+        {McpAccess::Read, "get_review_comments",
+         "Return the comments the user wrote while reviewing changes, with their current path and 1-based line. Handle each one, then report it with "
+         "resolve_review_comment.",
+         schema({})},
+        {McpAccess::Read, "resolve_review_comment", "Tell the user that a review comment has been dealt with, and how.",
+         schema({{"id", QJsonObject{{"type", "integer"}}}, {"note", QJsonObject{{"type", "string"}, {"description", "One or two sentences on what was done."}}}},
+                {"id", "note"}),
+         false},
     };
     return all;
 }

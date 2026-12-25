@@ -2,6 +2,7 @@
 // Reviewing: identifying changes, reverting in the right place, and getting through 200 files with the keyboard alone.
 #include "core/Checkpoints.h"
 #include "core/Review.h"
+#include "core/ReviewComments.h"
 #include "ui/DiffView.h"
 #include "ui/ReviewPanel.h"
 
@@ -43,14 +44,23 @@ const je::ReviewFile* fileOf(const je::Review& review, const QString& path) {
 
 struct PanelFixture {
     je::CheckpointQueue queue;
+    je::ReviewCommentStore comments;
+    QStringList sent;
+    bool terminalReady = false;
     QStringList opened;
     QStringList messages;
     QSet<QString> unsaved;
     je::ReviewPanel panel;
 
     PanelFixture(const QString& store, const QString& project)
-        : queue(store), panel(&queue, {[this](const QString& path, int line) { opened.append(QStringLiteral("%1:%2").arg(path).arg(line)); },
-                                       [this](const QString& path) { return unsaved.contains(path); }}, nullptr) {
+        : queue(store), comments(&queue), panel(&queue, &comments, {[this](const QString& path, int line) { opened.append(QStringLiteral("%1:%2").arg(path).arg(line)); },
+                                       [this](const QString& path) { return unsaved.contains(path); },
+                                       [this](const QString& text) {
+                                           if (terminalReady) {
+                                               sent.append(text);
+                                           }
+                                           return terminalReady;
+                                       }}, nullptr) {
         QObject::connect(&panel, &je::ReviewPanel::message, &panel, [this](const QString& text) { messages.append(text); });
         queue.setProject(project);
         panel.resize(1200, 700);
@@ -298,6 +308,70 @@ private slots:
         QCOMPARE(fixture.panel.currentFile(), 1);
         fixture.press(Qt::Key_K);
         QCOMPARE(fixture.panel.currentFile(), 0);
+    }
+
+    void commentsFindTheirLineAgain() {
+        je::ReviewComment comment;
+        comment.path = "a.py";
+        comment.line = 2;
+        comment.code = "x = 1";
+        QCOMPARE(je::locateComment(comment, {"a", "x = 1", "b"}), std::optional(2));
+        QCOMPARE(je::locateComment(comment, {"x = 1", "new", "new", "x = 1", "b"}), std::optional(1));
+        QVERIFY(!je::locateComment(comment, {"a", "x = 2"}).has_value());
+        comment.deletedLine = true;
+        QCOMPARE(je::locateComment(comment, {"a"}), std::optional(1));
+        comment.id = 4;
+        comment.text = "why\nthis";
+        QCOMPARE(je::readReviewComments(je::serializeReviewComments({comment})), QList{comment});
+        QVERIFY(je::reviewCommentsText({comment}).contains("#4 a.py:2\n- x = 1\nwhy\nthis\n"));
+        QVERIFY(je::readReviewComments("[{\"id\":0}, 5]").isEmpty());
+    }
+
+    void commentsAreWrittenSentAndFollowed() {
+        TestRepo repo;
+        repo.init();
+        {
+            PanelFixture fixture(store_.path(), repo.dir.path());
+            QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+            QTRY_VERIFY(!shown.isEmpty());
+            fixture.press(Qt::Key_N);
+            fixture.press(Qt::Key_C);
+            auto* edit = fixture.panel.findChild<QPlainTextEdit*>("reviewCommentEdit");
+            QVERIFY(edit->hasFocus());
+            // 單鍵操作在寫意見時只是文字 / While writing, the single keys are just text.
+            QTest::keyClicks(edit, "Remove this jump");
+            QCOMPARE(edit->toPlainText(), QString("Remove this jump"));
+            QCOMPARE(fixture.panel.currentHunk(), 1);
+            QTest::keyClick(edit, Qt::Key_Return, Qt::ControlModifier);
+            QTRY_COMPARE(fixture.comments.openCount(), 1);
+            const je::ReviewComment written = fixture.comments.comments().first();
+            QCOMPARE(written.path, QString("example.txt"));
+            QCOMPARE(written.line, 11);
+            QCOMPARE(written.code, QString("TEN"));
+            // 終端機沒準備好時不送，改成複製 / Nothing is sent to a terminal that is not ready; the text is copied.
+            fixture.press(Qt::Key_T);
+            QVERIFY(fixture.sent.isEmpty());
+            QVERIFY(fixture.messages.last().contains("copied"));
+            fixture.terminalReady = true;
+            fixture.press(Qt::Key_T);
+            QCOMPARE(fixture.sent.size(), 1);
+            QVERIFY(fixture.sent.first().contains("#1 example.txt:11\n> TEN\nRemove this jump"));
+        }
+        // 重新開啟後意見還在；處理過的意見顯示寫了之後的修改 / Comments survive a restart, and a handled one shows what changed since.
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_COMPARE(fixture.comments.openCount(), 1);
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        QTRY_VERIFY(!shown.isEmpty());
+        repo.write("example.txt", "ONE\nextra\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten steps\n");
+        fixture.comments.setHandled(1, true, "Removed it");
+        QCOMPARE(fixture.comments.openCount(), 0);
+        fixture.panel.showComment(1);
+        QTRY_COMPARE(fixture.panel.review().request.base, je::ReviewBase::Point);
+        QCOMPARE(fixture.panel.review().files.size(), 1);
+        QCOMPARE(fixture.panel.review().files.first().hunks.size(), 1);
+        QCOMPARE(fixture.panel.review().files.first().hunks.first().range.currentStart, 10);
+        fixture.panel.finish();
+        QTRY_VERIFY(fixture.comments.comments().isEmpty());
     }
 
     void theFileBeingReadStaysUntilAsked() {

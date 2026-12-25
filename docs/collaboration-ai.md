@@ -100,7 +100,7 @@ The choice belongs to one project, and you can change it at any time under **Too
 | Choice | The other program can |
 | --- | --- |
 | **No Access** | Do nothing |
-| **Read the Project** (default) | List, read and search files, see what is open, and open a file in the editor |
+| **Read the Project** (default) | List, read and search files, see what is open, open a file in the editor, and read and answer your [review comments](review.md#hand-your-comments-back) |
 | **Read, Run Tests and Debug** | Also run your project's code |
 | **Read, Run and Change Files** | Also change files |
 

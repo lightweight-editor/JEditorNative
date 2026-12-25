@@ -20,6 +20,9 @@ namespace je {
 class CheckpointQueue;
 class DiffView;
 enum class IconId;
+class ReviewCommentBar;
+class ReviewCommentStore;
+struct ReviewComment;
 class ReviewFileModel;
 
 /// 審查視窗：左邊是改過的檔案，右邊是並排差異，全部能只用鍵盤操作。
@@ -34,9 +37,12 @@ public:
         /// 相對於倉庫根目錄的路徑，行號從 0 開始 / The path is relative to the repository root and lines count from 0.
         std::function<void(const QString& path, int line)> openFile;
         std::function<bool(const QString& path)> hasUnsavedChanges;
+        /// 把文字放進終端機，不替使用者送出；放不進去時回傳 false / Put text in the terminal without submitting it; false when it
+        /// cannot take it.
+        std::function<bool(const QString& text)> sendToTerminal;
     };
 
-    ReviewPanel(CheckpointQueue* queue, Hooks hooks, QWidget* parent);
+    ReviewPanel(CheckpointQueue* queue, ReviewCommentStore* comments, Hooks hooks, QWidget* parent);
 
     /// 換了專案 / The project changed.
     void reset();
@@ -59,6 +65,8 @@ public:
     void undoLastRevert();
     void openCurrent();
     void finish();
+    void comment();
+    void showComment(int id);
 
 signals:
     void message(const QString& text);
@@ -92,6 +100,11 @@ private:
     bool isSeen(Place place) const;
     void updateStatus();
     void updateSeenMarks();
+    void updateCommentMarks();
+    /// 意見在畫面上這份內容的第幾行，從 0 開始 / The comment's line in the content on screen, from 0.
+    int lineOf(const ReviewComment& comment) const;
+    void createComments(QVBoxLayout* layout);
+    void sendComments(const QString& text);
     void recordFinished();
     QString describeWhole(const ReviewFile& file) const;
 
@@ -106,6 +119,8 @@ private:
     QWidget* view_ = nullptr;
     DiffView* diff_ = nullptr;
     QTimer* reloadTimer_;
+    ReviewCommentStore* comments_;
+    ReviewCommentBar* commentBar_;
 
     ReviewRequest request_;
     Review review_;
@@ -122,6 +137,9 @@ private:
     bool forced_ = true;
     bool reverting_ = false;
     bool hasShownDifference_ = false;
+    /// 讀好審查或畫好差異之後，要移到的意見 / The comment to move to once the review is read or its difference is drawn.
+    int wantedComment_ = 0;
+    QStringList shownLines_;
 };
 
 }  // namespace je

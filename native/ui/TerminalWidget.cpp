@@ -126,6 +126,15 @@ void TerminalWidget::sendText(const QString& text) {
     sendInput(text.toUtf8());
 }
 
+bool TerminalWidget::offerText(const QString& text) {
+    if (!isRunning() || !screen_->bracketedPaste() || text.size() > PtyProcess::kInputLimit) {
+        return false;
+    }
+    scrollToBottom();
+    sendInput(terminalPasteBytes(text, true));
+    return true;
+}
+
 bool TerminalWidget::isRunning() const {
     return pending_.has_value() || pty_->isRunning();
 }

@@ -52,6 +52,7 @@ class UpdateChecker;
 
 class BreakpointStore;
 class CheckpointQueue;
+class ReviewCommentStore;
 class CodeEditor;
 class DebugPanel;
 class EditorLsp;
@@ -373,6 +374,7 @@ private:
     LspManager* lsp_ = nullptr;
     FileIndex* fileIndex_ = nullptr;
     CheckpointQueue* checkpoints_ = nullptr;
+    ReviewCommentStore* comments_ = nullptr;
     ReviewPanel* review_ = nullptr;
     ProjectInstance* instance_ = nullptr;
     DeploymentQueue* deployment_ = nullptr;
@@ -554,6 +556,8 @@ private:
     void watchShareSession(ShareSession* session);
     QString mcpProjectPath(const QString& input) const;
     void answerMcpTool(const QString& name, const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
+    void answerReviewComments(std::function<void(const QJsonObject&)> reply);
+    void resolveReviewComment(const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
     void answerMcpQuery(const QString& name, const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
     void toggleTemporaryBreakpoint();
     void smartStepInto();

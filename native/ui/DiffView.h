@@ -7,6 +7,7 @@
 #include <QWidget>
 
 #include <functional>
+#include <optional>
 
 class QLabel;
 class QPlainTextEdit;
@@ -35,6 +36,17 @@ public:
     int currentHunk() const { return current_; }
     /// 目前這一列在右邊檔案裡是第幾行（從 0 開始），沒有就是 -1 / The current row's line in the right file, from 0; -1 for none.
     int rightLineAtCursor() const;
+    struct Line {
+        int number = 0;  ///< 右邊檔案的行號，從 0 開始 / The line in the right file, from 0.
+        QString text;
+        bool deleted = false;  ///< 只有左邊有；number 是它後面那一行 / Only on the left; number is the line after it.
+    };
+    /// 目前這一列；檔案是空的就沒有 / The current row; nothing for an empty comparison.
+    std::optional<Line> lineAtCursor() const;
+    /// 標出有意見的行（右邊檔案的行號，從 0 開始）/ Mark the lines that have comments, by their number in the right file from 0.
+    void setCommented(const QSet<int>& rightLines);
+    /// 移到右邊檔案的這一行 / Move to this line of the right file.
+    void showRightLine(int line);
     /// 比較完成、游標移動之後 / After the comparison is ready and after the cursor moves.
     std::function<void()> onCurrentChanged;
 
@@ -59,6 +71,7 @@ private:
     /// 對齊後每一列在右邊檔案的行號 / The right file's line of each aligned row.
     QList<int> rightLines_;
     QSet<int> seen_;
+    QSet<int> commented_;
     int firstHunk_ = 0;
     int current_ = -1;
     bool running_ = false;

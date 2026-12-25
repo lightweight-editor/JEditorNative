@@ -1,5 +1,6 @@
 #include "core/HttpMessage.h"
 #include "core/McpProtocol.h"
+#include "core/ReviewComments.h"
 #include "ui/CodeEditor.h"
 #include "ui/MainWindow.h"
 
@@ -11,6 +12,7 @@
 #include <QStatusBar>
 #include <QTemporaryDir>
 
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
 #include <QTcpServer>
@@ -309,6 +311,29 @@ private slots:
         je::MainWindow second;
         second.startWith(QDir::cleanPath(unrelated.path()));
         QVERIFY(actionNamed(second, "Read the Project")->isChecked());
+    }
+
+    void reviewCommentsAreReadAndAnswered() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("main.py"), "added later\nx = 1\n");
+        je::MainWindow window;
+        window.startWith(QDir::cleanPath(dir.path()));
+        Client client(dir.path());
+        QVERIFY(client.call("get_review_comments").contains("no open review comments"));
+        je::ReviewComment comment;
+        comment.path = "main.py";
+        comment.line = 1;
+        comment.code = "x = 1";
+        comment.text = "Use a better name";
+        auto* store = window.findChild<je::ReviewCommentStore*>();
+        store->add(comment);
+        const QJsonObject read = QJsonDocument::fromJson(client.call("get_review_comments").toUtf8()).array().first().toObject();
+        QCOMPARE(read.value("comment").toString(), QString("Use a better name"));
+        QCOMPARE(read.value("line").toInt(), 2);
+        QVERIFY(client.call("resolve_review_comment", {{"id", 99}, {"note", "x"}}).contains("no review comment"));
+        QVERIFY(client.call("resolve_review_comment", {{"id", read.value("id")}, {"note", "Renamed it"}}).contains("left: 0"));
+        QCOMPARE(store->comments().first().note, QString("Renamed it"));
+        QVERIFY(window.statusBar()->currentMessage().contains("Renamed it"));
     }
 
     void theHelperEndsWithItsLastClient() {

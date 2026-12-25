@@ -234,6 +234,10 @@ void MainWindow::answerMcpTool(const QString& name, const QJsonObject& arguments
         }
         reply(editor ? mcpTextResult(QStringLiteral("Opened ") + path)
                      : mcpTextResult(QStringLiteral("The path is outside the project or cannot be opened."), true));
+    } else if (name == QLatin1String("get_review_comments")) {
+        answerReviewComments(std::move(reply));
+    } else if (name == QLatin1String("resolve_review_comment")) {
+        resolveReviewComment(arguments, std::move(reply));
     } else {
         answerMcpQuery(name, arguments, std::move(reply));
     }

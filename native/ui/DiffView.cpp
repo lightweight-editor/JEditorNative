@@ -31,6 +31,7 @@ constexpr int kWindowHeight = 600;
 constexpr int kRefreshMs = 180;
 constexpr int kHighlightAlpha = 70;
 constexpr int kSeenAlpha = 22;
+constexpr int kCommentAlpha = 90;
 constexpr int kMaxHighlightedLines = 4096;
 constexpr int kMaxText = 1024 * 1024;
 constexpr int kMaxLines = 30000;
@@ -315,6 +316,22 @@ void DiffView::paintHunks() {
     const bool aligned = mode_ == Mode::Revisions;
     highlight(left_, comparison_.hunks, true, aligned, seen_);
     highlight(right_, comparison_.hunks, false, aligned, seen_);
+    if (commented_.isEmpty()) {
+        return;
+    }
+    QList<QTextEdit::ExtraSelection> selections = right_->extraSelections();
+    QColor color = currentTheme().accent;
+    color.setAlpha(kCommentAlpha);
+    for (int row = 0; row < rightLines_.size(); ++row) {
+        if (rightLines_.at(row) >= 0 && commented_.contains(rightLines_.at(row))) {
+            QTextEdit::ExtraSelection selection;
+            selection.cursor = QTextCursor(right_->document()->findBlockByNumber(row));
+            selection.format.setBackground(color);
+            selection.format.setProperty(QTextFormat::FullWidthSelection, true);
+            selections.append(selection);
+        }
+    }
+    right_->setExtraSelections(selections);
 }
 
 void DiffView::useExternalNavigation(int firstHunk) {
@@ -332,6 +349,40 @@ void DiffView::setSeen(const QSet<int>& seen) {
 
 int DiffView::rightLineAtCursor() const {
     return rightLines_.value(right_->textCursor().blockNumber(), -1);
+}
+
+std::optional<DiffView::Line> DiffView::lineAtCursor() const {
+    const int row = (left_->hasFocus() ? left_ : right_)->textCursor().blockNumber();
+    if (row < 0 || row >= rightLines_.size()) {
+        return std::nullopt;
+    }
+    // 每一列前面都有行號和一個空白 / Every row starts with its line number and a space.
+    const auto prefix = QString::number(rightLines_.size()).size() + 1;
+    if (rightLines_.at(row) >= 0) {
+        return Line{rightLines_.at(row), comparison_.right.value(row).mid(prefix), false};
+    }
+    int number = 0;
+    for (int before = row; before >= 0; --before) {
+        if (rightLines_.at(before) >= 0) {
+            number = rightLines_.at(before) + 1;
+            break;
+        }
+    }
+    return Line{number, comparison_.left.value(row).mid(prefix), true};
+}
+
+void DiffView::setCommented(const QSet<int>& rightLines) {
+    if (commented_ != rightLines) {
+        commented_ = rightLines;
+        paintHunks();
+    }
+}
+
+void DiffView::showRightLine(int line) {
+    if (const auto row = rightLines_.indexOf(line); row >= 0) {
+        right_->setTextCursor(QTextCursor(right_->document()->findBlockByNumber(static_cast<int>(row))));
+        right_->centerCursor();
+    }
 }
 
 void DiffView::selectHunk(int index) {

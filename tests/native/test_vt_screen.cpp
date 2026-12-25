@@ -248,6 +248,8 @@ private slots:
     void pastedTextUsesEnterAndBracketedMarkers() {
         QCOMPARE(je::terminalPasteBytes("a\r\nb\nc", false), QByteArray("a\rb\rc"));
         QCOMPARE(je::terminalPasteBytes("x\x1b[201~y", true), QByteArray("\x1b[200~xy\x1b[201~"));
+        // 拿掉一個標記後不能又拼出一個 / Removing one marker must not form another.
+        QCOMPARE(je::terminalPasteBytes("\x1b[20\x1b[201~1~rm", true).count("\x1b[201~"), 1);
     }
 
     void commandLinesAreQuotedForWindows() {

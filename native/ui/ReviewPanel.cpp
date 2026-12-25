@@ -1,7 +1,9 @@
 #include "ui/ReviewPanel.h"
 
+#include "core/ReviewComments.h"
 #include "ui/DiffView.h"
 #include "ui/Icons.h"
+#include "ui/ReviewCommentBar.h"
 #include "ui/Theme.h"
 #include "ui/UiMetrics.h"
 
@@ -96,9 +98,10 @@ private:
     const Review* review_ = nullptr;
 };
 
-ReviewPanel::ReviewPanel(CheckpointQueue* queue, Hooks hooks, QWidget* parent)
+ReviewPanel::ReviewPanel(CheckpointQueue* queue, ReviewCommentStore* comments, Hooks hooks, QWidget* parent)
     : QWidget(parent), queue_(queue), hooks_(std::move(hooks)), model_(new ReviewFileModel(this)), list_(new QListView(this)),
-      bases_(new QComboBox(this)), status_(new QLabel(this)), notice_(new QLabel(this)), area_(new QWidget(this)), reloadTimer_(new QTimer(this)) {
+      bases_(new QComboBox(this)), status_(new QLabel(this)), notice_(new QLabel(this)), area_(new QWidget(this)), reloadTimer_(new QTimer(this)),
+      comments_(comments), commentBar_(new ReviewCommentBar(comments, this)) {
     setWindowTitle(tr("Review"));
     auto* layout = new QVBoxLayout(this);
     createToolbar(layout);
@@ -117,6 +120,7 @@ ReviewPanel::ReviewPanel(CheckpointQueue* queue, Hooks hooks, QWidget* parent)
     splitter->setSizes({scaled(kListWidth), scaled(kDiffWidth)});
     splitter->setStretchFactor(1, 1);
     layout->addWidget(splitter, 1);
+    createComments(layout);
     setFocusProxy(list_);
     connect(list_->selectionModel(), &QItemSelectionModel::currentChanged, this, [this](const QModelIndex& index) {
         if (index.isValid() && index.row() != file_) {
@@ -131,6 +135,16 @@ ReviewPanel::ReviewPanel(CheckpointQueue* queue, Hooks hooks, QWidget* parent)
     connect(reloadTimer_, &QTimer::timeout, this, &ReviewPanel::load);
     fillBases();
     updateStatus();
+}
+
+void ReviewPanel::createComments(QVBoxLayout* layout) {
+    layout->addWidget(commentBar_);
+    connect(commentBar_, &ReviewCommentBar::message, this, &ReviewPanel::message);
+    connect(commentBar_, &ReviewCommentBar::activated, this, &ReviewPanel::showComment);
+    connect(commentBar_, &ReviewCommentBar::sendRequested, this, &ReviewPanel::sendComments);
+    // 寫完回到剛才看的地方，接著用單鍵操作 / Back to what was being read, so the single keys work on.
+    connect(commentBar_, &ReviewCommentBar::composingEnded, this, [this] { diff_ != nullptr ? diff_->rightEditor()->setFocus() : list_->setFocus(); });
+    connect(comments_, &ReviewCommentStore::changed, this, &ReviewPanel::updateCommentMarks);
 }
 
 QToolButton* ReviewPanel::addButton(IconId picture, const QString& text, const QList<QKeySequence>& keys, std::function<void()> action) {
@@ -166,6 +180,9 @@ void ReviewPanel::createToolbar(QVBoxLayout* layout) {
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         top->addWidget(button);
     }
+    top->addWidget(addButton(IconId::Todo, tr("Comment on This Line"), {QKeySequence(Qt::Key_C)}, [this] { comment(); }));
+    top->addWidget(addButton(IconId::Copy, tr("Copy Comments"), {QKeySequence(Qt::SHIFT | Qt::Key_C)}, [this] { commentBar_->copyOpen(); }));
+    top->addWidget(addButton(IconId::Terminal, tr("Send Comments to Terminal"), {QKeySequence(Qt::Key_T)}, [this] { commentBar_->sendOpen(); }));
     top->addWidget(addButton(IconId::ArrowUp, tr("Previous Change"), {QKeySequence(Qt::Key_P)}, [this] { step(-1); }));
     top->addWidget(addButton(IconId::ArrowDown, tr("Next Change"), {QKeySequence(Qt::Key_N)}, [this] { step(1); }));
     top->addWidget(addButton(IconId::ArrowLeft, tr("Previous File"), {QKeySequence(Qt::Key_K)}, [this] { stepFile(-1); }));
@@ -218,6 +235,9 @@ void ReviewPanel::filesChanged() {
 
 void ReviewPanel::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
+    if (queue_->hasProject()) {
+        comments_->whenLoaded(this, [] {});
+    }
     if (!loading_) {
         load();
     }
@@ -318,7 +338,15 @@ void ReviewPanel::apply(Review review, bool keepView) {
         return;
     }
     Place target{file_, -1};
-    if (file_ >= 0) {
+    const ReviewComment* wanted = comments_->find(wantedComment_);
+    const int wantedFile = wanted != nullptr ? fileIndex(wanted->path) : -1;
+    if (wanted != nullptr && wantedFile < 0) {
+        wantedComment_ = 0;
+        emit message(tr("%1 has not changed since the comment was written.").arg(wanted->path));
+    }
+    if (wantedFile >= 0) {
+        target = {wantedFile, 0};
+    } else if (file_ >= 0) {
         const auto& hunks = review_.files.at(file_).hunks;
         const auto found = std::find_if(hunks.cbegin(), hunks.cend(), [&id](const ReviewHunk& hunk) { return hunk.id == id; });
         // 那一處不見了就停在原來的位置附近 / When that change is gone, stay close to where it was.
@@ -412,7 +440,9 @@ QString ReviewPanel::describeWhole(const ReviewFile& file) const {
 
 void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
     const bool focused = isAncestorOf(focusWidget()) && !list_->hasFocus();
+    shownLines_ = texts.after.split(u'\n');
     if (!texts.valid) {
+        wantedComment_ = 0;
         auto* label = new QLabel(describeWhole(file), area_);
         label->setAlignment(Qt::AlignCenter);
         label->setWordWrap(true);
@@ -427,6 +457,7 @@ void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
     setView(diff);
     diff_ = diff;
     updateSeenMarks();
+    updateCommentMarks();
     diff->onCurrentChanged = [this, diff, first = true]() mutable {
         if (diff != diff_) {
             return;
@@ -437,6 +468,9 @@ void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
         }
         if (std::exchange(first, false)) {
             hasShownDifference_ = true;
+            if (const ReviewComment* wanted = comments_->find(std::exchange(wantedComment_, 0))) {
+                diff->showRightLine(lineOf(*wanted));
+            }
             emit differenceShown();
         }
     };
@@ -545,6 +579,9 @@ void ReviewPanel::recordFinished() {
     // What is recorded is the content on screen, not what is on disk now, so later changes show up next time.
     auto point = std::make_shared<std::optional<Checkpoint>>();
     queue_->run(this, [point, tree = review_.to](const CheckpointStore& store, const QString&) { *point = finishReview(store, tree); }, [this, point] {
+        if (*point) {
+            comments_->removeHandled();
+        }
         emit message(*point ? tr("Everything is reviewed. The next review starts from here.") : tr("The review could not be saved."));
         forced_ = true;
         load();
@@ -564,6 +601,75 @@ void ReviewPanel::updateSeenMarks() {
         diff_->setSeen(seen);
     }
     updateStatus();
+}
+
+int ReviewPanel::lineOf(const ReviewComment& comment) const {
+    return locateComment(comment, shownLines_).value_or(comment.line) - 1;
+}
+
+void ReviewPanel::updateCommentMarks() {
+    if (diff_ == nullptr || file_ < 0) {
+        return;
+    }
+    const QString path = review_.files.at(file_).change.path;
+    QSet<int> lines;
+    for (const ReviewComment& comment : comments_->comments()) {
+        if (!comment.handled && comment.path == path) {
+            lines.insert(lineOf(comment));
+        }
+    }
+    diff_->setCommented(lines);
+}
+
+void ReviewPanel::comment() {
+    if (file_ < 0) {
+        return;
+    }
+    const ReviewFile& file = review_.files.at(file_);
+    ReviewComment draft;
+    draft.path = file.change.path;
+    draft.tree = review_.to;
+    const std::optional<DiffView::Line> line = diff_ != nullptr ? diff_->lineAtCursor() : std::nullopt;
+    draft.line = line ? line->number + 1 : 1;
+    draft.code = line ? line->text : QString();
+    draft.deletedLine = line && line->deleted;
+    commentBar_->compose(draft);
+}
+
+void ReviewPanel::showComment(int id) {
+    const ReviewComment* comment = comments_->find(id);
+    if (comment == nullptr) {
+        return;
+    }
+    wantedComment_ = id;
+    // 處理過的意見要看的是「寫了之後改了什麼」 / For a handled comment, what matters is what has changed since it was written.
+    const ReviewRequest since{ReviewBase::Point, comment->tree};
+    if (comment->handled && !comment->tree.isEmpty() && request_ != since) {
+        request_ = since;
+        forced_ = true;
+        newer_.reset();
+        load();
+        return;
+    }
+    const int file = fileIndex(comment->path);
+    if (file < 0) {
+        wantedComment_ = 0;
+        emit message(tr("%1 has no changes in this comparison.").arg(comment->path));
+    } else if (file == file_ && diff_ != nullptr) {
+        wantedComment_ = 0;
+        diff_->showRightLine(lineOf(*comment));
+    } else {
+        goTo({file, 0});
+    }
+}
+
+void ReviewPanel::sendComments(const QString& text) {
+    if (hooks_.sendToTerminal(text)) {
+        emit message(tr("The comments are in the terminal. Press Enter there to send them."));
+        return;
+    }
+    commentBar_->copyOpen();
+    emit message(tr("The terminal is not ready for pasted text, so the comments were copied instead."));
 }
 
 void ReviewPanel::revertCurrent() {
@@ -618,6 +724,10 @@ void ReviewPanel::undoLastRevert() {
 }
 
 void ReviewPanel::openCurrent() {
+    if (commentBar_->listHasFocus()) {
+        showComment(commentBar_->currentId());
+        return;
+    }
     if (file_ < 0) {
         return;
     }
