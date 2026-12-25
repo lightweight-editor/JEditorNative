@@ -46,6 +46,10 @@ public:
     /// 若伺服器未訂閱資料夾變更，就需要以新清單重新初始化。
     /// A server that did not register for folder changes needs a fresh initialization.
     bool setWorkspaceFolders(const QStringList& folders);
+    /// 檔案在磁碟上變了（FileEvent 陣列）。只送給登記過的伺服器；沒有這個通知，伺服器對沒開啟的檔案會一直用舊內容。
+    /// Files changed on disk (an array of FileEvent). Sent only to servers that registered; without it a server keeps
+    /// using the old content of files that are not open.
+    void reportFileChanges(const QJsonArray& events);
 
     /// 依協定關閉伺服器，逾時就強制結束 / Shut the server down by the protocol, killing it on timeout.
     void stop();
@@ -99,7 +103,7 @@ private:
     void handleMessage(const QJsonObject& message);
     void handleServerRequest(const QJsonObject& message);
     void handleNotification(const QJsonObject& message);
-    void updateFolderRegistrations(const QJsonObject& params, bool add);
+    void updateRegistrations(const QJsonObject& params, bool add);
     void onInitialized(const QJsonValue& result);
     QJsonObject initializeParams() const;
 
@@ -111,6 +115,7 @@ private:
     QString rootPath_;
     QJsonArray workspaceFolders_;
     QSet<QString> folderSubscriptions_;
+    QSet<QString> fileSubscriptions_;
     QSet<QString> openDocuments_;
     QString serverName_;
     int nextId_ = 1;

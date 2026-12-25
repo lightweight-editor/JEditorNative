@@ -18,6 +18,7 @@ namespace je {
 namespace {
 
 constexpr auto kFoldersChanged = "workspace/didChangeWorkspaceFolders";
+constexpr auto kFilesChanged = "workspace/didChangeWatchedFiles";
 constexpr int kShutdownTimeoutMs = 2000;
 constexpr int kMethodNotFound = -32601;
 constexpr int kRequestCancelled = -32800;
@@ -191,6 +192,7 @@ QJsonObject LspClient::initializeParams() const {
         {"applyEdit", true},
         {"workspaceEdit", QJsonObject{{"documentChanges", true}}},
         {"executeCommand", QJsonObject{}},
+        {"didChangeWatchedFiles", QJsonObject{{"dynamicRegistration", true}, {"relativePatternSupport", false}}},
     };
     const QString rootUri = pathToUri(rootPath_);
     return {
@@ -241,7 +243,13 @@ bool LspClient::setWorkspaceFolders(const QStringList& folders) {
     return true;
 }
 
-void LspClient::updateFolderRegistrations(const QJsonObject& params, bool add) {
+void LspClient::reportFileChanges(const QJsonArray& events) {
+    if (ready_ && shutdown_ == Shutdown::None && !events.isEmpty() && !fileSubscriptions_.isEmpty()) {
+        notify(QLatin1StringView(kFilesChanged), QJsonObject{{"changes", events}});
+    }
+}
+
+void LspClient::updateRegistrations(const QJsonObject& params, bool add) {
     // LSP 3.17 的取消註冊欄位拼成 unregisterations，也接受修正後的拼法。
     // LSP 3.17 spells the field unregisterations. Accept the corrected spelling too.
     const auto unregister = params.contains("unregisterations") ? "unregisterations" : "unregistrations";
@@ -249,12 +257,17 @@ void LspClient::updateFolderRegistrations(const QJsonObject& params, bool add) {
     for (const auto& value : registrations) {
         const auto entry = value.toObject();
         const auto id = entry.value("id").toString();
-        if (!id.isEmpty() && entry.value("method").toString() == QLatin1StringView(kFoldersChanged)) {
-            if (add) {
-                folderSubscriptions_.insert(id);
-            } else {
-                folderSubscriptions_.remove(id);
-            }
+        const auto method = entry.value("method").toString();
+        auto* subscriptions = method == QLatin1StringView(kFoldersChanged) ? &folderSubscriptions_
+                              : method == QLatin1StringView(kFilesChanged) ? &fileSubscriptions_
+                                                                           : nullptr;
+        if (id.isEmpty() || subscriptions == nullptr) {
+            continue;
+        }
+        if (add) {
+            subscriptions->insert(id);
+        } else {
+            subscriptions->remove(id);
         }
     }
 }
@@ -417,7 +430,7 @@ void LspClient::handleServerRequest(const QJsonObject& message) {
     } else if (method == "workspace/workspaceFolders") {
         reply.insert("result", workspaceFolders_);
     } else if (method == "client/registerCapability" || method == "client/unregisterCapability") {
-        updateFolderRegistrations(message.value("params").toObject(), method == "client/registerCapability");
+        updateRegistrations(message.value("params").toObject(), method == "client/registerCapability");
         reply.insert("result", QJsonValue::Null);
     } else if (method == "window/workDoneProgress/create" || method == "window/showMessageRequest") {
         reply.insert("result", QJsonValue::Null);

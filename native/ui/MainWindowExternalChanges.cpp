@@ -1,0 +1,32 @@
+// MainWindow 對外部修改的反應：終端機、git 或 AI 代理改了檔案，語言伺服器與檔案清單都要跟上。
+// How MainWindow reacts to changes made elsewhere: when a terminal, git or an AI agent changes files, the language
+// servers and the file list have to follow.
+#include "ui/MainWindow.h"
+
+#include "core/FileIndex.h"
+#include "core/GitRepository.h"
+#include "core/ProjectWatcher.h"
+#include "ui/GitIntegration.h"
+#include "ui/LspManager.h"
+
+#include <QGuiApplication>
+
+namespace je {
+
+void MainWindow::createExternalChanges() {
+    auto* watcher = new ProjectWatcher(this);
+    const auto follow = [this, watcher] { watcher->setRoot(projectRoot_); };
+    connect(fileIndex_, &FileIndex::projectChanged, watcher, follow);
+    connect(watcher, &ProjectWatcher::activity, this, [this] { fileIndex_->detectChanges(); });
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive && !projectRoot_.isEmpty()) {
+            fileIndex_->detectChanges();
+        }
+    });
+    connect(fileIndex_, &FileIndex::externalChanges, this, [this](const ProjectChanges& changes) {
+        lsp_->reportFileChanges(changes);
+        git_->repository()->scheduleRefresh();
+    });
+}
+
+}  // namespace je

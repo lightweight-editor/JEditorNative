@@ -4,10 +4,12 @@
 
 #include <QFutureWatcher>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 
 namespace je {
@@ -31,7 +33,22 @@ struct ProjectFiles {
     QStringList all;
     QStringList sources;
     QStringList tests;
+    /// 和 all 同順序：每個檔案的時間與大小合成的 8 個位元組，用來看出外部修改。
+    /// In the order of all: eight bytes per file from its time and size, to notice changes made elsewhere.
+    QList<quint64> stamps;
 };
+
+/// 兩次掃描之間的差別（相對路徑）/ What differs between two scans, as relative paths.
+struct ProjectChanges {
+    QStringList created;
+    QStringList changed;
+    QStringList deleted;
+
+    bool isEmpty() const { return created.isEmpty() && changed.isEmpty() && deleted.isEmpty(); }
+    qsizetype size() const { return created.size() + changed.size() + deleted.size(); }
+};
+
+ProjectChanges compareProjectFiles(const ProjectFiles& before, const ProjectFiles& after);
 
 class FileIndex : public QObject {
     Q_OBJECT
@@ -46,6 +63,12 @@ public:
     void setLayout(const ProjectLayout& layout);
     /// 保留附加根目錄和標記重新掃描 / Rescan the same roots and marks.
     void refresh();
+    /// 在背景重新掃描並和目前的清單比對，有差別才更新清單、發出 externalChanges。清單在這段時間仍然可用。
+    /// done 在這次呼叫之後才開始的比對結束時執行（專案沒開時立刻執行）；context 消失就不執行。
+    /// Scan again on a worker and compare with the current list; only a difference updates the list and emits
+    /// externalChanges. The list stays usable meanwhile. done runs when a comparison that began after this call ends (at
+    /// once without a project), and never after context is gone.
+    void detectChanges(QObject* context = nullptr, std::function<void()> done = {});
 
     quint64 generation() const { return generation_; }
     const ProjectLayout& layout() const { return layout_; }
@@ -60,9 +83,25 @@ signals:
     void rebuilding();
     void cancelled();
     void ready();
+    /// 檔案在磁碟上變了：可能是別的程式，也可能是這個編輯器存檔。
+    /// Files changed on disk, by another program or by this editor saving.
+    void externalChanges(const je::ProjectChanges& changes);
 
 private:
+    struct Waiter {
+        QPointer<QObject> context;
+        bool hasContext = false;
+        std::function<void()> done;
+    };
+    struct Detection {
+        ProjectFiles files;
+        ProjectChanges changes;
+    };
+
     void cancelRunning();
+    void startDetection();
+    void finishDetection();
+    static void release(QList<Waiter> waiters);
 
     quint64 generation_ = 0;
     ProjectLayout layout_;
@@ -70,6 +109,10 @@ private:
     bool ready_ = false;
     std::shared_ptr<std::atomic_bool> cancel_;
     QFutureWatcher<ProjectFiles>* watcher_ = nullptr;
+    QFutureWatcher<Detection>* detector_ = nullptr;
+    /// 等目前這次比對，以及等下一次比對的 / Waiting for the running comparison, and for the next one.
+    QList<Waiter> waiting_;
+    QList<Waiter> queued_;
 };
 
 }  // namespace je

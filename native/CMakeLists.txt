@@ -54,6 +54,7 @@ add_library(jeditor_core STATIC
     core/ProcessStats.cpp
     core/ScratchFiles.cpp
     core/ProjectRoot.cpp
+    core/ProjectWatcher.cpp
     core/ProjectLayout.cpp
     core/ProjectFileChange.cpp
     core/NavigationHistory.cpp
@@ -322,6 +323,7 @@ add_library(jeditor_ui STATIC
     ui/PluginSettingsPages.cpp
     ui/MainWindowCode.cpp
     ui/MainWindowEdit.cpp
+    ui/MainWindowExternalChanges.cpp
     ui/MainWindowNavigate.cpp
     ui/MainWindowProjectLifecycle.cpp
     ui/branding.qrc

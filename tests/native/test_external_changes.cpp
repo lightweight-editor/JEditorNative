@@ -1,0 +1,205 @@
+// 其他程式改檔：檔案清單的比對、資料夾監看，以及真正的語言伺服器會不會更新沒開啟的檔案。
+// Files changed by other programs: comparing the file list, watching the folder, and whether a real language server
+// refreshes what it knows about files that are not open.
+#include "core/FileIndex.h"
+#include "core/Interpreter.h"
+#include "core/LanguageServers.h"
+#include "core/LspClient.h"
+#include "core/LspFeatures.h"
+#include "core/LspTypes.h"
+#include "core/ProjectWatcher.h"
+
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include <algorithm>
+
+namespace {
+
+constexpr int kServerTimeoutMs = 60000;
+
+bool write(const QString& path, const QByteArray& text) {
+    QFile file(path);
+    return QDir().mkpath(QFileInfo(path).path()) && file.open(QIODevice::WriteOnly) && file.write(text) == text.size();
+}
+
+}  // namespace
+
+class TestExternalChanges : public QObject {
+    Q_OBJECT
+
+private slots:
+    void theIndexSaysWhatChanged() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.filePath("keep.py"), "a = 1\n") && write(dir.filePath("edit.py"), "b = 1\n") && write(dir.filePath("gone.py"), "c = 1\n"));
+        je::FileIndex index;
+        index.rebuild(dir.path());
+        QTRY_VERIFY(index.isReady());
+        QSignalSpy changes(&index, &je::FileIndex::externalChanges);
+        QSignalSpy ready(&index, &je::FileIndex::ready);
+
+        bool done = false;
+        index.detectChanges(this, [&done] { done = true; });
+        QTRY_VERIFY(done);
+        QCOMPARE(changes.size(), 0);
+
+        QVERIFY(write(dir.filePath("edit.py"), "b = 22\n") && write(dir.filePath("pkg/new.py"), "d = 1\n") && QFile::remove(dir.filePath("gone.py")));
+        done = false;
+        index.detectChanges(this, [&done] { done = true; });
+        QVERIFY(index.isReady());
+        QTRY_VERIFY(done);
+        QCOMPARE(changes.size(), 1);
+        const auto found = changes.first().first().value<je::ProjectChanges>();
+        QCOMPARE(found.created, QStringList{"pkg/new.py"});
+        QCOMPARE(found.changed, QStringList{"edit.py"});
+        QCOMPARE(found.deleted, QStringList{"gone.py"});
+        QCOMPARE(index.files(), (QStringList{"edit.py", "keep.py", "pkg/new.py"}));
+        QCOMPARE(ready.size(), 1);
+    }
+
+    void aRequestDuringAComparisonGetsItsOwn() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.filePath("a.py"), "a = 1\n"));
+        je::FileIndex index;
+        index.rebuild(dir.path());
+        // 索引還沒好就要求，也會等到結果；專案關掉時不會永遠等下去
+        // Asking before the index is ready still gets an answer, and closing the project never leaves anyone waiting.
+        int answers = 0;
+        index.detectChanges(this, [&answers] { ++answers; });
+        QTRY_COMPARE(answers, 1);
+        index.detectChanges(this, [&answers] { ++answers; });
+        QVERIFY(write(dir.filePath("a.py"), "a = 12345\n"));
+        QSignalSpy changes(&index, &je::FileIndex::externalChanges);
+        index.detectChanges(this, [&answers] { ++answers; });
+        QTRY_COMPARE(answers, 3);
+        QCOMPARE(changes.size(), 1);
+        {
+            QObject gone;
+            index.detectChanges(&gone, [&answers] { ++answers; });
+        }
+        index.detectChanges(this, [&answers] { ++answers; });
+        index.rebuild({});
+        QCOMPARE(answers, 4);
+    }
+
+    void theWatcherNoticesChangesInSubfolders() {
+        QTemporaryDir dir;
+        QVERIFY(write(dir.filePath("deep/inside/a.py"), "a = 1\n"));
+        je::ProjectWatcher watcher;
+        watcher.setRoot(dir.path());
+        if (!watcher.isWatching()) {
+            QSKIP("this platform has no folder watching; the check on activation is used");
+        }
+        QSignalSpy activity(&watcher, &je::ProjectWatcher::activity);
+        QVERIFY(write(dir.filePath("deep/inside/a.py"), "a = 2\n"));
+        QTRY_COMPARE(activity.size(), 1);
+        QVERIFY(write(dir.filePath("deep/other/b.py"), "b = 1\n"));
+        QTRY_COMPARE(activity.size(), 2);
+        // 停止後不再通知，資料夾也刪得掉 / Silent once stopped, and the folder can be removed.
+        watcher.setRoot({});
+        QVERIFY(write(dir.filePath("deep/inside/a.py"), "a = 3\n"));
+        QTest::qWait(2 * je::ProjectWatcher::kQuietMs);
+        QCOMPARE(activity.size(), 2);
+        QVERIFY(dir.remove());
+    }
+
+    void tenThousandFilesAreComparedQuickly() {
+        QTemporaryDir dir;
+        constexpr int kFolders = 100;
+        constexpr int kFilesEach = 100;
+        for (int folder = 0; folder < kFolders; ++folder) {
+            for (int file = 0; file < kFilesEach; ++file) {
+                QVERIFY(write(dir.filePath(QStringLiteral("p%1/m%2.py").arg(folder).arg(file)), "x = 1\n"));
+            }
+        }
+        je::FileIndex index;
+        index.rebuild(dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(index.isReady(), kServerTimeoutMs);
+        QElapsedTimer timer;
+        timer.start();
+        bool done = false;
+        index.detectChanges(this, [&done] { done = true; });
+        const qint64 blocked = timer.elapsed();
+        QTRY_VERIFY_WITH_TIMEOUT(done, kServerTimeoutMs);
+        qInfo("10,000 files compared in %lld ms, %lld ms on the calling thread", timer.elapsed(), blocked);
+        QVERIFY(blocked < 20);
+    }
+
+    void theServerLearnsAboutFilesThatAreNotOpen_data() {
+        QTest::addColumn<QStringList>("command");
+        const QString ty = qEnvironmentVariable("JEDITOR_TEST_TY");
+        const QStringList pyright = je::resolveServerCommand(je::defaultServerCandidates("python"), [](const QString& program) {
+            return je::findProgram(program, {});
+        });
+        QTest::newRow("ty") << (ty.isEmpty() ? QStringList() : QStringList{ty, "server"});
+        QTest::newRow("installed server") << pyright;
+    }
+
+    void theServerLearnsAboutFilesThatAreNotOpen() {
+        QFETCH(QStringList, command);
+        if (command.isEmpty()) {
+            QSKIP("this language server is not available");
+        }
+        QTemporaryDir dir;
+        const QString root = QFileInfo(dir.path()).canonicalFilePath();
+        const QString main = root + "/main.py";
+        const QByteArray source = "import lib\n\nvalue: int = lib.size(1)\n";
+        QVERIFY(write(main, source) && write(root + "/lib.py", "def size(x: int) -> int:\n    return x\n"));
+        je::FileIndex index;
+        index.rebuild(root);
+        QTRY_VERIFY(index.isReady());
+
+        je::LspClient client;
+        QStringList messages;
+        bool answered = false;
+        connect(&client, &je::LspClient::diagnosticsPublished, this, [&](const QString& path, const QJsonArray& array) {
+            if (je::pathKey(path) == je::pathKey(main)) {
+                answered = true;
+                messages.clear();
+                for (const je::Diagnostic& diagnostic : je::parseDiagnostics(array)) {
+                    if (diagnostic.severity == je::DiagnosticSeverity::Error) {
+                        messages.append(diagnostic.message);
+                    }
+                }
+            }
+        });
+        connect(&index, &je::FileIndex::externalChanges, &client,
+                [&](const je::ProjectChanges& changes) { client.reportFileChanges(je::fileEvents(root, changes)); });
+        QVERIFY(client.start(command, root));
+        client.notify("textDocument/didOpen",
+                      QJsonObject{{"textDocument", QJsonObject{{"uri", je::pathToUri(main)}, {"languageId", "python"}, {"version", 1},
+                                                               {"text", QString::fromUtf8(source)}}}});
+        QTRY_VERIFY_WITH_TIMEOUT(answered, kServerTimeoutMs);
+        QVERIFY2(messages.isEmpty(), qPrintable(messages.join('\n')));
+
+        QSignalSpy sent(&client, &je::LspClient::messageSent);
+        index.detectChanges();
+        QTest::qWait(300);
+        QCOMPARE(sent.size(), 0);
+
+        QVERIFY(write(root + "/lib.py", "def size(x: str) -> str:\n    return x + x\n"));
+        index.detectChanges();
+        QTRY_VERIFY_WITH_TIMEOUT(!messages.isEmpty(), kServerTimeoutMs);
+        QVERIFY(write(root + "/lib.py", "def size(x: int) -> int:\n    return x\n"));
+        index.detectChanges();
+        QTRY_VERIFY_WITH_TIMEOUT(messages.isEmpty(), kServerTimeoutMs);
+        QVERIFY(QFile::remove(root + "/lib.py"));
+        index.detectChanges();
+        QTRY_VERIFY_WITH_TIMEOUT(!messages.isEmpty(), kServerTimeoutMs);
+        QVERIFY(write(root + "/lib.py", "def size(x: int) -> int:\n    return x\n"));
+        index.detectChanges();
+        QTRY_VERIFY_WITH_TIMEOUT(messages.isEmpty(), kServerTimeoutMs);
+
+        QSignalSpy stopped(&client, &je::LspClient::stopped);
+        client.stop();
+        QVERIFY(!stopped.isEmpty() || stopped.wait(kServerTimeoutMs));
+    }
+};
+
+QTEST_MAIN(TestExternalChanges)
+#include "test_external_changes.moc"

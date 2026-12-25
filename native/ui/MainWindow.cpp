@@ -146,6 +146,7 @@ MainWindow::MainWindow(QWidget* parent)
     createNotifications();
     createRecovery();
     createDocks();
+    createExternalChanges();
     createEditorViewFeatures();
     createEditingTools();
     createNavigationActions();

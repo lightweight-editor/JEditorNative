@@ -130,6 +130,9 @@ protected:
 
 private:
     void createDocks();
+    // 終端機或 AI 代理改檔後的反應（MainWindowExternalChanges.cpp）
+    // Following files that a terminal or an AI agent changes (MainWindowExternalChanges.cpp).
+    void createExternalChanges();
     void createMenus();
     /// 把長選單的相關項目收進子選單（MainWindowMenuLayout.cpp）/ Gathers related items of long menus into submenus.
     void organizeMenus();

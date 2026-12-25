@@ -55,6 +55,7 @@ jeditor_add_test(test_language_servers jeditor_core)
 jeditor_add_test(test_language_servers_multi jeditor_core)
 jeditor_add_test(test_text_search jeditor_core)
 jeditor_add_test(test_file_index jeditor_core)
+jeditor_add_test(test_external_changes jeditor_core)
 jeditor_add_test(test_project_layout jeditor_core)
 jeditor_add_test(test_project_files jeditor_core)
 jeditor_add_test(test_process_stats jeditor_core)
@@ -244,7 +245,7 @@ jeditor_add_test(test_lsp_integration jeditor_core)
 get_target_property(_qmake Qt6::qmake IMPORTED_LOCATION)
 get_filename_component(_qt_bin ${_qmake} DIRECTORY)
 jeditor_add_test(test_editor_formatting jeditor_ui)
-set_tests_properties(test_lsp_integration test_editor_formatting test_semantic_colors PROPERTIES
+set_tests_properties(test_lsp_integration test_editor_formatting test_semantic_colors test_external_changes PROPERTIES
     TIMEOUT 180
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${JEDITOR_TEST_VENV_SCRIPTS};PATH=path_list_prepend:${_qt_bin}")
 

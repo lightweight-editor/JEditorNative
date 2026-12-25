@@ -47,6 +47,7 @@ NavigationActions::NavigationActions(QMainWindow* window, Hooks hooks)
     : QObject(window), window_(window), hooks_(std::move(hooks)), symbols_(new SymbolIndex(this)), shiftTimer_(new QTimer(this)) {
     if (hooks_.fileIndex && hooks_.fileIndex()) {
         connect(hooks_.fileIndex(), &FileIndex::rebuilding, symbols_, &SymbolIndex::markStale);
+        connect(hooks_.fileIndex(), &FileIndex::externalChanges, symbols_, &SymbolIndex::markStale);
         connect(hooks_.fileIndex(), &FileIndex::projectChanged, this, &NavigationActions::cancelRelations);
     }
     shiftTimer_->setSingleShot(true);

@@ -3,6 +3,7 @@
 #include "core/LspTypes.h"
 
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 #include <QString>
@@ -10,6 +11,8 @@
 #include <utility>
 
 namespace je {
+
+struct ProjectChanges;
 
 /// 一個快速修正或重構動作（codeAction 結果的一項）/ One quick fix or refactoring (an entry of a codeAction result).
 struct CodeActionEntry {
@@ -81,5 +84,9 @@ QList<NamedRegion> customRegions(const QString& text);
 
 /// 把診斷轉回 LSP 的 JSON，放進 codeAction 的 context / A diagnostic back as LSP JSON, for a codeAction context.
 QJsonObject toJson(const Diagnostic& diagnostic);
+
+/// 專案檔案的變動，寫成 workspace/didChangeWatchedFiles 的 FileEvent 清單。
+/// The project's file changes as the FileEvent list of workspace/didChangeWatchedFiles.
+QJsonArray fileEvents(const QString& root, const ProjectChanges& changes);
 
 }  // namespace je

@@ -1,8 +1,10 @@
 #include "ui/LspManager.h"
 
+#include "core/FileIndex.h"
 #include "core/Interpreter.h"
 #include "core/LanguageServers.h"
 #include "core/LspClient.h"
+#include "core/LspFeatures.h"
 #include "core/WorkspaceDiagnostics.h"
 #include "core/PluginCommands.h"
 #include "core/PluginRegistry.h"
@@ -413,6 +415,18 @@ void LspManager::setChecksWholeProject(bool enabled) {
     if (enabled) {
         // 還沒開過 Python 檔也要開始檢查 / Start checking even before a Python file was opened.
         clientFor(QStringLiteral("python"));
+    }
+}
+
+void LspManager::reportFileChanges(const ProjectChanges& changes) {
+    const QJsonArray events = fileEvents(project_.root(), changes);
+    for (LspClient* client : std::as_const(clients_)) {
+        client->reportFileChanges(events);
+    }
+    for (const QList<ExtraServer>& servers : std::as_const(extras_)) {
+        for (const ExtraServer& server : servers) {
+            server.client->reportFileChanges(events);
+        }
     }
 }
 

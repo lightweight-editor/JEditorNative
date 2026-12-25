@@ -91,6 +91,13 @@ repository). Builds without the number never look by themselves.
 an older text revision. The map moves with every `DocumentMirror::changed`, before Qt colours the edited lines, so names keep
 their colour until the next answer. Only lines whose tokens differ are coloured again, in batches.
 
+**Changes made elsewhere.** `ProjectWatcher` says only that something moved in the project folder: one change notification
+handle for the whole tree on Windows, inotify on Linux, nothing on macOS. After half a second of quiet, or three seconds of
+activity, and whenever the window becomes active, `FileIndex::detectChanges` scans again on a worker and compares eight bytes
+per file (time and size). The list stays usable meanwhile. A difference updates it and emits `externalChanges`; `LspManager`
+passes that on as `workspace/didChangeWatchedFiles` to the servers that registered for it, without which they keep using the old
+content of files that are not open. A caller that needs fresh answers passes `detectChanges` a callback.
+
 **Whole-project problems.** Check Whole Project in the Problems window (`problems/wholeProject`, off by default) sets the Python
 server's `diagnosticMode` to `workspace`. basedpyright then publishes every file. For a server with `workspaceDiagnostics`,
 such as ty, `core/WorkspaceDiagnostics` keeps one `workspace/diagnostic` request open and takes partial results as they come;
