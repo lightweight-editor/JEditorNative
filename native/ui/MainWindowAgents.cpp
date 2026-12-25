@@ -35,12 +35,15 @@
 #include <QFutureWatcher>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPointer>
 #include <QProcess>
 #include <QStatusBar>
 #include <QTextDocument>
 #include <QTimer>
 #include <QToolButton>
 #include <QtConcurrentRun>
+
+#include <algorithm>
 
 namespace je {
 
@@ -181,17 +184,22 @@ void MainWindow::addAgentHookActions(QMenu* menu) {
     addAction(hooks, QStringLiteral("Codex"), QKeySequence(), [copy] { copy(codexStatusHooks(McpBridge::helperPath()), QStringLiteral("~/.codex/hooks.json")); });
 }
 
+void MainWindow::startAgentWith(const QString& text) {
+    if (text.size() <= kMaxAgentPrompt) {
+        startAgentHere(text);
+        return;
+    }
+    QApplication::clipboard()->setText(text);
+    statusBar()->showMessage(tr("The text is too long to start an agent with, so it was copied. Paste it once the agent is ready."), kStatusMs);
+    startAgentHere();
+}
+
 void MainWindow::sendToAgent(const QString& text) {
     QList<AgentSession> here;
     for (const AgentSession& agent : agents_->everywhere()) {
         if (terminal_->terminalNamed(agent.terminal) != nullptr) {
             here.append(agent);
         }
-    }
-    if (here.isEmpty()) {
-        // 也許是認不出來的代理，交給目前的終端機 / It may be an agent that is not recognized, so use the current terminal.
-        offerToAgent(text, terminal_->currentTerminal(), nullptr);
-        return;
     }
     if (here.size() == 1) {
         offerToAgent(text, terminal_->terminalNamed(here.constFirst().terminal), &here.constFirst());
@@ -205,7 +213,23 @@ void MainWindow::sendToAgent(const QString& text) {
         menu->addAction(agentIcon(agent.phase), agentText(agent).replace(u'&', QStringLiteral("&&")), this,
                         [this, text, agent] { offerToAgent(text, terminal_->terminalNamed(agent.terminal), &agent); });
     }
-    menu->setActiveAction(menu->actions().value(1));
+    if (here.isEmpty()) {
+        QAction* start = menu->addAction(icon(IconId::Agent), tr("Start an Agent…"), this, [this, text] { startAgentWith(text); });
+        start->setObjectName(QStringLiteral("startAgentWithText"));
+        start->setEnabled(!projectRoot_.isEmpty());
+        // 也許是認不出來的代理 / It may be an agent that is not recognized.
+        if (TerminalWidget* current = terminal_->currentTerminal()) {
+            menu->addAction(icon(IconId::Terminal), tr("The Current Terminal"), this,
+                            [this, text, current = QPointer<TerminalWidget>(current)] { offerToAgent(text, current, nullptr); });
+        }
+        QAction* copy = menu->addAction(icon(IconId::Copy), tr("The Clipboard"), this, [this, text] {
+            QApplication::clipboard()->setText(text);
+            statusBar()->showMessage(tr("The text was copied."), kStatusMs);
+        });
+        copy->setObjectName(QStringLiteral("copyForAgent"));
+    }
+    const QList<QAction*> actions = menu->actions();
+    menu->setActiveAction(*std::find_if(actions.cbegin(), actions.cend(), [](const QAction* action) { return !action->isSeparator() && action->isEnabled(); }));
     menu->popup(QCursor::pos());
 }
 
@@ -281,7 +305,7 @@ void MainWindow::rememberAgentPanel() const {
 }
 
 void MainWindow::connectAgentPanel(AgentPanel* panel) {
-    connect(panel, &AgentPanel::startRequested, this, &MainWindow::startAgentHere);
+    connect(panel, &AgentPanel::startRequested, this, [this] { startAgentHere(); });
     connect(panel, &AgentPanel::worktreesRequested, git_, &GitIntegration::showWorktrees);
     connect(panel, &AgentPanel::resumeRequested, this, &MainWindow::resumeConversation);
     connect(panel, &AgentPanel::claudeLimitsRequested, this, &MainWindow::copyClaudeStatusLine);
@@ -302,12 +326,12 @@ void MainWindow::connectAgentPanel(AgentPanel* panel) {
     });
 }
 
-void MainWindow::startAgentHere() {
+void MainWindow::startAgentHere(const QString& prompt) {
     if (projectRoot_.isEmpty()) {
         statusBar()->showMessage(tr("Open a project first"), kStatusMs);
         return;
     }
-    StartAgentDialog dialog(projectRoot_, projectRoot_, this);
+    StartAgentDialog dialog(projectRoot_, projectRoot_, prompt, this);
     if (dialog.exec() == QDialog::Accepted) {
         startAgent(dialog.value());
     }

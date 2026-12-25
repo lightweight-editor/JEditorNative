@@ -7,6 +7,7 @@
 class QLabel;
 class QMovie;
 class QScrollArea;
+class QScrollBar;
 
 namespace je {
 
@@ -21,6 +22,9 @@ public:
     static constexpr int kMaxSide = 4096;
 
     explicit ImageViewer(const QString& path, QWidget* parent = nullptr);
+    /// 不在磁碟上的圖，例如提交裡的；name 的副檔名說明格式。動畫只顯示第一格
+    /// An image that is not on disk, such as one in a commit. The suffix of name tells the format. Of an animation, only the first frame is shown.
+    ImageViewer(const QString& name, const QByteArray& content, QWidget* parent);
     ~ImageViewer() override;
 
     QString filePath() const { return path_; }
@@ -30,9 +34,14 @@ public:
     void actualSize();
     double zoom() const { return zoom_; }
     QSize imageSize() const { return image_.size(); }
+    /// 用另一個檢視的大小顯示 / Show at the size that another view uses.
+    void showLike(const ImageViewer& other);
+    QScrollBar* scrollBar(Qt::Orientation direction) const;
 
 signals:
     void loaded();
+    /// 使用者改了顯示的大小 / The user changed the size on screen.
+    void zoomed();
     void editAsTextRequested(const QString& path);
 
 protected:
@@ -45,6 +54,9 @@ private:
     void render();
 
     QString path_;
+    /// 解碼完就放掉 / Released once it is decoded.
+    QByteArray content_;
+    qint64 bytes_ = 0;
     QScrollArea* scroll_;
     QLabel* canvas_;
     QLabel* info_;

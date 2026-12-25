@@ -388,8 +388,7 @@ void GitWorktreesDialog::readNext(QStringList waiting, qint64 startedAt) {
     });
     GitContext git = checkpointContext(path);
     git.cancelled = cancelled_;
-    watcher->setFuture(QtConcurrent::run(overviewPool(), &readWorktreeState, git, hooks_.checkpointsFolder,
-                                         openSettings()->value(QLatin1StringView(settings_keys::kReviewCountOwn), true).toBool()));
+    watcher->setFuture(QtConcurrent::run(overviewPool(), &readWorktreeState, git, hooks_.checkpointsFolder, savedSeenRule()));
 }
 
 void GitWorktreesDialog::showAgents() {
@@ -520,7 +519,7 @@ void GitWorktreesDialog::startAgent() {
         return;
     }
     const QString path = current()->path;
-    StartAgentDialog dialog(path, worktrees_.first().path, this);
+    StartAgentDialog dialog(path, worktrees_.first().path, {}, this);
     if (dialog.exec() == QDialog::Accepted) {
         hooks_.launch(path, dialog.value());
     }

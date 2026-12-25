@@ -545,7 +545,8 @@ private:
     void openAgentPanelAtStart();
     void rememberAgentPanel() const;
     void connectAgentPanel(AgentPanel* panel);
-    void startAgentHere();
+    /// prompt 是先填好的要做的事 / prompt fills in the task beforehand.
+    void startAgentHere(const QString& prompt = {});
     /// 把 Claude Code 的狀態列設定複製起來，額度才會送到編輯器 / Copy the status line for Claude Code that sends its limits to the editor.
     void copyClaudeStatusLine();
     /// 先跑準備指令，再啟動代理 / Runs the setup, then starts the agent.
@@ -563,6 +564,8 @@ private:
     /// 放進代理的輸入欄，由使用者按 Enter；有好幾個代理時先問要給誰
     /// Puts text in an agent's input for the user to submit, and asks which agent when there are several.
     void sendToAgent(const QString& text);
+    /// 沒有代理時，用這段文字啟動一個 / With no agent running, start one with this text.
+    void startAgentWith(const QString& text);
     void offerToAgent(const QString& text, TerminalWidget* terminal, const AgentSession* agent);
     void sendDebugStateToAgent();
     /// 代理用 MCP 寫下的一行進度 / The line about its progress that an agent wrote through MCP.

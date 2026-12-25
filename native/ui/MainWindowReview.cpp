@@ -128,6 +128,9 @@ void MainWindow::answerReviewComments(std::function<void(const QJsonObject&)> re
                 const QStringList lines = file.open(QIODevice::ReadOnly) ? reviewText(file.readAll()).split(u'\n') : QStringList();
                 const std::optional<int> line = locateComment(comment, lines);
                 QJsonObject entry{{"id", comment.id}, {"path", comment.path}, {"line", line.value_or(comment.line)}, {"comment", comment.text}};
+                if (comment.lines > 1 && !comment.deletedLine) {
+                    entry.insert(QStringLiteral("end_line"), line.value_or(comment.line) + comment.lines - 1);
+                }
                 entry.insert(comment.deletedLine ? QStringLiteral("deleted_code") : QStringLiteral("code"), comment.code);
                 if (!line) {
                     entry.insert(QStringLiteral("changed_since"), true);

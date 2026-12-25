@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Comparison.h"
+#include "core/SpaceChanges.h"
 
 #include <QList>
 #include <QSet>
@@ -24,7 +25,7 @@ public:
     enum class Mode { Revisions, Draft };
 
     DiffView(QWidget* parent, const QString& leftTitle, const QString& leftText, const QString& rightTitle,
-             const QString& rightText, Mode mode);
+             const QString& rightText, Mode mode, std::optional<SpaceMeaning> ignoreSpace = {});
 
     QString draftText() const;
     QPlainTextEdit* rightEditor() const { return right_; }
@@ -37,13 +38,15 @@ public:
     int currentHunk() const { return current_; }
     /// 目前這一列在右邊檔案裡是第幾行（從 0 開始），沒有就是 -1 / The current row's line in the right file, from 0; -1 for none.
     int rightLineAtCursor() const;
-    struct Line {
-        int number = 0;  ///< 右邊檔案的行號，從 0 開始 / The line in the right file, from 0.
+    struct Lines {
+        int number = 0;  ///< 第一行在右邊檔案的行號，從 0 開始 / The first line's number in the right file, from 0.
+        int count = 1;
         QString text;
-        bool deleted = false;  ///< 只有左邊有；number 是它後面那一行 / Only on the left; number is the line after it.
+        bool deleted = false;  ///< 只有左邊有；number 是它們後面那一行 / Only on the left; number is the line after them.
     };
-    /// 目前這一列；檔案是空的就沒有 / The current row; nothing for an empty comparison.
-    std::optional<Line> lineAtCursor() const;
+    /// 選取的行，沒有選取就是目前這一行；檔案是空的就沒有
+    /// The selected lines, or the current one without a selection; nothing for an empty comparison.
+    std::optional<Lines> selectedLines() const;
     /// 標出有意見的行（右邊檔案的行號，從 0 開始）/ Mark the lines that have comments, by their number in the right file from 0.
     void setCommented(const QSet<int>& rightLines);
     /// 標出有審查提示的行 / Mark the lines that have a review hint.
@@ -72,7 +75,10 @@ private:
     QTimer* timer_;
     Mode mode_;
     TextComparison comparison_;
-    /// 對齊後每一列在右邊檔案的行號 / The right file's line of each aligned row.
+    /// 給了就把只差空白的行對在一起，並畫得比較淡 / When set, lines that differ only in space face each other and are painted fainter.
+    std::optional<SpaceMeaning> ignoreSpace_;
+    /// 對齊後每一列的種類，和它在右邊檔案的行號 / The kind of each aligned row, and its line in the right file.
+    QList<SideBySideRow::Kind> kinds_;
     QList<int> rightLines_;
     QSet<int> seen_;
     QSet<int> commented_;

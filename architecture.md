@@ -439,8 +439,11 @@ The editor reports a save (`CodeEditor::ownChangesSaved`) only while the file on
 reports files that are not open, and whatever changes a buffer for an agent goes between `beginOthersChange` and `endOthersChange`.
 Every doubt shows a change once too often instead of hiding it. The records are written through `CheckpointQueue::keep`, which finishes
 even when the window closes.
+`core/SpaceChanges` tells which changes are only whitespace, by the kind of file, and aligns the rows of `DiffView`: with whitespace
+ignored, lines that merely moved face each other. The ids of the changes do not depend on it. `Review::isSeen` takes a `SeenRule`, which says what
+counts as seen without a look (the user's own changes, whitespace), and the worktree overview uses the same saved rule.
 `ui/ReviewPanel` shows it with `DiffView` in the editor area and applies a newer review at once unless the file being read
-changed. `core/ReviewComments` keeps the user's comments in the same folder; each one stores the line's content, to find its place
+changed. `core/ReviewComments` keeps the user's comments in the same folder; each one stores the content of its lines, to find its place
 again, and the tree it was written on, so a handled comment opens the comparison with that tree. MCP clients read and answer them.
 `core/ReviewHints` holds the rules for what deserves a second look; every hint has a reason and none has a score. Those that need
 only the paths and the texts are worked out with the review, off the UI thread. Problems (`CodeQueries`) and lines that did not run
@@ -537,7 +540,8 @@ next token with at least 40 % of it, stops at the end of the line, and joins tok
 **Images and media.** `openFile` sends images to `ImageViewer` and audio and video to `MediaPlayerClient`
 before anything is read as text. The viewer decodes with `QImageReader` on a worker, asks the decoder to
 scale anything over 4096 pixels per side instead of decoding it whole, rasterizes SVG at twice its size for
-sharp zoom, and plays GIFs with `QMovie` in `CacheNone` mode; closing the tab frees the image. The editor
+sharp zoom, and plays GIFs with `QMovie` in `CacheNone` mode; closing the tab frees the image. A review shows an image that
+changed with `ImageComparison`, two viewers that read the versions from Git's objects. The editor
 package now ships the image format plugins (SVG bringing Qt6Svg, PDF still excluded), which Qt loads only for
 a matching file. `JEditorMedia` links Qt Multimedia and FFmpeg in its own `media` folder (about 48 MB), starts
 with the first media file, opens one window per file from `{"open": path}` lines and exits when the editor

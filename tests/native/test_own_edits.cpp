@@ -71,7 +71,7 @@ class TestOwnEdits : public QObject {
     static int unseen(const je::Review& review, bool countOwn = true) {
         int count = 0;
         for (const je::ReviewFile& file : review.files) {
-            count += static_cast<int>(std::count_if(file.hunks.cbegin(), file.hunks.cend(), [&](const je::ReviewHunk& hunk) { return !review.isSeen(hunk.id, countOwn); }));
+            count += static_cast<int>(std::count_if(file.hunks.cbegin(), file.hunks.cend(), [&](const je::ReviewHunk& hunk) { return !review.isSeen(hunk.id, {countOwn, false}); }));
         }
         return count;
     }
@@ -277,7 +277,7 @@ private slots:
         QCOMPARE(review.files[0].hunks.size(), 2);
         QCOMPARE(unseen(review), 1);
         const QByteArray agents = review.files[0].hunks[1].id;
-        QVERIFY(!review.isSeen(agents, true));
+        QVERIFY(!review.isSeen(agents, {}));
 
         // 還原代理的再復原：那一處還是沒看過，我的還是我的 / Revert the agent's change and undo that: it is unseen again, and mine stays mine.
         const je::RevertResult reverted = je::revertReviewed(store, review.files[0], agents);

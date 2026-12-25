@@ -102,17 +102,14 @@ QStringList revertHunk(const QStringList& base, const QStringList& current, cons
 /// 並排差異的一列：左右各一行（沒有對應時為空），以及這列的種類。
 /// One row of a side-by-side diff: a line on each side (empty when there is none) and the row's kind.
 struct SideBySideRow {
-    enum class Kind { Same, Changed, Removed, Added };
+    /// Space：兩行只差沒有意義的空白 / Space: the lines differ only in meaningless space.
+    enum class Kind { Same, Changed, Removed, Added, Space };
     QString left;
     QString right;
     int leftLine = -1;
     int rightLine = -1;
     Kind kind = Kind::Same;
 };
-
-/// 依差異對齊兩邊，短的一邊補空列，讓兩欄可以同步捲動。
-/// Align both sides by their hunks, padding the shorter side, so two columns can scroll together.
-QList<SideBySideRow> alignSideBySide(const QStringList& base, const QStringList& current, const QList<DiffHunk>& hunks);
 
 /// `git blame --porcelain` 的一行結果 / One line of `git blame --porcelain`.
 struct BlameLine {

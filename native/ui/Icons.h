@@ -22,6 +22,7 @@ enum class IconId {
     Stop, Rerun, Refresh, Trash, Edit, Copy, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Check, Pin, Eye, Filter,
     MatchCase, WholeWord, Regex, InSelection, Replace, Locate, CollapseAll, File, NewFile, Open, Clone, Download,
     Split, Palette, Keyboard, Plug, Undo, External, ExpandAll, Save, Resume, Pause, StepOver, StepInto, StepOut,
+    Spaces,
     // 狀態 / States
     Info, Warning, Error, Success, Clock,
     Count

@@ -304,36 +304,6 @@ QStringList revertHunk(const QStringList& base, const QStringList& current, cons
     return result;
 }
 
-QList<SideBySideRow> alignSideBySide(const QStringList& base, const QStringList& current, const QList<DiffHunk>& hunks) {
-    QList<SideBySideRow> rows;
-    int left = 0;
-    int right = 0;
-    const auto addSame = [&](int untilLeft) {
-        while (left < untilLeft) {
-            rows.append({base[left], current[right], left, right, SideBySideRow::Kind::Same});
-            ++left;
-            ++right;
-        }
-    };
-    for (const DiffHunk& hunk : hunks) {
-        addSame(hunk.baseStart);
-        const int height = std::max(hunk.baseCount, hunk.currentCount);
-        for (int row = 0; row < height; ++row) {
-            const bool hasLeft = row < hunk.baseCount;
-            const bool hasRight = row < hunk.currentCount;
-            const auto kind = hasLeft && hasRight ? SideBySideRow::Kind::Changed
-                              : hasLeft           ? SideBySideRow::Kind::Removed
-                                                  : SideBySideRow::Kind::Added;
-            rows.append({hasLeft ? base[left + row] : QString(), hasRight ? current[right + row] : QString(),
-                         hasLeft ? left + row : -1, hasRight ? right + row : -1, kind});
-        }
-        left += hunk.baseCount;
-        right += hunk.currentCount;
-    }
-    addSame(static_cast<int>(base.size()));
-    return rows;
-}
-
 bool BlameLine::uncommitted() const {
     return !commit.isEmpty() && commit.count(u'0') == commit.size();
 }

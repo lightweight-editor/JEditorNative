@@ -25,6 +25,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QPointer>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QStatusBar>
@@ -206,10 +207,27 @@ private slots:
             parent->show();
         }
         const QString text = "These tests fail:\n\nFAILED test_a.py::test_b\n";
-        // 沒有代理時改成複製 / Without an agent the text is copied.
+        // 沒有代理時可以啟動一個，或只複製 / Without an agent one can be started, or the text just copied.
         QApplication::clipboard()->clear();
         emit source->sendRequested(text);
+        QPointer<QMenu> offers = window.findChild<QMenu*>("agentTargets");
+        QVERIFY(offers != nullptr);
+        QCOMPARE(offers->activeAction(), offers->findChild<QAction*>("startAgentWithText"));
+        QTimer::singleShot(0, &window, [&window, &text] {
+            auto* dialog = window.findChild<QDialog*>("startAgentDialog");
+            QVERIFY(dialog != nullptr);
+            QCOMPARE(dialog->findChild<QPlainTextEdit*>("agentPrompt")->toPlainText(), text);
+            dialog->reject();
+        });
+        offers->activeAction()->trigger();
+        QVERIFY(QApplication::clipboard()->text().isEmpty());
+        // 對話方塊開著時，選單可能已經關掉並刪除 / The menu may have been closed and deleted while the dialog was open.
+        delete offers;
+        emit source->sendRequested(text);
+        offers = window.findChild<QMenu*>("agentTargets");
+        offers->findChild<QAction*>("copyForAgent")->trigger();
         QCOMPARE(QApplication::clipboard()->text(), text);
+        delete offers;
         QStringList names;
         for (const char* name : {"One", "Two"}) {
             names.append(panel->openCommand({python, script.fileName(), name}, root, QProcessEnvironment::systemEnvironment(), name)->name());

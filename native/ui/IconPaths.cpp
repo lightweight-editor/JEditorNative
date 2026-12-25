@@ -116,6 +116,8 @@ constexpr std::array<const char*, static_cast<std::size_t>(IconId::Count)> kPath
     "M4 13 C4.5 7.5 15.5 6 18.6 12 M19.6 7.2 L18.8 12.4 L13.8 11.4 F O 12 18 1.8",
     "M12 3.5 V13 M7.5 9 L12 13.5 L16.5 9 F O 12 18.5 1.8",
     "M12 13.5 V4 M7.5 8.5 L12 4 L16.5 8.5 F O 12 18.5 1.8",
+    // Spaces
+    "M4.5 9.5 V15.5 H19.5 V9.5",
     // Info, Warning, Error, Success, Clock
     "O 12 12 8.5 M12 11 V16.5 F O 12 7.6 1.1",
     "M12 4 L21 19.5 H3 Z M12 10 V14.5 F O 12 17 1",

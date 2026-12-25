@@ -29,6 +29,7 @@ add_library(jeditor_core STATIC
     core/OwnEdits.cpp
     core/Review.cpp
     core/ReviewHints.cpp
+    core/SpaceChanges.cpp
     core/AgentSessions.cpp
     core/AgentLaunch.cpp
     # 各家代理的紀錄放在哪裡、怎麼讀 / Where each agent keeps its records and how they are read
@@ -478,6 +479,7 @@ add_library(jeditor_ui STATIC
     ui/PerfRunner.cpp
     ui/LocalModelCompletion.cpp
     ui/ImageViewer.cpp
+    ui/ImageComparison.cpp
     ui/HelperProcess.cpp
     ui/MediaPlayerClient.cpp
     ui/BrowserClient.cpp

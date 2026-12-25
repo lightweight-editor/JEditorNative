@@ -38,7 +38,7 @@ invitation can edit the file until you end the session, so send it only to peopl
 
 ## AI Assistant
 
-**Tools › AI Assistant** opens a chat about your code. Tick **Include the current file** to send that file with your question.
+**Tools › Agents and Assistant › AI Assistant** opens a chat about your code. Tick **Include the current file** to send that file with your question.
 `Ctrl+Enter` sends, **Stop** interrupts, and **New Chat** starts over.
 
 ### Choose who answers
@@ -216,7 +216,7 @@ computer, so they include what you did outside the editor. The first look at a l
 
 #### Go to the next agent that needs you
 
-Press `Ctrl+Alt+Shift+A`, or choose **Tools › Next Agent That Needs You**. It goes through the agents in the terminals of all editor windows: first
+Press `Ctrl+Alt+Shift+A`, or choose **Tools › Agents and Assistant › Next Agent That Needs You**. It goes through the agents in the terminals of all editor windows: first
 those that wait for you, the longest waiting first, then those that are done and that you have not looked at. An agent that waits opens in its
 terminal, and one that is done in the [review](review.md) of its project. The shortcut works in the terminal too, so you can answer one agent and press
 it again for the next.

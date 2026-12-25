@@ -4,6 +4,8 @@
 #include "core/Settings.h"
 #include "ui/DiffView.h"
 #include "ui/Icons.h"
+#include "ui/ImageComparison.h"
+#include "ui/ImageViewer.h"
 #include "ui/ReviewCommentBar.h"
 #include "ui/ReviewHintList.h"
 #include "ui/Theme.h"
@@ -41,9 +43,15 @@ constexpr int kMaxListedPoints = 50;
 constexpr int kProblemDelayMs = 400;
 constexpr int kPointRole = Qt::UserRole + 1;
 constexpr int kMaxTipLines = 12;
+constexpr qint64 kMaxImageBytes = 20LL * 1024 * 1024;
 
 QString timeText(const QDateTime& time) {
     return QLocale().toString(time.toLocalTime(), QLocale::ShortFormat);
+}
+
+/// 圖片的內容改了，可以前後並排看 / An image whose content changed, which can be shown before and after.
+bool isChangedImage(const TreeChange& change) {
+    return change.binary && !change.isSubmodule() && !change.isLink() && change.oldBlob != change.newBlob && ImageViewer::isImageFile(change.path);
 }
 
 }  // namespace
@@ -59,8 +67,8 @@ public:
         endResetModel();
     }
 
-    void seenChanged(bool countOwn) {
-        countOwn_ = countOwn;
+    void seenChanged(SeenRule rule) {
+        rule_ = rule;
         if (rowCount({}) > 0) {
             emit dataChanged(index(0), index(rowCount({}) - 1));
         }
@@ -75,7 +83,7 @@ public:
             return {};
         }
         const ReviewFile& file = review_->files.at(index.row());
-        const bool seen = std::all_of(file.hunks.cbegin(), file.hunks.cend(), [this](const ReviewHunk& hunk) { return review_->isSeen(hunk.id, countOwn_); });
+        const bool seen = std::all_of(file.hunks.cbegin(), file.hunks.cend(), [this](const ReviewHunk& hunk) { return review_->isSeen(hunk.id, rule_); });
         const Theme& theme = currentTheme();
         switch (role) {
             case Qt::DisplayRole:
@@ -114,14 +122,14 @@ private:
     }
 
     const Review* review_ = nullptr;
-    bool countOwn_ = true;
+    SeenRule rule_;
 };
 
 ReviewPanel::ReviewPanel(CheckpointQueue* queue, ReviewCommentStore* comments, Hooks hooks, QWidget* parent)
     : QWidget(parent), queue_(queue), hooks_(std::move(hooks)), model_(new ReviewFileModel(this)), list_(new QListView(this)),
       bases_(new QComboBox(this)), status_(new QLabel(this)), notice_(new QLabel(this)), area_(new QWidget(this)), reloadTimer_(new QTimer(this)),
       comments_(comments), commentBar_(new ReviewCommentBar(comments, this)), hintList_(new ReviewHintList(this)),
-      countOwn_(openSettings()->value(QLatin1StringView(settings_keys::kReviewCountOwn), true).toBool()) {
+      rule_(savedSeenRule()) {
     setWindowTitle(tr("Review"));
     auto* layout = new QVBoxLayout(this);
     createToolbar(layout);
@@ -224,28 +232,44 @@ void ReviewPanel::createToolbar(QVBoxLayout* layout) {
     top->addWidget(addButton(IconId::Rerun, tr("Undo Revert"), {QKeySequence(Qt::Key_U)}, [this] { undoLastRevert(); }));
     top->addWidget(addButton(IconId::Success, tr("Everything Reviewed"), {QKeySequence(Qt::SHIFT | Qt::Key_F)}, [this] { finish(); }));
     top->addWidget(addButton(IconId::Refresh, tr("Refresh"), {QKeySequence(Qt::Key_G)}, [this] { refresh(); }));
-    top->addWidget(createOwnButton());
+    top->addWidget(createRuleButton(IconId::Eye, QStringLiteral("countOwn"), tr("Count My Own Changes as Seen"), &SeenRule::own));
+    QToolButton* space = createRuleButton(IconId::Spaces, QStringLiteral("ignoreSpace"), tr("Count Whitespace Changes as Seen"), &SeenRule::space);
+    const QKeySequence spaceKey(Qt::Key_W);
+    space->setToolTip(space->text() + QStringLiteral("  ") + spaceKey.toString(QKeySequence::NativeText));
+    addKeys({spaceKey}, [space] { space->toggle(); });
+    top->addWidget(space);
     layout->addLayout(top);
 }
 
-QToolButton* ReviewPanel::createOwnButton() {
+QToolButton* ReviewPanel::createRuleButton(IconId picture, const QString& name, const QString& text, bool SeenRule::*choice) {
     auto* button = new QToolButton(this);
-    button->setObjectName(QStringLiteral("countOwn"));
-    button->setIcon(icon(IconId::Eye));
+    button->setObjectName(name);
+    button->setIcon(icon(picture));
     button->setCheckable(true);
-    button->setChecked(countOwn_);
-    button->setText(tr("Count My Own Changes as Seen"));
+    button->setChecked(rule_.*choice);
+    button->setText(text);
     button->setToolButtonStyle(Qt::ToolButtonIconOnly);
     button->setAccessibleName(button->text());
     button->setToolTip(button->text());
     button->setFocusPolicy(Qt::TabFocus);
-    connect(button, &QToolButton::toggled, this, &ReviewPanel::countOwn);
+    connect(button, &QToolButton::toggled, this, [this, choice](bool on) {
+        SeenRule rule = rule_;
+        rule.*choice = on;
+        changeRule(rule);
+    });
     return button;
 }
 
-void ReviewPanel::countOwn(bool count) {
-    countOwn_ = count;
-    openSettings()->setValue(QLatin1StringView(settings_keys::kReviewCountOwn), count);
+void ReviewPanel::changeRule(SeenRule rule) {
+    const bool aligns = rule.space != rule_.space;
+    rule_ = rule;
+    const auto settings = openSettings();
+    settings->setValue(QLatin1StringView(settings_keys::kReviewCountOwn), rule.own);
+    settings->setValue(QLatin1StringView(settings_keys::kReviewIgnoreSpace), rule.space);
+    if (aligns && diff_ != nullptr) {
+        // 只差空白的行要重新對齊 / Lines that differ only in space have to be aligned anew.
+        showTexts(review_.files.at(file_), ReviewTexts(shownTexts_));
+    }
     updateSeenMarks();
 }
 
@@ -261,7 +285,7 @@ void ReviewPanel::reset() {
     file_ = hunk_ = -1;
     reloadTimer_->stop();
     model_->reset(&review_);
-    model_->seenChanged(countOwn_);
+    model_->seenChanged(rule_);
     notice_->hide();
     setView(nullptr);
     updateHints();
@@ -476,6 +500,10 @@ void ReviewPanel::goTo(Place place) {
     problems_.clear();
     problemsMissing_ = false;
     updateHints();
+    if (file.whole && isChangedImage(file.change)) {
+        readImages(file);
+        return;
+    }
     if (file.whole || review_.firstPath == file.change.path) {
         showTexts(file, file.whole ? ReviewTexts{} : review_.firstTexts);
         return;
@@ -486,6 +514,27 @@ void ReviewPanel::goTo(Place place) {
         if (request == shown_ && file_ >= 0 && review_.files.at(file_).change.path == path) {
             showTexts(review_.files.at(file_), *texts);
         }
+    });
+}
+
+void ReviewPanel::readImages(const ReviewFile& file) {
+    using Contents = QHash<QByteArray, QByteArray>;
+    auto contents = std::make_shared<Contents>();
+    queue_->run(this, [contents, change = file.change](const CheckpointStore& store, const QString&) { *contents = readBlobs(store, {change.oldBlob, change.newBlob}, kMaxImageBytes); },
+                [this, contents, request = shown_, change = file.change, base = bases_->currentText()] {
+        if (request != shown_ || file_ < 0 || review_.files.at(file_).change != change) {
+            return;
+        }
+        const auto missing = [&contents](const QByteArray& blob) { return !blob.isEmpty() && !contents->contains(blob); };
+        if (missing(change.oldBlob) || missing(change.newBlob)) {
+            showTexts(review_.files.at(file_), {});
+            return;
+        }
+        wantedComment_ = 0;
+        wantsHint_ = false;
+        setView(new ImageComparison({change.oldPath + QStringLiteral("  ·  ") + base, change.oldPath, contents->value(change.oldBlob)},
+                                    {change.path, change.path, contents->value(change.newBlob)}, area_));
+        emit differenceShown();
     });
 }
 
@@ -524,7 +573,8 @@ void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
         emit differenceShown();
         return;
     }
-    auto* diff = new DiffView(area_, file.change.oldPath + QStringLiteral("  ·  ") + bases_->currentText(), texts.before, file.change.path, texts.after, DiffView::Mode::Revisions);
+    auto* diff = new DiffView(area_, file.change.oldPath + QStringLiteral("  ·  ") + bases_->currentText(), texts.before, file.change.path, texts.after, DiffView::Mode::Revisions,
+                              rule_.space ? std::optional(spaceMeaning(file.change.path)) : std::nullopt);
     diff->setObjectName(QStringLiteral("reviewDiff"));
     diff->useExternalNavigation(hunk_);
     setView(diff);
@@ -556,7 +606,7 @@ void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
 }
 
 bool ReviewPanel::isSeen(Place place) const {
-    return review_.isSeen(review_.files.at(place.file).hunks.at(place.hunk).id, countOwn_);
+    return review_.isSeen(review_.files.at(place.file).hunks.at(place.hunk).id, rule_);
 }
 
 std::optional<ReviewPanel::Place> ReviewPanel::nextUnseen(Place from) const {
@@ -576,7 +626,7 @@ std::optional<ReviewPanel::Place> ReviewPanel::nextUnseen(Place from) const {
 int ReviewPanel::unseenCount() const {
     int count = 0;
     for (const ReviewFile& file : review_.files) {
-        count += static_cast<int>(std::count_if(file.hunks.cbegin(), file.hunks.cend(), [this](const ReviewHunk& hunk) { return !review_.isSeen(hunk.id, countOwn_); }));
+        count += static_cast<int>(std::count_if(file.hunks.cbegin(), file.hunks.cend(), [this](const ReviewHunk& hunk) { return !review_.isSeen(hunk.id, rule_); }));
     }
     return count;
 }
@@ -669,12 +719,12 @@ void ReviewPanel::recordFinished() {
 }
 
 void ReviewPanel::updateSeenMarks() {
-    model_->seenChanged(countOwn_);
+    model_->seenChanged(rule_);
     if (diff_ != nullptr && file_ >= 0) {
         QSet<int> seen;
         const QList<ReviewHunk>& hunks = review_.files.at(file_).hunks;
         for (int i = 0; i < hunks.size(); ++i) {
-            if (review_.isSeen(hunks.at(i).id, countOwn_)) {
+            if (review_.isSeen(hunks.at(i).id, rule_)) {
                 seen.insert(i);
             }
         }
@@ -695,7 +745,10 @@ void ReviewPanel::updateCommentMarks() {
     QSet<int> lines;
     for (const ReviewComment& comment : comments_->comments()) {
         if (!comment.handled && comment.path == path) {
-            lines.insert(lineOf(comment));
+            const int first = lineOf(comment);
+            for (int line = first; line < first + (comment.deletedLine ? 1 : comment.lines); ++line) {
+                lines.insert(line);
+            }
         }
     }
     diff_->setCommented(lines);
@@ -709,10 +762,14 @@ void ReviewPanel::comment() {
     ReviewComment draft;
     draft.path = file.change.path;
     draft.tree = review_.to;
-    const std::optional<DiffView::Line> line = diff_ != nullptr ? diff_->lineAtCursor() : std::nullopt;
-    draft.line = line ? line->number + 1 : 1;
-    draft.code = line ? line->text : QString();
-    draft.deletedLine = line && line->deleted;
+    if (const std::optional<DiffView::Lines> lines = diff_ != nullptr ? diff_->selectedLines() : std::nullopt) {
+        draft.line = lines->number + 1;
+        draft.lines = lines->count;
+        draft.code = lines->text;
+        draft.deletedLine = lines->deleted;
+    } else {
+        draft.line = 1;
+    }
     commentBar_->compose(draft);
 }
 
@@ -948,9 +1005,14 @@ void ReviewPanel::fillBases() {
 void ReviewPanel::updateStatus() {
     int total = 0;
     int own = 0;
+    int space = 0;
     for (const ReviewFile& file : std::as_const(review_.files)) {
         total += static_cast<int>(file.hunks.size());
-        own += static_cast<int>(std::count_if(file.hunks.cbegin(), file.hunks.cend(), [this](const ReviewHunk& hunk) { return countOwn_ && review_.own.contains(hunk.id) && !review_.seen.contains(hunk.id); }));
+        for (const ReviewHunk& hunk : file.hunks) {
+            const bool isOwn = review_.isSeen(hunk.id, {rule_.own, false});
+            own += isOwn && !review_.seen.contains(hunk.id) ? 1 : 0;
+            space += !isOwn && review_.isSeen(hunk.id, rule_) ? 1 : 0;
+        }
     }
     const int unseen = unseenCount();
     if (!queue_->hasProject()) {
@@ -960,10 +1022,12 @@ void ReviewPanel::updateStatus() {
     } else if (total == 0) {
         status_->setText(tr("Nothing has changed."));
     } else {
-        const QString text = unseen == 0 ? tr("Everything is seen: %1 changes in %2 files").arg(total).arg(review_.files.size())
+        QString text = unseen == 0 ? tr("Everything is seen: %1 changes in %2 files").arg(total).arg(review_.files.size())
                                          : tr("%1 of %2 changes left, %3 files").arg(unseen).arg(total).arg(review_.files.size());
         // 說清楚哪些是自動算看過的 / Say how many were counted as seen without a look.
-        status_->setText(own == 0 ? text : text + u'\n' + tr("Your own, counted as seen: %1").arg(own));
+        text += own == 0 ? QString() : u'\n' + tr("Your own, counted as seen: %1").arg(own);
+        text += space == 0 ? QString() : u'\n' + tr("Whitespace only, counted as seen: %1").arg(space);
+        status_->setText(text);
     }
     emit unseenChanged(unseen);
 }

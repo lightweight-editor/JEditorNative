@@ -2,6 +2,8 @@
 
 #include "core/Comparison.h"
 #include "core/OwnEdits.h"
+#include "core/Settings.h"
+#include "core/SpaceChanges.h"
 #include "core/TextEncodings.h"
 
 #include <QCoreApplication>
@@ -11,6 +13,7 @@
 #include <QFileInfo>
 #include <QHash>
 #include <QSaveFile>
+#include <QSettings>
 #include <QtConcurrentRun>
 
 #include <algorithm>
@@ -143,6 +146,20 @@ void findOwn(const CheckpointStore& store, const ReviewFile& file, const ReviewT
     }
 }
 
+void findSpace(const ReviewFile& file, const ReviewTexts& texts, QSet<QByteArray>& space) {
+    const SpaceMeaning meaning = spaceMeaning(file.change.path);
+    if (meaning == SpaceMeaning::Everything) {
+        return;
+    }
+    const QStringList before = texts.before.split(u'\n');
+    const QStringList after = texts.after.split(u'\n');
+    for (const ReviewHunk& hunk : file.hunks) {
+        if (isSpaceOnly(before, after, hunk.range, meaning)) {
+            space.insert(hunk.id);
+        }
+    }
+}
+
 void addHunks(const CheckpointStore& store, Review& review) {
     QList<QByteArray> blobs;
     for (const ReviewFile& file : std::as_const(review.files)) {
@@ -174,8 +191,9 @@ void addHunks(const CheckpointStore& store, Review& review) {
             file.hunks = {wholeFile(change)};
         } else {
             findOwn(store, file, texts, review.own);
+            findSpace(file, texts, review.space);
         }
-        const bool unseen = std::any_of(file.hunks.cbegin(), file.hunks.cend(), [&review](const ReviewHunk& hunk) { return !review.isSeen(hunk.id, true); });
+        const bool unseen = std::any_of(file.hunks.cbegin(), file.hunks.cend(), [&review](const ReviewHunk& hunk) { return !review.isSeen(hunk.id, {}); });
         if (review.firstPath.isEmpty() && unseen) {
             review.firstPath = change.path;
             review.firstTexts = texts;
@@ -255,6 +273,11 @@ QString reviewText(const QByteArray& bytes) {
     QString text = decodeText(bytes, detectEncoding(bytes)).value_or(QString::fromUtf8(bytes));
     text.replace(QStringLiteral("\r\n"), QStringLiteral("\n")).replace(u'\r', kReturnSign).replace(QChar::ParagraphSeparator, kNewlineSign);
     return text;
+}
+
+SeenRule savedSeenRule() {
+    const auto settings = openSettings();
+    return {settings->value(QLatin1StringView(settings_keys::kReviewCountOwn), true).toBool(), settings->value(QLatin1StringView(settings_keys::kReviewIgnoreSpace), false).toBool()};
 }
 
 QList<DiffHunk> ranges(const ReviewFile& file) {

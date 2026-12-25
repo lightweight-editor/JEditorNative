@@ -1,6 +1,6 @@
 #include "ui/ImageViewer.h"
 
-
+#include <QBuffer>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QHBoxLayout>
@@ -9,6 +9,7 @@
 #include <QLocale>
 #include <QMovie>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QWheelEvent>
@@ -16,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace je {
 
@@ -40,8 +42,7 @@ struct Decoded {
 
 // 只在工作執行緒呼叫：先讀尺寸，太大就要求解碼器直接縮小，不先解出整張
 // Worker only: read the size first and, when too big, ask the decoder to scale down instead of decoding it whole.
-Decoded decode(const QString& path) {
-    QImageReader reader(path);
+Decoded decode(QImageReader& reader) {
     reader.setAutoTransform(true);
     Decoded result;
     result.original = reader.size();
@@ -63,10 +64,25 @@ Decoded decode(const QString& path) {
     return result;
 }
 
+Decoded decodeFile(const QString& path) {
+    QImageReader reader(path);
+    return decode(reader);
+}
+
+Decoded decodeContent(QByteArray content, const QString& name) {
+    QBuffer buffer(&content);
+    buffer.open(QIODevice::ReadOnly);
+    // 有些格式從內容認不出來，先試副檔名說的 / Some formats cannot be told by their content, so the one the suffix names is tried first.
+    QImageReader reader(&buffer, QFileInfo(name).suffix().toLower().toLatin1());
+    return decode(reader);
+}
+
 }  // namespace
 
-ImageViewer::ImageViewer(const QString& path, QWidget* parent)
-    : QWidget(parent), path_(path), scroll_(new QScrollArea(this)), canvas_(new QLabel), info_(new QLabel(this)) {
+ImageViewer::ImageViewer(const QString& path, QWidget* parent) : ImageViewer(path, QByteArray(), parent) {}
+
+ImageViewer::ImageViewer(const QString& path, const QByteArray& content, QWidget* parent)
+    : QWidget(parent), path_(path), content_(content), bytes_(content.isNull() ? QFileInfo(path).size() : content.size()), scroll_(new QScrollArea(this)), canvas_(new QLabel), info_(new QLabel(this)) {
     setObjectName(QStringLiteral("imageViewer"));
     canvas_->setAlignment(Qt::AlignCenter);
     scroll_->setWidget(canvas_);
@@ -85,7 +101,9 @@ ImageViewer::ImageViewer(const QString& path, QWidget* parent)
     button(QStringLiteral("1:1"), [this] { actualSize(); });
     // SVG 等文字格式的圖也可以當程式碼編輯 / Text-based images such as SVG can also be edited as code.
     const QString suffix = QFileInfo(path).suffix().toLower();
-    if (suffix == QLatin1String("svg") || suffix == QLatin1String("xpm") || suffix == QLatin1String("xbm")) {
+    const bool isText = suffix == QLatin1String("svg") || suffix == QLatin1String("xpm") || suffix == QLatin1String("xbm");
+    // 不在磁碟上的就沒有檔案可以編輯 / What is not on disk has no file to edit.
+    if (isText && content.isNull()) {
         button(tr("Edit as Text"), [this] { emit editAsTextRequested(path_); });
     }
     bar->addWidget(info_, 1);
@@ -112,7 +130,8 @@ void ImageViewer::load() {
         const Decoded result = watcher->result();
         vector_ = result.vector;
         showDecoded(result.image, result.original, result.format, result.error);
-        if (result.animated && result.error.isEmpty() && QFileInfo(path_).size() <= kMaxAnimationBytes) {
+        const bool onDisk = std::exchange(content_, {}).isNull();
+        if (onDisk && result.animated && result.error.isEmpty() && bytes_ <= kMaxAnimationBytes) {
             auto* movie = new QMovie(path_, {}, this);
             movie->setCacheMode(QMovie::CacheNone);
             movie_ = movie;
@@ -124,7 +143,7 @@ void ImageViewer::load() {
         }
         emit loaded();
     });
-    watcher->setFuture(QtConcurrent::run(decode, path_));
+    watcher->setFuture(content_.isNull() ? QtConcurrent::run(decodeFile, path_) : QtConcurrent::run(decodeContent, content_, path_));
 }
 
 void ImageViewer::showDecoded(const QImage& image, const QSize& original, const QString& format, const QString& error) {
@@ -134,7 +153,7 @@ void ImageViewer::showDecoded(const QImage& image, const QSize& original, const 
     }
     image_ = image;
     QString text = tr("%1 × %2 · %3 · %4").arg(original.width()).arg(original.height()).arg(format,
-                                                                                               QLocale().formattedDataSize(QFileInfo(path_).size()));
+                                                                                               QLocale().formattedDataSize(bytes_));
     if (!vector_ && image.size() != original) {
         text += tr(" · shown at %1 × %2 to save memory").arg(image.width()).arg(image.height());
     }
@@ -146,17 +165,30 @@ void ImageViewer::zoomBy(double factor) {
     fit_ = false;
     zoom_ = std::clamp(zoom_ * factor, kMinZoom, kMaxZoom);
     render();
+    emit zoomed();
 }
 
 void ImageViewer::fitToWindow() {
     fit_ = true;
     render();
+    emit zoomed();
 }
 
 void ImageViewer::actualSize() {
     fit_ = false;
     zoom_ = 1.0;
     render();
+    emit zoomed();
+}
+
+void ImageViewer::showLike(const ImageViewer& other) {
+    fit_ = other.fit_;
+    zoom_ = other.zoom_;
+    render();
+}
+
+QScrollBar* ImageViewer::scrollBar(Qt::Orientation direction) const {
+    return direction == Qt::Horizontal ? scroll_->horizontalScrollBar() : scroll_->verticalScrollBar();
 }
 
 // 只縮放要顯示的那一張，原圖保持一份 / Only the displayed copy is scaled; the image itself is kept once.

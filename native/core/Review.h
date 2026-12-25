@@ -55,6 +55,16 @@ struct ReviewTexts {
     bool valid = false;
 };
 
+/// 哪些修改不必看過也算看過 / Which changes count as seen without a look.
+struct SeenRule {
+    bool own = true;
+    bool space = false;
+
+    bool operator==(const SeenRule&) const = default;
+};
+/// 使用者選的規則 / The rule that the user chose.
+SeenRule savedSeenRule();
+
 struct Review {
     ReviewRequest request;
     QString from;
@@ -63,6 +73,8 @@ struct Review {
     QSet<QByteArray> seen;
     /// 使用者自己改的，或看過之後自己又改過的 / Those the user made, or changed further after having seen them.
     QSet<QByteArray> own;
+    /// 只改了沒有意義的空白 / Those that change only meaningless space.
+    QSet<QByteArray> space;
     // 可以選的比較基準 / The bases that can be chosen.
     QList<Checkpoint> points;
     /// 只在比較基準是它時才有；選單上的另外用 forkPoint 查 / Only set when it is the base; the menu's own comes from forkPoint.
@@ -74,7 +86,7 @@ struct Review {
     QString firstPath;
     ReviewTexts firstTexts;
 
-    bool isSeen(const QByteArray& id, bool countOwn) const { return seen.contains(id) || (countOwn && own.contains(id)); }
+    bool isSeen(const QByteArray& id, SeenRule rule) const { return seen.contains(id) || (rule.own && own.contains(id)) || (rule.space && space.contains(id)); }
 };
 
 /// 顯示與比較用的文字：換行統一成 \n，會讓一行變兩行的字元換成看得見的符號

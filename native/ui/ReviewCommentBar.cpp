@@ -108,7 +108,7 @@ int ReviewCommentBar::currentId() const {
 void ReviewCommentBar::compose(const ReviewComment& draft) {
     // 寫到一半時換了位置，留住已經寫的字 / Moving elsewhere while writing keeps what was typed.
     draft_ = draft;
-    place_->setText(tr("Comment on %1, line %2").arg(draft.path).arg(draft.line));
+    place_->setText(tr("Comment on %1").arg(commentPlace(draft)));
     composer_->show();
     edit_->setFocus();
 }
@@ -155,7 +155,7 @@ void ReviewCommentBar::refill() {
     });
     for (const ReviewComment& comment : std::as_const(comments)) {
         const QString text = comment.text.simplified();
-        auto* item = new QListWidgetItem(QStringLiteral("%1 %2:%3  %4").arg(comment.handled ? QChar(0x2713) : QChar(0x2003)).arg(comment.path).arg(comment.line)
+        auto* item = new QListWidgetItem(QStringLiteral("%1 %2  %3").arg(comment.handled ? QChar(0x2713) : QChar(0x2003)).arg(commentPlace(comment))
                                              .arg(comment.handled && !comment.note.isEmpty() ? text + QStringLiteral("  →  ") + comment.note.simplified() : text), list_);
         item->setData(Qt::UserRole, comment.id);
         item->setToolTip(Qt::convertFromPlainText(comment.handled ? comment.text + QStringLiteral("\n\n→ ") + comment.note : comment.text));

@@ -101,43 +101,57 @@ QString plainText(const QPlainTextEdit* view) {
     return view->document()->toRawText().replace(QChar::ParagraphSeparator, u'\n');
 }
 
-/// 兩邊對齊並加上行號 / Aligns both sides and adds line numbers.
-TextComparison alignRevisions(TextComparison comparison, QList<int>* rightLines) {
-    const auto rows = alignSideBySide(comparison.left, comparison.right, comparison.hunks);
-    const int digits = static_cast<int>(QString::number(rows.size()).size());
+/// 對齊後的兩邊，加上行號 / Both sides after aligning them, with line numbers.
+struct AlignedView {
+    TextComparison comparison;
+    QList<SideBySideRow::Kind> kinds;
+    QList<int> rightLines;
+};
+
+AlignedView alignRevisions(TextComparison comparison, std::optional<SpaceMeaning> ignoreSpace) {
+    AlignedText aligned = alignTexts(comparison, ignoreSpace);
+    const int digits = static_cast<int>(QString::number(aligned.rows.size()).size());
     const auto prefix = [digits](int line) {
         return line < 0 ? QString(digits + 1, u' ') : QStringLiteral("%1 ").arg(line + 1, digits);
     };
-    int padding = 0;
-    for (auto& hunk : comparison.hunks) {
-        hunk.baseStart += padding;
-        hunk.currentStart = hunk.baseStart;
-        padding += std::max(hunk.currentCount - hunk.baseCount, 0);
+    AlignedView view;
+    view.comparison.hunks = std::move(aligned.hunks);
+    view.comparison.coarse = comparison.coarse;
+    for (const SideBySideRow& row : std::as_const(aligned.rows)) {
+        view.comparison.left.append(prefix(row.leftLine) + row.left);
+        view.comparison.right.append(prefix(row.rightLine) + row.right);
+        view.kinds.append(row.kind);
+        view.rightLines.append(row.rightLine);
     }
-    comparison.left.clear();
-    comparison.right.clear();
-    for (const auto& row : rows) {
-        comparison.left.append(prefix(row.leftLine) + row.left);
-        comparison.right.append(prefix(row.rightLine) + row.right);
-        rightLines->append(row.rightLine);
-    }
-    return comparison;
+    return view;
 }
 
-void highlight(QPlainTextEdit* view, const QList<DiffHunk>& hunks, bool left, bool aligned, const QSet<int>& seen) {
+QColor rowColor(SideBySideRow::Kind kind, bool seen) {
     const Theme& theme = currentTheme();
+    QColor color = kind == SideBySideRow::Kind::Added ? theme.vcsAdded : kind == SideBySideRow::Kind::Removed ? theme.vcsDeleted : theme.vcsModified;
+    color.setAlpha(seen || kind == SideBySideRow::Kind::Space ? kSeenAlpha : kHighlightAlpha);
+    return color;
+}
+
+/// kinds 是對齊後每一列的種類；草稿沒有對齊，是空的 / kinds holds the kind of each aligned row, and is empty for a draft, which is not aligned.
+void highlight(QPlainTextEdit* view, const QList<DiffHunk>& hunks, bool left, const QList<SideBySideRow::Kind>& kinds, const QSet<int>& seen) {
     QList<QTextEdit::ExtraSelection> selections;
     int index = -1;
     for (const auto& hunk : hunks) {
-        const int alpha = seen.contains(++index) ? kSeenAlpha : kHighlightAlpha;
+        const bool isSeen = seen.contains(++index);
         const int start = left ? hunk.baseStart : hunk.currentStart;
-        const int count = aligned ? std::max(hunk.baseCount, hunk.currentCount) : (left ? hunk.baseCount : hunk.currentCount);
+        const int count = left ? hunk.baseCount : hunk.currentCount;
         for (int i = 0; i < count && selections.size() < kMaxHighlightedLines; ++i) {
-            QColor color = i >= hunk.baseCount ? theme.vcsAdded : i >= hunk.currentCount ? theme.vcsDeleted : theme.vcsModified;
-            color.setAlpha(alpha);
+            const auto kind = !kinds.isEmpty()          ? kinds.at(start + i)
+                              : i >= hunk.baseCount    ? SideBySideRow::Kind::Added
+                              : i >= hunk.currentCount ? SideBySideRow::Kind::Removed
+                                                       : SideBySideRow::Kind::Changed;
+            if (kind == SideBySideRow::Kind::Same) {
+                continue;
+            }
             QTextEdit::ExtraSelection selection;
             selection.cursor = QTextCursor(view->document()->findBlockByNumber(start + i));
-            selection.format.setBackground(color);
+            selection.format.setBackground(rowColor(kind, isSeen));
             selection.format.setProperty(QTextFormat::FullWidthSelection, true);
             selections.append(selection);
         }
@@ -197,10 +211,11 @@ QToolButton* settingsButton(QWidget* parent, QPlainTextEdit* left, QPlainTextEdi
 }  // namespace
 
 DiffView::DiffView(QWidget* parent, const QString& leftTitle, const QString& leftText, const QString& rightTitle,
-                   const QString& rightText, Mode mode)
+                   const QString& rightText, Mode mode, std::optional<SpaceMeaning> ignoreSpace)
     : QWidget(parent), left_(readOnlyView(this)), right_(readOnlyView(this)),
       accept_(new QPushButton(tr("Accept Left Side"), this)), next_(new QPushButton(tr("Next Difference"), this)),
-      previous_(new QPushButton(tr("Previous Difference"), this)), status_(new QLabel(this)), timer_(new QTimer(this)), mode_(mode) {
+      previous_(new QPushButton(tr("Previous Difference"), this)), status_(new QLabel(this)), timer_(new QTimer(this)), mode_(mode),
+      ignoreSpace_(ignoreSpace) {
     configureToolbar();
     auto* splitter = new QSplitter(this);
     splitter->addWidget(titledColumn(leftTitle, left_));
@@ -273,9 +288,8 @@ void DiffView::startComparison(const QString& initialLeft, const QString& initia
     const int revision = right_->document()->revision();
     running_ = true;
     updateActions();
-    auto* watcher = new QFutureWatcher<TextComparison>(this);
-    auto rightLines = std::make_shared<QList<int>>();
-    connect(watcher, &QFutureWatcher<TextComparison>::finished, this, [this, watcher, revision, rightLines] {
+    auto* watcher = new QFutureWatcher<AlignedView>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, revision] {
         watcher->deleteLater();
         if (revision != right_->document()->revision()) {
             running_ = false;
@@ -283,17 +297,19 @@ void DiffView::startComparison(const QString& initialLeft, const QString& initia
             return;
         }
         const bool first = comparison_.left.isEmpty();
-        comparison_ = watcher->result();
-        rightLines_ = *rightLines;
+        AlignedView view = watcher->result();
+        comparison_ = std::move(view.comparison);
+        kinds_ = std::move(view.kinds);
+        rightLines_ = std::move(view.rightLines);
         showChanges(first);
     });
     // 唯讀版本只需排版一次，等背景對齊完成再顯示。
     // Avoid laying out each revision twice by rendering it only after alignment.
     const bool first = comparison_.left.isEmpty() && mode_ == Mode::Revisions;
     watcher->setFuture(QtConcurrent::run([left = first ? initialLeft : plainText(left_),
-                                          right = first ? initialRight : draftText(), mode = mode_, rightLines] {
+                                          right = first ? initialRight : draftText(), mode = mode_, ignoreSpace = ignoreSpace_] {
         auto diff = compareText(left, right);
-        return mode == Mode::Draft ? diff : alignRevisions(std::move(diff), rightLines.get());
+        return mode == Mode::Draft ? AlignedView{std::move(diff), {}, {}} : alignRevisions(std::move(diff), ignoreSpace);
     }));
 }
 
@@ -313,9 +329,8 @@ void DiffView::showChanges(bool first) {
 }
 
 void DiffView::paintHunks() {
-    const bool aligned = mode_ == Mode::Revisions;
-    highlight(left_, comparison_.hunks, true, aligned, seen_);
-    highlight(right_, comparison_.hunks, false, aligned, seen_);
+    highlight(left_, comparison_.hunks, true, kinds_, seen_);
+    highlight(right_, comparison_.hunks, false, kinds_, seen_);
     paintLines(hinted_, currentTheme().warningUnderline);
     // 自己寫的意見蓋過提示 / A comment the reader wrote covers a hint.
     paintLines(commented_, currentTheme().accent);
@@ -343,6 +358,11 @@ void DiffView::useExternalNavigation(int firstHunk) {
     firstHunk_ = firstHunk;
     previous_->hide();
     next_->hide();
+    // 唯讀時 Qt 只讓滑鼠選取；用鍵盤也要能選幾行來寫意見 / A read-only view lets only the mouse select, but lines to comment on are chosen from the
+    // keyboard too.
+    for (QPlainTextEdit* view : {left_, right_}) {
+        view->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    }
 }
 
 void DiffView::setSeen(const QSet<int>& seen) {
@@ -356,24 +376,40 @@ int DiffView::rightLineAtCursor() const {
     return rightLines_.value(right_->textCursor().blockNumber(), -1);
 }
 
-std::optional<DiffView::Line> DiffView::lineAtCursor() const {
-    const int row = (left_->hasFocus() ? left_ : right_)->textCursor().blockNumber();
-    if (row < 0 || row >= rightLines_.size()) {
+std::optional<DiffView::Lines> DiffView::selectedLines() const {
+    const QPlainTextEdit* view = left_->hasFocus() ? left_ : right_;
+    const QTextCursor cursor = view->textCursor();
+    const QTextBlock end = view->document()->findBlock(cursor.selectionEnd());
+    const int first = view->document()->findBlock(cursor.selectionStart()).blockNumber();
+    // 選到下一行的開頭時，那一行不算 / A selection that ends at the start of a line does not include that line.
+    const int last = std::max(first, end.blockNumber() - (cursor.hasSelection() && cursor.selectionEnd() == end.position() ? 1 : 0));
+    if (first < 0 || last >= rightLines_.size()) {
         return std::nullopt;
     }
     // 每一列前面都有行號和一個空白 / Every row starts with its line number and a space.
     const auto prefix = QString::number(rightLines_.size()).size() + 1;
-    if (rightLines_.at(row) >= 0) {
-        return Line{rightLines_.at(row), comparison_.right.value(row).mid(prefix), false};
+    QStringList written;
+    QStringList deleted;
+    int number = -1;
+    for (int row = first; row <= last; ++row) {
+        if (rightLines_.at(row) >= 0) {
+            number = number < 0 ? rightLines_.at(row) : number;
+            written.append(comparison_.right.value(row).mid(prefix));
+        } else {
+            deleted.append(comparison_.left.value(row).mid(prefix));
+        }
     }
-    int number = 0;
-    for (int before = row; before >= 0; --before) {
+    if (number >= 0) {
+        return Lines{number, static_cast<int>(written.size()), written.join(u'\n'), false};
+    }
+    number = 0;
+    for (int before = first; before >= 0; --before) {
         if (rightLines_.at(before) >= 0) {
             number = rightLines_.at(before) + 1;
             break;
         }
     }
-    return Line{number, comparison_.left.value(row).mid(prefix), true};
+    return Lines{number, static_cast<int>(deleted.size()), deleted.join(u'\n'), true};
 }
 
 void DiffView::setCommented(const QSet<int>& rightLines) {

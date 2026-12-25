@@ -24,6 +24,7 @@ public:
     AgentLaunchForm(Purpose purpose, QString mainPath, QWidget* parent = nullptr);
 
     AgentRequest value() const;
+    void setPrompt(const QString& prompt);
     bool isValid() const;
     /// 下次打開時先填好 / Fills the form in the next time.
     void remember() const;
@@ -47,7 +48,8 @@ class StartAgentDialog final : public QDialog {
     Q_OBJECT
 
 public:
-    StartAgentDialog(const QString& folder, const QString& mainPath, QWidget* parent);
+    /// prompt 是先填好的要做的事 / prompt fills in the task beforehand.
+    StartAgentDialog(const QString& folder, const QString& mainPath, const QString& prompt, QWidget* parent);
     AgentRequest value() const { return form_->value(); }
 
 private:
