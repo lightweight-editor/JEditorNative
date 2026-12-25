@@ -5,8 +5,9 @@
 
 ## 1. Purpose
 
-A lightweight Python IDE in C++ (Qt 6 Widgets) with PyCharm's everyday workflow and the features of
-the original JEditor, at a small fraction of their memory and CPU. The editor is a CPython extension
+A lightweight workbench in C++ (Qt 6 Widgets) for reviewing, debugging and taking over Python code that AI
+agents write. It is built on a Python IDE with PyCharm's everyday workflow and the features of the original
+JEditor, at a small fraction of their memory and CPU. The editor is a CPython extension
 module; a thin Python layer starts it, and Nuitka builds the executable from that layer. Code
 intelligence comes from external language servers over LSP and debugging from debugpy over DAP, so
 the editor process stays small. Nothing runs or allocates until the user reaches for it.

@@ -2,8 +2,8 @@
 
 ## Session Start
 
-1. **`PROGRESS.md`** — outstanding work only, in Traditional Chinese. Items that need a person at a
-   real machine go in 實體驗收 at the top. A finished item is deleted and recorded in `docs/updates/`.
+1. **`PROGRESS.md`** — the direction, then outstanding work only, in Traditional Chinese. Items that need a
+   person at a real machine go in 實體驗收, before 待辦. A finished item is deleted and recorded in `docs/updates/`.
 2. **`architecture.md`** — layers, flows, extension points, cross-project contracts (§6). Update it in
    the same commit as any change to those.
 
@@ -11,8 +11,12 @@
 
 A lightweight Python IDE in C++ (Qt 6 Widgets). The editor is the `jeditor_native._core` CPython
 extension module; `src/jeditor_native/` is a thin Python launch layer; Nuitka builds the executable
-from it (`exe/build_nuitka.py`). The goal is PyCharm's everyday workflow at a small fraction of the
-memory and CPU: measure before and after anything that could change either (see README §Why).
+from it (`exe/build_nuitka.py`).
+
+The goal is a lightweight workbench for the person beside an AI coding agent: review what it changed, debug it and
+take over. Low memory and CPU are what make that worth opening: measure before and after anything that could change
+either (see README §Why). PyCharm parity is paused: keep and fix what exists, add nothing for parity alone. The plan
+and its order are in `PROGRESS.md`.
 
 ## Build, Test & Verify (Windows)
 
