@@ -40,7 +40,7 @@ QJsonObject schemaOf(const QString& name) {
 
 QJsonArray agentToolDefinitions() {
     QJsonArray tools;
-    for (const QJsonValue& value : mcpTools()) {
+    for (const QJsonValue& value : mcpTools(McpAccess::Read)) {
         const QJsonObject tool = value.toObject();
         if (readTools().contains(tool.value("name").toString())) {
             tools.append(definition(tool.value("name").toString(), tool.value("description").toString(), tool.value("inputSchema").toObject()));

@@ -54,6 +54,22 @@ bool isWithin(const QString& path, const QString& root) {
     return !rootKey.isEmpty() && (key == rootKey || key.startsWith(rootKey.endsWith(u'/') ? rootKey : rootKey + u'/'));
 }
 
+/// path 在 root 底下的另一個 worktree 裡：那是另一份程式碼，不能交給開著 root 的視窗
+/// path is in another worktree below root. That is a different copy of the code, so the window with root open must not take it.
+bool isInOtherWorktree(const QString& path, const QString& root) {
+    const QString rootKey = pathKey(root);
+    for (QString folder = path; pathKey(folder) != rootKey; folder = QFileInfo(folder).absolutePath()) {
+        const QString link = folder + QStringLiteral("/.git");
+        if (QFileInfo(link).isFile() && readSmallFile(link).contains("/worktrees/")) {
+            return true;
+        }
+        if (QDir(folder).isRoot()) {
+            break;
+        }
+    }
+    return false;
+}
+
 struct Owner {
     QString folder;
     QString root;
@@ -66,7 +82,7 @@ std::optional<Owner> findOwner(const QString& parentFolder, const QString& path)
     for (const QFileInfo& entry : QDir(parentFolder).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         const QString folder = entry.absoluteFilePath();
         const QString root = QString::fromUtf8(readSmallFile(folder + QLatin1StringView(kProjectName)));
-        if (!isWithin(path, root) || (best && root.size() <= best->root.size())) {
+        if (!isWithin(path, root) || (best && root.size() <= best->root.size()) || isInOtherWorktree(path, root)) {
             continue;
         }
         QLockFile lock(folder + QLatin1StringView(kLockName));
@@ -93,12 +109,14 @@ LaunchRequest parseLaunchArguments(const QStringList& arguments, const QString& 
     for (const QString& argument : arguments) {
         if (argument == QStringLiteral("--review")) {
             request.review = true;
+        } else if (argument == QStringLiteral("--background")) {
+            request.background = true;
         } else if (target.isEmpty()) {
             target = argument;
         }
     }
     if (target.isEmpty()) {
-        if (request.review) {
+        if (request.review || request.background) {
             request.path = findProjectRoot(QDir::cleanPath(currentFolder));
         }
         return request;
@@ -120,7 +138,8 @@ LaunchRequest parseLaunchArguments(const QStringList& arguments, const QString& 
 }
 
 QByteArray serializeLaunchRequest(const LaunchRequest& request) {
-    return QJsonDocument(QJsonObject{{"path", request.path}, {"line", request.line}, {"review", request.review}}).toJson(QJsonDocument::Compact);
+    return QJsonDocument(QJsonObject{{"path", request.path}, {"line", request.line}, {"review", request.review}, {"background", request.background}, {"mcp", request.mcpPipe}})
+        .toJson(QJsonDocument::Compact);
 }
 
 std::optional<LaunchRequest> readLaunchRequest(const QByteArray& json) {
@@ -129,7 +148,19 @@ std::optional<LaunchRequest> readLaunchRequest(const QByteArray& json) {
     if (path.isEmpty() || !QDir::isAbsolutePath(path)) {
         return std::nullopt;
     }
-    return LaunchRequest{QDir::cleanPath(path), std::max(0, object.value("line").toInt()), object.value("review").toBool()};
+    LaunchRequest request{QDir::cleanPath(path), std::max(0, object.value("line").toInt()), object.value("review").toBool()};
+    request.background = object.value("background").toBool();
+    request.mcpPipe = object.value("mcp").toString();
+    return request.mcpPipe.isEmpty() || isMcpPipeName(request.mcpPipe) ? std::optional(request) : std::nullopt;
+}
+
+bool isMcpPipeName(const QString& name) {
+    static const QRegularExpression pattern(QStringLiteral("^jeditor-mcp-[0-9a-f]{32}$"));
+    return pattern.match(name).hasMatch();
+}
+
+QString newMcpPipeName() {
+    return QStringLiteral("jeditor-mcp-") + QUuid::createUuid().toString(QUuid::Id128);
 }
 
 ProjectInstance::ProjectInstance(QString parentFolder, QFileSystemWatcher* watcher, QObject* parent)

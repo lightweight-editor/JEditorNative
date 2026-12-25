@@ -89,6 +89,21 @@ void TrayIcon::attach(QMainWindow* window, TrayWindowHooks hooks) {
     }
 }
 
+bool TrayIcon::startHidden(QMainWindow* window) {
+    TrayIcon* tray = instance(true);
+    if (tray == nullptr) {
+        return false;
+    }
+    const auto found = std::find_if(tray->windows_.begin(), tray->windows_.end(), [window](const Entry& item) { return item.window == window; });
+    if (found == tray->windows_.end() || !tray->ensureIcon()) {
+        return false;
+    }
+    // 即使設定沒開圖示也要留著，否則這個視窗叫不出來 / The icon stays even when the setting is off, or the window could never appear.
+    tray->showIcon_ = true;
+    found->hidden = true;
+    return true;
+}
+
 void TrayIcon::applySettings() {
     TrayIcon* tray = instance(false);
     if (tray == nullptr) {

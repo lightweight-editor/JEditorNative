@@ -37,11 +37,20 @@ private slots:
         QCOMPARE(parse({"--review"}, path("project/inner")), (LaunchRequest{project, 0, true}));
         QCOMPARE(parse({"--review", project}, dir_.path()), (LaunchRequest{project, 0, true}));
         QCOMPARE(parse({project, "--review"}, dir_.path()), (LaunchRequest{project, 0, true}));
+        const LaunchRequest hidden = parse({"--background", project}, dir_.path());
+        QVERIFY(hidden.background && !hidden.review);
+        QCOMPARE(hidden.path, project);
     }
 
     void requestsSurviveTheTrip() {
         const je::LaunchRequest request{path("project"), 7, true};
         QCOMPARE(je::readLaunchRequest(je::serializeLaunchRequest(request)), std::optional(request));
+        je::LaunchRequest pipe{path("project")};
+        pipe.mcpPipe = je::newMcpPipeName();
+        QCOMPARE(je::readLaunchRequest(je::serializeLaunchRequest(pipe)), std::optional(pipe));
+        // 別的管道名稱一律不接 / Any other pipe name is refused.
+        pipe.mcpPipe = QStringLiteral("someone-elses-pipe");
+        QVERIFY(!je::readLaunchRequest(je::serializeLaunchRequest(pipe)).has_value());
         QVERIFY(!je::readLaunchRequest("{\"path\":\"relative\"}").has_value());
         QVERIFY(!je::readLaunchRequest("not json").has_value());
     }
@@ -79,6 +88,25 @@ private slots:
         window.claim({});
         QVERIFY(!handOver(request));
         QVERIFY(handOver({path("project/inner"), 0, true}));
+    }
+
+    void anotherWorktreeBelowTheProjectIsNotTheProject() {
+        const QString store = path("worktrees");
+        QVERIFY(QDir().mkpath(path("project/.trees/one/pkg")) && QDir().mkpath(path("project/vendor/lib")));
+        const auto link = [this](const QString& folder, const QByteArray& target) {
+            QFile file(path(folder + "/.git"));
+            return file.open(QIODevice::WriteOnly) && file.write("gitdir: " + target) > 0;
+        };
+        QVERIFY(link("project/.trees/one", "../../.git/worktrees/one"));
+        QVERIFY(link("project/vendor/lib", "../../.git/modules/lib"));
+        QFileSystemWatcher watcher;
+        je::ProjectInstance window(store, &watcher);
+        window.claim(path("project"));
+        QVERIFY(!je::ProjectInstance::handOver(store, {path("project/.trees/one/pkg")}, 0));
+        // 子模組屬於開著的專案 / A submodule belongs to the open project.
+        QFuture<bool> taken = QtConcurrent::run([=, this] { return je::ProjectInstance::handOver(store, {path("project/vendor/lib")}); });
+        QTRY_VERIFY(taken.isFinished());
+        QVERIFY(taken.result());
     }
 
     void theWatcherMayGoFirst() {

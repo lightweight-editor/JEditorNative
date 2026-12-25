@@ -6,7 +6,25 @@
 #include <QJsonValue>
 #include <QString>
 
+#include <optional>
+
 namespace je {
+
+/// 使用者允許 AI 用戶端做到哪裡；每一級包含前一級 / How far the user lets AI clients go. Each level includes the one before.
+enum class McpAccess {
+    Off,
+    Read,    ///< 讀取專案、診斷與結果 / Read the project, its problems and results.
+    Run,     ///< 加上執行測試與偵錯，會執行專案的程式碼 / Also run tests and the debugger, which executes the project's code.
+    Change,  ///< 加上修改檔案 / Also change files.
+};
+
+QString mcpAccessName(McpAccess access);
+/// 認不得的名稱當作唯讀 / An unknown name counts as read-only.
+McpAccess mcpAccessFromName(const QString& name);
+/// 工具需要哪一級；沒有這個工具時回傳空值 / The level a tool needs; nothing for an unknown tool.
+std::optional<McpAccess> mcpToolAccess(const QString& name);
+/// 權限不足時給代理看的說明 / What an agent is told when a tool is not allowed.
+QString mcpRefusal(const QString& tool, McpAccess access);
 
 /// MCP（Model Context Protocol）的 JSON-RPC 處理：初始化、ping 與工具清單在這裡回答，工具呼叫交給編輯器。
 /// MCP (Model Context Protocol) JSON-RPC handling: initialize, ping and the tool list are answered here,
@@ -22,8 +40,10 @@ struct McpDecision {
     QJsonObject arguments;
 };
 
-McpDecision handleMcpMessage(const QJsonValue& message);
-QJsonArray mcpTools();
+/// notifies：這個連線能收到「工具清單變了」的通知 / notifies: this connection can be told that the tool list changed.
+McpDecision handleMcpMessage(const QJsonValue& message, McpAccess access, bool notifies = false);
+/// 這一級能用的工具 / The tools available at this level.
+QJsonArray mcpTools(McpAccess access);
 QJsonObject mcpResult(const QJsonValue& id, const QJsonObject& result);
 QJsonObject mcpError(const QJsonValue& id, int code, const QString& message);
 /// 工具結果：一段文字內容 / A tool result with one text content block.

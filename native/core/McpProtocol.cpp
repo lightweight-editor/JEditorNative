@@ -19,48 +19,96 @@ QJsonObject schema(const QJsonObject& properties, const QStringList& required = 
     return {{"type", "object"}, {"properties", properties}, {"required", QJsonArray::fromStringList(required)}};
 }
 
-QJsonObject tool(const char* name, const char* description, const QJsonObject& inputSchema, bool readOnly = true) {
-    return {{"name", QLatin1String(name)},
-            {"description", QLatin1String(description)},
-            {"inputSchema", inputSchema},
-            {"annotations", QJsonObject{{"readOnlyHint", readOnly}}}};
+struct Tool {
+    McpAccess access;
+    const char* name;
+    const char* description;
+    QJsonObject inputSchema;
+    /// 開檔之類不改檔案、但會影響使用者畫面的工具 / Tools such as opening a file, which change no file but do change what the user sees.
+    bool readOnly = true;
+};
+
+QJsonObject describe(const Tool& tool) {
+    return {{"name", QLatin1String(tool.name)},
+            {"description", QLatin1String(tool.description)},
+            {"inputSchema", tool.inputSchema},
+            {"annotations", QJsonObject{{"readOnlyHint", tool.readOnly}}}};
 }
 
-QJsonObject initializeResult(const QJsonObject& params) {
+QJsonObject initializeResult(const QJsonObject& params, bool notifies) {
     static const QStringList supported{QLatin1String(kLatestVersion), QStringLiteral("2025-06-18"), QStringLiteral("2025-03-26"),
                                        QStringLiteral("2024-11-05")};
     const QString requested = params.value("protocolVersion").toString();
     return {{"protocolVersion", supported.contains(requested) ? requested : QLatin1String(kLatestVersion)},
-            {"capabilities", QJsonObject{{"tools", QJsonObject{{"listChanged", false}}}}},
+            {"capabilities", QJsonObject{{"tools", QJsonObject{{"listChanged", notifies}}}}},
             {"serverInfo", QJsonObject{{"name", "jeditor-native"}, {"version", "1"}}},
-            {"instructions", "Read-only access to the project open in JEditor Native, plus opening files in its editor."}};
+            {"instructions", "The project as the user sees it in JEditor Native: unsaved text, language server results, tests and the debugger. The user "
+                             "chooses which tools are available."}};
 }
 
-bool knownTool(const QString& name) {
-    for (const auto& entry : mcpTools()) {
-        if (entry.toObject().value("name").toString() == name) {
-            return true;
-        }
-    }
-    return false;
+const QList<Tool>& tools() {
+    static const QJsonObject path{{"type", "string"}, {"description", "A path relative to the project root, or absolute inside it."}};
+    static const QJsonObject limit{{"type", "integer"}, {"minimum", 1}, {"maximum", kMaxListLimit}};
+    static const QJsonObject text{{"type", "string"}};
+    static const QJsonObject line{{"type", "integer"}, {"minimum", 1}};
+    static const QList<Tool> all{
+        {McpAccess::Read, "get_open_files", "List the files open in the editor, marking the current one.", schema({})},
+        {McpAccess::Read, "get_current_editor", "Return the current file, caret line and column (1-based) and the selected text.", schema({})},
+        {McpAccess::Read, "read_file", "Read a project file, including unsaved editor changes. At most 1 MiB.", schema({{"path", path}}, {"path"})},
+        {McpAccess::Read, "list_files", "List project files whose relative path contains the filter.", schema({{"filter", text}, {"limit", limit}})},
+        {McpAccess::Read, "search_text", "Search project files for literal text and return path:line: text matches.",
+         schema({{"query", text}, {"limit", limit}}, {"query"})},
+        {McpAccess::Read, "open_file", "Open a project file in the editor, optionally at a 1-based line.", schema({{"path", path}, {"line", line}}, {"path"}), false},
+    };
+    return all;
 }
 
 }  // namespace
 
-QJsonArray mcpTools() {
-    const QJsonObject path{{"type", "string"}, {"description", "A path relative to the project root, or absolute inside it."}};
-    const QJsonObject limit{{"type", "integer"}, {"minimum", 1}, {"maximum", kMaxListLimit}};
-    return {
-        tool("get_open_files", "List the files open in the editor, marking the current one.", schema({})),
-        tool("get_current_editor", "Return the current file, caret line and column (1-based) and the selected text.", schema({})),
-        tool("read_file", "Read a project file, including unsaved editor changes. At most 1 MiB.", schema({{"path", path}}, {"path"})),
-        tool("list_files", "List project files whose relative path contains the filter.",
-             schema({{"filter", QJsonObject{{"type", "string"}}}, {"limit", limit}})),
-        tool("search_text", "Search project files for literal text and return path:line: text matches.",
-             schema({{"query", QJsonObject{{"type", "string"}}}, {"limit", limit}}, {"query"})),
-        tool("open_file", "Open a project file in the editor, optionally at a 1-based line.",
-             schema({{"path", path}, {"line", QJsonObject{{"type", "integer"}, {"minimum", 1}}}}, {"path"}), false),
-    };
+QString mcpAccessName(McpAccess access) {
+    switch (access) {
+        case McpAccess::Off: return QStringLiteral("off");
+        case McpAccess::Run: return QStringLiteral("run");
+        case McpAccess::Change: return QStringLiteral("change");
+        case McpAccess::Read: break;
+    }
+    return QStringLiteral("read");
+}
+
+McpAccess mcpAccessFromName(const QString& name) {
+    for (const McpAccess access : {McpAccess::Off, McpAccess::Run, McpAccess::Change}) {
+        if (name == mcpAccessName(access)) {
+            return access;
+        }
+    }
+    return McpAccess::Read;
+}
+
+std::optional<McpAccess> mcpToolAccess(const QString& name) {
+    for (const Tool& tool : tools()) {
+        if (name == QLatin1String(tool.name)) {
+            return tool.access;
+        }
+    }
+    return std::nullopt;
+}
+
+QString mcpRefusal(const QString& tool, McpAccess access) {
+    if (access == McpAccess::Off) {
+        return QStringLiteral("The user turned off access for AI clients in this project. They can turn it on under Tools > MCP Server in the editor.");
+    }
+    return QStringLiteral("%1 needs the \"%2\" permission and the user allows \"%3\". Only the user can change this, under Tools > MCP Server in the editor.")
+        .arg(tool, mcpAccessName(mcpToolAccess(tool).value_or(McpAccess::Change)), mcpAccessName(access));
+}
+
+QJsonArray mcpTools(McpAccess access) {
+    QJsonArray result;
+    for (const Tool& tool : tools()) {
+        if (tool.access <= access) {
+            result.append(describe(tool));
+        }
+    }
+    return result;
 }
 
 QJsonObject mcpResult(const QJsonValue& id, const QJsonObject& result) {
@@ -75,7 +123,7 @@ QJsonObject mcpTextResult(const QString& text, bool error) {
     return {{"content", QJsonArray{QJsonObject{{"type", "text"}, {"text", text}}}}, {"isError", error}};
 }
 
-McpDecision handleMcpMessage(const QJsonValue& message) {
+McpDecision handleMcpMessage(const QJsonValue& message, McpAccess access, bool notifies) {
     const QJsonObject object = message.toObject();
     const QString method = object.value("method").toString();
     const QJsonValue id = object.value("id");
@@ -89,18 +137,22 @@ McpDecision handleMcpMessage(const QJsonValue& message) {
     }
     const QJsonObject params = object.value("params").toObject();
     if (method == QLatin1String("initialize")) {
-        return {McpDecision::Kind::Reply, mcpResult(id, initializeResult(params))};
+        return {McpDecision::Kind::Reply, mcpResult(id, initializeResult(params, notifies))};
     }
     if (method == QLatin1String("ping")) {
         return {McpDecision::Kind::Reply, mcpResult(id, {})};
     }
     if (method == QLatin1String("tools/list")) {
-        return {McpDecision::Kind::Reply, mcpResult(id, {{"tools", mcpTools()}})};
+        return {McpDecision::Kind::Reply, mcpResult(id, {{"tools", mcpTools(access)}})};
     }
     if (method == QLatin1String("tools/call")) {
         const QString name = params.value("name").toString();
-        if (!knownTool(name) || (params.contains("arguments") && !params.value("arguments").isObject())) {
+        const std::optional<McpAccess> needed = mcpToolAccess(name);
+        if (!needed || (params.contains("arguments") && !params.value("arguments").isObject())) {
             return {McpDecision::Kind::Reply, mcpError(id, kInvalidParams, QStringLiteral("Unknown tool or invalid arguments"))};
+        }
+        if (*needed > access) {
+            return {McpDecision::Kind::Reply, mcpResult(id, mcpTextResult(mcpRefusal(name, access), true))};
         }
         return {McpDecision::Kind::Forward, {}, id, name, params.value("arguments").toObject()};
     }

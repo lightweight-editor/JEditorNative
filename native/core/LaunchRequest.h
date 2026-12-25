@@ -21,12 +21,21 @@ struct LaunchRequest {
     QString path;
     int line = 0;  ///< 從 1 開始，0 表示沒指定 / From 1; 0 when not given.
     bool review = false;
+    /// 啟動後只留在系統匣，給需要編輯器的 AI 用戶端 / Start in the tray only, for an AI client that needs the editor.
+    bool background = false;
+    /// AI 用戶端的輔助程式在等編輯器連上這個管道；不必把視窗帶到前面
+    /// The helper of an AI client waits for the editor on this pipe. The window need not come to the front.
+    QString mcpPipe = {};
 
     bool operator==(const LaunchRequest&) const = default;
 };
 
-/// `[--review] [資料夾 | 檔案[:行[:欄]]]`，arguments 不含程式名稱 / arguments excludes the program name.
+/// `[--review | --background] [資料夾 | 檔案[:行[:欄]]]`，arguments 不含程式名稱 / arguments excludes the program name.
 LaunchRequest parseLaunchArguments(const QStringList& arguments, const QString& currentFolder);
+
+/// 只有本程式產生的管道名稱才算數 / Only pipe names made by this program count.
+bool isMcpPipeName(const QString& name);
+QString newMcpPipeName();
 
 QByteArray serializeLaunchRequest(const LaunchRequest& request);
 /// 內容不完整或路徑不是絕對路徑時回傳空值 / Nothing when it is incomplete or its path is not absolute.

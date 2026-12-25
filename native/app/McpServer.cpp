@@ -1,20 +1,31 @@
-// JEditorMcp：本機 MCP 伺服器。只聽 127.0.0.1，需要每次啟動產生的權杖；工具呼叫經 stdout 交給編輯器、
-// 由 stdin 取回結果。編輯器本身不載入 QtNetwork。
-// JEditorMcp: the local MCP server. It listens on 127.0.0.1 only and requires a token made at each start.
-// Tool calls go to the editor on stdout and results come back on stdin, so the editor never loads QtNetwork.
+// JEditorMcp：編輯器和 AI 用戶端之間的 MCP 橋樑，編輯器本身不載入 QtNetwork。
+// 編輯器啟動它時：工具呼叫經 stdout 交給編輯器、由 stdin 取回結果；來源是用戶端那一端的具名管道，以及使用者開啟時的 HTTP
+// （只聽 127.0.0.1，需要每次啟動產生的權杖）。AI 用戶端用 --stdio 啟動它時，見 McpRelay。
+// JEditorMcp: the MCP bridge between the editor and AI clients, so the editor never loads QtNetwork.
+// Started by the editor, it passes tool calls to it on stdout and takes the results from stdin. Calls come from the pipes of
+// client ends and, when the user turns it on, from HTTP (127.0.0.1 only, with a token made at each start). Started by an AI
+// client with --stdio, see McpRelay.
+#include "app/McpRelay.h"
 #include "core/HttpMessage.h"
+#include "core/LaunchRequest.h"
 #include "core/McpProtocol.h"
+#include "core/ProjectRoot.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QDir>
+#include <QFileInfo>
 #include <QHash>
 #include <QJsonDocument>
+#include <QLocalSocket>
 #include <QPointer>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTimer>
 
+#include <algorithm>
 #include <cstdio>
+#include <functional>
 #include <iostream>
 #include <string>
 #include <thread>
@@ -26,7 +37,9 @@
 namespace {
 
 constexpr int kCallTimeoutMs = 60000;
-constexpr int kInternalError = -32603;
+constexpr int kTokenChars = 32;
+// 編輯器一次最多收 1 MiB 的一行 / The editor takes lines of at most 1 MiB.
+constexpr qsizetype kMaxArgumentBytes = 512 * 1024;
 constexpr int kParseError = -32700;
 
 void sendToEditor(const QJsonObject& object) {
@@ -35,36 +48,139 @@ void sendToEditor(const QJsonObject& object) {
     std::fflush(stdout);
 }
 
-class Server final : public QObject {
+/// 往編輯器的唯一出口：替每個呼叫編號，並記住使用者允許的權限 / The one way to the editor: it numbers every call and keeps the
+/// level the user allows.
+class EditorLink final : public QObject {
 public:
-    explicit Server(QByteArray token) : token_(std::move(token)) {
-        connect(&server_, &QTcpServer::newConnection, this, &Server::accept);
+    using Answer = std::function<void(const QJsonObject& result)>;
+
+    je::McpAccess access() const { return access_; }
+    void setAccess(je::McpAccess access) { access_ = access; }
+
+    void call(const QString& tool, const QJsonObject& arguments, Answer answer) {
+        const qint64 number = nextCall_++;
+        const QJsonObject message{{"call", number}, {"tool", tool}, {"arguments", arguments}};
+        if (QJsonDocument(message).toJson(QJsonDocument::Compact).size() > kMaxArgumentBytes) {
+            answer(je::mcpTextResult(QStringLiteral("The arguments are too large."), true));
+            return;
+        }
+        pending_.insert(number, std::move(answer));
+        sendToEditor(message);
+        QTimer::singleShot(kCallTimeoutMs, this, [this, number] {
+            finish(number, je::mcpTextResult(QStringLiteral("The editor did not answer in time."), true));
+        });
     }
 
-    quint16 listen(quint16 port) {
-        return server_.listen(QHostAddress::LocalHost, port) ? server_.serverPort() : 0;
-    }
-
-    // 編輯器回覆 {"call":n,"result":{…}} / The editor answers {"call":n,"result":{…}}.
-    void editorReply(const QByteArray& line) {
-        const QJsonObject reply = QJsonDocument::fromJson(line).object();
-        const auto pending = pending_.take(reply.value("call").toInteger());
-        if (pending.socket) {
-            respondJson(pending.socket, mcpReplyFor(pending.id, reply.value("result").toObject()));
+    void finish(qint64 number, const QJsonObject& result) {
+        if (const Answer answer = pending_.take(number)) {
+            answer(result.isEmpty() ? je::mcpTextResult(QStringLiteral("The editor returned no result."), true) : result);
         }
     }
 
 private:
-    struct Pending {
-        QPointer<QTcpSocket> socket;
-        QJsonValue id;
-    };
+    QHash<qint64, Answer> pending_;
+    qint64 nextCall_ = 1;
+    je::McpAccess access_ = je::McpAccess::Off;
+};
 
-    static QJsonObject mcpReplyFor(const QJsonValue& id, const QJsonObject& result) {
-        return result.isEmpty() ? je::mcpError(id, kInternalError, QStringLiteral("The editor returned no result"))
-                                : je::mcpResult(id, result);
+/// AI 用戶端那一端的管道 / The pipes of client ends.
+class PipeClients final : public QObject {
+public:
+    PipeClients(EditorLink& editor, std::function<void()> changed) : editor_(editor), changed_(std::move(changed)) {}
+
+    bool isEmpty() const { return sockets_.isEmpty(); }
+
+    void join(const QString& pipe) {
+        if (!je::isMcpPipeName(pipe)) {
+            changed_();
+            return;
+        }
+        auto* socket = new QLocalSocket(this);
+        sockets_.append(socket);
+        connect(socket, &QLocalSocket::connected, this, [this, socket] {
+            greet(socket);
+            changed_();
+        });
+        connect(socket, &QLocalSocket::readyRead, this, [this, socket] { read(socket); });
+        connect(socket, &QLocalSocket::disconnected, this, [this, socket] { drop(socket); });
+        connect(socket, &QLocalSocket::errorOccurred, this, [this, socket] { drop(socket); });
+        socket->connectToServer(pipe);
     }
 
+    void announceAccess() {
+        for (QLocalSocket* socket : std::as_const(sockets_)) {
+            greet(socket);
+        }
+    }
+
+    void leave() {
+        for (QLocalSocket* socket : QList<QLocalSocket*>(sockets_)) {
+            socket->disconnectFromServer();
+        }
+    }
+
+    int connected() const {
+        return static_cast<int>(std::count_if(sockets_.cbegin(), sockets_.cend(), [](const QLocalSocket* socket) { return socket->state() == QLocalSocket::ConnectedState; }));
+    }
+
+private:
+    static void send(QLocalSocket* socket, const QJsonObject& message) {
+        if (socket->state() == QLocalSocket::ConnectedState) {
+            socket->write(QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n');
+        }
+    }
+
+    void greet(QLocalSocket* socket) { send(socket, {{"access", je::mcpAccessName(editor_.access())}}); }
+
+    void read(QLocalSocket* socket) {
+        while (socket->canReadLine()) {
+            const QJsonObject message = QJsonDocument::fromJson(socket->readLine()).object();
+            const qint64 number = message.value("call").toInteger();
+            editor_.call(message.value("tool").toString(), message.value("arguments").toObject(),
+                         [to = QPointer<QLocalSocket>(socket), number](const QJsonObject& result) {
+                             if (to) {
+                                 send(to, {{"call", number}, {"result", result}});
+                             }
+                         });
+        }
+    }
+
+    // 斷線和錯誤會各通知一次 / A lost connection is reported both as a disconnect and as an error.
+    void drop(QLocalSocket* socket) {
+        if (sockets_.removeOne(socket)) {
+            socket->deleteLater();
+            changed_();
+        }
+    }
+
+    EditorLink& editor_;
+    std::function<void()> changed_;
+    QList<QLocalSocket*> sockets_;
+};
+
+class HttpServer final : public QObject {
+public:
+    explicit HttpServer(EditorLink& editor) : editor_(editor) {
+        connect(&server_, &QTcpServer::newConnection, this, &HttpServer::accept);
+    }
+
+    bool isListening() const { return server_.isListening(); }
+
+    /// 連接埠被占用時改用空的 / Uses a free port when the chosen one is taken.
+    quint16 listen(quint16 port, QByteArray token) {
+        close();
+        token_ = std::move(token);
+        const bool listening = server_.listen(QHostAddress::LocalHost, port) || server_.listen(QHostAddress::LocalHost, 0);
+        return listening ? server_.serverPort() : 0;
+    }
+
+    void close() {
+        server_.close();
+        token_.clear();
+    }
+
+private:
+private:
     void accept() {
         while (QTcpSocket* socket = server_.nextPendingConnection()) {
             connect(socket, &QTcpSocket::readyRead, this, [this, socket] { read(socket); });
@@ -130,30 +246,101 @@ private:
             respondJson(socket, je::mcpError(QJsonValue::Null, kParseError, QStringLiteral("Parse error")));
             return;
         }
-        const je::McpDecision decision = je::handleMcpMessage(document.isObject() ? QJsonValue(document.object()) : QJsonValue());
+        const je::McpDecision decision =
+            je::handleMcpMessage(document.isObject() ? QJsonValue(document.object()) : QJsonValue(), editor_.access());
         if (decision.kind == je::McpDecision::Kind::Accepted) {
             respond(socket, 202, "Accepted");
         } else if (decision.kind == je::McpDecision::Kind::Reply) {
             respondJson(socket, decision.reply);
         } else {
-            const qint64 call = nextCall_++;
-            pending_.insert(call, {socket, decision.id});
-            sendToEditor({{"call", call}, {"tool", decision.tool}, {"arguments", decision.arguments}});
-            QTimer::singleShot(kCallTimeoutMs, this, [this, call] {
-                const auto pending = pending_.take(call);
-                if (pending.socket) {
-                    respondJson(pending.socket, je::mcpError(pending.id, kInternalError, QStringLiteral("The editor did not answer in time")));
+            editor_.call(decision.tool, decision.arguments, [this, to = QPointer<QTcpSocket>(socket), id = decision.id](const QJsonObject& result) {
+                if (to) {
+                    respondJson(to, je::mcpResult(id, result));
                 }
             });
         }
     }
 
+    EditorLink& editor_;
     QTcpServer server_;
     QByteArray token_;
     QHash<QTcpSocket*, QByteArray> buffers_;
-    QHash<qint64, Pending> pending_;
-    qint64 nextCall_ = 1;
 };
+
+/// 編輯器啟動的那一端：沒有任何用戶端也沒有開 HTTP 時自己結束，不佔記憶體
+/// The end that the editor starts. With no client and HTTP off it ends by itself, so it takes no memory.
+class EditorSide final : public QObject {
+public:
+    EditorSide() : pipes_(link_, [this] { clientsChanged(); }), http_(link_) {}
+
+    void receive(const QByteArray& line) {
+        const QJsonObject message = QJsonDocument::fromJson(line).object();
+        if (message.contains("call")) {
+            link_.finish(message.value("call").toInteger(), message.value("result").toObject());
+        } else if (message.contains("access")) {
+            link_.setAccess(je::mcpAccessFromName(message.value("access").toString()));
+            pipes_.announceAccess();
+        } else if (message.contains("join")) {
+            pipes_.join(message.value("join").toString());
+        } else if (message.contains("leave")) {
+            pipes_.leave();
+        } else if (message.contains("port")) {
+            serveHttp(message.value("port").toInt(), message.value("token").toString().toLatin1());
+        }
+    }
+
+private:
+    void serveHttp(int port, const QByteArray& token) {
+        if (port < 0) {
+            http_.close();
+            endIfUnused();
+            return;
+        }
+        const quint16 actual = token.size() < kTokenChars ? quint16{0} : http_.listen(static_cast<quint16>(port), token);
+        sendToEditor(actual != 0 ? QJsonObject{{"listening", actual}} : QJsonObject{{"error", "listen"}});
+        endIfUnused();
+    }
+
+    void clientsChanged() {
+        sendToEditor({{"clients", pipes_.connected()}});
+        endIfUnused();
+    }
+
+    void endIfUnused() {
+        if (pipes_.isEmpty() && !http_.isListening()) {
+            QCoreApplication::exit(0);
+        }
+    }
+
+    EditorLink link_;
+    PipeClients pipes_;
+    HttpServer http_;
+};
+
+/// 在另一個執行緒讀 stdin，每一行交給主執行緒；讀完表示另一端結束了
+/// Reads stdin on another thread and hands every line to the main one. The end of input means that the other side has gone.
+template <typename Receiver>
+void readInput(Receiver& receiver) {
+    std::thread([&receiver] {
+        std::string line;
+        while (std::getline(std::cin, line)) {
+            QMetaObject::invokeMethod(&receiver, [&receiver, data = QByteArray::fromStdString(line)] { receiver.receive(data); }, Qt::QueuedConnection);
+        }
+        QMetaObject::invokeMethod(qApp, [] { QCoreApplication::exit(0); }, Qt::QueuedConnection);
+    }).detach();
+}
+
+int runClientSide(const QStringList& arguments) {
+    const qsizetype given = arguments.indexOf(QStringLiteral("--project"));
+    const QString folder = given >= 0 ? arguments.value(given + 1) : QDir::currentPath();
+    je::McpRelay relay(je::findProjectRoot(QDir::cleanPath(QFileInfo(folder).absoluteFilePath())), arguments.contains(QStringLiteral("--start-editor")));
+    if (!relay.listen()) {
+        std::fputs("JEditorMcp could not create its pipe.\n", stderr);
+        return 1;
+    }
+    readInput(relay);
+    return QCoreApplication::exec();
+}
 
 }  // namespace
 
@@ -163,30 +350,11 @@ int main(int argc, char** argv) {
     _setmode(_fileno(stdout), _O_BINARY);
 #endif
     QCoreApplication app(argc, argv);
-    // 第一行是設定：{"port":埠號,"token":"…"} / The first line is the configuration: {"port":n,"token":"…"}.
-    std::string first;
-    if (!std::getline(std::cin, first)) {
-        return 1;
+    const QStringList arguments = QCoreApplication::arguments();
+    if (arguments.contains(QStringLiteral("--stdio"))) {
+        return runClientSide(arguments);
     }
-    const QJsonObject config = QJsonDocument::fromJson(QByteArray::fromStdString(first)).object();
-    const QByteArray token = config.value("token").toString().toLatin1();
-    if (token.size() < 32) {
-        sendToEditor({{"error", "token"}});
-        return 1;
-    }
-    Server server(token);
-    const quint16 port = server.listen(static_cast<quint16>(config.value("port").toInt()));
-    sendToEditor(port ? QJsonObject{{"listening", port}} : QJsonObject{{"error", "listen"}});
-    if (!port) {
-        return 1;
-    }
-    std::thread([&server] {
-        std::string line;
-        while (std::getline(std::cin, line)) {
-            QMetaObject::invokeMethod(&server, [&server, data = QByteArray::fromStdString(line)] { server.editorReply(data); },
-                                      Qt::QueuedConnection);
-        }
-        QMetaObject::invokeMethod(qApp, &QCoreApplication::quit, Qt::QueuedConnection);
-    }).detach();
-    return app.exec();
+    EditorSide editor;
+    readInput(editor);
+    return QCoreApplication::exec();
 }

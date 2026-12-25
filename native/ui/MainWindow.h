@@ -21,6 +21,8 @@
 #include <optional>
 
 class QAction;
+class QActionGroup;
+class QToolButton;
 namespace je {
 class PluginCommandManager;
 }
@@ -74,6 +76,7 @@ struct MirrorOutcome;
 class DeploymentQueue;
 class DevContainerSession;
 class McpBridge;
+enum class McpAccess;
 class ShareSession;
 class MediaPlayerClient;
 class BrowserClient;
@@ -375,6 +378,9 @@ private:
     DeploymentQueue* deployment_ = nullptr;
     DevContainerSession* devContainer_ = nullptr;
     McpBridge* mcp_ = nullptr;
+    QAction* mcpHttpAction_ = nullptr;
+    QActionGroup* mcpAccessActions_ = nullptr;
+    QToolButton* mcpStatus_ = nullptr;
     QPointer<ShareSession> share_;
     MediaPlayerClient* media_ = nullptr;
     BrowserClient* browser_ = nullptr;
@@ -505,6 +511,12 @@ private:
     void saveAndUpload(const RemoteHost& host, const std::function<void(bool)>& then);
     void uploadThen(const RemoteHost& host, const DeploymentPlan& plan, const std::function<void(bool)>& then);
     void addMcpActions(QMenu* tools);
+    void addMcpAccessActions(QMenu* menu);
+    McpBridge* mcpBridge();
+    McpAccess mcpAccess() const;
+    void setMcpAccess(McpAccess access);
+    void updateMcpStatus();
+    void serveMcpOverHttp(bool enabled);
     void addShareActions(QMenu* tools);
     void addRemoteDevelopmentActions(QMenu* tools);
     // Dev Container（MainWindowDevContainer.cpp）/ Dev Containers.

@@ -45,6 +45,8 @@ class TrayIcon final : public QObject {
 
 public:
     static void attach(QMainWindow* window, TrayWindowHooks hooks);
+    /// 啟動後就藏在系統匣；沒有系統匣時回傳 false / Start hidden in the tray; false when there is none.
+    static bool startHidden(QMainWindow* window);
     /// 重讀設定（設定頁套用時呼叫）/ Read the settings again (the settings page calls it on apply).
     static void applySettings();
 

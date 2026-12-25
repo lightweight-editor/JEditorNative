@@ -72,3 +72,5 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261225-07 | 2026-12-25 | 檢查點：整個專案在某一刻的內容 | #done #review #git |
 | U-20261225-08 | 2026-12-25 | 審查視窗 | #done #review #ui |
 | U-20261225-09 | 2026-12-25 | 從命令列直接審查，並重用已開著的視窗 | #done #review #startup |
+| U-20261225-10 | 2026-12-25 | MCP 只要設定一次，每個 worktree 連到自己的視窗 | #done #mcp #ai |
+| U-20261225-11 | 2026-12-25 | MCP 三級權限：讀取、執行、修改 | #done #mcp #security |

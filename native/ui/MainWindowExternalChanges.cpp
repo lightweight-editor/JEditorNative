@@ -11,6 +11,7 @@
 #include "core/Settings.h"
 #include "ui/GitIntegration.h"
 #include "ui/LspManager.h"
+#include "ui/McpBridge.h"
 #include "ui/ReviewPanel.h"
 
 #include <QDir>
@@ -26,7 +27,11 @@ void MainWindow::createExternalChanges() {
     const auto follow = [this, watcher] {
         watcher->setRoot(projectRoot_);
         instance_->claim(projectRoot_);
+        updateMcpStatus();
         if (checkpoints_->project() != projectRoot_) {
+            if (mcp_ != nullptr) {
+                mcp_->dropClients();
+            }
             checkpoints_->setProject(projectRoot_);
             checkpoints_->scheduleAutomatic();
             if (review_ != nullptr) {

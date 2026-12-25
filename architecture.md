@@ -234,14 +234,19 @@ command. The values of `containerEnv`, `remoteEnv` and build arguments reach the
 (`passContainerVariables`), not a command line, and `RunOptions::hidden` masks them in the Run window. The host is kept in
 memory only. `initializeCommand` is shown and not run.
 
-**MCP server.** Tools › MCP Server starts `JEditorMcp.exe`, a helper that links QtNetwork. It
-listens on 127.0.0.1, answers MCP Streamable HTTP (JSON responses, protocol 2024-11-05 to 2025-11-25),
-requires a bearer token made per session and kept in memory, rejects non-local Origins and accepts only
-Content-Length bodies up to 1 MiB (`core/HttpMessage`, `core/McpProtocol`). `initialize`, `ping` and
-`tools/list` are answered in the helper. A tool call goes to the editor as a JSON line on stdout and the
-result returns on stdin within 60 seconds. The editor resolves paths inside the project only and reads
-files and searches on workers. Copy Client Configuration puts the JSON and a `claude mcp add` command on
-the clipboard.
+**MCP server.** `JEditorMcp`, a helper that links QtNetwork, has two ends (`app/McpServer`, `app/McpRelay`). An AI client starts
+`JEditorMcp --stdio [--project FOLDER] [--start-editor]`. That end listens on a randomly named pipe for the current user only
+(a Unix socket elsewhere), finds the window of its folder through `<config>/instances/` and passes the pipe's name in the
+request. The window's `McpBridge` starts the second end, which connects to the pipe and ends by itself once no client is left.
+A path in another worktree below an open project never reaches that project's window. `initialize`, `ping` and `tools/list` are
+answered in the helper (`core/McpProtocol`); a tool call goes to the editor as a JSON line on stdout and the result returns on
+stdin within 60 seconds. HTTP is optional: 127.0.0.1 only, MCP Streamable HTTP with JSON responses (protocol 2024-11-05 to
+2025-11-25), a bearer token made per session and kept in memory, no non-local Origins, bodies up to 1 MiB (`core/HttpMessage`),
+and a free port when the chosen one is taken.
+
+Every tool has a `McpAccess` level (read, run, change). The user chooses the level per project (`project-<hash>/mcpAccess`, read
+by default, never exported). The helper lists only allowed tools, but `MainWindow::mcpBridge` makes the decision for each call.
+The editor resolves paths inside the project only and reads files and searches on workers.
 
 **AI Assistant.** Tools › AI Assistant streams a Claude model through the system `curl.exe`
 (`core/ClaudeChat`), so the editor still links no network module. The model (`core/ClaudeModels`, setting

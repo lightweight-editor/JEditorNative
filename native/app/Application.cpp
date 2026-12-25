@@ -12,6 +12,7 @@
 #include "ui/RecoveryController.h"
 #include "ui/SettingsDialog.h"
 #include "ui/Theme.h"
+#include "ui/TrayIcon.h"
 #include "ui/WindowChrome.h"
 
 #include <QAction>
@@ -165,7 +166,12 @@ bool isTakenByOpenWindow(const LaunchRequest& request) {
 
 void showWindow(MainWindow& window, const LaunchRequest& request) {
     window.start(request);
-    window.show();
+    // 沒有系統匣時縮到最小，使用者仍看得到有一個視窗 / Without a tray it starts minimized, so the user can still see that it is there.
+    if (!request.background) {
+        window.show();
+    } else if (!TrayIcon::startHidden(&window)) {
+        window.showMinimized();
+    }
     if (const QString dumpPath = qEnvironmentVariable("JEDITOR_DUMP_ACTIONS"); !dumpPath.isEmpty()) {
         dumpActions(window, dumpPath);
     }

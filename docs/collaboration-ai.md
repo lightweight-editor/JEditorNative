@@ -84,10 +84,29 @@ your code never leaves it.
 
 ## MCP server
 
-The MCP server lets AI programs such as Claude Code read the open project.
+The MCP server lets AI programs such as Claude Code and Codex use the project that is open in the editor.
 
-1. Choose **Tools › MCP Server › Run MCP Server**.
-2. Choose **Tools › MCP Server › Copy Client Configuration** and paste the result into the other program.
+1. Choose **Tools › MCP Server › Copy Client Configuration**.
+2. Paste the command into a terminal, or the JSON into the other program's settings.
 
-The other program can list, read and search the project's files, see which files are open, and open one in the editor. It
-cannot change anything. The server only accepts connections from this computer, and its access token changes at every start.
+You need to do this only once. The other program finds the window that has its folder open, also after you restart the editor,
+and every Git worktree reaches its own window. If the project is not open, the program is told to ask you. Add
+`--start-editor` after `--stdio` to have the editor start in the system tray instead.
+
+### Choose what it may do
+
+The choice belongs to one project, and you can change it at any time under **Tools › MCP Server** or in the status bar.
+
+| Choice | The other program can |
+| --- | --- |
+| **No Access** | Do nothing |
+| **Read the Project** (default) | List, read and search files, see what is open, and open a file in the editor |
+| **Read, Run Tests and Debug** | Also run your project's code |
+| **Read, Run and Change Files** | Also change files |
+
+Tools that you have not allowed are not offered to the other program. Exported settings never include this choice.
+
+### Connect over HTTP
+
+For programs that can only use HTTP, turn on **Tools › MCP Server › Serve over HTTP**, then choose **Copy HTTP Client
+Configuration**. The server accepts connections from this computer only, and its access token changes at every start.

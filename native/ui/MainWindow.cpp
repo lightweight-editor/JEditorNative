@@ -27,6 +27,7 @@
 #include "ui/UsagePanel.h"
 #include "ui/ReplaceJob.h"
 #include "ui/LspManager.h"
+#include "ui/McpBridge.h"
 #include "ui/ImageViewer.h"
 #include "ui/MainMenuBar.h"
 #include "ui/MarkdownPane.h"
@@ -576,6 +577,8 @@ void MainWindow::createStatusBar() {
     auto* tasks = new TaskIndicator(this);
     statusBar()->addPermanentWidget(tasks);
     tasks->setVisible(!BackgroundTasks::instance().active().isEmpty());
+    statusBar()->addPermanentWidget(mcpStatus_);
+    updateMcpStatus();
     statusBar()->addPermanentWidget(problemsLabel_);
     statusBar()->addPermanentWidget(positionLabel_);
     editing_->addStatusWidgets(statusBar());
@@ -672,7 +675,10 @@ void MainWindow::startWith(const QString& target) {
 
 void MainWindow::start(const LaunchRequest& request) {
     restoreLayout();
-    recovery_->offerRecovery();
+    // 在背景啟動時不問問題；備份會留到下次正常啟動 / A start in the background asks nothing. Backups stay for the next normal start.
+    if (!request.background) {
+        recovery_->offerRecovery();
+    }
     updates_->scheduleAutomaticCheck();
     const QFileInfo info(request.path);
     if (request.path.isEmpty() || !info.exists()) {
@@ -696,6 +702,13 @@ void MainWindow::showRequested(const LaunchRequest& request) {
 }
 
 void MainWindow::answer(const LaunchRequest& request) {
+    if (!request.mcpPipe.isEmpty()) {
+        mcpBridge()->join(request.mcpPipe);
+        return;
+    }
+    if (request.background) {
+        return;
+    }
     setWindowState(windowState() & ~Qt::WindowMinimized);
     show();
     raise();

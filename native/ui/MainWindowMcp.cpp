@@ -12,6 +12,7 @@
 #include "ui/McpBridge.h"
 #include "ui/UsagePanel.h"
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
 #include <QDir>
@@ -22,10 +23,13 @@
 #include <QSignalBlocker>
 #include <QStatusBar>
 #include <QTextCursor>
+#include <QToolButton>
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <array>
 #include <limits>
+#include <utility>
 
 namespace je {
 
@@ -39,6 +43,7 @@ constexpr qsizetype kMaxFileChars = 1024 * 1024;
 constexpr qsizetype kMaxSelectionChars = 64 * 1024;
 constexpr qsizetype kMaxLineChars = 300;
 constexpr char kPortKey[] = "mcp/port";
+constexpr char kAccessKey[] = "mcpAccess";
 
 int limitOf(const QJsonObject& arguments) {
     return std::clamp(arguments.value("limit").toInt(kDefaultLimit), 1, kMaxLimit);
@@ -71,42 +76,124 @@ QString searchProject(const QString& root, const QStringList& files, const QHash
 
 void MainWindow::addMcpActions(QMenu* tools) {
     QMenu* menu = tools->addMenu(tr("MCP Server"));
-    QAction* run = addAction(menu, tr("Run MCP Server"), QKeySequence(), [] {});
-    run->setCheckable(true);
+    addMcpAccessActions(menu);
+    menu->addSeparator();
     addAction(menu, tr("Copy Client Configuration"), QKeySequence(), [this] {
-        if (!mcp_ || !mcp_->running()) {
-            statusBar()->showMessage(tr("Start the MCP server first"), kStatusMs);
+        QApplication::clipboard()->setText(McpBridge::clientConfiguration());
+        statusBar()->showMessage(tr("MCP client configuration copied. It needs to be added only once."), kStatusMs);
+    });
+    menu->addSeparator();
+    mcpHttpAction_ = addAction(menu, tr("Serve over HTTP"), QKeySequence(), [] {});
+    mcpHttpAction_->setCheckable(true);
+    connect(mcpHttpAction_, &QAction::toggled, this, &MainWindow::serveMcpOverHttp);
+    addAction(menu, tr("Copy HTTP Client Configuration"), QKeySequence(), [this] {
+        if (!mcp_ || !mcp_->servesHttp()) {
+            statusBar()->showMessage(tr("Turn on Serve over HTTP first"), kStatusMs);
             return;
         }
-        QApplication::clipboard()->setText(mcp_->clientConfiguration());
+        QApplication::clipboard()->setText(mcp_->httpConfiguration());
         statusBar()->showMessage(tr("MCP client configuration copied. It includes this session's token."), kStatusMs);
     });
-    connect(run, &QAction::toggled, this, [this, run](bool enabled) {
-        if (!mcp_) {
-            mcp_ = new McpBridge([this](const QString& name, const QJsonObject& arguments, McpBridge::Reply reply) {
-                answerMcpTool(name, arguments, std::move(reply));
-            }, this);
-            connect(mcp_, &McpBridge::failed, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMs); });
-            connect(mcp_, &McpBridge::stateChanged, this, [this, run] {
-                const QSignalBlocker blocker(run);
-                run->setChecked(mcp_->running());
-                if (mcp_->running()) {
-                    statusBar()->showMessage(tr("MCP server running. Use Copy Client Configuration to connect a client."), kStatusMs);
-                }
-            });
+}
+
+void MainWindow::addMcpAccessActions(QMenu* menu) {
+    const std::array<std::pair<McpAccess, QString>, 4> levels{{
+        {McpAccess::Off, tr("No Access")},
+        {McpAccess::Read, tr("Read the Project")},
+        {McpAccess::Run, tr("Read, Run Tests and Debug")},
+        {McpAccess::Change, tr("Read, Run and Change Files")},
+    }};
+    menu->addSection(tr("AI clients may, in this project"));
+    mcpAccessActions_ = new QActionGroup(menu);
+    for (const auto& [level, text] : levels) {
+        QAction* action = addAction(menu, text, QKeySequence(), [this, level = level] { setMcpAccess(level); });
+        action->setCheckable(true);
+        action->setData(static_cast<int>(level));
+        mcpAccessActions_->addAction(action);
+    }
+    // createStatusBar 把它放進狀態列 / createStatusBar puts it in the status bar.
+    mcpStatus_ = new QToolButton(this);
+    mcpStatus_->setObjectName(QStringLiteral("McpStatus"));
+    mcpStatus_->setAutoRaise(true);
+    mcpStatus_->setPopupMode(QToolButton::InstantPopup);
+    mcpStatus_->setMenu(menu);
+}
+
+McpAccess MainWindow::mcpAccess() const {
+    return projectRoot_.isEmpty() ? McpAccess::Read
+                                  : mcpAccessFromName(openSettings()->value(projectKey(projectRoot_, kAccessKey)).toString());
+}
+
+void MainWindow::setMcpAccess(McpAccess access) {
+    if (!projectRoot_.isEmpty()) {
+        openSettings()->setValue(projectKey(projectRoot_, kAccessKey), mcpAccessName(access));
+    }
+    updateMcpStatus();
+}
+
+void MainWindow::updateMcpStatus() {
+    const McpAccess access = mcpAccess();
+    if (mcp_) {
+        mcp_->setAccess(access);
+    }
+    for (QAction* action : mcpAccessActions_->actions()) {
+        action->setChecked(action->data().toInt() == static_cast<int>(access));
+        action->setEnabled(!projectRoot_.isEmpty());
+    }
+    const int clients = mcp_ ? mcp_->clients() : 0;
+    const bool http = mcp_ && mcp_->servesHttp();
+    QString level = tr("AI: read");
+    if (access != McpAccess::Read) {
+        level = access == McpAccess::Off ? tr("AI: no access") : access == McpAccess::Run ? tr("AI: run") : tr("AI: change files");
+    }
+    // 沒有人連著、也只有預設權限時不佔狀態列 / With nobody connected and only the default level, it takes no room.
+    mcpStatus_->setVisible(clients > 0 || http || access > McpAccess::Read);
+    mcpStatus_->setText(level);
+    mcpStatus_->setToolTip(tr("%n AI client(s) connected. Click to change what they may do.", nullptr, clients));
+    mcpStatus_->setAccessibleName(level);
+}
+
+McpBridge* MainWindow::mcpBridge() {
+    if (mcp_) {
+        return mcp_;
+    }
+    mcp_ = new McpBridge([this](const QString& name, const QJsonObject& arguments, McpBridge::Reply reply) {
+        // 最後的把關：輔助程式的清單可能比使用者剛改的權限舊
+        // The final check: the helper's list can be older than a level the user has just changed.
+        const McpAccess access = mcpAccess();
+        if (mcpToolAccess(name).value_or(McpAccess::Change) > access) {
+            reply(mcpTextResult(mcpRefusal(name, access), true));
+            return;
         }
-        if (enabled) {
-            // 設定檔裡的連接埠可能被改壞：超出 1–65535 時用預設值，不讓轉型繞回別的埠
-            // The port in the settings file may have been edited badly: outside 1–65535 the default is used,
-            // instead of letting the conversion wrap round to another port.
-            bool ok = false;
-            const int stored = openSettings()->value(kPortKey, kDefaultPort).toInt(&ok);
-            const bool valid = ok && stored > 0 && stored <= std::numeric_limits<quint16>::max();
-            mcp_->start(static_cast<quint16>(valid ? stored : kDefaultPort));
-        } else {
-            mcp_->stop();
+        answerMcpTool(name, arguments, std::move(reply));
+    }, this);
+    mcp_->setAccess(mcpAccess());
+    connect(mcp_, &McpBridge::failed, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMs); });
+    connect(mcp_, &McpBridge::stateChanged, this, [this, served = false]() mutable {
+        const bool serves = mcp_->servesHttp();
+        const QSignalBlocker blocker(mcpHttpAction_);
+        mcpHttpAction_->setChecked(serves);
+        if (serves && !std::exchange(served, serves)) {
+            statusBar()->showMessage(tr("MCP server running. Use Copy HTTP Client Configuration to connect a client."), kStatusMs);
         }
+        served = serves;
+        updateMcpStatus();
     });
+    return mcp_;
+}
+
+void MainWindow::serveMcpOverHttp(bool enabled) {
+    if (!enabled) {
+        mcpBridge()->stopHttp();
+        return;
+    }
+    // 設定檔裡的連接埠可能被改壞：超出 1–65535 時用預設值，不讓轉型繞回別的埠
+    // The port in the settings file may have been edited badly: outside 1–65535 the default is used,
+    // instead of letting the conversion wrap round to another port.
+    bool ok = false;
+    const int stored = openSettings()->value(kPortKey, kDefaultPort).toInt(&ok);
+    const bool valid = ok && stored > 0 && stored <= std::numeric_limits<quint16>::max();
+    mcpBridge()->startHttp(static_cast<quint16>(valid ? stored : kDefaultPort));
 }
 
 // 只接受專案內的路徑：相對路徑以專案根目錄為準 / Only paths inside the project; relative ones start at the project root.

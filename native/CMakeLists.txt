@@ -575,7 +575,7 @@ install(TARGETS JEditorDocs RUNTIME DESTINATION jeditor_native)
 
 # 本機 MCP 伺服器：唯一連結 QtNetwork 的程式，只在使用者開啟時啟動
 # The local MCP server: the only program linking QtNetwork, started only when the user turns it on.
-add_executable(JEditorMcp app/McpServer.cpp)
+add_executable(JEditorMcp app/McpServer.cpp app/McpRelay.cpp)
 target_link_libraries(JEditorMcp PRIVATE jeditor_core Qt6::Network)
 if(WIN32)
     add_custom_command(TARGET JEditorMcp POST_BUILD
