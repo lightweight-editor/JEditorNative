@@ -87,3 +87,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261225-22 | 2026-12-25 | 代理的進度說明 | #done #ai #mcp #git |
 | U-20261225-23 | 2026-12-25 | 和 PyCharm、VS Code 比較 | #done #docs #performance |
 | U-20261225-24 | 2026-12-25 | 對外說明改成審查工作台：指南頁、導覽影片、截圖與簡介 | #done #docs #i18n |
+| U-20261225-25 | 2026-12-25 | 修正 Linux 與 macOS 的當機、漏記的修改與不會結束的輔助程式 | #done #bug #review #mcp #terminal |
