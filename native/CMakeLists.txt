@@ -113,6 +113,7 @@ add_library(jeditor_core STATIC
     core/GitShelf.cpp
     core/GitWorker.cpp
     core/GitWorktrees.cpp
+    core/WorktreeFiles.cpp
     core/GitHistory.cpp
     core/GitGraph.cpp
     core/LocalHistory.cpp

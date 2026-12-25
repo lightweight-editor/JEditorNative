@@ -99,6 +99,23 @@ The list is also the overview when several agents work side by side. While it is
 **Review**, `Enter` or a double-click opens the review of that worktree, in its own window or in the one that has it open already.
 Tests that an agent runs in a terminal are not listed. Those it runs through the [MCP server](collaboration-ai.md#mcp-server) are.
 
+### Bring ignored files along
+
+A new worktree holds only what Git tracks, so files such as `.env` are missing. Name them in a `.worktreeinclude` file in the project
+root, in the same syntax as `.gitignore`. Claude Code reads the same file.
+
+```text
+.env
+.env.local
+config/secrets.json
+```
+
+- **New Worktree…** lists the files before it copies them. Clear the box to leave them out.
+- Only files that Git ignores are copied, from the main worktree. Files that the new worktree already has stay as they are.
+- To copy something out of a folder that Git ignores as a whole, name the folder in the pattern: `vendor/**/config.json` rather
+  than `config.json`.
+- Links are left out.
+
 ### Start an agent in a worktree
 
 When you create a worktree, you can put an agent to work in it right away:

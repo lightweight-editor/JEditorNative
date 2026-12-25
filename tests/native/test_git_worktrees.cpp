@@ -4,6 +4,7 @@
 #include "core/GitRepository.h"
 #include "core/GitWorktrees.h"
 #include "core/Review.h"
+#include "core/WorktreeFiles.h"
 #include "core/WorktreeOverview.h"
 #include "ui/CommitPanel.h"
 #include "ui/AgentMonitor.h"
@@ -16,6 +17,7 @@
 #include <QDialogButtonBox>
 #include <QFileSystemWatcher>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
@@ -124,6 +126,104 @@ private slots:
         QCOMPARE(je::suggestedWorktreePath("C:/work/repo", {}), QString("C:/work/repo"));
     }
 
+    /// 規則和 git 的判斷相同：同一組檔案與規則，兩邊的答案要一樣 / The rules judge as git does: the same files and rules must get the same answers.
+    void includePatternsMatchLikeGit() {
+        TestRepo repo;
+        repo.init();
+        const QStringList files{".env", ".env.local", "sub/.env", "sub/deep/.env.test", "config/secrets.json", "config/other.json", "sub/config/secrets.json", "logs/a.log",
+                                "logs/keep/b.log", "a b.txt", "trail ", "x[1].txt", "x1.txt", "Data/One.csv", "docs/a/b/c.md", "docs/c.md", "build/out.bin", "sub/build/out.bin", "!bang", "#hash"};
+        QStringList made;
+        for (const QString& path : files) {
+            QVERIFY(QDir(repo.dir.path()).mkpath(QFileInfo(path).path()));
+            QFile file(repo.dir.filePath(path));
+            // Windows 的檔名不能以空格結尾 / A file name cannot end with a space on Windows.
+            if (!path.endsWith(' ') && file.open(QIODevice::WriteOnly)) {
+                made.append(path);
+            }
+        }
+        const QStringList rules{".env", ".env*\n!.env.local", "config/secrets.json", "/config/", "config/", "build", "sub/build/", "logs/*\n!logs/keep/", "logs/**", "**/secrets.json", "docs/**/c.md",
+                                "**/deep/*", "a\\ b.txt  ", "x[[]1].txt", "x[0-9].txt", "x[!a].txt", "*.csv", "data/*.csv", "\\!bang\n\\#hash\n#hash", "/*", "*", "sub/**/.env.*", "d?cs/*.md", "", "/", "docs/a\r\nlogs/\r\n"};
+        for (const QString& rule : rules) {
+            QFile file(repo.dir.filePath(".git/rules"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(rule.toUtf8() + '\n');
+            file.close();
+            QStringList expected = QString::fromUtf8(repo.git({"ls-files", "--others", "--ignored", "--exclude-from=.git/rules", "-z"})).split(QChar(u'\0'), Qt::SkipEmptyParts);
+            const je::IgnorePatterns patterns(rule);
+            QStringList actual;
+            for (const QString& path : std::as_const(made)) {
+                if (patterns.matches(path, false)) {
+                    actual.append(path);
+                }
+            }
+            expected.sort();
+            actual.sort();
+            QVERIFY2(actual == expected, qPrintable(rule + " | git: " + expected.join(", ") + " | here: " + actual.join(", ")));
+        }
+        const auto into = [](const char* rule, const char* folder) { return !je::IgnorePatterns(rule).reachingInto(folder).isEmpty(); };
+        QVERIFY(into("vendor/**/config.json", "vendor") && into("**/.claude/skills/*.md", "tools/.claude") && into("a/b/c", "a/b") && into("a/**", "a/b/c"));
+        QVERIFY(!into(".env", "node_modules") && !into("**/config.json", "node_modules") && !into("a/b", "a/b/c") && !into("a/c/d", "a/b") && !into("!a/b/c", "a/b"));
+    }
+
+    void onlyIgnoredFilesInsideTheProjectAreCopied() {
+        TestRepo repo;
+        repo.init();
+        const auto make = [&repo](const QString& path, const QByteArray& text = "x") {
+            QVERIFY(QDir(repo.dir.path()).mkpath(QFileInfo(path).path()));
+            repo.write(path, text);
+        };
+        QTemporaryDir outside;
+        QFile secret(outside.filePath("secret.txt"));
+        QVERIFY(secret.open(QIODevice::WriteOnly));
+        secret.close();
+        make(".gitignore", ".env\n*.key\nnode_modules/\nlocal/\nlinked\n");
+        make(".env", "TOKEN=1");
+        make("sub/.env");
+        make("not ignored.key.txt");
+        make("local/a/b.txt");
+        make("node_modules/pkg/.env");
+        make("node_modules/pkg/config.json");
+#ifdef Q_OS_WIN
+        QProcess link;
+        link.start("cmd", {"/c", "mklink", "/J", QDir::toNativeSeparators(repo.dir.filePath("linked")), QDir::toNativeSeparators(outside.path())});
+        QVERIFY(link.waitForFinished() && link.exitCode() == 0);
+#else
+        QVERIFY(QFile::link(outside.path(), repo.dir.filePath("linked")));
+#endif
+        je::GitContext context = repo.context();
+        QVERIFY(je::filesForNewWorktree(context).paths.isEmpty());
+        // other.txt 有版本控制，*.key.txt 沒被忽略，linked 是連結 / other.txt is tracked, *.key.txt is not ignored and linked is a link.
+        make(".worktreeinclude", ".env\nother.txt\n*.key.txt\nlocal/\nlinked/\nnode_modules/*/config.json\n");
+        je::WorktreeFiles files = je::filesForNewWorktree(context);
+        QVERIFY2(files.error.isEmpty(), qPrintable(files.error));
+        files.paths.sort();
+        QVERIFY2(files.paths == QStringList({".env", "local/a/b.txt", "node_modules/pkg/config.json", "sub/.env"}), qPrintable(files.paths.join(", ")));
+        QCOMPARE(files.bytes, 10);
+
+        QTemporaryDir target;
+        QVERIFY(QDir(target.path()).mkpath("sub"));
+        QFile existing(target.filePath("sub/.env"));
+        QVERIFY(existing.open(QIODevice::WriteOnly) && existing.write("mine") == 4);
+        existing.close();
+        const std::atomic_bool go{false};
+        je::CopiedFiles copied = je::copyWorktreeFiles(repo.dir.path(), target.path(), files.paths, go);
+        QCOMPARE(copied.copied, 3);
+        QVERIFY2(copied.failed.isEmpty(), qPrintable(copied.failed.join(", ")));
+        QVERIFY(existing.open(QIODevice::ReadOnly));
+        QCOMPARE(existing.readAll(), QByteArray("mine"));
+        QFile env(target.filePath(".env"));
+        QVERIFY(env.open(QIODevice::ReadOnly));
+        QCOMPARE(env.readAll(), QByteArray("TOKEN=1"));
+        // 清單被動了手腳也離不開兩邊的資料夾 / Even a tampered list leads out of neither folder.
+        copied = je::copyWorktreeFiles(repo.dir.path(), target.path(), {"../escape.txt", "linked/secret.txt"}, go);
+        QCOMPARE(copied.copied, 0);
+        QCOMPARE(copied.failed.size(), 2);
+        const std::atomic_bool stop{true};
+        QTemporaryDir empty;
+        QCOMPARE(je::copyWorktreeFiles(repo.dir.path(), empty.path(), files.paths, stop).copied, 0);
+        QVERIFY(QDir(empty.path()).isEmpty());
+    }
+
     void submodulesAreParsed() {
         const auto list = je::parseSubmodules(" aaaa libs/one (heads/main)\n+bbbb libs/two (x) (v1.0-2-gbbbb)\r\n-cccc libs/three\nUdddd libs/four (heads/x)\n\n");
         QCOMPARE(list.size(), 4);
@@ -140,6 +240,9 @@ private slots:
         TestRepo repo;
         repo.init();
         repo.git({"branch", "ready"});
+        repo.write(".gitignore", ".env\n");
+        repo.write(".env", "TOKEN=1");
+        repo.write(".worktreeinclude", ".env\n");
         je::GitRepository repository;
         repository.setProjectRoot(repo.dir.path());
         QTRY_VERIFY_WITH_TIMEOUT(repository.hasStatus(), kTimeoutMs);
@@ -159,6 +262,10 @@ private slots:
             auto* branch = window->findChild<QComboBox*>("worktreeBranch");
             auto* path = window->findChild<QLineEdit*>("worktreePath");
             auto* ok = window->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            // 先列出會複製什麼 / What will be copied is listed first.
+            if (window->findChild<QListWidget*>("worktreeFiles")->count() == 0) {
+                return false;
+            }
             // main 已經簽出，不在清單裡；選既有分支時不用選起點 / main is checked out, so it is not offered; an existing
             // branch needs no starting point.
             if (branch->findText("main") < 0 && branch->findText("ready") >= 0 && !ok->isEnabled()) {
@@ -175,6 +282,8 @@ private slots:
         button(dialog, "New Worktree…")->click();
         QTRY_COMPARE_WITH_TIMEOUT(opened.size(), 1, kTimeoutMs);
         QCOMPARE(QDir::cleanPath(opened.first()), QDir::cleanPath(folder));
+        // 開啟的時候檔案已經在了 / The files are there by the time it opens.
+        QVERIFY(QFile::exists(QDir(folder).filePath(".env")));
         QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, kTimeoutMs);
         worktreeWorksAsAProject(folder);
         QFile extra(QDir(folder).filePath("notes.txt"));

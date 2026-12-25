@@ -274,6 +274,9 @@ commands one after another in its terminal and then the agent. The setup is kept
 read from the repository, so opening somebody else's project runs nothing. `core/AgentLaunch` finds the program outside the project and
 passes the prompt as one argument. Batch files are never run, because `cmd.exe` would interpret the prompt; for npm's, the JavaScript
 they name runs through node. The only thing added to the user's command is `--settings` with the status hooks for Claude Code.
+Before that, `core/WorktreeFiles` copies the ignored files that `.worktreeinclude` names from the main worktree. Git lists what it ignores
+without entering ignored folders, `IgnorePatterns` judges by the file, and every folder on the way is checked for links on both sides,
+because Qt does not resolve junctions.
 
 **Handing work to agents.** Tests, problems, the stopped debugger, review comments, refused commits and conflicts all end in
 `MainWindow::sendToAgent`; `core/AgentHandoff` writes the texts of the last two and of the problems. It pastes into the
