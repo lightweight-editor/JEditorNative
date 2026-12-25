@@ -413,9 +413,30 @@ jeditor_add_test(test_view_modes jeditor_ui)
 
 # Notifications：合併、群組的顯示方式、未讀數與泡泡的上限 / Notifications: coalescing, group displays, unread counts and the balloon limit.
 jeditor_add_test(test_notifications jeditor_ui)
+jeditor_add_test(test_agent_usage jeditor_core)
+target_compile_definitions(test_agent_usage PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
+add_dependencies(test_agent_usage JEditorMcp)
+jeditor_add_test(test_agent_logs jeditor_core)
 jeditor_add_test(test_agent_handoff jeditor_core)
 jeditor_add_test(test_agent_launch jeditor_core)
 jeditor_add_test(test_agents jeditor_ui)
 target_compile_definitions(test_agents PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
 add_dependencies(test_agents JEditorMcp)
 set_property(TEST test_agents APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+jeditor_add_test(test_running_agents jeditor_core)
+set_property(TEST test_running_agents APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+jeditor_add_test(test_agent_limits jeditor_core)
+set_property(TEST test_agent_limits APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+jeditor_add_test(test_agent_panel jeditor_ui)
+set_property(TEST test_agent_panel APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+
+# 代理的紀錄可能有好幾 GB，也是開發者自己的，而主視窗一打開就會讀。上面有些測試會整個換掉環境，所以最後才加
+# The agents' logs can be gigabytes and are the developer's own, and the main window reads them as soon as it opens. Some tests above
+# replace their environment as a whole, so this comes last.
+get_property(_all_tests DIRECTORY PROPERTY TESTS)
+foreach(_test IN LISTS _all_tests)
+    set_property(TEST ${_test} APPEND PROPERTY ENVIRONMENT_MODIFICATION
+        "JEDITOR_AGENT_HOME=set:${CMAKE_CURRENT_BINARY_DIR}/test-config/${_test}/home"
+        "CLAUDE_CONFIG_DIR=set:${CMAKE_CURRENT_BINARY_DIR}/test-config/${_test}/claude"
+        "CODEX_HOME=set:${CMAKE_CURRENT_BINARY_DIR}/test-config/${_test}/codex")
+endforeach()

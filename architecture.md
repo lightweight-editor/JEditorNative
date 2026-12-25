@@ -91,12 +91,16 @@ repository). Builds without the number never look by themselves.
 an older text revision. The map moves with every `DocumentMirror::changed`, before Qt colours the edited lines, so names keep
 their colour until the next answer. Only lines whose tokens differ are coloured again, in batches.
 
-**Changes made elsewhere.** `ProjectWatcher` says only that something moved in the project folder: one change notification
-handle for the whole tree on Windows, inotify on Linux, nothing on macOS. After half a second of quiet, or three seconds of
-activity, and whenever the window becomes active, `FileIndex::detectChanges` scans again on a worker and compares eight bytes
-per file (time and size). The list stays usable meanwhile. A difference updates it and emits `externalChanges`; `LspManager`
-passes that on as `workspace/didChangeWatchedFiles` to the servers that registered for it, without which they keep using the old
-content of files that are not open. A caller that needs fresh answers passes `detectChanges` a callback.
+**Changes made elsewhere.** `ProjectWatcher` collects which paths moved in the project's folders: `ReadDirectoryChangesW` for each
+root on Windows, inotify on Linux, nothing on macOS. Excluded and skipped folders never count (`folderRole`), however busy they are.
+After half a second of quiet, or three seconds of activity, `FileIndex::detectChanges` takes those paths and `updateProjectFiles`
+looks only at them on a worker, with the same result as a full scan. Everything is compared (time and size, eight bytes per file)
+only when paths were missed, when nothing watches, or ten minutes after the last time when the window becomes active. Such a scan
+that nobody waits for is followed by a rest of 20 times its cost, so a project of any size uses at most 5% of one core; `git status`
+after changes made elsewhere rests the same way (`GitRepository::scheduleQuietRefresh`). The list stays usable meanwhile. A
+difference updates it and emits `externalChanges`; `LspManager` passes that on as `workspace/didChangeWatchedFiles` to the servers
+that registered for it, without which they keep using the old content of files that are not open. A caller that needs fresh answers
+passes `detectChanges` a callback and is never made to wait for a rest.
 
 **Whole-project problems.** Check Whole Project in the Problems window (`problems/wholeProject`, off by default) sets the Python
 server's `diagnosticMode` to `workspace`. basedpyright then publishes every file. For a server with `workspaceDiagnostics`,
@@ -273,7 +277,42 @@ they name runs through node. The only thing added to the user's command is `--se
 
 **Handing work to agents.** Tests, problems, the stopped debugger and review comments all end in `MainWindow::sendToAgent`. It pastes into the
 terminal of an agent of this window with bracketed paste and never presses Enter. Without such a terminal, or while the agent's own hooks
-say that it waits for approval, it copies instead, because pasted text could be taken for the answer.
+say that it waits for approval, it copies instead, because pasted text could be taken for the answer. The only text that is submitted is the
+line the user types for that agent in `ui/AgentPanel` (`TerminalWidget::submitText`), under the same rule.
+
+**What agents used.** `core/AgentUsage` adds up the records that 13 agents keep on this computer, on one low-priority thread and only while the
+Agents window can be seen. `core/AgentLogs` knows where each agent keeps them (`UsageFolders`, by the agents' own variables) and reads one line;
+`core/AgentStores` reads those that use a database: Antigravity (protobuf in SQLite, one file for each conversation), OpenCode, Kilo, Goose and
+Crush. To add an agent: a row in `kFormats`, a `LogPlace` and a reader, plus a row in `kAgents` for its process.
+`UsageLog` goes on at the byte where it stopped; databases and rewritten files are read again from the day before the last look, and running
+totals add only the difference. `UsageLedger` keeps the sums in `<config>/agent-usage.json`, so numbers outlive logs that the agents delete. It
+holds numbers, model names, days and folders, never text.
+`core/SqliteReader` uses the operating system's SQLite (`winsqlite3`, `libsqlite3`), loaded on first use, so nothing is shipped or linked. It opens
+read-only, and without any lock unless the database is in WAL mode, where readers never hold up the writer: an agent must never fail to write
+because the editor looks. Without the library those agents have no cost.
+Claude Code writes a reply as several lines with the usage of the whole reply, so the last one counts; Codex repeats its running total, which
+counts once. A cost that the agent recorded comes first; otherwise `core/ModelPrices` has the list prices and their date, where an unknown
+model gets no price instead of a guess. `JEDITOR_AGENT_HOME` replaces the home folder, so tests and measurements never read the user's records. The editor
+never reads an agent's login.
+
+**What is left of the plans.** `core/AgentLimits` reads the limits from files: the end of Codex's newest logs, the `cachedUsageUtilization` part of
+Claude Code's `.claude.json`, and what Claude Code's status line reported through `JEditorMcp --claude-limits` (`<config>/claude-limits.json`). For
+each agent, pool and window the newest report counts, until its reset. Antigravity keeps nothing, so `core/AgentLimitWatch` runs its own
+`agy usage` once the user agreed (`agents/askAntigravity`), every 10 minutes at most, in a `ProcessTree` that ends what it leaves behind, and keeps
+the answer in `<config>/antigravity-limits.json` for the other windows. Each window has one watch, which reads every minute on a worker and skips
+files that did not change. `ui/AgentLimitsView` (Agents window) and `AgentLimitStrip` (status bar) only show it. To add an agent: a function that
+returns `AgentLimit`s, called in `AgentLimitReader::read`.
+
+**Finding running agents.** `core/RunningAgents` looks on a worker, every 5 s and only while the Agents window can be seen. Claude Code registers
+each session in `<CLAUDE_CONFIG_DIR>/sessions/<pid>.json` (state, folder, name); its helpers have the same program name, so the process list
+would not do. Others are recognized in the process list by program or, under node and Python, by script. Listing processes costs about 20 ms, so
+it happens every 15 s, and only known ones are checked in between. A process belongs to the conversation of its folder that was written last, and
+not before the process started (`AgentScanner::matchLogsOf`); the end of that record tells the state. Most records cannot tell waiting from
+working, so a terminal's sign that an agent waits is kept.
+`listAgents` joins the result with the reported states, one row for each agent: hooks win, then what was found, then what the terminal showed.
+An agent is in one of this window's terminals when that terminal's process is itself or one above it, so it can be controlled without any
+setup. `UsageRow::conversation` links a row to its cost; sub-agents count for the conversation that started them. The window opens with the first
+project unless `window/agentsOpen` says that it was closed.
 
 Every tool has a `McpAccess` level (read, run, change). The user chooses the level per project (`project-<hash>/mcpAccess`, read
 by default, never exported). The helper lists only allowed tools, but `MainWindow::mcpBridge` makes the decision for each call.
@@ -752,7 +791,9 @@ per file. Cancellation prevents subsequent copies and preserves completed ones. 
 ambiguous comparisons cannot drive a text-hunk rollback.
 
 **Project layout and changes.** `ProjectLayout` is a value snapshot used by `FileIndex`, the structure settings,
-the project tree and Python run/debug. Exclusions win over nested marks. Each file is indexed once. LSP clients
+the project tree and Python run/debug. Exclusions win over nested marks. Each file is indexed once. Until the user marks a folder
+here, `ProjectLayout::load` takes the exclusions from PyCharm's `.iml` file. `MainWindowExclusions` offers to exclude folders that
+hold 5,000 files or more and that Git ignores (`core/CrowdedFolders`). LSP clients
 notify supporting servers of workspace-folder changes or restart and replay their document snapshots.
 `ProjectFileChange` validates paths and links on a serial worker. Its result belongs to one project generation.
 The Commit panel stores `ChangeLists` independently from Git. `GitCommit` builds a private index, checks

@@ -187,6 +187,16 @@ QStringList TerminalPanel::openTerminals() const {
     return names;
 }
 
+QHash<qint64, QString> TerminalPanel::processes() const {
+    QHash<qint64, QString> processes;
+    for (auto it = agents_.cbegin(); it != agents_.cend(); ++it) {
+        if (const qint64 process = it.key()->processId(); process > 0) {
+            processes.insert(process, it.key()->name());
+        }
+    }
+    return processes;
+}
+
 void TerminalPanel::setDefaultShell(const QStringList& command) {
     shell_ = command.isEmpty() ? std::nullopt : std::make_optional(command);
 }

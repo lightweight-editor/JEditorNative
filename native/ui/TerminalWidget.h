@@ -38,12 +38,16 @@ public:
     void start(const std::optional<QStringList>& command, const QString& workingDirectory,
                const QProcessEnvironment& environment);
     bool isRunning() const;
+    qint64 processId() const;
     /// 把文字當成鍵盤輸入送給程式（Python Console 執行選取的程式碼用）/ Send text to the program as typed input.
     void sendText(const QString& text);
     /// 貼上文字但不送出。程式不支援貼上模式時什麼都不做並回傳 false，免得換行被當成執行。
     /// Paste text without submitting it. When the program has no paste mode, nothing happens and it returns false, since line
     /// breaks would run as commands.
     bool offerText(const QString& text);
+    /// 貼上文字並送出，用在編輯器自己的輸入框；不能貼上時回傳 false
+    /// Paste text and submit it, for the editor's own input line. Returns false when it cannot paste.
+    bool submitText(const QString& text);
     QString title() const;
     /// 這個終端機的代號；裡面的程式從環境變數讀得到 / This terminal's name, which programs inside find in their environment.
     QString name() const { return name_; }

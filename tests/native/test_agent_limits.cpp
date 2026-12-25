@@ -1,0 +1,206 @@
+// 方案還剩多少：Claude Code 與 Codex 自己留下的、問 Antigravity 得來的，以及哪些還算數。
+// What is left of the plans: what Claude Code and Codex note themselves, what Antigravity answers, and which of it still counts.
+#include "core/AgentLimitWatch.h"
+#include "core/AgentLimits.h"
+#include "core/Settings.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+namespace {
+
+constexpr int kTimeoutMs = 20000;
+constexpr int kFiveHours = 300;
+constexpr int kSevenDays = 10080;
+
+void write(const QString& path, const QByteArray& content) {
+    QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(content), content.size());
+}
+
+QByteArray json(const QJsonObject& object) {
+    return QJsonDocument(object).toJson(QJsonDocument::Compact);
+}
+
+QByteArray codexLine(const QDateTime& time, double used, const QDateTime& resets, const QJsonValue& name = QJsonValue::Null) {
+    const QJsonObject primary{{"used_percent", used}, {"window_minutes", kSevenDays}, {"resets_at", resets.toSecsSinceEpoch()}};
+    return json({{"timestamp", time.toUTC().toString(Qt::ISODateWithMs)}, {"type", "event_msg"},
+                 {"payload", QJsonObject{{"type", "token_count"}, {"rate_limits", QJsonObject{{"limit_name", name}, {"primary", primary}, {"secondary", QJsonValue::Null}}}}}}) + '\n';
+}
+
+QByteArray claudeState(const QDateTime& seen, const QJsonValue& fiveHours, const QDateTime& resets) {
+    const QJsonObject week{{"utilization", 41}, {"utilization_precise", 41.5}, {"resets_at", resets.toUTC().toString(Qt::ISODateWithMs)}};
+    return json({{"oauthAccount", QJsonObject{{"emailAddress", "someone@example.invalid"}}},
+                 {"cachedUsageUtilization", QJsonObject{{"fetchedAtMs", seen.toMSecsSinceEpoch()}, {"utilization", QJsonObject{{"five_hour", fiveHours}, {"seven_day", week}, {"seven_day_opus", QJsonValue::Null}}}}}});
+}
+
+QJsonObject bucket(const char* window, double left, const QString& resets, bool disabled = false) {
+    return {{"id", window}, {"name", window}, {"window", window}, {"remaining_fraction", left}, {"reset_time", resets}, {"disabled", disabled}};
+}
+
+QByteArray antigravityAnswer(const QDateTime& resets) {
+    const QString at = resets.toUTC().toString(Qt::ISODate);
+    const QJsonArray groups{QJsonObject{{"name", "Gemini models"}, {"buckets", QJsonArray{bucket("weekly", 0.25, at), bucket("5h", 1, "1970-01-01T00:00:00Z")}}},
+                            QJsonObject{{"name", "Other models"}, {"buckets", QJsonArray{bucket("weekly", 1, at, true), bucket("monthly", 0.5, at)}}}};
+    return json({{"status", "SUCCESS"}, {"command", QJsonObject{{"name", "usage"}, {"data", QJsonObject{{"groups", groups}}}}}});
+}
+
+}  // namespace
+
+class TestAgentLimits : public QObject {
+    Q_OBJECT
+
+private slots:
+    void init() {
+        je::openSettings()->clear();
+        QFile::remove(QDir(je::configDirectory()).filePath(je::kAntigravityLimitsFile));
+    }
+
+    void onlyLimitsThatStillCountAreShown() {
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        const QDateTime later = now.addSecs(3600);
+        const auto limit = [&](const char* agent, int minutes, double used, const QDateTime& resets, int secondsAgo, const char* pool = "") {
+            return je::AgentLimit{agent, pool, minutes, used, resets, now.addSecs(-secondsAgo)};
+        };
+        const QList<je::AgentQuota> quotas = je::currentQuotas({limit("A", kSevenDays, 30, later, 10), limit("A", kFiveHours, 10, later, 10), limit("A", kFiveHours, 60, later, 500),
+                                                                limit("B", kSevenDays, 95, later, 10), limit("B", kFiveHours, 99, now.addSecs(-5), 10),
+                                                                limit("C", kFiveHours, 0, {}, 60, "x"), limit("D", kFiveHours, 0, {}, kFiveHours * 60 + 1), limit("E", 0, 50, later, 1)}, now);
+        QCOMPARE(quotas.size(), 3);
+        // 剩最少的在前；重置過的那個不算 / The least left comes first, not counting the one that was reset.
+        QCOMPARE(quotas.at(0).agent, QString("B"));
+        QCOMPARE(quotas.at(0).windows.size(), 1);
+        QCOMPARE(quotas.at(1).agent, QString("A"));
+        QCOMPARE(quotas.at(1).windows.at(0).usedPercent, 10.0);
+        QCOMPARE(quotas.at(1).tightest().windowMinutes, kSevenDays);
+        QCOMPARE(quotas.at(2).agent, QString("C"));
+        QVERIFY(je::currentQuotas({}, now).isEmpty());
+        QCOMPARE(limit("A", 1, 120, later, 0).left(), 0.0);
+    }
+
+    void claudeKeepsItsOwnRecord() {
+        const QDateTime seen = QDateTime::fromMSecsSinceEpoch(1'797'000'000'000);
+        const QList<je::AgentLimit> limits = je::claudeOwnLimits(claudeState(seen, QJsonValue::Null, seen.addDays(3)));
+        QCOMPARE(limits, (QList<je::AgentLimit>{{je::kClaudeCode, {}, kSevenDays, 41.5, seen.addDays(3), seen}}));
+        // 還沒開始用的五小時沒有重置時間 / Five hours that have not begun have no time of reset.
+        const QList<je::AgentLimit> both = je::claudeOwnLimits(claudeState(seen, QJsonObject{{"utilization", 0}, {"resets_at", QJsonValue::Null}}, seen.addDays(3)));
+        QCOMPARE(both.size(), 2);
+        QVERIFY(both.first().windowMinutes == kFiveHours && !both.first().resetsAt.isValid());
+        for (const char* nothing : {"", "{}", "[1]", R"({"cachedUsageUtilization":null})", R"({"cachedUsageUtilization":{"utilization":{"seven_day":{"utilization":null}}}})"}) {
+            QVERIFY(je::claudeOwnLimits(nothing).isEmpty());
+        }
+    }
+
+    void antigravityAnswersInGroups() {
+        const QDateTime now = QDateTime::fromSecsSinceEpoch(1'797'000'000);
+        const QList<je::AgentLimit> limits = je::antigravityLimits("starting…\n" + antigravityAnswer(now.addDays(2)) + "\n", now);
+        QCOMPARE(limits.size(), 2);
+        QCOMPARE(limits.at(0), (je::AgentLimit{je::kAntigravity, "Gemini models", kSevenDays, 75, now.addDays(2), now}));
+        QCOMPARE(limits.at(1).left(), 100.0);
+        QVERIFY(!limits.at(1).resetsAt.isValid());
+        QVERIFY(je::antigravityLimits(R"({"status":"ERROR","error":"signed out"})", now).isEmpty());
+        QVERIFY(je::antigravityLimits(R"({"command":{"name":"help","data":{"groups":[]}}})", now).isEmpty());
+    }
+
+    void everythingIsReadFromTheAgentsFiles() {
+        QTemporaryDir home;
+        QTemporaryDir config;
+        const QDateTime now = QDateTime::fromSecsSinceEpoch(QDateTime::currentSecsSinceEpoch());
+        QProcessEnvironment environment;
+        je::AgentLimitReader reader(je::UsageFolders::of(environment, home.path()), config.path());
+        QVERIFY(reader.read().isEmpty() && !reader.usesClaude());
+        write(home.filePath(".claude.json"), claudeState(now.addSecs(-600), QJsonValue::Null, now.addDays(3)));
+        QVERIFY(QDir(home.path()).mkpath(".claude/projects"));
+        const QString log = home.filePath(".codex/sessions/2026/12/25/rollout-a.jsonl");
+        // 只讀尾端，最後一個有額度的才算；有名字的是個別模型的 / Only the end is read and the last entry with a limit counts. A named one belongs to one model.
+        write(log, QByteArray(2 * 1024 * 1024, 'x') + '\n' + codexLine(now.addSecs(-60), 20, now.addDays(1)) + codexLine(now.addSecs(-30), 64, now.addDays(1)) + codexLine(now, 99, now.addDays(1), "other") + "{\"rate_limits\" half a li");
+        QVERIFY(reader.usesClaude());
+        QList<je::AgentQuota> quotas = je::currentQuotas(reader.read(), now);
+        QCOMPARE(quotas.size(), 2);
+        QCOMPARE(quotas.at(0).agent, QString(je::kCodex));
+        QCOMPARE(quotas.at(0).tightest().left(), 36.0);
+        QCOMPARE(quotas.at(1).tightest().left(), 58.5);
+        // 狀態列回報的比較新，就以它為準 / What the status line reports is newer, so it counts.
+        QVERIFY(je::recordClaudeLimits(config.filePath(je::kClaudeLimitsFile), QStringLiteral(R"({"rate_limits":{"seven_day":{"used_percentage":90,"resets_at":%1}}})").arg(now.addDays(3).toSecsSinceEpoch()).toUtf8()));
+        quotas = je::currentQuotas(reader.read(), now);
+        QCOMPARE(quotas.at(0).agent, QString(je::kClaudeCode));
+        QCOMPARE(quotas.at(0).tightest().left(), 10.0);
+        // 換了設定資料夾，狀態檔也在那裡 / With another settings folder the state file is in there as well.
+        environment.insert("CLAUDE_CONFIG_DIR", home.filePath("elsewhere"));
+        QCOMPARE(je::UsageFolders::of(environment, home.path()).claudeState, home.filePath("elsewhere/.claude.json"));
+        QCOMPARE(je::UsageFolders::of({}, home.path()).claudeState, home.filePath(".claude.json"));
+    }
+
+    void antigravityIsAskedOnlyWithConsent() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty()) {
+            QSKIP("no Python for the stand-in");
+        }
+        QTemporaryDir dir;
+        const auto standIn = [&dir](const QByteArray& version, const QByteArray& answer) {
+            write(dir.filePath("answer.json"), answer);
+            write(dir.filePath("agy.py"), "import os, subprocess, sys\nhere = os.path.dirname(os.path.abspath(__file__))\n"
+                                          "open(os.path.join(here, 'calls.txt'), 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+                                          "if sys.argv[1] == '--version':\n    print('" + version + "')\n    sys.exit()\n"
+                                          "assert os.environ['AGY_CLI_DISABLE_AUTO_UPDATE'] == 'true'\n"
+                                          // 有的版本會留下它啟動的程式 / Some versions leave programs behind that they started.
+                                          "left = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], stdout=subprocess.DEVNULL)\n"
+                                          "open(os.path.join(here, 'left.txt'), 'w').write(str(left.pid))\n"
+                                          "print(open(os.path.join(here, 'answer.json')).read())\n");
+        };
+        const auto calls = [&dir] {
+            QFile file(dir.filePath("calls.txt"));
+            return file.open(QIODevice::ReadOnly) ? file.readAll().replace("\r", "") : QByteArray();
+        };
+        const auto left = [](const je::AgentLimitWatch& watch) {
+            const auto quotas = watch.quotas();
+            const auto found = std::find_if(quotas.cbegin(), quotas.cend(), [](const je::AgentQuota& each) { return each.agent == QLatin1StringView(je::kAntigravity); });
+            return found == quotas.cend() ? -1.0 : found->tightest().left();
+        };
+        standIn("agy 1.6.4", antigravityAnswer(QDateTime::currentDateTimeUtc().addDays(2)));
+        je::AgentLimitWatch watch(je::configDirectory());
+        watch.setAntigravity({python, dir.filePath("agy.py")});
+        QTest::qWait(500);
+        QVERIFY(watch.hasAntigravity() && !watch.asksAntigravity());
+        QCOMPARE(calls(), QByteArray());
+        watch.setAsksAntigravity(true);
+        QTRY_COMPARE_WITH_TIMEOUT(left(watch), 25.0, kTimeoutMs);
+        QCOMPARE(calls(), QByteArray("--version\nusage --output-format json\n"));
+        QFile pid(dir.filePath("left.txt"));
+        QVERIFY(pid.open(QIODevice::ReadOnly));
+        const qint64 leftover = pid.readAll().toLongLong();
+        QTRY_VERIFY_WITH_TIMEOUT(!je::processRuns(leftover), kTimeoutMs);
+        // 剛問過就不再問，別的視窗也一樣 / Asked just now means not again, for another window as well.
+        je::AgentLimitWatch other(je::configDirectory());
+        other.setAntigravity({python, dir.filePath("agy.py")});
+        watch.refresh();
+        QTRY_COMPARE_WITH_TIMEOUT(left(other), 25.0, kTimeoutMs);
+        QTest::qWait(300);
+        QCOMPARE(calls().count("usage"), 1);
+        // 不要問了，數字也跟著消失 / Told to stop, the numbers go as well.
+        watch.setAsksAntigravity(false);
+        QTRY_COMPARE_WITH_TIMEOUT(left(watch), -1.0, kTimeoutMs);
+        // 太舊的版本會把 usage 當成要問模型的話，所以不執行 / A version that is too old takes "usage" for a prompt, so it is not run.
+        standIn("agy 1.5.21", "{}");
+        watch.setAntigravity({python, dir.filePath("agy.py")});
+        watch.setAsksAntigravity(true);
+        QTRY_VERIFY_WITH_TIMEOUT(watch.antigravityProblem().contains("1.5.22"), kTimeoutMs);
+        QCOMPARE(calls().count("usage"), 1);
+        // 沒登入時說原因 / It says why when nobody is signed in.
+        watch.setAsksAntigravity(false);
+        standIn("agy 1.6.4", R"({"status":"ERROR","error":"signed out"})");
+        watch.setAntigravity({python, dir.filePath("agy.py")});
+        watch.setAsksAntigravity(true);
+        QTRY_VERIFY_WITH_TIMEOUT(watch.antigravityProblem().contains("signed in"), kTimeoutMs);
+    }
+};
+
+QTEST_MAIN(TestAgentLimits)
+#include "test_agent_limits.moc"

@@ -53,6 +53,7 @@ IconId iconFor(const QString& id) {
         {QStringLiteral("learn"), IconId::Learn}, {QStringLiteral("diagram"), IconId::Diagram},
         {QStringLiteral("hierarchy"), IconId::Hierarchy}, {QStringLiteral("plots"), IconId::Plot},
         {QStringLiteral("dataView"), IconId::Table}, {QStringLiteral("review"), IconId::Eye},
+        {QStringLiteral("agents"), IconId::Agent},
     };
     return icons.value(id, IconId::Panel);
 }

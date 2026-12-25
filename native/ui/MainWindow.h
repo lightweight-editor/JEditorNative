@@ -47,8 +47,12 @@ class PerfRunner;
 struct PerfScript;
 struct LaunchRequest;
 class ProjectInstance;
+class AgentLimitStrip;
+class AgentLimitWatch;
 class AgentMonitor;
+class AgentPanel;
 struct AgentSession;
+struct CrowdedFolder;
 struct AgentRequest;
 class RecoveryController;
 class UpdateChecker;
@@ -159,6 +163,10 @@ private:
     // 終端機或 AI 代理改檔後的反應（MainWindowExternalChanges.cpp）
     // Following files that a terminal or an AI agent changes (MainWindowExternalChanges.cpp).
     void createExternalChanges();
+    // 建議排除 Git 忽略的大資料夾（MainWindowExclusions.cpp）/ Advice to exclude large folders that Git ignores (MainWindowExclusions.cpp).
+    void createExclusionAdvice();
+    void adviseExclusions();
+    void offerExclusions(const QList<CrowdedFolder>& folders);
     // 審查視窗（MainWindowReview.cpp）/ The review window (MainWindowReview.cpp).
     void addReviewActions(QMenu* git);
     ReviewPanel* reviewPanel();
@@ -392,6 +400,8 @@ private:
     QTabWidget* bottomTabs_ = nullptr;
     LspManager* lsp_ = nullptr;
     FileIndex* fileIndex_ = nullptr;
+    /// 問過要不要排除大資料夾的專案 / The project whose large folders have been asked about.
+    QString advisedProject_;
     CheckpointQueue* checkpoints_ = nullptr;
     ReviewCommentStore* comments_ = nullptr;
     ReviewPanel* review_ = nullptr;
@@ -404,6 +414,8 @@ private:
     QActionGroup* mcpAccessActions_ = nullptr;
     QToolButton* mcpStatus_ = nullptr;
     AgentMonitor* agents_ = nullptr;
+    AgentLimitWatch* agentLimits_ = nullptr;
+    AgentLimitStrip* agentLimitStrip_ = nullptr;
     QToolButton* agentStatus_ = nullptr;
     /// 做完而且看過的代理，狀態列不再顯示 / Agents that are done and were looked at, which the status bar leaves out.
     QSet<QString> seenAgents_;
@@ -498,11 +510,22 @@ private:
     void showAgents();
     /// 做完的看修改，其餘到它的終端機 / The changes of one that is done, otherwise its terminal.
     void showAgent(const AgentSession& agent);
+    /// 把這個代理的終端機帶到前面；不在這個視窗時回傳 false / Bring its terminal forward; false when it is not in this window.
+    bool showAgentTerminal(const QString& name);
     void markAgentsSeen();
     void announceAgent(const AgentSession& agent);
     /// 視窗關閉時，它的終端機與裡面的代理也結束 / The window's terminals end with it, and so do the agents in them.
     void forgetOwnAgents();
     void addAgentHookActions(QMenu* menu);
+    /// 代理工具視窗：操控代理與看用量 / The Agents tool window, to control agents and see what they used.
+    void showAgentPanel();
+    /// 第一次開專案時打開代理視窗，除非上次離開時是關著的 / Opens the Agents window with the first project, unless it was closed when the editor ended.
+    void openAgentPanelAtStart();
+    void rememberAgentPanel() const;
+    void connectAgentPanel(AgentPanel* panel);
+    void startAgentHere();
+    /// 把 Claude Code 的狀態列設定複製起來，額度才會送到編輯器 / Copy the status line for Claude Code that sends its limits to the editor.
+    void copyClaudeStatusLine();
     /// 先跑準備指令，再啟動代理 / Runs the setup, then starts the agent.
     void startAgent(const AgentRequest& request);
     void runAgentSetup(const AgentRequest& request, qsizetype step);
@@ -775,6 +798,7 @@ private:
     void syncViewModeActions();
     bool hidesChrome() const { return viewMode_ != ViewMode::Normal && viewMode_ != ViewMode::FullScreen; }
     ViewMode viewMode_ = ViewMode::Normal;
+    bool agentPanelOffered_ = false;
     ViewModeSnapshot viewModeSnapshot_;
 };
 

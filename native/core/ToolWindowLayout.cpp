@@ -52,6 +52,7 @@ const QList<ToolWindowLayout::Place>& ToolWindowLayout::defaults() {
         {QStringLiteral("terminal"), ToolSide::Bottom, true},
         {QStringLiteral("problems"), ToolSide::Bottom, true},
         {QStringLiteral("git"), ToolSide::Bottom, true},
+        {QStringLiteral("agents"), ToolSide::Right, true},
         {QStringLiteral("assistant"), ToolSide::Right, true},
         {QStringLiteral("notifications"), ToolSide::Right, true},
         {QStringLiteral("endpoints"), ToolSide::Right, false},

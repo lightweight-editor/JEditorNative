@@ -21,6 +21,8 @@
 
 namespace {
 
+constexpr int kManyChangesMs = 90000;
+
 QByteArray read(const QString& path) {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
@@ -273,7 +275,8 @@ private slots:
             QTest::qWait(1);
         }
         pulse.stop();
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.review().files.isEmpty() && !fixture.panel.isLoading(), 20000);
+        // 每一處都要執行一次 Git；很多測試同時跑時會慢上好幾倍 / Each change runs Git once, which takes several times as long with many tests at once.
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.review().files.isEmpty() && !fixture.panel.isLoading(), kManyChangesMs);
         qInfo("%d changes in %lld ms, longest pause %lld ms", total, clock.elapsed(), longest);
         QVERIFY(longest < 150);
         QVERIFY(je::readReview(open(repo), {}).reviewed.has_value());

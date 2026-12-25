@@ -5,27 +5,39 @@
 #include "ui/MainWindow.h"
 
 #include "core/AgentLaunch.h"
+#include "core/AgentLimitWatch.h"
 #include "core/Checkpoints.h"
+#include "core/LaunchRequest.h"
 #include "core/McpProtocol.h"
+#include "core/ProjectRoot.h"
 #include "core/Settings.h"
 #include "core/WorktreeOverview.h"
+#include "ui/AgentLaunchForm.h"
+#include "ui/AgentLimitsView.h"
 #include "ui/AgentMonitor.h"
+#include "ui/AgentPanel.h"
+#include "ui/GitIntegration.h"
 #include "ui/McpBridge.h"
 #include "ui/NotificationCenter.h"
 #include "ui/SharedDebug.h"
 #include "ui/TerminalPanel.h"
+#include "ui/ToolWindows.h"
+#include "ui/WelcomePage.h"
 #include "ui/TerminalWidget.h"
 
 #include <QApplication>
 #include <QClipboard>
 #include <QCursor>
 #include <QDir>
+#include <QFile>
 #include <QJsonDocument>
 #include <QFutureWatcher>
 #include <QMenu>
+#include <QMessageBox>
 #include <QProcess>
 #include <QStatusBar>
 #include <QTextDocument>
+#include <QTimer>
 #include <QToolButton>
 #include <QtConcurrentRun>
 
@@ -34,7 +46,11 @@ namespace je {
 namespace {
 
 constexpr int kStatusMs = 8000;
+// 等視窗出現之後再讀 / Read once the window is there.
+constexpr int kFirstLimitsMs = 2000;
 constexpr char kNotificationGroup[] = "Agents";
+constexpr char kAgentsTool[] = "agents";
+constexpr char kEscape[] = "\x1b";
 
 QString seenKey(const AgentSession& agent) {
     return agent.id + u'@' + QString::number(agent.since.toMSecsSinceEpoch());
@@ -57,12 +73,20 @@ void MainWindow::createAgentMonitor() {
         updateAgentStatus();
     });
     connect(agents_, &AgentMonitor::attention, this, &MainWindow::announceAgent);
+    agentLimits_ = new AgentLimitWatch(configDirectory(), this);
+    // 一輪結束時代理剛回報過 / An agent has just reported when a turn ends.
+    connect(agents_, &AgentMonitor::changed, agentLimits_, &AgentLimitWatch::refreshSoon);
+    QTimer::singleShot(kFirstLimitsMs, agentLimits_, &AgentLimitWatch::refresh);
+    agentLimitStrip_ = new AgentLimitStrip(agentLimits_, this);
+    connect(agentLimitStrip_, &AgentLimitStrip::clicked, this, &MainWindow::showAgentPanel);
 }
 
 void MainWindow::updateAgentStatus() {
     QList<AgentSession> shown = agents_->agents();
     shown.removeIf([this](const AgentSession& agent) { return seenAgents_.contains(seenKey(agent)); });
     agentStatus_->setVisible(!shown.isEmpty());
+    // 清單的第一個最需要處理 / The first in the list needs something most.
+    toolWindows_->setBadge(QLatin1StringView(kAgentsTool), shown.isEmpty() ? std::nullopt : std::optional(agentTone(shown.constFirst().phase)));
     if (shown.isEmpty()) {
         return;
     }
@@ -96,14 +120,22 @@ void MainWindow::showAgent(const AgentSession& agent) {
         showReview();
         return;
     }
-    if (TerminalWidget* terminal = terminal_->terminalNamed(agent.terminal)) {
-        showBottomPanel(terminal_);
-        terminal_->showTerminal(terminal);
-        terminal->setFocus();
+    if (showAgentTerminal(agent.terminal)) {
         return;
     }
     const QString where = agent.terminal.isEmpty() ? tr("%1 runs in a terminal outside the editor") : tr("%1 runs in the terminal of another editor window");
     statusBar()->showMessage(where.arg(agent.agent), kStatusMs);
+}
+
+bool MainWindow::showAgentTerminal(const QString& name) {
+    TerminalWidget* terminal = terminal_->terminalNamed(name);
+    if (terminal == nullptr) {
+        return false;
+    }
+    showBottomPanel(terminal_);
+    terminal_->showTerminal(terminal);
+    terminal->setFocus();
+    return true;
 }
 
 void MainWindow::markAgentsSeen() {
@@ -126,13 +158,7 @@ void MainWindow::announceAgent(const AgentSession& agent) {
     const bool done = agent.phase == AgentSession::Phase::Done;
     QList<NotificationAction> actions;
     if (terminal != nullptr) {
-        actions.append({tr("Show Terminal"), [this, name = agent.terminal] {
-                            if (TerminalWidget* found = terminal_->terminalNamed(name)) {
-                                showBottomPanel(terminal_);
-                                terminal_->showTerminal(found);
-                                found->setFocus();
-                            }
-                        }});
+        actions.append({tr("Show Terminal"), [this, name = agent.terminal] { showAgentTerminal(name); }});
     }
     if (done) {
         actions.prepend({tr("Review Changes"), [this, agent] { showAgent(agent); }});
@@ -226,6 +252,83 @@ void MainWindow::recordAgentProgress(const QJsonObject& arguments, std::function
             statusBar()->showMessage(tr("Agent: %1").arg(note.text), kStatusMs);
         }
     });
+}
+
+void MainWindow::showAgentPanel() {
+    auto* panel = findChild<AgentPanel*>();
+    if (panel == nullptr) {
+        panel = new AgentPanel(agents_, agentLimits_, [this] { return terminal_->processes(); }, configDirectory(), bottomTabs_);
+        toolWindows_->addPanel(QLatin1StringView(kAgentsTool), panel, tr("Agents"));
+        panel->setProject(projectRoot_);
+        connectAgentPanel(panel);
+    }
+    showBottomPanel(panel);
+}
+
+void MainWindow::openAgentPanelAtStart() {
+    if (!std::exchange(agentPanelOffered_, true) && openSettings()->value(settings_keys::kAgentsOpen, true).toBool()) {
+        showAgentPanel();
+    }
+}
+
+void MainWindow::rememberAgentPanel() const {
+    // 歡迎畫面、專注模式與放到最大時收起的，不是使用者關的 / What the welcome screen, a focus mode or a maximized tool hides was not closed by the user.
+    if (!agentPanelOffered_ || projectRoot_.isEmpty() || hidesChrome() || !layoutBeforeMaximize_.isEmpty() || (welcome_ != nullptr && welcome_->isVisible())) {
+        return;
+    }
+    const auto* panel = findChild<AgentPanel*>();
+    const bool isTab = panel != nullptr && toolWindows_->homeOf(panel) == nullptr;
+    openSettings()->setValue(settings_keys::kAgentsOpen, isTab || (panel != nullptr && toolWindows_->isShowing(panel)));
+}
+
+void MainWindow::connectAgentPanel(AgentPanel* panel) {
+    connect(panel, &AgentPanel::startRequested, this, &MainWindow::startAgentHere);
+    connect(panel, &AgentPanel::worktreesRequested, git_, &GitIntegration::showWorktrees);
+    connect(panel, &AgentPanel::claudeLimitsRequested, this, &MainWindow::copyClaudeStatusLine);
+    connect(panel, &AgentPanel::showRequested, this, [this](const AgentSession& agent) { showAgentTerminal(agent.terminal); });
+    connect(panel, &AgentPanel::reviewRequested, this, [this](const AgentSession& agent) {
+        belongsToProject(agent.folder, projectRoot_) ? showReview() : reviewProject(findProjectRoot(agent.folder));
+    });
+    // Claude Code、Codex 與 Gemini CLI 都用 Esc 停下手上的事 / Claude Code, Codex and Gemini CLI all stop what they are doing on Esc.
+    connect(panel, &AgentPanel::interruptRequested, this, [this](const AgentSession& agent) {
+        if (TerminalWidget* terminal = terminal_->terminalNamed(agent.terminal)) {
+            terminal->sendText(QLatin1StringView(kEscape));
+        }
+    });
+    connect(panel, &AgentPanel::sendRequested, this, [this](const AgentSession& agent, const QString& text) {
+        TerminalWidget* terminal = terminal_->terminalNamed(agent.terminal);
+        if (terminal == nullptr || !terminal->submitText(text)) {
+            QApplication::clipboard()->setText(text);
+            statusBar()->showMessage(tr("%1 is not ready for text, so it was copied instead.").arg(agent.agent), kStatusMs);
+        }
+    });
+}
+
+void MainWindow::startAgentHere() {
+    if (projectRoot_.isEmpty()) {
+        statusBar()->showMessage(tr("Open a project first"), kStatusMs);
+        return;
+    }
+    StartAgentDialog dialog(projectRoot_, projectRoot_, this);
+    if (dialog.exec() == QDialog::Accepted) {
+        startAgent(dialog.value());
+    }
+}
+
+void MainWindow::copyClaudeStatusLine() {
+    const QString helper = McpBridge::helperPath();
+    if (helper.isEmpty()) {
+        return;
+    }
+    const QString file = QDir(qEnvironmentVariable("CLAUDE_CONFIG_DIR", QDir::home().filePath(QStringLiteral(".claude")))).filePath(QStringLiteral("settings.json"));
+    QFile settings(file);
+    const QJsonObject current = settings.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(settings.readAll()).object().value("statusLine").toObject() : QJsonObject();
+    const QByteArray json = QJsonDocument(QJsonObject{{"statusLine", claudeStatusLine(helper, current)}}).toJson(QJsonDocument::Indented);
+    QApplication::clipboard()->setText(QString::fromUtf8(json));
+    QMessageBox::information(this, tr("Claude Code's Limits"),
+                             tr("Claude Code tells its status line how much of your plan is used. The setting that passes this on to the editor has been copied. "
+                                "Put it in %1, in place of \"statusLine\" if there is one. Your own status line keeps working.")
+                                 .arg(QDir::toNativeSeparators(file)));
 }
 
 void MainWindow::startAgent(const AgentRequest& request) {

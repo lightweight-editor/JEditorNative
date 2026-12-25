@@ -3,6 +3,7 @@
 #include "core/GitWorker.h"
 
 #include <QByteArray>
+#include <QElapsedTimer>
 #include <QList>
 #include <QObject>
 #include <QPointer>
@@ -51,6 +52,10 @@ public:
                  std::function<void()> finished);
 
     static constexpr int kRefreshDelayMs = 300;
+    /// 別的程式改了檔案時，讀完狀態至少休息它所花時間的這麼多倍；大倉庫讀一次要好幾秒 / After reading the status because other programs changed
+    /// files, rest for this many times as long as that took. In a large repository one reading takes seconds.
+    static constexpr int kRestFactor = 20;
+    static constexpr int kLongestRestMs = 60 * 1000;
 
     explicit GitRepository(QObject* parent = nullptr);
     ~GitRepository() override;
@@ -72,6 +77,8 @@ public:
     /// 稍後重新讀取狀態；短時間內多次呼叫只會跑一次。
     /// Re-read the status shortly; several calls in quick succession run it once.
     void scheduleRefresh();
+    /// 別的程式改了檔案：不急，而且不能一直讀 / Other programs changed files: no hurry, and never one reading after the other.
+    void scheduleQuietRefresh();
 
     /// 在倉庫根目錄執行 git；context 消失後不呼叫 handler。stdinData 非空時寫入標準輸入。
     /// Run git in the repository root; handler is not called once context is gone. stdinData, when
@@ -128,6 +135,8 @@ private:
     bool busy_[2] = {false, false};
     std::shared_ptr<std::atomic_bool> cancelled_ = std::make_shared<std::atomic_bool>(false);
     QTimer* refreshTimer_;
+    QElapsedTimer sinceStatus_;
+    qint64 statusMs_ = 0;
     int generation_ = 0;
 };
 

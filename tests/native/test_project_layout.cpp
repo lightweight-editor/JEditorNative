@@ -1,3 +1,5 @@
+#include "core/Checkpoints.h"
+#include "core/CrowdedFolders.h"
 #include "core/ProjectLayout.h"
 #include "core/Settings.h"
 
@@ -42,6 +44,53 @@ private slots:
         QVERIFY(layout.remove(home.filePath("library")));
         QVERIFY(!layout.contains(home.filePath("library/src/api.py")));
         QCOMPARE(layout.folders().size(), 1);
+    }
+
+    // 換過來的人在 PyCharm 早就排除過了 / Whoever comes from PyCharm has excluded them there already.
+    void pycharmExclusionsAreUsedUntilTheUserMarksSomething() {
+        QTemporaryDir dir;
+        const QString project = QFileInfo(dir.path()).canonicalFilePath();
+        QVERIFY(ProjectLayout::load(project).folders().isEmpty());
+        QVERIFY(QDir(project).mkpath(".idea"));
+        QFile module(project + "/.idea/app.iml");
+        QVERIFY(module.open(QIODevice::WriteOnly));
+        QByteArray text = "<module type='PYTHON_MODULE'><component name='NewModuleRootManager'><content><sourceFolder url='file:/" "/$MODULE_DIR$/src' />";
+        for (const char* folder : {"/data", "/out/raw files", "/data", "/.venv", "/dev/build", "/../other", ""}) {
+            text += QByteArray("<excludeFolder url='file:/" "/$MODULE_DIR$") + folder + "' />";
+        }
+        module.write(text + "<excludeFolder url='file:/" "/D:/elsewhere' /></content></component></module>");
+        module.close();
+        auto layout = ProjectLayout::load(project);
+        QCOMPARE(layout.excluded(), (QStringList{"data", "out/raw files"}));
+        QCOMPARE(layout.folders().size(), 2);
+        // 在這裡改過之後就以這裡的為準，全部取消也算 / Once changed here, what is set here counts, also when nothing is left.
+        QVERIFY(layout.remove("data") && layout.remove("out/raw files"));
+        layout.save();
+        QVERIFY(ProjectLayout::load(project).folders().isEmpty());
+    }
+
+    // 建議排除的是裝了很多檔案、又被 Git 忽略的，只提最上層 / What is suggested: folders that hold many files and that Git ignores, only the outermost.
+    void crowdedFoldersThatGitIgnoresAreFound() {
+        QTemporaryDir dir;
+        QStringList files{"README.md", "src/app.py"};
+        for (int i = 0; i < 30; ++i) {
+            files += {QStringLiteral("assets/raw/%1.bin").arg(i), QStringLiteral("src/gen/%1.py").arg(i), QStringLiteral("data files/%1.csv").arg(i), QStringLiteral("../lib/%1.py").arg(i)};
+        }
+        const auto crowded = je::crowdedFolders(files, 30);
+        QCOMPARE(crowded, (QList<je::CrowdedFolder>{{"assets", 30}, {"assets/raw", 30}, {"data files", 30}, {"src", 31}, {"src/gen", 30}}));
+        QVERIFY(je::crowdedFolders(files, 32).isEmpty());
+        QVERIFY(QDir(dir.path()).mkpath("assets/raw") && QDir(dir.path()).mkpath("data files") && QDir(dir.path()).mkpath("src/gen"));
+        const je::GitContext git = je::checkpointContext(dir.path());
+        // 不是 Git 倉庫就沒有建議 / Nothing is suggested outside a Git repository.
+        QVERIFY(je::ignoredByGit(git, crowded).isEmpty());
+        if (!je::runGitWorker(git, {"init", "-q"}).ok) {
+            QSKIP("git is not available");
+        }
+        QVERIFY(je::ignoredByGit(git, crowded).isEmpty());
+        QFile ignore(dir.filePath(".gitignore"));
+        QVERIFY(ignore.open(QIODevice::WriteOnly) && ignore.write("/assets/\n/data files/\n") > 0);
+        ignore.close();
+        QCOMPARE(je::ignoredByGit(git, crowded), (QList<je::CrowdedFolder>{{"assets", 30}, {"data files", 30}}));
     }
 
     void savedLayoutKeepsLegacyExclusionsAndDoesNotLeakBetweenProjects() {

@@ -56,12 +56,12 @@ void ProcessTree::prepare(QProcess& process) {
 }
 
 void ProcessTree::attach(const QProcess& process) {
+    pid_ = process.processId();
 #ifdef Q_OS_WIN
-    const qint64 pid = process.processId();
-    if (pid <= 0 || job_ != nullptr) {
+    if (pid_ <= 0 || job_ != nullptr) {
         return;
     }
-    HANDLE handle = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid));
+    HANDLE handle = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid_));
     if (handle == nullptr) {
         return;
     }
@@ -74,8 +74,6 @@ void ProcessTree::attach(const QProcess& process) {
     }
     CloseHandle(handle);
     job_ = job;
-#else
-    Q_UNUSED(process);
 #endif
 }
 
@@ -86,7 +84,7 @@ void ProcessTree::kill(QProcess& process) {
     }
 #else
     // 子程序是 session 首領，所以它的 pid 就是程序群組 / The child leads its session, so its pid is the process group.
-    const qint64 pid = process.processId();
+    const qint64 pid = process.processId() > 0 ? process.processId() : pid_;
     if (pid > 0) {
         ::kill(-static_cast<pid_t>(pid), SIGKILL);
     }

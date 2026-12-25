@@ -83,7 +83,9 @@ def measure(executable: Path) -> tuple[float, float]:
         script = folder / "review.perf"
         script.write_text("%waitForReview 60000\n", encoding="utf-8")
         report = folder / "report.json"
-        environment = {**os.environ, "JEDITOR_CONFIG_DIR": str(folder / "config"), "JEDITOR_PERF_SCRIPT": str(script),
+        # 不讀開發者自己的代理紀錄，數字才可比 / Without the developer's own agent records, so that the numbers compare.
+        environment = {"JEDITOR_AGENT_HOME": str(folder / "home"), **os.environ,
+                       "JEDITOR_CONFIG_DIR": str(folder / "config"), "JEDITOR_PERF_SCRIPT": str(script),
                        "JEDITOR_PERF_REPORT": str(report)}
         started = time.time()
         result = subprocess.run([str(executable), "--review", str(folder / "project")], env=environment, capture_output=True,

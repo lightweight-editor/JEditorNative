@@ -41,6 +41,8 @@ QByteArray serializeLaunchRequest(const LaunchRequest& request);
 /// 內容不完整或路徑不是絕對路徑時回傳空值 / Nothing when it is incomplete or its path is not absolute.
 std::optional<LaunchRequest> readLaunchRequest(const QByteArray& json);
 
+/// path 就是 root 或在它底下；只比較文字 / path is root or below it. Compares the text only.
+bool isWithin(const QString& path, const QString& root);
 /// path 在這個專案裡，而且不在它底下的另一個工作樹裡（那是另一份程式碼）。會讀磁碟。
 /// path is in this project and not in another worktree below it, which would be a different copy of the code. Reads the disk.
 bool belongsToProject(const QString& path, const QString& root);

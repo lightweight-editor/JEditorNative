@@ -2,6 +2,7 @@
 // How MainWindow reacts to changes made elsewhere: when a terminal, git or an AI agent changes files, the language
 // servers and the file list have to follow.
 #include "ui/AgentMonitor.h"
+#include "ui/AgentPanel.h"
 #include "ui/MainWindow.h"
 
 #include "core/Checkpoints.h"
@@ -39,9 +40,12 @@ void MainWindow::createExternalChanges() {
     connect(instance_, &ProjectInstance::requested, this, &MainWindow::answer);
     createAgentMonitor();
     const auto follow = [this, watcher] {
-        watcher->setRoot(projectRoot_);
+        watcher->setLayout(fileIndex_->layout());
         instance_->claim(projectRoot_);
         agents_->setProject(projectRoot_);
+        if (auto* panel = findChild<AgentPanel*>()) {
+            panel->setProject(projectRoot_);
+        }
         updateMcpStatus();
         if (checkpoints_->project() != projectRoot_) {
             if (mcp_ != nullptr) {
@@ -56,15 +60,16 @@ void MainWindow::createExternalChanges() {
         }
     };
     connect(fileIndex_, &FileIndex::projectChanged, watcher, follow);
+    fileIndex_->setTouchedSource([watcher] { return watcher->take(); });
     connect(watcher, &ProjectWatcher::activity, this, [this] { fileIndex_->detectChanges(); });
     connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
         if (state == Qt::ApplicationActive && !projectRoot_.isEmpty()) {
-            fileIndex_->detectChanges();
+            fileIndex_->verify();
         }
     });
     connect(fileIndex_, &FileIndex::externalChanges, this, [this](const ProjectChanges& changes) {
         lsp_->reportFileChanges(changes);
-        git_->repository()->scheduleRefresh();
+        git_->repository()->scheduleQuietRefresh();
         checkpoints_->scheduleAutomatic();
         if (review_ != nullptr) {
             review_->filesChanged();

@@ -35,6 +35,8 @@ the optional programs and the differences between systems.
   committed or you never opened the file. Hints mark skipped tests, new dependencies and new lines that no test ran.
 - **Work with several agents**: start Claude Code, Codex or another agent in a worktree of its own, see which one is working, waiting for
   you or done, and send it your review comments, failed tests, problems or the state of the debugger.
+- **See every agent and what it costs**: more than 20 coding agents, among them Claude Code, Codex, Gemini CLI, Antigravity CLI, Copilot CLI
+  and OpenCode, are found on this computer without any setup. Most show their tokens and estimated cost, by model, agent, project or day.
 - **Let agents use the editor**: over MCP they get answers from the language servers, run tests and share your debugging session. You choose
   for each project what they may do.
 - **Commit with Git**: compare side by side, commit or undo parts of a file, changelists, history graph, interactive rebase, three-way merge,

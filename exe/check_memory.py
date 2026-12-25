@@ -100,7 +100,9 @@ def measure(executable: Path) -> list[dict[str, object]]:
         project.mkdir()
         write_sample_project(project)
         report = folder / "report.json"
-        environment = {**os.environ, "JEDITOR_CONFIG_DIR": str(folder / "config"), "JEDITOR_PERF_SCRIPT": str(SCRIPT),
+        # 不讀開發者自己的代理紀錄，數字才可比 / Without the developer's own agent records, so that the numbers compare.
+        environment = {"JEDITOR_AGENT_HOME": str(folder / "home"), **os.environ,
+                       "JEDITOR_CONFIG_DIR": str(folder / "config"), "JEDITOR_PERF_SCRIPT": str(SCRIPT),
                        "JEDITOR_PERF_REPORT": str(report)}
         result = subprocess.run([str(executable), str(project)], env=environment, capture_output=True, text=True,
                                 timeout=TIMEOUT_SECONDS, check=False)

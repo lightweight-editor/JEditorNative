@@ -14,6 +14,10 @@ namespace je {
 namespace settings_keys {
 inline constexpr char kWindowGeometry[] = "window/geometry";
 inline constexpr char kWindowState[] = "window/state";
+/// 離開時代理視窗是不是開著 / Whether the Agents window was open when the editor ended.
+inline constexpr char kAgentsOpen[] = "window/agentsOpen";
+/// 可以執行 agy usage 問 Antigravity 的額度 / May run agy usage to ask Antigravity for its limits.
+inline constexpr char kAskAntigravity[] = "agents/askAntigravity";
 inline constexpr char kLastProject[] = "project/last";
 inline constexpr char kOpenFiles[] = "project/openFiles";
 inline constexpr char kRecentFiles[] = "project/recentFiles";
@@ -29,6 +33,8 @@ inline constexpr char kProjectOpenFiles[] = "openFiles";
 inline constexpr char kProjectCurrentFile[] = "currentFile";
 inline constexpr char kProjectExcluded[] = "excluded";
 inline constexpr char kProjectFolders[] = "folders";
+/// 不要再建議排除裝了很多檔案的資料夾 / Do not suggest excluding crowded folders any more.
+inline constexpr char kKeepsCrowded[] = "keepsCrowdedFolders";
 inline constexpr char kProjectInterpreter[] = "interpreter";
 inline constexpr char kRemoteHosts[] = "remoteHosts";
 // 和主要語言伺服器並行的檢查伺服器指令；空白用預設，"none" 停用（目前只有 Python 的 ruff server）

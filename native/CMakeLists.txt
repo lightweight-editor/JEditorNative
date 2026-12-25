@@ -30,6 +30,15 @@ add_library(jeditor_core STATIC
     core/ReviewHints.cpp
     core/AgentSessions.cpp
     core/AgentLaunch.cpp
+    # 各家代理的紀錄放在哪裡、怎麼讀 / Where each agent keeps its records and how they are read
+    core/AgentLimitWatch.cpp
+    core/AgentLimits.cpp
+    core/AgentLogs.cpp
+    core/AgentStores.cpp
+    core/SqliteReader.cpp
+    core/AgentUsage.cpp
+    core/ModelPrices.cpp
+    core/RunningAgents.cpp
     core/AgentHandoff.cpp
     core/WorktreeOverview.cpp
     core/ReviewComments.cpp
@@ -63,6 +72,8 @@ add_library(jeditor_core STATIC
     core/ProcessStats.cpp
     core/ScratchFiles.cpp
     core/ProjectRoot.cpp
+    core/ProjectScan.cpp
+    core/CrowdedFolders.cpp
     core/ProjectWatcher.cpp
     core/ProjectLayout.cpp
     core/ProjectFileChange.cpp
@@ -317,6 +328,9 @@ add_library(jeditor_ui STATIC
     ui/MainWindowAgents.cpp
     ui/AgentMonitor.cpp
     ui/AgentLaunchForm.cpp
+    ui/AgentPanel.cpp
+    ui/AgentLimitsView.cpp
+    ui/AgentUsageView.cpp
     ui/ChangeTreeModel.cpp
     ui/CommitLists.cpp
     ui/CommitPanel.cpp
@@ -339,6 +353,7 @@ add_library(jeditor_ui STATIC
     ui/PluginSettingsPages.cpp
     ui/MainWindowCode.cpp
     ui/MainWindowEdit.cpp
+    ui/MainWindowExclusions.cpp
     ui/MainWindowExternalChanges.cpp
     ui/MainWindowNavigate.cpp
     ui/MainWindowProjectLifecycle.cpp

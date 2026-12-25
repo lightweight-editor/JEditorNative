@@ -114,6 +114,7 @@ public:
     /// 分支和目前 HEAD 之間的提交與差異 / The commits and the diff between a branch and the current HEAD.
     void compareWithCurrent(const QString& branch);
     void deleteBranch(const QString& name, bool remote);
+    void showWorktrees();
 
 private:
     void createDock(QDockWidget* tabifyWith);

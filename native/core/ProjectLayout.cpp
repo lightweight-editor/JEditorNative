@@ -1,11 +1,14 @@
 #include "core/ProjectLayout.h"
 
+#include "core/ProjectScan.h"
 #include "core/Settings.h"
 
 #include <QDir>
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QXmlStreamReader>
 
 #include <algorithm>
 #include <array>
@@ -14,24 +17,21 @@
 namespace je {
 namespace {
 
+// 一般只有幾 KB / Usually a few KB.
+constexpr qint64 kMaxModuleBytes = 1024 * 1024;
+
 constexpr std::array kRoles{
     std::pair{FolderRole::Content, "content"},
     std::pair{FolderRole::Sources, "sources"},
     std::pair{FolderRole::Tests, "tests"},
 };
 
-#ifdef Q_OS_WIN
-constexpr auto kCase = Qt::CaseInsensitive;
-#else
-constexpr auto kCase = Qt::CaseSensitive;
-#endif
-
 bool same(const QString& a, const QString& b) {
-    return a.compare(b, kCase) == 0;
+    return a.compare(b, kPathCase) == 0;
 }
 
 bool below(const QString& path, const QString& parent) {
-    return !parent.isEmpty() && path.size() > parent.size() && path.startsWith(parent, kCase)
+    return !parent.isEmpty() && path.size() > parent.size() && path.startsWith(parent, kPathCase)
            && (parent.endsWith(u'/') || path.at(parent.size()) == u'/');
 }
 
@@ -41,6 +41,36 @@ bool within(const QString& path, const QString& parent) {
 
 }  // namespace
 
+bool isInFolder(const QString& path, const QString& folder) {
+    return within(path, folder);
+}
+
+QStringList pycharmExcludedFolders(const QString& root) {
+    QStringList folders;
+    const QDir project(root);
+    for (const QString& place : {project.filePath(QStringLiteral(".idea")), project.path()}) {
+        const QStringList names = QDir(place).entryList({QStringLiteral("*.iml")}, QDir::Files);
+        for (const QString& name : names) {
+            QFile file(QDir(place).filePath(name));
+            QXmlStreamReader reader(file.open(QIODevice::ReadOnly) ? file.read(kMaxModuleBytes) : QByteArray());
+            while (!reader.atEnd()) {
+                if (reader.readNext() != QXmlStreamReader::StartElement || reader.name() != u"excludeFolder") {
+                    continue;
+                }
+                // 放在 .idea 裡的模組檔，$MODULE_DIR$ 也是指專案資料夾 / $MODULE_DIR$ means the project folder for a module file in .idea as well.
+                const QString url = reader.attributes().value(u"url").toString();
+                const QString start = QStringLiteral("file://$MODULE_DIR$/");
+                const QString folder = url.startsWith(start) ? QDir::cleanPath(url.sliced(start.size())) : QString();
+                const QStringList parts = folder.split(u'/', Qt::SkipEmptyParts);
+                if (!parts.isEmpty() && parts.first() != u".." && !folders.contains(folder) && std::none_of(parts.cbegin(), parts.cend(), isIgnoredDirectory)) {
+                    folders.append(folder);
+                }
+            }
+        }
+    }
+    return folders;
+}
+
 ProjectLayout::ProjectLayout(const QString& root, const QStringList& excluded)
     : root_(root.isEmpty() ? QString() : QDir(root).absolutePath()) {
     for (const auto& folder : excluded) {
@@ -48,10 +78,18 @@ ProjectLayout::ProjectLayout(const QString& root, const QStringList& excluded)
     }
 }
 
+bool ProjectLayout::isSaved(const QString& root) {
+    const auto settings = openSettings();
+    return settings->contains(projectKey(root, settings_keys::kProjectFolders)) || settings->contains(projectKey(root, settings_keys::kProjectExcluded));
+}
+
 ProjectLayout ProjectLayout::load(const QString& root) {
     ProjectLayout layout(root);
     if (root.isEmpty()) {
         return layout;
+    }
+    if (!isSaved(root)) {
+        return ProjectLayout(root, pycharmExcludedFolders(root));
     }
     const auto settings = openSettings();
     const auto bytes = settings->value(projectKey(root, settings_keys::kProjectFolders)).toByteArray();

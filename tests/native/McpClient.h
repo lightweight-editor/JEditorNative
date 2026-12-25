@@ -26,6 +26,9 @@ inline void writeFile(const QString& path, const QByteArray& content) {
 /// AI 用戶端：啟動 `JEditorMcp --stdio` 並一次問一個問題 / An AI client: starts `JEditorMcp --stdio` and asks one thing at a time.
 class Client {
 public:
+    /// 比一次呼叫最多能等的 45 秒長 / Longer than the 45 seconds that one call may wait.
+    static constexpr int kAnswerMs = 60000;
+
     explicit Client(const QString& folder) {
         process_.setWorkingDirectory(folder);
         process_.start(QStringLiteral(JEDITOR_MCP_HELPER), {"--stdio"});
@@ -51,7 +54,7 @@ public:
                 notifications.append(message.value("method").toString());
             }
             return false;
-        }, 20000);
+        }, kAnswerMs);
         return answered ? answer : QJsonObject();
     }
 

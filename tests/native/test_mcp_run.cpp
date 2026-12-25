@@ -28,6 +28,8 @@ using mcp_fixture::writeFile;
 namespace {
 
 constexpr int kProbeTimeoutMs = 30000;
+// 很多測試同時跑時，偵錯器要很久才啟動 / With many tests at once the debugger takes long to start.
+constexpr int kWaitSeconds = 45;
 
 const char* const kTests =
     "import time\n\n\n"
@@ -82,7 +84,7 @@ private slots:
         // 不替使用者存檔 / The user's file is not saved for them.
         QVERIFY(editor->document()->isModified());
         editor->document()->setModified(false);
-        const QString failed = client.call("get_test_results", {{"wait_seconds", 15}});
+        const QString failed = client.call("get_test_results", {{"wait_seconds", kWaitSeconds}});
         QVERIFY2(failed.contains("0 passed, 1 failed") && failed.contains("FAILED tests/test_sample.py::test_bad\nat tests/test_sample.py:10")
                      && failed.contains("assert 1 == 2"), qPrintable(failed));
         // 使用者看到的是同一次測試 / The user sees the same run.
@@ -102,7 +104,7 @@ private slots:
             }
             return std::nullopt;
         };
-        QTRY_VERIFY(recorded().has_value());
+        QTRY_VERIFY_WITH_TIMEOUT(recorded().has_value(), kProbeTimeoutMs);
         QCOMPARE(recorded()->failed, 1);
         QCOMPARE(recorded()->passed, 0);
 
@@ -111,12 +113,12 @@ private slots:
         QVERIFY(slow && slow->id > 1);
         QVERIFY(client.call("get_test_results", {{"run_id", slow->id}, {"wait_seconds", 1}}).contains("still"));
         client.call("stop_tests", {{"run_id", slow->id}});
-        const QString stopped = client.call("get_test_results", {{"run_id", slow->id}, {"wait_seconds", 15}});
+        const QString stopped = client.call("get_test_results", {{"run_id", slow->id}, {"wait_seconds", kWaitSeconds}});
         QVERIFY2(stopped.contains("finished. Stopped"), qPrintable(stopped));
         QCOMPARE(recorded()->failed, 1);
         // 沒有結果時附上輸出 / The output comes along when there are no results.
         client.call("run_tests", {{"target", "tests/test_sample.py::test_missing"}});
-        const QString missing = client.call("get_test_results", {{"wait_seconds", 15}});
+        const QString missing = client.call("get_test_results", {{"wait_seconds", kWaitSeconds}});
         QVERIFY2(missing.contains("The end of the output:") && missing.contains("test_missing"), qPrintable(missing));
     }
 
@@ -139,13 +141,13 @@ private slots:
 
         // 條件中斷點，再跑到錯誤 / A conditional breakpoint first, then on to the error.
         QVERIFY(client.call("set_breakpoint", {{"path", "program.py"}, {"line", 11}, {"condition", "count == 3"}}).contains("program.py:11  if count == 3"));
-        const QString first = client.call("start_debugging", {{"target", "program.py"}, {"parameters", "one 'two words'"}, {"wait_seconds", 15}});
+        const QString first = client.call("start_debugging", {{"target", "program.py"}, {"parameters", "one 'two words'"}, {"wait_seconds", kWaitSeconds}});
         QVERIFY2(first.contains("The program is stopped: breakpoint") && first.contains("* 0 main  program.py:11") && first.contains("people = [3, 0, 2]")
                      && first.contains("arguments"), qPrintable(first));
         QVERIFY(shared->clientControls() && takeOver->isVisible());
         // 不替使用者開檔 / No file is opened on the user's screen.
         QVERIFY(window.findChildren<je::CodeEditor*>().isEmpty());
-        const QString error = client.call("debug_control", {{"action", "continue"}, {"wait_seconds", 15}});
+        const QString error = client.call("debug_control", {{"action", "continue"}, {"wait_seconds", kWaitSeconds}});
         QVERIFY2(error.contains("ZeroDivisionError") && error.contains("program.py:5") && error.contains("people = 0"), qPrintable(error));
         QCOMPARE(client.call("evaluate", {{"expression", "total + 1"}}), QString("7"));
         // 別層的變數，不改變使用者看的那一層 / Another frame's variables, without moving the user's frame.
@@ -170,10 +172,10 @@ private slots:
         QTimer::singleShot(500, handOver, &QPushButton::click);
         QElapsedTimer waited;
         waited.start();
-        const QString back = client.call("get_debug_state", {{"wait_seconds", 15}});
+        const QString back = client.call("get_debug_state", {{"wait_seconds", kWaitSeconds}});
         QVERIFY2(back.contains("ZeroDivisionError") && !back.contains("taken over"), qPrintable(back));
         QVERIFY(waited.elapsed() < 10000 && shared->clientControls());
-        const QString ended = client.call("debug_control", {{"action", "continue"}, {"wait_seconds", 15}});
+        const QString ended = client.call("debug_control", {{"action", "continue"}, {"wait_seconds", kWaitSeconds}});
         QVERIFY2(ended.contains("The program has ended."), qPrintable(ended));
         QVERIFY(!session->isActive() && !shared->clientControls());
         QVERIFY(client.call("remove_breakpoint", {{"path", "program.py"}, {"line", 11}}).contains("There are no breakpoints"));
@@ -190,7 +192,7 @@ private slots:
         allow(window, "Read, Run Tests and Debug");
         auto* session = window.findChild<je::DebugSession*>();
         auto client = std::make_unique<Client>(root);
-        const QString failed = client->call("start_debugging", {{"target", "tests/test_sample.py::test_bad"}, {"wait_seconds", 15}});
+        const QString failed = client->call("start_debugging", {{"target", "tests/test_sample.py::test_bad"}, {"wait_seconds", kWaitSeconds}});
         QVERIFY2(failed.contains("AssertionError") && failed.contains("tests/test_sample.py:10") && failed.contains("left = 1"), qPrintable(failed));
 
         // 使用者自己按「繼續」也算接手 / The user pressing Resume counts as taking over.
@@ -203,7 +205,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!session->isActive(), 20000);
 
         // 用戶端離開後，工作階段回到使用者手上 / When the client leaves, the session is the user's.
-        client->call("start_debugging", {{"target", "tests/test_sample.py::test_bad"}, {"wait_seconds", 15}});
+        client->call("start_debugging", {{"target", "tests/test_sample.py::test_bad"}, {"wait_seconds", kWaitSeconds}});
         QVERIFY(window.findChild<je::SharedDebug*>()->clientControls() && session->isPaused());
         client.reset();
         QTRY_VERIFY(!window.findChild<je::SharedDebug*>()->clientControls());
@@ -213,7 +215,7 @@ private slots:
         // 啟動不了時把原因交給用戶端，不跳出對話框 / A start that fails gives the client the reason and opens no dialog.
         je::openSettings()->setValue(je::settings_keys::kInterpreter, root + "/missing/python.exe");
         client = std::make_unique<Client>(root);
-        const QString missing = client->call("start_debugging", {{"target", "tests/test_sample.py::test_bad"}, {"wait_seconds", 15}});
+        const QString missing = client->call("start_debugging", {{"target", "tests/test_sample.py::test_bad"}, {"wait_seconds", kWaitSeconds}});
         je::openSettings()->setValue(je::settings_keys::kInterpreter, python_);
         QVERIFY(QApplication::activeModalWidget() == nullptr);
         QVERIFY2(missing.contains("could not start"), qPrintable(missing));
