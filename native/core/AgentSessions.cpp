@@ -1,7 +1,9 @@
 #include "core/AgentSessions.h"
 
 #include "core/LaunchRequest.h"
+#include "core/ProcessTree.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
@@ -35,6 +37,11 @@ constexpr std::array<const char*, 3> kPhases{"working", "waiting", "done"};
 QString fileOf(const QString& folder, const QString& id) {
     const QByteArray digest = QCryptographicHash::hash(id.toUtf8(), QCryptographicHash::Sha256).toHex().left(kHashLength);
     return QStringLiteral("%1/%2.json").arg(folder, QString::fromLatin1(digest));
+}
+
+bool terminalIsGone(const QString& terminal) {
+    const qsizetype dash = terminal.indexOf(u'-');
+    return dash > 0 && !processRuns(terminal.left(dash).toLongLong());
 }
 
 std::optional<AgentSession> readSession(const QString& path) {
@@ -159,12 +166,16 @@ void forgetTerminalAgents(const QString& folder, const QString& terminal) {
     }
 }
 
+QString agentTerminalName(int number) {
+    return QStringLiteral("%1-%2").arg(QCoreApplication::applicationPid()).arg(number);
+}
+
 QList<AgentSession> readAgentSessions(const QString& folder) {
     QList<AgentSession> sessions;
     const QDateTime now = QDateTime::currentDateTimeUtc();
     for (const QFileInfo& file : QDir(folder).entryInfoList({QStringLiteral("*.json")}, QDir::Files)) {
         const std::optional<AgentSession> session = readSession(file.absoluteFilePath());
-        if (!session || file.lastModified(QTimeZone::UTC).secsTo(now) > kForgetAfterSeconds) {
+        if (!session || file.lastModified(QTimeZone::UTC).secsTo(now) > kForgetAfterSeconds || terminalIsGone(session->terminal)) {
             QFile::remove(file.absoluteFilePath());
         } else {
             sessions.append(*session);

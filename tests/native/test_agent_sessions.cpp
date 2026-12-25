@@ -36,14 +36,14 @@ class TestAgentSessions : public QObject {
 private slots:
     void aTurnGoesFromWorkingToWaitingToDone() {
         QTemporaryDir folder;
-        const auto send = [&folder](const QByteArray& json) { return je::recordAgentEvent(folder.path(), json, "Claude Code", "7-1"); };
+        const auto send = [&folder](const QByteArray& json) { return je::recordAgentEvent(folder.path(), json, "Claude Code", je::agentTerminalName(1)); };
         const auto now = [&folder] { return je::readAgentSessions(folder.path()).value(0); };
         QVERIFY(send(hookEvent("SessionStart")));
         QCOMPARE(je::readAgentSessions(folder.path()).size(), 0);
         QVERIFY(send(hookEvent("UserPromptSubmit", {{"prompt", "secret text"}})));
         QCOMPARE(now().phase, Phase::Working);
         QCOMPARE(now().agent, QString("Claude Code"));
-        QCOMPARE(now().terminal, QString("7-1"));
+        QCOMPARE(now().terminal, je::agentTerminalName(1));
         QCOMPARE(now().folder, QString("C:/work/shop"));
         QCOMPARE(now().message, QString());
         QVERIFY(send(hookEvent("PermissionRequest", {{"tool_name", "Bash"}})));
@@ -77,21 +77,33 @@ private slots:
         QVERIFY(!QFile::exists(folder.filePath("broken.json")));
     }
 
+    void agentsOfAnEditorThatEndedAreForgotten() {
+        QTemporaryDir folder;
+        QProcess editor;
+        editor.start(QStringLiteral(JEDITOR_MCP_HELPER), {"--agent-event", "Codex"});
+        QVERIFY(editor.waitForStarted());
+        editor.closeWriteChannel();
+        const QString terminal = QStringLiteral("%1-1").arg(editor.processId());
+        QVERIFY(editor.waitForFinished());
+        QVERIFY(je::recordAgentEvent(folder.path(), hookEvent("PermissionRequest"), "Codex", terminal));
+        QVERIFY(je::readAgentSessions(folder.path()).isEmpty());
+    }
+
     /// 終端機看出來的只在代理沒有回報時才用 / What the terminal can tell counts only while the agent reports nothing itself.
     void hooksTakePrecedenceOverTheTerminal() {
         QTemporaryDir folder;
         const QDateTime now = QDateTime::currentDateTimeUtc();
-        QVERIFY(je::saveTerminalAgent(folder.path(), {{}, "Local", "C:/work/shop", "7-1", Phase::Working, {}, now}));
-        QVERIFY(je::saveTerminalAgent(folder.path(), {{}, "Local (2)", "C:/work/shop", "7-2", Phase::Done, {}, now}));
+        QVERIFY(je::saveTerminalAgent(folder.path(), {{}, "Local", "C:/work/shop", je::agentTerminalName(1), Phase::Working, {}, now}));
+        QVERIFY(je::saveTerminalAgent(folder.path(), {{}, "Local (2)", "C:/work/shop", je::agentTerminalName(2), Phase::Done, {}, now}));
         QCOMPARE(je::readAgentSessions(folder.path()).size(), 2);
-        QVERIFY(je::recordAgentEvent(folder.path(), hookEvent("Stop"), "Codex", "7-1"));
+        QVERIFY(je::recordAgentEvent(folder.path(), hookEvent("Stop"), "Codex", je::agentTerminalName(1)));
         QList<AgentSession> sessions = je::readAgentSessions(folder.path());
         QCOMPARE(sessions.size(), 2);
         QVERIFY(std::any_of(sessions.cbegin(), sessions.cend(), [](const AgentSession& each) { return each.agent == "Codex" && each.phase == Phase::Done; }));
-        je::forgetTerminalAgents(folder.path(), "7-1");
+        je::forgetTerminalAgents(folder.path(), je::agentTerminalName(1));
         sessions = je::readAgentSessions(folder.path());
         QCOMPARE(sessions.size(), 1);
-        QCOMPARE(sessions.first().terminal, QString("7-2"));
+        QCOMPARE(sessions.first().terminal, je::agentTerminalName(2));
         // 外面的終端機沒有代號，不能因此全部刪掉 / Terminals outside have no name, which must not delete them all.
         QVERIFY(je::recordAgentEvent(folder.path(), hookEvent("Stop"), "Codex", {}));
         je::forgetTerminalAgents(folder.path(), {});
@@ -196,7 +208,7 @@ private slots:
         QTemporaryDir config;
         QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
         environment.insert("JEDITOR_CONFIG_DIR", config.path());
-        environment.insert(je::kAgentTerminalVariable, "9-3");
+        environment.insert(je::kAgentTerminalVariable, je::agentTerminalName(3));
         QProcess helper;
         helper.setProcessEnvironment(environment);
         // 工具的輸出可能很大 / A tool's output can be large.
@@ -213,7 +225,7 @@ private slots:
         const QList<AgentSession> sessions = je::readAgentSessions(QDir(config.path()).filePath("agents"));
         QCOMPARE(sessions.size(), 1);
         QCOMPARE(sessions.first().agent, QString("Codex"));
-        QCOMPARE(sessions.first().terminal, QString("9-3"));
+        QCOMPARE(sessions.first().terminal, je::agentTerminalName(3));
         QCOMPARE(sessions.first().phase, Phase::Waiting);
     }
 };

@@ -34,6 +34,9 @@ struct AgentSession {
 /// 終端機把自己的代號放在這個環境變數裡，代理的 hook 才知道自己在哪個分頁
 /// The terminal puts its name in this variable, which is how an agent's hook knows the tab it is in.
 inline constexpr char kAgentTerminalVariable[] = "JEDITOR_TERMINAL";
+/// 這個行程的第 number 個終端機；名稱含有 pid，才知道編輯器還在不在
+/// The terminal with this number in this process. The name holds the pid, which tells whether the editor still runs.
+QString agentTerminalName(int number);
 
 /// 處理代理 hook 送來的 JSON（Claude Code 與 Codex 的欄位相同）；不影響狀態的事件什麼都不寫。
 /// Handles the JSON of an agent's hook; Claude Code and Codex use the same fields. Events that change nothing write nothing.
@@ -43,7 +46,8 @@ bool recordAgentEvent(const QString& folder, const QByteArray& json, const QStri
 bool saveTerminalAgent(const QString& folder, const AgentSession& session);
 /// 終端機關掉了，裡面的代理也就不在了 / The terminal is gone, and so are the agents in it.
 void forgetTerminalAgents(const QString& folder, const QString& terminal);
-/// 太久沒有消息的會刪掉 / Those that have been silent for too long are deleted.
+/// 太久沒有消息的，以及終端機所屬的編輯器已經結束的會刪掉 / Those that have been silent for too long are deleted, and those whose terminal
+/// belonged to an editor that has ended.
 QList<AgentSession> readAgentSessions(const QString& folder);
 /// 在這個專案裡工作的代理，需要處理的排前面；不含專案底下其他工作樹裡的。會讀磁碟，只能在工作執行緒呼叫。
 /// The agents that work in this project, the ones that need something first, without those in other worktrees below it. Reads the

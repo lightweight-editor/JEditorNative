@@ -131,6 +131,12 @@ void MainWindow::announceAgent(const AgentSession& agent) {
     NotificationCenter::post(this, {.group = QLatin1StringView(kNotificationGroup), .title = agentText(agent), .content = agent.message, .actions = actions, .sticky = !done});
 }
 
+void MainWindow::forgetOwnAgents() {
+    for (const QString& terminal : terminal_->openTerminals()) {
+        agents_->forget(terminal);
+    }
+}
+
 void MainWindow::addAgentHookActions(QMenu* menu) {
     QMenu* hooks = menu->addMenu(tr("Copy Status Hooks"));
     const auto copy = [this](const QJsonObject& json, const QString& file) {

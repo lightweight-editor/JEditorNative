@@ -170,7 +170,20 @@ TerminalPanel::TerminalPanel(QWidget* parent)
     updateEmptyState();
 }
 
-TerminalPanel::~TerminalPanel() = default;
+TerminalPanel::~TerminalPanel() {
+    // 終端機在這個物件的成員之後才刪除，不能再通知它 / The terminals are deleted after this object's members, so they must not report any more.
+    for (auto it = agents_.cbegin(); it != agents_.cend(); ++it) {
+        it.key()->disconnect(this);
+    }
+}
+
+QStringList TerminalPanel::openTerminals() const {
+    QStringList names;
+    for (auto it = agents_.cbegin(); it != agents_.cend(); ++it) {
+        names.append(it.key()->name());
+    }
+    return names;
+}
 
 void TerminalPanel::setDefaultShell(const QStringList& command) {
     shell_ = command.isEmpty() ? std::nullopt : std::make_optional(command);

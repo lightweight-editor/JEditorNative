@@ -75,7 +75,10 @@ public:
     /// 把焦點放到目前的終端機，沒有就開一個 / Focus the current terminal, opening one if there is none.
     void focusTerminal();
     TerminalWidget* currentTerminal() const;
+    const QProcessEnvironment& environment() const { return environment_; }
     TerminalWidget* terminalNamed(const QString& name) const;
+    /// 還在執行的終端機的代號 / The names of the terminals that still run.
+    QStringList openTerminals() const;
     /// 在分頁上標出代理的狀態 / Mark the agents' state on the tabs.
     void showAgents(const QList<AgentSession>& agents);
 

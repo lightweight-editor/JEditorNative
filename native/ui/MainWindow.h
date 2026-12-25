@@ -495,6 +495,8 @@ private:
     void showAgent(const AgentSession& agent);
     void markAgentsSeen();
     void announceAgent(const AgentSession& agent);
+    /// 視窗關閉時，它的終端機與裡面的代理也結束 / The window's terminals end with it, and so do the agents in them.
+    void forgetOwnAgents();
     void addAgentHookActions(QMenu* menu);
     /// target 是檔案、資料夾或節點 id / target is a file, a folder or a node id.
     static RunConfig testConfig(const QString& target);

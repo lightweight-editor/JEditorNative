@@ -30,4 +30,7 @@ private:
     void* job_ = nullptr;
 };
 
+/// 這個 pid 的程序還在執行（可能是別的使用者的）/ A process with this pid is running, possibly another user's.
+bool processRuns(qint64 pid);
+
 }  // namespace je

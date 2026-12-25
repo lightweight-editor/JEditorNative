@@ -8,7 +8,6 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QContextMenuEvent>
-#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QFontMetrics>
@@ -74,7 +73,7 @@ TerminalWidget::TerminalWidget(QWidget* parent)
       screen_(std::make_shared<VtScreen>(kInitialColumns, kInitialRows)),
       pty_(new PtyProcess(this)) {
     static int count = 0;
-    name_ = QStringLiteral("%1-%2").arg(QCoreApplication::applicationPid()).arg(++count);
+    name_ = agentTerminalName(++count);
     setFrameShape(QFrame::NoFrame);
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_InputMethodEnabled);
