@@ -117,6 +117,9 @@ std::optional<Phase> claudePhase(const QString& status) {
 }
 
 bool isInTerminalOf(const RunningAgent& agent, const AgentSession& session, const QHash<qint64, QString>& terminals) {
+    if (!agent.distribution.isEmpty()) {
+        return !agent.terminal.isEmpty() && agent.terminal == session.terminal;
+    }
     for (const qint64 process : agent.lineage) {
         if (const auto terminal = terminals.constFind(process); terminal != terminals.cend()) {
             return *terminal == session.terminal;
@@ -151,11 +154,17 @@ void join(ListedAgent& row, const RunningAgent& agent) {
     row.conversation = agent.conversation;
     row.title = agent.title;
     row.answer = agent.answer;
-    row.pid = agent.pid;
+    row.pid = agent.distribution.isEmpty() ? agent.pid : 0;
     row.memory = agent.memory;
+    row.distribution = agent.distribution;
 }
 
 ListedAgent rowFor(const RunningAgent& agent) {
+    // WSL 裡的編號和 Windows 的會重複，也不能拿來操作 Windows 的程序 / A number from WSL may also exist on Windows, and must never be used on a process there.
+    if (!agent.distribution.isEmpty()) {
+        return {{QStringLiteral("wsl:%1:%2").arg(agent.distribution).arg(agent.pid), agent.agent, agent.folder, agent.terminal, agent.phase.value_or(Phase::Working), agent.message, agent.since},
+                agent.phase.has_value(), {}, agent.title, {}, 0, 0, agent.distribution};
+    }
     const QString id = agent.conversation.isEmpty() ? QStringLiteral("process:%1").arg(agent.pid) : agent.conversation;
     return {{id, agent.agent, agent.folder, {}, agent.phase.value_or(Phase::Working), agent.message, agent.since}, agent.phase.has_value(), agent.conversation, agent.title, agent.answer,
             agent.pid, agent.memory};
@@ -186,7 +195,22 @@ bool recordsItsUse(const QString& agent) {
 }
 
 QString agentOfProcess(const QString& name, const QString& commandLine) {
-    QStringList arguments = QProcess::splitCommand(commandLine);
+    return agentOfProcess(name, QProcess::splitCommand(commandLine));
+}
+
+QStringList agentProgramNames() {
+    QStringList names;
+    for (const AgentProcess& agent : kAgents) {
+        names.append(QString::fromLatin1(agent.command));
+    }
+    for (const char* interpreter : kInterpreters) {
+        names.append(QString::fromLatin1(interpreter));
+    }
+    names.removeDuplicates();
+    return names;
+}
+
+QString agentOfProcess(const QString& name, QStringList arguments) {
     for (QString& argument : arguments) {
         argument.replace(u'\\', u'/');
     }
@@ -218,6 +242,7 @@ void AgentScanner::listProcesses() {
     }
     children_ = childrenOf(processes);
     others_ = otherAgents(processes);
+    inWsl_ = wsl_.find(processes);
     listed_.start();
 }
 
@@ -236,6 +261,7 @@ AgentScan AgentScanner::scan() {
     for (RunningAgent& agent : scan.agents) {
         agent.memory = memoryWith(agent.pid, children_);
     }
+    scan.agents.append(inWsl_);
     return scan;
 }
 
@@ -259,12 +285,7 @@ QList<RunningAgent> AgentScanner::otherAgents(const QList<ProcessInfo>& processe
             agents.append({.pid = process.pid, .agent = seen.agent, .lineage = lineageOf(process.pid, parents_)});
         }
     }
-    // npm 裝的代理由 node 啟動真正的程式，兩個都認得出來，只算上面那個 / An agent from npm is node starting the real program. Both are
-    // recognized, and only the upper one counts.
-    const QList<RunningAgent> all = agents;
-    agents.removeIf([&all](const RunningAgent& agent) {
-        return std::any_of(all.cbegin(), all.cend(), [&agent](const RunningAgent& each) { return each.pid != agent.pid && agent.lineage.contains(each.pid); });
-    });
+    keepUpperAgents(agents);
     for (RunningAgent& agent : agents) {
         // 有的啟動器會先換掉自己的資料夾，真正的程式才在對的地方 / Some launchers leave their folder first, and only the real program is in the right one.
         qint64 real = agent.pid;
@@ -278,6 +299,32 @@ QList<RunningAgent> AgentScanner::otherAgents(const QList<ProcessInfo>& processe
     return agents;
 }
 
+void keepUpperAgents(QList<RunningAgent>& agents) {
+    // npm 裝的代理由 node 啟動真正的程式，兩個都認得出來，只算上面那個 / An agent from npm is node starting the real program. Both are
+    // recognized, and only the upper one counts.
+    const QList<RunningAgent> all = agents;
+    agents.removeIf([&all](const RunningAgent& agent) {
+        return std::any_of(all.cbegin(), all.cend(), [&agent](const RunningAgent& each) { return each.pid != agent.pid && agent.lineage.contains(each.pid); });
+    });
+}
+
+std::optional<RunningAgent> registeredClaude(const QJsonObject& session, qint64 pid, const QDateTime& started) {
+    const qint64 registered = session.value("startedAt").toInteger();
+    // 直接關掉的會留下檔案，編號之後可能給了別的程式 / A killed one leaves its file, and its number may belong to another program by now.
+    if (pid <= 0 || session.value("pid").toInteger() != pid || session.value("sessionId").toString().isEmpty() || !started.isValid()
+        || started.toMSecsSinceEpoch() > registered + kStartSlackMs) {
+        return std::nullopt;
+    }
+    return RunningAgent{.pid = pid,
+                        .agent = QLatin1StringView(kClaudeCode),
+                        .folder = QDir::cleanPath(session.value("cwd").toString()),
+                        .conversation = session.value("sessionId").toString(),
+                        .title = session.value("name").toString().simplified(),
+                        .phase = claudePhase(session.value("status").toString()),
+                        .message = session.value("waitingFor").toString().simplified(),
+                        .since = QDateTime::fromMSecsSinceEpoch(session.value("statusUpdatedAt").toInteger(registered), QTimeZone::UTC)};
+}
+
 QList<RunningAgent> AgentScanner::claudeSessions() {
     QList<RunningAgent> agents;
     const QDir folder(sessionFolder(folders_));
@@ -285,20 +332,17 @@ QList<RunningAgent> AgentScanner::claudeSessions() {
     for (const QString& name : files) {
         const QJsonObject json = readJson(folder.filePath(name));
         const qint64 pid = json.value("pid").toInteger();
-        const qint64 registered = json.value("startedAt").toInteger();
         const QDateTime started = pid > 0 ? processOrigin(pid).started : QDateTime();
-        // 直接關掉的會留下檔案，編號之後可能給了別的程式 / A killed one leaves its file, and its number may belong to another program by now.
-        if (json.value("sessionId").toString().isEmpty() || !started.isValid() || started.toMSecsSinceEpoch() > registered + kStartSlackMs) {
+        std::optional<RunningAgent> agent = registeredClaude(json, pid, started);
+        if (!agent) {
             continue;
         }
         // 編號很快就會重用，所以也看它是不是列出之後才啟動的 / Numbers are used again quickly, so whether it started after the listing counts as well.
         if (!parents_.contains(pid) || started > listedAt_) {
             listProcesses();
         }
-        const qint64 changed = json.value("statusUpdatedAt").toInteger(registered);
-        agents.append({pid, QLatin1StringView(kClaudeCode), QDir::cleanPath(json.value("cwd").toString()), json.value("sessionId").toString(),
-                       json.value("name").toString().simplified(), claudePhase(json.value("status").toString()), json.value("waitingFor").toString().simplified(),
-                       QDateTime::fromMSecsSinceEpoch(changed, QTimeZone::UTC), lineageOf(pid, parents_)});
+        agent->lineage = lineageOf(pid, parents_);
+        agents.append(*agent);
         if (agents.constLast().phase.value_or(Phase::Working) != Phase::Working) {
             readAnswer(agents.last(), claudeLog(agents.constLast()));
         }
@@ -443,7 +487,7 @@ QList<ListedAgent> listAgents(const QList<AgentSession>& known, const AgentScan&
     }
     for (const RunningAgent& agent : std::as_const(left)) {
         ListedAgent row = rowFor(agent);
-        for (const qint64 process : agent.lineage) {
+        for (const qint64 process : agent.distribution.isEmpty() ? agent.lineage : QList<qint64>()) {
             if (terminals.contains(process)) {
                 row.session.terminal = terminals.value(process);
                 break;

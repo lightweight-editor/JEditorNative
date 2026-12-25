@@ -280,6 +280,10 @@ void AgentPanel::showRow(int row, const ListedAgent& agent) {
     const QString folder = QFileInfo(session.folder).fileName();
     QStringList parts{tr("%1, %2").arg(folder.isEmpty() ? tr("unknown") : folder, timeAgo(session.since))};
     QStringList tip{QDir::toNativeSeparators(session.folder)};
+    if (!agent.distribution.isEmpty()) {
+        parts.append(tr("WSL: %1").arg(agent.distribution));
+        tip.append(tr("It runs in WSL, so its cost and memory are not shown."));
+    }
     if (!used.isEmpty()) {
         parts.append(costText(used));
     }
@@ -300,7 +304,7 @@ void AgentPanel::showRow(int row, const ListedAgent& agent) {
     if (!used.isEmpty()) {
         tip.append(tr("This conversation so far: %1 tokens, about %2").arg(shortCount(used.tokens()), costText(used)));
         tip.append(usageDetails(used));
-    } else if (!recordsItsUse(session.agent)) {
+    } else if (agent.distribution.isEmpty() && !recordsItsUse(session.agent)) {
         tip.append(tr("%1 keeps no record on this computer of what it uses.").arg(session.agent));
     }
     QListWidgetItem* item = list_->item(row);

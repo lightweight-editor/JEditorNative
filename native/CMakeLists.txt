@@ -118,6 +118,7 @@ add_library(jeditor_core STATIC
     core/GitWorker.cpp
     core/GitWorktrees.cpp
     core/WorktreeCleanup.cpp
+    core/WslAgents.cpp
     core/WorktreeFiles.cpp
     core/GitHistory.cpp
     core/GitGraph.cpp

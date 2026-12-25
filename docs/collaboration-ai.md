@@ -190,7 +190,10 @@ What an agent shows depends on what it records on this computer. The last group 
 
 - **Waiting for you** is certain for Claude Code, Antigravity CLI and agents with [status hooks](#see-what-each-agent-is-doing). Others can show
   as working while they wait, unless they ring the bell or send a notification in one of the editor's terminals.
-- A new agent appears within 15 seconds. Agents in a container, in WSL or on another computer are not found.
+- A new agent appears within 15 seconds. Agents in a container or on another computer are not found.
+- Agents in **WSL** appear within a minute, marked with their distribution. The editor only asks distributions that are running already and never
+  wakes one. Of these agents, only Claude Code shows its state, up to 30 seconds late. None shows its cost or memory, and none can be let to rest or
+  continued from here. An agent that you start in WSL from one of this window's terminals can be controlled like any other.
 
 | To | Do this |
 | --- | --- |

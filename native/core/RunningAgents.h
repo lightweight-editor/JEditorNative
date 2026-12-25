@@ -4,6 +4,7 @@
 #include "core/AgentSessions.h"
 #include "core/AgentUsage.h"
 #include "core/ProcessList.h"
+#include "core/WslAgents.h"
 
 #include <QDateTime>
 #include <QElapsedTimer>
@@ -36,6 +37,12 @@ struct RunningAgent {
     QString answer = {};
     /// 它和它啟動的程式一共用掉的位元組；不知道是 0 / The bytes that it and the programs it started use together; 0 when unknown.
     qint64 memory = 0;
+    /// 在哪個 WSL 發行版裡；在 Windows 上執行的是空的。有的話，pid 與 lineage 是那裡面的編號
+    /// The WSL distribution that it runs in, or empty on Windows itself. When set, pid and lineage are numbers of that distribution.
+    QString distribution = {};
+    /// WSL 裡的看不出上層的 Windows 程序，所以靠環境變數認出它的終端機 / From inside WSL the Windows processes above cannot be seen, so an environment
+    /// variable tells its terminal.
+    QString terminal = {};
 };
 
 /// 這個代理有沒有把用量記在這台電腦上 / Whether this agent records on this computer what it used.
@@ -44,6 +51,14 @@ bool recordsItsUse(const QString& agent);
 /// 從程式名稱與命令列認出代理；桌面程式與只在背景服務別的程式的不算
 /// Recognizes an agent by its program and command line. Desktop programs, and those that only serve another program, do not count.
 QString agentOfProcess(const QString& name, const QString& commandLine);
+QString agentOfProcess(const QString& name, QStringList arguments);
+/// 可能是代理的程式名稱，連同執行它們的直譯器 / The names of programs that may be agents, and of the interpreters that run them.
+QStringList agentProgramNames();
+/// Claude Code 登記的工作階段；程序在登記之後才啟動，就是別的程式用了同一個編號
+/// The session that Claude Code registered. A process that started after that is another program with the same number.
+std::optional<RunningAgent> registeredClaude(const QJsonObject& session, qint64 pid, const QDateTime& started);
+/// 代理啟動的代理不算，只留上面那個 / An agent that an agent started does not count, only the upper one stays.
+void keepUpperAgents(QList<RunningAgent>& agents);
 
 struct AgentScan {
     QList<RunningAgent> agents;
@@ -95,6 +110,8 @@ private:
     UsageSource claudeLog(const RunningAgent& agent);
 
     UsageFolders folders_;
+    WslAgents wsl_;
+    QList<RunningAgent> inWsl_;
     QElapsedTimer listed_;
     QDateTime listedAt_;
     /// 每個程序的上層 / The parent of each process.
@@ -123,6 +140,8 @@ struct ListedAgent {
     QString answer = {};
     qint64 pid = 0;
     qint64 memory = 0;
+    /// 在哪個 WSL 發行版裡 / The WSL distribution that it runs in.
+    QString distribution = {};
 
     bool operator==(const ListedAgent&) const = default;
 };

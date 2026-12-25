@@ -337,7 +337,10 @@ not before the process started (`AgentScanner::matchLogsOf`); the end of that re
 working, so a terminal's sign that an agent waits is kept.
 `listAgents` joins the result with the reported states, one row for each agent: hooks win, then what was found, then what the terminal showed.
 An agent is in one of this window's terminals when that terminal's process is itself or one above it, so it can be controlled without any
-setup. `UsageRow::conversation` links a row to its cost; sub-agents count for the conversation that started them. The window opens with the first
+setup. Agents in WSL come from `core/WslAgents`: one `sh` script per distribution that runs already (`wsl.exe --list --running`), and no
+`wsl.exe` at all unless the process list shows that WSL runs. It is asked every 30 s while it holds agents and otherwise every 60 s, which lets
+an idle distribution go to rest. Their process numbers belong to Linux, so `ListedAgent::pid` stays 0; `WSLENV` carries the terminal's name in.
+`UsageRow::conversation` links a row to its cost; sub-agents count for the conversation that started them. The window opens with the first
 project unless `window/agentsOpen` says that it was closed.
 
 Every tool has a `McpAccess` level (read, run, change). The user chooses the level per project (`project-<hash>/mcpAccess`, read

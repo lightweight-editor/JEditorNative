@@ -105,6 +105,13 @@ void TerminalWidget::start(const std::optional<QStringList>& command, const QStr
     }
     pending_ = PendingLaunch{command, environment, {}};
     pending_->environment.insert(QLatin1StringView(kAgentTerminalVariable), name_);
+#ifdef Q_OS_WIN
+    // 在這個終端機裡進入 WSL 時也帶過去，裡面的代理才認得出是哪個終端機的 / Goes along into WSL as well, so that an agent in there is known to belong to
+    // this terminal.
+    const QString shared = QLatin1StringView(kAgentTerminalVariable) + QStringLiteral("/u");
+    const QString others = pending_->environment.value(QStringLiteral("WSLENV"));
+    pending_->environment.insert(QStringLiteral("WSLENV"), others.isEmpty() ? shared : others + u':' + shared);
+#endif
     workingDirectory_ = workingDirectory;
     program_ = command ? command->value(0) : QString();
     fallbackTitle_ = command ? QFileInfo(command->value(0)).completeBaseName() : tr("Local");

@@ -73,6 +73,23 @@ private slots:
         QVERIFY(!terminal.isRunning());
     }
 
+#ifdef Q_OS_WIN
+    /// 從終端機進入 WSL 時，名稱要一起帶進去，原本要帶的也要留著 / Entering WSL from a terminal takes its name along and keeps what was to be taken before.
+    void theNameOfATerminalGoesAlongIntoWsl() {
+        QTemporaryDir project;
+        je::TerminalWidget terminal;
+        QSignalSpy done(&terminal, &je::TerminalWidget::finished);
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert("WSLENV", "OTHER/p");
+        terminal.start(QStringList{"cmd.exe", "/c", "echo %WSLENV%>shared.txt"}, project.path(), environment);
+        terminal.show();
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, kTimeoutMs);
+        QFile shared(project.filePath("shared.txt"));
+        QVERIFY(shared.open(QIODevice::ReadOnly));
+        QCOMPARE(shared.readAll().trimmed(), QByteArray("OTHER/p:JEDITOR_TERMINAL/u"));
+    }
+#endif
+
     void terminalFailureLeavesTheCommandTabReadable() {
         QTemporaryDir project;
         je::TerminalPanel panel;
