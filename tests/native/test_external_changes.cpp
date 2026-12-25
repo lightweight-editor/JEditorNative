@@ -95,7 +95,7 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(write(dir.filePath("deep/inside/a.py"), "a = 1\n"));
         je::ProjectWatcher watcher;
-        watcher.setRoot(dir.path());
+        watcher.setLayout(je::ProjectLayout(dir.path()));
         if (!watcher.isWatching()) {
             QSKIP("this platform has no folder watching; the check on activation is used");
         }
@@ -105,11 +105,76 @@ private slots:
         QVERIFY(write(dir.filePath("deep/other/b.py"), "b = 1\n"));
         QTRY_COMPARE(activity.size(), 2);
         // 停止後不再通知，資料夾也刪得掉 / Silent once stopped, and the folder can be removed.
-        watcher.setRoot({});
+        watcher.setLayout({});
         QVERIFY(write(dir.filePath("deep/inside/a.py"), "a = 3\n"));
         QTest::qWait(2 * je::ProjectWatcher::kQuietMs);
         QCOMPARE(activity.size(), 2);
         QVERIFY(dir.remove());
+    }
+
+    void theWatcherSaysWhichPathsMoved() {
+        QTemporaryDir dir;
+        const QString root = QFileInfo(dir.path()).canonicalFilePath();
+        QVERIFY(write(root + "/src/a.py", "a = 1\n") && write(root + "/data/raw/x.bin", "x") && write(root + "/.git/index", "x"));
+        je::ProjectWatcher watcher;
+        QVERIFY(watcher.take().isIncomplete);
+        watcher.setLayout(je::ProjectLayout(root, {"data"}));
+        if (!watcher.isWatching()) {
+            QSKIP("this platform has no folder watching; the check on activation is used");
+        }
+        QSignalSpy activity(&watcher, &je::ProjectWatcher::activity);
+        // 排除的與略過的資料夾再忙也不吵醒編輯器 / However busy they are, excluded and skipped folders never wake the editor.
+        for (int i = 0; i < 20; ++i) {
+            QVERIFY(write(root + QStringLiteral("/data/raw/%1.bin").arg(i), "y") && write(root + "/.git/index", QByteArray(i + 1, 'y')) && write(root + "/build/out.txt", QByteArray(i + 1, 'z')));
+            QTest::qWait(20);
+        }
+        QTest::qWait(2 * je::ProjectWatcher::kQuietMs);
+        // build 是剛出現的，建立它的那一次不算太多 / build has just appeared, and being told of that once is fine.
+        QVERIFY(activity.size() <= 1);
+        watcher.take();
+        activity.clear();
+        QVERIFY(write(root + "/src/a.py", "a = 22\n") && QDir(root).rename("src", "lib"));
+        const auto told = [&watcher, paths = QStringList()](const QString& path) mutable {
+            paths += watcher.take().paths;
+            return paths.contains(path);
+        };
+        // 不必等通知，問了就有 / Asking is enough, without waiting to be told.
+        auto moved = told;
+        QTRY_VERIFY(moved(root + "/lib/"));
+        QVERIFY(moved(root + "/src"));
+        QVERIFY(!watcher.take().isIncomplete);
+        QTest::qWait(2 * je::ProjectWatcher::kQuietMs);
+        QCOMPARE(activity.size(), 0);
+    }
+
+    // 真的監看加上真的索引，亂改一陣之後要和全部重掃相同 / A real watcher with a real index: after a storm of changes it has to match a full scan.
+    void watchedChangesEndUpInTheIndex() {
+        QTemporaryDir dir;
+        const QString root = QFileInfo(dir.path()).canonicalFilePath();
+        for (int i = 0; i < 200; ++i) {
+            QVERIFY(write(root + QStringLiteral("/p%1/m%2.py").arg(i % 10).arg(i), "x = 1\n"));
+        }
+        je::FileIndex index;
+        je::ProjectWatcher watcher;
+        index.setTouchedSource([&watcher] { return watcher.take(); });
+        connect(&index, &je::FileIndex::projectChanged, &watcher, [&] { watcher.setLayout(index.layout()); });
+        connect(&watcher, &je::ProjectWatcher::activity, &index, [&index] { index.detectChanges(); });
+        index.rebuild(root);
+        QTRY_VERIFY(index.isReady());
+        if (!watcher.isWatching()) {
+            QSKIP("this platform has no folder watching; the check on activation is used");
+        }
+        for (int i = 0; i < 100; ++i) {
+            QVERIFY(write(root + QStringLiteral("/new%1/deep/n%2.py").arg(i % 5).arg(i), "y = 1\n") && write(root + QStringLiteral("/p%1/m%2.py").arg(i % 10).arg(i), QByteArray(i + 7, 'z')));
+            if (i % 10 == 9) {
+                QVERIFY(QFile::remove(root + QStringLiteral("/p%1/m%2.py").arg((i + 100) % 10).arg(i + 100)));
+                QTest::qWait(30);
+            }
+        }
+        QVERIFY(QDir(root).rename("p3", "moved") && QDir(root + "/p4").removeRecursively());
+        const QStringList wanted = je::scanProjectFiles(root, 1000);
+        QTRY_COMPARE(index.files(), wanted);
+        QCOMPARE(index.fullComparisons(), 0);
     }
 
     void tenThousandFilesAreComparedQuickly() {
@@ -130,8 +195,19 @@ private slots:
         index.detectChanges(this, [&done] { done = true; });
         const qint64 blocked = timer.elapsed();
         QTRY_VERIFY_WITH_TIMEOUT(done, kServerTimeoutMs);
-        qInfo("10,000 files compared in %lld ms, %lld ms on the calling thread", timer.elapsed(), blocked);
+        const qint64 full = timer.elapsed();
         QVERIFY(blocked < 20);
+        // 只有一個檔案變了，就不必再看其他一萬個 / With one file changed, there is no need to look at the other ten thousand.
+        const QString changed = QFileInfo(dir.path()).absoluteFilePath() + QStringLiteral("/p1/m1.py");
+        QVERIFY(write(changed, "x = 22\n"));
+        index.setTouchedSource([changed] { return je::TouchedPaths{{changed}, false}; });
+        QSignalSpy changes(&index, &je::FileIndex::externalChanges);
+        done = false;
+        timer.restart();
+        index.detectChanges(this, [&done] { done = true; });
+        QTRY_VERIFY(done);
+        QCOMPARE(changes.size(), 1);
+        qInfo("10,000 files compared in %lld ms, %lld ms on the calling thread; one touched file in %lld ms", full, blocked, timer.elapsed());
     }
 
     void theServerLearnsAboutFilesThatAreNotOpen_data() {

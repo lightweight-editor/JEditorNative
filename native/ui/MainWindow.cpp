@@ -149,6 +149,7 @@ MainWindow::MainWindow(QWidget* parent)
     createRecovery();
     createDocks();
     createExternalChanges();
+    createExclusionAdvice();
     createEditorViewFeatures();
     createEditingTools();
     createNavigationActions();

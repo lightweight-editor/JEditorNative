@@ -13,6 +13,7 @@
 #include <QProcessEnvironment>
 #include <QTimer>
 
+#include <algorithm>
 #include <memory>
 
 namespace je {
@@ -70,7 +71,6 @@ QString topLevelLikeProject(const QString& top, const QString& project) {
 
 GitRepository::GitRepository(QObject* parent) : QObject(parent), refreshTimer_(new QTimer(this)) {
     refreshTimer_->setSingleShot(true);
-    refreshTimer_->setInterval(kRefreshDelayMs);
     connect(refreshTimer_, &QTimer::timeout, this, &GitRepository::refreshNow);
 }
 
@@ -132,8 +132,16 @@ QString GitRepository::absolutePath(const QString& relativePath) const {
 
 void GitRepository::scheduleRefresh() {
     if (isValid()) {
-        refreshTimer_->start();
+        refreshTimer_->start(kRefreshDelayMs);
     }
+}
+
+void GitRepository::scheduleQuietRefresh() {
+    if (!isValid() || refreshTimer_->isActive()) {
+        return;
+    }
+    const qint64 rest = sinceStatus_.isValid() ? std::min<qint64>(statusMs_ * kRestFactor, kLongestRestMs) - sinceStatus_.elapsed() : 0;
+    refreshTimer_->start(static_cast<int>(std::max<qint64>(rest, kRefreshDelayMs)));
 }
 
 void GitRepository::run(const QStringList& arguments, Lane lane, QObject* context, Handler handler,
@@ -270,8 +278,19 @@ void GitRepository::refreshNow() {
         return;
     }
     auto snapshot = std::make_shared<GitSnapshot>();
-    runTask(Lane::Read, this, [snapshot](const GitContext& ctx) { *snapshot = readGitSnapshot(ctx); },
-            [this, snapshot] { applyStatus(*snapshot); });
+    auto cost = std::make_shared<qint64>(0);
+    runTask(Lane::Read, this,
+            [snapshot, cost](const GitContext& ctx) {
+                QElapsedTimer timer;
+                timer.start();
+                *snapshot = readGitSnapshot(ctx);
+                *cost = timer.elapsed();
+            },
+            [this, snapshot, cost] {
+                statusMs_ = *cost;
+                sinceStatus_.start();
+                applyStatus(*snapshot);
+            });
 }
 
 void GitRepository::applyStatus(const GitSnapshot& snapshot) {

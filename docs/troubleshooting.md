@@ -38,6 +38,17 @@ nav_order: 17
 Very large files, and files with extremely long lines, open read-only in pages. Close other large files and open it again;
 if there is room, it becomes editable. Files over 50 MiB do not open.
 
+## The project is very large
+
+Exclude the folders that hold downloads, converted files or other data. Excluded folders stay in the project tree, but searching,
+Go to File and the check for changed files leave them out.
+
+- Right-click a folder in the project tree and choose **Mark Directory as › Excluded**. **Unmark Directory** takes it back. The whole
+  list is in **Settings › Project Structure**.
+- Folders that you excluded in PyCharm are excluded here from the start, until you mark a folder yourself.
+- When Git ignores a folder with 5,000 files or more, the editor asks whether to exclude it.
+- Version control folders, virtual environments, caches, `node_modules`, `build` and `dist` are always left out.
+
 ## macOS does not open the app
 
 The app is not notarised. Open **System Settings › Privacy & Security** and choose **Open Anyway**.

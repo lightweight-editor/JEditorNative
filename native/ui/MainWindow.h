@@ -50,6 +50,7 @@ class ProjectInstance;
 class AgentMonitor;
 class AgentPanel;
 struct AgentSession;
+struct CrowdedFolder;
 struct AgentRequest;
 class RecoveryController;
 class UpdateChecker;
@@ -160,6 +161,10 @@ private:
     // 終端機或 AI 代理改檔後的反應（MainWindowExternalChanges.cpp）
     // Following files that a terminal or an AI agent changes (MainWindowExternalChanges.cpp).
     void createExternalChanges();
+    // 建議排除 Git 忽略的大資料夾（MainWindowExclusions.cpp）/ Advice to exclude large folders that Git ignores (MainWindowExclusions.cpp).
+    void createExclusionAdvice();
+    void adviseExclusions();
+    void offerExclusions(const QList<CrowdedFolder>& folders);
     // 審查視窗（MainWindowReview.cpp）/ The review window (MainWindowReview.cpp).
     void addReviewActions(QMenu* git);
     ReviewPanel* reviewPanel();
@@ -393,6 +398,8 @@ private:
     QTabWidget* bottomTabs_ = nullptr;
     LspManager* lsp_ = nullptr;
     FileIndex* fileIndex_ = nullptr;
+    /// 問過要不要排除大資料夾的專案 / The project whose large folders have been asked about.
+    QString advisedProject_;
     CheckpointQueue* checkpoints_ = nullptr;
     ReviewCommentStore* comments_ = nullptr;
     ReviewPanel* review_ = nullptr;

@@ -69,7 +69,7 @@ finishes. **View › Tool Windows › Notifications** keeps them all.
 | **Editor** | What the editor shows, spelling, hints |
 | **Code Style and Templates** | Indentation, soft wraps, what happens on save, the template for new Python files |
 | **Version Control** | The Git program, how to update, the commit message margin |
-| **Project Structure** | Extra folders; source, test and excluded folders |
+| **Project Structure** | Extra folders; source, test and [excluded folders](troubleshooting.md#the-project-is-very-large) |
 | **Python Interpreter** | The interpreter and its packages |
 | **Remote Interpreters** | SSH hosts and containers |
 | **Languages** | The language server and formatter for each language |

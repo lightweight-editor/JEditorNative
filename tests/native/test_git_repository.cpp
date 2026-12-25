@@ -1,6 +1,7 @@
 #include "core/GitRepository.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QProcess>
 #include <QSignalSpy>
@@ -35,6 +36,33 @@ private slots:
         if (QStandardPaths::findExecutable(QStringLiteral("git")).isEmpty()) {
             QSKIP("git is not on PATH");
         }
+    }
+
+    // 別的程式一直改檔時，狀態不能一次接一次地讀；使用者自己做的事仍然馬上看得到
+    // While other programs keep changing files the status is not read time after time, and what the user does still shows at once.
+    void changesMadeElsewhereLeaveGitTimeToRest() {
+        QTemporaryDir dir;
+        QVERIFY(runGit(dir.path(), {"init", "-q", "-b", "main"}));
+        je::GitRepository repository;
+        QSignalSpy read(&repository, &je::GitRepository::statusChanged);
+        repository.setProjectRoot(dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(repository.hasStatus(), kGitTimeoutMs);
+        QTest::qWait(2 * je::GitRepository::kRefreshDelayMs);
+        read.clear();
+        constexpr int kSpanMs = 3000;
+        QElapsedTimer timer;
+        timer.start();
+        while (!timer.hasExpired(kSpanMs)) {
+            repository.scheduleQuietRefresh();
+            QTest::qWait(10);
+        }
+        // 會讀，但每次之間至少隔著延遲 / It is read, with at least the delay in between.
+        QVERIFY(!read.isEmpty());
+        QVERIFY2(read.size() <= kSpanMs / je::GitRepository::kRefreshDelayMs, qPrintable(QString::number(read.size())));
+        read.clear();
+        repository.scheduleQuietRefresh();
+        repository.scheduleRefresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!read.isEmpty(), kGitTimeoutMs);
     }
 
     // 只在測試自己建立的暫存倉庫裡動作 / Only ever touches a temporary repository the test creates.

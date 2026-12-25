@@ -91,12 +91,16 @@ repository). Builds without the number never look by themselves.
 an older text revision. The map moves with every `DocumentMirror::changed`, before Qt colours the edited lines, so names keep
 their colour until the next answer. Only lines whose tokens differ are coloured again, in batches.
 
-**Changes made elsewhere.** `ProjectWatcher` says only that something moved in the project folder: one change notification
-handle for the whole tree on Windows, inotify on Linux, nothing on macOS. After half a second of quiet, or three seconds of
-activity, and whenever the window becomes active, `FileIndex::detectChanges` scans again on a worker and compares eight bytes
-per file (time and size). The list stays usable meanwhile. A difference updates it and emits `externalChanges`; `LspManager`
-passes that on as `workspace/didChangeWatchedFiles` to the servers that registered for it, without which they keep using the old
-content of files that are not open. A caller that needs fresh answers passes `detectChanges` a callback.
+**Changes made elsewhere.** `ProjectWatcher` collects which paths moved in the project's folders: `ReadDirectoryChangesW` for each
+root on Windows, inotify on Linux, nothing on macOS. Excluded and skipped folders never count (`folderRole`), however busy they are.
+After half a second of quiet, or three seconds of activity, `FileIndex::detectChanges` takes those paths and `updateProjectFiles`
+looks only at them on a worker, with the same result as a full scan. Everything is compared (time and size, eight bytes per file)
+only when paths were missed, when nothing watches, or ten minutes after the last time when the window becomes active. Such a scan
+that nobody waits for is followed by a rest of 20 times its cost, so a project of any size uses at most 5% of one core; `git status`
+after changes made elsewhere rests the same way (`GitRepository::scheduleQuietRefresh`). The list stays usable meanwhile. A
+difference updates it and emits `externalChanges`; `LspManager` passes that on as `workspace/didChangeWatchedFiles` to the servers
+that registered for it, without which they keep using the old content of files that are not open. A caller that needs fresh answers
+passes `detectChanges` a callback and is never made to wait for a rest.
 
 **Whole-project problems.** Check Whole Project in the Problems window (`problems/wholeProject`, off by default) sets the Python
 server's `diagnosticMode` to `workspace`. basedpyright then publishes every file. For a server with `workspaceDiagnostics`,
@@ -780,7 +784,9 @@ per file. Cancellation prevents subsequent copies and preserves completed ones. 
 ambiguous comparisons cannot drive a text-hunk rollback.
 
 **Project layout and changes.** `ProjectLayout` is a value snapshot used by `FileIndex`, the structure settings,
-the project tree and Python run/debug. Exclusions win over nested marks. Each file is indexed once. LSP clients
+the project tree and Python run/debug. Exclusions win over nested marks. Each file is indexed once. Until the user marks a folder
+here, `ProjectLayout::load` takes the exclusions from PyCharm's `.iml` file. `MainWindowExclusions` offers to exclude folders that
+hold 5,000 files or more and that Git ignores (`core/CrowdedFolders`). LSP clients
 notify supporting servers of workspace-folder changes or restart and replay their document snapshots.
 `ProjectFileChange` validates paths and links on a serial worker. Its result belongs to one project generation.
 The Commit panel stores `ChangeLists` independently from Git. `GitCommit` builds a private index, checks

@@ -6,6 +6,7 @@
 #include "ui/CodeEditor.h"
 #include "ui/LspManager.h"
 #include "ui/MainWindow.h"
+#include "ui/NotificationCenter.h"
 #include "ui/ProjectStructurePage.h"
 #include "ui/ProjectView.h"
 #include "ui/QuickOpenDialog.h"
@@ -160,6 +161,44 @@ private slots:
         QVERIFY(index);
         QTRY_VERIFY(index->isReady());
         QCOMPARE(index->files(), (QStringList{"../library/tool.txt", "main.txt"}));
+    }
+
+    // Git 忽略的大資料夾會問要不要排除，答應之後就不再索引 / A large folder that Git ignores: it asks whether to exclude it, and once told to it is no longer indexed.
+    void aLargeIgnoredFolderIsOfferedForExclusion() {
+        constexpr int kMany = 5000;
+        const QDir dir(files_.filePath("large"));
+        QVERIFY(dir.mkpath("assets/raw") && dir.mkpath("src"));
+        for (int i = 0; i < kMany; ++i) {
+            QFile file(dir.filePath(QStringLiteral("assets/raw/%1.bin").arg(i)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        QFile code(dir.filePath("src/app.py"));
+        QFile ignore(dir.filePath(".gitignore"));
+        QVERIFY(code.open(QIODevice::WriteOnly) && ignore.open(QIODevice::WriteOnly) && ignore.write("/assets/\n") > 0);
+        ignore.close();
+        QProcess git;
+        git.setWorkingDirectory(dir.path());
+        git.start("git", {"init", "-q"});
+        if (!git.waitForFinished() || git.exitCode() != 0) {
+            QSKIP("git is not available");
+        }
+        const auto advice = [](const je::MainWindow& window) {
+            QList<je::NotificationEntry> found = window.findChild<je::NotificationCenter*>()->log().entries();
+            found.removeIf([](const je::NotificationEntry& entry) { return entry.group != u"Project Folders"; });
+            return found;
+        };
+        je::MainWindow window;
+        window.openProject(dir.path());
+        auto* index = window.findChild<je::FileIndex*>();
+        QTRY_VERIFY(index->isReady());
+        QCOMPARE(index->files().size(), kMany + 2);
+        QTRY_COMPARE_WITH_TIMEOUT(advice(window).size(), 1, 20000);
+        const auto entry = advice(window).first();
+        QVERIFY(entry.content.contains("assets (") && !entry.content.contains("assets/raw"));
+        QCOMPARE(entry.actions.size(), 2);
+        window.findChild<je::NotificationCenter*>()->runAction(entry.id, 0);
+        QTRY_VERIFY(index->isReady() && index->files().size() == 2);
+        QCOMPARE(je::ProjectLayout::load(dir.path()).excluded(), QStringList{"assets"});
     }
 
     void shortcutShowsProjectStructureAndCancelKeepsThePreviousSettings() {

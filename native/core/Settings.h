@@ -31,6 +31,8 @@ inline constexpr char kProjectOpenFiles[] = "openFiles";
 inline constexpr char kProjectCurrentFile[] = "currentFile";
 inline constexpr char kProjectExcluded[] = "excluded";
 inline constexpr char kProjectFolders[] = "folders";
+/// 不要再建議排除裝了很多檔案的資料夾 / Do not suggest excluding crowded folders any more.
+inline constexpr char kKeepsCrowded[] = "keepsCrowdedFolders";
 inline constexpr char kProjectInterpreter[] = "interpreter";
 inline constexpr char kRemoteHosts[] = "remoteHosts";
 // 和主要語言伺服器並行的檢查伺服器指令；空白用預設，"none" 停用（目前只有 Python 的 ruff server）
