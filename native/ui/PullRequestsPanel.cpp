@@ -60,20 +60,6 @@ constexpr char kScopeKey[] = "pullRequests/scope";
 enum Tab { kDescriptionTab, kCommentsTab, kThreadsTab, kChecksTab, kFilesTab };
 enum Column { kTitleColumn, kAuthorColumn, kBranchColumn, kStateColumn, kReviewColumn, kUpdatedColumn };
 
-// 送給 gh 與 glab 的環境：不詢問、不檢查更新、不上色，git 缺帳密時直接失敗
-// The environment for gh and glab: no prompts, no update check, no colour, and git fails instead of asking for credentials.
-QProcessEnvironment clientEnvironment(QProcessEnvironment environment) {
-    environment.insert(QStringLiteral("GH_PROMPT_DISABLED"), QStringLiteral("1"));
-    environment.insert(QStringLiteral("GH_NO_UPDATE_NOTIFIER"), QStringLiteral("1"));
-    environment.insert(QStringLiteral("GH_SPINNER_DISABLED"), QStringLiteral("1"));
-    environment.insert(QStringLiteral("NO_PROMPT"), QStringLiteral("true"));
-    environment.insert(QStringLiteral("GLAB_NO_PROMPT"), QStringLiteral("true"));
-    environment.insert(QStringLiteral("GLAB_CHECK_UPDATE"), QStringLiteral("false"));
-    environment.insert(QStringLiteral("NO_COLOR"), QStringLiteral("1"));
-    environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
-    return environment;
-}
-
 QString shortError(const QString& text) {
     return text.trimmed().section(u'\n', 0, 0).trimmed().left(kMaxErrorChars);
 }
@@ -346,7 +332,7 @@ void PullRequestsPanel::run(Slot slot, const QStringList& arguments, qsizetype l
     process->setProgram(program_.first());
     process->setArguments(program_.mid(1) + arguments);
     process->setWorkingDirectory(root_);
-    process->setProcessEnvironment(clientEnvironment(QProcessEnvironment::systemEnvironment()));
+    process->setProcessEnvironment(forgeEnvironment(QProcessEnvironment::systemEnvironment()));
     const auto captured = capture(process, this, limit, timeoutMs, slot == Slot::Log);
     const auto finish = [this, process, index, captured, done = std::move(done)](bool ok, const QString& reason) {
         process->disconnect(this);
@@ -798,7 +784,7 @@ void PullRequestsPanel::startCheckout(int number) {
     repository_->runTask(GitRepository::Lane::Write, this, [program = program_.first(), arguments, result](const GitContext& context) {
         GitContext client = context;
         client.executable = program;
-        client.environment = clientEnvironment(context.environment);
+        client.environment = forgeEnvironment(context.environment);
         *result = runGitWorker(client, arguments);
     }, [this, number, result] {
         const QString text = (QString::fromUtf8(result->data) + result->error).trimmed();

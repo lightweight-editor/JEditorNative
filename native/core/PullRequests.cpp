@@ -57,6 +57,9 @@ std::optional<QJsonDocument> readJson(const QByteArray& output) {
     return document;
 }
 
+/// 同一個分支很少有這麼多 / One branch rarely has this many.
+constexpr int kBranchRequests = 10;
+
 QString httpsLink(const QJsonObject& object, const char* key) {
     const QString link = object.value(QLatin1String(key)).toString();
     return link.startsWith(QLatin1String("https://")) ? link : QString();
@@ -254,6 +257,46 @@ bool pullRequestMatches(const PullRequest& request, const QString& filter) {
     });
 }
 
+QProcessEnvironment forgeEnvironment(QProcessEnvironment environment) {
+    environment.insert(QStringLiteral("GH_PROMPT_DISABLED"), QStringLiteral("1"));
+    environment.insert(QStringLiteral("GH_NO_UPDATE_NOTIFIER"), QStringLiteral("1"));
+    environment.insert(QStringLiteral("GH_SPINNER_DISABLED"), QStringLiteral("1"));
+    environment.insert(QStringLiteral("NO_PROMPT"), QStringLiteral("true"));
+    environment.insert(QStringLiteral("GLAB_NO_PROMPT"), QStringLiteral("true"));
+    environment.insert(QStringLiteral("GLAB_CHECK_UPDATE"), QStringLiteral("false"));
+    environment.insert(QStringLiteral("NO_COLOR"), QStringLiteral("1"));
+    environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
+    return environment;
+}
+
+QStringList branchPullRequestsArguments(const QString& branch) {
+    if (!validBranchName(branch)) {
+        return {};
+    }
+    return {QStringLiteral("pr"), QStringLiteral("list"), QStringLiteral("--head"), branch, QStringLiteral("--state"), QStringLiteral("all"), QStringLiteral("--limit"),
+            QString::number(kBranchRequests), QStringLiteral("--json"), QStringLiteral("number,state,headRefOid,url,isCrossRepository,statusCheckRollup")};
+}
+
+QList<BranchRequest> parseBranchPullRequests(const QByteArray& output) {
+    const auto document = readJson(output);
+    QList<BranchRequest> requests;
+    for (const auto& value : document ? document->array() : QJsonArray()) {
+        const QJsonObject object = value.toObject();
+        BranchRequest request{object.value(QLatin1String("number")).toInt(), object.value(QLatin1String("state")).toString().left(kMaxNameChars),
+                              object.value(QLatin1String("headRefOid")).toString().left(kMaxNameChars), httpsLink(object, "url"),
+                              object.value(QLatin1String("isCrossRepository")).toBool(), {}};
+        QList<PullRequestCheck> checks;
+        for (const auto& check : object.value(QLatin1String("statusCheckRollup")).toArray()) {
+            checks.append(readCheck(check.toObject()));
+        }
+        request.checks = countChecks(checks);
+        if (request.number > 0 && isCommitId(request.commit)) {
+            requests.append(request);
+        }
+    }
+    return requests;
+}
+
 QStringList pullRequestViewArguments(int number) {
     return {QStringLiteral("pr"), QStringLiteral("view"), QString::number(number), QStringLiteral("--json"),
             QStringLiteral("number,title,body,author,headRefName,baseRefName,isDraft,state,url,updatedAt,reviewDecision,"
@@ -395,6 +438,11 @@ QStringList pullRequestCreateArguments(const PullRequestDraft& draft) {
         arguments.append(QStringLiteral("--draft"));
     }
     return arguments;
+}
+
+bool isCommitId(const QString& text) {
+    constexpr qsizetype kShortest = 40;
+    return text.size() >= kShortest && std::all_of(text.cbegin(), text.cend(), [](QChar c) { return (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'f'); });
 }
 
 bool validBranchName(const QString& name) {

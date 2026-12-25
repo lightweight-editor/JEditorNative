@@ -465,7 +465,10 @@ status`; `GitWorktreeDialogs` runs them on the repository's lanes. The worktree 
 `core/WorktreeOverview` reads one worktree after another on a worker of its own, through the same `readReview` as the review window,
 at least ten seconds apart and for no more than a twentieth of the time. `MainWindow::recordTests` writes the last complete test run
 to `tests.json` in the project's checkpoint folder, which is how other windows and processes see it. An agent's `report_progress` note is
-kept the same way in `progress.json`. Reviewing another worktree
+kept the same way in `progress.json`. `core/WorktreeCleanup` asks the user's own `gh` or `glab` for each branch's request, at most every two
+minutes, and judges whether a worktree is finished. `removeWorktree` is the only way to remove one: Git on Windows follows folder links
+(junctions) and would delete the files outside, so the links are taken out first. A branch is deleted only while it is still at the commit
+that was judged. Reviewing another worktree
 uses the window that has it open, in this process or, through `ProjectInstance::handOver`, in another one. The status is read with `--ignore-submodules=dirty`, so a
 submodule is a change only when its commit moved; rolling it back also runs `git submodule update` without `--force`. Submodules
 are never updated automatically after a pull. In a linked worktree `.git` is a file, so only `GitRepository::gitDir()` may be

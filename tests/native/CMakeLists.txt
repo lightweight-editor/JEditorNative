@@ -305,6 +305,11 @@ set_tests_properties(test_docker PROPERTIES
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_git_worktrees jeditor_ui)
 set_tests_properties(test_git_worktrees PROPERTIES TIMEOUT 300)
+jeditor_add_test(test_worktree_cleanup jeditor_ui)
+set_tests_properties(test_worktree_cleanup PROPERTIES
+    TIMEOUT 300
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_worktree_cleanup"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_pull_request_feedback jeditor_core)
 jeditor_add_test(test_pull_requests jeditor_ui)
 set_tests_properties(test_pull_requests PROPERTIES

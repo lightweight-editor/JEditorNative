@@ -35,6 +35,13 @@ struct MergeRequestDetails {
     PullRequestDetails details;
     PipelineRef pipeline;
 };
+/// 分支名稱不合法時是空的 / Empty for a name that is no branch name.
+QStringList branchMergeRequestsArguments(const QString& branch);
+/// 不含檢查結果，GitLab 要另外問 / Without the checks, which GitLab wants to be asked for separately.
+QList<BranchRequest> parseBranchMergeRequests(const QByteArray& output);
+QStringList mergeRequestPipelinesArguments(int number);
+/// 只看最近的管線，算成一項檢查 / Only the latest pipeline, counted as one check.
+CheckCounts parsePipelineState(const QByteArray& output);
 QStringList mergeRequestViewArguments(int number);
 /// 增減行數不在回應裡，設為 -1 / The added and removed line counts are not in the answer and are set to -1.
 std::optional<MergeRequestDetails> parseMergeRequestDetails(const QByteArray& output);

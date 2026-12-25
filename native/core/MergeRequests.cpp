@@ -148,6 +148,38 @@ std::optional<QList<PullRequest>> parseMergeRequests(const QByteArray& output) {
     return requests;
 }
 
+QStringList branchMergeRequestsArguments(const QString& branch) {
+    constexpr int kBranchRequests = 10;
+    // 一次填完：編碼後的名稱裡有 %2F，分次填會被當成下一個空格 / Filled in at once, for an encoded name has %2F in it, which a second arg() would take for a place to fill.
+    return !validBranchName(branch) ? QStringList()
+                                    : api(QStringLiteral("%1/merge_requests?state=all&source_branch=%2&per_page=%3")
+                                              .arg(kProject, QString::fromLatin1(QUrl::toPercentEncoding(branch)), QString::number(kBranchRequests)));
+}
+
+QList<BranchRequest> parseBranchMergeRequests(const QByteArray& output) {
+    const auto document = readJson(output);
+    QList<BranchRequest> requests;
+    for (const auto& value : document ? document->array() : QJsonArray()) {
+        const QJsonObject object = value.toObject();
+        const BranchRequest request{object.value(QLatin1String("iid")).toInt(), stateOf(text(object, "state", kMaxNameChars)), text(object, "sha", kMaxNameChars), webLink(object),
+                                    object.value(QLatin1String("source_project_id")).toInteger() != object.value(QLatin1String("target_project_id")).toInteger(), {}};
+        if (request.number > 0 && isCommitId(request.commit)) {
+            requests.append(request);
+        }
+    }
+    return requests;
+}
+
+QStringList mergeRequestPipelinesArguments(int number) {
+    return api(QStringLiteral("%1/merge_requests/%2/pipelines?per_page=1").arg(kProject).arg(number));
+}
+
+CheckCounts parsePipelineState(const QByteArray& output) {
+    const auto document = readJson(output);
+    const QJsonArray pipelines = document ? document->array() : QJsonArray();
+    return pipelines.isEmpty() ? CheckCounts() : countChecks({{{}, outcomeOf(text(pipelines.first().toObject(), "status", kMaxNameChars)), {}}});
+}
+
 QStringList mergeRequestViewArguments(int number) {
     return api(QStringLiteral("%1/merge_requests/%2").arg(kProject).arg(number));
 }

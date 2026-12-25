@@ -95,6 +95,7 @@ The list is also the overview when several agents work side by side. While it is
 | Unseen changes | How many changes are left in its [review](review.md). Commits on the branch count too |
 | Last change | When a file was last changed or committed |
 | Tests | The result of the last test run in the editor, and whether something changed after it |
+| Pull request | The branch's pull or merge request, whether it is merged and how its checks went. It needs `gh` or `glab`, [signed in](#github-pull-requests-and-gitlab-merge-requests), and is asked for again every two minutes |
 
 **Review**, `Enter` or a double-click opens the review of that worktree, in its own window or in the one that has it open already.
 Tests that an agent runs in a terminal are not listed. Those it runs through the [MCP server](collaboration-ai.md#mcp-server) are.
@@ -131,6 +132,20 @@ waits until you choose **Continue Anyway**. For a worktree that exists, select i
 
 The agent asks for permission as you have set it up; the editor adds nothing that skips its questions. Claude Code started this way
 [reports its state](collaboration-ai.md#see-what-each-agent-is-doing) without any setup.
+
+### Clean up finished worktrees
+
+**Clean Up…** in the worktree list finds the worktrees that are done, and removes the ticked ones at once. A worktree is done when
+
+- its pull request is merged, or its commits are in the main branch, and
+- it has no uncommitted changes, is not locked, and neither this window nor an agent uses it.
+
+The others are listed too, in grey, with the reason why they stay. Below a finished worktree you see the files that Git ignores and that
+exist nowhere else, such as a changed `.env` or a folder with notes. Such a worktree is not ticked, so look at the files first. Folders that
+are made again, such as `.venv`, `node_modules` and `build`, are not mentioned.
+
+The branches are deleted as well unless you clear **Also delete their branches**. The Git log in the editor notes the commit each one was
+at, so `git branch <name> <commit>` brings it back. Nothing is ever removed on its own.
 
 **Remove…** deletes the folder and keeps the branch. It asks again when the folder has changes that are not committed.
 

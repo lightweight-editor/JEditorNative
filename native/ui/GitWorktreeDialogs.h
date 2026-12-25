@@ -2,9 +2,11 @@
 
 #include "core/AgentLaunch.h"
 #include "core/GitWorktrees.h"
+#include "core/WorktreeCleanup.h"
 #include "core/WorktreeOverview.h"
 
 #include <QDialog>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QPointer>
 #include <QStringList>
@@ -45,6 +47,8 @@ public:
         AgentMonitor* agents = nullptr;
         /// 在這個資料夾自己的視窗執行準備指令並啟動代理 / Run the setup and start the agent in this folder's own window.
         std::function<void(const QString& folder, const AgentRequest& request)> launch;
+        /// 不找安裝的 gh 或 glab，測試用 / Instead of the installed gh or glab, for tests.
+        std::optional<RequestClient> client = {};
     };
 
     GitWorktreesDialog(QWidget* parent, GitRepository* repository, Hooks hooks);
@@ -58,6 +62,10 @@ private:
     void showAgents();
     void readStates();
     void readNext(QStringList waiting, qint64 startedAt);
+    /// 問每個分支的 PR；要連線，所以比其他狀態少問 / Asks for each branch's pull request. It goes over the network, so less often than for the rest.
+    void readRequests();
+    void showRequest(QTreeWidgetItem* item, const GitWorktree& worktree) const;
+    void cleanUp();
     void reviewCurrent();
     void updateButtons();
     const GitWorktree* current() const;
@@ -73,6 +81,11 @@ private:
     QList<GitWorktree> worktrees_;
     /// 依 pathKey；更新時先留著舊的 / By pathKey; the old ones stay until they are read again.
     QHash<QString, WorktreeState> states_;
+    /// 依分支 / By branch.
+    QHash<QString, BranchRequest> requests_;
+    Forge forge_ = Forge::GitHub;
+    QElapsedTimer requestsRead_;
+    bool readingRequests_ = false;
     std::shared_ptr<std::atomic_bool> cancelled_;
     QTimer* timer_;
     bool reading_ = false;
@@ -82,6 +95,7 @@ private:
     QPushButton* add_;
     QPushButton* openButton_;
     QPushButton* remove_;
+    QPushButton* cleanUp_;
 };
 
 /// Git › Submodules…：列出 submodule 的狀態，可以更新到記錄的提交、開啟成專案
