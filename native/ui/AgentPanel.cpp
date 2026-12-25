@@ -1,6 +1,8 @@
 #include "ui/AgentPanel.h"
 
+#include "core/AgentLimitWatch.h"
 #include "core/WorkerPools.h"
+#include "ui/AgentLimitsView.h"
 #include "ui/AgentMonitor.h"
 #include "ui/AgentUsageView.h"
 #include "ui/IconButton.h"
@@ -27,8 +29,8 @@ namespace je {
 
 namespace {
 
-constexpr int kAgentsShare = 2;
-constexpr int kUsageShare = 3;
+constexpr int kAgentsShare = 1;
+constexpr int kUsageShare = 1;
 constexpr int kAgentsHeight = 280;
 constexpr int kIdRole = Qt::UserRole;
 
@@ -43,8 +45,8 @@ bool isWorking(const ListedAgent& agent) {
 
 }  // namespace
 
-AgentPanel::AgentPanel(AgentMonitor* monitor, Terminals terminals, const QString& configFolder, QWidget* parent)
-    : QWidget(parent), monitor_(monitor), terminals_(std::move(terminals)),
+AgentPanel::AgentPanel(AgentMonitor* monitor, AgentLimitWatch* limits, Terminals terminals, const QString& configFolder, QWidget* parent)
+    : QWidget(parent), monitor_(monitor), limits_(limits), terminals_(std::move(terminals)),
       scanner_(std::make_shared<AgentScanner>(UsageFolders::ofThisComputer())), timer_(new QTimer(this)),
       total_(new QLabel(this)), list_(new QListWidget(this)),
       empty_(new QLabel(tr("No agent is running on this computer. Start one here, or run it in any terminal."), this)), message_(new QLineEdit(this)),
@@ -63,9 +65,11 @@ AgentPanel::AgentPanel(AgentMonitor* monitor, Terminals terminals, const QString
     parts->setSizes({scaled(kAgentsHeight), scaled(kAgentsHeight) * kUsageShare / kAgentsShare});
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
-    layout->addWidget(parts);
+    auto* left = new AgentLimitsView(limits, this);
+    layout->addWidget(left);
+    layout->addWidget(parts, 1);
     connectAgents();
-    connect(usage_, &AgentUsageView::claudeLimitsRequested, this, &AgentPanel::claudeLimitsRequested);
+    connect(left, &AgentLimitsView::claudeLimitsRequested, this, &AgentPanel::claudeLimitsRequested);
     connect(usage_, &AgentUsageView::updated, this, &AgentPanel::showAgents);
     connect(monitor_, &AgentMonitor::changed, this, &AgentPanel::scan);
     timer_->setInterval(kScanMs);
@@ -81,6 +85,7 @@ void AgentPanel::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
     timer_->start();
     scan();
+    limits_->refresh();
 }
 
 void AgentPanel::hideEvent(QHideEvent* event) {

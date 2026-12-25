@@ -5,7 +5,7 @@
 #include "ui/MainWindow.h"
 
 #include "core/AgentLaunch.h"
-#include "core/AgentUsage.h"
+#include "core/AgentLimitWatch.h"
 #include "core/Checkpoints.h"
 #include "core/LaunchRequest.h"
 #include "core/McpProtocol.h"
@@ -13,6 +13,7 @@
 #include "core/Settings.h"
 #include "core/WorktreeOverview.h"
 #include "ui/AgentLaunchForm.h"
+#include "ui/AgentLimitsView.h"
 #include "ui/AgentMonitor.h"
 #include "ui/AgentPanel.h"
 #include "ui/GitIntegration.h"
@@ -36,6 +37,7 @@
 #include <QProcess>
 #include <QStatusBar>
 #include <QTextDocument>
+#include <QTimer>
 #include <QToolButton>
 #include <QtConcurrentRun>
 
@@ -44,6 +46,8 @@ namespace je {
 namespace {
 
 constexpr int kStatusMs = 8000;
+// 等視窗出現之後再讀 / Read once the window is there.
+constexpr int kFirstLimitsMs = 2000;
 constexpr char kNotificationGroup[] = "Agents";
 constexpr char kAgentsTool[] = "agents";
 constexpr char kEscape[] = "\x1b";
@@ -69,6 +73,12 @@ void MainWindow::createAgentMonitor() {
         updateAgentStatus();
     });
     connect(agents_, &AgentMonitor::attention, this, &MainWindow::announceAgent);
+    agentLimits_ = new AgentLimitWatch(configDirectory(), this);
+    // 一輪結束時代理剛回報過 / An agent has just reported when a turn ends.
+    connect(agents_, &AgentMonitor::changed, agentLimits_, &AgentLimitWatch::refreshSoon);
+    QTimer::singleShot(kFirstLimitsMs, agentLimits_, &AgentLimitWatch::refresh);
+    agentLimitStrip_ = new AgentLimitStrip(agentLimits_, this);
+    connect(agentLimitStrip_, &AgentLimitStrip::clicked, this, &MainWindow::showAgentPanel);
 }
 
 void MainWindow::updateAgentStatus() {
@@ -247,7 +257,7 @@ void MainWindow::recordAgentProgress(const QJsonObject& arguments, std::function
 void MainWindow::showAgentPanel() {
     auto* panel = findChild<AgentPanel*>();
     if (panel == nullptr) {
-        panel = new AgentPanel(agents_, [this] { return terminal_->processes(); }, configDirectory(), bottomTabs_);
+        panel = new AgentPanel(agents_, agentLimits_, [this] { return terminal_->processes(); }, configDirectory(), bottomTabs_);
         toolWindows_->addPanel(QLatin1StringView(kAgentsTool), panel, tr("Agents"));
         panel->setProject(projectRoot_);
         connectAgentPanel(panel);

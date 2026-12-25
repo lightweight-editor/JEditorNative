@@ -33,8 +33,6 @@ constexpr qsizetype kHeadBytes = 300;
 constexpr int kRecentMessages = 8;
 constexpr qint64 kReportMs = 1000;
 constexpr int kPercent = 100;
-constexpr int kFiveHours = 5 * 60;
-constexpr int kSevenDays = 7 * 24 * 60;
 
 QDateTime timeOf(const QJsonObject& line) {
     return QDateTime::fromString(line.value("timestamp").toString(), Qt::ISODateWithMs);
@@ -102,27 +100,6 @@ QJsonArray toJson(const UsageTotal& total) {
 
 UsageTotal totalFrom(const QJsonArray& json) {
     return {json.at(0).toInteger(), json.at(1).toInteger(), json.at(2).toInteger(), json.at(3).toInteger(), json.at(4).toDouble(), json.at(5).toInteger()};
-}
-
-QJsonObject toJson(const AgentLimit& limit) {
-    return {{"agent", limit.agent}, {"minutes", limit.windowMinutes}, {"used", limit.usedPercent},
-            {"resets", limit.resetsAt.toSecsSinceEpoch()}, {"seen", limit.seen.toSecsSinceEpoch()}};
-}
-
-AgentLimit limitFrom(const QJsonObject& json) {
-    return {json.value("agent").toString(), json.value("minutes").toInt(), json.value("used").toDouble(),
-            QDateTime::fromSecsSinceEpoch(json.value("resets").toInteger()), QDateTime::fromSecsSinceEpoch(json.value("seen").toInteger())};
-}
-
-/// 同一個額度只留最新的回報；重置之後舊數字沒有意義，由顯示的一方略過
-/// Keeps the newest report of each limit. After its reset the old number means nothing, and whoever shows it skips it.
-void keepNewest(QList<AgentLimit>& limits, const AgentLimit& limit) {
-    const auto same = std::find_if(limits.begin(), limits.end(), [&limit](const AgentLimit& each) { return each.agent == limit.agent && each.windowMinutes == limit.windowMinutes; });
-    if (same == limits.end()) {
-        limits.append(limit);
-    } else if (same->seen <= limit.seen) {
-        *same = limit;
-    }
 }
 
 /// 這些對話從什麼時候開始寫紀錄；Codex 的子代理各有自己的檔案，都在這之後 / When these conversations began. Codex's sub-agents have files of
@@ -307,17 +284,6 @@ void UsageLog::addCodexCount(const QJsonObject& payload, const QDateTime& time) 
     if (!time.isValid()) {
         return;
     }
-    const QJsonObject rates = payload.value("rate_limits").toObject();
-    // 有名字的是個別模型的額度，不是整個方案的 / A named one is the limit of a single model, not of the plan.
-    if (rates.value("limit_name").toString().isEmpty()) {
-        for (const char* window : {"primary", "secondary"}) {
-            const QJsonObject limit = rates.value(QLatin1StringView(window)).toObject();
-            if (limit.contains("used_percent")) {
-                keepNewest(limits_, {agent_, limit.value("window_minutes").toInt(), limit.value("used_percent").toDouble(),
-                                     QDateTime::fromSecsSinceEpoch(limit.value("resets_at").toInteger()), time});
-            }
-        }
-    }
     const QJsonObject info = payload.value("info").toObject();
     const qint64 total = count(info.value("total_token_usage").toObject(), "total_tokens");
     if (total == lastTotal_) {
@@ -361,12 +327,8 @@ QJsonObject UsageLog::save() const {
     for (const Counted& each : recent_) {
         recent.append(QJsonArray{each.id, std::get<0>(each.row), std::get<1>(each.row), toJson(each.total)});
     }
-    QJsonArray limits;
-    for (const AgentLimit& limit : limits_) {
-        limits.append(toJson(limit));
-    }
     return {{"agent", agent_}, {"folder", context_.folder}, {"model", context_.model}, {"begins", context_.begins.isValid() ? context_.begins.toMSecsSinceEpoch() : 0}, {"conversation", conversation_},
-            {"size", size_}, {"modified", modified_}, {"offset", offset_}, {"day", readDay_}, {"total", lastTotal_}, {"recent", recent}, {"rows", rows}, {"limits", limits}};
+            {"size", size_}, {"modified", modified_}, {"offset", offset_}, {"day", readDay_}, {"total", lastTotal_}, {"recent", recent}, {"rows", rows}};
 }
 
 UsageLog UsageLog::load(const QJsonObject& json) {
@@ -389,9 +351,6 @@ UsageLog UsageLog::load(const QJsonObject& json) {
     for (const QJsonValue& value : json.value("rows").toArray()) {
         const QJsonArray row = value.toArray();
         log.rows_.insert({row.at(0).toInteger(), row.at(1).toString(), row.at(3).toString(), row.at(4).toString()}, totalFrom(row.at(2).toArray()));
-    }
-    for (const QJsonValue& value : json.value("limits").toArray()) {
-        log.limits_.append(limitFrom(value.toObject()));
     }
     return log;
 }
@@ -466,9 +425,6 @@ UsageReport UsageLedger::report() const {
     UsageReport report;
     for (const UsageLog& log : logs_) {
         report.rows.append(log.rows());
-        for (const AgentLimit& limit : log.limits()) {
-            keepNewest(report.limits, limit);
-        }
     }
     return report;
 }
@@ -515,60 +471,6 @@ QString shortCount(qint64 count) {
         ++unit;
     }
     return QLocale().toString(value, 'f', 1) + QLatin1StringView(kUnits[unit]);
-}
-
-bool recordClaudeLimits(const QString& file, const QByteArray& statusLine) {
-    const QJsonObject rates = QJsonDocument::fromJson(statusLine).object().value("rate_limits").toObject();
-    QList<AgentLimit> limits = readClaudeLimits(file);
-    bool changed = false;
-    for (const auto& [name, minutes] : {std::pair("five_hour", kFiveHours), std::pair("seven_day", kSevenDays)}) {
-        const QJsonObject window = rates.value(QLatin1StringView(name)).toObject();
-        if (!window.contains("used_percentage")) {
-            continue;
-        }
-        const AgentLimit limit{QLatin1StringView(kClaudeCode), minutes, window.value("used_percentage").toDouble(),
-                               QDateTime::fromSecsSinceEpoch(window.value("resets_at").toInteger()), QDateTime::currentDateTimeUtc()};
-        changed = changed || std::none_of(limits.cbegin(), limits.cend(), [&limit](const AgentLimit& each) {
-            return each.windowMinutes == limit.windowMinutes && qFuzzyCompare(1 + each.usedPercent, 1 + limit.usedPercent) && each.resetsAt == limit.resetsAt;
-        });
-        keepNewest(limits, limit);
-    }
-    if (!changed) {
-        return true;
-    }
-    QJsonArray json;
-    for (const AgentLimit& limit : std::as_const(limits)) {
-        json.append(toJson(limit));
-    }
-    const QByteArray content = QJsonDocument(json).toJson(QJsonDocument::Compact);
-    QSaveFile output(file);
-    return QDir().mkpath(QFileInfo(file).absolutePath()) && output.open(QIODevice::WriteOnly) && output.write(content) == content.size() && output.commit();
-}
-
-QList<AgentLimit> readClaudeLimits(const QString& path) {
-    QList<AgentLimit> limits;
-    QFile file(path);
-    if (file.open(QIODevice::ReadOnly)) {
-        for (const QJsonValue& value : QJsonDocument::fromJson(file.readAll()).array()) {
-            limits.append(limitFrom(value.toObject()));
-        }
-    }
-    return limits;
-}
-
-QJsonObject claudeStatusLine(const QString& helper, const QJsonObject& current) {
-    // 路徑用正斜線：Claude Code 在 Windows 透過 Git Bash 執行，反斜線會被吃掉
-    // Forward slashes, since Claude Code runs this through Git Bash on Windows, which would swallow backslashes.
-    const QString path = QDir::fromNativeSeparators(helper);
-    const QString program = path.contains(u' ') ? u'"' + path + u'"' : path;
-    const QString before = current.value("command").toString();
-    if (before.contains(QStringLiteral("--claude-limits"))) {
-        return current;
-    }
-    QJsonObject line = current;
-    line.insert("type", "command");
-    line.insert("command", before.isEmpty() ? program + QStringLiteral(" --claude-limits") : program + QStringLiteral(" --claude-limits --pass-on | ") + before);
-    return line;
 }
 
 }  // namespace je

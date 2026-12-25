@@ -292,9 +292,16 @@ read-only, and without any lock unless the database is in WAL mode, where reader
 because the editor looks. Without the library those agents have no cost.
 Claude Code writes a reply as several lines with the usage of the whole reply, so the last one counts; Codex repeats its running total, which
 counts once. A cost that the agent recorded comes first; otherwise `core/ModelPrices` has the list prices and their date, where an unknown
-model gets no price instead of a guess. `JEDITOR_AGENT_HOME` replaces the home folder, so tests and measurements never read the user's records. Plan limits come from
-Codex's log and from Claude Code's status line, which runs `JEditorMcp --claude-limits` (`<config>/claude-limits.json`). The editor never
-reads an agent's login and asks no server.
+model gets no price instead of a guess. `JEDITOR_AGENT_HOME` replaces the home folder, so tests and measurements never read the user's records. The editor
+never reads an agent's login.
+
+**What is left of the plans.** `core/AgentLimits` reads the limits from files: the end of Codex's newest logs, the `cachedUsageUtilization` part of
+Claude Code's `.claude.json`, and what Claude Code's status line reported through `JEditorMcp --claude-limits` (`<config>/claude-limits.json`). For
+each agent, pool and window the newest report counts, until its reset. Antigravity keeps nothing, so `core/AgentLimitWatch` runs its own
+`agy usage` once the user agreed (`agents/askAntigravity`), every 10 minutes at most, in a `ProcessTree` that ends what it leaves behind, and keeps
+the answer in `<config>/antigravity-limits.json` for the other windows. Each window has one watch, which reads every minute on a worker and skips
+files that did not change. `ui/AgentLimitsView` (Agents window) and `AgentLimitStrip` (status bar) only show it. To add an agent: a function that
+returns `AgentLimit`s, called in `AgentLimitReader::read`.
 
 **Finding running agents.** `core/RunningAgents` looks on a worker, every 5 s and only while the Agents window can be seen. Claude Code registers
 each session in `<CLAUDE_CONFIG_DIR>/sessions/<pid>.json` (state, folder, name); its helpers have the same program name, so the process list

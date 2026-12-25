@@ -48,16 +48,6 @@ struct UsageRow {
     QString conversation;
 };
 
-/// 訂閱方案的一個額度 / One limit of a subscription.
-struct AgentLimit {
-    QString agent;
-    int windowMinutes = 0;
-    double usedPercent = 0;
-    QDateTime resetsAt;
-    /// 代理什麼時候回報的 / When the agent reported it.
-    QDateTime seen;
-};
-
 /// 一個紀錄檔讀到哪裡、加總到多少。只留數字、模型名稱、日期與資料夾，不留對話內容。
 /// How far a log was read and what it adds up to. It keeps numbers, model names, days and the folder, never the conversation.
 class UsageLog {
@@ -71,7 +61,6 @@ public:
 
     void addLine(QByteArrayView line);
     QList<UsageRow> rows() const;
-    const QList<AgentLimit>& limits() const { return limits_; }
 
     QJsonObject save() const;
     static UsageLog load(const QJsonObject& json);
@@ -110,12 +99,10 @@ private:
     /// One reply may be written as several lines, each with the usage of the whole reply.
     QList<Counted> recent_;
     QMap<RowKey, UsageTotal> rows_;
-    QList<AgentLimit> limits_;
 };
 
 struct UsageReport {
     QList<UsageRow> rows;
-    QList<AgentLimit> limits;
     /// 讀完了多少 / How much has been read.
     int percent = 100;
     bool finished = false;
@@ -162,14 +149,5 @@ QHash<QString, UsageTotal> conversationTotals(const QList<UsageRow>& rows);
 
 /// 「12.3 M」這樣的短寫法 / A short form such as "12.3 M".
 QString shortCount(qint64 count);
-
-/// Claude Code 交給狀態列指令的 JSON 裡有訂閱額度；記下來，沒有變就不寫。
-/// Claude Code hands the subscription's limits to its status line command. This keeps them and writes nothing when they are the same.
-inline constexpr char kClaudeLimitsFile[] = "claude-limits.json";
-bool recordClaudeLimits(const QString& file, const QByteArray& statusLine);
-QList<AgentLimit> readClaudeLimits(const QString& file);
-/// 貼進 Claude Code 設定檔的 statusLine；原本的指令接在後面，照樣收到同一份資料。
-/// The statusLine for Claude Code's settings. The command that was there follows and still receives the same data.
-QJsonObject claudeStatusLine(const QString& helper, const QJsonObject& current);
 
 }  // namespace je

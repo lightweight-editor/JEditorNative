@@ -47,6 +47,8 @@ class PerfRunner;
 struct PerfScript;
 struct LaunchRequest;
 class ProjectInstance;
+class AgentLimitStrip;
+class AgentLimitWatch;
 class AgentMonitor;
 class AgentPanel;
 struct AgentSession;
@@ -412,6 +414,8 @@ private:
     QActionGroup* mcpAccessActions_ = nullptr;
     QToolButton* mcpStatus_ = nullptr;
     AgentMonitor* agents_ = nullptr;
+    AgentLimitWatch* agentLimits_ = nullptr;
+    AgentLimitStrip* agentLimitStrip_ = nullptr;
     QToolButton* agentStatus_ = nullptr;
     /// 做完而且看過的代理，狀態列不再顯示 / Agents that are done and were looked at, which the status bar leaves out.
     QSet<QString> seenAgents_;

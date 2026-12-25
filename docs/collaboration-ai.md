@@ -212,10 +212,21 @@ computer, so they include what you did outside the editor. The first look at a l
 - **Crush** records a cost but no usable token count, so its tokens show as `–`.
 - **On Linux**, OpenCode, Kilo CLI, Antigravity CLI, Goose and Crush need the system's SQLite library (`libsqlite3.so.0`), which most
   distributions install already.
-- **How much of your plan is used** is known for Codex and Claude Code only. For Codex it shows by itself. For Claude Code, click **Show Claude Code's limits…** and add the copied
-  setting to its `settings.json`. A status line of your own keeps working. The bar turns yellow from 80 %.
 
-Nothing is sent anywhere, the editor does not use your login, and it only reads the agents' files. It keeps the numbers, model names, days, folders and the conversations' ids in
+#### See what is left of your plans
+
+The status bar shows an icon, a bar and a percentage for each agent: what is left of the limit that runs out first. Click it to open the
+**Agents** window, where the top lists every limit with its reset time. A ring around each icon shows the same percentage. Bars turn yellow at
+20 % left and red at 5 %.
+
+| Agent | How its limits get here |
+| --- | --- |
+| Codex | By themselves, each time it answers |
+| Claude Code | By themselves, but its own record can be old; the time is then shown instead of the reset. To keep it current, right-click the limits, choose **Keep Claude Code's Limits Current…** and add the copied setting to its `settings.json`. A status line of your own keeps working |
+| Antigravity CLI | Click **Show Antigravity's limits**. The editor then runs `agy usage` every 10 minutes, which asks Google with your sign-in and uses no tokens. It needs version 1.5.22 or later. Right-click the limits to turn it off |
+| Others | Not available: they tell their limits only to someone who uses your login |
+
+Apart from `agy usage`, nothing is sent anywhere. The editor does not use your login, and it only reads the agents' files. It keeps the numbers, model names, days, folders and the conversations' ids in
 its settings folder, never your prompts or the answers. The name that an agent gave a conversation is shown but not kept.
 
 ### Hand work to an agent

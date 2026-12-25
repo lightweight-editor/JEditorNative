@@ -12,9 +12,7 @@ class QComboBox;
 class QLabel;
 class QLayout;
 class QTimer;
-class QToolButton;
 class QTreeWidget;
-class QVBoxLayout;
 
 namespace je {
 
@@ -22,9 +20,9 @@ namespace je {
 QString costText(const UsageTotal& total);
 QString usageDetails(const UsageTotal& total);
 
-/// 代理用掉的 token、估計花費與訂閱額度，全部來自代理自己留在這台電腦的紀錄。只在看得到時才讀，關掉就把資料放掉。
-/// The tokens that agents used, the estimated cost and the subscription's limits, all from the logs the agents keep on this computer.
-/// It reads only while it can be seen and lets go of the data when hidden.
+/// 代理用掉的 token 與估計花費，全部來自代理自己留在這台電腦的紀錄。只在看得到時才讀，關掉就把資料放掉。
+/// The tokens that agents used and the estimated cost, all from the logs the agents keep on this computer. It reads only while it can be
+/// seen and lets go of the data when hidden.
 class AgentUsageView final : public QWidget {
     Q_OBJECT
 
@@ -41,8 +39,6 @@ public:
 
 signals:
     void updated();
-    /// 使用者想看 Claude Code 的額度 / The user wants to see Claude Code's limits.
-    void claudeLimitsRequested();
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -61,7 +57,6 @@ private:
     QDate from() const;
     void take(const UsageReport& report);
     void showUsage();
-    void showLimits();
 
     QString configFolder_;
     UsageFolders folders_;
@@ -79,9 +74,6 @@ private:
     QLabel* total_;
     QLabel* progress_;
     QTreeWidget* list_;
-    QWidget* limits_;
-    QVBoxLayout* limitRows_;
-    QToolButton* claudeLimits_;
 };
 
 }  // namespace je

@@ -2,8 +2,10 @@
 // The Agents tool window: the list, sending and interrupting, agents of other windows, and what the usage and the limits look like.
 
 #include "core/AgentSessions.h"
+#include "core/AgentLimitWatch.h"
 #include "core/AgentUsage.h"
 #include "core/Settings.h"
+#include "ui/AgentLimitsView.h"
 #include "ui/AgentMonitor.h"
 #include "ui/AgentPanel.h"
 #include "ui/AgentUsageView.h"
@@ -20,7 +22,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QProgressBar>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -312,14 +313,36 @@ private slots:
                                       .arg(now.addSecs(3600).toSecsSinceEpoch()).arg(now.addSecs(-60).toSecsSinceEpoch()).toUtf8();
         write(qEnvironmentVariable("CLAUDE_CONFIG_DIR") + "/projects/p/s1.jsonl", claudeReply("a", "C:/x", "claude-opus-5-6", 5));
         Window w;
+        auto* strip = w.window.findChild<je::AgentLimitStrip*>();
         auto* ask = w.find<QToolButton>("claudeLimits");
         QTRY_VERIFY_WITH_TIMEOUT(ask->isVisible(), kTimeoutMs);
+        QVERIFY(strip->isHidden());
         QVERIFY(je::recordClaudeLimits(QDir(je::configDirectory()).filePath(je::kClaudeLimitsFile), status));
-        w.panel->findChild<je::AgentUsageView*>()->refresh();
-        QTRY_VERIFY_WITH_TIMEOUT(!ask->isVisible(), kTimeoutMs);
-        const QList<QProgressBar*> bars = w.find<QWidget>("usageLimits")->findChildren<QProgressBar*>();
-        QCOMPARE(bars.size(), 1);
-        QCOMPARE(bars.first()->value(), 91);
+        // Codex 同時也有，兩個一起顯示 / Codex has some as well, and both are shown at once.
+        write(qEnvironmentVariable("CODEX_HOME") + "/sessions/2026/12/25/rollout-1.jsonl",
+              QStringLiteral(R"j({"timestamp":"%1","type":"event_msg","payload":{"type":"token_count","rate_limits":{"limit_name":null,"primary":{"used_percent":25,"window_minutes":10080,"resets_at":%2}}}})j")
+                      .arg(now.toString(Qt::ISODateWithMs)).arg(now.addDays(2).toSecsSinceEpoch()).toUtf8() + '\n');
+        auto* watch = w.window.findChild<je::AgentLimitWatch*>();
+        watch->refresh();
+        QTRY_COMPARE_WITH_TIMEOUT(watch->quotas().size(), 2, kTimeoutMs);
+        QVERIFY(!ask->isVisible());
+        QList<double> left;
+        for (const je::AgentLimitBar* bar : w.panel->findChildren<je::AgentLimitBar*>()) {
+            left.append(qRound(bar->left() * 10) / 10.0);
+        }
+        QCOMPARE(left, (QList<double>{8.8, 75}));
+        QStringList texts;
+        for (const QLabel* label : w.panel->findChildren<QLabel*>("limitPercent")) {
+            texts.append(label->text());
+        }
+        QCOMPARE(texts, (QStringList{"8%", "75%"}));
+        // 狀態列放得下時兩個都在，擠的時候留剩最少的 / The status bar has both where there is room, and keeps the one with the least left where there is not.
+        QVERIFY(strip->isVisible() && strip->toolTip().contains("8% left") && strip->toolTip().contains("75% left"));
+        QCOMPARE(strip->sizeHint().width(), 2 * strip->minimumSizeHint().width());
+        QCOMPARE(strip->focusPolicy(), Qt::TabFocus);
+        w.panel->parentWidget()->setFocus();
+        strip->click();
+        QTRY_VERIFY(w.panel->isVisible());
     }
 };
 

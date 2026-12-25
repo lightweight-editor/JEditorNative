@@ -23,11 +23,12 @@ public:
     static void prepare(QProcess& process);
     /// started 之後呼叫：Windows 把程序放進 Job Object / Call after started: on Windows put the process in a Job Object.
     void attach(const QProcess& process);
-    /// 結束程序與它啟動的所有子程序 / End the process and every process it started.
+    /// 結束程序與它啟動的所有子程序；程序自己已經結束時，留下來的也算 / End the process and every process it started, also those that outlived it.
     void kill(QProcess& process);
 
 private:
     void* job_ = nullptr;
+    qint64 pid_ = 0;
 };
 
 /// 這個 pid 的程序還在執行（可能是別的使用者的）/ A process with this pid is running, possibly another user's.

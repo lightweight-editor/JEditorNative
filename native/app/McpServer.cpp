@@ -7,7 +7,7 @@
 // client with --stdio, see McpRelay.
 #include "app/McpRelay.h"
 #include "core/AgentSessions.h"
-#include "core/AgentUsage.h"
+#include "core/AgentLimits.h"
 #include "core/HttpMessage.h"
 #include "core/LaunchRequest.h"
 #include "core/McpProtocol.h"

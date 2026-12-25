@@ -425,6 +425,8 @@ add_dependencies(test_agents JEditorMcp)
 set_property(TEST test_agents APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_running_agents jeditor_core)
 set_property(TEST test_running_agents APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+jeditor_add_test(test_agent_limits jeditor_core)
+set_property(TEST test_agent_limits APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_agent_panel jeditor_ui)
 set_property(TEST test_agent_panel APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 

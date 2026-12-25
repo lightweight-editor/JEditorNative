@@ -17,13 +17,14 @@ class QToolButton;
 
 namespace je {
 
+class AgentLimitWatch;
 class AgentMonitor;
 enum class IconId;
 class AgentUsageView;
 
-/// 代理工具視窗：上面是每個代理在做什麼，可以啟動、交代事情、中斷、跳到終端機與審查；下面是用量。
-/// The Agents tool window. The upper part shows what each agent is doing, to start one, tell it something, interrupt it, go to its
-/// terminal or review its changes. The lower part shows what they used.
+/// 代理工具視窗：最上面是每個代理的方案還剩多少；中間是每個代理在做什麼，可以啟動、交代事情、中斷、跳到終端機與審查；下面是用量。
+/// The Agents tool window. On top is what is left of each agent's plan. The middle shows what each agent is doing, to start one, tell it
+/// something, interrupt it, go to its terminal or review its changes. The lower part shows what they used.
 class AgentPanel final : public QWidget {
     Q_OBJECT
 
@@ -34,7 +35,7 @@ public:
     /// 多久找一次執行中的代理；只在看得到時 / How often it looks for running agents, only while it can be seen.
     static constexpr int kScanMs = 5000;
 
-    AgentPanel(AgentMonitor* monitor, Terminals terminals, const QString& configFolder, QWidget* parent = nullptr);
+    AgentPanel(AgentMonitor* monitor, AgentLimitWatch* limits, Terminals terminals, const QString& configFolder, QWidget* parent = nullptr);
 
     void setProject(const QString& root);
 
@@ -65,6 +66,7 @@ private:
     const AgentSession* current() const;
 
     AgentMonitor* monitor_;
+    AgentLimitWatch* limits_;
     Terminals terminals_;
     QString project_;
     /// 只有工作執行緒會用 / Used by the worker only.

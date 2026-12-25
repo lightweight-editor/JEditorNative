@@ -1,6 +1,7 @@
 // 代理的用量：價格、去掉重複的紀錄、接著讀、訂閱額度，以及真的輔助程式。
 // What agents used: prices, repeated records, reading on from where it stopped, the subscription's limits, and the real helper.
 
+#include "core/AgentLimits.h"
 #include "core/AgentUsage.h"
 #include "core/ModelPrices.h"
 
@@ -145,9 +146,6 @@ private slots:
         // 不認得的模型有 token、沒有花費 / An unknown model has tokens but no cost.
         QCOMPARE(rows.at(1).total.unpriced, 210);
         QCOMPARE(rows.at(1).total.cost, 0.0);
-        QCOMPARE(log.limits().size(), 1);
-        QCOMPARE(log.limits().first().usedPercent, 34.0);
-        QCOMPARE(log.limits().first().windowMinutes, 10080);
     }
 
     void onlyNewLinesAreRead() {
@@ -238,14 +236,14 @@ private slots:
         };
         QCOMPARE(run({"--claude-limits", "--pass-on"}), input);
         QCOMPARE(run({"--claude-limits"}), QByteArray());
-        const QList<je::AgentLimit> limits = je::readClaudeLimits(config.filePath(je::kClaudeLimitsFile));
+        const QList<je::AgentLimit> limits = je::readLimits(config.filePath(je::kClaudeLimitsFile));
         QCOMPARE(limits.size(), 2);
         QCOMPARE(limits.at(0).usedPercent, 23.5);
         QCOMPARE(limits.at(0).windowMinutes, 300);
         QCOMPARE(limits.at(1).usedPercent, 81.0);
         // 還沒有回答過的工作階段沒有額度，不能蓋掉舊的 / A session without an answer yet has no limits and must not erase the old ones.
         QVERIFY(je::recordClaudeLimits(config.filePath(je::kClaudeLimitsFile), "{}"));
-        QCOMPARE(je::readClaudeLimits(config.filePath(je::kClaudeLimitsFile)).size(), 2);
+        QCOMPARE(je::readLimits(config.filePath(je::kClaudeLimitsFile)).size(), 2);
     }
 
     void theStatusLineKeepsTheUsersCommand() {

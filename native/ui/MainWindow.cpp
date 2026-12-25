@@ -11,6 +11,7 @@
 #include "core/ProcessStats.h"
 #include "core/ProjectRoot.h"
 #include "core/Settings.h"
+#include "ui/AgentLimitsView.h"
 #include "ui/CodeEditor.h"
 #include "ui/CompareDialog.h"
 #include "ui/NavigationActions.h"
@@ -586,6 +587,7 @@ void MainWindow::createStatusBar() {
     statusBar()->addPermanentWidget(takeOverButton_);
     takeOverButton_->hide();
     statusBar()->addPermanentWidget(agentStatus_);
+    statusBar()->addPermanentWidget(agentLimitStrip_);
     statusBar()->addPermanentWidget(mcpStatus_);
     updateMcpStatus();
     statusBar()->addPermanentWidget(problemsLabel_);

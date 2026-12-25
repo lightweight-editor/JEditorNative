@@ -123,6 +123,7 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
   在代理視窗確認：送出的文字與中斷真的有作用、執行中的 Codex 有狀態與花費、等核准時不能送出文字，以及 Linux 與 macOS 上掃得到代理。
   執行 `agy` 時看 Antigravity 的工作中、在等你、做完是否正確。Gemini CLI、Copilot CLI、OpenCode、Kilo CLI、Qwen Code、Pi、Kimi CLI、Droid、
   Goose 與 Crush 的紀錄是照公開的程式碼寫的，有在用的話，核對一次它們的花費。
+  額度：按一次「顯示 Antigravity 的額度」，和 `agy` 裡的 `/usage` 核對；再和 Claude Code 的 `/usage`、Codex 的 `/status` 各核對一次。
 
 ## 待辦
 

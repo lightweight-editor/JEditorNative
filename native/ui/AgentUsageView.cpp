@@ -29,11 +29,6 @@ namespace {
 
 // 找出有變動的檔案，兩千個約用 0.17 秒 CPU / Finding what changed costs about 0.17 s of CPU with two thousand files.
 constexpr int kRefreshMs = 60000;
-constexpr int kMinutesPerHour = 60;
-constexpr int kMinutesPerDay = 24 * 60;
-constexpr int kAlmostUsed = 80;
-constexpr int kPercent = 100;
-constexpr int kLimitBarHeight = 6;
 constexpr double kSmallestCost = 0.01;
 constexpr char kLedgerFile[] = "agent-usage.json";
 enum Column { Name, Tokens, Cost, ColumnCount };
@@ -54,39 +49,6 @@ QString lineName(const UsageLine& line, UsageGroup group) {
     }
     const QString last = QFileInfo(line.name).fileName();
     return group == UsageGroup::Project && !last.isEmpty() ? last : line.name;
-}
-
-QString windowText(int minutes) {
-    return minutes % kMinutesPerDay == 0 ? AgentUsageView::tr("%1 days").arg(minutes / kMinutesPerDay) : AgentUsageView::tr("%1 hours").arg(minutes / kMinutesPerHour);
-}
-
-QString resetText(const QDateTime& time) {
-    const QDateTime local = time.toLocalTime();
-    return local.date() == QDate::currentDate() ? QLocale().toString(local.time(), QLocale::ShortFormat) : QLocale().toString(local, QLocale::ShortFormat);
-}
-
-QWidget* limitRow(const AgentLimit& limit, QWidget* parent) {
-    auto* row = new QWidget(parent);
-    auto* layout = new QVBoxLayout(row);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(toolBarSpacing() / 2);
-    const int used = std::clamp(qRound(limit.usedPercent), 0, kPercent);
-    auto* text = new QLabel(AgentUsageView::tr("%1, %2: %3% used, resets %4").arg(limit.agent, windowText(limit.windowMinutes)).arg(used).arg(resetText(limit.resetsAt)), row);
-    text->setWordWrap(true);
-    text->setToolTip(AgentUsageView::tr("Reported %1").arg(QLocale().toString(limit.seen.toLocalTime(), QLocale::ShortFormat)));
-    auto* bar = new QProgressBar(row);
-    bar->setRange(0, kPercent);
-    bar->setValue(used);
-    bar->setTextVisible(false);
-    bar->setFixedHeight(kLimitBarHeight);
-    if (used >= kAlmostUsed) {
-        QPalette palette = bar->palette();
-        palette.setColor(QPalette::Highlight, toneColor(IconTone::Warning));
-        bar->setPalette(palette);
-    }
-    layout->addWidget(text);
-    layout->addWidget(bar);
-    return row;
 }
 
 }  // namespace
@@ -112,7 +74,7 @@ QString usageDetails(const UsageTotal& total) {
 AgentUsageView::AgentUsageView(QString configFolder, QWidget* parent)
     : QWidget(parent), configFolder_(std::move(configFolder)), folders_(UsageFolders::ofThisComputer()),
       timer_(new QTimer(this)), range_(new QComboBox(this)), scope_(new QComboBox(this)), group_(new QComboBox(this)), total_(new QLabel(this)),
-      progress_(new QLabel(this)), list_(new QTreeWidget(this)), limits_(new QWidget(this)), limitRows_(new QVBoxLayout(limits_)), claudeLimits_(new QToolButton(this)) {
+      progress_(new QLabel(this)), list_(new QTreeWidget(this)) {
     setObjectName(QStringLiteral("agentUsage"));
     total_->setObjectName(QStringLiteral("usageTotal"));
     total_->setWordWrap(true);
@@ -124,11 +86,6 @@ AgentUsageView::AgentUsageView(QString configFolder, QWidget* parent)
     auto* note = new QLabel(tr("Estimated at the API prices of %1. A subscription is billed differently.").arg(QLocale().toString(pricesAsOf(), QLocale::ShortFormat)), this);
     note->setWordWrap(true);
     note->setEnabled(false);
-    limits_->setObjectName(QStringLiteral("usageLimits"));
-    limitRows_->setContentsMargins(0, 0, 0, 0);
-    claudeLimits_->setText(tr("Show Claude Code's limits…"));
-    claudeLimits_->setObjectName(QStringLiteral("claudeLimits"));
-    claudeLimits_->hide();
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addLayout(createFilters());
@@ -136,15 +93,12 @@ AgentUsageView::AgentUsageView(QString configFolder, QWidget* parent)
     layout->addWidget(progress_);
     layout->addWidget(list_, 1);
     layout->addWidget(note);
-    layout->addWidget(limits_);
-    layout->addWidget(claudeLimits_);
     timer_->setInterval(kRefreshMs);
     connect(timer_, &QTimer::timeout, this, [this] {
         if (window()->isActiveWindow()) {
             refresh();
         }
     });
-    connect(claudeLimits_, &QToolButton::clicked, this, &AgentUsageView::claudeLimitsRequested);
     showUsage();
 }
 
@@ -274,10 +228,7 @@ void AgentUsageView::refresh() {
     watcher->setFuture(QtConcurrent::run(usagePool(), [books = books_, cancelled = cancelled_, folders = folders_, config = QDir(configFolder_),
                                                        since = first.isValid() ? first.startOfDay() : QDateTime(), conversations = conversations_](QPromise<UsageReport>& promise) {
         const QString file = config.filePath(QLatin1StringView(kLedgerFile));
-        const auto send = [&promise, &config](UsageReport report) {
-            report.limits.append(readClaudeLimits(config.filePath(QLatin1StringView(kClaudeLimitsFile))));
-            promise.addResult(std::move(report));
-        };
+        const auto send = [&promise](UsageReport report) { promise.addResult(std::move(report)); };
         if (!std::exchange(books->loaded, true)) {
             books->ledger = UsageLedger::load(file);
         }
@@ -296,7 +247,6 @@ void AgentUsageView::take(const UsageReport& report) {
     progress_->setText(tr("Reading the agents' logs… %1%").arg(report.percent));
     progress_->setVisible(!report.finished);
     showUsage();
-    showLimits();
     emit updated();
 }
 
@@ -317,24 +267,6 @@ void AgentUsageView::showUsage() {
     }
     total_->setText(all.isEmpty() ? tr("No use of an agent was found on this computer.") : tr("%1 tokens, about %2").arg(shortCount(all.tokens()), costText(all)));
     total_->setToolTip(all.isEmpty() ? QString() : usageDetails(all));
-}
-
-void AgentUsageView::showLimits() {
-    while (QLayoutItem* old = limitRows_->takeAt(0)) {
-        delete old->widget();
-        delete old;
-    }
-    const QDateTime now = QDateTime::currentDateTimeUtc();
-    bool claude = false;
-    for (const AgentLimit& limit : std::as_const(report_.limits)) {
-        claude = claude || limit.agent == QLatin1StringView(kClaudeCode);
-        // 重置之後還沒有新的回報 / It was reset and nothing newer has been reported.
-        if (limit.resetsAt > now && limit.windowMinutes > 0) {
-            limitRows_->addWidget(limitRow(limit, limits_));
-        }
-    }
-    const bool usesClaude = std::any_of(report_.rows.cbegin(), report_.rows.cend(), [](const UsageRow& row) { return row.agent == QLatin1StringView(kClaudeCode); });
-    claudeLimits_->setVisible(usesClaude && !claude);
 }
 
 }  // namespace je

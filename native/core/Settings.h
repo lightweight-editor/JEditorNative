@@ -16,6 +16,8 @@ inline constexpr char kWindowGeometry[] = "window/geometry";
 inline constexpr char kWindowState[] = "window/state";
 /// 離開時代理視窗是不是開著 / Whether the Agents window was open when the editor ended.
 inline constexpr char kAgentsOpen[] = "window/agentsOpen";
+/// 可以執行 agy usage 問 Antigravity 的額度 / May run agy usage to ask Antigravity for its limits.
+inline constexpr char kAskAntigravity[] = "agents/askAntigravity";
 inline constexpr char kLastProject[] = "project/last";
 inline constexpr char kOpenFiles[] = "project/openFiles";
 inline constexpr char kRecentFiles[] = "project/recentFiles";

@@ -68,6 +68,8 @@ struct UsageFolders {
     QList<LogPlace> others;
     /// Crush 把紀錄放在每個專案裡，這裡列出有哪些 / Crush keeps its records inside each project, and these files list them.
     QStringList crushLists;
+    /// Claude Code 記著自己狀態的檔案 / The file in which Claude Code keeps its own state.
+    QString claudeState;
 
     /// 照代理自己的規則：它們的環境變數，沒有設定就在家目錄
     /// By the agents' own rules: their environment variables, or the home folder without them.
