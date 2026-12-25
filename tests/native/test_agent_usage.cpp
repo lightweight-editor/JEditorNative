@@ -241,7 +241,8 @@ private slots:
     }
 
     void theStatusLineKeepsTheUsersCommand() {
-        const QString helper = "C:\\Program Files\\JEditor\\JEditorMcp.exe";
+        // 反斜線只有在 Windows 上才是分隔符號 / Only on Windows does a backslash separate folders.
+        const QString helper = QDir::toNativeSeparators("C:/Program Files/JEditor/JEditorMcp.exe");
         QCOMPARE(je::claudeStatusLine("C:/je/JEditorMcp.exe", {}).value("command").toString(), QString("C:/je/JEditorMcp.exe --claude-limits"));
         const QJsonObject combined = je::claudeStatusLine(QDir::fromNativeSeparators(helper), {{"type", "command"}, {"command", "~/.claude/statusline.sh"}, {"padding", 2}});
         QCOMPARE(combined.value("command").toString(), QString("\"C:/Program Files/JEditor/JEditorMcp.exe\" --claude-limits --pass-on | ~/.claude/statusline.sh"));
