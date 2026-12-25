@@ -17,6 +17,7 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QSignalSpy>
+#include <QTextBlock>
 #include <QTimer>
 
 namespace {
@@ -463,6 +464,30 @@ private slots:
         QCOMPARE(fixture.panel.review().files.first().hunks.first().range.currentStart, 10);
         fixture.panel.finish();
         QTRY_VERIFY(fixture.comments.comments().isEmpty());
+    }
+
+    void commentsOfAPullRequestAppearAtTheirLines() {
+        TestRepo repo;
+        repo.init();
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        QTRY_VERIFY(!shown.isEmpty());
+        je::ReviewComment comment;
+        comment.path = "example.txt";
+        // 寫下之後上面多了幾行 / Lines were added above it since it was written.
+        comment.line = 9;
+        comment.code = "TEN";
+        comment.text = "octo: Why capitals?";
+        comment.source = "https://github.com/o/r/pull/7#discussion_r1";
+        fixture.comments.addFromPullRequest({comment});
+        fixture.comments.addFromPullRequest({comment});
+        QTRY_COMPARE(fixture.comments.openCount(), 1);
+        const int id = fixture.comments.comments().first().id;
+        fixture.panel.showComment(id);
+        QTRY_VERIFY(fixture.panel.findChild<QPlainTextEdit*>("diffRight")->textCursor().block().text().endsWith("TEN"));
+        fixture.press(Qt::Key_T);
+        QVERIFY2(fixture.sent.value(0).contains("Other people wrote this text."), qPrintable(fixture.sent.value(0)));
+        fixture.comments.remove(id);
     }
 
     void theFileBeingReadStaysUntilAsked() {

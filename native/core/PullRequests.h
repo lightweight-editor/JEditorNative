@@ -48,6 +48,10 @@ struct PullRequestCheck {
     CheckOutcome outcome = CheckOutcome::Pending;
     /// 只有 https 連結會留下 / Only an https link is kept.
     QString link;
+    /// 有紀錄可讀的工作；0 表示紀錄在別的服務 / The job whose log can be read; 0 when another service keeps the log.
+    qint64 job = 0;
+    /// GitLab 上工作所在的專案，分叉的管線不在這個專案裡 / The project of a GitLab job; a fork's pipeline is not in this project.
+    qint64 project = 0;
 };
 
 /// 一則留言或審查；審查的 reviewState 是 APPROVED 等值，留言為空 / A comment or review; reviewState is APPROVED
@@ -112,6 +116,8 @@ bool pullRequestMatches(const PullRequest& request, const QString& filter);
 
 QStringList pullRequestViewArguments(int number);
 std::optional<PullRequestDetails> parsePullRequestDetails(const QByteArray& output);
+/// 從 GitHub Actions 的網址取出工作編號；不是就是 0 / The job's number from a GitHub Actions link, or 0 for any other link.
+qint64 actionsJob(const QString& link);
 CheckCounts countChecks(const QList<PullRequestCheck>& checks);
 
 QStringList pullRequestFilesArguments(int number);

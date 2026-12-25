@@ -107,6 +107,7 @@ add_library(jeditor_core STATIC
     core/IssueTasks.cpp
     core/MergeRequests.cpp
     core/PullRequests.cpp
+    core/PullRequestFeedback.cpp
     core/remote.qrc
     core/ChangeLists.cpp
     core/GitCommit.cpp
@@ -454,6 +455,7 @@ add_library(jeditor_ui STATIC
     ui/SemanticColors.cpp
     ui/UpdateChecker.cpp
     ui/PullRequestsForge.cpp
+    ui/PullRequestFeedbackViews.cpp
     ui/PullRequestsPanel.cpp
     ui/MainWindowDeployment.cpp
     ui/DeploymentQueue.cpp

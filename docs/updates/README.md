@@ -102,3 +102,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261226-07 | 2026-12-26 | 發行 v0.1.0.107：代理視窗 | #done #release #ci |
 | U-20261226-08 | 2026-12-26 | 自己改的不用再審查 | #done #review #ai |
 | U-20261226-09 | 2026-12-26 | 審查可以對好幾行寫意見、略過空白變更、並排看圖片 | #done #review #ai |
+| U-20261226-10 | 2026-12-26 | 失敗檢查的紀錄與 PR 的逐行意見可以交給代理 | #done #git #review #ai |

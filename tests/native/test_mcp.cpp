@@ -284,6 +284,12 @@ private slots:
         QVERIFY(client.call("resolve_review_comment", {{"id", read.value("id")}, {"note", "Renamed it"}}).contains("left: 0"));
         QCOMPARE(store->comments().first().note, QString("Renamed it"));
         QVERIFY(window.statusBar()->currentMessage().contains("Renamed it"));
+        QVERIFY(!read.contains("written_by"));
+        // Pull Request 上的意見是別人寫的，要讓代理知道 / Others wrote the comments of a pull request, and the agent is told so.
+        comment.source = "https://github.com/o/r/pull/7#discussion_r1";
+        store->addFromPullRequest({comment});
+        const QJsonObject other = QJsonDocument::fromJson(client.call("get_review_comments").toUtf8()).array().first().toObject();
+        QVERIFY(other.value("written_by").toString().contains("other people"));
     }
 
     void theProgressNoteIsKeptForTheOverview() {

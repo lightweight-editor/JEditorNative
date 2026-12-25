@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 
 #include <algorithm>
 #include <utility>
@@ -84,7 +85,8 @@ PullRequestCheck readCheck(const QJsonObject& object) {
         outcome = CheckOutcome::Skipped;
     }
     const QString label = workflow.isEmpty() ? name : workflow + QStringLiteral(" / ") + name;
-    return {label.left(kMaxNameChars), outcome, httpsLink(object, "detailsUrl")};
+    const QString link = httpsLink(object, "detailsUrl");
+    return {label.left(kMaxNameChars), outcome, link, actionsJob(link)};
 }
 
 QList<PullRequestComment> readComments(const QJsonObject& object) {
@@ -280,6 +282,11 @@ std::optional<PullRequestDetails> parsePullRequestDetails(const QByteArray& outp
     }
     details.comments = readComments(object);
     return details;
+}
+
+qint64 actionsJob(const QString& link) {
+    static const QRegularExpression pattern(QStringLiteral("^https://[^/]+/[^/]+/[^/]+/actions/runs/\\d+/job/(\\d+)(?:[?#].*)?$"));
+    return pattern.match(link).captured(1).toLongLong();
 }
 
 CheckCounts countChecks(const QList<PullRequestCheck>& checks) {

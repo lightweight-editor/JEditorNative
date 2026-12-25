@@ -151,4 +151,11 @@ GitLab. For your own GitLab server, add `--hostname` and its address. The editor
 
 - **Git › GitHub and GitLab › View Pull Requests** lists them. Read the description, checks and comments, double-click a file to
   see its changes, and choose **Checkout** to try the branch.
+- **Checks** shows the log of a failed check when you select it. **Send to Agent** gives an [agent](collaboration-ai.md#hand-work-to-an-agent)
+  the part you selected, or the errors and the end of the log. For checks of other services, choose **Open in Browser**.
+- **Line Comments** lists what others wrote about lines of the code. Select the ones that matter. The box below shows exactly what an agent
+  would get, so read it first: other people wrote this text. Characters that cannot be seen are removed.
+  - **Send to Agent** puts it in the agent's input. You press `Enter` yourself.
+  - **Add to Review** shows the comments at their lines in the [review window](review.md#hand-your-comments-back), next to your own. Check
+    the branch out first.
 - **Git › GitHub and GitLab › Create Pull Request…** creates one from the current branch and pushes the branch first when needed.

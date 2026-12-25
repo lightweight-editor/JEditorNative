@@ -210,7 +210,8 @@ QList<PullRequestCheck> parsePipelineJobs(const QByteArray& output) {
         const QString name = text(job, "name", kMaxNameChars);
         if (!name.isEmpty()) {
             checks.append({stage.isEmpty() ? name : stage + QStringLiteral(" / ") + name, outcomeOf(text(job, "status", kMaxNameChars)),
-                           webLink(job)});
+                           webLink(job), job.value(QLatin1String("id")).toInteger(),
+                           job.value(QLatin1String("pipeline")).toObject().value(QLatin1String("project_id")).toInteger()});
         }
     }
     // API 從最新的工作排起，畫面照執行順序 / The API lists the newest job first; the view follows the order they ran in.

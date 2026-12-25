@@ -32,6 +32,8 @@ struct ReviewComment {
     QDateTime written;
     bool handled = false;
     QString note;  ///< 處理的說明 / How it was dealt with.
+    /// Pull Request 上那串意見的網址；自己寫的是空的 / The link of the conversation on the pull request; empty for the user's own.
+    QString source;
 
     bool operator==(const ReviewComment&) const = default;
 };
@@ -43,6 +45,8 @@ QString commentPlace(const ReviewComment& comment);
 /// 意見現在從第幾行開始（從 1 開始）；那幾行都改掉了就是空值
 /// The comment's first line now, from 1; nothing when all of its lines were changed away.
 std::optional<int> locateComment(const ReviewComment& comment, const QStringList& lines);
+/// 提醒代理這些文字不是使用者寫的 / Reminds an agent that the user did not write this text.
+QString othersWroteThis();
 /// 給人貼給代理的文字 / The text for pasting to an agent.
 QString reviewCommentsText(const QList<ReviewComment>& comments);
 
@@ -63,6 +67,8 @@ public:
     int openCount() const;
 
     void add(ReviewComment comment);
+    /// 放進 Pull Request 上的意見，已經有的略過 / Take in comments of a pull request, passing over those that are here already.
+    void addFromPullRequest(const QList<ReviewComment>& comments);
     void remove(int id);
     void setHandled(int id, bool handled, const QString& note = {});
     /// 看完之後不再需要處理過的意見 / Handled comments are no longer needed once the review is finished.

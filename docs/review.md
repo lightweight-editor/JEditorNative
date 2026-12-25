@@ -106,6 +106,8 @@ is written to your repository. Give them to the agent in one of these ways:
 A comment that an agent has dealt with is ticked and shows its note. Click it to see what changed since you wrote it, and choose
 **Not Done** to open it again. `Delete` removes a comment. Finishing the review removes the ones that were dealt with.
 
+Comments from a pull request can be shown here too: see [Git](git.md#github-pull-requests-and-gitlab-merge-requests).
+
 ## Choose what to compare with
 
 The box at the top left sets where the comparison starts:

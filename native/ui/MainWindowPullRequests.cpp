@@ -4,6 +4,7 @@
 
 #include "ui/MainWindow.h"
 
+#include "core/ReviewComments.h"
 #include "ui/GitIntegration.h"
 #include "ui/PullRequestsPanel.h"
 #include "ui/ToolWindows.h"
@@ -37,6 +38,11 @@ void MainWindow::showPullRequests(bool create) {
         panel = new PullRequestsPanel(git_->repository(), [this](std::function<void()> resume) { return saveAll(std::move(resume)); },
                                       {}, bottomTabs_);
         toolWindows_->addPanel(QStringLiteral("pullRequests"), panel, tr("Pull Requests"));
+        connect(panel, &PullRequestsPanel::sendRequested, this, &MainWindow::sendToAgent);
+        connect(panel, &PullRequestsPanel::reviewRequested, this, [this](const QList<ReviewComment>& comments) {
+            comments_->addFromPullRequest(comments);
+            showReview();
+        });
         connect(panel, &PullRequestsPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     }
     if (create) {

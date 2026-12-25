@@ -411,7 +411,10 @@ reads with `ast.literal_eval` and assigns only to a top-level name or an item of
 asynchronously: `gh` (`core/PullRequests`) or, for GitLab, `glab` (`core/MergeRequests`, mostly `glab api` so the JSON is
 GitLab's documented REST format). `PullRequestsForge.cpp` picks one from the remotes' host names and falls back to the other
 when the host says nothing. The panel renders PR text as Markdown without HTML or remote resources, and rebuilds before/after
-text from diff hunks for the side-by-side view. The Data View asks the
+text from diff hunks for the side-by-side view. `core/PullRequestFeedback` reads the logs of failed checks and the comments on
+lines; `PullRequestFeedbackViews` shows them. Others wrote this text, so `textFromOthers` removes invisible characters, the user sees
+the very text that `sendToAgent` offers, and everything handed over says that it is not the user's (`ReviewComment::source`, MCP
+`written_by`). The Data View asks the
 console bridge for a versioned `data` window (rows and columns on demand, clipped and time-limited) or evaluates a
 self-contained expression in a paused debugpy frame. The editor context menu (`MainWindowContextMenu.cpp`) reuses the
 main menu's actions; Settings pages carry PyCharm categories and the search box also matches the texts inside pages.
