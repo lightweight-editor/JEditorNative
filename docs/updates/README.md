@@ -86,3 +86,4 @@ Select-String -Path docs\updates\*.md -Pattern '^## U-.*#lsp'      # 依標籤 /
 | U-20261225-21 | 2026-12-25 | 把測試、問題與偵錯狀態交給代理 | #done #ai #tests #debug #review |
 | U-20261225-22 | 2026-12-25 | 代理的進度說明 | #done #ai #mcp #git |
 | U-20261225-23 | 2026-12-25 | 和 PyCharm、VS Code 比較 | #done #docs #performance |
+| U-20261225-24 | 2026-12-25 | 對外說明改成審查工作台：指南頁、導覽影片、截圖與簡介 | #done #docs #i18n |

@@ -125,13 +125,10 @@ Markdown 預覽。以下要有人在真的螢幕上用滑鼠鍵盤確認：
 
 依序進行；每項完成就刪掉並記到 `docs/updates/`。每一項都要有 Qt Test、四種語言的介面文字、英文與繁中的使用指南，並量測前後的記憶體與 CPU。
 
-第四階段：證明與對外說明（第一到第三階段已完成）
-
-- **#97** 對外說明：第一階段發布後，新增「審查 AI 的修改」指南頁，重錄導覽影片與截圖，更新 winget 的簡介與 GitHub 倉庫描述。README 與指南首頁的
-  定位文字已改，只寫現在已有的功能。
-
 發布
 
+- **#103** 發布這一版：推送 `dev`、CI 通過後合併到 `main` 並發行。同時把 GitHub 倉庫描述改成
+  "A lightweight workbench to review, debug and take over the Python code that AI writes, for Windows, Linux and macOS"。要擁有者同意才能動手。
 - **#53** winget 上架。套件識別碼是 `JE-Chen.JEditorNative`，不付費申請 Windows 簽章與 macOS 公證（擁有者決定，2026-12-24）。
   v0.1.0.91 已送出（microsoft/winget-pkgs#516501，2026-12-25）。自動檢查全部通過，貢獻者授權條款（CLA）已同意。
   剩下：等套件庫的審核人員核准，並依意見修正，直到合併。

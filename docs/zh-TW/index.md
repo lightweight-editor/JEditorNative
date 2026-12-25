@@ -19,14 +19,15 @@ JEditor Native 是 AI 寫 Python 時，人用來審查、偵錯和接手的輕�
   <source src="../assets/video/intro-zh-tw.mp4" type="video/mp4">
 </video>
 
-導覽影片長 51 秒，沒有聲音，依序示範補全、快速修正、搜尋、測試、偵錯、提交和主題。也可以[直接開啟影片檔](../assets/video/intro-zh-tw.mp4)。
+導覽影片長 57 秒，沒有聲音，依序示範查看哪些代理做完了、有提示的審查、寫意見與代理的回覆、在偵錯器裡看失敗的測試、修正和提交。也可以[直接開啟影片檔](../assets/video/intro-zh-tw.mp4)。
 
 ## 從這裡開始
 
 1. 在 Windows、Linux 或 macOS 上[安裝](install.md)編輯器。
 2. [開啟第一個專案](first-project.md)，選好 Python，執行並偵錯一次，大約十分鐘。
-3. 讀[視窗介面](interface.md)，知道東西都放在哪裡。
-4. 把[快捷鍵速查表](shortcuts.md)放在手邊。用過 PyCharm 的人不必重學。
+3. 代理改過專案之後，照著[審查 AI 的修改](review-ai-changes.md)做一次。
+4. 讀[視窗介面](interface.md)，知道東西都放在哪裡。
+5. 把[快捷鍵速查表](shortcuts.md)放在手邊。用過 PyCharm 的人不必重學。
 
 想邊做邊學，可以開啟 **說明 › 學習 IDE 功能**，編輯器裡有五堂短課程。
 
@@ -38,7 +39,8 @@ JEditor Native 是 AI 寫 Python 時，人用來審查、偵錯和接手的輕�
 | 跳到檔案、符號和使用處，搜尋整個專案 | [導覽與搜尋](navigation.md) |
 | 補全、檢查、格式化和重構程式碼 | [程式碼智慧與重構](code-intelligence.md) |
 | 執行、偵錯、測試、分析效能 | [執行、偵錯與測試](run-debug-test.md) |
-| 查看 AI 代理或同事改了什麼，決定保留或還原 | [審查修改](review.md) |
+| 檢查 AI 代理做的事，從第一處修改到提交 | [審查 AI 的修改](review-ai-changes.md) |
+| 查審查視窗的按鍵與規則 | [審查修改](review.md) |
 | 提交、開分支、解決衝突、審查 Pull Request | [Git](git.md) |
 | 使用終端機、筆記本、資料庫、Docker 或 HTTP 請求 | [工具](tools.md) |
 | 透過 SSH 或在容器裡工作 | [遠端工作](remote.md) |

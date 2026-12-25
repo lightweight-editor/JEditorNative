@@ -20,15 +20,17 @@ that start only when you need them.
   <source src="assets/video/intro-en.mp4" type="video/mp4">
 </video>
 
-The tour takes 51 seconds and has no sound: completion, a quick fix, search, tests, debugging, a commit and the themes.
+The tour takes 57 seconds and has no sound: which agents are done, a review with hints, a comment and its answer, a failed test in the
+debugger, the fix and the commit.
 You can also [open the video file](assets/video/intro-en.mp4).
 
 ## Start here
 
 1. [Install](install.md) the editor on Windows, Linux or macOS.
 2. [Open your first project](first-project.md), choose its Python, run it and debug it. This takes about ten minutes.
-3. Read [The window](interface.md) to see where everything is.
-4. Keep the [shortcut cheat sheet](shortcuts.md) nearby. If you come from PyCharm, your fingers already know it.
+3. [Review what AI changed](review-ai-changes.md) when an agent has worked on it.
+4. Read [The window](interface.md) to see where everything is.
+5. Keep the [shortcut cheat sheet](shortcuts.md) nearby. If you come from PyCharm, your fingers already know it.
 
 Prefer to learn by doing? **Help › Learn IDE Features** opens five short lessons inside the editor.
 
@@ -40,7 +42,8 @@ Prefer to learn by doing? **Help › Learn IDE Features** opens five short lesso
 | Jump to files, symbols and usages, and search the project | [Navigation and search](navigation.md) |
 | Complete, check, reformat and refactor code | [Code intelligence and refactoring](code-intelligence.md) |
 | Run, debug, test, profile | [Run, debug and test](run-debug-test.md) |
-| See what an AI agent or a teammate changed, and accept or revert it | [Review changes](review.md) |
+| Check what an AI agent did, from its first change to your commit | [Review what AI changed](review-ai-changes.md) |
+| Look up the keys and rules of the Review window | [Review changes](review.md) |
 | Commit, branch, resolve conflicts, review pull requests | [Git](git.md) |
 | Use the terminal, notebooks, databases, Docker or HTTP requests | [Tools](tools.md) |
 | Work on a server over SSH or in a container | [Remote work](remote.md) |
