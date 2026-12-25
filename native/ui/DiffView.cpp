@@ -400,6 +400,8 @@ void DiffView::showRightLine(int line) {
 void DiffView::selectHunk(int index) {
     const int count = static_cast<int>(comparison_.hunks.size());
     if (count == 0) {
+        // 比對還沒完成，完成後就到這裡 / The comparison is still running and goes here once it is done.
+        firstHunk_ = std::max(index, 0);
         return;
     }
     current_ = index < 0 ? count - 1 : index % count;

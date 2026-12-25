@@ -279,6 +279,49 @@ private slots:
         QVERIFY(je::readReview(open(repo), {}).reviewed.has_value());
     }
 
+    /// 按得比畫面快：上一個檔案晚到的結果不能移動新檔案裡的位置
+    /// Keys faster than the screen: a late result of the last file must not move the place in the new one.
+    void keysMayBeFasterThanTheScreen() {
+        TestRepo repo;
+        repo.init();
+        repo.git({"commit", "-am", "clean"});
+        constexpr int kFiles = 30;
+        const auto name = [](int i) { return QStringLiteral("file%1.txt").arg(i, 3, 10, QLatin1Char('0')); };
+        const auto lines = [](int i) { return numbered(400, QByteArray::number(i) + " "); };
+        for (int i = 0; i < kFiles; ++i) {
+            repo.write(name(i), lines(i));
+        }
+        repo.git({"add", "-A"});
+        repo.git({"commit", "-m", "files"});
+        // 一處、三處輪流：從只有一處的檔案走到有三處的，再走回來 / One change and three in turn, to walk from the shorter to the longer and back.
+        for (int i = 0; i < kFiles; ++i) {
+            QByteArray text = lines(i);
+            for (const char* line : {" 10\n", " 200\n", " 390\n"}) {
+                if (i % 2 == 1 || QByteArray(line) == " 10\n") {
+                    text.replace(QByteArray::number(i) + line, "changed here\n");
+                }
+            }
+            repo.write(name(i), text);
+        }
+        for (const int pace : {0, 1, 3}) {
+            QTemporaryDir store;
+            PanelFixture fixture(store.path(), repo.dir.path());
+            QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+            QTRY_VERIFY_WITH_TIMEOUT(!shown.isEmpty(), 20000);
+            const int total = fixture.panel.unseenCount();
+            QCOMPARE(total, kFiles / 2 * 4);
+            for (int i = 0; i < total; ++i) {
+                QCOMPARE(fixture.panel.unseenCount(), total - i);
+                fixture.press(Qt::Key_M);
+                for (int round = 0; round < pace; ++round) {
+                    QTest::qSleep(1);
+                    QCoreApplication::processEvents();
+                }
+            }
+            QCOMPARE(fixture.panel.unseenCount(), 0);
+        }
+    }
+
     void keysMoveRevertUndoAndOpen() {
         TestRepo repo;
         repo.init();
@@ -404,8 +447,8 @@ private slots:
         }
         // 重新開啟後意見還在；處理過的意見顯示寫了之後的修改 / Comments survive a restart, and a handled one shows what changed since.
         PanelFixture fixture(store_.path(), repo.dir.path());
-        QTRY_COMPARE(fixture.comments.openCount(), 1);
         QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        QTRY_COMPARE(fixture.comments.openCount(), 1);
         QTRY_VERIFY(!shown.isEmpty());
         repo.write("example.txt", "ONE\nextra\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten steps\n");
         fixture.comments.setHandled(1, true, "Removed it");

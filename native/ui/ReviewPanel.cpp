@@ -439,6 +439,10 @@ void ReviewPanel::goTo(Place place) {
         }
         return;
     }
+    // 上一個檔案留在畫面上，直到新的讀好；但它晚到的比對結果不能再移動位置，那會指到新檔案裡不存在的地方
+    // The last file stays on screen until the new one has been read, but its late result must no longer move the place: that could point
+    // to a change which the new file does not have.
+    diff_ = nullptr;
     const quint64 request = ++shown_;
     shownTexts_ = {};
     problems_.clear();
@@ -504,7 +508,7 @@ void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
         if (diff != diff_) {
             return;
         }
-        if (diff->currentHunk() >= 0 && diff->currentHunk() != hunk_) {
+        if (diff->currentHunk() >= 0 && diff->currentHunk() != hunk_ && diff->currentHunk() < review_.files.at(file_).hunks.size()) {
             hunk_ = diff->currentHunk();
             updateStatus();
         }
