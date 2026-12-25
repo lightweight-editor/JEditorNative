@@ -195,9 +195,21 @@ void SharedDebug::describe(int frame, const QString& root, QObject* context, std
         return;
     }
     const int shown = frame >= 0 && frame < session_->frames().size() ? frame : topFrame();
-    text += QStringLiteral("\n\nCall stack, innermost first:\n") + stackText(shown, root) + QStringLiteral("\n\nVariables of frame %1:\n").arg(shown);
-    const auto settle = once<const QString&>([text, output, done = std::move(done)](const QString& variables) { done(text + variables + output); });
-    session_->inspectFrame(shown, context, [settle](const QList<DebugVariable>& variables) { settle(variablesText(variables)); });
+    describeFrame(shown, root, context, [text, output, done = std::move(done)](const QString& frameText) { done(text + frameText + output); });
+}
+
+void SharedDebug::describeStop(const QString& root, QObject* context, std::function<void(const QString&)> done) {
+    if (!session_->isPaused() || session_->frames().isEmpty()) {
+        return;
+    }
+    const QString reason = QStringLiteral("My program is stopped in the debugger: %1.").arg(session_->stopReason());
+    describeFrame(topFrame(), root, context, [reason, done = std::move(done)](const QString& frameText) { done(reason + frameText + u'\n'); });
+}
+
+void SharedDebug::describeFrame(int frame, const QString& root, QObject* context, std::function<void(const QString&)> done) {
+    const QString text = QStringLiteral("\n\nCall stack, innermost first:\n") + stackText(frame, root) + QStringLiteral("\n\nVariables of frame %1:\n").arg(frame);
+    const auto settle = once<const QString&>([text, done = std::move(done)](const QString& variables) { done(text + variables); });
+    session_->inspectFrame(frame, context, [settle](const QList<DebugVariable>& variables) { settle(variablesText(variables)); });
     QTimer::singleShot(kVariablesMs, context, [settle] { settle(QStringLiteral("not available in time")); });
 }
 

@@ -55,6 +55,8 @@ constexpr int kFilterDelayMs = 120;
 constexpr char kResultFile[] = "results.xml";
 constexpr int kOutputTailLines = 60;
 constexpr int kMaxAnnounced = 20;
+// 一次交給代理的上限，再多代理也是一個一個修 / The most that goes to an agent at once, as it fixes them one by one anyway.
+constexpr int kMaxSentFailures = 20;
 
 int nextSession() {
     static int last = 0;
@@ -108,6 +110,7 @@ TestConsole::TestConsole(QWidget* parent, BeforeRemoteRun beforeRemote)
       rerunFailedButton_(toolButton(this, IconId::Refresh, tr("Rerun Failed"), tr("Run only the tests that failed"), IconTone::Error)),
       runSelectedButton_(toolButton(this, IconId::Run, tr("Run Selected"), tr("Run the selected tests"), IconTone::Success)),
       debugButton_(toolButton(this, IconId::Debug, tr("Debug Test"), tr("Debug the selected test and stop where it fails"), IconTone::Success)),
+      sendButton_(toolButton(this, IconId::Terminal, tr("Send to Agent"), tr("Put the failed tests in an agent's terminal"))),
       stopButton_(toolButton(this, IconId::Stop, tr("Stop"), tr("Stop the test run"), IconTone::Error)),
       filter_(new QLineEdit(this)),
       showPassed_(new QCheckBox(tr("Show passed"), this)),
@@ -124,6 +127,7 @@ TestConsole::TestConsole(QWidget* parent, BeforeRemoteRun beforeRemote)
       beforeRemote_(std::move(beforeRemote)) {
     rerunFailedButton_->setObjectName(QStringLiteral("rerunFailed"));
     debugButton_->setObjectName(QStringLiteral("debugTest"));
+    sendButton_->setObjectName(QStringLiteral("sendFailures"));
     tree_->setUniformRowHeights(true);
     tree_->setHeaderLabels({tr("Test"), tr("Time")});
     tree_->header()->resizeSection(kNameColumn, scaled(kNameColumnWidth));
@@ -163,7 +167,7 @@ QWidget* TestConsole::createToolbar() {
     auto* layout = new QHBoxLayout(bar);
     layout->setContentsMargins(toolBarMargins());
     layout->setSpacing(toolBarSpacing());
-    for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_, debugButton_, stopButton_}) {
+    for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_, debugButton_, sendButton_, stopButton_}) {
         layout->addWidget(button);
         button->setEnabled(false);
     }
@@ -187,6 +191,7 @@ QWidget* TestConsole::createToolbar() {
     connect(rerunFailedButton_, &QToolButton::clicked, this, &TestConsole::rerunFailed);
     connect(runSelectedButton_, &QToolButton::clicked, this, &TestConsole::runSelected);
     connect(debugButton_, &QToolButton::clicked, this, &TestConsole::debugSelected);
+    connect(sendButton_, &QToolButton::clicked, this, [this] { sendFailures(false); });
     connect(stopButton_, &QToolButton::clicked, this, &TestConsole::stop);
     connect(filter_, &QLineEdit::textChanged, filterTimer_, qOverload<>(&QTimer::start));
     connect(filterTimer_, &QTimer::timeout, this, &TestConsole::applyFilter);
@@ -270,7 +275,7 @@ void TestConsole::start(QStringList targets, int session) {
     details_->clear();
     stack_->setCurrentWidget(output_);
     summary_->setText(tr("Running…"));
-    for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_}) {
+    for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_, sendButton_}) {
         button->setEnabled(false);
     }
     stopButton_->setEnabled(true);
@@ -353,6 +358,23 @@ void TestConsole::debugSelected() {
     emit debugRequested(command);
 }
 
+void TestConsole::sendFailures(bool selectedOnly) {
+    const QStringList ids = selectedOnly ? selectedNodeIds() : QStringList();
+    QList<TestCaseResult> chosen;
+    for (const TestCaseResult& result : results_) {
+        // 選了檔案或類別時含底下的全部 / A selected file or class stands for everything under it.
+        const bool selected = std::any_of(ids.cbegin(), ids.cend(), [&result](const QString& id) {
+            return result.nodeId == id || result.nodeId.startsWith(id + QStringLiteral("::")) || result.nodeId.startsWith(id + u'[');
+        });
+        if (!selectedOnly || selected) {
+            chosen.append(result);
+        }
+    }
+    if (const QString text = failuresText(chosen, kMaxSentFailures); !text.isEmpty()) {
+        emit sendRequested(QStringLiteral("These tests fail:\n\n") + text + u'\n');
+    }
+}
+
 void TestConsole::showMenu(const QPoint& position) {
     if (tree_->selectedItems().isEmpty()) {
         return;
@@ -361,6 +383,7 @@ void TestConsole::showMenu(const QPoint& position) {
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->addAction(icon(IconId::Run, IconTone::Success), tr("Run Selected"), this, &TestConsole::runSelected)->setEnabled(!isRunning());
     menu->addAction(icon(IconId::Debug, IconTone::Success), tr("Debug This Test"), this, &TestConsole::debugSelected)->setEnabled(selectedTest() != nullptr);
+    menu->addAction(icon(IconId::Terminal), tr("Send to Agent"), this, [this] { sendFailures(true); })->setEnabled(!failed_.isEmpty());
     menu->addAction(tr("Go to Source"), this, [this] { activate(tree_->selectedItems().value(0)); });
     menu->popup(tree_->viewport()->mapToGlobal(position));
 }
@@ -434,6 +457,7 @@ void TestConsole::finish(const QString& text) {
     summary_->setText(text);
     runAllButton_->setEnabled(true);
     rerunFailedButton_->setEnabled(!failed_.isEmpty());
+    sendButton_->setEnabled(!failed_.isEmpty());
     runSelectedButton_->setEnabled(!results_.isEmpty());
     stopButton_->setEnabled(false);
     emit ended(totals_.passed, totals_.failed + totals_.errors, text);
@@ -602,6 +626,7 @@ TestConsole* TestsPanel::addConsole(const QString& title) {
     tabs_->addTab(console, title);
     connect(console, &TestConsole::locationActivated, this, &TestsPanel::locationActivated);
     connect(console, &TestConsole::debugRequested, this, &TestsPanel::debugRequested);
+    connect(console, &TestConsole::sendRequested, this, &TestsPanel::sendRequested);
     connect(console, &TestConsole::runningChanged, this, [this] { emit runningChanged(isRunning()); });
     connect(console, &TestConsole::ended, this, [this, console](int passed, int failed, const QString& summary) {
         emit sessionEnded(console->windowTitle(), passed, failed, summary);

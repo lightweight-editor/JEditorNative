@@ -208,6 +208,7 @@ void MainWindow::createDocks() {
             [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
 
     problems_ = new ProblemsPanel(lsp_, this);
+    connect(problems_, &ProblemsPanel::sendRequested, this, &MainWindow::sendToAgent);
     run_ = new RunPanel(this);
     devContainer_ = new DevContainerSession(run_, this);
     search_ = new SearchPanel(fileIndex_, this);

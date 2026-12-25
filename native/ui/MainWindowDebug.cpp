@@ -218,6 +218,12 @@ void MainWindow::createDebugActions(QMenu* runMenu) {
         }
         debugPanel_->addToolbarAction(action);
     }
+    auto* send = new QAction(icon(IconId::Terminal), tr("Send to Agent"), this);
+    send->setObjectName(QStringLiteral("sendDebugState"));
+    send->setToolTip(tr("Put the call stack and the variables in an agent's terminal"));
+    connect(send, &QAction::triggered, this, &MainWindow::sendDebugStateToAgent);
+    debugPanel_->addToolbarAction(send);
+    pausedActions_.append(send);
     updateDebugState();
 }
 

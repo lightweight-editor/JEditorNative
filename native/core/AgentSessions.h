@@ -28,6 +28,9 @@ struct AgentSession {
     /// 這個狀態從什麼時候開始 / When this phase began.
     QDateTime since;
 
+    /// 由代理自己的 hook 回報，不是從終端機看出來的 / Reported by the agent's own hooks rather than guessed from its terminal.
+    bool reportsItself() const;
+
     bool operator==(const AgentSession&) const = default;
 };
 

@@ -9,11 +9,13 @@
 #include "ui/AgentMonitor.h"
 #include "ui/McpBridge.h"
 #include "ui/NotificationCenter.h"
+#include "ui/SharedDebug.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
 
 #include <QApplication>
 #include <QClipboard>
+#include <QCursor>
 #include <QDir>
 #include <QJsonDocument>
 #include <QFutureWatcher>
@@ -149,6 +151,54 @@ void MainWindow::addAgentHookActions(QMenu* menu) {
     };
     addAction(hooks, QStringLiteral("Claude Code"), QKeySequence(), [copy] { copy(claudeStatusHooks(McpBridge::helperPath()), QStringLiteral("~/.claude/settings.json")); });
     addAction(hooks, QStringLiteral("Codex"), QKeySequence(), [copy] { copy(codexStatusHooks(McpBridge::helperPath()), QStringLiteral("~/.codex/hooks.json")); });
+}
+
+void MainWindow::sendToAgent(const QString& text) {
+    QList<AgentSession> here;
+    for (const AgentSession& agent : agents_->everywhere()) {
+        if (terminal_->terminalNamed(agent.terminal) != nullptr) {
+            here.append(agent);
+        }
+    }
+    if (here.isEmpty()) {
+        // 也許是認不出來的代理，交給目前的終端機 / It may be an agent that is not recognized, so use the current terminal.
+        offerToAgent(text, terminal_->currentTerminal(), nullptr);
+        return;
+    }
+    if (here.size() == 1) {
+        offerToAgent(text, terminal_->terminalNamed(here.constFirst().terminal), &here.constFirst());
+        return;
+    }
+    auto* menu = new QMenu(this);
+    menu->setObjectName(QStringLiteral("agentTargets"));
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addSection(tr("Send to"));
+    for (const AgentSession& agent : std::as_const(here)) {
+        menu->addAction(agentIcon(agent.phase), agentText(agent).replace(u'&', QStringLiteral("&&")), this,
+                        [this, text, agent] { offerToAgent(text, terminal_->terminalNamed(agent.terminal), &agent); });
+    }
+    menu->setActiveAction(menu->actions().value(1));
+    menu->popup(QCursor::pos());
+}
+
+void MainWindow::offerToAgent(const QString& text, TerminalWidget* terminal, const AgentSession* agent) {
+    // 正在等核准時，貼上的內容可能被當成回答；只有代理自己回報的才確定是在等核准
+    // While it waits for approval, pasted text could be taken for the answer. Only an agent's own report makes that certain.
+    const bool asking = agent != nullptr && agent->phase == AgentSession::Phase::Waiting && agent->reportsItself();
+    if (!asking && terminal != nullptr && terminal->offerText(text)) {
+        showBottomPanel(terminal_);
+        terminal_->showTerminal(terminal);
+        terminal->setFocus();
+        statusBar()->showMessage(tr("The text is in the terminal. Add to it if you like, then press Enter to send it."), kStatusMs);
+        return;
+    }
+    QApplication::clipboard()->setText(text);
+    statusBar()->showMessage(asking ? tr("%1 is waiting for an answer, so the text was copied instead. Paste it once you have answered.").arg(agent->agent)
+                                    : tr("No agent is ready for pasted text in this window's terminals, so the text was copied instead."), kStatusMs);
+}
+
+void MainWindow::sendDebugStateToAgent() {
+    sharedDebug_->describeStop(projectRoot_, this, [this](const QString& text) { sendToAgent(text); });
 }
 
 void MainWindow::startAgent(const AgentRequest& request) {

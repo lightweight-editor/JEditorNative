@@ -799,12 +799,7 @@ void ReviewPanel::nextHint() {
 }
 
 void ReviewPanel::sendComments(const QString& text) {
-    if (hooks_.sendToTerminal(text)) {
-        emit message(tr("The comments are in the terminal. Press Enter there to send them."));
-        return;
-    }
-    commentBar_->copyOpen();
-    emit message(tr("The terminal is not ready for pasted text, so the comments were copied instead."));
+    hooks_.sendToAgent(text);
 }
 
 void ReviewPanel::revertCurrent() {

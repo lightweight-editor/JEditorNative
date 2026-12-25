@@ -271,6 +271,10 @@ read from the repository, so opening somebody else's project runs nothing. `core
 passes the prompt as one argument. Batch files are never run, because `cmd.exe` would interpret the prompt; for npm's, the JavaScript
 they name runs through node. The only thing added to the user's command is `--settings` with the status hooks for Claude Code.
 
+**Handing work to agents.** Tests, problems, the stopped debugger and review comments all end in `MainWindow::sendToAgent`. It pastes into the
+terminal of an agent of this window with bracketed paste and never presses Enter. Without such a terminal, or while the agent's own hooks
+say that it waits for approval, it copies instead, because pasted text could be taken for the answer.
+
 Every tool has a `McpAccess` level (read, run, change). The user chooses the level per project (`project-<hash>/mcpAccess`, read
 by default, never exported). The helper lists only allowed tools, but `MainWindow::mcpBridge` makes the decision for each call.
 The editor resolves paths inside the project only and reads files and searches on workers.

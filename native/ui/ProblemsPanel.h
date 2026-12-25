@@ -39,6 +39,8 @@ signals:
     void countsChanged(int errors, int warnings);
     void inspectRequested();
     void stopInspectionRequested();
+    /// 把問題交給代理 / Hand problems to an agent.
+    void sendRequested(const QString& text);
     void notebookLocationActivated(const QString& path, int cell, int line, int column);
 
 private:
@@ -46,12 +48,15 @@ private:
     void displayBatch(const std::shared_ptr<ProblemList>& view, quint64 generation);
     ProblemsByFile problemsInScope() const;
     void onItemActivated(QTreeWidgetItem* item);
+    void showMenu(const QPoint& position);
+    void send(const ProblemsByFile& problems);
 
     LspManager* manager_;
     QTreeWidget* tree_;
     QComboBox* scope_;
     QToolButton* inspect_;
     QToolButton* wholeProject_;
+    QToolButton* send_;
     QLabel* notes_;
     quint64 generation_ = 0;
     QString currentFile_;

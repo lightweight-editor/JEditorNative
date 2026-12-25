@@ -93,10 +93,7 @@ ReviewPanel* MainWindow::reviewPanel() {
         const CodeEditor* editor = editorForPath(reviewedPath(path));
         return editor != nullptr && editor->document()->isModified();
     };
-    hooks.sendToTerminal = [this](const QString& text) {
-        TerminalWidget* terminal = terminal_->currentTerminal();
-        return terminal != nullptr && terminal->offerText(text);
-    };
+    hooks.sendToAgent = [this](const QString& text) { sendToAgent(text); };
     hooks.problems = [this](const QString& path, const QString& text, const ReviewPanel::ProblemsReady& ready) { findReviewProblems(path, text, ready); };
     hooks.coverage = [this](const QString& path, bool* outdated) { return reviewCoverage(path, outdated); };
     review_ = new ReviewPanel(checkpoints_, comments_, std::move(hooks), bottomTabs_);

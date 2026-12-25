@@ -6,7 +6,8 @@ nav_order: 9
 # Review changes
 
 When a coding agent, a script or a teammate changes your project, the **Review** window shows every change in one place and
-remembers which ones you have seen. Open it with **Git › Review Changes** or `Ctrl+Alt+Shift+K`.
+remembers which ones you have seen. Open it with **Git › Review Changes** or `Ctrl+Alt+Shift+K`. This page is the reference; for a
+walk-through, see [Review what AI changed](review-ai-changes.md).
 
 From a terminal, `JEditorNative --review` opens the changes of the project you are in. See
 [Open something from a terminal](install.md#open-something-from-a-terminal).
@@ -26,7 +27,7 @@ The changed files are on the left and the selected one is on the right, next to 
 | `Enter` | Open the file in the editor at this line |
 | `H` | Go to the next hint |
 | `C` | Write a comment on this line |
-| `T` | Put the open comments in the terminal |
+| `T` | Put the open comments in an agent's terminal |
 | `Shift+C` | Copy the open comments |
 | `G` | Refresh |
 | `Shift+F` | Mark everything as reviewed |
@@ -59,8 +60,7 @@ go from one to the next, or click a reason to go to its line.
 Press `C` on a line, write what should be different and press `Ctrl+Enter`. The comments are listed below the changes, and nothing
 is written to your repository. Give them to the agent in one of these ways:
 
-- `T` puts them in the current terminal, for example at the prompt of the agent that runs there. You press `Enter` yourself. If the
-  program there does not accept pasted text, they are copied instead.
+- `T` puts them in the input of an [agent](collaboration-ai.md#hand-work-to-an-agent) in this window's terminals. You press `Enter` yourself.
 - `Shift+C` copies them.
 - An agent connected through the [MCP server](collaboration-ai.md#mcp-server) can read them itself and report each one when it is
   done.

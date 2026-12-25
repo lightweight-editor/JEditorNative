@@ -30,6 +30,7 @@ add_library(jeditor_core STATIC
     core/ReviewHints.cpp
     core/AgentSessions.cpp
     core/AgentLaunch.cpp
+    core/AgentHandoff.cpp
     core/WorktreeOverview.cpp
     core/ReviewComments.cpp
     core/TextSearch.cpp

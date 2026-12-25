@@ -161,6 +161,21 @@ else, let the agent report its state:
 The hooks only write a small file in the editor's settings folder on this computer. It holds the agent's name, its folder, its state
 and what it is waiting for, and never your prompts or the agent's answers.
 
+### Hand work to an agent
+
+**Send to Agent** puts text in the input of an agent that runs in this window's terminals. You can add to it, and nothing is sent until you
+press `Enter`. With several agents, you choose which one gets it.
+
+| From | What it sends |
+| --- | --- |
+| **Tests** window | The failed tests with the end of their traceback. Right-click to send only the selected ones |
+| **Problems** window | The problems shown, up to 100. Right-click to send one file or one problem |
+| **Debug** window, while the program is stopped | Why and where it stopped, the call stack and the variables |
+| [Review](review.md) (`T`) | Your open comments |
+
+The text is copied instead when no agent can take it, or when the agent is waiting for your approval, so that it never passes for the
+answer. Look through the variables before you press `Enter`: they may hold data that the agent's provider should not see.
+
 ### Connect over HTTP
 
 For programs that can only use HTTP, turn on **Tools › MCP Server › Serve over HTTP**, then choose **Copy HTTP Client

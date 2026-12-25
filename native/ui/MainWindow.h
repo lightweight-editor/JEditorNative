@@ -508,6 +508,11 @@ private:
     void runAgentSetup(const AgentRequest& request, qsizetype step);
     void launchAgent(const AgentRequest& request);
     void updateTerminalContext();
+    /// 放進代理的輸入欄，由使用者按 Enter；有好幾個代理時先問要給誰
+    /// Puts text in an agent's input for the user to submit, and asks which agent when there are several.
+    void sendToAgent(const QString& text);
+    void offerToAgent(const QString& text, TerminalWidget* terminal, const AgentSession* agent);
+    void sendDebugStateToAgent();
     /// target 是檔案、資料夾或節點 id / target is a file, a folder or a node id.
     static RunConfig testConfig(const QString& target);
     void runPytest(const QString& title, const RunCommand& command);

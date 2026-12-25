@@ -47,7 +47,6 @@ struct PanelFixture {
     je::CheckpointQueue queue;
     je::ReviewCommentStore comments;
     QStringList sent;
-    bool terminalReady = false;
     QStringList opened;
     QStringList messages;
     QSet<QString> unsaved;
@@ -59,12 +58,7 @@ struct PanelFixture {
     PanelFixture(const QString& store, const QString& project)
         : queue(store), comments(&queue), panel(&queue, &comments, {[this](const QString& path, int line) { opened.append(QStringLiteral("%1:%2").arg(path).arg(line)); },
                                        [this](const QString& path) { return unsaved.contains(path); },
-                                       [this](const QString& text) {
-                                           if (terminalReady) {
-                                               sent.append(text);
-                                           }
-                                           return terminalReady;
-                                       },
+                                       [this](const QString& text) { sent.append(text); },
                                        [this](const QString&, const QString&, const je::ReviewPanel::ProblemsReady& ready) { ready(problems, checked); },
                                        [this](const QString& path, bool*) { return marks.value(path); }}, nullptr) {
         QObject::connect(&panel, &je::ReviewPanel::message, &panel, [this](const QString& text) { messages.append(text); });
@@ -404,11 +398,6 @@ private slots:
             QCOMPARE(written.path, QString("example.txt"));
             QCOMPARE(written.line, 11);
             QCOMPARE(written.code, QString("TEN"));
-            // 終端機沒準備好時不送，改成複製 / Nothing is sent to a terminal that is not ready; the text is copied.
-            fixture.press(Qt::Key_T);
-            QVERIFY(fixture.sent.isEmpty());
-            QVERIFY(fixture.messages.last().contains("copied"));
-            fixture.terminalReady = true;
             fixture.press(Qt::Key_T);
             QCOMPARE(fixture.sent.size(), 1);
             QVERIFY(fixture.sent.first().contains("#1 example.txt:11\n> TEN\nRemove this jump"));

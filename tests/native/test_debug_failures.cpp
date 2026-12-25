@@ -7,6 +7,9 @@
 #include "ui/MainWindow.h"
 #include "ui/TestsPanel.h"
 
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
 #include <QProcess>
 #include <QSettings>
 #include <QTemporaryDir>
@@ -92,11 +95,26 @@ private slots:
         QVERIFY(debug->isEnabled());
         auto* session = window.findChild<je::DebugSession*>();
         QSignalSpy reached(session, &je::DebugSession::locationReached);
+        auto* send = tests->findChild<QToolButton*>("sendFailures");
+        QVERIFY(send->isEnabled());
+        send->click();
+        // 這裡沒有代理，所以改成複製 / No agent runs here, so the text is copied.
+        QString sent = QApplication::clipboard()->text();
+        QVERIFY2(sent.contains("test_helper") && sent.contains("test_assertion") && sent.contains("too big"), qPrintable(sent));
+        QVERIFY(!sent.contains("test_ok"));
         debug->click();
         QTRY_VERIFY_WITH_TIMEOUT(!reached.isEmpty() || !session->isActive(), kTimeoutMs);
         QVERIFY(!reached.isEmpty());
         QCOMPARE(QFileInfo(reached.first().at(0).toString()).fileName(), QString("test_checks.py"));
         QCOMPARE(reached.first().at(1).toInt(), line);
+        QApplication::clipboard()->clear();
+        auto* state = window.findChild<QAction*>("sendDebugState");
+        QTRY_VERIFY(state->isEnabled());
+        state->trigger();
+        QTRY_VERIFY_WITH_TIMEOUT(!QApplication::clipboard()->text().isEmpty(), kTimeoutMs);
+        sent = QApplication::clipboard()->text();
+        QVERIFY2(sent.contains("Call stack") && sent.contains(QStringLiteral("test_checks.py:%1").arg(line + 1)), qPrintable(sent));
+        QVERIFY2(sent.contains(test == "test_helper" ? "value = 2" : "left = 3"), qPrintable(sent));
         session->stop();
         QTRY_VERIFY_WITH_TIMEOUT(!session->isActive(), kTimeoutMs);
     }

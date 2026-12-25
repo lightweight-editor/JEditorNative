@@ -41,6 +41,10 @@ public:
     /// 狀態、呼叫堆疊、這一層的變數，以及上次之後的輸出。frame 是 -1 時取第一個有原始碼的一層。
     /// The state, the call stack, one frame's variables and the output since the last time. A frame of -1 is the first with a source.
     void describe(int frame, const QString& root, QObject* context, std::function<void(const QString&)> done);
+    /// 停在哪裡：原因、呼叫堆疊與變數，給人交給代理用；不影響用戶端下次讀到的輸出
+    /// Where the program is stopped, for the user to hand to an agent: the reason, call stack and variables. The output that a client reads next
+    /// stays.
+    void describeStop(const QString& root, QObject* context, std::function<void(const QString&)> done);
     /// 第一個有原始碼的一層 / The first frame with a source.
     int topFrame() const;
 
@@ -57,6 +61,7 @@ private:
     bool isSettled() const;
     QString stateText() const;
     QString stackText(int frame, const QString& root) const;
+    void describeFrame(int frame, const QString& root, QObject* context, std::function<void(const QString&)> done);
 
     DebugSession* session_;
     bool client_ = false;

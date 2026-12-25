@@ -166,6 +166,10 @@ void forgetTerminalAgents(const QString& folder, const QString& terminal) {
     }
 }
 
+bool AgentSession::reportsItself() const {
+    return !id.startsWith(QLatin1StringView(kTerminalPrefix));
+}
+
 QString agentTerminalName(int number) {
     return QStringLiteral("%1-%2").arg(QCoreApplication::applicationPid()).arg(number);
 }
@@ -183,7 +187,7 @@ QList<AgentSession> readAgentSessions(const QString& folder) {
     }
     const QList<AgentSession> all = sessions;
     sessions.removeIf([&all](const AgentSession& session) {
-        return session.id.startsWith(QLatin1StringView(kTerminalPrefix)) && std::any_of(all.cbegin(), all.cend(), [&session](const AgentSession& other) {
+        return !session.reportsItself() && std::any_of(all.cbegin(), all.cend(), [&session](const AgentSession& other) {
                    return other.terminal == session.terminal && other.id != session.id;
                });
     });

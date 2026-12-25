@@ -35,6 +35,7 @@ void MainWindow::createTestsPanel() {
     connect(tests_, &TestsPanel::locationActivated, this,
             [this](const QString& path, int line, int column) { openLocation(path, {line, column}); });
     connect(tests_, &TestsPanel::debugRequested, this, &MainWindow::debugTest);
+    connect(tests_, &TestsPanel::sendRequested, this, &MainWindow::sendToAgent);
     connect(tests_, &TestsPanel::sessionSettled, this, &MainWindow::recordTests);
 }
 

@@ -39,9 +39,9 @@ public:
         /// 相對於倉庫根目錄的路徑，行號從 0 開始 / The path is relative to the repository root and lines count from 0.
         std::function<void(const QString& path, int line)> openFile;
         std::function<bool(const QString& path)> hasUnsavedChanges;
-        /// 把文字放進終端機，不替使用者送出；放不進去時回傳 false / Put text in the terminal without submitting it; false when it
-        /// cannot take it.
-        std::function<bool(const QString& text)> sendToTerminal;
+        /// 把文字放進代理的終端機，不替使用者送出；放不進去時改成複製。結果由它自己說明
+        /// Puts text in an agent's terminal without submitting it, or copies it when that does not work. It reports the result itself.
+        std::function<void(const QString& text)> sendToAgent;
         /// 檔案現在的問題；text 是畫面上的內容，磁碟或編輯器裡的不一樣時算沒有檢查。可以是空的
         /// The file's problems now. text is the content on screen; when the disk or the editor has something else, it counts as not
         /// checked. May be empty.

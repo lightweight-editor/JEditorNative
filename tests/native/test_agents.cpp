@@ -11,14 +11,17 @@
 #include "ui/ReviewPanel.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
+#include "ui/TestsPanel.h"
 
 #include "GitFixture.h"
 
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QLineEdit>
+#include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTabWidget>
@@ -154,6 +157,87 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(agents->agents().isEmpty(), kTimeoutMs);
         QTRY_VERIFY(!status->isVisible());
         QVERIFY(tabs->tabIcon(0).isNull());
+    }
+
+    /// 文字只放進選定代理的輸入欄；它在等核准時不貼，免得被當成回答
+    /// Text goes into the chosen agent's input only, and not while it waits for approval, where it could pass for the answer.
+    void textGoesToTheChosenAgent() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        QTemporaryDir dir;
+        const QString root = QDir::cleanPath(QFileInfo(dir.path()).canonicalFilePath());
+        QFile script(root + "/agent.py");
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("import os, sys\n"
+                     "sys.stdout.reconfigure(encoding='utf-8')\n"
+                     "if os.name == 'nt':\n"
+                     "    import ctypes\n"
+                     "    kernel = ctypes.windll.kernel32\n"
+                     "    kernel.SetConsoleMode(ctypes.c_void_p(kernel.GetStdHandle(-10)), 0x0200)\n"
+                     "else:\n"
+                     "    import tty\n"
+                     "    tty.setraw(0)\n"
+                     "sys.stdout.write('\\x1b[?2004h\\x1b]0;\\u2810 ' + sys.argv[1] + '\\x07')\n"
+                     "sys.stdout.flush()\n"
+                     "data = b''\n"
+                     "while b'\\x1b[201~' not in data:\n"
+                     "    data += os.read(0, 4096)\n"
+                     "open(sys.argv[1] + '.part', 'wb').write(data)\n"
+                     "os.replace(sys.argv[1] + '.part', sys.argv[1] + '.txt')\n"
+                     "os.read(0, 1)\n");
+        script.close();
+        je::MainWindow window;
+        window.setAttribute(Qt::WA_DeleteOnClose, false);
+        window.resize(1200, 800);
+        window.show();
+        window.startWith(root);
+        auto* agents = window.findChild<je::AgentMonitor*>();
+        auto* panel = window.findChild<je::TerminalPanel*>();
+        auto* source = window.findChild<je::TestsPanel*>();
+        for (QWidget* parent = panel; parent != nullptr; parent = parent->parentWidget()) {
+            parent->show();
+        }
+        const QString text = "These tests fail:\n\nFAILED test_a.py::test_b\n";
+        // 沒有代理時改成複製 / Without an agent the text is copied.
+        QApplication::clipboard()->clear();
+        emit source->sendRequested(text);
+        QCOMPARE(QApplication::clipboard()->text(), text);
+        QStringList names;
+        for (const char* name : {"One", "Two"}) {
+            names.append(panel->openCommand({python, script.fileName(), name}, root, QProcessEnvironment::systemEnvironment(), name)->name());
+            QTRY_COMPARE_WITH_TIMEOUT(agents->agents().size(), names.size(), kTimeoutMs);
+        }
+        emit source->sendRequested(text);
+        auto* menu = window.findChild<QMenu*>("agentTargets");
+        QVERIFY(menu != nullptr);
+        QAction* two = nullptr;
+        for (QAction* action : menu->actions()) {
+            two = action->text().startsWith("Two") ? action : two;
+        }
+        QVERIFY(two != nullptr);
+        two->trigger();
+        menu->close();
+        QFile got(root + "/Two.txt");
+        QTRY_VERIFY_WITH_TIMEOUT(got.exists(), kTimeoutMs);
+        QVERIFY(got.open(QIODevice::ReadOnly));
+        // 換行變成終端機的 CR，但都在貼上的範圍內，沒有送出 / Line breaks become the terminal's CR inside the paste, so nothing is submitted.
+        QCOMPARE(QString::fromUtf8(got.readAll()).replace(u'\r', u'\n'), "\x1b[200~" + text + "\x1b[201~");
+        QCOMPARE(panel->currentTerminal()->name(), names.last());
+        QVERIFY(!QFileInfo::exists(root + "/One.txt"));
+
+        for (const QString& name : std::as_const(names)) {
+            QVERIFY(je::recordAgentEvent(agents->folder(), QStringLiteral(R"({"session_id":"%1","cwd":"%2","hook_event_name":"PermissionRequest"})").arg(name, root).toUtf8(), "Codex", name));
+        }
+        QTRY_VERIFY(agents->agents().size() == 2 && agents->agents().last().phase == Phase::Waiting && agents->agents().last().reportsItself());
+        delete panel->terminalNamed(names.last());
+        QTRY_COMPARE(agents->agents().size(), 1);
+        QApplication::clipboard()->clear();
+        emit source->sendRequested(text);
+        QCOMPARE(QApplication::clipboard()->text(), text);
+        QTest::qWait(300);
+        QVERIFY(!QFileInfo::exists(root + "/One.txt"));
     }
 
     /// 從總覽新增工作樹：先跑準備指令，再在它自己的視窗啟動代理
