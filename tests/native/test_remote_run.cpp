@@ -17,6 +17,7 @@
 #include "ui/DeploymentQueue.h"
 #include "ui/MainWindow.h"
 #include "ui/RunPanel.h"
+#include "ui/SharedDebug.h"
 #include "ui/TestsPanel.h"
 
 #include <QAction>
@@ -480,6 +481,41 @@ private slots:
         debugInContainer(host, command);
     }
 
+    void clientAndUserShareASessionInARealContainer() {
+        if (qEnvironmentVariable("JEDITOR_TEST_DOCKER") != "1") {
+            QSKIP("Set JEDITOR_TEST_DOCKER=1 to run in a local container.");
+        }
+        const QString name = "jeditor-shared-debug-test";
+        docker({"rm", "-f", name});
+        QVERIFY(docker({"run", "-d", "--name", name, "python:3.12-alpine", "sleep", "900"}));
+        const auto cleanup = qScopeGuard([&] { docker({"rm", "-f", name}); });
+        QVERIFY(docker({"exec", name, "sh", "-c", "mkdir -p /srv/app/src && python3 -m venv /srv/app/.venv && /srv/app/.venv/bin/pip install -q debugpy"}));
+        const auto host = openMirror("shared-debug", name);
+        QVERIFY(writeFile(host.project + "/src/app.py", "def share(total, people):\n    return total / people\n\n\nfor count in (3, 0):\n    print(share(6, count))\n"));
+        je::MainWindow window;
+        window.show();
+        window.startWith(host.project);
+        mcp_fixture::allow(window, "Read, Run Tests and Debug");
+        auto* shared = window.findChild<je::SharedDebug*>();
+        mcp_fixture::Client client(host.project);
+        // 代理停在錯誤處 / The client stops at the error.
+        QString state = client.call("start_debugging", {{"target", "src/app.py"}, {"wait_seconds", 15}});
+        for (int i = 0; i < 4 && !state.contains("ZeroDivisionError"); ++i) {
+            state = client.call("get_debug_state", {{"wait_seconds", 15}});
+        }
+        QVERIFY2(state.contains("ZeroDivisionError") && state.contains("src/app.py:2") && state.contains("people = 0"), qPrintable(state));
+        // 人接手查看，再交還 / The user takes over, looks, and hands back.
+        shared->takeOver();
+        QTRY_COMPARE(window.findChildren<je::CodeEditor*>().size(), 1);
+        QVERIFY(client.call("evaluate", {{"expression", "total"}}).contains("The user has taken over"));
+        shared->handBack();
+        // 代理繼續 / The client goes on.
+        QCOMPARE(client.call("evaluate", {{"expression", "total"}}), QString("6"));
+        const QString ended = client.call("debug_control", {{"action", "continue"}, {"wait_seconds", 15}});
+        QVERIFY2(ended.contains("The program has ended."), qPrintable(ended));
+        QVERIFY(!shared->isActive());
+    }
+
 private:
     static QByteArray output(const QStringList& arguments) {
         QProcess process;
@@ -530,10 +566,15 @@ private:
     }
 
     // 一個已同步過的鏡像專案，帶著幾個執行設定 / A synchronised mirror project with a few run configurations.
-    je::RemoteHost openMirror(const QString& id) {
+    /// container 有名稱時，遠端是這個 Docker 容器 / With a container name, the remote is that Docker container.
+    je::RemoteHost openMirror(const QString& id, const QString& container = {}) {
         const QString root = settings_.filePath("remote/" + id + "/app");
         QDir().mkpath(root);
         auto host = hostFor(QDir::cleanPath(QFileInfo(root).canonicalFilePath()));
+        if (!container.isEmpty()) {
+            host.kind = je::RemoteHost::Kind::Docker;
+            host.address = container;
+        }
         je::MirrorManifest manifest;
         je::MirrorOutcome outcome;
         for (const auto& name : {"module.py", "src/app.py", "src/test_app.py"}) {

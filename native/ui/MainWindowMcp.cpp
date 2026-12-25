@@ -10,6 +10,7 @@
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/McpBridge.h"
+#include "ui/SharedDebug.h"
 #include "ui/UsagePanel.h"
 
 #include <QActionGroup>
@@ -142,6 +143,7 @@ void MainWindow::updateMcpStatus() {
     }
     const int clients = mcp_ ? mcp_->clients() : 0;
     const bool http = mcp_ && mcp_->servesHttp();
+    sharedDebug_->setClientAvailable((clients > 0 || http) && access >= McpAccess::Run);
     QString level = tr("AI: read");
     if (access != McpAccess::Read) {
         level = access == McpAccess::Off ? tr("AI: no access") : access == McpAccess::Run ? tr("AI: run") : tr("AI: change files");
@@ -238,7 +240,7 @@ void MainWindow::answerMcpTool(const QString& name, const QJsonObject& arguments
         answerReviewComments(std::move(reply));
     } else if (name == QLatin1String("resolve_review_comment")) {
         resolveReviewComment(arguments, std::move(reply));
-    } else if (!answerMcpCode(name, arguments, reply) && !answerMcpTests(name, arguments, reply)) {
+    } else if (!answerMcpCode(name, arguments, reply) && !answerMcpTests(name, arguments, reply) && !answerMcpDebug(name, arguments, reply)) {
         answerMcpQuery(name, arguments, std::move(reply));
     }
 }

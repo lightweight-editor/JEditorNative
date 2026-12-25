@@ -1,0 +1,232 @@
+#include "ui/SharedDebug.h"
+
+#include "core/LspTypes.h"
+#include "core/Once.h"
+#include "ui/UiMetrics.h"
+
+#include <QDir>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QTimer>
+
+#include <algorithm>
+#include <utility>
+
+namespace je {
+
+namespace {
+
+constexpr qsizetype kMaxOutputChars = 8000;
+constexpr qsizetype kMaxErrorChars = 2000;
+constexpr qsizetype kMaxValueChars = 300;
+constexpr int kMaxFrames = 30;
+constexpr int kMaxVariables = 60;
+constexpr int kVariablesMs = 15000;
+
+QString placeOf(const DebugFrame& frame, const QString& root) {
+    const bool inside = !root.isEmpty() && pathKey(frame.path).startsWith(pathKey(root) + u'/');
+    return QStringLiteral("%1:%2").arg(inside ? QDir(root).relativeFilePath(frame.path) : frame.path).arg(frame.line + 1);
+}
+
+QString variablesText(const QList<DebugVariable>& variables) {
+    QStringList lines;
+    for (const DebugVariable& variable : variables) {
+        // debugpy 把「特殊變數」之類的分組也當成變數，值是空的 / debugpy lists groups such as "special variables" as variables without a value.
+        if (variable.value.isEmpty()) {
+            continue;
+        }
+        if (lines.size() == kMaxVariables) {
+            lines.append(QStringLiteral("…"));
+            break;
+        }
+        const QString value = variable.value.size() > kMaxValueChars ? variable.value.left(kMaxValueChars) + u'…' : variable.value;
+        lines.append(QStringLiteral("%1 = %2").arg(variable.name, value) + (variable.type.isEmpty() ? QString() : QStringLiteral("  (%1)").arg(variable.type)));
+    }
+    return lines.isEmpty() ? QStringLiteral("none") : lines.join(u'\n');
+}
+
+}  // namespace
+
+SharedDebug::SharedDebug(DebugSession* session, QObject* parent) : QObject(parent), session_(session) {
+    connect(session_, &DebugSession::output, this, [this](const QString& text, const QString&) { output_ = (output_ + text).right(kMaxOutputChars); });
+    connect(session_, &DebugSession::stateChanged, this, [this](DebugSession::State state) {
+        if (state == DebugSession::State::Starting) {
+            // 沒有預告就開始的是使用者自己的 / A start that was not announced is the user's own.
+            startedByClient_ = std::exchange(preparing_, false);
+            ending_.clear();
+            output_.clear();
+            taken_ = startedByClient_ && !client_;
+            setControl(client_ && startedByClient_);
+        }
+    });
+    connect(session_, &DebugSession::finished, this, [this](bool failed) {
+        ending_ = failed ? QStringLiteral("The debugger could not start. ") + session_->errorOutput().trimmed().right(kMaxErrorChars)
+                         : QStringLiteral("The program has ended.");
+        taken_ = false;
+        setControl(false);
+    });
+}
+
+void SharedDebug::begin() {
+    preparing_ = true;
+    startedByClient_ = true;
+    taken_ = false;
+    ending_.clear();
+    output_.clear();
+    setControl(true);
+}
+
+void SharedDebug::abandon(const QString& reason) {
+    if (std::exchange(preparing_, false)) {
+        ending_ = QStringLiteral("The debugger could not start. ") + reason;
+        setControl(false);
+    }
+}
+
+void SharedDebug::setControl(bool client) {
+    client_ = client;
+    emit controlChanged();
+}
+
+void SharedDebug::takeOver() {
+    if (client_) {
+        taken_ = true;
+        setControl(false);
+    }
+}
+
+void SharedDebug::handBack() {
+    if (!client_ && session_->isActive()) {
+        taken_ = false;
+        setControl(true);
+    }
+}
+
+void SharedDebug::setClientAvailable(bool available) {
+    if (!available) {
+        // 沒有人能控制時不能讓工作階段沒有主人 / Never leave a session in the hands of a client that is gone or may no longer run code.
+        takeOver();
+    }
+    if (std::exchange(available_, available) != available) {
+        emit controlChanged();
+    }
+}
+
+QString SharedDebug::refusal() const {
+    if (!isActive()) {
+        return QStringLiteral("There is no debug session. Start one with start_debugging.");
+    }
+    if (client_) {
+        return {};
+    }
+    return taken_ ? QStringLiteral("The user has taken over the debugger. You can still look with get_debug_state. Call it with wait_seconds to wait until "
+                                   "the user hands the session back.")
+                  : QStringLiteral("The user started this session and controls it. They can hand it to you in the Debug window. You can look with "
+                                   "get_debug_state.");
+}
+
+bool SharedDebug::isSettled() const {
+    return !isActive() || (client_ && session_->isPaused() && !session_->frames().isEmpty());
+}
+
+void SharedDebug::wait(int milliseconds, QObject* context, std::function<void()> done) {
+    if (isSettled() || milliseconds <= 0) {
+        done();
+        return;
+    }
+    auto* waiting = new QObject(context);
+    const auto settle = once(std::function<void()>([waiting, done = std::move(done)] {
+        waiting->deleteLater();
+        done();
+    }));
+    // 沒有任何一層有原始碼時 frames 可能是空的，所以停下來就算 / frames can be empty when no frame has a source, so a stop is enough here.
+    connect(session_, &DebugSession::scopesChanged, waiting, [this, settle] {
+        if (client_ && session_->isPaused()) {
+            settle();
+        }
+    });
+    connect(session_, &DebugSession::finished, waiting, [settle] { settle(); });
+    connect(this, &SharedDebug::controlChanged, waiting, [this, settle, before = client_] {
+        if (client_ != before || !isActive()) {
+            settle();
+        }
+    });
+    QTimer::singleShot(milliseconds, waiting, [settle] { settle(); });
+}
+
+int SharedDebug::topFrame() const {
+    const QList<DebugFrame> frames = session_->frames();
+    const auto it = std::find_if(frames.cbegin(), frames.cend(), [](const DebugFrame& frame) { return !frame.path.isEmpty(); });
+    return it == frames.cend() ? 0 : static_cast<int>(it - frames.cbegin());
+}
+
+QString SharedDebug::stateText() const {
+    if (!isActive()) {
+        return ending_.isEmpty() ? QStringLiteral("There is no debug session.") : ending_;
+    }
+    QString text = QStringLiteral("The program is running.");
+    if (preparing_ || session_->state() == DebugSession::State::Starting) {
+        text = QStringLiteral("The session is starting.");
+    } else if (session_->isPaused()) {
+        text = QStringLiteral("The program is stopped: %1.").arg(session_->stopReason());
+    }
+    return client_ ? text : text + u' ' + refusal();
+}
+
+QString SharedDebug::stackText(int frame, const QString& root) const {
+    QStringList lines;
+    const QList<DebugFrame> frames = session_->frames();
+    for (int i = 0; i < frames.size() && i < kMaxFrames; ++i) {
+        lines.append(QStringLiteral("%1 %2 %3  %4").arg(i == frame ? u'*' : u' ').arg(i).arg(frames[i].name, placeOf(frames[i], root)));
+    }
+    if (frames.size() > kMaxFrames) {
+        lines.append(QStringLiteral("  … and %1 more").arg(frames.size() - kMaxFrames));
+    }
+    return lines.join(u'\n');
+}
+
+void SharedDebug::describe(int frame, const QString& root, QObject* context, std::function<void(const QString&)> done) {
+    QString text = stateText();
+    const QString printed = std::exchange(output_, {}).trimmed();
+    const QString output = printed.isEmpty() ? QString() : QStringLiteral("\n\nOutput since the last answer:\n") + printed;
+    if (!session_->isPaused() || session_->frames().isEmpty()) {
+        done(text + output);
+        return;
+    }
+    const int shown = frame >= 0 && frame < session_->frames().size() ? frame : topFrame();
+    text += QStringLiteral("\n\nCall stack, innermost first:\n") + stackText(shown, root) + QStringLiteral("\n\nVariables of frame %1:\n").arg(shown);
+    const auto settle = once<const QString&>([text, output, done = std::move(done)](const QString& variables) { done(text + variables + output); });
+    session_->inspectFrame(shown, context, [settle](const QList<DebugVariable>& variables) { settle(variablesText(variables)); });
+    QTimer::singleShot(kVariablesMs, context, [settle] { settle(QStringLiteral("not available in time")); });
+}
+
+QWidget* SharedDebug::createBar(QWidget* parent) {
+    auto* bar = new QWidget(parent);
+    bar->setObjectName(QStringLiteral("SharedDebugBar"));
+    auto* text = new QLabel(bar);
+    text->setWordWrap(true);
+    auto* button = new QPushButton(bar);
+    auto* layout = new QHBoxLayout(bar);
+    layout->setContentsMargins(toolBarMargins());
+    layout->addWidget(text, 1);
+    layout->addWidget(button);
+    connect(button, &QPushButton::clicked, this, [this] { client_ ? takeOver() : handBack(); });
+    const auto update = [this, bar, text, button] {
+        bar->setVisible(isActive() && (client_ || (available_ && session_->isActive())));
+        if (client_) {
+            text->setText(tr("An AI client controls this session."));
+            button->setText(tr("Take Over"));
+        } else {
+            text->setText(taken_ ? tr("You have control. The AI client can look, but waits for you to hand the session back.")
+                                 : tr("An AI client is connected and can look at this session."));
+            button->setText(taken_ ? tr("Hand Back") : tr("Hand to AI Client"));
+        }
+    };
+    connect(this, &SharedDebug::controlChanged, bar, update);
+    connect(session_, &DebugSession::stateChanged, bar, update);
+    update();
+    return bar;
+}
+
+}  // namespace je

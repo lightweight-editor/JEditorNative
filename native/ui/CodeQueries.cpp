@@ -3,6 +3,7 @@
 #include "core/FileIndex.h"
 #include "core/LanguageServers.h"
 #include "core/LspClient.h"
+#include "core/Once.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditorLsp.h"
 #include "ui/LspManager.h"
@@ -34,17 +35,6 @@ constexpr int kRetryMs = 200;
 // LSP 的錯誤碼：內容改了，或伺服器要求重問 / LSP error codes: the content changed, or the server asks to be asked again.
 constexpr int kContentModified = -32801;
 constexpr int kServerCancelled = -32802;
-
-/// 只會用一次的回呼：逾時和答案誰先到就用誰 / A callback used once: the timeout or the answer, whichever comes first.
-template <typename... Arguments>
-std::function<void(Arguments...)> once(std::function<void(Arguments...)> callback) {
-    auto pending = std::make_shared<std::function<void(Arguments...)>>(std::move(callback));
-    return [pending](Arguments... arguments) {
-        if (const auto run = std::exchange(*pending, nullptr)) {
-            run(arguments...);
-        }
-    };
-}
 
 struct FileText {
     QString text;

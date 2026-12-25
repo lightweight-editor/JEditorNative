@@ -414,6 +414,15 @@ void DebugPanel::focusConsole(const QString& expression) {
     prompt_->selectAll();
 }
 
+void DebugPanel::addBar(QWidget* bar) {
+    static_cast<QVBoxLayout*>(layout())->insertWidget(1, bar);
+}
+
+void DebugPanel::showEvaluation(const QString& prompt, bool ok, const QString& result) {
+    appendConsole(QStringLiteral(">>> %1\n").arg(prompt), false);
+    appendConsole(result + u'\n', !ok);
+}
+
 void DebugPanel::clearConsole() {
     console_->clear();
 }

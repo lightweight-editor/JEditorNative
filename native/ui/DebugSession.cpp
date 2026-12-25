@@ -411,6 +411,13 @@ void DebugSession::onStopped(DebugTarget* target, const QJsonObject& body) {
     target->stopped = true;
     target->atBreakpoint = reason == QStringLiteral("breakpoint");
     target->byPause = reason == QStringLiteral("pause");
+    QStringList parts{reason};
+    for (const char* key : {"text", "description"}) {
+        if (const QString part = body.value(QLatin1String(key)).toString().trimmed(); !part.isEmpty() && !parts.contains(part)) {
+            parts.append(part);
+        }
+    }
+    target->stopReason = parts.join(QStringLiteral(": "));
     if (body.contains("threadId")) {
         target->thread = body.value("threadId").toInt();
     }
@@ -546,14 +553,36 @@ void DebugSession::requestJavaScriptType(int reference, QObject* context, std::f
                      });
 }
 
-void DebugSession::evaluate(const QString& expression, QObject* context, EvaluateHandler handler) {
+QString DebugSession::stopReason() const {
+    return current_->stopReason;
+}
+
+void DebugSession::inspectFrame(int index, QObject* context, VariablesHandler handler) {
+    if (!isPaused() || index < 0 || index >= frames_.size()) {
+        handler({});
+        return;
+    }
+    client()->request("scopes", {{"frameId", frames_[index].id}}, context,
+                      [this, context, handler](bool success, const QJsonObject& body, const QString&) {
+                          // 第一個範圍是區域變數 / The first scope holds the locals.
+                          const int reference = success ? variableFrom(body.value("scopes").toArray().first().toObject()).reference : 0;
+                          if (!isPaused() || reference <= 0) {
+                              handler({});
+                          } else {
+                              fetchVariables(reference, context, handler);
+                          }
+                      });
+}
+
+void DebugSession::evaluate(const QString& expression, QObject* context, EvaluateHandler handler, int frame) {
     if (!isActive() || !current_->initialized) {
         handler(false, tr("No debug session"));
         return;
     }
     QJsonObject arguments{{"expression", expression}, {"context", "repl"}};
-    if (isPaused() && frameId() >= 0) {
-        arguments.insert("frameId", frameId());
+    const int id = frame >= 0 && frame < frames_.size() ? frames_[frame].id : frameId();
+    if (isPaused() && id >= 0) {
+        arguments.insert("frameId", id);
     }
     client()->request("evaluate", arguments, context, [this, handler](bool success, const QJsonObject& body, const QString& message) {
         handler(success, success ? body.value("result").toString() : adapterError(message));
@@ -593,6 +622,8 @@ void DebugSession::setVariable(int parentReference, const QString& name, const Q
 
 void DebugSession::setExceptionFilters(const QStringList& filters) {
     exceptionFilters_ = filters;
+    // 使用者在這次偵錯途中改了，就照使用者的 / The user changed them during this session, so theirs apply.
+    launch_.exceptionFilters.reset();
     broadcast("setExceptionBreakpoints", exceptionArguments());
 }
 

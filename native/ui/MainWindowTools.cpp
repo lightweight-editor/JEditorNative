@@ -353,7 +353,7 @@ void MainWindow::addRunToolActions(QMenu* runMenu) {
     addAction(runMenu, tr("Smart Step Into"), QKeySequence(Qt::SHIFT | Qt::Key_F7), [this] { smartStepInto(); });
     addAction(runMenu, tr("Force Run to Cursor"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_F9), [this] {
         if (CodeEditor* editor = currentEditor()) {
-            debugSession_->forceRunToLine(editor->filePath(), editor->textCursor().blockNumber());
+            debugByHand()->forceRunToLine(editor->filePath(), editor->textCursor().blockNumber());
         }
     });
     addAction(runMenu, tr("Toggle Temporary Line Breakpoint"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_F8),
@@ -445,7 +445,7 @@ void MainWindow::toggleTemporaryBreakpoint() {
 
 void MainWindow::smartStepInto() {
     CodeEditor* editor = currentEditor();
-    debugSession_->requestStepInTargets(this, [this, editor = QPointer<CodeEditor>(editor)](const QList<DebugSession::StepTarget>& targets) {
+    debugByHand()->requestStepInTargets(this, [this, editor = QPointer<CodeEditor>(editor)](const QList<DebugSession::StepTarget>& targets) {
         if (targets.size() <= 1) {
             targets.isEmpty() ? debugSession_->stepInto() : debugSession_->stepIntoTarget(targets.first().id);
             return;

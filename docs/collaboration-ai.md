@@ -126,6 +126,22 @@ other program is told which files differ.
 
 Reading results needs only **Read the Project**, so a program can also look at the tests you ran yourself.
 
+### Debug together
+
+With **Read, Run Tests and Debug**, another program can also debug a Python file, a test or one of your run configurations. It
+sets breakpoints, starts the session, steps, reads the call stack and variables, and evaluates expressions. It uses the same
+session as your **Debug** window, on this computer, on a remote host or in a container.
+
+While it debugs, the status bar shows **AI is debugging: Take Over**, and the line it stopped at is marked in files you have open.
+It opens no files and takes no focus.
+
+- **Take Over** gives you control and opens the place where the program stopped. Pressing Resume or a step key does the same.
+  The other program can still look, but it cannot continue, step, evaluate or change breakpoints.
+- **Hand Back**, above the Debug window, gives control back, and the other program goes on from there.
+- When you start a session yourself, you control it. Use **Hand to AI Client** to hand it over.
+
+What it evaluates appears in the Debug console. If the program disconnects or loses the permission, control returns to you.
+
 ### Connect over HTTP
 
 For programs that can only use HTTP, turn on **Tools › MCP Server › Serve over HTTP**, then choose **Copy HTTP Client

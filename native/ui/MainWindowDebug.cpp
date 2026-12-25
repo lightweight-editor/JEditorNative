@@ -10,6 +10,7 @@
 #include "ui/InlineDebugValuesController.h"
 #include "ui/MainWindow.h"
 #include "ui/RemoteInstall.h"
+#include "ui/SharedDebug.h"
 #include "ui/UiMetrics.h"
 
 #include <QAction>
@@ -28,6 +29,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QStatusBar>
+#include <QToolButton>
 
 namespace je {
 
@@ -130,6 +132,16 @@ void MainWindow::createDebugPanel() {
     breakpoints_ = new BreakpointStore(this);
     debugSession_ = new DebugSession(breakpoints_, this);
     debugPanel_ = new DebugPanel(debugSession_, this, fileIndex_);
+    // 先建立：結束時它要比 onDebugFinished 早知道是誰開始的 / Created first: when a session ends it must know before onDebugFinished runs.
+    sharedDebug_ = new SharedDebug(debugSession_, this);
+    debugPanel_->addBar(sharedDebug_->createBar(debugPanel_));
+    // 偵錯視窗沒有打開時也看得到、也能接手 / Visible, and able to take over, while the Debug window is closed.
+    takeOverButton_ = new QToolButton(this);
+    takeOverButton_->setObjectName(QStringLiteral("TakeOverDebugger"));
+    takeOverButton_->setText(tr("AI is debugging: Take Over"));
+    takeOverButton_->setToolTip(tr("Take control of the debug session. The AI client waits until you hand it back."));
+    connect(takeOverButton_, &QToolButton::clicked, sharedDebug_, &SharedDebug::takeOver);
+    connect(sharedDebug_, &SharedDebug::controlChanged, this, &MainWindow::updateDebugControl);
     connect(debugPanel_, &DebugPanel::message, this, [this](const QString& text) {
         statusBar()->showMessage(text, kDebugMessageMs);
     });
@@ -146,7 +158,7 @@ void MainWindow::createDebugActions(QMenu* runMenu) {
     addAction(runMenu, tr("Toggle Line Breakpoint"), QKeySequence(Qt::CTRL | Qt::Key_F8), onEditor(&CodeEditor::toggleBreakpoint));
     // 逐步執行的動作只在暫停時啟用，所以 F7、F8 平常不會被攔下來
     // Stepping actions are enabled only while paused, so F7 and F8 are not taken otherwise.
-    const auto onSession = [this](void (DebugSession::*method)()) { return [this, method] { (debugSession_->*method)(); }; };
+    const auto onSession = [this](void (DebugSession::*method)()) { return [this, method] { (debugByHand()->*method)(); }; };
     QAction* resume = addAction(runMenu, tr("Resume Program"), QKeySequence(Qt::Key_F9), onSession(&DebugSession::resume));
     pauseAction_ = addAction(runMenu, tr("Pause Program"), QKeySequence(), onSession(&DebugSession::pause));
     QAction* stepOver = addAction(runMenu, tr("Step Over"), QKeySequence(Qt::Key_F8), onSession(&DebugSession::stepOver));
@@ -154,12 +166,12 @@ void MainWindow::createDebugActions(QMenu* runMenu) {
     QAction* stepOut = addAction(runMenu, tr("Step Out"), QKeySequence(Qt::SHIFT | Qt::Key_F8), onSession(&DebugSession::stepOut));
     QAction* runToCursor = addAction(runMenu, tr("Run to Cursor"), QKeySequence(Qt::ALT | Qt::Key_F9), [this] {
         if (CodeEditor* editor = currentEditor()) {
-            debugSession_->runToLine(editor->filePath(), editor->textCursor().blockNumber());
+            debugByHand()->runToLine(editor->filePath(), editor->textCursor().blockNumber());
         }
     });
     QAction* jump = addAction(runMenu, tr("Jump to Cursor"), QKeySequence(), [this] {
         if (CodeEditor* editor = currentEditor()) {
-            debugSession_->jumpToLine(editor->filePath(), editor->textCursor().blockNumber(), this, [this](bool ok, const QString& reason) {
+            debugByHand()->jumpToLine(editor->filePath(), editor->textCursor().blockNumber(), this, [this](bool ok, const QString& reason) {
                 if (!ok) {
                     statusBar()->showMessage(tr("Cannot jump to this line: %1").arg(reason), kDebugMessageMs);
                 }
@@ -269,7 +281,24 @@ void MainWindow::debugCurrentFile() {
     startDebugging(launch);
 }
 
-void MainWindow::startDebugging(DebugLaunch launch) {
+DebugSession* MainWindow::debugByHand() {
+    sharedDebug_->takeOver();
+    return debugSession_;
+}
+
+void MainWindow::updateDebugControl() {
+    const bool client = sharedDebug_->clientControls();
+    takeOverButton_->setVisible(client);
+    // 剛接手：把停下來的地方帶到眼前 / Just taken over: bring the place where it stopped into view.
+    if (std::exchange(clientDebugs_, client) && !client && debugSession_->isActive()) {
+        showBottomPanel(debugPanel_);
+        if (!executionPath_.isEmpty()) {
+            showExecutionLine(QString(executionPath_), executionLine_);
+        }
+    }
+}
+
+void MainWindow::startDebugging(DebugLaunch launch, bool byClient) {
     if (debugSession_->isActive()) {
         QMessageBox::information(this, tr("Debug"), tr("A debug session is already running. Stop it first (Ctrl+F2)."));
         return;
@@ -279,7 +308,9 @@ void MainWindow::startDebugging(DebugLaunch launch) {
     launch.childProcesses = settings->value(settings_keys::kDebugChildProcesses, true).toBool();
     lastDebugLaunch_ = launch.isJavaScript() ? DebugLaunch{} : launch;
     debugPanel_->clearConsole();
-    showBottomPanel(debugPanel_);
+    if (!byClient) {
+        showBottomPanel(debugPanel_);
+    }
     const QString target = launch.adapter == DebugLaunch::Adapter::Chrome ? QStringLiteral("Chrome")
         : launch.module.isEmpty() ? QFileInfo(launch.program).fileName() : launch.module;
     statusBar()->showMessage(launch.remote ? tr("Debugging %1 on %2").arg(target, launch.remote->label()) : tr("Debugging %1").arg(target),
@@ -290,6 +321,12 @@ void MainWindow::startDebugging(DebugLaunch launch) {
 void MainWindow::onDebugFinished(bool failedToStart) {
     if (!failedToStart) {
         statusBar()->showMessage(tr("Debug session ended"), kDebugMessageMs);
+        return;
+    }
+    if (sharedDebug_->startedByClient()) {
+        // 原因交給用戶端，不打斷使用者 / The client gets the reason; the user is not interrupted.
+        appendLog(debugSession_->errorOutput());
+        statusBar()->showMessage(tr("The debugger could not start. See the Log panel for details."), kDebugMessageMs);
         return;
     }
     if (debugSession_->isJavaScript()) {
@@ -321,7 +358,10 @@ void MainWindow::onDebugFinished(bool failedToStart) {
 void MainWindow::showExecutionLine(const QString& path, int line) {
     executionPath_ = path;
     executionLine_ = line;
-    openLocation(path, {line, 0});
+    // AI 用戶端逐步執行時只標出那一行，不換分頁也不搶焦點 / While an AI client steps, only mark the line: no tab changes and no focus is taken.
+    if (!sharedDebug_->clientControls()) {
+        openLocation(path, {line, 0});
+    }
     for (CodeEditor* editor : editors()) {
         editor->setExecutionLine(pathKey(editor->filePath()) == pathKey(path) ? line : -1);
     }

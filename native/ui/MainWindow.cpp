@@ -577,6 +577,8 @@ void MainWindow::createStatusBar() {
     auto* tasks = new TaskIndicator(this);
     statusBar()->addPermanentWidget(tasks);
     tasks->setVisible(!BackgroundTasks::instance().active().isEmpty());
+    statusBar()->addPermanentWidget(takeOverButton_);
+    takeOverButton_->hide();
     statusBar()->addPermanentWidget(mcpStatus_);
     updateMcpStatus();
     statusBar()->addPermanentWidget(problemsLabel_);

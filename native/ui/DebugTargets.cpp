@@ -247,7 +247,7 @@ QJsonObject DebugSession::functionBreakpointArguments() const {
 }
 
 QJsonObject DebugSession::exceptionArguments() const {
-    return {{"filters", QJsonArray::fromStringList(exceptionFilters_)}};
+    return {{"filters", QJsonArray::fromStringList(launch_.exceptionFilters.value_or(exceptionFilters_))}};
 }
 
 void DebugSession::sendBreakpoints(const QString& path) {

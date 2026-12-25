@@ -78,6 +78,7 @@ class DeploymentQueue;
 class DevContainerSession;
 class McpBridge;
 class CodeQueries;
+class SharedDebug;
 enum class McpAccess;
 class ShareSession;
 class MediaPlayerClient;
@@ -286,7 +287,7 @@ private:
     void prepareCommand(const RunConfig& config, std::function<void(RunCommand)> ready, RunPlace place = RunPlace::Project,
                         const std::function<void(const QString&)>& failed = {});
     void prepareTarget(const RunConfig& target, const std::optional<RemoteHost>& host, bool mayAsk, std::function<void(RunCommand)> done);
-    void debugPrepared(const RunConfig& config, const RunCommand& command);
+    DebugLaunch debugLaunch(const RunConfig& config, const RunCommand& command) const;
     void checkCoverage(const RunConfig& config, const RunCommand& command, quint64 request);
     void runSelected();
     void debugSelected();
@@ -423,7 +424,11 @@ private:
     void addJavaScriptDebugActions(QMenu* runMenu);
     QString projectInterpreter() const;
     void debugCurrentFile();
-    void startDebugging(DebugLaunch launch);
+    /// byClient：AI 用戶端開始的，不把偵錯視窗帶到前面 / byClient: started by an AI client, so the Debug window stays where it is.
+    void startDebugging(DebugLaunch launch, bool byClient = false);
+    /// 使用者親手操作時，先從 AI 用戶端拿回控制權 / The session for something the user does by hand, taken back from an AI client first.
+    DebugSession* debugByHand();
+    void updateDebugControl();
     void onDebugFinished(bool failedToStart);
     void showExecutionLine(const QString& path, int line);
     void updateDebugState();
@@ -431,6 +436,9 @@ private:
     void saveBreakpoints();
     BreakpointStore* breakpoints_ = nullptr;
     DebugSession* debugSession_ = nullptr;
+    SharedDebug* sharedDebug_ = nullptr;
+    QToolButton* takeOverButton_ = nullptr;
+    bool clientDebugs_ = false;
     DebugPanel* debugPanel_ = nullptr;
     DebugLaunch lastDebugLaunch_;
     QList<QAction*> pausedActions_;
@@ -569,6 +577,12 @@ private:
     CodeQueries* codeQueries();
     /// 不是程式碼工具時回傳 false / False when it is not one of the code tools.
     bool answerMcpCode(const QString& name, const QJsonObject& arguments, const McpReply& reply);
+    bool answerMcpDebug(const QString& name, const QJsonObject& arguments, const McpReply& reply);
+    void startMcpDebugging(const QJsonObject& arguments, const McpReply& reply);
+    void controlMcpDebugging(const QJsonObject& arguments, const McpReply& reply);
+    void evaluateForMcp(const QJsonObject& arguments, const McpReply& reply);
+    void changeMcpBreakpoint(const QJsonObject& arguments, bool remove, const McpReply& reply);
+    void replyDebugState(int frame, const McpReply& reply);
     bool answerMcpTests(const QString& name, const QJsonObject& arguments, const McpReply& reply);
     void startMcpTests(const QJsonObject& arguments, const McpReply& reply);
     /// 編輯器裡還沒存檔的檔案；AI 用戶端開始的執行不替使用者存檔，只提醒 / Files not saved in the editor. A run an AI client starts

@@ -452,10 +452,10 @@ void MainWindow::debugConfig(const RunConfig& config) {
     }
     // 網頁伺服器除錯時不用重新載入器（見 configForDebugger）/ Web servers debug without their reloader (see
     // configForDebugger).
-    prepareCommand(configForDebugger(config), [this, config](const RunCommand& command) { debugPrepared(config, command); });
+    prepareCommand(configForDebugger(config), [this, config](const RunCommand& command) { startDebugging(debugLaunch(config, command)); });
 }
 
-void MainWindow::debugPrepared(const RunConfig& config, const RunCommand& command) {
+DebugLaunch MainWindow::debugLaunch(const RunConfig& config, const RunCommand& command) const {
     DebugLaunch launch;
     launch.python = command.program;
     launch.workingDirectory = command.workingDirectory;
@@ -489,7 +489,7 @@ void MainWindow::debugPrepared(const RunConfig& config, const RunCommand& comman
                                                                    : QStringList{QStringLiteral("-m"), launch.module})
                                           + launch.arguments;
     }
-    startDebugging(launch);
+    return launch;
 }
 
 void MainWindow::editRunConfigs() {

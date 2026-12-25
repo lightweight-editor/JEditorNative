@@ -253,6 +253,11 @@ text again and waits for the result of that version. A timeout or a stopped serv
 a window forward. `TestsPanel::announce` numbers a run before its command is ready, because an upload can take longer than one
 call may; `run` or `abandon` settles that number, and `get_test_results` may wait up to 45 seconds for it.
 
+`ui/SharedDebug` decides who controls the one `DebugSession`: the client that announced it with `begin`, until the user takes over.
+Every command a client sends asks `refusal()` first, while `describe()` always works. Anything the user does by hand goes through
+`MainWindow::debugByHand()`, which takes control back. A client reads other frames with `inspectFrame`, so the frame the user
+selected never moves.
+
 Every tool has a `McpAccess` level (read, run, change). The user chooses the level per project (`project-<hash>/mcpAccess`, read
 by default, never exported). The helper lists only allowed tools, but `MainWindow::mcpBridge` makes the decision for each call.
 The editor resolves paths inside the project only and reads files and searches on workers.
