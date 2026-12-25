@@ -217,6 +217,16 @@ void LinterLsp::sendFullText(Attachment& attachment) {
                     {"contentChanges", QJsonArray{QJsonObject{{"text", editor_->currentText()}}}}});
 }
 
+int LinterLsp::resendText(const LspClient* client) {
+    for (Attachment& attachment : attachments_) {
+        if (attachment.client == client && attachment.opened) {
+            sendFullText(attachment);
+            return attachment.version;
+        }
+    }
+    return 0;
+}
+
 void LinterLsp::requestCodeActions(const LspRange& range, const QJsonArray& diagnostics,
                                    std::function<void(const QList<CodeActionEntry>&)> handler) {
     auto gather = std::make_shared<ActionGather>();

@@ -106,6 +106,17 @@ The choice belongs to one project, and you can change it at any time under **Too
 
 Tools that you have not allowed are not offered to the other program. Exported settings never include this choice.
 
+### Answers from the language servers
+
+Other programs get the same answers that you see in the editor, including for text you have not saved:
+
+- The problems in one file, or in every file changed since the last commit or your last review
+- The uses and the definition of a symbol, and the outline of a file
+- What renaming a symbol would change. Doing it needs **Read, Run and Change Files**
+
+Each file is checked again for each question. When a language server is still working, the answer says that it is incomplete.
+After a rename, files that have unsaved work of yours are changed in the editor only.
+
 ### Connect over HTTP
 
 For programs that can only use HTTP, turn on **Tools › MCP Server › Serve over HTTP**, then choose **Copy HTTP Client

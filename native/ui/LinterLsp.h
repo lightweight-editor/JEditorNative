@@ -34,6 +34,8 @@ public:
     /// 至少一個附加伺服器已開啟這份文件 / At least one additional server has the document open.
     bool isReady() const;
     /// 各伺服器的修正依序串起來，每項標上來源 / Every server's fixes, in order, each marked with its server.
+    /// 見 EditorLsp::resendText / See EditorLsp::resendText.
+    int resendText(const LspClient* client);
     void requestCodeActions(const LspRange& range, const QJsonArray& diagnostics,
                             std::function<void(const QList<CodeActionEntry>&)> handler);
     /// 送回提出它的那個伺服器 / Goes back to the server that offered it.

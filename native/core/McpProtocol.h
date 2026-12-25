@@ -40,7 +40,10 @@ struct McpDecision {
     QJsonObject arguments;
 };
 
-/// notifies：這個連線能收到「工具清單變了」的通知 / notifies: this connection can be told that the tool list changed.
+/// access 只決定列出哪些工具；呼叫能不能執行由編輯器判斷，免得這裡的權限比使用者剛改的舊。
+/// notifies：這個連線能收到「工具清單變了」的通知。
+/// access decides only which tools are listed. Whether a call may run is up to the editor, as the level here can be older than
+/// the one the user has just chosen. notifies: this connection can be told that the tool list changed.
 McpDecision handleMcpMessage(const QJsonValue& message, McpAccess access, bool notifies = false);
 /// 這一級能用的工具 / The tools available at this level.
 QJsonArray mcpTools(McpAccess access);

@@ -238,7 +238,7 @@ void MainWindow::answerMcpTool(const QString& name, const QJsonObject& arguments
         answerReviewComments(std::move(reply));
     } else if (name == QLatin1String("resolve_review_comment")) {
         resolveReviewComment(arguments, std::move(reply));
-    } else {
+    } else if (!answerMcpCode(name, arguments, reply)) {
         answerMcpQuery(name, arguments, std::move(reply));
     }
 }

@@ -59,6 +59,19 @@ const QList<Tool>& tools() {
         {McpAccess::Read, "search_text", "Search project files for literal text and return path:line: text matches.",
          schema({{"query", text}, {"limit", limit}}, {"query"})},
         {McpAccess::Read, "open_file", "Open a project file in the editor, optionally at a 1-based line.", schema({{"path", path}, {"line", line}}, {"path"}), false},
+        {McpAccess::Read, "get_problems",
+         "Return what the language servers and linters report for one file, or for every file changed since the last commit when no path is given. "
+         "The files are checked again for this call.",
+         schema({{"path", path}, {"changed_since", QJsonObject{{"type", "string"}, {"enum", QJsonArray{"last_commit", "last_review"}}}}})},
+        {McpAccess::Read, "find_references", "Find every use of a symbol, including its declaration. Name the symbol as it is written on that line.",
+         schema({{"path", path}, {"line", line}, {"symbol", text}, {"limit", limit}}, {"path", "line", "symbol"})},
+        {McpAccess::Read, "go_to_definition", "Find where a symbol is defined. Name the symbol as it is written on that line.",
+         schema({{"path", path}, {"line", line}, {"symbol", text}}, {"path", "line", "symbol"})},
+        {McpAccess::Read, "get_symbols", "List the classes, functions and variables of a file with their lines.", schema({{"path", path}}, {"path"})},
+        {McpAccess::Read, "preview_rename", "Show what renaming a symbol would change, without changing anything.",
+         schema({{"path", path}, {"line", line}, {"symbol", text}, {"new_name", text}}, {"path", "line", "symbol", "new_name"})},
+        {McpAccess::Change, "rename_symbol", "Rename a symbol everywhere in the project.",
+         schema({{"path", path}, {"line", line}, {"symbol", text}, {"new_name", text}}, {"path", "line", "symbol", "new_name"}), false},
         {McpAccess::Read, "get_review_comments",
          "Return the comments the user wrote while reviewing changes, with their current path and 1-based line. Handle each one, then report it with "
          "resolve_review_comment.",
@@ -155,12 +168,8 @@ McpDecision handleMcpMessage(const QJsonValue& message, McpAccess access, bool n
     }
     if (method == QLatin1String("tools/call")) {
         const QString name = params.value("name").toString();
-        const std::optional<McpAccess> needed = mcpToolAccess(name);
-        if (!needed || (params.contains("arguments") && !params.value("arguments").isObject())) {
+        if (!mcpToolAccess(name) || (params.contains("arguments") && !params.value("arguments").isObject())) {
             return {McpDecision::Kind::Reply, mcpError(id, kInvalidParams, QStringLiteral("Unknown tool or invalid arguments"))};
-        }
-        if (*needed > access) {
-            return {McpDecision::Kind::Reply, mcpResult(id, mcpTextResult(mcpRefusal(name, access), true))};
         }
         return {McpDecision::Kind::Forward, {}, id, name, params.value("arguments").toObject()};
     }

@@ -212,6 +212,18 @@ void EditorLsp::onReset() {
                                 {"contentChanges", QJsonArray{QJsonObject{{"text", editor_->currentText()}}}}});
 }
 
+int EditorLsp::resendText(const LspClient* client) {
+    if (owner_ != nullptr) {
+        return owner_->resendText(client);
+    }
+    if (client == client_) {
+        onReset();
+        return opened_ ? version_ : 0;
+    }
+    LinterLsp* others = linter();
+    return others != nullptr ? others->resendText(client) : 0;
+}
+
 void EditorLsp::onSaved(const QString& path) {
     if (pathKey(path) != pathKey(openedPath_)) {
         // 另存新檔：對伺服器而言是關掉舊檔、開新檔 / Save As: close the old document and open the new one.

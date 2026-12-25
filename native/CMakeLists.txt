@@ -429,6 +429,8 @@ add_library(jeditor_ui STATIC
     ui/LearnPanel.cpp
     ui/DatabaseDiagram.cpp
     ui/McpBridge.cpp
+    ui/CodeQueries.cpp
+    ui/MainWindowMcpCode.cpp
     ui/MainWindowMcp.cpp
     ui/MainWindowShare.cpp
     ui/MainWindowRemoteDev.cpp

@@ -77,6 +77,7 @@ struct MirrorOutcome;
 class DeploymentQueue;
 class DevContainerSession;
 class McpBridge;
+class CodeQueries;
 enum class McpAccess;
 class ShareSession;
 class MediaPlayerClient;
@@ -380,6 +381,7 @@ private:
     DeploymentQueue* deployment_ = nullptr;
     DevContainerSession* devContainer_ = nullptr;
     McpBridge* mcp_ = nullptr;
+    CodeQueries* queries_ = nullptr;
     QAction* mcpHttpAction_ = nullptr;
     QActionGroup* mcpAccessActions_ = nullptr;
     QToolButton* mcpStatus_ = nullptr;
@@ -558,6 +560,16 @@ private:
     void answerMcpTool(const QString& name, const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
     void answerReviewComments(std::function<void(const QJsonObject&)> reply);
     void resolveReviewComment(const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
+    using McpReply = std::function<void(const QJsonObject&)>;
+    CodeQueries* codeQueries();
+    /// 不是程式碼工具時回傳 false / False when it is not one of the code tools.
+    bool answerMcpCode(const QString& name, const QJsonObject& arguments, const McpReply& reply);
+    void answerProblems(const QStringList& paths, const QString& note, const McpReply& reply);
+    void answerChangedProblems(bool sinceReview, const McpReply& reply);
+    void answerPlaces(const QString& path, const QJsonObject& arguments, bool references, const McpReply& reply);
+    void answerSymbols(const QString& path, const McpReply& reply);
+    void answerRename(const QString& path, const QJsonObject& arguments, bool apply, const McpReply& reply);
+    void applyMcpRename(const WorkspaceEdits& edits, const McpReply& reply);
     void answerMcpQuery(const QString& name, const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply);
     void toggleTemporaryBreakpoint();
     void smartStepInto();

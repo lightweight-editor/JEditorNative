@@ -44,26 +44,6 @@ QString diffPreview(const QString& removed, const QString& added) {
     return lines.join(u'\n');
 }
 
-// 隱藏的路徑（.git、.venv…）不讓代理改：例如 .git/hooks 裡的檔案會被執行
-// Hidden paths (.git, .venv…) are off limits to the agent: files in .git/hooks, for example, get executed.
-bool agentMayWrite(const QString& root, const QString& path) {
-    const QString relative = QDir(root).relativeFilePath(path);
-    const QStringList parts = relative.split(u'/');
-    if (relative.startsWith(QStringLiteral("..")) || std::any_of(parts.cbegin(), parts.cend(), [](const QString& part) {
-            return part.isEmpty() || part.startsWith(u'.');
-        })) {
-        return false;
-    }
-    // 最近一層已存在的資料夾不能經由連結跑到專案外 / The nearest existing folder must not lead outside through a link.
-    QString folder = QFileInfo(path).absolutePath();
-    while (!QFileInfo::exists(folder) && folder.size() > root.size()) {
-        folder = QFileInfo(folder).absolutePath();
-    }
-    const QString real = QFileInfo(folder).canonicalFilePath();
-    return pathKey(real) == pathKey(QFileInfo(root).canonicalFilePath())
-           || pathKey(real).startsWith(pathKey(QFileInfo(root).canonicalFilePath()) + u'/');
-}
-
 }  // namespace
 
 bool MainWindow::approveAgentEdit(const QString& title, const QString& preview) {

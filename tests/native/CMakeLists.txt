@@ -125,6 +125,9 @@ add_dependencies(test_mcp JEditorMcp)
 add_custom_command(TARGET test_mcp POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:JEditorMcp>" "$<TARGET_FILE_DIR:test_mcp>"
     VERBATIM)
+jeditor_add_test(test_mcp_code jeditor_ui)
+target_compile_definitions(test_mcp_code PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
+add_dependencies(test_mcp_code JEditorMcp)
 jeditor_add_test(test_python_relations jeditor_syntax)
 jeditor_add_test(test_navigation_actions jeditor_ui)
 jeditor_add_test(test_editor_tabs jeditor_ui)

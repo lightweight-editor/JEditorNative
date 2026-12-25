@@ -28,6 +28,10 @@ QString validateAgentInput(const QString& name, const QJsonObject& input);
 /// 把 old_text 換成 new_text；old_text 必須剛好出現一次 / Replace old_text with new_text; old_text must occur exactly once.
 std::optional<QString> applyAgentEdit(const QString& text, const QString& oldText, const QString& newText, QString* error);
 
+/// 代理只能寫專案內、不是隱藏的路徑，也不能經由連結跑到專案外。會讀磁碟。
+/// An agent may only write paths inside the project that are not hidden and do not lead outside through a link. Reads the disk.
+bool agentMayWrite(const QString& root, const QString& path);
+
 QJsonObject agentToolResult(const QString& toolUseId, const QString& text, bool isError);
 
 }  // namespace je

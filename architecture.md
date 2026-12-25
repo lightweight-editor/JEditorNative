@@ -244,6 +244,11 @@ stdin within 60 seconds. HTTP is optional: 127.0.0.1 only, MCP Streamable HTTP w
 2025-11-25), a bearer token made per session and kept in memory, no non-local Origins, bodies up to 1 MiB (`core/HttpMessage`),
 and a free port when the chosen one is taken.
 
+`ui/CodeQueries` answers the code tools. Servers report no problems at all for a file that was never opened, so it first runs
+`FileIndex::detectChanges`, then opens a file without a tab for the length of the question (`LspClient::lend` and `giveBack`; a
+tab that opens the same file meanwhile takes over). It pulls diagnostics where the server supports that, and otherwise sends the
+text again and waits for the result of that version. A timeout or a stopped server is reported as an incomplete answer.
+
 Every tool has a `McpAccess` level (read, run, change). The user chooses the level per project (`project-<hash>/mcpAccess`, read
 by default, never exported). The helper lists only allowed tools, but `MainWindow::mcpBridge` makes the decision for each call.
 The editor resolves paths inside the project only and reads files and searches on workers.
