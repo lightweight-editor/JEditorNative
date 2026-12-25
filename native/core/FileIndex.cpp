@@ -71,7 +71,9 @@ void FileIndex::verify() {
 }
 
 qint64 FileIndex::restLeft() const {
-    return sinceFull_.isValid() ? std::max<qint64>(std::min<qint64>(fullMs_ * kRestFactor, kLongestRestMs) - sinceFull_.elapsed(), 0) : 0;
+    // 不到一毫秒也要休息，否則很快的電腦會一直比對 / Less than a millisecond needs a rest as well, or a fast computer would compare all the time.
+    const qint64 rest = std::min<qint64>(std::max<qint64>(fullMs_, 1) * kRestFactor, kLongestRestMs);
+    return sinceFull_.isValid() ? std::max<qint64>(rest - sinceFull_.elapsed(), 0) : 0;
 }
 
 void FileIndex::startDetection() {

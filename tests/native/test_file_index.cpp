@@ -211,13 +211,13 @@ private slots:
         constexpr int kSpanMs = 1000;
         QElapsedTimer timer;
         timer.start();
-        int asked = 0;
         while (!timer.hasExpired(kSpanMs)) {
             index.detectChanges();
-            ++asked;
             QTest::qWait(1);
         }
-        QVERIFY(asked > 3 * index.fullComparisons());
+        // 比對再快，每次之後也至少休息 20 毫秒 / However fast a comparison is, at least 20 ms of rest follow it.
+        QVERIFY(index.fullComparisons() > 0);
+        QVERIFY(index.fullComparisons() <= timer.elapsed() / je::FileIndex::kRestFactor + 2);
         // 有人在等的不能拖 / Somebody who waits is not kept waiting.
         const int before = index.fullComparisons();
         bool done = false;
