@@ -289,7 +289,7 @@ each session in `<CLAUDE_CONFIG_DIR>/sessions/<pid>.json` (state, folder, name);
 would not do. Others are recognized in the process list by program or, under node and Python, by script. Listing processes costs about 20 ms, so
 it happens every 15 s, and only known ones are checked in between. A Codex process belongs to the log of its folder that was written last.
 `listAgents` joins the result with the reported states, one row for each agent: hooks win, then what was found, then what the terminal showed.
-An agent is in one of this window's terminals when that terminal's process is among its ancestors, so it can be controlled without any
+An agent is in one of this window's terminals when that terminal's process is itself or one above it, so it can be controlled without any
 setup. `UsageRow::conversation` links a row to its cost; sub-agents count for the conversation that started them. The window opens with the first
 project unless `window/agentsOpen` says that it was closed.
 

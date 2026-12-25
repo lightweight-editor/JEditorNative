@@ -68,13 +68,13 @@ bool isInterpreter(const QString& name) {
     return std::any_of(kInterpreters.cbegin(), kInterpreters.cend(), [&name](const char* each) { return name.startsWith(QLatin1StringView(each)); });
 }
 
-QList<qint64> ancestorsOf(qint64 pid, const QHash<qint64, qint64>& parents) {
-    QList<qint64> above;
+QList<qint64> lineageOf(qint64 pid, const QHash<qint64, qint64>& parents) {
+    QList<qint64> lineage{pid};
     // 上層結束後編號可能被重用，形成迴圈 / The number of a parent that ended may be used again, which can form a loop.
-    for (qint64 next = parents.value(pid); next > 0 && above.size() < kMaxAncestors && !above.contains(next); next = parents.value(next)) {
-        above.append(next);
+    for (qint64 next = parents.value(pid); next > 0 && lineage.size() < kMaxAncestors && !lineage.contains(next); next = parents.value(next)) {
+        lineage.append(next);
     }
-    return above;
+    return lineage;
 }
 
 QJsonObject readJson(const QString& path) {
@@ -116,13 +116,13 @@ std::pair<Phase, QDateTime> codexPhase(const QString& path) {
 }
 
 bool isInTerminalOf(const RunningAgent& agent, const AgentSession& session, const QHash<qint64, QString>& terminals) {
-    for (const qint64 process : agent.ancestors) {
+    for (const qint64 process : agent.lineage) {
         if (const auto terminal = terminals.constFind(process); terminal != terminals.cend()) {
             return *terminal == session.terminal;
         }
     }
     // 別的編輯器視窗的終端機：名稱以那個編輯器的程序編號開頭 / Another editor's terminal, whose name begins with that editor's process.
-    return agent.ancestors.contains(session.terminal.section(u'-', 0, 0).toLongLong()) && pathKey(agent.folder) == pathKey(session.folder);
+    return agent.lineage.contains(session.terminal.section(u'-', 0, 0).toLongLong()) && pathKey(agent.folder) == pathKey(session.folder);
 }
 
 void join(ListedAgent& row, const RunningAgent& agent) {
@@ -156,12 +156,14 @@ QString agentOfProcess(const QString& name, const QString& commandLine) {
     for (QString& argument : arguments) {
         argument.replace(u'\\', u'/');
     }
+    const QString program = programName(name);
+    const bool runsScript = isInterpreter(program);
+    // macOS 的 Python 自己就放在 Python.app 裡，所以執行腳本的不看 / Python on macOS lives in Python.app itself, so interpreters are left out.
     const QString path = arguments.value(0);
-    if (path.contains(u"/WindowsApps/", Qt::CaseInsensitive) || path.contains(u".app/Contents/")) {
+    if (!runsScript && (path.contains(u"/WindowsApps/", Qt::CaseInsensitive) || path.contains(u".app/Contents/"))) {
         return {};
     }
-    const QString program = programName(name);
-    const auto script = isInterpreter(program) ? std::find_if(arguments.cbegin() + std::min<qsizetype>(arguments.size(), 1), arguments.cend(),
+    const auto script = runsScript ? std::find_if(arguments.cbegin() + std::min<qsizetype>(arguments.size(), 1), arguments.cend(),
                                                               [](const QString& each) { return !each.startsWith(u'-'); })
                                                : arguments.cend();
     const auto found = std::find_if(kAgents.cbegin(), kAgents.cend(), [&](const AgentProcess& agent) {
@@ -215,14 +217,14 @@ QList<RunningAgent> AgentScanner::otherAgents(const QList<ProcessInfo>& processe
         seen_.insert(process.pid, seen);
         if (!seen.agent.isEmpty()) {
             startedBy.insert(process.parent, process.pid);
-            agents.append({.pid = process.pid, .agent = seen.agent, .ancestors = ancestorsOf(process.pid, parents_)});
+            agents.append({.pid = process.pid, .agent = seen.agent, .lineage = lineageOf(process.pid, parents_)});
         }
     }
     // npm 裝的代理由 node 啟動真正的程式，兩個都認得出來，只算上面那個 / An agent from npm is node starting the real program. Both are
     // recognized, and only the upper one counts.
     const QList<RunningAgent> all = agents;
     agents.removeIf([&all](const RunningAgent& agent) {
-        return std::any_of(all.cbegin(), all.cend(), [&agent](const RunningAgent& each) { return agent.ancestors.contains(each.pid); });
+        return std::any_of(all.cbegin(), all.cend(), [&agent](const RunningAgent& each) { return each.pid != agent.pid && agent.lineage.contains(each.pid); });
     });
     for (RunningAgent& agent : agents) {
         // 有的啟動器會先換掉自己的資料夾，真正的程式才在對的地方 / Some launchers leave their folder first, and only the real program is in the right one.
@@ -257,7 +259,7 @@ QList<RunningAgent> AgentScanner::claudeSessions() {
         const qint64 changed = json.value("statusUpdatedAt").toInteger(registered);
         agents.append({pid, QLatin1StringView(kClaudeCode), QDir::cleanPath(json.value("cwd").toString()), json.value("sessionId").toString(),
                        json.value("name").toString().simplified(), claudePhase(json.value("status").toString()), json.value("waitingFor").toString().simplified(),
-                       QDateTime::fromMSecsSinceEpoch(changed, QTimeZone::UTC), ancestorsOf(pid, parents_)});
+                       QDateTime::fromMSecsSinceEpoch(changed, QTimeZone::UTC), lineageOf(pid, parents_)});
     }
     return agents;
 }
@@ -329,7 +331,7 @@ QList<ListedAgent> listAgents(const QList<AgentSession>& known, const AgentScan&
     }
     for (const RunningAgent& agent : std::as_const(left)) {
         ListedAgent row = rowFor(agent);
-        for (const qint64 process : agent.ancestors) {
+        for (const qint64 process : agent.lineage) {
             if (terminals.contains(process)) {
                 row.session.terminal = terminals.value(process);
                 break;

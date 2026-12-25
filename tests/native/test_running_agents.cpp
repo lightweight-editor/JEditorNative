@@ -53,8 +53,8 @@ struct Home {
     }
 };
 
-je::RunningAgent claude(const QString& id, std::optional<Phase> phase, const QDateTime& since, const QList<qint64>& ancestors = {}) {
-    return {.pid = 10, .agent = "Claude Code", .folder = "C:/work/shop", .conversation = id, .title = "Title", .phase = phase, .since = since, .ancestors = ancestors};
+je::RunningAgent claude(const QString& id, std::optional<Phase> phase, const QDateTime& since, const QList<qint64>& above = {}) {
+    return {.pid = 10, .agent = "Claude Code", .folder = "C:/work/shop", .conversation = id, .title = "Title", .phase = phase, .since = since, .lineage = QList<qint64>{10} + above};
 }
 
 }  // namespace
@@ -75,6 +75,7 @@ private slots:
         // 給別的程式用的，與桌面程式 / Those that serve another program, and desktop programs.
         QTest::newRow("app server") << "codex.exe" << R"("C:\tools\codex.exe" app-server --listen stdio)" << "";
         QTest::newRow("Store app") << "Copilot.exe" << R"("C:\Program Files\WindowsApps\Microsoft.Copilot_1\Copilot.exe")" << "";
+        QTest::newRow("Python on a Mac") << "Python" << "/opt/Python.framework/Versions/3.12/Resources/Python.app/Contents/MacOS/Python /opt/bin/aider" << "Aider";
         QTest::newRow("Mac app") << "codex" << "/Applications/Codex.app/Contents/MacOS/codex" << "";
         // 只是提到名稱 / It only mentions the name.
         QTest::newRow("argument") << "python3" << "python3 train.py codex" << "";
@@ -120,7 +121,8 @@ private slots:
         QCOMPARE(agent.folder, QString("C:/work/shop"));
         QCOMPARE(agent.title, QString("Fix the total"));
         QVERIFY(agent.phase == Phase::Working);
-        QVERIFY(!agent.ancestors.isEmpty());
+        QVERIFY(agent.lineage.size() > 1);
+        QCOMPARE(agent.lineage.first(), self);
         // 沒見過的狀態不猜 / A state it does not know is not guessed.
         home.claude("1.json", self, "s1", "dreaming", startedAt);
         QVERIFY(!scanner.scan().agents.first().phase);
@@ -190,6 +192,8 @@ private slots:
         QCOMPARE(rows.first().session.terminal, QString("7-1"));
         QVERIFY(!rows.first().knowsPhase);
         QVERIFY(rows.first().session.reportsItself());
+        // 直接在終端機裡啟動的 / One that was started directly in the terminal.
+        QCOMPARE(je::listAgents({}, scan, {{10, "7-1"}}, {}).first().session.terminal, QString("7-1"));
     }
 };
 

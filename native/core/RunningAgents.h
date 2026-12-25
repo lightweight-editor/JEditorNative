@@ -28,8 +28,9 @@ struct RunningAgent {
     std::optional<AgentSession::Phase> phase;
     QString message;
     QDateTime since;
-    /// 由近到遠的上層程序 / The processes above it, the nearest first.
-    QList<qint64> ancestors;
+    /// 它自己與上層的程序，由近到遠。直接在終端機裡啟動時，終端機的程序就是它自己
+    /// Its own process and those above it, the nearest first. Started directly in a terminal, it is the terminal's process itself.
+    QList<qint64> lineage;
 };
 
 /// 從程式名稱與命令列認出代理；桌面程式與只在背景服務別的程式的不算
