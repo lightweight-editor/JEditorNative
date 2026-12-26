@@ -56,6 +56,17 @@ private slots:
         QVERIFY(!lines[0].uncommitted());
     }
 
+    void blameRecognizesSha256Repositories() {
+        const QByteArray commit(64, 'a');
+        const QByteArray output = commit + " 1 1 1\nauthor Ann\n\tfirst\n"
+                                  + QByteArray(64, '0') + " 2 2 1\nauthor Not Committed Yet\n\tsecond\n";
+        const auto lines = je::parseBlamePorcelain(output);
+        QCOMPARE(lines.size(), 2);
+        QCOMPARE(lines[0].commit, QString::fromLatin1(commit));
+        QCOMPARE(lines[0].author, QString("Ann"));
+        QVERIFY(lines[1].uncommitted());
+    }
+
     void logAndStashListsAreParsed() {
         const QList<je::GitCommitInfo> commits =
             je::parseGitLog(QByteArray("h1|s1|Ann|2025-01-02|Fix it\nh2|s2|Bob|2025-01-01|Start\n").replace('|', '\0'));
