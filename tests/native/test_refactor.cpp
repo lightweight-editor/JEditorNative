@@ -132,6 +132,27 @@ private slots:
         QCOMPARE(je::pythonMethodStub(base->methods[1], "    ", false, 4),
                  QString("    @staticmethod\n    def make(x):\n        pass\n"));
     }
+
+    void safeDeleteRequiresAnIndependentAssignment() {
+        QVERIFY(!je::pythonDefinitionAt("drop = 1; keep = 2\n", 0, 1));
+        QVERIFY(!je::pythonDefinitionAt("keep = 1; drop = 2\n", 0, 11));
+        QVERIFY(!je::pythonDefinitionAt("if ready: drop = 1\n", 0, 11));
+        QVERIFY(!je::pythonDefinitionAt("drop = keep = 1\n", 0, 1));
+        QVERIFY(!je::pythonDefinitionAt("keep = drop = 1\n", 0, 8));
+        const auto span = je::pythonDefinitionAt("drop = (\n    1\n)  # note\nkeep = 2\n", 0, 1);
+        QVERIFY(span);
+        QCOMPARE(span->lastLine, 2);
+    }
+
+    void overridesRespectDescriptorsAndIgnoreParameterComments() {
+        const auto base = je::pythonClassNamed("class Base:\n    @property\n    def size(self): return 3\n"
+                                               "    def work(\n        # receiver\n        self, value): pass\n", "Base");
+        QVERIFY(base);
+        QCOMPARE(base->methods.size(), 2);
+        QCOMPARE(je::pythonMethodStub(base->methods[0], "    ", false, 4),
+                 QString("    @property\n    def size(self):\n        return super().size\n"));
+        QCOMPARE(base->methods[1].callArguments, QString("value"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestRefactor)

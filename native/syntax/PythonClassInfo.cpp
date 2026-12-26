@@ -78,11 +78,16 @@ MethodInfo readMethod(const QString& source, TSNode function, const QStringList&
                                     [](const QString& decorator) { return decorator.endsWith(QStringLiteral("abstractmethod")); });
     QStringList arguments;
     bool keywordOnly = false;
-    const bool isStatic = decorators.contains(QStringLiteral("staticmethod"));
+    bool skipReceiver = !decorators.contains(QStringLiteral("staticmethod"));
     const std::uint32_t parameterCount = ts_node_is_null(parameters) ? 0 : ts_node_named_child_count(parameters);
-    for (std::uint32_t i = isStatic ? 0 : 1; i < parameterCount; ++i) {
+    for (std::uint32_t i = 0; i < parameterCount; ++i) {
         const QString argument = callArgument(source, ts_node_named_child(parameters, i), keywordOnly);
-        if (!argument.isEmpty()) {
+        if (argument.isEmpty()) {
+            continue;
+        }
+        if (skipReceiver) {
+            skipReceiver = false;
+        } else {
             arguments.append(argument);
         }
     }
@@ -193,10 +198,25 @@ std::optional<DefinitionSpan> pythonDefinitionAt(const QString& source, int line
     TSNode parent = ts_node_parent(node);
     TSNode statement = parent;
     if (isType(parent, "function_definition") || isType(parent, "class_definition")) {
+        if (!ts_node_eq(ts_node_child_by_field_name(parent, "name", 4), node)) {
+            return std::nullopt;
+        }
         const TSNode decorated = ts_node_parent(parent);
         statement = isType(decorated, "decorated_definition") ? decorated : parent;
     } else if (isType(parent, "assignment") && ts_node_eq(ts_node_child_by_field_name(parent, "left", 4), node)) {
         statement = ts_node_parent(parent);
+        if (!isType(statement, "expression_statement") || isType(ts_node_child_by_field_name(parent, "right", 5), "assignment")) {
+            return std::nullopt;
+        }
+        const qsizetype start = ts_node_start_byte(statement) / 2;
+        const qsizetype end = ts_node_end_byte(statement) / 2;
+        const qsizetype column = ts_node_start_point(statement).column / 2;
+        const auto prefix = QStringView(source).sliced(start - column, column);
+        const auto rest = QStringView(source).sliced(end);
+        const auto suffix = rest.mid(0, rest.indexOf(u'\n')).trimmed();
+        if (!prefix.trimmed().isEmpty() || (!suffix.isEmpty() && !suffix.startsWith(u'#'))) {
+            return std::nullopt;
+        }
     } else {
         return std::nullopt;
     }
@@ -218,7 +238,10 @@ QString pythonMethodStub(const MethodInfo& method, const QString& indent, bool i
     if (implement || method.decorators.contains(QStringLiteral("staticmethod"))) {
         return stub + bodyIndent + QStringLiteral("pass\n");
     }
-    const QString call = QStringLiteral("super().%1(%2)").arg(method.name, method.callArguments);
+    QString call = QStringLiteral("super().") + method.name;
+    if (!method.decorators.contains(QStringLiteral("property"))) {
+        call += u'(' + method.callArguments + u')';
+    }
     return stub + bodyIndent + QStringLiteral("return ") + (method.isAsync ? QStringLiteral("await ") : QString()) + call + u'\n';
 }
 
