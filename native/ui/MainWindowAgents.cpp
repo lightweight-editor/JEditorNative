@@ -7,6 +7,7 @@
 #include "core/AgentLaunch.h"
 #include "core/AgentLimitWatch.h"
 #include "core/Checkpoints.h"
+#include "core/GitRepository.h"
 #include "core/LaunchRequest.h"
 #include "core/McpProtocol.h"
 #include "core/ProjectRoot.h"
@@ -379,10 +380,12 @@ void MainWindow::rememberAgentPanel() const {
 AgentHandoffDialog* MainWindow::handoffDialog() {
     if (!handoff_) {
         handoff_ = new AgentHandoffDialog(agents_, terminal_, checkpoints_, comments_, tests_, this);
+        handoff_->setBranchProvider([this] { return git_->repository()->status().branch; });
         handoff_->setUnsavedCheck([this] { return !unsavedNote().isEmpty(); });
         connect(handoff_, &AgentHandoffDialog::receiptsChanged, this, [this] {
             if (auto* agents = findChild<AgentPanel*>()) {
                 agents->refreshHandoffs();
+                agents->setTeamSummary(handoff_ ? handoff_->teamSummary() : QString());
             }
         });
         connect(handoff_, &AgentHandoffDialog::compareRequested, git_, &GitIntegration::showWorktrees);
@@ -409,6 +412,8 @@ void MainWindow::connectAgentPanel(AgentPanel* panel) {
             handoff_->openReceipt(number, tests);
         }
     });
+    connect(panel, &AgentPanel::teamRequested, this, [this] { handoffDialog()->openTeam(); });
+    connect(panel, &AgentPanel::transferRequested, this, [this] { handoffDialog()->openTransfer(); });
     connect(panel, &AgentPanel::handoffRequested, this, [this] { handoffDialog()->edit(); });
     connect(panel, &AgentPanel::recentRequested, this, [this](QMenu* menu, const QString& terminal) { handoffDialog()->fillRecent(menu, terminal); });
     connect(panel, &AgentPanel::startRequested, this, [this] { startAgentHere(); });

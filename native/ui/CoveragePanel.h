@@ -28,7 +28,8 @@ public:
     /// rerun 取代預設的「同一指令再跑一次」（遠端專案要先上傳改過的檔案）。
     /// rerun replaces the default of running the same command again; a remote project uploads changed files first.
     void run(RunPanel* runs, const RunConfig& config, const RunCommand& command, const QString& projectRoot,
-             std::function<void()> rerun = {});
+             std::function<void()> rerun = {}, CaseCoverage source = {});
+    const CoverageSnapshot* caseReport(const CaseCoverage& source) const;
     const QHash<QString, QList<CoverageMark>>& marks() const;
     /// 目前這份報表開始執行的時間 / When the run behind the selected report began.
     QDateTime measured() const;

@@ -142,6 +142,11 @@ QWidget* AgentPanel::createAgents() {
     review_ = addButton(tr("Review Changes"), IconId::Eye, "agentReview");
     auto* draft = addButton(tr("Handoff Draft…"), IconId::Edit, "agentHandoff");
     connect(draft, &QToolButton::clicked, this, &AgentPanel::handoffRequested);
+    auto* more = new QMenu(draft);
+    more->addAction(tr("Work plan…"), this, &AgentPanel::teamRequested);
+    more->addAction(tr("Transfer handoffs…"), this, &AgentPanel::transferRequested);
+    draft->setMenu(more);
+    draft->setPopupMode(QToolButton::MenuButtonPopup);
     auto* recent = addButton(tr("Recent Handoffs"), IconId::Clock, "agentRecent");
     auto* menu = new QMenu(recent);
     recent->setMenu(menu);

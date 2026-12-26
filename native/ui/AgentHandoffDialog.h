@@ -3,6 +3,7 @@
 #include "core/AgentHandoff.h"
 #include "core/AgentSessions.h"
 #include "core/Checkpoints.h"
+#include "core/HandoffTeam.h"
 
 #include <QDialog>
 #include <functional>
@@ -23,6 +24,8 @@ class ReviewCommentStore;
 class TerminalPanel;
 class TestsPanel;
 struct Coordination;
+struct HandoffTransfer;
+struct IntegrationReport;
 
 class AgentHandoffDialog final : public QDialog {
     Q_OBJECT
@@ -31,6 +34,13 @@ public:
     AgentHandoffDialog(AgentMonitor* monitor, TerminalPanel* terminals, CheckpointQueue* queue, ReviewCommentStore* comments,
                        TestsPanel* tests, QWidget* parent);
     void edit();
+    void openTransfer();
+    void openTeam();
+    QString teamSummary() const;
+    void invalidateTeamReview();
+    void setIntegration(const IntegrationReport& report);
+    void setBranchProvider(std::function<QString()> provider) { branch_ = std::move(provider); }
+    QString branch() const { return branch_ ? branch_() : QString(); }
     void fillRecent(QMenu* menu, const QString& terminal);
     void addComments(const QList<int>& ids);
     void addFailures(int session, const QList<TestCaseResult>& failures);
@@ -51,6 +61,17 @@ signals:
     void receiptsChanged();
 
 private:
+    friend struct HandoffTransfer;
+    void showTeam(const QString& tree);
+    void opinions();
+    void checkTeam();
+    void showTeamCheck(const QString& tree, bool integrationValid);
+    void returnGaps(int row, const QString& tree, bool current);
+    void preparePart(int index, const QString& tree);
+    void sampleTeam(std::function<void(const QString&, bool)> ready);
+    void chooseTeamActions(QVBoxLayout* layout);
+    void verifyPart(std::optional<Checkpoint> point);
+    bool eligibleReviewer(const QString& terminal) const;
     void createHistory(QVBoxLayout* layout);
     void populateHistory();
     QString receiptText(const HandoffReceipt& receipt) const;
@@ -78,6 +99,7 @@ private:
     void confirm(std::optional<Checkpoint> point);
     void recordPaste(const AgentSession& target, const std::optional<Checkpoint>& point);
     void startFollowUp(HandoffPurpose purpose);
+    void includeUnfinished(const HandoffReceipt& receipt, const QString& tree);
     void prepareFollowUp(const HandoffReceipt& receipt, HandoffPurpose purpose, const QString& tree = {});
     void includePaths(const Checkpoint& point);
     void includeComments(const QList<int>& ids);
@@ -90,6 +112,14 @@ private:
     const QString project_;
     HandoffDraft draft_;
     HandoffHistory history_;
+    HandoffTeam team_;
+    int activePart_ = -1;
+    QString activeVersion_;
+    std::function<bool()> gapsUnchanged_;
+    QString teamTree_;
+    std::shared_ptr<HandoffTransfer> transfer_;
+    std::shared_ptr<IntegrationReport> integration_;
+    std::function<QString()> branch_;
     std::shared_ptr<Coordination> comparison_;
     std::function<bool()> currentStop_;
     std::function<bool()> unsaved_;

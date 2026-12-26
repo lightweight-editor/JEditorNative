@@ -43,6 +43,10 @@ add_library(jeditor_core STATIC
     core/ModelPrices.cpp
     core/RunningAgents.cpp
     core/AgentHandoff.cpp
+    core/HandoffTeam.cpp
+    core/HandoffPackage.cpp
+    core/HandoffAnchors.cpp
+    core/TestConditions.cpp
     core/WorktreeOverview.cpp
     core/WorktreeComparison.cpp
     core/ReviewComments.cpp
@@ -343,6 +347,14 @@ add_library(jeditor_ui STATIC
     ui/AgentLaunchForm.cpp
     ui/AgentPanel.cpp
     ui/AgentHandoffDialog.cpp
+    ui/HandoffSplit.cpp
+    ui/HandoffOpinions.cpp
+    ui/HandoffIntegration.cpp
+    ui/CaseCoverage.cpp
+    ui/HandoffTransfer.cpp
+    ui/CaseComparison.cpp
+    ui/WorktreePairs.cpp
+    ui/WorktreePairs.h
     ui/AgentHandoffHistory.cpp
     ui/AgentHandoffWorkflow.cpp
     ui/AgentInbox.cpp

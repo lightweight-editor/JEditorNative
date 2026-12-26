@@ -3,6 +3,7 @@
 #include "core/Checkpoints.h"
 #include "core/GitWorktrees.h"
 
+#include <array>
 #include <optional>
 
 namespace je {
@@ -57,6 +58,57 @@ struct OverlapAnalysis {
     QString reason;
 };
 
+struct PairSummary {
+    qsizetype both = 0;
+    qsizetype same = 0;
+    qsizetype unknown = 0;
+    QStringList paths;
+};
+
+PairSummary summarizePair(const WorktreeComparison& comparison);
+
+struct IntegrationSelection {
+    qsizetype row;
+    bool right;
+    std::optional<OverlapSegment> segment;
+};
+
+enum class IntegrationStatus { Same, Missing, Different, Unknown };
+enum class IntegrationDecision { Pending, Equivalent, Revise, Declined };
+
+struct IntegrationItem {
+    QString path;
+    QString source;
+    int baseStart = -1;
+    int baseCount = 0;
+    int targetStart = -1;
+    int targetCount = 0;
+    IntegrationStatus status = IntegrationStatus::Unknown;
+    IntegrationDecision decision = IntegrationDecision::Pending;
+    QString reason;
+    bool changed = false;
+    QByteArray sourceBlob, sourceMode, destinationBlob, destinationMode, oldPathBlob, oldPathMode;
+
+    bool satisfied() const;
+};
+
+struct IntegrationReport {
+    QString destination;
+    QString tree;
+    QList<IntegrationItem> items;
+    std::array<GitWorktree, 3> roots;
+    QString leftTree, rightTree;
+};
+
+// 預覽資料隨對話框釋放，驗收只留下版本與判斷。
+// Preview data lives only in the dialog. Acceptance keeps the versions and decisions.
+struct IntegrationCheck {
+    IntegrationReport report;
+    std::array<WorktreeVersion, 3> versions;
+    QList<std::array<TreeChange, 3>> files;
+    QString error;
+};
+
 OverlapAnalysis classifyOverlap(const QString& base, const QString& left, const QString& right, int limit = 1024);
 
 struct Coordination {
@@ -71,7 +123,13 @@ struct Coordination {
 WorktreeComparison compareWorktrees(const QString& first, const QString& second, const QString& checkpoints,
                                     const std::shared_ptr<std::atomic_bool>& cancelled);
 WorktreeContent worktreeContent(const WorktreeVersion& version, const TreeChange& change);
-QList<OverlapAnalysis> analyzeOverlaps(WorktreeComparison comparison, const std::shared_ptr<std::atomic_bool>& cancelled);
+QList<OverlapAnalysis> analyzeOverlaps(WorktreeComparison comparison, const std::shared_ptr<std::atomic_bool>& cancelled,
+                                      bool includeIndependent = false);
 bool coordinationCurrent(const Coordination& value, const QString& checkpointsFolder);
+IntegrationCheck checkIntegration(const WorktreeComparison& comparison, const QList<IntegrationSelection>& selected,
+                                  const QString& destination, const QString& checkpoints, const IntegrationReport& previous,
+                                  const std::shared_ptr<std::atomic_bool>& cancelled);
+bool integrationCurrent(const IntegrationReport& report, const QString& checkpointsFolder,
+                        const std::shared_ptr<std::atomic_bool>& cancelled = {});
 
 }  // namespace je

@@ -42,8 +42,11 @@ public:
     using Handoffs = QList<QPair<int, QString>>;
     void setHandoffLookup(std::function<Handoffs(const QString&)> lookup);
     void refreshHandoffs();
+    void setTeamSummary(const QString& text);
 
 signals:
+    void teamRequested();
+    void transferRequested();
     void handoffRequested();
     void handoffActivated(const je::AgentSession& agent, int number, bool tests);
     void recentRequested(QMenu* menu, const QString& terminal);
@@ -121,6 +124,7 @@ private:
     QHash<QString, QString> worktrees_;
     std::function<Handoffs(const QString&)> lookup_;
     QLabel* nothingPending_;
+    QToolButton* teamButton_ = nullptr;
     QLabel* empty_;
     QToolButton* show_;
     QToolButton* interrupt_;

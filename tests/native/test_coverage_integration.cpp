@@ -62,6 +62,19 @@ private slots:
         QVERIFY(file.executed.contains(3));
     }
 
+    void caseMarksRequireMatchingLocalProvenance() {
+        je::CoverageSnapshot snapshot;
+        snapshot.state = je::CoverageSnapshot::State::Ready;
+        snapshot.marks["app"] = {je::CoverageMark::Partial, je::CoverageMark::Missing};
+        const QString id = "test_calc.py::test_cap[2]";
+        QVERIFY(!snapshot.forCase(id, "tree", "config"));
+        snapshot.source = {1, id, "tree", "config"};
+        QVERIFY(snapshot.forCase(id, "tree", "config"));
+        QVERIFY(!snapshot.forCase(id, "new", "config"));
+        QVERIFY(!snapshot.forCase(id, "tree", "other"));
+        QVERIFY(!snapshot.forCase("test_calc.py::test_cap[1]", "tree", "config"));
+    }
+
     void aVirtualEnvironmentIsCreatedWithTheVenvModule() {
         QTemporaryDir dir;
         const QStringList command = je::venvCommand(python_, dir.filePath("env"), QString());

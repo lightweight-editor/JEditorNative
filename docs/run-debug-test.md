@@ -116,5 +116,17 @@ page, with the same keys. **Run › JavaScript › Node.js Interpreter…** choo
   Only exact node IDs from its local results qualify. Choose **Add tests**, repeat for other sources, then run
   **Rerun Handoff Tests**. Only the destination run counts.
 
+### Verify a fix case by case
+
+- In the handoff results, use **Errors only** to find setup and execution errors. A later pass after an error
+  shows that execution recovered. It takes an earlier assertion failure to demonstrate a fix.
+- Select a case and choose **Compare runs**. Describe the expected failure and enter its location.
+  Use **Run as original** and **Run as candidate** on the corresponding saved versions. Inspect the full node ID,
+  assertions, parameters, skips, known fixtures and configuration. Changed or unknown conditions limit the comparison.
+  Rerun locally even if an imported file includes a result.
+- Choose **Measure case** to run just that test with coverage. **Changed lines** shows which measured cases
+  reached a line, partial branches and missing data. Save and measure again after editing. Choose a line to debug
+  only after checking which session controls the debugger.
+
 For pytest fixtures, `Ctrl+B` on a parameter opens the fixture, `Ctrl+Q` shows its scope and documentation, and completion
 suggests fixtures in a test's parameter list.

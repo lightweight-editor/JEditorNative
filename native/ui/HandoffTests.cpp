@@ -29,7 +29,9 @@ constexpr int kMaxImported = 100;
 constexpr int kMaxRetired = 20;
 constexpr int kMaxCandidates = 1000;
 
-QString describe(const TargetObservation& item) {
+}  // namespace
+
+QString TestsPanel::describe(const TargetObservation& item) {
     if (!item.session) {
         return {};
     }
@@ -37,6 +39,8 @@ QString describe(const TargetObservation& item) {
     switch (item.state) {
     case State::Passed: label = TestsPanel::tr("Passed"); break;
     case State::Failed: label = TestsPanel::tr("Failed"); break;
+    case State::Error: label = TestsPanel::tr("Execution error"); break;
+    case State::LaunchError: label = TestsPanel::tr("Launch failed"); break;
     case State::Skipped: label = TestsPanel::tr("Skipped"); break;
     case State::Missing: label = TestsPanel::tr("Not found"); break;
     case State::Cancelled: label = TestsPanel::tr("Handoff tests cancelled"); break;
@@ -44,12 +48,21 @@ QString describe(const TargetObservation& item) {
     case State::ProcessError: label = TestsPanel::tr("Handoff test process failed"); break;
     case State::Pending: return {};
     }
-    return QStringLiteral("%1 · %2 · %3 s").arg(label, item.began.toLocalTime().toString(Qt::ISODate)).arg(item.seconds);
+    return QStringLiteral("%1 · #%2 · %3 · %4 s").arg(label).arg(item.session)
+        .arg(item.began.toLocalTime().toString(Qt::ISODate)).arg(item.seconds);
 }
+
+namespace {
 
 QString changeLabel(Change change) {
     switch (change) {
-    case Change::Fixed: return TestsPanel::tr("Fixed");
+    case Change::Fixed: return TestsPanel::tr("Failed → passed");
+    case Change::Recovered: return TestsPanel::tr("Execution recovered");
+    case Change::Skipped: return TestsPanel::tr("Failed → skipped");
+    case Change::Changed: return TestsPanel::tr("Conditions changed");
+    case Change::Unknown: return TestsPanel::tr("Insufficient evidence");
+    case Change::Added: return TestsPanel::tr("Added");
+    case Change::Removed: return TestsPanel::tr("Not found");
     case Change::StillFailed: return TestsPanel::tr("Still failing");
     case Change::Regressed: return TestsPanel::tr("Failed again");
     case Change::None: break;
@@ -61,7 +74,7 @@ QStringList checkedIds(const QTreeWidget& tree) {
     QStringList ids;
     for (int i = 0; i < tree.topLevelItemCount(); ++i) {
         auto* item = tree.topLevelItem(i);
-        if (item->checkState(0) == Qt::Checked) {
+        if (!item->isHidden() && item->checkState(0) == Qt::Checked) {
             ids.append(item->text(0));
         }
     }
@@ -110,22 +123,28 @@ void TestsPanel::recordTargets(Handoff& handoff) {
     handoff.unexpected = batch.unexpected;
     for (const auto& id : handoff.selected) {
         auto observation = batch.targets.value(id);
+        observation.conditions = console.conditions_.value(id);
         if (console.stopped_) {
             observation.state = State::Cancelled;
         } else if (code == 4 || code == 5) {
             observation.state = State::Missing;
-        } else if (code < 0 || code > 1) {
+        } else if (code < 0) {
+            observation.state = State::LaunchError;
+        } else if (code > 1) {
             observation.state = State::ProcessError;
         } else if (console.results_.isEmpty() || !validCode) {
             observation.state = State::Incomplete;
         }
         handoff.evidence[id].record(observation, false);
+        auto& pair = handoff.comparisons[id];
+        (handoff.runningOriginal ? pair.original : pair.candidate) = observation;
     }
 }
 
 bool TestsPanel::handoffPassed(int number, const QString& nodeId, const QString& tree) const {
     const auto it = handoffs_.constFind(number);
-    if (it == handoffs_.cend() || !it->console || !it->complete || tree.isEmpty() || it->before != tree
+    if (it == handoffs_.cend() || !it->console || !it->complete || it->runningOriginal || tree.isEmpty() || it->before != tree
+        || !sameLocalCommand(it->command, it->console->command_)
         || it->after != tree || it->latest != tree || it->unsaved || (unsaved_ && unsaved_())) {
         return false;
     }
@@ -175,6 +194,9 @@ void TestsPanel::replaceTarget(const QString& id, const QString& candidate) {
         return;
     }
     const auto old = it->evidence.take(id);
+    it->comparisons.remove(id);
+    it->measurements.remove(id);
+    it->external.remove(id);
     it->retired.prepend(QStringLiteral("v%1 · %2 → %3\n%4 · %5").arg(it->revision).arg(
         id, replacement.first(), describe(old.previous), describe(old.current)));
     if (it->retired.size() > kMaxRetired) {
@@ -220,6 +242,7 @@ void TestsPanel::showCases() {
     candidates->setObjectName(QStringLiteral("handoffReplacements"));
     candidates->setPlaceholderText(tr("Run the local configuration, then choose a replacement"));
     view->layout()->addWidget(candidates);
+    addCaseTools(view, tree);
     auto* actions = new QDialogButtonBox(QDialogButtonBox::Close, view);
     view->layout()->addWidget(actions);
     connect(actions, &QDialogButtonBox::rejected, view, &QDialog::close);
@@ -260,7 +283,7 @@ void TestsPanel::showCases() {
 void TestsPanel::fillCases() {
     const auto& handoff = handoffs_.value(selectedHandoff_);
     auto* view = caseDialog_.data();
-    auto* tree = view->findChild<QTreeWidget*>();
+    auto* tree = view->findChild<QTreeWidget*>("handoffCaseList");
     auto* candidates = view->findChild<QComboBox*>();
     view->findChild<QLabel*>("caseSummary")->setText(QStringLiteral("v%1 · %2").arg(handoff.revision).arg(handoffStatus_->text()));
     const auto selected = tree->currentItem() ? tree->currentItem()->text(0) : QString();
@@ -443,6 +466,16 @@ void TestsPanel::mergeTests(TestConsole* console, const QStringList& ids, const 
         group.unexpected.clear();
     }
     handoffs_.insert(number, group);
+    auto& saved = handoffs_[number];
+    const auto batch = observeTargets(ids, console->results_, console->session_, console->began_);
+    for (const auto& id : ids) {
+        if (!saved.evidence.contains(id)) {
+            auto local = batch.targets.value(id);
+            local.conditions = console->conditions_.value(id);
+            saved.evidence[id].record(local, true);
+            saved.comparisons[id].candidate = local;
+        }
+    }
     selectHandoff(number);
     showCases();
 }

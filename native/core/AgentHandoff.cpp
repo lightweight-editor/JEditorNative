@@ -127,7 +127,7 @@ QString HandoffItem::text() const {
 }
 
 void HandoffDraft::addComment(const ReviewComment& comment) {
-    if (comment.handled || std::any_of(items.cbegin(), items.cend(), [&](const auto& item) { return item.commentId == comment.id; })) {
+    if (comment.handled || std::any_of(items.cbegin(), items.cend(), [&](const auto& item) { return item.kind == HandoffItem::Kind::Comment && item.commentId == comment.id; })) {
         return;
     }
     HandoffItem item{HandoffItem::Kind::Comment, QStringLiteral("#%1 %2").arg(comment.id).arg(commentPlace(comment)), comment.text};
@@ -154,7 +154,7 @@ bool HandoffDraft::appendFailure(const TestCaseResult& test) {
     if (test.nodeId.isEmpty() || (test.outcome != TestCaseResult::Outcome::Failed && test.outcome != TestCaseResult::Outcome::Error)) {
         return false;
     }
-    if (!std::any_of(items.cbegin(), items.cend(), [&](const auto& item) { return item.nodeId == test.nodeId; })) {
+    if (!std::any_of(items.cbegin(), items.cend(), [&](const auto& item) { return item.kind == HandoffItem::Kind::Failure && item.nodeId == test.nodeId; })) {
         const auto type = test.outcome == TestCaseResult::Outcome::Error ? QStringLiteral("ERROR ") : QStringLiteral("FAILED ");
         items.append({HandoffItem::Kind::Failure, type + test.nodeId, test.message, 0, test.nodeId});
     }

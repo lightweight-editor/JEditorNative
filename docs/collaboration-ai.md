@@ -333,6 +333,31 @@ the reviewed version. If evidence is missing, choose **Needs changes** or **Take
 **Return to Agent…** also includes outstanding criteria. Inspect **Copy summary** output before sharing it.
 The summary includes your criteria and omits the original draft, debugger values and raw test logs.
 
+### Split a handoff and check the combined result
+
+1. Add comments, failing cases or acceptance criteria to a draft. Open **Work plan…** and name up to five parts.
+   Choose a role for each part. Check items to share them, or use **Move here** to change who owns an item.
+   Keep a linked test or comment with its criterion, or choose **Make manual**.
+2. Choose prerequisites. After checking the saved version yourself, confirm each prerequisite in the plan.
+   Prepare one part, review its text and paste it into the chosen terminal. Press Enter yourself to send it.
+   Clearing a prepared draft leaves the plan intact. Open **Work plan…** from the inbox to resume.
+3. For a second opinion, select a criterion and choose **Create two independent reviews**. Use different terminals.
+   In **Compare opinions…**, record each reply against the version reviewed. Write down the reason for your decision.
+4. In the destination window, open **Check integration…**. Select the parts and the evidence each item needs.
+   Pick one recipient for each shared issue. Review the summary before accepting or preparing a return.
+   If a source expires or the saved version changes, check the affected items again.
+
+### Hand work to another window
+
+Open a recent handoff and choose **Transfer handoffs…**. Select up to 100 items. Comment text requires a separate
+check. Edit the copy and inspect the JSON before saving it. The file limit is 256 KiB. Version 2 can include test
+observations. A recipient must rerun the tests locally.
+
+Open the file from **Agents** in the destination window. Verify the project and branch, then select items to keep.
+For a moved comment, choose a local source and confirm a matching passage or select the destination lines yourself.
+For a test, open a local pytest report with the same full node ID. Importing a file never runs commands or sends text.
+The plan, imported items and decisions last only in this project window. Save a copy before closing it.
+
 ### Connect over HTTP
 
 For programs that can only use HTTP, turn on **Tools › MCP Server › Serve over HTTP**, then choose **Copy HTTP Client

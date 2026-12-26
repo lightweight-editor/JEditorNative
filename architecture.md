@@ -325,6 +325,23 @@ relative scope paths and links criteria to comment IDs or test nodes. `AgentHand
 tree on opening and again on save. Acceptance requires matching inspection, closed comments, verified test targets
 and checked criteria. The decision records the tree, inspection and target revision for later rechecks.
 
+**Splitting and transferring work.** The project window owns one `HandoffTeam`. `HandoffSplit` edits a copy of
+assignments and prerequisites. Only a successful paste binds a part to a local receipt. `HandoffOpinions` records
+independent replies and decisions against saved versions and receipt IDs. `HandoffIntegration` checks selected
+parts, comments, local test evidence, decisions and the attached worktree report. It samples again before saving.
+A return draft retains the evidence it was based on and checks it again before pasting.
+
+`HandoffTransfer` keeps the import selection separate from the five recent receipts. `core/HandoffPackage`
+validates versioned JSON, item links and size limits. `core/HandoffAnchors` searches user-selected local sources.
+A confirmed range creates a new local comment. Imported observations cannot satisfy a test requirement.
+`WorktreePairs` schedules comparisons by pair and calls `core/WorktreeComparison` to check selected changes
+against a third saved tree. The report contains version references and decisions. Content panes stay in the dialog.
+
+**Evidence for one test.** `PytestResults` distinguishes assertion failures from execution errors.
+`TestConditions` reads bounded local case metadata and samples test files, configuration and known fixture files.
+`CaseComparison` associates two local runs with a complete pytest node ID. `CaseCoverage` links a single-case
+measurement to the run, node, configuration and saved tree. Batch coverage cannot establish that a particular test ran a line.
+
 **What agents used.** `core/AgentUsage` adds up the records that 13 agents keep on this computer, on one low-priority thread and only while the
 Agents window can be seen. `core/AgentLogs` knows where each agent keeps them (`UsageFolders`, by the agents' own variables) and reads one line;
 `core/AgentStores` reads those that use a database: Antigravity (protobuf in SQLite, one file for each conversation), OpenCode, Kilo, Goose and

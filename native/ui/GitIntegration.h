@@ -31,6 +31,7 @@ class GitRepository;
 class GitWorktreesDialog;
 struct WorktreeStart;
 struct Coordination;
+struct IntegrationReport;
 class ShelfPanel;
 
 /// `git remote` 的輸出：每行一個遠端名稱；略過空行與會被當成選項的名稱。
@@ -82,6 +83,7 @@ public:
         /// 選一個議題，再以 newWorktree 開工 / Choose an issue, which then starts through newWorktree.
         std::function<void()> chooseIssue = {};
         std::function<void(const Coordination&)> coordinate = {};
+        std::function<void(const IntegrationReport&)> integration = {};
     };
 
     GitIntegration(QMainWindow* window, QDockWidget* tabifyWith, Hooks hooks);

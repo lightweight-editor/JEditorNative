@@ -6,6 +6,9 @@
 #include "ui/BreakpointDialog.h"
 #include "ui/AgentHandoffDialog.h"
 #include "ui/CodeEditor.h"
+#include "ui/CoveragePanel.h"
+#include "ui/ReviewPanel.h"
+#include "ui/RunPanel.h"
 #include "ui/GitExtras.h"
 #include "ui/GitIntegration.h"
 #include "ui/MainWindow.h"
@@ -102,6 +105,26 @@ void MainWindow::runPytest(const QString& title, const RunCommand& command) {
 }
 
 void MainWindow::addTestActions(QMenu* runMenu) {
+    tests_->setCaseCoverage(coveragePanel_, run_, [this] {
+        return review_ && !review_->isLoading() ? &review_->review() : nullptr;
+    }, [this](const QString& path) { return reviewedPath(path); });
+    connect(tests_, &TestsPanel::debugLineRequested, this, [this](const RunCommand& command, const QString& path, int line) {
+        if (sharedDebug_->isActive()) {
+            showBottomPanel(debugPanel_);
+            statusBar()->showMessage(sharedDebug_->clientControls() ? tr("A client is debugging. Take over or finish that session first.")
+                                                                    : tr("Finish your current debug session first."), kMessageMs);
+            return;
+        }
+        if (breakpoints_->isMuted() || !unsavedNote().isEmpty()) {
+            statusBar()->showMessage(tr("Save changes and enable breakpoints first"), kMessageMs);
+            return;
+        }
+        if (!breakpoints_->contains(path, line)) {
+            breakpoints_->toggle(path, line);
+        }
+        openLocation(path, {line, 0});
+        debugTest(command);
+    });
     addAction(runMenu, tr("Run Tests in Current File"), QKeySequence(), [this] {
         if (CodeEditor* editor = currentEditor(); editor != nullptr && !editor->filePath().isEmpty()) {
             runTests(editor->filePath());

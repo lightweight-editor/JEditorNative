@@ -173,6 +173,112 @@ private slots:
         QFile::remove(QDir(je::configDirectory()).filePath(je::kClaudeLimitsFile));
     }
 
+    void splitDraftSurvivesCancelledPreparation() {
+        Window w;
+        auto* comments = w.window.findChild<je::ReviewCommentStore*>();
+        comments->add({.path = "one.py", .line = 1, .text = "first item"});
+        comments->add({.path = "two.py", .line = 1, .text = "second item"});
+        QTRY_COMPARE_WITH_TIMEOUT(comments->openCount(), 2, kTimeoutMs);
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        draft->addComments({1, 2});
+        auto* preview = draft->findChild<QPlainTextEdit*>("handoffPreview");
+        auto* plan = draft->findChild<QPushButton*>("handoffTeam");
+        const auto original = preview->toPlainText();
+        QTimer timer;
+        int step = 0;
+        connect(&timer, &QTimer::timeout, draft, [&] {
+            auto* name = draft->findChild<QLineEdit*>("teamName");
+            if (!name || !name->isVisible()) {
+                return;
+            }
+            auto* items = draft->findChild<QTreeWidget*>("teamItems");
+            if (++step <= 2) {
+                for (int i = 0; i < 2; ++i) {
+                    name->setText(QString("Part %1").arg(i));
+                    draft->findChild<QPushButton*>("teamAdd")->click();
+                    items->topLevelItem(i)->setCheckState(0, Qt::Checked);
+                }
+            }
+            if (step == 1) {
+                qobject_cast<QDialog*>(name->window())->reject();
+            } else {
+                draft->findChild<QPushButton*>("teamPrepare")->click();
+            }
+        });
+        timer.start(20);
+        plan->click();
+        QTRY_COMPARE_WITH_TIMEOUT(step, 1, kTimeoutMs);
+        QCOMPARE(preview->toPlainText(), original);
+        plan->click();
+        QTRY_COMPARE_WITH_TIMEOUT(step, 2, kTimeoutMs);
+        QVERIFY(preview->toPlainText().contains("second item"));
+        QVERIFY(!preview->toPlainText().contains("first item"));
+        draft->findChild<QPushButton*>("handoffClear")->click();
+        plan->click();
+        QTRY_COMPARE_WITH_TIMEOUT(step, 3, kTimeoutMs);
+        QVERIFY(preview->toPlainText().contains("first item"));
+        QVERIFY(!preview->toPlainText().contains("second item"));
+        draft->reject();
+    }
+
+    void integrationNeedsCurrentConfirmation() {
+        Window w;
+        write(w.root + "/one.py", "one = 1\n");
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        QTimer::singleShot(0, draft, [draft] {
+            draft->findChild<QLineEdit*>("handoffCondition")->setText("Check totals");
+            draft->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        draft->findChild<QPushButton*>("handoffTerms")->click();
+        QTimer timer;
+        int step = 0;
+        bool allowed = false;
+        connect(&timer, &QTimer::timeout, draft, [&] {
+            if (auto* name = draft->findChild<QLineEdit*>("teamName"); name && name->isVisible()) {
+                name->setText("My check");
+                draft->findChild<QComboBox*>("teamRole")->setCurrentIndex(3);
+                draft->findChild<QPushButton*>("teamAdd")->click();
+                draft->findChild<QTreeWidget*>("teamItems")->topLevelItem(0)->setCheckState(0, Qt::Checked);
+                draft->findChild<QPushButton*>("teamConfirm")->click();
+                ++step;
+                name->window()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
+            } else if (auto* choice = draft->findChild<QComboBox*>("integrationChoice"); choice && choice->isVisible()) {
+                auto* window = qobject_cast<QDialog*>(choice->window());
+                auto* save = window->findChild<QPushButton*>("integrationSave");
+                choice->setCurrentIndex(2);
+                allowed = save->isEnabled();
+                ++step;
+                if (step == 3) {
+                    write(w.root + "/one.py", "one = 2\n");
+                }
+                if (step <= 3 && allowed) {
+                    save->click();
+                } else {
+                    window->reject();
+                }
+            }
+        });
+        timer.start(20);
+        draft->findChild<QPushButton*>("handoffTeam")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(step, 1, kTimeoutMs);
+        auto* check = draft->findChild<QPushButton*>("handoffIntegration");
+        check->click();
+        QTRY_COMPARE_WITH_TIMEOUT(step, 2, kTimeoutMs);
+        QVERIFY(allowed);
+        auto* status = draft->findChild<QLabel*>("handoffStatusMessage");
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("Recorded"), kTimeoutMs);
+        check->click();
+        QTRY_COMPARE_WITH_TIMEOUT(step, 3, kTimeoutMs);
+        QVERIFY(allowed);
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("Evidence changed"), kTimeoutMs);
+        check->click();
+        QTRY_COMPARE_WITH_TIMEOUT(step, 4, kTimeoutMs);
+        QVERIFY(!allowed);
+        draft->reject();
+    }
+
     void scopeConditionsAndExpiredStops() {
         Window w;
         w.find<QToolButton>("agentHandoff")->click();
@@ -459,6 +565,20 @@ private slots:
         auto* paste = draft->findChild<QPushButton*>("handoffPaste");
         paste->click();
         QTRY_VERIFY_WITH_TIMEOUT(!draft->isVisible() && !read(w.root + "/got.bin").isEmpty(), kTimeoutMs);
+        draft->edit();
+        draft->openTransfer();
+        auto* outgoing = draft->findChild<QTreeWidget*>("packageExportItems");
+        QTRY_VERIFY_WITH_TIMEOUT(outgoing && outgoing->topLevelItemCount() >= 2, kTimeoutMs);
+        auto* output = draft->findChild<QPlainTextEdit*>("packageOutput");
+        auto* first = outgoing->topLevelItem(0);
+        first->setCheckState(0, Qt::Checked);
+        QVERIFY(output->toPlainText().contains("test_cost.py"));
+        QVERIFY(!output->toPlainText().contains("low comment"));
+        first->setCheckState(1, Qt::Checked);
+        QVERIFY(output->toPlainText().contains("low comment"));
+        QVERIFY(!output->toPlainText().contains("high comment"));
+        qobject_cast<QDialog*>(outgoing->window())->reject();
+        draft->reject();
         for (int number = 2; number <= 5; ++number) {
             draft->edit();
             const auto note = QString("task %1").arg(number);

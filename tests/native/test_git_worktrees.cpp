@@ -24,10 +24,13 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QTableWidget>
 #include <QTextDocumentFragment>
 #include <QTimer>
 #include <QTreeView>
 #include <QTreeWidget>
+
+#include <utility>
 
 namespace {
 
@@ -99,6 +102,215 @@ class TestGitWorktrees : public QObject {
     QTemporaryDir checkpoints_;
 
 private slots:
+    void integrationDialogPublishesOnlyExplainedDecisions() {
+        TestRepo repo, b, dest;
+        repo.init();
+        repo.git({"worktree", "add", "-b", "b", b.dir.path()});
+        repo.git({"worktree", "add", "-b", "dest", dest.dir.path()});
+        b.write("other.txt", "alternative\n");
+        dest.write("other.txt", "manual\n");
+        je::GitRepository repository;
+        repository.setProjectRoot(dest.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(repository.hasStatus(), kTimeoutMs);
+        je::IntegrationReport report;
+        je::GitWorktreesDialog::Hooks hooks{{}, {}, checkpoints_.path()};
+        hooks.integration = [&](const je::IntegrationReport& value) { report = value; };
+        je::GitWorktreesDialog dialog(nullptr, &repository, hooks);
+        dialog.setAttribute(Qt::WA_DeleteOnClose, false);
+        dialog.show();
+        auto* list = dialog.findChild<QTreeWidget*>();
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 3, kTimeoutMs);
+        list->setCurrentItem(rowOf(list, "main", 1));
+        button(&dialog, "Compare…")->click();
+        auto* choices = dialog.findChild<QComboBox*>();
+        QVERIFY(choices);
+        choices->setCurrentIndex(choices->findData(b.dir.path()));
+        auto* files = dialog.findChild<QTreeWidget*>("worktreeComparisonFiles");
+        QVERIFY(files);
+        QTRY_COMPARE_WITH_TIMEOUT(files->topLevelItemCount(), 3, kTimeoutMs);
+        auto* file = files->topLevelItem(0)->child(0);
+        QVERIFY(file && file->text(0) == "other.txt");
+        file->setCheckState(1, Qt::Checked);
+        button(files->window(), "Check Integration…")->click();
+        auto* results = dialog.findChild<QTreeWidget*>("integrationItems");
+        QVERIFY(results);
+        auto* refresh = button(results->window(), "Cancel");
+        QVERIFY(refresh);
+        refresh->click();
+        refresh->click();
+        QTRY_COMPARE_WITH_TIMEOUT(results->topLevelItemCount(), 1, kTimeoutMs);
+        auto* decision = dialog.findChild<QComboBox*>("integrationDecision");
+        auto* reason = dialog.findChild<QLineEdit*>("integrationReason");
+        auto* publish = button(results->window(), "Use in Acceptance");
+        QVERIFY(decision && reason && publish);
+        decision->setCurrentText("Equivalent");
+        QVERIFY(!publish->isEnabled());
+        reason->setText("verified manually");
+        QVERIFY(publish->isEnabled());
+        publish->click();
+        QCOMPARE(report.items.size(), 1);
+        QCOMPARE(report.destination, dest.dir.path());
+        QCOMPARE(report.items.first().status, je::IntegrationStatus::Different);
+        QVERIFY(report.items.first().satisfied());
+        QCOMPARE(report.items.first().reason, QString("verified manually"));
+    }
+
+    void matrixUsesEachPairsOwnBaseAndRefreshesOneTree() {
+        TestRepo repo, b, c;
+        repo.init();
+        repo.git({"checkout", "--", "."});
+        repo.git({"worktree", "add", "-b", "c", c.dir.path()});
+        repo.write("total.py", "shared\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-m", "parent"});
+        repo.git({"worktree", "add", "-b", "b", b.dir.path()});
+        repo.write("price.py", "price\n");
+        b.write("refund.py", "refund\n");
+        c.write("total.py", "other\n");
+        je::GitRepository repository;
+        repository.setProjectRoot(repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(repository.hasStatus(), kTimeoutMs);
+        je::GitWorktreesDialog dialog(nullptr, &repository, {{}, {}, checkpoints_.path()});
+        dialog.setAttribute(Qt::WA_DeleteOnClose, false);
+        dialog.show();
+        auto* list = dialog.findChild<QTreeWidget*>();
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 3, kTimeoutMs);
+        for (int i = 0; i < 3; ++i) {
+            list->topLevelItem(i)->setCheckState(0, Qt::Checked);
+        }
+        auto* open = button(&dialog, "Compare Pairs…");
+        QVERIFY(open && open->isEnabled());
+        open->click();
+        auto* grid = dialog.findChild<QTableWidget*>("worktreePairs");
+        QVERIFY(grid);
+        auto* filter = dialog.findChild<QLineEdit*>("pairPath");
+        auto* tree = dialog.findChild<QComboBox*>("refreshTree");
+        QVERIFY(filter && tree);
+        filter->setText("total.py");
+        const int other = tree->findData(c.dir.path());
+        QVERIFY(other == 1 || other == 2);
+        const int sibling = 3 - other;
+        auto* cell = grid->item(0, sibling);
+        QTRY_VERIFY_WITH_TIMEOUT(cell->text().contains("Both 0"), kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(grid->item(0, other)->text().contains("Both 1"), kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(grid->item(1, 2)->text().contains("Both 1"), kTimeoutMs);
+        QVERIFY(!(cell->flags() & Qt::ItemIsEnabled));
+        QVERIFY(grid->item(0, other)->flags() & Qt::ItemIsEnabled);
+        c.write("total.py", "shared\n");
+        tree->setCurrentIndex(other);
+        auto* reload = button(grid->window(), "Refresh Tree");
+        reload->click();
+        button(grid->window(), "Cancel Queue")->click();
+        reload->click();
+        QVERIFY(cell->text().contains("Both 0"));
+        QTRY_VERIFY_WITH_TIMEOUT(grid->item(0, other)->text().contains("Same 1"), kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(grid->item(1, 2)->text().contains("Same 1"), kTimeoutMs);
+        grid->setCurrentCell(0, other);
+        button(grid->window(), "Open Pair…")->click();
+        auto* files = dialog.findChild<QTreeWidget*>("worktreeComparisonFiles");
+        QVERIFY(files && files->topLevelItem(0)->childCount() == 1);
+        QCOMPARE(files->topLevelItem(0)->child(0)->text(0), QString("total.py"));
+    }
+
+    void rejectMultipleBestBasesAndMissingTrees() {
+        TestRepo repo, b;
+        repo.init();
+        repo.git({"worktree", "add", "-b", "b", b.dir.path()});
+        repo.git({"commit", "-am", "left"});
+        b.git({"commit", "--allow-empty", "-m", "right"});
+        repo.git({"branch", "before"});
+        repo.git({"merge", "--no-edit", "b"});
+        b.git({"merge", "--no-edit", "before"});
+        const auto compare = [&] { return je::compareWorktrees(repo.dir.path(), b.dir.path(), checkpoints_.path(), {}); };
+        QVERIFY(compare().error.contains("more than one"));
+        QVERIFY(b.dir.remove());
+        QVERIFY(!compare().error.isEmpty());
+    }
+
+    void checkIntegrationByContentsAndRefreshDecisions() {
+        using Status = je::IntegrationStatus;
+        TestRepo repo, b, dest;
+        repo.init();
+        repo.git({"worktree", "add", "-b", "b", b.dir.path()});
+        repo.git({"worktree", "add", "-b", "dest", dest.dir.path()});
+        b.write("test.py", "assert cap\n");
+        repo.git({"rm", "-f", "other.txt"});
+        repo.write("bin", QByteArray("a\0b", 3));
+        dest.write("bin", QByteArray("a\0c", 3));
+        dest.write("example.txt", "manual\n");
+        dest.git({"rm", "other.txt"});
+        const auto pair = je::compareWorktrees(repo.dir.path(), b.dir.path(), checkpoints_.path(), {});
+        QList<je::IntegrationSelection> selected;
+        for (qsizetype i = 0; i < pair.rows.size(); ++i) {
+            selected.append(je::IntegrationSelection{i, bool(pair.rows.at(i).right), {}});
+        }
+        const auto check = [&](const je::IntegrationReport& previous = {}) {
+            return je::checkIntegration(pair, selected, dest.dir.path(), checkpoints_.path(), previous, {});
+        };
+        const auto before = dest.git({"ls-files", "--stage"});
+        auto report = check().report;
+        QCOMPARE(report.items.size(), 4);
+        QVERIFY(je::integrationCurrent(report, checkpoints_.path()));
+        QCOMPARE(dest.git({"ls-files", "--stage"}), before);
+        for (auto& item : report.items) {
+            const auto expected = item.path == "test.py" ? Status::Missing : item.path == "other.txt" ? Status::Same : Status::Different;
+            QCOMPARE(item.status, expected);
+            item.decision = je::IntegrationDecision::Equivalent;
+            item.reason = "reviewed";
+        }
+        dest.write("other.txt", "rebuilt\n");
+        dest.write("bin", QByteArray("a\0b", 3));
+        QVERIFY(!je::integrationCurrent(report, checkpoints_.path()));
+        auto refreshed = check(report).report;
+        QCOMPARE(refreshed.items.size(), 4);
+        for (const auto& item : std::as_const(refreshed.items)) {
+            QCOMPARE(item.changed, item.path == "other.txt" || item.path == "bin");
+            QCOMPARE(item.reason.isEmpty(), item.changed);
+            if (item.path == "other.txt") {
+                QCOMPARE(item.status, Status::Different);
+            } else if (item.path == "bin") {
+                QCOMPARE(item.status, Status::Same);
+            }
+        }
+        repo.write("example.txt", "other revision\n");
+        QVERIFY(!je::integrationCurrent(refreshed, checkpoints_.path()));
+        const auto stale = check(refreshed).report;
+        for (const auto& item : stale.items) {
+            if (item.path == "example.txt") {
+                QVERIFY(item.changed && !item.satisfied() && item.reason.isEmpty());
+                QCOMPARE(item.status, Status::Unknown);
+            }
+        }
+    }
+
+    void integrationSegmentsRespectLocationRepetitionAndMode() {
+        using Status = je::IntegrationStatus;
+        TestRepo repo, b, dest;
+        repo.init();
+        repo.git({"worktree", "add", "-b", "b", b.dir.path()});
+        repo.git({"worktree", "add", "-b", "dest", dest.dir.path()});
+        repo.write("other.txt", "adopted\nother\n");
+        b.write("other.txt", "different\nother\n");
+        dest.write("other.txt", "adopted\nother\nmerged\n");
+        const auto pair = je::compareWorktrees(repo.dir.path(), b.dir.path(), checkpoints_.path(), {});
+        const auto analysis = je::analyzeOverlaps(pair, {});
+        const auto index = pair.rows.at(0).right ? 0 : 1;
+        QCOMPARE(analysis.at(index).segments.size(), 1);
+        const QList<je::IntegrationSelection> selected{{index, false, analysis.at(index).segments.first()}};
+        const auto check = [&] {
+            return je::checkIntegration(pair, selected, dest.dir.path(), checkpoints_.path(), {}, {}).report.items.value(0).status;
+        };
+        QCOMPARE(check(), Status::Same);
+        dest.write("other.txt", "adopted\nother\nadopted\n");
+        QCOMPARE(check(), Status::Unknown);
+        dest.write("other.txt", "other\n");
+        QCOMPARE(check(), Status::Missing);
+        dest.write("other.txt", "adopted\nother\n");
+        dest.git({"config", "core.filemode", "false"});
+        dest.git({"update-index", "--chmod=+x", "other.txt"});
+        QCOMPARE(check(), Status::Different);
+    }
+
     void overlapUsesAncestorCoordinates() {
         using Kind = je::OverlapSegment::Kind;
         QString base;

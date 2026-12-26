@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/TestConditions.h"
+
 #include <QByteArray>
 #include <QDateTime>
 #include <QHash>
@@ -53,6 +55,7 @@ struct TestReport {
     QList<TestCaseResult> cases;
     TestRunSummary summary;
     QStringList failed;
+    QHash<QString, TestConditions> conditions;
 };
 
 /// toLocal 把遠端執行的路徑換成本機的 / toLocal turns the paths of a remote run into local ones.
@@ -84,20 +87,27 @@ struct TestTargetMatch {
     int skipped = 0;
     int missing = 0;
     int extra = 0;
+    int errors = 0;
 };
 
 TestTargetMatch matchTestTargets(const QStringList& targets, const QList<TestCaseResult>& results);
 
 struct TargetObservation {
-    enum class State { Pending, Passed, Failed, Skipped, Missing, Incomplete, Cancelled, ProcessError };
+    enum class State { Pending, Passed, Failed, Error, Skipped, Missing, Incomplete, Cancelled, ProcessError, LaunchError };
     State state = State::Pending;
     int session = 0;
     QDateTime began;
     double seconds = 0;
+    QString node;
+    QString tree;
+    TestConditions conditions;
+    int definitionLine = -1;
+    QString failurePath;
+    int failureLine = -1;
 };
 
 struct TargetEvidence {
-    enum class Change { None, Fixed, StillFailed, Regressed };
+    enum class Change { None, Fixed, StillFailed, Regressed, Recovered, Changed, Unknown, Skipped, Added, Removed };
     TargetObservation current;
     TargetObservation previous;
     bool confirmed = false;
@@ -110,6 +120,10 @@ struct TargetBatch {
     QHash<QString, TargetObservation> targets;
     QStringList unexpected;
 };
+
+enum class ReproductionStatus { Reproduced, NotReproduced, Changed, Unknown };
+ReproductionStatus compareRuns(const TargetObservation& old, const TargetObservation& candidate,
+                               const QString& expectedLocation, const QString& description);
 
 TargetBatch observeTargets(const QStringList& ids, const QList<TestCaseResult>& results, int session, const QDateTime& began);
 

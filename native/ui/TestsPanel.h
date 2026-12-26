@@ -1,6 +1,8 @@
 #pragma once
 
 #include "core/PytestResults.h"
+#include "core/HandoffPackage.h"
+#include "core/Coverage.h"
 #include "core/RunConfig.h"
 
 #include <QDateTime>
@@ -30,6 +32,10 @@ class QTreeWidgetItem;
 namespace je {
 
 class CheckpointQueue;
+class CoveragePanel;
+class RunPanel;
+struct HandoffDraft;
+struct Review;
 class ConsoleOutput;
 class ConsoleProcess;
 bool sameLocalCommand(const RunCommand& a, const RunCommand& b);
@@ -81,6 +87,7 @@ signals:
     /// 把失敗的測試交給代理 / Hand failed tests to an agent.
     void sendRequested(const QString& text);
     void draftRequested(int session, const QList<je::TestCaseResult>& failures);
+    void measureRequested(const QString& id);
     void runningChanged(bool running);
     /// 工作階段結束：通過與失敗（含錯誤）的數量，以及摘要（系統通知用）/ The session ended: the passed and
     /// failed (errors included) counts and the summary (for system notifications).
@@ -126,6 +133,7 @@ private:
     QToolButton* stopButton_;
     QLineEdit* filter_;
     QCheckBox* showPassed_;
+    QCheckBox* errorsOnly_;
     QLabel* summary_;
     QTreeWidget* tree_;
     QPlainTextEdit* details_;
@@ -151,6 +159,7 @@ private:
     RunCommand command_;
     BeforeRemoteRun beforeRemote_;
     QList<TestCaseResult> results_;
+    QHash<QString, TestConditions> conditions_;
     TestRunSummary totals_;
     QStringList failed_;
     QString reportText_;
@@ -190,6 +199,15 @@ public:
     bool handoffVerified(int number, const QString& tree) const;
     bool handoffPassed(int number, const QString& nodeId, const QString& tree) const;
     QStringList handoffTargets(int number) const;
+    QString projectNode(int number, const QString& id) const;
+    std::optional<PackageObservation> handoffObservation(int number, const QString& id) const;
+    bool reviewExternalTest(const QString& projectNode, const QString& source, const std::optional<PackageObservation>& observation);
+    bool knowsExternalTest(const QString& projectNode) const;
+    bool importTest(const QString& projectNode, HandoffDraft& draft) const;
+    QStringList handoffGaps(int number, const QString& tree, bool requireReproduction, bool requireCoverage,
+                            const QString& target = {}) const;
+    void setCaseCoverage(CoveragePanel* panel, RunPanel* runs, std::function<const Review*()> review,
+                         std::function<QString(const QString&)> reviewPath = {});
     int handoffRevision(int number) const;
     void setIntegrationContext(std::function<QString()> root, std::function<QString()> branch, std::function<QString()> unsaved);
     QList<TestCaseResult> handoffFailures(int number) const;
@@ -203,6 +221,7 @@ public:
 
 signals:
     void handoffChanged(int number);
+    void debugLineRequested(const je::RunCommand& command, const QString& path, int line);
     void handoffTargetReplaced(int number, const QString& previous, const QString& replacement);
     void locationActivated(const QString& path, int line, int column);
     void debugRequested(const je::RunCommand& command);
@@ -215,12 +234,23 @@ signals:
     void sessionSettled(int session);
 
 private:
+    struct Reproduction {
+        QString location;
+        QString description;
+        TargetObservation original;
+        TargetObservation candidate;
+    };
     struct Handoff {
         QPointer<TestConsole> console;
         RunCommand command;
         QStringList ids;
         QStringList selected;
         QHash<QString, TargetEvidence> evidence;
+        QHash<QString, Reproduction> comparisons;
+        QHash<QString, QStringList> external;
+        QHash<QString, CaseCoverage> measurements;
+        QHash<QString, CaseCoverage> pending;
+        bool runningOriginal = false;
         QMap<QString, QStringList> sources;
         QStringList unexpected;
         QStringList retired;
@@ -237,10 +267,24 @@ private:
     };
     TestConsole* handoffSource(int session) const;
     void rerunHandoff();
-    void runTargets(const QStringList& selected);
+    void runTargets(const QStringList& selected, bool original = false);
     void recordTargets(Handoff& handoff);
     void showCases();
     void fillCases();
+    static QString describe(const TargetObservation& item);
+    void addCaseTools(QDialog* view, QTreeWidget* tree);
+    void showComparison(const QString& id);
+    void fillComparison(QDialog* view, int number, const QString& id);
+    bool hasCoverage(const Handoff& handoff, const QString& id, const QString& tree) const;
+    const TestCaseResult* localTest(const QString& projectNode) const;
+    void measureCase(int number, const QString& id);
+    void showCaseLines(int number, const QString& id);
+    void fillCaseLines(QDialog* view, int number, const QString& id, const QString& tree);
+    QPointer<CoveragePanel> coverage_;
+    QPointer<RunPanel> runs_;
+    std::function<const Review*()> review_;
+    std::function<QString(const QString&)> reviewPath_;
+    int nextMeasurement_ = 0;
     void previewTests(const QStringList& ids);
     void importTests(TestConsole* console);
     void mergeTests(TestConsole* console, const QStringList& ids, const QString& source);

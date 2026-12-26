@@ -3,6 +3,7 @@
 #include "core/WorktreeComparison.h"
 
 #include <QDialog>
+#include <QSet>
 
 class QCheckBox;
 class QComboBox;
@@ -23,7 +24,8 @@ class WorktreeComparisonDialog final : public QDialog {
 
 public:
     WorktreeComparisonDialog(QWidget* parent, const GitWorktree& first, const QList<GitWorktree>& worktrees,
-                             const QString& checkpoints, bool canCoordinate = false);
+                             const QString& checkpoints, bool canCoordinate = false, const WorktreeComparison* sampled = nullptr,
+                             const QString& project = {}, std::function<void(const IntegrationReport&)> publish = {});
     ~WorktreeComparisonDialog() override;
     Coordination coordination() const;
 
@@ -43,6 +45,8 @@ private:
     void navigate(int direction);
     void showSegment(QTreeWidgetItem* item);
     void saveOptions();
+    void inspectIntegration();
+    void markSources(QTreeWidgetItem* item, const WorktreePair& pair, const OverlapSegment* part = nullptr);
     QString instructions(QTreeWidgetItem* item) const;
     const OverlapSegment& segment(QTreeWidgetItem* item) const;
 
@@ -74,6 +78,11 @@ private:
     QLineEdit* note_;
     QCheckBox* snippets_;
     QPushButton* review_;
+    QPushButton* integrate_;
+    QSet<QTreeWidgetItem*> marked_;
+    QList<GitWorktree> trees_;
+    QString project_;
+    std::function<void(const IntegrationReport&)> publish_;
 };
 
 }  // namespace je

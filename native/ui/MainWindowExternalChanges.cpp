@@ -86,6 +86,9 @@ void MainWindow::createExternalChanges() {
         lsp_->reportFileChanges(changes);
         git_->repository()->scheduleQuietRefresh();
         checkpoints_->scheduleAutomatic();
+        if (handoff_) {
+            handoff_->invalidateTeamReview();
+        }
         if (review_ != nullptr) {
             review_->filesChanged();
         }

@@ -125,6 +125,16 @@ Check the sections to discuss, choose which behavior to keep and add a note. Inc
 Choose **Review Coordination…** and check the destination project and terminal. If either side changed, compare again.
 Pasting leaves the text in the local terminal for you to send with `Enter`. It never applies a merge.
 
+### Compare several worktrees
+
+Check three to six folders in **Worktrees** and choose **Compare Pairs…**. Each pair uses its own common ancestor.
+Filter by path and open a pair to inspect overlapping lines. Refresh one tree to recalculate only the pairs that use it.
+
+In the two-way comparison, select files or ranges and choose **Check Integration…**. Pick a third worktree and
+compare the three panes. Record a reason if you consider different text equivalent. Refresh after edits.
+Choose **Use in Acceptance** from the destination window to attach the report. This check reads saved files and
+leaves merging to you.
+
 ### Bring ignored files along
 
 A new worktree holds only what Git tracks, so files such as `.env` are missing. Name them in a `.worktreeinclude` file in the project

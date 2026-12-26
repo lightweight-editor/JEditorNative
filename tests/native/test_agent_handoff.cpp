@@ -1,6 +1,7 @@
 // 交給代理的問題清單 / The list of problems for an agent.
 
 #include "core/AgentHandoff.h"
+#include "core/HandoffTeam.h"
 #include "core/PytestResults.h"
 #include "core/ReviewComments.h"
 
@@ -10,6 +11,71 @@ class TestAgentHandoff : public QObject {
     Q_OBJECT
 
 private slots:
+    void splitKeepsLinksAndIndependentReviewsSeparate() {
+        using Kind = je::HandoffItem::Kind;
+        je::HandoffDraft seed;
+        seed.items = {{Kind::Comment, "comment", "reviewer notes", 4},
+                      {Kind::Criterion, "expected", "refund cap", 4},
+                      {Kind::Scope, "paths", "src/"}};
+        je::HandoffTeam team;
+        QVERIFY(team.begin(seed));
+        QVERIFY(team.add("A", je::PartRole::Fix));
+        QVERIFY(team.add("B", je::PartRole::Test));
+        QVERIFY(team.assign(0, 1, true));
+        QVERIFY(team.draft(0).includes(Kind::Comment));
+        QVERIFY(team.assign(1, 1, true));
+        QCOMPARE(team.owners(0).size(), 2);
+        QVERIFY(team.assign(1, 0, false));
+        QVERIFY(team.missingLink(1, 1));
+        team.manual(1, 1);
+        QVERIFY(!team.missingLink(1, 1));
+        QCOMPARE(team.draft(1).criteria().first().commentId, 0);
+        QVERIFY(team.addReviewers(1));
+        QCOMPARE(team.draft(2).preview(), team.draft(3).preview());
+        QVERIFY(!team.draft(3).preview().contains("reviewer notes"));
+        QVERIFY(team.draft(3).preview().contains("refund cap"));
+        QVERIFY(!team.addReviewers(1));
+        QVERIFY(team.waitFor(0, 1, true));
+        QVERIFY(team.waitFor(1, 2, true));
+        QVERIFY(!team.waitFor(2, 0, true));
+        QVERIFY(!team.waitFor(2, 2, true));
+        je::HandoffHistory history;
+        auto& reviewer = team.parts[2];
+        history.record({});
+        reviewer.receipt = 1;
+        reviewer.confirmed = "a";
+        QVERIFY(team.blockers(1, history, "a").isEmpty());
+        QCOMPARE(team.blockers(1, history, "b"), QStringList{"Reviewer 1"});
+        for (int n = 0; n < je::HandoffHistory::kCapacity; ++n) {
+            history.record({});
+        }
+        QVERIFY(!team.blockers(1, history, "a").isEmpty());
+    }
+
+    void splitRejectsStaleSourcesAndConflictingDecisions() {
+        je::HandoffTeam team;
+        je::HandoffDraft draft;
+        draft.items.append({je::HandoffItem::Kind::DebugStop, "stop", "private"});
+        QVERIFY(!team.begin(draft));
+        draft.items = {{je::HandoffItem::Kind::Criterion, "expected", "cap"}};
+        QVERIFY(team.begin(draft));
+        QVERIFY(team.addReviewers(0));
+        je::HandoffHistory history;
+        for (int i = 0; i < 2; ++i) {
+            history.record({});
+            team.parts[i].receipt = i + 1;
+            team.vote(i, 0, i == 0 ? je::Opinion::Agree : je::Opinion::Revise, "a", "why");
+        }
+        QCOMPARE(team.consensus(0, "a", history), je::ReviewState::Disagree);
+        QCOMPARE(team.consensus(0, "b", history), je::ReviewState::DifferentVersions);
+        QVERIFY(!team.resolve(0, je::Resolution::Adopt, "a", " ", history));
+        QVERIFY(team.resolve(0, je::Resolution::Adopt, "a", "confirmed", history));
+        QVERIFY(team.resolved(0, "a", history));
+        team.vote(0, 0, je::Opinion::Revise, "a", "changed");
+        QVERIFY(!team.resolved(0, "a", history));
+        QCOMPARE(team.decisions.value(0).last().reason, QString("confirmed"));
+    }
+
     void plansStayWithTheSelectedVersion() {
         je::HandoffHistory history;
         history.record({.scope = {"src/", "!src/price.py"}});

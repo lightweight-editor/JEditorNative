@@ -15,6 +15,7 @@
 #include <QPointer>
 #include <QStyle>
 #include <QTabWidget>
+#include <QTextDocument>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
@@ -70,6 +71,12 @@ QWidget* AgentPanel::createPending() {
     pending_->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(pending_, &QListWidget::customContextMenuRequested, this, &AgentPanel::pendingMenu);
     layout->addLayout(pendingActions(page));
+    teamButton_ = new QToolButton(page);
+    teamButton_->setObjectName(QStringLiteral("pendingTeam"));
+    teamButton_->setAutoRaise(true);
+    teamButton_->hide();
+    connect(teamButton_, &QToolButton::clicked, this, &AgentPanel::teamRequested);
+    layout->addWidget(teamButton_);
     layout->addWidget(hidden_);
     layout->addWidget(nothingPending_, 1);
     layout->addWidget(pending_, 1);
@@ -299,7 +306,16 @@ void AgentPanel::refreshHandoffs() {
     showPending();
 }
 
+void AgentPanel::setTeamSummary(const QString& text) {
+    teamButton_->setVisible(!text.isEmpty());
+    const auto summary = teamButton_->fontMetrics().elidedText(text.section(u'\n', 0, 0), Qt::ElideRight, 160);
+    teamButton_->setText(tr("Work plan…") + QStringLiteral("  ") + summary);
+    teamButton_->setToolTip(Qt::convertFromPlainText(text));
+    teamButton_->setAccessibleDescription(text);
+}
+
 void AgentPanel::resetPending() {
+    setTeamSummary({});
     ++pendingGeneration_;
     links_.clear();
     deferred_.clear();

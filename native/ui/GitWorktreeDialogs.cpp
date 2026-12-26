@@ -15,6 +15,7 @@
 #include "ui/UiMetrics.h"
 #include "ui/WorktreeCleanupDialog.h"
 #include "ui/WorktreeComparisonDialog.h"
+#include "ui/WorktreePairs.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -34,6 +35,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QThreadPool>
 #include <QTimer>
 #include <QTreeWidget>
@@ -330,7 +332,12 @@ GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repositor
       remove_(new QPushButton(tr("Remove…"), this)), cleanUp_(new QPushButton(tr("Clean Up…"), this)) {
     setObjectName(QStringLiteral("worktreesDialog"));
     setWindowTitle(tr("Worktrees"));
-    layOut(this, list_, {review_, compare_, start_, openButton_, add_, fromIssue_, remove_, cleanUp_});
+    pairs_ = new QPushButton(tr("Compare Pairs…"), this);
+    selection_ = new QLabel(this);
+    selection_->setWordWrap(true);
+    selection_->setTextFormat(Qt::PlainText);
+    layOut(this, list_, {review_, compare_, pairs_, start_, openButton_, add_, fromIssue_, remove_, cleanUp_}, selection_);
+    updatePairs();
     resize(scaled(kOverviewWidth), scaled(kWindowHeight));
     // 看得出是哪一家、也裝了它的用戶端才有 / Only with a known service whose client is installed.
     list_->hideColumn(RequestColumn);
@@ -344,19 +351,19 @@ GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repositor
     connect(review_, &QPushButton::clicked, this, &GitWorktreesDialog::reviewCurrent);
     connect(compare_, &QPushButton::clicked, this, [this] {
         if (const auto* first = current()) {
-            auto* dialog = new WorktreeComparisonDialog(this, *first, worktrees_, hooks_.checkpointsFolder, bool(hooks_.coordinate));
-            connect(dialog, &QDialog::accepted, this, [this, dialog] {
-                const auto draft = dialog->coordination();
-                const auto coordinate = hooks_.coordinate;
-                if (coordinate && !draft.items.isEmpty()) {
-                    const QPointer<GitWorktreesDialog> guard(this);
-                    accept();
-                    if (guard) {
-                        coordinate(draft);
-                    }
-                }
-            }, Qt::SingleShotConnection);
-            dialog->open();
+            compare(this, *first);
+        }
+    });
+    connect(pairs_, &QPushButton::clicked, this, [this] {
+        auto* matrix = new WorktreePairs(this, markedTrees(), hooks_.checkpointsFolder,
+                                        [this](QWidget* owner, const WorktreeComparison& sample) {
+                                            compare(owner, sample.left.source, &sample);
+                                        });
+        matrix->open();
+    });
+    connect(list_, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem*, int column) {
+        if (column == FolderColumn) {
+            updatePairs();
         }
     });
     connect(start_, &QPushButton::clicked, this, [this] { startAgent(); });
@@ -377,6 +384,66 @@ GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repositor
 
 GitWorktreesDialog::~GitWorktreesDialog() {
     cancelled_->store(true);
+}
+
+QList<GitWorktree> GitWorktreesDialog::markedTrees() const {
+    QList<GitWorktree> marked;
+    for (int i = 0; i < list_->topLevelItemCount(); ++i) {
+        if (list_->topLevelItem(i)->checkState(FolderColumn) == Qt::Checked) {
+            marked.append(worktrees_.at(i));
+        }
+    }
+    return marked;
+}
+
+void GitWorktreesDialog::updatePairs() {
+    const auto marked = markedTrees();
+    const auto count = marked.size();
+    QStringList missing;
+    for (const auto& tree : marked) {
+        if (tree.missing) {
+            missing.append(tree.path);
+        }
+    }
+    pairs_->setEnabled(count >= WorktreePairs::kMinimum && count <= WorktreePairs::kMaximum && !hooks_.checkpointsFolder.isEmpty());
+    QString text = tr("Check 3 to 6 folders to compare pairs. Selected %1 · Pairs %2").arg(count).arg(count * (count - 1) / 2);
+    if (!missing.isEmpty()) {
+        text += u'\n' + tr("Missing folders: %1").arg(missing.join(QStringLiteral(", ")));
+    }
+    selection_->setText(text);
+}
+
+void GitWorktreesDialog::compare(QWidget* parent, const GitWorktree& first, const WorktreeComparison* sampled) {
+    auto trees = worktrees_;
+    if (sampled) {
+        trees.removeIf([sampled](const GitWorktree& tree) { return tree.path == sampled->right.source.path; });
+        trees.append(sampled->right.source);
+    }
+    WorktreeIntegrationDialog::Publish publish;
+    if (hooks_.integration) {
+        publish = [this](const IntegrationReport& report) {
+            const auto integration = hooks_.integration;
+            const QPointer<GitWorktreesDialog> guard(this);
+            accept();
+            if (guard) {
+                integration(report);
+            }
+        };
+    }
+    auto* dialog = new WorktreeComparisonDialog(parent, first, trees, hooks_.checkpointsFolder, bool(hooks_.coordinate),
+                                                sampled, repository_->root(), std::move(publish));
+    connect(dialog, &QDialog::accepted, this, [this, dialog] {
+        const auto draft = dialog->coordination();
+        const auto coordinate = hooks_.coordinate;
+        if (coordinate && !draft.items.isEmpty()) {
+            const QPointer<GitWorktreesDialog> guard(this);
+            accept();
+            if (guard) {
+                coordinate(draft);
+            }
+        }
+    }, Qt::SingleShotConnection);
+    dialog->open();
 }
 
 void GitWorktreesDialog::refresh() {
@@ -552,11 +619,19 @@ void GitWorktreesDialog::fill(const QList<GitWorktree>& worktrees) {
     }
     // 定期更新時留在原本選的那一個 / Regular updates keep the same one selected.
     const QString selected = current() != nullptr ? pathKey(current()->path) : QString();
+    const auto marked = markedTrees();
+    const QSignalBlocker block(list_);
     worktrees_ = worktrees;
     list_->clear();
     for (const GitWorktree& worktree : worktrees) {
         const QString branch = worktree.branch.isEmpty() && !worktree.bare ? tr("detached") : worktree.branch;
         auto* item = new QTreeWidgetItem(list_, {QDir::toNativeSeparators(worktree.path), branch});
+        if (!worktree.bare) {
+            const bool checked = std::any_of(marked.begin(), marked.end(), [&worktree](const GitWorktree& tree) {
+                return pathKey(tree.path) == pathKey(worktree.path);
+            });
+            item->setCheckState(FolderColumn, checked ? Qt::Checked : Qt::Unchecked);
+        }
         item->setToolTip(FolderColumn, item->text(FolderColumn));
         item->setToolTip(BranchColumn, worktree.head.left(kShortCommit));
         item->setText(StatusColumn, stateText(worktree));
@@ -577,6 +652,7 @@ void GitWorktreesDialog::fill(const QList<GitWorktree>& worktrees) {
     if (list_->currentItem() == nullptr) {
         list_->setCurrentItem(list_->topLevelItem(0));
     }
+    updatePairs();
     updateButtons();
 }
 

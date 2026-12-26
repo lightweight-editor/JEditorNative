@@ -4,6 +4,7 @@
 #include "core/WorkerPools.h"
 #include "ui/DiffView.h"
 #include "ui/UiMetrics.h"
+#include "ui/WorktreePairs.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -20,6 +21,7 @@
 #include <QSplitter>
 #include <QTextDocument>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QVBoxLayout>
 #include <QtConcurrentRun>
 
@@ -108,9 +110,10 @@ bool previewable(Kind kind) {
 }  // namespace
 
 WorktreeComparisonDialog::WorktreeComparisonDialog(QWidget* parent, const GitWorktree& first, const QList<GitWorktree>& worktrees,
-                                                   const QString& checkpoints, bool canCoordinate)
+                                                   const QString& checkpoints, bool canCoordinate, const WorktreeComparison* sampled,
+                                                   const QString& project, std::function<void(const IntegrationReport&)> publish)
     : QDialog(parent), first_(first.path), checkpoints_(checkpoints), firstLabel_(new QLabel(this)), second_(new QComboBox(this)), status_(new QLabel(this)),
-      files_(new QTreeWidget(this)), preview_(new QVBoxLayout), message_(new QLabel(this)) {
+      files_(new QTreeWidget(this)), preview_(new QVBoxLayout), message_(new QLabel(this)), trees_(worktrees), project_(project), publish_(std::move(publish)) {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(tr("Compare Worktrees"));
     resize(scaled(kWidth), scaled(kHeight));
@@ -127,7 +130,7 @@ WorktreeComparisonDialog::WorktreeComparisonDialog(QWidget* parent, const GitWor
         }
     }
     second_->setPlaceholderText(tr("Choose another worktree…"));
-    second_->setCurrentIndex(second_->count() == 1 ? 0 : -1);
+    second_->setCurrentIndex(sampled ? second_->findData(sampled->right.source.path) : second_->count() == 1 ? 0 : -1);
     choices->addWidget(second_, 1);
     auto* reload = new QPushButton(tr("Refresh"), this);
     reload->setAutoDefault(false);
@@ -140,6 +143,9 @@ WorktreeComparisonDialog::WorktreeComparisonDialog(QWidget* parent, const GitWor
     layOutFiles(layout);
     layOutSegment(canCoordinate);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    integrate_ = buttons->addButton(tr("Check Integration…"), QDialogButtonBox::ActionRole);
+    integrate_->setVisible(second_->count() > 1);
+    connect(integrate_, &QPushButton::clicked, this, &WorktreeComparisonDialog::inspectIntegration);
     review_ = buttons->addButton(tr("Review Coordination…"), QDialogButtonBox::ActionRole);
     review_->setVisible(canCoordinate);
     review_->setEnabled(false);
@@ -149,7 +155,17 @@ WorktreeComparisonDialog::WorktreeComparisonDialog(QWidget* parent, const GitWor
     connect(reload, &QPushButton::clicked, this, &WorktreeComparisonDialog::refresh);
     connect(second_, &QComboBox::currentIndexChanged, this, &WorktreeComparisonDialog::refresh);
     connect(files_, &QTreeWidget::currentItemChanged, this, &WorktreeComparisonDialog::preview);
-    refresh();
+    if (sampled) {
+        comparison_ = *sampled;
+        clearPreview();
+        only_->setEnabled(false);
+        previous_->setEnabled(false);
+        next_->setEnabled(false);
+        integrate_->setEnabled(false);
+        fill();
+    } else {
+        refresh();
+    }
 }
 
 void WorktreeComparisonDialog::layOutFiles(QVBoxLayout* layout) {
@@ -192,6 +208,8 @@ void WorktreeComparisonDialog::clearPreview() {
 
 void WorktreeComparisonDialog::refresh() {
     cancelAnalysis();
+    marked_.clear();
+    integrate_->setEnabled(false);
     selected_.clear();
     overlaps_.clear();
     analysis_.clear();
@@ -235,6 +253,8 @@ void WorktreeComparisonDialog::fill() {
                             comparison_.captured.toString(Qt::ISODate));
     if (comparison_.incomplete) {
         text += u'\n' + tr("Incomplete comparison. Some new files were skipped.");
+    } else if (second_->count() > 1) {
+        text += u'\n' + tr("Check A or B for each file or segment to verify in a third worktree.");
     }
     status_->setText(text);
     auto* both = new QTreeWidgetItem(files_);
@@ -247,6 +267,7 @@ void WorktreeComparisonDialog::fill() {
         const auto result = row.sameResult() ? tr("Same result") : group == both ? tr("Different") : QString();
         auto* item = new QTreeWidgetItem(group, {change.path, changeLabel(row.left), changeLabel(row.right), result});
         item->setData(0, Qt::UserRole, i);
+        markSources(item, row);
         for (int column = 0; column < item->columnCount(); ++column) {
             item->setToolTip(column, Qt::convertFromPlainText(item->text(column)));
         }
@@ -435,7 +456,16 @@ void WorktreeComparisonDialog::layOutSegment(bool canCoordinate) {
     connect(action_, &QComboBox::currentIndexChanged, this, &WorktreeComparisonDialog::saveOptions);
     connect(note_, &QLineEdit::textChanged, this, &WorktreeComparisonDialog::saveOptions);
     connect(snippets_, &QCheckBox::toggled, this, &WorktreeComparisonDialog::saveOptions);
-    connect(files_, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item) {
+    connect(files_, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item, int column) {
+        if (column == 1 || column == 2) {
+            if (item->checkState(1) == Qt::Checked || item->checkState(2) == Qt::Checked) {
+                marked_.insert(item);
+            } else {
+                marked_.remove(item);
+            }
+            integrate_->setEnabled(!marked_.isEmpty());
+            return;
+        }
         if (!item->data(0, kSegment).isValid()) {
             return;
         }
@@ -445,6 +475,37 @@ void WorktreeComparisonDialog::layOutSegment(bool canCoordinate) {
         }
         review_->setEnabled(!selected_.isEmpty());
     });
+}
+
+void WorktreeComparisonDialog::markSources(QTreeWidgetItem* item, const WorktreePair& pair, const OverlapSegment* part) {
+    if (comparison_.incomplete || second_->count() < 2) {
+        return;
+    }
+    if (pair.left && (!part || part->left.text != part->base.text)) {
+        item->setCheckState(1, Qt::Unchecked);
+    }
+    if (pair.right && (!part || part->right.text != part->base.text)) {
+        item->setCheckState(2, Qt::Unchecked);
+    }
+}
+
+void WorktreeComparisonDialog::inspectIntegration() {
+    QList<IntegrationSelection> selected;
+    for (QTreeWidgetItemIterator it(files_); *it; ++it) {
+        auto* item = *it;
+        if (!marked_.contains(item)) {
+            continue;
+        }
+        const bool part = item->data(0, kSegment).isValid();
+        const auto row = (part ? item->parent() : item)->data(0, Qt::UserRole).toLongLong();
+        for (int side : {1, 2}) {
+            if (item->checkState(side) == Qt::Checked) {
+                selected.append(IntegrationSelection{row, side == 2, part ? std::optional(segment(item)) : std::nullopt});
+            }
+        }
+    }
+    auto* dialog = new WorktreeIntegrationDialog(this, comparison_, std::move(selected), trees_, checkpoints_, project_, publish_);
+    dialog->open();
 }
 
 void WorktreeComparisonDialog::cancelAnalysis() {
@@ -473,7 +534,7 @@ void WorktreeComparisonDialog::analyze() {
         analysis_ = watcher->result();
         populateSegments();
     });
-    watcher->setFuture(QtConcurrent::run(comparisonPool(), &analyzeOverlaps, comparison_, analysisToken_));
+    watcher->setFuture(QtConcurrent::run(comparisonPool(), &analyzeOverlaps, comparison_, analysisToken_, second_->count() > 1));
 }
 
 void WorktreeComparisonDialog::populateSegments() {
@@ -492,7 +553,9 @@ void WorktreeComparisonDialog::populateSegments() {
                 auto* item = new QTreeWidgetItem(file, {tr("Ancestor %1").arg(location(part.base)), location(part.left),
                                                         location(part.right), segmentLabel(part)});
                 item->setData(0, kSegment, k);
-                if (!review_->isHidden() && !comparison_.incomplete) {
+                const auto& pair = comparison_.rows.at(index);
+                markSources(item, pair, &part);
+                if (!review_->isHidden() && !comparison_.incomplete && pair.left && pair.right) {
                     item->setCheckState(0, Qt::Unchecked);
                 }
                 if (part.kind == Result::Overlap) {
@@ -555,6 +618,10 @@ void WorktreeComparisonDialog::navigate(int direction) {
 void WorktreeComparisonDialog::showSegment(QTreeWidgetItem* item) {
     message_->hide();
     const auto& part = segment(item);
+    const bool coordinate = item->data(0, Qt::CheckStateRole).isValid();
+    action_->setEnabled(coordinate);
+    snippets_->setEnabled(coordinate);
+    note_->setEnabled(coordinate);
     left_->setPlainText(numbered(tr("A"), part.left));
     ancestor_->setPlainText(numbered(tr("Ancestor"), part.base));
     right_->setPlainText(numbered(tr("B"), part.right));

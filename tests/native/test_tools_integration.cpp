@@ -11,6 +11,7 @@
 #include "ui/TestsPanel.h"
 
 #include <QComboBox>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QApplication>
 #include <QPushButton>
@@ -49,7 +50,7 @@ bool git(const QString& directory, const QStringList& arguments) {
 
 int countLeaves(QTreeWidgetItem* item) {
     if (item->childCount() == 0) {
-        return 1;
+        return item == item->treeWidget()->invisibleRootItem() ? 0 : 1;
     }
     int total = 0;
     for (int i = 0; i < item->childCount(); ++i) {
@@ -348,6 +349,91 @@ private slots:
         QVERIFY(fresh && fresh->currentProject && panel.canHandoff(fresh->id));
     }
 
+    void changedAssertionsAndFixtureErrorsStayVisible() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QProcess probe;
+        probe.start(python, {"-c", "import pytest"});
+        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode()) {
+            QSKIP("pytest is not installed");
+        }
+        QTemporaryDir root;
+        const QString id = "test_calc.py::test_cap";
+        const QString file = root.filePath("test_calc.py");
+        writeFile(root.filePath("conftest.py"), "import pytest\n@pytest.fixture\ndef amount(): raise ValueError()\n");
+        writeFile(file, "def test_cap(): assert 120 == 100\ndef test_setup(amount): assert amount\n");
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target = "test_calc.py";
+        je::TestsPanel panel;
+        panel.run("refund", je::buildRunCommand(config, root.path(), python, QProcessEnvironment::systemEnvironment()));
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        auto* only = panel.findChild<QCheckBox*>("testErrorsOnly");
+        QVERIFY(only);
+        only->click();
+        auto* results = panel.findChild<QTreeWidget*>();
+        QVERIFY(results);
+        QTRY_VERIFY_WITH_TIMEOUT(results->topLevelItemCount() == 1 && results->topLevelItem(0)->childCount() == 1, kTimeoutMs);
+        QCOMPARE(countLeaves(results->invisibleRootItem()), 1);
+        QVERIFY(results->topLevelItem(0)->child(0)->text(0).contains("test_setup"));
+        panel.setHandoff(1, panel.session(0)->id, {id, "test_calc.py::test_setup"});
+        const auto old = panel.handoffObservation(1, id);
+        QVERIFY(old && old->outcome == "failed" && !old->testDigest.isEmpty() && !old->configDigest.isEmpty());
+        writeFile(root.filePath("conftest.py"), "import pytest\n@pytest.fixture\ndef amount(): return 120\n");
+        writeFile(file, "def test_cap(): assert 120 == 1200 // 10\ndef test_setup(amount): assert amount\n");
+        panel.findChild<QToolButton*>("rerunHandoff")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        panel.findChild<QToolButton*>("handoffCases")->click();
+        auto* list = panel.findChild<QTreeWidget*>("handoffCaseList");
+        QVERIFY(list);
+        QCOMPARE(list->topLevelItemCount(), 2);
+        QCOMPARE(list->topLevelItem(0)->text(3), "Conditions changed");
+        QCOMPARE(list->topLevelItem(1)->text(3), "Execution recovered");
+        const auto latest = panel.handoffObservation(1, id);
+        QVERIFY(latest && latest->outcome == "passed" && latest->testDigest != old->testDigest);
+        QVERIFY(!panel.handoffGaps(1, "stale", true, true).isEmpty());
+        QVERIFY(!panel.knowsExternalTest(id + "[2]"));
+        const int session = panel.session(0)->id;
+        QVERIFY(panel.reviewExternalTest(id, "external", old));
+        QCOMPARE(panel.session(0)->id, session);
+        QVERIFY(!panel.handoffVerified(-1, "stale"));
+    }
+
+    void coverageOnlyCreditsTheRequestedCase() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QProcess probe;
+        probe.start(python, {"-c", "import coverage, pytest"});
+        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode()) {
+            QSKIP("coverage and pytest are required");
+        }
+        QTemporaryDir root;
+        writeFile(root.filePath("test_cap.py"), "def test_low(): assert True\ndef test_high(): assert False\n");
+        je::RunConfig config;
+        config.name = "refund";
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target = "test_cap.py";
+        const auto command = je::buildRunCommand(config, root.path(), python, QProcessEnvironment::systemEnvironment());
+        je::TestsPanel tests;
+        tests.run(config.name, command);
+        QTRY_VERIFY_WITH_TIMEOUT(!tests.isRunning(), kTimeoutMs);
+        const auto session = tests.session(0);
+        QVERIFY(session && session->cases.size() == 2);
+        const QString id = "test_cap.py::test_low";
+        tests.setHandoff(1, session->id, {id});
+        const auto local = tests.handoffObservation(1, id);
+        QVERIFY(local && !local->configDigest.isEmpty());
+        je::RunPanel runs;
+        je::CoveragePanel coverage;
+        QSignalSpy ready(&coverage, &je::CoveragePanel::reportReady);
+        QSignalSpy failed(&coverage, &je::CoveragePanel::reportFailed);
+        const je::CaseCoverage request{1, id, "tree", local->configDigest};
+        coverage.run(&runs, config, command, root.path(), {}, request);
+        QTRY_VERIFY_WITH_TIMEOUT(!ready.isEmpty() || !failed.isEmpty(), kTimeoutMs);
+        QVERIFY2(failed.isEmpty(), failed.isEmpty() ? "" : qPrintable(failed.first().first().toString()));
+        QVERIFY(coverage.caseReport(request));
+        QVERIFY(!coverage.caseReport({2, id, "tree", local->configDigest}));
+        QVERIFY(!coverage.caseReport({1, "test_cap.py::test_high", "tree", local->configDigest}));
+    }
+
     void handoffPinsOneParameterAcrossRuns() {
         const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
         QProcess probe;
@@ -592,6 +678,8 @@ private slots:
         QVERIFY(panel.handoffVerified(1, sampled));
         QVERIFY(panel.handoffPassed(1, "test_disk.py::test_disk", sampled));
         QVERIFY(!panel.handoffPassed(1, "test_disk.py::test_other", sampled));
+        QVERIFY(panel.handoffGaps(1, sampled, false, false, "test_disk.py::test_disk").isEmpty());
+        QVERIFY(!panel.handoffGaps(1, sampled, false, false, "test_disk.py::test_missing").isEmpty());
         QVERIFY(!panel.handoffVerified(1, "another-tree"));
         int checks = 0;
         const auto check = [&] { panel.checkHandoff(1, &panel, [&] { ++checks; }); };

@@ -33,6 +33,34 @@ class ProjectRoot:
         with open(root_file, "x", encoding="utf-8") as stream:
             stream.write(str(root))
 
+    def pytest_collection_finish(self, session):
+        try:
+            self.record(session)
+        except Exception:
+            pass
+
+    def record(self, session):
+        import json, os, inspect
+        config = session.config
+        cases = {}
+        for item in session.items[:5000]:
+            info = getattr(item, "_fixtureinfo", None)
+            if info is None:
+                continue
+            fixtures = set()
+            for entries in info.name2fixturedefs.values():
+                for entry in entries or ():
+                    source = inspect.getsourcefile(entry.func)
+                    fixtures.add(os.path.abspath(source) if source else "")
+            _, sep, parts = item.nodeid.partition("::")
+            if sep:
+                key = os.path.relpath(str(item.fspath)).replace(os.sep, "/") + sep + parts
+                cases[key] = sorted(fixtures)
+        ini = getattr(config, "inipath", None) or getattr(config, "inifile", None)
+        tags = [sys.executable, sys.version, pytest.__version__, sys.prefix]
+        with open(root_file + ".cases", "x", encoding="utf-8") as stream:
+            json.dump([tags, str(ini) if ini else "", cases], stream)
+
 raise SystemExit(pytest.main(plugins=[ProjectRoot()]))
 )py";
 
@@ -252,6 +280,8 @@ TestTargetMatch matchTestTargets(const QStringList& targets, const QList<TestCas
             ++match.passed;
         } else if (result.outcome == TestCaseResult::Outcome::Skipped) {
             ++match.skipped;
+        } else if (result.outcome == TestCaseResult::Outcome::Error) {
+            ++match.errors;
         } else {
             ++match.failed;
         }
@@ -270,8 +300,28 @@ void TargetEvidence::record(TargetObservation observation, bool reliable) {
 
 TargetEvidence::Change TargetEvidence::change() const {
     using State = TargetObservation::State;
+    if (previous.state == State::Missing && current.state != State::Missing && !current.node.isEmpty()) {
+        return Change::Added;
+    }
+    if (current.state == State::Missing && previous.session) {
+        return Change::Removed;
+    }
+    if (previous.state == State::Error && current.state == State::Passed) {
+        return Change::Recovered;
+    }
     if (previous.state == State::Failed) {
+        if (current.state == State::Skipped) {
+            return Change::Skipped;
+        }
         if (current.state == State::Passed) {
+            const auto conditions = compareRuns(previous.conditions, current.conditions);
+            if (previous.node != current.node || conditions == Comparison::Changed) {
+                return Change::Changed;
+            }
+            if (!confirmed || current.node.isEmpty() || conditions != Comparison::Same
+                || current.tree.isEmpty() || previous.tree.isEmpty()) {
+                return Change::Unknown;
+            }
             return Change::Fixed;
         }
         if (current.state == State::Failed) {
@@ -279,6 +329,33 @@ TargetEvidence::Change TargetEvidence::change() const {
         }
     }
     return previous.state == State::Passed && current.state == State::Failed ? Change::Regressed : Change::None;
+}
+
+ReproductionStatus compareRuns(const TargetObservation& old, const TargetObservation& candidate,
+                               const QString& expectedLocation, const QString& description) {
+    using State = TargetObservation::State;
+    using Status = ReproductionStatus;
+    const auto conditions = compareRuns(old.conditions, candidate.conditions);
+    if (old.node.isEmpty() || candidate.node.isEmpty()) {
+        return Status::Unknown;
+    }
+    if (old.node != candidate.node || conditions == Comparison::Changed) {
+        return Status::Changed;
+    }
+    if (conditions != Comparison::Same || old.tree.isEmpty() || candidate.tree.isEmpty() || old.session == candidate.session
+        || expectedLocation.trimmed().isEmpty() || description.trimmed().isEmpty()
+        || (candidate.state != State::Passed && candidate.state != State::Failed)
+        || (old.state != State::Passed && old.state != State::Failed)) {
+        return Status::Unknown;
+    }
+    if (old.state == State::Passed) {
+        return Status::NotReproduced;
+    }
+    if (old.failurePath.isEmpty() || old.failureLine < 0) {
+        return Status::Unknown;
+    }
+    const auto location = old.failurePath + u':' + QString::number(old.failureLine + 1);
+    return expectedLocation.trimmed() == location ? Status::Reproduced : Status::NotReproduced;
 }
 
 TargetBatch observeTargets(const QStringList& ids, const QList<TestCaseResult>& results, int session, const QDateTime& began) {
@@ -297,7 +374,14 @@ TargetBatch observeTargets(const QStringList& ids, const QList<TestCaseResult>& 
             continue;
         }
         item->seconds = result.seconds;
+        item->node = result.nodeId;
+        item->definitionLine = result.line;
+        if (const auto place = failureLocation(result.details)) {
+            item->failurePath = QDir::fromNativeSeparators(place->first);
+            item->failureLine = place->second;
+        }
         item->state = result.outcome == TestCaseResult::Outcome::Passed ? State::Passed
+                      : result.outcome == TestCaseResult::Outcome::Error ? State::Error
                       : result.outcome == TestCaseResult::Outcome::Skipped ? State::Skipped : State::Failed;
     }
     return batch;

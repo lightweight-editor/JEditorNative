@@ -23,6 +23,60 @@ class TestPytestResults : public QObject {
     Q_OBJECT
 
 private slots:
+    void errorsCannotEstablishFailure() {
+        const auto cases = je::parseJUnitXml(kXml);
+        const auto id = cases.last().nodeId;
+        const auto now = QDateTime::currentDateTimeUtc();
+        const auto initial = je::observeTargets({id}, cases, 1, now);
+        je::TargetEvidence evidence;
+        evidence.record(initial.targets.value(id), true);
+        evidence.record({je::TargetObservation::State::Passed, 2, now}, true);
+        QVERIFY(evidence.change() != je::TargetEvidence::Change::Fixed);
+        QCOMPARE(evidence.change(), je::TargetEvidence::Change::Recovered);
+        QCOMPARE(evidence.previous.state, je::TargetObservation::State::Error);
+        QCOMPARE(evidence.previous.definitionLine, 5);
+        QCOMPARE(evidence.previous.failureLine, -1);
+        QCOMPARE(je::observeTargets({cases[1].nodeId}, cases, 3, now).targets.value(cases[1].nodeId).failureLine, 11);
+    }
+
+    void onlyComparableReportsCanEstablishAFix() {
+        using State = je::TargetObservation::State;
+        using Change = je::TargetEvidence::Change;
+        je::TargetObservation before{State::Failed, 1, QDateTime::currentDateTimeUtc()};
+        before.node = "test_calc.py::test_cap[100]";
+        before.tree = "original";
+        before.conditions = {"test", "config", "fixture"};
+        auto after = before;
+        after.state = State::Passed;
+        after.session = 2;
+        after.tree = "candidate";
+        je::TargetEvidence pair;
+        pair.record(before, true);
+        pair.record(after, false);
+        QVERIFY(pair.change() != Change::Fixed);
+        pair.confirm();
+        QCOMPARE(pair.change(), Change::Fixed);
+        before.failurePath = "test_calc.py";
+        before.failureLine = 4;
+        using Status = je::ReproductionStatus;
+        QCOMPARE(je::compareRuns(before, after, "test_calc.py:5", "cap"), Status::Reproduced);
+        QCOMPARE(je::compareRuns(before, after, "test_calc.py:4", "cap"), Status::NotReproduced);
+        QCOMPARE(je::compareRuns(before, after, "test_calc.py:5", ""), Status::Unknown);
+        pair.current.conditions.testDigest = "assertion";
+        QCOMPARE(pair.change(), Change::Changed);
+        pair.current.conditions = before.conditions;
+        pair.current.conditions.fixtureDigest = "changed";
+        QCOMPARE(pair.change(), Change::Changed);
+        pair.current.conditions = before.conditions;
+        pair.current.conditions.configDigest.clear();
+        QCOMPARE(pair.change(), Change::Unknown);
+        pair.current.conditions = before.conditions;
+        pair.current.node = "test_calc.py::test_cap[120]";
+        QCOMPARE(pair.change(), Change::Changed);
+        pair.current.state = State::Skipped;
+        QCOMPARE(pair.change(), Change::Skipped);
+    }
+
     void targetedEvidenceKeepsPriorResultsAndParameters() {
         using State = je::TargetObservation::State;
         using Change = je::TargetEvidence::Change;
@@ -35,7 +89,7 @@ private slots:
         QCOMPARE(evidence.previous.session, 2);
         evidence.record({State::Passed, 4, when}, false);
         QCOMPARE(evidence.previous.session, 2);
-        QCOMPARE(evidence.change(), Change::Fixed);
+        QCOMPARE(evidence.change(), Change::Unknown);
         evidence.confirm();
         evidence.record({State::Failed, 5, when}, true);
         QCOMPARE(evidence.change(), Change::Regressed);
@@ -83,7 +137,8 @@ private slots:
         QCOMPARE(je::matchTestTargets(ids, {passed, cases[1]}).extra, 1);
         const auto mixed = je::matchTestTargets({cases[1].nodeId, cases[2].nodeId, cases[3].nodeId}, cases);
         QCOMPARE(mixed.skipped, 1);
-        QCOMPARE(mixed.failed, 2);
+        QCOMPARE(mixed.failed, 1);
+        QCOMPARE(mixed.errors, 1);
     }
 
     void streamedReportsHandleCancellationInvalidXmlAndLongFailures() {

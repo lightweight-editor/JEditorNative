@@ -259,7 +259,8 @@ void MainWindow::createDocks() {
                                [this](const QString& path) { requestOpenProject(path); },
                                [this](const QString& path) { reviewProject(path); }, [this] { return agents_; },
                                [this](const QString& folder, const AgentRequest& request) { projectWindow(folder)->startAgent(request); }, [this] { startOnIssue(); },
-                               [this](const Coordination& value) { handoffDialog()->addCoordination(value); }});
+                               [this](const Coordination& value) { handoffDialog()->addCoordination(value); },
+                               [this](const IntegrationReport& report) { handoffDialog()->setIntegration(report); }});
     connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
     connect(git_, &GitIntegration::sendRequested, this, &MainWindow::sendToAgent);
     connect(git_, &GitIntegration::message, this, showMessage);
