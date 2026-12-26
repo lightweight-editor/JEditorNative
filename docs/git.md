@@ -100,6 +100,22 @@ The list is also the overview when several agents work side by side. While it is
 **Review**, `Enter` or a double-click opens the review of that worktree, in its own window or in the one that has it open already.
 Tests that an agent runs in a terminal are not listed. Those it runs through the [MCP server](collaboration-ai.md#mcp-server) are.
 
+### Compare two worktrees
+
+In **Git › Worktrees…**, select the first worktree (A) and click **Compare…**. Choose B from the list. If only one
+other worktree is available, the comparison starts right away.
+
+Each side shows what changed since the common ancestor of the two commits. This includes committed changes, edits on
+disk and new files within the checkpoint limits. Ignored new files and unsaved editor changes are excluded. Save your
+edits and click **Refresh** to update the snapshots. A warning appears if the snapshot skips new files.
+
+- **Changed in both** groups matching paths, including unambiguous renames. A shared path alone does not imply a conflict.
+  **Same result** means both sides end up with the same path, file mode and contents, or both delete the file.
+- Select a file in this group to compare A on the left with B on the right. The preview is read-only and leaves review
+  progress intact. Binary files, links, submodules and files over 1 MiB show their status instead of a text comparison.
+- **Only A** and **Only B** list the remaining changes. To review either side on its own, close the comparison and choose
+  **Review** in the worktree list.
+
 ### Bring ignored files along
 
 A new worktree holds only what Git tracks, so files such as `.env` are missing. Name them in a `.worktreeinclude` file in the project

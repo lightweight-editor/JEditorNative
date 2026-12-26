@@ -114,7 +114,7 @@ bool useExistingRepository(CheckpointStore& store) {
 }
 
 /// 沒被忽略、又不太大的新檔案，以 NUL 分隔 / New files that are neither ignored nor too large, separated by NUL.
-QByteArray newFiles(const GitContext& git, QString* error) {
+QByteArray newFiles(const GitContext& git, QString* error, bool* incomplete) {
     const GitOutput listed = runGitWorker(git, {"ls-files", "--others", "--exclude-standard", "-z"}, {}, kMaxListBytes);
     if (!listed.ok) {
         setError(error, listed.error);
@@ -126,11 +126,17 @@ QByteArray newFiles(const GitContext& git, QString* error) {
     const QDir root(git.root);
     for (const QByteArray& name : listed.data.split('\0')) {
         // 結尾是斜線的是裡面另一個倉庫 / A trailing slash means another repository inside this one.
-        if (name.isEmpty() || name.endsWith('/') || count >= kMaxNewFiles) {
+        if (name.isEmpty() || name.endsWith('/')) {
             continue;
         }
         const qint64 size = QFileInfo(root.filePath(QString::fromUtf8(name))).size();
-        if (size > kMaxNewFileBytes || bytes + size > kMaxNewBytes) {
+        if (count >= kMaxNewFiles || size > kMaxNewFileBytes || bytes + size > kMaxNewBytes) {
+            if (incomplete) {
+                *incomplete = true;
+            }
+            if (count >= kMaxNewFiles) {
+                break;
+            }
             continue;
         }
         bytes += size;
@@ -324,7 +330,10 @@ bool copyIndex(const QString& from, const QString& to) {
     return copy.open(QIODevice::ReadWrite) && copy.setFileTime(written, QFileDevice::FileModificationTime);
 }
 
-QString snapshotTree(const CheckpointStore& store, QString* error) {
+QString snapshotTree(const CheckpointStore& store, QString* error, bool* incomplete) {
+    if (incomplete) {
+        *incomplete = false;
+    }
     const QTemporaryDir work(store.folder + QStringLiteral("/work-XXXXXX"));
     const QString index = work.filePath(QStringLiteral("index"));
     if (!work.isValid() || (QFileInfo::exists(store.index) && !copyIndex(store.index, index))) {
@@ -335,10 +344,10 @@ QString snapshotTree(const CheckpointStore& store, QString* error) {
     // Looking for new files reads the original index, so it can run beside the update: starting git costs tens of
     // milliseconds on Windows.
     QString listError;
-    QFuture<QByteArray> added = QtConcurrent::run([&store, &listError] {
+    QFuture<QByteArray> added = QtConcurrent::run([&store, &listError, incomplete] {
         GitContext original = store.git;
         original.environment.insert(QStringLiteral("GIT_INDEX_FILE"), store.index);
-        return newFiles(original, &listError);
+        return newFiles(original, &listError, incomplete);
     });
     GitContext git = store.git;
     git.environment.insert(QStringLiteral("GIT_INDEX_FILE"), index);
@@ -351,7 +360,10 @@ QString snapshotTree(const CheckpointStore& store, QString* error) {
     }
     // 讀不到的檔案（被別的程式鎖住）略過，其餘照記 / A file that cannot be read, locked by another program say, is skipped.
     if (!names.isEmpty()) {
-        runGitWorker(git, quiet + QStringList{"add", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"}, names);
+        const auto result = runGitWorker(git, quiet + QStringList{"add", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"}, names);
+        if (!result.ok && incomplete) {
+            *incomplete = true;
+        }
     }
     const GitOutput tree = runGitWorker(git, quiet + QStringList{"write-tree"});
     if (!tree.ok) {

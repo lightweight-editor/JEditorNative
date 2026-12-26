@@ -103,6 +103,7 @@ private:
     bool reading_ = false;
     QTreeWidget* list_;
     QPushButton* review_;
+    QPushButton* compare_;
     QPushButton* start_;
     QPushButton* add_;
     QPushButton* fromIssue_;

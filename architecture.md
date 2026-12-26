@@ -477,6 +477,12 @@ only the paths and the texts are worked out with the review, off the UI thread. 
 the same, and the file must not have changed since `CoverageSnapshot::measured`. A problem counts when the change wrote its line; the
 earlier version is not analysed, because servers cannot resolve the relative imports of a file that is not on disk.
 
+**Comparing two worktrees.** `ui/WorktreeComparisonDialog` requests two snapshots only when the user chooses a pair or
+refreshes. On a worker, `core/WorktreeComparison` checks the two HEADs before and after capture and compares each snapshot
+with the tree of the unique merge base. It pairs changes only when the old and new paths yield an unambiguous match in
+both directions. Each side keeps its own `CheckpointStore` for subsequent blob reads. Selecting a different file cancels
+the previous preview. The dialog passes text to a read-only `DiffView` and never updates review marks or either Git index.
+
 **Worktrees and submodules.** `core/GitWorktrees` builds the arguments and parses `git worktree list` and `git submodule
 status`; `GitWorktreeDialogs` runs them on the repository's lanes. The worktree list doubles as the overview: while it is open,
 `core/WorktreeOverview` reads one worktree after another on a worker of its own, through the same `readReview` as the review window,

@@ -4,6 +4,7 @@
 #include "core/GitRepository.h"
 #include "core/GitWorktrees.h"
 #include "core/Review.h"
+#include "core/WorktreeComparison.h"
 #include "core/WorktreeFiles.h"
 #include "core/WorktreeOverview.h"
 #include "ui/CommitPanel.h"
@@ -20,6 +21,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTextDocumentFragment>
@@ -97,6 +99,136 @@ class TestGitWorktrees : public QObject {
     QTemporaryDir checkpoints_;
 
 private slots:
+    void compareCommittedAndLocalVersions() {
+        TestRepo repo, linked;
+        repo.init();
+        const QString first = repo.dir.path(), second = linked.dir.path();
+        const QString base = QString::fromLatin1(repo.git({"rev-parse", "HEAD"}).trimmed());
+        repo.git({"worktree", "add", "-b", "topic", second});
+        repo.git({"checkout", "--", "example.txt"});
+        repo.git({"mv", "example.txt", "renamed.txt"});
+        repo.git({"commit", "-am", "first"});
+        repo.write("same.py", "identical");
+        linked.write("same.py", "identical");
+        repo.write("A.txt", "only A");
+        linked.write("B.txt", "only B");
+        linked.write("example.txt", "edited");
+        linked.write("other.txt", "second");
+        linked.git({"add", "other.txt"});
+        const QByteArray before = repo.git({"status", "--porcelain"});
+        const QByteArray staged = linked.git({"ls-files", "--stage"});
+        const auto comparison = je::compareWorktrees(first, second, checkpoints_.path(), {});
+        QVERIFY2(comparison.error.isEmpty(), qPrintable(comparison.error));
+        QCOMPARE(comparison.base, base);
+        QCOMPARE(comparison.rows.size(), 5);
+        int paired = 0, identical = 0;
+        for (const auto& row : comparison.rows) {
+            if (row.left && row.right) {
+                ++paired;
+                if (row.sameResult()) {
+                    ++identical;
+                    QCOMPARE(row.left->path, QString("same.py"));
+                    auto executable = row;
+                    executable.right->newMode = "100755";
+                    QVERIFY(!executable.sameResult());
+                }
+                if (row.right->path == "example.txt") {
+                    QCOMPARE(row.left->path, QString("renamed.txt"));
+                }
+            }
+        }
+        QCOMPARE(paired, 3);
+        QCOMPARE(identical, 1);
+        QCOMPARE(repo.git({"status", "--porcelain"}), before);
+        QCOMPARE(linked.git({"ls-files", "--stage"}), staged);
+        QCOMPARE(linked.git({"rev-parse", "HEAD"}).trimmed(), base.toLatin1());
+    }
+
+    void distinguishDeletedEmptyAndSkippedFiles() {
+        TestRepo repo, linked;
+        repo.init();
+        repo.git({"worktree", "add", "-b", "topic", linked.dir.path()});
+        repo.git({"rm", "-f", "example.txt", "other.txt"});
+        linked.write("example.txt", {});
+        linked.git({"rm", "other.txt"});
+        repo.write("big", QByteArray(5 * 1024 * 1024, 'x'));
+        const auto comparison = je::compareWorktrees(repo.dir.path(), linked.dir.path(), checkpoints_.path(), {});
+        QVERIFY2(comparison.error.isEmpty(), qPrintable(comparison.error));
+        QVERIFY(comparison.incomplete);
+        QCOMPARE(comparison.rows.size(), 2);
+        const auto& row = comparison.rows.first();
+        QVERIFY(row.left && row.right && !row.sameResult());
+        QVERIFY(comparison.rows.last().sameResult());
+        using Kind = je::WorktreeContent::Kind;
+        QCOMPARE(je::worktreeContent(comparison.left, *row.left).kind, Kind::Deleted);
+        QCOMPARE(je::worktreeContent(comparison.right, *row.right).kind, Kind::Empty);
+        auto gone = *row.right;
+        gone.newBlob = QByteArray(40, '0');
+        QCOMPARE(je::worktreeContent(comparison.right, gone).kind, Kind::Unavailable);
+    }
+
+    void compareOnlyDifferentWorktreesOfOneRepository() {
+        TestRepo a, b;
+        a.init();
+        b.init();
+        const auto cancelled = std::make_shared<std::atomic_bool>(true);
+        QVERIFY(!je::compareWorktrees(a.dir.path(), b.dir.path(), checkpoints_.path(), cancelled).error.isEmpty());
+        QVERIFY(!je::compareWorktrees(a.dir.path(), b.dir.path(), checkpoints_.path(), {}).error.isEmpty());
+        QVERIFY(!je::compareWorktrees(a.dir.path(), a.dir.path(), checkpoints_.path(), {}).error.isEmpty());
+        TestRepo linked;
+        a.git({"worktree", "add", "-b", "topic", linked.dir.path()});
+        linked.git({"checkout", "--orphan", "unrelated"});
+        const auto compare = [&] { return je::compareWorktrees(a.dir.path(), linked.dir.path(), checkpoints_.path(), {}); };
+        QVERIFY(!compare().error.isEmpty());
+        linked.git({"commit", "-m", "orphan"});
+        QVERIFY(compare().error.contains("no common ancestor"));
+    }
+
+    void compareDialogUsesBothSnapshots() {
+        TestRepo repo, linked;
+        repo.init();
+        repo.git({"worktree", "add", "-b", "topic", linked.dir.path()});
+        linked.write("other.txt", "different");
+        linked.write("example.txt", "temporary");
+        je::GitRepository repository;
+        repository.setProjectRoot(repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(repository.hasStatus(), kTimeoutMs);
+        je::GitWorktreesDialog dialog(nullptr, &repository, {{}, {}, checkpoints_.path()});
+        dialog.setAttribute(Qt::WA_DeleteOnClose, false);
+        dialog.show();
+        auto* list = dialog.findChild<QTreeWidget*>();
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, kTimeoutMs);
+        list->setCurrentItem(rowOf(list, "main", 1));
+        auto* compare = button(&dialog, "Compare…");
+        QVERIFY(compare && compare->isEnabled());
+        compare->click();
+        auto* files = dialog.findChild<QTreeWidget*>("worktreeComparisonFiles");
+        QVERIFY(files);
+        QTRY_COMPARE_WITH_TIMEOUT(files->topLevelItemCount(), 3, kTimeoutMs);
+        QCOMPARE(files->topLevelItem(0)->childCount(), 2);
+        files->setCurrentItem(files->topLevelItem(0)->child(0));
+        files->setCurrentItem(files->topLevelItem(0)->child(1));
+        QTRY_VERIFY_WITH_TIMEOUT(dialog.findChild<QPlainTextEdit*>("diffRight"), kTimeoutMs);
+        const auto* left = dialog.findChild<QPlainTextEdit*>("diffLeft");
+        const auto* right = dialog.findChild<QPlainTextEdit*>("diffRight");
+        QVERIFY(left && left->isReadOnly() && right->isReadOnly());
+        QTRY_VERIFY_WITH_TIMEOUT(left->toPlainText().contains("changed"), kTimeoutMs);
+        QVERIFY(right->toPlainText().contains("different"));
+        QCOMPARE(list->currentItem()->text(1), QString("main"));
+        linked.git({"branch", "-m", "revised"});
+        linked.write("other.txt", "refreshed");
+        auto* refresh = button(files->window(), "Refresh");
+        auto* choices = files->window()->findChild<QComboBox*>();
+        QVERIFY(refresh && choices);
+        refresh->click();
+        QTRY_COMPARE_WITH_TIMEOUT(files->topLevelItemCount(), 3, kTimeoutMs);
+        QVERIFY2(choices->currentText().startsWith("revised"), qPrintable(choices->currentText()));
+        files->setCurrentItem(files->topLevelItem(0)->child(1));
+        QTRY_VERIFY_WITH_TIMEOUT(dialog.findChild<QPlainTextEdit*>("diffRight"), kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(dialog.findChild<QPlainTextEdit*>("diffRight")->toPlainText().contains("refreshed"), kTimeoutMs);
+        files->window()->close();
+    }
+
     void worktreesAreParsed() {
         const auto list = je::parseWorktrees("worktree C:/work/my repo\nHEAD aaaa\nbranch refs/heads/feature/x\n\n"
                                              "worktree C:/work/side\nHEAD bbbb\ndetached\nlocked on a disk\n\n"

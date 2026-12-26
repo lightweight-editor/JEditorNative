@@ -94,7 +94,7 @@ GitContext checkpointContext(const QString& folder);
 CheckpointStore openCheckpointStore(const GitContext& git, const QString& parentFolder, QString* error);
 /// 專案現在的樹；沒被忽略的新檔案也算，超過上限的除外 / The tree of the project now, new files that are not ignored
 /// included, except those above the limits.
-QString snapshotTree(const CheckpointStore& store, QString* error);
+QString snapshotTree(const CheckpointStore& store, QString* error, bool* incomplete = nullptr);
 /// 記下一棵樹；和最新的檢查點相同的自動檢查點不重複記 / Record a tree; an automatic one equal to the newest is not repeated.
 std::optional<Checkpoint> recordCheckpoint(const CheckpointStore& store, const QString& tree, Checkpoint::Kind kind,
                                            const QString& label = {}, const QDateTime& time = QDateTime::currentDateTimeUtc());

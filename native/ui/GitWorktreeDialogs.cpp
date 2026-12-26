@@ -14,6 +14,7 @@
 #include "ui/Theme.h"
 #include "ui/UiMetrics.h"
 #include "ui/WorktreeCleanupDialog.h"
+#include "ui/WorktreeComparisonDialog.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -324,11 +325,12 @@ private:
 GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repository, Hooks hooks)
     : QDialog(parent), repository_(repository), hooks_(std::move(hooks)), cancelled_(std::make_shared<std::atomic_bool>(false)), timer_(new QTimer(this)),
       list_(createList(this, {tr("Folder"), tr("Branch"), tr("Agent"), tr("Progress"), tr("Unseen changes"), tr("Last change"), tr("Tests"), tr("Pull request"), tr("Status")})),
-      review_(new QPushButton(tr("Review"), this)), start_(new QPushButton(tr("Start Agent…"), this)), add_(new QPushButton(tr("New Worktree…"), this)), fromIssue_(new QPushButton(tr("From Issue…"), this)), openButton_(new QPushButton(tr("Open"), this)),
+      review_(new QPushButton(tr("Review"), this)), compare_(new QPushButton(tr("Compare…"), this)), start_(new QPushButton(tr("Start Agent…"), this)),
+      add_(new QPushButton(tr("New Worktree…"), this)), fromIssue_(new QPushButton(tr("From Issue…"), this)), openButton_(new QPushButton(tr("Open"), this)),
       remove_(new QPushButton(tr("Remove…"), this)), cleanUp_(new QPushButton(tr("Clean Up…"), this)) {
     setObjectName(QStringLiteral("worktreesDialog"));
     setWindowTitle(tr("Worktrees"));
-    layOut(this, list_, {review_, start_, openButton_, add_, fromIssue_, remove_, cleanUp_});
+    layOut(this, list_, {review_, compare_, start_, openButton_, add_, fromIssue_, remove_, cleanUp_});
     resize(scaled(kOverviewWidth), scaled(kWindowHeight));
     // 看得出是哪一家、也裝了它的用戶端才有 / Only with a known service whose client is installed.
     list_->hideColumn(RequestColumn);
@@ -340,6 +342,12 @@ GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repositor
         list_->hideColumn(AgentColumn);
     }
     connect(review_, &QPushButton::clicked, this, &GitWorktreesDialog::reviewCurrent);
+    connect(compare_, &QPushButton::clicked, this, [this] {
+        if (const auto* first = current()) {
+            auto* dialog = new WorktreeComparisonDialog(this, *first, worktrees_, hooks_.checkpointsFolder);
+            dialog->open();
+        }
+    });
     connect(start_, &QPushButton::clicked, this, [this] { startAgent(); });
     start_->setVisible(hooks_.launch != nullptr);
     connect(add_, &QPushButton::clicked, this, [this] { addWorktree(); });
@@ -574,6 +582,10 @@ void GitWorktreesDialog::updateButtons() {
     fromIssue_->setEnabled(!worktrees_.isEmpty());
     cleanUp_->setEnabled(worktrees_.size() > 1);
     review_->setEnabled(worktree && !worktree->missing && !worktree->bare);
+    compare_->setEnabled(worktree && !worktree->missing && !worktree->bare && !hooks_.checkpointsFolder.isEmpty()
+                         && std::any_of(worktrees_.cbegin(), worktrees_.cend(), [worktree](const GitWorktree& other) {
+                                return !other.missing && !other.bare && other.path != worktree->path;
+                            }));
     start_->setEnabled(worktree && !worktree->missing && !worktree->bare);
     openButton_->setEnabled(worktree && !here && !worktree->missing && !worktree->bare);
     remove_->setEnabled(worktree && !here && !worktree->main && !worktree->locked);
