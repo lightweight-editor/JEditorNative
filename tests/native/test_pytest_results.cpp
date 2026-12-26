@@ -23,6 +23,25 @@ class TestPytestResults : public QObject {
     Q_OBJECT
 
 private slots:
+    void targetedResultsRequireEachExactNodeOnce() {
+        const auto cases = je::parseJUnitXml(kXml);
+        const QStringList ids{cases[1].nodeId};
+        auto passed = cases[1];
+        passed.outcome = je::TestCaseResult::Outcome::Passed;
+        QCOMPARE(je::matchTestTargets(ids, {passed}).passed, 1);
+        auto other = passed;
+        other.nodeId.replace("test_math.py", "other.py");
+        const auto wrongFile = je::matchTestTargets(ids, {other});
+        QCOMPARE(wrongFile.missing, 1);
+        QCOMPARE(wrongFile.extra, 1);
+        other.nodeId = QString(passed.nodeId).replace("[1]", "[2]");
+        QCOMPARE(je::matchTestTargets(ids, {other}).missing, 1);
+        QCOMPARE(je::matchTestTargets(ids, {passed, cases[1]}).extra, 1);
+        const auto mixed = je::matchTestTargets({cases[1].nodeId, cases[2].nodeId, cases[3].nodeId}, cases);
+        QCOMPARE(mixed.skipped, 1);
+        QCOMPARE(mixed.failed, 2);
+    }
+
     void streamedReportsHandleCancellationInvalidXmlAndLongFailures() {
         QTemporaryFile report;
         QVERIFY(report.open());

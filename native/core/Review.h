@@ -45,6 +45,7 @@ enum class ReviewBase {
 struct ReviewRequest {
     ReviewBase base = ReviewBase::LastReviewed;
     QString tree;  ///< Point 用 / For Point.
+    QDateTime handoffTime = {};  ///< 同一棵樹可以交辦多次 / The same tree can be handed off more than once.
 
     bool operator==(const ReviewRequest&) const = default;
 };

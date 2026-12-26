@@ -220,16 +220,21 @@ QByteArray terminalKeyBytes(int key, Qt::KeyboardModifiers modifiers, const QStr
     return (control ? QByteArray() : altPrefix) + text.toUtf8();
 }
 
-QByteArray terminalPasteBytes(const QString& text, bool bracketed) {
-    QString normalised = text;
-    normalised.replace(QStringLiteral("\r\n"), QStringLiteral("\r"));
-    normalised.replace(u'\n', u'\r');
-    QByteArray bytes = normalised.toUtf8();
+QString terminalPasteText(QString text, bool bracketed) {
+    text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    text.replace(u'\r', u'\n');
     if (bracketed) {
         // 拿掉所有的 ESC，內容才拼不出結束標記、提早結束貼上模式
         // Every ESC is removed, so the text cannot form an end marker and leave paste mode early.
-        bytes.replace("\x1b[201~", "");
-        bytes.replace('\x1b', "");
+        text.remove(QStringLiteral("\x1b[201~"));
+        text.remove(QChar(0x1b));
+    }
+    return text;
+}
+
+QByteArray terminalPasteBytes(const QString& text, bool bracketed) {
+    QByteArray bytes = terminalPasteText(text, bracketed).replace(u'\n', u'\r').toUtf8();
+    if (bracketed) {
         bytes = "\x1b[200~" + bytes + "\x1b[201~";
     }
     return bytes;

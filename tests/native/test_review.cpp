@@ -96,6 +96,38 @@ class TestReview : public QObject {
     je::CheckpointStore open(const TestRepo& repo) { return je::openCheckpointStore(repo.context(), store_.path(), nullptr); }
 
 private slots:
+    void handoffDoesNotMoveTheLastReview() {
+        TestRepo repo;
+        repo.init();
+        const auto store = open(repo);
+        const auto reviewed = je::finishReview(store, je::headTree(store));
+        QVERIFY(reviewed);
+        repo.write("notes.txt", "in progress\n");
+        const auto before = je::recordCheckpoint(store, je::snapshotTree(store, nullptr), je::Checkpoint::Kind::Handoff);
+        QVERIFY(before);
+        const je::ReviewRequest request{je::ReviewBase::Point, before->tree, before->time};
+        repo.write("example.txt", "fixed\n");
+        repo.git({"commit", "-am", "fix"});
+        repo.write("added.txt", "new\n");
+        const auto after = je::readReview(store, request);
+        QVERIFY2(after.error.isEmpty(), qPrintable(after.error));
+        QCOMPARE(after.files.size(), 2);
+        QVERIFY(fileOf(after, "example.txt") != nullptr);
+        QVERIFY(fileOf(after, "added.txt") != nullptr);
+        const auto full = je::readReview(store, {});
+        QCOMPARE(full.from, reviewed->tree);
+        QVERIFY(fileOf(full, "notes.txt") != nullptr);
+
+        const auto later = je::recordCheckpoint(store, before->tree, je::Checkpoint::Kind::Handoff, {}, before->time.addDays(6));
+        QVERIFY(later);
+        je::pruneCheckpoints(store, 5, je::CheckpointQueue::kDefaultMaxBytes, later->time);
+        const auto expired = je::readReview(store, request);
+        QVERIFY(!expired.error.isEmpty());
+        QVERIFY(expired.from.isEmpty());
+        QCOMPARE(je::readReview(store, {je::ReviewBase::Point, later->tree, later->time}).from, before->tree);
+        QCOMPARE(je::readReview(store, {}).from, reviewed->tree);
+    }
+
     void changesAreIdentifiedByContent() {
         const auto before = je::reviewHunks("a.py", "a\nb\nc\nd\n", "a\nB\nc\nd\n");
         QCOMPARE(before.size(), 1);

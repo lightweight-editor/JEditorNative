@@ -32,6 +32,7 @@ struct Checkpoint {
         Automatic,  ///< 開專案、發現外部修改時 / On opening the project and when something else changed files.
         Reviewed,   ///< 使用者看完了 / The user has seen everything up to here.
         BeforeRevert,
+        Handoff,
     };
 
     QString tree;
@@ -145,6 +146,8 @@ public:
     /// 記下現在的內容 / Record the current contents.
     void take(Checkpoint::Kind kind, const QString& label = {}, QObject* context = nullptr,
               std::function<void(std::optional<Checkpoint>, const QString& error)> done = {});
+    /// 交辦前不能漏掉新檔，否則之後會算成新變動 / Missing new files would count as later changes.
+    void takeHandoff(QObject* context, std::function<void(std::optional<Checkpoint>, const QString& error)> done);
 
     /// 檔案有變動時呼叫：稍後記一次自動檢查點，連續修改時也不會太密 / Call when files changed: takes an automatic checkpoint
     /// a little later, never too often during a long run of changes.

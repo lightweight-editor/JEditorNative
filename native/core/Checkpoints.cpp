@@ -151,6 +151,9 @@ QString pointsFolder(const CheckpointStore& store) {
 }
 
 char kindLetter(Checkpoint::Kind kind) {
+    if (kind == Checkpoint::Kind::Handoff) {
+        return 'h';
+    }
     return kind == Checkpoint::Kind::Reviewed ? 'r' : kind == Checkpoint::Kind::BeforeRevert ? 'b' : 'a';
 }
 
@@ -168,7 +171,13 @@ std::optional<Checkpoint> parsePoint(const QString& name) {
     Checkpoint point;
     point.time = QDateTime::fromMSecsSinceEpoch(name.left(kindAt - 1).toLongLong(), QTimeZone::UTC);
     const QChar letter = name[kindAt];
-    point.kind = letter == u'r' ? Checkpoint::Kind::Reviewed : letter == u'b' ? Checkpoint::Kind::BeforeRevert : Checkpoint::Kind::Automatic;
+    if (letter == u'h') {
+        point.kind = Checkpoint::Kind::Handoff;
+    } else if (letter == u'r') {
+        point.kind = Checkpoint::Kind::Reviewed;
+    } else if (letter == u'b') {
+        point.kind = Checkpoint::Kind::BeforeRevert;
+    }
     point.tree = labelAt > 0 ? name.mid(treeAt, labelAt - 1 - treeAt) : name.mid(treeAt);
     if (labelAt > 0) {
         point.label = QString::fromUtf8(QByteArray::fromBase64(name.mid(labelAt).toLatin1(), kLabelEncoding));
@@ -654,7 +663,18 @@ void CheckpointQueue::take(Checkpoint::Kind kind, const QString& label, QObject*
     run(context, [result, kind, label](const CheckpointStore& store, const QString& error) {
         result->error = error;
         if (store.isValid()) {
-            result->point = recordCheckpoint(store, snapshotTree(store, &result->error), kind, label);
+            bool incomplete = false;
+            const bool handoff = kind == Checkpoint::Kind::Handoff;
+            const QString tree = snapshotTree(store, &result->error, handoff ? &incomplete : nullptr);
+            if (incomplete && result->error.isEmpty()) {
+                result->error = tr("Some new files were skipped. The handoff checkpoint was not saved.");
+            }
+            if (result->error.isEmpty()) {
+                result->point = recordCheckpoint(store, tree, kind, label);
+                if (handoff && !result->point) {
+                    result->error = tr("The handoff checkpoint could not be saved.");
+                }
+            }
         }
     }, [this, result, done = std::move(done)] {
         if (result->point) {
@@ -664,6 +684,10 @@ void CheckpointQueue::take(Checkpoint::Kind kind, const QString& label, QObject*
             done(result->point, result->error);
         }
     });
+}
+
+void CheckpointQueue::takeHandoff(QObject* context, std::function<void(std::optional<Checkpoint>, const QString&)> done) {
+    take(Checkpoint::Kind::Handoff, {}, context, std::move(done));
 }
 
 }  // namespace je

@@ -107,6 +107,7 @@ is written to your repository. Give them to the agent in one of these ways:
 - `T` puts them in the input of an [agent](collaboration-ai.md#hand-work-to-an-agent) in this window's terminals. You press `Enter` yourself.
   When no agent is running there, the editor offers to start one with your comments as its task.
 - `Shift+C` copies them.
+- Check open comments and choose **Add to Handoff Draft** to combine them with selected failures.
 - An agent connected through the [MCP server](collaboration-ai.md#mcp-server) can read them itself and report each one when it is
   done.
 
@@ -116,6 +117,10 @@ A comment that an agent has dealt with is ticked and shows its note. Click it to
 Comments from a pull request can be shown here too: see [Git](git.md#github-pull-requests-and-gitlab-merge-requests).
 
 ## Choose what to compare with
+
+**Before handoff** shows changes since the snapshot taken before a paste attempt. Check the time and hover over the entry
+to see the worktree. This includes everyone’s saved changes, even after a commit. The last completed review stays separate.
+If the checkpoint expires, choose another baseline explicitly.
 
 The box at the top left sets where the comparison starts:
 

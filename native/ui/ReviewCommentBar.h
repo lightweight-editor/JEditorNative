@@ -32,6 +32,7 @@ signals:
     void activated(int id);
     /// 還沒處理的意見要送進終端機 / The open comments are to go to the terminal.
     void sendRequested(const QString& text);
+    void draftRequested(const QList<int>& ids);
     void message(const QString& text);
     void composingEnded();
 
@@ -43,6 +44,8 @@ public:
     void sendOpen();
 
 private:
+    void createList();
+    QList<int> checkedIds() const;
     void refill();
     void save();
     void endComposing();
@@ -54,6 +57,7 @@ private:
     QPlainTextEdit* edit_;
     QWidget* listArea_;
     QListWidget* list_;
+    bool checkedOnPress_ = false;
     QPushButton* reopen_;
     ReviewComment draft_;
 };

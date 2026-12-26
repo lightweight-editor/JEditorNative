@@ -7,6 +7,9 @@
 #include "core/LaunchRequest.h"
 #include "core/ProcessList.h"
 #include "core/Settings.h"
+#include "core/ReviewComments.h"
+#include "core/TerminalKeys.h"
+#include "ui/AgentHandoffDialog.h"
 #include "ui/AgentLimitsView.h"
 #include "ui/AgentMonitor.h"
 #include "ui/AgentPanel.h"
@@ -20,6 +23,9 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
+#include <QPlainTextEdit>
+#include <QPushButton>
 #include <QComboBox>
 #include <QDir>
 #include <QJsonDocument>
@@ -161,6 +167,102 @@ private slots:
         }
         QFile::remove(QDir(je::configDirectory()).filePath("agent-usage.json"));
         QFile::remove(QDir(je::configDirectory()).filePath(je::kClaudeLimitsFile));
+    }
+
+    void cancelledDraftStaysInItsProject() {
+        Window w;
+        QApplication::clipboard()->setText("unchanged");
+        w.find<QToolButton>("agentHandoff")->click();
+        QPointer draft = w.window.findChild<je::AgentHandoffDialog*>();
+        QVERIFY(draft && draft->isVisible());
+        auto* comments = w.window.findChild<je::ReviewCommentStore*>();
+        comments->add({.path = "one.py", .line = 5, .text = "external text", .source = "PR"});
+        comments->add({.path = "two.py", .line = 1, .text = "internal text"});
+        QTRY_COMPARE_WITH_TIMEOUT(comments->openCount(), 2, kTimeoutMs);
+        draft->addComments({1, 2, 1});
+        auto* items = draft->findChild<QListWidget*>("handoffItems");
+        QCOMPARE(items->count(), 2);
+        items->item(1)->setCheckState(Qt::Unchecked);
+        auto* goal = draft->findChild<QPlainTextEdit*>("handoffGoal");
+        goal->setPlainText("Check limits");
+        auto* preview = draft->findChild<QPlainTextEdit*>("handoffPreview");
+        QVERIFY(preview->toPlainText().contains(je::othersWroteThis()));
+        QVERIFY(!preview->toPlainText().contains("internal text"));
+        draft->reject();
+        QCOMPARE(QApplication::clipboard()->text(), QString("unchanged"));
+        w.find<QToolButton>("agentHandoff")->click();
+        QCOMPARE(goal->toPlainText(), QString("Check limits"));
+        draft->findChild<QPushButton*>("handoffCopy")->click();
+        QCOMPARE(QApplication::clipboard()->text(), preview->toPlainText());
+        QTemporaryDir other;
+        w.window.openProject(other.path());
+        QTRY_VERIFY(!draft);
+        w.find<QToolButton>("agentHandoff")->click();
+        QCOMPARE(w.window.findChild<QPlainTextEdit*>("handoffPreview")->toPlainText(), QString());
+        QVERIFY(!w.window.findChild<QPushButton*>("handoffReview")->isEnabled());
+    }
+
+    void checkBeforePastingAndReviewElsewhere() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        Window w;
+        const QString script = w.root + "/agent.py";
+        write(script, kAgentScript);
+        auto* terminals = w.window.findChild<je::TerminalPanel*>();
+        for (QWidget* parent = terminals; parent; parent = parent->parentWidget()) {
+            parent->show();
+        }
+        auto* first = terminals->openCommand({python, script}, w.root, QProcessEnvironment::systemEnvironment(), "Agent");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.agents->agents().isEmpty() && w.agents->canReceive(w.agents->agents().first()), kTimeoutMs);
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        auto* goal = draft->findChild<QPlainTextEdit*>("handoffGoal");
+        auto* preview = draft->findChild<QPlainTextEdit*>("handoffPreview");
+        auto* snapshot = draft->findChild<QPushButton*>("handoffCheckpoint");
+        auto* targets = draft->findChild<QComboBox*>("handoffRecipient");
+        auto* paste = draft->findChild<QPushButton*>("handoffPaste");
+        const QString got = w.root + "/got.bin";
+        QVERIFY(targets->currentText().contains(first->name()));
+        goal->setPlainText("Fix this");
+        QVERIFY(snapshot->isEnabled());
+        snapshot->click();
+        draft->reject();
+        draft->edit();
+        QSignalSpy pasted(draft, &je::AgentHandoffDialog::pasted);
+        snapshot->click();
+        QTRY_COMPARE_WITH_TIMEOUT(pasted.size(), 1, kTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT(read(got), QByteArray("\x1b[200~Fix this\x1b[201~"), kTimeoutMs);
+        QVERIFY(goal->toPlainText().isEmpty());
+        write(w.root + "/changed.py", "pass");
+        draft->edit();
+        draft->findChild<QPushButton*>("handoffReview")->click();
+        QCOMPARE(targets->count(), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(preview->toPlainText().contains("changed.py"), kTimeoutMs);
+        QVERIFY(preview->toPlainText().contains("Not verified"));
+        QVERIFY(!preview->toPlainText().contains("Fix this"));
+        QVERIFY(!preview->toPlainText().contains("agent.py"));
+        QVERIFY(!paste->isEnabled());
+        draft->reject();
+        const QString secondScript = w.root + "/second.py";
+        write(secondScript, QByteArray(kAgentScript).replace("got.bin", "second.bin"));
+        auto* second = terminals->openCommand({python, secondScript}, w.root, QProcessEnvironment::systemEnvironment(), "Agent");
+        QTRY_COMPARE_WITH_TIMEOUT(w.agents->agents().size(), 2, kTimeoutMs);
+        draft->edit();
+        QCOMPARE(targets->count(), 1);
+        QVERIFY(targets->currentText().contains(second->name()));
+        QVERIFY(paste->isEnabled());
+        paste->click();
+        draft->reject();
+        QTest::qWait(200);
+        QVERIFY(read(w.root + "/second.bin").isEmpty());
+        draft->edit();
+        const auto expected = je::terminalPasteBytes(preview->toPlainText(), true);
+        paste->click();
+        QTRY_COMPARE_WITH_TIMEOUT(read(w.root + "/second.bin"), expected, kTimeoutMs);
+        QCOMPARE(pasted.size(), 2);
+        QCOMPARE(read(got), QByteArray("\x1b[200~Fix this\x1b[201~"));
     }
 
     void anAgentIsToldWhatToDo() {

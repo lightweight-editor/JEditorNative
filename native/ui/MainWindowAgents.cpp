@@ -15,6 +15,7 @@
 #include "ui/AgentLaunchForm.h"
 #include "ui/AgentLimitsView.h"
 #include "ui/AgentMonitor.h"
+#include "ui/AgentHandoffDialog.h"
 #include "ui/AgentPanel.h"
 #include "ui/AgentWatch.h"
 #include "ui/GitIntegration.h"
@@ -44,6 +45,7 @@
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <optional>
 
 namespace je {
 
@@ -55,6 +57,26 @@ constexpr int kFirstLimitsMs = 2000;
 constexpr char kNotificationGroup[] = "Agents";
 constexpr char kAgentsTool[] = "agents";
 constexpr char kEscape[] = "\x1b";
+
+void addAgentCopy(QMenu* menu, MainWindow* window, const QString& text) {
+    QAction* copy = menu->addAction(icon(IconId::Copy), MainWindow::tr("The Clipboard"), window, [window, text] {
+        QApplication::clipboard()->setText(text);
+        window->statusBar()->showMessage(MainWindow::tr("The text was copied."), kStatusMs);
+    });
+    copy->setObjectName(QStringLiteral("copyForAgent"));
+}
+
+void pasteRefused(MainWindow* window, const QString& text) {
+    const QString reason = MainWindow::tr("The agent is unavailable or waiting for an answer. Nothing was pasted.");
+    window->statusBar()->showMessage(reason, kStatusMs);
+    auto* menu = new QMenu(window);
+    menu->setObjectName(QStringLiteral("agentPasteFailed"));
+    menu->setAttribute(Qt::WA_DeleteOnClose);
+    menu->addSection(reason);
+    addAgentCopy(menu, window, text);
+    menu->addAction(MainWindow::tr("Cancel"));
+    menu->popup(QCursor::pos());
+}
 
 }  // namespace
 
@@ -210,44 +232,58 @@ void MainWindow::sendToAgent(const QString& text) {
     menu->setObjectName(QStringLiteral("agentTargets"));
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->addSection(tr("Send to"));
+    const QString project = projectRoot_;
     for (const AgentSession& agent : std::as_const(here)) {
-        menu->addAction(agentIcon(agent.phase), agentText(agent).replace(u'&', QStringLiteral("&&")), this,
-                        [this, text, agent] { offerToAgent(text, terminal_->terminalNamed(agent.terminal), &agent); });
+        QString label = tr("%1 — %2 — Terminal %3").arg(agentText(agent), QDir::toNativeSeparators(agent.folder), agent.terminal);
+        QPointer<TerminalWidget> target = terminal_->terminalNamed(agent.terminal);
+        menu->addAction(agentIcon(agent.phase), label.replace(u'&', QStringLiteral("&&")), this, [this, text, agent, target, project] {
+            offerToAgent(text, projectRoot_ == project ? target.data() : nullptr, &agent);
+        });
     }
     if (here.isEmpty()) {
-        QAction* start = menu->addAction(icon(IconId::Agent), tr("Start an Agent…"), this, [this, text] { startAgentWith(text); });
+        const QString label = text.size() <= kMaxAgentPrompt ? tr("Start an Agent…") : tr("Copy and Start an Agent…");
+        QAction* start = menu->addAction(icon(IconId::Agent), label, this, [this, text, project] {
+            projectRoot_ == project ? startAgentWith(text) : pasteRefused(this, text);
+        });
         start->setObjectName(QStringLiteral("startAgentWithText"));
         start->setEnabled(!projectRoot_.isEmpty());
         // 也許是認不出來的代理 / It may be an agent that is not recognized.
         if (TerminalWidget* current = terminal_->currentTerminal()) {
             menu->addAction(icon(IconId::Terminal), tr("The Current Terminal"), this,
-                            [this, text, current = QPointer<TerminalWidget>(current)] { offerToAgent(text, current, nullptr); });
+                            [this, text, project, target = QPointer<TerminalWidget>(current)] { offerToAgent(text, projectRoot_ == project ? target.data() : nullptr, nullptr); });
         }
-        QAction* copy = menu->addAction(icon(IconId::Copy), tr("The Clipboard"), this, [this, text] {
-            QApplication::clipboard()->setText(text);
-            statusBar()->showMessage(tr("The text was copied."), kStatusMs);
-        });
-        copy->setObjectName(QStringLiteral("copyForAgent"));
+        addAgentCopy(menu, this, text);
     }
     const QList<QAction*> actions = menu->actions();
-    menu->setActiveAction(*std::find_if(actions.cbegin(), actions.cend(), [](const QAction* action) { return !action->isSeparator() && action->isEnabled(); }));
+    const auto first = std::find_if(actions.cbegin(), actions.cend(), [](const QAction* action) { return !action->isSeparator() && action->isEnabled(); });
+    if (first != actions.cend()) {
+        menu->setActiveAction(*first);
+    }
     menu->popup(QCursor::pos());
 }
 
 void MainWindow::offerToAgent(const QString& text, TerminalWidget* terminal, const AgentSession* agent) {
-    // 正在等核准時，貼上的內容可能被當成回答；只有代理自己回報的才確定是在等核准
-    // While it waits for approval, pasted text could be taken for the answer. Only an agent's own report makes that certain.
-    const bool asking = agent != nullptr && agent->phase == AgentSession::Phase::Waiting && agent->reportsItself();
-    if (!asking && terminal != nullptr && terminal->offerText(text)) {
+    // hook 可能已經寫下核准要求，但監看通知還沒到 / A hook may have written an approval request before the file watcher fires.
+    const auto expected = agent != nullptr ? std::optional(*agent) : std::nullopt;
+    agents_->refreshThen([this, text, target = QPointer<TerminalWidget>(terminal), expected, project = projectRoot_] {
+        if (target == nullptr || project != projectRoot_) {
+            pasteRefused(this, text);
+            return;
+        }
+        const auto& all = agents_->everywhere();
+        const bool ready = expected ? terminal_->terminalNamed(expected->terminal) == target && agents_->canReceive(*expected)
+                                    : terminal_->currentTerminal() == target && std::none_of(all.cbegin(), all.cend(), [&target](const AgentSession& each) {
+                                          return each.terminal == target->name();
+                                      });
+        if (!ready || !target->offerText(text)) {
+            pasteRefused(this, text);
+            return;
+        }
         showBottomPanel(terminal_);
-        terminal_->showTerminal(terminal);
-        terminal->setFocus();
+        terminal_->showTerminal(target);
+        target->setFocus();
         statusBar()->showMessage(tr("The text is in the terminal. Add to it if you like, then press Enter to send it."), kStatusMs);
-        return;
-    }
-    QApplication::clipboard()->setText(text);
-    statusBar()->showMessage(asking ? tr("%1 is waiting for an answer, so the text was copied instead. Paste it once you have answered.").arg(agent->agent)
-                                    : tr("No agent is ready for pasted text in this window's terminals, so the text was copied instead."), kStatusMs);
+    });
 }
 
 void MainWindow::sendDebugStateToAgent() {
@@ -305,7 +341,19 @@ void MainWindow::rememberAgentPanel() const {
     openSettings()->setValue(settings_keys::kAgentsOpen, isTab || (panel != nullptr && toolWindows_->isShowing(panel)));
 }
 
+AgentHandoffDialog* MainWindow::handoffDialog() {
+    if (!handoff_) {
+        handoff_ = new AgentHandoffDialog(agents_, terminal_, checkpoints_, comments_, tests_, this);
+        connect(handoff_, &AgentHandoffDialog::pasted, this, [this](const QString& terminal) {
+            showAgentTerminal(terminal);
+            statusBar()->showMessage(tr("The text is in the terminal. Add to it if you like, then press Enter to send it."), kStatusMs);
+        });
+    }
+    return handoff_;
+}
+
 void MainWindow::connectAgentPanel(AgentPanel* panel) {
+    connect(panel, &AgentPanel::handoffRequested, this, [this] { handoffDialog()->edit(); });
     connect(panel, &AgentPanel::startRequested, this, [this] { startAgentHere(); });
     connect(panel, &AgentPanel::worktreesRequested, git_, &GitIntegration::showWorktrees);
     connect(panel, &AgentPanel::resumeRequested, this, &MainWindow::resumeConversation);
@@ -321,11 +369,13 @@ void MainWindow::connectAgentPanel(AgentPanel* panel) {
         }
     });
     connect(panel, &AgentPanel::sendRequested, this, [this](const AgentSession& agent, const QString& text) {
-        TerminalWidget* terminal = terminal_->terminalNamed(agent.terminal);
-        if (terminal == nullptr || !terminal->submitText(text)) {
-            QApplication::clipboard()->setText(text);
-            statusBar()->showMessage(tr("%1 is not ready for text, so it was copied instead.").arg(agent.agent), kStatusMs);
-        }
+        QPointer<TerminalWidget> target = terminal_->terminalNamed(agent.terminal);
+        agents_->refreshThen([this, agent, text, target, project = projectRoot_] {
+            if (project != projectRoot_ || !target || terminal_->terminalNamed(agent.terminal) != target ||
+                !agents_->canReceive(agent) || !target->submitText(text)) {
+                pasteRefused(this, text);
+            }
+        });
     });
 }
 

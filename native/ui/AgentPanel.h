@@ -34,6 +34,7 @@ public:
     void setProject(const QString& root);
 
 signals:
+    void handoffRequested();
     void startRequested();
     void worktreesRequested();
     void showRequested(const je::AgentSession& agent);

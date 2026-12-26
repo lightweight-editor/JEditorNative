@@ -264,7 +264,8 @@ call may; `run` or `abandon` settles that number, and `get_test_results` may wai
 `ui/SharedDebug` decides who controls the one `DebugSession`: the client that announced it with `begin`, until the user takes over.
 Every command a client sends asks `refusal()` first, while `describe()` always works. Anything the user does by hand goes through
 `MainWindow::debugByHand()`, which takes control back. A client reads other frames with `inspectFrame`, so the frame the user
-selected never moves.
+selected never moves. By default MCP stops scripts on uncaught exceptions. Test configurations also stop when an exception
+leaves user code because the runner can catch the failure.
 
 **Agent state.** The files in `<config>/agents/`, one per agent, are the only source: every window and process reads the same ones.
 Two writers exist. The agent's own hooks run `JEditorMcp --agent-event NAME`, which reads the event from stdin, prints nothing and
@@ -287,9 +288,16 @@ because Qt does not resolve junctions.
 
 **Handing work to agents.** Tests, problems, the stopped debugger, review comments, refused commits and conflicts all end in
 `MainWindow::sendToAgent`; `core/AgentHandoff` writes the texts of the last two and of the problems. It pastes into the
-terminal of an agent of this window with bracketed paste and never presses Enter. Without such a terminal, or while the agent's own hooks
-say that it waits for approval, it copies instead, because pasted text could be taken for the answer. The only text that is submitted is the
-line the user types for that agent in `ui/AgentPanel` (`TerminalWidget::submitText`), under the same rule.
+terminal of an agent of this window with bracketed paste and never presses Enter. `AgentMonitor::refreshThen` reads the hook state
+again before `canReceive` checks project, turn, terminal and approval state. If the recipient is uncertain, the user can copy the text.
+Direct messages typed in `ui/AgentPanel` still go through `TerminalWidget::submitText`.
+
+`MainWindow` owns one lazy `AgentHandoffDialog` per project. `HandoffDraft` keeps editable descriptions apart from comment IDs and
+pytest node IDs. A successful terminal write replaces the in-memory receipt and pins the selected IDs and original command in
+`TestsPanel`. A targeted `TestSession` has `subset` set, so it cannot overwrite the worktree's configuration result. Switching projects
+invalidates open test tabs as sources. A second review excludes the first terminal and reads only open comments, verification status
+and paths from a background tree comparison. `Checkpoint::Kind::Handoff` uses the existing retention policy. `ReviewRequest`
+identifies it by tree and time so repeated snapshots of the same tree and the last completed review remain distinct.
 
 **What agents used.** `core/AgentUsage` adds up the records that 13 agents keep on this computer, on one low-priority thread and only while the
 Agents window can be seen. `core/AgentLogs` knows where each agent keeps them (`UsageFolders`, by the agents' own variables) and reads one line;
@@ -486,7 +494,7 @@ the previous preview. The dialog passes text to a read-only `DiffView` and never
 **Worktrees and submodules.** `core/GitWorktrees` builds the arguments and parses `git worktree list` and `git submodule
 status`; `GitWorktreeDialogs` runs them on the repository's lanes. The worktree list doubles as the overview: while it is open,
 `core/WorktreeOverview` reads one worktree after another on a worker of its own, through the same `readReview` as the review window,
-at least ten seconds apart and for no more than a twentieth of the time. `MainWindow::recordTests` writes the last complete test run
+at least ten seconds apart and for no more than a twentieth of the time. `MainWindow::recordTests` writes the last complete configuration run
 to `tests.json` in the project's checkpoint folder, which is how other windows and processes see it. An agent's `report_progress` note is
 kept the same way in `progress.json`. `core/WorktreeCleanup` asks the user's own `gh` or `glab` for each branch's request, at most every two
 minutes, and judges whether a worktree is finished. `removeWorktree` is the only way to remove one: Git on Windows follows folder links

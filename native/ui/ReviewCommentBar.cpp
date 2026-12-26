@@ -11,6 +11,7 @@
 #include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSet>
 #include <QShortcut>
 #include <QVBoxLayout>
 
@@ -60,27 +61,48 @@ ReviewCommentBar::ReviewCommentBar(ReviewCommentStore* store, QWidget* parent)
     buttons->addWidget(cancel);
     composing->addLayout(buttons);
     composer_->hide();
+    createList();
+}
 
+void ReviewCommentBar::createList() {
     auto* listing = new QHBoxLayout(listArea_);
     listing->setContentsMargins(0, 0, 0, 0);
     list_->setObjectName(QStringLiteral("reviewComments"));
     list_->setAccessibleName(tr("Review comments"));
     list_->setTextElideMode(Qt::ElideRight);
+    list_->installEventFilter(this);
     setLines(list_, kListLines);
     listing->addWidget(list_, 1);
     auto* side = new QVBoxLayout;
+    auto* draft = new QPushButton(tr("Add to Handoff Draft"), listArea_);
+    draft->setObjectName(QStringLiteral("draftReviewComments"));
+    draft->setToolTip(tr("Check the open comments you want to add."));
+    connect(draft, &QPushButton::clicked, this, [this, draft] {
+        const QList<int> ids = checkedIds();
+        if (ids.isEmpty()) {
+            emit message(draft->toolTip());
+        } else {
+            emit draftRequested(ids);
+        }
+    });
     auto* send = new QPushButton(icon(IconId::Terminal), tr("Send to Terminal"), listArea_);
     connect(send, &QPushButton::clicked, this, &ReviewCommentBar::sendOpen);
     auto* copy = new QPushButton(icon(IconId::Copy), tr("Copy Comments"), listArea_);
     connect(copy, &QPushButton::clicked, this, &ReviewCommentBar::copyOpen);
     connect(reopen_, &QPushButton::clicked, this, [this] { store_->setHandled(currentId(), false); });
-    for (QPushButton* button : {send, copy, reopen_}) {
+    for (QPushButton* button : {draft, send, copy, reopen_}) {
         side->addWidget(button);
     }
     side->addStretch(1);
     listing->addLayout(side);
     connect(list_, &QListWidget::itemActivated, this, [this] { emit activated(currentId()); });
-    connect(list_, &QListWidget::itemClicked, this, [this] { emit activated(currentId()); });
+    connect(list_, &QListWidget::itemPressed, this, [this](QListWidgetItem* item) { checkedOnPress_ = item->checkState() == Qt::Checked; });
+    connect(list_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
+        const bool checkStateChanged = checkedOnPress_ != (item->checkState() == Qt::Checked);
+        if (!checkStateChanged) {
+            emit activated(currentId());
+        }
+    });
     connect(list_, &QListWidget::currentRowChanged, this, [this] {
         const ReviewComment* comment = store_->find(currentId());
         reopen_->setEnabled(comment != nullptr && comment->handled);
@@ -129,6 +151,10 @@ void ReviewCommentBar::save() {
 }
 
 bool ReviewCommentBar::eventFilter(QObject* watched, QEvent* event) {
+    if (watched == list_ && event->type() == QEvent::ShortcutOverride && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Space) {
+        event->accept();
+        return true;
+    }
     if (watched != edit_ || (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress)) {
         return QWidget::eventFilter(watched, event);
     }
@@ -146,8 +172,21 @@ bool ReviewCommentBar::eventFilter(QObject* watched, QEvent* event) {
     return true;
 }
 
+QList<int> ReviewCommentBar::checkedIds() const {
+    QList<int> ids;
+    for (int row = 0; row < list_->count(); ++row) {
+        const QListWidgetItem* item = list_->item(row);
+        if (item->checkState() == Qt::Checked) {
+            ids.append(item->data(Qt::UserRole).toInt());
+        }
+    }
+    return ids;
+}
+
 void ReviewCommentBar::refill() {
     const int current = currentId();
+    const QList<int> checked = checkedIds();
+    const QSet<int> selected(checked.cbegin(), checked.cend());
     list_->clear();
     QList<ReviewComment> comments = store_->comments();
     std::stable_sort(comments.begin(), comments.end(), [](const ReviewComment& a, const ReviewComment& b) {
@@ -161,12 +200,16 @@ void ReviewCommentBar::refill() {
         item->setToolTip(Qt::convertFromPlainText(comment.handled ? comment.text + QStringLiteral("\n\n→ ") + comment.note : comment.text));
         if (comment.handled) {
             item->setForeground(currentTheme().mutedForeground);
+            item->setFlags(item->flags() & ~Qt::ItemIsUserCheckable);
+        } else {
+            item->setCheckState(selected.contains(comment.id) ? Qt::Checked : Qt::Unchecked);
         }
         if (comment.id == current) {
             list_->setCurrentItem(item);
         }
     }
-    reopen_->setEnabled(false);
+    const ReviewComment* selectedComment = store_->find(currentId());
+    reopen_->setEnabled(selectedComment != nullptr && selectedComment->handled);
     listArea_->setVisible(list_->count() > 0);
 }
 

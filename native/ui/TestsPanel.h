@@ -6,6 +6,7 @@
 #include <QDateTime>
 #include <QHash>
 #include <QMap>
+#include <QPointer>
 #include <QWidget>
 
 #include <atomic>
@@ -49,6 +50,9 @@ struct TestSession {
     QDateTime began;
     /// 跑到最後並有結果 / It ran to its end and has results.
     bool complete = false;
+    /// 指定節點的結果不能取代原組態紀錄 / A targeted rerun must not replace the configuration's record.
+    bool subset = false;
+    bool currentProject = true;
 };
 
 /// 每個執行設定有獨立的程序、測試報告與檢視。
@@ -73,17 +77,19 @@ signals:
     void debugRequested(const je::RunCommand& command);
     /// 把失敗的測試交給代理 / Hand failed tests to an agent.
     void sendRequested(const QString& text);
+    void draftRequested(int session, const QList<je::TestCaseResult>& failures);
     void runningChanged(bool running);
     /// 工作階段結束：通過與失敗（含錯誤）的數量，以及摘要（系統通知用）/ The session ended: the passed and
     /// failed (errors included) counts and the summary (for system notifications).
     void ended(int passed, int failed, const QString& summary);
 
 private:
+    friend class TestsPanel;
     enum class Phase { Idle, Preparing, Executing, LoadingReport, Displaying };
 
     QWidget* createToolbar();
     void start(QStringList targets = {}, int session = 0);
-    void startAgain(const QStringList& targets);
+    void startAgain(const QStringList& targets, int session = 0);
     void launch(const TestInvocation& invocation);
     void rerunFailed();
     void runSelected();
@@ -92,6 +98,9 @@ private:
     void debugSelected();
     /// 只送選取的，或全部失敗的 / Only the selected ones, or every failure.
     void sendFailures(bool selectedOnly);
+    QList<TestCaseResult> chosenFailures(bool selectedOnly) const;
+    void addToDraft();
+    bool canDraft() const;
     void showMenu(const QPoint& position);
     void onFinished(int exitCode, bool crashed, const QString& launchError);
     void finish(const QString& text);
@@ -108,6 +117,7 @@ private:
     QToolButton* runSelectedButton_;
     QToolButton* debugButton_;
     QToolButton* sendButton_;
+    QToolButton* draftButton_;
     QToolButton* stopButton_;
     QLineEdit* filter_;
     QCheckBox* showPassed_;
@@ -124,6 +134,10 @@ private:
     Phase phase_ = Phase::Idle;
     quint64 task_ = 0;
     int session_ = 0;
+    bool subset_ = false;
+    bool currentProject_ = true;
+    int exitCode_ = -1;
+    QString lastConfigurationRun_;
     /// 使用者或 AI 用戶端按了停止；程序可能以一般的結束碼結束 / Stop was asked for; the process may still end with an ordinary exit code.
     bool stopped_ = false;
     QDateTime began_;
@@ -161,6 +175,10 @@ public:
     /// 0 是最近一次；分頁關掉或同一個分頁又跑過之後就查不到了。
     /// 0 is the latest. A run is gone once its tab was closed or used for another run.
     std::optional<TestSession> session(int id) const;
+    bool canHandoff(int session) const;
+    void setHandoff(int session, const QStringList& ids);
+    void resetHandoffProject();
+    QString handoffSummary() const;
     bool isRunning() const;
     QStringList runningTitles() const;
     void stopTitled(const QString& title);
@@ -171,6 +189,7 @@ signals:
     void locationActivated(const QString& path, int line, int column);
     void debugRequested(const je::RunCommand& command);
     void sendRequested(const QString& text);
+    void draftRequested(int session, const QList<je::TestCaseResult>& failures);
     void runningChanged(bool running);
     /// 某個分頁的測試結束了（系統通知用）/ A tab's test session ended (for system notifications).
     void sessionEnded(const QString& title, int passed, int failed, const QString& summary);
@@ -178,6 +197,23 @@ signals:
     void sessionSettled(int session);
 
 private:
+    struct Handoff {
+        QPointer<TestConsole> console;
+        RunCommand command;
+        QStringList ids;
+        QString baseline;
+        int rerun = 0;
+        QString result;
+    };
+    TestConsole* handoffSource(int session) const;
+    void rerunHandoff();
+    void refreshHandoff();
+    QString targetResult() const;
+    Handoff handoff_;
+    int projectBoundary_ = 0;
+    QWidget* handoffBar_;
+    QToolButton* rerunHandoffButton_;
+    QLabel* handoffStatus_;
     TestConsole* addConsole(const QString& title);
     QTabWidget* tabs_;
     BeforeRemoteRun beforeRemote_;

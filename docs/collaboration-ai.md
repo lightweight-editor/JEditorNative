@@ -286,8 +286,24 @@ press `Enter`. With several agents, you choose which one gets it.
 | The notification of a refused commit | The commit message, the files in it and what Git or the hook printed |
 | The [list of conflicts](git.md#resolve-conflicts) | The files left to resolve, and which branch or commit each side is |
 
-The text is copied instead when no agent can take it, or when the agent is waiting for your approval, so that it never passes for the
-answer. Look through the variables before you press `Enter`: they may hold data that the agent's provider should not see.
+The editor checks the terminal and the agent's turn again before pasting. If the agent is waiting for approval, has changed turns
+or can no longer be reached, you can copy the text yourself. Check any debug variables for private data before sending them.
+
+#### Prepare a handoff
+
+1. In **Tests**, select the failures you want from one local pytest run and choose **Add to Handoff Draft**. Choose **Keep Draft**.
+2. In **Review**, check the open comments you want and choose **Add to Handoff Draft**. You can also start with **Agents › Handoff Draft…**.
+3. Write the goal, select any item to edit its description and uncheck anything to leave out. Check the preview and recipient.
+   **Checkpoint and Paste** captures saved files first. If the snapshot fails, retry or choose **Paste Only**.
+4. Press `Enter` in the terminal when ready. In **Review**, choose **Before handoff** with the matching time.
+   In **Tests**, choose **Rerun Handoff Tests** to check just the cases you included.
+
+After a paste, open an empty draft and choose **Ask Another Agent…**. The original terminal is excluded. You can edit the goal,
+open comments, paths changed since the checkpoint and test summary. Without a checkpoint, no paths are added.
+The draft never imports the first agent's conversation. Review the preview before sharing it.
+
+Closing the draft keeps it in this window. A successful paste clears the text and replaces the previous handoff summary.
+Switching or closing the project drops both. Saved checkpoints follow the usual [retention rules](review.md#checkpoints).
 
 ### Connect over HTTP
 

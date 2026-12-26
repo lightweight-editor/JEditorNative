@@ -339,11 +339,23 @@ Review readReview(const CheckpointStore& store, const ReviewRequest& request) {
     Review review;
     review.request = request;
     review.points = checkpoints(store);
+    const bool handoff = request.base == ReviewBase::Point && request.handoffTime.isValid();
+    if (handoff && std::none_of(review.points.cbegin(), review.points.cend(), [&request](const Checkpoint& point) {
+            return point.kind == Checkpoint::Kind::Handoff && point.tree == request.tree && point.time == request.handoffTime;
+        })) {
+        review.error = tr("This handoff checkpoint is no longer available. Choose another comparison.");
+        return review;
+    }
     review.seen = readSeen(store);
     // 先同時問好上次提交，不等快照 / Ask for the last commit meanwhile instead of after the snapshot.
     QFuture<QString> head = QtConcurrent::run([&store] { return store.isPrivate ? QString() : headTree(store); });
-    review.to = snapshotTree(store, &review.error);
+    bool incomplete = false;
+    review.to = snapshotTree(store, &review.error, handoff ? &incomplete : nullptr);
     const QString lastCommit = head.result();
+    if (incomplete && review.error.isEmpty()) {
+        review.error = tr("Some new files were skipped. The handoff comparison is incomplete.");
+        return review;
+    }
     if (review.to.isEmpty()) {
         return review;
     }

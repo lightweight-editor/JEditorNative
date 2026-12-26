@@ -12,9 +12,12 @@
 #include "GitFixture.h"
 
 #include <QBuffer>
+#include <QComboBox>
 #include <QImage>
 #include <QLabel>
+#include <QListWidget>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QTextBlock>
 #include <QToolButton>
@@ -219,6 +222,67 @@ private slots:
         QVERIFY(visible(70));
         QCOMPARE(fixture.diff()->selectedLines()->text, QString("new"));
         fixture.press(Qt::Key_W);
+    }
+
+    void draftIncludesOnlyCheckedOpenComments() {
+        TestRepo repo;
+        repo.init();
+        Fixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), kTimeoutMs);
+        for (int line = 1; line <= 4; ++line) {
+            je::ReviewComment comment;
+            comment.path = "example.txt";
+            comment.line = line;
+            comment.text = QStringLiteral("建議 %1").arg(line);
+            fixture.comments.add(comment);
+        }
+        auto* list = fixture.panel.findChild<QListWidget*>("reviewComments");
+        auto* add = fixture.panel.findChild<QPushButton*>("draftReviewComments");
+        QVERIFY(list && add);
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 4, kTimeoutMs);
+        QSignalSpy drafted(&fixture.panel, &je::ReviewPanel::draftRequested);
+        add->click();
+        QVERIFY(drafted.isEmpty());
+        list->setFocus();
+        list->setCurrentRow(0);
+        fixture.press(Qt::Key_Space);
+        QCOMPARE(list->item(0)->checkState(), Qt::Checked);
+        list->item(2)->setCheckState(Qt::Checked);
+        list->item(3)->setCheckState(Qt::Checked);
+        fixture.comments.setHandled(4, true);
+        add->click();
+        QCOMPARE(drafted.count(), 1);
+        QCOMPARE(drafted.first().first().value<QList<int>>(), (QList<int>{1, 3}));
+        QVERIFY(fixture.sent.isEmpty());
+        fixture.press(Qt::Key_T);
+        QCOMPARE(fixture.sent.size(), 1);
+        QVERIFY(fixture.sent.first().contains("建議 2"));
+        QVERIFY(!fixture.sent.first().contains("建議 4"));
+    }
+
+    void repeatedHandoffsCanBeSelectedSeparately() {
+        TestRepo repo;
+        repo.init();
+        Fixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), kTimeoutMs);
+        auto* bases = fixture.panel.findChild<QComboBox*>();
+        QVERIFY(bases);
+        QList<je::Checkpoint> points;
+        connect(&fixture.queue, &je::CheckpointQueue::recorded, &fixture.panel, [&points](const je::Checkpoint& point) { points.append(point); });
+        fixture.queue.takeHandoff(this, {});
+        fixture.queue.takeHandoff(this, {});
+        QTRY_COMPARE_WITH_TIMEOUT(points.size(), 2, kTimeoutMs);
+        const int first = bases->findText("Before handoff", Qt::MatchStartsWith);
+        QVERIFY(first >= 0);
+        QVERIFY(bases->itemText(first) != bases->itemText(first + 1));
+        QCOMPARE(bases->itemData(first, Qt::ToolTipRole).toString(), repo.dir.path());
+        bases->activated(first + 1);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.panel.review().request.handoffTime, points.first().time, kTimeoutMs);
+        QCOMPARE(bases->currentIndex(), first + 1);
+        QVERIFY(fixture.panel.review().files.isEmpty());
+        bases->activated(first);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.panel.review().request.handoffTime, points.last().time, kTimeoutMs);
+        QCOMPARE(bases->currentIndex(), first);
     }
 
     void severalLinesAreChosenWithTheKeyboard() {

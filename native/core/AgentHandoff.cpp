@@ -3,13 +3,101 @@
 #include "core/AnsiText.h"
 #include "core/AssistantBackends.h"
 #include "core/MergeConflicts.h"
+#include "core/PytestResults.h"
+#include "core/ReviewComments.h"
+#include "core/TerminalKeys.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 
 #include <algorithm>
 
 namespace je {
+
+QString HandoffItem::text() const {
+    QString result = external ? othersWroteThis() + u'\n' : QString();
+    result += title;
+    if (!body.isEmpty()) {
+        result += u'\n' + body;
+    }
+    return result;
+}
+
+void HandoffDraft::addComment(const ReviewComment& comment) {
+    if (comment.handled || std::any_of(items.cbegin(), items.cend(), [&](const auto& item) { return item.commentId == comment.id; })) {
+        return;
+    }
+    HandoffItem item{HandoffItem::Kind::Comment, QStringLiteral("#%1 %2").arg(comment.id).arg(commentPlace(comment)), comment.text};
+    item.commentId = comment.id;
+    item.external = !comment.source.isEmpty();
+    items.append(item);
+}
+
+bool HandoffDraft::addFailure(int run, const TestCaseResult& test) {
+    if (run <= 0 || (session && session != run) || test.nodeId.isEmpty() ||
+        (test.outcome != TestCaseResult::Outcome::Failed && test.outcome != TestCaseResult::Outcome::Error)) {
+        return false;
+    }
+    session = run;
+    if (!std::any_of(items.cbegin(), items.cend(), [&](const auto& item) { return item.nodeId == test.nodeId; })) {
+        const auto type = test.outcome == TestCaseResult::Outcome::Error ? QStringLiteral("ERROR ") : QStringLiteral("FAILED ");
+        items.append({HandoffItem::Kind::Failure, type + test.nodeId, test.message, 0, test.nodeId});
+    }
+    return true;
+}
+
+QString HandoffDraft::preview() const {
+    QStringList parts;
+    if (!goal.trimmed().isEmpty()) {
+        parts.append(goal);
+    }
+    for (const auto& item : items) {
+        if (item.included) {
+            parts.append(item.text());
+        }
+    }
+    return terminalPasteText(parts.join(QStringLiteral("\n\n")), true);
+}
+
+QString HandoffDraft::exceedsLimit(qsizetype bytes) const {
+    const QString first = goal.trimmed().isEmpty() ? QString() : goal;
+    bytes -= terminalPasteBytes(first, true).size();
+    if (bytes < 0) {
+        return QCoreApplication::translate("AgentHandoff", "Goal");
+    }
+    bool separator = !first.isEmpty();
+    for (const auto& item : items) {
+        if (item.included) {
+            bytes -= terminalPasteText(item.text(), true).toUtf8().size() + (separator ? 2 : 0);
+            if (bytes < 0) {
+                return item.title;
+            }
+            separator = true;
+        }
+    }
+    return {};
+}
+
+QStringList HandoffDraft::testIds() const {
+    QStringList ids;
+    for (const auto& item : items) {
+        if (item.included && item.kind == HandoffItem::Kind::Failure) {
+            ids.append(item.nodeId);
+        }
+    }
+    return ids;
+}
+
+QList<int> HandoffDraft::commentIds() const {
+    QList<int> ids;
+    for (const auto& item : items) {
+        if (item.included && item.kind == HandoffItem::Kind::Comment) {
+            ids.append(item.commentId);
+        }
+    }
+    return ids;
+}
 
 namespace {
 

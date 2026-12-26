@@ -81,6 +81,7 @@ public:
     void nextHint();
 
 signals:
+    void draftRequested(const QList<int>& ids);
     void message(const QString& text);
     /// 沒看過的修改數變了 / The number of unseen changes moved.
     void unseenChanged(int count);

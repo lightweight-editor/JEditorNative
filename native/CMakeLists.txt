@@ -342,6 +342,7 @@ add_library(jeditor_ui STATIC
     ui/AgentConversationsView.cpp
     ui/AgentLaunchForm.cpp
     ui/AgentPanel.cpp
+    ui/AgentHandoffDialog.cpp
     ui/AgentLimitsView.cpp
     ui/AgentUsageView.cpp
     ui/AgentWatch.cpp

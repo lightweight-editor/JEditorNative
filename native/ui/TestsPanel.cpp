@@ -102,6 +102,12 @@ bool isProblem(TestCaseResult::Outcome outcome) {
     return outcome == TestCaseResult::Outcome::Failed || outcome == TestCaseResult::Outcome::Error;
 }
 
+bool sameLocalCommand(const RunCommand& a, const RunCommand& b) {
+    return !a.remote && !b.remote && a.program == b.program && a.arguments == b.arguments
+           && a.workingDirectory == b.workingDirectory && a.environment == b.environment
+           && a.nativeArguments == b.nativeArguments && a.input == b.input;
+}
+
 }  // namespace
 
 TestConsole::TestConsole(QWidget* parent, BeforeRemoteRun beforeRemote)
@@ -111,6 +117,8 @@ TestConsole::TestConsole(QWidget* parent, BeforeRemoteRun beforeRemote)
       runSelectedButton_(toolButton(this, IconId::Run, tr("Run Selected"), tr("Run the selected tests"), IconTone::Success)),
       debugButton_(toolButton(this, IconId::Debug, tr("Debug Test"), tr("Debug the selected test and stop where it fails"), IconTone::Success)),
       sendButton_(toolButton(this, IconId::Terminal, tr("Send to Agent"), tr("Put the failed tests in an agent's terminal"))),
+      draftButton_(toolButton(this, IconId::Plus, tr("Add to Handoff Draft"),
+                              tr("Add selected failures, or all failures if none are selected"))),
       stopButton_(toolButton(this, IconId::Stop, tr("Stop"), tr("Stop the test run"), IconTone::Error)),
       filter_(new QLineEdit(this)),
       showPassed_(new QCheckBox(tr("Show passed"), this)),
@@ -128,6 +136,7 @@ TestConsole::TestConsole(QWidget* parent, BeforeRemoteRun beforeRemote)
     rerunFailedButton_->setObjectName(QStringLiteral("rerunFailed"));
     debugButton_->setObjectName(QStringLiteral("debugTest"));
     sendButton_->setObjectName(QStringLiteral("sendFailures"));
+    draftButton_->setObjectName(QStringLiteral("draftFailures"));
     tree_->setUniformRowHeights(true);
     tree_->setHeaderLabels({tr("Test"), tr("Time")});
     tree_->header()->resizeSection(kNameColumn, scaled(kNameColumnWidth));
@@ -167,7 +176,7 @@ QWidget* TestConsole::createToolbar() {
     auto* layout = new QHBoxLayout(bar);
     layout->setContentsMargins(toolBarMargins());
     layout->setSpacing(toolBarSpacing());
-    for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_, debugButton_, sendButton_, stopButton_}) {
+    for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_, debugButton_, sendButton_, draftButton_, stopButton_}) {
         layout->addWidget(button);
         button->setEnabled(false);
     }
@@ -192,6 +201,7 @@ QWidget* TestConsole::createToolbar() {
     connect(runSelectedButton_, &QToolButton::clicked, this, &TestConsole::runSelected);
     connect(debugButton_, &QToolButton::clicked, this, &TestConsole::debugSelected);
     connect(sendButton_, &QToolButton::clicked, this, [this] { sendFailures(false); });
+    connect(draftButton_, &QToolButton::clicked, this, &TestConsole::addToDraft);
     connect(stopButton_, &QToolButton::clicked, this, &TestConsole::stop);
     connect(filter_, &QLineEdit::textChanged, filterTimer_, qOverload<>(&QTimer::start));
     connect(filterTimer_, &QTimer::timeout, this, &TestConsole::applyFilter);
@@ -204,14 +214,19 @@ bool TestConsole::isRunning() const {
 }
 
 void TestConsole::run(const RunCommand& command, int session) {
-    if (!isRunning()) {
+    if (!isRunning() && !command.program.isEmpty()) {
+        if (!currentProject_ || !sameLocalCommand(command_, command)) {
+            lastConfigurationRun_.clear();
+        }
+        currentProject_ = true;
         command_ = command;
         start({}, session);
     }
 }
 
 TestSession TestConsole::session() const {
-    TestSession session{session_, windowTitle(), isRunning() ? TestSession::State::Running : TestSession::State::Finished, summary_->text(), results_, {}, began_, !stopped_ && !isRunning() && !results_.isEmpty()};
+    TestSession session{session_, windowTitle(), isRunning() ? TestSession::State::Running : TestSession::State::Finished,
+                        summary_->text(), results_, {}, began_, !stopped_ && !isRunning() && !results_.isEmpty(), subset_, currentProject_};
     if (results_.isEmpty()) {
         QStringList lines;
         for (QTextBlock block = output_->document()->lastBlock(); block.isValid() && lines.size() < kOutputTailLines; block = block.previous()) {
@@ -227,6 +242,8 @@ void TestConsole::start(QStringList targets, int session) {
         return;
     }
     session_ = session > 0 ? session : nextSession();
+    subset_ = !targets.isEmpty();
+    exitCode_ = -1;
     stopped_ = false;
     began_ = QDateTime::currentDateTimeUtc();
     if (cancelFilter_) {
@@ -275,7 +292,7 @@ void TestConsole::start(QStringList targets, int session) {
     details_->clear();
     stack_->setCurrentWidget(output_);
     summary_->setText(tr("Running…"));
-    for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_, sendButton_}) {
+    for (QToolButton* button : {runAllButton_, rerunFailedButton_, runSelectedButton_, sendButton_, draftButton_}) {
         button->setEnabled(false);
     }
     stopButton_->setEnabled(true);
@@ -299,6 +316,7 @@ void TestConsole::stop() {
         stopped_ = true;
         process_->stop();
     } else if (isRunning()) {
+        stopped_ = true;
         if (cancel_) {
             cancel_->store(true);
             cancel_.reset();
@@ -311,9 +329,9 @@ void TestConsole::stop() {
     }
 }
 
-void TestConsole::startAgain(const QStringList& targets) {
+void TestConsole::startAgain(const QStringList& targets, int session) {
     if (!command_.remote || !beforeRemote_ || isRunning()) {
-        start(targets);
+        start(targets, session);
         return;
     }
     beforeRemote_(*command_.remote, [self = QPointer<TestConsole>(this), targets](bool ready) {
@@ -358,19 +376,43 @@ void TestConsole::debugSelected() {
     emit debugRequested(command);
 }
 
-void TestConsole::sendFailures(bool selectedOnly) {
-    const QStringList ids = selectedOnly ? selectedNodeIds() : QStringList();
+QList<TestCaseResult> TestConsole::chosenFailures(bool selectedOnly) const {
+    const auto nodes = selectedOnly ? selectedNodeIds() : QStringList();
+    const QSet<QString> ids(nodes.cbegin(), nodes.cend());
     QList<TestCaseResult> chosen;
     for (const TestCaseResult& result : results_) {
+        if (!isProblem(result.outcome)) {
+            continue;
+        }
         // 選了檔案或類別時含底下的全部 / A selected file or class stands for everything under it.
-        const bool selected = std::any_of(ids.cbegin(), ids.cend(), [&result](const QString& id) {
-            return result.nodeId == id || result.nodeId.startsWith(id + QStringLiteral("::")) || result.nodeId.startsWith(id + u'[');
-        });
-        if (!selectedOnly || selected) {
+        if (!selectedOnly || ids.contains(result.nodeId) || ids.contains(result.file)
+            || (!result.className.isEmpty() && ids.contains(result.file + QStringLiteral("::")
+                                                          + QString(result.className).replace(u'.', QStringLiteral("::"))))) {
             chosen.append(result);
         }
     }
-    if (const QString text = failuresText(chosen, kMaxSentFailures); !text.isEmpty()) {
+    return chosen;
+}
+
+bool TestConsole::canDraft() const {
+    const auto module = command_.arguments.indexOf(QStringLiteral("-m"));
+    return currentProject_ && !isRunning() && !stopped_ && !command_.remote && command_.nativeArguments.isEmpty()
+           && !failed_.isEmpty() && module >= 0 && command_.arguments.value(module + 1) == QStringLiteral("pytest");
+}
+
+void TestConsole::addToDraft() {
+    if (!canDraft()) {
+        return;
+    }
+    auto chosen = chosenFailures(!tree_->selectedItems().isEmpty());
+    chosen.removeIf([](const TestCaseResult& test) { return test.file.isEmpty() || test.name.isEmpty(); });
+    if (!chosen.isEmpty()) {
+        emit draftRequested(session_, chosen);
+    }
+}
+
+void TestConsole::sendFailures(bool selectedOnly) {
+    if (const QString text = failuresText(chosenFailures(selectedOnly), kMaxSentFailures); !text.isEmpty()) {
         emit sendRequested(QStringLiteral("These tests fail:\n\n") + text + u'\n');
     }
 }
@@ -384,6 +426,7 @@ void TestConsole::showMenu(const QPoint& position) {
     menu->addAction(icon(IconId::Run, IconTone::Success), tr("Run Selected"), this, &TestConsole::runSelected)->setEnabled(!isRunning());
     menu->addAction(icon(IconId::Debug, IconTone::Success), tr("Debug This Test"), this, &TestConsole::debugSelected)->setEnabled(selectedTest() != nullptr);
     menu->addAction(icon(IconId::Terminal), tr("Send to Agent"), this, [this] { sendFailures(true); })->setEnabled(!failed_.isEmpty());
+    menu->addAction(icon(IconId::Plus), tr("Add to Handoff Draft"), this, &TestConsole::addToDraft)->setEnabled(canDraft());
     menu->addAction(tr("Go to Source"), this, [this] { activate(tree_->selectedItems().value(0)); });
     menu->popup(tree_->viewport()->mapToGlobal(position));
 }
@@ -412,6 +455,7 @@ void TestConsole::onFinished(int exitCode, bool crashed, const QString& launchEr
         finish(tr("Stopped"));
         return;
     }
+    exitCode_ = exitCode;
     phase_ = Phase::LoadingReport;
     summary_->setText(tr("Reading results…"));
     cancel_ = std::make_shared<std::atomic_bool>(false);
@@ -455,9 +499,14 @@ void TestConsole::finish(const QString& text) {
     task_ = 0;
     directory_.reset();
     summary_->setText(text);
+    if (!subset_) {
+        lastConfigurationRun_ = tr("%1 at %2 · %3").arg(windowTitle(), began_.toLocalTime().toString(Qt::ISODate),
+                                                         stopped_ ? tr("Stopped") : text);
+    }
     runAllButton_->setEnabled(true);
     rerunFailedButton_->setEnabled(!failed_.isEmpty());
     sendButton_->setEnabled(!failed_.isEmpty());
+    draftButton_->setEnabled(canDraft());
     runSelectedButton_->setEnabled(!results_.isEmpty());
     stopButton_->setEnabled(false);
     emit ended(totals_.passed, totals_.failed + totals_.errors, text);
@@ -595,9 +644,26 @@ void TestConsole::activate(QTreeWidgetItem* item) {
     emit locationActivated(absolutePath(result.file), std::max(0, result.line), 0);
 }
 
-TestsPanel::TestsPanel(QWidget* parent) : QWidget(parent), tabs_(new QTabWidget(this)) {
+TestsPanel::TestsPanel(QWidget* parent)
+    : QWidget(parent),
+      handoffBar_(new QWidget(this)),
+      rerunHandoffButton_(toolButton(handoffBar_, IconId::Rerun, tr("Rerun Handoff Tests"), tr("Rerun Handoff Tests"))),
+      handoffStatus_(new QLabel(handoffBar_)),
+      tabs_(new QTabWidget(this)) {
+    auto* row = new QHBoxLayout(handoffBar_);
+    row->setContentsMargins(toolBarMargins());
+    rerunHandoffButton_->setObjectName(QStringLiteral("rerunHandoff"));
+    rerunHandoffButton_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    connect(rerunHandoffButton_, &QToolButton::clicked, this, &TestsPanel::rerunHandoff);
+    handoffStatus_->setObjectName(QStringLiteral("handoffStatus"));
+    handoffStatus_->setTextFormat(Qt::PlainText);
+    handoffStatus_->setWordWrap(true);
+    row->addWidget(rerunHandoffButton_);
+    row->addWidget(handoffStatus_, 1);
+    handoffBar_->hide();
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(handoffBar_);
     layout->addWidget(tabs_);
     tabs_->setDocumentMode(true);
     tabs_->setTabBarAutoHide(true);
@@ -608,6 +674,10 @@ TestsPanel::TestsPanel(QWidget* parent) : QWidget(parent), tabs_(new QTabWidget(
         QWidget* console = tabs_->widget(index);
         tabs_->removeTab(index);
         delete console;
+        if (!handoff_.console) {
+            handoff_.command = {};
+            refreshHandoff();
+        }
         if (tabs_->count() == 0) {
             addConsole({});
         }
@@ -627,12 +697,135 @@ TestConsole* TestsPanel::addConsole(const QString& title) {
     connect(console, &TestConsole::locationActivated, this, &TestsPanel::locationActivated);
     connect(console, &TestConsole::debugRequested, this, &TestsPanel::debugRequested);
     connect(console, &TestConsole::sendRequested, this, &TestsPanel::sendRequested);
-    connect(console, &TestConsole::runningChanged, this, [this] { emit runningChanged(isRunning()); });
+    connect(console, &TestConsole::draftRequested, this, &TestsPanel::draftRequested);
+    connect(console, &TestConsole::runningChanged, this, [this, console] {
+        if (handoff_.console == console) {
+            refreshHandoff();
+        }
+        emit runningChanged(isRunning());
+    });
     connect(console, &TestConsole::ended, this, [this, console](int passed, int failed, const QString& summary) {
+        if (handoff_.console == console) {
+            if (handoff_.rerun == console->session_) {
+                handoff_.result = tr("%1 · %2").arg(console->began_.toLocalTime().toString(Qt::ISODate), targetResult());
+            } else if (!console->subset_ && sameLocalCommand(handoff_.command, console->command_)) {
+                handoff_.baseline = console->lastConfigurationRun_;
+            }
+        }
         emit sessionEnded(console->windowTitle(), passed, failed, summary);
         emit sessionSettled(console->session().id);
     });
     return console;
+}
+
+TestConsole* TestsPanel::handoffSource(int session) const {
+    for (int i = 0; i < tabs_->count(); ++i) {
+        auto* console = static_cast<TestConsole*>(tabs_->widget(i));
+        if (console->session_ == session && console->canDraft()) {
+            return console;
+        }
+    }
+    return nullptr;
+}
+
+bool TestsPanel::canHandoff(int session) const {
+    return handoffSource(session) != nullptr;
+}
+
+void TestsPanel::resetHandoffProject() {
+    setHandoff(0, {});
+    projectBoundary_ = nextSession();
+    for (int i = 0; i < tabs_->count(); ++i) {
+        auto* console = static_cast<TestConsole*>(tabs_->widget(i));
+        console->currentProject_ = false;
+        console->draftButton_->setEnabled(false);
+    }
+    for (auto& run : announced_) {
+        run.currentProject = false;
+    }
+}
+
+void TestsPanel::setHandoff(int session, const QStringList& ids) {
+    handoff_ = {};
+    if (session > 0 && !ids.isEmpty()) {
+        handoff_.ids = ids;
+        handoff_.ids.removeDuplicates();
+        if (auto* console = handoffSource(session)) {
+            const QSet<QString> known(console->failed_.cbegin(), console->failed_.cend());
+            if (std::all_of(ids.cbegin(), ids.cend(), [&known](const QString& id) { return known.contains(id); })) {
+                handoff_.console = console;
+                handoff_.command = console->command_;
+                handoff_.baseline = console->lastConfigurationRun_;
+            }
+        }
+    }
+    refreshHandoff();
+}
+
+void TestsPanel::rerunHandoff() {
+    auto* console = handoff_.console.data();
+    if (!console || console->isRunning() || handoff_.ids.isEmpty()) {
+        return;
+    }
+    tabs_->setCurrentWidget(console);
+    console->command_ = handoff_.command;
+    console->lastConfigurationRun_ = handoff_.baseline;
+    handoff_.rerun = nextSession();
+    handoff_.result.clear();
+    console->startAgain(handoff_.ids, handoff_.rerun);
+}
+
+QString TestsPanel::targetResult() const {
+    const auto& console = *handoff_.console;
+    if (console.stopped_) {
+        return tr("Handoff tests cancelled");
+    }
+    const int code = console.exitCode_;
+    if (code < 0) {
+        return tr("Handoff test process failed");
+    }
+    if (code == 4) {
+        return tr("Target not found or invalid pytest arguments");
+    }
+    if (code == 5) {
+        return tr("No tests collected");
+    }
+    if (console.results_.isEmpty()) {
+        return tr("Missing or incomplete test report");
+    }
+    const auto match = matchTestTargets(handoff_.ids, console.results_);
+    if (match.missing || match.extra) {
+        return tr("Handoff tests: %1 not found, %2 unexpected results").arg(match.missing).arg(match.extra);
+    }
+    if (match.failed || match.skipped) {
+        return tr("Handoff tests: %1 passed, %2 failed, %3 skipped").arg(match.passed).arg(match.failed).arg(match.skipped);
+    }
+    if (code != 0) {
+        return tr("Handoff tests exited with code %1").arg(code);
+    }
+    return tr("Handoff tests: %1/%2 passed").arg(match.passed).arg(handoff_.ids.size());
+}
+
+QString TestsPanel::handoffSummary() const {
+    if (!handoff_.console || handoff_.result.isEmpty()) {
+        return {};
+    }
+    return handoff_.console->session_ == handoff_.rerun ? handoff_.result : tr("Previous result · %1").arg(handoff_.result);
+}
+
+void TestsPanel::refreshHandoff() {
+    handoffBar_->setVisible(!handoff_.ids.isEmpty());
+    rerunHandoffButton_->setEnabled(handoff_.console && !handoff_.console->isRunning());
+    if (!handoff_.console) {
+        handoffStatus_->setText(tr("Original test session closed or unavailable"));
+        return;
+    }
+    QString status = handoffSummary();
+    if (status.isEmpty()) {
+        status = handoff_.console->session_ == handoff_.rerun ? tr("Running handoff tests…")
+                                                            : tr("%1 handoff tests awaiting verification").arg(handoff_.ids.size());
+    }
+    handoffStatus_->setText(tr("%1\nOriginal configuration: %2").arg(status, handoff_.baseline));
 }
 
 void TestsPanel::setBeforeRemoteRun(BeforeRemoteRun beforeRemote) {
@@ -673,6 +866,10 @@ std::optional<TestSession> TestsPanel::session(int id) const {
 }
 
 void TestsPanel::run(const QString& title, const RunCommand& command, int session) {
+    if (session > 0 && session < projectBoundary_) {
+        abandon(session, tr("Original test session closed or unavailable"));
+        return;
+    }
     const QString name = title.isEmpty() ? command.program : title;
     TestConsole* console = nullptr;
     for (int i = 0; i < tabs_->count(); ++i) {

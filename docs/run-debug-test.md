@@ -97,6 +97,9 @@ page, with the same keys. **Run › JavaScript › Node.js Interpreter…** choo
 - To take over a failed test, select it and press **Debug Test**, or right-click it. The program stops at the line that failed,
   with its variables, without a breakpoint. This works on a remote host and in a container too.
 - **Send to Agent** hands the failures, or the stopped debugger, to a [coding agent](collaboration-ai.md#hand-work-to-an-agent).
+- **Add to Handoff Draft** takes the selected failures from one local pytest run, or all failures when nothing is selected.
+  After pasting, **Rerun Handoff Tests** uses their full node IDs and original configuration. Keep the original tab open.
+  A missed, skipped or cancelled case prevents an all-pass result. The worktree overview keeps the original configuration's result.
 - `Alt+Shift+R` runs the last tests again.
 
 For pytest fixtures, `Ctrl+B` on a parameter opens the fixture, `Ctrl+Q` shows its scope and documentation, and completion

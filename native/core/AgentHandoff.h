@@ -6,8 +6,39 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 namespace je {
+
+struct ReviewComment;
+struct TestCaseResult;
+
+struct HandoffItem {
+    enum class Kind { Comment, Failure, Path, Verification };
+    Kind kind;
+    QString title;
+    QString body;
+    int commentId = 0;
+    QString nodeId = {};
+    bool external = false;
+    bool included = true;
+
+    QString text() const;
+};
+
+struct HandoffDraft {
+    QString goal;
+    int session = 0;
+    QList<HandoffItem> items;
+
+    void addComment(const ReviewComment& comment);
+    bool addFailure(int run, const TestCaseResult& test);
+    void clear() { *this = {}; }
+    QString preview() const;
+    QString exceedsLimit(qsizetype bytes) const;
+    QStringList testIds() const;
+    QList<int> commentIds() const;
+};
 
 /// 交給代理的問題清單，一行一個：「src/a.py:12:4 error: 訊息 [來源 規則]」；檔案與行依序排列，超過 limit 的只寫數量
 /// The problems for an agent, one per line: "src/a.py:12:4 error: message [source rule]", sorted by file and line. Beyond limit only

@@ -110,7 +110,7 @@ private:
     void updateScrollBar(bool stickToBottom);
     bool atBottom() const;
     void scrollToBottom();
-    void sendInput(const QByteArray& bytes);
+    bool sendInput(const QByteArray& bytes);
     void warnAboutInput();
     bool handleClipboardKey(const QKeyEvent* event);
     bool keepsIdeShortcut(const QKeyEvent* event) const;

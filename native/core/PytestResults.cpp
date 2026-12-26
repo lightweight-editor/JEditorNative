@@ -238,6 +238,24 @@ TestReport readTestReport(const QString& path, const std::atomic_bool& cancel, c
     return report;
 }
 
+TestTargetMatch matchTestTargets(const QStringList& targets, const QList<TestCaseResult>& results) {
+    QSet<QString> pending(targets.cbegin(), targets.cend());
+    TestTargetMatch match;
+    for (const auto& result : results) {
+        if (!pending.remove(result.nodeId)) {
+            ++match.extra;
+        } else if (result.outcome == TestCaseResult::Outcome::Passed) {
+            ++match.passed;
+        } else if (result.outcome == TestCaseResult::Outcome::Skipped) {
+            ++match.skipped;
+        } else {
+            ++match.failed;
+        }
+    }
+    match.missing = static_cast<int>(pending.size());
+    return match;
+}
+
 TestRunSummary summarize(const QList<TestCaseResult>& results) {
     TestRunSummary summary;
     for (const TestCaseResult& result : results) {

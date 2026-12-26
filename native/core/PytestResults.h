@@ -74,6 +74,18 @@ QStringList singleTestArguments(const QStringList& arguments, const QString& tar
 
 TestRunSummary summarize(const QList<TestCaseResult>& results);
 
+/// 逐一核對完整節點。重複的結果和意外多跑的案例都算多餘。
+/// Match full node IDs once. Duplicates and unexpected cases both count as extra.
+struct TestTargetMatch {
+    int passed = 0;
+    int failed = 0;
+    int skipped = 0;
+    int missing = 0;
+    int extra = 0;
+};
+
+TestTargetMatch matchTestTargets(const QStringList& targets, const QList<TestCaseResult>& results);
+
 /// 失敗訊息裡最後一個 "path:line:" 位置（行從 0 起算），用來跳到出錯的那一行。
 /// The last "path:line:" location in a failure's text (0-based line), used to jump to the failing line.
 std::optional<std::pair<QString, int>> failureLocation(const QString& details);

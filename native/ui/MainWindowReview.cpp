@@ -1,6 +1,7 @@
 // MainWindow 的審查視窗：開在編輯器區，大小才夠看並排差異。
 // The review window of MainWindow. It opens in the editor area, where a side-by-side diff has enough room.
 #include "ui/MainWindow.h"
+#include "ui/AgentHandoffDialog.h"
 
 #include "core/Checkpoints.h"
 #include "core/FileIndex.h"
@@ -103,6 +104,7 @@ ReviewPanel* MainWindow::reviewPanel() {
     hooks.problems = [this](const QString& path, const QString& text, const ReviewPanel::ProblemsReady& ready) { findReviewProblems(path, text, ready); };
     hooks.coverage = [this](const QString& path, bool* outdated) { return reviewCoverage(path, outdated); };
     review_ = new ReviewPanel(checkpoints_, comments_, std::move(hooks), bottomTabs_);
+    connect(review_, &ReviewPanel::draftRequested, this, [this](const QList<int>& ids) { handoffDialog()->addComments(ids); });
     connect(coveragePanel_, &CoveragePanel::selectionChanged, review_, &ReviewPanel::coverageChanged);
     toolWindows_->addPanel(QStringLiteral("review"), review_, tr("Review"));
     connect(review_, &ReviewPanel::message, this, [this](const QString& text) { statusBar()->showMessage(text, kMessageMs); });
@@ -180,7 +182,7 @@ void MainWindow::reviewProject(const QString& folder) {
 
 void MainWindow::recordTests(int session) {
     const std::optional<TestSession> run = tests_->session(session);
-    if (!run || !run->complete) {
+    if (!run || !run->complete || run->subset || !run->currentProject) {
         return;
     }
     TestRecord record{run->title, 0, 0, run->began};

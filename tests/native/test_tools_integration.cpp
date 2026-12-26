@@ -306,6 +306,103 @@ private slots:
         QVERIFY(rerun->isEnabled());
     }
 
+    void previousProjectCannotDraftEvenAfterRerunningItsTab() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QProcess probe;
+        probe.start(python, {"-c", "import pytest"});
+        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode() != 0) {
+            QSKIP("pytest is not installed for the test interpreter");
+        }
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        writeFile(root.filePath("test_old.py"), "def test_one(): assert False\n");
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target = "test_old.py";
+        const auto command = je::buildRunCommand(config, root.path(), python, QProcessEnvironment::systemEnvironment());
+        je::TestsPanel panel;
+        panel.run("suite", command);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        const auto source = panel.session(0);
+        QVERIFY(source && panel.canHandoff(source->id));
+        panel.setHandoff(source->id, {source->cases.first().nodeId});
+        const int pending = panel.announce("pending");
+        panel.resetHandoffProject();
+        QVERIFY(!panel.canHandoff(source->id));
+        QVERIFY(!panel.findChild<QToolButton*>("rerunHandoff")->isEnabled());
+        panel.run("pending", command, pending);
+        QVERIFY(!panel.isRunning());
+        panel.rerun();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        const auto previous = panel.session(0);
+        QVERIFY(previous && previous->id > pending && !previous->currentProject);
+        QVERIFY(!panel.canHandoff(previous->id));
+        QVERIFY(!panel.findChild<QToolButton*>("draftFailures")->isEnabled());
+        panel.run("suite", command);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        const auto fresh = panel.session(0);
+        QVERIFY(fresh && fresh->currentProject && panel.canHandoff(fresh->id));
+    }
+
+    void handoffPinsOneParameterAcrossRuns() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QProcess probe;
+        probe.start(python, {"-c", "import pytest"});
+        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode() != 0) {
+            QSKIP("pytest is not installed for the test interpreter");
+        }
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        writeFile(root.filePath("pytest.ini"), "[pytest]\n");
+        const auto file = root.filePath("test_example.py");
+        writeFile(file, "import pytest\n@pytest.mark.parametrize('v', [1, 2])\ndef test_value(v): assert False\n");
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target = "test_example.py";
+        const auto command = je::buildRunCommand(config, root.path(), python, QProcessEnvironment::systemEnvironment());
+        je::TestsPanel panel;
+        panel.run("suite", command);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        const auto source = panel.session(0);
+        QVERIFY(source && !source->subset && panel.canHandoff(source->id));
+        auto* tree = panel.findChild<QTreeWidget*>();
+        QCOMPARE(countLeaves(tree->invisibleRootItem()), 2);
+        tree->topLevelItem(0)->child(0)->setSelected(true);
+        QStringList ids;
+        connect(&panel, &je::TestsPanel::draftRequested, this, [&](int id, const QList<je::TestCaseResult>& failures) {
+            QCOMPARE(id, source->id);
+            for (const auto& result : failures) {
+                ids.append(result.nodeId);
+            }
+        });
+        panel.findChild<QToolButton*>("draftFailures")->click();
+        QCOMPARE(ids, QStringList{"test_example.py::test_value[1]"});
+        panel.setHandoff(source->id, ids);
+        QVERIFY(panel.handoffSummary().isEmpty());
+        writeFile(file, "import pytest\n@pytest.mark.parametrize('v', [1, 2])\ndef test_value(v): assert v == 1\n");
+        panel.run("suite", command);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        QVERIFY(!panel.canHandoff(source->id));
+        auto* rerun = panel.findChild<QToolButton*>("rerunHandoff");
+        QVERIFY(rerun && rerun->isEnabled());
+        rerun->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        const auto targeted = panel.session(0);
+        QVERIFY(targeted && targeted->subset);
+        QCOMPARE(targeted->cases.size(), 1);
+        QCOMPARE(targeted->cases.first().nodeId, ids.first());
+        QVERIFY2(panel.handoffSummary().contains("1/1"), qPrintable(panel.handoffSummary()));
+        QVERIFY(panel.findChild<QLabel*>("handoffStatus")->text().contains("1 failed"));
+        writeFile(file, "def test_renamed(): pass\n");
+        rerun->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        QVERIFY(panel.handoffSummary().contains("not found"));
+        auto* tabs = panel.findChild<QTabWidget*>();
+        emit tabs->tabCloseRequested(tabs->currentIndex());
+        QVERIFY(!rerun->isEnabled());
+        QVERIFY(panel.handoffSummary().isEmpty());
+    }
+
     void pytestResultsFillTheTreeAndFailuresRerun_data() {
         QTest::addColumn<QString>("folder");
         QTest::newRow("project root") << QStringLiteral(".");

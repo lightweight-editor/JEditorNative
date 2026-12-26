@@ -366,6 +366,44 @@ private slots:
         QVERIFY(je::checkpoints(store).contains(*reviewed));
     }
 
+    void handoffRequiresACompleteSnapshot() {
+        TestRepo repo;
+        repo.init();
+        repo.write("notes.txt", "in progress\n");
+        je::CheckpointQueue queue(store_.path());
+        queue.setProject(repo.dir.path());
+        QSignalSpy recorded(&queue, &je::CheckpointQueue::recorded);
+        QList<std::optional<je::Checkpoint>> results;
+        QStringList errors;
+        const auto done = [&](const auto& point, const QString& error) {
+            results.append(point);
+            errors.append(error);
+        };
+        queue.takeHandoff(this, done);
+        queue.takeHandoff(this, done);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 2, 20000);
+        QVERIFY2(results[0] && results[1], qPrintable(errors.join("\n")));
+        QCOMPARE(results[0]->kind, je::Checkpoint::Kind::Handoff);
+        QCOMPARE(results[0]->tree, results[1]->tree);
+        QVERIFY(results[0]->time < results[1]->time);
+        const auto store = open(repo);
+        QCOMPARE(results[0]->tree, snapshot(store));
+        const QList<je::Checkpoint> expected{*results[1], *results[0]};
+        QCOMPARE(je::checkpoints(store), expected);
+
+        repo.write("huge.log", QByteArray(5 * 1024 * 1024, 'x'));
+        queue.takeHandoff(this, done);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 3, 20000);
+        QVERIFY(!results[2]);
+        QVERIFY(!errors.last().isEmpty());
+        QCOMPARE(recorded.size(), 2);
+        QCOMPARE(je::checkpoints(store), expected);
+        queue.takeHandoff(this, done);
+        queue.setProject({});
+        QTest::qWait(500);
+        QCOMPARE(results.size(), 3);
+    }
+
     void theQueueWorksInOrderAndForgetsTheOldProject() {
         TestRepo repo;
         repo.init();

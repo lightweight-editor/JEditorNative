@@ -42,6 +42,7 @@ constexpr int kMaxListedPoints = 50;
 // 快速翻過檔案時不必逐一檢查 / Files that are only passed by need no check.
 constexpr int kProblemDelayMs = 400;
 constexpr int kPointRole = Qt::UserRole + 1;
+constexpr int kHandoffTimeRole = Qt::UserRole + 2;
 constexpr int kMaxTipLines = 12;
 constexpr qint64 kMaxImageBytes = 20LL * 1024 * 1024;
 
@@ -167,6 +168,15 @@ ReviewPanel::ReviewPanel(CheckpointQueue* queue, ReviewCommentStore* comments, H
     });
     connect(list_, &QListView::activated, this, [this] { openCurrent(); });
     connect(bases_, &QComboBox::activated, this, &ReviewPanel::chooseBase);
+    connect(queue_, &CheckpointQueue::recorded, this, [this](const Checkpoint& point) {
+        if (point.kind == Checkpoint::Kind::Handoff) {
+            review_.points.prepend(point);
+            if (newer_) {
+                newer_->points.prepend(point);
+            }
+            fillBases();
+        }
+    });
     reloadTimer_->setSingleShot(true);
     reloadTimer_->setInterval(kReloadMs);
     connect(reloadTimer_, &QTimer::timeout, this, &ReviewPanel::load);
@@ -179,6 +189,7 @@ void ReviewPanel::createComments(QVBoxLayout* layout) {
     connect(commentBar_, &ReviewCommentBar::message, this, &ReviewPanel::message);
     connect(commentBar_, &ReviewCommentBar::activated, this, &ReviewPanel::showComment);
     connect(commentBar_, &ReviewCommentBar::sendRequested, this, &ReviewPanel::sendComments);
+    connect(commentBar_, &ReviewCommentBar::draftRequested, this, &ReviewPanel::draftRequested);
     // 寫完回到剛才看的地方，接著用單鍵操作 / Back to what was being read, so the single keys work on.
     connect(commentBar_, &ReviewCommentBar::composingEnded, this, [this] { diff_ != nullptr ? diff_->rightEditor()->setFocus() : list_->setFocus(); });
     connect(comments_, &ReviewCommentStore::changed, this, &ReviewPanel::updateCommentMarks);
@@ -378,7 +389,16 @@ void ReviewPanel::findFork() {
 }
 
 void ReviewPanel::accept(Review review) {
+    if (review.request != request_ && loadAgain_) {
+        return;
+    }
     if (!review.error.isEmpty()) {
+        if (request_.handoffTime.isValid()) {
+            review.request = request_;
+            review.to.clear();
+            newer_.reset();
+            apply(review, false);
+        }
         notice_->setText(review.error);
         notice_->show();
         updateStatus();
@@ -387,6 +407,10 @@ void ReviewPanel::accept(Review review) {
     const bool forced = std::exchange(forced_, false) || review.request != review_.request || file_ < 0;
     if (!forced && review.from == review_.from && review.to == review_.to) {
         newer_.reset();
+        if (review_.points != review.points) {
+            review_.points = review.points;
+            fillBases();
+        }
         notice_->hide();
         updateStatus();
         return;
@@ -984,7 +1008,8 @@ void ReviewPanel::openCurrent() {
 }
 
 void ReviewPanel::chooseBase(int index) {
-    const ReviewRequest chosen{static_cast<ReviewBase>(bases_->itemData(index).toInt()), bases_->itemData(index, kPointRole).toString()};
+    const ReviewRequest chosen{static_cast<ReviewBase>(bases_->itemData(index).toInt()), bases_->itemData(index, kPointRole).toString(),
+                               bases_->itemData(index, kHandoffTimeRole).toDateTime()};
     if (chosen != request_) {
         request_ = chosen;
         forced_ = true;
@@ -996,10 +1021,14 @@ void ReviewPanel::chooseBase(int index) {
 void ReviewPanel::fillBases() {
     const QSignalBlocker quiet(bases_);
     bases_->clear();
-    const auto add = [this](const QString& text, ReviewBase base, const QString& tree = {}) {
+    const auto add = [this](const QString& text, ReviewBase base, const QString& tree = {}, const QDateTime& handoffTime = {}) {
         bases_->addItem(text, static_cast<int>(base));
         bases_->setItemData(bases_->count() - 1, tree, kPointRole);
-        if (request_ == ReviewRequest{base, tree}) {
+        if (handoffTime.isValid()) {
+            bases_->setItemData(bases_->count() - 1, handoffTime, kHandoffTimeRole);
+            bases_->setItemData(bases_->count() - 1, queue_->project(), Qt::ToolTipRole);
+        }
+        if (request_ == ReviewRequest{base, tree, handoffTime}) {
             bases_->setCurrentIndex(bases_->count() - 1);
         }
     };
@@ -1011,10 +1040,22 @@ void ReviewPanel::fillBases() {
     if (fork_) {
         add(tr("Since this branch left %1").arg(fork_->branch), ReviewBase::ForkPoint);
     }
-    for (const Checkpoint& point : review_.points.mid(0, kMaxListedPoints)) {
+    int listed = 0;
+    for (const Checkpoint& point : std::as_const(review_.points)) {
+        if (point.kind == Checkpoint::Kind::Handoff) {
+            const QString when = point.time.toLocalTime().toString(QStringLiteral("yyyy-MM-dd HH:mm:ss.zzz"));
+            add(tr("Before handoff · %1").arg(when), ReviewBase::Point, point.tree, point.time);
+            continue;
+        }
+        if (++listed > kMaxListedPoints) {
+            continue;
+        }
         const QString what = point.kind == Checkpoint::Kind::Reviewed ? tr("reviewed") : point.kind == Checkpoint::Kind::BeforeRevert ? tr("before reverting %1").arg(point.label)
                                                                                                                                       : tr("automatic checkpoint");
         add(tr("Since %1, %2").arg(timeText(point.time), what), ReviewBase::Point, point.tree);
+    }
+    if (request_.handoffTime.isValid() && !bases_->currentData(kHandoffTimeRole).toDateTime().isValid()) {
+        bases_->setCurrentIndex(-1);
     }
 }
 

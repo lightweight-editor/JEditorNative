@@ -2,6 +2,8 @@
 // How MainWindow reacts to changes made elsewhere: when a terminal, git or an AI agent changes files, the language
 // servers and the file list have to follow.
 #include "ui/AgentMonitor.h"
+#include "ui/AgentHandoffDialog.h"
+#include "ui/TestsPanel.h"
 #include "ui/AgentPanel.h"
 #include "ui/AgentWatch.h"
 #include "ui/MainWindow.h"
@@ -52,6 +54,14 @@ void MainWindow::createExternalChanges() {
         if (checkpoints_->project() != projectRoot_) {
             if (mcp_ != nullptr) {
                 mcp_->dropClients();
+            }
+            if (handoff_) {
+                handoff_->reject();
+                handoff_->deleteLater();
+                handoff_ = nullptr;
+            }
+            if (tests_) {
+                tests_->resetHandoffProject();
             }
             checkpoints_->setProject(projectRoot_);
             checkpoints_->scheduleAutomatic();

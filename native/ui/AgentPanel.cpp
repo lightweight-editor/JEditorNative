@@ -139,10 +139,12 @@ QWidget* AgentPanel::createAgents() {
     interrupt_ = addButton(tr("Interrupt"), IconId::Stop, "agentInterrupt");
     rest_ = addButton(tr("Let It Rest"), IconId::Pause, "agentRest");
     review_ = addButton(tr("Review Changes"), IconId::Eye, "agentReview");
+    auto* draft = addButton(tr("Handoff Draft…"), IconId::Edit, "agentHandoff");
+    connect(draft, &QToolButton::clicked, this, &AgentPanel::handoffRequested);
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(toolBarMargins());
     bar->setSpacing(toolBarSpacing());
-    for (QToolButton* button : {start, worktrees, show_, interrupt_, rest_, review_}) {
+    for (QToolButton* button : {start, worktrees, show_, interrupt_, rest_, review_, draft}) {
         bar->addWidget(button);
     }
     bar->addStretch(1);

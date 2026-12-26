@@ -4,6 +4,7 @@
 #include "core/BreakpointStore.h"
 #include "core/Settings.h"
 #include "ui/BreakpointDialog.h"
+#include "ui/AgentHandoffDialog.h"
 #include "ui/CodeEditor.h"
 #include "ui/GitExtras.h"
 #include "ui/GitIntegration.h"
@@ -30,6 +31,8 @@ constexpr char kUncaughtFilter[] = "uncaught";
 
 void MainWindow::createTestsPanel() {
     tests_ = new TestsPanel(this);
+    connect(tests_, &TestsPanel::draftRequested, this,
+            [this](int session, const QList<TestCaseResult>& failures) { handoffDialog()->addFailures(session, failures); });
     tests_->setBeforeRemoteRun([this](const RemoteHost& host, const std::function<void(bool)>& done) { saveAndUpload(host, done); });
     connect(tests_, &TestsPanel::locationActivated, this,
             [this](const QString& path, int line, int column) { openLocation(path, {line, column}); });
