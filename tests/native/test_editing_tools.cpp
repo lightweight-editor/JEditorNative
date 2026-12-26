@@ -428,6 +428,18 @@ private slots:
         QCOMPARE(editor.textCursor().selectedText(), QString("alpha, beta"));
     }
 
+    void readOnlyEditorsRejectTextActions() {
+        je::CodeEditor editor;
+        editor.setPlainText("1b");
+        editor.setReadOnly(true);
+        je::text_actions::incrementNumber(&editor, 1);
+        QCOMPARE(editor.currentText(), QString("1b"));
+        je::text_actions::apply(&editor, je::text_actions::Scope::SelectionOrDocument,
+                                [](const QString& text) { return text.toUpper(); });
+        QCOMPARE(editor.currentText(), QString("1b"));
+        QVERIFY(!editor.document()->isModified());
+    }
+
     void transformsApplyToTheSelectionAsOneUndoStep() {
         je::CodeEditor editor;
         editor.setPlainText("b\na\nc");
