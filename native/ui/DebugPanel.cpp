@@ -529,6 +529,20 @@ void DebugPanel::onItemExpanded(QTreeWidgetItem* item) {
     });
 }
 
+QList<DebugVariable> DebugPanel::loadedLocals() const {
+    QList<DebugVariable> locals;
+    const auto* scope = variables_->topLevelItem(0);
+    if (scope && frames_->currentRow() == session_->currentFrame()) {
+        for (int i = 0; i < scope->childCount(); ++i) {
+            const auto* row = scope->child(i);
+            if (!row->text(kValueColumn).isEmpty()) {
+                locals.append(DebugVariable{row->text(kNameColumn), row->text(kValueColumn), row->text(kTypeColumn)});
+            }
+        }
+    }
+    return locals;
+}
+
 void DebugPanel::addVariables(QTreeWidgetItem* parent, const QList<DebugVariable>& variables) {
     for (const DebugVariable& variable : variables) {
         QTreeWidgetItem* child = createVariableItem(variable);

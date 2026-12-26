@@ -11,6 +11,9 @@
 #include "ui/TestsPanel.h"
 
 #include <QComboBox>
+#include <QClipboard>
+#include <QApplication>
+#include <QPushButton>
 #include <QFile>
 #include <QTabWidget>
 #include <QTreeView>
@@ -399,6 +402,25 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
         QVERIFY(panel.handoffSummary(1).contains("not found"));
         QVERIFY(panel.handoffFailures(1).isEmpty());
+        panel.run("suite", command);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        panel.findChild<QToolButton*>("handoffCases")->click();
+        auto* candidates = panel.findChild<QComboBox*>("handoffReplacements");
+        QVERIFY(candidates);
+        QCOMPARE(candidates->currentIndex(), -1);
+        QCOMPARE(candidates->itemText(0), "test_example.py::test_renamed");
+        candidates->setCurrentIndex(0);
+        QCOMPARE(panel.handoffRevision(1), 1);
+        QSignalSpy replacements(&panel, &je::TestsPanel::handoffTargetReplaced);
+        panel.findChild<QPushButton*>("confirmReplacement")->click();
+        QCOMPARE(replacements.size(), 1);
+        QCOMPARE(replacements.first().at(0).toInt(), 1);
+        QCOMPARE(replacements.first().at(1).toString(), ids.first());
+        QCOMPARE(replacements.first().at(2).toString(), "test_example.py::test_renamed");
+        QCOMPARE(panel.handoffRevision(1), 2);
+        QCOMPARE(panel.handoffTargets(1), QStringList{"test_example.py::test_renamed"});
+        QVERIFY(panel.handoffSummary(1).isEmpty());
+        QCOMPARE(panel.findChild<QTreeWidget*>("handoffCaseList")->topLevelItemCount(), 2);
         auto* tabs = panel.findChild<QTabWidget*>();
         emit tabs->tabCloseRequested(tabs->currentIndex());
         QVERIFY(!rerun->isEnabled());
@@ -442,6 +464,25 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
         QVERIFY(panel.handoffSummary(2).contains("1/1"));
         QVERIFY(panel.handoffSummary(1).contains("1 failed"));
+        panel.selectHandoff(1);
+        panel.findChild<QToolButton*>("handoffCases")->click();
+        auto* cases = panel.findChild<QTreeWidget*>("handoffCaseList");
+        QVERIFY(cases);
+        QCOMPARE(cases->topLevelItemCount(), 2);
+        QCOMPARE(cases->topLevelItem(0)->text(0), a);
+        QCOMPARE(cases->topLevelItem(1)->text(0), b);
+        QCOMPARE(cases->topLevelItem(0)->checkState(0), Qt::Unchecked);
+        QCOMPARE(cases->topLevelItem(1)->checkState(0), Qt::Checked);
+        cases->setCurrentItem(cases->topLevelItem(1));
+        QStringList debug;
+        connect(&panel, &je::TestsPanel::debugRequested, this, [&](const je::RunCommand& cmd) { debug = cmd.arguments; });
+        panel.findChild<QPushButton*>("debugHandoff")->click();
+        QVERIFY(!debug.isEmpty() && debug.last().endsWith(b));
+        panel.findChild<QPushButton*>("rerunChecked")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        QCOMPARE(panel.session(0)->cases.size(), 1);
+        QVERIFY(panel.handoffSummary(1).contains("1 of 2"));
+        QVERIFY(!panel.handoffVerified(1, "unknown"));
         panel.setHandoff(3, 0, {});
         QVERIFY(!rerun->isEnabled());
         panel.inheritHandoff(4, 1, {a, b});
@@ -458,6 +499,56 @@ private slots:
         QVERIFY(panel.handoffSummary(2).isEmpty());
         panel.resetHandoffProject();
         QVERIFY(panel.handoffSummary(4).isEmpty());
+    }
+
+    void integrationRequiresLocalConfirmationAndKeepsBothSources() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QProcess probe;
+        probe.start(python, {"-c", "import pytest"});
+        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode() != 0) {
+            QSKIP("pytest is not installed for the test interpreter");
+        }
+        QTemporaryDir root;
+        const QString id = "test_merge.py::test_value[2]";
+        writeFile(root.filePath("test_merge.py"),
+                  "import pytest\n@pytest.mark.parametrize('v',[1,2])\ndef test_value(v): assert v == 1\n");
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target = "test_merge.py";
+        je::TestsPanel panel;
+        panel.setIntegrationContext([&] { return root.path(); }, [] { return QString("merge"); }, [] { return QString(); });
+        panel.run("C", je::buildRunCommand(config, root.path(), python, QProcessEnvironment::systemEnvironment()));
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        const auto original = panel.session(0)->id;
+        auto* paste = panel.findChild<QToolButton*>("integrationTests");
+        QVERIFY(paste);
+        QApplication::clipboard()->setText(je::encodeTestList({"A", "v1", {"test_merge.py::test_value[3]"}}));
+        paste->click();
+        auto* invalid = panel.findChild<QPushButton*>("importTests");
+        QVERIFY(invalid && !invalid->isEnabled());
+        invalid->window()->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QCOMPARE(panel.session(0)->id, original);
+        for (const auto* source : {"A", "B"}) {
+            QApplication::clipboard()->setText(je::encodeTestList({source, "v1", {id}}));
+            paste->click();
+            auto* add = panel.findChild<QPushButton*>("importTests");
+            QVERIFY(add && add->isEnabled());
+            add->click();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QCOMPARE(panel.session(0)->id, original);
+        }
+        auto* cases = panel.findChild<QTreeWidget*>("handoffCaseList");
+        QVERIFY(cases);
+        QCOMPARE(cases->topLevelItemCount(), 1);
+        const auto* item = cases->topLevelItem(0);
+        QCOMPARE(item->text(0), id);
+        QVERIFY(item->text(4).contains("A") && item->text(4).contains("B"));
+        panel.findChild<QToolButton*>("rerunHandoff")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        QCOMPARE(panel.session(0)->cases.size(), 1);
+        QCOMPARE(panel.session(0)->cases.first().nodeId, id);
+        QCOMPARE(panel.session(0)->cases.first().outcome, je::TestCaseResult::Outcome::Failed);
     }
 
     void handoffSamplesSavedFilesOnlyOnDemand() {
@@ -491,6 +582,17 @@ private slots:
         rerun->click();
         QVERIFY(panel.isRunning());
         QTRY_VERIFY_WITH_TIMEOUT(panel.handoffSummary(1).contains("Samples match"), kTimeoutMs);
+        QString sampled;
+        bool done = false;
+        queue.run(&panel, [&](const je::CheckpointStore& store, const QString&) {
+            QString error;
+            sampled = je::snapshotTree(store, &error);
+        }, [&] { done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(done, kTimeoutMs);
+        QVERIFY(panel.handoffVerified(1, sampled));
+        QVERIFY(panel.handoffPassed(1, "test_disk.py::test_disk", sampled));
+        QVERIFY(!panel.handoffPassed(1, "test_disk.py::test_other", sampled));
+        QVERIFY(!panel.handoffVerified(1, "another-tree"));
         int checks = 0;
         const auto check = [&] { panel.checkHandoff(1, &panel, [&] { ++checks; }); };
         writeFile(file, passing + "# changed\n");

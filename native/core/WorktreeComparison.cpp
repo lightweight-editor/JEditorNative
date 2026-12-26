@@ -1,11 +1,14 @@
 #include "core/WorktreeComparison.h"
 
+#include "core/GitParse.h"
 #include "core/LspTypes.h"
 #include "core/Review.h"
 
 #include <QCoreApplication>
 #include <QHash>
 #include <QSet>
+
+#include <algorithm>
 
 namespace je {
 
@@ -65,7 +68,7 @@ QList<qsizetype> uniqueMatchIndicesByPath(const QList<TreeChange>& from, const Q
     }
     QList<qsizetype> indices;
     for (const auto& change : from) {
-        const auto next = byPath.value(change.path, byPath.value(change.oldPath, -1));
+        const auto next = byPath.value(change.path, byPath.value(change.oldPath, -2));
         indices.append(byPath.value(change.oldPath, next) == next ? next : -1);
     }
     return indices;
@@ -82,12 +85,12 @@ QList<WorktreePair> pairChanges(const QList<TreeChange>& left, const QList<TreeC
             rows.append(WorktreePair{left.at(i), right.at(other)});
             paired.insert(other);
         } else {
-            rows.append(WorktreePair{left.at(i), {}});
+            rows.append(WorktreePair{left.at(i), {}, other != -2});
         }
     }
     for (qsizetype i = 0; i < right.size(); ++i) {
         if (!paired.contains(i)) {
-            rows.append(WorktreePair{{}, right.at(i)});
+            rows.append(WorktreePair{{}, right.at(i), reverse.at(i) != -2});
         }
     }
     return rows;
@@ -105,9 +108,9 @@ QList<TreeChange> changesSince(WorktreeVersion& version, const QString& checkpoi
         return {};
     }
     bool incomplete = false;
-    const QString tree = snapshotTree(version.store, &result.error, &incomplete);
+    version.tree = snapshotTree(version.store, &result.error, &incomplete);
     result.incomplete |= incomplete;
-    return tree.isEmpty() ? QList<TreeChange>() : compareTrees(version.store, result.base + "^{tree}", tree, &result.error);
+    return version.tree.isEmpty() ? QList<TreeChange>() : compareTrees(version.store, result.base + "^{tree}", version.tree, &result.error);
 }
 
 }  // namespace
@@ -177,6 +180,194 @@ WorktreeContent worktreeContent(const WorktreeVersion& version, const TreeChange
         return {Kind::Binary, {}};
     }
     return {data->isEmpty() ? Kind::Empty : Kind::Text, reviewText(*data)};
+}
+
+namespace {
+
+// 保留行尾，末尾的換行不會多算成一行 / Keep terminators without counting a trailing newline as another line.
+QStringList linesOf(const QString& text) {
+    QStringList lines;
+    for (qsizetype start = 0; start < text.size();) {
+        const auto newline = text.indexOf(u'\n', start);
+        const auto end = newline < 0 ? text.size() : newline + 1;
+        lines.append(text.mid(start, end - start));
+        start = end;
+    }
+    return lines;
+}
+
+struct Edit {
+    int start;
+    int end;
+    int delta;
+    bool left;
+};
+
+struct Region {
+    int start;
+    int end;
+    bool left = false;
+    bool right = false;
+    int leftDelta = 0;
+    int rightDelta = 0;
+    bool adjacent = false;
+};
+
+// 同一起點時先看插入，才不會把邊界的間隙算進下一段。
+// Sort insertions first at a shared start so a boundary gap stays outside the next edit.
+QList<Region> regions(const QList<DiffHunk>& left, const QList<DiffHunk>& right) {
+    QList<Edit> edits;
+    for (const auto* side : {&left, &right}) {
+        for (const auto& h : *side) {
+            edits.append(Edit{h.baseStart, h.baseStart + h.baseCount, h.currentCount - h.baseCount, side == &left});
+        }
+    }
+    std::sort(edits.begin(), edits.end(), [](const Edit& a, const Edit& b) {
+        return a.start == b.start ? a.end < b.end : a.start < b.start;
+    });
+    QList<Region> result;
+    for (const auto& edit : std::as_const(edits)) {
+        const bool touches = !result.isEmpty() && result.last().end == edit.start;
+        const bool sameGap = touches && edit.start == edit.end && result.last().start == edit.start;
+        if (result.isEmpty() || (edit.start >= result.last().end && !sameGap)) {
+            if (touches) {
+                result.last().adjacent = true;
+            }
+            result.append(Region{edit.start, edit.end});
+            result.last().adjacent = touches;
+        }
+        auto& group = result.last();
+        group.end = std::max(group.end, edit.end);
+        (edit.left ? group.left : group.right) = true;
+        (edit.left ? group.leftDelta : group.rightDelta) += edit.delta;
+    }
+    return result;
+}
+
+OverlapRange slice(const QStringList& lines, int start, int count) {
+    QString text;
+    for (int i = start; i < start + count; ++i) {
+        text += lines.at(i);
+    }
+    return {start, count, text};
+}
+
+OverlapAnalysis analyzePair(const WorktreeComparison& comparison, const WorktreePair& pair) {
+    using Kind = WorktreeContent::Kind;
+    if (pair.ambiguous) {
+        return {{}, tr("Ambiguous path pairing")};
+    }
+    if (!pair.left || !pair.right || pair.sameResult()) {
+        return {};
+    }
+    const auto& a = *pair.left;
+    const auto& b = *pair.right;
+    if (a.oldPath != b.oldPath || a.oldBlob.isEmpty() || a.oldBlob != b.oldBlob) {
+        return {{}, tr("No unique ancestor file")};
+    }
+    TreeChange ancestor = a;
+    ancestor.kind = TreeChange::Kind::Modified;
+    ancestor.newBlob = a.oldBlob;
+    const auto base = worktreeContent(comparison.left, ancestor);
+    const auto left = worktreeContent(comparison.left, a);
+    const auto right = worktreeContent(comparison.right, b);
+    for (auto kind : {base.kind, left.kind, right.kind}) {
+        switch (kind) {
+        case Kind::Binary: return {{}, tr("Binary file")};
+        case Kind::Link: return {{}, tr("Symbolic link")};
+        case Kind::Submodule: return {{}, tr("Submodule")};
+        case Kind::TooLarge: return {{}, tr("Too large to preview")};
+        case Kind::Unavailable: return {{}, tr("Snapshot unavailable. Refresh to try again.")};
+        default: break;
+        }
+    }
+    if ((a.newBlob != b.newBlob && left.text == right.text) ||
+        left.text.contains(QChar::ReplacementCharacter) || right.text.contains(QChar::ReplacementCharacter) ||
+        base.text.contains(QChar::ReplacementCharacter)) {
+        return {{}, tr("Text could not be compared exactly")};
+    }
+    return classifyOverlap(base.text, left.text, right.text);
+}
+
+}  // namespace
+
+OverlapAnalysis classifyOverlap(const QString& base, const QString& left, const QString& right, int limit) {
+    using Kind = OverlapSegment::Kind;
+    constexpr int kMaxLines = 50000;
+    if (limit <= 0 || base.count(u'\n') > kMaxLines || left.count(u'\n') > kMaxLines || right.count(u'\n') > kMaxLines) {
+        return {{}, tr("Diff limit reached")};
+    }
+    const auto original = linesOf(base);
+    const auto a = linesOf(left);
+    const auto b = linesOf(right);
+    const auto x = diffHunks(original, a, limit);
+    const auto y = diffHunks(original, b, limit);
+    if ((x.isEmpty() && base != left) || (y.isEmpty() && base != right)) {
+        return {{}, tr("Diff limit reached")};
+    }
+    OverlapAnalysis result;
+    int leftOffset = 0, rightOffset = 0;
+    for (const Region& group : regions(x, y)) {
+        const int length = group.end - group.start;
+        OverlapSegment segment;
+        segment.base = slice(original, group.start, length);
+        segment.left = slice(a, group.start + leftOffset, length + group.leftDelta);
+        segment.right = slice(b, group.start + rightOffset, length + group.rightDelta);
+        if (group.left && group.right) {
+            segment.kind = segment.left.text == segment.right.text ? Kind::Same : Kind::Overlap;
+        } else if (group.adjacent) {
+            segment.kind = Kind::Adjacent;
+        }
+        result.segments.append(std::move(segment));
+        leftOffset += group.leftDelta;
+        rightOffset += group.rightDelta;
+    }
+    return result;
+}
+
+QList<OverlapAnalysis> analyzeOverlaps(WorktreeComparison comparison, const std::shared_ptr<std::atomic_bool>& cancelled) {
+    comparison.left.store.git.cancelled = cancelled;
+    comparison.right.store.git.cancelled = cancelled;
+    constexpr qsizetype kMaxSegments = 4096;
+    constexpr qsizetype kMaxCharacters = 4 * 1024 * 1024;
+    qsizetype segments = 0, characters = 0;
+    QList<OverlapAnalysis> results;
+    for (const auto& pair : std::as_const(comparison.rows)) {
+        if (cancelled && cancelled->load()) {
+            return {};
+        }
+        auto result = analyzePair(comparison, pair);
+        qsizetype size = 0;
+        for (const auto& segment : std::as_const(result.segments)) {
+            size += segment.base.text.size() + segment.left.text.size() + segment.right.text.size();
+        }
+        if (segments + result.segments.size() > kMaxSegments || characters + size > kMaxCharacters) {
+            result = {{}, tr("Analysis size limit reached")};
+        } else {
+            segments += result.segments.size();
+            characters += size;
+        }
+        results.append(std::move(result));
+    }
+    return results;
+}
+
+bool coordinationCurrent(const Coordination& value, const QString& checkpointsFolder) {
+    if (value.items.isEmpty() || value.pairs.isEmpty() || value.base.isEmpty() || value.leftTree.isEmpty() ||
+        value.rightTree.isEmpty() || value.leftRoot.isEmpty() || value.rightRoot.isEmpty()) {
+        return false;
+    }
+    const auto now = compareWorktrees(value.leftRoot, value.rightRoot, checkpointsFolder, {});
+    if (!now.error.isEmpty() || now.incomplete || now.base != value.base || now.left.source != value.leftSource ||
+        now.right.source != value.rightSource || now.left.tree != value.leftTree || now.right.tree != value.rightTree) {
+        return false;
+    }
+    for (const auto& pair : value.pairs) {
+        if (!pair.left || !pair.right || pair.ambiguous || !now.rows.contains(pair)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 }  // namespace je

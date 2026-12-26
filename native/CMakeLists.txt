@@ -344,6 +344,11 @@ add_library(jeditor_ui STATIC
     ui/AgentPanel.cpp
     ui/AgentHandoffDialog.cpp
     ui/AgentHandoffHistory.cpp
+    ui/AgentHandoffWorkflow.cpp
+    ui/AgentInbox.cpp
+    ui/DebugHandoff.cpp
+    ui/AgentHandoffTerms.cpp
+    ui/AgentHandoffAcceptance.cpp
     ui/AgentLimitsView.cpp
     ui/AgentUsageView.cpp
     ui/AgentWatch.cpp
@@ -446,6 +451,7 @@ add_library(jeditor_ui STATIC
     ui/PluginMarketplaceWidget.cpp
     ui/MainWindowTests.cpp
     ui/TestsPanel.cpp
+    ui/HandoffTests.cpp
     ui/GitExtras.cpp
     ui/BreakpointDialog.cpp
     ui/PlotsPanel.cpp

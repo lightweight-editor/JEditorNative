@@ -105,5 +105,16 @@ page, with the same keys. **Run › JavaScript › Node.js Interpreter…** choo
   It cannot rule out changes that were undone between checks. Save any edits and rerun if files changed or could not be verified.
 - `Alt+Shift+R` runs the last tests again.
 
+- In **Cases**, compare each node ID with its previous result. Use **Rerun checked** to retry a subset.
+  Run the complete target list to verify a handoff. For a missing case, run the local suite, compare the full IDs
+  and choose **Confirm replacement**. Use **Debug failure** to investigate a failure.
+- At a stop, use **Run › Choose Stop Details for Handoff…**. Only the reason and location start checked.
+  Select loaded frames and variables, mask sensitive values and preview the text. Remember a selection to compare
+  stops in this session. Resuming expires the stop. Sharing text leaves control with the current debugger owner.
+- To verify changes in another worktree, use **Preview checked** and copy the list. Run the destination's local pytest
+  configuration first. Open **Integration tests** there to preview the clipboard and check the destination.
+  Only exact node IDs from its local results qualify. Choose **Add tests**, repeat for other sources, then run
+  **Rerun Handoff Tests**. Only the destination run counts.
+
 For pytest fixtures, `Ctrl+B` on a parameter opens the fixture, `Ctrl+Q` shows its scope and documentation, and completion
 suggests fixtures in a test's parameter list.

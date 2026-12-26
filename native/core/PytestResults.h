@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QByteArray>
+#include <QDateTime>
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -85,6 +87,43 @@ struct TestTargetMatch {
 };
 
 TestTargetMatch matchTestTargets(const QStringList& targets, const QList<TestCaseResult>& results);
+
+struct TargetObservation {
+    enum class State { Pending, Passed, Failed, Skipped, Missing, Incomplete, Cancelled, ProcessError };
+    State state = State::Pending;
+    int session = 0;
+    QDateTime began;
+    double seconds = 0;
+};
+
+struct TargetEvidence {
+    enum class Change { None, Fixed, StillFailed, Regressed };
+    TargetObservation current;
+    TargetObservation previous;
+    bool confirmed = false;
+    void record(TargetObservation observation, bool reliable);
+    void confirm() { confirmed = true; }
+    Change change() const;
+};
+
+struct TargetBatch {
+    QHash<QString, TargetObservation> targets;
+    QStringList unexpected;
+};
+
+TargetBatch observeTargets(const QStringList& ids, const QList<TestCaseResult>& results, int session, const QDateTime& began);
+
+struct TestList {
+    QString source;
+    QString version;
+    QStringList ids;
+};
+
+QString encodeTestList(const TestList& list);
+std::optional<TestList> decodeTestList(const QString& data);
+QStringList resolveTestList(const TestList& list, const QList<TestCaseResult>& local);
+bool validTestNode(const QString& id);
+bool testFilesInside(const QString& project, const QString& directory, const QStringList& ids);
 
 /// 失敗訊息裡最後一個 "path:line:" 位置（行從 0 起算），用來跳到出錯的那一行。
 /// The last "path:line:" location in a failure's text (0-based line), used to jump to the failing line.

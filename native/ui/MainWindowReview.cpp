@@ -104,6 +104,16 @@ ReviewPanel* MainWindow::reviewPanel() {
     hooks.problems = [this](const QString& path, const QString& text, const ReviewPanel::ProblemsReady& ready) { findReviewProblems(path, text, ready); };
     hooks.coverage = [this](const QString& path, bool* outdated) { return reviewCoverage(path, outdated); };
     review_ = new ReviewPanel(checkpoints_, comments_, std::move(hooks), bottomTabs_);
+    connect(review_, &ReviewPanel::handoffConfirmed, this, [this](int number, const QString& tree, const QDateTime& when) {
+        if (handoff_) {
+            handoff_->rememberReview(number, tree, when);
+        }
+    });
+    connect(review_, &ReviewPanel::handoffInspected, this, [this](int number, const QString& tree, int unseen, int outside, int reconsider) {
+        if (handoff_) {
+            handoff_->inspected(number, tree, unseen, outside, reconsider);
+        }
+    });
     connect(review_, &ReviewPanel::draftRequested, this, [this](const QList<int>& ids) { handoffDialog()->addComments(ids); });
     connect(coveragePanel_, &CoveragePanel::selectionChanged, review_, &ReviewPanel::coverageChanged);
     toolWindows_->addPanel(QStringLiteral("review"), review_, tr("Review"));

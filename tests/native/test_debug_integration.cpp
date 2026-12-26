@@ -8,12 +8,16 @@
 #include "core/RunConfig.h"
 #include "ui/DebugPanel.h"
 #include "ui/DebugSession.h"
+#include "ui/SharedDebug.h"
 
+#include <QDialog>
 #include <QFile>
 #include <QInputDialog>
 #include <QMenu>
 #include <QPointer>
+#include <QPlainTextEdit>
 #include <QProcess>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QTabWidget>
 #include <QTemporaryDir>
@@ -173,6 +177,69 @@ private slots:
         QCOMPARE(finished.last().at(0).toBool(), false);
         QVERIFY2(output.contains("result 6"), qPrintable(output));
         QVERIFY(!session.isActive());
+    }
+
+    void chooseOnlyLoadedValuesAndExpireOnResume() {
+        QFile app(dir_.filePath("stops.py"));
+        QVERIFY(app.open(QIODevice::WriteOnly));
+        app.write("def add(a, b):\n    a += b\n    total = a\n    return total\nitems = [1]\nadd(items[0], 5)\n");
+        app.close();
+        je::BreakpointStore breakpoints;
+        breakpoints.toggle(app.fileName(), kBreakpointLine);
+        je::DebugSession session(&breakpoints);
+        je::DebugPanel panel(&session);
+        je::SharedDebug shared(&session, &panel);
+        QSignalSpy chosen(&shared, &je::SharedDebug::stopChosen);
+        auto* locals = panel.findChild<QTabWidget*>()->currentWidget()->findChild<QTreeWidget*>();
+        shared.begin();
+        QVERIFY(session.start({python_, app.fileName(), {}, {}, dir_.path(), {}}));
+        QVERIFY(waitUntil([&] { return variable(locals, "a") && variable(locals, "b"); }));
+        auto* picker = shared.chooseStop(&panel, dir_.path());
+        QVERIFY(picker);
+        auto* fields = picker->findChild<QTreeWidget*>();
+        auto* preview = picker->findChild<QPlainTextEdit*>();
+        QVERIFY(fields && preview && variable(fields, "a") && variable(fields, "b"));
+        QCOMPARE(preview->toPlainText().count(u'\n'), 1);
+        QVERIFY(preview->toPlainText().contains("stops.py:2"));
+        QVERIFY(preview->toPlainText().contains("breakpoint"));
+        variable(fields, "a")->setCheckState(0, Qt::Checked);
+        QVERIFY(preview->toPlainText().contains("a = 1"));
+        QVERIFY(!preview->toPlainText().contains("b = "));
+        picker->findChild<QPushButton*>("rememberStop")->click();
+        fields->setCurrentItem(variable(fields, "a"));
+        picker->findChild<QPushButton*>("maskValue")->click();
+        QVERIFY(!preview->toPlainText().contains("a = 1"));
+        const QString expected = preview->toPlainText();
+        const auto current = shared.stopCurrent();
+        picker->findChild<QPushButton*>("addStop")->click();
+        QCOMPARE(chosen.size(), 1);
+        QCOMPARE(chosen.first().first().toString(), expected);
+        QVERIFY(shared.clientControls() && current());
+
+        session.stepOver();
+        QVERIFY(waitUntil([&] { return variable(locals, "a") && variable(locals, "a")->text(1) == "6"; }));
+        QVERIFY(!current());
+        QPointer<QDialog> next = shared.chooseStop(&panel, dir_.path());
+        QVERIFY(next);
+        fields = next->findChild<QTreeWidget*>();
+        QVERIFY(variable(fields, "a") && variable(fields, "b"));
+        QCOMPARE(variable(fields, "a")->text(2), "1");
+        QCOMPARE(variable(fields, "a")->text(3), je::SharedDebug::tr("Changed"));
+        QVERIFY(variable(fields, "b")->text(2).isEmpty());
+        QCOMPARE(variable(fields, "a")->checkState(0), Qt::Unchecked);
+        session.selectFrame(1);
+        QVERIFY(!next || !next->isVisible());
+        QVERIFY(waitUntil([&] { return variable(locals, "items"); }));
+        QPointer<QDialog> caller = shared.chooseStop(&panel, dir_.path());
+        QVERIFY(caller);
+        fields = caller->findChild<QTreeWidget*>();
+        QVERIFY(variable(fields, "a"));
+        QCOMPARE(variable(fields, "a")->text(2), "1");
+        QVERIFY(variable(fields, "a")->text(3).isEmpty());
+        session.resume();
+        QVERIFY(waitUntil([&] { return !session.isActive(); }));
+        QVERIFY(!caller || !caller->isVisible());
+        QVERIFY(!shared.hasRememberedStop());
     }
 
     void setValueChangesThePausedProgramAndIgnoresScopeRoots() {

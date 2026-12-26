@@ -5,6 +5,8 @@
 #include "core/Checkpoints.h"
 
 #include <QDialog>
+#include <functional>
+#include <memory>
 
 class QComboBox;
 class QLabel;
@@ -20,6 +22,7 @@ class AgentMonitor;
 class ReviewCommentStore;
 class TerminalPanel;
 class TestsPanel;
+struct Coordination;
 
 class AgentHandoffDialog final : public QDialog {
     Q_OBJECT
@@ -31,10 +34,21 @@ public:
     void fillRecent(QMenu* menu, const QString& terminal);
     void addComments(const QList<int>& ids);
     void addFailures(int session, const QList<TestCaseResult>& failures);
+    void addCoordination(const Coordination& selection);
+    void addDebugStop(const QString& text, std::function<bool()> current);
+    void expireDebugStop(bool ended);
+    void rememberReview(int number, const QString& tree, const QDateTime& when);
+    void inspected(int number, const QString& tree, int unseen, int outside, int reconsider);
+    QList<QPair<int, QString>> candidates(const QString& terminal) const;
+    void openReceipt(int number, bool tests);
+    void setUnsavedCheck(std::function<bool()> check) { unsaved_ = std::move(check); }
 
 signals:
     void pasted(const QString& terminal);
-    void reviewRequested(int number, const je::Checkpoint& point, const QList<int>& comments);
+    void reviewRequested(const je::HandoffReceipt& receipt);
+    void testsRequested();
+    void compareRequested();
+    void receiptsChanged();
 
 private:
     void createHistory(QVBoxLayout* layout);
@@ -43,6 +57,14 @@ private:
     void selectReceipt(int number);
     void reviewChanges(int number);
     void updateHistory();
+    void editTerms();
+    void assess();
+    void showAssessment(int number, const QString& tree);
+    void inspectSavedTree(std::function<void(const QString&)> done);
+    void followUps();
+    void validateComparison(std::optional<Checkpoint> point);
+    void verifySource(std::optional<Checkpoint> point);
+    bool acceptAddition(const QString& text);
     void createEditors(QVBoxLayout* layout);
     void createActions(QVBoxLayout* layout);
     void refreshTargets();
@@ -56,7 +78,7 @@ private:
     void confirm(std::optional<Checkpoint> point);
     void recordPaste(const AgentSession& target, const std::optional<Checkpoint>& point);
     void startFollowUp(HandoffPurpose purpose);
-    void prepareFollowUp(const HandoffReceipt& receipt, HandoffPurpose purpose);
+    void prepareFollowUp(const HandoffReceipt& receipt, HandoffPurpose purpose, const QString& tree = {});
     void includePaths(const Checkpoint& point);
     void includeComments(const QList<int>& ids);
 
@@ -68,6 +90,10 @@ private:
     const QString project_;
     HandoffDraft draft_;
     HandoffHistory history_;
+    std::shared_ptr<Coordination> comparison_;
+    std::function<bool()> currentStop_;
+    std::function<bool()> unsaved_;
+    int verificationRevision_ = 0;
     QString verification_;
     QString notice_;
     QList<AgentSession> targets_;
@@ -77,6 +103,8 @@ private:
     QComboBox* recent_;
     QLabel* result_;
     QPushButton* original_;
+    QPushButton* followUps_;
+    QPushButton* compare_;
     QPushButton* changes_;
     QPushButton* return_;
     QComboBox* recipient_;

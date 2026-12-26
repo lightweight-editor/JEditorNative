@@ -75,8 +75,12 @@ void AgentHandoffDialog::updateHistory() {
     original_->setVisible(receipt->source != 0);
     original_->setText(tr("Back to #%1").arg(receipt->source));
     original_->setEnabled(history_.find(receipt->source) != nullptr);
+    followUps_->setVisible(!history_.children(receipt->number).isEmpty());
     changes_->setEnabled(receipt->point.has_value());
     QStringList notes;
+    if (receipt->confirmedAt.isValid()) {
+        notes.append(tr("Confirmed %1").arg(receipt->confirmedAt.toString(Qt::ISODate)));
+    }
     const auto missing = std::count_if(receipt->comments.cbegin(), receipt->comments.cend(),
                                        [this](int id) { return !comments_->find(id); });
     if (missing) {
@@ -105,7 +109,7 @@ void AgentHandoffDialog::reviewChanges(int number) {
     if (isVisible()) {
         reject();
     }
-    emit reviewRequested(number, *selected.point, selected.comments);
+    emit reviewRequested(selected);
 }
 
 void AgentHandoffDialog::recordPaste(const AgentSession& target, const std::optional<Checkpoint>& point) {
@@ -115,7 +119,10 @@ void AgentHandoffDialog::recordPaste(const AgentSession& target, const std::opti
                                          .agentId = target.id,
                                          .time = QDateTime::currentDateTime(),
                                          .comments = draft_.commentIds(),
-                                         .point = point});
+                                         .point = point,
+                                         .scope = draft_.scope(),
+                                         .criteria = draft_.criteria(),
+                                         .hasTests = !draft_.testIds().isEmpty()});
     const int number = history_.current()->number;
     if (draft_.purpose == HandoffPurpose::Return && !draft_.testIds().isEmpty()) {
         tests_->inheritHandoff(number, draft_.source, draft_.testIds());
@@ -126,6 +133,7 @@ void AgentHandoffDialog::recordPaste(const AgentSession& target, const std::opti
         tests_->forgetHandoff(evicted);
     }
     populateHistory();
+    emit receiptsChanged();
 }
 
 void AgentHandoffDialog::startFollowUp(HandoffPurpose purpose) {
@@ -139,21 +147,42 @@ void AgentHandoffDialog::startFollowUp(HandoffPurpose purpose) {
         if (generation != generation_ || !isVisible()) {
             return;
         }
-        if (const auto* source = history_.find(number); source && draft_.empty()) {
-            prepareFollowUp(*source, purpose);
-        } else {
+        const auto* source = history_.find(number);
+        if (!source || !draft_.empty()) {
             setBusy(false);
+        } else if (purpose == HandoffPurpose::Return && !source->criteria.isEmpty()) {
+            inspectSavedTree([this, number, purpose](const QString& tree) {
+                if (const auto* current = history_.find(number); current && draft_.empty()) {
+                    prepareFollowUp(*current, purpose, tree);
+                }
+            });
+        } else {
+            prepareFollowUp(*source, purpose);
         }
     });
 }
 
-void AgentHandoffDialog::prepareFollowUp(const HandoffReceipt& receipt, HandoffPurpose purpose) {
+void AgentHandoffDialog::prepareFollowUp(const HandoffReceipt& receipt, HandoffPurpose purpose, const QString& tree) {
     draft_.source = receipt.number;
     draft_.purpose = purpose;
     includeComments(receipt.comments);
     verification_ = tests_->handoffSummary(receipt.number);
+    verificationRevision_ = tests_->handoffRevision(receipt.number);
     const bool review = purpose == HandoffPurpose::Review;
     if (!review) {
+        for (int i = 0; i < receipt.criteria.size(); ++i) {
+            const auto& criterion = receipt.criteria.at(i);
+            bool done = !tree.isEmpty() && tree == receipt.decidedTree && receipt.checkedCriteria.contains(i);
+            if (criterion.commentId) {
+                const auto* comment = comments_->find(criterion.commentId);
+                done = comment && comment->handled;
+            } else if (!criterion.nodeId.isEmpty()) {
+                done = tests_->handoffPassed(receipt.number, criterion.nodeId, tree);
+            }
+            if (!done) {
+                draft_.items.append({HandoffItem::Kind::Criterion, tr("Acceptance criterion"), criterion.text});
+            }
+        }
         const auto failures = tests_->handoffFailures(receipt.number);
         for (const auto& test : failures) {
             draft_.addRetestFailure(test);

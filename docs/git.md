@@ -116,6 +116,15 @@ edits and click **Refresh** to update the snapshots. A warning appears if the sn
 - **Only A** and **Only B** list the remaining changes. To review either side on its own, close the comparison and choose
   **Review** in the worktree list.
 
+### Coordinate edits to the same lines
+
+Choose **Analyze Overlaps** in the comparison. **Overlaps only** narrows the list to edits that meet in the common ancestor.
+Move between matches and compare the ancestor with A and B. Check the unknown count too. Even separate edits can change the same behavior.
+
+Check the sections to discuss, choose which behavior to keep and add a note. Include code only where needed.
+Choose **Review Coordination…** and check the destination project and terminal. If either side changed, compare again.
+Pasting leaves the text in the local terminal for you to send with `Enter`. It never applies a merge.
+
 ### Bring ignored files along
 
 A new worktree holds only what Git tracks, so files such as `.env` are missing. Name them in a `.worktreeinclude` file in the project

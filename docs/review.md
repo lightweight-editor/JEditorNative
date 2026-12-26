@@ -126,6 +126,12 @@ Choose **Agents › Recent Handoffs › Review Changes** to open a specific comp
 shows only comments from that handoff. Clear it to see other comments. The full diff stays visible either way.
 Finishing this review with `Shift+F` leaves the last completed project review in place.
 
+In a handoff review, choose **Remember Current Version** to save the version on screen for this entry.
+Switch between **Since confirmation** and **Since handoff** to see new changes or check the full result.
+The comparison identifies new, changed again and reverted files. Check both paths of a rename against the agreed scope.
+A change outside scope tells you what changed during that time. It cannot identify the author.
+If a change touches a handled comment, check the note and decide whether to reopen it.
+
 The box at the top left sets where the comparison starts:
 
 - **Since my last review**, the default. It includes changes that were committed since then. Before your first review it starts

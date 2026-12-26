@@ -10,6 +10,52 @@ class TestAgentHandoff : public QObject {
     Q_OBJECT
 
 private slots:
+    void plansStayWithTheSelectedVersion() {
+        je::HandoffHistory history;
+        history.record({.scope = {"src/", "!src/price.py"}});
+        history.record({.source = 1});
+        history.record({.source = 1});
+        QVERIFY(history.rememberReview(1, "observed", QDateTime::currentDateTime()));
+        QCOMPARE(history.find(1)->confirmedTree, QString("observed"));
+        QVERIFY(history.current()->confirmedTree.isEmpty());
+        QVERIFY(!history.rememberReview(7, "wrong", QDateTime::currentDateTime()));
+        QCOMPARE(history.children(1), QList<int>({3, 2}));
+        const auto overlaps = je::scopeIntersections(history.find(1)->scope, {"src/price.py", "src2/", "docs/"});
+        QCOMPARE(overlaps, QStringList{"src/price.py"});
+        QVERIFY(je::validScopePath("!src/price.py"));
+        QVERIFY(!je::validScopePath("../sibling/"));
+        QVERIFY(!je::validScopePath("C:/other.py"));
+        QVERIFY(!je::validScopePath("!"));
+    }
+
+    void acceptanceIsBoundToItsEvidence() {
+        je::HandoffReceipt item;
+        item.inspected = {"tree", 0, 0, 0};
+        item.decide(je::HandoffDecision::Accepted, "tree", 2, {});
+        QVERIFY(item.acceptedFor("tree", 2));
+        QVERIFY(!item.acceptedFor("other", 2));
+        QVERIFY(!item.acceptedFor("tree", 3));
+        item.inspected.reconsider = 1;
+        QVERIFY(!item.acceptedFor("tree", 2));
+        item.decide(je::HandoffDecision::Accepted, "tree", 2, {});
+        QVERIFY(item.acceptedFor("tree", 2));
+        item.inspected.outside = 2;
+        QVERIFY(!item.acceptedFor("tree", 2));
+        item.inspected.outside = 0;
+        item.inspected.unseen = 1;
+        QVERIFY(!item.acceptedFor("tree", 2));
+        item.decide(je::HandoffDecision::Revise, "tree", 2, {});
+        QVERIFY(!item.acceptedFor("tree", 2));
+        je::HandoffDraft draft;
+        draft.items.append({je::HandoffItem::Kind::Criterion, "Manual", "No crash"});
+        draft.items.append({je::HandoffItem::Kind::Scope, "Allowed", "src/"});
+        QCOMPARE(draft.scope(), QStringList{"src/"});
+        QCOMPARE(draft.criteria().size(), 1);
+        draft.items.first().included = false;
+        QVERIFY(draft.criteria().isEmpty());
+        QVERIFY(!draft.preview().contains("No crash"));
+    }
+
     void separateReceiptsForTheSameTerminalAndTree() {
         je::HandoffHistory history;
         QVERIFY(!history.current());

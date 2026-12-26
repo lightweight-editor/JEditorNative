@@ -15,6 +15,88 @@
 
 namespace je {
 
+namespace {
+
+QString scopePath(const QString& rule) {
+    return rule.startsWith(u'!') ? rule.mid(1) : rule;
+}
+
+bool coversPath(const QString& rule, const QString& path) {
+    return rule == path || (rule.endsWith(u'/') && path.startsWith(rule));
+}
+
+}  // namespace
+
+bool validScopePath(const QString& rule) {
+    const QString path = scopePath(rule);
+    if (path.isEmpty() || path.startsWith(u'!') || path.startsWith(u'/') || path.contains(u':') || path.contains(u'\\') ||
+        path.contains(QStringLiteral("//")) || path.contains(QChar::Null)) {
+        return false;
+    }
+    const auto pieces = path.split(u'/');
+    return !pieces.contains(QStringLiteral(".")) && !pieces.contains(QStringLiteral("..")) && terminalPasteText(rule, true) == rule;
+}
+
+QStringList scopeIntersections(const QStringList& first, const QStringList& second) {
+    QStringList common;
+    for (const auto& left : first) {
+        const auto a = scopePath(left);
+        for (const auto& right : second) {
+            const auto b = scopePath(right);
+            if (coversPath(a, b)) {
+                common.append(b);
+            } else if (coversPath(b, a)) {
+                common.append(a);
+            }
+        }
+    }
+    common.removeDuplicates();
+    return common;
+}
+
+void HandoffReceipt::decide(HandoffDecision choice, const QString& tree, int revision, const QList<int>& checked) {
+    decision = choice;
+    decidedAt = QDateTime::currentDateTime();
+    decidedTree = tree;
+    decidedInspection = inspected;
+    decidedRevision = revision;
+    checkedCriteria = checked;
+}
+
+bool HandoffReceipt::acceptedFor(const QString& tree, int revision) const {
+    return decision == HandoffDecision::Accepted && !tree.isEmpty() && tree == decidedTree && revision == decidedRevision &&
+           inspected.tree == tree && inspected.unseen == 0 && inspected == decidedInspection;
+}
+
+HandoffReceipt* HandoffHistory::entry(int number) {
+    for (auto& item : recent_) {
+        if (item.number == number) {
+            return &item;
+        }
+    }
+    return nullptr;
+}
+
+bool HandoffHistory::rememberReview(int number, const QString& tree, const QDateTime& when) {
+    auto* item = entry(number);
+    if (!item || tree.isEmpty() || !when.isValid()) {
+        return false;
+    }
+    item->confirmedTree = tree;
+    item->confirmedAt = when;
+    return true;
+}
+
+QList<int> HandoffHistory::children(int number) const {
+    QList<int> result;
+    for (const auto& item : recent_) {
+        if (item.source == number) {
+            result.append(item.number);
+        }
+    }
+    return result;
+}
+
 const HandoffReceipt* HandoffHistory::find(int number) const {
     const auto it = std::find_if(recent_.cbegin(), recent_.cend(), [number](const auto& item) { return item.number == number; });
     return it == recent_.cend() ? nullptr : &*it;
@@ -129,6 +211,30 @@ QList<int> HandoffDraft::commentIds() const {
         }
     }
     return ids;
+}
+
+bool HandoffDraft::includes(HandoffItem::Kind kind) const {
+    return std::any_of(items.cbegin(), items.cend(), [kind](const auto& item) { return item.kind == kind && item.included; });
+}
+
+QStringList HandoffDraft::scope() const {
+    QStringList paths;
+    for (const auto& item : items) {
+        if (item.included && item.kind == HandoffItem::Kind::Scope) {
+            paths.append(item.body);
+        }
+    }
+    return paths;
+}
+
+QList<HandoffCriterion> HandoffDraft::criteria() const {
+    QList<HandoffCriterion> result;
+    for (const auto& item : items) {
+        if (item.included && item.kind == HandoffItem::Kind::Criterion) {
+            result.append({item.body, item.commentId, item.nodeId});
+        }
+    }
+    return result;
 }
 
 namespace {

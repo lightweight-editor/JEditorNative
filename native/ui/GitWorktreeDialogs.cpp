@@ -344,7 +344,18 @@ GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repositor
     connect(review_, &QPushButton::clicked, this, &GitWorktreesDialog::reviewCurrent);
     connect(compare_, &QPushButton::clicked, this, [this] {
         if (const auto* first = current()) {
-            auto* dialog = new WorktreeComparisonDialog(this, *first, worktrees_, hooks_.checkpointsFolder);
+            auto* dialog = new WorktreeComparisonDialog(this, *first, worktrees_, hooks_.checkpointsFolder, bool(hooks_.coordinate));
+            connect(dialog, &QDialog::accepted, this, [this, dialog] {
+                const auto draft = dialog->coordination();
+                const auto coordinate = hooks_.coordinate;
+                if (coordinate && !draft.items.isEmpty()) {
+                    const QPointer<GitWorktreesDialog> guard(this);
+                    accept();
+                    if (guard) {
+                        coordinate(draft);
+                    }
+                }
+            }, Qt::SingleShotConnection);
             dialog->open();
         }
     });

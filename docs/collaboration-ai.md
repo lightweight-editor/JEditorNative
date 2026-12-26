@@ -317,6 +317,22 @@ Switching entries preserves your draft. Start with an empty draft for either act
 Closing the draft keeps your edits. Pasting clears the draft. Switching or closing the project clears the draft and history.
 Saved checkpoints follow the usual [retention rules](review.md#checkpoints).
 
+#### Agree on scope and check the result
+
+In the draft, open **Scope & criteria…**. Enter one project path per line. Use `src/` for a folder and
+`!src/config.py` to ask the agent to leave a file alone. Compare with another recent handoff to spot shared paths.
+These requests do not lock files. Add an expected outcome and link it to a comment, a test or a manual check.
+
+In **Needs You**, use **Filter and group** to narrow the list. **View later** sets aside a completed turn in this
+window until you restore it or a new turn starts. Approval requests cannot be deferred. **Link a handoff** connects
+a local turn to an entry for that terminal. Use **Follow-ups…** in the draft to find related entries still in history.
+
+Save all files and review the full handoff. Open **Check acceptance…** to check comments, tests and manual criteria.
+Confirm any work outside scope and comments flagged for recheck. **Accept this version** records the decision for
+the reviewed version. If evidence is missing, choose **Needs changes** or **Take over myself**.
+**Return to Agent…** also includes outstanding criteria. Inspect **Copy summary** output before sharing it.
+The summary includes your criteria and omits the original draft, debugger values and raw test logs.
+
 ### Connect over HTTP
 
 For programs that can only use HTTP, turn on **Tools › MCP Server › Serve over HTTP**, then choose **Copy HTTP Client

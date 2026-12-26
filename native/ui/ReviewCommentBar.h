@@ -29,6 +29,7 @@ public:
     /// 清單上選取的意見；沒有就是 0 / The comment selected in the list; 0 for none.
     int currentId() const;
     void setHandoff(int number, const QList<int>& ids);
+    void setReconsider(const QHash<int, int>& lines);
     bool includes(int id) const;
 
 signals:
@@ -63,6 +64,7 @@ private:
     QCheckBox* filter_;
     int handoff_ = 0;
     QSet<int> handoffIds_;
+    QHash<int, int> reconsider_;
     QWidget* listArea_;
     QListWidget* list_;
     bool checkedOnPress_ = false;

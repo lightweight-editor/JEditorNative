@@ -22,6 +22,7 @@
 #include "ui/McpBridge.h"
 #include "ui/NotificationCenter.h"
 #include "ui/ReviewPanel.h"
+#include "ui/TestsPanel.h"
 #include "ui/SharedDebug.h"
 #include "ui/TerminalPanel.h"
 #include "ui/ToolWindows.h"
@@ -378,9 +379,17 @@ void MainWindow::rememberAgentPanel() const {
 AgentHandoffDialog* MainWindow::handoffDialog() {
     if (!handoff_) {
         handoff_ = new AgentHandoffDialog(agents_, terminal_, checkpoints_, comments_, tests_, this);
-        connect(handoff_, &AgentHandoffDialog::reviewRequested, this, [this](int number, const Checkpoint& point, const QList<int>& ids) {
+        handoff_->setUnsavedCheck([this] { return !unsavedNote().isEmpty(); });
+        connect(handoff_, &AgentHandoffDialog::receiptsChanged, this, [this] {
+            if (auto* agents = findChild<AgentPanel*>()) {
+                agents->refreshHandoffs();
+            }
+        });
+        connect(handoff_, &AgentHandoffDialog::compareRequested, git_, &GitIntegration::showWorktrees);
+        connect(handoff_, &AgentHandoffDialog::testsRequested, this, [this] { showBottomPanel(tests_); });
+        connect(handoff_, &AgentHandoffDialog::reviewRequested, this, [this](const HandoffReceipt& receipt) {
             auto* panel = reviewPanel();
-            panel->reviewHandoff(number, point, ids);
+            panel->reviewHandoff(receipt.number, *receipt.point, receipt.comments, receipt.confirmedTree, receipt.confirmedAt, receipt.scope);
             focusReview(panel);
         });
         connect(handoff_, &AgentHandoffDialog::pasted, this, [this](const QString& terminal) {
@@ -392,6 +401,14 @@ AgentHandoffDialog* MainWindow::handoffDialog() {
 }
 
 void MainWindow::connectAgentPanel(AgentPanel* panel) {
+    panel->setHandoffLookup([this](const QString& terminal) {
+        return handoff_ && terminal_->terminalNamed(terminal) ? handoff_->candidates(terminal) : QList<QPair<int, QString>>{};
+    });
+    connect(panel, &AgentPanel::handoffActivated, this, [this](const AgentSession& agent, int number, bool tests) {
+        if (handoff_ && agents_->projectTurn(agent.terminal, agent.turn()) && terminal_->terminalNamed(agent.terminal)) {
+            handoff_->openReceipt(number, tests);
+        }
+    });
     connect(panel, &AgentPanel::handoffRequested, this, [this] { handoffDialog()->edit(); });
     connect(panel, &AgentPanel::recentRequested, this, [this](QMenu* menu, const QString& terminal) { handoffDialog()->fillRecent(menu, terminal); });
     connect(panel, &AgentPanel::startRequested, this, [this] { startAgentHere(); });

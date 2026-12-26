@@ -2,6 +2,7 @@
 
 #include "core/Comparison.h"
 #include "core/OwnEdits.h"
+#include "core/ReviewComments.h"
 #include "core/Settings.h"
 #include "core/SpaceChanges.h"
 #include "core/TextEncodings.h"
@@ -160,7 +161,47 @@ void findSpace(const ReviewFile& file, const ReviewTexts& texts, QSet<QByteArray
     }
 }
 
-void addHunks(const CheckpointStore& store, Review& review) {
+int uniqueLine(const ReviewComment& comment, const QStringList& after) {
+    if (comment.deletedLine || comment.code.trimmed().isEmpty()) {
+        return 0;
+    }
+    const QStringList block = comment.code.split(u'\n');
+    int found = 0;
+    for (qsizetype i = 0; i + block.size() <= after.size(); ++i) {
+        if (std::equal(block.cbegin(), block.cend(), after.cbegin() + i)) {
+            if (found) {
+                return 0;
+            }
+            found = static_cast<int>(i) + 1;
+        }
+    }
+    return found;
+}
+
+void recheck(Review& review, const ReviewFile& file, const ReviewTexts& texts, const QList<ReviewComment>& comments) {
+    QStringList after;
+    for (const ReviewComment& comment : comments) {
+        if (!comment.handled || (comment.path != file.change.path && comment.path != file.change.oldPath)) {
+            continue;
+        }
+        if (after.isEmpty() && texts.valid) {
+            after = texts.after.split(u'\n');
+        }
+        const int line = uniqueLine(comment, after);
+        // 相鄰一行也可能改變原意。找不到唯一位置時請人定位，不猜測。
+        // An adjacent edit can change the meaning. Leave ambiguous locations for a person to find.
+        const auto near = [line, &comment](const ReviewHunk& hunk) {
+            const auto& range = hunk.range;
+            return range.currentStart <= line + comment.lines - 1 &&
+                   range.currentStart + std::max(1, range.currentCount) >= line - 1;
+        };
+        if (!line || file.whole || std::any_of(file.hunks.cbegin(), file.hunks.cend(), near)) {
+            review.reconsider.insert(comment.id, line);
+        }
+    }
+}
+
+void addHunks(const CheckpointStore& store, Review& review, const QList<ReviewComment>& comments) {
     QList<QByteArray> blobs;
     for (const ReviewFile& file : std::as_const(review.files)) {
         if (isText(file.change) && blobs.size() < 2 * kMaxComparedFiles) {
@@ -193,6 +234,7 @@ void addHunks(const CheckpointStore& store, Review& review) {
             findOwn(store, file, texts, review.own);
             findSpace(file, texts, review.space);
         }
+        recheck(review, file, texts, comments);
         const bool unseen = std::any_of(file.hunks.cbegin(), file.hunks.cend(), [&review](const ReviewHunk& hunk) { return !review.isSeen(hunk.id, {}); });
         if (review.firstPath.isEmpty() && unseen) {
             review.firstPath = change.path;
@@ -335,7 +377,69 @@ std::optional<QByteArray> withoutHunk(const QByteArray& disk, const QString& pat
     return encodeText(result.join(u'\n'), encoding);
 }
 
-Review readReview(const CheckpointStore& store, const ReviewRequest& request) {
+int scopeMatch(const QStringList& scope, const QString& path) {
+    bool restricted = false;
+    bool included = false;
+    for (const QString& entry : scope) {
+        const bool exclude = entry.startsWith(u'!');
+        const QStringView rule = QStringView(entry).sliced(exclude ? 1 : 0);
+        restricted |= !exclude;
+        if (rule.endsWith(u'/') ? path.startsWith(rule) : path == rule) {
+            if (exclude) {
+                return -1;
+            }
+            included = true;
+        }
+    }
+    return !restricted || included ? 1 : 0;
+}
+
+namespace {
+
+void groupFiles(const CheckpointStore& store, Review& review, const QList<TreeChange>& full) {
+    const auto& request = review.request;
+    const bool incremental = !request.confirmedTree.isEmpty();
+    QHash<QString, int> scopes;
+    QSet<QString> previous;
+    for (const TreeChange& change : full) {
+        const int match = std::min(scopeMatch(request.scope, change.oldPath), scopeMatch(request.scope, change.path));
+        review.outside += match <= 0;
+        scopes.insert(change.path, match);
+        scopes.insert(change.oldPath, match);
+    }
+    if (incremental) {
+        const auto earlier = compareTrees(store, request.tree, request.confirmedTree, &review.error);
+        if (!review.error.isEmpty()) {
+            review.error = tr("The confirmed version is no longer available. Review the full handoff.");
+            return;
+        }
+        for (const TreeChange& change : earlier) {
+            previous << change.path << change.oldPath;
+        }
+        review.from = request.confirmedTree;
+    }
+    const auto changes = incremental ? compareTrees(store, review.from, review.to, &review.error) : full;
+    if (!review.error.isEmpty()) {
+        return;
+    }
+    for (const TreeChange& change : changes) {
+        ReviewFile file{change, {}, false, {}};
+        file.scope = scopes.value(change.path, scopes.value(change.oldPath, 1));
+        if (incremental) {
+            const bool again = previous.contains(change.oldPath) || previous.contains(change.path);
+            const bool restored = !scopes.contains(change.path) && !scopes.contains(change.oldPath);
+            file.progress = restored ? ReviewProgress::Restored : again ? ReviewProgress::Again : ReviewProgress::New;
+        }
+        review.files.append(file);
+    }
+    std::stable_sort(review.files.begin(), review.files.end(), [](const ReviewFile& a, const ReviewFile& b) {
+        return a.progress != b.progress ? a.progress < b.progress : a.scope < b.scope;
+    });
+}
+
+}  // namespace
+
+Review readReview(const CheckpointStore& store, const ReviewRequest& request, const QList<ReviewComment>& comments) {
     Review review;
     review.request = request;
     review.points = checkpoints(store);
@@ -371,10 +475,17 @@ Review readReview(const CheckpointStore& store, const ReviewRequest& request) {
         review.from = lastCommit;
         changes = compareTrees(store, review.from, review.to, &review.error);
     }
-    for (const TreeChange& change : std::as_const(changes)) {
-        review.files.append({change, {}, false, {}});
+    if (!review.error.isEmpty()) {
+        return review;
     }
-    addHunks(store, review);
+    if (handoff) {
+        groupFiles(store, review, changes);
+    } else {
+        for (const TreeChange& change : std::as_const(changes)) {
+            review.files.append({change, {}, false, {}});
+        }
+    }
+    addHunks(store, review, comments);
     return review;
 }
 

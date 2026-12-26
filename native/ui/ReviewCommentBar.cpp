@@ -183,7 +183,7 @@ bool ReviewCommentBar::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void ReviewCommentBar::setHandoff(int number, const QList<int>& ids) {
-    if (handoff_ == 0 && number == 0) {
+    if (handoff_ == number && handoffIds_ == QSet<int>(ids.cbegin(), ids.cend())) {
         return;
     }
     const QSignalBlocker quiet(filter_);
@@ -193,6 +193,13 @@ void ReviewCommentBar::setHandoff(int number, const QList<int>& ids) {
     filter_->setVisible(number > 0);
     list_->clear();
     refill();
+}
+
+void ReviewCommentBar::setReconsider(const QHash<int, int>& lines) {
+    if (reconsider_ != lines) {
+        reconsider_ = lines;
+        refill();
+    }
 }
 
 bool ReviewCommentBar::includes(int id) const {
@@ -231,7 +238,12 @@ void ReviewCommentBar::refill() {
         item->setData(Qt::UserRole, comment.id);
         item->setToolTip(Qt::convertFromPlainText(comment.handled ? comment.text + QStringLiteral("\n\n→ ") + comment.note : comment.text));
         if (comment.handled) {
-            item->setForeground(currentTheme().mutedForeground);
+            if (reconsider_.contains(comment.id)) {
+                const QString reason = reconsider_.value(comment.id) ? tr("Recheck") : tr("Locate manually");
+                item->setText(reason + QStringLiteral(" · ") + item->text());
+            } else {
+                item->setForeground(currentTheme().mutedForeground);
+            }
             item->setFlags(item->flags() & ~Qt::ItemIsUserCheckable);
         } else {
             item->setCheckState(selected.contains(comment.id) ? Qt::Checked : Qt::Unchecked);

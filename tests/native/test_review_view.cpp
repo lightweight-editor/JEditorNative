@@ -94,6 +94,57 @@ class TestReviewView : public QObject {
     QTemporaryDir store_;
 
 private slots:
+    void rememberOnlyDisplayedVersionAndRecheckComments() {
+        TestRepo repo;
+        repo.init();
+        Fixture fixture(store_.path(), repo.dir.path());
+        auto& panel = fixture.panel;
+        QTRY_VERIFY_WITH_TIMEOUT(panel.hasShownDifference(), kTimeoutMs);
+        std::optional<je::Checkpoint> point;
+        fixture.queue.takeHandoff(&panel, [&point](const auto& saved, const QString&) { point = saved; });
+        QTRY_VERIFY_WITH_TIMEOUT(point.has_value(), kTimeoutMs);
+        fixture.comments.add({.path = "example.txt", .line = 1, .code = "anchor", .text = "question"});
+        fixture.comments.setHandled(1, true, "answered");
+        repo.write("example.txt", "anchor\nfirst\n");
+        panel.reviewHandoff(2, *point, {1});
+        QTRY_COMPARE_WITH_TIMEOUT(panel.review().from, point->tree, kTimeoutMs);
+        auto* remember = panel.findChild<QPushButton*>("rememberHandoff");
+        auto* toggle = panel.findChild<QPushButton*>("toggleHandoff");
+        auto* filter = panel.findChild<QCheckBox*>("handoffCommentsOnly");
+        auto* list = panel.findChild<QListWidget*>("reviewComments");
+        QVERIFY(remember && toggle && filter && list);
+        QVERIFY(list->item(0)->text().contains("Recheck"));
+        filter->click();
+        QSignalSpy confirmed(&panel, &je::ReviewPanel::handoffConfirmed);
+        QSignalSpy inspected(&panel, &je::ReviewPanel::handoffInspected);
+        const QString seen = panel.review().to;
+        repo.write("example.txt", "anchor\nsecond\nanchor\n");
+        remember->click();
+        QCOMPARE(confirmed.count(), 1);
+        QCOMPARE(confirmed.first().at(1).toString(), seen);
+        toggle->click();
+        QTRY_COMPARE_WITH_TIMEOUT(panel.review().from, seen, kTimeoutMs);
+        QVERIFY(panel.review().to != seen);
+        QVERIFY(!inspected.isEmpty());
+        QCOMPARE(inspected.last().at(2).toInt(), -1);
+        QVERIFY(!filter->isChecked());
+        QVERIFY(list->item(0)->text().contains("Locate manually"));
+        QVERIFY(fixture.comments.find(1)->handled);
+        toggle->click();
+        QTRY_COMPARE_WITH_TIMEOUT(panel.review().from, point->tree, kTimeoutMs);
+        QVERIFY(!filter->isChecked());
+        QVERIFY(inspected.last().at(2).toInt() >= 0);
+        panel.reviewHandoff(3, *point, {1}, QString(40, u'a'), point->time);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isLoading(), kTimeoutMs);
+        const auto previous = panel.review().to;
+        toggle->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isLoading(), kTimeoutMs);
+        QCOMPARE(panel.review().to, previous);
+        QCOMPARE(panel.review().from, point->tree);
+        QVERIFY(filter->text().contains("#3"));
+        QVERIFY(fixture.shows("no longer available"));
+    }
+
     void onlyMeaninglessSpaceIsIgnored_data() {
         QTest::addColumn<QString>("path");
         QTest::addColumn<QString>("before");

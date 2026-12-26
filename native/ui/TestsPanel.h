@@ -15,6 +15,7 @@
 #include <optional>
 
 class QCheckBox;
+class QDialog;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
@@ -31,6 +32,7 @@ namespace je {
 class CheckpointQueue;
 class ConsoleOutput;
 class ConsoleProcess;
+bool sameLocalCommand(const RunCommand& a, const RunCommand& b);
 
 /// 遠端專案的測試在執行前要先上傳改過的檔案；done(false) 表示沒有成功，不要執行。
 /// Before the tests of a remote project run, changed files are uploaded; done(false) means that failed and nothing runs.
@@ -185,6 +187,11 @@ public:
     void forgetHandoff(int number);
     void resetHandoffProject();
     QString handoffSummary(int number) const;
+    bool handoffVerified(int number, const QString& tree) const;
+    bool handoffPassed(int number, const QString& nodeId, const QString& tree) const;
+    QStringList handoffTargets(int number) const;
+    int handoffRevision(int number) const;
+    void setIntegrationContext(std::function<QString()> root, std::function<QString()> branch, std::function<QString()> unsaved);
     QList<TestCaseResult> handoffFailures(int number) const;
     void setHandoffChecks(CheckpointQueue* queue, std::function<bool()> unsaved);
     void checkHandoff(int number, QObject* context, std::function<void()> ready);
@@ -196,6 +203,7 @@ public:
 
 signals:
     void handoffChanged(int number);
+    void handoffTargetReplaced(int number, const QString& previous, const QString& replacement);
     void locationActivated(const QString& path, int line, int column);
     void debugRequested(const je::RunCommand& command);
     void sendRequested(const QString& text);
@@ -211,6 +219,13 @@ private:
         QPointer<TestConsole> console;
         RunCommand command;
         QStringList ids;
+        QStringList selected;
+        QHash<QString, TargetEvidence> evidence;
+        QMap<QString, QStringList> sources;
+        QStringList unexpected;
+        QStringList retired;
+        int revision = 1;
+        bool complete = false;
         QString baseline;
         int rerun = 0;
         QString result;
@@ -222,6 +237,23 @@ private:
     };
     TestConsole* handoffSource(int session) const;
     void rerunHandoff();
+    void runTargets(const QStringList& selected);
+    void recordTargets(Handoff& handoff);
+    void showCases();
+    void fillCases();
+    void previewTests(const QStringList& ids);
+    void importTests(TestConsole* console);
+    void mergeTests(TestConsole* console, const QStringList& ids, const QString& source);
+    void replaceTarget(const QString& id, const QString& candidate);
+    void debugTarget(const QString& id);
+    QString integrationRoot(const RunCommand& command) const;
+    QString integrationLabel(const TestConsole& console) const;
+    std::function<QString()> root_;
+    std::function<QString()> branch_;
+    std::function<QString()> unsavedNote_;
+    QPointer<QDialog> caseDialog_;
+    QPointer<QDialog> transfer_;
+    int nextIntegration_ = 0;
     void finishHandoff(const TestConsole& console);
     void sample(QObject* context, std::function<void(const QString&)> ready);
     void updateSample(int number, int rerun, bool atEnd, const QString& tree);

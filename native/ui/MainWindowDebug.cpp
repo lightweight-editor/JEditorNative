@@ -4,6 +4,7 @@
 #include "core/JavaScriptDebug.h"
 #include "core/RemoteJobs.h"
 #include "core/Settings.h"
+#include "ui/AgentHandoffDialog.h"
 #include "ui/CodeEditor.h"
 #include "ui/DebugPanel.h"
 #include "ui/Icons.h"
@@ -134,6 +135,14 @@ void MainWindow::createDebugPanel() {
     debugPanel_ = new DebugPanel(debugSession_, this, fileIndex_);
     // 先建立：結束時它要比 onDebugFinished 早知道是誰開始的 / Created first: when a session ends it must know before onDebugFinished runs.
     sharedDebug_ = new SharedDebug(debugSession_, this);
+    connect(sharedDebug_, &SharedDebug::stopChosen, this, [this](const QString& text) {
+        handoffDialog()->addDebugStop(text, sharedDebug_->stopCurrent());
+    });
+    connect(sharedDebug_, &SharedDebug::stopExpired, this, [this](bool ended) {
+        if (handoff_) {
+            handoff_->expireDebugStop(ended);
+        }
+    });
     debugPanel_->addBar(sharedDebug_->createBar(debugPanel_));
     // 偵錯視窗沒有打開時也看得到、也能接手 / Visible, and able to take over, while the Debug window is closed.
     takeOverButton_ = new QToolButton(this);
@@ -224,6 +233,11 @@ void MainWindow::createDebugActions(QMenu* runMenu) {
     connect(send, &QAction::triggered, this, &MainWindow::sendDebugStateToAgent);
     debugPanel_->addToolbarAction(send);
     pausedActions_.append(send);
+    auto* choose = runMenu->addAction(icon(IconId::Pin), tr("Choose Stop Details for Handoff…"));
+    choose->setObjectName(QStringLiteral("chooseDebugStop"));
+    connect(choose, &QAction::triggered, this, [this] { sharedDebug_->chooseStop(debugPanel_, projectRoot_); });
+    debugPanel_->addToolbarAction(choose);
+    pausedActions_.append(choose);
     updateDebugState();
 }
 

@@ -24,6 +24,7 @@
 #include "ui/EmptyEditor.h"
 #include "ui/FindBar.h"
 #include "ui/GitIntegration.h"
+#include "ui/AgentHandoffDialog.h"
 #include "ui/Icons.h"
 #include "ui/UsagePanel.h"
 #include "ui/ReplaceJob.h"
@@ -110,6 +111,13 @@ constexpr double kFirstRunBottomShare = 0.28;
 // 以 16 像素行高設計的尺寸，經 scaled() 跟著字型縮放 / Sizes designed at a 16-pixel line height, scaled with the font.
 constexpr int kStatusBarHeight = 28;
 constexpr int kStatusLabelMargin = 5;
+
+QPlainTextEdit* createLogView(QWidget* parent) {
+    auto* log = new QPlainTextEdit(parent);
+    log->setReadOnly(true);
+    log->setMaximumBlockCount(kLogLineLimit);
+    return log;
+}
 
 }  // namespace
 
@@ -207,8 +215,8 @@ void MainWindow::createDocks() {
     connect(projectTree_, &ProjectView::pathRenamed, this, &MainWindow::onPathRenamed);
     connect(projectTree_, &ProjectView::pathDeleted, this, &MainWindow::onPathDeleted);
     connect(projectTree_, &ProjectView::reindexRequested, fileIndex_, &FileIndex::refresh);
-    connect(projectTree_, &ProjectView::message, this,
-            [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+    const auto showMessage = [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); };
+    connect(projectTree_, &ProjectView::message, this, showMessage);
 
     problems_ = new ProblemsPanel(lsp_, this);
     connect(problems_, &ProblemsPanel::sendRequested, this, &MainWindow::sendToAgent);
@@ -218,14 +226,10 @@ void MainWindow::createDocks() {
     connect(search_, &SearchPanel::written, this, &MainWindow::recordOwnChanges);
     usages_ = new UsagePanel(fileIndex_, [this] { return editors(); }, this);
     connect(usages_, &UsagePanel::resultsReady, this, [this] { showBottomPanel(usages_); });
-    connect(usages_, &UsagePanel::message, this, [this](const QString& text) {
-        statusBar()->showMessage(text, kStatusMessageMs);
-    });
+    connect(usages_, &UsagePanel::message, this, showMessage);
     createDebugPanel();
     createTestsPanel();
-    log_ = new QPlainTextEdit(this);
-    log_->setReadOnly(true);
-    log_->setMaximumBlockCount(kLogLineLimit);
+    log_ = createLogView(this);
     bottomTabs_ = toolWindows_->tabs(ToolSide::Bottom);
     bottomDock_ = toolWindows_->dock(ToolSide::Bottom);
     toolWindows_->addPanel(QStringLiteral("problems"), problems_, tr("Problems"));
@@ -254,10 +258,11 @@ void MainWindow::createDocks() {
                                [this](std::function<void()> resume) { return saveAll(std::move(resume)); },
                                [this](const QString& path) { requestOpenProject(path); },
                                [this](const QString& path) { reviewProject(path); }, [this] { return agents_; },
-                               [this](const QString& folder, const AgentRequest& request) { projectWindow(folder)->startAgent(request); }, [this] { startOnIssue(); }});
+                               [this](const QString& folder, const AgentRequest& request) { projectWindow(folder)->startAgent(request); }, [this] { startOnIssue(); },
+                               [this](const Coordination& value) { handoffDialog()->addCoordination(value); }});
     connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
     connect(git_, &GitIntegration::sendRequested, this, &MainWindow::sendToAgent);
-    connect(git_, &GitIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+    connect(git_, &GitIntegration::message, this, showMessage);
     connect(terminal_, &TerminalPanel::locationActivated, this, open);
     createCodeIntelligence();
 }

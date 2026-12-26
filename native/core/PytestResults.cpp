@@ -2,6 +2,10 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSet>
 #include <QRegularExpression>
 #include <QXmlStreamReader>
@@ -254,6 +258,140 @@ TestTargetMatch matchTestTargets(const QStringList& targets, const QList<TestCas
     }
     match.missing = static_cast<int>(pending.size());
     return match;
+}
+
+void TargetEvidence::record(TargetObservation observation, bool reliable) {
+    if (confirmed) {
+        previous = current;
+    }
+    current = observation;
+    confirmed = reliable;
+}
+
+TargetEvidence::Change TargetEvidence::change() const {
+    using State = TargetObservation::State;
+    if (previous.state == State::Failed) {
+        if (current.state == State::Passed) {
+            return Change::Fixed;
+        }
+        if (current.state == State::Failed) {
+            return Change::StillFailed;
+        }
+    }
+    return previous.state == State::Passed && current.state == State::Failed ? Change::Regressed : Change::None;
+}
+
+TargetBatch observeTargets(const QStringList& ids, const QList<TestCaseResult>& results, int session, const QDateTime& began) {
+    using State = TargetObservation::State;
+    TargetBatch batch;
+    constexpr qsizetype kUnexpectedLimit = 100;
+    for (const auto& id : ids) {
+        batch.targets.insert(id, TargetObservation{State::Missing, session, began});
+    }
+    for (const auto& result : results) {
+        auto item = batch.targets.find(result.nodeId);
+        if (item == batch.targets.end() || item->state != State::Missing) {
+            if (batch.unexpected.size() < kUnexpectedLimit) {
+                batch.unexpected.append(result.nodeId);
+            }
+            continue;
+        }
+        item->seconds = result.seconds;
+        item->state = result.outcome == TestCaseResult::Outcome::Passed ? State::Passed
+                      : result.outcome == TestCaseResult::Outcome::Skipped ? State::Skipped : State::Failed;
+    }
+    return batch;
+}
+
+bool validTestNode(const QString& id) {
+    const qsizetype separator = id.indexOf(QStringLiteral("::"));
+    static const QRegularExpression control(QStringLiteral(R"([\p{Cc}\p{Cf}\p{Zl}\p{Zp}])"));
+    if (separator < 1 || separator + 2 >= id.size() || id.startsWith(u'-') || id.startsWith(u'@')
+        || id.trimmed() != id || id.contains(control)) {
+        return false;
+    }
+    const auto file = id.left(separator);
+    if (!file.endsWith(QStringLiteral(".py")) || file.contains(u':') || file.contains(u'\\')) {
+        return false;
+    }
+    for (const auto& part : file.split(u'/')) {
+        if (part.isEmpty() || part.endsWith(u'.') || part.trimmed() != part) {
+            return false;
+        }
+    }
+    return true;
+}
+
+QString encodeTestList(const TestList& list) {
+    QJsonArray nodes;
+    for (const auto& id : list.ids) {
+        nodes.append(QJsonObject{{"path", id.section(QStringLiteral("::"), 0, 0)}, {"id", id}});
+    }
+    const QJsonObject object{{"format", "jeditor-tests/1"}, {"source", list.source}, {"version", list.version}, {"nodes", nodes}};
+    return QString::fromUtf8(QJsonDocument(object).toJson());
+}
+
+std::optional<TestList> decodeTestList(const QString& data) {
+    constexpr qsizetype kMaxList = 128 * 1024;
+    constexpr qsizetype kMaxNodes = 100;
+    constexpr qsizetype kMaxLabel = 256;
+    if (data.size() > kMaxList) {
+        return {};
+    }
+    const auto object = QJsonDocument::fromJson(data.toUtf8()).object();
+    TestList list{object.value("source").toString(), object.value("version").toString(), {}};
+    const auto nodes = object.value("nodes").toArray();
+    static const QRegularExpression control(QStringLiteral(R"([\p{Cc}\p{Cf}\p{Zl}\p{Zp}])"));
+    if (object.size() != 4 || object.value("format").toString() != QStringLiteral("jeditor-tests/1")
+        || nodes.isEmpty() || nodes.size() > kMaxNodes || list.source.trimmed().isEmpty() || list.version.trimmed().isEmpty()
+        || list.source.size() > kMaxLabel || list.version.size() > kMaxLabel || (list.source + list.version).contains(control)) {
+        return {};
+    }
+    for (const auto& entry : nodes) {
+        const auto node = entry.toObject();
+        const auto id = node.value("id").toString();
+        if (node.size() != 2 || !validTestNode(id) || node.value("path").toString() != id.section(QStringLiteral("::"), 0, 0)) {
+            return {};
+        }
+        list.ids.append(id);
+    }
+    list.ids.removeDuplicates();
+    return list;
+}
+
+QStringList resolveTestList(const TestList& list, const QList<TestCaseResult>& local) {
+    QSet<QString> wanted(list.ids.cbegin(), list.ids.cend());
+    QStringList matched;
+    for (const auto& test : local) {
+        if (!wanted.contains(test.nodeId)) {
+            continue;
+        }
+        if (!validTestNode(test.nodeId) || test.file != test.nodeId.section(QStringLiteral("::"), 0, 0)
+            || test.name.isEmpty() || matched.contains(test.nodeId)) {
+            return {};
+        }
+        // 貼入內容只用於比對，執行時只取本機報告中的節點。
+        // Pasted text is a lookup key only. Take execution targets from the local report.
+        matched.append(test.nodeId);
+    }
+    return matched.size() == wanted.size() ? matched : QStringList{};
+}
+
+bool testFilesInside(const QString& project, const QString& directory, const QStringList& ids) {
+    const auto root = QFileInfo(project).canonicalFilePath();
+    if (root.isEmpty()) {
+        return false;
+    }
+    for (const auto& id : ids) {
+        const QFileInfo file(QDir(directory), id.section(QStringLiteral("::"), 0, 0));
+        const auto canonical = file.canonicalFilePath();
+        const auto relative = QDir(root).relativeFilePath(canonical);
+        if (!validTestNode(id) || !file.isFile() || canonical.isEmpty() || !QDir::isRelativePath(relative)
+            || relative.startsWith(QStringLiteral("../"))) {
+            return false;
+        }
+    }
+    return !ids.isEmpty();
 }
 
 TestRunSummary summarize(const QList<TestCaseResult>& results) {

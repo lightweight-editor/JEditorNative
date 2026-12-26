@@ -96,6 +96,43 @@ class TestReview : public QObject {
     je::CheckpointStore open(const TestRepo& repo) { return je::openCheckpointStore(repo.context(), store_.path(), nullptr); }
 
 private slots:
+    void handoffClassifiesFilesAndChecksBothRenamePaths() {
+        TestRepo repo;
+        repo.init();
+        const auto store = open(repo);
+        const auto point = je::recordCheckpoint(store, je::snapshotTree(store, nullptr), je::Checkpoint::Kind::Handoff);
+        QVERIFY(point);
+        repo.write("added.txt", "new\n");
+        repo.write("other.txt", "first\n");
+        const QString confirmed = je::snapshotTree(store, nullptr);
+        QVERIFY(QFile::remove(repo.dir.filePath("added.txt")));
+        repo.write("other.txt", "again\n");
+        QVERIFY(QFile::rename(repo.dir.filePath("example.txt"), repo.dir.filePath("moved.txt")));
+        je::ReviewRequest request{je::ReviewBase::Point, point->tree, point->time};
+        request.scope = {"example.txt", "other.txt"};
+        request.confirmedTree = confirmed;
+        const auto review = je::readReview(store, request);
+        QVERIFY2(review.error.isEmpty(), qPrintable(review.error));
+        QCOMPARE(review.from, confirmed);
+        QCOMPARE(review.outside, 1);
+        QCOMPARE(review.files.size(), 3);
+        for (const auto& file : review.files) {
+            QCOMPARE(file.progress, file.change.path == "moved.txt" ? je::ReviewProgress::New :
+                                    file.change.path == "other.txt" ? je::ReviewProgress::Again : je::ReviewProgress::Restored);
+        }
+        request.confirmedTree = QString(40, u'a');
+        QVERIFY(!je::readReview(store, request).error.isEmpty());
+        request.confirmedTree.clear();
+        request.scope = {"moved.txt", "!example.txt", "other.txt"};
+        const auto full = je::readReview(store, request);
+        QCOMPARE(full.outside, 1);
+        QCOMPARE(full.files.first().scope, -1);
+        QCOMPARE(je::scopeMatch({"src/", "!src/a"}, "src/a"), -1);
+        QCOMPARE(je::scopeMatch({"src/"}, "src2/a"), 0);
+        QCOMPARE(je::scopeMatch({"!src/"}, "other"), 1);
+        QCOMPARE(je::scopeMatch({}, "other"), 1);
+    }
+
     void handoffDoesNotMoveTheLastReview() {
         TestRepo repo;
         repo.init();

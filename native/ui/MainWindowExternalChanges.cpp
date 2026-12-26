@@ -36,6 +36,8 @@ void MainWindow::createExternalChanges() {
     auto* watcher = new ProjectWatcher(this);
     checkpoints_ = new CheckpointQueue(QDir(configDirectory()).filePath(QStringLiteral("checkpoints")), this);
     tests_->setHandoffChecks(checkpoints_, [this] { return !unsavedNote().isEmpty(); });
+    tests_->setIntegrationContext([this] { return projectRoot_; }, [this] { return git_->repository()->status().branch; },
+                                  [this] { return unsavedNote(); });
     comments_ = new ReviewCommentStore(checkpoints_, this);
     connect(comments_, &ReviewCommentStore::handled, this, [this](const ReviewComment& comment) {
         statusBar()->showMessage(tr("The comment on %1, line %2 was dealt with: %3").arg(comment.path).arg(comment.line).arg(comment.note), kMessageMs);

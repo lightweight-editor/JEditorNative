@@ -23,6 +23,50 @@ class TestPytestResults : public QObject {
     Q_OBJECT
 
 private slots:
+    void targetedEvidenceKeepsPriorResultsAndParameters() {
+        using State = je::TargetObservation::State;
+        using Change = je::TargetEvidence::Change;
+        je::TargetEvidence evidence;
+        const auto when = QDateTime::currentDateTimeUtc();
+        evidence.record({State::Failed, 1, when}, true);
+        evidence.record({State::Failed, 2, when}, true);
+        QCOMPARE(evidence.change(), Change::StillFailed);
+        evidence.record({State::Incomplete, 3, when}, false);
+        QCOMPARE(evidence.previous.session, 2);
+        evidence.record({State::Passed, 4, when}, false);
+        QCOMPARE(evidence.previous.session, 2);
+        QCOMPARE(evidence.change(), Change::Fixed);
+        evidence.confirm();
+        evidence.record({State::Failed, 5, when}, true);
+        QCOMPARE(evidence.change(), Change::Regressed);
+        const auto results = je::parseJUnitXml(kXml);
+        const QStringList ids{results.at(1).nodeId, results.at(2).nodeId, "tests/test_math.py::TestDivide::test_zero[2]"};
+        const auto batch = je::observeTargets(ids, results, 6, when);
+        QCOMPARE(batch.targets.value(ids.at(0)).state, State::Failed);
+        QCOMPARE(batch.targets.value(ids.at(1)).state, State::Skipped);
+        QCOMPARE(batch.targets.value(ids.at(2)).state, State::Missing);
+        QCOMPARE(batch.unexpected.size(), 2);
+    }
+
+    void integrationListRequiresSafeExactLocalNodes() {
+        const auto results = je::parseJUnitXml(kXml);
+        const auto id = results.at(1).nodeId;
+        const auto data = je::encodeTestList({"A #1", "v1", {id}});
+        const auto list = je::decodeTestList(data);
+        QVERIFY(list.has_value());
+        QCOMPARE(list->ids, QStringList{id});
+        QCOMPARE(je::resolveTestList(*list, results), QStringList{id});
+        QVERIFY(je::resolveTestList(*list, {results.first()}).isEmpty());
+        QVERIFY(je::resolveTestList(*list, {results.at(1), results.at(1)}).isEmpty());
+        QVERIFY(je::resolveTestList({"A", "v1", {QString(id).replace("[1]", "[2]")}}, results).isEmpty());
+        QVERIFY(!je::decodeTestList(QString(data).replace("{", "{\"command\":\"pytest\",")));
+        for (const auto* path : {"../x.py", "/a.py", "--bad.py", "@options.py", "x/../t.py",
+                                 "C:/a.py", "a\\b.py", "a/.. /x.py", "a.py\n"}) {
+            const QString bad = QString::fromUtf8(path) + "::test_a";
+            QVERIFY(!je::decodeTestList(je::encodeTestList({"A", "v1", {bad}})));
+        }
+    }
+
     void targetedResultsRequireEachExactNodeOnce() {
         const auto cases = je::parseJUnitXml(kXml);
         const QStringList ids{cases[1].nodeId};

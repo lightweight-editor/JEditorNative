@@ -32,6 +32,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QDialogButtonBox>
+#include <QTimer>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -169,6 +171,90 @@ private slots:
         }
         QFile::remove(QDir(je::configDirectory()).filePath("agent-usage.json"));
         QFile::remove(QDir(je::configDirectory()).filePath(je::kClaudeLimitsFile));
+    }
+
+    void scopeConditionsAndExpiredStops() {
+        Window w;
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        QTimer::singleShot(0, draft, [draft] {
+            auto* rules = draft->findChild<QPlainTextEdit*>("handoffScope");
+            auto* ok = draft->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            rules->setPlainText("../secret");
+            const bool blocked = !ok->isEnabled();
+            rules->setPlainText("src/\n!src/generated.py");
+            draft->findChild<QLineEdit*>("handoffCondition")->setText("Round once only");
+            ok->click();
+            QVERIFY(blocked);
+        });
+        draft->findChild<QPushButton*>("handoffTerms")->click();
+        auto* preview = draft->findChild<QPlainTextEdit*>("handoffPreview");
+        QVERIFY(preview->toPlainText().contains("!src/generated.py"));
+        QVERIFY(preview->toPlainText().contains("Round once only"));
+        draft->findChild<QPushButton*>("handoffClear")->click();
+        draft->addDebugStop("amount = 42", [] { return true; });
+        QVERIFY(preview->toPlainText().contains("amount = 42"));
+        draft->expireDebugStop(false);
+        QVERIFY(!draft->findChild<QPushButton*>("handoffCopy")->isEnabled());
+        draft->expireDebugStop(true);
+        QVERIFY(preview->toPlainText().isEmpty());
+        draft->reject();
+    }
+
+    void acceptanceRequiresTheReviewedVersion() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        Window w;
+        write(w.root + "/agent.py", kAgentScript);
+        auto* terminals = w.window.findChild<je::TerminalPanel*>();
+        for (QWidget* parent = terminals; parent; parent = parent->parentWidget()) {
+            parent->show();
+        }
+        terminals->openCommand({python, w.root + "/agent.py"}, w.root, QProcessEnvironment::systemEnvironment(), "Agent");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.agents->agents().isEmpty(), kTimeoutMs);
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        draft->findChild<QPlainTextEdit*>("handoffGoal")->setPlainText("Fix it");
+        draft->findChild<QPushButton*>("handoffCheckpoint")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!draft->isVisible() && !read(w.root + "/got.bin").isEmpty(), kTimeoutMs);
+        auto* queue = w.window.findChild<je::CheckpointQueue*>();
+        auto tree = std::make_shared<QString>();
+        queue->run(draft, [tree](const je::CheckpointStore& store, const QString&) {
+            QString error;
+            *tree = je::snapshotTree(store, &error);
+        }, [draft, tree] { draft->inspected(1, *tree, 0, 0, 0); });
+        draft->edit();
+        QTimer timer;
+        int shown = 0;
+        bool allowed = false;
+        connect(&timer, &QTimer::timeout, draft, [&] {
+            auto* save = draft->findChild<QPushButton*>("handoffSaveDecision");
+            if (!save || !save->isVisible()) {
+                return;
+            }
+            ++shown;
+            draft->findChild<QComboBox*>("handoffDecision")->setCurrentIndex(2);
+            allowed = save->isEnabled();
+            if (shown == 1 && allowed) {
+                save->click();
+            } else {
+                draft->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+            }
+        });
+        timer.start(20);
+        auto* assess = draft->findChild<QPushButton*>("handoffAssess");
+        assess->click();
+        QTRY_COMPARE_WITH_TIMEOUT(shown, 1, kTimeoutMs);
+        QVERIFY(allowed);
+        auto* status = draft->findChild<QLabel*>("handoffStatusMessage");
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("Recorded"), kTimeoutMs);
+        write(w.root + "/new.py", "pass\n");
+        assess->click();
+        QTRY_COMPARE_WITH_TIMEOUT(shown, 2, kTimeoutMs);
+        QVERIFY(!allowed);
+        draft->reject();
     }
 
     void cancelledDraftStaysInItsProject() {
@@ -362,6 +448,14 @@ private slots:
         auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
         QVERIFY(draft);
         draft->addComments({1, 2});
+        QTimer::singleShot(0, draft, [draft] {
+            auto* evidence = draft->findChild<QComboBox*>("handoffEvidence");
+            evidence->setCurrentIndex(evidence->findText("#1 ", Qt::MatchStartsWith));
+            draft->findChild<QLineEdit*>("handoffCondition")->setText("Verify low limit");
+            draft->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        draft->findChild<QPushButton*>("handoffTerms")->click();
+        QVERIFY(draft->findChild<QPlainTextEdit*>("handoffPreview")->toPlainText().contains("Verify low limit"));
         auto* paste = draft->findChild<QPushButton*>("handoffPaste");
         paste->click();
         QTRY_VERIFY_WITH_TIMEOUT(!draft->isVisible() && !read(w.root + "/got.bin").isEmpty(), kTimeoutMs);
@@ -386,6 +480,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(preview->toPlainText().contains("test_high"), kTimeoutMs);
         QVERIFY(preview->toPlainText().contains("high comment"));
         QVERIFY(!preview->toPlainText().contains("low comment"));
+        QVERIFY(!preview->toPlainText().contains("Verify low limit"));
         QVERIFY(!preview->toPlainText().contains("test_low"));
         QVERIFY(draft->findChild<QComboBox*>("handoffRecipient")->currentText().contains(agent->name()));
         write(w.root + "/another.py", "pass\n");
@@ -541,6 +636,104 @@ private slots:
         QVERIFY(list->item(1)->text().contains("New round"));
         w.agents->forget(terminal);
         QTRY_COMPARE_WITH_TIMEOUT(list->count(), 1, kTimeoutMs);
+    }
+
+    void filtersAndLaterLeaveTheGlobalQueueAlone() {
+        Window w;
+        QTemporaryDir other;
+        auto* list = w.find<QListWidget>("agentPending");
+        w.find<QTabWidget>("agentPages")->setCurrentWidget(list->parentWidget());
+        const auto now = QDateTime::currentDateTimeUtc();
+        je::AgentSession done{{}, "Same", w.root, je::agentTerminalName(711), Phase::Done, "Ready", now};
+        QVERIFY(je::saveTerminalAgent(w.agents->folder(), done));
+        QVERIFY(je::saveTerminalAgent(w.agents->folder(), {{}, "Same", other.path(), je::agentTerminalName(712), Phase::Waiting, "Allow?", now}));
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 2, kTimeoutMs);
+        auto* project = w.find<QComboBox>("pendingProject");
+        auto* hidden = w.find<QLabel>("pendingHidden");
+        auto* later = w.find<QToolButton>("pendingLater");
+        auto* restore = w.find<QToolButton>("pendingRestore");
+        QVERIFY(project && hidden && later && restore);
+        project->setCurrentIndex(1);
+        QCOMPARE(list->count(), 1);
+        QVERIFY(hidden->isVisible() && hidden->text().contains("1"));
+        list->setCurrentRow(0);
+        later->click();
+        QCOMPARE(list->count(), 0);
+        project->setCurrentIndex(0);
+        QCOMPARE(list->count(), 1);
+        list->setCurrentRow(0);
+        QVERIFY(!later->isEnabled());
+        QCOMPARE(w.agents->needYou().size(), 2);
+        QCOMPARE(w.agents->needYou().first().phase, Phase::Waiting);
+        QVERIFY(!w.agents->isSeen(done));
+        emit restore->menu()->aboutToShow();
+        QVERIFY(!restore->menu()->actions().isEmpty());
+        restore->menu()->actions().first()->trigger();
+        QCOMPARE(list->count(), 2);
+        list->setCurrentRow(1);
+        later->click();
+        QCOMPARE(list->count(), 1);
+        done.since = now.addSecs(1);
+        QVERIFY(je::saveTerminalAgent(w.agents->folder(), done));
+        QTRY_COMPARE(list->count(), 2);
+        QVERIFY(!restore->isEnabled());
+        auto* reason = w.find<QComboBox>("pendingReason");
+        auto* group = w.find<QComboBox>("pendingGroup");
+        QVERIFY(reason && group);
+        reason->setCurrentIndex(1);
+        QCOMPARE(list->count(), 1);
+        QVERIFY(list->item(0)->text().contains("Allow?"));
+        reason->setCurrentIndex(0);
+        group->setCurrentIndex(3);
+        QVERIFY(list->item(0)->text().startsWith("Same\n"));
+        list->setCurrentRow(1);
+        later->click();
+        w.panel->setProject(other.path());
+        QCOMPARE(group->currentIndex(), 0);
+        QCOMPARE(list->count(), 2);
+    }
+
+    void handoffLinksBelongToOneLocalTurn() {
+        Window w;
+        auto* terminals = w.window.findChild<je::TerminalPanel*>();
+        for (QWidget* parent = terminals; parent; parent = parent->parentWidget()) {
+            parent->show();
+        }
+        auto* terminal = terminals->openCommand({QStringLiteral(JEDITOR_FAKE_AGENT)}, w.root, QProcessEnvironment::systemEnvironment(), "Agent");
+        QVERIFY(terminal);
+        QTRY_VERIFY_WITH_TIMEOUT(terminal->processId() > 0, kTimeoutMs);
+        auto* list = w.find<QListWidget>("agentPending");
+        w.find<QTabWidget>("agentPages")->setCurrentWidget(list->parentWidget());
+        const QString name = terminal->name();
+        je::AgentSession done{{}, "Same", w.root, name, Phase::Done, "Ready", QDateTime::currentDateTimeUtc()};
+        QVERIFY(je::saveTerminalAgent(w.agents->folder(), done));
+        w.panel->setHandoffLookup([name](const QString& id) {
+            return id == name ? QList<QPair<int, QString>>{{3, "#3 · two open"}} : QList<QPair<int, QString>>{};
+        });
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 1, kTimeoutMs);
+        list->setCurrentRow(0);
+        auto* links = w.find<QToolButton>("pendingLink");
+        auto* tests = w.find<QToolButton>("pendingTests");
+        QVERIFY(links && tests);
+        QTRY_VERIFY(links->isEnabled());
+        QVERIFY(!tests->isEnabled());
+        emit links->menu()->aboutToShow();
+        QVERIFY(!links->menu()->actions().isEmpty());
+        auto* candidate = links->menu()->actions().first();
+        candidate->trigger();
+        QTRY_VERIFY(list->count() == 1 && list->item(0)->text().contains("two open"));
+        QSignalSpy opened(w.panel, &je::AgentPanel::handoffActivated);
+        tests->click();
+        QTRY_COMPARE(opened.size(), 1);
+        QCOMPARE(opened.first().at(1).toInt(), 3);
+        QVERIFY(opened.first().at(2).toBool());
+        done.since = done.since.addSecs(1);
+        QVERIFY(je::saveTerminalAgent(w.agents->folder(), done));
+        QTRY_VERIFY(list->count() == 1 && list->item(0)->data(Qt::UserRole).toString() == done.turn());
+        candidate->trigger();
+        list->setCurrentRow(0);
+        QVERIFY(!tests->isEnabled());
+        QVERIFY(!list->item(0)->text().contains("two open"));
     }
 
     void openingPendingTurnsInAnotherWindow() {

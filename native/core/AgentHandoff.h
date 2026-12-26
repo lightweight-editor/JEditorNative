@@ -15,6 +15,24 @@ struct ReviewComment;
 struct TestCaseResult;
 
 enum class HandoffPurpose { Work, Review, Return };
+enum class HandoffDecision { Pending, Accepted, Revise, TakeOver };
+
+struct HandoffCriterion {
+    QString text;
+    int commentId = 0;
+    QString nodeId;
+};
+
+struct HandoffInspection {
+    QString tree;
+    int unseen = -1;
+    int outside = 0;
+    int reconsider = 0;
+    bool operator==(const HandoffInspection&) const = default;
+};
+
+bool validScopePath(const QString& rule);
+QStringList scopeIntersections(const QStringList& first, const QStringList& second);
 
 struct HandoffReceipt {
     int number = 0;
@@ -25,6 +43,21 @@ struct HandoffReceipt {
     QDateTime time;
     QList<int> comments;
     std::optional<Checkpoint> point;
+    QStringList scope;
+    QList<HandoffCriterion> criteria;
+    bool hasTests = false;
+    QString confirmedTree;
+    QDateTime confirmedAt;
+    HandoffInspection inspected;
+    HandoffDecision decision = HandoffDecision::Pending;
+    QDateTime decidedAt;
+    QString decidedTree;
+    HandoffInspection decidedInspection;
+    int decidedRevision = 0;
+    QList<int> checkedCriteria;
+
+    void decide(HandoffDecision choice, const QString& tree, int revision, const QList<int>& checked);
+    bool acceptedFor(const QString& tree, int revision) const;
 };
 
 class HandoffHistory {
@@ -32,6 +65,9 @@ public:
     static constexpr int kCapacity = 5;
     const QList<HandoffReceipt>& recent() const { return recent_; }
     const HandoffReceipt* find(int number) const;
+    HandoffReceipt* entry(int number);
+    bool rememberReview(int number, const QString& tree, const QDateTime& when);
+    QList<int> children(int number) const;
     const HandoffReceipt* current() const { return find(selected_); }
     bool select(int number);
     /// 傳回被移除的編號，讓測試面板一併釋放設定 / Return the evicted number so the test panel can release its configuration.
@@ -44,7 +80,7 @@ private:
 };
 
 struct HandoffItem {
-    enum class Kind { Comment, Failure, Path, Verification };
+    enum class Kind { Comment, Failure, Path, Verification, Scope, Criterion, Coordination, DebugStop };
     Kind kind;
     QString title;
     QString body;
@@ -71,6 +107,9 @@ struct HandoffDraft {
     QString exceedsLimit(qsizetype bytes) const;
     QStringList testIds() const;
     QList<int> commentIds() const;
+    QStringList scope() const;
+    QList<HandoffCriterion> criteria() const;
+    bool includes(HandoffItem::Kind kind) const;
     bool empty() const { return items.isEmpty() && goal.isEmpty() && !source; }
 
 private:

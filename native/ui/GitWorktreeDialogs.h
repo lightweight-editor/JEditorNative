@@ -25,6 +25,7 @@ namespace je {
 
 class AgentMonitor;
 class GitRepository;
+struct Coordination;
 
 /// 開啟一個資料夾當專案，由主視窗問要用哪個視窗 / Open a folder as a project; the main window asks which window to use.
 using OpenFolder = std::function<void(const QString& path)>;
@@ -57,6 +58,7 @@ public:
         std::optional<RequestClient> client = {};
         /// 選一個議題，再以 newWorktree 開工 / Choose an issue, which then starts through newWorktree.
         std::function<void()> chooseIssue = {};
+        std::function<void(const Coordination&)> coordinate = {};
     };
 
     GitWorktreesDialog(QWidget* parent, GitRepository* repository, Hooks hooks);

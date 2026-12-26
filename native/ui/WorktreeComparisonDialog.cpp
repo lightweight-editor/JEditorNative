@@ -1,9 +1,11 @@
 #include "ui/WorktreeComparisonDialog.h"
 
+#include "core/PullRequestFeedback.h"
 #include "core/WorkerPools.h"
 #include "ui/DiffView.h"
 #include "ui/UiMetrics.h"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -11,7 +13,10 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QTextDocument>
 #include <QTreeWidget>
@@ -27,6 +32,11 @@ namespace {
 constexpr int kWidth = 1100;
 constexpr int kHeight = 720;
 constexpr int kShortCommit = 8;
+constexpr int kSegment = Qt::UserRole + 1;
+constexpr int kAction = Qt::UserRole + 2;
+constexpr int kNote = Qt::UserRole + 3;
+constexpr int kSnippet = Qt::UserRole + 4;
+using Result = OverlapSegment::Kind;
 using Kind = WorktreeContent::Kind;
 
 QThreadPool* comparisonPool() {
@@ -97,7 +107,8 @@ bool previewable(Kind kind) {
 
 }  // namespace
 
-WorktreeComparisonDialog::WorktreeComparisonDialog(QWidget* parent, const GitWorktree& first, const QList<GitWorktree>& worktrees, const QString& checkpoints)
+WorktreeComparisonDialog::WorktreeComparisonDialog(QWidget* parent, const GitWorktree& first, const QList<GitWorktree>& worktrees,
+                                                   const QString& checkpoints, bool canCoordinate)
     : QDialog(parent), first_(first.path), checkpoints_(checkpoints), firstLabel_(new QLabel(this)), second_(new QComboBox(this)), status_(new QLabel(this)),
       files_(new QTreeWidget(this)), preview_(new QVBoxLayout), message_(new QLabel(this)) {
     setAttribute(Qt::WA_DeleteOnClose);
@@ -125,8 +136,14 @@ WorktreeComparisonDialog::WorktreeComparisonDialog(QWidget* parent, const GitWor
     status_->setTextFormat(Qt::PlainText);
     status_->setWordWrap(true);
     layout->addWidget(status_);
+    layOutAnalysis(layout);
     layOutFiles(layout);
+    layOutSegment(canCoordinate);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+    review_ = buttons->addButton(tr("Review Coordination…"), QDialogButtonBox::ActionRole);
+    review_->setVisible(canCoordinate);
+    review_->setEnabled(false);
+    connect(review_, &QPushButton::clicked, this, &QDialog::accept);
     layout->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(reload, &QPushButton::clicked, this, &WorktreeComparisonDialog::refresh);
@@ -155,12 +172,16 @@ void WorktreeComparisonDialog::layOutFiles(QVBoxLayout* layout) {
 }
 
 WorktreeComparisonDialog::~WorktreeComparisonDialog() {
+    if (analysisToken_) {
+        analysisToken_->store(true);
+    }
     if (cancelled_) {
         cancelled_->store(true);
     }
 }
 
 void WorktreeComparisonDialog::clearPreview() {
+    detail_->hide();
     if (cancelled_) {
         cancelled_->store(true);
     }
@@ -170,6 +191,18 @@ void WorktreeComparisonDialog::clearPreview() {
 }
 
 void WorktreeComparisonDialog::refresh() {
+    cancelAnalysis();
+    selected_.clear();
+    overlaps_.clear();
+    analysis_.clear();
+    const QSignalBlocker block(only_);
+    only_->setChecked(false);
+    only_->setEnabled(false);
+    previous_->setEnabled(false);
+    next_->setEnabled(false);
+    review_->setEnabled(false);
+    analyze_->setEnabled(false);
+    counts_->clear();
     files_->clear();
     clearPreview();
     comparison_ = {};
@@ -222,12 +255,18 @@ void WorktreeComparisonDialog::fill() {
     left->setText(0, tr("Only A (%1)").arg(left->childCount()));
     right->setText(0, tr("Only B (%1)").arg(right->childCount()));
     files_->expandAll();
+    analyze_->setEnabled(!comparison_.rows.isEmpty());
+    counts_->setText(tr("Not analyzed: %1").arg(both->childCount()));
     message_->setText(both->childCount() ? tr("Select a file changed in both worktrees to compare it.") : tr("No files changed in both worktrees."));
 }
 
 void WorktreeComparisonDialog::preview(QTreeWidgetItem* item) {
     clearPreview();
     if (!item || !item->parent()) {
+        return;
+    }
+    if (item->data(0, kSegment).isValid()) {
+        showSegment(item);
         return;
     }
     const auto row = comparison_.rows.at(item->data(0, Qt::UserRole).toLongLong());
@@ -263,6 +302,310 @@ void WorktreeComparisonDialog::showContents(const WorktreePair& row, const Workt
     message_->hide();
     diff_ = new DiffView(this, a, left.text, b, right.text, DiffView::Mode::Revisions);
     preview_->addWidget(diff_);
+}
+
+namespace {
+
+QString location(const OverlapRange& range) {
+    if (!range.count) {
+        return range.start ? WorktreeComparisonDialog::tr("After line %1").arg(range.start)
+                           : WorktreeComparisonDialog::tr("Before line 1");
+    }
+    return range.count == 1 ? QString::number(range.start + 1) : QStringLiteral("%1–%2").arg(range.start + 1).arg(range.start + range.count);
+}
+
+QString numbered(const QString& label, const OverlapRange& range) {
+    QString text = label + QStringLiteral(" · ") + location(range) + u'\n';
+    qsizetype start = 0;
+    for (int i = 0; i < range.count; ++i) {
+        const qsizetype end = range.text.indexOf(u'\n', start);
+        text += QString::number(range.start + i + 1) + u'\t' + range.text.mid(start, end < 0 ? -1 : end - start) + u'\n';
+        start = end + 1;
+    }
+    return text;
+}
+
+QString segmentLabel(const OverlapSegment& part) {
+
+    if (part.kind == Result::Same) {
+        return WorktreeComparisonDialog::tr("Same result");
+    }
+    if (part.kind == Result::Adjacent) {
+        return WorktreeComparisonDialog::tr("Adjacent");
+    }
+    if (part.kind == Result::Separate) {
+        return WorktreeComparisonDialog::tr("Separate");
+    }
+    if (!part.base.count) {
+        return WorktreeComparisonDialog::tr("Same-point insertion");
+    }
+    if (!part.left.count || !part.right.count) {
+        return WorktreeComparisonDialog::tr("Deletion vs. edit");
+    }
+    return WorktreeComparisonDialog::tr("Overlap");
+}
+
+QString fileLabel(const WorktreePair& pair, const OverlapAnalysis& analysis, int overlaps) {
+
+    using Change = TreeChange::Kind;
+    if (!pair.left || !pair.right) {
+        return analysis.reason;
+    }
+    const auto& a = *pair.left;
+    const auto& b = *pair.right;
+    QStringList labels;
+    if (pair.sameResult()) {
+        labels << WorktreeComparisonDialog::tr("Same result");
+    } else if (!analysis.reason.isEmpty()) {
+        labels << WorktreeComparisonDialog::tr("Unknown: %1").arg(analysis.reason);
+    } else if (overlaps) {
+        labels << WorktreeComparisonDialog::tr("Overlaps: %1").arg(overlaps);
+    } else if (!analysis.segments.isEmpty()) {
+        labels << WorktreeComparisonDialog::tr("Separate");
+    }
+    if (a.kind == Change::Added && b.kind == Change::Added) {
+        labels << WorktreeComparisonDialog::tr("Same-name additions");
+    }
+    if ((a.kind == Change::Renamed && a.oldBlob != a.newBlob) || (b.kind == Change::Renamed && b.oldBlob != b.newBlob)) {
+        labels << WorktreeComparisonDialog::tr("Renamed and edited");
+    }
+    if ((a.kind == Change::Deleted) != (b.kind == Change::Deleted)) {
+        labels << WorktreeComparisonDialog::tr("Deletion vs. edit");
+    } else if (a.newMode != b.newMode) {
+        labels << WorktreeComparisonDialog::tr("Different modes");
+    }
+    if (a.path != b.path) {
+        labels << WorktreeComparisonDialog::tr("Different paths");
+    }
+    return labels.join(QStringLiteral(" · "));
+}
+
+}  // namespace
+
+void WorktreeComparisonDialog::layOutAnalysis(QVBoxLayout* layout) {
+    auto* row = new QHBoxLayout;
+    analyze_ = new QPushButton(tr("Analyze Overlaps"), this);
+    only_ = new QCheckBox(tr("Overlaps only"), this);
+    previous_ = new QPushButton(tr("Previous Overlap"), this);
+    next_ = new QPushButton(tr("Next Overlap"), this);
+    counts_ = new QLabel(this);
+    counts_->setWordWrap(true);
+    counts_->setTextFormat(Qt::PlainText);
+    row->addWidget(analyze_);
+    row->addWidget(only_);
+    row->addWidget(previous_);
+    row->addWidget(next_);
+    row->addWidget(counts_, 1);
+    layout->addLayout(row);
+    connect(analyze_, &QPushButton::clicked, this, &WorktreeComparisonDialog::analyze);
+    connect(only_, &QCheckBox::toggled, this, &WorktreeComparisonDialog::filter);
+    connect(previous_, &QPushButton::clicked, this, [this] { navigate(-1); });
+    connect(next_, &QPushButton::clicked, this, [this] { navigate(1); });
+}
+
+void WorktreeComparisonDialog::layOutSegment(bool canCoordinate) {
+    detail_ = new QWidget(this);
+    preview_->addWidget(detail_);
+    auto* layout = new QVBoxLayout(detail_);
+    auto* controls = new QHBoxLayout;
+    auto* ancestor = new QCheckBox(tr("Show ancestor"), detail_);
+    controls->addWidget(ancestor);
+    action_ = new QComboBox(detail_);
+    action_->addItems({tr("Suggest a solution"), tr("Keep A"), tr("Keep B"), tr("Keep both")});
+    note_ = new QLineEdit(detail_);
+    note_->setObjectName(QStringLiteral("coordinationNote"));
+    note_->setPlaceholderText(tr("Acceptance criteria for this segment"));
+    snippets_ = new QCheckBox(tr("Include this snippet"), detail_);
+    for (QWidget* control : QList<QWidget*>{action_, note_, snippets_}) {
+        controls->addWidget(control);
+        control->setVisible(canCoordinate);
+    }
+    layout->addLayout(controls);
+    auto* panes = new QSplitter(detail_);
+    left_ = new QPlainTextEdit(panes);
+    ancestor_ = new QPlainTextEdit(panes);
+    right_ = new QPlainTextEdit(panes);
+    for (auto* pane : {left_, ancestor_, right_}) {
+        pane->setReadOnly(true);
+        pane->setLineWrapMode(QPlainTextEdit::NoWrap);
+    }
+    ancestor_->hide();
+    layout->addWidget(panes);
+    connect(ancestor, &QCheckBox::toggled, ancestor_, &QWidget::setVisible);
+    connect(action_, &QComboBox::currentIndexChanged, this, &WorktreeComparisonDialog::saveOptions);
+    connect(note_, &QLineEdit::textChanged, this, &WorktreeComparisonDialog::saveOptions);
+    connect(snippets_, &QCheckBox::toggled, this, &WorktreeComparisonDialog::saveOptions);
+    connect(files_, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem* item) {
+        if (!item->data(0, kSegment).isValid()) {
+            return;
+        }
+        selected_.removeOne(item);
+        if (item->checkState(0) == Qt::Checked) {
+            selected_.append(item);
+        }
+        review_->setEnabled(!selected_.isEmpty());
+    });
+}
+
+void WorktreeComparisonDialog::cancelAnalysis() {
+    if (analysisToken_) {
+        analysisToken_->store(true);
+        analysisToken_.reset();
+    }
+    analyze_->setText(tr("Analyze Overlaps"));
+}
+
+void WorktreeComparisonDialog::analyze() {
+    if (analysisToken_) {
+        cancelAnalysis();
+        return;
+    }
+    analysisToken_ = std::make_shared<std::atomic_bool>(false);
+    analyze_->setText(tr("Cancel Analysis"));
+    auto* watcher = new QFutureWatcher<QList<OverlapAnalysis>>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, token = analysisToken_] {
+        watcher->deleteLater();
+        if (token != analysisToken_ || token->load()) {
+            return;
+        }
+        cancelAnalysis();
+        analyze_->setEnabled(false);
+        analysis_ = watcher->result();
+        populateSegments();
+    });
+    watcher->setFuture(QtConcurrent::run(comparisonPool(), &analyzeOverlaps, comparison_, analysisToken_));
+}
+
+void WorktreeComparisonDialog::populateSegments() {
+    const QSignalBlocker block(files_);
+    int unknown = 0;
+    for (int i = 0; i < files_->topLevelItemCount(); ++i) {
+        auto* group = files_->topLevelItem(i);
+        for (int j = 0; j < group->childCount(); ++j) {
+            auto* file = group->child(j);
+            const auto index = file->data(0, Qt::UserRole).toLongLong();
+            const auto& analysis = analysis_.at(index);
+            unknown += !analysis.reason.isEmpty();
+            int count = 0;
+            for (qsizetype k = 0; k < analysis.segments.size(); ++k) {
+                const auto& part = analysis.segments.at(k);
+                auto* item = new QTreeWidgetItem(file, {tr("Ancestor %1").arg(location(part.base)), location(part.left),
+                                                        location(part.right), segmentLabel(part)});
+                item->setData(0, kSegment, k);
+                if (!review_->isHidden() && !comparison_.incomplete) {
+                    item->setCheckState(0, Qt::Unchecked);
+                }
+                if (part.kind == Result::Overlap) {
+                    overlaps_.append(item);
+                    ++count;
+                }
+            }
+            const auto label = fileLabel(comparison_.rows.at(index), analysis, count);
+            file->setText(3, label);
+            file->setToolTip(3, Qt::convertFromPlainText(label));
+            file->setExpanded(count > 0);
+        }
+    }
+    counts_->setText(tr("Overlaps: %1 · Unknown: %2 · Separate edits may still conflict.").arg(overlaps_.size()).arg(unknown));
+    only_->setEnabled(true);
+    previous_->setEnabled(!overlaps_.isEmpty());
+    next_->setEnabled(!overlaps_.isEmpty());
+}
+
+const OverlapSegment& WorktreeComparisonDialog::segment(QTreeWidgetItem* item) const {
+    return analysis_.at(item->parent()->data(0, Qt::UserRole).toLongLong()).segments.at(item->data(0, kSegment).toLongLong());
+}
+
+void WorktreeComparisonDialog::filter() {
+    const bool only = only_->isChecked();
+    for (int i = 0; i < files_->topLevelItemCount(); ++i) {
+        auto* group = files_->topLevelItem(i);
+        for (int j = 0; j < group->childCount(); ++j) {
+            auto* file = group->child(j);
+            bool visible = !only || !analysis_.at(file->data(0, Qt::UserRole).toLongLong()).reason.isEmpty();
+            for (int k = 0; k < file->childCount(); ++k) {
+                auto* item = file->child(k);
+                item->setHidden(only && segment(item).kind != Result::Overlap);
+                visible |= !item->isHidden();
+            }
+            file->setHidden(!visible);
+        }
+    }
+    if (only) {
+        files_->setCurrentItem(nullptr);
+        navigate(1);
+    }
+}
+
+void WorktreeComparisonDialog::navigate(int direction) {
+    if (overlaps_.isEmpty()) {
+        return;
+    }
+    auto index = overlaps_.indexOf(files_->currentItem());
+    if (index < 0) {
+        index = direction > 0 ? -1 : 0;
+    }
+    auto* item = overlaps_.at((index + direction + overlaps_.size()) % overlaps_.size());
+    item->parent()->parent()->setExpanded(true);
+    item->parent()->setExpanded(true);
+    files_->setCurrentItem(item);
+    files_->scrollToItem(item);
+}
+
+void WorktreeComparisonDialog::showSegment(QTreeWidgetItem* item) {
+    message_->hide();
+    const auto& part = segment(item);
+    left_->setPlainText(numbered(tr("A"), part.left));
+    ancestor_->setPlainText(numbered(tr("Ancestor"), part.base));
+    right_->setPlainText(numbered(tr("B"), part.right));
+    const QSignalBlocker action(action_), note(note_), snippets(snippets_);
+    action_->setCurrentIndex(item->data(0, kAction).toInt());
+    note_->setText(item->data(0, kNote).toString());
+    snippets_->setChecked(item->data(0, kSnippet).toBool());
+    detail_->show();
+}
+
+void WorktreeComparisonDialog::saveOptions() {
+    auto* item = files_->currentItem();
+    if (item && item->data(0, kSegment).isValid()) {
+        const QSignalBlocker block(files_);
+        item->setData(0, kAction, action_->currentIndex());
+        item->setData(0, kNote, note_->text());
+        item->setData(0, kSnippet, snippets_->isChecked());
+    }
+}
+
+QString WorktreeComparisonDialog::instructions(QTreeWidgetItem* item) const {
+    const auto& pair = comparison_.rows.at(item->parent()->data(0, Qt::UserRole).toLongLong());
+    const auto& part = segment(item);
+    const bool snippets = item->data(0, kSnippet).toBool();
+    const auto source = [snippets](const QString& label, const QString& path, const OverlapRange& range) {
+        QString text = label + QStringLiteral(" · ") + textFromOthers(path).simplified() + QStringLiteral(" · ") + location(range);
+        if (snippets && range.count) {
+            text += u'\n' + tr("Source excerpt:") + u'\n' + textFromOthers(range.text);
+        }
+        return text;
+    };
+    QStringList lines{source(tr("Ancestor"), pair.left->oldPath, part.base),
+                      source(tr("A: %1").arg(nameOf(comparison_.left.source)), pair.left->path, part.left),
+                      source(tr("B: %1").arg(nameOf(comparison_.right.source)), pair.right->path, part.right),
+                      action_->itemText(item->data(0, kAction).toInt())};
+    const auto note = item->data(0, kNote).toString().trimmed();
+    if (!note.isEmpty()) {
+        lines.append(note);
+    }
+    return lines.join(u'\n');
+}
+
+Coordination WorktreeComparisonDialog::coordination() const {
+    const auto& left = comparison_.left;
+    const auto& right = comparison_.right;
+    Coordination result{left.source.path, right.source.path, comparison_.base, left.tree, right.tree, {}, left.source, right.source, {}};
+    for (auto* item : selected_) {
+        result.pairs.append(comparison_.rows.at(item->parent()->data(0, Qt::UserRole).toLongLong()));
+        result.items.append(instructions(item));
+    }
+    return result;
 }
 
 }  // namespace je

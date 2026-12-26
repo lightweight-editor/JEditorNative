@@ -99,6 +99,101 @@ class TestGitWorktrees : public QObject {
     QTemporaryDir checkpoints_;
 
 private slots:
+    void overlapUsesAncestorCoordinates() {
+        using Kind = je::OverlapSegment::Kind;
+        QString base;
+        for (int i = 1; i <= 20; ++i) {
+            base += QString::number(i) + u'\n';
+        }
+        const QString left = "a\nb\n" + QString(base).replace("10\n", "L\n");
+        const auto together = je::classifyOverlap(base, left, QString(base).replace("10\n", "R\n"));
+        QCOMPARE(together.segments.size(), 2);
+        const auto& edit = together.segments.last();
+        QCOMPARE(edit.kind, Kind::Overlap);
+        QCOMPARE(edit.base.start, 9);
+        QCOMPARE(edit.left.start, 11);
+        QCOMPARE(edit.right.start, 9);
+        QCOMPARE(edit.left.text, QString("L\n"));
+        const auto apart = je::classifyOverlap(base, left, QString(base).replace("12\n", "R\n"));
+        QCOMPARE(apart.segments.size(), 3);
+        for (const auto& segment : apart.segments) {
+            QCOMPARE(segment.kind, Kind::Separate);
+        }
+        QVERIFY(!je::classifyOverlap(base, left, "new", 1).reason.isEmpty());
+    }
+
+    void overlapHandlesGapsAndSharedResults() {
+        using Kind = je::OverlapSegment::Kind;
+        const QString base = "a\nb\nc\n";
+        auto result = je::classifyOverlap(base, "a\nx\nb\nc\n", "a\ny\nb\nc\n");
+        QCOMPARE(result.segments.size(), 1);
+        QCOMPARE(result.segments.first().kind, Kind::Overlap);
+        QCOMPARE(result.segments.first().base.count, 0);
+        QCOMPARE(result.segments.first().base.start, 1);
+        result = je::classifyOverlap(base, "a\nx\nb\nc\n", "a\ny\nc\n");
+        QCOMPARE(result.segments.size(), 2);
+        QCOMPARE(result.segments.first().kind, Kind::Adjacent);
+        QCOMPARE(result.segments.last().left.start, 2);
+        result = je::classifyOverlap(base, "a\nx\nb\nc\n", "c\n");
+        QCOMPARE(result.segments.first().kind, Kind::Overlap);
+        QCOMPARE(result.segments.first().right.count, 0);
+        QCOMPARE(result.segments.first().left.text, QString("a\nx\nb\n"));
+        result = je::classifyOverlap(base, "A\nb\nC\n", "A\nb\nc\n");
+        QCOMPARE(result.segments.first().kind, Kind::Same);
+        QCOMPARE(result.segments.last().kind, Kind::Separate);
+        QCOMPARE(je::classifyOverlap(base, "", "x\nb\ny\n").segments.size(), 1);
+    }
+
+    void coordinateSelectedOverlap() {
+        TestRepo repo, linked;
+        repo.init();
+        repo.git({"worktree", "add", "-b", "topic", linked.dir.path()});
+        linked.write("other.txt", "private text\n");
+        je::GitRepository repository;
+        repository.setProjectRoot(repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(repository.hasStatus(), kTimeoutMs);
+        QList<je::Coordination> drafts;
+        je::GitWorktreesDialog::Hooks hooks{{}, {}, checkpoints_.path()};
+        hooks.coordinate = [&](const je::Coordination& value) { drafts.append(value); };
+        je::GitWorktreesDialog dialog(nullptr, &repository, hooks);
+        dialog.setAttribute(Qt::WA_DeleteOnClose, false);
+        dialog.show();
+        auto* list = dialog.findChild<QTreeWidget*>();
+        QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 2, kTimeoutMs);
+        list->setCurrentItem(rowOf(list, "main", 1));
+        button(&dialog, "Compare…")->click();
+        auto* files = dialog.findChild<QTreeWidget*>("worktreeComparisonFiles");
+        QVERIFY(files);
+        QTRY_COMPARE_WITH_TIMEOUT(files->topLevelItemCount(), 3, kTimeoutMs);
+        auto* analyze = button(files->window(), "Analyze Overlaps");
+        QVERIFY(analyze);
+        auto* pair = files->topLevelItem(0)->child(0);
+        QCOMPARE(pair->childCount(), 0);
+        analyze->click();
+        analyze->click();
+        QCOMPARE(pair->childCount(), 0);
+        analyze->click();
+        QTRY_COMPARE_WITH_TIMEOUT(pair->childCount(), 1, kTimeoutMs);
+        files->setCurrentItem(pair->child(0));
+        pair->child(0)->setCheckState(0, Qt::Checked);
+        auto* note = files->window()->findChild<QLineEdit*>("coordinationNote");
+        QVERIFY(note);
+        note->setText("keep precision");
+        auto* review = button(files->window(), "Review Coordination…");
+        QVERIFY(review && review->isEnabled());
+        review->click();
+        QTRY_COMPARE(drafts.size(), 1);
+        QVERIFY(!dialog.isVisible());
+        const auto& draft = drafts.first();
+        QCOMPARE(draft.items.size(), 1);
+        QVERIFY(draft.items.first().contains("keep precision"));
+        QVERIFY(draft.items.first().contains("other.txt"));
+        QVERIFY(!draft.items.first().contains("private text"));
+        QVERIFY(je::coordinationCurrent(draft, checkpoints_.path()));
+        linked.write("other.txt", "later\n");
+        QVERIFY(!je::coordinationCurrent(draft, checkpoints_.path()));
+    }
+
     void compareCommittedAndLocalVersions() {
         TestRepo repo, linked;
         repo.init();

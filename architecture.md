@@ -296,16 +296,34 @@ Direct messages typed in `ui/AgentPanel` still go through `TerminalWidget::submi
 Each successful terminal write adds a numbered receipt to `HandoffHistory`. The last five receipts live in this window only.
 The draft's source number stays fixed when the user browses another receipt. A second review excludes the first terminal and uses
 open comments, verification status and changed paths. A return draft includes unresolved comments and confirmed failures from
-the source rerun. It inherits the selected test configuration before the oldest receipt expires.
+the source rerun, plus remaining acceptance criteria. It inherits the selected test configuration before the oldest receipt expires.
+
+`AgentInbox` filters the existing queue without changing its global order. Deferrals and explicit links use the local
+turn identity. Linked actions resolve a receipt in the same terminal again before opening a review or a test tab.
+`WorktreeComparison` maps both sets of hunks to ancestor positions. The dialog starts the cancellable analysis on demand.
+`AgentHandoffWorkflow` keeps the two tree IDs and path pairs apart from editable text and checks the comparison again
+on the checkpoint queue before asking the monitor to validate the recipient. Only the current window can paste.
 
 `TestsPanel` keeps the command, node IDs and results by receipt number. It checks the rerun session before applying late results.
 A targeted `TestSession` has `subset` set, so it cannot overwrite the worktree's configuration result. Switching projects clears
 the handoffs and invalidates open test tabs as sources. `CheckpointQueue` samples the saved tree before and after the run and
 on explicit rechecks. Incomplete samples and unsaved edits prevent a match. Sampling creates no visible checkpoint.
 
+`HandoffTests` stores two observations per node. A partial run leaves older observations visible but cannot verify
+the whole selection. `PytestResults` validates the clipboard list. The destination matches project-relative IDs against
+its local report and groups them by test tab and command. Imported lists use negative keys, separate from receipt numbers.
+`DebugHandoff` reads loaded values from `SharedDebug` without requesting evaluation. A resume invalidates the draft's stop.
+Ending the session removes the stop and any remembered values. The same control owner remains in charge throughout.
+
 `Checkpoint::Kind::Handoff` uses the existing retention policy. `ReviewRequest` identifies the baseline by tree and time.
 `ReviewPanel` applies the comment filter only when the selected comparison loads. Finishing a handoff saves seen changes
 and leaves the last completed project review unchanged.
+
+`HandoffHistory` keeps a per-receipt confirmation from the loaded `Review::to`. Incremental review uses that tree
+as the comparison base. Only the full review supplies the unseen count for acceptance. `AgentHandoffTerms` records
+relative scope paths and links criteria to comment IDs or test nodes. `AgentHandoffAcceptance` samples the saved
+tree on opening and again on save. Acceptance requires matching inspection, closed comments, verified test targets
+and checked criteria. The decision records the tree, inspection and target revision for later rechecks.
 
 **What agents used.** `core/AgentUsage` adds up the records that 13 agents keep on this computer, on one low-priority thread and only while the
 Agents window can be seen. `core/AgentLogs` knows where each agent keeps them (`UsageFolders`, by the agents' own variables) and reads one line;

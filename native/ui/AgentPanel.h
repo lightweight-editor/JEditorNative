@@ -3,11 +3,17 @@
 #include "core/AgentConversations.h"
 #include "core/RunningAgents.h"
 
+#include <QHash>
 #include <QList>
+#include <QSet>
 #include <QString>
 #include <QWidget>
 
+#include <functional>
+
 class QAction;
+class QComboBox;
+class QHBoxLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -33,9 +39,13 @@ public:
     AgentPanel(AgentMonitor* monitor, AgentWatch* watch, AgentLimitWatch* limits, const QString& configFolder, QWidget* parent = nullptr);
 
     void setProject(const QString& root);
+    using Handoffs = QList<QPair<int, QString>>;
+    void setHandoffLookup(std::function<Handoffs(const QString&)> lookup);
+    void refreshHandoffs();
 
 signals:
     void handoffRequested();
+    void handoffActivated(const je::AgentSession& agent, int number, bool tests);
     void recentRequested(QMenu* menu, const QString& terminal);
     void startRequested();
     void worktreesRequested();
@@ -56,7 +66,21 @@ private:
     QToolButton* addButton(const QString& text, IconId icon, const char* name);
     QWidget* createAgents();
     QWidget* createPending();
+    QWidget* pendingFilters(QWidget* page);
+    QHBoxLayout* pendingActions(QWidget* page);
     void showPending();
+    void renderPending(const QList<AgentSession>& queue);
+    void resolveWorktrees(const QList<AgentSession>& queue);
+    QString pendingGroup(const AgentSession& agent, int index) const;
+    void updatePendingActions();
+    void pendingMenu(const QPoint& point);
+    AgentSession selectedTurn() const;
+    void restoreMenu();
+    void linkMenu();
+    Handoffs candidates(const AgentSession& agent) const;
+    QString linkedStatus(const AgentSession& agent) const;
+    void useHandoff(const AgentSession& expected, int number, bool link, bool tests);
+    void resetPending();
     QString pendingText(const AgentSession& agent) const;
     void connectAgents();
     void take();
@@ -82,6 +106,20 @@ private:
     QLabel* total_;
     QListWidget* list_;
     QListWidget* pending_;
+    QString project_;
+    int pendingGeneration_ = 0;
+    QList<QComboBox*> filters_;
+    QComboBox* grouping_;
+    QToolButton* later_;
+    QToolButton* restore_;
+    QToolButton* link_;
+    QToolButton* openReview_;
+    QToolButton* openTests_;
+    QLabel* hidden_;
+    QSet<QString> deferred_;
+    QHash<QString, int> links_;
+    QHash<QString, QString> worktrees_;
+    std::function<Handoffs(const QString&)> lookup_;
     QLabel* nothingPending_;
     QLabel* empty_;
     QToolButton* show_;

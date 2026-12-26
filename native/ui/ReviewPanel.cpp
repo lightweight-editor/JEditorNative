@@ -20,6 +20,7 @@
 #include <QLocale>
 #include <QPlainTextEdit>
 #include <QPointer>
+#include <QPushButton>
 #include <QShortcut>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -119,7 +120,18 @@ private:
         if (change.added > 0 || change.removed > 0) {
             text += QStringLiteral("  +%1 −%2").arg(change.added).arg(change.removed);
         }
-        return info.path() == QStringLiteral(".") ? text : text + QStringLiteral("  ") + info.path();
+        if (info.path() != QStringLiteral(".")) {
+            text += QStringLiteral("  ") + info.path();
+        }
+        if (file.scope <= 0) {
+            text.prepend((file.scope < 0 ? ReviewPanel::tr("Protected") : ReviewPanel::tr("Outside scope")) + QStringLiteral(" · "));
+        }
+        switch (file.progress) {
+            case ReviewProgress::New: return ReviewPanel::tr("New change") + QStringLiteral(" · ") + text;
+            case ReviewProgress::Again: return ReviewPanel::tr("Changed again") + QStringLiteral(" · ") + text;
+            case ReviewProgress::Restored: return ReviewPanel::tr("Restored") + QStringLiteral(" · ") + text;
+            default: return text;
+        }
     }
 
     const Review* review_ = nullptr;
@@ -134,6 +146,7 @@ ReviewPanel::ReviewPanel(CheckpointQueue* queue, ReviewCommentStore* comments, H
     setWindowTitle(tr("Review"));
     auto* layout = new QVBoxLayout(this);
     createToolbar(layout);
+    createHandoffControls(layout);
     notice_->hide();
     notice_->setWordWrap(true);
     layout->addWidget(notice_);
@@ -184,6 +197,62 @@ ReviewPanel::ReviewPanel(CheckpointQueue* queue, ReviewCommentStore* comments, H
     updateStatus();
 }
 
+void ReviewPanel::createHandoffControls(QVBoxLayout* layout) {
+    handoffControls_ = new QWidget(this);
+    auto* row = new QHBoxLayout(handoffControls_);
+    row->setContentsMargins(0, 0, 0, 0);
+    handoffStatus_ = new QLabel(handoffControls_);
+    handoffStatus_->setWordWrap(true);
+    handoffStatus_->setTextFormat(Qt::PlainText);
+    row->addWidget(handoffStatus_, 1);
+    toggle_ = new QPushButton(handoffControls_);
+    toggle_->setObjectName(QStringLiteral("toggleHandoff"));
+    row->addWidget(toggle_);
+    remember_ = new QPushButton(tr("Remember Current Version"), handoffControls_);
+    remember_->setObjectName(QStringLiteral("rememberHandoff"));
+    row->addWidget(remember_);
+    connect(remember_, &QPushButton::clicked, this, [this] {
+        active_.tree = review_.to;
+        active_.time = QDateTime::currentDateTimeUtc();
+        emit handoffConfirmed(active_.number, active_.tree, active_.time);
+        if (review_.request.confirmedTree.isEmpty()) {
+            updateHandoff(unseenCount());
+        } else {
+            ReviewRequest request = review_.request;
+            request.confirmedTree = active_.tree;
+            switchBase(request, active_);
+        }
+    });
+    connect(toggle_, &QPushButton::clicked, this, [this] {
+        ReviewRequest request = review_.request;
+        request.confirmedTree = request.confirmedTree.isEmpty() ? active_.tree : QString();
+        switchBase(request, active_);
+    });
+    layout->addWidget(handoffControls_);
+}
+
+void ReviewPanel::updateHandoff(int unseen) {
+    handoffControls_->setVisible(active_.number > 0);
+    if (!active_.number) {
+        return;
+    }
+    const bool full = review_.request.confirmedTree.isEmpty();
+    const QString start = tr("Since handoff #%1 (%2)").arg(active_.number).arg(timeText(review_.request.handoffTime));
+    const QString previous = tr("Since confirmation (%1)").arg(timeText(active_.time));
+    toggle_->setText(full ? previous : start);
+    toggle_->setVisible(!active_.tree.isEmpty());
+    toggle_->setEnabled(!loading_);
+    remember_->setEnabled(!loading_);
+    QString summary = full ? start : previous;
+    if (!review_.request.scope.isEmpty()) {
+        summary += u'\n' + tr("Outside scope since handoff: %1 files. This does not identify the author.").arg(review_.outside);
+    }
+    handoffStatus_->setText(summary);
+    if (!loading_) {
+        emit handoffInspected(active_.number, review_.to, full ? unseen : -1, review_.outside, static_cast<int>(review_.reconsider.size()));
+    }
+}
+
 void ReviewPanel::createComments(QVBoxLayout* layout) {
     layout->addWidget(commentBar_);
     connect(commentBar_, &ReviewCommentBar::message, this, &ReviewPanel::message);
@@ -194,6 +263,11 @@ void ReviewPanel::createComments(QVBoxLayout* layout) {
     // 寫完回到剛才看的地方，接著用單鍵操作 / Back to what was being read, so the single keys work on.
     connect(commentBar_, &ReviewCommentBar::composingEnded, this, [this] { diff_ != nullptr ? diff_->rightEditor()->setFocus() : list_->setFocus(); });
     connect(comments_, &ReviewCommentStore::changed, this, &ReviewPanel::updateCommentMarks);
+    connect(comments_, &ReviewCommentStore::changed, this, [this] {
+        if (active_.number || (pendingFilter_ && pendingFilter_->number)) {
+            load();
+        }
+    });
 }
 
 QToolButton* ReviewPanel::addButton(IconId picture, const QString& text, const QList<QKeySequence>& keys, std::function<void()> action) {
@@ -303,6 +377,8 @@ void ReviewPanel::reset() {
     reverted_.clear();
     fork_.reset();
     request_ = {};
+    active_ = {};
+    commentBar_->setReconsider({});
     pendingFilter_.reset();
     commentBar_->setHandoff(0, {});
     wantedComment_ = 0;
@@ -362,9 +438,16 @@ void ReviewPanel::load() {
     loading_ = true;
     updateStatus();
     auto result = std::make_shared<Review>();
-    queue_->run(this, [result, request = request_](const CheckpointStore& store, const QString& error) {
+    const auto& filter = pendingFilter_ ? *pendingFilter_ : active_;
+    QList<ReviewComment> handled;
+    for (int id : filter.ids) {
+        if (const auto* comment = comments_->find(id); comment && comment->handled) {
+            handled.append(*comment);
+        }
+    }
+    queue_->run(this, [result, request = request_, handled](const CheckpointStore& store, const QString& error) {
         if (store.isValid()) {
-            *result = readReview(store, request);
+            *result = readReview(store, request, handled);
         } else {
             result->error = error;
         }
@@ -376,6 +459,8 @@ void ReviewPanel::load() {
         if (selection == selection_) {
             accept(std::move(*result));
             findFork();
+        } else if (!loadAgain_) {
+            updateStatus();
         }
         if (std::exchange(loadAgain_, false)) {
             load();
@@ -409,11 +494,14 @@ void ReviewPanel::accept(Review review) {
         return;
     }
     if (pendingFilter_) {
+        active_ = *pendingFilter_;
         commentBar_->setHandoff(pendingFilter_->number, pendingFilter_->ids);
         pendingFilter_.reset();
     }
     const bool forced = std::exchange(forced_, false) || review.request != review_.request || file_ < 0;
     if (!forced && review.from == review_.from && review.to == review_.to) {
+        review_.reconsider = review.reconsider;
+        commentBar_->setReconsider(review_.reconsider);
         newer_.reset();
         if (review_.points != review.points) {
             review_.points = review.points;
@@ -450,6 +538,7 @@ void ReviewPanel::apply(Review review, bool keepView) {
     const int oldHunk = hunk_;
     review.seen += review_.from == review.from ? review_.seen : QSet<QByteArray>();
     review_ = std::move(review);
+    commentBar_->setReconsider(review_.reconsider);
     model_->reset(&review_);
     notice_->hide();
     fillBases();
@@ -564,7 +653,7 @@ void ReviewPanel::readImages(const ReviewFile& file) {
     using Contents = QHash<QByteArray, QByteArray>;
     auto contents = std::make_shared<Contents>();
     queue_->run(this, [contents, change = file.change](const CheckpointStore& store, const QString&) { *contents = readBlobs(store, {change.oldBlob, change.newBlob}, kMaxImageBytes); },
-                [this, contents, request = shown_, change = file.change, base = bases_->currentText()] {
+                [this, contents, request = shown_, change = file.change, base = comparisonLabel()] {
         if (request != shown_ || file_ < 0 || review_.files.at(file_).change != change) {
             return;
         }
@@ -599,6 +688,10 @@ QString ReviewPanel::describeWhole(const ReviewFile& file) const {
                                              : tr("%1 has no visible text changes. Its encoding or line endings may differ.").arg(change.path);
 }
 
+QString ReviewPanel::comparisonLabel() const {
+    return review_.request.confirmedTree.isEmpty() ? bases_->currentText() : tr("Since confirmation (%1)").arg(timeText(active_.time));
+}
+
 void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
     const bool focused = isAncestorOf(focusWidget()) && !list_->hasFocus();
     shownLines_ = texts.after.split(u'\n');
@@ -616,7 +709,7 @@ void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
         emit differenceShown();
         return;
     }
-    auto* diff = new DiffView(area_, file.change.oldPath + QStringLiteral("  ·  ") + bases_->currentText(), texts.before, file.change.path, texts.after, DiffView::Mode::Revisions,
+    auto* diff = new DiffView(area_, file.change.oldPath + QStringLiteral("  ·  ") + comparisonLabel(), texts.before, file.change.path, texts.after, DiffView::Mode::Revisions,
                               rule_.space ? std::optional(spaceMeaning(file.change.path)) : std::nullopt);
     diff->setObjectName(QStringLiteral("reviewDiff"));
     diff->useExternalNavigation(hunk_);
@@ -787,6 +880,9 @@ void ReviewPanel::updateSeenMarks() {
 }
 
 int ReviewPanel::lineOf(const ReviewComment& comment) const {
+    if (review_.reconsider.contains(comment.id)) {
+        return std::max(0, review_.reconsider.value(comment.id) - 1);
+    }
     return locateComment(comment, shownLines_).value_or(comment.line) - 1;
 }
 
@@ -834,11 +930,19 @@ void ReviewPanel::showComment(int id) {
     wantedComment_ = id;
     // 處理過的意見要看的是「寫了之後改了什麼」 / For a handled comment, what matters is what has changed since it was written.
     const ReviewRequest since{ReviewBase::Point, comment->tree};
-    if (comment->handled && !comment->tree.isEmpty() && request_ != since) {
+    if (!active_.number && comment->handled && !comment->tree.isEmpty() && request_ != since) {
         switchBase(since, {}, id);
         return;
     }
-    const int file = fileIndex(comment->path);
+    int file = fileIndex(comment->path);
+    if (file < 0 && active_.number) {
+        for (int i = 0; i < review_.files.size(); ++i) {
+            if (review_.files.at(i).change.oldPath == comment->path) {
+                file = i;
+                break;
+            }
+        }
+    }
     if (file < 0) {
         wantedComment_ = 0;
         emit message(tr("%1 has no changes in this comparison.").arg(comment->path));
@@ -1021,7 +1125,8 @@ void ReviewPanel::openCurrent() {
     hooks_.openFile(file.change.path, atCursor >= 0 ? atCursor : file.hunks.value(hunk_).range.currentStart);
 }
 
-void ReviewPanel::reviewHandoff(int number, const Checkpoint& point, const QList<int>& commentIds) {
+void ReviewPanel::reviewHandoff(int number, const Checkpoint& point, const QList<int>& commentIds, const QString& confirmedTree,
+                                const QDateTime& confirmedAt, const QStringList& scope) {
     if (point.kind != Checkpoint::Kind::Handoff || point.tree.isEmpty() || !point.time.isValid()) {
         ++selection_;
         loadAgain_ = false;
@@ -1033,7 +1138,7 @@ void ReviewPanel::reviewHandoff(int number, const Checkpoint& point, const QList
         notice_->show();
         return;
     }
-    switchBase({ReviewBase::Point, point.tree, point.time}, {number, commentIds});
+    switchBase({ReviewBase::Point, point.tree, point.time, {}, scope}, {number, commentIds, confirmedTree, confirmedAt});
 }
 
 void ReviewPanel::switchBase(const ReviewRequest& request, CommentFilter filter, int wantedComment) {
@@ -1050,7 +1155,13 @@ void ReviewPanel::switchBase(const ReviewRequest& request, CommentFilter filter,
 void ReviewPanel::chooseBase(int index) {
     const ReviewRequest chosen{static_cast<ReviewBase>(bases_->itemData(index).toInt()), bases_->itemData(index, kPointRole).toString(),
                                bases_->itemData(index, kHandoffTimeRole).toDateTime()};
-    if (chosen != request_) {
+    if (active_.number && chosen.tree == review_.request.tree && chosen.handoffTime == review_.request.handoffTime) {
+        ReviewRequest full = chosen;
+        full.scope = review_.request.scope;
+        if (full != request_) {
+            switchBase(full, active_);
+        }
+    } else if (chosen != request_) {
         switchBase(chosen, {});
     }
 }
@@ -1065,7 +1176,7 @@ void ReviewPanel::fillBases() {
             bases_->setItemData(bases_->count() - 1, handoffTime, kHandoffTimeRole);
             bases_->setItemData(bases_->count() - 1, queue_->project(), Qt::ToolTipRole);
         }
-        if (request_ == ReviewRequest{base, tree, handoffTime}) {
+        if (request_.base == base && request_.tree == tree && request_.handoffTime == handoffTime) {
             bases_->setCurrentIndex(bases_->count() - 1);
         }
     };
@@ -1124,6 +1235,7 @@ void ReviewPanel::updateStatus() {
         status_->setText(text);
     }
     emit unseenChanged(unseen);
+    updateHandoff(unseen);
 }
 
 }  // namespace je

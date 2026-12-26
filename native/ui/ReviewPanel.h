@@ -11,6 +11,7 @@ class QComboBox;
 class QLabel;
 class QListView;
 class QModelIndex;
+class QPushButton;
 class QTimer;
 class QToolButton;
 class QVBoxLayout;
@@ -56,7 +57,8 @@ public:
     /// 換了專案 / The project changed.
     void reset();
     void refresh();
-    void reviewHandoff(int number, const Checkpoint& point, const QList<int>& commentIds);
+    void reviewHandoff(int number, const Checkpoint& point, const QList<int>& commentIds, const QString& confirmedTree = {},
+                       const QDateTime& confirmedAt = {}, const QStringList& scope = {});
     /// 磁碟上的檔案有變動 / Files on disk changed.
     void filesChanged();
     /// 換了一份覆蓋率報表 / Another coverage report is selected.
@@ -82,6 +84,8 @@ public:
     void nextHint();
 
 signals:
+    void handoffConfirmed(int number, const QString& tree, const QDateTime& when);
+    void handoffInspected(int number, const QString& tree, int unseen, int outside, int reconsider);
     void draftRequested(const QList<int>& ids);
     void message(const QString& text);
     /// 沒看過的修改數變了 / The number of unseen changes moved.
@@ -100,8 +104,13 @@ private:
     struct CommentFilter {
         int number = 0;
         QList<int> ids;
+        QString tree;
+        QDateTime time;
     };
 
+    void createHandoffControls(QVBoxLayout* layout);
+    QString comparisonLabel() const;
+    void updateHandoff(int unseen);
     void createToolbar(QVBoxLayout* layout);
     QToolButton* addButton(IconId picture, const QString& text, const QList<QKeySequence>& keys, std::function<void()> action);
     void addKeys(const QList<QKeySequence>& keys, const std::function<void()>& action);
@@ -152,6 +161,11 @@ private:
     ReviewHintList* hintList_;
 
     ReviewRequest request_;
+    CommentFilter active_;
+    QWidget* handoffControls_ = nullptr;
+    QLabel* handoffStatus_ = nullptr;
+    QPushButton* remember_ = nullptr;
+    QPushButton* toggle_ = nullptr;
     std::optional<CommentFilter> pendingFilter_;
     quint64 selection_ = 0;
     Review review_;

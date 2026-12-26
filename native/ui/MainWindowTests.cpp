@@ -10,6 +10,8 @@
 #include "ui/GitIntegration.h"
 #include "ui/MainWindow.h"
 #include "ui/TestsPanel.h"
+#include "ui/SharedDebug.h"
+#include "ui/DebugPanel.h"
 
 #include <QAction>
 #include <QFileInfo>
@@ -23,6 +25,7 @@ namespace je {
 namespace {
 
 constexpr int kDefaultDebugPort = 5678;
+constexpr int kMessageMs = 8000;
 constexpr char kExceptionFiltersKey[] = "debug/exceptionFilters";
 constexpr char kRaisedFilter[] = "raised";
 constexpr char kUncaughtFilter[] = "uncaught";
@@ -42,8 +45,20 @@ void MainWindow::createTestsPanel() {
 }
 
 void MainWindow::debugTest(const RunCommand& command) {
-    const auto start = [this, command](bool ready) {
-        if (ready) {
+    const auto occupied = [this] {
+        if (!sharedDebug_->isActive()) {
+            return false;
+        }
+        showBottomPanel(debugPanel_);
+        statusBar()->showMessage(sharedDebug_->clientControls() ? tr("A client is debugging. Take over or finish that session first.")
+                                                                : tr("Finish your current debug session first."), kMessageMs);
+        return true;
+    };
+    if (occupied()) {
+        return;
+    }
+    const auto start = [this, command, occupied, project = projectRoot_](bool ready) {
+        if (ready && project == projectRoot_ && !occupied()) {
             RunConfig config;
             config.kind = RunConfig::Kind::Pytest;
             DebugLaunch launch = debugLaunch(config, command);

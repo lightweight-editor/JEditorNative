@@ -49,8 +49,23 @@ QString variablesText(const QList<DebugVariable>& variables) {
 }  // namespace
 
 SharedDebug::SharedDebug(DebugSession* session, QObject* parent) : QObject(parent), session_(session) {
+    // 轉接器會重用框架編號，切換程序或執行緒也要作廢舊快照。
+    // Adapters reuse frame IDs. Switching process or thread must also retire a snapshot.
+    connect(session_, &DebugSession::framesChanged, this, [this] {
+        if (session_->state() == DebugSession::State::Paused && session_->frames().isEmpty()) {
+            ++stopRevision_;
+            emit stopExpired(false);
+        }
+    });
     connect(session_, &DebugSession::output, this, [this](const QString& text, const QString&) { output_ = (output_ + text).right(kMaxOutputChars); });
     connect(session_, &DebugSession::stateChanged, this, [this](DebugSession::State state) {
+        if (state == DebugSession::State::Idle || state == DebugSession::State::Running) {
+            ++stopRevision_;
+            if (state == DebugSession::State::Idle) {
+                remembered_.reset();
+            }
+            emit stopExpired(state == DebugSession::State::Idle);
+        }
         if (state == DebugSession::State::Starting) {
             // 沒有預告就開始的是使用者自己的 / A start that was not announced is the user's own.
             startedByClient_ = std::exchange(preparing_, false);

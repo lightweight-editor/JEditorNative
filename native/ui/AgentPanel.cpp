@@ -10,6 +10,7 @@
 #include "ui/UiMetrics.h"
 
 #include <QAction>
+#include <QComboBox>
 #include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
@@ -19,7 +20,6 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QSplitter>
-#include <QStyle>
 #include <QTabWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -195,40 +195,6 @@ QWidget* AgentPanel::createAgents() {
     return agents;
 }
 
-QWidget* AgentPanel::createPending() {
-    auto* page = new QWidget(this);
-    auto* layout = new QVBoxLayout(page);
-    layout->setContentsMargins(0, 0, 0, 0);
-    nothingPending_ = new QLabel(tr("No agent in the editor's terminals needs you"), page);
-    nothingPending_->setContentsMargins(toolBarMargins());
-    nothingPending_->setAlignment(Qt::AlignTop);
-    nothingPending_->setWordWrap(true);
-    pending_ = new QListWidget(page);
-    pending_->setObjectName(QStringLiteral("agentPending"));
-    pending_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    layout->addWidget(nothingPending_);
-    layout->addWidget(pending_);
-    const auto open = [this](const QListWidgetItem* item) {
-        const QString turn = item->data(kIdRole).toString();
-        const QList<AgentSession> queue = monitor_->needYou();
-        for (const AgentSession& agent : queue) {
-            if (agent.turn() == turn) {
-                emit pendingRequested(agent);
-                return;
-            }
-        }
-        showPending();
-    };
-    connect(pending_, &QListWidget::itemActivated, this, open);
-    if (!pending_->style()->styleHint(QStyle::SH_ItemView_ActivateItemOnSingleClick, nullptr, pending_)) {
-        connect(pending_, &QListWidget::itemClicked, this, open);
-    }
-    connect(pages_, &QTabWidget::currentChanged, this, &AgentPanel::showPending);
-    connect(monitor_, &AgentMonitor::changed, this, &AgentPanel::showPending, Qt::QueuedConnection);
-    connect(watch_, &AgentWatch::scanned, this, &AgentPanel::showPending);
-    return page;
-}
-
 QString AgentPanel::pendingText(const AgentSession& agent) const {
     const QString folder = QFileInfo(agent.folder).fileName();
     QStringList details{folder.isEmpty() ? agent.folder : folder, timeAgo(agent.since)};
@@ -247,11 +213,7 @@ QString AgentPanel::pendingText(const AgentSession& agent) const {
     return agentText(agent) + u'\n' + details.join(QStringLiteral(" · "));
 }
 
-void AgentPanel::showPending() {
-    if (!isVisible() || pages_->currentWidget() != pending_->parentWidget()) {
-        return;
-    }
-    const QList<AgentSession> queue = monitor_->needYou();
+void AgentPanel::renderPending(const QList<AgentSession>& queue) {
     const QListWidgetItem* selected = pending_->currentItem();
     const QString turn = selected != nullptr ? selected->data(kIdRole).toString() : QString();
     bool reordered = queue.size() != pending_->count();
@@ -266,8 +228,17 @@ void AgentPanel::showPending() {
     for (const AgentSession& agent : queue) {
         auto* item = reordered ? new QListWidgetItem(pending_) : pending_->item(row);
         item->setData(kIdRole, agent.turn());
-        item->setText(pendingText(agent));
-        item->setToolTip(Qt::convertFromPlainText(QDir::toNativeSeparators(agent.folder) + u'\n' + item->text()));
+        QString text = pendingText(agent);
+        if (grouping_->currentIndex() > 0) {
+            text.prepend(pendingGroup(agent, grouping_->currentIndex() - 1) + u'\n');
+        }
+        const QString status = linkedStatus(agent);
+        if (!status.isEmpty()) {
+            text += u'\n' + status;
+        }
+        item->setText(text);
+        item->setToolTip(Qt::convertFromPlainText(QDir::toNativeSeparators(agent.folder) + u'\n' + item->text() + u'\n'
+                                                 + tr("Select a turn with the arrow keys or right-click it to see actions.")));
         if (reordered) {
             item->setIcon(agentIcon(agent.phase));
             if (turn == agent.turn()) {
@@ -317,6 +288,10 @@ QToolButton* AgentPanel::addButton(const QString& text, IconId icon, const char*
 }
 
 void AgentPanel::setProject(const QString& root) {
+    if (project_ != root) {
+        project_ = root;
+        resetPending();
+    }
     usage_->setProject(root);
     conversations_->setProject(root);
 }
