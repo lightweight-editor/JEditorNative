@@ -198,12 +198,15 @@ void MainWindow::recordTests(int session) {
 }
 
 void MainWindow::showReview() {
-    markAgentsSeen();
     ReviewPanel* panel = reviewPanel();
     // 視窗還沒畫出來就先讀，啟動時能早一點看到差異 / Reading starts before the window is drawn, which shows the differences sooner.
     if (!panel->isLoading()) {
         panel->refresh();
     }
+    focusReview(panel);
+}
+
+void MainWindow::focusReview(ReviewPanel* panel) {
     if (tabs_->indexOf(panel) < 0) {
         liftToolTab(panel);
     }

@@ -49,7 +49,7 @@ void MainWindow::goToNextAgent() {
         statusBar()->showMessage(tr("No agent in the editor's terminals needs you"), kStatusMs);
         return;
     }
-    goToAgent(*next);
+    goToAgent(*next, next->turn());
 }
 
 void MainWindow::goToAgent(const AgentSession& agent, const QString& turn) {
@@ -76,29 +76,26 @@ bool MainWindow::arriveAtAgent(const QString& terminal, const QString& turn) {
         if (window == nullptr || window->terminal_->terminalNamed(terminal) == nullptr) {
             continue;
         }
-        const QList<AgentSession> all = turn.isEmpty() ? window->agents_->everywhere() : window->agents_->needYou();
-        const auto agent = std::find_if(all.cbegin(), all.cend(), [&](const AgentSession& each) {
-            return each.terminal == terminal && (turn.isEmpty() || each.turn() == turn);
-        });
-        // 回合可能在跨行程交接時結束。吃掉過期的要求，不要切換視窗或開啟專案。
-        // A turn may have ended during handover. Consume a stale request without switching windows or opening a project.
-        if (!turn.isEmpty() && agent == all.cend()) {
-            return true;
-        }
-        window->bringToFront();
-        if (agent == all.cend()) {
+        if (turn.isEmpty()) {
+            window->bringToFront();
             return window->showAgentTerminal(terminal);
         }
-        const AgentSession found = *agent;
-        // 所有視窗接著的是同一個，在哪裡再按都會往下走 / Every window goes on from the same one, wherever the key is pressed next.
-        window->lastAgent_ = found.turn();
-        if (found.phase == AgentSession::Phase::Done && !turn.isEmpty()) {
-            window->reviewAgent(found);
-        } else if (found.phase == AgentSession::Phase::Done && belongsToProject(found.folder, window->projectRoot_)) {
-            window->showReview();
-        } else {
-            window->showAgentTerminal(terminal);
-        }
+        // 回合可能在跨行程交接時結束。吃掉過期的要求，不要切換視窗或開啟專案。
+        // A turn may have ended during handover. Consume a stale request without switching windows or opening a project.
+        window->agents_->refreshThen([window, terminal, turn, project = window->projectRoot_] {
+            const auto found = window->agents_->projectTurn(terminal, turn);
+            if (window->projectRoot_ != project || !window->terminal_->terminalNamed(terminal) || !found ||
+                found->phase == AgentSession::Phase::Working || window->agents_->isSeen(*found)) {
+                return;
+            }
+            window->bringToFront();
+            window->lastAgent_ = turn;
+            if (found->phase == AgentSession::Phase::Done) {
+                window->showTurnReview(*found);
+            } else {
+                window->showAgentTerminal(terminal);
+            }
+        });
         return true;
     }
     return false;
@@ -116,7 +113,9 @@ QList<QuickItem> MainWindow::placesToGo() {
         const AgentSession& session = agent.session;
         const QString folder = QFileInfo(session.folder).fileName();
         const QString state = agent.knowsPhase ? agentText(session) : tr("%1 is running").arg(session.agent);
-        const std::function<void()> go = [this, session] { session.terminal.isEmpty() ? reviewAgent(session) : goToAgent(session); };
+        const std::function<void()> go = [this, session] {
+            session.terminal.isEmpty() || session.phase == AgentSession::Phase::Done ? reviewAgent(session) : goToAgent(session);
+        };
         items.append({folder.isEmpty() ? session.agent : session.agent + QStringLiteral(" · ") + folder,
                       agent.title.isEmpty() ? state : state + QStringLiteral(" · ") + agent.title, QVariant::fromValue(go), false, IconId::Agent});
     }

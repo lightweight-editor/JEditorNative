@@ -4,6 +4,7 @@
 #include "ui/Theme.h"
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QClipboard>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -13,6 +14,7 @@
 #include <QPushButton>
 #include <QSet>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -34,11 +36,19 @@ void setLines(QWidget* widget, int lines) {
 
 ReviewCommentBar::ReviewCommentBar(ReviewCommentStore* store, QWidget* parent)
     : QWidget(parent), store_(store), composer_(new QWidget(this)), place_(new QLabel(composer_)), edit_(new QPlainTextEdit(composer_)),
-      listArea_(new QWidget(this)), list_(new QListWidget(listArea_)), reopen_(new QPushButton(tr("Not Done"), listArea_)) {
+      filter_(new QCheckBox(this)), listArea_(new QWidget(this)), list_(new QListWidget(listArea_)), reopen_(new QPushButton(tr("Not Done"), listArea_)) {
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(composer_);
+    layout->addWidget(filter_);
     layout->addWidget(listArea_);
+    filter_->setObjectName(QStringLiteral("handoffCommentsOnly"));
+    filter_->hide();
+    filter_->installEventFilter(this);
+    connect(filter_, &QCheckBox::toggled, this, [this] {
+        refill();
+        emit filterChanged();
+    });
 
     auto* composing = new QVBoxLayout(composer_);
     composing->setContentsMargins(0, 0, 0, 0);
@@ -151,7 +161,7 @@ void ReviewCommentBar::save() {
 }
 
 bool ReviewCommentBar::eventFilter(QObject* watched, QEvent* event) {
-    if (watched == list_ && event->type() == QEvent::ShortcutOverride && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Space) {
+    if ((watched == list_ || watched == filter_) && event->type() == QEvent::ShortcutOverride && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Space) {
         event->accept();
         return true;
     }
@@ -172,6 +182,23 @@ bool ReviewCommentBar::eventFilter(QObject* watched, QEvent* event) {
     return true;
 }
 
+void ReviewCommentBar::setHandoff(int number, const QList<int>& ids) {
+    if (handoff_ == 0 && number == 0) {
+        return;
+    }
+    const QSignalBlocker quiet(filter_);
+    handoff_ = number;
+    handoffIds_ = QSet<int>(ids.cbegin(), ids.cend());
+    filter_->setChecked(number > 0);
+    filter_->setVisible(number > 0);
+    list_->clear();
+    refill();
+}
+
+bool ReviewCommentBar::includes(int id) const {
+    return !filter_->isChecked() || handoffIds_.contains(id);
+}
+
 QList<int> ReviewCommentBar::checkedIds() const {
     QList<int> ids;
     for (int row = 0; row < list_->count(); ++row) {
@@ -189,6 +216,11 @@ void ReviewCommentBar::refill() {
     const QSet<int> selected(checked.cbegin(), checked.cend());
     list_->clear();
     QList<ReviewComment> comments = store_->comments();
+    if (handoff_) {
+        const auto available = std::count_if(comments.cbegin(), comments.cend(), [this](const ReviewComment& comment) { return handoffIds_.contains(comment.id); });
+        filter_->setText(tr("Only show comments from handoff #%1 (%2 of %3 available)").arg(handoff_).arg(available).arg(handoffIds_.size()));
+        comments.removeIf([this](const ReviewComment& comment) { return !includes(comment.id); });
+    }
     std::stable_sort(comments.begin(), comments.end(), [](const ReviewComment& a, const ReviewComment& b) {
         return std::tie(a.handled, a.path, a.line) < std::tie(b.handled, b.path, b.line);
     });
@@ -213,30 +245,30 @@ void ReviewCommentBar::refill() {
     listArea_->setVisible(list_->count() > 0);
 }
 
-QString ReviewCommentBar::openText() const {
+QList<ReviewComment> ReviewCommentBar::openComments() const {
     QList<ReviewComment> open;
     for (const ReviewComment& comment : store_->comments()) {
-        if (!comment.handled) {
+        if (!comment.handled && includes(comment.id)) {
             open.append(comment);
         }
     }
-    return open.isEmpty() ? QString() : reviewCommentsText(open);
+    return open;
 }
 
 void ReviewCommentBar::copyOpen() {
-    const QString text = openText();
-    if (!text.isEmpty()) {
-        QApplication::clipboard()->setText(text);
+    const auto open = openComments();
+    if (!open.isEmpty()) {
+        QApplication::clipboard()->setText(reviewCommentsText(open));
     }
-    emit message(text.isEmpty() ? tr("There are no open comments.") : tr("%n comment(s) copied.", nullptr, store_->openCount()));
+    emit message(open.isEmpty() ? tr("There are no open comments.") : tr("%n comment(s) copied.", nullptr, static_cast<int>(open.size())));
 }
 
 void ReviewCommentBar::sendOpen() {
-    const QString text = openText();
-    if (text.isEmpty()) {
+    const auto open = openComments();
+    if (open.isEmpty()) {
         emit message(tr("There are no open comments."));
     } else {
-        emit sendRequested(text);
+        emit sendRequested(reviewCommentsText(open));
     }
 }
 

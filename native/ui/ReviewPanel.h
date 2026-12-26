@@ -56,6 +56,7 @@ public:
     /// 換了專案 / The project changed.
     void reset();
     void refresh();
+    void reviewHandoff(int number, const Checkpoint& point, const QList<int>& commentIds);
     /// 磁碟上的檔案有變動 / Files on disk changed.
     void filesChanged();
     /// 換了一份覆蓋率報表 / Another coverage report is selected.
@@ -96,11 +97,16 @@ private:
         int file = -1;
         int hunk = -1;
     };
+    struct CommentFilter {
+        int number = 0;
+        QList<int> ids;
+    };
 
     void createToolbar(QVBoxLayout* layout);
     QToolButton* addButton(IconId picture, const QString& text, const QList<QKeySequence>& keys, std::function<void()> action);
     void addKeys(const QList<QKeySequence>& keys, const std::function<void()>& action);
     void chooseBase(int index);
+    void switchBase(const ReviewRequest& request, CommentFilter filter, int wantedComment = 0);
     void fillBases();
     void findFork();
     void load();
@@ -146,6 +152,8 @@ private:
     ReviewHintList* hintList_;
 
     ReviewRequest request_;
+    std::optional<CommentFilter> pendingFilter_;
+    quint64 selection_ = 0;
     Review review_;
     /// 正在看的檔案已經又變了，等使用者按重新整理 / A newer review, kept back because the file being read changed.
     std::optional<Review> newer_;

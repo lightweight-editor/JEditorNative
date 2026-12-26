@@ -15,6 +15,26 @@
 
 namespace je {
 
+const HandoffReceipt* HandoffHistory::find(int number) const {
+    const auto it = std::find_if(recent_.cbegin(), recent_.cend(), [number](const auto& item) { return item.number == number; });
+    return it == recent_.cend() ? nullptr : &*it;
+}
+
+bool HandoffHistory::select(int number) {
+    if (!find(number)) {
+        return false;
+    }
+    selected_ = number;
+    return true;
+}
+
+int HandoffHistory::record(HandoffReceipt receipt) {
+    selected_ = next_++;
+    receipt.number = selected_;
+    recent_.prepend(receipt);
+    return recent_.size() > kCapacity ? recent_.takeLast().number : 0;
+}
+
 QString HandoffItem::text() const {
     QString result = external ? othersWroteThis() + u'\n' : QString();
     result += title;
@@ -35,11 +55,23 @@ void HandoffDraft::addComment(const ReviewComment& comment) {
 }
 
 bool HandoffDraft::addFailure(int run, const TestCaseResult& test) {
-    if (run <= 0 || (session && session != run) || test.nodeId.isEmpty() ||
-        (test.outcome != TestCaseResult::Outcome::Failed && test.outcome != TestCaseResult::Outcome::Error)) {
+    if (purpose == HandoffPurpose::Return || run <= 0 || (session && session != run) || !appendFailure(test)) {
         return false;
     }
     session = run;
+    return true;
+}
+
+void HandoffDraft::addRetestFailure(const TestCaseResult& test) {
+    if (purpose == HandoffPurpose::Return) {
+        appendFailure(test);
+    }
+}
+
+bool HandoffDraft::appendFailure(const TestCaseResult& test) {
+    if (test.nodeId.isEmpty() || (test.outcome != TestCaseResult::Outcome::Failed && test.outcome != TestCaseResult::Outcome::Error)) {
+        return false;
+    }
     if (!std::any_of(items.cbegin(), items.cend(), [&](const auto& item) { return item.nodeId == test.nodeId; })) {
         const auto type = test.outcome == TestCaseResult::Outcome::Error ? QStringLiteral("ERROR ") : QStringLiteral("FAILED ");
         items.append({HandoffItem::Kind::Failure, type + test.nodeId, test.message, 0, test.nodeId});

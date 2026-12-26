@@ -2,8 +2,10 @@
 
 #include "core/ReviewComments.h"
 
+#include <QSet>
 #include <QWidget>
 
+class QCheckBox;
 class QLabel;
 class QListWidget;
 class QPlainTextEdit;
@@ -26,8 +28,11 @@ public:
     bool listHasFocus() const;
     /// 清單上選取的意見；沒有就是 0 / The comment selected in the list; 0 for none.
     int currentId() const;
+    void setHandoff(int number, const QList<int>& ids);
+    bool includes(int id) const;
 
 signals:
+    void filterChanged();
     /// 要看這則意見的位置，或它之後的修改 / Show where this comment is, or what changed since.
     void activated(int id);
     /// 還沒處理的意見要送進終端機 / The open comments are to go to the terminal.
@@ -49,12 +54,15 @@ private:
     void refill();
     void save();
     void endComposing();
-    QString openText() const;
+    QList<ReviewComment> openComments() const;
 
     ReviewCommentStore* store_;
     QWidget* composer_;
     QLabel* place_;
     QPlainTextEdit* edit_;
+    QCheckBox* filter_;
+    int handoff_ = 0;
+    QSet<int> handoffIds_;
     QWidget* listArea_;
     QListWidget* list_;
     bool checkedOnPress_ = false;

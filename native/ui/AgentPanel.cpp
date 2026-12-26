@@ -17,6 +17,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QSplitter>
 #include <QStyle>
 #include <QTabWidget>
@@ -141,10 +142,19 @@ QWidget* AgentPanel::createAgents() {
     review_ = addButton(tr("Review Changes"), IconId::Eye, "agentReview");
     auto* draft = addButton(tr("Handoff Draft…"), IconId::Edit, "agentHandoff");
     connect(draft, &QToolButton::clicked, this, &AgentPanel::handoffRequested);
+    auto* recent = addButton(tr("Recent Handoffs"), IconId::Clock, "agentRecent");
+    auto* menu = new QMenu(recent);
+    recent->setMenu(menu);
+    recent->setPopupMode(QToolButton::InstantPopup);
+    connect(menu, &QMenu::aboutToShow, this, [this, menu] {
+        menu->clear();
+        const auto* agent = current();
+        emit recentRequested(menu, agent ? agent->terminal : QString());
+    });
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(toolBarMargins());
     bar->setSpacing(toolBarSpacing());
-    for (QToolButton* button : {start, worktrees, show_, interrupt_, rest_, review_, draft}) {
+    for (QToolButton* button : {start, worktrees, show_, interrupt_, rest_, review_, draft, recent}) {
         bar->addWidget(button);
     }
     bar->addStretch(1);

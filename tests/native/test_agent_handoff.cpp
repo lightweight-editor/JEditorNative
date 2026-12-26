@@ -10,6 +10,57 @@ class TestAgentHandoff : public QObject {
     Q_OBJECT
 
 private slots:
+    void separateReceiptsForTheSameTerminalAndTree() {
+        je::HandoffHistory history;
+        QVERIFY(!history.current());
+        je::HandoffReceipt receipt;
+        receipt.terminal = "terminal";
+        receipt.point = je::Checkpoint{.tree = "same"};
+        receipt.comments = {3, 6};
+        QCOMPARE(history.record(receipt), 0);
+        receipt.comments = {6};
+        receipt.source = 1;
+        QCOMPARE(history.record(receipt), 0);
+        QCOMPARE(history.current()->number, 2);
+        QCOMPARE(history.current()->source, 1);
+        QVERIFY(history.select(1));
+        QCOMPARE(history.current()->comments, QList<int>({3, 6}));
+        for (int i = 3; i <= 5; ++i) {
+            QCOMPARE(history.record(receipt), 0);
+        }
+        QVERIFY(history.select(1));
+        QCOMPARE(history.record(receipt), 1);
+        QVERIFY(!history.select(1));
+        QCOMPARE(history.current()->number, 6);
+        QCOMPARE(history.recent().size(), 5);
+        QVERIFY(history.select(2));
+        QVERIFY(!history.find(history.current()->source));
+    }
+
+    void returnDraftKeepsOnlyOpenCommentsAndFailedCases() {
+        je::HandoffDraft draft;
+        draft.purpose = je::HandoffPurpose::Return;
+        draft.source = 4;
+        draft.addComment({.id = 1, .handled = true});
+        draft.addComment({.id = 2, .path = "limits.py", .text = "Still broken", .source = "PR"});
+        je::TestCaseResult test;
+        test.nodeId = "limits.py::test_edge[1]";
+        test.outcome = je::TestCaseResult::Outcome::Skipped;
+        draft.addRetestFailure(test);
+        test.outcome = je::TestCaseResult::Outcome::Failed;
+        test.nodeId = "limits.py::test_edge[2]";
+        draft.addRetestFailure(test);
+        draft.addRetestFailure(test);
+        QVERIFY(!draft.addFailure(9, test));
+        QCOMPARE(draft.commentIds(), QList<int>{2});
+        QCOMPARE(draft.testIds(), QStringList{test.nodeId});
+        QVERIFY(draft.preview().contains(je::othersWroteThis()));
+        QVERIFY(!draft.preview().contains("[1]"));
+        draft.clear();
+        QCOMPARE(draft.source, 0);
+        QCOMPARE(draft.purpose, je::HandoffPurpose::Work);
+    }
+
     void selectedItemsDriveBothPreviewAndRetest() {
         je::HandoffDraft draft;
         draft.goal = "Keep the API";

@@ -100,6 +100,9 @@ page, with the same keys. **Run › JavaScript › Node.js Interpreter…** choo
 - **Add to Handoff Draft** takes the selected failures from one local pytest run, or all failures when nothing is selected.
   After pasting, **Rerun Handoff Tests** uses their full node IDs and original configuration. Keep the original tab open.
   A missed, skipped or cancelled case prevents an all-pass result. The worktree overview keeps the original configuration's result.
+  Switch entries in **Agents › Recent Handoffs** to rerun another set. Each result stays with its handoff.
+  **Samples match** means the saved files matched before and after the run and at the latest check.
+  It cannot rule out changes that were undone between checks. Save any edits and rerun if files changed or could not be verified.
 - `Alt+Shift+R` runs the last tests again.
 
 For pytest fixtures, `Ctrl+B` on a parameter opens the fixture, `Ctrl+Q` shows its scope and documentation, and completion

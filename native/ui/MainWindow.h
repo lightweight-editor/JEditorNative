@@ -177,6 +177,7 @@ private:
     // 審查視窗（MainWindowReview.cpp）/ The review window (MainWindowReview.cpp).
     void addReviewActions(QMenu* git);
     ReviewPanel* reviewPanel();
+    void focusReview(ReviewPanel* panel);
     void showRequested(const LaunchRequest& request);
     /// 檔案在哪個倉庫路徑對應的磁碟位置 / Where a path of the repository is on disk.
     QString reviewedPath(const QString& path) const;
@@ -526,7 +527,7 @@ private:
     void showAgent(const AgentSession& agent);
     /// 把這個代理的終端機帶到前面；不在這個視窗時回傳 false / Bring its terminal forward; false when it is not in this window.
     bool showAgentTerminal(const QString& name);
-    void markAgentsSeen();
+    void showTurnReview(const AgentSession& agent);
     /// 在它的專案裡審查它改了什麼 / Reviews what it changed, in its own project.
     void reviewAgent(const AgentSession& agent);
     // 依序走過需要人的代理（MainWindowAgentQueue.cpp）/ Going through the agents that need somebody (MainWindowAgentQueue.cpp).

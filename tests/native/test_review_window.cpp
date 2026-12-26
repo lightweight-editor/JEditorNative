@@ -2,6 +2,7 @@
 // Review hints in the main window, with a real language server and real coverage.py: once a file changes, old line numbers are not used.
 #include "core/LanguageServers.h"
 #include "core/Settings.h"
+#include "ui/AgentMonitor.h"
 #include "ui/CoveragePanel.h"
 #include "ui/MainWindow.h"
 #include "ui/ReviewPanel.h"
@@ -16,6 +17,7 @@
 #include <QListWidget>
 #include <QSettings>
 #include <QStatusBar>
+#include <QTemporaryDir>
 #include <QTreeWidget>
 
 namespace {
@@ -58,6 +60,22 @@ private slots:
             QSKIP("coverage is not installed for the test interpreter");
         }
         je::openSettings()->setValue(je::settings_keys::kInterpreter, python);
+    }
+
+    void projectReviewDoesNotAcknowledgeAgentTurns() {
+        QTemporaryDir dir;
+        je::MainWindow window;
+        window.show();
+        window.startWith(dir.path());
+        auto* agents = window.findChild<je::AgentMonitor*>();
+        const auto now = QDateTime::currentDateTimeUtc();
+        const QString terminal = je::agentTerminalName(770);
+        QVERIFY(je::saveTerminalAgent(agents->folder(), {{}, "Agent", dir.path(), terminal, je::AgentSession::Phase::Done, {}, now}));
+        QTRY_COMPARE_WITH_TIMEOUT(agents->agents().size(), 1, kAnswerTimeoutMs);
+        const auto turn = agents->agents().first();
+        window.showReview();
+        QVERIFY(!agents->isSeen(turn));
+        je::forgetTerminalAgents(agents->folder(), terminal);
     }
 
     void hintsComeFromTheServerAndTheCoverage_data() {

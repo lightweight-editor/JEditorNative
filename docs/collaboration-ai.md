@@ -229,6 +229,7 @@ it again for the next.
 To choose what to handle first, open **Agents › Needs You**. It lists the same turns as the shortcut, with the folder,
 time and a summary when available. Click a row or select it and press `Enter`. Opening the list leaves completed turns
 unread. Questions stay on the list until the agent moves on. A row from an earlier turn cannot open a later one.
+Opening a completed turn for review marks only that turn as read. Opening the project's Review panel leaves read status unchanged.
 
 To go to a certain agent, press `Shift` twice and choose the **Agents** tab. It lists all running agents and the other worktrees of the project.
 
@@ -298,12 +299,23 @@ or can no longer be reached, you can copy the text yourself. Check any debug var
 4. Press `Enter` in the terminal when ready. In **Review**, choose **Before handoff** with the matching time.
    In **Tests**, choose **Rerun Handoff Tests** to check just the cases you included.
 
-After a paste, open an empty draft and choose **Ask Another Agent…**. The original terminal is excluded. You can edit the goal,
-open comments, paths changed since the checkpoint and test summary. Without a checkpoint, no paths are added.
-The draft never imports the first agent's conversation. Review the preview before sharing it.
+#### Follow up on a handoff
 
-Closing the draft keeps it in this window. A successful paste clears the text and replaces the previous handoff summary.
-Switching or closing the project drops both. Saved checkpoints follow the usual [retention rules](review.md#checkpoints).
+Open **Agents › Recent Handoffs** (the clock). This window keeps the last five successful pastes for the project.
+Each entry shows its number, time, terminal and open comment count. A paste doesn't confirm that the agent started work.
+Choose **Review Changes** to compare saved files, or **Open Handoff…** to select the tests and see the latest result.
+
+Switching entries preserves your draft. Start with an empty draft for either action below.
+
+- **Ask Another Agent…** excludes the original terminal. Check the goal, open comments, test summary and changed paths.
+  Paths require a checkpoint. The draft never imports the first agent's conversation. After pasting, use **Back to #…**
+  to return to the original tests while the entry is still available.
+- **Return to Agent…** includes open comments and cases confirmed to have failed in the targeted rerun.
+  Uncheck anything to leave out. If the original recipient is unavailable, select another or copy the preview.
+  Check the recipient before pasting and press `Enter` yourself to send.
+
+Closing the draft keeps your edits. Pasting clears the draft. Switching or closing the project clears the draft and history.
+Saved checkpoints follow the usual [retention rules](review.md#checkpoints).
 
 ### Connect over HTTP
 

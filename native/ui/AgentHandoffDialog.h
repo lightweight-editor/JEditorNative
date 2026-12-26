@@ -9,6 +9,7 @@
 class QComboBox;
 class QLabel;
 class QListWidget;
+class QMenu;
 class QPlainTextEdit;
 class QPushButton;
 class QVBoxLayout;
@@ -27,20 +28,21 @@ public:
     AgentHandoffDialog(AgentMonitor* monitor, TerminalPanel* terminals, CheckpointQueue* queue, ReviewCommentStore* comments,
                        TestsPanel* tests, QWidget* parent);
     void edit();
+    void fillRecent(QMenu* menu, const QString& terminal);
     void addComments(const QList<int>& ids);
     void addFailures(int session, const QList<TestCaseResult>& failures);
 
 signals:
     void pasted(const QString& terminal);
+    void reviewRequested(int number, const je::Checkpoint& point, const QList<int>& comments);
 
 private:
-    struct Receipt {
-        int number = 0;
-        QString terminal;
-        QDateTime time;
-        QList<int> comments;
-        std::optional<Checkpoint> point;
-    };
+    void createHistory(QVBoxLayout* layout);
+    void populateHistory();
+    QString receiptText(const HandoffReceipt& receipt) const;
+    void selectReceipt(int number);
+    void reviewChanges(int number);
+    void updateHistory();
     void createEditors(QVBoxLayout* layout);
     void createActions(QVBoxLayout* layout);
     void refreshTargets();
@@ -50,8 +52,12 @@ private:
     QString problem() const;
     void setBusy(bool busy);
     void paste(bool checkpoint);
+    void verifyBeforePaste(std::optional<Checkpoint> point);
     void confirm(std::optional<Checkpoint> point);
-    void reviewLast();
+    void recordPaste(const AgentSession& target, const std::optional<Checkpoint>& point);
+    void startFollowUp(HandoffPurpose purpose);
+    void prepareFollowUp(const HandoffReceipt& receipt, HandoffPurpose purpose);
+    void includePaths(const Checkpoint& point);
     void includeComments(const QList<int>& ids);
 
     AgentMonitor* monitor_;
@@ -61,14 +67,18 @@ private:
     TestsPanel* tests_;
     const QString project_;
     HandoffDraft draft_;
-    Receipt last_;
-    bool reviewing_ = false;
+    HandoffHistory history_;
     QString verification_;
     QString notice_;
     QList<AgentSession> targets_;
     int generation_ = 0;
     QWidget* form_;
-    QLabel* receipt_;
+    QWidget* historyBar_;
+    QComboBox* recent_;
+    QLabel* result_;
+    QPushButton* original_;
+    QPushButton* changes_;
+    QPushButton* return_;
     QComboBox* recipient_;
     QPlainTextEdit* goal_;
     QListWidget* items_;

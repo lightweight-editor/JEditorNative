@@ -10,6 +10,7 @@
 #include <QString>
 
 #include <functional>
+#include <optional>
 
 class QFileSystemWatcher;
 
@@ -50,6 +51,7 @@ public:
     QList<AgentSession> needYou() const;
     /// 讀取請求之後的新狀態，再於介面執行緒執行 / Run on the UI thread after a read started after this request.
     void refreshThen(std::function<void()> action);
+    std::optional<AgentSession> projectTurn(const QString& terminal, const QString& turn) const;
     /// 仍是這個專案同一個終端機的同一回合，且沒有在等回答 / Still the same turn and terminal in this project, with no answer pending.
     bool canReceive(const AgentSession& expected) const;
     /// 做完之後看過了 / It was looked at after it was done.

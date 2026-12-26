@@ -115,6 +115,30 @@ private slots:
         QVERIFY(!monitor.canReceive(next));
     }
 
+    void anExpiredCompletionCannotOpenReview() {
+        QTemporaryDir dir;
+        const QString root = QFileInfo(dir.path()).canonicalFilePath();
+        je::MainWindow window;
+        window.show();
+        window.startWith(root);
+        auto* agents = window.findChild<je::AgentMonitor*>();
+        auto* status = window.findChild<QToolButton*>("AgentStatus");
+        QVERIFY(je::recordAgentEvent(agents->folder(), hookEvent("Stop", root), "Agent", {}));
+        QTRY_VERIFY_WITH_TIMEOUT(status->isVisible(), kTimeoutMs);
+        const auto old = agents->agents().first();
+        QCOMPARE(old.phase, Phase::Done);
+        QVERIFY(je::recordAgentEvent(agents->folder(), hookEvent("PermissionRequest", root), "Agent", {}));
+        status->click();
+        bool checked = false;
+        agents->refreshThen([&checked] { checked = true; });
+        QTRY_VERIFY(checked);
+        QVERIFY(!agents->isSeen(old));
+        QCOMPARE(agents->agents().first().phase, Phase::Waiting);
+        auto* review = window.findChild<je::ReviewPanel*>();
+        QVERIFY(!review || !review->isVisible());
+        QVERIFY(je::recordAgentEvent(agents->folder(), hookEvent("SessionEnd", root), "Agent", {}));
+    }
+
     void theStatusBarFollowsAnAgentOutsideTheEditor() {
         TestRepo repo;
         repo.init();

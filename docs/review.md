@@ -122,6 +122,10 @@ Comments from a pull request can be shown here too: see [Git](git.md#github-pull
 to see the worktree. This includes everyone’s saved changes, even after a commit. The last completed review stays separate.
 If the checkpoint expires, choose another baseline explicitly.
 
+Choose **Agents › Recent Handoffs › Review Changes** to open a specific comparison. The comment filter initially
+shows only comments from that handoff. Clear it to see other comments. The full diff stays visible either way.
+Finishing this review with `Shift+F` leaves the last completed project review in place.
+
 The box at the top left sets where the comparison starts:
 
 - **Since my last review**, the default. It includes changes that were committed since then. Before your first review it starts

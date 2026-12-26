@@ -190,6 +190,7 @@ void ReviewPanel::createComments(QVBoxLayout* layout) {
     connect(commentBar_, &ReviewCommentBar::activated, this, &ReviewPanel::showComment);
     connect(commentBar_, &ReviewCommentBar::sendRequested, this, &ReviewPanel::sendComments);
     connect(commentBar_, &ReviewCommentBar::draftRequested, this, &ReviewPanel::draftRequested);
+    connect(commentBar_, &ReviewCommentBar::filterChanged, this, &ReviewPanel::updateCommentMarks);
     // 寫完回到剛才看的地方，接著用單鍵操作 / Back to what was being read, so the single keys work on.
     connect(commentBar_, &ReviewCommentBar::composingEnded, this, [this] { diff_ != nullptr ? diff_->rightEditor()->setFocus() : list_->setFocus(); });
     connect(comments_, &ReviewCommentStore::changed, this, &ReviewPanel::updateCommentMarks);
@@ -302,6 +303,9 @@ void ReviewPanel::reset() {
     reverted_.clear();
     fork_.reset();
     request_ = {};
+    pendingFilter_.reset();
+    commentBar_->setHandoff(0, {});
+    wantedComment_ = 0;
     loading_ = loadAgain_ = reverting_ = false;
     forced_ = true;
     file_ = hunk_ = -1;
@@ -364,13 +368,15 @@ void ReviewPanel::load() {
         } else {
             result->error = error;
         }
-    }, [this, result, generation = generation_] {
+    }, [this, result, generation = generation_, selection = selection_] {
         if (generation != generation_) {
             return;
         }
         loading_ = false;
-        accept(std::move(*result));
-        findFork();
+        if (selection == selection_) {
+            accept(std::move(*result));
+            findFork();
+        }
         if (std::exchange(loadAgain_, false)) {
             load();
         }
@@ -389,20 +395,22 @@ void ReviewPanel::findFork() {
 }
 
 void ReviewPanel::accept(Review review) {
-    if (review.request != request_ && loadAgain_) {
-        return;
-    }
     if (!review.error.isEmpty()) {
-        if (request_.handoffTime.isValid()) {
-            review.request = request_;
-            review.to.clear();
-            newer_.reset();
-            apply(review, false);
+        if (pendingFilter_ && !review_.to.isEmpty()) {
+            request_ = review_.request;
+            wantedComment_ = 0;
+            pendingFilter_.reset();
+            forced_ = false;
         }
+        fillBases();
         notice_->setText(review.error);
         notice_->show();
         updateStatus();
         return;
+    }
+    if (pendingFilter_) {
+        commentBar_->setHandoff(pendingFilter_->number, pendingFilter_->ids);
+        pendingFilter_.reset();
     }
     const bool forced = std::exchange(forced_, false) || review.request != review_.request || file_ < 0;
     if (!forced && review.from == review_.from && review.to == review_.to) {
@@ -737,6 +745,15 @@ void ReviewPanel::finish() {
         }
     }
     updateSeenMarks();
+    if (review_.request.handoffTime.isValid()) {
+        queue_->run(this, [seen = review_.seen](const CheckpointStore& store, const QString&) {
+            if (store.isValid()) {
+                saveSeen(store, seen);
+            }
+        });
+        emit message(tr("Handoff reviewed. The last review is unchanged."));
+        return;
+    }
     recordFinished();
 }
 
@@ -780,7 +797,7 @@ void ReviewPanel::updateCommentMarks() {
     const QString path = review_.files.at(file_).change.path;
     QSet<int> lines;
     for (const ReviewComment& comment : comments_->comments()) {
-        if (!comment.handled && comment.path == path) {
+        if (!comment.handled && comment.path == path && commentBar_->includes(comment.id)) {
             const int first = lineOf(comment);
             for (int line = first; line < first + (comment.deletedLine ? 1 : comment.lines); ++line) {
                 lines.insert(line);
@@ -818,10 +835,7 @@ void ReviewPanel::showComment(int id) {
     // 處理過的意見要看的是「寫了之後改了什麼」 / For a handled comment, what matters is what has changed since it was written.
     const ReviewRequest since{ReviewBase::Point, comment->tree};
     if (comment->handled && !comment->tree.isEmpty() && request_ != since) {
-        request_ = since;
-        forced_ = true;
-        newer_.reset();
-        load();
+        switchBase(since, {}, id);
         return;
     }
     const int file = fileIndex(comment->path);
@@ -1007,14 +1021,37 @@ void ReviewPanel::openCurrent() {
     hooks_.openFile(file.change.path, atCursor >= 0 ? atCursor : file.hunks.value(hunk_).range.currentStart);
 }
 
+void ReviewPanel::reviewHandoff(int number, const Checkpoint& point, const QList<int>& commentIds) {
+    if (point.kind != Checkpoint::Kind::Handoff || point.tree.isEmpty() || !point.time.isValid()) {
+        ++selection_;
+        loadAgain_ = false;
+        request_ = review_.request;
+        pendingFilter_.reset();
+        wantedComment_ = 0;
+        fillBases();
+        notice_->setText(tr("This handoff checkpoint is no longer available. Choose another comparison."));
+        notice_->show();
+        return;
+    }
+    switchBase({ReviewBase::Point, point.tree, point.time}, {number, commentIds});
+}
+
+void ReviewPanel::switchBase(const ReviewRequest& request, CommentFilter filter, int wantedComment) {
+    ++selection_;
+    request_ = request;
+    pendingFilter_ = std::move(filter);
+    wantedComment_ = wantedComment;
+    forced_ = true;
+    newer_.reset();
+    reloadTimer_->stop();
+    load();
+}
+
 void ReviewPanel::chooseBase(int index) {
     const ReviewRequest chosen{static_cast<ReviewBase>(bases_->itemData(index).toInt()), bases_->itemData(index, kPointRole).toString(),
                                bases_->itemData(index, kHandoffTimeRole).toDateTime()};
     if (chosen != request_) {
-        request_ = chosen;
-        forced_ = true;
-        newer_.reset();
-        load();
+        switchBase(chosen, {});
     }
 }
 

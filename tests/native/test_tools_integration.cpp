@@ -1,6 +1,7 @@
 // 用真正的 pytest 與 git 跑測試執行器與 Git 進階功能；沒有它們時跳過。
 // The test runner and the Git extras against real pytest and git; skipped when either is missing.
 #include "core/BackgroundTasks.h"
+#include "core/Checkpoints.h"
 #include "core/GitParse.h"
 #include "core/LspTypes.h"
 #include "ui/CoveragePanel.h"
@@ -325,7 +326,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
         const auto source = panel.session(0);
         QVERIFY(source && panel.canHandoff(source->id));
-        panel.setHandoff(source->id, {source->cases.first().nodeId});
+        panel.setHandoff(1, source->id, {source->cases.first().nodeId});
         const int pending = panel.announce("pending");
         panel.resetHandoffProject();
         QVERIFY(!panel.canHandoff(source->id));
@@ -377,8 +378,8 @@ private slots:
         });
         panel.findChild<QToolButton*>("draftFailures")->click();
         QCOMPARE(ids, QStringList{"test_example.py::test_value[1]"});
-        panel.setHandoff(source->id, ids);
-        QVERIFY(panel.handoffSummary().isEmpty());
+        panel.setHandoff(1, source->id, ids);
+        QVERIFY(panel.handoffSummary(1).isEmpty());
         writeFile(file, "import pytest\n@pytest.mark.parametrize('v', [1, 2])\ndef test_value(v): assert v == 1\n");
         panel.run("suite", command);
         QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
@@ -391,16 +392,135 @@ private slots:
         QVERIFY(targeted && targeted->subset);
         QCOMPARE(targeted->cases.size(), 1);
         QCOMPARE(targeted->cases.first().nodeId, ids.first());
-        QVERIFY2(panel.handoffSummary().contains("1/1"), qPrintable(panel.handoffSummary()));
+        QVERIFY2(panel.handoffSummary(1).contains("1/1"), qPrintable(panel.handoffSummary(1)));
         QVERIFY(panel.findChild<QLabel*>("handoffStatus")->text().contains("1 failed"));
         writeFile(file, "def test_renamed(): pass\n");
         rerun->click();
         QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
-        QVERIFY(panel.handoffSummary().contains("not found"));
+        QVERIFY(panel.handoffSummary(1).contains("not found"));
+        QVERIFY(panel.handoffFailures(1).isEmpty());
         auto* tabs = panel.findChild<QTabWidget*>();
         emit tabs->tabCloseRequested(tabs->currentIndex());
         QVERIFY(!rerun->isEnabled());
-        QVERIFY(panel.handoffSummary().isEmpty());
+        QVERIFY(panel.handoffSummary(1).isEmpty());
+    }
+
+    void targetedResultsFollowTheirHandoff() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QProcess probe;
+        probe.start(python, {"-c", "import pytest"});
+        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode() != 0) {
+            QSKIP("pytest is not installed for the test interpreter");
+        }
+        QTemporaryDir root;
+        const auto file = root.filePath("test_both.py");
+        writeFile(file, "def test_a(): assert False\ndef test_b(): assert False\n");
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target = "test_both.py";
+        je::TestsPanel panel;
+        panel.run("suite", je::buildRunCommand(config, root.path(), python, QProcessEnvironment::systemEnvironment()));
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        const auto source = panel.session(0);
+        QVERIFY(source && panel.canHandoff(source->id));
+        const QString a = "test_both.py::test_a";
+        const QString b = "test_both.py::test_b";
+        panel.setHandoff(1, source->id, {a, b});
+        panel.setHandoff(2, source->id, {a});
+        auto* rerun = panel.findChild<QToolButton*>("rerunHandoff");
+        writeFile(file, "def test_a(): pass\ndef test_b(): assert False\n");
+        panel.selectHandoff(1);
+        rerun->click();
+        panel.selectHandoff(2);
+        QVERIFY(!rerun->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        QCOMPARE(panel.handoffFailures(1).size(), 1);
+        QCOMPARE(panel.handoffFailures(1).first().nodeId, b);
+        QVERIFY(panel.handoffFailures(1).first().details.isEmpty());
+        QVERIFY(panel.handoffSummary(2).isEmpty());
+        rerun->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        QVERIFY(panel.handoffSummary(2).contains("1/1"));
+        QVERIFY(panel.handoffSummary(1).contains("1 failed"));
+        panel.setHandoff(3, 0, {});
+        QVERIFY(!rerun->isEnabled());
+        panel.inheritHandoff(4, 1, {a, b});
+        panel.forgetHandoff(1);
+        QVERIFY(panel.handoffSummary(1).isEmpty());
+        rerun->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        QCOMPARE(panel.session(0)->cases.size(), 1);
+        QCOMPARE(panel.session(0)->cases.first().nodeId, b);
+        panel.selectHandoff(2);
+        rerun->click();
+        panel.forgetHandoff(2);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        QVERIFY(panel.handoffSummary(2).isEmpty());
+        panel.resetHandoffProject();
+        QVERIFY(panel.handoffSummary(4).isEmpty());
+    }
+
+    void handoffSamplesSavedFilesOnlyOnDemand() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QProcess probe;
+        probe.start(python, {"-c", "import pytest"});
+        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode() != 0 || QStandardPaths::findExecutable("git").isEmpty()) {
+            QSKIP("requires pytest and git");
+        }
+        QTemporaryDir root, storage;
+        je::CheckpointQueue queue(storage.path());
+        queue.setProject(root.path());
+        QSignalSpy recorded(&queue, &je::CheckpointQueue::recorded);
+        bool unsaved = false;
+        je::TestsPanel panel;
+        panel.setHandoffChecks(&queue, [&] { return unsaved; });
+        const auto file = root.filePath("test_disk.py");
+        writeFile(root.filePath(".gitignore"), "__pycache__/\n.pytest_cache/\n");
+        writeFile(file, "def test_disk(): assert False\n");
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target = "test_disk.py";
+        panel.run("suite", je::buildRunCommand(config, root.path(), python, QProcessEnvironment::systemEnvironment()));
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        const auto source = panel.session(0);
+        QVERIFY(source && panel.canHandoff(source->id));
+        panel.setHandoff(1, source->id, {"test_disk.py::test_disk"});
+        const QByteArray passing = "def test_disk(): pass\n";
+        writeFile(file, passing);
+        auto* rerun = panel.findChild<QToolButton*>("rerunHandoff");
+        rerun->click();
+        QVERIFY(panel.isRunning());
+        QTRY_VERIFY_WITH_TIMEOUT(panel.handoffSummary(1).contains("Samples match"), kTimeoutMs);
+        int checks = 0;
+        const auto check = [&] { panel.checkHandoff(1, &panel, [&] { ++checks; }); };
+        writeFile(file, passing + "# changed\n");
+        check();
+        QTRY_COMPARE_WITH_TIMEOUT(checks, 1, kTimeoutMs);
+        QVERIFY(panel.handoffSummary(1).contains("Files changed"));
+        QVERIFY(panel.handoffSummary(1).contains("1/1"));
+        writeFile(file, passing);
+        check();
+        QTRY_COMPARE_WITH_TIMEOUT(checks, 2, kTimeoutMs);
+        QVERIFY(panel.handoffSummary(1).contains("Samples match"));
+        unsaved = true;
+        check();
+        QTRY_COMPARE_WITH_TIMEOUT(checks, 3, kTimeoutMs);
+        QVERIFY(panel.handoffSummary(1).contains("Unsaved"));
+        unsaved = false;
+        writeFile(file, "def test_disk():\n    from pathlib import Path\n    Path('extra.txt').write_text('new')\n");
+        rerun->click();
+        QTRY_VERIFY_WITH_TIMEOUT(panel.handoffSummary(1).contains("Files changed"), kTimeoutMs);
+        writeFile(root.filePath("huge.log"), QByteArray(5 * 1024 * 1024, 'x'));
+        rerun->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        QVERIFY(panel.handoffSummary(1).contains("Unable to verify"));
+        QVERIFY(panel.handoffSummary(1).contains("1/1"));
+        rerun->click();
+        panel.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        QVERIFY(panel.handoffSummary(1).contains("cancelled"));
+        QVERIFY(panel.handoffFailures(1).isEmpty());
+        QCOMPARE(recorded.size(), 0);
     }
 
     void pytestResultsFillTheTreeAndFailuresRerun_data() {

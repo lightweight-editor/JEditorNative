@@ -122,17 +122,29 @@ void AgentMonitor::refreshThen(std::function<void()> action) {
     read();
 }
 
+std::optional<AgentSession> AgentMonitor::projectTurn(const QString& terminal, const QString& turn) const {
+    if (!settled_ || turn.isEmpty()) {
+        return {};
+    }
+    const auto sameTerminal = [&terminal](const AgentSession& agent) { return agent.terminal == terminal; };
+    if (!terminal.isEmpty() && std::count_if(everywhere_.cbegin(), everywhere_.cend(), sameTerminal) != 1) {
+        return {};
+    }
+    for (const auto& agent : agents_) {
+        if (sameTerminal(agent) && agent.turn() == turn) {
+            return agent;
+        }
+    }
+    return {};
+}
+
 bool AgentMonitor::canReceive(const AgentSession& expected) const {
-    if (!settled_ || expected.terminal.isEmpty() || expected.phase == AgentSession::Phase::Waiting) {
+    if (expected.terminal.isEmpty() || expected.phase == AgentSession::Phase::Waiting) {
         return false;
     }
-    const AgentSession* current = find(agents_, expected.id);
-    if (current == nullptr || current->terminal != expected.terminal || current->turn() != expected.turn() || current->phase != expected.phase
-        || current->agent != expected.agent || current->folder != expected.folder) {
-        return false;
-    }
-    const auto sameTerminal = [&expected](const AgentSession& agent) { return agent.terminal == expected.terminal; };
-    return std::count_if(everywhere_.cbegin(), everywhere_.cend(), sameTerminal) == 1;
+    const auto current = projectTurn(expected.terminal, expected.turn());
+    return current && current->id == expected.id && current->phase == expected.phase
+           && current->agent == expected.agent && current->folder == expected.folder;
 }
 
 bool AgentMonitor::isSeen(const AgentSession& agent) const {

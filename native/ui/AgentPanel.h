@@ -11,6 +11,7 @@ class QAction;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QMenu;
 class QTabWidget;
 class QToolButton;
 
@@ -35,6 +36,7 @@ public:
 
 signals:
     void handoffRequested();
+    void recentRequested(QMenu* menu, const QString& terminal);
     void startRequested();
     void worktreesRequested();
     void showRequested(const je::AgentSession& agent);

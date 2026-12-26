@@ -75,13 +75,13 @@ AgentHandoffDialog::AgentHandoffDialog(AgentMonitor* monitor, TerminalPanel* ter
       project_(queue->project()), form_(new QWidget(this)) {
     setWindowTitle(tr("Handoff Draft"));
     setWindowModality(Qt::WindowModal);
-    resize(780, 610);
+    resize(820, 680);
     auto* layout = new QVBoxLayout(this);
     auto* form = new QVBoxLayout(form_);
     form->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(form_, 1);
-    receipt_ = label();
-    form->addWidget(receipt_);
+    form->addWidget(label(QDir::toNativeSeparators(project_)));
+    createHistory(form);
     auto* row = new QHBoxLayout;
     recipient_ = new QComboBox;
     recipient_->setObjectName(QStringLiteral("handoffRecipient"));
@@ -97,7 +97,16 @@ AgentHandoffDialog::AgentHandoffDialog(AgentMonitor* monitor, TerminalPanel* ter
     createActions(layout);
     connect(refresh, &QPushButton::clicked, this, &AgentHandoffDialog::refreshTargets);
     connect(recipient_, &QComboBox::currentIndexChanged, this, &AgentHandoffDialog::updatePreview);
-    connect(comments_, &ReviewCommentStore::changed, this, &AgentHandoffDialog::updatePreview);
+    connect(comments_, &ReviewCommentStore::changed, this, [this] {
+        populateHistory();
+        updatePreview();
+    });
+    connect(tests_, &TestsPanel::handoffChanged, this, [this](int number) {
+        if (isVisible() && (number == draft_.source || history_.current() == history_.find(number))) {
+            updateHistory();
+            updatePreview();
+        }
+    });
     connect(tests_, &TestsPanel::runningChanged, this, [this] {
         if (isVisible()) {
             updatePreview();
@@ -107,6 +116,38 @@ AgentHandoffDialog::AgentHandoffDialog(AgentMonitor* monitor, TerminalPanel* ter
         ++generation_;
         setBusy(false);
     });
+}
+
+void AgentHandoffDialog::createHistory(QVBoxLayout* layout) {
+    historyBar_ = new QWidget;
+    auto* rows = new QVBoxLayout(historyBar_);
+    rows->setContentsMargins(0, 0, 0, 0);
+    auto* row = new QHBoxLayout;
+    recent_ = new QComboBox;
+    recent_->setObjectName(QStringLiteral("handoffHistory"));
+    recent_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    original_ = button({}, QStringLiteral("handoffOriginal"));
+    changes_ = button(tr("Review Changes"), QStringLiteral("handoffChanges"));
+    row->addWidget(label(tr("Recent Handoffs")));
+    row->addWidget(recent_, 1);
+    row->addWidget(original_);
+    row->addWidget(changes_);
+    rows->addLayout(row);
+    auto* actions = new QHBoxLayout;
+    result_ = label();
+    result_->setObjectName(QStringLiteral("handoffResult"));
+    review_ = button(tr("Ask Another Agent…"), QStringLiteral("handoffReview"));
+    return_ = button(tr("Return to Agent…"), QStringLiteral("handoffReturn"));
+    actions->addWidget(result_, 1);
+    actions->addWidget(review_);
+    actions->addWidget(return_);
+    rows->addLayout(actions);
+    layout->addWidget(historyBar_);
+    connect(recent_, &QComboBox::currentIndexChanged, this, [this] { selectReceipt(recent_->currentData().toInt()); });
+    connect(original_, &QPushButton::clicked, this, [this] { selectReceipt(history_.current()->source); });
+    connect(changes_, &QPushButton::clicked, this, [this] { reviewChanges(recent_->currentData().toInt()); });
+    connect(review_, &QPushButton::clicked, this, [this] { startFollowUp(HandoffPurpose::Review); });
+    connect(return_, &QPushButton::clicked, this, [this] { startFollowUp(HandoffPurpose::Return); });
 }
 
 void AgentHandoffDialog::createEditors(QVBoxLayout* layout) {
@@ -153,20 +194,17 @@ void AgentHandoffDialog::createEditors(QVBoxLayout* layout) {
 void AgentHandoffDialog::createActions(QVBoxLayout* layout) {
     auto* row = new QHBoxLayout;
     layout->addLayout(row);
-    review_ = button(tr("Ask Another Agent…"), QStringLiteral("handoffReview"));
     clear_ = button(tr("Clear Draft"), QStringLiteral("handoffClear"));
     copy_ = button(tr("Copy"), QStringLiteral("handoffCopy"));
     paste_ = button(tr("Paste Only"), QStringLiteral("handoffPaste"));
     checkpoint_ = button(tr("Checkpoint and Paste"), QStringLiteral("handoffCheckpoint"));
     auto* keep = button(tr("Keep Draft"), QStringLiteral("handoffKeep"));
-    row->addWidget(review_);
     row->addWidget(clear_);
     row->addStretch();
     for (auto* action : {copy_, paste_, checkpoint_, keep}) {
         row->addWidget(action);
     }
     connect(clear_, &QPushButton::clicked, this, &AgentHandoffDialog::clearDraft);
-    connect(review_, &QPushButton::clicked, this, &AgentHandoffDialog::reviewLast);
     connect(copy_, &QPushButton::clicked, this, [this] { QApplication::clipboard()->setText(draft_.preview()); });
     connect(paste_, &QPushButton::clicked, this, [this] { paste(false); });
     connect(checkpoint_, &QPushButton::clicked, this, [this] { paste(true); });
@@ -174,11 +212,13 @@ void AgentHandoffDialog::createActions(QVBoxLayout* layout) {
 }
 
 void AgentHandoffDialog::edit() {
-    const QString path = QDir::toNativeSeparators(project_);
-    receipt_->setText(last_.number ? tr("%1 · Last paste #%2 · %3 · %4").arg(path, QString::number(last_.number), last_.time.toString(Qt::ISODate), last_.terminal) : path);
+    populateHistory();
     populate();
     refreshTargets();
     show();
+    if (const auto* receipt = history_.current()) {
+        tests_->selectHandoff(receipt->number);
+    }
     goal_->setFocus();
 }
 
@@ -196,7 +236,9 @@ void AgentHandoffDialog::includeComments(const QList<int>& ids) {
 }
 
 void AgentHandoffDialog::addFailures(int session, const QList<TestCaseResult>& failures) {
-    if (!tests_->canHandoff(session)) {
+    if (draft_.purpose == HandoffPurpose::Return) {
+        notice_ = tr("Clear the return draft before adding failures from another run.");
+    } else if (!tests_->canHandoff(session)) {
         notice_ = tr("This test session is no longer available.");
     } else {
         for (const auto& test : failures) {
@@ -213,20 +255,25 @@ void AgentHandoffDialog::refreshTargets() {
     const QSignalBlocker block(recipient_);
     targets_.clear();
     recipient_->clear();
+    const auto* source = history_.find(draft_.source);
+    int original = -1;
     for (const auto& agent : monitor_->agents()) {
-        if ((!reviewing_ || agent.terminal != last_.terminal) && monitor_->canReceive(agent) && terminals_->terminalNamed(agent.terminal)) {
+        const bool sameTerminal = source && agent.terminal == source->terminal;
+        if ((!sameTerminal || draft_.purpose != HandoffPurpose::Review) && monitor_->canReceive(agent) && terminals_->terminalNamed(agent.terminal)) {
+            if (sameTerminal && source->agentId == agent.id) {
+                original = recipient_->count();
+            }
             targets_.append(agent);
             recipient_->addItem(QStringLiteral("%1 · %2 · %3").arg(agent.agent, QDir::toNativeSeparators(agent.folder), agent.terminal));
         }
     }
     recipient_->setPlaceholderText(targets_.isEmpty() ? tr("No available recipient") : tr("Choose a recipient"));
-    recipient_->setCurrentIndex(targets_.size() == 1 ? 0 : -1);
+    recipient_->setCurrentIndex(draft_.purpose == HandoffPurpose::Return ? original : (targets_.size() == 1 ? 0 : -1));
     updatePreview();
 }
 
 void AgentHandoffDialog::clearDraft() {
     draft_.clear();
-    reviewing_ = false;
     verification_.clear();
     notice_.clear();
     populate();
@@ -260,27 +307,50 @@ QString AgentHandoffDialog::problem() const {
             return tr("Comment #%1 is closed or unavailable. Uncheck it.").arg(id);
         }
     }
-    if (!draft_.testIds().isEmpty() && !tests_->canHandoff(draft_.session)) {
+    const bool returning = draft_.purpose == HandoffPurpose::Return;
+    const bool hasTests = !draft_.testIds().isEmpty();
+    if (hasTests && !returning && !tests_->canHandoff(draft_.session)) {
         return tr("This test session is no longer available.");
     }
-    if (reviewing_ && tests_->handoffSummary() != verification_ &&
-        std::any_of(draft_.items.cbegin(), draft_.items.cend(), [](const auto& item) { return item.included && item.kind == HandoffItem::Kind::Verification; })) {
-        return tr("Test results changed. Uncheck verification or rebuild the draft.");
+    if (draft_.source && tests_->handoffSummary(draft_.source) != verification_) {
+        if (returning && hasTests) {
+            return tr("Test results changed. Rebuild the return draft.");
+        }
+        if (std::any_of(draft_.items.cbegin(), draft_.items.cend(), [](const auto& item) {
+                return item.included && item.kind == HandoffItem::Kind::Verification;
+            })) {
+            return tr("Test results changed. Uncheck verification or rebuild the draft.");
+        }
+    }
+    if (returning && !hasTests && draft_.commentIds().isEmpty()) {
+        return tr("Select an unresolved comment or a failing test.");
     }
     return {};
 }
 
 void AgentHandoffDialog::updatePreview() {
     const QString text = draft_.preview();
-    preview_->setPlainText(text);
+    if (preview_->toPlainText() != text) {
+        preview_->setPlainText(text);
+    }
     const QString error = problem();
     const bool ready = form_->isEnabled() && !text.isEmpty() && error.isEmpty() && recipient_->currentIndex() >= 0 && !project_.isEmpty();
     copy_->setEnabled(form_->isEnabled() && !text.isEmpty());
     checkpoint_->setEnabled(ready);
     paste_->setEnabled(ready);
-    review_->setEnabled(form_->isEnabled() && last_.number && draft_.items.isEmpty() && draft_.goal.isEmpty());
+    const bool canStart = history_.current() && draft_.empty() && form_->isEnabled();
+    review_->setEnabled(canStart);
+    return_->setEnabled(canStart && history_.current()->purpose != HandoffPurpose::Review);
     const auto omitted = std::count_if(draft_.items.cbegin(), draft_.items.cend(), [](const auto& item) { return !item.included; });
-    const QString message = error.isEmpty() ? notice_ : error;
+    QString message = error.isEmpty() ? notice_ : error;
+    if (error.isEmpty() && draft_.purpose == HandoffPurpose::Return && recipient_->currentIndex() < 0) {
+        message = tr("Original recipient unavailable. Choose a recipient or copy the preview.");
+    }
+    if (draft_.source) {
+        message = tr("Based on #%1").arg(draft_.source) + (message.isEmpty() ? QString() : QStringLiteral(" · ") + message);
+    } else if (history_.current() && !draft_.empty() && message.isEmpty()) {
+        message = tr("Clear the draft to start a follow-up.");
+    }
     status_->setText(tr("%1 omitted").arg(omitted) + (message.isEmpty() ? QString() : QStringLiteral(" · ") + message));
 }
 
@@ -297,7 +367,7 @@ void AgentHandoffDialog::paste(bool checkpoint) {
     }
     setBusy(true);
     if (!checkpoint) {
-        confirm(std::nullopt);
+        verifyBeforePaste(std::nullopt);
         return;
     }
     queue_->takeHandoff(this, [this, generation = generation_](std::optional<Checkpoint> point, const QString& error) {
@@ -309,7 +379,19 @@ void AgentHandoffDialog::paste(bool checkpoint) {
             setBusy(false);
             return;
         }
+        verifyBeforePaste(point);
+    });
+}
+
+void AgentHandoffDialog::verifyBeforePaste(std::optional<Checkpoint> point) {
+    if (!draft_.source) {
         confirm(point);
+        return;
+    }
+    tests_->checkHandoff(draft_.source, this, [this, generation = generation_, point] {
+        if (generation == generation_ && isVisible()) {
+            confirm(point);
+        }
     });
 }
 
@@ -327,29 +409,16 @@ void AgentHandoffDialog::confirm(std::optional<Checkpoint> point) {
             setBusy(false);
             return;
         }
-        last_ = {last_.number + 1, target.terminal, QDateTime::currentDateTime(), draft_.commentIds(), point};
-        tests_->setHandoff(draft_.session, draft_.testIds());
+        recordPaste(target, point);
         clearDraft();
         accept();
         emit pasted(target.terminal);
     });
 }
 
-void AgentHandoffDialog::reviewLast() {
-    reviewing_ = true;
-    draft_.goal = tr("Review the changes for compatibility and regressions.");
-    includeComments(last_.comments);
-    verification_ = tests_->handoffSummary();
-    draft_.items.append({HandoffItem::Kind::Verification, tr("Handoff tests"), verification_.isEmpty() ? tr("Not verified") : verification_});
-    notice_ = tr("Changed paths unavailable. No other baseline was used.");
-    populate();
-    refreshTargets();
-    if (!last_.point) {
-        return;
-    }
-    setBusy(true);
+void AgentHandoffDialog::includePaths(const Checkpoint& point) {
     auto result = std::make_shared<Paths>();
-    queue_->run(this, [result, point = *last_.point](const CheckpointStore& store, const QString&) {
+    queue_->run(this, [result, point](const CheckpointStore& store, const QString&) {
         *result = changedPaths(store, point);
     }, [this, result, generation = generation_] {
         if (generation != generation_) {

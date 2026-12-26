@@ -21,6 +21,7 @@
 #include "ui/GitIntegration.h"
 #include "ui/McpBridge.h"
 #include "ui/NotificationCenter.h"
+#include "ui/ReviewPanel.h"
 #include "ui/SharedDebug.h"
 #include "ui/TerminalPanel.h"
 #include "ui/ToolWindows.h"
@@ -126,7 +127,8 @@ void MainWindow::updateAgentStatus() {
 }
 
 void MainWindow::showAgents() {
-    const QList<AgentSession> agents = agents_->agents();
+    QList<AgentSession> agents = agents_->agents();
+    agents.removeIf([this](const AgentSession& agent) { return agents_->isSeen(agent); });
     if (agents.size() == 1) {
         showAgent(agents.constFirst());
         return;
@@ -141,7 +143,7 @@ void MainWindow::showAgents() {
 
 void MainWindow::showAgent(const AgentSession& agent) {
     if (agent.phase == AgentSession::Phase::Done) {
-        showReview();
+        reviewAgent(agent);
         return;
     }
     if (showAgentTerminal(agent.terminal)) {
@@ -159,19 +161,51 @@ bool MainWindow::showAgentTerminal(const QString& name) {
     showBottomPanel(terminal_);
     terminal_->showTerminal(terminal);
     terminal->setFocus();
-    QList<AgentSession> inside = agents_->everywhere();
-    inside.removeIf([&name](const AgentSession& agent) { return agent.terminal != name; });
-    agents_->markSeen(inside);
+    const auto& all = agents_->everywhere();
+    const auto inside = std::find_if(all.cbegin(), all.cend(), [&name](const AgentSession& agent) { return agent.terminal == name; });
+    if (inside != all.cend() && agents_->projectTurn(name, inside->turn())) {
+        agents_->markSeen({*inside});
+    }
     return true;
 }
 
-void MainWindow::markAgentsSeen() {
-    agents_->markSeen(agents_->agents());
+void MainWindow::showTurnReview(const AgentSession& agent) {
+    showReview();
+    if (review_->isVisible()) {
+        agents_->markSeen({agent});
+    }
 }
 
 void MainWindow::reviewAgent(const AgentSession& agent) {
-    agents_->markSeen({agent});
-    belongsToProject(agent.folder, projectRoot_) ? showReview() : reviewProject(findProjectRoot(agent.folder));
+    if (!belongsToProject(agent.folder, projectRoot_)) {
+        if (!agent.terminal.isEmpty() && agent.phase == AgentSession::Phase::Done && !agents_->isSeen(agent)) {
+            goToAgent(agent, agent.turn());
+        } else {
+            reviewProject(findProjectRoot(agent.folder));
+        }
+        return;
+    }
+    if (agent.phase != AgentSession::Phase::Done) {
+        showReview();
+        return;
+    }
+    agents_->refreshThen([this, agent, project = projectRoot_] {
+        if (project != projectRoot_) {
+            return;
+        }
+        const auto current = agents_->projectTurn(agent.terminal, agent.turn());
+        if (current && current->phase == AgentSession::Phase::Done && current->folder == agent.folder) {
+            showTurnReview(*current);
+            return;
+        }
+        const auto& listed = agentWatch_->agents();
+        const bool scanned = std::any_of(listed.cbegin(), listed.cend(), [&agent](const ListedAgent& row) {
+            return (row.pid > 0 || !row.distribution.isEmpty()) && row.session == agent;
+        });
+        if (!current && scanned) {
+            showReview();
+        }
+    });
 }
 
 void MainWindow::announceAgent(const AgentSession& agent) {
@@ -344,6 +378,11 @@ void MainWindow::rememberAgentPanel() const {
 AgentHandoffDialog* MainWindow::handoffDialog() {
     if (!handoff_) {
         handoff_ = new AgentHandoffDialog(agents_, terminal_, checkpoints_, comments_, tests_, this);
+        connect(handoff_, &AgentHandoffDialog::reviewRequested, this, [this](int number, const Checkpoint& point, const QList<int>& ids) {
+            auto* panel = reviewPanel();
+            panel->reviewHandoff(number, point, ids);
+            focusReview(panel);
+        });
         connect(handoff_, &AgentHandoffDialog::pasted, this, [this](const QString& terminal) {
             showAgentTerminal(terminal);
             statusBar()->showMessage(tr("The text is in the terminal. Add to it if you like, then press Enter to send it."), kStatusMs);
@@ -354,6 +393,7 @@ AgentHandoffDialog* MainWindow::handoffDialog() {
 
 void MainWindow::connectAgentPanel(AgentPanel* panel) {
     connect(panel, &AgentPanel::handoffRequested, this, [this] { handoffDialog()->edit(); });
+    connect(panel, &AgentPanel::recentRequested, this, [this](QMenu* menu, const QString& terminal) { handoffDialog()->fillRecent(menu, terminal); });
     connect(panel, &AgentPanel::startRequested, this, [this] { startAgentHere(); });
     connect(panel, &AgentPanel::worktreesRequested, git_, &GitIntegration::showWorktrees);
     connect(panel, &AgentPanel::resumeRequested, this, &MainWindow::resumeConversation);

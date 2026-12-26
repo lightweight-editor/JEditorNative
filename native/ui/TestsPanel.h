@@ -28,6 +28,7 @@ class QTreeWidgetItem;
 
 namespace je {
 
+class CheckpointQueue;
 class ConsoleOutput;
 class ConsoleProcess;
 
@@ -85,11 +86,13 @@ signals:
 
 private:
     friend class TestsPanel;
-    enum class Phase { Idle, Preparing, Executing, LoadingReport, Displaying };
+    enum class Phase { Idle, Sampling, Preparing, Executing, LoadingReport, Displaying };
 
     QWidget* createToolbar();
     void start(QStringList targets = {}, int session = 0);
-    void startAgain(const QStringList& targets, int session = 0);
+    void beginRun(bool subset, int session, Phase phase);
+    void prepare(QStringList targets);
+    void startAgain(const QStringList& targets);
     void launch(const TestInvocation& invocation);
     void rerunFailed();
     void runSelected();
@@ -176,9 +179,15 @@ public:
     /// 0 is the latest. A run is gone once its tab was closed or used for another run.
     std::optional<TestSession> session(int id) const;
     bool canHandoff(int session) const;
-    void setHandoff(int session, const QStringList& ids);
+    void setHandoff(int number, int session, const QStringList& ids);
+    void inheritHandoff(int number, int source, const QStringList& ids);
+    void selectHandoff(int number);
+    void forgetHandoff(int number);
     void resetHandoffProject();
-    QString handoffSummary() const;
+    QString handoffSummary(int number) const;
+    QList<TestCaseResult> handoffFailures(int number) const;
+    void setHandoffChecks(CheckpointQueue* queue, std::function<bool()> unsaved);
+    void checkHandoff(int number, QObject* context, std::function<void()> ready);
     bool isRunning() const;
     QStringList runningTitles() const;
     void stopTitled(const QString& title);
@@ -186,6 +195,7 @@ public:
     void rerun();
 
 signals:
+    void handoffChanged(int number);
     void locationActivated(const QString& path, int line, int column);
     void debugRequested(const je::RunCommand& command);
     void sendRequested(const QString& text);
@@ -204,12 +214,24 @@ private:
         QString baseline;
         int rerun = 0;
         QString result;
+        QList<TestCaseResult> failures;
+        QString before;
+        QString after;
+        QString latest;
+        bool unsaved = false;
     };
     TestConsole* handoffSource(int session) const;
     void rerunHandoff();
+    void finishHandoff(const TestConsole& console);
+    void sample(QObject* context, std::function<void(const QString&)> ready);
+    void updateSample(int number, int rerun, bool atEnd, const QString& tree);
     void refreshHandoff();
-    QString targetResult() const;
-    Handoff handoff_;
+    QString targetResult(Handoff& handoff) const;
+    QString sampleStatus(const Handoff& handoff) const;
+    QMap<int, Handoff> handoffs_;
+    int selectedHandoff_ = 0;
+    QPointer<CheckpointQueue> checkpoints_;
+    std::function<bool()> unsaved_;
     int projectBoundary_ = 0;
     QWidget* handoffBar_;
     QToolButton* rerunHandoffButton_;

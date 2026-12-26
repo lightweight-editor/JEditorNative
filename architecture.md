@@ -292,12 +292,20 @@ terminal of an agent of this window with bracketed paste and never presses Enter
 again before `canReceive` checks project, turn, terminal and approval state. If the recipient is uncertain, the user can copy the text.
 Direct messages typed in `ui/AgentPanel` still go through `TerminalWidget::submitText`.
 
-`MainWindow` owns one lazy `AgentHandoffDialog` per project. `HandoffDraft` keeps editable descriptions apart from comment IDs and
-pytest node IDs. A successful terminal write replaces the in-memory receipt and pins the selected IDs and original command in
-`TestsPanel`. A targeted `TestSession` has `subset` set, so it cannot overwrite the worktree's configuration result. Switching projects
-invalidates open test tabs as sources. A second review excludes the first terminal and reads only open comments, verification status
-and paths from a background tree comparison. `Checkpoint::Kind::Handoff` uses the existing retention policy. `ReviewRequest`
-identifies it by tree and time so repeated snapshots of the same tree and the last completed review remain distinct.
+`MainWindow` owns one lazy `AgentHandoffDialog` per project. `HandoffDraft` separates editable text from comment IDs and pytest node IDs.
+Each successful terminal write adds a numbered receipt to `HandoffHistory`. The last five receipts live in this window only.
+The draft's source number stays fixed when the user browses another receipt. A second review excludes the first terminal and uses
+open comments, verification status and changed paths. A return draft includes unresolved comments and confirmed failures from
+the source rerun. It inherits the selected test configuration before the oldest receipt expires.
+
+`TestsPanel` keeps the command, node IDs and results by receipt number. It checks the rerun session before applying late results.
+A targeted `TestSession` has `subset` set, so it cannot overwrite the worktree's configuration result. Switching projects clears
+the handoffs and invalidates open test tabs as sources. `CheckpointQueue` samples the saved tree before and after the run and
+on explicit rechecks. Incomplete samples and unsaved edits prevent a match. Sampling creates no visible checkpoint.
+
+`Checkpoint::Kind::Handoff` uses the existing retention policy. `ReviewRequest` identifies the baseline by tree and time.
+`ReviewPanel` applies the comment filter only when the selected comparison loads. Finishing a handoff saves seen changes
+and leaves the last completed project review unchanged.
 
 **What agents used.** `core/AgentUsage` adds up the records that 13 agents keep on this computer, on one low-priority thread and only while the
 Agents window can be seen. `core/AgentLogs` knows where each agent keeps them (`UsageFolders`, by the agents' own variables) and reads one line;
@@ -323,6 +331,8 @@ stores the agent and the id only.
 **Going to the next agent.** `MainWindow::goToNextAgent` (`ui/MainWindowAgentQueue.cpp`) takes the agents in the terminals of every editor window from the
 shared state files, waiting ones first (`agentsThatNeedYou`). `arriveAtAgent` finds the window in this process, and `ProjectInstance` hands
 `LaunchRequest::terminal` to another process. Turns that were seen are in `<config>/agents/seen`, shared by all windows, as `terminal@time` only.
+The receiving window refreshes the agent state and checks the project, terminal and turn. Opening a completed turn for review
+marks that turn as seen only when the panel is visible. Opening a general review leaves the queue unchanged.
 The same file supplies the agents and worktrees of Search Everywhere. `lastAnswer` reads what an agent said last from the end of its log, only
 after it has stopped, and it is never stored.
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/CodeInspection.h"
+#include "core/Checkpoints.h"
 #include "core/GitCommit.h"
 #include "core/GitParse.h"
 
@@ -12,6 +13,35 @@ namespace je {
 
 struct ReviewComment;
 struct TestCaseResult;
+
+enum class HandoffPurpose { Work, Review, Return };
+
+struct HandoffReceipt {
+    int number = 0;
+    int source = 0;
+    HandoffPurpose purpose = HandoffPurpose::Work;
+    QString terminal;
+    QString agentId;
+    QDateTime time;
+    QList<int> comments;
+    std::optional<Checkpoint> point;
+};
+
+class HandoffHistory {
+public:
+    static constexpr int kCapacity = 5;
+    const QList<HandoffReceipt>& recent() const { return recent_; }
+    const HandoffReceipt* find(int number) const;
+    const HandoffReceipt* current() const { return find(selected_); }
+    bool select(int number);
+    /// 傳回被移除的編號，讓測試面板一併釋放設定 / Return the evicted number so the test panel can release its configuration.
+    int record(HandoffReceipt receipt);
+
+private:
+    QList<HandoffReceipt> recent_;
+    int selected_ = 0;
+    int next_ = 1;
+};
 
 struct HandoffItem {
     enum class Kind { Comment, Failure, Path, Verification };
@@ -27,17 +57,24 @@ struct HandoffItem {
 };
 
 struct HandoffDraft {
+    HandoffPurpose purpose = HandoffPurpose::Work;
+    int source = 0;
     QString goal;
     int session = 0;
     QList<HandoffItem> items;
 
     void addComment(const ReviewComment& comment);
     bool addFailure(int run, const TestCaseResult& test);
+    void addRetestFailure(const TestCaseResult& test);
     void clear() { *this = {}; }
     QString preview() const;
     QString exceedsLimit(qsizetype bytes) const;
     QStringList testIds() const;
     QList<int> commentIds() const;
+    bool empty() const { return items.isEmpty() && goal.isEmpty() && !source; }
+
+private:
+    bool appendFailure(const TestCaseResult& test);
 };
 
 /// 交給代理的問題清單，一行一個：「src/a.py:12:4 error: 訊息 [來源 規則]」；檔案與行依序排列，超過 limit 的只寫數量

@@ -12,6 +12,7 @@
 #include "GitFixture.h"
 
 #include <QBuffer>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QImage>
 #include <QLabel>
@@ -283,6 +284,80 @@ private slots:
         bases->activated(first);
         QTRY_COMPARE_WITH_TIMEOUT(fixture.panel.review().request.handoffTime, points.last().time, kTimeoutMs);
         QCOMPARE(bases->currentIndex(), first);
+    }
+
+    void directHandoffFiltersOnlyComments() {
+        TestRepo repo;
+        repo.init();
+        Fixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), kTimeoutMs);
+        std::optional<je::Checkpoint> point;
+        fixture.queue.takeHandoff(&fixture.panel, [&point](const auto& saved, const QString&) { point = saved; });
+        QTRY_VERIFY_WITH_TIMEOUT(point.has_value(), kTimeoutMs);
+        repo.write("example.txt", "after\n");
+        repo.write("new.txt", "also changed\n");
+        fixture.comments.add({.path = "example.txt", .line = 1, .text = "included"});
+        fixture.comments.add({.path = "new.txt", .line = 1, .text = "other task"});
+        auto* comments = fixture.panel.findChild<QListWidget*>("reviewComments");
+        auto* filter = fixture.panel.findChild<QCheckBox*>("handoffCommentsOnly");
+        auto* bases = fixture.panel.findChild<QComboBox*>();
+        QVERIFY(comments && filter && bases);
+        fixture.panel.reviewHandoff(7, *point, {1});
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.panel.review().request.handoffTime, point->time, kTimeoutMs);
+        QCOMPARE(fixture.panel.review().files.size(), 2);
+        QVERIFY(filter->isVisible() && filter->isChecked() && filter->text().contains("#7"));
+        QCOMPARE(comments->count(), 1);
+        fixture.press(Qt::Key_T);
+        QCOMPARE(fixture.sent.size(), 1);
+        QVERIFY(fixture.sent.first().contains("included"));
+        QVERIFY(!fixture.sent.first().contains("other task"));
+        filter->click();
+        QCOMPARE(comments->count(), 2);
+        filter->click();
+        fixture.comments.remove(1);
+        QCOMPARE(comments->count(), 0);
+        QVERIFY(filter->isVisible() && filter->text().contains("0 of 1"));
+        fixture.press(Qt::Key_T);
+        QCOMPARE(fixture.sent.size(), 1);
+        fixture.panel.finish();
+        bases->activated(0);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.panel.review().request.base, je::ReviewBase::LastReviewed, kTimeoutMs);
+        QVERIFY(!fixture.panel.review().reviewed);
+        QVERIFY(!filter->isVisible());
+        QCOMPARE(comments->count(), 1);
+    }
+
+    void expiredAndSupersededHandoffsKeepTheSelectedReview() {
+        TestRepo repo;
+        repo.init();
+        Fixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), kTimeoutMs);
+        std::optional<je::Checkpoint> point;
+        fixture.queue.takeHandoff(&fixture.panel, [&point](const auto& saved, const QString&) { point = saved; });
+        QTRY_VERIFY_WITH_TIMEOUT(point.has_value(), kTimeoutMs);
+        repo.write("after.txt", "after\n");
+        auto expired = *point;
+        expired.time = expired.time.addDays(-1);
+        fixture.panel.reviewHandoff(1, expired, {});
+        fixture.panel.reviewHandoff(2, *point, {});
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.panel.review().request.handoffTime, point->time, kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.diff(), kTimeoutMs);
+        auto* filter = fixture.panel.findChild<QCheckBox*>("handoffCommentsOnly");
+        auto* bases = fixture.panel.findChild<QComboBox*>();
+        QVERIFY(filter && bases);
+        const int selected = bases->currentIndex();
+        const auto* view = fixture.diff();
+        fixture.panel.reviewHandoff(3, expired, {});
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.shows("no longer available"), kTimeoutMs);
+        QCOMPARE(fixture.panel.review().request.handoffTime, point->time);
+        QCOMPARE(bases->currentIndex(), selected);
+        QCOMPARE(fixture.diff(), view);
+        QVERIFY(filter->text().contains("#2"));
+        fixture.panel.reviewHandoff(4, *point, {});
+        fixture.panel.reset();
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.panel.isLoading(), kTimeoutMs);
+        QVERIFY(!filter->isVisible());
+        QCOMPARE(fixture.panel.review().request.base, je::ReviewBase::LastReviewed);
     }
 
     void severalLinesAreChosenWithTheKeyboard() {
