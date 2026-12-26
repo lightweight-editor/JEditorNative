@@ -226,6 +226,10 @@ those that wait for you, the longest waiting first, then those that are done and
 terminal, and one that is done in the [review](review.md) of its project. The shortcut works in the terminal too, so you can answer one agent and press
 it again for the next.
 
+To choose what to handle first, open **Agents › Needs You**. It lists the same turns as the shortcut, with the folder,
+time and a summary when available. Click a row or select it and press `Enter`. Opening the list leaves completed turns
+unread. Questions stay on the list until the agent moves on. A row from an earlier turn cannot open a later one.
+
 To go to a certain agent, press `Shift` twice and choose the **Agents** tab. It lists all running agents and the other worktrees of the project.
 
 #### Go on with an earlier conversation

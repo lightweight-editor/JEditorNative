@@ -723,7 +723,7 @@ void MainWindow::answer(const LaunchRequest& request) {
     if (request.background) {
         return;
     }
-    if (!request.terminal.isEmpty() && arriveAtAgent(request.terminal)) {
+    if (!request.terminal.isEmpty() && (arriveAtAgent(request.terminal, request.turn) || !request.turn.isEmpty())) {
         return;
     }
     bringToFront();

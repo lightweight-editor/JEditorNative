@@ -281,7 +281,7 @@ void MainWindow::recordAgentProgress(const QJsonObject& arguments, std::function
 void MainWindow::showAgentPanel() {
     auto* panel = findChild<AgentPanel*>();
     if (panel == nullptr) {
-        panel = new AgentPanel(agentWatch_, agentLimits_, configDirectory(), bottomTabs_);
+        panel = new AgentPanel(agents_, agentWatch_, agentLimits_, configDirectory(), bottomTabs_);
         toolWindows_->addPanel(QLatin1StringView(kAgentsTool), panel, tr("Agents"));
         panel->setProject(projectRoot_);
         connectAgentPanel(panel);
@@ -311,6 +311,7 @@ void MainWindow::connectAgentPanel(AgentPanel* panel) {
     connect(panel, &AgentPanel::resumeRequested, this, &MainWindow::resumeConversation);
     connect(panel, &AgentPanel::claudeLimitsRequested, this, &MainWindow::copyClaudeStatusLine);
     connect(panel, &AgentPanel::showRequested, this, [this](const AgentSession& agent) { showAgentTerminal(agent.terminal); });
+    connect(panel, &AgentPanel::pendingRequested, this, [this](const AgentSession& agent) { goToAgent(agent, agent.turn()); });
     connect(panel, &AgentPanel::reviewRequested, this, &MainWindow::reviewAgent);
     connect(panel, &AgentPanel::restRequested, this, &MainWindow::restAgent);
     // Claude Code、Codex 與 Gemini CLI 都用 Esc 停下手上的事 / Claude Code, Codex and Gemini CLI all stop what they are doing on Esc.

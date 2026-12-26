@@ -529,9 +529,9 @@ private:
     void reviewAgent(const AgentSession& agent);
     // 依序走過需要人的代理（MainWindowAgentQueue.cpp）/ Going through the agents that need somebody (MainWindowAgentQueue.cpp).
     void goToNextAgent();
-    void goToAgent(const AgentSession& agent);
+    void goToAgent(const AgentSession& agent, const QString& turn = {});
     /// 這個行程裡哪個視窗有這個終端機，就到那裡 / Goes to whichever window of this process has the terminal.
-    static bool arriveAtAgent(const QString& terminal);
+    static bool arriveAtAgent(const QString& terminal, const QString& turn);
     void bringToFront();
     /// 「隨處搜尋」裡的代理與工作樹；data 是選了要做的事 / The agents and worktrees in Search Everywhere. Their data is what choosing them does.
     QList<QuickItem> placesToGo();

@@ -18,6 +18,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QSplitter>
+#include <QStyle>
 #include <QTabWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -50,8 +51,8 @@ QString memoryText(qint64 bytes) {
 
 }  // namespace
 
-AgentPanel::AgentPanel(AgentWatch* watch, AgentLimitWatch* limits, const QString& configFolder, QWidget* parent)
-    : QWidget(parent), watch_(watch), limits_(limits), pages_(new QTabWidget(this)),
+AgentPanel::AgentPanel(AgentMonitor* monitor, AgentWatch* watch, AgentLimitWatch* limits, const QString& configFolder, QWidget* parent)
+    : QWidget(parent), monitor_(monitor), watch_(watch), limits_(limits), pages_(new QTabWidget(this)),
       total_(new QLabel(this)), list_(new QListWidget(this)),
       empty_(new QLabel(tr("No agent is running on this computer. Start one here, or run it in any terminal."), this)), message_(new QLineEdit(this)),
       send_(new QToolButton(this)), usage_(new AgentUsageView(configFolder, this)),
@@ -66,6 +67,7 @@ AgentPanel::AgentPanel(AgentWatch* watch, AgentLimitWatch* limits, const QString
     pages_->setDocumentMode(true);
     pages_->addTab(createAgents(), tr("Running"));
     pages_->addTab(conversations_, tr("Conversations"));
+    pages_->addTab(createPending(), tr("Needs You"));
     parts->addWidget(pages_);
     parts->addWidget(lower);
     parts->setStretchFactor(0, kAgentsShare);
@@ -90,6 +92,7 @@ AgentPanel::AgentPanel(AgentWatch* watch, AgentLimitWatch* limits, const QString
 void AgentPanel::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
     watch_->setWatched(true);
+    showPending();
     limits_->refresh();
 }
 
@@ -178,6 +181,91 @@ QWidget* AgentPanel::createAgents() {
     connect(start, &QToolButton::clicked, this, &AgentPanel::startRequested);
     connect(worktrees, &QToolButton::clicked, this, &AgentPanel::worktreesRequested);
     return agents;
+}
+
+QWidget* AgentPanel::createPending() {
+    auto* page = new QWidget(this);
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(0, 0, 0, 0);
+    nothingPending_ = new QLabel(tr("No agent in the editor's terminals needs you"), page);
+    nothingPending_->setContentsMargins(toolBarMargins());
+    nothingPending_->setAlignment(Qt::AlignTop);
+    nothingPending_->setWordWrap(true);
+    pending_ = new QListWidget(page);
+    pending_->setObjectName(QStringLiteral("agentPending"));
+    pending_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    layout->addWidget(nothingPending_);
+    layout->addWidget(pending_);
+    const auto open = [this](const QListWidgetItem* item) {
+        const QString turn = item->data(kIdRole).toString();
+        const QList<AgentSession> queue = monitor_->needYou();
+        for (const AgentSession& agent : queue) {
+            if (agent.turn() == turn) {
+                emit pendingRequested(agent);
+                return;
+            }
+        }
+        showPending();
+    };
+    connect(pending_, &QListWidget::itemActivated, this, open);
+    if (!pending_->style()->styleHint(QStyle::SH_ItemView_ActivateItemOnSingleClick, nullptr, pending_)) {
+        connect(pending_, &QListWidget::itemClicked, this, open);
+    }
+    connect(pages_, &QTabWidget::currentChanged, this, &AgentPanel::showPending);
+    connect(monitor_, &AgentMonitor::changed, this, &AgentPanel::showPending, Qt::QueuedConnection);
+    connect(watch_, &AgentWatch::scanned, this, &AgentPanel::showPending);
+    return page;
+}
+
+QString AgentPanel::pendingText(const AgentSession& agent) const {
+    const QString folder = QFileInfo(agent.folder).fileName();
+    QStringList details{folder.isEmpty() ? agent.folder : folder, timeAgo(agent.since)};
+    QString summary = agent.message;
+    if (summary.isEmpty()) {
+        for (const ListedAgent& row : watch_->agents()) {
+            if (row.session.turn() == agent.turn()) {
+                summary = row.answer.isEmpty() ? row.title : row.answer;
+                break;
+            }
+        }
+    }
+    if (!summary.isEmpty()) {
+        details.append(summary.simplified());
+    }
+    return agentText(agent) + u'\n' + details.join(QStringLiteral(" · "));
+}
+
+void AgentPanel::showPending() {
+    if (!isVisible() || pages_->currentWidget() != pending_->parentWidget()) {
+        return;
+    }
+    const QList<AgentSession> queue = monitor_->needYou();
+    const QListWidgetItem* selected = pending_->currentItem();
+    const QString turn = selected != nullptr ? selected->data(kIdRole).toString() : QString();
+    bool reordered = queue.size() != pending_->count();
+    for (int i = 0; !reordered && i < pending_->count(); ++i) {
+        reordered = pending_->item(i)->data(kIdRole).toString() != queue.at(i).turn();
+    }
+    // 滑鼠按住時若換了回合，放開時不能跳到新回合 / A different turn must not inherit a mouse press in progress.
+    if (reordered) {
+        pending_->clear();
+    }
+    int row = 0;
+    for (const AgentSession& agent : queue) {
+        auto* item = reordered ? new QListWidgetItem(pending_) : pending_->item(row);
+        item->setData(kIdRole, agent.turn());
+        item->setText(pendingText(agent));
+        item->setToolTip(Qt::convertFromPlainText(QDir::toNativeSeparators(agent.folder) + u'\n' + item->text()));
+        if (reordered) {
+            item->setIcon(agentIcon(agent.phase));
+            if (turn == agent.turn()) {
+                pending_->setCurrentItem(item);
+            }
+        }
+        ++row;
+    }
+    nothingPending_->setVisible(queue.isEmpty());
+    pending_->setVisible(!queue.isEmpty());
 }
 
 void AgentPanel::connectAgents() {

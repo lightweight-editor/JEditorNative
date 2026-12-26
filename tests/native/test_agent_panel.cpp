@@ -4,6 +4,7 @@
 #include "core/AgentSessions.h"
 #include "core/AgentLimitWatch.h"
 #include "core/AgentUsage.h"
+#include "core/LaunchRequest.h"
 #include "core/ProcessList.h"
 #include "core/Settings.h"
 #include "ui/AgentLimitsView.h"
@@ -13,6 +14,7 @@
 #include "ui/AgentWatch.h"
 #include "ui/MainWindow.h"
 #include "ui/NotificationCenter.h"
+#include "ui/ReviewPanel.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
 
@@ -223,6 +225,85 @@ private slots:
             QVERIFY(!w.find<QToolButton>(name)->isEnabled());
         }
         QVERIFY(!w.find<QLineEdit>("agentMessage")->isEnabled());
+    }
+
+    void pendingTurnsFollowTheShortcutQueue() {
+        Window w;
+        QTemporaryDir other;
+        auto* pages = w.find<QTabWidget>("agentPages");
+        auto* list = w.find<QListWidget>("agentPending");
+        QVERIFY(list != nullptr);
+        pages->setCurrentWidget(list->parentWidget());
+        const auto now = QDateTime::currentDateTimeUtc();
+        const QString folder = w.agents->folder();
+        const QString terminal = je::agentTerminalName(701);
+        QVERIFY(je::saveTerminalAgent(folder, {{}, "First", w.root, terminal, Phase::Done, "Ready", now.addSecs(-600)}));
+        QVERIFY(je::saveTerminalAgent(folder, {{}, "Second", other.path(), je::agentTerminalName(702), Phase::Waiting, "Allow edit?", now.addSecs(-300)}));
+        QVERIFY(je::saveTerminalAgent(folder, {{}, "Busy", w.root, je::agentTerminalName(703), Phase::Working, {}, now}));
+        const QByteArray external = QStringLiteral(R"({"session_id":"outside","cwd":"%1","hook_event_name":"PermissionRequest"})").arg(w.root).toUtf8();
+        QVERIFY(je::recordAgentEvent(folder, external, "Outside", {}));
+        QTRY_COMPARE_WITH_TIMEOUT(w.agents->everywhere().size(), 4, kTimeoutMs);
+        QTRY_COMPARE(list->count(), 2);
+        const auto pending = w.agents->needYou();
+        QCOMPARE(pending.size(), 2);
+        for (int row = 0; row < list->count(); ++row) {
+            QCOMPARE(list->item(row)->data(Qt::UserRole).toString(), pending.at(row).turn());
+        }
+        QVERIFY(list->item(0)->text().contains("Second needs you"));
+        QVERIFY(list->item(0)->text().contains("Allow edit?"));
+        QVERIFY(list->item(0)->text().contains(QFileInfo(other.path()).fileName()));
+        QVERIFY(list->item(1)->text().contains("First is done"));
+        QVERIFY(!w.agents->isSeen(pending.last()));
+        w.agents->markSeen(pending);
+        QTRY_COMPARE(list->count(), 1);
+        QVERIFY(list->item(0)->text().contains("Second"));
+        QVERIFY(je::saveTerminalAgent(folder, {{}, "First", w.root, terminal, Phase::Done, "New round", now}));
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 2, kTimeoutMs);
+        QVERIFY(list->item(1)->text().contains("New round"));
+        w.agents->forget(terminal);
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 1, kTimeoutMs);
+    }
+
+    void openingPendingTurnsInAnotherWindow() {
+        Window source;
+        Window target;
+        auto* terminals = target.window.findChild<je::TerminalPanel*>();
+        for (QWidget* parent = terminals; parent != nullptr; parent = parent->parentWidget()) {
+            parent->show();
+        }
+        auto* terminal = terminals->openCommand({QStringLiteral(JEDITOR_FAKE_AGENT)}, target.root, QProcessEnvironment::systemEnvironment(), "Agent");
+        QVERIFY(terminal != nullptr);
+        auto* list = source.find<QListWidget>("agentPending");
+        QVERIFY(list != nullptr);
+        source.find<QTabWidget>("agentPages")->setCurrentWidget(list->parentWidget());
+        const auto say = [&](const QString& event) {
+            const QByteArray json = QStringLiteral(R"({"session_id":"agent","cwd":"%1","hook_event_name":"%2"})").arg(target.root, event).toUtf8();
+            return je::recordAgentEvent(target.agents->folder(), json, "Agent", terminal->name());
+        };
+        QVERIFY(say("PermissionRequest"));
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 1, kTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT(target.agents->needYou().size(), 1, kTimeoutMs);
+        const QString previous = target.agents->needYou().first().turn();
+        source.window.activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), &source.window);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(0)).center());
+        QTRY_COMPARE(QApplication::focusWidget(), terminal);
+        QCOMPARE(list->count(), 1);
+        QVERIFY(say("UserPromptSubmit"));
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 0, kTimeoutMs);
+        QVERIFY(say("Stop"));
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 1, kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!target.agents->needYou().isEmpty() && target.agents->needYou().first().phase == Phase::Done, kTimeoutMs);
+        source.window.activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), &source.window);
+        target.window.answer({.path = target.root, .terminal = terminal->name(), .turn = previous});
+        QCOMPARE(QApplication::activeWindow(), &source.window);
+        QCOMPARE(target.agents->needYou().size(), 1);
+        list->setCurrentRow(0);
+        QTest::keyClick(list, Qt::Key_Return);
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 0, kTimeoutMs);
+        auto* review = target.window.findChild<je::ReviewPanel*>();
+        QVERIFY(review != nullptr && review->isVisible());
     }
 
     void runningAgentsAreFoundWithTheirCost() {

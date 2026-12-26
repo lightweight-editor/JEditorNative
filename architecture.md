@@ -272,6 +272,9 @@ always succeeds, so that it can never stop the agent. `core/TerminalAgent` guess
 agents without hooks; a file written by hooks wins for the same terminal, which both know through `JEDITOR_TERMINAL`. The files hold no
 prompts or answers. `ui/AgentMonitor` follows the folder with the window's shared `QFileSystemWatcher`, reads on a worker and says when
 an agent waits or is done; the status bar, tabs, tray and worktree list only show it. The editor never edits an agent's settings.
+The Needs You tab in `ui/AgentPanel` reads the same `AgentMonitor::needYou()` queue as the next-agent shortcut.
+Opening a row passes the terminal and turn ID through `MainWindow::goToAgent` and, across processes, `LaunchRequest`.
+The destination window rechecks the pending turn before taking focus. Older requests without a turn still address the terminal.
 
 **Starting agents.** `GitWorktreesDialog` hands an `AgentRequest` (setup, command, prompt) to the worktree's window, which runs the setup
 commands one after another in its terminal and then the agent. The setup is kept in the user's settings per main worktree and is never

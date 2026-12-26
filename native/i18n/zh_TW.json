@@ -1768,6 +1768,7 @@
   "Narrow the search before replacing truncated results": "搜尋結果未完整顯示，請縮小範圍再取代",
   "Navigation": "導覽",
   "Navigation Bar": "導覽列",
+  "Needs You": "待我處理",
   "Negate '%1' to '%2'": "將「%1」否定為「%2」",
   "Neither docker nor podman was found on PATH.": "在 PATH 中找不到 docker 或 podman。",
   "Neither the GitHub CLI (gh) nor the GitLab CLI (glab) was found on PATH. Install one and sign in.": "PATH 上找不到 GitHub CLI（gh）或 GitLab CLI（glab）。請安裝其中一個並登入。",

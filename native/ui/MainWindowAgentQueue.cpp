@@ -52,8 +52,8 @@ void MainWindow::goToNextAgent() {
     goToAgent(*next);
 }
 
-void MainWindow::goToAgent(const AgentSession& agent) {
-    if (arriveAtAgent(agent.terminal)) {
+void MainWindow::goToAgent(const AgentSession& agent, const QString& turn) {
+    if (arriveAtAgent(agent.terminal, turn)) {
         return;
     }
     // 可能在另一個行程的視窗；等它回應時不能卡住畫面 / It may be in a window of another process, and waiting for that must not block this one.
@@ -64,28 +64,37 @@ void MainWindow::goToAgent(const AgentSession& agent) {
             statusBar()->showMessage(tr("%1 runs in the terminal of another editor window").arg(name), kStatusMs);
         }
     });
-    const LaunchRequest request{.path = agent.folder, .terminal = agent.terminal};
+    const LaunchRequest request{.path = agent.folder, .terminal = agent.terminal, .turn = turn};
     watcher->setFuture(QtConcurrent::run([request, instances = QDir(configDirectory()).filePath(QStringLiteral("instances"))] {
         return ProjectInstance::handOver(instances, request);
     }));
 }
 
-bool MainWindow::arriveAtAgent(const QString& terminal) {
+bool MainWindow::arriveAtAgent(const QString& terminal, const QString& turn) {
     for (QWidget* widget : QApplication::topLevelWidgets()) {
         auto* window = qobject_cast<MainWindow*>(widget);
         if (window == nullptr || window->terminal_->terminalNamed(terminal) == nullptr) {
             continue;
         }
+        const QList<AgentSession> all = turn.isEmpty() ? window->agents_->everywhere() : window->agents_->needYou();
+        const auto agent = std::find_if(all.cbegin(), all.cend(), [&](const AgentSession& each) {
+            return each.terminal == terminal && (turn.isEmpty() || each.turn() == turn);
+        });
+        // 回合可能在跨行程交接時結束。吃掉過期的要求，不要切換視窗或開啟專案。
+        // A turn may have ended during handover. Consume a stale request without switching windows or opening a project.
+        if (!turn.isEmpty() && agent == all.cend()) {
+            return true;
+        }
         window->bringToFront();
-        const QList<AgentSession>& all = window->agents_->everywhere();
-        const auto agent = std::find_if(all.cbegin(), all.cend(), [&terminal](const AgentSession& each) { return each.terminal == terminal; });
         if (agent == all.cend()) {
             return window->showAgentTerminal(terminal);
         }
         const AgentSession found = *agent;
         // 所有視窗接著的是同一個，在哪裡再按都會往下走 / Every window goes on from the same one, wherever the key is pressed next.
         window->lastAgent_ = found.turn();
-        if (found.phase == AgentSession::Phase::Done && belongsToProject(found.folder, window->projectRoot_)) {
+        if (found.phase == AgentSession::Phase::Done && !turn.isEmpty()) {
+            window->reviewAgent(found);
+        } else if (found.phase == AgentSession::Phase::Done && belongsToProject(found.folder, window->projectRoot_)) {
             window->showReview();
         } else {
             window->showAgentTerminal(terminal);

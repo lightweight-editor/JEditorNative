@@ -28,6 +28,8 @@ struct LaunchRequest {
     QString mcpPipe = {};
     /// 另一個編輯器視窗的使用者要到這個終端機裡的代理那裡 / The user of another editor window wants to go to the agent in this terminal.
     QString terminal = {};
+    /// 指定回合時不能跳到同一個終端機之後的回合 / A request for a particular turn must not open a later one in the same terminal.
+    QString turn = {};
 
     bool operator==(const LaunchRequest&) const = default;
 };

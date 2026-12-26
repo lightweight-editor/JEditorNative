@@ -1768,6 +1768,7 @@
   "Narrow the search before replacing truncated results": "検索結果が一部省略されています。範囲を絞ってから置換してください",
   "Navigation": "ナビゲーション",
   "Navigation Bar": "ナビゲーションバー",
+  "Needs You": "要対応",
   "Negate '%1' to '%2'": "'%1' を否定して '%2' にする",
   "Neither docker nor podman was found on PATH.": "PATH に docker も podman も見つかりません。",
   "Neither the GitHub CLI (gh) nor the GitLab CLI (glab) was found on PATH. Install one and sign in.": "PATH に GitHub CLI（gh）も GitLab CLI（glab）も見つかりません。どちらかをインストールしてサインインしてください。",
