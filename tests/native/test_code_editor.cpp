@@ -54,6 +54,22 @@ void placeCursor(je::CodeEditor& editor, int position) {
     editor.setTextCursor(cursor);
 }
 
+void selectRange(je::CodeEditor& editor, int start, int end) {
+    QTextCursor cursor(editor.document());
+    cursor.setPosition(start);
+    cursor.setPosition(end, QTextCursor::KeepAnchor);
+    editor.setTextCursor(cursor);
+}
+
+QToolButton* findButton(je::FindBar& bar, const QString& name) {
+    for (auto* button : bar.findChildren<QToolButton*>()) {
+        if (button->text() == name || (button->isCheckable() && button->accessibleName() == name)) {
+            return button;
+        }
+    }
+    return nullptr;
+}
+
 }  // namespace
 
 class TestCodeEditor : public QObject {
@@ -837,6 +853,114 @@ private slots:
         const auto many = je::FindBar::collectMatches(QString("a").repeated(je::FindBar::kMaxHighlights + 5), pattern, -1, -1);
         QCOMPARE(many.total, je::FindBar::kMaxHighlights + 5);
         QCOMPARE(many.spans.size(), qsizetype(je::FindBar::kMaxHighlights));
+    }
+
+    void replaceOneStaysInsideTheOriginalSelection() {
+        je::CodeEditor editor;
+        editor.setPlainText("foo\nfoo");
+        selectRange(editor, 0, 4);
+        je::FindBar bar;
+        bar.setEditor(&editor);
+        bar.showBar(true);
+        bar.findChild<QLineEdit*>("findText")->setText("foo");
+        selectRange(editor, 4, 7);
+        findButton(bar, "Replace")->click();
+        QCOMPARE(editor.currentText(), QString("foo\nfoo"));
+        QCOMPARE(editor.textCursor().selectionStart(), 0);
+        findButton(bar, "Replace")->click();
+        QCOMPARE(editor.currentText(), QString("\nfoo"));
+    }
+
+    void selectionModeNeverWidensToAnotherDocument() {
+        je::CodeEditor first;
+        je::CodeEditor second;
+        first.setPlainText("foo\nfoo");
+        second.setPlainText("foo foo");
+        selectRange(first, 0, 4);
+        je::FindBar bar;
+        bar.setEditor(&first);
+        bar.showBar(true);
+        bar.findChild<QLineEdit*>("findText")->setText("foo");
+        bar.setEditor(&second);
+        findButton(bar, "Replace all")->click();
+        QCOMPARE(second.currentText(), QString("foo foo"));
+        bar.setEditor(&first);
+        findButton(bar, "Replace all")->click();
+        QCOMPARE(first.currentText(), QString("\nfoo"));
+    }
+
+    void replaceAllKeepsWordBoundariesOutsideTheScope() {
+        je::CodeEditor editor;
+        editor.setPlainText("scatter");
+        selectRange(editor, 1, 4);
+        je::FindBar bar;
+        bar.setEditor(&editor);
+        bar.showBar(true);
+        findButton(bar, "In selection")->click();
+        findButton(bar, "Words")->click();
+        findButton(bar, "Replace all")->click();
+        QCOMPARE(editor.currentText(), QString("scatter"));
+        QVERIFY(!editor.document()->isModified());
+    }
+
+    void regexReplacementUsesTheHighlightedCaptures() {
+        je::CodeEditor editor;
+        editor.setPlainText("xa xa");
+        je::FindBar bar;
+        bar.setEditor(&editor);
+        bar.showBar(true);
+        auto* find = bar.findChild<QLineEdit*>("findText");
+        findButton(bar, "Regex")->click();
+        find->setText("(?<=(x))(a)");
+        for (auto* field : bar.findChildren<QLineEdit*>()) {
+            if (field != find) {
+                field->setText("\\2\\1");
+            }
+        }
+        bar.findNext(false);
+        findButton(bar, "Replace")->click();
+        QCOMPARE(editor.currentText(), QString("xax xa"));
+        findButton(bar, "Replace all")->click();
+        QCOMPARE(editor.currentText(), QString("xaxx xax"));
+        editor.undo();
+        QCOMPARE(editor.currentText(), QString("xax xa"));
+    }
+
+    void zeroLengthMatchesAreSkippedForNavigationAndReplaceAll() {
+        je::CodeEditor editor;
+        editor.setPlainText("baa");
+        je::FindBar bar;
+        bar.setEditor(&editor);
+        bar.showBar(true);
+        findButton(bar, "Regex")->click();
+        auto* find = bar.findChild<QLineEdit*>("findText");
+        find->setText("a*");
+        for (auto* field : bar.findChildren<QLineEdit*>()) {
+            if (field != find) {
+                field->setText("!");
+            }
+        }
+        bar.findNext(false);
+        QCOMPARE(editor.textCursor().selectedText(), QString("aa"));
+        findButton(bar, "Replace all")->click();
+        QCOMPARE(editor.currentText(), QString("b!"));
+    }
+
+    void navigationBeyondTheHighlightsKeepsNonOverlappingMatches() {
+        je::CodeEditor editor;
+        constexpr int middle = 4 * je::FindBar::kMaxHighlights;
+        editor.setPlainText(QString("a").repeated(middle + 4));
+        je::FindBar bar;
+        bar.setEditor(&editor);
+        bar.showBar(false);
+        bar.findChild<QLineEdit*>("findText")->setText("aa");
+        placeCursor(editor, middle + 1);
+        bar.findNext(false);
+        QCOMPARE(editor.textCursor().selectionStart(), middle + 2);
+        bar.findNext(false);
+        QCOMPARE(editor.textCursor().selectionStart(), 0);
+        bar.findNext(true);
+        QCOMPARE(editor.textCursor().selectionStart(), middle + 2);
     }
 
     void findBarCountsSmallDocumentsAtOnceAndLargeOnesOnAWorker() {

@@ -43,6 +43,7 @@ public:
     struct Matches {
         QList<std::pair<int, int>> spans;
         int total = 0;
+        QList<int> resumeOffsets;
     };
     /// 純函式，可在任何執行緒執行；scopeStart 小於 0 表示整份文件；cancel 設起來就提早結束。
     /// A pure function for any thread. A negative scopeStart means the whole document; it returns early
@@ -69,18 +70,18 @@ private:
     std::optional<QRegularExpression> pattern() const;
     /// 目前選取的是第幾個符合處，不在符合處上是 0 / Which match the caret has selected, 1-based; 0 when it is on none.
     int currentMatch() const;
+    int searchOffset(int position) const;
     void updateCount();
     /// 只在選取範圍內找（PyCharm 的 Search in Selection Only，Ctrl+Alt+E）/ Search inside the selection only.
     void setInSelection(bool on);
-    bool inScope(qsizetype start, qsizetype end) const;
     void remember(QLineEdit* field);
     void showHistory(QLineEdit* field);
     void refreshMatches();
     void searchInBackground();
     void showMatches(const Matches& matches);
     void cancelSearch();
-    void replaceOne();
-    void replaceAll();
+    void replace(bool all);
+    void replaceRange(int from, int to, const QString& text);
     void closeBar();
 
     QPointer<CodeEditor> editor_;

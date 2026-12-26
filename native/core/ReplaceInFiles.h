@@ -33,6 +33,9 @@ bool matchesFileMask(const QString& relativePath, const QString& mask);
 /// project), then the mask applies.
 QStringList filterSearchFiles(const QStringList& relativeFiles, const QString& directory, const QString& mask);
 
+bool appendReplacement(QString& out, QStringView replacement, const QRegularExpressionMatch& match,
+                       bool regex, qsizetype limit);
+
 /// 把文字裡所有符合處換掉；不是正規表示式時取代文字照字面放（\1 不會被展開），count 回報換了幾處。
 /// Replace every match in a text; without regex the replacement is taken literally (\1 is not
 /// expanded). count reports how many were replaced.

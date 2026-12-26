@@ -66,15 +66,21 @@ namespace {
 // 防止大量回溯參照一次展開成數 GB / Bound the expansion of repeated backreferences.
 constexpr qsizetype kMaxOutput = 2 * ProjectSearch::kMaxFileSize;
 
-bool append(QString& out, QStringView value) {
-    if (value.size() > kMaxOutput - out.size()) {
+bool append(QString& out, QStringView value, qsizetype limit = kMaxOutput) {
+    if (value.size() > limit - out.size()) {
         return false;
     }
     out += value;
     return true;
 }
 
-bool expand(QString& out, QStringView replacement, const QRegularExpressionMatch& match) {
+}  // namespace
+
+bool appendReplacement(QString& out, QStringView replacement, const QRegularExpressionMatch& match,
+                       bool regex, qsizetype limit) {
+    if (!regex) {
+        return append(out, replacement, limit);
+    }
     qsizetype start = 0;
     const int groups = match.regularExpression().captureCount();
     // 保留原始比對的前後文，否則環視與行首錨點的群組會展開錯誤。
@@ -87,7 +93,7 @@ bool expand(QString& out, QStringView replacement, const QRegularExpressionMatch
         if (index < 1 || index > groups) {
             continue;
         }
-        if (!append(out, replacement.mid(start, i - start))) {
+        if (!append(out, replacement.mid(start, i - start), limit)) {
             return false;
         }
         ++i;
@@ -98,13 +104,15 @@ bool expand(QString& out, QStringView replacement, const QRegularExpressionMatch
                 ++i;
             }
         }
-        if (!append(out, match.capturedView(index))) {
+        if (!append(out, match.capturedView(index), limit)) {
             return false;
         }
         start = i + 1;
     }
-    return append(out, replacement.mid(start));
+    return append(out, replacement.mid(start), limit);
 }
+
+namespace {
 
 std::optional<QByteArray> readVersion(const QString& path, const QByteArray& version = {}) {
     const QFileInfo info(path);
@@ -152,7 +160,7 @@ QString replaceMatches(const QString& text, const QRegularExpression& pattern, c
                 continue;
             }
             if (!append(result, QStringView(text).mid(last, start + match.capturedStart() - last))
-                || !(regex ? expand(result, replacement, match) : append(result, replacement))) {
+                || !appendReplacement(result, replacement, match, regex, kMaxOutput)) {
                 return {};
             }
             last = start + match.capturedEnd();
