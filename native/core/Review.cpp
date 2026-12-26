@@ -293,12 +293,11 @@ QList<DiffHunk> ranges(const ReviewFile& file) {
 QList<ReviewHunk> reviewHunks(const QString& path, const QString& before, const QString& after) {
     const TextComparison comparison = compareText(before, after);
     QList<ReviewHunk> hunks;
-    QHash<QByteArray, int> repeated;
     for (const DiffHunk& range : comparison.hunks) {
         const QByteArray old = comparison.left.mid(range.baseStart, range.baseCount).join(u'\n').toUtf8();
         const QByteArray current = comparison.right.mid(range.currentStart, range.currentCount).join(u'\n').toUtf8();
-        const QByteArray content = digest({path.toUtf8(), old, current, QByteArray::number(range.baseCount), QByteArray::number(range.currentCount)});
-        hunks.append({range, digest({content, QByteArray::number(repeated[content]++)})});
+        hunks.append({range, digest({path.toUtf8(), old, current, QByteArray::number(range.baseStart),
+                                    QByteArray::number(range.baseCount), QByteArray::number(range.currentCount)})});
     }
     return hunks;
 }
@@ -413,7 +412,7 @@ RevertResult revertReviewed(const CheckpointStore& store, const ReviewFile& file
     if (tree.isEmpty() || !recordCheckpoint(store, tree, Checkpoint::Kind::BeforeRevert, file.change.path)) {
         return {{}, error.isEmpty() ? tr("The checkpoint before the revert could not be saved.") : error};
     }
-    const bool wholeFile = file.whole || file.change.kind == TreeChange::Kind::Added || file.change.kind == TreeChange::Kind::Deleted;
+    const bool wholeFile = file.whole || file.change.kind != TreeChange::Kind::Modified;
     const RevertResult result = wholeFile ? revertWhole(store, file.change) : revertPart(store, file.change, id);
     for (const RevertedFile& reverted : result.files) {
         recordOwnEdit(store, reverted.path, asOwnEdit(reverted));

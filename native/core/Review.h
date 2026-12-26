@@ -92,7 +92,8 @@ struct Review {
 /// 顯示與比較用的文字：換行統一成 \n，會讓一行變兩行的字元換成看得見的符號
 /// Text for showing and comparing: \n line endings, and characters that would split a line replaced by visible signs.
 QString reviewText(const QByteArray& bytes);
-/// 依內容給每一處修改識別碼；內容相同的以出現順序區分 / Identify each change by its content; equal ones by their order.
+/// 用基準版本的行號區分相同的修改，避免還原其中一處後其他處的識別碼跟著改變。
+/// Use the base line to distinguish equal edits so reverting one leaves the other ids intact.
 QList<ReviewHunk> reviewHunks(const QString& path, const QString& before, const QString& after);
 /// 改過的範圍；整個檔案算一處時是空的 / The changed ranges; none when the whole file is one change.
 QList<DiffHunk> ranges(const ReviewFile& file);

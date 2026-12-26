@@ -109,6 +109,9 @@ private slots:
         const auto twice = je::reviewHunks("a.py", "x\nk\nx\n", "y\nk\ny\n");
         QCOMPARE(twice.size(), 2);
         QVERIFY(twice[0].id != twice[1].id);
+        const QByteArray remaining = "x\nk\ny\n";
+        QVERIFY(!je::withoutHunk(remaining, "a.py", "x\nk\nx\n", twice[0].id));
+        QCOMPARE(je::withoutHunk(remaining, "a.py", "x\nk\nx\n", twice[1].id).value_or(""), QByteArray("x\nk\nx\n"));
     }
 
     void oneChangeIsTakenOutAndNothingElse_data() {
@@ -200,6 +203,39 @@ private slots:
         repo.write("added.txt", "added, then changed\n");
         QVERIFY(!je::revertReviewed(store, *fileOf(review, "added.txt"), {}).error.isEmpty());
         QCOMPARE(read(repo.dir.filePath("added.txt")), QByteArray("added, then changed\n"));
+    }
+
+    void revertingAnEditedRenameChecksBothNamesAndCanBeUndone() {
+        TestRepo repo;
+        repo.init();
+        const auto before = numbered(30);
+        const auto after = before + "extra\n";
+        repo.write("old.txt", before);
+        repo.git({"add", "-A"});
+        repo.git({"commit", "-m", "before rename"});
+        const QString oldPath = repo.dir.filePath("old.txt");
+        const QString newPath = repo.dir.filePath("new.txt");
+        QVERIFY(QFile::rename(oldPath, newPath));
+        repo.write("new.txt", after);
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        QTRY_VERIFY(!shown.isEmpty());
+        QCOMPARE(fixture.panel.review().files.size(), 1);
+        QCOMPARE(fixture.panel.review().files.first().change.kind, je::TreeChange::Kind::Renamed);
+        fixture.unsaved.insert("old.txt");
+        fixture.press(Qt::Key_R);
+        QVERIFY(!fixture.messages.isEmpty());
+        QVERIFY(fixture.messages.last().contains("old.txt"));
+        QVERIFY(!QFileInfo::exists(oldPath));
+        QCOMPARE(read(newPath), after);
+        fixture.unsaved.clear();
+        fixture.press(Qt::Key_R);
+        QTRY_VERIFY(fixture.panel.review().files.isEmpty());
+        QCOMPARE(read(oldPath), before);
+        QVERIFY(!QFileInfo::exists(newPath));
+        fixture.press(Qt::Key_U);
+        QTRY_COMPARE(read(newPath), after);
+        QVERIFY(!QFileInfo::exists(oldPath));
     }
 
     void filesOutsideTheProjectAreNeverWritten() {

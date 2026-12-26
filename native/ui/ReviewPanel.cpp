@@ -904,6 +904,10 @@ void ReviewPanel::revertCurrent() {
         emit message(tr("%1 has unsaved changes. Save it first.").arg(file.change.path));
         return;
     }
+    if (file.change.kind == TreeChange::Kind::Renamed && hooks_.hasUnsavedChanges(file.change.oldPath)) {
+        emit message(tr("%1 has unsaved changes. Save it first.").arg(file.change.oldPath));
+        return;
+    }
     reverting_ = true;
     auto result = std::make_shared<RevertResult>();
     queue_->run(this, [result, file, id = file.hunks.at(hunk_).id](const CheckpointStore& store, const QString&) { *result = revertReviewed(store, file, id); },
