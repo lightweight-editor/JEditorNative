@@ -142,7 +142,7 @@ LaunchRequest parseLaunchArguments(const QStringList& arguments, const QString& 
 }
 
 QByteArray serializeLaunchRequest(const LaunchRequest& request) {
-    return QJsonDocument(QJsonObject{{"path", request.path}, {"line", request.line}, {"review", request.review}, {"background", request.background}, {"mcp", request.mcpPipe}})
+    return QJsonDocument(QJsonObject{{"path", request.path}, {"line", request.line}, {"review", request.review}, {"background", request.background}, {"mcp", request.mcpPipe}, {"terminal", request.terminal}})
         .toJson(QJsonDocument::Compact);
 }
 
@@ -155,6 +155,7 @@ std::optional<LaunchRequest> readLaunchRequest(const QByteArray& json) {
     LaunchRequest request{QDir::cleanPath(path), std::max(0, object.value("line").toInt()), object.value("review").toBool()};
     request.background = object.value("background").toBool();
     request.mcpPipe = object.value("mcp").toString();
+    request.terminal = object.value("terminal").toString();
     return request.mcpPipe.isEmpty() || isMcpPipeName(request.mcpPipe) ? std::optional(request) : std::nullopt;
 }
 

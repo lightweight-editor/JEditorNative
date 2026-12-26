@@ -48,6 +48,8 @@ struct ReplacementSpec {
 struct PreparedReplacement {
     QString text;
     QByteArray bytes;
+    /// 磁碟檔案原本的內容 / What the file on disk held.
+    QByteArray original;
     int count = 0;
     QByteArray diskVersion;
     int documentVersion = -1;

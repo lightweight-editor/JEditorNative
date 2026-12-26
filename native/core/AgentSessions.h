@@ -4,7 +4,9 @@
 #include <QDateTime>
 #include <QJsonObject>
 #include <QList>
+#include <QSet>
 #include <QString>
+#include <QStringList>
 #include <QStringView>
 
 #include <optional>
@@ -30,6 +32,9 @@ struct AgentSession {
 
     /// 由代理自己的 hook 回報，不是從終端機看出來的 / Reported by the agent's own hooks rather than guessed from its terminal.
     bool reportsItself() const;
+    /// 這個代理的這一個狀態；狀態換了就不同，所以看過這一輪不會蓋掉下一輪
+    /// This state of this agent. It differs once the state changes, so having seen this turn says nothing about the next.
+    QString turn() const;
 
     bool operator==(const AgentSession&) const = default;
 };
@@ -56,6 +61,16 @@ QList<AgentSession> readAgentSessions(const QString& folder);
 /// The agents that work in this project, the ones that need something first, without those in other worktrees below it. Reads the
 /// disk, so call it on a worker only.
 QList<AgentSession> agentsInProject(const QList<AgentSession>& sessions, const QString& root);
+
+/// 需要你的：在等你的在前，再來是做完還沒看過的，各自等最久的在前
+/// Those that need you: first the ones that wait for you, then the ones that are done and unseen, the longest waiting first in each.
+QList<AgentSession> agentsThatNeedYou(QList<AgentSession> sessions, const QStringList& seen);
+/// 上次那個（turn()）之後的，到底了再從頭 / The one after the last one, which is given by its turn(), starting over at the end.
+std::optional<AgentSession> nextAgent(const QList<AgentSession>& queue, const QString& last);
+/// 看過的，新的在後；所有視窗與行程共用一份。會讀寫磁碟，只能在工作執行緒呼叫。
+/// The turns that were seen, the newest last, shared by all windows and processes. These read and write the disk: workers only.
+QStringList readSeenTurns(const QString& folder);
+bool addSeenTurns(const QString& folder, const QStringList& turns);
 
 /// 標題以點字轉圈開頭表示程式在忙；Claude Code、Codex 等命令列代理都這樣做
 /// A title that starts with a Braille spinner means the program is busy, as Claude Code, Codex and other agents show it.

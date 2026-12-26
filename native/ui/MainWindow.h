@@ -4,8 +4,11 @@
 #include "core/NavigationHistory.h"
 #include "core/ClosedTabs.h"
 #include "core/Coverage.h"
+#include "core/GitWorktrees.h"
+#include "core/OwnEdits.h"
 #include "core/RunConfig.h"
 #include "ui/DebugSession.h"
+#include "ui/QuickOpenDialog.h"
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -37,6 +40,7 @@ class QPlainTextEdit;
 class QTabWidget;
 class QToolBar;
 
+class QJsonArray;
 class QSettings;
 
 namespace je {
@@ -50,6 +54,9 @@ class ProjectInstance;
 class AgentLimitStrip;
 class AgentLimitWatch;
 class AgentMonitor;
+class AgentWatch;
+struct ListedAgent;
+struct PastConversation;
 class AgentPanel;
 struct AgentSession;
 struct CrowdedFolder;
@@ -77,8 +84,6 @@ class EditingTools;
 class ToolWindows;
 struct WorkContext;
 struct IssueTask;
-struct IssueClient;
-struct IssueTracker;
 struct DeploymentPlan;
 struct MirrorOutcome;
 class DeploymentQueue;
@@ -101,6 +106,7 @@ class TestsPanel;
 class CoveragePanel;
 class WelcomePage;
 class TodoPanel;
+class IssueBrowser;
 class ReviewPanel;
 class RunPanel;
 class SearchPanel;
@@ -239,6 +245,9 @@ private:
     void showUsages(const QString& title, const QList<LspLocation>& locations);
     void applyWorkspaceEdit(const WorkspaceEdits& edits);
     void applyServerWorkspaceEdit(const WorkspaceEdits& edits, WorkspaceEditReply reply);
+    ReplaceJob* startWorkspaceEdit(const WorkspaceEdits& edits, WorkspaceEditReply reply);
+    /// 使用者自己改的，審查時不必再看 / The user's own changes, which a review need not show again.
+    void recordOwnChanges(const QString& path, const QList<SavedText>& saves);
     void appendLog(const QString& text);
     void updateMemoryLabel();
 
@@ -414,11 +423,14 @@ private:
     QActionGroup* mcpAccessActions_ = nullptr;
     QToolButton* mcpStatus_ = nullptr;
     AgentMonitor* agents_ = nullptr;
+    AgentWatch* agentWatch_ = nullptr;
     AgentLimitWatch* agentLimits_ = nullptr;
     AgentLimitStrip* agentLimitStrip_ = nullptr;
     QToolButton* agentStatus_ = nullptr;
-    /// 做完而且看過的代理，狀態列不再顯示 / Agents that are done and were looked at, which the status bar leaves out.
-    QSet<QString> seenAgents_;
+    /// 上次走到的代理（turn()）/ The agent that was gone to last, as its turn().
+    QString lastAgent_;
+    /// 上次列出的工作樹 / The worktrees as listed last.
+    QList<GitWorktree> worktrees_;
     QPointer<ShareSession> share_;
     MediaPlayerClient* media_ = nullptr;
     BrowserClient* browser_ = nullptr;
@@ -429,8 +441,8 @@ private:
     QString lineModelRoot_;
     QElapsedTimer lineModelAge_;
     bool lineModelTraining_ = false;
-    /// 本次啟動輸入的議題系統權杖，只在記憶體 / Issue tracker tokens entered this session, in memory only.
-    QHash<QString, QString> trackerTokens_;
+    /// 第一次用到時才建立 / Created on first use.
+    IssueBrowser* issues_ = nullptr;
     /// 目前的工作（情境）與它這段前景時間的計時 / The active task (context) and the clock of its current foreground time.
     QString activeContext_;
     QElapsedTimer contextClock_;
@@ -513,6 +525,17 @@ private:
     /// 把這個代理的終端機帶到前面；不在這個視窗時回傳 false / Bring its terminal forward; false when it is not in this window.
     bool showAgentTerminal(const QString& name);
     void markAgentsSeen();
+    /// 在它的專案裡審查它改了什麼 / Reviews what it changed, in its own project.
+    void reviewAgent(const AgentSession& agent);
+    // 依序走過需要人的代理（MainWindowAgentQueue.cpp）/ Going through the agents that need somebody (MainWindowAgentQueue.cpp).
+    void goToNextAgent();
+    void goToAgent(const AgentSession& agent);
+    /// 這個行程裡哪個視窗有這個終端機，就到那裡 / Goes to whichever window of this process has the terminal.
+    static bool arriveAtAgent(const QString& terminal);
+    void bringToFront();
+    /// 「隨處搜尋」裡的代理與工作樹；data 是選了要做的事 / The agents and worktrees in Search Everywhere. Their data is what choosing them does.
+    QList<QuickItem> placesToGo();
+    void findPlacesToGo(QObject* context, const std::function<void()>& found);
     void announceAgent(const AgentSession& agent);
     /// 視窗關閉時，它的終端機與裡面的代理也結束 / The window's terminals end with it, and so do the agents in them.
     void forgetOwnAgents();
@@ -523,17 +546,33 @@ private:
     void openAgentPanelAtStart();
     void rememberAgentPanel() const;
     void connectAgentPanel(AgentPanel* panel);
-    void startAgentHere();
+    /// prompt 是先填好的要做的事 / prompt fills in the task beforehand.
+    void startAgentHere(const QString& prompt = {});
     /// 把 Claude Code 的狀態列設定複製起來，額度才會送到編輯器 / Copy the status line for Claude Code that sends its limits to the editor.
     void copyClaudeStatusLine();
     /// 先跑準備指令，再啟動代理 / Runs the setup, then starts the agent.
     void startAgent(const AgentRequest& request);
     void runAgentSetup(const AgentRequest& request, qsizetype step);
     void launchAgent(const AgentRequest& request);
+    /// 在這個視窗的終端機接續以前的對話 / Goes on with an earlier conversation in this window's terminals.
+    void resumeConversation(const PastConversation& conversation);
+    /// 關閉專案時還在執行的代理，下次打開時問要不要接回 / The agents that still run when the project closes, offered again when it opens.
+    void saveInterruptedAgents(QSettings& settings) const;
+    void offerInterruptedAgents();
+    /// 結束做完的代理，記得它的對話；它啟動的程式還在執行就不結束 / Ends an agent that is done and remembers its conversation, unless programs that it
+    /// started still run.
+    void restAgent(const ListedAgent& agent);
+    void saveRestingAgents() const;
+    /// 找到這些對話，再在這裡交給 found / Finds these conversations and passes them to found, here.
+    void findConversations(const QJsonArray& wanted, std::function<void(const QList<PastConversation>&)> found);
     void updateTerminalContext();
+    /// 啟用這個資料夾自己的虛擬環境 / With the folder's own virtual environment activated.
+    static QProcessEnvironment environmentFor(const QString& folder);
     /// 放進代理的輸入欄，由使用者按 Enter；有好幾個代理時先問要給誰
     /// Puts text in an agent's input for the user to submit, and asks which agent when there are several.
     void sendToAgent(const QString& text);
+    /// 沒有代理時，用這段文字啟動一個 / With no agent running, start one with this text.
+    void startAgentWith(const QString& text);
     void offerToAgent(const QString& text, TerminalWidget* terminal, const AgentSession* agent);
     void sendDebugStateToAgent();
     /// 代理用 MCP 寫下的一行進度 / The line about its progress that an agent wrote through MCP.
@@ -578,14 +617,11 @@ private:
     void applyContext(const WorkContext& context);
     void activateContext(const QString& name);
     void flushContextTime();
+    IssueBrowser* issues();
     void openTask();
     void switchToTask(const QString& name);
-    void showTasks(const QList<IssueTask>& tasks);
-    void queryIssues(QList<IssueClient> clients);
-    std::optional<IssueTracker> configuredTracker() const;
-    void configureTracker();
-    void queryTracker(const IssueTracker& tracker);
-    void runTrackerQuery(const IssueTracker& tracker, const QString& curl);
+    void startOnIssue();
+    void chooseIssue(const QString& title, const QList<IssueTask>& tasks, std::function<void(const IssueTask&)> then);
     void addDeploymentActions(QMenu* tools);
     void withDeploymentHost(std::function<void(const RemoteHost&)> next, bool choose = false);
     void planDeployment(const RemoteHost& host, const QStringList& files, bool onlyChanged, bool confirm);

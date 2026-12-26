@@ -26,6 +26,8 @@ struct LaunchRequest {
     /// AI 用戶端的輔助程式在等編輯器連上這個管道；不必把視窗帶到前面
     /// The helper of an AI client waits for the editor on this pipe. The window need not come to the front.
     QString mcpPipe = {};
+    /// 另一個編輯器視窗的使用者要到這個終端機裡的代理那裡 / The user of another editor window wants to go to the agent in this terminal.
+    QString terminal = {};
 
     bool operator==(const LaunchRequest&) const = default;
 };

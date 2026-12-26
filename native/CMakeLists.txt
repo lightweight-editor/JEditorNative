@@ -26,13 +26,16 @@ add_library(jeditor_core STATIC
     core/Checkpoints.cpp
     core/FileIndex.cpp
     core/LaunchRequest.cpp
+    core/OwnEdits.cpp
     core/Review.cpp
     core/ReviewHints.cpp
+    core/SpaceChanges.cpp
     core/AgentSessions.cpp
     core/AgentLaunch.cpp
     # 各家代理的紀錄放在哪裡、怎麼讀 / Where each agent keeps its records and how they are read
     core/AgentLimitWatch.cpp
     core/AgentLimits.cpp
+    core/AgentConversations.cpp
     core/AgentLogs.cpp
     core/AgentStores.cpp
     core/SqliteReader.cpp
@@ -103,7 +106,9 @@ add_library(jeditor_core STATIC
     core/Lessons.cpp
     core/IssueTasks.cpp
     core/MergeRequests.cpp
+    core/PageElement.cpp
     core/PullRequests.cpp
+    core/PullRequestFeedback.cpp
     core/remote.qrc
     core/ChangeLists.cpp
     core/GitCommit.cpp
@@ -112,6 +117,9 @@ add_library(jeditor_core STATIC
     core/GitShelf.cpp
     core/GitWorker.cpp
     core/GitWorktrees.cpp
+    core/WorktreeCleanup.cpp
+    core/WslAgents.cpp
+    core/WorktreeFiles.cpp
     core/GitHistory.cpp
     core/GitGraph.cpp
     core/LocalHistory.cpp
@@ -122,6 +130,7 @@ add_library(jeditor_core STATIC
     core/ConsoleProcess.cpp
     core/ProcessTree.cpp
     core/ProcessList.cpp
+    core/AgentLoad.cpp
     core/TestRunnerScript.cpp
     core/Notebook.cpp
     core/NotebookKernel.cpp
@@ -326,11 +335,15 @@ add_library(jeditor_ui STATIC
     ui/ReviewHintList.cpp
     ui/MainWindowReview.cpp
     ui/MainWindowAgents.cpp
+    ui/MainWindowAgentQueue.cpp
+    ui/MainWindowConversations.cpp
     ui/AgentMonitor.cpp
+    ui/AgentConversationsView.cpp
     ui/AgentLaunchForm.cpp
     ui/AgentPanel.cpp
     ui/AgentLimitsView.cpp
     ui/AgentUsageView.cpp
+    ui/AgentWatch.cpp
     ui/ChangeTreeModel.cpp
     ui/CommitLists.cpp
     ui/CommitPanel.cpp
@@ -342,6 +355,8 @@ add_library(jeditor_ui STATIC
     # Git › Rebase… 與互動式變基視窗 / Git › Rebase… and the interactive rebase window
     ui/GitRebaseFlow.cpp
     ui/GitWorktreeDialogs.cpp
+    ui/IssueBrowser.cpp
+    ui/WorktreeCleanupDialog.cpp
     ui/InteractiveRebaseDialog.cpp
     # 主工具列的專案與 VCS 小工具、分支彈出選單 / The main toolbar's project and VCS widgets and the branch popup
     ui/MainToolbarWidgets.cpp
@@ -446,6 +461,7 @@ add_library(jeditor_ui STATIC
     ui/SemanticColors.cpp
     ui/UpdateChecker.cpp
     ui/PullRequestsForge.cpp
+    ui/PullRequestFeedbackViews.cpp
     ui/PullRequestsPanel.cpp
     ui/MainWindowDeployment.cpp
     ui/DeploymentQueue.cpp
@@ -471,6 +487,7 @@ add_library(jeditor_ui STATIC
     ui/PerfRunner.cpp
     ui/LocalModelCompletion.cpp
     ui/ImageViewer.cpp
+    ui/ImageComparison.cpp
     ui/HelperProcess.cpp
     ui/MediaPlayerClient.cpp
     ui/BrowserClient.cpp
@@ -670,7 +687,8 @@ if(TARGET Qt6::WebEngineWidgets AND TARGET Qt6::WebChannel)
     # 網址列的規則只有一個只用 QtCore 的檔案，直接編進來，不連結整個 core 函式庫。
     # The web browser: beside JEditorWidgets, sharing the WebEngine files deployed above, so windeployqt does not run
     # again. The address bar's rules are one QtCore-only file compiled in directly instead of linking the whole core.
-    add_executable(JEditorBrowser WIN32 app/BrowserHost.cpp core/BrowserAddress.cpp)
+    add_executable(JEditorBrowser WIN32 app/BrowserHost.cpp app/ElementPicker.cpp core/BrowserAddress.cpp)
+    qt_add_resources(JEditorBrowser browser PREFIX "/browser" BASE app/webview FILES app/webview/picker.js)
     target_include_directories(JEditorBrowser PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(JEditorBrowser PRIVATE Qt6::WebEngineWidgets)
     install(TARGETS JEditorBrowser RUNTIME DESTINATION jeditor_native/webview)

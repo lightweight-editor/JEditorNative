@@ -26,6 +26,35 @@ class TestChangeLists : public QObject {
     Q_OBJECT
 
 private slots:
+    /// 倉庫的 hook 擋下提交時，輸出與檔案清單可以交給代理 / When a hook refuses the commit, its output and the files can go to an agent.
+    void aRefusedCommitCanGoToAnAgent() {
+        TestRepo temp;
+        temp.init();
+        temp.write(".git/hooks/pre-commit", "#!/bin/sh\nprintf '\\033[31mexample.txt:1: too loud\\033[0m\\n'\necho 'checks failed' >&2\nexit 1\n");
+        QVERIFY(QFile::setPermissions(temp.dir.filePath(".git/hooks/pre-commit"), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        const QByteArray head = temp.git({"rev-parse", "HEAD"});
+        je::GitRepository repo;
+        je::CommitPanel panel(&repo);
+        repo.setProjectRoot(temp.dir.path());
+        auto* button = panel.findChild<QPushButton*>("commitButton");
+        QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), 10000);
+        panel.findChild<QPlainTextEdit*>("commitMessage")->setPlainText("Say it louder\n\nMore.");
+        QSignalSpy rejected(&panel, &je::CommitPanel::rejected);
+        QSignalSpy finished(&repo, &je::GitRepository::commandFinished);
+        button->click();
+        QTRY_COMPARE_WITH_TIMEOUT(rejected.size(), 1, 10000);
+        const QString text = rejected.first().at(1).toString();
+        QVERIFY2(text.startsWith("This commit was refused: Say it louder\n\nFiles in it:\n- example.txt\n- other.txt\n\nOutput:\nexample.txt:1: too loud\nchecks failed\n"), qPrintable(text));
+        QCOMPARE(finished.size(), 0);
+        QCOMPARE(temp.git({"rev-parse", "HEAD"}), head);
+        // 修好之後照常提交 / Once fixed, it commits as usual.
+        QVERIFY(QFile::remove(temp.dir.filePath(".git/hooks/pre-commit")));
+        QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(), 10000);
+        button->click();
+        QTRY_VERIFY_WITH_TIMEOUT(temp.git({"rev-parse", "HEAD"}) != head, 10000);
+        QCOMPARE(rejected.size(), 1);
+    }
+
     void initTestCase() {
         if (QStandardPaths::findExecutable("git").isEmpty()) {
             QSKIP("git is not on PATH");

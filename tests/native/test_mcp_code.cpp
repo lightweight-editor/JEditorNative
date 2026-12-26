@@ -3,6 +3,8 @@
 #include "core/Interpreter.h"
 #include "core/LanguageServers.h"
 #include "core/LspNavigation.h"
+#include "core/Checkpoints.h"
+#include "core/OwnEdits.h"
 #include "core/Settings.h"
 #include "ui/CodeEditor.h"
 #include "ui/MainWindow.h"
@@ -128,7 +130,18 @@ private slots:
         // 使用者還沒存檔的內容只改在編輯器裡 / What the user had not saved is changed in the editor only.
         QCOMPARE(read(root + "/unsaved.py"), QString::fromUtf8(unsaved));
         QVERIFY(dirty->toPlainText().contains("helped(2)"));
-        dirty->document()->setModified(false);
+        // 審查時，只有使用者自己打的字不必再看 / A review leaves out what the user typed, and nothing else.
+        QString error;
+        QVERIFY2(dirty->save(&error), qPrintable(error));
+        const je::CheckpointStore store = je::openCheckpointStore(je::checkpointContext(root), QDir(je::configDirectory()).filePath("checkpoints"), &error);
+        QVERIFY2(store.isValid(), qPrintable(error));
+        // 第二筆是存檔時補上的檔尾換行 / The second one is the final newline that saving adds.
+        QTRY_COMPARE(je::readOwnEdits(store, "unsaved.py").size(), 2);
+        const je::OwnEdit own = je::readOwnEdits(store, "unsaved.py").first();
+        QVERIFY2(own.after.contains("# mine") && own.after.contains("helper(2)") && !own.after.contains("helped"), qPrintable(own.after));
+        for (const char* changed : {"clean.py", "use.py", "helpers.py"}) {
+            QVERIFY2(je::readOwnEdits(store, changed).isEmpty(), changed);
+        }
     }
 
     void changedFilesAreCheckedTogether() {

@@ -39,6 +39,7 @@ public:
 
 signals:
     void locationActivated(const QString& path, int line, int column);
+    void written(const QString& path, const QList<je::SavedText>& saves);
 
 private:
     void wireActions();

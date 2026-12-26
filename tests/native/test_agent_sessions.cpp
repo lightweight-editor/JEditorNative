@@ -132,6 +132,54 @@ private slots:
         QCOMPARE(je::agentsInProject(all, nested).size(), 1);
     }
 
+    /// 等你的在前，做完的看過就不算；走到底再從頭 / Waiting ones first, those done count until seen, and the end leads back to the start.
+    void theNextOneThatNeedsYou() {
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        const auto session = [&now](const QString& id, Phase phase, int age) { return AgentSession{id, id, "C:/work", "7-" + id, phase, {}, now.addSecs(-age)}; };
+        const QList<AgentSession> all{session("1", Phase::Done, 9), session("2", Phase::Working, 8), session("3", Phase::Waiting, 1), session("4", Phase::Waiting, 5), session("5", Phase::Done, 2)};
+        const auto ids = [](const QList<AgentSession>& sessions) {
+            QString text;
+            for (const AgentSession& each : sessions) {
+                text += each.id;
+            }
+            return text;
+        };
+        QCOMPARE(ids(je::agentsThatNeedYou(all, {})), QString("4315"));
+        const QList<AgentSession> queue = je::agentsThatNeedYou(all, {all.first().turn(), all.at(2).turn()});
+        QCOMPARE(ids(queue), QString("435"));
+        QString walked;
+        QString last;
+        for (int step = 0; step < 4; ++step) {
+            const std::optional<AgentSession> next = je::nextAgent(queue, last);
+            walked += next->id;
+            last = next->turn();
+        }
+        QCOMPARE(walked, QString("4354"));
+        QCOMPARE(je::nextAgent(queue, "gone")->id, QString("4"));
+        QVERIFY(!je::nextAgent({}, last));
+        // 下一輪又算新的 / Its next turn counts as new.
+        QCOMPARE(ids(je::agentsThatNeedYou({session("1", Phase::Done, 0)}, {all.first().turn()})), QString("1"));
+    }
+
+    void seenTurnsAreShared() {
+        QTemporaryDir folder;
+        const QString agents = folder.filePath("agents");
+        QVERIFY(je::readSeenTurns(agents).isEmpty());
+        QVERIFY(je::addSeenTurns(agents, {"1-1@5", "1-2@6"}));
+        QVERIFY(je::addSeenTurns(agents, {"1-1@5", "1-1@9"}));
+        QCOMPARE(je::readSeenTurns(agents), QStringList({"1-2@6", "1-1@5", "1-1@9"}));
+        QStringList many;
+        for (int i = 0; i < 500; ++i) {
+            many.append(QStringLiteral("1-3@%1").arg(i));
+        }
+        QVERIFY(je::addSeenTurns(agents, many));
+        QCOMPARE(je::readSeenTurns(agents).size(), 200);
+        QCOMPARE(je::readSeenTurns(agents).last(), many.last());
+        // 不會被當成代理 / It is not taken for an agent.
+        QVERIFY(je::readAgentSessions(agents).isEmpty());
+        QCOMPARE(je::readSeenTurns(agents).size(), 200);
+    }
+
     void titlesTellWorkFromRest() {
         QVERIFY(je::titleShowsWork(QString(u"\u2810 Fix the total")));
         QVERIFY(!je::titleShowsWork(QString(u"\u2733 Fix the total")));

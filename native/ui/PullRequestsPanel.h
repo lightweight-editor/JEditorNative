@@ -2,7 +2,9 @@
 
 #include "core/GitRepository.h"
 #include "core/MergeRequests.h"
+#include "core/PullRequestFeedback.h"
 #include "core/PullRequests.h"
+#include "core/ReviewComments.h"
 
 #include <QByteArray>
 #include <QList>
@@ -24,6 +26,9 @@ class QToolButton;
 class QTreeWidget;
 
 namespace je {
+
+class PullRequestChecksView;
+class PullRequestThreadsView;
 
 /// PyCharm 的「Pull Requests」與「Merge Requests」工具視窗：清單、篩選、詳細資料（說明、檢查、留言、變更的檔案）、
 /// 在瀏覽器開啟、簽出與建立。依遠端用使用者已登入的 gh（GitHub）或 glab（GitLab）CLI；編輯器不碰權杖。
@@ -47,6 +52,10 @@ public:
 
 signals:
     void message(const QString& text);
+    /// 失敗的紀錄或別人的意見要交給代理 / A failure's log or other people's comments are to go to an agent.
+    void sendRequested(const QString& text);
+    /// 這些意見要出現在審查視窗的那幾行 / These comments are to appear at their lines in the review window.
+    void reviewRequested(const QList<je::ReviewComment>& comments);
 
 protected:
     void showEvent(QShowEvent* event) override;
@@ -55,7 +64,7 @@ private:
     using Done = std::function<void(bool ok, const QByteArray& output, const QString& error)>;
     /// 每種請求一個位置；新的請求取代同位置還在跑的舊請求 / One slot per kind of request; a new request replaces
     /// the one still running in its slot.
-    enum class Slot { List, Details, Comments, Checks, Files, Diff, Action, Count };
+    enum class Slot { List, Details, Comments, Checks, Threads, Log, Files, Diff, Action, Count };
     struct Client {
         Forge forge = Forge::GitHub;
         QString program;
@@ -93,6 +102,10 @@ private:
     void showMeta();
     void showChecks(const QList<PullRequestCheck>& checks);
     void showComments(const QList<PullRequestComment>& comments);
+    void loadLog(const PullRequestCheck& check);
+    void loadThreads();
+    void showThreads(const QList<ReviewThread>& threads);
+    void review(const QList<ReviewThread>& threads);
     void loadFiles(int number);
     void loadFilesFromDiff(int number);
     void showFiles(const QStringList& files);
@@ -137,7 +150,8 @@ private:
     QTabWidget* tabs_ = nullptr;
     QTextBrowser* description_ = nullptr;
     QTextBrowser* comments_ = nullptr;
-    QTreeWidget* checks_ = nullptr;
+    PullRequestChecksView* checks_ = nullptr;
+    PullRequestThreadsView* threads_ = nullptr;
     QTreeWidget* files_ = nullptr;
     QTimer* selectTimer_ = nullptr;
 };

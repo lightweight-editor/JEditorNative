@@ -5,6 +5,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QSet>
 #include <QTimeZone>
@@ -405,6 +406,25 @@ LogPhase phaseInDatabase(const UsageSource& source, const QString& conversation)
     const LogFormat format = logFormat(source.agent);
     const SqliteReader database(source.path);
     return format == LogFormat::Antigravity ? antigravityPhase(source, database) : format == LogFormat::OpenCode ? openCodePhase(database, conversation) : LogPhase{};
+}
+
+QString antigravitySummariesOf(const UsageSource& source) {
+    return antigravitySummaries(source.path.section(u'/', 0, -3));
+}
+
+QList<LogHead> antigravityConversations(const QString& path) {
+    QList<LogHead> heads;
+    const SqliteReader database(path);
+    database.query("SELECT conversation_id, COALESCE(NULLIF(title, ''), preview), workspace_uris, last_modified_time FROM conversation_summaries "
+                   "WHERE COALESCE(parent_conversation_id, '') = '' AND COALESCE(spawner_conversation_id, '') = ''", {}, [&heads](const Row& row) {
+        const QUrl folder(QJsonDocument::fromJson(row.blob(2)).array().first().toString());
+        const QString title = row.text(1).simplified();
+        if (!title.isEmpty()) {
+            heads.append({row.text(0), folder.isLocalFile() ? QDir::cleanPath(folder.toLocalFile()) : QString(), title, false,
+                          QDateTime::fromString(row.text(3), Qt::ISODateWithMs).toMSecsSinceEpoch()});
+        }
+    });
+    return heads;
 }
 
 void addAntigravityParents(QList<UsageSource>& sources) {

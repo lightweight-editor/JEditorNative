@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/LspTypes.h"
+#include "core/OwnEdits.h"
 #include "syntax/StructuralSearch.h"
 
 #include <QDialog>
@@ -34,6 +35,7 @@ struct StructuralSearchHooks {
     std::function<QList<CodeEditor*>()> editors;
     std::function<CodeEditor*(const QString&)> editorForPath;
     std::function<void(const QString& path, int line, int column)> openLocation;
+    std::function<void(const QString& path, const QList<SavedText>& saves)> written;
 };
 
 /// 一個符合處；範圍是 LSP 的行與 UTF-16 欄，可以直接交給 ReplaceJob。

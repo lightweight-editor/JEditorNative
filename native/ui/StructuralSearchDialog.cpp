@@ -732,6 +732,9 @@ void StructuralSearchDialog::replaceHits(bool all) {
     }
     replaceJob_ = new ReplaceJob(this);
     connect(replaceJob_, &ReplaceJob::finished, this, &StructuralSearchDialog::onReplaced);
+    if (hooks_.written) {
+        connect(replaceJob_, &ReplaceJob::written, this, hooks_.written);
+    }
     replaceSelected_->setEnabled(false);
     replaceAll_->setEnabled(false);
     status_->setText(tr("Replacing…"));

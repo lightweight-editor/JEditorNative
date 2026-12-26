@@ -231,6 +231,7 @@ void LargeFileEditor::finishSave(const QString& source, const QString& destinati
     editor_->document()->setModified(!unchanged);
     editor_->syncViews();
     emit editor_->diskSnapshot(destination, image.diskBytes);
+    editor_->reportOwnChanges(image.replaced, image.diskBytes);
     emit editor_->saved(destination);
     emit editor_->saveFinished(true);
 }
@@ -428,7 +429,13 @@ void LargeFileEditor::finishRead() {
     image_.text.clear();
     if (editable()) {
         emit editor_->diskSnapshot(editor_->filePath(), image_.diskBytes);
+        if (request_ == Request::Save) {
+            editor_->reportOwnChanges(image_.replaced, image_.diskBytes);
+        } else {
+            editor_->forgetOthersChanges();
+        }
         image_.diskBytes.clear();
+        image_.replaced.reset();
     }
     editor_->setUndoRedoEnabled(editable());
     editor_->document()->setModified(false);

@@ -8,6 +8,7 @@
 #include "core/TextTransforms.h"
 #include "syntax/DocumentMirror.h"
 #include "ui/CodeEditor.h"
+#include "ui/DroppedFiles.h"
 #include "ui/FoldingController.h"
 #include "ui/MacroRecorder.h"
 #include "ui/QuickOpenDialog.h"
@@ -25,14 +26,12 @@
 #include <QMainWindow>
 #include <QMenu>
 #include <QMessageBox>
-#include <QMimeData>
 #include <QPainter>
 #include <QScrollBar>
 #include <QStatusBar>
 #include <QTextBlock>
 #include <QTimer>
 #include <QToolButton>
-#include <QUrl>
 
 namespace je {
 
@@ -41,7 +40,6 @@ namespace {
 constexpr char kBookmarksKey[] = "bookmarks";
 constexpr int kBookmarkBarWidth = 3;
 constexpr int kMillisecondsPerSecond = 1000;
-constexpr int kPreviewLength = 80;
 
 using text_actions::Scope;
 
@@ -57,16 +55,6 @@ QToolButton* indicator(QWidget* parent, const QString& tip) {
     button->setPopupMode(QToolButton::InstantPopup);
     button->setToolButtonStyle(Qt::ToolButtonTextOnly);
     return button;
-}
-
-QStringList localFiles(const QMimeData* data) {
-    QStringList paths;
-    for (const QUrl& url : data->urls()) {
-        if (url.isLocalFile()) {
-            paths.append(url.toLocalFile());
-        }
-    }
-    return paths;
 }
 
 }  // namespace
@@ -603,7 +591,12 @@ bool EditingTools::eventFilter(QObject* watched, QEvent* event) {
         if (!paths.isEmpty()) {
             drop->acceptProposedAction();
             for (const QString& path : paths) {
-                QFileInfo(path).isDir() ? hooks_.openProject(path) : hooks_.openFile(path);
+                if (!QFileInfo(path).isDir()) {
+                    hooks_.openFile(path);
+                } else if (drop->source() == nullptr) {
+                    // 從專案樹拖來的資料夾只是沒對準，不該換掉專案 / A folder dragged from the project tree only missed its target, so the project stays.
+                    hooks_.openProject(path);
+                }
             }
             return true;
         }

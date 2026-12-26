@@ -9,6 +9,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <psapi.h>
 #include <tlhelp32.h>
 #elif defined(Q_OS_LINUX)
 #include <QFile>
@@ -19,6 +20,7 @@
 #include <vector>
 
 #include <libproc.h>
+#include <sys/resource.h>
 #include <sys/sysctl.h>
 #endif
 
@@ -107,6 +109,17 @@ QDateTime fromFileTime(const FILETIME& time) {
     constexpr qint64 kMsTo1970 = 11644473600000;
     return QDateTime::fromMSecsSinceEpoch(static_cast<qint64>(static_cast<quint64>(time.dwHighDateTime) << 32 | time.dwLowDateTime) / kUnitsPerMs - kMsTo1970, QTimeZone::UTC);
 }
+
+// 只要還有人握著它，結束的程序仍然打得開 / An ended process can still be opened while somebody holds it.
+QDateTime startOf(HANDLE process) {
+    FILETIME created{};
+    FILETIME ended{};
+    FILETIME kernel{};
+    FILETIME user{};
+    DWORD code = 0;
+    const bool runs = GetExitCodeProcess(process, &code) != 0 && code == STILL_ACTIVE;
+    return runs && GetProcessTimes(process, &created, &ended, &kernel, &user) != 0 ? fromFileTime(created) : QDateTime();
+}
 #else
 // 把參數接回 QProcess::splitCommand 讀得懂的一行（三個引號是字面引號）
 // Join the arguments into a line QProcess::splitCommand reads back (three quotes stand for a literal one).
@@ -139,6 +152,13 @@ constexpr qsizetype kStatStarted = 19;
 qint64 statField(const QString& pid, qsizetype index) {
     const QByteArray stat = readProcFile(pid, "stat");
     return stat.mid(stat.lastIndexOf(')') + 2).split(' ').value(index).toLongLong();
+}
+
+qint64 bootSeconds();
+
+QDateTime startOf(const QString& pid) {
+    const qint64 ticks = statField(pid, kStatStarted);
+    return ticks > 0 && bootSeconds() > 0 ? QDateTime::fromSecsSinceEpoch(bootSeconds() + ticks / sysconf(_SC_CLK_TCK), QTimeZone::UTC) : QDateTime();
 }
 
 qint64 bootSeconds() {
@@ -174,6 +194,16 @@ std::vector<pid_t> allProcessIds() {
     const int bytes = proc_listpids(PROC_ALL_PIDS, 0, pids.data(), static_cast<int>(pids.size() * sizeof(pid_t)));
     pids.resize(bytes > 0 ? static_cast<size_t>(bytes) / sizeof(pid_t) : 0);
     return pids;
+}
+
+// proc_pidinfo 不回答別的使用者（例如 sudo）的程序，sysctl 會 / proc_pidinfo does not answer for another user's process, such as one started
+// with sudo, while sysctl does.
+QDateTime startOf(pid_t pid) {
+    std::array<int, 4> query{CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+    kinfo_proc info{};
+    size_t size = sizeof(info);
+    const bool runs = sysctl(query.data(), static_cast<u_int>(query.size()), &info, &size, nullptr, 0) == 0 && size == sizeof(info) && info.kp_proc.p_stat != SZOMB;
+    return runs ? QDateTime::fromSecsSinceEpoch(static_cast<qint64>(info.kp_proc.p_starttime.tv_sec), QTimeZone::UTC) : QDateTime();
 }
 
 QString processName(pid_t pid) {
@@ -280,14 +310,8 @@ ProcessOrigin processOrigin(qint64 pid) {
     if (process == nullptr) {
         return origin;
     }
-    FILETIME created{};
-    FILETIME ended{};
-    FILETIME kernel{};
-    FILETIME user{};
-    // 只要還有人握著它，結束的程序仍然打得開 / An ended process can still be opened while somebody holds it.
-    DWORD code = 0;
-    if (GetExitCodeProcess(process, &code) != 0 && code == STILL_ACTIVE && GetProcessTimes(process, &created, &ended, &kernel, &user) != 0) {
-        origin.started = fromFileTime(created);
+    origin.started = startOf(process);
+    if (origin.started.isValid()) {
         HANDLE readable = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ, FALSE, static_cast<DWORD>(pid));
         origin.folder = folderOf(readable);
         if (readable != nullptr) {
@@ -297,19 +321,10 @@ ProcessOrigin processOrigin(qint64 pid) {
     CloseHandle(process);
 #elif defined(Q_OS_LINUX)
     const QString id = QString::number(pid);
-    if (const qint64 ticks = statField(id, kStatStarted); ticks > 0 && bootSeconds() > 0) {
-        origin.started = QDateTime::fromSecsSinceEpoch(bootSeconds() + ticks / sysconf(_SC_CLK_TCK), QTimeZone::UTC);
-    }
+    origin.started = startOf(id);
     origin.folder = QFile::symLinkTarget(QStringLiteral("/proc/%1/cwd").arg(id));
 #elif defined(Q_OS_MACOS)
-    // proc_pidinfo 不回答別的使用者（例如 sudo）的程序，sysctl 會 / proc_pidinfo does not answer for another user's process, such as one
-    // started with sudo, while sysctl does.
-    std::array<int, 4> query{CTL_KERN, KERN_PROC, KERN_PROC_PID, static_cast<int>(pid)};
-    kinfo_proc info{};
-    size_t size = sizeof(info);
-    if (sysctl(query.data(), static_cast<u_int>(query.size()), &info, &size, nullptr, 0) == 0 && size == sizeof(info) && info.kp_proc.p_stat != SZOMB) {
-        origin.started = QDateTime::fromSecsSinceEpoch(static_cast<qint64>(info.kp_proc.p_starttime.tv_sec), QTimeZone::UTC);
-    }
+    origin.started = startOf(static_cast<pid_t>(pid));
     proc_vnodepathinfo paths{};
     if (proc_pidinfo(static_cast<int>(pid), PROC_PIDVNODEPATHINFO, 0, &paths, sizeof(paths)) == static_cast<int>(sizeof(paths))) {
         origin.folder = QString::fromLocal8Bit(paths.pvi_cdir.vip_path);
@@ -318,6 +333,38 @@ ProcessOrigin processOrigin(qint64 pid) {
     Q_UNUSED(pid)
 #endif
     return origin;
+}
+
+ProcessUse processUse(qint64 pid) {
+    ProcessUse use;
+#ifdef Q_OS_WIN
+    if (HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid)); process != nullptr) {
+        PROCESS_MEMORY_COUNTERS_EX memory{};
+        use.started = startOf(process);
+        if (use.started.isValid() && K32GetProcessMemoryInfo(process, reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof(memory)) != 0) {
+            use.memory = static_cast<qint64>(memory.PrivateUsage);
+        }
+        CloseHandle(process);
+    }
+#elif defined(Q_OS_LINUX)
+    const QString id = QString::number(pid);
+    use.started = startOf(id);
+    const QByteArray status = readProcFile(id, "status");
+    constexpr char kPrivate[] = "RssAnon:";
+    if (const qsizetype at = status.indexOf(kPrivate); at >= 0) {
+        constexpr qint64 kBytesPerKilobyte = 1024;
+        use.memory = status.mid(at + static_cast<qsizetype>(sizeof(kPrivate)) - 1).trimmed().split(' ').first().toLongLong() * kBytesPerKilobyte;
+    }
+#elif defined(Q_OS_MACOS)
+    use.started = startOf(static_cast<pid_t>(pid));
+    rusage_info_v0 usage{};
+    if (proc_pid_rusage(static_cast<int>(pid), RUSAGE_INFO_V0, reinterpret_cast<rusage_info_t*>(&usage)) == 0) {
+        use.memory = static_cast<qint64>(usage.ri_phys_footprint);
+    }
+#else
+    Q_UNUSED(pid)
+#endif
+    return use;
 }
 
 QList<ProcessInfo> listProcesses(const QString& namePrefix) {

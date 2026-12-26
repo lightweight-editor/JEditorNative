@@ -1,5 +1,10 @@
 #include "core/TerminalKeys.h"
 
+#include <QFileInfo>
+#include <QStringList>
+
+#include <algorithm>
+
 namespace je {
 
 namespace {
@@ -16,6 +21,51 @@ int modifierParameter(Qt::KeyboardModifiers modifiers) {
     constexpr int kControl = 4;
     return 1 + ((modifiers & Qt::ShiftModifier) != 0 ? kShift : 0) + ((modifiers & Qt::AltModifier) != 0 ? kAlt : 0)
            + ((modifiers & Qt::ControlModifier) != 0 ? kControl : 0);
+}
+
+bool isWindowsPath(const QString& path) {
+    return path.startsWith(QStringLiteral("//")) || (path.size() > 1 && path.at(0).isLetter() && path.at(1) == u':');
+}
+
+bool isPlain(const QString& text, QStringView punctuation) {
+    return std::all_of(text.cbegin(), text.cend(), [punctuation](QChar c) { return c.isLetterOrNumber() || c.isSurrogate() || punctuation.contains(c); });
+}
+
+/// 磁碟機在 WSL 裡掛在 /mnt 下；WSL 自己的檔案從 Windows 看是網路路徑
+/// Drives are mounted below /mnt inside WSL, and its own files look like a network path from Windows.
+QString pathInsideWsl(const QString& path) {
+    for (const auto& host : {QStringLiteral("//wsl.localhost/"), QStringLiteral("//wsl$/")}) {
+        if (path.startsWith(host, Qt::CaseInsensitive)) {
+            const qsizetype distribution = path.indexOf(u'/', host.size());
+            return distribution < 0 ? QStringLiteral("/") : path.sliced(distribution);
+        }
+    }
+    return path.startsWith(u'/') ? path : QStringLiteral("/mnt/") + path.at(0).toLower() + path.sliced(2);
+}
+
+QString posixQuoted(QString path) {
+    if (isPlain(path, u"/._-+:")) {
+        return path;
+    }
+    return u'\'' + path.replace(u'\'', QStringLiteral("'\\''")) + u'\'';
+}
+
+QString powerShellQuoted(const QString& path) {
+    if (isPlain(path, u"\\._-:")) {
+        return path;
+    }
+    // 雙引號裡的 $ 與 ` 會被執行，彎的雙引號也算結束，這時改用單引號；代理兩種都認得
+    // Inside double quotes $ and ` are evaluated and curly double quotes end the string, so those get single quotes. Agents know both.
+    static const QString kUnsafe = QStringLiteral("$`\u201c\u201d\u201e");
+    if (std::none_of(path.cbegin(), path.cend(), [](QChar c) { return kUnsafe.contains(c); })) {
+        return u'"' + path + u'"';
+    }
+    static const QString kSingleQuotes = QStringLiteral("'\u2018\u2019\u201a\u201b");
+    QString quoted;
+    for (const QChar c : path) {
+        quoted += kSingleQuotes.contains(c) ? QString(2, c) : QString(c);
+    }
+    return u'\'' + quoted + u'\'';
 }
 
 char cursorFinal(int key) {
@@ -183,6 +233,26 @@ QByteArray terminalPasteBytes(const QString& text, bool bracketed) {
         bytes = "\x1b[200~" + bytes + "\x1b[201~";
     }
     return bytes;
+}
+
+QString droppedPathText(const QString& path, const QString& shell) {
+    if (path.isEmpty() || std::any_of(path.cbegin(), path.cend(), [](QChar c) { return c.category() == QChar::Other_Control; })) {
+        return {};
+    }
+    const QString name = QFileInfo(QString(shell).replace(u'\\', u'/')).completeBaseName().toLower();
+    if (name == QStringLiteral("wsl")) {
+        return posixQuoted(pathInsideWsl(path));
+    }
+    static const QStringList kPosixShells{QStringLiteral("bash"), QStringLiteral("zsh"), QStringLiteral("fish"), QStringLiteral("sh"), QStringLiteral("dash"), QStringLiteral("ssh")};
+    if (!isWindowsPath(path) || kPosixShells.contains(name)) {
+        // Git Bash 認得用 / 的 Windows 路徑 / Git Bash takes Windows paths with slashes.
+        return posixQuoted(path);
+    }
+    const QString native = QString(path).replace(u'/', u'\\');
+    if (name == QStringLiteral("cmd")) {
+        return isPlain(native, u"\\._-:") ? native : u'"' + native + u'"';
+    }
+    return powerShellQuoted(native);
 }
 
 }  // namespace je

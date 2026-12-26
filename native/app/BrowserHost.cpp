@@ -1,11 +1,13 @@
 // JEditorBrowser：有分頁的網頁瀏覽器（網址列兼搜尋、上一頁、下一頁、重新載入、頁內搜尋、下載），對應 JEDITOR 的內嵌瀏覽器。
+// 點選的元素以一行 {"element": {...}} 寫到 stdout。
 // 編輯器本身不載入 WebEngine；這個輔助程式只在使用者打開瀏覽器時啟動，視窗關掉就結束，所以只在開著的時候佔記憶體。
 // 與編輯器之間是 stdin 的 JSON 行：{"setup": {...}} 先送介面文字與首頁，之後每個 {"open": 網址} 開一個新分頁。
 // JEditorBrowser: a tabbed web browser (address bar that also searches, back, forward, reload, find in page,
 // downloads), the counterpart of JEDITOR's embedded browser. The editor itself never loads WebEngine; this helper
 // starts only when the user opens the browser and ends when its window closes, so it uses memory only while open.
 // It talks to the editor in JSON lines on stdin: {"setup": {...}} first brings the interface text and home page,
-// then each {"open": url} opens a new tab.
+// then each {"open": url} opens a new tab. An element that the user picked goes to stdout as a line {"element": {...}}.
+#include "app/ElementPicker.h"
 #include "core/BrowserAddress.h"
 
 #include <QApplication>
@@ -41,6 +43,9 @@
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 #endif
 
 namespace {
@@ -62,6 +67,9 @@ constexpr int kBackgroundDelayMs = 5 * 60 * 1000;
 // of one each.
 constexpr char kProcessPerSite[] = "--process-per-site";
 
+// 和瀏覽器開發工具的「檢查元素」相同 / The same as Inspect Element in a browser's developer tools.
+constexpr QKeyCombination kPickKeys = Qt::CTRL | Qt::SHIFT | Qt::Key_C;
+
 int scaled(int designPixels) {
     const int line = QFontMetrics(QApplication::font()).height();
     return std::max(1, designPixels * line / kDesignLineHeight);
@@ -72,6 +80,7 @@ struct Setup {
     QJsonObject labels;
     QUrl home{QString::fromLatin1(je::kBrowserHomePage)};
     QString search = QString::fromLatin1(je::kBrowserSearchPrefix);
+    qint64 editor = 0;
 
     QString label(const char* key, const char* fallback) const {
         return labels.value(QLatin1String(key)).toString(QString::fromUtf8(fallback));
@@ -84,6 +93,15 @@ QToolButton* button(const QString& text, QWidget* parent) {
     result->setToolTip(text);
     result->setAutoRaise(true);
     return result;
+}
+
+/// 把點選的元素寫給編輯器，並讓它的視窗可以到前面 / Writes the picked element to the editor and lets its window come forward.
+void sendElement([[maybe_unused]] const Setup& setup, const QJsonObject& element) {
+#ifdef _WIN32
+    AllowSetForegroundWindow(static_cast<DWORD>(setup.editor));
+#endif
+    const std::string line = QJsonDocument(QJsonObject{{"element", element}}).toJson(QJsonDocument::Compact).toStdString();
+    std::cout << line << '\n' << std::flush;
 }
 
 /// 網頁要開新視窗（target="_blank"、window.open）時改開新分頁 / When a page asks for a new window (target="_blank",
@@ -109,7 +127,11 @@ public:
         auto* layout = new QVBoxLayout(this);
         layout->setContentsMargins(0, 0, 0, 0);
         layout->setSpacing(0);
+        picker_ = new je::ElementPicker(view_, {setup_.label("pickHint", "Click an element of the page. Esc cancels."), setup_.label("pickComment", "What should change?"),
+                                                setup_.label("pickSend", "Send to Agent"), setup_.label("pickCancel", "Cancel")},
+                                        [this](const QJsonObject& element) { sendElement(setup_, element); }, this);
         layout->addWidget(makeToolbar());
+        layout->addWidget(picker_);
         layout->addWidget(view_, 1);
         layout->addWidget(makeFindBar());
         restInBackground();
@@ -128,6 +150,8 @@ public:
         address_->setFocus();
         address_->selectAll();
     }
+
+    void togglePicker() { picker_->isActive() ? picker_->stop() : picker_->start(); }
 
     void showFind() {
         findBar_->show();
@@ -149,6 +173,17 @@ private:
         row->addWidget(forward);
         row->addWidget(reload);
         row->addWidget(address_, 1);
+        auto* pick = button(setup_.label("pick", "Comment on an Element"), bar);
+        pick->setObjectName(QStringLiteral("pickElement"));
+        pick->setToolTip(pick->text() + QStringLiteral(" (") + QKeySequence(kPickKeys).toString(QKeySequence::NativeText) + u')');
+        pick->setCheckable(true);
+        row->addWidget(pick);
+        // 狀態只由挑選工具決定，按鈕跟著它 / Only the picker decides the state, and the button follows it.
+        connect(pick, &QToolButton::clicked, this, [this, pick] {
+            togglePicker();
+            pick->setChecked(picker_->isActive());
+        });
+        picker_->onChanged([pick](bool active) { pick->setChecked(active); });
         connect(back, &QToolButton::clicked, view_, &QWebEngineView::back);
         connect(forward, &QToolButton::clicked, view_, &QWebEngineView::forward);
         connect(reload, &QToolButton::clicked, view_, &QWebEngineView::reload);
@@ -252,6 +287,7 @@ private:
 
     const Setup& setup_;
     TabView* view_;
+    je::ElementPicker* picker_ = nullptr;
     QLineEdit* address_ = nullptr;
     QWidget* findBar_ = nullptr;
     QLineEdit* findText_ = nullptr;
@@ -314,6 +350,7 @@ private:
         add(QKeySequence::Close, [this](BrowserTab*) { closeTab(tabs_->currentIndex()); });
         add(QKeySequence::Find, [](BrowserTab* tab) { tab->showFind(); });
         add(QKeySequence(Qt::CTRL | Qt::Key_L), [](BrowserTab* tab) { tab->focusAddress(); });
+        add(QKeySequence(kPickKeys), [](BrowserTab* tab) { tab->togglePicker(); });
         add(QKeySequence::Refresh, [](BrowserTab* tab) { tab->view()->reload(); });
         add(QKeySequence::Back, [](BrowserTab* tab) { tab->view()->back(); });
         add(QKeySequence::Forward, [](BrowserTab* tab) { tab->view()->forward(); });
@@ -395,6 +432,7 @@ public:
 private:
     void applySetup(const QJsonObject& setup) {
         setup_.labels = setup.value("labels").toObject();
+        setup_.editor = setup.value("editor").toInteger();
         if (const QUrl home(setup.value("home").toString()); home.isValid() && !home.isEmpty()) {
             setup_.home = home;
         }
@@ -433,6 +471,7 @@ void preferFewerProcesses() {
 int main(int argc, char** argv) {
 #ifdef _WIN32
     _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
 #endif
     // WebEngine 讀旗標的時機在建立 QApplication 之後，所以要先設好 / WebEngine reads the flags once QApplication
     // exists, so they are set first.

@@ -111,6 +111,8 @@ private:
     std::optional<Place> nextUnseen(Place from) const;
     int fileIndex(const QString& path) const;
     bool isSeen(Place place) const;
+    /// 哪些修改自動算看過；選擇會記住 / Which changes count as seen by themselves; the choice is remembered.
+    void changeRule(SeenRule rule);
     void updateStatus();
     void updateSeenMarks();
     void updateCommentMarks();
@@ -123,6 +125,8 @@ private:
     void sendComments(const QString& text);
     void recordFinished();
     QString describeWhole(const ReviewFile& file) const;
+    QToolButton* createRuleButton(IconId picture, const QString& name, const QString& text, bool SeenRule::*choice);
+    void readImages(const ReviewFile& file);
 
     CheckpointQueue* queue_;
     Hooks hooks_;
@@ -154,6 +158,7 @@ private:
     bool forced_ = true;
     bool reverting_ = false;
     bool hasShownDifference_ = false;
+    SeenRule rule_;
     /// 讀好審查或畫好差異之後，要移到的意見 / The comment to move to once the review is read or its difference is drawn.
     int wantedComment_ = 0;
     QStringList shownLines_;

@@ -44,6 +44,9 @@ constexpr int kSwitcherHeightDivisor = 2;
 constexpr int kKindFile = 1;
 constexpr int kKindSymbol = 2;
 constexpr int kKindAction = 3;
+constexpr int kKindPlace = 4;
+constexpr int kActionsTab = 4;
+constexpr int kPlacesTab = 5;
 
 /// Ctrl+Tab 的切換清單：按住 Ctrl 時 Tab 往下選，放開 Ctrl 就開啟選到的那一個。
 /// The Ctrl+Tab switcher: while Ctrl is held, Tab moves down, and releasing Ctrl opens the choice.
@@ -254,14 +257,17 @@ void NavigationActions::switchHeaderSource() {
 }
 
 void NavigationActions::searchEverywhere() {
-    auto* dialog = new QuickOpenDialog(window_, tr("Search files, symbols and actions"));
-    dialog->setTabs({tr("All"), tr("Classes"), tr("Files"), tr("Symbols"), tr("Actions")});
+    auto* dialog = new QuickOpenDialog(window_, tr("Search files, symbols, actions and agents"));
+    dialog->setTabs({tr("All"), tr("Classes"), tr("Files"), tr("Symbols"), tr("Actions"), tr("Agents")});
     connect(dialog, &QuickOpenDialog::tabChanged, this, [this, dialog] { fillSearchEverywhere(dialog); });
     if (FileIndex* index = hooks_.fileIndex()) {
         connect(index, &FileIndex::ready, dialog, [this, dialog] { fillSearchEverywhere(dialog); });
         connect(index, &FileIndex::rebuilding, dialog, &QDialog::reject);
     }
     connect(symbols_, &SymbolIndex::ready, dialog, [this, dialog] { fillSearchEverywhere(dialog); });
+    if (hooks_.findPlaces) {
+        hooks_.findPlaces(dialog, [this, dialog] { fillSearchEverywhere(dialog); });
+    }
     const auto choose = [this, dialog](const QVariant& value, bool split) {
         const QVariantList data = value.toList();
         const int kind = data.value(0).toInt();
@@ -269,6 +275,10 @@ void NavigationActions::searchEverywhere() {
             if (auto* action = data.value(1).value<QPointer<QAction>>().data()) {
                 QTimer::singleShot(0, action, &QAction::trigger);
             }
+            return;
+        }
+        if (kind == kKindPlace) {
+            QTimer::singleShot(0, window_, data.value(1).value<std::function<void()>>());
             return;
         }
         const QString path = data.value(1).toString();
@@ -298,12 +308,17 @@ void NavigationActions::fillSearchEverywhere(QuickOpenDialog* dialog) {
         symbols = symbols_->symbols();
     }
     QList<QuickItem> actions;
-    if (all || tab == 4) {
+    if (all || tab == kActionsTab) {
         for (QAction* action : hooks_.menuActions()) {
             const QString shortcut = action->shortcut().toString(QKeySequence::NativeText);
             actions.append({action->text().section(u'\t', 0, 0).remove(u'&'), shortcut,
                             QVariantList{kKindAction, QVariant::fromValue(QPointer<QAction>(action))}, false, IconId::ChevronRight});
         }
+    }
+    const QList<QuickItem> places = (all || tab == kPlacesTab) && hooks_.places ? hooks_.places() : QList<QuickItem>();
+    for (QuickItem place : places) {
+        place.data = QVariantList{kKindPlace, place.data};
+        actions.append(place);
     }
     // 不複製整份索引，也不在背景存取 QAction。只為可見的檔案組出絕對路徑。
     // Share snapshots of both indexes. Workers only see action labels. Resolve paths for visible hits.

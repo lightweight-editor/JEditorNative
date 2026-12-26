@@ -1,5 +1,6 @@
 #include "core/BreakpointStore.h"
 #include "core/GitParse.h"
+#include "core/SpaceChanges.h"
 #include "ui/GitIntegration.h"
 
 #include <QtTest>
@@ -30,7 +31,7 @@ private slots:
     void sideBySideRowsLineUp() {
         const QStringList base = {"a", "b", "c"};
         const QStringList current = {"a", "B", "B2", "c", "d"};
-        const QList<je::SideBySideRow> rows = je::alignSideBySide(base, current, je::diffHunks(base, current, 100));
+        const QList<je::SideBySideRow> rows = je::alignTexts({base, current, je::diffHunks(base, current, 100)}, std::nullopt).rows;
         QCOMPARE(rows.size(), 5);
         QCOMPARE(rows[1].kind, je::SideBySideRow::Kind::Changed);
         QCOMPARE(rows[2].kind, je::SideBySideRow::Kind::Added);

@@ -67,6 +67,10 @@ void MainWindow::openWebBrowser() {
             statusBar()->showMessage(tr("The built-in browser could not start, so your system's browser opens the page."), kStatusMs);
             QDesktopServices::openUrl(url.isEmpty() ? QUrl(QString::fromLatin1(kBrowserHomePage)) : url);
         });
+        connect(browser_, &BrowserClient::elementPicked, this, [this](const PageElement& element) {
+            bringToFront();
+            sendToAgent(pageElementText(element));
+        });
     }
     if (browser_->open()) {
         return;

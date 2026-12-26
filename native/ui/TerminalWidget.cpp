@@ -3,12 +3,14 @@
 #include "core/AgentSessions.h"
 #include "core/PtyProcess.h"
 #include "core/TerminalKeys.h"
+#include "ui/DroppedFiles.h"
 #include "ui/Theme.h"
 
 #include <QApplication>
 #include <QClipboard>
 #include <QContextMenuEvent>
 #include <QDir>
+#include <QDropEvent>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QInputMethodEvent>
@@ -82,6 +84,7 @@ TerminalWidget::TerminalWidget(QWidget* parent)
     // 每次都畫滿整個區域，不必先清背景 / Every paint covers its whole area, so no background erase first.
     viewport()->setAttribute(Qt::WA_OpaquePaintEvent);
     viewport()->setCursor(Qt::IBeamCursor);
+    viewport()->setAcceptDrops(true);
     applyFont();
     applyPalette();
     connect(&ThemeManager::instance(), &ThemeManager::editorFontChanged, this, &TerminalWidget::applyFont);
@@ -102,7 +105,15 @@ void TerminalWidget::start(const std::optional<QStringList>& command, const QStr
     }
     pending_ = PendingLaunch{command, environment, {}};
     pending_->environment.insert(QLatin1StringView(kAgentTerminalVariable), name_);
+#ifdef Q_OS_WIN
+    // 在這個終端機裡進入 WSL 時也帶過去，裡面的代理才認得出是哪個終端機的 / Goes along into WSL as well, so that an agent in there is known to belong to
+    // this terminal.
+    const QString shared = QLatin1StringView(kAgentTerminalVariable) + QStringLiteral("/u");
+    const QString others = pending_->environment.value(QStringLiteral("WSLENV"));
+    pending_->environment.insert(QStringLiteral("WSLENV"), others.isEmpty() ? shared : others + u':' + shared);
+#endif
     workingDirectory_ = workingDirectory;
+    program_ = command ? command->value(0) : QString();
     fallbackTitle_ = command ? QFileInfo(command->value(0)).completeBaseName() : tr("Local");
     QTimer::singleShot(0, this, &TerminalWidget::startPending);
 }
@@ -326,7 +337,7 @@ bool TerminalWidget::keepsIdeShortcut(const QKeyEvent* event) const {
         QKeyCombination(Qt::CTRL | Qt::SHIFT, Qt::Key_T), QKeyCombination(Qt::SHIFT, Qt::Key_F10),
         QKeyCombination(Qt::CTRL | Qt::SHIFT, Qt::Key_F10),
         QKeyCombination(Qt::CTRL, Qt::Key_F2),           QKeyCombination(Qt::SHIFT, Qt::Key_F9),
-        QKeyCombination(Qt::CTRL | Qt::SHIFT, Qt::Key_F12),
+        QKeyCombination(Qt::CTRL | Qt::SHIFT, Qt::Key_F12), QKeyCombination(Qt::CTRL | Qt::ALT | Qt::SHIFT, Qt::Key_A),
     };
     const Qt::KeyboardModifiers modifiers = event->modifiers() & ~Qt::KeypadModifier;
     const QKeyCombination combination(modifiers, static_cast<Qt::Key>(event->key()));
@@ -436,7 +447,58 @@ void TerminalWidget::copySelection() {
     QApplication::clipboard()->setText(screen_->text(fromLine, start.column, toLine, end.column));
 }
 
+bool TerminalWidget::offerFiles(const QStringList& paths) {
+    if (!isRunning()) {
+        return false;
+    }
+    bool offered = false;
+    for (const QString& path : paths) {
+        const QString text = droppedPathText(path, program_);
+        if (text.isEmpty() || text.size() > PtyProcess::kInputLimit) {
+            continue;
+        }
+        // 一個檔案貼一次：代理只有在貼上的整段就是路徑時，才會把圖片附上
+        // One paste for each file: agents attach a picture only when the whole paste is its path.
+        sendInput(terminalPasteBytes(text, screen_->bracketedPaste()) + ' ');
+        offered = true;
+    }
+    if (offered) {
+        scrollToBottom();
+    }
+    return offered;
+}
+
+void TerminalWidget::dragEnterEvent(QDragEnterEvent* event) {
+    dragMoveEvent(event);
+}
+
+void TerminalWidget::dragMoveEvent(QDragMoveEvent* event) {
+    if (!isRunning() || localFiles(event->mimeData()).isEmpty()) {
+        event->ignore();
+        return;
+    }
+    // 只取路徑，檔案留在原處 / Only the path is taken; the file stays where it is.
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+}
+
+void TerminalWidget::dropEvent(QDropEvent* event) {
+    if (!offerFiles(localFiles(event->mimeData()))) {
+        event->ignore();
+        return;
+    }
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    window()->activateWindow();
+    setFocus();
+}
+
 void TerminalWidget::paste() {
+    const QMimeData* clipboard = QApplication::clipboard()->mimeData();
+    // 從檔案總管複製的檔案沒有文字，Qt 會給 file:// 網址 / Files copied in Explorer carry no text, and Qt would give file:// addresses.
+    if (clipboard != nullptr && !clipboard->hasFormat(QStringLiteral("text/plain")) && offerFiles(localFiles(clipboard))) {
+        return;
+    }
     const QString text = QApplication::clipboard()->text();
     if (text.size() > PtyProcess::kInputLimit) {
         warnAboutInput();

@@ -1,26 +1,26 @@
 #include "ui/AgentPanel.h"
 
 #include "core/AgentLimitWatch.h"
-#include "core/WorkerPools.h"
+#include "ui/AgentConversationsView.h"
 #include "ui/AgentLimitsView.h"
 #include "ui/AgentMonitor.h"
 #include "ui/AgentUsageView.h"
+#include "ui/AgentWatch.h"
 #include "ui/IconButton.h"
 #include "ui/UiMetrics.h"
 
+#include <QAction>
+#include <QDateTime>
 #include <QDir>
 #include <QFileInfo>
-#include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QProcessEnvironment>
 #include <QSplitter>
-#include <QTimer>
+#include <QTabWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
-#include <QtConcurrentRun>
 
 #include <algorithm>
 #include <utility>
@@ -34,30 +34,39 @@ constexpr int kUsageShare = 1;
 constexpr int kAgentsHeight = 280;
 constexpr int kIdRole = Qt::UserRole;
 
-QThreadPool* scanPool() {
-    static QThreadPool* pool = createWorkerPool(1);
-    return pool;
-}
-
 bool isWorking(const ListedAgent& agent) {
     return agent.knowsPhase && agent.session.phase == AgentSession::Phase::Working;
 }
 
+/// 做完了，之後也接得回來 / It is done, and its conversation can go on later.
+bool mayRest(const ListedAgent& agent) {
+    return agent.knowsPhase && agent.session.phase == AgentSession::Phase::Done && !agent.conversation.isEmpty() && !resumeCommand(agent.session.agent, agent.conversation).isEmpty();
+}
+
+QString memoryText(qint64 bytes) {
+    constexpr qint64 kGibibyte = 1024LL * 1024 * 1024;
+    return QLocale().formattedDataSize(bytes, bytes < kGibibyte ? 0 : 1);
+}
+
 }  // namespace
 
-AgentPanel::AgentPanel(AgentMonitor* monitor, AgentLimitWatch* limits, Terminals terminals, const QString& configFolder, QWidget* parent)
-    : QWidget(parent), monitor_(monitor), limits_(limits), terminals_(std::move(terminals)),
-      scanner_(std::make_shared<AgentScanner>(UsageFolders::ofThisComputer())), timer_(new QTimer(this)),
+AgentPanel::AgentPanel(AgentWatch* watch, AgentLimitWatch* limits, const QString& configFolder, QWidget* parent)
+    : QWidget(parent), watch_(watch), limits_(limits), pages_(new QTabWidget(this)),
       total_(new QLabel(this)), list_(new QListWidget(this)),
       empty_(new QLabel(tr("No agent is running on this computer. Start one here, or run it in any terminal."), this)), message_(new QLineEdit(this)),
-      send_(new QToolButton(this)), usage_(new AgentUsageView(configFolder, this)) {
+      send_(new QToolButton(this)), usage_(new AgentUsageView(configFolder, this)),
+      conversations_(new AgentConversationsView(watch, usage_, this)) {
     auto* lower = new QWidget(this);
     auto* usage = new QVBoxLayout(lower);
     usage->setContentsMargins(toolBarMargins());
     usage->addWidget(usage_);
     auto* parts = new QSplitter(Qt::Vertical, this);
     parts->setChildrenCollapsible(false);
-    parts->addWidget(createAgents());
+    pages_->setObjectName(QStringLiteral("agentPages"));
+    pages_->setDocumentMode(true);
+    pages_->addTab(createAgents(), tr("Running"));
+    pages_->addTab(conversations_, tr("Conversations"));
+    parts->addWidget(pages_);
     parts->addWidget(lower);
     parts->setStretchFactor(0, kAgentsShare);
     parts->setStretchFactor(1, kUsageShare);
@@ -71,58 +80,40 @@ AgentPanel::AgentPanel(AgentMonitor* monitor, AgentLimitWatch* limits, Terminals
     connectAgents();
     connect(left, &AgentLimitsView::claudeLimitsRequested, this, &AgentPanel::claudeLimitsRequested);
     connect(usage_, &AgentUsageView::updated, this, &AgentPanel::showAgents);
-    connect(monitor_, &AgentMonitor::changed, this, &AgentPanel::scan);
-    timer_->setInterval(kScanMs);
-    connect(timer_, &QTimer::timeout, this, [this] {
-        if (!window()->isMinimized()) {
-            scan();
-        }
-    });
+    connect(watch_, &AgentWatch::scanned, this, &AgentPanel::take);
+    connect(watch_, &AgentWatch::restingChanged, this, &AgentPanel::take);
+    connect(conversations_, &AgentConversationsView::resumeRequested, this, &AgentPanel::resumeRequested);
+    connect(conversations_, &AgentConversationsView::showRequested, this, &AgentPanel::showRequested);
     showAgents();
 }
 
 void AgentPanel::showEvent(QShowEvent* event) {
     QWidget::showEvent(event);
-    timer_->start();
-    scan();
+    watch_->setWatched(true);
     limits_->refresh();
 }
 
 void AgentPanel::hideEvent(QHideEvent* event) {
     QWidget::hideEvent(event);
-    timer_->stop();
-    again_ = false;
+    watch_->setWatched(false);
 }
 
-void AgentPanel::scan() {
+void AgentPanel::take() {
     if (!isVisible()) {
         return;
     }
-    if (scanning_) {
-        again_ = true;
-        return;
-    }
-    scanning_ = true;
-    auto* watcher = new QFutureWatcher<QList<ListedAgent>>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
-        watcher->deleteLater();
-        scanning_ = false;
-        take(watcher->result());
-        if (std::exchange(again_, false)) {
-            scan();
-        }
+    const QList<ListedAgent> before = std::exchange(agents_, watch_->agents());
+    resting_ = watch_->resting();
+    // 剛結束的還沒掃描到時，不要同時列在兩邊 / One that just ended is not listed twice before a scan notices.
+    agents_.removeIf([this](const ListedAgent& agent) {
+        return std::any_of(resting_.cbegin(), resting_.cend(), [&agent](const PastConversation& each) { return each.agent == agent.session.agent && each.conversation == agent.conversation; });
     });
-    watcher->setFuture(QtConcurrent::run(scanPool(), [scanner = scanner_, known = monitor_->everywhere(), terminals = terminals_(), root = project_] {
-        return listAgents(known, scanner->scan(), terminals, root);
-    }));
-}
-
-void AgentPanel::take(const QList<ListedAgent>& agents) {
-    scanned_ = true;
-    const QList<ListedAgent> before = std::exchange(agents_, agents);
     QSet<QString> conversations;
+    for (const PastConversation& each : std::as_const(resting_)) {
+        conversations.insert(each.conversation);
+    }
     bool finished = false;
-    for (const ListedAgent& agent : agents) {
+    for (const ListedAgent& agent : std::as_const(agents_)) {
         if (!agent.conversation.isEmpty()) {
             conversations.insert(agent.conversation);
         }
@@ -143,17 +134,24 @@ QWidget* AgentPanel::createAgents() {
     auto* worktrees = addButton(tr("Worktrees…"), IconId::Branch, "agentWorktrees");
     show_ = addButton(tr("Go to Its Terminal"), IconId::Terminal, "agentShow");
     interrupt_ = addButton(tr("Interrupt"), IconId::Stop, "agentInterrupt");
+    rest_ = addButton(tr("Let It Rest"), IconId::Pause, "agentRest");
     review_ = addButton(tr("Review Changes"), IconId::Eye, "agentReview");
     auto* bar = new QHBoxLayout;
     bar->setContentsMargins(toolBarMargins());
     bar->setSpacing(toolBarSpacing());
-    for (QToolButton* button : {start, worktrees, show_, interrupt_, review_}) {
+    for (QToolButton* button : {start, worktrees, show_, interrupt_, rest_, review_}) {
         bar->addWidget(button);
     }
     bar->addStretch(1);
     list_->setObjectName(QStringLiteral("agentList"));
     list_->setTextElideMode(Qt::ElideRight);
     list_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    forget_ = new QAction(tr("Remove from This List"), list_);
+    forget_->setObjectName(QStringLiteral("agentForget"));
+    forget_->setShortcut(QKeySequence::Delete);
+    forget_->setShortcutContext(Qt::WidgetShortcut);
+    list_->addAction(forget_);
+    list_->setContextMenuPolicy(Qt::ActionsContextMenu);
     total_->setObjectName(QStringLiteral("agentTotal"));
     total_->setWordWrap(true);
     total_->setContentsMargins(toolBarMargins());
@@ -191,7 +189,17 @@ void AgentPanel::connectAgents() {
             }
         });
     };
-    act(show_, &AgentPanel::showRequested);
+    connect(show_, &QToolButton::clicked, this, &AgentPanel::go);
+    connect(rest_, &QToolButton::clicked, this, [this] {
+        if (const ListedAgent* agent = currentAgent()) {
+            emit restRequested(ListedAgent(*agent));
+        }
+    });
+    connect(forget_, &QAction::triggered, this, [this] {
+        if (const PastConversation* resting = currentResting()) {
+            watch_->removeResting(PastConversation(*resting));
+        }
+    });
     act(interrupt_, &AgentPanel::interruptRequested);
     act(review_, &AgentPanel::reviewRequested);
     connect(list_, &QListWidget::itemActivated, show_, &QToolButton::click);
@@ -209,36 +217,59 @@ QToolButton* AgentPanel::addButton(const QString& text, IconId icon, const char*
 }
 
 void AgentPanel::setProject(const QString& root) {
-    project_ = root;
     usage_->setProject(root);
-    scan();
+    conversations_->setProject(root);
+}
+
+void AgentPanel::go() {
+    if (const PastConversation* resting = currentResting()) {
+        emit resumeRequested(PastConversation(*resting));
+    } else if (const AgentSession* agent = current()) {
+        emit showRequested(AgentSession(*agent));
+    }
+}
+
+const ListedAgent* AgentPanel::currentAgent() const {
+    const int row = list_->currentRow();
+    return row >= 0 && row < agents_.size() ? &agents_.at(row) : nullptr;
 }
 
 const AgentSession* AgentPanel::current() const {
-    const int row = list_->currentRow();
-    return row >= 0 && row < agents_.size() ? &agents_.at(row).session : nullptr;
+    const ListedAgent* agent = currentAgent();
+    return agent != nullptr ? &agent->session : nullptr;
+}
+
+const PastConversation* AgentPanel::currentResting() const {
+    const qsizetype row = list_->currentRow() - agents_.size();
+    return row >= 0 && row < resting_.size() ? &resting_.at(row) : nullptr;
 }
 
 void AgentPanel::showAgents() {
     const QListWidgetItem* before = list_->currentItem();
     const QString selected = before != nullptr ? before->data(kIdRole).toString() : QString();
     const QSignalBlocker quiet(list_);
-    while (list_->count() > agents_.size()) {
+    const int count = static_cast<int>(agents_.size() + resting_.size());
+    while (list_->count() > count) {
         delete list_->takeItem(list_->count() - 1);
     }
     int current = 0;
-    for (int row = 0; row < agents_.size(); ++row) {
+    for (int row = 0; row < count; ++row) {
         if (row == list_->count()) {
             list_->addItem(new QListWidgetItem);
         }
-        showRow(row, agents_.at(row));
-        current = agents_.at(row).session.id == selected ? row : current;
+        if (row < agents_.size()) {
+            showRow(row, agents_.at(row));
+        } else {
+            showResting(row, resting_.at(row - agents_.size()));
+        }
+        // 去休息或接回之後，選的還是同一段對話 / The same conversation stays selected when it goes to rest or goes on.
+        current = list_->item(row)->data(kIdRole).toString() == selected ? row : current;
     }
-    list_->setCurrentRow(agents_.isEmpty() ? -1 : current);
-    list_->setVisible(!agents_.isEmpty());
+    list_->setCurrentRow(count == 0 ? -1 : current);
+    list_->setVisible(count > 0);
     // 還沒找過就不說沒有 / It does not say that there is none before it has looked.
-    empty_->setVisible(agents_.isEmpty());
-    empty_->setEnabled(scanned_);
+    empty_->setVisible(count == 0);
+    empty_->setEnabled(watch_->hasLooked());
     showTotal();
     updateButtons();
 }
@@ -249,30 +280,64 @@ void AgentPanel::showRow(int row, const ListedAgent& agent) {
     const QString folder = QFileInfo(session.folder).fileName();
     QStringList parts{tr("%1, %2").arg(folder.isEmpty() ? tr("unknown") : folder, timeAgo(session.since))};
     QStringList tip{QDir::toNativeSeparators(session.folder)};
+    if (!agent.distribution.isEmpty()) {
+        parts.append(tr("WSL: %1").arg(agent.distribution));
+        tip.append(tr("It runs in WSL, so its cost and memory are not shown."));
+    }
     if (!used.isEmpty()) {
         parts.append(costText(used));
     }
-    if (const QString about = session.message.isEmpty() ? agent.title : session.message; !about.isEmpty()) {
+    if (agent.memory > 0) {
+        parts.append(memoryText(agent.memory));
+        tip.append(tr("%1 of memory, with the programs it started").arg(memoryText(agent.memory)));
+    }
+    // 停下來之後，它說了什麼比標題有用 / Once it stopped, what it said is worth more than the title.
+    const QString about = !session.message.isEmpty() ? session.message : !agent.answer.isEmpty() ? agent.answer : agent.title;
+    if (!about.isEmpty()) {
         parts.append(about);
-        tip.append(about);
+    }
+    for (const QString& line : {agent.title, session.message, agent.answer}) {
+        if (!line.isEmpty()) {
+            tip.append(line);
+        }
     }
     if (!used.isEmpty()) {
         tip.append(tr("This conversation so far: %1 tokens, about %2").arg(shortCount(used.tokens()), costText(used)));
         tip.append(usageDetails(used));
-    } else if (!recordsItsUse(session.agent)) {
+    } else if (agent.distribution.isEmpty() && !recordsItsUse(session.agent)) {
         tip.append(tr("%1 keeps no record on this computer of what it uses.").arg(session.agent));
     }
     QListWidgetItem* item = list_->item(row);
-    item->setIcon(agent.knowsPhase ? agentIcon(session.phase) : icon(IconId::Agent, IconTone::Accent));
+    // 看過的不再像新的那樣顯眼 / One that was looked at no longer stands out like a new one.
+    item->setIcon(!agent.knowsPhase ? icon(IconId::Agent, IconTone::Accent) : watch_->isSeen(session) ? icon(IconId::Success, IconTone::Muted) : agentIcon(session.phase));
     item->setText((agent.knowsPhase ? agentText(session) : tr("%1 is running").arg(session.agent)) + u'\n' + parts.join(QStringLiteral(" · ")));
     item->setData(kIdRole, session.id);
     item->setToolTip(Qt::convertFromPlainText(tip.join(u'\n')));
 }
 
+void AgentPanel::showResting(int row, const PastConversation& conversation) {
+    const UsageTotal used = usage_->conversation(conversation.conversation);
+    const QString folder = QFileInfo(conversation.folder).fileName();
+    QStringList parts{tr("%1, %2").arg(folder.isEmpty() ? tr("unknown") : folder, timeAgo(QDateTime::fromMSecsSinceEpoch(conversation.modified)))};
+    if (!used.isEmpty()) {
+        parts.append(costText(used));
+    }
+    if (!conversation.title.isEmpty()) {
+        parts.append(conversation.title);
+    }
+    QListWidgetItem* item = list_->item(row);
+    item->setIcon(icon(IconId::Pause, IconTone::Muted));
+    item->setText(tr("%1 is resting").arg(conversation.agent) + u'\n' + parts.join(QStringLiteral(" · ")));
+    item->setData(kIdRole, conversation.conversation);
+    item->setToolTip(Qt::convertFromPlainText(QDir::toNativeSeparators(conversation.folder) + u'\n' + tr("It uses no memory. Press Enter to continue its conversation.")));
+}
+
 void AgentPanel::showTotal() {
     UsageTotal all;
+    qint64 memory = 0;
     QSet<QString> counted;
     for (const ListedAgent& agent : std::as_const(agents_)) {
+        memory += agent.memory;
         // 同一段對話可能開了兩次 / The same conversation may be open twice.
         if (!agent.conversation.isEmpty() && !counted.contains(agent.conversation)) {
             counted.insert(agent.conversation);
@@ -280,24 +345,41 @@ void AgentPanel::showTotal() {
         }
     }
     total_->setVisible(!agents_.isEmpty());
-    total_->setText(all.isEmpty() ? tr("Agents: %1").arg(agents_.size())
-                                      : tr("Agents: %1, together %2 tokens, about %3").arg(agents_.size()).arg(shortCount(all.tokens()), costText(all)));
+    const QString text = all.isEmpty() ? tr("Agents: %1").arg(agents_.size())
+                                       : tr("Agents: %1, together %2 tokens, about %3").arg(agents_.size()).arg(shortCount(all.tokens()), costText(all));
+    total_->setText(memory > 0 ? tr("%1, %2 of memory").arg(text, memoryText(memory)) : text);
     total_->setToolTip(all.isEmpty() ? QString() : tr("Their whole conversations, also from earlier days.") + u'\n' + usageDetails(all));
+}
+
+void AgentPanel::showRest(const ListedAgent* agent, bool here) {
+    rest_->setEnabled(here && agent != nullptr && mayRest(*agent));
+    QString why = tr("Ends an agent that is done, to free its memory. It stays in this list, and its conversation can go on later.");
+    if (agent != nullptr && here && !rest_->isEnabled()) {
+        why = agent->knowsPhase && agent->session.phase != AgentSession::Phase::Done ? tr("It is not done yet.") : tr("Its conversation could not be continued later.");
+    }
+    rest_->setToolTip(rest_->text() + u'\n' + why);
 }
 
 void AgentPanel::updateButtons() {
     using Phase = AgentSession::Phase;
     const AgentSession* agent = current();
-    const QList<QString> terminals = terminals_().values();
-    const bool here = agent != nullptr && terminals.contains(agent->terminal);
+    const bool here = agent != nullptr && watch_->isHere(*agent);
     // 正在等核准時，送出的文字會被當成回答 / While it waits for approval, whatever is sent would be taken for the answer.
     const bool asking = here && agent->phase == Phase::Waiting && agent->reportsItself();
-    show_->setEnabled(here);
+    const PastConversation* resting = currentResting();
+    show_->setEnabled(here || resting != nullptr);
+    show_->setIcon(icon(resting != nullptr ? IconId::Resume : IconId::Terminal));
+    show_->setText(resting != nullptr ? tr("Continue Here") : tr("Go to Its Terminal"));
+    show_->setAccessibleName(show_->text());
+    show_->setToolTip(show_->text());
+    forget_->setEnabled(resting != nullptr);
+    showRest(currentAgent(), here);
     interrupt_->setEnabled(here && agent->phase != Phase::Done);
     review_->setEnabled(agent != nullptr);
     message_->setEnabled(here && !asking);
     send_->setEnabled(message_->isEnabled() && !message_->text().trimmed().isEmpty());
-    message_->setPlaceholderText(agent == nullptr ? QString()
+    message_->setPlaceholderText(resting != nullptr ? tr("Continue its conversation first")
+                                 : agent == nullptr ? QString()
                                  : !here          ? tr("It runs outside this window's terminals")
                                  : asking         ? tr("Answer it in its terminal first")
                                                   : tr("Tell %1 what to do").arg(agent->agent));

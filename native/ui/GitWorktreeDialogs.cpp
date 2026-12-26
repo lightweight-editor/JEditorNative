@@ -3,13 +3,17 @@
 #include "core/GitRepository.h"
 #include "core/GitWorker.h"
 #include "core/LspTypes.h"
+#include "core/BackgroundTasks.h"
 #include "core/PullRequests.h"
+#include "core/Settings.h"
 #include "core/WorkerPools.h"
+#include "core/WorktreeFiles.h"
 #include "ui/AgentLaunchForm.h"
 #include "ui/AgentMonitor.h"
 #include "ui/ItemViewKeys.h"
 #include "ui/Theme.h"
 #include "ui/UiMetrics.h"
+#include "ui/WorktreeCleanupDialog.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -24,8 +28,11 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
+#include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSettings>
 #include <QThreadPool>
 #include <QTimer>
 #include <QTreeWidget>
@@ -47,14 +54,27 @@ constexpr int kWindowHeight = 320;
 constexpr int kAskWidth = 520;
 constexpr int kShortCommit = 8;
 constexpr int kPathRole = Qt::UserRole;
-enum WorktreeColumn { FolderColumn, BranchColumn, AgentColumn, ProgressColumn, ReviewColumn, ChangedColumn, TestsColumn, StatusColumn };
+constexpr int kShownFiles = 200;
+constexpr int kFileRows = 4;
+enum WorktreeColumn { FolderColumn, BranchColumn, AgentColumn, ProgressColumn, ReviewColumn, ChangedColumn, TestsColumn, RequestColumn, StatusColumn };
 // 看著清單時也不能一直佔用 CPU：至少隔十秒，而且讀取的時間不超過二十分之一
 // Watching the list must not keep the CPU busy: at least ten seconds apart, and reading takes no more than a twentieth of the time.
 constexpr qint64 kMinimumGapMs = 10000;
 constexpr qint64 kCostShare = 20;
+constexpr qint64 kRequestsGapMs = 120000;
 
 QThreadPool* overviewPool() {
     static QThreadPool* pool = createWorkerPool(1, QThread::LowPriority);
+    return pool;
+}
+
+QThreadPool* requestsPool() {
+    static QThreadPool* pool = createWorkerPool(1);
+    return pool;
+}
+
+QThreadPool* filesPool() {
+    static QThreadPool* pool = createWorkerPool(1);
     return pool;
 }
 
@@ -124,13 +144,90 @@ QString stateText(const GitSubmodule& submodule) {
     return submodule.changed ? GitSubmodulesDialog::tr("%1, with uncommitted changes").arg(text) : text;
 }
 
+/// .worktreeinclude 指名、新工作樹也要有的檔案；建立之前就列出來 / The files that .worktreeinclude names for the new worktree, listed before it is made.
+class WorktreeFilesBox final : public QWidget {
+public:
+    WorktreeFilesBox(const QString& mainPath, QWidget* parent)
+        : QWidget(parent), copy_(new QCheckBox(GitWorktreesDialog::tr("Reading %1…").arg(QLatin1StringView(kWorktreeIncludeFile)), this)), list_(new QListWidget(this)),
+          cancelled_(std::make_shared<std::atomic_bool>(false)) {
+        copy_->setObjectName(QStringLiteral("copyWorktreeFiles"));
+        list_->setObjectName(QStringLiteral("worktreeFiles"));
+        list_->setSelectionMode(QAbstractItemView::NoSelection);
+        list_->hide();
+        copy_->setChecked(true);
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(0, 0, 0, 0);
+        layout->addWidget(copy_);
+        layout->addWidget(list_);
+        if (!QFileInfo::exists(QDir(mainPath).filePath(QLatin1StringView(kWorktreeIncludeFile)))) {
+            hide();
+            return;
+        }
+        auto* watcher = new QFutureWatcher<WorktreeFiles>(this);
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] { show(watcher->result()); });
+        GitContext git = checkpointContext(mainPath);
+        git.cancelled = cancelled_;
+        watcher->setFuture(QtConcurrent::run(filesPool(), &filesForNewWorktree, git));
+    }
+    ~WorktreeFilesBox() override { cancelled_->store(true); }
+
+    /// 還沒讀完時回傳空的，因為使用者還沒看過會複製什麼 / Nothing until they are read, since the user has not seen what would be copied.
+    QStringList files() const { return copy_->isChecked() ? files_ : QStringList(); }
+
+private:
+    using QWidget::show;
+    void show(const WorktreeFiles& files) {
+        files_ = files.paths;
+        const int count = static_cast<int>(files_.size());
+        copy_->setText(!files.error.isEmpty() ? GitWorktreesDialog::tr("Could not read the ignored files: %1").arg(files.error.section(u'\n', 0, 0))
+                       : count == 0 ? GitWorktreesDialog::tr("%1 matches no ignored file").arg(QLatin1StringView(kWorktreeIncludeFile))
+                                    : GitWorktreesDialog::tr("Also copy %n ignored file(s), %1", nullptr, count).arg(QLocale().formattedDataSize(files.bytes)));
+        copy_->setToolTip(GitWorktreesDialog::tr("Named by %1 in the main worktree").arg(QLatin1StringView(kWorktreeIncludeFile)));
+        copy_->setEnabled(count > 0);
+        for (const QString& path : files_.first(std::min<qsizetype>(count, kShownFiles))) {
+            list_->addItem(QDir::toNativeSeparators(path));
+        }
+        if (count > kShownFiles) {
+            list_->addItem(GitWorktreesDialog::tr("… and %1 more").arg(count - kShownFiles));
+        }
+        list_->setFixedHeight(std::clamp(list_->count(), 1, kFileRows) * list_->sizeHintForRow(0) + 2 * list_->frameWidth());
+        list_->setVisible(count > 0);
+    }
+
+    QCheckBox* copy_;
+    QListWidget* list_;
+    QStringList files_;
+    std::shared_ptr<std::atomic_bool> cancelled_;
+};
+
+/// 在背景複製，完成後才繼續，代理一開始就有這些檔案 / Copies in the background and goes on afterwards, so the agent has the files from the start.
+void copyIntoWorktree(GitRepository* repository, const QString& from, const QString& to, const QStringList& files, const std::function<void()>& then) {
+    if (files.isEmpty()) {
+        then();
+        return;
+    }
+    auto* watcher = new QFutureWatcher<CopiedFiles>(repository);
+    const auto cancelled = std::make_shared<std::atomic_bool>(false);
+    const QString title = GitWorktreesDialog::tr("Copy Ignored Files");
+    QObject::connect(watcher, &QFutureWatcherBase::finished, repository, [watcher, repository, title, then] {
+        const QStringList failed = watcher->result().failed;
+        watcher->deleteLater();
+        if (!failed.isEmpty()) {
+            emit repository->commandFinished(false, title, GitWorktreesDialog::tr("These files were not copied:\n%1").arg(failed.first(std::min<qsizetype>(failed.size(), kShownFiles)).join(u'\n')));
+        }
+        then();
+    });
+    BackgroundTasks::instance().watch(watcher, title, [cancelled] { cancelled->store(true); });
+    watcher->setFuture(QtConcurrent::run(filesPool(), [from, to, files, cancelled] { return copyWorktreeFiles(from, to, files, *cancelled); }));
+}
+
 /// 新工作樹的輸入欄 / The fields for a new worktree.
 class NewWorktreeDialog final : public QDialog {
 public:
     NewWorktreeDialog(QWidget* parent, QString mainPath, QStringList branches, const QStringList& starts, const QString& current)
         : QDialog(parent), mainPath_(std::move(mainPath)), branches_(std::move(branches)), branch_(new QComboBox(this)),
           start_(new QComboBox(this)), path_(new QLineEdit(this)), open_(new QCheckBox(GitWorktreesDialog::tr("Open it when it is ready"), this)),
-          agent_(new AgentLaunchForm(AgentLaunchForm::Purpose::NewWorktree, mainPath_, this)),
+          files_(new WorktreeFilesBox(mainPath_, this)), agent_(new AgentLaunchForm(AgentLaunchForm::Purpose::NewWorktree, mainPath_, this)),
           buttons_(new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this)) {
         setObjectName(QStringLiteral("newWorktreeDialog"));
         setWindowTitle(GitWorktreesDialog::tr("New Worktree"));
@@ -155,6 +252,7 @@ public:
         form->addRow(GitWorktreesDialog::tr("Branch:"), branch_);
         form->addRow(GitWorktreesDialog::tr("Create it from:"), start_);
         form->addRow(GitWorktreesDialog::tr("Folder:"), folder);
+        form->addRow(files_);
         form->addRow(open_);
         form->addRow(agent_);
         form->addRow(buttons_);
@@ -182,8 +280,13 @@ public:
         const QString branch = branch_->currentText().trimmed();
         return {QDir::fromNativeSeparators(path_->text().trimmed()), branch, branches_.contains(branch) ? QString() : start_->currentText()};
     }
+    QStringList files() const { return files_->files(); }
     bool openAfterwards() const { return open_->isChecked(); }
     AgentRequest agent() const { return agent_->value(); }
+    void fillIn(const WorktreeStart& start) {
+        branch_->setCurrentText(start.branch);
+        agent_->setPrompt(start.prompt);
+    }
 
 private:
     void browse() {
@@ -210,6 +313,7 @@ private:
     QComboBox* start_;
     QLineEdit* path_;
     QCheckBox* open_;
+    WorktreeFilesBox* files_;
     AgentLaunchForm* agent_;
     QDialogButtonBox* buttons_;
     bool edited_ = false;
@@ -219,13 +323,15 @@ private:
 
 GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repository, Hooks hooks)
     : QDialog(parent), repository_(repository), hooks_(std::move(hooks)), cancelled_(std::make_shared<std::atomic_bool>(false)), timer_(new QTimer(this)),
-      list_(createList(this, {tr("Folder"), tr("Branch"), tr("Agent"), tr("Progress"), tr("Unseen changes"), tr("Last change"), tr("Tests"), tr("Status")})),
-      review_(new QPushButton(tr("Review"), this)), start_(new QPushButton(tr("Start Agent…"), this)), add_(new QPushButton(tr("New Worktree…"), this)), openButton_(new QPushButton(tr("Open"), this)),
-      remove_(new QPushButton(tr("Remove…"), this)) {
+      list_(createList(this, {tr("Folder"), tr("Branch"), tr("Agent"), tr("Progress"), tr("Unseen changes"), tr("Last change"), tr("Tests"), tr("Pull request"), tr("Status")})),
+      review_(new QPushButton(tr("Review"), this)), start_(new QPushButton(tr("Start Agent…"), this)), add_(new QPushButton(tr("New Worktree…"), this)), fromIssue_(new QPushButton(tr("From Issue…"), this)), openButton_(new QPushButton(tr("Open"), this)),
+      remove_(new QPushButton(tr("Remove…"), this)), cleanUp_(new QPushButton(tr("Clean Up…"), this)) {
     setObjectName(QStringLiteral("worktreesDialog"));
     setWindowTitle(tr("Worktrees"));
-    layOut(this, list_, {review_, start_, openButton_, add_, remove_});
+    layOut(this, list_, {review_, start_, openButton_, add_, fromIssue_, remove_, cleanUp_});
     resize(scaled(kOverviewWidth), scaled(kWindowHeight));
+    // 看得出是哪一家、也裝了它的用戶端才有 / Only with a known service whose client is installed.
+    list_->hideColumn(RequestColumn);
     timer_->setSingleShot(true);
     connect(timer_, &QTimer::timeout, this, &GitWorktreesDialog::refresh);
     if (hooks_.agents != nullptr) {
@@ -234,11 +340,15 @@ GitWorktreesDialog::GitWorktreesDialog(QWidget* parent, GitRepository* repositor
         list_->hideColumn(AgentColumn);
     }
     connect(review_, &QPushButton::clicked, this, &GitWorktreesDialog::reviewCurrent);
-    connect(start_, &QPushButton::clicked, this, &GitWorktreesDialog::startAgent);
+    connect(start_, &QPushButton::clicked, this, [this] { startAgent(); });
     start_->setVisible(hooks_.launch != nullptr);
-    connect(add_, &QPushButton::clicked, this, &GitWorktreesDialog::addWorktree);
+    connect(add_, &QPushButton::clicked, this, [this] { addWorktree(); });
+    connect(fromIssue_, &QPushButton::clicked, this, [this] { hooks_.chooseIssue(); });
+    fromIssue_->setVisible(hooks_.chooseIssue != nullptr);
+    fromIssue_->setToolTip(tr("Create a worktree for an open issue and start an agent on it"));
     connect(openButton_, &QPushButton::clicked, this, &GitWorktreesDialog::openCurrent);
     connect(remove_, &QPushButton::clicked, this, &GitWorktreesDialog::removeCurrent);
+    connect(cleanUp_, &QPushButton::clicked, this, &GitWorktreesDialog::cleanUp);
     connect(list_, &QTreeWidget::itemActivated, this, &GitWorktreesDialog::reviewCurrent);
     connect(list_, &QTreeWidget::itemSelectionChanged, this, &GitWorktreesDialog::updateButtons);
     connect(repository_, &GitRepository::rootChanged, this, &QDialog::reject);
@@ -259,6 +369,10 @@ void GitWorktreesDialog::refresh() {
     repository_->run(worktreeListArguments(), GitRepository::Lane::Read, this, [this](bool ok, const QByteArray& output, const QString&) {
         fill(ok ? parseWorktrees(output) : QList<GitWorktree>());
         readStates();
+        readRequests();
+        if (waiting_ && !worktrees_.isEmpty()) {
+            newWorktree(*std::exchange(waiting_, {}));
+        }
     });
 }
 
@@ -295,7 +409,63 @@ void GitWorktreesDialog::readNext(QStringList waiting, qint64 startedAt) {
     });
     GitContext git = checkpointContext(path);
     git.cancelled = cancelled_;
-    watcher->setFuture(QtConcurrent::run(overviewPool(), &readWorktreeState, git, hooks_.checkpointsFolder));
+    watcher->setFuture(QtConcurrent::run(overviewPool(), &readWorktreeState, git, hooks_.checkpointsFolder, savedSeenRule()));
+}
+
+void GitWorktreesDialog::readRequests() {
+    if (readingRequests_ || worktrees_.isEmpty() || (requestsRead_.isValid() && !requestsRead_.hasExpired(kRequestsGapMs))) {
+        return;
+    }
+    struct Found {
+        std::optional<RequestClient> client;
+        QHash<QString, BranchRequest> requests;
+    };
+    readingRequests_ = true;
+    QStringList branches;
+    for (const GitWorktree& worktree : std::as_const(worktrees_)) {
+        if (!worktree.branch.isEmpty()) {
+            branches.append(worktree.branch);
+        }
+    }
+    auto* watcher = new QFutureWatcher<Found>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        const Found found = watcher->result();
+        readingRequests_ = false;
+        requestsRead_.start();
+        requests_ = found.requests;
+        forge_ = found.client ? found.client->forge : Forge::GitHub;
+        list_->setColumnHidden(RequestColumn, !found.client);
+        for (int row = 0; row < worktrees_.size(); ++row) {
+            showRequest(list_->topLevelItem(row), worktrees_.at(row));
+        }
+    });
+    GitContext git = checkpointContext(worktrees_.constFirst().path);
+    git.cancelled = cancelled_;
+    watcher->setFuture(QtConcurrent::run(requestsPool(), [git, branches, fixed = hooks_.client] {
+        Found found{fixed ? fixed : findRequestClient(git), {}};
+        for (const QString& branch : found.client ? branches : QStringList()) {
+            if (const std::optional<BranchRequest> request = git.cancelled->load() ? std::nullopt : readBranchRequest(*found.client, git, branch)) {
+                found.requests.insert(branch, *request);
+            }
+        }
+        return found;
+    }));
+}
+
+void GitWorktreesDialog::showRequest(QTreeWidgetItem* item, const GitWorktree& worktree) const {
+    const auto found = requests_.constFind(worktree.branch);
+    const bool some = !worktree.branch.isEmpty() && found != requests_.cend();
+    const Theme& theme = currentTheme();
+    item->setText(RequestColumn, some ? requestText(*found, forge_) : QString());
+    item->setToolTip(RequestColumn, some ? Qt::convertFromPlainText(found->url) : QString());
+    item->setForeground(RequestColumn, some && hasFailedChecks(*found) ? theme.error : some && found->state == u"OPEN" ? theme.foreground : theme.mutedForeground);
+}
+
+void GitWorktreesDialog::cleanUp() {
+    WorktreeCleanupDialog dialog(repository_, {worktrees_, hooks_.client}, this);
+    connect(&dialog, &WorktreeCleanupDialog::removed, this, &GitWorktreesDialog::refresh);
+    dialog.exec();
 }
 
 void GitWorktreesDialog::showAgents() {
@@ -372,6 +542,7 @@ void GitWorktreesDialog::fill(const QList<GitWorktree>& worktrees) {
         item->setToolTip(BranchColumn, worktree.head.left(kShortCommit));
         item->setText(StatusColumn, stateText(worktree));
         showState(item, worktree);
+        showRequest(item, worktree);
         if (pathKey(worktree.path) == selected) {
             list_->setCurrentItem(item);
         }
@@ -400,6 +571,8 @@ void GitWorktreesDialog::updateButtons() {
     const GitWorktree* worktree = current();
     const bool here = worktree && pathKey(worktree->path) == pathKey(repository_->root());
     add_->setEnabled(!worktrees_.isEmpty());
+    fromIssue_->setEnabled(!worktrees_.isEmpty());
+    cleanUp_->setEnabled(worktrees_.size() > 1);
     review_->setEnabled(worktree && !worktree->missing && !worktree->bare);
     start_->setEnabled(worktree && !worktree->missing && !worktree->bare);
     openButton_->setEnabled(worktree && !here && !worktree->missing && !worktree->bare);
@@ -421,20 +594,34 @@ void GitWorktreesDialog::openCurrent() {
     }
 }
 
-void GitWorktreesDialog::startAgent() {
+void GitWorktreesDialog::startAgent(const QString& prompt) {
     if (!start_->isEnabled()) {
         return;
     }
     const QString path = current()->path;
-    StartAgentDialog dialog(path, worktrees_.first().path, this);
+    StartAgentDialog dialog(path, worktrees_.first().path, prompt, this);
     if (dialog.exec() == QDialog::Accepted) {
         hooks_.launch(path, dialog.value());
     }
 }
 
-void GitWorktreesDialog::addWorktree() {
+void GitWorktreesDialog::newWorktree(const WorktreeStart& start) {
+    if (worktrees_.isEmpty()) {
+        waiting_ = start;
+        return;
+    }
+    const auto found = std::find_if(worktrees_.cbegin(), worktrees_.cend(), [&start](const GitWorktree& worktree) { return worktree.branch == start.branch; });
+    if (found == worktrees_.cend()) {
+        addWorktree(start);
+        return;
+    }
+    list_->setCurrentItem(list_->topLevelItem(static_cast<int>(found - worktrees_.cbegin())));
+    startAgent(start.prompt);
+}
+
+void GitWorktreesDialog::addWorktree(const WorktreeStart& start) {
     repository_->run({QStringLiteral("branch"), QStringLiteral("-a"), QStringLiteral("--format=%(HEAD)%00%(refname)%00%(upstream:short)")},
-                     GitRepository::Lane::Read, this, [this](bool ok, const QByteArray& output, const QString&) {
+                     GitRepository::Lane::Read, this, [this, start](bool ok, const QByteArray& output, const QString&) {
         QStringList used;
         for (const GitWorktree& worktree : std::as_const(worktrees_)) {
             used.append(worktree.branch);
@@ -447,30 +634,39 @@ void GitWorktreesDialog::addWorktree() {
                 available.append(branch.name);
             }
         }
-        askNewWorktree(available, starts);
+        askNewWorktree(available, starts, start);
     });
 }
 
-void GitWorktreesDialog::askNewWorktree(const QStringList& branches, const QStringList& starts) {
+void GitWorktreesDialog::askNewWorktree(const QStringList& branches, const QStringList& starts, const WorktreeStart& start) {
     if (worktrees_.isEmpty()) {
         return;
     }
     NewWorktreeDialog dialog(this, worktrees_.first().path, branches, starts, repository_->status().branch);
+    if (!start.branch.isEmpty()) {
+        dialog.fillIn(start);
+    }
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
     const NewWorktree worktree = dialog.value();
     repository_->runCommand(tr("New Worktree"), addWorktreeArguments(worktree), {},
-                            [guard = QPointer(this), path = worktree.path, open = dialog.openAfterwards(), request = dialog.agent()](bool ok) {
-        if (!guard) {
-            return;
+                            [guard = QPointer(this), repository = repository_, main = worktrees_.first().path, path = worktree.path, files = dialog.files(),
+                             open = dialog.openAfterwards(), request = dialog.agent()](bool ok) {
+        if (guard) {
+            guard->refresh();
         }
-        guard->refresh();
-        if (ok && open && !request.isEmpty() && guard->hooks_.launch) {
-            guard->hooks_.launch(path, request);
-        } else if (ok && open && guard->hooks_.open) {
-            guard->hooks_.open(path);
-        }
+        // 對話框關掉了也要複製完，工作樹已經在了 / The files are copied even when the dialog is closed, since the worktree is there.
+        copyIntoWorktree(repository, main, path, ok ? files : QStringList(), [guard, path, ok, open, request] {
+            if (!guard || !ok || !open) {
+                return;
+            }
+            if (!request.isEmpty() && guard->hooks_.launch) {
+                guard->hooks_.launch(path, request);
+            } else if (guard->hooks_.open) {
+                guard->hooks_.open(path);
+            }
+        });
     });
 }
 
@@ -497,7 +693,12 @@ void GitWorktreesDialog::confirmRemoval(const GitWorktree& worktree, bool change
     if (QMessageBox::question(this, tr("Remove Worktree"), question, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
         return;
     }
-    repository_->runCommand(tr("Remove Worktree"), removeWorktreeArguments(worktree, changed), {}, [guard = QPointer(this)](bool) {
+    auto error = std::make_shared<QString>();
+    repository_->runTask(GitRepository::Lane::Write, repository_, [worktree, changed, error](const GitContext& git) { *error = removeWorktree(git, worktree, changed); },
+                         [guard = QPointer(this), repository = repository_, folder, error] {
+        emit repository->log(error->isEmpty() ? tr("Removed the worktree %1").arg(folder) : *error);
+        emit repository->commandFinished(error->isEmpty(), tr("Remove Worktree"), *error);
+        repository->scheduleRefresh();
         if (guard) {
             guard->refresh();
         }

@@ -187,6 +187,7 @@ void MainWindow::createDocks() {
     projectDock_->setWidget(projectTree_->createPanel());
     addDockWidget(Qt::LeftDockWidgetArea, projectDock_);
     connect(projectTree_, &ProjectView::fileActivated, this, [this](const QString& path) { openFile(path); });
+    connect(projectTree_, &ProjectView::fileCreated, this, [this](const QString& path, const QByteArray& content) { recordOwnChanges(path, {SavedText{{}, content}}); });
     connect(projectTree_, &ProjectView::runRequested, this, &MainWindow::runFile);
     connect(projectTree_, &ProjectView::testsRequested, this, &MainWindow::runTests);
     connect(projectTree_, &ProjectView::copyPathRequested, this, &MainWindow::copyPathPopup);
@@ -214,6 +215,7 @@ void MainWindow::createDocks() {
     run_ = new RunPanel(this);
     devContainer_ = new DevContainerSession(run_, this);
     search_ = new SearchPanel(fileIndex_, this);
+    connect(search_, &SearchPanel::written, this, &MainWindow::recordOwnChanges);
     usages_ = new UsagePanel(fileIndex_, [this] { return editors(); }, this);
     connect(usages_, &UsagePanel::resultsReady, this, [this] { showBottomPanel(usages_); });
     connect(usages_, &UsagePanel::message, this, [this](const QString& text) {
@@ -252,8 +254,9 @@ void MainWindow::createDocks() {
                                [this](std::function<void()> resume) { return saveAll(std::move(resume)); },
                                [this](const QString& path) { requestOpenProject(path); },
                                [this](const QString& path) { reviewProject(path); }, [this] { return agents_; },
-                               [this](const QString& folder, const AgentRequest& request) { projectWindow(folder)->startAgent(request); }});
+                               [this](const QString& folder, const AgentRequest& request) { projectWindow(folder)->startAgent(request); }, [this] { startOnIssue(); }});
     connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
+    connect(git_, &GitIntegration::sendRequested, this, &MainWindow::sendToAgent);
     connect(git_, &GitIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
     connect(terminal_, &TerminalPanel::locationActivated, this, open);
     createCodeIntelligence();
@@ -720,10 +723,10 @@ void MainWindow::answer(const LaunchRequest& request) {
     if (request.background) {
         return;
     }
-    setWindowState(windowState() & ~Qt::WindowMinimized);
-    show();
-    raise();
-    activateWindow();
+    if (!request.terminal.isEmpty() && arriveAtAgent(request.terminal)) {
+        return;
+    }
+    bringToFront();
     showRequested(request);
 }
 
@@ -750,13 +753,16 @@ void MainWindow::openProject(const QString& root) {
     loadRunConfigs();
     restoreProjectSession();
     openAgentPanelAtStart();
+    offerInterruptedAgents();
     announceDevContainer();
 }
 
 void MainWindow::updateTerminalContext() {
-    terminal_->setContext(projectRoot_,
-                          activatedEnvironment(QProcessEnvironment::systemEnvironment(), projectRoot_,
-                                               [](const QString& path) { return QFileInfo(path).isFile(); }));
+    terminal_->setContext(projectRoot_, environmentFor(projectRoot_));
+}
+
+QProcessEnvironment MainWindow::environmentFor(const QString& folder) {
+    return activatedEnvironment(QProcessEnvironment::systemEnvironment(), folder, [](const QString& path) { return QFileInfo(path).isFile(); });
 }
 
 QList<CodeEditor*> MainWindow::editors() const {
@@ -903,6 +909,7 @@ bool MainWindow::openNonTextFile(const QFileInfo& info) {
 }
 
 void MainWindow::wireEditor(CodeEditor* editor) {
+    connect(editor, &CodeEditor::ownChangesSaved, this, &MainWindow::recordOwnChanges);
     connect(editor, &CodeEditor::fileLoaded, this, [this, editor] { updateTabTitle(editor); });
     connect(editor, &CodeEditor::fileError, this, [this](const QString& message) {
         statusBar()->showMessage(message, kStatusMessageMs);
@@ -1310,6 +1317,10 @@ void MainWindow::applyWorkspaceEdit(const WorkspaceEdits& edits) {
 }
 
 void MainWindow::applyServerWorkspaceEdit(const WorkspaceEdits& edits, WorkspaceEditReply reply) {
+    connect(startWorkspaceEdit(edits, std::move(reply)), &ReplaceJob::written, this, &MainWindow::recordOwnChanges);
+}
+
+ReplaceJob* MainWindow::startWorkspaceEdit(const WorkspaceEdits& edits, WorkspaceEditReply reply) {
     auto* job = new ReplaceJob(this);
     workspaceJobs_.insert(job);
     connect(fileIndex_, &FileIndex::projectChanged, job, &ReplaceJob::cancel);
@@ -1330,6 +1341,7 @@ void MainWindow::applyServerWorkspaceEdit(const WorkspaceEdits& edits, Workspace
         }
     });
     job->startWorkspace(edits, editors(), [this](const QString& path) { return editorForPath(path); });
+    return job;
 }
 
 void MainWindow::restoreLayout() {

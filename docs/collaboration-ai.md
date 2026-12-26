@@ -38,7 +38,7 @@ invitation can edit the file until you end the session, so send it only to peopl
 
 ## AI Assistant
 
-**Tools › AI Assistant** opens a chat about your code. Tick **Include the current file** to send that file with your question.
+**Tools › Agents and Assistant › AI Assistant** opens a chat about your code. Tick **Include the current file** to send that file with your question.
 `Ctrl+Enter` sends, **Stop** interrupts, and **New Chat** starts over.
 
 ### Choose who answers
@@ -175,8 +175,10 @@ and what it is waiting for, and never your prompts or the agent's answers.
 The **Agents** window on the right is open when you first open a project. The **robot icon** closes and opens it, and the editor remembers
 which you prefer. A dot on the icon says that an agent of this project needs you, is working or is done.
 
-The upper half lists every agent that runs on this computer, in the editor or in any other terminal, with this project's first. There is
-nothing to set up. Each line has the project, the state and what the conversation has cost so far, and the line above adds them up.
+**Running** lists every agent that runs on this computer, in the editor or in any other terminal, with this project's first. There is
+nothing to set up. Each line has the project, the state, what the conversation has cost so far and how much memory the agent uses, and the line
+above adds them up.
+Once an agent has stopped, its line also shows what it said last. Its tick turns grey when you have looked at it.
 
 | Agent | State | Cost |
 | --- | --- | --- |
@@ -188,7 +190,10 @@ What an agent shows depends on what it records on this computer. The last group 
 
 - **Waiting for you** is certain for Claude Code, Antigravity CLI and agents with [status hooks](#see-what-each-agent-is-doing). Others can show
   as working while they wait, unless they ring the bell or send a notification in one of the editor's terminals.
-- A new agent appears within 15 seconds. Agents in a container, in WSL or on another computer are not found.
+- A new agent appears within 15 seconds. Agents in a container or on another computer are not found.
+- Agents in **WSL** appear within a minute, marked with their distribution. The editor only asks distributions that are running already and never
+  wakes one. Of these agents, only Claude Code shows its state, up to 30 seconds late. None shows its cost or memory, and none can be let to rest or
+  continued from here. An agent that you start in WSL from one of this window's terminals can be controlled like any other.
 
 | To | Do this |
 | --- | --- |
@@ -198,6 +203,7 @@ What an agent shows depends on what it records on this computer. The last group 
 | Stop what it is doing | **Interrupt**, the same as `Esc` in its terminal |
 | Answer it, or read along | **Go to Its Terminal**, or double-click the agent |
 | Look at its changes | **Review Changes** |
+| Free the memory of one that is done | **Let It Rest** ([more](#let-a-finished-agent-rest)) |
 
 Only agents in this window's terminals can be controlled; the others can be watched and reviewed. While an agent waits for your approval, answer
 it in its terminal: text from here could pass for the answer.
@@ -212,6 +218,39 @@ computer, so they include what you did outside the editor. The first look at a l
 - **Crush** records a cost but no usable token count, so its tokens show as `–`.
 - **On Linux**, OpenCode, Kilo CLI, Antigravity CLI, Goose and Crush need the system's SQLite library (`libsqlite3.so.0`), which most
   distributions install already.
+
+#### Go to the next agent that needs you
+
+Press `Ctrl+Alt+Shift+A`, or choose **Tools › Agents and Assistant › Next Agent That Needs You**. It goes through the agents in the terminals of all editor windows: first
+those that wait for you, the longest waiting first, then those that are done and that you have not looked at. An agent that waits opens in its
+terminal, and one that is done in the [review](review.md) of its project. The shortcut works in the terminal too, so you can answer one agent and press
+it again for the next.
+
+To go to a certain agent, press `Shift` twice and choose the **Agents** tab. It lists all running agents and the other worktrees of the project.
+
+#### Go on with an earlier conversation
+
+Open the **Conversations** page of the **Agents** window. It lists earlier conversations with agents on this computer, the newest first, by the
+title that the agent gave them or the first thing you said. Search by title, folder or agent, or switch to **All projects**.
+
+Select one and press **Continue Here** or `Enter`. The agent starts in a terminal of this window, in the conversation's own folder, and nothing is
+sent until you type. If the conversation still runs in this window, the button goes to its terminal instead. If it runs in another terminal, end
+it there first.
+
+- **Works with** Claude Code, Codex, Gemini CLI, Antigravity CLI, Copilot CLI, OpenCode, Kilo CLI, Qwen Code, Kimi CLI, Pi, Droid, Goose and Crush.
+- **When you close a project while agents still run**, the editor offers to continue their conversations the next time you open it.
+- One-off runs such as `claude -p` or `codex exec`, and conversations of sub-agents, are left out.
+
+#### Let a finished agent rest
+
+An agent keeps hundreds of megabytes while it waits for its next task. When one is done, select it and press **Let It Rest**. The editor ends it,
+closes its terminal and keeps it in the list. To go on, press `Enter` on it: the agent starts again with the same conversation. Resting agents
+stay in the list when you close the project. `Delete` takes one off the list, and its conversation remains on the **Conversations** page.
+
+- **What you typed but did not send**, and the terminal's earlier output, are lost.
+- **An agent cannot rest while programs that it started still run**, such as a development server, or while something else runs in its terminal,
+  because they would end with it. The editor names them. Helpers that began together with the agent, such as MCP servers, do not count.
+- **Works with** agents in this window's terminals whose state is known and whose conversations can be continued.
 
 #### See what is left of your plans
 
@@ -240,6 +279,8 @@ press `Enter`. With several agents, you choose which one gets it.
 | **Problems** window | The problems shown, up to 100. Right-click to send one file or one problem |
 | **Debug** window, while the program is stopped | Why and where it stopped, the call stack and the variables |
 | [Review](review.md) (`T`) | Your open comments |
+| The notification of a refused commit | The commit message, the files in it and what Git or the hook printed |
+| The [list of conflicts](git.md#resolve-conflicts) | The files left to resolve, and which branch or commit each side is |
 
 The text is copied instead when no agent can take it, or when the agent is waiting for your approval, so that it never passes for the
 answer. Look through the variables before you press `Enter`: they may hold data that the agent's provider should not see.

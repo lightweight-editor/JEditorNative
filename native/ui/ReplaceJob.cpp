@@ -129,9 +129,12 @@ void ReplaceJob::apply(const PreparedReplacement& result) {
     // 寫檔期間若開啟同一路徑，提交前捨棄暫存檔 / If the file opens while writing, discard the staged save.
     opened_ = std::make_shared<std::atomic_bool>(false);
     auto* watcher = new QFutureWatcher<bool>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, count = result.count] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, count = result.count, path = target.path, save = SavedText{result.original, result.bytes}] {
         watcher->deleteLater();
         opened_.reset();
+        if (watcher->result()) {
+            emit written(path, {save});
+        }
         advance(watcher->result() ? count : 0);
     });
     watcher->setFuture(QtConcurrent::run([path = target.path, version = result.diskVersion,

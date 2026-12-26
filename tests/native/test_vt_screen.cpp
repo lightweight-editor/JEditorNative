@@ -252,6 +252,26 @@ private slots:
         QCOMPARE(je::terminalPasteBytes("\x1b[20\x1b[201~1~rm", true).count("\x1b[201~"), 1);
     }
 
+    /// 名稱裡的字元不能變成殼層的指令 / No character of a name may turn into a command of the shell.
+    void droppedFilesAreQuotedForTheShell() {
+        const auto text = [](const char* path, const char* shell) { return je::droppedPathText(QString::fromUtf8(path), QString::fromUtf8(shell)); };
+        QCOMPARE(text("C:/work/a_1.png", ""), QString("C:\\work\\a_1.png"));
+        QCOMPARE(text("C:/圖片/a.png", "pwsh.exe"), QString::fromUtf8("C:\\圖片\\a.png"));
+        QCOMPARE(text("C:/my work/it's.png", "C:\\Program Files\\PowerShell\\7\\pwsh.exe"), QString("\"C:\\my work\\it's.png\""));
+        QCOMPARE(text("C:/a/$(calc)'s.txt", "pwsh.exe"), QString("'C:\\a\\$(calc)''s.txt'"));
+        QCOMPARE(text("C:/a/\u201d;calc;\u2019.txt", "claude.cmd"), QString::fromUtf8("'C:\\a\\\u201d;calc;\u2019\u2019.txt'"));
+        QCOMPARE(text("C:/a&b/$x.txt", "C:/Windows/System32/cmd.exe"), QString("\"C:\\a&b\\$x.txt\""));
+        QCOMPARE(text("//server/share/a.txt", ""), QString("\\\\server\\share\\a.txt"));
+        QCOMPARE(text("C:/my work/it's.png", "C:\\Program Files\\Git\\bin\\bash.exe"), QString("'C:/my work/it'\\''s.png'"));
+        QCOMPARE(text("C:/my work/a.png", "C:\\Windows\\System32\\wsl.exe"), QString("'/mnt/c/my work/a.png'"));
+        QCOMPARE(text("//wsl.localhost/Ubuntu/home/me/a.png", "wsl.exe"), QString("/home/me/a.png"));
+        QCOMPARE(text("//wsl$/Ubuntu", "wsl"), QString("/"));
+        QCOMPARE(text("/home/me/a.png", ""), QString("/home/me/a.png"));
+        QCOMPARE(text("/home/me/$(id) `id`.png", "/bin/zsh"), QString("'/home/me/$(id) `id`.png'"));
+        QVERIFY(text("/home/me/a\nrm -rf x", "/bin/bash").isEmpty());
+        QVERIFY(text("", "").isEmpty());
+    }
+
     void commandLinesAreQuotedForWindows() {
         QCOMPARE(je::windowsCommandLine({"pwsh.exe", "-NoLogo"}), QString("pwsh.exe -NoLogo"));
         QCOMPARE(je::windowsCommandLine({"C:/Program Files/x.exe", ""}), QString("\"C:/Program Files/x.exe\" \"\""));

@@ -1,6 +1,7 @@
 #include "core/Checkpoints.h"
 
 #include "core/LspTypes.h"
+#include "core/OwnEdits.h"
 #include "core/Settings.h"
 #include "core/WorkerPools.h"
 
@@ -563,6 +564,7 @@ CheckpointQueue::CheckpointQueue(QString parentFolder, QObject* parent)
             run(nullptr, [](const CheckpointStore& store, const QString&) {
                 if (store.isValid()) {
                     pruneCheckpoints(store, kDefaultDays, kDefaultMaxBytes);
+                    pruneOwnEdits(store, QDateTime::currentDateTime());
                 }
             });
         }
@@ -608,8 +610,18 @@ void CheckpointQueue::run(QObject* context, Task task, std::function<void()> don
             done();
         }
     });
-    watcher->setFuture(QtConcurrent::run(checkpointPool(), [git = git_, parent = parentFolder_, store = store_, task = std::move(task)] {
-        if (git.cancelled->load()) {
+    watcher->setFuture(start(std::move(task), false));
+}
+
+void CheckpointQueue::keep(Task task) {
+    if (hasProject()) {
+        start(std::move(task), true);
+    }
+}
+
+QFuture<void> CheckpointQueue::start(Task task, bool always) {
+    return QtConcurrent::run(checkpointPool(), [git = git_, parent = parentFolder_, store = store_, task = std::move(task), always] {
+        if (!always && git.cancelled->load()) {
             return;
         }
         QString error;
@@ -617,7 +629,7 @@ void CheckpointQueue::run(QObject* context, Task task, std::function<void()> don
             *store = openCheckpointStore(git, parent, &error);
         }
         task(**store, error);
-    }));
+    });
 }
 
 void CheckpointQueue::take(Checkpoint::Kind kind, const QString& label, QObject* context,

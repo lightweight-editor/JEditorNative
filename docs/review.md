@@ -26,15 +26,51 @@ The changed files are on the left and the selected one is on the right, next to 
 | `U` | Undo the last revert |
 | `Enter` | Open the file in the editor at this line |
 | `H` | Go to the next hint |
-| `C` | Write a comment on this line |
+| `C` | Write a comment on this line, or on the selected ones |
 | `T` | Put the open comments in an agent's terminal |
 | `Shift+C` | Copy the open comments |
+| `W` | Count whitespace changes as seen, or stop doing so |
 | `G` | Refresh |
 | `Shift+F` | Mark everything as reviewed |
 
 - When the last change is seen, the review is complete, and the next one starts from there.
-- A change that you have seen counts as unseen again if somebody edits the same place later.
+- A change that you have seen counts as unseen again if somebody else edits the same place later.
+- [Your own changes](#your-own-changes) count as seen.
+- An image is shown before and after the change, side by side. Both sides zoom and scroll together.
 - The list follows changes on disk while you read. The file in front of you does not move: press `G` when the editor says it changed.
+
+## Your own changes
+
+What you type and save in the editor needs no review, so it counts as seen, and the text above the list says how many changes that
+covers. The same goes for:
+
+- replacing in files, renaming and other refactorings that you start,
+- a change that you had marked as seen and then edited yourself.
+
+A change needs a look again as soon as an agent or another program edits the same lines or the ones next to them. If you edit lines
+that an agent wrote before you marked them as seen, they stay on the list. Changes that an agent makes through the editor, with the
+[MCP server](collaboration-ai.md#mcp-server) or the assistant, are the agent's. Files that you rename or delete, and changes made by commands in
+a terminal, are listed as before.
+
+Turn off the eye button in the toolbar to go through your own changes as well.
+
+## Whitespace
+
+When an agent puts code into a new block, every line in it moves. Press `W`, or the button at the right end of the toolbar, to see what
+is really new:
+
+- Lines that only moved face their earlier version and are painted fainter. The new lines around them stand out.
+- A change that touches nothing but whitespace counts as seen. The text above the list says how many there are.
+
+What counts as whitespace depends on the file, and a change is listed when there is any doubt:
+
+- The indentation still needs a look in Python, in makefiles and in every kind of file that the editor does not know, because it can
+  change what the code does.
+- In Markdown, YAML and plain text nothing is passed over.
+- Inside a line, only the width of a gap is ignored, and only when the line has no quotes. `x=1` and `x = 1` are different.
+- In a string that spans several lines, for example in JavaScript, moved lines count as whitespace even though the text changes.
+
+The editor remembers the setting. It is off until you turn it on.
 
 ## Look at the hints
 
@@ -57,16 +93,20 @@ go from one to the next, or click a reason to go to its line.
 
 ## Hand your comments back
 
-Press `C` on a line, write what should be different and press `Ctrl+Enter`. The comments are listed below the changes, and nothing
+Press `C` on a line, write what should be different and press `Ctrl+Enter`. To comment on several lines, select them first with the mouse or
+`Shift+↑` and `Shift+↓`. The comments are listed below the changes, and nothing
 is written to your repository. Give them to the agent in one of these ways:
 
 - `T` puts them in the input of an [agent](collaboration-ai.md#hand-work-to-an-agent) in this window's terminals. You press `Enter` yourself.
+  When no agent is running there, the editor offers to start one with your comments as its task.
 - `Shift+C` copies them.
 - An agent connected through the [MCP server](collaboration-ai.md#mcp-server) can read them itself and report each one when it is
   done.
 
 A comment that an agent has dealt with is ticked and shows its note. Click it to see what changed since you wrote it, and choose
 **Not Done** to open it again. `Delete` removes a comment. Finishing the review removes the ones that were dealt with.
+
+Comments from a pull request can be shown here too: see [Git](git.md#github-pull-requests-and-gitlab-merge-requests).
 
 ## Choose what to compare with
 

@@ -101,6 +101,10 @@ AgentRequest AgentLaunchForm::value() const {
     return request;
 }
 
+void AgentLaunchForm::setPrompt(const QString& prompt) {
+    prompt_->setPlainText(prompt);
+}
+
 bool AgentLaunchForm::isValid() const {
     return !command_->isEnabled() || (!QProcess::splitCommand(command_->text()).isEmpty() && prompt_->toPlainText().size() <= kMaxAgentPrompt);
 }
@@ -117,11 +121,12 @@ void AgentLaunchForm::remember() const {
     }
 }
 
-StartAgentDialog::StartAgentDialog(const QString& folder, const QString& mainPath, QWidget* parent)
+StartAgentDialog::StartAgentDialog(const QString& folder, const QString& mainPath, const QString& prompt, QWidget* parent)
     : QDialog(parent), form_(new AgentLaunchForm(AgentLaunchForm::Purpose::ExistingWorktree, mainPath, this)) {
     setObjectName(QStringLiteral("startAgentDialog"));
     setWindowTitle(tr("Start Agent"));
     setMinimumWidth(scaled(kDialogWidth));
+    form_->setPrompt(prompt);
     auto* where = new QLabel(tr("The agent starts in a terminal in %1. It asks for permission as you have set it up.").arg(QDir::toNativeSeparators(folder)), this);
     where->setWordWrap(true);
     where->setTextFormat(Qt::PlainText);

@@ -63,6 +63,9 @@ When a merge, rebase, cherry-pick or unstash stops on conflicts, the **Commit** 
 3. **Apply** saves the result. When every file is done, choose **Continue** in the **Commit** window. **Abort** goes back
    to where you started.
 
+To let an agent resolve them, choose **Send to Agent**. The files and where both sides come from go into its input, and
+nothing is sent until you press `Enter`. When a hook refuses a commit, the notification has **Send to Agent** too.
+
 ## Put work aside
 
 | | Stash | Shelf |
@@ -92,9 +95,27 @@ The list is also the overview when several agents work side by side. While it is
 | Unseen changes | How many changes are left in its [review](review.md). Commits on the branch count too |
 | Last change | When a file was last changed or committed |
 | Tests | The result of the last test run in the editor, and whether something changed after it |
+| Pull request | The branch's pull or merge request, whether it is merged and how its checks went. It needs `gh` or `glab`, [signed in](#github-pull-requests-and-gitlab-merge-requests), and is asked for again every two minutes |
 
 **Review**, `Enter` or a double-click opens the review of that worktree, in its own window or in the one that has it open already.
 Tests that an agent runs in a terminal are not listed. Those it runs through the [MCP server](collaboration-ai.md#mcp-server) are.
+
+### Bring ignored files along
+
+A new worktree holds only what Git tracks, so files such as `.env` are missing. Name them in a `.worktreeinclude` file in the project
+root, in the same syntax as `.gitignore`. Claude Code reads the same file.
+
+```text
+.env
+.env.local
+config/secrets.json
+```
+
+- **New Worktree…** lists the files before it copies them. Clear the box to leave them out.
+- Only files that Git ignores are copied, from the main worktree. Files that the new worktree already has stay as they are.
+- To copy something out of a folder that Git ignores as a whole, name the folder in the pattern: `vendor/**/config.json` rather
+  than `config.json`.
+- Links are left out.
 
 ### Start an agent in a worktree
 
@@ -111,6 +132,31 @@ waits until you choose **Continue Anyway**. For a worktree that exists, select i
 
 The agent asks for permission as you have set it up; the editor adds nothing that skips its questions. Claude Code started this way
 [reports its state](collaboration-ai.md#see-what-each-agent-is-doing) without any setup.
+
+### Start from an issue
+
+**From Issue…** in the worktree list, or **Tools › Tasks & Contexts › Start Agent on Issue…**, lists the open issues of the repository. Choose
+one, and **New Worktree** opens with the branch, such as `12-fix-login`, and the agent's task filled in: the title, the link and the text of
+the issue. Read it and change what you like; nothing is sent before you press **OK**. When a worktree has that branch already, the agent
+starts there.
+
+Issues come from GitHub through `gh`, from GitLab through `glab`, or from the Jira or YouTrack server that you
+[set up](tools.md#tasks-and-contexts). For Jira and YouTrack these are the ones assigned to you. The list holds up to 100 issues. Hidden
+comments in the text, mostly parts of a template, are left out, and so is what goes beyond 8,000 characters.
+
+### Clean up finished worktrees
+
+**Clean Up…** in the worktree list finds the worktrees that are done, and removes the ticked ones at once. A worktree is done when
+
+- its pull request is merged, or its commits are in the main branch, and
+- it has no uncommitted changes, is not locked, and neither this window nor an agent uses it.
+
+The others are listed too, in grey, with the reason why they stay. Below a finished worktree you see the files that Git ignores and that
+exist nowhere else, such as a changed `.env` or a folder with notes. Such a worktree is not ticked, so look at the files first. Folders that
+are made again, such as `.venv`, `node_modules` and `build`, are not mentioned.
+
+The branches are deleted as well unless you clear **Also delete their branches**. The Git log in the editor notes the commit each one was
+at, so `git branch <name> <commit>` brings it back. Nothing is ever removed on its own.
 
 **Remove…** deletes the folder and keeps the branch. It asks again when the folder has changes that are not committed.
 
@@ -131,4 +177,11 @@ GitLab. For your own GitLab server, add `--hostname` and its address. The editor
 
 - **Git › GitHub and GitLab › View Pull Requests** lists them. Read the description, checks and comments, double-click a file to
   see its changes, and choose **Checkout** to try the branch.
+- **Checks** shows the log of a failed check when you select it. **Send to Agent** gives an [agent](collaboration-ai.md#hand-work-to-an-agent)
+  the part you selected, or the errors and the end of the log. For checks of other services, choose **Open in Browser**.
+- **Line Comments** lists what others wrote about lines of the code. Select the ones that matter. The box below shows exactly what an agent
+  would get, so read it first: other people wrote this text. Characters that cannot be seen are removed.
+  - **Send to Agent** puts it in the agent's input. You press `Enter` yourself.
+  - **Add to Review** shows the comments at their lines in the [review window](review.md#hand-your-comments-back), next to your own. Check
+    the branch out first.
 - **Git › GitHub and GitLab › Create Pull Request…** creates one from the current branch and pushes the branch first when needed.

@@ -164,6 +164,10 @@ to 64 lower-case hexadecimal characters, so an ID can never pass as an option. C
 Compose file on a worker and pass it to `docker compose -f` as an absolute path; up may run for 10
 minutes and its output replaces the log pane.
 
+**Issues.** `ui/IssueBrowser` lists and reads issues through `gh`, `glab` or, for Jira and YouTrack, `curl`; `core/IssueTasks` builds the
+arguments and parses the answers. Opening a task switches the context. Starting on an issue passes a `WorktreeStart` (branch, prompt) to
+`GitWorktreesDialog::newWorktree`, where the user sees the text before an agent gets it; it goes through `textFromOthers` first.
+
 **Contexts.** Tools › Tasks & Contexts stores up to 50 named contexts per project in its settings group
 (`core/WorkContexts`). Each holds up to 200 open files with caret, scroll and fold state and the current
 file. Loading or clearing a context closes only tabs outside it that have no unsaved changes, so a
@@ -274,8 +278,12 @@ commands one after another in its terminal and then the agent. The setup is kept
 read from the repository, so opening somebody else's project runs nothing. `core/AgentLaunch` finds the program outside the project and
 passes the prompt as one argument. Batch files are never run, because `cmd.exe` would interpret the prompt; for npm's, the JavaScript
 they name runs through node. The only thing added to the user's command is `--settings` with the status hooks for Claude Code.
+Before that, `core/WorktreeFiles` copies the ignored files that `.worktreeinclude` names from the main worktree. Git lists what it ignores
+without entering ignored folders, `IgnorePatterns` judges by the file, and every folder on the way is checked for links on both sides,
+because Qt does not resolve junctions.
 
-**Handing work to agents.** Tests, problems, the stopped debugger and review comments all end in `MainWindow::sendToAgent`. It pastes into the
+**Handing work to agents.** Tests, problems, the stopped debugger, review comments, refused commits and conflicts all end in
+`MainWindow::sendToAgent`; `core/AgentHandoff` writes the texts of the last two and of the problems. It pastes into the
 terminal of an agent of this window with bracketed paste and never presses Enter. Without such a terminal, or while the agent's own hooks
 say that it waits for approval, it copies instead, because pasted text could be taken for the answer. The only text that is submitted is the
 line the user types for that agent in `ui/AgentPanel` (`TerminalWidget::submitText`), under the same rule.
@@ -295,6 +303,18 @@ counts once. A cost that the agent recorded comes first; otherwise `core/ModelPr
 model gets no price instead of a guess. `JEDITOR_AGENT_HOME` replaces the home folder, so tests and measurements never read the user's records. The editor
 never reads an agent's login.
 
+**Past conversations.** `core/AgentConversations` lists them from the same logs that the usage comes from (`ConversationReader`, on a worker, with a
+cache by file) and knows each agent's command to go on with one (`resumeCommand`, which refuses an id that is not a plain word). Titles are shown
+but never stored. `ui/AgentWatch` owns the scan for running agents: every 5 s while the Agents window is visible, otherwise only when an agent in
+this window's terminals did something. `MainWindow::saveInterruptedAgents` therefore knows without scanning which conversations to offer again; it
+stores the agent and the id only.
+
+**Going to the next agent.** `MainWindow::goToNextAgent` (`ui/MainWindowAgentQueue.cpp`) takes the agents in the terminals of every editor window from the
+shared state files, waiting ones first (`agentsThatNeedYou`). `arriveAtAgent` finds the window in this process, and `ProjectInstance` hands
+`LaunchRequest::terminal` to another process. Turns that were seen are in `<config>/agents/seen`, shared by all windows, as `terminal@time` only.
+The same file supplies the agents and worktrees of Search Everywhere. `lastAnswer` reads what an agent said last from the end of its log, only
+after it has stopped, and it is never stored.
+
 **What is left of the plans.** `core/AgentLimits` reads the limits from files: the end of Codex's newest logs, the `cachedUsageUtilization` part of
 Claude Code's `.claude.json`, and what Claude Code's status line reported through `JEditorMcp --claude-limits` (`<config>/claude-limits.json`). For
 each agent, pool and window the newest report counts, until its reset. Antigravity keeps nothing, so `core/AgentLimitWatch` runs its own
@@ -303,7 +323,13 @@ the answer in `<config>/antigravity-limits.json` for the other windows. Each win
 files that did not change. `ui/AgentLimitsView` (Agents window) and `AgentLimitStrip` (status bar) only show it. To add an agent: a function that
 returns `AgentLimit`s, called in `AgentLimitReader::read`.
 
-**Finding running agents.** `core/RunningAgents` looks on a worker, every 5 s and only while the Agents window can be seen. Claude Code registers
+**Resting agents.** `core/AgentLoad` adds up the private memory of an agent and everything it started, at every scan. "Let It Rest"
+(`MainWindow::restAgent`) asks a worker first for the programs that would end with the terminal (`programsBesideAgent`: whatever began more than
+5 s after the agent, and everything else in that terminal) and for the conversation. It closes the terminal only when there are no such programs
+and the conversation can be continued. `AgentWatch` holds the resting ones; only the agent's name and the conversation's id are in the settings
+(`restingAgents`), and a resting conversation that runs again leaves the list by itself.
+
+**Finding running agents.** `core/RunningAgents` looks on a worker when `ui/AgentWatch` asks. Claude Code registers
 each session in `<CLAUDE_CONFIG_DIR>/sessions/<pid>.json` (state, folder, name); its helpers have the same program name, so the process list
 would not do. Others are recognized in the process list by program or, under node and Python, by script. Listing processes costs about 20 ms, so
 it happens every 15 s, and only known ones are checked in between. A process belongs to the conversation of its folder that was written last, and
@@ -311,7 +337,10 @@ not before the process started (`AgentScanner::matchLogsOf`); the end of that re
 working, so a terminal's sign that an agent waits is kept.
 `listAgents` joins the result with the reported states, one row for each agent: hooks win, then what was found, then what the terminal showed.
 An agent is in one of this window's terminals when that terminal's process is itself or one above it, so it can be controlled without any
-setup. `UsageRow::conversation` links a row to its cost; sub-agents count for the conversation that started them. The window opens with the first
+setup. Agents in WSL come from `core/WslAgents`: one `sh` script per distribution that runs already (`wsl.exe --list --running`), and no
+`wsl.exe` at all unless the process list shows that WSL runs. It is asked every 30 s while it holds agents and otherwise every 60 s, which lets
+an idle distribution go to rest. Their process numbers belong to Linux, so `ListedAgent::pid` stays 0; `WSLENV` carries the terminal's name in.
+`UsageRow::conversation` links a row to its cost; sub-agents count for the conversation that started them. The window opens with the first
 project unless `window/agentsOpen` says that it was closed.
 
 Every tool has a `McpAccess` level (read, run, change). The user chooses the level per project (`project-<hash>/mcpAccess`, read
@@ -373,6 +402,10 @@ resources and locales into `webview/`, and a `qt.conf` naming `../qt_plugins` in
 does not resolve inside the Linux package (`missing_elf_dependencies`, the counterpart of the DLL check on Windows) or
 when a helper does not start and exit cleanly.
 
+`HelperProcess` also reads JSON lines from a helper's stdout. The browser uses it for one thing: `ElementPicker` runs `webview/picker.js` in
+an isolated JavaScript world, takes a trusted click and sends `{"element": …}`. `core/PageElement` treats all but the comment as the page's
+text (limits, `textFromOthers`, a warning for the agent), and `sendToAgent` puts it into an agent's input without sending it.
+
 **Menu layout.** Feature areas add their own menu items; `MainWindow::organizeMenus()` then applies one table
 (`ui/MainWindowMenuLayout.cpp`, helper `ui/MenuLayout`) that gathers related items into PyCharm-style submenus
 (Go To, Usages, Debugging Actions, Tool Windows…), matching translated texts so every interface language works, and
@@ -395,7 +428,10 @@ reads with `ast.literal_eval` and assigns only to a top-level name or an item of
 asynchronously: `gh` (`core/PullRequests`) or, for GitLab, `glab` (`core/MergeRequests`, mostly `glab api` so the JSON is
 GitLab's documented REST format). `PullRequestsForge.cpp` picks one from the remotes' host names and falls back to the other
 when the host says nothing. The panel renders PR text as Markdown without HTML or remote resources, and rebuilds before/after
-text from diff hunks for the side-by-side view. The Data View asks the
+text from diff hunks for the side-by-side view. `core/PullRequestFeedback` reads the logs of failed checks and the comments on
+lines; `PullRequestFeedbackViews` shows them. Others wrote this text, so `textFromOthers` removes invisible characters, the user sees
+the very text that `sendToAgent` offers, and everything handed over says that it is not the user's (`ReviewComment::source`, MCP
+`written_by`). The Data View asks the
 console bridge for a versioned `data` window (rows and columns on demand, clipped and time-limited) or evaluates a
 self-contained expression in a paused debugpy frame. The editor context menu (`MainWindowContextMenu.cpp`) reuses the
 main menu's actions; Settings pages carry PyCharm categories and the search box also matches the texts inside pages.
@@ -417,8 +453,17 @@ first difference in CI.
 **Reviewing.** `core/Review` compares two trees, gives each change an id made from its path and content, and reverts one change by
 finding that id again in the file on disk, so a file that moved on is never written in the wrong place. The seen ids are in the
 checkpoint folder; finishing a review records the tree on screen, not the one on disk, as the next starting point.
+`core/OwnEdits` leaves out what the user did. The contents before and after each save, each mark as seen and each revert are kept per
+file in `own/` of the checkpoint folder. A review merges them into the version it compares with, and only what still differs needs a look.
+The editor reports a save (`CodeEditor::ownChangesSaved`) only while the file on disk is still the one it knew, `ReplaceJob::written`
+reports files that are not open, and whatever changes a buffer for an agent goes between `beginOthersChange` and `endOthersChange`.
+Every doubt shows a change once too often instead of hiding it. The records are written through `CheckpointQueue::keep`, which finishes
+even when the window closes.
+`core/SpaceChanges` tells which changes are only whitespace, by the kind of file, and aligns the rows of `DiffView`: with whitespace
+ignored, lines that merely moved face each other. The ids of the changes do not depend on it. `Review::isSeen` takes a `SeenRule`, which says what
+counts as seen without a look (the user's own changes, whitespace), and the worktree overview uses the same saved rule.
 `ui/ReviewPanel` shows it with `DiffView` in the editor area and applies a newer review at once unless the file being read
-changed. `core/ReviewComments` keeps the user's comments in the same folder; each one stores the line's content, to find its place
+changed. `core/ReviewComments` keeps the user's comments in the same folder; each one stores the content of its lines, to find its place
 again, and the tree it was written on, so a handled comment opens the comparison with that tree. MCP clients read and answer them.
 `core/ReviewHints` holds the rules for what deserves a second look; every hint has a reason and none has a score. Those that need
 only the paths and the texts are worked out with the review, off the UI thread. Problems (`CodeQueries`) and lines that did not run
@@ -431,7 +476,10 @@ status`; `GitWorktreeDialogs` runs them on the repository's lanes. The worktree 
 `core/WorktreeOverview` reads one worktree after another on a worker of its own, through the same `readReview` as the review window,
 at least ten seconds apart and for no more than a twentieth of the time. `MainWindow::recordTests` writes the last complete test run
 to `tests.json` in the project's checkpoint folder, which is how other windows and processes see it. An agent's `report_progress` note is
-kept the same way in `progress.json`. Reviewing another worktree
+kept the same way in `progress.json`. `core/WorktreeCleanup` asks the user's own `gh` or `glab` for each branch's request, at most every two
+minutes, and judges whether a worktree is finished. `removeWorktree` is the only way to remove one: Git on Windows follows folder links
+(junctions) and would delete the files outside, so the links are taken out first. A branch is deleted only while it is still at the commit
+that was judged. Reviewing another worktree
 uses the window that has it open, in this process or, through `ProjectInstance::handOver`, in another one. The status is read with `--ignore-submodules=dirty`, so a
 submodule is a change only when its commit moved; rolling it back also runs `git submodule update` without `--force`. Submodules
 are never updated automatically after a pull. In a linked worktree `.git` is a file, so only `GitRepository::gitDir()` may be
@@ -515,7 +563,8 @@ next token with at least 40 % of it, stops at the end of the line, and joins tok
 **Images and media.** `openFile` sends images to `ImageViewer` and audio and video to `MediaPlayerClient`
 before anything is read as text. The viewer decodes with `QImageReader` on a worker, asks the decoder to
 scale anything over 4096 pixels per side instead of decoding it whole, rasterizes SVG at twice its size for
-sharp zoom, and plays GIFs with `QMovie` in `CacheNone` mode; closing the tab frees the image. The editor
+sharp zoom, and plays GIFs with `QMovie` in `CacheNone` mode; closing the tab frees the image. A review shows an image that
+changed with `ImageComparison`, two viewers that read the versions from Git's objects. The editor
 package now ships the image format plugins (SVG bringing Qt6Svg, PDF still excluded), which Qt loads only for
 a matching file. `JEditorMedia` links Qt Multimedia and FFmpeg in its own `media` folder (about 48 MB), starts
 with the first media file, opens one window per file from `{"open": path}` lines and exits when the editor

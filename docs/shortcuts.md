@@ -111,10 +111,11 @@ macOS, press `Cmd` for `Ctrl`.
 | `Alt+Shift+R` | Run the last tests again |
 | `Alt+Shift+E` | Run the selection in the Python Console |
 
-## Git
+## Agents and Git
 
 | Keys | Action |
 | --- | --- |
+| `Ctrl+Alt+Shift+A` | [Next agent that needs you](collaboration-ai.md#go-to-the-next-agent-that-needs-you) |
 | `Ctrl+Alt+Shift+K` | [Review changes](review.md) |
 | `Ctrl+K` / `Ctrl+Shift+K` | Commit / push |
 | `Ctrl+T` | Update the project |

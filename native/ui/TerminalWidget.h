@@ -48,6 +48,8 @@ public:
     /// 貼上文字並送出，用在編輯器自己的輸入框；不能貼上時回傳 false
     /// Paste text and submit it, for the editor's own input line. Returns false when it cannot paste.
     bool submitText(const QString& text);
+    /// 貼上這些檔案的路徑，照殼層的規則加引號 / Paste the paths of these files, quoted by the rules of the shell.
+    bool offerFiles(const QStringList& paths);
     QString title() const;
     /// 這個終端機的代號；裡面的程式從環境變數讀得到 / This terminal's name, which programs inside find in their environment.
     QString name() const { return name_; }
@@ -79,6 +81,9 @@ protected:
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dragMoveEvent(QDragMoveEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
     void focusInEvent(QFocusEvent* event) override;
     void focusOutEvent(QFocusEvent* event) override;
     void scrollContentsBy(int dx, int dy) override;
@@ -157,6 +162,8 @@ private:
     };
     std::optional<PendingLaunch> pending_;
     QString workingDirectory_;
+    /// 執行的程式；空的是預設的殼層 / The program it runs, or nothing for the default shell.
+    QString program_;
     QString fallbackTitle_;
     QString name_;
     /// 輸入法還在組字的文字：只畫在游標處，確定後才送給程式。

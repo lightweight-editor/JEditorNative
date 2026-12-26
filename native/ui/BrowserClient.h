@@ -1,5 +1,7 @@
 #pragma once
 
+#include "core/PageElement.h"
+
 #include <QJsonObject>
 #include <QObject>
 #include <QUrl>
@@ -28,6 +30,8 @@ public:
     static QJsonObject setup();
 
 signals:
+    /// 使用者在網頁上點了一個元素並寫下意見 / The user clicked an element of a page and commented on it.
+    void elementPicked(const je::PageElement& element);
     /// 瀏覽器啟動後馬上異常結束，url 沒有開成 / The browser ended abnormally right after starting, so url did not open.
     void failed(const QUrl& url);
 

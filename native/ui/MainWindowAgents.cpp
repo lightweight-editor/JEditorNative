@@ -16,6 +16,7 @@
 #include "ui/AgentLimitsView.h"
 #include "ui/AgentMonitor.h"
 #include "ui/AgentPanel.h"
+#include "ui/AgentWatch.h"
 #include "ui/GitIntegration.h"
 #include "ui/McpBridge.h"
 #include "ui/NotificationCenter.h"
@@ -34,12 +35,15 @@
 #include <QFutureWatcher>
 #include <QMenu>
 #include <QMessageBox>
+#include <QPointer>
 #include <QProcess>
 #include <QStatusBar>
 #include <QTextDocument>
 #include <QTimer>
 #include <QToolButton>
 #include <QtConcurrentRun>
+
+#include <algorithm>
 
 namespace je {
 
@@ -52,14 +56,12 @@ constexpr char kNotificationGroup[] = "Agents";
 constexpr char kAgentsTool[] = "agents";
 constexpr char kEscape[] = "\x1b";
 
-QString seenKey(const AgentSession& agent) {
-    return agent.id + u'@' + QString::number(agent.since.toMSecsSinceEpoch());
-}
-
 }  // namespace
 
 void MainWindow::createAgentMonitor() {
     agents_ = new AgentMonitor(QDir(configDirectory()).filePath(QStringLiteral("agents")), fileWatcher_, this);
+    agentWatch_ = new AgentWatch(agents_, [this] { return terminal_->processes(); }, this);
+    connect(agentWatch_, &AgentWatch::restingChanged, this, &MainWindow::saveRestingAgents);
     agentStatus_ = new QToolButton(this);
     agentStatus_->setObjectName(QStringLiteral("AgentStatus"));
     agentStatus_->setAutoRaise(true);
@@ -83,7 +85,7 @@ void MainWindow::createAgentMonitor() {
 
 void MainWindow::updateAgentStatus() {
     QList<AgentSession> shown = agents_->agents();
-    shown.removeIf([this](const AgentSession& agent) { return seenAgents_.contains(seenKey(agent)); });
+    shown.removeIf([this](const AgentSession& agent) { return agents_->isSeen(agent); });
     agentStatus_->setVisible(!shown.isEmpty());
     // 清單的第一個最需要處理 / The first in the list needs something most.
     toolWindows_->setBadge(QLatin1StringView(kAgentsTool), shown.isEmpty() ? std::nullopt : std::optional(agentTone(shown.constFirst().phase)));
@@ -135,18 +137,19 @@ bool MainWindow::showAgentTerminal(const QString& name) {
     showBottomPanel(terminal_);
     terminal_->showTerminal(terminal);
     terminal->setFocus();
+    QList<AgentSession> inside = agents_->everywhere();
+    inside.removeIf([&name](const AgentSession& agent) { return agent.terminal != name; });
+    agents_->markSeen(inside);
     return true;
 }
 
 void MainWindow::markAgentsSeen() {
-    // 只記現在做完的；其他的已經不在了 / Only those done now are kept, as the others are gone.
-    seenAgents_.clear();
-    for (const AgentSession& agent : agents_->agents()) {
-        if (agent.phase == AgentSession::Phase::Done) {
-            seenAgents_.insert(seenKey(agent));
-        }
-    }
-    updateAgentStatus();
+    agents_->markSeen(agents_->agents());
+}
+
+void MainWindow::reviewAgent(const AgentSession& agent) {
+    agents_->markSeen({agent});
+    belongsToProject(agent.folder, projectRoot_) ? showReview() : reviewProject(findProjectRoot(agent.folder));
 }
 
 void MainWindow::announceAgent(const AgentSession& agent) {
@@ -182,17 +185,22 @@ void MainWindow::addAgentHookActions(QMenu* menu) {
     addAction(hooks, QStringLiteral("Codex"), QKeySequence(), [copy] { copy(codexStatusHooks(McpBridge::helperPath()), QStringLiteral("~/.codex/hooks.json")); });
 }
 
+void MainWindow::startAgentWith(const QString& text) {
+    if (text.size() <= kMaxAgentPrompt) {
+        startAgentHere(text);
+        return;
+    }
+    QApplication::clipboard()->setText(text);
+    statusBar()->showMessage(tr("The text is too long to start an agent with, so it was copied. Paste it once the agent is ready."), kStatusMs);
+    startAgentHere();
+}
+
 void MainWindow::sendToAgent(const QString& text) {
     QList<AgentSession> here;
     for (const AgentSession& agent : agents_->everywhere()) {
         if (terminal_->terminalNamed(agent.terminal) != nullptr) {
             here.append(agent);
         }
-    }
-    if (here.isEmpty()) {
-        // 也許是認不出來的代理，交給目前的終端機 / It may be an agent that is not recognized, so use the current terminal.
-        offerToAgent(text, terminal_->currentTerminal(), nullptr);
-        return;
     }
     if (here.size() == 1) {
         offerToAgent(text, terminal_->terminalNamed(here.constFirst().terminal), &here.constFirst());
@@ -206,7 +214,23 @@ void MainWindow::sendToAgent(const QString& text) {
         menu->addAction(agentIcon(agent.phase), agentText(agent).replace(u'&', QStringLiteral("&&")), this,
                         [this, text, agent] { offerToAgent(text, terminal_->terminalNamed(agent.terminal), &agent); });
     }
-    menu->setActiveAction(menu->actions().value(1));
+    if (here.isEmpty()) {
+        QAction* start = menu->addAction(icon(IconId::Agent), tr("Start an Agent…"), this, [this, text] { startAgentWith(text); });
+        start->setObjectName(QStringLiteral("startAgentWithText"));
+        start->setEnabled(!projectRoot_.isEmpty());
+        // 也許是認不出來的代理 / It may be an agent that is not recognized.
+        if (TerminalWidget* current = terminal_->currentTerminal()) {
+            menu->addAction(icon(IconId::Terminal), tr("The Current Terminal"), this,
+                            [this, text, current = QPointer<TerminalWidget>(current)] { offerToAgent(text, current, nullptr); });
+        }
+        QAction* copy = menu->addAction(icon(IconId::Copy), tr("The Clipboard"), this, [this, text] {
+            QApplication::clipboard()->setText(text);
+            statusBar()->showMessage(tr("The text was copied."), kStatusMs);
+        });
+        copy->setObjectName(QStringLiteral("copyForAgent"));
+    }
+    const QList<QAction*> actions = menu->actions();
+    menu->setActiveAction(*std::find_if(actions.cbegin(), actions.cend(), [](const QAction* action) { return !action->isSeparator() && action->isEnabled(); }));
     menu->popup(QCursor::pos());
 }
 
@@ -257,7 +281,7 @@ void MainWindow::recordAgentProgress(const QJsonObject& arguments, std::function
 void MainWindow::showAgentPanel() {
     auto* panel = findChild<AgentPanel*>();
     if (panel == nullptr) {
-        panel = new AgentPanel(agents_, agentLimits_, [this] { return terminal_->processes(); }, configDirectory(), bottomTabs_);
+        panel = new AgentPanel(agentWatch_, agentLimits_, configDirectory(), bottomTabs_);
         toolWindows_->addPanel(QLatin1StringView(kAgentsTool), panel, tr("Agents"));
         panel->setProject(projectRoot_);
         connectAgentPanel(panel);
@@ -282,13 +306,13 @@ void MainWindow::rememberAgentPanel() const {
 }
 
 void MainWindow::connectAgentPanel(AgentPanel* panel) {
-    connect(panel, &AgentPanel::startRequested, this, &MainWindow::startAgentHere);
+    connect(panel, &AgentPanel::startRequested, this, [this] { startAgentHere(); });
     connect(panel, &AgentPanel::worktreesRequested, git_, &GitIntegration::showWorktrees);
+    connect(panel, &AgentPanel::resumeRequested, this, &MainWindow::resumeConversation);
     connect(panel, &AgentPanel::claudeLimitsRequested, this, &MainWindow::copyClaudeStatusLine);
     connect(panel, &AgentPanel::showRequested, this, [this](const AgentSession& agent) { showAgentTerminal(agent.terminal); });
-    connect(panel, &AgentPanel::reviewRequested, this, [this](const AgentSession& agent) {
-        belongsToProject(agent.folder, projectRoot_) ? showReview() : reviewProject(findProjectRoot(agent.folder));
-    });
+    connect(panel, &AgentPanel::reviewRequested, this, &MainWindow::reviewAgent);
+    connect(panel, &AgentPanel::restRequested, this, &MainWindow::restAgent);
     // Claude Code、Codex 與 Gemini CLI 都用 Esc 停下手上的事 / Claude Code, Codex and Gemini CLI all stop what they are doing on Esc.
     connect(panel, &AgentPanel::interruptRequested, this, [this](const AgentSession& agent) {
         if (TerminalWidget* terminal = terminal_->terminalNamed(agent.terminal)) {
@@ -304,12 +328,12 @@ void MainWindow::connectAgentPanel(AgentPanel* panel) {
     });
 }
 
-void MainWindow::startAgentHere() {
+void MainWindow::startAgentHere(const QString& prompt) {
     if (projectRoot_.isEmpty()) {
         statusBar()->showMessage(tr("Open a project first"), kStatusMs);
         return;
     }
-    StartAgentDialog dialog(projectRoot_, projectRoot_, this);
+    StartAgentDialog dialog(projectRoot_, projectRoot_, prompt, this);
     if (dialog.exec() == QDialog::Accepted) {
         startAgent(dialog.value());
     }
@@ -380,7 +404,8 @@ void MainWindow::launchAgent(const AgentRequest& request) {
             return;
         }
         const Found found = watcher->result();
-        const QString name = agentName(request.command);
+        const QString name = request.name.isEmpty() ? agentName(request.command) : request.name;
+        const bool isElsewhere = !request.folder.isEmpty() && !belongsToProject(request.folder, projectRoot_);
         if (found.program.isEmpty()) {
             NotificationCenter::post(this, {.group = QLatin1StringView(kNotificationGroup),
                                             .type = NotificationType::Error,
@@ -389,7 +414,8 @@ void MainWindow::launchAgent(const AgentRequest& request) {
                                             .sticky = true});
             return;
         }
-        terminal_->openCommand(found.program + agentArguments(request.command, request.prompt, found.hooks), projectRoot_, terminal_->environment(), name);
+        terminal_->openCommand(found.program + agentArguments(request.command, request.prompt, found.hooks), request.folder.isEmpty() ? projectRoot_ : request.folder,
+                               isElsewhere ? environmentFor(request.folder) : terminal_->environment(), name);
         showBottomPanel(terminal_);
     });
     watcher->setFuture(QtConcurrent::run([program = QProcess::splitCommand(request.command).value(0), environment = terminal_->environment(), root = projectRoot_,

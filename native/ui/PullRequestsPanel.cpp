@@ -6,7 +6,7 @@
 #include "ui/DiffView.h"
 #include "ui/GitIntegration.h"
 #include "ui/IconButton.h"
-#include "ui/ItemViewKeys.h"
+#include "ui/PullRequestFeedbackViews.h"
 #include "ui/UiMetrics.h"
 
 #include <QCheckBox>
@@ -43,12 +43,12 @@ namespace je {
 namespace {
 
 constexpr int kListTimeoutMs = 60000;
+constexpr qsizetype kMaxLogOutput = 8 * 1024 * 1024;
 constexpr int kDiffTimeoutMs = 120000;
 constexpr int kCreateTimeoutMs = 120000;
 // 方向鍵快速掃過清單時，只載入停下來的那一筆 / Arrowing quickly through the list loads only the row it stops on.
 constexpr int kSelectDelayMs = 250;
 constexpr int kNumberRole = Qt::UserRole + 1;
-constexpr int kLinkRole = Qt::UserRole + 2;
 constexpr int kPathRole = Qt::UserRole + 3;
 constexpr qsizetype kMaxErrorChars = 300;
 constexpr int kDialogDesignWidth = 520;
@@ -57,22 +57,8 @@ constexpr int kListStretch = 2;
 constexpr int kDetailsStretch = 3;
 constexpr char kStateKey[] = "pullRequests/state";
 constexpr char kScopeKey[] = "pullRequests/scope";
-enum Tab { kDescriptionTab, kCommentsTab, kChecksTab, kFilesTab };
+enum Tab { kDescriptionTab, kCommentsTab, kThreadsTab, kChecksTab, kFilesTab };
 enum Column { kTitleColumn, kAuthorColumn, kBranchColumn, kStateColumn, kReviewColumn, kUpdatedColumn };
-
-// 送給 gh 與 glab 的環境：不詢問、不檢查更新、不上色，git 缺帳密時直接失敗
-// The environment for gh and glab: no prompts, no update check, no colour, and git fails instead of asking for credentials.
-QProcessEnvironment clientEnvironment(QProcessEnvironment environment) {
-    environment.insert(QStringLiteral("GH_PROMPT_DISABLED"), QStringLiteral("1"));
-    environment.insert(QStringLiteral("GH_NO_UPDATE_NOTIFIER"), QStringLiteral("1"));
-    environment.insert(QStringLiteral("GH_SPINNER_DISABLED"), QStringLiteral("1"));
-    environment.insert(QStringLiteral("NO_PROMPT"), QStringLiteral("true"));
-    environment.insert(QStringLiteral("GLAB_NO_PROMPT"), QStringLiteral("true"));
-    environment.insert(QStringLiteral("GLAB_CHECK_UPDATE"), QStringLiteral("false"));
-    environment.insert(QStringLiteral("NO_COLOR"), QStringLiteral("1"));
-    environment.insert(QStringLiteral("GIT_TERMINAL_PROMPT"), QStringLiteral("0"));
-    return environment;
-}
 
 QString shortError(const QString& text) {
     return text.trimmed().section(u'\n', 0, 0).trimmed().left(kMaxErrorChars);
@@ -87,14 +73,6 @@ QString markdownEscaped(const QString& text) {
         escaped.append(c);
     }
     return escaped;
-}
-
-// 只開 http 與 https 連結：Pull Request 的內容來自別人，file: 或其他協定不該被點開
-// Only http and https links open: a pull request's text comes from others, so file: and other schemes never do.
-void openWebLink(const QUrl& url) {
-    if (url.scheme() == QLatin1String("https") || url.scheme() == QLatin1String("http")) {
-        QDesktopServices::openUrl(url);
-    }
 }
 
 /// 不載入任何資源的 Markdown 檢視：Windows 上 \\server\share 的圖片路徑會連到別人的主機並送出登入雜湊
@@ -123,14 +101,16 @@ struct Capture {
     bool failed = false;
 };
 
-// 標準輸出超過上限或逾時就停掉程序；連線以 context 為接收者，程序退休時一併斷開
-// The process is stopped when its output passes the limit or it times out. The connections use context as
-// their receiver, so retiring the process cuts them too.
-std::shared_ptr<Capture> capture(QProcess* process, QObject* context, qsizetype limit, int timeoutMs) {
+// 標準輸出超過上限或逾時就停掉程序，紀錄則只留結尾；連線以 context 為接收者，程序退休時一併斷開
+// The process is stopped when its output passes the limit or it times out, while a log only keeps its end. The connections use
+// context as their receiver, so retiring the process cuts them too.
+std::shared_ptr<Capture> capture(QProcess* process, QObject* context, qsizetype limit, int timeoutMs, bool keepsEnd) {
     auto captured = std::make_shared<Capture>();
-    QObject::connect(process, &QProcess::readyReadStandardOutput, context, [process, captured, limit] {
+    QObject::connect(process, &QProcess::readyReadStandardOutput, context, [process, captured, limit, keepsEnd] {
         captured->output.append(process->readAllStandardOutput());
-        if (captured->output.size() > limit) {
+        if (captured->output.size() > limit && keepsEnd) {
+            captured->output = captured->output.last(limit / 2);
+        } else if (captured->output.size() > limit) {
             captured->failed = true;
             process->kill();
         }
@@ -146,18 +126,6 @@ std::shared_ptr<Capture> capture(QProcess* process, QObject* context, qsizetype 
         process->kill();
     });
     return captured;
-}
-
-QTreeWidget* tree(QWidget* parent, const QStringList& headers, const char* name) {
-    auto* view = new QTreeWidget(parent);
-    view->setObjectName(QLatin1String(name));
-    view->setHeaderLabels(headers);
-    view->setRootIsDecorated(false);
-    view->setUniformRowHeights(true);
-    view->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    view->header()->setStretchLastSection(true);
-    new ReturnActivatesItem(view);
-    return view;
 }
 
 QToolButton* toolButton(QWidget* parent, QHBoxLayout* bar, IconId id, const QString& text) {
@@ -186,16 +154,6 @@ QString reviewText(const QString& decision) {
     }
     return decision == QLatin1String("REVIEW_REQUIRED") || decision == QLatin1String("COMMENTED") ? PullRequestsPanel::tr("Review required")
                                                                                                     : QString();
-}
-
-QString outcomeText(CheckOutcome outcome) {
-    switch (outcome) {
-    case CheckOutcome::Passed: return PullRequestsPanel::tr("Passed");
-    case CheckOutcome::Failed: return PullRequestsPanel::tr("Failed");
-    case CheckOutcome::Skipped: return PullRequestsPanel::tr("Skipped");
-    case CheckOutcome::Pending: break;
-    }
-    return PullRequestsPanel::tr("Pending");
 }
 
 QString checksText(const QList<PullRequestCheck>& checks) {
@@ -242,7 +200,7 @@ PullRequestsPanel::PullRequestsPanel(GitRepository* repository, GitRepository::S
     status_->setContentsMargins(toolBarMargins());
     layout->addWidget(status_);
     auto* splitter = new QSplitter(Qt::Horizontal, this);
-    list_ = tree(splitter, {tr("Pull Request"), tr("Author"), tr("Branches"), tr("State"), tr("Review"), tr("Updated")}, "pullRequestList");
+    list_ = pullRequestTree(splitter, {tr("Pull Request"), tr("Author"), tr("Branches"), tr("State"), tr("Review"), tr("Updated")}, "pullRequestList");
     list_->header()->setSectionResizeMode(kTitleColumn, QHeaderView::Interactive);
     list_->setColumnWidth(kTitleColumn, scaled(kDialogDesignWidth) / 2);
     splitter->addWidget(list_);
@@ -333,13 +291,20 @@ QWidget* PullRequestsPanel::createDetails() {
     comments_ = new SafeBrowser(tabs_);
     description_->setObjectName(QStringLiteral("pullRequestDescription"));
     comments_->setObjectName(QStringLiteral("pullRequestComments"));
-    checks_ = tree(tabs_, {tr("Check"), tr("Status")}, "pullRequestChecks");
-    files_ = tree(tabs_, {tr("File")}, "pullRequestFiles");
+    threads_ = new PullRequestThreadsView(tabs_);
+    checks_ = new PullRequestChecksView(tabs_);
+    files_ = pullRequestTree(tabs_, {tr("File")}, "pullRequestFiles");
     tabs_->addTab(description_, tr("Description"));
     tabs_->addTab(comments_, tr("Comments"));
+    tabs_->addTab(threads_, tr("Line Comments"));
     tabs_->addTab(checks_, tr("Checks"));
     tabs_->addTab(files_, tr("Files"));
-    connect(checks_, &QTreeWidget::itemActivated, this, [](QTreeWidgetItem* item) { openWebLink(QUrl(item->data(0, kLinkRole).toString())); });
+    connect(checks_, &PullRequestChecksView::logWanted, this, &PullRequestsPanel::loadLog);
+    connect(checks_, &PullRequestChecksView::sendRequested, this, [this](const QString& check, const QString& log) {
+        emit sendRequested(failedCheckText(shown_.summary, numberText(shown_.summary.number), check, log));
+    });
+    connect(threads_, &PullRequestThreadsView::sendRequested, this, &PullRequestsPanel::sendRequested);
+    connect(threads_, &PullRequestThreadsView::reviewRequested, this, &PullRequestsPanel::review);
     connect(files_, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* item) {
         const QString path = item->data(0, kPathRole).toString();
         if (!path.isEmpty() && shown_.summary.number > 0) {
@@ -367,8 +332,8 @@ void PullRequestsPanel::run(Slot slot, const QStringList& arguments, qsizetype l
     process->setProgram(program_.first());
     process->setArguments(program_.mid(1) + arguments);
     process->setWorkingDirectory(root_);
-    process->setProcessEnvironment(clientEnvironment(QProcessEnvironment::systemEnvironment()));
-    const auto captured = capture(process, this, limit, timeoutMs);
+    process->setProcessEnvironment(forgeEnvironment(QProcessEnvironment::systemEnvironment()));
+    const auto captured = capture(process, this, limit, timeoutMs, slot == Slot::Log);
     const auto finish = [this, process, index, captured, done = std::move(done)](bool ok, const QString& reason) {
         process->disconnect(this);
         process->deleteLater();
@@ -585,10 +550,10 @@ void PullRequestsPanel::clearDetails() {
     meta_->setText(pick(tr("Select a pull request to see its details."), tr("Select a merge request to see its details.")));
     showMarkdown(description_, {});
     showMarkdown(comments_, {});
-    checks_->clear();
+    showChecks({});
+    showThreads({});
     files_->clear();
     tabs_->setTabText(kCommentsTab, tr("Comments"));
-    tabs_->setTabText(kChecksTab, tr("Checks"));
     tabs_->setTabText(kFilesTab, tr("Files"));
 }
 
@@ -600,6 +565,8 @@ void PullRequestsPanel::showDetails(const PullRequestDetails& details) {
     showMarkdown(description_, body.isEmpty() ? QStringLiteral("*%1*").arg(tr("No description provided.")) : body);
     showChecks(details.checks);
     showComments(details.comments);
+    showThreads({});
+    loadThreads();
 }
 
 void PullRequestsPanel::showMeta() {
@@ -616,12 +583,7 @@ void PullRequestsPanel::showMeta() {
 }
 
 void PullRequestsPanel::showChecks(const QList<PullRequestCheck>& checks) {
-    checks_->clear();
-    for (const PullRequestCheck& check : checks) {
-        auto* item = new QTreeWidgetItem(checks_, {check.name, outcomeText(check.outcome)});
-        item->setData(0, kLinkRole, check.link);
-        item->setToolTip(0, check.link);
-    }
+    checks_->setChecks(checks);
     tabs_->setTabText(kChecksTab, checks.isEmpty() ? tr("Checks") : tr("Checks (%1)").arg(checks.size()));
 }
 
@@ -644,6 +606,71 @@ void PullRequestsPanel::showComments(const QList<PullRequestComment>& comments) 
     showMarkdown(comments_, parts.isEmpty() ? QStringLiteral("*%1*").arg(tr("No comments yet."))
                                                                        : parts.join(QStringLiteral("\n\n---\n\n")));
     tabs_->setTabText(kCommentsTab, comments.isEmpty() ? tr("Comments") : tr("Comments (%1)").arg(comments.size()));
+}
+
+// 整次執行還沒結束時沒有「失敗步驟的紀錄」，改讀那一個工作的完整紀錄
+// While the whole run is still going there is no "log of the failed steps"; the whole log of that one job is read instead.
+void PullRequestsPanel::loadLog(const PullRequestCheck& check) {
+    const PullRequest request = shown_.summary;
+    const auto finish = [this, job = check.job](bool ok, const QByteArray& output, const QString& error) {
+        if (ok) {
+            checks_->showLog(job, readJobLog(output));
+        } else {
+            checks_->showNote(tr("The log could not be loaded: %1").arg(shortError(error)));
+        }
+    };
+    if (forge_ == Forge::GitLab) {
+        run(Slot::Log, jobTraceArguments(check), kMaxLogOutput, kDiffTimeoutMs, finish);
+        return;
+    }
+    run(Slot::Log, failedLogArguments(check.job), kMaxLogOutput, kDiffTimeoutMs,
+        [this, request, finish, job = check.job](bool ok, const QByteArray& output, const QString& error) {
+        const QStringList whole = jobLogArguments(request, job);
+        if ((ok && !output.trimmed().isEmpty()) || whole.isEmpty()) {
+            finish(ok, output, error);
+        } else {
+            run(Slot::Log, whole, kMaxLogOutput, kDiffTimeoutMs, finish);
+        }
+    });
+}
+
+void PullRequestsPanel::loadThreads() {
+    const PullRequest request = shown_.summary;
+    const bool gitLab = forge_ == Forge::GitLab;
+    const QStringList arguments = gitLab ? mergeRequestDiscussionsArguments(request.number) : reviewThreadsArguments(request);
+    if (arguments.isEmpty()) {
+        return;
+    }
+    threads_->showNote(tr("Loading the comments…"));
+    run(Slot::Threads, arguments, kMaxPullRequestOutput, kListTimeoutMs,
+        [this, request, gitLab](bool ok, const QByteArray& output, const QString& error) {
+        if (request.number != shown_.summary.number) {
+            return;
+        }
+        const auto threads = !ok ? std::nullopt : gitLab ? parseDiscussions(output, request.url) : parseReviewThreads(output);
+        if (threads) {
+            showThreads(*threads);
+        } else {
+            threads_->showNote(tr("The line comments could not be loaded: %1").arg(shortError(error)));
+        }
+    });
+}
+
+void PullRequestsPanel::showThreads(const QList<ReviewThread>& threads) {
+    threads_->setThreads(shown_.summary, numberText(shown_.summary.number), threads);
+    const int open = threads_->openCount();
+    tabs_->setTabText(kThreadsTab, open == 0 ? tr("Line Comments") : tr("Line Comments (%1)").arg(open));
+}
+
+// 行號只在那個分支上才對得起來 / The line numbers only fit on that branch.
+void PullRequestsPanel::review(const QList<ReviewThread>& threads) {
+    const QString branch = repository_->status().branch;
+    const QString head = shown_.summary.headRef;
+    if (branch != head && !branch.endsWith(u'/' + head)) {
+        emit message(tr("Check out %1 first, so that the comments appear at their lines.").arg(head));
+        return;
+    }
+    emit reviewRequested(toReviewComments(threads));
 }
 
 // 舊版 gh 沒有 --name-only：改從整份差異取出檔名 / Older gh has no --name-only; the names then come from the whole diff.
@@ -757,7 +784,7 @@ void PullRequestsPanel::startCheckout(int number) {
     repository_->runTask(GitRepository::Lane::Write, this, [program = program_.first(), arguments, result](const GitContext& context) {
         GitContext client = context;
         client.executable = program;
-        client.environment = clientEnvironment(context.environment);
+        client.environment = forgeEnvironment(context.environment);
         *result = runGitWorker(client, arguments);
     }, [this, number, result] {
         const QString text = (QString::fromUtf8(result->data) + result->error).trimmed();

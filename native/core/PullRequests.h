@@ -3,6 +3,7 @@
 #include <QByteArray>
 #include <QDateTime>
 #include <QList>
+#include <QProcessEnvironment>
 #include <QString>
 #include <QStringList>
 
@@ -48,6 +49,10 @@ struct PullRequestCheck {
     CheckOutcome outcome = CheckOutcome::Pending;
     /// 只有 https 連結會留下 / Only an https link is kept.
     QString link;
+    /// 有紀錄可讀的工作；0 表示紀錄在別的服務 / The job whose log can be read; 0 when another service keeps the log.
+    qint64 job = 0;
+    /// GitLab 上工作所在的專案，分叉的管線不在這個專案裡 / The project of a GitLab job; a fork's pipeline is not in this project.
+    qint64 project = 0;
 };
 
 /// 一則留言或審查；審查的 reviewState 是 APPROVED 等值，留言為空 / A comment or review; reviewState is APPROVED
@@ -74,6 +79,24 @@ struct CheckCounts {
     int failed = 0;
     int pending = 0;
     int skipped = 0;
+
+    bool operator==(const CheckCounts&) const = default;
+};
+
+/// 從一個分支開的 PR 或 MR，只有判斷進度要的部分 / A pull or merge request made from a branch, with only what tells how far it is.
+struct BranchRequest {
+    int number = 0;
+    /// OPEN、CLOSED 或 MERGED / OPEN, CLOSED or MERGED.
+    QString state;
+    /// 它最後的提交 / Its last commit.
+    QString commit;
+    QString url;
+    bool fromFork = false;
+    CheckCounts checks;
+    /// 本機的分支在合併之後又往前走了 / The branch here went on after the merge.
+    bool hasLaterCommits = false;
+
+    bool operator==(const BranchRequest&) const = default;
 };
 
 /// 一個檔案在統一差異裡的段落 / One file's section of a unified diff.
@@ -110,8 +133,18 @@ std::optional<QList<PullRequest>> parsePullRequests(const QByteArray& output);
 /// The filter box: number (#12 or !12), title, author and branches, ignoring case.
 bool pullRequestMatches(const PullRequest& request, const QString& filter);
 
+/// 送給 gh 與 glab 的環境：不詢問、不檢查更新、不上色，git 缺帳密時直接失敗
+/// The environment for gh and glab: no prompts, no update check, no colour, and git fails instead of asking for credentials.
+QProcessEnvironment forgeEnvironment(QProcessEnvironment environment);
+
+/// 分支名稱不合法時是空的 / Empty for a name that is no branch name.
+QStringList branchPullRequestsArguments(const QString& branch);
+QList<BranchRequest> parseBranchPullRequests(const QByteArray& output);
+
 QStringList pullRequestViewArguments(int number);
 std::optional<PullRequestDetails> parsePullRequestDetails(const QByteArray& output);
+/// 從 GitHub Actions 的網址取出工作編號；不是就是 0 / The job's number from a GitHub Actions link, or 0 for any other link.
+qint64 actionsJob(const QString& link);
 CheckCounts countChecks(const QList<PullRequestCheck>& checks);
 
 QStringList pullRequestFilesArguments(int number);
@@ -130,6 +163,8 @@ QStringList pullRequestCreateArguments(const PullRequestDraft& draft);
 /// 分支名稱不可為空、以 - 開頭、含空白或控制字元 / A branch name is not empty, does not start with -, and has no
 /// whitespace or control characters.
 bool validBranchName(const QString& name);
+/// 完整的提交編號 / A whole commit id.
+bool isCommitId(const QString& text);
 /// `git for-each-ref --format=%(refname:lstrip=3) refs/remotes` 的分支名稱，去掉 HEAD 與重複。
 /// The branch names of `git for-each-ref --format=%(refname:lstrip=3) refs/remotes`, without HEAD or duplicates.
 QStringList parseRemoteBranchNames(const QByteArray& output);

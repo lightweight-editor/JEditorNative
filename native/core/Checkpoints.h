@@ -4,6 +4,7 @@
 
 #include <QDateTime>
 #include <QElapsedTimer>
+#include <QFuture>
 #include <QHash>
 #include <QList>
 #include <QObject>
@@ -136,6 +137,10 @@ public:
     /// cannot be opened it is invalid and error says why.
     using Task = std::function<void(const CheckpointStore& store, const QString& error)>;
     void run(QObject* context, Task task, std::function<void()> done = {});
+    /// 換專案或關掉視窗也照樣做完，給不能丟的紀錄用；這時儲存區要已經開好，而且不能再執行 git
+    /// Runs to the end even when the project or the window is closed meanwhile, for records that must not be lost. The store has to be open
+    /// already by then, and git cannot be run any more.
+    void keep(Task task);
 
     /// 記下現在的內容 / Record the current contents.
     void take(Checkpoint::Kind kind, const QString& label = {}, QObject* context = nullptr,
@@ -149,6 +154,8 @@ signals:
     void recorded(const je::Checkpoint& checkpoint);
 
 private:
+    QFuture<void> start(Task task, bool always);
+
     QString parentFolder_;
     GitContext git_;
     /// 工作執行緒上的儲存區，第一次用到才開 / The worker's store, opened on first use.

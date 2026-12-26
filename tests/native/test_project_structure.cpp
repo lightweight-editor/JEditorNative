@@ -299,6 +299,9 @@ private slots:
         QCOMPARE(roots->count(), 2);
         auto* model = qobject_cast<QFileSystemModel*>(tree->model());
         QVERIFY(model);
+        // 拖出去只給路徑，不能把檔案搬走 / Dragging out gives the path and can never move the file.
+        QVERIFY(tree->dragEnabled() && !tree->acceptDrops());
+        QCOMPARE(model->supportedDragActions(), Qt::DropActions(Qt::CopyAction));
         const auto attached = files_.filePath("library/pkg");
         tree->selectPath(attached);
         QTRY_COMPARE(model->filePath(tree->currentIndex()), attached);

@@ -25,7 +25,6 @@ namespace je::flat {
 namespace {
 
 constexpr qreal kLineWidth = 1.0;
-constexpr qreal kFocusWidth = 1.5;
 constexpr qreal kDisabledOpacity = 0.45;
 constexpr qreal kIdleCloseOpacity = 0.6;
 constexpr qreal kChevronShare = 0.5;

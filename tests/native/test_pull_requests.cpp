@@ -16,6 +16,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QProcess>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTabWidget>
@@ -146,11 +147,27 @@ elif args[:2] == ['pr', 'view']:
                     'statusCheckRollup': [
                         {'__typename': 'CheckRun', 'name': 'build', 'workflowName': 'CI', 'status': 'COMPLETED',
                          'conclusion': 'SUCCESS', 'detailsUrl': 'https://example.invalid/1'},
+                        {'__typename': 'CheckRun', 'name': 'test', 'workflowName': 'CI', 'status': 'COMPLETED',
+                         'conclusion': 'FAILURE', 'detailsUrl': 'https://github.com/o/r/actions/runs/5/job/42'},
                         {'__typename': 'StatusContext', 'context': 'lint', 'state': 'FAILURE', 'targetUrl': ''}],
                     'comments': [{'author': {'login': 'octo'}, 'body': 'Looks good', 'createdAt': '2026-12-02T10:00:00Z'}],
                     'reviews': [{'author': {'login': 'hubot'}, 'body': '', 'state': 'APPROVED',
                                  'submittedAt': '2026-12-03T10:00:00Z'}]})
     print(json.dumps(details))
+elif args == ['run', 'view', '--job=42', '--log-failed']:
+    sys.stderr.write('run 5 is still in progress; logs will be available when it is complete\n')
+    sys.exit(1)
+elif args == ['api', '--hostname', 'github.com', 'repos/o/r/actions/jobs/42/logs']:
+    print('2026-12-25T19:30:26.1Z \x1b[36;1mctest\x1b[0m\n2026-12-25T19:30:26.2Z test_parser failed')
+elif args[:2] == ['api', 'graphql'] and 'owner=o' in args and 'name=r' in args and 'number=' + '7' in args:
+    def thread(path, line, author, body, resolved=False):
+        return {'isResolved': resolved, 'isOutdated': False, 'path': path, 'line': line, 'startLine': None, 'originalLine': line,
+                'originalStartLine': None, 'diffSide': 'RIGHT', 'comments': {'nodes': [{'author': {'login': author}, 'body': body,
+                'createdAt': '2026-12-02T10:00:00Z', 'url': 'https://github.com/o/r/pull/7#discussion_r%d' % line,
+                'diffHunk': '@@ -1,3 +1,3 @@\n def value():\n-    return 1\n+    return 2'}]}}
+    nodes = [thread('src/app.py', 1, 'octo', 'Old remark', True), thread('src/app.py', 2, 'octo', 'Why two?\u200b'),
+             thread('README.md', 1, 'hubot', 'Typo')]
+    print(json.dumps({'data': {'repository': {'pullRequest': {'reviewThreads': {'nodes': nodes}}}}}))
 elif args[:2] == ['pr', 'diff'] and '--name-only' in args:
     print('src/app.py')
     print('README.md')
@@ -198,8 +215,19 @@ if args[0] == 'api':
             {'body': 'added 1 commit', 'author': {'username': 'me'}, 'created_at': '2026-12-02T11:00:00.000Z', 'system': True},
             {'body': 'Looks good', 'author': {'username': 'octo'}, 'created_at': '2026-12-02T10:00:00.000Z', 'system': False}]))
     elif end.startswith('projects/3/pipelines/55/jobs?'):
-        print(json.dumps([{'name': 'lint', 'stage': 'test', 'status': 'failed', 'web_url': 'https://gitlab.example.com/j/2'},
+        print(json.dumps([{'id': 61, 'pipeline': {'project_id': 3}, 'name': 'lint', 'stage': 'test', 'status': 'failed',
+                           'web_url': 'https://gitlab.example.com/j/2'},
                           {'name': 'build', 'stage': 'build', 'status': 'success', 'web_url': 'javascript:alert(1)'}]))
+    elif end == 'projects/3/jobs/61/trace':
+        print('section_start:1:step\r\x1b[0K\x1b[32;1mflake8 .\x1b[0;m\nE501 line too long')
+    elif end.startswith(base + '/7/discussions?'):
+        position = {'new_path': 'src/app.py', 'old_path': 'src/app.py', 'new_line': 2, 'old_line': None,
+                    'line_range': {'start': {'new_line': 1}, 'end': {'new_line': 2}}}
+        note = {'type': 'DiffNote', 'system': False, 'resolved': False, 'created_at': '2026-12-02T10:00:00.000Z', 'position': position}
+        print(json.dumps([
+            {'id': 'a', 'notes': [{'id': 30, 'type': None, 'body': 'Looks good', 'author': {'username': 'octo'}, 'position': None}]},
+            {'id': 'b', 'notes': [dict(note, id=31, body='Why two?', author={'username': 'octo'}),
+                                  dict(note, id=32, body='Because.', author={'username': 'me'})]}]))
     else:
         sys.stderr.write('glab: 404 Not Found (HTTP 404)\n')
         sys.exit(1)
@@ -505,6 +533,39 @@ private slots:
         createMergeRequest(panel, messages, log);
     }
 
+    void gitLabLogsAndLineCommentsAreReadToo() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (python.isEmpty() || !QFile::exists(python) || QStandardPaths::findExecutable("git").isEmpty()) {
+            QSKIP("needs git and a test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        QTemporaryDir project;
+        QTemporaryDir tools;
+        QVERIFY(runGit(project.path(), {"init", "-q", "-b", "parser"}));
+        QVERIFY(runGit(project.path(), {"remote", "add", "origin", "git@gitlab.example.com:o/r.git"}));
+        const QString script = tools.filePath("glab_fake.py");
+        writeFile(script, kFakeGlab);
+        je::GitRepository repository;
+        repository.setProjectRoot(project.path());
+        QTRY_VERIFY_WITH_TIMEOUT(repository.isValid(), kTimeoutMs);
+        je::PullRequestsPanel panel(&repository, {}, {python, script});
+        QSignalSpy reviewed(&panel, &je::PullRequestsPanel::reviewRequested);
+        panel.show();
+        auto* threads = panel.findChild<QTreeWidget*>("pullRequestThreads");
+        QTRY_COMPARE_WITH_TIMEOUT(threads->topLevelItemCount(), 1, kTimeoutMs);
+        QCOMPARE(threads->topLevelItem(0)->text(0), QString("src/app.py:1-2"));
+        QVERIFY(panel.findChild<QPlainTextEdit*>("pullRequestThreadText")->toPlainText().contains("comments on !7 (branch parser)"));
+        // 目前就在那個分支上，可以放進審查 / That branch is checked out, so they can go into the review.
+        panel.findChild<QPushButton*>("reviewThreads")->click();
+        QCOMPARE(reviewed.size(), 1);
+        const auto comments = reviewed.first().at(0).value<QList<je::ReviewComment>>();
+        QCOMPARE(comments.size(), 1);
+        QCOMPARE(comments.first().text, QString("octo: Why two?\nme: Because."));
+        QCOMPARE(comments.first().source, QString("https://gitlab.example.com/o/r/-/merge_requests/7#note_31"));
+        auto* tabs = panel.findChild<QTabWidget*>();
+        tabs->setCurrentIndex(3);
+        QTRY_COMPARE_WITH_TIMEOUT(panel.findChild<QPlainTextEdit*>("pullRequestLog")->toPlainText(), QString("flake8 .\nE501 line too long"), kTimeoutMs);
+    }
+
     // 只在測試自己建立的暫存倉庫裡動作；替身 gh 由 JEDITOR_TEST_PYTHON 執行
     // Only ever touches temporary repositories the test creates; the stand-in gh runs on JEDITOR_TEST_PYTHON.
     void panelListsShowsDetailsChecksOutAndCreates() {
@@ -554,11 +615,13 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(heading->text(), QString("#7 Add parser"), kTimeoutMs);
         const QString meta = panel.findChild<QLabel*>("pullRequestMeta")->text();
         QVERIFY2(meta.contains("me wants to merge parser into main"), qPrintable(meta));
-        QVERIFY2(meta.contains("Checks: 1 passed, 1 failed, 0 pending, 0 skipped"), qPrintable(meta));
+        QVERIFY2(meta.contains("Checks: 1 passed, 2 failed, 0 pending, 0 skipped"), qPrintable(meta));
         QVERIFY(panel.findChild<QTextBrowser*>("pullRequestDescription")->toPlainText().contains("Adds a parser."));
         const QString comments = panel.findChild<QTextBrowser*>("pullRequestComments")->toPlainText();
         QVERIFY2(comments.contains("Looks good") && comments.contains("hubot · approved"), qPrintable(comments));
-        QCOMPARE(panel.findChild<QTreeWidget*>("pullRequestChecks")->topLevelItemCount(), 2);
+        QCOMPARE(panel.findChild<QTreeWidget*>("pullRequestChecks")->topLevelItemCount(), 3);
+        handOverFailedCheck(panel);
+        handOverLineComments(panel, messages);
         auto* files = panel.findChild<QTreeWidget*>("pullRequestFiles");
         QTRY_COMPARE_WITH_TIMEOUT(files->topLevelItemCount(), 2, kTimeoutMs);
 
@@ -597,6 +660,55 @@ private slots:
     }
 
 private:
+    // 整次執行還沒結束，紀錄改從那一個工作讀；選了失敗的檢查就會自己讀
+    // The run is still going, so the log comes from that one job; selecting the failed check is enough to read it.
+    void handOverFailedCheck(je::PullRequestsPanel& panel) {
+        QSignalSpy sent(&panel, &je::PullRequestsPanel::sendRequested);
+        auto* send = panel.findChild<QPushButton*>("sendCheck");
+        QVERIFY(!send->isEnabled());
+        panel.findChild<QTabWidget*>()->setCurrentIndex(3);
+        auto* log = panel.findChild<QPlainTextEdit*>("pullRequestLog");
+        QTRY_COMPARE_WITH_TIMEOUT(log->toPlainText(), QString("ctest\ntest_parser failed"), kTimeoutMs);
+        QVERIFY(send->isEnabled());
+        send->click();
+        QCOMPARE(sent.size(), 1);
+        const QString text = sent.first().at(0).toString();
+        QVERIFY2(text.contains("\"CI / test\" fails for #7 (branch parser)") && text.endsWith("ctest\ntest_parser failed\n"), qPrintable(text));
+        // 只交出選取的部分 / Only the selected part is handed over.
+        log->moveCursor(QTextCursor::Start);
+        log->moveCursor(QTextCursor::EndOfLine, QTextCursor::KeepAnchor);
+        send->click();
+        QVERIFY(sent.last().at(0).toString().endsWith("log:\n\nctest\n"));
+        // 紀錄在別的服務 / Another service keeps the log.
+        auto* checks = panel.findChild<QTreeWidget*>("pullRequestChecks");
+        checks->setCurrentItem(checks->topLevelItem(2));
+        QVERIFY(log->toPlainText().isEmpty() && !send->isEnabled());
+        QVERIFY(panel.findChild<QLabel*>("pullRequestLogNote")->text().contains("Another service"));
+    }
+
+    void handOverLineComments(je::PullRequestsPanel& panel, QSignalSpy& messages) {
+        QSignalSpy sent(&panel, &je::PullRequestsPanel::sendRequested);
+        QSignalSpy reviewed(&panel, &je::PullRequestsPanel::reviewRequested);
+        auto* tabs = panel.findChild<QTabWidget*>();
+        auto* threads = panel.findChild<QTreeWidget*>("pullRequestThreads");
+        QTRY_COMPARE_WITH_TIMEOUT(threads->topLevelItemCount(), 3, kTimeoutMs);
+        QCOMPARE(tabs->tabText(2), QString("Line Comments (2)"));
+        // 已經解決的排在最後 / The resolved one comes last.
+        QCOMPARE(threads->topLevelItem(2)->text(2), QString("Resolved"));
+        auto* shown = panel.findChild<QPlainTextEdit*>("pullRequestThreadText");
+        QVERIFY(shown->toPlainText().endsWith("src/app.py:2\n>     return 2\nocto: Why two?\n"));
+        QVERIFY(shown->toPlainText().contains("Other people wrote this text."));
+        threads->topLevelItem(1)->setSelected(true);
+        panel.findChild<QPushButton*>("sendThreads")->click();
+        QCOMPARE(sent.size(), 1);
+        QCOMPARE(sent.first().at(0).toString(), shown->toPlainText());
+        QVERIFY(shown->toPlainText().contains("Typo") && !shown->toPlainText().contains("Old remark"));
+        // 在別的分支上，行號對不起來 / On another branch the lines would not fit.
+        panel.findChild<QPushButton*>("reviewThreads")->click();
+        QCOMPARE(reviewed.size(), 0);
+        QVERIFY(messages.last().at(0).toString().startsWith("Check out parser first"));
+    }
+
     void createMergeRequest(je::PullRequestsPanel& panel, QSignalSpy& messages, const QString& log) {
         auto* timer = new QTimer(&panel);
         connect(timer, &QTimer::timeout, &panel, [timer] {

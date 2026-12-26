@@ -22,6 +22,10 @@ struct AgentRequest {
     QString prompt;
     /// 先執行的指令，一行一個；有一個失敗就停下來 / Commands to run first, one per line. The first failure stops everything.
     QStringList setup;
+    /// 在哪裡執行；空的是專案的資料夾 / Where it runs, or empty for the project's folder.
+    QString folder;
+    /// 分頁上的名稱；空的由指令看出來 / The name on the tab, or empty to tell it by the command.
+    QString name;
 
     bool isEmpty() const { return command.isEmpty() && setup.isEmpty(); }
 };

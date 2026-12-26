@@ -21,23 +21,32 @@ struct ReviewComment {
     /// 相對於倉庫根目錄 / Relative to the repository root.
     QString path;
     int line = 0;  ///< 從 1 開始，在 tree 裡的行號 / From 1, counted in tree.
-    /// 那一行的內容；檔案改過之後靠它找回位置 / The line's content, which finds the place again after the file changed.
+    int lines = 1;  ///< 從 line 開始有幾行 / How many lines, starting at line.
+    /// 這幾行的內容，很長時只有前面的；檔案改過之後靠它找回位置
+    /// The content of these lines, or of the first ones when there are many. It finds the place again after the file changed.
     QString code;
-    /// 意見寫在被刪掉的一行上；line 是它後面那一行 / Written on a deleted line; line is the one after it.
+    /// 意見寫在被刪掉的行上；line 是它們後面那一行 / Written on deleted lines; line is the one after them.
     bool deletedLine = false;
     QString text;
     QString tree;
     QDateTime written;
     bool handled = false;
     QString note;  ///< 處理的說明 / How it was dealt with.
+    /// Pull Request 上那串意見的網址；自己寫的是空的 / The link of the conversation on the pull request; empty for the user's own.
+    QString source;
 
     bool operator==(const ReviewComment&) const = default;
 };
 
 QByteArray serializeReviewComments(const QList<ReviewComment>& comments);
 QList<ReviewComment> readReviewComments(const QByteArray& json);
-/// 意見現在在第幾行（從 1 開始）；那一行已經改掉就是空值 / The comment's line now, from 1; nothing when that line was changed away.
+/// 顯示用的位置，例如 a.py:12-18 / The place as shown, for example a.py:12-18.
+QString commentPlace(const ReviewComment& comment);
+/// 意見現在從第幾行開始（從 1 開始）；那幾行都改掉了就是空值
+/// The comment's first line now, from 1; nothing when all of its lines were changed away.
 std::optional<int> locateComment(const ReviewComment& comment, const QStringList& lines);
+/// 提醒代理這些文字不是使用者寫的 / Reminds an agent that the user did not write this text.
+QString othersWroteThis();
 /// 給人貼給代理的文字 / The text for pasting to an agent.
 QString reviewCommentsText(const QList<ReviewComment>& comments);
 
@@ -58,6 +67,8 @@ public:
     int openCount() const;
 
     void add(ReviewComment comment);
+    /// 放進 Pull Request 上的意見，已經有的略過 / Take in comments of a pull request, passing over those that are here already.
+    void addFromPullRequest(const QList<ReviewComment>& comments);
     void remove(int id);
     void setHandled(int id, bool handled, const QString& note = {});
     /// 看完之後不再需要處理過的意見 / Handled comments are no longer needed once the review is finished.

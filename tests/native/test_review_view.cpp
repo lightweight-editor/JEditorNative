@@ -1,0 +1,303 @@
+// 審查畫面：只差空白的修改、寫在好幾行上的意見、圖片的前後。
+// The review window: whitespace-only changes, comments over several lines, and images before and after.
+#include "core/Checkpoints.h"
+#include "core/Review.h"
+#include "core/ReviewComments.h"
+#include "core/SpaceChanges.h"
+#include "ui/DiffView.h"
+#include "ui/ImageComparison.h"
+#include "ui/ImageViewer.h"
+#include "ui/ReviewPanel.h"
+
+#include "GitFixture.h"
+
+#include <QBuffer>
+#include <QImage>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QSignalSpy>
+#include <QToolButton>
+
+#include <algorithm>
+
+namespace {
+
+constexpr int kTimeoutMs = 20000;
+
+struct Fixture {
+    je::CheckpointQueue queue;
+    je::ReviewCommentStore comments;
+    QStringList sent;
+    je::ReviewPanel panel;
+
+    Fixture(const QString& store, const QString& project)
+        : queue(store), comments(&queue), panel(&queue, &comments, {{}, [](const QString&) { return false; }, [this](const QString& text) { sent.append(text); }, {}, {}}, nullptr) {
+        queue.setProject(project);
+        panel.resize(1200, 700);
+        panel.show();
+        panel.setFocus();
+    }
+
+    ~Fixture() {
+        panel.hide();
+        bool idle = false;
+        queue.run(nullptr, [](const je::CheckpointStore&, const QString&) {}, [&idle] { idle = true; });
+        (void)QTest::qWaitFor([&idle] { return idle; }, kTimeoutMs);
+    }
+
+    void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        QTest::keyClick(panel.focusWidget() != nullptr ? panel.focusWidget() : &panel, key, modifiers);
+    }
+
+    /// 換檔案時，舊的檢視要等事件迴圈才刪掉 / After changing files, the old view is only deleted by the event loop.
+    je::DiffView* diff() const {
+        const auto views = panel.findChildren<QWidget*>("reviewDiff");
+        const auto shown = std::find_if(views.cbegin(), views.cend(), [](const QWidget* view) { return view->isVisible(); });
+        return shown == views.cend() ? nullptr : static_cast<je::DiffView*>(*shown);
+    }
+
+    bool shows(const QString& text) const {
+        const auto labels = panel.findChildren<QLabel*>();
+        return std::any_of(labels.cbegin(), labels.cend(), [&text](const QLabel* label) { return label->isVisible() && label->text().contains(text); });
+    }
+};
+
+QByteArray picture(const QSize& size, Qt::GlobalColor color) {
+    QImage image(size, QImage::Format_RGB32);
+    image.fill(color);
+    QByteArray bytes;
+    QBuffer buffer(&bytes);
+    buffer.open(QIODevice::WriteOnly);
+    image.save(&buffer, "PNG");
+    return bytes;
+}
+
+QList<je::SideBySideRow::Kind> kindsOf(const QString& before, const QString& after, je::SpaceMeaning meaning) {
+    QList<je::SideBySideRow::Kind> kinds;
+    const auto rows = je::alignTexts(je::compareText(before, after), meaning).rows;
+    for (const je::SideBySideRow& row : rows) {
+        kinds.append(row.kind);
+    }
+    return kinds;
+}
+
+}  // namespace
+
+class TestReviewView : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir store_;
+
+private slots:
+    void onlyMeaninglessSpaceIsIgnored_data() {
+        QTest::addColumn<QString>("path");
+        QTest::addColumn<QString>("before");
+        QTest::addColumn<QString>("after");
+        QTest::addColumn<bool>("same");
+        QTest::newRow("end of line") << "a.py" << "x = 1" << "x = 1  " << true;
+        QTest::newRow("python indentation") << "a.py" << "    return x" << "return x" << false;
+        QTest::newRow("python tab") << "a.py" << "    return x" << "\treturn x" << false;
+        QTest::newRow("brace indentation") << "a.ts" << "    return x;" << "return x;" << true;
+        QTest::newRow("wider gap") << "a.py" << "x   = 1" << "x = 1" << true;
+        QTest::newRow("gap in a string") << "a.py" << "x = 'a  b'" << "x = 'a b'" << false;
+        QTest::newRow("end of line after a string") << "a.py" << "x = 'a  b'" << "x = 'a  b' " << true;
+        // Shell 的 x=1 與 x = 1 完全不同，所以多出或少掉的空白不算 / In a shell x=1 and x = 1 differ, so a space that comes or goes is a change.
+        QTest::newRow("new gap") << "a.sh" << "x=1" << "x = 1" << false;
+        QTest::newRow("words joined") << "a.cpp" << "int x;" << "intx;" << false;
+        QTest::newRow("unknown file") << "Makefile" << "\trun" << "    run" << false;
+        // 行尾兩個空白在 Markdown 是換行 / Two spaces at the end are a line break in Markdown.
+        QTest::newRow("markdown") << "a.md" << "text" << "text  " << false;
+        QTest::newRow("yaml") << "a.yml" << "a: b" << "  a: b" << false;
+        QTest::newRow("text") << "a.cpp" << "x = 1;" << "x = 2;" << false;
+    }
+
+    void onlyMeaninglessSpaceIsIgnored() {
+        QFETCH(QString, path);
+        QFETCH(QString, before);
+        QFETCH(QString, after);
+        QTEST(je::sameButSpace(before, after, je::spaceMeaning(path)), "same");
+    }
+
+    void blankLinesCountAsSpaceButNewCodeDoesNot() {
+        const auto only = [](const QString& before, const QString& after, const QString& path) {
+            const je::TextComparison texts = je::compareText(before, after);
+            return std::all_of(texts.hunks.cbegin(), texts.hunks.cend(), [&](const je::DiffHunk& hunk) { return je::isSpaceOnly(texts.left, texts.right, hunk, je::spaceMeaning(path)); });
+        };
+        QVERIFY(only("a\nb\n", "a\n\n\nb\n", "a.py"));
+        QVERIFY(only("a\n\nb\n", "a\nb", "a.cpp"));
+        QVERIFY(!only("a\n\nb\n", "a\nb\n", "a.md"));
+        QVERIFY(!only("a\nb\n", "a\nnew\nb\n", "a.py"));
+        QVERIFY(!only("a\nb\n", "a\n", "a.cpp"));
+        QVERIFY(!only("a\nb\nc\n", "a\nc\nb\n", "a.cpp"));
+    }
+
+    void linesMovedIntoABlockFaceEachOther() {
+        using Kind = je::SideBySideRow::Kind;
+        const QString before = "start\n  one();\n  two();\nend\n";
+        const QString after = "start\n  if (ready) {\n    one();\n    two();\n  }\nend\n";
+        QCOMPARE(kindsOf(before, after, je::SpaceMeaning::None), (QList<Kind>{Kind::Same, Kind::Added, Kind::Space, Kind::Space, Kind::Added, Kind::Same, Kind::Same}));
+        // 縮排有意義時仍然對在一起，但算修改 / Where indentation matters they still face each other, but count as changed.
+        QCOMPARE(kindsOf(before, after, je::SpaceMeaning::Indentation), (QList<Kind>{Kind::Same, Kind::Added, Kind::Changed, Kind::Changed, Kind::Added, Kind::Same, Kind::Same}));
+        const je::TextComparison texts = je::compareText(before, after);
+        const je::AlignedText aligned = je::alignTexts(texts, je::SpaceMeaning::None);
+        QCOMPARE(aligned.hunks, (QList<je::DiffHunk>{{1, 4, 1, 4}}));
+        QCOMPARE(aligned.rows.at(2).leftLine, 1);
+        QCOMPARE(aligned.rows.at(2).rightLine, 2);
+        // 每一行都要出現一次，順序不變 / Every line appears once, in its order.
+        for (const auto meaning : {std::optional<je::SpaceMeaning>(), std::optional(je::SpaceMeaning::None), std::optional(je::SpaceMeaning::Indentation)}) {
+            QStringList left;
+            QStringList right;
+            for (const je::SideBySideRow& row : je::alignTexts(texts, meaning).rows) {
+                left += row.leftLine >= 0 ? QStringList{row.left} : QStringList();
+                right += row.rightLine >= 0 ? QStringList{row.right} : QStringList();
+            }
+            QCOMPARE(left, texts.left);
+            QCOMPARE(right, texts.right);
+        }
+    }
+
+    void whitespaceChangesCanCountAsSeen() {
+        TestRepo repo;
+        repo.init();
+        repo.write("layout.ts", "function a() {\nreturn 1;\n}\n");
+        repo.write("logic.py", "def a():\n    for x in y:\n        pass\n        return x\n");
+        repo.git({"add", "."});
+        repo.git({"commit", "-qm", "more"});
+        repo.write("layout.ts", "function a() {\n    return 1;\n}\n");
+        repo.write("logic.py", "def a():\n    for x in y:\n        pass\n    return x\n");
+        {
+            Fixture fixture(store_.path(), repo.dir.path());
+            QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), kTimeoutMs);
+            // 預設什麼都不略過 / Nothing is passed over unless asked for.
+            QCOMPARE(fixture.panel.unseenCount(), 2);
+            QCOMPARE(fixture.panel.review().files.at(fixture.panel.currentFile()).change.path, QString("layout.ts"));
+            fixture.press(Qt::Key_W);
+            QVERIFY(fixture.panel.findChild<QToolButton*>("ignoreSpace")->isChecked());
+            // Python 的縮排決定程式怎麼跑，還是要看 / Indentation decides what Python does, so that one still needs a look.
+            QCOMPARE(fixture.panel.unseenCount(), 1);
+            QVERIFY(fixture.shows("Whitespace only, counted as seen: 1"));
+            QTRY_VERIFY_WITH_TIMEOUT(fixture.diff() != nullptr && fixture.diff()->currentHunk() == 0, kTimeoutMs);
+            fixture.press(Qt::Key_J);
+            QTRY_COMPARE_WITH_TIMEOUT(fixture.panel.review().files.at(fixture.panel.currentFile()).change.path, QString("logic.py"), kTimeoutMs);
+            fixture.press(Qt::Key_M);
+            QCOMPARE(fixture.panel.unseenCount(), 0);
+        }
+        Fixture again(store_.path(), repo.dir.path());
+        auto* button = again.panel.findChild<QToolButton*>("ignoreSpace");
+        QVERIFY(button->isChecked());
+        button->click();
+        QVERIFY(!je::savedSeenRule().space);
+        QVERIFY(je::savedSeenRule().own);
+    }
+
+    void severalLinesAreChosenWithTheKeyboard() {
+        TestRepo repo;
+        repo.init();
+        repo.write("example.txt", "one\nnew 1\nnew 2\nnew 3\nlast\n");
+        Fixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), kTimeoutMs);
+        while (fixture.panel.review().files.at(fixture.panel.currentFile()).change.path != "example.txt") {
+            const int file = fixture.panel.currentFile();
+            fixture.press(Qt::Key_J);
+            QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.currentFile() != file, kTimeoutMs);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.diff() != nullptr && fixture.diff()->currentHunk() >= 0, kTimeoutMs);
+        QPlainTextEdit* right = fixture.diff()->rightEditor();
+        right->setFocus();
+        const auto line = [&right](const QString& text) {
+            QTextCursor cursor = right->document()->find(text);
+            cursor.movePosition(QTextCursor::StartOfBlock);
+            return cursor;
+        };
+        right->setTextCursor(line("new 1"));
+        fixture.press(Qt::Key_Down, Qt::ShiftModifier);
+        fixture.press(Qt::Key_Down, Qt::ShiftModifier);
+        fixture.press(Qt::Key_End, Qt::ShiftModifier);
+        // 有選取時，單鍵操作仍然有效 / The single keys keep working while lines are selected.
+        fixture.press(Qt::Key_C);
+        auto* edit = fixture.panel.findChild<QPlainTextEdit*>("reviewCommentEdit");
+        QVERIFY(edit->hasFocus());
+        QVERIFY(fixture.shows("Comment on example.txt:2-4"));
+        QTest::keyClicks(edit, "Merge these");
+        QTest::keyClick(edit, Qt::Key_Return, Qt::ControlModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.comments.openCount(), 1, kTimeoutMs);
+        const je::ReviewComment written = fixture.comments.comments().first();
+        QCOMPARE(written.lines, 3);
+        QCOMPARE(written.code, QString("new 1\nnew 2\nnew 3"));
+        fixture.press(Qt::Key_T);
+        QVERIFY(fixture.sent.value(0).contains("#1 example.txt:2-4\n> new 1\n> new 2\n> new 3\nMerge these\n"));
+        // 選到下一行的開頭，那一行不算 / The line at whose start a selection ends does not count.
+        QTextCursor cursor = line("new 1");
+        cursor.movePosition(QTextCursor::Down, QTextCursor::KeepAnchor);
+        right->setTextCursor(cursor);
+        QCOMPARE(fixture.diff()->selectedLines()->count, 1);
+        QCOMPARE(fixture.diff()->selectedLines()->text, QString("new 1"));
+    }
+
+    void aBlockIsFoundAgainAfterChanges() {
+        je::ReviewComment comment;
+        comment.id = 1;
+        comment.path = "a.py";
+        comment.line = 2;
+        comment.lines = 3;
+        comment.code = "}\nb\nc";
+        QCOMPARE(je::commentPlace(comment), QString("a.py:2-4"));
+        // 只有整段都對得上的地方才算，第一行到處都有 / Only where the whole block stands, since its first line is everywhere.
+        QCOMPARE(je::locateComment(comment, {"}", "}", "x", "x", "x", "}", "b", "c"}), std::optional(6));
+        QCOMPARE(je::locateComment(comment, {"}", "new", "new", "changed", "b", "c"}), std::optional(1));
+        QCOMPARE(je::locateComment(comment, {"x", "y", "b", "c"}), std::optional(2));
+        QVERIFY(!je::locateComment(comment, {"x", "y"}).has_value());
+        QCOMPARE(je::readReviewComments(je::serializeReviewComments({comment})), QList{comment});
+        comment.lines = 40;
+        QVERIFY(je::reviewCommentsText({comment}).contains("a.py:2-41\n> }\n> b\n> c\n> …\n"));
+        // 以前存的意見沒有行數 / Comments stored earlier have no number of lines.
+        QCOMPARE(je::readReviewComments("[{\"id\":1,\"path\":\"a\",\"line\":3}]").first().lines, 1);
+    }
+
+    void imagesAreShownBeforeAndAfter() {
+        TestRepo repo;
+        repo.init();
+        repo.git({"checkout", "--", "."});
+        for (const char* name : {"changed.png", "deleted.png"}) {
+            QFile file(repo.dir.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(picture({64, 32}, Qt::red));
+        }
+        repo.git({"add", "."});
+        repo.git({"commit", "-qm", "images"});
+        QVERIFY(QFile::remove(repo.dir.filePath("deleted.png")));
+        for (const char* name : {"added.png", "changed.png"}) {
+            QFile file(repo.dir.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(picture({3000, 2000}, Qt::blue));
+        }
+        Fixture fixture(store_.path(), repo.dir.path());
+        const auto shown = [&fixture] {
+            const auto views = fixture.panel.findChildren<je::ImageComparison*>();
+            const auto found = std::find_if(views.cbegin(), views.cend(), [](const je::ImageComparison* view) { return view->isVisible(); });
+            return found == views.cend() ? nullptr : *found;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(shown() != nullptr, kTimeoutMs);
+        QCOMPARE(fixture.panel.review().files.size(), 3);
+        QCOMPARE(shown()->findChildren<je::ImageViewer*>().size(), 1);
+        QVERIFY(fixture.shows("The image did not exist before."));
+        fixture.press(Qt::Key_N);
+        QTRY_VERIFY_WITH_TIMEOUT(shown() != nullptr && shown()->findChildren<je::ImageViewer*>().size() == 2, kTimeoutMs);
+        auto* before = shown()->findChild<je::ImageViewer*>("imageBefore");
+        auto* after = shown()->findChild<je::ImageViewer*>("imageAfter");
+        QTRY_COMPARE_WITH_TIMEOUT(before->imageSize(), QSize(64, 32), kTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT(after->imageSize(), QSize(3000, 2000), kTimeoutMs);
+        before->actualSize();
+        before->zoomBy(2.0);
+        QCOMPARE(after->zoom(), 2.0);
+        after->actualSize();
+        QCOMPARE(before->zoom(), 1.0);
+        fixture.press(Qt::Key_N);
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.shows("The image was deleted."), kTimeoutMs);
+        fixture.press(Qt::Key_M);
+        QCOMPARE(fixture.panel.unseenCount(), 2);
+    }
+};
+
+QTEST_MAIN(TestReviewView)
+#include "test_review_view.moc"

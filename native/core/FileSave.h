@@ -2,7 +2,10 @@
 
 #include "core/EditorConfig.h"
 #include "core/LargeFile.h"
+#include "core/OwnEdits.h"
 #include "core/ProjectLifecycle.h"
+
+#include <optional>
 
 namespace je {
 
@@ -27,6 +30,10 @@ struct FileSave {
 };
 
 LargeFileImage writeFileSnapshot(const FileSave& request, const std::atomic_bool& cancel);
+/// 存檔會換掉的內容：檔案還是 digest 那一份才回傳，不存在時是空的。別人剛改過、太大或不知道原本是什麼時沒有值。
+/// What a save is about to replace, if the file still is the one with that digest; empty when there is no file. Nothing when somebody
+/// else just changed it, when it is too large, or when its content is not known.
+std::optional<QByteArray> replacedContent(const QString& path, const QByteArray& digest);
 /// 經由 QSaveFile 寫入整個檔案；Windows 上目標被短暫鎖住時（防毒、索引、語言伺服器）會等一下再試。
 /// 成功時回傳空字串，否則回傳錯誤。
 /// Writes a whole file through QSaveFile, retrying briefly while Windows reports the target locked (antivirus,

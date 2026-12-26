@@ -111,10 +111,11 @@ nav_order: 16
 | `Alt+Shift+R` | 再跑一次上次的測試 |
 | `Alt+Shift+E` | 在 Python 主控台執行選取的內容 |
 
-## Git
+## 代理與 Git
 
 | 按鍵 | 動作 |
 | --- | --- |
+| `Ctrl+Alt+Shift+A` | [下一個在等你的代理](collaboration-ai.md#到下一個在等你的代理) |
 | `Ctrl+Alt+Shift+K` | [審查修改](review.md) |
 | `Ctrl+K` / `Ctrl+Shift+K` | 提交／推送 |
 | `Ctrl+T` | 更新專案 |

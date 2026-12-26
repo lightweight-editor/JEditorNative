@@ -111,6 +111,32 @@ void AgentMonitor::forget(const QString& terminal) {
     pool->start([folder = folder_, terminal] { forgetTerminalAgents(folder, terminal); });
 }
 
+QList<AgentSession> AgentMonitor::needYou() const {
+    QList<AgentSession> here = everywhere_;
+    here.removeIf([](const AgentSession& agent) { return agent.terminal.isEmpty(); });
+    return agentsThatNeedYou(here, seen_);
+}
+
+bool AgentMonitor::isSeen(const AgentSession& agent) const {
+    return agent.phase == AgentSession::Phase::Done && seen_.contains(agent.turn());
+}
+
+void AgentMonitor::markSeen(const QList<AgentSession>& agents) {
+    QStringList turns;
+    for (const AgentSession& agent : agents) {
+        if (agent.phase == AgentSession::Phase::Done && !isSeen(agent)) {
+            turns.append(agent.turn());
+        }
+    }
+    if (turns.isEmpty()) {
+        return;
+    }
+    seen_.append(turns);
+    QThreadPool* pool = agentPool();
+    pool->start([folder = folder_, turns] { addSeenTurns(folder, turns); });
+    emit changed();
+}
+
 void AgentMonitor::read() {
     if (reading_) {
         again_ = true;
@@ -130,16 +156,19 @@ void AgentMonitor::read() {
     });
     watcher->setFuture(QtConcurrent::run(agentPool(), [folder = folder_, root = root_] {
         const QList<AgentSession> everywhere = readAgentSessions(folder);
-        return Reading{everywhere, root.isEmpty() ? QList<AgentSession>() : agentsInProject(everywhere, root)};
+        return Reading{everywhere, root.isEmpty() ? QList<AgentSession>() : agentsInProject(everywhere, root), readSeenTurns(folder)};
     }));
 }
 
 void AgentMonitor::take(const Reading& reading) {
     using Phase = AgentSession::Phase;
-    if (reading.everywhere == everywhere_ && reading.agents == agents_) {
+    const bool sawMore = std::any_of(reading.seen.cbegin(), reading.seen.cend(), [this](const QString& turn) { return !seen_.contains(turn); });
+    if (reading.everywhere == everywhere_ && reading.agents == agents_ && !sawMore) {
         settled_ = true;
         return;
     }
+    // 剛看過的可能還沒寫進檔案，所以只加不減 / What was just seen may not be in the file yet, so turns are only added.
+    std::copy_if(reading.seen.cbegin(), reading.seen.cend(), std::back_inserter(seen_), [this](const QString& turn) { return !seen_.contains(turn); });
     const QList<AgentSession> before = std::exchange(agents_, reading.agents);
     everywhere_ = reading.everywhere;
     QList<AgentSession> finished;

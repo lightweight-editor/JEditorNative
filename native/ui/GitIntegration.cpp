@@ -115,9 +115,33 @@ void GitIntegration::showConflictsAfterRefresh() {
         disconnect(*connection);
         const QList<GitFileStatus>& files = repository_->status().files;
         if (std::any_of(files.begin(), files.end(), [](const GitFileStatus& file) { return file.conflicted; })) {
-            ConflictsDialog::showFor(window_, repository_, hooks_.saveAll);
+            showConflicts();
         }
     });
+}
+
+void GitIntegration::showConflicts() {
+    offerConflicts(ConflictsDialog::showFor(window_, repository_, hooks_.saveAll));
+}
+
+void GitIntegration::offerConflicts(ConflictsDialog* dialog) {
+    if (dialog != nullptr) {
+        connect(dialog, &ConflictsDialog::sendRequested, this, &GitIntegration::sendRequested, Qt::UniqueConnection);
+    }
+}
+
+void GitIntegration::showRejected(const QString& output, const QString& forAgent) {
+    const QString title = tr("%1 failed").arg(tr("Commit"));
+    if (!NotificationCenter::post(this, {.group = QStringLiteral("Git"),
+                                         .type = NotificationType::Error,
+                                         .title = title,
+                                         .content = output,
+                                         .actions = {{tr("Send to Agent"), [this, forAgent] { emit sendRequested(forAgent); }}},
+                                         .sticky = true})) {
+        emit message(tr("%1 failed: %2").arg(tr("Commit"), output.section(u'\n', -1)));
+    }
+    // 排版之類的 hook 會順便改檔案 / Hooks such as formatters change files on the way.
+    reloadChangedEditors();
 }
 
 void GitIntegration::createDock(QDockWidget* tabifyWith) {
@@ -142,6 +166,7 @@ void GitIntegration::createDock(QDockWidget* tabifyWith) {
     connect(commitPanel_, &CommitPanel::diffRequested, this, &GitIntegration::showDiff);
     connect(commitPanel_, &CommitPanel::pushRequested, this, &GitIntegration::push);
     connect(commitPanel_, &CommitPanel::message, this, &GitIntegration::message);
+    connect(commitPanel_, &CommitPanel::rejected, this, &GitIntegration::showRejected);
     connect(commitPanel_, &CommitPanel::shelveRequested, shelfPanel_, &ShelfPanel::shelve);
     connect(shelfPanel_, &ShelfPanel::message, this, &GitIntegration::message);
     connect(shelfPanel_, &ShelfPanel::shelved, this, &GitIntegration::showShelf);
@@ -149,7 +174,7 @@ void GitIntegration::createDock(QDockWidget* tabifyWith) {
         if (relative.isEmpty()) {
             resolveConflicts();
         } else {
-            ConflictsDialog::resolveFile(window_, repository_, hooks_.saveAll, relative);
+            offerConflicts(ConflictsDialog::resolveFile(window_, repository_, hooks_.saveAll, relative));
         }
     });
 }
@@ -397,9 +422,19 @@ void GitIntegration::renameBranch(const QString& branch) {
 
 void GitIntegration::showWorktrees() {
     if (requireRepository()) {
-        showGitDialog<GitWorktreesDialog>(window_, repository_, GitWorktreesDialog::Hooks{hooks_.openProject, hooks_.reviewProject,
-                                                                                           QDir(configDirectory()).filePath(QStringLiteral("checkpoints")),
-                                                                                           hooks_.agents ? hooks_.agents() : nullptr, hooks_.launchAgent});
+        openWorktrees();
+    }
+}
+
+GitWorktreesDialog* GitIntegration::openWorktrees() {
+    return showGitDialog<GitWorktreesDialog>(window_, repository_, GitWorktreesDialog::Hooks{hooks_.openProject, hooks_.reviewProject,
+                                                                                             QDir(configDirectory()).filePath(QStringLiteral("checkpoints")),
+                                                                                             hooks_.agents ? hooks_.agents() : nullptr, hooks_.launchAgent, {}, hooks_.chooseIssue});
+}
+
+void GitIntegration::newWorktree(const WorktreeStart& start) {
+    if (requireRepository()) {
+        openWorktrees()->newWorktree(start);
     }
 }
 
@@ -693,7 +728,7 @@ void GitIntegration::resolveConflicts() {
         emit message(tr("There are no merge conflicts"));
         return;
     }
-    ConflictsDialog::showFor(window_, repository_, hooks_.saveAll);
+    showConflicts();
 }
 
 // submodule 沒有文字內容可並排，列出兩個提交之間的紀錄 / A submodule has no text to put side by side; list the commits between

@@ -25,6 +25,8 @@ nav_order: 11
   Prompt, Git Bash or WSL.
 - Choose the default shell in **Settings › Run and Terminal**.
 - File paths in the output are links. In programs that use the mouse, such as `vim` or `htop`, hold `Shift` to select text.
+- Drag files or pictures from the project tree or Explorer into the terminal to paste their paths, for example to show a
+  picture to an agent. The file itself stays where it is.
 
 ## Python Console
 
@@ -159,6 +161,22 @@ editor adds up the time you spend on it.
 searches for anything else. It is a separate program that ends when you close its window. Tabs in the background are
 frozen after a few minutes and reload when you return to them. Where it is missing or cannot start, the menu
 opens your own browser.
+
+### Hand an element to an agent
+
+To have an agent change something you see on a page, for example one that your development server shows:
+
+1. Press **Comment on an Element** in the browser, or `Ctrl+Shift+C`, and click the element. `Esc` cancels.
+2. Write what should change, and press **Send to Agent**.
+
+The text goes into the input of the [agent](collaboration-ai.md#see-what-each-agent-is-doing) in this window's terminal; with several, you
+choose one. Read it, then press `Enter`. It holds your comment, the page's address, a CSS selector, and the element's size, text, main styles
+and HTML, shortened when it is long.
+
+- The values of password and hidden fields are left out. For a page that is not on this computer or your local network, so is everything
+  behind the `?` of its address.
+- A click on a frame picks the whole frame.
+- The page cannot see your comment.
 
 ## Performance scripts
 

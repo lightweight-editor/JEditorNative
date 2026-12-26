@@ -113,6 +113,16 @@ jeditor_add_test(test_line_model jeditor_core)
 jeditor_add_test(test_perf_script jeditor_ui)
 jeditor_add_test(test_image_viewer jeditor_ui)
 jeditor_add_test(test_browser jeditor_ui)
+# 真的網頁上的挑選工具。只在 Windows 跑：Linux 的 CI 主機不允許 WebEngine 的沙箱
+# The picker on a real page. On Windows only, because Linux CI hosts forbid WebEngine's sandbox.
+if(WIN32 AND TARGET Qt6::WebEngineWidgets AND NOT JEDITOR_SANITIZE)
+    jeditor_add_test(test_element_picker Qt6::WebEngineWidgets)
+    target_sources(test_element_picker PRIVATE "${CMAKE_SOURCE_DIR}/native/app/ElementPicker.cpp")
+    target_include_directories(test_element_picker PRIVATE "${CMAKE_SOURCE_DIR}/native")
+    qt_add_resources(test_element_picker browser PREFIX "/browser" BASE "${CMAKE_SOURCE_DIR}/native/app/webview"
+                     FILES "${CMAKE_SOURCE_DIR}/native/app/webview/picker.js")
+    set_tests_properties(test_element_picker PROPERTIES TIMEOUT 300)
+endif()
 jeditor_add_test(test_share_session jeditor_ui)
 add_dependencies(test_share_session JEditorShare)
 add_custom_command(TARGET test_share_session POST_BUILD
@@ -201,7 +211,9 @@ set_tests_properties(test_notebook PROPERTIES TIMEOUT 120)
 jeditor_add_test(test_git_parse jeditor_core)
 jeditor_add_test(test_git_repository jeditor_core)
 jeditor_add_test(test_checkpoints jeditor_core)
+jeditor_add_test(test_own_edits jeditor_ui)
 jeditor_add_test(test_review jeditor_ui)
+jeditor_add_test(test_review_view jeditor_ui)
 jeditor_add_test(test_review_hints jeditor_core)
 jeditor_add_test(test_agent_sessions jeditor_core)
 target_compile_definitions(test_agent_sessions PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
@@ -302,6 +314,13 @@ set_tests_properties(test_docker PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_docker"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
 jeditor_add_test(test_git_worktrees jeditor_ui)
+set_tests_properties(test_git_worktrees PROPERTIES TIMEOUT 300)
+jeditor_add_test(test_worktree_cleanup jeditor_ui)
+set_tests_properties(test_worktree_cleanup PROPERTIES
+    TIMEOUT 300
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_worktree_cleanup"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+jeditor_add_test(test_pull_request_feedback jeditor_core)
 jeditor_add_test(test_pull_requests jeditor_ui)
 set_tests_properties(test_pull_requests PROPERTIES
     TIMEOUT 120
@@ -417,17 +436,23 @@ jeditor_add_test(test_agent_usage jeditor_core)
 target_compile_definitions(test_agent_usage PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
 add_dependencies(test_agent_usage JEditorMcp)
 jeditor_add_test(test_agent_logs jeditor_core)
+jeditor_add_test(test_agent_conversations jeditor_core)
 jeditor_add_test(test_agent_handoff jeditor_core)
 jeditor_add_test(test_agent_launch jeditor_core)
 jeditor_add_test(test_agents jeditor_ui)
 target_compile_definitions(test_agents PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
-add_dependencies(test_agents JEditorMcp)
+target_compile_definitions(test_agents PRIVATE JEDITOR_FAKE_AGENT="$<TARGET_FILE:fake_agent>")
+add_dependencies(test_agents JEditorMcp fake_agent)
 set_property(TEST test_agents APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_running_agents jeditor_core)
 set_property(TEST test_running_agents APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_agent_limits jeditor_core)
 set_property(TEST test_agent_limits APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_agent_panel jeditor_ui)
+add_executable(fake_agent fake_agent.cpp)
+target_compile_features(fake_agent PRIVATE cxx_std_20)
+target_compile_definitions(test_agent_panel PRIVATE JEDITOR_FAKE_AGENT="$<TARGET_FILE:fake_agent>")
+add_dependencies(test_agent_panel fake_agent)
 set_property(TEST test_agent_panel APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 
 # 代理的紀錄可能有好幾 GB，也是開發者自己的，而主視窗一打開就會讀。上面有些測試會整個換掉環境，所以最後才加

@@ -3,6 +3,7 @@
 #include "core/GitParse.h"
 #include "core/EditorConfig.h"
 #include "core/LspTypes.h"
+#include "core/OwnEdits.h"
 
 #include <QDateTime>
 #include <QList>
@@ -14,6 +15,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <vector>
 
 class QCompleter;
@@ -88,6 +90,11 @@ public:
     /// Large documents report whether a save was queued. saveFinished reports completion.
     bool save(QString* error);
     bool saveAs(const QString& path, QString* error);
+    /// 這之間緩衝區的變更是代理改的，存檔時不算使用者的。中途使用者打的字也算在裡面，寧可多看一次。
+    /// Changes to the buffer between these two are an agent's, and saving does not make them the user's. What the user types meanwhile
+    /// is counted with them, which at worst shows it once too often.
+    void beginOthersChange();
+    void endOthersChange();
     /// 檔案在外面被改名或移動後，跟著換路徑（不寫檔）/ Follow a file renamed or moved elsewhere, without writing.
     void setFilePath(const QString& path);
 
@@ -220,6 +227,8 @@ signals:
     void fileError(const QString& error);
     void saveFinished(bool success);
     void saved(const QString& path);
+    /// 使用者自己存進檔案的修改 / The changes that the user saved to the file.
+    void ownChangesSaved(const QString& path, const QList<je::SavedText>& saves);
     void pathChanged(const QString& path);
     void languageChanged();
     void cursorMoved(int line, int column);
@@ -305,6 +314,15 @@ private:
     QDateTime diskModified_;
     qint64 diskSize_ = -1;
     QByteArray diskDigest_;
+    // 緩衝區裡還沒存檔、由代理改的部分 / What an agent changed in the buffer and is not saved yet.
+    struct OthersChange {
+        QString before;
+        QString after;
+    };
+    QList<OthersChange> othersChanges_;
+    std::optional<QString> othersFrom_;
+    void forgetOthersChanges();
+    void reportOwnChanges(const std::optional<QByteArray>& before, const QByteArray& after);
     // 上次讀寫時各行的雜湊：存檔時用來判斷哪些行改過 / Line hashes at the last read or write, telling changed lines apart on save.
     QSet<size_t> savedLineHashes_;
     bool cleanUpOnSave_ = true;

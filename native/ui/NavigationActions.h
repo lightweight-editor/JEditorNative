@@ -3,6 +3,7 @@
 #include "core/LspTypes.h"
 #include "core/NavigationHistory.h"
 #include "core/RecentLocations.h"
+#include "ui/QuickOpenDialog.h"
 
 #include <QHash>
 #include <QObject>
@@ -61,6 +62,11 @@ public:
         std::function<void(CodeEditor*)> closeEditor;
         std::function<void()> recordPlace;
         std::function<BreakpointStore*()> bookmarks;
+        /// 檔案以外可以去的地方，例如代理與工作樹；data 是 std::function<void()> / Places other than files, such as agents and worktrees. Their
+        /// data is a std::function<void()>.
+        std::function<QList<QuickItem>()> places;
+        /// 重新找，找到更多時呼叫 / Looks again and calls back when there is more.
+        std::function<void(QObject*, const std::function<void()>&)> findPlaces;
     };
 
     NavigationActions(QMainWindow* window, Hooks hooks);

@@ -21,7 +21,6 @@ namespace je {
 
 namespace {
 
-constexpr int kStatusMessageMs = 5000;
 constexpr int kDefaultDebugPort = 5678;
 constexpr char kExceptionFiltersKey[] = "debug/exceptionFilters";
 constexpr char kRaisedFilter[] = "raised";

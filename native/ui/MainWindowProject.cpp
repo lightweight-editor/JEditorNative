@@ -79,6 +79,7 @@ void MainWindow::saveProjectSession() {
     settings->setValue(settingsKey(projectRoot_, kEditorStatesKey), QJsonDocument(states).toJson(QJsonDocument::Compact));
     settings->setValue(settingsKey(projectRoot_, kPinnedFilesKey), pinnedTabPaths());
     editing_->saveProjectState();
+    saveInterruptedAgents(*settings);
     saveSplitSession(*settings, projectGroup(projectRoot_));
 }
 
@@ -187,10 +188,7 @@ MainWindow* MainWindow::projectWindow(const QString& root) {
     if (window == nullptr) {
         return openProjectWindow(root);
     }
-    window->setWindowState(window->windowState() & ~Qt::WindowMinimized);
-    window->show();
-    window->raise();
-    window->activateWindow();
+    window->bringToFront();
     return window;
 }
 

@@ -85,6 +85,10 @@ inline constexpr char kNodeExecutable[] = "debug/nodeExecutable";
 inline constexpr char kDebugJustMyCode[] = "debug/justMyCode";
 inline constexpr char kDebugChildProcesses[] = "debug/childProcesses";
 inline constexpr char kGitUpdateMethod[] = "vcs/updateMethod";
+/// 審查時，自己改的算看過 / In a review, the user's own changes count as seen.
+inline constexpr char kReviewCountOwn[] = "review/countOwn";
+/// 審查時，只改空白的算看過 / In a review, changes to whitespace alone count as seen.
+inline constexpr char kReviewIgnoreSpace[] = "review/ignoreSpace";
 inline constexpr char kCommitMessageMargin[] = "vcs/commitMessageMargin";
 }  // namespace settings_keys
 

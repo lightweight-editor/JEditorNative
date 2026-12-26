@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/Checkpoints.h"
+#include "core/Review.h"
 
 #include <QDateTime>
 #include <QString>
@@ -57,6 +58,6 @@ struct WorktreeState {
 
 /// 和審查視窗用同一個起點，數字才會一致。會執行 git 並等它，只能在工作執行緒呼叫。
 /// Starts from the same point as the review window, so the numbers agree. Runs git and waits for it: workers only.
-WorktreeState readWorktreeState(const GitContext& git, const QString& checkpointsFolder);
+WorktreeState readWorktreeState(const GitContext& git, const QString& checkpointsFolder, SeenRule rule = {});
 
 }  // namespace je

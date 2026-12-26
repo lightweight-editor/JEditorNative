@@ -27,6 +27,8 @@ namespace {
 
 constexpr int kProcessMs = 20000;
 constexpr qint64 kHourMs = 60 * 60 * 1000;
+/// 設了這個時，測試程式假裝是 wsl.exe，並把參數寫進這個檔案 / With this set the test program acts as wsl.exe and writes its arguments to this file.
+constexpr char kFakeWslLog[] = "JEDITOR_TEST_WSL_LOG";
 
 QByteArray line(const QJsonObject& json) {
     return QJsonDocument(json).toJson(QJsonDocument::Compact) + '\n';
@@ -172,6 +174,18 @@ private slots:
         QVERIFY(agent.phase == Phase::Working);
         QVERIFY(agent.lineage.size() > 1);
         QCOMPARE(agent.lineage.first(), self);
+        QVERIFY(agent.answer.isEmpty());
+        // 停下來之後，它最後說的話在對話的紀錄裡；資料夾的名稱不照規則時也找得到
+        // Once it stopped, what it said last is in the conversation's log, which is found even when its folder has an unusual name.
+        const auto said = [](const char* text) {
+            return line({{"type", "assistant"}, {"message", QJsonObject{{"role", "assistant"}, {"content", QJsonArray{QJsonObject{{"type", "text"}, {"text", text}}}}}}});
+        };
+        write(home.path + "/.claude/projects/unusual/s1.jsonl", said("It is **3** now."));
+        home.claude("1.json", self, "s1", "idle", startedAt);
+        QCOMPARE(scanner.scan().agents.first().answer, QString("It is 3 now."));
+        QCOMPARE(je::listAgents({}, scanner.scan(), {}, {}).first().answer, QString("It is 3 now."));
+        home.claude("1.json", self, "s1", "busy", startedAt);
+        QVERIFY(scanner.scan().agents.first().answer.isEmpty());
         // 沒見過的狀態不猜 / A state it does not know is not guessed.
         home.claude("1.json", self, "s1", "dreaming", startedAt);
         QVERIFY(!scanner.scan().agents.first().phase);
@@ -295,6 +309,175 @@ private slots:
         }
     }
 
+    void programsThatWouldEndWithAnAgentAreFound() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        const qint64 self = QCoreApplication::applicationPid();
+        QVERIFY(je::processUse(self).memory > 0);
+        QVERIFY(!je::processUse(0x7ffffff0).started.isValid());
+        const QTemporaryDir dir;
+        // 一開始就帶起一個輔助程式，過了一陣子才啟動伺服器；它結束時兩個都會跟著結束
+        // It brings up a helper at once and starts a server only after a while. Both end when it does.
+        write(dir.filePath("agent.py"), "import os, subprocess, sys, time\n"
+                                        "def start(name):\n"
+                                        "    return subprocess.Popen([sys.executable, '-c', 'import sys; sys.stdin.read()', name], stdin=subprocess.PIPE)\n"
+                                        "helper = start('the-helper')\n"
+                                        "time.sleep(7)\n"
+                                        "server = start('the-server')\n"
+                                        "open('pid', 'w').write(str(os.getpid()))\n"
+                                        "sys.stdin.read()\n");
+        QProcess agent;
+        agent.setWorkingDirectory(dir.path());
+        agent.start(python, {dir.filePath("agent.py")});
+        QProcess other;
+        other.start(python, {"-c", "import sys; sys.stdin.read()", "the-other"});
+        QVERIFY(agent.waitForStarted(kProcessMs) && other.waitForStarted(kProcessMs));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(dir.filePath("pid")).size() > 0, kProcessMs);
+        QFile file(dir.filePath("pid"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const qint64 pid = file.readAll().toLongLong();
+        QTRY_COMPARE_WITH_TIMEOUT(je::programsBesideAgent(pid, pid).size(), 1, kProcessMs);
+        QVERIFY(je::programsBesideAgent(pid, pid).first().endsWith("the-server"));
+        // 同一個終端機裡別的程式也會跟著結束 / Another program in the same terminal would end as well.
+        const QStringList both = je::programsBesideAgent(pid, self);
+        QCOMPARE(both.size(), 2);
+        QVERIFY(both.last().endsWith("the-other"));
+        const je::ProcessChildren children = je::childrenOf(je::allProcesses());
+        QVERIFY(je::memoryWith(pid, children) > je::processUse(pid).memory);
+        for (QProcess* process : {&agent, &other}) {
+            process->closeWriteChannel();
+            QVERIFY(process->waitForFinished(kProcessMs));
+        }
+    }
+
+    void onlyUsefulDistributionsAreAsked() {
+        const QStringList both{"Ubuntu-24.04", "Debian"};
+        QCOMPARE(je::runningDistributions("Ubuntu-24.04\r\ndocker-desktop\r\npodman-machine-default\r\nDebian\r\n"), both);
+        // 舊版寫出 UTF-16 / Older versions write UTF-16.
+        const QString wide = "Ubuntu-24.04\r\ndocker-desktop\r\nDebian\r\n";
+        QCOMPARE(je::runningDistributions(QByteArray(reinterpret_cast<const char*>(wide.utf16()), wide.size() * 2)), both);
+        QVERIFY(je::runningDistributions("There are no running distributions.\r\n").isEmpty());
+        QVERIFY(je::runningDistributions("--shutdown\r\n").isEmpty());
+        QVERIFY(je::runningDistributions({}).isEmpty());
+        QCOMPARE(je::pathFromWsl("/mnt/d/work/shop", "Debian"), QString("D:/work/shop"));
+        QCOMPARE(je::pathFromWsl("/mnt/d", "Debian"), QString("D:/"));
+        QCOMPARE(je::pathFromWsl("/mnt/data/shop", "Debian"), QString("//wsl.localhost/Debian/mnt/data/shop"));
+        QCOMPARE(je::pathFromWsl("/home/me/shop", "Debian"), QString("//wsl.localhost/Debian/home/me/shop"));
+        QCOMPARE(je::pathFromWsl("", "Debian"), QString());
+    }
+
+    void agentsInWslAreRead() {
+        const auto record = [](const QByteArrayList& fields) { return fields.join('\x1f') + "\x1f\x1e"; };
+        const qint64 booted = QDateTime::currentSecsSinceEpoch() - 1000;
+        const auto claude = [&](const char* id, qint64 startedAt) {
+            return line({{"pid", 40}, {"sessionId", id}, {"cwd", "/mnt/d/work/shop"}, {"startedAt", startedAt}, {"status", "waiting"}, {"waitingFor", "Bash"}, {"name", "Fix the total"}}).trimmed();
+        };
+        const QByteArray output = record({"clock", QByteArray::number(booted + 1000), "1000.00 50.00"})
+                                  + record({"process", "40", "claude", "10000", " 30 7", "/mnt/d/work/shop", "7-1", "claude", claude("s1", (booted + 101) * 1000)})
+                                  + record({"process", "50", "node", "20000", " 30 7", "/home/me/api", "", "node\x1d/usr/lib/node_modules/@openai/codex/bin/codex.js\x1d", ""})
+                                  + record({"process", "51", "codex", "20100", " 50 30 7", "/home/me/api", "", "/usr/lib/codex\x1d", ""})
+                                  + record({"process", "60", "python3.12", "20100", " 7", "/home/me", "", "python3\x1dserver.py\x1d", ""});
+        const QList<je::RunningAgent> agents = je::readWslAgents(output, "Debian");
+        QCOMPARE(agents.size(), 2);
+        QCOMPARE(agents[0].agent, QString("Claude Code"));
+        QCOMPARE(agents[0].folder, QString("D:/work/shop"));
+        QCOMPARE(agents[0].terminal, QString("7-1"));
+        QVERIFY(agents[0].phase == Phase::Waiting);
+        QCOMPARE(agents[1].agent, QString("Codex"));
+        QCOMPARE(agents[1].pid, 50);
+        QCOMPARE(agents[1].folder, QString("//wsl.localhost/Debian/home/me/api"));
+        QVERIFY(qAbs(agents[1].since.toSecsSinceEpoch() - (booted + 200)) <= 1);
+        // 登記之後才啟動的是別的程式 / One that started after it was registered is another program.
+        QVERIFY(je::readWslAgents(record({"clock", QByteArray::number(booted + 1000), "1000.00 50.00"})
+                                      + record({"process", "40", "bash", "90000", " 7", "/home/me", "", "bash\x1d", claude("s1", (booted + 101) * 1000)}),
+                                  "Debian")
+                    .isEmpty());
+        QVERIFY(je::readWslAgents("sh: not found", "Debian").isEmpty());
+
+        // 在這個視窗的終端機裡的就能操控；編號是 WSL 裡的，不能當成 Windows 的
+        // One in this window's terminal can be controlled. Its number belongs to WSL and must not be taken for one of Windows.
+        const QList<je::ListedAgent> rows = je::listAgents({}, {agents, true}, {{50, "7-2"}}, "D:/work/shop");
+        QCOMPARE(rows.size(), 2);
+        QCOMPARE(rows[0].session.terminal, QString("7-1"));
+        QCOMPARE(rows[0].distribution, QString("Debian"));
+        QCOMPARE(rows[0].pid, 0);
+        QCOMPARE(rows[1].session.terminal, QString());
+        QVERIFY(rows[0].conversation.isEmpty() && rows[0].session.id != rows[1].session.id);
+        // 終端機已經有一列時不會變成兩列 / A terminal that has a row already does not get a second one.
+        const je::AgentSession guessed{"terminal:7-1", "", "C:/elsewhere", "7-1", Phase::Working, "", {}};
+        QCOMPARE(je::listAgents({guessed}, {agents, true}, {}, {}).size(), 2);
+    }
+
+    void wslIsAskedOnlyWhileItRuns() {
+        QTemporaryDir dir;
+        const QString log = dir.filePath("asked.txt");
+        qputenv(kFakeWslLog, log.toUtf8());
+        const auto asked = [&log] {
+            QFile file(log);
+            return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).split(u'\n', Qt::SkipEmptyParts) : QStringList();
+        };
+        je::WslAgents wsl(QCoreApplication::applicationFilePath());
+        QVERIFY(wsl.find({{1, "explorer.exe", {}, 0}}).isEmpty());
+        QVERIFY(asked().isEmpty());
+        const QList<je::ProcessInfo> running{{1, "vmmemWSL", {}, 0}};
+        QCOMPARE(wsl.find(running).size(), 1);
+        QCOMPARE(asked(), (QStringList{"--list --running --quiet", "--distribution Debian --exec /bin/sh"}));
+        // 馬上再問用上一次的答案 / Asked again at once, it gives the last answer.
+        QCOMPARE(wsl.find(running).size(), 1);
+        QCOMPARE(asked().size(), 2);
+        QVERIFY(wsl.find({}).isEmpty());
+        qunsetenv(kFakeWslLog);
+    }
+
+#ifdef Q_OS_LINUX
+    void theScriptFindsAgents() {
+        const Home home;
+        QVERIFY(QDir().mkpath(home.path + "/bin") && QDir().mkpath(home.path + "/a shop"));
+        const QString program = home.path + "/bin/codex";
+        QVERIFY(QFile::copy("/bin/sleep", program));
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(je::kAgentTerminalVariable, "7-1");
+        environment.insert("HOME", home.path);
+        QProcess agent;
+        agent.setProcessEnvironment(environment);
+        agent.setWorkingDirectory(home.path + "/a shop");
+        agent.start(program, {"60"});
+        QVERIFY(agent.waitForStarted(kProcessMs));
+        home.claude(QString::number(QCoreApplication::applicationPid()) + ".json", QCoreApplication::applicationPid(), "s1", "idle", QDateTime::currentMSecsSinceEpoch());
+
+        QProcess shell;
+        shell.setProcessEnvironment(environment);
+        shell.start("/bin/sh", QStringList());
+        shell.write(je::wslAgentScript());
+        shell.closeWriteChannel();
+        QVERIFY(shell.waitForFinished(kProcessMs));
+        QList<je::RunningAgent> agents = je::readWslAgents(shell.readAllStandardOutput(), "Debian");
+        agents.removeIf([&agent](const je::RunningAgent& each) { return each.pid != agent.processId() && each.pid != QCoreApplication::applicationPid(); });
+        std::sort(agents.begin(), agents.end(), [](const je::RunningAgent& a, const je::RunningAgent& b) { return a.agent < b.agent; });
+        // 測試自己登記成 Claude Code，而它啟動的不算 / The test is registered as Claude Code, and what it started does not count.
+        QCOMPARE(agents.size(), 1);
+        QCOMPARE(agents[0].agent, QString("Claude Code"));
+        QVERIFY(agents[0].phase == Phase::Done);
+        QVERIFY(QFile::remove(home.path + "/.claude/sessions/" + QString::number(QCoreApplication::applicationPid()) + ".json"));
+        shell.start("/bin/sh", QStringList());
+        shell.write(je::wslAgentScript());
+        shell.closeWriteChannel();
+        QVERIFY(shell.waitForFinished(kProcessMs));
+        agents = je::readWslAgents(shell.readAllStandardOutput(), "Debian");
+        agents.removeIf([&agent](const je::RunningAgent& each) { return each.pid != agent.processId(); });
+        QCOMPARE(agents.size(), 1);
+        QCOMPARE(agents[0].agent, QString("Codex"));
+        QCOMPARE(agents[0].terminal, QString("7-1"));
+        QVERIFY(agents[0].folder.endsWith("/a shop"));
+        QVERIFY(agents[0].lineage.contains(QCoreApplication::applicationPid()));
+        QVERIFY(qAbs(agents[0].since.secsTo(QDateTime::currentDateTimeUtc())) < 30);
+        agent.kill();
+        QVERIFY(agent.waitForFinished(kProcessMs));
+    }
+#endif
+
     void oneRowForEachAgent() {
         const QDateTime then = QDateTime::currentDateTimeUtc().addSecs(-100);
         const je::AgentSession hooked{"s1", "Claude Code", "C:/work/shop", "", Phase::Waiting, "Bash", then};
@@ -336,5 +519,34 @@ private slots:
     }
 };
 
-QTEST_GUILESS_MAIN(TestRunningAgents)
+namespace {
+
+/// 記下參數，再像 wsl.exe 那樣回答；讀到的程式不對就沒有代理 / Writes its arguments down and answers like wsl.exe. With the wrong script there is no agent.
+int actAsWsl(const QStringList& arguments) {
+    QFile log(qEnvironmentVariable(kFakeWslLog));
+    if (!log.open(QIODevice::Append)) {
+        return 1;
+    }
+    log.write(arguments.join(u' ').toUtf8() + '\n');
+    if (arguments.contains("--list")) {
+        fputs("Debian\ndocker-desktop\n", stdout);
+        return 0;
+    }
+    QFile input;
+    const bool isOurs = input.open(stdin, QIODevice::ReadOnly) && input.readAll().simplified() == je::wslAgentScript().simplified();
+    fputs(isOurs ? "clock\x1f" "2000\x1f" "1000.0 1.0\x1f\x1e" "process\x1f" "9\x1f" "codex\x1f" "100\x1f" " 1\x1f/home/me\x1f\x1f" "codex\x1d\x1f\x1f\x1e" : "", stdout);
+    return 0;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    if (qEnvironmentVariableIsSet(kFakeWslLog)) {
+        return actAsWsl(app.arguments().mid(1));
+    }
+    TestRunningAgents test;
+    return QTest::qExec(&test, argc, argv);
+}
+
 #include "test_running_agents.moc"

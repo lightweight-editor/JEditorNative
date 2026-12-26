@@ -11,6 +11,11 @@ bool isDatabase(LogFormat format);
 bool usesInDatabase(const UsageSource& source, const QDateTime& from, QList<LoggedUse>& uses);
 /// 最近的對話，新的在前 / The latest conversations, the newest first.
 QList<LogHead> conversationsInDatabase(const UsageSource& source);
+/// Antigravity 的所有對話，一次從它的摘要讀完；沒有標題也沒有預覽的是空的對話，不列。path 是摘要的檔案
+/// Every conversation of Antigravity, read at once from its summaries at path. Those with neither a title nor a preview are empty and left out.
+QList<LogHead> antigravityConversations(const QString& path);
+/// 這個紀錄所屬的摘要檔案 / The file with the summaries that this log belongs to.
+QString antigravitySummariesOf(const UsageSource& source);
 LogPhase phaseInDatabase(const UsageSource& source, const QString& conversation);
 
 /// Antigravity 的子代理各有自己的檔案，算在最上層的對話裡 / Antigravity's sub-agents have files of their own and count for the topmost conversation.

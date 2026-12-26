@@ -4,6 +4,8 @@
 #include "ui/HelperProcess.h"
 #include "ui/McpBridge.h"
 
+#include <QCoreApplication>
+
 namespace je {
 
 BrowserClient::BrowserClient(QObject* parent, QString program)
@@ -11,6 +13,11 @@ BrowserClient::BrowserClient(QObject* parent, QString program)
     connect(helper_, &HelperProcess::failed, this, [this] {
         broken_ = true;
         emit failed(last_);
+    });
+    connect(helper_, &HelperProcess::received, this, [this](const QJsonObject& message) {
+        if (const auto element = readPageElement(message.value(QLatin1String("element")).toObject())) {
+            emit elementPicked(*element);
+        }
     });
 }
 
@@ -56,8 +63,15 @@ QJsonObject BrowserClient::setup() {
         {"downloaded", tr("Downloaded %1")},
         {"downloadFailed", tr("Download failed: %1")},
         {"downloadCancelled", tr("Download cancelled: %1")},
+        {"pick", tr("Comment on an Element")},
+        {"pickHint", tr("Click an element of the page. Esc cancels.")},
+        {"pickComment", tr("What should change?")},
+        {"pickSend", tr("Send to Agent")},
+        {"pickCancel", tr("Cancel")},
     };
-    return {{"labels", labels},
+    // 瀏覽器在最前面時，只有它能讓編輯器的視窗到前面來 / While the browser is in front, only it can let the editor's window come forward.
+    return {{"editor", QCoreApplication::applicationPid()},
+            {"labels", labels},
             {"home", QString::fromLatin1(kBrowserHomePage)},
             {"search", QString::fromLatin1(kBrowserSearchPrefix)}};
 }

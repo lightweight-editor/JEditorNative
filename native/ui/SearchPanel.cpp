@@ -294,6 +294,7 @@ void SearchPanel::runReplacement() {
     status_->setText(tr("Replacing…"));
     job_ = new ReplaceJob(this);
     connect(job_, &ReplaceJob::finished, this, &SearchPanel::onReplaced);
+    connect(job_, &ReplaceJob::written, this, &SearchPanel::written);
     job_->start(std::move(targets_), {*lastPattern_, replace_->text(), regex_->isChecked()}, editorFor_);
 }
 

@@ -4,6 +4,7 @@
 #include "ui/Icons.h"
 #include "ui/ItemViewKeys.h"
 
+#include "core/AgentHandoff.h"
 #include "core/GitRepository.h"
 #include "core/Settings.h"
 #include "ui/ChangeTreeModel.h"
@@ -442,7 +443,11 @@ void CommitPanel::completed(const GitCommitRequest& pending, const GitCommitResu
     if (!result.output.isEmpty()) {
         emit repository_->log(result.output);
     }
-    emit repository_->commandFinished(result.ok, title, result.output);
+    if (result.rejected) {
+        emit rejected(result.output, failedCommitText(pending, result.output));
+    } else {
+        emit repository_->commandFinished(result.ok, title, result.output);
+    }
     repository_->scheduleRefresh();
     if (!result.ok) {
         rebuilding_ = result.committed;

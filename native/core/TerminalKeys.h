@@ -16,4 +16,11 @@ QByteArray terminalKeyBytes(int key, Qt::KeyboardModifiers modifiers, const QStr
 /// so the shell does not run it line by line.
 QByteArray terminalPasteBytes(const QString& text, bool bracketed);
 
+/// 拖進終端機的檔案要貼上的文字：需要時照這個殼層的規則加引號，WSL 裡換成它看得到的路徑。shell 是終端機執行的程式，可以是空的。
+/// 名稱裡有控制字元時回傳空的，因為換行會變成執行。
+/// What a file dropped on a terminal is pasted as: quoted by the rules of its shell where needed, and for WSL the path as seen
+/// inside it. shell is the program that the terminal runs and may be empty. Returns nothing for a name with control characters,
+/// since a line break would run it.
+QString droppedPathText(const QString& path, const QString& shell);
+
 }  // namespace je

@@ -175,12 +175,14 @@ PreparedReplacement prepareReplacement(const QString& path, const QByteArray& di
         return {};
     }
     QString text = buffer;
+    QByteArray original;
     bool bom = false;
     if (!diskVersion.isEmpty()) {
         const auto bytes = readVersion(path, diskVersion);
         if (!bytes) {
             return {};
         }
+        original = *bytes;
         bom = bytes->startsWith("\xEF\xBB\xBF");
         QStringDecoder decoder(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
         text = decoder.decode(*bytes);
@@ -193,6 +195,7 @@ PreparedReplacement prepareReplacement(const QString& path, const QByteArray& di
     if (!diskVersion.isEmpty() && result.count > 0) {
         result.diskVersion = diskVersion;
         result.bytes = result.text.toUtf8();
+        result.original = original;
         result.text.clear();
         if (bom) {
             result.bytes.prepend("\xEF\xBB\xBF");
@@ -217,6 +220,7 @@ PreparedReplacement prepareWorkspaceReplacement(const QString& path, const std::
             return {};
         }
         result.diskVersion = QCryptographicHash::hash(*bytes, QCryptographicHash::Sha256);
+        result.original = *bytes;
         bom = bytes->startsWith("\xEF\xBB\xBF");
         QStringDecoder decoder(QStringDecoder::Utf8, QStringDecoder::Flag::Stateless);
         text = decoder.decode(*bytes);
