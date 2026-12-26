@@ -3,12 +3,14 @@
 #include "ui/Theme.h"
 #include "ui/UiMetrics.h"
 
+#include <QBitArray>
 #include <QDialog>
 #include <QFutureWatcher>
 #include <QLabel>
 #include <QMenu>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QShortcut>
 #include <QSignalBlocker>
@@ -16,11 +18,13 @@
 #include <QSyntaxHighlighter>
 #include <QTabWidget>
 #include <QTextBlock>
+#include <QTextLayout>
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrentRun>
 
+#include <algorithm>
 #include <memory>
 
 namespace je {
@@ -35,6 +39,8 @@ constexpr int kCommentAlpha = 90;
 constexpr int kMaxHighlightedLines = 4096;
 constexpr int kMaxText = 1024 * 1024;
 constexpr int kMaxLines = 30000;
+constexpr int kContextLines = 3;
+constexpr int kMinimumFold = 4;
 
 /// 依行首字元上色：+ 新增、- 刪除、@@ 區段標頭、diff／index 等檔頭 / Colour by the first characters.
 class DiffHighlighter : public QSyntaxHighlighter {
@@ -73,8 +79,24 @@ private:
     QTextCharFormat header_;
 };
 
-QPlainTextEdit* readOnlyView(QWidget* parent) {
+// Qt 量測區段高度時會排版每個區塊。略過隱藏行，才不會為了顯示幾行排版整份檔案。
+// Qt measures each block when painting a range. Skip hidden lines to avoid laying out the whole file for a few visible rows.
+class ReviewLayout final : public QPlainTextDocumentLayout {
+public:
+    using QPlainTextDocumentLayout::QPlainTextDocumentLayout;
+
+    QRectF blockBoundingRect(const QTextBlock& block) const override {
+        return block.isVisible() ? QPlainTextDocumentLayout::blockBoundingRect(block) : QRectF{};
+    }
+};
+
+QPlainTextEdit* readOnlyView(QWidget* parent, bool foldable = false) {
     auto* view = new QPlainTextEdit(parent);
+    if (foldable) {
+        auto* document = new QTextDocument(view);
+        document->setDocumentLayout(new ReviewLayout(document));
+        view->setDocument(document);
+    }
     view->setReadOnly(true);
     view->setLineWrapMode(QPlainTextEdit::NoWrap);
     view->setFont(editorFont());
@@ -212,7 +234,7 @@ QToolButton* settingsButton(QWidget* parent, QPlainTextEdit* left, QPlainTextEdi
 
 DiffView::DiffView(QWidget* parent, const QString& leftTitle, const QString& leftText, const QString& rightTitle,
                    const QString& rightText, Mode mode, std::optional<SpaceMeaning> ignoreSpace)
-    : QWidget(parent), left_(readOnlyView(this)), right_(readOnlyView(this)),
+    : QWidget(parent), left_(readOnlyView(this, mode == Mode::Revisions)), right_(readOnlyView(this, mode == Mode::Revisions)),
       accept_(new QPushButton(tr("Accept Left Side"), this)), next_(new QPushButton(tr("Next Difference"), this)),
       previous_(new QPushButton(tr("Previous Difference"), this)), status_(new QLabel(this)), timer_(new QTimer(this)), mode_(mode),
       ignoreSpace_(ignoreSpace) {
@@ -326,6 +348,9 @@ void DiffView::showChanges(bool first) {
     } else {
         trackCursor(right_);
     }
+    if (foldUnchanged_) {
+        foldContext();
+    }
 }
 
 void DiffView::paintHunks() {
@@ -362,6 +387,149 @@ void DiffView::useExternalNavigation(int firstHunk) {
     // keyboard too.
     for (QPlainTextEdit* view : {left_, right_}) {
         view->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        connect(view, &QPlainTextEdit::selectionChanged, this, [this, view] { revealSelection(view); });
+        connect(view, &QPlainTextEdit::updateRequest, this, [this, view] {
+            if (!folds_.isEmpty() && !layingOut_) {
+                placeButtons(view);
+            }
+        });
+    }
+}
+
+void DiffView::setFoldUnchanged(bool enabled) {
+    if (mode_ != Mode::Revisions || foldUnchanged_ == enabled) {
+        return;
+    }
+    foldUnchanged_ = enabled;
+    if (enabled) {
+        foldContext();
+    } else {
+        reveal(0, static_cast<int>(kinds_.size()));
+    }
+    (left_->hasFocus() ? left_ : right_)->ensureCursorVisible();
+}
+
+void DiffView::foldContext() {
+    if (comparison_.hunks.isEmpty()) {
+        return;
+    }
+    const int count = static_cast<int>(kinds_.size());
+    QBitArray keep(count);
+    for (const DiffHunk& hunk : std::as_const(comparison_.hunks)) {
+        keep.fill(true, std::max(0, hunk.currentStart - kContextLines), std::min(count, hunk.currentStart + hunk.currentCount + kContextLines));
+    }
+    for (auto* view : {left_, right_}) {
+        const QTextCursor cursor = view->textCursor();
+        keep.fill(true, view->document()->findBlock(cursor.selectionStart()).blockNumber(),
+                  view->document()->findBlock(cursor.selectionEnd()).blockNumber() + 1);
+    }
+    folds_.clear();
+    int first = 0;
+    for (int row = 0; row <= count; ++row) {
+        if (row < count && !keep.testBit(row) && !commented_.contains(rightLines_.at(row)) && !hinted_.contains(rightLines_.at(row))) {
+            continue;
+        }
+        if (row - first >= kMinimumFold) {
+            folds_.append(Fold{first, row - 1});
+        }
+        first = row + 1;
+    }
+    applyFolds();
+    right_->centerCursor();
+}
+
+void DiffView::reveal(int first, int last) {
+    if (folds_.removeIf([first, last](const Fold& fold) { return fold.first <= last && first <= fold.last; })) {
+        applyFolds();
+    }
+}
+
+void DiffView::revealSelection(const QPlainTextEdit* view) {
+    if (!folds_.isEmpty()) {
+        const QTextCursor cursor = view->textCursor();
+        reveal(view->document()->findBlock(cursor.selectionStart()).blockNumber(), view->document()->findBlock(cursor.selectionEnd()).blockNumber());
+    }
+}
+
+void DiffView::revealMarks(const QSet<int>& lines) {
+    if (!lines.isEmpty() && folds_.removeIf([this, &lines](const Fold& fold) {
+            for (int row = fold.first; row <= fold.last; ++row) {
+                if (lines.contains(rightLines_.at(row))) {
+                    return true;
+                }
+            }
+            return false;
+        })) {
+        applyFolds();
+    }
+}
+
+void DiffView::applyFolds() {
+    // 摺疊只改版面，第一列留給展開按鈕，選取與意見仍用原本的列號。
+    // Only change the layout. The first row hosts the button and all selection and comment indices stay intact.
+    QScopedValueRollback guard(layingOut_, true);
+    for (auto* view : {left_, right_}) {
+        auto fold = folds_.cbegin();
+        QTextDocument* document = view->document();
+        int start = -1;
+        int end = 0;
+        for (QTextBlock block = document->firstBlock(); block.isValid(); block = block.next()) {
+            const int row = block.blockNumber();
+            if (fold != folds_.cend() && row > fold->last) {
+                ++fold;
+            }
+            const bool visible = fold == folds_.cend() || row <= fold->first;
+            if (block.isVisible() != visible) {
+                block.setVisible(visible);
+                block.setLineCount(visible ? std::max(1, block.layout()->lineCount()) : 0);
+                start = start < 0 ? block.position() : start;
+                end = block.position() + block.length();
+            }
+        }
+        if (start >= 0) {
+            document->markContentsDirty(start, end - start);
+        }
+        placeButtons(view);
+        view->viewport()->update();
+    }
+}
+
+void DiffView::placeButtons(QPlainTextEdit* view) {
+    QScopedValueRollback guard(layingOut_, true);
+    QWidget* viewport = view->viewport();
+    // 只為看得到的區段配置按鈕，捲動時重用 / Reuse buttons as folds scroll through the viewport.
+    const auto buttons = viewport->findChildren<QToolButton*>(QStringLiteral("expandDiffLines"), Qt::FindDirectChildrenOnly);
+    const int top = view->cursorForPosition({0, 0}).blockNumber();
+    int used = 0;
+    for (const Fold& fold : std::as_const(folds_)) {
+        if (fold.first < top) {
+            continue;
+        }
+        QTextCursor cursor(view->document()->findBlockByNumber(fold.first));
+        const int y = view->cursorRect(cursor).top();
+        if (y >= viewport->height()) {
+            break;
+        }
+        auto* button = buttons.value(used++);
+        if (!button) {
+            button = new QToolButton(viewport);
+            button->setObjectName(QStringLiteral("expandDiffLines"));
+            button->setToolButtonStyle(Qt::ToolButtonTextOnly);
+            button->setAutoFillBackground(true);
+            button->setFocusPolicy(Qt::NoFocus);
+            connect(button, &QToolButton::clicked, this, [this, button] {
+                const int first = button->property("row").toInt();
+                reveal(first, first);
+            });
+        }
+        cursor.movePosition(QTextCursor::EndOfBlock);
+        button->setGeometry(0, y, viewport->width(), view->cursorRect(cursor).bottom() - y + 1);
+        button->setProperty("row", fold.first);
+        button->setText(tr("Expand %1 lines").arg(fold.last - fold.first + 1));
+        button->show();
+    }
+    for (; used < buttons.size(); ++used) {
+        buttons.at(used)->hide();
     }
 }
 
@@ -415,6 +583,7 @@ std::optional<DiffView::Lines> DiffView::selectedLines() const {
 void DiffView::setCommented(const QSet<int>& rightLines) {
     if (commented_ != rightLines) {
         commented_ = rightLines;
+        revealMarks(rightLines);
         paintHunks();
     }
 }
@@ -422,12 +591,14 @@ void DiffView::setCommented(const QSet<int>& rightLines) {
 void DiffView::setHinted(const QSet<int>& rightLines) {
     if (hinted_ != rightLines) {
         hinted_ = rightLines;
+        revealMarks(rightLines);
         paintHunks();
     }
 }
 
 void DiffView::showRightLine(int line) {
     if (const auto row = rightLines_.indexOf(line); row >= 0) {
+        reveal(static_cast<int>(row), static_cast<int>(row));
         right_->setTextCursor(QTextCursor(right_->document()->findBlockByNumber(static_cast<int>(row))));
         right_->centerCursor();
     }
@@ -455,6 +626,7 @@ void DiffView::trackCursor(const QPlainTextEdit* view) {
     if (running_ || timer_->isActive()) {
         return;
     }
+    revealSelection(view);
     const int line = view->textCursor().blockNumber();
     current_ = -1;
     for (int i = 0; i < comparison_.hunks.size(); ++i) {

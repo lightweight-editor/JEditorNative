@@ -133,6 +133,7 @@ private:
     ReviewFileModel* model_;
     QListView* list_;
     QComboBox* bases_;
+    QToolButton* fold_ = nullptr;
     QLabel* status_;
     QLabel* notice_;
     QWidget* area_;

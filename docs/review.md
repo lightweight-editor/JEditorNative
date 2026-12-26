@@ -30,6 +30,7 @@ The changed files are on the left and the selected one is on the right, next to 
 | `T` | Put the open comments in an agent's terminal |
 | `Shift+C` | Copy the open comments |
 | `W` | Count whitespace changes as seen, or stop doing so |
+| `F` | Fold or show unchanged lines |
 | `G` | Refresh |
 | `Shift+F` | Mark everything as reviewed |
 
@@ -53,6 +54,12 @@ that an agent wrote before you marked them as seen, they stay on the list. Chang
 a terminal, are listed as before.
 
 Turn off the eye button in the toolbar to go through your own changes as well.
+
+## Focus on the changes
+
+Press `F` in a text review to fold long stretches of unchanged lines on both sides. Each change keeps three lines of context
+on either side. Lines with comments or hints stay visible. Click **Expand** on either side to open one stretch, or press
+`F` again to show the entire file. Folding preserves the original line numbers and your review progress.
 
 ## Whitespace
 

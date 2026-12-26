@@ -16,6 +16,7 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QSignalSpy>
+#include <QTextBlock>
 #include <QToolButton>
 
 #include <algorithm>
@@ -188,6 +189,36 @@ private slots:
         button->click();
         QVERIFY(!je::savedSeenRule().space);
         QVERIFY(je::savedSeenRule().own);
+    }
+
+    void foldSurvivesWhitespaceRealignment() {
+        TestRepo repo;
+        repo.init();
+        const QByteArray context = QByteArray("context\n").repeated(40);
+        repo.write("example.txt", context + "old\n" + context);
+        repo.git({"add", "."});
+        repo.git({"commit", "-qm", "context"});
+        repo.write("example.txt", context + "new\n" + context);
+        Fixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.diff() && fixture.diff()->currentHunk() == 0, kTimeoutMs);
+        auto* fold = fixture.panel.findChild<QToolButton*>("foldUnchanged");
+        QVERIFY(fold && !fold->isChecked());
+        fixture.press(Qt::Key_F);
+        QVERIFY(fold->isChecked());
+        const auto visible = [&fixture](int n) { return fixture.diff()->rightEditor()->document()->findBlockByNumber(n).isVisible(); };
+        QVERIFY(!visible(10));
+        QVERIFY(!visible(70));
+        fixture.press(Qt::Key_W);
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.diff() && fixture.diff()->currentHunk() == 0, kTimeoutMs);
+        QVERIFY(!visible(10));
+        QVERIFY(!visible(70));
+        QCOMPARE(fixture.diff()->rightLineAtCursor(), 40);
+        QCOMPARE(fixture.panel.unseenCount(), 1);
+        fold->click();
+        QVERIFY(visible(10));
+        QVERIFY(visible(70));
+        QCOMPARE(fixture.diff()->selectedLines()->text, QString("new"));
+        fixture.press(Qt::Key_W);
     }
 
     void severalLinesAreChosenWithTheKeyboard() {

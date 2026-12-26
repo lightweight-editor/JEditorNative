@@ -192,8 +192,10 @@ QToolButton* ReviewPanel::addButton(IconId picture, const QString& text, const Q
     button->setAccessibleName(text);
     button->setToolTip(text + QStringLiteral("  ") + keys.first().toString(QKeySequence::NativeText));
     button->setFocusPolicy(Qt::TabFocus);
-    connect(button, &QToolButton::clicked, this, action);
-    addKeys(keys, action);
+    if (action) {
+        connect(button, &QToolButton::clicked, this, action);
+    }
+    addKeys(keys, [button] { button->click(); });
     return button;
 }
 
@@ -232,6 +234,15 @@ void ReviewPanel::createToolbar(QVBoxLayout* layout) {
     top->addWidget(addButton(IconId::Rerun, tr("Undo Revert"), {QKeySequence(Qt::Key_U)}, [this] { undoLastRevert(); }));
     top->addWidget(addButton(IconId::Success, tr("Everything Reviewed"), {QKeySequence(Qt::SHIFT | Qt::Key_F)}, [this] { finish(); }));
     top->addWidget(addButton(IconId::Refresh, tr("Refresh"), {QKeySequence(Qt::Key_G)}, [this] { refresh(); }));
+    fold_ = addButton(IconId::CollapseAll, tr("Fold Unchanged Lines"), {QKeySequence(Qt::Key_F)}, {});
+    fold_->setObjectName(QStringLiteral("foldUnchanged"));
+    fold_->setCheckable(true);
+    connect(fold_, &QToolButton::toggled, this, [this](bool enabled) {
+        if (diff_ != nullptr) {
+            diff_->setFoldUnchanged(enabled);
+        }
+    });
+    top->addWidget(fold_);
     top->addWidget(createRuleButton(IconId::Eye, QStringLiteral("countOwn"), tr("Count My Own Changes as Seen"), &SeenRule::own));
     QToolButton* space = createRuleButton(IconId::Spaces, QStringLiteral("ignoreSpace"), tr("Count Whitespace Changes as Seen"), &SeenRule::space);
     const QKeySequence spaceKey(Qt::Key_W);
@@ -577,6 +588,7 @@ void ReviewPanel::showTexts(const ReviewFile& file, const ReviewTexts& texts) {
                               rule_.space ? std::optional(spaceMeaning(file.change.path)) : std::nullopt);
     diff->setObjectName(QStringLiteral("reviewDiff"));
     diff->useExternalNavigation(hunk_);
+    diff->setFoldUnchanged(fold_->isChecked());
     setView(diff);
     diff_ = diff;
     updateSeenMarks();

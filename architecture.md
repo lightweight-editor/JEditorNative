@@ -463,7 +463,9 @@ even when the window closes.
 `core/SpaceChanges` tells which changes are only whitespace, by the kind of file, and aligns the rows of `DiffView`: with whitespace
 ignored, lines that merely moved face each other. The ids of the changes do not depend on it. `Review::isSeen` takes a `SeenRule`, which says what
 counts as seen without a look (the user's own changes, whitespace), and the worktree overview uses the same saved rule.
-`ui/ReviewPanel` shows it with `DiffView` in the editor area and applies a newer review at once unless the file being read
+`ui/ReviewPanel` owns the fold toggle. In a read-only review, `DiffView` hides matching ranges of text blocks on both sides.
+The original aligned rows still map selections, hints and comments to source lines. Drafts keep every block visible.
+`ReviewPanel` applies a newer review at once unless the file being read
 changed. `core/ReviewComments` keeps the user's comments in the same folder; each one stores the content of its lines, to find its place
 again, and the tree it was written on, so a handled comment opens the comparison with that tree. MCP clients read and answer them.
 `core/ReviewHints` holds the rules for what deserves a second look; every hint has a reason and none has a score. Those that need
