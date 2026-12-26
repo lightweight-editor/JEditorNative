@@ -201,6 +201,12 @@ private slots:
         editor.insertPlainText("local ");
         extras.rollbackLines(&editor, 0);
         QTRY_COMPARE_WITH_TIMEOUT(editor.currentText(), QString::fromUtf8(base), 30000);
+        editor.setPlainText(QString::fromUtf8(base) + "\nextra");
+        extras.rollbackLines(&editor, 1001);
+        QTRY_COMPARE_WITH_TIMEOUT(editor.currentText(), QString::fromUtf8(base), 5000);
+        editor.setPlainText(QString::fromUtf8(base).chopped(1));
+        extras.rollbackLines(&editor, 999);
+        QTRY_COMPARE_WITH_TIMEOUT(editor.currentText(), QString::fromUtf8(base), 5000);
         editor.setFilePath(dir.filePath("untracked.txt"));
         extras.rollbackLines(&editor, 0);
         QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 2, 30000);

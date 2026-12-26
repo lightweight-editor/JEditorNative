@@ -459,17 +459,27 @@ void GitExtras::rollbackLines(CodeEditor* editor, int line) {
                 emit message(tr("Too many changes to revert a single block safely."));
                 return;
             }
-            const auto hunk = hunkAtLine(diff.hunks, line);
+            const int lines = target->document()->blockCount();
+            auto hunk = hunkAtLine(diff.hunks, line);
+            if (!hunk && line == lines - 1) {
+                hunk = hunkAtLine(diff.hunks, lines);
+            }
             if (!hunk) {
                 emit message(tr("There is no change on this line"));
                 return;
             }
             const int end = hunk->currentStart + hunk->currentCount;
+            LspPosition start{hunk->currentStart, 0};
             QString text = diff.left.mid(hunk->baseStart, hunk->baseCount).join(u'\n');
-            if (end < target->document()->blockCount() && hunk->baseCount > 0) {
+            if (end < lines && hunk->baseCount > 0) {
                 text += u'\n';
+            } else if (end == lines && hunk->currentCount == 0) {
+                text.prepend(u'\n');
+            } else if (end == lines && hunk->baseCount == 0 && start.line > 0) {
+                --start.line;
+                start.character = target->document()->findBlockByNumber(start.line).length() - 1;
             }
-            target->applyTextEdits({{{{hunk->currentStart, 0}, {end, 0}}, text}});
+            target->applyTextEdits({{{start, {end, 0}}, text}});
         });
         watcher->setFuture(QtConcurrent::run([headText, current = target->currentText()] { return compareText(headText, current); }));
     });
