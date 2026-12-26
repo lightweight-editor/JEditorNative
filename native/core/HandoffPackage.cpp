@@ -19,7 +19,7 @@
 
 namespace je {
 
-namespace {
+namespace handoffFormat {
 
 using Kind = PackageItem::Kind;
 const QStringList kinds{"scope", "comment", "test", "criterion"};
@@ -199,11 +199,13 @@ bool inside(const QDir& root, const QString& relative, bool& missing) {
     return true;
 }
 
+}  // namespace handoffFormat
+
+using namespace handoffFormat;
+
 QByteArray fingerprint(const HandoffPackage& package) {
     return QCryptographicHash::hash(encodePackage(package), QCryptographicHash::Sha256);
 }
-
-}  // namespace
 
 QByteArray encodePackage(const HandoffPackage& package) {
     QJsonArray items;

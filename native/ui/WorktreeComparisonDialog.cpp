@@ -2,6 +2,7 @@
 
 #include "core/PullRequestFeedback.h"
 #include "core/WorkerPools.h"
+#include "syntax/PythonInterfaceChanges.h"
 #include "ui/DiffView.h"
 #include "ui/UiMetrics.h"
 #include "ui/WorktreePairs.h"
@@ -15,6 +16,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -208,6 +210,8 @@ void WorktreeComparisonDialog::clearPreview() {
 
 void WorktreeComparisonDialog::refresh() {
     cancelAnalysis();
+    interfaceDraft_ = {};
+    interfaces_->setEnabled(false);
     marked_.clear();
     integrate_->setEnabled(false);
     selected_.clear();
@@ -276,6 +280,7 @@ void WorktreeComparisonDialog::fill() {
     left->setText(0, tr("Only A (%1)").arg(left->childCount()));
     right->setText(0, tr("Only B (%1)").arg(right->childCount()));
     files_->expandAll();
+    interfaces_->setEnabled(!comparison_.rows.isEmpty());
     analyze_->setEnabled(!comparison_.rows.isEmpty());
     counts_->setText(tr("Not analyzed: %1").arg(both->childCount()));
     message_->setText(both->childCount() ? tr("Select a file changed in both worktrees to compare it.") : tr("No files changed in both worktrees."));
@@ -406,6 +411,11 @@ QString fileLabel(const WorktreePair& pair, const OverlapAnalysis& analysis, int
 void WorktreeComparisonDialog::layOutAnalysis(QVBoxLayout* layout) {
     auto* row = new QHBoxLayout;
     analyze_ = new QPushButton(tr("Analyze Overlaps"), this);
+    interfaces_ = new QPushButton(tr("Check Interfaces…"), this);
+    interfaces_->setObjectName("checkInterfaces");
+    interfaces_->setEnabled(false);
+    connect(interfaces_, &QPushButton::clicked, this, &WorktreeComparisonDialog::inspectInterfaces);
+    row->addWidget(interfaces_);
     only_ = new QCheckBox(tr("Overlaps only"), this);
     previous_ = new QPushButton(tr("Previous Overlap"), this);
     next_ = new QPushButton(tr("Next Overlap"), this);
@@ -473,7 +483,7 @@ void WorktreeComparisonDialog::layOutSegment(bool canCoordinate) {
         if (item->checkState(0) == Qt::Checked) {
             selected_.append(item);
         }
-        review_->setEnabled(!selected_.isEmpty());
+        review_->setEnabled(!selected_.isEmpty() || !interfaceDraft_.issues.isEmpty());
     });
 }
 
@@ -487,6 +497,284 @@ void WorktreeComparisonDialog::markSources(QTreeWidgetItem* item, const Worktree
     if (pair.right && (!part || part->right.text != part->base.text)) {
         item->setCheckState(2, Qt::Unchecked);
     }
+}
+
+namespace {
+
+class InterfaceReview final : public QDialog {
+public:
+    InterfaceReview(QWidget* parent, WorktreeComparison pair, const QList<GitWorktree>& trees, QString checkpoints,
+                    bool coordinate)
+        : QDialog(parent), pair_(std::move(pair)), checkpoints_(std::move(checkpoints)) {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setWindowTitle(tr("Check Interfaces…"));
+        resize(scaled(kWidth), scaled(kHeight));
+        auto* layout = new QVBoxLayout(this);
+        auto* scope = new QLabel(tr("Select changed Python files. Only direct imports and module functions are checked. "
+                                    "No finding proves compatibility."), this);
+        scope->setWordWrap(true);
+        layout->addWidget(scope);
+        auto* controls = new QHBoxLayout;
+        destination_->setObjectName("interfaceDestination");
+        destination_->addItem(tr("No destination"));
+        for (const auto& tree : trees) {
+            if (!tree.missing && !tree.bare && tree.path != pair_.left.source.path && tree.path != pair_.right.source.path) {
+                destination_->addItem(choiceLabel(tree), tree.path);
+            }
+        }
+        destination_->setMinimumContentsLength(10);
+        destination_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        direction_->addItems({tr("Both directions"), QStringLiteral("A → B"), QStringLiteral("B → A")});
+        all_->setChecked(true);
+        controls->addWidget(all_);
+        controls->addWidget(destination_, 1);
+        controls->addWidget(direction_);
+        controls->addWidget(run_);
+        layout->addLayout(controls);
+        setupPanes(layout);
+        auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
+        add_ = buttons->addButton(tr("Use Selected Calls"), QDialogButtonBox::ActionRole);
+        add_->setObjectName("addInterfaceIssues");
+        add_->setVisible(coordinate && !pair_.incomplete);
+        add_->setEnabled(false);
+        layout->addWidget(buttons);
+        connect(add_, &QPushButton::clicked, this, &QDialog::accept);
+        connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+        connect(all_, &QCheckBox::toggled, this, [this](bool checked) {
+            clearResults();
+            const QSignalBlocker blocker(files_);
+            for (int i = 0; i < files_->count(); ++i) {
+                files_->item(i)->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
+            }
+        });
+        connect(files_, &QListWidget::itemChanged, this, &InterfaceReview::clearResults);
+        connect(direction_, &QComboBox::currentIndexChanged, this, &InterfaceReview::populate);
+        connect(destination_, &QComboBox::currentIndexChanged, this, &InterfaceReview::clearResults);
+        run_->setObjectName("runInterfaces");
+        connect(run_, &QPushButton::clicked, this, &InterfaceReview::analyze);
+    }
+
+    ~InterfaceReview() override {
+        if (cancelled_) {
+            cancelled_->store(true);
+        }
+    }
+
+    Coordination draft() const {
+        Coordination draft;
+        draft.destination = result_.destination;
+        for (int i = 0; i < rows_->topLevelItemCount(); ++i) {
+            const auto* row = rows_->topLevelItem(i);
+            if (row->checkState(0) != Qt::Checked) {
+                continue;
+            }
+            const auto& call = result_.calls.at(row->data(0, Qt::UserRole).toLongLong());
+            const auto& issue = call.issue;
+            const auto& change = result_.changes.at(call.change);
+            const auto origin = !change.current.count ? tr("Ancestor") : issue.definitionRight ? tr("B") : tr("A");
+            const auto other = issue.definitionRight ? tr("A") : tr("B");
+            QStringList lines{issue.name, origin + u' ' + at(issue.definitionPath, issue.definitionLine),
+                              other + u' ' + at(issue.callPath, issue.callLine), issue.reason};
+            if (result_.destination) {
+                lines << tr("Destination") + u' ' + (call.integratedLine ? at(issue.callPath, call.integratedLine) : QString())
+                         + u' ' + call.integratedReason;
+            }
+            draft.items.append(textFromOthers(lines.join(u'\n')));
+            draft.issues.append(issue);
+        }
+        return draft;
+    }
+
+private:
+    static QString at(const QString& path, int line) {
+        return path + u':' + QString::number(line);
+    }
+
+    void setupPanes(QVBoxLayout* layout) {
+        auto* split = new QSplitter(Qt::Vertical, this);
+        auto* top = new QSplitter(split);
+        top->addWidget(files_);
+        for (qsizetype i = 0; i < pair_.rows.size(); ++i) {
+            const auto& row = pair_.rows.at(i);
+            for (const bool right : {false, true}) {
+                const auto& file = right ? row.right : row.left;
+                if (file && (file->path.endsWith(".py") || file->oldPath.endsWith(".py"))) {
+                    auto* item = new QListWidgetItem((right ? tr("B") : tr("A")) + u' ' + file->path, files_);
+                    item->setCheckState(Qt::Checked);
+                    selections_.append(IntegrationSelection{i, right, {}});
+                }
+            }
+        }
+        top->addWidget(rows_);
+        rows_->setObjectName("interfaceResults");
+        rows_->setHeaderLabels({tr("Direction"), tr("Function or call"), tr("Result")});
+        rows_->setRootIsDecorated(false);
+        rows_->header()->setSectionResizeMode(QHeaderView::Interactive);
+        rows_->setColumnWidth(1, scaled(240));
+        top->setStretchFactor(1, 1);
+        auto* panes = new QSplitter(split);
+        for (auto* pane : {before_, after_, target_}) {
+            panes->addWidget(pane);
+            pane->setReadOnly(true);
+            pane->setLineWrapMode(QPlainTextEdit::NoWrap);
+        }
+        target_->setObjectName("interfaceTarget");
+        target_->hide();
+        layout->addWidget(split, 1);
+        connect(rows_, &QTreeWidget::currentItemChanged, this, &InterfaceReview::preview);
+        connect(rows_, &QTreeWidget::itemChanged, this, [this] {
+            bool checked = false;
+            for (int i = 0; i < rows_->topLevelItemCount(); ++i) {
+                checked |= rows_->topLevelItem(i)->checkState(0) == Qt::Checked;
+            }
+            add_->setEnabled(checked);
+        });
+    }
+
+    void clearResults() {
+        rows_->clear();
+        result_ = {};
+        add_->setEnabled(false);
+        preview(nullptr);
+    }
+
+    void analyze() {
+        if (cancelled_) {
+            cancelled_->store(true);
+            reset();
+            return;
+        }
+        clearResults();
+        QList<IntegrationSelection> selected;
+        for (int i = 0; i < files_->count(); ++i) {
+            if (files_->item(i)->checkState() == Qt::Checked) {
+                selected.append(selections_.at(i));
+            }
+        }
+        files_->setEnabled(false);
+        all_->setEnabled(false);
+        destination_->setEnabled(false);
+        direction_->setEnabled(false);
+        run_->setText(tr("Cancel Analysis"));
+        cancelled_ = std::make_shared<std::atomic_bool>(false);
+        auto* watcher = new QFutureWatcher<PythonInterfaces>(this);
+        connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, token = cancelled_] {
+            watcher->deleteLater();
+            if (cancelled_ != token || token->load()) {
+                return;
+            }
+            reset();
+            result_ = watcher->result();
+            populate();
+        });
+        watcher->setFuture(QtConcurrent::run(comparisonPool(), &inspectPythonInterfaces, pair_, selected,
+                                             destination_->currentData().toString(), checkpoints_, cancelled_));
+    }
+
+    void reset() {
+        cancelled_.reset();
+        files_->setEnabled(true);
+        all_->setEnabled(true);
+        destination_->setEnabled(true);
+        direction_->setEnabled(true);
+        run_->setText(tr("Analyze"));
+    }
+
+    void populate() {
+        rows_->clear();
+        add_->setEnabled(false);
+        const auto show = [this](bool right) {
+            return direction_->currentIndex() == 0 || direction_->currentIndex() == (right ? 2 : 1);
+        };
+        const QSignalBlocker blocker(rows_);
+        for (qsizetype i = 0; i < result_.changes.size(); ++i) {
+            const auto& change = result_.changes.at(i);
+            if (show(change.right)) {
+                auto* row = new QTreeWidgetItem(rows_, {change.right ? tr("B") : tr("A"), change.name, change.summary});
+                row->setData(0, Qt::UserRole, -i - 1);
+            }
+        }
+        for (qsizetype i = 0; i < result_.calls.size(); ++i) {
+            const auto& call = result_.calls.at(i);
+            const auto& issue = call.issue;
+            if (show(issue.definitionRight)) {
+                auto* row = new QTreeWidgetItem(rows_, {issue.definitionRight ? QStringLiteral("B → A") : QStringLiteral("A → B"),
+                                                         at(issue.callPath, issue.callLine), issue.reason});
+                row->setData(0, Qt::UserRole, i);
+                if (!add_->isHidden()) {
+                    row->setCheckState(0, Qt::Unchecked);
+                }
+            }
+        }
+        for (const auto& reason : result_.skipped) {
+            new QTreeWidgetItem(rows_, {tr("Review"), {}, reason});
+        }
+        if (!rows_->topLevelItemCount()) {
+            new QTreeWidgetItem(rows_, {tr("Review"), {}, tr("No matching changes in selection")});
+        }
+        auto* first = rows_->topLevelItem(0);
+        rows_->setCurrentItem(first);
+        preview(first);
+    }
+
+    void preview(QTreeWidgetItem* item) {
+        before_->clear();
+        after_->clear();
+        target_->hide();
+        target_->clear();
+        if (!item || !item->data(0, Qt::UserRole).isValid()) {
+            before_->setPlainText(item ? item->text(2) : QString());
+            return;
+        }
+        const auto index = item->data(0, Qt::UserRole).toLongLong();
+        const auto* call = index < 0 ? nullptr : &result_.calls.at(index);
+        const auto& change = result_.changes.at(call ? call->change : -index - 1);
+        const auto definition = [&](const QString& label, const OverlapRange& range) {
+            return range.count ? label + u' ' + at(change.path, range.start + 1) + u'\n' + range.text : QString();
+        };
+        const auto current = definition(change.right ? tr("B") : tr("A"), change.current);
+        const auto ancestor = definition(tr("Ancestor"), change.ancestor);
+        if (!call) {
+            before_->setPlainText(ancestor);
+            after_->setPlainText(current + u'\n' + change.parameters.join(u'\n'));
+            return;
+        }
+        before_->setPlainText(change.name + u'\n' + (current.isEmpty() ? ancestor : current));
+        after_->setPlainText(at(call->issue.callPath, call->issue.callLine) + u'\n' + call->importText + u'\n'
+                             + call->expression + u'\n' + call->issue.reason);
+        if (result_.destination) {
+            target_->setPlainText(tr("Destination") + u'\n' + call->integratedExpression + u'\n' + call->integratedReason);
+            target_->show();
+        }
+    }
+
+    WorktreeComparison pair_;
+    QString checkpoints_;
+    QList<IntegrationSelection> selections_;
+    PythonInterfaces result_;
+    std::shared_ptr<std::atomic_bool> cancelled_;
+    QListWidget* files_ = new QListWidget(this);
+    QCheckBox* all_ = new QCheckBox(tr("Select all"), this);
+    QComboBox* destination_ = new QComboBox(this);
+    QComboBox* direction_ = new QComboBox(this);
+    QTreeWidget* rows_ = new QTreeWidget(this);
+    QPlainTextEdit* before_ = new QPlainTextEdit(this);
+    QPlainTextEdit* after_ = new QPlainTextEdit(this);
+    QPlainTextEdit* target_ = new QPlainTextEdit(this);
+    QPushButton* run_ = new QPushButton(tr("Analyze"), this);
+    QPushButton* add_ = nullptr;
+};
+
+}  // namespace
+
+void WorktreeComparisonDialog::inspectInterfaces() {
+    auto* review = new InterfaceReview(this, comparison_, trees_, checkpoints_, !review_->isHidden());
+    connect(review, &QDialog::accepted, this, [this, review] {
+        interfaceDraft_ = review->draft();
+        review_->setEnabled(!interfaceDraft_.issues.isEmpty() || !selected_.isEmpty());
+        review_->setFocus();
+    });
+    review->open();
 }
 
 void WorktreeComparisonDialog::inspectIntegration() {
@@ -668,6 +956,9 @@ Coordination WorktreeComparisonDialog::coordination() const {
     const auto& left = comparison_.left;
     const auto& right = comparison_.right;
     Coordination result{left.source.path, right.source.path, comparison_.base, left.tree, right.tree, {}, left.source, right.source, {}};
+    result.issues = interfaceDraft_.issues;
+    result.destination = interfaceDraft_.destination;
+    result.items = interfaceDraft_.items;
     for (auto* item : selected_) {
         result.pairs.append(comparison_.rows.at(item->parent()->data(0, Qt::UserRole).toLongLong()));
         result.items.append(instructions(item));

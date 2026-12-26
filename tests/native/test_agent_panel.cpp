@@ -5,6 +5,11 @@
 #include "core/AgentLimitWatch.h"
 #include "core/AgentUsage.h"
 #include "core/LaunchRequest.h"
+#include "core/HandoffReply.h"
+#include "ui/HandoffTransfer.h"
+#include "ui/HandoffImpactView.h"
+#include "core/WorktreeComparison.h"
+#include <QCheckBox>
 #include "core/ProcessList.h"
 #include "core/Settings.h"
 #include "core/ReviewComments.h"
@@ -220,6 +225,129 @@ private slots:
         QVERIFY(preview->toPlainText().contains("first item"));
         QVERIFY(!preview->toPlainText().contains("second item"));
         draft->reject();
+    }
+
+    void replyOnlyIncludesItemsAnsweredHere() {
+        Window w;
+        const auto path = w.root + "/incoming.json";
+        const je::HandoffPackage source{.id = "dispatch", .items = {
+            {.id = "1", .kind = je::PackageItem::Criterion, .text = "secret note"},
+            {.id = "2", .kind = je::PackageItem::Criterion, .text = "other work"}}};
+        write(path, je::encodePackage(source));
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        je::HandoffTransfer transfer(draft);
+        transfer.open();
+        auto* keep = draft->findChild<QPushButton*>("packageKeep");
+        auto* incoming = draft->findChild<QListWidget*>("packageItems");
+        transfer.readFile(path);
+        QTRY_COMPARE_WITH_TIMEOUT(incoming->count(), 2, kTimeoutMs);
+        incoming->item(0)->setCheckState(Qt::Checked);
+        incoming->item(1)->setCheckState(Qt::Checked);
+        keep->click();
+        auto* inbox = draft->findChild<QListWidget*>("packageInbox");
+        QCOMPARE(inbox->count(), 2);
+        inbox->setCurrentRow(0);
+        QByteArray preview;
+        QTimer::singleShot(0, draft, [&] {
+            auto* state = draft->findChild<QComboBox*>("replyState");
+            state->setCurrentIndex(3);
+            QTest::keyClicks(draft->findChild<QLineEdit*>("replyNote"), "which limit?");
+            preview = draft->findChild<QPlainTextEdit*>("replyPreview")->toPlainText().toUtf8();
+            qobject_cast<QDialog*>(state->window())->reject();
+        });
+        draft->findChild<QPushButton*>("packageReply")->click();
+        const auto result = je::decodeReply(preview);
+        QVERIFY2(result.sheet, qPrintable(result.error));
+        QCOMPARE(result.sheet->items.size(), 1);
+        QCOMPARE(result.sheet->source, je::reference(source));
+        QCOMPARE(result.sheet->items.first().state, je::ReplyState::Clarify);
+        QCOMPARE(result.sheet->items.first().note, "which limit?");
+        QVERIFY(!preview.contains("secret note"));
+        QVERIFY(!preview.contains("other work"));
+        qobject_cast<QDialog*>(inbox->window())->reject();
+        draft->reject();
+    }
+
+    void unansweredQuestionCanBePrepared() {
+        Window w;
+        write(w.root + "/refund.py", "cap = 100\n");
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        QTimer::singleShot(0, draft, [draft] {
+            auto* question = draft->findChild<QLineEdit*>("clarificationText");
+            question->setText("What is the cap?");
+            draft->findChild<QPushButton*>("clarificationPrepare")->click();
+        });
+        draft->findChild<QPushButton*>("handoffQuestions")->click();
+        auto* preview = draft->findChild<QPlainTextEdit*>("handoffPreview");
+        QTRY_VERIFY_WITH_TIMEOUT(preview->toPlainText().contains("What is the cap?"), kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(draft->findChild<QPushButton*>("handoffCopy")->isEnabled(), kTimeoutMs);
+        QVERIFY(draft->teamSummary().contains("What is the cap?"));
+        draft->reject();
+    }
+
+    void shareOnlySelectedChangeFields() {
+        QDialog parent;
+        je::HandoffTeam team;
+        team.source.items.append({je::HandoffItem::Kind::Criterion, "criterion", "Private requirement"});
+        team.accepted.details[0] = {"unchanged", "old result"};
+        QTimer::singleShot(0, &parent, [&] {
+            auto* list = parent.findChild<QListWidget*>();
+            auto* preview = parent.findChild<QPlainTextEdit*>();
+            const bool empty = preview->toPlainText().isEmpty();
+            const int count = list->count();
+            if (count) {
+                list->item(count - 1)->setCheckState(Qt::Checked);
+            }
+            const QString text = preview->toPlainText();
+            parent.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+            QVERIFY(empty);
+            QCOMPARE(count, 3);
+            QCOMPARE(text, QStringLiteral("#1 + new result"));
+        });
+        je::shareChangedItems(&parent, team, {{0, {"unchanged", "private note", "new result"}}});
+    }
+
+    void impactSelectionStaysWithItsCondition() {
+        QDialog parent;
+        je::HandoffTeam team;
+        team.source.items.append({je::HandoffItem::Kind::Criterion, "criterion", "Bound refund"});
+        team.source.items.append({je::HandoffItem::Kind::Criterion, "criterion", "Render report"});
+        QVERIFY(team.add("Pricing", je::PartRole::Fix));
+        QVERIFY(team.add("Report", je::PartRole::Test));
+        team.assign(0, 0, true);
+        team.assign(1, 1, true);
+        team.waitFor(1, 0, true);
+        je::IntegrationReport report;
+        report.tree = "current";
+        report.items = {{.path = "refund.py", .status = je::IntegrationStatus::Same},
+                        {.path = "report.py", .status = je::IntegrationStatus::Missing}};
+        je::RerunSelection plan;
+        QTimer::singleShot(0, &parent, [&] {
+            auto* changes = parent.findChild<QTreeWidget*>("impactChanges");
+            const int paths = parent.findChild<QTreeWidget*>("impactPaths")->topLevelItemCount();
+            changes->topLevelItem(0)->setCheckState(0, Qt::Checked);
+            parent.findChild<QCheckBox*>("impactReopen")->setChecked(true);
+            parent.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            QCOMPARE(paths, 2);
+        });
+        QVERIFY(je::reviewImpact(&parent, team, 0, &report, nullptr, {}, plan));
+        const auto first = team.checks.value(0);
+        QVERIFY(first.reopen && first.integration);
+        QVERIFY(je::satisfiesChanges(report, first.links));
+        QVERIFY(!je::satisfiesChanges(report, team.checks.value(1).links));
+        QVERIFY(!team.checks.value(1).reopen);
+        report.tree = "later";
+        QTimer::singleShot(0, &parent, [&] {
+            auto* changes = parent.findChild<QTreeWidget*>("impactChanges");
+            const int count = changes->topLevelItemCount();
+            parent.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+            QCOMPARE(count, 3);
+        });
+        QVERIFY(!je::reviewImpact(&parent, team, 0, &report, nullptr, {}, plan));
+        QCOMPARE(team.checks.value(0), first);
+        QVERIFY(!je::satisfiesChanges(report, first.links));
     }
 
     void integrationNeedsCurrentConfirmation() {

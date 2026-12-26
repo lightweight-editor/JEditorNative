@@ -334,7 +334,8 @@ QStringList TestsPanel::handoffGaps(int number, const QString& tree, bool requir
         if (!target.isEmpty() && target != id) {
             continue;
         }
-        if (!handoffPassed(number, id, tree)) {
+        gaps.append(environmentGaps(number, id, tree));
+        if (!runPassed(number, id, tree)) {
             gaps.append(id + QStringLiteral(" · ") + tr("Local rerun required"));
         }
         const auto pair = group.comparisons.value(id);

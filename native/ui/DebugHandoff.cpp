@@ -6,6 +6,9 @@
 
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QComboBox>
+#include <QLineEdit>
+#include <QRegularExpression>
 #include <QDir>
 #include <QHash>
 #include <QHeaderView>
@@ -17,6 +20,34 @@
 #include <QVBoxLayout>
 
 namespace je {
+
+QString DebugExpectation::comparison(const DebugVariable& actual) const {
+    if (actual.name.isEmpty() || actual.name != name || actual.value.isEmpty()) {
+        return SharedDebug::tr("Not loaded");
+    }
+    if (actual.value.contains(QStringLiteral("...")) || actual.value.contains(QChar(0x2026))) {
+        return SharedDebug::tr("Truncated");
+    }
+    if (!type.isEmpty() && actual.type != type) {
+        return actual.type.isEmpty() ? SharedDebug::tr("Unknown") : SharedDebug::tr("Different type");
+    }
+    const bool match = operation == QStringLiteral("!=") ? value != actual.value : value == actual.value;
+    return match ? SharedDebug::tr("Matches") : SharedDebug::tr("Different value");
+}
+
+void SharedDebug::setExpectation(DebugExpectation expected) {
+    if (isActive() && !clientControls()) {
+        expected_ = std::move(expected);
+    }
+}
+
+void SharedDebug::clearComparison() {
+    history_.clear();
+    expected_ = {};
+    if (picker_) {
+        picker_->reject();
+    }
+}
 
 bool DebugStop::sameFrame(const DebugStop& other) const {
     if (process != other.process || thread <= 0 || thread != other.thread || frame < 0 || frame != other.frame ||
@@ -42,7 +73,9 @@ namespace {
 constexpr int kWidth = 760;
 constexpr int kHeight = 520;
 constexpr int kLabelWidth = 170;
-enum Column { Field, Value, Previous, Change };
+constexpr int kHistoryLimit = 20;
+constexpr int kMaxHistoryWidth = 256;
+enum Column { Field, Value, Previous, Change, Expected, ComparisonResult, Older, Type };
 
 QString location(const DebugFrame& frame, const QString& root) {
     if (frame.path.isEmpty()) {
@@ -70,32 +103,44 @@ void addStack(QTreeWidget* tree, const DebugStop& stop, const QString& reason, c
     }
 }
 
-void addLocals(QTreeWidget* tree, const QList<DebugVariable>& locals, const std::optional<DebugStop>& previous, bool match) {
+void addLocals(QTreeWidget* tree, const QList<DebugVariable>& locals, const QList<DebugStop>& history, bool match) {
     const QSignalBlocker blocker(tree);
     QHash<QString, QTreeWidgetItem*> rows;
     for (const auto& variable : locals) {
         auto* item = addField(tree, variable.name, variable.value);
+        item->setText(Type, variable.type);
         rows.insert(variable.name, rows.contains(variable.name) ? nullptr : item);
     }
-    if (!previous) {
+    if (history.isEmpty()) {
         return;
     }
-    for (const auto& [name, value] : previous->values) {
+    for (const auto& [name, value] : history.first().values) {
         auto* item = rows.value(name);
         if (!item) {
             item = new QTreeWidgetItem(tree, {name});
             item->setDisabled(true);
+            rows.insert(name, item);
         } else if (match) {
             item->setText(Change, item->text(Value) == value ? SharedDebug::tr("Unchanged") : SharedDebug::tr("Changed"));
         }
         item->setText(Previous, value);
+    }
+    if (history.size() > 1) {
+        for (const auto& [name, value] : history.last().values) {
+            auto* item = rows.value(name);
+            if (!item) {
+                item = new QTreeWidgetItem(tree, {name});
+                item->setDisabled(true);
+            }
+            item->setText(Older, value);
+        }
     }
 }
 
 class StopPicker final : public QDialog {
 public:
     StopPicker(DebugPanel* panel, const DebugStop& stop, const QString& reason, const QString& root,
-               const std::optional<DebugStop>& previous)
+               const QList<DebugStop>& history, const DebugExpectation& expected)
         : QDialog(panel->window()), fields(new QTreeWidget(this)), preview(new QPlainTextEdit(this)) {
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle(SharedDebug::tr("Choose Stop Details for Handoff…"));
@@ -105,37 +150,92 @@ public:
         note->setWordWrap(true);
         layout->addWidget(note);
         fields->setHeaderLabels({SharedDebug::tr("Include"), SharedDebug::tr("Current value"),
-                                 SharedDebug::tr("Remembered value"), SharedDebug::tr("Change")});
+                                 SharedDebug::tr("History 1"), SharedDebug::tr("Change"), SharedDebug::tr("Expected"),
+                                 SharedDebug::tr("Comparison"), SharedDebug::tr("History 2"), SharedDebug::tr("Type")});
         fields->header()->setStretchLastSection(false);
         fields->setColumnWidth(Field, scaled(kLabelWidth));
         fields->header()->setSectionResizeMode(Value, QHeaderView::Stretch);
         fields->header()->setSectionResizeMode(Previous, QHeaderView::Stretch);
-        fields->setColumnHidden(Previous, !previous);
-        fields->setColumnHidden(Change, !previous);
+        fields->setColumnHidden(Previous, history.isEmpty());
+        fields->setColumnHidden(Change, history.isEmpty());
+        fields->setColumnHidden(Older, history.size() < 2);
         fields->setRootIsDecorated(false);
         fields->setUniformRowHeights(true);
         addStack(fields, stop, reason, root);
         firstLocal = fields->topLevelItemCount();
-        const bool match = previous && stop.sameFrame(*previous);
-        if (previous && !match) {
+        const bool match = !history.isEmpty() && stop.sameFrame(history.first());
+        if (!history.isEmpty() && !match) {
             layout->addWidget(new QLabel(SharedDebug::tr("Frame match uncertain. Compare the two columns manually."), this));
         }
         const auto locals = panel->loadedLocals();
-        addLocals(fields, locals, previous, match);
+        addLocals(fields, locals, history, match);
+        expectation(layout, expected);
         if (locals.isEmpty()) {
-            connect(panel, &DebugPanel::localsLoaded, this, [this, panel, previous, match] {
+            connect(panel, &DebugPanel::localsLoaded, this, [this, panel, history, match] {
                 while (fields->topLevelItemCount() > firstLocal) {
                     delete fields->takeTopLevelItem(firstLocal);
                 }
-                addLocals(fields, panel->loadedLocals(), previous, match);
+                addLocals(fields, panel->loadedLocals(), history, match);
+                compare();
             }, Qt::SingleShotConnection);
         }
         layout->addWidget(fields, 2);
         preview->setReadOnly(true);
         layout->addWidget(preview, 1);
+        historyPreview = new QPlainTextEdit(this);
+        historyPreview->setReadOnly(true);
+        historyPreview->setObjectName("localHistoryPreview");
+        layout->addWidget(historyPreview, 1);
         layout->addWidget(buttons());
         connect(fields, &QTreeWidget::itemChanged, this, [this] { refresh(); });
         refresh();
+    }
+
+    void expectation(QVBoxLayout* layout, const DebugExpectation& expected) {
+        auto* row = new QHBoxLayout;
+        name = new QLineEdit(expected.name, this);
+        name->setPlaceholderText(SharedDebug::tr("Variable"));
+        type = new QLineEdit(expected.type, this);
+        type->setObjectName("expectedType");
+        type->setPlaceholderText(SharedDebug::tr("Type"));
+        value = new QLineEdit(expected.value, this);
+        value->setObjectName("expectedValue");
+        value->setPlaceholderText(SharedDebug::tr("Expected"));
+        operation = new QComboBox(this);
+        operation->addItems({QStringLiteral("=="), QStringLiteral("!=")});
+        operation->setCurrentText(expected.operation);
+        for (auto* edit : {name, type, value}) {
+            row->addWidget(edit);
+            connect(edit, &QLineEdit::textChanged, this, [this] { compare(); });
+        }
+        row->insertWidget(2, operation);
+        connect(operation, &QComboBox::currentIndexChanged, this, [this] { compare(); });
+        connect(fields, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem* item) {
+            if (item && !item->isDisabled() && fields->indexOfTopLevelItem(item) >= firstLocal) {
+                name->setText(item->text(Field));
+            }
+        });
+        result = new QLabel(this);
+        row->addWidget(result);
+        clear = new QPushButton(SharedDebug::tr("Clear comparison"), this);
+        row->addWidget(clear);
+        layout->addLayout(row);
+        compare();
+    }
+
+    void compare() {
+        const QSignalBlocker block(fields);
+        DebugExpectation expected{name->text(), type->text(), value->text(), operation->currentText()};
+        result->setText(expected.name.isEmpty() ? QString() : SharedDebug::tr("Not loaded"));
+        for (int i = firstLocal; i < fields->topLevelItemCount(); ++i) {
+            auto* item = fields->topLevelItem(i);
+            const bool active = item->text(Field) == expected.name && !item->isDisabled();
+            item->setText(Expected, active ? expected.operation + u' ' + expected.value : QString());
+            if (active) {
+                result->setText(expected.comparison({item->text(Field), item->text(Value), item->text(Type)}));
+            }
+            item->setText(ComparisonResult, active ? result->text() : QString());
+        }
     }
 
     QDialogButtonBox* buttons() {
@@ -153,6 +253,7 @@ public:
                 row->setData(Value, Qt::UserRole, true);
                 row->setText(Value, QStringLiteral("[…]"));
                 row->setText(Change, {});
+                compare();
             }
         });
         return box;
@@ -161,25 +262,40 @@ public:
     void refresh() {
         selected.clear();
         QStringList lines;
+        QStringList local;
+        static const QRegularExpression sensitive(QStringLiteral("secret|pass|credential|token|key|auth|cookie"),
+                                                   QRegularExpression::CaseInsensitiveOption);
         for (int i = 0; i < fields->topLevelItemCount(); ++i) {
             const auto* row = fields->topLevelItem(i);
-            if (row->checkState(Field) != Qt::Checked) {
+            if (row->isDisabled() || row->checkState(Field) != Qt::Checked) {
                 continue;
             }
-            lines.append(row->text(Field) + QStringLiteral(" = ") + row->text(Value));
+            lines.append(row->text(Field) + QStringLiteral(" = ") + (i < firstLocal ? row->text(Value) : QStringLiteral("[…]")));
             if (i >= firstLocal && !row->data(Value, Qt::UserRole).toBool()) {
-                selected.append({row->text(Field), row->text(Value)});
+                const auto field = row->text(Field);
+                const auto saved = sensitive.match(field).hasMatch() ? QStringLiteral("[…]") : row->text(Value).left(kMaxHistoryWidth);
+                selected.append({field, saved});
+                local << field + QStringLiteral(" = ") + saved;
             }
         }
         preview->setPlainText(lines.join(u'\n'));
         add->setEnabled(!lines.isEmpty());
-        remember->setEnabled(!selected.isEmpty());
+        historyPreview->setVisible(!local.isEmpty());
+        historyPreview->setPlainText(SharedDebug::tr("Local history preview (up to 20 fields)") + u'\n' + local.join(u'\n'));
+        remember->setEnabled(!selected.isEmpty() && selected.size() <= kHistoryLimit);
     }
 
     QTreeWidget* fields;
     QPlainTextEdit* preview;
     QPushButton* remember;
     QPushButton* add;
+    QPushButton* clear;
+    QLineEdit* name;
+    QLineEdit* type;
+    QLineEdit* value;
+    QComboBox* operation;
+    QLabel* result;
+    QPlainTextEdit* historyPreview;
     int firstLocal;
     QList<QPair<QString, QString>> selected;
 };
@@ -202,7 +318,7 @@ QDialog* SharedDebug::chooseStop(DebugPanel* panel, const QString& root) {
         return picker_;
     }
     const DebugStop stop{session_->currentProcess(), session_->currentThread(), session_->currentFrame(), session_->frames(), {}};
-    auto* dialog = new StopPicker(panel, stop, session_->stopReason(), root, remembered_);
+    auto* dialog = new StopPicker(panel, stop, session_->stopReason(), root, history_, expected_);
     picker_ = dialog;
     connect(this, &SharedDebug::stopExpired, dialog, &QDialog::reject);
     connect(session_, &DebugSession::scopesChanged, dialog, [this, dialog, frame = stop.frame] {
@@ -211,10 +327,18 @@ QDialog* SharedDebug::chooseStop(DebugPanel* panel, const QString& root) {
         }
     });
     const auto current = stopCurrent();
+    connect(dialog->clear, &QPushButton::clicked, this, &SharedDebug::clearComparison);
     connect(dialog->remember, &QPushButton::clicked, dialog, [this, dialog, stop, current] {
         if (current() && dialog->isVisible()) {
-            remembered_ = stop;
-            remembered_->values = dialog->selected;
+            if (!history_.isEmpty() && lastRemembered_ == stopRevision_) {
+                history_.removeFirst();
+            }
+            lastRemembered_ = stopRevision_;
+            history_.prepend(stop);
+            history_.first().values = dialog->selected;
+            if (history_.size() > 2) {
+                history_.removeLast();
+            }
             dialog->remember->setText(tr("Variables Remembered"));
         }
     });

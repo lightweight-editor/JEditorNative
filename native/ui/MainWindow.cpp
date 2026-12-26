@@ -737,7 +737,8 @@ void MainWindow::answer(const LaunchRequest& request) {
 }
 
 void MainWindow::openProject(const QString& root) {
-    if (!confirmClose(editors(), [this, root] { openProject(root); }) || !confirmStopProjectProcesses()) {
+    if (!confirmClose(editors(), [this, root] { openProject(root); }) ||
+        (handoff_ && !handoff_->canCloseTransfer()) || !confirmStopProjectProcesses()) {
         return;
     }
     hideWelcome();
@@ -1410,7 +1411,7 @@ void MainWindow::saveSession() {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
-    if (!confirmClose(editors(), [this] { close(); })) {
+    if (!confirmClose(editors(), [this] { close(); }) || (handoff_ && !handoff_->canCloseTransfer())) {
         event->ignore();
         return;
     }

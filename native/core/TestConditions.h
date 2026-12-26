@@ -17,6 +17,7 @@ struct TestConditions {
     QString fixtureDigest;
     QStringList fixtures;
     QMap<int, QString> lines;
+    QString pythonVersion;
 };
 
 enum class Comparison { Same, Changed, Unknown };

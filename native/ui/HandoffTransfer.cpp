@@ -5,6 +5,7 @@
 #include "core/ReviewComments.h"
 #include "core/WorkerPools.h"
 #include "ui/AgentHandoffDialog.h"
+#include "ui/HandoffReplies.h"
 #include "ui/TestsPanel.h"
 
 #include <QCheckBox>
@@ -123,6 +124,7 @@ HandoffTransfer::HandoffTransfer(AgentHandoffDialog* owner) : owner_(owner), win
     createImport(tab(tr("Open file")));
     createInbox(tab(tr("In this window")));
     createExport(tab(tr("Export copy")));
+    replies_ = std::make_shared<HandoffReplies>(this, tab(tr("Check replies")));
     auto* bar = new QHBoxLayout;
     layout->addLayout(bar);
     bar->addStretch();
@@ -161,6 +163,7 @@ void HandoffTransfer::open() {
     include_->setEnabled(false);
     open_->setEnabled(true);
     refreshInbox();
+    replies_->refresh();
     const auto* receipt = owner_->history_.current();
     tabs_->setTabEnabled(2, receipt != nullptr);
     tabs_->setCurrentIndex(receipt && owner_->isVisible() ? 2 : 0);
@@ -189,12 +192,13 @@ void HandoffTransfer::createImport(QVBoxLayout* layout) {
     include_->setAutoDefault(false);
     include_->setObjectName("packageKeep");
     layout->addWidget(include_);
-    QObject::connect(open_, &QPushButton::clicked, window_, [this] { readFile(); });
+    QObject::connect(open_, &QPushButton::clicked, window_, [this] {
+        readFile(QFileDialog::getOpenFileName(window_, tr("Open handoff file…"), {}, "JSON (*.json)"));
+    });
     QObject::connect(include_, &QPushButton::clicked, window_, [this] { includeChecked(); });
 }
 
-void HandoffTransfer::readFile() {
-    const auto path = QFileDialog::getOpenFileName(window_, tr("Open handoff file…"), {}, "JSON (*.json)");
+void HandoffTransfer::readFile(const QString& path) {
     if (path.isEmpty() || !current()) return;
     open_->setEnabled(false);
     include_->setEnabled(false);
@@ -279,6 +283,11 @@ void HandoffTransfer::createInbox(QVBoxLayout* layout) {
     review_ = action(row, tr("Compare test…"), "packageCompare");
     auto* remove = action(row, tr("Remove item"), "packageRemove");
     auto* draft = action(row, tr("Add checked to draft"), "packageDraft");
+    auto* reply = action(row, tr("Reply…"), "packageReply");
+    QObject::connect(reply, &QPushButton::clicked, window_, [this] {
+        const int index = selected_->currentRow();
+        if (index >= 0) replies_->compose(inbox_.items.at(index));
+    });
     QObject::connect(selected_, &QListWidget::currentRowChanged, window_, [this](int i) { showItem(i); });
     QObject::connect(remove, &QPushButton::clicked, window_, [this] {
         const int index = selected_->currentRow();
@@ -526,11 +535,17 @@ void HandoffTransfer::saveAs() {
     const auto path = QFileDialog::getSaveFileName(window_, tr("Save copy as…"), package_.id + ".json", "JSON (*.json)");
     if (path.isEmpty() || !current()) return;
     const auto id = package_.id;
+    const auto read = decodePackage(bytes_);
+    if (!read.package) return;
+    const auto digest = fingerprint(*read.package);
     tabs_->setEnabled(false);
     auto* watcher = new QFutureWatcher<QString>(window_);
-    QObject::connect(watcher, &QFutureWatcherBase::finished, window_, [this, watcher, id, number = receipt_, generation = generation_] {
+    QObject::connect(watcher, &QFutureWatcherBase::finished, window_, [this, watcher, id, digest, number = receipt_, generation = generation_] {
         watcher->deleteLater();
-        if (watcher->result().isEmpty()) previous_[number] = id;
+        if (watcher->result().isEmpty()) {
+            previous_[number] = id;
+            exporters_[digest] = number;
+        }
         if (!current() || generation != generation_) return;
         tabs_->setEnabled(true);
         if (!watcher->result().isEmpty()) {
@@ -550,7 +565,8 @@ namespace {
 class AnchorPicker final : public QDialog {
     Q_DECLARE_TR_FUNCTIONS(HandoffTransfer)
 public:
-    AnchorPicker(QWidget* parent, CheckpointQueue* queue, ImportedItem entry, std::function<void(ReviewComment)> confirmed)
+    AnchorPicker(QWidget* parent, CheckpointQueue* queue, ImportedItem entry, std::function<void(ReviewComment)> confirmed,
+                 bool jump = false)
         : QDialog(parent), queue_(queue), entry_(std::move(entry)), confirmed_(std::move(confirmed)) {
         setObjectName("packageAnchor");
         setAttribute(Qt::WA_DeleteOnClose);
@@ -577,6 +593,11 @@ public:
         auto* buttons = new QHBoxLayout;
         layout->addLayout(buttons);
         confirm_ = action(buttons, tr("Create local comment"), "packageConfirm");
+        if (jump) {
+            comment_->hide();
+            comment_->setText(tr("Open location"));
+            confirm_->setText(tr("Open location"));
+        }
         auto* cancel = action(buttons, tr("Cancel"), "packageCancel");
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
         connect(source, &QPushButton::clicked, this, [this] {
@@ -713,6 +734,20 @@ private:
 };
 
 }  // namespace
+
+bool HandoffTransfer::canClose() {
+    return replies_->canClose();
+}
+
+void HandoffTransfer::jump(const ImportedItem& entry) {
+    auto* picker = new AnchorPicker(window_, owner_->queue_, entry, [this, generation = generation_](const ReviewComment& comment) {
+        if (!current() || generation != generation_) return;
+        window_->accept();
+        if (owner_->isVisible()) owner_->reject();
+        emit owner_->locationRequested(QDir(owner_->project_).filePath(comment.path), comment.line);
+    }, true);
+    picker->open();
+}
 
 void HandoffTransfer::locate(int row) {
     if (!current() || row < 0) return;

@@ -77,7 +77,7 @@ void AgentHandoffDialog::openReceipt(int number, bool tests) {
 }
 
 bool AgentHandoffDialog::acceptAddition(const QString& text) {
-    if (activePart_ >= 0) {
+    if (activePart_ >= 0 || replyGuard_) {
         notice_ = tr("Clear the prepared part before adding items.");
         edit();
         return false;

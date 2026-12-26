@@ -1,0 +1,298 @@
+#include "ui/HandoffImpactView.h"
+
+#include "core/WorktreeComparison.h"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QClipboard>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QHeaderView>
+#include <QLabel>
+#include <QListWidget>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QTabWidget>
+#include <QTextDocument>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+
+namespace je {
+
+namespace {
+
+QString title(const HandoffItem& item) {
+    return item.kind == HandoffItem::Kind::Criterion ? item.body : item.title;
+}
+
+QStringList routeNames(const HandoffTeam& team, const QList<QList<int>>& paths) {
+    QStringList names;
+    for (const auto& path : paths) {
+        QStringList steps;
+        for (int index : path) {
+            steps << team.parts.at(index).name;
+        }
+        names.append(steps.join(QStringLiteral(" → ")));
+    }
+    return names;
+}
+
+QStringList ownersOf(const HandoffTeam& team, const ChangeRef& link) {
+    QStringList items;
+    for (auto it = team.checks.cbegin(); it != team.checks.cend(); ++it) {
+        if (it->links.contains(link)) {
+            items << title(team.source.items.at(it.key()));
+        }
+    }
+    items.sort();
+    return items;
+}
+
+QString changeName(const ChangeRef& ref) {
+    QString name = ref.source + QStringLiteral(" · ") + ref.path;
+    if (ref.targetStart >= 0) {
+        name += QDialog::tr(" · Lines %1–%2").arg(ref.targetStart + 1).arg(ref.targetStart + qMax(1, ref.targetCount));
+    }
+    return name;
+}
+
+QList<ChangeRef> showChanges(QTreeWidget* table, const HandoffTeam& team, int row, const IntegrationReport* report) {
+    table->setObjectName("impactChanges");
+    table->setHeaderLabels({QDialog::tr("Changes"), QDialog::tr("Result"), QDialog::tr("Linked items")});
+    table->header()->setSectionResizeMode(QHeaderView::Stretch);
+    const auto links = team.checks.value(row).links;
+    QList<ChangeRef> refs;
+    if (report) {
+        for (const auto& item : report->items) {
+            const auto link = changeRef(*report, item);
+            refs.append(link);
+            const auto owners = ownersOf(team, link);
+            const auto state = item.satisfied() ? QDialog::tr("Confirmed") : QDialog::tr("Check selected changes in Worktrees.");
+            auto* entry = new QTreeWidgetItem(table, {changeName(link), state, owners.isEmpty() ? QDialog::tr("Unassigned") : owners.join(u'\n')});
+            entry->setCheckState(0, links.contains(link) ? Qt::Checked : Qt::Unchecked);
+            entry->setToolTip(1, Qt::convertFromPlainText(item.reason));
+        }
+    }
+    for (const auto& link : links) {
+        if (!refs.contains(link)) {
+            refs.append(link);
+            auto* entry = new QTreeWidgetItem(table, {changeName(link), QDialog::tr("Version changed"), link.versions.value(2)});
+            entry->setCheckState(0, Qt::Checked);
+        }
+    }
+    return refs;
+}
+
+QStringList showPaths(QTreeWidget* list, const HandoffTeam& team, int row) {
+    list->setObjectName("impactPaths");
+    list->setHeaderLabels({QDialog::tr("Work plan…"), QDialog::tr("Dependency paths"), QDialog::tr("Draft item")});
+    list->header()->setSectionResizeMode(QHeaderView::Stretch);
+    const auto paths = impactOf(team, row);
+    QStringList result;
+    for (auto it = paths.cbegin(); it != paths.cend(); ++it) {
+        const auto& part = team.parts.at(it.key());
+        const auto names = routeNames(team, it.value());
+        QStringList items;
+        for (int i = 0; i < team.source.items.size(); ++i) {
+            if (part.rows.contains(i)) {
+                items << title(team.source.items.at(i));
+            }
+        }
+        auto* entry = new QTreeWidgetItem(list, {part.name + QStringLiteral(" · #%1").arg(part.receipt), names.join(u'\n'), items.join(u'\n')});
+        entry->setData(0, Qt::UserRole, part.receipt);
+        if (part.receipt) {
+            entry->setCheckState(0, Qt::Checked);
+        }
+        for (const auto& name : names) {
+            result << name + QStringLiteral(" · #%1").arg(part.receipt);
+        }
+    }
+    return result;
+}
+
+void showFindings(QListWidget* list, const HandoffTeam& team, int row, const Coordination* comparison) {
+    list->setObjectName("impactCalls");
+    const auto approved = team.findings.value(row);
+    QStringList options = approved;
+    if (comparison) {
+        for (const auto& issue : comparison->issues) {
+            const auto text = QStringLiteral("%1:%2 → %3:%4 · %5\n%6 · %7").arg(issue.definitionPath).arg(issue.definitionLine)
+                .arg(issue.callPath).arg(issue.callLine).arg(issue.reason, comparison->leftTree, comparison->rightTree);
+            if (!options.contains(text)) {
+                options.append(text);
+            }
+        }
+    }
+    for (const auto& label : options) {
+        auto* item = new QListWidgetItem(label, list);
+        item->setCheckState(approved.contains(label) ? Qt::Checked : Qt::Unchecked);
+    }
+}
+
+QStringList delta(const QStringList& before, const QStringList& after) {
+    QStringList lines;
+    for (const auto& item : before) {
+        if (!after.contains(item)) {
+            lines << QStringLiteral("− ") + item;
+        }
+    }
+    for (const auto& item : after) {
+        if (!before.contains(item)) {
+            lines << QStringLiteral("+ ") + item;
+        }
+    }
+    return lines;
+}
+
+struct ImpactDialog : QDialog {
+    QTreeWidget* changes = new QTreeWidget;
+    QTreeWidget* paths = new QTreeWidget;
+    QListWidget* findings = new QListWidget;
+    QCheckBox* pin = new QCheckBox(tr("Remember this forecast"));
+    QCheckBox* reopen = new QCheckBox(tr("Reopen this item"));
+    QList<ChangeRef> refs;
+    QStringList forecast;
+    bool rerun = false;
+    explicit ImpactDialog(QWidget* parent);
+    void fill(const HandoffTeam& team, int row, const QStringList& details);
+    void apply(HandoffTeam& team, int row, RerunSelection& selection) const;
+};
+
+ImpactDialog::ImpactDialog(QWidget* parent) : QDialog(parent) {
+    setWindowTitle(tr("Impact and evidence…"));
+    resize(840, 560);
+    auto* layout = new QVBoxLayout(this);
+    auto* tabs = new QTabWidget;
+    layout->addWidget(tabs);
+    tabs->addTab(paths, tr("Dependency paths"));
+    tabs->addTab(changes, tr("Changes"));
+    tabs->addTab(findings, tr("Confirm related calls"));
+    auto* history = new QPlainTextEdit;
+    history->setReadOnly(true);
+    tabs->addTab(history, tr("Before and now"));
+    layout->addWidget(pin);
+    reopen->setObjectName("impactReopen");
+    layout->addWidget(reopen);
+    auto* actions = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    auto* plan = actions->addButton(tr("Plan reruns…"), QDialogButtonBox::ActionRole);
+    plan->setObjectName("impactRerun");
+    layout->addWidget(actions);
+    connect(actions, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(actions, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(plan, &QPushButton::clicked, this, [this] { rerun = true; accept(); });
+}
+
+void ImpactDialog::fill(const HandoffTeam& team, int row, const QStringList& details) {
+    auto* label = new QLabel(title(team.source.items.at(row)));
+    label->setTextFormat(Qt::PlainText);
+    label->setWordWrap(true);
+    label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    static_cast<QVBoxLayout*>(layout())->insertWidget(0, label);
+    reopen->setChecked(team.checks.value(row).reopen);
+    forecast = showPaths(paths, team, row);
+    QStringList lines;
+    const auto old = team.accepted.details.value(row);
+    if (team.accepted.time.isValid()) {
+        lines << team.accepted.time.toString(Qt::ISODate) << old << tr("Changes") << delta(old, details);
+    }
+    lines << tr("Current") << details;
+    const auto rules = team.checks.value(row);
+    for (const auto& ref : rules.links) {
+        lines << changeName(ref);
+    }
+    if (team.forecasts.contains(row)) {
+        lines << tr("Dependency paths") << delta(team.forecasts.value(row), forecast);
+    }
+    findChild<QPlainTextEdit*>()->setPlainText(lines.join(u'\n'));
+}
+
+void ImpactDialog::apply(HandoffTeam& team, int row, RerunSelection& selection) const {
+    auto& rule = team.checks[row];
+    rule.reopen = reopen->isChecked();
+    rule.links.clear();
+    for (int i = 0; i < refs.size(); ++i) {
+        if (changes->topLevelItem(i)->checkState(0) == Qt::Checked && !rule.links.contains(refs.at(i))) {
+            rule.links.append(refs.at(i));
+        }
+    }
+    rule.integration |= !rule.links.isEmpty();
+    auto& calls = team.findings[row];
+    calls.clear();
+    for (int i = 0; i < findings->count(); ++i) {
+        if (findings->item(i)->checkState() == Qt::Checked) {
+            calls.append(findings->item(i)->text());
+        }
+    }
+    if (pin->isChecked()) {
+        team.forecasts[row] = forecast;
+    }
+    if (rerun) {
+        for (int i = 0; i < paths->topLevelItemCount(); ++i) {
+            const auto* entry = paths->topLevelItem(i);
+            const int number = entry->data(0, Qt::UserRole).toInt();
+            if (number && entry->checkState(0) == Qt::Checked) {
+                selection.receipts.append(number);
+                selection.reasons[number] << title(team.source.items.at(row)) << entry->text(1) << calls;
+            }
+        }
+    }
+}
+
+}  // namespace
+
+bool reviewImpact(QWidget* parent, HandoffTeam& team, int row, const IntegrationReport* report,
+                  const Coordination* comparison, const QStringList& details, RerunSelection& selection) {
+    ImpactDialog dialog(parent);
+    dialog.refs = showChanges(dialog.changes, team, row, report);
+    showFindings(dialog.findings, team, row, comparison);
+    dialog.fill(team, row, details);
+    QObject::connect(qobject_cast<QDialog*>(parent), &QDialog::finished, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) {
+        return false;
+    }
+    dialog.apply(team, row, selection);
+    return true;
+}
+
+void shareChangedItems(QWidget* parent, const HandoffTeam& team, const QMap<int, QStringList>& details) {
+    QDialog dialog(parent);
+    dialog.setWindowTitle(QDialog::tr("Share changes…"));
+    dialog.resize(740, 460);
+    auto* layout = new QVBoxLayout(&dialog);
+    auto* list = new QListWidget;
+    layout->addWidget(list);
+    for (auto it = details.cbegin(); it != details.cend(); ++it) {
+        const auto diff = delta(team.accepted.details.value(it.key()), it.value());
+        const QString number = QStringLiteral("#%1 ").arg(it.key() + 1);
+        for (const auto& field : diff) {
+            auto* item = new QListWidgetItem(number + title(team.source.items.at(it.key())) + u'\n' + field, list);
+            item->setData(Qt::UserRole, number + field);
+            item->setCheckState(Qt::Unchecked);
+        }
+    }
+    auto* preview = new QPlainTextEdit;
+    preview->setReadOnly(true);
+    layout->addWidget(preview);
+    auto* actions = new QDialogButtonBox(QDialogButtonBox::Cancel);
+    auto* copy = actions->addButton(QDialog::tr("Copy"), QDialogButtonBox::AcceptRole);
+    copy->setEnabled(false);
+    layout->addWidget(actions);
+    QObject::connect(list, &QListWidget::itemChanged, &dialog, [=] {
+        QStringList lines;
+        for (int i = 0; i < list->count(); ++i) {
+            if (list->item(i)->checkState() == Qt::Checked) {
+                lines << list->item(i)->data(Qt::UserRole).toString();
+            }
+        }
+        preview->setPlainText(lines.join(QStringLiteral("\n\n")));
+        copy->setEnabled(!lines.isEmpty());
+    });
+    QObject::connect(actions, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    QObject::connect(actions, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    QObject::connect(qobject_cast<QDialog*>(parent), &QDialog::finished, &dialog, &QDialog::reject);
+    if (dialog.exec() == QDialog::Accepted) {
+        QApplication::clipboard()->setText(preview->toPlainText());
+    }
+}
+
+}  // namespace je

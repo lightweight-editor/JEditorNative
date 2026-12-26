@@ -1,4 +1,5 @@
 #include "core/PytestResults.h"
+#include "core/RunConfig.h"
 
 #include <QtTest>
 
@@ -23,6 +24,26 @@ class TestPytestResults : public QObject {
     Q_OBJECT
 
 private slots:
+    void pythonVersionNeverIncludesEnvironmentOrBuildDetails() {
+        QTemporaryDir root;
+        je::RunCommand command;
+        command.workingDirectory = root.path();
+        command.environment.insert("EXAMPLE", "private");
+        const auto path = root.filePath("out.xml");
+        QFile report(path + ".root.cases");
+        QVERIFY(report.open(QIODevice::WriteOnly));
+        report.write(R"j([["python","3.12.3 (private)","pytest","prefix"],"",{"case.py::test_a":[]}])j");
+        report.close();
+        std::atomic_bool cancel = false;
+        const auto samples = je::readTestConditions(path, command, QDateTime::currentDateTimeUtc(), cancel);
+        QCOMPARE(samples.value("case.py::test_a").pythonVersion, "3.12.3");
+        QVERIFY(report.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        report.write(R"j([["python","private 3.12.3","pytest","prefix"],"",{"case.py::test_a":[]}])j");
+        report.close();
+        const auto invalid = je::readTestConditions(path, command, QDateTime::currentDateTimeUtc(), cancel);
+        QVERIFY(invalid.value("case.py::test_a").pythonVersion.isEmpty());
+    }
+
     void errorsCannotEstablishFailure() {
         const auto cases = je::parseJUnitXml(kXml);
         const auto id = cases.last().nodeId;

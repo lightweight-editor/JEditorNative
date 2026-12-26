@@ -637,6 +637,127 @@ private slots:
         QCOMPARE(panel.session(0)->cases.first().outcome, je::TestCaseResult::Outcome::Failed);
     }
 
+    void onlyAnExplicitGroupRunCanVerifyARequiredEnvironment() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QProcess probe;
+        probe.start(python, {"-c", "import pytest"});
+        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode() || QStandardPaths::findExecutable("git").isEmpty()) {
+            QSKIP("requires pytest and git");
+        }
+        QTemporaryDir root, storage;
+        je::CheckpointQueue queue(storage.path());
+        queue.setProject(root.path());
+        je::TestsPanel panel;
+        panel.setHandoffChecks(&queue, [] { return false; });
+        writeFile(root.filePath(".gitignore"), "__pycache__/\n.pytest_cache/\n");
+        writeFile(root.filePath("test_env.py"), "def test_e(): pass\n");
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target = "test_env.py";
+        const QString id = "test_env.py::test_e";
+        auto command = je::buildRunCommand(config, root.path(), python, QProcessEnvironment::systemEnvironment());
+        panel.run("first", command);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        panel.setHandoff(1, panel.session(0)->id, {id});
+        panel.findChild<QToolButton*>("rerunHandoff")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(panel.handoffSummary(1).contains("Samples match"), kTimeoutMs);
+        const auto tree = panel.handoffObservation(1, id)->tree;
+        QVERIFY(panel.handoffVerified(1, tree));
+        panel.run("second", command);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        const auto second = panel.session(0)->id;
+        QVERIFY(panel.setTestEnvironment(1, id, second, false));
+        QVERIFY(panel.handoffVerified(1, tree));
+        QVERIFY(panel.setTestEnvironment(1, id, second, true));
+        QVERIFY(!panel.handoffVerified(1, tree));
+        QVERIFY(panel.rerunReply(second, id) > second);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        QVERIFY(!panel.handoffVerified(1, tree));
+        panel.planReruns({1});
+        auto* list = panel.findChild<QTreeWidget*>("rerunPlan");
+        QCOMPARE(list->topLevelItemCount(), 2);
+        const auto matches = list->findItems("second", Qt::MatchExactly, 1);
+        QCOMPARE(matches.size(), 1);
+        list->setCurrentItem(matches.first());
+        panel.findChild<QPushButton*>("runGroup")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(panel.handoffVerified(1, tree), kTimeoutMs);
+        command.environment.insert("MODE", "changed");
+        panel.run("second", command);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        QVERIFY(!panel.handoffVerified(1, tree));
+        command.environment.remove("MODE");
+        panel.run("second", command);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        QVERIFY(!panel.handoffVerified(1, tree));
+    }
+
+    void planKeepsEnvironmentsSeparateAndRequiresAFullVerification() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QProcess probe;
+        probe.start(python, {"-c", "import pytest"});
+        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode() || QStandardPaths::findExecutable("git").isEmpty()) {
+            QSKIP("requires pytest and git");
+        }
+        QTemporaryDir root, storage;
+        je::CheckpointQueue queue(storage.path());
+        queue.setProject(root.path());
+        je::TestsPanel panel;
+        panel.setHandoffChecks(&queue, [] { return false; });
+        writeFile(root.filePath(".gitignore"), "__pycache__/\n.pytest_cache/\n");
+        writeFile(root.filePath("test_env.py"),
+                  "import os, pytest\n@pytest.mark.parametrize('v',[1,2])\ndef test_e(v):\n"
+                  "    if os.getenv('SHOULD_SKIP'): pytest.skip()\n");
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target = "test_env.py";
+        auto command = je::buildRunCommand(config, root.path(), python, QProcessEnvironment::systemEnvironment());
+        panel.run("first", command);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        const auto first = panel.session(0)->id;
+        const QString a = "test_env.py::test_e[1]";
+        const QString b = "test_env.py::test_e[2]";
+        panel.setHandoff(1, first, {a, b});
+        panel.setHandoff(2, first, {a});
+        panel.setHandoff(3, first, {a});
+        command.environment.insert("SHOULD_SKIP", "secret-value");
+        panel.run("second", command);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        const auto second = panel.session(0)->id;
+        QCOMPARE(panel.replyReports(a).size(), 2);
+        QVERIFY(panel.replyReports("test_env.py::test_e").isEmpty());
+        QVERIFY(panel.setTestEnvironment(1, a, second, true));
+        panel.planReruns({1, 2, 3});
+        auto* list = panel.findChild<QTreeWidget*>("rerunPlan");
+        QVERIFY(list);
+        QCOMPARE(list->topLevelItemCount(), 3);
+        QCOMPARE(panel.session(0)->id, second);
+        for (int i = 0; i < list->topLevelItemCount(); ++i) {
+            const auto* row = list->topLevelItem(i);
+            for (int j = 0; j < list->columnCount(); ++j) {
+                QVERIFY(!row->text(j).contains("secret-value"));
+            }
+            if (row->text(0) == a && row->text(1) == "second") {
+                list->setCurrentItem(list->topLevelItem(i));
+            }
+        }
+        panel.findChild<QPushButton*>("runGroup")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        QVERIFY(panel.handoffSummary(1).isEmpty());
+        QCOMPARE(panel.session(0)->cases.first().outcome, je::TestCaseResult::Outcome::Skipped);
+        QCOMPARE(panel.rerunReply(second, a), 0);
+        panel.selectHandoff(1);
+        panel.findChild<QToolButton*>("rerunHandoff")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(panel.handoffObservation(1, a) && !panel.handoffObservation(1, a)->tree.isEmpty(), kTimeoutMs);
+        const auto tree = panel.handoffObservation(1, a)->tree;
+        QVERIFY(panel.handoffPassed(1, b, tree));
+        QVERIFY(!panel.handoffVerified(1, tree));
+        QVERIFY(panel.handoffGaps(1, tree, false, false).join(' ').contains("second"));
+        panel.resetHandoffProject();
+        QVERIFY(panel.replyReports(a).isEmpty());
+        QVERIFY(!list->window()->isVisible());
+    }
+
     void handoffSamplesSavedFilesOnlyOnDemand() {
         const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
         QProcess probe;

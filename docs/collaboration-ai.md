@@ -358,6 +358,34 @@ For a moved comment, choose a local source and confirm a matching passage or sel
 For a test, open a local pytest report with the same full node ID. Importing a file never runs commands or sends text.
 The plan, imported items and decisions last only in this project window. Save a copy before closing it.
 
+### Reply to selected items
+
+Keep the original JSON file. In **Transfer handoffs… › In this window**, select an imported item and choose **Reply…**.
+Use the item list to answer each request separately. Untouched items stay unanswered. Inspect the JSON before
+saving a new copy. Explanation, label, location, node ID and observation fields can contain private information.
+A correction can refer to the previous reply ID. The original handoff file remains unchanged.
+
+In **Check replies**, choose **Original…** and **Open reply…** to compare up to eight replies with that file.
+A missing or different original prevents applying a reply. Review conflicting versions side by side. Select a local
+comment, criterion or matching test report as evidence. A new selection replaces the previous link for that item.
+External claims never establish local acceptance. To follow up, enter a question on each unresolved row and prepare
+one draft for the intended recipient. Check the text before pasting. The editor does not press Enter.
+
+- Use **Questions…** in the handoff draft to record an answer, select affected items and prepare it for one part.
+  Reopen the question to send an updated answer to the next recipient.
+- For a revised original, choose **Compare version…** and **Match items…**. Verify each proposed match.
+  Item numbers can change across files. A prior answer is historical evidence.
+- Choose **Save checklist…** before closing. **Reopen…** asks for the original files. Reconnect local evidence
+  and reselect recipients. Pending question text is omitted unless explicitly included.
+
+### Review downstream changes
+
+In **Check integration…**, select an item and choose **Impact and evidence…**. Inspect the dependency paths, link
+specific changes or confirm related calls from a coordination draft. Use **Save requirements** to keep your selections.
+An item without specific links still checks the full report when changes are required. The overall report must pass.
+After a version change, inspect the old links and confirm replacements. Use **Reopen this item** for outstanding work.
+**Share changes…** lists differences from the last accepted decision. Check individual fields and review the preview before copying.
+
 ### Connect over HTTP
 
 For programs that can only use HTTP, turn on **Tools › MCP Server › Serve over HTTP**, then choose **Copy HTTP Client

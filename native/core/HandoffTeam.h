@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/AgentHandoff.h"
+#include "core/HandoffImpact.h"
 
 #include <QHash>
 #include <QSet>
@@ -49,6 +50,8 @@ struct TeamChecks {
     bool coverage = false;
     bool peers = false;
     int owner = -1;
+    QList<ChangeRef> links;
+    bool reopen = false;
     bool operator==(const TeamChecks&) const = default;
 };
 
@@ -57,6 +60,7 @@ struct TeamDecision {
     QStringList evidence;
     HandoffDecision choice = HandoffDecision::Pending;
     QDateTime time;
+    QMap<int, QStringList> details;
 };
 
 struct HandoffTeam {
@@ -67,6 +71,10 @@ struct HandoffTeam {
     QHash<int, TeamChecks> checks;
     QSet<int> selected;
     TeamDecision last;
+    TeamDecision accepted;
+    QList<Clarification> questions;
+    QMap<int, QStringList> forecasts;
+    QMap<int, QStringList> findings;
 
     bool begin(const HandoffDraft& seed);
     bool add(const QString& name, PartRole role);

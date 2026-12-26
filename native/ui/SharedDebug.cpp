@@ -62,7 +62,7 @@ SharedDebug::SharedDebug(DebugSession* session, QObject* parent) : QObject(paren
         if (state == DebugSession::State::Idle || state == DebugSession::State::Running) {
             ++stopRevision_;
             if (state == DebugSession::State::Idle) {
-                remembered_.reset();
+                clearComparison();
             }
             emit stopExpired(state == DebugSession::State::Idle);
         }

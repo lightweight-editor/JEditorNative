@@ -215,7 +215,8 @@ void WorktreePairs::updateButtons() {
     cancel_->setEnabled(waiting > 0);
     retry_->setEnabled(cell && !cell->token);
     open_->setEnabled(cell && cell->result.captured.isValid());
-    QString text = tr("%1 pairs · %2 pending · Open a pair to analyze segments. Unsaved edits excluded.").arg(cells_.size()).arg(waiting);
+    QString text = tr("%1 pairs · %2 pending · Open any pair to check interfaces, even with no shared edits. Unsaved edits excluded.")
+                       .arg(cells_.size()).arg(waiting);
     if (cell && !cell->result.error.isEmpty()) {
         text += u'\n' + cell->result.error;
     } else if (cell && cell->result.captured.isValid()) {

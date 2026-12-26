@@ -46,6 +46,7 @@ private:
     void showSegment(QTreeWidgetItem* item);
     void saveOptions();
     void inspectIntegration();
+    void inspectInterfaces();
     void markSources(QTreeWidgetItem* item, const WorktreePair& pair, const OverlapSegment* part = nullptr);
     QString instructions(QTreeWidgetItem* item) const;
     const OverlapSegment& segment(QTreeWidgetItem* item) const;
@@ -79,6 +80,8 @@ private:
     QCheckBox* snippets_;
     QPushButton* review_;
     QPushButton* integrate_;
+    QPushButton* interfaces_;
+    Coordination interfaceDraft_;
     QSet<QTreeWidgetItem*> marked_;
     QList<GitWorktree> trees_;
     QString project_;

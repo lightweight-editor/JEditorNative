@@ -4,6 +4,8 @@
 
 #include "ui/MainWindow.h"
 
+#include "ui/AgentHandoffDialog.h"
+
 #include "core/BackgroundTasks.h"
 #include "core/ConsoleProcess.h"
 #include "core/FileIndex.h"
@@ -281,7 +283,8 @@ void MainWindow::closeProject() {
         showWelcome();
         return;
     }
-    if (!confirmClose(editors(), [this] { closeProject(); }) || !confirmStopProjectProcesses()) {
+    if (!confirmClose(editors(), [this] { closeProject(); }) ||
+        (handoff_ && !handoff_->canCloseTransfer()) || !confirmStopProjectProcesses()) {
         return;
     }
     leaveProject();

@@ -1,5 +1,6 @@
 #include "core/BreakpointStore.h"
 #include "ui/DebugPanel.h"
+#include "ui/SharedDebug.h"
 
 #include <QAction>
 #include <QInputDialog>
@@ -15,6 +16,16 @@ class TestDebugPanel : public QObject {
     Q_OBJECT
 
 private slots:
+    void expectationsCompareOnlyLoadedValues() {
+        je::DebugExpectation expected{"value", "int", "42", "=="};
+        QCOMPARE(expected.comparison({}), je::SharedDebug::tr("Not loaded"));
+        QCOMPARE(expected.comparison({"value", "42", "str"}), je::SharedDebug::tr("Different type"));
+        QCOMPARE(expected.comparison({"value", "42...", "int"}), je::SharedDebug::tr("Truncated"));
+        QCOMPARE(expected.comparison({"value", "43", "int"}), je::SharedDebug::tr("Different value"));
+        expected.operation = "!=";
+        QCOMPARE(expected.comparison({"value", "43", "int"}), je::SharedDebug::tr("Matches"));
+    }
+
     void variableKeysLeaveGlobalShortcutsAloneOutsideTheTree() {
         je::BreakpointStore breakpoints;
         je::DebugSession session(&breakpoints);

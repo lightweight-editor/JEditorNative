@@ -36,6 +36,15 @@ class CoveragePanel;
 class RunPanel;
 struct HandoffDraft;
 struct Review;
+class RerunDialog;
+class SharedDebug;
+struct DebugExpectation;
+struct ReplyReport {
+    int session;
+    QString title;
+    QString outcome;
+    QString tree;
+};
 class ConsoleOutput;
 class ConsoleProcess;
 bool sameLocalCommand(const RunCommand& a, const RunCommand& b);
@@ -95,6 +104,7 @@ signals:
 
 private:
     friend class TestsPanel;
+    friend class RerunDialog;
     enum class Phase { Idle, Sampling, Preparing, Executing, LoadingReport, Displaying };
 
     QWidget* createToolbar();
@@ -147,6 +157,7 @@ private:
     Phase phase_ = Phase::Idle;
     quint64 task_ = 0;
     int session_ = 0;
+    int configuration_ = 0;
     bool subset_ = false;
     bool currentProject_ = true;
     int exitCode_ = -1;
@@ -203,6 +214,12 @@ public:
     std::optional<PackageObservation> handoffObservation(int number, const QString& id) const;
     bool reviewExternalTest(const QString& projectNode, const QString& source, const std::optional<PackageObservation>& observation);
     bool knowsExternalTest(const QString& projectNode) const;
+    QList<ReplyReport> replyReports(const QString& projectNode) const;
+    int rerunReply(int session, const QString& projectNode);
+    bool noteReplyTest(int session, const QString& projectNode);
+    void planReruns(const QList<int>& numbers, const QHash<int, QStringList>& reasons = {});
+    bool setTestEnvironment(int number, const QString& id, int session, bool required);
+    void setSharedDebug(SharedDebug* debug);
     bool importTest(const QString& projectNode, HandoffDraft& draft) const;
     QStringList handoffGaps(int number, const QString& tree, bool requireReproduction, bool requireCoverage,
                             const QString& target = {}) const;
@@ -234,6 +251,14 @@ signals:
     void sessionSettled(int session);
 
 private:
+    friend class RerunDialog;
+    struct Environment {
+        int group;
+        QString title;
+        QString node;
+        bool required;
+        int assignedAfter = 0;
+    };
     struct Reproduction {
         QString location;
         QString description;
@@ -241,6 +266,10 @@ private:
         TargetObservation candidate;
     };
     struct Handoff {
+        int plannerConfiguration = 0;
+        bool groupRun = false;
+        QHash<QString, QList<Environment>> environments;
+        QString originalDirectory;
         QPointer<TestConsole> console;
         RunCommand command;
         QStringList ids;
@@ -267,7 +296,18 @@ private:
     };
     TestConsole* handoffSource(int session) const;
     void rerunHandoff();
-    void runTargets(const QStringList& selected, bool original = false);
+    void runTargets(const QStringList& selected, bool original = false, int number = 0, bool groupRun = false);
+    int planGroup(TestConsole* console, const QString& id);
+    void previewDebug(QDialog* view, int group, const QString& id);
+    void launchFailure(QDialog* view, int group, const QString& id, const QString& file, int line,
+                       const DebugExpectation& expected, const TargetObservation& failure);
+    bool runPassed(int number, const QString& id, const QString& tree) const;
+    QStringList environmentGaps(int number, const QString& id, const QString& tree) const;
+    bool environmentPassed(const Environment& entry, const QString& tree) const;
+    QString coveredChange(const Handoff& group, const QString& id) const;
+    QString reportNode(const TestConsole& console, const QString& projectId) const;
+    QPointer<QDialog> plan_;
+    QPointer<SharedDebug> sharedDebug_;
     void recordTargets(Handoff& handoff);
     void showCases();
     void fillCases();

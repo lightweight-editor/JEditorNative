@@ -35,6 +35,7 @@ public:
                        TestsPanel* tests, QWidget* parent);
     void edit();
     void openTransfer();
+    bool canCloseTransfer();
     void openTeam();
     QString teamSummary() const;
     void invalidateTeamReview();
@@ -55,6 +56,7 @@ public:
 
 signals:
     void pasted(const QString& terminal);
+    void locationRequested(const QString& path, int line);
     void reviewRequested(const je::HandoffReceipt& receipt);
     void testsRequested();
     void compareRequested();
@@ -62,6 +64,12 @@ signals:
 
 private:
     friend struct HandoffTransfer;
+    friend class HandoffReplies;
+    bool prepareReturn(HandoffDraft draft, std::function<QString()> changed, std::function<void(int)> pastedCallback,
+                       std::function<QString()> checkFiles = {});
+    void clarify(const QString& source, const QString& question);
+    void compareExcerpt(const QString& excerpt);
+    void prepareAnswer(int question, int part, bool criterion);
     void showTeam(const QString& tree);
     void opinions();
     void checkTeam();
@@ -71,6 +79,7 @@ private:
     void sampleTeam(std::function<void(const QString&, bool)> ready);
     void chooseTeamActions(QVBoxLayout* layout);
     void verifyPart(std::optional<Checkpoint> point);
+    void verifyPartTree(std::optional<Checkpoint> point);
     bool eligibleReviewer(const QString& terminal) const;
     void createHistory(QVBoxLayout* layout);
     void populateHistory();
@@ -116,6 +125,9 @@ private:
     int activePart_ = -1;
     QString activeVersion_;
     std::function<bool()> gapsUnchanged_;
+    std::function<QString()> replyGuard_;
+    std::function<void(int)> onDelivery_;
+    std::function<QString()> verifyFiles_;
     QString teamTree_;
     std::shared_ptr<HandoffTransfer> transfer_;
     std::shared_ptr<IntegrationReport> integration_;

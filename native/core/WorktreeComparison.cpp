@@ -383,7 +383,7 @@ QList<OverlapAnalysis> analyzeOverlaps(WorktreeComparison comparison, const std:
 }
 
 bool coordinationCurrent(const Coordination& value, const QString& checkpointsFolder) {
-    if (value.items.isEmpty() || value.pairs.isEmpty() || value.base.isEmpty() || value.leftTree.isEmpty() ||
+    if (value.items.isEmpty() || (value.pairs.isEmpty() && value.issues.isEmpty()) || value.base.isEmpty() || value.leftTree.isEmpty() ||
         value.rightTree.isEmpty() || value.leftRoot.isEmpty() || value.rightRoot.isEmpty()) {
         return false;
     }
@@ -397,7 +397,20 @@ bool coordinationCurrent(const Coordination& value, const QString& checkpointsFo
             return false;
         }
     }
-    return true;
+    const auto changed = [&now](bool right, const QString& path) {
+        return std::any_of(now.rows.cbegin(), now.rows.cend(), [&](const WorktreePair& pair) {
+            const auto& file = right ? pair.right : pair.left;
+            return !pair.ambiguous && file && file->path == path;
+        });
+    };
+    for (const auto& issue : value.issues) {
+        if (!changed(issue.definitionRight, issue.definitionPath) || !changed(!issue.definitionRight, issue.callPath)) {
+            return false;
+        }
+    }
+    return !value.destination || (value.destination->leftTree == value.leftTree && value.destination->rightTree == value.rightTree
+        && value.destination->roots.front() == value.leftSource && value.destination->roots.at(1) == value.rightSource
+        && integrationCurrent(*value.destination, checkpointsFolder));
 }
 
 

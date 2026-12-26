@@ -142,8 +142,14 @@ void TestsPanel::recordTargets(Handoff& handoff) {
 }
 
 bool TestsPanel::handoffPassed(int number, const QString& nodeId, const QString& tree) const {
+    return runPassed(number, nodeId, tree) && environmentGaps(number, nodeId, tree).isEmpty();
+}
+
+bool TestsPanel::runPassed(int number, const QString& nodeId, const QString& tree) const {
     const auto it = handoffs_.constFind(number);
     if (it == handoffs_.cend() || !it->console || !it->complete || it->runningOriginal || tree.isEmpty() || it->before != tree
+        || (it->plannerConfiguration ? !it->groupRun : it->selected.size() != it->ids.size())
+        || (it->plannerConfiguration && it->plannerConfiguration != it->console->configuration_)
         || !sameLocalCommand(it->command, it->console->command_)
         || it->after != tree || it->latest != tree || it->unsaved || (unsaved_ && unsaved_())) {
         return false;
@@ -202,6 +208,11 @@ void TestsPanel::replaceTarget(const QString& id, const QString& candidate) {
     if (it->retired.size() > kMaxRetired) {
         it->retired.removeLast();
     }
+    auto checks = it->environments.take(id);
+    for (auto& check : checks) {
+        check.group = 0;
+    }
+    it->environments.insert(replacement.first(), checks);
     it->ids.replace(it->ids.indexOf(id), replacement.first());
     it->sources.insert(replacement.first(), it->sources.take(id));
     ++it->revision;
@@ -389,7 +400,7 @@ void TestsPanel::importTests(TestConsole* console) {
     const auto& command = console->command_;
     const auto module = command.arguments.indexOf(QStringLiteral("-m"));
     for (auto it = handoffs_.cbegin(); it != handoffs_.cend() && it.key() < 0; ++it) {
-        if (it->console == console && sameLocalCommand(it->command, command)) {
+        if (!it->plannerConfiguration && it->console == console && sameLocalCommand(it->command, command)) {
             auto* open = new QPushButton(tr("Show integrated cases"), view);
             view->layout()->addWidget(open);
             connect(open, &QPushButton::clicked, view, [this, view, number = it.key()] {
@@ -433,7 +444,7 @@ void TestsPanel::importTests(TestConsole* console) {
 void TestsPanel::mergeTests(TestConsole* console, const QStringList& ids, const QString& source) {
     int number = 0;
     for (auto it = handoffs_.cbegin(); it != handoffs_.cend() && it.key() < 0; ++it) {
-        if (it->console == console && sameLocalCommand(it->command, console->command_)) {
+        if (!it->plannerConfiguration && it->console == console && sameLocalCommand(it->command, console->command_)) {
             number = it.key();
             break;
         }

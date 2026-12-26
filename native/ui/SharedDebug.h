@@ -15,6 +15,15 @@ namespace je {
 
 class DebugPanel;
 
+struct DebugExpectation {
+    QString name;
+    QString type;
+    QString value;
+    QString operation;
+
+    QString comparison(const DebugVariable& actual) const;
+};
+
 struct DebugStop {
     qint64 process;
     int thread;
@@ -64,7 +73,9 @@ public:
 
     QDialog* chooseStop(DebugPanel* panel, const QString& root);
     std::function<bool()> stopCurrent() const;
-    bool hasRememberedStop() const { return remembered_.has_value(); }
+    bool hasRememberedStop() const { return !history_.isEmpty(); }
+    void setExpectation(DebugExpectation expected);
+    void clearComparison();
 
     /// 偵錯視窗上方的說明與「接手」「交還」按鈕 / The explanation above the debug window with its Take Over and Hand Back buttons.
     QWidget* createBar(QWidget* parent);
@@ -85,7 +96,9 @@ private:
 
     DebugSession* session_;
     quint64 stopRevision_ = 0;
-    std::optional<DebugStop> remembered_;
+    QList<DebugStop> history_;
+    DebugExpectation expected_;
+    quint64 lastRemembered_ = 0;
     QPointer<QDialog> picker_;
     bool client_ = false;
     bool startedByClient_ = false;

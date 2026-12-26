@@ -10,6 +10,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 
 namespace je {
 namespace {
@@ -117,6 +118,8 @@ QHash<QString, TestConditions> readTestConditions(const QString& report, const R
     QHash<QString, TestConditions> result;
     const QDir cwd(command.workingDirectory);
     const auto version = configuration(command, metadata, sources);
+    static const QRegularExpression python(QStringLiteral(R"(^([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})(?:\s|$))"));
+    const auto runtime = python.match(metadata.at(0).toArray().at(1).toString()).captured(1);
     const auto cases = metadata.at(2).toObject();
     for (auto it = cases.begin(); it != cases.end() && !cancel.load(); ++it) {
         if (!validTestNode(it.key()) || !it.value().isArray()) {
@@ -125,6 +128,7 @@ QHash<QString, TestConditions> readTestConditions(const QString& report, const R
         const auto path = cwd.absoluteFilePath(it.key().section(QStringLiteral("::"), 0, 0));
         auto sample = sources.read(path, true);
         sample.configDigest = version;
+        sample.pythonVersion = runtime;
         sample.fixtureDigest = fixtures(sample, it.value().toArray(), sources, cwd);
         result.insert(it.key(), sample);
     }

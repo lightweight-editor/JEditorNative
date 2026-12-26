@@ -135,6 +135,14 @@ compare the three panes. Record a reason if you consider different text equivale
 Choose **Use in Acceptance** from the destination window to attach the report. This check reads saved files and
 leaves merging to you.
 
+### Check Python callers across worktrees
+
+Open a pair even if the two trees have no changed files in common. Choose **Check Interfaces…**, select changed
+Python files and a direction, then choose **Analyze**. Compare the original and revised parameter lists with calls
+on the other side. You can also select an integration worktree. **Use Selected Calls** adds checked findings to a
+coordination draft. Review unresolved imports and dynamic calls manually. The analysis reads saved source without
+importing project modules. Run the affected tests in the destination.
+
 ### Bring ignored files along
 
 A new worktree holds only what Git tracks, so files such as `.env` are missing. Name them in a `.worktreeinclude` file in the project

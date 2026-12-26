@@ -194,13 +194,25 @@ void Opinions::refresh() {
 }  // namespace
 
 void AgentHandoffDialog::opinions() {
+    compareExcerpt({});
+}
+
+void AgentHandoffDialog::compareExcerpt(const QString& excerpt) {
     if (team_.parts.isEmpty() || activePart_ >= 0) {
         notice_ = tr("Prepare and paste two review parts for one criterion first.");
         updatePreview();
         return;
     }
-    sampleTeam([this](const QString& tree, bool) {
+    sampleTeam([this, excerpt](const QString& tree, bool) {
         Opinions dialog(this, team_, history_, tree);
+        if (!excerpt.isEmpty()) {
+            auto* claim = new QPlainTextEdit(excerpt, &dialog);
+            claim->setReadOnly(true);
+            claim->setPlaceholderText(tr("External claim only"));
+            auto* layout = qobject_cast<QVBoxLayout*>(dialog.layout());
+            layout->insertWidget(0, new QLabel(tr("External claim only")));
+            layout->insertWidget(1, claim);
+        }
         dialog.evidence->addItem(tr("No link"));
         for (const auto& comment : comments_->comments()) {
             const auto text = QStringLiteral("#%1 %2").arg(comment.id).arg(commentPlace(comment));

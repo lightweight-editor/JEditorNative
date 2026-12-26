@@ -342,6 +342,27 @@ against a third saved tree. The report contains version references and decisions
 `CaseComparison` associates two local runs with a complete pytest node ID. `CaseCoverage` links a single-case
 measurement to the run, node, configuration and saved tree. Batch coverage cannot establish that a particular test ran a line.
 
+**Replies and clarifications.** `core/HandoffReply` pairs a separate reply with a versioned handoff by ID,
+content digest and original item ID. The digest detects changed content and does not authenticate an author.
+`ui/HandoffReplies` groups up to eight replies in a project window. Competing revisions remain visible.
+Each original item can refer to one local comment, criterion or test. Preparing a return rechecks the selected files,
+evidence and destination before paste. `ReplyChecklist` persists references, manual matches and view state.
+Saving question text requires opting in. Reopening requires local files and new bindings. `HandoffQuestions`
+records delivery of each clarification revision per assignment only after a successful paste.
+
+**Downstream checks.** `syntax/PythonInterfaceChanges` reads selected saved snapshots from
+`WorktreeComparison` without importing project modules. It compares top-level functions with their common
+ancestor and checks direct calls from the other side. Ambiguous calls remain open for review.
+`core/HandoffImpact` identifies changes by tree versions, paths, ranges, modes and blobs. It follows explicit
+prerequisites from the owners of a draft item. `HandoffImpactView` retains each route and lets the user select
+evidence and reruns. `HandoffIntegration` compares the last accepted details with current evidence and checks
+the full report separately. Only checked differences enter the clipboard preview.
+
+**Local reruns.** `RerunPlan` and `RerunDialog` use existing pytest reports in `TestsPanel` to group full node IDs
+by local configuration. Partial results guide further runs. Acceptance still checks the original full targets and
+required environments. `SharedDebug` keeps at most two explicitly selected sets of loaded fields in the session.
+Resume invalidates sharing the previous stop. Ending the session clears both samples.
+
 **What agents used.** `core/AgentUsage` adds up the records that 13 agents keep on this computer, on one low-priority thread and only while the
 Agents window can be seen. `core/AgentLogs` knows where each agent keeps them (`UsageFolders`, by the agents' own variables) and reads one line;
 `core/AgentStores` reads those that use a database: Antigravity (protobuf in SQLite, one file for each conversation), OpenCode, Kilo, Goose and

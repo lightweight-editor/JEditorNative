@@ -94,6 +94,28 @@ void TestsPanel::setCaseCoverage(CoveragePanel* panel, RunPanel* runs, std::func
     });
 }
 
+QString TestsPanel::coveredChange(const Handoff& group, const QString& id) const {
+    const auto* review = review_ ? review_() : nullptr;
+    const auto measurement = group.measurements.value(id);
+    const auto* report = coverage_ && measurement.run ? coverage_->caseReport(measurement) : nullptr;
+    if (!review || !report) {
+        return {};
+    }
+    for (const auto& file : review->files) {
+        const auto path = reviewPath_ ? reviewPath_(file.change.path) : QDir(integrationRoot(group.command)).filePath(file.change.path);
+        const auto marks = report->marks.value(pathKey(path));
+        for (const auto& hunk : file.hunks) {
+            const auto first = hunk.range.currentStart;
+            for (int line = first; line < first + hunk.range.currentCount && line < marks.size(); ++line) {
+                if (marks.value(line) == CoverageMark::Covered || marks.value(line) == CoverageMark::Partial) {
+                    return tr("Executed") + QStringLiteral(" · %1:%2 · %3").arg(file.change.path).arg(line + 1).arg(measurement.tree);
+                }
+            }
+        }
+    }
+    return {};
+}
+
 bool TestsPanel::hasCoverage(const Handoff& handoff, const QString& id, const QString& tree) const {
     const auto source = handoff.measurements.value(id);
     const auto current = handoff.evidence.value(id).current;

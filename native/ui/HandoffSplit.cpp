@@ -321,6 +321,7 @@ void AgentHandoffDialog::chooseTeamActions(QVBoxLayout* layout) {
     add(tr("Transfer handoffs…"), "handoffTransfer", &AgentHandoffDialog::openTransfer);
     add(tr("Compare opinions…"), "handoffOpinions", &AgentHandoffDialog::opinions);
     add(tr("Check integration…"), "handoffIntegration", &AgentHandoffDialog::checkTeam);
+    add(tr("Questions…"), "handoffQuestions", [this] { clarify({}, {}); });
     layout->addLayout(line);
 }
 
@@ -336,6 +337,11 @@ QString AgentHandoffDialog::teamSummary() const {
     for (int i = 0; i < team_.parts.size(); ++i) {
         lines.append(team_.parts.at(i).name + QStringLiteral(" · ") + partState(team_, i, history_, teamTree_));
     }
+    for (const auto& item : team_.questions) {
+        if (item.answer.isEmpty()) {
+            lines << tr("Awaiting clarification: %1").arg(item.question.left(80));
+        }
+    }
     return lines.join(u'\n');
 }
 
@@ -343,7 +349,7 @@ void AgentHandoffDialog::openTeam() {
     if (!isVisible()) {
         edit();
     }
-    if (activePart_ >= 0 || gapsUnchanged_) {
+    if (activePart_ >= 0 || gapsUnchanged_ || replyGuard_) {
         notice_ = tr("Clear the prepared part before adding items.");
         updatePreview();
         return;
@@ -449,8 +455,29 @@ bool AgentHandoffDialog::eligibleReviewer(const QString& terminal) const {
 }
 
 void AgentHandoffDialog::verifyPart(std::optional<Checkpoint> point) {
+    if (verifyFiles_) {
+        auto error = std::make_shared<QString>();
+        queue_->run(this, [check = verifyFiles_, error](const CheckpointStore&, const QString&) {
+            *error = check();
+        }, [this, point, error, generation = generation_] {
+            if (!isVisible() || generation_ != generation) {
+                return;
+            }
+            if (!error->isEmpty()) {
+                notice_ = *error;
+                setBusy(false);
+                return;
+            }
+            verifyPartTree(point);
+        });
+        return;
+    }
+    verifyPartTree(point);
+}
+
+void AgentHandoffDialog::verifyPartTree(std::optional<Checkpoint> point) {
     sampleTeam([this, point](const QString& tree, bool valid) {
-        if (tree.isEmpty() || tree != activeVersion_ || (gapsUnchanged_ && integration_ && !valid) ||
+        if ((unsaved_ && unsaved_()) || tree.isEmpty() || tree != activeVersion_ || (gapsUnchanged_ && integration_ && !valid) ||
             (activePart_ >= 0 && !team_.blockers(activePart_, history_, tree).isEmpty())) {
             notice_ = tr("Version changed. Prepare the part again.");
             updatePreview();

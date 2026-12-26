@@ -44,7 +44,10 @@ add_library(jeditor_core STATIC
     core/RunningAgents.cpp
     core/AgentHandoff.cpp
     core/HandoffTeam.cpp
+    core/HandoffImpact.cpp
     core/HandoffPackage.cpp
+    core/HandoffReply.cpp
+    core/ReplyChecklist.cpp
     core/HandoffAnchors.cpp
     core/TestConditions.cpp
     core/WorktreeOverview.cpp
@@ -276,6 +279,7 @@ add_library(jeditor_syntax STATIC
     syntax/SyntaxOutline.cpp
     syntax/SyntaxNavigation.cpp
     syntax/PythonRelations.cpp
+    syntax/PythonInterfaceChanges.cpp
     syntax/PythonEndpoints.cpp
     syntax/PythonRouteFacts.cpp
     syntax/PythonDiagram.cpp
@@ -350,9 +354,14 @@ add_library(jeditor_ui STATIC
     ui/HandoffSplit.cpp
     ui/HandoffOpinions.cpp
     ui/HandoffIntegration.cpp
+    ui/HandoffImpactView.cpp
+    ui/HandoffQuestions.cpp
     ui/CaseCoverage.cpp
     ui/HandoffTransfer.cpp
+    ui/HandoffReplies.cpp
     ui/CaseComparison.cpp
+    ui/RerunDialog.cpp
+    ui/RerunPlan.cpp
     ui/WorktreePairs.cpp
     ui/WorktreePairs.h
     ui/AgentHandoffHistory.cpp

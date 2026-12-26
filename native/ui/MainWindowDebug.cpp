@@ -1,5 +1,6 @@
 #include "core/BackgroundTasks.h"
 #include "core/BreakpointStore.h"
+#include "core/FileIndex.h"
 #include "core/Interpreter.h"
 #include "core/JavaScriptDebug.h"
 #include "core/RemoteJobs.h"
@@ -135,6 +136,12 @@ void MainWindow::createDebugPanel() {
     debugPanel_ = new DebugPanel(debugSession_, this, fileIndex_);
     // 先建立：結束時它要比 onDebugFinished 早知道是誰開始的 / Created first: when a session ends it must know before onDebugFinished runs.
     sharedDebug_ = new SharedDebug(debugSession_, this);
+    connect(fileIndex_, &FileIndex::projectChanged, sharedDebug_, [this] {
+        sharedDebug_->clearComparison();
+        if (handoff_) {
+            handoff_->expireDebugStop(true);
+        }
+    });
     connect(sharedDebug_, &SharedDebug::stopChosen, this, [this](const QString& text) {
         handoffDialog()->addDebugStop(text, sharedDebug_->stopCurrent());
     });

@@ -223,6 +223,7 @@ void TestConsole::run(const RunCommand& command, int session) {
     if (!isRunning() && !command.program.isEmpty()) {
         if (!currentProject_ || !sameLocalCommand(command_, command)) {
             lastConfigurationRun_.clear();
+            ++configuration_;
         }
         currentProject_ = true;
         command_ = command;
@@ -701,6 +702,9 @@ TestsPanel::TestsPanel(QWidget* parent)
     cases->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     connect(cases, &QToolButton::clicked, this, &TestsPanel::showCases);
     row->addWidget(cases);
+    auto* plan = toolButton(handoffBar_, IconId::Table, tr("Plan reruns"), tr("Plan reruns"));
+    connect(plan, &QToolButton::clicked, this, [this] { planReruns({selectedHandoff_}); });
+    row->addWidget(plan);
     row->addWidget(handoffStatus_, 1);
     handoffBar_->hide();
     auto* layout = new QVBoxLayout(this);
@@ -719,6 +723,7 @@ TestsPanel::TestsPanel(QWidget* parent)
         QList<int> closed;
         for (auto it = handoffs_.begin(); it != handoffs_.end(); ++it) {
             if (!it->console && !it->command.program.isEmpty()) {
+                it->originalDirectory = it->command.workingDirectory;
                 it->command = {};
                 it->failures.clear();
                 closed.append(it.key());
@@ -762,7 +767,12 @@ TestConsole* TestsPanel::addConsole(const QString& title) {
     });
     connect(console, &TestConsole::sendRequested, this, &TestsPanel::sendRequested);
     connect(console, &TestConsole::draftRequested, this, &TestsPanel::draftRequested);
-    connect(console, &TestConsole::runningChanged, this, [this] {
+    connect(console, &TestConsole::runningChanged, this, [this, console](bool running) {
+        if (running) {
+            handoffs_.removeIf([console](QMap<int, Handoff>::iterator it) {
+                return it->plannerConfiguration && it->console == console && it->plannerConfiguration != console->configuration_;
+            });
+        }
         refreshHandoff();
         emit runningChanged(isRunning());
     });
@@ -793,6 +803,10 @@ bool TestsPanel::canHandoff(int session) const {
 }
 
 void TestsPanel::resetHandoffProject() {
+    if (plan_) {
+        plan_->close();
+        plan_.clear();
+    }
     if (caseDialog_) {
         caseDialog_->close();
     }
@@ -880,6 +894,9 @@ void TestsPanel::forgetHandoff(int number) {
     if (handoff.console && handoff.console->session_ == handoff.rerun && handoff.console->phase_ == TestConsole::Phase::Sampling) {
         handoff.console->stop();
     }
+    if (plan_) {
+        emit handoffChanged(number);
+    }
 }
 
 void TestsPanel::setHandoffChecks(CheckpointQueue* queue, std::function<bool()> unsaved) {
@@ -957,10 +974,13 @@ void TestsPanel::rerunHandoff() {
     runTargets(handoffs_.value(selectedHandoff_).ids);
 }
 
-void TestsPanel::runTargets(const QStringList& selected, bool original) {
-    const int number = selectedHandoff_;
+void TestsPanel::runTargets(const QStringList& selected, bool original, int number, bool groupRun) {
+    if (!number) {
+        number = selectedHandoff_;
+    }
     auto it = handoffs_.find(number);
     if (it == handoffs_.end() || !it->console || it->console->isRunning() || selected.isEmpty()
+        || (it->plannerConfiguration && it->plannerConfiguration != it->console->configuration_)
         || !sameLocalCommand(it->command, it->console->command_)) {
         return;
     }
@@ -970,6 +990,7 @@ void TestsPanel::runTargets(const QStringList& selected, bool original) {
     const int rerun = nextSession();
     it->rerun = rerun;
     it->selected = selected;
+    it->groupRun = groupRun;
     it->runningOriginal = original;
     for (const auto& id : selected) {
         auto& pair = it->comparisons[id];

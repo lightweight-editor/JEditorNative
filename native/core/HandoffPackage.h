@@ -7,6 +7,8 @@
 #include <QStringList>
 #include <optional>
 
+class QDir;
+
 namespace je {
 
 struct PackageObservation {
@@ -54,6 +56,16 @@ struct PackageRead {
 };
 
 QByteArray encodePackage(const HandoffPackage& package);
+QByteArray fingerprint(const HandoffPackage& package);
+
+namespace handoffFormat {
+bool safeText(const QString& text);
+bool validId(const QString& text);
+bool validTree(const QString& text);
+bool safePath(const QString& path);
+bool inside(const QDir& root, const QString& relative, bool& missing);
+int fields(const QByteArray& data);
+}
 PackageRead decodePackage(const QByteArray& bytes);
 PackageRead loadPackage(const QString& path, const QString& project);
 QString savePackage(const QString& path, const QByteArray& bytes);

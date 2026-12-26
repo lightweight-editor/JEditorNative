@@ -111,11 +111,20 @@ struct IntegrationCheck {
 
 OverlapAnalysis classifyOverlap(const QString& base, const QString& left, const QString& right, int limit = 1024);
 
+struct InterfaceIssue {
+    bool definitionRight = false;
+    QString definitionPath, callPath, name, reason;
+    int definitionLine = 0, callLine = 0;
+    bool uncertain = false;
+};
+
 struct Coordination {
     QString leftRoot, rightRoot, base, leftTree, rightTree;
     QStringList items;
     GitWorktree leftSource, rightSource;
     QList<WorktreePair> pairs;
+    QList<InterfaceIssue> issues;
+    std::optional<IntegrationReport> destination;
 };
 
 /// 僅在工作執行緒呼叫。兩邊的物件分開存放，讀檔時仍要使用各自的儲存區。

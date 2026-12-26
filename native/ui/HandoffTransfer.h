@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QHash>
 #include <QPointer>
+#include <memory>
 
 class QCheckBox;
 class QDialog;
@@ -20,6 +21,7 @@ class QVBoxLayout;
 namespace je {
 
 class AgentHandoffDialog;
+class HandoffReplies;
 struct HandoffDraft;
 struct HandoffReceipt;
 
@@ -28,12 +30,16 @@ struct HandoffTransfer {
 public:
     explicit HandoffTransfer(AgentHandoffDialog* owner);
     void open();
+    void readFile(const QString& path);
+    bool canClose();
 
 private:
+    friend class HandoffReplies;
+    void jump(const ImportedItem& entry);
+    std::shared_ptr<HandoffReplies> replies_;
     void createImport(QVBoxLayout* layout);
     void createInbox(QVBoxLayout* layout);
     void createExport(QVBoxLayout* layout);
-    void readFile();
     void showFile(PackageRead read);
     void includeChecked();
     void refreshInbox();
@@ -73,6 +79,7 @@ private:
     QByteArray bytes_;
     int receipt_ = 0;
     QHash<int, QString> previous_;
+    QHash<QByteArray, int> exporters_;
     int generation_ = 0;
 };
 

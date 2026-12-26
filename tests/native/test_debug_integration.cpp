@@ -11,6 +11,7 @@
 #include "ui/SharedDebug.h"
 
 #include <QDialog>
+#include <QLineEdit>
 #include <QFile>
 #include <QInputDialog>
 #include <QMenu>
@@ -203,9 +204,17 @@ private slots:
         QVERIFY(preview->toPlainText().contains("stops.py:2"));
         QVERIFY(preview->toPlainText().contains("breakpoint"));
         variable(fields, "a")->setCheckState(0, Qt::Checked);
-        QVERIFY(preview->toPlainText().contains("a = 1"));
+        QVERIFY(preview->toPlainText().contains("a = […]"));
+        fields->setCurrentItem(variable(fields, "a"));
+        picker->findChild<QLineEdit*>("expectedType")->setText("int");
+        picker->findChild<QLineEdit*>("expectedValue")->setText("2");
+        QCOMPARE(variable(fields, "a")->text(5), je::SharedDebug::tr("Different value"));
+        picker->findChild<QLineEdit*>("expectedType")->setText("str");
+        QCOMPARE(variable(fields, "a")->text(5), je::SharedDebug::tr("Different type"));
         QVERIFY(!preview->toPlainText().contains("b = "));
         picker->findChild<QPushButton*>("rememberStop")->click();
+        QVERIFY(shared.hasRememberedStop());
+        QVERIFY(picker->findChild<QPlainTextEdit*>("localHistoryPreview")->toPlainText().contains("a = 1"));
         fields->setCurrentItem(variable(fields, "a"));
         picker->findChild<QPushButton*>("maskValue")->click();
         QVERIFY(!preview->toPlainText().contains("a = 1"));
@@ -226,7 +235,12 @@ private slots:
         QCOMPARE(variable(fields, "a")->text(2), "1");
         QCOMPARE(variable(fields, "a")->text(3), je::SharedDebug::tr("Changed"));
         QVERIFY(variable(fields, "b")->text(2).isEmpty());
+        QVERIFY(!next->findChild<QPlainTextEdit*>()->toPlainText().contains("a = 1"));
+        QVERIFY(shared.clientControls());
         QCOMPARE(variable(fields, "a")->checkState(0), Qt::Unchecked);
+        variable(fields, "a")->setCheckState(0, Qt::Checked);
+        next->findChild<QPushButton*>("rememberStop")->click();
+        QVERIFY(!next->findChild<QPlainTextEdit*>()->toPlainText().contains("a = 6"));
         session.selectFrame(1);
         QVERIFY(!next || !next->isVisible());
         QVERIFY(waitUntil([&] { return variable(locals, "items"); }));
@@ -234,7 +248,8 @@ private slots:
         QVERIFY(caller);
         fields = caller->findChild<QTreeWidget*>();
         QVERIFY(variable(fields, "a"));
-        QCOMPARE(variable(fields, "a")->text(2), "1");
+        QCOMPARE(variable(fields, "a")->text(2), "6");
+        QCOMPARE(variable(fields, "a")->text(6), "1");
         QVERIFY(variable(fields, "a")->text(3).isEmpty());
         session.resume();
         QVERIFY(waitUntil([&] { return !session.isActive(); }));

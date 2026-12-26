@@ -105,6 +105,7 @@ void MainWindow::runPytest(const QString& title, const RunCommand& command) {
 }
 
 void MainWindow::addTestActions(QMenu* runMenu) {
+    tests_->setSharedDebug(sharedDebug_);
     tests_->setCaseCoverage(coveragePanel_, run_, [this] {
         return review_ && !review_->isLoading() ? &review_->review() : nullptr;
     }, [this](const QString& path) { return reviewedPath(path); });

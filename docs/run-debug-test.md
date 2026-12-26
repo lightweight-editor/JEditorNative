@@ -128,5 +128,17 @@ page, with the same keys. **Run › JavaScript › Node.js Interpreter…** choo
   reached a line, partial branches and missing data. Save and measure again after editing. Choose a line to debug
   only after checking which session controls the debugger.
 
+### Plan reruns across configurations
+
+Choose **Plan reruns** in the handoff test toolbar. Check the reason for each suggestion. Select a local report with
+the same full node ID, mark the environment **Required** if needed and choose **Apply environment**. Run each group
+separately. **Next unverified** finds remaining cases. Use the conflicting outcomes filter to compare configurations.
+You still need a full run of the original targets for acceptance.
+
+For a failed case choose **Debug failure**. Check the controller and breakpoint first. Expected values use text equality
+or inequality. At a stop, select loaded variables and check the local history preview before choosing **Remember Checked
+Variables**. Up to 20 fields per stop and two stops stay in the current session. **Clear comparison** removes them.
+Only current selections can go into a draft. Resuming invalidates that stop.
+
 For pytest fixtures, `Ctrl+B` on a parameter opens the fixture, `Ctrl+Q` shows its scope and documentation, and completion
 suggests fixtures in a test's parameter list.

@@ -388,6 +388,8 @@ AgentHandoffDialog* MainWindow::handoffDialog() {
                 agents->setTeamSummary(handoff_ ? handoff_->teamSummary() : QString());
             }
         });
+        connect(handoff_, &AgentHandoffDialog::locationRequested, this,
+                [this](const QString& path, int line) { openLocation(path, {line, 1}); });
         connect(handoff_, &AgentHandoffDialog::compareRequested, git_, &GitIntegration::showWorktrees);
         connect(handoff_, &AgentHandoffDialog::testsRequested, this, [this] { showBottomPanel(tests_); });
         connect(handoff_, &AgentHandoffDialog::reviewRequested, this, [this](const HandoffReceipt& receipt) {
