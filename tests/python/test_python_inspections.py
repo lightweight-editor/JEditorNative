@@ -61,6 +61,12 @@ def test_python_rules_ignore_safe_examples(tmp_path, code, source, valid):
     assert inspect_text(tmp_path, valid, code) == []
 
 
+def test_extra_keyword_is_not_a_positional_only_default(tmp_path):
+    text = "def f(x=1, /, **options): pass\nf(2, x=1)\nf(1, x=2)\n"
+    hit, = inspect_text(tmp_path, text, "JE006")
+    assert (hit["line"], hit["character"]) == (2, 2)
+
+
 def test_utf16_unsaved_snapshot_and_no_project_execution(tmp_path):
     path = tmp_path / "hello.py"
     path.write_text("pass", encoding="utf8")

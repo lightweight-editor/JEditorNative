@@ -601,7 +601,8 @@ class Checker(ast.NodeVisitor):
         positions = args.posonlyargs + args.args
         defaults = parameter_defaults(function)
         given = {a.arg: value for a, value in zip(positions, node.args, strict=False)}
-        given.update({k.arg: k.value for k in node.keywords})
+        positional_only = {arg.arg for arg in args.posonlyargs}
+        given.update({k.arg: k.value for k in node.keywords if k.arg not in positional_only})
         for name, value in given.items():
             if name in defaults and defaults[name] == constant(value):
                 self.source.at("JE006", value, name)
