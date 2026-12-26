@@ -85,6 +85,19 @@ def test_windows_only_options_stay_off_linux() -> None:
     assert linux[-1].endswith("launcher.py")
 
 
+def test_skip_native_starts_nuitka_without_cmake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["build_nuitka.py", "--skip-native"])
+    monkeypatch.delenv("CMAKE", raising=False)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(build, "_VS_CMAKE", tmp_path / "cmake.exe")
+    monkeypatch.setattr(build, "make_macos_icon", Mock())
+    run = Mock(side_effect=subprocess.CalledProcessError(1, "nuitka"))
+    monkeypatch.setattr(subprocess, "run", run)
+    with pytest.raises(subprocess.CalledProcessError):
+        build.main()
+    assert run.call_args.args[0] == build.nuitka_command(sys.executable)
+
+
 def test_native_steps_and_helpers_follow_the_platform() -> None:
     assert build.native_steps(windows=True)[0] == ["--preset", "windows"]
     assert build.native_steps(windows=False, macos=False) == [["--preset", "linux"], ["--build", "--preset", "linux"],
