@@ -77,7 +77,6 @@ jeditor_add_test(test_remote_mirror jeditor_core)
 jeditor_add_test(test_remote_run jeditor_ui)
 set_tests_properties(test_remote_run PROPERTIES TIMEOUT 300)
 target_compile_definitions(test_remote_run PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
-add_dependencies(test_remote_run JEditorMcp)
 jeditor_add_test(test_dev_container jeditor_ui)
 set_tests_properties(test_dev_container PROPERTIES TIMEOUT 300)
 jeditor_add_test(test_git_graph jeditor_core)
@@ -132,20 +131,23 @@ set_tests_properties(test_assistant PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_assistant")
 jeditor_add_test(test_mcp jeditor_ui Qt6::Network)
 target_compile_definitions(test_mcp PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
-add_dependencies(test_mcp JEditorMcp)
 # 主視窗在自己的程式旁找輔助程式 / The main window looks for the helper beside its own program.
-add_custom_command(TARGET test_mcp POST_BUILD
+add_custom_target(test_mcp_helper
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:test_mcp>"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:JEditorMcp>" "$<TARGET_FILE_DIR:test_mcp>"
+    DEPENDS JEditorMcp
     VERBATIM)
+add_dependencies(test_mcp test_mcp_helper)
+add_dependencies(test_remote_run test_mcp_helper)
 jeditor_add_test(test_mcp_code jeditor_ui)
 target_compile_definitions(test_mcp_code PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
-add_dependencies(test_mcp_code JEditorMcp)
+add_dependencies(test_mcp_code test_mcp_helper)
 jeditor_add_test(test_debug_failures jeditor_ui)
 set_property(TEST test_debug_failures APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 set_tests_properties(test_debug_failures PROPERTIES TIMEOUT 180)
 jeditor_add_test(test_mcp_run jeditor_ui)
 target_compile_definitions(test_mcp_run PRIVATE JEDITOR_MCP_HELPER="$<TARGET_FILE:JEditorMcp>")
-add_dependencies(test_mcp_run JEditorMcp)
+add_dependencies(test_mcp_run test_mcp_helper)
 set_property(TEST test_mcp_run APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 set_tests_properties(test_mcp_run PROPERTIES TIMEOUT 180)
 jeditor_add_test(test_python_relations jeditor_syntax)
