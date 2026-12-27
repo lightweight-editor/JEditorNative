@@ -11,10 +11,13 @@
 #include "ui/Theme.h"
 #include "ui/UiMetrics.h"
 
+#include <QAbstractButton>
 #include <QAbstractListModel>
 #include <QComboBox>
 #include <QFileInfo>
+#include <QFormLayout>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QListView>
 #include <QLocale>
@@ -36,6 +39,7 @@ namespace je {
 namespace {
 
 constexpr int kReloadMs = 3000;
+constexpr int kBaseChars = 20;
 constexpr int kListWidth = 280;
 constexpr int kDiffWidth = 900;
 constexpr int kMaxUndo = 20;
@@ -48,6 +52,13 @@ constexpr int kPointRole = Qt::UserRole + 1;
 constexpr int kHandoffTimeRole = Qt::UserRole + 2;
 constexpr int kMaxTipLines = 12;
 constexpr qint64 kMaxImageBytes = 20LL * 1024 * 1024;
+
+QFormLayout* wrappingRow() {
+    auto* row = new QFormLayout;
+    row->setRowWrapPolicy(QFormLayout::WrapLongRows);
+    row->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    return row;
+}
 
 QString timeText(const QDateTime& time) {
     return QLocale().toString(time.toLocalTime(), QLocale::ShortFormat);
@@ -171,7 +182,6 @@ ReviewPanel::ReviewPanel(CheckpointQueue* queue, ReviewCommentStore* comments, H
     splitter->addWidget(side);
     splitter->addWidget(area_);
     splitter->setSizes({scaled(kListWidth), scaled(kDiffWidth)});
-    splitter->setStretchFactor(1, 1);
     layout->addWidget(splitter, 1);
     createComments(layout);
     setFocusProxy(list_);
@@ -296,32 +306,35 @@ void ReviewPanel::addKeys(const QList<QKeySequence>& keys, const std::function<v
 }
 
 void ReviewPanel::createToolbar(QVBoxLayout* layout) {
-    auto* top = new QHBoxLayout;
     bases_->setAccessibleName(tr("Compare with"));
-    bases_->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    bases_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    bases_->setMinimumContentsLength(kBaseChars);
+    connect(bases_, &QComboBox::currentTextChanged, bases_, &QWidget::setToolTip);
     bases_->setFocusPolicy(Qt::TabFocus);
-    top->addWidget(bases_);
-    top->addStretch(1);
-    // 最常用的三個顯示文字，其餘只有圖示，窄視窗才放得下 / The three used most show text and the rest are icons, to fit a narrow window.
+    auto* primary = new QWidget(this);
+    auto* top = new QHBoxLayout(primary);
+    top->setContentsMargins(0, 0, 0, 0);
     for (QToolButton* button : {addButton(IconId::Check, tr("Mark Seen"), {QKeySequence(Qt::Key_M), QKeySequence(Qt::Key_Space)}, [this] { markSeen(false); }),
                                 addButton(IconId::Undo, tr("Revert This Change"), {QKeySequence(Qt::Key_R)}, [this] { revertCurrent(); }),
                                 addButton(IconId::Edit, tr("Open in Editor"), {QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)}, [this] { openCurrent(); })}) {
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         top->addWidget(button);
     }
-    top->addWidget(addButton(IconId::Todo, tr("Comment on This Line"), {QKeySequence(Qt::Key_C)}, [this] { comment(); }));
+    auto* more = new QHBoxLayout;
+    more->addStretch(1);
+    more->addWidget(addButton(IconId::Todo, tr("Comment on This Line"), {QKeySequence(Qt::Key_C)}, [this] { comment(); }));
     // 這兩個的按鈕在意見清單旁邊 / The buttons for these two are beside the list of comments.
     addKeys({QKeySequence(Qt::SHIFT | Qt::Key_C)}, [this] { commentBar_->copyOpen(); });
     addKeys({QKeySequence(Qt::Key_T)}, [this] { commentBar_->sendOpen(); });
-    top->addWidget(addButton(IconId::Warning, tr("Next Hint"), {QKeySequence(Qt::Key_H)}, [this] { nextHint(); }));
-    top->addWidget(addButton(IconId::ArrowUp, tr("Previous Change"), {QKeySequence(Qt::Key_P)}, [this] { step(-1); }));
-    top->addWidget(addButton(IconId::ArrowDown, tr("Next Change"), {QKeySequence(Qt::Key_N)}, [this] { step(1); }));
-    top->addWidget(addButton(IconId::ArrowLeft, tr("Previous File"), {QKeySequence(Qt::Key_K)}, [this] { stepFile(-1); }));
-    top->addWidget(addButton(IconId::ArrowRight, tr("Next File"), {QKeySequence(Qt::Key_J)}, [this] { stepFile(1); }));
-    top->addWidget(addButton(IconId::File, tr("Mark File Seen"), {QKeySequence(Qt::SHIFT | Qt::Key_M)}, [this] { markSeen(true); }));
-    top->addWidget(addButton(IconId::Rerun, tr("Undo Revert"), {QKeySequence(Qt::Key_U)}, [this] { undoLastRevert(); }));
-    top->addWidget(addButton(IconId::Success, tr("Everything Reviewed"), {QKeySequence(Qt::SHIFT | Qt::Key_F)}, [this] { finish(); }));
-    top->addWidget(addButton(IconId::Refresh, tr("Refresh"), {QKeySequence(Qt::Key_G)}, [this] { refresh(); }));
+    more->addWidget(addButton(IconId::Warning, tr("Next Hint"), {QKeySequence(Qt::Key_H)}, [this] { nextHint(); }));
+    more->addWidget(addButton(IconId::ArrowUp, tr("Previous Change"), {QKeySequence(Qt::Key_P)}, [this] { step(-1); }));
+    more->addWidget(addButton(IconId::ArrowDown, tr("Next Change"), {QKeySequence(Qt::Key_N)}, [this] { step(1); }));
+    more->addWidget(addButton(IconId::ArrowLeft, tr("Previous File"), {QKeySequence(Qt::Key_K)}, [this] { stepFile(-1); }));
+    more->addWidget(addButton(IconId::ArrowRight, tr("Next File"), {QKeySequence(Qt::Key_J)}, [this] { stepFile(1); }));
+    more->addWidget(addButton(IconId::File, tr("Mark File Seen"), {QKeySequence(Qt::SHIFT | Qt::Key_M)}, [this] { markSeen(true); }));
+    more->addWidget(addButton(IconId::Rerun, tr("Undo Revert"), {QKeySequence(Qt::Key_U)}, [this] { undoLastRevert(); }));
+    more->addWidget(addButton(IconId::Success, tr("Everything Reviewed"), {QKeySequence(Qt::SHIFT | Qt::Key_F)}, [this] { finish(); }));
+    more->addWidget(addButton(IconId::Refresh, tr("Refresh"), {QKeySequence(Qt::Key_G)}, [this] { refresh(); }));
     fold_ = addButton(IconId::CollapseAll, tr("Fold Unchanged Lines"), {QKeySequence(Qt::Key_F)}, {});
     fold_->setObjectName(QStringLiteral("foldUnchanged"));
     fold_->setCheckable(true);
@@ -330,14 +343,18 @@ void ReviewPanel::createToolbar(QVBoxLayout* layout) {
             diff_->setFoldUnchanged(enabled);
         }
     });
-    top->addWidget(fold_);
-    top->addWidget(createRuleButton(IconId::Eye, QStringLiteral("countOwn"), tr("Count My Own Changes as Seen"), &SeenRule::own));
+    more->addWidget(fold_);
+    more->addWidget(createRuleButton(IconId::Eye, QStringLiteral("countOwn"), tr("Count My Own Changes as Seen"), &SeenRule::own));
     QToolButton* space = createRuleButton(IconId::Spaces, QStringLiteral("ignoreSpace"), tr("Count Whitespace Changes as Seen"), &SeenRule::space);
     const QKeySequence spaceKey(Qt::Key_W);
     space->setToolTip(space->text() + QStringLiteral("  ") + spaceKey.toString(QKeySequence::NativeText));
     addKeys({spaceKey}, [space] { space->toggle(); });
-    top->addWidget(space);
-    layout->addLayout(top);
+    more->addWidget(space);
+    auto* actions = wrappingRow();
+    actions->addRow(primary, more);
+    auto* row = wrappingRow();
+    row->addRow(bases_, actions);
+    layout->addLayout(row);
 }
 
 QToolButton* ReviewPanel::createRuleButton(IconId picture, const QString& name, const QString& text, bool SeenRule::*choice) {
@@ -423,6 +440,15 @@ void ReviewPanel::filesChanged() {
     if (isVisible() && !reloadTimer_->isActive()) {
         reloadTimer_->start();
     }
+}
+
+bool ReviewPanel::event(QEvent* event) {
+    if (event->type() == QEvent::ShortcutOverride && static_cast<QKeyEvent*>(event)->key() == Qt::Key_Space &&
+        qobject_cast<QAbstractButton*>(focusWidget())) {
+        event->accept();
+        return true;
+    }
+    return QWidget::event(event);
 }
 
 void ReviewPanel::showEvent(QShowEvent* event) {

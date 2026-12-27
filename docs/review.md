@@ -14,7 +14,7 @@ From a terminal, `JEditorNative --review` opens the changes of the project you a
 
 ## Work through the changes
 
-The changed files are on the left and the selected one is on the right, next to its earlier version. Everything has a key:
+The changed files are on the left. The right side compares the selected file with its earlier version. In a narrow window the toolbar wraps. Hover over the comparison selector to read the full name. Press `Space` on a focused button to activate it. In the file list or diff, `Space` marks a change as seen.
 
 | Key | What it does |
 | --- | --- |

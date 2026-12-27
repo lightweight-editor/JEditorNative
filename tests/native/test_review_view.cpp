@@ -526,6 +526,52 @@ private slots:
         QCOMPARE(je::readReviewComments("[{\"id\":1,\"path\":\"a\",\"line\":3}]").first().lines, 1);
     }
 
+    void spaceActivatesTheFocusedButton() {
+        TestRepo repo;
+        repo.init();
+        Fixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), kTimeoutMs);
+        const int unseen = fixture.panel.unseenCount();
+        auto* fold = fixture.panel.findChild<QToolButton*>("foldUnchanged");
+        QVERIFY(fold);
+        const bool before = fold->isChecked();
+        fold->setFocus();
+        QTest::keyClick(fold, Qt::Key_Space);
+        QCOMPARE(fixture.panel.unseenCount(), unseen);
+        QCOMPARE(fold->isChecked(), !before);
+        fixture.panel.setFocus();
+        fixture.press(Qt::Key_Space);
+        QCOMPARE(fixture.panel.unseenCount(), unseen - 1);
+    }
+
+    void narrowReviewKeepsEveryToolVisible() {
+        TestRepo repo;
+        repo.init();
+        Fixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), kTimeoutMs);
+        auto* fold = fixture.panel.findChild<QToolButton*>("foldUnchanged");
+        auto* bases = fixture.panel.findChild<QComboBox*>();
+        QVERIFY(fold && bases);
+        for (int width : {650, 1250, 650}) {
+            fixture.panel.resize(width, 580);
+            QCoreApplication::processEvents();
+            QCOMPARE(fixture.panel.width(), width);
+            auto* list = qobject_cast<QListView*>(fixture.panel.focusProxy());
+            QVERIFY(list && list->width() <= width / 3);
+            const QPoint p = bases->mapTo(&fixture.panel, QPoint());
+            const QPoint q = fold->mapTo(&fixture.panel, QPoint());
+            QVERIFY(fold->isVisible() && bases->isVisible());
+            QCOMPARE(q.y() > p.y() + bases->height(), width == 650);
+            for (auto* button : fixture.panel.findChildren<QToolButton*>()) {
+                if (button->isVisible() && button->focusPolicy() == Qt::TabFocus) {
+                    const QRect area(button->mapTo(&fixture.panel, QPoint()), button->size());
+                    QVERIFY2(fixture.panel.rect().contains(area), qPrintable(button->text()));
+                    QVERIFY2(button->width() >= button->sizeHint().width(), qPrintable(button->text()));
+                }
+            }
+        }
+    }
+
     void protectsUnreadableComments_data() {
         QTest::addColumn<QByteArray>("original");
         QTest::newRow("invalid JSON") << QByteArray("[{broken");
@@ -565,7 +611,10 @@ private slots:
             QCOMPARE(QDir::fromNativeSeparators(QGuiApplication::clipboard()->text()), file);
         }
         QVERIFY(writeComments(file, R"([{"id":17,"path":"example.txt","text":"Restored"}])"));
-        retry->click();
+        const int unseen = fixture.panel.unseenCount();
+        retry->setFocus();
+        QTest::keyClick(retry, Qt::Key_Space);
+        QCOMPARE(fixture.panel.unseenCount(), unseen);
         QTRY_COMPARE(fixture.comments.openCount(), 1);
         QVERIFY(!retry->isVisible());
         QTest::keyClick(edit, Qt::Key_Return, Qt::ControlModifier);
