@@ -10,6 +10,7 @@
 #include "ui/SettingsDialog.h"
 #include "ui/RemoteInterpretersPage.h"
 #include "ui/DebugSession.h"
+#include "ui/DeploymentQueue.h"
 
 #include <QAction>
 #include <QApplication>
@@ -289,12 +290,21 @@ private slots:
         QCOMPARE(clients.actions(), QByteArray("tree\nfetch\n"));
 
         // 儲存就上傳到遠端 / Saving uploads to the remote.
-        auto* editor = window.openFile(mirror + "/module.py");
+        auto* queue = window.findChild<je::DeploymentQueue*>();
+        QVERIFY(queue);
+        QSignalSpy uploaded(queue, &je::DeploymentQueue::finished);
+        qputenv("JEDITOR_REMOTE_MODE", "store");
+        auto* editor = window.openFile(mirror + "/src/app.py");
         QVERIFY(editor);
-        editor->setPlainText(QString::fromLatin1(remote_fixture::content()));
+        const auto changed = QStringLiteral("print('已更新')\n");
+        editor->setPlainText(changed);
         QString error;
         QVERIFY2(editor->save(&error), qPrintable(error));
-        QTRY_VERIFY_WITH_TIMEOUT(clients.actions().endsWith("upload\n"), 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(uploaded.size(), 1, 10000);
+        QCOMPARE(uploaded.first().at(2).toString(), QString());
+        QCOMPARE(uploaded.first().at(1).toInt(), 0);
+        QCOMPARE(uploaded.first().at(0).toInt(), 1);
+        QCOMPARE(clients.uploaded("src/app.py"), changed.toUtf8());
     }
 
     void folderNavigationAndTaskCancellationDoNotReconnect() {
