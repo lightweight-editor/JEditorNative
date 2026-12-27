@@ -101,7 +101,7 @@ Orders::Orders(QDialog* parent, SequenceRuns* runs, const QList<SequenceRule>& s
     connect(parent, &QDialog::finished, this, &QDialog::reject);
     connect(items_, &QListWidget::currentRowChanged, this, &Orders::select);
     connect(required_, &QCheckBox::clicked, this, &Orders::updateRule);
-    if (rules.isEmpty() && suggestion) rules.append({suggestion});
+    if (rules.isEmpty() && suggestion) rules.emplaceBack().before = suggestion;
     for (auto& rule : rules) rule.previous = qMax(previous, rule.previous);
     rebuild(0);
 }
