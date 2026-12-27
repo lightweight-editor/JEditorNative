@@ -5,6 +5,7 @@
 #include "core/ProjectLayout.h"
 #include "core/RemoteJobs.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -201,9 +202,21 @@ WorktreeVerdict judgeWorktree(const GitContext& git, const GitWorktree& worktree
 
 QString removeWorktree(const GitContext& git, const GitWorktree& worktree, bool force) {
     const auto failure = [](const GitOutput& output) { return output.error.trimmed().isEmpty() ? QStringLiteral("git") : output.error.trimmed(); };
+    const auto access = gitFolderAccess(worktree.path);
+    const QWriteLocker lock(access.get());
     if (!worktree.missing) {
+        // 等待期間可能換到另一個指向同一提交的分支。拆連結以前，連工作樹的身分一起比對。
+        // A branch switch can leave HEAD unchanged while we wait. Check the whole worktree before detaching any link.
+        const auto listed = runGitWorker(git, worktreeListArguments());
+        if (!listed.ok) {
+            return failure(listed);
+        }
+        if (worktree.main || worktree.bare || worktree.locked || worktree.head.isEmpty() || isLink(QFileInfo(worktree.path))
+            || !parseWorktrees(listed.data).contains(worktree)) {
+            return QCoreApplication::translate("WorktreeCleanup", "it changed in the meantime");
+        }
         if (!force) {
-            const GitOutput status = runGitWorker(git, {"-C", worktree.path, "status", "--porcelain", "--untracked-files=normal"});
+            const GitOutput status = runGitWorker(git, {"-C", worktree.path, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"});
             if (!status.ok || !status.data.trimmed().isEmpty()) {
                 return status.ok ? QString::fromUtf8(status.data.trimmed()) : failure(status);
             }

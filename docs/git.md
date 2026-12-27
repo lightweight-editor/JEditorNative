@@ -225,6 +225,8 @@ The branches are deleted as well unless you clear **Also delete their branches**
 at, so `git branch <name> <commit>` brings it back. Nothing is ever removed on its own.
 
 **Remove…** deletes the folder and keeps the branch. It asks again when the folder has changes that are not committed.
+Both removal commands wait for the editor’s Git processes to leave that folder. Switching branches, making a new commit or locking
+the worktree after it was listed prevents its removal. Review the updated list before trying again.
 
 ## Submodules
 

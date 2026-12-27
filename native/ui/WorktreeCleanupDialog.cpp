@@ -220,9 +220,7 @@ void WorktreeCleanupDialog::updateButton() {
 void WorktreeCleanupDialog::removeRows(const GitContext& git, const QList<Row>& rows, bool branches, Result& result) {
     for (const Row& row : rows) {
         const QString folder = QDir::toNativeSeparators(row.worktree.path);
-        // 列出之後又提交了別的，就不是當時看過的樣子 / With another commit since it was listed, it is not what the user looked at.
-        const QByteArray head = runGitWorker(git, {"-C", row.worktree.path, "rev-parse", "HEAD"}).data.trimmed();
-        QString error = head == row.worktree.head.toUtf8() ? removeWorktree(git, row.worktree, false) : tr("it changed in the meantime");
+        QString error = removeWorktree(git, row.worktree, false);
         if (error.isEmpty()) {
             result.gone.insert(pathKey(row.worktree.path));
             result.bytes += row.verdict.bytes;

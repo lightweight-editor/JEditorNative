@@ -1,9 +1,14 @@
 #include "core/GitWorker.h"
 
+#include "core/LspTypes.h"
+
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QHash>
+#include <QMutex>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QScopeGuard>
 
 namespace je {
 
@@ -17,10 +22,32 @@ constexpr qint64 kReadTimeoutMs = 90000;
 
 }  // namespace
 
+std::shared_ptr<QReadWriteLock> gitFolderAccess(const QString& folder) {
+    using Locks = QHash<QString, std::weak_ptr<QReadWriteLock>>;
+    static QMutex mutex;
+    static Locks locks;
+    const auto key = pathKey(folder);
+    const QMutexLocker guard(&mutex);
+    if (const auto access = locks.value(key).lock()) {
+        return access;
+    }
+    locks.removeIf([](Locks::iterator it) { return it.value().expired(); });
+    auto access = std::make_shared<QReadWriteLock>();
+    locks.insert(key, access);
+    return access;
+}
+
 GitOutput runGitWorker(const GitContext& context, const QStringList& arguments, const QByteArray& input, int maxBytes) {
     if (context.cancelled && context.cancelled->load()) {
         return {};
     }
+    // Windows 不能移除子程序的工作目錄。清理已排隊時，不再讓新程序進去。
+    // Windows keeps a child's working directory open. Stop starting new processes once removal is queued.
+    const auto access = gitFolderAccess(context.root);
+    if (!access->tryLockForRead()) {
+        return {false, {}, QCoreApplication::translate("GitWorker", "it changed in the meantime")};
+    }
+    const auto release = qScopeGuard([&access] { access->unlock(); });
     QProcess process;
     process.setWorkingDirectory(context.root);
     // 在 Linux 與 macOS 上，啟動程式會改寫這份環境裡的快取而不上鎖；同一個 context 會同時用在幾條執行緒上，所以每次用自己的一份
