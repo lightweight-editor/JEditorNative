@@ -1,5 +1,6 @@
 #include "core/Packages.h"
 
+#include "core/PythonPackages.h"
 #include "core/Settings.h"
 
 #include <QDir>
@@ -7,20 +8,50 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTimeZone>
+
+#include <algorithm>
+#include <cctype>
 
 namespace je {
 
-QList<PackageInfo> parsePackageList(const QByteArray& json) {
+PackageEnvironment packageEnvironment(const QString& python) {
+    if (python.isEmpty()) return {};
+    const QFileInfo program(python);
+    if (!program.isFile()) return {};
+    const auto metadata = [](const QFileInfo& file) -> PackageEnvironment::File {
+        if (!file.isFile()) return {};
+        return {file.canonicalFilePath(), file.size(), file.birthTime(QTimeZone::UTC), file.lastModified(QTimeZone::UTC)};
+    };
+    PackageEnvironment result{python, metadata(program), {}};
+    QDir parent = program.absoluteDir();
+    const auto dir = parent.dirName();
+    if ((dir == "bin" || dir.compare("Scripts", Qt::CaseInsensitive) == 0) && parent.cdUp()) {
+        result.configuration = metadata(QFileInfo(parent.filePath("pyvenv.cfg")));
+    }
+    return result;
+}
+
+QList<PackageInfo> parsePackageList(const QByteArray& json, bool* ok) {
+    if (ok) *ok = false;
     QList<PackageInfo> packages;
-    // 前面可能有警告文字：從第一個 [ 開始解析 / Warnings may come first: parse from the first [.
-    const qsizetype start = json.indexOf('[');
-    if (start < 0) {
-        return packages;
+    // 略過 [notice] 等訊息，只解析一次 JSON。清單中任何一列不完整都不能當成成功。
+    // Skip prefixes such as [notice] and parse JSON once. A partial list must not be reported as a success.
+    qsizetype start = json.indexOf('[');
+    while (start >= 0 && start + 1 < json.size() && std::isalpha(static_cast<unsigned char>(json.at(start + 1)))) {
+        start = json.indexOf('[', start + 1);
     }
-    for (const QJsonValue& value : QJsonDocument::fromJson(json.mid(start)).array()) {
-        const QJsonObject object = value.toObject();
-        packages.append({object.value("name").toString(), object.value("version").toString()});
+    if (start < 0) return {};
+    const auto doc = QJsonDocument::fromJson(json.mid(start));
+    if (!doc.isArray()) return {};
+    for (const auto& value : doc.array()) {
+        const auto object = value.toObject();
+        const auto name = object.value("name").toString();
+        const auto version = object.value("version").toString();
+        if (!isValidPackageName(name) || version.trimmed().isEmpty()) return {};
+        packages.append({name, version});
     }
+    if (ok) *ok = true;
     std::sort(packages.begin(), packages.end(), [](const PackageInfo& left, const PackageInfo& right) {
         return left.name.compare(right.name, Qt::CaseInsensitive) < 0;
     });

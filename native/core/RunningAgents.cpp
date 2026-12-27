@@ -4,6 +4,7 @@
 #include "core/LaunchRequest.h"
 #include "core/LspTypes.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -96,6 +97,11 @@ QList<qint64> lineageOf(qint64 pid, const QHash<qint64, qint64>& parents) {
     // 上層結束後編號可能被重用，形成迴圈 / The number of a parent that ended may be used again, which can form a loop.
     for (qint64 next = parents.value(pid); next > 0 && lineage.size() < kMaxAncestors && !lineage.contains(next); next = parents.value(next)) {
         lineage.append(next);
+        // 從另一個代理開啟編輯器，也要看得到使用者在這裡另開的代理。
+        // An agent that started the editor must not hide the agents the user starts here.
+        if (next == QCoreApplication::applicationPid()) {
+            break;
+        }
     }
     return lineage;
 }
@@ -241,6 +247,10 @@ void AgentScanner::listProcesses() {
         parents_.insert(process.pid, process.parent);
     }
     children_ = childrenOf(processes);
+    // 編輯器和它的終端機不能再計入外層代理的記憶體。
+    // Keep the editor and its terminals out of the enclosing agent's memory total.
+    const qint64 editor = QCoreApplication::applicationPid();
+    children_.removeIf([editor](ProcessChildren::iterator it) { return it.value().pid == editor; });
     others_ = otherAgents(processes);
     inWsl_ = wsl_.find(processes);
     listed_.start();
@@ -395,20 +405,13 @@ void AgentScanner::readAnswer(RunningAgent& agent, const UsageSource& source) {
 LogPhase AgentScanner::phaseIn(Log& log, const UsageSource& source, const QString& conversation) {
     Log::State& state = log.states[conversation];
     if (state.readAt < source.modified + kSettledMs) {
-        state = {QDateTime::currentMSecsSinceEpoch(), phaseOf(source, conversation)};
+        state.readAt = QDateTime::currentMSecsSinceEpoch();
+        state.phase = phaseOf(source, conversation);
     }
     return state.phase;
 }
 
-void AgentScanner::matchLogsOf(const QString& name, QList<RunningAgent>& agents) {
-    qint64 earliest = std::numeric_limits<qint64>::max();
-    for (const RunningAgent& agent : std::as_const(agents)) {
-        earliest = agent.agent == name && agent.since.isValid() ? std::min(earliest, agent.since.toMSecsSinceEpoch()) : earliest;
-    }
-    struct Candidate {
-        LogHead head;
-        UsageSource source;
-    };
+QList<AgentScanner::Candidate> AgentScanner::recentConversations(const QString& name, qint64 earliest) {
     QList<Candidate> candidates;
     const QList<UsageSource> sources = findUsageSources(folders_, name);
     for (const UsageSource& source : sources) {
@@ -420,12 +423,39 @@ void AgentScanner::matchLogsOf(const QString& name, QList<RunningAgent>& agents)
     }
     candidates.removeIf([](const Candidate& each) { return each.head.isChild || each.head.conversation.isEmpty(); });
     std::stable_sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.head.modified > b.head.modified; });
+    return candidates;
+}
+
+void AgentScanner::useConversation(RunningAgent& agent, const Candidate& match) {
+    Log& log = logs_[match.source.path];
+    const LogPhase phase = phaseIn(log, match.source, match.head.conversation);
+    if (agent.folder.isEmpty()) {
+        agent.folder = match.head.folder;
+    } else {
+        auto& owner = log.states[match.head.conversation];
+        owner.process = agent.pid;
+        owner.started = agent.since.toMSecsSinceEpoch();
+        owner.matched = match.head.modified;
+    }
+    agent.conversation = match.head.conversation;
+    agent.title = match.head.title;
+    agent.phase = phase.phase;
+    readAnswer(agent, match.source);
+    agent.since = phase.since.isValid() ? phase.since : phase.phase ? QDateTime::fromMSecsSinceEpoch(match.head.modified, QTimeZone::UTC) : agent.since;
+}
+
+void AgentScanner::matchLogsOf(const QString& name, QList<RunningAgent>& agents) {
+    qint64 earliest = std::numeric_limits<qint64>::max();
+    QHash<qint64, qint64> live;
     QList<RunningAgent*> ours;
     for (RunningAgent& agent : agents) {
         if (agent.agent == name && agent.since.isValid()) {
             ours.append(&agent);
+            live.insert(agent.pid, agent.since.toMSecsSinceEpoch());
+            earliest = std::min(earliest, agent.since.toMSecsSinceEpoch());
         }
     }
+    const auto candidates = recentConversations(name, earliest);
     // 以系統管理員執行的看不到資料夾，只有一個時拿別人挑剩的；不只一個就分不出來，不猜
     // The folder of one that runs as administrator cannot be seen. A single one gets what the others leave; several cannot be told apart, so
     // there is no guessing.
@@ -433,27 +463,30 @@ void AgentScanner::matchLogsOf(const QString& name, QList<RunningAgent>& agents)
     if (std::count_if(ours.cbegin(), ours.cend(), isHidden) > 1) {
         ours.removeIf(isHidden);
     }
-    std::stable_partition(ours.begin(), ours.end(), [&isHidden](const RunningAgent* agent) { return !isHidden(agent); });
+    std::stable_sort(ours.begin(), ours.end(), [&isHidden](const RunningAgent* a, const RunningAgent* b) {
+        return isHidden(a) != isHidden(b) ? !isHidden(a) : a->since > b->since;
+    });
     QSet<QString> taken;
     for (RunningAgent* const each : std::as_const(ours)) {
         RunningAgent& agent = *each;
-        // 同一個資料夾裡、它啟動之後寫過、還沒有主人的對話，取最近的 / The latest conversation of this folder that was written after it started and
-        // belongs to nobody yet.
-        const auto found = std::find_if(candidates.cbegin(), candidates.cend(), [&](const Candidate& candidate) {
-            return candidate.head.modified >= agent.since.toMSecsSinceEpoch() && !taken.contains(candidate.head.conversation)
-                   && (agent.folder.isEmpty() || pathKey(candidate.head.folder) == pathKey(agent.folder));
-        });
-        if (found == candidates.cend()) {
+        const auto folder = pathKey(agent.folder);
+        const auto eligible = [&](const Candidate& candidate) {
+            const auto& head = candidate.head;
+            if (head.modified < live.value(agent.pid) || taken.contains(head.conversation) || (!folder.isEmpty() && pathKey(head.folder) != folder)) {
+                return false;
+            }
+            // 同目錄的兩人輪流回覆時不交換對話。前任已結束，也要有新寫入才算接手。
+            // Alternating replies in one folder must not swap conversations. After an exit, only a new write can hand one over.
+            const auto owner = logs_[candidate.source.path].states.value(head.conversation);
+            return !owner.process || (agent.pid == owner.process && live.value(agent.pid) == owner.started)
+                   || (live.value(owner.process) != owner.started && head.modified > owner.matched);
+        };
+        const auto found = std::find_if(candidates.cbegin(), candidates.cend(), eligible);
+        if (found == candidates.cend() || (folder.isEmpty() && std::any_of(found + 1, candidates.cend(), eligible))) {
             continue;
         }
-        agent.folder = agent.folder.isEmpty() ? found->head.folder : agent.folder;
-        const LogPhase phase = phaseIn(logs_[found->source.path], found->source, found->head.conversation);
         taken.insert(found->head.conversation);
-        agent.conversation = found->head.conversation;
-        agent.title = found->head.title;
-        agent.phase = phase.phase;
-        readAnswer(agent, found->source);
-        agent.since = phase.since.isValid() ? phase.since : phase.phase ? QDateTime::fromMSecsSinceEpoch(found->head.modified, QTimeZone::UTC) : agent.since;
+        useConversation(agent, *found);
     }
 }
 

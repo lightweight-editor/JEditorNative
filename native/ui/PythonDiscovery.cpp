@@ -1,17 +1,33 @@
 #include "ui/PythonDiscovery.h"
 
+#include "core/ClientProcess.h"
 #include "core/Packages.h"
+#include "core/WorkerPools.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
-#include <QProcess>
+#include <QFutureWatcher>
 #include <QProcessEnvironment>
 #include <QStandardPaths>
+#include <QtConcurrentRun>
 
 namespace je {
 
 namespace {
+
+constexpr ClientLimits kDiscoveryLimits{1024 * 1024, 6000};
+constexpr int kListingTools = 2;
+
+QStringList installedPaths(const QByteArray& data) {
+    QStringList result;
+    for (const auto& python : parseUvInstalled(data)) result.append(python.path);
+    return result;
+}
+
+QStringList launcherPaths(const QByteArray& data) {
+    return parsePyLauncherList(QString::fromLocal8Bit(data));
+}
 
 QString normalised(const QString& path) {
     return QDir::cleanPath(QDir::fromNativeSeparators(path));
@@ -28,7 +44,12 @@ QString firstExisting(const QStringList& candidates) {
 
 }  // namespace
 
-PythonDiscovery::PythonDiscovery(QObject* parent) : QObject(parent) {}
+PythonDiscovery::PythonDiscovery(QObject* parent) : QObject(parent) {
+    connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, this, [this] {
+        refreshQueued_ = false;
+        if (cancelled_) cancelled_->store(true);
+    });
+}
 
 PythonDiscovery& PythonDiscovery::instance() {
     static PythonDiscovery* discovery = new PythonDiscovery(QCoreApplication::instance());
@@ -67,8 +88,13 @@ void PythonDiscovery::ensureScanned() {
 
 void PythonDiscovery::refresh() {
     if (pending_ > 0) {
+        // 安裝完成時舊搜尋可能還沒結束。只保留一次重查，不發布過時的路徑。
+        // An installation may finish during discovery. Coalesce refreshes and suppress stale results.
+        refreshQueued_ = true;
+        cancelled_->store(true);
         return;
     }
+    cancelled_ = std::make_shared<std::atomic_bool>(false);
     interpreters_.clear();
     // 快的部分同步做：PATH 與 python.org 的使用者安裝資料夾 / The quick part is synchronous: PATH and the python.org folders.
     addFound(QStandardPaths::findExecutable(QStringLiteral("python")));
@@ -80,10 +106,10 @@ void PythonDiscovery::refresh() {
         }
     }
     if (const QString uv = tools().uv; !uv.isEmpty()) {
-        startProbe(uvInstalledListCommand(uv), &PythonDiscovery::parseUv);
+        startProbe(uvInstalledListCommand(uv), installedPaths);
     }
     if (const QString launcher = QStandardPaths::findExecutable(QStringLiteral("py")); !launcher.isEmpty()) {
-        startProbe({launcher, QStringLiteral("-0p")}, &PythonDiscovery::parseLauncher);
+        startProbe({launcher, QStringLiteral("-0p")}, launcherPaths);
     }
     if (pending_ == 0) {
         scanned_ = true;
@@ -91,40 +117,44 @@ void PythonDiscovery::refresh() {
     }
 }
 
-void PythonDiscovery::startProbe(const QStringList& command, void (PythonDiscovery::*parse)(const QByteArray&)) {
-    auto* process = new QProcess(this);
+void PythonDiscovery::startProbe(const QStringList& command, QStringList (*parse)(const QByteArray&)) {
+    // 兩個工具可一起查詢，且不能讓其中一個卡住歡迎頁或換專案後的測試設定。
+    // Run both listings concurrently. Neither can hold up the welcome page or a new project's test setup.
+    static auto* pool = createWorkerPool(kListingTools);
+    const RunCommand request{command.first(), command.mid(1), QDir::currentPath(), QProcessEnvironment::systemEnvironment()};
     ++pending_;
-    connect(process, &QProcess::finished, this, [this, process, parse] {
-        (this->*parse)(process->readAllStandardOutput());
-        process->deleteLater();
+    auto* watcher = new QFutureWatcher<QStringList>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
+        watcher->deleteLater();
+        if (!cancelled_->load()) {
+            for (const auto& path : watcher->result()) {
+                if (!interpreters_.contains(path, Qt::CaseInsensitive)) interpreters_.append(path);
+            }
+        }
         probeFinished();
     });
-    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
-        if (error == QProcess::FailedToStart) {
-            process->deleteLater();
-            probeFinished();
+    watcher->setFuture(QtConcurrent::run(pool, [request, parse, flag = cancelled_] {
+        QStringList result;
+        if (flag->load()) return result;
+        const auto reply = runClient(request, {}, kDiscoveryLimits, [flag] { return flag->load(); });
+        if (reply.end != ClientReply::End::Exited || reply.code != 0) return result;
+        for (const auto& path : parse(reply.output)) {
+            if (flag->load()) break;
+            if (QFileInfo(path).isFile()) result.append(normalised(path));
         }
-    });
-    process->start(command.first(), command.mid(1));
-}
-
-void PythonDiscovery::parseUv(const QByteArray& output) {
-    for (const InstalledPython& python : parseUvInstalled(output)) {
-        addFound(python.path);
-    }
-}
-
-void PythonDiscovery::parseLauncher(const QByteArray& output) {
-    for (const QString& path : parsePyLauncherList(QString::fromLocal8Bit(output))) {
-        addFound(path);
-    }
+        return result;
+    }));
 }
 
 void PythonDiscovery::probeFinished() {
-    if (--pending_ == 0) {
-        scanned_ = true;
-        emit updated();
+    if (--pending_ != 0) return;
+    if (refreshQueued_) {
+        refreshQueued_ = false;
+        return refresh();
     }
+    if (cancelled_->load()) return;
+    scanned_ = true;
+    emit updated();
 }
 
 }  // namespace je

@@ -3,6 +3,7 @@
 #include "core/BreakpointStore.h"
 #include "core/Emmet.h"
 #include "core/FileSave.h"
+#include "core/IntegrationDraft.h"
 #include "core/LanguageRegistry.h"
 #include "core/LanguageServers.h"
 #include "core/ProjectLifecycle.h"
@@ -96,6 +97,15 @@ public:
 protected:
     void paintEvent(QPaintEvent* event) override { editor_->paintLineNumbers(event); }
     void mousePressEvent(QMouseEvent* event) override { editor_->lineNumberAreaPressed(event); }
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        // 外層沒有收到行號欄的左鍵按下事件，也不該收到單獨的放開事件。
+        // Gutter clicks consume the left press. Keep its release from reaching an ancestor on its own.
+        if (event->button() == Qt::LeftButton) {
+            event->accept();
+            return;
+        }
+        QWidget::mouseReleaseEvent(event);
+    }
     void contextMenuEvent(QContextMenuEvent* event) override { editor_->lineNumberAreaMenu(event); }
 
 private:
@@ -827,6 +837,31 @@ void CodeEditor::applyTextEdits(QList<LspTextEdit> edits) {
         cursor.insertText(edit.newText);
     }
     cursor.endEditBlock();
+}
+
+bool CodeEditor::canAdopt(const AdoptionFile& file) const {
+    if (!file.error.isEmpty() || isSecondaryView() || isReadOnly() || isLargeFile() || isLoading() || isSaving()
+        || !isUndoRedoEnabled() || othersFrom_ || diskDigest_.isEmpty() || diskDigest_ != file.digests.back()
+        || pathKey(filePath_) != pathKey(file.path) || encodingName_ != file.encoding || lineEnding_ != file.separator) {
+        return false;
+    }
+    const QFileInfo disk(filePath_);
+    return disk.isFile() && disk.isWritable() && !disk.isSymLink() && !changedOnDisk();
+}
+
+bool CodeEditor::applyAdoption(const AdoptionFile& file, int revision, const QList<AdoptionEdit>& edits) {
+    if (textRevision() != revision || !canAdopt(file) || !validAdoptionEdits(currentText(), edits)) {
+        return false;
+    }
+    QList<LspTextEdit> changes;
+    for (const auto& edit : edits) {
+        const int end = edit.start + static_cast<int>(edit.before.size());
+        changes.append({{lspPosition(edit.start), lspPosition(end)}, edit.after});
+    }
+    beginOthersChange();
+    applyTextEdits(changes);
+    endOthersChange();
+    return true;
 }
 
 void CodeEditor::replaceDocumentText(const QString& text) {

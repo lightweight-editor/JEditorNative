@@ -88,6 +88,9 @@ private:
         struct State {
             qint64 readAt = 0;
             LogPhase phase;
+            qint64 process = 0;
+            qint64 started = 0;
+            qint64 matched = 0;
         };
         QHash<QString, State> states;
     };
@@ -101,6 +104,12 @@ private:
     void listProcesses();
     QList<RunningAgent> claudeSessions();
     QList<RunningAgent> otherAgents(const QList<ProcessInfo>& processes);
+    struct Candidate {
+        LogHead head;
+        UsageSource source;
+    };
+    QList<Candidate> recentConversations(const QString& name, qint64 earliest);
+    void useConversation(RunningAgent& agent, const Candidate& match);
     void matchLogs(QList<RunningAgent>& agents);
     void matchLogsOf(const QString& name, QList<RunningAgent>& agents);
     Log& logOf(const UsageSource& source);

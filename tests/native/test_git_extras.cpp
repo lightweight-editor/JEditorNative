@@ -1,7 +1,7 @@
 #include "core/BreakpointStore.h"
 #include "core/GitParse.h"
+#include "core/GitRemotes.h"
 #include "core/SpaceChanges.h"
-#include "ui/GitIntegration.h"
 
 #include <QtTest>
 
@@ -54,6 +54,17 @@ private slots:
         QCOMPARE(lines[0].authorTime, 1700000000);
         QVERIFY(lines[2].uncommitted());
         QVERIFY(!lines[0].uncommitted());
+    }
+
+    void blameRecognizesSha256Repositories() {
+        const QByteArray commit(64, 'a');
+        const QByteArray output = commit + " 1 1 1\nauthor Ann\n\tfirst\n"
+                                  + QByteArray(64, '0') + " 2 2 1\nauthor Not Committed Yet\n\tsecond\n";
+        const auto lines = je::parseBlamePorcelain(output);
+        QCOMPARE(lines.size(), 2);
+        QCOMPARE(lines[0].commit, QString::fromLatin1(commit));
+        QCOMPARE(lines[0].author, QString("Ann"));
+        QVERIFY(lines[1].uncommitted());
     }
 
     void logAndStashListsAreParsed() {

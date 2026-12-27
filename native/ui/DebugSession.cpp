@@ -11,6 +11,7 @@
 #include <QDir>
 #include <QFutureWatcher>
 #include <QJsonArray>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QtConcurrentRun>
 
@@ -152,6 +153,15 @@ QString DebugSession::adapterError(const QString& message) const {
 void DebugSession::setState(State state) {
     if (state_ != state) {
         state_ = state;
+        if (state != State::Paused && !launch_.orderedCases.isEmpty()) {
+            ++pytestRevision_;
+            pytestStep_ = {};
+            if (state == State::Idle) {
+                pytestDirectory_.reset();
+                launch_ = {};
+                lastStep_ = stepHits_ = 0;
+            }
+        }
         emit stateChanged(state);
     }
 }
@@ -176,6 +186,10 @@ bool DebugSession::start(const DebugLaunch& launch) {
         return false;
     }
     setState(State::Starting);
+    if (!launch_.orderedCases.isEmpty()) {
+        preparePytestAdapter();
+        return true;
+    }
     if (isJavaScript()) {
         prepareNodeAdapter();
         return true;
@@ -191,6 +205,58 @@ bool DebugSession::start(const DebugLaunch& launch) {
         return startAdapter(debugBridgeCommand(launch_.python, host, launch_.attachPort));
     }
     return startAdapter({launch.python, "-m", "debugpy.adapter"});
+}
+
+void DebugSession::preparePytestAdapter() {
+    const auto count = launch_.orderedCases.size();
+    const auto first = launch_.arguments.size() - count;
+    if (isJavaScript() || launch_.isAttach() || launch_.module != "pytest" || first < 0 ||
+        launch_.targetCase < -1 || launch_.targetCase >= count || launch_.arguments.mid(first) != launch_.orderedCases) {
+        failStart(tr("The local pytest sequence could not be prepared."));
+        return;
+    }
+    preparing_ = true;
+    const quint64 generation = ++startGeneration_;
+    auto* watcher = new QFutureWatcher<ConsoleDirectory>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, generation, first] {
+        watcher->deleteLater();
+        if (generation != startGeneration_ || !preparing_) {
+            return;
+        }
+        preparing_ = false;
+        pytestDirectory_ = watcher->result();
+        if (!pytestDirectory_) {
+            failStart(tr("The local pytest sequence could not be prepared."));
+            return;
+        }
+        launch_.module.clear();
+        launch_.program = pytestDirectory_->filePath(QLatin1StringView(kPytestDebugScript));
+        launch_.arguments.resize(first);
+        launch_.childProcesses = false;
+        startAdapter({launch_.python, "-m", "debugpy.adapter"});
+    });
+    watcher->setFuture(preparePytestDebug(launch_.orderedCases));
+}
+
+void DebugSession::requestPytestStep() {
+    const auto revision = ++pytestRevision_;
+    auto* watcher = new QFutureWatcher<PytestDebugStep>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, revision] {
+        watcher->deleteLater();
+        if (!isPaused() || revision != pytestRevision_) {
+            return;
+        }
+        pytestStep_ = watcher->result();
+        if (pytestStep_.number > 0) {
+            if (std::exchange(lastStep_, pytestStep_.number) != pytestStep_.number) {
+                stepHits_ = 0;
+            }
+            pytestStep_.hits = ++stepHits_;
+        }
+        emit pytestStepChanged();
+    });
+    watcher->setFuture(QtConcurrent::run(readPytestDebugStep, pytestDirectory_, launch_.orderedCases,
+                                         launch_.targetCase, launch_.workingDirectory));
 }
 
 void DebugSession::prepareNodeAdapter() {
@@ -322,6 +388,13 @@ QJsonObject DebugSession::launchArguments() const {
                           // It cannot be off where fork exists: a forked child inherits the breakpoints but no debugger
                           // that would resume it, so the program never finishes.
                           {"subProcess", launch_.childProcesses || kSystemForks}};
+    if (!launch_.pythonArguments.isEmpty()) {
+        arguments.insert("pythonArgs", QJsonArray::fromStringList(launch_.pythonArguments));
+    }
+    if (pytestDirectory_) {
+        const QJsonObject wrapper{{"path", QDir::toNativeSeparators(launch_.program)}, {"include", false}};
+        arguments.insert("rules", QJsonArray{wrapper});
+    }
     if (!launch_.module.isEmpty()) {
         arguments.insert("module", launch_.module);
     } else {
@@ -437,6 +510,9 @@ void DebugSession::onStopped(DebugTarget* target, const QJsonObject& body) {
         return;
     }
     switchTo(target);
+    if (pytestDirectory_ && target == targets_.first()) {
+        requestPytestStep();
+    }
 }
 
 void DebugSession::onContinued(DebugTarget* target) {

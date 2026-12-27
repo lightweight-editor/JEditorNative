@@ -9,6 +9,7 @@
 #include "ui/TestsPanel.h"
 
 #include "McpClient.h"
+#include "RestoreWorkingDirectory.h"
 
 #include <QApplication>
 #include <QDirIterator>
@@ -61,6 +62,7 @@ private slots:
 
     void testsRunAndTheirResultsAreReadLater() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         // macOS 的暫存資料夾經過符號連結 / The temporary folder of macOS is behind a symbolic link.
         const QString root = QFileInfo(dir.path()).canonicalFilePath();
         writeFile(root + "/pytest.ini", "[pytest]\n");
@@ -124,6 +126,7 @@ private slots:
 
     void clientAndUserShareOneDebugSession() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         const QString root = QDir::cleanPath(dir.path());
         const QString file = root + "/program.py";
         writeFile(file, kProgram);
@@ -183,6 +186,7 @@ private slots:
 
     void failingTestsStopWhereTheyFail() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         const QString root = QDir::cleanPath(dir.path());
         writeFile(root + "/pytest.ini", "[pytest]\n");
         writeFile(root + "/tests/test_sample.py", kTests);

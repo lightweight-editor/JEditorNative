@@ -16,7 +16,7 @@ the editor process stays small. Nothing runs or allocates until the user reaches
 
 | Path | Responsibility |
 | --- | --- |
-| `native/core/` | QtCore only, no widgets, each with a Qt Test. **Protocols:** `LspClient`, `LspTypes`, `LspFeatures` (code actions, signature help, folding ranges), `JsonRpcFraming`, `DapClient`. **Project:** `ProjectRoot`, `FileIndex`, `ProjectWatcher`, `Checkpoints`, `Review`, `ReviewComments`, `LaunchRequest`, `TextSearch`, `TodoScan`, `Interpreter` (venv lookup and activation), `Packages` (pip / uv, `python/packageManager` choice: automatic, pip or uv), `RunConfig` (run configurations, `.env`, PyCharm import), `PytestResults` (JUnit XML), `BreakpointStore`. **Git:** `GitParse` (status, diff hunks, blame, log, stash, side-by-side alignment), `GitRepository` (asynchronous runner). **Terminal:** `PtyProcess` (ConPTY on Windows, a POSIX pseudo-terminal elsewhere), `VtScreen` (VT/xterm emulator), `TerminalKeys`, `AnsiText` (SGR for run output). **Editing logic:** `NavigationHistory`, `PathReference` (Copy Reference), `TextIndent`, `TextTransforms`, `TextEncodings`, `JsonFormat`, `Snippets`, `SelectionRanges`, `FuzzyMatch`. **PyCharm parity:** `RopeBridge` (refactorings run by rope in the project's interpreter), `CodeInspection` (ruff and basedpyright reports), `Coverage`, `ProjectLifecycle` (new projects, templates), `LocalHistory`, `GitGraph` (log lanes), `ConsoleInput`, `ProcessList`, `TestRunnerScript` (embedded unittest/doctest runner), `EditorNavigation`, `RecentLocations`, `LspNavigation`, `ReplaceInFiles`, `EditorGuides`, `EditorViewOptions`, `InlayHints`, `ExternalDocs`. **Platform:** `PluginRegistry`, `LanguageRegistry`, `ColorScheme` (built-in, JSON and `.icls`), `JsonTranslator`, `Settings`, `SettingsTransfer` (export allowlist), `DockerContainers`, `MicroPython` (mpremote arguments and parsers), `WorkerPools` (worker pools drained with QApplication), `WorkContexts`, `Deployment`, `Lessons`, `ProcessStats`, `PluginCommands` (format-2 commands, variables, program lookup without a shell), `PluginMarketplace` (index.json from a git repository), `EditorConfig`, `PythonInstaller` (uv / winget / python.org with pinned SHA-256) |
+| `native/core/` | QtCore only, no widgets, each with a Qt Test. **Protocols:** `LspClient`, `LspTypes`, `LspFeatures` (code actions, signature help, folding ranges), `JsonRpcFraming`, `DapClient`. **Project:** `ProjectRoot`, `FileIndex`, `ProjectWatcher`, `Checkpoints`, `Review`, `ReviewComments`, `LaunchRequest`, `TextSearch`, `TodoScan`, `Interpreter` (venv lookup and activation), `Packages` (pip / uv, `python/packageManager` choice: automatic, pip or uv), `RunConfig` (run configurations, `.env`, PyCharm import), `PytestResults` (JUnit XML), `BreakpointStore`. **Git:** `GitParse` (status, diff hunks, blame, log, stash, side-by-side alignment), `GitRemotes` (remote names and default for push), `GitRepository` (asynchronous runner). **Terminal:** `PtyProcess` (ConPTY on Windows, a POSIX pseudo-terminal elsewhere), `VtScreen` (VT/xterm emulator), `TerminalKeys`, `AnsiText` (SGR for run output). **Editing logic:** `NavigationHistory`, `PathReference` (Copy Reference), `TextIndent`, `TextTransforms`, `TextEncodings`, `JsonFormat`, `Snippets`, `SelectionRanges`, `FuzzyMatch`. **PyCharm parity:** `RopeBridge` (refactorings run by rope in the project's interpreter), `CodeInspection` (ruff and basedpyright reports), `Coverage`, `ProjectLifecycle` (new projects, templates), `LocalHistory`, `GitGraph` (log lanes), `ConsoleInput`, `ProcessList`, `TestRunnerScript` (embedded unittest/doctest runner), `EditorNavigation`, `RecentLocations`, `LspNavigation`, `ReplaceInFiles`, `EditorGuides`, `EditorViewOptions`, `InlayHints`, `ExternalDocs`. **Platform:** `PluginRegistry`, `LanguageRegistry`, `ColorScheme` (built-in, JSON and `.icls`), `JsonTranslator`, `Settings`, `SettingsTransfer` (export allowlist), `DockerContainers`, `MicroPython` (mpremote arguments and parsers), `WorkerPools` (worker pools drained with QApplication), `WorkContexts`, `Deployment`, `Lessons`, `ProcessStats`, `PluginCommands` (format-2 commands, variables, program lookup without a shell), `PluginMarketplace` (index.json from a git repository), `EditorConfig`, `PythonInstaller` (uv / winget / python.org with pinned SHA-256) |
 | `native/syntax/` | Tree-sitter and highlighting. `DocumentMirror` turns `contentsChange` into real edits; `SyntaxTree` keeps an incremental tree (UTF-16 input); `HighlightQuery` + `TreeSitterHighlighter` colour Python; `RuleHighlighter` colours plugin languages from regex rules; `SyntaxOutline` (definitions, folds), `PythonEndpoints` (HTTP routes), `PythonDiagram` (class diagrams) and `SyntaxSelection` (Extend Selection) walk the tree; `PythonIntentions*` (39 of PyCharm's intentions, surround, unwrap, postfix templates), `PythonEditing`, `PythonClassInfo`, `PythonScopes` and `SyntaxNavigation` are the Python transformations and queries behind Alt+Enter, Generate, breadcrumbs, sticky lines and Move Statement |
 | `native/plugins/` | The built-in language definitions, embedded with `plugins.qrc` |
 | `native/i18n/` | Built-in interface translations (`zh_TW`, `zh_CN`, `ja`) as JSON tables, embedded with `i18n.qrc` |
@@ -24,7 +24,7 @@ the editor process stays small. Nothing runs or allocates until the user reaches
 | `native/app/` | `runApplication()`: UI scale, theme, translations, the window and the application-wide `InputMethodCaret` (keeps the caret visible in every text field after an input method commits); `main.cpp` is the standalone executable for development and measurement |
 | `native/python/module.cpp` | The `jeditor_native._core` extension module on the stable ABI (3.11+): `run(argv) -> int`, `version() -> str`. Releases the GIL for the event loop |
 | `src/jeditor_native/` | The Python launch layer: DLL folder, `QT_PLUGIN_PATH`, the environment's `Scripts` on `PATH`, then `_core.run`. `cmake --install` puts `_core.pyd`, Qt's DLLs and the `qwindows` and `qmodernwindowsstyle` plugins here |
-| `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, dependency check, start-up check of the editor and its helpers with a throw-away settings folder), `check_memory.py` (runs `memory_check.perf` in the packaged editor and fails above the platform's memory budget), `launcher.py`, `i18n_strings.py` (collects `tr()` strings into the tables) |
+| `exe/` | `build_nuitka.py` (native build, Nuitka, plugins, `python3.dll`, dependency check, start-up check of the editor and its helpers with a throw-away settings folder), `check_memory.py` (runs `memory_check.perf` in the packaged editor and fails above the platform's memory budget), `agent_rehearsal.py` (creates three local worktrees and a handoff with three pytest orders per assignee, checked against the native readers in `test_agent_rehearsal`. Its `--check` mode compares registrations, original HEAD, assignment scopes and both pairs against the local `handoffs/exercise.json` record with optional Git locks disabled. `--json` returns `jeditor-rehearsal-check/1` with per-role changes and issue codes), `launcher.py`, `i18n_strings.py` (collects `tr()` strings into the tables) |
 | `tests/native/`, `tests/python/` | Qt Test suites run by CTest (integration tests drive real basedpyright, debugpy, pytest and git); pytest for the launch layer |
 | `cmake/Dependencies.cmake` | Tree-sitter and tree-sitter-python sources, pinned by version and SHA-256 |
 
@@ -38,6 +38,13 @@ header (Qt's `slots` macro clashes with `Python.h`).
 - `python -m jeditor_native [--review] [folder | file[:line]]` → `jeditor_native.main()` → `_core.run(sys.argv)`.
 - `JEditorNative.exe` with the same arguments (Nuitka, the only release package) runs the same `main()`.
 - `build/native/Release/JEditorNative.exe` calls `runApplication()` directly, without Python.
+- The native entry point uses Qt's platform arguments. The Python extension supplies UTF-8 explicitly. After
+  `QApplication` removes its own switches, the remaining Python arguments are decoded as UTF-8 so the project
+  path and the MCP project registration match even on Windows with a legacy code page.
+- `python -m pytest tests/python/test_agent_mcp.py` launches the installed Windows module and two independent
+  `JEditorMcp --stdio` processes. Set `JEDITOR_TEST_EDITOR` to the executable in an extracted distribution to test
+  the editor and helper from that directory together. The temporary project, settings and agent folders are isolated.
+  The test checks relocated lines, reply persistence, conflict handling, round IDs, receipt cleanup and EOF.
 - Settings: `%APPDATA%\JEditorNative\JEditorNative.ini`, or `$JEDITOR_CONFIG_DIR\JEditorNative.ini`.
   Keys are in `core/Settings.h` and next to the pages that edit them; per-project values live in a
   `project-<hash>` group (`projectGroup` / `projectKey`). User plugins, colour schemes and
@@ -70,6 +77,11 @@ revisions. A worker can reject a stale document without reacting to syntax colou
 (`labelDetails`). `EditorCompletion` applies the name and its import as one edit block, back to front, so one undo
 removes both. A server that gives the edits only through `completionItem/resolve` is asked after the choice; the reply is
 applied only while the text revision is unchanged. An item whose edits are invalid or overlap the name is not applied in part.
+
+**Worker shutdown.** `WorkerPools` gives all threads one two-second deadline when the application exits. Pools
+discard queued work by default. The serial checkpoint pool uses `PendingWork::Finish` so the tasks queued by
+`CheckpointQueue::keep` can still write. Closing the window cancels ordinary checkpoint jobs through their project token.
+The deadline bounds the wait even for a stalled worker.
 
 **Crash recovery.** `RecoveryController` copies an editor's unsaved text four seconds after the last edit into
 `<config>/recovery/<session>/`, one JSON file per document, through a single-thread pool (`core/CrashRecovery`). The folder
@@ -246,6 +258,8 @@ memory only. `initializeCommand` is shown and not run.
 `JEditorMcp --stdio [--project FOLDER] [--start-editor]`. That end listens on a randomly named pipe for the current user only
 (a Unix socket elsewhere), finds the window of its folder through `<config>/instances/` and passes the pipe's name in the
 request. The window's `McpBridge` starts the second end, which connects to the pipe and ends by itself once no client is left.
+`McpRelay` and the HTTP handler each own their accepted sockets directly. This lets Qt disconnect the callbacks
+before destroying the sockets when standard input closes, even with an editor connected or a reply outstanding.
 A path in another worktree below an open project never reaches that project's window. `initialize`, `ping` and `tools/list` are
 answered in the helper (`core/McpProtocol`); a tool call goes to the editor as a JSON line on stdout and the result returns on
 stdin within 60 seconds. HTTP is optional: 127.0.0.1 only, MCP Streamable HTTP with JSON responses (protocol 2024-11-05 to
@@ -264,7 +278,8 @@ call may; `run` or `abandon` settles that number, and `get_test_results` may wai
 `ui/SharedDebug` decides who controls the one `DebugSession`: the client that announced it with `begin`, until the user takes over.
 Every command a client sends asks `refusal()` first, while `describe()` always works. Anything the user does by hand goes through
 `MainWindow::debugByHand()`, which takes control back. A client reads other frames with `inspectFrame`, so the frame the user
-selected never moves.
+selected never moves. By default MCP stops scripts on uncaught exceptions. Test configurations also stop when an exception
+leaves user code because the runner can catch the failure.
 
 **Agent state.** The files in `<config>/agents/`, one per agent, are the only source: every window and process reads the same ones.
 Two writers exist. The agent's own hooks run `JEditorMcp --agent-event NAME`, which reads the event from stdin, prints nothing and
@@ -272,6 +287,9 @@ always succeeds, so that it can never stop the agent. `core/TerminalAgent` guess
 agents without hooks; a file written by hooks wins for the same terminal, which both know through `JEDITOR_TERMINAL`. The files hold no
 prompts or answers. `ui/AgentMonitor` follows the folder with the window's shared `QFileSystemWatcher`, reads on a worker and says when
 an agent waits or is done; the status bar, tabs, tray and worktree list only show it. The editor never edits an agent's settings.
+The Needs You tab in `ui/AgentPanel` reads the same `AgentMonitor::needYou()` queue as the next-agent shortcut.
+Opening a row passes the terminal and turn ID through `MainWindow::goToAgent` and, across processes, `LaunchRequest`.
+The destination window rechecks the pending turn before taking focus. Older requests without a turn still address the terminal.
 
 **Starting agents.** `GitWorktreesDialog` hands an `AgentRequest` (setup, command, prompt) to the worktree's window, which runs the setup
 commands one after another in its terminal and then the agent. The setup is kept in the user's settings per main worktree and is never
@@ -284,9 +302,153 @@ because Qt does not resolve junctions.
 
 **Handing work to agents.** Tests, problems, the stopped debugger, review comments, refused commits and conflicts all end in
 `MainWindow::sendToAgent`; `core/AgentHandoff` writes the texts of the last two and of the problems. It pastes into the
-terminal of an agent of this window with bracketed paste and never presses Enter. Without such a terminal, or while the agent's own hooks
-say that it waits for approval, it copies instead, because pasted text could be taken for the answer. The only text that is submitted is the
-line the user types for that agent in `ui/AgentPanel` (`TerminalWidget::submitText`), under the same rule.
+terminal of an agent of this window with bracketed paste and never presses Enter. `AgentMonitor::refreshThen` reads the hook state
+again before `canReceive` checks project, turn, terminal and approval state. If the recipient is uncertain, the user can copy the text.
+Direct messages typed in `ui/AgentPanel` still go through `TerminalWidget::submitText`.
+
+`MainWindow` owns one lazy `AgentHandoffDialog` per project. `HandoffDraft` separates editable text from comment IDs and pytest node IDs.
+Each successful terminal write adds a numbered receipt to `HandoffHistory`. The window retains the last five
+plus one current receipt per active part, with a maximum of ten distinct receipts. Replacing or ending a plan
+releases unreferenced test groups. Team checks query the checkpoint store for expired baselines.
+The draft's source number stays fixed when the user browses another receipt. A second review excludes the first terminal and uses
+open comments, verification status and changed paths. A return draft includes unresolved comments and confirmed failures from
+the source rerun, plus remaining acceptance criteria. It inherits the selected test configuration before the oldest receipt expires.
+
+`AgentInbox` filters the existing queue without changing its global order. Deferrals and explicit links use the local
+turn identity. Linked actions resolve a receipt in the same terminal again before opening a review or a test tab.
+`WorktreeComparison` maps both sets of hunks to ancestor positions. The dialog starts the cancellable analysis on demand.
+`AgentHandoffWorkflow` keeps the two tree IDs and path pairs apart from editable text and checks the comparison again
+on the checkpoint queue before asking the monitor to validate the recipient. Only the current window can paste.
+
+`TestsPanel` keeps the command, node IDs and results by receipt number. It checks the rerun session before applying late results.
+A targeted `TestSession` has `subset` set, so it cannot overwrite the worktree's configuration result. Switching projects clears
+the handoffs and invalidates open test tabs as sources. `CheckpointQueue` samples the saved tree before and after the run and
+on explicit rechecks. Incomplete samples and unsaved edits prevent a match. Sampling creates no visible checkpoint.
+
+`HandoffTests` stores two observations per node. A partial run leaves older observations visible but cannot verify
+the whole selection. `PytestResults` validates the clipboard list. The destination matches project-relative IDs against
+its local report and groups them by test tab and command. Imported lists use negative keys, separate from receipt numbers.
+`DebugHandoff` reads loaded values from `SharedDebug` without requesting evaluation. A resume invalidates the draft's stop.
+Ending the session removes the stop and any remembered values. The same control owner remains in charge throughout.
+
+`Checkpoint::Kind::Handoff` uses the existing retention policy. `ReviewRequest` identifies the baseline by tree and time.
+`ReviewPanel` applies the comment filter only when the selected comparison loads. Finishing a handoff saves seen changes
+and leaves the last completed project review unchanged. Review marks, comment edits and the completed review tree
+run in order on the original checkpoint store even when the window closes or the user switches projects. A delayed
+Git read and a completion callback both belong to the original project. Only a current panel announces the result
+of saving handoff marks. While saving a completed review and waiting for the replacement comparison,
+repeat keys cannot enqueue another checkpoint for the same tree. Only a handled comment that still matches
+its value when the user finished the review is removed.
+`ReviewCommentBar` holds one unfinished comment per project in window memory. Project switches clear editor undo
+history and restore the original tree, location, text and selection. A visible review also reloads stored comments
+when a project changes, without waiting for another show event.
+`ReviewCommentStore` allocates positive ids across project restarts. The JSON array retains a single
+`{"lastIssuedId": n}` entry only when all remaining ids are lower. It is committed with the same atomic write.
+The metadata has no comment id or path so older readers skip it. Legacy arrays start at the highest surviving id.
+The inbox records the id returned by insertion and cannot bind an unsuccessful insertion to a previous row.
+
+`ReviewCommentFile` belongs to one project generation on the serial checkpoint queue. An absent file starts an empty list.
+An unreadable file, invalid row, duplicate id or file above 8 MiB blocks edits until an explicit retry succeeds.
+The worker takes a nonblocking lock, compares the bytes with the last accepted revision and checks again before
+`QSaveFile` commits. Equal content is already saved. A failed write keeps a copy of the latest local JSON for explicit
+copy or retry while the project stays open. Finishing a review must preserve unsaved replies. MCP reads report the
+storage error and replies wait for their own write result. Switching projects drops callbacks from the old generation.
+`MainWindow::confirmLeaveProject` checks before and after any modal questions. An outstanding write postpones
+navigation until the final callback has run. The last requested destination wins. If a local recovery copy remains,
+Cancel returns to Review and only Discard lets the window leave. A requested file opens after the destination
+project has taken over, so cancelled navigation cannot open that file in the original project.
+
+On the checkpoint worker, `locateReviewComments` groups open comments by path before reading the working tree.
+It applies the handoff path rules and review limits (2,000 paths in first occurrence order, 1 MiB per file and
+64 MiB total). Only one file is held at a time. MCP reconstructs the original order, marking unverifiable
+locations with `changed_since` and preserving their original line numbers.
+
+The first MCP reply closes the current round of a comment. Retrying identical text verifies the file without
+sending a second notification. A different reply cannot overwrite the first one through MCP. Reopening from
+Review keeps the item id and assigns a fresh UUID in `replyRevision`. The file stores this value across restarts.
+`get_review_comments` includes it as `reply_revision` only for reopened comments. A stale or missing revision
+leaves those comments open. The revision identifies a round and does not grant permissions.
+
+`HandoffHistory` keeps a per-receipt confirmation from the loaded `Review::to`. Incremental review uses that tree
+as the comparison base. Only the full review supplies the unseen count for acceptance. `AgentHandoffTerms` records
+relative scope paths and links criteria to comment IDs or test nodes. `AgentHandoffAcceptance` samples the saved
+tree on opening and again on save. Acceptance requires matching inspection, closed comments, verified test targets
+and checked criteria. The decision records the tree, inspection and target revision for later rechecks.
+
+**Splitting and transferring work.** The project window owns one `HandoffTeam`. `HandoffSplit` edits a copy of
+assignments and prerequisites. Only a successful paste binds a part to a local receipt. `HandoffOpinions` records
+independent replies and decisions against saved versions and receipt IDs. `HandoffIntegration` checks selected
+parts, comments, local test evidence, decisions and the attached worktree report. It samples again before saving.
+A return draft retains the evidence it was based on and checks it again before pasting.
+
+`AssignmentReview` compares positive and protected paths by component. Agreements affect future drafts.
+Previously pasted scopes stay attached to their receipts. A separate paste records delivery of the new agreement.
+`HandoffReassign` previews changes on a copy. A successful terminal write or an explicit local takeover commits
+ownership after checks of the plan revision, source identity, saved tree and evidence. Partial transfers keep
+the original receipt indices for late replies. Only remaining criteria, tests and comments count for that owner.
+
+`TestsPanel` separates local assignments from imports and rerun groups. A transfer resets dependent checks and
+records the current run number for each required environment. `SequenceRule` checks the observed failure,
+a later pass with matching order and configuration, and a full run. A newer counterexample blocks acceptance
+even after its trial leaves the list. While a matching order remains, its trials share the latest failure session
+for each of the last 20 saved versions with counterexamples. This retains only version IDs and run numbers.
+Deleting the last matching trial or switching projects clears that history. The trial viewer can select a
+surviving counterexample without replacing a prepared order or starting a process.
+`HandoffInbox` derives outstanding issues from this evidence on demand.
+
+`HandoffTransfer` keeps the import selection separate from the five recent receipts. `core/HandoffPackage`
+validates versioned JSON, item links and size limits. `core/HandoffAnchors` searches user-selected local sources.
+A confirmed range creates a new local comment. Imported observations cannot satisfy a test requirement.
+`WorktreePairs` schedules comparisons by pair and calls `core/WorktreeComparison` to check selected changes
+against a third saved tree. The report contains version references and decisions. Content panes stay in the dialog.
+
+**Adopting selected ranges.** `IntegrationDraftDialog` samples only the open destination project.
+`core/IntegrationDraft` checks the three saved versions and disk bytes, maps ancestor lines onto an immutable
+editor snapshot, and groups touching ranges. When rechecking up to 20 files and 100 ranges,
+`readAdoptionFiles` checks ancestry once, fetches the selected blobs per store and verifies each file
+against its own bytes. These reads belong to that check alone. Manual resolutions belong to one selection and set of file
+digests. Workers receive text and version references. The GUI checks each document, revision and dirty flag
+again before displaying results. `CodeEditor::applyAdoption` uses a single undo block in the editable
+primary document. Closing a tab cancels pending changes to that document. The dialog owns previews and
+compares the saved result with its last edit. Only a refreshed integration report can reach acceptance.
+
+**Evidence for one test.** `PytestResults` distinguishes assertion failures from execution errors.
+`TestConditions` reads bounded local case metadata and samples test files, configuration and known fixture files.
+`CaseComparison` associates two local runs with a complete pytest node ID. `CaseCoverage` links a single-case
+measurement to the run, node, configuration and saved tree. Batch coverage cannot establish that a particular test ran a line.
+
+**Replies and clarifications.** `core/HandoffReply` pairs a separate reply with a versioned handoff by ID,
+content digest and original item ID. The digest detects changed content and does not authenticate an author.
+`ui/HandoffReplies` groups up to eight replies in a project window. Competing revisions remain visible.
+Each original item can refer to one local comment, criterion or test. Preparing a return rechecks the selected files,
+evidence and destination before paste. `ReplyChecklist` persists references, manual matches and view state.
+Saving question text requires opting in. Reopening requires local files and new bindings. `HandoffQuestions`
+records delivery of each clarification revision per assignment only after a successful paste.
+
+**Downstream checks.** `syntax/PythonInterfaceChanges` reads selected saved snapshots from
+`WorktreeComparison` without importing project modules. It compares top-level functions with their common
+ancestor and checks direct calls from the other side. Ambiguous calls remain open for review.
+`core/HandoffImpact` identifies changes by tree versions, paths, ranges, modes and blobs. A fresh comparison can
+suggest a replacement after the destination is saved. It pins the common ancestor, both sources and all three
+worktree paths, branches and HEADs. Only a unique source range can move to a new destination blob or position.
+For a current report, `outdatedLinks` finds absent and ambiguous links separately from unresolved content.
+The integration dialog visits affected visible items and opens the Changes tab. Its count includes each
+criterion that shares a link. `HandoffImpactView` previews one criterion at a time and leaves the original
+order intact when the checked links are unchanged. Acceptance still requires exact matches.
+`core/HandoffImpact` follows prerequisites from the owners of a draft item. The view retains each route
+and lets the user select evidence and reruns. `HandoffIntegration` compares the last accepted details with current evidence and checks
+the full report separately. Only checked differences enter the clipboard preview. `core/HandoffGaps` traces
+a range to criteria, dependent assignments and trials. It prepares unchecked options for one chosen assignment.
+`SequenceRuns` verifies each failed trial against the live configuration, the tree and the transfer boundary.
+Before preparing a return, the checkpoint queue resamples the saved tree. The proposed assignment is installed
+only if the tree, report, revision and reviewed evidence still match. A delayed notification alone cannot
+invalidate a matching sample. Return drafts use the original agent and terminal. A session inferred from a
+terminal requires explicit selection.
+
+**Local reruns.** `RerunPlan` and `RerunDialog` use existing pytest reports in `TestsPanel` to group full node IDs
+by local configuration. Partial results guide further runs. Acceptance still checks the original full targets and
+required environments. `SharedDebug` keeps at most two explicitly selected sets of loaded fields in the session.
+Resume invalidates sharing the previous stop. Ending the session clears both samples.
 
 **What agents used.** `core/AgentUsage` adds up the records that 13 agents keep on this computer, on one low-priority thread and only while the
 Agents window can be seen. `core/AgentLogs` knows where each agent keeps them (`UsageFolders`, by the agents' own variables) and reads one line;
@@ -312,6 +474,8 @@ stores the agent and the id only.
 **Going to the next agent.** `MainWindow::goToNextAgent` (`ui/MainWindowAgentQueue.cpp`) takes the agents in the terminals of every editor window from the
 shared state files, waiting ones first (`agentsThatNeedYou`). `arriveAtAgent` finds the window in this process, and `ProjectInstance` hands
 `LaunchRequest::terminal` to another process. Turns that were seen are in `<config>/agents/seen`, shared by all windows, as `terminal@time` only.
+The receiving window refreshes the agent state and checks the project, terminal and turn. Opening a completed turn for review
+marks that turn as seen only when the panel is visible. Opening a general review leaves the queue unchanged.
 The same file supplies the agents and worktrees of Search Everywhere. `lastAnswer` reads what an agent said last from the end of its log, only
 after it has stopped, and it is never stored.
 
@@ -332,8 +496,11 @@ and the conversation can be continued. `AgentWatch` holds the resting ones; only
 **Finding running agents.** `core/RunningAgents` looks on a worker when `ui/AgentWatch` asks. Claude Code registers
 each session in `<CLAUDE_CONFIG_DIR>/sessions/<pid>.json` (state, folder, name); its helpers have the same program name, so the process list
 would not do. Others are recognized in the process list by program or, under node and Python, by script. Listing processes costs about 20 ms, so
-it happens every 15 s, and only known ones are checked in between. A process belongs to the conversation of its folder that was written last, and
-not before the process started (`AgentScanner::matchLogsOf`); the end of that record tells the state. Most records cannot tell waiting from
+it happens every 15 s, and only known ones are checked in between. Local ancestry ends at the editor, so launching the editor from another
+agent still lets each terminal have an agent of its own. Memory totals follow the same boundary.
+`AgentScanner::matchLogsOf` starts with the most recently updated conversation in a matching folder since launch. It remembers the PID and
+start time of a match with a known folder. A different process can take over after the owner exits and the record changes. An agent without
+a readable folder needs a single remaining candidate. The end of the record tells the state. Most records cannot tell waiting from
 working, so a terminal's sign that an agent waits is kept.
 `listAgents` joins the result with the reported states, one row for each agent: hooks win, then what was found, then what the terminal showed.
 An agent is in one of this window's terminals when that terminal's process is itself or one above it, so it can be controlled without any
@@ -424,6 +591,28 @@ stream) with repr limits and a time budget. Set Value in its variables pane send
 reads with `ast.literal_eval` and assigns only to a top-level name or an item of an exact `list` or `dict`. Python Packages queries PyPI's JSON API through curl (`core/PythonPackages`,
 `PyPiClient`, at most four lookups at a time) and installs through the user's pip / uv choice.
 
+**Interpreter discovery.** `PythonDiscovery` shares the installed interpreter list across windows in the
+same process. The PATH and python.org results are available immediately. A pair of workers uses
+`runClient` to query uv and the Python launcher. Each invocation gets six seconds, closed standard input and
+a 1 MiB output budget. Discovery discards unsuccessful responses. An explicit refresh cancels a pending
+scan and queues one replacement. The previous results cannot trigger a language server restart.
+
+`InterpreterPage` also checks the project's virtual environment paths on refresh. It updates the editable
+list under signal blockers and preserves the current text. `PythonPackagesPanel` tracks project changes
+and separates output from a previous project. Both views take a `PackageEnvironment` snapshot before
+listing packages and check it again when results arrive and before changing a package. They compare the
+launch path and target, size, creation and modification times of the executable and the environment's
+`pyvenv.cfg`. This detects common in-place replacements. It cannot detect a replacement preserving all
+these attributes or a change after the final check. A confirmed install or uninstall can finish after a
+project switch. Only pending listings are cancelled.
+
+`PackageListing` uses a separate pool of two workers for the settings page and the package panel. Each job
+checks the selected environment again after waiting in the queue. It runs pip or uv with closed standard
+input, a 30-second timeout, a 4 MiB output limit and the project as its working directory. It parses the
+response on the worker and rejects incomplete rows. Only a valid array can publish an empty list. The panel
+requires a successful list to enable changes. It only caches matching PyPI names and reports unverifiable
+versions separately from confirmed updates.
+
 **Pull requests, Data View and context menus.** The Pull Requests window (`PullRequestsPanel`) drives a signed-in CLI
 asynchronously: `gh` (`core/PullRequests`) or, for GitLab, `glab` (`core/MergeRequests`, mostly `glab api` so the JSON is
 GitLab's documented REST format). `PullRequestsForge.cpp` picks one from the remotes' host names and falls back to the other
@@ -445,14 +634,24 @@ tree and label. `CheckpointQueue` runs all of it on one low-priority worker: a w
 changes, at most once a minute and for no more than a twentieth of the time.
 
 **One window per project.** Every window with a project holds a `QLockFile` in `<config>/instances/<hash of the root>/`
-(`core/LaunchRequest`). A new process looks for the window whose project contains the requested path, writes the request there as a
-JSON file and exits once the window has removed it; without an answer in two seconds it opens a window itself. Unattended runs
+(`core/LaunchRequest`). Each registration writes a process ID and a fresh identifier to `receiver`. A sender chooses the
+innermost project that owns the path, validates the request (up to 64 KiB) and prefixes the JSON filename with that
+identifier. A matching window checks the path, renames the request to `.json.taken` and dispatches it. Only the sender
+collects that receipt. Withdrawing the original file on timeout and accepting it compete for the same name. Reopening
+the project discards unread requests while allowing outstanding receipts to be collected. Windows can report a change
+before the file is readable, so a failed read gets one retry after 50 ms for the same registration.
+Older senders use plain UUIDs. Only a missing `receiver` record selects the old deletion protocol when sending.
+A command-line launch opens its own window if the existing one fails to answer within two seconds. Unattended runs
 (`JEDITOR_PERF_SCRIPT`, `JEDITOR_EXIT_AFTER_MS`) never hand over. `exe/check_review.py` measures the time from launch to the
 first difference in CI.
 
-**Reviewing.** `core/Review` compares two trees, gives each change an id made from its path and content, and reverts one change by
-finding that id again in the file on disk, so a file that moved on is never written in the wrong place. The seen ids are in the
-checkpoint folder; finishing a review records the tree on screen, not the one on disk, as the next starting point.
+**Reviewing.** `core/Review` identifies text changes by path, content and starting line in the base tree. Reverting one of two
+identical changes preserves the other change's id. A revert checks that the change still exists on disk. A rename reverts both
+paths together after checking each for unsaved edits. The checkpoint folder stores seen ids. Finishing a review records
+the tree on screen as the next starting point.
+`readReview` already batches the source blobs. A comparison retains its first unseen text pair and up to 1 MiB
+of additional UTF-16 buffers. `ReviewPanel` skips superseded selections within 16 ms and fetches a missing pair
+by its two blob ids. Fast marks reuse the same texts even before the diff widget is ready.
 `core/OwnEdits` leaves out what the user did. The contents before and after each save, each mark as seen and each revert are kept per
 file in `own/` of the checkpoint folder. A review merges them into the version it compares with, and only what still differs needs a look.
 The editor reports a save (`CodeEditor::ownChangesSaved`) only while the file on disk is still the one it knew, `ReplaceJob::written`
@@ -462,7 +661,9 @@ even when the window closes.
 `core/SpaceChanges` tells which changes are only whitespace, by the kind of file, and aligns the rows of `DiffView`: with whitespace
 ignored, lines that merely moved face each other. The ids of the changes do not depend on it. `Review::isSeen` takes a `SeenRule`, which says what
 counts as seen without a look (the user's own changes, whitespace), and the worktree overview uses the same saved rule.
-`ui/ReviewPanel` shows it with `DiffView` in the editor area and applies a newer review at once unless the file being read
+`ui/ReviewPanel` owns the fold toggle. In a read-only review, `DiffView` hides matching ranges of text blocks on both sides.
+The original aligned rows still map selections, hints and comments to source lines. Drafts keep every block visible.
+`ReviewPanel` applies a newer review at once unless the file being read
 changed. `core/ReviewComments` keeps the user's comments in the same folder; each one stores the content of its lines, to find its place
 again, and the tree it was written on, so a handled comment opens the comparison with that tree. MCP clients read and answer them.
 `core/ReviewHints` holds the rules for what deserves a second look; every hint has a reason and none has a score. Those that need
@@ -471,15 +672,33 @@ only the paths and the texts are worked out with the review, off the UI thread. 
 the same, and the file must not have changed since `CoverageSnapshot::measured`. A problem counts when the change wrote its line; the
 earlier version is not analysed, because servers cannot resolve the relative imports of a file that is not on disk.
 
+**Comparing two worktrees.** `ui/WorktreeComparisonDialog` requests two snapshots only when the user chooses a pair or
+refreshes. On a worker, `core/WorktreeComparison` checks the two HEADs before and after capture and compares each snapshot
+with the tree of the unique merge base. It pairs changes only when the old and new paths yield an unambiguous match in
+both directions. Each side keeps its own `CheckpointStore`. Overlap analysis and integration checks read up to
+eight rows per batch. `readBlobs` can check sizes first, so the UI can distinguish oversized text from
+unavailable content. Missing objects leave the rest of the batch readable. Selecting a different file cancels
+the previous preview. The dialog passes text to a read-only `DiffView` and never updates review marks or either Git index.
+
 **Worktrees and submodules.** `core/GitWorktrees` builds the arguments and parses `git worktree list` and `git submodule
 status`; `GitWorktreeDialogs` runs them on the repository's lanes. The worktree list doubles as the overview: while it is open,
 `core/WorktreeOverview` reads one worktree after another on a worker of its own, through the same `readReview` as the review window,
-at least ten seconds apart and for no more than a twentieth of the time. `MainWindow::recordTests` writes the last complete test run
+at least ten seconds apart and for no more than a twentieth of the time. `MainWindow::recordTests` writes the last complete configuration run
 to `tests.json` in the project's checkpoint folder, which is how other windows and processes see it. An agent's `report_progress` note is
 kept the same way in `progress.json`. `core/WorktreeCleanup` asks the user's own `gh` or `glab` for each branch's request, at most every two
-minutes, and judges whether a worktree is finished. `removeWorktree` is the only way to remove one: Git on Windows follows folder links
-(junctions) and would delete the files outside, so the links are taken out first. A branch is deleted only while it is still at the commit
-that was judged. Reviewing another worktree
+minutes, and judges whether a worktree is finished. Git workers share access to their working directory by normalized path.
+`runGitWorker` uses `ProcessTree` to stop delegated index writers on read cancellation, read timeout or excessive
+output before releasing the folder lock. Windows can restrict job assignment. In that case only the launcher is stopped.
+`removeWorktree` waits on the worker thread for that folder's subprocesses to exit. New workers cannot enter the folder until removal
+finishes. This prevents Windows from keeping the directory open during deletion. Both single and batch removal check the current worktree
+record, including its branch and commit, before detaching junctions. Git on Windows could otherwise follow a junction outside the worktree.
+`ProjectInstance::openProjects` reads project registrations in this settings directory, checking lock owners against their start times.
+When the worktree or a project beneath it has an editor window or a recognized agent, both removal commands leave the folder alone.
+For batch cleanup, `WorktreeCleanupDialog` offers a fresh listing without carrying over ticks. A worker checks again for active agents,
+verified local merges and ignored files. The dialog keeps a digest of unique ignored entries. It covers names, sizes, modification times
+and the contents of files up to 4 MiB within a 16 MiB total. It includes nested files beyond the 200 paths displayed.
+Before deleting a branch, the worker checks for a new checkout and asks Git to compare the expected commit when deleting the ref.
+These checks coordinate this editor's workers. Other processes can still change the repository between Git calls. Reviewing another worktree
 uses the window that has it open, in this process or, through `ProjectInstance::handOver`, in another one. The status is read with `--ignore-submodules=dirty`, so a
 submodule is a change only when its commit moved; rolling it back also runs `git submodule update` without `--force`. Submodules
 are never updated automatically after a pull. In a linked worktree `.git` is a file, so only `GitRepository::gitDir()` may be
@@ -529,8 +748,9 @@ stale results and highlighting at most 2,000 matches. Git Log loads details 150 
 the welcome page checks recent folders on a worker and greys out missing ones; Save as PNG paints a copied
 `DiagramDrawing` on a worker; the fold column scales with the editor font. Python setup questions wait for
 discovery asynchronously instead of a nested event loop, and opening or closing a project goes through
-`leaveProject`, which stops runs (after asking), closes terminals and resets Git, bookmarks, breakpoints and the
-current directory.
+`leaveProject`, which stops runs (after asking), closes terminals and resets Git, bookmarks and breakpoints.
+`closeProject` changes the working directory to the user's home. If access fails, it tries the executable's
+folder and then the temporary directory. New terminals use the process's resulting directory.
 
 **Notebook widgets.** The kernel bridge forwards `comm_open`, `comm_msg` and `comm_close` for the
 `jupyter.widget` target as `{"comm": …}` lines, also while the kernel is idle so callbacks after a cell
@@ -862,6 +1082,28 @@ The hierarchy expands from that immutable result. A cursor, revision, editor or 
 invalidates pending navigation. Ctrl+U can ask the language server about an external base.
 The Alt+Home picker lists one directory at a time on a worker. Its file tab reads a copied Tree-sitter
 tree paired with the same buffer revision. Closing the picker cancels pending directory reads.
+
+Local pytest runs record bounded collection, start, phase and finish events next to the temporary JUnit report.
+`CaseSequence` reconciles node occurrences with report indices. `SequenceTrial` compares requested and actual
+orders, saved versions, conditions and failure locations. `TestsPanel` owns `SequenceRuns` for one project window.
+A trial uses an ordered subset and an independent session. It never updates a handoff's target evidence or
+coverage. The window retains 20 summaries with up to two pins. Drafts refer to a local session number and
+require another version check before paste. Switching projects discards pending callbacks and summaries.
+
+`SequencePackage` defines the optional `jeditor-sequence/1` attachment. Its independent ID, canonical content
+digest, original handoff ID and digest, and criterion ID identify an observation. The format permits three
+orders of up to 50 steps and 64 KiB total. Targets are one-based on disk. Each name is an alias or a full
+project-relative pytest node. `loadSequenceFiles` reads only the selected sequence and optional handoff
+on a worker. It identifies the sequence by decoding its contents and checks the handoff against the project.
+`SequenceTransfer` accepts a pair through the file picker or a local copy drop. It checks any required
+criterion before replacing the preview. A failed selection leaves the old preview disabled for trial
+preparation. A new attachment clears the previous aliases. The user can inspect the task, scope and tests,
+resolve the whole order against one local report and prepare a trial after a final check of both files. Reply v1 stores the observation as plain text. No code reads execution
+instructions from a reply.
+
+`SequenceDebug` checks local files, control and the saved tree before requesting a breakpoint. The launched
+pytest process reports its current step through the session directory. `SharedDebug` reads only expanded
+values selected by the user. Its two-stop comparison expires when the debugger ends.
 
 ## 5. Extension points
 

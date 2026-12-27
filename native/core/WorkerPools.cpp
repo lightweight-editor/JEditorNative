@@ -6,6 +6,8 @@
 #include <QMutex>
 #include <QThreadPool>
 
+#include <utility>
+
 namespace je {
 
 namespace {
@@ -17,32 +19,39 @@ QMutex& poolsMutex() {
     return mutex;
 }
 
+struct WorkerPool {
+    QThreadPool* pool;
+    PendingWork pending;
+};
+
 // 刻意不釋放：行程結束前都可能有人取用 / Deliberately never freed: callers may use it until the process ends.
-QList<QThreadPool*>& registeredPools() {
-    static auto* pools = new QList<QThreadPool*>;
+QList<WorkerPool>& registeredPools() {
+    static auto* pools = new QList<WorkerPool>;
     return *pools;
 }
 
 // QApplication 解構時呼叫：所有池子共用同一個期限，總等待不超過兩秒
 // Called while QApplication is destroyed; every pool shares one deadline, so the total wait stays within two seconds.
 void drainPools() {
-    QList<QThreadPool*> pools;
+    QList<WorkerPool> pools;
     {
         QMutexLocker lock(&poolsMutex());
         pools = registeredPools();
     }
-    for (QThreadPool* pool : pools) {
-        pool->clear();
+    for (const auto& worker : std::as_const(pools)) {
+        if (worker.pending == PendingWork::Discard) {
+            worker.pool->clear();
+        }
     }
     const QDeadlineTimer deadline(kShutdownWaitMs);
-    for (QThreadPool* pool : pools) {
-        pool->waitForDone(deadline);
+    for (const auto& worker : std::as_const(pools)) {
+        worker.pool->waitForDone(deadline);
     }
 }
 
 }  // namespace
 
-QThreadPool* createWorkerPool(int maxThreads, QThread::Priority priority) {
+QThreadPool* createWorkerPool(int maxThreads, QThread::Priority priority, PendingWork pending) {
     auto* pool = new QThreadPool;
     pool->setMaxThreadCount(maxThreads);
     pool->setThreadPriority(priority);
@@ -50,7 +59,7 @@ QThreadPool* createWorkerPool(int maxThreads, QThread::Priority priority) {
     if (registeredPools().isEmpty()) {
         qAddPostRoutine(&drainPools);
     }
-    registeredPools().append(pool);
+    registeredPools().append(WorkerPool{pool, pending});
     return pool;
 }
 

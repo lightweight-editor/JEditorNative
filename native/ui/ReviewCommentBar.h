@@ -2,8 +2,11 @@
 
 #include "core/ReviewComments.h"
 
+#include <QHash>
+#include <QSet>
 #include <QWidget>
 
+class QCheckBox;
 class QLabel;
 class QListWidget;
 class QPlainTextEdit;
@@ -21,17 +24,23 @@ public:
     ReviewCommentBar(ReviewCommentStore* store, QWidget* parent);
 
     /// 開始寫；draft 帶著位置，文字由使用者填 / Start writing. draft holds the place and the user fills in the text.
+    void setProject(const QString& folder);
     void compose(const ReviewComment& draft);
     bool isComposing() const;
     bool listHasFocus() const;
     /// 清單上選取的意見；沒有就是 0 / The comment selected in the list; 0 for none.
     int currentId() const;
+    void setHandoff(int number, const QList<int>& ids);
+    void setReconsider(const QHash<int, int>& lines);
+    bool includes(int id) const;
 
 signals:
+    void filterChanged();
     /// 要看這則意見的位置，或它之後的修改 / Show where this comment is, or what changed since.
     void activated(int id);
     /// 還沒處理的意見要送進終端機 / The open comments are to go to the terminal.
     void sendRequested(const QString& text);
+    void draftRequested(const QList<int>& ids);
     void message(const QString& text);
     void composingEnded();
 
@@ -43,18 +52,33 @@ public:
     void sendOpen();
 
 private:
+    QWidget* createStorageNotice();
+    void createList();
+    QList<int> checkedIds() const;
     void refill();
     void save();
     void endComposing();
-    QString openText() const;
+    QList<ReviewComment> openComments() const;
 
     ReviewCommentStore* store_;
     QWidget* composer_;
     QLabel* place_;
     QPlainTextEdit* edit_;
+    QCheckBox* filter_;
+    int handoff_ = 0;
+    QSet<int> handoffIds_;
+    QHash<int, int> reconsider_;
     QWidget* listArea_;
     QListWidget* list_;
+    bool checkedOnPress_ = false;
     QPushButton* reopen_;
+    struct SavedDraft {
+        ReviewComment comment;
+        int anchor = 0;
+        int position = 0;
+    };
+    QString project_;
+    QHash<QString, SavedDraft> drafts_;
     ReviewComment draft_;
 };
 

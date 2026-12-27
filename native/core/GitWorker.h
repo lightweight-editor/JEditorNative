@@ -3,6 +3,7 @@
 #include "core/GitParse.h"
 
 #include <QProcessEnvironment>
+#include <QReadWriteLock>
 
 #include <atomic>
 #include <memory>
@@ -22,6 +23,10 @@ struct GitOutput {
     QByteArray data;
     QString error;
 };
+
+/// Git 子程序使用目錄時共用，移除工作樹時獨占。持有鎖的期間要保留這個指標。
+/// Shared while a Git process uses the folder, exclusive for removal. Keep the pointer until the lock is released.
+std::shared_ptr<QReadWriteLock> gitFolderAccess(const QString& folder);
 
 /// 僅限背景工作使用。每次呼叫都有自己的執行目錄及環境，不更動應用程式或其他倉庫。
 /// Worker threads only. Keep the working directory and environment private to each invocation.

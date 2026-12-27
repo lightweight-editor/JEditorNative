@@ -141,6 +141,15 @@ QDateTime CoveragePanel::measured() const {
     return model_->report().measured;
 }
 
+const CoverageSnapshot* CoveragePanel::caseReport(const CaseCoverage& source) const {
+    for (const auto& report : reports_) {
+        if (report.source == source && report.forCase(source.node, source.tree, source.config)) {
+            return &report;
+        }
+    }
+    return nullptr;
+}
+
 void CoveragePanel::clear() {
     cancelRuns();
     reports_.clear();
@@ -186,6 +195,10 @@ void CoveragePanel::selectReport(const QString& name) {
                          percentText(totals.coveredBranches, totals.branches));
     if (it->limited) {
         text += tr(" · Some line markers are hidden");
+    }
+    if (it->source.run) {
+        text += QStringLiteral(" · #%1 · %2 · %3 · %4").arg(it->source.run)
+                    .arg(it->source.node, it->source.config, it->source.tree);
     }
     summary_->setText(text);
     model_->replace(*it);

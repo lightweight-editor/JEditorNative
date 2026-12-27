@@ -65,6 +65,21 @@ private slots:
         QVERIFY(!text::jsonUnescape("bad\\q").has_value());
     }
 
+    void signedNumberConversionsRoundTrip() {
+        QCOMPARE(text::convertNumberBase("-0xff", 10).value_or(""), QString("-255"));
+        QCOMPARE(text::convertNumberBase("+0B110", 8).value_or(""), QString("0o6"));
+        QCOMPARE(text::convertNumberBase("-0o10", 2).value_or(""), QString("-0b1000"));
+        QCOMPARE(text::convertNumberBase("-0x8000000000000000", 10).value_or(""), QString("-9223372036854775808"));
+        QVERIFY(!text::convertNumberBase("0x-ff", 10));
+    }
+
+    void incrementsStayWithinSignedRange() {
+        QVERIFY(!text::incrementNumberAt("9223372036854775807", 0, 1));
+        QVERIFY(!text::incrementNumberAt("-9223372036854775808", 0, -1));
+        QCOMPARE(text::incrementNumberAt("9223372036854775806", 0, 1)->line, QString("9223372036854775807"));
+        QCOMPARE(text::incrementNumberAt("-9223372036854775807", 0, -1)->line, QString("-9223372036854775808"));
+    }
+
     void numbersConvertAndIncrement() {
         QCOMPARE(text::convertNumberBase("255", 16).value(), QString("0xff"));
         QCOMPARE(text::convertNumberBase("0xff", 2).value(), QString("0b11111111"));

@@ -1,9 +1,11 @@
 #include "core/BackgroundTasks.h"
 #include "core/BreakpointStore.h"
+#include "core/FileIndex.h"
 #include "core/Interpreter.h"
 #include "core/JavaScriptDebug.h"
 #include "core/RemoteJobs.h"
 #include "core/Settings.h"
+#include "ui/AgentHandoffDialog.h"
 #include "ui/CodeEditor.h"
 #include "ui/DebugPanel.h"
 #include "ui/Icons.h"
@@ -134,7 +136,23 @@ void MainWindow::createDebugPanel() {
     debugPanel_ = new DebugPanel(debugSession_, this, fileIndex_);
     // 先建立：結束時它要比 onDebugFinished 早知道是誰開始的 / Created first: when a session ends it must know before onDebugFinished runs.
     sharedDebug_ = new SharedDebug(debugSession_, this);
+    connect(fileIndex_, &FileIndex::projectChanged, sharedDebug_, [this] {
+        sharedDebug_->clearComparison();
+        if (handoff_) {
+            handoff_->expireDebugStop(true);
+        }
+    });
+    connect(sharedDebug_, &SharedDebug::stopChosen, this, [this](const QString& text) {
+        handoffDialog()->addDebugStop(text, sharedDebug_->stopCurrent());
+    });
+    connect(sharedDebug_, &SharedDebug::stopExpired, this, [this](bool ended) {
+        if (handoff_) {
+            handoff_->expireDebugStop(ended);
+        }
+    });
     debugPanel_->addBar(sharedDebug_->createBar(debugPanel_));
+    connect(sharedDebug_, &SharedDebug::failureActivated, this,
+            [this](const QString& path, int line) { openLocation(path, {line, 0}); });
     // 偵錯視窗沒有打開時也看得到、也能接手 / Visible, and able to take over, while the Debug window is closed.
     takeOverButton_ = new QToolButton(this);
     takeOverButton_->setObjectName(QStringLiteral("TakeOverDebugger"));
@@ -224,6 +242,11 @@ void MainWindow::createDebugActions(QMenu* runMenu) {
     connect(send, &QAction::triggered, this, &MainWindow::sendDebugStateToAgent);
     debugPanel_->addToolbarAction(send);
     pausedActions_.append(send);
+    auto* choose = runMenu->addAction(icon(IconId::Pin), tr("Choose Stop Details for Handoff…"));
+    choose->setObjectName(QStringLiteral("chooseDebugStop"));
+    connect(choose, &QAction::triggered, this, [this] { sharedDebug_->chooseStop(debugPanel_, projectRoot_); });
+    debugPanel_->addToolbarAction(choose);
+    pausedActions_.append(choose);
     updateDebugState();
 }
 
@@ -325,6 +348,7 @@ void MainWindow::startDebugging(DebugLaunch launch, bool byClient) {
 }
 
 void MainWindow::onDebugFinished(bool failedToStart) {
+    const auto launch = std::exchange(lastDebugLaunch_, {});
     if (!failedToStart) {
         statusBar()->showMessage(tr("Debug session ended"), kDebugMessageMs);
         return;
@@ -346,18 +370,24 @@ void MainWindow::onDebugFinished(bool failedToStart) {
         QMessageBox::warning(this, tr("Debug"), tr("The debugger could not start. See the Log panel for details."));
         return;
     }
-    if (lastDebugLaunch_.remote) {
-        offerRemoteDebugpy(this, *lastDebugLaunch_.remote, [this, launch = lastDebugLaunch_] { startDebugging(launch); });
+    if (launch.remote) {
+        offerRemoteDebugpy(this, *launch.remote, [this, launch] { startDebugging(launch); });
         return;
     }
-    const QString python = lastDebugLaunch_.python;
+    const QString python = launch.python;
     const QMessageBox::StandardButton answer = QMessageBox::question(
         this, tr("Debug"),
         tr("Debugging needs the debugpy package, which is not installed for\n%1\n\nInstall it now?").arg(QDir::toNativeSeparators(python)));
     if (answer == QMessageBox::Yes) {
         // 和 coverage 共用安裝流程：pip 與 uv 的判斷在工作執行緒做 / Shares the coverage install flow, which decides
         // between pip and uv on a worker thread.
-        installPythonPackage(python, QStringLiteral("debugpy"), [this, launch = lastDebugLaunch_] { startDebugging(launch); });
+        if (!launch.orderedCases.isEmpty()) {
+            installPythonPackage(python, QStringLiteral("debugpy"), [this] {
+                statusBar()->showMessage(tr("Review the sequence again before starting the debugger."), kDebugMessageMs);
+            });
+        } else {
+            installPythonPackage(python, QStringLiteral("debugpy"), [this, launch] { startDebugging(launch); });
+        }
     }
 }
 

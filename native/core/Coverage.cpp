@@ -194,6 +194,11 @@ void buildMarks(CoverageSnapshot& snapshot, const CoverageReport& report, const 
 
 }  // namespace
 
+bool CoverageSnapshot::forCase(const QString& node, const QString& tree, const QString& config) const {
+    return state == State::Ready && source.run > 0 && !node.isEmpty() && !tree.isEmpty() && !config.isEmpty()
+           && source.node == node && source.tree == tree && source.config == config;
+}
+
 CoverageSnapshot readCoverageSnapshot(const QString& filePath, const QString& workingDirectory,
                                       const QString& projectRoot, const std::atomic_bool& cancel,
                                       const std::function<QString(const QString&)>& toLocal) {

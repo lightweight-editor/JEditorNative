@@ -1,11 +1,22 @@
 // 代理工具視窗：清單、送出與中斷、別的視窗的代理，以及用量與額度的畫面。
 // The Agents tool window: the list, sending and interrupting, agents of other windows, and what the usage and the limits look like.
 
+#include "RestoreWorkingDirectory.h"
+
 #include "core/AgentSessions.h"
 #include "core/AgentLimitWatch.h"
 #include "core/AgentUsage.h"
+#include "core/LaunchRequest.h"
+#include "core/HandoffReply.h"
+#include "ui/HandoffTransfer.h"
+#include "ui/HandoffImpactView.h"
+#include "core/WorktreeComparison.h"
+#include <QCheckBox>
 #include "core/ProcessList.h"
 #include "core/Settings.h"
+#include "core/ReviewComments.h"
+#include "core/TerminalKeys.h"
+#include "ui/AgentHandoffDialog.h"
 #include "ui/AgentLimitsView.h"
 #include "ui/AgentMonitor.h"
 #include "ui/AgentPanel.h"
@@ -13,18 +24,30 @@
 #include "ui/AgentWatch.h"
 #include "ui/MainWindow.h"
 #include "ui/NotificationCenter.h"
+#include "ui/ReviewPanel.h"
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
+#include "ui/TestsPanel.h"
+#include "ui/SequenceRuns.h"
 
 #include <QAction>
 #include <QApplication>
+#include <QClipboard>
+#include <QPlainTextEdit>
+#include <QPushButton>
 #include <QComboBox>
 #include <QDir>
+#include <QFileDialog>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QDialogButtonBox>
+#include <QTimer>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
+#include <QMessageBox>
+#include <QSpinBox>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QToolButton>
@@ -50,7 +73,7 @@ constexpr char kAgentScript[] = "import os, sys\n"
                                 "sys.stdout.write('\\x1b[?2004h\\x1b]0;\\u2810 Fix the total\\x07')\n"
                                 "sys.stdout.flush()\n"
                                 "while True:\n"
-                                "    data = os.read(0, 4096)\n"
+                                "    data = sys.stdin.buffer.read1(4096)\n"
                                 "    with open('got.bin', 'ab') as got:\n"
                                 "        got.write(data)\n";
 
@@ -112,6 +135,7 @@ QAction* menuAction(const QWidget& window, const QString& text) {
 
 struct Window {
     QTemporaryDir dir;
+    RestoreWorkingDirectory restore;
     QString root = QDir::cleanPath(QFileInfo(dir.path()).canonicalFilePath());
     je::MainWindow window;
     je::AgentMonitor* agents = nullptr;
@@ -127,6 +151,11 @@ struct Window {
         panel = window.findChild<je::AgentPanel*>();
     }
     ~Window() {
+        QTimer::singleShot(0, &window, [] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget()); box && box->objectName() == "handoffRelease") {
+                box->button(QMessageBox::Yes)->click();
+            }
+        });
         // 真的關閉才會記住版面 / Only a real close remembers the layout.
         window.close();
     }
@@ -145,6 +174,163 @@ struct Window {
     T* find(const char* name) const { return panel->findChild<T*>(QLatin1StringView(name)); }
 };
 
+void onDialog(je::AgentHandoffDialog* draft, const char* control, std::function<void(QDialog*)> action) {
+    auto* timer = new QTimer(draft);
+    QObject::connect(timer, &QTimer::timeout, draft, [draft, control, timer, action = std::move(action)] {
+        auto* item = draft->findChild<QWidget*>(QLatin1StringView(control));
+        if (item && item->isVisible() && item->window() == QApplication::activeModalWidget()) {
+            timer->stop();
+            timer->deleteLater();
+            action(qobject_cast<QDialog*>(item->window()));
+        }
+    });
+    timer->start(20);
+}
+
+void chooseJson(je::AgentHandoffDialog* draft, const char* button, const QString& path, const QByteArray& content) {
+    write(path, content);
+    const auto previous = QCoreApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+    QTimer::singleShot(0, draft, [path] {
+        if (auto* chooser = qobject_cast<QFileDialog*>(QApplication::activeModalWidget())) {
+            chooser->selectFile(path);
+            QMetaObject::invokeMethod(chooser, "accept", Qt::QueuedConnection);
+        }
+    });
+    draft->findChild<QPushButton*>(QLatin1StringView(button))->click();
+    QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs, previous);
+}
+
+void addPart(QDialog* plan, const QString& name, const QList<int>& rows) {
+    plan->findChild<QLineEdit*>("teamName")->setText(name);
+    plan->findChild<QPushButton*>("teamAdd")->click();
+    auto* items = plan->findChild<QTreeWidget*>("teamItems");
+    for (int row : rows) {
+        items->topLevelItem(row)->setCheckState(0, Qt::Checked);
+    }
+}
+
+void acceptPlanRelease(QMessageBox::StandardButton answer) {
+    QTimer::singleShot(0, [answer] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            box->button(answer)->click();
+        }
+    });
+}
+
+void offerReassignment(je::AgentHandoffDialog* draft, const QString& name, bool self, bool cancel) {
+    onDialog(draft, "teamName", [draft](QDialog* plan) {
+        draft->invalidateTeamReview();
+        plan->findChild<QPushButton*>("teamPrepare")->click();
+    });
+    onDialog(draft, "reassignName", [name, self, cancel](QDialog* dialog) {
+        dialog->findChild<QLineEdit*>("reassignName")->setText(name);
+        dialog->findChild<QCheckBox*>("reassignSelf")->setChecked(self);
+        if (cancel) {
+            dialog->reject();
+        } else {
+            dialog->findChild<QPushButton*>("reassignPrepare")->click();
+        }
+    });
+    draft->openTeam();
+}
+
+je::TerminalWidget* startAgent(Window& w, const QString& name) {
+    auto* terminals = w.window.findChild<je::TerminalPanel*>();
+    for (QWidget* parent = terminals; parent; parent = parent->parentWidget()) {
+        parent->show();
+    }
+    const QString script = w.root + u'/' + name + ".py";
+    write(script, QByteArray(kAgentScript).replace("got.bin", name.toUtf8() + ".bin"));
+    return terminals->openCommand({qEnvironmentVariable("JEDITOR_TEST_PYTHON"), script}, w.root,
+                                  QProcessEnvironment::systemEnvironment(), name);
+}
+
+void askForGaps(je::AgentHandoffDialog* draft, const QString& changedFile = {}) {
+    onDialog(draft, "integrationRows", [draft, changedFile](QDialog* check) {
+        check->findChild<QTreeWidget*>("integrationRows")->topLevelItem(0)->setCheckState(2, Qt::Checked);
+        for (auto* combo : check->findChildren<QComboBox*>()) {
+            const int owner = combo->findText("Original");
+            if (owner > 0) {
+                combo->setCurrentIndex(owner);
+                emit combo->activated(owner);
+            }
+        }
+        for (auto* action : check->findChildren<QPushButton*>()) {
+            if (action->text() == "Return gaps" && action->isEnabled()) {
+                if (!changedFile.isEmpty()) write(changedFile, "updated\n");
+                draft->invalidateTeamReview();
+                action->click();
+                return;
+            }
+        }
+        check->reject();
+    });
+    draft->findChild<QPushButton*>("handoffIntegration")->click();
+}
+
+void prepareAssignment(je::AgentHandoffDialog* draft) {
+    QTimer::singleShot(0, draft, [draft] {
+        draft->findChild<QLineEdit*>("handoffCondition")->setText("Check cart");
+        draft->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    });
+    draft->findChild<QPushButton*>("handoffTerms")->click();
+    onDialog(draft, "teamName", [](QDialog* plan) {
+        addPart(plan, "Original", {0});
+        plan->findChild<QPushButton*>("teamPrepare")->click();
+    });
+    draft->openTeam();
+}
+
+void checkTrialDraft(Window& w, const je::SequenceSample& sample, const QString& path, const je::HandoffPackage& source) {
+    auto* runs = w.window.findChild<je::TestsPanel*>()->sequences();
+    QTimer poll;
+    int parts = 0;
+    QObject::connect(&poll, &QTimer::timeout, &w.window, [&] {
+        auto* plan = w.window.findChild<QComboBox*>("teamParts");
+        if (!plan || !plan->isVisible()) return;
+        parts = plan->count();
+        qobject_cast<QDialog*>(plan->window())->reject();
+    });
+    poll.start(20);
+    emit runs->draftRequested(sample.trial.session, runs->summary(sample, false, true, "Pass"), true);
+    QTRY_COMPARE_WITH_TIMEOUT(parts, 2, kTimeoutMs);
+    poll.stop();
+    auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+    QVERIFY(!runs->references(sample.trial.session).isEmpty());
+    je::HandoffTransfer transfer(draft);
+    transfer.open();
+    auto* items = draft->findChild<QListWidget*>("packageItems");
+    transfer.readFile(path);
+    QTRY_COMPARE_WITH_TIMEOUT(items->count(), 2, kTimeoutMs);
+    items->item(0)->setCheckState(Qt::Checked);
+    items->item(1)->setCheckState(Qt::Checked);
+    draft->findChild<QPushButton*>("packageKeep")->click();
+    draft->findChild<QListWidget*>("packageInbox")->setCurrentRow(0);
+    QByteArray preview;
+    bool scoped = false;
+    QTimer::singleShot(0, draft, [&] {
+        auto* selector = draft->findChild<QComboBox*>("replyItems");
+        auto* choices = draft->findChild<QComboBox*>("replyTrials");
+        const bool hasOne = choices && choices->count() == 1;
+        draft->findChild<QComboBox*>("replyState")->setCurrentIndex(1);
+        if (hasOne) draft->findChild<QPushButton*>("replyUseTrial")->click();
+        preview = draft->findChild<QPlainTextEdit*>("replyPreview")->toPlainText().toUtf8();
+        selector->setCurrentIndex(1);
+        scoped = hasOne && choices->count() == 0;
+        qobject_cast<QDialog*>(selector->window())->reject();
+    });
+    draft->findChild<QPushButton*>("packageReply")->click();
+    QVERIFY(scoped);
+    const auto result = je::decodeReply(preview);
+    QVERIFY2(result.sheet, qPrintable(result.error));
+    QCOMPARE(result.sheet->source, je::reference(source));
+    QVERIFY(result.sheet->items.first().observation.contains("sequence1"));
+    QVERIFY(!preview.contains("test_secret"));
+    runs->remove(sample.trial.session);
+    QVERIFY(runs->observations(je::reference(source), "1").isEmpty());
+}
+
 }  // namespace
 
 class TestAgentPanel : public QObject {
@@ -159,6 +345,1194 @@ private slots:
         }
         QFile::remove(QDir(je::configDirectory()).filePath("agent-usage.json"));
         QFile::remove(QDir(je::configDirectory()).filePath(je::kClaudeLimitsFile));
+    }
+
+    void scopeAgreementChangesOnlyThePreviewUntilSaved() {
+        Window w;
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        QTimer::singleShot(0, draft, [draft] {
+            draft->findChild<QPlainTextEdit*>("handoffScope")->setPlainText("src/\nsrc/cart/");
+            draft->findChild<QLineEdit*>("handoffCondition")->setText("Cart total");
+            draft->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        draft->findChild<QPushButton*>("handoffTerms")->click();
+        QString before;
+        QString staged;
+        int minimum = 0;
+        onDialog(draft, "teamName", [&](QDialog* plan) {
+            addPart(plan, "Prices", {0, 2});
+            addPart(plan, "Cart", {1, 2});
+            minimum = plan->minimumSizeHint().width();
+            before = plan->findChild<QPlainTextEdit*>("teamPreview")->toPlainText();
+            onDialog(draft, "scopeIssues", [&](QDialog* scopes) {
+                QTest::keyClick(scopes->findChild<QComboBox*>("scopeAction"), Qt::Key_Down);
+                staged = scopes->findChild<QPlainTextEdit*>("scopePreview")->toPlainText();
+                QTest::keyClick(scopes->findChild<QPushButton*>("scopeApply"), Qt::Key_Space);
+                QTest::keyClick(scopes->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save), Qt::Key_Space);
+            });
+            QTest::keyClick(plan->findChild<QPushButton*>("teamScopes"), Qt::Key_Space);
+            QTest::keyClick(plan->findChild<QPushButton*>("teamPrepare"), Qt::Key_Space);
+        });
+        draft->openTeam();
+        auto* preview = draft->findChild<QPlainTextEdit*>("handoffPreview");
+        QTRY_VERIFY_WITH_TIMEOUT(preview->toPlainText().contains("!src/cart/"), kTimeoutMs);
+        QVERIFY(before.contains("src/cart/") && !before.contains("!src/cart/"));
+        QVERIFY2(minimum <= 660, qPrintable(QString::number(minimum)));
+        QVERIFY2(draft->minimumSizeHint().width() <= 660, qPrintable(QString::number(draft->minimumSizeHint().width())));
+        QVERIFY(staged.contains("Prices") && staged.contains("Cart"));
+        QVERIFY(!preview->toPlainText().contains("In scope\nsrc/cart/"));
+        QVERIFY(draft->findChild<QComboBox*>("handoffRecipient")->currentIndex() < 0);
+        draft->reject();
+    }
+
+    void returningGapsIsOptInAndBoundToTheAssignedAgent() {
+        if (!QFileInfo::exists(qEnvironmentVariable("JEDITOR_TEST_PYTHON"))) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        Window w;
+        auto* original = startAgent(w, "original");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.agents->agents().isEmpty() && w.agents->canReceive(w.agents->agents().first()), kTimeoutMs);
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        auto* paste = draft->findChild<QPushButton*>("handoffPaste");
+        auto* target = draft->findChild<QComboBox*>("handoffRecipient");
+        auto* preview = draft->findChild<QPlainTextEdit*>("handoffPreview");
+        QSignalSpy delivered(draft, &je::AgentHandoffDialog::pasted);
+        prepareAssignment(draft);
+        QTRY_VERIFY_WITH_TIMEOUT(draft->teamSummary().contains("Original"), kTimeoutMs);
+        target->setCurrentIndex(0);
+        paste->click();
+        QTRY_COMPARE_WITH_TIMEOUT(delivered.size(), 1, kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(read(w.root + "/original.bin").contains("Check cart"), kTimeoutMs);
+        const auto before = read(w.root + "/original.bin");
+        startAgent(w, "unrelated");
+        QTRY_COMPARE_WITH_TIMEOUT(w.agents->agents().size(), 2, kTimeoutMs);
+        draft->edit();
+        auto* status = draft->findChild<QLabel*>("handoffStatusMessage");
+        askForGaps(draft, w.root + "/revised.py");
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("Evidence changed"), kTimeoutMs);
+        QVERIFY(preview->toPlainText().isEmpty());
+        QCOMPARE(delivered.size(), 1);
+        askForGaps(draft);
+        QTRY_VERIFY_WITH_TIMEOUT(preview->toPlainText().contains("Please fix"), kTimeoutMs);
+        QVERIFY(!paste->isEnabled());
+        QCOMPARE(target->count(), 1);
+        QCOMPARE(target->currentIndex(), -1);
+        QVERIFY(target->itemText(0).endsWith(original->name()));
+        QVERIFY(!preview->toPlainText().contains("Check cart"));
+        auto* items = draft->findChild<QListWidget*>("handoffItems");
+        QVERIFY(items->count() >= 2);
+        for (int i = 0; i < items->count(); ++i) QCOMPARE(items->item(i)->checkState(), Qt::Unchecked);
+        items->item(1)->setCheckState(Qt::Checked);
+        QVERIFY(!paste->isEnabled());
+        target->setCurrentIndex(0);
+        QVERIFY(paste->isEnabled());
+        QVERIFY(preview->toPlainText().contains("No local test cases"));
+        QVERIFY(!preview->toPlainText().contains("Check cart"));
+        QCOMPARE(read(w.root + "/original.bin"), before);
+        QVERIFY(read(w.root + "/unrelated.bin").isEmpty());
+        paste->click();
+        QTRY_COMPARE_WITH_TIMEOUT(delivered.size(), 2, kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(read(w.root + "/original.bin").contains("No local test cases"), kTimeoutMs);
+        QVERIFY(read(w.root + "/unrelated.bin").isEmpty());
+    }
+
+    void pastedScopeUpdatesRequireTheOriginalRecipient() {
+        if (!QFileInfo::exists(qEnvironmentVariable("JEDITOR_TEST_PYTHON"))) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        Window w;
+        auto* original = startAgent(w, "prices");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.agents->agents().isEmpty() && w.agents->canReceive(w.agents->agents().first()), kTimeoutMs);
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        auto* paste = draft->findChild<QPushButton*>("handoffPaste");
+        auto* target = draft->findChild<QComboBox*>("handoffRecipient");
+        QSignalSpy delivered(draft, &je::AgentHandoffDialog::pasted);
+        QTimer::singleShot(0, draft, [draft] {
+            draft->findChild<QPlainTextEdit*>("handoffScope")->setPlainText("src/\nsrc/cart/");
+            draft->findChild<QLineEdit*>("handoffCondition")->setText("Cart total");
+            draft->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        draft->findChild<QPushButton*>("handoffTerms")->click();
+        onDialog(draft, "teamName", [](QDialog* plan) {
+            addPart(plan, "Prices", {0, 2});
+            addPart(plan, "Cart", {1, 2});
+            plan->findChild<QComboBox*>("teamParts")->setCurrentIndex(0);
+            plan->findChild<QPushButton*>("teamPrepare")->click();
+        });
+        draft->openTeam();
+        QTRY_VERIFY_WITH_TIMEOUT(draft->teamSummary().contains("Prices"), kTimeoutMs);
+        QCOMPARE(target->count(), 1);
+        target->setCurrentIndex(0);
+        paste->click();
+        QTRY_COMPARE_WITH_TIMEOUT(delivered.size(), 1, kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(read(w.root + "/prices.bin").contains("Cart total"), kTimeoutMs);
+        const auto first = read(w.root + "/prices.bin");
+        QVERIFY(first.contains("src/") && !first.contains("!src/cart/"));
+        startAgent(w, "cart");
+        QTRY_COMPARE_WITH_TIMEOUT(w.agents->agents().size(), 2, kTimeoutMs);
+        onDialog(draft, "teamName", [draft](QDialog* plan) {
+            onDialog(draft, "scopeIssues", [](QDialog* scopes) {
+                scopes->findChild<QComboBox*>("scopeAction")->setCurrentIndex(2);
+                scopes->findChild<QPushButton*>("scopeApply")->click();
+                scopes->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
+            });
+            plan->findChild<QPushButton*>("teamScopes")->click();
+            plan->findChild<QPushButton*>("teamScopeUpdate")->click();
+        });
+        draft->openTeam();
+        QTRY_VERIFY_WITH_TIMEOUT(draft->findChild<QPlainTextEdit*>("handoffPreview")->toPlainText().contains("!src/cart/"), kTimeoutMs);
+        QVERIFY(draft->teamSummary().contains("Scope update needed"));
+        QCOMPARE(read(w.root + "/prices.bin"), first);
+        QCOMPARE(target->count(), 2);
+        QCOMPARE(target->currentIndex(), -1);
+        const int valid = target->itemText(0).endsWith(original->name()) ? 0 : 1;
+        target->setCurrentIndex(1 - valid);
+        QVERIFY(!paste->isEnabled());
+        target->setCurrentIndex(valid);
+        QTRY_VERIFY_WITH_TIMEOUT(paste->isEnabled(), kTimeoutMs);
+        paste->click();
+        QTRY_COMPARE_WITH_TIMEOUT(delivered.size(), 2, kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(read(w.root + "/prices.bin").contains("!src/cart/"), kTimeoutMs);
+        QVERIFY(read(w.root + "/cart.bin").isEmpty());
+        QVERIFY(!draft->teamSummary().contains("Scope update needed"));
+        for (const auto& issue : draft->collaborationIssues()) {
+            QVERIFY(issue.kind != je::CollaborationKind::Scope);
+        }
+    }
+
+    void sixthPasteAndTakeoverRespectPinnedLinks() {
+        if (!QFileInfo::exists(qEnvironmentVariable("JEDITOR_TEST_PYTHON"))) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        Window w;
+        auto* agent = startAgent(w, "original");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.agents->agents().isEmpty() && w.agents->canReceive(w.agents->agents().first()), kTimeoutMs);
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        auto* paste = draft->findChild<QPushButton*>("handoffPaste");
+        auto* target = draft->findChild<QComboBox*>("handoffRecipient");
+        auto* recent = draft->findChild<QComboBox*>("handoffHistory");
+        QSignalSpy delivered(draft, &je::AgentHandoffDialog::pasted);
+        prepareAssignment(draft);
+        QTRY_VERIFY_WITH_TIMEOUT(draft->teamSummary().contains("Original"), kTimeoutMs);
+        QCOMPARE(target->currentIndex(), -1);
+        target->setCurrentIndex(0);
+        paste->click();
+        QTRY_COMPARE_WITH_TIMEOUT(delivered.size(), 1, kTimeoutMs);
+        for (int n = 2; n <= 6; ++n) {
+            draft->edit();
+            draft->findChild<QPlainTextEdit*>("handoffGoal")->setPlainText(QString("New %1").arg(n));
+            paste->click();
+            QTRY_COMPARE_WITH_TIMEOUT(delivered.size(), n, kTimeoutMs);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(read(w.root + "/original.bin").contains("New 6"), kTimeoutMs);
+        QCOMPARE(recent->count(), 5);
+        QCOMPARE(recent->itemData(4).toInt(), 2);
+        QCOMPARE(draft->candidates(agent->name()).size(), 6);
+        draft->edit();
+        onDialog(draft, "teamName", [](QDialog* plan) { plan->findChild<QPushButton*>("teamOpen")->click(); });
+        draft->openTeam();
+        QTRY_COMPARE_WITH_TIMEOUT(recent->currentIndex(), -1, kTimeoutMs);
+        QVERIFY(recent->placeholderText().contains("#1"));
+        acceptPlanRelease(QMessageBox::Cancel);
+        QVERIFY(!draft->canCloseTransfer());
+        QCOMPARE(draft->candidates(agent->name()).size(), 6);
+        QSignalSpy updates(draft, &je::AgentHandoffDialog::receiptsChanged);
+        offerReassignment(draft, "Mine", true, true);
+        QTRY_VERIFY_WITH_TIMEOUT(!updates.isEmpty(), kTimeoutMs);
+        QVERIFY(draft->teamSummary().contains("Original"));
+        offerReassignment(draft, "Mine", true, false);
+        QTRY_VERIFY_WITH_TIMEOUT(draft->teamSummary().contains("Mine"), kTimeoutMs);
+        QCOMPARE(draft->candidates(agent->name()).size(), 5);
+        QCOMPARE(recent->currentData().toInt(), 6);
+        QCOMPARE(delivered.size(), 6);
+        draft->reject();
+    }
+
+    void replacementRequiresFreshVersionAndSuccessfulPaste() {
+        if (!QFileInfo::exists(qEnvironmentVariable("JEDITOR_TEST_PYTHON"))) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        Window w;
+        auto* first = startAgent(w, "old");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.agents->agents().isEmpty() && w.agents->canReceive(w.agents->agents().first()), kTimeoutMs);
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        auto* paste = draft->findChild<QPushButton*>("handoffPaste");
+        auto* target = draft->findChild<QComboBox*>("handoffRecipient");
+        auto* status = draft->findChild<QLabel*>("handoffStatusMessage");
+        QSignalSpy delivered(draft, &je::AgentHandoffDialog::pasted);
+        prepareAssignment(draft);
+        QTRY_VERIFY_WITH_TIMEOUT(draft->teamSummary().contains("Original"), kTimeoutMs);
+        target->setCurrentIndex(target->findText(first->name(), Qt::MatchEndsWith));
+        paste->click();
+        QTRY_COMPARE_WITH_TIMEOUT(delivered.size(), 1, kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(read(w.root + "/old.bin").contains("Check cart"), kTimeoutMs);
+        auto* next = startAgent(w, "new");
+        QTRY_COMPARE_WITH_TIMEOUT(w.agents->agents().size(), 2, kTimeoutMs);
+        draft->edit();
+        offerReassignment(draft, "New owner", false, false);
+        QTRY_COMPARE_WITH_TIMEOUT(target->count(), 1, kTimeoutMs);
+        QVERIFY(target->itemText(0).endsWith(next->name()));
+        QVERIFY(draft->teamSummary().contains("Original"));
+        target->setCurrentIndex(0);
+        write(w.root + "/changed.py", "pass\n");
+        paste->click();
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("Version changed"), kTimeoutMs);
+        QVERIFY(read(w.root + "/new.bin").isEmpty());
+        QVERIFY(draft->teamSummary().contains("Original"));
+        draft->findChild<QPushButton*>("handoffClear")->click();
+        offerReassignment(draft, "New owner", false, false);
+        QTRY_COMPARE_WITH_TIMEOUT(target->count(), 1, kTimeoutMs);
+        draft->invalidateTeamReview();
+        target->setCurrentIndex(0);
+        QVERIFY2(paste->isEnabled(), qPrintable(status->text()));
+        paste->click();
+        paste->click();
+        QTRY_VERIFY_WITH_TIMEOUT(delivered.size() == 2 || draft->findChild<QPushButton*>("handoffClear")->isEnabled(), kTimeoutMs);
+        QVERIFY2(delivered.size() == 2, qPrintable(status->text()));
+        QTRY_VERIFY_WITH_TIMEOUT(read(w.root + "/new.bin").contains("Check cart"), kTimeoutMs);
+        QVERIFY(draft->teamSummary().contains("New owner"));
+        QCOMPARE(draft->candidates(first->name()).size(), 1);
+        QCOMPARE(draft->candidates(next->name()).size(), 1);
+        onDialog(draft, "teamName", [](QDialog* plan) {
+            acceptPlanRelease(QMessageBox::Yes);
+            plan->findChild<QPushButton*>("teamEnd")->click();
+        });
+        draft->openTeam();
+        QTRY_VERIFY_WITH_TIMEOUT(draft->teamSummary().isEmpty(), kTimeoutMs);
+        draft->reject();
+    }
+
+    void postedTestsSurviveSixthPasteUntilPlanEnds() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QProcess probe;
+        probe.start(python, {"-c", "import pytest"});
+        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode() != 0) {
+            QSKIP("pytest is not installed for the test interpreter");
+        }
+        Window w;
+        write(w.root + "/pytest.ini", "[pytest]\n");
+        write(w.root + "/test_price.py", "def test_cart(): assert False\n");
+        auto* agent = startAgent(w, "tester");
+        auto* tests = w.window.findChild<je::TestsPanel*>();
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target = "test_price.py";
+        tests->run("price", je::buildRunCommand(config, w.root, python, QProcessEnvironment::systemEnvironment()));
+        QTRY_VERIFY_WITH_TIMEOUT(!tests->isRunning() && !w.agents->agents().isEmpty(), kTimeoutMs);
+        const auto run = tests->session(0);
+        QVERIFY(run && tests->canHandoff(run->id));
+        emit tests->draftRequested(run->id, run->cases);
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        QVERIFY(draft);
+        onDialog(draft, "teamName", [](QDialog* plan) {
+            addPart(plan, "Cart", {0});
+            plan->findChild<QPushButton*>("teamPrepare")->click();
+        });
+        draft->openTeam();
+        QTRY_VERIFY_WITH_TIMEOUT(draft->teamSummary().contains("Cart"), kTimeoutMs);
+        draft->findChild<QComboBox*>("handoffRecipient")->setCurrentIndex(0);
+        draft->findChild<QPushButton*>("handoffCheckpoint")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!draft->isVisible() && !tests->handoffTargets(1).isEmpty(), kTimeoutMs);
+        for (int n = 2; n <= 6; ++n) {
+            draft->edit();
+            const auto note = QString("Other %1").arg(n);
+            draft->findChild<QPlainTextEdit*>("handoffGoal")->setPlainText(note);
+            draft->findChild<QPushButton*>("handoffPaste")->click();
+            QTRY_VERIFY_WITH_TIMEOUT(read(w.root + "/tester.bin").endsWith(je::terminalPasteBytes(note, true)), kTimeoutMs);
+        }
+        QCOMPARE(tests->handoffTargets(1), QStringList{"test_price.py::test_cart"});
+        write(w.root + "/test_price.py", "def test_cart(): pass\n");
+        onDialog(draft, "teamName", [](QDialog* plan) { plan->findChild<QPushButton*>("teamTests")->click(); });
+        draft->openTeam();
+        auto* rerun = tests->findChild<QToolButton*>("rerunHandoff");
+        QTRY_VERIFY_WITH_TIMEOUT(!draft->isVisible() && rerun->isEnabled(), kTimeoutMs);
+        rerun->click();
+        QTRY_VERIFY_WITH_TIMEOUT(tests->handoffSummary(1).contains("Samples match"), kTimeoutMs);
+        onDialog(draft, "teamName", [](QDialog* plan) {
+            acceptPlanRelease(QMessageBox::Yes);
+            plan->findChild<QPushButton*>("teamEnd")->click();
+        });
+        draft->openTeam();
+        QTRY_VERIFY_WITH_TIMEOUT(tests->handoffTargets(1).isEmpty(), kTimeoutMs);
+        QVERIFY(tests->handoffSummary(1).isEmpty());
+        QCOMPARE(draft->candidates(agent->name()).size(), 5);
+        draft->reject();
+    }
+
+    void pendingIssuesStaySeparateFromAgentApprovals() {
+        Window w;
+        using Group = je::CollaborationKind;
+        QList<je::CollaborationIssue> rows{{Group::Reply, "a", "Earlier", {{0, "A"}}, 1},
+                                          {Group::Reply, "b", "Shared", {{0, "A"}, {1, "B"}, {2, "C"}}, 2},
+                                          {Group::Ready, "c", "Unblocked", {{3, "D"}}, 3}};
+        QString key;
+        w.panel->setCollaboration([&] { return rows; }, [&](const QString& id) { key = id; });
+        auto* tabs = w.find<QTabWidget>("agentPages");
+        auto* pending = w.find<QListWidget>("agentPending");
+        tabs->setCurrentWidget(pending->parentWidget());
+        const auto count = pending->count();
+        auto* issues = w.find<QTreeWidget>("collaborationIssues");
+        QTRY_COMPARE_WITH_TIMEOUT(issues->topLevelItemCount(), 2, kTimeoutMs);
+        auto* replies = issues->topLevelItem(0);
+        QCOMPARE(replies->childCount(), 2);
+        QCOMPARE(replies->child(0)->text(0), QString("Shared"));
+        QCOMPARE(replies->child(0)->childCount(), 3);
+        emit issues->itemActivated(replies->child(0)->child(2), 0);
+        QCOMPARE(key, QString("b"));
+        w.find<QComboBox>("collaborationOrder")->setCurrentIndex(1);
+        QCOMPARE(issues->topLevelItem(0)->child(0)->text(0), QString("Earlier"));
+        rows.removeAt(0);
+        w.panel->refreshHandoffs();
+        QCOMPARE(issues->topLevelItem(0)->childCount(), 1);
+        QCOMPARE(pending->count(), count);
+        w.panel->setCollaboration({}, {});
+    }
+
+    void splitDraftSurvivesCancelledPreparation() {
+        Window w;
+        auto* comments = w.window.findChild<je::ReviewCommentStore*>();
+        comments->add({.path = "one.py", .line = 1, .text = "first item"});
+        comments->add({.path = "two.py", .line = 1, .text = "second item"});
+        QTRY_COMPARE_WITH_TIMEOUT(comments->openCount(), 2, kTimeoutMs);
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        draft->addComments({1, 2});
+        auto* preview = draft->findChild<QPlainTextEdit*>("handoffPreview");
+        auto* plan = draft->findChild<QPushButton*>("handoffTeam");
+        const auto original = preview->toPlainText();
+        QTimer timer;
+        int step = 0;
+        connect(&timer, &QTimer::timeout, draft, [&] {
+            auto* name = draft->findChild<QLineEdit*>("teamName");
+            if (!name || !name->isVisible()) {
+                return;
+            }
+            auto* items = draft->findChild<QTreeWidget*>("teamItems");
+            if (++step <= 2) {
+                for (int i = 0; i < 2; ++i) {
+                    name->setText(QString("Part %1").arg(i));
+                    draft->findChild<QPushButton*>("teamAdd")->click();
+                    items->topLevelItem(i)->setCheckState(0, Qt::Checked);
+                }
+            }
+            if (step == 1) {
+                qobject_cast<QDialog*>(name->window())->reject();
+            } else {
+                draft->findChild<QPushButton*>("teamPrepare")->click();
+            }
+        });
+        timer.start(20);
+        plan->click();
+        QTRY_COMPARE_WITH_TIMEOUT(step, 1, kTimeoutMs);
+        QCOMPARE(preview->toPlainText(), original);
+        plan->click();
+        QTRY_COMPARE_WITH_TIMEOUT(step, 2, kTimeoutMs);
+        QVERIFY(preview->toPlainText().contains("second item"));
+        QVERIFY(!preview->toPlainText().contains("first item"));
+        draft->findChild<QPushButton*>("handoffClear")->click();
+        plan->click();
+        QTRY_COMPARE_WITH_TIMEOUT(step, 3, kTimeoutMs);
+        QVERIFY(preview->toPlainText().contains("first item"));
+        QVERIFY(!preview->toPlainText().contains("second item"));
+        draft->reject();
+    }
+
+    void sequenceDraftAndReplyRequireTheOriginalCriterion() {
+        Window w;
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QProcess probe;
+        probe.start(python, {"-c", "import pytest"});
+        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode()) QSKIP("requires pytest");
+        const auto path = w.root + "/incoming.json";
+        const je::HandoffPackage source{.id = "dispatch", .items = {
+            {.id = "1", .kind = je::PackageItem::Criterion, .text = "same order"},
+            {.id = "2", .kind = je::PackageItem::Criterion, .text = "other work"}}};
+        write(path, je::encodePackage(source));
+        write(w.root + "/test_one.py", "def test_secret(): pass\n");
+        write(w.root + "/.gitignore", ".pytest_cache/\n__pycache__/\n");
+        auto* tests = w.window.findChild<je::TestsPanel*>();
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target = "test_one.py";
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1");
+        tests->run("Tests", je::buildRunCommand(config, w.root, python, env));
+        QTRY_VERIFY_WITH_TIMEOUT(!tests->isRunning(), kTimeoutMs);
+        auto* runs = tests->sequences();
+        QVERIFY(!runs->reports().isEmpty());
+        const je::SequencePlan plan{{"test_one.py::test_secret"}, 0};
+        const je::SequencePackage file{"sequence1", je::reference(source), "1", {{{"T1"}, 0}}};
+        const je::SequenceLink link{file.source, file.criterion, je::reference(file), 0, file.orders.first(), plan, plan};
+        QVERIFY(runs->run(runs->reports().first(), plan, link));
+        QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeoutMs);
+        QCOMPARE(runs->history().size(), 1);
+        const auto sample = runs->history().first();
+        QCOMPARE(sample.trial.status(), je::TrialStatus::Passed);
+        QVERIFY(runs->observations(file.source, "2").isEmpty());
+        QVERIFY(runs->observations({"dispatch", "wrong"}, "1").isEmpty());
+        checkTrialDraft(w, sample, path, source);
+    }
+
+    void questionSelectsReplyIndependentlyFromTheStep() {
+        Window w;
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        draft->openTransfer();
+        auto* tabs = draft->findChild<QTabWidget*>("handoffTransferTabs");
+        tabs->setCurrentIndex(tabs->count() - 1);
+        const je::HandoffPackage task{.id = "dispatch", .items = {
+            {.id = "1", .kind = je::PackageItem::Criterion, .text = "refund"}}};
+        chooseJson(draft, "replyOriginal", w.root + "/task.json", je::encodePackage(task));
+        for (const QString name : {QString("first"), QString("second")}) {
+            je::ReplySheet sheet{.id = name, .source = je::reference(task), .items = {
+                {.id = "1", .state = je::ReplyState::Changed, .observation = name + " observed"}}};
+            chooseJson(draft, "replyOpen", w.root + u'/' + name + ".json", je::encodeReply(sheet));
+        }
+        auto* rows = draft->findChild<QTreeWidget*>("replyRows");
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        rows->setCurrentItem(rows->topLevelItem(0));
+        auto* actions = draft->findChild<QComboBox*>("replyActions");
+        actions->setCurrentIndex(actions->count() - 1);
+        QString expected;
+        QTimer::singleShot(0, draft, [&] {
+            auto* modal = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!modal) return;
+            auto* side = modal->findChild<QComboBox*>("sequenceReplySide");
+            auto* right = modal->findChild<QComboBox*>("sequenceClaimB");
+            if (!side || !right || side->count() != 2) return modal->reject();
+            expected = right->currentText();
+            side->setCurrentIndex(1);
+            modal->findChild<QSpinBox*>("sequenceQuestionStep")->setValue(2);
+            modal->findChild<QPushButton*>("sequenceAsk")->click();
+        });
+        draft->findChild<QPushButton*>("replyApply")->click();
+        const auto question = draft->findChild<QLineEdit*>("replyQuestion")->text();
+        if (!question.isEmpty()) {
+            acceptPlanRelease(QMessageBox::Discard);
+            actions->setCurrentIndex(actions->findText("Clear list"));
+            draft->findChild<QPushButton*>("replyApply")->click();
+        }
+        QVERIFY(!expected.isEmpty());
+        QVERIFY(question.startsWith(expected));
+        QVERIFY(question.contains("Step 2") && question.contains("earlier steps"));
+        QVERIFY(!question.contains("observed"));
+        draft->findChild<QPushButton*>("packageClose")->click();
+        draft->reject();
+    }
+
+    void replyOnlyIncludesItemsAnsweredHere() {
+        Window w;
+        const auto path = w.root + "/incoming.json";
+        const je::HandoffPackage source{.id = "dispatch", .items = {
+            {.id = "1", .kind = je::PackageItem::Criterion, .text = "secret note"},
+            {.id = "2", .kind = je::PackageItem::Criterion, .text = "other work"}}};
+        write(path, je::encodePackage(source));
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        je::HandoffTransfer transfer(draft);
+        transfer.open();
+        auto* keep = draft->findChild<QPushButton*>("packageKeep");
+        auto* incoming = draft->findChild<QListWidget*>("packageItems");
+        transfer.readFile(path);
+        QTRY_COMPARE_WITH_TIMEOUT(incoming->count(), 2, kTimeoutMs);
+        incoming->item(0)->setCheckState(Qt::Checked);
+        incoming->item(1)->setCheckState(Qt::Checked);
+        keep->click();
+        auto* inbox = draft->findChild<QListWidget*>("packageInbox");
+        QCOMPARE(inbox->count(), 2);
+        inbox->setCurrentRow(0);
+        QByteArray preview;
+        QTimer::singleShot(0, draft, [&] {
+            auto* state = draft->findChild<QComboBox*>("replyState");
+            state->setCurrentIndex(3);
+            QTest::keyClicks(draft->findChild<QLineEdit*>("replyNote"), "which limit?");
+            preview = draft->findChild<QPlainTextEdit*>("replyPreview")->toPlainText().toUtf8();
+            qobject_cast<QDialog*>(state->window())->reject();
+        });
+        draft->findChild<QPushButton*>("packageReply")->click();
+        const auto result = je::decodeReply(preview);
+        QVERIFY2(result.sheet, qPrintable(result.error));
+        QCOMPARE(result.sheet->items.size(), 1);
+        QCOMPARE(result.sheet->source, je::reference(source));
+        QCOMPARE(result.sheet->items.first().state, je::ReplyState::Clarify);
+        QCOMPARE(result.sheet->items.first().note, "which limit?");
+        QVERIFY(!preview.contains("secret note"));
+        QVERIFY(!preview.contains("other work"));
+        qobject_cast<QDialog*>(inbox->window())->reject();
+        draft->reject();
+    }
+
+    void unansweredQuestionCanBePrepared() {
+        Window w;
+        write(w.root + "/refund.py", "cap = 100\n");
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        QTimer::singleShot(0, draft, [draft] {
+            auto* question = draft->findChild<QLineEdit*>("clarificationText");
+            question->setText("What is the cap?");
+            draft->findChild<QPushButton*>("clarificationPrepare")->click();
+        });
+        draft->findChild<QPushButton*>("handoffQuestions")->click();
+        auto* preview = draft->findChild<QPlainTextEdit*>("handoffPreview");
+        QTRY_VERIFY_WITH_TIMEOUT(preview->toPlainText().contains("What is the cap?"), kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(draft->findChild<QPushButton*>("handoffCopy")->isEnabled(), kTimeoutMs);
+        QVERIFY(draft->teamSummary().contains("What is the cap?"));
+        draft->reject();
+    }
+
+    void inboxReopensOnlyTheCurrentQuestionRevision() {
+        Window w;
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        onDialog(draft, "clarificationText", [](QDialog* editor) {
+            editor->findChild<QLineEdit*>("clarificationText")->setText("How much?");
+            editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
+        });
+        draft->findChild<QPushButton*>("handoffQuestions")->click();
+        draft->reject();
+        const auto first = draft->collaborationIssues();
+        QCOMPARE(first.size(), 1);
+        QCOMPARE(first.first().kind, je::CollaborationKind::Reply);
+        onDialog(draft, "clarificationText", [](QDialog* editor) {
+            editor->findChild<QLineEdit*>("clarificationText")->setText("How much in JPY?");
+            editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
+        });
+        draft->openCollaborationIssue(first.first().key);
+        draft->reject();
+        const auto revised = draft->collaborationIssues();
+        QCOMPARE(revised.size(), 1);
+        QCOMPARE(revised.first().title, QString("How much in JPY?"));
+        QVERIFY(revised.first().key != first.first().key);
+        draft->openCollaborationIssue(first.first().key);
+        QVERIFY(!draft->isVisible());
+        onDialog(draft, "clarificationAnswer", [](QDialog* editor) {
+            editor->findChild<QLineEdit*>("clarificationAnswer")->setText("100");
+            editor->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
+        });
+        draft->openCollaborationIssue(revised.first().key);
+        draft->reject();
+        QVERIFY(draft->collaborationIssues().isEmpty());
+    }
+
+    void shareOnlySelectedChangeFields() {
+        QDialog parent;
+        je::HandoffTeam team;
+        team.source.items.append({je::HandoffItem::Kind::Criterion, "criterion", "Private requirement"});
+        team.accepted.details[0] = {"unchanged", "old result"};
+        QTimer::singleShot(0, &parent, [&] {
+            auto* list = parent.findChild<QListWidget*>();
+            auto* preview = parent.findChild<QPlainTextEdit*>();
+            const bool empty = preview->toPlainText().isEmpty();
+            const int count = list->count();
+            if (count) {
+                list->item(count - 1)->setCheckState(Qt::Checked);
+            }
+            const QString text = preview->toPlainText();
+            parent.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+            QVERIFY(empty);
+            QCOMPARE(count, 3);
+            QCOMPARE(text, QStringLiteral("#1 + new result"));
+        });
+        je::shareChangedItems(&parent, team, {{0, {"unchanged", "private note", "new result"}}});
+    }
+
+    void impactRelinkingPreviewsOneCriterionAndRequiresConfirmation() {
+        QDialog parent;
+        je::HandoffTeam team;
+        team.source.items = {{je::HandoffItem::Kind::Criterion, "check", "Refund"},
+                             {je::HandoffItem::Kind::Criterion, "check", "Pricing"}};
+        je::IntegrationReport report;
+        report.destination = "integration";
+        report.tree = "initial";
+        report.base = "base";
+        report.leftTree = "left";
+        report.rightTree = "right";
+        report.roots[0].path = "A";
+        report.roots[1].path = "B";
+        report.roots[2].path = report.destination;
+        report.items = {{.path = "refund.py", .source = "A", .baseStart = 4, .baseCount = 1, .targetStart = 3, .targetCount = 1,
+                         .status = je::IntegrationStatus::Missing, .sourceBlob = "from", .sourceMode = "100644",
+                         .destinationBlob = "previous", .destinationMode = "100644"}};
+        const auto old = je::changeRef(report, report.items.first());
+        team.checks[0].links = team.checks[1].links = {old};
+        team.checks[0].integration = true;
+        report.tree = "saved";
+        report.items.first().destinationBlob = "new";
+        report.items.first().targetStart = 8;
+        const auto next = je::changeRef(report, report.items.first());
+        je::RerunSelection plan;
+        const auto preview = [&](bool current, bool save) {
+            bool offered = false;
+            bool switched = false;
+            QString trace;
+            QTimer::singleShot(0, &parent, [&] {
+                auto* tabs = parent.findChild<QTabWidget*>();
+                tabs->setCurrentIndex(1);
+                auto* table = parent.findChild<QTreeWidget*>("impactChanges");
+                auto* button = parent.findChild<QPushButton*>("impactRelink");
+                table->setCurrentItem(table->topLevelItem(1));
+                trace = parent.findChild<QPlainTextEdit*>("impactTrace")->toPlainText();
+                if (button && button->isVisible() && button->isEnabled()) {
+                    offered = true;
+                    QTest::keyClick(button, Qt::Key_Space);
+                    switched = table->topLevelItem(0)->checkState(0) == Qt::Checked
+                        && table->topLevelItem(1)->checkState(0) == Qt::Unchecked
+                        && table->topLevelItem(0)->text(2).contains("Refund")
+                        && !table->topLevelItem(1)->text(2).contains("Refund")
+                        && table->topLevelItem(1)->text(2).contains("Pricing");
+                }
+                parent.findChild<QDialogButtonBox*>()->button(save ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
+            });
+            QCOMPARE(je::reviewImpact(&parent, team, 0, &report, nullptr, {}, plan, current), save);
+            QCOMPARE(offered, current);
+            QCOMPARE(switched, current);
+            if (current) QVERIFY(trace.contains("initial") && trace.contains("saved") && trace.contains("refund.py"));
+        };
+        preview(false, false);
+        preview(true, false);
+        QCOMPARE(team.checks.value(0).links, QList<je::ChangeRef>{old});
+        preview(true, true);
+        QCOMPARE(team.checks.value(0).links, QList<je::ChangeRef>{next});
+        QCOMPARE(team.checks.value(1).links, QList<je::ChangeRef>{old});
+        QVERIFY(!je::satisfiesChanges(report, team.checks.value(0).links));
+        QVERIFY(!team.accepted.time.isValid());
+    }
+
+    void changedLinksSkipReviewedRangesAndKeepManualOnesVisible() {
+        QDialog parent;
+        je::HandoffTeam team;
+        team.source.items = {{je::HandoffItem::Kind::Criterion, "check", "Refund"}};
+        je::IntegrationReport report;
+        report.destination = "integration";
+        report.tree = "before";
+        report.base = "base";
+        report.leftTree = "left";
+        report.rightTree = "right";
+        for (int i = 0; i < 3; ++i) {
+            report.items.append(je::IntegrationItem{.path = "refund.py", .source = "A", .baseStart = i * 4, .baseCount = 1,
+                .targetStart = i * 4, .targetCount = 1, .status = je::IntegrationStatus::Same, .sourceBlob = "from",
+                .sourceMode = "100644", .destinationBlob = "before", .destinationMode = "100644"});
+            team.checks[0].links.append(je::changeRef(report, report.items.last()));
+        }
+        const auto before = team.checks.value(0).links;
+        report.tree = "after";
+        for (auto& item : report.items) item.destinationBlob = "after";
+        report.items.last().status = je::IntegrationStatus::Unknown;
+        bool navigated = false;
+        bool manual = false;
+        QTimer::singleShot(0, &parent, [&] {
+            auto* table = parent.findChild<QTreeWidget*>("impactChanges");
+            auto* next = parent.findChild<QPushButton*>("impactNextLink");
+            auto* use = parent.findChild<QPushButton*>("impactRelink");
+            auto* dialog = qobject_cast<QDialog*>(table->window());
+            if (!table->isVisible() || !next || !next->isVisible()) return dialog->reject();
+            QTest::keyClick(next, Qt::Key_Space);
+            navigated = table->currentItem() == table->topLevelItem(4);
+            QTest::keyClick(use, Qt::Key_Space);
+            navigated &= next->text().contains("2") && table->topLevelItem(1)->checkState(0) == Qt::Checked;
+            QTest::keyClick(next, Qt::Key_Space);
+            QTest::keyClick(next, Qt::Key_Space);
+            const auto trace = parent.findChild<QPlainTextEdit*>("impactTrace")->toPlainText();
+            manual = table->currentItem() == table->topLevelItem(5) && !use->isVisible() && trace.contains("manually");
+            QTest::keyClick(next, Qt::Key_Space);
+            navigated &= table->currentItem() == table->topLevelItem(3);
+            dialog->reject();
+        });
+        je::RerunSelection plan;
+        QVERIFY(!je::reviewImpact(&parent, team, 0, &report, nullptr, {}, plan, true, je::ImpactPage::Changes));
+        QVERIFY(navigated && manual);
+        QCOMPARE(team.checks.value(0).links, before);
+    }
+
+    void reopeningReorderedChangesPreservesTheEvidence() {
+        QDialog parent;
+        je::HandoffTeam team;
+        team.source.items = {{je::HandoffItem::Kind::Criterion, "check", "Refund"}};
+        je::IntegrationReport report;
+        report.tree = "saved";
+        report.items = {{.path = "a.py", .source = "A", .status = je::IntegrationStatus::Same},
+                        {.path = "b.py", .source = "B", .status = je::IntegrationStatus::Same}};
+        const QList<je::ChangeRef> links{je::changeRef(report, report.items.last()), je::changeRef(report, report.items.first())};
+        team.checks[0].links = links;
+        team.checks[0].integration = true;
+        bool unchanged = false;
+        QTimer::singleShot(0, &parent, [&] {
+            auto* table = parent.findChild<QTreeWidget*>("impactChanges");
+            auto* first = table->topLevelItem(1);
+            first->setCheckState(0, Qt::Unchecked);
+            first->setCheckState(0, Qt::Checked);
+            const auto trace = parent.findChild<QPlainTextEdit*>("impactTrace")->toPlainText();
+            unchanged = !trace.contains("Preview only");
+            parent.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        je::RerunSelection plan;
+        QVERIFY(je::reviewImpact(&parent, team, 0, &report, nullptr, {}, plan, true));
+        QCOMPARE(team.checks.value(0).links, links);
+        QVERIFY(unchanged);
+    }
+
+    void impactSelectionStaysWithItsCondition() {
+        QDialog parent;
+        je::HandoffTeam team;
+        team.source.items.append({je::HandoffItem::Kind::Criterion, "criterion", "Bound refund"});
+        team.source.items.append({je::HandoffItem::Kind::Criterion, "criterion", "Render report"});
+        QVERIFY(team.add("Pricing", je::PartRole::Fix));
+        QVERIFY(team.add("Report", je::PartRole::Test));
+        team.assign(0, 0, true);
+        team.assign(1, 1, true);
+        team.waitFor(1, 0, true);
+        je::IntegrationReport report;
+        report.tree = "current";
+        report.items = {{.path = "refund.py", .status = je::IntegrationStatus::Same},
+                        {.path = "report.py", .status = je::IntegrationStatus::Missing}};
+        je::RerunSelection plan;
+        QTimer::singleShot(0, &parent, [&] {
+            auto* changes = parent.findChild<QTreeWidget*>("impactChanges");
+            const int paths = parent.findChild<QTreeWidget*>("impactPaths")->topLevelItemCount();
+            changes->topLevelItem(0)->setCheckState(0, Qt::Checked);
+            parent.findChild<QCheckBox*>("impactReopen")->setChecked(true);
+            parent.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+            QCOMPARE(paths, 2);
+        });
+        QVERIFY(je::reviewImpact(&parent, team, 0, &report, nullptr, {}, plan));
+        const auto first = team.checks.value(0);
+        QVERIFY(first.reopen && first.integration);
+        QVERIFY(je::satisfiesChanges(report, first.links));
+        QVERIFY(!je::satisfiesChanges(report, team.checks.value(1).links));
+        QVERIFY(!team.checks.value(1).reopen);
+        team.checks[0].orders = {{77, 79}};
+        QString impact;
+        QString unassigned;
+        QTimer::singleShot(0, &parent, [&] {
+            auto* changes = parent.findChild<QTreeWidget*>("impactChanges");
+            changes->setCurrentItem(changes->topLevelItem(0));
+            if (auto* trace = parent.findChild<QPlainTextEdit*>("impactTrace")) {
+                impact = trace->toPlainText();
+                changes->setCurrentItem(changes->topLevelItem(1));
+                unassigned = trace->toPlainText();
+            }
+            parent.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+        });
+        QVERIFY(!je::reviewImpact(&parent, team, 0, &report, nullptr, {}, plan));
+        QVERIFY2(impact.contains("Bound refund") && impact.contains("Report") && impact.contains("#77"), qPrintable(impact));
+        QVERIFY(unassigned.contains("Unassigned"));
+        team.checks[0].orders.clear();
+        report.tree = "later";
+        QTimer::singleShot(0, &parent, [&] {
+            auto* changes = parent.findChild<QTreeWidget*>("impactChanges");
+            const int count = changes->topLevelItemCount();
+            parent.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+            QCOMPARE(count, 3);
+        });
+        QVERIFY(!je::reviewImpact(&parent, team, 0, &report, nullptr, {}, plan));
+        QCOMPARE(team.checks.value(0), first);
+        QVERIFY(!je::satisfiesChanges(report, first.links));
+    }
+
+    void integrationNeedsCurrentConfirmation() {
+        Window w;
+        write(w.root + "/one.py", "one = 1\n");
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        QTimer::singleShot(0, draft, [draft] {
+            draft->findChild<QLineEdit*>("handoffCondition")->setText("Check totals");
+            draft->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        draft->findChild<QPushButton*>("handoffTerms")->click();
+        QTimer timer;
+        int step = 0;
+        bool allowed = false;
+        connect(&timer, &QTimer::timeout, draft, [&] {
+            if (auto* name = draft->findChild<QLineEdit*>("teamName"); name && name->isVisible()) {
+                name->setText("My check");
+                draft->findChild<QComboBox*>("teamRole")->setCurrentIndex(3);
+                draft->findChild<QPushButton*>("teamAdd")->click();
+                draft->findChild<QTreeWidget*>("teamItems")->topLevelItem(0)->setCheckState(0, Qt::Checked);
+                draft->findChild<QPushButton*>("teamConfirm")->click();
+                draft->invalidateTeamReview();
+                ++step;
+                name->window()->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Save)->click();
+            } else if (auto* choice = draft->findChild<QComboBox*>("integrationChoice"); choice && choice->isVisible()) {
+                auto* window = qobject_cast<QDialog*>(choice->window());
+                auto* save = window->findChild<QPushButton*>("integrationSave");
+                choice->setCurrentIndex(2);
+                allowed = save->isEnabled();
+                ++step;
+                if (step == 3) {
+                    write(w.root + "/one.py", "one = 2\n");
+                }
+                if (step <= 3 && allowed) {
+                    save->click();
+                } else {
+                    window->reject();
+                }
+            }
+        });
+        timer.start(20);
+        draft->findChild<QPushButton*>("handoffTeam")->click();
+        QTRY_COMPARE_WITH_TIMEOUT(step, 1, kTimeoutMs);
+        auto* check = draft->findChild<QPushButton*>("handoffIntegration");
+        QTRY_VERIFY_WITH_TIMEOUT(draft->teamSummary().contains("My check"), kTimeoutMs);
+        QVERIFY(check->isEnabled());
+        check->click();
+        QTRY_COMPARE_WITH_TIMEOUT(step, 2, kTimeoutMs);
+        QVERIFY(allowed);
+        auto* status = draft->findChild<QLabel*>("handoffStatusMessage");
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("Recorded"), kTimeoutMs);
+        check->click();
+        QTRY_COMPARE_WITH_TIMEOUT(step, 3, kTimeoutMs);
+        QVERIFY(allowed);
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("Evidence changed"), kTimeoutMs);
+        check->click();
+        QTRY_COMPARE_WITH_TIMEOUT(step, 4, kTimeoutMs);
+        QVERIFY(!allowed);
+        draft->reject();
+    }
+
+    void scopeConditionsAndExpiredStops() {
+        Window w;
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        QTimer::singleShot(0, draft, [draft] {
+            auto* rules = draft->findChild<QPlainTextEdit*>("handoffScope");
+            auto* ok = draft->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+            rules->setPlainText("../secret");
+            const bool blocked = !ok->isEnabled();
+            rules->setPlainText("src/\n!src/generated.py");
+            draft->findChild<QLineEdit*>("handoffCondition")->setText("Round once only");
+            ok->click();
+            QVERIFY(blocked);
+        });
+        draft->findChild<QPushButton*>("handoffTerms")->click();
+        auto* preview = draft->findChild<QPlainTextEdit*>("handoffPreview");
+        QVERIFY(preview->toPlainText().contains("!src/generated.py"));
+        QVERIFY(preview->toPlainText().contains("Round once only"));
+        draft->findChild<QPushButton*>("handoffClear")->click();
+        draft->addDebugStop("amount = 42", [] { return true; });
+        QVERIFY(preview->toPlainText().contains("amount = 42"));
+        draft->expireDebugStop(false);
+        QVERIFY(!draft->findChild<QPushButton*>("handoffCopy")->isEnabled());
+        draft->expireDebugStop(true);
+        QVERIFY(preview->toPlainText().isEmpty());
+        draft->reject();
+    }
+
+    void acceptanceRequiresTheReviewedVersion() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        Window w;
+        write(w.root + "/agent.py", kAgentScript);
+        auto* terminals = w.window.findChild<je::TerminalPanel*>();
+        for (QWidget* parent = terminals; parent; parent = parent->parentWidget()) {
+            parent->show();
+        }
+        terminals->openCommand({python, w.root + "/agent.py"}, w.root, QProcessEnvironment::systemEnvironment(), "Agent");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.agents->agents().isEmpty(), kTimeoutMs);
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        draft->findChild<QPlainTextEdit*>("handoffGoal")->setPlainText("Fix it");
+        draft->findChild<QPushButton*>("handoffCheckpoint")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!draft->isVisible() && !read(w.root + "/got.bin").isEmpty(), kTimeoutMs);
+        auto* queue = w.window.findChild<je::CheckpointQueue*>();
+        auto tree = std::make_shared<QString>();
+        queue->run(draft, [tree](const je::CheckpointStore& store, const QString&) {
+            QString error;
+            *tree = je::snapshotTree(store, &error);
+        }, [draft, tree] { draft->inspected(1, *tree, 0, 0, 0); });
+        draft->edit();
+        QTimer timer;
+        int shown = 0;
+        bool allowed = false;
+        connect(&timer, &QTimer::timeout, draft, [&] {
+            auto* save = draft->findChild<QPushButton*>("handoffSaveDecision");
+            if (!save || !save->isVisible()) {
+                return;
+            }
+            ++shown;
+            draft->findChild<QComboBox*>("handoffDecision")->setCurrentIndex(2);
+            allowed = save->isEnabled();
+            if (shown == 1 && allowed) {
+                save->click();
+            } else {
+                draft->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click();
+            }
+        });
+        timer.start(20);
+        auto* assess = draft->findChild<QPushButton*>("handoffAssess");
+        assess->click();
+        QTRY_COMPARE_WITH_TIMEOUT(shown, 1, kTimeoutMs);
+        QVERIFY(allowed);
+        auto* status = draft->findChild<QLabel*>("handoffStatusMessage");
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("Recorded"), kTimeoutMs);
+        write(w.root + "/new.py", "pass\n");
+        assess->click();
+        QTRY_COMPARE_WITH_TIMEOUT(shown, 2, kTimeoutMs);
+        QVERIFY(!allowed);
+        draft->reject();
+    }
+
+    void cancelledDraftStaysInItsProject() {
+        QTemporaryDir other;
+        Window w;
+        QApplication::clipboard()->setText("unchanged");
+        w.find<QToolButton>("agentHandoff")->click();
+        QPointer draft = w.window.findChild<je::AgentHandoffDialog*>();
+        QVERIFY(draft && draft->isVisible());
+        auto* comments = w.window.findChild<je::ReviewCommentStore*>();
+        comments->add({.path = "one.py", .line = 5, .text = "external text", .source = "PR"});
+        comments->add({.path = "two.py", .line = 1, .text = "internal text"});
+        QTRY_COMPARE_WITH_TIMEOUT(comments->openCount(), 2, kTimeoutMs);
+        draft->addComments({1, 2, 1});
+        auto* items = draft->findChild<QListWidget*>("handoffItems");
+        QCOMPARE(items->count(), 2);
+        items->item(1)->setCheckState(Qt::Unchecked);
+        auto* goal = draft->findChild<QPlainTextEdit*>("handoffGoal");
+        goal->setPlainText("Check limits");
+        auto* preview = draft->findChild<QPlainTextEdit*>("handoffPreview");
+        QVERIFY(preview->toPlainText().contains(je::othersWroteThis()));
+        QVERIFY(!preview->toPlainText().contains("internal text"));
+        draft->reject();
+        QCOMPARE(QApplication::clipboard()->text(), QString("unchanged"));
+        w.find<QToolButton>("agentHandoff")->click();
+        QCOMPARE(goal->toPlainText(), QString("Check limits"));
+        draft->findChild<QPushButton*>("handoffCopy")->click();
+        QCOMPARE(QApplication::clipboard()->text(), preview->toPlainText());
+        w.window.openProject(other.path());
+        QTRY_VERIFY(!draft);
+        w.find<QToolButton>("agentHandoff")->click();
+        QCOMPARE(w.window.findChild<QPlainTextEdit*>("handoffPreview")->toPlainText(), QString());
+        QVERIFY(!w.window.findChild<QPushButton*>("handoffReview")->isEnabled());
+    }
+
+    void checkBeforePastingAndReviewElsewhere() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        Window w;
+        const QString script = w.root + "/agent.py";
+        write(script, kAgentScript);
+        auto* terminals = w.window.findChild<je::TerminalPanel*>();
+        for (QWidget* parent = terminals; parent; parent = parent->parentWidget()) {
+            parent->show();
+        }
+        auto* first = terminals->openCommand({python, script}, w.root, QProcessEnvironment::systemEnvironment(), "Agent");
+        QTRY_VERIFY_WITH_TIMEOUT(!w.agents->agents().isEmpty() && w.agents->canReceive(w.agents->agents().first()), kTimeoutMs);
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        auto* goal = draft->findChild<QPlainTextEdit*>("handoffGoal");
+        auto* preview = draft->findChild<QPlainTextEdit*>("handoffPreview");
+        auto* snapshot = draft->findChild<QPushButton*>("handoffCheckpoint");
+        auto* targets = draft->findChild<QComboBox*>("handoffRecipient");
+        auto* paste = draft->findChild<QPushButton*>("handoffPaste");
+        const QString got = w.root + "/got.bin";
+        QVERIFY(targets->currentText().contains(first->name()));
+        goal->setPlainText("Fix this");
+        QVERIFY(snapshot->isEnabled());
+        snapshot->click();
+        draft->reject();
+        draft->edit();
+        QSignalSpy pasted(draft, &je::AgentHandoffDialog::pasted);
+        snapshot->click();
+        QTRY_COMPARE_WITH_TIMEOUT(pasted.size(), 1, kTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT(read(got), QByteArray("\x1b[200~Fix this\x1b[201~"), kTimeoutMs);
+        QVERIFY(goal->toPlainText().isEmpty());
+        write(w.root + "/changed.py", "pass");
+        draft->edit();
+        draft->findChild<QPushButton*>("handoffReview")->click();
+        QCOMPARE(targets->count(), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(preview->toPlainText().contains("changed.py"), kTimeoutMs);
+        QVERIFY(preview->toPlainText().contains("Not verified"));
+        QVERIFY(!preview->toPlainText().contains("Fix this"));
+        QVERIFY(!preview->toPlainText().contains("agent.py"));
+        QVERIFY(!paste->isEnabled());
+        draft->reject();
+        const QString secondScript = w.root + "/second.py";
+        write(secondScript, QByteArray(kAgentScript).replace("got.bin", "second.bin"));
+        auto* second = terminals->openCommand({python, secondScript}, w.root, QProcessEnvironment::systemEnvironment(), "Agent");
+        QTRY_COMPARE_WITH_TIMEOUT(w.agents->agents().size(), 2, kTimeoutMs);
+        draft->edit();
+        QCOMPARE(targets->count(), 1);
+        QVERIFY(targets->currentText().contains(second->name()));
+        QVERIFY(paste->isEnabled());
+        paste->click();
+        draft->reject();
+        QTest::qWait(200);
+        QVERIFY(read(w.root + "/second.bin").isEmpty());
+        draft->edit();
+        const auto expected = je::terminalPasteBytes(preview->toPlainText(), true);
+        paste->click();
+        QTRY_COMPARE_WITH_TIMEOUT(read(w.root + "/second.bin"), expected, kTimeoutMs);
+        QCOMPARE(pasted.size(), 2);
+        QCOMPARE(read(got), QByteArray("\x1b[200~Fix this\x1b[201~"));
+        draft->edit();
+        auto* recent = draft->findChild<QComboBox*>("handoffHistory");
+        QCOMPARE(recent->count(), 2);
+        QCOMPARE(recent->currentData().toInt(), 2);
+        goal->setPlainText("keep these edits");
+        draft->findChild<QPushButton*>("handoffOriginal")->click();
+        QCOMPARE(recent->currentData().toInt(), 1);
+        QCOMPARE(preview->toPlainText(), QString("keep these edits"));
+        draft->reject();
+        auto* menu = w.find<QToolButton>("agentRecent")->menu();
+        emit menu->aboutToShow();
+        QCOMPARE(menu->actions().size(), 2);
+        menu->actions().last()->menu()->actions().last()->trigger();
+        auto* review = w.window.findChild<je::ReviewPanel*>();
+        QVERIFY(review);
+        QTRY_VERIFY_WITH_TIMEOUT(review->review().request.handoffTime.isValid(), kTimeoutMs);
+    }
+
+    void returningAfterTheOriginalAgentLeavesRequiresAChoice() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        Window w;
+        auto* terminals = w.window.findChild<je::TerminalPanel*>();
+        for (QWidget* parent = terminals; parent; parent = parent->parentWidget()) {
+            parent->show();
+        }
+        write(w.root + "/first.py", kAgentScript);
+        auto* first = terminals->openCommand({python, w.root + "/first.py"}, w.root, QProcessEnvironment::systemEnvironment(), "Agent");
+        auto* comments = w.window.findChild<je::ReviewCommentStore*>();
+        comments->add({.path = "one.py", .line = 1, .text = "reopened"});
+        comments->add({.path = "one.py", .line = 2, .text = "deleted"});
+        QTRY_VERIFY_WITH_TIMEOUT(!w.agents->agents().isEmpty() && comments->openCount() == 2, kTimeoutMs);
+        w.find<QToolButton>("agentHandoff")->click();
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        draft->addComments({1, 2});
+        auto* paste = draft->findChild<QPushButton*>("handoffPaste");
+        paste->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!draft->isVisible() && !read(w.root + "/got.bin").isEmpty(), kTimeoutMs);
+        terminals->closeTerminalNamed(first->name());
+        write(w.root + "/second.py", QByteArray(kAgentScript).replace("got.bin", "second.bin"));
+        auto* second = terminals->openCommand({python, w.root + "/second.py"}, w.root, QProcessEnvironment::systemEnvironment(), "Agent");
+        QTRY_VERIFY_WITH_TIMEOUT(w.agents->agents().size() == 1 && w.agents->agents().first().terminal == second->name(), kTimeoutMs);
+        comments->remove(2);
+        comments->setHandled(1, true);
+        draft->edit();
+        QVERIFY(draft->findChild<QLabel*>("handoffResult")->text().contains("no longer available"));
+        auto* follow = draft->findChild<QPushButton*>("handoffReturn");
+        auto* preview = draft->findChild<QPlainTextEdit*>("handoffPreview");
+        follow->click();
+        QVERIFY(preview->toPlainText().isEmpty());
+        comments->setHandled(1, false);
+        follow->click();
+        QVERIFY(preview->toPlainText().contains("reopened"));
+        QVERIFY(!preview->toPlainText().contains("deleted"));
+        auto* recipient = draft->findChild<QComboBox*>("handoffRecipient");
+        QCOMPARE(recipient->count(), 1);
+        QCOMPARE(recipient->currentIndex(), -1);
+        QVERIFY(!paste->isEnabled());
+        recipient->setCurrentIndex(0);
+        QVERIFY(paste->isEnabled());
+        draft->reject();
+        QVERIFY(read(w.root + "/second.bin").isEmpty());
+    }
+
+    void returnOnlyOpenCommentsAndConfirmedFailures() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QProcess probe;
+        probe.start(python, {"-c", "import pytest"});
+        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode() != 0) {
+            QSKIP("pytest is not installed for the test interpreter");
+        }
+        Window w;
+        write(w.root + "/pytest.ini", "[pytest]\n");
+        write(w.root + "/test_cost.py", "def test_low(): assert False\ndef test_high(): assert False\n");
+        write(w.root + "/agent.py", kAgentScript);
+        auto* terminals = w.window.findChild<je::TerminalPanel*>();
+        for (QWidget* parent = terminals; parent; parent = parent->parentWidget()) {
+            parent->show();
+        }
+        auto* agent = terminals->openCommand({python, w.root + "/agent.py"}, w.root, QProcessEnvironment::systemEnvironment(), "Agent");
+        auto* comments = w.window.findChild<je::ReviewCommentStore*>();
+        comments->add({.path = "test_cost.py", .line = 1, .text = "low comment"});
+        comments->add({.path = "test_cost.py", .line = 2, .text = "high comment"});
+        auto* tests = w.window.findChild<je::TestsPanel*>();
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target = "test_cost.py";
+        tests->run("limits", je::buildRunCommand(config, w.root, python, QProcessEnvironment::systemEnvironment()));
+        QTRY_VERIFY_WITH_TIMEOUT(!tests->isRunning() && !w.agents->agents().isEmpty() && comments->openCount() == 2, kTimeoutMs);
+        const auto run = tests->session(0);
+        QVERIFY(run && tests->canHandoff(run->id));
+        emit tests->draftRequested(run->id, run->cases);
+        auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+        QVERIFY(draft);
+        draft->addComments({1, 2});
+        QTimer::singleShot(0, draft, [draft] {
+            auto* evidence = draft->findChild<QComboBox*>("handoffEvidence");
+            evidence->setCurrentIndex(evidence->findText("#1 ", Qt::MatchStartsWith));
+            draft->findChild<QLineEdit*>("handoffCondition")->setText("Verify low limit");
+            draft->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        draft->findChild<QPushButton*>("handoffTerms")->click();
+        QVERIFY(draft->findChild<QPlainTextEdit*>("handoffPreview")->toPlainText().contains("Verify low limit"));
+        auto* paste = draft->findChild<QPushButton*>("handoffPaste");
+        paste->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!draft->isVisible() && !read(w.root + "/got.bin").isEmpty(), kTimeoutMs);
+        draft->edit();
+        draft->openTransfer();
+        auto* outgoing = draft->findChild<QTreeWidget*>("packageExportItems");
+        QTRY_VERIFY_WITH_TIMEOUT(outgoing && outgoing->topLevelItemCount() >= 2, kTimeoutMs);
+        auto* output = draft->findChild<QPlainTextEdit*>("packageOutput");
+        auto* first = outgoing->topLevelItem(0);
+        first->setCheckState(0, Qt::Checked);
+        QVERIFY(output->toPlainText().contains("test_cost.py"));
+        QVERIFY(!output->toPlainText().contains("low comment"));
+        first->setCheckState(1, Qt::Checked);
+        QVERIFY(output->toPlainText().contains("low comment"));
+        QVERIFY(!output->toPlainText().contains("high comment"));
+        qobject_cast<QDialog*>(outgoing->window())->reject();
+        draft->reject();
+        for (int number = 2; number <= 5; ++number) {
+            draft->edit();
+            const auto note = QString("task %1").arg(number);
+            draft->findChild<QPlainTextEdit*>("handoffGoal")->setPlainText(note);
+            paste->click();
+            QTRY_VERIFY_WITH_TIMEOUT(!draft->isVisible() && read(w.root + "/got.bin").endsWith(je::terminalPasteBytes(note, true)), kTimeoutMs);
+        }
+        draft->edit();
+        draft->findChild<QComboBox*>("handoffHistory")->setCurrentIndex(4);
+        draft->reject();
+        comments->setHandled(1, true);
+        write(w.root + "/test_cost.py", "def test_low(): pass\ndef test_high(): assert False\n");
+        tests->findChild<QToolButton*>("rerunHandoff")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(tests->handoffSummary(1).contains("Samples match"), kTimeoutMs);
+        const auto before = read(w.root + "/got.bin");
+        draft->edit();
+        draft->findChild<QPushButton*>("handoffReturn")->click();
+        auto* preview = draft->findChild<QPlainTextEdit*>("handoffPreview");
+        QTRY_VERIFY_WITH_TIMEOUT(preview->toPlainText().contains("test_high"), kTimeoutMs);
+        QVERIFY(preview->toPlainText().contains("high comment"));
+        QVERIFY(!preview->toPlainText().contains("low comment"));
+        QVERIFY(!preview->toPlainText().contains("Verify low limit"));
+        QVERIFY(!preview->toPlainText().contains("test_low"));
+        QVERIFY(draft->findChild<QComboBox*>("handoffRecipient")->currentText().contains(agent->name()));
+        write(w.root + "/another.py", "pass\n");
+        paste->click();
+        QTRY_VERIFY_WITH_TIMEOUT(tests->handoffSummary(1).contains("Files changed"), kTimeoutMs);
+        QVERIFY(draft->isVisible() && !paste->isEnabled());
+        QCOMPARE(read(w.root + "/got.bin"), before);
+        draft->findChild<QPushButton*>("handoffClear")->click();
+        draft->findChild<QPushButton*>("handoffReturn")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(paste->isEnabled(), kTimeoutMs);
+        const auto expected = before + je::terminalPasteBytes(preview->toPlainText(), true);
+        paste->click();
+        QTRY_COMPARE_WITH_TIMEOUT(read(w.root + "/got.bin"), expected, kTimeoutMs);
+        tests->findChild<QToolButton*>("rerunHandoff")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(tests->handoffSummary(6).contains("1 failed"), kTimeoutMs);
+        QVERIFY(tests->handoffSummary(1).isEmpty());
+        QCOMPARE(tests->session(0)->cases.size(), 1);
     }
 
     void anAgentIsToldWhatToDo() {
@@ -223,6 +1597,220 @@ private slots:
             QVERIFY(!w.find<QToolButton>(name)->isEnabled());
         }
         QVERIFY(!w.find<QLineEdit>("agentMessage")->isEnabled());
+    }
+
+    void reviewingOneTurnLeavesTheOtherPending() {
+        Window w;
+        const auto now = QDateTime::currentDateTimeUtc();
+        for (int number : {701, 702}) {
+            QVERIFY(je::saveTerminalAgent(w.agents->folder(), {{}, "Same", w.root, je::agentTerminalName(number), Phase::Done, "Ready", now}));
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(w.agents->needYou().size(), 2, kTimeoutMs);
+        const auto pending = w.agents->needYou();
+        emit w.panel->reviewRequested(pending.first());
+        QTRY_VERIFY(w.agents->isSeen(pending.first()));
+        QVERIFY(!w.agents->isSeen(pending.last()));
+        const auto remaining = w.agents->needYou();
+        QCOMPARE(remaining.size(), 1);
+        QCOMPARE(remaining.first().turn(), pending.last().turn());
+        auto* review = w.window.findChild<je::ReviewPanel*>();
+        QVERIFY(review && review->isVisible());
+    }
+
+    void aStaleReviewCannotClearANewerTurn() {
+        Window w;
+        je::AgentSession turn{{}, "Same", w.root, je::agentTerminalName(707), Phase::Done, "First", QDateTime::currentDateTimeUtc().addSecs(-1)};
+        QVERIFY(je::saveTerminalAgent(w.agents->folder(), turn));
+        QTRY_COMPARE_WITH_TIMEOUT(w.agents->needYou().size(), 1, kTimeoutMs);
+        const auto first = w.agents->needYou().first();
+        turn.since = turn.since.addSecs(1);
+        QVERIFY(je::saveTerminalAgent(w.agents->folder(), turn));
+        emit w.panel->reviewRequested(first);
+        bool checked = false;
+        w.agents->refreshThen([&checked] { checked = true; });
+        QTRY_VERIFY(checked);
+        QVERIFY(!w.agents->isSeen(first));
+        QCOMPARE(w.agents->needYou().size(), 1);
+        QCOMPARE(w.agents->needYou().first().turn(), turn.turn());
+        auto* review = w.window.findChild<je::ReviewPanel*>();
+        QVERIFY(!review || !review->isVisible());
+    }
+
+    void pendingTurnsFollowTheShortcutQueue() {
+        Window w;
+        QTemporaryDir other;
+        auto* pages = w.find<QTabWidget>("agentPages");
+        auto* list = w.find<QListWidget>("agentPending");
+        QVERIFY(list != nullptr);
+        pages->setCurrentWidget(list->parentWidget());
+        const auto now = QDateTime::currentDateTimeUtc();
+        const QString folder = w.agents->folder();
+        const QString terminal = je::agentTerminalName(701);
+        QVERIFY(je::saveTerminalAgent(folder, {{}, "First", w.root, terminal, Phase::Done, "Ready", now.addSecs(-600)}));
+        QVERIFY(je::saveTerminalAgent(folder, {{}, "Second", other.path(), je::agentTerminalName(702), Phase::Waiting, "Allow edit?", now.addSecs(-300)}));
+        QVERIFY(je::saveTerminalAgent(folder, {{}, "Busy", w.root, je::agentTerminalName(703), Phase::Working, {}, now}));
+        const QByteArray external = QStringLiteral(R"({"session_id":"outside","cwd":"%1","hook_event_name":"PermissionRequest"})").arg(w.root).toUtf8();
+        QVERIFY(je::recordAgentEvent(folder, external, "Outside", {}));
+        QTRY_COMPARE_WITH_TIMEOUT(w.agents->everywhere().size(), 4, kTimeoutMs);
+        QTRY_COMPARE(list->count(), 2);
+        const auto pending = w.agents->needYou();
+        QCOMPARE(pending.size(), 2);
+        for (int row = 0; row < list->count(); ++row) {
+            QCOMPARE(list->item(row)->data(Qt::UserRole).toString(), pending.at(row).turn());
+        }
+        QVERIFY(list->item(0)->text().contains("Second needs you"));
+        QVERIFY(list->item(0)->text().contains("Allow edit?"));
+        QVERIFY(list->item(0)->text().contains(QFileInfo(other.path()).fileName()));
+        QVERIFY(list->item(1)->text().contains("First is done"));
+        QVERIFY(!w.agents->isSeen(pending.last()));
+        w.agents->markSeen(pending);
+        QTRY_COMPARE(list->count(), 1);
+        QVERIFY(list->item(0)->text().contains("Second"));
+        QVERIFY(je::saveTerminalAgent(folder, {{}, "First", w.root, terminal, Phase::Done, "New round", now}));
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 2, kTimeoutMs);
+        QVERIFY(list->item(1)->text().contains("New round"));
+        w.agents->forget(terminal);
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 1, kTimeoutMs);
+    }
+
+    void filtersAndLaterLeaveTheGlobalQueueAlone() {
+        Window w;
+        QTemporaryDir other;
+        auto* list = w.find<QListWidget>("agentPending");
+        w.find<QTabWidget>("agentPages")->setCurrentWidget(list->parentWidget());
+        const auto now = QDateTime::currentDateTimeUtc();
+        je::AgentSession done{{}, "Same", w.root, je::agentTerminalName(711), Phase::Done, "Ready", now};
+        QVERIFY(je::saveTerminalAgent(w.agents->folder(), done));
+        QVERIFY(je::saveTerminalAgent(w.agents->folder(), {{}, "Same", other.path(), je::agentTerminalName(712), Phase::Waiting, "Allow?", now}));
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 2, kTimeoutMs);
+        auto* project = w.find<QComboBox>("pendingProject");
+        auto* hidden = w.find<QLabel>("pendingHidden");
+        auto* later = w.find<QToolButton>("pendingLater");
+        auto* restore = w.find<QToolButton>("pendingRestore");
+        QVERIFY(project && hidden && later && restore);
+        project->setCurrentIndex(1);
+        QCOMPARE(list->count(), 1);
+        QVERIFY(hidden->isVisible() && hidden->text().contains("1"));
+        list->setCurrentRow(0);
+        later->click();
+        QCOMPARE(list->count(), 0);
+        project->setCurrentIndex(0);
+        QCOMPARE(list->count(), 1);
+        list->setCurrentRow(0);
+        QVERIFY(!later->isEnabled());
+        QCOMPARE(w.agents->needYou().size(), 2);
+        QCOMPARE(w.agents->needYou().first().phase, Phase::Waiting);
+        QVERIFY(!w.agents->isSeen(done));
+        emit restore->menu()->aboutToShow();
+        QVERIFY(!restore->menu()->actions().isEmpty());
+        restore->menu()->actions().first()->trigger();
+        QCOMPARE(list->count(), 2);
+        list->setCurrentRow(1);
+        later->click();
+        QCOMPARE(list->count(), 1);
+        done.since = now.addSecs(1);
+        QVERIFY(je::saveTerminalAgent(w.agents->folder(), done));
+        QTRY_COMPARE(list->count(), 2);
+        QVERIFY(!restore->isEnabled());
+        auto* reason = w.find<QComboBox>("pendingReason");
+        auto* group = w.find<QComboBox>("pendingGroup");
+        QVERIFY(reason && group);
+        reason->setCurrentIndex(1);
+        QCOMPARE(list->count(), 1);
+        QVERIFY(list->item(0)->text().contains("Allow?"));
+        reason->setCurrentIndex(0);
+        group->setCurrentIndex(3);
+        QVERIFY(list->item(0)->text().startsWith("Same\n"));
+        list->setCurrentRow(1);
+        later->click();
+        w.panel->setProject(other.path());
+        QCOMPARE(group->currentIndex(), 0);
+        QCOMPARE(list->count(), 2);
+    }
+
+    void handoffLinksBelongToOneLocalTurn() {
+        Window w;
+        auto* terminals = w.window.findChild<je::TerminalPanel*>();
+        for (QWidget* parent = terminals; parent; parent = parent->parentWidget()) {
+            parent->show();
+        }
+        auto* terminal = terminals->openCommand({QStringLiteral(JEDITOR_FAKE_AGENT)}, w.root, QProcessEnvironment::systemEnvironment(), "Agent");
+        QVERIFY(terminal);
+        QTRY_VERIFY_WITH_TIMEOUT(terminal->processId() > 0, kTimeoutMs);
+        auto* list = w.find<QListWidget>("agentPending");
+        w.find<QTabWidget>("agentPages")->setCurrentWidget(list->parentWidget());
+        const QString name = terminal->name();
+        je::AgentSession done{{}, "Same", w.root, name, Phase::Done, "Ready", QDateTime::currentDateTimeUtc()};
+        QVERIFY(je::saveTerminalAgent(w.agents->folder(), done));
+        w.panel->setHandoffLookup([name](const QString& id) {
+            return id == name ? QList<QPair<int, QString>>{{3, "#3 · two open"}} : QList<QPair<int, QString>>{};
+        });
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 1, kTimeoutMs);
+        list->setCurrentRow(0);
+        auto* links = w.find<QToolButton>("pendingLink");
+        auto* tests = w.find<QToolButton>("pendingTests");
+        QVERIFY(links && tests);
+        QTRY_VERIFY(links->isEnabled());
+        QVERIFY(!tests->isEnabled());
+        emit links->menu()->aboutToShow();
+        QVERIFY(!links->menu()->actions().isEmpty());
+        auto* candidate = links->menu()->actions().first();
+        candidate->trigger();
+        QTRY_VERIFY(list->count() == 1 && list->item(0)->text().contains("two open"));
+        QSignalSpy opened(w.panel, &je::AgentPanel::handoffActivated);
+        tests->click();
+        QTRY_COMPARE(opened.size(), 1);
+        QCOMPARE(opened.first().at(1).toInt(), 3);
+        QVERIFY(opened.first().at(2).toBool());
+        done.since = done.since.addSecs(1);
+        QVERIFY(je::saveTerminalAgent(w.agents->folder(), done));
+        QTRY_VERIFY(list->count() == 1 && list->item(0)->data(Qt::UserRole).toString() == done.turn());
+        candidate->trigger();
+        list->setCurrentRow(0);
+        QVERIFY(!tests->isEnabled());
+        QVERIFY(!list->item(0)->text().contains("two open"));
+    }
+
+    void openingPendingTurnsInAnotherWindow() {
+        Window source;
+        Window target;
+        auto* terminals = target.window.findChild<je::TerminalPanel*>();
+        for (QWidget* parent = terminals; parent != nullptr; parent = parent->parentWidget()) {
+            parent->show();
+        }
+        auto* terminal = terminals->openCommand({QStringLiteral(JEDITOR_FAKE_AGENT)}, target.root, QProcessEnvironment::systemEnvironment(), "Agent");
+        QVERIFY(terminal != nullptr);
+        auto* list = source.find<QListWidget>("agentPending");
+        QVERIFY(list != nullptr);
+        source.find<QTabWidget>("agentPages")->setCurrentWidget(list->parentWidget());
+        const auto say = [&](const QString& event) {
+            const QByteArray json = QStringLiteral(R"({"session_id":"agent","cwd":"%1","hook_event_name":"%2"})").arg(target.root, event).toUtf8();
+            return je::recordAgentEvent(target.agents->folder(), json, "Agent", terminal->name());
+        };
+        QVERIFY(say("PermissionRequest"));
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 1, kTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT(target.agents->needYou().size(), 1, kTimeoutMs);
+        const QString previous = target.agents->needYou().first().turn();
+        source.window.activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), &source.window);
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(0)).center());
+        QTRY_COMPARE(QApplication::focusWidget(), terminal);
+        QCOMPARE(list->count(), 1);
+        QVERIFY(say("UserPromptSubmit"));
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 0, kTimeoutMs);
+        QVERIFY(say("Stop"));
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 1, kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!target.agents->needYou().isEmpty() && target.agents->needYou().first().phase == Phase::Done, kTimeoutMs);
+        source.window.activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), &source.window);
+        target.window.answer({.path = target.root, .terminal = terminal->name(), .turn = previous});
+        QCOMPARE(QApplication::activeWindow(), &source.window);
+        QCOMPARE(target.agents->needYou().size(), 1);
+        list->setCurrentRow(0);
+        QTest::keyClick(list, Qt::Key_Return);
+        QTRY_COMPARE_WITH_TIMEOUT(list->count(), 0, kTimeoutMs);
+        auto* review = target.window.findChild<je::ReviewPanel*>();
+        QVERIFY(review != nullptr && review->isVisible());
     }
 
     void runningAgentsAreFoundWithTheirCost() {
@@ -433,6 +2021,7 @@ private slots:
         const FakeProgram claude("claude");
         const QString config = qEnvironmentVariable("CLAUDE_CONFIG_DIR");
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         const QString root = QDir::cleanPath(QFileInfo(dir.path()).canonicalFilePath());
         write(root + "/quiet.py", "import os, time\nopen('pid', 'w').write(str(os.getpid()))\ntime.sleep(600)\n");
         write(config + "/projects/p/s1.jsonl",

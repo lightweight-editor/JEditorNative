@@ -74,7 +74,7 @@ QList<TextRange> candidateRanges(CodeEditor* editor, int start, int end) {
 }  // namespace
 
 void apply(CodeEditor* editor, Scope scope, const Transform& transform) {
-    if (editor == nullptr) {
+    if (editor == nullptr || editor->isReadOnly()) {
         return;
     }
     const QTextCursor cursor = scopedCursor(editor, scope);
@@ -125,6 +125,9 @@ void shrinkSelection(CodeEditor* editor) {
 }
 
 void incrementNumber(CodeEditor* editor, int delta) {
+    if (editor == nullptr || editor->isReadOnly()) {
+        return;
+    }
     QTextCursor cursor = editor->textCursor();
     const QTextBlock block = cursor.block();
     const std::optional<text::NumberEdit> edit = text::incrementNumberAt(block.text(), cursor.positionInBlock(), delta);

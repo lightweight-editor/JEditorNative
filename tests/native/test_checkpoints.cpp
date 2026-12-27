@@ -9,6 +9,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFuture>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QtConcurrentRun>
 
@@ -82,6 +83,33 @@ class TestCheckpoints : public QObject {
     }
 
 private slots:
+    void batchedReadsSeparateMissingObjectsAndLimits() {
+        TestRepo repo;
+        repo.init();
+        auto store = open(repo);
+        const auto tree = snapshot(store);
+        const auto edits = je::compareTrees(store, je::headTree(store), tree, nullptr);
+        const auto* small = changeOf(edits, "other.txt");
+        const auto* large = changeOf(edits, "example.txt");
+        QVERIFY(small && large);
+        const QByteArray missing(small->newBlob.size(), '0');
+        const QList<QByteArray> names{tree.toLatin1(), small->newBlob, large->newBlob, missing, small->newBlob, {}};
+        const QByteArray saved = "changed\n";
+        const auto contents = je::readBlobs(store, names, saved.size());
+        QCOMPARE(contents.size(), 1);
+        QCOMPARE(contents.value(small->newBlob), saved);
+        const auto withTree = je::readBlobs(store, {tree.toLatin1(), small->newBlob}, 4096);
+        QCOMPARE(withTree.size(), 1);
+        QCOMPARE(withTree.value(small->newBlob), saved);
+        QSet<QByteArray> oversized;
+        const auto limited = je::readBlobs(store, names, saved.size(), &oversized);
+        QCOMPARE(limited, contents);
+        QCOMPARE(oversized, QSet<QByteArray>{large->newBlob});
+        store.git.cancelled = std::make_shared<std::atomic_bool>(true);
+        QVERIFY(je::readBlobs(store, names, saved.size(), &oversized).isEmpty());
+        QVERIFY(oversized.isEmpty());
+    }
+
     void theUsersRepositoryNeverChanges() {
         TestRepo repo;
         repo.init();
@@ -364,6 +392,91 @@ private slots:
         // 超過大小上限時丟掉較舊的，但看完的還在 / Above the size limit the older ones go, but the reviewed one stays.
         je::pruneCheckpoints(store, 5, 1, now.addSecs(7200));
         QVERIFY(je::checkpoints(store).contains(*reviewed));
+    }
+
+    void handoffRequiresACompleteSnapshot() {
+        TestRepo repo;
+        repo.init();
+        repo.write("notes.txt", "in progress\n");
+        je::CheckpointQueue queue(store_.path());
+        queue.setProject(repo.dir.path());
+        QSignalSpy recorded(&queue, &je::CheckpointQueue::recorded);
+        QList<std::optional<je::Checkpoint>> results;
+        QStringList errors;
+        const auto done = [&](const auto& point, const QString& error) {
+            results.append(point);
+            errors.append(error);
+        };
+        queue.takeHandoff(this, done);
+        queue.takeHandoff(this, done);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 2, 20000);
+        QVERIFY2(results[0] && results[1], qPrintable(errors.join("\n")));
+        QCOMPARE(results[0]->kind, je::Checkpoint::Kind::Handoff);
+        QCOMPARE(results[0]->tree, results[1]->tree);
+        QVERIFY(results[0]->time < results[1]->time);
+        const auto store = open(repo);
+        QCOMPARE(results[0]->tree, snapshot(store));
+        const QList<je::Checkpoint> expected{*results[1], *results[0]};
+        QCOMPARE(je::checkpoints(store), expected);
+
+        repo.write("huge.log", QByteArray(5 * 1024 * 1024, 'x'));
+        queue.takeHandoff(this, done);
+        QTRY_COMPARE_WITH_TIMEOUT(results.size(), 3, 20000);
+        QVERIFY(!results[2]);
+        QVERIFY(!errors.last().isEmpty());
+        QCOMPARE(recorded.size(), 2);
+        QCOMPARE(je::checkpoints(store), expected);
+        queue.takeHandoff(this, done);
+        queue.setProject({});
+        QTest::qWait(500);
+        QCOMPARE(results.size(), 3);
+    }
+
+    void normalExitKeepsPendingWrites() {
+        const QString folder = qEnvironmentVariable("JEDITOR_TEST_EXIT_STORE");
+        if (!folder.isEmpty()) {
+            je::CheckpointQueue queue(folder);
+            queue.setProject(QDir::currentPath());
+            // 必須讓下一筆排到應用程式結束時才輪到 / Keep the next write queued until application teardown.
+            static QSemaphore closing;
+            auto running = std::make_shared<QSemaphore>();
+            queue.run(nullptr, [running](const je::CheckpointStore&, const QString&) {
+                running->release();
+                if (closing.tryAcquire(1, 10000)) {
+                    QThread::msleep(100);
+                }
+            });
+            QVERIFY(running->tryAcquire(1, 10000));
+            qAddPostRoutine([] { closing.release(); });
+            queue.run(nullptr, [](const je::CheckpointStore& store, const QString&) {
+                if (store.isValid()) {
+                    put(store.folder + "/stale", "unexpected");
+                }
+            });
+            queue.keep([](const je::CheckpointStore& store, const QString&) {
+                if (store.isValid()) {
+                    put(store.folder + "/kept", "saved");
+                }
+            });
+            return;
+        }
+        TestRepo repo;
+        repo.init();
+        const auto store = open(repo);
+        QVERIFY(store.isValid());
+        QProcess child;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("JEDITOR_TEST_EXIT_STORE", store_.path());
+        child.setProcessEnvironment(env);
+        child.setWorkingDirectory(repo.dir.path());
+        child.start(QCoreApplication::applicationFilePath(), {"normalExitKeepsPendingWrites"});
+        QVERIFY(child.waitForFinished(20000));
+        QCOMPARE(child.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(child.exitCode(), 0);
+        QVERIFY(!QFile::exists(store.folder + "/stale"));
+        QFile saved(store.folder + "/kept");
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(), QByteArray("saved"));
     }
 
     void theQueueWorksInOrderAndForgetsTheOldProject() {

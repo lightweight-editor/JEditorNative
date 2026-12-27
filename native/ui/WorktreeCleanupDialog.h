@@ -3,6 +3,7 @@
 #include "core/WorktreeCleanup.h"
 
 #include <QDialog>
+#include <QHash>
 #include <QList>
 #include <QSet>
 #include <QString>
@@ -54,30 +55,37 @@ private:
     struct Result {
         QStringList log;
         QStringList failed;
+        QHash<QString, QString> kept;
+        QStringList keptBranches;
         /// 移除了的資料夾，以 pathKey 表示 / The folders that were removed, as pathKey.
         QSet<QString> gone;
         qint64 bytes = 0;
     };
 
-    void read(const std::optional<RequestClient>& client);
+    void refresh();
+    void read();
     void addRow(const Row& row);
     QString reason(const Row& row) const;
     void updateButton();
     void removeChecked();
     /// 在工作執行緒上跑 / Runs on a worker.
     static void removeRows(const GitContext& git, const QList<Row>& rows, bool branches, Result& result);
+    void updateRows(const Result& result);
     void showResult(const Result& result);
     QList<Row> checked() const;
 
     GitRepository* repository_;
     QList<GitWorktree> worktrees_;
+    std::optional<RequestClient> client_;
     QList<Row> rows_;
     std::shared_ptr<std::atomic_bool> cancelled_;
     bool reading_ = true;
     bool removing_ = false;
+    bool refreshed_ = false;
     QLabel* status_;
     QTreeWidget* list_;
     QCheckBox* branches_;
+    QPushButton* refresh_;
     QPushButton* remove_;
 };
 

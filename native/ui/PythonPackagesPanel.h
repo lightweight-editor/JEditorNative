@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/PythonPackages.h"
+#include "ui/PackageListing.h"
 
 #include <QList>
 #include <QSet>
@@ -47,6 +48,7 @@ public:
 
     /// 重新列出已安裝的套件 / List the installed packages again.
     void refresh();
+    void syncEnvironment(const QString& projectRoot);
     /// 查所有已安裝套件在 PyPI 上的最新版 / Look up the latest PyPI version of every installed package.
     void checkForUpdates();
 
@@ -56,6 +58,9 @@ protected:
 private:
     QWidget* createDetails();
     QLayout* createToolBar();
+    void bindClient();
+    void clearEnvironment();
+    bool checkEnvironment();
     void populate();
     void addPyPiResult();
     void updateRow(QTreeWidgetItem* item);
@@ -70,14 +75,18 @@ private:
     void installChosen();
     void deleteSelected();
     void runPackageCommand(const QStringList& arguments);
-    void runCommand(const QStringList& command, bool captureOutput, std::function<void(int, const QByteArray&)> done);
+    void runCommand(const QStringList& command, std::function<void(int)> done);
     void reportUpdateProgress();
     void appendLog(const QByteArray& text);
 
     std::function<QString()> interpreter_;
     QString projectRoot_;
     CommandBuilder commandBuilder_;
-    PyPiClient* client_;
+    QStringList curlCommand_;
+    PyPiClient* client_ = nullptr;
+    QLabel* environment_ = nullptr;
+    PackageListing listing_;
+    int revision_ = 0;
     QLineEdit* search_;
     QTimer* searchDelay_;
     QLabel* status_;
@@ -95,8 +104,10 @@ private:
     QPushButton* delete_ = nullptr;
     QPlainTextEdit* log_ = nullptr;
     QList<PackageInfo> installed_;
-    QString listedPython_;
+    PackageEnvironment listed_;
+    bool listReady_ = false;
     QSet<QString> updateChecks_;
+    bool updatesChecked_ = false;
     QString failedKey_;
     QProcess* process_ = nullptr;
 };

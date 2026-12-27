@@ -2,12 +2,14 @@
 
 #include "core/BackgroundTasks.h"
 #include "core/ConsoleProcess.h"
+#include "core/PytestResults.h"
 #include "core/RemoteRun.h"
 #include "ui/RunPanel.h"
 
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QPointer>
+#include <QSaveFile>
 #include <QTemporaryDir>
 #include <QtConcurrentRun>
 
@@ -17,6 +19,52 @@ namespace {
 
 constexpr int kMaxReportError = 4096;
 
+struct PreparedCoverage {
+    ConsoleDirectory directory;
+    QStringList arguments;
+    QString error;
+};
+
+PreparedCoverage prepareCoverage(ConsoleDirectory directory, const RunCommand& command, const QString& root,
+                                 const CaseCoverage& source) {
+    if (!source.run || !directory->isValid()) {
+        return {directory, command.arguments, {}};
+    }
+    const auto module = command.arguments.indexOf(QStringLiteral("-m"));
+    if (command.remote || !command.nativeArguments.isEmpty() || module < 0
+        || command.arguments.value(module + 1) != QStringLiteral("pytest")
+        || !testFilesInside(root, command.workingDirectory, {source.node})) {
+        return {directory, {}, CoveragePanel::tr("Invalid integration test list")};
+    }
+    auto invocation = prepareTestInvocation(command.arguments, {source.node}, directory->filePath(QStringLiteral("case.xml")));
+    if (!invocation.error.isEmpty()) {
+        return {directory, {}, invocation.error};
+    }
+    // coverage run 接受腳本路徑，沿用 pytest 的根目錄和節點記錄。
+    // coverage run takes a script path. Keep the same pytest root and node tracking.
+    const auto path = directory->filePath(QStringLiteral("measure.py"));
+    QSaveFile script(path);
+    const QByteArray bytes = "import sys\nsys.path.insert(0, '')\n" + invocation.arguments.at(module + 1).toUtf8();
+    if (!script.open(QIODevice::WriteOnly) || script.write(bytes) != bytes.size() || !script.commit()) {
+        return {directory, {}, script.errorString()};
+    }
+    auto args = command.arguments.mid(0, module);
+    args.append(path);
+    args.append(invocation.arguments.mid(module + 2));
+    return {directory, args, {}};
+}
+
+bool matchesRequest(const QString& path, const RunCommand& command, const CaseCoverage& source, int code,
+                    const QDateTime& began, const std::atomic_bool& cancel) {
+    const auto report = readTestReport(path, cancel, command.workingDirectory);
+    if (report.state != TestReport::State::Complete || report.cases.size() != 1 || report.cases.first().nodeId != source.node
+        || report.summary.errors || report.summary.skipped || code != report.summary.failed) {
+        return false;
+    }
+    const auto sample = readTestConditions(path, command, began, cancel).value(source.node);
+    return !source.config.isEmpty() && sample.configDigest == source.config && !sample.testDigest.isEmpty();
+}
+
 }  // namespace
 
 /// 一個組態同時只有一份待處理的結果。每次重新執行都換目錄，舊程序結束也不會覆寫新資料。
@@ -24,9 +72,9 @@ constexpr int kMaxReportError = 4096;
 class CoverageRun final : public QObject {
 public:
     CoverageRun(CoveragePanel* panel, RunPanel* runs, RunConfig config, RunCommand command, QString root,
-                std::function<void()> rerun)
+                std::function<void()> rerun, CaseCoverage source)
         : QObject(panel), panel_(panel), runs_(runs), config_(std::move(config)), command_(std::move(command)),
-          root_(std::move(root)), rerun_(std::move(rerun)) {}
+          root_(std::move(root)), rerun_(std::move(rerun)), source_(std::move(source)) {}
 
     ~CoverageRun() override {
         cancel_->store(true);
@@ -36,21 +84,29 @@ public:
     }
 
     void begin() {
-        auto* watcher = new QFutureWatcher<ConsoleDirectory>(this);
+        auto* watcher = new QFutureWatcher<PreparedCoverage>(this);
         BackgroundTasks::instance().watch(watcher, title(), [this] { retire(); });
         connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher] {
             watcher->deleteLater();
             if (cancel_->load()) {
                 return;
             }
-            directory_ = watcher->result();
+            const auto prepared = watcher->result();
+            directory_ = prepared.directory;
+            if (!prepared.error.isEmpty()) {
+                fail(prepared.error);
+                return;
+            }
             if (!directory_->isValid() || !runs_) {
                 fail(directory_->errorString());
                 return;
             }
-            launch();
+            launch(prepared.arguments);
         });
-        watcher->setFuture(createConsoleDirectory(QStringLiteral("coverage")));
+        watcher->setFuture(createConsoleDirectory(QStringLiteral("coverage")).then(QtFuture::Launch::Async,
+            [command = command_, root = root_, source = source_](ConsoleDirectory dir) {
+                return prepareCoverage(std::move(dir), command, root, source);
+            }));
     }
 
 private:
@@ -70,7 +126,7 @@ private:
         emit panel_->reportFailed(message.isEmpty() ? CoveragePanel::tr("No coverage data was collected") : message);
     }
 
-    void launch() {
+    void launch(const QStringList& arguments) {
         const std::function<void()> again = [panel = QPointer<CoveragePanel>(panel_), runs = runs_, generation = panel_->generation_,
                             config = config_, command = command_, root = root_] {
             if (panel && runs && panel->generation_ == generation) {
@@ -79,8 +135,10 @@ private:
         };
         const auto data = directory_->filePath(QStringLiteral(".coverage"));
         began_ = QDateTime::currentDateTimeUtc();
-        program_ = runs_->run(config_.name + QStringLiteral(" (coverage)"), withCoverage(config_, command_, data),
-                              {{}, rerun_ ? rerun_ : again, directory_});
+        auto command = command_;
+        command.arguments = arguments;
+        program_ = runs_->run(config_.name + QStringLiteral(" (coverage)"), withCoverage(config_, command, data),
+                              {{}, rerun_ ? rerun_ : again, directory_, source_.run ? title() : QString()});
         if (!program_) {
             retire();
             return;
@@ -88,10 +146,12 @@ private:
         // 直接連到這一次的程序，不能只看可能重複的分頁名稱。
         // Observe the exact process. A tab caption can be reused between executions.
         connect(program_, &QObject::destroyed, this, [this] { retire(); });
-        connect(program_, &ConsoleProcess::finished, this, [this, data](int, bool crashed, const QString& error) {
+        connect(program_, &ConsoleProcess::stop, this, [this] { stopped_ = true; });
+        connect(program_, &ConsoleProcess::finished, this, [this, data](int code, bool crashed, const QString& error) {
             disconnect(program_, nullptr, this, nullptr);
             program_ = nullptr;
-            if (crashed || !error.isEmpty()) {
+            exitCode_ = code;
+            if (crashed || !error.isEmpty() || stopped_) {
                 retire();
             } else {
                 exportJson(data);
@@ -140,6 +200,7 @@ private:
             } else {
                 retire();
                 snapshot.measured = began_;
+                snapshot.source = source_;
                 panel_->publish(config_.name, std::move(snapshot));
             }
         });
@@ -148,9 +209,12 @@ private:
         if (command_.remote) {
             toLocal = [command = command_](const QString& path) { return localOutputPath(command, path); };
         }
-        watcher->setFuture(QtConcurrent::run([dir = directory_, json, working = command_.workingDirectory,
-                                               root = root_, cancel = cancel_, toLocal] {
-            return readCoverageSnapshot(json, working, root, *cancel, toLocal);
+        watcher->setFuture(QtConcurrent::run([dir = directory_, json, command = command_, code = exitCode_, began = began_,
+                                               root = root_, cancel = cancel_, source = source_, toLocal] {
+            if (source.run && !matchesRequest(dir->filePath(QStringLiteral("case.xml")), command, source, code, began, *cancel)) {
+                return CoverageSnapshot{};
+            }
+            return readCoverageSnapshot(json, command.workingDirectory, root, *cancel, toLocal);
         }));
     }
 
@@ -160,6 +224,9 @@ private:
     RunCommand command_;
     QString root_;
     std::function<void()> rerun_;
+    CaseCoverage source_;
+    int exitCode_ = -1;
+    bool stopped_ = false;
     QString error_;
     QDateTime began_;
     ConsoleDirectory directory_;
@@ -172,13 +239,13 @@ CoveragePanel::~CoveragePanel() {
 }
 
 void CoveragePanel::run(RunPanel* runs, const RunConfig& config, const RunCommand& command, const QString& projectRoot,
-                        std::function<void()> rerun) {
+                        std::function<void()> rerun, CaseCoverage source) {
     RunConfig selected = config;
     if (selected.name.isEmpty()) {
         selected.name = QFileInfo(config.target.isEmpty() ? command.program : config.target).fileName();
     }
     delete jobs_.take(selected.name);
-    auto* job = new CoverageRun(this, runs, selected, command, projectRoot, std::move(rerun));
+    auto* job = new CoverageRun(this, runs, selected, command, projectRoot, std::move(rerun), std::move(source));
     jobs_.insert(selected.name, job);
     job->begin();
 }

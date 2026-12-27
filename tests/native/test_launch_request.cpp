@@ -4,10 +4,14 @@
 #include <QDir>
 #include <QFile>
 #include <QFileSystemWatcher>
+#include <QSet>
+#include <QSignalBlocker>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtConcurrentRun>
 #include <QtTest>
+
+#include <utility>
 
 class TestLaunchRequest : public QObject {
     Q_OBJECT
@@ -50,6 +54,8 @@ private slots:
         QCOMPARE(je::readLaunchRequest(je::serializeLaunchRequest(pipe)), std::optional(pipe));
         const je::LaunchRequest agent{.path = path("project"), .terminal = "12-3"};
         QCOMPARE(je::readLaunchRequest(je::serializeLaunchRequest(agent)), std::optional(agent));
+        const je::LaunchRequest pending{.path = path("project"), .terminal = "12-3", .turn = "12-3@123456"};
+        QCOMPARE(je::readLaunchRequest(je::serializeLaunchRequest(pending)), std::optional(pending));
         // 別的管道名稱一律不接 / Any other pipe name is refused.
         pipe.mcpPipe = QStringLiteral("someone-elses-pipe");
         QVERIFY(!je::readLaunchRequest(je::serializeLaunchRequest(pipe)).has_value());
@@ -83,6 +89,7 @@ private slots:
         second.claim(path("project"));
         QVERIFY(!second.isClaimed());
         second.claim(path("project/inner"));
+        QVERIFY(second.isClaimed());
         QSignalSpy inner(&second, &je::ProjectInstance::requested);
         QVERIFY(handOver({path("project/inner"), 0, true}));
         QCOMPARE(inner.size(), 1);
@@ -90,6 +97,155 @@ private slots:
         window.claim({});
         QVERIFY(!handOver(request));
         QVERIFY(handOver({path("project/inner"), 0, true}));
+    }
+
+    void invalidRequestsDoNotCountAsHandedOver_data() {
+        QTest::addColumn<bool>("oversize");
+        QTest::newRow("unknown MCP pipe") << false;
+        QTest::newRow("over 64 KiB") << true;
+    }
+
+    void invalidRequestsDoNotCountAsHandedOver() {
+        QFETCH(bool, oversize);
+        const QString store = path("rejected");
+        QFileSystemWatcher watcher;
+        je::ProjectInstance window(store, &watcher);
+        window.claim(path("project"));
+        QVERIFY(window.isClaimed());
+        QSignalSpy requested(&window, &je::ProjectInstance::requested);
+        je::LaunchRequest request{path("project")};
+        if (oversize) {
+            request.terminal = QString(64 * 1024, u'x');
+        } else {
+            request.mcpPipe = "invalid";
+        }
+        const auto taken = QtConcurrent::run([=] { return je::ProjectInstance::handOver(store, request, 500); });
+        QTRY_VERIFY(taken.isFinished());
+        QCOMPARE(requested.size(), 0);
+        QVERIFY(!taken.result());
+    }
+
+    void aReplacementWindowCannotAcknowledgeAnUnreadRequest() {
+        const QString store = path("replaced");
+        QFileSystemWatcher watcher;
+        je::ProjectInstance first(store, &watcher);
+        first.claim(path("project"));
+        QVERIFY(first.isClaimed());
+        const QString folder = watcher.directories().value(0);
+        QVERIFY(!folder.isEmpty());
+        QVERIFY(watcher.removePath(folder));
+        const je::LaunchRequest request{path("project/a b.py"), 3};
+        const auto taken = QtConcurrent::run([=] { return je::ProjectInstance::handOver(store, request); });
+        const auto pending = [&] { return QDir(folder).entryList({"*.json"}, QDir::Files); };
+        QTRY_COMPARE(pending().size(), 1);
+        first.claim({});
+        je::ProjectInstance next(store, &watcher);
+        QSignalSpy requested(&next, &je::ProjectInstance::requested);
+        next.claim(path("project"));
+        QVERIFY(next.isClaimed());
+        QTRY_VERIFY(taken.isFinished());
+        QCOMPARE(requested.size(), 0);
+        QVERIFY(!taken.result());
+        QVERIFY(pending().isEmpty());
+    }
+
+    void onlyTheReceiverCanConfirmTheHandover() {
+        const QString store = path("lost");
+        QFileSystemWatcher watcher;
+        je::ProjectInstance window(store, &watcher);
+        window.claim(path("project"));
+        QVERIFY(window.isClaimed());
+        const QDir folder(watcher.directories().value(0));
+        const QSignalBlocker pause(&watcher);
+        const je::LaunchRequest request{path("project")};
+        const auto taken = QtConcurrent::run([=] { return je::ProjectInstance::handOver(store, request); });
+        QTRY_COMPARE(folder.entryList({"*.json"}, QDir::Files).size(), 1);
+        QVERIFY(QFile::remove(folder.filePath(folder.entryList({"*.json"}, QDir::Files).value(0))));
+        QTRY_VERIFY(taken.isFinished());
+        QVERIFY(!taken.result());
+    }
+
+    void aDamagedRegistrationDoesNotSwitchOffReceipts() {
+        const QString store = path("damaged");
+        QFileSystemWatcher watcher;
+        je::ProjectInstance window(store, &watcher);
+        window.claim(path("project"));
+        QVERIFY(window.isClaimed());
+        const QDir folder(watcher.directories().value(0));
+        QSignalSpy requested(&window, &je::ProjectInstance::requested);
+        QFile receiver(folder.filePath("receiver"));
+        QVERIFY(receiver.open(QIODevice::WriteOnly));
+        QCOMPARE(receiver.write("incomplete"), 10);
+        receiver.close();
+        const je::LaunchRequest request{path("project")};
+        const auto taken = QtConcurrent::run([=] { return je::ProjectInstance::handOver(store, request, 500); });
+        QTRY_VERIFY(taken.isFinished());
+        QVERIFY(!taken.result());
+        QCOMPARE(requested.size(), 0);
+    }
+
+    void olderWindowsCanStillSendAndReceive() {
+        const QString store = path("legacy");
+        QFileSystemWatcher watcher;
+        je::ProjectInstance window(store, &watcher);
+        window.claim(path("project"));
+        QVERIFY(window.isClaimed());
+        const QDir folder(watcher.directories().value(0));
+        QSignalSpy requested(&window, &je::ProjectInstance::requested);
+        const je::LaunchRequest request{path("project/a b.py"), 7, false};
+        const auto data = je::serializeLaunchRequest(request);
+        // 舊版送出端以無連字號的識別碼命名 / Older senders use a UUID without hyphens.
+        QFile file(folder.filePath("dafb44fcedbe42d2ab5e59cca5af7498.json"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(data), data.size());
+        file.close();
+        QTRY_COMPARE(requested.size(), 1);
+        QCOMPARE(requested.first().first().value<je::LaunchRequest>(), request);
+        QVERIFY(!file.exists());
+
+        // 舊版接收端沒有登記識別碼，移除要求即表示接手。
+        // Older receivers publish no ID and signal acceptance by deleting the file.
+        QVERIFY(QFile::remove(folder.filePath("receiver")));
+        const QSignalBlocker pause(&watcher);
+        const auto taken = QtConcurrent::run([=] { return je::ProjectInstance::handOver(store, request); });
+        QTRY_COMPARE(folder.entryList({"*.json"}, QDir::Files).size(), 1);
+        const auto name = folder.entryList({"*.json"}, QDir::Files).value(0);
+        QVERIFY(!name.contains(u'-'));
+        QFile legacy(folder.filePath(name));
+        QVERIFY(legacy.open(QIODevice::ReadOnly));
+        QCOMPARE(legacy.readAll(), data);
+        QVERIFY(legacy.remove());
+        QTRY_VERIFY(taken.isFinished());
+        QVERIFY(taken.result());
+        QVERIFY(folder.entryList({"*.taken"}, QDir::Files).isEmpty());
+    }
+
+    void concurrentSendersEachGetTheirOwnReceipt() {
+        constexpr int kSenders = 12;
+        const QString store = path("concurrent");
+        QFileSystemWatcher watcher;
+        je::ProjectInstance window(store, &watcher);
+        window.claim(path("project"));
+        QVERIFY(window.isClaimed());
+        QSignalSpy requested(&window, &je::ProjectInstance::requested);
+        QList<QFuture<bool>> pending;
+        QSet<int> expected;
+        for (int i = 1; i <= kSenders; ++i) {
+            expected.insert(i);
+            const je::LaunchRequest request{path("project/a b.py"), i};
+            pending.append(QtConcurrent::run([=] { return je::ProjectInstance::handOver(store, request); }));
+        }
+        for (const auto& taken : std::as_const(pending)) {
+            QTRY_VERIFY(taken.isFinished());
+            QVERIFY(taken.result());
+        }
+        QCOMPARE(requested.size(), kSenders);
+        for (const auto& args : requested) {
+            QVERIFY(expected.remove(args.first().value<je::LaunchRequest>().line));
+        }
+        QVERIFY(expected.isEmpty());
+        const QDir folder(watcher.directories().value(0));
+        QVERIFY(folder.entryList({"*.json", "*.taken"}, QDir::Files).isEmpty());
     }
 
     void anotherWorktreeBelowTheProjectIsNotTheProject() {
@@ -118,6 +274,43 @@ private slots:
         watcher.reset();
         window.claim({});
         QVERIFY(!window.isClaimed());
+    }
+
+    void onlyLiveWindowRegistrationsAreListed() {
+        const QString store = path("readers");
+        const QString root = path("project");
+        QFileSystemWatcher watcher;
+        je::ProjectInstance window(store, &watcher);
+        window.claim(root);
+        QVERIFY(window.isClaimed());
+        QSignalSpy requests(&window, &je::ProjectInstance::requested);
+        QCOMPARE(je::ProjectInstance::openProjects(store), QStringList{root});
+        QCOMPARE(requests.size(), 0);
+        const auto folders = QDir(store).entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+        QCOMPARE(folders.size(), 1);
+        const auto record = QDir(store).filePath(folders.first());
+        QFile lock(record + "/window.lock");
+        QVERIFY(lock.open(QIODevice::ReadOnly));
+        const auto contents = lock.readAll();
+        lock.close();
+        window.claim({});
+        QVERIFY(je::ProjectInstance::openProjects(store).isEmpty());
+
+        // 模擬上一次非正常關閉留下的紀錄，編號已重用。
+        // An old registration left by a crashed process whose PID was reused.
+        QVERIFY(QDir().mkpath(record));
+        QFile project(record + "/project");
+        QVERIFY(project.open(QIODevice::WriteOnly));
+        QCOMPARE(project.write(root.toUtf8()), root.toUtf8().size());
+        project.close();
+        QVERIFY(lock.open(QIODevice::WriteOnly));
+        QCOMPARE(lock.write(contents), contents.size());
+        QVERIFY(lock.flush());
+        QVERIFY(lock.setFileTime(QDateTime::currentDateTimeUtc().addDays(-1), QFile::FileModificationTime));
+        lock.close();
+        QVERIFY(je::ProjectInstance::openProjects(store).isEmpty());
+        QVERIFY(lock.exists() && project.exists());
+        QCOMPARE(requests.size(), 0);
     }
 
     void aWindowThatDoesNotAnswerIsNotWaitedForForever() {

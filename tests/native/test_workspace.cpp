@@ -17,6 +17,7 @@
 #include <QComboBox>
 #include <QDockWidget>
 #include <QListWidget>
+#include <QProcess>
 #include <QScopeGuard>
 #include <QLabel>
 #include <QLineEdit>
@@ -31,8 +32,15 @@ class TestWorkspace : public QObject {
 
 private slots:
     void initTestCase() {
+        Q_INIT_RESOURCE(branding);
         QVERIFY(config_.isValid());
         qputenv("JEDITOR_CONFIG_DIR", config_.path().toUtf8());
+    }
+
+    void cleanupTestCase() {
+        // 最後兩個工作區視窗會把取消的 Git 查詢交給應用程式回收。
+        // The last two workspace windows hand their cancelled Git queries to the application.
+        QTRY_VERIFY(qApp->findChildren<QProcess*>(Qt::FindDirectChildrenOnly).isEmpty());
     }
 
     void changingProjectDiscardsSearchResults() {

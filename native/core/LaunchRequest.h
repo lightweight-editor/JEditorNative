@@ -28,6 +28,8 @@ struct LaunchRequest {
     QString mcpPipe = {};
     /// 另一個編輯器視窗的使用者要到這個終端機裡的代理那裡 / The user of another editor window wants to go to the agent in this terminal.
     QString terminal = {};
+    /// 指定回合時不能跳到同一個終端機之後的回合 / A request for a particular turn must not open a later one in the same terminal.
+    QString turn = {};
 
     bool operator==(const LaunchRequest&) const = default;
 };
@@ -66,6 +68,10 @@ public:
     void claim(const QString& projectRoot);
     bool isClaimed() const { return lock_ != nullptr; }
 
+    /// 只看仍在執行的視窗登記，不傳要求，也不取得視窗的鎖。
+    /// Read live project registrations without sending requests or taking a window's lock.
+    static QStringList openProjects(const QString& parentFolder);
+
     /// 交給已經開著這個專案的視窗；它接手了才回傳 true / Give the request to the window that has the project open; true once it
     /// has taken it.
     static bool handOver(const QString& parentFolder, const LaunchRequest& request, int timeoutMs = kHandOverMs);
@@ -75,13 +81,14 @@ signals:
 
 private:
     void release();
-    void readRequests();
+    void readRequests(bool retry = true);
 
     QString parentFolder_;
     /// 視窗關閉時可能比這個物件先消失 / May be gone before this object when the window closes.
     QPointer<QFileSystemWatcher> watcher_;
     QString folder_;
     QString root_;
+    QString prefix_;
     std::unique_ptr<QLockFile> lock_;
 };
 

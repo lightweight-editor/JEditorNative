@@ -9,6 +9,7 @@
 #include <QList>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <QString>
 
 #include <functional>
@@ -32,6 +33,7 @@ struct Checkpoint {
         Automatic,  ///< 開專案、發現外部修改時 / On opening the project and when something else changed files.
         Reviewed,   ///< 使用者看完了 / The user has seen everything up to here.
         BeforeRevert,
+        Handoff,
     };
 
     QString tree;
@@ -94,7 +96,7 @@ GitContext checkpointContext(const QString& folder);
 CheckpointStore openCheckpointStore(const GitContext& git, const QString& parentFolder, QString* error);
 /// 專案現在的樹；沒被忽略的新檔案也算，超過上限的除外 / The tree of the project now, new files that are not ignored
 /// included, except those above the limits.
-QString snapshotTree(const CheckpointStore& store, QString* error);
+QString snapshotTree(const CheckpointStore& store, QString* error, bool* incomplete = nullptr);
 /// 記下一棵樹；和最新的檢查點相同的自動檢查點不重複記 / Record a tree; an automatic one equal to the newest is not repeated.
 std::optional<Checkpoint> recordCheckpoint(const CheckpointStore& store, const QString& tree, Checkpoint::Kind kind,
                                            const QString& label = {}, const QDateTime& time = QDateTime::currentDateTimeUtc());
@@ -104,9 +106,10 @@ QList<Checkpoint> checkpoints(const CheckpointStore& store);
 /// Remove expired checkpoints and contents none of them uses. The last reviewed one always stays.
 void pruneCheckpoints(const CheckpointStore& store, int maxDays, qint64 maxBytes, const QDateTime& now = QDateTime::currentDateTimeUtc());
 QList<TreeChange> compareTrees(const CheckpointStore& store, const QString& from, const QString& to, QString* error);
-/// 檔案內容；換行是 Git 存的樣子（通常是 LF）。太大的不讀，結果裡就沒有它。
-/// File contents with the line endings Git stores, usually LF. Those above the size limit are left out of the result.
-QHash<QByteArray, QByteArray> readBlobs(const CheckpointStore& store, const QList<QByteArray>& blobs, qint64 maxBlobBytes);
+/// 需要區分過大和遺失時，先查大小，避免為了預覽讀進整個大檔。
+/// Pass oversized to distinguish large files from missing objects without loading large previews.
+QHash<QByteArray, QByteArray> readBlobs(const CheckpointStore& store, const QList<QByteArray>& blobs, qint64 maxBlobBytes,
+                                       QSet<QByteArray>* oversized = nullptr);
 /// 檔案放回工作目錄時的內容，換行與過濾器都已套用 / The content as it would be in the working folder, filters applied.
 std::optional<QByteArray> readWorkingContent(const CheckpointStore& store, const QByteArray& blob, const QString& path);
 /// 磁碟上的檔案若加入 Git 會是哪個 blob / The blob the file on disk would become in Git.
@@ -140,11 +143,14 @@ public:
     /// 換專案或關掉視窗也照樣做完，給不能丟的紀錄用；這時儲存區要已經開好，而且不能再執行 git
     /// Runs to the end even when the project or the window is closed meanwhile, for records that must not be lost. The store has to be open
     /// already by then, and git cannot be run any more.
-    void keep(Task task);
+    /// 完成通知沿用 run 的專案與接收者檢查 / Completion uses the same project and context guards as run.
+    void keep(Task task, QObject* context = nullptr, std::function<void()> done = {});
 
     /// 記下現在的內容 / Record the current contents.
     void take(Checkpoint::Kind kind, const QString& label = {}, QObject* context = nullptr,
               std::function<void(std::optional<Checkpoint>, const QString& error)> done = {});
+    /// 交辦前不能漏掉新檔，否則之後會算成新變動 / Missing new files would count as later changes.
+    void takeHandoff(QObject* context, std::function<void(std::optional<Checkpoint>, const QString& error)> done);
 
     /// 檔案有變動時呼叫：稍後記一次自動檢查點，連續修改時也不會太密 / Call when files changed: takes an automatic checkpoint
     /// a little later, never too often during a long run of changes.
@@ -154,6 +160,7 @@ signals:
     void recorded(const je::Checkpoint& checkpoint);
 
 private:
+    void enqueue(QObject* context, Task task, std::function<void()> done, bool always);
     QFuture<void> start(Task task, bool always);
 
     QString parentFolder_;

@@ -17,6 +17,7 @@
 #include <QPushButton>
 #include <QStandardPaths>
 #include <QTextBlock>
+#include <QTextLayout>
 #include <QToolButton>
 #include <QtTest>
 
@@ -201,6 +202,12 @@ private slots:
         editor.insertPlainText("local ");
         extras.rollbackLines(&editor, 0);
         QTRY_COMPARE_WITH_TIMEOUT(editor.currentText(), QString::fromUtf8(base), 30000);
+        editor.setPlainText(QString::fromUtf8(base) + "\nextra");
+        extras.rollbackLines(&editor, 1001);
+        QTRY_COMPARE_WITH_TIMEOUT(editor.currentText(), QString::fromUtf8(base), 5000);
+        editor.setPlainText(QString::fromUtf8(base).chopped(1));
+        extras.rollbackLines(&editor, 999);
+        QTRY_COMPARE_WITH_TIMEOUT(editor.currentText(), QString::fromUtf8(base), 5000);
         editor.setFilePath(dir.filePath("untracked.txt"));
         extras.rollbackLines(&editor, 0);
         QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 2, 30000);
@@ -228,6 +235,105 @@ private slots:
         menu->actions().last()->trigger();
         QCOMPARE(right->lineWrapMode(), QPlainTextEdit::WidgetWidth);
         QCOMPARE(left->lineWrapMode(), QPlainTextEdit::WidgetWidth);
+    }
+
+    void foldOnlyLongRunsOfUnchangedRows() {
+        const QString context = QStringLiteral("same\n").repeated(10);
+        je::DiffView pane(nullptr, "A", "old\n" + context + "gone", "B", "new\n" + context + "end", je::DiffView::Mode::Revisions);
+        pane.useExternalNavigation(0);
+        pane.resize(800, 500);
+        pane.show();
+        auto* left = pane.findChild<QPlainTextEdit*>("diffLeft");
+        auto* right = pane.rightEditor();
+        QTRY_COMPARE(pane.currentHunk(), 0);
+        QCOMPARE(right->document()->lineCount(), 12);
+        pane.setFoldUnchanged(true);
+        for (auto* view : {left, right}) {
+            QCOMPARE(view->blockCount(), 12);
+            QCOMPARE(view->document()->lineCount(), 9);
+            QVERIFY(view->document()->findBlockByNumber(3).isVisible());
+            QVERIFY(!view->document()->findBlockByNumber(5).isVisible());
+            QVERIFY(view->document()->findBlockByNumber(8).isVisible());
+        }
+        auto* button = left->findChild<QToolButton*>("expandDiffLines");
+        QVERIFY(button && button->isVisible());
+        QCOMPARE(button->text(), QString("Expand 4 lines"));
+        right->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+        QVERIFY(!right->document()->findBlockByNumber(5).isVisible());
+        button->click();
+        QCOMPARE(left->document()->lineCount(), 12);
+        QCOMPARE(right->document()->lineCount(), 12);
+        pane.selectHunk(1);
+        QCOMPARE(pane.rightLineAtCursor(), 11);
+    }
+
+    void paintingFoldedContextSkipsHiddenText() {
+        const QString context = QStringLiteral("unchanged\n").repeated(10000);
+        je::DiffView pane(nullptr, "A", "a\n" + context + "b", "B", "x\n" + context + "y", je::DiffView::Mode::Revisions);
+        pane.useExternalNavigation(0);
+        pane.resize(800, 500);
+        pane.show();
+        QTRY_COMPARE(pane.currentHunk(), 0);
+        pane.setFoldUnchanged(true);
+        auto* view = pane.rightEditor();
+        QVERIFY(!view->grab().isNull());
+        const auto middle = view->document()->findBlockByNumber(5000);
+        QVERIFY(!middle.isVisible());
+        QCOMPARE(middle.layout()->lineCount(), 0);
+        pane.showRightLine(5000);
+        QVERIFY(middle.isVisible());
+        QCOMPARE(pane.rightLineAtCursor(), 5000);
+    }
+
+    void foldedRowsRetainCommentCoordinatesAfterDeletion() {
+        const QString context = QStringLiteral("same\n").repeated(30);
+        je::DiffView pane(nullptr, "A", "removed\n" + context + "old", "B", context + "new", je::DiffView::Mode::Revisions);
+        pane.useExternalNavigation(0);
+        pane.setFoldUnchanged(true);
+        auto* right = pane.rightEditor();
+        QTRY_COMPARE(pane.currentHunk(), 0);
+        QVERIFY(pane.selectedLines()->deleted);
+        QCOMPARE(pane.selectedLines()->text, QString("removed"));
+        const auto row = [right](int index) { return right->document()->findBlockByNumber(index); };
+        QVERIFY(!row(15).isVisible());
+        pane.showRightLine(14);
+        QVERIFY(row(15).isVisible());
+        QCOMPARE(pane.selectedLines()->number, 14);
+        pane.setFoldUnchanged(false);
+        pane.setCommented({8});
+        pane.setHinted({22});
+        pane.setFoldUnchanged(true);
+        QVERIFY(row(9).isVisible());
+        QVERIFY(row(15).isVisible());
+        QVERIFY(row(23).isVisible());
+        pane.setFoldUnchanged(false);
+        pane.setCommented({});
+        pane.setHinted({});
+        pane.selectHunk(0);
+        pane.setFoldUnchanged(true);
+        QVERIFY(!row(15).isVisible());
+        QTextCursor range(row(2));
+        range.setPosition(row(29).position(), QTextCursor::KeepAnchor);
+        right->setTextCursor(range);
+        QVERIFY(row(15).isVisible());
+        QCOMPARE(pane.selectedLines()->number, 1);
+        QCOMPARE(pane.selectedLines()->count, 27);
+    }
+
+    void shortGapsAndDraftsStayVisible() {
+        const QString context = QStringLiteral("same\n").repeated(9);
+        je::DiffView pane(nullptr, "A", "old\n" + context + "gone", "B", "new\n" + context + "end", je::DiffView::Mode::Revisions);
+        pane.useExternalNavigation(0);
+        pane.setFoldUnchanged(true);
+        QTRY_COMPARE(pane.currentHunk(), 0);
+        QCOMPARE(pane.rightEditor()->document()->lineCount(), 11);
+
+        const QString draft = "new\n" + context + context + "end";
+        je::DiffView edit(nullptr, "A", "old\n" + context + context + "gone", "B", draft, je::DiffView::Mode::Draft);
+        edit.setFoldUnchanged(true);
+        QTRY_COMPARE(edit.currentHunk(), 0);
+        QCOMPARE(edit.draftText(), draft);
+        QCOMPARE(edit.rightEditor()->document()->lineCount(), 20);
     }
 };
 

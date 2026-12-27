@@ -114,7 +114,7 @@ bool useExistingRepository(CheckpointStore& store) {
 }
 
 /// 沒被忽略、又不太大的新檔案，以 NUL 分隔 / New files that are neither ignored nor too large, separated by NUL.
-QByteArray newFiles(const GitContext& git, QString* error) {
+QByteArray newFiles(const GitContext& git, QString* error, bool* incomplete) {
     const GitOutput listed = runGitWorker(git, {"ls-files", "--others", "--exclude-standard", "-z"}, {}, kMaxListBytes);
     if (!listed.ok) {
         setError(error, listed.error);
@@ -126,11 +126,17 @@ QByteArray newFiles(const GitContext& git, QString* error) {
     const QDir root(git.root);
     for (const QByteArray& name : listed.data.split('\0')) {
         // 結尾是斜線的是裡面另一個倉庫 / A trailing slash means another repository inside this one.
-        if (name.isEmpty() || name.endsWith('/') || count >= kMaxNewFiles) {
+        if (name.isEmpty() || name.endsWith('/')) {
             continue;
         }
         const qint64 size = QFileInfo(root.filePath(QString::fromUtf8(name))).size();
-        if (size > kMaxNewFileBytes || bytes + size > kMaxNewBytes) {
+        if (count >= kMaxNewFiles || size > kMaxNewFileBytes || bytes + size > kMaxNewBytes) {
+            if (incomplete) {
+                *incomplete = true;
+            }
+            if (count >= kMaxNewFiles) {
+                break;
+            }
             continue;
         }
         bytes += size;
@@ -145,6 +151,9 @@ QString pointsFolder(const CheckpointStore& store) {
 }
 
 char kindLetter(Checkpoint::Kind kind) {
+    if (kind == Checkpoint::Kind::Handoff) {
+        return 'h';
+    }
     return kind == Checkpoint::Kind::Reviewed ? 'r' : kind == Checkpoint::Kind::BeforeRevert ? 'b' : 'a';
 }
 
@@ -162,7 +171,13 @@ std::optional<Checkpoint> parsePoint(const QString& name) {
     Checkpoint point;
     point.time = QDateTime::fromMSecsSinceEpoch(name.left(kindAt - 1).toLongLong(), QTimeZone::UTC);
     const QChar letter = name[kindAt];
-    point.kind = letter == u'r' ? Checkpoint::Kind::Reviewed : letter == u'b' ? Checkpoint::Kind::BeforeRevert : Checkpoint::Kind::Automatic;
+    if (letter == u'h') {
+        point.kind = Checkpoint::Kind::Handoff;
+    } else if (letter == u'r') {
+        point.kind = Checkpoint::Kind::Reviewed;
+    } else if (letter == u'b') {
+        point.kind = Checkpoint::Kind::BeforeRevert;
+    }
     point.tree = labelAt > 0 ? name.mid(treeAt, labelAt - 1 - treeAt) : name.mid(treeAt);
     if (labelAt > 0) {
         point.label = QString::fromUtf8(QByteArray::fromBase64(name.mid(labelAt).toLatin1(), kLabelEncoding));
@@ -273,7 +288,8 @@ QList<TreeChange> parseTreeChanges(const QByteArray& output) {
 }
 
 QThreadPool* checkpointPool() {
-    static QThreadPool* pool = createWorkerPool(1, QThread::LowPriority);
+    // 視窗已取消舊查詢，留下 keep 排好的本機寫入 / Closed windows cancel stale reads, leaving the local writes queued by keep.
+    static QThreadPool* pool = createWorkerPool(1, QThread::LowPriority, PendingWork::Finish);
     return pool;
 }
 
@@ -324,7 +340,10 @@ bool copyIndex(const QString& from, const QString& to) {
     return copy.open(QIODevice::ReadWrite) && copy.setFileTime(written, QFileDevice::FileModificationTime);
 }
 
-QString snapshotTree(const CheckpointStore& store, QString* error) {
+QString snapshotTree(const CheckpointStore& store, QString* error, bool* incomplete) {
+    if (incomplete) {
+        *incomplete = false;
+    }
     const QTemporaryDir work(store.folder + QStringLiteral("/work-XXXXXX"));
     const QString index = work.filePath(QStringLiteral("index"));
     if (!work.isValid() || (QFileInfo::exists(store.index) && !copyIndex(store.index, index))) {
@@ -335,10 +354,10 @@ QString snapshotTree(const CheckpointStore& store, QString* error) {
     // Looking for new files reads the original index, so it can run beside the update: starting git costs tens of
     // milliseconds on Windows.
     QString listError;
-    QFuture<QByteArray> added = QtConcurrent::run([&store, &listError] {
+    QFuture<QByteArray> added = QtConcurrent::run([&store, &listError, incomplete] {
         GitContext original = store.git;
         original.environment.insert(QStringLiteral("GIT_INDEX_FILE"), store.index);
-        return newFiles(original, &listError);
+        return newFiles(original, &listError, incomplete);
     });
     GitContext git = store.git;
     git.environment.insert(QStringLiteral("GIT_INDEX_FILE"), index);
@@ -351,7 +370,10 @@ QString snapshotTree(const CheckpointStore& store, QString* error) {
     }
     // 讀不到的檔案（被別的程式鎖住）略過，其餘照記 / A file that cannot be read, locked by another program say, is skipped.
     if (!names.isEmpty()) {
-        runGitWorker(git, quiet + QStringList{"add", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"}, names);
+        const auto result = runGitWorker(git, quiet + QStringList{"add", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"}, names);
+        if (!result.ok && incomplete) {
+            *incomplete = true;
+        }
     }
     const GitOutput tree = runGitWorker(git, quiet + QStringList{"write-tree"});
     if (!tree.ok) {
@@ -432,63 +454,79 @@ QList<TreeChange> compareTrees(const CheckpointStore& store, const QString& from
     return parseTreeChanges(result.data);
 }
 
-QHash<QByteArray, QByteArray> readBlobs(const CheckpointStore& store, const QList<QByteArray>& blobs, qint64 maxBlobBytes) {
-    QHash<QByteArray, QByteArray> contents;
-    const QSet<QByteArray> unique(blobs.cbegin(), blobs.cend());
-    QByteArray names;
-    for (const QByteArray& blob : unique) {
-        names += blob.isEmpty() ? QByteArray() : blob + '\n';
-    }
-    if (names.isEmpty()) {
-        return contents;
-    }
-    const auto keep = [&contents, maxBlobBytes](const QByteArray& output) {
-        for (qsizetype at = 0; at < output.size();) {
-            const qsizetype line = output.indexOf('\n', at);
-            const QList<QByteArray> fields = output.mid(at, line - at).split(' ');
-            if (line < 0 || fields.size() != 3) {
-                break;
-            }
-            const qsizetype size = fields[2].toLongLong();
-            if (size <= maxBlobBytes) {
-                contents.insert(fields[0], output.mid(line + 1, size));
-            }
-            at = line + size + 2;
+namespace {
+
+using BlobContents = QHash<QByteArray, QByteArray>;
+
+void collectBlobs(const QByteArray& output, qint64 limit, BlobContents& contents) {
+    for (qsizetype at = 0; at < output.size();) {
+        const qsizetype line = output.indexOf('\n', at);
+        if (line < 0) break;
+        const auto fields = output.mid(at, line - at).split(' ');
+        at = line + 1;
+        if (fields.size() == 2 && fields.last() == "missing") continue;
+        if (fields.size() != 3) break;
+        bool known = false;
+        const auto size = fields.last().toLongLong(&known);
+        if (!known || size < 0 || size >= output.size() - at || output.at(at + size) != '\n') break;
+        if (fields.at(1) == "blob" && size <= limit) {
+            contents.insert(fields.first(), output.mid(at, size));
         }
-    };
-    // 通常全部加起來也不大，一次讀完最快；太大才先問大小，再分批讀，免得一次佔太多記憶體
-    // Together they are usually small, and reading them in one go is fastest. Only when they are not, ask for the sizes first and
-    // read in batches, which bounds the memory.
-    const GitOutput all = runGitWorker(store.git, {"cat-file", "--batch"}, names, static_cast<int>(kMaxBatchBytes));
-    if (all.ok) {
-        keep(all.data);
-        return contents;
+        at += size + 1;
     }
-    const GitOutput sizes = runGitWorker(store.git, {"cat-file", "--batch-check=%(objectname) %(objectsize)"}, names, kMaxListBytes);
+}
+
+BlobContents readBySize(const GitContext& git, const QByteArray& names, qint64 limit, QSet<QByteArray>* oversized) {
+    BlobContents contents;
+    const auto sizes = runGitWorker(git, {"cat-file", "--batch-check"}, names, kMaxListBytes);
+    if (!sizes.ok) return {};
     QByteArray batch;
     qint64 batchBytes = 0;
-    const auto readBatch = [&store, &keep, &batch, &batchBytes] {
-        if (!batch.isEmpty()) {
-            keep(runGitWorker(store.git, {"cat-file", "--batch"}, batch, kMaxOutputBytes).data);
-        }
+    const auto flush = [&] {
+        if (batch.isEmpty()) return;
+        const auto result = runGitWorker(git, {"cat-file", "--batch"}, batch, kMaxOutputBytes);
+        if (result.ok) collectBlobs(result.data, limit, contents);
         batch.clear();
         batchBytes = 0;
     };
-    for (const QByteArray& line : sizes.data.split('\n')) {
-        const qsizetype space = line.indexOf(' ');
+    for (const auto& line : sizes.data.split('\n')) {
+        const auto fields = line.split(' ');
+        if (fields.size() != 3 || fields.at(1) != "blob") continue;
         bool known = false;
-        const qint64 size = line.mid(space + 1).toLongLong(&known);
-        if (space < 0 || !known || size > maxBlobBytes) {
+        const auto size = fields.last().toLongLong(&known);
+        if (!known || size < 0) continue;
+        if (size > limit) {
+            if (oversized) oversized->insert(fields.first());
             continue;
         }
-        if (batchBytes + size > kMaxBatchBytes) {
-            readBatch();
-        }
-        batch += line.left(space) + '\n';
+        if (batchBytes + size > kMaxBatchBytes) flush();
+        batch += fields.first() + '\n';
         batchBytes += size;
     }
-    readBatch();
+    flush();
     return contents;
+}
+
+}  // namespace
+
+QHash<QByteArray, QByteArray> readBlobs(const CheckpointStore& store, const QList<QByteArray>& blobs, qint64 maxBlobBytes,
+                                       QSet<QByteArray>* oversized) {
+    if (oversized) oversized->clear();
+    const QSet<QByteArray> unique(blobs.cbegin(), blobs.cend());
+    QByteArray names;
+    for (const auto& blob : unique) {
+        if (!blob.isEmpty() && !blob.contains('\n') && !blob.contains('\0')) names += blob + '\n';
+    }
+    if (names.isEmpty()) return {};
+    if (!oversized) {
+        const auto all = runGitWorker(store.git, {"cat-file", "--batch"}, names, static_cast<int>(kMaxBatchBytes));
+        if (all.ok) {
+            BlobContents contents;
+            collectBlobs(all.data, maxBlobBytes, contents);
+            return contents;
+        }
+    }
+    return readBySize(store.git, names, maxBlobBytes, oversized);
 }
 
 std::optional<QByteArray> readWorkingContent(const CheckpointStore& store, const QByteArray& blob, const QString& path) {
@@ -599,7 +637,19 @@ void CheckpointQueue::scheduleAutomatic() {
 }
 
 void CheckpointQueue::run(QObject* context, Task task, std::function<void()> done) {
+    enqueue(context, std::move(task), std::move(done), false);
+}
+
+void CheckpointQueue::keep(Task task, QObject* context, std::function<void()> done) {
+    enqueue(context, std::move(task), std::move(done), true);
+}
+
+void CheckpointQueue::enqueue(QObject* context, Task task, std::function<void()> done, bool always) {
     if (!hasProject()) {
+        return;
+    }
+    if (always && !done) {
+        start(std::move(task), true);
         return;
     }
     auto* watcher = new QFutureWatcher<void>(this);
@@ -610,13 +660,7 @@ void CheckpointQueue::run(QObject* context, Task task, std::function<void()> don
             done();
         }
     });
-    watcher->setFuture(start(std::move(task), false));
-}
-
-void CheckpointQueue::keep(Task task) {
-    if (hasProject()) {
-        start(std::move(task), true);
-    }
+    watcher->setFuture(start(std::move(task), always));
 }
 
 QFuture<void> CheckpointQueue::start(Task task, bool always) {
@@ -642,7 +686,18 @@ void CheckpointQueue::take(Checkpoint::Kind kind, const QString& label, QObject*
     run(context, [result, kind, label](const CheckpointStore& store, const QString& error) {
         result->error = error;
         if (store.isValid()) {
-            result->point = recordCheckpoint(store, snapshotTree(store, &result->error), kind, label);
+            bool incomplete = false;
+            const bool handoff = kind == Checkpoint::Kind::Handoff;
+            const QString tree = snapshotTree(store, &result->error, handoff ? &incomplete : nullptr);
+            if (incomplete && result->error.isEmpty()) {
+                result->error = tr("Some new files were skipped. The handoff checkpoint was not saved.");
+            }
+            if (result->error.isEmpty()) {
+                result->point = recordCheckpoint(store, tree, kind, label);
+                if (handoff && !result->point) {
+                    result->error = tr("The handoff checkpoint could not be saved.");
+                }
+            }
         }
     }, [this, result, done = std::move(done)] {
         if (result->point) {
@@ -652,6 +707,10 @@ void CheckpointQueue::take(Checkpoint::Kind kind, const QString& label, QObject*
             done(result->point, result->error);
         }
     });
+}
+
+void CheckpointQueue::takeHandoff(QObject* context, std::function<void(std::optional<Checkpoint>, const QString&)> done) {
+    take(Checkpoint::Kind::Handoff, {}, context, std::move(done));
 }
 
 }  // namespace je

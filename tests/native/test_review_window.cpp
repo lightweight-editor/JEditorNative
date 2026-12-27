@@ -2,11 +2,13 @@
 // Review hints in the main window, with a real language server and real coverage.py: once a file changes, old line numbers are not used.
 #include "core/LanguageServers.h"
 #include "core/Settings.h"
+#include "ui/AgentMonitor.h"
 #include "ui/CoveragePanel.h"
 #include "ui/MainWindow.h"
 #include "ui/ReviewPanel.h"
 
 #include "GitFixture.h"
+#include "RestoreWorkingDirectory.h"
 
 #include <QAction>
 #include <QApplication>
@@ -16,6 +18,7 @@
 #include <QListWidget>
 #include <QSettings>
 #include <QStatusBar>
+#include <QTemporaryDir>
 #include <QTreeWidget>
 
 namespace {
@@ -60,6 +63,23 @@ private slots:
         je::openSettings()->setValue(je::settings_keys::kInterpreter, python);
     }
 
+    void projectReviewDoesNotAcknowledgeAgentTurns() {
+        QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
+        je::MainWindow window;
+        window.show();
+        window.startWith(dir.path());
+        auto* agents = window.findChild<je::AgentMonitor*>();
+        const auto now = QDateTime::currentDateTimeUtc();
+        const QString terminal = je::agentTerminalName(770);
+        QVERIFY(je::saveTerminalAgent(agents->folder(), {{}, "Agent", dir.path(), terminal, je::AgentSession::Phase::Done, {}, now}));
+        QTRY_COMPARE_WITH_TIMEOUT(agents->agents().size(), 1, kAnswerTimeoutMs);
+        const auto turn = agents->agents().first();
+        window.showReview();
+        QVERIFY(!agents->isSeen(turn));
+        je::forgetTerminalAgents(agents->folder(), terminal);
+    }
+
     void hintsComeFromTheServerAndTheCoverage_data() {
         QTest::addColumn<QString>("command");
         QTest::newRow("ty") << (qEnvironmentVariableIsSet("JEDITOR_TEST_TY") ? u'"' + qEnvironmentVariable("JEDITOR_TEST_TY") + "\" server" : QString());
@@ -79,6 +99,7 @@ private slots:
         repo.git({"add", "app.py"});
         repo.git({"commit", "-m", "app"});
         repo.write("app.py", kAfter);
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.show();
         window.startWith(QDir::cleanPath(repo.dir.path()));
@@ -128,6 +149,7 @@ private slots:
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write("x = 1\n");
         file.close();
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.setAttribute(Qt::WA_DeleteOnClose, false);
         window.show();

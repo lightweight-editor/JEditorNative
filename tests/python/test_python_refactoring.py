@@ -212,6 +212,13 @@ def test_parameter_migration_updates_direct_annotated_arguments_and_result(tmp_p
     assert edits["client.py"] == caller.replace("str", "bytes", 2)
 
 
+def test_migration_distinguishes_positional_only_argument_from_extra_keyword(tmp_path):
+    source = "def process(item: str, /, **options): pass\nactual: str = 'a'\nextra: str = 'b'\nprocess(actual, item=extra)\n"
+    (tmp_path / "app.py").write_text(source)
+    plan = invoke(tmp_path, "migrate_type", start=source.index("item"), name="bytes", extra={"related": True})
+    assert changes(tmp_path, plan)["app.py"] == source.replace("str", "bytes", 2)
+
+
 def test_local_variable_migration_preserves_shadowed_annotations_and_comments(tmp_path):
     source = "def run():\n    boxes: list[int] = []  # old\n    more: list[int] = boxes\n    return boxes\nboxes: list[int] = []\n"
     (tmp_path / "app.py").write_text(source)

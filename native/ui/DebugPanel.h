@@ -52,6 +52,8 @@ public:
     bool showValuesInline() const;
     /// 設定對話框改過之後重新讀取 / Read the setting again after the Settings dialog changed it.
     void reloadSettings();
+    /// 只讀畫面已有的值，不展開、不求值 / Read displayed values without expanding or evaluating anything.
+    QList<DebugVariable> loadedLocals(bool includeExpanded = false) const;
 
 signals:
     void locationActivated(const QString& path, int line, int column);

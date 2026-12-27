@@ -1,11 +1,31 @@
 #pragma once
 
 #include <QByteArray>
+#include <QDateTime>
 #include <QList>
 #include <QString>
 #include <QStringList>
 
 namespace je {
+
+/// 保留啟動路徑和目標檔資訊。同一個 Python 可以屬於兩個不同的虛擬環境。
+/// Keep the launch path as well as the target metadata. Two virtual environments can link to the same Python.
+struct PackageEnvironment {
+    struct File {
+        QString target;
+        qint64 size = -1;
+        QDateTime created;
+        QDateTime modified;
+        friend bool operator==(const File&, const File&) = default;
+    };
+    QString python;
+    File executable;
+    File configuration;
+    bool isValid() const { return !python.isEmpty() && executable.size >= 0; }
+    friend bool operator==(const PackageEnvironment&, const PackageEnvironment&) = default;
+};
+
+PackageEnvironment packageEnvironment(const QString& python);
 
 struct PackageInfo {
     QString name;
@@ -14,7 +34,7 @@ struct PackageInfo {
 };
 
 /// 解析 `pip list --format=json`（uv 的輸出格式相同）/ Parse `pip list --format=json` (uv prints the same).
-QList<PackageInfo> parsePackageList(const QByteArray& json);
+QList<PackageInfo> parsePackageList(const QByteArray& json, bool* ok = nullptr);
 
 /// 直譯器的環境裡是否有 pip（看 site-packages，不必啟動 Python）。
 /// Whether the interpreter's environment has pip, judged from site-packages without starting Python.

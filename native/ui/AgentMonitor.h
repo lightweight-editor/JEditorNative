@@ -9,6 +9,9 @@
 #include <QPointer>
 #include <QString>
 
+#include <functional>
+#include <optional>
+
 class QFileSystemWatcher;
 
 namespace je {
@@ -46,6 +49,11 @@ public:
     QString folder() const { return folder_; }
     /// 編輯器的終端機裡需要你的，所有視窗與行程的都算 / Those that need you in the editor's terminals, of every window and process.
     QList<AgentSession> needYou() const;
+    /// 讀取請求之後的新狀態，再於介面執行緒執行 / Run on the UI thread after a read started after this request.
+    void refreshThen(std::function<void()> action);
+    std::optional<AgentSession> projectTurn(const QString& terminal, const QString& turn) const;
+    /// 仍是這個專案同一個終端機的同一回合，且沒有在等回答 / Still the same turn and terminal in this project, with no answer pending.
+    bool canReceive(const AgentSession& expected) const;
     /// 做完之後看過了 / It was looked at after it was done.
     bool isSeen(const AgentSession& agent) const;
     /// 只記做完的；還在等你的，看過了也還是在等 / Only those that are done count, as one that waits still does after a look.
@@ -85,7 +93,8 @@ private:
     int patienceMs_ = kPatienceMs;
     int shortTurnMs_ = kShortTurnMs;
     bool reading_ = false;
-    bool again_ = false;
+    bool refreshPending_ = false;
+    QList<std::function<void()>> afterRead_;
     /// 剛開專案時已經在的狀態不通知 / What was there already when the project opened is not announced.
     bool settled_ = false;
 };

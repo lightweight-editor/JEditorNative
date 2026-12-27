@@ -1,7 +1,9 @@
 #include "core/BreakpointStore.h"
 #include "ui/DebugPanel.h"
+#include "ui/SharedDebug.h"
 
 #include <QAction>
+#include <QFutureWatcher>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QPlainTextEdit>
@@ -15,6 +17,61 @@ class TestDebugPanel : public QObject {
     Q_OBJECT
 
 private slots:
+    void orderedDebugNeedsALocalMatchingPytestLaunch() {
+        je::BreakpointStore breakpoints;
+        je::DebugSession session(&breakpoints);
+        QSignalSpy ended(&session, &je::DebugSession::finished);
+        je::DebugLaunch launch;
+        launch.module = "pytest";
+        launch.orderedCases = {"a.py::test_one", "a.py::test_two"};
+        launch.arguments = {"a.py::test_two", "a.py::test_one"};
+        QVERIFY(session.start(launch));
+        QCOMPARE(ended.count(), 1);
+        QVERIFY(ended.last().first().toBool());
+        QVERIFY(!session.isActive());
+        launch.arguments = launch.orderedCases;
+        launch.attachPort = 5678;
+        QVERIFY(session.start(launch));
+        QCOMPARE(ended.count(), 2);
+        QVERIFY(ended.last().first().toBool());
+        QVERIFY(!session.isActive());
+        launch.attachPort = 0;
+        launch.targetCase = 2;
+        QVERIFY(session.start(launch));
+        QCOMPARE(ended.count(), 3);
+        QVERIFY(ended.last().first().toBool());
+        QVERIFY(!session.isActive());
+    }
+
+    void cancellingSequencePreparationCannotStartALateSession() {
+        je::BreakpointStore breakpoints;
+        je::DebugSession session(&breakpoints);
+        QSignalSpy ended(&session, &je::DebugSession::finished);
+        je::DebugLaunch launch;
+        launch.module = "pytest";
+        launch.orderedCases = {"a.py::test_one"};
+        launch.arguments = launch.orderedCases;
+        QVERIFY(session.start(launch));
+        QCOMPARE(session.state(), je::DebugSession::State::Starting);
+        session.stop();
+        QCOMPARE(ended.count(), 1);
+        QVERIFY(!ended.first().first().toBool());
+        QVERIFY(!session.isDebuggingSequence());
+        QTRY_VERIFY(session.findChildren<QFutureWatcherBase*>().isEmpty());
+        QCOMPARE(ended.count(), 1);
+        QVERIFY(!session.isActive());
+    }
+
+    void expectationsCompareOnlyLoadedValues() {
+        je::DebugExpectation expected{"value", "int", "42", "=="};
+        QCOMPARE(expected.comparison({}), je::SharedDebug::tr("Not loaded"));
+        QCOMPARE(expected.comparison({"value", "42", "str"}), je::SharedDebug::tr("Different type"));
+        QCOMPARE(expected.comparison({"value", "42...", "int"}), je::SharedDebug::tr("Truncated"));
+        QCOMPARE(expected.comparison({"value", "43", "int"}), je::SharedDebug::tr("Different value"));
+        expected.operation = "!=";
+        QCOMPARE(expected.comparison({"value", "43", "int"}), je::SharedDebug::tr("Matches"));
+    }
+
     void variableKeysLeaveGlobalShortcutsAloneOutsideTheTree() {
         je::BreakpointStore breakpoints;
         je::DebugSession session(&breakpoints);

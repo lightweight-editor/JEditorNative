@@ -12,10 +12,12 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QFutureWatcher>
 #include <QLabel>
 #include <QListView>
 #include <QListWidget>
 #include <QPlainTextEdit>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QTextBlock>
 #include <QTimer>
@@ -74,9 +76,16 @@ struct PanelFixture {
     /// 背景的 git 還在專案資料夾裡時刪不掉它 / The project folder cannot be removed while a background git is in it.
     ~PanelFixture() {
         panel.hide();
-        bool idle = false;
-        queue.run(nullptr, [](const je::CheckpointStore&, const QString&) {}, [&idle] { idle = true; });
-        (void)QTest::qWaitFor([&idle] { return idle; }, 5000);
+        queue.run(nullptr, [](const je::CheckpointStore&, const QString&) {});
+        if (!QTest::qWaitFor([this] { return !queue.findChild<QFutureWatcherBase*>(); }, 20000)) {
+            QTest::qFail("Review jobs did not finish before teardown", __FILE__, __LINE__);
+        }
+    }
+
+    void openProject(const TestRepo& repo) {
+        queue.setProject(repo.dir.path());
+        comments.reset();
+        panel.reset();
     }
 
     /// 送給有焦點的元件，和使用者按鍵一樣 / Sent to the focused widget, as a real key press is.
@@ -95,7 +104,95 @@ class TestReview : public QObject {
 
     je::CheckpointStore open(const TestRepo& repo) { return je::openCheckpointStore(repo.context(), store_.path(), nullptr); }
 
+    void checkSavedReview(const QString& action, const je::CheckpointStore& store, const QString& tree) {
+        const auto points = je::checkpoints(store);
+        if (action == "mark") {
+            QCOMPARE(je::readReview(store, {}).seen.size(), 1);
+        } else if (action == "finish") {
+            QCOMPARE(points.size(), 1);
+            QCOMPARE(points.first().tree, tree);
+            QCOMPARE(points.first().kind, je::Checkpoint::Kind::Reviewed);
+        } else {
+            const auto saved = je::readReviewComments(read(store.folder + "/comments.json"));
+            QCOMPARE(saved.size(), 1);
+            QCOMPARE(saved.first().text, QString("Please check the total"));
+            QCOMPARE(saved.first().note, QString("Checked twice"));
+            QVERIFY(saved.first().handled);
+            QCOMPARE(points.size(), 1);
+            QCOMPARE(points.first().tree, tree);
+        }
+    }
+
 private slots:
+    void handoffClassifiesFilesAndChecksBothRenamePaths() {
+        TestRepo repo;
+        repo.init();
+        const auto store = open(repo);
+        const auto point = je::recordCheckpoint(store, je::snapshotTree(store, nullptr), je::Checkpoint::Kind::Handoff);
+        QVERIFY(point);
+        repo.write("added.txt", "new\n");
+        repo.write("other.txt", "first\n");
+        const QString confirmed = je::snapshotTree(store, nullptr);
+        QVERIFY(QFile::remove(repo.dir.filePath("added.txt")));
+        repo.write("other.txt", "again\n");
+        QVERIFY(QFile::rename(repo.dir.filePath("example.txt"), repo.dir.filePath("moved.txt")));
+        je::ReviewRequest request{je::ReviewBase::Point, point->tree, point->time};
+        request.scope = {"example.txt", "other.txt"};
+        request.confirmedTree = confirmed;
+        const auto review = je::readReview(store, request);
+        QVERIFY2(review.error.isEmpty(), qPrintable(review.error));
+        QCOMPARE(review.from, confirmed);
+        QCOMPARE(review.outside, 1);
+        QCOMPARE(review.files.size(), 3);
+        for (const auto& file : review.files) {
+            QCOMPARE(file.progress, file.change.path == "moved.txt" ? je::ReviewProgress::New :
+                                    file.change.path == "other.txt" ? je::ReviewProgress::Again : je::ReviewProgress::Restored);
+        }
+        request.confirmedTree = QString(40, u'a');
+        QVERIFY(!je::readReview(store, request).error.isEmpty());
+        request.confirmedTree.clear();
+        request.scope = {"moved.txt", "!example.txt", "other.txt"};
+        const auto full = je::readReview(store, request);
+        QCOMPARE(full.outside, 1);
+        QCOMPARE(full.files.first().scope, -1);
+        QCOMPARE(je::scopeMatch({"src/", "!src/a"}, "src/a"), -1);
+        QCOMPARE(je::scopeMatch({"src/"}, "src2/a"), 0);
+        QCOMPARE(je::scopeMatch({"!src/"}, "other"), 1);
+        QCOMPARE(je::scopeMatch({}, "other"), 1);
+    }
+
+    void handoffDoesNotMoveTheLastReview() {
+        TestRepo repo;
+        repo.init();
+        const auto store = open(repo);
+        const auto reviewed = je::finishReview(store, je::headTree(store));
+        QVERIFY(reviewed);
+        repo.write("notes.txt", "in progress\n");
+        const auto before = je::recordCheckpoint(store, je::snapshotTree(store, nullptr), je::Checkpoint::Kind::Handoff);
+        QVERIFY(before);
+        const je::ReviewRequest request{je::ReviewBase::Point, before->tree, before->time};
+        repo.write("example.txt", "fixed\n");
+        repo.git({"commit", "-am", "fix"});
+        repo.write("added.txt", "new\n");
+        const auto after = je::readReview(store, request);
+        QVERIFY2(after.error.isEmpty(), qPrintable(after.error));
+        QCOMPARE(after.files.size(), 2);
+        QVERIFY(fileOf(after, "example.txt") != nullptr);
+        QVERIFY(fileOf(after, "added.txt") != nullptr);
+        const auto full = je::readReview(store, {});
+        QCOMPARE(full.from, reviewed->tree);
+        QVERIFY(fileOf(full, "notes.txt") != nullptr);
+
+        const auto later = je::recordCheckpoint(store, before->tree, je::Checkpoint::Kind::Handoff, {}, before->time.addDays(6));
+        QVERIFY(later);
+        je::pruneCheckpoints(store, 5, je::CheckpointQueue::kDefaultMaxBytes, later->time);
+        const auto expired = je::readReview(store, request);
+        QVERIFY(!expired.error.isEmpty());
+        QVERIFY(expired.from.isEmpty());
+        QCOMPARE(je::readReview(store, {je::ReviewBase::Point, later->tree, later->time}).from, before->tree);
+        QCOMPARE(je::readReview(store, {}).from, reviewed->tree);
+    }
+
     void changesAreIdentifiedByContent() {
         const auto before = je::reviewHunks("a.py", "a\nb\nc\nd\n", "a\nB\nc\nd\n");
         QCOMPARE(before.size(), 1);
@@ -109,6 +206,9 @@ private slots:
         const auto twice = je::reviewHunks("a.py", "x\nk\nx\n", "y\nk\ny\n");
         QCOMPARE(twice.size(), 2);
         QVERIFY(twice[0].id != twice[1].id);
+        const QByteArray remaining = "x\nk\ny\n";
+        QVERIFY(!je::withoutHunk(remaining, "a.py", "x\nk\nx\n", twice[0].id));
+        QCOMPARE(je::withoutHunk(remaining, "a.py", "x\nk\nx\n", twice[1].id).value_or(""), QByteArray("x\nk\nx\n"));
     }
 
     void oneChangeIsTakenOutAndNothingElse_data() {
@@ -202,6 +302,39 @@ private slots:
         QCOMPARE(read(repo.dir.filePath("added.txt")), QByteArray("added, then changed\n"));
     }
 
+    void revertingAnEditedRenameChecksBothNamesAndCanBeUndone() {
+        TestRepo repo;
+        repo.init();
+        const auto before = numbered(30);
+        const auto after = before + "extra\n";
+        repo.write("old.txt", before);
+        repo.git({"add", "-A"});
+        repo.git({"commit", "-m", "before rename"});
+        const QString oldPath = repo.dir.filePath("old.txt");
+        const QString newPath = repo.dir.filePath("new.txt");
+        QVERIFY(QFile::rename(oldPath, newPath));
+        repo.write("new.txt", after);
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        QTRY_VERIFY(!shown.isEmpty());
+        QCOMPARE(fixture.panel.review().files.size(), 1);
+        QCOMPARE(fixture.panel.review().files.first().change.kind, je::TreeChange::Kind::Renamed);
+        fixture.unsaved.insert("old.txt");
+        fixture.press(Qt::Key_R);
+        QVERIFY(!fixture.messages.isEmpty());
+        QVERIFY(fixture.messages.last().contains("old.txt"));
+        QVERIFY(!QFileInfo::exists(oldPath));
+        QCOMPARE(read(newPath), after);
+        fixture.unsaved.clear();
+        fixture.press(Qt::Key_R);
+        QTRY_VERIFY(fixture.panel.review().files.isEmpty());
+        QCOMPARE(read(oldPath), before);
+        QVERIFY(!QFileInfo::exists(newPath));
+        fixture.press(Qt::Key_U);
+        QTRY_COMPARE(read(newPath), after);
+        QVERIFY(!QFileInfo::exists(oldPath));
+    }
+
     void filesOutsideTheProjectAreNeverWritten() {
         TestRepo repo;
         repo.init();
@@ -224,6 +357,49 @@ private slots:
         QVERIFY(!je::revertReviewed(store, *fileOf(review, "inner/a.txt"), {}).error.isEmpty());
         QVERIFY(QDir(outside.path()).isEmpty());
         QDir().rmdir(repo.dir.filePath("inner"));
+    }
+
+    void previewsLeaveLargeFilesForOnDemandReading() {
+        TestRepo repo;
+        repo.init();
+        constexpr int kChunkBytes = 320 * 1024;
+        const QByteArray chunk = QByteArray(kChunkBytes, 'x') + '\n';
+        repo.write("large-a.txt", chunk);
+        repo.write("large-b.txt", chunk);
+        repo.write("large-c.txt", chunk + chunk);
+        const auto store = open(repo);
+        const auto review = je::readReview(store, {});
+        QVERIFY2(review.error.isEmpty(), qPrintable(review.error));
+        QVERIFY(review.previews.contains("example.txt"));
+        QVERIFY(review.previews.contains("large-a.txt"));
+        QVERIFY(!review.previews.contains("large-b.txt"));
+        QVERIFY(!review.previews.contains("large-c.txt"));
+        // 放不下的檔案不能擋住後面的小檔案 / A skipped file leaves room for smaller ones later in the list.
+        QCOMPARE(review.previews.value("other.txt").after, QString("changed\n"));
+        const auto* file = fileOf(review, "large-b.txt");
+        QVERIFY(file && !file->whole);
+        const auto texts = je::readReviewTexts(store, file->change);
+        QVERIFY(texts.valid);
+        QCOMPARE(texts.after, QString::fromUtf8(chunk));
+    }
+
+    void nextFileDoesNotWaitForBusyGit() {
+        TestRepo repo;
+        repo.init();
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        auto gate = std::make_shared<QSemaphore>();
+        fixture.queue.run(nullptr, [gate](const je::CheckpointStore&, const QString&) { (void)gate->tryAcquire(1, 20000); });
+        fixture.press(Qt::Key_J);
+        const bool ready = QTest::qWaitFor([&shown] { return !shown.isEmpty(); }, 3000);
+        gate->release();
+        QVERIFY2(ready, "The next file waited for a second Git read");
+        QCOMPARE(fixture.panel.currentFile(), 1);
+        const auto views = fixture.panel.findChildren<QWidget*>("reviewDiff");
+        QVERIFY(std::any_of(views.cbegin(), views.cend(), [](QWidget* view) {
+            return view->isVisible() && static_cast<je::DiffView*>(view)->rightEditor()->toPlainText().contains("changed");
+        }));
     }
 
     void twoHundredFilesWithTheKeyboardAlone() {
@@ -323,6 +499,7 @@ private slots:
                 }
             }
             QCOMPARE(fixture.panel.unseenCount(), 0);
+            QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.review().files.isEmpty() && !fixture.panel.isLoading(), kManyChangesMs);
         }
     }
 
@@ -422,6 +599,161 @@ private slots:
         QCOMPARE(je::readReviewComments(je::serializeReviewComments({comment})), QList{comment});
         QVERIFY(je::reviewCommentsText({comment}).contains("#4 a.py:2\n- x = 1\nwhy\nthis\n"));
         QVERIFY(je::readReviewComments("[{\"id\":0}, 5]").isEmpty());
+    }
+
+    void finishingKeepsRepliesThatArriveDuringTheWrite() {
+        TestRepo repo;
+        repo.init();
+        const auto store = open(repo);
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        for (int line = 1; line <= 4; ++line) {
+            fixture.comments.add({.path = "example.txt", .line = line, .text = QString::number(line)});
+        }
+        QTRY_COMPARE(fixture.comments.comments().size(), 4);
+        fixture.comments.setHandled(1, true, "Already reviewed");
+        fixture.comments.setHandled(3, true, "Original reply");
+        fixture.comments.setHandled(4, true, "Reopen this");
+        auto gate = std::make_shared<QSemaphore>();
+        fixture.queue.run(nullptr, [gate](const je::CheckpointStore&, const QString&) { (void)gate->tryAcquire(1, 20000); });
+        fixture.panel.finish();
+        fixture.comments.setHandled(2, true, "Arrived later");
+        fixture.comments.setHandled(3, true, "Corrected reply");
+        fixture.comments.setHandled(4, false);
+        gate->release();
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.messages.isEmpty() && !fixture.panel.isLoading(), 20000);
+        const auto saved = je::readReviewComments(read(store.folder + "/comments.json"));
+        QCOMPARE(saved, fixture.comments.comments());
+        QCOMPARE(saved.size(), 3);
+        QCOMPARE(saved[0].id, 2);
+        QCOMPARE(saved[0].note, QString("Arrived later"));
+        QCOMPARE(saved[1].id, 3);
+        QCOMPARE(saved[1].note, QString("Corrected reply"));
+        QCOMPARE(saved[2].id, 4);
+        QVERIFY(!saved[2].handled);
+    }
+
+    void repeatedFinishQueuesOneCompletedReview() {
+        TestRepo repo;
+        repo.init();
+        const auto store = open(repo);
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        auto gate = std::make_shared<QSemaphore>();
+        fixture.queue.run(nullptr, [gate](const je::CheckpointStore&, const QString&) { (void)gate->tryAcquire(1, 20000); });
+        fixture.panel.finish();
+        fixture.press(Qt::Key_M);
+        fixture.panel.finish();
+        auto refresh = std::make_shared<QSemaphore>();
+        fixture.queue.run(nullptr, [refresh](const je::CheckpointStore&, const QString&) { (void)refresh->tryAcquire(1, 20000); });
+        gate->release();
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.messages.isEmpty(), 20000);
+        // 寫完但畫面還沒有換掉 / The write has finished but the old comparison is still on screen.
+        fixture.panel.finish();
+        fixture.press(Qt::Key_M);
+        refresh->release();
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.review().files.isEmpty() && !fixture.panel.isLoading(), 20000);
+        QCOMPARE(je::checkpoints(store).size(), 1);
+        QCOMPARE(fixture.messages.size(), 1);
+        QVERIFY(je::readReview(store, {}).seen.isEmpty());
+    }
+
+    void unfinishedCommentsStayWithTheirProject() {
+        TestRepo a;
+        TestRepo b;
+        a.init();
+        b.init();
+        PanelFixture fixture(store_.path(), a.dir.path());
+        auto* edit = fixture.panel.findChild<QPlainTextEdit*>("reviewCommentEdit");
+        QVERIFY(edit);
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        fixture.press(Qt::Key_C);
+        QVERIFY(edit->isVisible());
+        const QString firstTree = fixture.panel.review().to;
+        edit->setPlainText("Review in project A\n核對金額");
+        auto cursor = edit->textCursor();
+        cursor.setPosition(3);
+        cursor.setPosition(7, QTextCursor::KeepAnchor);
+        edit->setTextCursor(cursor);
+
+        fixture.openProject(b);
+        QVERIFY(!edit->isVisible());
+        QVERIFY(edit->toPlainText().isEmpty());
+        QVERIFY(!edit->document()->isUndoAvailable());
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.panel.isLoading() && fixture.panel.currentFile() >= 0, 20000);
+        fixture.press(Qt::Key_C);
+        QVERIFY(edit->isVisible() && edit->toPlainText().isEmpty());
+        edit->setPlainText("Different comment B");
+        a.write("example.txt", "Later version in project A\n");
+        fixture.openProject(a);
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.panel.isLoading() && fixture.panel.currentFile() >= 0, 20000);
+        QVERIFY(fixture.panel.review().to != firstTree);
+        QVERIFY(edit->isVisible());
+        QCOMPARE(edit->toPlainText(), QString("Review in project A\n核對金額"));
+        QCOMPARE(edit->textCursor().anchor(), 3);
+        QCOMPARE(edit->textCursor().position(), 7);
+        QTest::keyClick(edit, Qt::Key_Return, Qt::ControlModifier);
+        QTRY_COMPARE(fixture.comments.openCount(), 1);
+        QCOMPARE(fixture.comments.comments().first().tree, firstTree);
+        fixture.openProject(b);
+        QCOMPARE(edit->toPlainText(), QString("Different comment B"));
+        QTest::keyClick(edit, Qt::Key_Escape);
+        fixture.openProject(a);
+        QVERIFY(!edit->isVisible() && edit->toPlainText().isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.comments.openCount(), 1, 20000);
+        QCOMPARE(fixture.comments.comments().first().tree, firstTree);
+        fixture.openProject(b);
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.panel.isLoading(), 20000);
+        QVERIFY(!edit->isVisible() && edit->toPlainText().isEmpty());
+        QVERIFY(fixture.comments.comments().isEmpty());
+    }
+
+    void pendingReviewSurvivesProjectSwitch_data() {
+        QTest::addColumn<QString>("action");
+        for (const char* action : {"mark", "finish", "comment"}) {
+            QTest::newRow(action) << QString::fromLatin1(action);
+        }
+    }
+
+    void pendingReviewSurvivesProjectSwitch() {
+        QFETCH(QString, action);
+        TestRepo repo;
+        repo.init();
+        const auto store = open(repo);
+        QTemporaryDir next;
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        bool loaded = false;
+        fixture.comments.whenLoaded(this, [&loaded] { loaded = true; });
+        QTRY_VERIFY(loaded);
+        const QString tree = fixture.panel.review().to;
+
+        // 暫停工作執行緒，保證使用者換了專案才輪到寫入 / Hold writes behind the switch without relying on Git timing.
+        auto gate = std::make_shared<QSemaphore>();
+        fixture.queue.run(nullptr, [gate](const je::CheckpointStore&, const QString&) { (void)gate->tryAcquire(1, 20000); });
+        if (action == "mark") {
+            fixture.press(Qt::Key_M);
+        } else if (action == "finish") {
+            fixture.panel.finish();
+        } else {
+            je::ReviewComment comment;
+            comment.path = "example.txt";
+            comment.tree = tree;
+            comment.text = "Please check the total";
+            fixture.comments.add(comment);
+            fixture.comments.setHandled(1, true, "Checked twice");
+        }
+        fixture.panel.hide();
+        fixture.queue.setProject(next.path());
+        fixture.comments.reset();
+        fixture.panel.reset();
+        gate->release();
+        bool drained = false;
+        fixture.queue.run(this, [](const je::CheckpointStore&, const QString&) {}, [&drained] { drained = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(drained, 20000);
+        QVERIFY(fixture.messages.isEmpty());
+        QVERIFY(fixture.comments.comments().isEmpty());
+        checkSavedReview(action, store, tree);
     }
 
     void commentsAreWrittenSentAndFollowed() {

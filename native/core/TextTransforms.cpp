@@ -9,6 +9,7 @@
 #include <QUrl>
 
 #include <functional>
+#include <limits>
 
 #include <algorithm>
 
@@ -344,7 +345,8 @@ std::optional<QString> jsonUnescape(const QString& text) {
 std::optional<QString> convertNumberBase(const QString& literal, int base) {
     QString digits = literal.trimmed().remove(u'_');
     int from = kDecimalBase;
-    const QString lower = digits.toLower();
+    const qsizetype prefixStart = digits.startsWith(u'-') || digits.startsWith(u'+') ? 1 : 0;
+    const QString lower = digits.mid(prefixStart, 2).toLower();
     if (lower.startsWith(QStringLiteral("0x"))) {
         from = kHexBase;
     } else if (lower.startsWith(QStringLiteral("0b"))) {
@@ -353,7 +355,10 @@ std::optional<QString> convertNumberBase(const QString& literal, int base) {
         from = kOctalBase;
     }
     if (from != kDecimalBase) {
-        digits = digits.mid(2);
+        digits.remove(prefixStart, 2);
+        if (digits.size() == prefixStart || !digits.at(prefixStart).isLetterOrNumber()) {
+            return std::nullopt;
+        }
     }
     bool ok = false;
     const qlonglong value = digits.toLongLong(&ok, from);
@@ -378,7 +383,8 @@ std::optional<NumberEdit> incrementNumberAt(const QString& line, int column, qin
         }
         bool ok = false;
         const qlonglong value = match.captured().toLongLong(&ok);
-        if (!ok) {
+        if (!ok || (delta > 0 && value > std::numeric_limits<qint64>::max() - delta)
+            || (delta < 0 && value < std::numeric_limits<qint64>::min() - delta)) {
             return std::nullopt;
         }
         // 保留前導零的寬度（007 → 008）/ Keep the width of leading zeros (007 → 008).

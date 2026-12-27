@@ -147,8 +147,7 @@ bool TerminalWidget::offerText(const QString& text) {
         return false;
     }
     scrollToBottom();
-    sendInput(terminalPasteBytes(text, true));
-    return true;
+    return sendInput(terminalPasteBytes(text, true));
 }
 
 bool TerminalWidget::submitText(const QString& text) {
@@ -299,21 +298,22 @@ void TerminalWidget::showEvent(QShowEvent* event) {
     startPending();
 }
 
-void TerminalWidget::sendInput(const QByteArray& bytes) {
+bool TerminalWidget::sendInput(const QByteArray& bytes) {
     // Python Console 可能在第一次排版前就收到要執行的選取內容。
     // The Python console can receive a selection to execute before its first layout.
     if (bytes.isEmpty() || !isRunning()) {
-        return;
+        return false;
     }
     if (pending_) {
         if (bytes.size() <= PtyProcess::kInputLimit - pending_->input.size()) {
             pending_->input += bytes;
-            return;
+            return true;
         }
     } else if (pty_->write(bytes)) {
-        return;
+        return true;
     }
     warnAboutInput();
+    return false;
 }
 
 void TerminalWidget::warnAboutInput() {

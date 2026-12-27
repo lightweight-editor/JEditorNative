@@ -1,6 +1,11 @@
 #pragma once
 
+#include "core/CaseSequence.h"
+#include "core/TestConditions.h"
+
 #include <QByteArray>
+#include <QDateTime>
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -51,6 +56,8 @@ struct TestReport {
     QList<TestCaseResult> cases;
     TestRunSummary summary;
     QStringList failed;
+    QHash<QString, TestConditions> conditions;
+    CaseSequence sequence;
 };
 
 /// toLocal 把遠端執行的路徑換成本機的 / toLocal turns the paths of a remote run into local ones.
@@ -74,6 +81,66 @@ QStringList singleTestArguments(const QStringList& arguments, const QString& tar
 
 TestRunSummary summarize(const QList<TestCaseResult>& results);
 
+/// 逐一核對完整節點。重複的結果和意外多跑的案例都算多餘。
+/// Match full node IDs once. Duplicates and unexpected cases both count as extra.
+struct TestTargetMatch {
+    int passed = 0;
+    int failed = 0;
+    int skipped = 0;
+    int missing = 0;
+    int extra = 0;
+    int errors = 0;
+};
+
+TestTargetMatch matchTestTargets(const QStringList& targets, const QList<TestCaseResult>& results);
+
+struct TargetObservation {
+    enum class State { Pending, Passed, Failed, Error, Skipped, Missing, Incomplete, Cancelled, ProcessError, LaunchError };
+    State state = State::Pending;
+    int session = 0;
+    QDateTime began;
+    double seconds = 0;
+    QString node;
+    QString tree;
+    TestConditions conditions;
+    int definitionLine = -1;
+    QString failurePath;
+    int failureLine = -1;
+};
+
+struct TargetEvidence {
+    enum class Change { None, Fixed, StillFailed, Regressed, Recovered, Changed, Unknown, Skipped, Added, Removed };
+    TargetObservation current;
+    TargetObservation previous;
+    bool confirmed = false;
+    void record(TargetObservation observation, bool reliable);
+    void confirm() { confirmed = true; }
+    Change change() const;
+};
+
+struct TargetBatch {
+    QHash<QString, TargetObservation> targets;
+    QStringList unexpected;
+};
+
+enum class ReproductionStatus { Reproduced, NotReproduced, Changed, Unknown };
+ReproductionStatus compareRuns(const TargetObservation& old, const TargetObservation& candidate,
+                               const QString& expectedLocation, const QString& description);
+
+TargetBatch observeTargets(const QStringList& ids, const QList<TestCaseResult>& results, int session, const QDateTime& began);
+
+struct TestList {
+    QString source;
+    QString version;
+    QStringList ids;
+};
+
+QString encodeTestList(const TestList& list);
+std::optional<TestList> decodeTestList(const QString& data);
+QStringList resolveTestList(const TestList& list, const QList<TestCaseResult>& local);
+bool validTestNode(const QString& id);
+bool testFilesInside(const QString& project, const QString& directory, const QStringList& ids);
+
 /// 失敗訊息裡最後一個 "path:line:" 位置（行從 0 起算），用來跳到出錯的那一行。
 /// The last "path:line:" location in a failure's text (0-based line), used to jump to the failing line.
 std::optional<std::pair<QString, int>> failureLocation(const QString& details);
@@ -89,5 +156,6 @@ QStringList junitArguments(const QString& path);
 /// 在 pytest 指令裡找出 "pytest" 之前（含）的部分，用來換掉要跑的目標。
 /// The part of a pytest command up to and including "pytest", so the targets can be replaced.
 QStringList pytestPrefix(const QStringList& arguments);
+QStringList pytestSelectionOptions(const QStringList& arguments, qsizetype from);
 
 }  // namespace je

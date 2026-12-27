@@ -18,6 +18,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QPixmap>
 #include <QProcess>
 #include <QStackedWidget>
 #include <QStandardPaths>
@@ -75,8 +76,16 @@ class TestToolWindows : public QObject {
 
 private slots:
     void initTestCase() {
+        Q_INIT_RESOURCE(branding);
+        QVERIFY(!QPixmap(":/branding/feather.png").isNull());
         QVERIFY(config_.isValid());
         qputenv("JEDITOR_CONFIG_DIR", config_.path().toUtf8());
+    }
+
+    void cleanupTestCase() {
+        // 最後一個視窗剛關閉時，取消中的 Git 查詢會由應用程式收尾。
+        // After the last window closes, the application finishes reaping any cancelled Git queries.
+        QTRY_VERIFY(qApp->findChildren<QProcess*>(Qt::FindDirectChildrenOnly).isEmpty());
     }
 
     void init() { je::openSettings()->clear(); }

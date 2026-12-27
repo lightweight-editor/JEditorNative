@@ -15,12 +15,14 @@
 #include "ui/TestsPanel.h"
 
 #include "GitFixture.h"
+#include "RestoreWorkingDirectory.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QFileSystemWatcher>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListWidget>
@@ -49,6 +51,69 @@ bool announced(const QWidget& window, const QString& title) {
     return std::any_of(entries.cbegin(), entries.cend(), [&title](const je::NotificationEntry& entry) { return entry.title == title; });
 }
 
+QAction* target(QMenu* menu, const QString& terminal) {
+    for (QAction* action : menu->actions()) {
+        if (action->text().endsWith(terminal)) {
+            return action;
+        }
+    }
+    return nullptr;
+}
+
+void checkRefused(je::MainWindow& window, const QString& text) {
+    QTRY_VERIFY(window.findChild<QMenu*>("agentPasteFailed") != nullptr);
+    auto* failed = window.findChild<QMenu*>("agentPasteFailed");
+    QCOMPARE(QApplication::clipboard()->text(), QString("untouched"));
+    auto* copy = failed->findChild<QAction*>("copyForAgent");
+    QVERIFY(copy != nullptr);
+    copy->trigger();
+    QCOMPARE(QApplication::clipboard()->text(), text);
+    delete failed;
+    QApplication::clipboard()->setText("untouched");
+}
+
+auto openTestAgent(je::MainWindow& window, const TestRepo& repo) {
+    const QString root = QDir::cleanPath(QFileInfo(repo.dir.path()).canonicalFilePath());
+    window.setAttribute(Qt::WA_DeleteOnClose, false);
+    window.resize(1200, 800);
+    window.show();
+    window.startWith(root);
+    auto* panel = window.findChild<je::TerminalPanel*>();
+    for (QWidget* parent = panel; parent != nullptr; parent = parent->parentWidget()) {
+        parent->show();
+    }
+    return std::pair(panel->openCommand({QStringLiteral(JEDITOR_FAKE_AGENT)}, root, QProcessEnvironment::systemEnvironment(), "Agent"), root);
+}
+
+void visitNextAgent(const je::MainWindow& window) {
+    for (QAction* action : window.findChildren<QAction*>()) {
+        if (action->shortcut() == QKeySequence("Ctrl+Alt+Shift+A")) {
+            action->trigger();
+        }
+    }
+}
+
+bool isReviewing(const je::MainWindow& window) {
+    auto* review = window.findChild<je::ReviewPanel*>();
+    return review != nullptr && review->isVisible();
+}
+
+void prepareWorktreeScripts(TestRepo& repo) {
+    repo.init();
+    repo.write("setup.py", "open('ready.txt', 'w').write('yes')\n");
+    repo.write("agent.py", "import json, os, sys\n"
+                           "json.dump([sys.argv[1:], os.path.exists('ready.txt'), os.getcwd(), os.environ['JEDITOR_TERMINAL']], open('started.json', 'w'))\n"
+                           "input()\n");
+    repo.git({"add", "."});
+    repo.git({"commit", "-m", "scripts"});
+}
+
+QJsonArray startupReport(const QString& folder) {
+    QFile started(folder + "/started.json");
+    if (!started.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(started.readAll()).array();
+}
+
 }  // namespace
 
 class TestAgents : public QObject {
@@ -60,10 +125,69 @@ private slots:
         QDir(QDir(je::configDirectory()).filePath("agents")).removeRecursively();
     }
 
+    void pasteRequiresTheSameTurnAndProject() {
+        QTemporaryDir root;
+        QTemporaryDir other;
+        QFileSystemWatcher watcher;
+        je::AgentMonitor monitor(root.filePath("agents"), &watcher);
+        monitor.setProject(root.path());
+        const QString terminal = je::agentTerminalName(870);
+        je::AgentSession session{{}, "Codex", root.path(), terminal, Phase::Working, {}, QDateTime::currentDateTimeUtc()};
+        monitor.report(session);
+        monitor.refreshThen([] {});
+        QTRY_COMPARE(monitor.agents().size(), 1);
+        const je::AgentSession expected = monitor.agents().first();
+        QVERIFY(monitor.canReceive(expected));
+
+        monitor.refreshThen([] {});
+        session.since = session.since.addSecs(1);
+        monitor.report(session);
+        bool checked = false;
+        bool allowed = true;
+        monitor.refreshThen([&] {
+            allowed = monitor.canReceive(expected);
+            checked = true;
+        });
+        QTRY_VERIFY(checked);
+        QVERIFY(!allowed);
+        const je::AgentSession next = monitor.agents().first();
+        QVERIFY(monitor.canReceive(next));
+        monitor.setProject(other.path());
+        QVERIFY(!monitor.canReceive(next));
+        QTRY_VERIFY(monitor.agents().isEmpty());
+        QVERIFY(!monitor.canReceive(next));
+    }
+
+    void anExpiredCompletionCannotOpenReview() {
+        QTemporaryDir dir;
+        const QString root = QFileInfo(dir.path()).canonicalFilePath();
+        const RestoreWorkingDirectory restore;
+        je::MainWindow window;
+        window.show();
+        window.startWith(root);
+        auto* agents = window.findChild<je::AgentMonitor*>();
+        auto* status = window.findChild<QToolButton*>("AgentStatus");
+        QVERIFY(je::recordAgentEvent(agents->folder(), hookEvent("Stop", root), "Agent", {}));
+        QTRY_VERIFY_WITH_TIMEOUT(status->isVisible(), kTimeoutMs);
+        const auto old = agents->agents().first();
+        QCOMPARE(old.phase, Phase::Done);
+        QVERIFY(je::recordAgentEvent(agents->folder(), hookEvent("PermissionRequest", root), "Agent", {}));
+        status->click();
+        bool checked = false;
+        agents->refreshThen([&checked] { checked = true; });
+        QTRY_VERIFY(checked);
+        QVERIFY(!agents->isSeen(old));
+        QCOMPARE(agents->agents().first().phase, Phase::Waiting);
+        auto* review = window.findChild<je::ReviewPanel*>();
+        QVERIFY(!review || !review->isVisible());
+        QVERIFY(je::recordAgentEvent(agents->folder(), hookEvent("SessionEnd", root), "Agent", {}));
+    }
+
     void theStatusBarFollowsAnAgentOutsideTheEditor() {
         TestRepo repo;
         repo.init();
         const QString root = QDir::cleanPath(repo.dir.path());
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.setAttribute(Qt::WA_DeleteOnClose, false);
         window.show();
@@ -111,6 +235,7 @@ private slots:
         TestRepo repo;
         repo.init();
         const QString root = QDir::cleanPath(repo.dir.path());
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.setAttribute(Qt::WA_DeleteOnClose, false);
         window.resize(1200, 800);
@@ -166,16 +291,8 @@ private slots:
         QVERIFY(tabs->tabIcon(0).isNull());
     }
 
-    /// 文字只放進選定代理的輸入欄；它在等核准時不貼，免得被當成回答
-    /// Text goes into the chosen agent's input only, and not while it waits for approval, where it could pass for the answer.
-    void textGoesToTheChosenAgent() {
-        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
-        if (!QFileInfo::exists(python)) {
-            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
-        }
-        QTemporaryDir dir;
-        const QString root = QDir::cleanPath(QFileInfo(dir.path()).canonicalFilePath());
-        QFile script(root + "/agent.py");
+private:
+    static void writePasteProbe(QFile& script) {
         QVERIFY(script.open(QIODevice::WriteOnly));
         script.write("import os, sys\n"
                      "sys.stdout.reconfigure(encoding='utf-8')\n"
@@ -191,21 +308,52 @@ private slots:
                      "data = b''\n"
                      "while b'\\x1b[201~' not in data:\n"
                      "    data += os.read(0, 4096)\n"
+                     "    open(sys.argv[1] + '.raw', 'wb').write(data)\n"
                      "open(sys.argv[1] + '.part', 'wb').write(data)\n"
                      "os.replace(sys.argv[1] + '.part', sys.argv[1] + '.txt')\n"
                      "os.read(0, 1)\n");
         script.close();
+    }
+
+    static void checkSameNames(je::MainWindow& window, const QString& root, const QStringList& names, const QString& text) {
+        auto* source = window.findChild<je::TestsPanel*>();
+        auto* agents = window.findChild<je::AgentMonitor*>();
+        const auto report = [&](const QString& name, const QString& event) {
+            const QString json = QStringLiteral(R"({"session_id":"%1","cwd":"%2","hook_event_name":"%3"})").arg(name, root, event);
+            return je::recordAgentEvent(agents->folder(), json.toUtf8(), "Codex", name);
+        };
+        for (const QString& name : std::as_const(names)) {
+            QVERIFY(report(name, "UserPromptSubmit"));
+        }
+        QTRY_VERIFY(agents->agents().size() == 2 && agents->agents().first().reportsItself() && agents->agents().last().reportsItself());
+        emit source->sendRequested(text);
+        QPointer<QMenu> menu = window.findChild<QMenu*>("agentTargets");
+        QVERIFY(menu != nullptr);
+        QAction* one = target(menu, names.first());
+        QAction* two = target(menu, names.last());
+        QVERIFY(one != nullptr);
+        QVERIFY(two != nullptr);
+        QVERIFY(one->text().startsWith("Codex"));
+        QVERIFY(two->text().startsWith("Codex"));
+        QVERIFY(one->text().contains(QDir::toNativeSeparators(root).replace(u'&', "&&")));
+        QApplication::clipboard()->setText("untouched");
+        QVERIFY(report(names.first(), "PermissionRequest"));
+        one->trigger();
+        delete menu;
+        checkRefused(window, text);
+        QVERIFY(!QFileInfo::exists(root + "/One.raw"));
+        QVERIFY(!QFileInfo::exists(root + "/Two.raw"));
+    }
+
+private slots:
+    void startOrCopyWithoutAnAgent() {
+        QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.setAttribute(Qt::WA_DeleteOnClose, false);
-        window.resize(1200, 800);
         window.show();
-        window.startWith(root);
-        auto* agents = window.findChild<je::AgentMonitor*>();
-        auto* panel = window.findChild<je::TerminalPanel*>();
+        window.startWith(dir.path());
         auto* source = window.findChild<je::TestsPanel*>();
-        for (QWidget* parent = panel; parent != nullptr; parent = parent->parentWidget()) {
-            parent->show();
-        }
         const QString text = "These tests fail:\n\nFAILED test_a.py::test_b\n";
         // 沒有代理時可以啟動一個，或只複製 / Without an agent one can be started, or the text just copied.
         QApplication::clipboard()->clear();
@@ -228,21 +376,46 @@ private slots:
         offers->findChild<QAction*>("copyForAgent")->trigger();
         QCOMPARE(QApplication::clipboard()->text(), text);
         delete offers;
+    }
+
+    /// 文字只放進選定代理的輸入欄；它在等核准時不貼，免得被當成回答
+    /// Text goes into the chosen agent's input only, and not while it waits for approval, where it could pass for the answer.
+    void textGoesToTheChosenAgent() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        QTemporaryDir dir;
+        const QString root = QDir::cleanPath(QFileInfo(dir.path()).canonicalFilePath());
+        QFile script(root + "/agent.py");
+        writePasteProbe(script);
+        const RestoreWorkingDirectory restore;
+        je::MainWindow window;
+        window.setAttribute(Qt::WA_DeleteOnClose, false);
+        window.resize(1200, 800);
+        window.show();
+        window.startWith(root);
+        auto* agents = window.findChild<je::AgentMonitor*>();
+        auto* panel = window.findChild<je::TerminalPanel*>();
+        auto* source = window.findChild<je::TestsPanel*>();
+        for (QWidget* parent = panel; parent != nullptr; parent = parent->parentWidget()) {
+            parent->show();
+        }
+        const QString text = "These tests fail:\n\nFAILED test_a.py::test_b\n";
         QStringList names;
         for (const char* name : {"One", "Two"}) {
             names.append(panel->openCommand({python, script.fileName(), name}, root, QProcessEnvironment::systemEnvironment(), name)->name());
             QTRY_COMPARE_WITH_TIMEOUT(agents->agents().size(), names.size(), kTimeoutMs);
         }
+        checkSameNames(window, root, names, text);
+
         emit source->sendRequested(text);
-        auto* menu = window.findChild<QMenu*>("agentTargets");
+        QPointer<QMenu> menu = window.findChild<QMenu*>("agentTargets");
         QVERIFY(menu != nullptr);
-        QAction* two = nullptr;
-        for (QAction* action : menu->actions()) {
-            two = action->text().startsWith("Two") ? action : two;
-        }
+        QAction* two = target(menu, names.last());
         QVERIFY(two != nullptr);
         two->trigger();
-        menu->close();
+        delete menu;
         QFile got(root + "/Two.txt");
         QTRY_VERIFY_WITH_TIMEOUT(got.exists(), kTimeoutMs);
         QVERIFY(got.open(QIODevice::ReadOnly));
@@ -251,17 +424,21 @@ private slots:
         QCOMPARE(panel->currentTerminal()->name(), names.last());
         QVERIFY(!QFileInfo::exists(root + "/One.txt"));
 
-        for (const QString& name : std::as_const(names)) {
-            QVERIFY(je::recordAgentEvent(agents->folder(), QStringLiteral(R"({"session_id":"%1","cwd":"%2","hook_event_name":"PermissionRequest"})").arg(name, root).toUtf8(), "Codex", name));
-        }
-        QTRY_VERIFY(agents->agents().size() == 2 && agents->agents().last().phase == Phase::Waiting && agents->agents().last().reportsItself());
-        delete panel->terminalNamed(names.last());
-        QTRY_COMPARE(agents->agents().size(), 1);
-        QApplication::clipboard()->clear();
         emit source->sendRequested(text);
-        QCOMPARE(QApplication::clipboard()->text(), text);
+        menu = window.findChild<QMenu*>("agentTargets");
+        QVERIFY(menu != nullptr);
+        two = target(menu, names.last());
+        QVERIFY(two != nullptr);
+        delete panel->terminalNamed(names.last());
+        two->trigger();
+        delete menu;
+        checkRefused(window, text);
+        QTRY_COMPARE(agents->agents().size(), 1);
+        QCOMPARE(agents->agents().first().phase, Phase::Waiting);
+        emit source->sendRequested(text);
+        checkRefused(window, text);
         QTest::qWait(300);
-        QVERIFY(!QFileInfo::exists(root + "/One.txt"));
+        QVERIFY(!QFileInfo::exists(root + "/One.raw"));
     }
 
     /// 一個快捷鍵走過兩個視窗裡需要人的代理，看過的不再算；搜尋視窗也找得到代理與工作樹
@@ -275,22 +452,11 @@ private slots:
         QTemporaryDir other;
         const QString linked = QDir::cleanPath(QFileInfo(other.path()).canonicalFilePath() + "/linked");
         first.git({"worktree", "add", "-b", "feature-x", linked});
+        const RestoreWorkingDirectory restore;
         je::MainWindow one;
         je::MainWindow two;
-        const auto prepare = [](je::MainWindow& window, const TestRepo& repo) {
-            const QString root = QDir::cleanPath(QFileInfo(repo.dir.path()).canonicalFilePath());
-            window.setAttribute(Qt::WA_DeleteOnClose, false);
-            window.resize(1200, 800);
-            window.show();
-            window.startWith(root);
-            auto* panel = window.findChild<je::TerminalPanel*>();
-            for (QWidget* parent = panel; parent != nullptr; parent = parent->parentWidget()) {
-                parent->show();
-            }
-            return std::pair(panel->openCommand({QStringLiteral(JEDITOR_FAKE_AGENT)}, root, QProcessEnvironment::systemEnvironment(), "Agent"), root);
-        };
-        const auto [terminalOne, rootOne] = prepare(one, first);
-        const auto [terminalTwo, rootTwo] = prepare(two, second);
+        const auto [terminalOne, rootOne] = openTestAgent(one, first);
+        const auto [terminalTwo, rootTwo] = openTestAgent(two, second);
         QVERIFY(terminalOne != nullptr && terminalTwo != nullptr);
         auto* agents = one.findChild<je::AgentMonitor*>();
         QTRY_VERIFY(QDir(agents->folder()).exists());
@@ -298,27 +464,16 @@ private slots:
             const QString json = QStringLiteral(R"({"session_id":"%1","cwd":"%2","hook_event_name":"%3","tool_name":"Bash"})").arg(QLatin1StringView(id), root, QLatin1StringView(event));
             return je::recordAgentEvent(agents->folder(), json.toUtf8(), "Codex", terminal);
         };
-        const auto next = [](const je::MainWindow& window) {
-            for (QAction* action : window.findChildren<QAction*>()) {
-                if (action->shortcut() == QKeySequence("Ctrl+Alt+Shift+A")) {
-                    action->trigger();
-                }
-            }
-        };
-        const auto isReviewing = [](const je::MainWindow& window) {
-            auto* review = window.findChild<je::ReviewPanel*>();
-            return review != nullptr && review->isVisible();
-        };
         QVERIFY(say("a", "PermissionRequest", rootOne, terminalOne->name()));
-        QTest::qWait(20);
+        QTRY_COMPARE_WITH_TIMEOUT(agents->needYou().size(), 1, kTimeoutMs);
         QVERIFY(say("b", "PermissionRequest", rootTwo, terminalTwo->name()));
         QTRY_COMPARE_WITH_TIMEOUT(agents->needYou().size(), 2, kTimeoutMs);
         QTRY_COMPARE_WITH_TIMEOUT(two.findChild<je::AgentMonitor*>()->needYou().size(), 2, kTimeoutMs);
-        next(one);
+        visitNextAgent(one);
         QTRY_COMPARE(QApplication::focusWidget(), terminalOne);
-        next(one);
+        visitNextAgent(one);
         QTRY_COMPARE(QApplication::focusWidget(), terminalTwo);
-        next(two);
+        visitNextAgent(two);
         QTRY_COMPARE(QApplication::focusWidget(), terminalOne);
         // 終端機不能把這個快捷鍵吃掉 / The terminal must not swallow this shortcut.
         QKeyEvent key(QEvent::ShortcutOverride, Qt::Key_A, Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier);
@@ -330,18 +485,16 @@ private slots:
         QVERIFY(say("a", "UserPromptSubmit", rootOne, terminalOne->name()) && say("b", "Stop", rootTwo, terminalTwo->name()));
         QTRY_VERIFY_WITH_TIMEOUT(agents->needYou().size() == 1 && agents->needYou().first().phase == Phase::Done, kTimeoutMs);
         QVERIFY(!isReviewing(two));
-        next(one);
+        visitNextAgent(one);
         QTRY_VERIFY(isReviewing(two));
         QVERIFY(!isReviewing(one));
         QTRY_VERIFY_WITH_TIMEOUT(agents->needYou().isEmpty(), kTimeoutMs);
         QCOMPARE(QApplication::activeWindow(), &two);
-        next(one);
+        visitNextAgent(one);
         QCOMPARE(one.statusBar()->currentMessage(), QString("No agent in the editor's terminals needs you"));
 
-        const auto places = [&](const QString& query) {
+        const auto places = [&] {
             auto* dialog = one.findChild<je::QuickOpenDialog*>();
-            dialog->findChild<QLineEdit*>()->setText(query);
-            QTest::qWait(300);
             QStringList found;
             auto* list = dialog->findChild<QListWidget*>();
             for (int row = 0; row < list->count(); ++row) {
@@ -356,8 +509,11 @@ private slots:
             }
         }
         QTRY_VERIFY(one.findChild<je::QuickOpenDialog*>() != nullptr);
-        QTRY_VERIFY_WITH_TIMEOUT(places("feature-x").contains("feature-x"), kTimeoutMs);
-        QTRY_VERIFY_WITH_TIMEOUT(places("Codex").contains(QFileInfo(rootTwo).fileName()), kTimeoutMs);
+        auto* query = one.findChild<je::QuickOpenDialog*>()->findChild<QLineEdit*>();
+        query->setText("feature-x");
+        QTRY_VERIFY_WITH_TIMEOUT(places().contains("feature-x"), kTimeoutMs);
+        query->setText("Codex");
+        QTRY_VERIFY_WITH_TIMEOUT(places().contains(QFileInfo(rootTwo).fileName()), kTimeoutMs);
     }
 
     /// 從總覽新增工作樹：先跑準備指令，再在它自己的視窗啟動代理
@@ -368,15 +524,10 @@ private slots:
             QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
         }
         TestRepo repo;
-        repo.init();
-        repo.write("setup.py", "open('ready.txt', 'w').write('yes')\n");
-        repo.write("agent.py", "import json, os, sys\n"
-                               "json.dump([sys.argv[1:], os.path.exists('ready.txt'), os.getcwd(), os.environ['JEDITOR_TERMINAL']], open('started.json', 'w'))\n"
-                               "input()\n");
-        repo.git({"add", "."});
-        repo.git({"commit", "-m", "scripts"});
+        prepareWorktreeScripts(repo);
         QTemporaryDir other;
         const QString folder = QDir::cleanPath(other.filePath("linked"));
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.setAttribute(Qt::WA_DeleteOnClose, false);
         window.show();
@@ -416,11 +567,8 @@ private slots:
         add->click();
         QTRY_VERIFY_WITH_TIMEOUT(filled, kTimeoutMs);
         fill.stop();
-        QFile started(folder + "/started.json");
-        QTRY_VERIFY_WITH_TIMEOUT(started.exists() && started.size() > 0, kTimeoutMs);
-        QTest::qWait(100);
-        QVERIFY(started.open(QIODevice::ReadOnly));
-        const QJsonArray values = QJsonDocument::fromJson(started.readAll()).array();
+        QJsonArray values;
+        QTRY_VERIFY_WITH_TIMEOUT((values = startupReport(folder)).size() == 4, kTimeoutMs);
         QCOMPARE(values.at(0).toArray(), QJsonArray({"--", prompt}));
         QCOMPARE(values.at(1).toBool(), true);
         QCOMPARE(QFileInfo(values.at(2).toString()).canonicalFilePath(), QFileInfo(folder).canonicalFilePath());

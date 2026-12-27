@@ -58,6 +58,7 @@ class AgentWatch;
 struct ListedAgent;
 struct PastConversation;
 class AgentPanel;
+class AgentHandoffDialog;
 struct AgentSession;
 struct CrowdedFolder;
 struct AgentRequest;
@@ -134,7 +135,7 @@ public:
     /// actions (MainWindowContextMenu.cpp).
     void extendEditorContextMenu(QMenu* menu, CodeEditor* editor);
 
-    void openProject(const QString& root);
+    void openProject(const QString& root, std::function<void()> opened = {});
     /// 依設定（或詢問）在這個視窗或新視窗開專案，像 PyCharm 開最近的專案。
     /// Open a project in this window or a new one, by the setting or by asking, as PyCharm does.
     void requestOpenProject(const QString& root);
@@ -166,6 +167,7 @@ protected:
 
 private:
     void createDocks();
+    void createGitDock();
     // 終端機或 AI 代理改檔後的反應（MainWindowExternalChanges.cpp）
     // Following files that a terminal or an AI agent changes (MainWindowExternalChanges.cpp).
     void createExternalChanges();
@@ -176,6 +178,7 @@ private:
     // 審查視窗（MainWindowReview.cpp）/ The review window (MainWindowReview.cpp).
     void addReviewActions(QMenu* git);
     ReviewPanel* reviewPanel();
+    void focusReview(ReviewPanel* panel);
     void showRequested(const LaunchRequest& request);
     /// 檔案在哪個倉庫路徑對應的磁碟位置 / Where a path of the repository is on disk.
     QString reviewedPath(const QString& path) const;
@@ -413,6 +416,7 @@ private:
     QString advisedProject_;
     CheckpointQueue* checkpoints_ = nullptr;
     ReviewCommentStore* comments_ = nullptr;
+    std::function<void()> afterCommentSave_;
     ReviewPanel* review_ = nullptr;
     ProjectInstance* instance_ = nullptr;
     DeploymentQueue* deployment_ = nullptr;
@@ -423,6 +427,7 @@ private:
     QActionGroup* mcpAccessActions_ = nullptr;
     QToolButton* mcpStatus_ = nullptr;
     AgentMonitor* agents_ = nullptr;
+    AgentHandoffDialog* handoff_ = nullptr;
     AgentWatch* agentWatch_ = nullptr;
     AgentLimitWatch* agentLimits_ = nullptr;
     AgentLimitStrip* agentLimitStrip_ = nullptr;
@@ -524,14 +529,14 @@ private:
     void showAgent(const AgentSession& agent);
     /// 把這個代理的終端機帶到前面；不在這個視窗時回傳 false / Bring its terminal forward; false when it is not in this window.
     bool showAgentTerminal(const QString& name);
-    void markAgentsSeen();
+    void showTurnReview(const AgentSession& agent);
     /// 在它的專案裡審查它改了什麼 / Reviews what it changed, in its own project.
     void reviewAgent(const AgentSession& agent);
     // 依序走過需要人的代理（MainWindowAgentQueue.cpp）/ Going through the agents that need somebody (MainWindowAgentQueue.cpp).
     void goToNextAgent();
-    void goToAgent(const AgentSession& agent);
+    void goToAgent(const AgentSession& agent, const QString& turn = {});
     /// 這個行程裡哪個視窗有這個終端機，就到那裡 / Goes to whichever window of this process has the terminal.
-    static bool arriveAtAgent(const QString& terminal);
+    static bool arriveAtAgent(const QString& terminal, const QString& turn);
     void bringToFront();
     /// 「隨處搜尋」裡的代理與工作樹；data 是選了要做的事 / The agents and worktrees in Search Everywhere. Their data is what choosing them does.
     QList<QuickItem> placesToGo();
@@ -542,6 +547,7 @@ private:
     void addAgentHookActions(QMenu* menu);
     /// 代理工具視窗：操控代理與看用量 / The Agents tool window, to control agents and see what they used.
     void showAgentPanel();
+    AgentHandoffDialog* handoffDialog();
     /// 第一次開專案時打開代理視窗，除非上次離開時是關著的 / Opens the Agents window with the first project, unless it was closed when the editor ended.
     void openAgentPanelAtStart();
     void rememberAgentPanel() const;
@@ -764,6 +770,7 @@ private:
     /// 還有執行中的程式時先問要不要停掉；false 表示使用者取消 / Ask before stopping programs that still run;
     /// false when the user cancels.
     bool confirmStopProjectProcesses();
+    bool confirmLeaveProject(const std::function<void()>& resume, bool closingWindow = false);
     /// 收掉目前專案的工作階段、程式、分頁、終端機與瀏覽紀錄（開別的專案與關閉專案共用）
     /// Wind down the current project's session, programs, tabs, terminals and navigation history (shared by
     /// opening another project and closing this one).

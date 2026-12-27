@@ -2,6 +2,7 @@
 
 #include "core/Review.h"
 
+#include <QSet>
 #include <QWidget>
 
 #include <functional>
@@ -11,6 +12,7 @@ class QComboBox;
 class QLabel;
 class QListView;
 class QModelIndex;
+class QPushButton;
 class QTimer;
 class QToolButton;
 class QVBoxLayout;
@@ -56,6 +58,8 @@ public:
     /// 換了專案 / The project changed.
     void reset();
     void refresh();
+    void reviewHandoff(int number, const Checkpoint& point, const QList<int>& commentIds, const QString& confirmedTree = {},
+                       const QDateTime& confirmedAt = {}, const QStringList& scope = {});
     /// 磁碟上的檔案有變動 / Files on disk changed.
     void filesChanged();
     /// 換了一份覆蓋率報表 / Another coverage report is selected.
@@ -81,6 +85,9 @@ public:
     void nextHint();
 
 signals:
+    void handoffConfirmed(int number, const QString& tree, const QDateTime& when);
+    void handoffInspected(int number, const QString& tree, int unseen, int outside, int reconsider);
+    void draftRequested(const QList<int>& ids);
     void message(const QString& text);
     /// 沒看過的修改數變了 / The number of unseen changes moved.
     void unseenChanged(int count);
@@ -88,6 +95,7 @@ signals:
     void differenceShown();
 
 protected:
+    bool event(QEvent* event) override;
     void showEvent(QShowEvent* event) override;
 
 private:
@@ -95,17 +103,28 @@ private:
         int file = -1;
         int hunk = -1;
     };
+    struct CommentFilter {
+        int number = 0;
+        QList<int> ids;
+        QString tree;
+        QDateTime time;
+    };
 
+    void createHandoffControls(QVBoxLayout* layout);
+    QString comparisonLabel() const;
+    void updateHandoff(int unseen);
     void createToolbar(QVBoxLayout* layout);
     QToolButton* addButton(IconId picture, const QString& text, const QList<QKeySequence>& keys, std::function<void()> action);
     void addKeys(const QList<QKeySequence>& keys, const std::function<void()>& action);
     void chooseBase(int index);
+    void switchBase(const ReviewRequest& request, CommentFilter filter, int wantedComment = 0);
     void fillBases();
     void findFork();
     void load();
     void accept(Review review);
     void apply(Review review, bool keepView);
     void goTo(Place place);
+    void readFile(const ReviewFile& file);
     void showTexts(const ReviewFile& file, const ReviewTexts& texts);
     void setView(QWidget* view);
     std::optional<Place> nextUnseen(Place from) const;
@@ -133,6 +152,7 @@ private:
     ReviewFileModel* model_;
     QListView* list_;
     QComboBox* bases_;
+    QToolButton* fold_ = nullptr;
     QLabel* status_;
     QLabel* notice_;
     QWidget* area_;
@@ -144,6 +164,13 @@ private:
     ReviewHintList* hintList_;
 
     ReviewRequest request_;
+    CommentFilter active_;
+    QWidget* handoffControls_ = nullptr;
+    QLabel* handoffStatus_ = nullptr;
+    QPushButton* remember_ = nullptr;
+    QPushButton* toggle_ = nullptr;
+    std::optional<CommentFilter> pendingFilter_;
+    quint64 selection_ = 0;
     Review review_;
     /// 正在看的檔案已經又變了，等使用者按重新整理 / A newer review, kept back because the file being read changed.
     std::optional<Review> newer_;
@@ -157,6 +184,7 @@ private:
     bool loadAgain_ = false;
     bool forced_ = true;
     bool reverting_ = false;
+    QSet<QString> finishing_;
     bool hasShownDifference_ = false;
     SeenRule rule_;
     /// 讀好審查或畫好差異之後，要移到的意見 / The comment to move to once the review is read or its difference is drawn.

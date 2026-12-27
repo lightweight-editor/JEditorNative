@@ -2,6 +2,8 @@
 // How MainWindow reacts to changes made elsewhere: when a terminal, git or an AI agent changes files, the language
 // servers and the file list have to follow.
 #include "ui/AgentMonitor.h"
+#include "ui/AgentHandoffDialog.h"
+#include "ui/TestsPanel.h"
 #include "ui/AgentPanel.h"
 #include "ui/AgentWatch.h"
 #include "ui/MainWindow.h"
@@ -22,6 +24,8 @@
 #include <QGuiApplication>
 #include <QStatusBar>
 
+#include <utility>
+
 namespace je {
 
 namespace {
@@ -33,7 +37,19 @@ constexpr int kMessageMs = 8000;
 void MainWindow::createExternalChanges() {
     auto* watcher = new ProjectWatcher(this);
     checkpoints_ = new CheckpointQueue(QDir(configDirectory()).filePath(QStringLiteral("checkpoints")), this);
+    tests_->setHandoffChecks(checkpoints_, [this] { return !unsavedNote().isEmpty(); });
+    tests_->setIntegrationContext([this] { return projectRoot_; }, [this] { return git_->repository()->status().branch; },
+                                  [this] { return unsavedNote(); });
     comments_ = new ReviewCommentStore(checkpoints_, this);
+    // 等寫入回呼及 MCP 回覆完成，再執行最後一次離開請求。
+    // Resume the latest leave request after the write callback and the MCP reply.
+    connect(comments_, &ReviewCommentStore::storageChanged, this, [this] {
+        if (afterCommentSave_ && !comments_->saving()) {
+            auto resume = std::exchange(afterCommentSave_, {});
+            resume();
+        }
+    }, Qt::QueuedConnection);
+    connect(comments_, &ReviewCommentStore::problem, this, [this](const QString& text) { statusBar()->showMessage(text, kMessageMs); });
     connect(comments_, &ReviewCommentStore::handled, this, [this](const ReviewComment& comment) {
         statusBar()->showMessage(tr("The comment on %1, line %2 was dealt with: %3").arg(comment.path).arg(comment.line).arg(comment.note), kMessageMs);
     });
@@ -53,8 +69,17 @@ void MainWindow::createExternalChanges() {
             if (mcp_ != nullptr) {
                 mcp_->dropClients();
             }
+            if (handoff_) {
+                handoff_->reject();
+                handoff_->deleteLater();
+                handoff_ = nullptr;
+            }
+            if (tests_) {
+                tests_->resetHandoffProject();
+            }
             checkpoints_->setProject(projectRoot_);
             checkpoints_->scheduleAutomatic();
+            afterCommentSave_ = {};
             comments_->reset();
             if (review_ != nullptr) {
                 review_->reset();
@@ -73,6 +98,9 @@ void MainWindow::createExternalChanges() {
         lsp_->reportFileChanges(changes);
         git_->repository()->scheduleQuietRefresh();
         checkpoints_->scheduleAutomatic();
+        if (handoff_) {
+            handoff_->invalidateTeamReview();
+        }
         if (review_ != nullptr) {
             review_->filesChanged();
         }

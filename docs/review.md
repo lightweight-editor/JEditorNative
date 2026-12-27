@@ -14,7 +14,7 @@ From a terminal, `JEditorNative --review` opens the changes of the project you a
 
 ## Work through the changes
 
-The changed files are on the left and the selected one is on the right, next to its earlier version. Everything has a key:
+The changed files are on the left. The right side compares the selected file with its earlier version. In a narrow window the toolbar wraps. Hover over the comparison selector to read the full name. Press `Space` on a focused button to activate it. In the file list or diff, `Space` marks a change as seen.
 
 | Key | What it does |
 | --- | --- |
@@ -30,6 +30,7 @@ The changed files are on the left and the selected one is on the right, next to 
 | `T` | Put the open comments in an agent's terminal |
 | `Shift+C` | Copy the open comments |
 | `W` | Count whitespace changes as seen, or stop doing so |
+| `F` | Fold or show unchanged lines |
 | `G` | Refresh |
 | `Shift+F` | Mark everything as reviewed |
 
@@ -37,6 +38,8 @@ The changed files are on the left and the selected one is on the right, next to 
 - A change that you have seen counts as unseen again if somebody else edits the same place later.
 - [Your own changes](#your-own-changes) count as seen.
 - An image is shown before and after the change, side by side. Both sides zoom and scroll together.
+- Press `J` or `K` to move between files. Rapid presses show the last file you selected. The preview comes from the
+  comparison you opened, so later edits stay separate until you refresh.
 - The list follows changes on disk while you read. The file in front of you does not move: press `G` when the editor says it changed.
 
 ## Your own changes
@@ -53,6 +56,12 @@ that an agent wrote before you marked them as seen, they stay on the list. Chang
 a terminal, are listed as before.
 
 Turn off the eye button in the toolbar to go through your own changes as well.
+
+## Focus on the changes
+
+Press `F` in a text review to fold long stretches of unchanged lines on both sides. Each change keeps three lines of context
+on either side. Lines with comments or hints stay visible. Click **Expand** on either side to open one stretch, or press
+`F` again to show the entire file. Folding preserves the original line numbers and your review progress.
 
 ## Whitespace
 
@@ -93,6 +102,10 @@ go from one to the next, or click a reason to go to its line.
 
 ## Hand your comments back
 
+When you switch projects in the same window, the editor keeps one unfinished comment for each project.
+Returning restores the text, selection and original location, even if the file changed in the meantime.
+Press `Esc` to discard it. Closing the window discards all unfinished comments.
+
 Press `C` on a line, write what should be different and press `Ctrl+Enter`. To comment on several lines, select them first with the mouse or
 `Shift+↑` and `Shift+↓`. The comments are listed below the changes, and nothing
 is written to your repository. Give them to the agent in one of these ways:
@@ -100,15 +113,50 @@ is written to your repository. Give them to the agent in one of these ways:
 - `T` puts them in the input of an [agent](collaboration-ai.md#hand-work-to-an-agent) in this window's terminals. You press `Enter` yourself.
   When no agent is running there, the editor offers to start one with your comments as its task.
 - `Shift+C` copies them.
+- Check open comments and choose **Add to Handoff Draft** to combine them with selected failures.
 - An agent connected through the [MCP server](collaboration-ai.md#mcp-server) can read them itself and report each one when it is
   done.
 
 A comment that an agent has dealt with is ticked and shows its note. Click it to see what changed since you wrote it, and choose
-**Not Done** to open it again. `Delete` removes a comment. Finishing the review removes the ones that were dealt with.
+**Not Done** to open it again. `Delete` removes a comment. Finishing the review removes comments that were already handled when you finished.
+If someone replies, corrects a reply or reopens a comment while the review is being saved, that comment stays in the list.
+The project remembers the last comment number it issued. After deleting a comment and reopening the project,
+a late agent reply to its number cannot close a new comment. Older files only record the numbers still present.
 
 Comments from a pull request can be shown here too: see [Git](git.md#github-pull-requests-and-gitlab-merge-requests).
 
+When an agent calls `get_review_comments`, the editor checks the saved files for the quoted code. If the code cannot be located, the reply keeps the original line and sets `changed_since`. This also applies to missing files, paths outside the project and files beyond the review limits of 1 MiB per file, 64 MiB or 2,000 paths per request. Check the location before editing.
+
+### When two agents answer the same comment
+
+The first reply stays on the comment. Sending it again checks that it was saved without notifying you twice. A different reply gets a conflict notice. If more work is needed, choose **Not Done** in Review to reopen the comment.
+
+For MCP clients, call `get_review_comments` again after reopening. Pass the item's `reply_revision` to `resolve_review_comment` alongside its `id` and `note` whenever the field is present. The number stays the same, but each new round gets a fresh value. A reply from the previous round cannot close it.
+
+### Recover comments after a save error
+
+Use **Copy Path** to find this project's `comments.json`. Keep a backup before making changes. If the file cannot be read, repair it or restore a valid backup, then choose **Retry**. Your unfinished comment stays in the editor.
+
+If a write fails, **Copy Local JSON** copies the whole local list, including replies and code excerpts. Save it somewhere private **before switching projects or closing the window**. Finishing a review leaves these replies in place. When you switch projects or close the window, the editor waits for pending writes. If saving fails, choose **Cancel** to return to Review. **Discard** drops the local copy and keeps the file on disk. A connected agent gets an error until the editor can save again.
+
+- If the file was locked, release the lock and choose **Retry**. A file over 8 MiB needs to be reduced first.
+- If someone else changed the file, keep both copies. Retry accepts the original file or an exact copy of the local version. To keep the other person's changes, reopen the project and compare them with your backup. The editor does not merge competing edits automatically.
+
 ## Choose what to compare with
+
+**Before handoff** shows changes since the snapshot taken before a paste attempt. Check the time and hover over the entry
+to see the worktree. This includes everyone’s saved changes, even after a commit. The last completed review stays separate.
+If the checkpoint expires, choose another baseline explicitly.
+
+Choose **Agents › Recent Handoffs › Review Changes** to open a specific comparison. The comment filter initially
+shows only comments from that handoff. Clear it to see other comments. The full diff stays visible either way.
+Finishing this review with `Shift+F` leaves the last completed project review in place.
+
+In a handoff review, choose **Remember Current Version** to save the version on screen for this entry.
+Switch between **Since confirmation** and **Since handoff** to see new changes or check the full result.
+The comparison identifies new, changed again and reverted files. Check both paths of a rename against the agreed scope.
+A change outside scope tells you what changed during that time. It cannot identify the author.
+If a change touches a handled comment, check the note and decide whether to reopen it.
 
 The box at the top left sets where the comparison starts:
 

@@ -529,6 +529,33 @@ void DebugPanel::onItemExpanded(QTreeWidgetItem* item) {
     });
 }
 
+QList<DebugVariable> DebugPanel::loadedLocals(bool includeExpanded) const {
+    QList<DebugVariable> locals;
+    const auto* scope = variables_->topLevelItem(0);
+    if (!scope || frames_->currentRow() != session_->currentFrame()) {
+        return locals;
+    }
+    QList<const QTreeWidgetItem*> groups{scope};
+    while (!groups.isEmpty()) {
+        const auto* group = groups.takeFirst();
+        for (int i = 0; i < group->childCount(); ++i) {
+            const auto* row = group->child(i);
+            if (!row->text(kValueColumn).isEmpty()) {
+                QString name = row->text(kNameColumn);
+                if (group != scope) {
+                    const auto expression = row->data(kNameColumn, kExpressionRole).toString();
+                    name = expression != name ? expression : itemPath(row).section(kPathSeparator, 1).replace(kPathSeparator, u'.');
+                }
+                locals.append(DebugVariable{name, row->text(kValueColumn), row->text(kTypeColumn), 0, {}, false, group != scope});
+            }
+            if (includeExpanded && row->isExpanded() && row->childCount() > 0) {
+                groups.append(row);
+            }
+        }
+    }
+    return locals;
+}
+
 void DebugPanel::addVariables(QTreeWidgetItem* parent, const QList<DebugVariable>& variables) {
     for (const DebugVariable& variable : variables) {
         QTreeWidgetItem* child = createVariableItem(variable);

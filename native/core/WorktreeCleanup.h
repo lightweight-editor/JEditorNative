@@ -38,17 +38,21 @@ struct WorktreeVerdict {
     /// Git 忽略、只有這裡有、又不像能重新產生的；資料夾以 / 結尾 / What Git ignores, exists only here and does not look like something that can be
     /// made again. A folder ends in '/'.
     QStringList onlyHere;
+    QByteArray ignoredSnapshot;
     QString error;
 
     bool operator==(const WorktreeVerdict&) const = default;
 };
+QStringList activeWorktreeFolders(const QString& open);
 /// git.root 是這個工作樹；inUse 是有人在用的資料夾 / git.root is this worktree, and inUse are folders that somebody uses.
 WorktreeVerdict judgeWorktree(const GitContext& git, const GitWorktree& worktree, const QString& mainPath, const std::optional<BranchRequest>& request, const QStringList& inUse);
 
 /// 移除工作樹；失敗時回傳原因。Windows 上的 git 會順著資料夾連結（junction）刪掉外面的檔案，所以先拆掉連結。
 /// Removes a worktree and returns why it failed, if it did. Git on Windows follows a folder link (junction) and deletes the files outside, so the
 /// links are taken out first.
-QString removeWorktree(const GitContext& git, const GitWorktree& worktree, bool force);
+/// 批次清理提供當時勾選的結果，再查使用中的代理與被忽略的檔案。
+/// Batch cleanup supplies the reviewed verdict to recheck active agents and ignored files.
+QString removeWorktree(const GitContext& git, const GitWorktree& worktree, bool force, const WorktreeVerdict* reviewed = nullptr);
 /// 分支還停在 commit 時才刪除 / Deletes the branch only while it is still at commit.
 QString deleteFinishedBranch(const GitContext& git, const QString& branch, const QString& commit);
 

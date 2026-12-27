@@ -1,5 +1,6 @@
 #include "ui/FindBar.h"
 
+#include "core/ReplaceInFiles.h"
 #include "core/TextSearch.h"
 #include "ui/CodeEditor.h"
 #include "ui/Icons.h"
@@ -21,6 +22,7 @@
 #include <QtConcurrentRun>
 
 #include <algorithm>
+#include <limits>
 
 namespace je {
 
@@ -34,6 +36,10 @@ constexpr int kFieldDesignWidth = 420;
 constexpr int kMarginDesignX = 6;
 constexpr int kMarginDesignY = 4;
 constexpr int kSpacingDesign = 4;
+
+bool inScope(const QRegularExpressionMatch& match, int start, int end) {
+    return match.capturedLength() > 0 && (start < 0 || (match.capturedStart() >= start && match.capturedEnd() <= end));
+}
 
 // 尋找與取代的歷程，所有視窗共用 / The find and replace histories, shared by every window.
 QStringList& historyFor(bool replace) {
@@ -103,13 +109,13 @@ FindBar::FindBar(QWidget* parent)
 void FindBar::connectControls() {
     connect(find_, &QLineEdit::textChanged, this, &FindBar::refreshMatches);
     connect(find_, &QLineEdit::returnPressed, this, [this] { findNext(false); });
-    connect(replace_, &QLineEdit::returnPressed, this, &FindBar::replaceOne);
+    connect(replace_, &QLineEdit::returnPressed, this, [this] { replace(false); });
     for (QToolButton* option : {caseSensitive_, wholeWord_, regex_}) {
         connect(option, &QToolButton::toggled, this, &FindBar::refreshMatches);
     }
     connect(expand_, &QToolButton::clicked, this, [this] { setReplaceVisible(replace_->isHidden()); });
-    connect(replaceButton_, &QToolButton::clicked, this, &FindBar::replaceOne);
-    connect(replaceAllButton_, &QToolButton::clicked, this, &FindBar::replaceAll);
+    connect(replaceButton_, &QToolButton::clicked, this, [this] { replace(false); });
+    connect(replaceAllButton_, &QToolButton::clicked, this, [this] { replace(true); });
     connect(inSelection_, &QToolButton::toggled, this, &FindBar::setInSelection);
     auto* selectionShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_E), this);
     selectionShortcut->setContext(Qt::WidgetWithChildrenShortcut);
@@ -237,13 +243,14 @@ FindBar::Matches FindBar::collectMatches(const QString& text, const QRegularExpr
             return {};
         }
         const QRegularExpressionMatch match = it.next();
-        const bool inside = scopeStart < 0 || (match.capturedStart() >= scopeStart && match.capturedEnd() <= scopeEnd);
-        if (match.capturedLength() == 0 || !inside) {
+        if (!inScope(match, scopeStart, scopeEnd)) {
             continue;
         }
         ++result.total;
         if (result.spans.size() < kMaxHighlights) {
             result.spans.append({static_cast<int>(match.capturedStart()), static_cast<int>(match.capturedEnd())});
+        } else if (result.total % kMaxHighlights == 0) {
+            result.resumeOffsets.append(static_cast<int>(match.capturedEnd()));
         }
     }
     return result;
@@ -341,126 +348,126 @@ void FindBar::cancelSearch() {
     }
 }
 
-void FindBar::findNext(bool backward) {
-    if (editor_ == nullptr) {
-        return;
+int FindBar::searchOffset(int position) const {
+    if (!isVisible() || search_ || searchTimer_->isActive()) {
+        return 0;
     }
-    const std::optional<QRegularExpression> expression = pattern();
-    if (!expression) {
+    const auto& offsets = matches_.resumeOffsets;
+    const auto next = std::upper_bound(offsets.cbegin(), offsets.cend(), position);
+    if (next != offsets.cbegin()) {
+        return *std::prev(next);
+    }
+    const auto& spans = matches_.spans;
+    const auto it = std::upper_bound(spans.cbegin(), spans.cend(), position,
+                                     [](int pos, const auto& span) { return pos < span.second; });
+    return it == spans.cbegin() ? 0 : std::prev(it)->second;
+}
+
+void FindBar::findNext(bool backward) {
+    const auto expression = pattern();
+    if (!editor_ || !expression) {
         return;
     }
     syncScope();
-    const QString& text = editor_->currentText();
-    const QTextCursor cursor = editor_->textCursor();
-    QRegularExpressionMatch found;
-    if (backward) {
-        // 往回找：取游標之前最後一個符合處，沒有就從結尾繞回來
-        // Backwards: the last match before the cursor, wrapping around from the end.
-        QRegularExpressionMatchIterator it = expression->globalMatch(text);
-        QRegularExpressionMatch last;
-        while (it.hasNext()) {
-            const QRegularExpressionMatch match = it.next();
-            if (match.capturedLength() == 0 || !inScope(match.capturedStart(), match.capturedEnd())) {
-                continue;
+    const auto cursor = editor_->textCursor();
+    const int offset = backward ? 0 : searchOffset(cursor.selectionEnd());
+    std::pair<int, int> found{-1, -1};
+    auto wrap = offset > 0 ? matches_.spans.first() : found;
+    for (auto it = expression->globalMatch(editor_->currentText(), offset); it.hasNext();) {
+        const auto match = it.next();
+        if (!inScope(match, scopeStart_, scopeEnd_)) {
+            continue;
+        }
+        const std::pair span{static_cast<int>(match.capturedStart()), static_cast<int>(match.capturedEnd())};
+        if (backward || wrap.first < 0) {
+            wrap = span;
+        }
+        if (backward ? span.first < cursor.selectionStart() : span.first >= cursor.selectionEnd()) {
+            found = span;
+            if (!backward) {
+                break;
             }
-            if (match.capturedStart() < cursor.selectionStart()) {
-                found = match;
-            }
-            last = match;
-        }
-        if (!found.hasMatch()) {
-            found = last;
-        }
-    } else {
-        found = expression->match(text, std::max(cursor.selectionEnd(), scopeStart_));
-        if (!found.hasMatch() || found.capturedLength() == 0 || !inScope(found.capturedStart(), found.capturedEnd())) {
-            found = expression->match(text, std::max(0, scopeStart_));
-        }
-        if (found.hasMatch() && !inScope(found.capturedStart(), found.capturedEnd())) {
-            return;
         }
     }
-    if (!found.hasMatch() || found.capturedLength() == 0) {
+    if (found.first < 0) {
+        found = wrap;
+    }
+    if (found.first < 0) {
         return;
     }
     remember(find_);
     QTextCursor target(editor_->document());
-    target.setPosition(static_cast<int>(found.capturedStart()));
-    target.setPosition(static_cast<int>(found.capturedEnd()), QTextCursor::KeepAnchor);
+    target.setPosition(found.first);
+    target.setPosition(found.second, QTextCursor::KeepAnchor);
     editor_->setTextCursor(target);
     editor_->centerCursor();
 }
 
-void FindBar::replaceOne() {
-    // 取代經由 QTextCursor，不受唯讀旗標保護，所以唯讀的編輯器（差異、預覽）要在這裡擋下
-    // Replacing goes through QTextCursor, which ignores the read-only flag, so read-only editors
-    // (diffs, previews) are refused here.
-    if (editor_ == nullptr || editor_->isReadOnly()) {
+void FindBar::replace(bool all) {
+    const auto expression = pattern();
+    if (!editor_ || editor_->isReadOnly() || !expression) {
         return;
     }
-    const std::optional<QRegularExpression> expression = pattern();
-    if (!expression) {
+    syncScope();
+    const auto cursor = editor_->textCursor();
+    if (!all && !cursor.hasSelection()) {
+        findNext(false);
         return;
     }
-    QTextCursor cursor = editor_->textCursor();
-    const QString selected = cursor.selectedText();
-    const QRegularExpressionMatch match = expression->match(selected);
-    if (cursor.hasSelection() && match.hasMatch() && match.capturedLength() == selected.size()) {
-        QString replacement = selected;
-        replacement.replace(*expression, replace_->text());
-        cursor.insertText(regex_->isChecked() ? replacement : replace_->text());
+    const QString& source = editor_->currentText();
+    const int from = all ? std::max(0, scopeStart_) : cursor.selectionStart();
+    const int scopeEnd = scopeEnd_ < 0 ? static_cast<int>(source.size()) : scopeEnd_;
+    const int to = all ? scopeEnd : cursor.selectionEnd();
+    const QString replacement = replace_->text();
+    const bool regex = regex_->isChecked();
+    const qsizetype limit = std::numeric_limits<int>::max() - 1 - (source.size() - (to - from));
+    QString result;
+    qsizetype last = from;
+    for (auto it = expression->globalMatch(source, searchOffset(from)); it.hasNext();) {
+        const auto match = it.next();
+        if (match.capturedStart() >= to) {
+            break;
+        }
+        if (!inScope(match, scopeStart_, scopeEnd_)
+            || (!all && (match.capturedStart() != from || match.capturedEnd() != to))) {
+            continue;
+        }
+        result += QStringView(source).sliced(last, match.capturedStart() - last);
+        if (!appendReplacement(result, replacement, match, regex, limit)) {
+            return;
+        }
+        last = match.capturedEnd();
     }
-    findNext(false);
+    if (last > from) {
+        result += QStringView(source).sliced(last, to - last);
+        if (result.size() <= limit && result != QStringView(source).sliced(from, to - from)) {
+            replaceRange(from, to, result);
+        }
+    }
+    if (all) {
+        remember(find_);
+        remember(replace_);
+    } else {
+        findNext(false);
+    }
 }
 
-void FindBar::replaceAll() {
-    if (editor_ == nullptr || editor_->isReadOnly()) {
-        return;
-    }
-    const std::optional<QRegularExpression> expression = pattern();
-    if (!expression) {
-        return;
-    }
-    remember(find_);
-    remember(replace_);
-    syncScope();
-    // 只在選取範圍內時只換那一段，仍是一個復原步驟 / In selection only, just that span changes, still one undo step.
-    const bool scoped = scopeStart_ >= 0;
-    const int from = scoped ? scopeStart_ : 0;
-    const int to = scoped ? scopeEnd_ : static_cast<int>(editor_->currentText().size());
-    QString text = editor_->currentText().mid(from, to - from);
-    if (regex_->isChecked()) {
-        text.replace(*expression, replace_->text());
-    } else {
-        // 不是正規表示式時，取代文字裡的 \1 之類要照字面放進去
-        // Without regex, a \1 in the replacement must go in literally.
-        QString result;
-        qsizetype last = 0;
-        QRegularExpressionMatchIterator it = expression->globalMatch(text);
-        while (it.hasNext()) {
-            const QRegularExpressionMatch match = it.next();
-            result += QStringView(text).mid(last, match.capturedStart() - last);
-            result += replace_->text();
-            last = match.capturedEnd();
-        }
-        result += QStringView(text).mid(last);
-        text = result;
-    }
-    if (!scoped) {
+void FindBar::replaceRange(int from, int to, const QString& text) {
+    if (scopeStart_ < 0 && from == 0 && to == editor_->currentText().size()) {
         editor_->replaceAllText(text);
         return;
     }
+    const int start = scopeStart_;
+    const int end = scopeEnd_;
     QTextCursor edit(editor_->document());
-    edit.beginEditBlock();
     edit.setPosition(from);
     edit.setPosition(to, QTextCursor::KeepAnchor);
     edit.insertText(text);
-    edit.endEditBlock();
-    // 換掉整段後重新選住新的範圍 / Re-select the replaced span as the new scope.
-    scope_ = QTextCursor(editor_->document());
-    scope_.setPosition(from);
-    scope_.setPosition(from + static_cast<int>(text.size()), QTextCursor::KeepAnchor);
-    refreshMatches();
+    if (start >= 0) {
+        scope_.setPosition(start);
+        scope_.setPosition(end + (edit.position() - to), QTextCursor::KeepAnchor);
+        refreshMatches();
+    }
 }
 
 void FindBar::setInSelection(bool on) {
@@ -470,12 +477,9 @@ void FindBar::setInSelection(bool on) {
 
 void FindBar::syncScope() {
     const bool valid = !scope_.isNull() && editor_ != nullptr && scope_.document() == editor_->document();
-    scopeStart_ = valid ? scope_.selectionStart() : -1;
-    scopeEnd_ = valid ? scope_.selectionEnd() : -1;
-}
-
-bool FindBar::inScope(qsizetype start, qsizetype end) const {
-    return scopeStart_ < 0 || (start >= scopeStart_ && end <= scopeEnd_);
+    const int empty = inSelection_->isChecked() ? 0 : -1;
+    scopeStart_ = valid ? scope_.selectionStart() : empty;
+    scopeEnd_ = valid ? scope_.selectionEnd() : empty;
 }
 
 void FindBar::remember(QLineEdit* field) {

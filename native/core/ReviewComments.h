@@ -9,9 +9,12 @@
 #include <QStringList>
 
 #include <functional>
+#include <memory>
 #include <optional>
 
 namespace je {
+
+class ReviewCommentFile;
 
 /// 審查時寫在某一行的意見。代理處理後會附上說明，並留下寫意見當時的樹，好看出之後改了什麼。
 /// A comment written on a line during a review. Once an agent has dealt with it, it carries a note, and the tree of the moment it
@@ -34,12 +37,14 @@ struct ReviewComment {
     QString note;  ///< 處理的說明 / How it was dealt with.
     /// Pull Request 上那串意見的網址；自己寫的是空的 / The link of the conversation on the pull request; empty for the user's own.
     QString source;
+    /// 退回後才需要，舊回覆不能再結案 / Required only after reopening so a late reply cannot close a new round.
+    QString replyRevision;
 
     bool operator==(const ReviewComment&) const = default;
 };
 
-QByteArray serializeReviewComments(const QList<ReviewComment>& comments);
-QList<ReviewComment> readReviewComments(const QByteArray& json);
+QByteArray serializeReviewComments(const QList<ReviewComment>& comments, int lastId = 0);
+QList<ReviewComment> readReviewComments(const QByteArray& json, int* lastId = nullptr);
 /// 顯示用的位置，例如 a.py:12-18 / The place as shown, for example a.py:12-18.
 QString commentPlace(const ReviewComment& comment);
 /// 意見現在從第幾行開始（從 1 開始）；那幾行都改掉了就是空值
@@ -65,29 +70,47 @@ public:
     const QList<ReviewComment>& comments() const { return comments_; }
     const ReviewComment* find(int id) const;
     int openCount() const;
+    const QString& storageError() const { return storageError_; }
+    const QString& storagePath() const { return storagePath_; }
+    const QByteArray& localCopy() const { return localCopy_; }
+    bool busy() const { return loading_ || saving_; }
+    bool saving() const { return saving_; }
+    void retry();
 
-    void add(ReviewComment comment);
+    /// 回傳剛分配的編號，尚待載入或無法加入時回傳 0 / The allocated id, or zero when deferred until load or rejected.
+    int add(ReviewComment comment);
     /// 放進 Pull Request 上的意見，已經有的略過 / Take in comments of a pull request, passing over those that are here already.
     void addFromPullRequest(const QList<ReviewComment>& comments);
     void remove(int id);
-    void setHandled(int id, bool handled, const QString& note = {});
-    /// 看完之後不再需要處理過的意見 / Handled comments are no longer needed once the review is finished.
-    void removeHandled();
+    void setHandled(int id, bool handled, const QString& note = {}, std::function<void(bool)> saved = {});
+    /// 只清掉完成審查當時看過且未再更新的回覆 / Keep replies that arrived or changed while the review was being saved.
+    void removeHandled(const QList<ReviewComment>& reviewed);
 
 signals:
     void changed();
+    void problem(const QString& text);
+    void storageChanged();
     /// 別人（代理）處理了一則意見 / Someone else, an agent, dealt with a comment.
     void handled(const je::ReviewComment& comment);
 
 private:
-    void save();
+    int issueId();
+    void save(std::function<void(bool)> done = {});
+    void persist(std::function<void(bool)> done);
 
     CheckpointQueue* queue_;
     QList<ReviewComment> comments_;
     QList<std::function<void()>> waiting_;
-    int nextId_ = 1;
+    int lastId_ = 0;
     bool loaded_ = false;
     bool loading_ = false;
+    bool saving_ = false;
+    bool readable_ = false;
+    std::shared_ptr<ReviewCommentFile> file_;
+    QString storageError_;
+    QString storagePath_;
+    QByteArray localCopy_;
+    quint64 writeNumber_ = 0;
     quint64 generation_ = 0;
 };
 

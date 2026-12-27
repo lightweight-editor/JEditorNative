@@ -117,6 +117,36 @@ QList<AgentSession> AgentMonitor::needYou() const {
     return agentsThatNeedYou(here, seen_);
 }
 
+void AgentMonitor::refreshThen(std::function<void()> action) {
+    afterRead_.append(std::move(action));
+    read();
+}
+
+std::optional<AgentSession> AgentMonitor::projectTurn(const QString& terminal, const QString& turn) const {
+    if (!settled_ || turn.isEmpty()) {
+        return {};
+    }
+    const auto sameTerminal = [&terminal](const AgentSession& agent) { return agent.terminal == terminal; };
+    if (!terminal.isEmpty() && std::count_if(everywhere_.cbegin(), everywhere_.cend(), sameTerminal) != 1) {
+        return {};
+    }
+    for (const auto& agent : agents_) {
+        if (sameTerminal(agent) && agent.turn() == turn) {
+            return agent;
+        }
+    }
+    return {};
+}
+
+bool AgentMonitor::canReceive(const AgentSession& expected) const {
+    if (expected.terminal.isEmpty() || expected.phase == AgentSession::Phase::Waiting) {
+        return false;
+    }
+    const auto current = projectTurn(expected.terminal, expected.turn());
+    return current && current->id == expected.id && current->phase == expected.phase
+           && current->agent == expected.agent && current->folder == expected.folder;
+}
+
 bool AgentMonitor::isSeen(const AgentSession& agent) const {
     return agent.phase == AgentSession::Phase::Done && seen_.contains(agent.turn());
 }
@@ -139,19 +169,24 @@ void AgentMonitor::markSeen(const QList<AgentSession>& agents) {
 
 void AgentMonitor::read() {
     if (reading_) {
-        again_ = true;
+        refreshPending_ = true;
         return;
     }
     reading_ = true;
     auto* watcher = new QFutureWatcher<Reading>(this);
     connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, root = root_] {
         watcher->deleteLater();
-        reading_ = false;
         if (root == root_) {
             take(watcher->result());
         }
-        if (std::exchange(again_, false) || root != root_) {
+        reading_ = false;
+        if (std::exchange(refreshPending_, false) || root != root_) {
             read();
+            return;
+        }
+        const auto actions = std::exchange(afterRead_, {});
+        for (const auto& action : actions) {
+            action();
         }
     });
     watcher->setFuture(QtConcurrent::run(agentPool(), [folder = folder_, root = root_] {

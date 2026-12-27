@@ -321,8 +321,9 @@ QList<BlameLine> parseBlamePorcelain(const QByteArray& output) {
         }
         const QString line = QString::fromUtf8(raw);
         const QStringList fields = line.split(u' ');
-        constexpr qsizetype kHashLength = 40;
-        if (fields.size() >= 3 && fields[0].size() == kHashLength) {
+        constexpr qsizetype kSha1Length = 40;
+        constexpr qsizetype kSha256Length = 64;
+        if (fields.size() >= 3 && (fields[0].size() == kSha1Length || fields[0].size() == kSha256Length)) {
             commit = fields[0];
             finalLines.append({fields[2].toInt() - 1, commit});
             commits[commit].commit = commit;

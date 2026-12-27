@@ -163,6 +163,9 @@ void McpRelay::accept() {
             socket->deleteLater();
             continue;
         }
+        // 讓 QObject 先斷開訊號再刪除連線，避免 server_ 解構時回呼已釋放的 pending_。
+        // Let QObject disconnect signals before deleting the socket. During server_ teardown pending_ is already gone.
+        socket->setParent(this);
         editor_ = socket;
         connect(socket, &QLocalSocket::readyRead, this, &McpRelay::readEditor);
         connect(socket, &QLocalSocket::disconnected, this, &McpRelay::editorLeft);

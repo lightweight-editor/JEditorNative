@@ -2,9 +2,11 @@
 
 #include "core/Checkpoints.h"
 #include "core/GitParse.h"
+#include "core/ReviewComments.h"
 #include "core/ReviewHints.h"
 
 #include <QByteArray>
+#include <QHash>
 #include <QList>
 #include <QSet>
 #include <QString>
@@ -12,6 +14,12 @@
 #include <optional>
 
 namespace je {
+
+enum class ReviewProgress { None, New, Again, Restored };
+
+/// 保護優先，其次是允許的範圍。只有保護規則時其他路徑皆可改。
+/// Protected paths (-1) override allowed paths (1). Only a positive rule can exclude other paths (0).
+int scopeMatch(const QStringList& scope, const QString& path);
 
 /// 審查：兩棵樹之間的所有修改，以及使用者看過哪些。看過的狀態記的是修改內容的雜湊，所以同一處再被改，就又是沒看過。
 /// A review: every change between two trees, and which ones the user has seen. What was seen is remembered by a hash of the
@@ -31,6 +39,8 @@ struct ReviewFile {
     bool whole = false;
     /// 從路徑與文字就看得出來的 / Those that show from the path and the texts alone.
     QList<ReviewHint> hints;
+    ReviewProgress progress = ReviewProgress::None;
+    int scope = 1;
 
     bool operator==(const ReviewFile&) const = default;
 };
@@ -45,6 +55,9 @@ enum class ReviewBase {
 struct ReviewRequest {
     ReviewBase base = ReviewBase::LastReviewed;
     QString tree;  ///< Point 用 / For Point.
+    QDateTime handoffTime = {};  ///< 同一棵樹可以交辦多次 / The same tree can be handed off more than once.
+    QString confirmedTree = {};
+    QStringList scope = {};
 
     bool operator==(const ReviewRequest&) const = default;
 };
@@ -82,9 +95,12 @@ struct Review {
     /// 實際用的「上次看完」；沒有值表示改用上次提交 / The last review that was used; without one, the last commit was.
     std::optional<Checkpoint> reviewed;
     QString error;
-    /// 第一個還沒看完的檔案的文字，畫面不必再等一次 git / The texts of the first unfinished file, sparing the window another wait for git.
+    /// 第一個還沒看完的檔案和同一份比較中放得下的文字 / First unfinished file and a bounded set of texts from this comparison.
     QString firstPath;
-    ReviewTexts firstTexts;
+    QHash<QString, ReviewTexts> previews;
+    int outside = 0;
+    /// 已處理意見要再確認的位置，0 表示無法唯一定位 / One-based lines to recheck, or zero for ambiguous locations.
+    QHash<int, int> reconsider;
 
     bool isSeen(const QByteArray& id, SeenRule rule) const { return seen.contains(id) || (rule.own && own.contains(id)) || (rule.space && space.contains(id)); }
 };
@@ -92,7 +108,10 @@ struct Review {
 /// 顯示與比較用的文字：換行統一成 \n，會讓一行變兩行的字元換成看得見的符號
 /// Text for showing and comparing: \n line endings, and characters that would split a line replaced by visible signs.
 QString reviewText(const QByteArray& bytes);
-/// 依內容給每一處修改識別碼；內容相同的以出現順序區分 / Identify each change by its content; equal ones by their order.
+/// 依序比對磁碟內容，無法核對的意見不列入 / Match comments to files on disk, omitting unverified locations.
+QHash<int, int> locateReviewComments(const CheckpointStore& store, const QList<ReviewComment>& open);
+/// 用基準版本的行號區分相同的修改，避免還原其中一處後其他處的識別碼跟著改變。
+/// Use the base line to distinguish equal edits so reverting one leaves the other ids intact.
 QList<ReviewHunk> reviewHunks(const QString& path, const QString& before, const QString& after);
 /// 改過的範圍；整個檔案算一處時是空的 / The changed ranges; none when the whole file is one change.
 QList<DiffHunk> ranges(const ReviewFile& file);
@@ -103,7 +122,7 @@ std::optional<QByteArray> withoutHunk(const QByteArray& disk, const QString& pat
 
 // 以下在工作執行緒執行 / The following run on a worker.
 
-Review readReview(const CheckpointStore& store, const ReviewRequest& request);
+Review readReview(const CheckpointStore& store, const ReviewRequest& request, const QList<ReviewComment>& comments = {});
 ReviewTexts readReviewTexts(const CheckpointStore& store, const TreeChange& change);
 bool saveSeen(const CheckpointStore& store, const QSet<QByteArray>& seen);
 /// 記下這個檔案看過的內容，使用者之後在同一處再改，也不必重看一次。texts 無效時自己讀

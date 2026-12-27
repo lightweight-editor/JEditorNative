@@ -8,12 +8,17 @@
 #include "ui/NotificationCenter.h"
 
 #include "McpClient.h"
+#include "RestoreWorkingDirectory.h"
 
 #include <QAction>
 #include <QClipboard>
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QLockFile>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QTimer>
 #include <QStatusBar>
 #include <QTemporaryDir>
 
@@ -24,6 +29,8 @@
 #include <QTcpSocket>
 #include <QToolButton>
 #include <QtTest>
+
+#include <cstdio>
 
 #include <algorithm>
 #include <memory>
@@ -151,12 +158,23 @@ private slots:
         }
         const QJsonObject result = jsonBody(response + socket.readAll()).value("result").toObject();
         QCOMPARE(result.value("content").toArray().first().toObject().value("text").toString(), QString("* main.py"));
+        // 編輯器可能在下一個回覆送出前關閉。此時 HTTP 連線仍在等候。
+        // The editor may close while an HTTP client is still waiting for the next reply.
+        QTcpSocket waiting;
+        waiting.connectToHost(QHostAddress::LocalHost, port);
+        QVERIFY(waiting.waitForConnected(Client::kStopMs));
+        waiting.write(post(request("tools/call", 10, {{"name", "get_open_files"}, {"arguments", QJsonObject{}}})));
+        QTRY_VERIFY(helper.canReadLine());
+        QCOMPARE(QJsonDocument::fromJson(helper.readLine()).object().value("tool").toString(), QString("get_open_files"));
         helper.closeWriteChannel();
-        QVERIFY(helper.waitForFinished(5000));
+        QVERIFY(helper.waitForFinished(Client::kStopMs));
+        QCOMPARE(helper.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(helper.exitCode(), 0);
     }
 
     void windowAnswersToolsForTheOpenProject() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         QFile file(dir.filePath("main.py"));
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write("print('on disk')\n");
@@ -201,6 +219,7 @@ private slots:
 
     void everyClientFindsTheWindowOfItsOwnWorktree() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         const QString main = QDir::cleanPath(dir.filePath("main"));
         // 另一個 worktree 就放在主專案底下，代理工具常這樣做 / The other worktree lies below the main project, as agent tools often do.
         const QString other = main + "/.trees/other";
@@ -235,6 +254,7 @@ private slots:
 
     void theUserDecidesWhatClientsMayDo() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         writeFile(dir.filePath("main.py"), "x = 1\n");
         je::MainWindow window;
         window.startWith(QDir::cleanPath(dir.path()));
@@ -258,13 +278,313 @@ private slots:
         QCOMPARE(client.call("read_file", {{"path", "main.py"}}), QString("x = 1\n"));
         // 權限只屬於這個專案 / The level belongs to this project only.
         QTemporaryDir unrelated;
+        const RestoreWorkingDirectory restoreSecond;
         je::MainWindow second;
         second.startWith(QDir::cleanPath(unrelated.path()));
         QVERIFY(actionNamed(second, "Read the Project")->isChecked());
     }
 
+    void leavingProtectsFailedReviewWrites() {
+        QTemporaryDir first;
+        QTemporaryDir other;
+        const RestoreWorkingDirectory restore;
+        const QString target = other.filePath("other.py");
+        writeFile(target, "print(1)\n");
+        je::MainWindow window;
+        window.startWith(first.path());
+        window.show();
+        auto* store = window.findChild<je::ReviewCommentStore*>();
+        auto* queue = window.findChild<je::CheckpointQueue*>();
+        QVERIFY(store && queue);
+        store->whenLoaded(&window, [] {});
+        QTRY_VERIFY(!store->storagePath().isEmpty());
+        const auto path = store->storagePath();
+        writeFile(path, "[]");
+        int prompts = 0;
+        bool safeDefault = true;
+        auto choice = QMessageBox::Cancel;
+        QTimer check;
+        connect(&check, &QTimer::timeout, &window, [&] {
+            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                ++prompts;
+                safeDefault &= box->objectName() == "unsavedReviewComments" && box->defaultButton() == box->button(QMessageBox::Cancel);
+                if (auto* button = box->button(choice)) button->click();
+                else box->reject();
+            }
+        });
+        check.start(5);
+        QVERIFY(store->add({.path = "main.py", .line = 1, .text = "Please check"}) > 0);
+        QVERIFY(store->busy());
+        QVERIFY(!window.close());
+        QTRY_COMPARE(prompts, 1);
+        QVERIFY(window.isVisible() && !store->localCopy().isEmpty());
+        auto* copy = window.findChild<QPushButton*>("reviewCommentsCopyLocal");
+        QTRY_VERIFY(copy && copy->isVisible());
+        window.startWith(target);
+        QCOMPARE(prompts, 2);
+        QVERIFY(safeDefault);
+        QCOMPARE(queue->project(), first.path());
+        QVERIFY(!store->localCopy().isEmpty());
+        for (auto* editor : window.findChildren<je::CodeEditor*>()) {
+            QVERIFY(editor->filePath() != target);
+        }
+        choice = QMessageBox::Discard;
+        window.startWith(other.path());
+        QCOMPARE(prompts, 3);
+        QCOMPARE(queue->project(), other.path());
+        QVERIFY(store->localCopy().isEmpty());
+        QFile disk(path);
+        QVERIFY(disk.open(QIODevice::ReadOnly));
+        QCOMPARE(disk.readAll(), QByteArray("[]"));
+    }
+
+    void switchingAfterAReviewReplyWaitsForTheLatestWrite() {
+        QTemporaryDir first;
+        QTemporaryDir other;
+        const RestoreWorkingDirectory restore;
+        const QString target = other.filePath("other.py");
+        writeFile(target, "print(2)\n");
+        je::MainWindow window;
+        window.startWith(first.path());
+        auto* store = window.findChild<je::ReviewCommentStore*>();
+        auto* queue = window.findChild<je::CheckpointQueue*>();
+        QVERIFY(store && queue);
+        store->whenLoaded(&window, [] {});
+        QTRY_VERIFY(!store->storagePath().isEmpty());
+        const auto path = store->storagePath();
+        const int id = store->add({.path = "main.py", .line = 1, .text = "Check"});
+        QVERIFY(id > 0);
+        bool saved = false;
+        store->setHandled(id, true, "Checked", [&](bool ok) { saved = ok; });
+        window.startWith(target);
+        QVERIFY(saved || queue->project() == first.path());
+        QTRY_COMPARE(queue->project(), other.path());
+        QVERIFY(saved);
+        QFile disk(path);
+        QVERIFY(disk.open(QIODevice::ReadOnly));
+        QCOMPARE(je::readReviewComments(disk.readAll()).value(0).note, QString("Checked"));
+        const auto editors = window.findChildren<je::CodeEditor*>();
+        QVERIFY(std::any_of(editors.cbegin(), editors.cend(), [&](auto* editor) { return editor->filePath() == target; }));
+    }
+
+    void reviewReplyWaitsForTheSave() {
+        const QString path = qEnvironmentVariable("JEDITOR_TEST_COMMENT_LOCK");
+        if (!path.isEmpty()) {
+            QLockFile lock(path);
+            QVERIFY(lock.tryLock(0));
+            (void)std::getchar();
+            return;
+        }
+        QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
+        writeFile(dir.filePath("main.py"), "x = 1\n");
+        je::MainWindow window;
+        window.startWith(QDir::cleanPath(dir.path()));
+        Client client(dir.path());
+        QVERIFY(client.call("get_review_comments").contains("no open review comments"));
+        auto* comments = window.findChild<je::ReviewCommentStore*>();
+        auto* queue = window.findChild<je::CheckpointQueue*>();
+        QVERIFY(comments && queue);
+        const int id = comments->add({.path = "main.py", .line = 1, .text = "Check this"});
+        QVERIFY(id > 0);
+        auto folder = std::make_shared<QString>();
+        bool ready = false;
+        queue->run(this, [folder](const je::CheckpointStore& store, const QString&) { *folder = store.folder; }, [&ready] { ready = true; });
+        QTRY_VERIFY(ready);
+        const QString file = *folder + "/comments.json";
+        QVERIFY(QFile::exists(file));
+        QProcess holder;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("JEDITOR_TEST_COMMENT_LOCK", file + ".lock");
+        holder.setProcessEnvironment(env);
+        holder.start(QCoreApplication::applicationFilePath(), {"reviewReplyWaitsForTheSave"});
+        QVERIFY(holder.waitForStarted());
+        QTRY_VERIFY(QFileInfo(file + ".lock").size() > 0);
+        const QString result = client.call("resolve_review_comment", {{"id", id}, {"note", "Verified"}});
+        const bool failed = client.failed;
+        holder.closeWriteChannel();
+        QVERIFY(holder.waitForFinished());
+        QCOMPARE(holder.exitCode(), 0);
+        QVERIFY2(failed && result.contains("could not be saved"), qPrintable(result));
+        QVERIFY(!comments->storageError().isEmpty());
+        QCOMPARE(je::readReviewComments(comments->localCopy()).value(0).note, QString("Verified"));
+        QVERIFY(client.call("get_review_comments").contains("need attention"));
+        QVERIFY(client.failed);
+        comments->retry();
+        QTRY_VERIFY(!comments->busy() && comments->storageError().isEmpty());
+        QFile saved(file);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(je::readReviewComments(saved.readAll()).value(0).note, QString("Verified"));
+        QVERIFY(client.call("get_review_comments").contains("no open review comments"));
+        QVERIFY(!client.failed);
+    }
+
+    void lateReviewReplyAfterReopening_data() {
+        QTest::addColumn<bool>("keepEarlier");
+        QTest::newRow("all retired") << false;
+        QTest::newRow("lower number remains") << true;
+    }
+
+    void lateReviewReplyAfterReopening() {
+        QFETCH(bool, keepEarlier);
+        QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
+        writeFile(dir.filePath("main.py"), "x = 1\n");
+        int retired = 0;
+        {
+            je::MainWindow window;
+            window.startWith(QDir::cleanPath(dir.path()));
+            Client client(dir.path());
+            QVERIFY(client.call("get_review_comments").contains("no open review comments"));
+            auto* store = window.findChild<je::ReviewCommentStore*>();
+            QVERIFY(store);
+            if (keepEarlier) {
+                store->add({.path = "main.py", .line = 1, .text = "Keep this one"});
+            }
+            store->add({.path = "main.py", .line = 1, .text = "Old instruction"});
+            const auto sent = QJsonDocument::fromJson(client.call("get_review_comments").toUtf8()).array();
+            QCOMPARE(sent.size(), keepEarlier ? 2 : 1);
+            retired = sent.last().toObject().value("id").toInt();
+            QVERIFY(retired > 0);
+            store->remove(retired);
+        }
+        je::MainWindow reopened;
+        reopened.startWith(QDir::cleanPath(dir.path()));
+        Client client(dir.path());
+        client.call("get_review_comments");
+        auto* store = reopened.findChild<je::ReviewCommentStore*>();
+        QVERIFY(store);
+        QCOMPARE(store->openCount(), keepEarlier ? 1 : 0);
+        store->addFromPullRequest({{.path = "main.py", .line = 1, .text = "New instruction", .source = "pr:7"}});
+        const auto answer = client.call("resolve_review_comment", {{"id", retired}, {"note", "Late answer"}});
+        QVERIFY2(client.failed && answer.contains("no review comment"), qPrintable(answer));
+        QCOMPARE(store->openCount(), keepEarlier ? 2 : 1);
+        QVERIFY(store->comments().last().id > retired);
+        QVERIFY(store->comments().last().note.isEmpty());
+    }
+
+    void twoAgentsKeepTheFirstReply_data() {
+        QTest::addColumn<bool>("replay");
+        QTest::newRow("same note resent") << true;
+        QTest::newRow("different note") << false;
+    }
+
+    void twoAgentsKeepTheFirstReply() {
+        QFETCH(bool, replay);
+        QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
+        je::MainWindow window;
+        window.startWith(dir.path());
+        Client first(dir.path());
+        Client second(dir.path());
+        QVERIFY(first.call("get_review_comments").contains("no open review comments"));
+        auto* store = window.findChild<je::ReviewCommentStore*>();
+        QVERIFY(store);
+        const auto id = store->add({.path = "main.py", .line = 1, .text = "Check the fix"});
+        QVERIFY(id > 0);
+        const auto pending = first.call("get_review_comments");
+        QCOMPARE(second.call("get_review_comments"), pending);
+        QSignalSpy handled(store, &je::ReviewCommentStore::handled);
+        const QJsonObject sent{{"id", id}, {"note", "Added a regression test"}};
+        QVERIFY(first.call("resolve_review_comment", sent).contains("left: 0"));
+        const auto other = second.call("resolve_review_comment", replay ? sent : QJsonObject{{"id", id}, {"note", "A different result"}});
+        QCOMPARE(second.failed, !replay);
+        if (!replay) {
+            QVERIFY(other.contains("different reply"));
+            QVERIFY(!other.contains(sent.value("note").toString()));
+        }
+        QCOMPARE(handled.size(), 1);
+        QCOMPARE(store->find(id)->note, sent.value("note").toString());
+        QFile disk(store->storagePath());
+        QVERIFY(disk.open(QIODevice::ReadOnly));
+        QCOMPARE(je::readReviewComments(disk.readAll()).value(0).note, store->find(id)->note);
+    }
+
+    void staleReplyCannotCloseTheNextReviewRound() {
+        QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
+        je::MainWindow window;
+        window.startWith(dir.path());
+        Client first(dir.path());
+        Client second(dir.path());
+        QVERIFY(first.call("get_review_comments").contains("no open review comments"));
+        auto* store = window.findChild<je::ReviewCommentStore*>();
+        QVERIFY(store);
+        const auto listing = first.ask("tools/list").value("result").toObject().value("tools").toArray();
+        QJsonObject schema;
+        for (const auto& tool : listing) {
+            if (tool.toObject().value("name") == "resolve_review_comment") {
+                schema = tool.toObject().value("inputSchema").toObject();
+            }
+        }
+        QCOMPARE(schema.value("properties").toObject().value("reply_revision").toObject().value("type").toString(), QString("string"));
+        QVERIFY(!schema.value("required").toArray().contains("reply_revision"));
+        const int id = store->add({.path = "main.py", .line = 1, .text = "Check refunds"});
+        QVERIFY(id > 0);
+        QJsonObject answer{{"id", id}, {"note", "Covered the rounding case"}};
+        QVERIFY(first.call("resolve_review_comment", answer).contains("left: 0"));
+        for (int round = 0; round < 2; ++round) {
+            store->setHandled(id, false);
+            const auto result = second.call("resolve_review_comment", answer);
+            QVERIFY2(second.failed && result.contains("get_review_comments"), qPrintable(result));
+            QCOMPARE(store->openCount(), 1);
+            QVERIFY(store->find(id)->note.isEmpty());
+            const auto pending = QJsonDocument::fromJson(first.call("get_review_comments").toUtf8()).array();
+            QCOMPARE(pending.size(), 1);
+            const auto item = pending.first().toObject();
+            QCOMPARE(item.value("id").toInt(), id);
+            const auto revision = item.value("reply_revision").toString();
+            QVERIFY(!revision.isEmpty() && revision != answer.value("reply_revision").toString());
+            QFile disk(store->storagePath());
+            QVERIFY(disk.open(QIODevice::ReadOnly));
+            const auto original = disk.readAll();
+            const auto copy = je::readReviewComments(original);
+            QCOMPARE(copy, store->comments());
+            QCOMPARE(je::serializeReviewComments(copy), original);
+            disk.close();
+            answer.insert("reply_revision", revision);
+            QVERIFY(first.call("resolve_review_comment", answer).contains("left: 0"));
+            QVERIFY(!first.failed);
+            QCOMPARE(store->openCount(), 0);
+        }
+    }
+
+    void reviewCommentsUseOnlyAvailableProjectText() {
+        QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
+        QVERIFY(QDir(dir.path()).mkdir("project"));
+        writeFile(dir.filePath("project/main.py"), "header\nmatch\nalso here\n");
+        writeFile(dir.filePath("project/large.py"), "header\nmatch\n" + QByteArray(1024 * 1024, ' '));
+        writeFile(dir.filePath("other.py"), "header\nmatch\n");
+        const auto root = dir.filePath("project");
+        je::MainWindow window;
+        window.startWith(root);
+        Client client(root);
+        QVERIFY(client.call("get_review_comments").contains("no open review comments"));
+        auto* store = window.findChild<je::ReviewCommentStore*>();
+        QVERIFY(store);
+        const auto add = [store](const QString& path, const QString& code) {
+            store->add({.path = path, .line = 9, .code = code, .text = "Check the change"});
+        };
+        add("main.py", "match");
+        add("large.py", "match");
+        add("../other.py", "match");
+        add("missing.py", "");
+        add("main.py", "also here");
+        const auto rows = QJsonDocument::fromJson(client.call("get_review_comments").toUtf8()).array();
+        QCOMPARE(rows.size(), 5);
+        QCOMPARE(rows.first().toObject().value("line").toInt(), 2);
+        QCOMPARE(rows.last().toObject().value("line").toInt(), 3);
+        for (const int i : {1, 2, 3}) {
+            const auto item = rows.at(i).toObject();
+            QCOMPARE(item.value("line").toInt(), 9);
+            QVERIFY(item.value("changed_since").toBool());
+        }
+    }
+
     void reviewCommentsAreReadAndAnswered() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         writeFile(dir.filePath("main.py"), "added later\nx = 1\n");
         je::MainWindow window;
         window.startWith(QDir::cleanPath(dir.path()));
@@ -294,6 +614,7 @@ private slots:
 
     void theProgressNoteIsKeptForTheOverview() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         writeFile(dir.filePath("main.py"), "x = 1\n");
         je::MainWindow window;
         window.startWith(QDir::cleanPath(dir.path()));
@@ -314,6 +635,7 @@ private slots:
 
     void theHelperEndsWithItsLastClient() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.startWith(QDir::cleanPath(dir.path()));
         const auto helpers = [&window] {

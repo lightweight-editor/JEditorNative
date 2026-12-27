@@ -1,7 +1,9 @@
 #include "core/Review.h"
 
 #include "core/Comparison.h"
+#include "core/HandoffPackage.h"
 #include "core/OwnEdits.h"
+#include "core/ReviewComments.h"
 #include "core/Settings.h"
 #include "core/SpaceChanges.h"
 #include "core/TextEncodings.h"
@@ -25,6 +27,8 @@ namespace {
 constexpr qint64 kMaxTextBytes = 1024 * 1024;
 constexpr qint64 kMaxAllTextBytes = 64LL * 1024 * 1024;
 constexpr int kMaxComparedFiles = 2000;
+// 除第一份預覽外，最多保留 1 MiB 的 UTF-16 內容 / At most 1 MiB of UTF-16 storage beyond the first preview.
+constexpr qsizetype kExtraPreviewUnits = 512 * 1024;
 constexpr char kSeenFile[] = "/seen";
 
 QString tr(const char* text) {
@@ -68,6 +72,24 @@ bool isInsideProject(const CheckpointStore& store, const QString& path) {
         }
     }
     return true;
+}
+
+QStringList commentSource(const CheckpointStore& store, const QString& path, qint64& left) {
+    if (!store.isValid() || !handoffFormat::safePath(path) || !isInsideProject(store, path)) {
+        return {};
+    }
+    QFile file(fullPath(store, path));
+    const QFileInfo info(file);
+    const qint64 limit = std::min(left, kMaxTextBytes);
+    if (info.isSymLink() || !info.isFile() || info.size() > limit || !file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    const auto bytes = file.read(limit + 1);
+    left -= bytes.size();
+    if (file.error() != QFile::NoError || !file.atEnd() || bytes.size() > limit) {
+        return {};
+    }
+    return reviewText(bytes).split(u'\n');
 }
 
 std::optional<QByteArray> readFile(const QString& path) {
@@ -160,7 +182,63 @@ void findSpace(const ReviewFile& file, const ReviewTexts& texts, QSet<QByteArray
     }
 }
 
-void addHunks(const CheckpointStore& store, Review& review) {
+int uniqueLine(const ReviewComment& comment, const QStringList& after) {
+    if (comment.deletedLine || comment.code.trimmed().isEmpty()) {
+        return 0;
+    }
+    const QStringList block = comment.code.split(u'\n');
+    int found = 0;
+    for (qsizetype i = 0; i + block.size() <= after.size(); ++i) {
+        if (std::equal(block.cbegin(), block.cend(), after.cbegin() + i)) {
+            if (found) {
+                return 0;
+            }
+            found = static_cast<int>(i) + 1;
+        }
+    }
+    return found;
+}
+
+void recheck(Review& review, const ReviewFile& file, const ReviewTexts& texts, const QList<ReviewComment>& comments) {
+    QStringList after;
+    for (const ReviewComment& comment : comments) {
+        if (!comment.handled || (comment.path != file.change.path && comment.path != file.change.oldPath)) {
+            continue;
+        }
+        if (after.isEmpty() && texts.valid) {
+            after = texts.after.split(u'\n');
+        }
+        const int line = uniqueLine(comment, after);
+        // 相鄰一行也可能改變原意。找不到唯一位置時請人定位，不猜測。
+        // An adjacent edit can change the meaning. Leave ambiguous locations for a person to find.
+        const auto near = [line, &comment](const ReviewHunk& hunk) {
+            const auto& range = hunk.range;
+            return range.currentStart <= qint64(line) + comment.lines - 1 &&
+                   range.currentStart + std::max(1, range.currentCount) >= line - 1;
+        };
+        if (!line || file.whole || std::any_of(file.hunks.cbegin(), file.hunks.cend(), near)) {
+            review.reconsider.insert(comment.id, line);
+        }
+    }
+}
+
+void keepPreview(Review& review, const ReviewFile& file, const ReviewTexts& texts, qsizetype& unitsLeft) {
+    if (file.whole || !texts.valid) {
+        return;
+    }
+    if (review.firstPath.isEmpty() && std::any_of(file.hunks.cbegin(), file.hunks.cend(), [&review](const ReviewHunk& hunk) { return !review.isSeen(hunk.id, {}); })) {
+        review.firstPath = file.change.path;
+    } else {
+        const qsizetype units = texts.before.capacity() + texts.after.capacity();
+        if (units > unitsLeft) {
+            return;
+        }
+        unitsLeft -= units;
+    }
+    review.previews.insert(file.change.path, texts);
+}
+
+void addHunks(const CheckpointStore& store, Review& review, const QList<ReviewComment>& comments) {
     QList<QByteArray> blobs;
     for (const ReviewFile& file : std::as_const(review.files)) {
         if (isText(file.change) && blobs.size() < 2 * kMaxComparedFiles) {
@@ -169,6 +247,7 @@ void addHunks(const CheckpointStore& store, Review& review) {
     }
     const QHash<QByteArray, QByteArray> contents = readBlobs(store, blobs, kMaxTextBytes);
     qint64 left = kMaxAllTextBytes;
+    qsizetype previewUnits = kExtraPreviewUnits;
     QStringList gained;
     QHash<QString, QList<TestChanges::Lost>> lost;
     for (ReviewFile& file : review.files) {
@@ -193,11 +272,8 @@ void addHunks(const CheckpointStore& store, Review& review) {
             findOwn(store, file, texts, review.own);
             findSpace(file, texts, review.space);
         }
-        const bool unseen = std::any_of(file.hunks.cbegin(), file.hunks.cend(), [&review](const ReviewHunk& hunk) { return !review.isSeen(hunk.id, {}); });
-        if (review.firstPath.isEmpty() && unseen) {
-            review.firstPath = change.path;
-            review.firstTexts = texts;
-        }
+        recheck(review, file, texts, comments);
+        keepPreview(review, file, texts, previewUnits);
     }
     for (ReviewFile& file : review.files) {
         file.hints += lostTestHints(lost.value(file.change.path), gained);
@@ -275,6 +351,37 @@ QString reviewText(const QByteArray& bytes) {
     return text;
 }
 
+QHash<int, int> locateReviewComments(const CheckpointStore& store, const QList<ReviewComment>& open) {
+    QHash<QString, QList<const ReviewComment*>> byFile;
+    for (const auto& comment : open) {
+        byFile[comment.path].append(&comment);
+    }
+    // 每個路徑只讀一次，依意見的順序分配額度，一次只保留一個檔案。
+    // Read each path once, in comment order for a predictable budget. Keep just one file in memory.
+    QHash<int, int> locations;
+    qint64 left = kMaxAllTextBytes;
+    int files = 0;
+    for (const auto& comment : open) {
+        const auto group = byFile.take(comment.path);
+        if (group.isEmpty()) {
+            continue;
+        }
+        if (++files > kMaxComparedFiles || left <= 0) {
+            break;
+        }
+        const auto lines = commentSource(store, comment.path, left);
+        if (lines.isEmpty()) {
+            continue;
+        }
+        for (const auto* item : group) {
+            if (const auto line = locateComment(*item, lines)) {
+                locations.insert(item->id, *line);
+            }
+        }
+    }
+    return locations;
+}
+
 SeenRule savedSeenRule() {
     const auto settings = openSettings();
     return {settings->value(QLatin1StringView(settings_keys::kReviewCountOwn), true).toBool(), settings->value(QLatin1StringView(settings_keys::kReviewIgnoreSpace), false).toBool()};
@@ -293,12 +400,11 @@ QList<DiffHunk> ranges(const ReviewFile& file) {
 QList<ReviewHunk> reviewHunks(const QString& path, const QString& before, const QString& after) {
     const TextComparison comparison = compareText(before, after);
     QList<ReviewHunk> hunks;
-    QHash<QByteArray, int> repeated;
     for (const DiffHunk& range : comparison.hunks) {
         const QByteArray old = comparison.left.mid(range.baseStart, range.baseCount).join(u'\n').toUtf8();
         const QByteArray current = comparison.right.mid(range.currentStart, range.currentCount).join(u'\n').toUtf8();
-        const QByteArray content = digest({path.toUtf8(), old, current, QByteArray::number(range.baseCount), QByteArray::number(range.currentCount)});
-        hunks.append({range, digest({content, QByteArray::number(repeated[content]++)})});
+        hunks.append({range, digest({path.toUtf8(), old, current, QByteArray::number(range.baseStart),
+                                    QByteArray::number(range.baseCount), QByteArray::number(range.currentCount)})});
     }
     return hunks;
 }
@@ -336,15 +442,89 @@ std::optional<QByteArray> withoutHunk(const QByteArray& disk, const QString& pat
     return encodeText(result.join(u'\n'), encoding);
 }
 
-Review readReview(const CheckpointStore& store, const ReviewRequest& request) {
+int scopeMatch(const QStringList& scope, const QString& path) {
+    bool restricted = false;
+    bool included = false;
+    for (const QString& entry : scope) {
+        const bool exclude = entry.startsWith(u'!');
+        const QStringView rule = QStringView(entry).sliced(exclude ? 1 : 0);
+        restricted |= !exclude;
+        if (rule.endsWith(u'/') ? path.startsWith(rule) : path == rule) {
+            if (exclude) {
+                return -1;
+            }
+            included = true;
+        }
+    }
+    return !restricted || included ? 1 : 0;
+}
+
+namespace {
+
+void groupFiles(const CheckpointStore& store, Review& review, const QList<TreeChange>& full) {
+    const auto& request = review.request;
+    const bool incremental = !request.confirmedTree.isEmpty();
+    QHash<QString, int> scopes;
+    QSet<QString> previous;
+    for (const TreeChange& change : full) {
+        const int match = std::min(scopeMatch(request.scope, change.oldPath), scopeMatch(request.scope, change.path));
+        review.outside += match <= 0;
+        scopes.insert(change.path, match);
+        scopes.insert(change.oldPath, match);
+    }
+    if (incremental) {
+        const auto earlier = compareTrees(store, request.tree, request.confirmedTree, &review.error);
+        if (!review.error.isEmpty()) {
+            review.error = tr("The confirmed version is no longer available. Review the full handoff.");
+            return;
+        }
+        for (const TreeChange& change : earlier) {
+            previous << change.path << change.oldPath;
+        }
+        review.from = request.confirmedTree;
+    }
+    const auto changes = incremental ? compareTrees(store, review.from, review.to, &review.error) : full;
+    if (!review.error.isEmpty()) {
+        return;
+    }
+    for (const TreeChange& change : changes) {
+        ReviewFile file{change, {}, false, {}};
+        file.scope = scopes.value(change.path, scopes.value(change.oldPath, 1));
+        if (incremental) {
+            const bool again = previous.contains(change.oldPath) || previous.contains(change.path);
+            const bool restored = !scopes.contains(change.path) && !scopes.contains(change.oldPath);
+            file.progress = restored ? ReviewProgress::Restored : again ? ReviewProgress::Again : ReviewProgress::New;
+        }
+        review.files.append(file);
+    }
+    std::stable_sort(review.files.begin(), review.files.end(), [](const ReviewFile& a, const ReviewFile& b) {
+        return a.progress != b.progress ? a.progress < b.progress : a.scope < b.scope;
+    });
+}
+
+}  // namespace
+
+Review readReview(const CheckpointStore& store, const ReviewRequest& request, const QList<ReviewComment>& comments) {
     Review review;
     review.request = request;
     review.points = checkpoints(store);
+    const bool handoff = request.base == ReviewBase::Point && request.handoffTime.isValid();
+    if (handoff && std::none_of(review.points.cbegin(), review.points.cend(), [&request](const Checkpoint& point) {
+            return point.kind == Checkpoint::Kind::Handoff && point.tree == request.tree && point.time == request.handoffTime;
+        })) {
+        review.error = tr("This handoff checkpoint is no longer available. Choose another comparison.");
+        return review;
+    }
     review.seen = readSeen(store);
     // 先同時問好上次提交，不等快照 / Ask for the last commit meanwhile instead of after the snapshot.
     QFuture<QString> head = QtConcurrent::run([&store] { return store.isPrivate ? QString() : headTree(store); });
-    review.to = snapshotTree(store, &review.error);
+    bool incomplete = false;
+    review.to = snapshotTree(store, &review.error, handoff ? &incomplete : nullptr);
     const QString lastCommit = head.result();
+    if (incomplete && review.error.isEmpty()) {
+        review.error = tr("Some new files were skipped. The handoff comparison is incomplete.");
+        return review;
+    }
     if (review.to.isEmpty()) {
         return review;
     }
@@ -360,10 +540,17 @@ Review readReview(const CheckpointStore& store, const ReviewRequest& request) {
         review.from = lastCommit;
         changes = compareTrees(store, review.from, review.to, &review.error);
     }
-    for (const TreeChange& change : std::as_const(changes)) {
-        review.files.append({change, {}, false, {}});
+    if (!review.error.isEmpty()) {
+        return review;
     }
-    addHunks(store, review);
+    if (handoff) {
+        groupFiles(store, review, changes);
+    } else {
+        for (const TreeChange& change : std::as_const(changes)) {
+            review.files.append({change, {}, false, {}});
+        }
+    }
+    addHunks(store, review, comments);
     return review;
 }
 
@@ -413,7 +600,7 @@ RevertResult revertReviewed(const CheckpointStore& store, const ReviewFile& file
     if (tree.isEmpty() || !recordCheckpoint(store, tree, Checkpoint::Kind::BeforeRevert, file.change.path)) {
         return {{}, error.isEmpty() ? tr("The checkpoint before the revert could not be saved.") : error};
     }
-    const bool wholeFile = file.whole || file.change.kind == TreeChange::Kind::Added || file.change.kind == TreeChange::Kind::Deleted;
+    const bool wholeFile = file.whole || file.change.kind != TreeChange::Kind::Modified;
     const RevertResult result = wholeFile ? revertWhole(store, file.change) : revertPart(store, file.change, id);
     for (const RevertedFile& reverted : result.files) {
         recordOwnEdit(store, reverted.path, asOwnEdit(reverted));

@@ -15,6 +15,8 @@
 #include "ui/TerminalPanel.h"
 #include "ui/TodoPanel.h"
 
+#include "RestoreWorkingDirectory.h"
+
 #include <QAction>
 #include <QComboBox>
 #include <QContextMenuEvent>
@@ -115,6 +117,7 @@ class TestProjectStructure : public QObject {
 
 private slots:
     void initTestCase() {
+        Q_INIT_RESOURCE(branding);
         QVERIFY(config_.isValid());
         QVERIFY(files_.isValid());
         qputenv("JEDITOR_CONFIG_DIR", config_.path().toUtf8());
@@ -239,6 +242,10 @@ private slots:
     }
 
     void closingTheProjectResetsItsState() {
+        const RestoreWorkingDirectory restore;
+        const bool homeAccessible = QDir::setCurrent(QDir::homePath());
+        QVERIFY(QDir::setCurrent(original_));
+        const auto expected = homeAccessible ? QDir::homePath() : QCoreApplication::applicationDirPath();
         je::MainWindow window;
         window.openProject(project_.root());
         // getcwd 傳回解析過連結的路徑（macOS 的 /var 是 /private/var）/ getcwd resolves links (macOS's /var is /private/var).
@@ -263,7 +270,8 @@ private slots:
         close->trigger();
         // 目前目錄、終端機、中斷點與索引都不再指向關掉的專案 / The current directory, terminals, breakpoints and
         // the index no longer point at the closed project.
-        QCOMPARE(QFileInfo(QDir::currentPath()).canonicalFilePath(), QFileInfo(QDir::homePath()).canonicalFilePath());
+        QCOMPARE(QFileInfo(QDir::currentPath()).canonicalFilePath(), QFileInfo(expected).canonicalFilePath());
+        QVERIFY(QFileInfo(QDir::currentPath()) != QFileInfo(project_.root()));
         QVERIFY(!terminals->currentTerminal());
         QVERIFY(breakpoints->paths().isEmpty());
         QVERIFY(index->root().isEmpty());
@@ -531,6 +539,7 @@ private slots:
         manager.refreshPythonInterpreter();
         QCOMPARE(manager.clientFor("python"), first);
         chosen = environment("env-b");
+        qRegisterMetaType<je::LspClient*>();
         QSignalSpy started(&manager, &je::LspManager::clientStarted);
         manager.refreshPythonInterpreter();
         QCOMPARE(started.size(), 1);

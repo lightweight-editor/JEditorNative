@@ -792,9 +792,10 @@ def matches_reference(node, module, qualified, shadowed):
 
 
 def passed_argument(call, declaration):
-    for keyword in call.keywords:
-        if keyword.arg == declaration.name:
-            return keyword.value
+    if declaration.node not in declaration.scope.args.posonlyargs:
+        for keyword in call.keywords:
+            if keyword.arg == declaration.name:
+                return keyword.value
     positional = declaration.scope.args.posonlyargs + declaration.scope.args.args
     if declaration.node in positional:
         index = positional.index(declaration.node)

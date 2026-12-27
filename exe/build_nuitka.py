@@ -830,7 +830,7 @@ def copy_helper_folders() -> None:
             shutil.copytree(source, DIST_DIR / folder, symlinks=True)
 
 
-def build(cmake: str, skip_native: bool) -> None:
+def build(cmake: str | None, skip_native: bool) -> None:
     """
     依序建置 C++ 模組與執行檔
     Build the C++ module, then the executable.
@@ -840,6 +840,7 @@ def build(cmake: str, skip_native: bool) -> None:
     :raises subprocess.CalledProcessError: 任何一步失敗時 / when a step fails
     """
     if not skip_native:
+        cmake = find_cmake(cmake)
         for step in native_steps():
             subprocess.run([cmake, *step], cwd=REPO_ROOT, check=True)
     environment = dict(os.environ)
@@ -885,7 +886,7 @@ def main() -> int:
     parser.add_argument("--cmake", help="path of cmake")
     parser.add_argument("--skip-native", action="store_true", help="reuse the C++ module already installed in src/")
     arguments = parser.parse_args()
-    build(find_cmake(arguments.cmake), arguments.skip_native)
+    build(arguments.cmake, arguments.skip_native)
     return 0
 
 

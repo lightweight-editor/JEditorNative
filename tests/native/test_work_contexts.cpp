@@ -6,6 +6,8 @@
 #include "ui/MainWindow.h"
 #include "ui/QuickOpenDialog.h"
 
+#include "RestoreWorkingDirectory.h"
+
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
@@ -194,6 +196,7 @@ private slots:
         settings->setValue("tasks/tracker/user", "dev@example.invalid");
         qputenv("JIRA_API_TOKEN", "jira-token");
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         write(dir.filePath("a.py"), "x = 1\n");
         for (const QStringList& arguments : QList<QStringList>{{"init", "-q", "-b", "main"}, {"add", "."},
                                                                {"-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "one"}}) {
@@ -251,6 +254,7 @@ private slots:
         QVERIFY(fixture.waitForReadyRead(15000));
         const QString url = "http:/" "/127.0.0.1:" + QString::fromLatin1(fixture.readLine().trimmed());
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.startWith(QDir::cleanPath(dir.path()));
         auto settings = je::openSettings();
@@ -278,6 +282,7 @@ private slots:
 
     void loadingAContextKeepsUnsavedTabs() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         for (const QString name : {"a.py", "b.py", "c.py"}) {
             write(dir.filePath(name), "x = 1\n");
         }

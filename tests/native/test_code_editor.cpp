@@ -1,4 +1,5 @@
 #include "core/BackgroundTasks.h"
+#include "core/IntegrationDraft.h"
 #include "core/LargeFile.h"
 #include "syntax/DocumentMirror.h"
 #include "syntax/SyntaxTree.h"
@@ -14,10 +15,12 @@
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
+#include <QCryptographicHash>
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QScopeGuard>
 #include <QSpinBox>
 #include <QTabWidget>
@@ -54,12 +57,99 @@ void placeCursor(je::CodeEditor& editor, int position) {
     editor.setTextCursor(cursor);
 }
 
+void selectRange(je::CodeEditor& editor, int start, int end) {
+    QTextCursor cursor(editor.document());
+    cursor.setPosition(start);
+    cursor.setPosition(end, QTextCursor::KeepAnchor);
+    editor.setTextCursor(cursor);
+}
+
+QToolButton* findButton(je::FindBar& bar, const QString& name) {
+    for (auto* button : bar.findChildren<QToolButton*>()) {
+        if (button->text() == name || (button->isCheckable() && button->accessibleName() == name)) {
+            return button;
+        }
+    }
+    return nullptr;
+}
+
 }  // namespace
 
 class TestCodeEditor : public QObject {
     Q_OBJECT
 
 private slots:
+    void adoptingSelectedEditsIsOneUndoAndNeverWrites() {
+        QTemporaryDir dir;
+        const QByteArray disk = QString::fromUtf8("費用😀\r\nold\r\nsame\r\nlast\r\n").toUtf8();
+        je::AdoptionFile file;
+        file.path = writeFile(dir, "cases.txt", disk);
+        file.digests.back() = QCryptographicHash::hash(disk, QCryptographicHash::Sha256);
+        file.encoding = "UTF-8";
+        file.separator = "\r\n";
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(file.path, nullptr));
+        const QString original = editor.currentText();
+        editor.insertPlainText("my case\n");
+        const QString before = editor.currentText();
+        const int revision = editor.textRevision();
+        const int first = static_cast<int>(before.indexOf("old"));
+        const int last = static_cast<int>(before.indexOf("last"));
+        const QList<je::AdoptionEdit> edits{{first, "old", "new"}, {last, "last", "final"}};
+        QVERIFY(!editor.applyAdoption(file, revision, {edits.first(), {last, "stale", "fail"}}));
+        QVERIFY(!editor.applyAdoption(file, revision, {edits.first(), {first + 1, "ld", "fail"}}));
+        QVERIFY(!editor.applyAdoption(file, revision, {edits.first(), {999, "", "fail"}}));
+        QCOMPARE(editor.currentText(), before);
+        QVERIFY(editor.applyAdoption(file, revision, edits));
+        const QString adopted = QString(before).replace("old", "new").replace("last", "final");
+        QCOMPARE(editor.currentText(), adopted);
+        QVERIFY(editor.document()->isModified());
+        QCOMPARE(editor.lineSeparator(), "\r\n");
+        QCOMPARE(readFile(file.path), disk);
+        editor.insertPlainText("later");
+        QVERIFY(!editor.applyAdoption(file, revision, edits));
+        editor.undo();
+        QCOMPARE(editor.currentText(), adopted);
+        editor.undo();
+        QCOMPARE(editor.currentText(), before);
+        QVERIFY(!editor.applyAdoption(file, revision, edits));
+        editor.undo();
+        QCOMPARE(editor.currentText(), original);
+        editor.redo();
+        editor.redo();
+        QCOMPARE(editor.currentText(), adopted);
+        QCOMPARE(readFile(file.path), disk);
+    }
+
+    void adoptionRequiresAnUnchangedEditablePrimaryDocument() {
+        QTemporaryDir dir;
+        je::AdoptionFile file;
+        file.path = writeFile(dir, "file.txt", "original\n");
+        file.digests.back() = QCryptographicHash::hash("original\n", QCryptographicHash::Sha256);
+        file.encoding = "UTF-8";
+        file.separator = "\n";
+        je::CodeEditor editor;
+        QVERIFY(editor.loadFile(file.path, nullptr));
+        QVERIFY(editor.canAdopt(file));
+        je::CodeEditor split(&editor);
+        QVERIFY(!split.canAdopt(file));
+        editor.setReadOnly(true);
+        QVERIFY(!editor.canAdopt(file));
+        editor.setReadOnly(false);
+        editor.beginOthersChange();
+        QVERIFY(!editor.canAdopt(file));
+        editor.endOthersChange();
+        editor.setLineSeparator("\r\n");
+        QVERIFY(!editor.canAdopt(file));
+        editor.setLineSeparator("\n");
+        file.path = writeFile(dir, "different.txt", "original\n");
+        QVERIFY(!editor.canAdopt(file));
+        QVERIFY(editor.loadFile(file.path, nullptr));
+        QVERIFY(editor.canAdopt(file));
+        writeFile(dir, "different.txt", "external edit\n");
+        QVERIFY(!editor.canAdopt(file));
+    }
+
     void restoringALargeRevisionIsUndoableAndKeepsTheOriginalDiskVersion() {
         QTemporaryDir dir;
         const auto path = writeFile(dir, "history.txt", "old\r\n");
@@ -839,6 +929,114 @@ private slots:
         QCOMPARE(many.spans.size(), qsizetype(je::FindBar::kMaxHighlights));
     }
 
+    void replaceOneStaysInsideTheOriginalSelection() {
+        je::CodeEditor editor;
+        editor.setPlainText("foo\nfoo");
+        selectRange(editor, 0, 4);
+        je::FindBar bar;
+        bar.setEditor(&editor);
+        bar.showBar(true);
+        bar.findChild<QLineEdit*>("findText")->setText("foo");
+        selectRange(editor, 4, 7);
+        findButton(bar, "Replace")->click();
+        QCOMPARE(editor.currentText(), QString("foo\nfoo"));
+        QCOMPARE(editor.textCursor().selectionStart(), 0);
+        findButton(bar, "Replace")->click();
+        QCOMPARE(editor.currentText(), QString("\nfoo"));
+    }
+
+    void selectionModeNeverWidensToAnotherDocument() {
+        je::CodeEditor first;
+        je::CodeEditor second;
+        first.setPlainText("foo\nfoo");
+        second.setPlainText("foo foo");
+        selectRange(first, 0, 4);
+        je::FindBar bar;
+        bar.setEditor(&first);
+        bar.showBar(true);
+        bar.findChild<QLineEdit*>("findText")->setText("foo");
+        bar.setEditor(&second);
+        findButton(bar, "Replace all")->click();
+        QCOMPARE(second.currentText(), QString("foo foo"));
+        bar.setEditor(&first);
+        findButton(bar, "Replace all")->click();
+        QCOMPARE(first.currentText(), QString("\nfoo"));
+    }
+
+    void replaceAllKeepsWordBoundariesOutsideTheScope() {
+        je::CodeEditor editor;
+        editor.setPlainText("scatter");
+        selectRange(editor, 1, 4);
+        je::FindBar bar;
+        bar.setEditor(&editor);
+        bar.showBar(true);
+        findButton(bar, "In selection")->click();
+        findButton(bar, "Words")->click();
+        findButton(bar, "Replace all")->click();
+        QCOMPARE(editor.currentText(), QString("scatter"));
+        QVERIFY(!editor.document()->isModified());
+    }
+
+    void regexReplacementUsesTheHighlightedCaptures() {
+        je::CodeEditor editor;
+        editor.setPlainText("xa xa");
+        je::FindBar bar;
+        bar.setEditor(&editor);
+        bar.showBar(true);
+        auto* find = bar.findChild<QLineEdit*>("findText");
+        findButton(bar, "Regex")->click();
+        find->setText("(?<=(x))(a)");
+        for (auto* field : bar.findChildren<QLineEdit*>()) {
+            if (field != find) {
+                field->setText("\\2\\1");
+            }
+        }
+        bar.findNext(false);
+        findButton(bar, "Replace")->click();
+        QCOMPARE(editor.currentText(), QString("xax xa"));
+        findButton(bar, "Replace all")->click();
+        QCOMPARE(editor.currentText(), QString("xaxx xax"));
+        editor.undo();
+        QCOMPARE(editor.currentText(), QString("xax xa"));
+    }
+
+    void zeroLengthMatchesAreSkippedForNavigationAndReplaceAll() {
+        je::CodeEditor editor;
+        editor.setPlainText("baa");
+        je::FindBar bar;
+        bar.setEditor(&editor);
+        bar.showBar(true);
+        findButton(bar, "Regex")->click();
+        auto* find = bar.findChild<QLineEdit*>("findText");
+        find->setText("a*");
+        for (auto* field : bar.findChildren<QLineEdit*>()) {
+            if (field != find) {
+                field->setText("!");
+            }
+        }
+        bar.findNext(false);
+        QCOMPARE(editor.textCursor().selectedText(), QString("aa"));
+        findButton(bar, "Replace all")->click();
+        QCOMPARE(editor.currentText(), QString("b!"));
+    }
+
+    void navigationBeyondTheHighlightsKeepsNonOverlappingMatches() {
+        je::CodeEditor editor;
+        constexpr int middle = 4 * je::FindBar::kMaxHighlights;
+        editor.setPlainText(QString("a").repeated(middle + 4));
+        je::FindBar bar;
+        bar.setEditor(&editor);
+        bar.showBar(false);
+        bar.findChild<QLineEdit*>("findText")->setText("aa");
+        placeCursor(editor, middle + 1);
+        bar.findNext(false);
+        QCOMPARE(editor.textCursor().selectionStart(), middle + 2);
+        bar.findNext(false);
+        QCOMPARE(editor.textCursor().selectionStart(), 0);
+        bar.findNext(true);
+        QCOMPARE(editor.textCursor().selectionStart(), middle + 2);
+    }
+
     void findBarCountsSmallDocumentsAtOnceAndLargeOnesOnAWorker() {
         je::CodeEditor editor;
         editor.setPlainText("x = x\n");
@@ -863,6 +1061,29 @@ private slots:
         QTextCursor start(editor.document());
         start.insertText("alpha ");
         QTRY_COMPARE(count->text(), QString("%1 match(es)").arg(lines + 1));
+    }
+
+    void gutterClicksStayOutOfTheHostAndTextNavigation() {
+        struct Host final : QWidget {
+            int presses = 0;
+            int releases = 0;
+            void mousePressEvent(QMouseEvent*) override { ++presses; }
+            void mouseReleaseEvent(QMouseEvent*) override { ++releases; }
+        } host;
+        je::CodeEditor editor(&host);
+        host.resize(600, 400);
+        editor.resize(host.size());
+        editor.setPlainText("sample = 1\n");
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        QSignalSpy jump(&editor, &je::CodeEditor::definitionRequested);
+        const auto y = editor.cursorRect(QTextCursor(editor.document())).center().y();
+        QTest::mouseClick(editor.gutter(), Qt::LeftButton, Qt::ControlModifier, {1, y});
+        QCOMPARE(jump.size(), 0);
+        QCOMPARE(host.presses, 0);
+        QCOMPARE(host.releases, 0);
+        QTest::mouseClick(editor.viewport(), Qt::LeftButton, Qt::ControlModifier, {1, y});
+        QCOMPARE(jump.size(), 1);
     }
 
     void foldColumnGrowsWithTheEditorFont() {

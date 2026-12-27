@@ -43,8 +43,20 @@ add_library(jeditor_core STATIC
     core/ModelPrices.cpp
     core/RunningAgents.cpp
     core/AgentHandoff.cpp
+    core/AssignmentReview.cpp
+    core/HandoffTeam.cpp
+    core/HandoffImpact.cpp
+    core/HandoffGaps.cpp
+    core/HandoffPackage.cpp
+    core/HandoffReply.cpp
+    core/ReplyChecklist.cpp
+    core/HandoffAnchors.cpp
+    core/TestConditions.cpp
     core/WorktreeOverview.cpp
+    core/WorktreeComparison.cpp
+    core/IntegrationDraft.cpp
     core/ReviewComments.cpp
+    core/ReviewCommentFile.cpp
     core/TextSearch.cpp
     core/UsageSearch.cpp
     core/NavigationPreview.cpp
@@ -195,7 +207,13 @@ add_library(jeditor_core STATIC
     plugins/plugins.qrc
     core/LspFeatures.cpp
     core/TodoScan.cpp
+    core/CaseSequence.cpp
+    core/SequenceTrial.cpp
+    core/SequencePackage.cpp
+    core/SequenceRule.cpp
     core/PytestResults.cpp
+    core/PytestDebug.cpp
+    core/PytestDebug.h
     core/ColorScheme.cpp
     core/AppearanceCatalog.cpp
     core/FileKinds.cpp
@@ -271,6 +289,7 @@ add_library(jeditor_syntax STATIC
     syntax/SyntaxOutline.cpp
     syntax/SyntaxNavigation.cpp
     syntax/PythonRelations.cpp
+    syntax/PythonInterfaceChanges.cpp
     syntax/PythonEndpoints.cpp
     syntax/PythonRouteFacts.cpp
     syntax/PythonDiagram.cpp
@@ -341,6 +360,38 @@ add_library(jeditor_ui STATIC
     ui/AgentConversationsView.cpp
     ui/AgentLaunchForm.cpp
     ui/AgentPanel.cpp
+    ui/AgentHandoffDialog.cpp
+    ui/HandoffSplit.cpp
+    ui/HandoffInbox.cpp
+    ui/HandoffReassign.cpp
+    ui/AssignmentReviewDialog.cpp
+    ui/HandoffOpinions.cpp
+    ui/HandoffIntegration.cpp
+    ui/HandoffImpactView.cpp
+    ui/HandoffQuestions.cpp
+    ui/CaseCoverage.cpp
+    ui/HandoffTransfer.cpp
+    ui/HandoffReplies.cpp
+    ui/CaseComparison.cpp
+    ui/RerunDialog.cpp
+    ui/CaseSequenceDialog.cpp
+    ui/SequenceRuns.cpp
+    ui/SequenceHandoff.cpp
+    ui/SequenceTransfer.cpp
+    ui/SequenceReplies.cpp
+    ui/SequenceDebug.cpp
+    ui/SequenceVerification.cpp
+    ui/SequenceCheckDialog.cpp
+    ui/SequenceRuns.h
+    ui/RerunPlan.cpp
+    ui/WorktreePairs.cpp
+    ui/WorktreePairs.h
+    ui/AgentHandoffHistory.cpp
+    ui/AgentHandoffWorkflow.cpp
+    ui/AgentInbox.cpp
+    ui/DebugHandoff.cpp
+    ui/AgentHandoffTerms.cpp
+    ui/AgentHandoffAcceptance.cpp
     ui/AgentLimitsView.cpp
     ui/AgentUsageView.cpp
     ui/AgentWatch.cpp
@@ -357,6 +408,9 @@ add_library(jeditor_ui STATIC
     ui/GitWorktreeDialogs.cpp
     ui/IssueBrowser.cpp
     ui/WorktreeCleanupDialog.cpp
+    ui/WorktreeComparisonDialog.cpp
+    ui/IntegrationDraftDialog.cpp
+    ui/IntegrationDraftDialog.h
     ui/InteractiveRebaseDialog.cpp
     # 主工具列的專案與 VCS 小工具、分支彈出選單 / The main toolbar's project and VCS widgets and the branch popup
     ui/MainToolbarWidgets.cpp
@@ -426,6 +480,7 @@ add_library(jeditor_ui STATIC
     # Python Packages 工具視窗與位元組碼 / The Python Packages tool window and bytecode
     ui/MainWindowPackages.cpp
     ui/PyPiClient.cpp
+    ui/PackageListing.cpp
     ui/PythonPackagesPanel.cpp
     ui/RequirementsInspector.cpp
     ui/SyncRequirementsDialog.cpp
@@ -442,6 +497,7 @@ add_library(jeditor_ui STATIC
     ui/PluginMarketplaceWidget.cpp
     ui/MainWindowTests.cpp
     ui/TestsPanel.cpp
+    ui/HandoffTests.cpp
     ui/GitExtras.cpp
     ui/BreakpointDialog.cpp
     ui/PlotsPanel.cpp

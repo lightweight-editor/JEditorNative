@@ -77,6 +77,14 @@ struct CoverageNode {
     QList<int> children;
 };
 
+struct CaseCoverage {
+    int run = 0;
+    QString node;
+    QString tree;
+    QString config;
+    bool operator==(const CaseCoverage&) const = default;
+};
+
 struct CoverageSnapshot {
     enum class State { Empty, TooLarge, Ready };
     State state = State::Empty;
@@ -86,6 +94,8 @@ struct CoverageSnapshot {
     bool limited = false;
     /// 開始執行的時間；之後改過的檔案，行號已經對不上 / When the run began. The line numbers no longer fit a file changed since.
     QDateTime measured;
+    CaseCoverage source;
+    bool forCase(const QString& node, const QString& tree, const QString& config) const;
 };
 
 CoverageSnapshot readCoverageSnapshot(const QString& filePath, const QString& workingDirectory,

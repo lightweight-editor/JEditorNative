@@ -33,6 +33,7 @@ public:
     // 審查視窗用：由它決定看哪一處、哪些已看過，工具列上的按鈕收起來
     // For the review window, which decides what is shown and what was seen; the buttons of the toolbar are hidden.
     void useExternalNavigation(int firstHunk);
+    void setFoldUnchanged(bool enabled);
     void selectHunk(int index);
     void setSeen(const QSet<int>& seen);
     int currentHunk() const { return current_; }
@@ -57,6 +58,16 @@ public:
     std::function<void()> onCurrentChanged;
 
 private:
+    struct Fold {
+        int first;
+        int last;
+    };
+    void foldContext();
+    void reveal(int first, int last);
+    void revealSelection(const QPlainTextEdit* view);
+    void revealMarks(const QSet<int>& lines);
+    void applyFolds();
+    void placeButtons(QPlainTextEdit* view);
     void startComparison(const QString& initialLeft = {}, const QString& initialRight = {});
     void showChanges(bool first);
     void paintHunks();
@@ -83,6 +94,9 @@ private:
     QSet<int> seen_;
     QSet<int> commented_;
     QSet<int> hinted_;
+    QList<Fold> folds_;
+    bool foldUnchanged_ = false;
+    bool layingOut_ = false;
     int firstHunk_ = 0;
     int current_ = -1;
     bool running_ = false;

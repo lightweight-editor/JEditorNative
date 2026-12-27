@@ -3,7 +3,8 @@
 #include "ui/MainWindow.h"
 #include "ui/PerfRunner.h"
 
-#include <QScopeGuard>
+#include "RestoreWorkingDirectory.h"
+
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -40,8 +41,7 @@ private slots:
         QFile file(project.filePath("a.py"));
         QVERIFY(file.open(QIODevice::WriteOnly) && file.write("first = 1\nsecond = 2\n") > 0);
         file.close();
-        const QString original = QDir::currentPath();
-        const auto restore = qScopeGuard([original] { QDir::setCurrent(original); });
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.openProject(project.path());
         je::CodeEditor* current = nullptr;

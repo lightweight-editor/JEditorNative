@@ -22,6 +22,7 @@
 #include "ui/Theme.h"
 #include "ui/PlotsPanel.h"
 #include "ui/PythonDiscovery.h"
+#include "ui/PythonPackagesPanel.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/RunConfigDialog.h"
 #include "ui/RunJobs.h"
@@ -460,6 +461,8 @@ DebugLaunch MainWindow::debugLaunch(const RunConfig& config, const RunCommand& c
     launch.python = command.program;
     launch.workingDirectory = command.workingDirectory;
     launch.environment = command.environment;
+    launch.orderedCases = command.orderedCases;
+    launch.targetCase = command.targetCase;
     launch.arguments = QProcess::splitCommand(config.parameters);
     if (config.kind == RunConfig::Kind::Module) {
         launch.module = config.target;
@@ -472,6 +475,9 @@ DebugLaunch MainWindow::debugLaunch(const RunConfig& config, const RunCommand& c
         if (module >= 0 && module + 1 < arguments.size()) {
             launch.module = arguments[module + 1];
             launch.arguments = arguments.mid(module + 2);
+            if (!launch.orderedCases.isEmpty()) {
+                launch.pythonArguments = arguments.first(module);
+            }
         } else {
             const qsizetype runner = std::find_if(arguments.cbegin(), arguments.cend(),
                                                   [](const QString& a) { return a.endsWith(QStringLiteral(".py")); })
@@ -594,6 +600,7 @@ void MainWindow::applySettings() {
     }
     enforceTabLimit();
     lsp_->refreshPythonInterpreter();
+    if (auto* panel = findChild<PythonPackagesPanel*>()) panel->syncEnvironment(projectRoot_);
 }
 
 QString MainWindow::projectInterpreter() const {

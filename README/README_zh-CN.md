@@ -31,7 +31,9 @@ Linux 安装包需要 glibc 2.38 或更高版本，例如 Ubuntu 24.04 或 Debia
 - **[审查 AI 的修改](../docs/review-ai-changes.md)**（英文）：按几个键就能看完上次审查之后的所有修改，已经提交的、从没打开过的文件也包括在内。
   跳过的测试、新增的依赖、没有测试运行过的新代码都会有提示。
 - **同时与多个代理合作**：在独立的工作树中启动 Claude Code、Codex 或其他代理，看得到谁在工作、谁在等你、谁做完了，并把审查意见、失败的测试、
-  问题或调试器的状态交给它。
+  问题或调试器的状态交给它。你可以[按顺序复现 pytest 失败](../docs/run-debug-test.md#reproduce-a-failure-in-order)、
+  [分配工作并验收](../docs/collaboration-ai.md#split-a-handoff-and-check-the-combined-result)，再[将选中的改动带回编辑器](../docs/git.md#bring-selected-changes-into-the-editor)，每个文件可一次撤销。
+  也可以[用三个工作树离线练习](../docs/collaboration-ai.md#practice-with-three-worktrees)，在交接前核对两份分工。
 - **看得到每个代理和它的花费**：无需设置就能找出这台电脑上运行中的代理，支持 Claude Code、Codex、Gemini CLI、Antigravity CLI、Copilot CLI、OpenCode
   等 20 多种。大部分都看得到 token 与估算花费，并可按模型、代理、项目或日期分组。
 - **让代理使用编辑器**：通过 MCP 获得语言服务器的答案、运行测试、共用你的调试会话。每个项目能做到什么程度由你决定。

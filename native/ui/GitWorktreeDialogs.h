@@ -4,6 +4,7 @@
 #include "core/GitWorktrees.h"
 #include "core/WorktreeCleanup.h"
 #include "core/WorktreeOverview.h"
+#include "ui/IntegrationDraftDialog.h"
 
 #include <QDialog>
 #include <QElapsedTimer>
@@ -25,6 +26,9 @@ namespace je {
 
 class AgentMonitor;
 class GitRepository;
+struct Coordination;
+struct IntegrationReport;
+struct WorktreeComparison;
 
 /// 開啟一個資料夾當專案，由主視窗問要用哪個視窗 / Open a folder as a project; the main window asks which window to use.
 using OpenFolder = std::function<void(const QString& path)>;
@@ -57,10 +61,14 @@ public:
         std::optional<RequestClient> client = {};
         /// 選一個議題，再以 newWorktree 開工 / Choose an issue, which then starts through newWorktree.
         std::function<void()> chooseIssue = {};
+        std::function<void(const Coordination&)> coordinate = {};
+        std::function<void(const IntegrationReport&)> integration = {};
+        IntegrationDraftHooks draft = {};
     };
 
     GitWorktreesDialog(QWidget* parent, GitRepository* repository, Hooks hooks);
     ~GitWorktreesDialog() override;
+    void done(int result) override;
 
     /// 新增工作樹，先填好分支與要做的事；那個分支已經有工作樹時，在那裡啟動代理
     /// Adds a worktree with the branch and the task filled in. When a worktree has that branch already, the agent starts there.
@@ -80,6 +88,9 @@ private:
     void cleanUp();
     void reviewCurrent();
     void updateButtons();
+    QList<GitWorktree> markedTrees() const;
+    void updatePairs();
+    void compare(QWidget* parent, const GitWorktree& first, const WorktreeComparison* sampled = nullptr);
     const GitWorktree* current() const;
     void addWorktree(const WorktreeStart& start = {});
     void askNewWorktree(const QStringList& branches, const QStringList& starts, const WorktreeStart& start);
@@ -103,6 +114,9 @@ private:
     bool reading_ = false;
     QTreeWidget* list_;
     QPushButton* review_;
+    QPushButton* compare_;
+    QPushButton* pairs_;
+    QLabel* selection_;
     QPushButton* start_;
     QPushButton* add_;
     QPushButton* fromIssue_;

@@ -100,6 +100,72 @@ The list is also the overview when several agents work side by side. While it is
 **Review**, `Enter` or a double-click opens the review of that worktree, in its own window or in the one that has it open already.
 Tests that an agent runs in a terminal are not listed. Those it runs through the [MCP server](collaboration-ai.md#mcp-server) are.
 
+### Compare two worktrees
+
+In **Git › Worktrees…**, select the first worktree (A) and click **Compare…**. Choose B from the list. If only one
+other worktree is available, the comparison starts right away.
+
+Each side shows what changed since the common ancestor of the two commits. This includes committed changes, edits on
+disk and new files within the checkpoint limits. Ignored new files and unsaved editor changes are excluded. Save your
+edits and click **Refresh** to update the snapshots. A warning appears if the snapshot skips new files.
+
+- **Changed in both** groups matching paths, including unambiguous renames. A shared path alone does not imply a conflict.
+  **Same result** means both sides end up with the same path, file mode and contents, or both delete the file.
+- Select a file in this group to compare A on the left with B on the right. The preview is read-only and leaves review
+  progress intact. Binary files, links, submodules and files over 1 MiB show their status instead of a text comparison.
+- **Only A** and **Only B** list the remaining changes. To review either side on its own, close the comparison and choose
+  **Review** in the worktree list.
+
+### Coordinate edits to the same lines
+
+Choose **Analyze Overlaps** in the comparison. **Overlaps only** narrows the list to edits that meet in the common ancestor.
+Move between matches and compare the ancestor with A and B. Check the unknown count too. Even separate edits can change the same behavior.
+
+Check the sections to discuss, choose which behavior to keep and add a note. Include code only where needed.
+Choose **Review Coordination…** and check the destination project and terminal. If either side changed, compare again.
+Pasting leaves the text in the local terminal for you to send with `Enter`. It never applies a merge.
+
+### Compare several worktrees
+
+Check three to six folders in **Worktrees** and choose **Compare Pairs…**. Each pair uses its own common ancestor.
+Filter by path and open a pair to inspect overlapping lines. Refresh one tree to recalculate only the pairs that use it.
+
+In the two-way comparison, select files or ranges and choose **Check Integration…**. Pick a third worktree and
+compare the three panes. Record a reason if you consider different text equivalent. Refresh after edits.
+Choose **Use in Acceptance** from the destination window to attach the report. This check reads saved files and
+leaves merging to you.
+
+### Bring selected changes into the editor
+
+1. Open the destination project. Compare the two source worktrees and choose **Analyze Overlaps**.
+   Check A or B beside each **range** you want. Choose **Check Integration…** and select the open project.
+2. Choose **Preview in Editor…**, select a file, then choose **Open and Preview**. Amber lines are your unsaved
+   edits. Check **Sources** for the original, both sources and the saved destination. **Affected work** shows
+   the conditions and assignments linked to the selected range.
+3. If edits touch each other or overlap your work, open **Resolve**. Edit **Keep in editor** and choose
+   **Use This Text**, or choose **Skip Region**. **Discard Edits** removes only unfinished text in that box.
+   Changing the selection can invalidate previous resolutions. Resolve or uncheck all blocked changes in the file.
+4. Check **I reviewed this file** and choose **Apply to Editor**. The editor changes just that file.
+   **Undo** reverses the entire operation. Undo any later typing first. You decide when to save.
+5. Save and choose **Recheck**. In **Saved comparison**, check for missing ranges and extra edits.
+   **Back to Integration** refreshes the saved report. Review the decisions before choosing **Use in Acceptance**.
+   Recheck any links to an earlier version in [Check integration](collaboration-ai.md#review-downstream-changes).
+
+You can pause or skip a file. Closing the list leaves editor tabs and the Git index untouched. It discards the
+list and any manual resolutions you have yet to apply. If another worktree changes, refresh the comparison.
+
+Preview up to 100 ranges in 20 files at a time. The editor accepts existing UTF-8 text files up to 256 KiB
+with matching paths and modes and a common ancestor. It preserves line endings and whether the last line
+ends in a newline. Review renamed, new, deleted, linked, read-only and shared files separately.
+
+### Check Python callers across worktrees
+
+Open a pair even if the two trees have no changed files in common. Choose **Check Interfaces…**, select changed
+Python files and a direction, then choose **Analyze**. Compare the original and revised parameter lists with calls
+on the other side. You can also select an integration worktree. **Use Selected Calls** adds checked findings to a
+coordination draft. Review unresolved imports and dynamic calls manually. The analysis reads saved source without
+importing project modules. Run the affected tests in the destination.
+
 ### Bring ignored files along
 
 A new worktree holds only what Git tracks, so files such as `.env` are missing. Name them in a `.worktreeinclude` file in the project
@@ -149,16 +215,27 @@ comments in the text, mostly parts of a template, are left out, and so is what g
 **Clean Up…** in the worktree list finds the worktrees that are done, and removes the ticked ones at once. A worktree is done when
 
 - its pull request is merged, or its commits are in the main branch, and
-- it has no uncommitted changes, is not locked, and neither this window nor an agent uses it.
+- it has no uncommitted changes, is not locked and has no detected agent or editor window using it.
 
 The others are listed too, in grey, with the reason why they stay. Below a finished worktree you see the files that Git ignores and that
 exist nowhere else, such as a changed `.env` or a folder with notes. Such a worktree is not ticked, so look at the files first. Folders that
 are made again, such as `.venv`, `node_modules` and `build`, are not mentioned.
 
+Choose **Refresh** to check the worktrees, merges, open windows, running agents and ignored files. The refreshed list starts with
+all boxes clear. If removal stopped, check the **State** column on that row. Point at the text for the full message.
+Batch cleanup leaves a worktree in place if it detects an agent using it, the local merge no longer holds or ignored files unique to
+it have changed. The list shows up to 200 entries. The check covers paths, sizes and modification times, plus the contents of files
+up to 4 MiB each within a 16 MiB total. Back up any files you need before removing the worktree.
+
 The branches are deleted as well unless you clear **Also delete their branches**. The Git log in the editor notes the commit each one was
-at, so `git branch <name> <commit>` brings it back. Nothing is ever removed on its own.
+at, so `git branch <name> <commit>` brings it back. A branch that has moved or is now checked out elsewhere stays in place.
+Nothing is ever removed on its own.
 
 **Remove…** deletes the folder and keeps the branch. It asks again when the folder has changes that are not committed.
+Both removal commands wait for the editor's Git processes to leave that folder. Close any editor window using the worktree or one
+of its subfolders and stop agents working there. The check can see windows sharing this settings directory and agents whose folders
+the editor can identify. Switching branches, making a new commit or locking
+the worktree after it was listed prevents its removal. Review the updated list before trying again.
 
 ## Submodules
 

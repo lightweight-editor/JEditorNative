@@ -67,6 +67,9 @@ Debugging uses `debugpy`, which the editor offers to install in the project's in
 | Show where the program is paused | `Alt+F10` |
 | See all breakpoints | `Ctrl+Shift+F8` |
 
+- **Jump to Cursor** skips the intervening statements. If Python refuses a jump at function entry, choose an
+  executable line in the same function or press `F8` before trying again. If the program stopped somewhere else
+  in the meantime, check the call stack and select the destination again.
 - **Breakpoints** can have a condition, a hit count or a message to log instead of stopping. Right-click the red dot.
   `Ctrl+Alt+Shift+F8` sets one that works only once. **Add Function…** in the list of breakpoints stops whenever a
   function with that name is called.
@@ -97,7 +100,92 @@ page, with the same keys. **Run › JavaScript › Node.js Interpreter…** choo
 - To take over a failed test, select it and press **Debug Test**, or right-click it. The program stops at the line that failed,
   with its variables, without a breakpoint. This works on a remote host and in a container too.
 - **Send to Agent** hands the failures, or the stopped debugger, to a [coding agent](collaboration-ai.md#hand-work-to-an-agent).
+- **Add to Handoff Draft** takes the selected failures from one local pytest run, or all failures when nothing is selected.
+  After pasting, **Rerun Handoff Tests** uses their full node IDs and original configuration. Keep the original tab open.
+  A missed, skipped or cancelled case prevents an all-pass result. The worktree overview keeps the original configuration's result.
+  Switch entries in **Agents › Recent Handoffs** to rerun another set. Each result stays with its handoff.
+  **Samples match** means the saved files matched before and after the run and at the latest check.
+  It cannot rule out changes that were undone between checks. Save any edits and rerun if files changed or could not be verified.
 - `Alt+Shift+R` runs the last tests again.
+
+- In **Cases**, compare each node ID with its previous result. Use **Rerun checked** to retry a subset.
+  Run the complete target list to verify a handoff. For a missing case, run the local suite, compare the full IDs
+  and choose **Confirm replacement**. Use **Debug failure** to investigate a failure.
+- At a stop, use **Run › Choose Stop Details for Handoff…**. Only the reason and location start checked.
+  Select loaded frames and variables, mask sensitive values and preview the text. Remember a selection to compare
+  stops in this session. Resuming expires the stop. Sharing text leaves control with the current debugger owner.
+- To verify changes in another worktree, use **Preview checked** and copy the list. Run the destination's local pytest
+  configuration first. Open **Integration tests** there to preview the clipboard and check the destination.
+  Only exact node IDs from its local results qualify. Choose **Add tests**, repeat for other sources, then run
+  **Rerun Handoff Tests**. Only the destination run counts.
+
+### Verify a fix case by case
+
+- In the handoff results, use **Errors only** to find setup and execution errors. A later pass after an error
+  shows that execution recovered. It takes an earlier assertion failure to demonstrate a fix.
+- Select a case and choose **Compare runs**. Describe the expected failure and enter its location.
+  Use **Run as original** and **Run as candidate** on the corresponding saved versions. Inspect the full node ID,
+  assertions, parameters, skips, known fixtures and configuration. Changed or unknown conditions limit the comparison.
+  Rerun locally even if an imported file includes a result.
+- Choose **Measure case** to run just that test with coverage. **Changed lines** shows which measured cases
+  reached a line, partial branches and missing data. Save and measure again after editing. Choose a line to debug
+  only after checking which session controls the debugger.
+
+### Reproduce a failure in order
+
+In **Tests**, select a local pytest failure and choose **Compare execution order…**. Select another run to
+compare occurrences of the same node. Open **Fixtures** or **Go to Source** to inspect the code. A test
+that ran earlier is a lead. To check whether it matters, run these comparisons.
+
+1. Pick **Use as target**, then **Target only** and **Run trial**.
+2. Keep the cases that should precede the target. Use **Add prerequisite…** to select any other case from
+   this report. Drag or move the rows. Choose **In the listed order** and run again.
+3. Choose **Target first** to move only the target. Check the observed order in **Trials**. Each trial
+   starts one new process. A plugin can change the order that pytest actually uses.
+4. Pin a failure and a control. Check the steps that must stay, omit half of the remaining prerequisites
+   and inspect both lists before running. Use an earlier trial to try a different subset. The shortest
+   observed reproduction may still contain unnecessary steps.
+
+The window keeps 20 trials, including up to two pinned trials. Switching projects clears them. Parallel
+runs, skipped cases, incomplete events and changed files cannot prove a fix. The event limit is 5,000 cases
+or 4 MiB. Each trial accepts up to 50 steps. You still need to verify the original test targets.
+
+If the same order on the same saved version also failed, choose **View counterexample** to inspect that trial.
+Your prepared order stays in place. If the trial has expired, you can still see its number. Review the discrepancy
+before accepting a later pass. While any trial of that order and configuration remains, the window keeps the latest
+failure number for up to 20 versions. Removing the last matching trial clears those numbers.
+
+Use **Add to Handoff Draft** on a saved trial. Check the preview before including node IDs. Parameter
+values may contain private data. You can prepare separate assignments for investigation and regression
+tests. Review the scope and recipient of each draft. After you paste it, press Enter in the terminal to send it.
+
+In **Prepare trial**, choose **Debug sequence…**. Check the controller, steps and target. Choose the
+step and line for a breakpoint, then start debugging. At a stop, inspect the actual position, hit count
+and first failure. Expand the cache fields you need before selecting them for a two-stop comparison.
+The selected values expire with the session. Return to the order and run it again for verification.
+[Share the order and compare replies](collaboration-ai.md#share-a-pytest-order-with-another-agent).
+
+#### Require an order for acceptance
+
+In **Check integration…**, select a criterion and open **Order requirements…**. Select a failing trial
+from before the fix. Run the same order on the saved changes with the same local mapping and configuration.
+Choose the passing trial and optionally add a target-first control. In **Tests**, choose **Run full configuration…**.
+
+Review changes to tests and fixtures. A later failure on this version requires another successful trial.
+Removing the failed entry cannot clear that requirement. Select **Reference only** for a comparison that
+should not block acceptance. Each required environment and the original handoff still need verification.
+
+### Plan reruns across configurations
+
+Choose **Plan reruns** in the handoff test toolbar. Check the reason for each suggestion. Select a local report with
+the same full node ID, mark the environment **Required** if needed and choose **Apply environment**. Run each group
+separately. **Next unverified** finds remaining cases. Use the conflicting outcomes filter to compare configurations.
+You still need a full run of the original targets for acceptance.
+
+For a failed case choose **Debug failure**. Check the controller and breakpoint first. Expected values use text equality
+or inequality. At a stop, select loaded variables and check the local history preview before choosing **Remember Checked
+Variables**. Up to 20 fields per stop and two stops stay in the current session. **Clear comparison** removes them.
+Only current selections can go into a draft. Resuming invalidates that stop.
 
 For pytest fixtures, `Ctrl+B` on a parameter opens the fixture, `Ctrl+Q` shows its scope and documentation, and completion
 suggests fixtures in a test's parameter list.

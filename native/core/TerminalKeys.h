@@ -11,6 +11,8 @@ namespace je {
 /// sends nothing. applicationCursor is DECCKM (cursor keys as ESC O x).
 QByteArray terminalKeyBytes(int key, Qt::KeyboardModifiers modifiers, const QString& text, bool applicationCursor);
 
+QString terminalPasteText(QString text, bool bracketed);
+
 /// 貼上的文字：換行改成 Enter（\r），開啟括號貼上模式時前後加上標記，讓殼層不會逐行執行。
 /// Pasted text: line breaks become Enter (\r), and with bracketed paste on it is wrapped in markers
 /// so the shell does not run it line by line.

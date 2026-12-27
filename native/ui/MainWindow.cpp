@@ -10,6 +10,7 @@
 #include "core/Interpreter.h"
 #include "core/ProcessStats.h"
 #include "core/ProjectRoot.h"
+#include "core/ReviewComments.h"
 #include "core/Settings.h"
 #include "ui/AgentLimitsView.h"
 #include "ui/CodeEditor.h"
@@ -24,6 +25,7 @@
 #include "ui/EmptyEditor.h"
 #include "ui/FindBar.h"
 #include "ui/GitIntegration.h"
+#include "ui/AgentHandoffDialog.h"
 #include "ui/Icons.h"
 #include "ui/UsagePanel.h"
 #include "ui/ReplaceJob.h"
@@ -48,6 +50,7 @@
 #include "ui/SearchPanel.h"
 #include "ui/SettingsDialog.h"
 #include "ui/SettingsTransferDialog.h"
+#include "ui/ShareSession.h"
 #include "ui/SnippetController.h"
 #include "ui/TestsPanel.h"
 #include "ui/TaskIndicator.h"
@@ -110,6 +113,13 @@ constexpr double kFirstRunBottomShare = 0.28;
 // 以 16 像素行高設計的尺寸，經 scaled() 跟著字型縮放 / Sizes designed at a 16-pixel line height, scaled with the font.
 constexpr int kStatusBarHeight = 28;
 constexpr int kStatusLabelMargin = 5;
+
+QPlainTextEdit* createLogView(QWidget* parent) {
+    auto* log = new QPlainTextEdit(parent);
+    log->setReadOnly(true);
+    log->setMaximumBlockCount(kLogLineLimit);
+    return log;
+}
 
 }  // namespace
 
@@ -207,8 +217,8 @@ void MainWindow::createDocks() {
     connect(projectTree_, &ProjectView::pathRenamed, this, &MainWindow::onPathRenamed);
     connect(projectTree_, &ProjectView::pathDeleted, this, &MainWindow::onPathDeleted);
     connect(projectTree_, &ProjectView::reindexRequested, fileIndex_, &FileIndex::refresh);
-    connect(projectTree_, &ProjectView::message, this,
-            [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
+    const auto showMessage = [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); };
+    connect(projectTree_, &ProjectView::message, this, showMessage);
 
     problems_ = new ProblemsPanel(lsp_, this);
     connect(problems_, &ProblemsPanel::sendRequested, this, &MainWindow::sendToAgent);
@@ -218,14 +228,10 @@ void MainWindow::createDocks() {
     connect(search_, &SearchPanel::written, this, &MainWindow::recordOwnChanges);
     usages_ = new UsagePanel(fileIndex_, [this] { return editors(); }, this);
     connect(usages_, &UsagePanel::resultsReady, this, [this] { showBottomPanel(usages_); });
-    connect(usages_, &UsagePanel::message, this, [this](const QString& text) {
-        statusBar()->showMessage(text, kStatusMessageMs);
-    });
+    connect(usages_, &UsagePanel::message, this, showMessage);
     createDebugPanel();
     createTestsPanel();
-    log_ = new QPlainTextEdit(this);
-    log_->setReadOnly(true);
-    log_->setMaximumBlockCount(kLogLineLimit);
+    log_ = createLogView(this);
     bottomTabs_ = toolWindows_->tabs(ToolSide::Bottom);
     bottomDock_ = toolWindows_->dock(ToolSide::Bottom);
     toolWindows_->addPanel(QStringLiteral("problems"), problems_, tr("Problems"));
@@ -248,18 +254,44 @@ void MainWindow::createDocks() {
     connect(usages_, &LocationsPanel::locationActivated, this, open);
     connect(debugPanel_, &DebugPanel::locationActivated, this, open);
 
+    createGitDock();
+    connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
+    connect(git_, &GitIntegration::sendRequested, this, &MainWindow::sendToAgent);
+    connect(git_, &GitIntegration::message, this, showMessage);
+    connect(terminal_, &TerminalPanel::locationActivated, this, open);
+    createCodeIntelligence();
+}
+
+void MainWindow::createGitDock() {
+    using Access = IntegrationDraftHooks::Access;
+    IntegrationDraftHooks draft;
+    draft.editor = [this](const QString& project, const QString& path, Access access) -> CodeEditor* {
+        if (pathKey(projectRoot_) != pathKey(project)) {
+            return nullptr;
+        }
+        auto* editor = access == Access::Open ? openFile(path) : editorForPath(path);
+        auto* current = currentEditor();
+        if (current && current->isSecondaryView()) {
+            current = current->primaryEditor();
+        }
+        if (!editor || (access != Access::Find && current != editor)
+            || (access != Access::Find && share_ && share_->editor() && share_->editor()->document() == editor->document())) {
+            return nullptr;
+        }
+        return editor;
+    };
+    draft.owner = [this](const ChangeRef& ref) { return handoff_ ? handoff_->integrationOwner(ref) : QString(); };
+    draft.project = [this] { return projectRoot_; };
+    draft.impact = [this](const ChangeRef& ref) { return handoff_ ? handoff_->integrationImpact(ref) : tr("Unassigned"); };
     git_ = new GitIntegration(this, projectDock_,
                               {[this] { return currentEditor(); }, [this] { return editors(); },
                                [this](const QString& path) { openFile(path); },
                                [this](std::function<void()> resume) { return saveAll(std::move(resume)); },
                                [this](const QString& path) { requestOpenProject(path); },
                                [this](const QString& path) { reviewProject(path); }, [this] { return agents_; },
-                               [this](const QString& folder, const AgentRequest& request) { projectWindow(folder)->startAgent(request); }, [this] { startOnIssue(); }});
-    connect(git_, &GitIntegration::log, this, &MainWindow::appendLog);
-    connect(git_, &GitIntegration::sendRequested, this, &MainWindow::sendToAgent);
-    connect(git_, &GitIntegration::message, this, [this](const QString& text) { statusBar()->showMessage(text, kStatusMessageMs); });
-    connect(terminal_, &TerminalPanel::locationActivated, this, open);
-    createCodeIntelligence();
+                               [this](const QString& folder, const AgentRequest& request) { projectWindow(folder)->startAgent(request); }, [this] { startOnIssue(); },
+                               [this](const Coordination& value) { handoffDialog()->addCoordination(value); },
+                               [this](const IntegrationReport& report) { handoffDialog()->setIntegration(report); }, draft});
 }
 
 QAction* MainWindow::addAction(QMenu* menu, const QString& text, const QKeySequence& shortcut,
@@ -699,8 +731,7 @@ void MainWindow::start(const LaunchRequest& request) {
         restoreSession();
         return;
     }
-    openProject(info.isDir() ? request.path : findProjectRoot(info.absolutePath()));
-    showRequested(request);
+    openProject(info.isDir() ? request.path : findProjectRoot(info.absolutePath()), [this, request] { showRequested(request); });
 }
 
 void MainWindow::showRequested(const LaunchRequest& request) {
@@ -723,15 +754,15 @@ void MainWindow::answer(const LaunchRequest& request) {
     if (request.background) {
         return;
     }
-    if (!request.terminal.isEmpty() && arriveAtAgent(request.terminal)) {
+    if (!request.terminal.isEmpty() && (arriveAtAgent(request.terminal, request.turn) || !request.turn.isEmpty())) {
         return;
     }
     bringToFront();
     showRequested(request);
 }
 
-void MainWindow::openProject(const QString& root) {
-    if (!confirmClose(editors(), [this, root] { openProject(root); }) || !confirmStopProjectProcesses()) {
+void MainWindow::openProject(const QString& root, std::function<void()> opened) {
+    if (!confirmLeaveProject([this, root, opened] { openProject(root, opened); })) {
         return;
     }
     hideWelcome();
@@ -755,6 +786,9 @@ void MainWindow::openProject(const QString& root) {
     openAgentPanelAtStart();
     offerInterruptedAgents();
     announceDevContainer();
+    if (opened) {
+        opened();
+    }
 }
 
 void MainWindow::updateTerminalContext() {
@@ -1088,6 +1122,7 @@ bool MainWindow::awaitSaves(const QList<CodeEditor*>& targets, std::function<voi
 }
 
 bool MainWindow::confirmClose(const QList<CodeEditor*>& toClose, const std::function<void()>& resume) {
+    IntegrationDraftDialog::cancelApplying(this, toClose);
     if (!awaitSaves(toClose, resume)) {
         return false;
     }
@@ -1403,8 +1438,38 @@ void MainWindow::saveSession() {
     settings->setValue(settings_keys::kOpenFiles, open);
 }
 
+bool MainWindow::confirmLeaveProject(const std::function<void()>& resume, bool closingWindow) {
+    afterCommentSave_ = {};
+    const auto writing = [this, &resume] {
+        if (!comments_->saving()) {
+            return false;
+        }
+        afterCommentSave_ = resume;
+        statusBar()->showMessage(tr("Saving review comments…"), kStatusMessageMs);
+        return true;
+    };
+    // 確認對話框開著時也可能收到回覆 / A reply may arrive while another confirmation is open.
+    if (writing() || !confirmClose(editors(), resume) || (handoff_ && !handoff_->canCloseTransfer()) ||
+        !IntegrationDraftDialog::closeUnder(this) || (!closingWindow && !confirmStopProjectProcesses()) || writing()) {
+        return false;
+    }
+    if (comments_->localCopy().isEmpty()) {
+        return true;
+    }
+    QMessageBox question(QMessageBox::Warning, tr("Unsaved Review Comments"),
+                         tr("Leaving will discard unsaved review comments and replies. Cancel to copy them or retry in Review."),
+                         QMessageBox::Discard | QMessageBox::Cancel, this);
+    question.setObjectName(QStringLiteral("unsavedReviewComments"));
+    question.setDefaultButton(QMessageBox::Cancel);
+    if (question.exec() == QMessageBox::Discard) {
+        return true;
+    }
+    showReview();
+    return false;
+}
+
 void MainWindow::closeEvent(QCloseEvent* event) {
-    if (!confirmClose(editors(), [this] { close(); })) {
+    if (!confirmLeaveProject([this] { close(); }, true)) {
         event->ignore();
         return;
     }

@@ -2,6 +2,8 @@
 
 #include "core/GitParse.h"
 #include "core/GitRepository.h"
+#include "core/LaunchRequest.h"
+#include "core/Settings.h"
 #include "core/WorktreeCleanup.h"
 #include "ui/GitWorktreeDialogs.h"
 #include "ui/WorktreeCleanupDialog.h"
@@ -16,6 +18,7 @@
 #include <QPushButton>
 #include <QSignalSpy>
 #include <QTreeWidget>
+#include <QtConcurrentRun>
 
 namespace {
 
@@ -84,6 +87,26 @@ struct WithWorktrees {
         return je::judgeWorktree(git, worktree(branch), repo.dir.path(), found, inUse);
     }
 };
+
+void prepareRequests(const WithWorktrees& work, const QTemporaryDir& tools) {
+    work.init();
+    for (const QString& branch : {"done", "secret", "open", "onward"}) {
+        work.add(branch);
+        work.commit(branch, branch + ".py");
+    }
+    const QString merged = work.head("onward");
+    work.commit("onward", "more.py");
+    work.write("secret", ".env", "TOKEN=2");
+    const auto save = [&tools](const QString& name, const QByteArray& text) {
+        QFile file(tools.filePath(name));
+        QVERIFY(file.open(QIODevice::WriteOnly) && file.write(text) == text.size());
+    };
+    save("gh_fake.py", kFakeClient);
+    save("done.json", json({request(1, "CLOSED", work.head("done")), request(2, "MERGED", work.head("done"))}));
+    save("secret.json", json({request(3, "MERGED", work.head("secret"))}));
+    save("open.json", json({request(4, "OPEN", work.head("open"), "FAILURE")}));
+    save("onward.json", json({request(5, "MERGED", merged)}));
+}
 
 }  // namespace
 
@@ -205,7 +228,9 @@ private slots:
         QVERIFY(je::removeWorktree(work.repo.context(), worktree, false).contains("new.txt"));
         QVERIFY(QFile::exists(work.folder("topic") + "/new.txt"));
         const QString after = work.commit("topic", "new.txt");
-        QCOMPARE(je::removeWorktree(work.repo.context(), worktree, false), QString());
+        QVERIFY(!je::removeWorktree(work.repo.context(), worktree, false).isEmpty());
+        QVERIFY(QDir(work.folder("topic")).exists());
+        QCOMPARE(je::removeWorktree(work.repo.context(), work.worktree("topic"), false), QString());
         // 分支又往前走了，不刪 / The branch moved on, so it is kept.
         QVERIFY(!je::deleteFinishedBranch(work.repo.context(), "topic", before).isEmpty());
         QCOMPARE(work.head("topic"), after);
@@ -215,30 +240,216 @@ private slots:
         QVERIFY(!work.repo.git({"config", "--local", "--list"}).contains("branch.topic"));
     }
 
+    void cleanupWaitsForReadersAndRechecksBeforeRemoval() {
+        const WithWorktrees work;
+        work.init();
+        work.add("topic");
+        const auto topic = work.worktree("topic");
+        const auto git = work.repo.context();
+        auto reader = git;
+        reader.root = topic.path + "/.";
+        const auto access = je::gitFolderAccess(reader.root);
+        QCOMPARE(access.get(), je::gitFolderAccess(topic.path).get());
+        QVERIFY(access.get() != je::gitFolderAccess(git.root).get());
+        const QStringList command{"rev-parse", "HEAD"};
+        QVERIFY(je::runGitWorker(reader, command).ok);
+        QReadLocker held(access.get());
+        auto removal = QtConcurrent::run([git, topic] { return je::removeWorktree(git, topic, false); });
+        // 寫入排隊時 Qt 會拒絕新的讀取，不靠固定延遲猜哪一邊先執行。
+        // A queued writer stops new readers. Observe it instead of guessing the scheduling order with a sleep.
+        const auto queued = [&access] {
+            if (!access->tryLockForRead()) {
+                return true;
+            }
+            access->unlock();
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(queued() || removal.isFinished(), kTimeoutMs);
+        QVERIFY(!removal.isFinished());
+        QVERIFY(!je::runGitWorker(reader, command).ok);
+        QVERIFY(je::runGitWorker(git, command).ok);
+        work.write("topic", "late.txt", "keep me");
+        held.unlock();
+        QTRY_VERIFY_WITH_TIMEOUT(removal.isFinished(), kTimeoutMs);
+        QVERIFY2(removal.result().contains("late.txt"), qPrintable(removal.result()));
+        QVERIFY(QFile::exists(topic.path + "/late.txt"));
+        QVERIFY(je::runGitWorker(reader, command).ok);
+    }
+
+    void changingBranchesAtTheSameCommitKeepsTheFolder() {
+        const WithWorktrees work;
+        work.init();
+        work.add("topic");
+        const auto before = work.worktree("topic");
+        work.repo.git({"-C", before.path, "checkout", "-q", "-b", "new-topic"});
+        QCOMPARE(work.head("new-topic"), before.head);
+        QVERIFY(!je::removeWorktree(work.repo.context(), before, false).isEmpty());
+        QVERIFY(!je::removeWorktree(work.repo.context(), before, true).isEmpty());
+        QCOMPARE(work.worktree("new-topic").path, before.path);
+        QVERIFY(QDir(before.path).exists());
+    }
+
+    void refreshAfterAnIgnoredFileChanges() {
+        const WithWorktrees work;
+        work.init();
+        work.add("topic");
+        work.commit("topic", "done.py");
+        work.merge("topic");
+        work.write("topic", ".env", "TOKEN=1");
+        je::GitRepository repository;
+        repository.setProjectRoot(work.repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(repository.hasStatus(), kTimeoutMs);
+        je::WorktreeCleanupDialog dialog(&repository, {je::parseWorktrees(work.repo.git(je::worktreeListArguments())), {}});
+        dialog.show();
+        auto* list = dialog.findChild<QTreeWidget*>("cleanupList");
+        auto* remove = dialog.findChild<QPushButton*>("cleanupRemove");
+        QTRY_VERIFY_WITH_TIMEOUT(remove->isEnabled(), kTimeoutMs);
+        QCOMPARE(list->topLevelItem(0)->childCount(), 0);
+        QSignalSpy completed(&dialog, &je::WorktreeCleanupDialog::removed);
+        work.write("topic", ".env", "TOKEN=2");
+        remove->click();
+        QVERIFY(completed.wait(kTimeoutMs));
+        QVERIFY(QFile::exists(work.folder("topic") + "/.env"));
+        QVERIFY(QFile::exists(work.folder("topic") + "/done.py"));
+        QVERIFY(!remove->isEnabled());
+        auto* refresh = dialog.findChild<QPushButton*>("cleanupRefresh");
+        QVERIFY(refresh && refresh->isEnabled());
+        work.add("z-next");
+        work.commit("z-next", "next.py");
+        work.merge("z-next");
+        refresh->click();
+        QVERIFY(!refresh->isEnabled() && !remove->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), kTimeoutMs);
+        QCOMPARE(list->topLevelItemCount(), 2);
+        auto* row = list->topLevelItem(0);
+        QCOMPARE(row->text(1), QString("topic"));
+        QCOMPARE(list->topLevelItem(1)->text(1), QString("z-next"));
+        QCOMPARE(list->topLevelItem(1)->checkState(0), Qt::Unchecked);
+        QVERIFY(!remove->isEnabled());
+        QCOMPARE(row->child(0)->text(0), QString(".env"));
+        QCOMPARE(row->checkState(0), Qt::Unchecked);
+        row->setCheckState(0, Qt::Checked);
+        QFile unique(work.folder("topic") + "/.env");
+        const auto previousTime = QFileInfo(unique).lastModified();
+        work.write("topic", ".env", "TOKEN=3");
+        QVERIFY(unique.open(QIODevice::ReadWrite));
+        QVERIFY(unique.setFileTime(previousTime, QFile::FileModificationTime));
+        unique.close();
+        remove->click();
+        QVERIFY(completed.wait(kTimeoutMs));
+        QVERIFY(QFile::exists(work.folder("topic") + "/.env"));
+        refresh->click();
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), kTimeoutMs);
+        list->topLevelItem(0)->setCheckState(0, Qt::Checked);
+        remove->click();
+        QVERIFY(completed.wait(kTimeoutMs));
+        QVERIFY(!QDir(work.folder("topic")).exists());
+        QVERIFY(QDir(work.folder("z-next")).exists());
+    }
+
+    void newlyStartedAgentKeepsItsWorktree() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("needs a test interpreter (JEDITOR_TEST_PYTHON)");
+        }
+        const WithWorktrees work;
+        work.init();
+        work.add("topic");
+        work.commit("topic", "done.py");
+        work.merge("topic");
+        je::GitRepository repository;
+        repository.setProjectRoot(work.repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(repository.hasStatus(), kTimeoutMs);
+        je::WorktreeCleanupDialog dialog(&repository, {je::parseWorktrees(work.repo.git(je::worktreeListArguments())), {}});
+        dialog.show();
+        auto* remove = dialog.findChild<QPushButton*>("cleanupRemove");
+        QTRY_VERIFY_WITH_TIMEOUT(remove->isEnabled(), kTimeoutMs);
+        work.repo.write("codex.py", "import sys\nprint('ready', flush=True)\nsys.stdin.read()\n");
+        QProcess agent;
+        agent.setWorkingDirectory(work.folder("topic"));
+        agent.start(python, {work.repo.dir.filePath("codex.py")});
+        QVERIFY(agent.waitForReadyRead(kTimeoutMs));
+        QSignalSpy completed(&dialog, &je::WorktreeCleanupDialog::removed);
+        remove->click();
+        const bool notified = completed.wait(kTimeoutMs);
+        agent.closeWriteChannel();
+        QVERIFY(agent.waitForFinished(kTimeoutMs));
+        QVERIFY(notified);
+        QVERIFY(QFile::exists(work.folder("topic") + "/done.py"));
+        QVERIFY(QFile::exists(work.folder("topic") + "/.git"));
+        const auto* status = dialog.findChild<QLabel*>("cleanupStatus");
+        QVERIFY2(status->text().contains("In use by an editor or agent"), qPrintable(status->text()));
+        auto* row = dialog.findChild<QTreeWidget*>("cleanupList")->topLevelItem(0);
+        QCOMPARE(row->text(2), QString("In use by an editor or agent"));
+        QVERIFY(!(row->flags() & Qt::ItemIsUserCheckable));
+        QVERIFY(!remove->isEnabled());
+        QVERIFY(!status->text().contains("Removed 0"));
+    }
+
+    void branchCheckedOutElsewhereSurvivesCleanup() {
+        const WithWorktrees work;
+        work.init();
+        work.add("topic");
+        const auto topic = work.worktree("topic");
+        QCOMPARE(je::removeWorktree(work.repo.context(), topic, false), QString());
+        work.repo.git({"worktree", "add", "-q", work.folder("elsewhere"), "topic"});
+        QVERIFY(!je::deleteFinishedBranch(work.repo.context(), topic.branch, topic.head).isEmpty());
+        QCOMPARE(work.head("topic"), topic.head);
+        QCOMPARE(work.worktree("topic").path, work.folder("elsewhere"));
+    }
+
+    void cleanupRejectsAMovedBase() {
+        const WithWorktrees work;
+        work.init();
+        const auto start = work.head("main");
+        work.add("topic");
+        work.commit("topic", "feature.py");
+        work.merge("topic");
+        const auto topic = work.worktree("topic");
+        const auto reviewed = work.judge("topic");
+        QCOMPARE(reviewed.state, State::Finished);
+        QCOMPARE(reviewed.base, QString("main"));
+        work.repo.git({"checkout", "-q", "--detach"});
+        work.repo.git({"branch", "-f", "main", start});
+        QVERIFY(!je::removeWorktree(work.repo.context(), topic, false, &reviewed).isEmpty());
+        QVERIFY(QFile::exists(topic.path + "/feature.py"));
+    }
+
+    void aNewEditorWindowKeepsTheWorktree() {
+        const WithWorktrees work;
+        work.init();
+        work.add("topic");
+        work.commit("topic", "pkg/done.py");
+        work.merge("topic");
+        const auto topic = work.worktree("topic");
+        const auto reviewed = work.judge("topic");
+        QCOMPARE(reviewed.state, State::Finished);
+        QFileSystemWatcher watcher;
+        je::ProjectInstance window(QDir(je::configDirectory()).filePath("instances"), &watcher);
+        window.claim(topic.path + "/pkg");
+        QVERIFY(window.isClaimed());
+        QSignalSpy requests(&window, &je::ProjectInstance::requested);
+        const auto git = work.repo.context();
+        const auto result = je::removeWorktree(git, topic, false, &reviewed);
+        QVERIFY(!result.isEmpty());
+        QVERIFY(!je::removeWorktree(git, topic, false).isEmpty());
+        QVERIFY(!je::removeWorktree(git, topic, true).isEmpty());
+        QVERIFY(QFile::exists(topic.path + "/pkg/done.py"));
+        QCOMPARE(work.judge("topic", {}, je::activeWorktreeFolders(git.root)).state, State::InUse);
+        QCOMPARE(requests.size(), 0);
+        window.claim({});
+        QCOMPARE(je::removeWorktree(git, topic, false, &reviewed), QString());
+        QVERIFY(!QDir(topic.path).exists());
+    }
+
     void finishedWorktreesAreRemovedTogether() {
         const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
         if (python.isEmpty() || !QFile::exists(python)) {
             QSKIP("needs a test interpreter (JEDITOR_TEST_PYTHON)");
         }
         const WithWorktrees work;
-        work.init();
-        for (const QString& branch : {"done", "secret", "open", "onward"}) {
-            work.add(branch);
-            work.commit(branch, branch + ".py");
-        }
-        const QString merged = work.head("onward");
-        work.commit("onward", "more.py");
-        work.write("secret", ".env", "TOKEN=2");
         QTemporaryDir tools;
-        const auto save = [&tools](const QString& name, const QByteArray& text) {
-            QFile file(tools.filePath(name));
-            QVERIFY(file.open(QIODevice::WriteOnly) && file.write(text) == text.size());
-        };
-        save("gh_fake.py", kFakeClient);
-        save("done.json", json({request(1, "CLOSED", work.head("done")), request(2, "MERGED", work.head("done"))}));
-        save("secret.json", json({request(3, "MERGED", work.head("secret"))}));
-        save("open.json", json({request(4, "OPEN", work.head("open"), "FAILURE")}));
-        save("onward.json", json({request(5, "MERGED", merged)}));
+        prepareRequests(work, tools);
         const je::RequestClient client{je::Forge::GitHub, {python, tools.filePath("gh_fake.py")}};
 
         je::GitRepository repository;
@@ -285,7 +496,9 @@ private slots:
         const QString commit = work.head("done").left(8);
         remove->click();
         QVERIFY(removed.wait(kTimeoutMs));
-        QVERIFY(!QDir(work.folder("done")).exists());
+        const auto* status = dialog.findChild<QLabel*>("cleanupStatus");
+        QVERIFY(status);
+        QVERIFY2(!QDir(work.folder("done")).exists(), qPrintable(status->text()));
         QVERIFY(QDir(work.folder("secret")).exists() && QDir(work.folder("open")).exists());
         const QByteArray branches = work.repo.git({"branch"});
         QVERIFY(!branches.contains("done") && branches.contains("secret") && branches.contains("open"));
@@ -295,10 +508,11 @@ private slots:
 
         // 不勾就留著分支 / Without the tick the branch stays.
         dialog.findChild<QCheckBox*>("cleanupBranches")->setChecked(false);
+        QCOMPARE(list->topLevelItem(0)->text(1), QString("secret"));
         list->topLevelItem(0)->setCheckState(0, Qt::Checked);
         remove->click();
         QVERIFY(removed.wait(kTimeoutMs));
-        QVERIFY(!QDir(work.folder("secret")).exists());
+        QVERIFY2(!QDir(work.folder("secret")).exists(), qPrintable(status->text()));
         QVERIFY(work.repo.git({"branch"}).contains("secret"));
     }
 };

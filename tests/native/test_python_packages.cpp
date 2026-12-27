@@ -1,6 +1,7 @@
 #include "core/Packages.h"
 #include "core/PythonPackages.h"
 #include "ui/BytecodeViewer.h"
+#include "ui/PackageListing.h"
 #include "ui/PyPiClient.h"
 #include "ui/PythonPackagesPanel.h"
 
@@ -9,9 +10,12 @@
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QTemporaryDir>
+#include <QTimer>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QtTest>
 
@@ -120,6 +124,10 @@ private slots:
         QVERIFY(!je::hasNewerVersion("2.0", "1.2"));
         QVERIFY(!je::hasNewerVersion("", "1.2"));
         QVERIFY(!je::hasNewerVersion("1.0", ""));
+        QCOMPARE(je::packageUpdate("1.0", "1.0.0"), je::PackageUpdate::Current);
+        QCOMPARE(je::packageUpdate("1.0", "1.1"), je::PackageUpdate::Available);
+        QCOMPARE(je::packageUpdate("legacy", "1.1"), je::PackageUpdate::Unknown);
+        QCOMPARE(je::packageUpdate("1.0", ""), je::PackageUpdate::Unknown);
     }
 
     void namesAndUrlsAreSafe() {
@@ -187,7 +195,8 @@ private slots:
         QCOMPARE(rowText(list, "beta_pkg", 1), QString("2.0"));
         panel.checkForUpdates();
         QTRY_COMPARE_WITH_TIMEOUT(rowText(list, "Alpha", 2), QString("1.2"), kProcessWaitMs);
-        QTRY_COMPARE_WITH_TIMEOUT(status->text(), QString("1 updates available"), kProcessWaitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!status->text().contains("Checking"), kProcessWaitMs);
+        QCOMPARE(status->text(), QString("Updates available: 1 · Unchecked: 1"));
         QVERIFY(findRow(list, "Alpha")->font(2).bold());
         list->setCurrentItem(findRow(list, "Alpha"));
         auto* versions = panel.findChild<QComboBox*>("packageVersions");
@@ -210,6 +219,194 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(list->topLevelItem(1)->childCount() == 1
                                      && list->topLevelItem(1)->child(0)->text(0).contains("No package named"),
                                  kProcessWaitMs);
+    }
+
+    void aQueuedListNeverStartsWithAReplacedInterpreter() {
+        const auto python = testPython();
+        if (python.isEmpty()) QSKIP("no test interpreter");
+        QTemporaryDir root;
+        QFile file(root.filePath("interpreter"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        const auto before = je::packageEnvironment(file.fileName());
+        QVERIFY(before.isValid());
+        QVERIFY(file.open(QIODevice::Append));
+        QCOMPARE(file.write("changed"), 7);
+        file.close();
+        je::PackageListing query;
+        QString error;
+        query.start({python, "-c", "open('called','w').close();print('[]')"}, root.path(), before,
+                    [&](const je::PackageListResult& result) { error = result.error; });
+        QTRY_VERIFY_WITH_TIMEOUT(!query.running(), kProcessWaitMs);
+        QVERIFY(!error.isEmpty());
+        QVERIFY(!QFileInfo::exists(root.filePath("called")));
+    }
+
+    void packageListingsRecoverFromBadReplies_data() {
+        QTest::addColumn<QString>("script");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("stdin") << "import sys;sys.stdin.read();print('[]')" << "0 packages";
+        QTest::newRow("invalid") << "print('not a list')" << "invalid";
+        QTest::newRow("large") << "print('[]'+' '*(5*1024*1024))" << "too large";
+        QTest::newRow("failed") << "import sys;print('[]');sys.exit(9)" << "exit code 9";
+        QTest::newRow("bad row") << "print('[{}]')" << "invalid";
+    }
+
+    void packageListingsRecoverFromBadReplies() {
+        QFETCH(QString, script);
+        QFETCH(QString, expected);
+        const auto python = testPython();
+        if (python.isEmpty()) QSKIP("no test interpreter");
+        QTemporaryDir root;
+        je::PythonPackagesPanel panel([&] { return python; }, root.path(), {python, "-c", kFakeCurl});
+        panel.setCommandBuilder([&](const QString&, const QStringList& arguments) {
+            return QStringList{python, "-c", script} + arguments;
+        });
+        auto* list = panel.findChild<QTreeWidget*>("packageList");
+        auto* status = panel.findChild<QLabel*>("packageStatus");
+        auto* check = panel.findChild<QToolButton*>("checkPackageUpdates");
+        panel.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!status->text().contains("Listing"), 5000);
+        QVERIFY2(status->text().contains(expected, Qt::CaseInsensitive), qPrintable(status->text()));
+        QCOMPARE(list->topLevelItem(0)->childCount(), 0);
+        QVERIFY(!check->isEnabled());
+        script = kFakePip;
+        panel.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(findRow(list, "Alpha"), kProcessWaitMs);
+        QVERIFY(check->isEnabled());
+    }
+
+    void failedVersionChecksNeverReportAllPackagesCurrent() {
+        const auto python = testPython();
+        if (python.isEmpty()) QSKIP("no test interpreter");
+        QTemporaryDir root;
+        je::PyPiClient::clearSessionCache();
+        const auto offline = QStringLiteral("import sys;sys.exit(6)");
+        je::PythonPackagesPanel panel([&] { return python; }, root.path(), {python, "-c", offline});
+        panel.setCommandBuilder([&](const QString&, const QStringList& arguments) {
+            return QStringList{python, "-c", kFakePip} + arguments;
+        });
+        auto* list = panel.findChild<QTreeWidget*>("packageList");
+        auto* check = panel.findChild<QToolButton*>("checkPackageUpdates");
+        auto* status = panel.findChild<QLabel*>("packageStatus");
+        panel.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(findRow(list, "Alpha"), kProcessWaitMs);
+        for (int i = 0; i < 2; ++i) {
+            check->click();
+            QTRY_VERIFY_WITH_TIMEOUT(check->isEnabled(), kProcessWaitMs);
+            QCOMPARE(status->text(), QString("Updates available: 0 · Unchecked: 2"));
+            QCOMPARE(rowText(list, "Alpha", 2), QString("?"));
+            QVERIFY(!findRow(list, "Alpha")->toolTip(2).isEmpty());
+        }
+    }
+
+    void aMismatchedProjectIsNotShownOrCached() {
+        const auto python = testPython();
+        if (python.isEmpty()) QSKIP("no test interpreter");
+        QTemporaryDir root;
+        je::PyPiClient::clearSessionCache();
+        const auto wrong = QStringLiteral(R"(print('{"info":{"name":"Other","version":"2.0"}}'))");
+        je::PyPiClient client(root.path(), {python, "-c", wrong});
+        QSignalSpy failed(&client, &je::PyPiClient::failed);
+        client.request("Wanted", je::PyPiClient::Priority::Interactive);
+        QTRY_VERIFY_WITH_TIMEOUT(!client.isPending("Wanted"), kProcessWaitMs);
+        QVERIFY(!client.project("Wanted"));
+        QVERIFY(!client.project("Other"));
+        QCOMPARE(failed.size(), 1);
+    }
+
+    void theSelectedRowCannotModifyAnotherInterpreter() {
+        const auto python = testPython();
+        if (python.isEmpty()) QSKIP("no test interpreter");
+        QTemporaryDir project;
+        QVERIFY(project.isValid());
+        QString selected = python;
+        const QString other = project.filePath("other interpreter");
+        QFile stub(other);
+        QVERIFY(stub.open(QIODevice::WriteOnly));
+        stub.close();
+        je::PythonPackagesPanel panel([&] { return selected; }, project.path(), {python, "-c", kFakeCurl});
+        QStringList requests;
+        panel.setCommandBuilder([&](const QString& current, const QStringList& arguments) {
+            requests.append(current);
+            return QStringList{python, "-c", kFakePip} + arguments;
+        });
+        auto* list = panel.findChild<QTreeWidget*>("packageList");
+        auto* upgrade = panel.findChild<QPushButton*>("upgradePackage");
+        QVERIFY(list && upgrade);
+        panel.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(findRow(list, "Alpha"), kProcessWaitMs);
+        list->setCurrentItem(findRow(list, "Alpha"));
+        QTRY_VERIFY_WITH_TIMEOUT(upgrade->isEnabled(), kProcessWaitMs);
+        selected = other;
+        upgrade->click();
+        QCOMPARE(requests, QStringList{python});
+        QVERIFY(!findRow(list, "Alpha"));
+        QVERIFY(!upgrade->isEnabled());
+        panel.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(findRow(list, "Alpha"), kProcessWaitMs);
+        QCOMPARE(requests, QStringList({python, other}));
+        list->setCurrentItem(findRow(list, "Alpha"));
+        QTRY_VERIFY_WITH_TIMEOUT(upgrade->isEnabled(), kProcessWaitMs);
+        QVERIFY(stub.open(QIODevice::Append));
+        QCOMPARE(stub.write("new"), 3);
+        stub.close();
+        upgrade->click();
+        QCOMPARE(requests, QStringList({python, other}));
+        QVERIFY(!findRow(list, "Alpha"));
+    }
+
+    void switchingWorktreesDuringConfirmationCancelsTheUninstall() {
+        const auto python = testPython();
+        if (python.isEmpty()) QSKIP("no test interpreter");
+        QTemporaryDir first, second;
+        QVERIFY(first.isValid() && second.isValid());
+        je::PythonPackagesPanel panel([&] { return python; }, first.path(), {python, "-c", kFakeCurl});
+        QStringList requests;
+        panel.setCommandBuilder([&](const QString&, const QStringList& arguments) {
+            requests.append(arguments.first());
+            return QStringList{python, "-c", kFakePip} + arguments;
+        });
+        auto* list = panel.findChild<QTreeWidget*>("packageList");
+        auto* uninstall = panel.findChild<QPushButton*>("deletePackage");
+        QVERIFY(list && uninstall);
+        panel.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(findRow(list, "Alpha"), kProcessWaitMs);
+        list->setCurrentItem(findRow(list, "Alpha"));
+        QTRY_VERIFY_WITH_TIMEOUT(uninstall->isEnabled(), kProcessWaitMs);
+        bool confirmed = false;
+        QTimer::singleShot(0, &panel, [&] {
+            auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!question) return;
+            confirmed = question->text().contains(QDir::toNativeSeparators(python))
+                && question->defaultButton() == question->button(QMessageBox::No);
+            panel.syncEnvironment(second.path());
+            question->button(QMessageBox::Yes)->click();
+        });
+        uninstall->click();
+        QVERIFY(confirmed);
+        QCOMPARE(requests, QStringList{"list"});
+        QVERIFY(!findRow(list, "Alpha"));
+        QVERIFY(!uninstall->isEnabled());
+    }
+
+    void stalePackageListIsNotPublished() {
+        const auto python = testPython();
+        if (python.isEmpty()) QSKIP("no test interpreter");
+        QTemporaryDir project;
+        QString selected = python;
+        je::PythonPackagesPanel panel([&] { return selected; }, project.path(), {python, "-c", kFakeCurl});
+        panel.setCommandBuilder([&](const QString&, const QStringList& arguments) {
+            return QStringList{python, "-c", kFakePip} + arguments;
+        });
+        auto* list = panel.findChild<QTreeWidget*>("packageList");
+        auto* status = panel.findChild<QLabel*>("packageStatus");
+        panel.refresh();
+        const auto loading = status->text();
+        selected.clear();
+        QTRY_VERIFY_WITH_TIMEOUT(status->text() != loading, kProcessWaitMs);
+        QVERIFY(!findRow(list, "Alpha"));
+        QVERIFY(panel.findChild<QPlainTextEdit*>("packageLog")->toPlainText().contains("interpreter", Qt::CaseInsensitive));
     }
 
     void bytecodeViewerDisassemblesEditorText() {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PytestDebug.h"
 #include "core/RemoteHost.h"
 #include "core/RunConfig.h"
 
@@ -54,6 +55,9 @@ struct DebugLaunch {
     /// 連程式啟動的 Python 子程序一起偵錯（遠端主機上不支援）。
     /// Also debug the Python processes the program starts (not on a remote host).
     bool childProcesses = true;
+    QStringList orderedCases;
+    int targetCase = -1;
+    QStringList pythonArguments;
     bool isJavaScript() const { return adapter != Adapter::Python; }
     bool isAttach() const {
         return adapter == Adapter::Chrome || (adapter == Adapter::Python && (attachPort > 0 || remote.has_value()));
@@ -84,6 +88,7 @@ struct DebugVariable {
     int reference = 0;
     QString evaluateName;
     bool readOnly = false;
+    bool expandedChild = false;
 };
 
 /// 停在沒被使用者的程式碼接住的例外：測試框架會接住失敗的測試，單靠 uncaught 停不下來。只在「只停在自己的程式碼」時有效。
@@ -116,6 +121,8 @@ public:
     bool isActive() const { return state_ != State::Idle; }
     bool isPaused() const { return state_ == State::Paused && !stopping_; }
     bool isJavaScript() const { return launch_.isJavaScript(); }
+    bool isDebuggingSequence() const { return isActive() && !launch_.orderedCases.isEmpty(); }
+    const PytestDebugStep& pytestStep() const { return pytestStep_; }
 
     void resume();
     void pause();
@@ -175,6 +182,7 @@ public:
 
 signals:
     void stateChanged(je::DebugSession::State state);
+    void pytestStepChanged();
     void threadsChanged();
     void framesChanged();
     void scopesChanged(const QList<je::DebugVariable>& scopes);
@@ -188,6 +196,8 @@ private:
     void setState(State state);
     bool startAdapter(const QStringList& command, const QByteArray& input = {});
     void prepareNodeAdapter();
+    void preparePytestAdapter();
+    void requestPytestStep();
     void prepareRemoteAdapter();
     void failStart(const QString& message);
     void sendLaunch();
@@ -232,6 +242,11 @@ private:
     QTimer* nextStopTimer_ = nullptr;
     bool programEnded_ = false;
     DebugLaunch launch_;
+    ConsoleDirectory pytestDirectory_;
+    PytestDebugStep pytestStep_;
+    quint64 pytestRevision_ = 0;
+    int lastStep_ = 0;
+    int stepHits_ = 0;
     State state_ = State::Idle;
     bool launchFailed_ = false;
     bool stopping_ = false;

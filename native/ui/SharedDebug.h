@@ -3,13 +3,37 @@
 #include "ui/DebugSession.h"
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 
 #include <functional>
 
+class QDialog;
 class QWidget;
 
 namespace je {
+
+class DebugPanel;
+
+struct DebugExpectation {
+    QString name;
+    QString type;
+    QString value;
+    QString operation;
+
+    QString comparison(const DebugVariable& actual) const;
+};
+
+struct DebugStop {
+    qint64 process;
+    int thread;
+    int frame;
+    QList<DebugFrame> stack;
+    QList<QPair<QString, QString>> values;
+    PytestDebugStep pytest;
+
+    bool sameFrame(const DebugStop& other) const;
+};
 
 /// 人和 AI 用戶端共用同一個偵錯工作階段時，由誰控制。用戶端開始的由它控制，直到人按「接手」；人開始的由人控制，除非交給它。
 /// 控制權在人手上時，用戶端仍可查看，但不能繼續、逐步執行或求值。
@@ -48,6 +72,13 @@ public:
     /// 第一個有原始碼的一層 / The first frame with a source.
     int topFrame() const;
 
+    QDialog* chooseStop(DebugPanel* panel, const QString& root);
+    std::function<bool()> stopCurrent() const;
+    bool hasRememberedStop() const { return !history_.isEmpty(); }
+    static QString stepText(const PytestDebugStep& step);
+    void setExpectation(DebugExpectation expected);
+    void clearComparison();
+
     /// 偵錯視窗上方的說明與「接手」「交還」按鈕 / The explanation above the debug window with its Take Over and Hand Back buttons.
     QWidget* createBar(QWidget* parent);
     /// 有用戶端連著而且可以執行程式碼時，才問人要不要交給它 / Offer to hand over only while a client is connected and may run code.
@@ -55,15 +86,24 @@ public:
 
 signals:
     void controlChanged();
+    void failureActivated(const QString& path, int line);
+    void stopChosen(const QString& text);
+    void stopExpired(bool ended);
 
 private:
     void setControl(bool client);
+    QWidget* createStepBar(QWidget* parent);
     bool isSettled() const;
     QString stateText() const;
     QString stackText(int frame, const QString& root) const;
     void describeFrame(int frame, const QString& root, QObject* context, std::function<void(const QString&)> done);
 
     DebugSession* session_;
+    quint64 stopRevision_ = 0;
+    QList<DebugStop> history_;
+    DebugExpectation expected_;
+    quint64 lastRemembered_ = 0;
+    QPointer<QDialog> picker_;
     bool client_ = false;
     bool startedByClient_ = false;
     /// 人從用戶端手上接過來的 / The user took control from a client.

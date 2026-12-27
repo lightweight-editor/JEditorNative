@@ -1,10 +1,17 @@
 #include "core/WorktreeCleanup.h"
 
+#include "core/AgentUsage.h"
 #include "core/ClientProcess.h"
+#include "core/LaunchRequest.h"
 #include "core/LspTypes.h"
 #include "core/ProjectLayout.h"
 #include "core/RemoteJobs.h"
+#include "core/RunningAgents.h"
+#include "core/Settings.h"
 
+#include <QCoreApplication>
+#include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -21,6 +28,7 @@ namespace {
 constexpr int kClientTimeoutMs = 30000;
 constexpr qsizetype kShownFiles = 200;
 constexpr qint64 kCompareBytes = 4 * 1024 * 1024;
+constexpr qint64 kSnapshotBytes = 16 * 1024 * 1024;
 
 QStringList lines(const QByteArray& output) {
     return QString::fromUtf8(output).split(u'\n', Qt::SkipEmptyParts);
@@ -31,11 +39,11 @@ bool isLink(const QFileInfo& info) {
 }
 
 /// 走過整個資料夾，不經過任何連結 / Walks a whole folder without following any link.
-bool walk(const QString& root, const std::atomic_bool& cancelled, const std::function<void(const QFileInfo&)>& found) {
+bool walk(const QString& root, const std::atomic_bool& cancelled, const std::function<void(const QFileInfo&)>& found, QDir::SortFlags order = QDir::Unsorted) {
     QStringList pending{root};
     while (!pending.isEmpty()) {
         // 清單先讀完，found 才能刪掉連結 / The listing is complete before found may take a link away.
-        const QFileInfoList entries = QDir(pending.takeLast()).entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, QDir::Unsorted);
+        const QFileInfoList entries = QDir(pending.takeLast()).entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot, order);
         for (const QFileInfo& entry : entries) {
             if (cancelled.load()) {
                 return false;
@@ -67,23 +75,80 @@ bool canBeMadeAgain(const QString& path) {
 bool isSameFile(const QString& a, const QString& b) {
     QFile first(a);
     QFile second(b);
-    return first.size() == second.size() && first.size() <= kCompareBytes && first.open(QIODevice::ReadOnly) && second.open(QIODevice::ReadOnly) && first.readAll() == second.readAll();
+    const auto size = first.size();
+    if (size < 0 || size != second.size() || size > kCompareBytes || !first.open(QIODevice::ReadOnly) || !second.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    const auto contents = first.read(size + 1);
+    return contents.size() == size && contents == second.read(size + 1) && first.error() == QFile::NoError && second.error() == QFile::NoError;
 }
 
-QStringList filesOnlyHere(const GitContext& git, const QString& mainPath) {
-    const GitOutput ignored = runGitWorker(git, {"ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"});
-    QStringList found;
-    const QDir here(git.root);
-    const QDir main(mainPath);
-    for (const QString& path : QString::fromUtf8(ignored.data).split(QChar(u'\0'), Qt::SkipEmptyParts)) {
-        // 複製過來而沒有改過的檔案，主要的工作樹裡還有 / A file that was copied here and never changed is still in the main worktree.
-        const bool isKept = canBeMadeAgain(path) || isLink(QFileInfo(here.filePath(path))) || (!path.endsWith(u'/') && isSameFile(here.filePath(path), main.filePath(path)));
-        if (!isKept) {
-            found.append(path);
+/// 暫存在對話框裡，只有摘要。一般大小的檔案也比內容，避免同一秒內寫入等長的設定。
+/// Keep only a digest in the dialog. Include small files' contents to catch same-size edits within one clock tick.
+struct IgnoredSnapshot {
+    QCryptographicHash hash{QCryptographicHash::Sha256};
+    qint64 remaining = kSnapshotBytes;
+    bool readable = true;
+
+    void add(const QFileInfo& info) {
+        hash.addData(info.filePath().toUtf8() + '\0');
+        hash.addData(QByteArray::number(info.size()) + '/' + QByteArray::number(info.lastModified().toMSecsSinceEpoch()) + '\0');
+        if (isLink(info)) {
+            return;
+        }
+        if (!info.isReadable()) {
+            readable = false;
+        } else if (info.isFile() && info.size() <= std::min(remaining, kCompareBytes)) {
+            QFile file(info.filePath());
+            const auto bytes = file.open(QIODevice::ReadOnly) ? file.read(info.size() + 1) : QByteArray();
+            readable = readable && file.isOpen() && file.error() == QFile::NoError && bytes.size() == info.size();
+            hash.addData(bytes);
+            remaining -= info.size();
         }
     }
-    std::stable_partition(found.begin(), found.end(), [](const QString& path) { return !path.endsWith(u'/'); });
-    return found.first(std::min(found.size(), kShownFiles));
+};
+
+bool inspectIgnored(const GitContext& git, const QString& path, const QString& mainPath, WorktreeVerdict& verdict) {
+    const auto ignored = runGitWorker(git, {"-C", path, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"});
+    if (!ignored.ok) {
+        verdict.error = QCoreApplication::translate("WorktreeCleanup", "Could not read the ignored files: %1").arg(ignored.error);
+        return false;
+    }
+    IgnoredSnapshot snapshot;
+    QStringList found;
+    const QDir here(path);
+    const QDir main(mainPath);
+    for (const QString& name : QString::fromUtf8(ignored.data).split(QChar(u'\0'), Qt::SkipEmptyParts)) {
+        const QFileInfo entry(here.filePath(QDir::cleanPath(name)));
+        if (canBeMadeAgain(name) || isLink(entry)) {
+            continue;
+        }
+        const QFileInfo original(main.filePath(name));
+        if (entry.isFile() && original.isFile() && !isLink(original) && isSameFile(entry.filePath(), original.filePath())) {
+            continue;
+        }
+        found.append(name);
+        snapshot.add(entry);
+        if (entry.isDir() && !walk(entry.filePath(), *git.cancelled, [&](const QFileInfo& file) { snapshot.add(file); }, QDir::Name)) {
+            return false;
+        }
+        if (!snapshot.readable) {
+            verdict.error = QCoreApplication::translate("WorktreeCleanup", "Cannot safely read %1.").arg(name);
+            return false;
+        }
+    }
+    std::stable_partition(found.begin(), found.end(), [](const QString& name) { return !name.endsWith(u'/'); });
+    verdict.onlyHere = found.first(std::min(found.size(), kShownFiles));
+    verdict.ignoredSnapshot = snapshot.hash.result();
+    return true;
+}
+
+bool inUseBy(const QString& path, const QStringList& folders) {
+    const QString here = pathKey(path);
+    return std::any_of(folders.cbegin(), folders.cend(), [&here](const QString& folder) {
+        const QString key = pathKey(folder);
+        return key == here || key.startsWith(here + u'/');
+    });
 }
 
 qint64 sizeOf(const GitContext& git) {
@@ -127,6 +192,20 @@ ClientReply ask(const RequestClient& client, const GitContext& git, const QStrin
     return runClient(command, {}, {kMaxPullRequestOutput, kClientTimeoutMs}, [&git] { return git.cancelled->load(); });
 }
 
+QString verifyCleanup(const GitContext& git, const GitWorktree& worktree, const QString& mainPath, const WorktreeVerdict& reviewed) {
+    if (reviewed.state != WorktreeVerdict::State::Finished || (!reviewed.base.isEmpty() && !contains(git, reviewed.base, worktree.head))) {
+        return QCoreApplication::translate("WorktreeCleanup", "it changed in the meantime");
+    }
+    WorktreeVerdict current;
+    if (!inspectIgnored(git, worktree.path, mainPath, current)) {
+        return current.error.isEmpty() ? QStringLiteral("cancelled") : current.error;
+    }
+    if (current.ignoredSnapshot != reviewed.ignoredSnapshot || current.onlyHere != reviewed.onlyHere) {
+        return QCoreApplication::translate("WorktreeCleanup", "Ignored files changed. Refresh and review them before removing the worktree.");
+    }
+    return {};
+}
+
 }  // namespace
 
 std::optional<RequestClient> findRequestClient(const GitContext& git) {
@@ -162,11 +241,21 @@ std::optional<BranchRequest> readBranchRequest(const RequestClient& client, cons
     return *best;
 }
 
+QStringList activeWorktreeFolders(const QString& open) {
+    auto inUse = ProjectInstance::openProjects(QDir(configDirectory()).filePath(QStringLiteral("instances")));
+    inUse.append(open);
+    for (const auto& agent : AgentScanner(UsageFolders::ofThisComputer()).scan().agents) {
+        if (!agent.folder.isEmpty()) {
+            inUse.append(agent.folder);
+        }
+    }
+    return inUse;
+}
+
 WorktreeVerdict judgeWorktree(const GitContext& git, const GitWorktree& worktree, const QString& mainPath, const std::optional<BranchRequest>& request, const QStringList& inUse) {
     using State = WorktreeVerdict::State;
     WorktreeVerdict verdict;
-    const QString here = pathKey(worktree.path);
-    if (std::any_of(inUse.cbegin(), inUse.cend(), [&here](const QString& folder) { return pathKey(folder) == here || pathKey(folder).startsWith(here + u'/'); })) {
+    if (inUseBy(worktree.path, inUse)) {
         verdict.state = State::InUse;
         return verdict;
     }
@@ -193,17 +282,40 @@ WorktreeVerdict judgeWorktree(const GitContext& git, const GitWorktree& worktree
             return verdict;
         }
     }
-    verdict.state = State::Finished;
-    verdict.bytes = sizeOf(git);
-    verdict.onlyHere = filesOnlyHere(git, mainPath);
+    if (inspectIgnored(git, worktree.path, mainPath, verdict)) {
+        verdict.state = State::Finished;
+        verdict.bytes = sizeOf(git);
+    }
     return verdict;
 }
 
-QString removeWorktree(const GitContext& git, const GitWorktree& worktree, bool force) {
+QString removeWorktree(const GitContext& git, const GitWorktree& worktree, bool force, const WorktreeVerdict* reviewed) {
     const auto failure = [](const GitOutput& output) { return output.error.trimmed().isEmpty() ? QStringLiteral("git") : output.error.trimmed(); };
+    const auto access = gitFolderAccess(worktree.path);
+    const QWriteLocker lock(access.get());
     if (!worktree.missing) {
+        if (inUseBy(worktree.path, activeWorktreeFolders(git.root))) {
+            return QCoreApplication::translate("WorktreeCleanup", "In use by an editor or agent");
+        }
+        // 等待期間可能換到另一個指向同一提交的分支。拆連結以前，連工作樹的身分一起比對。
+        // A branch switch can leave HEAD unchanged while we wait. Check the whole worktree before detaching any link.
+        const auto listed = runGitWorker(git, worktreeListArguments());
+        if (!listed.ok) {
+            return failure(listed);
+        }
+        const auto records = parseWorktrees(listed.data);
+        if (worktree.main || worktree.bare || worktree.locked || worktree.head.isEmpty() || isLink(QFileInfo(worktree.path))
+            || !records.contains(worktree) || (force && reviewed)) {
+            return QCoreApplication::translate("WorktreeCleanup", "it changed in the meantime");
+        }
+        if (reviewed) {
+            const auto problem = verifyCleanup(git, worktree, records.constFirst().path, *reviewed);
+            if (!problem.isEmpty()) {
+                return problem;
+            }
+        }
         if (!force) {
-            const GitOutput status = runGitWorker(git, {"-C", worktree.path, "status", "--porcelain", "--untracked-files=normal"});
+            const GitOutput status = runGitWorker(git, {"-C", worktree.path, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"});
             if (!status.ok || !status.data.trimmed().isEmpty()) {
                 return status.ok ? QString::fromUtf8(status.data.trimmed()) : failure(status);
             }
@@ -224,9 +336,17 @@ QString removeWorktree(const GitContext& git, const GitWorktree& worktree, bool 
 }
 
 QString deleteFinishedBranch(const GitContext& git, const QString& branch, const QString& commit) {
+    // 另一個工作樹可能在分支位置不變的情況下簽出它。
+    // Another worktree may have checked the branch out without moving it.
+    const auto listed = runGitWorker(git, worktreeListArguments());
+    const auto records = parseWorktrees(listed.data);
+    if (!listed.ok || records.isEmpty() || branch.isEmpty() || commit.isEmpty()
+        || std::any_of(records.cbegin(), records.cend(), [&](const GitWorktree& entry) { return entry.branch == branch; })) {
+        return QCoreApplication::translate("WorktreeCleanup", "it changed in the meantime");
+    }
     const GitOutput deleted = runGitWorker(git, {"update-ref", "-d", QStringLiteral("refs/heads/") + branch, commit});
     if (!deleted.ok) {
-        return deleted.error.trimmed();
+        return deleted.error.trimmed().isEmpty() ? QStringLiteral("git") : deleted.error.trimmed();
     }
     // 沒有設定過上游的分支沒有這一段 / A branch without an upstream has no such section.
     runGitWorker(git, {"config", "--local", "--remove-section", QStringLiteral("branch.") + branch});

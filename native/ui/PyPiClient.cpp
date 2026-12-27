@@ -175,7 +175,7 @@ void PyPiClient::parse(const QString& key, const QByteArray& body) {
         watcher->deleteLater();
         inFlight_.remove(key);
         const Result parsed = watcher->result();
-        if (!parsed) {
+        if (!parsed || !isValidPackageName(parsed->name) || normalizedPackageName(parsed->name) != key) {
             emit failed(key, tr("PyPI sent an answer that could not be read."));
             return;
         }

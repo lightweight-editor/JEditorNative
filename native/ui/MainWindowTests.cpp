@@ -4,11 +4,18 @@
 #include "core/BreakpointStore.h"
 #include "core/Settings.h"
 #include "ui/BreakpointDialog.h"
+#include "ui/AgentHandoffDialog.h"
 #include "ui/CodeEditor.h"
+#include "ui/CoveragePanel.h"
+#include "ui/ReviewPanel.h"
+#include "ui/RunPanel.h"
 #include "ui/GitExtras.h"
 #include "ui/GitIntegration.h"
 #include "ui/MainWindow.h"
 #include "ui/TestsPanel.h"
+#include "ui/SharedDebug.h"
+#include "ui/SequenceRuns.h"
+#include "ui/DebugPanel.h"
 
 #include <QAction>
 #include <QFileInfo>
@@ -22,6 +29,7 @@ namespace je {
 namespace {
 
 constexpr int kDefaultDebugPort = 5678;
+constexpr int kMessageMs = 8000;
 constexpr char kExceptionFiltersKey[] = "debug/exceptionFilters";
 constexpr char kRaisedFilter[] = "raised";
 constexpr char kUncaughtFilter[] = "uncaught";
@@ -30,6 +38,17 @@ constexpr char kUncaughtFilter[] = "uncaught";
 
 void MainWindow::createTestsPanel() {
     tests_ = new TestsPanel(this);
+    connect(tests_->sequences(), &SequenceRuns::draftRequested, this, [this](int session, const QString& text, bool split) {
+        handoffDialog()->addSequence(session, text, split);
+    });
+    tests_->sequences()->referencedBy = [this](int session) {
+        return handoff_ ? handoff_->sequenceReferences(session) : QStringList{};
+    };
+    connect(tests_->sequences(), &SequenceRuns::invalidated, this, [this] {
+        if (handoff_) handoff_->invalidateTeamReview();
+    });
+    connect(tests_, &TestsPanel::draftRequested, this,
+            [this](int session, const QList<TestCaseResult>& failures) { handoffDialog()->addFailures(session, failures); });
     tests_->setBeforeRemoteRun([this](const RemoteHost& host, const std::function<void(bool)>& done) { saveAndUpload(host, done); });
     connect(tests_, &TestsPanel::locationActivated, this,
             [this](const QString& path, int line, int column) { openLocation(path, {line, column}); });
@@ -39,8 +58,20 @@ void MainWindow::createTestsPanel() {
 }
 
 void MainWindow::debugTest(const RunCommand& command) {
-    const auto start = [this, command](bool ready) {
-        if (ready) {
+    const auto occupied = [this] {
+        if (!sharedDebug_->isActive()) {
+            return false;
+        }
+        showBottomPanel(debugPanel_);
+        statusBar()->showMessage(sharedDebug_->clientControls() ? tr("A client is debugging. Take over or finish that session first.")
+                                                                : tr("Finish your current debug session first."), kMessageMs);
+        return true;
+    };
+    if (occupied()) {
+        return;
+    }
+    const auto start = [this, command, occupied, project = projectRoot_](bool ready) {
+        if (ready && project == projectRoot_ && !occupied()) {
             RunConfig config;
             config.kind = RunConfig::Kind::Pytest;
             DebugLaunch launch = debugLaunch(config, command);
@@ -84,6 +115,27 @@ void MainWindow::runPytest(const QString& title, const RunCommand& command) {
 }
 
 void MainWindow::addTestActions(QMenu* runMenu) {
+    tests_->setSharedDebug(sharedDebug_);
+    tests_->setCaseCoverage(coveragePanel_, run_, [this] {
+        return review_ && !review_->isLoading() ? &review_->review() : nullptr;
+    }, [this](const QString& path) { return reviewedPath(path); });
+    connect(tests_, &TestsPanel::debugLineRequested, this, [this](const RunCommand& command, const QString& path, int line) {
+        if (sharedDebug_->isActive()) {
+            showBottomPanel(debugPanel_);
+            statusBar()->showMessage(sharedDebug_->clientControls() ? tr("A client is debugging. Take over or finish that session first.")
+                                                                    : tr("Finish your current debug session first."), kMessageMs);
+            return;
+        }
+        if (breakpoints_->isMuted() || !unsavedNote().isEmpty()) {
+            statusBar()->showMessage(tr("Save changes and enable breakpoints first"), kMessageMs);
+            return;
+        }
+        if (!breakpoints_->contains(path, line)) {
+            breakpoints_->toggle(path, line);
+        }
+        openLocation(path, {line, 0});
+        debugTest(command);
+    });
     addAction(runMenu, tr("Run Tests in Current File"), QKeySequence(), [this] {
         if (CodeEditor* editor = currentEditor(); editor != nullptr && !editor->filePath().isEmpty()) {
             runTests(editor->filePath());

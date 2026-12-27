@@ -5,7 +5,8 @@
 #include <QObject>
 #include <QStringList>
 
-class QProcess;
+#include <atomic>
+#include <memory>
 
 namespace je {
 
@@ -39,14 +40,14 @@ signals:
 private:
     explicit PythonDiscovery(QObject* parent = nullptr);
     void addFound(const QString& python);
-    void startProbe(const QStringList& command, void (PythonDiscovery::*parse)(const QByteArray&));
-    void parseUv(const QByteArray& output);
-    void parseLauncher(const QByteArray& output);
+    void startProbe(const QStringList& command, QStringList (*parse)(const QByteArray&));
     void probeFinished();
 
     QStringList interpreters_;
     bool scanned_ = false;
     int pending_ = 0;
+    bool refreshQueued_ = false;
+    std::shared_ptr<std::atomic_bool> cancelled_;
 };
 
 }  // namespace je

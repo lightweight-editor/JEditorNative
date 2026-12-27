@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -50,6 +51,15 @@ void write(const QString& path, const QByteArray& content, QIODevice::OpenMode m
     QCOMPARE(file.write(content), content.size());
 }
 
+auto stopOnFailure(QProcess& program) {
+    return qScopeGuard([&program] {
+        if (program.state() != QProcess::NotRunning) {
+            program.kill();
+            program.waitForFinished(kProcessMs);
+        }
+    });
+}
+
 struct Home {
     QTemporaryDir dir;
     QString path = QFileInfo(dir.path()).canonicalFilePath();
@@ -61,16 +71,34 @@ struct Home {
     }
 };
 
+#ifdef Q_OS_WIN
+// 只暫停偵錯權限。關掉所有權限也會讓受限帳戶無法進入自己的暫存目錄。
+// Disable just the debug privilege. Dropping all privileges also blocks a restricted account from its own temporary folder.
+auto suspendDebugPrivilege() {
+    HANDLE token = nullptr;
+    TOKEN_PRIVILEGES previous{};
+    TOKEN_PRIVILEGES disabled{};
+    disabled.PrivilegeCount = 1;
+    if (LookupPrivilegeValueW(nullptr, L"SeDebugPrivilege", &disabled.Privileges[0].Luid)
+        && OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &token)) {
+        DWORD size = 0;
+        AdjustTokenPrivileges(token, FALSE, &disabled, sizeof(previous), &previous, &size);
+    }
+    return qScopeGuard([token, previous]() mutable {
+        if (token) {
+            if (previous.PrivilegeCount) {
+                AdjustTokenPrivileges(token, FALSE, &previous, 0, nullptr, nullptr);
+            }
+            CloseHandle(token);
+        }
+    });
+}
+#endif
+
 /// 讓一個程序像以系統管理員執行的那樣，不給別人讀它的記憶體；其他系統上什麼都不做
 /// Makes a process refuse to have its memory read, like one that runs as administrator. Does nothing on other systems.
 bool hideMemory(qint64 pid) {
 #ifdef Q_OS_WIN
-    // 系統管理員的偵錯權限會略過這個限制，所以測試程式自己先放掉 / An administrator's debug privilege ignores the limit, so the test gives it up.
-    HANDLE token = nullptr;
-    if (OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES, &token) != 0) {
-        AdjustTokenPrivileges(token, TRUE, nullptr, 0, nullptr, nullptr);
-        CloseHandle(token);
-    }
     HANDLE process = OpenProcess(WRITE_DAC, FALSE, static_cast<DWORD>(pid));
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     // 每個人只能查詢、等待與結束它（0x101001）/ Everyone may only query, wait for and end it (0x101001).
@@ -204,8 +232,12 @@ private slots:
         QProcess program;
         program.setWorkingDirectory(shop);
         program.start(python, {shop + "/codex.py"});
+        const auto stop = stopOnFailure(program);
         QVERIFY(program.waitForReadyRead(kProcessMs));
         const qint64 real = program.readLine().trimmed().toLongLong();
+#ifdef Q_OS_WIN
+        const auto restore = suspendDebugPrivilege();
+#endif
         const bool isHidden = hideMemory(program.processId()) && (real == program.processId() || hideMemory(real));
 #ifdef Q_OS_WIN
         QVERIFY(isHidden);
@@ -238,6 +270,7 @@ private slots:
         QProcess program;
         program.setWorkingDirectory(shop);
         program.start(python, {shop + "/codex.py"});
+        const auto stop = stopOnFailure(program);
         QVERIFY(program.waitForReadyRead(kProcessMs));
         je::AgentScanner scanner(home.folders);
         const auto find = [&scanner, &shop] {
@@ -245,8 +278,14 @@ private slots:
             const auto found = std::find_if(agents.cbegin(), agents.cend(), [&shop](const je::RunningAgent& each) { return QFileInfo(each.folder).canonicalFilePath() == shop; });
             return found == agents.cend() ? je::RunningAgent() : *found;
         };
-        QCOMPARE(find().agent, QString("Codex"));
-        QVERIFY(!find().phase);
+        const auto initial = find();
+        QCOMPARE(initial.agent, QString("Codex"));
+        QCOMPARE(initial.lineage.constLast(), QCoreApplication::applicationPid());
+        QVERIFY(!initial.phase);
+        const auto agents = scanner.scan().agents;
+        QCOMPARE(std::count_if(agents.cbegin(), agents.cend(), [&shop](const auto& each) {
+            return QFileInfo(each.folder).canonicalFilePath() == shop;
+        }), 1);
         const QString logs = home.path + "/.codex/sessions/2026/12/25/";
         const auto meta = [](const QString& id, const QString& folder, const QString& parent = {}) {
             return line({{"type", "session_meta"}, {"payload", QJsonObject{{"id", id}, {"cwd", folder}, {"parent_thread_id", parent}}}});
@@ -263,6 +302,61 @@ private slots:
         program.closeWriteChannel();
         QVERIFY(program.waitForFinished(kProcessMs));
         QVERIFY(find().agent.isEmpty());
+    }
+
+    void repliesInOneFolderStayWithTheirProcesses() {
+        const QString python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python)) {
+            QSKIP("JEDITOR_TEST_PYTHON does not name a Python");
+        }
+        Home home;
+        const QString shop = home.path + "/shop";
+        const QString script = shop + "/codex.py";
+        write(script, "import sys\nprint('ready', flush=True)\nsys.stdin.read()\n");
+        QProcess first;
+        QProcess second;
+        const auto stopFirst = stopOnFailure(first);
+        const auto stopSecond = stopOnFailure(second);
+        for (auto* program : {&first, &second}) {
+            program->setWorkingDirectory(shop);
+            program->start(python, {script});
+            QVERIFY(program->waitForReadyRead(kProcessMs));
+        }
+
+        const auto root = home.path + "/.codex/sessions/2026/12/25/";
+        const auto timestamp = QDateTime::currentDateTimeUtc();
+        const auto update = [&](const QString& id, int offset, const QString& event) {
+            const QString path = root + id + ".jsonl";
+            write(path, line({{"type", "session_meta"}, {"payload", QJsonObject{{"id", id}, {"cwd", shop}}}}) + codexEvent(event));
+            QFile log(path);
+            QVERIFY(log.open(QIODevice::ReadWrite));
+            QVERIFY(log.setFileTime(timestamp.addSecs(offset), QFile::FileModificationTime));
+        };
+        update("a", 2, "task_started");
+        update("b", 4, "task_started");
+        je::AgentScanner scanner(home.folders);
+        const auto pair = [&] {
+            QHash<qint64, QString> conversations;
+            for (const auto& agent : scanner.scan().agents) {
+                if (agent.pid == first.processId() || agent.pid == second.processId()) {
+                    conversations.insert(agent.pid, agent.conversation);
+                }
+            }
+            return conversations;
+        };
+        const auto before = pair();
+        QCOMPARE(before.size(), 2);
+        QVERIFY(before.values().contains("a") && before.values().contains("b"));
+        update("a", 6, "task_complete");
+        QCOMPARE(pair(), before);
+        update("b", 8, "task_complete");
+        QCOMPARE(pair(), before);
+        const auto ended = before.value(first.processId());
+        first.closeWriteChannel();
+        QVERIFY(first.waitForFinished(kProcessMs));
+        QCOMPARE(pair().value(second.processId()), before.value(second.processId()));
+        update(ended, 10, "task_started");
+        QCOMPARE(pair().value(second.processId()), ended);
     }
 
     /// 其他代理也對得上自己的紀錄 / Other agents are matched with their records as well.
@@ -282,6 +376,8 @@ private slots:
         QProcess second;
         second.setWorkingDirectory(shop);
         second.start(python, {shop + "/kimi.py"});
+        const auto stop = stopOnFailure(program);
+        const auto stopSecond = stopOnFailure(second);
         QVERIFY(program.waitForReadyRead(kProcessMs) && second.waitForReadyRead(kProcessMs));
         const auto record = [&shop](const char* type) { return line({{"uuid", type}, {"timestamp", now()}, {"type", type}, {"cwd", shop}}); };
         write(home.path + "/.qwen/projects/x/chats/q-1.jsonl", record("user"));

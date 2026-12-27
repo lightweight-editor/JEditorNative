@@ -5,7 +5,9 @@
 
 #include "ui/MainWindow.h"
 
+#include "core/FileIndex.h"
 #include "ui/BytecodeViewer.h"
+#include "ui/PythonDiscovery.h"
 #include "ui/CodeEditor.h"
 #include "ui/EditorSplit.h"
 #include "ui/PythonPackagesPanel.h"
@@ -62,6 +64,9 @@ void MainWindow::showPythonPackages() {
     auto* panel = findChild<PythonPackagesPanel*>();
     if (panel == nullptr) {
         panel = new PythonPackagesPanel([this] { return projectInterpreter(); }, projectRoot_, {}, bottomTabs_);
+        const auto sync = [this, panel] { panel->syncEnvironment(projectRoot_); };
+        connect(fileIndex_, &FileIndex::projectChanged, panel, sync);
+        connect(&PythonDiscovery::instance(), &PythonDiscovery::updated, panel, sync);
         toolWindows_->addPanel(QStringLiteral("packages"), panel, tr("Python Packages"));
     }
     showBottomPanel(panel);
