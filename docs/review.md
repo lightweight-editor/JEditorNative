@@ -114,7 +114,8 @@ is written to your repository. Give them to the agent in one of these ways:
   done.
 
 A comment that an agent has dealt with is ticked and shows its note. Click it to see what changed since you wrote it, and choose
-**Not Done** to open it again. `Delete` removes a comment. Finishing the review removes the ones that were dealt with.
+**Not Done** to open it again. `Delete` removes a comment. Finishing the review removes comments that were already handled when you finished.
+If someone replies, corrects a reply or reopens a comment while the review is being saved, that comment stays in the list.
 
 Comments from a pull request can be shown here too: see [Git](git.md#github-pull-requests-and-gitlab-merge-requests).
 

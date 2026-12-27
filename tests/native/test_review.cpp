@@ -595,6 +595,63 @@ private slots:
         QVERIFY(je::readReviewComments("[{\"id\":0}, 5]").isEmpty());
     }
 
+    void finishingKeepsRepliesThatArriveDuringTheWrite() {
+        TestRepo repo;
+        repo.init();
+        const auto store = open(repo);
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        for (int line = 1; line <= 4; ++line) {
+            fixture.comments.add({.path = "example.txt", .line = line, .text = QString::number(line)});
+        }
+        QTRY_COMPARE(fixture.comments.comments().size(), 4);
+        fixture.comments.setHandled(1, true, "Already reviewed");
+        fixture.comments.setHandled(3, true, "Original reply");
+        fixture.comments.setHandled(4, true, "Reopen this");
+        auto gate = std::make_shared<QSemaphore>();
+        fixture.queue.run(nullptr, [gate](const je::CheckpointStore&, const QString&) { (void)gate->tryAcquire(1, 20000); });
+        fixture.panel.finish();
+        fixture.comments.setHandled(2, true, "Arrived later");
+        fixture.comments.setHandled(3, true, "Corrected reply");
+        fixture.comments.setHandled(4, false);
+        gate->release();
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.messages.isEmpty() && !fixture.panel.isLoading(), 20000);
+        const auto saved = je::readReviewComments(read(store.folder + "/comments.json"));
+        QCOMPARE(saved, fixture.comments.comments());
+        QCOMPARE(saved.size(), 3);
+        QCOMPARE(saved[0].id, 2);
+        QCOMPARE(saved[0].note, QString("Arrived later"));
+        QCOMPARE(saved[1].id, 3);
+        QCOMPARE(saved[1].note, QString("Corrected reply"));
+        QCOMPARE(saved[2].id, 4);
+        QVERIFY(!saved[2].handled);
+    }
+
+    void repeatedFinishQueuesOneCompletedReview() {
+        TestRepo repo;
+        repo.init();
+        const auto store = open(repo);
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        auto gate = std::make_shared<QSemaphore>();
+        fixture.queue.run(nullptr, [gate](const je::CheckpointStore&, const QString&) { (void)gate->tryAcquire(1, 20000); });
+        fixture.panel.finish();
+        fixture.press(Qt::Key_M);
+        fixture.panel.finish();
+        auto refresh = std::make_shared<QSemaphore>();
+        fixture.queue.run(nullptr, [refresh](const je::CheckpointStore&, const QString&) { (void)refresh->tryAcquire(1, 20000); });
+        gate->release();
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.messages.isEmpty(), 20000);
+        // 寫完但畫面還沒有換掉 / The write has finished but the old comparison is still on screen.
+        fixture.panel.finish();
+        fixture.press(Qt::Key_M);
+        refresh->release();
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.review().files.isEmpty() && !fixture.panel.isLoading(), 20000);
+        QCOMPARE(je::checkpoints(store).size(), 1);
+        QCOMPARE(fixture.messages.size(), 1);
+        QVERIFY(je::readReview(store, {}).seen.isEmpty());
+    }
+
     void pendingReviewSurvivesProjectSwitch_data() {
         QTest::addColumn<QString>("action");
         for (const char* action : {"mark", "finish", "comment"}) {

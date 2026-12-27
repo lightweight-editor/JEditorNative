@@ -377,6 +377,7 @@ void ReviewPanel::reset() {
     review_ = {};
     newer_.reset();
     reverted_.clear();
+    finishing_.clear();
     fork_.reset();
     request_ = {};
     active_ = {};
@@ -539,6 +540,7 @@ void ReviewPanel::apply(Review review, bool keepView) {
     const int oldFile = file_;
     const int oldHunk = hunk_;
     review.seen += review_.from == review.from ? review_.seen : QSet<QByteArray>();
+    finishing_.remove(review_.to);
     review_ = std::move(review);
     commentBar_->setReconsider(review_.reconsider);
     model_->reset(&review_);
@@ -805,7 +807,7 @@ void ReviewPanel::stepFile(int direction) {
 }
 
 void ReviewPanel::markSeen(bool wholeFile) {
-    if (file_ < 0) {
+    if (file_ < 0 || finishing_.contains(review_.to)) {
         return;
     }
     const QList<ReviewHunk>& hunks = review_.files.at(file_).hunks;
@@ -852,7 +854,7 @@ void ReviewPanel::markSeen(bool wholeFile) {
 }
 
 void ReviewPanel::finish() {
-    if (review_.to.isEmpty()) {
+    if (review_.to.isEmpty() || finishing_.contains(review_.to) || (review_.reviewed && review_.reviewed->tree == review_.to && review_.files.isEmpty())) {
         return;
     }
     for (const ReviewFile& file : std::as_const(review_.files)) {
@@ -862,10 +864,12 @@ void ReviewPanel::finish() {
     }
     updateSeenMarks();
     if (review_.request.handoffTime.isValid()) {
+        finishing_.insert(review_.to);
         auto saved = std::make_shared<bool>(false);
         queue_->keep([saved, seen = review_.seen](const CheckpointStore& store, const QString&) {
             *saved = store.isValid() && saveSeen(store, seen);
-        }, this, [this, saved] {
+        }, this, [this, saved, tree = review_.to] {
+            finishing_.remove(tree);
             emit message(*saved ? tr("Handoff reviewed. The last review is unchanged.") : tr("The review could not be saved."));
         });
         return;
@@ -876,18 +880,26 @@ void ReviewPanel::finish() {
 void ReviewPanel::recordFinished() {
     // 記下的是畫面上這份內容，不是磁碟現在的內容：審查時又改的部分下次還會出現
     // What is recorded is the content on screen, not what is on disk now, so later changes show up next time.
+    const QString tree = review_.to;
+    finishing_.insert(tree);
     auto point = std::make_shared<std::optional<Checkpoint>>();
-    queue_->keep([point, tree = review_.to](const CheckpointStore& store, const QString&) {
+    queue_->keep([point, tree](const CheckpointStore& store, const QString&) {
         if (store.isValid()) {
             *point = finishReview(store, tree);
         }
-    }, this, [this, point] {
-        if (*point) {
-            comments_->removeHandled();
+    }, this, [this, tree, point, reviewed = comments_->comments(), selection = selection_] {
+        // 寫完到畫面更新之間仍可能收到按鍵，換掉比較時才解除 / Keep ignoring repeats until the saved comparison leaves the screen.
+        if (!*point || selection != selection_ || tree != review_.to) {
+            finishing_.remove(tree);
         }
-        emit message(*point ? tr("Everything is reviewed. The next review starts from here.") : tr("The review could not be saved."));
-        forced_ = true;
-        load();
+        if (*point) {
+            comments_->removeHandled(reviewed);
+        }
+        if (selection == selection_) {
+            emit message(*point ? tr("Everything is reviewed. The next review starts from here.") : tr("The review could not be saved."));
+            forced_ = true;
+            load();
+        }
     });
 }
 

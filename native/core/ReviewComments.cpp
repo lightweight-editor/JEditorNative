@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -268,8 +269,18 @@ void ReviewCommentStore::setHandled(int id, bool isHandled, const QString& note)
     }
 }
 
-void ReviewCommentStore::removeHandled() {
-    if (comments_.removeIf([](const ReviewComment& comment) { return comment.handled; }) > 0) {
+void ReviewCommentStore::removeHandled(const QList<ReviewComment>& reviewed) {
+    QHash<int, const ReviewComment*> handled;
+    for (const ReviewComment& comment : reviewed) {
+        if (comment.handled) {
+            handled.insert(comment.id, &comment);
+        }
+    }
+    const auto unchanged = [&handled](const ReviewComment& comment) {
+        const ReviewComment* earlier = handled.value(comment.id);
+        return earlier && *earlier == comment;
+    };
+    if (comments_.removeIf(unchanged) > 0) {
         save();
     }
 }

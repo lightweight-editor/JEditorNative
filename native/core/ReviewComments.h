@@ -71,8 +71,8 @@ public:
     void addFromPullRequest(const QList<ReviewComment>& comments);
     void remove(int id);
     void setHandled(int id, bool handled, const QString& note = {});
-    /// 看完之後不再需要處理過的意見 / Handled comments are no longer needed once the review is finished.
-    void removeHandled();
+    /// 只清掉完成審查當時看過且未再更新的回覆 / Keep replies that arrived or changed while the review was being saved.
+    void removeHandled(const QList<ReviewComment>& reviewed);
 
 signals:
     void changed();

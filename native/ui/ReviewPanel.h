@@ -2,6 +2,7 @@
 
 #include "core/Review.h"
 
+#include <QSet>
 #include <QWidget>
 
 #include <functional>
@@ -182,6 +183,7 @@ private:
     bool loadAgain_ = false;
     bool forced_ = true;
     bool reverting_ = false;
+    QSet<QString> finishing_;
     bool hasShownDifference_ = false;
     SeenRule rule_;
     /// 讀好審查或畫好差異之後，要移到的意見 / The comment to move to once the review is read or its difference is drawn.

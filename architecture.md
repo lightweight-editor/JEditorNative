@@ -329,7 +329,9 @@ Ending the session removes the stop and any remembered values. The same control 
 and leaves the last completed project review unchanged. Review marks, comment edits and the completed review tree
 run in order on the original checkpoint store even when the window closes or the user switches projects. A delayed
 Git read and a completion callback both belong to the original project. Only a current panel announces the result
-of saving handoff marks.
+of saving handoff marks. While saving a completed review and waiting for the replacement comparison,
+repeat keys cannot enqueue another checkpoint for the same tree. Only a handled comment that still matches
+its value when the user finished the review is removed.
 
 `HandoffHistory` keeps a per-receipt confirmation from the loaded `Review::to`. Incremental review uses that tree
 as the comparison base. Only the full review supplies the unseen count for acceptance. `AgentHandoffTerms` records
