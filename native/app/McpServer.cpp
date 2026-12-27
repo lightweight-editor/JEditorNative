@@ -185,9 +185,11 @@ public:
     }
 
 private:
-private:
     void accept() {
         while (QTcpSocket* socket = server_.nextPendingConnection()) {
+            // server_ 比 buffers_ 晚解構。把連線交給接收訊號的物件，避免清理時再進入斷線回呼。
+            // The server outlives buffers_. Own the socket on the receiver so teardown cannot reenter the disconnect handler.
+            socket->setParent(this);
             connect(socket, &QTcpSocket::readyRead, this, [this, socket] { read(socket); });
             // 斷線時一併丟掉未完成的請求：新連線可能拿到同一個位址，會接著舊的半截請求讀下去
             // Drop any unfinished request on disconnect: a new socket can reuse the address and would otherwise

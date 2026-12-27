@@ -246,6 +246,8 @@ memory only. `initializeCommand` is shown and not run.
 `JEditorMcp --stdio [--project FOLDER] [--start-editor]`. That end listens on a randomly named pipe for the current user only
 (a Unix socket elsewhere), finds the window of its folder through `<config>/instances/` and passes the pipe's name in the
 request. The window's `McpBridge` starts the second end, which connects to the pipe and ends by itself once no client is left.
+`McpRelay` and the HTTP handler each own their accepted sockets directly. This lets Qt disconnect the callbacks
+before destroying the sockets when standard input closes, even with an editor connected or a reply outstanding.
 A path in another worktree below an open project never reaches that project's window. `initialize`, `ping` and `tools/list` are
 answered in the helper (`core/McpProtocol`); a tool call goes to the editor as a JSON line on stdout and the result returns on
 stdin within 60 seconds. HTTP is optional: 127.0.0.1 only, MCP Streamable HTTP with JSON responses (protocol 2024-11-05 to

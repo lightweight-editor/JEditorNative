@@ -28,6 +28,7 @@ class Client {
 public:
     /// 比一次呼叫最多能等的 45 秒長 / Longer than the 45 seconds that one call may wait.
     static constexpr int kAnswerMs = 60000;
+    static constexpr int kStopMs = 5000;
 
     explicit Client(const QString& folder) {
         process_.setWorkingDirectory(folder);
@@ -36,7 +37,13 @@ public:
     }
     ~Client() {
         process_.closeWriteChannel();
-        process_.waitForFinished(5000);
+        if (process_.state() != QProcess::NotRunning && !process_.waitForFinished(kStopMs)) {
+            QTest::qFail("MCP relay did not finish on EOF", __FILE__, __LINE__);
+            process_.kill();
+            process_.waitForFinished(kStopMs);
+        } else if (process_.exitStatus() != QProcess::NormalExit || process_.exitCode() != 0) {
+            QTest::qFail("MCP relay exited abnormally", __FILE__, __LINE__);
+        }
     }
 
     QJsonObject ask(const char* method, const QJsonObject& params = {}) {

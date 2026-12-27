@@ -11,6 +11,7 @@
 
 #include "GitFixture.h"
 #include "McpClient.h"
+#include "RestoreWorkingDirectory.h"
 
 #include <QSettings>
 #include <QTemporaryDir>
@@ -56,6 +57,7 @@ private slots:
         }
         je::openSettings()->setValue(QString(je::settings_keys::kServerPrefix) + "python", command);
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         const QString root = QDir::cleanPath(dir.path());
         writeFile(root + "/pyproject.toml", "[project]\nname = 'sample'\nversion = '1'\n");
         writeFile(root + "/helpers.py", "def helper(count: int) -> int:\n    return count\n");
@@ -89,6 +91,7 @@ private slots:
         }
         je::openSettings()->setValue(QString(je::settings_keys::kServerPrefix) + "python", command);
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         const QString root = QDir::cleanPath(dir.path());
         const QByteArray helpers = "def helper(count: int) -> int:\n    return count\n";
         const QByteArray use = "from helpers import helper\n\nprint(helper(1))\n";
@@ -152,6 +155,7 @@ private slots:
         }
         je::openSettings()->setValue(QString(je::settings_keys::kServerPrefix) + "python", u'"' + pyright + "\" --stdio");
         TestRepo repo;
+        const RestoreWorkingDirectory restore;
         repo.init();
         const QString root = QDir::cleanPath(repo.dir.path());
         writeFile(root + "/new.py", "def wrong() -> int:\n    return 'text'\n");

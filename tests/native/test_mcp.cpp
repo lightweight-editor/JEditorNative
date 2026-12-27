@@ -8,6 +8,7 @@
 #include "ui/NotificationCenter.h"
 
 #include "McpClient.h"
+#include "RestoreWorkingDirectory.h"
 
 #include <QAction>
 #include <QClipboard>
@@ -151,12 +152,23 @@ private slots:
         }
         const QJsonObject result = jsonBody(response + socket.readAll()).value("result").toObject();
         QCOMPARE(result.value("content").toArray().first().toObject().value("text").toString(), QString("* main.py"));
+        // 編輯器可能在下一個回覆送出前關閉。此時 HTTP 連線仍在等候。
+        // The editor may close while an HTTP client is still waiting for the next reply.
+        QTcpSocket waiting;
+        waiting.connectToHost(QHostAddress::LocalHost, port);
+        QVERIFY(waiting.waitForConnected(Client::kStopMs));
+        waiting.write(post(request("tools/call", 10, {{"name", "get_open_files"}, {"arguments", QJsonObject{}}})));
+        QTRY_VERIFY(helper.canReadLine());
+        QCOMPARE(QJsonDocument::fromJson(helper.readLine()).object().value("tool").toString(), QString("get_open_files"));
         helper.closeWriteChannel();
-        QVERIFY(helper.waitForFinished(5000));
+        QVERIFY(helper.waitForFinished(Client::kStopMs));
+        QCOMPARE(helper.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(helper.exitCode(), 0);
     }
 
     void windowAnswersToolsForTheOpenProject() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         QFile file(dir.filePath("main.py"));
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write("print('on disk')\n");
@@ -201,6 +213,7 @@ private slots:
 
     void everyClientFindsTheWindowOfItsOwnWorktree() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         const QString main = QDir::cleanPath(dir.filePath("main"));
         // 另一個 worktree 就放在主專案底下，代理工具常這樣做 / The other worktree lies below the main project, as agent tools often do.
         const QString other = main + "/.trees/other";
@@ -235,6 +248,7 @@ private slots:
 
     void theUserDecidesWhatClientsMayDo() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         writeFile(dir.filePath("main.py"), "x = 1\n");
         je::MainWindow window;
         window.startWith(QDir::cleanPath(dir.path()));
@@ -258,6 +272,7 @@ private slots:
         QCOMPARE(client.call("read_file", {{"path", "main.py"}}), QString("x = 1\n"));
         // 權限只屬於這個專案 / The level belongs to this project only.
         QTemporaryDir unrelated;
+        const RestoreWorkingDirectory restoreSecond;
         je::MainWindow second;
         second.startWith(QDir::cleanPath(unrelated.path()));
         QVERIFY(actionNamed(second, "Read the Project")->isChecked());
@@ -265,6 +280,7 @@ private slots:
 
     void reviewCommentsAreReadAndAnswered() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         writeFile(dir.filePath("main.py"), "added later\nx = 1\n");
         je::MainWindow window;
         window.startWith(QDir::cleanPath(dir.path()));
@@ -294,6 +310,7 @@ private slots:
 
     void theProgressNoteIsKeptForTheOverview() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         writeFile(dir.filePath("main.py"), "x = 1\n");
         je::MainWindow window;
         window.startWith(QDir::cleanPath(dir.path()));
@@ -314,6 +331,7 @@ private slots:
 
     void theHelperEndsWithItsLastClient() {
         QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
         je::MainWindow window;
         window.startWith(QDir::cleanPath(dir.path()));
         const auto helpers = [&window] {
