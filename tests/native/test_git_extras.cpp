@@ -1,7 +1,7 @@
 #include "core/BreakpointStore.h"
 #include "core/GitParse.h"
+#include "core/GitRemotes.h"
 #include "core/SpaceChanges.h"
-#include "ui/GitIntegration.h"
 
 #include <QtTest>
 

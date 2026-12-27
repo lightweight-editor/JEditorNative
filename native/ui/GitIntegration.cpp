@@ -1,5 +1,6 @@
 #include "ui/GitIntegration.h"
 
+#include "core/GitRemotes.h"
 #include "core/GitRepository.h"
 #include "core/GitPatch.h"
 #include "core/Settings.h"

@@ -1,10 +1,10 @@
 #include "ui/PullRequestsPanel.h"
 
+#include "core/GitRemotes.h"
 #include "core/GitWorker.h"
 #include "core/ProcessCleanup.h"
 #include "core/Settings.h"
 #include "ui/DiffView.h"
-#include "ui/GitIntegration.h"
 #include "ui/IconButton.h"
 #include "ui/PullRequestFeedbackViews.h"
 #include "ui/UiMetrics.h"
