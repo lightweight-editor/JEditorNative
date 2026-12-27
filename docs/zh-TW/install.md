@@ -26,6 +26,7 @@ nav_order: 2
 | 指令 | 開啟什麼 |
 | --- | --- |
 | `JEditorNative.exe D:\work\project` | 一個專案 |
+| `JEditorNative.exe "D:\work\退款 demo"` | 路徑有中文和空格的專案 |
 | `JEditorNative.exe main.py:42` | 檔案的某一行 |
 | `JEditorNative.exe --review` | 目前所在專案的[修改](review.md) |
 | `JEditorNative.exe --review D:\work\project` | 指定專案的修改 |

@@ -25,6 +25,7 @@ Packaged builds need no Python, Qt or compiler. Download the file for your syste
 | Command | What it opens |
 | --- | --- |
 | `JEditorNative.exe D:\work\project` | A project |
+| `JEditorNative.exe "D:\work\退款 demo"` | A folder with Unicode characters and a space |
 | `JEditorNative.exe main.py:42` | A file at a line |
 | `JEditorNative.exe --review` | [The changes](review.md) in the project you are in |
 | `JEditorNative.exe --review D:\work\project` | The changes in that project |

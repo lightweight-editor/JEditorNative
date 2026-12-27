@@ -38,6 +38,9 @@ header (Qt's `slots` macro clashes with `Python.h`).
 - `python -m jeditor_native [--review] [folder | file[:line]]` → `jeditor_native.main()` → `_core.run(sys.argv)`.
 - `JEditorNative.exe` with the same arguments (Nuitka, the only release package) runs the same `main()`.
 - `build/native/Release/JEditorNative.exe` calls `runApplication()` directly, without Python.
+- The native entry point uses Qt's platform arguments. The Python extension supplies UTF-8 explicitly. After
+  `QApplication` removes its own switches, the remaining Python arguments are decoded as UTF-8 so the project
+  path and the MCP project registration match even on Windows with a legacy code page.
 - Settings: `%APPDATA%\JEditorNative\JEditorNative.ini`, or `$JEDITOR_CONFIG_DIR\JEditorNative.ini`.
   Keys are in `core/Settings.h` and next to the pages that edit them; per-project values live in a
   `project-<hash>` group (`projectGroup` / `projectKey`). User plugins, colour schemes and

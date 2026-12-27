@@ -164,6 +164,19 @@ bool isTakenByOpenWindow(const LaunchRequest& request) {
     return ProjectInstance::handOver(QDir(configDirectory()).filePath(QStringLiteral("instances")), request);
 }
 
+QStringList launchArguments(int argc, char** argv, ArgumentEncoding encoding) {
+    if (encoding == ArgumentEncoding::Native) {
+        return QApplication::arguments().mid(1);
+    }
+    // Qt 已移除自己的選項。Python 傳來的其餘參數是 UTF-8，不能用 Windows 的本機編碼解讀。
+    // Qt has removed its options. Python supplies the remaining arguments in UTF-8, independent of the Windows code page.
+    QStringList result;
+    for (int i = 1; i < argc; ++i) {
+        result.append(QString::fromUtf8(argv[i]));
+    }
+    return result;
+}
+
 void showWindow(MainWindow& window, const LaunchRequest& request) {
     window.start(request);
     // 沒有系統匣時縮到最小，使用者仍看得到有一個視窗 / Without a tray it starts minimized, so the user can still see that it is there.
@@ -200,7 +213,7 @@ void showWindow(MainWindow& window, const LaunchRequest& request) {
 
 }  // namespace
 
-int runApplication(int& argc, char** argv) {
+int runApplication(int& argc, char** argv, ArgumentEncoding encoding) {
     EnvironmentOverrides overrides;
     overrides.adoptLauncherOverrides();
     applyUiScale(overrides);
@@ -227,7 +240,7 @@ int runApplication(int& argc, char** argv) {
     // Wayland 依桌面檔名把視窗對應到工作列圖示 / Wayland matches the window to its launcher icon by the desktop file name.
     QApplication::setDesktopFileName(QStringLiteral("jeditor-native"));
 #endif
-    const LaunchRequest request = parseLaunchArguments(QApplication::arguments().mid(1), QDir::currentPath());
+    const LaunchRequest request = parseLaunchArguments(launchArguments(argc, argv, encoding), QDir::currentPath());
     if (isTakenByOpenWindow(request)) {
         return 0;
     }

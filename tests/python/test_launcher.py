@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -86,6 +87,46 @@ def test_the_native_module_loads_on_the_stable_abi() -> None:
     assert result.returncode == 0, result.stderr
     # 正式版的版本多一段建置編號 / A release's version has the build number as a fourth part.
     assert re.fullmatch(r"\d+\.\d+\.\d+(\.\d+)?", result.stdout.strip())
+
+
+@pytest.mark.skipif(os.name != "nt" or not _CORE_BUILT, reason="requires the installed Windows editor")
+def test_window_registers_the_unicode_project_passed_to_the_python_launcher(tmp_path: Path) -> None:
+    project = tmp_path / "退款 🐳 demo"
+    project.mkdir()
+    config = tmp_path / "settings"
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("JEDITOR_", "QT_"))}
+    env.update(JEDITOR_CONFIG_DIR=str(config), JEDITOR_EXIT_AFTER_MS="1500", JEDITOR_AGENT_HOME=str(tmp_path / "agents"),
+               CODEX_HOME=str(tmp_path / "codex"), CLAUDE_CONFIG_DIR=str(tmp_path / "claude"))
+    # 參數由 Python 提供，Qt 也會取走自己的選項。程序正常結束不代表開對了專案。
+    # Python supplies argv and Qt consumes its own options. A clean exit alone cannot prove the right project opened.
+    code = (
+        "import sys\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "import jeditor_native\n"
+        "raise SystemExit(jeditor_native.main(['test', '-style', 'Fusion', sys.argv[2]]))\n"
+    )
+    source = Path(jeditor_native.__file__).parent.parent
+    with subprocess.Popen([sys.executable, "-I", "-c", code, source, project], cwd=tmp_path, env=env,
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as app:
+        registered = set()
+        deadline = time.monotonic() + 45
+        try:
+            while app.poll() is None and time.monotonic() < deadline:
+                for marker in (config / "instances").glob("*/project"):
+                    try:
+                        registered.add(Path(marker.read_text(encoding="utf-8")))
+                    except FileNotFoundError:
+                        pass
+                if project in registered:
+                    break
+                time.sleep(0.05)
+            _, stderr = app.communicate(timeout=15)
+        finally:
+            if app.poll() is None:
+                app.kill()
+                app.communicate()
+    assert app.returncode == 0, stderr
+    assert project in registered
 
 
 def test_core_candidates_follow_the_extension_suffixes(tmp_path: Path) -> None:

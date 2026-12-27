@@ -54,7 +54,7 @@ PyObject* run(PyObject* /*module*/, PyObject* args) {
     // 事件迴圈期間放開 GIL：編輯器不會呼叫回 Python
     // Release the GIL for the event loop: the editor never calls back into Python.
     Py_BEGIN_ALLOW_THREADS
-    exitCode = je::runApplication(argc, argv.data());
+    exitCode = je::runApplication(argc, argv.data(), je::ArgumentEncoding::Utf8);
     Py_END_ALLOW_THREADS
     return PyLong_FromLong(exitCode);
 }
