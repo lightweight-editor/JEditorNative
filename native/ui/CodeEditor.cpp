@@ -97,6 +97,15 @@ public:
 protected:
     void paintEvent(QPaintEvent* event) override { editor_->paintLineNumbers(event); }
     void mousePressEvent(QMouseEvent* event) override { editor_->lineNumberAreaPressed(event); }
+    void mouseReleaseEvent(QMouseEvent* event) override {
+        // 外層沒有收到行號欄的左鍵按下事件，也不該收到單獨的放開事件。
+        // Gutter clicks consume the left press. Keep its release from reaching an ancestor on its own.
+        if (event->button() == Qt::LeftButton) {
+            event->accept();
+            return;
+        }
+        QWidget::mouseReleaseEvent(event);
+    }
     void contextMenuEvent(QContextMenuEvent* event) override { editor_->lineNumberAreaMenu(event); }
 
 private:

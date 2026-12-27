@@ -20,6 +20,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QScopeGuard>
 #include <QSpinBox>
 #include <QTabWidget>
@@ -1060,6 +1061,29 @@ private slots:
         QTextCursor start(editor.document());
         start.insertText("alpha ");
         QTRY_COMPARE(count->text(), QString("%1 match(es)").arg(lines + 1));
+    }
+
+    void gutterClicksStayOutOfTheHostAndTextNavigation() {
+        struct Host final : QWidget {
+            int presses = 0;
+            int releases = 0;
+            void mousePressEvent(QMouseEvent*) override { ++presses; }
+            void mouseReleaseEvent(QMouseEvent*) override { ++releases; }
+        } host;
+        je::CodeEditor editor(&host);
+        host.resize(600, 400);
+        editor.resize(host.size());
+        editor.setPlainText("sample = 1\n");
+        host.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&host));
+        QSignalSpy jump(&editor, &je::CodeEditor::definitionRequested);
+        const auto y = editor.cursorRect(QTextCursor(editor.document())).center().y();
+        QTest::mouseClick(editor.gutter(), Qt::LeftButton, Qt::ControlModifier, {1, y});
+        QCOMPARE(jump.size(), 0);
+        QCOMPARE(host.presses, 0);
+        QCOMPARE(host.releases, 0);
+        QTest::mouseClick(editor.viewport(), Qt::LeftButton, Qt::ControlModifier, {1, y});
+        QCOMPARE(jump.size(), 1);
     }
 
     void foldColumnGrowsWithTheEditorFont() {
