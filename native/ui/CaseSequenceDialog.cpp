@@ -56,6 +56,7 @@ QTreeWidget* table(QBoxLayout* layout, const QString& name, const QStringList& c
     tree->setRootIsDecorated(false);
     tree->setUniformRowHeights(true);
     tree->setHeaderLabels(columns);
+    tree->header()->setResizeContentsPrecision(0);
     tree->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
     tree->header()->setStretchLastSection(false);
     layout->addWidget(tree, 2);
@@ -75,6 +76,30 @@ QString phase(CaseOutcome value) {
 QString ordinal(int index) {
     return index < 0 ? QStringLiteral("—") : QString::number(index + 1);
 }
+
+class StepItem final : public QTreeWidgetItem {
+public:
+    explicit StepItem(const CaseStep& step) : step_(step) {}
+
+    QVariant data(int column, int role) const override {
+        if (role == Qt::ToolTipRole && column == kSequenceColumn) return Qt::convertFromPlainText(step_.node);
+        if (role != Qt::DisplayRole && role != Qt::EditRole) return QTreeWidgetItem::data(column, role);
+        switch (column) {
+        case 0: return ordinal(step_.collected);
+        case 1: return ordinal(step_.started);
+        case 2: return ordinal(step_.finished);
+        case kSequenceColumn: return step_.node;
+        case 4: return QString::number(step_.occurrence);
+        case 5: return phase(step_.setup);
+        case 6: return phase(step_.call);
+        case 7: return phase(step_.teardown);
+        default: return {};
+        }
+    }
+
+private:
+    CaseStep step_;
+};
 
 QString title(const SequenceSample& sample) {
     return QStringLiteral("#%1 · %2 · %3").arg(sample.trial.session)
@@ -152,7 +177,7 @@ CaseSequenceDialog::CaseSequenceDialog(QWidget* parent, SequenceRuns* runs, cons
     addHistory();
     addControls();
     load(source, reportIndex);
-    refresh();
+    refreshHistory();
     connect(runs_, &SequenceRuns::started, this, &CaseSequenceDialog::preview);
     connect(runs_, &SequenceRuns::fullSettled, this, [this](int, bool passed) {
         if (!passed) message(tr("Full configuration did not pass."));
@@ -301,14 +326,15 @@ void CaseSequenceDialog::load(const SequenceSample& sample, int reportIndex) {
     {
         const QSignalBlocker guard(steps_);
         steps_->clear();
+        QList<QTreeWidgetItem*> items;
+        items.reserve(sequence.steps.size());
         for (int i = 0; i < sequence.steps.size(); ++i) {
             const auto& step = sequence.steps.at(i);
-            auto* row = new QTreeWidgetItem(steps_, {ordinal(step.collected), ordinal(step.started), ordinal(step.finished),
-                step.node, QString::number(step.occurrence), phase(step.setup), phase(step.call), phase(step.teardown)});
-            row->setToolTip(kSequenceColumn, Qt::convertFromPlainText(step.node));
+            items.append(new StepItem(step));
             if ((reportIndex >= 0 && step.reportIndex == reportIndex)
                 || (reportIndex < 0 && index < 0 && step.failureStage() != CaseStage::None)) index = i;
         }
+        steps_->addTopLevelItems(items);
         if (reportIndex < 0 && trial.plan.valid()) index = trial.targetStep();
         if (reportIndex < 0 && index < 0 && !sequence.steps.isEmpty()) index = static_cast<int>(sequence.steps.size()) - 1;
         steps_->setCurrentItem(steps_->topLevelItem(index));
@@ -321,6 +347,12 @@ void CaseSequenceDialog::load(const SequenceSample& sample, int reportIndex) {
 }
 
 void CaseSequenceDialog::refresh() {
+    refreshHistory();
+    refreshComparisons();
+    preview();
+}
+
+void CaseSequenceDialog::refreshHistory() {
     const int selected = selectedSession();
     {
         const QSignalBlocker block(history_);
@@ -337,8 +369,6 @@ void CaseSequenceDialog::refresh() {
         if (!history_->currentItem()) history_->setCurrentItem(history_->topLevelItem(0));
     }
     showTrial();
-    refreshComparisons();
-    preview();
 }
 
 void CaseSequenceDialog::refreshComparisons() {

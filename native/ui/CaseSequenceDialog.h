@@ -28,6 +28,7 @@ private:
     void addControls();
     void load(const SequenceSample& source, int reportIndex = -1);
     void refresh();
+    void refreshHistory();
     void refreshComparisons();
     const SequenceSample* failureBaseline(const SequenceSample& sample) const;
     void inspect();

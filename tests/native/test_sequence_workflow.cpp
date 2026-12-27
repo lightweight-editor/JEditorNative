@@ -25,6 +25,7 @@
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QTimer>
+#include <QTextDocumentFragment>
 #include <QTreeWidget>
 #include <QtTest>
 
@@ -288,6 +289,45 @@ private slots:
         if (!QFileInfo::exists(python) || QStandardPaths::findExecutable("git").isEmpty()) QSKIP("requires pytest and git");
         probe.start(python, {"-c", "import pytest"});
         if (!probe.waitForFinished(kTimeout) || probe.exitCode()) QSKIP("pytest unavailable");
+    }
+
+    void longExecutionOrder() {
+        je::TestsPanel panel;
+        je::SequenceSample source;
+        auto& steps = source.trial.sequence.steps;
+        const int total = je::CaseSequence::kMaxSteps;
+        for (int i = 0; i < total; ++i) {
+            je::CaseStep step;
+            step.node = QStringLiteral("test_prices.py::test_currency[%1]").arg(i);
+            step.collected = step.started = step.finished = step.reportIndex = i;
+            step.setup = step.call = step.teardown = je::CaseOutcome::Passed;
+            steps.append(step);
+        }
+        auto& last = steps.last();
+        last.node = QStringLiteral("test_prices.py::test_currency[<b>TWD & CHF</b>]");
+        last.call = je::CaseOutcome::Failed;
+        last.teardown = je::CaseOutcome::Skipped;
+        last.occurrence = 2;
+        last.finished = -1;
+        je::CaseSequenceDialog dialog(&panel, panel.sequences(), source, total - 1);
+        dialog.setAttribute(Qt::WA_DeleteOnClose, false);
+        dialog.resize(660, 640);
+        dialog.show();
+        auto* tree = dialog.findChild<QTreeWidget*>("sequenceSteps");
+        QCOMPARE(tree->topLevelItemCount(), total);
+        auto* selected = tree->currentItem();
+        QCOMPARE(selected, tree->topLevelItem(total - 1));
+        const QStringList cells{QString::number(total), QString::number(total), "—", last.node, "2", "Passed", "Failed", "Skipped"};
+        for (int i = 0; i < cells.size(); ++i) QCOMPARE(selected->text(i), cells.at(i));
+        QCOMPARE(QTextDocumentFragment::fromHtml(selected->toolTip(3)).toPlainText(), last.node);
+        auto* details = dialog.findChild<QPlainTextEdit*>("sequenceDetails");
+        QVERIFY(details->toPlainText().contains(last.node));
+        QTest::keyClick(tree, Qt::Key_Home);
+        QCOMPARE(tree->currentItem(), tree->topLevelItem(0));
+        QVERIFY(details->toPlainText().contains(steps.first().node));
+        QTest::keyClick(tree, Qt::Key_End);
+        QCOMPARE(tree->currentItem(), selected);
+        QVERIFY(details->toPlainText().contains(last.node));
     }
 
     void preservePinnedPrerequisites() {
