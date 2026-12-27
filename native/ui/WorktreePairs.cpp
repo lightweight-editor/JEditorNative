@@ -237,16 +237,6 @@ void WorktreePairs::updateButtons() {
 
 namespace {
 
-QString resultLabel(IntegrationStatus status) {
-    switch (status) {
-    case IntegrationStatus::Same: return WorktreeIntegrationDialog::tr("Same content and mode");
-    case IntegrationStatus::Missing: return WorktreeIntegrationDialog::tr("Missing");
-    case IntegrationStatus::Different: return WorktreeIntegrationDialog::tr("Different");
-    case IntegrationStatus::Unknown: return WorktreeIntegrationDialog::tr("Unknown");
-    }
-    return {};
-}
-
 QString previewText(const WorktreeVersion& version, const TreeChange& file) {
     const auto content = worktreeContent(version, file);
     using Kind = WorktreeContent::Kind;
@@ -419,7 +409,7 @@ void WorktreeIntegrationDialog::fill() {
             file += range.count ? tr(" · Lines %1–%2").arg(range.start + 1).arg(range.start + range.count)
                                 : tr(" · After line %1").arg(range.start);
         }
-        QString result = resultLabel(item.status);
+        QString result = item.statusText();
         if (item.changed) {
             result += tr(" · Changed");
             ++changed;

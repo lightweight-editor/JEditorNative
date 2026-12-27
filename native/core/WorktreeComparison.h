@@ -89,6 +89,7 @@ struct IntegrationItem {
     bool changed = false;
     QByteArray sourceBlob, sourceMode, destinationBlob, destinationMode, oldPathBlob, oldPathMode;
 
+    QString statusText() const;
     bool satisfied() const;
 };
 
@@ -97,7 +98,7 @@ struct IntegrationReport {
     QString tree;
     QList<IntegrationItem> items;
     std::array<GitWorktree, 3> roots;
-    QString leftTree, rightTree;
+    QString leftTree, rightTree, base;
 };
 
 // 預覽資料隨對話框釋放，驗收只留下版本與判斷。

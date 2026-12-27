@@ -40,7 +40,7 @@ constexpr int kTreeIndent = 12;
 QList<ChangeRef> currentRefs(const IntegrationReport& report, const QList<ChangeRef>& previous) {
     QList<ChangeRef> refs;
     for (const auto& ref : previous) {
-        const int index = recheckAdoption(report, ref);
+        const int index = matchingSourceRange(report, ref);
         if (index < 0) return {};
         refs.append(changeRef(report, report.items.at(index)));
     }

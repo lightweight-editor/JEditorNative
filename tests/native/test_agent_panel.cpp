@@ -246,6 +246,29 @@ je::TerminalWidget* startAgent(Window& w, const QString& name) {
                                   QProcessEnvironment::systemEnvironment(), name);
 }
 
+void askForGaps(je::AgentHandoffDialog* draft, const QString& changedFile = {}) {
+    onDialog(draft, "integrationRows", [draft, changedFile](QDialog* check) {
+        check->findChild<QTreeWidget*>("integrationRows")->topLevelItem(0)->setCheckState(2, Qt::Checked);
+        for (auto* combo : check->findChildren<QComboBox*>()) {
+            const int owner = combo->findText("Original");
+            if (owner > 0) {
+                combo->setCurrentIndex(owner);
+                emit combo->activated(owner);
+            }
+        }
+        for (auto* action : check->findChildren<QPushButton*>()) {
+            if (action->text() == "Return gaps" && action->isEnabled()) {
+                if (!changedFile.isEmpty()) write(changedFile, "updated\n");
+                draft->invalidateTeamReview();
+                action->click();
+                return;
+            }
+        }
+        check->reject();
+    });
+    draft->findChild<QPushButton*>("handoffIntegration")->click();
+}
+
 void prepareAssignment(je::AgentHandoffDialog* draft) {
     QTimer::singleShot(0, draft, [draft] {
         draft->findChild<QLineEdit*>("handoffCondition")->setText("Check cart");
@@ -386,24 +409,12 @@ private slots:
         startAgent(w, "unrelated");
         QTRY_COMPARE_WITH_TIMEOUT(w.agents->agents().size(), 2, kTimeoutMs);
         draft->edit();
-        onDialog(draft, "integrationRows", [](QDialog* check) {
-            check->findChild<QTreeWidget*>("integrationRows")->topLevelItem(0)->setCheckState(2, Qt::Checked);
-            for (auto* combo : check->findChildren<QComboBox*>()) {
-                const int owner = combo->findText("Original");
-                if (owner > 0) {
-                    combo->setCurrentIndex(owner);
-                    emit combo->activated(owner);
-                }
-            }
-            for (auto* action : check->findChildren<QPushButton*>()) {
-                if (action->text() == "Return gaps" && action->isEnabled()) {
-                    action->click();
-                    return;
-                }
-            }
-            check->reject();
-        });
-        draft->findChild<QPushButton*>("handoffIntegration")->click();
+        auto* status = draft->findChild<QLabel*>("handoffStatusMessage");
+        askForGaps(draft, w.root + "/revised.py");
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("Evidence changed"), kTimeoutMs);
+        QVERIFY(preview->toPlainText().isEmpty());
+        QCOMPARE(delivered.size(), 1);
+        askForGaps(draft);
         QTRY_VERIFY_WITH_TIMEOUT(preview->toPlainText().contains("Please fix"), kTimeoutMs);
         QVERIFY(!paste->isEnabled());
         QCOMPARE(target->count(), 1);
@@ -928,6 +939,68 @@ private slots:
             QCOMPARE(text, QStringLiteral("#1 + new result"));
         });
         je::shareChangedItems(&parent, team, {{0, {"unchanged", "private note", "new result"}}});
+    }
+
+    void impactRelinkingPreviewsOneCriterionAndRequiresConfirmation() {
+        QDialog parent;
+        je::HandoffTeam team;
+        team.source.items = {{je::HandoffItem::Kind::Criterion, "check", "Refund"},
+                             {je::HandoffItem::Kind::Criterion, "check", "Pricing"}};
+        je::IntegrationReport report;
+        report.destination = "integration";
+        report.tree = "initial";
+        report.base = "base";
+        report.leftTree = "left";
+        report.rightTree = "right";
+        report.roots[0].path = "A";
+        report.roots[1].path = "B";
+        report.roots[2].path = report.destination;
+        report.items = {{.path = "refund.py", .source = "A", .baseStart = 4, .baseCount = 1, .targetStart = 3, .targetCount = 1,
+                         .status = je::IntegrationStatus::Missing, .sourceBlob = "from", .sourceMode = "100644",
+                         .destinationBlob = "previous", .destinationMode = "100644"}};
+        const auto old = je::changeRef(report, report.items.first());
+        team.checks[0].links = team.checks[1].links = {old};
+        team.checks[0].integration = true;
+        report.tree = "saved";
+        report.items.first().destinationBlob = "new";
+        report.items.first().targetStart = 8;
+        const auto next = je::changeRef(report, report.items.first());
+        je::RerunSelection plan;
+        const auto preview = [&](bool current, bool save) {
+            bool offered = false;
+            bool switched = false;
+            QString trace;
+            QTimer::singleShot(0, &parent, [&] {
+                auto* tabs = parent.findChild<QTabWidget*>();
+                tabs->setCurrentIndex(1);
+                auto* table = parent.findChild<QTreeWidget*>("impactChanges");
+                auto* button = parent.findChild<QPushButton*>("impactRelink");
+                table->setCurrentItem(table->topLevelItem(1));
+                trace = parent.findChild<QPlainTextEdit*>("impactTrace")->toPlainText();
+                if (button && button->isVisible() && button->isEnabled()) {
+                    offered = true;
+                    QTest::keyClick(button, Qt::Key_Space);
+                    switched = table->topLevelItem(0)->checkState(0) == Qt::Checked
+                        && table->topLevelItem(1)->checkState(0) == Qt::Unchecked
+                        && table->topLevelItem(0)->text(2).contains("Refund")
+                        && !table->topLevelItem(1)->text(2).contains("Refund")
+                        && table->topLevelItem(1)->text(2).contains("Pricing");
+                }
+                parent.findChild<QDialogButtonBox*>()->button(save ? QDialogButtonBox::Ok : QDialogButtonBox::Cancel)->click();
+            });
+            QCOMPARE(je::reviewImpact(&parent, team, 0, &report, nullptr, {}, plan, current), save);
+            QCOMPARE(offered, current);
+            QCOMPARE(switched, current);
+            if (current) QVERIFY(trace.contains("initial") && trace.contains("saved") && trace.contains("refund.py"));
+        };
+        preview(false, false);
+        preview(true, false);
+        QCOMPARE(team.checks.value(0).links, QList<je::ChangeRef>{old});
+        preview(true, true);
+        QCOMPARE(team.checks.value(0).links, QList<je::ChangeRef>{next});
+        QCOMPARE(team.checks.value(1).links, QList<je::ChangeRef>{old});
+        QVERIFY(!je::satisfiesChanges(report, team.checks.value(0).links));
+        QVERIFY(!team.accepted.time.isValid());
     }
 
     void impactSelectionStaysWithItsCondition() {

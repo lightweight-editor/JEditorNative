@@ -376,13 +376,19 @@ records delivery of each clarification revision per assignment only after a succ
 **Downstream checks.** `syntax/PythonInterfaceChanges` reads selected saved snapshots from
 `WorktreeComparison` without importing project modules. It compares top-level functions with their common
 ancestor and checks direct calls from the other side. Ambiguous calls remain open for review.
-`core/HandoffImpact` identifies changes by tree versions, paths, ranges, modes and blobs. It follows explicit
-prerequisites from the owners of a draft item. `HandoffImpactView` retains each route and lets the user select
+`core/HandoffImpact` identifies changes by tree versions, paths, ranges, modes and blobs. A fresh comparison can
+suggest a replacement after the destination is saved. It pins the common ancestor, both sources and all three
+worktree paths, branches and HEADs. Only a unique source range can move to a new destination blob or position.
+`HandoffImpactView` previews one criterion at a time. Acceptance still requires exact matches.
+It follows explicit prerequisites from the owners of a draft item. `HandoffImpactView` retains each route and lets the user select
 evidence and reruns. `HandoffIntegration` compares the last accepted details with current evidence and checks
 the full report separately. Only checked differences enter the clipboard preview. `core/HandoffGaps` traces
 a range to criteria, dependent assignments and trials. It prepares unchecked options for one chosen assignment.
 `SequenceRuns` verifies each failed trial against the live configuration, the tree and the transfer boundary.
-Return drafts use the original agent and terminal. A session inferred from a terminal requires explicit selection.
+Before preparing a return, the checkpoint queue resamples the saved tree. The proposed assignment is installed
+only if the tree, report, revision and reviewed evidence still match. A delayed notification alone cannot
+invalidate a matching sample. Return drafts use the original agent and terminal. A session inferred from a
+terminal requires explicit selection.
 
 **Local reruns.** `RerunPlan` and `RerunDialog` use existing pytest reports in `TestsPanel` to group full node IDs
 by local configuration. Partial results guide further runs. Acceptance still checks the original full targets and

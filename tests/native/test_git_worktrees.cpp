@@ -607,13 +607,16 @@ private slots:
         QVERIFY(!read().error.isEmpty());
         const auto updated = sample();
         QCOMPARE(je::matchingChange(updated.report, ref), -1);
-        QCOMPARE(je::recheckAdoption(updated.report, ref), 0);
+        QCOMPARE(je::matchingSourceRange(updated.report, ref), 0);
+        QCOMPARE(je::replacementRange(updated.report, ref), 0);
         auto changed = je::reviewAdoption(file.inputs, plan, "added\nother\nlocal\n", updated.report);
         QVERIFY(!changed.exact);
         QVERIFY(changed.missing.isEmpty());
         QCOMPARE(changed.differences.size(), 1);
         b.write("other.txt", "new version\n");
-        QCOMPARE(je::recheckAdoption(sample().report, ref), -1);
+        const auto different = sample().report;
+        QCOMPARE(je::matchingSourceRange(different, ref), -1);
+        QCOMPARE(je::replacementRange(different, ref), -1);
     }
 
     void adoptionRejectsModeChangesInvalidUtf8AndStaleSegments() {
@@ -801,6 +804,13 @@ private slots:
             QCOMPARE(item.status, expected);
             item.decision = je::IntegrationDecision::Equivalent;
             item.reason = "reviewed";
+        }
+        auto prior = report;
+        prior.roots[2].branch += "-previous";
+        const auto switched = check(prior).report;
+        QCOMPARE(switched.items.size(), report.items.size());
+        for (const auto& item : switched.items) {
+            QVERIFY(item.changed && item.reason.isEmpty() && item.decision == je::IntegrationDecision::Pending);
         }
         dest.write("other.txt", "rebuilt\n");
         dest.write("bin", QByteArray("a\0b", 3));

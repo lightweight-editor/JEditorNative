@@ -73,9 +73,6 @@ struct AdoptionReview {
     bool exact = false;
 };
 
-// 選段依版本與內容比對。目的端存檔後，只能藉新報告重新配對。
-// Rebind after a destination save only via a new report, matching source versions and content.
-int recheckAdoption(const IntegrationReport& report, const ChangeRef& ref);
 bool validAdoptionSelection(const QList<ChangeRef>& refs);
 bool validAdoptionEdits(const QString& buffer, const QList<AdoptionEdit>& edits);
 AdoptionPlan planAdoption(const AdoptionInputs& inputs, const QString& buffer,

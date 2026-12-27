@@ -186,6 +186,50 @@ private slots:
         QVERIFY(je::impactOf(team, -1).isEmpty());
     }
 
+    void replaceOnlyOneKnownRangeAfterADestinationSave() {
+        je::IntegrationReport report;
+        report.leftTree = "left";
+        report.rightTree = "right";
+        report.base = "ancestor";
+        report.destination = "integration";
+        report.tree = "initial";
+        report.roots[0].path = "A";
+        report.roots[1].path = "B";
+        report.roots[2].path = report.destination;
+        report.items = {{.path = "refund.py", .source = "A", .baseStart = 2, .baseCount = 1, .targetStart = 3,
+                         .targetCount = 1, .status = je::IntegrationStatus::Missing, .sourceBlob = "source", .sourceMode = "100644",
+                         .destinationBlob = "initial", .destinationMode = "100644"}};
+        const auto old = je::changeRef(report, report.items.first());
+        QCOMPARE(je::replacementRange(report, old), -1);
+        report.tree = "new";
+        auto& item = report.items.first();
+        item.targetStart = 6;
+        item.targetCount = 2;
+        item.destinationBlob = "saved";
+        item.status = je::IntegrationStatus::Same;
+        report.items.prepend({.path = "other.py", .source = "B"});
+        QCOMPARE(je::matchingChange(report, old), -1);
+        QVERIFY(!je::satisfiesChanges(report, {old}));
+        QCOMPARE(je::replacementRange(report, old), 1);
+        const auto changed = [&](auto modify) {
+            auto copy = report;
+            modify(copy);
+            return je::replacementRange(copy, old);
+        };
+        QCOMPARE(changed([](auto& v) { v.items.append(v.items.last()); }), -1);
+        QCOMPARE(changed([](auto& v) { v.items.last().status = je::IntegrationStatus::Unknown; }), -1);
+        QCOMPARE(changed([](auto& v) { v.items.last().baseStart++; }), -1);
+        QCOMPARE(changed([](auto& v) { v.items.last().targetStart = -1; }), -1);
+        QCOMPARE(changed([](auto& v) { v.items.last().sourceBlob = "other"; }), -1);
+        QCOMPARE(changed([](auto& v) { v.items.last().destinationMode = "100755"; }), -1);
+        QCOMPARE(changed([](auto& v) { v.items.last().destinationBlob.clear(); }), -1);
+        QCOMPARE(changed([](auto& v) { v.base = "other"; }), -1);
+        QCOMPARE(changed([](auto& v) { v.rightTree = "new"; }), -1);
+        QCOMPARE(changed([](auto& v) { v.roots[0].head = "new"; }), -1);
+        QCOMPARE(changed([](auto& v) { v.roots[2].branch = "new"; }), -1);
+        QCOMPARE(changed([](auto& v) { v.destination = "other"; }), -1);
+    }
+
     void linksFollowContentNotIndex() {
         je::IntegrationReport report;
         report.tree = "dest";

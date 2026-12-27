@@ -462,6 +462,16 @@ bool coordinationCurrent(const Coordination& value, const QString& checkpointsFo
 }
 
 
+QString IntegrationItem::statusText() const {
+    switch (status) {
+    case IntegrationStatus::Same: return tr("Same content and mode");
+    case IntegrationStatus::Missing: return tr("Missing");
+    case IntegrationStatus::Different: return tr("Different");
+    case IntegrationStatus::Unknown: return tr("Unknown");
+    }
+    return {};
+}
+
 bool IntegrationItem::satisfied() const {
     if (status == IntegrationStatus::Unknown || decision == IntegrationDecision::Revise || decision == IntegrationDecision::Declined) {
         return false;
@@ -698,7 +708,8 @@ Status assess(SegmentBatch& batch, const IntegrationSelection& selection, const 
 
 void restoreDecision(IntegrationItem& item, const IntegrationItem& previous) {
     item.changed = item.path != previous.path || item.source != previous.source || item.baseStart != previous.baseStart
-        || item.baseCount != previous.baseCount || item.status != previous.status || item.sourceBlob != previous.sourceBlob
+        || item.baseCount != previous.baseCount || item.targetStart != previous.targetStart || item.targetCount != previous.targetCount
+        || item.status != previous.status || item.sourceBlob != previous.sourceBlob
         || item.sourceMode != previous.sourceMode || item.destinationBlob != previous.destinationBlob
         || item.destinationMode != previous.destinationMode || item.oldPathBlob != previous.oldPathBlob || item.oldPathMode != previous.oldPathMode;
     if (!item.changed && item.status != Status::Unknown) {
@@ -735,7 +746,11 @@ void assessSelection(IntegrationCheck& check, const IntegrationSelection& select
     item.status = pair.ambiguous || recreated ? Status::Unknown : assess(batch, selection, change, files, item);
     const auto index = check.report.items.size();
     if (previous.destination == check.report.destination && index < previous.items.size()) {
-        restoreDecision(item, previous.items.at(index));
+        if (previous.base != check.report.base || previous.roots != check.report.roots) {
+            item.changed = true;
+        } else {
+            restoreDecision(item, previous.items.at(index));
+        }
     }
     check.report.items.append(item);
     check.files.append(files);
@@ -767,6 +782,7 @@ IntegrationCheck checkIntegration(const WorktreeComparison& comparison, const QL
     if (!snapshotIntegration(result, comparison.left.source.path, comparison.right.source.path, destination, checkpoints, cancelled)) {
         return result;
     }
+    result.report.base = comparison.base;
     std::array<Entries, 3> entries;
     for (size_t i = 0; i < entries.size(); ++i) {
         if (!readEntries(result.versions.at(i), paths, entries.at(i))) {

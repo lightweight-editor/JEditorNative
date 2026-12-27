@@ -250,7 +250,7 @@ QStringList Assessment::evidence(const HandoffTeam& work) const {
         evidence.append(details(work, i));
         evidence << QString::number(check.owner);
         for (const auto& link : check.links) {
-            evidence << link.versions << link.path << link.source << QString::number(link.baseStart);
+            evidence << link.pinnedVersions << link.destinationTree << link.path << link.source << QString::number(link.baseStart);
         }
         const auto decisions = work.decisions.value(i);
         if (!decisions.isEmpty()) {
@@ -258,7 +258,7 @@ QStringList Assessment::evidence(const HandoffTeam& work) const {
         }
     }
     if (report) {
-        evidence << report->leftTree << report->rightTree << report->tree << QString::number(current);
+        evidence << report->base << report->leftTree << report->rightTree << report->tree << QString::number(current);
         for (const auto& entry : report->items) {
             evidence << entry.path << entry.reason << QString::number(static_cast<int>(entry.decision));
         }
@@ -407,7 +407,7 @@ void Check::impactTools(QVBoxLayout* layout) {
             return;
         }
         const auto details = assessment.details(work, row);
-        if (!reviewImpact(this, work, row, assessment.report, comparison, details, reruns)) {
+        if (!reviewImpact(this, work, row, assessment.report, comparison, details, reruns, assessment.current)) {
             return;
         }
         if (!reruns.receipts.isEmpty()) {
@@ -607,9 +607,15 @@ void AgentHandoffDialog::showTeamCheck(const QString& tree, bool integrationVali
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
-    if (team_.revision() != revision || tree != teamTree_ || project_ != queue_->project()) {
+    if (team_.revision() != revision || project_ != queue_->project() || report != integration_ ||
+        (!dialog.returning && tree != teamTree_)) {
         notice_ = tr("Evidence changed. Check acceptance again.");
         updatePreview();
+        return;
+    }
+    if (dialog.returning) {
+        const auto evidence = dialog.assessment.evidence(dialog.work);
+        checkGapDraft(std::move(dialog.work), dialog.selectedRow(), tree, evidence);
         return;
     }
     team_ = std::move(dialog.work);
@@ -639,10 +645,6 @@ void AgentHandoffDialog::showTeamCheck(const QString& tree, bool integrationVali
         }
         return;
     }
-    if (dialog.returning) {
-        returnGaps(dialog.selectedRow(), tree, integrationValid);
-        return;
-    }
     const auto evidence = dialog.assessment.evidence(team_);
     const auto decision = dialog.decision();
     sampleTeam([this, tree, report, evidence, decision, ready = dialog.ready, saved = team_.revision()](const QString& latest, bool current) {
@@ -660,6 +662,24 @@ void AgentHandoffDialog::showTeamCheck(const QString& tree, bool integrationVali
             emit receiptsChanged();
         }
         updatePreview();
+    });
+}
+
+void AgentHandoffDialog::checkGapDraft(HandoffTeam work, int row, const QString& tree, const QStringList& evidence) {
+    // 檔案通知可能晚於取樣，回交前重新讀取存檔內容，並核對視窗中看過的證據。
+    // A file event can arrive after the snapshot. Recheck saved content and the evidence seen in the dialog.
+    sampleTeam([this, work = std::move(work), row, tree, evidence, revision = team_.revision(),
+                report = integration_](const QString& latest, bool current) mutable {
+        const Assessment after{history_, *comments_, *tests_, report.get(), latest, current};
+        if (latest.isEmpty() || latest != tree || revision != team_.revision() || project_ != queue_->project() ||
+            report != integration_ || (report && !current) || evidence != after.evidence(work)) {
+            notice_ = tr("Evidence changed. Check acceptance again.");
+            updatePreview();
+            return;
+        }
+        team_ = std::move(work);
+        team_.changed();
+        returnGaps(row, latest, current);
     });
 }
 

@@ -13,7 +13,8 @@ struct IntegrationItem;
 struct IntegrationReport;
 
 struct ChangeRef {
-    QStringList versions;
+    QStringList pinnedVersions;
+    QString destinationTree;
     QString source;
     QString path;
     int baseStart, baseCount, targetStart, targetCount;
@@ -23,6 +24,10 @@ struct ChangeRef {
 
 ChangeRef changeRef(const IntegrationReport& report, const IntegrationItem& item);
 int matchingChange(const IntegrationReport& report, const ChangeRef& ref);
+// 只用於定位預覽。驗收必須用 matchingChange 核對完整版本。
+// Preview only. Acceptance requires an exact version match through matchingChange.
+int matchingSourceRange(const IntegrationReport& report, const ChangeRef& ref);
+int replacementRange(const IntegrationReport& report, const ChangeRef& previous);
 bool satisfiesChanges(const IntegrationReport& report, const QList<ChangeRef>& links);
 
 struct Clarification {

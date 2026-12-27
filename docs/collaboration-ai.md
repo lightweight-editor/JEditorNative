@@ -422,13 +422,22 @@ earlier state or a skipped case. Check the reply ID and recipient before pasting
 In **Check integration…**, select an item and choose **Impact and evidence…**. Inspect the dependency paths, link
 specific changes or confirm related calls from a coordination draft. Use **Save requirements** to keep your selections.
 An item without specific links still checks the full report when changes are required. The overall report must pass.
-After a version change, inspect the old links and confirm replacements. Use **Reopen this item** for outstanding work.
+
+After saving in the integration worktree, run the integration check again. In **Impact and evidence…** open **Changes**
+and select a checked **Version changed** row. If only the destination content changed and the original source range
+has a unique match, compare the two versions, line numbers and result. Choose **Use current range** to preview
+the new link. Choose **OK**, then **Save requirements** to keep it. Cancel to retain the old link.
+
+Only the selected criterion changes. Review other criteria that share that range separately. If a source, branch or
+common ancestor changed, or the location is uncertain, compare the files in Worktrees and select the range manually.
+A new link still needs a passing comparison. Use **Reopen this item** for outstanding work.
 **Share changes…** lists differences from the last accepted decision. Check individual fields and review the preview before copying.
 
 Select a range in **Changes** to see its linked criteria, downstream assignments and trial numbers.
 **Unassigned** means you still need to link the range. A matching filename alone does not establish a link.
 
-To follow up, choose one recipient for the selected gap, then choose **Return gaps**. Review the issues
+To follow up, choose one recipient for the selected gap, then choose **Return gaps**. The editor rechecks the saved
+files, assignments and evidence. If anything changed, repeat the integration check before continuing. Review the issues
 assigned to that person. Check each criterion, unresolved change, failing step or question you want to include.
 Every item starts unchecked. A source range refers to the common ancestor. The draft omits the working copy,
 failure logs and debugger values. If only the terminal is known, confirm who is using it before selecting it.

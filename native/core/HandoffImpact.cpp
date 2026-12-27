@@ -8,11 +8,9 @@
 namespace je {
 
 ChangeRef changeRef(const IntegrationReport& report, const IntegrationItem& item) {
-    QStringList versions{report.leftTree, report.rightTree, report.tree, report.destination};
-    for (const auto& root : report.roots) {
-        versions.append(root.path);
-    }
-    return {versions, item.source, item.path, item.baseStart, item.baseCount, item.targetStart, item.targetCount,
+    QStringList pinned{report.leftTree, report.rightTree, report.base, report.destination};
+    for (const auto& root : report.roots) pinned << root.path << root.head << root.branch;
+    return {pinned, report.tree, item.source, item.path, item.baseStart, item.baseCount, item.targetStart, item.targetCount,
             item.sourceBlob, item.sourceMode, item.destinationBlob, item.destinationMode, item.oldPathBlob, item.oldPathMode};
 }
 
@@ -29,6 +27,39 @@ int matchingChange(const IntegrationReport& report, const ChangeRef& ref) {
         found = i;
     }
     return found;
+}
+
+int matchingSourceRange(const IntegrationReport& report, const ChangeRef& ref) {
+    int found = -1;
+    for (int i = 0; i < report.items.size(); ++i) {
+        const auto& item = report.items.at(i);
+        if (item.path != ref.path || item.source != ref.source || item.baseStart != ref.baseStart || item.baseCount != ref.baseCount) {
+            continue;
+        }
+        auto fresh = changeRef(report, item);
+        fresh.destinationTree = ref.destinationTree;
+        fresh.destinationBlob = ref.destinationBlob;
+        fresh.targetStart = ref.targetStart;
+        fresh.targetCount = ref.targetCount;
+        if (fresh != ref || found >= 0) {
+            return -1;
+        }
+        found = i;
+    }
+    return found;
+}
+
+int replacementRange(const IntegrationReport& report, const ChangeRef& previous) {
+    if (report.base.isEmpty() || report.leftTree.isEmpty() || report.rightTree.isEmpty() || report.tree.isEmpty()
+        || report.destination.isEmpty() || previous.destinationTree.isEmpty() || previous.destinationTree == report.tree
+        || previous.baseStart < 0 || previous.targetStart < 0 || previous.sourceBlob.isEmpty() || previous.destinationBlob.isEmpty()
+        || previous.sourceMode != previous.destinationMode || (previous.sourceMode != "100644" && previous.sourceMode != "100755")) {
+        return -1;
+    }
+    const int index = matchingSourceRange(report, previous);
+    if (index < 0) return -1;
+    const auto& item = report.items.at(index);
+    return item.status == IntegrationStatus::Unknown || item.targetStart < 0 || item.destinationBlob.isEmpty() ? -1 : index;
 }
 
 bool satisfiesChanges(const IntegrationReport& report, const QList<ChangeRef>& links) {

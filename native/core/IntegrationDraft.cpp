@@ -358,29 +358,6 @@ AdoptionPlan planAdoption(const AdoptionInputs& inputs, const QString& buffer, c
     return plan;
 }
 
-int recheckAdoption(const IntegrationReport& report, const ChangeRef& ref) {
-    int found = -1;
-    for (int i = 0; i < report.items.size(); ++i) {
-        const auto& item = report.items.at(i);
-        if (item.path != ref.path || item.source != ref.source || item.baseStart != ref.baseStart || item.baseCount != ref.baseCount) {
-            continue;
-        }
-        auto fresh = changeRef(report, item);
-        if (ref.versions.size() != fresh.versions.size()) {
-            return -1;
-        }
-        fresh.versions[2] = ref.versions.at(2);
-        fresh.destinationBlob = ref.destinationBlob;
-        fresh.targetStart = ref.targetStart;
-        fresh.targetCount = ref.targetCount;
-        if (fresh != ref || found >= 0) {
-            return -1;
-        }
-        found = i;
-    }
-    return found;
-}
-
 AdoptionReview reviewAdoption(const AdoptionInputs& inputs, const AdoptionPlan& plan, const QString& saved,
                               const IntegrationReport& report) {
     AdoptionReview result;
@@ -408,7 +385,7 @@ AdoptionReview reviewAdoption(const AdoptionInputs& inputs, const AdoptionPlan& 
             delta += static_cast<int>(edit.after.size() - edit.before.size());
         }
         for (int i : region.parts) {
-            const int index = recheckAdoption(report, inputs.parts.at(i).ref);
+            const int index = matchingSourceRange(report, inputs.parts.at(i).ref);
             const auto status = index >= 0 ? report.items.at(index).status : IntegrationStatus::Unknown;
             if (status == IntegrationStatus::Unknown) {
                 result.unknown.append(i);
@@ -561,7 +538,7 @@ bool readable(const WorktreeComparison& comparison, const IntegrationCheck& chec
         if (pathKey(check.versions.at(side).store.git.root) != pathKey(report.roots.at(side).path)) return false;
     }
     return !comparison.base.isEmpty() && !comparison.incomplete && comparison.error.isEmpty() && check.error.isEmpty()
-        && comparison.left.tree == report.leftTree && comparison.right.tree == report.rightTree
+        && comparison.base == report.base && comparison.left.tree == report.leftTree && comparison.right.tree == report.rightTree
         && comparison.left.source == report.roots.front() && comparison.right.source == report.roots.at(1)
         && pathKey(report.destination) == pathKey(report.roots.back().path);
 }
