@@ -2,6 +2,7 @@
 // Check the documented exercise against real trials and three worktrees so the example stays usable.
 #include "core/IntegrationDraft.h"
 #include "core/RunConfig.h"
+#include "core/SequencePackage.h"
 #include "ui/CodeEditor.h"
 #include "ui/SequenceRuns.h"
 #include "ui/TestsPanel.h"
@@ -113,6 +114,48 @@ void verifyFix(je::TestsPanel& panel, const je::SequenceSample& before) {
 class TestAgentRehearsal : public QObject {
     Q_OBJECT
 private slots:
+    void assignmentFilesOnlyMatchTheirOwnSequence() {
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        if (!QFileInfo::exists(python) || QStandardPaths::findExecutable("git").isEmpty()) QSKIP("requires python and git");
+        QTemporaryDir sandbox;
+        QVERIFY(sandbox.isValid());
+        const auto root = sandbox.filePath("refund team");
+        QProcess prepare;
+        prepare.start(python, {QStringLiteral(JEDITOR_REHEARSAL_SCRIPT), root, "--for-agents"});
+        QVERIFY(prepare.waitForFinished(kTimeoutMs));
+        QVERIFY2(!prepare.exitCode(), prepare.readAllStandardError().constData());
+        std::optional<je::HandoffPackage> previous;
+        for (const auto& role : {QStringLiteral("cache"), QStringLiteral("regression")}) {
+            const auto folder = root + "/handoffs/" + role;
+            const auto path = folder + "/handoff.json";
+            const auto handoff = je::loadPackage(path, root + '/' + role);
+            QVERIFY2(handoff.package, qPrintable(handoff.error));
+            QVERIFY(handoff.missing.isEmpty());
+            const auto& source = *handoff.package;
+            QCOMPARE(je::encodePackage(source), je::readCopy(path));
+            QCOMPARE(source.items.size(), 5);
+            je::PackageInbox inbox;
+            QVERIFY(inbox.include(source, {"isolation", "currency", "refund", "edit", "review"}));
+            const auto sequence = je::decodeSequence(je::readCopy(folder + "/sequence.json"));
+            QVERIFY2(sequence.package, qPrintable(sequence.error));
+            const auto& pack = *sequence.package;
+            QVERIFY(je::sequenceMismatch(source, pack).isEmpty());
+            QCOMPARE(pack.orders.size(), 3);
+            QVERIFY(order.single().sameRequest(pack.orders.at(0)));
+            QVERIFY(order.sameRequest(pack.orders.at(1)));
+            const je::SequencePlan reversed{{order.nodes.last(), order.nodes.first()}, 0};
+            QVERIFY(reversed.sameRequest(pack.orders.at(2)));
+            for (const auto& plan : pack.orders) {
+                QVERIFY(je::mapSequence(plan, {}, {order.nodes.first(), order.nodes.last()}));
+            }
+            if (previous) QVERIFY(!je::sequenceMismatch(*previous, pack).isEmpty());
+            auto changed = source;
+            changed.items.last().text += " changed";
+            QVERIFY(!je::sequenceMismatch(changed, pack).isEmpty());
+            previous = source;
+        }
+    }
+
     void reproduceAndAdoptBothChanges() {
         const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
         if (!QFileInfo::exists(python) || QStandardPaths::findExecutable("git").isEmpty()) QSKIP("requires pytest and git");
@@ -135,10 +178,16 @@ private slots:
         auto* runs = panel.sequences();
         QVERIFY(!runs->reports().isEmpty());
         const auto source = runs->reports().first();
-        QVERIFY(runs->run(source, order.single()));
-        QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeoutMs);
-        QCOMPARE(runs->history().first().trial.status(), je::TrialStatus::Passed);
-        QVERIFY(runs->run(source, order));
+        const auto schedule = je::decodeSequence(je::readCopy(root + "/handoffs/cache/sequence.json"));
+        QVERIFY2(schedule.package, qPrintable(schedule.error));
+        const auto& plans = schedule.package->orders;
+        QCOMPARE(plans.size(), 3);
+        for (const int index : {0, 2}) {
+            QVERIFY(runs->run(source, plans.at(index)));
+            QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeoutMs);
+            QCOMPARE(runs->history().first().trial.status(), je::TrialStatus::Passed);
+        }
+        QVERIFY(runs->run(source, plans.at(1)));
         QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeoutMs);
         const auto before = runs->history().first();
         QCOMPARE(before.trial.status(), je::TrialStatus::FailedTarget);

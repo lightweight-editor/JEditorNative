@@ -431,8 +431,19 @@ def test_local():
 ```
 
 For two agents, run `python exe/agent_rehearsal.py ../refund-team --for-agents` to start with three clean worktrees.
-Ask one agent to isolate the currency cache in `cache` and the other to test independent customers in `regression`.
-Use the next section to share the failing order.
+Both modes create two sets of files outside the worktrees. Each assignee needs only the folder in their row.
+
+| Work in | Open files from | Task |
+| --- | --- | --- |
+| `cache/` | `handoffs/cache/` | Edit only `billing.py`. Keep each customer's currency separate. |
+| `regression/` | `handoffs/regression/` | Edit only `test_order.py`. Keep the original tests and add one for two independent customers. |
+
+`handoff.json` lists the editable and protected files, tests and acceptance criterion. `sequence.json` contains
+three orders. Run the local tests in the worktree, then start at step 3 in the
+[next section](#share-a-pytest-order-with-another-agent). Open both files from the same folder.
+Before the fix, the refund passes alone and when it runs first. It fails after the currency test.
+The files contain no results. The editor rejects a pair from different assignments or exercises.
+The script sends nothing. Review the contents and choose who receives them.
 
 ### Share a pytest order with another agent
 

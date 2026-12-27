@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -84,6 +86,40 @@ def test_unprepared_worktrees_are_ready_for_two_agents(tmp_path):
         assert not git(root / folder, "status", "--porcelain")
         assert not git(root / folder, "remote")
     assert b"1 failed" in run_tests(root / "cache", expected=1)
+
+
+@pytest.mark.parametrize("args", [(), ("--for-agents",)])
+def test_assignment_files_match_their_own_orders(tmp_path, args):
+    root = tmp_path / "private folder"
+    created = prepare(root, *args)
+    assert created.returncode == 0, created.stderr
+    ids = set()
+    for role, writable, protected in (("cache", "billing.py", "test_order.py"), ("regression", "test_order.py", "billing.py")):
+        folder = root / "handoffs" / role
+        data = (folder / "handoff.json").read_bytes()
+        orders = (folder / "sequence.json").read_bytes()
+        assert str(root).encode() not in data + orders
+        assert root.name.encode() not in data + orders
+        source = json.loads(data)
+        schedule = json.loads(orders)
+        assert source["format"] == "jeditor-handoff/1"
+        assert source["tree"] == git(root / role, "rev-parse", "HEAD^{tree}")
+        items = source["items"]
+        assert [item["path"] for item in items if item["kind"] == "scope"] == [writable, f"!{protected}"]
+        assert [item["node"] for item in items if item["kind"] == "test"] == [CURRENCY, REFUND]
+        assert all("observation" not in item for item in items)
+        assert schedule["format"] == "jeditor-sequence/1"
+        assert schedule["digest"] == hashlib.sha256(data).hexdigest()
+        assert schedule["source"] == source["id"]
+        target = next(item for item in items if item["id"] == schedule["criterion"])
+        assert target["kind"] == "criterion" and target["link"] == "refund"
+        assert schedule["orders"] == [
+            {"steps": [REFUND], "target": 1},
+            {"steps": [CURRENCY, REFUND], "target": 2},
+            {"steps": [REFUND, CURRENCY], "target": 1},
+        ]
+        ids.update({source["id"], schedule["id"]})
+    assert len(ids) == 4
 
 
 def test_never_reuses_an_existing_directory(tmp_path):
