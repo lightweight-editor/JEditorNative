@@ -1,6 +1,7 @@
 #include "core/Packages.h"
 
 #include <QDir>
+#include <QFile>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -8,6 +9,36 @@ class TestPackages : public QObject {
     Q_OBJECT
 
 private slots:
+    void rebuildingTheSameEnvironmentInvalidatesAnEarlierListing() {
+        QTemporaryDir project;
+        QVERIFY(project.isValid());
+        QVERIFY(QDir(project.path()).mkpath(".venv/bin"));
+        const QString python = project.filePath(".venv/bin/python");
+        QVERIFY(!je::packageEnvironment({}).isValid());
+        QVERIFY(!je::packageEnvironment(python).isValid());
+        QFile executable(python);
+        QVERIFY(executable.open(QIODevice::WriteOnly));
+        executable.close();
+        const auto original = je::packageEnvironment(python);
+        QVERIFY(original.isValid());
+        QCOMPARE(original.python, python);
+        QVERIFY(je::packageEnvironment(python) == original);
+        QFile config(project.filePath(".venv/pyvenv.cfg"));
+        QVERIFY(config.open(QIODevice::WriteOnly));
+        config.close();
+        const auto configured = je::packageEnvironment(python);
+        QVERIFY(configured != original);
+        QVERIFY(config.open(QIODevice::Append));
+        QCOMPARE(config.write("home = other"), 12);
+        config.close();
+        const auto changed = je::packageEnvironment(python);
+        QVERIFY(changed != configured);
+        QVERIFY(executable.open(QIODevice::Append));
+        QCOMPARE(executable.write("replacement"), 11);
+        executable.close();
+        QVERIFY(je::packageEnvironment(python) != changed);
+    }
+
     void packageListsAreParsedAndSorted() {
         const auto packages = je::parsePackageList("WARNING: old pip\n[{\"name\": \"requests\", \"version\": \"2.32\"}, "
                                                    "{\"name\": \"Black\", \"version\": \"25.1\"}]");

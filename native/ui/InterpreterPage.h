@@ -10,6 +10,7 @@ class QHBoxLayout;
 class QPlainTextEdit;
 class QProcess;
 class QPushButton;
+class QToolButton;
 class QTreeWidget;
 
 namespace je {
@@ -33,10 +34,16 @@ private:
     QHBoxLayout* createPackageButtons();
     void addCandidate(const QString& python);
     void findLauncherInterpreters();
+    void reloadCandidates();
+    void replaceCandidates(const QStringList& paths);
+    void clearPackages();
     void downloadPython();
     QString python() const;
     void refreshPackages();
-    void runPackageCommand(const QStringList& arguments, bool refreshAfter);
+    void installPackage();
+    void uninstallPackage();
+    bool checkEnvironment(const PackageEnvironment& expected);
+    void runPackageCommand(const QStringList& arguments, const PackageEnvironment& expected);
     void runCommand(const QStringList& command, const std::function<void(int, const QByteArray&)>& done);
     void createVirtualEnvironment();
     QString selectedPackage() const;
@@ -48,6 +55,11 @@ private:
     QTreeWidget* packages_;
     QPlainTextEdit* log_;
     QComboBox* packageTool_ = nullptr;
+    QToolButton* rescan_ = nullptr;
+    int candidateRevision_ = 0;
+    PackageEnvironment listed_;
+    bool listing_ = false;
+    QList<QWidget*> selectors_;
     QList<QPushButton*> buttons_;
     QProcess* process_ = nullptr;
 };

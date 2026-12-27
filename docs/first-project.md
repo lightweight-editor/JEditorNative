@@ -34,9 +34,17 @@ Open **Settings › Python Interpreter** (`Ctrl+Alt+S` opens Settings).
 - A `.venv` inside the project is found automatically. Otherwise pick an interpreter from the list.
 - If an installed interpreter is missing, use **…** beside the list to choose the Python executable.
   The editor waits up to six seconds each for uv and the Python launcher. It keeps the interpreters it can find.
+- If an agent creates a virtual environment while Settings is open, use **Rescan Python interpreters** beside **…**.
+  The list updates in the background. Your entry and selection stay in place. Choose the new interpreter yourself.
 - **Create .venv** makes a virtual environment for this project.
 - **Download Python…** installs Python for your user when the computer has none. No administrator rights are needed.
 - The list below shows the installed packages; **Install…**, **Upgrade** and **Uninstall** change them with pip or uv.
+
+**Check the environment before changing packages.** The Python Packages window shows the interpreter above the
+search box. If you switch projects or Python versions, or the editor detects that the environment was rebuilt
+in place, use **Refresh** to list the packages again. Review the package name and interpreter path in the
+uninstall dialog. Pressing Enter keeps the package. An operation you already confirmed finishes in its original
+environment when you switch projects.
 
 Running, debugging, tests, the console, notebooks and code analysis all use this interpreter, and new terminal tabs
 activate its virtual environment.

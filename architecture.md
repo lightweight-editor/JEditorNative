@@ -551,6 +551,15 @@ same process. The PATH and python.org results are available immediately. A pair 
 a 1 MiB output budget. Discovery discards unsuccessful responses. An explicit refresh cancels a pending
 scan and queues one replacement. The previous results cannot trigger a language server restart.
 
+`InterpreterPage` also checks the project's virtual environment paths on refresh. It updates the editable
+list under signal blockers and preserves the current text. `PythonPackagesPanel` tracks project changes
+and separates output from a previous project. Both views take a `PackageEnvironment` snapshot before
+listing packages and check it again when results arrive and before changing a package. They compare the
+launch path and target, size, creation and modification times of the executable and the environment's
+`pyvenv.cfg`. This detects common in-place replacements. It cannot detect a replacement preserving all
+these attributes or a change after the final check. A confirmed install or uninstall can finish after a
+project switch. Only pending listings are cancelled.
+
 **Pull requests, Data View and context menus.** The Pull Requests window (`PullRequestsPanel`) drives a signed-in CLI
 asynchronously: `gh` (`core/PullRequests`) or, for GitLab, `glab` (`core/MergeRequests`, mostly `glab api` so the JSON is
 GitLab's documented REST format). `PullRequestsForge.cpp` picks one from the remotes' host names and falls back to the other

@@ -7,8 +7,26 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QTimeZone>
 
 namespace je {
+
+PackageEnvironment packageEnvironment(const QString& python) {
+    if (python.isEmpty()) return {};
+    const QFileInfo program(python);
+    if (!program.isFile()) return {};
+    const auto metadata = [](const QFileInfo& file) -> PackageEnvironment::File {
+        if (!file.isFile()) return {};
+        return {file.canonicalFilePath(), file.size(), file.birthTime(QTimeZone::UTC), file.lastModified(QTimeZone::UTC)};
+    };
+    PackageEnvironment result{python, metadata(program), {}};
+    QDir parent = program.absoluteDir();
+    const auto dir = parent.dirName();
+    if ((dir == "bin" || dir.compare("Scripts", Qt::CaseInsensitive) == 0) && parent.cdUp()) {
+        result.configuration = metadata(QFileInfo(parent.filePath("pyvenv.cfg")));
+    }
+    return result;
+}
 
 QList<PackageInfo> parsePackageList(const QByteArray& json) {
     QList<PackageInfo> packages;

@@ -1,33 +1,37 @@
 #include "ui/InterpreterPage.h"
 
-#include "core/ProcessCleanup.h"
-#include "ui/UiMetrics.h"
-
 #include "core/Interpreter.h"
-#include "core/Packages.h"
+#include "core/ProcessCleanup.h"
 #include "core/Settings.h"
 #include "ui/DownloadPythonDialog.h"
+#include "ui/Icons.h"
 #include "ui/PythonDiscovery.h"
+#include "ui/UiMetrics.h"
 
 #include <QComboBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QFutureWatcher>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <QtConcurrentRun>
 
 #include <algorithm>
+#include <utility>
 
 namespace je {
 
@@ -35,12 +39,17 @@ namespace {
 
 constexpr int kLogLines = 500;
 constexpr int kLogHeight = 120;
+constexpr int kInterpreterColumns = 12;
 }  // namespace
 
 InterpreterPage::InterpreterPage(const QString& projectRoot, const QString& currentInterpreter, QWidget* parent)
     : SettingsPage(parent), projectRoot_(projectRoot), interpreter_(new QComboBox(this)), packages_(new QTreeWidget(this)),
       log_(new QPlainTextEdit(this)) {
     interpreter_->setEditable(true);
+    interpreter_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    interpreter_->setMinimumContentsLength(kInterpreterColumns);
+    interpreter_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    interpreter_->setAccessibleName(tr("Python Interpreter"));
     addCandidate(currentInterpreter);
     for (const QString& dir : virtualEnvBinDirs(projectRoot_)) {
         addCandidate(QDir(dir).filePath(executableName(QStringLiteral("python"))));
@@ -52,11 +61,19 @@ InterpreterPage::InterpreterPage(const QString& projectRoot, const QString& curr
     interpreter_->setCurrentText(QDir::toNativeSeparators(currentInterpreter));
     auto* browse = new QToolButton(this);
     browse->setText(QStringLiteral("…"));
+    browse->setAccessibleName(tr("Browse…"));
+    browse->setToolTip(browse->accessibleName());
+    rescan_ = new QToolButton(this);
+    rescan_->setObjectName("rescanInterpreters");
+    rescan_->setIcon(icon(IconId::Refresh));
+    rescan_->setAccessibleName(tr("Rescan Python interpreters"));
+    rescan_->setToolTip(rescan_->accessibleName());
     auto* createVenv = new QPushButton(tr("Create .venv"), this);
     auto* download = new QPushButton(tr("Download Python…"), this);
     auto* row = new QHBoxLayout;
     row->addWidget(interpreter_, 1);
     row->addWidget(browse);
+    row->addWidget(rescan_);
     row->addWidget(createVenv);
     row->addWidget(download);
     connect(download, &QPushButton::clicked, this, &InterpreterPage::downloadPython);
@@ -65,11 +82,15 @@ InterpreterPage::InterpreterPage(const QString& projectRoot, const QString& curr
     packages_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
     QHBoxLayout* actions = createPackageButtons();
     buttons_.append(createVenv);
+    selectors_ = {interpreter_, browse, download, packageTool_};
+    connect(interpreter_, &QComboBox::currentTextChanged, this, &InterpreterPage::clearPackages);
+    connect(packageTool_, &QComboBox::currentIndexChanged, this, &InterpreterPage::clearPackages);
     log_->setReadOnly(true);
     log_->setMaximumBlockCount(kLogLines);
     log_->setMaximumHeight(scaled(kLogHeight));
     auto* layout = new QVBoxLayout(this);
     auto* form = new QFormLayout;
+    form->setRowWrapPolicy(QFormLayout::WrapAllRows);
     form->addRow(tr("Python interpreter for this project:"), row);
     layout->addLayout(form);
     layout->addWidget(packages_, 1);
@@ -115,24 +136,13 @@ QHBoxLayout* InterpreterPage::createPackageButtons() {
     actions->addWidget(packageTool_);
     connect(packageTool_, &QComboBox::activated, this, &InterpreterPage::refreshPackages);
     connect(refresh, &QPushButton::clicked, this, &InterpreterPage::refreshPackages);
-    connect(install, &QPushButton::clicked, this, [this] {
-        const QString spec = QInputDialog::getText(this, tr("Install Package"), tr("Package (for example requests or numpy==2.1):")).trimmed();
-        if (!spec.isEmpty()) {
-            runPackageCommand(QStringList{QStringLiteral("install")} + QProcess::splitCommand(spec), true);
-        }
-    });
+    connect(install, &QPushButton::clicked, this, &InterpreterPage::installPackage);
     connect(upgrade, &QPushButton::clicked, this, [this] {
         if (!selectedPackage().isEmpty()) {
-            runPackageCommand({QStringLiteral("install"), QStringLiteral("--upgrade"), selectedPackage()}, true);
+            runPackageCommand({QStringLiteral("install"), QStringLiteral("--upgrade"), selectedPackage()}, listed_);
         }
     });
-    connect(uninstall, &QPushButton::clicked, this, [this] {
-        const QString package = selectedPackage();
-        if (!package.isEmpty()
-            && QMessageBox::question(this, tr("Uninstall"), tr("Uninstall %1?").arg(package)) == QMessageBox::Yes) {
-            runPackageCommand({QStringLiteral("uninstall"), QStringLiteral("-y"), package}, true);
-        }
-    });
+    connect(uninstall, &QPushButton::clicked, this, &InterpreterPage::uninstallPackage);
     buttons_ = {refresh, install, upgrade, uninstall};
     return actions;
 }
@@ -153,17 +163,74 @@ void InterpreterPage::addCandidate(const QString& python) {
 }
 
 void InterpreterPage::findLauncherInterpreters() {
-    // 整個程式共用的搜尋結果：py 啟動器、uv、python.org 的使用者安裝只找一次
-    // The program-wide search results: the py launcher, uv and python.org per-user installs are scanned once.
-    PythonDiscovery& discovery = PythonDiscovery::instance();
-    const auto addAll = [this, &discovery] {
-        for (const QString& path : discovery.interpreters()) {
-            addCandidate(path);
-        }
-    };
-    addAll();
-    connect(&discovery, &PythonDiscovery::updated, this, addAll);
+    auto& discovery = PythonDiscovery::instance();
+    connect(rescan_, &QToolButton::clicked, this, [this, &discovery] {
+        ++candidateRevision_;
+        rescan_->setEnabled(false);
+        discovery.refresh();
+    });
+    connect(&discovery, &PythonDiscovery::updated, this, &InterpreterPage::reloadCandidates);
     discovery.ensureScanned();
+    const auto chosen = interpreter_->currentText();
+    for (const auto& path : discovery.interpreters()) addCandidate(path);
+    interpreter_->setCurrentText(chosen);
+}
+
+void InterpreterPage::reloadCandidates() {
+    QStringList paths;
+    for (const auto& dir : virtualEnvBinDirs(projectRoot_)) {
+        paths.append(QDir(dir).filePath(executableName(QStringLiteral("python"))));
+    }
+    for (int i = 0; i < interpreter_->count(); ++i) {
+        paths.append(QDir::fromNativeSeparators(interpreter_->itemText(i)));
+    }
+    paths.append(PythonDiscovery::instance().interpreters());
+    const int ticket = ++candidateRevision_;
+    const int previousCount = interpreter_->count();
+    auto* watcher = new QFutureWatcher<QStringList>(this);
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, ticket, watcher, previousCount] {
+        watcher->deleteLater();
+        if (ticket != candidateRevision_) return;
+        auto choices = watcher->result();
+        for (int i = previousCount; i < interpreter_->count(); ++i) {
+            const auto path = interpreter_->itemText(i);
+            if (!choices.contains(path)) choices.append(path);
+        }
+        replaceCandidates(choices);
+        rescan_->setEnabled(true);
+    });
+    watcher->setFuture(QtConcurrent::run([paths] {
+        QStringList found;
+        for (const auto& path : paths) {
+            const auto native = QDir::toNativeSeparators(path);
+            if (!found.contains(native, Qt::CaseInsensitive) && QFileInfo(path).isFile()) found.append(native);
+        }
+        return found;
+    }));
+}
+
+void InterpreterPage::replaceCandidates(const QStringList& paths) {
+    // 工作樹可能剛新增或移除 .venv。更新選項時不能代替使用者切換直譯器或啟動 pip。
+    // A worktree may have gained or lost its .venv. Updating choices must never select an interpreter or start pip.
+    if (paths.size() == interpreter_->count()) {
+        int i = 0;
+        while (i < paths.size() && paths.at(i) == interpreter_->itemText(i)) ++i;
+        if (i == paths.size()) return;
+    }
+    auto* edit = interpreter_->lineEdit();
+    const auto text = edit->text();
+    const auto cursor = edit->cursorPosition();
+    const auto start = edit->selectionStart();
+    const auto length = edit->selectionLength();
+    const QSignalBlocker blockChoice(interpreter_);
+    const QSignalBlocker blockEdit(edit);
+    interpreter_->clear();
+    interpreter_->addItems(paths);
+    interpreter_->setCurrentIndex(interpreter_->findText(text));
+    interpreter_->setEditText(text);
+    if (start < 0) edit->setCursorPosition(cursor);
+    else if (cursor == start) edit->setSelection(start + length, -length);
+    else edit->setSelection(start, length);
 }
 
 void InterpreterPage::downloadPython() {
@@ -193,7 +260,19 @@ QString InterpreterPage::selectedPackage() const {
     return item != nullptr ? item->text(0) : QString();
 }
 
+void InterpreterPage::clearPackages() {
+    listed_ = {};
+    packages_->clear();
+    if (!listing_) return;
+    // 只停止查詢，不中斷已確認的安裝、解除安裝或虛擬環境建立。
+    // Retire only the old listing. Never interrupt a confirmed install, uninstall or environment creation.
+    retireProcess(std::exchange(process_, nullptr), this);
+    setBusy(false);
+}
+
 void InterpreterPage::setBusy(bool busy) {
+    if (!busy) listing_ = false;
+    for (auto* control : std::as_const(selectors_)) control->setEnabled(!busy || listing_);
     for (QPushButton* button : std::as_const(buttons_)) {
         button->setEnabled(!busy);
     }
@@ -231,29 +310,61 @@ void InterpreterPage::runCommand(const QStringList& command, const std::function
     process_->start(command.first(), command.mid(1));
 }
 
-void InterpreterPage::runPackageCommand(const QStringList& arguments, bool refreshAfter) {
-    const QString interpreter = python();
+void InterpreterPage::installPackage() {
+    const auto expected = listed_.isValid() ? listed_ : packageEnvironment(python());
+    if (!checkEnvironment(expected)) return;
+    const auto spec = QInputDialog::getText(this, tr("Install Package"), tr("Package (for example requests or numpy==2.1):")).trimmed();
+    if (!spec.isEmpty()) {
+        runPackageCommand(QStringList{QStringLiteral("install")} + QProcess::splitCommand(spec), expected);
+    }
+}
+
+void InterpreterPage::uninstallPackage() {
+    const auto package = selectedPackage();
+    const auto expected = listed_;
+    if (package.isEmpty() || !checkEnvironment(expected)) return;
+    QMessageBox question(QMessageBox::Question, tr("Uninstall"),
+                         tr("Uninstall %1 from %2?").arg(package, QDir::toNativeSeparators(expected.python)),
+                         QMessageBox::Yes | QMessageBox::No, this);
+    question.setTextFormat(Qt::PlainText);
+    question.setDefaultButton(QMessageBox::No);
+    if (question.exec() == QMessageBox::Yes && selectedPackage() == package) {
+        runPackageCommand({QStringLiteral("uninstall"), QStringLiteral("-y"), package}, expected);
+    }
+}
+
+bool InterpreterPage::checkEnvironment(const PackageEnvironment& expected) {
+    if (expected.isValid() && expected == packageEnvironment(python())) return true;
+    clearPackages();
+    log_->appendPlainText(tr("The project or Python interpreter changed. Refresh the package list to continue."));
+    return false;
+}
+
+void InterpreterPage::runPackageCommand(const QStringList& arguments, const PackageEnvironment& expected) {
+    if (!checkEnvironment(expected)) return;
+    const auto& interpreter = expected.python;
     const QStringList command = packageCommandFor(packageTool(), interpreter, arguments, interpreterHasPip(interpreter),
                                                   PythonDiscovery::instance().tools().uv);
-    runCommand(command, [this, refreshAfter](int exitCode, const QByteArray& output) {
+    runCommand(command, [this, expected](int exitCode, const QByteArray& output) {
         log_->appendPlainText(QString::fromUtf8(output).trimmed());
         log_->appendPlainText(exitCode == 0 ? tr("Done.") : tr("Failed with exit code %1.").arg(exitCode));
-        if (refreshAfter && exitCode == 0) {
+        if (exitCode == 0 && checkEnvironment(expected)) {
             refreshPackages();
         }
     });
 }
 
 void InterpreterPage::refreshPackages() {
-    const QString interpreter = python();
-    if (!QFileInfo(interpreter).isFile()) {
-        packages_->clear();
-        return;
-    }
+    if (process_ && !listing_) return;
+    clearPackages();
+    listed_ = packageEnvironment(python());
+    if (!listed_.isValid()) return;
+    const auto& interpreter = listed_.python;
+    listing_ = true;
     const QStringList command = packageCommandFor(packageTool(), interpreter, {QStringLiteral("list"), QStringLiteral("--format=json")},
                                                   interpreterHasPip(interpreter), PythonDiscovery::instance().tools().uv);
     runCommand(command, [this](int exitCode, const QByteArray& output) {
-        packages_->clear();
+        if (!checkEnvironment(listed_)) return;
         if (exitCode != 0) {
             log_->appendPlainText(tr("Could not list packages (exit code %1).").arg(exitCode));
             return;

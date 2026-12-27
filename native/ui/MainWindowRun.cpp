@@ -22,6 +22,7 @@
 #include "ui/Theme.h"
 #include "ui/PlotsPanel.h"
 #include "ui/PythonDiscovery.h"
+#include "ui/PythonPackagesPanel.h"
 #include "ui/QuickOpenDialog.h"
 #include "ui/RunConfigDialog.h"
 #include "ui/RunJobs.h"
@@ -599,6 +600,7 @@ void MainWindow::applySettings() {
     }
     enforceTabLimit();
     lsp_->refreshPythonInterpreter();
+    if (auto* panel = findChild<PythonPackagesPanel*>()) panel->syncEnvironment(projectRoot_);
 }
 
 QString MainWindow::projectInterpreter() const {

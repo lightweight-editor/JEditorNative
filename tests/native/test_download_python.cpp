@@ -1,7 +1,16 @@
+#include "core/Interpreter.h"
 #include "ui/DownloadPythonDialog.h"
+#include "ui/InterpreterPage.h"
 #include "ui/PythonDiscovery.h"
 
+#include <QApplication>
 #include <QComboBox>
+#include <QLineEdit>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QTimer>
+#include <QToolButton>
+#include <QTreeWidget>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -26,6 +35,29 @@ int listPython() {
     if (mode == "large") data += QByteArray(2 * 1024 * 1024, ' ');
     std::fwrite(data.data(), 1, static_cast<size_t>(data.size()), stdout);
     return mode == "error" ? 1 : 0;
+}
+
+int listPackages() {
+    const auto program = QCoreApplication::applicationFilePath();
+    QFile marker(program + ".called");
+    if (!marker.open(QIODevice::WriteOnly)) return 1;
+    const bool second = program.contains("/.venv/");
+    const auto name = second ? QStringLiteral("second") : QStringLiteral("first");
+    const QJsonArray packages{QJsonObject{{"name", name}, {"version", "1.0"}}};
+    const auto data = QJsonDocument(packages).toJson();
+    std::fwrite(data.data(), 1, static_cast<size_t>(data.size()), stdout);
+    return 0;
+}
+
+bool copyInterpreter(const QString& python) {
+    return QDir().mkpath(QFileInfo(python).absolutePath()) && QFile::copy(QCoreApplication::applicationFilePath(), python);
+}
+
+QComboBox* editableChoice(je::InterpreterPage& page) {
+    for (auto* combo : page.findChildren<QComboBox*>()) {
+        if (combo->isEditable()) return combo;
+    }
+    return nullptr;
 }
 
 }  // namespace
@@ -70,6 +102,94 @@ private slots:
         QCOMPARE(static_cast<int>(updated.size()), scans);
         // 這台機器有 Python（專案的 .venv 用它建立）/ This machine has Python (the project's .venv was made with it).
         QVERIFY(!discovery.interpreters().isEmpty());
+    }
+
+    void switchingInterpretersDiscardsTheOldPackageList() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto first = je::venvPython(root.filePath("venv"));
+        const auto second = je::venvPython(root.filePath(".venv"));
+        QVERIFY(copyInterpreter(first) && copyInterpreter(second));
+        const auto previous = je::savedPackageTool();
+        const auto restore = qScopeGuard([previous] { je::savePackageTool(previous); });
+        je::savePackageTool(je::PackageTool::Pip);
+        je::InterpreterPage page(root.path(), first);
+        auto* choice = editableChoice(page);
+        auto* packages = page.findChild<QTreeWidget*>();
+        QVERIFY(choice && packages);
+        const auto index = choice->findText(QDir::toNativeSeparators(second));
+        QVERIFY(index >= 0);
+        choice->setCurrentIndex(index);
+        emit choice->activated(index);
+        QTRY_COMPARE_WITH_TIMEOUT(packages->topLevelItemCount(), 1, 10000);
+        QCOMPARE(packages->topLevelItem(0)->text(0), QString("second"));
+        packages->setCurrentItem(packages->topLevelItem(0));
+        choice->setEditText("still typing");
+        QCOMPARE(packages->topLevelItemCount(), 0);
+        QVERIFY(!packages->currentItem());
+    }
+
+    void rebuildingTheVenvDuringConfirmationCancelsTheUninstall() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        const auto python = je::venvPython(root.filePath(".venv"));
+        QVERIFY(copyInterpreter(python));
+        const auto previous = je::savedPackageTool();
+        const auto restore = qScopeGuard([previous] { je::savePackageTool(previous); });
+        je::savePackageTool(je::PackageTool::Pip);
+        je::InterpreterPage page(root.path(), python);
+        auto* packages = page.findChild<QTreeWidget*>();
+        QTRY_COMPARE_WITH_TIMEOUT(packages->topLevelItemCount(), 1, 10000);
+        packages->setCurrentItem(packages->topLevelItem(0));
+        QPushButton* uninstall = nullptr;
+        for (auto* button : page.findChildren<QPushButton*>()) {
+            if (button->text() == "Uninstall") uninstall = button;
+        }
+        QVERIFY(uninstall && uninstall->isEnabled());
+        bool confirmed = false;
+        QTimer::singleShot(0, &page, [&] {
+            auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!question) return;
+            QFile config(root.filePath(".venv/pyvenv.cfg"));
+            confirmed = config.open(QIODevice::WriteOnly) && config.write("home = changed") > 0
+                && question->text().contains(QDir::toNativeSeparators(python))
+                && question->defaultButton() == question->button(QMessageBox::No);
+            question->button(QMessageBox::Yes)->click();
+        });
+        uninstall->click();
+        QVERIFY(confirmed);
+        QCOMPARE(packages->topLevelItemCount(), 0);
+        const auto log = page.findChild<QPlainTextEdit*>()->toPlainText();
+        QVERIFY(log.contains("Refresh the package list"));
+        QVERIFY(!log.contains("pip uninstall"));
+    }
+
+    void rescanFindsANewProjectEnvironmentWithoutRunningIt() {
+        QTemporaryDir root;
+        QVERIFY(root.isValid());
+        je::InterpreterPage page(root.path(), {});
+        auto* choice = editableChoice(page);
+        auto* refresh = page.findChild<QToolButton*>("rescanInterpreters");
+        QVERIFY(choice && refresh && !refresh->accessibleName().isEmpty());
+        const auto second = je::venvPython(root.filePath(".venv"));
+        const auto native = QDir::toNativeSeparators(second);
+        QCOMPARE(choice->findText(native), -1);
+        QVERIFY(copyInterpreter(second));
+        choice->setEditText("my unfinished path");
+        choice->lineEdit()->setSelection(3, 10);
+        QSignalSpy changed(choice, &QComboBox::currentTextChanged);
+        QTRY_VERIFY(refresh->isEnabled());
+        refresh->click();
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled() && choice->findText(native) >= 0, 15000);
+        QCOMPARE(choice->currentText(), QString("my unfinished path"));
+        QCOMPARE(choice->lineEdit()->selectedText(), QString("unfinished"));
+        QVERIFY(changed.isEmpty());
+        QVERIFY(!QFileInfo::exists(second + ".called"));
+        QVERIFY(QFile::rename(second, second + ".old"));
+        refresh->click();
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled() && choice->findText(native) < 0, 15000);
+        QCOMPARE(choice->currentText(), QString("my unfinished path"));
+        QVERIFY(changed.isEmpty());
     }
 
     void discoveryIgnoresBadOutputAndKeepsTheLastRefresh() {
@@ -119,6 +239,11 @@ private slots:
 int main(int argc, char* argv[]) {
     if (argc > 2 && QByteArray(argv[1]) == "python" && QByteArray(argv[2]) == "list" && qEnvironmentVariableIsSet("JEDITOR_DISCOVERY_CASE"))
         return listPython();
+    if (argc > 3 && QByteArray(argv[1]) == "-m" && QByteArray(argv[2]) == "pip") {
+        if (QByteArray(argv[3]) != "list") return 1;
+        QCoreApplication app(argc, argv);
+        return listPackages();
+    }
     QApplication app(argc, argv);
     TestDownloadPython test;
     return QTest::qExec(&test, argc, argv);
