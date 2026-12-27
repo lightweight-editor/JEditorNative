@@ -398,6 +398,38 @@ one draft for the intended recipient. Check the text before pasting. The editor 
 - Choose **Save checklist…** before closing. **Reopen…** asks for the original files. Reconnect local evidence
   and reselect recipients. Pending question text is omitted unless explicitly included.
 
+### Practice with three worktrees
+
+From the JEditor Native source folder, run the [practice script](../exe/agent_rehearsal.py). You need Git and
+Python. Choose an interpreter with pytest for the tests. The destination folder must be new.
+
+```sh
+python exe/agent_rehearsal.py ../refund-practice
+```
+
+The script creates a local repository with three worktrees and no remote. It leaves tests and agents stopped.
+
+1. Open `refund-practice/integration` and run `test_order.py` with local pytest. After `test_currency` sets JPY,
+   `test_refund[demo-17]` expects TWD and gets JPY. On the failed row, [compare execution orders](run-debug-test.md#reproduce-a-failure-in-order).
+   Try the refund alone, then both tests in order. The refund passes alone. Keep the failing trial.
+2. To practice preserving an unsaved edit, insert the test below after the imports and before `test_currency` in
+   `test_order.py`. Leave that edit unsaved.
+3. In the integration window, open **Git › Worktrees…** and compare `cache` with `regression`.
+   [Bring selected changes into the editor](git.md#bring-selected-changes-into-the-editor).
+   Select both the read and the write in `billing.py` from `cache`, and the new test in `test_order.py` from
+   `regression`. Preview and apply. Undo once and check that your local test is still there. Redo and save.
+4. Recheck the saved changes. Run the original order and then **Run full configuration…**.
+   Expect three passing tests, or four with the local test. Review the test changes when checking order requirements.
+
+```python
+def test_local():
+    assert refund_currency("local") == "TWD"
+```
+
+For two agents, run `python exe/agent_rehearsal.py ../refund-team --for-agents` to start with three clean worktrees.
+Ask one agent to isolate the currency cache in `cache` and the other to test independent customers in `regression`.
+Use the next section to share the failing order.
+
 ### Share a pytest order with another agent
 
 1. Save a handoff file with an acceptance criterion. In **Tests**, open **Compare execution order… › Trials**.

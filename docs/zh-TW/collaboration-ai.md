@@ -341,6 +341,32 @@ ready_for_review。」
 - 原要求改版時，選「比較版本…」及「配對項目…」逐項確認。兩份原檔的項目可能重新編號，舊答覆只供參考。
 - 關窗前按「儲存核對清單…」。按「重新開啟…」後依序選取原檔及回覆，重新連結本機證據並選擇接收者。待問文字預設不儲存。
 
+### 用三棵工作樹練習接手
+
+從 JEditor Native 原始碼目錄執行[練習腳本](../../exe/agent_rehearsal.py)。需要 Git 和 Python，跑案例的解譯器另需安裝 pytest。請指定一個還不存在的資料夾。
+
+```sh
+python exe/agent_rehearsal.py ../refund-practice
+```
+
+腳本會建立一個本機 Git 儲存庫和三棵工作樹，沒有遠端。建立時不會執行測試或啟動代理。
+
+1. 開啟 `refund-practice/integration`，用本機 pytest 執行 `test_order.py`。
+   `test_currency` 先寫入 JPY，接著 `test_refund[demo-17]` 預期 TWD，卻讀到 JPY。
+   在退款失敗列開啟[比較執行順序](run-debug-test.md#重現與執行順序有關的失敗)，分別試跑單案和原順序。單跑會通過。保留原順序的失敗紀錄。
+2. 想練習保留未存修改，可在 `test_order.py` 的匯入區之後、`test_currency` 之前插入下方案例，暫時不要存檔。
+3. 在整合視窗用「Git › 工作樹…」比較 `cache` 和 `regression`。[把選定段落帶入編輯器](git.md#把選定段落帶入編輯器)，
+   從 `cache` 選 `billing.py` 的讀取和寫入兩處，從 `regression` 選 `test_order.py` 的新案例。檢查預覽，套用後試一次復原，確認自己的案例還在，再重做並存檔。
+4. 重新檢查整合結果，依原順序重跑，再按「執行完整組態…」。應有三案通過，若保留了下方案例則有四案。設定順序驗收條件時，先核對測試檔改了哪些地方。
+
+```python
+def test_local():
+    assert refund_currency("local") == "TWD"
+```
+
+要由兩位代理實作時，用 `python exe/agent_rehearsal.py ../refund-team --for-agents` 另建三棵乾淨的工作樹。
+請甲在 `cache` 修正幣別快取，乙在 `regression` 補上不同顧客之間互不影響的測試。用下一節的步驟分享重現順序。
+
 ### 與另一位代理交換 pytest 順序
 
 1. 先儲存含驗收條件的交接檔。在「測試」開啟「比較執行順序…」，從試跑紀錄選「匯出執行順序…」。

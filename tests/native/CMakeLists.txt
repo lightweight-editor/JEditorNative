@@ -470,6 +470,11 @@ target_compile_definitions(test_agent_panel PRIVATE JEDITOR_FAKE_AGENT="$<TARGET
 add_dependencies(test_agent_panel fake_agent)
 set_property(TEST test_agent_panel APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 
+jeditor_add_test(test_agent_rehearsal jeditor_ui)
+target_compile_definitions(test_agent_rehearsal PRIVATE JEDITOR_REHEARSAL_SCRIPT="${CMAKE_SOURCE_DIR}/exe/agent_rehearsal.py")
+set_tests_properties(test_agent_rehearsal PROPERTIES TIMEOUT 180)
+set_property(TEST test_agent_rehearsal APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
+
 # 代理的紀錄可能有好幾 GB，也是開發者自己的，而主視窗一打開就會讀。上面有些測試會整個換掉環境，所以最後才加
 # The agents' logs can be gigabytes and are the developer's own, and the main window reads them as soon as it opens. Some tests above
 # replace their environment as a whole, so this comes last.
