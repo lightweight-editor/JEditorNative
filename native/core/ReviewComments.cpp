@@ -29,7 +29,7 @@ QString shortened(const QString& code) {
 }
 
 /// 內容和 code 相同、離 expected 最近的一行 / The line nearest to expected whose content is code.
-std::optional<int> nearestLine(const QStringList& lines, const QString& code, int expected) {
+std::optional<int> nearestLine(const QStringList& lines, const QString& code, qint64 expected) {
     std::optional<int> best;
     for (int i = 0; i < lines.size(); ++i) {
         const int line = i + 1;
@@ -64,7 +64,7 @@ std::optional<int> locateComment(const ReviewComment& comment, const QStringList
     }
     // 其中幾行改過時，靠還在的那一行推回第一行 / When some lines were changed, one that is left tells where the first one is.
     for (int i = 0; i < code.size() && code.size() > 1; ++i) {
-        const std::optional<int> left = code.at(i).trimmed().isEmpty() ? std::nullopt : nearestLine(lines, code.at(i), comment.line + i);
+        const std::optional<int> left = code.at(i).trimmed().isEmpty() ? std::nullopt : nearestLine(lines, code.at(i), qint64(comment.line) + i);
         if (left) {
             return std::max(1, *left - i);
         }
@@ -74,7 +74,7 @@ std::optional<int> locateComment(const ReviewComment& comment, const QStringList
 
 QString commentPlace(const ReviewComment& comment) {
     const QString place = QStringLiteral("%1:%2").arg(comment.path).arg(comment.line);
-    return comment.lines > 1 && !comment.deletedLine ? place + QStringLiteral("-%1").arg(comment.line + comment.lines - 1) : place;
+    return comment.lines > 1 && !comment.deletedLine ? place + QStringLiteral("-%1").arg(qint64(comment.line) + comment.lines - 1) : place;
 }
 
 QString othersWroteThis() {

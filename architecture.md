@@ -347,6 +347,11 @@ The worker takes a nonblocking lock, compares the bytes with the last accepted r
 copy or retry while the project stays open. Finishing a review must preserve unsaved replies. MCP reads report the
 storage error and replies wait for their own write result. Switching projects drops callbacks from the old generation.
 
+On the checkpoint worker, `locateReviewComments` groups open comments by path before reading the working tree.
+It applies the handoff path rules and review limits (2,000 paths in first occurrence order, 1 MiB per file and
+64 MiB total). Only one file is held at a time. MCP reconstructs the original order, marking unverifiable
+locations with `changed_since` and preserving their original line numbers.
+
 `HandoffHistory` keeps a per-receipt confirmation from the loaded `Review::to`. Incremental review uses that tree
 as the comparison base. Only the full review supplies the unseen count for acceptance. `AgentHandoffTerms` records
 relative scope paths and links criteria to comment IDs or test nodes. `AgentHandoffAcceptance` samples the saved

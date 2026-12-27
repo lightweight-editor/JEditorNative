@@ -966,7 +966,8 @@ void ReviewPanel::updateCommentMarks() {
     for (const ReviewComment& comment : comments_->comments()) {
         if (!comment.handled && comment.path == path && commentBar_->includes(comment.id)) {
             const int first = lineOf(comment);
-            for (int line = first; line < first + (comment.deletedLine ? 1 : comment.lines); ++line) {
+            const auto end = std::min<qint64>(shownLines_.size(), qint64(first) + (comment.deletedLine ? 1 : comment.lines));
+            for (int line = first; line < end; ++line) {
                 lines.insert(line);
             }
         }

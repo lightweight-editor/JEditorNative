@@ -108,6 +108,8 @@ struct Review {
 /// 顯示與比較用的文字：換行統一成 \n，會讓一行變兩行的字元換成看得見的符號
 /// Text for showing and comparing: \n line endings, and characters that would split a line replaced by visible signs.
 QString reviewText(const QByteArray& bytes);
+/// 依序比對磁碟內容，無法核對的意見不列入 / Match comments to files on disk, omitting unverified locations.
+QHash<int, int> locateReviewComments(const CheckpointStore& store, const QList<ReviewComment>& open);
 /// 用基準版本的行號區分相同的修改，避免還原其中一處後其他處的識別碼跟著改變。
 /// Use the base line to distinguish equal edits so reverting one leaves the other ids intact.
 QList<ReviewHunk> reviewHunks(const QString& path, const QString& before, const QString& after);

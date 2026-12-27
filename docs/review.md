@@ -125,6 +125,8 @@ a late agent reply to its number cannot close a new comment. Older files only re
 
 Comments from a pull request can be shown here too: see [Git](git.md#github-pull-requests-and-gitlab-merge-requests).
 
+When an agent calls `get_review_comments`, the editor checks the saved files for the quoted code. If the code cannot be located, the reply keeps the original line and sets `changed_since`. This also applies to missing files, paths outside the project and files beyond the review limits of 1 MiB per file, 64 MiB or 2,000 paths per request. Check the location before editing.
+
 ### Recover comments after a save error
 
 Use **Copy Path** to find this project's `comments.json`. Keep a backup before making changes. If the file cannot be read, repair it or restore a valid backup, then choose **Retry**. Your unfinished comment stays in the editor.

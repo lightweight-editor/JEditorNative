@@ -1,6 +1,7 @@
 #include "core/Review.h"
 
 #include "core/Comparison.h"
+#include "core/HandoffPackage.h"
 #include "core/OwnEdits.h"
 #include "core/ReviewComments.h"
 #include "core/Settings.h"
@@ -71,6 +72,24 @@ bool isInsideProject(const CheckpointStore& store, const QString& path) {
         }
     }
     return true;
+}
+
+QStringList commentSource(const CheckpointStore& store, const QString& path, qint64& left) {
+    if (!store.isValid() || !handoffFormat::safePath(path) || !isInsideProject(store, path)) {
+        return {};
+    }
+    QFile file(fullPath(store, path));
+    const QFileInfo info(file);
+    const qint64 limit = std::min(left, kMaxTextBytes);
+    if (info.isSymLink() || !info.isFile() || info.size() > limit || !file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    const auto bytes = file.read(limit + 1);
+    left -= bytes.size();
+    if (file.error() != QFile::NoError || !file.atEnd() || bytes.size() > limit) {
+        return {};
+    }
+    return reviewText(bytes).split(u'\n');
 }
 
 std::optional<QByteArray> readFile(const QString& path) {
@@ -194,7 +213,7 @@ void recheck(Review& review, const ReviewFile& file, const ReviewTexts& texts, c
         // An adjacent edit can change the meaning. Leave ambiguous locations for a person to find.
         const auto near = [line, &comment](const ReviewHunk& hunk) {
             const auto& range = hunk.range;
-            return range.currentStart <= line + comment.lines - 1 &&
+            return range.currentStart <= qint64(line) + comment.lines - 1 &&
                    range.currentStart + std::max(1, range.currentCount) >= line - 1;
         };
         if (!line || file.whole || std::any_of(file.hunks.cbegin(), file.hunks.cend(), near)) {
@@ -330,6 +349,37 @@ QString reviewText(const QByteArray& bytes) {
     QString text = decodeText(bytes, detectEncoding(bytes)).value_or(QString::fromUtf8(bytes));
     text.replace(QStringLiteral("\r\n"), QStringLiteral("\n")).replace(u'\r', kReturnSign).replace(QChar::ParagraphSeparator, kNewlineSign);
     return text;
+}
+
+QHash<int, int> locateReviewComments(const CheckpointStore& store, const QList<ReviewComment>& open) {
+    QHash<QString, QList<const ReviewComment*>> byFile;
+    for (const auto& comment : open) {
+        byFile[comment.path].append(&comment);
+    }
+    // 每個路徑只讀一次，依意見的順序分配額度，一次只保留一個檔案。
+    // Read each path once, in comment order for a predictable budget. Keep just one file in memory.
+    QHash<int, int> locations;
+    qint64 left = kMaxAllTextBytes;
+    int files = 0;
+    for (const auto& comment : open) {
+        const auto group = byFile.take(comment.path);
+        if (group.isEmpty()) {
+            continue;
+        }
+        if (++files > kMaxComparedFiles || left <= 0) {
+            break;
+        }
+        const auto lines = commentSource(store, comment.path, left);
+        if (lines.isEmpty()) {
+            continue;
+        }
+        for (const auto* item : group) {
+            if (const auto line = locateComment(*item, lines)) {
+                locations.insert(item->id, *line);
+            }
+        }
+    }
+    return locations;
 }
 
 SeenRule savedSeenRule() {

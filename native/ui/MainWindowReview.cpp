@@ -28,7 +28,6 @@
 #include <QAction>
 #include <QApplication>
 #include <QDir>
-#include <QFile>
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QJsonArray>
@@ -46,6 +45,10 @@ namespace {
 
 constexpr int kMessageMs = 6000;
 constexpr int kMaxNoteChars = 2000;
+
+QJsonObject commentStorageError() {
+    return mcpTextResult(QStringLiteral("Review comments need attention in the editor. Ask the user to check Review."), true);
+}
 
 }  // namespace
 
@@ -128,7 +131,7 @@ void MainWindow::answerReviewComments(std::function<void(const QJsonObject&)> re
     }
     comments_->whenLoaded(this, [this, reply = std::move(reply)] {
         if (!comments_->storageError().isEmpty()) {
-            reply(mcpTextResult(QStringLiteral("Review comments need attention in the editor. Ask the user to check Review."), true));
+            reply(commentStorageError());
             return;
         }
         QList<ReviewComment> open;
@@ -139,16 +142,15 @@ void MainWindow::answerReviewComments(std::function<void(const QJsonObject&)> re
         }
         auto answer = std::make_shared<QJsonArray>();
         checkpoints_->run(this, [open, answer](const CheckpointStore& store, const QString&) {
+            const auto locations = locateReviewComments(store, open);
             for (const ReviewComment& comment : open) {
-                QFile file(QDir(store.git.root).filePath(comment.path));
-                const QStringList lines = file.open(QIODevice::ReadOnly) ? reviewText(file.readAll()).split(u'\n') : QStringList();
-                const std::optional<int> line = locateComment(comment, lines);
-                QJsonObject entry{{"id", comment.id}, {"path", comment.path}, {"line", line.value_or(comment.line)}, {"comment", comment.text}};
+                const int line = locations.value(comment.id, comment.line);
+                QJsonObject entry{{"id", comment.id}, {"path", comment.path}, {"line", line}, {"comment", comment.text}};
                 if (comment.lines > 1 && !comment.deletedLine) {
-                    entry.insert(QStringLiteral("end_line"), line.value_or(comment.line) + comment.lines - 1);
+                    entry.insert(QStringLiteral("end_line"), qint64(line) + comment.lines - 1);
                 }
                 entry.insert(comment.deletedLine ? QStringLiteral("deleted_code") : QStringLiteral("code"), comment.code);
-                if (!line) {
+                if (!locations.contains(comment.id)) {
                     entry.insert(QStringLiteral("changed_since"), true);
                 }
                 if (comment.source.startsWith(QStringLiteral("handoff:"))) {
@@ -158,7 +160,11 @@ void MainWindow::answerReviewComments(std::function<void(const QJsonObject&)> re
                 }
                 answer->append(entry);
             }
-        }, [answer, reply] {
+        }, [this, answer, reply] {
+            if (!comments_->storageError().isEmpty()) {
+                reply(commentStorageError());
+                return;
+            }
             reply(mcpTextResult(answer->isEmpty() ? QStringLiteral("There are no open review comments.")
                                                   : QString::fromUtf8(QJsonDocument(*answer).toJson(QJsonDocument::Indented))));
         });
@@ -168,7 +174,7 @@ void MainWindow::answerReviewComments(std::function<void(const QJsonObject&)> re
 void MainWindow::resolveReviewComment(const QJsonObject& arguments, std::function<void(const QJsonObject&)> reply) {
     comments_->whenLoaded(this, [this, id = arguments.value("id").toInt(), note = arguments.value("note").toString().trimmed().left(kMaxNoteChars), reply = std::move(reply)] {
         if (!comments_->storageError().isEmpty()) {
-            reply(mcpTextResult(QStringLiteral("Review comments need attention in the editor. Ask the user to check Review."), true));
+            reply(commentStorageError());
             return;
         }
         const ReviewComment* comment = comments_->find(id);

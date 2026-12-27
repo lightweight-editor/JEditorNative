@@ -377,6 +377,39 @@ private slots:
         QVERIFY(store->comments().last().note.isEmpty());
     }
 
+    void reviewCommentsUseOnlyAvailableProjectText() {
+        QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
+        QVERIFY(QDir(dir.path()).mkdir("project"));
+        writeFile(dir.filePath("project/main.py"), "header\nmatch\nalso here\n");
+        writeFile(dir.filePath("project/large.py"), "header\nmatch\n" + QByteArray(1024 * 1024, ' '));
+        writeFile(dir.filePath("other.py"), "header\nmatch\n");
+        const auto root = dir.filePath("project");
+        je::MainWindow window;
+        window.startWith(root);
+        Client client(root);
+        QVERIFY(client.call("get_review_comments").contains("no open review comments"));
+        auto* store = window.findChild<je::ReviewCommentStore*>();
+        QVERIFY(store);
+        const auto add = [store](const QString& path, const QString& code) {
+            store->add({.path = path, .line = 9, .code = code, .text = "Check the change"});
+        };
+        add("main.py", "match");
+        add("large.py", "match");
+        add("../other.py", "match");
+        add("missing.py", "");
+        add("main.py", "also here");
+        const auto rows = QJsonDocument::fromJson(client.call("get_review_comments").toUtf8()).array();
+        QCOMPARE(rows.size(), 5);
+        QCOMPARE(rows.first().toObject().value("line").toInt(), 2);
+        QCOMPARE(rows.last().toObject().value("line").toInt(), 3);
+        for (const int i : {1, 2, 3}) {
+            const auto item = rows.at(i).toObject();
+            QCOMPARE(item.value("line").toInt(), 9);
+            QVERIFY(item.value("changed_since").toBool());
+        }
+    }
+
     void reviewCommentsAreReadAndAnswered() {
         QTemporaryDir dir;
         const RestoreWorkingDirectory restore;
