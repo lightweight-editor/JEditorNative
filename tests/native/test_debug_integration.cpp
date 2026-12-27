@@ -14,6 +14,7 @@
 #include <QLineEdit>
 #include <QFile>
 #include <QInputDialog>
+#include <QLabel>
 #include <QMenu>
 #include <QPointer>
 #include <QPlainTextEdit>
@@ -44,6 +45,22 @@ const char* const kScript =
 
 constexpr int kBreakpointLine = 1;
 constexpr int kNextLine = 2;
+
+constexpr char kOrderedTests[] =
+    "import pytest, sys\nstate = {}\n"
+    "def test_prime():\n    state['currency'] = 'JPY'\n    cache = state\n"
+    "    for i in range(2):\n        assert cache['currency'] == 'JPY' and sys.dont_write_bytecode\n    assert False\n"
+    "@pytest.mark.parametrize('number', [1], ids=['a::b'])\n"
+    "def test_target(number):\n    cache = state\n    assert cache['currency'] == 'TWD'\n";
+
+bool cacheFieldLoaded(const je::DebugPanel& panel) {
+    for (const auto& field : panel.loadedLocals(true)) {
+        if (field.name == "cache['currency']") {
+            return true;
+        }
+    }
+    return false;
+}
 
 QTreeWidgetItem* variable(QTreeWidget* tree, const QString& name) {
     return tree->findItems(name, Qt::MatchExactly | Qt::MatchRecursive).value(0);
@@ -255,6 +272,141 @@ private slots:
         QVERIFY(waitUntil([&] { return !session.isActive(); }));
         QVERIFY(!caller || !caller->isVisible());
         QVERIFY(!shared.hasRememberedStop());
+    }
+
+    void reorderedPytestStopsBeforeTheTargetWithoutTakingControl() {
+        QProcess probe;
+        probe.start(python_, {"-c", "import pytest"});
+        if (!probe.waitForFinished(kProbeTimeoutMs) || probe.exitCode() != 0) {
+            QSKIP("pytest is not installed for the test interpreter");
+        }
+        QTemporaryDir project;
+        QFile hook(project.filePath("conftest.py"));
+        QVERIFY(hook.open(QIODevice::WriteOnly));
+        hook.write("def pytest_collection_modifyitems(items):\n    items.reverse()\n");
+        hook.close();
+        QFile app(project.filePath("test_reverse.py"));
+        QVERIFY(app.open(QIODevice::WriteOnly));
+        app.write("def test_target():\n    open('target-ran', 'w').close()\n"
+                  "def test_before():\n    raise RuntimeError('first failure')\n");
+        app.close();
+        je::BreakpointStore points;
+        je::DebugSession session(&points);
+        je::DebugPanel panel(&session);
+        je::SharedDebug shared(&session, &panel);
+        shared.setClientAvailable(true);
+        auto* bar = shared.createBar(&panel);
+        panel.addBar(bar);
+        panel.show();
+        QSignalSpy opened(&shared, &je::SharedDebug::failureActivated);
+        je::DebugLaunch launch{python_, {}, "pytest", {"-q", "-x"}, project.path()};
+        launch.orderedCases = {app.fileName() + "::test_target", app.fileName() + "::test_before"};
+        launch.arguments += launch.orderedCases;
+        launch.targetCase = 0;
+        launch.exceptionFilters = je::failureFilters();
+        QString output;
+        connect(&session, &je::DebugSession::output, &panel, [&](const QString& text) { output += text; });
+        QVERIFY(session.start(launch));
+        QVERIFY(waitUntil([&] { return !session.isActive() || (session.pytestStep().number && session.currentFrame() >= 0); }));
+        QVERIFY2(session.isPaused(), qPrintable(output + session.errorOutput()));
+        const auto& step = session.pytestStep();
+        QCOMPARE(step.number, 1);
+        QVERIFY(step.reordered && !step.target);
+        QCOMPARE(step.node, launch.orderedCases.last());
+        auto* failure = bar->findChild<QPushButton*>("firstFailedStep");
+        QVERIFY(failure && failure->isVisible());
+        shared.handBack();
+        QVERIFY(shared.clientControls());
+        QVERIFY(!failure->isEnabled());
+        failure->click();
+        QVERIFY(opened.isEmpty() && !session.start(launch));
+        shared.takeOver();
+        failure->click();
+        QCOMPARE(opened.size(), 1);
+        QCOMPARE(je::pathKey(opened.first().first().toString()), je::pathKey(app.fileName()));
+        QCOMPARE(opened.first().last().toInt(), 3);
+        session.resume();
+        QVERIFY(waitUntil([&] { return !session.isActive() || session.isPaused(); }));
+        QVERIFY2(!session.isActive(), qPrintable(output + session.stopReason()));
+        QVERIFY(!QFile::exists(project.filePath("target-ran")));
+        QVERIFY(!bar->isVisible());
+    }
+
+    void orderedPytestStopsUseTheActualCaseAndPreviousFailure() {
+        QProcess probe;
+        probe.start(python_, {"-c", "import pytest"});
+        if (!probe.waitForFinished(kProbeTimeoutMs) || probe.exitCode() != 0) {
+            QSKIP("pytest is not installed for the test interpreter");
+        }
+        QTemporaryDir project;
+        QFile app(project.filePath("test_steps.py"));
+        QVERIFY(app.open(QIODevice::WriteOnly));
+        app.write(kOrderedTests);
+        app.close();
+        constexpr int repeat = 6;
+        constexpr int firstFailure = 7;
+        constexpr int target = 11;
+        je::BreakpointStore points;
+        points.toggle(app.fileName(), repeat);
+        points.toggle(app.fileName(), target);
+        je::DebugSession session(&points);
+        je::DebugPanel panel(&session);
+        je::SharedDebug shared(&session, &panel);
+        auto* bar = shared.createBar(&panel);
+        panel.addBar(bar);
+        panel.resize(660, 460);
+        panel.show();
+        QSignalSpy opened(&shared, &je::SharedDebug::failureActivated);
+        je::DebugLaunch launch{python_, {}, "pytest", {"-q"}, project.path()};
+        launch.pythonArguments = {"-B"};
+        launch.orderedCases = {app.fileName() + "::test_prime", app.fileName() + "::test_target[a::b]"};
+        launch.arguments += launch.orderedCases;
+        QString output;
+        connect(&session, &je::DebugSession::output, &panel, [&](const QString& text) { output += text; });
+        QVERIFY(session.start(launch));
+        auto* step = bar->findChild<QLabel*>("pytestStep");
+        auto* failure = bar->findChild<QPushButton*>("firstFailedStep");
+        QVERIFY(step && failure);
+        QVERIFY(waitUntil([&] { return !session.isActive() || (session.pytestStep().number && !panel.loadedLocals().isEmpty()); }));
+        QVERIFY2(session.isPaused(), qPrintable(output + session.errorOutput()));
+        QVERIFY(step->isVisible() && step->text().contains("test_steps.py::test_prime"));
+        QCOMPARE(session.pytestStep().number, 1);
+        QCOMPARE(session.pytestStep().hits, 1);
+        QVERIFY(!failure->isVisible());
+        session.resume();
+        QVERIFY(waitUntil([&] { return session.pytestStep().hits == 2 && !panel.loadedLocals().isEmpty(); }));
+        auto* locals = panel.findChild<QTabWidget*>()->currentWidget()->findChild<QTreeWidget*>();
+        QVERIFY(variable(locals, "cache") && !cacheFieldLoaded(panel));
+        variable(locals, "cache")->setExpanded(true);
+        QTRY_VERIFY(cacheFieldLoaded(panel));
+        auto* first = shared.chooseStop(&panel, project.path());
+        QVERIFY(first);
+        auto* field = variable(first->findChild<QTreeWidget*>(), "cache['currency']");
+        QVERIFY(field);
+        field->setCheckState(0, Qt::Checked);
+        first->findChild<QPushButton*>("rememberStop")->click();
+        session.resume();
+        QVERIFY(waitUntil([&] { return session.pytestStep().number == 2 && cacheFieldLoaded(panel); }));
+        QCOMPARE(session.pytestStep().hits, 1);
+        QVERIFY(step->text().contains("test_steps.py::test_target[a::b]"));
+        QVERIFY(failure->isVisible());
+        failure->click();
+        QCOMPARE(opened.size(), 1);
+        QCOMPARE(je::pathKey(opened.first().first().toString()), je::pathKey(app.fileName()));
+        QCOMPARE(opened.first().last().toInt(), firstFailure);
+        auto* second = shared.chooseStop(&panel, project.path());
+        QVERIFY(second);
+        auto* value = variable(second->findChild<QTreeWidget*>(), "cache['currency']");
+        QVERIFY(value && value->text(2).contains("JPY"));
+        QCOMPARE(value->text(1), value->text(2));
+        QCOMPARE(value->text(3), je::SharedDebug::tr("Unchanged"));
+        value->setCheckState(0, Qt::Checked);
+        second->findChild<QPushButton*>("rememberStop")->click();
+        QVERIFY(!second->findChild<QPlainTextEdit*>()->toPlainText().contains("a::b"));
+        session.stop();
+        QVERIFY(waitUntil([&] { return !session.isActive(); }));
+        QVERIFY(!shared.hasRememberedStop() && !bar->isVisible());
+        QCOMPARE(session.pytestStep().number, 0);
     }
 
     void setValueChangesThePausedProgramAndIgnoresScopeRoots() {

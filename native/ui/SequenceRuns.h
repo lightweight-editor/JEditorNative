@@ -1,11 +1,15 @@
 #pragma once
 
-#include "core/SequenceTrial.h"
+#include "core/SequencePackage.h"
 
 #include <QMap>
 #include <QObject>
 #include <QPointer>
 #include <functional>
+
+class QWidget;
+class QDialog;
+class QLabel;
 
 namespace je {
 
@@ -19,6 +23,14 @@ struct SequenceSample {
     QString title;
     SequenceTrial trial;
     bool pinned = false;
+    SequenceLink link;
+    QSet<QString> selected;
+    QString directory;
+    QString root;
+    QString projectNode(const QString& node) const;
+    SequencePlan projectOrder() const;
+    bool contains(const SequencePlan& plan) const;
+    QMap<QString, QString> nodeMap() const;
 };
 
 class SequenceRuns final : public QObject {
@@ -26,6 +38,7 @@ class SequenceRuns final : public QObject {
 
 public:
     explicit SequenceRuns(TestsPanel* panel);
+    static bool supports(const TestConsole* console);
     void open(TestConsole* console, int reportIndex);
     void reset();
     void ended(TestConsole* console);
@@ -36,7 +49,11 @@ public:
     const QList<SequenceSample>& history() const { return history_; }
     SequenceSample sample(int session) const;
     QList<SequenceSample> reports() const;
-    bool run(const SequenceSample& source, const SequencePlan& plan, const QString& origin = {}, bool variant = false);
+    bool run(const SequenceSample& source, const SequencePlan& plan, const SequenceLink& link = {});
+    QString project() const;
+    QList<int> observations(const SourceRef& source, const QString& criterion) const;
+    QString observation(int session) const;
+    bool prepare(QWidget* parent, const HandoffPackage& source, const QString& criterion);
     bool pin(int session);
     void remove(int session);
     void stop();
@@ -47,7 +64,7 @@ public:
     QStringList references(int session) const;
     void locate(const SequenceSample& sample, const QString& path, int line);
     void showResult(const SequenceSample& sample, int row);
-    void debug(const SequenceSample& sample, const SequencePlan& plan, const QString& path, int line);
+    void debug(const SequenceSample& sample, const SequencePlan& plan);
     bool debugAvailable() const;
 
 signals:
@@ -56,10 +73,12 @@ signals:
     void started();
     void settled(int session);
     void invalidated(int session);
+    void projectReset();
 
 private:
     SequenceSample read(TestConsole* console) const;
     void verify(const QString& tree);
+    void launchDebug(QDialog* view, const SequenceSample& source, const SequencePlan& plan, int step, int line, QLabel* notice);
     void finish(const QString& tree);
     TestsPanel* panel_;
     QPointer<CaseSequenceDialog> dialog_;

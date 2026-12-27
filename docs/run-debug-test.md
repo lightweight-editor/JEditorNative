@@ -151,6 +151,12 @@ Use **Add to Handoff Draft** on a saved trial. Check the preview before includin
 values may contain private data. You can prepare separate assignments for investigation and regression
 tests. Review the scope and recipient of each draft. After you paste it, press Enter in the terminal to send it.
 
+In **Prepare trial**, choose **Debug sequence…**. Check the controller, steps and target. Choose the
+step and line for a breakpoint, then start debugging. At a stop, inspect the actual position, hit count
+and first failure. Expand the cache fields you need before selecting them for a two-stop comparison.
+The selected values expire with the session. Return to the order and run it again for verification.
+[Share the order and compare replies](collaboration-ai.md#share-a-pytest-order-with-another-agent).
+
 ### Plan reruns across configurations
 
 Choose **Plan reruns** in the handoff test toolbar. Check the reason for each suggestion. Select a local report with

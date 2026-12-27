@@ -50,7 +50,7 @@ void SharedDebug::clearComparison() {
 }
 
 bool DebugStop::sameFrame(const DebugStop& other) const {
-    if (process != other.process || thread <= 0 || thread != other.thread || frame < 0 || frame != other.frame ||
+    if (pytest.number != other.pytest.number || process != other.process || thread <= 0 || thread != other.thread || frame < 0 || frame != other.frame ||
         stack.size() != other.stack.size() || frame >= stack.size()) {
         return false;
     }
@@ -103,6 +103,23 @@ void addStack(QTreeWidget* tree, const DebugStop& stop, const QString& reason, c
     }
 }
 
+void labelSteps(QTreeWidget* fields, const DebugStop& stop, const QList<DebugStop>& history) {
+    const auto label = [fields](int column, const PytestDebugStep& step) {
+        if (step.number > 0) {
+            auto* header = fields->headerItem();
+            header->setText(column, SharedDebug::tr("Step %1 · Hit %2").arg(step.number).arg(step.hits));
+            header->setToolTip(column, SharedDebug::stepText(step).toHtmlEscaped());
+        }
+    };
+    label(Value, stop.pytest);
+    if (!history.isEmpty()) {
+        label(Previous, history.first().pytest);
+    }
+    if (history.size() > 1) {
+        label(Older, history.last().pytest);
+    }
+}
+
 void addLocals(QTreeWidget* tree, const QList<DebugVariable>& locals, const QList<DebugStop>& history, bool match) {
     const QSignalBlocker blocker(tree);
     QHash<QString, QTreeWidgetItem*> rows;
@@ -120,7 +137,7 @@ void addLocals(QTreeWidget* tree, const QList<DebugVariable>& locals, const QLis
             item = new QTreeWidgetItem(tree, {name});
             item->setDisabled(true);
             rows.insert(name, item);
-        } else if (match) {
+        } else if (match && value != QStringLiteral("[…]") && value.size() < kMaxHistoryWidth) {
             item->setText(Change, item->text(Value) == value ? SharedDebug::tr("Unchanged") : SharedDebug::tr("Changed"));
         }
         item->setText(Previous, value);
@@ -159,23 +176,27 @@ public:
         fields->setColumnHidden(Previous, history.isEmpty());
         fields->setColumnHidden(Change, history.isEmpty());
         fields->setColumnHidden(Older, history.size() < 2);
+        labelSteps(fields, stop, history);
         fields->setRootIsDecorated(false);
         fields->setUniformRowHeights(true);
         addStack(fields, stop, reason, root);
         firstLocal = fields->topLevelItemCount();
-        const bool match = !history.isEmpty() && stop.sameFrame(history.first());
+        const bool steps = stop.pytest.number && !history.isEmpty() && history.first().pytest.number &&
+                           stop.pytest.number != history.first().pytest.number;
+        const bool match = !history.isEmpty() && (steps || stop.sameFrame(history.first()));
         if (!history.isEmpty() && !match) {
             layout->addWidget(new QLabel(SharedDebug::tr("Frame match uncertain. Compare the two columns manually."), this));
         }
-        const auto locals = panel->loadedLocals();
+        const bool expanded = stop.pytest.number > 0;
+        const auto locals = panel->loadedLocals(expanded);
         addLocals(fields, locals, history, match);
         expectation(layout, expected);
         if (locals.isEmpty()) {
-            connect(panel, &DebugPanel::localsLoaded, this, [this, panel, history, match] {
+            connect(panel, &DebugPanel::localsLoaded, this, [this, panel, history, match, expanded] {
                 while (fields->topLevelItemCount() > firstLocal) {
                     delete fields->takeTopLevelItem(firstLocal);
                 }
-                addLocals(fields, panel->loadedLocals(), history, match);
+                addLocals(fields, panel->loadedLocals(expanded), history, match);
                 compare();
             }, Qt::SingleShotConnection);
         }
@@ -317,7 +338,8 @@ QDialog* SharedDebug::chooseStop(DebugPanel* panel, const QString& root) {
         picker_->activateWindow();
         return picker_;
     }
-    const DebugStop stop{session_->currentProcess(), session_->currentThread(), session_->currentFrame(), session_->frames(), {}};
+    const DebugStop stop{session_->currentProcess(), session_->currentThread(), session_->currentFrame(),
+                         session_->frames(), {}, session_->pytestStep()};
     auto* dialog = new StopPicker(panel, stop, session_->stopReason(), root, history_, expected_);
     picker_ = dialog;
     connect(this, &SharedDebug::stopExpired, dialog, &QDialog::reject);

@@ -26,6 +26,7 @@
 #include "ui/TerminalPanel.h"
 #include "ui/TerminalWidget.h"
 #include "ui/TestsPanel.h"
+#include "ui/SequenceRuns.h"
 
 #include <QAction>
 #include <QApplication>
@@ -162,6 +163,55 @@ struct Window {
     T* find(const char* name) const { return panel->findChild<T*>(QLatin1StringView(name)); }
 };
 
+void checkTrialDraft(Window& w, const je::SequenceSample& sample, const QString& path, const je::HandoffPackage& source) {
+    auto* runs = w.window.findChild<je::TestsPanel*>()->sequences();
+    QTimer poll;
+    int parts = 0;
+    QObject::connect(&poll, &QTimer::timeout, &w.window, [&] {
+        auto* plan = w.window.findChild<QComboBox*>("teamParts");
+        if (!plan || !plan->isVisible()) return;
+        parts = plan->count();
+        qobject_cast<QDialog*>(plan->window())->reject();
+    });
+    poll.start(20);
+    emit runs->draftRequested(sample.trial.session, runs->summary(sample, false, true, "Pass"), true);
+    QTRY_COMPARE_WITH_TIMEOUT(parts, 2, kTimeoutMs);
+    poll.stop();
+    auto* draft = w.window.findChild<je::AgentHandoffDialog*>();
+    QVERIFY(!runs->references(sample.trial.session).isEmpty());
+    je::HandoffTransfer transfer(draft);
+    transfer.open();
+    auto* items = draft->findChild<QListWidget*>("packageItems");
+    transfer.readFile(path);
+    QTRY_COMPARE_WITH_TIMEOUT(items->count(), 2, kTimeoutMs);
+    items->item(0)->setCheckState(Qt::Checked);
+    items->item(1)->setCheckState(Qt::Checked);
+    draft->findChild<QPushButton*>("packageKeep")->click();
+    draft->findChild<QListWidget*>("packageInbox")->setCurrentRow(0);
+    QByteArray preview;
+    bool scoped = false;
+    QTimer::singleShot(0, draft, [&] {
+        auto* selector = draft->findChild<QComboBox*>("replyItems");
+        auto* choices = draft->findChild<QComboBox*>("replyTrials");
+        const bool hasOne = choices && choices->count() == 1;
+        draft->findChild<QComboBox*>("replyState")->setCurrentIndex(1);
+        if (hasOne) draft->findChild<QPushButton*>("replyUseTrial")->click();
+        preview = draft->findChild<QPlainTextEdit*>("replyPreview")->toPlainText().toUtf8();
+        selector->setCurrentIndex(1);
+        scoped = hasOne && choices->count() == 0;
+        qobject_cast<QDialog*>(selector->window())->reject();
+    });
+    draft->findChild<QPushButton*>("packageReply")->click();
+    QVERIFY(scoped);
+    const auto result = je::decodeReply(preview);
+    QVERIFY2(result.sheet, qPrintable(result.error));
+    QCOMPARE(result.sheet->source, je::reference(source));
+    QVERIFY(result.sheet->items.first().observation.contains("sequence1"));
+    QVERIFY(!preview.contains("test_secret"));
+    runs->remove(sample.trial.session);
+    QVERIFY(runs->observations(je::reference(source), "1").isEmpty());
+}
+
 }  // namespace
 
 class TestAgentPanel : public QObject {
@@ -225,6 +275,42 @@ private slots:
         QVERIFY(preview->toPlainText().contains("first item"));
         QVERIFY(!preview->toPlainText().contains("second item"));
         draft->reject();
+    }
+
+    void sequenceDraftAndReplyRequireTheOriginalCriterion() {
+        Window w;
+        const auto python = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+        QProcess probe;
+        probe.start(python, {"-c", "import pytest"});
+        if (!probe.waitForFinished(kTimeoutMs) || probe.exitCode()) QSKIP("requires pytest");
+        const auto path = w.root + "/incoming.json";
+        const je::HandoffPackage source{.id = "dispatch", .items = {
+            {.id = "1", .kind = je::PackageItem::Criterion, .text = "same order"},
+            {.id = "2", .kind = je::PackageItem::Criterion, .text = "other work"}}};
+        write(path, je::encodePackage(source));
+        write(w.root + "/test_one.py", "def test_secret(): pass\n");
+        write(w.root + "/.gitignore", ".pytest_cache/\n__pycache__/\n");
+        auto* tests = w.window.findChild<je::TestsPanel*>();
+        je::RunConfig config;
+        config.kind = je::RunConfig::Kind::Pytest;
+        config.target = "test_one.py";
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1");
+        tests->run("Tests", je::buildRunCommand(config, w.root, python, env));
+        QTRY_VERIFY_WITH_TIMEOUT(!tests->isRunning(), kTimeoutMs);
+        auto* runs = tests->sequences();
+        QVERIFY(!runs->reports().isEmpty());
+        const je::SequencePlan plan{{"test_one.py::test_secret"}, 0};
+        const je::SequencePackage file{"sequence1", je::reference(source), "1", {{{"T1"}, 0}}};
+        const je::SequenceLink link{file.source, file.criterion, je::reference(file), 0, file.orders.first(), plan, plan};
+        QVERIFY(runs->run(runs->reports().first(), plan, link));
+        QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeoutMs);
+        QCOMPARE(runs->history().size(), 1);
+        const auto sample = runs->history().first();
+        QCOMPARE(sample.trial.status(), je::TrialStatus::Passed);
+        QVERIFY(runs->observations(file.source, "2").isEmpty());
+        QVERIFY(runs->observations({"dispatch", "wrong"}, "1").isEmpty());
+        checkTrialDraft(w, sample, path, source);
     }
 
     void replyOnlyIncludesItemsAnsweredHere() {

@@ -225,6 +225,7 @@ void CaseSequenceDialog::addPlan() {
     action(edit, tr("Reset"), "sequenceReset", [this] { editPlan(initial_); });
     auto* half = new QHBoxLayout;
     layout->addLayout(half);
+    action(half, tr("Debug sequence…"), "sequenceDebug", [this] { runs_->debug(source_, request()); });
     action(half, tr("Omit first half"), "sequenceFirstHalf", [this] { reduce(true); });
     action(half, tr("Omit second half"), "sequenceSecondHalf", [this] { reduce(false); });
     preview_ = pane(layout, "sequencePreview");
@@ -251,6 +252,8 @@ void CaseSequenceDialog::addHistory() {
     auto* shareBar = new QHBoxLayout;
     layout->addLayout(shareBar);
     action(shareBar, tr("Add to Handoff Draft"), "sequenceHandoff", [this] { share(); });
+    action(shareBar, tr("Export sequence…"), "sequenceExport", [this] { exportTrials(); });
+    action(shareBar, tr("Open sequence…"), "sequenceImport", [this] { importTrial(); });
     observation_ = pane(layout, "sequenceObservation");
     tabs_->addTab(page, tr("Trials"));
 }
@@ -287,11 +290,10 @@ void CaseSequenceDialog::load(const SequenceSample& sample, int reportIndex) {
                 || (reportIndex < 0 && index < 0 && step.failureStage() != CaseStage::None)) index = i;
         }
         if (reportIndex < 0 && trial.plan.valid()) index = trial.targetStep();
-        if (index < 0 && !sequence.steps.isEmpty()) index = static_cast<int>(sequence.steps.size()) - 1;
+        if (reportIndex < 0 && index < 0 && !sequence.steps.isEmpty()) index = static_cast<int>(sequence.steps.size()) - 1;
         steps_->setCurrentItem(steps_->topLevelItem(index));
     }
-    origin_ = trial.origin;
-    variant_ = trial.variant;
+    link_ = sample.link;
     setTarget(index);
     if (reportIndex < 0 && trial.plan.valid()) editPlan(initial_ = trial.plan);
     refreshComparisons();
@@ -486,12 +488,13 @@ void CaseSequenceDialog::reduce(bool first) {
     content->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    connect(this, &QDialog::finished, &dialog, &QDialog::reject);
     if (dialog.exec() == QDialog::Accepted) editPlan(smaller);
 }
 
 void CaseSequenceDialog::preview() {
     const auto plan = request();
-    const bool enabled = !runs_->busy() && runs_->available(source_) && plan.valid();
+    const bool enabled = !runs_->busy() && runs_->available(source_) && source_.contains(plan);
     run_->setEnabled(enabled);
     stop_->setEnabled(runs_->busy());
     QStringList lines;
@@ -500,19 +503,20 @@ void CaseSequenceDialog::preview() {
     }
     const auto console = source_.console;
     if (console && runs_->available(source_)) lines << runs_->options(source_);
+    if (link_.present()) lines << link_.label() << tr("Requested") << link_.requested.nodes.join(QStringLiteral(" → "));
     preview_->setPlainText(lines.join(u'\n'));
     if (runs_->busy()) return message(tr("Running…"));
     if (!runs_->available(source_)) return message(tr("Original test session closed or unavailable"));
     if (!plan.valid()) return message(tr("Choose a target from a local pytest report."));
+    if (!enabled) return message(tr("Local rerun required"));
     QString summary = tr("%1 steps · Target %2").arg(plan.nodes.size()).arg(plan.nodes.at(plan.target));
     if (target_ >= SequencePlan::kLimit) summary += QStringLiteral(" · ") + tr("Only the last 50 steps are preselected.");
-    if (variant_) summary += QStringLiteral(" · ") + tr("Local variant");
-    if (!origin_.isEmpty()) summary += QStringLiteral(" · ") + origin_;
+    if (link_.variant(plan)) summary.prepend(tr("Local variant") + QStringLiteral(" · "));
     message(summary);
 }
 
 void CaseSequenceDialog::run() {
-    if (!runs_->run(source_, request(), origin_, variant_)) message(tr("Save your changes and check the local test selection."));
+    if (!runs_->run(source_, request(), link_)) message(tr("Save your changes and check the local test selection."));
 }
 
 int CaseSequenceDialog::selectedSession() const {
@@ -527,7 +531,10 @@ void CaseSequenceDialog::showTrial() {
     const auto state = trial.status();
     QStringList lines{title(sample), trialStatusText(state)};
     if (trial.variant) lines << tr("Local variant");
-    if (!trial.origin.isEmpty()) lines << trial.origin;
+    if (sample.link.present()) {
+        lines << sample.link.label() << tr("Original") << sample.link.requested.nodes.join(QStringLiteral(" → "));
+        lines << tr("Local") << sample.link.mapped.nodes.join(QStringLiteral(" → "));
+    }
     if (!trial.tree.isEmpty()) lines << tr("Version") + QStringLiteral(" · ") + trial.tree;
     if (!runs_->available(sample)) lines << tr("Original test session closed or unavailable");
     if (!trial.sequence.complete()) lines << sequenceIssueText(trial.sequence.issue);
@@ -543,7 +550,8 @@ void CaseSequenceDialog::showTrial() {
         lines << text;
     }
     int passed = 0, failed = 0, unknown = 0;
-    const auto* baseline = failureBaseline(sample);
+    const auto* baseline = trial.status() == TrialStatus::FailedTarget
+        ? (trial.sameFailure(trial) ? &sample : nullptr) : failureBaseline(sample);
     const auto* shortest = baseline;
     for (const auto& other : runs_->history()) {
         const bool same = other.trial.plan.sameRequest(trial.plan);
@@ -562,11 +570,14 @@ void CaseSequenceDialog::showTrial() {
 }
 
 const SequenceSample* CaseSequenceDialog::failureBaseline(const SequenceSample& sample) const {
+    const SequenceSample* recent = nullptr;
     for (const auto& item : runs_->history()) {
-        if (item.trial.plan.sameRequest(sample.trial.plan) && item.trial.comparable(sample.trial)
-            && item.trial.sameFailure(item.trial)) return &item;
+        if (!item.trial.plan.sameRequest(sample.trial.plan) || !item.trial.comparable(sample.trial)
+            || !item.trial.sameFailure(item.trial)) continue;
+        if (item.pinned) return &item;
+        if (!recent) recent = &item;
     }
-    return nullptr;
+    return recent;
 }
 
 void CaseSequenceDialog::forget(bool all) {
@@ -583,6 +594,7 @@ void CaseSequenceDialog::forget(bool all) {
     const auto refs = runs_->references(all ? 0 : session);
     if (!refs.isEmpty()) prompt.setInformativeText(refs.join(u'\n'));
     prompt.setTextFormat(Qt::PlainText);
+    connect(this, &QDialog::finished, &prompt, &QDialog::reject);
     if (prompt.exec() == QMessageBox::Yes) {
         for (const auto id : selected) runs_->remove(id);
     }

@@ -30,6 +30,7 @@ struct DebugStop {
     int frame;
     QList<DebugFrame> stack;
     QList<QPair<QString, QString>> values;
+    PytestDebugStep pytest;
 
     bool sameFrame(const DebugStop& other) const;
 };
@@ -74,6 +75,7 @@ public:
     QDialog* chooseStop(DebugPanel* panel, const QString& root);
     std::function<bool()> stopCurrent() const;
     bool hasRememberedStop() const { return !history_.isEmpty(); }
+    static QString stepText(const PytestDebugStep& step);
     void setExpectation(DebugExpectation expected);
     void clearComparison();
 
@@ -84,11 +86,13 @@ public:
 
 signals:
     void controlChanged();
+    void failureActivated(const QString& path, int line);
     void stopChosen(const QString& text);
     void stopExpired(bool ended);
 
 private:
     void setControl(bool client);
+    QWidget* createStepBar(QWidget* parent);
     bool isSettled() const;
     QString stateText() const;
     QString stackText(int frame, const QString& root) const;

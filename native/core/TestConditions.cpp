@@ -68,6 +68,7 @@ QString configuration(const RunCommand& command, const QJsonArray& metadata, Sou
         labels.append(version);
     }
     labels.append(command.program);
+    labels.append(QDir(command.workingDirectory).absolutePath());
     labels.append(QJsonArray::fromStringList(command.arguments));
     auto env = command.environment.toStringList();
     env.sort();

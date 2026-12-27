@@ -378,6 +378,25 @@ one draft for the intended recipient. Check the text before pasting. The editor 
 - Choose **Save checklist…** before closing. **Reopen…** asks for the original files. Reconnect local evidence
   and reselect recipients. Pending question text is omitted unless explicitly included.
 
+### Share a pytest order with another agent
+
+1. Save a handoff file with an acceptance criterion. In **Tests**, open **Compare execution order… › Trials**.
+   Choose **Export sequence…**, select up to three trial orders and open that handoff file.
+2. Choose the criterion and inspect the JSON. Names start as aliases. Repeated steps keep the same alias.
+   Check a name only if its parameters are safe to share. Save a new attachment and give the recipient both files.
+3. In the receiving window, run the local pytest configuration once. Choose **Open sequence…** in **Trials**.
+   Inspect the attachment, then open the matching original. Choose one order and one local report. Select a row
+   and choose its local case. Every occurrence changes together. A replacement is marked **Local variant**.
+4. Choose **Prepare trial** to compare the requested and local steps. Choose **Run trial** when ready.
+   The attachment cannot supply the interpreter, terminal, working directory, environment or command.
+5. In the imported criterion's **Reply…** dialog, choose a trial and **Use trial observation**. Review the
+   attachment reference, local version, first deviation and result. Choose the reply state yourself.
+
+In **Check replies**, select the criterion, choose **Compare trial replies…** and click **Apply**. Choose the two
+external versions and compare them with the local column. **Prepare trial** opens a fresh attachment and
+configuration selection. For a follow-up, select the step and choose a question about earlier state or a skipped
+case. Review one question and recipient at a time.
+
 ### Review downstream changes
 
 In **Check integration…**, select an item and choose **Impact and evidence…**. Inspect the dependency paths, link

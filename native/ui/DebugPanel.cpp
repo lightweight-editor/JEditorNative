@@ -529,14 +529,29 @@ void DebugPanel::onItemExpanded(QTreeWidgetItem* item) {
     });
 }
 
-QList<DebugVariable> DebugPanel::loadedLocals() const {
+QList<DebugVariable> DebugPanel::loadedLocals(bool includeExpanded) const {
     QList<DebugVariable> locals;
     const auto* scope = variables_->topLevelItem(0);
-    if (scope && frames_->currentRow() == session_->currentFrame()) {
-        for (int i = 0; i < scope->childCount(); ++i) {
-            const auto* row = scope->child(i);
+    if (!scope || frames_->currentRow() != session_->currentFrame()) {
+        return locals;
+    }
+    // 只讀使用者已展開的快取欄位，名稱來自樹上的資料，不以運算式要求值。
+    // Include only cache fields already expanded by the user. Read their names from the tree without evaluation.
+    QList<const QTreeWidgetItem*> groups{scope};
+    while (!groups.isEmpty()) {
+        const auto* group = groups.takeFirst();
+        for (int i = 0; i < group->childCount(); ++i) {
+            const auto* row = group->child(i);
             if (!row->text(kValueColumn).isEmpty()) {
-                locals.append(DebugVariable{row->text(kNameColumn), row->text(kValueColumn), row->text(kTypeColumn)});
+                QString name = row->text(kNameColumn);
+                if (group != scope) {
+                    const auto expression = row->data(kNameColumn, kExpressionRole).toString();
+                    name = expression != name ? expression : itemPath(row).section(kPathSeparator, 1).replace(kPathSeparator, u'.');
+                }
+                locals.append(DebugVariable{name, row->text(kValueColumn), row->text(kTypeColumn)});
+            }
+            if (includeExpanded && row->isExpanded() && row->childCount() > 0) {
+                groups.append(row);
             }
         }
     }

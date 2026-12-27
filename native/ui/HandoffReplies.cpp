@@ -4,6 +4,7 @@
 #include "ui/AgentHandoffDialog.h"
 #include "ui/HandoffTransfer.h"
 #include "ui/TestsPanel.h"
+#include "ui/SequenceRuns.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -115,8 +116,8 @@ bool save(QWidget* parent, const QByteArray& bytes, const QString& filename) {
 class Composer : public QDialog {
     Q_DECLARE_TR_FUNCTIONS(HandoffReplies)
 public:
-    Composer(QWidget* parent, ReplySheet& sheet, const QList<PackageItem>& originals, const QString& selected)
-        : QDialog(parent), sheet_(sheet), originals_(originals) {
+    Composer(QWidget* parent, ReplySheet& sheet, const QList<PackageItem>& originals, const QString& selected, SequenceRuns* runs)
+        : QDialog(parent), sheet_(sheet), originals_(originals), runs_(runs) {
         setWindowTitle(tr("Reply…"));
         resize(660, 580);
         auto* layout = new QVBoxLayout(this);
@@ -139,6 +140,14 @@ public:
         connect(previous, &QLineEdit::textEdited, this, [this](const QString& text) { sheet_.previous = text; preview(); });
         connect(tree, &QLineEdit::textEdited, this, [this](const QString& text) { sheet_.tree = text; preview(); });
         fields(form);
+        auto* trialLine = new QHBoxLayout;
+        layout->addLayout(trialLine);
+        trials_ = new QComboBox;
+        trials_->setObjectName("replyTrials");
+        trials_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        trialLine->addWidget(trials_, 1);
+        insert_ = button(trialLine, tr("Use trial observation"), "replyUseTrial", [this] { useTrial(); });
+        connect(runs_, &SequenceRuns::changed, this, [this] { showTrials(); });
         info_ = new QLabel;
         info_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         info_->setWordWrap(true);
@@ -200,7 +209,36 @@ private:
         count_->setValue(item.lines);
         node_->setText(item.node);
         observation_->setText(item.observation);
+        showTrials();
         preview();
+    }
+
+    void showTrials() {
+        const auto item = originals_.value(select_->currentIndex());
+        const auto old = trials_->currentData();
+        trials_->clear();
+        if (item.kind == PackageItem::Criterion) {
+            for (const int id : runs_->observations(sheet_.source, item.id)) {
+                const auto sample = runs_->sample(id);
+                trials_->addItem(QStringLiteral("#%1 · %2 · %3").arg(id).arg(trialStatusText(sample.trial.status()), sample.link.label()), id);
+            }
+        }
+        trials_->setCurrentIndex(qMax(0, trials_->findData(old)));
+        trials_->setVisible(trials_->count());
+        insert_->setVisible(trials_->count());
+    }
+
+    void useTrial() {
+        const int id = trials_->currentData().toInt();
+        const auto item = originals_.value(select_->currentIndex());
+        if (!runs_->observations(sheet_.source, item.id).contains(id)) return showTrials();
+        if (!observation_->text().isEmpty() && QMessageBox::question(this, tr("Observation"),
+            tr("Replace the observation with this local trial?"), QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel)
+            != QMessageBox::Yes) return;
+        const auto text = runs_->observation(id);
+        if (text.isEmpty() || text.size() > observation_->maxLength()) return;
+        observation_->setText(text);
+        change();
     }
 
     void change() {
@@ -235,6 +273,9 @@ private:
     QComboBox* select_;
     QComboBox* state_;
     QLineEdit *note_, *path_, *node_, *observation_;
+    SequenceRuns* runs_;
+    QComboBox* trials_;
+    QPushButton* insert_;
     QSpinBox *first_, *count_;
     QPlainTextEdit* preview_;
     QLabel* info_;
@@ -258,7 +299,7 @@ void HandoffReplies::compose(const ImportedItem& entry) {
         items.append(item);
     }
     draft.items = items;
-    Composer dialog(window_, draft, originals, entry.item.id);
+    Composer dialog(window_, draft, originals, entry.item.id, owner_->tests_->sequences());
     dialog.exec();
 }
 
@@ -316,7 +357,8 @@ void HandoffReplies::createActions(QVBoxLayout* layout) {
     actions_ = new QComboBox;
     actions_->addItems({tr("Link local evidence…"), tr("Unlink"), tr("Rerun"), tr("Open location"),
                         tr("Ask for clarification…"), tr("Review excerpt…"), tr("Compare version…"),
-                        tr("Match items…"), tr("Refresh"), tr("Clear list")});
+                        tr("Match items…"), tr("Refresh"), tr("Clear list"), tr("Compare trial replies…")});
+    actions_->setObjectName("replyActions");
     bar->addWidget(actions_);
     button(bar, tr("Apply"), "replyApply", [this] { runAction(); });
     button(bar, tr("Prepare questions…"), "replyPrepare", [this] { prepare(); });
@@ -622,6 +664,7 @@ void HandoffReplies::runAction() {
     if (!source_.package) return notify(tr("Source missing"));
     if (action == 6) return openSource(true);
     if (action == 7 && next_.package) return mapVersions();
+    if (action == 10 && line.original.kind == PackageItem::Criterion) return compareTrials();
     if (id.isEmpty() || line.claim.collision) return notify(tr("Source missing"));
     const auto tag = list_.source.id + "/" + id + " · " + line.sheet;
     if (action == 0) return link();

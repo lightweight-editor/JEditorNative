@@ -151,6 +151,8 @@ void MainWindow::createDebugPanel() {
         }
     });
     debugPanel_->addBar(sharedDebug_->createBar(debugPanel_));
+    connect(sharedDebug_, &SharedDebug::failureActivated, this,
+            [this](const QString& path, int line) { openLocation(path, {line, 0}); });
     // 偵錯視窗沒有打開時也看得到、也能接手 / Visible, and able to take over, while the Debug window is closed.
     takeOverButton_ = new QToolButton(this);
     takeOverButton_->setObjectName(QStringLiteral("TakeOverDebugger"));
@@ -346,6 +348,7 @@ void MainWindow::startDebugging(DebugLaunch launch, bool byClient) {
 }
 
 void MainWindow::onDebugFinished(bool failedToStart) {
+    const auto launch = std::exchange(lastDebugLaunch_, {});
     if (!failedToStart) {
         statusBar()->showMessage(tr("Debug session ended"), kDebugMessageMs);
         return;
@@ -367,18 +370,24 @@ void MainWindow::onDebugFinished(bool failedToStart) {
         QMessageBox::warning(this, tr("Debug"), tr("The debugger could not start. See the Log panel for details."));
         return;
     }
-    if (lastDebugLaunch_.remote) {
-        offerRemoteDebugpy(this, *lastDebugLaunch_.remote, [this, launch = lastDebugLaunch_] { startDebugging(launch); });
+    if (launch.remote) {
+        offerRemoteDebugpy(this, *launch.remote, [this, launch] { startDebugging(launch); });
         return;
     }
-    const QString python = lastDebugLaunch_.python;
+    const QString python = launch.python;
     const QMessageBox::StandardButton answer = QMessageBox::question(
         this, tr("Debug"),
         tr("Debugging needs the debugpy package, which is not installed for\n%1\n\nInstall it now?").arg(QDir::toNativeSeparators(python)));
     if (answer == QMessageBox::Yes) {
         // 和 coverage 共用安裝流程：pip 與 uv 的判斷在工作執行緒做 / Shares the coverage install flow, which decides
         // between pip and uv on a worker thread.
-        installPythonPackage(python, QStringLiteral("debugpy"), [this, launch = lastDebugLaunch_] { startDebugging(launch); });
+        if (!launch.orderedCases.isEmpty()) {
+            installPythonPackage(python, QStringLiteral("debugpy"), [this] {
+                statusBar()->showMessage(tr("Review the sequence again before starting the debugger."), kDebugMessageMs);
+            });
+        } else {
+            installPythonPackage(python, QStringLiteral("debugpy"), [this, launch] { startDebugging(launch); });
+        }
     }
 }
 

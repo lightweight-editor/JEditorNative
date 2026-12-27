@@ -108,6 +108,10 @@ struct RunCommand {
     QByteArray input;
     /// 準備不出指令（program 是空的）時的原因 / Why there is no command, when program is empty.
     QString error;
+    /// 只用於本機序列偵錯。最後幾個參數是完整節點，目標從 0 起算，-1 表示最後一項。
+    /// Local sequence debugging only. The last arguments are full node IDs. The target is zero-based, -1 for the last.
+    QStringList orderedCases;
+    int targetCase = -1;
 };
 
 QString runKindName(RunConfig::Kind kind);

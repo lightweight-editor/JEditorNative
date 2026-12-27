@@ -18,6 +18,7 @@ class CaseSequenceDialog final : public QDialog {
 public:
     CaseSequenceDialog(QWidget* parent, SequenceRuns* runs, const SequenceSample& source, int reportIndex);
     TestConsole* sourceConsole() const;
+    void prepare(const SequenceSample& sample, const SequenceLink& link);
 
 private:
     void addReport();
@@ -42,6 +43,8 @@ private:
     void showTrial();
     void forget(bool all);
     void share();
+    void exportTrials();
+    void importTrial();
     void openLocation(bool fixture);
     void message(const QString& text);
 
@@ -62,8 +65,7 @@ private:
     QLabel* status_;
     QPushButton* run_;
     QPushButton* stop_;
-    QString origin_;
-    bool variant_ = false;
+    SequenceLink link_;
 };
 
 }  // namespace je

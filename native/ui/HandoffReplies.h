@@ -53,6 +53,8 @@ private:
     void mapVersions();
     void select();
     void runAction();
+    void compareTrials();
+    void followStep(const QString& id, int step, bool setup, const QString& recipient);
     void link();
     QString evidence(const Local& local, bool* resolved = nullptr) const;
     void prepare();

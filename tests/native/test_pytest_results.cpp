@@ -185,6 +185,12 @@ private slots:
         std::atomic_bool cancel = false;
         const auto samples = je::readTestConditions(path, command, QDateTime::currentDateTimeUtc(), cancel);
         QCOMPARE(samples.value("case.py::test_a").pythonVersion, "3.12.3");
+        QTemporaryDir other;
+        command.workingDirectory = other.path();
+        const auto inOtherFolder = je::readTestConditions(path, command, QDateTime::currentDateTimeUtc(), cancel);
+        const auto first = samples.value("case.py::test_a").configDigest;
+        const auto second = inOtherFolder.value("case.py::test_a").configDigest;
+        QVERIFY(!first.isEmpty() && !second.isEmpty() && first != second);
         QVERIFY(report.open(QIODevice::WriteOnly | QIODevice::Truncate));
         report.write(R"j([["python","private 3.12.3","pytest","prefix"],"",{"case.py::test_a":[]}])j");
         report.close();

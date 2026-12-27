@@ -956,6 +956,17 @@ A trial uses an ordered subset and an independent session. It never updates a ha
 coverage. The window retains 20 summaries with up to two pins. Drafts refer to a local session number and
 require another version check before paste. Switching projects discards pending callbacks and summaries.
 
+`SequencePackage` defines the optional `jeditor-sequence/1` attachment. Its independent ID, canonical content
+digest, original handoff ID and digest, and criterion ID identify an observation. The format permits three
+orders of up to 50 steps and 64 KiB total. Targets are one-based on disk. Each name is an alias or a full
+project-relative pytest node. `SequenceTransfer` uses one local report to resolve the entire order, then
+prepares a trial without launching it. Reply v1 stores the observation as plain text. No code reads execution
+instructions from a reply.
+
+`SequenceDebug` checks local files, control and the saved tree before requesting a breakpoint. The launched
+pytest process reports its current step through the session directory. `SharedDebug` reads only expanded
+values selected by the user. Its two-stop comparison expires when the debugger ends.
+
 ## 5. Extension points
 
 The PyCharm comparison these features follow is in `docs/pycharm-feature-map.md` and

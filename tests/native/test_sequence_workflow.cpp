@@ -1,6 +1,12 @@
 #include "core/Checkpoints.h"
+#include "core/BreakpointStore.h"
+#include "ui/SharedDebug.h"
+#include "ui/DebugSession.h"
+#include "ui/DebugPanel.h"
 #include "ui/TestsPanel.h"
 #include "ui/SequenceRuns.h"
+#include "ui/SequenceTransfer.h"
+#include "ui/CaseSequenceDialog.h"
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
@@ -38,6 +44,105 @@ je::RunCommand fixture(const QString& root) {
     env.insert("PYTEST_DISABLE_PLUGIN_AUTOLOAD", "1");
     env.insert("PYTHONDONTWRITEBYTECODE", "1");
     return je::buildRunCommand(config, root, qEnvironmentVariable("JEDITOR_TEST_PYTHON"), env);
+}
+
+void checkDebugPreview(je::TestsPanel& panel, const je::SequenceSample& source) {
+    je::BreakpointStore points;
+    je::DebugSession debug(&points);
+    je::DebugPanel variables(&debug);
+    je::SharedDebug shared(&debug, &variables);
+    panel.setSharedDebug(&shared);
+    const int initial = panel.session(0)->id;
+    const int count = static_cast<int>(panel.sequences()->history().size());
+    je::RunCommand request;
+    QObject::connect(&panel, &je::TestsPanel::debugLineRequested, &debug,
+                     [&](const je::RunCommand& command, const QString&, int) { request = command; });
+    panel.sequences()->debug(source, source.trial.plan);
+    auto* start = panel.findChild<QPushButton*>("sequenceDebugStart");
+    QVERIFY(start && start->isEnabled());
+    QVERIFY(request.orderedCases.isEmpty());
+    start->click();
+    QVERIFY(!start->isEnabled());
+    QTRY_COMPARE_WITH_TIMEOUT(request.orderedCases.size(), 2, kTimeout);
+    QCOMPARE(request.targetCase, source.trial.plan.target);
+    QVERIFY(request.orderedCases.at(0).endsWith(currency));
+    QVERIFY(request.orderedCases.at(1).endsWith(refund));
+    QCOMPARE(panel.session(0)->id, initial);
+    QCOMPARE(panel.sequences()->history().size(), count);
+    panel.setSharedDebug(nullptr);
+}
+
+void checkAttachment(je::TestsPanel& panel, const je::SequenceSample& sample) {
+    QTemporaryDir files;
+    je::HandoffPackage task;
+    task.id = "task1";
+    je::PackageItem check{"a1", je::PackageItem::Criterion};
+    check.text = "Check order";
+    task.items.append(check);
+    const auto source = files.filePath("task.json");
+    const auto attachment = files.filePath("order.json");
+    QVERIFY(je::savePackage(source, je::encodePackage(task)).isEmpty());
+    const int initial = panel.session(0)->id;
+    auto* runs = panel.sequences();
+    je::SequenceTransfer write(&panel, runs, sample.trial.session);
+    write.openHandoff(source);
+    auto* confirm = write.findChild<QPushButton*>("sequenceConfirm");
+    QTRY_VERIFY_WITH_TIMEOUT(confirm->isEnabled(), kTimeout);
+    auto* names = write.findChild<QTreeWidget*>("sequenceDisclose");
+    QVERIFY(names && names->topLevelItemCount() == 2);
+    auto* preview = write.findChild<QPlainTextEdit*>("sequenceJson");
+    QVERIFY(!preview->toPlainText().contains("test_order"));
+    names->topLevelItem(1)->setCheckState(0, Qt::Checked);
+    QVERIFY(preview->toPlainText().contains(refund));
+    QVERIFY(!preview->toPlainText().contains(currency));
+    write.saveAttachment(attachment);
+    QTRY_COMPARE_WITH_TIMEOUT(write.result(), QDialog::Accepted, kTimeout);
+
+    je::SequenceTransfer read(&panel, runs, 0);
+    read.openAttachment(attachment);
+    auto* rows = read.findChild<QTreeWidget*>("sequenceMapping");
+    QTRY_COMPARE_WITH_TIMEOUT(rows->topLevelItemCount(), 2, kTimeout);
+    auto* apply = read.findChild<QPushButton*>("sequenceConfirm");
+    QVERIFY(!apply->isEnabled());
+    read.openHandoff(source);
+    auto* report = read.findChild<QComboBox*>("sequenceReport");
+    QTRY_VERIFY_WITH_TIMEOUT(report->isEnabled(), kTimeout);
+    report->setCurrentIndex(1);
+    QVERIFY(!apply->isEnabled());
+    auto* match = read.findChild<QComboBox*>("sequenceReplacement");
+    QVERIFY(match && match->findText(currency) > 0);
+    match->setCurrentIndex(match->findText(currency));
+    emit match->activated(match->currentIndex());
+    QVERIFY(apply->isEnabled());
+    const auto linked = read.link();
+    QVERIFY(linked.present() && linked.variant(linked.local));
+    QCOMPARE(linked.local.nodes, QStringList({currency, refund}));
+    QCOMPARE(linked.requested.nodes, QStringList({"T1", refund}));
+    const auto text = je::sequenceObservation(linked, sample.trial, &sample.trial);
+    QVERIFY(!text.contains("test_order"));
+    QVERIFY(text.contains(QString::fromLatin1(linked.attachment.digest.toHex())));
+    const auto originalCopy = je::readCopy(attachment);
+    auto altered = je::decodeSequence(originalCopy).package;
+    QVERIFY(altered);
+    altered->orders[0].target = 0;
+    writeFile(attachment, je::encodeSequence(*altered));
+    read.openAttachment(attachment);
+    QTRY_VERIFY_WITH_TIMEOUT(report->isEnabled(), kTimeout);
+    QCOMPARE(read.link().attachment, linked.attachment);
+    QCOMPARE(read.link().requested.target, 1);
+    QVERIFY(!apply->isEnabled());
+    writeFile(attachment, originalCopy);
+    read.openAttachment(attachment);
+    QTRY_VERIFY_WITH_TIMEOUT(apply->isEnabled(), kTimeout);
+    QCOMPARE(read.link().local.nodes, linked.local.nodes);
+    auto different = task;
+    different.items.first().text = "Changed";
+    writeFile(source, je::encodePackage(different));
+    read.openHandoff(source);
+    QTRY_VERIFY_WITH_TIMEOUT(report->isEnabled(), kTimeout);
+    QCOMPARE(read.link().source, je::reference(task));
+    QCOMPARE(panel.session(0)->id, initial);
+    QVERIFY(!panel.isRunning());
 }
 
 void checkDraftPreview(je::TestsPanel& panel, int session) {
@@ -130,11 +235,56 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeout);
         QCOMPARE(runs->history().size(), 1);
         QCOMPARE(runs->history().first().trial.status(), je::TrialStatus::Cancelled);
+        const auto cancelled = runs->history().first();
+        QVERIFY(cancelled.contains(plan));
+        const auto stop = connect(&panel, &je::TestsPanel::sessionSettled, runs, &je::SequenceRuns::stop);
+        QVERIFY(runs->run(cancelled, plan));
+        QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeout);
+        disconnect(stop);
+        QCOMPARE(runs->history().size(), 2);
+        QCOMPARE(runs->history().first().trial.status(), je::TrialStatus::Cancelled);
         QVERIFY(runs->run(source, plan));
         panel.resetHandoffProject();
         QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeout);
         QVERIFY(runs->history().isEmpty());
         QVERIFY(!runs->run(source, plan));
+    }
+
+    void selectedFailureIsTheBaseline() {
+        QTemporaryDir root, store;
+        const auto flag = store.filePath("phase");
+        writeFile(root.filePath(".gitignore"), ".pytest_cache/\n__pycache__/\n");
+        writeFile(root.filePath("test_order.py"),
+                  "import os\ndef test_refund():\n"
+                  "    if os.path.exists(os.environ['PHASE']):\n        assert False\n    assert False\n");
+        auto command = fixture(root.path());
+        command.environment.insert("PHASE", flag);
+        je::CheckpointQueue queue(store.path());
+        queue.setProject(root.path());
+        je::TestsPanel panel;
+        panel.setHandoffChecks(&queue, [] { return false; });
+        panel.run("Failure", command);
+        QTRY_VERIFY_WITH_TIMEOUT(!panel.isRunning(), kTimeout);
+        auto* runs = panel.sequences();
+        QVERIFY(!runs->reports().isEmpty());
+        const auto source = runs->reports().first();
+        auto* missing = new je::CaseSequenceDialog(&panel, runs, source, 7);
+        QVERIFY(!missing->findChild<QPushButton*>("sequenceRun")->isEnabled());
+        delete missing;
+        for (int attempt = 0; attempt < 3; ++attempt) {
+            if (attempt == 1) writeFile(flag, "B");
+            QVERIFY(runs->run(source, {{refund}, 0}));
+            QTRY_VERIFY_WITH_TIMEOUT(!runs->busy(), kTimeout);
+        }
+        QCOMPARE(runs->history().size(), 3);
+        const auto& first = runs->history().last();
+        QVERIFY(!first.trial.sameFailure(runs->history().first().trial));
+        QVERIFY(first.trial.comparable(runs->history().first().trial));
+        runs->open(source.console, 0);
+        auto* rows = panel.findChild<QTreeWidget*>("sequenceTrials");
+        rows->setCurrentItem(rows->topLevelItem(2));
+        const auto text = panel.findChild<QPlainTextEdit*>("sequenceObservation")->toPlainText();
+        QVERIFY2(text.contains("Same failure 1"), qPrintable(text));
     }
 
     void rerunInOrder() {
@@ -197,13 +347,19 @@ private slots:
         QVERIFY(trials->summary(samples.at(2), true, false, "").contains(currency));
         history->setCurrentItem(history->topLevelItem(2));
         checkDraftPreview(panel, samples.at(2).trial.session);
+        checkAttachment(panel, samples.at(2));
+        checkDebugPreview(panel, samples.first());
         auto changed = samples.at(2).trial;
         changed.evidence[0].conditions.testDigest = "different";
         QVERIFY(!samples.at(2).trial.sameFailure(changed));
         trials->remove(samples.at(2).trial.session);
         QVERIFY(!trials->current(samples.at(2).trial.session, samples.at(2).trial.tree));
         QPointer<QDialog> view = panel.findChild<QDialog*>("sequenceDialog");
-        panel.resetHandoffProject();
+        QTimer::singleShot(0, &panel, [&panel] { panel.resetHandoffProject(); });
+        auto* remove = panel.findChild<QPushButton*>("sequenceClear");
+        QVERIFY(remove && open->isEnabled());
+        remove->click();
+        QVERIFY(!open->isEnabled());
         QVERIFY(!view || !view->isVisible());
     }
 };

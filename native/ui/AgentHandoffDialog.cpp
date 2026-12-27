@@ -504,8 +504,18 @@ void AgentHandoffDialog::offerDraft(std::optional<Checkpoint> point) {
     }
     const auto target = targets_.at(recipient_->currentIndex());
     QPointer<TerminalWidget> terminal = terminals_->terminalNamed(target.terminal);
-    monitor_->refreshThen([this, guard = QPointer(this), generation = generation_, target, terminal, point] {
+    const bool trial = std::any_of(draft_.items.cbegin(), draft_.items.cend(), [](const auto& item) {
+        return item.included && item.sequenceSession;
+    });
+    const auto tree = teamTree_;
+    const auto text = draft_.preview();
+    const auto deliver = [this, guard = QPointer(this), generation = generation_, target, terminal, point, trial, tree, text] {
         if (!guard || generation != generation_ || !isVisible()) {
+            return;
+        }
+        if (trial && (tree.isEmpty() || tree != teamTree_ || !sequencesReady(tree) || draft_.preview() != text)) {
+            notice_ = tr("Trial expired or changed. Uncheck it or prepare a new observation.");
+            setBusy(false);
             return;
         }
         if ((gapsUnchanged_ && !gapsUnchanged_()) || (replyGuard_ && unsaved_ && unsaved_())) {
@@ -527,6 +537,11 @@ void AgentHandoffDialog::offerDraft(std::optional<Checkpoint> point) {
         clearDraft();
         accept();
         emit pasted(target.terminal);
+    };
+    monitor_->refreshThen([this, guard = QPointer(this), generation = generation_, trial, tree, deliver] {
+        if (!guard || generation != generation_ || !isVisible()) return;
+        if (!trial || tree != teamTree_) return deliver();
+        sampleTeam([deliver](const QString&, bool) { deliver(); });
     });
 }
 

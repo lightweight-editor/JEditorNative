@@ -449,7 +449,7 @@ void TestConsole::showMenu(const QPoint& position) {
     menu->addAction(icon(IconId::Debug, IconTone::Success), tr("Debug This Test"), this, &TestConsole::debugSelected)->setEnabled(selectedTest() != nullptr);
     menu->addAction(tr("Compare execution order…"), this, [this] {
         if (const auto* test = selectedTest()) emit orderRequested(static_cast<int>(test - results_.constData()));
-    })->setEnabled(selectedTest() && !command_.remote && currentProject_ && !isRunning());
+    })->setEnabled(selectedTest() && SequenceRuns::supports(this));
     menu->addAction(tr("Measure case"), this, [this] {
         if (const auto* test = selectedTest()) {
             emit measureRequested(test->nodeId);
@@ -478,19 +478,17 @@ QStringList TestConsole::selectedNodeIds() const {
 void TestConsole::onFinished(int exitCode, bool crashed, const QString& launchError) {
     process_->deleteLater();
     process_ = nullptr;
-    if (crashed) {
-        if (!launchError.isEmpty()) {
-            output_->appendText(launchError, true);
-        }
+    if (crashed && (!launchError.isEmpty() || command_.remote || !directory_)) {
+        if (!launchError.isEmpty()) output_->appendText(launchError, true);
         finish(tr("Stopped"));
         return;
     }
-    exitCode_ = exitCode;
+    exitCode_ = crashed ? -1 : exitCode;
     phase_ = Phase::LoadingReport;
     summary_->setText(tr("Reading results…"));
     cancel_ = std::make_shared<std::atomic_bool>(false);
     auto* watcher = new QFutureWatcher<TestReport>(this);
-    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel = cancel_, exitCode] {
+    connect(watcher, &QFutureWatcherBase::finished, this, [this, watcher, cancel = cancel_, exitCode, crashed] {
         watcher->deleteLater();
         if (cancel->load()) {
             return;
@@ -498,7 +496,10 @@ void TestConsole::onFinished(int exitCode, bool crashed, const QString& launchEr
         cancel_.reset();
         const auto report = watcher->result();
         sequence_ = report.sequence;
-        if (report.state == TestReport::State::TooLarge) {
+        if (crashed) {
+            if (sequence_.complete()) sequence_.issue = SequenceIssue::Incomplete;
+            finish(tr("Stopped"));
+        } else if (report.state == TestReport::State::TooLarge) {
             finish(tr("Test report exceeds the preview limit"));
         } else if (report.state == TestReport::State::Invalid) {
             finish(tr("Incomplete or invalid test report"));
@@ -772,9 +773,10 @@ TestConsole* TestsPanel::addConsole(const QString& title) {
         sequences_->open(console, test ? static_cast<int>(test - console->results_.constData()) : -1);
     });
     connect(console, &TestConsole::orderRequested, this, [this, console](int index) { sequences_->open(console, index); });
-    connect(console, &TestConsole::runningChanged, this, [console, order](bool running) {
-        order->setEnabled(!running && !console->command_.remote && console->currentProject_ && !console->results_.isEmpty());
+    connect(console, &TestConsole::runningChanged, order, [console, order] {
+        order->setEnabled(SequenceRuns::supports(console));
     });
+    connect(sequences_, &SequenceRuns::projectReset, order, [order] { order->setEnabled(false); });
     connect(console, &TestConsole::locationActivated, this, &TestsPanel::locationActivated);
     connect(console, &TestConsole::debugRequested, this, &TestsPanel::debugRequested);
     connect(console, &TestConsole::measureRequested, this, [this, console](const QString& id) {

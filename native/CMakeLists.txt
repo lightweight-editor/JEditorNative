@@ -205,7 +205,10 @@ add_library(jeditor_core STATIC
     core/TodoScan.cpp
     core/CaseSequence.cpp
     core/SequenceTrial.cpp
+    core/SequencePackage.cpp
     core/PytestResults.cpp
+    core/PytestDebug.cpp
+    core/PytestDebug.h
     core/ColorScheme.cpp
     core/AppearanceCatalog.cpp
     core/FileKinds.cpp
@@ -366,6 +369,9 @@ add_library(jeditor_ui STATIC
     ui/CaseSequenceDialog.cpp
     ui/SequenceRuns.cpp
     ui/SequenceHandoff.cpp
+    ui/SequenceTransfer.cpp
+    ui/SequenceReplies.cpp
+    ui/SequenceDebug.cpp
     ui/SequenceRuns.h
     ui/RerunPlan.cpp
     ui/WorktreePairs.cpp

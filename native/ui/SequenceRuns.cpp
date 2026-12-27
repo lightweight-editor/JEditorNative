@@ -29,16 +29,52 @@ bool localPytest(const RunCommand& command) {
 
 }  // namespace
 
+QString SequenceSample::projectNode(const QString& node) const {
+    if (directory.isEmpty() || root.isEmpty() || !validTestNode(node)) return {};
+    const auto file = node.section("::", 0, 0);
+    const auto local = QDir(root).relativeFilePath(QDir(directory).absoluteFilePath(file)) + node.mid(file.size());
+    return shareableNode(local) ? local : QString();
+}
+
+SequencePlan SequenceSample::projectOrder() const {
+    auto result = trial.plan;
+    for (auto& node : result.nodes) node = projectNode(node);
+    return result;
+}
+
+QMap<QString, QString> SequenceSample::nodeMap() const {
+    QMap<QString, QString> nodes;
+    for (const auto& step : trial.sequence.steps) {
+        if (step.reportIndex < 0) continue;
+        const auto project = projectNode(step.node);
+        if (!project.isEmpty()) nodes.insert(project, step.node);
+    }
+    return nodes;
+}
+
+QString SequenceRuns::project() const {
+    if (panel_->root_) return panel_->root_();
+    for (const auto& sample : reports()) {
+        if (!sample.root.isEmpty()) return sample.root;
+    }
+    return {};
+}
+
 SequenceRuns::SequenceRuns(TestsPanel* panel) : QObject(panel), panel_(panel) {}
 
+bool SequenceRuns::supports(const TestConsole* console) {
+    return console && console->currentProject_ && !console->isRunning() && localPytest(console->command_);
+}
+
 void SequenceRuns::open(TestConsole* console, int reportIndex) {
-    if (!console->currentProject_ || console->isRunning() || !localPytest(console->command_)) return;
+    if (!supports(console)) return;
     if (dialog_) dialog_->close();
     dialog_ = new CaseSequenceDialog(panel_, this, read(console), reportIndex);
     dialog_->show();
 }
 
 void SequenceRuns::reset() {
+    emit projectReset();
     if (dialog_) dialog_->close();
     dialog_.clear();
     auto running = active_;
@@ -58,8 +94,7 @@ void SequenceRuns::closed(TestConsole* console) {
 
 bool SequenceRuns::available(const SequenceSample& sample) const {
     const auto console = sample.console;
-    return console && console->currentProject_ && console->configuration_ == sample.configuration
-           && !console->isRunning() && localPytest(console->command_) && panel_->tabs_->indexOf(console) >= 0;
+    return supports(console) && console->configuration_ == sample.configuration && panel_->tabs_->indexOf(console) >= 0;
 }
 
 bool SequenceRuns::current(int session, const QString& tree) const {
@@ -80,6 +115,8 @@ SequenceSample SequenceRuns::read(TestConsole* console) const {
     item.console = console;
     item.configuration = console->configuration_;
     item.title = console->windowTitle();
+    item.root = panel_->integrationRoot(console->command_);
+    item.directory = console->command_.workingDirectory;
     auto& trial = item.trial;
     trial.session = console->session_;
     trial.sequence = console->sequence_;
@@ -99,15 +136,17 @@ QList<SequenceSample> SequenceRuns::reports() const {
     return list;
 }
 
-bool SequenceRuns::run(const SequenceSample& source, const SequencePlan& plan, const QString& origin, bool variant) {
-    if (busy() || !available(source) || !plan.valid() || (panel_->unsaved_ && panel_->unsaved_())) return false;
-    QSet<QString> known;
-    for (const auto& step : source.trial.sequence.steps) {
+bool SequenceSample::contains(const SequencePlan& plan) const {
+    if (!plan.valid()) return false;
+    auto known = selected;
+    for (const auto& step : trial.sequence.steps) {
         if (step.reportIndex >= 0) known.insert(step.node);
     }
-    for (const auto& node : plan.nodes) {
-        if (!known.contains(node)) return false;
-    }
+    return std::all_of(plan.nodes.cbegin(), plan.nodes.cend(), [&](const QString& id) { return known.contains(id); });
+}
+
+bool SequenceRuns::run(const SequenceSample& source, const SequencePlan& plan, const SequenceLink& link) {
+    if (busy() || !available(source) || !source.contains(plan) || (panel_->unsaved_ && panel_->unsaved_())) return false;
     const auto console = source.console;
     panel_->tabs_->setCurrentWidget(console);
     console->beginRun(true, 0, TestConsole::Phase::Sampling);
@@ -119,8 +158,12 @@ bool SequenceRuns::run(const SequenceSample& source, const SequencePlan& plan, c
     trial.session = console->session_;
     trial.began = console->began_;
     trial.plan = plan;
-    trial.origin = origin;
-    trial.variant = variant;
+    active_.directory = source.directory;
+    active_.root = source.root;
+    active_.link = link;
+    active_.selected = QSet<QString>(plan.nodes.cbegin(), plan.nodes.cend());
+    trial.origin = link.label();
+    trial.variant = link.variant(plan);
     emit started();
     panel_->sample(this, [this, id = trial.session](const QString& tree) {
         if (active_.trial.session == id) verify(tree);
@@ -208,7 +251,10 @@ void SequenceRuns::remove(int session) {
 }
 
 void SequenceRuns::stop() {
-    if (active_.console && active_.console->session_ == active_.trial.session) active_.console->stop();
+    if (!active_.console || active_.console->session_ != active_.trial.session) return;
+    if (active_.console->isRunning()) return active_.console->stop();
+    active_.trial.cancelled = true;
+    finish({});
 }
 
 void SequenceRuns::locate(const SequenceSample& sample, const QString& path, int line) {
