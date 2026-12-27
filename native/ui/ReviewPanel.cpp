@@ -314,9 +314,12 @@ void ReviewPanel::createToolbar(QVBoxLayout* layout) {
     auto* primary = new QWidget(this);
     auto* top = new QHBoxLayout(primary);
     top->setContentsMargins(0, 0, 0, 0);
-    for (QToolButton* button : {addButton(IconId::Check, tr("Mark Seen"), {QKeySequence(Qt::Key_M), QKeySequence(Qt::Key_Space)}, [this] { markSeen(false); }),
-                                addButton(IconId::Undo, tr("Revert This Change"), {QKeySequence(Qt::Key_R)}, [this] { revertCurrent(); }),
-                                addButton(IconId::Edit, tr("Open in Editor"), {QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)}, [this] { openCurrent(); })}) {
+    auto* seen = addButton(IconId::Check, tr("Mark Seen"), {QKeySequence(Qt::Key_M), QKeySequence(Qt::Key_Space)}, [this] { markSeen(false); });
+    auto* revert = addButton(IconId::Undo, tr("Revert This Change"), {QKeySequence(Qt::Key_R)}, [this] { revertCurrent(); });
+    auto* open = addButton(IconId::Edit, tr("Open in Editor"), {QKeySequence(Qt::Key_Return), QKeySequence(Qt::Key_Enter)}, [this] { openCurrent(); });
+    revert->setText(tr("Revert"));
+    open->setText(tr("Open"));
+    for (QToolButton* button : {seen, revert, open}) {
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         top->addWidget(button);
     }
