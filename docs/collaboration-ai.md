@@ -445,6 +445,31 @@ Before the fix, the refund passes alone and when it runs first. It fails after t
 The files contain no results. The editor rejects a pair from different assignments or exercises.
 The script sends nothing. Review the contents and choose who receives them.
 
+Before handing off work or after an agent edits a file, check the exercise from the source folder.
+Replace the example path with your exercise folder.
+
+```powershell
+python exe/agent_rehearsal.py ../refund-team --check
+python exe/agent_rehearsal.py ../refund-team --check --json
+```
+
+Keep `handoffs/exercise.json` locally. It records the Git baseline and both pairs of identifiers for this
+exercise. Each assignee only needs their own folder. You can still open older handoffs without this record.
+Create a new exercise in a different folder to use the check.
+
+This checks Git worktree registrations, branches, the original commit, both original pairs and each assignment's
+scope. The integrator can edit both Python files. Review staged changes, deletions, additions or edits outside
+the assignment in the affected worktree. The check skips ignored untracked files. If Git cannot open the
+exercise, check the path and the account used to create it. After a move or an account switch, create a new
+exercise under your current account and keep any edits in the previous one.
+
+`--json` returns `jeditor-rehearsal-check/1`. Each role's `changed` lists only assigned filenames and `issues`
+lists problem codes. The codes identify the local record (`record`), worktree registration or access (`git`),
+branch (`branch`), commit (`base`), original attachments (`pair`), edit scope (`scope`) and staged edits (`staged`).
+Exit code 0 means the structure and scope match the exercise, 1 calls for review and
+2 indicates a usage or setup problem. The check leaves the files and indexes intact. It never runs tests,
+starts agents or sends results. Verify the actual test outcomes separately.
+
 ### Share a pytest order with another agent
 
 1. Save a handoff file with an acceptance criterion. In **Tests**, open **Compare execution order… › Trials**.

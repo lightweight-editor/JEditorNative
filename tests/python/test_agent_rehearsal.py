@@ -134,3 +134,129 @@ def test_never_reuses_an_existing_directory(tmp_path):
     assert existing.returncode != 0 and b"already exists" in existing.stderr
     assert list(root.iterdir()) == [keep]
     assert keep.read_bytes() == b"original"
+
+def checked(root, *, valid=True, **environment):
+    result = prepare(root, "--check", "--json", **environment)
+    assert result.returncode == (0 if valid else 1), (result.stdout, result.stderr)
+    assert not result.stderr
+    assert str(root).encode() not in result.stdout
+    report = json.loads(result.stdout)
+    assert report["format"] == "jeditor-rehearsal-check/1"
+    assert report["ok"] is valid
+    return report["roles"]
+
+
+@pytest.mark.parametrize("args", [(), ("--for-agents",)])
+def test_check_is_read_only_and_reports_only_assigned_names(tmp_path, args):
+    root = tmp_path / "private folder"
+    assert prepare(root, *args).returncode == 0
+
+    def snapshot():
+        return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in root.rglob("*") if p.is_file()}
+
+    before = snapshot()
+    roles = checked(root, GIT_DIR=str(tmp_path / "absent"), GIT_INDEX_FILE=str(tmp_path / "index"))
+    assert roles["integration"]["changed"] == []
+    assert roles["cache"]["changed"] == ([] if args else ["billing.py"])
+    assert roles["regression"]["changed"] == ([] if args else ["test_order.py"])
+    assert all(not role["issues"] for role in roles.values())
+    text = prepare(root, "--check")
+    assert text.returncode == 0 and b"regression" in text.stdout
+    assert snapshot() == before
+    assert not (tmp_path / "index").exists()
+
+
+def test_check_rejects_a_mixed_pair_and_an_edited_order(tmp_path):
+    root = tmp_path / "mixed"
+    assert prepare(root).returncode == 0
+    cache = root / "handoffs/cache/sequence.json"
+    other = root / "handoffs/regression/sequence.json"
+    shutil.copyfile(other, cache)
+    roles = checked(root, valid=False)
+    assert roles["cache"]["issues"] == ["pair"]
+    assert roles["regression"]["issues"] == []
+    tampered = json.loads(other.read_bytes())
+    tampered["orders"][1]["target"] = 1
+    other.write_text(json.dumps(tampered))
+    assert checked(root, valid=False)["regression"]["issues"] == ["pair"]
+
+
+def test_check_handles_a_missing_or_oversized_handoff(tmp_path):
+    root = tmp_path / "missing"
+    assert prepare(root).returncode == 0
+    (root / "handoffs/cache/handoff.json").unlink()
+    (root / "handoffs/regression/sequence.json").write_bytes(b"[" * 80000)
+    roles = checked(root, valid=False)
+    assert roles["cache"]["issues"] == roles["regression"]["issues"] == ["pair"]
+
+
+def test_check_reports_staged_and_out_of_scope_edits_without_leaking_them(tmp_path):
+    root = tmp_path / "private folder"
+    assert prepare(root, "--for-agents").returncode == 0
+    (root / "cache/test_order.py").write_text("sensitive")
+    (root / "regression/test_order.py").write_text("raise Exception('do not execute')")
+    git(root / "regression", "add", "test_order.py")
+    (root / "integration/private-note.txt").write_text("sensitive")
+    roles = checked(root, valid=False)
+    assert roles["cache"]["issues"] == ["scope"]
+    assert roles["integration"]["issues"] == ["scope"]
+    assert roles["regression"]["issues"] == ["staged"]
+    assert "private-note" not in json.dumps(roles) and "sensitive" not in json.dumps(roles)
+    assert git(root / "regression", "diff", "--cached", "--name-only") == "test_order.py"
+
+
+def test_check_rejects_another_worktree_or_another_commit(tmp_path):
+    root = tmp_path / "changed"
+    assert prepare(root).returncode == 0
+    git(root / "cache", "-c", "user.name=A", "-c", "user.email=a@example.invalid", "commit", "-am", "changed")
+    git(root / "regression", "branch", "-m", "somewhere")
+    roles = checked(root, valid=False)
+    assert "base" in roles["cache"]["issues"]
+    assert "branch" in roles["regression"]["issues"]
+
+
+def test_check_finds_a_relocated_worktree(tmp_path):
+    root = tmp_path / "original"
+    assert prepare(root).returncode == 0
+    renamed = tmp_path / "relocated"
+    (root / "cache").rename(renamed)
+    shutil.copytree(renamed, root / "cache")
+    git(root / "integration", "worktree", "repair", str(renamed))
+    roles = checked(root, valid=False)
+    assert roles["cache"]["issues"] == ["git"]
+    assert not roles["regression"]["issues"]
+
+
+def test_check_never_creates_or_repairs_an_exercise(tmp_path):
+    root = tmp_path / "absent"
+    assert not checked(root, valid=False)["integration"]["changed"]
+    assert not root.exists()
+    assert prepare(root, "--for-agents", "--check").returncode == 2
+    assert prepare(root, "--json").returncode == 2
+    assert not root.exists()
+
+def test_check_rejects_a_complete_pair_from_a_different_exercise(tmp_path):
+    root = tmp_path / "local"
+    other = tmp_path / "other"
+    assert prepare(root).returncode == 0
+    assert prepare(other).returncode == 0
+    for document in ("handoff.json", "sequence.json"):
+        shutil.copyfile(other / "handoffs/cache" / document, root / "handoffs/cache" / document)
+    roles = checked(root, valid=False)
+    assert roles["cache"]["issues"] == ["pair"]
+    assert not roles["regression"]["issues"]
+
+
+def test_incomplete_exercise_record_is_not_recreated(tmp_path):
+    root = tmp_path / "example"
+    assert prepare(root).returncode == 0
+    record = root / "handoffs/exercise.json"
+    assert record.is_file()
+    data = record.read_bytes()
+    assert str(root).encode() not in data and b"example" not in data
+    record.write_bytes(b"{}")
+    assert "record" in checked(root, valid=False)["integration"]["issues"]
+    assert record.read_bytes() == b"{}"
+    record.unlink()
+    assert "record" in checked(root, valid=False)["integration"]["issues"]
+    assert not record.exists()
