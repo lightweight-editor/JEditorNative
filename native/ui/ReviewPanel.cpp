@@ -800,11 +800,21 @@ void ReviewPanel::markSeen(bool wholeFile) {
     for (int i = wholeFile ? 0 : hunk_; i < (wholeFile ? hunks.size() : hunk_ + 1); ++i) {
         review_.seen.insert(hunks.at(i).id);
     }
-    const TreeChange change = review_.files.at(file_).change;
-    queue_->run(this, [seen = review_.seen, change, texts = shownTexts_](const CheckpointStore& store, const QString&) {
-        saveSeen(store, seen);
-        recordSeenTexts(store, change, texts, seen);
+    const ReviewFile& current = review_.files.at(file_);
+    queue_->keep([seen = review_.seen, change = current.change, texts = shownTexts_](const CheckpointStore& store, const QString&) {
+        if (store.isValid()) {
+            saveSeen(store, seen);
+            if (texts.valid) {
+                recordSeenTexts(store, change, texts, seen);
+            }
+        }
     });
+    // 按鍵比畫面快時才需另讀 Git，換專案可取消這次讀取 / Only keys ahead of the display need another, cancellable Git read.
+    if (!shownTexts_.valid && !current.whole) {
+        queue_->run(this, [seen = review_.seen, change = current.change](const CheckpointStore& store, const QString&) {
+            recordSeenTexts(store, change, {}, seen);
+        });
+    }
     updateSeenMarks();
     const std::optional<Place> next = nextUnseen({file_, hunk_});
     if (!next) {
@@ -839,12 +849,12 @@ void ReviewPanel::finish() {
     }
     updateSeenMarks();
     if (review_.request.handoffTime.isValid()) {
-        queue_->run(this, [seen = review_.seen](const CheckpointStore& store, const QString&) {
-            if (store.isValid()) {
-                saveSeen(store, seen);
-            }
+        auto saved = std::make_shared<bool>(false);
+        queue_->keep([saved, seen = review_.seen](const CheckpointStore& store, const QString&) {
+            *saved = store.isValid() && saveSeen(store, seen);
+        }, this, [this, saved] {
+            emit message(*saved ? tr("Handoff reviewed. The last review is unchanged.") : tr("The review could not be saved."));
         });
-        emit message(tr("Handoff reviewed. The last review is unchanged."));
         return;
     }
     recordFinished();
@@ -854,7 +864,11 @@ void ReviewPanel::recordFinished() {
     // 記下的是畫面上這份內容，不是磁碟現在的內容：審查時又改的部分下次還會出現
     // What is recorded is the content on screen, not what is on disk now, so later changes show up next time.
     auto point = std::make_shared<std::optional<Checkpoint>>();
-    queue_->run(this, [point, tree = review_.to](const CheckpointStore& store, const QString&) { *point = finishReview(store, tree); }, [this, point] {
+    queue_->keep([point, tree = review_.to](const CheckpointStore& store, const QString&) {
+        if (store.isValid()) {
+            *point = finishReview(store, tree);
+        }
+    }, this, [this, point] {
         if (*point) {
             comments_->removeHandled();
         }

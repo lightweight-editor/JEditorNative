@@ -326,7 +326,10 @@ Ending the session removes the stop and any remembered values. The same control 
 
 `Checkpoint::Kind::Handoff` uses the existing retention policy. `ReviewRequest` identifies the baseline by tree and time.
 `ReviewPanel` applies the comment filter only when the selected comparison loads. Finishing a handoff saves seen changes
-and leaves the last completed project review unchanged.
+and leaves the last completed project review unchanged. Review marks, comment edits and the completed review tree
+run in order on the original checkpoint store even when the window closes or the user switches projects. A delayed
+Git read and a completion callback both belong to the original project. Only a current panel announces the result
+of saving handoff marks.
 
 `HandoffHistory` keeps a per-receipt confirmation from the loaded `Review::to`. Incremental review uses that tree
 as the comparison base. Only the full review supplies the unseen count for acceptance. `AgentHandoffTerms` records

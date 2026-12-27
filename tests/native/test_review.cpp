@@ -17,6 +17,7 @@
 #include <QListView>
 #include <QListWidget>
 #include <QPlainTextEdit>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QTextBlock>
 #include <QTimer>
@@ -76,7 +77,9 @@ struct PanelFixture {
     ~PanelFixture() {
         panel.hide();
         queue.run(nullptr, [](const je::CheckpointStore&, const QString&) {});
-        (void)QTest::qWaitFor([this] { return !queue.findChild<QFutureWatcherBase*>(); }, 5000);
+        if (!QTest::qWaitFor([this] { return !queue.findChild<QFutureWatcherBase*>(); }, 20000)) {
+            QTest::qFail("Review jobs did not finish before teardown", __FILE__, __LINE__);
+        }
     }
 
     /// 送給有焦點的元件，和使用者按鍵一樣 / Sent to the focused widget, as a real key press is.
@@ -94,6 +97,25 @@ class TestReview : public QObject {
     QTemporaryDir store_;
 
     je::CheckpointStore open(const TestRepo& repo) { return je::openCheckpointStore(repo.context(), store_.path(), nullptr); }
+
+    void checkSavedReview(const QString& action, const je::CheckpointStore& store, const QString& tree) {
+        const auto points = je::checkpoints(store);
+        if (action == "mark") {
+            QCOMPARE(je::readReview(store, {}).seen.size(), 1);
+        } else if (action == "finish") {
+            QCOMPARE(points.size(), 1);
+            QCOMPARE(points.first().tree, tree);
+            QCOMPARE(points.first().kind, je::Checkpoint::Kind::Reviewed);
+        } else {
+            const auto saved = je::readReviewComments(read(store.folder + "/comments.json"));
+            QCOMPARE(saved.size(), 1);
+            QCOMPARE(saved.first().text, QString("Please check the total"));
+            QCOMPARE(saved.first().note, QString("Checked twice"));
+            QVERIFY(saved.first().handled);
+            QCOMPARE(points.size(), 1);
+            QCOMPARE(points.first().tree, tree);
+        }
+    }
 
 private slots:
     void handoffClassifiesFilesAndChecksBothRenamePaths() {
@@ -428,6 +450,7 @@ private slots:
                 }
             }
             QCOMPARE(fixture.panel.unseenCount(), 0);
+            QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.review().files.isEmpty() && !fixture.panel.isLoading(), kManyChangesMs);
         }
     }
 
@@ -527,6 +550,54 @@ private slots:
         QCOMPARE(je::readReviewComments(je::serializeReviewComments({comment})), QList{comment});
         QVERIFY(je::reviewCommentsText({comment}).contains("#4 a.py:2\n- x = 1\nwhy\nthis\n"));
         QVERIFY(je::readReviewComments("[{\"id\":0}, 5]").isEmpty());
+    }
+
+    void pendingReviewSurvivesProjectSwitch_data() {
+        QTest::addColumn<QString>("action");
+        for (const char* action : {"mark", "finish", "comment"}) {
+            QTest::newRow(action) << QString::fromLatin1(action);
+        }
+    }
+
+    void pendingReviewSurvivesProjectSwitch() {
+        QFETCH(QString, action);
+        TestRepo repo;
+        repo.init();
+        const auto store = open(repo);
+        QTemporaryDir next;
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        bool loaded = false;
+        fixture.comments.whenLoaded(this, [&loaded] { loaded = true; });
+        QTRY_VERIFY(loaded);
+        const QString tree = fixture.panel.review().to;
+
+        // 暫停工作執行緒，保證使用者換了專案才輪到寫入 / Hold writes behind the switch without relying on Git timing.
+        auto gate = std::make_shared<QSemaphore>();
+        fixture.queue.run(nullptr, [gate](const je::CheckpointStore&, const QString&) { (void)gate->tryAcquire(1, 20000); });
+        if (action == "mark") {
+            fixture.press(Qt::Key_M);
+        } else if (action == "finish") {
+            fixture.panel.finish();
+        } else {
+            je::ReviewComment comment;
+            comment.path = "example.txt";
+            comment.tree = tree;
+            comment.text = "Please check the total";
+            fixture.comments.add(comment);
+            fixture.comments.setHandled(1, true, "Checked twice");
+        }
+        fixture.panel.hide();
+        fixture.queue.setProject(next.path());
+        fixture.comments.reset();
+        fixture.panel.reset();
+        gate->release();
+        bool drained = false;
+        fixture.queue.run(this, [](const je::CheckpointStore&, const QString&) {}, [&drained] { drained = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(drained, 20000);
+        QVERIFY(fixture.messages.isEmpty());
+        QVERIFY(fixture.comments.comments().isEmpty());
+        checkSavedReview(action, store, tree);
     }
 
     void commentsAreWrittenSentAndFollowed() {

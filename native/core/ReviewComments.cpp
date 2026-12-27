@@ -209,7 +209,7 @@ int ReviewCommentStore::openCount() const {
 }
 
 void ReviewCommentStore::save() {
-    queue_->run(nullptr, [json = serializeReviewComments(comments_)](const CheckpointStore& store, const QString&) {
+    queue_->keep([json = serializeReviewComments(comments_)](const CheckpointStore& store, const QString&) {
         QSaveFile file(store.folder + QLatin1StringView(kFileName));
         if (store.isValid() && file.open(QIODevice::WriteOnly) && file.write(json) == json.size()) {
             file.commit();
@@ -223,7 +223,7 @@ void ReviewCommentStore::add(ReviewComment comment) {
         comment.id = nextId_++;
         comment.code = shortened(comment.code);
         // 記成檢查點，這棵樹才不會被清掉 / Recorded as a checkpoint, so that this tree is not cleaned up.
-        queue_->run(nullptr, [tree = comment.tree](const CheckpointStore& store, const QString&) {
+        queue_->keep([tree = comment.tree](const CheckpointStore& store, const QString&) {
             if (store.isValid() && !tree.isEmpty()) {
                 recordCheckpoint(store, tree, Checkpoint::Kind::Automatic);
             }

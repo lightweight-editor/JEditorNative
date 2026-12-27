@@ -143,7 +143,8 @@ public:
     /// 換專案或關掉視窗也照樣做完，給不能丟的紀錄用；這時儲存區要已經開好，而且不能再執行 git
     /// Runs to the end even when the project or the window is closed meanwhile, for records that must not be lost. The store has to be open
     /// already by then, and git cannot be run any more.
-    void keep(Task task);
+    /// 完成通知沿用 run 的專案與接收者檢查 / Completion uses the same project and context guards as run.
+    void keep(Task task, QObject* context = nullptr, std::function<void()> done = {});
 
     /// 記下現在的內容 / Record the current contents.
     void take(Checkpoint::Kind kind, const QString& label = {}, QObject* context = nullptr,
@@ -159,6 +160,7 @@ signals:
     void recorded(const je::Checkpoint& checkpoint);
 
 private:
+    void enqueue(QObject* context, Task task, std::function<void()> done, bool always);
     QFuture<void> start(Task task, bool always);
 
     QString parentFolder_;

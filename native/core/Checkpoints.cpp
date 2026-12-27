@@ -637,7 +637,19 @@ void CheckpointQueue::scheduleAutomatic() {
 }
 
 void CheckpointQueue::run(QObject* context, Task task, std::function<void()> done) {
+    enqueue(context, std::move(task), std::move(done), false);
+}
+
+void CheckpointQueue::keep(Task task, QObject* context, std::function<void()> done) {
+    enqueue(context, std::move(task), std::move(done), true);
+}
+
+void CheckpointQueue::enqueue(QObject* context, Task task, std::function<void()> done, bool always) {
     if (!hasProject()) {
+        return;
+    }
+    if (always && !done) {
+        start(std::move(task), true);
         return;
     }
     auto* watcher = new QFutureWatcher<void>(this);
@@ -648,13 +660,7 @@ void CheckpointQueue::run(QObject* context, Task task, std::function<void()> don
             done();
         }
     });
-    watcher->setFuture(start(std::move(task), false));
-}
-
-void CheckpointQueue::keep(Task task) {
-    if (hasProject()) {
-        start(std::move(task), true);
-    }
+    watcher->setFuture(start(std::move(task), always));
 }
 
 QFuture<void> CheckpointQueue::start(Task task, bool always) {

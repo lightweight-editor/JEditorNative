@@ -14,6 +14,8 @@
 #include <QBuffer>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDir>
+#include <QFileInfo>
 #include <QFutureWatcher>
 #include <QImage>
 #include <QLabel>
@@ -47,7 +49,9 @@ struct Fixture {
     ~Fixture() {
         panel.hide();
         queue.run(nullptr, [](const je::CheckpointStore&, const QString&) {});
-        (void)QTest::qWaitFor([this] { return !queue.findChild<QFutureWatcherBase*>(); }, kTimeoutMs);
+        if (!QTest::qWaitFor([this] { return !queue.findChild<QFutureWatcherBase*>(); }, kTimeoutMs)) {
+            QTest::qFail("Review jobs did not finish before teardown", __FILE__, __LINE__);
+        }
     }
 
     void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
@@ -335,6 +339,34 @@ private slots:
         bases->activated(first);
         QTRY_COMPARE_WITH_TIMEOUT(fixture.panel.review().request.handoffTime, points.last().time, kTimeoutMs);
         QCOMPARE(bases->currentIndex(), first);
+    }
+
+    void handoffWaitsForItsSeenFile() {
+        TestRepo repo;
+        repo.init();
+        Fixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), kTimeoutMs);
+        std::optional<je::Checkpoint> point;
+        fixture.queue.takeHandoff(&fixture.panel, [&point](const auto& saved, const QString&) { point = saved; });
+        QTRY_VERIFY_WITH_TIMEOUT(point.has_value(), kTimeoutMs);
+        repo.write("other.txt", "changed after handoff\n");
+        fixture.panel.reviewHandoff(7, *point, {});
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.panel.review().request.handoffTime, point->time, kTimeoutMs);
+        const auto store = je::openCheckpointStore(repo.context(), store_.path(), nullptr);
+        QVERIFY(store.isValid());
+        const QString path = store.folder + "/seen";
+        QVERIFY(QDir().mkdir(path));
+        QSignalSpy messages(&fixture.panel, &je::ReviewPanel::message);
+        fixture.panel.finish();
+        QVERIFY(messages.isEmpty());
+        QTRY_COMPARE(messages.size(), 1);
+        QCOMPARE(messages.takeFirst().first().toString(), QString("The review could not be saved."));
+        QVERIFY(QDir().rmdir(path));
+        fixture.panel.finish();
+        QTRY_COMPARE(messages.size(), 1);
+        QCOMPARE(messages.takeFirst().first().toString(), QString("Handoff reviewed. The last review is unchanged."));
+        QVERIFY(QFileInfo(path).size() > 0);
+        QVERIFY(!je::readReview(store, {}).reviewed);
     }
 
     void directHandoffFiltersOnlyComments() {
