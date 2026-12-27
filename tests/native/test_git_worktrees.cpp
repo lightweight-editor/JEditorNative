@@ -1436,14 +1436,20 @@ private slots:
         QCOMPARE(list->topLevelItem(0)->text(2), QString("On another commit"));
         button(dialog, "Open")->click();
         QCOMPARE(opened, QStringList{repository.absolutePath("libs/sub lib")});
+        // 對話框和儲存庫各自刷新。兩者都完成後才改檔或移除暫存工作樹。
+        // The dialog and repository refresh separately. Wait for both before editing or removing the temporary worktree.
+        QSignalSpy refreshed(&repository, &je::GitRepository::statusChanged);
         button(dialog, "Update")->click();
         QTRY_VERIFY_WITH_TIMEOUT(list->topLevelItemCount() == 1 && list->topLevelItem(0)->text(2) == "Up to date", kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!refreshed.isEmpty() && repository.hasStatus(), kTimeoutMs);
+        refreshed.clear();
         QFile file(QDir(project.inside()).filePath("other.txt"));
         QVERIFY(file.open(QIODevice::Append));
         file.write("more\n");
         file.close();
         button(dialog, "Update All")->click();
         QTRY_VERIFY_WITH_TIMEOUT(list->topLevelItem(0) && list->topLevelItem(0)->text(2) == "Up to date, with uncommitted changes", kTimeoutMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!refreshed.isEmpty() && repository.hasStatus(), kTimeoutMs);
         delete dialog;
     }
 
