@@ -76,15 +76,16 @@ QString configuration(const RunCommand& command, const QJsonArray& metadata, Sou
     return digest(QJsonDocument(labels).toJson(QJsonDocument::Compact));
 }
 
-QString fixtures(TestConditions& sample, const QJsonArray& files, Sources& sources, const QDir& cwd) {
+QString fixtures(TestConditions& sample, const QJsonArray& files, Sources& sources, const QDir& cwd, const QString& physicalPrefix) {
     QByteArray versions;
     for (const auto& file : files) {
-        const auto path = file.toString();
+        const auto path = QDir::fromNativeSeparators(file.toString());
         const auto version = sources.read(path).testDigest;
         if (version.isEmpty()) {
             return {};
         }
-        const auto relative = cwd.relativeFilePath(path);
+        const auto relative = !physicalPrefix.isEmpty() && path.startsWith(physicalPrefix)
+            ? path.mid(physicalPrefix.size()) : cwd.relativeFilePath(path);
         sample.fixtures.append(relative);
         versions += relative.toUtf8() + '\0' + version.toLatin1();
     }
@@ -118,6 +119,8 @@ QHash<QString, TestConditions> readTestConditions(const QString& report, const R
     Sources sources{began};
     QHash<QString, TestConditions> result;
     const QDir cwd(command.workingDirectory);
+    const auto physical = cwd.canonicalPath();
+    const auto physicalPrefix = physical.isEmpty() || physical == cwd.absolutePath() ? QString() : physical + u'/';
     const auto version = configuration(command, metadata, sources);
     static const QRegularExpression python(QStringLiteral(R"(^([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})(?:\s|$))"));
     const auto runtime = python.match(metadata.at(0).toArray().at(1).toString()).captured(1);
@@ -130,7 +133,7 @@ QHash<QString, TestConditions> readTestConditions(const QString& report, const R
         auto sample = sources.read(path, true);
         sample.configDigest = version;
         sample.pythonVersion = runtime;
-        sample.fixtureDigest = fixtures(sample, it.value().toArray(), sources, cwd);
+        sample.fixtureDigest = fixtures(sample, it.value().toArray(), sources, cwd, physicalPrefix);
         result.insert(it.key(), sample);
     }
     return result;

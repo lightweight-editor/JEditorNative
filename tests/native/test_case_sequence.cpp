@@ -37,13 +37,19 @@ void runPytest(const QTemporaryDir& root, je::TestReport& report, const QStringL
     const auto path = root.filePath("run.xml");
     je::RunCommand command;
     command.program = qEnvironmentVariable("JEDITOR_TEST_PYTHON");
+#ifdef Q_OS_UNIX
+    QTemporaryDir links;
+    command.workingDirectory = links.filePath("project");
+    QVERIFY(QFile::link(root.path(), command.workingDirectory));
+#else
     command.workingDirectory = root.path();
+#endif
     command.arguments = {"-m", "pytest", "-q"};
     if (stop) command.arguments.append("-x");
     const auto prepared = je::prepareTestInvocation(command.arguments, targets, path);
     QVERIFY2(prepared.error.isEmpty(), qPrintable(prepared.error));
     QProcess process;
-    process.setWorkingDirectory(root.path());
+    process.setWorkingDirectory(command.workingDirectory);
     process.setProcessChannelMode(QProcess::MergedChannels);
     const auto began = QDateTime::currentDateTimeUtc();
     process.start(command.program, prepared.arguments);
