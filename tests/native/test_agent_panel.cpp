@@ -40,6 +40,7 @@
 #include <QFileDialog>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QDialogButtonBox>
 #include <QTimer>
@@ -1771,7 +1772,14 @@ private slots:
         QVERIFY(!list->item(0)->text().contains("two open"));
     }
 
+    void openingPendingTurnsInAnotherWindow_data() {
+        QTest::addColumn<Qt::Key>("key");
+        QTest::newRow("return") << Qt::Key_Return;
+        QTest::newRow("enter") << Qt::Key_Enter;
+    }
+
     void openingPendingTurnsInAnotherWindow() {
+        QFETCH(Qt::Key, key);
         Window source;
         Window target;
         auto* terminals = target.window.findChild<je::TerminalPanel*>();
@@ -1807,7 +1815,13 @@ private slots:
         QCOMPARE(QApplication::activeWindow(), &source.window);
         QCOMPARE(target.agents->needYou().size(), 1);
         list->setCurrentRow(0);
-        QTest::keyClick(list, Qt::Key_Return);
+        QSignalSpy requested(source.panel, &je::AgentPanel::pendingRequested);
+        const auto modifiers = key == Qt::Key_Enter ? Qt::KeypadModifier : Qt::NoModifier;
+        QKeyEvent repeat(QEvent::KeyPress, key, modifiers, {}, true);
+        QApplication::sendEvent(list, &repeat);
+        QCOMPARE(requested.count(), 0);
+        QTest::keyClick(list, key, modifiers);
+        QCOMPARE(requested.count(), 1);
         QTRY_COMPARE_WITH_TIMEOUT(list->count(), 0, kTimeoutMs);
         auto* review = target.window.findChild<je::ReviewPanel*>();
         QVERIFY(review != nullptr && review->isVisible());

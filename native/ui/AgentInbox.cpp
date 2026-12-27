@@ -9,6 +9,7 @@
 #include <QDir>
 #include <QFutureWatcher>
 #include <QGridLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
 #include <QMenu>
@@ -29,6 +30,24 @@ namespace {
 
 enum Filter { Project, Worktree, Agent, Reason };
 using Phase = AgentSession::Phase;
+
+class PendingList final : public QListWidget {
+public:
+    using QListWidget::QListWidget;
+
+protected:
+    void keyPressEvent(QKeyEvent* event) override {
+        const bool enter = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
+        if (!enter || (event->modifiers() != Qt::NoModifier && event->modifiers() != Qt::KeypadModifier)) {
+            QListWidget::keyPressEvent(event);
+            return;
+        }
+        event->accept();
+        if (!event->isAutoRepeat() && currentItem()) {
+            emit itemActivated(currentItem());
+        }
+    }
+};
 
 void refill(QComboBox* box, QStringList values) {
     const QString before = box->currentData().toString();
@@ -66,7 +85,7 @@ QWidget* AgentPanel::createPending() {
     nothingPending_->setContentsMargins(toolBarMargins());
     nothingPending_->setAlignment(Qt::AlignTop);
     nothingPending_->setWordWrap(true);
-    pending_ = new QListWidget(page);
+    pending_ = new PendingList(page);
     pending_->setObjectName(QStringLiteral("agentPending"));
     pending_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     pending_->setContextMenuPolicy(Qt::CustomContextMenu);
