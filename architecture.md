@@ -335,6 +335,10 @@ its value when the user finished the review is removed.
 `ReviewCommentBar` holds one unfinished comment per project in window memory. Project switches clear editor undo
 history and restore the original tree, location, text and selection. A visible review also reloads stored comments
 when a project changes, without waiting for another show event.
+`ReviewCommentStore` allocates positive ids across project restarts. The JSON array retains a single
+`{"lastIssuedId": n}` entry only when all remaining ids are lower. It is committed with the same atomic write.
+The metadata has no comment id or path so older readers skip it. Legacy arrays start at the highest surviving id.
+The inbox records the id returned by insertion and cannot bind an unsuccessful insertion to a previous row.
 
 `HandoffHistory` keeps a per-receipt confirmation from the loaded `Review::to`. Incremental review uses that tree
 as the comparison base. Only the full review supplies the unseen count for acceptance. `AgentHandoffTerms` records

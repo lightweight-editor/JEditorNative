@@ -39,6 +39,7 @@ void MainWindow::createExternalChanges() {
     tests_->setIntegrationContext([this] { return projectRoot_; }, [this] { return git_->repository()->status().branch; },
                                   [this] { return unsavedNote(); });
     comments_ = new ReviewCommentStore(checkpoints_, this);
+    connect(comments_, &ReviewCommentStore::problem, this, [this](const QString& text) { statusBar()->showMessage(text, kMessageMs); });
     connect(comments_, &ReviewCommentStore::handled, this, [this](const ReviewComment& comment) {
         statusBar()->showMessage(tr("The comment on %1, line %2 was dealt with: %3").arg(comment.path).arg(comment.line).arg(comment.note), kMessageMs);
     });

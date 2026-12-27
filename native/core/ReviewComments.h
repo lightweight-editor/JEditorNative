@@ -38,8 +38,8 @@ struct ReviewComment {
     bool operator==(const ReviewComment&) const = default;
 };
 
-QByteArray serializeReviewComments(const QList<ReviewComment>& comments);
-QList<ReviewComment> readReviewComments(const QByteArray& json);
+QByteArray serializeReviewComments(const QList<ReviewComment>& comments, int lastId = 0);
+QList<ReviewComment> readReviewComments(const QByteArray& json, int* lastId = nullptr);
 /// 顯示用的位置，例如 a.py:12-18 / The place as shown, for example a.py:12-18.
 QString commentPlace(const ReviewComment& comment);
 /// 意見現在從第幾行開始（從 1 開始）；那幾行都改掉了就是空值
@@ -66,7 +66,8 @@ public:
     const ReviewComment* find(int id) const;
     int openCount() const;
 
-    void add(ReviewComment comment);
+    /// 回傳剛分配的編號，尚待載入或無法加入時回傳 0 / The allocated id, or zero when deferred until load or rejected.
+    int add(ReviewComment comment);
     /// 放進 Pull Request 上的意見，已經有的略過 / Take in comments of a pull request, passing over those that are here already.
     void addFromPullRequest(const QList<ReviewComment>& comments);
     void remove(int id);
@@ -76,16 +77,18 @@ public:
 
 signals:
     void changed();
+    void problem(const QString& text);
     /// 別人（代理）處理了一則意見 / Someone else, an agent, dealt with a comment.
     void handled(const je::ReviewComment& comment);
 
 private:
+    int issueId();
     void save();
 
     CheckpointQueue* queue_;
     QList<ReviewComment> comments_;
     QList<std::function<void()>> waiting_;
-    int nextId_ = 1;
+    int lastId_ = 0;
     bool loaded_ = false;
     bool loading_ = false;
     quint64 generation_ = 0;

@@ -278,6 +278,50 @@ private slots:
         QVERIFY(actionNamed(second, "Read the Project")->isChecked());
     }
 
+    void lateReviewReplyAfterReopening_data() {
+        QTest::addColumn<bool>("keepEarlier");
+        QTest::newRow("all retired") << false;
+        QTest::newRow("lower number remains") << true;
+    }
+
+    void lateReviewReplyAfterReopening() {
+        QFETCH(bool, keepEarlier);
+        QTemporaryDir dir;
+        const RestoreWorkingDirectory restore;
+        writeFile(dir.filePath("main.py"), "x = 1\n");
+        int retired = 0;
+        {
+            je::MainWindow window;
+            window.startWith(QDir::cleanPath(dir.path()));
+            Client client(dir.path());
+            QVERIFY(client.call("get_review_comments").contains("no open review comments"));
+            auto* store = window.findChild<je::ReviewCommentStore*>();
+            QVERIFY(store);
+            if (keepEarlier) {
+                store->add({.path = "main.py", .line = 1, .text = "Keep this one"});
+            }
+            store->add({.path = "main.py", .line = 1, .text = "Old instruction"});
+            const auto sent = QJsonDocument::fromJson(client.call("get_review_comments").toUtf8()).array();
+            QCOMPARE(sent.size(), keepEarlier ? 2 : 1);
+            retired = sent.last().toObject().value("id").toInt();
+            QVERIFY(retired > 0);
+            store->remove(retired);
+        }
+        je::MainWindow reopened;
+        reopened.startWith(QDir::cleanPath(dir.path()));
+        Client client(dir.path());
+        client.call("get_review_comments");
+        auto* store = reopened.findChild<je::ReviewCommentStore*>();
+        QVERIFY(store);
+        QCOMPARE(store->openCount(), keepEarlier ? 1 : 0);
+        store->addFromPullRequest({{.path = "main.py", .line = 1, .text = "New instruction", .source = "pr:7"}});
+        const auto answer = client.call("resolve_review_comment", {{"id", retired}, {"note", "Late answer"}});
+        QVERIFY2(client.failed && answer.contains("no review comment"), qPrintable(answer));
+        QCOMPARE(store->openCount(), keepEarlier ? 2 : 1);
+        QVERIFY(store->comments().last().id > retired);
+        QVERIFY(store->comments().last().note.isEmpty());
+    }
+
     void reviewCommentsAreReadAndAnswered() {
         QTemporaryDir dir;
         const RestoreWorkingDirectory restore;

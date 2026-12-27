@@ -764,8 +764,9 @@ void HandoffTransfer::locate(int row) {
             if (!current() || generation != generation_ || row >= inbox_.items.size()) return;
             auto& local = inbox_.items[row];
             if (local.packageId != entry.packageId || local.item.id != entry.item.id) return;
-            owner_->comments_->add(comment);
-            local.localComment = owner_->comments_->comments().last().id;
+            const int id = owner_->comments_->add(comment);
+            if (!id) return;
+            local.localComment = id;
             refreshInbox();
             selected_->setCurrentRow(row);
             selected_->item(row)->setCheckState(Qt::Checked);

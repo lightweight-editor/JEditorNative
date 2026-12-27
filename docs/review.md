@@ -120,6 +120,8 @@ is written to your repository. Give them to the agent in one of these ways:
 A comment that an agent has dealt with is ticked and shows its note. Click it to see what changed since you wrote it, and choose
 **Not Done** to open it again. `Delete` removes a comment. Finishing the review removes comments that were already handled when you finished.
 If someone replies, corrects a reply or reopens a comment while the review is being saved, that comment stays in the list.
+The project remembers the last comment number it issued. After deleting a comment and reopening the project,
+a late agent reply to its number cannot close a new comment. Older files only record the numbers still present.
 
 Comments from a pull request can be shown here too: see [Git](git.md#github-pull-requests-and-gitlab-merge-requests).
 

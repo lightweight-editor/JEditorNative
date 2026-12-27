@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -73,18 +74,30 @@ std::optional<int> nearestBlock(const QStringList& lines, const QStringList& cod
 
 }  // namespace
 
-QByteArray serializeReviewComments(const QList<ReviewComment>& comments) {
+QByteArray serializeReviewComments(const QList<ReviewComment>& comments, int lastId) {
     QJsonArray array;
+    int highest = 0;
     for (const ReviewComment& comment : comments) {
         array.append(toJson(comment));
+        highest = std::max(highest, comment.id);
+    }
+    // 最後一則被刪掉後也不能讓舊回覆指向新意見。舊版會忽略沒有路徑和編號的紀錄。
+    // A late reply must never target a reused id. Older readers ignore entries without a path and id.
+    if (lastId > highest) {
+        array.append(QJsonObject{{"lastIssuedId", lastId}});
     }
     return QJsonDocument(array).toJson(QJsonDocument::Compact);
 }
 
-QList<ReviewComment> readReviewComments(const QByteArray& json) {
+QList<ReviewComment> readReviewComments(const QByteArray& json, int* lastId) {
     QList<ReviewComment> comments;
+    int highest = 0;
     for (const QJsonValue& value : QJsonDocument::fromJson(json).array()) {
         const QJsonObject object = value.toObject();
+        if (object.size() == 1 && object.contains("lastIssuedId")) {
+            highest = std::max(highest, object.value("lastIssuedId").toInt());
+            continue;
+        }
         ReviewComment comment;
         comment.id = object.value("id").toInt();
         comment.path = object.value("path").toString();
@@ -99,8 +112,12 @@ QList<ReviewComment> readReviewComments(const QByteArray& json) {
         comment.note = object.value("note").toString();
         comment.source = object.value("source").toString();
         if (comment.id > 0 && !comment.path.isEmpty()) {
+            highest = std::max(highest, comment.id);
             comments.append(comment);
         }
+    }
+    if (lastId) {
+        *lastId = highest;
     }
     return comments;
 }
@@ -159,7 +176,7 @@ void ReviewCommentStore::reset() {
     ++generation_;
     comments_.clear();
     waiting_.clear();
-    nextId_ = 1;
+    lastId_ = 0;
     loaded_ = loading_ = false;
     emit changed();
 }
@@ -177,20 +194,22 @@ void ReviewCommentStore::whenLoaded(QObject* context, std::function<void()> read
     if (std::exchange(loading_, true)) {
         return;
     }
-    auto comments = std::make_shared<QList<ReviewComment>>();
-    queue_->run(this, [comments](const CheckpointStore& store, const QString&) {
+    struct Loaded {
+        QList<ReviewComment> comments;
+        int lastId = 0;
+    };
+    auto loaded = std::make_shared<Loaded>();
+    queue_->run(this, [loaded](const CheckpointStore& store, const QString&) {
         QFile file(store.folder + QLatin1StringView(kFileName));
         if (store.isValid() && file.open(QIODevice::ReadOnly) && file.size() <= kMaxFileBytes) {
-            *comments = readReviewComments(file.readAll());
+            loaded->comments = readReviewComments(file.readAll(), &loaded->lastId);
         }
-    }, [this, comments, generation = generation_] {
+    }, [this, loaded, generation = generation_] {
         if (generation != generation_) {
             return;
         }
-        comments_ = *comments;
-        for (const ReviewComment& comment : std::as_const(comments_)) {
-            nextId_ = std::max(nextId_, comment.id + 1);
-        }
+        comments_ = loaded->comments;
+        lastId_ = loaded->lastId;
         loaded_ = true;
         loading_ = false;
         emit changed();
@@ -210,7 +229,7 @@ int ReviewCommentStore::openCount() const {
 }
 
 void ReviewCommentStore::save() {
-    queue_->keep([json = serializeReviewComments(comments_)](const CheckpointStore& store, const QString&) {
+    queue_->keep([json = serializeReviewComments(comments_, lastId_)](const CheckpointStore& store, const QString&) {
         QSaveFile file(store.folder + QLatin1StringView(kFileName));
         if (store.isValid() && file.open(QIODevice::WriteOnly) && file.write(json) == json.size()) {
             file.commit();
@@ -219,32 +238,53 @@ void ReviewCommentStore::save() {
     emit changed();
 }
 
-void ReviewCommentStore::add(ReviewComment comment) {
-    whenLoaded(this, [this, comment = std::move(comment)]() mutable {
-        comment.id = nextId_++;
-        comment.code = shortened(comment.code);
-        // 記成檢查點，這棵樹才不會被清掉 / Recorded as a checkpoint, so that this tree is not cleaned up.
-        queue_->keep([tree = comment.tree](const CheckpointStore& store, const QString&) {
-            if (store.isValid() && !tree.isEmpty()) {
-                recordCheckpoint(store, tree, Checkpoint::Kind::Automatic);
-            }
-        });
-        comments_.append(std::move(comment));
-        save();
+int ReviewCommentStore::issueId() {
+    if (lastId_ == std::numeric_limits<int>::max()) {
+        emit problem(tr("No more review comment numbers are available in this project."));
+        return 0;
+    }
+    return ++lastId_;
+}
+
+int ReviewCommentStore::add(ReviewComment comment) {
+    if (!loaded_) {
+        whenLoaded(this, [this, comment = std::move(comment)]() mutable { add(std::move(comment)); });
+        return 0;
+    }
+    const int id = issueId();
+    if (!id) {
+        return 0;
+    }
+    comment.id = id;
+    comment.code = shortened(comment.code);
+    // 記成檢查點，這棵樹才不會被清掉 / Recorded as a checkpoint, so that this tree is not cleaned up.
+    queue_->keep([tree = comment.tree](const CheckpointStore& store, const QString&) {
+        if (store.isValid() && !tree.isEmpty()) {
+            recordCheckpoint(store, tree, Checkpoint::Kind::Automatic);
+        }
     });
+    comments_.append(std::move(comment));
+    save();
+    return id;
 }
 
 void ReviewCommentStore::addFromPullRequest(const QList<ReviewComment>& comments) {
     whenLoaded(this, [this, comments] {
+        const auto count = comments_.size();
         for (ReviewComment comment : comments) {
             const bool known = std::any_of(comments_.cbegin(), comments_.cend(), [&comment](const ReviewComment& each) { return each.source == comment.source; });
             if (!known) {
-                comment.id = nextId_++;
+                comment.id = issueId();
+                if (!comment.id) {
+                    break;
+                }
                 comment.code = shortened(comment.code);
                 comments_.append(std::move(comment));
             }
         }
-        save();
+        if (comments_.size() != count) {
+            save();
+        }
     });
 }
 

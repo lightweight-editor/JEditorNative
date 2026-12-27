@@ -2358,6 +2358,7 @@
   "No more changes above": "これより上に変更はありません",
   "No more changes below": "これより下に変更はありません",
   "No more optional prerequisites to remove.": "削除できる任意の前提テストはありません。",
+  "No more review comment numbers are available in this project.": "このプロジェクトで使用できるレビューコメントの番号がなくなりました。",
   "No notifications": "通知はありません",
   "No notifications have been posted yet.": "まだ通知はありません。",
   "No open comments or confirmed failing tests to return.": "差し戻せる未対応のコメントや失敗が確認されたテストはありません。",

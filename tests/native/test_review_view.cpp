@@ -507,6 +507,51 @@ private slots:
         QCOMPARE(je::readReviewComments("[{\"id\":1,\"path\":\"a\",\"line\":3}]").first().lines, 1);
     }
 
+    void legacyCommentNumbersAndRetiredNumbers() {
+        int last = 0;
+        const auto orig = je::readReviewComments(R"([{"id":42,"path":"a"},{"id":1,"path":"b"}])", &last);
+        QCOMPARE(last, 42);
+        QCOMPARE(orig.size(), 2);
+        QCOMPARE(je::readReviewComments(je::serializeReviewComments(orig, 7), &last), orig);
+        QCOMPARE(last, 42);
+        const auto remaining = orig.mid(1);
+        const auto bytes = je::serializeReviewComments(remaining, last);
+        QCOMPARE(je::readReviewComments(bytes), remaining);
+        QCOMPARE(je::readReviewComments(bytes, &last), remaining);
+        QCOMPARE(last, 42);
+        QVERIFY(je::readReviewComments(je::serializeReviewComments({}, 45), &last).isEmpty());
+        QCOMPARE(last, 45);
+    }
+
+    void exhaustedNumbersKeepTheDraftAndTheOriginalComment() {
+        TestRepo repo;
+        repo.init();
+        const auto store = je::openCheckpointStore(repo.context(), store_.path(), nullptr);
+        QVERIFY(store.isValid());
+        QFile saved(store.folder + "/comments.json");
+        const QByteArray original = R"([{"id":2147483647,"path":"example.txt","text":"Original"}])";
+        QVERIFY(saved.open(QIODevice::WriteOnly));
+        QCOMPARE(saved.write(original), original.size());
+        saved.close();
+        Fixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), kTimeoutMs);
+        QSignalSpy issues(&fixture.comments, &je::ReviewCommentStore::problem);
+        fixture.press(Qt::Key_C);
+        auto* edit = fixture.panel.findChild<QPlainTextEdit*>("reviewCommentEdit");
+        QVERIFY(edit && edit->isVisible());
+        edit->setPlainText("Unsent comment");
+        QTest::keyClick(edit, Qt::Key_Return, Qt::ControlModifier);
+        QCOMPARE(issues.size(), 1);
+        QVERIFY(edit->isVisible());
+        QCOMPARE(edit->toPlainText(), QString("Unsent comment"));
+        fixture.comments.addFromPullRequest({{.path = "a", .source = "new"}});
+        QCOMPARE(issues.size(), 2);
+        QCOMPARE(fixture.comments.openCount(), 1);
+        QCOMPARE(fixture.comments.comments().first().text, QString("Original"));
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(), original);
+    }
+
     void imagesAreShownBeforeAndAfter() {
         TestRepo repo;
         repo.init();

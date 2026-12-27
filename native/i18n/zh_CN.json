@@ -2358,6 +2358,7 @@
   "No more changes above": "上方没有更多更改",
   "No more changes below": "下方没有更多更改",
   "No more optional prerequisites to remove.": "已无可移除的可选前置用例。",
+  "No more review comment numbers are available in this project.": "这个项目的审查意见编号已用完。",
   "No notifications": "没有通知",
   "No notifications have been posted yet.": "还没有任何通知。",
   "No open comments or confirmed failing tests to return.": "没有可退回的未处理意见或已确认失败的测试。",

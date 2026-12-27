@@ -190,12 +190,16 @@ void ReviewCommentBar::save() {
     if (composer_->isHidden()) {
         return;
     }
-    draft_.text = edit_->toPlainText().trimmed();
-    if (!draft_.text.isEmpty()) {
+    store_->whenLoaded(this, [this] {
+        if (composer_->isHidden()) {
+            return;
+        }
+        draft_.text = edit_->toPlainText().trimmed();
         draft_.written = QDateTime::currentDateTimeUtc();
-        store_->add(draft_);
-    }
-    endComposing();
+        if (draft_.text.isEmpty() || store_->add(draft_)) {
+            endComposing();
+        }
+    });
 }
 
 bool ReviewCommentBar::eventFilter(QObject* watched, QEvent* event) {
