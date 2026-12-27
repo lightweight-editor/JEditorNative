@@ -457,7 +457,12 @@ std::optional<QString> strictText(const QByteArray& bytes) {
     return supported(text) ? std::optional(text) : std::nullopt;
 }
 
-bool readSide(AdoptionFile& result, CheckpointStore store, const TreeChange& entry, const QByteArray& original, size_t side) {
+using Token = std::shared_ptr<std::atomic_bool>;
+using Blobs = QHash<QByteArray, QByteArray>;
+using AdoptionBlobs = std::array<Blobs, 3>;
+
+bool readSide(AdoptionFile& result, const CheckpointStore& store, const TreeChange& entry,
+              const QByteArray& original, size_t side, const Blobs& blobs) {
     const bool destination = side == result.digests.size() - 1;
     if (!plainPath(store.git.root, entry.path, destination)) {
         return false;
@@ -471,7 +476,6 @@ bool readSide(AdoptionFile& result, CheckpointStore store, const TreeChange& ent
     if (file.error() != QFile::NoError || !file.atEnd() || !text) {
         return false;
     }
-    auto blobs = readBlobs(store, {entry.newBlob, original}, kAdoptionBytes);
     if (!blobs.contains(entry.newBlob) || strictText(blobs.value(entry.newBlob)) != text) {
         return false;
     }
@@ -498,15 +502,14 @@ bool readSide(AdoptionFile& result, CheckpointStore store, const TreeChange& ent
 }
 
 bool readSides(AdoptionFile& result, const IntegrationCheck& check, int index, const TreeChange& source,
-               const std::shared_ptr<std::atomic_bool>& cancelled) {
+               const AdoptionBlobs& blobs, const Token& cancelled) {
     const auto& files = check.files.at(index);
     for (size_t side = 0; side < files.size(); ++side) {
         const auto& entry = files.at(side);
-        auto store = check.versions.at(side).store;
-        store.git.cancelled = cancelled;
+        const auto& store = check.versions.at(side).store;
         if (entry.path != source.path || entry.newMode != source.oldMode || entry.newBlob.isEmpty()
-            || (cancelled && cancelled->load()) || pathKey(store.git.root) != pathKey(check.report.roots.at(side).path)
-            || !readSide(result, store, entry, side == 0 ? source.oldBlob : QByteArray(), side)) {
+            || (cancelled && cancelled->load())
+            || !readSide(result, store, entry, side == 0 ? source.oldBlob : QByteArray(), side, blobs.at(side))) {
             return false;
         }
     }
@@ -525,63 +528,121 @@ bool sameSegment(const OverlapSegment& a, const OverlapSegment& b) {
     return same(a.base, b.base) && same(a.left, b.left) && same(a.right, b.right);
 }
 
-bool addPart(AdoptionFile& result, const WorktreeComparison& comparison, const IntegrationCheck& check,
-             const QList<IntegrationSelection>& selected, const ChangeRef& ref, const std::shared_ptr<std::atomic_bool>& cancelled) {
-    const int index = matchingChange(check.report, ref);
-    if (index < 0 || index >= check.files.size() || index >= selected.size() || !selected.at(index).segment) {
-        return false;
+struct AdoptionSource {
+    int index = -1;
+    TreeChange file;
+    QList<AdoptionPart> parts;
+};
+
+AdoptionSource locate(const WorktreeComparison& comparison, const IntegrationCheck& check,
+                      const QList<IntegrationSelection>& selected, const QList<ChangeRef>& refs) {
+    AdoptionSource result;
+    for (const auto& ref : refs) {
+        const int index = matchingChange(check.report, ref);
+        if (index < 0 || index >= check.files.size() || index >= selected.size() || !selected.at(index).segment) return {};
+        const auto& selection = selected.at(index);
+        const auto pair = comparison.rows.value(selection.row);
+        const auto& source = selection.right ? pair.right : pair.left;
+        if (pair.ambiguous || !source || !validSource(*source) || source->path != ref.path || source->newBlob != ref.sourceBlob
+            || ref.source != check.report.roots.at(selection.right ? 1 : 0).path || ref.baseStart != selection.segment->base.start
+            || ref.baseCount != selection.segment->base.count || (pair.left && !validSource(*pair.left))
+            || (pair.right && !validSource(*pair.right))) return {};
+        if (result.index < 0) {
+            result.index = index;
+            result.file = *source;
+        } else if (source->path != result.file.path || source->oldBlob != result.file.oldBlob
+                   || check.files.at(index) != check.files.at(result.index)) {
+            return {};
+        }
+        result.parts.append(AdoptionPart{ref, selection.right, *selection.segment});
     }
-    const auto& selection = selected.at(index);
-    const auto pair = comparison.rows.value(selection.row);
-    const auto& source = selection.right ? pair.right : pair.left;
-    if (pair.ambiguous || !source || !validSource(*source) || source->path != ref.path || source->newBlob != ref.sourceBlob
-        || ref.source != check.report.roots.at(selection.right ? 1 : 0).path || ref.baseStart != selection.segment->base.start
-        || ref.baseCount != selection.segment->base.count || (pair.left && !validSource(*pair.left))
-        || (pair.right && !validSource(*pair.right))) {
-        return false;
+    return result;
+}
+
+bool readable(const WorktreeComparison& comparison, const IntegrationCheck& check) {
+    const auto& report = check.report;
+    for (size_t side = 0; side < check.versions.size(); ++side) {
+        if (pathKey(check.versions.at(side).store.git.root) != pathKey(report.roots.at(side).path)) return false;
     }
-    if (result.inputs.parts.isEmpty() && !readSides(result, check, index, *source, cancelled)) {
-        return false;
+    return !comparison.base.isEmpty() && !comparison.incomplete && comparison.error.isEmpty() && check.error.isEmpty()
+        && comparison.left.tree == report.leftTree && comparison.right.tree == report.rightTree
+        && comparison.left.source == report.roots.front() && comparison.right.source == report.roots.at(1)
+        && pathKey(report.destination) == pathKey(report.roots.back().path);
+}
+
+bool matches(const AdoptionFile& file) {
+    const auto analysis = classifyOverlap(file.inputs.ancestor, file.left, file.right);
+    for (const auto& part : file.inputs.parts) {
+        if (std::none_of(analysis.segments.cbegin(), analysis.segments.cend(), [&](const auto& segment) {
+                return sameSegment(part.segment, segment);
+            })) {
+            return false;
+        }
     }
-    result.inputs.parts.append(AdoptionPart{ref, selection.right, *selection.segment});
-    return true;
+    return !file.inputs.parts.isEmpty();
+}
+
+AdoptionBlobs fetchBlobs(const IntegrationCheck& check, const QList<AdoptionSource>& sources, const Token& cancelled) {
+    AdoptionBlobs blobs;
+    for (size_t side = 0; side < blobs.size(); ++side) {
+        QList<QByteArray> names;
+        for (const auto& source : sources) {
+            if (source.index < 0) continue;
+            const auto& entry = check.files.at(source.index).at(side);
+            names.append(entry.newBlob);
+            if (!side) names.append(source.file.oldBlob);
+        }
+        auto store = check.versions.at(side).store;
+        store.git.cancelled = cancelled;
+        blobs.at(side) = readBlobs(store, names, kAdoptionBytes);
+    }
+    return blobs;
 }
 
 }  // namespace
 
-AdoptionFile readAdoptionFile(const WorktreeComparison& comparison, const IntegrationCheck& check,
-                              const QList<IntegrationSelection>& selected, const QList<ChangeRef>& refs,
-                              const std::shared_ptr<std::atomic_bool>& cancelled) {
-    AdoptionFile result;
-    const auto& report = check.report;
-    result.error = tr("A source changed. Refresh the worktree comparison.");
-    if (comparison.base.isEmpty() || comparison.incomplete || !comparison.error.isEmpty() || !check.error.isEmpty()
-        || comparison.left.tree != report.leftTree || comparison.right.tree != report.rightTree
-        || comparison.left.source != report.roots.front() || comparison.right.source != report.roots.at(1)
-        || !validAdoptionSelection(refs) || pathKey(report.destination) != pathKey(report.roots.back().path)) {
-        return result;
+QList<AdoptionFile> readAdoptionFiles(const WorktreeComparison& comparison, const IntegrationCheck& check,
+                                      const QList<IntegrationSelection>& selected, const QList<QList<ChangeRef>>& groups,
+                                      const Token& cancelled) {
+    if (groups.isEmpty() || groups.size() > kAdoptionFiles || (cancelled && cancelled->load())) return {};
+    qsizetype count = 0;
+    for (const auto& refs : groups) {
+        count += refs.size();
+        if (count > kAdoptionChanges) return {};
     }
+    AdoptionFile invalid;
+    invalid.error = tr("A source changed. Refresh the worktree comparison.");
+    if (!count || !readable(comparison, check)) return QList<AdoptionFile>(groups.size(), invalid);
+
     auto git = check.versions.back().store.git;
     git.cancelled = cancelled;
-    result.error = tr("Use existing UTF-8 files with the same path, mode and ancestor. The destination must be writable.");
-    if (!runGitWorker(git, {"merge-base", "--is-ancestor", comparison.base, report.roots.back().head}).ok) {
-        return result;
+    invalid.error = tr("Use existing UTF-8 files with the same path, mode and ancestor. The destination must be writable.");
+    QList<AdoptionFile> files(groups.size(), invalid);
+    if (!runGitWorker(git, {"merge-base", "--is-ancestor", comparison.base, check.report.roots.back().head}).ok) return files;
+
+    QList<AdoptionSource> sources;
+    for (const auto& refs : groups) sources.append(locate(comparison, check, selected, refs));
+    const auto blobs = fetchBlobs(check, sources, cancelled);
+    for (int i = 0; i < sources.size(); ++i) {
+        if (cancelled && cancelled->load()) return {};
+        const auto& source = sources.at(i);
+        if (source.index < 0) continue;
+        AdoptionFile file;
+        if (!readSides(file, check, source.index, source.file, blobs, cancelled)) continue;
+        file.inputs.parts = source.parts;
+        if (matches(file)) files[i] = std::move(file);
     }
-    for (const auto& ref : refs) {
-        if (ref.path != refs.first().path || !addPart(result, comparison, check, selected, ref, cancelled)) {
-            return result;
-        }
-    }
-    const auto analysis = classifyOverlap(result.inputs.ancestor, result.left, result.right);
-    for (const auto& part : std::as_const(result.inputs.parts)) {
-        if (std::none_of(analysis.segments.cbegin(), analysis.segments.cend(), [&](const auto& segment) {
-                return sameSegment(part.segment, segment);
-            })) {
-            return result;
-        }
-    }
-    result.error.clear();
-    return result;
+    return files;
+}
+
+AdoptionFile readAdoptionFile(const WorktreeComparison& comparison, const IntegrationCheck& check,
+                              const QList<IntegrationSelection>& selected, const QList<ChangeRef>& refs,
+                              const Token& cancelled) {
+    const auto files = readAdoptionFiles(comparison, check, selected, {refs}, cancelled);
+    if (!files.isEmpty()) return files.first();
+    AdoptionFile invalid;
+    invalid.error = tr("A source changed. Refresh the worktree comparison.");
+    return invalid;
 }
 
 }  // namespace je

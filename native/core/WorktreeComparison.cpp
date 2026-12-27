@@ -183,30 +183,49 @@ WorktreeComparison compareWorktrees(const QString& first, const QString& second,
     return result;
 }
 
-WorktreeContent worktreeContent(const WorktreeVersion& version, const TreeChange& change) {
+namespace {
+
+// 限制同時保留原始檔的數量，避免整棵樹常駐記憶體。
+// Bound the number of raw files retained while comparing a large tree.
+constexpr qsizetype kPreviewFiles = 8;
+
+struct TextBatch {
     using Kind = WorktreeContent::Kind;
-    if (change.kind == TreeChange::Kind::Deleted) {
-        return {Kind::Deleted, {}};
+    QList<QByteArray> pending;
+    QHash<QByteArray, QByteArray> blobs;
+    QSet<QByteArray> oversized;
+
+    void add(const TreeChange& file) {
+        if (file.kind != TreeChange::Kind::Deleted && !file.binary && !file.isLink() && !file.isSubmodule()) {
+            pending.append(file.newBlob);
+        }
     }
-    if (change.isLink() || change.isSubmodule() || change.binary) {
-        return {change.isLink() ? Kind::Link : change.isSubmodule() ? Kind::Submodule : Kind::Binary, {}};
+
+    void read(const WorktreeVersion& version) {
+        blobs = readBlobs(version.store, pending, kMaxTextBytes, &oversized);
+        pending.clear();
     }
-    const auto size = runGitWorker(version.store.git, {"cat-file", "-s", QString::fromLatin1(change.newBlob)});
-    if (!size.ok) {
-        return {};
+
+    WorktreeContent get(const TreeChange& file) const {
+        if (file.kind == TreeChange::Kind::Deleted) return {Kind::Deleted, {}};
+        if (file.isLink()) return {Kind::Link, {}};
+        if (file.isSubmodule()) return {Kind::Submodule, {}};
+        if (file.binary) return {Kind::Binary, {}};
+        if (oversized.contains(file.newBlob)) return {Kind::TooLarge, {}};
+        const auto data = blobs.constFind(file.newBlob);
+        if (data == blobs.cend()) return {};
+        if (data->contains('\0')) return {Kind::Binary, {}};
+        return {data->isEmpty() ? Kind::Empty : Kind::Text, reviewText(*data)};
     }
-    if (size.data.trimmed().toLongLong() > kMaxTextBytes) {
-        return {Kind::TooLarge, {}};
-    }
-    const auto blobs = readBlobs(version.store, {change.newBlob}, kMaxTextBytes);
-    const auto data = blobs.constFind(change.newBlob);
-    if (data == blobs.cend()) {
-        return {};
-    }
-    if (data->contains('\0')) {
-        return {Kind::Binary, {}};
-    }
-    return {data->isEmpty() ? Kind::Empty : Kind::Text, reviewText(*data)};
+};
+
+}  // namespace
+
+WorktreeContent worktreeContent(const WorktreeVersion& version, const TreeChange& change) {
+    TextBatch contents;
+    contents.add(change);
+    contents.read(version);
+    return contents.get(change);
 }
 
 namespace {
@@ -279,28 +298,56 @@ OverlapRange slice(const QStringList& lines, int start, int count) {
     return {start, count, text};
 }
 
-OverlapAnalysis analyzePair(const WorktreeComparison& comparison, const WorktreePair& pair, bool includeIndependent) {
+TreeChange ancestorOf(const TreeChange& change) {
+    TreeChange file;
+    file.newBlob = change.oldBlob;
+    file.newMode = change.oldMode;
+    file.binary = change.binary;
+    return file;
+}
+
+using OverlapBatch = std::array<TextBatch, 2>;
+
+bool independent(const WorktreePair& pair) {
+    return !pair.left || !pair.right || pair.sameResult();
+}
+
+OverlapBatch overlapBatch(const WorktreeComparison& comparison, qsizetype first, bool includeIndependent) {
+    OverlapBatch batch;
+    const auto end = qMin(first + kPreviewFiles, comparison.rows.size());
+    for (auto i = first; i < end; ++i) {
+        const auto& pair = comparison.rows.at(i);
+        if (pair.ambiguous || (!includeIndependent && independent(pair)) || (!pair.left && !pair.right)) continue;
+        const auto& source = pair.left ? *pair.left : *pair.right;
+        if (source.oldBlob.isEmpty()) continue;
+        batch.front().add(ancestorOf(source));
+        if (pair.left) batch.front().add(*pair.left);
+        if (pair.right) batch.back().add(*pair.right);
+    }
+    batch.front().read(comparison.left);
+    batch.back().read(comparison.right);
+    return batch;
+}
+
+OverlapAnalysis analyzePair(const OverlapBatch& batch, const WorktreePair& pair, bool includeIndependent) {
     using Kind = WorktreeContent::Kind;
-    if (pair.ambiguous) {
+    if (pair.ambiguous || (!pair.left && !pair.right)) {
         return {{}, tr("Ambiguous path pairing")};
     }
-    if (!includeIndependent && (!pair.left || !pair.right || pair.sameResult())) {
+    if (!includeIndependent && independent(pair)) {
         return {};
     }
     const auto& a = pair.left ? *pair.left : *pair.right;
     const auto& b = pair.right ? *pair.right : *pair.left;
-    if (a.oldBlob.isEmpty() && (!pair.left || !pair.right || pair.sameResult())) {
+    if (a.oldBlob.isEmpty() && independent(pair)) {
         return {};
     }
     if (a.oldPath != b.oldPath || a.oldBlob.isEmpty() || a.oldBlob != b.oldBlob) {
         return {{}, tr("No unique ancestor file")};
     }
-    TreeChange ancestor = a;
-    ancestor.kind = TreeChange::Kind::Modified;
-    ancestor.newBlob = a.oldBlob;
-    const auto base = worktreeContent(comparison.left, ancestor);
-    const auto left = pair.left ? worktreeContent(comparison.left, a) : base;
-    const auto right = pair.right ? worktreeContent(comparison.right, b) : base;
+    const auto base = batch.front().get(ancestorOf(a));
+    const auto left = pair.left ? batch.front().get(a) : base;
+    const auto right = pair.right ? batch.back().get(b) : base;
     for (auto kind : {base.kind, left.kind, right.kind}) {
         switch (kind) {
         case Kind::Binary: return {{}, tr("Binary file")};
@@ -362,22 +409,25 @@ QList<OverlapAnalysis> analyzeOverlaps(WorktreeComparison comparison, const std:
     constexpr qsizetype kMaxCharacters = 4 * 1024 * 1024;
     qsizetype segments = 0, characters = 0;
     QList<OverlapAnalysis> results;
-    for (const auto& pair : std::as_const(comparison.rows)) {
-        if (cancelled && cancelled->load()) {
-            return {};
+    for (qsizetype first = 0; first < comparison.rows.size(); first += kPreviewFiles) {
+        if (cancelled && cancelled->load()) return {};
+        const auto batch = overlapBatch(comparison, first, includeIndependent);
+        const auto end = qMin(first + kPreviewFiles, comparison.rows.size());
+        for (auto i = first; i < end; ++i) {
+            if (cancelled && cancelled->load()) return {};
+            auto result = analyzePair(batch, comparison.rows.at(i), includeIndependent);
+            qsizetype size = 0;
+            for (const auto& segment : std::as_const(result.segments)) {
+                size += segment.base.text.size() + segment.left.text.size() + segment.right.text.size();
+            }
+            if (segments + result.segments.size() > kMaxSegments || characters + size > kMaxCharacters) {
+                result = {{}, tr("Analysis size limit reached")};
+            } else {
+                segments += result.segments.size();
+                characters += size;
+            }
+            results.append(std::move(result));
         }
-        auto result = analyzePair(comparison, pair, includeIndependent);
-        qsizetype size = 0;
-        for (const auto& segment : std::as_const(result.segments)) {
-            size += segment.base.text.size() + segment.left.text.size() + segment.right.text.size();
-        }
-        if (segments + result.segments.size() > kMaxSegments || characters + size > kMaxCharacters) {
-            result = {{}, tr("Analysis size limit reached")};
-        } else {
-            segments += result.segments.size();
-            characters += size;
-        }
-        results.append(std::move(result));
     }
     return results;
 }
@@ -517,13 +567,37 @@ struct SegmentFile {
     bool valid = false;
 };
 
-SegmentFile segmentFile(const WorktreeVersion& source, const TreeChange& change, const WorktreeVersion& destination,
-                        const TreeChange& target) {
-    TreeChange ancestor;
-    ancestor.newBlob = change.oldBlob;
-    ancestor.newMode = change.oldMode;
-    const auto base = worktreeContent(source, ancestor);
-    const auto current = worktreeContent(destination, target);
+struct SegmentBatch {
+    std::array<TextBatch, 3> texts;
+    std::array<SegmentFile, 2> files;
+    qsizetype end = 0;
+};
+
+SegmentBatch segmentBatch(const WorktreeComparison& comparison, const QList<IntegrationSelection>& selected, qsizetype start,
+                          const IntegrationCheck& check, const Entries& destination) {
+    SegmentBatch batch;
+    QSet<qsizetype> rows;
+    for (batch.end = start; batch.end < selected.size(); ++batch.end) {
+        const auto& selection = selected.at(batch.end);
+        if (!selection.segment) continue;
+        const auto& pair = comparison.rows.at(selection.row);
+        const auto& change = *(selection.right ? pair.right : pair.left);
+        const auto target = entry(destination, change.path);
+        if (target.newBlob.isEmpty() || target.newBlob == change.newBlob || target.newMode != change.newMode) continue;
+        if (!rows.contains(selection.row) && rows.size() == kPreviewFiles) break;
+        rows.insert(selection.row);
+        batch.texts.at(selection.right ? 1 : 0).add(ancestorOf(change));
+        batch.texts.back().add(target);
+    }
+    for (size_t side = 0; side < batch.texts.size(); ++side) {
+        batch.texts.at(side).read(check.versions.at(side));
+    }
+    return batch;
+}
+
+SegmentFile segmentFile(const TextBatch& source, const TreeChange& change, const TextBatch& destination, const TreeChange& target) {
+    const auto base = source.get(ancestorOf(change));
+    const auto current = destination.get(target);
     constexpr int kMaxLines = 50000;
     using Kind = WorktreeContent::Kind;
     for (const auto* content : {&base, &current}) {
@@ -587,8 +661,8 @@ Status segmentStatus(const SegmentFile& file, const OverlapRange& base, const Ov
     return actual.text == base.text || !actual.count ? Status::Missing : Status::Different;
 }
 
-Status assess(const IntegrationCheck& check, const IntegrationSelection& selection, const TreeChange& change,
-              const std::array<TreeChange, 3>& files, IntegrationItem& item, SegmentFile& cache) {
+Status assess(SegmentBatch& batch, const IntegrationSelection& selection, const TreeChange& change,
+              const std::array<TreeChange, 3>& files, IntegrationItem& item) {
     const auto& source = files.at(selection.right ? 1 : 0);
     const auto& target = files.back();
     if (change.newBlob != source.newBlob || (!source.newBlob.isEmpty() && change.newMode != source.newMode)
@@ -615,8 +689,10 @@ Status assess(const IntegrationCheck& check, const IntegrationSelection& selecti
     if (!selection.segment) {
         return Status::Different;
     }
+    const auto side = selection.right ? 1 : 0;
+    auto& cache = batch.files.at(side);
     if (cache.baseBlob != change.oldBlob || cache.targetBlob != target.newBlob) {
-        cache = segmentFile(check.versions.at(selection.right ? 1 : 0), change, check.versions.back(), target);
+        cache = segmentFile(batch.texts.at(side), change, batch.texts.back(), target);
     }
     const auto& segment = *selection.segment;
     return segmentStatus(cache, segment.base, selection.right ? segment.right : segment.left, item);
@@ -634,7 +710,7 @@ void restoreDecision(IntegrationItem& item, const IntegrationItem& previous) {
 }
 
 void assessSelection(IntegrationCheck& check, const IntegrationSelection& selection, const WorktreePair& pair,
-                     const std::array<Entries, 3>& entries, SegmentFile& cache, const IntegrationReport& previous) {
+                     const std::array<Entries, 3>& entries, SegmentBatch& batch, const IntegrationReport& previous) {
     const size_t side = selection.right ? 1 : 0;
     const auto& change = *(selection.right ? pair.right : pair.left);
     const auto a = entry(entries.front(), pair.left ? pair.left->path : change.oldPath);
@@ -658,7 +734,7 @@ void assessSelection(IntegrationCheck& check, const IntegrationSelection& select
         item.baseCount = selection.segment->base.count;
     }
     const bool recreated = change.oldPath != change.path && entries.at(side).contains(change.oldPath);
-    item.status = pair.ambiguous || recreated ? Status::Unknown : assess(check, selection, change, files, item, cache);
+    item.status = pair.ambiguous || recreated ? Status::Unknown : assess(batch, selection, change, files, item);
     const auto index = check.report.items.size();
     if (previous.destination == check.report.destination && index < previous.items.size()) {
         restoreDecision(item, previous.items.at(index));
@@ -700,12 +776,14 @@ IntegrationCheck checkIntegration(const WorktreeComparison& comparison, const QL
             return result;
         }
     }
-    SegmentFile cache;
-    for (const auto& selection : selected) {
-        if (cancelled && cancelled->load()) {
-            return {};
+    for (qsizetype i = 0; i < selected.size();) {
+        if (cancelled && cancelled->load()) return {};
+        auto batch = segmentBatch(comparison, selected, i, result, entries.back());
+        for (; i < batch.end; ++i) {
+            if (cancelled && cancelled->load()) return {};
+            const auto& selection = selected.at(i);
+            assessSelection(result, selection, comparison.rows.at(selection.row), entries, batch, previous);
         }
-        assessSelection(result, selection, comparison.rows.at(selection.row), entries, cache, previous);
     }
     result.error.clear();
     return result;

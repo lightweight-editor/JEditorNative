@@ -82,6 +82,33 @@ class TestCheckpoints : public QObject {
     }
 
 private slots:
+    void batchedReadsSeparateMissingObjectsAndLimits() {
+        TestRepo repo;
+        repo.init();
+        auto store = open(repo);
+        const auto tree = snapshot(store);
+        const auto edits = je::compareTrees(store, je::headTree(store), tree, nullptr);
+        const auto* small = changeOf(edits, "other.txt");
+        const auto* large = changeOf(edits, "example.txt");
+        QVERIFY(small && large);
+        const QByteArray missing(small->newBlob.size(), '0');
+        const QList<QByteArray> names{tree.toLatin1(), small->newBlob, large->newBlob, missing, small->newBlob, {}};
+        const QByteArray saved = "changed\n";
+        const auto contents = je::readBlobs(store, names, saved.size());
+        QCOMPARE(contents.size(), 1);
+        QCOMPARE(contents.value(small->newBlob), saved);
+        const auto withTree = je::readBlobs(store, {tree.toLatin1(), small->newBlob}, 4096);
+        QCOMPARE(withTree.size(), 1);
+        QCOMPARE(withTree.value(small->newBlob), saved);
+        QSet<QByteArray> oversized;
+        const auto limited = je::readBlobs(store, names, saved.size(), &oversized);
+        QCOMPARE(limited, contents);
+        QCOMPARE(oversized, QSet<QByteArray>{large->newBlob});
+        store.git.cancelled = std::make_shared<std::atomic_bool>(true);
+        QVERIFY(je::readBlobs(store, names, saved.size(), &oversized).isEmpty());
+        QVERIFY(oversized.isEmpty());
+    }
+
     void theUsersRepositoryNeverChanges() {
         TestRepo repo;
         repo.init();

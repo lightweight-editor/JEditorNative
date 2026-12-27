@@ -21,6 +21,7 @@
 #include <QDir>
 #include <QDialogButtonBox>
 #include <QFileSystemWatcher>
+#include <QFutureWatcher>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -35,6 +36,7 @@
 #include <QTreeView>
 #include <QTreeWidget>
 
+#include <algorithm>
 #include <utility>
 
 namespace {
@@ -43,6 +45,11 @@ constexpr int kTimeoutMs = 20000;
 // 總覽讀完後休息所花時間的二十倍，忙碌的電腦上一次要一秒以上
 // After reading, the overview rests for twenty times as long, and one reading takes over a second on a busy computer.
 constexpr int kRestMs = 90000;
+
+bool readingWorktrees(const QObject& dialog) {
+    const auto workers = dialog.findChildren<QFutureWatcherBase*>();
+    return std::any_of(workers.cbegin(), workers.cend(), [](const auto* job) { return !job->isFinished(); });
+}
 
 QPushButton* button(const QWidget* window, const QString& text) {
     for (QPushButton* candidate : window->findChildren<QPushButton*>()) {
@@ -427,6 +434,7 @@ private slots:
         QVERIFY(published.tree != source.check.report.tree);
         QVERIFY(published.items.first().satisfied());
         QVERIFY(!published.items.last().satisfied());
+        QTRY_VERIFY_WITH_TIMEOUT(!readingWorktrees(dialog), kTimeoutMs);
     }
 
     void previewGuardsTypingAndRechecksTheRemainingFilesAfterSaving() {
@@ -535,6 +543,41 @@ private slots:
         editor.reset();
         QTRY_VERIFY_WITH_TIMEOUT(!apply->isEnabled() && status->text().contains("document changed"), kTimeoutMs);
         QCOMPARE(dest.git({"diff"}), QByteArray());
+    }
+
+    void adoptionBatchIsolatesInvalidFilesAndStopsOnCancellation() {
+        DraftFixture source;
+        source.init(checkpoints_.path());
+        QList<je::ChangeRef> first, second;
+        for (const auto& item : source.check.report.items) {
+            (item.path == "example.txt" ? first : second).append(je::changeRef(source.check.report, item));
+        }
+        QCOMPARE(first.size(), 2);
+        QCOMPARE(second.size(), 1);
+        const auto token = std::make_shared<std::atomic_bool>(false);
+        const auto batch = [&](const QList<QList<je::ChangeRef>>& groups) {
+            return je::readAdoptionFiles(source.pair, source.check, source.selected, groups, token);
+        };
+        const QList<QList<je::ChangeRef>> files{second, first};
+        const auto opened = batch(files);
+        QCOMPARE(opened.size(), 2);
+        QVERIFY2(opened.first().error.isEmpty(), qPrintable(opened.first().error));
+        QVERIFY2(opened.last().error.isEmpty(), qPrintable(opened.last().error));
+        QCOMPARE(opened.first().path, source.other.filePath());
+        QCOMPARE(opened.last().inputs.parts.size(), 2);
+        auto mixed = batch({first + second, second, {}});
+        QCOMPARE(mixed.size(), 3);
+        QVERIFY(!mixed.first().error.isEmpty() && !mixed.last().error.isEmpty());
+        QCOMPARE(mixed.at(1).digests, opened.first().digests);
+        source.dest.write("other.txt", "edited during recheck\n");
+        const auto changed = batch(files);
+        QCOMPARE(changed.size(), 2);
+        QVERIFY(!changed.first().error.isEmpty());
+        QCOMPARE(changed.last().digests, opened.last().digests);
+        QVERIFY(batch(QList<QList<je::ChangeRef>>(je::kAdoptionFiles + 1, first)).isEmpty());
+        QVERIFY(batch({QList<je::ChangeRef>(je::kAdoptionChanges + 1, first.first())}).isEmpty());
+        token->store(true);
+        QVERIFY(batch(files).isEmpty());
     }
 
     void adoptionReadsTheSelectedVersionsAndRebindsOnlyAfterASave() {
@@ -647,6 +690,7 @@ private slots:
         QVERIFY(!publish->isEnabled());
         reason->setText("verified manually");
         QVERIFY(publish->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(!readingWorktrees(dialog), kTimeoutMs);
         publish->click();
         QCOMPARE(report.items.size(), 1);
         QCOMPARE(report.destination, dest.dir.path());
@@ -781,6 +825,42 @@ private slots:
                 QCOMPARE(item.status, Status::Unknown);
             }
         }
+    }
+
+    void worktreeBatchesKeepEachDestinationAndSelectionInOrder() {
+        TestRepo a, b, dest;
+        a.init();
+        constexpr int count = 18;
+        const auto name = [](int n) { return QStringLiteral("series-%1.txt").arg(n); };
+        for (int i = 0; i < count; ++i) a.write(name(i), "one\ntwo\nthree\nfour\nfive\n");
+        a.git({"add", "."});
+        a.git({"commit", "-m", "series"});
+        a.git({"worktree", "add", "-b", "b", b.dir.path()});
+        a.git({"worktree", "add", "-b", "dest", dest.dir.path()});
+        for (int i = 0; i < count; ++i) {
+            const auto text = "one\nchanged " + QByteArray::number(i) + "\nthree\nfour\nfive\n";
+            (i % 2 ? b : a).write(name(i), text);
+            if (i % 3 == 0) dest.write(name(i), text + "local\n");
+        }
+        const auto pair = je::compareWorktrees(a.dir.path(), b.dir.path(), checkpoints_.path(), {});
+        QCOMPARE(pair.rows.size(), count);
+        auto selected = changedSegments(pair);
+        QCOMPARE(selected.size(), count);
+        std::reverse(selected.begin(), selected.end());
+        const auto check = je::checkIntegration(pair, selected, dest.dir.path(), checkpoints_.path(), {}, {});
+        QVERIFY2(check.error.isEmpty(), qPrintable(check.error));
+        QCOMPARE(check.report.items.size(), count);
+        for (int row = 0; row < count; ++row) {
+            const auto& item = check.report.items.at(row);
+            const auto& selection = selected.at(row);
+            const auto& origin = pair.rows.at(selection.row);
+            QCOMPARE(item.path, (selection.right ? origin.right : origin.left)->path);
+            const auto index = item.path.section('-', 1).section('.', 0, 0).toInt();
+            QCOMPARE(item.status, index % 3 == 0 ? je::IntegrationStatus::Same : je::IntegrationStatus::Missing);
+        }
+        const auto stop = std::make_shared<std::atomic_bool>(true);
+        QVERIFY(je::analyzeOverlaps(pair, stop, true).isEmpty());
+        QVERIFY(je::checkIntegration(pair, selected, dest.dir.path(), checkpoints_.path(), {}, stop).report.items.isEmpty());
     }
 
     void integrationSegmentsRespectLocationRepetitionAndMode() {
@@ -1243,6 +1323,7 @@ private slots:
         QVERIFY2(question.contains("not committed"), qPrintable(question));
         QVERIFY(!QDir(folder).exists());
         QVERIFY(repo.git({"branch"}).contains("topic/one"));
+        QTRY_VERIFY_WITH_TIMEOUT(!readingWorktrees(*dialog), kTimeoutMs);
         // 換專案時對話框自己關掉 / The dialog closes itself when the project changes.
         repository.setProjectRoot({});
         QTRY_VERIFY(!guard);

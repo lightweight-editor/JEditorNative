@@ -37,6 +37,16 @@ constexpr int kHeight = 700;
 constexpr int kReviewPage = 3;
 constexpr int kTreeIndent = 12;
 
+QList<ChangeRef> currentRefs(const IntegrationReport& report, const QList<ChangeRef>& previous) {
+    QList<ChangeRef> refs;
+    for (const auto& ref : previous) {
+        const int index = recheckAdoption(report, ref);
+        if (index < 0) return {};
+        refs.append(changeRef(report, report.items.at(index)));
+    }
+    return refs;
+}
+
 bool exceedsPreview(const CodeEditor* editor) {
     return editor->isLargeFile() || editor->document()->characterCount() - 1 > kAdoptionBytes;
 }
@@ -466,24 +476,10 @@ void IntegrationDraftDialog::skipFile() {
     }
 }
 
-IntegrationDraftDialog::Sample IntegrationDraftDialog::evaluate(const WorktreeComparison& comparison, const IntegrationCheck& check,
-                                                               const QList<IntegrationSelection>& selected,
-                                                               const Request& request, const Token& token) {
+IntegrationDraftDialog::Sample IntegrationDraftDialog::evaluate(const IntegrationReport& report, const Request& request,
+                                                               AdoptionFile file) {
     Sample result;
-    if (request.tooLarge) {
-        result.file.error = tr("Select up to 100 changes in UTF-8 files of at most 256 KiB.");
-        return result;
-    }
-    QList<ChangeRef> refs;
-    for (const auto& ref : request.refs) {
-        const int index = recheckAdoption(check.report, ref);
-        if (index < 0) {
-            result.file.error = tr("Select this change again in the comparison.");
-            return result;
-        }
-        refs.append(changeRef(check.report, check.report.items.at(index)));
-    }
-    result.file = request.cached ? *request.cached : readAdoptionFile(comparison, check, selected, refs, token);
+    result.file = std::move(file);
     if (!result.file.error.isEmpty()) {
         return result;
     }
@@ -502,7 +498,7 @@ IntegrationDraftDialog::Sample IntegrationDraftDialog::evaluate(const WorktreeCo
         result.plan.error = tr("Select a change in this file.");
     }
     if (request.applied) {
-        result.review = reviewAdoption(request.applied->inputs, request.applied->plan, inputs.saved, check.report);
+        result.review = reviewAdoption(request.applied->inputs, request.applied->plan, inputs.saved, report);
     }
     return result;
 }
@@ -523,11 +519,26 @@ IntegrationDraftDialog::Batch IntegrationDraftDialog::inspect(const WorktreeComp
         result.error = tr("A worktree changed. Recheck saved files before continuing.");
         return result;
     }
+    QList<QList<ChangeRef>> groups;
     for (const auto& request : requests) {
-        if (token->load()) {
-            return {};
+        if (token->load()) return {};
+        groups.append(request.tooLarge ? QList<ChangeRef>() : currentRefs(result.check.report, request.refs));
+    }
+    auto files = requests.size() == 1 && requests.first().cached
+        ? QList<AdoptionFile>{*requests.first().cached} : readAdoptionFiles(comparison, result.check, selected, groups, token);
+    if (files.size() != requests.size()) {
+        result.error = tr("Select up to 100 changes in UTF-8 files of at most 256 KiB.");
+        return result;
+    }
+    for (int i = 0; i < requests.size(); ++i) {
+        if (token->load()) return {};
+        const auto& request = requests.at(i);
+        if (request.tooLarge) {
+            files[i].error = tr("Select up to 100 changes in UTF-8 files of at most 256 KiB.");
+        } else if (groups.at(i).isEmpty()) {
+            files[i].error = tr("Select this change again in the comparison.");
         }
-        result.samples.append(evaluate(comparison, result.check, selected, request, token));
+        result.samples.append(evaluate(result.check.report, request, std::move(files[i])));
     }
     return result;
 }

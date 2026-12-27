@@ -352,7 +352,9 @@ against a third saved tree. The report contains version references and decisions
 
 **Adopting selected ranges.** `IntegrationDraftDialog` samples only the open destination project.
 `core/IntegrationDraft` checks the three saved versions and disk bytes, maps ancestor lines onto an immutable
-editor snapshot, and groups touching ranges. Manual resolutions belong to one selection and set of file
+editor snapshot, and groups touching ranges. When rechecking up to 20 files and 100 ranges,
+`readAdoptionFiles` checks ancestry once, fetches the selected blobs per store and verifies each file
+against its own bytes. These reads belong to that check alone. Manual resolutions belong to one selection and set of file
 digests. Workers receive text and version references. The GUI checks each document, revision and dirty flag
 again before displaying results. `CodeEditor::applyAdoption` uses a single undo block in the editable
 primary document. Closing a tab cancels pending changes to that document. The dialog owns previews and
@@ -578,7 +580,9 @@ earlier version is not analysed, because servers cannot resolve the relative imp
 **Comparing two worktrees.** `ui/WorktreeComparisonDialog` requests two snapshots only when the user chooses a pair or
 refreshes. On a worker, `core/WorktreeComparison` checks the two HEADs before and after capture and compares each snapshot
 with the tree of the unique merge base. It pairs changes only when the old and new paths yield an unambiguous match in
-both directions. Each side keeps its own `CheckpointStore` for subsequent blob reads. Selecting a different file cancels
+both directions. Each side keeps its own `CheckpointStore`. Overlap analysis and integration checks read up to
+eight rows per batch. `readBlobs` can check sizes first, so the UI can distinguish oversized text from
+unavailable content. Missing objects leave the rest of the batch readable. Selecting a different file cancels
 the previous preview. The dialog passes text to a read-only `DiffView` and never updates review marks or either Git index.
 
 **Worktrees and submodules.** `core/GitWorktrees` builds the arguments and parses `git worktree list` and `git submodule

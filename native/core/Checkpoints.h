@@ -9,6 +9,7 @@
 #include <QList>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <QString>
 
 #include <functional>
@@ -105,9 +106,10 @@ QList<Checkpoint> checkpoints(const CheckpointStore& store);
 /// Remove expired checkpoints and contents none of them uses. The last reviewed one always stays.
 void pruneCheckpoints(const CheckpointStore& store, int maxDays, qint64 maxBytes, const QDateTime& now = QDateTime::currentDateTimeUtc());
 QList<TreeChange> compareTrees(const CheckpointStore& store, const QString& from, const QString& to, QString* error);
-/// 檔案內容；換行是 Git 存的樣子（通常是 LF）。太大的不讀，結果裡就沒有它。
-/// File contents with the line endings Git stores, usually LF. Those above the size limit are left out of the result.
-QHash<QByteArray, QByteArray> readBlobs(const CheckpointStore& store, const QList<QByteArray>& blobs, qint64 maxBlobBytes);
+/// 需要區分過大和遺失時，先查大小，避免為了預覽讀進整個大檔。
+/// Pass oversized to distinguish large files from missing objects without loading large previews.
+QHash<QByteArray, QByteArray> readBlobs(const CheckpointStore& store, const QList<QByteArray>& blobs, qint64 maxBlobBytes,
+                                       QSet<QByteArray>* oversized = nullptr);
 /// 檔案放回工作目錄時的內容，換行與過濾器都已套用 / The content as it would be in the working folder, filters applied.
 std::optional<QByteArray> readWorkingContent(const CheckpointStore& store, const QByteArray& blob, const QString& path);
 /// 磁碟上的檔案若加入 Git 會是哪個 blob / The blob the file on disk would become in Git.

@@ -85,6 +85,9 @@ AdoptionReview reviewAdoption(const AdoptionInputs& inputs, const AdoptionPlan& 
 
 // 僅在背景工作執行。使用檢查點判斷版本，另讀三個實體檔案以辨認換行、連結與外部修改。
 // Workers only. Checkpoints identify versions. Check all three disk files for line endings, links and external edits.
+QList<AdoptionFile> readAdoptionFiles(const WorktreeComparison& comparison, const IntegrationCheck& check,
+                                      const QList<IntegrationSelection>& selected, const QList<QList<ChangeRef>>& groups,
+                                      const std::shared_ptr<std::atomic_bool>& cancelled);
 AdoptionFile readAdoptionFile(const WorktreeComparison& comparison, const IntegrationCheck& check,
                               const QList<IntegrationSelection>& selected, const QList<ChangeRef>& refs,
                               const std::shared_ptr<std::atomic_bool>& cancelled);

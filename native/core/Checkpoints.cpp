@@ -453,63 +453,79 @@ QList<TreeChange> compareTrees(const CheckpointStore& store, const QString& from
     return parseTreeChanges(result.data);
 }
 
-QHash<QByteArray, QByteArray> readBlobs(const CheckpointStore& store, const QList<QByteArray>& blobs, qint64 maxBlobBytes) {
-    QHash<QByteArray, QByteArray> contents;
-    const QSet<QByteArray> unique(blobs.cbegin(), blobs.cend());
-    QByteArray names;
-    for (const QByteArray& blob : unique) {
-        names += blob.isEmpty() ? QByteArray() : blob + '\n';
-    }
-    if (names.isEmpty()) {
-        return contents;
-    }
-    const auto keep = [&contents, maxBlobBytes](const QByteArray& output) {
-        for (qsizetype at = 0; at < output.size();) {
-            const qsizetype line = output.indexOf('\n', at);
-            const QList<QByteArray> fields = output.mid(at, line - at).split(' ');
-            if (line < 0 || fields.size() != 3) {
-                break;
-            }
-            const qsizetype size = fields[2].toLongLong();
-            if (size <= maxBlobBytes) {
-                contents.insert(fields[0], output.mid(line + 1, size));
-            }
-            at = line + size + 2;
+namespace {
+
+using BlobContents = QHash<QByteArray, QByteArray>;
+
+void collectBlobs(const QByteArray& output, qint64 limit, BlobContents& contents) {
+    for (qsizetype at = 0; at < output.size();) {
+        const qsizetype line = output.indexOf('\n', at);
+        if (line < 0) break;
+        const auto fields = output.mid(at, line - at).split(' ');
+        at = line + 1;
+        if (fields.size() == 2 && fields.last() == "missing") continue;
+        if (fields.size() != 3) break;
+        bool known = false;
+        const auto size = fields.last().toLongLong(&known);
+        if (!known || size < 0 || size >= output.size() - at || output.at(at + size) != '\n') break;
+        if (fields.at(1) == "blob" && size <= limit) {
+            contents.insert(fields.first(), output.mid(at, size));
         }
-    };
-    // 通常全部加起來也不大，一次讀完最快；太大才先問大小，再分批讀，免得一次佔太多記憶體
-    // Together they are usually small, and reading them in one go is fastest. Only when they are not, ask for the sizes first and
-    // read in batches, which bounds the memory.
-    const GitOutput all = runGitWorker(store.git, {"cat-file", "--batch"}, names, static_cast<int>(kMaxBatchBytes));
-    if (all.ok) {
-        keep(all.data);
-        return contents;
+        at += size + 1;
     }
-    const GitOutput sizes = runGitWorker(store.git, {"cat-file", "--batch-check=%(objectname) %(objectsize)"}, names, kMaxListBytes);
+}
+
+BlobContents readBySize(const GitContext& git, const QByteArray& names, qint64 limit, QSet<QByteArray>* oversized) {
+    BlobContents contents;
+    const auto sizes = runGitWorker(git, {"cat-file", "--batch-check"}, names, kMaxListBytes);
+    if (!sizes.ok) return {};
     QByteArray batch;
     qint64 batchBytes = 0;
-    const auto readBatch = [&store, &keep, &batch, &batchBytes] {
-        if (!batch.isEmpty()) {
-            keep(runGitWorker(store.git, {"cat-file", "--batch"}, batch, kMaxOutputBytes).data);
-        }
+    const auto flush = [&] {
+        if (batch.isEmpty()) return;
+        const auto result = runGitWorker(git, {"cat-file", "--batch"}, batch, kMaxOutputBytes);
+        if (result.ok) collectBlobs(result.data, limit, contents);
         batch.clear();
         batchBytes = 0;
     };
-    for (const QByteArray& line : sizes.data.split('\n')) {
-        const qsizetype space = line.indexOf(' ');
+    for (const auto& line : sizes.data.split('\n')) {
+        const auto fields = line.split(' ');
+        if (fields.size() != 3 || fields.at(1) != "blob") continue;
         bool known = false;
-        const qint64 size = line.mid(space + 1).toLongLong(&known);
-        if (space < 0 || !known || size > maxBlobBytes) {
+        const auto size = fields.last().toLongLong(&known);
+        if (!known || size < 0) continue;
+        if (size > limit) {
+            if (oversized) oversized->insert(fields.first());
             continue;
         }
-        if (batchBytes + size > kMaxBatchBytes) {
-            readBatch();
-        }
-        batch += line.left(space) + '\n';
+        if (batchBytes + size > kMaxBatchBytes) flush();
+        batch += fields.first() + '\n';
         batchBytes += size;
     }
-    readBatch();
+    flush();
     return contents;
+}
+
+}  // namespace
+
+QHash<QByteArray, QByteArray> readBlobs(const CheckpointStore& store, const QList<QByteArray>& blobs, qint64 maxBlobBytes,
+                                       QSet<QByteArray>* oversized) {
+    if (oversized) oversized->clear();
+    const QSet<QByteArray> unique(blobs.cbegin(), blobs.cend());
+    QByteArray names;
+    for (const auto& blob : unique) {
+        if (!blob.isEmpty() && !blob.contains('\n') && !blob.contains('\0')) names += blob + '\n';
+    }
+    if (names.isEmpty()) return {};
+    if (!oversized) {
+        const auto all = runGitWorker(store.git, {"cat-file", "--batch"}, names, static_cast<int>(kMaxBatchBytes));
+        if (all.ok) {
+            BlobContents contents;
+            collectBlobs(all.data, maxBlobBytes, contents);
+            return contents;
+        }
+    }
+    return readBySize(store.git, names, maxBlobBytes, oversized);
 }
 
 std::optional<QByteArray> readWorkingContent(const CheckpointStore& store, const QByteArray& blob, const QString& path) {

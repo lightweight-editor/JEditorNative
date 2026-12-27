@@ -96,8 +96,7 @@ private:
         QList<Sample> samples;
         QString error;
     };
-    static Sample evaluate(const WorktreeComparison& comparison, const IntegrationCheck& check,
-                           const QList<IntegrationSelection>& selected, const Request& request, const Token& token);
+    static Sample evaluate(const IntegrationReport& report, const Request& request, AdoptionFile file);
     static Batch inspect(const WorktreeComparison& comparison, const IntegrationCheck& check,
                          const QList<IntegrationSelection>& selected, const QList<Request>& requests,
                          const QString& checkpoints, const Token& token, Operation operation);
