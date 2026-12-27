@@ -210,8 +210,8 @@ std::optional<DefinitionSpan> pythonDefinitionAt(const QString& source, int line
         }
         const qsizetype start = ts_node_start_byte(statement) / 2;
         const qsizetype end = ts_node_end_byte(statement) / 2;
-        const qsizetype column = ts_node_start_point(statement).column / 2;
-        const auto prefix = QStringView(source).sliced(start - column, column);
+        const qsizetype startColumn = ts_node_start_point(statement).column / 2;
+        const auto prefix = QStringView(source).sliced(start - startColumn, startColumn);
         const auto rest = QStringView(source).sliced(end);
         const auto suffix = rest.mid(0, rest.indexOf(u'\n')).trimmed();
         if (!prefix.trimmed().isEmpty() || (!suffix.isEmpty() && !suffix.startsWith(u'#'))) {
