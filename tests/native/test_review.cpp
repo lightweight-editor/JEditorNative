@@ -353,6 +353,49 @@ private slots:
         QDir().rmdir(repo.dir.filePath("inner"));
     }
 
+    void previewsLeaveLargeFilesForOnDemandReading() {
+        TestRepo repo;
+        repo.init();
+        constexpr int kChunkBytes = 320 * 1024;
+        const QByteArray chunk = QByteArray(kChunkBytes, 'x') + '\n';
+        repo.write("large-a.txt", chunk);
+        repo.write("large-b.txt", chunk);
+        repo.write("large-c.txt", chunk + chunk);
+        const auto store = open(repo);
+        const auto review = je::readReview(store, {});
+        QVERIFY2(review.error.isEmpty(), qPrintable(review.error));
+        QVERIFY(review.previews.contains("example.txt"));
+        QVERIFY(review.previews.contains("large-a.txt"));
+        QVERIFY(!review.previews.contains("large-b.txt"));
+        QVERIFY(!review.previews.contains("large-c.txt"));
+        // 放不下的檔案不能擋住後面的小檔案 / A skipped file leaves room for smaller ones later in the list.
+        QCOMPARE(review.previews.value("other.txt").after, QString("changed\n"));
+        const auto* file = fileOf(review, "large-b.txt");
+        QVERIFY(file && !file->whole);
+        const auto texts = je::readReviewTexts(store, file->change);
+        QVERIFY(texts.valid);
+        QCOMPARE(texts.after, QString::fromUtf8(chunk));
+    }
+
+    void nextFileDoesNotWaitForBusyGit() {
+        TestRepo repo;
+        repo.init();
+        PanelFixture fixture(store_.path(), repo.dir.path());
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.panel.hasShownDifference(), 20000);
+        QSignalSpy shown(&fixture.panel, &je::ReviewPanel::differenceShown);
+        auto gate = std::make_shared<QSemaphore>();
+        fixture.queue.run(nullptr, [gate](const je::CheckpointStore&, const QString&) { (void)gate->tryAcquire(1, 20000); });
+        fixture.press(Qt::Key_J);
+        const bool ready = QTest::qWaitFor([&shown] { return !shown.isEmpty(); }, 3000);
+        gate->release();
+        QVERIFY2(ready, "The next file waited for a second Git read");
+        QCOMPARE(fixture.panel.currentFile(), 1);
+        const auto views = fixture.panel.findChildren<QWidget*>("reviewDiff");
+        QVERIFY(std::any_of(views.cbegin(), views.cend(), [](QWidget* view) {
+            return view->isVisible() && static_cast<je::DiffView*>(view)->rightEditor()->toPlainText().contains("changed");
+        }));
+    }
+
     void twoHundredFilesWithTheKeyboardAlone() {
         TestRepo repo;
         repo.init();

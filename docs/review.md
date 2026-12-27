@@ -38,6 +38,8 @@ The changed files are on the left and the selected one is on the right, next to 
 - A change that you have seen counts as unseen again if somebody else edits the same place later.
 - [Your own changes](#your-own-changes) count as seen.
 - An image is shown before and after the change, side by side. Both sides zoom and scroll together.
+- Press `J` or `K` to move between files. Rapid presses show the last file you selected. The preview comes from the
+  comparison you opened, so later edits stay separate until you refresh.
 - The list follows changes on disk while you read. The file in front of you does not move: press `G` when the editor says it changed.
 
 ## Your own changes

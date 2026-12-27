@@ -42,6 +42,8 @@ constexpr int kMaxUndo = 20;
 constexpr int kMaxListedPoints = 50;
 // 快速翻過檔案時不必逐一檢查 / Files that are only passed by need no check.
 constexpr int kProblemDelayMs = 400;
+// 讓同一畫面更新週期內的連按共用最後一次選擇 / Coalesce key presses within a single display frame.
+constexpr int kPreviewDelayMs = 16;
 constexpr int kPointRole = Qt::UserRole + 1;
 constexpr int kHandoffTimeRole = Qt::UserRole + 2;
 constexpr int kMaxTipLines = 12;
@@ -623,6 +625,10 @@ void ReviewPanel::goTo(Place place) {
         }
         return;
     }
+    readFile(file);
+}
+
+void ReviewPanel::readFile(const ReviewFile& file) {
     // 上一個檔案留在畫面上，直到新的讀好；但它晚到的比對結果不能再移動位置，那會指到新檔案裡不存在的地方
     // The last file stays on screen until the new one has been read, but its late result must no longer move the place: that could point
     // to a change which the new file does not have.
@@ -636,17 +642,23 @@ void ReviewPanel::goTo(Place place) {
         readImages(file);
         return;
     }
+    const ReviewTexts preview = review_.previews.value(file.change.path);
     if (file.whole || review_.firstPath == file.change.path) {
-        showTexts(file, file.whole ? ReviewTexts{} : review_.firstTexts);
+        showTexts(file, preview);
         return;
     }
-    auto texts = std::make_shared<ReviewTexts>();
-    queue_->run(this, [texts, change = file.change](const CheckpointStore& store, const QString&) { *texts = readReviewTexts(store, change); },
-                [this, texts, request, path = file.change.path] {
+    auto texts = std::make_shared<ReviewTexts>(preview);
+    const auto display = [this, texts, request, path = file.change.path] {
         if (request == shown_ && file_ >= 0 && review_.files.at(file_).change.path == path) {
             showTexts(review_.files.at(file_), *texts);
         }
-    });
+    };
+    if (preview.valid) {
+        // 連按時略過已經翻走的檔案 / A burst of keys can pass over files before they need a view.
+        QTimer::singleShot(kPreviewDelayMs, this, display);
+    } else {
+        queue_->run(this, [texts, change = file.change](const CheckpointStore& store, const QString&) { *texts = readReviewTexts(store, change); }, display);
+    }
 }
 
 void ReviewPanel::readImages(const ReviewFile& file) {
@@ -801,7 +813,8 @@ void ReviewPanel::markSeen(bool wholeFile) {
         review_.seen.insert(hunks.at(i).id);
     }
     const ReviewFile& current = review_.files.at(file_);
-    queue_->keep([seen = review_.seen, change = current.change, texts = shownTexts_](const CheckpointStore& store, const QString&) {
+    const ReviewTexts texts = shownTexts_.valid ? shownTexts_ : review_.previews.value(current.change.path);
+    queue_->keep([seen = review_.seen, change = current.change, texts](const CheckpointStore& store, const QString&) {
         if (store.isValid()) {
             saveSeen(store, seen);
             if (texts.valid) {
@@ -810,7 +823,7 @@ void ReviewPanel::markSeen(bool wholeFile) {
         }
     });
     // 按鍵比畫面快時才需另讀 Git，換專案可取消這次讀取 / Only keys ahead of the display need another, cancellable Git read.
-    if (!shownTexts_.valid && !current.whole) {
+    if (!texts.valid && !current.whole) {
         queue_->run(this, [seen = review_.seen, change = current.change](const CheckpointStore& store, const QString&) {
             recordSeenTexts(store, change, {}, seen);
         });

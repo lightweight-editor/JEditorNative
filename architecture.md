@@ -605,6 +605,9 @@ first difference in CI.
 identical changes preserves the other change's id. A revert checks that the change still exists on disk. A rename reverts both
 paths together after checking each for unsaved edits. The checkpoint folder stores seen ids. Finishing a review records
 the tree on screen as the next starting point.
+`readReview` already batches the source blobs. A comparison retains its first unseen text pair and up to 1 MiB
+of additional UTF-16 buffers. `ReviewPanel` skips superseded selections within 16 ms and fetches a missing pair
+by its two blob ids. Fast marks reuse the same texts even before the diff widget is ready.
 `core/OwnEdits` leaves out what the user did. The contents before and after each save, each mark as seen and each revert are kept per
 file in `own/` of the checkpoint folder. A review merges them into the version it compares with, and only what still differs needs a look.
 The editor reports a save (`CodeEditor::ownChangesSaved`) only while the file on disk is still the one it knew, `ReplaceJob::written`

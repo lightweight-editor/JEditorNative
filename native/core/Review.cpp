@@ -26,6 +26,8 @@ namespace {
 constexpr qint64 kMaxTextBytes = 1024 * 1024;
 constexpr qint64 kMaxAllTextBytes = 64LL * 1024 * 1024;
 constexpr int kMaxComparedFiles = 2000;
+// 除第一份預覽外，最多保留 1 MiB 的 UTF-16 內容 / At most 1 MiB of UTF-16 storage beyond the first preview.
+constexpr qsizetype kExtraPreviewUnits = 512 * 1024;
 constexpr char kSeenFile[] = "/seen";
 
 QString tr(const char* text) {
@@ -201,6 +203,22 @@ void recheck(Review& review, const ReviewFile& file, const ReviewTexts& texts, c
     }
 }
 
+void keepPreview(Review& review, const ReviewFile& file, const ReviewTexts& texts, qsizetype& unitsLeft) {
+    if (file.whole || !texts.valid) {
+        return;
+    }
+    if (review.firstPath.isEmpty() && std::any_of(file.hunks.cbegin(), file.hunks.cend(), [&review](const ReviewHunk& hunk) { return !review.isSeen(hunk.id, {}); })) {
+        review.firstPath = file.change.path;
+    } else {
+        const qsizetype units = texts.before.capacity() + texts.after.capacity();
+        if (units > unitsLeft) {
+            return;
+        }
+        unitsLeft -= units;
+    }
+    review.previews.insert(file.change.path, texts);
+}
+
 void addHunks(const CheckpointStore& store, Review& review, const QList<ReviewComment>& comments) {
     QList<QByteArray> blobs;
     for (const ReviewFile& file : std::as_const(review.files)) {
@@ -210,6 +228,7 @@ void addHunks(const CheckpointStore& store, Review& review, const QList<ReviewCo
     }
     const QHash<QByteArray, QByteArray> contents = readBlobs(store, blobs, kMaxTextBytes);
     qint64 left = kMaxAllTextBytes;
+    qsizetype previewUnits = kExtraPreviewUnits;
     QStringList gained;
     QHash<QString, QList<TestChanges::Lost>> lost;
     for (ReviewFile& file : review.files) {
@@ -235,11 +254,7 @@ void addHunks(const CheckpointStore& store, Review& review, const QList<ReviewCo
             findSpace(file, texts, review.space);
         }
         recheck(review, file, texts, comments);
-        const bool unseen = std::any_of(file.hunks.cbegin(), file.hunks.cend(), [&review](const ReviewHunk& hunk) { return !review.isSeen(hunk.id, {}); });
-        if (review.firstPath.isEmpty() && unseen) {
-            review.firstPath = change.path;
-            review.firstTexts = texts;
-        }
+        keepPreview(review, file, texts, previewUnits);
     }
     for (ReviewFile& file : review.files) {
         file.hints += lostTestHints(lost.value(file.change.path), gained);

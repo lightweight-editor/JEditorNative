@@ -95,9 +95,9 @@ struct Review {
     /// 實際用的「上次看完」；沒有值表示改用上次提交 / The last review that was used; without one, the last commit was.
     std::optional<Checkpoint> reviewed;
     QString error;
-    /// 第一個還沒看完的檔案的文字，畫面不必再等一次 git / The texts of the first unfinished file, sparing the window another wait for git.
+    /// 第一個還沒看完的檔案和同一份比較中放得下的文字 / First unfinished file and a bounded set of texts from this comparison.
     QString firstPath;
-    ReviewTexts firstTexts;
+    QHash<QString, ReviewTexts> previews;
     int outside = 0;
     /// 已處理意見要再確認的位置，0 表示無法唯一定位 / One-based lines to recheck, or zero for ambiguous locations.
     QHash<int, int> reconsider;

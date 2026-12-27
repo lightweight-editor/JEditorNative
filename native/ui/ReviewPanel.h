@@ -122,6 +122,7 @@ private:
     void accept(Review review);
     void apply(Review review, bool keepView);
     void goTo(Place place);
+    void readFile(const ReviewFile& file);
     void showTexts(const ReviewFile& file, const ReviewTexts& texts);
     void setView(QWidget* view);
     std::optional<Place> nextUnseen(Place from) const;
