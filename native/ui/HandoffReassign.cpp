@@ -238,9 +238,8 @@ QStringList AgentHandoffDialog::handoverEvidence(int part, const QString& tree) 
 }
 
 QString AgentHandoffDialog::assignmentProblem() const {
-    // 延遲送達的檔案通知會清除快取。貼入前另取樣比對原版。
-    // A delayed file notification clears the cache. Paste rechecks the prepared version on disk.
-    if (activeRevision_ != team_.revision() || activeVersion_.isEmpty() || (!teamTree_.isEmpty() && activeVersion_ != teamTree_) ||
+    const bool knownTreeChanged = !teamTree_.isEmpty() && activeVersion_ != teamTree_;
+    if (activeRevision_ != team_.revision() || activeVersion_.isEmpty() || knownTreeChanged ||
         project_ != queue_->project() || (unsaved_ && unsaved_())) {
         return tr("Version changed. Prepare the part again.");
     }

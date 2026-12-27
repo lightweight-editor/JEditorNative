@@ -296,11 +296,9 @@ void comparePrefix(const CaseSequence& before, const CaseSequence& after, int le
     for (int i = 0; i < left && before.steps.at(i).started >= 0; ++i) {
         remaining.insert(identity(before.steps.at(i)));
     }
-    // 僅比較兩次都執行的步驟，新增或刪除一列不會使後面全部換序。
-    // Rank shared steps only. An insertion or removal must not mark every later step as moved.
-    QList<int> common;
+    QList<int> sharedIndices;
     for (int i = 0; i < right && after.steps.at(i).started >= 0; ++i) {
-        if (remaining.remove(identity(after.steps.at(i)))) common.append(i);
+        if (remaining.remove(identity(after.steps.at(i)))) sharedIndices.append(i);
         else diff.added.append(i);
     }
     int rank = 0;
@@ -308,8 +306,8 @@ void comparePrefix(const CaseSequence& before, const CaseSequence& after, int le
         const auto key = identity(before.steps.at(i));
         if (remaining.contains(key)) {
             diff.missing.append(i);
-        } else if (rank < common.size()) {
-            const int next = common.at(rank++);
+        } else if (rank < sharedIndices.size()) {
+            const int next = sharedIndices.at(rank++);
             if (identity(after.steps.at(next)) != key) diff.moved.append(next);
         }
     }

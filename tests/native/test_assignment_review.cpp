@@ -67,6 +67,30 @@ private slots:
         QVERIFY(!team.scopePending(0));
     }
 
+    void splittingTheFirstEditorPreservesWhichSideWaits() {
+        for (const auto choice : {ScopeChoice::LeftFirst, ScopeChoice::RightFirst, ScopeChoice::LeftEdits, ScopeChoice::RightEdits}) {
+            auto team = plan();
+            team.source.items.append({Item::Criterion, "verify", "other"});
+            QVERIFY(team.assign(0, 3, true));
+            const auto issue = reviewAssignments(team).first();
+            QVERIFY(team.agree(issue, choice));
+            const auto original = team.agreements.first();
+            team.posted(0, 1);
+            team.posted(1, 2);
+            const auto change = team.transfer(0, "New", PartRole::Fix, false, {2});
+            QCOMPARE(team.reassign(change, {2}), 3);
+            QCOMPARE(team.agreements.size(), 2);
+            const auto& copy = team.agreements.last();
+            QCOMPARE(copy.issue.left, 1);
+            QCOMPARE(copy.issue.right, 3);
+            QCOMPARE(copy.issue.leftRules, issue.rightRules);
+            QCOMPARE(copy.issue.rightRules, issue.leftRules);
+            QCOMPARE(copy.ordered(), original.ordered());
+            QCOMPARE(copy.first(), original.first() == 0 ? 3 : 1);
+            QCOMPARE(copy.second(), original.second() == 0 ? 3 : 1);
+        }
+    }
+
     void takingOverAReviewDoesNotPromoteItsNextAgentToEditor() {
         auto team = plan();
         QVERIFY(team.add("Fourth", PartRole::Review));

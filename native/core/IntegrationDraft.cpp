@@ -28,8 +28,6 @@ bool supported(const QString& text) {
         && !text.contains(QChar::LineSeparator) && text.toUtf8().size() <= kAdoptionBytes;
 }
 
-// 用帶換行的行切片與比對畫面共用座標，並保留最後一行是否換行。
-// Retain terminators to match the comparison's coordinates and distinguish an unterminated last line.
 struct Lines {
     QStringList text;
     QList<int> offsets{0};
@@ -78,8 +76,6 @@ Mapped mapRange(const OverlapRange& base, const QList<DiffHunk>& changes) {
     return mapped;
 }
 
-// 比對完整行。純插入也必須有唯一的左右邊界，檔案開頭與結尾可當作邊界。
-// Match whole lines. An insertion needs one unique pair of boundaries, including file edges.
 Issue anchored(const QString& buffer, const Lines& base, const OverlapRange& original, const AdoptionEdit& edit) {
     const int end = original.start + original.count;
     const QString left = base.text.value(original.start - 1), right = base.text.value(end);

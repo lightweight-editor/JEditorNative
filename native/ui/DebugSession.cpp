@@ -392,8 +392,6 @@ QJsonObject DebugSession::launchArguments() const {
         arguments.insert("pythonArgs", QJsonArray::fromStringList(launch_.pythonArguments));
     }
     if (pytestDirectory_) {
-        // pytest 以 SystemExit 回傳失敗碼，不能在暫存入口再停一次。
-        // Keep pytest's failing exit code without stopping again on SystemExit in the temporary entry point.
         const QJsonObject wrapper{{"path", QDir::toNativeSeparators(launch_.program)}, {"include", false}};
         arguments.insert("rules", QJsonArray{wrapper});
     }

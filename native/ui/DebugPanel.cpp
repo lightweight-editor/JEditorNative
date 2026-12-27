@@ -535,8 +535,6 @@ QList<DebugVariable> DebugPanel::loadedLocals(bool includeExpanded) const {
     if (!scope || frames_->currentRow() != session_->currentFrame()) {
         return locals;
     }
-    // 只讀使用者已展開的快取欄位，名稱來自樹上的資料，不以運算式要求值。
-    // Include only cache fields already expanded by the user. Read their names from the tree without evaluation.
     QList<const QTreeWidgetItem*> groups{scope};
     while (!groups.isEmpty()) {
         const auto* group = groups.takeFirst();

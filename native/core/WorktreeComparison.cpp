@@ -185,8 +185,6 @@ WorktreeComparison compareWorktrees(const QString& first, const QString& second,
 
 namespace {
 
-// 限制同時保留原始檔的數量，避免整棵樹常駐記憶體。
-// Bound the number of raw files retained while comparing a large tree.
 constexpr qsizetype kPreviewFiles = 8;
 
 struct TextBatch {

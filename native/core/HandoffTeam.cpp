@@ -362,16 +362,14 @@ void HandoffTeam::moveRows(int from, int to, const QSet<int>& rows) {
     next.replacements = previous.replacements;
     previous.rows.subtract(rows);
     previous.detached.subtract(rows);
-    // 同一意見或案例可能仍是另一項條件的依據。
-    // A remaining criterion can still need the same comment or test.
-    QSet<int> keep;
+    QSet<int> linksStillInUse;
     for (int row : std::as_const(previous.rows)) {
         if (const int linked = link(row); linked >= 0 && !previous.detached.contains(row)) {
-            keep.insert(linked);
+            linksStillInUse.insert(linked);
         }
     }
     for (int row : rows) {
-        if (source.items.at(row).kind == Kind::Scope || keep.contains(row)) {
+        if (source.items.at(row).kind == Kind::Scope || linksStillInUse.contains(row)) {
             previous.rows.insert(row);
         } else if (checks.value(row).owner == from) {
             checks[row].owner = to;
@@ -387,25 +385,24 @@ void HandoffTeam::moveRows(int from, int to, const QSet<int>& rows) {
 }
 
 void HandoffTeam::inheritAgreements(int from, int to) {
-    // 局部換手不能讓原本只複查的路徑變成可改；新分工編號一定最大。
-    // A partial transfer must keep review-only paths protected. The new part always has the highest index.
     const auto before = agreements;
     for (auto agreement : before) {
         auto& issue = agreement.issue;
         if (!issue.involves(from)) {
             continue;
         }
-        const bool first = agreement.first() == from;
-        if (issue.left == from) {
-            issue.left = issue.right;
+        const int first = agreement.first() == from ? to : agreement.first();
+        if (issue.left == from) issue.left = to;
+        else issue.right = to;
+        if (issue.left > issue.right) {
+            std::swap(issue.left, issue.right);
             issue.leftRules.swap(issue.rightRules);
             std::swap(issue.leftWrites, issue.rightWrites);
         }
-        issue.right = to;
         if (agreement.ordered()) {
-            agreement.choice = first ? ScopeChoice::RightFirst : ScopeChoice::LeftFirst;
+            agreement.choice = first == issue.left ? ScopeChoice::LeftFirst : ScopeChoice::RightFirst;
         } else {
-            agreement.choice = first ? ScopeChoice::RightEdits : ScopeChoice::LeftEdits;
+            agreement.choice = first == issue.left ? ScopeChoice::LeftEdits : ScopeChoice::RightEdits;
         }
         agreements.append(agreement);
     }

@@ -849,8 +849,6 @@ bool CodeEditor::applyAdoption(const AdoptionFile& file, int revision, const QLi
         const int end = edit.start + static_cast<int>(edit.before.size());
         changes.append({{lspPosition(edit.start), lspPosition(end)}, edit.after});
     }
-    // 存檔後仍需複查帶入的段落，不能把它們計成本人已看過的修改。
-    // Adopted lines still need review after saving. Do not count them as the user's own edits.
     beginOthersChange();
     applyTextEdits(changes);
     endOthersChange();
