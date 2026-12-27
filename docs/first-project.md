@@ -32,6 +32,8 @@ it that has `.git`, `pyproject.toml`, `setup.py`, `setup.cfg`, `.venv`, `.idea` 
 Open **Settings › Python Interpreter** (`Ctrl+Alt+S` opens Settings).
 
 - A `.venv` inside the project is found automatically. Otherwise pick an interpreter from the list.
+- If an installed interpreter is missing, use **…** beside the list to choose the Python executable.
+  The editor waits up to six seconds each for uv and the Python launcher. It keeps the interpreters it can find.
 - **Create .venv** makes a virtual environment for this project.
 - **Download Python…** installs Python for your user when the computer has none. No administrator rights are needed.
 - The list below shows the installed packages; **Install…**, **Upgrade** and **Uninstall** change them with pip or uv.

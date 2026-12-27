@@ -545,6 +545,12 @@ stream) with repr limits and a time budget. Set Value in its variables pane send
 reads with `ast.literal_eval` and assigns only to a top-level name or an item of an exact `list` or `dict`. Python Packages queries PyPI's JSON API through curl (`core/PythonPackages`,
 `PyPiClient`, at most four lookups at a time) and installs through the user's pip / uv choice.
 
+**Interpreter discovery.** `PythonDiscovery` shares the installed interpreter list across windows in the
+same process. The PATH and python.org results are available immediately. A pair of workers uses
+`runClient` to query uv and the Python launcher. Each invocation gets six seconds, closed standard input and
+a 1 MiB output budget. Discovery discards unsuccessful responses. An explicit refresh cancels a pending
+scan and queues one replacement. The previous results cannot trigger a language server restart.
+
 **Pull requests, Data View and context menus.** The Pull Requests window (`PullRequestsPanel`) drives a signed-in CLI
 asynchronously: `gh` (`core/PullRequests`) or, for GitLab, `glab` (`core/MergeRequests`, mostly `glab api` so the JSON is
 GitLab's documented REST format). `PullRequestsForge.cpp` picks one from the remotes' host names and falls back to the other
