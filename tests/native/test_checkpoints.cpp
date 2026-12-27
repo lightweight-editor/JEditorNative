@@ -9,6 +9,7 @@
 #include <QDirIterator>
 #include <QFile>
 #include <QFuture>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QtConcurrentRun>
 
@@ -429,6 +430,53 @@ private slots:
         queue.setProject({});
         QTest::qWait(500);
         QCOMPARE(results.size(), 3);
+    }
+
+    void normalExitKeepsPendingWrites() {
+        const QString folder = qEnvironmentVariable("JEDITOR_TEST_EXIT_STORE");
+        if (!folder.isEmpty()) {
+            je::CheckpointQueue queue(folder);
+            queue.setProject(QDir::currentPath());
+            // 必須讓下一筆排到應用程式結束時才輪到 / Keep the next write queued until application teardown.
+            static QSemaphore closing;
+            auto running = std::make_shared<QSemaphore>();
+            queue.run(nullptr, [running](const je::CheckpointStore&, const QString&) {
+                running->release();
+                if (closing.tryAcquire(1, 10000)) {
+                    QThread::msleep(100);
+                }
+            });
+            QVERIFY(running->tryAcquire(1, 10000));
+            qAddPostRoutine([] { closing.release(); });
+            queue.run(nullptr, [](const je::CheckpointStore& store, const QString&) {
+                if (store.isValid()) {
+                    put(store.folder + "/stale", "unexpected");
+                }
+            });
+            queue.keep([](const je::CheckpointStore& store, const QString&) {
+                if (store.isValid()) {
+                    put(store.folder + "/kept", "saved");
+                }
+            });
+            return;
+        }
+        TestRepo repo;
+        repo.init();
+        const auto store = open(repo);
+        QVERIFY(store.isValid());
+        QProcess child;
+        auto env = QProcessEnvironment::systemEnvironment();
+        env.insert("JEDITOR_TEST_EXIT_STORE", store_.path());
+        child.setProcessEnvironment(env);
+        child.setWorkingDirectory(repo.dir.path());
+        child.start(QCoreApplication::applicationFilePath(), {"normalExitKeepsPendingWrites"});
+        QVERIFY(child.waitForFinished(20000));
+        QCOMPARE(child.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(child.exitCode(), 0);
+        QVERIFY(!QFile::exists(store.folder + "/stale"));
+        QFile saved(store.folder + "/kept");
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(), QByteArray("saved"));
     }
 
     void theQueueWorksInOrderAndForgetsTheOldProject() {

@@ -71,6 +71,11 @@ revisions. A worker can reject a stale document without reacting to syntax colou
 removes both. A server that gives the edits only through `completionItem/resolve` is asked after the choice; the reply is
 applied only while the text revision is unchanged. An item whose edits are invalid or overlap the name is not applied in part.
 
+**Worker shutdown.** `WorkerPools` gives all threads one two-second deadline when the application exits. Pools
+discard queued work by default. The serial checkpoint pool uses `PendingWork::Finish` so the tasks queued by
+`CheckpointQueue::keep` can still write. Closing the window cancels ordinary checkpoint jobs through their project token.
+The deadline bounds the wait even for a stalled worker.
+
 **Crash recovery.** `RecoveryController` copies an editor's unsaved text four seconds after the last edit into
 `<config>/recovery/<session>/`, one JSON file per document, through a single-thread pool (`core/CrashRecovery`). The folder
 and its lock file appear with the first copy and go away when the window closes normally. At start-up, folders whose lock

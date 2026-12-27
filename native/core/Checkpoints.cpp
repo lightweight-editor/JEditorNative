@@ -288,7 +288,8 @@ QList<TreeChange> parseTreeChanges(const QByteArray& output) {
 }
 
 QThreadPool* checkpointPool() {
-    static QThreadPool* pool = createWorkerPool(1, QThread::LowPriority);
+    // 視窗已取消舊查詢，留下 keep 排好的本機寫入 / Closed windows cancel stale reads, leaving the local writes queued by keep.
+    static QThreadPool* pool = createWorkerPool(1, QThread::LowPriority, PendingWork::Finish);
     return pool;
 }
 
