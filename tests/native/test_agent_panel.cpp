@@ -1003,6 +1003,79 @@ private slots:
         QVERIFY(!team.accepted.time.isValid());
     }
 
+    void changedLinksSkipReviewedRangesAndKeepManualOnesVisible() {
+        QDialog parent;
+        je::HandoffTeam team;
+        team.source.items = {{je::HandoffItem::Kind::Criterion, "check", "Refund"}};
+        je::IntegrationReport report;
+        report.destination = "integration";
+        report.tree = "before";
+        report.base = "base";
+        report.leftTree = "left";
+        report.rightTree = "right";
+        for (int i = 0; i < 3; ++i) {
+            report.items.append(je::IntegrationItem{.path = "refund.py", .source = "A", .baseStart = i * 4, .baseCount = 1,
+                .targetStart = i * 4, .targetCount = 1, .status = je::IntegrationStatus::Same, .sourceBlob = "from",
+                .sourceMode = "100644", .destinationBlob = "before", .destinationMode = "100644"});
+            team.checks[0].links.append(je::changeRef(report, report.items.last()));
+        }
+        const auto before = team.checks.value(0).links;
+        report.tree = "after";
+        for (auto& item : report.items) item.destinationBlob = "after";
+        report.items.last().status = je::IntegrationStatus::Unknown;
+        bool navigated = false;
+        bool manual = false;
+        QTimer::singleShot(0, &parent, [&] {
+            auto* table = parent.findChild<QTreeWidget*>("impactChanges");
+            auto* next = parent.findChild<QPushButton*>("impactNextLink");
+            auto* use = parent.findChild<QPushButton*>("impactRelink");
+            auto* dialog = qobject_cast<QDialog*>(table->window());
+            if (!table->isVisible() || !next || !next->isVisible()) return dialog->reject();
+            QTest::keyClick(next, Qt::Key_Space);
+            navigated = table->currentItem() == table->topLevelItem(4);
+            QTest::keyClick(use, Qt::Key_Space);
+            navigated &= next->text().contains("2") && table->topLevelItem(1)->checkState(0) == Qt::Checked;
+            QTest::keyClick(next, Qt::Key_Space);
+            QTest::keyClick(next, Qt::Key_Space);
+            const auto trace = parent.findChild<QPlainTextEdit*>("impactTrace")->toPlainText();
+            manual = table->currentItem() == table->topLevelItem(5) && !use->isVisible() && trace.contains("manually");
+            QTest::keyClick(next, Qt::Key_Space);
+            navigated &= table->currentItem() == table->topLevelItem(3);
+            dialog->reject();
+        });
+        je::RerunSelection plan;
+        QVERIFY(!je::reviewImpact(&parent, team, 0, &report, nullptr, {}, plan, true, je::ImpactPage::Changes));
+        QVERIFY(navigated && manual);
+        QCOMPARE(team.checks.value(0).links, before);
+    }
+
+    void reopeningReorderedChangesPreservesTheEvidence() {
+        QDialog parent;
+        je::HandoffTeam team;
+        team.source.items = {{je::HandoffItem::Kind::Criterion, "check", "Refund"}};
+        je::IntegrationReport report;
+        report.tree = "saved";
+        report.items = {{.path = "a.py", .source = "A", .status = je::IntegrationStatus::Same},
+                        {.path = "b.py", .source = "B", .status = je::IntegrationStatus::Same}};
+        const QList<je::ChangeRef> links{je::changeRef(report, report.items.last()), je::changeRef(report, report.items.first())};
+        team.checks[0].links = links;
+        team.checks[0].integration = true;
+        bool unchanged = false;
+        QTimer::singleShot(0, &parent, [&] {
+            auto* table = parent.findChild<QTreeWidget*>("impactChanges");
+            auto* first = table->topLevelItem(1);
+            first->setCheckState(0, Qt::Unchecked);
+            first->setCheckState(0, Qt::Checked);
+            const auto trace = parent.findChild<QPlainTextEdit*>("impactTrace")->toPlainText();
+            unchanged = !trace.contains("Preview only");
+            parent.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+        });
+        je::RerunSelection plan;
+        QVERIFY(je::reviewImpact(&parent, team, 0, &report, nullptr, {}, plan, true));
+        QCOMPARE(team.checks.value(0).links, links);
+        QVERIFY(unchanged);
+    }
+
     void impactSelectionStaysWithItsCondition() {
         QDialog parent;
         je::HandoffTeam team;

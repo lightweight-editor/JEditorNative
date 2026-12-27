@@ -423,6 +423,11 @@ In **Check integration…**, select an item and choose **Impact and evidence…*
 specific changes or confirm related calls from a coordination draft. Use **Save requirements** to keep your selections.
 An item without specific links still checks the full report when changes are required. The overall report must pass.
 
+Choose **Review changed links…** to visit each affected item. The count covers outstanding links for the selected
+assignments. Within **Changes**, use **Next changed link** to move between ranges. Cancel keeps the original links.
+Choose **OK** to update the count in the integration check. A range linked to two criteria counts once per criterion.
+If the range still matches but its content needs review, check the comparison in Worktrees.
+
 After saving in the integration worktree, run the integration check again. In **Impact and evidence…** open **Changes**
 and select a checked **Version changed** row. If only the destination content changed and the original source range
 has a unique match, compare the two versions, line numbers and result. Choose **Use current range** to preview

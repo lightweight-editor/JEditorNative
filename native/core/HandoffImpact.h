@@ -28,6 +28,7 @@ int matchingChange(const IntegrationReport& report, const ChangeRef& ref);
 // Preview only. Acceptance requires an exact version match through matchingChange.
 int matchingSourceRange(const IntegrationReport& report, const ChangeRef& ref);
 int replacementRange(const IntegrationReport& report, const ChangeRef& previous);
+QList<ChangeRef> outdatedLinks(const IntegrationReport& report, const QList<ChangeRef>& links);
 bool satisfiesChanges(const IntegrationReport& report, const QList<ChangeRef>& links);
 
 struct Clarification {

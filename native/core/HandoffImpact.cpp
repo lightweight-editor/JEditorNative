@@ -15,10 +15,12 @@ ChangeRef changeRef(const IntegrationReport& report, const IntegrationItem& item
 }
 
 int matchingChange(const IntegrationReport& report, const ChangeRef& ref) {
+    if (ref.destinationTree != report.tree) return -1;
     int found = -1;
     for (int i = 0; i < report.items.size(); ++i) {
         const auto& item = report.items.at(i);
-        if (item.path != ref.path || changeRef(report, item) != ref) {
+        if (item.baseStart != ref.baseStart || item.baseCount != ref.baseCount || item.source != ref.source ||
+            item.path != ref.path || changeRef(report, item) != ref) {
             continue;
         }
         if (found >= 0) {
@@ -60,6 +62,14 @@ int replacementRange(const IntegrationReport& report, const ChangeRef& previous)
     if (index < 0) return -1;
     const auto& item = report.items.at(index);
     return item.status == IntegrationStatus::Unknown || item.targetStart < 0 || item.destinationBlob.isEmpty() ? -1 : index;
+}
+
+QList<ChangeRef> outdatedLinks(const IntegrationReport& report, const QList<ChangeRef>& links) {
+    QList<ChangeRef> changed;
+    for (const auto& ref : links) {
+        if (matchingChange(report, ref) < 0) changed.append(ref);
+    }
+    return changed;
 }
 
 bool satisfiesChanges(const IntegrationReport& report, const QList<ChangeRef>& links) {

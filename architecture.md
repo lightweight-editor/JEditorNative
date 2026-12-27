@@ -379,9 +379,12 @@ ancestor and checks direct calls from the other side. Ambiguous calls remain ope
 `core/HandoffImpact` identifies changes by tree versions, paths, ranges, modes and blobs. A fresh comparison can
 suggest a replacement after the destination is saved. It pins the common ancestor, both sources and all three
 worktree paths, branches and HEADs. Only a unique source range can move to a new destination blob or position.
-`HandoffImpactView` previews one criterion at a time. Acceptance still requires exact matches.
-It follows explicit prerequisites from the owners of a draft item. `HandoffImpactView` retains each route and lets the user select
-evidence and reruns. `HandoffIntegration` compares the last accepted details with current evidence and checks
+For a current report, `outdatedLinks` finds absent and ambiguous links separately from unresolved content.
+The integration dialog visits affected visible items and opens the Changes tab. Its count includes each
+criterion that shares a link. `HandoffImpactView` previews one criterion at a time and leaves the original
+order intact when the checked links are unchanged. Acceptance still requires exact matches.
+`core/HandoffImpact` follows prerequisites from the owners of a draft item. The view retains each route
+and lets the user select evidence and reruns. `HandoffIntegration` compares the last accepted details with current evidence and checks
 the full report separately. Only checked differences enter the clipboard preview. `core/HandoffGaps` traces
 a range to criteria, dependent assignments and trials. It prepares unchecked options for one chosen assignment.
 `SequenceRuns` verifies each failed trial against the live configuration, the tree and the transfer boundary.

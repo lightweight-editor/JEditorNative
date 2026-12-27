@@ -277,6 +277,9 @@ struct Check : QDialog {
     QComboBox* choice = new QComboBox;
     QPushButton* save = nullptr;
     QPushButton* send = nullptr;
+    QPushButton* reviewLinks = new QPushButton;
+    QList<int> affectedRows;
+    int lastReviewed = -1;
     int jump = 0;
     int trial = 0;
     bool tests = false;
@@ -285,6 +288,8 @@ struct Check : QDialog {
     RerunSelection reruns;
     const Coordination* comparison = nullptr;
     void impactTools(QVBoxLayout* layout);
+    void openImpact(ImpactPage page);
+    void refreshLinks();
     bool ready = false;
     int selectedRow() const { return rows->indexOfTopLevelItem(rows->currentItem()); }
     HandoffDecision decision() const { return static_cast<HandoffDecision>(choice->currentData().toInt()); }
@@ -319,12 +324,17 @@ Check::Check(Dialog* parent, const HandoffTeam& team, Assessment data)
         item->setCheckState(Coverage, rules.coverage ? Qt::Checked : Qt::Unchecked);
         item->setCheckState(Peers, rules.peers ? Qt::Checked : Qt::Unchecked);
     }
-    layout->addWidget(new QLabel(tr("Check the evidence required for each item. Choose who should handle shared gaps.")));
+    auto* hint = new QLabel(tr("Check the evidence required for each item. Choose who should handle shared gaps."));
+    hint->setWordWrap(true);
+    layout->addWidget(hint);
     layout->addWidget(rows, 2);
     layout->addWidget(owner);
     summary->setObjectName("teamSummary");
     summary->setReadOnly(true);
     layout->addWidget(summary, 2);
+    reviewLinks->setObjectName("integrationNextLink");
+    reviewLinks->setAutoDefault(false);
+    layout->addWidget(reviewLinks, 0, Qt::AlignLeft);
     impactTools(layout);
     buttons(layout);
     connect(parts, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
@@ -401,25 +411,53 @@ void Check::impactTools(QVBoxLayout* layout) {
     auto* share = bar->addButton(tr("Share changes…"), QDialogButtonBox::ActionRole);
     connect(share, &QPushButton::clicked, this, [this] { shareChangedItems(this, work, assessment.snapshot(work)); });
     connect(keep, &QPushButton::clicked, this, [this] { requirementsOnly = true; accept(); });
-    connect(impact, &QPushButton::clicked, this, [this] {
-        const int row = selectedRow();
-        if (row < 0 || rows->topLevelItem(row)->isHidden()) {
-            return;
-        }
-        const auto details = assessment.details(work, row);
-        if (!reviewImpact(this, work, row, assessment.report, comparison, details, reruns, assessment.current)) {
-            return;
-        }
-        if (!reruns.receipts.isEmpty()) {
-            requirementsOnly = true;
-            accept();
-            return;
-        }
-        const QSignalBlocker block(rows);
-        rows->topLevelItem(row)->setCheckState(Changes, work.checks.value(row).integration ? Qt::Checked : Qt::Unchecked);
-        refresh();
-        fillOwners();
+    connect(impact, &QPushButton::clicked, this, [this] { openImpact(ImpactPage::Paths); });
+    connect(reviewLinks, &QPushButton::clicked, this, [this] {
+        if (affectedRows.isEmpty()) return;
+        const auto it = std::upper_bound(affectedRows.cbegin(), affectedRows.cend(), lastReviewed);
+        lastReviewed = it == affectedRows.cend() ? affectedRows.first() : *it;
+        rows->setCurrentItem(rows->topLevelItem(lastReviewed));
+        openImpact(ImpactPage::Changes);
     });
+}
+
+void Check::openImpact(ImpactPage page) {
+    const int row = selectedRow();
+    if (row < 0 || rows->topLevelItem(row)->isHidden()) {
+        return;
+    }
+    const auto details = assessment.details(work, row);
+    if (!reviewImpact(this, work, row, assessment.report, comparison, details, reruns, assessment.current, page)) {
+        return;
+    }
+    if (!reruns.receipts.isEmpty()) {
+        requirementsOnly = true;
+        accept();
+        return;
+    }
+    const QSignalBlocker block(rows);
+    rows->topLevelItem(row)->setCheckState(Changes, work.checks.value(row).integration ? Qt::Checked : Qt::Unchecked);
+    refresh();
+    fillOwners();
+}
+
+void Check::refreshLinks() {
+    affectedRows.clear();
+    qsizetype pending = 0;
+    for (int row = 0; row < rows->topLevelItemCount(); ++row) {
+        auto* entry = rows->topLevelItem(row);
+        if (entry->isHidden()) continue;
+        const auto links = work.checks.value(row).links;
+        const auto count = assessment.current && assessment.report ? outdatedLinks(*assessment.report, links).size() : 0;
+        if (count > 0) {
+            affectedRows.append(row);
+            pending += count;
+        }
+        const auto total = links.isEmpty() ? QString() : QString::number(links.size());
+        entry->setText(Changes, count ? tr("%1 changed").arg(count) : total);
+    }
+    reviewLinks->setText(tr("Review changed links… (%1)").arg(pending));
+    reviewLinks->setVisible(pending > 0);
 }
 
 void Check::toggle(QTreeWidgetItem* entry) {
@@ -471,7 +509,8 @@ void Check::refresh() {
             ready = false;
         }
         for (const auto& change : assessment.report->items) {
-            lines << (change.satisfied() ? QStringLiteral("[x] ") : QStringLiteral("[ ] ")) + change.path;
+            lines << (change.satisfied() ? QStringLiteral("[x] ") : QStringLiteral("[ ] "))
+                + destinationRange(change.path, change.targetStart, change.targetCount);
             ready &= change.satisfied();
         }
     }
@@ -489,7 +528,6 @@ void Check::refresh() {
         auto* entry = rows->topLevelItem(i);
         entry->setHidden(!included);
         const auto rule = work.checks.value(i);
-        entry->setText(Changes, rule.links.isEmpty() ? QString() : QString::number(rule.links.size()));
         if (included) {
             const auto gaps = assessment.gaps(work, i);
             for (const auto& order : rule.orders) {
@@ -505,6 +543,7 @@ void Check::refresh() {
             }
         }
     }
+    refreshLinks();
     const auto& prior = work.last;
     if (prior.time.isValid()) {
         lines << tr("Last decision: %1 · %2").arg(decisionName(prior.choice), prior.time.toString(Qt::ISODate));

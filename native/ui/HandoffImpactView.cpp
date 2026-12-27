@@ -8,6 +8,7 @@
 #include <QClipboard>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
 #include <QListWidget>
@@ -20,6 +21,13 @@
 #include <QVBoxLayout>
 
 namespace je {
+
+QString destinationRange(const QString& path, int start, int count) {
+    if (start < 0) return path;
+    if (count == 1) return path + QStringLiteral(" · ") + QDialog::tr("Line %1").arg(start + 1);
+    if (!count) return path + QDialog::tr(" · Before line %1").arg(start + 1);
+    return path + QDialog::tr(" · Lines %1–%2").arg(start + 1).arg(start + count);
+}
 
 namespace {
 
@@ -51,10 +59,7 @@ QString ownersOf(const HandoffTeam& team, const ChangeRef& link) {
 }
 
 QString rangeName(const ChangeRef& ref) {
-    if (ref.targetStart < 0) return ref.path;
-    if (ref.targetCount == 1) return ref.path + QStringLiteral(" · ") + QDialog::tr("Line %1").arg(ref.targetStart + 1);
-    if (!ref.targetCount) return ref.path + QDialog::tr(" · Before line %1").arg(ref.targetStart + 1);
-    return ref.path + QDialog::tr(" · Lines %1–%2").arg(ref.targetStart + 1).arg(ref.targetStart + ref.targetCount);
+    return destinationRange(ref.path, ref.targetStart, ref.targetCount);
 }
 
 QString changeName(const ChangeRef& ref) {
@@ -66,6 +71,7 @@ QList<ChangeRef> showChanges(QTreeWidget* table, const HandoffTeam& team, int ro
     table->setHeaderLabels({QDialog::tr("Changes"), QDialog::tr("Result"), QDialog::tr("Linked items")});
     table->header()->setSectionResizeMode(QHeaderView::Stretch);
     const auto links = team.checks.value(row).links;
+    const auto outdated = report ? outdatedLinks(*report, links) : links;
     QList<ChangeRef> refs;
     if (report) {
         for (const auto& item : report->items) {
@@ -76,17 +82,20 @@ QList<ChangeRef> showChanges(QTreeWidget* table, const HandoffTeam& team, int ro
                 : QDialog::tr("Version changed");
             auto* entry = new QTreeWidgetItem(table, {changeName(link), state, ownersOf(team, link)});
             entry->setToolTip(0, Qt::convertFromPlainText(changeName(link)));
-            entry->setCheckState(0, links.contains(link) ? Qt::Checked : Qt::Unchecked);
-            entry->setToolTip(1, Qt::convertFromPlainText(state + u'\n' + item.reason));
+            if (outdated.contains(link)) {
+                entry->setFlags(entry->flags() & ~Qt::ItemIsUserCheckable);
+                entry->setText(1, QDialog::tr("Unknown"));
+            } else {
+                entry->setCheckState(0, links.contains(link) ? Qt::Checked : Qt::Unchecked);
+            }
+            entry->setToolTip(1, Qt::convertFromPlainText(entry->text(1) + u'\n' + item.reason));
         }
     }
-    for (const auto& link : links) {
-        if (!refs.contains(link)) {
-            refs.append(link);
-            auto* entry = new QTreeWidgetItem(table, {changeName(link), QDialog::tr("Version changed"), ownersOf(team, link)});
-            entry->setToolTip(0, Qt::convertFromPlainText(changeName(link)));
-            entry->setCheckState(0, Qt::Checked);
-        }
+    for (const auto& link : outdated) {
+        refs.append(link);
+        auto* entry = new QTreeWidgetItem(table, {changeName(link), QDialog::tr("Version changed"), ownersOf(team, link)});
+        entry->setToolTip(0, Qt::convertFromPlainText(changeName(link)));
+        entry->setCheckState(0, Qt::Checked);
     }
     return refs;
 }
@@ -153,7 +162,11 @@ QStringList delta(const QStringList& before, const QStringList& after) {
 }
 
 struct ImpactDialog : QDialog {
+    QTabWidget* tabs = new QTabWidget;
     QTreeWidget* changes = new QTreeWidget;
+    QPushButton* nextLink = new QPushButton;
+    int firstOutdated = 0;
+    int nextOutdated = -1;
     QPlainTextEdit* trace = new QPlainTextEdit;
     QPushButton* relink = new QPushButton(tr("Use current range"));
     QMap<int, int> replacements;
@@ -168,6 +181,8 @@ struct ImpactDialog : QDialog {
     explicit ImpactDialog(QWidget* parent);
     void fill(const HandoffTeam& team, int row, const QStringList& details);
     void linkChoices(const HandoffTeam& team, int row, const IntegrationReport* report, bool current);
+    void updateNavigation(int index);
+    bool linksEdited(const HandoffTeam& team, int row) const;
     void showTrace(const HandoffTeam& team, int row);
     void apply(HandoffTeam& team, int row, RerunSelection& selection) const;
 };
@@ -176,7 +191,6 @@ ImpactDialog::ImpactDialog(QWidget* parent) : QDialog(parent) {
     setWindowTitle(tr("Impact and evidence…"));
     resize(840, 560);
     auto* layout = new QVBoxLayout(this);
-    auto* tabs = new QTabWidget;
     layout->addWidget(tabs);
     tabs->addTab(paths, tr("Dependency paths"));
     auto* panel = new QWidget;
@@ -188,7 +202,14 @@ ImpactDialog::ImpactDialog(QWidget* parent) : QDialog(parent) {
     relink->setObjectName("impactRelink");
     relink->setAutoDefault(false);
     relink->hide();
-    changeLayout->addWidget(relink, 0, Qt::AlignLeft);
+    nextLink->setObjectName("impactNextLink");
+    nextLink->setAutoDefault(false);
+    nextLink->hide();
+    auto* navigation = new QHBoxLayout;
+    navigation->addWidget(relink);
+    navigation->addWidget(nextLink);
+    navigation->addStretch();
+    changeLayout->addLayout(navigation);
     tabs->addTab(panel, tr("Changes"));
     tabs->addTab(findings, tr("Confirm related calls"));
     auto* history = new QPlainTextEdit;
@@ -234,11 +255,10 @@ void ImpactDialog::fill(const HandoffTeam& team, int row, const QStringList& det
 void ImpactDialog::linkChoices(const HandoffTeam& team, int row, const IntegrationReport* report, bool current) {
     preview = team;
     refs = showChanges(changes, team, row, report, current);
-    if (report && current) {
-        for (int i = static_cast<int>(report->items.size()); i < refs.size(); ++i) {
-            const int range = replacementRange(*report, refs.at(i));
-            if (range >= 0) replacements.insert(i, range);
-        }
+    firstOutdated = static_cast<int>(report && current ? report->items.size() : refs.size());
+    for (int i = firstOutdated; i < refs.size(); ++i) {
+        const int range = replacementRange(*report, refs.at(i));
+        if (range >= 0) replacements.insert(i, range);
     }
     const auto refresh = [this, &team, row] { showTrace(team, row); };
     connect(changes, &QTreeWidget::currentItemChanged, this, refresh);
@@ -266,13 +286,43 @@ void ImpactDialog::linkChoices(const HandoffTeam& team, int row, const Integrati
         changes->setCurrentItem(changes->topLevelItem(next));
         changes->setFocus();
     });
-    changes->setCurrentItem(changes->topLevelItem(replacements.isEmpty() ? 0 : replacements.firstKey()));
+    connect(nextLink, &QPushButton::clicked, this, [this] {
+        changes->setCurrentItem(changes->topLevelItem(nextOutdated));
+        changes->setFocus();
+    });
+    changes->setCurrentItem(changes->topLevelItem(firstOutdated < refs.size() ? firstOutdated : 0));
+}
+
+void ImpactDialog::updateNavigation(int index) {
+    int count = 0;
+    int target = -1;
+    for (int i = firstOutdated; i < refs.size(); ++i) {
+        if (changes->topLevelItem(i)->checkState(0) != Qt::Checked) continue;
+        ++count;
+        if (target < 0 || (target <= index && i > index)) target = i;
+    }
+    nextOutdated = target;
+    nextLink->setVisible(count > 0);
+    nextLink->setEnabled(target >= 0 && target != index);
+    nextLink->setText(tr("Next changed link (%1)").arg(count));
+}
+
+bool ImpactDialog::linksEdited(const HandoffTeam& team, int row) const {
+    const auto original = team.checks.value(row).links;
+    const auto selected = preview.checks.value(row).links;
+    if (original == selected) return false;
+    if (original.size() != selected.size()) return true;
+    for (const auto& link : original) {
+        if (!selected.contains(link)) return true;
+    }
+    return false;
 }
 
 void ImpactDialog::showTrace(const HandoffTeam& team, int row) {
     auto* item = changes->currentItem();
     const int index = changes->indexOfTopLevelItem(item);
     const int next = replacements.value(index, -1);
+    updateNavigation(index);
     relink->setVisible(next >= 0);
     if (index < 0) return trace->clear();
 
@@ -289,8 +339,9 @@ void ImpactDialog::showTrace(const HandoffTeam& team, int row) {
               << target->text(1);
     } else {
         lines << changeName(ref) << ref.destinationTree.left(kShortVersion) + QStringLiteral(" · ") + item->text(1);
+        if (index >= firstOutdated) lines << tr("No unique match. Compare the files in Worktrees and select the range manually.");
     }
-    if (preview.checks.value(row).links != team.checks.value(row).links) {
+    if (linksEdited(team, row)) {
         lines << tr("Preview only. Choose OK, then Save requirements.");
     }
     lines << impactText(preview, ref);
@@ -300,12 +351,7 @@ void ImpactDialog::showTrace(const HandoffTeam& team, int row) {
 void ImpactDialog::apply(HandoffTeam& team, int row, RerunSelection& selection) const {
     auto& rule = team.checks[row];
     rule.reopen = reopen->isChecked();
-    rule.links.clear();
-    for (int i = 0; i < refs.size(); ++i) {
-        if (changes->topLevelItem(i)->checkState(0) == Qt::Checked && !rule.links.contains(refs.at(i))) {
-            rule.links.append(refs.at(i));
-        }
-    }
+    if (linksEdited(team, row)) rule.links = preview.checks.value(row).links;
     rule.integration |= !rule.links.isEmpty();
     auto& calls = team.findings[row];
     calls.clear();
@@ -357,9 +403,13 @@ QString impactText(const HandoffTeam& team, const ChangeRef& ref) {
 
 bool reviewImpact(QWidget* parent, HandoffTeam& team, int row, const IntegrationReport* report,
                   const Coordination* comparison, const QStringList& details, RerunSelection& selection,
-                  bool reportCurrent) {
+                  bool reportCurrent, ImpactPage page) {
     ImpactDialog dialog(parent);
     dialog.linkChoices(team, row, report, reportCurrent);
+    if (page == ImpactPage::Changes) {
+        dialog.tabs->setCurrentWidget(dialog.changes->parentWidget());
+        dialog.changes->setFocus();
+    }
     showFindings(dialog.findings, team, row, comparison);
     dialog.fill(team, row, details);
     QObject::connect(qobject_cast<QDialog*>(parent), &QDialog::finished, &dialog, &QDialog::reject);

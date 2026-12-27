@@ -230,6 +230,28 @@ private slots:
         QCOMPARE(changed([](auto& v) { v.destination = "other"; }), -1);
     }
 
+    void changedLinksDistinguishMissingVersionsFromOpenDecisions() {
+        je::IntegrationReport report;
+        report.tree = "saved";
+        report.items = {{.path = "a.py", .source = "A", .baseStart = 3, .status = je::IntegrationStatus::Same},
+                        {.path = "a.py", .source = "A", .baseStart = 9, .status = je::IntegrationStatus::Missing}};
+        const auto confirmed = je::changeRef(report, report.items.first());
+        const auto open = je::changeRef(report, report.items.last());
+        const QList<je::ChangeRef> both{open, confirmed};
+        QVERIFY(je::outdatedLinks(report, both).isEmpty());
+        QVERIFY(!je::satisfiesChanges(report, both));
+        report.items.append(report.items.first());
+        QCOMPARE(je::outdatedLinks(report, both), QList<je::ChangeRef>{confirmed});
+        report.items.removeLast();
+        report.items.swapItemsAt(0, 1);
+        QVERIFY(je::outdatedLinks(report, both).isEmpty());
+        report.items.first().destinationBlob = "changed";
+        QCOMPARE(je::outdatedLinks(report, both), QList<je::ChangeRef>{open});
+        report.tree = "next";
+        QCOMPARE(je::outdatedLinks(report, both), both);
+        QVERIFY(je::outdatedLinks(report, {}).isEmpty());
+    }
+
     void linksFollowContentNotIndex() {
         je::IntegrationReport report;
         report.tree = "dest";
