@@ -2,15 +2,24 @@
 
 #include "core/GitWorker.h"
 
+#include <QDir>
 #include <QFile>
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <filesystem>
+
 namespace {
 
+QTemporaryDir temporaryGitDirectory() {
+    std::error_code error;
+    const auto path = std::filesystem::canonical(QDir::temp().filesystemPath(), error);
+    return QTemporaryDir((error ? QDir::temp() : QDir(path)).filePath("jeditor-git-XXXXXX"));
+}
+
 struct TestRepo {
-    QTemporaryDir dir;
+    QTemporaryDir dir = temporaryGitDirectory();
 
     je::GitContext context() const {
         return {QStringLiteral("git"), dir.path(), dir.filePath(".git"),

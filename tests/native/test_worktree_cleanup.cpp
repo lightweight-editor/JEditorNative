@@ -46,7 +46,7 @@ QByteArray json(const QJsonArray& array) {
 /// 一個倉庫和它的工作樹；工作樹放在倉庫旁邊 / A repository and its worktrees, which are kept beside it.
 struct WithWorktrees {
     TestRepo repo;
-    QTemporaryDir parent;
+    QTemporaryDir parent = temporaryGitDirectory();
 
     void init() const {
         repo.init();

@@ -1288,7 +1288,7 @@ private slots:
         auto* list = dialog->findChild<QTreeWidget*>();
         QTRY_COMPARE_WITH_TIMEOUT(list->topLevelItemCount(), 1, kTimeoutMs);
         QVERIFY(!button(dialog, "Remove…")->isEnabled() && !button(dialog, "Open")->isEnabled());
-        QTemporaryDir parent;
+        QTemporaryDir parent = temporaryGitDirectory();
         const QString folder = QDir(parent.path()).filePath("side tree");
         whenModal(dialog, [folder](QWidget* window) {
             if (window->objectName() != "newWorktreeDialog") {
@@ -1345,7 +1345,7 @@ private slots:
         TestRepo repo;
         repo.init();
         repo.git({"checkout", "--", "."});
-        QTemporaryDir parent;
+        QTemporaryDir parent = temporaryGitDirectory();
         const QString linked = QDir(parent.path()).filePath("agent");
         repo.git({"worktree", "add", "-b", "topic", linked});
         const auto write = [&linked](const char* name, const QByteArray& text) {
