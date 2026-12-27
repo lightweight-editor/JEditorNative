@@ -275,15 +275,24 @@ void DebugSession::jumpToLine(const QString& path, int line, QObject* context, E
     client()->request("gotoTargets", place, context,
                       [this, context, revision, handler](bool success, const QJsonObject& body, const QString& message) {
         const QJsonArray found = body.value("targets").toArray();
-        if (!success || found.isEmpty() || revision != frameRevision_) {
-            handler(false, message);
+        if (revision != frameRevision_ || !isPaused()) {
+            handler(false, tr("The selected frame changed. Choose a line at the current stop."));
+            return;
+        }
+        const auto id = found.isEmpty() ? QJsonValue{} : found.first().toObject().value("id");
+        if (!success || !id.isDouble()) {
+            handler(false, message.trimmed().isEmpty() ? tr("Choose an executable line in the current function.") : message);
             return;
         }
         // 成功時轉接器會再送一次 stopped，畫面跟著更新 / On success the adapter sends stopped again, which updates
         // the view.
-        const QJsonObject jump{{"threadId", currentThread_}, {"targetId", found.first().toObject().value("id")}};
+        const QJsonObject jump{{"threadId", currentThread_}, {"targetId", id}};
         client()->request("goto", jump, context, [handler](bool jumped, const QJsonObject&, const QString& reason) {
-            handler(jumped, reason);
+            if (!jumped && reason.trimmed().isEmpty()) {
+                handler(false, tr("The debugger rejected the jump. Step to the next statement or choose another line."));
+            } else {
+                handler(jumped, reason);
+            }
         });
     });
 }

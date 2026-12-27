@@ -176,21 +176,39 @@ private slots:
         QCOMPARE(run.session.frames().first().name, QString("count"));
 
         // 剛進入函式時 Python 不允許跳行，要說明原因 / Python refuses a jump on entry; the reason is reported.
-        bool answered = false;
+        const auto entry = run.session.frames().first().line;
+        bool answered = false, jumped = false;
         QString reason;
-        const auto answer = [&](bool, const QString& message) {
+        QObject replies;
+        const auto answer = [&](bool ok, const QString& message) {
             answered = true;
+            jumped = ok;
             reason = message;
         };
-        run.session.jumpToLine(script, 7, this, answer);
+        run.session.jumpToLine(script, 7, &replies, answer);
         QVERIFY(waitUntil([&] { return answered; }));
-        QVERIFY(!reason.isEmpty());
+        QVERIFY(!jumped);
+        QVERIFY(!reason.trimmed().isEmpty());
+        QVERIFY(run.pausedWithFrames());
+        QCOMPARE(run.session.frames().first().line, entry);
 
         run.session.stepOver();
         QVERIFY(waitUntil([&] { return run.pausedWithFrames() && run.session.frames().first().line == 4; }));
         run.session.stepOver();
         QVERIFY(waitUntil([&] { return run.pausedWithFrames() && run.session.frames().first().line == 5; }));
-        run.session.jumpToLine(script, 6, this, answer);
+        QVERIFY(run.session.frames().size() > 1);
+        answered = false;
+        run.session.jumpToLine(script, 6, &replies, answer);
+        run.session.selectFrame(1);
+        QVERIFY(waitUntil([&] { return answered; }));
+        QVERIFY(!jumped && !reason.trimmed().isEmpty());
+        QCOMPARE(run.session.currentFrame(), 1);
+        QCOMPARE(run.session.frames().first().line, 5);
+        run.session.selectFrame(0);
+        answered = false;
+        run.session.jumpToLine(script, 6, &replies, answer);
+        QVERIFY(waitUntil([&] { return answered; }));
+        QVERIFY2(jumped, qPrintable(reason));
         QVERIFY(waitUntil([&] { return run.pausedWithFrames() && run.session.frames().first().line == 6; }));
         run.session.resume();
         QVERIFY(waitUntil([&] { return !run.finished.isEmpty(); }));

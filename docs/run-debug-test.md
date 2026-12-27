@@ -67,6 +67,9 @@ Debugging uses `debugpy`, which the editor offers to install in the project's in
 | Show where the program is paused | `Alt+F10` |
 | See all breakpoints | `Ctrl+Shift+F8` |
 
+- **Jump to Cursor** skips the intervening statements. If Python refuses a jump at function entry, choose an
+  executable line in the same function or press `F8` before trying again. If the program stopped somewhere else
+  in the meantime, check the call stack and select the destination again.
 - **Breakpoints** can have a condition, a hit count or a message to log instead of stopping. Right-click the red dot.
   `Ctrl+Alt+Shift+F8` sets one that works only once. **Add Function…** in the list of breakpoints stops whenever a
   function with that name is called.
