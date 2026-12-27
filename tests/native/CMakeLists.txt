@@ -39,6 +39,9 @@ function(jeditor_add_test name)
     set_tests_properties(${name} PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/${name}"
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+    if(WIN32)
+        set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_FORCE_STDERR_LOGGING=set:1")
+    endif()
 endfunction()
 
 jeditor_add_test(test_fuzzy_match jeditor_core)
