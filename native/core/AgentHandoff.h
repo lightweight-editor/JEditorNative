@@ -88,6 +88,7 @@ struct HandoffItem {
     QString nodeId = {};
     bool external = false;
     bool included = true;
+    int sequenceSession = 0;
 
     QString text() const;
 };

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/CaseSequence.h"
 #include "core/TestConditions.h"
 
 #include <QByteArray>
@@ -56,6 +57,7 @@ struct TestReport {
     TestRunSummary summary;
     QStringList failed;
     QHash<QString, TestConditions> conditions;
+    CaseSequence sequence;
 };
 
 /// toLocal 把遠端執行的路徑換成本機的 / toLocal turns the paths of a remote run into local ones.
@@ -154,5 +156,6 @@ QStringList junitArguments(const QString& path);
 /// 在 pytest 指令裡找出 "pytest" 之前（含）的部分，用來換掉要跑的目標。
 /// The part of a pytest command up to and including "pytest", so the targets can be replaced.
 QStringList pytestPrefix(const QStringList& arguments);
+QStringList pytestSelectionOptions(const QStringList& arguments, qsizetype from);
 
 }  // namespace je

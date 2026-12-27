@@ -1,4 +1,5 @@
 #include "ui/TestsPanel.h"
+#include "ui/SequenceRuns.h"
 
 #include "core/BackgroundTasks.h"
 #include "core/Checkpoints.h"
@@ -267,6 +268,7 @@ void TestConsole::beginRun(bool subset, int session, Phase phase) {
     groups_.clear();
     visible_.clear();
     results_.clear();
+    sequence_ = {};
     conditions_.clear();
     failed_.clear();
     totals_ = {};
@@ -445,6 +447,9 @@ void TestConsole::showMenu(const QPoint& position) {
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->addAction(icon(IconId::Run, IconTone::Success), tr("Run Selected"), this, &TestConsole::runSelected)->setEnabled(!isRunning());
     menu->addAction(icon(IconId::Debug, IconTone::Success), tr("Debug This Test"), this, &TestConsole::debugSelected)->setEnabled(selectedTest() != nullptr);
+    menu->addAction(tr("Compare execution order…"), this, [this] {
+        if (const auto* test = selectedTest()) emit orderRequested(static_cast<int>(test - results_.constData()));
+    })->setEnabled(selectedTest() && !command_.remote && currentProject_ && !isRunning());
     menu->addAction(tr("Measure case"), this, [this] {
         if (const auto* test = selectedTest()) {
             emit measureRequested(test->nodeId);
@@ -492,6 +497,7 @@ void TestConsole::onFinished(int exitCode, bool crashed, const QString& launchEr
         }
         cancel_.reset();
         const auto report = watcher->result();
+        sequence_ = report.sequence;
         if (report.state == TestReport::State::TooLarge) {
             finish(tr("Test report exceeds the preview limit"));
         } else if (report.state == TestReport::State::Invalid) {
@@ -684,6 +690,7 @@ void TestConsole::activate(QTreeWidgetItem* item) {
 
 TestsPanel::TestsPanel(QWidget* parent)
     : QWidget(parent),
+      sequences_(new SequenceRuns(this)),
       handoffBar_(new QWidget(this)),
       rerunHandoffButton_(toolButton(handoffBar_, IconId::Rerun, tr("Rerun Handoff Tests"), tr("Rerun Handoff Tests"))),
       handoffStatus_(new QLabel(handoffBar_)),
@@ -718,6 +725,7 @@ TestsPanel::TestsPanel(QWidget* parent)
     addConsole({});
     connect(tabs_, &QTabWidget::tabCloseRequested, this, [this](int index) {
         QWidget* console = tabs_->widget(index);
+        sequences_->closed(static_cast<TestConsole*>(console));
         tabs_->removeTab(index);
         delete console;
         QList<int> closed;
@@ -755,6 +763,18 @@ TestConsole* TestsPanel::addConsole(const QString& title) {
     auto* bar = console->draftButton_->parentWidget();
     static_cast<QHBoxLayout*>(bar->layout())->insertWidget(bar->layout()->indexOf(console->draftButton_) + 1, integration);
     connect(integration, &QToolButton::clicked, this, [this, console] { importTests(console); });
+    auto* order = toolButton(console, IconId::Table, tr("Compare execution order…"), tr("Compare execution order…"));
+    order->setObjectName("sequenceOpen");
+    order->setEnabled(false);
+    static_cast<QHBoxLayout*>(bar->layout())->insertWidget(bar->layout()->indexOf(integration) + 1, order);
+    connect(order, &QToolButton::clicked, this, [this, console] {
+        const auto* test = console->selectedTest();
+        sequences_->open(console, test ? static_cast<int>(test - console->results_.constData()) : -1);
+    });
+    connect(console, &TestConsole::orderRequested, this, [this, console](int index) { sequences_->open(console, index); });
+    connect(console, &TestConsole::runningChanged, this, [console, order](bool running) {
+        order->setEnabled(!running && !console->command_.remote && console->currentProject_ && !console->results_.isEmpty());
+    });
     connect(console, &TestConsole::locationActivated, this, &TestsPanel::locationActivated);
     connect(console, &TestConsole::debugRequested, this, &TestsPanel::debugRequested);
     connect(console, &TestConsole::measureRequested, this, [this, console](const QString& id) {
@@ -777,6 +797,7 @@ TestConsole* TestsPanel::addConsole(const QString& title) {
         emit runningChanged(isRunning());
     });
     connect(console, &TestConsole::ended, this, [this, console](int passed, int failed, const QString& summary) {
+        sequences_->ended(console);
         finishHandoff(*console);
         emit sessionEnded(console->windowTitle(), passed, failed, summary);
         emit sessionSettled(console->session().id);
@@ -803,6 +824,7 @@ bool TestsPanel::canHandoff(int session) const {
 }
 
 void TestsPanel::resetHandoffProject() {
+    sequences_->reset();
     if (plan_) {
         plan_->close();
         plan_.clear();

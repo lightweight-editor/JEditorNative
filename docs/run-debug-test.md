@@ -128,6 +128,29 @@ page, with the same keys. **Run › JavaScript › Node.js Interpreter…** choo
   reached a line, partial branches and missing data. Save and measure again after editing. Choose a line to debug
   only after checking which session controls the debugger.
 
+### Reproduce a failure in order
+
+In **Tests**, select a local pytest failure and choose **Compare execution order…**. Select another run to
+compare occurrences of the same node. Open **Fixtures** or **Go to Source** to inspect the code. A test
+that ran earlier is a lead. To check whether it matters, run these comparisons.
+
+1. Pick **Use as target**, then **Target only** and **Run trial**.
+2. Keep the cases that should precede the target. Use **Add prerequisite…** to select any other case from
+   this report. Drag or move the rows. Choose **In the listed order** and run again.
+3. Choose **Target first** to move only the target. Check the observed order in **Trials**. Each trial
+   starts one new process. A plugin can change the order that pytest actually uses.
+4. Pin a failure and a control. Check the steps that must stay, omit half of the remaining prerequisites
+   and inspect both lists before running. Use an earlier trial to try a different subset. The shortest
+   observed reproduction may still contain unnecessary steps.
+
+The window keeps 20 trials, including up to two pinned trials. Switching projects clears them. Parallel
+runs, skipped cases, incomplete events and changed files cannot prove a fix. The event limit is 5,000 cases
+or 4 MiB. Each trial accepts up to 50 steps. You still need to verify the original test targets.
+
+Use **Add to Handoff Draft** on a saved trial. Check the preview before including node IDs. Parameter
+values may contain private data. You can prepare separate assignments for investigation and regression
+tests. Review the scope and recipient of each draft. After you paste it, press Enter in the terminal to send it.
+
 ### Plan reruns across configurations
 
 Choose **Plan reruns** in the handoff test toolbar. Check the reason for each suggestion. Select a local report with

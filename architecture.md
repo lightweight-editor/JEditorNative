@@ -949,6 +949,13 @@ invalidates pending navigation. Ctrl+U can ask the language server about an exte
 The Alt+Home picker lists one directory at a time on a worker. Its file tab reads a copied Tree-sitter
 tree paired with the same buffer revision. Closing the picker cancels pending directory reads.
 
+Local pytest runs record bounded collection, start, phase and finish events next to the temporary JUnit report.
+`CaseSequence` reconciles node occurrences with report indices. `SequenceTrial` compares requested and actual
+orders, saved versions, conditions and failure locations. `TestsPanel` owns `SequenceRuns` for one project window.
+A trial uses an ordered subset and an independent session. It never updates a handoff's target evidence or
+coverage. The window retains 20 summaries with up to two pins. Drafts refer to a local session number and
+require another version check before paste. Switching projects discards pending callbacks and summaries.
+
 ## 5. Extension points
 
 The PyCharm comparison these features follow is in `docs/pycharm-feature-map.md` and

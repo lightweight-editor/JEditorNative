@@ -1,9 +1,29 @@
 #include "core/PytestResults.h"
 #include "core/RunConfig.h"
 
+#include <QSaveFile>
 #include <QtTest>
 
 namespace {
+
+constexpr char kOneCase[] = R"j(<testsuites><testsuite tests="1" errors="0" failures="0" skipped="0">
+<testcase classname="test_x" name="test_value" file="test_x.py" line="0"/></testsuite></testsuites>)j";
+constexpr char kEvents[] = "pytest/1\t0\ncollect\ttest_x.py::test_value\nstart\t0\nsetup\t0\tpassed\n"
+                           "call\t0\tpassed\nteardown\t0\tpassed\nfinish\t0\nend\t0\n";
+
+je::TestReport reportWith(const QByteArray& events, const QByteArray& xml = kOneCase, const QByteArray& targets = {}) {
+    QTemporaryDir root;
+    const auto path = root.filePath("report.xml");
+    const auto write = [&path](const QString& suffix, const QByteArray& bytes) {
+        QSaveFile file(path + suffix);
+        return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+    };
+    if (!write({}, xml) || (!events.isNull() && !write(".root.events", events))
+        || (!targets.isNull() && !write(".targets", targets))) {
+        return {};
+    }
+    return je::readTestReport(path, std::atomic_bool{false}, root.path());
+}
 
 const char kXml[] = R"j(<?xml version="1.0" encoding="utf-8"?>
 <testsuites><testsuite name="pytest" errors="1" failures="1" skipped="1" tests="4" time="0.5">
@@ -24,6 +44,134 @@ class TestPytestResults : public QObject {
     Q_OBJECT
 
 private slots:
+    void missingFinishNeverInvalidatesTheOrdinaryReport() {
+        const auto legacy = reportWith({});
+        QCOMPARE(legacy.state, je::TestReport::State::Complete);
+        QCOMPARE(legacy.sequence.issue, je::SequenceIssue::NoEvents);
+        const auto partial = reportWith(QByteArray(kEvents).replace("finish\t0\n", ""));
+        QCOMPARE(partial.state, je::TestReport::State::Complete);
+        QCOMPARE(partial.summary.passed, 1);
+        QCOMPARE(partial.sequence.issue, je::SequenceIssue::Incomplete);
+        QCOMPARE(partial.sequence.issueIndex, 0);
+        QCOMPARE(partial.sequence.steps.size(), 1);
+        QCOMPARE(partial.sequence.steps.first().finished, -1);
+        QCOMPARE(partial.sequence.steps.first().call, je::CaseOutcome::Passed);
+    }
+
+    void eventsDistinguishNotEnteredFromASkippedCall() {
+        auto xml = QByteArray(kOneCase).replace("skipped=\"0\"", "skipped=\"1\"")
+                       .replace("line=\"0\"/>", "line=\"0\"><skipped/></testcase>");
+        auto skipped = QByteArray(kEvents).replace("setup\t0\tpassed\ncall\t0\tpassed", "setup\t0\tskipped");
+        const auto setup = reportWith(skipped, xml);
+        QCOMPARE(setup.sequence.issue, je::SequenceIssue::None);
+        QCOMPARE(setup.sequence.steps.first().setup, je::CaseOutcome::Skipped);
+        QCOMPARE(setup.sequence.steps.first().call, je::CaseOutcome::Unknown);
+        const auto body = reportWith(QByteArray(kEvents).replace("call\t0\tpassed", "call\t0\tskipped"), xml);
+        QCOMPARE(body.sequence.issue, je::SequenceIssue::None);
+        QCOMPARE(body.sequence.steps.first().call, je::CaseOutcome::Skipped);
+        QCOMPARE(body.sequence.steps.first().reportIndex, 0);
+    }
+
+    void malformedEventsCannotEstablishAResult() {
+        using Issue = je::SequenceIssue;
+        const QByteArray events(kEvents);
+        const QList<std::pair<QByteArray, Issue>> bad{
+            {QByteArray(events).replace("test_value", "test_\xc3\x28"), Issue::Invalid},
+            {QByteArray(events).replace("pytest/1", "pytest/2"), Issue::Invalid},
+            {QByteArray(events).replace("start\t0", "start\t-0"), Issue::Invalid},
+            {QByteArray(events).replace("start\t0", "start\t1"), Issue::Invalid},
+            {QByteArray(events).replace("call\t0\tpassed", "call\t0\tunknown"), Issue::Invalid},
+            {QByteArray(events).replace("setup\t0\tpassed", "setup\t0\tfailed"), Issue::Invalid},
+            {QByteArray(events).replace("setup\t0\tpassed", "setup\t0\tpassed\nsetup\t0\tpassed"), Issue::Retry},
+            {QByteArray(events).replace("start\t0", "start\t0\nstart\t0"), Issue::Overlap},
+            {QByteArray(events).replace("finish\t0", "finish\t0\nstart\t0"), Issue::Retry},
+            {QByteArray(events).replace("teardown\t0\tpassed\n", ""), Issue::Incomplete},
+            {QByteArray(events).replace("end\t0", "end\t2"), Issue::Incomplete},
+            {QByteArray(events).replace("end\t0", "end\t1"), Issue::ReportMismatch},
+            {QByteArray(events).replace("end\t0\n", ""), Issue::Incomplete},
+            {events + "end\t0\n", Issue::Invalid},
+            {"pytest/1\t0\nparallel\n", Issue::Parallel},
+            {"pytest/1\t0\nretry\n", Issue::Retry},
+            {"pytest/1\t0\ntoo-many\n", Issue::TooManySteps},
+            {"pytest/1\t0\ntoo-large\n", Issue::TooLarge},
+        };
+        for (const auto& [input, issue] : bad) {
+            const auto report = reportWith(input);
+            QCOMPARE(report.state, je::TestReport::State::Complete);
+            QCOMPARE(report.sequence.issue, issue);
+            QVERIFY(!report.sequence.reliable());
+            QVERIFY(!je::sequenceIssueText(issue).isEmpty());
+        }
+    }
+
+    void aPartialOrConflictingJUnitReportNeverConfirmsAnOrder() {
+        const auto original = reportWith(kEvents);
+        QVERIFY(original.sequence.reliable());
+        const QList<QByteArray> conflicts{
+            QByteArray(kOneCase).replace("tests=\"1\"", "tests=\"2\""),
+            QByteArray(kOneCase).replace("test_value", "test_other"),
+            QByteArray(kOneCase).replace("<testcase ", "</testsuite><testcase ").replace("</testsuite></testsuites>", "</testsuites>"),
+            QByteArray(kOneCase).replace("line=\"0\"/>", "line=\"0\"><failure/></testcase>"),
+            QByteArray(kOneCase).replace("line=\"0\"/>", "line=\"0\"><unknown/></testcase>"),
+            QByteArray(kOneCase).chopped(3)
+        };
+        for (const auto& xml : conflicts) {
+            const auto report = reportWith(kEvents, xml);
+            QCOMPARE(report.sequence.issue, je::SequenceIssue::ReportMismatch);
+            QCOMPARE(report.sequence.actual(), QStringList{"test_x.py::test_value"});
+            QVERIFY(!report.sequence.reliable());
+        }
+    }
+
+    void targetsAreReadOnlyForTheRunThatRequestedThem() {
+        const auto targeted = QByteArray(kEvents).replace("pytest/1\t0", "pytest/1\t1");
+        const auto unrelated = reportWith(kEvents, kOneCase, "test_x.py::other");
+        QVERIFY(unrelated.sequence.requested.isEmpty());
+        QVERIFY(unrelated.sequence.reliable());
+        const auto missing = reportWith(targeted);
+        QCOMPARE(missing.sequence.issue, je::SequenceIssue::Incomplete);
+        QCOMPARE(missing.sequence.actual(), QStringList{"test_x.py::test_value"});
+        const auto invalid = reportWith(targeted, kOneCase, "test_x.py::\xf0\x9f");
+        QCOMPARE(invalid.sequence.issue, je::SequenceIssue::Invalid);
+        const auto same = reportWith(targeted, kOneCase, "test_x.py::test_value");
+        QVERIFY(same.sequence.reliable());
+        const auto other = reportWith(targeted, kOneCase, "test_x.py::test_other");
+        QCOMPARE(other.sequence.firstMismatch(), 0);
+        QVERIFY(other.sequence.complete());
+        QVERIFY(!other.sequence.reliable());
+    }
+
+    void remoteAndCancelledReportsNeverPublishLocalEvents() {
+        QTemporaryDir root;
+        const auto path = root.filePath("remote.xml");
+        for (const auto& suffix : {QString(), QStringLiteral(".root.events")}) {
+            QSaveFile file(path + suffix);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.write(suffix.isEmpty() ? kOneCase : kEvents) > 0);
+            QVERIFY(file.commit());
+        }
+        std::atomic_bool cancel = false;
+        const auto remote = je::readTestReport(path, cancel, root.path(), [](const QString& file) { return file; });
+        QCOMPARE(remote.summary.passed, 1);
+        QCOMPARE(remote.sequence.issue, je::SequenceIssue::NoEvents);
+        cancel = true;
+        const auto cancelled = je::readTestReport(path, cancel, root.path());
+        QCOMPARE(cancelled.state, je::TestReport::State::Cancelled);
+        QVERIFY(cancelled.sequence.steps.isEmpty());
+    }
+
+    void eventBoundsDoNotLimitOrdinaryReports() {
+        const auto huge = reportWith(QByteArray(je::CaseSequence::kMaxBytes + 1, 'x'));
+        QCOMPARE(huge.sequence.issue, je::SequenceIssue::TooLarge);
+        QCOMPARE(huge.summary.passed, 1);
+        const auto many = reportWith("pytest/1\t0\n" + QByteArray("collect\ttest_x.py::test_value\n")
+                                                        .repeated(je::CaseSequence::kMaxSteps + 1));
+        QCOMPARE(many.sequence.issue, je::SequenceIssue::TooManySteps);
+        QCOMPARE(many.sequence.steps.size(), je::CaseSequence::kMaxSteps);
+        QCOMPARE(many.summary.passed, 1);
+        QVERIFY(!many.sequence.reliable());
+    }
+
     void pythonVersionNeverIncludesEnvironmentOrBuildDetails() {
         QTemporaryDir root;
         je::RunCommand command;

@@ -234,6 +234,8 @@ jeditor_add_test(test_changelists jeditor_ui)
 jeditor_add_test(test_git_extras jeditor_core)
 jeditor_add_test(test_main_toolbar jeditor_core)
 jeditor_add_test(test_merge_conflicts jeditor_ui)
+jeditor_add_test(test_case_sequence jeditor_core)
+set_property(TEST test_case_sequence APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_pytest_results jeditor_core)
 jeditor_add_test(test_vt_screen jeditor_core)
 jeditor_add_test(test_terminal_mouse jeditor_core)
@@ -348,6 +350,9 @@ set_tests_properties(test_data_view PROPERTIES
     TIMEOUT 120
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON};JEDITOR_CONFIG_DIR=${CMAKE_CURRENT_BINARY_DIR}/test-config/test_data_view"
     ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${_qt_bin}")
+jeditor_add_test(test_sequence_workflow jeditor_ui)
+set_tests_properties(test_sequence_workflow PROPERTIES TIMEOUT 180)
+set_property(TEST test_sequence_workflow APPEND PROPERTY ENVIRONMENT "JEDITOR_TEST_PYTHON=${JEDITOR_TEST_PYTHON}")
 jeditor_add_test(test_tools_integration jeditor_ui)
 set_tests_properties(test_tools_integration PROPERTIES
     TIMEOUT 180

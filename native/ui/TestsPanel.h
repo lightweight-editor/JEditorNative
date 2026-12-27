@@ -38,6 +38,7 @@ struct HandoffDraft;
 struct Review;
 class RerunDialog;
 class SharedDebug;
+class SequenceRuns;
 struct DebugExpectation;
 struct ReplyReport {
     int session;
@@ -97,6 +98,7 @@ signals:
     void sendRequested(const QString& text);
     void draftRequested(int session, const QList<je::TestCaseResult>& failures);
     void measureRequested(const QString& id);
+    void orderRequested(int reportIndex);
     void runningChanged(bool running);
     /// 工作階段結束：通過與失敗（含錯誤）的數量，以及摘要（系統通知用）/ The session ended: the passed and
     /// failed (errors included) counts and the summary (for system notifications).
@@ -104,6 +106,7 @@ signals:
 
 private:
     friend class TestsPanel;
+    friend class SequenceRuns;
     friend class RerunDialog;
     enum class Phase { Idle, Sampling, Preparing, Executing, LoadingReport, Displaying };
 
@@ -170,6 +173,7 @@ private:
     RunCommand command_;
     BeforeRemoteRun beforeRemote_;
     QList<TestCaseResult> results_;
+    CaseSequence sequence_;
     QHash<QString, TestConditions> conditions_;
     TestRunSummary totals_;
     QStringList failed_;
@@ -201,6 +205,7 @@ public:
     /// 0 is the latest. A run is gone once its tab was closed or used for another run.
     std::optional<TestSession> session(int id) const;
     bool canHandoff(int session) const;
+    SequenceRuns* sequences() const { return sequences_; }
     void setHandoff(int number, int session, const QStringList& ids);
     void inheritHandoff(int number, int source, const QStringList& ids);
     void selectHandoff(int number);
@@ -252,6 +257,8 @@ signals:
 
 private:
     friend class RerunDialog;
+    friend class SequenceRuns;
+    SequenceRuns* sequences_;
     struct Environment {
         int group;
         QString title;

@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSaveFile>
 #include <QSet>
 #include <QRegularExpression>
 #include <QXmlStreamReader>
@@ -19,13 +20,121 @@ namespace {
 
 // 由 pytest 本身告知組態的根目錄，不覆寫使用者的探索規則。
 // Let pytest report the configured root without changing project discovery.
-constexpr char kPytestEntry[] = R"py(import sys
+constexpr char kPytestEntry[] = R"py(import os, sys
+from functools import lru_cache
 import pytest
-root_file = sys.argv.pop(1)
+launch = os.getcwd()
+root_file = os.path.abspath(sys.argv.pop(1))
 targets = sys.argv.pop(1)
+requested = []
 if targets:
     with open(targets, encoding="utf-8", newline="") as stream:
-        sys.argv.extend(stream.read().split("\0"))
+        requested = stream.read().split("\0")
+        sys.argv.extend(requested)
+
+MAX_STEPS = 5000
+MAX_BYTES = 4 * 1024 * 1024
+
+@lru_cache()
+def relative_file(path):
+    return os.path.relpath(path, launch).replace(os.sep, "/")
+
+def node_key(item):
+    _, sep, parts = item.nodeid.partition("::")
+    return relative_file(str(item.fspath)) + sep + parts
+
+class Sequence:
+    stream = None
+
+    def write(self, *fields):
+        if self.stream is None:
+            return
+        try:
+            row = ("\t".join(map(str, fields)) + "\n").encode("utf-8")
+            overflow = b"too-large\n"
+            if len(row) + len(overflow) > self.remaining:
+                self.stream.write(overflow)
+                self.stream.close()
+                self.stream = None
+                return
+            self.remaining -= self.stream.write(row)
+            if fields[0] == "start":
+                self.stream.flush()
+        except (OSError, UnicodeError):
+            self.stream = None
+
+    def stop(self, *fields):
+        self.write(*fields)
+        if self.stream:
+            try:
+                self.stream.close()
+            except OSError:
+                pass
+            self.stream = None
+
+    def pytest_configure(self, config):
+        try:
+            self.stream = open(root_file + ".events", "xb")
+        except OSError:
+            return
+        self.remaining = MAX_BYTES
+        self.indices = {}
+        self.active = {}
+        self.write("pytest/1", len(requested))
+        if (getattr(config.option, "numprocesses", None) or hasattr(config, "workerinput")
+                or getattr(config.option, "forked", False) or getattr(config.option, "dist", "no") != "no"):
+            self.stop("parallel")
+
+    def pytest_collection_finish(self, session):
+        if self.stream is None:
+            return
+        if len(session.items) > MAX_STEPS or len(requested) > MAX_STEPS:
+            self.stop("too-many")
+            return
+        try:
+            for index, item in enumerate(session.items):
+                key = node_key(item)
+                if any(c in key for c in "\t\r\n\0"):
+                    self.stop("invalid")
+                    return
+                self.indices.setdefault(item.nodeid, []).append(index)
+                self.write("collect", key)
+            for indices in self.indices.values():
+                indices.reverse()
+            if self.stream:
+                self.stream.flush()
+        except Exception:
+            self.stop("invalid")
+
+    def pytest_runtest_logstart(self, nodeid):
+        if self.stream is None:
+            return
+        if nodeid in self.active:
+            self.stop("overlap")
+        elif not self.indices.get(nodeid):
+            self.stop("retry" if nodeid in self.indices else "invalid")
+        else:
+            index = self.active[nodeid] = self.indices[nodeid].pop()
+            self.write("start", index)
+
+    def pytest_runtest_logreport(self, report):
+        if self.stream is None:
+            return
+        if hasattr(report, "worker_id") or hasattr(report, "node"):
+            self.stop("parallel")
+        elif hasattr(report, "rerun") or report.outcome == "rerun":
+            self.stop("retry")
+        elif report.when in ("setup", "call", "teardown") and report.outcome in ("passed", "failed", "skipped"):
+            self.write(report.when, self.active.get(report.nodeid, -1), report.outcome)
+        else:
+            self.stop("invalid")
+
+    def pytest_runtest_logfinish(self, nodeid):
+        if self.stream:
+            self.write("finish", self.active.pop(nodeid, -1))
+
+    def pytest_sessionfinish(self, exitstatus):
+        self.stop("end", int(exitstatus))
 
 class ProjectRoot:
     def pytest_configure(self, config):
@@ -40,10 +149,10 @@ class ProjectRoot:
             pass
 
     def record(self, session):
-        import json, os, inspect
+        import json, inspect
         config = session.config
         cases = {}
-        for item in session.items[:5000]:
+        for item in session.items[:MAX_STEPS]:
             info = getattr(item, "_fixtureinfo", None)
             if info is None:
                 continue
@@ -52,16 +161,14 @@ class ProjectRoot:
                 for entry in entries or ():
                     source = inspect.getsourcefile(entry.func)
                     fixtures.add(os.path.abspath(source) if source else "")
-            _, sep, parts = item.nodeid.partition("::")
-            if sep:
-                key = os.path.relpath(str(item.fspath)).replace(os.sep, "/") + sep + parts
-                cases[key] = sorted(fixtures)
+            if "::" in item.nodeid:
+                cases[node_key(item)] = sorted(fixtures)
         ini = getattr(config, "inipath", None) or getattr(config, "inifile", None)
         tags = [sys.executable, sys.version, pytest.__version__, sys.prefix]
         with open(root_file + ".cases", "x", encoding="utf-8") as stream:
             json.dump([tags, str(ini) if ini else "", cases], stream)
 
-raise SystemExit(pytest.main(plugins=[ProjectRoot()]))
+raise SystemExit(pytest.main(plugins=[ProjectRoot(), Sequence()]))
 )py";
 
 constexpr qint64 kReportBytes = 64 * 1024 * 1024;
@@ -73,7 +180,9 @@ constexpr qint64 kMaxRootFileBytes = 128 * 1024;
 // The displayed command lists only the first rerun targets; the whole list lives in the targets file.
 constexpr qsizetype kDisplayedTargets = 10;
 
-QStringList selectionOptions(const QStringList& arguments, qsizetype from) {
+}  // namespace
+
+QStringList pytestSelectionOptions(const QStringList& arguments, qsizetype from) {
     QStringList options;
     for (qsizetype i = from; i < arguments.size() && arguments[i] != QStringLiteral("--"); ++i) {
         const QString& option = arguments.at(i);
@@ -89,6 +198,8 @@ QStringList selectionOptions(const QStringList& arguments, qsizetype from) {
     }
     return options;
 }
+
+namespace {
 
 QString writeTargets(const QString& path, const QStringList& targets) {
     QFile file(path);
@@ -120,7 +231,8 @@ QString classFrom(const QString& classname, const QString& file) {
     return classname.startsWith(module + u'.') ? classname.mid(module.size() + 1) : QString();
 }
 
-void readOutcome(QXmlStreamReader& reader, TestCaseResult& result) {
+void readOutcome(QXmlStreamReader& reader, TestCaseResult& result, bool& consistent) {
+    bool hasOutcome = false;
     while (reader.readNextStartElement()) {
         const QStringView element = reader.name();
         const QString message = reader.attributes().value("message").toString();
@@ -131,9 +243,17 @@ void readOutcome(QXmlStreamReader& reader, TestCaseResult& result) {
         } else if (element == QStringLiteral("skipped")) {
             result.outcome = TestCaseResult::Outcome::Skipped;
         } else {
+            if (element != QStringLiteral("properties") && element != QStringLiteral("system-out")
+                && element != QStringLiteral("system-err")) {
+                consistent = false;
+            }
             reader.skipCurrentElement();
             continue;
         }
+        if (hasOutcome) {
+            consistent = false;
+        }
+        hasOutcome = true;
         result.message = message;
         result.details = reader.readElementText(QXmlStreamReader::IncludeChildElements);
     }
@@ -182,7 +302,7 @@ private:
     QString mapped_;
 };
 
-TestCaseResult readTestCase(QXmlStreamReader& reader, ReportPaths& paths) {
+TestCaseResult readTestCase(QXmlStreamReader& reader, ReportPaths& paths, bool& consistent) {
     const QXmlStreamAttributes attributes = reader.attributes();
     TestCaseResult result;
     const auto file = QDir::fromNativeSeparators(attributes.value("file").toString());
@@ -199,7 +319,7 @@ TestCaseResult readTestCase(QXmlStreamReader& reader, ReportPaths& paths) {
     }
     parts.append(result.name);
     result.nodeId = parts.join(QStringLiteral("::"));
-    readOutcome(reader, result);
+    readOutcome(reader, result, consistent);
     return result;
 }
 
@@ -207,19 +327,51 @@ TestCaseResult readTestCase(QXmlStreamReader& reader, ReportPaths& paths) {
 
 QList<TestCaseResult> parseJUnitXml(const QByteArray& xml) {
     QList<TestCaseResult> results;
+    bool consistent = true;
     ReportPaths paths;
     QXmlStreamReader reader(xml);
     while (!reader.atEnd()) {
         reader.readNext();
         if (reader.isStartElement() && reader.name() == QStringLiteral("testcase")) {
-            results.append(readTestCase(reader, paths));
+            results.append(readTestCase(reader, paths, consistent));
         }
     }
     return reader.hasError() ? QList<TestCaseResult>{} : results;
 }
 
-TestReport readTestReport(const QString& path, const std::atomic_bool& cancel, const QString& workingDirectory,
-                          const std::function<QString(const QString&)>& toLocal) {
+namespace {
+
+bool matchesSummary(const QXmlStreamAttributes& suite, const TestReport& report) {
+    const auto matches = [&suite](const char* key, qsizetype count) {
+        return suite.value(QLatin1StringView(key)) == QString::number(count);
+    };
+    return matches("tests", report.cases.size()) && matches("failures", report.summary.failed)
+           && matches("errors", report.summary.errors) && matches("skipped", report.summary.skipped);
+}
+
+bool retainCase(TestReport& report, TestCaseResult test, QSet<QString>& failed, qsizetype& characters) {
+    if (test.details.size() > kMaxDetails) {
+        test.details = QStringLiteral("…") + test.details.right(kMaxDetails);
+    }
+    if (test.message.size() > kMaxDetails) {
+        test.message = test.message.left(kMaxDetails) + QStringLiteral("…");
+    }
+    characters += test.nodeId.size() + test.file.size() + test.name.size() + test.className.size()
+                  + test.message.size() + test.details.size();
+    if (report.cases.size() >= kMaxCases || characters > kMaxCharacters || test.nodeId.size() > kMaxDetails) {
+        return false;
+    }
+    if ((test.outcome == TestCaseResult::Outcome::Failed || test.outcome == TestCaseResult::Outcome::Error)
+        && !test.file.isEmpty() && !failed.contains(test.nodeId)) {
+        failed.insert(test.nodeId);
+        report.failed.append(test.nodeId);
+    }
+    report.cases.append(std::move(test));
+    return true;
+}
+
+TestReport readJUnitReport(const QString& path, const std::atomic_bool& cancel, const QString& workingDirectory,
+                          const std::function<QString(const QString&)>& toLocal, bool& consistent) {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly)) {
         return {};
@@ -232,6 +384,8 @@ TestReport readTestReport(const QString& path, const std::atomic_bool& cancel, c
     ReportPaths paths(path, workingDirectory, toLocal);
     QSet<QString> failed;
     QXmlStreamReader reader(&file);
+    QXmlStreamAttributes suite;
+    bool inSuite = false;
     qsizetype characters = 0;
     while (!reader.atEnd()) {
         if (cancel.load(std::memory_order_relaxed)) {
@@ -241,25 +395,17 @@ TestReport readTestReport(const QString& path, const std::atomic_bool& cancel, c
         if (reader.isDTD()) {
             return {State::Invalid, {}, {}, {}};
         }
-        if (reader.isStartElement() && reader.name() == QStringLiteral("testcase")) {
-            auto test = readTestCase(reader, paths);
-            if (test.details.size() > kMaxDetails) {
-                test.details = QStringLiteral("…") + test.details.right(kMaxDetails);
-            }
-            if (test.message.size() > kMaxDetails) {
-                test.message = test.message.left(kMaxDetails) + QStringLiteral("…");
-            }
-            characters += test.nodeId.size() + test.file.size() + test.name.size() + test.className.size()
-                          + test.message.size() + test.details.size();
-            if (report.cases.size() >= kMaxCases || characters > kMaxCharacters || test.nodeId.size() > kMaxDetails) {
+        if (reader.isStartElement() && reader.name() == QStringLiteral("testsuite")) {
+            consistent = consistent && suite.isEmpty() && !reader.attributes().isEmpty();
+            suite = reader.attributes();
+            inSuite = true;
+        } else if (reader.isEndElement() && reader.name() == QStringLiteral("testsuite")) {
+            inSuite = false;
+        } else if (reader.isStartElement() && reader.name() == QStringLiteral("testcase")) {
+            consistent = consistent && inSuite;
+            if (!retainCase(report, readTestCase(reader, paths, consistent), failed, characters)) {
                 return {State::TooLarge, {}, {}, {}};
             }
-            if ((test.outcome == TestCaseResult::Outcome::Failed || test.outcome == TestCaseResult::Outcome::Error)
-                && !test.file.isEmpty() && !failed.contains(test.nodeId)) {
-                failed.insert(test.nodeId);
-                report.failed.append(test.nodeId);
-            }
-            report.cases.append(std::move(test));
         }
     }
     if (reader.hasError()) {
@@ -267,6 +413,25 @@ TestReport readTestReport(const QString& path, const std::atomic_bool& cancel, c
     }
     report.summary = summarize(report.cases);
     report.state = State::Complete;
+    consistent = consistent && matchesSummary(suite, report);
+    return report;
+}
+
+}  // namespace
+
+TestReport readTestReport(const QString& path, const std::atomic_bool& cancel, const QString& workingDirectory,
+                          const std::function<QString(const QString&)>& toLocal) {
+    bool consistent = true;
+    auto report = readJUnitReport(path, cancel, workingDirectory, toLocal, consistent);
+    if (!toLocal && !cancel.load()) {
+        report.sequence = readCaseSequence(path, report, cancel);
+        if (!consistent && report.sequence.complete()) {
+            report.sequence.issue = SequenceIssue::ReportMismatch;
+        }
+    }
+    if (cancel.load()) {
+        return {TestReport::State::Cancelled, {}, {}, {}};
+    }
     return report;
 }
 
@@ -558,7 +723,7 @@ QStringList pytestPrefix(const QStringList& arguments) {
 QStringList singleTestArguments(const QStringList& arguments, const QString& target) {
     QStringList result = pytestPrefix(arguments);
     if (result.last() == QStringLiteral("pytest")) {
-        result += selectionOptions(arguments, result.size());
+        result += pytestSelectionOptions(arguments, result.size());
     }
     return result + QStringList{target};
 }
@@ -579,7 +744,7 @@ TestInvocation prepareTestInvocation(const QStringList& arguments, const QString
     }
     result.arguments = base;
     if (pytest && !targets.isEmpty()) {
-        result.arguments += selectionOptions(arguments, base.size());
+        result.arguments += pytestSelectionOptions(arguments, base.size());
     }
     const auto junit = junitArguments(report);
     const auto separator = result.arguments.indexOf(QStringLiteral("--"));
@@ -596,8 +761,17 @@ TestInvocation prepareTestInvocation(const QStringList& arguments, const QString
         }
     }
     if (pytest) {
+        // 保留 -c 的模組搜尋路徑，也讓長清單和事件鉤子都不佔用命令列。
+        // Keep the -c import path and leave both long target lists and the event hooks off the command line.
+        const auto entry = report + QStringLiteral(".py");
+        QSaveFile script(entry);
+        constexpr qint64 kScriptSize = sizeof(kPytestEntry) - 1;
+        if (!script.open(QIODevice::WriteOnly) || script.write(kPytestEntry, kScriptSize) != kScriptSize || !script.commit()) {
+            result.error = script.errorString();
+            return result;
+        }
         result.arguments = base.mid(0, module)
-                           + QStringList{QStringLiteral("-c"), QString::fromLatin1(kPytestEntry),
+                           + QStringList{QStringLiteral("-c"), QStringLiteral("import runpy,sys;runpy.run_path(sys.argv.pop(1))"), entry,
                                          report + QStringLiteral(".root"), targetFile}
                            + result.arguments.mid(module + 2);
     } else if (!targetFile.isEmpty()) {

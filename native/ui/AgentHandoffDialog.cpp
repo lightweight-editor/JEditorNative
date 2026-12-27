@@ -367,6 +367,7 @@ void AgentHandoffDialog::populate() {
 }
 
 QString AgentHandoffDialog::problem() const {
+    if (!sequencesReady()) return tr("Trial expired or changed. Uncheck it or prepare a new observation.");
     if (replyGuard_) {
         if (form_->isEnabled() && activeVersion_.isEmpty()) {
             return tr("Save changes and prepare the reply again.");
@@ -496,7 +497,7 @@ void AgentHandoffDialog::verifySource(std::optional<Checkpoint> point) {
     });
 }
 
-void AgentHandoffDialog::confirm(std::optional<Checkpoint> point) {
+void AgentHandoffDialog::offerDraft(std::optional<Checkpoint> point) {
     if (!problem().isEmpty() || recipient_->currentIndex() < 0 || draft_.preview().isEmpty()) {
         setBusy(false);
         return;

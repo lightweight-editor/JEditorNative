@@ -362,7 +362,7 @@ void AgentHandoffDialog::openTeam() {
     sampleTeam([this](const QString& tree, bool) { showTeam(tree); });
 }
 
-void AgentHandoffDialog::showTeam(const QString& tree) {
+void AgentHandoffDialog::showTeam(const QString& tree, bool splitSequence) {
     const bool starting = team_.source.empty();
     HandoffTeam copy = team_;
     if (starting && !copy.begin(draft_)) {
@@ -370,6 +370,7 @@ void AgentHandoffDialog::showTeam(const QString& tree) {
         updatePreview();
         return;
     }
+    if (starting && splitSequence) seedSequenceParts(copy);
     Split dialog(this, copy, history_, tree, starting || draft_.empty());
     connect(this, &QDialog::finished, &dialog, &QDialog::reject);
     if (dialog.exec() != QDialog::Accepted || (dialog.team.parts.isEmpty() && !dialog.restore)) {

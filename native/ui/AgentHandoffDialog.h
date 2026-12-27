@@ -45,6 +45,8 @@ public:
     void fillRecent(QMenu* menu, const QString& terminal);
     void addComments(const QList<int>& ids);
     void addFailures(int session, const QList<TestCaseResult>& failures);
+    void addSequence(int session, const QString& text, bool split);
+    QStringList sequenceReferences(int session) const;
     void addCoordination(const Coordination& selection);
     void addDebugStop(const QString& text, std::function<bool()> current);
     void expireDebugStop(bool ended);
@@ -70,7 +72,10 @@ private:
     void clarify(const QString& source, const QString& question);
     void compareExcerpt(const QString& excerpt);
     void prepareAnswer(int question, int part, bool criterion);
-    void showTeam(const QString& tree);
+    void showTeam(const QString& tree, bool splitSequence = false);
+    void seedSequenceParts(HandoffTeam& plan) const;
+    bool sequencesReady(const QString& tree = {}) const;
+    void offerDraft(std::optional<Checkpoint> point);
     void opinions();
     void checkTeam();
     void showTeamCheck(const QString& tree, bool integrationValid);

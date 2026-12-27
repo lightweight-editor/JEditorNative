@@ -14,6 +14,7 @@
 #include "ui/MainWindow.h"
 #include "ui/TestsPanel.h"
 #include "ui/SharedDebug.h"
+#include "ui/SequenceRuns.h"
 #include "ui/DebugPanel.h"
 
 #include <QAction>
@@ -37,6 +38,15 @@ constexpr char kUncaughtFilter[] = "uncaught";
 
 void MainWindow::createTestsPanel() {
     tests_ = new TestsPanel(this);
+    connect(tests_->sequences(), &SequenceRuns::draftRequested, this, [this](int session, const QString& text, bool split) {
+        handoffDialog()->addSequence(session, text, split);
+    });
+    tests_->sequences()->referencedBy = [this](int session) {
+        return handoff_ ? handoff_->sequenceReferences(session) : QStringList{};
+    };
+    connect(tests_->sequences(), &SequenceRuns::invalidated, this, [this] {
+        if (handoff_) handoff_->invalidateTeamReview();
+    });
     connect(tests_, &TestsPanel::draftRequested, this,
             [this](int session, const QList<TestCaseResult>& failures) { handoffDialog()->addFailures(session, failures); });
     tests_->setBeforeRemoteRun([this](const RemoteHost& host, const std::function<void(bool)>& done) { saveAndUpload(host, done); });

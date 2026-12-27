@@ -203,6 +203,8 @@ add_library(jeditor_core STATIC
     plugins/plugins.qrc
     core/LspFeatures.cpp
     core/TodoScan.cpp
+    core/CaseSequence.cpp
+    core/SequenceTrial.cpp
     core/PytestResults.cpp
     core/ColorScheme.cpp
     core/AppearanceCatalog.cpp
@@ -361,6 +363,10 @@ add_library(jeditor_ui STATIC
     ui/HandoffReplies.cpp
     ui/CaseComparison.cpp
     ui/RerunDialog.cpp
+    ui/CaseSequenceDialog.cpp
+    ui/SequenceRuns.cpp
+    ui/SequenceHandoff.cpp
+    ui/SequenceRuns.h
     ui/RerunPlan.cpp
     ui/WorktreePairs.cpp
     ui/WorktreePairs.h
